@@ -1191,7 +1191,7 @@ assert_equal(slugify("Ship It Now"), "Ship-It-Now", reason="each space becomes a
 3. r[cli.doc.workspace] In workspace mode, `hd doc` needs `-p NAME`, by [Selecting Members](#selecting-members), to select one member. Without it, `hd doc` is an error.
 4. r[cli.doc.check] `hd doc` checks the package as `hd check` does. When that reports an error, `hd doc` writes and prints no documentation.
 5. r[cli.doc.markdown] The text of a documentation comment is Markdown, as CommonMark defines it.
-6. r[cli.doc.items] `hd doc` documents each `pub` item of every module under the source root, with the `pub` members of each, as the table below lists. Items are functions, structs, enums, traits, and type aliases.
+6. r[cli.doc.items] `hd doc` documents each `pub` item of every module under the source root, with the `pub` members of each, as the table below lists. Items are functions, structs, enums, traits, type aliases, and `pub let` bindings.
 7. r[cli.doc.private] `--private` also documents the private items and members. It applies to the package only, and to `hd doc NAME` as to the pages.
 8. r[cli.doc.main] An application's `src/main.hd` is no library module, so it has a page only with `--private`. That page is the module `main`, as `main.md` and `main.html`.
 9. r[cli.doc.reexport] A `pub use` of a module is listed under that module, with a link to the page of the module that declares the item. It copies no signature and no doc, since the item keeps its [identity](../lang/10-modules.md#r-module.pub-use.identity).
@@ -1203,6 +1203,7 @@ assert_equal(slugify("Ship It Now"), "Ship-It-Now", reason="each space becomes a
 | enum | the declaration head and its variants with their payloads |
 | trait | the declaration head and the signature of each method |
 | type alias | the whole declaration |
+| `pub let` binding | the declaration through its type, with no value |
 | `pub` method of an inherent `impl` | the method's signature, under the type's heading |
 
 ```sh

@@ -41,6 +41,9 @@ doc-outside-package	cli.doc.package,cli.exit.hd-failure
 doc-check-error	cli.doc.check,cli.exit.hd-failure
 doc-name	cli.doc.name,cli.doc.name.form,cli.doc.name.module,cli.doc.name.std,cli.doc.name.std.output,cli.doc.name.missing,cli.exit.hd-failure,cli.doc.item,cli.doc.anchor,cli.doc.signature,cli.doc.concise
 doc-private	cli.doc.private,cli.doc.items,cli.exit.hd-failure
+doc-pub-let	cli.doc.items,cli.doc.item,cli.doc.signature,cli.doc.summary,cli.doc.name,cli.doc.name.missing,cli.exit.hd-failure
+doc-reexport	cli.doc.reexport,cli.doc.page,cli.doc.relative,cli.doc.name,cli.doc.name.form,cli.doc.name.std,cli.doc.name.std.output,cli.doc.name.missing,cli.exit.hd-failure
+doc-reexport-loop	cli.doc.check,cli.exit.hd-failure
 new-pages	cli.new.pages,cli.new.pages.workflow
 new-no-pages	cli.new.pages.default
 new-pages-existing	cli.new.lib,cli.new.existing,cli.new.pages,cli.exit.hd-failure

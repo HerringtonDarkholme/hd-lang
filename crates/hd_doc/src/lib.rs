@@ -7,6 +7,7 @@
 //! strings: the Markdown copies the documentation unchanged, and the HTML
 //! holds the same content under the same anchors.
 
+mod exports;
 mod html;
 mod impls;
 mod items;
@@ -19,6 +20,7 @@ use hd_base::SliceSort as _;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
+use exports::Exports;
 use items::{Item, Section};
 use links::{Links, Site};
 
@@ -253,6 +255,17 @@ impl Page {
                     format!(": {summary}")
                 }
             };
+            // An entry with no page to link to shows as code.
+            if e.md_href.is_empty() {
+                let _ = writeln!(self.md, "- `{}`{}", e.code, tail(&e.md));
+                let _ = writeln!(
+                    self.html,
+                    "<li><code>{}</code>{}</li>",
+                    html::escape(&e.code),
+                    html::inline(&tail(&e.html))
+                );
+                continue;
+            }
             let _ = writeln!(self.md, "- [`{}`]({}){}", e.code, e.md_href, tail(&e.md));
             let _ = writeln!(
                 self.html,
@@ -328,10 +341,12 @@ fn dir_of(stem: &str) -> String {
 /// One module's page (`cli.doc.page`, `cli.doc.item`), and its module
 /// documentation's summary. `dir` is where the text is read from, which is
 /// the page's own directory unless the page is copied elsewhere
-/// (`llms-full.txt`); `links` resolves `` [`NAME`] ``.
+/// (`llms-full.txt`); `links` resolves `` [`NAME`] ``. `foreign` marks a
+/// std module, whose path is already its full path.
 fn module_page(
     m: &Module<'_>,
     p: &Package<'_>,
+    ex: &Exports<'_>,
     impl_lines: &impls::ImplLines,
     links: Option<&Links<'_>>,
     in_place: bool,
@@ -340,7 +355,11 @@ fn module_page(
     let parse = hd_syntax::parse(m.text.as_bytes());
     let module_doc = hd_syntax::module_doc_text(m.text, &parse.tokens);
     let mut items: Vec<Item> = items::items(m.text, &parse, p.private, foreign);
-    let full = module_path(p, m.path);
+    let full = if foreign {
+        m.path.to_owned()
+    } else {
+        module_path(p, m.path)
+    };
     for it in &mut items {
         if let Some(lines) = it
             .type_name
@@ -370,7 +389,7 @@ fn module_page(
     let doc = with_examples(&module_doc, &base, cx.counts);
     let (md, html) = cx.both(&doc);
     page.text(&md, &html);
-    let entries: Vec<_> = items
+    let mut entries: Vec<_> = items
         .iter()
         .map(|it| {
             let a = &it.section.anchor;
@@ -384,6 +403,7 @@ fn module_page(
             }
         })
         .collect();
+    entries.extend(reexports(p, ex, &cx, &full));
     page.links(&entries);
     for it in &items {
         page.section(2, &it.section, &base, &mut cx);
@@ -392,6 +412,51 @@ fn module_page(
         }
     }
     (page, summary(&module_doc))
+}
+
+/// The list entries of the items module `full` re-exports
+/// (`cli.doc.reexport`): each links to the declaring item, on its package
+/// page or in the standard library reference, and names it, with no
+/// signature or doc. One the run cannot document, as a dependency's, shows
+/// as code.
+fn reexports(p: &Package<'_>, ex: &Exports<'_>, cx: &Cx<'_, '_>, full: &str) -> Vec<Entry> {
+    let below = format!("{}.", p.root);
+    let mut out = Vec::new();
+    for (public, module, name, found) in ex.items(full) {
+        let at = |ext| Site {
+            module: full,
+            dir: &cx.dir,
+            here: cx.here.as_deref(),
+            ext,
+        };
+        let own = found && (module == p.root || module.starts_with(&below));
+        let (md_href, html_href) = if own {
+            let stem = page_stem(module.strip_prefix(&below).unwrap_or(""));
+            let href = |ext| links::href(&stem, Some(&name), &at(ext));
+            (href("md"), href("html"))
+        } else {
+            // A std item, by the path the reference documents it under.
+            let link =
+                stdref::link(p, ex, full, &public).or_else(|| stdref::link(p, ex, &module, &name));
+            let link = link.unwrap_or_default();
+            (link.clone(), link)
+        };
+        // A package item is named as `hd doc` names it, from `pkg`.
+        let shown = if own {
+            format!("pkg{}", &module[p.root.len()..])
+        } else {
+            module
+        };
+        let tail = format!("re-export of `{shown}.{name}`");
+        out.push(Entry {
+            code: public,
+            md_href,
+            html_href,
+            md: tail.clone(),
+            html: tail,
+        });
+    }
+    out
 }
 
 /// The documentation pages and the links they could not resolve.
@@ -421,8 +486,9 @@ fn from_root(links: &Links<'_>, text: &str, module: &str, ext: &str) -> String {
 #[must_use]
 pub fn render(p: &Package<'_>) -> Rendered {
     let impl_lines = impls::impl_lines(p.root, p.ifaces);
-    let links = Links::new(p);
-    let links = (!p.scopes.is_empty()).then_some(&links);
+    let all = Links::new(p);
+    let ex = all.exports();
+    let links = (!p.scopes.is_empty()).then_some(&all);
     let mut modules: Vec<&Module<'_>> = p.modules.iter().collect();
     // `cli.doc.llms-full`: the root module first, the others in path order.
     modules.sort_stable_by(|a, b| (!a.path.is_empty(), a.path).cmp(&(!b.path.is_empty(), b.path)));
@@ -433,7 +499,7 @@ pub fn render(p: &Package<'_>) -> Rendered {
     let mut full = String::new();
     let mut root_summary = String::new();
     for m in &modules {
-        let (page, sum) = module_page(m, p, &impl_lines, links, true, false);
+        let (page, sum) = module_page(m, p, ex, &impl_lines, links, true, false);
         let stem = page_stem(m.path);
         let name = shown_name(m.path);
         let module = module_path(p, m.path);
@@ -464,7 +530,7 @@ pub fn render(p: &Package<'_>) -> Rendered {
             full.push('\n');
         }
         // The pages of `llms-full.txt` are read from the output directory.
-        full.push_str(&module_page(m, p, &impl_lines, links, false, false).0.md);
+        full.push_str(&module_page(m, p, ex, &impl_lines, links, false, false).0.md);
         let title = format!("Module {name} - {}", p.name);
         files.push(DocFile {
             path: format!("{stem}.md"),

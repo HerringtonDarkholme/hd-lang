@@ -31,3 +31,5 @@ std.testing.hd_run  pub fn hd_run!(command: Command) -> ProcessOutput $ Process 
 std.testing.temp_dir  pub fn temp_dir() -> Path $ TestRunner  -- Returns the absolute path of a fresh, empty directory that belongs to the running test case alone.
 std.testing.skip  pub fn skip(reason: string) -> never $ TestRunner  -- Ends the running test with an ignored outcome and the given reason.
 std.testing.commands  pub fn commands[M, C]( c: &mut Choices, max: usize, initial: M, next: fn(&mut Choices, &M) -> C?, advance: fn(&M, &C) -> M, ) -> List[C]  -- Draws a bounded command history while advancing a pure model.
+std.testing.With  pub struct With[F]: pub gen: fn(&mut Choices) -> F  -- The typed fact type of `@arbitrary.with(gen)`: it holds the generator `gen`.
+std.testing.with  pub fn with[F, G < Fn(&mut Choices) -> F & 'static](gen: G) -> With[F]  -- Returns the `@arbitrary.with(gen)` fact: the member is drawn by `gen` instead of its type's `Arbitrary`.

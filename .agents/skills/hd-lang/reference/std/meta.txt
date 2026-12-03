@@ -69,3 +69,7 @@ std.meta.Location.caller_args  pub fn caller_args() -> List[CallArg]  -- The sou
 std.meta.Location.in_root_package  pub fn in_root_package(self) -> bool  -- Whether the call site is in the user's own code.
 std.meta.CallArg  pub struct CallArg: pub text: string pub start: Location pub end: Location pub name: string?  -- One argument of a call: its source text, where it starts and ends, and its name when it is a named argument.
 std.meta.CallArg.name  pub name: string?  -- See [fn.caller.accessor.args.name](spec/lang/07-functions.md#r-fn.caller.accessor.args.name).
+std.meta.InlineHint  pub enum InlineHint: Auto Always Never  -- How the compiler copies calls of a function: `.Auto` prefers a copy, `.Always` asks for one at every call, `.Never` copies none.
+std.meta.inline  pub fn inline(hint: InlineHint = .Auto) -> InlineHint  -- The `@inline` decorator: a bare `@inline` is `@inline(.Auto)`.
+std.meta.Cold  pub struct Cold  -- Marks a function unlikely to be called: never copied, and called through the function table.
+std.meta.cold  pub fn cold() -> Cold  -- The `@cold` decorator.

@@ -1,5 +1,5 @@
 use pkg.doc_files.{ToolError, files}
-use pkg.std_api.{Entry, entries, reference}
+use pkg.std_api.{Entry, entries, item, reexports, reference}
 use std.fs.{
     FsRead,
     FsWrite,
@@ -260,7 +260,11 @@ fn generate_matching!(
     # starts these children; no source file is compiled and none is executed.
     for module in names:
         text := lookup!(&compiler, directory.path, module)?
-        items := entries(module, text)?
+        let mut items = entries(module, text)?
+        # A re-export's row is the declaring item's, under the public name.
+        for name in reexports(text):
+            public := "$module.$name"
+            items.push(item(public, lookup!(&compiler, directory.path, public)?)?)
         short := module.strip_prefix("std.").unwrap_or(module)
         output.push(Artifact { file: "$REFS/$short.txt", text: reference(module, items) })
         rows.push((module, items))
@@ -313,6 +317,29 @@ tests:
             assert(write_text!(Path("/sdk/sample.hd"), "older SDK").is_ok())
             assert(generate!(root, compiler).is_err())
             assert_equal(process.received().len(), 1)
+
+    it("std api: a re-exported item's row is the declaring item's, under its public name"):
+        fs := MemoryFs::new()
+        process := ScriptedProcess::new()
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        page := "# Module `std.sample`\n\n- [`answer`](#answer): Returns the answer.\n- [`Thing`](spec/std/sample.md): re-export of `std.inner.Thing`\n\n<a id=\"answer\"></a>\n## `answer`\n\n```hd\npub fn answer() -> i32\n```\n\nReturns the answer.\n"
+        thing := "```hd\npub struct Thing\n```\n\nA thing.\n\nReference: [std.sample.Thing](spec/std/sample.md)\n"
+        process.reply("/compiler", .Ok(ProcessOutput { stdout: page }))
+        process.reply("/compiler", .Ok(ProcessOutput { stdout: thing }))
+        $.with(FsRead=fs, FsWrite=fs, Process=process, Clock=clock):
+            root := Path("/repo")
+            for directory in ["/repo/lib/std", "/repo/$REFS", "/sdk"]:
+                assert(create_dir_all!(Path(directory)).is_ok())
+            for path in ["/repo/lib/std/sample.hd", "/sdk/sample.hd", "/repo/$REFS/sample.txt"]:
+                assert(write_text!(Path(path), "same").is_ok())
+            compiler := Compiler { executable: Path("/compiler"), standard: Path("/sdk") }
+            output := generate!(root, compiler).expect("generate")
+            assert(
+                output[0].text.ends_with(
+                    "std.sample.answer  pub fn answer() -> i32  -- Returns the answer.\nstd.sample.Thing  pub struct Thing  -- A thing.\n",
+                ),
+            )
+            assert_equal(process.received()[1].args, ["doc", "std.sample.Thing"])
 
     it("std api: failed hd doc leaves all reference files untouched and cleans its package"):
         fs := MemoryFs::new()

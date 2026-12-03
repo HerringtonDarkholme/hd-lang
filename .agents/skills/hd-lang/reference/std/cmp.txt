@@ -15,3 +15,4 @@ std.cmp.Id.target  pub target: *T  -- The reference.
 std.cmp.DeepVisits  pub struct DeepVisits: # private fields omitted  -- The pairs of references a `deep_equal` call is comparing; a pair met again counts as equal, which ends a walk around a cycle.
 std.cmp.DeepEq  pub trait DeepEq: fn deep_eq(&self, other: &Self, visits: &mut DeepVisits) -> bool  -- Values that `deep_equal` compares member by member, through references, ending on cycles; `@derive(DeepEq)` writes it.
 std.cmp.deep_equal  pub fn deep_equal[T < DeepEq](left: T, right: T) -> bool  -- Whether `left` and `right` are equal member by member, through references; a pair of references met again while comparing counts as equal, so a comparison of cyclic structures ends.
+std.cmp.Eq  pub trait Eq < ?Copy: fn eq(&self, other: &Self) -> bool  -- The one equality trait: `==` and `!=` invoke its `eq`, which must be reflexive.

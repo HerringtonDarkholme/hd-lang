@@ -1,0 +1,25 @@
+# Module `pkg`
+
+Fixed values of the shop.
+
+- [`ANSWER`](#ANSWER): The answer to every question.
+- [`SEPARATOR`](#SEPARATOR): The separator between path segments.
+
+<a id="ANSWER"></a>
+## `ANSWER`
+
+```hd
+pub let ANSWER: u32
+```
+
+The answer to every question.
+
+<a id="SEPARATOR"></a>
+## `SEPARATOR`
+
+```hd
+pub let SEPARATOR: char
+```
+
+The separator between path segments. On every host.
+

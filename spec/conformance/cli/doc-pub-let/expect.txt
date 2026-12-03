@@ -1,0 +1,25 @@
+# A documented `pub let` binding is an item: it has a page section, a
+# signature through its type, and a summary, and its name finds it. A
+# private binding stays hidden.
+run: hd doc pkg.ANSWER
+stdout: ## `ANSWER`
+stdout:
+stdout: ```hd
+stdout: pub let ANSWER: u32
+stdout: ```
+stdout:
+stdout: The answer to every question.
+run: hd doc pkg.SEPARATOR
+stdout: ## `SEPARATOR`
+stdout:
+stdout: ```hd
+stdout: pub let SEPARATOR: char
+stdout: ```
+stdout:
+stdout: The separator between path segments. On every host.
+run: hd doc pkg.hidden
+exit: 101
+run: hd doc --private pkg.hidden
+exit: 101
+run: hd doc --out site
+same-text: site/pkg.md want/pkg.md.txt

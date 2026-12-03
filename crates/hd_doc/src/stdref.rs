@@ -5,6 +5,7 @@
 
 use std::fmt::Write as _;
 
+use crate::exports::{Exports, std_path};
 use crate::items::{self, Item, Section};
 use crate::{Module, Package, impls, module_page, rank};
 
@@ -31,17 +32,21 @@ fn read(m: &Module<'_>) -> Vec<Item> {
     items::items(m.text, &hd_syntax::parse(m.text.as_bytes()), false, true)
 }
 
-/// The items of module `m` and of the modules under it, in path order: a
-/// std module's child modules are its own (`module.path.mod-file`), and the
-/// reference documents them under the module, as `std.collections.List`
-/// for the `List` methods of `collections/list.hd`.
-fn read_tree(p: &Package<'_>, m: &Module<'_>) -> Vec<Item> {
-    let below = format!("{}.", m.path);
-    let mut out = read(m);
-    for c in p.std.iter().filter(|c| c.path.starts_with(&below)) {
-        out.extend(read(c));
+/// Where `item` (`name` or `Type.name`) of module `m` is documented: the
+/// items of `m` when it declares the head name, else, through its
+/// `pub use` (`module.pub-use.identity`), those of the declaring module,
+/// with the item's name there. A module's child modules are no part of it.
+fn home(p: &Package<'_>, ex: &Exports<'_>, m: &Module<'_>, item: &str) -> (Vec<Item>, String) {
+    let own = read(m);
+    if sections(&own).any(|s| s.anchor == item) {
+        return (own, item.to_owned());
     }
-    out
+    if let Some((at, local)) = ex.resolve_item(&std_path(m.path), item)
+        && let Some(d) = module(p, &at)
+    {
+        return (read(d), local);
+    }
+    (own, item.to_owned())
 }
 
 /// The sections `item` names: `name` or `Type.name`, or else, with no
@@ -77,7 +82,7 @@ fn module_link(items: &[Item]) -> Option<&str> {
 /// is `MODULE.ITEM`, ITEM is `name` or `Type.name`, and a `MODULE` alone
 /// gives the module's whole page. `Err` holds the names to suggest
 /// (`cli.doc.name.missing`).
-pub(crate) fn page(p: &Package<'_>, rest: &str) -> Result<String, Vec<String>> {
+pub(crate) fn page(p: &Package<'_>, ex: &Exports<'_>, rest: &str) -> Result<String, Vec<String>> {
     let parts: Vec<&str> = rest.split('.').collect();
     let found = (1..=parts.len()).rev().find_map(|k| {
         let path = format!("std.{}", parts[..k].join("."));
@@ -95,7 +100,7 @@ pub(crate) fn page(p: &Package<'_>, rest: &str) -> Result<String, Vec<String>> {
             text: m.text,
         };
         let lines = impls::impl_lines(p.root, &[]);
-        let (page, _) = module_page(&doc, p, &lines, None, false, true);
+        let (page, _) = module_page(&doc, p, ex, &lines, None, false, true);
         // The sources link the specification from `lib/std`.
         let mut out = page.md.replace("](../../spec/", "](spec/");
         if let Some(link) = module_link(&items) {
@@ -104,11 +109,19 @@ pub(crate) fn page(p: &Package<'_>, rest: &str) -> Result<String, Vec<String>> {
         return Ok(out);
     }
     let item = parts[k..].join(".");
-    let items = read_tree(p, m);
-    let found = named(&items, &item);
+    let (items, local) = home(p, ex, m, &item);
+    let found = named(&items, &local);
     if found.is_empty() {
-        let names = sections(&items).map(|s| format!("{shown}.{}", s.anchor));
-        return Err(rank(names.collect(), &format!("{shown}.{item}")));
+        let own = read(m);
+        let own = sections(&own).map(|s| format!("{shown}.{}", s.anchor));
+        let exported = ex
+            .items(&std_path(m.path))
+            .into_iter()
+            .map(|e| format!("{shown}.{}", e.0));
+        return Err(rank(
+            own.chain(exported).collect(),
+            &format!("{shown}.{item}"),
+        ));
     }
     let mut out = String::new();
     for (i, s) in found.into_iter().enumerate() {
@@ -120,8 +133,11 @@ pub(crate) fn page(p: &Package<'_>, rest: &str) -> Result<String, Vec<String>> {
         if !summary.is_empty() {
             let _ = write!(out, "{summary}\n\n");
         }
-        if let Some(link) = spec_link(&s.doc).or_else(|| module_link(&items)) {
-            let _ = writeln!(out, "Reference: [{shown}.{}]({link})", s.anchor);
+        // A re-exported item shows its public path.
+        let public = if local == item { &s.anchor } else { &item };
+        let link = spec_link(&s.doc).or_else(|| module_link(&items));
+        if let Some(link) = link.map(str::to_owned).or_else(|| public_link(m)) {
+            let _ = writeln!(out, "Reference: [{shown}.{public}]({link})");
         }
     }
     Ok(out)
@@ -130,10 +146,16 @@ pub(crate) fn page(p: &Package<'_>, rest: &str) -> Result<String, Vec<String>> {
 /// The reference link of a standard library item (`cli.doc.link.external`):
 /// the link `hd doc std.MODULE.ITEM` prints. `path` is the full module path
 /// (`std.text`), `item` is `name` or `Type.name`.
-pub(crate) fn link(p: &Package<'_>, path: &str, item: &str) -> Option<String> {
-    let items = read_tree(p, module(p, path)?);
-    let first = *named(&items, item).first()?;
-    spec_link(&first.doc)
-        .or_else(|| module_link(&items))
-        .map(str::to_owned)
+pub(crate) fn link(p: &Package<'_>, ex: &Exports<'_>, path: &str, item: &str) -> Option<String> {
+    let m = module(p, path)?;
+    let (items, local) = home(p, ex, m, item);
+    let first = *named(&items, &local).first()?;
+    let link = spec_link(&first.doc).or_else(|| module_link(&items));
+    link.map(str::to_owned).or_else(|| public_link(m))
+}
+
+/// The reference of the module an item is named through, for a
+/// re-exported item whose own module the reference has no page for.
+fn public_link(m: &Module<'_>) -> Option<String> {
+    module_link(&read(m)).map(str::to_owned)
 }

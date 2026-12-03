@@ -1,0 +1,3 @@
+## Passes `Deep` on.
+
+pub use pkg.deep.{Deep}

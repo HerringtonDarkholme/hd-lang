@@ -15,6 +15,7 @@ use hd_resolve::{ItemData, KnownItems, Named, Names, decode_items};
 use hd_types::AdtId;
 use hd_types::{InternPool, TyData};
 
+use crate::exports::Exports;
 use crate::items::{self, Declared};
 use crate::{Package, module_path, page_stem, stdref};
 
@@ -80,8 +81,11 @@ pub(crate) struct Links<'a> {
     /// The dependencies' public items, by `module.name` and
     /// `module.name.member`.
     dep_items: HashSet<String>,
-    /// Re-exports: (module, name) to the declaring module and name.
-    exports: HashMap<(String, String), (String, String)>,
+    /// The dependencies' re-exports, from their interfaces: (module,
+    /// name) to the declaring module and name.
+    dep_exports: HashMap<(String, String), (String, String)>,
+    /// The re-exports of the package and of std, from their sources.
+    ex: Exports<'a>,
     modules: HashSet<String>,
     broken: RefCell<Vec<BrokenLink>>,
 }
@@ -120,7 +124,8 @@ impl<'a> Links<'a> {
             decls,
             anchors,
             dep_items: HashSet::default(),
-            exports: HashMap::default(),
+            dep_exports: HashMap::default(),
+            ex: Exports::new(p),
             modules,
             broken: RefCell::default(),
         };
@@ -200,10 +205,15 @@ impl<'a> Links<'a> {
             for e in exports {
                 let to = (names.module_of(e.def), names.display_name(e.def).to_owned());
                 self.modules.insert(e.module.clone());
-                self.exports
+                self.dep_exports
                     .insert((e.module, names.text(e.name).to_owned()), to);
             }
         }
+    }
+
+    /// The re-export index of the package and std.
+    pub(crate) fn exports(&self) -> &Exports<'a> {
+        &self.ex
     }
 
     /// The links that resolved to nothing so far, once each.
@@ -306,7 +316,7 @@ impl<'a> Links<'a> {
                 let bound = self.scopes.get(module).and_then(|s| s.get(first));
                 match bound {
                     Some(Named::Module(m)) => (At::Module(m.clone()), &segs[1..]),
-                    Some(Named::Item { module, name }) => (Self::item(module, name), &segs[1..]),
+                    Some(Named::Item { module, name }) => (self.target(module, name), &segs[1..]),
                     None => return Outcome::Broken { private: false },
                 }
             }
@@ -317,13 +327,12 @@ impl<'a> Links<'a> {
                     let child = format!("{m}.{seg}");
                     if self.module_exists(&child) {
                         At::Module(child)
+                    } else if let Some((dm, dn)) =
+                        self.dep_exports.get(&(m.clone(), (*seg).to_owned()))
+                    {
+                        Self::item(dm, dn)
                     } else {
-                        let (dm, dn) = self
-                            .exports
-                            .get(&(m.clone(), (*seg).to_owned()))
-                            .cloned()
-                            .unwrap_or((m, (*seg).to_owned()));
-                        Self::item(&dm, &dn)
+                        self.target(&m, seg)
                     }
                 }
                 At::Item {
@@ -339,6 +348,21 @@ impl<'a> Links<'a> {
             };
         }
         self.outcome(&at)
+    }
+
+    /// Where `name` of `module` stands: the item its `pub use` chain
+    /// reaches (`module.pub-use.identity`), or the name as written.
+    /// A std name stays as written: `stdref::link` follows it, and falls
+    /// back to the reference of the module it is named through.
+    fn target(&self, module: &str, name: &str) -> At {
+        if module.split('.').next() == Some("std") {
+            return Self::item(module, name);
+        }
+        let (module, name) = self
+            .ex
+            .resolve(module, name)
+            .unwrap_or_else(|| (module.to_owned(), name.to_owned()));
+        Self::item(&module, &name)
     }
 
     fn item(module: &str, name: &str) -> At {
@@ -369,7 +393,7 @@ impl<'a> Links<'a> {
                     let item = member
                         .as_ref()
                         .map_or_else(|| name.clone(), |m| format!("{name}.{m}"));
-                    stdref::link(self.p, module, &item)
+                    stdref::link(self.p, &self.ex, module, &item)
                         .map_or(Outcome::Broken { private: false }, Outcome::Std)
                 }
                 At::Module(_) => Outcome::Broken { private: false },
@@ -471,7 +495,7 @@ fn shortcut(text: &str) -> Option<(&str, usize)> {
 
 /// The relative link from the text of `at` to a page and anchor
 /// (`cli.doc.relative`).
-fn href(stem: &str, anchor: Option<&str>, at: &Site<'_>) -> String {
+pub(crate) fn href(stem: &str, anchor: Option<&str>, at: &Site<'_>) -> String {
     let frag = anchor.map_or_else(String::new, |a| format!("#{a}"));
     if at.here == Some(stem) && anchor.is_some() {
         return frag;

@@ -1,0 +1,5 @@
+## Where `Deep` is declared.
+
+## The end of a re-export chain.
+pub struct Deep:
+    pub depth: i32

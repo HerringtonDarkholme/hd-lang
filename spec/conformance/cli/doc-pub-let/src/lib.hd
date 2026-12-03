@@ -1,0 +1,10 @@
+## Fixed values of the shop.
+
+## The answer to every question.
+pub let ANSWER: u32 = 42
+
+## The separator between path segments. On every host.
+pub let SEPARATOR: char = '/'
+
+# A private binding: not an item, so never documented.
+let hidden: u32 = 7

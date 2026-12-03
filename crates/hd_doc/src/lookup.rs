@@ -1,7 +1,8 @@
 //! `hd doc NAME` (`cli.doc.name`): one item, one module, or one standard
 //! library entry, as Markdown.
 
-use super::{Module, Package, impls, module_page, shown_name, stdref};
+use super::exports::Exports;
+use super::{Module, Package, impls, module_page, module_path, shown_name, stdref};
 use hd_base::SliceSort as _;
 
 /// The most suggestions a missing NAME gets.
@@ -67,11 +68,12 @@ fn section(md: &str, heading: usize) -> String {
 /// `Err` holds the names to suggest when NAME names nothing documented
 /// (`cli.doc.name.missing`).
 pub(crate) fn lookup(p: &Package<'_>, name: &str) -> Result<String, Vec<String>> {
+    let ex = Exports::new(p);
     if name == "std" {
-        return stdref::page(p, "");
+        return stdref::page(p, &ex, "");
     }
     if let Some(rest) = name.strip_prefix("std.") {
-        return stdref::page(p, rest);
+        return stdref::page(p, &ex, rest);
     }
     let parts: Vec<&str> = name.split('.').collect();
     let found: Option<(usize, &Module<'_>)> = (1..=parts.len()).rev().find_map(|k| {
@@ -85,27 +87,36 @@ pub(crate) fn lookup(p: &Package<'_>, name: &str) -> Result<String, Vec<String>>
         let modules = p.modules.iter().map(|m| shown_name(m.path).to_owned());
         return Err(rank(modules.collect(), name));
     };
-    let (page, _) = module_page(
-        module,
-        p,
-        &impls::impl_lines(p.root, p.ifaces),
-        None,
-        true,
-        false,
-    );
+    let lines = impls::impl_lines(p.root, p.ifaces);
+    let page = |m: &Module<'_>| module_page(m, p, &ex, &lines, None, true, false).0.md;
+    let md = page(module);
     if k == parts.len() {
-        return Ok(page.md);
+        return Ok(md);
     }
     let item = parts[k..].join(".");
-    let all = headings(&page.md);
-    if let Some(h) = all.iter().find(|h| h.0 >= 2 && h.1 == item) {
-        return Ok(section(&page.md, h.2));
+    if let Some(found) = item_section(&md, &item) {
+        return Ok(found);
+    }
+    // A re-exported name prints the declaring item's section
+    // (`module.pub-use.identity`).
+    let full = module_path(p, module.path);
+    if let Some((at, local)) = ex.resolve_item(&full, &item)
+        && at != full
+        && let Some(d) = p.modules.iter().find(|m| module_path(p, m.path) == at)
+        && let Some(found) = item_section(&page(d), &local)
+    {
+        return Ok(found);
     }
     let shown = shown_name(module.path);
-    let names = all
-        .iter()
-        .filter(|h| h.0 >= 2)
-        .map(|h| format!("{shown}.{}", h.1))
-        .collect();
-    Err(rank(names, &item))
+    let own = headings(&md).into_iter().filter(|h| h.0 >= 2).map(|h| h.1);
+    let exported = ex.items(&full).into_iter().map(|e| e.0);
+    let names = own.chain(exported).map(|n| format!("{shown}.{n}"));
+    Err(rank(names.collect(), &item))
+}
+
+/// The section of item `item` on a module page, if it has one.
+fn item_section(md: &str, item: &str) -> Option<String> {
+    let all = headings(md);
+    let h = all.iter().find(|h| h.0 >= 2 && h.1 == item)?;
+    Some(section(md, h.2))
 }
