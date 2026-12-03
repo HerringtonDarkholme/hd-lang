@@ -170,9 +170,7 @@ fn lookup!(
 fn module_summary(page: string) -> string:
     let mut lines: List[string] = []
     # cost: reads at most the heading and the first paragraph.
-    lines_of := page.split("\n")
-    for at in 1..lines_of.len():
-        line := lines_of[at]
+    for line in page.split("\n").skip(1):
         if line.trim().is_empty():
             if !lines.is_empty():
                 break

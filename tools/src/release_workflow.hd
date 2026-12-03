@@ -1,0 +1,247 @@
+use pkg.doc_files.ToolError
+use pkg.spec_rules.pattern
+use pkg.spec_compare.trim
+use pkg.spec_table.width
+use pkg.numbers.number_label
+use std.encoding.Deserialize
+use std.crypto.sha256.Sha256
+use std.fs.{FsRead, FsWrite, open, read_text, write_text, append_text}
+use std.io.Read
+use std.path.Path
+
+pub fn targets() -> List[string]:
+    [
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-apple-darwin",
+        "aarch64-apple-darwin",
+        "x86_64-pc-windows-msvc",
+    ]
+
+pub fn archive_name(target: string) -> string:
+    suffix := if target.contains("windows"): "zip" else: "tar.gz"
+    "hd-$target.$suffix"
+
+pub fn release_notes(changelog: string, version: string) -> Result[string, ToolError]:
+    # Preserve ECMAScript multiline boundaries and the existing LF-only heading.
+    boundary := "(?:\\A|[\\r\\n\u{2028}\u{2029}])"
+    header := pattern(
+        boundary
+        + "(## v"
+        + version.replace(".", "\\.")
+        + "(?:[ \\t][^\\r\\n\u{2028}\u{2029}]*)?\\n)",
+    )?
+    let .Some(found) = header.captures(changelog) else:
+        return .Err(.Host("CHANGELOG.md has no v$version section"))
+    whole := found.get(1).expect("heading capture exists")
+    tail := changelog.slice(whole.end, changelog.len())
+    next := pattern(boundary + "(## )")?.captures(tail)
+    end := next.and_then(fn(found): found.get(1))
+        .map(fn(found): whole.end + found.start)
+        .unwrap_or(changelog.len())
+    .Ok(trim(changelog.slice(whole.start, end)) + "\n")
+
+@derive(Deserialize)
+pub struct TestRun:
+    pub id: f64
+    pub head_sha: string
+    pub conclusion: string?
+    pub status: string
+
+@derive(Deserialize)
+pub struct TestRuns:
+    pub workflow_runs: List[TestRun]
+
+pub fn main_test_notice(runs: List[TestRun], sha: string) -> string:
+    let selected: usize? = .None
+    # cost: one maximum pass; first equal-ID run wins, as the old stable sort did.
+    for at in 0..runs.len():
+        if runs[at].head_sha != sha:
+            continue
+        if selected.map(fn(old): runs[at].id > runs[old].id).unwrap_or(true):
+            selected = .Some(at)
+    let .Some(at) = selected else:
+        return "main's Test has no run at $sha"
+    run := runs[at]
+    id := number_label(run.id)
+    if run.status != "completed":
+        "main's Test run $id at $sha is ${run.status}"
+    else:
+        "main's Test run $id at $sha: ${run.conclusion.unwrap_or("null")}"
+
+pub fn checksum!(path: Path) -> Result[string, ToolError] $ FsRead:
+    using! source = open!(path).map_err(fn(error): ToolError.Host("$error"))?
+    hash := Sha256::new()
+    # cost: one forward stream; only one 64 KiB chunk is retained, independent
+    # of archive size. The original Node reader uses 64 KiB stream chunks too.
+    while true:
+        bytes := source.read!(65536).map_err(fn(error): ToolError.Host("$error"))?
+        if bytes.is_empty():
+            break
+        _ := hash.update(bytes)
+    .Ok(hash.finish().to_hex())
+
+pub fn verified_assets!(directory: Path) -> Result[List[string], ToolError] $ FsRead + FsWrite:
+    let mut sums: List[string] = []
+    let mut files: List[string] = []
+    for target in targets():
+        name := archive_name(target)
+        file := directory.join(name)
+        actual := "${checksum!(file)?}  $name\n"
+        expected := read_text!(Path("$file.sha256")).map_err(fn(error): ToolError.Host("$error"))?
+        if expected != actual:
+            return .Err(.Host("artifact checksum mismatch: $file"))
+        sums.push(actual)
+        files.push(string(file))
+    sum_file := directory.join("SHA256SUMS")
+    write_text!(sum_file, sums.join("")).map_err(fn(error): ToolError.Host("$error"))?
+    files.push(string(sum_file))
+    .Ok(files)
+
+pub fn write_release_notes!(
+    directory: Path,
+    version: string,
+    repo: string,
+    complete_notes: string,
+) -> Result[List[string], ToolError] $ FsRead + FsWrite:
+    notes := directory.join("notes.md")
+    # Existing GitHub release-body service limit, measured in UTF-16 units;
+    # full text is attached and hashed rather than truncated.
+    if width(complete_notes) <= 125000:
+        write_text!(notes, complete_notes).map_err(fn(error): ToolError.Host("$error"))?
+        return .Ok([])
+    name := "CHANGELOG-v$version.md"
+    full := directory.join(name)
+    write_text!(full, complete_notes).map_err(fn(error): ToolError.Host("$error"))?
+    append_text!(directory.join("SHA256SUMS"), "${checksum!(full)?}  $name\n")
+        .map_err(fn(error): ToolError.Host("$error"))?
+    url := "https://github.com/$repo/releases/download/v$version/$name"
+    commit := complete_notes.slice(0, complete_notes.find("\n").unwrap_or(complete_notes.len()))
+    write_text!(
+        notes,
+        "$commit\n\nThe complete changelog exceeds GitHub's release-body limit.\n\n[Read the complete release notes]($url) (also verified in SHA256SUMS).\n",
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    .Ok([string(full)])
+
+tests:
+    use std.fs.{MemoryFs, create_dir_all, write_bytes, stat}
+
+    it("selects the exact release section with legacy multiline and trim semantics"):
+        assert_equal(
+            release_notes(
+                "# Changelog\n\n## v0.0.4 — today\n\nNew.\n\n## v0.0.3 — before\n\nOld.\n",
+                "0.0.4",
+            )
+                .expect("section"),
+            "## v0.0.4 — today\n\nNew.\n",
+        )
+        assert(release_notes("## v0.0.40\nWrong.\n", "0.0.4").is_err())
+        assert(release_notes("## v0.0.4\r\nCRLF header\n", "0.0.4").is_err())
+        assert_equal(
+            release_notes("prefix\u{2028}## v0.0.4\nBody.\u{feff}\n## old\n", "0.0.4")
+                .expect("Unicode boundary"),
+            "## v0.0.4\nBody.\n",
+        )
+        assert(release_notes("## v0.0.4", "0.0.4").is_err())
+
+    it("names exactly five distinct native archives"):
+        let mut names: Map[string, bool] = {}
+        for target in targets():
+            names[archive_name(target)] = true
+        assert_equal(names.len(), 5)
+        assert_equal(archive_name("x86_64-pc-windows-msvc"), "hd-x86_64-pc-windows-msvc.zip")
+
+    it("reports the latest matching Test state as a notice, including equal IDs"):
+        for count in [100, 1000]:
+            let mut runs: List[TestRun] = []
+            for id in 0..count:
+                runs.push(
+                    TestRun {
+                        id: f64(id),
+                        head_sha: "abc",
+                        conclusion: .Some("failure"),
+                        status: "completed",
+                    },
+                )
+            runs.push(
+                TestRun {
+                    id: f64(count - 1),
+                    head_sha: "abc",
+                    conclusion: .Some("success"),
+                    status: "completed",
+                },
+            )
+            assert_equal(
+                main_test_notice(runs, "abc"),
+                "main's Test run ${count - 1} at abc: failure",
+            )
+        assert_equal(main_test_notice([], "none"), "main's Test has no run at none")
+        assert_equal(
+            main_test_notice(
+                [TestRun { id: 2.0, head_sha: "abc", conclusion: .None, status: "in_progress" }],
+                "abc",
+            ),
+            "main's Test run 2 at abc is in_progress",
+        )
+        assert_equal(
+            main_test_notice(
+                [TestRun { id: 3.0, head_sha: "abc", conclusion: .None, status: "completed" }],
+                "abc",
+            ),
+            "main's Test run 3 at abc: null",
+        )
+
+    it("hashes exact bytes across stream boundaries and validates all transferred assets"):
+        fs := MemoryFs::new()
+        $.with(FsRead=fs, FsWrite=fs):
+            assert(create_dir_all!(Path("/assets")).is_ok())
+            assert(write_text!(Path("/assets/plain"), "abc").is_ok())
+            assert_equal(
+                checksum!(Path("/assets/plain")).expect("hash"),
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            )
+            assert(write_text!(Path("/assets/plain"), "abc".repeat(30000)).is_ok())
+            assert_equal(
+                checksum!(Path("/assets/plain")).expect("multi-chunk hash"),
+                "cf64a9f6d9d0ccf4c87cd1257a925f4e9c5b65bb5e2d5ecf87dd7a69232e78c6",
+            )
+            for target in targets():
+                name := archive_name(target)
+                path := Path("/assets").join(name)
+                assert(write_bytes!(path, [0u8, 255, 10]).is_ok())
+                assert(
+                    write_text!(Path("$path.sha256"), "${checksum!(path).expect("hash")}  $name\n")
+                        .is_ok(),
+                )
+            assert_equal(verified_assets!(Path("/assets")).expect("verified").len(), 6)
+            assert_equal(read_text!(Path("/assets/SHA256SUMS")).expect("sums").lines().count(), 5)
+            assert(write_text!(Path("/assets").join(archive_name(targets()[0])), "damaged").is_ok())
+            assert(verified_assets!(Path("/assets")).is_err())
+
+    it("preserves complete notes and checksums at the UTF-16 body-limit boundary"):
+        for extra in [false, true]:
+            fs := MemoryFs::new()
+            $.with(FsRead=fs, FsWrite=fs):
+                assert(create_dir_all!(Path("/notes")).is_ok())
+                assert(write_text!(Path("/notes/SHA256SUMS"), "").is_ok())
+                complete := "😀".repeat(62500) + (if extra: "x" else: "")
+                files := write_release_notes!(Path("/notes"), "0.0.4", "owner/repo", complete)
+                    .expect("notes")
+                if extra:
+                    assert_equal(files, ["/notes/CHANGELOG-v0.0.4.md"])
+                    assert_equal(read_text!(Path(files[0])).expect("complete notes"), complete)
+                    short := read_text!(Path("/notes/notes.md")).expect("short notes")
+                    # Original summary repeats the first line; ordinary release
+                    # notes begin with the short ASCII Commit heading.
+                    assert(short.contains("releases/download/v0.0.4/CHANGELOG-v0.0.4.md"))
+                    assert_equal(
+                        read_text!(Path("/notes/SHA256SUMS")).expect("sums"),
+                        "${checksum!(Path(files[0])).expect("hash")}  CHANGELOG-v0.0.4.md\n",
+                    )
+                else:
+                    assert(files.is_empty())
+                    assert_equal(
+                        read_text!(Path("/notes/notes.md")).expect("inline notes"),
+                        complete,
+                    )

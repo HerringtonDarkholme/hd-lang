@@ -1,0 +1,349 @@
+use pkg.doc_files.ToolError
+use pkg.release.command
+use pkg.release_notes.Patterns
+use pkg.release_workflow.{
+    TestRuns,
+    main_test_notice,
+    release_notes,
+    verified_assets,
+    write_release_notes,
+}
+use pkg.spec_compare.trim
+use std.encoding.json.{Json, decode, encode}
+use std.fs.{FsRead, FsWrite, read_text, append_text, stat}
+use std.host.{Env, env}
+use std.path.Path
+use std.time.{Clock, s}
+use std.process.Process
+
+fn git!(root: Path, args: List[string]) -> Result[string, ToolError] $ Process + Clock + Console:
+    command!(root, "git", args, 60s).map(fn(text): trim(text))
+
+fn gh!(root: Path, args: List[string]) -> Result[string, ToolError] $ Process + Clock + Console:
+    command!(root, "gh", args, 60s)
+
+fn required(name: string) -> Result[string, ToolError] $ Env:
+    value := env(name).unwrap_or("")
+    if value.is_empty(): .Err(.Host("$name is required")) else: .Ok(value)
+
+fn version!(root: Path) -> Result[string, ToolError] $ FsRead:
+    Patterns::new()?
+        .manifest_version(
+            read_text!(root.join("Cargo.toml")).map_err(fn(error): ToolError.Host("$error"))?
+        )
+
+pub fn gate!(
+    root: Path,
+) -> Result[void, ToolError] $ FsRead + FsWrite + Env + Process + Clock + Console:
+    version := version!(root)?
+    sha := git!(root, ["rev-parse", "HEAD"])?
+    dry := env("GITHUB_EVENT_NAME") == .Some("workflow_dispatch")
+    if !dry && env("GITHUB_REF_NAME") != .Some("v$version"):
+        return .Err(.Host("tag must be v$version, matching Cargo.toml"))
+    if !dry && git!(root, ["rev-parse", "v$version^{commit}"])? != sha:
+        return .Err(.Host("tag does not identify the checked-out commit"))
+    repo := required("GITHUB_REPOSITORY")?
+    response := decode::[TestRuns](
+        gh!(
+            root,
+            [
+                "api",
+                "repos/$repo/actions/workflows/test.yml/runs?branch=main&event=push&head_sha=$sha&per_page=100",
+            ],
+        )?,
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    if git!(root, ["merge-base", "--is-ancestor", sha, "origin/main"]).is_err():
+        return .Err(.Host("$sha is not on main"))
+    notice := main_test_notice(response.workflow_runs, sha)
+    println("::notice::$notice")
+    tag := if dry:
+        "dry-run-v$version-${env("GITHUB_RUN_ID").unwrap_or("undefined")}"
+    else:
+        "v$version"
+    output := required("GITHUB_OUTPUT")?
+    append_text!(root.join(output), "version=$version\nsha=$sha\ntag=$tag\ndry=$dry\n")
+        .map_err(fn(error): ToolError.Host("$error"))?
+    println("Release $tag from $sha; $notice.")
+    .Ok(())
+
+fn truthy(value: Json?) -> bool:
+    match value:
+        .None => false
+        .Some(.Null) => false
+        .Some(.Bool(value)) => value
+        .Some(.Text(value)) => !value.is_empty()
+        .Some(.Number(value)) =>
+            value.as_f64().map(fn(value): value != 0.0 && !value.is_nan()).unwrap_or(false)
+        _ => true
+
+fn release_by_tag!(
+    root: Path,
+    repo: string,
+    tag: string,
+) -> Result[bool?, ToolError] $ Process + Clock + Console:
+    fields := [for field in repo.split("/") => field]
+    owner := fields[0]
+    name := fields.get(1).unwrap_or("")
+    if owner.is_empty() || name.is_empty():
+        return .Err(.Host("expected owner/repository"))
+    query := "query(\$owner:String!,\$name:String!,\$tag:String!) {\n    repository(owner:\$owner,name:\$name) { release(tagName:\$tag) { isDraft } }\n  }"
+    response := decode::[Json](
+        gh!(
+            root,
+            [
+                "api",
+                "graphql",
+                "-f",
+                "query=$query",
+                "-f",
+                "owner=$owner",
+                "-f",
+                "name=$name",
+                "-f",
+                "tag=$tag",
+            ],
+        )?,
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    errors := response.get("errors")
+    repository := response.get("data").and_then(fn(data): data.get("repository"))
+    if truthy(errors) || !truthy(repository):
+        detail := errors.map(encode).unwrap_or("undefined")
+        return .Err(.Host("release lookup failed: $detail"))
+    release := repository.and_then(fn(repository): repository.get("release"))
+    if truthy(release):
+        .Ok(.Some(truthy(release.and_then(fn(value): value.get("isDraft")))))
+    else:
+        .Ok(.None)
+
+pub fn publish!(
+    root: Path,
+) -> Result[void, ToolError] $ FsRead + FsWrite + Env + Process + Clock + Console:
+    directory := root.join("target/release-download").normalize()
+    version := version!(root)?
+    dry := env("GITHUB_EVENT_NAME") == .Some("workflow_dispatch")
+    tag := env("RELEASE_TAG").unwrap_or("")
+    if tag.is_empty() || (!dry && tag != "v$version"):
+        return .Err(.Host("RELEASE_TAG does not match this release"))
+    let mut files = verified_assets!(directory)?
+    notes := directory.join("notes.md")
+    heading := "Commit: ${git!(root, ["rev-parse", "HEAD"])?}\n\n"
+    changelog := if (
+        stat!(root.join("CHANGELOG.md"))
+            .map_err(fn(error): ToolError.Host("$error"))?
+            .is_some()
+    ):
+        read_text!(root.join("CHANGELOG.md")).map_err(fn(error): ToolError.Host("$error"))?
+    else:
+        ""
+    complete := (
+        heading
+        + (if dry:
+            "Draft validation of the tag release path; crates.io publishing is disabled.\n"
+        else:
+            release_notes(changelog, version)?)
+    )
+    attachments := write_release_notes!(
+        directory,
+        version,
+        env("GITHUB_REPOSITORY").unwrap_or(""),
+        complete,
+    )?
+    files.extend(attachments)
+    repo := required("GITHUB_REPOSITORY")?
+    prior := release_by_tag!(root, repo, tag)?
+    if dry && prior == .Some(false):
+        return .Err(.Host("refusing to replace a published release with a dry run"))
+    if prior.is_none():
+        _ := gh!(
+            root,
+            [
+                "release",
+                "create",
+                tag,
+                "--draft",
+                "--target",
+                git!(root, ["rev-parse", "HEAD"])?,
+                "--title",
+                tag,
+                "--notes-file",
+                string(notes),
+            ],
+        )?
+    _ := gh!(root, ["release", "upload", tag, files..., "--clobber"])?
+    let mut edit = ["release", "edit", tag, "--title", tag, "--notes-file", string(notes)]
+    if !dry:
+        edit.push("--latest")
+    edit.push(if dry: "--draft=true" else: "--draft=false")
+    _ := gh!(root, edit)?
+    kind := if dry: "Draft" else: "Release"
+    println("$kind $tag: five native-tested archives and SHA256SUMS uploaded.")
+    .Ok(())
+
+tests:
+    use std.console.MemoryConsole
+    use std.fs.{MemoryFs, create_dir_all, write_text}
+    use std.host.ScriptedEnv
+    use std.process.{ScriptedProcess, ProcessOutput}
+    use std.time.{ManualClock, Timestamp}
+    use pkg.release_workflow.{targets, archive_name, checksum}
+
+    it("release gate reports red or unfinished main tests without blocking the tag"):
+        for dry in [false, true]:
+            for state in ["completed", "in_progress"]:
+                fs := MemoryFs::new()
+                process := ScriptedProcess::new()
+                process.reply("git", .Ok(ProcessOutput { stdout: "abc\n" }))
+                if !dry:
+                    process.reply("git", .Ok(ProcessOutput { stdout: "abc\n" }))
+                process.reply("git", .Ok(ProcessOutput {}))
+                process.reply(
+                    "gh",
+                    .Ok(
+                        ProcessOutput {
+                            stdout: "{\"workflow_runs\":[{\"id\":42,\"head_sha\":\"abc\",\"conclusion\":\"failure\",\"status\":\"$state\"}]}",
+                        },
+                    ),
+                )
+                console := MemoryConsole::new()
+                clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+                environment := ScriptedEnv::new(
+                    {
+                        "GITHUB_EVENT_NAME": if dry: "workflow_dispatch" else: "push",
+                        "GITHUB_REF_NAME": "v0.0.8",
+                        "GITHUB_REPOSITORY": "owner/repo",
+                        "GITHUB_RUN_ID": "123",
+                        "GITHUB_OUTPUT": "output",
+                    }
+                )
+                $.with(
+                    FsRead=fs,
+                    FsWrite=fs,
+                    Process=process,
+                    Env=environment,
+                    Clock=clock,
+                    Console=console,
+                ):
+                    assert(create_dir_all!(Path("/repo")).is_ok())
+                    assert(
+                        write_text!(
+                            Path("/repo/Cargo.toml"),
+                            "[workspace.package]\nversion = \"0.0.8\"\n",
+                        )
+                            .is_ok(),
+                    )
+                    assert(gate!(Path("/repo")).is_ok())
+                    tag := if dry: "dry-run-v0.0.8-123" else: "v0.0.8"
+                    assert_equal(
+                        read_text!(Path("/repo/output")).expect("output"),
+                        "version=0.0.8\nsha=abc\ntag=$tag\ndry=$dry\n",
+                    )
+                assert(console.output().join("").contains("::notice::main's Test run 42"))
+                calls := process.received()
+                assert_equal(calls.len(), if dry: 3 else: 4)
+                assert_equal(
+                    calls[calls.len() - 1].args,
+                    ["merge-base", "--is-ancestor", "abc", "origin/main"],
+                )
+
+    it("publication preserves drafts, creates absent releases and rejects damage before any child"):
+        for dry in [true, false]:
+            for prior in ["null", "{\"isDraft\":true}", "{\"isDraft\":false}"]:
+                fs := MemoryFs::new()
+                process := ScriptedProcess::new()
+                for _unused in 0..2:
+                    process.reply("git", .Ok(ProcessOutput { stdout: "abc\n" }))
+                process.reply(
+                    "gh",
+                    .Ok(
+                        ProcessOutput {
+                            stdout: "{\"data\":{\"repository\":{\"release\":$prior}}}",
+                        },
+                    ),
+                )
+                for _unused in 0..3:
+                    process.reply("gh", .Ok(ProcessOutput {}))
+                console := MemoryConsole::new()
+                clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+                tag := if dry: "dry-run-v0.0.8-123" else: "v0.0.8"
+                environment := ScriptedEnv::new(
+                    {
+                        "GITHUB_EVENT_NAME": if dry: "workflow_dispatch" else: "push",
+                        "GITHUB_REPOSITORY": "owner/repo",
+                        "RELEASE_TAG": tag,
+                    }
+                )
+                $.with(
+                    FsRead=fs,
+                    FsWrite=fs,
+                    Process=process,
+                    Env=environment,
+                    Clock=clock,
+                    Console=console,
+                ):
+                    directory := Path("/repo/target/release-download")
+                    assert(create_dir_all!(directory).is_ok())
+                    assert(
+                        write_text!(
+                            Path("/repo/Cargo.toml"),
+                            "[workspace.package]\nversion = \"0.0.8\"\n",
+                        )
+                            .is_ok(),
+                    )
+                    assert(
+                        write_text!(Path("/repo/CHANGELOG.md"), "## v0.0.8\nPublished notes.\n")
+                            .is_ok(),
+                    )
+                    for target in targets():
+                        name := archive_name(target)
+                        file := directory.join(name)
+                        assert(write_text!(file, "binary for $target").is_ok())
+                        assert(
+                            write_text!(
+                                Path("$file.sha256"),
+                                "${checksum!(file).expect("hash")}  $name\n",
+                            )
+                                .is_ok(),
+                        )
+                    if dry && prior == "{\"isDraft\":false}":
+                        assert(publish!(Path("/repo")).is_err())
+                        assert_equal(process.received().len(), 2)
+                    else:
+                        assert(publish!(Path("/repo")).is_ok())
+                        calls := process.received().filter(fn(call): call.program == "gh")
+                        assert_equal(calls.len(), if prior == "null": 4 else: 3)
+                        if prior == "null":
+                            assert_equal(
+                                calls[1].args,
+                                [
+                                    "release",
+                                    "create",
+                                    tag,
+                                    "--draft",
+                                    "--target",
+                                    "abc",
+                                    "--title",
+                                    tag,
+                                    "--notes-file",
+                                    string(directory.join("notes.md")),
+                                ],
+                            )
+                        upload := calls[calls.len() - 2].args
+                        assert_equal(upload[0], "release")
+                        assert_equal(upload[1], "upload")
+                        assert_equal(upload.len(), 10)
+                        assert_equal(upload[9], "--clobber")
+                        edit := calls[calls.len() - 1].args
+                        assert_equal(
+                            edit[edit.len() - 1],
+                            if dry: "--draft=true" else: "--draft=false"
+                        )
+                        assert_equal(edit.contains(&"--latest"), !dry)
+                        before := process.received().len()
+                        assert(
+                            write_text!(directory.join(archive_name(targets()[0])), "tampered")
+                                .is_ok(),
+                        )
+                        assert(publish!(Path("/repo")).is_err())
+                        assert_equal(process.received().len(), before)

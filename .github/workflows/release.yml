@@ -37,11 +37,15 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
+      - uses: HerringtonDarkholme/setup-hd@v1
+        with:
+          version: v0.0.8
       - name: Require the matching version and a commit on main
         id: release
         env:
+          HD: hd
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/release-workflow.ts gate
+        run: bash scripts/hd-tools.sh release-workflow gate
 
   build:
     needs: gate
@@ -76,7 +80,7 @@ jobs:
           package-manager-cache: false
       - uses: HerringtonDarkholme/setup-hd@v1
         with:
-          version: v0.0.7
+          version: v0.0.8
       - uses: Swatinem/rust-cache@v2.9.2
         with:
           key: release-${{ matrix.target }}
@@ -94,7 +98,7 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         shell: bash
-        run: node scripts/release-workflow.ts pack "$TARGET"
+        run: bash scripts/hd-tools.sh release-workflow pack "$TARGET"
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.target }}
@@ -119,6 +123,9 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
+      - uses: HerringtonDarkholme/setup-hd@v1
+        with:
+          version: v0.0.8
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
@@ -126,9 +133,10 @@ jobs:
           path: target/release-download
       - name: Verify all five archives and upload the release
         env:
+          HD: hd
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.gate.outputs.tag }}
-        run: node scripts/release-workflow.ts publish
+        run: bash scripts/hd-tools.sh release-workflow publish
 
   registry:
     needs: [gate, publish]

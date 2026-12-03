@@ -1,0 +1,181 @@
+use pkg.doc_files.ToolError
+use pkg.release.command
+use pkg.release_notes.Patterns
+use pkg.release_workflow.{archive_name, checksum, targets}
+use pkg.spec_compare.trim
+use std.console.eprint
+use std.fs.{FsRead, FsWrite, copy, create_dir_all, read_text, remove_dir_all, stat, write_text}
+use std.host.{Env, Sys, env}
+use std.path.{Path, absolute}
+use std.process.{Command, Process, ProcessError, ProcessOutput}
+use std.task.{TimedOut, apply, timeout}
+use std.time.{Clock, s}
+
+@error
+enum SmokeError:
+    @error("$error")
+    Process(
+        @from
+        error: ProcessError,
+    )
+    @error("release command deadline exceeded")
+    Deadline(
+        @from
+        error: TimedOut,
+    )
+
+pub fn native_target(rustc: string, requested: string?) -> Result[string, ToolError]:
+    let host: string? = .None
+    for line in rustc.split("\n"):
+        if line.starts_with("host: "):
+            host = .Some(
+                line.slice(6, line.len()).strip_suffix("\r").unwrap_or(line.slice(6, line.len())),
+            )
+            break
+    target := requested.or(host).unwrap_or("")
+    if !targets().contains(&target):
+        return .Err(.Host("unknown release target: $target"))
+    if host != .Some(target):
+        return .Err(.Host("native runner required: ${host.unwrap_or("undefined")} != $target"))
+    .Ok(target)
+
+fn smoke!(
+    directory: Path,
+    executable: Path,
+    args: List[string],
+) -> Result[string, ToolError] $ Process + Clock + Console:
+    # Inherit ordinary environment values, but remove the caller's SDK override
+    # and empty PATH: the archive must find its own std and Wasmtime runtime.
+    let result: Result[ProcessOutput, SmokeError] = apply!(timeout(60s, cleanup=2s)):
+        Command::new(string(executable))
+            .args(args)
+            .current_dir(directory)
+            .env("PATH", "")
+            .env_remove("HD_STD")
+            .run!()
+            .map_err(fn(error): SmokeError.Process(error))
+    output := result.map_err(fn(error): ToolError.Host("$error"))?
+    eprint(output.stderr)
+    if output.status != 0:
+        return .Err(.Host("Command failed: $executable ${args.join(" ")}\n${output.stderr}"))
+    .Ok(output.stdout)
+
+pub fn pack!(
+    root: Path,
+    requested: string?,
+    binary_source: Path? = .None,
+    build_log: Path? = .None,
+) -> Result[void, ToolError] $ FsRead + FsWrite + Env + Sys + Process + Clock + Console:
+    root := absolute(root).map_err(fn(error): ToolError.Host("$error"))?
+    target := native_target(command!(root, "rustc", ["-vV"], 60s)?, requested)?
+    version := Patterns::new()?
+        .manifest_version(
+            read_text!(root.join("Cargo.toml")).map_err(fn(error): ToolError.Host("$error"))?
+        )?
+    work := root.join("target/release-assets")
+    bundle := work.join(target)
+    create_dir_all!(bundle).map_err(fn(error): ToolError.Host("$error"))?
+    windows := target.contains("windows")
+    binary := if windows: "hd.exe" else: "hd"
+    binary_input := binary_source.unwrap_or(root.join("target/$target/dist/$binary"))
+    copy!(binary_input, bundle.join(binary)).map_err(fn(error): ToolError.Host("$error"))?
+    _ := command!(
+        root,
+        "bash",
+        [
+            "scripts/hd-tools.sh",
+            "std-assets",
+            "native",
+            string(build_log.unwrap_or(Path("target/hd-release-build.jsonl"))),
+            string(bundle.join("lib/std")),
+        ],
+        60s,
+    )?
+    copy!(root.join(".node-version"), bundle.join(".node-version"))
+        .map_err(fn(error): ToolError.Host("$error"))?
+    name := archive_name(target)
+    archive := work.join(name)
+    tar := if windows:
+        string(Path(env("SystemRoot").unwrap_or("C:\\Windows")).join("System32/tar.exe"))
+    else:
+        "tar"
+    options := if windows: ["-a", "-cf"] else: ["-czf"]
+    # Fixed child count; copying, archiving and hashing are linear in SDK bytes.
+    _ := command!(
+        root,
+        tar,
+        [options..., string(archive), "-C", string(bundle), binary, ".node-version", "lib/std"],
+        60s,
+    )?
+    unpacked := work.join("smoke-$target")
+    if stat!(unpacked).map_err(fn(error): ToolError.Host("$error"))?.is_some():
+        remove_dir_all!(unpacked).map_err(fn(error): ToolError.Host("$error"))?
+    create_dir_all!(unpacked).map_err(fn(error): ToolError.Host("$error"))?
+    _ := command!(root, tar, ["-xf", string(archive), "-C", string(unpacked)], 60s)?
+    executable := unpacked.join(binary)
+    shown := trim(smoke!(unpacked, executable, ["--version"])?)
+    if shown != "hd $version":
+        return .Err(.Host("wrong binary version: $shown (expected $version)"))
+    source := unpacked.join("hello.hd")
+    write_text!(source, "pub fn main() -> void \$ Console:\n    println(\"hello from hd\")\n")
+        .map_err(fn(error): ToolError.Host("$error"))?
+    output := smoke!(
+        unpacked,
+        executable,
+        ["--engine", "wasmtime", "--time-limit", "15s", string(source)],
+    )?
+    if output.replace("\r\n", "\n") != "hello from hd\n":
+        return .Err(.Host("archive did not run hello-world: ${debug(output)}"))
+    write_text!(Path("$archive.sha256"), "${checksum!(archive)?}  $name\n")
+        .map_err(fn(error): ToolError.Host("$error"))?
+    println("$target: unpacked archive passed --version and hello-world on its native runner")
+    .Ok(())
+
+## Test a native CI build through exactly the release archive path.
+pub fn smoke_native!(
+    root: Path,
+    build_log: Path,
+) -> Result[void, ToolError] $ FsRead + FsWrite + Env + Sys + Process + Clock + Console:
+    os := $.use(Sys).os().map_err(fn(error): ToolError.Host("$error"))?
+    binary := if os == "windows": "hd.exe" else: "hd"
+    pack!(root, .None, .Some(root.join("target/release/$binary")), .Some(build_log))
+
+tests:
+    use std.console.MemoryConsole
+    use std.process.ScriptedProcess
+    use std.time.{ManualClock, Timestamp}
+
+    it("release pack requires the requested target's native runner"):
+        for target in targets():
+            assert_equal(
+                native_target("rustc 1.93\nhost: $target\r\nrelease: 1.93\n", .None).expect("host"),
+                target,
+            )
+            assert_equal(
+                native_target("host: $target\n", .Some(target)).expect("requested"),
+                target,
+            )
+        assert(
+            native_target("host: aarch64-apple-darwin\n", .Some("x86_64-pc-windows-msvc")).is_err(),
+        )
+        assert(native_target("no host\n", .None).is_err())
+        assert(native_target("host: unknown\n", .None).is_err())
+
+    it("release archive smoke removes only the external SDK and empties PATH"):
+        process := ScriptedProcess::new()
+        process.reply("/archive/hd", .Ok(ProcessOutput { stdout: "hd 0.0.8\n" }))
+        process.reply("/archive/hd", .Ok(ProcessOutput { status: 1, stderr: "broken SDK\n" }))
+        console := MemoryConsole::new()
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        $.with(Process=process, Clock=clock, Console=console):
+            assert_equal(
+                smoke!(Path("/archive"), Path("/archive/hd"), ["--version"]).expect("version"),
+                "hd 0.0.8\n",
+            )
+            assert(smoke!(Path("/archive"), Path("/archive/hd"), ["hello.hd"]).is_err())
+        calls := process.received()
+        assert_equal(calls.len(), 2)
+        for call in calls:
+            assert_equal(call.current_dir, .Some(Path("/archive")))
+            assert_equal(call.env, [("PATH", .Some("")), ("HD_STD", .None)])
+            assert(!call.env_cleared)

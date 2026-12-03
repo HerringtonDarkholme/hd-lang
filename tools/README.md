@@ -2,7 +2,7 @@
 
 The existing `tools/` directory is one hd package. Named tasks live in
 `tasks/`; shared document, inventory and reporting code lives in `src/`.
-The tasks require released hd v0.0.7. The lane gate uses its process stdio and path APIs.
+The tasks require released hd v0.0.8. Release packaging uses its process environment-removal API.
 
 From the repository root:
 
@@ -20,6 +20,10 @@ bash scripts/hd-tools.sh check-typescript-sources
 bash scripts/hd-tools.sh check-cost
 bash scripts/hd-tools.sh count-audit target/count-audit/cases.jsonl
 bash scripts/hd-tools.sh rebar-report /path/to/measurements.csv
+bash scripts/hd-tools.sh release-workflow gate
+bash scripts/hd-tools.sh release-workflow pack TARGET
+bash scripts/hd-tools.sh release-workflow smoke-native BUILD_JSON
+bash scripts/hd-tools.sh release-workflow publish
 bash scripts/hd-tools.sh count-operations --compiler /absolute/path/to/count_ops
 bash scripts/hd-tools.sh check-bench-packages --hd /absolute/path/to/compiler
 bash scripts/hd-tools.sh check-metrics-fixtures --hd /absolute/path/to/compiler
@@ -41,7 +45,7 @@ code by default, with two jobs and a ten-minute command limit.
 nor builds a compiler. `HD_CACHE` selects a cache; the default is
 `target/tools-cache`. `HD_TOOLS_TIME_LIMIT` changes the command limit.
 
-CI installs `HerringtonDarkholme/setup-hd@v1` once, pinned to v0.0.7,
+CI installs `HerringtonDarkholme/setup-hd@v1` once, pinned to v0.0.8,
 and sets `HD=hd` so the tasks use stage0 independently of main's build
 artifacts.
 
@@ -153,6 +157,14 @@ trailers. Historical rule reads share the batched HD spec reader. Failures
 before the commit restore the three original files and their index state;
 a tag failure keeps the already-created commit. The task never pushes or
 publishes.
+
+`release-workflow` is the release workflow driver. `gate` checks the tag and
+main ancestry and reports main's Test status as a notice. `pack TARGET` bundles
+the already-built native binary, std and Node version; `smoke-native BUILD_JSON`
+uses the ordinary CI build through the same packaging path. Both unpack the
+archive and run its binary with empty PATH and no external `HD_STD`.
+`publish` verifies all five checksums before creating or updating a release;
+workflow-dispatch runs remain drafts. These commands do not build a compiler.
 
 `std-assets native BUILD_JSON DESTINATION` packages the complete std source
 and matching build manifest. `artifacts BUILD_JSON` prints the two generated

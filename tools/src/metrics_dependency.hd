@@ -99,8 +99,7 @@ fn prepare_and_check!(
     )?
     if result.status != 0:
         text := (result.stdout + result.stderr).trim()
-        lines := text.split("\n")
-        head := lines.slice(0, if lines.len() < 3: lines.len() else: 3).join(" | ")
+        head := [for line in text.split("\n").take(3) => line].join(" | ")
         return .Ok(
             .Some("hd add of a local dependency exited ${result.status}: ${excerpt(head, 300)}"),
         )

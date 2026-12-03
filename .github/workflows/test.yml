@@ -101,7 +101,7 @@ jobs:
       - name: Set up stage0 hd for repository tools
         uses: HerringtonDarkholme/setup-hd@v1
         with:
-          version: v0.0.7
+          version: v0.0.8
 
       # hd_command's build script strips the Node host.
       - name: Set up Node
@@ -189,7 +189,7 @@ jobs:
       - name: Smoke test the native SDK archive
         env:
           HD: hd
-        run: node scripts/release-workflow.ts smoke-native target/ci-build.json
+        run: bash scripts/hd-tools.sh release-workflow smoke-native target/ci-build.json
 
       - name: Store the build
         uses: actions/upload-artifact@v4
@@ -236,7 +236,7 @@ jobs:
       - name: Set up stage0 hd for repository tools
         uses: HerringtonDarkholme/setup-hd@v1
         with:
-          version: v0.0.7
+          version: v0.0.8
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
@@ -433,7 +433,7 @@ jobs:
       - name: Set up stage0 hd for repository tools
         uses: HerringtonDarkholme/setup-hd@v1
         with:
-          version: v0.0.7
+          version: v0.0.8
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
@@ -625,7 +625,7 @@ jobs:
         if: matrix.shard == 'cli and host'
         uses: HerringtonDarkholme/setup-hd@v1
         with:
-          version: v0.0.7
+          version: v0.0.8
 
       - name: Fetch the build
         uses: actions/download-artifact@v4
@@ -812,7 +812,7 @@ jobs:
       - name: Set up hd tools
         uses: HerringtonDarkholme/setup-hd@v1
         with:
-          version: v0.0.7
+          version: v0.0.8
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2.9.2
@@ -875,7 +875,7 @@ jobs:
       - name: Smoke test the native SDK archive
         env:
           HD: hd
-        run: node scripts/release-workflow.ts smoke-native target/ci-host-build.json
+        run: bash scripts/hd-tools.sh release-workflow smoke-native target/ci-host-build.json
 
       - name: Test
         env:
