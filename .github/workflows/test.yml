@@ -856,11 +856,25 @@ jobs:
           HD: hd
         run: node scripts/release-workflow.ts smoke-native target/ci-host-build.json
 
+      # cargo runs one test binary at a time, and each keeps about 2.7 of 4
+      # cores busy (Linux run 47003760493). The CLI conformance suite, one
+      # test of 2 min on Windows, runs beside the rest. Both commands select
+      # the same packages, so neither rebuilds.
       - name: Test
+        shell: bash
         env:
           HD: hd
           HD_STD: ${{ github.workspace }}/target/release/lib/std
-        run: cargo ${{ matrix.cargo-config }} test --release --no-fail-fast --features hd_command/dist -p hd_cache -p hd_run_wasmtime -p hd_command
+        run: |
+          set -uo pipefail
+          test=(cargo ${{ matrix.cargo-config }} test --release --no-fail-fast --features hd_command/dist -p hd_cache -p hd_run_wasmtime -p hd_command)
+          suite=cli_conformance_passes_except_known_failures
+          ("${test[@]}" --test cli_conformance "$suite" -- --exact 2>&1 | awk '{ print "[cli conformance] " $0; fflush() }') &
+          conformance=$!
+          "${test[@]}" -- --skip "$suite"
+          status=$?
+          wait "$conformance" || status=1
+          exit "$status"
 
   # Split from the tests so the longest suite overlaps with the rest. Each
   # mode runs the Build job's conformance binary.
