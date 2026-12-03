@@ -46,6 +46,11 @@ pub fn starts_with(path: Path, base: Path) -> bool:
 pub fn ends_with(path: Path, suffix: Path) -> bool:
     parts.ends_with(path, suffix, false)
 
+## Whether the whole path fits a `glob!` pattern in this dialect, lexically.
+## See [std-path.matches.explicit](../../../spec/std/path.md#r-std-path.matches.explicit).
+pub fn matches(path: Path, pattern: string) -> bool:
+    parts.glob_matches(path, pattern, false)
+
 ## The file name before its first non-leading dot, or none without a file name.
 ## See [std-path.file-prefix.value](../../../spec/std/path.md#r-std-path.file-prefix.value).
 pub fn file_prefix(path: Path) -> string?:

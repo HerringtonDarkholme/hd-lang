@@ -307,6 +307,30 @@ fn parents(path: Path) -> List[Path]:
 11. r[std-path.file-helpers.explicit] Both dialect modules expose `file_prefix`, `with_file_name`, `add_extension`, `starts_with`, and `ends_with` with the path as their first argument.
 12. r[std-path.hash-ord] `Path` implements `Hash`, `PartialOrd`, and `Ord` consistently with its exact written-text equality; ordering is lexicographic UTF-8 ordering.
 
+## Glob Matching
+
+`Path.matches` tests a path against a [`glob!`](fs.md#walking-and-globbing) pattern without reading the file system.
+
+| Call | Result |
+| --- | --- |
+| `Path("src/a/b.hd").matches("src/**/*.hd")` | `true` |
+| `Path("src").matches("src/**")` | `false`: a last `**` needs one component |
+| `Path("x/a.hd").matches("*.hd")` | `false`: `*` stays within one component |
+| `Path("a/b").matches("/a/*")` | `false`: the pattern is absolute |
+| `Path("a").matches("[a")` | `false`: the pattern is invalid |
+
+1. r[std-path.matches.decl] `Path.matches(&self, pattern: string) -> bool` is true when the whole path fits `pattern`.
+2. r[std-path.matches.lexical] Matching reads no file system and normalizes neither side; both are split into components by the host dialect, as `components` splits them.
+3. r[std-path.matches.names] Each name component of the pattern matches one name component of the path, with `*`, `?`, classes and literals as in [`std-fs.glob.star`](fs.md#r-std-fs.glob.star) through [`std-fs.glob.dot`](fs.md#r-std-fs.glob.dot).
+4. r[std-path.matches.deep] A `**` component matches zero or more path components; as the last pattern component it matches one or more, as in [`std-fs.glob.deep-last`](fs.md#r-std-fs.glob.deep-last).
+5. r[std-path.matches.exact] A prefix, a root, `.` and `..` in the pattern match only the same component, so a relative pattern never matches an absolute path. A name pattern never matches `.` or `..`.
+6. r[std-path.matches.none] A pattern with no component besides a prefix and root matches no path. So does a pattern that [`std-fs.glob.error`](fs.md#r-std-fs.glob.error) rejects.
+7. r[std-path.matches.explicit] `posix.matches(path: Path, pattern: string) -> bool` and `windows.matches(path: Path, pattern: string) -> bool` match in that dialect, whatever the host's.
+
+> **Why.** A path matches exactly when `glob!` would list it, given the entries it names, so one pattern serves both; `glob!` and `matches` share one matcher.
+> It is the single-backtrack-point wildcard scan of Go's `path.Match` and the `glob` crate, run over characters and again over components: polynomial time, never exponential.
+> An invalid pattern matches nothing, so the method stays a plain `bool`.
+
 ## Separators
 
 ```text

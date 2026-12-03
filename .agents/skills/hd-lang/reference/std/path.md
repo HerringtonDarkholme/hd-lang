@@ -73,6 +73,17 @@ pub fn ends_with(&self, suffix: Path) -> bool
 Whether suffix is a suffix of complete lexical components.
 See [std-path.ends-with](spec/std/path.md#r-std-path.ends-with).
 
+<a id="Path.matches"></a>
+### `Path.matches`
+
+```hd
+pub fn matches(&self, pattern: string) -> bool
+```
+
+Whether the whole path fits a `glob!` pattern, lexically, with no file system access.
+Example: `Path("src/a/b.hd").matches("src/**/*.hd")` is true; `Path("src").matches("src/**")` is false.
+See [std-path.matches.decl](spec/std/path.md#r-std-path.matches.decl).
+
 <a id="Path.file_prefix"></a>
 ### `Path.file_prefix`
 

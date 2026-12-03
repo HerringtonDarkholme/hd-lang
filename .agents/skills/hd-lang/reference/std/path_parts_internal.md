@@ -13,6 +13,10 @@ The component cursor that the path APIs share.
 - [`add_extension`](#add_extension)
 - [`Ancestors`](#Ancestors): A lazy path/parent sequence sharing one canonical text after the first value.
 - [`ancestors`](#ancestors)
+- [`GlobPiece`](#GlobPiece)
+- [`glob_component_matches`](#glob_component_matches)
+- [`parse_glob_component`](#parse_glob_component)
+- [`glob_matches`](#glob_matches)
 
 <a id="Component"></a>
 ## `Component`
@@ -111,6 +115,38 @@ See [std-path.ancestors.iterator](spec/std/path.md#r-std-path.ancestors.iterator
 
 ```hd
 pub fn ancestors(path: Path, windows: bool) -> Ancestors
+```
+
+<a id="GlobPiece"></a>
+## `GlobPiece`
+
+```hd
+pub enum GlobPiece:
+    Literal(char)
+    One
+    Many
+    Class(negated: bool, ranges: List[(char, char)])
+```
+
+<a id="glob_component_matches"></a>
+## `glob_component_matches`
+
+```hd
+pub fn glob_component_matches(pieces: List[GlobPiece], name: string) -> bool
+```
+
+<a id="parse_glob_component"></a>
+## `parse_glob_component`
+
+```hd
+pub fn parse_glob_component(component: string) -> Result[List[GlobPiece], string]
+```
+
+<a id="glob_matches"></a>
+## `glob_matches`
+
+```hd
+pub fn glob_matches(path: Path, pattern: string, windows: bool) -> bool
 ```
 
 Reference: [std.path_parts_internal](spec/std/path.md)

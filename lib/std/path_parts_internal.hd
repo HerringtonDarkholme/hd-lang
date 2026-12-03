@@ -257,3 +257,194 @@ impl Iterator[Path] for Ancestors:
         _ := self.body.next_back_span()?
         end := if self.body.back < self.root_end: self.root_end else: self.body.back
         .Some(Path(self.body.text.slice(0, end)))
+
+# Glob matching, shared by `glob!` (spec/std/fs.md#walking-and-globbing)
+# and `Path.matches` (r-std-path.matches.decl). One wildcard matcher runs at
+# both levels: over a component's characters, where `*` is the star, and
+# over a path's components, where `**` is.
+
+# One piece of a glob component's pattern. Each piece but `Many` matches one
+# character (r-std-fs.glob.star, r-std-fs.glob.class).
+pub enum GlobPiece:
+    Literal(char)
+    One
+    Many
+    Class(negated: bool, ranges: List[(char, char)])
+
+# A pattern piece over items `T`: a star matches any run of items, the
+# empty run included, and every other piece matches exactly one item.
+trait WildcardPiece[T]:
+    fn is_star(&self) -> bool
+    fn accepts(&self, item: &T) -> bool
+
+impl WildcardPiece[char] for GlobPiece:
+    fn is_star(&self) -> bool:
+        match *self:
+            .Many => true
+            _ => false
+
+    fn accepts(&self, c: &char) -> bool:
+        match *self:
+            .Literal(expected) => expected == *c
+            .One => true
+            .Many => false
+            .Class(negated, ranges) =>
+                let inside = false
+                for (low, high) in ranges:
+                    if *c >= low && *c <= high:
+                        inside = true
+                inside != negated
+
+# Greedy matching with one backtrack point, the last star: on a mismatch
+# the star takes one more item and matching resumes after it. Every piece
+# but a star takes one item, so an earlier star never needs retrying. This
+# is Go's `path.Match` and the `glob` crate's scheme: O(items × pieces) in
+# the worst case, with no exponential backtracking.
+fn wildcard_matches[T, P < WildcardPiece[T]](pieces: &List[P], items: &List[T]) -> bool:
+    let at: usize = 0
+    let in_pattern: usize = 0
+    let star: usize? = .None
+    let mark: usize = 0
+    while at < items.len():
+        if in_pattern < pieces.len() && pieces[in_pattern].is_star():
+            star = .Some(in_pattern)
+            mark = at
+            in_pattern = in_pattern + 1
+        else if in_pattern < pieces.len() && pieces[in_pattern].accepts(&items[at]):
+            in_pattern = in_pattern + 1
+            at = at + 1
+        else:
+            match star:
+                .Some(from) =>
+                    in_pattern = from + 1
+                    mark = mark + 1
+                    at = mark
+                .None => return false
+    while in_pattern < pieces.len():
+        if !pieces[in_pattern].is_star():
+            return false
+        in_pattern = in_pattern + 1
+    true
+
+# Whether one name fits one component's pieces.
+pub fn glob_component_matches(pieces: List[GlobPiece], name: string) -> bool:
+    let mut chars: List[char] = []
+    for c in name.chars():
+        chars.push(c)
+    wildcard_matches(&pieces, &chars)
+
+# A component's pieces, or the reason the pattern is invalid
+# (r-std-fs.glob.error).
+pub fn parse_glob_component(component: string) -> Result[List[GlobPiece], string]:
+    let mut chars: List[char] = []
+    for c in component.chars():
+        chars.push(c)
+    let mut pieces: List[GlobPiece] = []
+    let at: usize = 0
+    while at < chars.len():
+        c := chars[at]
+        at = at + 1
+        if c == '*':
+            pieces.push(.Many)
+        else if c == '?':
+            pieces.push(.One)
+        else if c == '[':
+            let negated = false
+            if at < chars.len() && chars[at] == '!':
+                negated = true
+                at = at + 1
+            let mut ranges: List[(char, char)] = []
+            let closed = false
+            while at < chars.len() && !closed:
+                low := chars[at]
+                if low == ']' && ranges.len() > 0:
+                    closed = true
+                    at = at + 1
+                else if low == ']':
+                    return .Err("empty class")
+                else if at + 2 < chars.len() && chars[at + 1] == '-' && chars[at + 2] != ']':
+                    high := chars[at + 2]
+                    if low > high:
+                        return .Err("range ${low}-${high} runs backwards")
+                    ranges.push((low, high))
+                    at = at + 3
+                else:
+                    ranges.push((low, low))
+                    at = at + 1
+            if !closed:
+                return .Err("unclosed [")
+            pieces.push(.Class(negated=negated, ranges=ranges))
+        else:
+            pieces.push(.Literal(c))
+    .Ok(pieces)
+
+# One name piece of a whole-path pattern: `**`, or a name component's glob.
+enum PathPiece:
+    Deep
+    Name(pieces: List[GlobPiece])
+
+impl WildcardPiece[string] for PathPiece:
+    fn is_star(&self) -> bool:
+        match *self:
+            .Deep => true
+            _ => false
+
+    fn accepts(&self, name: &string) -> bool:
+        match *self:
+            .Deep => false
+            .Name(pieces) => glob_component_matches(pieces, *name)
+
+# Both sides are split into the same lexical components, so separators,
+# a prefix and a root compare as `components` sees them. Only a pattern's
+# prefix, root, `.` or `..` matches such a path component, and only the
+# same one, so both sides must have them in the same order: they cut both
+# into runs of names, and each pattern run must match the path's run in
+# its place. A last `**` matches at least one name
+# (r-std-fs.glob.deep-last).
+# cost: O(path + pattern) to split, then the wildcard scan on each run.
+pub fn glob_matches(path: Path, pattern: string, windows: bool) -> bool:
+    let mut wanted: List[Component] = []
+    let names: usize = 0
+    for component in components(Path(pattern), windows):
+        match component:
+            .Prefix(_) => pass
+            .RootDir => pass
+            _ => names = names + 1
+        wanted.push(component)
+    if names == 0:
+        return false
+    let mut found: List[Component] = []
+    for component in components(path, windows):
+        found.push(component)
+    let at: usize = 0
+    let in_pattern: usize = 0
+    while true:
+        let mut pieces: List[PathPiece] = []
+        while in_pattern < wanted.len():
+            match wanted[in_pattern]:
+                .Normal(text) =>
+                    if text == "**":
+                        pieces.push(.Deep)
+                    else:
+                        match parse_glob_component(text):
+                            .Ok(parsed) => pieces.push(.Name(parsed))
+                            .Err(_) => return false
+                _ => break
+            in_pattern = in_pattern + 1
+        let mut run: List[string] = []
+        while at < found.len():
+            match found[at]:
+                .Normal(text) => run.push(text)
+                _ => break
+            at = at + 1
+        last := in_pattern == wanted.len()
+        if last && pieces.len() > 0 && pieces[pieces.len() - 1].is_star():
+            pieces.insert(pieces.len() - 1, .Name([.Many]))
+        if !wildcard_matches(&pieces, &run):
+            return false
+        if last || at == found.len():
+            return last && at == found.len()
+        if !same_part(found[at], wanted[in_pattern], windows):
+            return false
+        at = at + 1
+        in_pattern = in_pattern + 1
