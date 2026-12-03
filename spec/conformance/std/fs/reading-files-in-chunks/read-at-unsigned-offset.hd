@@ -1,0 +1,18 @@
+# test: a host positional read must not interpret an unsigned offset as the current-position sentinel
+# Spec std/fs: std-fs.open.read-at.
+# Spec std/io: std-io.read-at.bytes.
+# expect-stdout: unsigned offsets do not consume the file cursor
+use std.fs.{FsRead, FsWrite, open, temp_dir, write_bytes}
+use std.io.{Read, ReadAt}
+use std.num.Integer
+use std.testing.{assert, assert_equal}
+
+pub fn main!() -> void $ FsRead + FsWrite + Console:
+    using! root = temp_dir!("hd-read-at-unsigned-").unwrap()
+    path := root.path.join("file")
+    write_bytes!(path, [1, 2, 3]).unwrap()
+    using! file = open!(path).unwrap()
+    assert(file.read_at!(u64::max_value(), 1).is_err())
+    assert_equal(file.read_at!(u64::max_value(), 0), .Ok([]))
+    assert_equal(file.read!(1), .Ok([1u8]))
+    println("unsigned offsets do not consume the file cursor")

@@ -5629,6 +5629,7 @@ std/fs/reading-files-in-chunks/a-host-file-reads-through-the-read-defaults.hd	ru
 std/fs/reading-files-in-chunks/disposed-files-are-released.hd	runtime	accept	std/fs.md#r-std-fs.open.dispose-access
 std/fs/reading-files-in-chunks/open-reads-a-file-in-chunks.hd	runtime	accept	std/fs.md#r-std-fs.open.chunks
 std/fs/reading-files-in-chunks/read-at-reads-any-offset.hd	runtime	accept	std/fs.md#r-std-fs.open.read-at
+std/fs/reading-files-in-chunks/read-at-unsigned-offset.hd	runtime	accept	std/fs.md#r-std-fs.open.read-at
 std/fs/symbolic-links/links-on-the-host-and-memory-fs.hd	runtime	accept	std/fs.md#r-std-fs.read.lstat
 std/fs/symbolic-links/memory-fs-links.hd	runtime	accept	std/fs.md#r-std-fs.memory.links
 std/io/buffered-reading/buf-reader-lines.hd	runtime	accept	std/io.md#r-std-io.buf-reader.read-line

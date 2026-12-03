@@ -326,7 +326,7 @@ export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): Dyna
           return Err({ tag: "Other", message: "read_at: not a regular file" });
         }
         try {
-          return Ok(readOpenAt(open.fd, BigInt(offset), max >>> 0));
+          return Ok(readOpenAt(open.fd, BigInt.asUintN(64, BigInt(offset)), max >>> 0));
         } catch (error) {
           return Err(ioError(error, `read_at: ${(error as Error).message}`));
         }
