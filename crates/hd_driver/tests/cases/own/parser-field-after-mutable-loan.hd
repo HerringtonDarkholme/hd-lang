@@ -1,6 +1,8 @@
 # @dump: own counts wat
 # @build: v8 release
-# expected: chars.len borrows after whitespace ends its mutable loan (#1677).
+# expected: chars.len reads the list in place after whitespace ends its
+# mutable loan, with no copy (#1677): its last use moves it. `root` holds
+# its own count, so `parser` needs no cell and lives in the frame (#2613).
 # A list read kept across a push remains an independent owner.
 use std.iter.{Iterable, Iterator}
 use std.meta.inline

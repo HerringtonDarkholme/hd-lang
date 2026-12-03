@@ -1374,6 +1374,7 @@ fn step(b: &Body, cx: &dyn OwnCx, t: &mut Tables, ops: &mut Vec<super::Operand>,
         // read out of a borrowed buffer points into its owner. So does
         // arithmetic on an address (`Ptr { address: self.block + VALUE }`).
         Tag::Store | Tag::Break => Origins::default(),
+        _ if owns_referents(b, cx, t, i) => Origins::default(),
         _ if cx.holds_ref(b.ty[i]) || t.addr[i] => {
             operands(b, i, ops);
             let mut m = ops
@@ -1413,6 +1414,17 @@ fn step(b: &Body, cx: &dyn OwnCx, t: &mut Tables, ops: &mut Vec<super::Operand>,
         changed |= t.grow_fact(Column::LocalDependency, l as usize, m);
     }
     changed | step_val(b, cx, t, ops, i)
+}
+
+/// Whether call `i`'s result keeps its own count of everything it points
+/// to: all its references are counted (`*T`), and a counted reference is
+/// made only from a counted one, never from the local references the call
+/// is lent. So it points into no local storage its arguments reach, as
+/// rule 5's roots already read it: a `take_stdout(&mut child)` pipe read
+/// after `child` moves into `wait!` (#2613). Frame cells aside, where what
+/// a call may keep escapes through `keeps_arg` and the origins stay.
+fn owns_referents(b: &Body, cx: &dyn OwnCx, t: &Tables, i: usize) -> bool {
+    !t.cells && matches!(b.tags[i], Tag::Call | Tag::CallValue) && cx.counted_refs_only(b.ty[i])
 }
 
 /// [`step`]'s origins: what a value or a local may point into.
@@ -1580,7 +1592,7 @@ fn step_val(
             }
         }
     }
-    if !cx.holds_ref(b.ty[i]) {
+    if !cx.holds_ref(b.ty[i]) || owns_referents(b, cx, t, i) {
         let call = matches!(tag, Tag::Call | Tag::CallValue | Tag::Drop);
         return (!call && grow(&mut t.out, consumed)) | changed;
     }

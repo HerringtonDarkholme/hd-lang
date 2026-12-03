@@ -1,6 +1,8 @@
 # @dump: wat
 # @build: dev | checked
-# expected: builds; `wait!` consumes the child and the taken pipe's reader suspends after it without copying the `Child` (#2613)
+# The pipe `take_stdout` returns holds its own count, so the child moves
+# out of its cell into `wait!`, though the reader suspends on the pipe
+# after it (#2613): no copy or retain of the `Child` here.
 use std.io.{BufReader, Read}
 use std.process.{Child, Command, Process}
 
@@ -9,7 +11,6 @@ fn started!() -> Child $ Process:
         .Ok(child) => child
         .Err(error) => panic("spawn: $error")
 
-# subject
 pub fn read_after_wait!() -> void $ Process:
     let mut child = started!()
     pipe := child.take_stdout().expect("pipe")
@@ -17,4 +18,5 @@ pub fn read_after_wait!() -> void $ Process:
     _ := reader.read_line!()
     child.kill()
     _ := child.wait!()
+    #^^^^^^^^^^^^^^^^^^
     _ := reader.read_line!()
