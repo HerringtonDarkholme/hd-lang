@@ -739,7 +739,7 @@ mod tests {
 
     /// `n` cell locals, each referenced once by a call's argument.
     fn referenced_calls(n: u32) -> Body {
-        use crate::ir::{Callee, Place, Providers, TirBuilder, TirSink};
+        use crate::ir::{Callee, Place, Providers, TirBuilder};
         let (mut tb, none) = (
             TirBuilder::new(DefId::from_raw(1), BodyKind::Fn),
             NodeIdx::NONE,
@@ -864,7 +864,7 @@ mod tests {
 
     #[test]
     fn storage_indexes_closures_and_resets_only_copied_captures() {
-        use crate::ir::{TirBuilder, TirSink};
+        use crate::ir::TirBuilder;
         let mut costs = Vec::new();
         for width in [100, 1_000] {
             let mut tb = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);

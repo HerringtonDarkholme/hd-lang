@@ -508,7 +508,7 @@ impl SideRows {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{BodyKind, Callee, TirBuilder, TirSink};
+    use crate::ir::{BodyKind, Callee, TirBuilder};
     use hd_base::{DefId, NodeIdx};
 
     /// A root block of three calls, with a fallback and a held-argument

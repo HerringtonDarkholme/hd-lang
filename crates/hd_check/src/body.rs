@@ -23,7 +23,7 @@ use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::Body;
 use hd_tir::ir::{
     BodyKind, Callee, Coercion, IntrinsicOp, LoopMark, NONE, Ref, SubMark, Tag, TirBuilder,
-    TirSink, VerifyError, local_flags,
+    VerifyError, local_flags,
 };
 use hd_types::solver::{
     Answer, BodyMemo, BuiltinImpl, Evidence, FailReason, GlobalMemo, Goal, ImplTable, ImplView,

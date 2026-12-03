@@ -58,7 +58,7 @@ mod tests {
     use super::super::Pass;
     use super::super::{counts::run, splice};
     use super::*;
-    use crate::ir::{BodyKind, Callee, TirBuilder, TirSink, local_flags, verify_owned};
+    use crate::ir::{BodyKind, Callee, TirBuilder, local_flags, verify_owned};
     use crate::ir::{Tag, Topology};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::Ty;

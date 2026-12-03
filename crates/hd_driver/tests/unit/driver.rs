@@ -1051,7 +1051,7 @@ mod main_capability_tests {
 mod verification_tests {
     use super::verifies_tir;
     use hd_base::DefId;
-    use hd_tir::ir::{BodyKind, TirBuilder, TirSink};
+    use hd_tir::ir::{BodyKind, TirBuilder};
 
     #[test]
     fn checked_body_verification_rejects_corruption_in_debug_checked_and_ci() {

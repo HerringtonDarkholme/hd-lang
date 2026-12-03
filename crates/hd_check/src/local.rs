@@ -16,7 +16,7 @@ use hd_base::{DefId, LocalId, NotImplemented, Stage, StageResult};
 use hd_diag::Code;
 use hd_resolve::{Generic, HeadKind, ItemData, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
-use hd_tir::ir::{NONE, Ref, Tag, TirSink, local_flags, sub_flags};
+use hd_tir::ir::{NONE, Ref, Tag, local_flags, sub_flags};
 use hd_types::AdtId;
 use hd_types::solver::TraitRef;
 use hd_types::{ParamRef, Ty, TyData, VarKind};

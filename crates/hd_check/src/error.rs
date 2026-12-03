@@ -29,7 +29,7 @@ use hd_resolve::error_type::{ErrorShape, Generated, Message, interpolated, label
 use hd_resolve::{Field, FnSig, ItemData};
 use hd_syntax::NodeRef;
 use hd_tir::Body;
-use hd_tir::ir::{BodyKind, NONE, Ref, Tag, TirSink, local_flags};
+use hd_tir::ir::{BodyKind, NONE, Ref, Tag, local_flags};
 use hd_types::solver::TraitRef;
 use hd_types::{ParamRef, RowId, Ty, TyData, TyList};
 

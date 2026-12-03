@@ -106,7 +106,7 @@ impl Calls {
 mod tests {
     use super::*;
     use crate::ir::{
-        BodyKind, Coercion, Place, PlaceRoot, Proj, Providers, TirBuilder, TirSink, local_flags,
+        BodyKind, Coercion, Place, PlaceRoot, Proj, Providers, TirBuilder, local_flags,
     };
     use crate::own::{Pass, WriteEffects};
     use hd_base::{DefId, NodeIdx, Symbol};

@@ -11,7 +11,7 @@ use hd_resolve::ItemData;
 use hd_tir::Body;
 use hd_tir::ir::{
     BodyKind, Callee, Coercion, NONE, Place, PlaceRoot, Proj, Providers, Ref, Tag, TirBuilder,
-    TirSink, local_flags, ref_word,
+    local_flags, ref_word,
 };
 use hd_types::{AdtId, Prim, Ty, TyData};
 

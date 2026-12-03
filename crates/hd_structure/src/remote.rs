@@ -10,7 +10,7 @@ use hd_resolve::known::REMOTE_MODULE as REMOTE;
 use hd_tir::Body;
 use hd_tir::ir::{
     Callee, ChoiceKind, Coercion, NONE, Place, PlaceRoot, PrimOp, Proj, Providers, ReadMode, Ref,
-    Tag, TirSink, local_flags,
+    Tag, local_flags,
 };
 use hd_types::{ParamRef, Prim, Ty, TyData, TyList};
 

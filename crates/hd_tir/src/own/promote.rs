@@ -497,7 +497,7 @@ pub fn inline_args(
 #[cfg(test)]
 mod projection_work_tests {
     use super::*;
-    use crate::ir::{BodyKind, Place, PlaceRoot, TirBuilder, TirSink, local_flags, ref_word};
+    use crate::ir::{BodyKind, Place, PlaceRoot, TirBuilder, local_flags, ref_word};
     use hd_base::{DefId, NodeIdx, Symbol};
 
     #[test]

@@ -832,7 +832,7 @@ impl Forward for Walk<'_> {
 #[cfg(test)]
 mod empty_store_tests {
     use super::*;
-    use crate::ir::{BodyKind, TirBuilder, TirSink};
+    use crate::ir::{BodyKind, TirBuilder};
     use hd_base::{DefId, SubId, Symbol};
 
     fn branch_stores(width: u32, depth: usize) -> Body {

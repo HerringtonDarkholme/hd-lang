@@ -622,7 +622,7 @@ mod boundary_tests {
     use super::super::Reason;
     use super::*;
     use crate::ir::count::{At, Info, Part};
-    use crate::ir::{BodyKind, TirBuilder, TirSink, local_flags};
+    use crate::ir::{BodyKind, TirBuilder, local_flags};
     use hd_base::{DefId, LocalId, NodeIdx, SubId, Symbol};
 
     #[test]

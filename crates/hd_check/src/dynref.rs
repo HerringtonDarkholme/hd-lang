@@ -13,7 +13,7 @@
 use hd_base::{DefId, NodeIdx, TokenIdx};
 use hd_diag::{Code, FixSafety};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
-use hd_tir::ir::{Callee, Coercion, NONE, Ref, Tag, TirSink, local_flags};
+use hd_tir::ir::{Callee, Coercion, NONE, Ref, Tag, local_flags};
 use hd_types::{Ty, TyData, VarKind};
 
 use crate::body::{Ck, ExpectPosition, supertrait_args};

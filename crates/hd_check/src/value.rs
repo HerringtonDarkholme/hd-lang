@@ -18,7 +18,7 @@
 use hd_base::{DefId, Fuel, HashMap, HashSet, LocalId, StageResult};
 use hd_diag::Code;
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
-use hd_tir::ir::{Place as TirPlace, PlaceRoot, Proj, Ref, Tag, TirSink, local_flags};
+use hd_tir::ir::{Place as TirPlace, PlaceRoot, Proj, Ref, Tag, local_flags};
 use hd_types::AdtId;
 use hd_types::{ANON_SUM, ParamRef, Ty, TyData};
 
