@@ -5,8 +5,7 @@
 use super::{OwnCx, ref_copy, splice};
 use crate::ir::count::{At, Info, Part};
 use crate::ir::{
-    Body, Callee, Coercion, NONE, Proj, ReadMode, Ref, Root, Tag, Topology, local_flags, ref_word,
-    u32_of,
+    Body, Coercion, NONE, Proj, ReadMode, Ref, Root, Tag, Topology, local_flags, ref_word, u32_of,
 };
 use hd_types::Ty;
 
@@ -140,16 +139,6 @@ pub(crate) fn returned_ends(
     topo: &Topology,
     end: Tag,
 ) -> Vec<Option<u32>> {
-    returned_ends_with(b, cx, topo, end, || {})
-}
-
-fn returned_ends_with(
-    b: &Body,
-    cx: &dyn OwnCx,
-    topo: &Topology,
-    end: Tag,
-    mut visit: impl FnMut(),
-) -> Vec<Option<u32>> {
     #[derive(Default)]
     struct Local {
         invalid: bool,
@@ -161,16 +150,16 @@ fn returned_ends_with(
     }
     let mut candidates = Vec::new();
     for (i, &tag) in b.tags.iter().enumerate() {
-        visit();
+        super::flow::charge(1);
         if tag == Tag::Call
-            && let Some(callee) = Callee::from_words(b.record(b.data[i][0]))
+            && let Some(callee) = b.callee(i)
             && let Some(k) = cx.returned_loan(&callee)
         {
             candidates.push((i, usize::from(k)));
         }
     }
     let mut answer = vec![None; b.len()];
-    if candidates.is_empty() || b.tags.iter().copied().any(crate::ir::is_suspension) {
+    if candidates.is_empty() || b.tags.iter().copied().any(Tag::is_await) {
         return answer;
     }
     let mut locals: Vec<Local> = (0..b.local_ty.len()).map(|_| Local::default()).collect();
@@ -185,15 +174,13 @@ fn returned_ends_with(
     let mut heap_changed = false;
     let mut breaks = vec![0usize; b.label_inst.len()];
     for i in 0..b.len() {
-        visit();
+        super::flow::charge(1);
         let tag = b.tags[i];
         if tag == Tag::Break {
             breaks[b.data[i][0] as usize] += 1;
         }
         heap_changed |= match tag {
-            Tag::Call => {
-                Callee::from_words(b.record(b.data[i][0])).is_none_or(|c| cx.may_write(&c))
-            }
+            Tag::Call => b.callee(i).is_none_or(|c| cx.may_write(&c)),
             Tag::CallValue
             | Tag::DefaultCall
             | Tag::Hook
@@ -245,7 +232,7 @@ fn returned_ends_with(
         }
         super::operands(b, i, &mut ops);
         for op in &ops {
-            visit();
+            super::flow::charge(1);
             let v = op.value as usize;
             if tag == end && whole_value(b, u32_of(i), op.value) {
                 if ends[v].replace(u32_of(i)).is_some() {
@@ -267,7 +254,7 @@ fn returned_ends_with(
         }
     }
     for &(i, k) in &candidates {
-        visit();
+        super::flow::charge(1);
         let Some(&arg) = b.call_args(i).get(k) else {
             continue;
         };
@@ -314,7 +301,7 @@ fn returned_ends_with(
         .map(|&t| t == Tag::Call || t == Tag::CallValue)
         .collect();
     for (i, k) in candidates {
-        visit();
+        super::flow::charge(1);
         if answer[i].is_some() {
             owned[i] = false;
             continue;
@@ -354,7 +341,7 @@ fn returned_ends_with(
             continue;
         }
         for _ in 0..16 {
-            visit();
+            super::flow::charge(1);
             let Some(r) = Ref(source).as_inst() else {
                 break;
             };
@@ -421,7 +408,8 @@ fn returned_ends_with(
 fn returned_lending_use(b: &Body, cx: &dyn OwnCx, i: usize, op: &super::Operand) -> bool {
     match op.role {
         super::Role::Lend | super::Role::Dropped => true,
-        super::Role::Arg(k) if b.tags[i] == Tag::Call => Callee::from_words(b.record(b.data[i][0]))
+        super::Role::Arg(k) if b.tags[i] == Tag::Call => b
+            .callee(i)
             .is_some_and(|c| cx.pass(&c, k as usize, b.call_args(i).len()) == super::Pass::Lent),
         _ => false,
     }
@@ -491,8 +479,7 @@ fn read_through_end(b: &Body, store: usize, end: Tag) -> Option<u32> {
     let p = b.view(b.data[store][0]);
     let l = p.local().filter(|_| p.whole())?;
     // A frame's way out at a suspension point releases the locals it holds.
-    if b.cap_local.iter().any(|c| c.idx() == l as usize)
-        || b.tags.iter().any(|&tag| crate::ir::is_suspension(tag))
+    if b.cap_local.iter().any(|c| c.idx() == l as usize) || b.tags.iter().any(|&tag| tag.is_await())
     {
         return None;
     }
@@ -532,8 +519,7 @@ fn owns_its_count(b: &Body, cx: &dyn OwnCx, results: &[bool], v: u32, depth: u32
         // A physical reference copied from a frame cell has its own count
         // from this pass's result retain. A Ref never hands off its source.
         Tag::Ref => b.data[i][1] & ref_word::TAKES != 0 || results[i],
-        Tag::Call => Callee::from_words(b.record(b.data[i][0]))
-            .is_none_or(|c| cx.returned_loan(&c).is_none()),
+        Tag::Call => b.callee(i).is_none_or(|c| cx.returned_loan(&c).is_none()),
         Tag::CallValue => true,
         // A result that takes a count, stated or its source's.
         Tag::Coerce if b.row_adaptation(i).is_some() || result(b, cx, i) => true,
@@ -653,9 +639,7 @@ pub fn provider_view(b: &Body, i: usize, plain: impl Fn(Ty) -> bool) -> Option<u
 
 pub(crate) fn result(b: &Body, cx: &dyn OwnCx, i: usize) -> bool {
     match b.tags.get(i) {
-        Some(Tag::Call) => {
-            Callee::from_words(b.record(b.data[i][0])).is_some_and(|c| cx.retains_result(&c))
-        }
+        Some(Tag::Call) => b.callee(i).is_some_and(|c| cx.retains_result(&c)),
         Some(Tag::Coerce) if cx.counted(b.ty[i]) => {
             let kind = b.record(b.data[i][1]).first().copied();
             if kind == Some(Coercion::RefAsProvider as u32) {
@@ -701,6 +685,7 @@ pub(crate) fn result(b: &Body, cx: &dyn OwnCx, i: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ir::Callee;
     use crate::ir::{BodyKind, Providers, TirBuilder, verify_owned};
     use crate::own::{OwnScratch, Pass, consumers};
     use hd_base::{DefId, NodeIdx};
@@ -708,50 +693,40 @@ mod tests {
 
     struct Facts;
 
-    crate::own::test_cx::own_cx!(Facts, [temporary_owner_name, parts], {
-        fn counted(&self, ty: Ty) -> bool {
-            ty == Ty::STRING || ty == Ty(43)
-        }
-        fn single_counted_address(&self, ty: Ty) -> bool {
-            matches!(ty, Ty(42 | 47))
-        }
-        fn reference_target(&self, ty: Ty) -> Option<Ty> {
-            match ty {
-                Ty(44 | 46) => Some(Ty(43)),
-                Ty(45) => Some(Ty(46)),
-                Ty(47) => Some(Ty(44)),
-                _ => None,
+    crate::own::test_cx::own_cx!(
+        Facts,
+        [temporary_owner_name, parts],
+        lent = [pass, pass_value, received, may_write, holds_coll],
+        {
+            fn counted(&self, ty: Ty) -> bool {
+                ty == Ty::STRING || ty == Ty(43)
+            }
+            fn single_counted_address(&self, ty: Ty) -> bool {
+                matches!(ty, Ty(42 | 47))
+            }
+            fn reference_target(&self, ty: Ty) -> Option<Ty> {
+                match ty {
+                    Ty(44 | 46) => Some(Ty(43)),
+                    Ty(45) => Some(Ty(46)),
+                    Ty(47) => Some(Ty(44)),
+                    _ => None,
+                }
+            }
+            fn trait_value_widens(&self, from: Ty, to: Ty) -> bool {
+                matches!(from, Ty(45 | 46)) && to == Ty(43)
+            }
+            fn trait_value(&self, ty: Ty) -> bool {
+                ty == Ty(43)
+            }
+
+            fn retains_result(&self, c: &Callee) -> bool {
+                matches!(c, Callee::Item { def, .. } if *def == DefId::from_raw(7))
+            }
+            fn returned_loan(&self, c: &Callee) -> Option<u8> {
+                matches!(c, Callee::Item { def, .. } if *def == DefId::from_raw(8)).then_some(0)
             }
         }
-        fn trait_value_widens(&self, from: Ty, to: Ty) -> bool {
-            matches!(from, Ty(45 | 46)) && to == Ty(43)
-        }
-        fn trait_value(&self, ty: Ty) -> bool {
-            ty == Ty(43)
-        }
-        fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn pass_value(&self, _: Ty, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn may_write(&self, _: &Callee) -> bool {
-            false
-        }
-
-        fn received(&self, _: DefId, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn holds_coll(&self, _: Ty) -> bool {
-            false
-        }
-        fn retains_result(&self, c: &Callee) -> bool {
-            matches!(c, Callee::Item { def, .. } if *def == DefId::from_raw(7))
-        }
-        fn returned_loan(&self, c: &Callee) -> Option<u8> {
-            matches!(c, Callee::Item { def, .. } if *def == DefId::from_raw(8)).then_some(0)
-        }
-    });
+    );
 
     #[test]
     fn returned_loan_cancellation_requires_a_stable_whole_parameter() -> Result<(), String> {
@@ -857,9 +832,10 @@ mod tests {
                     b.tags[drop as usize] = Tag::Drop;
                     b.data[drop as usize] = [place, NONE];
                 }
-                let mut work = 0;
-                let answer =
-                    returned_ends_with(&b, &Facts, &Topology::new(&b), Tag::Drop, || work += 1);
+                let topo = Topology::new(&b);
+                let (answer, work) = super::super::flow::work::measure(|| {
+                    returned_ends(&b, &Facts, &topo, Tag::Drop)
+                });
                 for (call, drop, _) in cases {
                     assert_eq!(answer[call as usize], (depth < 16).then_some(drop));
                 }
@@ -1004,7 +980,6 @@ mod tests {
         run(&mut b, &Facts, &topo, &mut splice::Tables::default()).unwrap();
         assert_eq!(b.tags.iter().filter(|&&t| t == Tag::Retain).count(), 1);
         assert!(verify_owned(&b, &Facts).is_empty());
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
+        crate::ir::assert_round_trips(&b);
     }
 }

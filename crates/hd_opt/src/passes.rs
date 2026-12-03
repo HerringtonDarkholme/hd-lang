@@ -227,12 +227,7 @@ fn closure_spec(cx: &BodyCx<'_>, facts: &mut BodyFacts, fuel: &mut Fuel) -> Stag
                     spec.param_calls.push((at(i), Source::Param(p)));
                 }
             }
-            Tag::Call
-                if matches!(
-                    Callee::from_words(body.record(a)),
-                    Some(Callee::Item { .. })
-                ) =>
-            {
+            Tag::Call if matches!(body.callee(i), Some(Callee::Item { .. })) => {
                 let rec = body.record(b);
                 let sources: Vec<Option<Source>> = rec[..rec.len().saturating_sub(3)]
                     .iter()

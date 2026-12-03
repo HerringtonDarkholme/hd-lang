@@ -40,10 +40,10 @@ pub fn known_call(b: &Body, i: usize) -> Option<Callee> {
             targs: TyList(*targs),
         });
     }
-    if !matches!(b.tags[i], Tag::Call | Tag::Await) {
+    if !b.tags[i].is_call() {
         return None;
     }
-    Callee::from_words(b.record(b.data[i][0]))
+    b.callee(i)
 }
 
 /// Arguments of any call, excluding its provider footer and dynamic header.
@@ -99,14 +99,14 @@ impl Chosen {
 pub fn rechoose(k: &mut Body, pick: &dyn Fn(DefId, Ty, TyList) -> Option<Chosen>) {
     for i in 0..k.len() {
         let at = k.data[i][0] as usize;
-        if matches!(k.tags[i], Tag::Call | Tag::Await)
+        if k.tags[i].is_call()
             && let Some(Callee::TraitMethod {
                 trait_,
                 self_ty,
                 targs,
                 choice: (ChoiceKind::Bound, _),
                 ..
-            }) = Callee::from_words(k.record(k.data[i][0]))
+            }) = k.callee(i)
             && let Some(chosen) = pick(trait_, self_ty, targs)
         {
             // `[len, 1, trait, method, self_ty, targs, kind, value]`.

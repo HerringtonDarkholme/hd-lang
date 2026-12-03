@@ -7,7 +7,7 @@
 
 use super::OwnCx;
 use crate::ir::{
-    Body, Callee, Ref, Tag, Topology,
+    Body, Ref, Tag, Topology,
     count::{At, Info, Part},
     u32_of,
 };
@@ -18,10 +18,10 @@ pub(super) fn counts(b: &Body, cx: &dyn OwnCx, topo: &Topology) -> Vec<(Tag, u32
     for (i, &tag) in b.tags.iter().enumerate() {
         // Split module initializers retain the other steps' instruction
         // columns. Only operations in this body's block tree execute here.
-        if topo.blk[i] == crate::ir::NONE || !matches!(tag, Tag::Call | Tag::Await) {
+        if topo.blk[i] == crate::ir::NONE || !tag.is_call() {
             continue;
         }
-        let Some(callee) = Callee::from_words(b.record(b.data[i][0])) else {
+        let Some(callee) = b.callee(i) else {
             continue;
         };
         let args = b.call_args(i);
@@ -56,6 +56,7 @@ pub(super) fn counts(b: &Body, cx: &dyn OwnCx, topo: &Topology) -> Vec<(Tag, u32
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ir::Callee;
     use crate::ir::{
         BodyKind, Providers, ReadMode, TirBuilder, Topology, count, local_flags, verify_owned,
     };
@@ -64,33 +65,27 @@ mod tests {
     use hd_types::{Ty, TyList};
 
     struct Facts;
-    crate::own::test_cx::own_cx!(Facts, [temporary_owner_name, parts], {
-        fn counted(&self, ty: Ty) -> bool {
-            ty == Ty::STRING || ty == Ty(43)
+    crate::own::test_cx::own_cx!(
+        Facts,
+        [temporary_owner_name, parts],
+        lent = [pass_value, received, may_write, holds_coll],
+        {
+            fn counted(&self, ty: Ty) -> bool {
+                ty == Ty::STRING || ty == Ty(43)
+            }
+            fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
+                Pass::Lent // The logical summary does not decide the ABI copy.
+            }
+            fn call_argument_may_own(&self, c: &Callee, k: usize, n: usize) -> bool {
+                matches!(c, Callee::Item { def, .. } if *def == DefId::from_raw(7))
+                    && n == 3
+                    && k < 2
+            }
+            fn call_has_requirement_context(&self, c: &Callee) -> bool {
+                matches!(c, Callee::Item { def, .. } if *def == DefId::from_raw(7))
+            }
         }
-        fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
-            Pass::Lent // The logical summary does not decide the ABI copy.
-        }
-        fn call_argument_may_own(&self, c: &Callee, k: usize, n: usize) -> bool {
-            matches!(c, Callee::Item { def, .. } if *def == DefId::from_raw(7)) && n == 3 && k < 2
-        }
-        fn call_has_requirement_context(&self, c: &Callee) -> bool {
-            matches!(c, Callee::Item { def, .. } if *def == DefId::from_raw(7))
-        }
-        fn pass_value(&self, _: Ty, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn may_write(&self, _: &Callee) -> bool {
-            false
-        }
-
-        fn received(&self, _: DefId, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn holds_coll(&self, _: Ty) -> bool {
-            false
-        }
-    });
+    );
 
     fn body(mode: ReadMode) -> Body {
         let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
@@ -167,8 +162,7 @@ mod tests {
             crate::own::consumers(&b, &topo, &Facts, &mut consumers);
             assert!(consumers.iter().all(|&c| c == crate::ir::NONE));
         }
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
+        crate::ir::assert_round_trips(&b);
     }
 
     #[test]

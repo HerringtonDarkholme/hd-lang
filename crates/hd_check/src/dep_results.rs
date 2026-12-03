@@ -45,7 +45,6 @@ use hd_types::solver::{Impls, PlanStep, RegionObligations, TraitRef};
 use hd_types::{ParamRef, Ty, TyData, Types};
 
 use crate::body::{BodyCx, Ck, RegionSource};
-use crate::call::subst_owner;
 use crate::local_refs::{holds_local_ref, outlives_field, scoped_param, static_bounded};
 use crate::regions::Category;
 
@@ -1400,7 +1399,7 @@ impl<'a> Layouts<'a> {
                 let field = fields.get(j as usize)?;
                 let f = field.ty;
                 let type_items = pool.list_items(args);
-                let ty = subst_owner(pool, def, type_items, f);
+                let ty = pool.subst_owner(f, def, type_items);
                 let start = |a: usize| type_items[..a].iter().map(|&x| len(x)).sum::<usize>();
                 let lifetime = |l: u16| self.lifetime_slot(&item.generics, type_items, l);
                 let at = match pool.get(f) {
@@ -1747,25 +1746,9 @@ struct CallSig {
 fn canonical_impl_head(pool: Types<'_>, t: Ty, declaration: &hd_resolve::Item) -> Ty {
     pool.subst(t, &|p: ParamRef| {
         (p.owner == declaration.def).then(|| {
-            if declaration
-                .generics
-                .get(usize::from(p.index))
-                .is_some_and(|g| g.row)
-            {
-                let row = pool.row(&hd_types::RowData {
-                    keys: Vec::new(),
-                    params: vec![hd_types::RowParamRef {
-                        owner: DefId::NONE,
-                        index: p.index,
-                    }],
-                });
-                pool.intern_ty(&TyData::Row(row))
-            } else {
-                pool.intern_ty(&TyData::Param(ParamRef {
-                    owner: DefId::NONE,
-                    ..p
-                }))
-            }
+            let generics = &declaration.generics;
+            let row = generics.get(usize::from(p.index)).is_some_and(|g| g.row);
+            pool.generic_param(DefId::NONE, p.index, row)
         })
     })
 }
@@ -2682,10 +2665,10 @@ impl Ck<'_, '_> {
         took: &[(Key, Var)],
     ) -> HashSet<Var> {
         let mut out = HashSet::default();
-        if self.static_targs.is_empty() || !matches!(b.tags[i], Tag::Call | Tag::Await) {
+        if self.static_targs.is_empty() || !b.tags[i].is_call() {
             return out;
         }
-        let Some((def, targs)) = Callee::from_words(b.record(b.data[i][0])).map(|c| match c {
+        let Some((def, targs)) = b.callee(i).map(|c| match c {
             Callee::Item { def, targs } => (def, targs),
             Callee::TraitMethod { method, targs, .. } => (method, targs),
         }) else {
@@ -3030,7 +3013,7 @@ impl Ck<'_, '_> {
         // Links of the slots of one implementation lifetime.
         let mut impl_links: Vec<(Var, Var)> = Vec::new();
         let (def, trait_, self_slots) = match tag {
-            Tag::Call | Tag::Await => match Callee::from_words(b.record(b.data[i][0]))? {
+            Tag::Call | Tag::Await => match b.callee(i)? {
                 Callee::Item { def, .. } => (Some(def), None, Vec::new()),
                 Callee::TraitMethod {
                     trait_,
@@ -3460,7 +3443,7 @@ impl Ck<'_, '_> {
                 by_value,
                 closures,
                 paths,
-                store: matches!(tag, Tag::Call | Tag::Await) && held && writes && shared,
+                store: tag.is_call() && held && writes && shared,
                 result: ls.holds(b.ty[i]) && (tag == Tag::CallValue || depends),
                 bare,
                 params,
@@ -3685,8 +3668,8 @@ impl Ck<'_, '_> {
             // type: `f(p)(&q)` calls the function type in `f`'s result.
             let full = std::iter::once(Part::Result).chain(path).collect();
             stack.push(Trace::Value(callee, full));
-        } else if matches!(tag, Tag::Call | Tag::Await)
-            && let Some(sig) = (Callee::from_words(b.record(b.data[i][0])))
+        } else if tag.is_call()
+            && let Some(sig) = (b.callee(i))
                 .map(|c| match c {
                     Callee::Item { def, .. } => def,
                     Callee::TraitMethod { method, .. } => method,
@@ -4464,7 +4447,7 @@ impl Ck<'_, '_> {
     ) -> Vec<(Var, Var)> {
         let pool = ls.pool;
         let mut links = Vec::new();
-        let (def, targs, skip) = match Callee::from_words(b.record(b.data[i][0])) {
+        let (def, targs, skip) = match b.callee(i) {
             Some(Callee::Item { def, targs }) => (def, pool.list_items(targs), 0),
             Some(Callee::TraitMethod {
                 trait_,
@@ -5199,7 +5182,7 @@ impl Ck<'_, '_> {
         let mut out = Vec::new();
         for i in 0..b.len() {
             let method = match b.tags[i] {
-                Tag::Call | Tag::Await => match Callee::from_words(b.record(b.data[i][0])) {
+                Tag::Call | Tag::Await => match b.callee(i) {
                     Some(Callee::Item { def, .. }) => Some(def),
                     Some(Callee::TraitMethod { method, .. }) => Some(method),
                     _ => None,
@@ -5381,7 +5364,7 @@ impl Ck<'_, '_> {
             TyData::Adt(_, args) => pool.list_items(args).to_vec(),
             _ => Vec::new(),
         };
-        Ok((w(j), subst_owner(pool, def, &args, fs[j].ty)))
+        Ok((w(j), pool.subst_owner(fs[j].ty, def, &args)))
     }
 
     /// The diagnostics of `v`, one per node, in today's order: stores into

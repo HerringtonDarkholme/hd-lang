@@ -782,14 +782,15 @@ impl Ck<'_, '_> {
                 }
                 // Interning gives a tuple its parameter-per-element form,
                 // a rest element the `List` it is (`fn.type.vararg-rest`).
-                return Ok(pool.intern_ty(&TyData::Fn {
-                    params: pool.list(&[inputs]),
-                    result: args.get(1).copied().unwrap_or(Ty::VOID),
-                    row: row.unwrap_or(RowId::EMPTY),
-                    suspends: name == "SuspendFn",
-                    inputs: Inputs::Tuple,
-                    deps: hd_types::FnDeps::NONE,
-                }));
+                return Ok(pool
+                    .fn_ty(
+                        pool.list(&[inputs]),
+                        args.get(1).copied().unwrap_or(Ty::VOID),
+                        row.unwrap_or(RowId::EMPTY),
+                    )
+                    .suspends(name == "SuspendFn")
+                    .inputs(Inputs::Tuple)
+                    .intern());
             }
         }
         // `types.generic.too-long`: no more arguments than parameters, in a

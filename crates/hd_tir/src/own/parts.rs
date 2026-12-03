@@ -299,8 +299,8 @@ impl Slots {
 #[cfg(test)]
 mod tests {
     use super::EmptyVariants;
-    use crate::ir::{Body, BodyKind, Callee, ReadMode, Tag, u32_of};
-    use crate::own::Pass;
+    use crate::ir::{Body, BodyKind, ReadMode, Tag, u32_of};
+
     use hd_base::DefId;
     use hd_types::Ty;
     use std::cell::Cell;
@@ -311,33 +311,25 @@ mod tests {
         fields: Cell<usize>,
     }
 
-    crate::own::test_cx::own_cx!(Cx, [temporary_owner_name, received], {
-        fn counted(&self, _: Ty) -> bool {
-            true
+    crate::own::test_cx::own_cx!(
+        Cx,
+        [temporary_owner_name, received],
+        lent = [pass, pass_value, may_write, holds_coll],
+        {
+            fn counted(&self, _: Ty) -> bool {
+                true
+            }
+            fn parts(&self, _: Ty, _: Option<u32>, _: &mut Vec<Ty>) -> bool {
+                panic!("a complete variant classification must not repeat parts queries")
+            }
+            fn empty_variants(&self, _: Ty, out: &mut Vec<bool>) -> bool {
+                self.queries.set(self.queries.get() + 1);
+                self.fields.set(self.fields.get() + self.empty.len());
+                out.clone_from(&self.empty);
+                true
+            }
         }
-        fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn pass_value(&self, _: Ty, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn may_write(&self, _: &Callee) -> bool {
-            false
-        }
-        fn parts(&self, _: Ty, _: Option<u32>, _: &mut Vec<Ty>) -> bool {
-            panic!("a complete variant classification must not repeat parts queries")
-        }
-        fn empty_variants(&self, _: Ty, out: &mut Vec<bool>) -> bool {
-            self.queries.set(self.queries.get() + 1);
-            self.fields.set(self.fields.get() + self.empty.len());
-            out.clone_from(&self.empty);
-            true
-        }
-
-        fn holds_coll(&self, _: Ty) -> bool {
-            false
-        }
-    });
+    );
 
     fn context(empty: Vec<bool>) -> Cx {
         Cx {

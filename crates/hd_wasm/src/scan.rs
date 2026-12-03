@@ -11,35 +11,90 @@
 //! view's first.
 
 use crate::module::HEAP;
-use wasm_encoder::{BlockType, Function, MemArg, ValType};
+use wasm_encoder::{BlockType, Function, InstructionSink, MemArg, ValType};
 
-/// A 16-byte load from the heap, which takes any alignment.
-const V128: MemArg = MemArg {
+/// A load from the heap of any width, which takes any alignment.
+const LOAD: MemArg = MemArg {
     offset: 0,
     align: 0,
     memory_index: HEAP,
 };
 
-/// A one-byte load from the heap.
-const U8: MemArg = MemArg {
-    offset: 0,
-    align: 0,
-    memory_index: HEAP,
-};
+/// Emits the shared body of a forward scan over the locals `[i, len,
+/// limit, mask]`, from offset `i` to `limit`, the bound candidates start
+/// before, with `len` the result when nothing matches: 16
+/// candidates at a time while 16 remain, then the last 16 once, then, for
+/// fewer than 16 in all, after `before_bytes`, one at a time. `lanes(s,
+/// last)` leaves the 16 candidates' match mask, of those from `i` or (when
+/// `last`) of the last 16; `byte_step` returns `i` when candidate `i`
+/// matches. Ends the function with `len`.
+fn scan_first(
+    s: &mut InstructionSink<'_>,
+    [i, len, limit, mask]: [u32; 4],
+    lanes: impl Fn(&mut InstructionSink<'_>, bool),
+    before_bytes: impl FnOnce(&mut InstructionSink<'_>),
+    byte_step: impl FnOnce(&mut InstructionSink<'_>),
+) {
+    // The offset of the first match in `mask`, which the caller tees.
+    let found = |s: &mut InstructionSink<'_>| {
+        s.if_(BlockType::Empty);
+        s.local_get(i)
+            .local_get(mask)
+            .i32_ctz()
+            .i32_add()
+            .return_()
+            .end();
+    };
+    // 16 candidates at a time while 16 remain.
+    s.block(BlockType::Empty).loop_(BlockType::Empty);
+    s.local_get(limit)
+        .local_get(i)
+        .i32_sub()
+        .i32_const(16)
+        .i32_lt_u()
+        .br_if(1);
+    lanes(s, false);
+    s.local_tee(mask);
+    found(s);
+    s.local_get(i).i32_const(16).i32_add().local_set(i).br(0);
+    s.end().end();
+    // Fewer than 16 remain, and at least one: the last 16, whose lanes
+    // before `i` shift out.
+    s.local_get(limit)
+        .i32_const(16)
+        .i32_ge_u()
+        .if_(BlockType::Empty);
+    lanes(s, true);
+    s.local_get(i)
+        .i32_const(16)
+        .i32_add()
+        .local_get(limit)
+        .i32_sub()
+        .i32_shr_u()
+        .local_tee(mask);
+    found(s);
+    s.local_get(len).return_().end();
+    // Fewer than 16 in all: one at a time.
+    before_bytes(s);
+    s.block(BlockType::Empty).loop_(BlockType::Empty);
+    s.local_get(i).local_get(limit).i32_ge_u().br_if(1);
+    byte_step(s);
+    s.local_get(i).i32_const(1).i32_add().local_set(i).br(0);
+    s.end().end();
+    s.local_get(len).end();
+}
 
-/// An unaligned four-byte load from the heap.
-const U32: MemArg = MemArg {
-    offset: 0,
-    align: 0,
-    memory_index: HEAP,
-};
-
-/// An unaligned eight-byte load from the heap.
-const U64: MemArg = MemArg {
-    offset: 0,
-    align: 0,
-    memory_index: HEAP,
-};
+/// Loads the 16 bytes at offset `i` of the `len` bytes at address `at`,
+/// or, when `last`, their last 16.
+fn load16(s: &mut InstructionSink<'_>, [at, i, len]: [u32; 3], last: bool) {
+    s.local_get(at);
+    if last {
+        s.local_get(len).i32_add().i32_const(16).i32_sub();
+    } else {
+        s.local_get(i).i32_add();
+    }
+    s.v128_load(LOAD);
+}
 
 /// A 256-bit byte set: byte `b` is bit `b % 64` of word `b / 64`.
 pub type ByteSet = [u64; 4];
@@ -163,7 +218,7 @@ pub fn set_index_code(set: Option<ByteSet>) -> Vec<u8> {
         }
     }
     // The 16 lanes of `v` in the set, as a bit mask.
-    let lanes = |s: &mut wasm_encoder::InstructionSink<'_>| {
+    let lanes = |s: &mut InstructionSink<'_>| {
         if let Some(atoms) = &atoms {
             for (n, atom) in atoms.iter().enumerate() {
                 s.local_get(v);
@@ -194,7 +249,7 @@ pub fn set_index_code(set: Option<ByteSet>) -> Vec<u8> {
         } else {
             // The table byte `b >> 3`: below 16 from the low half, else from
             // the high (a swizzle index of 16 or more gives 0).
-            let half = |s: &mut wasm_encoder::InstructionSink<'_>, local, w: usize| {
+            let half = |s: &mut InstructionSink<'_>, local, w: usize| {
                 match set {
                     Some(set) => s.v128_const(table(set[w], set[w + 1])),
                     None => s.local_get(local),
@@ -224,7 +279,7 @@ pub fn set_index_code(set: Option<ByteSet>) -> Vec<u8> {
         s.i8x16_bitmask();
     };
     // Whether `byte` is in the set, as an i32.
-    let scalar = |s: &mut wasm_encoder::InstructionSink<'_>| {
+    let scalar = |s: &mut InstructionSink<'_>| {
         if let Some(atoms) = &atoms {
             for (n, atom) in atoms.iter().enumerate() {
                 s.local_get(byte);
@@ -254,7 +309,7 @@ pub fn set_index_code(set: Option<ByteSet>) -> Vec<u8> {
             }
         } else {
             // Word `b >> 6`, shifted right by `b` (mod 64).
-            let word = |s: &mut wasm_encoder::InstructionSink<'_>, w: u32| {
+            let word = |s: &mut InstructionSink<'_>, w: u32| {
                 match set {
                     Some(set) => s.i64_const(set[w as usize].cast_signed()),
                     None => s.local_get(3 + w),
@@ -285,72 +340,22 @@ pub fn set_index_code(set: Option<ByteSet>) -> Vec<u8> {
         .i32_ge_u()
         .if_(BlockType::Empty);
     s.local_get(len).return_().end();
-    // 16 bytes at a time while 16 remain.
-    s.block(BlockType::Empty).loop_(BlockType::Empty);
-    s.local_get(len)
-        .local_get(i)
-        .i32_sub()
-        .i32_const(16)
-        .i32_lt_u()
-        .br_if(1);
-    s.local_get(at)
-        .local_get(i)
-        .i32_add()
-        .v128_load(V128)
-        .local_set(v);
-    lanes(&mut s);
-    s.local_tee(mask).if_(BlockType::Empty);
-    s.local_get(i)
-        .local_get(mask)
-        .i32_ctz()
-        .i32_add()
-        .return_()
-        .end();
-    s.local_get(i).i32_const(16).i32_add().local_set(i).br(0);
-    s.end().end();
-    // Fewer than 16 remain, and at least one.
-    s.local_get(len)
-        .i32_const(16)
-        .i32_ge_u()
-        .if_(BlockType::Empty);
-    // The string's last 16 bytes; the lanes before `i` shift out.
-    s.local_get(at)
-        .local_get(len)
-        .i32_add()
-        .i32_const(16)
-        .i32_sub()
-        .v128_load(V128)
-        .local_set(v);
-    lanes(&mut s);
-    s.local_get(i)
-        .i32_const(16)
-        .i32_add()
-        .local_get(len)
-        .i32_sub()
-        .i32_shr_u()
-        .local_tee(mask)
-        .if_(BlockType::Empty);
-    s.local_get(i)
-        .local_get(mask)
-        .i32_ctz()
-        .i32_add()
-        .return_()
-        .end();
-    s.local_get(len).return_().end();
-    // A string of fewer than 16 bytes: one byte at a time.
-    s.block(BlockType::Empty).loop_(BlockType::Empty);
-    s.local_get(i).local_get(len).i32_ge_u().br_if(1);
-    s.local_get(at)
-        .local_get(i)
-        .i32_add()
-        .i32_load8_u(U8)
-        .local_set(byte);
-    scalar(&mut s);
-    s.if_(BlockType::Empty);
-    s.local_get(i).return_().end();
-    s.local_get(i).i32_const(1).i32_add().local_set(i).br(0);
-    s.end().end();
-    s.local_get(len).end();
+    let lanes = |s: &mut InstructionSink<'_>, last: bool| {
+        load16(s, [at, i, len], last);
+        s.local_set(v);
+        lanes(s);
+    };
+    let step = |s: &mut InstructionSink<'_>| {
+        s.local_get(at)
+            .local_get(i)
+            .i32_add()
+            .i32_load8_u(LOAD)
+            .local_set(byte);
+        scalar(s);
+        s.if_(BlockType::Empty);
+        s.local_get(i).return_().end();
+    };
+    scan_first(&mut s, [i, len, len, mask], lanes, |_| {}, step);
     f.into_raw_body()
 }
 
@@ -363,11 +368,6 @@ pub fn index_code() -> Vec<u8> {
     let (mask, cur, needle) = (4, 5, 6);
     let mut f = Function::new([(2, ValType::I32), (1, ValType::V128)]);
     let mut s = f.instructions();
-    // With 16 bytes on the stack: the lanes that equal `byte`, as a bit
-    // mask.
-    let lanes = |s: &mut wasm_encoder::InstructionSink<'_>| {
-        s.local_get(needle).i8x16_eq().i8x16_bitmask();
-    };
     // Nothing at or after `len`.
     s.local_get(i)
         .local_get(len)
@@ -375,70 +375,26 @@ pub fn index_code() -> Vec<u8> {
         .if_(BlockType::Empty);
     s.local_get(len).return_().end();
     s.local_get(byte).i8x16_splat().local_set(needle);
-    // 16 bytes at a time while 16 remain.
-    s.block(BlockType::Empty).loop_(BlockType::Empty);
-    s.local_get(len)
-        .local_get(i)
-        .i32_sub()
-        .i32_const(16)
-        .i32_lt_u()
-        .br_if(1);
-    s.local_get(at).local_get(i).i32_add().v128_load(V128);
-    lanes(&mut s);
-    s.local_tee(mask).if_(BlockType::Empty);
-    s.local_get(i)
-        .local_get(mask)
-        .i32_ctz()
-        .i32_add()
-        .return_()
-        .end();
-    s.local_get(i).i32_const(16).i32_add().local_set(i).br(0);
-    s.end().end();
-    // Fewer than 16 remain, and at least one.
-    s.local_get(len)
-        .i32_const(16)
-        .i32_ge_u()
-        .if_(BlockType::Empty);
-    // The string's last 16 bytes; the lanes before `i` shift out.
-    s.local_get(at)
-        .local_get(len)
-        .i32_add()
-        .i32_const(16)
-        .i32_sub()
-        .v128_load(V128);
-    lanes(&mut s);
-    s.local_get(i)
-        .i32_const(16)
-        .i32_add()
-        .local_get(len)
-        .i32_sub()
-        .i32_shr_u()
-        .local_tee(mask)
-        .if_(BlockType::Empty);
-    s.local_get(i)
-        .local_get(mask)
-        .i32_ctz()
-        .i32_add()
-        .return_()
-        .end();
-    s.local_get(len).return_().end();
-    // A string of fewer than 16 bytes: one byte at a time.
-    s.local_get(byte).i32_const(0xff).i32_and().local_set(byte);
-    s.block(BlockType::Empty).loop_(BlockType::Empty);
-    s.local_get(i).local_get(len).i32_ge_u().br_if(1);
-    s.local_get(at)
-        .local_get(i)
-        .i32_add()
-        .i32_load8_u(U8)
-        .local_set(cur);
-    s.local_get(cur)
-        .local_get(byte)
-        .i32_eq()
-        .if_(BlockType::Empty);
-    s.local_get(i).return_().end();
-    s.local_get(i).i32_const(1).i32_add().local_set(i).br(0);
-    s.end().end();
-    s.local_get(len).end();
+    // The lanes of 16 bytes that equal `byte`, as a bit mask.
+    let lanes = |s: &mut InstructionSink<'_>, last: bool| {
+        load16(s, [at, i, len], last);
+        s.local_get(needle).i8x16_eq().i8x16_bitmask();
+    };
+    let before_bytes = |s: &mut InstructionSink<'_>| {
+        s.local_get(byte).i32_const(0xff).i32_and().local_set(byte);
+    };
+    scan_first(&mut s, [i, len, len, mask], lanes, before_bytes, |s| {
+        s.local_get(at)
+            .local_get(i)
+            .i32_add()
+            .i32_load8_u(LOAD)
+            .local_set(cur);
+        s.local_get(cur)
+            .local_get(byte)
+            .i32_eq()
+            .if_(BlockType::Empty);
+        s.local_get(i).return_().end();
+    });
     f.into_raw_body()
 }
 
@@ -454,14 +410,13 @@ pub fn mismatch_code() -> Vec<u8> {
     let mut s = f.instructions();
     // The lanes of the 16 bytes at `left + off` and `right + off` that
     // differ, as a bit mask.
-    let lanes = |s: &mut wasm_encoder::InstructionSink<'_>,
-                 off: &dyn Fn(&mut wasm_encoder::InstructionSink<'_>)| {
+    let lanes = |s: &mut InstructionSink<'_>, off: &dyn Fn(&mut InstructionSink<'_>)| {
         s.local_get(left);
         off(s);
-        s.i32_add().v128_load(V128).local_get(right);
+        s.i32_add().v128_load(LOAD).local_get(right);
         off(s);
         s.i32_add()
-            .v128_load(V128)
+            .v128_load(LOAD)
             .i8x16_eq()
             .i8x16_bitmask()
             .i32_const(0xffff)
@@ -529,9 +484,9 @@ pub fn mismatch_code() -> Vec<u8> {
     // mismatch.
     s.local_get(n).i32_const(8).i32_ge_u().if_(BlockType::Empty);
     s.local_get(left)
-        .i64_load(U64)
+        .i64_load(LOAD)
         .local_get(right)
-        .i64_load(U64)
+        .i64_load(LOAD)
         .i64_xor()
         .local_tee(diff64)
         .i64_const(0)
@@ -549,13 +504,13 @@ pub fn mismatch_code() -> Vec<u8> {
         .i32_const(8)
         .i32_sub()
         .i32_add()
-        .i64_load(U64)
+        .i64_load(LOAD)
         .local_get(right)
         .local_get(n)
         .i32_const(8)
         .i32_sub()
         .i32_add()
-        .i64_load(U64)
+        .i64_load(LOAD)
         .i64_xor()
         .local_tee(diff64)
         .i64_const(0)
@@ -577,9 +532,9 @@ pub fn mismatch_code() -> Vec<u8> {
     // four-byte words.
     s.local_get(n).i32_const(4).i32_ge_u().if_(BlockType::Empty);
     s.local_get(left)
-        .i32_load(U32)
+        .i32_load(LOAD)
         .local_get(right)
-        .i32_load(U32)
+        .i32_load(LOAD)
         .i32_xor()
         .local_tee(mask)
         .if_(BlockType::Empty);
@@ -594,13 +549,13 @@ pub fn mismatch_code() -> Vec<u8> {
         .i32_const(4)
         .i32_sub()
         .i32_add()
-        .i32_load(U32)
+        .i32_load(LOAD)
         .local_get(right)
         .local_get(n)
         .i32_const(4)
         .i32_sub()
         .i32_add()
-        .i32_load(U32)
+        .i32_load(LOAD)
         .i32_xor()
         .local_tee(mask)
         .if_(BlockType::Empty);
@@ -620,9 +575,9 @@ pub fn mismatch_code() -> Vec<u8> {
     s.local_get(n).return_().end();
     for offset in 0..3 {
         s.local_get(left)
-            .i32_load8_u(MemArg { offset, ..U8 })
+            .i32_load8_u(MemArg { offset, ..LOAD })
             .local_get(right)
-            .i32_load8_u(MemArg { offset, ..U8 })
+            .i32_load8_u(MemArg { offset, ..LOAD })
             .i32_ne()
             .if_(BlockType::Empty);
         s.i32_const(i32::try_from(offset).expect("byte offset"))
@@ -669,11 +624,11 @@ pub fn index_pair_code() -> Vec<u8> {
     // With the candidate offset `i` (or the last 16 candidates) on the
     // stack: the lanes where both bytes match, as a bit mask. Loads start
     // at `i` and `i + gap` and end by `limit + 15` and `len`.
-    let lanes = |s: &mut wasm_encoder::InstructionSink<'_>, base: u32| {
+    let lanes = |s: &mut InstructionSink<'_>, base: u32| {
         s.local_get(at)
             .local_get(base)
             .i32_add()
-            .v128_load(V128)
+            .v128_load(LOAD)
             .local_get(first_lanes)
             .i8x16_eq();
         s.local_get(at)
@@ -681,80 +636,43 @@ pub fn index_pair_code() -> Vec<u8> {
             .i32_add()
             .local_get(gap)
             .i32_add()
-            .v128_load(V128)
+            .v128_load(LOAD)
             .local_get(last_lanes)
             .i8x16_eq();
         s.v128_and().i8x16_bitmask();
     };
-    // 16 candidates at a time while 16 remain.
-    s.block(BlockType::Empty).loop_(BlockType::Empty);
-    s.local_get(limit)
-        .local_get(i)
-        .i32_sub()
-        .i32_const(16)
-        .i32_lt_u()
-        .br_if(1);
-    lanes(&mut s, i);
-    s.local_tee(mask).if_(BlockType::Empty);
-    s.local_get(i)
-        .local_get(mask)
-        .i32_ctz()
-        .i32_add()
-        .return_()
-        .end();
-    s.local_get(i).i32_const(16).i32_add().local_set(i).br(0);
-    s.end().end();
-    // Fewer than 16 candidates remain, and at least one.
-    s.local_get(limit)
-        .i32_const(16)
-        .i32_ge_u()
-        .if_(BlockType::Empty);
-    // The last 16 candidates, from `limit - 16`; the lanes before `i`
-    // shift out.
-    s.local_get(limit).i32_const(16).i32_sub().local_set(cur);
-    lanes(&mut s, cur);
-    s.local_get(i)
-        .i32_const(16)
-        .i32_add()
-        .local_get(limit)
-        .i32_sub()
-        .i32_shr_u()
-        .local_tee(mask)
-        .if_(BlockType::Empty);
-    s.local_get(i)
-        .local_get(mask)
-        .i32_ctz()
-        .i32_add()
-        .return_()
-        .end();
-    s.local_get(len).return_().end();
-    // Fewer than 16 candidates in all: one at a time.
-    s.local_get(first)
-        .i32_const(0xff)
-        .i32_and()
-        .local_set(first);
-    s.local_get(last).i32_const(0xff).i32_and().local_set(last);
-    s.block(BlockType::Empty).loop_(BlockType::Empty);
-    s.local_get(i).local_get(limit).i32_ge_u().br_if(1);
-    s.local_get(at)
-        .local_get(i)
-        .i32_add()
-        .i32_load8_u(U8)
-        .local_get(first)
-        .i32_eq()
-        .if_(BlockType::Empty);
-    s.local_get(at)
-        .local_get(i)
-        .i32_add()
-        .local_get(gap)
-        .i32_add()
-        .i32_load8_u(U8)
-        .local_get(last)
-        .i32_eq()
-        .if_(BlockType::Empty);
-    s.local_get(i).return_().end().end();
-    s.local_get(i).i32_const(1).i32_add().local_set(i).br(0);
-    s.end().end();
-    s.local_get(len).end();
+    // The last 16 candidates start at `limit - 16`.
+    let lanes = |s: &mut InstructionSink<'_>, last: bool| {
+        if last {
+            s.local_get(limit).i32_const(16).i32_sub().local_set(cur);
+        }
+        lanes(s, if last { cur } else { i });
+    };
+    let before_bytes = |s: &mut InstructionSink<'_>| {
+        s.local_get(first)
+            .i32_const(0xff)
+            .i32_and()
+            .local_set(first);
+        s.local_get(last).i32_const(0xff).i32_and().local_set(last);
+    };
+    scan_first(&mut s, [i, len, limit, mask], lanes, before_bytes, |s| {
+        s.local_get(at)
+            .local_get(i)
+            .i32_add()
+            .i32_load8_u(LOAD)
+            .local_get(first)
+            .i32_eq()
+            .if_(BlockType::Empty);
+        s.local_get(at)
+            .local_get(i)
+            .i32_add()
+            .local_get(gap)
+            .i32_add()
+            .i32_load8_u(LOAD)
+            .local_get(last)
+            .i32_eq()
+            .if_(BlockType::Empty);
+        s.local_get(i).return_().end().end();
+    });
     f.into_raw_body()
 }

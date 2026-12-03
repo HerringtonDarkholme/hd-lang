@@ -45,7 +45,7 @@ impl Env<'_> {
     /// with a count at a receiver that stays open.
     fn unnamed_calls(&self, body: &Body, out: &mut hd_base::HashSet<(hd_base::DefId, u32)>) {
         for i in (0..body.len()).filter(|&i| body.tags[i] == Tag::Call) {
-            let Some(callee) = Callee::from_words(body.record(body.data[i][0])) else {
+            let Some(callee) = body.callee(i) else {
                 continue;
             };
             let Callee::TraitMethod {

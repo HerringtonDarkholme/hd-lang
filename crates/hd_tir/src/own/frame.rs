@@ -78,7 +78,7 @@ mod tests;
 use super::{CallMemory, OwnCx, Role, fill, operands};
 use crate::ir::{
     Body, BodyKind, Callee, IntrinsicOp, NONE, PlaceView, Proj, ReadMode, Ref, Root, Tag, Topology,
-    Word, is_suspension, local_flags, slots, u32_of,
+    Word, local_flags, slots, u32_of,
 };
 
 enum Mark {
@@ -518,7 +518,7 @@ fn analyze(
 /// point, or its item suspends and it isn't an entry root, which would
 /// end on its first poll.
 pub(crate) fn runs_framed(b: &Body, topo: &Topology, cx: &dyn OwnCx) -> bool {
-    let point = (0..b.len()).any(|i| is_suspension(b.tags[i]) && topo.sub[i] == 0);
+    let point = (0..b.len()).any(|i| b.tags[i].is_await() && topo.sub[i] == 0);
     point || b.kind != BodyKind::Default && cx.suspending(b.item) && !cx.entry_root(b.item)
 }
 
@@ -1293,10 +1293,7 @@ fn raw_access(b: &Body, cx: &dyn OwnCx, i: usize, ops: &mut Vec<u32>) {
     {
         ops.push(p);
     }
-    let Some(callee) = (tag == Tag::Call)
-        .then(|| Callee::from_words(b.record(a)))
-        .flatten()
-    else {
+    let Some(callee) = (tag == Tag::Call).then(|| b.callee(i)).flatten() else {
         return;
     };
     let mut mask = cx.raw_addresses(&callee);
@@ -1526,7 +1523,7 @@ fn step_val(
     if matches!(tag, Tag::Call | Tag::CallValue) {
         m |= lent_from(b, cx, t, i);
     }
-    if tag == Tag::Return || is_suspension(tag) {
+    if tag == Tag::Return || tag.is_await() {
         return grow(&mut t.out, m);
     }
     let mut changed = false;
@@ -1561,10 +1558,9 @@ fn step_val(
                 .iter()
                 .filter(|o| o.value != op.value)
                 .filter(|o| match (tag, op.role, o.role) {
-                    (Tag::Call, Role::Arg(into), Role::Arg(from)) => {
-                        Callee::from_words(b.record(b.data[i][0]))
-                            .is_none_or(|c| cx.stores_arg(&c, into as usize, from as usize))
-                    }
+                    (Tag::Call, Role::Arg(into), Role::Arg(from)) => b
+                        .callee(i)
+                        .is_none_or(|c| cx.stores_arg(&c, into as usize, from as usize)),
                     _ => true,
                 })
                 .fold(Origins::default(), |acc, o| acc | t.of(o.value));

@@ -266,7 +266,7 @@ pub fn render(names: &Names<'_>, b: &Body, fields: &FieldNames<'_>) -> String {
         let tag = b.tags[i];
         let [a, w] = b.data[i];
         let mut ops = Vec::new();
-        if tag == Tag::Call || tag == Tag::Await {
+        if tag.is_call() {
             let words = b.record(a);
             match Callee::from_words(words) {
                 Some(Callee::Item { def, targs }) => {

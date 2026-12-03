@@ -709,14 +709,13 @@ impl Ck<'_, '_> {
                         union.params.extend(more.params);
                         pool.row(&union)
                     };
-                    Some(pool.intern_ty(&TyData::Fn {
-                        params: xp,
-                        result: xr,
-                        suspends,
-                        inputs,
-                        row,
-                        deps,
-                    }))
+                    Some(
+                        pool.fn_ty(xp, xr, row)
+                            .suspends(suspends)
+                            .inputs(inputs)
+                            .deps(deps)
+                            .intern(),
+                    )
                 }
                 // A generic type's arguments meet only as one type: by
                 // `types.lct.no-combine` for a covariant one, by

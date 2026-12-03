@@ -58,8 +58,7 @@ pub(super) fn call_info(
         // A trait method on a trait value: its declaration says how it
         // takes `self`.
         Target::Dyn => {
-            let Callee::TraitMethod { method, .. } = Callee::from_words(b.record(b.data[i][0]))?
-            else {
+            let Callee::TraitMethod { method, .. } = b.callee(i)? else {
                 return None;
             };
             Some(env.local_ref_receiver(method))

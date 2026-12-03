@@ -1,8 +1,8 @@
 # @dump: wat
 # @build: release
-# @helper: std/crypto.sha256/impl Sha256.absorb
-# `absorb` copies `self.block` into a local, pushes to it and stores it
-# back (as sha1, sha512 and md5 do): the field is read nowhere between,
+# @helper: std/crypto.block_internal/impl[S < BlockState] BlockHash[S].absorb
+# `absorb`, which every block hash shares, copies `self.block` into a
+# local, pushes to it and stores it back: the field is read nowhere between,
 # and `compress` is given only values, so the read moves out of the field
 # and the store refills it (`own::place_moves`). The function has no
 # retain and no release; the pushes check the block's uniqueness, which

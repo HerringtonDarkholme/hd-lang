@@ -429,9 +429,7 @@ mod tests {
                 .count();
             assert_eq!(calls, n);
             for i in (0..body.len()).filter(|&i| body.tags[i] == Tag::Call) {
-                let Some(Callee::Item { targs, .. }) =
-                    Callee::from_words(body.record(body.data[i][0]))
-                else {
+                let Some(Callee::Item { targs, .. }) = body.callee(i) else {
                     panic!("call {i}");
                 };
                 assert_eq!(pool.list_items(targs), [Ty::I32]);

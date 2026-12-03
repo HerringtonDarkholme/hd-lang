@@ -24,7 +24,6 @@ use hd_tir::ir::{
 use hd_types::{Prim, Ty, TyData, VarKind};
 
 use crate::body::{Ck, ExpectPosition};
-use crate::call::subst_owner;
 
 /// One row of a decision: its pattern (none: matches anything), whether
 /// the pattern is under `.Some`, its binding locals, guard and arm.
@@ -56,6 +55,17 @@ impl<'t> Row<'t> {
         Row {
             pat: Some(pat),
             wrap_some: true,
+            binds,
+            guard: None,
+            twins: Vec::new(),
+            arm: 0,
+        }
+    }
+    /// Arm 0 for `pat`, matched as it is.
+    pub(crate) fn arm0(pat: NodeRef<'t>, binds: Vec<(NodeIdx, LocalId)>) -> Self {
+        Row {
+            pat: Some(pat),
+            wrap_some: false,
             binds,
             guard: None,
             twins: Vec::new(),
@@ -3197,7 +3207,7 @@ impl Ck<'_, '_> {
                                     self.cx.names.text(v.name).to_owned(),
                                     v.fields
                                         .iter()
-                                        .map(|f| subst_owner(pool, def, type_items, f.ty))
+                                        .map(|f| pool.subst_owner(f.ty, def, type_items))
                                         .collect(),
                                 )
                             })
@@ -3209,7 +3219,7 @@ impl Ck<'_, '_> {
                     Some(vec![(
                         "{}".into(),
                         fs.iter()
-                            .map(|f| subst_owner(pool, def, type_items, f.ty))
+                            .map(|f| pool.subst_owner(f.ty, def, type_items))
                             .collect(),
                     )])
                 }

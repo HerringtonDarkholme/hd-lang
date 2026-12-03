@@ -202,8 +202,7 @@ fn fold_handle_accessors(env: &dyn StructureEnv, body: &mut Body) {
         if body.tags[call] != Tag::Call {
             continue;
         }
-        let Some(Callee::Item { def, .. }) = Callee::from_words(body.record(body.data[call][0]))
-        else {
+        let Some(Callee::Item { def, .. }) = body.callee(call) else {
             continue;
         };
         let accessor = if def == field_get {

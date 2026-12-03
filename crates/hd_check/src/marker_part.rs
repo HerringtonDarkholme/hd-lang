@@ -6,7 +6,7 @@
 
 use hd_base::DefId;
 use hd_resolve::{ItemData, Lookup, Names};
-use hd_types::{ParamRef, Ty, Types};
+use hd_types::{Ty, Types};
 
 /// The fields of `ty`, a struct's or each variant's, by name and with its
 /// arguments substituted, when `trait_` is `Send` or `Sync`; else none.
@@ -30,9 +30,7 @@ pub(crate) fn fields(
     };
     let args = pool.list_items(args).to_vec();
     let one = |f: &hd_resolve::Field| {
-        let t = pool.subst(f.ty, &|p: ParamRef| {
-            (p.owner == def).then(|| args.get(usize::from(p.index)).copied())?
-        });
+        let t = pool.subst_owner(f.ty, def, &args);
         (names.text(f.name).to_owned(), t)
     };
     match lookup.item(def).map(|it| &it.data) {

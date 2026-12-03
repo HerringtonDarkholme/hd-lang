@@ -5,16 +5,12 @@
 use super::{Role, operands, params};
 use crate::ir::{Body, BodyKind, NONE, Ref, Root, Tag, Topology};
 
+#[must_use]
 /// The parameter every return forwards, with no other use of its count.
 /// This reads the checked body, not another body's ownership summary.
 /// The driver caches the answer per declaration; instance layout decides
 /// whether the parameter can use the borrowed convention.
-#[must_use]
 pub fn parameter(b: &Body) -> Option<u8> {
-    parameter_with(b, || {})
-}
-
-fn parameter_with(b: &Body, mut visit: impl FnMut()) -> Option<u8> {
     if !matches!(b.kind, BodyKind::Fn | BodyKind::DeriveInstance) {
         return None;
     }
@@ -34,7 +30,7 @@ fn parameter_with(b: &Body, mut visit: impl FnMut()) -> Option<u8> {
     let mut accept = |mut value: u32| -> Option<()> {
         allowed[Ref(value).as_inst()?.0 as usize] += 1;
         for _ in 0..16 {
-            visit();
+            super::flow::charge(1);
             let i = Ref(value).as_inst()?.0 as usize;
             match *b.tags.get(i)? {
                 Tag::Read => {
@@ -78,7 +74,7 @@ fn parameter_with(b: &Body, mut visit: impl FnMut()) -> Option<u8> {
     let mut actual = vec![0u32; b.len()];
     let mut ops = Vec::new();
     for (i, &forward) in forwards.iter().enumerate() {
-        visit();
+        super::flow::charge(1);
         if b.tags[i].operands().0 == crate::ir::Op::Place {
             let p = b.view(b.data[i][0]);
             // A drop flag statement names the place without using it.
@@ -107,25 +103,21 @@ fn parameter_with(b: &Body, mut visit: impl FnMut()) -> Option<u8> {
 /// One SSA pass canonicalizes call chains; each shared place is copied once.
 /// Cleanup still names the call result, whose loan lifetime is independent.
 pub(super) fn forward_places(b: &mut Body, cx: &dyn super::OwnCx) {
-    forward_places_with(b, |callee| cx.returned_loan(callee), |_| {});
+    forward_places_with(b, |callee| cx.returned_loan(callee));
 }
 
-fn forward_places_with(
-    b: &mut Body,
-    mut returned: impl FnMut(&crate::ir::Callee) -> Option<u8>,
-    mut visit: impl FnMut(usize),
-) {
+fn forward_places_with(b: &mut Body, mut returned: impl FnMut(&crate::ir::Callee) -> Option<u8>) {
     if !b.tags.contains(&Tag::Call) {
         return;
     }
     let mut sources: Vec<u32> = (0..b.len()).map(crate::ir::u32_of).collect();
     let mut found = false;
     for i in 0..b.len() {
-        visit(1);
+        super::flow::charge(1);
         if b.tags[i] != Tag::Call {
             continue;
         }
-        let Some(callee) = crate::ir::Callee::from_words(b.record(b.data[i][0])) else {
+        let Some(callee) = b.callee(i) else {
             continue;
         };
         let Some(k) = returned(&callee) else {
@@ -149,7 +141,7 @@ fn forward_places_with(
     }
     let mut places = hd_base::HashMap::default();
     for i in 0..b.len() {
-        visit(1);
+        super::flow::charge(1);
         if !matches!(b.tags[i], Tag::Read | Tag::Ref | Tag::Store | Tag::IsUnique) {
             continue;
         }
@@ -163,7 +155,7 @@ fn forward_places_with(
         }
         let new = *places.entry(old).or_insert_with(|| {
             let mut words = b.record(old).to_vec();
-            visit(words.len());
+            super::flow::charge(words.len());
             words[1] = source;
             let at = crate::ir::u32_of(b.extra.len());
             b.extra.push(crate::ir::u32_of(words.len()));
@@ -274,33 +266,23 @@ mod tests {
     }
 
     struct Facts;
-    crate::own::test_cx::own_cx!(Facts, [temporary_owner_name, parts], {
-        fn counted(&self, ty: Ty) -> bool {
-            ty == Ty::STRING
-        }
-        fn holds_drop(&self, _: Ty) -> super::super::Tri {
-            super::super::Tri::No
-        }
-        fn pass(&self, _: &Callee, _: usize, _: usize) -> super::super::Pass {
-            super::super::Pass::Lent
-        }
-        fn pass_value(&self, _: Ty, _: usize, _: usize) -> super::super::Pass {
-            super::super::Pass::Lent
-        }
-        fn may_write(&self, _: &Callee) -> bool {
-            false
-        }
+    crate::own::test_cx::own_cx!(
+        Facts,
+        [temporary_owner_name, parts],
+        lent = [pass, pass_value, received, may_write, holds_coll],
+        {
+            fn counted(&self, ty: Ty) -> bool {
+                ty == Ty::STRING
+            }
+            fn holds_drop(&self, _: Ty) -> super::super::Tri {
+                super::super::Tri::No
+            }
 
-        fn received(&self, _: DefId, _: usize, _: usize) -> super::super::Pass {
-            super::super::Pass::Lent
+            fn suspending(&self, _: DefId) -> bool {
+                false
+            }
         }
-        fn suspending(&self, _: DefId) -> bool {
-            false
-        }
-        fn holds_coll(&self, _: Ty) -> bool {
-            false
-        }
-    });
+    );
 
     #[test]
     fn a_borrowed_root_tail_and_explicit_return_keep_no_owned_count() -> Result<(), String> {
@@ -383,8 +365,7 @@ mod tests {
                 b.data.push([record, NONE]);
                 b.ty.push(Ty::NEVER);
                 b.syn.resize(b.len(), NodeIdx::from_raw(1));
-                let mut work = 0;
-                let answer = parameter_with(&b, || work += 1);
+                let (answer, work) = super::super::flow::work::measure(|| parameter(&b));
                 if depth < 16 {
                     assert_eq!(answer, Some(0));
                     assert_eq!(work, b.len() + width * (depth + 1));
@@ -448,8 +429,8 @@ mod forwarded_place_tests {
             for depth in [1, 20] {
                 let (mut b, expected) = generated(width, depth);
                 let n = b.len();
-                let mut work = 0;
-                forward_places_with(&mut b, |_| Some(0), |n| work += n);
+                let ((), work) =
+                    super::super::flow::work::measure(|| forward_places_with(&mut b, |_| Some(0)));
                 assert_eq!(work, 2 * n + 4 * width);
                 assert_eq!(
                     b.tags.iter().filter(|&&t| t == Tag::Call).count(),
@@ -472,17 +453,17 @@ mod forwarded_place_tests {
         let (original, expected) = generated(1, 2);
         let (read, _source, call) = expected[0];
         let mut unknown = original.clone();
-        forward_places_with(&mut unknown, |_| None, |_| {});
+        forward_places_with(&mut unknown, |_| None);
         assert_eq!(unknown, original);
         let mut different = original.clone();
         different.ty[call as usize] = Ty::I32;
         let before = different.clone();
-        forward_places_with(&mut different, |_| Some(0), |_| {});
+        forward_places_with(&mut different, |_| Some(0));
         assert_eq!(different.data[read as usize], before.data[read as usize]);
         let mut cleanup = original.clone();
         cleanup.tags[read as usize] = Tag::LoanEnd;
         let old = cleanup.data[read as usize];
-        forward_places_with(&mut cleanup, |_| Some(0), |_| {});
+        forward_places_with(&mut cleanup, |_| Some(0));
         assert_eq!(cleanup.data[read as usize], old);
         assert_eq!(cleanup.tags[call as usize], Tag::Call);
 
@@ -492,7 +473,7 @@ mod forwarded_place_tests {
         let old = b.data[read as usize][0];
         b.data[other][0] = old;
         let old_len = b.extra.len();
-        forward_places_with(&mut b, |_| Some(0), |_| {});
+        forward_places_with(&mut b, |_| Some(0));
         assert_eq!(b.extra.len(), old_len + 5, "shared place copied once");
         assert_eq!(b.data[read as usize][0], b.data[other][0]);
         assert_eq!(b.view(b.data[read as usize][0]).root, Root::Value(source));

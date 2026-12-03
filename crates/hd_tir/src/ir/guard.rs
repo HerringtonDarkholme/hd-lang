@@ -33,7 +33,7 @@ impl Guards {
             .map(|i| {
                 b.tags[i] == Tag::Call
                     && matches!(
-                        Callee::from_words(b.record(b.data[i][0])),
+                        b.callee(i),
                         Some(Callee::Item { def, .. }) if is_guard(def)
                     )
             })
