@@ -7890,6 +7890,12 @@ std/text/checked-ascii-and-replacement/split-at-interior.hd	runtime	panic:index-
 std/text/checked-ascii-and-replacement/split-at-outside.hd	runtime	panic:index-out-of-bounds	std/text.md#r-std-text.split-at.invalid
 std/console/standard-output-bytes/recording-byte-writers.hd	runtime	accept	std/console.md#standard-output-bytes
 std/host/environment/path-strings.hd	runtime	accept	std/host.md#path-strings
+std/text/joining-and-building/string-builder-edits.hd	runtime	accept	std/text.md#r-std-text.builder.edit-shared
+std/text/joining-and-building/string-builder-truncate-interior.hd	runtime	panic:index-out-of-bounds	std/text.md#r-std-text.builder.truncate-boundary
+std/text/joining-and-building/string-builder-insert-interior.hd	runtime	panic:index-out-of-bounds	std/text.md#r-std-text.builder.insert-boundary
+std/text/joining-and-building/string-builder-insert-outside.hd	runtime	panic:index-out-of-bounds	std/text.md#r-std-text.builder.insert-boundary
+std/text/splitting-and-padding/reverse-and-matches.hd	runtime	accept	std/text.md#r-std-text.rsplit.decl
+std/text/splitting-and-padding/charset-and-center.hd	runtime	accept	std/text.md#r-std-text.trim-matches.decl
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

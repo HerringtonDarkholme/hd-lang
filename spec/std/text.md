@@ -373,6 +373,19 @@ fn report(names: List[string]) -> string:
 9. r[std-text.builder.reserve-local] `StringBuilder.reserve(&mut self, count: usize) -> void` makes room for at least `count` more bytes without appending text.
 10. r[std-text.builder.build-local] `StringBuilder.build(&mut self) -> string` returns every text pushed since the builder was made or last built, in push order, joined with nothing between, and empties the builder.
 11. r[std-text.builder.unique-storage] A `StringBuilder` value owns its byte storage uniquely and does not implement `Copy`; its counted references remain copyable.
+12. r[std-text.builder.truncate] `StringBuilder.truncate(&mut self, length: usize)` removes the bytes after `length`, leaving the builder unchanged when `length` is at least its current byte length.
+13. r[std-text.builder.truncate-boundary] A shorter truncation length inside a scalar panics. Panic: `index-out-of-bounds`.
+14. r[std-text.builder.pop] `StringBuilder.pop(&mut self) -> char?` removes and returns its final scalar, or returns `.None` when empty.
+15. r[std-text.builder.insert] `StringBuilder.insert(&mut self, index: usize, value: char)` inserts the scalar's UTF-8 bytes at the byte offset, preserving the remaining text.
+16. r[std-text.builder.insert-boundary] An insertion offset past the byte length or inside a scalar panics. Panic: `index-out-of-bounds`.
+17. r[std-text.builder.clear] `StringBuilder.clear(&mut self)` removes all accumulated text.
+18. r[std-text.builder.edit-capacity] Truncation, popping, and clearing retain the allocated capacity for later appends or insertions.
+19. r[std-text.builder.edit-shared] These edits change the same builder through every reference, preserving previously built string values.
+
+> **Why.** These are Rust's `String` byte-boundary edits: truncation and
+> clearing change length, popping examines one scalar, and insertion moves
+> the suffix once. A builder need not build and copy a string to edit it.
+
 12. r[std-text.join.display-once] `join` calls each element's `Display.write` exactly once, in list order, even with an empty separator.
 13. r[std-text.join.display-empty] An empty list joins to `""`; a singleton joins to its element's display text.
 14. r[std-text.join.display-cost] Excluding custom display work, `join` takes amortized linear time in element count and output bytes, using one growing output buffer.
@@ -475,3 +488,40 @@ fn first_name(text: string) -> string:
 
 > **Why.** Rust's bounded match-and-append algorithm limits edits without changing the literal pattern model.
 > Both replacement operations share one searcher and one assembly implementation.
+
+
+## Reverse Splitting And Literal Matches
+
+1. r[std-text.rsplit.decl] `string.rsplit(self, separator: string) -> RSplit` returns a lazy `Iterator[string]` over pieces separated by non-overlapping matches searched from the end.
+2. r[std-text.rsplit.empty] An empty separator yields scalar strings in reverse order, without additional empty pieces, matching hd's `split` convention.
+3. r[std-text.rsplitn.decl] `string.rsplitn(self, separator: string, n: usize) -> List[string]` returns at most `n` pieces from the end, leaving the remaining prefix as its final piece.
+4. r[std-text.rsplitn.small] A limit of zero returns `[]`; one returns the whole input, except an empty input with an empty separator returns `[]`.
+5. r[std-text.rsplit-once.decl] `string.rsplit_once(self, separator: string) -> (string, string)?` returns the text before and after the last match, or `.None` when absent.
+6. r[std-text.rsplit-once.empty] An empty separator matches at the input's end.
+7. r[std-text.split-terminator.decl] `string.split_terminator(self, separator: string) -> SplitTerminator` returns a lazy `Iterator[string]` with `split`'s pieces except its final empty piece.
+8. r[std-text.matches.decl] `string.matches(self, needle: string) -> Matches` returns a lazy `Iterator[string]` of non-overlapping literal matches in source order.
+9. r[std-text.match-indices.decl] `string.match_indices(self, needle: string) -> MatchIndices` returns a lazy `Iterator[(usize, string)]` of those matches' byte offsets and string views.
+10. r[std-text.matches.empty] An empty needle matches every scalar boundary, including both endpoints and the sole boundary of an empty input.
+11. r[std-text.match-cursors.values] Copying these cursor values preserves independent traversal positions and their immutable source views.
+12. r[std-text.match-cursors.exhaustion] Once one of these iterators returns `.None`, all later calls return `.None`.
+13. r[std-text.match-cursors.lazy] Construction may preprocess the separator or needle but does not search or split the input until advanced.
+
+> **Why.** These follow Rust's literal search and split adapters, retaining
+> hd's existing empty-separator split convention. Reverse cursors reuse one
+> reverse KMP table, and forward match cursors reuse the Two-Way searcher.
+
+## Character-set Trimming And Centering
+
+1. r[std-text.trim-matches.decl] `string.trim_matches(self, chars: string) -> string` removes leading and trailing scalars belonging to the character set in `chars`.
+2. r[std-text.trim-matches.start] `string.trim_start_matches(self, chars: string) -> string` removes only leading scalars belonging to that set.
+3. r[std-text.trim-matches.end] `string.trim_end_matches(self, chars: string) -> string` removes only trailing scalars belonging to that set.
+4. r[std-text.trim-matches.set] The argument supplies individual scalars, not a substring; duplicate scalars do not change the set.
+5. r[std-text.trim-matches.empty] An empty set leaves the string unchanged; an empty input yields an empty string.
+6. r[std-text.trim-matches.view] Trimming returns a shared string view and preserves all interior scalars.
+7. r[std-text.pad.center] `string.pad_center(self, width: usize, fill: char = ' ') -> string` adds fill scalars on both sides until reaching `width` scalars.
+8. r[std-text.pad.center-odd] An odd number of padding scalars places the extra scalar on the right, matching centered interpolation.
+9. r[std-text.pad.center-short] A width no larger than the input's scalar count leaves the string unchanged.
+
+> **Why.** The trim argument is the approved character set, following Rust's
+> character-slice patterns without introducing a generic pattern interface.
+> Centering shares the existing scalar width and interpolation alignment rules.

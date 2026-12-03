@@ -1,0 +1,50 @@
+# test: StringBuilder edits preserve UTF-8, byte boundaries, aliases and previously built values
+# Spec std/text: std-text.builder.truncate, std-text.builder.pop, std-text.builder.insert, std-text.builder.clear, std-text.builder.edit-capacity, std-text.builder.edit-shared.
+# expect-stdout: builder edits passed
+use std.text.StringBuilder
+use std.testing.assert_equal
+
+pub fn main() -> void $ Console:
+    out := StringBuilder::new()
+    alias := out
+    assert_equal(out.pop(), .None)
+    out.truncate(99)
+    out.clear()
+    out.push("aé🦀z")
+    alias.insert(0, '中')
+    alias.insert(6, 'λ')
+    assert_equal(out.pop(), .Some('z'))
+    assert_equal(alias.pop(), .Some('🦀'))
+    out.truncate(4)
+    assert_equal(alias.build(), "中a")
+    assert_equal(out.pop(), .None)
+    out.insert(0, 'é')
+    out.insert(2, '🦀')
+    out.insert(2, 'x')
+    out.truncate(99)
+    assert_equal(out.build(), "éx🦀")
+    out.push("old")
+    saved := out.build()
+    alias.insert(0, '新')
+    assert_equal(alias.build(), "新")
+    assert_equal(saved, "old")
+    out.push("discard".repeat(1000))
+    alias.clear()
+    out.push("keep")
+    assert_equal(alias.build(), "keep")
+    out.push("é🦀")
+    out.truncate(2)
+    assert_equal(out.pop(), .Some('é'))
+    assert_equal(out.pop(), .None)
+    out.push("a".repeat(4096))
+    out.insert(4096, '🦀')
+    out.insert(2048, 'λ')
+    assert_equal(out.build(), "a".repeat(2048) + "λ" + "a".repeat(2048) + "🦀")
+    for scalar in ['a', '\0', 'é', '中', '🦀', '\u{10ffff}']:
+        out.insert(0, scalar)
+        assert_equal(alias.pop(), .Some(scalar))
+        assert_equal(out.pop(), .None)
+    out.push("a中🦀")
+    out.truncate(0)
+    assert_equal(alias.build(), "")
+    println("builder edits passed")

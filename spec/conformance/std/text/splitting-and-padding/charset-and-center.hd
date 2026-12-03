@@ -1,0 +1,26 @@
+# test: character-set trim and scalar center padding
+# Spec std/text: std-text.trim-matches.decl, std-text.trim-matches.start, std-text.trim-matches.end, std-text.trim-matches.set, std-text.trim-matches.empty, std-text.trim-matches.view, std-text.pad.center, std-text.pad.center-odd, std-text.pad.center-short.
+# expect-stdout: charset and center passed
+use std.testing.assert_equal
+
+pub fn main() -> void $ Console:
+    assert_equal("abbaXbaba".trim_matches("ab"), "X")
+    assert_equal("abbaXbaba".trim_start_matches("ab"), "Xbaba")
+    assert_equal("abbaXbaba".trim_end_matches("ab"), "abbaX")
+    assert_equal("baXab".trim_matches("aabb"), "X")
+    assert_equal("é🦀éinside🦀é".trim_matches("🦀é"), "inside")
+    assert_equal("é🦀é".trim_matches("🦀é"), "")
+    assert_equal("abc".trim_matches(""), "abc")
+    assert_equal("".trim_matches("abc"), "")
+    assert_equal(" x y ".trim_matches(" "), "x y")
+    source := "ékeepé"
+    assert_equal(source.trim_matches("é"), "keep")
+    assert_equal(source, "ékeepé")
+    assert_equal("é".pad_center(4), " é  ")
+    assert_equal("é".pad_center(5, '🦀'), "🦀🦀é🦀🦀")
+    assert_equal("abc".pad_center(1), "abc")
+    assert_equal("abc".pad_center(3), "abc")
+    assert_equal("".pad_center(0), "")
+    assert_equal("".pad_center(3, '-'), "---")
+    assert_equal("x".pad_center(6, '-'), "${"x":-^6}")
+    println("charset and center passed")

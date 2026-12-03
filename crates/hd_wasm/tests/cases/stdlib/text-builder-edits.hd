@@ -1,0 +1,28 @@
+# @dump: wat
+# @build: wasmtime release
+# @helper: std/text/impl StringBuilder.truncate
+# @helper: std/text/impl StringBuilder.clear
+# @helper: std/text/impl StringBuilder.pop
+# @helper: std/text/impl StringBuilder.insert
+# @helper: std/rt.bytes/impl TextBuffer #2.truncate
+# @helper: std/rt.bytes/impl TextBuffer #2.clear
+# @helper: std/rt.bytes/impl TextBuffer #2.pop
+# @helper: std/rt.bytes/impl TextBuffer #2.insert
+# expected: truncate and clear change only length; pop inspects one UTF-8 scalar; insert moves the suffix once, without taking or rebuilding the text.
+use std.text.StringBuilder
+
+pub fn shorten(builder: *mut StringBuilder, length: usize) -> void:
+    # subject
+    builder.truncate(length)
+
+pub fn empty(builder: *mut StringBuilder) -> void:
+    # subject
+    builder.clear()
+
+pub fn pop(builder: *mut StringBuilder) -> char?:
+    # subject
+    builder.pop()
+
+pub fn insert(builder: *mut StringBuilder, index: usize, value: char) -> void:
+    # subject
+    builder.insert(index, value)
