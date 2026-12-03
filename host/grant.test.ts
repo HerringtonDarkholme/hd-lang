@@ -71,3 +71,22 @@ test("temp path scopes expand at setup and do not affect other resource names", 
   assert.equal(calls, initial);
   assert.ok(initial > 0);
 });
+
+test("environment names and prefixes follow the host dialect without changing other grants", () => {
+  for (const sep of ["/", "\\"]) {
+    const grant = createGrant(
+      { Env: ["Path", "App_*"], Process: ["Tool"], Sys: ["Os"] },
+      (path) => path,
+      sep,
+    );
+    assert.equal(grant.coversName("Env", "Path"), true);
+    assert.equal(grant.coversName("Env", "PATH"), sep === "\\");
+    assert.equal(grant.coversName("Env", "path"), sep === "\\");
+    assert.equal(grant.coversName("Env", "App_MODE"), true);
+    assert.equal(grant.coversName("Env", "APP_MODE"), sep === "\\");
+    assert.equal(grant.coversName("Env", "APP"), false);
+    assert.equal(grant.coversName("Env", "PATH_EXTRA"), false);
+    assert.equal(grant.coversName("Process", "TOOL"), false);
+    assert.equal(grant.coversName("Sys", "OS"), false);
+  }
+});

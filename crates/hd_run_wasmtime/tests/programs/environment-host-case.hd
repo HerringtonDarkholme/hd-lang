@@ -1,0 +1,16 @@
+use std.host.{Env, env, vars}
+use std.path.main_separator
+
+pub fn main() -> void $ Env:
+    if main_separator() == '\\':
+        path := env("Path").expect("Windows PATH exists")
+        if env("PATH") != .Some(path):
+            panic("both spellings must read the granted variable")
+        snapshot := [for pair in vars() if pair._0.eq_ignore_ascii_case("PATH") => pair]
+        if snapshot.len() != 1:
+            panic("the snapshot contains exactly one PATH")
+        let (name, value) = snapshot[0]
+        if !name.eq_ignore_ascii_case("PATH") || value != path:
+            panic("the snapshot must contain the granted path")
+        if env(name) != .Some(value):
+            panic("the OS spelling must also be readable")

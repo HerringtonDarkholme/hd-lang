@@ -1,4 +1,5 @@
 use std.host.{Env, env, vars}
+use std.path.main_separator
 
 fn seen(name: string) -> string $ Env:
     match env(name):
@@ -9,7 +10,9 @@ pub fn main() -> void $ Console + Env:
     first := seen("PATH")
     second := seen("PATH")
     snapshot := vars()
-    has_path := snapshot.any(fn(pair): pair._0 == "PATH")
+    has_path := snapshot.any(fn(pair):
+        (if main_separator() == '\\': pair._0.eq_ignore_ascii_case("PATH") else: pair._0 == "PATH")
+    )
     if has_path != (first == "visible"):
         panic("environment snapshot must obey the same grant as get")
     for (name, value) in snapshot:

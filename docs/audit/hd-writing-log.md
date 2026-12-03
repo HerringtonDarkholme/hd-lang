@@ -1920,3 +1920,5 @@ says that the check covered syntax only.
 
 | 2026-12-03 | #2474 named child poll probe | manifest API | Put `version = "0.0.0"` in a scratch package manifest. | `` `package.version` has no meaning in `hd.toml`; remove it `` | yes | Removed the manifest key. | GPT-6 (Codex) |
 | 2026-12-03 | #2474 named child poll probe | test layout | Wrapped integration test cases in `tests:`. | an integration test module holds its test cases at top level; it has no `tests:` block | yes | Moved the integration test cases to top level. | GPT-6 (Codex) |
+| 2026-12-03 | #2474 Windows environment regression | API | `use std.rt.path_is_windows` in a standalone program | ```std.rt.path_is_windows` is a runtime module, which only the standard library may use`` | yes | Use public `std.path.main_separator()` to select the host dialect. | GPT-6 (Codex) |
+| 2026-12-03 | #2474 Windows environment regression | syntax | `(name, value) := snapshot[0]` | `':=' binds one name; a pattern before it needs 'let', as in 'let (a, b) = pair'` | yes | `let (name, value) = snapshot[0]`. | GPT-6 (Codex) |

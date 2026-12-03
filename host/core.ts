@@ -409,10 +409,18 @@ export function createGrant(
           : offeredHost.toLowerCase() === host.toLowerCase();
       }),
     // cli.cap.scope.env, .process, .sys.
-    coversName: (key: string, name: string) =>
-      check(key, (error) =>
-        key === "Env" && error.endsWith("*") ? name.startsWith(error.slice(0, -1)) : error === name,
-      ),
+    coversName: (key: string, name: string) => {
+      // The Node layer supplies the native separator. Use its environment
+      // name rule for get, names and vars, leaving Process and Sys exact.
+      const fold = key === "Env" && sep === "\\";
+      const selected = fold ? name.toUpperCase() : name;
+      return check(key, (entry) => {
+        const offered = fold ? entry.toUpperCase() : entry;
+        return key === "Env" && offered.endsWith("*")
+          ? selected.startsWith(offered.slice(0, -1))
+          : offered === selected;
+      });
+    },
   };
 }
 
