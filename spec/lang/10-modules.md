@@ -346,9 +346,9 @@ src/pkg.hd     # invalid: pkg names the package root module
 2. r[module.path.case-source] Case sensitivity of module paths is defined by the source language rather than the host filesystem, by the rules below.
 3. r[module.path.identifier] Every non-`mod.hd` path component used in a module identity must be an NFC Unicode identifier under the source identifier rules. Error: `invalid-module-path`.
 4. r[module.path.case-sensitive] Module identities are case-sensitive.
-5. r[module.path.case-collision] A package is rejected if two source paths collide after full Unicode case folding followed by NFC normalization of each module path component. This holds even when the host filesystem could otherwise distinguish them. Error: `duplicate-module-name`.
+5. r[module.path.case-collision] A package is rejected if two source paths collide after each module path component is converted to lowercase, then to uppercase, then to lowercase again, and then NFC normalized. This holds even when the host filesystem could otherwise distinguish them. Error: `duplicate-module-name`.
 6. r[module.path.suffix] The final `.hd` suffix and the special filename `mod.hd` are lowercase and case-sensitive.
-7. r[module.path.unicode-version] The compiler applies the declared Unicode data version from the lexical rules to path validation and collision checks.
+7. r[module.path.unicode-version] The compiler applies the declared Unicode data version from the lexical rules to path validation. The case conversion of the collision check uses the Unicode version of the toolchain the compiler is built with.
 
 > **Why.** Checking paths this way rejects ambiguous module names before
 > host filesystem case behavior can change the module graph.
