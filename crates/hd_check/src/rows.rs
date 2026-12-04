@@ -408,17 +408,13 @@ impl Ck<'_, '_> {
     }
 
     fn row_source(&mut self, v: Ty, origin: RowOrigin) {
-        let pool = self.pool();
         if let Some(&persistent) = self
             .row_banks
             .iter()
             .rev()
             .find_map(|bank| bank.get(&origin))
         {
-            let snap = self.infer.snapshot();
-            if self.infer.unify(pool, persistent, v).is_err() {
-                self.infer.rollback(snap);
-            }
+            self.unify_now(persistent, v);
         }
         self.row_sources.push((v, origin));
     }
@@ -441,12 +437,7 @@ impl Ck<'_, '_> {
         if !same_trait || !(pool.has_infer(have) || pool.has_infer(want)) {
             return false;
         }
-        let snap = self.infer.snapshot();
-        if self.infer.unify(pool, have, want).is_ok() {
-            return true;
-        }
-        self.infer.rollback(snap);
-        false
+        self.unify_now(have, want)
     }
 
     /// Whether matching the rows' keys has two distinct solutions

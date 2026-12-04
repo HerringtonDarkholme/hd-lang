@@ -748,10 +748,7 @@ impl Ck<'_, '_> {
             return;
         }
         for (a, b) in fp.into_iter().zip(wp).chain([(fr, wr)]) {
-            let snap = self.infer.snapshot();
-            if self.infer.unify(pool, a, b).is_err() {
-                self.infer.rollback(snap);
-            }
+            self.unify_now(a, b);
         }
     }
 

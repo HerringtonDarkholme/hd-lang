@@ -1384,7 +1384,7 @@ impl Ck<'_, '_> {
     }
 
     /// Unifies `a` with `b`, or leaves both as they were.
-    fn unify_now(&mut self, a: Ty, b: Ty) -> bool {
+    pub(crate) fn unify_now(&mut self, a: Ty, b: Ty) -> bool {
         let snap = self.infer.snapshot();
         let ok = self.infer.unify(self.pool(), a, b).is_ok();
         if !ok {

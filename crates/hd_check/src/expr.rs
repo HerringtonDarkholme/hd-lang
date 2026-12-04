@@ -1665,10 +1665,7 @@ impl Ck<'_, '_> {
             return;
         };
         let (ct, p) = (self.norm_ty(ct), self.norm_ty(p));
-        let snap = self.infer.snapshot();
-        if self.infer.unify(self.pool(), ct, p).is_err() {
-            self.infer.rollback(snap);
-        }
+        self.unify_now(ct, p);
     }
 
     /// Whether `e` is an operand of `==`, `!=` or an ordering operator
@@ -2875,16 +2872,13 @@ impl Ck<'_, '_> {
     /// level, which unification does, or one is a trait value or `Any` type
     /// that the other converts to. A match fixes the types' open variables.
     fn identity_compatible(&mut self, l: Ty, r: Ty) -> StageResult<bool> {
-        let pool = self.pool();
         let (l, r) = (self.resolved(l), self.resolved(r));
         if l == Ty::NEVER || r == Ty::NEVER {
             return Ok(true);
         }
-        let snap = self.infer.snapshot();
-        if self.infer.unify(pool, l, r).is_ok() {
+        if self.unify_now(l, r) {
             return Ok(true);
         }
-        self.infer.rollback(snap);
         Ok(self.erases_into(l, r)? || self.erases_into(r, l)?)
     }
 
@@ -5942,13 +5936,9 @@ impl Ck<'_, '_> {
         // `From` converts, keeps its own type.
         if pool.has_infer(t)
             && let Some(h) = hint
+            && self.unify_now(t, h)
         {
-            let snap = self.infer.snapshot();
-            if self.infer.unify(pool, t, h).is_ok() {
-                t = self.infer.resolve(pool, t);
-            } else {
-                self.infer.rollback(snap);
-            }
+            t = self.infer.resolve(pool, t);
         }
         // The nearest inferred return join can acquire its kind from a
         // later return (`expr.try.expected.inferred-kind`). Keep this

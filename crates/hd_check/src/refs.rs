@@ -1227,10 +1227,8 @@ impl Ck<'_, '_> {
             return Ok(self.b.emit(Tag::Poison, NONE, NONE, Ty::BOOL, syn));
         };
         let (ai, ci) = (self.resolved(ai), self.resolved(ci));
-        let snap = self.infer.snapshot();
         let (mut a, mut c) = (a, c);
-        if self.infer.unify(pool, ai, ci).is_err() {
-            self.infer.rollback(snap);
+        if !self.unify_now(ai, ci) {
             // `expr.is.compatible.trait-value`: a reference converts to a
             // trait value reference of a trait its referent implements, and
             // the conversion keeps its place (`expr.is.conversion`), so
