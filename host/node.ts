@@ -34,13 +34,7 @@ import {
   timeLimitReport,
 } from "./core.ts";
 import { NetError } from "./gen/abi.ts";
-import {
-  fileOperation,
-  removeTemporaryDirectory,
-  resolvePath,
-  temporaryRoot,
-  validHost,
-} from "./node-files.ts";
+import { fileOperation, resolvePath, temporaryRoot, validHost } from "./node-files.ts";
 import { Err, Ok, variant } from "./wire.ts";
 import { startThread, workersProvider } from "./workers.ts";
 import { fsProviders } from "./node-fs.ts";
@@ -1179,7 +1173,7 @@ export const nodeLayer = {
           "hd:Http": httpProvider((request) => httpSend(httpClient, { ...request, grants })),
           "hd:Net": netProvider({ grant, netClient }),
           "hd:Env": envProvider({ grant, sink, st, flush }),
-          ...fsProviders({ grant, flush, fsClient: client(files), st, env, stdioSources }),
+          ...fsProviders({ grant, flush, fsClient: client(files), env, stdioSources }),
           "hd:Process": processProvider({
             stdioSources,
             grant,
@@ -1225,16 +1219,6 @@ export const nodeLayer = {
           child.stop();
           files.stop();
           input.stop();
-          // Fallback owners cover cancellation before a fresh path reaches its
-          // hd TempDir guard. Explicit disposal removes the entry in O(1).
-          for (const path of st.temporaryDirectories ?? []) {
-            try {
-              removeTemporaryDirectory(path);
-            } catch {
-              /* best effort */
-            }
-          }
-          st.temporaryDirectories?.clear();
           if (st.ownTemp) {
             try {
               rmSync(st.ownTemp, { recursive: true, force: true });

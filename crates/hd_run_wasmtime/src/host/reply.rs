@@ -136,6 +136,9 @@ pub(crate) fn text(caller: &mut Caller<'_, Host>, len: i64) -> wasmtime::Result<
 pub(crate) struct Ret {
     pub(crate) value: Value,
     pub(crate) payload: Option<Vec<u8>>,
+    /// An unpublished resource, cleaned if dispatch cannot deliver its reply.
+    /// Boxed so ordinary scalar replies grow by only one pointer.
+    pub(crate) directory: Option<Box<crate::fs::temp::Directory>>,
 }
 
 pub(crate) enum Value {
@@ -150,6 +153,7 @@ impl Ret {
         Self {
             value,
             payload: None,
+            directory: None,
         }
     }
     pub(crate) fn void() -> Self {
@@ -165,6 +169,7 @@ impl Ret {
         Self {
             value: Value::Int(i64::try_from(bytes.len()).unwrap_or(i64::MAX)),
             payload: Some(bytes),
+            directory: None,
         }
     }
     pub(crate) fn encoded(encoded: Enc) -> Self {
@@ -180,13 +185,21 @@ impl Ret {
         Ok(Self {
             value: Value::Pair(0, length),
             payload: Some(bytes),
+            directory: None,
         })
+    }
+    pub(crate) fn temporary(directory: crate::fs::temp::Directory) -> wasmtime::Result<Self> {
+        let path = crate::abi::Path(directory.path.to_string_lossy().into_owned());
+        let mut reply = Self::ready(crate::fs::api::ok(path))?;
+        reply.directory = Some(Box::new(directory));
+        Ok(reply)
     }
     pub(crate) fn batch(handles: &[u32]) -> wasmtime::Result<Self> {
         let (count, bytes) = encode_batch(handles)?;
         Ok(Self {
             value: Value::Int(i64::from(count)),
             payload: (!handles.is_empty()).then_some(bytes),
+            directory: None,
         })
     }
 }

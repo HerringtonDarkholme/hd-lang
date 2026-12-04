@@ -92,19 +92,7 @@ pub(crate) fn call(
         cwd,
     )? {
         api::Start::Ready(e) => Ret::ready(e),
-        api::Start::Temporary(directory) => Ret::ready(api::ok(crate::abi::Path(
-            host.temporary_directories.insert(directory),
-        ))),
-        api::Start::Removed {
-            path,
-            succeeded,
-            encoded,
-        } => {
-            if succeeded {
-                host.temporary_directories.forget(&path);
-            }
-            Ret::ready(encoded)
-        }
+        api::Start::Temporary(directory) => Ret::temporary(directory),
         api::Start::Opened(opened, access, path) => {
             Ret::ready(file::issue(host, opened, false, access, path))
         }

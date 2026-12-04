@@ -1,0 +1,20 @@
+use std.cli.{Args, args}
+use std.fs.{FsWrite, temp_dir, write_text}
+use std.path.Path
+
+pub fn main!() -> void $ Args + FsWrite + Console:
+    mode := args().get(0).unwrap_or("keep")
+    if mode == "raw":
+        path := $.use(FsWrite).create_temp_dir!("hd-publish-").unwrap()
+        write_text!(path.join("sentinel"), "retained").unwrap()
+        println(string(path))
+        return
+    using! dir = temp_dir!("hd-publish-").unwrap()
+    write_text!(dir.path.join("sentinel"), "retained").unwrap()
+    println(string(dir.path))
+    if mode == "keep":
+        _ := dir.keep()
+    else if mode == "alias":
+        let mut alias = dir
+        alias.path = Path("unrelated")
+        _ := alias.keep()

@@ -3,7 +3,7 @@
 // `FileWriter` opened to write. A regular file is read and written on the
 // program thread; a special file's calls go to the file worker (fs.ts).
 // `node.ts` installs them.
-import { pendingOperation } from "./core.ts";
+import { OwnedReply, pendingOperation } from "./core.ts";
 import { METHODS, Path } from "./gen/abi.ts";
 import {
   beforeDotDot,
@@ -35,10 +35,6 @@ type OpenFile = ({ fd: number } | { special: number }) &
 
 const { closeSync, fstatSync, statSync } = process.getBuiltinModule("node:fs");
 const { resolve, sep } = process.getBuiltinModule("node:path");
-
-// A relative path is from `cwd` (the process's by default), with `..` and
-// links resolved (cli.cap.scope.path.resolved).
-const resolveTarget = (path: string, cwd = process.cwd()): string => resolvePath(path, cwd);
 
 // The same refusal spelling as hd_run::refused_path. Resolving cwd first
 // avoids mistaking a link in the working directory itself for a change in
@@ -103,6 +99,22 @@ const fileKind = (path: string): "special" | number | null => {
   return st.isDirectory() ? null : "special";
 };
 
+// Match the existing ready-result boundary: successful encoding transfers the
+// path; a reply that throws still owns this fresh private directory.
+function directoryReply(name: string, result: Dynamic): Dynamic {
+  if (name !== "create_temp_dir" || result.ok !== true) {
+    return result;
+  }
+  const path = result.value;
+  return new OwnedReply(result, () => {
+    try {
+      fileOperation("hd:FsWrite", "remove_temp_dir", [path]);
+    } catch {
+      /* failed delivery cleanup is best effort */
+    }
+  });
+}
+
 // A special-file call the file worker started (fs.ts): pending until the
 // worker has its result. `.finish` takes the result from the worker, since
 // a dispose after the poll makes a read's `Closed`
@@ -153,7 +165,6 @@ export function fsProviders({
   grant,
   flush,
   fsClient,
-  st,
   stdioSources,
 }: DynamicRecord): DynamicRecord {
   // An open file's handle is a number never issued twice, not its
@@ -216,13 +227,6 @@ export function fsProviders({
   };
   const createdSpecial = (opened: Dynamic): Dynamic =>
     opened.ok ? issueWriter({ special: opened.value }) : opened;
-  const recordTemporaryDirectory = (name: string, args: Dynamic[], result: Dynamic): void => {
-    if (result.ok === true && name === "create_temp_dir") {
-      (st.temporaryDirectories ??= new Set<string>()).add(resolveTarget(result.value));
-    } else if (result.ok === true && (name === "remove_dir_all" || name === "remove_temp_dir")) {
-      st.temporaryDirectories?.delete(resolveTarget(args[0]));
-    }
-  };
   // The methods `ops` of `module`, each `run` once the grant covers every
   // path it names, its `Path` arguments (its resource, gen/abi.ts). A
   // special-file call is offloaded after these checks. Output is flushed
@@ -297,8 +301,7 @@ export function fsProviders({
             return fileOperation(module, name, [...args, kinds[0]]);
           }
           const result = fileOperation(module, name, args) as Dynamic;
-          recordTemporaryDirectory(name, args, result);
-          return result;
+          return directoryReply(name, result);
         };
         return [name, provider];
       }),
