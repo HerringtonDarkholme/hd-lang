@@ -1,11 +1,16 @@
-function hold(cells, k, depth, n) {
-  if (k === cells.length) return 0;
-  const r = cells[k];
-  const below = n === 0 ? hold(cells, k + 1, depth, depth) : hold(cells, k, depth, n - 1);
-  return r.length + below;
+function hold(cells, at, depth, left) {
+  if (at === cells.length) {
+    return 0;
+  }
+  const value = cells[at];
+  const next = left === 0 ? depth : left - 1;
+  const below = hold(cells, left === 0 ? at + 1 : at, depth, next);
+  return value.length + below;
 }
 const cells = [];
-for (let i = 0; i < 8; i++) cells.push("c".repeat(i + 1));
+for (let index = 0; index < 8; index++) {
+  cells.push("c".repeat(index + 1));
+}
 let total = 0;
 for (let round = 0; round < 40000; round++) {
   const depth = round % 64 === 0 ? 40 : 20;
