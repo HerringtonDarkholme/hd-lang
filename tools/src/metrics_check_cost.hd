@@ -1,0 +1,145 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_files.Catalog
+use pkg.metrics_format.multiple
+use pkg.metrics_model.Target
+use pkg.metrics_process.HdCommand
+use pkg.metrics_programs.{load_programs, program_files}
+use pkg.metrics_run.{run as capture, problem}
+use pkg.metrics_temp.Directories
+use pkg.metrics_template.space
+use pkg.spec_rules.pattern
+use std.fs.{FsRead, FsWrite}
+use std.path.Path
+use std.process.Process
+use std.time.{Clock, monotonic, elapsed}
+use std.console.eprintln
+
+NAME := "check-cost"
+LABEL := "checked run time / unchecked run time"
+TARGET := "≤ 1.30x"
+
+fn unavailable(status: string, reason: string) -> Target:
+    Target {
+        metric: NAME,
+        name: LABEL,
+        target: TARGET,
+        value: "-",
+        status,
+        note: .Some(if status == "n/a": "not supported by this hd: $reason" else: reason)
+    }
+
+fn judged(checked: f64, unchecked: f64) -> Target:
+    if unchecked < 50.0:
+        return unavailable("fail", "unchecked work is within noise (${unchecked.to_fixed(1)} ms)")
+    ratio := checked / unchecked
+    Target {
+        ...unavailable("fail", ""),
+        value: multiple(ratio),
+        status: if ratio.is_finite() && ratio <= 1.3: "pass" else: "fail",
+        note: .Some("checked ${checked.to_fixed(0)} ms, unchecked ${unchecked.to_fixed(0)} ms"),
+    }
+
+fn timings!(
+    hd: &HdCommand,
+    small: Path,
+    large: Path,
+    environment: List[(string, string?)],
+) -> Result[Target, ToolError] $ Process + Clock + Console:
+    eprintln("  $NAME: 3 runs each of 2 sizes x 2 profiles")
+    let mut medians: List[i64] = []
+    # cost: the original twelve sequential runs, three per size/profile group;
+    # one fixed three-sample sort per group and one linear scan of each reply.
+    for (command, rounds, directory) in [
+        ("test", 100, small),
+        ("test", 200100, large),
+        ("run", 100, small),
+        ("run", 200100, large),
+    ]:
+        let mut samples: List[i64] = []
+        for index in 0..3:
+            start := monotonic()
+            output := capture!(hd, [command, "--release"], directory, environment, seconds=120)?
+            milliseconds := elapsed(start).as_milliseconds()
+            if (failure := problem(
+                &output,
+                120,
+                "hd $command --release ($rounds rounds) ${index + 1}",
+            )?).is_some():
+                return .Err(.Host(failure.expect("failed run")))
+            samples.push(milliseconds)
+        medians.push(samples.sorted()[1])
+    .Ok(judged(f64(medians[1] - medians[0]), f64(medians[3] - medians[2])))
+
+fn measure!(
+    root: Path,
+    hd: &HdCommand,
+    suite: Path,
+    directories: &Directories,
+) -> Result[Target, ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+    let mut catalog = Catalog::new(root)?
+    programs := load_programs!(root)?
+    program := programs.programs.get(NAME).ok_or(ToolError.Host("no program $NAME"))?
+    let mut packages: List[Path] = []
+    for rounds in [100, 200100]:
+        directory := directories.create!("check-$rounds")?
+        write_tree!(
+            directory,
+            program_files!(&mut catalog, program, { "rounds": f64(rounds) }, NAME)?,
+        )?
+        packages.push(directory)
+    let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(suite)))]
+    help := capture!(hd, ["help", "test"], packages[0], environment, seconds=30)?
+    whitespace := space()
+    flag := pattern("(^|[$whitespace])--release([$whitespace]|=|,|\$)")?
+    if help.status != .Some(0) || !flag.is_match(help.stdout):
+        return .Ok(unavailable("n/a", "hd test has no --release"))
+    match timings!(hd, packages[0], packages[1], environment):
+        .Ok(result) => .Ok(result)
+        .Err(error) => .Ok(unavailable("fail", "$error"))
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    suite: Path,
+    _memo: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+    using! directories = Directories::new(keep)
+    result := measure!(root, hd, suite, &directories)
+    directories.close!()?
+    .Ok([result?])
+
+tests:
+    it("check cost subtracts baseline work before judging the inclusive ratio and noise floor"):
+        assert_equal(judged(130.0, 100.0).status, "pass")
+        assert_equal(judged(131.0, 100.0).status, "fail")
+        assert_equal(judged(65.0, 50.0).value, "1.30x")
+        assert_equal(judged(65.0, 50.0).status, "pass")
+        assert_equal(judged(0.0, 49.0).note, .Some("unchecked work is within noise (49.0 ms)"))
+        assert_equal(judged(-1.0, 100.0).status, "pass")
+
+    use std.console.MemoryConsole
+    use std.process.{ScriptedProcess, ProcessOutput}
+    use std.time.{ManualClock, Timestamp}
+
+    it("check cost stops on a failed size/profile run and preserves its ordinal"):
+        process := ScriptedProcess::new()
+        process.reply("compiler", .Ok(ProcessOutput {}))
+        process.reply("compiler", .Ok(ProcessOutput { status: 17, stdout: "first\nsecond\nthird" }))
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        $.with(Process=process, Clock=clock, Console=MemoryConsole::new()):
+            result := timings!(
+                &HdCommand { argv: ["compiler"], display: "compiler" },
+                Path("/small"),
+                Path("/large"),
+                [],
+            )
+            assert_equal(
+                result.err().expect("failed second run").to_string(),
+                "hd test --release (100 rounds) 2 exited 17: first | second",
+            )
+        calls := process.received()
+        assert_equal(calls.len(), 2)
+        assert_equal(calls[0].args, ["test", "--release"])
+        assert_equal(calls[1].current_dir, .Some(Path("/small")))

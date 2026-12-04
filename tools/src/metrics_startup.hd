@@ -1,0 +1,141 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_model.Target
+use pkg.metrics_process.HdCommand
+use pkg.metrics_run.{run as capture, problem}
+use pkg.metrics_temp.{Directories, settle}
+use pkg.metrics_usage.Timer
+use pkg.metrics_format.megabytes
+use pkg.numbers.number_label
+use std.fs.{FsRead, FsWrite, write_text}
+use std.host.Sys
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+use std.console.eprintln
+
+NAME := "startup"
+
+fn row(label: string, kind: usize, status: string, value: string, note: string? = .None) -> Target:
+    Target {
+        metric: NAME,
+        name: label
+        + (if kind == 0: ": wall time" else if kind == 1: ": CPU time" else: ": peak RSS"),
+        target: if kind == 2: "≤ 10.0 MB" else: "≤ 20 ms",
+        status,
+        value,
+        note,
+    }
+
+fn judged(label: string, kind: usize, samples: List[f64]) -> Target:
+    if samples.is_empty():
+        return row(
+            label,
+            kind,
+            "n/a",
+            "-",
+            .Some("not supported by this hd: no /usr/bin/time on this host"),
+        )
+    value := samples.sorted_by(fn(a, b):
+        (if a < b: .Less else if a > b: .Greater else: .Equal)
+    )[(samples.len() - 1) / 2]
+    row(
+        label,
+        kind,
+        if value.is_finite() && value <= (if kind == 2: 10485760.0 else: 20.0): "pass" else: "fail",
+        if !value.is_finite():
+            number_label(value)
+        else if kind == 2:
+            megabytes(value)
+        else if value < 10.0:
+            "${value.to_fixed(1)} ms"
+        else:
+            "${value.to_fixed(0)} ms"
+    )
+
+fn measure!(
+    timer: &Timer,
+    hd: &HdCommand,
+    label: string,
+    args: List[string],
+    cwd: Path,
+    environment: List[(string, string?)],
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
+    let mut walls: List[f64] = []
+    let mut cpus: List[f64] = []
+    let mut rss: List[f64] = []
+    # cost: original warm prime plus five samples, each report removed before
+    # the next call; three sorts of at most five values.
+    for index in 0..6:
+        result := timer.run!(hd, args, cwd, environment, 10)?
+        if (failure := problem(&result.output, 10, "$label, run ${index + 1}")?).is_some():
+            return .Ok([for kind in 0..3 => row(label, kind, "fail", "-", failure)])
+        if index == 0:
+            continue
+        walls.push(result.wall_ms)
+        if (usage := result.usage).is_some():
+            values := usage.expect("usage")
+            cpus.push(values.cpu_ms)
+            rss.push(values.rss_bytes)
+    .Ok([judged(label, 0, walls), judged(label, 1, cpus), judged(label, 2, rss)])
+
+fn run_groups!(
+    hd: &HdCommand,
+    directories: &Directories,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Console:
+    cwd := directories.create!(NAME)?
+    write_text!(cwd.join("empty.hd"), "").map_err(fn(error): ToolError.Host("$error"))?
+    timer := Timer::new(keep)?
+    if !timer.available!():
+        eprintln("  $NAME: no /usr/bin/time; CPU and RSS are n/a")
+    cache := directories.create!("cache")?
+    let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(cache)))]
+    let version = ["help"]
+    let label = "hd help (no version command)"
+    for args in [["--version"], ["version"]]:
+        result := capture!(hd, args, cwd, environment, seconds=10)?
+        if result.status == .Some(0):
+            version = args
+            label = "hd ${args[0]}"
+            break
+    fresh := measure!(
+        &timer,
+        hd,
+        "hd check empty.hd, just written",
+        ["check", "empty.hd"],
+        cwd,
+        environment,
+    )?
+    settle!([cwd])?
+    version_rows := measure!(&timer, hd, label, version, cwd, environment)?
+    settled := measure!(
+        &timer,
+        hd,
+        "hd check empty.hd, settled",
+        ["check", "empty.hd"],
+        cwd,
+        environment,
+    )?
+    .Ok([version_rows..., fresh..., settled...])
+
+pub fn run!(
+    _root: Path,
+    hd: &HdCommand,
+    _suite: Path,
+    _memo: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Console:
+    using! directories = Directories::new(keep)
+    result := run_groups!(hd, &directories, keep)
+    directories.close!()?
+    result
+
+tests:
+    it("startup judges nearest-rank medians and inclusive time/RSS limits"):
+        assert_equal(judged("version", 0, [100.0, 20.0, 10.0, 5.0, 99.0]).status, "pass")
+        assert_equal(judged("version", 1, [30.0, 21.0]).status, "fail")
+        assert_equal(judged("version", 2, [10485760.0]).value, "10.0 MB")
+        assert_equal(judged("version", 2, [10485760.0]).status, "pass")
+        assert_equal(judged("version", 2, [10485761.0]).status, "fail")
+        assert_equal(judged("version", 1, []).status, "n/a")
+        assert_equal(judged("version", 1, [0.0 / 0.0]).value, "NaN")

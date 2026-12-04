@@ -57,6 +57,7 @@ fn native!(
         || definition.task == .Some("metrics-cold-check")
         || definition.task == .Some("metrics-fetch-dedup")
         || definition.task == .Some("metrics-edit-latency")
+        || definition.task == .Some("metrics-check-cost")
     ):
         return .Ok(
             tasks.results!(definition.task.expect("native task"), hd)?
@@ -73,9 +74,18 @@ fn native!(
     if keep:
         _ := directory.keep()
     match definition.task:
+        .Some("metrics-dead-code") => .Ok(metrics_dead_code.run!(root, hd, builder))
+        .Some("metrics-answer-size") => metrics_answer_size.run!(root, hd, cache, keep)
+        .Some("metrics-conformance") => metrics_conformance.run!(root, suite, keep)
         .Some("metrics-errors") =>
+            using! directory = temp_dir!("hd-metrics-${definition.name}-")
+                .map_err(fn(error): ToolError.Host("$error"))?
+            if keep:
+                _ := directory.keep()
             metrics_errors.run!(root, hd, directory.path, [("HD_CACHE", .Some(string(cache)))])
-        _ => .Err(.Host("no registered native metric: ${definition.name}"))
+        .Some(task) =>
+            .Ok(tasks.results!(task, hd)?.filter(fn(row): row.metric == definition.name))
+        .None => .Err(.Host("no registered native metric: ${definition.name}"))
 
 fn legacy!(
     definition: &Definition,
@@ -268,3 +278,48 @@ tests:
         assert_equal(messages[1].get("name").and_then(fn(value): value.as_text()), .Some("one"))
         assert_equal(messages[2].get("name").and_then(fn(value): value.as_text()), .Some("two"))
         assert_equal(messages[3].get("kind").and_then(fn(value): value.as_text()), .Some("stop"))
+
+    it("native controller routes registered task metadata without a second name list"):
+        fs := MemoryFs::new()
+        process := ScriptedProcess::new()
+        process.reply_spawn(
+            "/sdk/hd",
+            ScriptedChild {
+                stdout: "{\"result\":[{\"metric\":\"one\",\"name\":\"target\",\"value\":\"1\",\"target\":\"1\",\"status\":\"pass\"},{\"metric\":\"other\",\"name\":\"target\",\"value\":\"-\",\"target\":\"2\",\"status\":\"fail\"}]}\n",
+            },
+        )
+        console := MemoryConsole::new()
+        $.with(
+            FsRead=fs,
+            FsWrite=fs,
+            Process=process,
+            Clock=ManualClock::new(Timestamp::from_unix_milliseconds(0)),
+            Console=console,
+            Env=ScriptedEnv::new({}),
+            Sys=ScriptedSys::new({ "current_exe": "/sdk/hd" }),
+        ):
+            assert(create_dir_all!(Path("/repo/bench/metrics")).is_ok())
+            assert(
+                write_text!(
+                    Path("/repo/bench/metrics/pillars.json"),
+                    "{\"one\":{\"pillar\":1,\"summary\":\"first\",\"task\":\"metrics-new-task\"}}",
+                )
+                    .is_ok(),
+            )
+            options := Options {
+                hd: .Some("compiler"),
+                json: .None,
+                only: [],
+                pillar: .None,
+                list: false,
+                keep_temp: false,
+                suite: false,
+                max: false,
+                long_run: false,
+            }
+            assert_equal(run!(Path("/repo"), options).expect("controller"), 0)
+            assert(console.output().join("").contains("1 passed, 0 failed, 0 n/a"))
+        calls := process.spawned()
+        assert_equal(calls.len(), 1)
+        assert_equal(calls[0].command.program, "/sdk/hd")
+        assert_equal(calls[0].command.args.slice(0, 2), ["run", "metrics-new-task"])

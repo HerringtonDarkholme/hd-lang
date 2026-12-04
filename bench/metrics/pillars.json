@@ -62,7 +62,8 @@
   },
   "check-cost": {
     "pillar": 1,
-    "summary": "run time of a checked-arithmetic loop, checks on vs off, optimized pipeline"
+    "summary": "run time of a checked-arithmetic loop, checks on vs off, optimized pipeline",
+    "task": "metrics-check-cost"
   },
   "dev-speed": {
     "pillar": 1,
@@ -78,7 +79,8 @@
   },
   "startup": {
     "pillar": 2,
-    "summary": "wall time, CPU time and peak RSS of the version command and of checking an empty file"
+    "summary": "wall time, CPU time and peak RSS of the version command and of checking an empty file",
+    "task": "metrics-startup"
   },
   "concurrency": {
     "pillar": 2,

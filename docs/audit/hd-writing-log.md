@@ -210,3 +210,10 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-04 | Passed three file arguments to `hd fmt --check` | error: `hd fmt` takes at most one FILE | Yes | Invoke the formatter once per file. | GPT-6 Codex |
 | 2026-12-04 | Ended a multiline `if` used as a struct field with a comma in its else arm | "expected a line ending, found ','" | Yes | Parenthesize the field expression before its comma. | GPT-6 Codex |
 | 2026-12-04 | Omitted `note` from a `Target` literal | `note` is required in `Target` | Yes | Set `note: .None` for measured rows. | GPT-6 Codex |
+| 2026-12-04 | Called `join` on `Map.keys()` | no method `join` on MapKeys[string, f64] | Yes | Collect the keys into a list before joining. | GPT-6 Codex |
+| 2026-12-04 | Called a logging helper in a test without binding Console | this needs `$ Console`, which the runner does not bind for this test case: bind it with $.with(Console=...) | Yes | Bind `MemoryConsole` for the test call. | GPT-6 Codex |
+| 2026-12-04 | Used `sorted()` on floating-point samples | the method `sorted` of List[f64] needs f64 to satisfy Ord | Yes | Use an explicit comparator for measured floats. | GPT-6 Codex |
+| 2026-12-04 | Used a single regex backslash in a normal string | invalid escape sequence `\\(`; invalid escape sequence `\\)` | Yes | Escape the regex backslash in the string literal. | GPT-6 Codex |
+| 2026-12-04 | Continued an expression after its closing parenthesis with `&&` | expected an expression, found `&&` | Yes | Enclose the whole continued expression in parentheses. | GPT-6 Codex |
+| 2026-12-04 | Put an unparenthesized `if` in a same-line comparison closure | a same-line suite cannot contain `if`; put the body on an indented line | Yes | Parenthesize the conditional expression. | GPT-6 Codex |
+| 2026-12-04 | Closed a multiline provider header at the same indentation as its body | expected an indented suite, found a line that is not indented deeper | Yes | Put the closing header parenthesis at the header indentation. | GPT-6 Codex |
