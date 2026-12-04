@@ -15,8 +15,7 @@ impl Bag:
     fn size(&self) -> usize:
         self.items.len() + self.n
 > app/main/impl Bag.size
->   local $0 self: &Bag [param read] value
->     uses $0: entry -> %0 lend, %2 lend last
+>   local $0 self: &Bag [param read]
 >   %0 = Read borrow [*$0 .items] : List[i32]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = Read copy [*$0 .n] : usize
@@ -28,8 +27,7 @@ impl Bag:
     fn items_ref(&self) -> usize:
         first(&self.items)
 > app/main/impl Bag.items_ref
->   local $0 self: &Bag [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 self: &Bag [param read]
 >   %0 = Ref local [*$0 .items] : &List[i32]
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Call app/main/first[] (%0) : usize
@@ -41,12 +39,9 @@ impl Bag:
     fn add(&mut self) -> usize:
         self.n = self.size() + self.items_ref()
 > app/main/impl Bag.add
->   local $0 self: &mut Bag [param read] value
->     uses $0: entry -> %0 consume, %10 consume, %22 lend, %23 lend last
->   local $1 self: &Bag [read] value
->     uses $1: %12 -> %13 lend last
->   local $2 self: &Bag [read] value
->     uses $2: %2 -> %3 lend, %5 lend last
+>   local $0 self: &mut Bag [param read]
+>   local $1 self: &Bag [read]
+>   local $2 self: &Bag [read]
 >   %0 = Read borrow [$0] : &mut Bag
 >   %1 = Coerce %0 [Weaken -] : &Bag
 >   %2 = Store [$2] %1 : ()
@@ -79,8 +74,7 @@ impl Bag:
 fn first(items: &List[i32]) -> usize:
     items.len()
 > app/main/first
->   local $0 items: &List[i32] [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 items: &List[i32] [param read]
 >   %0 = Read borrow [*$0] : List[i32]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = Block %1 : usize

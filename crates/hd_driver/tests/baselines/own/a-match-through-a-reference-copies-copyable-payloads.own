@@ -9,14 +9,10 @@ enum Expr:
 fn eval(expr: &Expr) -> i64:
     match expr:
 > app/main/eval
->   local $0 expr: &Expr [param read] value
->     uses $0: entry -> %0 lend, %17 lend last
->   local $1 value: i64 [read assigned] value
->     uses $1: %19 -> %1 consume last
->   local $2 left: *Expr [read assigned] value
->     uses $2: %24 -> %3 lend last
->   local $3 right: *Expr [read assigned] value
->     uses $3: %27 -> %8 lend last
+>   local $0 expr: &Expr [param read]
+>   local $1 value: i64 [read assigned]
+>   local $2 left: *Expr [read assigned]
+>   local $3 right: *Expr [read assigned]
 >   %0 = Read borrow [$0] : &Expr
 >   %14 = Drop [$3] : ()
 >   %15 = Drop [$2] : ()

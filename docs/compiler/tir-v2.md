@@ -437,9 +437,9 @@ as ordinary code.
 
 ### Suspension
 
-A bang call is `Await`, `s!()` is `AwaitValue`, `join!` is cold `Call`s
-then `AwaitAll`, `race!` a `NewList` of cold suspensions then
-`AwaitRace`. The passes treat a suspension point as a barrier: no
+A bang call is `Await`, `s!()` is `AwaitValue`, and `join!` is cold
+`Call`s then `AwaitAll`; `race!` is a bang call of std's
+`std.task.race!`. The passes treat a suspension point as a barrier: no
 `borrow` value is live across one, since another task may change the
 place while this one waits, and each point has a cancel block.
 

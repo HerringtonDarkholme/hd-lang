@@ -13,12 +13,9 @@ struct Box:
 fn pick(b: Box, f: fn() -> usize, k: usize) -> usize:
     b.n + f() + k
 > app/main/pick
->   local $0 b: Box [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 f: fn() -> usize [param read] value
->     uses $1: entry -> %1 lend last
->   local $2 k: usize [param read] value
->     uses $2: entry -> %4 lend last
+>   local $0 b: Box [param read]
+>   local $1 f: fn() -> usize [param read]
+>   local $2 k: usize [param read]
 >   %0 = Read copy [$0 .n] : usize
 >   %1 = Read borrow [$1] : fn() -> usize
 >   %2 = CallValue %1 [] : usize
@@ -39,8 +36,7 @@ fn pick(b: Box, f: fn() -> usize, k: usize) -> usize:
 
 fn use(b: Box) -> usize:
 > app/main/use
->   local $0 b: Box [param read captured] value
->     uses $0: entry -> %2 consume, %6 consume, %8 lend, %10 consume last
+>   local $0 b: Box [param read captured]
 >   %1 = Retain %14 Entry local $0 #0 : ()
     pick(b, fn() -> usize: b.n, b.items.len())
 >   %0 = Retain %5 Entry captures #0 : ()

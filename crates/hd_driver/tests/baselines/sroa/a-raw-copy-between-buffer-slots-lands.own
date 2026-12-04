@@ -14,22 +14,14 @@ use std.rt.memory.{Buffer, copy, size_of}
 pub fn main() -> void:
     slots := Buffer::[Buffer[u8]].new(2)
 > std/rt_tests.stage_case/main
->   local $0 slots: Buffer[Buffer[u8]] [:= read assigned captured] value
->     uses $0: %10 -> %12 lend, %31 lend, %39 lend, %49 lend, %58 lend last
->   local $2 index: usize [read] value
->     uses $2: %57 -> %59 lend last
->   local $4 index: usize [read] value
->     uses $4: %48 -> %50 lend last
->   local $6 index: usize [read] value
->     uses $6: %38 -> %40 lend last
->   local $8 index: usize [read] value
->     uses $8: %30 -> %32 lend last
->   local $9 capacity: usize [read] value
->     uses $9: %18 -> %19 lend, %23 consume last
->   local $11 index: usize [read] value
->     uses $11: %11 -> %13 lend last
->   local $12 capacity: usize [read] value
->     uses $12: %0 -> %1 lend, %5 consume last
+>   local $0 slots: Buffer[Buffer[u8]] [:= read assigned captured]
+>   local $2 index: usize [read]
+>   local $4 index: usize [read]
+>   local $6 index: usize [read]
+>   local $8 index: usize [read]
+>   local $9 capacity: usize [read]
+>   local $11 index: usize [read]
+>   local $12 capacity: usize [read]
 >   %0 = Store [$12] 2:usize : ()
 >   %1 = Read copy [$12] : usize
 >   %2 = Call std/rt.memory/size_of[Buffer[u8]] () : usize

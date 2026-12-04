@@ -10,22 +10,15 @@ use std.time.{Clock, ms, sleep}
 fn total!(c: bool) -> i64 $ Clock:
     let mut xs = [1i64, 2, 3, 4]
 > app/main/total
->   local $0 c: bool [param read] value
->     uses $0: entry -> %10 lend last
->   local $1 xs: List[i64] [read assigned] value
->     uses $1: %9 -> %12 lend, %16 lend, %46 lend
->   local $2 n: usize [:= read assigned] value
->     uses $2: %18 -> %28 consume last
->   local $3 s: i64 [read assigned mutated] place
->   local $4 $cur: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %33 -> %37 lend
->   local $6 $incl: bool [assigned] value
->     uses $6: none
->   local $7 i: usize [read assigned] value
->     uses $7: %40 -> %45 lend last
->   local $8 count: i64 [read] value
->     uses $8: %19 -> %20 lend last
+>   local $0 c: bool [param read]
+>   local $1 xs: List[i64] [read assigned]
+>   local $2 n: usize [:= read assigned]
+>   local $3 s: i64 [read assigned mutated]
+>   local $4 $cur: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 $incl: bool [assigned]
+>   local $7 i: usize [read assigned]
+>   local $8 count: i64 [read]
 >   %0 = Retain %58 Cold row #0 : ()
 >   %1 = Retain %58 Materialize row #0 : ()
 >   %2 = Release %58 FrameDrop row #2 : ()
@@ -103,22 +96,14 @@ fn total!(c: bool) -> i64 $ Clock:
 pub fn main!() -> void $ Console + Clock:
     a := total!(true)
 > app/main/main
->   local $0 a: i64 [:= read assigned captured] value
->     uses $0: %6 -> %7 lend last
->   local $1 result: string [read] value
->     uses $1: %35 -> %40 lend last
->   local $2 offset: usize [read] value
->     uses $2: %36 -> %42 lend last
->   local $3 value: i64 [read] value
->     uses $3: %37 -> %39 lend last
->   local $4 width: usize [read] value
->     uses $4: %38 -> %44 lend last
->   local $5 size: usize [read] value
->     uses $5: %28 -> %29 lend last
->   local $6 value: i64 [read] value
->     uses $6: %9 -> %10 consume last
->   local $7 value: i64 [read] value
->     uses $7: %11 -> %12 lend, %15 lend last
+>   local $0 a: i64 [:= read assigned captured]
+>   local $1 result: string [read]
+>   local $2 offset: usize [read]
+>   local $3 value: i64 [read]
+>   local $4 width: usize [read]
+>   local $5 size: usize [read]
+>   local $6 value: i64 [read]
+>   local $7 value: i64 [read]
 >   %0 = Retain %52 Cold row #0 : ()
 >   %1 = Retain %52 Materialize row #0 : ()
 >   %2 = Release %52 FrameDrop row #2 : ()

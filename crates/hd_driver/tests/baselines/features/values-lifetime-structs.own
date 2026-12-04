@@ -16,8 +16,7 @@ enum Token[T, 'src]:
 fn parser['a](src: &'a string) -> Parser[string, 'a]:
     Parser { src: src, pos: 0 }
 > app/main/parser
->   local $0 src: &string [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 src: &string [param read]
 >   %0 = Read copy [$0] : &string
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = NewStruct [%0 0:usize] : Parser[string]
@@ -27,12 +26,9 @@ fn parser['a](src: &'a string) -> Parser[string, 'a]:
 fn word['a](t: Token[string, 'a], fallback: &'a string) -> &'a string:
     match t:
 > app/main/word
->   local $0 t: Token[string] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 fallback: &string [param read] value
->     uses $1: entry -> %4 consume last
->   local $2 w: &string [read assigned] value
->     uses $2: %8 -> %1 consume last
+>   local $0 t: Token[string] [param read]
+>   local $1 fallback: &string [param read]
+>   local $2 w: &string [read assigned]
 >   %0 = Read borrow [$0] : Token[string]
 >   %14 = Block - : never
 >   %15 = Match %0 [%14 %3 %6] : &string
@@ -59,11 +55,9 @@ fn word['a](t: Token[string, 'a], fallback: &'a string) -> &'a string:
 fn length(text: string) -> usize:
     p := parser(&text)
 > app/main/length
->   local $0 text: string [param read captured] place
->   local $1 p: Parser[string] [:= read assigned] value
->     uses $1: %9 -> %10 lend, %12 lend last
->   local $2 src: &string [read] value
->     uses $2: %2 -> %3 consume last
+>   local $0 text: string [param read captured]
+>   local $1 p: Parser[string] [:= read assigned]
+>   local $2 src: &string [read]
 >   %0 = Box #0 #0 : ()
 >   %1 = Ref local frame [$0] : &string
 >   %2 = Store [$2] %1 : ()
@@ -92,14 +86,11 @@ fn length(text: string) -> usize:
 fn token(text: string, other: string) -> usize:
     word(Token.Word(&text), &other).len()
 > app/main/token
->   local $0 text: string [param read captured] place
->   local $1 other: string [param read captured] place
->   local $2 t: Token[string] [read] value
->     uses $2: %5 -> %7 lend last
->   local $3 fallback: &string [read] value
->     uses $3: %6 -> %11 consume last
->   local $4 w: &string [read assigned] value
->     uses $4: %15 -> %8 consume last
+>   local $0 text: string [param read captured]
+>   local $1 other: string [param read captured]
+>   local $2 t: Token[string] [read]
+>   local $3 fallback: &string [read]
+>   local $4 w: &string [read assigned]
 >   %0 = Box #0 #0 : ()
 >   %1 = Box #1 #0 : ()
 >   %2 = Ref local frame [$0] : &string

@@ -1170,7 +1170,6 @@ pub fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Result<(),
     derive::run(b, topo, cx, &mut scratch.derive);
     derive::apply(b, topo, &scratch.derive, edits);
     moves::run(b, topo, cx, &mut scratch.moves, edits);
-    values::capture_moves(b, topo, cx, &mut scratch.values, edits);
     known::run(b, topo, cx, &mut scratch.known, edits);
     (scratch.known.empty_stores).extend_from_slice(&scratch.place_moves.empty_stores);
     hoist::run(b, topo, cx, &mut scratch.hoist, edits);

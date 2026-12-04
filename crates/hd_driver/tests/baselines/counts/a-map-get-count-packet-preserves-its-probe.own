@@ -4,14 +4,10 @@
 # expected: the count packet is nonexecuting metadata; the following put reuses the get's hash and probe while the old value keeps its count.
 fn replace(values: &mut Map[string, string], key: string, value: string) -> string?:
 > app/main/replace
->   local $0 values: &mut Map[string, string] [param read] value
->     uses $0: entry -> %1 lend, %10 lend last
->   local $1 key: string [param read] value
->     uses $1: entry -> %2 lend, %6 lend last
->   local $2 value: string [param read] value
->     uses $2: entry -> %7 consume last
->   local $3 previous: string? [:= read assigned] value
->     uses $3: %5 -> %13 consume last
+>   local $0 values: &mut Map[string, string] [param read]
+>   local $1 key: string [param read]
+>   local $2 value: string [param read]
+>   local $3 previous: string? [:= read assigned]
 >   %0 = Retain %21 Entry local $2 #0 : ()
     previous := values.get(key)
 >   %1 = Read borrow [*$0] : Map[string, string]

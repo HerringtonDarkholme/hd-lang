@@ -10,10 +10,8 @@ struct Record[T]:
 
 fn update[T](base: Record[T], name: string) -> Record[T]:
 > app/main/update
->   local $0 base: Record[T] [param read] value
->     uses $0: entry -> %2 lend, %3 consume, %5 consume last
->   local $1 name: string [param read] value
->     uses $1: entry -> %7 consume last
+>   local $0 base: Record[T] [param read]
+>   local $1 name: string [param read]
 >   %0 = Retain %12 Entry local $0 #0 : ()
 >   %1 = Retain %12 Entry local $1 #0 : ()
     Record::[T] { ...base, name }
@@ -33,10 +31,8 @@ fn update[T](base: Record[T], name: string) -> Record[T]:
 
 fn counted(base: Record[List[string]], name: string) -> Record[List[string]]:
 > app/main/counted
->   local $0 base: Record[List[string]] [param read] value
->     uses $0: entry -> %2 lend, %3 consume, %5 consume last
->   local $1 name: string [param read] value
->     uses $1: entry -> %6 consume last
+>   local $0 base: Record[List[string]] [param read]
+>   local $1 name: string [param read]
 >   %0 = Retain %15 Entry local $0 #0 : ()
 >   %1 = Retain %15 Entry local $1 #0 : ()
     update(base, name)
@@ -59,10 +55,8 @@ fn counted(base: Record[List[string]], name: string) -> Record[List[string]]:
 
 fn scalar(base: Record[i32], name: string) -> Record[i32]:
 > app/main/scalar
->   local $0 base: Record[i32] [param read] value
->     uses $0: entry -> %1 lend, %2 consume, %3 consume last
->   local $1 name: string [param read] value
->     uses $1: entry -> %4 consume last
+>   local $0 base: Record[i32] [param read]
+>   local $1 name: string [param read]
 >   %0 = Retain %16 Entry local $1 #0 : ()
     update(base, name)
 >   %1 = Read borrow [$0] : Record[i32]
@@ -86,10 +80,8 @@ fn scalar(base: Record[i32], name: string) -> Record[i32]:
 
 fn replaced(base: Record[string], text: string) -> Record[string]:
 > app/main/replaced
->   local $0 base: Record[string] [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 text: string [param read] value
->     uses $1: entry -> %2 consume last
+>   local $0 base: Record[string] [param read]
+>   local $1 text: string [param read]
 >   %0 = Retain %11 Entry local $1 #0 : ()
     Record::[string] { ...base, kept: text, name: "new", n: 1 }
 >   %1 = Read borrow [$0] : Record[string]

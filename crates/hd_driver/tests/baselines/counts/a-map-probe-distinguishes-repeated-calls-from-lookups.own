@@ -4,14 +4,10 @@
 fn probes(items: &mut Map[string, i32], key: string) -> i32:
     first := *items.get_or_insert(key, +0)
 > app/main/probes
->   local $0 items: &mut Map[string, i32] [param read] value
->     uses $0: entry -> %0 lend, %8 lend last
->   local $1 key: string [param read] value
->     uses $1: entry -> %1 lend last
->   local $2 first: i32 [:= read assigned] value
->     uses $2: %7 -> %15 lend last
->   local $3 second: i32 [:= read assigned] value
->     uses $3: %14 -> %16 lend last
+>   local $0 items: &mut Map[string, i32] [param read]
+>   local $1 key: string [param read]
+>   local $2 first: i32 [:= read assigned]
+>   local $3 second: i32 [:= read assigned]
 >   %0 = Read borrow [$0] : &mut Map[string, i32]
 >   %1 = Read borrow [$1] : string
 >   %2 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V].get_or_insert[string, i32] (%0, %1, 0:i32) : &mut i32
@@ -42,10 +38,8 @@ fn probes(items: &mut Map[string, i32], key: string) -> i32:
 fn lookup(items: Map[string, i32], key: string) -> i32?:
     items.get(key)
 > app/main/lookup
->   local $0 items: Map[string, i32] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 key: string [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 items: Map[string, i32] [param read]
+>   local $1 key: string [param read]
 >   %0 = Read borrow [$0] : Map[string, i32]
 >   %1 = Read borrow [$1] : string
 >   %2 = Intrinsic MapGet [%0 %1] : i32?
@@ -64,10 +58,8 @@ fn lookup(items: Map[string, i32], key: string) -> i32?:
 fn indexed(items: Map[string, i32], key: string) -> i32:
     items[key]
 > app/main/indexed
->   local $0 items: Map[string, i32] [param read] value
->     uses $0: entry -> %0 lend, %3 lend last
->   local $1 key: string [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 items: Map[string, i32] [param read]
+>   local $1 key: string [param read]
 >   %0 = Read borrow [$0] : Map[string, i32]
 >   %1 = Read borrow [$1] : string
 >   %2 = Intrinsic MapEntry [%0 %1] : usize

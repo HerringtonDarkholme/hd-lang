@@ -14,8 +14,7 @@ struct Named:
 impl Tag for Named:
     fn name(self) -> string:
 > app/main/impl Tag for Named.name
->   local $0 self: Named [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 self: Named [param read]
 >   %0 = Retain %4 Entry local $0 #0 : ()
         self.label
 >   %1 = Read move [$0 .label] : string
@@ -28,8 +27,7 @@ impl Tag for Named:
 fn read_tag() -> usize $ Tag:
     $.use(Tag).name().len()
 > app/main/read_tag
->   local $0 $ref: string [read assigned captured captured-assigned] value
->     uses $0: %5 -> %6 lend last
+>   local $0 $ref: string [read assigned captured captured-assigned]
 >   %0 = ProviderGet #0 : Tag
 >   %1 = Coerce %0 [ProviderAsRef -] : &dyn Tag
 >   %2 = Read borrow [*%1] : Tag
@@ -47,11 +45,9 @@ fn read_tag() -> usize $ Tag:
 
 fn make(s: string) -> $.Context[$ Tag]:
 > app/main/make
->   local $0 s: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 provider: Named [read] value
->     uses $1: %4 -> %5 consume last
->   local $2 $ref: Named [read assigned captured captured-assigned] place
+>   local $0 s: string [param read]
+>   local $1 provider: Named [read]
+>   local $2 $ref: Named [read assigned captured captured-assigned]
 >   %0 = Retain %23 Entry local $0 #0 : ()
     $.context(Tag=Named { label: s })
 >   %1 = Read move [$0] : string
@@ -84,10 +80,8 @@ fn make(s: string) -> $.Context[$ Tag]:
 fn run(ctx: $.Context[$ Tag]) -> usize:
     $.with(ctx...):
 > app/main/run
->   local $0 ctx: $.Context[$ Tag] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 $ref: string [read assigned captured captured-assigned] value
->     uses $1: %6 -> %7 lend last
+>   local $0 ctx: $.Context[$ Tag] [param read]
+>   local $1 $ref: string [read assigned captured captured-assigned]
 >   %0 = Read borrow [$0] : $.Context[$ Tag]
 >   %17 = With [$.Context[$ Tag] %0] %16 : usize
 >   %18 = Intrinsic ParamOwned [0:i32] : bool

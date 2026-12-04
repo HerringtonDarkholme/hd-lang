@@ -16,28 +16,17 @@ struct P:
 fn make(n: i32) -> string:
     "s$n"
 > app/main/make
->   local $0 n: i32 [param read captured] value
->     uses $0: entry -> %0 lend last
->   local $1 result: string [read] value
->     uses $1: %48 -> %53 lend last
->   local $2 offset: usize [read] value
->     uses $2: %49 -> %55 lend last
->   local $3 value: i64 [read] value
->     uses $3: %50 -> %52 lend last
->   local $4 width: usize [read] value
->     uses $4: %51 -> %57 lend last
->   local $5 result: string [read] value
->     uses $5: %29 -> %32 lend last
->   local $6 offset: usize [read] value
->     uses $6: %30 -> %35 lend last
->   local $7 text: string [read] value
->     uses $7: %31 -> %37 lend, %40 lend last
->   local $8 size: usize [read] value
->     uses $8: %22 -> %23 lend last
->   local $9 value: i64 [read] value
->     uses $9: %2 -> %3 consume last
->   local $10 value: i64 [read] value
->     uses $10: %4 -> %5 lend, %8 lend last
+>   local $0 n: i32 [param read captured]
+>   local $1 result: string [read]
+>   local $2 offset: usize [read]
+>   local $3 value: i64 [read]
+>   local $4 width: usize [read]
+>   local $5 result: string [read]
+>   local $6 offset: usize [read]
+>   local $7 text: string [read]
+>   local $8 size: usize [read]
+>   local $9 value: i64 [read]
+>   local $10 value: i64 [read]
 >   %0 = Read copy [$0] : i32
 >   %1 = Prim Conv [%0] : i64
 >   %2 = Store [$9] %1 : ()
@@ -109,8 +98,7 @@ fn make(n: i32) -> string:
 fn eat(s: string) -> usize:
     s.len()
 > app/main/eat
->   local $0 s: string [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 s: string [param read]
 >   %0 = Read borrow [$0] : string
 >   %1 = Call std/core/bytes_len[] (%0) : usize
 >   %2 = Break L0 %1 : never
@@ -127,9 +115,8 @@ fn eat(s: string) -> usize:
 fn local_over(k: i32) -> usize:
     let mut s = make(k)
 > app/main/local_over
->   local $0 k: i32 [param read] value
->     uses $0: entry -> %0 lend, %3 lend, %5 lend last
->   local $1 s: string [read assigned mutated] place
+>   local $0 k: i32 [param read]
+>   local $1 s: string [read assigned mutated]
 >   %0 = Read copy [$0] : i32
 >   %1 = Call app/main/make[] (%0) : string
 >   %2 = Store [$1] %1 : ()
@@ -156,12 +143,9 @@ fn local_over(k: i32) -> usize:
 fn element_over(xs: &mut List[string], i: usize, k: i32) -> void:
     xs[i] = make(k)
 > app/main/element_over
->   local $0 xs: &mut List[string] [param read] value
->     uses $0: entry -> %4 lend last
->   local $1 i: usize [param read] value
->     uses $1: entry -> %0 lend last
->   local $2 k: i32 [param read] value
->     uses $2: entry -> %1 lend last
+>   local $0 xs: &mut List[string] [param read]
+>   local $1 i: usize [param read]
+>   local $2 k: i32 [param read]
 >   %0 = Read copy [$1] : usize
 >   %1 = Read copy [$2] : i32
 >   %2 = Call app/main/make[] (%1) : string
@@ -174,10 +158,8 @@ fn element_over(xs: &mut List[string], i: usize, k: i32) -> void:
 fn field_over(r: &mut P, k: i32) -> void:
     r.name = make(k)
 > app/main/field_over
->   local $0 r: &mut P [param read] value
->     uses $0: entry -> %2 lend last
->   local $1 k: i32 [param read] value
->     uses $1: entry -> %0 lend last
+>   local $0 r: &mut P [param read]
+>   local $1 k: i32 [param read]
 >   %0 = Read copy [$1] : i32
 >   %1 = Call app/main/make[] (%0) : string
 >   %2 = Store [*$0 .name] %1 : ()
@@ -199,12 +181,9 @@ fn fresh() -> UniqList[i32]:
 fn declared(c: bool) -> usize:
     u := fresh()
 > app/main/declared
->   local $0 c: bool [param read] value
->     uses $0: entry -> %3 lend last
->   local $1 u: UniqList[i32] [:= read assigned captured] value
->     uses $1: %1 -> %4 consume last
->   local $3 $temporary_owner: bool [read assigned] value
->     uses $3: entry -> %8 lend last, %15 lend, %20 lend last
+>   local $0 c: bool [param read]
+>   local $1 u: UniqList[i32] [:= read assigned captured]
+>   local $3 $temporary_owner: bool [read assigned]
 >   %0 = Call app/main/fresh[] () : UniqList[i32]
 >   %1 = Store [$1] %0 : ()
 >   %2 = FlagSet [$1] #3 : ()

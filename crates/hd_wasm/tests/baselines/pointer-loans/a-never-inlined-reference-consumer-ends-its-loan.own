@@ -13,8 +13,7 @@ use std.meta.inline
 fn hold_ref['a](value: &'a string) -> &'a string:
     value
 > app/main/hold_ref
->   local $0 value: &string [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 value: &string [param read]
 >   %0 = Read copy [$0] : &string
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Block %0 : &string
@@ -26,8 +25,7 @@ impl Slots:
     fn len(&self) -> usize:
         self.items.len()
 > app/main/impl Slots.len
->   local $0 self: &Slots [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 self: &Slots [param read]
 >   %0 = Read borrow [*$0 .items] : List[string]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = Block %1 : usize
@@ -35,10 +33,8 @@ impl Slots:
     fn get(&self, index: usize) -> string?:
         if index < self.items.len(): .Some(self.items[index]) else: .None
 > app/main/impl Slots.get
->   local $0 self: &Slots [param read] value
->     uses $0: entry -> %1 lend, %5 lend last
->   local $1 index: usize [param read] value
->     uses $1: entry -> %0 lend, %4 lend last
+>   local $0 self: &Slots [param read]
+>   local $1 index: usize [param read]
 >   %0 = Read copy [$1] : usize
 >   %1 = Read borrow [*$0 .items] : List[string]
 >   %2 = Intrinsic ListLen [%1] : usize
@@ -56,10 +52,8 @@ impl Slots:
     fn get_ref['a](&'a self, index: usize) -> (&'a string)?:
         if index < self.items.len(): .Some(&self.items[index]) else: .None
 > app/main/impl Slots.get_ref
->   local $0 self: &Slots [param read] value
->     uses $0: entry -> %1 lend, %5 lend last
->   local $1 index: usize [param read] value
->     uses $1: entry -> %0 lend, %4 lend last
+>   local $0 self: &Slots [param read]
+>   local $1 index: usize [param read]
 >   %0 = Read copy [$1] : usize
 >   %1 = Read borrow [*$0 .items] : List[string]
 >   %2 = Intrinsic ListLen [%1] : usize
@@ -78,10 +72,8 @@ impl Slots:
     fn get_mut['a](&'a mut self, index: usize) -> (&'a mut string)?:
         if index < self.items.len(): .Some(&mut self.items[index]) else: .None
 > app/main/impl Slots.get_mut
->   local $0 self: &mut Slots [param read] value
->     uses $0: entry -> %1 lend, %6 lend last
->   local $1 index: usize [param read] value
->     uses $1: entry -> %0 lend, %4 lend last
+>   local $0 self: &mut Slots [param read]
+>   local $1 index: usize [param read]
 >   %0 = Read copy [$1] : usize
 >   %1 = Read borrow [*$0 .items] : List[string]
 >   %2 = Intrinsic ListLen [%1] : usize
@@ -100,10 +92,8 @@ impl Slots:
 
     fn push(&mut self, value: string) -> void:
 > app/main/impl Slots.push
->   local $0 self: &mut Slots [param read] value
->     uses $0: entry -> %4 lend last
->   local $1 value: string [param read] value
->     uses $1: entry -> %1 consume last
+>   local $0 self: &mut Slots [param read]
+>   local $1 value: string [param read]
 >   %0 = Retain %7 Entry local $1 #0 : ()
         self.items.push(value)
 >   %1 = Read move [$1] : string
@@ -118,10 +108,8 @@ impl Slots:
     fn remove(&mut self, index: usize) -> string:
         self.items.remove(index)
 > app/main/impl Slots.remove
->   local $0 self: &mut Slots [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 index: usize [param read] value
->     uses $1: entry -> %2 lend last
+>   local $0 self: &mut Slots [param read]
+>   local $1 index: usize [param read]
 >   %0 = Ref mut local [*$0 .items] : &mut List[string]
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Read copy [$1] : usize
@@ -134,12 +122,9 @@ impl Slots:
     fn swap(&mut self, left: usize, right: usize) -> void:
         self.items.swap(left, right)
 > app/main/impl Slots.swap
->   local $0 self: &mut Slots [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 left: usize [param read] value
->     uses $1: entry -> %2 lend last
->   local $2 right: usize [param read] value
->     uses $2: entry -> %3 lend last
+>   local $0 self: &mut Slots [param read]
+>   local $1 left: usize [param read]
+>   local $2 right: usize [param read]
 >   %0 = Ref mut local [*$0 .items] : &mut List[string]
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Read copy [$1] : usize
@@ -180,10 +165,8 @@ fn fresh() -> string:
 
 fn set(slot: &mut string, value: string) -> void:
 > app/main/set
->   local $0 slot: &mut string [param read] value
->     uses $0: entry -> %3 lend last
->   local $1 value: string [param read] value
->     uses $1: entry -> %1 consume last
+>   local $0 slot: &mut string [param read]
+>   local $1 value: string [param read]
 >   %0 = Retain %6 Entry local $1 #0 : ()
     *slot = value
 >   %1 = Read move [$1] : string
@@ -199,15 +182,11 @@ fn set(slot: &mut string, value: string) -> void:
 fn churn() -> List[string]:
     let mut junk: List[string] = []
 > app/main/churn
->   local $0 junk: List[string] [read assigned] value
->     uses $0: %1 -> %21 lend, %29 consume last
->   local $1 $cur: usize [assigned] place
->   local $2 $end: usize [assigned] value
->     uses $2: %6 -> %10 lend
->   local $3 $incl: bool [assigned] value
->     uses $3: none
->   local $4 round: usize [read assigned] value
->     uses $4: %13 -> %17 lend last
+>   local $0 junk: List[string] [read assigned]
+>   local $1 $cur: usize [assigned]
+>   local $2 $end: usize [assigned]
+>   local $3 $incl: bool [assigned]
+>   local $4 round: usize [read assigned]
 >   %0 = NewList - [] : List[string]
 >   %1 = Store [$0] %0 : ()
 >   %31 = Block %29 : List[string]
@@ -246,10 +225,8 @@ fn churn() -> List[string]:
 
 fn slots(first: string, last: string) -> Slots:
 > app/main/slots
->   local $0 first: string [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 last: string [param read] value
->     uses $1: entry -> %4 consume last
+>   local $0 first: string [param read]
+>   local $1 last: string [param read]
 >   %0 = Retain %10 Entry local $0 #0 : ()
 >   %1 = Retain %10 Entry local $1 #0 : ()
     Slots { items: [first, last] }
@@ -267,7 +244,7 @@ fn slots(first: string, last: string) -> Slots:
 fn make() -> *mut Outer:
     box(Outer { items: slots(second(), orig()), other: second() })
 > app/main/make
->   local $0 $ref: Outer [read assigned captured captured-assigned] place
+>   local $0 $ref: Outer [read assigned captured captured-assigned]
 >   %0 = Call app/main/second[] () : string
 >   %1 = Call app/main/orig[] () : string
 >   %2 = Call app/main/slots[] (%0, %1) : Slots
@@ -282,8 +259,7 @@ fn make() -> *mut Outer:
 fn length(slot: &string) -> string:
     *slot
 > app/main/length
->   local $0 slot: &string [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 slot: &string [param read]
 >   %0 = Read copy [*$0] : string
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Block %0 : string
@@ -291,25 +267,16 @@ fn length(slot: &string) -> string:
 fn probe(p: *mut Outer, alias: *mut Outer) -> string:
     seen := length(hold_ref(p.items.get_ref(1).expect("slot")))
 > app/main/probe
->   local $0 p: *mut Outer [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 alias: *mut Outer [param read] value
->     uses $1: entry -> %48 lend
->   local $2 seen: string [:= read assigned] value
->     uses $2: %32 -> %64 consume last
->   local $3 $cur: usize [assigned] place
->   local $4 $end: usize [assigned] value
->     uses $4: %37 -> %41 lend
->   local $5 $incl: bool [assigned] value
->     uses $5: none
->   local $6 round: usize [assigned] value
->     uses $6: none
->   local $8 self: &string? [read] value
->     uses $8: %4 -> %6 lend last
->   local $9 message: string [read] value
->     uses $9: %5 -> %10 lend last
->   local $10 value: &string [read assigned] value
->     uses $10: %14 -> %7 consume last
+>   local $0 p: *mut Outer [param read]
+>   local $1 alias: *mut Outer [param read]
+>   local $2 seen: string [:= read assigned]
+>   local $3 $cur: usize [assigned]
+>   local $4 $end: usize [assigned]
+>   local $5 $incl: bool [assigned]
+>   local $6 round: usize [assigned]
+>   local $8 self: &string? [read]
+>   local $9 message: string [read]
+>   local $10 value: &string [read assigned]
 >   %0 = Ref local [*$0 .items] : &Slots
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Call app/main/impl Slots.get_ref[] (%0, 1:usize) : &string?
@@ -393,8 +360,7 @@ fn probe(p: *mut Outer, alias: *mut Outer) -> string:
 pub fn main() -> void $ Console:
     p := make()
 > app/main/main
->   local $0 p: *mut Outer [:= read assigned] value
->     uses $0: %1 -> %2 consume, %4 consume last
+>   local $0 p: *mut Outer [:= read assigned]
 >   %0 = Call app/main/make[] () : *mut Outer
 >   %1 = Store [$0] %0 : ()
 >   %16 = Block - : ()

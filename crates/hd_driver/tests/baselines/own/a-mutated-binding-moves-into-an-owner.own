@@ -31,13 +31,10 @@ impl Record:
     fn mutate(&mut self) -> void:
         size := self.size
 > std/rt_tests.stage_case/impl Record.mutate
->   local $0 self: &mut Record [param read] value
->     uses $0: entry -> %0 lend, %2 lend, %7 lend, %38 lend last
->   local $1 size: usize [:= read assigned] value
->     uses $1: %1 -> %5 lend
->   local $2 index: usize [read assigned mutated] place
->   local $3 byte: u8 [:= read assigned] value
->     uses $3: %10 -> %11 lend, %13 lend, %17 lend, %21 lend last
+>   local $0 self: &mut Record [param read]
+>   local $1 size: usize [:= read assigned]
+>   local $2 index: usize [read assigned mutated]
+>   local $3 byte: u8 [:= read assigned]
 >   %0 = Read copy [*$0 .size] : usize
 >   %1 = Store [$1] %0 : ()
 >   %39 = Block - : ()
@@ -88,11 +85,9 @@ impl Record:
 
 fn own_after_mutation(p: Record, root: usize) -> Owner:
 > std/rt_tests.stage_case/own_after_mutation
->   local $0 p: Record [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 root: usize [param read] value
->     uses $1: entry -> %12 consume last
->   local $2 s: Record [read assigned mutated captured captured-assigned] place
+>   local $0 p: Record [param read]
+>   local $1 root: usize [param read]
+>   local $2 s: Record [read assigned mutated captured captured-assigned]
 >   %0 = Retain %20 Entry local $0 #0 : ()
     let mut s = p
 >   %1 = Read move [$0] : Record
@@ -135,8 +130,7 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 
 fn make_owner(text: string) -> Owner:
 > std/rt_tests.stage_case/make_owner
->   local $0 text: string [param read] value
->     uses $0: entry -> %1 lend, %8 consume last
+>   local $0 text: string [param read]
 >   %0 = Retain %13 Entry local $0 #0 : ()
     p := Record { text: text, size: text.len(), at: 0, index: [], pending: [], held: 0 }
 >   %1 = Read borrow [$0] : string
@@ -186,13 +180,10 @@ impl Record:
     fn mutate(&mut self) -> void:
         size := self.size
 > std/rt_tests.stage_case/impl Record.mutate
->   local $0 self: &mut Record [param read] value
->     uses $0: entry -> %0 lend, %2 lend, %7 lend, %38 lend last
->   local $1 size: usize [:= read assigned] value
->     uses $1: %1 -> %5 lend
->   local $2 index: usize [read assigned mutated] place
->   local $3 byte: u8 [:= read assigned] value
->     uses $3: %10 -> %11 lend, %13 lend, %17 lend, %21 lend last
+>   local $0 self: &mut Record [param read]
+>   local $1 size: usize [:= read assigned]
+>   local $2 index: usize [read assigned mutated]
+>   local $3 byte: u8 [:= read assigned]
 >   %0 = Read copy [*$0 .size] : usize
 >   %1 = Store [$1] %0 : ()
 >   %39 = Block - : ()
@@ -243,11 +234,9 @@ impl Record:
 
 fn own_after_mutation(p: Record, root: usize) -> Owner:
 > std/rt_tests.stage_case/own_after_mutation
->   local $0 p: Record [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 root: usize [param read] value
->     uses $1: entry -> %12 consume last
->   local $2 s: Record [read assigned mutated captured captured-assigned] place
+>   local $0 p: Record [param read]
+>   local $1 root: usize [param read]
+>   local $2 s: Record [read assigned mutated captured captured-assigned]
 >   %0 = Retain %20 Entry local $0 #0 : ()
     let mut s = p
 >   %1 = Read move [$0] : Record
@@ -290,8 +279,7 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 
 fn make_owner(text: string) -> Owner:
 > std/rt_tests.stage_case/make_owner
->   local $0 text: string [param read] value
->     uses $0: entry -> %1 lend, %8 consume last
+>   local $0 text: string [param read]
 >   %0 = Retain %13 Entry local $0 #0 : ()
     p := Record { text: text, size: text.len(), at: 0, index: [], pending: [], held: 0 }
 >   %1 = Read borrow [$0] : string
@@ -341,15 +329,11 @@ impl Record:
     fn mutate(&mut self) -> void:
         size := self.size
 > std/rt_tests.stage_case/impl Record.mutate
->   local $0 self: &mut Record [param read] value
->     uses $0: entry -> %0 lend, %2 lend, %4 lend, %40 lend last
->   local $1 size: usize [:= read assigned] value
->     uses $1: %1 -> %7 lend
->   local $2 index: usize [read assigned mutated] place
->   local $3 byte: u8 [:= read assigned] value
->     uses $3: %12 -> %13 lend, %15 lend, %19 lend, %23 lend last
->   local $4 $load: string [read assigned] value
->     uses $4: entry -> %9 lend
+>   local $0 self: &mut Record [param read]
+>   local $1 size: usize [:= read assigned]
+>   local $2 index: usize [read assigned mutated]
+>   local $3 byte: u8 [:= read assigned]
+>   local $4 $load: string [read assigned]
 >   %0 = Read copy [*$0 .size] : usize
 >   %1 = Store [$1] %0 : ()
 >   %41 = Block - : ()
@@ -403,16 +387,12 @@ impl Record:
 
 fn own_after_mutation(p: Record, root: usize) -> Owner:
 > std/rt_tests.stage_case/own_after_mutation
->   local $0 p: Record [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 root: usize [param read] value
->     uses $1: entry -> %50 consume last
->   local $2 s: Record [read assigned mutated captured captured-assigned] place
->   local $5 size: usize [:= read assigned] value
->     uses $5: %6 -> %10 lend
->   local $6 index: usize [read assigned mutated] place
->   local $7 byte: u8 [:= read assigned] value
->     uses $7: %15 -> %16 lend, %18 lend, %22 lend, %26 lend last
+>   local $0 p: Record [param read]
+>   local $1 root: usize [param read]
+>   local $2 s: Record [read assigned mutated captured captured-assigned]
+>   local $5 size: usize [:= read assigned]
+>   local $6 index: usize [read assigned mutated]
+>   local $7 byte: u8 [:= read assigned]
 >   %0 = Retain %58 Entry local $0 #0 : ()
     let mut s = p
 >   %1 = Read move [$0] : Record
@@ -493,8 +473,7 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 
 fn make_owner(text: string) -> Owner:
 > std/rt_tests.stage_case/make_owner
->   local $0 text: string [param read] value
->     uses $0: entry -> %1 lend, %8 consume last
+>   local $0 text: string [param read]
 >   %0 = Retain %13 Entry local $0 #0 : ()
     p := Record { text: text, size: text.len(), at: 0, index: [], pending: [], held: 0 }
 >   %1 = Read borrow [$0] : string

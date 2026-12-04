@@ -93,15 +93,15 @@ impl Body {
 /// rows stand for its body's rows `rows`, with an origin row for each
 /// that is not its own position ([`Body::inlined`]).
 pub(crate) fn push_frame(out: &mut Body, rows: impl Iterator<Item = u32>, callee: u32, call: u32) {
-    let first = out.inlined.last().map_or(0, |e| e[0] + e[1]);
+    let first = out.inlined.frames.last().map_or(0, |e| e[0] + e[1]);
     let mut len = 0;
     for source in rows {
         if source != len {
-            out.inlined_origins.push([first + len, source]);
+            out.inlined.origins.push([first + len, source]);
         }
         len += 1;
     }
-    out.inlined.push([first, len, callee, call]);
+    out.inlined.frames.push([first, len, callee, call]);
 }
 
 /// Grows `out`'s instruction columns to `len` rows, for a copy to fill.
@@ -399,11 +399,6 @@ pub(crate) fn renumber(b: &mut Body, map: &mut Through<'_>) -> Result<(), String
     for row in &mut b.cancel {
         *row = (word(row.0), word(row.1));
     }
-    for x in &mut b.suites {
-        *x = word(*x);
-    }
-    b.suites.retain(|&x| x != NONE);
-    hd_base::SliceSort::sort_stable(&mut b.suites[..]);
     // A loop is never deleted; the place is rooted at a local. A region
     // bound the edits delete closes the region at the loop.
     for row in &mut b.stable_lists {

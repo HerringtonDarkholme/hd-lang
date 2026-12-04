@@ -15,10 +15,8 @@ impl Display for FsError:
     fn to_string(&self) -> string:
         match *self:
 > app/main/impl Display for FsError.to_string
->   local $0 self: &FsError [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 path: string [read assigned] value
->     uses $1: %5 -> %1 lend last
+>   local $0 self: &FsError [param read]
+>   local $1 path: string [read assigned]
 >   %0 = Read borrow [*$0] : FsError
 >   %7 = Block - : never
 >   %8 = Match %0 [%7 %3] : string
@@ -35,8 +33,7 @@ impl Error for FsError
 
 fn read_config(path: string) -> Result[string, FsError]:
 > app/main/read_config
->   local $0 path: string [param read] value
->     uses $0: entry -> %1 lend, %7 lend last, %12 consume last
+>   local $0 path: string [param read]
 >   %0 = Retain %19 Entry local $0 #0 : ()
     if path.len() > 0: .Ok(path + "!") else: .Err(FsError.NotFound(path))
 >   %1 = Read borrow [$0] : string
@@ -63,12 +60,10 @@ fn read_config(path: string) -> Result[string, FsError]:
 
 fn load(path: string) -> Result[string, *dyn Error]:
 > app/main/load
->   local $0 path: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 $ref: FsError [read assigned captured captured-assigned] place
->   local $2 $ref: *FsError [read assigned captured] value
->     uses $2: %29 -> %30 lend last
->   local $4 path: string [read captured] place
+>   local $0 path: string [param read]
+>   local $1 $ref: FsError [read assigned captured captured-assigned]
+>   local $2 $ref: *FsError [read assigned captured]
+>   local $4 path: string [read captured]
 >   %0 = Retain %43 Entry local $0 #0 : ()
     text := read_config(path)?
 >   %1 = Read move [$0] : string

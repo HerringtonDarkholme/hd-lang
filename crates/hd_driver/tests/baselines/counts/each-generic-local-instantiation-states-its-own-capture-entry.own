@@ -8,8 +8,7 @@
 # A locally called plain closure keeps its shared scalar in a frame slot.
 fn generic(captured: string) -> (fn(i32) -> (string, i32), fn(string) -> (string, string)):
 > app/main/generic
->   local $0 captured: string [param read captured] value
->     uses $0: entry -> %1 consume, %3 consume last
+>   local $0 captured: string [param read captured]
 >   %0 = Retain %7 Entry local $0 #0 : ()
     fn pair[T](value: T) -> (string, T):
 >   %6 = Drop [$0] : ()
@@ -19,10 +18,8 @@ fn generic(captured: string) -> (fn(i32) -> (string, i32), fn(string) -> (string
 >   %10 = Drop [$0] : ()
 >   %11 = Block - : ()
 > app/main/generic#1
->   local $0 captured: string [read captured] value
->     uses $0: entry -> %1 consume, %7 consume last
->   local $1 value: i32 [param read] value
->     uses $1: entry -> %3 consume last
+>   local $0 captured: string [read captured]
+>   local $1 value: i32 [param read]
 >   %0 = Retain %6 Entry captures #0 : ()
 >   %5 = Drop [$0] : ()
 >   %6 = Block %4 : (string, i32)
@@ -50,7 +47,7 @@ fn generic(captured: string) -> (fn(i32) -> (string, i32), fn(string) -> (string
 fn counter() -> (fn!() -> usize):
     let count: usize = 0
 > app/main/counter
->   local $0 count: usize [read assigned captured captured-assigned] place
+>   local $0 count: usize [read assigned captured captured-assigned]
 >   %0 = Box #0 #1 : ()
 >   %1 = Store [$0] 0:usize : ()
 >   %18 = Drop [$0] : ()
@@ -88,10 +85,9 @@ fn counter() -> (fn!() -> usize):
 fn framed() -> usize:
     let count: usize = 0
 > app/main/framed
->   local $0 count: usize [read assigned captured captured-assigned] place
+>   local $0 count: usize [read assigned captured captured-assigned]
 >     frame cell [$0]
->   local $1 next: closure fn() -> usize [read assigned] value
->     uses $1: %13 -> %14 lend last
+>   local $1 next: closure fn() -> usize [read assigned]
 >   %0 = Box #0 #0 : ()
 >   %1 = Store [$0] 0:usize : ()
 >   %19 = Drop [$0] : ()

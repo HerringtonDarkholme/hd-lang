@@ -16,14 +16,10 @@ impl Parser:
     fn whitespace(&mut self) -> void:
         while self.at < self.chars.len() && self.chars[self.at].is_whitespace():
 > app/main/impl Parser.whitespace
->   local $0 self: &mut Parser [param read] value
->     uses $0: entry -> %0 lend, %3 lend, %7 lend, %75 lend
->   local $1 self: char [read] value
->     uses $1: %8 -> %9 lend last
->   local $2 point: i32 [read] value
->     uses $2: %12 -> %13 lend, %15 lend, %17 lend, %19 lend last, %28 lend, %30 lend, %32 lend, %36 lend last, %43 lend, %45 lend, %49 lend, %53 lend, %57 lend, %61 lend last
->   local $3 $load: usize [read assigned] value
->     uses $3: %1 -> %2 lend, %6 lend, %73 lend last
+>   local $0 self: &mut Parser [param read]
+>   local $1 self: char [read]
+>   local $2 point: i32 [read]
+>   local $3 $load: usize [read assigned]
 >   %0 = Read copy [*$0 .at] : usize
 >   %1 = Store [$3] %0 : ()
 >   %2 = Read copy [$3] : usize
@@ -115,11 +111,9 @@ impl Parser:
     fn expression(&mut self) -> Result[*i32, string]:
         self.whitespace()
 > app/main/impl Parser.expression
->   local $0 self: &mut Parser [param read] value
->     uses $0: entry -> %0 lend, %2 lend, %5 lend, %10 lend, %11 lend last
->   local $1 $ref: i32 [read assigned captured captured-assigned] place
->   local $2 $load: usize [read assigned] value
->     uses $2: %3 -> %4 lend, %8 lend last
+>   local $0 self: &mut Parser [param read]
+>   local $1 $ref: i32 [read assigned captured captured-assigned]
+>   local $2 $load: usize [read assigned]
 >   %0 = Read borrow [$0] : &mut Parser
 >   %1 = Call app/main/impl Parser.whitespace[] (%0) : ()
 >   %16 = Box #1 #1 : ()
@@ -151,13 +145,10 @@ impl Parser:
 
 fn length_after_loan(text: string) -> Result[*i32, string]:
 > app/main/length_after_loan
->   local $0 text: string [param read] value
->     uses $0: entry -> %1 lend, %3 consume last
->   local $1 parser: Parser [read assigned captured captured-assigned] place
->   local $2 root: *i32 [:= read assigned] value
->     uses $2: %32 -> %49 consume last
->   local $3 self: Chars [read] value
->     uses $3: %9 -> %10 consume last
+>   local $0 text: string [param read]
+>   local $1 parser: Parser [read assigned captured captured-assigned]
+>   local $2 root: *i32 [:= read assigned]
+>   local $3 self: Chars [read]
 >   %0 = Retain %55 Entry local $0 #0 : ()
     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
 >   %1 = Read borrow [$0] : string
@@ -226,14 +217,10 @@ fn length_after_loan(text: string) -> Result[*i32, string]:
 
 fn length_across_write(text: string) -> usize:
 > app/main/length_across_write
->   local $0 text: string [param read] value
->     uses $0: entry -> %1 lend, %3 consume last
->   local $1 parser: Parser [read assigned] value
->     uses $1: %17 -> %18 consume, %22 lend last
->   local $2 chars: List[char] [:= read assigned] value
->     uses $2: %20 -> %25 lend last
->   local $3 self: Chars [read] value
->     uses $3: %9 -> %10 consume last
+>   local $0 text: string [param read]
+>   local $1 parser: Parser [read assigned]
+>   local $2 chars: List[char] [:= read assigned]
+>   local $3 self: Chars [read]
 >   %0 = Retain %30 Entry local $0 #0 : ()
     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
 >   %1 = Read borrow [$0] : string

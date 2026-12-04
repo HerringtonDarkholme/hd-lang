@@ -5,10 +5,8 @@
 fn remove_value[V](values: &mut Map[string, V], key: string) -> V?:
     values.remove(key)
 > app/main/remove_value
->   local $0 values: &mut Map[string, V] [param read] value
->     uses $0: entry -> %2 lend last
->   local $1 key: string [param read] value
->     uses $1: entry -> %0 lend last
+>   local $0 values: &mut Map[string, V] [param read]
+>   local $1 key: string [param read]
 >   %0 = Read borrow [$1] : string
 >   %1 = IsUnique [*$0] : ()
 >   %2 = Read borrow [*$0] : Map[string, V]
@@ -27,10 +25,8 @@ fn remove_value[V](values: &mut Map[string, V], key: string) -> V?:
 fn text(values: &mut Map[string, string], key: string) -> string?:
     remove_value(values, key)
 > app/main/text
->   local $0 values: &mut Map[string, string] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 key: string [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 values: &mut Map[string, string] [param read]
+>   local $1 key: string [param read]
 >   %0 = Read borrow [$0] : &mut Map[string, string]
 >   %1 = Read borrow [$1] : string
 >   %2 = Call app/main/remove_value[string] (%0, %1) : string?
@@ -46,10 +42,8 @@ fn text(values: &mut Map[string, string], key: string) -> string?:
 fn lists(values: &mut Map[string, List[string]], key: string) -> List[string]?:
     remove_value(values, key)
 > app/main/lists
->   local $0 values: &mut Map[string, List[string]] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 key: string [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 values: &mut Map[string, List[string]] [param read]
+>   local $1 key: string [param read]
 >   %0 = Read borrow [$0] : &mut Map[string, List[string]]
 >   %1 = Read borrow [$1] : string
 >   %2 = Call app/main/remove_value[List[string]] (%0, %1) : List[string]?
@@ -65,10 +59,8 @@ fn lists(values: &mut Map[string, List[string]], key: string) -> List[string]?:
 fn scalar(values: &mut Map[usize, i32], key: usize) -> i32?:
     values.remove(key)
 > app/main/scalar
->   local $0 values: &mut Map[usize, i32] [param read] value
->     uses $0: entry -> %2 lend last
->   local $1 key: usize [param read] value
->     uses $1: entry -> %0 lend last
+>   local $0 values: &mut Map[usize, i32] [param read]
+>   local $1 key: usize [param read]
 >   %0 = Read copy [$1] : usize
 >   %1 = IsUnique [*$0] : ()
 >   %2 = Read borrow [*$0] : Map[usize, i32]
@@ -79,8 +71,7 @@ fn scalar(values: &mut Map[usize, i32], key: usize) -> i32?:
 fn constant_key(values: &mut Map[string, List[string]]) -> List[string]?:
     values.remove("fixed")
 > app/main/constant_key
->   local $0 values: &mut Map[string, List[string]] [param read] value
->     uses $0: entry -> %1 lend last
+>   local $0 values: &mut Map[string, List[string]] [param read]
 >   %0 = IsUnique [*$0] : ()
 >   %1 = Read borrow [*$0] : Map[string, List[string]]
 >   %2 = Intrinsic MapRemove [%1 "fixed"] : List[string]?
@@ -93,10 +84,8 @@ fn constant_key(values: &mut Map[string, List[string]]) -> List[string]?:
 fn unused(values: &mut Map[string, string], key: string) -> void:
     _ := values.remove(key)
 > app/main/unused
->   local $0 values: &mut Map[string, string] [param read] value
->     uses $0: entry -> %2 lend last
->   local $1 key: string [param read] value
->     uses $1: entry -> %0 lend last
+>   local $0 values: &mut Map[string, string] [param read]
+>   local $1 key: string [param read]
 >   %0 = Read borrow [$1] : string
 >   %1 = IsUnique [*$0] : ()
 >   %2 = Read borrow [*$0] : Map[string, string]

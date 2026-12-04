@@ -14,12 +14,9 @@ pub struct Reader:
 impl Measure for Reader:
     fn measure!(&self, values: List[string]) -> usize $ Clock:
 > app/main/impl Measure for Reader.measure
->   local $0 self: &Reader [param] value
->     uses $0: none
->   local $1 values: List[string] [param read] value
->     uses $1: entry -> %20 lend last
->   local $2 count: i64 [read] value
->     uses $2: %12 -> %13 lend last
+>   local $0 self: &Reader [param]
+>   local $1 values: List[string] [param read]
+>   local $2 count: i64 [read]
 >   %0 = Retain %26 Cold local $0 #0 : ()
 >   %1 = Retain %26 Entry local $0 #0 : ()
 >   %2 = Retain %26 Cold local $1 #0 : ()
@@ -65,10 +62,8 @@ impl Measure for Reader:
 
 pub fn known!(reader: &Reader, values: List[string]) -> usize $ Clock:
 > app/main/known
->   local $0 reader: &Reader [param read] value
->     uses $0: entry -> %11 lend last
->   local $1 values: List[string] [param read] value
->     uses $1: entry -> %13 consume last
+>   local $0 reader: &Reader [param read]
+>   local $1 values: List[string] [param read]
 >   %0 = Retain %20 Cold local $0 #0 : ()
 >   %1 = Retain %20 Entry local $0 #0 : ()
 >   %2 = Retain %20 Cold local $1 #0 : ()
@@ -107,10 +102,8 @@ pub fn known!(reader: &Reader, values: List[string]) -> usize $ Clock:
 
 pub fn dynamic!(reader: *dyn Measure, values: List[string]) -> usize $ Clock:
 > app/main/dynamic
->   local $0 reader: *dyn Measure [param read] value
->     uses $0: entry -> %8 lend last
->   local $1 values: List[string] [param read] value
->     uses $1: entry -> %10 consume last
+>   local $0 reader: *dyn Measure [param read]
+>   local $1 values: List[string] [param read]
 >   %0 = Retain %20 Cold local $0 #0 : ()
 >   %1 = Retain %20 Entry local $0 #0 : ()
 >   %2 = Retain %20 Cold local $1 #0 : ()
@@ -150,10 +143,9 @@ pub fn dynamic!(reader: *dyn Measure, values: List[string]) -> usize $ Clock:
 pub fn main() -> void $ Clock:
     reader := Reader { padding: 0 }
 > app/main/main
->   local $0 reader: Reader [:= read assigned captured] place
->   local $1 $ref: Reader [read assigned captured captured-assigned] place
->   local $2 $ref: *Reader [read assigned captured] value
->     uses $2: %15 -> %16 lend last
+>   local $0 reader: Reader [:= read assigned captured]
+>   local $1 $ref: Reader [read assigned captured captured-assigned]
+>   local $2 $ref: *Reader [read assigned captured]
 >   %0 = NewStruct [0:usize] : Reader
 >   %1 = Box #0 #0 : ()
 >   %2 = Store [$0] %0 : ()

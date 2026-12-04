@@ -1874,10 +1874,10 @@ fn bounded_inline_metadata_with(body: &Body, mut visit: impl FnMut()) -> Option<
         body.fallback.len(),
         body.held_args.len(),
         body.loan_slots.len().saturating_mul(4),
-        body.inlined.len(),
-        body.inlined_origins.len(),
-        body.inlined_shared.len(),
-        body.inlined_capture_origins.len().saturating_mul(3),
+        body.inlined.frames.len(),
+        body.inlined.origins.len(),
+        body.inlined.shared.len(),
+        body.inlined.captures.len().saturating_mul(3),
     ] {
         visit();
         let next = remaining.checked_sub(len)?;
@@ -2622,7 +2622,7 @@ mod tests {
             let mut body = builder
                 .finish(root, &[])
                 .expect("generated capture origins");
-            body.inlined_capture_origins = snapshots
+            body.inlined.captures = snapshots
                 .into_iter()
                 .map(|snapshot| (SubId::from_raw(0), snapshot, creator))
                 .collect();

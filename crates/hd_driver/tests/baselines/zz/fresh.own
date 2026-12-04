@@ -3,14 +3,11 @@
 fn digits(value: u64) -> List[u8]:
     let mut buf: List[u8] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 > app/main/digits
->   local $0 value: u64 [param read] value
->     uses $0: entry -> %3 consume last
->   local $1 buf: List[u8] [read assigned] value
->     uses $1: %1 -> %5 lend, %25 consume last
->   local $2 i: usize [read assigned mutated] place
->   local $3 v: u64 [read assigned mutated] place
->   local $4 $len: usize [read assigned] value
->     uses $4: none
+>   local $0 value: u64 [param read]
+>   local $1 buf: List[u8] [read assigned]
+>   local $2 i: usize [read assigned mutated]
+>   local $3 v: u64 [read assigned mutated]
+>   local $4 $len: usize [read assigned]
 >   %0 = NewList - [0:u8 0:u8 0:u8 0:u8 0:u8 0:u8 0:u8 0:u8 0:u8 0:u8 0:u8 0:u8 0:u8 0:u8 0:u8 0:u8 0:u8 0:u8 0:u8 0:u8 0:u8] : List[u8]
 >   %1 = Store [$1] %0 : ()
 >   %27 = Block %25 : List[u8]
@@ -51,11 +48,9 @@ fn digits(value: u64) -> List[u8]:
 fn pushes(n: usize) -> List[i32]:
     let mut items: List[i32] = []
 > app/main/pushes
->   local $0 n: usize [param read] value
->     uses $0: entry -> %6 lend last
->   local $1 items: List[i32] [read assigned captured captured-assigned] place
->   local $2 p: i32? [assigned] value
->     uses $2: none
+>   local $0 n: usize [param read]
+>   local $1 items: List[i32] [read assigned captured captured-assigned]
+>   local $2 p: i32? [assigned]
 >   %0 = NewList - [] : List[i32]
 >   %1 = Box #1 #0 : ()
 >   %2 = Store [$1] %0 : ()
@@ -89,9 +84,8 @@ fn pushes(n: usize) -> List[i32]:
 fn copied(n: usize) -> List[i32]:
     let mut items: List[i32] = [+1]
 > app/main/copied
->   local $1 items: List[i32] [read assigned] place
->   local $2 other: List[i32] [:= read assigned] value
->     uses $2: %4 -> %8 lend last
+>   local $1 items: List[i32] [read assigned]
+>   local $2 other: List[i32] [:= read assigned]
 >   %0 = NewList - [1:i32] : List[i32]
 >   %1 = Store [$1] %0 : ()
 >   %14 = Block %12 : List[i32]

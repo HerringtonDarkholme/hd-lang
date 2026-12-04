@@ -263,9 +263,9 @@ avoids, so chunking waits for that code cache.
 work queue: (program, case) in content order
 workers (--jobs): pull a case, then
     store = new store (pooling slot, limits)
-    inst  = instance_pre.instantiate(store)
-    inst.init(case.module)              ;; hd.test.init(j): the groups its module reaches
-    outcome = drive(inst.call_test(case))
+    inst  = from_test(store, instance_pre.instantiate(store), case.module, case)
+    inst.init()                         ;; hd.test.init(j): the groups its module reaches
+    outcome = drive(inst)               ;; each poll runs hd.test(case, ctx)
     drop(store)                         ;; slot returned
 results: printed by the release cursor in content order
 ```

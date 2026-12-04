@@ -14,12 +14,9 @@ struct Plain: pass
 impl Sizer for Plain:
     fn size!(&self, text: &string) -> usize $ Clock:
 > app/main/impl Sizer for Plain.size
->   local $0 self: &Plain [param] value
->     uses $0: none
->   local $1 text: &string [param read] value
->     uses $1: entry -> %23 lend last
->   local $2 count: i64 [read] value
->     uses $2: %15 -> %16 lend last
+>   local $0 self: &Plain [param]
+>   local $1 text: &string [param read]
+>   local $2 count: i64 [read]
 >   %0 = Retain %29 Cold local $0 #0 : ()
 >   %1 = Retain %29 Entry local $0 #0 : ()
 >   %2 = Retain %29 Cold local $1 #0 : ()
@@ -67,10 +64,8 @@ impl Sizer for Plain:
 
 fn known!(text: &string) -> usize $ Clock:
 > app/main/known
->   local $0 text: &string [param read] value
->     uses $0: entry -> %17 lend last
->   local $1 count: i64 [read] value
->     uses $1: %9 -> %10 lend last
+>   local $0 text: &string [param read]
+>   local $1 count: i64 [read]
 >   %0 = Retain %22 Cold local $0 #0 : ()
 >   %1 = Retain %22 Entry local $0 #0 : ()
 >   %5 = Retain %22 Cold referent $0 #8 : ()
@@ -108,9 +103,8 @@ fn known!(text: &string) -> usize $ Clock:
 fn through_known!(n: usize) -> usize $ Clock:
     let text = "k".repeat(n)
 > app/main/through_known
->   local $0 n: usize [param read] value
->     uses $0: entry -> %4 lend last
->   local $1 text: string [read assigned captured] place
+>   local $0 n: usize [param read]
+>   local $1 text: string [read assigned captured]
 >   %0 = Retain %14 Cold row #0 : ()
 >   %1 = Retain %14 Materialize row #0 : ()
 >   %2 = Release %14 FrameDrop row #2 : ()
@@ -135,11 +129,9 @@ fn through_known!(n: usize) -> usize $ Clock:
 
 fn through_value!(sizer: &dyn Sizer, n: usize) -> usize $ Clock:
 > app/main/through_value
->   local $0 sizer: &dyn Sizer [param read] value
->     uses $0: entry -> %13 lend last
->   local $1 n: usize [param read] value
->     uses $1: entry -> %9 lend last
->   local $2 text: string [read assigned captured] place
+>   local $0 sizer: &dyn Sizer [param read]
+>   local $1 n: usize [param read]
+>   local $2 text: string [read assigned captured]
 >   %0 = Retain %26 Cold local $0 #0 : ()
 >   %1 = Retain %26 Entry local $0 #0 : ()
 >   %5 = Retain %26 Cold referent $0 #8 : ()
@@ -182,37 +174,22 @@ fn through_value!(sizer: &dyn Sizer, n: usize) -> usize $ Clock:
 pub fn main!() -> void $ Console + Clock:
     let plain = Plain {}
 > app/main/main
->   local $0 plain: Plain [read assigned captured] place
->   local $1 $ref: &Plain [read assigned captured] value
->     uses $1: %17 -> %18 lend last
->   local $2 result: string [read] value
->     uses $2: %80 -> %85 lend last
->   local $3 offset: usize [read] value
->     uses $3: %81 -> %87 lend last
->   local $4 value: u64 [read] value
->     uses $4: %82 -> %84 lend last
->   local $5 width: usize [read] value
->     uses $5: %83 -> %89 lend last
->   local $6 result: string [read] value
->     uses $6: %61 -> %64 lend last
->   local $7 offset: usize [read] value
->     uses $7: %62 -> %67 lend last
->   local $8 text: string [read] value
->     uses $8: %63 -> %69 lend, %72 lend last
->   local $9 result: string [read] value
->     uses $9: %46 -> %51 lend last
->   local $10 offset: usize [read] value
->     uses $10: %47 -> %53 lend last
->   local $11 value: u64 [read] value
->     uses $11: %48 -> %50 lend last
->   local $12 width: usize [read] value
->     uses $12: %49 -> %55 lend last
->   local $13 size: usize [read] value
->     uses $13: %39 -> %40 lend last
->   local $14 value: u64 [read] value
->     uses $14: %30 -> %31 lend last
->   local $15 value: u64 [read] value
->     uses $15: %10 -> %11 lend last
+>   local $0 plain: Plain [read assigned captured]
+>   local $1 $ref: &Plain [read assigned captured]
+>   local $2 result: string [read]
+>   local $3 offset: usize [read]
+>   local $4 value: u64 [read]
+>   local $5 width: usize [read]
+>   local $6 result: string [read]
+>   local $7 offset: usize [read]
+>   local $8 text: string [read]
+>   local $9 result: string [read]
+>   local $10 offset: usize [read]
+>   local $11 value: u64 [read]
+>   local $12 width: usize [read]
+>   local $13 size: usize [read]
+>   local $14 value: u64 [read]
+>   local $15 value: u64 [read]
 >   %0 = Retain %99 Cold row #0 : ()
 >   %1 = Retain %99 Materialize row #0 : ()
 >   %2 = Release %99 FrameDrop row #2 : ()

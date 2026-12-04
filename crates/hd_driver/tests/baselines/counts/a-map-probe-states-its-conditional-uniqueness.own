@@ -8,10 +8,8 @@ use std.meta.cold
 fn bump(items: &mut Map[string, i32], key: string) -> void:
     *items.get_or_insert(key, +0) += 1
 > app/main/bump
->   local $0 items: &mut Map[string, i32] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 key: string [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 items: &mut Map[string, i32] [param read]
+>   local $1 key: string [param read]
 >   %0 = Read borrow [$0] : &mut Map[string, i32]
 >   %1 = Read borrow [$1] : string
 >   %2 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V].get_or_insert[string, i32] (%0, %1, 0:i32) : &mut i32
@@ -33,10 +31,8 @@ fn bump(items: &mut Map[string, i32], key: string) -> void:
 fn scalar(items: &mut Map[usize, i32], key: usize) -> void:
     *items.get_or_insert(key, +0) += 1
 > app/main/scalar
->   local $0 items: &mut Map[usize, i32] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 key: usize [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 items: &mut Map[usize, i32] [param read]
+>   local $1 key: usize [param read]
 >   %0 = Read borrow [$0] : &mut Map[usize, i32]
 >   %1 = Read copy [$1] : usize
 >   %2 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V].get_or_insert[usize, i32] (%0, %1, 0:i32) : &mut i32
@@ -52,8 +48,7 @@ fn scalar(items: &mut Map[usize, i32], key: usize) -> void:
 fn read(value: &i32) -> i32:
     *value
 > app/main/read
->   local $0 value: &i32 [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 value: &i32 [param read]
 >   %0 = Read copy [*$0] : i32
 >   %1 = Block %0 : i32
 >   summary kept []
@@ -61,10 +56,9 @@ fn read(value: &i32) -> i32:
 pub fn main() -> void $ Console:
     let mut items = { "a": +1 }
 > app/main/main
->   local $0 items: Map[string, i32] [read assigned captured captured-assigned] place
->   local $1 saved: Map[string, i32] [:= read assigned] value
->     uses $1: %8 -> %23 lend, %25 lend last
->   local $2 numbers: Map[usize, i32] [read assigned captured captured-assigned] place
+>   local $0 items: Map[string, i32] [read assigned captured captured-assigned]
+>   local $1 saved: Map[string, i32] [:= read assigned]
+>   local $2 numbers: Map[usize, i32] [read assigned captured captured-assigned]
 >   %0 = Coerce "a" [Identity -] : string
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Coerce 1:i32 [Identity -] : i32

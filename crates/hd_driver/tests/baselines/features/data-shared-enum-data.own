@@ -7,14 +7,10 @@
 # count and no allocation; `phrase_of` returns static data.
 enum HttpStatus(code: i32, phrase: string, retryable: bool = false):
 > app/main/init.init
->   local $0 code: i32 [assigned] value
->     uses $0: none
->   local $1 phrase: string [assigned] value
->     uses $1: none
->   local $2 code: i32 [assigned] value
->     uses $2: none
->   local $3 phrase: string [assigned] value
->     uses $3: none
+>   local $0 code: i32 [assigned]
+>   local $1 phrase: string [assigned]
+>   local $2 code: i32 [assigned]
+>   local $3 phrase: string [assigned]
 >   %0 = Store [$0] 200:i32 : ()
 >   %1 = Store [$1] "OK" : ()
 >   %2 = Drop [$1] : ()
@@ -37,10 +33,8 @@ enum HttpStatus(code: i32, phrase: string, retryable: bool = false):
 fn phrase_len(s: HttpStatus) -> usize:
     s.phrase.len()
 > app/main/phrase_len
->   local $0 s: HttpStatus [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 $ref: string [read assigned captured captured-assigned] value
->     uses $1: %13 -> %14 lend last
+>   local $0 s: HttpStatus [param read]
+>   local $1 $ref: string [read assigned captured captured-assigned]
 >   %0 = Read copy [$0] : HttpStatus
 >   %1 = Read copy [@app/main/HttpStatus.Ok.phrase] : string
 >   %2 = Retain %1 Value #0 : ()
@@ -67,8 +61,7 @@ fn phrase_len(s: HttpStatus) -> usize:
 fn phrase_of(s: HttpStatus) -> string:
     s.phrase
 > app/main/phrase_of
->   local $0 s: HttpStatus [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 s: HttpStatus [param read]
 >   %0 = Read copy [$0] : HttpStatus
 >   %1 = Read copy [@app/main/HttpStatus.Ok.phrase] : string
 >   %2 = Retain %1 Value #0 : ()

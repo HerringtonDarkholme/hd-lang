@@ -9,10 +9,8 @@ struct State:
 fn write(value: &u32, state: &mut State) -> void:
     state.input = state.input + 1
 > app/main/write
->   local $0 value: &u32 [param read] value
->     uses $0: entry -> %3 lend last
->   local $1 state: &mut State [param read] value
->     uses $1: entry -> %0 lend, %2 lend, %5 lend last
+>   local $0 value: &u32 [param read]
+>   local $1 state: &mut State [param read]
 >   %0 = Read copy [*$1 .input] : u32
 >   %1 = Prim Add [%0 1:u32] : u32
 >   %2 = Store [*$1 .input] %1 : ()
@@ -26,10 +24,8 @@ fn write(value: &u32, state: &mut State) -> void:
 fn relay(value: &u32, state: &mut State) -> void:
     write(value, state)
 > app/main/relay
->   local $0 value: &u32 [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 state: &mut State [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 value: &u32 [param read]
+>   local $1 state: &mut State [param read]
 >   %0 = Read borrow [$0] : &u32
 >   %1 = Read borrow [$1] : &mut State
 >   %2 = Read copy [*%1 .input] : u32

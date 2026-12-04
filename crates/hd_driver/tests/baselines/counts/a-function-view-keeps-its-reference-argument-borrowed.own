@@ -12,8 +12,7 @@ use std.meta.cold
 fn read(value: &i32) -> i32:
     *value
 > app/main/read
->   local $0 value: &i32 [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 value: &i32 [param read]
 >   %0 = Read copy [*$0] : i32
 >   %1 = Block %0 : i32
 >   summary kept []
@@ -22,8 +21,7 @@ fn read(value: &i32) -> i32:
 fn keep(value: *i32) -> *i32:
     value
 > app/main/keep
->   local $0 value: *i32 [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 value: *i32 [param read]
 >   %0 = Read borrow [$0] : *i32
 >   %1 = Intrinsic ParamOwned [0:i32] : bool
 >   %2 = Drop [$0] : ()
@@ -52,8 +50,7 @@ fn own_view() -> fn(*i32) -> *i32:
 fn nested_view(values: List[fn(&i32) -> i32]) -> List[fn(*i32) -> i32]:
     values
 > app/main/nested_view
->   local $0 values: List[fn(&i32) -> i32] [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 values: List[fn(&i32) -> i32] [param read]
 >   %0 = Read borrow [$0] : List[fn(&i32) -> i32]
 >   %1 = Coerce %0 [Variance -] : List[fn(*i32) -> i32]
 >   %2 = Intrinsic ParamOwned [0:i32] : bool
@@ -68,10 +65,8 @@ fn nested_view(values: List[fn(&i32) -> i32]) -> List[fn(*i32) -> i32]:
 fn invoke[T](call: fn(T) -> i32, value: T) -> i32:
     call(value)
 > app/main/invoke
->   local $0 call: fn(T) -> i32 [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 value: T [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 call: fn(T) -> i32 [param read]
+>   local $1 value: T [param read]
 >   %0 = Read borrow [$0] : fn(T) -> i32
 >   %1 = Read borrow [$1] : T
 >   %2 = CallValue %0 [%1] : i32
@@ -91,8 +86,7 @@ fn invoke[T](call: fn(T) -> i32, value: T) -> i32:
 fn use_lent(value: *i32) -> i32:
     invoke(lend_view(), value)
 > app/main/use_lent
->   local $0 value: *i32 [param read] value
->     uses $0: entry -> %1 lend last
+>   local $0 value: *i32 [param read]
 >   %0 = Call app/main/lend_view[] () : fn(*i32) -> i32
 >   %1 = Read borrow [$0] : *i32
 >   %2 = Call app/main/invoke[*i32] (%0, %1) : i32

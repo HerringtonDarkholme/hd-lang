@@ -10,8 +10,7 @@ use std.task.block_on
 
 fn fetch!(key: string) -> string:
 > app/main/fetch
->   local $0 key: string [param read] value
->     uses $0: entry -> %2 lend last
+>   local $0 key: string [param read]
 >   %0 = Retain %7 Cold local $0 #0 : ()
 >   %1 = Retain %7 Entry local $0 #0 : ()
     key + "?"
@@ -32,10 +31,8 @@ fn fetch!(key: string) -> string:
 
 fn direct(key: string) -> usize:
 > app/main/direct
->   local $0 key: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 value: string [read assigned] value
->     uses $1: %14 -> %6 lend last
+>   local $0 key: string [param read]
+>   local $1 value: string [read assigned]
 >   %0 = Retain %24 Entry local $0 #0 : ()
     match block_on(fetch(key)):
 >   %1 = Read move [$0] : string
@@ -66,10 +63,8 @@ fn direct(key: string) -> usize:
 
 fn stored(key: string) -> usize:
 > app/main/stored
->   local $0 key: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $2 value: string [read assigned] value
->     uses $2: %14 -> %6 lend last
+>   local $0 key: string [param read]
+>   local $2 value: string [read assigned]
 >   %0 = Retain %24 Entry local $0 #0 : ()
     let pending: Suspend[string] = fetch(key)
 >   %1 = Read move [$0] : string
@@ -101,14 +96,10 @@ fn stored(key: string) -> usize:
 
 fn deferred(key: string, log: &mut List[string]) -> usize:
 > app/main/deferred
->   local $0 key: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 log: &mut List[string] [param read] value
->     uses $1: entry -> %6 lend last
->   local $2 pending: Suspend[string] [read assigned] value
->     uses $2: %4 -> %8 lend last
->   local $3 value: string [read assigned] value
->     uses $3: %20 -> %12 lend last
+>   local $0 key: string [param read]
+>   local $1 log: &mut List[string] [param read]
+>   local $2 pending: Suspend[string] [read assigned]
+>   local $3 value: string [read assigned]
 >   %0 = Retain %30 Entry local $0 #0 : ()
     let pending: Suspend[string] = fetch(key)
 >   %1 = Read move [$0] : string

@@ -16,8 +16,7 @@ impl[T < ?Copy] !Copy for Outer[T]
 
 fn label[T < ?Copy](value: Outer[T]) -> string:
 > app/main/label
->   local $0 value: Outer[T] [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 value: Outer[T] [param read]
 >   %0 = Retain %5 Entry local $0 #0 : ()
     value.inner.label
 >   %1 = Read copy [$0 .inner .label] : string
@@ -37,10 +36,8 @@ impl[T < ?Copy] !Copy for Choice[T]
 fn enum_label[T < ?Copy](value: Choice[T]) -> string:
     match value:
 > app/main/enum_label
->   local $0 value: Choice[T] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 label: string [read assigned] value
->     uses $1: %6 -> %1 consume last
+>   local $0 value: Choice[T] [param read]
+>   local $1 label: string [read assigned]
 >   %0 = Read borrow [$0] : Choice[T]
 >   %12 = Block - : never
 >   %13 = Match %0 [%12 %3 %4] : string

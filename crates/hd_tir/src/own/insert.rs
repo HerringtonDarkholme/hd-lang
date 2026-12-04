@@ -590,7 +590,7 @@ fn locals(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables, edits: &mut
             _ => {}
         }
     }
-    for &(_, capture) in &b.inlined_shared {
+    for &(_, capture) in &b.inlined.shared {
         t.celled[b.cap_local[capture as usize].idx()] = true;
     }
     t.acc.sort_stable();

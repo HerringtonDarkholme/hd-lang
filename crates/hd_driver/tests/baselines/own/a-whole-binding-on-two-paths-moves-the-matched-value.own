@@ -15,10 +15,8 @@ impl !Copy for Photo
 
 fn width(photo: Photo?) -> u32:
 > app/main/width
->   local $0 photo: Photo? [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 p: Photo [read assigned] value
->     uses $1: %9 -> %3 consume last
+>   local $0 photo: Photo? [param read]
+>   local $1 p: Photo [read assigned]
 >   %0 = Retain %18 Entry local $0 #0 : ()
     match photo:
 >   %1 = Read move [$0] : Photo?
@@ -44,8 +42,7 @@ fn width(photo: Photo?) -> u32:
 fn make(width: u32) -> Photo?:
     .Some(Photo { width: width, pixels: [] })
 > app/main/make
->   local $0 width: u32 [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 width: u32 [param read]
 >   %0 = Read copy [$0] : u32
 >   %1 = NewList - [] : List[u8]
 >   %2 = NewStruct [%0 %1] : Photo
@@ -55,19 +52,13 @@ fn make(width: u32) -> Photo?:
 
 fn other_bind(small: Photo?, n: i32) -> u32:
 > app/main/other_bind
->   local $0 small: Photo? [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 n: i32 [param read] value
->     uses $1: entry -> %3 consume last
->   local $2 $matched: (Photo?, i32) [assigned] value
->     uses $2: %5 -> %6 lend, %36 consume last, %41 consume last, %48 consume last
->   local $3 p: Photo [read assigned] value
->     uses $3: %38 -> %7 consume last
->   local $4 other: (Photo?, i32) [read assigned] place
->   local $5 photo: Photo? [read] value
->     uses $5: %12 -> %13 lend last
->   local $6 p: Photo [read assigned] value
->     uses $6: %21 -> %15 consume last
+>   local $0 small: Photo? [param read]
+>   local $1 n: i32 [param read]
+>   local $2 $matched: (Photo?, i32) [assigned]
+>   local $3 p: Photo [read assigned]
+>   local $4 other: (Photo?, i32) [read assigned]
+>   local $5 photo: Photo? [read]
+>   local $6 p: Photo [read assigned]
 >   %0 = Retain %57 Entry local $0 #0 : ()
     match (small, n):
 >   %1 = Read move [$0] : Photo?
@@ -127,17 +118,12 @@ fn other_bind(small: Photo?, n: i32) -> u32:
 
 fn guarded(small: Photo?) -> u32:
 > app/main/guarded
->   local $0 small: Photo? [param read] value
->     uses $0: entry -> %1 lend, %2 consume last, %34 consume last, %39 consume last, %46 consume last
->   local $1 p: Photo [read assigned] value
->     uses $1: %36 -> %7 consume last
->   local $2 p: Photo [read assigned view] value
->     uses $2: %3 -> %4 lend last
->   local $3 other: Photo? [read assigned] place
->   local $4 photo: Photo? [read] value
->     uses $4: %12 -> %13 lend last
->   local $5 p: Photo [read assigned] value
->     uses $5: %21 -> %15 consume last
+>   local $0 small: Photo? [param read]
+>   local $1 p: Photo [read assigned]
+>   local $2 p: Photo [read assigned view]
+>   local $3 other: Photo? [read assigned]
+>   local $4 photo: Photo? [read]
+>   local $5 p: Photo [read assigned]
 >   %0 = Retain %55 Entry local $0 #0 : ()
     match small:
 >   %1 = Read borrow [$0] : Photo?
@@ -193,21 +179,14 @@ fn guarded(small: Photo?) -> u32:
 fn made(w: u32) -> u32:
     match make(w):
 > app/main/made
->   local $0 w: u32 [param read] value
->     uses $0: entry -> %0 consume last
->   local $1 $matched: Photo? [assigned] value
->     uses $1: %9 -> %10 lend, %11 consume last, %43 consume last, %48 consume last, %55 consume last
->   local $2 p: Photo [read assigned] value
->     uses $2: %45 -> %16 consume last
->   local $3 p: Photo [read assigned view] value
->     uses $3: %12 -> %13 lend last
->   local $4 other: Photo? [read assigned] place
->   local $5 photo: Photo? [read] value
->     uses $5: %21 -> %22 lend last
->   local $6 p: Photo [read assigned] value
->     uses $6: %30 -> %24 consume last
->   local $7 width: u32 [read] value
->     uses $7: %1 -> %2 consume last
+>   local $0 w: u32 [param read]
+>   local $1 $matched: Photo? [assigned]
+>   local $2 p: Photo [read assigned]
+>   local $3 p: Photo [read assigned view]
+>   local $4 other: Photo? [read assigned]
+>   local $5 photo: Photo? [read]
+>   local $6 p: Photo [read assigned]
+>   local $7 width: u32 [read]
 >   %0 = Read copy [$0] : u32
 >   %1 = Store [$7] %0 : ()
 >   %2 = Read copy [$7] : u32

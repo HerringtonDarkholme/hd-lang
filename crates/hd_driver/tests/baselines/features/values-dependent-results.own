@@ -10,8 +10,7 @@ struct User:
 fn name_of(u: &User) -> &string:
     &u.name
 > app/main/name_of
->   local $0 u: &User [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 u: &User [param read]
 >   %0 = Ref local [*$0 .name] : &string
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = LoanClose %1 : ()
@@ -21,8 +20,7 @@ fn name_of(u: &User) -> &string:
 fn first_name(us: &List[User]) -> &string:
     &us[0].name
 > app/main/first_name
->   local $0 us: &List[User] [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 us: &List[User] [param read]
 >   %0 = Ref local [*$0 [0:usize] .name] : &string
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = LoanClose %1 : ()
@@ -32,7 +30,7 @@ fn first_name(us: &List[User]) -> &string:
 fn read(u: User) -> usize:
     name_of(&u).len()
 > app/main/read
->   local $0 u: User [param read captured] place
+>   local $0 u: User [param read captured]
 >   %0 = Box #0 #0 : ()
 >   %1 = Ref local frame [$0 .name] : &string
 >   %2 = LoanBegin %1 #0 : ()
@@ -54,9 +52,8 @@ fn read(u: User) -> usize:
 fn read_list(us: List[User]) -> usize:
     first_name(&us).len()
 > app/main/read_list
->   local $0 us: List[User] [param read captured] place
->   local $1 us: &List[User] [read] value
->     uses $1: %2 -> %3 lend last
+>   local $0 us: List[User] [param read captured]
+>   local $1 us: &List[User] [read]
 >   %0 = Box #0 #0 : ()
 >   %1 = Ref local frame [$0] : &List[User]
 >   %2 = Store [$1] %1 : ()
@@ -81,10 +78,8 @@ fn read_list(us: List[User]) -> usize:
 fn through_ptr(u: *User) -> usize:
     name_of(u).len()
 > app/main/through_ptr
->   local $0 u: *User [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 u: &User [read] value
->     uses $1: %2 -> %3 lend last
+>   local $0 u: *User [param read]
+>   local $1 u: &User [read]
 >   %0 = Ref local [*$0] : &User
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Store [$1] %0 : ()

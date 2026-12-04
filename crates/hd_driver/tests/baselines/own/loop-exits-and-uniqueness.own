@@ -6,11 +6,9 @@
 fn while_else(xs: &mut List[usize], n: usize) -> usize:
     let i: usize = 0
 > app/main/while_else
->   local $0 xs: &mut List[usize] [param read] value
->     uses $0: entry -> %6 lend
->   local $1 n: usize [param read] value
->     uses $1: entry -> %3 lend
->   local $2 i: usize [read assigned mutated] place
+>   local $0 xs: &mut List[usize] [param read]
+>   local $1 n: usize [param read]
+>   local $2 i: usize [read assigned mutated]
 >   %0 = Store [$2] 0:usize : ()
 >   %21 = Block %20 : usize
     while i < n:
@@ -44,17 +42,12 @@ fn while_else(xs: &mut List[usize], n: usize) -> usize:
 fn for_range(xs: &mut List[usize], n: usize) -> void:
     for i in 0..n:
 > app/main/for_range
->   local $0 xs: &mut List[usize] [param read] value
->     uses $0: entry -> %18 lend
->   local $1 n: usize [param read] value
->     uses $1: entry -> %0 consume last
->   local $2 $cur: usize [assigned] place
->   local $3 $end: usize [assigned] value
->     uses $3: %5 -> %10 lend
->   local $4 $incl: bool [assigned] value
->     uses $4: none
->   local $5 i: usize [read assigned] value
->     uses $5: %13 -> %17 consume last
+>   local $0 xs: &mut List[usize] [param read]
+>   local $1 n: usize [param read]
+>   local $2 $cur: usize [assigned]
+>   local $3 $end: usize [assigned]
+>   local $4 $incl: bool [assigned]
+>   local $5 i: usize [read assigned]
 >   %0 = Read copy [$1] : usize
 >   %1 = NewStruct [0:usize %0 0:bool] : Range[usize]
 >   %2 = Read copy [%1 .start] : usize
@@ -88,15 +81,11 @@ fn for_range(xs: &mut List[usize], n: usize) -> void:
 fn for_list(xs: &mut List[usize], source: List[usize]) -> void:
     for i in source:
 > app/main/for_list
->   local $0 xs: &mut List[usize] [param read] value
->     uses $0: entry -> %14 lend
->   local $1 source: List[usize] [param read] value
->     uses $1: entry -> %0 lend, %9 lend
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %2 -> %6 lend
->   local $6 i: usize [read assigned] value
->     uses $6: %17 -> %13 consume last
+>   local $0 xs: &mut List[usize] [param read]
+>   local $1 source: List[usize] [param read]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 i: usize [read assigned]
 >   %0 = Read borrow [$1] : List[usize]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = Store [$5] %1 : ()
@@ -138,12 +127,10 @@ fn for_list(xs: &mut List[usize], source: List[usize]) -> void:
 fn continues_from_exit_arm(xs: &mut List[usize], n: usize) -> void:
     let i = n
 > app/main/continues_from_exit_arm
->   local $0 xs: &mut List[usize] [param read] value
->     uses $0: entry -> %8 lend
->   local $1 n: usize [param read] value
->     uses $1: entry -> %0 consume, %4 lend
->   local $2 i: usize [read assigned mutated] place
->   local $3 again: bool [read assigned mutated] place
+>   local $0 xs: &mut List[usize] [param read]
+>   local $1 n: usize [param read]
+>   local $2 i: usize [read assigned mutated]
+>   local $3 again: bool [read assigned mutated]
 >   %0 = Read copy [$1] : usize
 >   %1 = Store [$2] %0 : ()
 >   %29 = Block - : ()

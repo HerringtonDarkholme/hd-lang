@@ -5,12 +5,9 @@
 fn put(items: &mut Map[string, i32], key: string, value: i32) -> void:
     items[key] = value
 > app/main/put
->   local $0 items: &mut Map[string, i32] [param read] value
->     uses $0: entry -> %3 lend last
->   local $1 key: string [param read] value
->     uses $1: entry -> %0 lend last
->   local $2 value: i32 [param read] value
->     uses $2: entry -> %1 consume last
+>   local $0 items: &mut Map[string, i32] [param read]
+>   local $1 key: string [param read]
+>   local $2 value: i32 [param read]
 >   %0 = Read borrow [$1] : string
 >   %1 = Read copy [$2] : i32
 >   %2 = IsUnique [*$0] : ()
@@ -28,10 +25,8 @@ fn put(items: &mut Map[string, i32], key: string, value: i32) -> void:
 fn bump(items: &mut Map[string, i32], key: string) -> void:
     items[key] += 1
 > app/main/bump
->   local $0 items: &mut Map[string, i32] [param read] value
->     uses $0: entry -> %0 lend, %7 lend last
->   local $1 key: string [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 items: &mut Map[string, i32] [param read]
+>   local $1 key: string [param read]
 >   %0 = Read borrow [*$0] : Map[string, i32]
 >   %1 = Read borrow [$1] : string
 >   %2 = Intrinsic MapEntry [%0 %1] : usize

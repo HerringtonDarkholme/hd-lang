@@ -10,8 +10,7 @@ struct Node:
 fn by_value(s: string) -> usize:
     (s.len() + 1) * (s.len() + 2) * (s.len() + 3) * (s.len() + 4) / (s.len() + 5)
 > app/main/by_value
->   local $0 s: string [param read] value
->     uses $0: entry -> %0 lend, %6 lend, %13 lend, %20 lend, %27 lend last
+>   local $0 s: string [param read]
 >   %0 = Read borrow [$0] : string
 >   %1 = Call std/core/bytes_len[] (%0) : usize
 >   %2 = Break L4 %1 : never
@@ -57,8 +56,7 @@ fn by_value(s: string) -> usize:
 fn by_ref(s: &string) -> usize:
     (s.len() + 1) * (s.len() + 2) * (s.len() + 3) * (s.len() + 4) / (s.len() + 5)
 > app/main/by_ref
->   local $0 s: &string [param read] value
->     uses $0: entry -> %0 lend, %7 lend, %15 lend, %23 lend, %31 lend last
+>   local $0 s: &string [param read]
 >   %0 = Read borrow [$0] : &string
 >   %1 = Read borrow [*%0] : string
 >   %2 = Call std/core/bytes_len[] (%1) : usize
@@ -104,8 +102,7 @@ fn by_ref(s: &string) -> usize:
 fn by_mut(s: &mut string) -> void:
     *s += "x"
 > app/main/by_mut
->   local $0 s: &mut string [param read] value
->     uses $0: entry -> %0 lend, %2 lend last
+>   local $0 s: &mut string [param read]
 >   %0 = Read borrow [*$0] : string
 >   %1 = Intrinsic StrConcat [%0 "x"] : string
 >   %2 = Store [*$0] %1 : ()
@@ -116,16 +113,11 @@ fn by_mut(s: &mut string) -> void:
 fn by_ptr(n: *Node) -> usize:
     (n.name.len() + 1) * (n.name.len() + 2) * (n.name.len() + 3) / (n.name.len() + 5)
 > app/main/by_ptr
->   local $0 n: *Node [param read] value
->     uses $0: entry -> %0 lend, %10 lend, %21 lend, %32 lend last
->   local $1 self: string [read] value
->     uses $1: %34 -> %35 lend last
->   local $2 self: string [read] value
->     uses $2: %23 -> %24 lend last
->   local $3 self: string [read] value
->     uses $3: %12 -> %13 lend last
->   local $4 self: string [read] value
->     uses $4: %2 -> %3 lend last
+>   local $0 n: *Node [param read]
+>   local $1 self: string [read]
+>   local $2 self: string [read]
+>   local $3 self: string [read]
+>   local $4 self: string [read]
 >   %0 = Read borrow [*$0 .name] : string
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Store [$4] %0 : ()
@@ -179,10 +171,9 @@ fn by_ptr(n: *Node) -> usize:
 
 fn calls(s: string, n: *Node) -> usize:
 > app/main/calls
->   local $0 s: string [param read captured] place
->   local $1 n: *Node [param read] value
->     uses $1: entry -> %23 lend last
->   local $2 t: string [read assigned captured captured-assigned] place
+>   local $0 s: string [param read captured]
+>   local $1 n: *Node [param read]
+>   local $2 t: string [read assigned captured captured-assigned]
 >   %0 = Retain %33 Entry local $0 #0 : ()
     let mut t = s
 >   %1 = Box #0 #255 : ()

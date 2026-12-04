@@ -17,15 +17,11 @@ trait Sink:
 fn walk(node: &Node, sink: &mut dyn Sink) -> void:
     sink.emit(node.value)
 > app/main/walk
->   local $0 node: &Node [param read] value
->     uses $0: entry -> %2 lend, %6 lend last
->   local $1 sink: &mut dyn Sink [param read] value
->     uses $1: entry -> %0 lend, %22 lend
->   local $2 $len: usize [assigned] value
->     uses $2: %9 -> %12 lend
->   local $3 $pos: usize [assigned] place
->   local $4 child: &*Node [read assigned] value
->     uses $4: %28 -> %20 lend last
+>   local $0 node: &Node [param read]
+>   local $1 sink: &mut dyn Sink [param read]
+>   local $2 $len: usize [assigned]
+>   local $3 $pos: usize [assigned]
+>   local $4 child: &*Node [read assigned]
 >   %0 = Read borrow [*$1] : Sink
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Read copy [*$0 .value] : i64
@@ -79,10 +75,8 @@ impl Sink for Total:
     fn emit(&mut self, value: i64) -> void:
         self.sum += value
 > app/main/impl Sink for Total.emit
->   local $0 self: &mut Total [param read] value
->     uses $0: entry -> %0 lend, %3 lend last
->   local $1 value: i64 [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 self: &mut Total [param read]
+>   local $1 value: i64 [param read]
 >   %0 = Read copy [*$0 .sum] : i64
 >   %1 = Read copy [$1] : i64
 >   %2 = Prim Add [%0 %1] : i64
@@ -95,10 +89,8 @@ pub struct Keeper:
 
 fn keep(n: *Node, k: &mut Keeper) -> void:
 > app/main/keep
->   local $0 n: *Node [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 k: &mut Keeper [param read] value
->     uses $1: entry -> %4 lend last
+>   local $0 n: *Node [param read]
+>   local $1 k: &mut Keeper [param read]
 >   %0 = Retain %7 Entry local $0 #0 : ()
     k.saved.push(n)
 >   %1 = Read move [$0] : *Node
@@ -114,15 +106,11 @@ fn keep(n: *Node, k: &mut Keeper) -> void:
 fn save(node: &Node, k: &mut Keeper) -> void:
     for e in &node.children:
 > app/main/save
->   local $0 node: &Node [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 k: &mut Keeper [param read] value
->     uses $1: entry -> %16 lend
->   local $2 $len: usize [assigned] value
->     uses $2: %3 -> %6 lend
->   local $3 $pos: usize [assigned] place
->   local $4 e: &*Node [read assigned] value
->     uses $4: %21 -> %14 lend last
+>   local $0 node: &Node [param read]
+>   local $1 k: &mut Keeper [param read]
+>   local $2 $len: usize [assigned]
+>   local $3 $pos: usize [assigned]
+>   local $4 e: &*Node [read assigned]
 >   %0 = Read copy [*$0 .children] : List[*Node]
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Intrinsic ListLen [%0] : usize
@@ -165,12 +153,10 @@ fn save(node: &Node, k: &mut Keeper) -> void:
 pub fn run(root: *Node) -> i64:
     let mut total = Total { sum: 0 }
 > app/main/run
->   local $0 root: *Node [param read] value
->     uses $0: entry -> %3 lend, %22 lend last
->   local $1 total: Total [read assigned captured captured-assigned] place
->   local $2 $ref: &mut Total [read assigned captured] value
->     uses $2: %6 -> %7 lend last
->   local $3 keeper: Keeper [read assigned captured captured-assigned] place
+>   local $0 root: *Node [param read]
+>   local $1 total: Total [read assigned captured captured-assigned]
+>   local $2 $ref: &mut Total [read assigned captured]
+>   local $3 keeper: Keeper [read assigned captured captured-assigned]
 >   %0 = NewStruct [0:i64] : Total
 >   %1 = Box #1 #0 : ()
 >   %2 = Store [$1] %0 : ()

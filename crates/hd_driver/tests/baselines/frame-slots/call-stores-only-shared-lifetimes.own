@@ -9,12 +9,9 @@ use std.meta.inline
 fn push_len['a](out: &mut List[&'a string], xs: &List[string]) -> usize:
     out.reserve(xs.len())
 > app/main/push_len
->   local $0 out: &mut List[&string] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 xs: &List[string] [param read] value
->     uses $1: entry -> %1 lend, %11 lend last
->   local $3 additional: usize [read] value
->     uses $3: %3 -> %6 lend last
+>   local $0 out: &mut List[&string] [param read]
+>   local $1 xs: &List[string] [param read]
+>   local $3 additional: usize [read]
 >   %0 = Read borrow [$0] : &mut List[&string]
 >   %1 = Read borrow [*$1] : List[string]
 >   %2 = Intrinsic ListLen [%1] : usize
@@ -34,8 +31,8 @@ fn push_len['a](out: &mut List[&'a string], xs: &List[string]) -> usize:
 
 fn non_storing(xs: List[string]) -> usize:
 > app/main/non_storing
->   local $0 xs: List[string] [param read captured] place
->   local $1 out: List[&string] [read assigned captured captured-assigned] place
+>   local $0 xs: List[string] [param read captured]
+>   local $1 out: List[&string] [read assigned captured captured-assigned]
 >   %0 = Retain %17 Entry local $0 #0 : ()
     let mut out: List[&string] = []
 >   %1 = Box #0 #255 : ()
@@ -65,10 +62,8 @@ fn non_storing(xs: List[string]) -> usize:
 fn remember['a](out: &mut List[&'a string], value: &'a string) -> void:
     out.push(value)
 > app/main/remember
->   local $0 out: &mut List[&string] [param read] value
->     uses $0: entry -> %3 lend last
->   local $1 value: &string [param read] value
->     uses $1: entry -> %0 consume last
+>   local $0 out: &mut List[&string] [param read]
+>   local $1 value: &string [param read]
 >   %0 = Read copy [$1] : &string
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = IsUnique [*$0] : ()
@@ -79,8 +74,8 @@ fn remember['a](out: &mut List[&'a string], value: &'a string) -> void:
 
 fn storing(xs: List[string]) -> usize:
 > app/main/storing
->   local $0 xs: List[string] [param read] place
->   local $1 out: List[&string] [read assigned captured captured-assigned] place
+>   local $0 xs: List[string] [param read]
+>   local $1 out: List[&string] [read assigned captured captured-assigned]
 >   %0 = Retain %17 Entry local $0 #0 : ()
     let mut out: List[&string] = []
 >   %1 = NewList - [] : List[&string]

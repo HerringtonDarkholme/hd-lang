@@ -699,7 +699,7 @@ fn scan(b: &Body, cx: &dyn OwnCx, t: &mut Tables, constructors: &[u32]) {
     let recursive = super::RecursiveBindings::new(b);
     let mut ops = std::mem::take(&mut t.ops);
     let mut through = super::promote::ReadThroughUses::default();
-    for &(_, capture) in &b.inlined_shared {
+    for &(_, capture) in &b.inlined.shared {
         let local = &mut t.l[b.cap_local[capture as usize].idx()];
         local.captured = true;
         local.reached = true;

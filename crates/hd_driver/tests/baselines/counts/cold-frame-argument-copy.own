@@ -4,7 +4,7 @@
 # expected: the cold frame stores the incoming count and releases it if abandoned.
 fn length!(text: string) -> usize:
 > app/main/length
->   local $0 text: string [param read captured] place
+>   local $0 text: string [param read captured]
 >   %0 = Retain %11 Cold local $0 #0 : ()
 >   %1 = Retain %11 Entry local $0 #0 : ()
     pause!()
@@ -34,8 +34,7 @@ fn length!(text: string) -> usize:
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
->   local $0 step: closure fn!() -> () [:= read assigned] value
->     uses $0: %6 -> %7 lend last
+>   local $0 step: closure fn!() -> () [:= read assigned]
 >   %0 = Retain %4 Cold row #0 : ()
 >   %1 = Retain %4 Materialize row #0 : ()
 >   %2 = Release %4 FrameDrop row #2 : ()

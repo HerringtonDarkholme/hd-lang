@@ -10,9 +10,8 @@ struct Frame:
 fn fill(frame: &mut Frame) -> void:
     let index: usize = 0
 > app/main/fill
->   local $0 frame: &mut Frame [param read] value
->     uses $0: entry -> %3 lend, %7 lend, %10 lend
->   local $1 index: usize [read assigned mutated] place
+>   local $0 frame: &mut Frame [param read]
+>   local $1 index: usize [read assigned mutated]
 >   %0 = Store [$1] 0:usize : ()
 >   %23 = Block - : ()
     while index < frame.keys.len():

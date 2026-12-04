@@ -16,10 +16,8 @@ struct Log:
 impl Recorder for Log:
     fn note(&mut self, s: string) -> void:
 > app/main/impl Recorder for Log.note
->   local $0 self: &mut Log [param read] value
->     uses $0: entry -> %4 lend last
->   local $1 s: string [param read] value
->     uses $1: entry -> %1 consume last
+>   local $0 self: &mut Log [param read]
+>   local $1 s: string [param read]
 >   %0 = Retain %7 Entry local $1 #0 : ()
         self.lines.push(s)
 >   %1 = Read move [$1] : string
@@ -35,8 +33,7 @@ impl Recorder for Log:
     fn total(&self) -> usize:
         self.lines.len()
 > app/main/impl Recorder for Log.total
->   local $0 self: &Log [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 self: &Log [param read]
 >   %0 = Read borrow [*$0 .lines] : List[string]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = Block %1 : usize
@@ -45,10 +42,8 @@ impl Recorder for Log:
 fn tick(s: string) -> usize $ Recorder:
     rec := $.use(Recorder)
 > app/main/tick
->   local $0 s: string [param read] value
->     uses $0: entry -> %5 lend last
->   local $1 rec: &mut dyn Recorder [:= read assigned] value
->     uses $1: %2 -> %3 lend, %9 lend last
+>   local $0 s: string [param read]
+>   local $1 rec: &mut dyn Recorder [:= read assigned]
 >   %0 = ProviderGet #0 : Recorder
 >   %1 = Coerce %0 [ProviderAsRef -] : &mut dyn Recorder
 >   %2 = Store [$1] %1 : ()
@@ -76,19 +71,13 @@ fn tick(s: string) -> usize $ Recorder:
 fn demo(a: string, b: string) -> usize:
     tally := box(Log { lines: [] })
 > app/main/demo
->   local $0 a: string [param read] value
->     uses $0: entry -> %22 lend last
->   local $1 b: string [param read] value
->     uses $1: entry -> %39 lend last
->   local $2 $ref: Log [read assigned captured captured-assigned] place
->   local $3 tally: *mut Log [:= read assigned] value
->     uses $3: %5 -> %6 consume, %54 lend last
->   local $4 $ref: *mut Log [read assigned captured] value
->     uses $4: %8 -> %9 lend last
->   local $6 rec: &mut dyn Recorder [:= read assigned] value
->     uses $6: %36 -> %37 lend, %43 lend last
->   local $8 rec: &mut dyn Recorder [:= read assigned] value
->     uses $8: %19 -> %20 lend, %26 lend last
+>   local $0 a: string [param read]
+>   local $1 b: string [param read]
+>   local $2 $ref: Log [read assigned captured captured-assigned]
+>   local $3 tally: *mut Log [:= read assigned]
+>   local $4 $ref: *mut Log [read assigned captured]
+>   local $6 rec: &mut dyn Recorder [:= read assigned]
+>   local $8 rec: &mut dyn Recorder [:= read assigned]
 >   %0 = NewList - [] : List[string]
 >   %1 = NewStruct [%0] : Log
 >   %2 = Box #2 #1 : ()

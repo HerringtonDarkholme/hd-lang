@@ -15,10 +15,8 @@ impl[T < ?Copy] Room[T]:
     fn at(&self, index: usize) -> usize:
         self.address + index * 4
 > app/main/impl[T < ?Copy] Room[T].at
->   local $0 self: &Room[T] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 index: usize [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 self: &Room[T] [param read]
+>   local $1 index: usize [param read]
 >   %0 = Read copy [*$0 .address] : usize
 >   %1 = Read copy [$1] : usize
 >   %2 = Prim Mul [%1 4:usize] : usize
@@ -29,12 +27,9 @@ impl[T < ?Copy] Room[T]:
 fn address[T < ?Copy](room: &Room[T], index: usize) -> usize:
     room.at(index)
 > app/main/address
->   local $0 room: &Room[T] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 index: usize [param read] value
->     uses $1: entry -> %1 consume last
->   local $3 index: usize [read] value
->     uses $3: %2 -> %4 lend last
+>   local $0 room: &Room[T] [param read]
+>   local $1 index: usize [param read]
+>   local $3 index: usize [read]
 >   %0 = Read borrow [$0] : &Room[T]
 >   %1 = Read copy [$1] : usize
 >   %2 = Store [$3] %1 : ()
@@ -51,14 +46,10 @@ fn address[T < ?Copy](room: &Room[T], index: usize) -> usize:
 fn caller(room: &Room[u32], index: usize) -> usize:
     address(room, index)
 > app/main/caller
->   local $0 room: &Room[u32] [param read] value
->     uses $0: entry -> %0 consume last
->   local $1 index: usize [param read] value
->     uses $1: entry -> %2 consume last
->   local $3 index: usize [read] value
->     uses $3: %3 -> %6 consume last
->   local $5 index: usize [read] value
->     uses $5: %7 -> %9 lend last
+>   local $0 room: &Room[u32] [param read]
+>   local $1 index: usize [param read]
+>   local $3 index: usize [read]
+>   local $5 index: usize [read]
 >   %0 = Read borrow [$0] : &Room[u32]
 >   %1 = Coerce %0 [Weaken -] : &Room[u32]
 >   %2 = Read copy [$1] : usize

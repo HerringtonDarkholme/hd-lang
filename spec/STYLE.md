@@ -312,13 +312,11 @@ shows the change. Before, one paragraph mixed five topics and put a code in
 the middle of a sentence:
 
 ```markdown
-Field names must be unique within the struct. Every field has an explicit type.
-Fields have no standalone `mut` modifier. `friend: &mut User` declares a field
-whose type grants mutable access through that reference; `mut friend: User`
-is invalid. An embedded field is written without `mut`: `Base` embeds `Base`,
-and `mut Base` is a `mutable-field-modifier` error, because access to an
-embedded field already follows its container
-([Data Embedding](#data-embedding)).
+Field names must be unique within the struct, and a repeated name is a
+`duplicate-field` error. Every field has an explicit type. `friend: *mut User`
+declares a field whose type grants mutable access through that reference,
+and a field holds a local reference only by writing a lifetime of its struct
+([Lifetime Structs](13-values-and-references.md#lifetime-structs)).
 An ordinary named field may have a default expression. ...
 ```
 
@@ -330,16 +328,15 @@ a Why callout:
 
 1. r[data.field.unique] Field names must be unique within the struct. Error: `duplicate-field`.
 2. r[data.field.typed] Every field has an explicit type.
-3. r[data.field.no-mut-modifier] Fields have no standalone `mut` modifier: `mut friend: User` is an error. Error: `mutable-field-modifier`.
-4. r[data.field.mut-type] `friend: *mut User` declares a field whose type grants mutable access through that reference.
-5. r[data.field.embedded-no-mut] An embedded field is written without `mut`: `Base` embeds `Base`, and `mut Base` is an error. Error: `mutable-field-modifier`.
+3. r[data.field.mut-type] `friend: *mut User` declares a field whose type grants mutable access through that reference.
+4. r[data.field.local-reference] A field holds a local reference only by writing a lifetime of its struct, as `src: &'src string` does in `struct Parser['src]`.
 
 ```text
 struct User:
-    mut name: string    # error: mutable-field-modifier
-    mut Base            # error: mutable-field-modifier
+    name: string
+    name: i32           # error: duplicate-field
     friend: *mut User   # valid: the type grants mutable access
 ```
 
-> **Why.** Access through an embedded field already follows its container.
+> **Why.** A struct literal and a field access name a field, so two fields of one name would be ambiguous.
 ~~~

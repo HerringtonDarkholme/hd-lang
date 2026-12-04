@@ -7,7 +7,7 @@ use super::*;
 use crate::ir::{BodyKind, Callee, Proj, Providers, ReadMode, TirBuilder, local_flags};
 use crate::own::OwnCx;
 use crate::own::reason::read_start;
-use crate::own::values::{Level, after};
+use crate::own::values::Level;
 use hd_base::{DefId, LocalId, NodeIdx, Symbol};
 use hd_types::{Ty, TyList};
 
@@ -223,4 +223,46 @@ fn changed_while(
             _ => false,
         }
     })
+}
+
+/// Whether the use with statement chain `w` may run after the one with
+/// chain `u`: at the innermost block both are in, `w`'s
+/// statement comes later, and no exit runs between them. In one
+/// statement's different blocks (the arms of an `If` or a `Match`)
+/// neither runs after the other. An exit is a statement that halts
+/// ([`halts`]) after `u` in a block around it, below `w`'s statement;
+/// or a `Break` or `Continue` there whose target holds both uses' block,
+/// which it leaves.
+fn after(b: &Body, u: &[Level], w: &[Level]) -> bool {
+    let Some((at, pw)) = u.iter().enumerate().find_map(|(j, &(blk, _, _))| {
+        w.iter()
+            .find(|&&(x, _, _)| x == blk)
+            .map(|&(_, pw, _)| (j, pw))
+    }) else {
+        return false;
+    };
+    if pw <= u[at].1 {
+        return false;
+    }
+    let exits = |m: u32| match b.tags[m as usize] {
+        Tag::Break | Tag::Continue => {
+            let t = b
+                .label_inst
+                .get(b.data[m as usize][0] as usize)
+                .copied()
+                .unwrap_or(NONE);
+            u[at..].iter().any(|&(blk, _, _)| blk == t)
+                || u[at + 1..].iter().any(|&(_, _, x)| x == t)
+        }
+        _ => halts(b, m),
+    };
+    for (j, &(blk, p, _)) in u[..=at].iter().enumerate() {
+        let list = b.record(b.data[blk as usize][0]);
+        let end = if j == at { pw as usize } else { list.len() };
+        let from = (p as usize + 1).min(end);
+        if list[from..end].iter().any(|&m| exits(m)) {
+            return false;
+        }
+    }
+    true
 }

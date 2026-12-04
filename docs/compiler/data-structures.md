@@ -725,7 +725,7 @@ The full encoding, instruction catalog and builder are in
 | `syn` | `NodeIdx` | diagnostics |
 | `extra` | `u32` | operand lists, callee and coercion records |
 | locals: `local_ty`, `local_name`, `local_syn`, `local_flags` | | emission, the checker |
-| subs: `sub_root`, `sub_params`, `sub_parent`, `sub_flags` | | emission of closures |
+| subs: `sub_root`, `sub_params`, `sub_flags` (nesting comes from `Topology`) | | emission of closures |
 | captures: `cap_local`, `cap_mode` | | emission of closures |
 | `label_inst` | | emission |
 | `consts`, `strings` | `(Ty, u64)`; literal text | emission; indexed by a constant `Ref` |

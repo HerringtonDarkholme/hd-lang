@@ -12,10 +12,8 @@ struct Config:
 fn walk(c: Config, n: i64) -> i64:
     if n == 0:
 > app/main/walk
->   local $0 c: Config [param read] value
->     uses $0: entry -> %2 consume last, %11 lend last
->   local $1 n: i64 [param read] value
->     uses $1: entry -> %0 lend, %12 lend last
+>   local $0 c: Config [param read]
+>   local $1 n: i64 [param read]
 >   %0 = Read copy [$1] : i64
 >   %1 = Prim Eq [%0 0:i64] : bool
 >   %10 = If %1 [%9 -] : ()
@@ -46,10 +44,8 @@ fn walk(c: Config, n: i64) -> i64:
 fn ping(c: Config, n: i64) -> i64:
     if n == 0:
 > app/main/ping
->   local $0 c: Config [param read] value
->     uses $0: entry -> %2 consume last, %14 lend last
->   local $1 n: i64 [param read] value
->     uses $1: entry -> %0 lend, %15 lend last
+>   local $0 c: Config [param read]
+>   local $1 n: i64 [param read]
 >   %0 = Read copy [$1] : i64
 >   %1 = Prim Eq [%0 0:i64] : bool
 >   %13 = If %1 [%12 -] : ()
@@ -82,10 +78,8 @@ fn ping(c: Config, n: i64) -> i64:
 fn pong(c: Config, n: i64) -> i64:
     ping(c, n)
 > app/main/pong
->   local $0 c: Config [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 n: i64 [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 c: Config [param read]
+>   local $1 n: i64 [param read]
 >   %0 = Read borrow [$0] : Config
 >   %1 = Read copy [$1] : i64
 >   %2 = Call app/main/ping[] (%0, %1) : i64
@@ -101,8 +95,7 @@ fn pong(c: Config, n: i64) -> i64:
 fn depth(c: Config) -> i64:
     c.depth
 > app/main/depth
->   local $0 c: Config [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 c: Config [param read]
 >   %0 = Read copy [$0 .depth] : i64
 >   %1 = Intrinsic ParamOwned [0:i32] : bool
 >   %2 = Drop [$0] : ()

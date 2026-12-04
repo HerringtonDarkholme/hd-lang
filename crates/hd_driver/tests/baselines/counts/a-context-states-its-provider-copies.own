@@ -11,8 +11,7 @@ struct Named:
 impl Tag for Named:
     fn name(self) -> string:
 > app/main/impl Tag for Named.name
->   local $0 self: Named [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 self: Named [param read]
 >   %0 = Retain %4 Entry local $0 #0 : ()
         self.label
 >   %1 = Read move [$0 .label] : string
@@ -24,11 +23,9 @@ impl Tag for Named:
 
 fn make(label: string) -> $.Context[$ Tag]:
 > app/main/make
->   local $0 label: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 provider: Named [read] value
->     uses $1: %4 -> %5 consume last
->   local $2 $ref: Named [read assigned captured captured-assigned] place
+>   local $0 label: string [param read]
+>   local $1 provider: Named [read]
+>   local $2 $ref: Named [read assigned captured captured-assigned]
 >   %0 = Retain %23 Entry local $0 #0 : ()
     $.context(Tag=Named { label: label })
 >   %1 = Read move [$0] : string
@@ -61,8 +58,7 @@ fn make(label: string) -> $.Context[$ Tag]:
 fn spread(ctx: $.Context[$ Tag]) -> $.Context[$ Tag]:
     $.context(ctx...)
 > app/main/spread
->   local $0 ctx: $.Context[$ Tag] [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 ctx: $.Context[$ Tag] [param read]
 >   %0 = Read borrow [$0] : $.Context[$ Tag]
 >   %1 = ContextNew [$.Context[$ Tag] %0] : $.Context[$ Tag]
 >   %2 = Retain %1 Operation row #0 : ()
@@ -76,13 +72,10 @@ fn spread(ctx: $.Context[$ Tag]) -> $.Context[$ Tag]:
 
 fn shadow(ctx: $.Context[$ Tag], label: string) -> $.Context[$ Tag]:
 > app/main/shadow
->   local $0 ctx: $.Context[$ Tag] [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 label: string [param read] value
->     uses $1: entry -> %2 consume last
->   local $2 provider: Named [read] value
->     uses $2: %5 -> %6 consume last
->   local $3 $ref: Named [read assigned captured captured-assigned] place
+>   local $0 ctx: $.Context[$ Tag] [param read]
+>   local $1 label: string [param read]
+>   local $2 provider: Named [read]
+>   local $3 $ref: Named [read assigned captured captured-assigned]
 >   %0 = Retain %29 Entry local $1 #0 : ()
     $.context(ctx..., Tag=Named { label: label })
 >   %1 = Read borrow [$0] : $.Context[$ Tag]
@@ -127,13 +120,10 @@ fn empty() -> $.Context[$()]:
 
 fn before_spread(ctx: $.Context[$ Tag], label: string) -> $.Context[$ Tag]:
 > app/main/before_spread
->   local $0 ctx: $.Context[$ Tag] [param read] value
->     uses $0: entry -> %19 lend last
->   local $1 label: string [param read] value
->     uses $1: entry -> %1 consume last
->   local $2 provider: Named [read] value
->     uses $2: %4 -> %5 consume last
->   local $3 $ref: Named [read assigned captured captured-assigned] place
+>   local $0 ctx: $.Context[$ Tag] [param read]
+>   local $1 label: string [param read]
+>   local $2 provider: Named [read]
+>   local $3 $ref: Named [read assigned captured captured-assigned]
 >   %0 = Retain %29 Entry local $1 #0 : ()
     $.context(Tag=Named { label: label }, ctx...)
 >   %1 = Read move [$1] : string
@@ -171,16 +161,12 @@ fn before_spread(ctx: $.Context[$ Tag], label: string) -> $.Context[$ Tag]:
 
 fn replace(first: string, last: string) -> $.Context[$ Tag]:
 > app/main/replace
->   local $0 first: string [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 last: string [param read] value
->     uses $1: entry -> %20 consume last
->   local $2 provider: Named [read] value
->     uses $2: %23 -> %24 consume last
->   local $3 $ref: Named [read assigned captured captured-assigned] place
->   local $4 provider: Named [read] value
->     uses $4: %5 -> %6 consume last
->   local $5 $ref: Named [read assigned captured captured-assigned] place
+>   local $0 first: string [param read]
+>   local $1 last: string [param read]
+>   local $2 provider: Named [read]
+>   local $3 $ref: Named [read assigned captured captured-assigned]
+>   local $4 provider: Named [read]
+>   local $5 $ref: Named [read assigned captured captured-assigned]
 >   %0 = Retain %44 Entry local $0 #0 : ()
 >   %1 = Retain %44 Entry local $1 #0 : ()
     $.context(Tag=Named { label: first }, Tag=Named { label: last })

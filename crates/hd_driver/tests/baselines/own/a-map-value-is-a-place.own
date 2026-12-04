@@ -10,10 +10,8 @@ struct Stock:
 fn add(stock: &mut Stock, n: i32) -> void:
     stock.count += n
 > app/main/add
->   local $0 stock: &mut Stock [param read] value
->     uses $0: entry -> %0 lend, %3 lend last
->   local $1 n: i32 [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 stock: &mut Stock [param read]
+>   local $1 n: i32 [param read]
 >   %0 = Read copy [*$0 .count] : i32
 >   %1 = Read copy [$1] : i32
 >   %2 = Prim Add [%0 %1] : i32
@@ -22,9 +20,8 @@ fn add(stock: &mut Stock, n: i32) -> void:
 
 fn restock(mut shelves: Map[string, Stock], name: string) -> Map[string, Stock]:
 > app/main/restock
->   local $0 shelves: Map[string, Stock] [param read] place
->   local $1 name: string [param read] value
->     uses $1: entry -> %2 lend, %9 lend last
+>   local $0 shelves: Map[string, Stock] [param read]
+>   local $1 name: string [param read]
 >   %0 = Retain %21 Entry local $0 #0 : ()
     add(&mut shelves[name], 1)
 >   %1 = Read borrow [$0] : Map[string, Stock]

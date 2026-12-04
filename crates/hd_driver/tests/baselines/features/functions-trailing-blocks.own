@@ -8,12 +8,9 @@
 fn measure(label: string, body: fn() -> string) -> usize:
     label.len() + body().len()
 > app/main/measure
->   local $0 label: string [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 body: fn() -> string [param read] value
->     uses $1: entry -> %5 lend last
->   local $2 $ref: string [read assigned captured captured-assigned] value
->     uses $2: %7 -> %8 lend last
+>   local $0 label: string [param read]
+>   local $1 body: fn() -> string [param read]
+>   local $2 $ref: string [read assigned captured captured-assigned]
 >   %0 = Read borrow [$0] : string
 >   %1 = Call std/core/bytes_len[] (%0) : usize
 >   %2 = Break L1 %1 : never
@@ -45,12 +42,9 @@ fn measure(label: string, body: fn() -> string) -> usize:
 fn trailing(s: string) -> usize:
     measure("t"):
 > app/main/trailing
->   local $0 s: string [param read] value
->     uses $0: entry -> %6 lend, %8 lend last
->   local $1 label: string [read] value
->     uses $1: %0 -> %1 lend last
->   local $2 $ref: string [read assigned mutated] value
->     uses $2: %14 -> %15 lend last
+>   local $0 s: string [param read]
+>   local $1 label: string [read]
+>   local $2 $ref: string [read assigned mutated]
 >   %0 = Store [$1] "t" : ()
 >   %1 = Read borrow [$1] : string
 >   %2 = Call std/core/bytes_len[] (%1) : usize
@@ -89,8 +83,7 @@ fn trailing(s: string) -> usize:
 fn twice(body: fn() -> usize) -> usize:
     body() + body()
 > app/main/twice
->   local $0 body: fn() -> usize [param read] value
->     uses $0: entry -> %0 lend, %2 lend last
+>   local $0 body: fn() -> usize [param read]
 >   %0 = Read borrow [$0] : fn() -> usize
 >   %1 = CallValue %0 [] : usize
 >   %2 = Read borrow [$0] : fn() -> usize
@@ -107,8 +100,7 @@ fn twice(body: fn() -> usize) -> usize:
 fn no_args(s: string) -> usize:
     twice:
 > app/main/no_args
->   local $0 s: string [param read] value
->     uses $0: entry -> %0 lend, %5 lend, %11 lend, %16 lend last
+>   local $0 s: string [param read]
 >   %0 = Read borrow [$0] : string
 >   %1 = Call std/core/bytes_len[] (%0) : usize
 >   %2 = Break L0 %1 : never

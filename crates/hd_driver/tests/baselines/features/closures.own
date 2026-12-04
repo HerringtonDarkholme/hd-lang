@@ -8,8 +8,7 @@
 fn capture_call(s: string) -> usize:
     f := fn() -> usize: s.len()
 > app/main/capture_call
->   local $0 s: string [param read] value
->     uses $0: entry -> %0 lend, %5 lend, %11 lend, %16 lend last
+>   local $0 s: string [param read]
 >   %23 = Intrinsic ParamOwned [0:i32] : bool
 >   %24 = Drop [$0] : ()
 >   %25 = Block - : ()
@@ -44,8 +43,7 @@ fn capture_call(s: string) -> usize:
 
 fn escape(s: string) -> fn() -> usize:
 > app/main/escape
->   local $0 s: string [param read captured] value
->     uses $0: entry -> %2 lend, %10 consume last
+>   local $0 s: string [param read captured]
 >   %1 = Retain %13 Entry local $0 #0 : ()
     fn() -> usize: s.len()
 >   %0 = Retain %9 Entry captures #0 : ()
@@ -68,10 +66,8 @@ fn escape(s: string) -> fn() -> usize:
 fn call_value(f: fn(string) -> usize, s: string) -> usize:
     f(s)
 > app/main/call_value
->   local $0 f: fn(string) -> usize [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 s: string [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 f: fn(string) -> usize [param read]
+>   local $1 s: string [param read]
 >   %0 = Read borrow [$0] : fn(string) -> usize
 >   %1 = Read borrow [$1] : string
 >   %2 = CallValue %0 [%1] : usize
@@ -90,9 +86,8 @@ fn call_value(f: fn(string) -> usize, s: string) -> usize:
 
 fn shared(s: string) -> string:
 > app/main/shared
->   local $0 s: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 t: string [read assigned captured captured-assigned] place
+>   local $0 s: string [param read]
+>   local $1 t: string [read assigned captured captured-assigned]
 >     frame cell [$1]
 >   %0 = Retain %23 Entry local $0 #0 : ()
     let mut t = s

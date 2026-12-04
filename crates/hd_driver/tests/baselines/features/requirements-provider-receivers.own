@@ -17,10 +17,8 @@ impl Meter for Counters:
     fn record(&mut self, value: i64) -> void:
         self.calls += 1
 > app/main/impl Meter for Counters.record
->   local $0 self: &mut Counters [param read] value
->     uses $0: entry -> %0 lend, %2 lend, %3 lend, %6 lend last
->   local $1 value: i64 [param read] value
->     uses $1: entry -> %4 lend last
+>   local $0 self: &mut Counters [param read]
+>   local $1 value: i64 [param read]
 >   %0 = Read copy [*$0 .calls] : usize
 >   %1 = Prim Add [%0 1:usize] : usize
 >   %2 = Store [*$0 .calls] %1 : ()
@@ -35,15 +33,11 @@ impl Meter for Counters:
 fn count(n: i64) -> void $ Meter:
     for i in 0..n:
 > app/main/count
->   local $0 n: i64 [param read] value
->     uses $0: entry -> %0 consume last
->   local $1 $cur: i64 [assigned] place
->   local $2 $end: i64 [assigned] value
->     uses $2: %5 -> %9 lend
->   local $3 $incl: bool [assigned] value
->     uses $3: none
->   local $4 i: i64 [read assigned] value
->     uses $4: %12 -> %21 lend last
+>   local $0 n: i64 [param read]
+>   local $1 $cur: i64 [assigned]
+>   local $2 $end: i64 [assigned]
+>   local $3 $incl: bool [assigned]
+>   local $4 i: i64 [read assigned]
 >   %0 = Read copy [$0] : i64
 >   %1 = NewStruct [0:i64 %0 0:bool] : Range[i64]
 >   %2 = Read copy [%1 .start] : i64
@@ -81,17 +75,12 @@ fn count(n: i64) -> void $ Meter:
 
 fn count_later!(n: i64, wait: Suspend[void]) -> void $ Meter:
 > app/main/count_later
->   local $0 n: i64 [param read] value
->     uses $0: entry -> %6 consume last
->   local $1 wait: Suspend[()] [param read] value
->     uses $1: entry -> %31 lend
->   local $2 $cur: i64 [assigned] place
->   local $3 $end: i64 [assigned] value
->     uses $3: %11 -> %15 lend
->   local $4 $incl: bool [assigned] value
->     uses $4: none
->   local $5 i: i64 [read assigned] value
->     uses $5: %18 -> %27 lend last
+>   local $0 n: i64 [param read]
+>   local $1 wait: Suspend[()] [param read]
+>   local $2 $cur: i64 [assigned]
+>   local $3 $end: i64 [assigned]
+>   local $4 $incl: bool [assigned]
+>   local $5 i: i64 [read assigned]
 >   %0 = Retain %45 Cold local $1 #0 : ()
 >   %1 = Retain %45 Entry local $1 #0 : ()
     for i in 0..n:
@@ -154,13 +143,10 @@ fn count_later!(n: i64, wait: Suspend[void]) -> void $ Meter:
 pub fn run(n: i64) -> i64:
     counters := box(Counters { calls: 0, total: 0 })
 > app/main/run
->   local $0 n: i64 [param read] value
->     uses $0: entry -> %16 lend last
->   local $1 $ref: Counters [read assigned captured captured-assigned] place
->   local $2 counters: *mut Counters [:= read assigned] value
->     uses $2: %4 -> %5 consume, %21 lend last
->   local $3 $ref: *mut Counters [read assigned captured] value
->     uses $3: %7 -> %8 lend last
+>   local $0 n: i64 [param read]
+>   local $1 $ref: Counters [read assigned captured captured-assigned]
+>   local $2 counters: *mut Counters [:= read assigned]
+>   local $3 $ref: *mut Counters [read assigned captured]
 >   %0 = NewStruct [0:usize 0:i64] : Counters
 >   %1 = Box #1 #1 : ()
 >   %2 = Store [$1] %0 : ()

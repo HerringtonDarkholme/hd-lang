@@ -6,15 +6,11 @@
 fn fill(n: usize) -> List[bool]:
     [for _ in 0..n => true]
 > app/main/fill
->   local $0 n: usize [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 $acc: List[bool] [assigned] value
->     uses $1: %1 -> %21 lend, %31 lend, %39 consume last
->   local $2 $cur: usize [assigned] place
->   local $3 $end: usize [assigned] value
->     uses $3: %7 -> %12 lend, %24 lend
->   local $4 $incl: bool [assigned] value
->     uses $4: none
+>   local $0 n: usize [param read]
+>   local $1 $acc: List[bool] [assigned]
+>   local $2 $cur: usize [assigned]
+>   local $3 $end: usize [assigned]
+>   local $4 $incl: bool [assigned]
 >   %0 = NewList - [] : List[bool]
 >   %1 = Store [$1] %0 : ()
 >   %2 = Read copy [$0] : usize
@@ -61,17 +57,12 @@ fn fill(n: usize) -> List[bool]:
 fn doubled(xs: List[i32]) -> List[i32]:
     [for x in xs => x * 2]
 > app/main/doubled
->   local $0 xs: List[i32] [param read] value
->     uses $0: entry -> %2 lend, %16 lend
->   local $1 $acc: List[i32] [assigned] value
->     uses $1: %1 -> %7 lend, %23 lend, %36 consume last
->   local $3 $len: usize [assigned] value
->     uses $3: %4 -> %5 lend, %9 consume last
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %10 -> %13 lend
->   local $6 x: i32 [read assigned] value
->     uses $6: %26 -> %20 lend last
+>   local $0 xs: List[i32] [param read]
+>   local $1 $acc: List[i32] [assigned]
+>   local $3 $len: usize [assigned]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 x: i32 [read assigned]
 >   %0 = NewList - [] : List[i32]
 >   %1 = Store [$1] %0 : ()
 >   %2 = Read borrow [$0] : List[i32]

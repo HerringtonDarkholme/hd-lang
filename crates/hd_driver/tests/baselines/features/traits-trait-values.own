@@ -14,10 +14,8 @@ impl dyn Greet:
     fn twice(&self) -> usize:
         self.greet().len() * 2
 > app/main/impl dyn Greet.twice
->   local $0 self: &dyn Greet [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 $ref: string [read assigned captured captured-assigned] value
->     uses $1: %4 -> %5 lend last
+>   local $0 self: &dyn Greet [param read]
+>   local $1 $ref: string [read assigned captured captured-assigned]
 >   %0 = Read borrow [*$0] : Greet
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Call app/main/Greet.greet for Greet [] via TraitValue (%0) : string
@@ -40,8 +38,7 @@ impl Greet for User:
     fn greet(&self) -> string:
         "hi " + self.name
 > app/main/impl Greet for User.greet
->   local $0 self: &User [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 self: &User [param read]
 >   %0 = Read borrow [*$0 .name] : string
 >   %1 = Intrinsic StrConcat ["hi " %0] : string
 >   %2 = Block %1 : string
@@ -49,10 +46,8 @@ impl Greet for User:
 
     fn rename(&mut self, n: string) -> void:
 > app/main/impl Greet for User.rename
->   local $0 self: &mut User [param read] value
->     uses $0: entry -> %3 lend last
->   local $1 n: string [param read] value
->     uses $1: entry -> %1 consume last
+>   local $0 self: &mut User [param read]
+>   local $1 n: string [param read]
 >   %0 = Retain %6 Entry local $1 #0 : ()
         self.name = n
 >   %1 = Read move [$1] : string
@@ -66,11 +61,9 @@ impl Greet for User:
 
 fn boxed(u: User) -> *dyn Greet:
 > app/main/boxed
->   local $0 u: User [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 $ref: User [read assigned captured captured-assigned] place
->   local $2 $ref: *User [read assigned captured] value
->     uses $2: %7 -> %8 lend last
+>   local $0 u: User [param read]
+>   local $1 $ref: User [read assigned captured captured-assigned]
+>   local $2 $ref: *User [read assigned captured]
 >   %0 = Retain %15 Entry local $0 #0 : ()
     box(u)
 >   %1 = Read move [$0] : User
@@ -95,10 +88,8 @@ fn boxed(u: User) -> *dyn Greet:
 fn through_mut(g: &mut dyn Greet, n: string) -> usize:
     g.rename(n)
 > app/main/through_mut
->   local $0 g: &mut dyn Greet [param read] value
->     uses $0: entry -> %0 lend, %6 consume last
->   local $1 n: string [param read] value
->     uses $1: entry -> %2 lend last
+>   local $0 g: &mut dyn Greet [param read]
+>   local $1 n: string [param read]
 >   %0 = Read borrow [*$0] : Greet
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Read borrow [$1] : string
@@ -119,13 +110,10 @@ fn through_mut(g: &mut dyn Greet, n: string) -> usize:
 
 fn local_mut(u: User, n: string) -> usize:
 > app/main/local_mut
->   local $0 u: User [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 n: string [param read] value
->     uses $1: entry -> %13 lend last
->   local $2 v: User [read assigned captured captured-assigned] place
->   local $3 $ref: &mut User [read assigned captured] value
->     uses $3: %6 -> %7 lend last
+>   local $0 u: User [param read]
+>   local $1 n: string [param read]
+>   local $2 v: User [read assigned captured captured-assigned]
+>   local $3 $ref: &mut User [read assigned captured]
 >   %0 = Retain %25 Entry local $0 #0 : ()
     let mut v = u
 >   %1 = Read move [$0] : User

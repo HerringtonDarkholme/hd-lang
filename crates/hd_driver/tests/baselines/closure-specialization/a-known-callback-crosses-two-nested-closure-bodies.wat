@@ -141,16 +141,12 @@
     call $rt:retain_known
     block
     ;; 13 |         nested := fn() -> i32: callback() + callback()
-      local.get $env
-      call $rt:retain_known
       i32.const 8
       local.get $env
-      local.set $ctx
-      local.set $nested.0
-      local.get $env
-      call $rt:release_ref
       i32.const 0
       local.set $env
+      local.set $ctx
+      local.set $nested.0
     ;; 14 |         invoke(nested)
       local.get $nested.0
       local.get $ctx
@@ -322,16 +318,12 @@
     call $rt:retain_known
     block
     ;; 13 |         nested := fn() -> i32: callback() + callback()
-      local.get $env
-      call $rt:retain_known
       i32.const 8
       local.get $env
-      local.set $ctx
-      local.set $nested.0
-      local.get $env
-      call $rt:release_ref
       i32.const 0
       local.set $env
+      local.set $ctx
+      local.set $nested.0
     ;; 14 |         invoke(nested)
       local.get $nested.0
       local.get $ctx
@@ -364,8 +356,8 @@
 == @build: release
 (module
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -383,31 +375,6 @@
       if
         local.get $env
         call $rt:retain_known
-      end
-    end
-    ;; 13 |         nested := fn() -> i32: callback() + callback()
-    local.get $env
-    if
-      local.get $env
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $env
-        call $rt:retain_known
-      end
-    end
-    local.get $env
-    if
-      local.get $env
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $env
-        call $rt:release_ref
       end
     end
     ;; 14 |         invoke(nested)
@@ -568,31 +535,6 @@
         call $rt:retain_known
       end
     end
-    ;; 13 |         nested := fn() -> i32: callback() + callback()
-    local.get $env
-    if
-      local.get $env
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $env
-        call $rt:retain_known
-      end
-    end
-    local.get $env
-    if
-      local.get $env
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $env
-        call $rt:release_ref
-      end
-    end
     ;; 14 |         invoke(nested)
     i32.const 8
     i32.const -2147483647
@@ -629,8 +571,8 @@
 (module
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -648,39 +590,6 @@
       if
         local.get $env
         call $rt:retain_known
-      else
-        call $skipped_test
-      end
-    else
-      call $skipped_test
-    end
-    ;; 13 |         nested := fn() -> i32: callback() + callback()
-    local.get $env
-    if
-      local.get $env
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $env
-        call $rt:retain_known
-      else
-        call $skipped_test
-      end
-    else
-      call $skipped_test
-    end
-    local.get $env
-    if
-      local.get $env
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $env
-        call $rt:release_ref
       else
         call $skipped_test
       end
@@ -855,39 +764,6 @@
       if
         local.get $env
         call $rt:retain_known
-      else
-        call $skipped_test
-      end
-    else
-      call $skipped_test
-    end
-    ;; 13 |         nested := fn() -> i32: callback() + callback()
-    local.get $env
-    if
-      local.get $env
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $env
-        call $rt:retain_known
-      else
-        call $skipped_test
-      end
-    else
-      call $skipped_test
-    end
-    local.get $env
-    if
-      local.get $env
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $env
-        call $rt:release_ref
       else
         call $skipped_test
       end

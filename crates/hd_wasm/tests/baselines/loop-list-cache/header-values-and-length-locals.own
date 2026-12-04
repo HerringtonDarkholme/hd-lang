@@ -12,28 +12,19 @@
 fn twice(xs: &mut List[i64]) -> i64:
     let s: i64 = 0
 > app/main/twice
->   local $0 xs: &mut List[i64] [param read] value
->     uses $0: entry -> %2 lend, %7 lend, %24 lend, %33 lend last
->   local $1 s: i64 [read assigned mutated] place
->   local $2 i: usize [read assigned mutated] place
->   local $3 $cur: usize [assigned] place
->   local $4 $end: usize [assigned] value
->     uses $4: %30 -> %37 lend
->   local $5 $incl: bool [assigned] value
->     uses $5: none
->   local $6 k: usize [read assigned] value
->     uses $6: %40 -> %44 consume last
->   local $7 $cur: usize [assigned] place
->   local $8 $end: usize [assigned] value
->     uses $8: %49 -> %53 lend
->   local $9 $incl: bool [assigned] value
->     uses $9: none
->   local $10 m: usize [read assigned] value
->     uses $10: %56 -> %61 lend last
->   local $11 $len: usize [read assigned] value
->     uses $11: entry -> %8 lend
->   local $12 $len: usize [read assigned] value
->     uses $12: none
+>   local $0 xs: &mut List[i64] [param read]
+>   local $1 s: i64 [read assigned mutated]
+>   local $2 i: usize [read assigned mutated]
+>   local $3 $cur: usize [assigned]
+>   local $4 $end: usize [assigned]
+>   local $5 $incl: bool [assigned]
+>   local $6 k: usize [read assigned]
+>   local $7 $cur: usize [assigned]
+>   local $8 $end: usize [assigned]
+>   local $9 $incl: bool [assigned]
+>   local $10 m: usize [read assigned]
+>   local $11 $len: usize [read assigned]
+>   local $12 $len: usize [read assigned]
 >   %0 = Store [$1] 0:i64 : ()
 >   %78 = Block %77 : i64
     let i: usize = 0
@@ -129,10 +120,8 @@ fn twice(xs: &mut List[i64]) -> i64:
 fn size(xs: &List[usize], k: usize) -> usize:
     if k == 0:
 > app/main/size
->   local $0 xs: &List[usize] [param read] value
->     uses $0: entry -> %2 lend last, %7 lend last
->   local $1 k: usize [param read] value
->     uses $1: entry -> %0 lend, %8 lend last
+>   local $0 xs: &List[usize] [param read]
+>   local $1 k: usize [param read]
 >   %0 = Read copy [$1] : usize
 >   %1 = Prim Eq [%0 0:usize] : bool
 >   %6 = If %1 [%5 -] : ()
@@ -152,17 +141,13 @@ fn size(xs: &List[usize], k: usize) -> usize:
 fn addressed(n: usize) -> usize:
     let xs: List[usize] = [1, 2, 3]
 > app/main/addressed
->   local $0 n: usize [param read] value
->     uses $0: entry -> %4 lend, %8 consume last
->   local $1 xs: List[usize] [read assigned captured] place
->   local $2 s: usize [read assigned mutated] place
->   local $3 $cur: usize [assigned] place
->   local $4 $end: usize [assigned] value
->     uses $4: %13 -> %17 lend
->   local $5 $incl: bool [assigned] value
->     uses $5: none
->   local $6 i: usize [read assigned] value
->     uses $6: %20 -> %25 lend last
+>   local $0 n: usize [param read]
+>   local $1 xs: List[usize] [read assigned captured]
+>   local $2 s: usize [read assigned mutated]
+>   local $3 $cur: usize [assigned]
+>   local $4 $end: usize [assigned]
+>   local $5 $incl: bool [assigned]
+>   local $6 i: usize [read assigned]
 >   %0 = NewList - [1:usize 2:usize 3:usize] : List[usize]
 >   %1 = Box #1 #0 : ()
 >   %2 = Store [$1] %0 : ()
@@ -212,16 +197,12 @@ fn addressed(n: usize) -> usize:
 fn by_value(xs: List[i64]) -> i64:
     let s: i64 = 0
 > app/main/by_value
->   local $0 xs: List[i64] [param read] value
->     uses $0: entry -> %1 lend, %5 lend last
->   local $1 s: i64 [read assigned mutated] place
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %3 -> %9 lend
->   local $6 v: i64 [read assigned] value
->     uses $6: %21 -> %17 lend last
->   local $7 $len: usize [read assigned] value
->     uses $7: none
+>   local $0 xs: List[i64] [param read]
+>   local $1 s: i64 [read assigned mutated]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 v: i64 [read assigned]
+>   local $7 $len: usize [read assigned]
 >   %0 = Store [$1] 0:i64 : ()
 >   %32 = Intrinsic ParamOwned [0:i32] : bool
 >   %33 = Drop [$0] : ()
@@ -268,13 +249,10 @@ fn by_value(xs: List[i64]) -> i64:
 fn bump(xs: &mut List[i64]) -> void:
     for x in &mut xs:
 > app/main/bump
->   local $0 xs: &mut List[i64] [param read] value
->     uses $0: entry -> %0 lend, %12 lend
->   local $1 $len: usize [assigned] value
->     uses $1: %2 -> %6 lend
->   local $2 $pos: usize [assigned] place
->   local $3 x: &mut i64 [read assigned] value
->     uses $3: %20 -> %15 lend, %17 lend last
+>   local $0 xs: &mut List[i64] [param read]
+>   local $1 $len: usize [assigned]
+>   local $2 $pos: usize [assigned]
+>   local $3 x: &mut i64 [read assigned]
 >   %0 = Read borrow [*$0] : List[i64]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = Store [$1] %1 : ()
@@ -314,15 +292,11 @@ fn bump(xs: &mut List[i64]) -> void:
 fn names(xs: &mut List[string]) -> void:
     for i in 0..xs.len():
 > app/main/names
->   local $0 xs: &mut List[string] [param read] value
->     uses $0: entry -> %0 lend, %19 lend
->   local $1 $cur: usize [assigned] place
->   local $2 $end: usize [assigned] value
->     uses $2: %6 -> %11 lend
->   local $3 $incl: bool [assigned] value
->     uses $3: none
->   local $4 i: usize [read assigned] value
->     uses $4: %14 -> %18 lend last
+>   local $0 xs: &mut List[string] [param read]
+>   local $1 $cur: usize [assigned]
+>   local $2 $end: usize [assigned]
+>   local $3 $incl: bool [assigned]
+>   local $4 i: usize [read assigned]
 >   %0 = Read borrow [*$0] : List[string]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = NewStruct [0:usize %1 0:bool] : Range[usize]
@@ -361,16 +335,12 @@ struct Holder:
 fn field(h: &Holder) -> i32:
     let s: i32 = 0
 > app/main/field
->   local $0 h: &Holder [param read] value
->     uses $0: entry -> %1 lend, %20 lend
->   local $1 s: i32 [read assigned mutated] place
->   local $2 $cur: usize [assigned] place
->   local $3 $end: usize [assigned] value
->     uses $3: %7 -> %11 lend
->   local $4 $incl: bool [assigned] value
->     uses $4: none
->   local $5 i: usize [read assigned] value
->     uses $5: %14 -> %19 lend last
+>   local $0 h: &Holder [param read]
+>   local $1 s: i32 [read assigned mutated]
+>   local $2 $cur: usize [assigned]
+>   local $3 $end: usize [assigned]
+>   local $4 $incl: bool [assigned]
+>   local $5 i: usize [read assigned]
 >   %0 = Store [$1] 0:i32 : ()
 >   %30 = Block %29 : i32
     for i in 0..h.xs.len():
@@ -411,9 +381,9 @@ fn field(h: &Holder) -> i32:
 pub fn main() -> void $ Console:
     let mut xs: List[i64] = [1, 2, 3]
 > app/main/main
->   local $0 xs: List[i64] [read assigned captured captured-assigned] place
->   local $1 ns: List[string] [read assigned captured captured-assigned] place
->   local $2 h: Holder [:= read assigned captured] place
+>   local $0 xs: List[i64] [read assigned captured captured-assigned]
+>   local $1 ns: List[string] [read assigned captured captured-assigned]
+>   local $2 h: Holder [:= read assigned captured]
 >   %0 = NewList - [1:i64 2:i64 3:i64] : List[i64]
 >   %1 = Box #0 #0 : ()
 >   %2 = Store [$0] %0 : ()

@@ -12,8 +12,7 @@ struct Cell:
 
 fn run!(f: fn!() -> void) -> void:
 > app/main/run
->   local $0 f: fn!() -> () [param read] value
->     uses $0: entry -> %3 lend last
+>   local $0 f: fn!() -> () [param read]
 >   %0 = Retain %12 Cold local $0 #0 : ()
 >   %1 = Retain %12 Entry local $0 #0 : ()
     f!()
@@ -40,8 +39,7 @@ fn run!(f: fn!() -> void) -> void:
 fn run_plain(f: fn() -> void) -> void:
     f()
 > app/main/run_plain
->   local $0 f: fn() -> () [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 f: fn() -> () [param read]
 >   %0 = Read borrow [$0] : fn() -> ()
 >   %1 = CallValue %0 [] : ()
 >   %2 = Intrinsic ParamOwned [0:i32] : bool
@@ -54,12 +52,10 @@ fn run_plain(f: fn() -> void) -> void:
 pub fn main!() -> void $ Console:
     p := box(Cell { value: "a", other: "o" })
 > app/main/main
->   local $0 $ref: Cell [read assigned captured captured-assigned] place
->   local $1 p: *mut Cell [:= read assigned captured] value
->     uses $1: %12 -> %13 lend, %19 lend, %27 consume, %35 lend, %43 consume, %55 lend last
->   local $2 r: &string [:= read assigned] value
->     uses $2: %17 -> %47 lend last
->   local $3 $temporary_owner: i64 [read assigned captured captured-assigned] place
+>   local $0 $ref: Cell [read assigned captured captured-assigned]
+>   local $1 p: *mut Cell [:= read assigned captured]
+>   local $2 r: &string [:= read assigned]
+>   local $3 $temporary_owner: i64 [read assigned captured captured-assigned]
 >   %0 = Retain %70 Cold row #0 : ()
 >   %1 = Retain %70 Materialize row #0 : ()
 >   %2 = Release %70 FrameDrop row #2 : ()
@@ -171,8 +167,7 @@ struct Cell:
 
 fn run!(f: fn!() -> void) -> void:
 > app/main/run
->   local $0 f: fn!() -> () [param read] value
->     uses $0: entry -> %3 lend last
+>   local $0 f: fn!() -> () [param read]
 >   %0 = Retain %12 Cold local $0 #0 : ()
 >   %1 = Retain %12 Entry local $0 #0 : ()
     f!()
@@ -200,8 +195,7 @@ fn run!(f: fn!() -> void) -> void:
 fn run_plain(f: fn() -> void) -> void:
     f()
 > app/main/run_plain
->   local $0 f: fn() -> () [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 f: fn() -> () [param read]
 >   %0 = Read borrow [$0] : fn() -> ()
 >   %1 = CallValue %0 [] : ()
 >   %2 = Intrinsic ParamOwned [0:i32] : bool
@@ -215,14 +209,11 @@ fn run_plain(f: fn() -> void) -> void:
 pub fn main!() -> void $ Console:
     p := box(Cell { value: "a", other: "o" })
 > app/main/main
->   local $0 $ref: Cell [read assigned mutated] place
->   local $1 p: *mut Cell [:= read assigned captured] value
->     uses $1: %12 -> %13 lend, %20 consume, %39 lend, %47 consume, %59 lend last
->   local $2 r: &string [:= read assigned] value
->     uses $2: %17 -> %51 lend last
->   local $4 p: *mut Cell [read assigned] value
->     uses $4: %21 -> %22 lend, %25 lend last
->   local $6 $temporary_owner: i64 [read assigned captured captured-assigned] place
+>   local $0 $ref: Cell [read assigned mutated]
+>   local $1 p: *mut Cell [:= read assigned captured]
+>   local $2 r: &string [:= read assigned]
+>   local $4 p: *mut Cell [read assigned]
+>   local $6 $temporary_owner: i64 [read assigned captured captured-assigned]
 >   %0 = Retain %74 Cold row #0 : ()
 >   %1 = Retain %74 Materialize row #0 : ()
 >   %2 = Release %74 FrameDrop row #2 : ()

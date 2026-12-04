@@ -25,8 +25,7 @@ impl Drop for Resource:
     fn drop(&mut self) -> void:
         *self.seen += 1
 > std/rt_tests.stage_case/impl Drop for Resource.drop
->   local $0 self: &mut Resource [param read] value
->     uses $0: entry -> %0 lend, %2 lend last
+>   local $0 self: &mut Resource [param read]
 >   %0 = Read copy [*$0 .seen *] : i32
 >   %1 = Prim Add [%0 1:i32] : i32
 >   %2 = Store [*$0 .seen *] %1 : ()
@@ -35,7 +34,7 @@ impl Drop for Resource:
 fn size(value: Resource) -> usize:
     value.owned.len()
 > std/rt_tests.stage_case/size
->   local $0 value: Resource [param read captured] place
+>   local $0 value: Resource [param read captured]
 >   %0 = Box #0 #0 : ()
 >   %1 = Ref local frame [$0 .owned] : &UniqList[usize]
 >   %2 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].len[usize] (%1) : usize
@@ -49,8 +48,7 @@ fn size(value: Resource) -> usize:
 fn ignore(value: Resource) -> usize:
     0
 > std/rt_tests.stage_case/ignore
->   local $0 value: Resource [param] value
->     uses $0: none
+>   local $0 value: Resource [param]
 >   %0 = Intrinsic ParamOwned [0:i32] : bool
 >   %1 = Drop [$0] : ()
 >   %2 = Block - : ()
@@ -61,8 +59,7 @@ fn ignore(value: Resource) -> usize:
 fn boxed_size(value: *Resource) -> usize:
     value.owned.len()
 > std/rt_tests.stage_case/boxed_size
->   local $0 value: *Resource [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 value: *Resource [param read]
 >   %0 = Ref local [*$0 .owned] : &UniqList[usize]
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].len[usize] (%0) : usize
@@ -79,10 +76,8 @@ fn boxed_size(value: *Resource) -> usize:
 fn read_boxed(callback: fn(*Resource) -> usize, value: *Resource) -> usize:
     callback(value)
 > std/rt_tests.stage_case/read_boxed
->   local $0 callback: fn(*Resource) -> usize [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 value: *Resource [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 callback: fn(*Resource) -> usize [param read]
+>   local $1 value: *Resource [param read]
 >   %0 = Read borrow [$0] : fn(*Resource) -> usize
 >   %1 = Read borrow [$1] : *Resource
 >   %2 = CallValue %0 [%1] : usize
@@ -107,13 +102,10 @@ impl !Copy for Conditional
 fn conditional_size(value: Conditional) -> usize:
     match value:
 > std/rt_tests.stage_case/conditional_size
->   local $0 value: Conditional [param read] value
->     uses $0: entry -> %2 lend last
->   local $1 resource: Resource [read assigned] value
->     uses $1: %25 -> %9 consume last
->   local $2 value: Resource [read captured] place
->   local $3 $temporary_owner: bool [read assigned] value
->     uses $3: %1 -> %31 lend last
+>   local $0 value: Conditional [param read]
+>   local $1 resource: Resource [read assigned]
+>   local $2 value: Resource [read captured]
+>   local $3 $temporary_owner: bool [read assigned]
 >   %0 = Intrinsic ParamOwned [0:i32] : bool
 >   %1 = Store [$3] %0 : ()
 >   %2 = Read move [$0] : Conditional
@@ -156,12 +148,9 @@ fn conditional_size(value: Conditional) -> usize:
 fn read_conditional(callback: fn(Conditional) -> usize, value: Conditional) -> usize:
     callback(value)
 > std/rt_tests.stage_case/read_conditional
->   local $0 callback: fn(Conditional) -> usize [param read] value
->     uses $0: entry -> %2 lend last
->   local $1 value: Conditional [param read] value
->     uses $1: entry -> %3 consume last
->   local $2 $temporary_owner: bool [read assigned] value
->     uses $2: %1 -> %9 lend last
+>   local $0 callback: fn(Conditional) -> usize [param read]
+>   local $1 value: Conditional [param read]
+>   local $2 $temporary_owner: bool [read assigned]
 >   %0 = Intrinsic ParamOwned [1:i32] : bool
 >   %1 = Store [$2] %0 : ()
 >   %2 = Read borrow [$0] : fn(Conditional) -> usize
@@ -187,12 +176,9 @@ fn read_conditional(callback: fn(Conditional) -> usize, value: Conditional) -> u
 fn read(callback: fn(Resource) -> usize, value: Resource) -> usize:
     callback(value)
 > std/rt_tests.stage_case/read
->   local $0 callback: fn(Resource) -> usize [param read] value
->     uses $0: entry -> %2 lend last
->   local $1 value: Resource [param read] value
->     uses $1: entry -> %3 consume last
->   local $2 $temporary_owner: bool [read assigned] value
->     uses $2: %1 -> %9 lend last
+>   local $0 callback: fn(Resource) -> usize [param read]
+>   local $1 value: Resource [param read]
+>   local $2 $temporary_owner: bool [read assigned]
 >   %0 = Intrinsic ParamOwned [1:i32] : bool
 >   %1 = Store [$2] %0 : ()
 >   %2 = Read borrow [$0] : fn(Resource) -> usize
@@ -218,12 +204,9 @@ fn read(callback: fn(Resource) -> usize, value: Resource) -> usize:
 fn identity(callback: fn(Resource) -> Resource, value: Resource) -> Resource:
     callback(value)
 > std/rt_tests.stage_case/identity
->   local $0 callback: fn(Resource) -> Resource [param read] value
->     uses $0: entry -> %2 lend last
->   local $1 value: Resource [param read] value
->     uses $1: entry -> %3 consume last
->   local $2 $temporary_owner: bool [read assigned] value
->     uses $2: %1 -> %9 lend last
+>   local $0 callback: fn(Resource) -> Resource [param read]
+>   local $1 value: Resource [param read]
+>   local $2 $temporary_owner: bool [read assigned]
 >   %0 = Intrinsic ParamOwned [1:i32] : bool
 >   %1 = Store [$2] %0 : ()
 >   %2 = Read borrow [$0] : fn(Resource) -> Resource
@@ -248,10 +231,8 @@ fn identity(callback: fn(Resource) -> Resource, value: Resource) -> Resource:
 fn keep(value: Resource) -> Resource:
     value
 > std/rt_tests.stage_case/keep
->   local $0 value: Resource [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 $temporary_owner: bool [read assigned] value
->     uses $1: %1 -> %5 lend last
+>   local $0 value: Resource [param read]
+>   local $1 $temporary_owner: bool [read assigned]
 >   %0 = Intrinsic ParamOwned [0:i32] : bool
 >   %1 = Store [$1] %0 : ()
 >   %2 = Read move [$0] : Resource
@@ -267,72 +248,41 @@ fn keep(value: Resource) -> Resource:
 fn plain_controls() -> void:
     seen := box(+0)
 > std/rt_tests.stage_case/plain_controls
->   local $0 $ref: i32 [read assigned captured captured-assigned] place
->   local $1 seen: *mut i32 [:= read assigned] value
->     uses $1: %3 -> %5 consume, %17 lend, %42 consume, %54 lend, %67 consume, %77 lend, %97 lend, %110 consume, %122 lend, %135 consume, %148 lend, %167 lend, %179 consume, %202 lend, %224 lend last
->   local $2 value: Resource [param read captured] place
->   local $3 inspect: closure fn(Resource) -> usize [:= read assigned] value
->     uses $3: %38 -> %39 consume last
->   local $4 returned: Resource [:= read assigned captured] place
->   local $5 $ref: Resource [read assigned captured captured-assigned] place
->   local $6 owner: *mut Resource [:= read assigned] value
->     uses $6: %189 -> %190 consume, %194 consume last
->   local $7 alias: *mut Resource [:= read assigned] value
->     uses $7: %192 -> %214 lend last
->   local $8 actual: i32 [read] value
->     uses $8: %225 -> %228 lend last
->   local $9 expected: i32 [read] value
->     uses $9: %226 -> %229 lend last
->   local $10 reason: string [read] value
->     uses $10: %227 -> %230 consume last
->   local $14 actual: i32 [read] value
->     uses $14: %203 -> %206 lend last
->   local $15 expected: i32 [read] value
->     uses $15: %204 -> %207 lend last
->   local $16 reason: string [read] value
->     uses $16: %205 -> %208 consume last
->   local $20 actual: i32 [read] value
->     uses $20: %168 -> %171 lend last
->   local $21 expected: i32 [read] value
->     uses $21: %169 -> %172 lend last
->   local $22 reason: string [read] value
->     uses $22: %170 -> %173 consume last
->   local $26 actual: i32 [read] value
->     uses $26: %149 -> %152 lend last
->   local $27 expected: i32 [read] value
->     uses $27: %150 -> %153 lend last
->   local $28 reason: string [read] value
->     uses $28: %151 -> %154 consume last
->   local $32 actual: i32 [read] value
->     uses $32: %123 -> %126 lend last
->   local $33 expected: i32 [read] value
->     uses $33: %124 -> %127 lend last
->   local $34 reason: string [read] value
->     uses $34: %125 -> %128 consume last
->   local $38 actual: i32 [read] value
->     uses $38: %98 -> %101 lend last
->   local $39 expected: i32 [read] value
->     uses $39: %99 -> %102 lend last
->   local $40 reason: string [read] value
->     uses $40: %100 -> %103 consume last
->   local $44 actual: i32 [read] value
->     uses $44: %78 -> %81 lend last
->   local $45 expected: i32 [read] value
->     uses $45: %79 -> %82 lend last
->   local $46 reason: string [read] value
->     uses $46: %80 -> %83 consume last
->   local $47 actual: i32 [read] value
->     uses $47: %55 -> %58 lend last
->   local $48 expected: i32 [read] value
->     uses $48: %56 -> %59 lend last
->   local $49 reason: string [read] value
->     uses $49: %57 -> %60 consume last
->   local $53 actual: i32 [read] value
->     uses $53: %18 -> %21 lend last
->   local $54 expected: i32 [read] value
->     uses $54: %19 -> %22 lend last
->   local $55 reason: string [read] value
->     uses $55: %20 -> %23 consume last
+>   local $0 $ref: i32 [read assigned captured captured-assigned]
+>   local $1 seen: *mut i32 [:= read assigned]
+>   local $2 value: Resource [param read captured]
+>   local $3 inspect: closure fn(Resource) -> usize [:= read assigned]
+>   local $4 returned: Resource [:= read assigned captured]
+>   local $5 $ref: Resource [read assigned captured captured-assigned]
+>   local $6 owner: *mut Resource [:= read assigned]
+>   local $7 alias: *mut Resource [:= read assigned]
+>   local $8 actual: i32 [read]
+>   local $9 expected: i32 [read]
+>   local $10 reason: string [read]
+>   local $14 actual: i32 [read]
+>   local $15 expected: i32 [read]
+>   local $16 reason: string [read]
+>   local $20 actual: i32 [read]
+>   local $21 expected: i32 [read]
+>   local $22 reason: string [read]
+>   local $26 actual: i32 [read]
+>   local $27 expected: i32 [read]
+>   local $28 reason: string [read]
+>   local $32 actual: i32 [read]
+>   local $33 expected: i32 [read]
+>   local $34 reason: string [read]
+>   local $38 actual: i32 [read]
+>   local $39 expected: i32 [read]
+>   local $40 reason: string [read]
+>   local $44 actual: i32 [read]
+>   local $45 expected: i32 [read]
+>   local $46 reason: string [read]
+>   local $47 actual: i32 [read]
+>   local $48 expected: i32 [read]
+>   local $49 reason: string [read]
+>   local $53 actual: i32 [read]
+>   local $54 expected: i32 [read]
+>   local $55 reason: string [read]
 >   %0 = Box #0 #1 : ()
 >   %1 = Store [$0] 0:i32 : ()
 >   %2 = Ref take mut [$0] : *mut i32
@@ -626,8 +576,7 @@ impl Drop for EmptyResource:
 fn empty_size(value: EmptyResource) -> usize:
     0
 > std/rt_tests.stage_case/empty_size
->   local $0 value: EmptyResource [param] value
->     uses $0: none
+>   local $0 value: EmptyResource [param]
 >   %0 = Intrinsic ParamOwned [0:i32] : bool
 >   %1 = Drop [$0] : ()
 >   %2 = Block - : ()
@@ -639,12 +588,9 @@ fn empty_size(value: EmptyResource) -> usize:
 fn read_empty(callback: fn(EmptyResource) -> usize, value: EmptyResource) -> usize:
     callback(value)
 > std/rt_tests.stage_case/read_empty
->   local $0 callback: fn(EmptyResource) -> usize [param read] value
->     uses $0: entry -> %2 lend last
->   local $1 value: EmptyResource [param read] value
->     uses $1: entry -> %3 consume last
->   local $2 $temporary_owner: bool [read assigned] value
->     uses $2: %1 -> %7 lend last
+>   local $0 callback: fn(EmptyResource) -> usize [param read]
+>   local $1 value: EmptyResource [param read]
+>   local $2 $temporary_owner: bool [read assigned]
 >   %0 = Intrinsic ParamOwned [1:i32] : bool
 >   %1 = Store [$2] %0 : ()
 >   %2 = Read borrow [$0] : fn(EmptyResource) -> usize
@@ -666,10 +612,8 @@ fn read_empty(callback: fn(EmptyResource) -> usize, value: EmptyResource) -> usi
 
 @inline(.Never)
 > std/rt_tests.stage_case/read_spread
->   local $0 callback: Fn[Args, usize, $()] [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 value: Args [param read] value
->     uses $1: entry -> %2 consume last
+>   local $0 callback: Fn[Args, usize, $()] [param read]
+>   local $1 value: Args [param read]
 >   %0 = Retain %13 Entry local $1 #0 : ()
 fn read_spread[Args < ?Copy & Tuple](callback: Fn[Args, usize, $()], value: Args) -> usize:
     callback(value...)
@@ -697,13 +641,10 @@ fn mixed_size(
 ) -> usize:
     value.owned.len() + label.len()
 > std/rt_tests.stage_case/mixed_size
->   local $0 first: EmptyResource [param] value
->     uses $0: none
->   local $1 value: Resource [param read captured] place
->   local $3 label: string [param read] value
->     uses $3: entry -> %5 lend last
->   local $4 last: EmptyResource [param] value
->     uses $4: none
+>   local $0 first: EmptyResource [param]
+>   local $1 value: Resource [param read captured]
+>   local $3 label: string [param read]
+>   local $4 last: EmptyResource [param]
 >   %0 = Box #1 #0 : ()
 >   %1 = Ref local frame [$1 .owned] : &UniqList[usize]
 >   %2 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].len[usize] (%1) : usize
@@ -738,53 +679,31 @@ fn mixed_size(
 fn empty_controls() -> void:
     assert_equal(read_empty(empty_size, EmptyResource {}), 0)
 > std/rt_tests.stage_case/empty_controls
->   local $0 value: EmptyResource [param] value
->     uses $0: none
->   local $1 inspect: closure fn(EmptyResource) -> usize [:= read assigned] value
->     uses $1: %33 -> %34 consume last
->   local $2 $ref: i32 [read assigned captured captured-assigned] place
->   local $3 seen: *mut i32 [:= read assigned] value
->     uses $3: %58 -> %113 consume, %140 lend last
->   local $4 $ref: List[string] [read assigned captured captured-assigned] place
->   local $5 label: string [:= read assigned] value
->     uses $5: %68 -> %119 consume, %155 consume last
->   local $6 owned: UniqList[usize] [read assigned captured captured-assigned] place
->   local $8 expected: string [read] value
->     uses $8: %153 -> %157 consume last
->   local $9 reason: string [read] value
->     uses $9: %154 -> %159 consume last
->   local $10 actual: i32 [read] value
->     uses $10: %141 -> %144 lend last
->   local $11 expected: i32 [read] value
->     uses $11: %142 -> %145 lend last
->   local $12 reason: string [read] value
->     uses $12: %143 -> %146 consume last
->   local $13 actual: usize [read] value
->     uses $13: %129 -> %132 lend last
->   local $14 expected: usize [read] value
->     uses $14: %130 -> %133 lend last
->   local $15 reason: string [read] value
->     uses $15: %131 -> %134 consume last
->   local $19 self: &mut UniqList[usize] [read] value
->     uses $19: %77 -> %79 consume, %83 lend, %90 lend, %96 lend, %106 lend last
->   local $20 value: usize [read] value
->     uses $20: %78 -> %102 consume last
->   local $21 size: usize [:= read assigned] value
->     uses $21: %82 -> %88 lend, %91 lend, %98 lend, %104 lend last
->   local $22 actual: usize [read] value
->     uses $22: %44 -> %47 lend last
->   local $23 expected: usize [read] value
->     uses $23: %45 -> %48 lend last
->   local $24 reason: string [read] value
->     uses $24: %46 -> %49 consume last
->   local $28 actual: usize [read] value
->     uses $28: %8 -> %11 lend last
->   local $29 expected: usize [read] value
->     uses $29: %9 -> %12 lend last
->   local $30 reason: string [read] value
->     uses $30: %10 -> %13 consume last
->   local $34 $temporary_owner: bool [read assigned] value
->     uses $34: %20 -> %22 lend, %27 lend last
+>   local $0 value: EmptyResource [param]
+>   local $1 inspect: closure fn(EmptyResource) -> usize [:= read assigned]
+>   local $2 $ref: i32 [read assigned captured captured-assigned]
+>   local $3 seen: *mut i32 [:= read assigned]
+>   local $4 $ref: List[string] [read assigned captured captured-assigned]
+>   local $5 label: string [:= read assigned]
+>   local $6 owned: UniqList[usize] [read assigned captured captured-assigned]
+>   local $8 expected: string [read]
+>   local $9 reason: string [read]
+>   local $10 actual: i32 [read]
+>   local $11 expected: i32 [read]
+>   local $12 reason: string [read]
+>   local $13 actual: usize [read]
+>   local $14 expected: usize [read]
+>   local $15 reason: string [read]
+>   local $19 self: &mut UniqList[usize] [read]
+>   local $20 value: usize [read]
+>   local $21 size: usize [:= read assigned]
+>   local $22 actual: usize [read]
+>   local $23 expected: usize [read]
+>   local $24 reason: string [read]
+>   local $28 actual: usize [read]
+>   local $29 expected: usize [read]
+>   local $30 reason: string [read]
+>   local $34 $temporary_owner: bool [read assigned]
 >   %0 = ItemRef #0 [..] : fn(EmptyResource) -> usize
 >   %1 = NewStruct [] : EmptyResource
 >   %2 = Call std/rt_tests.stage_case/read_empty[] (%0, %1) : usize
@@ -978,9 +897,8 @@ fn empty_controls() -> void:
 fn delayed_size!(value: Resource) -> usize $ Clock:
     cold_starts += 1
 > std/rt_tests.stage_case/delayed_size
->   local $0 value: Resource [param read captured] place
->   local $1 count: i64 [read] value
->     uses $1: %8 -> %9 lend last
+>   local $0 value: Resource [param read captured]
+>   local $1 count: i64 [read]
 >   %0 = Retain %21 Cold row #0 : ()
 >   %1 = Retain %21 Materialize row #0 : ()
 >   %2 = Release %21 FrameDrop row #2 : ()
@@ -1017,21 +935,15 @@ fn delayed_size!(value: Resource) -> usize $ Clock:
 
 @inline(.Never)
 > std/rt_tests.stage_case/prepared_native
->   local $0 literal: bool [param read] value
->     uses $0: entry -> %3 lend last
->   local $1 seen: *mut i32 [param read] value
->     uses $1: entry -> %77 consume last
->   local $2 constructor: fn!(Resource) -> usize [read assigned mutated] place
->   local $3 value: Resource [param read captured] place
->   local $4 owned: UniqList[usize] [read assigned captured captured-assigned] place
->   local $5 self: &mut UniqList[usize] [read] value
->     uses $5: %41 -> %43 consume, %47 lend, %54 lend, %60 lend, %70 lend last
->   local $6 value: usize [read] value
->     uses $6: %42 -> %66 consume last
->   local $7 size: usize [:= read assigned] value
->     uses $7: %46 -> %52 lend, %55 lend, %62 lend, %68 lend last
->   local $8 count: i64 [read] value
->     uses $8: %14 -> %15 lend last
+>   local $0 literal: bool [param read]
+>   local $1 seen: *mut i32 [param read]
+>   local $2 constructor: fn!(Resource) -> usize [read assigned mutated]
+>   local $3 value: Resource [param read captured]
+>   local $4 owned: UniqList[usize] [read assigned captured captured-assigned]
+>   local $5 self: &mut UniqList[usize] [read]
+>   local $6 value: usize [read]
+>   local $7 size: usize [:= read assigned]
+>   local $8 count: i64 [read]
 >   %0 = Retain %90 Entry local $1 #0 : ()
 fn prepared_native(literal: bool, seen: *mut i32) -> Suspend[usize] $ Clock:
     let constructor = delayed_size
@@ -1148,66 +1060,37 @@ fn prepared_native(literal: bool, seen: *mut i32) -> Suspend[usize] $ Clock:
 pub fn main!() -> void $ Clock:
     plain_controls()
 > std/rt_tests.stage_case/main
->   local $0 $ref: i32 [read assigned captured captured-assigned] place
->   local $1 seen: *mut i32 [:= read assigned] value
->     uses $1: %11 -> %29 lend, %34 consume, %38 lend, %81 lend, %103 consume, %107 lend, %147 lend last
->   local $2 $coll: List[bool] [assigned] value
->     uses $2: %14 -> %15 lend, %25 lend
->   local $3 $len: usize [assigned] value
->     uses $3: %17 -> %18 consume last
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %19 -> %22 lend
->   local $6 literal: bool [read assigned] value
->     uses $6: %136 -> %33 lend, %102 lend last
->   local $7 before: i32 [:= read assigned] value
->     uses $7: %30 -> %39 consume, %82 lend, %108 lend last
->   local $8 started: usize [:= read assigned] value
->     uses $8: %32 -> %52 consume, %96 lend, %122 lend last
->   local $9 pending: Suspend[usize] [:= read assigned] value
->     uses $9: %37 -> %64 lend last
->   local $10 actual: i32 [read] value
->     uses $10: %148 -> %151 lend last
->   local $11 expected: i32 [read] value
->     uses $11: %149 -> %152 lend last
->   local $12 reason: string [read] value
->     uses $12: %150 -> %153 consume last
->   local $13 actual: usize [read] value
->     uses $13: %124 -> %127 lend last
->   local $14 expected: usize [read] value
->     uses $14: %125 -> %128 lend last
->   local $15 reason: string [read] value
->     uses $15: %126 -> %129 consume last
->   local $16 actual: i32 [read] value
->     uses $16: %110 -> %113 lend last
->   local $17 expected: i32 [read] value
->     uses $17: %111 -> %114 lend last
->   local $18 reason: string [read] value
->     uses $18: %112 -> %115 consume last
->   local $22 actual: i32 [read] value
->     uses $22: %84 -> %87 lend last
->   local $23 expected: i32 [read] value
->     uses $23: %85 -> %88 lend last
->   local $24 reason: string [read] value
->     uses $24: %86 -> %89 consume last
->   local $25 actual: usize [read] value
->     uses $25: %70 -> %73 lend last
->   local $26 expected: usize [read] value
->     uses $26: %71 -> %74 lend last
->   local $27 reason: string [read] value
->     uses $27: %72 -> %75 consume last
->   local $28 actual: usize [read] value
->     uses $28: %53 -> %56 lend last
->   local $29 expected: usize [read] value
->     uses $29: %54 -> %57 lend last
->   local $30 reason: string [read] value
->     uses $30: %55 -> %58 consume last
->   local $31 actual: i32 [read] value
->     uses $31: %40 -> %43 lend last
->   local $32 expected: i32 [read] value
->     uses $32: %41 -> %44 lend last
->   local $33 reason: string [read] value
->     uses $33: %42 -> %45 consume last
+>   local $0 $ref: i32 [read assigned captured captured-assigned]
+>   local $1 seen: *mut i32 [:= read assigned]
+>   local $2 $coll: List[bool] [assigned]
+>   local $3 $len: usize [assigned]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 literal: bool [read assigned]
+>   local $7 before: i32 [:= read assigned]
+>   local $8 started: usize [:= read assigned]
+>   local $9 pending: Suspend[usize] [:= read assigned]
+>   local $10 actual: i32 [read]
+>   local $11 expected: i32 [read]
+>   local $12 reason: string [read]
+>   local $13 actual: usize [read]
+>   local $14 expected: usize [read]
+>   local $15 reason: string [read]
+>   local $16 actual: i32 [read]
+>   local $17 expected: i32 [read]
+>   local $18 reason: string [read]
+>   local $22 actual: i32 [read]
+>   local $23 expected: i32 [read]
+>   local $24 reason: string [read]
+>   local $25 actual: usize [read]
+>   local $26 expected: usize [read]
+>   local $27 reason: string [read]
+>   local $28 actual: usize [read]
+>   local $29 expected: usize [read]
+>   local $30 reason: string [read]
+>   local $31 actual: i32 [read]
+>   local $32 expected: i32 [read]
+>   local $33 reason: string [read]
 >   %0 = Retain %162 Cold row #0 : ()
 >   %1 = Retain %162 Materialize row #0 : ()
 >   %2 = Release %162 FrameDrop row #2 : ()

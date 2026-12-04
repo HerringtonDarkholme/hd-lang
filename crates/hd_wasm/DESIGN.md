@@ -1338,7 +1338,8 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   suites into blocks. Its body's end runs a copy of each suite registered
   so far, last in, first out, and each way out breaks to a chain shared
   per target and registered count, whose end runs the suites and takes
-  the jump. Each suite's copies are named in `Body::suites`: the emitter
+  the jump. A suite copy's wrapper `Scope` has a `NONE` suites word
+  (`Body::is_suite`): the emitter
   runs one that does not suspend as a forbidden context, and shields the
   suspension points of one that does (`using!`'s `dispose!`, §23.21).
 - **Releases at last use.** A reference is released after its last use,

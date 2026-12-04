@@ -9,10 +9,8 @@ struct User:
 fn same_ref(a: &User, b: &User) -> bool:
     a is b
 > app/main/same_ref
->   local $0 a: &User [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 b: &User [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 a: &User [param read]
+>   local $1 b: &User [param read]
 >   %0 = Read borrow [$0] : &User
 >   %1 = Read borrow [$1] : &User
 >   %2 = Is %0 %1 : bool
@@ -22,10 +20,8 @@ fn same_ref(a: &User, b: &User) -> bool:
 fn same_box(a: *User, b: *User) -> bool:
     a is b
 > app/main/same_box
->   local $0 a: *User [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 b: *User [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 a: *User [param read]
+>   local $1 b: *User [param read]
 >   %0 = Read borrow [$0] : *User
 >   %1 = Read borrow [$1] : *User
 >   %2 = Is %0 %1 : bool
@@ -45,10 +41,8 @@ fn same_box(a: *User, b: *User) -> bool:
 fn mixed(a: *mut User, b: *User) -> bool:
     a is b
 > app/main/mixed
->   local $0 a: *mut User [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 b: *User [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 a: *mut User [param read]
+>   local $1 b: *User [param read]
 >   %0 = Read borrow [$0] : *mut User
 >   %1 = Read borrow [$1] : *User
 >   %2 = Is %0 %1 : bool

@@ -14,10 +14,8 @@ impl Eq for Observed:
     fn eq(&self, other: &Observed) -> bool:
         self.value == other.value
 > app/main/impl Eq for Observed.eq
->   local $0 self: &Observed [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 other: &Observed [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 self: &Observed [param read]
+>   local $1 other: &Observed [param read]
 >   %0 = Read copy [*$0 .value] : i32
 >   %1 = Read copy [*$1 .value] : i32
 >   %2 = Prim Eq [%0 %1] : bool
@@ -28,10 +26,8 @@ impl PartialOrd for Observed:
     fn partial_cmp(&self, other: &Observed) -> Ordering?:
         comparisons += 1
 > app/main/impl PartialOrd for Observed.partial_cmp
->   local $0 self: &Observed [param read] value
->     uses $0: entry -> %3 lend last
->   local $1 other: &Observed [param read] value
->     uses $1: entry -> %5 lend last
+>   local $0 self: &Observed [param read]
+>   local $1 other: &Observed [param read]
 >   %0 = Read copy [@app/main/comparisons] : i32
 >   %1 = Prim Add [%0 1:i32] : i32
 >   %2 = Store [@app/main/comparisons] %1 : ()
@@ -86,8 +82,8 @@ type Values = (
 fn ordered(left: Values, right: Values) -> bool:
     left < right
 > app/main/ordered
->   local $0 left: (Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed) [param read captured] place
->   local $1 right: (Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed) [param read captured] place
+>   local $0 left: (Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed) [param read captured]
+>   local $1 right: (Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed) [param read captured]
 >   %0 = Box #0 #0 : ()
 >   %1 = Box #1 #0 : ()
 >   %2 = Ref local frame [$0] : &(Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed, Observed)

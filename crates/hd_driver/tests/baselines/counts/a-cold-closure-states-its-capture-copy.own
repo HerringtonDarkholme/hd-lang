@@ -4,8 +4,7 @@
 # expected: the cold frame states its copied string capture; a scalar-only capture has no count.
 fn text(value: string) -> fn!() -> string:
 > app/main/text
->   local $0 value: string [param read captured] value
->     uses $0: entry -> %6 consume, %10 consume last
+>   local $0 value: string [param read captured]
 >   %5 = Retain %13 Entry local $0 #0 : ()
     fn!() -> string: value
 >   %0 = Retain %9 Cold row #0 : ()
@@ -34,8 +33,7 @@ fn text(value: string) -> fn!() -> string:
 fn number(value: usize) -> fn!() -> usize:
     fn!() -> usize: value
 > app/main/number
->   local $0 value: usize [param read captured] value
->     uses $0: entry -> %3 consume, %5 consume last
+>   local $0 value: usize [param read captured]
 >   %0 = Retain %4 Cold row #0 : ()
 >   %1 = Retain %4 Materialize row #0 : ()
 >   %2 = Release %4 FrameDrop row #2 : ()

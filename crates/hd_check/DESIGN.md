@@ -187,7 +187,7 @@ The checker is the builder's only caller. It writes through
 | Builder operation | Checker use |
 | --- | --- |
 | `konst` | a literal or other constant: a constant `Ref`, with no instruction |
-| `local`, `get`, `set`, `prim`, `emit` | every expression, in evaluation order; `emit` also writes `Await`, `AwaitAll` and `AwaitRace` |
+| `local`, `get`, `set`, `prim`, `emit` | every expression, in evaluation order; `emit` also writes `Await` and `AwaitAll` |
 | `call` with a `Callee` and `Providers` | every resolved call |
 | `coerce` | each implicit conversion (section 4.2) |
 | `open_block`/`close_block`, `open_scope`/`defer`/`close_scope`, `open_loop`/`close_loop`, `open_sub`/`capture`/`close_sub` | every block, cleanup scope, loop and closure, in source nesting |
@@ -1065,8 +1065,8 @@ reported (`ambiguous-row-pattern`).
 - `join!` and `race!` are intrinsics typed by
   [Typing `join!`](../../spec/lang/11-requirements-and-suspension.md#typing-join).
   Each argument must be a cold `Suspend[T]`.
-- Each bang call, `s!()`, `join!` and `race!` is emitted as `Await`,
-  `AwaitValue`, `AwaitAll` or `AwaitRace`. Frames, polling and
+- Each bang call (`race!` is one, of `std.task.race!`), `s!()` and
+  `join!` is emitted as `Await`, `AwaitValue` or `AwaitAll`. Frames, polling and
   cancellation paths are codegen's.
 
 ### 5.8 The Direct `block_on` And `println` Ban

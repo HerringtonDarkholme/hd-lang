@@ -5,16 +5,12 @@
 fn alias_push() -> void:
     a := box([+1, 2])
 > app/main/alias_push
->   local $0 $ref: List[i32] [read assigned captured captured-assigned] place
->   local $1 a: *mut List[i32] [:= read assigned] value
->     uses $1: %6 -> %7 consume, %9 lend last
->   local $2 b: *mut List[i32] [:= read assigned] value
->     uses $2: %8 -> %25 lend
->   local $3 $len: usize [assigned] value
->     uses $3: %12 -> %15 lend
->   local $4 $pos: usize [assigned] place
->   local $5 c: &i32 [read assigned] value
->     uses $5: %29 -> %23 lend last
+>   local $0 $ref: List[i32] [read assigned captured captured-assigned]
+>   local $1 a: *mut List[i32] [:= read assigned]
+>   local $2 b: *mut List[i32] [:= read assigned]
+>   local $3 $len: usize [assigned]
+>   local $4 $pos: usize [assigned]
+>   local $5 c: &i32 [read assigned]
 >   %0 = Coerce 1:i32 [Identity -] : i32
 >   %1 = Coerce 2:i32 [Identity -] : i32
 >   %2 = NewList - [%0 %1] : List[i32]

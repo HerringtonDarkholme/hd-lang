@@ -11,8 +11,7 @@ use std.ops.{Fn, FnMut}
 fn width(s: string) -> usize:
     s.len()
 > app/main/width
->   local $0 s: string [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 s: string [param read]
 >   %0 = Read borrow [$0] : string
 >   %1 = Call std/core/bytes_len[] (%0) : usize
 >   %2 = Break L0 %1 : never
@@ -29,10 +28,8 @@ fn width(s: string) -> usize:
 fn invoke[F < Fn(string) -> usize](f: F, s: string) -> usize:
     f(s)
 > app/main/invoke
->   local $0 f: F [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 s: string [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 f: F [param read]
+>   local $1 s: string [param read]
 >   %0 = Read borrow [$0] : F
 >   %1 = Read borrow [$1] : string
 >   %2 = CallValue %0 [%1] : usize
@@ -52,10 +49,8 @@ fn invoke[F < Fn(string) -> usize](f: F, s: string) -> usize:
 fn static_bound(s: string) -> usize:
     invoke(width, s) + invoke(fn(x: string) -> usize: x.len() + 1, s)
 > app/main/static_bound
->   local $0 s: string [param read] value
->     uses $0: entry -> %3 lend, %15 lend last
->   local $2 f: fn(string) -> usize [read] value
->     uses $2: %1 -> %2 lend last
+>   local $0 s: string [param read]
+>   local $2 f: fn(string) -> usize [read]
 >   %0 = ItemRef #0 [..] : fn(string) -> usize
 >   %1 = Store [$2] %0 : ()
 >   %2 = Read borrow [$2] : fn(string) -> usize
@@ -95,15 +90,11 @@ fn static_bound(s: string) -> usize:
 fn each[F < FnMut(string) -> void](xs: List[string], mut f: F) -> void:
     for x in xs:
 > app/main/each
->   local $0 xs: List[string] [param read] value
->     uses $0: entry -> %0 lend, %8 lend
->   local $1 f: F [param read] value
->     uses $1: entry -> %12 lend
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %2 -> %5 lend
->   local $6 x: string [read assigned] value
->     uses $6: %19 -> %13 lend last
+>   local $0 xs: List[string] [param read]
+>   local $1 f: F [param read]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 x: string [read assigned]
 >   %0 = Read borrow [$0] : List[string]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = Store [$5] %1 : ()
@@ -150,12 +141,10 @@ fn each[F < FnMut(string) -> void](xs: List[string], mut f: F) -> void:
 fn fn_mut(xs: List[string]) -> usize:
     let n: usize = 0
 > app/main/fn_mut
->   local $0 xs: List[string] [param read] value
->     uses $0: entry -> %2 lend last
->   local $1 n: usize [read assigned captured captured-assigned] place
+>   local $0 xs: List[string] [param read]
+>   local $1 n: usize [read assigned captured captured-assigned]
 >     frame cell [$1]
->   local $2 x: string [param read] value
->     uses $2: entry -> %6 lend last
+>   local $2 x: string [param read]
 >   %0 = Box #1 #0 : ()
 >   %1 = Store [$1] 0:usize : ()
 >   %27 = Drop [$1] : ()

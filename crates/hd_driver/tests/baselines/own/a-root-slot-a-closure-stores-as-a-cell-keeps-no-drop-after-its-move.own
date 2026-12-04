@@ -8,8 +8,7 @@
 fn eat(s: string) -> usize:
     s.len()
 > app/main/eat
->   local $0 s: string [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 s: string [param read]
 >   %0 = Read borrow [$0] : string
 >   %1 = Call std/core/bytes_len[] (%0) : usize
 >   %2 = Break L0 %1 : never
@@ -25,67 +24,40 @@ fn eat(s: string) -> usize:
 fn rounds(n: usize) -> usize:
     let mut xs: List[string] = ["a"]
 > app/main/rounds
->   local $0 n: usize [param read] value
->     uses $0: entry -> %3 consume last
->   local $1 xs: List[string] [read assigned mutated captured] place
->   local $2 $cur: usize [assigned] place
->   local $3 $end: usize [assigned] value
->     uses $3: %8 -> %12 lend
->   local $4 $incl: bool [assigned] value
->     uses $4: none
->   local $5 i: usize [read assigned captured] place
->   local $6 tag: string [:= read assigned captured] value
->     uses $6: %75 -> %118 lend, %184 consume last
->   local $7 x: &string [param read] value
->     uses $7: entry -> %80 consume last
->   local $8 $ref: &string [read assigned captured captured-assigned] place
->   local $9 $interpolation: StringBuilder [read assigned captured captured-assigned] place
->   local $10 total: usize [read assigned mutated] place
->   local $11 $coll: List[string] [assigned] value
->     uses $11: %199 -> %200 lend, %208 lend
->   local $13 $pos: usize [assigned] place
->   local $14 $end: usize [assigned] value
->     uses $14: %202 -> %205 lend
->   local $15 x: string [read assigned] value
->     uses $15: %220 -> %213 consume last
->   local $16 result: string [read] value
->     uses $16: %159 -> %164 lend last
->   local $17 offset: usize [read] value
->     uses $17: %160 -> %167 lend last
->   local $18 text: string [read] value
->     uses $18: %163 -> %169 lend, %172 lend last
->   local $19 result: string [read] value
->     uses $19: %138 -> %143 lend last
->   local $20 offset: usize [read] value
->     uses $20: %139 -> %146 lend last
->   local $21 text: string [read] value
->     uses $21: %142 -> %148 lend, %151 lend last
->   local $22 size: usize [read] value
->     uses $22: %131 -> %132 lend last
->   local $23 value: string [read] value
->     uses $23: %122 -> %123 lend last
->   local $24 value: string [read] value
->     uses $24: %112 -> %113 lend last
->   local $25 capacity: usize [read] value
->     uses $25: %85 -> %86 lend, %90 consume last
->   local $26 result: string [read] value
->     uses $26: %59 -> %64 lend last
->   local $27 offset: usize [read] value
->     uses $27: %60 -> %66 lend last
->   local $28 value: u64 [read] value
->     uses $28: %61 -> %63 lend last
->   local $29 width: usize [read] value
->     uses $29: %62 -> %68 lend last
->   local $30 result: string [read] value
->     uses $30: %40 -> %43 lend last
->   local $31 offset: usize [read] value
->     uses $31: %41 -> %46 lend last
->   local $32 text: string [read] value
->     uses $32: %42 -> %48 lend, %51 lend last
->   local $33 size: usize [read] value
->     uses $33: %33 -> %34 lend last
->   local $34 value: u64 [read] value
->     uses $34: %25 -> %26 lend last
+>   local $0 n: usize [param read]
+>   local $1 xs: List[string] [read assigned mutated captured]
+>   local $2 $cur: usize [assigned]
+>   local $3 $end: usize [assigned]
+>   local $4 $incl: bool [assigned]
+>   local $5 i: usize [read assigned captured]
+>   local $6 tag: string [:= read assigned captured]
+>   local $7 x: &string [param read]
+>   local $8 $ref: &string [read assigned captured captured-assigned]
+>   local $9 $interpolation: StringBuilder [read assigned captured captured-assigned]
+>   local $10 total: usize [read assigned mutated]
+>   local $11 $coll: List[string] [assigned]
+>   local $13 $pos: usize [assigned]
+>   local $14 $end: usize [assigned]
+>   local $15 x: string [read assigned]
+>   local $16 result: string [read]
+>   local $17 offset: usize [read]
+>   local $18 text: string [read]
+>   local $19 result: string [read]
+>   local $20 offset: usize [read]
+>   local $21 text: string [read]
+>   local $22 size: usize [read]
+>   local $23 value: string [read]
+>   local $24 value: string [read]
+>   local $25 capacity: usize [read]
+>   local $26 result: string [read]
+>   local $27 offset: usize [read]
+>   local $28 value: u64 [read]
+>   local $29 width: usize [read]
+>   local $30 result: string [read]
+>   local $31 offset: usize [read]
+>   local $32 text: string [read]
+>   local $33 size: usize [read]
+>   local $34 value: u64 [read]
 >   %0 = NewList - ["a"] : List[string]
 >   %1 = Box #1 #0 : ()
 >   %2 = Store [$1] %0 : ()
@@ -335,25 +307,18 @@ fn rounds(n: usize) -> usize:
 fn rounds_cell(n: usize) -> usize:
     let mut xs: List[string] = ["a"]
 > app/main/rounds_cell
->   local $0 n: usize [param read] value
->     uses $0: entry -> %13 consume last
->   local $1 xs: List[string] [read assigned captured] place
+>   local $0 n: usize [param read]
+>   local $1 xs: List[string] [read assigned captured]
 >     frame cell [$1]
->   local $2 add: closure fn() -> () [read assigned] value
->     uses $2: %12 -> %28 lend
->   local $3 $cur: usize [assigned] place
->   local $4 $end: usize [assigned] value
->     uses $4: %18 -> %22 lend
->   local $5 $incl: bool [assigned] value
->     uses $5: none
->   local $6 total: usize [read assigned mutated] place
->   local $7 $coll: List[string] [assigned] value
->     uses $7: %41 -> %42 lend, %50 lend
->   local $9 $pos: usize [assigned] place
->   local $10 $end: usize [assigned] value
->     uses $10: %44 -> %47 lend
->   local $11 x: string [read assigned] value
->     uses $11: %62 -> %55 consume last
+>   local $2 add: closure fn() -> () [read assigned]
+>   local $3 $cur: usize [assigned]
+>   local $4 $end: usize [assigned]
+>   local $5 $incl: bool [assigned]
+>   local $6 total: usize [read assigned mutated]
+>   local $7 $coll: List[string] [assigned]
+>   local $9 $pos: usize [assigned]
+>   local $10 $end: usize [assigned]
+>   local $11 x: string [read assigned]
 >   %0 = NewList - ["a"] : List[string]
 >   %1 = Box #1 #0 : ()
 >   %2 = Store [$1] %0 : ()

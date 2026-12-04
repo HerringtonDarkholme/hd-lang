@@ -8,8 +8,7 @@
 fn owner(name: string) -> string:
     "the account owner is named " + name
 > app/main/owner
->   local $0 name: string [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 name: string [param read]
 >   %0 = Read borrow [$0] : string
 >   %1 = Intrinsic StrConcat ["the account owner is named " %0] : string
 >   %2 = Intrinsic ParamOwned [0:i32] : bool

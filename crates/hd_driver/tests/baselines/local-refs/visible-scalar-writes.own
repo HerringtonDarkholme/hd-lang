@@ -13,10 +13,8 @@ struct State:
 fn mix(state: &mut State, value: i32) -> void:
     state.word = state.word * 3 + value
 > app/main/mix
->   local $0 state: &mut State [param read] value
->     uses $0: entry -> %0 lend, %4 lend, %5 lend, %8 lend last
->   local $1 value: i32 [param read] value
->     uses $1: entry -> %2 lend, %6 lend last
+>   local $0 state: &mut State [param read]
+>   local $1 value: i32 [param read]
 >   %0 = Read copy [*$0 .word] : i32
 >   %1 = Prim Mul [%0 3:i32] : i32
 >   %2 = Read copy [$1] : i32
@@ -33,11 +31,9 @@ fn mix(state: &mut State, value: i32) -> void:
 fn visible(value: i32) -> i32:
     let mut state = State { word: +5, salt: +7 }
 > app/main/visible
->   local $0 value: i32 [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 state: State [read assigned captured captured-assigned] place
->   local $5 value: i32 [read] value
->     uses $5: %3 -> %6 lend, %10 lend last
+>   local $0 value: i32 [param read]
+>   local $1 state: State [read assigned captured captured-assigned]
+>   local $5 value: i32 [read]
 >   %0 = NewStruct [5:i32 7:i32] : State
 >   %1 = Store [$1] %0 : ()
 >   %19 = Block %18 : i32
@@ -68,8 +64,7 @@ fn visible(value: i32) -> i32:
 fn observe(state: &State) -> i32:
     state.word
 > app/main/observe
->   local $0 state: &State [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 state: &State [param read]
 >   %0 = Read copy [*$0 .word] : i32
 >   %1 = Block %0 : i32
 >   summary kept []
@@ -77,9 +72,8 @@ fn observe(state: &State) -> i32:
 fn observed(value: i32) -> i32:
     let mut state = State { word: value, salt: +7 }
 > app/main/observed
->   local $0 value: i32 [param read] value
->     uses $0: entry -> %0 consume last
->   local $1 state: State [read assigned captured] place
+>   local $0 value: i32 [param read]
+>   local $1 state: State [read assigned captured]
 >   %0 = Read copy [$0] : i32
 >   %1 = NewStruct [%0 7:i32] : State
 >   %2 = Box #1 #255 : ()
@@ -95,13 +89,10 @@ fn observed(value: i32) -> i32:
 fn identity(value: i32) -> bool:
     let mut state = State { word: value, salt: +7 }
 > app/main/identity
->   local $0 value: i32 [param read] value
->     uses $0: entry -> %0 consume last
->   local $1 state: State [read assigned captured] place
->   local $2 first: &State [:= read assigned] value
->     uses $2: %5 -> %8 lend last
->   local $3 second: &State [:= read assigned] value
->     uses $3: %7 -> %10 lend last
+>   local $0 value: i32 [param read]
+>   local $1 state: State [read assigned captured]
+>   local $2 first: &State [:= read assigned]
+>   local $3 second: &State [:= read assigned]
 >   %0 = Read copy [$0] : i32
 >   %1 = NewStruct [%0 7:i32] : State
 >   %2 = Box #1 #0 : ()

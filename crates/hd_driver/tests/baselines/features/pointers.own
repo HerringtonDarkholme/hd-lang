@@ -11,9 +11,8 @@ struct Node:
 
 fn make(n: string) -> *Node:
 > app/main/make
->   local $0 n: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 $ref: Node [read assigned captured captured-assigned] place
+>   local $0 n: string [param read]
+>   local $1 $ref: Node [read assigned captured captured-assigned]
 >   %0 = Retain %10 Entry local $0 #0 : ()
     box(Node { name: n, next: .None })
 >   %1 = Read move [$0] : string
@@ -33,10 +32,8 @@ fn make(n: string) -> *Node:
 fn read_ptr(p: *Node) -> usize:
     p.name.len()
 > app/main/read_ptr
->   local $0 p: *Node [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 self: string [read] value
->     uses $1: %2 -> %3 lend last
+>   local $0 p: *Node [param read]
+>   local $1 self: string [read]
 >   %0 = Read borrow [*$0 .name] : string
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Store [$1] %0 : ()
@@ -56,10 +53,8 @@ fn read_ptr(p: *Node) -> usize:
 
 fn write_ptr(p: *mut Node, n: string) -> void:
 > app/main/write_ptr
->   local $0 p: *mut Node [param read] value
->     uses $0: entry -> %3 lend last
->   local $1 n: string [param read] value
->     uses $1: entry -> %1 consume last
+>   local $0 p: *mut Node [param read]
+>   local $1 n: string [param read]
 >   %0 = Retain %11 Entry local $1 #0 : ()
     p.name = n
 >   %1 = Read move [$1] : string
@@ -78,8 +73,7 @@ fn write_ptr(p: *mut Node, n: string) -> void:
 
 fn share(p: *Node) -> (*Node, *Node):
 > app/main/share
->   local $0 p: *Node [param read] value
->     uses $0: entry -> %1 consume, %3 consume last
+>   local $0 p: *Node [param read]
 >   %0 = Retain %7 Entry local $0 #0 : ()
     (p, p)
 >   %1 = Read copy [$0] : *Node

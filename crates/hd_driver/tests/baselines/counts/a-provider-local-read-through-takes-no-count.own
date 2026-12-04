@@ -14,10 +14,8 @@ impl Sink for Count:
     fn put(&mut self, text: string) -> void:
         self.n = self.n + text.len()
 > app/main/impl Sink for Count.put
->   local $0 self: &mut Count [param read] value
->     uses $0: entry -> %0 lend, %7 lend last
->   local $1 text: string [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 self: &mut Count [param read]
+>   local $1 text: string [param read]
 >   %0 = Read copy [*$0 .n] : usize
 >   %1 = Read borrow [$1] : string
 >   %2 = Call std/core/bytes_len[] (%1) : usize
@@ -37,10 +35,8 @@ impl Sink for Count:
 fn line(text: string) -> void $ Sink:
     let sink: &mut dyn Sink = $.use(Sink)
 > app/main/line
->   local $0 text: string [param read] value
->     uses $0: entry -> %5 lend last
->   local $1 sink: &mut dyn Sink [read assigned] value
->     uses $1: %2 -> %3 lend, %9 lend last
+>   local $0 text: string [param read]
+>   local $1 sink: &mut dyn Sink [read assigned]
 >   %0 = ProviderGet #0 : Sink
 >   %1 = Coerce %0 [ProviderAsRef -] : &mut dyn Sink
 >   %2 = Store [$1] %1 : ()
@@ -69,12 +65,9 @@ fn line(text: string) -> void $ Sink:
 fn swapped(text: string, other: &mut dyn Sink) -> void $ Sink:
     let mut sink: &mut dyn Sink = $.use(Sink)
 > app/main/swapped
->   local $0 text: string [param read] value
->     uses $0: entry -> %5 lend last
->   local $1 other: &mut dyn Sink [param read] value
->     uses $1: entry -> %9 consume last
->   local $2 sink: &mut dyn Sink [read assigned mutated] value ×2
->     uses $2: %2 -> %3 lend last; %11 -> %13 lend last
+>   local $0 text: string [param read]
+>   local $1 other: &mut dyn Sink [param read]
+>   local $2 sink: &mut dyn Sink [read assigned mutated]
 >   %0 = ProviderGet #0 : Sink
 >   %1 = Coerce %0 [ProviderAsRef -] : &mut dyn Sink
 >   %2 = Store [$2] %1 : ()
@@ -108,20 +101,14 @@ fn swapped(text: string, other: &mut dyn Sink) -> void $ Sink:
 pub fn go() -> usize:
     first := box(Count { n: 0 })
 > app/main/go
->   local $0 $ref: Count [read assigned captured captured-assigned] place
->   local $1 first: *mut Count [:= read assigned] value
->     uses $1: %4 -> %10 consume, %57 lend last
->   local $2 $ref: Count [read assigned captured captured-assigned] place
->   local $3 second: *mut Count [:= read assigned] value
->     uses $3: %9 -> %41 lend, %58 lend last
->   local $4 $ref: *mut Count [read assigned captured] value
->     uses $4: %12 -> %13 lend last
->   local $5 $ref: &mut Count [read assigned captured] value
->     uses $5: %43 -> %44 lend last
->   local $6 text: string [read] value
->     uses $6: %21 -> %27 lend last
->   local $7 sink: &mut dyn Sink [read assigned] value
->     uses $7: %24 -> %25 lend, %31 lend last
+>   local $0 $ref: Count [read assigned captured captured-assigned]
+>   local $1 first: *mut Count [:= read assigned]
+>   local $2 $ref: Count [read assigned captured captured-assigned]
+>   local $3 second: *mut Count [:= read assigned]
+>   local $4 $ref: *mut Count [read assigned captured]
+>   local $5 $ref: &mut Count [read assigned captured]
+>   local $6 text: string [read]
+>   local $7 sink: &mut dyn Sink [read assigned]
 >   %0 = NewStruct [0:usize] : Count
 >   %1 = Box #0 #1 : ()
 >   %2 = Store [$0] %0 : ()

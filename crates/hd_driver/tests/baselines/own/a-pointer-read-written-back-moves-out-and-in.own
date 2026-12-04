@@ -8,12 +8,9 @@ use std.rt.memory.Ptr
 fn size(p: Ptr[List[i32]]) -> usize:
     xs := p.read()
 > std/rt_tests.stage_case/size
->   local $0 p: Ptr[List[i32]] [param read] value
->     uses $0: entry -> %0 lend, %6 lend last
->   local $1 xs: List[i32] [:= read assigned] value
->     uses $1: %2 -> %3 lend, %7 consume last
->   local $2 n: usize [:= read assigned] value
->     uses $2: %5 -> %11 consume last
+>   local $0 p: Ptr[List[i32]] [param read]
+>   local $1 xs: List[i32] [:= read assigned]
+>   local $2 n: usize [:= read assigned]
 >   %0 = Read copy [$0] : Ptr[List[i32]]
 >   %1 = Read move [ptr %0] : List[i32]
 >   %2 = Store [$1] %1 : ()

@@ -8,9 +8,8 @@ use std.time.{Clock, ms, sleep}
 fn sized!(u: UniqList[i32]) -> usize $ Clock:
     sleep!(ms(1))
 > std/rt_tests.stage_case/sized
->   local $0 u: UniqList[i32] [param read captured] place
->   local $1 count: i64 [read] value
->     uses $1: %5 -> %6 lend last
+>   local $0 u: UniqList[i32] [param read captured]
+>   local $1 count: i64 [read]
 >   %0 = Retain %18 Cold row #0 : ()
 >   %1 = Retain %18 Materialize row #0 : ()
 >   %2 = Release %18 FrameDrop row #2 : ()
@@ -44,26 +43,17 @@ fn sized!(u: UniqList[i32]) -> usize $ Clock:
 pub fn main!() -> void $ Console + Clock:
     let mut u = UniqList::[i32].new()
 > std/rt_tests.stage_case/main
->   local $0 u: UniqList[i32] [read assigned captured captured-assigned] place
->   local $1 a: usize [:= read assigned captured] place
->   local $2 result: string [read] value
->     uses $2: %73 -> %78 lend last
->   local $3 offset: usize [read] value
->     uses $3: %74 -> %80 lend last
->   local $4 value: u64 [read] value
->     uses $4: %75 -> %77 lend last
->   local $5 width: usize [read] value
->     uses $5: %76 -> %82 lend last
->   local $6 size: usize [read] value
->     uses $6: %66 -> %67 lend last
->   local $7 value: u64 [read] value
->     uses $7: %59 -> %60 lend last
->   local $8 self: &mut UniqList[i32] [read] value
->     uses $8: %12 -> %14 consume, %18 lend, %25 lend, %31 lend, %41 lend last
->   local $9 value: i32 [read] value
->     uses $9: %13 -> %37 consume last
->   local $10 size: usize [:= read assigned] value
->     uses $10: %17 -> %23 lend, %26 lend, %33 lend, %39 lend last
+>   local $0 u: UniqList[i32] [read assigned captured captured-assigned]
+>   local $1 a: usize [:= read assigned captured]
+>   local $2 result: string [read]
+>   local $3 offset: usize [read]
+>   local $4 value: u64 [read]
+>   local $5 width: usize [read]
+>   local $6 size: usize [read]
+>   local $7 value: u64 [read]
+>   local $8 self: &mut UniqList[i32] [read]
+>   local $9 value: i32 [read]
+>   local $10 size: usize [:= read assigned]
 >   %0 = Retain %90 Cold row #0 : ()
 >   %1 = Retain %90 Materialize row #0 : ()
 >   %2 = Release %90 FrameDrop row #2 : ()

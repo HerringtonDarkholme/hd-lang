@@ -8,8 +8,7 @@ struct Holder:
 fn direct(values: &List[string]) -> &string:
     &values[0]
 > app/main/direct
->   local $0 values: &List[string] [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 values: &List[string] [param read]
 >   %0 = Ref local [*$0 [0:usize]] : &string
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = LoanClose %1 : ()
@@ -19,8 +18,7 @@ fn direct(values: &List[string]) -> &string:
 fn nested(values: &List[List[string]]) -> &string:
     &values[0][0]
 > app/main/nested
->   local $0 values: &List[List[string]] [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 values: &List[List[string]] [param read]
 >   %0 = Ref local [*$0 [0:usize] [0:usize]] : &string
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = LoanClose %1 : ()
@@ -30,8 +28,7 @@ fn nested(values: &List[List[string]]) -> &string:
 fn field(holder: &Holder) -> &string:
     &holder.values[0]
 > app/main/field
->   local $0 holder: &Holder [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 holder: &Holder [param read]
 >   %0 = Ref local [*$0 .values [0:usize]] : &string
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = LoanClose %1 : ()
@@ -41,8 +38,7 @@ fn field(holder: &Holder) -> &string:
 fn exclusive(values: &mut List[string]) -> &string:
     &values[0]
 > app/main/exclusive
->   local $0 values: &mut List[string] [param read] value
->     uses $0: entry -> %1 lend last
+>   local $0 values: &mut List[string] [param read]
 >   %0 = IsUnique [*$0] : ()
 >   %1 = Ref local [*$0 [0:usize]] : &string
 >   %2 = LoanBegin %1 #0 : ()
@@ -53,12 +49,9 @@ fn exclusive(values: &mut List[string]) -> &string:
 fn helper_base(values: &List[List[string]], i: usize) -> &string:
     let base = &values[i]
 > app/main/helper_base
->   local $0 values: &List[List[string]] [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 i: usize [param read] value
->     uses $1: entry -> %0 lend last
->   local $2 base: &List[string] [read assigned] value
->     uses $2: %3 -> %5 lend last
+>   local $0 values: &List[List[string]] [param read]
+>   local $1 i: usize [param read]
+>   local $2 base: &List[string] [read assigned]
 >   %0 = Read copy [$1] : usize
 >   %1 = Ref local [*$0 [%0]] : &List[string]
 >   %2 = LoanBegin %1 #0 : ()
@@ -79,8 +72,7 @@ struct PointerHolder:
 fn through_pointer(holder: &PointerHolder) -> &string:
     &holder.values[0]
 > app/main/through_pointer
->   local $0 holder: &PointerHolder [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 holder: &PointerHolder [param read]
 >   %0 = Ref local [*$0 .values * [0:usize]] : &string
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = LoanClose %1 : ()
@@ -93,8 +85,7 @@ struct BorrowedHolder['a]:
 fn through_borrowed['a](holder: &BorrowedHolder['a]) -> &'a string:
     &holder.values[0]
 > app/main/through_borrowed
->   local $0 holder: &BorrowedHolder [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 holder: &BorrowedHolder [param read]
 >   %0 = Ref local [*$0 .values * [0:usize]] : &string
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = LoanClose %1 : ()
@@ -104,8 +95,7 @@ fn through_borrowed['a](holder: &BorrowedHolder['a]) -> &'a string:
 fn through_owned_borrowed['a](holder: BorrowedHolder['a]) -> &'a string:
     &holder.values[0]
 > app/main/through_owned_borrowed
->   local $0 holder: BorrowedHolder [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 holder: BorrowedHolder [param read]
 >   %0 = Ref local [$0 .values * [0:usize]] : &string
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = LoanClose %1 : ()
