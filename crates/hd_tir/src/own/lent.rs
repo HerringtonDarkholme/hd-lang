@@ -27,7 +27,7 @@
 //! call's frame value and of a local it is stored in; none in a root with
 //! no `Call` of a suspending item.
 
-use super::{OwnCx, operands};
+use super::{Operand, OwnCx, operands};
 use crate::ir::{Body, Callee, Role, Tag, Topology, local_flags, place, ref_word, u32_of};
 
 /// Marks each lent call's `Ref` arguments with `ref_word::LENT`, and calls
@@ -42,16 +42,18 @@ pub(super) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, mut access: imp
         return;
     }
     // Before insertion, invariant 22 rules out ownership statements.
-    // Each value's users, by one scan: (user, role). Each bare local's
-    // reads, and whether a Ref or non-bare place touches it.
-    let mut users: Vec<Vec<(u32, Role)>> = vec![Vec::new(); n];
+    // Each value's users: (user, role). Each bare local's reads, and
+    // whether a Ref or non-bare place touches it.
+    let (mut ops, mut at, mut rows) = (Vec::new(), Vec::new(), Vec::new());
+    let keep = |_, op: &Operand| (op.role != Role::Dropped).then_some(op.role);
+    super::use_rows(b, &mut ops, keep, Role::Lend, (&mut at, &mut rows));
+    let users = |v: usize| &rows[at[v] as usize..at[v + 1] as usize];
     let mut reads: Vec<Vec<u32>> = vec![Vec::new(); b.local_ty.len()];
     let mut stores = vec![0u32; b.local_ty.len()];
     let mut opaque = vec![false; b.local_ty.len()];
     for c in &b.cap_local {
         opaque[c.idx()] = true;
     }
-    let mut ops = Vec::new();
     for i in 0..n {
         let tag = b.tags[i];
         if matches!(tag, Tag::Read | Tag::Store | Tag::Ref)
@@ -62,12 +64,6 @@ pub(super) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, mut access: imp
                 Tag::Read if bare && topo.sub[i] == 0 => reads[l as usize].push(u32_of(i)),
                 Tag::Store if bare && topo.sub[i] == 0 => stores[l as usize] += 1,
                 _ => opaque[l as usize] = true,
-            }
-        }
-        operands(b, i, &mut ops);
-        for op in &ops {
-            if op.role != Role::Dropped {
-                users[op.value as usize].push((u32_of(i), op.role));
             }
         }
     }
@@ -88,7 +84,7 @@ pub(super) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, mut access: imp
                 && w & ref_word::LOCAL != 0
                 && w & (ref_word::TAKES | ref_word::FRAME) == 0
                 && b.local_in_place(b.data[v][0]).is_some()
-                && users[v].iter().all(|&(u, _)| u as usize == c);
+                && users(v).iter().all(|&(u, _)| u as usize == c);
             if ok {
                 refs.push(v);
             }
@@ -97,7 +93,7 @@ pub(super) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, mut access: imp
         if !lendable || refs.is_empty() {
             continue;
         }
-        let frame_awaited = users[c].iter().all(|&(u, _)| {
+        let frame_awaited = users(c).iter().all(|&(u, _)| {
             let u = u as usize;
             match b.tags[u] {
                 Tag::AwaitAll | Tag::AwaitValue => {
@@ -112,7 +108,7 @@ pub(super) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, mut access: imp
                         && stores[l] == 1
                         && reads[l]
                             .iter()
-                            .all(|&r| awaited_only(b, topo, &users[r as usize], &mut points))
+                            .all(|&r| awaited_only(b, topo, users(r as usize), &mut points))
                 }
                 _ => false,
             }

@@ -70,8 +70,7 @@ use hd_types::Ty;
 
 use super::reason::LAST_USE;
 use super::{
-    Loc, Operand, OwnCx, OwnScratch, Role, consumes_counts as consumes, fill, operands, splice,
-    tracked,
+    Loc, Operand, OwnCx, OwnScratch, Role, consumes_counts as consumes, fill, splice, tracked,
 };
 use crate::ir::{
     Body, IntrinsicOp, NONE, PlaceView, ReadMode, Ref, Root, Tag, Topology, local_flags, place,
@@ -343,42 +342,19 @@ pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Res
     splice::apply(b, topo, edits)
 }
 
-/// The uses of each tracked value.
+/// The uses of each tracked value ([`super::use_rows`]).
 fn collect_uses(b: &Body, t: &mut Tables) {
-    let n = b.len();
-    let mut ops = std::mem::take(&mut t.ops);
-    for i in 0..n {
-        operands(b, i, &mut ops);
-        for op in &ops {
-            if op.role != Role::Dropped && t.tracked[op.value as usize] {
-                t.start[op.value as usize + 1] += 1;
-            }
-        }
-    }
-    for v in 0..n {
-        t.start[v + 1] += t.start[v];
-    }
-    let blank = (
-        NONE,
+    let (tracked, blank) = (
+        &t.tracked,
         Operand {
             value: NONE,
             role: Role::Lend,
             at: Loc::Data(0),
         },
     );
-    t.uses.resize(t.start[n] as usize, blank);
-    t.fill.copy_from_slice(&t.start);
-    for i in 0..n {
-        operands(b, i, &mut ops);
-        for op in &ops {
-            if op.role != Role::Dropped && t.tracked[op.value as usize] {
-                let v = op.value as usize;
-                t.uses[t.fill[v] as usize] = (u32_of(i), *op);
-                t.fill[v] += 1;
-            }
-        }
-    }
-    t.ops = ops;
+    let keep =
+        |_, op: &Operand| (op.role != Role::Dropped && tracked[op.value as usize]).then_some(*op);
+    super::use_rows(b, &mut t.ops, keep, blank, (&mut t.start, &mut t.uses));
 }
 
 /// Rule 2: each tracked value is consumed by its one use, or each consumer

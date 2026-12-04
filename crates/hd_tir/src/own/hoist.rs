@@ -308,7 +308,6 @@ pub(crate) struct Tables {
     /// last use.
     use_start: Vec<u32>,
     use_at: Vec<(u32, Role)>,
-    use_fill: Vec<u32>,
     last_use: Vec<u32>,
     /// The `borrow` reads of a local's own place (no element step), by
     /// local: (local, read).
@@ -1296,39 +1295,21 @@ fn facts(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
     for l in &b.cap_local {
         t.captured[l.idx()] = true;
     }
-    // The uses of each value, in compressed rows.
-    fill(&mut t.use_start, n + 1, 0);
+    // The uses of each value, in compressed rows, and each value's last
+    // user (0 for none): the last of its row.
+    let dead = &t.pending.dead;
+    let keep = |i: usize, op: &Operand| (!dead[i]).then_some(op.role);
+    super::use_rows(
+        b,
+        &mut t.ops,
+        keep,
+        Role::Lend,
+        (&mut t.use_start, &mut t.use_at),
+    );
     fill(&mut t.last_use, n, 0);
-    let mut ops = std::mem::take(&mut t.ops);
-    for i in 0..n {
-        if t.pending.dead[i] {
-            continue;
-        }
-        operands(b, i, &mut ops);
-        for op in &ops {
-            t.use_start[op.value as usize + 1] += 1;
-            t.last_use[op.value as usize] = u32_of(i);
-        }
-    }
     for v in 0..n {
-        t.use_start[v + 1] += t.use_start[v];
+        t.last_use[v] = t.uses(u32_of(v)).last().map_or(0, |&(u, _)| u);
     }
-    t.use_at.clear();
-    t.use_at.resize(t.use_start[n] as usize, (NONE, Role::Lend));
-    t.use_fill.clear();
-    t.use_fill.extend_from_slice(&t.use_start[..n]);
-    for i in 0..n {
-        if t.pending.dead[i] {
-            continue;
-        }
-        operands(b, i, &mut ops);
-        for op in &ops {
-            let at = &mut t.use_fill[op.value as usize];
-            t.use_at[*at as usize] = (u32_of(i), op.role);
-            *at += 1;
-        }
-    }
-    t.ops = ops;
     // Per local: references, fresh stores, reads that keep the value, and
     // borrows of its own place.
     t.borrows.clear();
