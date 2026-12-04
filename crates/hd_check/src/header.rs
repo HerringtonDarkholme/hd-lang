@@ -79,6 +79,20 @@ pub struct Finding {
     pub visibility_fix: Vec<(DefId, bool)>,
 }
 
+impl Finding {
+    /// A finding with no fix-it.
+    pub(crate) fn new(item: DefId, slot: u32, code: Code, message: String) -> Self {
+        Self {
+            item,
+            slot,
+            code,
+            message,
+            ref_fix: Vec::new(),
+            visibility_fix: Vec::new(),
+        }
+    }
+}
+
 /// Stage B over a unit's interface items that `HeaderCheck(F)` covers
 /// ([`InterfaceCheck::checks`]), in item order: bounds of written header types
 /// (`trait.bound.no-implied`), the supertraits of each impl
@@ -519,14 +533,7 @@ impl<'a> ItemCheck<'_, 'a> {
     }
 
     pub(crate) fn report(&mut self, slot: u32, code: Code, message: String) {
-        self.out.push(Finding {
-            item: self.item,
-            slot,
-            code,
-            message,
-            ref_fix: Vec::new(),
-            visibility_fix: Vec::new(),
-        });
+        self.out.push(Finding::new(self.item, slot, code, message));
     }
 
     /// `trait-resolution-depth` once per use, an item's slot: a type past
@@ -2411,14 +2418,12 @@ pub fn boundary(
     // The traits a host binds a provider or a handle for, each once.
     let generic = |def: DefId, what: &str, out: &mut Vec<Finding>| {
         if cx.lookup.item(def).is_some_and(|i| !i.generics.is_empty()) {
-            out.push(Finding {
-                item: def,
-                slot: 1,
-                code: Code::BoundaryNotSafe,
-                message: format!("a {what} trait declares no type parameters"),
-                ref_fix: Vec::new(),
-                visibility_fix: Vec::new(),
-            });
+            out.push(Finding::new(
+                def,
+                1,
+                Code::BoundaryNotSafe,
+                format!("a {what} trait declares no type parameters"),
+            ));
         }
     };
     // `module.host.package.no-assoc` and `module.host.package.one-instance`:
@@ -2439,17 +2444,10 @@ pub fn boundary(
         while let Some((d, args)) = todo.pop() {
             if let Some(&earlier) = seen.get(&d) {
                 if earlier != args {
-                    out.push(Finding {
-                        item: def,
-                        slot: 0,
-                        code: Code::BoundaryNotSafe,
-                        message: format!(
+                    out.push(Finding::new(def, 0, Code::BoundaryNotSafe, format!(
                             "a {what} trait reaches each trait at one argument list at most, but this one reaches `{}` at two",
                             cx.names.display_name(d)
-                        ),
-                        ref_fix: Vec::new(),
-            visibility_fix: Vec::new(),
-                    });
+                        )));
                     return;
                 }
                 continue;
@@ -2467,14 +2465,7 @@ pub fn boundary(
                         cx.names.display_name(d)
                     )
                 };
-                out.push(Finding {
-                    item: def,
-                    slot: 0,
-                    code: Code::BoundaryNotSafe,
-                    message,
-                    ref_fix: Vec::new(),
-                    visibility_fix: Vec::new(),
-                });
+                out.push(Finding::new(def, 0, Code::BoundaryNotSafe, message));
                 return;
             }
             let known = pool.list_items(args);
@@ -2552,14 +2543,7 @@ pub fn boundary(
         shape(def, what, &mut out);
         for (handle, method) in c_trait(cx, def, &mut out)? {
             let report = |out: &mut Vec<Finding>, message: String| {
-                out.push(Finding {
-                    item: method,
-                    slot: 0,
-                    code: Code::BoundaryNotSafe,
-                    message,
-                    ref_fix: Vec::new(),
-                    visibility_fix: Vec::new(),
-                });
+                out.push(Finding::new(method, 0, Code::BoundaryNotSafe, message));
             };
             // `cli.host.c.handle-library`: one library serves a handle trait.
             if let Some(other) = c_library.get(&handle) {
@@ -2718,14 +2702,7 @@ fn c_trait(
         ));
     };
     if !t.supers.is_empty() {
-        out.push(Finding {
-            item: def,
-            slot: 0,
-            code: Code::BoundaryNotSafe,
-            message: "a trait bound to a C provider has no supertraits: its function table holds its own methods, in source order".to_owned(),
-            ref_fix: Vec::new(),
-            visibility_fix: Vec::new(),
-        });
+        out.push(Finding::new(def, 0, Code::BoundaryNotSafe, "a trait bound to a C provider has no supertraits: its function table holds its own methods, in source order".to_owned()));
     }
     for &(_, m) in &t.methods {
         // ruled out: a trait's methods are its own method items, each
@@ -2759,17 +2736,15 @@ fn c_trait(
             } else {
                 "to"
             };
-            out.push(Finding {
-                item: m,
-                slot: 0,
-                code: Code::BoundaryNotSafe,
-                message: format!(
+            out.push(Finding::new(
+                m,
+                0,
+                Code::BoundaryNotSafe,
+                format!(
                     "{} cannot cross {way} a C provider here: {why}",
                     hd_resolve::show_ty(&cx.names, t)
                 ),
-                ref_fix: Vec::new(),
-                visibility_fix: Vec::new(),
-            });
+            ));
         }
     }
     Ok(handles)
