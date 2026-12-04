@@ -64,18 +64,27 @@ pub fn bytes(value: Json) -> usize:
                     todo.push(item)
     total
 
+pub fn record(engine: &Engine, line: string, line_number: usize) -> Result[Json?, ToolError]:
+    trimmed := engine.trim(line)
+    if !trimmed.starts_with("{"):
+        return .Ok(.None)
+    value := parse(trimmed)
+        .map_err(fn(error): ToolError.Host("invalid JSON record at line $line_number: $error"))?
+    match value:
+        .Object(_) => .Ok(.Some(value))
+        _ => .Ok(.None)
+
 pub fn records(text: string) -> Result[List[Json], ToolError]:
     engine := Engine::new()?
     let mut found: List[Json] = []
+    let line_number = 0
+    # cost: one forward pass; JSON-looking malformed records are errors rather
+    # than missing capabilities. Keep the parser's finite-number domain (#2763).
     for line in text.split("\n"):
-        trimmed := engine.trim(line)
-        if !trimmed.starts_with("{"):
-            continue
-        if (value := parse(trimmed).ok()).is_some():
-            item := value.expect("parsed")
-            match item:
-                .Object(_) => found.push(item)
-                _ => pass
+        line_number += 1
+        match record(&engine, line, line_number)?:
+            .Some(value) => found.push(value)
+            .None => pass
     .Ok(found)
 
 tests:
@@ -87,3 +96,24 @@ tests:
         assert_equal(number_text(1e20), "100000000000000000000")
         assert_equal(number_text(1e21), "1e+21")
         assert_equal(bytes(parse("{\"x\":1.0,\"s\":\"雪😀\"}").expect("json")), 21)
+
+    it(
+        "JSON records reject positive negative later and unrelated-field overflow with record context",
+    ):
+        for text in [
+            "{\"kind\":\"summary\",\"modules_checked\":1e400}",
+            "{\"kind\":\"summary\",\"modules_checked\":-1e400}",
+            "{\"kind\":\"summary\",\"modules_checked\":1}\n{\"kind\":\"summary\",\"modules_checked\":1e400}",
+            "{\"kind\":\"summary\",\"modules_checked\":1,\"other\":1e400}",
+        ]:
+            error := records(text).err().expect("overflow rejected").to_string()
+            assert(error.starts_with("invalid JSON record at line "))
+            assert(error.contains("number out of range"))
+        assert(
+            records("{bad")
+                .err()
+                .expect("bad JSON")
+                .to_string()
+                .starts_with("invalid JSON record at line 1:"),
+        )
+        assert_equal(records("noise\n[]\n{\"kind\":\"summary\"}").expect("records").len(), 1)

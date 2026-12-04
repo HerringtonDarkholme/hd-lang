@@ -1,0 +1,176 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_edit.Editors
+use pkg.metrics_files.Catalog
+use pkg.metrics_generate.{generate_package, GeneratedModule}
+use pkg.metrics_json.{records, number_text}
+use pkg.metrics_model.Target
+use pkg.metrics_process.HdCommand
+use pkg.metrics_run.{run as capture, problem}
+use pkg.metrics_temp.Directories
+use pkg.numbers.number_label
+use std.fs.{FsRead, FsWrite, read_text, write_text}
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+
+NAME := "recheck-precision"
+
+struct Checked:
+    problem: string?
+    count: f64?
+
+fn count(text: string) -> Result[f64?, ToolError]:
+    let result: f64? = .None
+    # cost: one scan of parsed records, retaining only the last summary field.
+    for record in records(text)?:
+        if record.get("kind").and_then(fn(value): value.as_text()) == .Some("summary"):
+            result = match record.get("modules_checked"):
+                .Some(.Number(number)) => number.as_f64()
+                _ => .None
+    .Ok(result)
+
+fn count_label(value: f64) -> string:
+    if !value.is_finite():
+        return number_label(value)
+    whole := value.floor()
+    # Match Math.round, including a negative half going toward positive infinity.
+    number_text(whole + (if value - whole >= 0.5: 1.0 else: 0.0))
+
+fn row(index: usize, status: string, value: string, target: string, note: string?) -> Target:
+    Target {
+        metric: NAME,
+        name: if index == 0: "modules rechecked, private body edit" else: "modules rechecked, public signature edit",
+        status,
+        value,
+        target,
+        note,
+    }
+
+fn unavailable(status: string, reason: string) -> List[Target]:
+    [for index in 0..2 => row(
+        index,
+        status,
+        "-",
+        if index == 0: "≤ 1" else: "≤ 1 + dependents",
+        .Some(if status == "n/a": "not supported by this hd: $reason" else: reason)
+    )]
+
+fn judged(index: usize, checked: Checked, allowed: usize, note: string?) -> Target:
+    target := "≤ $allowed"
+    let .Some(value) = checked.count else:
+        return row(
+            index,
+            "fail",
+            "-",
+            target,
+            .Some(checked.problem.unwrap_or("no modules_checked")),
+        )
+    # The reference judges a numeric summary even if that edited run exited nonzero.
+    row(
+        index,
+        if value.is_finite() && value <= f64(allowed): "pass" else: "fail",
+        count_label(value),
+        target,
+        note,
+    )
+
+fn allowed(modules: List[GeneratedModule], name: string) -> usize:
+    1 + modules.iter().filter(fn(module): module.imports.contains(&name)).count()
+
+fn check!(
+    hd: &HdCommand,
+    directory: Path,
+    environment: List[(string, string?)],
+    what: string,
+) -> Result[Checked, ToolError] $ Process + Clock:
+    output := capture!(hd, ["check", "--format", "json"], directory, environment, seconds=60)?
+    .Ok(Checked { problem: problem(&output, 60, what)?, count: count(output.stdout)? })
+
+fn measure!(
+    root: Path,
+    hd: &HdCommand,
+    directories: &Directories,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
+    let mut catalog = Catalog::new(root)?
+    package := generate_package!(&mut catalog, NAME, 1000)?
+    directory := directories.create!("pkg-small")?
+    cache := directories.create!("cache")?
+    write_tree!(directory, package.files)?
+    let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(cache)))]
+    warm := check!(hd, directory, environment, "the warm-up check")?
+    if (failure := warm.problem).is_some():
+        return .Ok(unavailable("fail", failure.expect("failed warm-up")))
+    if warm.count.is_none():
+        return .Ok(unavailable("n/a", "no modules_checked in the JSON summary"))
+    module := package.modules[package.modules.len() / 2]
+    editors := Editors::new()?
+    file := directory.join(module.file)
+    # cost: the original three sequential checks and two selected-file edits;
+    # one linear scan of module imports for direct dependents, not reachability.
+    text := read_text!(file).map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(file, editors.body(text)?).map_err(fn(error): ToolError.Host("$error"))?
+    body := check!(hd, directory, environment, "the check after a body edit")?
+    changed := read_text!(file).map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(file, editors.signature(changed)?).map_err(fn(error): ToolError.Host("$error"))?
+    signature := check!(hd, directory, environment, "the check after a signature edit")?
+    .Ok(
+        [
+            judged(0, body, 1, .None),
+            judged(
+                1,
+                signature,
+                allowed(package.modules, module.name),
+                .Some("${module.name} and its dependents"),
+            ),
+        ],
+    )
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    _suite: Path,
+    _memo: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
+    using! directories = Directories::new(keep)
+    result := measure!(root, hd, &directories)
+    directories.close!()?
+    result
+
+tests:
+    it("recheck precision uses the last summary and distinguishes absent and numeric fields"):
+        assert_equal(
+            count("noise\n{\"kind\":\"summary\",\"modules_checked\":7}\n{\"kind\":\"summary\"}")
+                .expect("last"),
+            .None,
+        )
+        assert_equal(
+            count("[]\n{\"kind\":\"summary\",\"modules_checked\":true}").expect("bool"),
+            .None,
+        )
+        assert_equal(
+            count("\u{feff} {\"kind\":\"summary\",\"modules_checked\":-1.5}\r\n").expect("numeric"),
+            .Some(-1.5),
+        )
+
+    it("recheck precision retains numeric-summary precedence and JS count rounding"):
+        result := judged(0, Checked { problem: .Some("failed run"), count: .Some(1.0) }, 1, .None)
+        assert_equal(result.status, "pass")
+        assert_equal(result.note, .None)
+        assert_equal(count_label(-1.5), "-1")
+        assert_equal(count_label(-0.5), "0")
+        assert_equal(count_label(2.5), "3")
+        assert_equal(count_label(1e21), "1e+21")
+        missing := judged(1, Checked { problem: .None, count: .None }, 2, .None)
+        assert_equal(missing.target, "≤ 2")
+        assert_equal(missing.note, .Some("no modules_checked"))
+
+    it("recheck precision counts direct dependents without walking their dependents"):
+        modules := [
+            GeneratedModule { name: "a", file: "a", imports: [], test_name: "a" },
+            GeneratedModule { name: "b", file: "b", imports: ["a"], test_name: "b" },
+            GeneratedModule { name: "c", file: "c", imports: ["b"], test_name: "c" },
+        ]
+        assert_equal(allowed(modules, "a"), 2)
+        assert_equal(allowed(modules, "c"), 1)
