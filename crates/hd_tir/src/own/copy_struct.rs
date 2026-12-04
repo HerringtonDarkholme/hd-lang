@@ -236,12 +236,12 @@ mod tests {
                     assert_eq!(b.data[read][1], ReadMode::Use as u32);
                 }
             }
-            let once = crate::ir::print(&b);
+            let once = b.clone();
             assert_eq!(super::expand(&mut b, &Facts, &mut topo, &mut edits), Ok(()));
-            assert_eq!(crate::ir::print(&b), once);
+            assert_eq!(b, once);
         }
         let mut constant = body(Ty(45), &[0], true);
-        let before = crate::ir::print(&constant);
+        let before = constant.clone();
         assert_eq!(
             super::expand(
                 &mut constant,
@@ -251,7 +251,7 @@ mod tests {
             ),
             Ok(())
         );
-        assert_eq!(crate::ir::print(&constant), before);
+        assert_eq!(constant, before);
     }
 
     #[test]

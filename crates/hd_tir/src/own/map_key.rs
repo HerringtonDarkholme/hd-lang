@@ -98,11 +98,7 @@ mod tests {
             run(&mut b);
             run(&mut b);
             assert_eq!(b.tags.iter().filter(|&&t| t == Tag::Retain).count(), n);
-            assert!(
-                verify_owned(&b, &Facts).is_empty(),
-                "{}",
-                crate::ir::print(&b)
-            );
+            assert!(verify_owned(&b, &Facts).is_empty(), "{b:?}");
             for (i, &tag) in b.tags.iter().enumerate() {
                 if tag == Tag::Retain {
                     assert_eq!(b.anchors[i], b.anchors[b.data[i][0] as usize]);

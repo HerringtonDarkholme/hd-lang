@@ -1209,7 +1209,7 @@ mod tests {
             Ok(true)
         );
         assert_eq!(copy.inlined_shared.len(), 1);
-        assert!(copyable(&copy), "{}", crate::ir::print(&copy));
+        assert!(copyable(&copy), "{copy:?}");
         let original = copy.cap_local[0].raw();
         let n = NodeIdx::from_raw(1);
         let mut b = TirBuilder::new(DefId::from_raw(2), BodyKind::Fn);

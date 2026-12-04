@@ -991,6 +991,7 @@ impl std::fmt::Display for Place {
     }
 }
 
+#[cfg(test)]
 impl std::str::FromStr for Place {
     type Err = String;
 
@@ -3543,135 +3544,6 @@ fn constant_rows(b: &Body, errs: &mut Vec<VerifyError>) {
             }
         }
     }
-}
-
-/// Prints a body as text. Every column is printed, so `parse` rebuilds it.
-#[must_use]
-pub fn print(b: &Body) -> String {
-    let mut o = String::new();
-    let phase = match b.phase {
-        Phase::Checked => "",
-        Phase::Instance => " Instance",
-        Phase::Lowered => " Lowered",
-        Phase::Elaborated => " Elaborated",
-    };
-    let _ = writeln!(o, "body {} {:?}{phase}", b.item.raw(), b.kind);
-    let words = |v: &[u32]| {
-        v.iter()
-            .map(|w| {
-                if *w == NONE {
-                    "-".to_owned()
-                } else {
-                    w.to_string()
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    for i in 0..b.local_ty.len() {
-        let _ = writeln!(
-            o,
-            "local {} {} {} {}",
-            b.local_ty[i].0,
-            b.local_name[i].raw(),
-            words(&[b.local_syn[i].raw()]),
-            b.local_flags[i]
-        );
-    }
-    for i in 0..b.sub_root.len() {
-        let p = b.sub_params[i];
-        let _ = writeln!(
-            o,
-            "sub {} {} {} {}",
-            words(&[b.sub_root[i]]),
-            p.start,
-            p.len,
-            b.sub_flags[i]
-        );
-    }
-    let _ = writeln!(o, "labels {}", words(&b.label_inst));
-    let caps: Vec<u32> = b.cap_local.iter().map(|l| l.raw()).collect();
-    let _ = writeln!(o, "caps {}", words(&caps));
-    let modes: Vec<u32> = b.cap_mode.iter().map(|m| *m as u32).collect();
-    let _ = writeln!(o, "modes {}", words(&modes));
-    let _ = writeln!(o, "extra {}", words(&b.extra));
-    for st in &b.strings {
-        let _ = write!(o, "str ");
-        for x in st.bytes() {
-            let _ = write!(o, "{x:02x}");
-        }
-        let _ = writeln!(o, ".");
-    }
-    if !b.label.is_empty() {
-        let _ = write!(o, "label ");
-        for x in b.label.bytes() {
-            let _ = write!(o, "{x:02x}");
-        }
-        let _ = writeln!(o, ".");
-    }
-    for [inst, local] in &b.fallback {
-        let _ = writeln!(o, "fallback {inst} {local}");
-    }
-    for (call, arg) in &b.held_args {
-        let _ = writeln!(o, "heldarg {call} {arg}");
-    }
-    for slot in &b.loan_slots {
-        let _ = write!(
-            o,
-            "loanslot {} {} {} {}",
-            slot.call,
-            slot.value,
-            slot.origin,
-            u32::from(slot.expand)
-        );
-        for step in &slot.path {
-            match step {
-                LoanField::Field(index) => {
-                    let _ = write!(o, " 0 {index}");
-                }
-                LoanField::Variant(index) => {
-                    let _ = write!(o, " 1 {index}");
-                }
-            }
-        }
-        let _ = writeln!(o);
-    }
-    for (sub, local) in &b.exit_drops {
-        let _ = writeln!(o, "exitdrop {} {}", sub.raw(), local.raw());
-    }
-    for (sub, local, storage) in &b.storage {
-        let _ = writeln!(
-            o,
-            "storage {} {} {}",
-            sub.raw(),
-            local.raw(),
-            storage.name()
-        );
-    }
-    for (inst, block) in &b.cancel {
-        let _ = writeln!(o, "cancel {inst} {block}");
-    }
-    for [inst, word, before, after, buffer] in &b.stable_lists {
-        let _ = writeln!(o, "stablelist {inst} {word} {before} {after} {buffer}");
-    }
-    for (inst, read) in &b.forwarded_reads {
-        let _ = writeln!(o, "forwardread {inst} {read}");
-    }
-    for (t, bits) in &b.consts {
-        let _ = writeln!(o, "const {} {bits}", t.0);
-    }
-    for i in 0..b.len() {
-        let [a, w] = b.data[i];
-        let _ = writeln!(
-            o,
-            "%{i} = {} {} : {} @{}",
-            b.tags[i].name(),
-            words(&[a, w]),
-            b.ty[i].0,
-            words(&[b.syn[i].raw()])
-        );
-    }
-    o
 }
 
 #[cfg(test)]

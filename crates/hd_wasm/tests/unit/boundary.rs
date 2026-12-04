@@ -11,7 +11,7 @@ mod discarded_tests {
     use hd_wasm::testing::rt::Helper;
 
     use hd_base::{NodeIdx, Symbol};
-    use hd_tir::ir::{BodyKind, Place};
+    use hd_tir::ir::{BodyKind, Place, Proj};
 
     #[test]
     fn opaque_signature_nodes_use_declared_width_without_expansion() {
@@ -67,13 +67,16 @@ mod discarded_tests {
         i
     }
 
-    fn place(b: &mut Body, text: &str) -> u32 {
-        let p: Place = text.parse().expect("place");
+    fn place(b: &mut Body, p: &Place) -> u32 {
         match (p.words(), p.root) {
             (Some(words), _) => b.push_record(&words),
             (None, PlaceRoot::Local(l)) => l.raw() | hd_tir::ir::place::BARE_LOCAL,
             _ => unreachable!("place words"),
         }
+    }
+
+    fn local0() -> Place {
+        Place::local(hd_base::LocalId::from_raw(0))
     }
 
     fn body() -> Body {
@@ -95,9 +98,15 @@ mod discarded_tests {
     #[test]
     fn tag_tests_copies_and_drops_do_not_observe_payload_bytes() {
         let mut b = body();
-        let destination = place(&mut b, "[$0]");
+        let destination = place(&mut b, &local0());
         inst(&mut b, Tag::Store, destination, 0);
-        let source = place(&mut b, "[$0 as .0 .0]");
+        let source = place(
+            &mut b,
+            &Place {
+                proj: vec![Proj::Variant(0), Proj::Field(0)],
+                ..local0()
+            },
+        );
         let read = inst(&mut b, Tag::Read, source, 0);
         let branches = b.push_record(&[0, NONE, NONE]);
         inst(&mut b, Tag::SwitchTag, read, branches);
@@ -110,7 +119,13 @@ mod discarded_tests {
     fn references_captures_returns_and_calls_keep_owned_decoding() {
         for use_ in [Tag::Ref, Tag::Return, Tag::Call] {
             let mut b = body();
-            let p = place(&mut b, "[%0]");
+            let p = place(
+                &mut b,
+                &Place {
+                    root: PlaceRoot::Value(Ref(0)),
+                    proj: vec![],
+                },
+            );
             match use_ {
                 Tag::Ref => {
                     inst(&mut b, Tag::Ref, p, 0);
@@ -128,7 +143,7 @@ mod discarded_tests {
             assert!(!tags_only(&b, 0), "{use_:?}");
         }
         let mut b = body();
-        let p = place(&mut b, "[$0]");
+        let p = place(&mut b, &local0());
         inst(&mut b, Tag::Store, p, 0);
         b.local_flags[0] |= local_flags::CAPTURED;
         finish(&mut b, NONE);
@@ -142,7 +157,13 @@ mod discarded_tests {
     fn a_payload_used_as_an_element_key_is_an_observation() {
         let mut b = body();
         let other = inst(&mut b, Tag::Hole, NONE, NONE);
-        let destination = place(&mut b, &format!("[%{other} [%0]]"));
+        let destination = place(
+            &mut b,
+            &Place {
+                root: PlaceRoot::Value(Ref(other)),
+                proj: vec![Proj::Elem(Ref(0))],
+            },
+        );
         inst(&mut b, Tag::Store, destination, other);
         finish(&mut b, NONE);
         assert!(!tags_only(&b, 0));

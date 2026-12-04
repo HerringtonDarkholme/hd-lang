@@ -3397,11 +3397,7 @@ mod lending_tests {
             )
             .map_err(|e| format!("{e:?}"))?;
             let errors = crate::ir::verify_owned(&body, &ReadOnly);
-            assert!(
-                errors.is_empty(),
-                "control {control}: {errors:?}\n{}",
-                crate::ir::print(&body)
-            );
+            assert!(errors.is_empty(), "control {control}: {errors:?}\n{body:?}");
             assert_eq!(
                 body.exit_drops.is_empty(),
                 matches!(control, 0 | 2 | 3 | 5),
@@ -3437,13 +3433,13 @@ mod lending_tests {
                 &mut super::super::OwnScratch::default(),
             )?;
             let errors = crate::ir::verify_owned(&body, &ReadOnly);
-            assert!(errors.is_empty(), "{errors:?}\n{}", crate::ir::print(&body));
+            assert!(errors.is_empty(), "{errors:?}\n{body:?}");
             let read = (0..body.len())
                 .find(|&i| {
                     body.tags[i] == Tag::Read
                         && body.view(body.data[i][0]).local() == Some(source.raw())
                 })
-                .unwrap_or_else(|| panic!("the source copy\n{}", crate::ir::print(&body)));
+                .unwrap_or_else(|| panic!("the source copy\n{body:?}"));
             assert_eq!(body.data[read][1] == ReadMode::Borrow as u32, !mutate);
             if mutate {
                 body.data[read][1] = ReadMode::Borrow as u32;
