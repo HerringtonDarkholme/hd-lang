@@ -148,7 +148,19 @@ pub fn attribute(map: string, module: List[u8], raw_map: string) -> Result[Attri
 
 tests:
     fn probe() -> (string, List[u8]):
-        map := "       -        8        8 TYPE\n       -       10        5 FUNCTION\n       -       15        7 TABLE\n       -       1c        5 MEMORY\n       -       21        b GLOBAL\n       0        0        0         __stack_pointer\n       -       2c       14 EXPORT\n       -       40       14 CODE\n       -       41        9         probe.o:(hd_web::inner)\n       -       41        9                 hd_web::inner\n       -       4a        8         probe.o:(entry)\n       -       4a        8                 entry\n"
+        map := """       -        8        8 TYPE
+       -       10        5 FUNCTION
+       -       15        7 TABLE
+       -       1c        5 MEMORY
+       -       21        b GLOBAL
+       0        0        0         __stack_pointer
+       -       2c       14 EXPORT
+       -       40       14 CODE
+       -       41        9         probe.o:(hd_web::inner)
+       -       41        9                 hd_web::inner
+       -       4a        8         probe.o:(entry)
+       -       4a        8                 entry
+"""
         (
             map,
             [

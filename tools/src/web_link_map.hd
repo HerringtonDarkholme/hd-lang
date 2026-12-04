@@ -60,7 +60,14 @@ fn hexadecimal(text: string) -> f64:
 
 tests:
     it("web link map: chunk aliases do not become extra function records"):
-        text := "       -        8        8 TYPE\n       -       40       14 CODE\n       -       41        9         probe.o:(hd_web::inner)\n       -       41        9                 hd_web::inner\n       -       41        9                 hd_web::alias\n       -       4a        8         probe.o:(entry)\n       -       4a        8                 entry\n"
+        text := """       -        8        8 TYPE
+       -       40       14 CODE
+       -       41        9         probe.o:(hd_web::inner)
+       -       41        9                 hd_web::inner
+       -       41        9                 hd_web::alias
+       -       4a        8         probe.o:(entry)
+       -       4a        8                 entry
+"""
         map := read_link_map(text).expect("map")
         assert_equal(map.sections.len(), 2)
         assert_equal(map.sections[1].bytes, 20.0)
@@ -71,12 +78,17 @@ tests:
     it("web link map: unmatched symbols fail and non-code rows stay out"):
         assert(
             read_link_map(
-                "       -       40       14 CODE\n       -       41        9                 orphan\n",
+                """       -       40       14 CODE
+       -       41        9                 orphan
+""",
             )
                 .is_err(),
         )
         map := read_link_map(
-            "header\n       -       21        b GLOBAL\n       0        0        0         __stack_pointer\n",
+            """header
+       -       21        b GLOBAL
+       0        0        0         __stack_pointer
+""",
         )
             .expect("globals")
         assert_equal(map.sections.len(), 1)
