@@ -74,8 +74,6 @@ const LOOPS: readonly Loop[] = [
 
 export const allocations: Metric = {
   name: NAME,
-  summary:
-    "bytes allocated per iteration of counted, list and map loops and an iterator chain (V8 heap stats)",
   async run(context) {
     const probe = heapProbe();
     const results: TargetResult[] = [];

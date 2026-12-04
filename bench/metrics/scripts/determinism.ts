@@ -27,7 +27,6 @@ const PROGRAMS = ["readonly-provider", "interpolate-optional", "tuple-short-bind
 
 export const determinism: Metric = {
   name: NAME,
-  summary: "same inputs run 10 times give byte-identical output",
   async run(context) {
     const { dir } = failingPackage(NAME);
     const programs = makeTempDir("determinism");

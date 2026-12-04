@@ -63,7 +63,6 @@ const totalCpu = (results: readonly RunResult[]): number =>
 
 export const concurrency: Metric = {
   name: NAME,
-  summary: "N = 1, 4, 16 (64 with --max) concurrent hd check: p95 latency and total CPU",
   async run(context) {
     const cores = availableParallelism();
     const counts = context.max ? [4, 16, 64] : [4, 16];

@@ -106,7 +106,6 @@ async function pageSize(): Promise<number> {
 
 export const longSession: Metric = {
   name: NAME,
-  summary: "RSS across 1,000 REPL inputs on the session API (in-process, cargo test)",
   async run(context) {
     const page = await pageSize();
     const bound = growthBound(BASELINE_INPUT, INPUTS, page);

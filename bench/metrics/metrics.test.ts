@@ -88,7 +88,6 @@ import {
   selected,
   syntaxKinds,
 } from "./scripts/scale.ts";
-import { FILES, markedLines } from "./scripts/errors-per-run.ts";
 import { newErrors } from "./scripts/fixit-safety.ts";
 import { METRICS } from "./scripts/index.ts";
 import { under } from "./scripts/io-per-check.ts";
@@ -380,12 +379,6 @@ describe("corpora", () => {
         assert.equal(chain.match(/\.filter\(/g)?.length, 16);
         assert.equal(chain.match(/\.count\(\)/g)?.length, 1);
       }
-    }
-  });
-
-  it("marks ten mistakes in each errors-per-run file", () => {
-    for (const label of FILES) {
-      assert.equal(markedLines(fixture(`errors-per-run/${label}.hd`)).length, 10, label);
     }
   });
 

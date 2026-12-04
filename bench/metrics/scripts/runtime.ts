@@ -95,7 +95,6 @@ const fmt = (ms: number): string => (ms < 10 ? ms.toFixed(1) : String(Math.round
 
 export const runtime: Metric = {
   name: NAME,
-  summary: "microbenchmarks of user programs: median and spread, against Node",
   async run(context) {
     const results: TargetResult[] = [];
     const ratios: number[] = [];

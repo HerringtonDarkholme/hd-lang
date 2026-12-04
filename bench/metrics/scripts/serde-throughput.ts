@@ -50,7 +50,6 @@ const mbPerSecond = (bytes: number, ms: number): number => bytes / MB / (ms / 10
 
 export const serdeThroughput: Metric = {
   name: NAME,
-  summary: "JSON encode and decode MB/s of derived types, against Node's JSON",
   async run(context) {
     const target = `≥ ${LIMIT.toFixed(2)}x`;
     const operations = ["encode", "decode"] as const;

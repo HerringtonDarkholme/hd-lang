@@ -33,7 +33,6 @@ export function newErrors(
 
 export const fixitSafety: Metric = {
   name: NAME,
-  summary: "mistake corpus: applied fix-its add no new error",
   async run(context) {
     const outcomes = await mistakeOutcomes(context);
     const target = "≥ 100.0%";

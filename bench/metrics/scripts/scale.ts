@@ -450,6 +450,5 @@ export function selected(names: string | undefined): readonly Shape[] {
 
 export const scale: Metric = {
   name: NAME,
-  summary: "every syntax node kind, repeated and nested, at n and 4n: no counter grows over 5x",
   run: (context) => scaleLines(context, selected(process.env.HD_SCALE_SHAPES)),
 };

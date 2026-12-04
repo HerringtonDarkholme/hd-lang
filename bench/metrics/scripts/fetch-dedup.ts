@@ -30,7 +30,6 @@ const TARGET = "= the first worktree's";
 
 export const fetchDedup: Metric = {
   name: NAME,
-  summary: `a dependency used by ${WORKTREES} worktrees with one shared cache is fetched once`,
   async run(context) {
     const setup = await prepareDependent(context.hd);
     if ("na" in setup) {

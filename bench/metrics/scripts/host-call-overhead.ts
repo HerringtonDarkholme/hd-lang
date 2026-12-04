@@ -65,7 +65,6 @@ const CROSSINGS: readonly Crossing[] = [
 
 export const hostCallOverhead: Metric = {
   name: NAME,
-  summary: "cost per host call: Console, Fs read, a serde-boundary call; loop minus empty loop",
   async run(context) {
     const results: TargetResult[] = [];
     context.log(`${NAME}: ${CROSSINGS.length} crossings, ${RUNS} runs each after a warm-up`);

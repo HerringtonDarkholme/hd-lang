@@ -11,7 +11,6 @@ const NAME = "diag-location";
 
 export const diagLocation: Metric = {
   name: NAME,
-  summary: "mistake corpus: share of diagnostics on the mistake's line",
   async run(context) {
     const outcomes = await mistakeOutcomes(context);
     const hits = outcomes.filter(

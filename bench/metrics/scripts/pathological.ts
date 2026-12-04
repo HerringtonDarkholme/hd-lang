@@ -124,7 +124,6 @@ async function runCase(context: MetricContext, entry: PathologicalCase, startup:
 
 export const pathological: Metric = {
   name: NAME,
-  summary: "compile-time stress cases: time and memory budgets, near-linear growth",
   async run(context) {
     const startupRuns: number[] = [];
     for (let index = 0; index < 3; index++) {

@@ -65,7 +65,7 @@ pub fn parse_command!(text: string, base: Path) -> Result[HdCommand, ToolError] 
     .Ok(HdCommand { argv, display: text })
 
 @error
-enum InvocationError:
+pub enum InvocationError:
     @error("$error")
     Start(
         @from
@@ -81,19 +81,28 @@ fn attempt!(
     hd: &HdCommand,
     args: List[string],
     cwd: Path,
-    env: List[(string, string)],
+    env: List[(string, string?)],
     seconds: i64,
 ) -> Result[ProcessOutput, InvocationError] $ Process + Clock:
     command := Command {
         program: hd.argv[0],
         args: [hd.argv.slice(1, hd.argv.len())..., args...],
         current_dir: .Some(cwd),
-        env: [("NO_COLOR", .Some("1")), [for (key, value) in env => (key, .Some(value))]...],
+        env: [("NO_COLOR", .Some("1")), env...],
     }
     apply!(
         timeout(Duration::seconds(seconds), cleanup=1s),
         fn!() -> Result[ProcessOutput, InvocationError] $ Process: .Ok(command.run!()?)
     )
+
+pub fn invoke_timed!(
+    hd: &HdCommand,
+    args: List[string],
+    cwd: Path,
+    env: List[(string, string?)] = [],
+    seconds: i64 = 60,
+) -> Result[ProcessOutput, InvocationError] $ Process + Clock:
+    attempt!(hd, args, cwd, env, seconds)
 
 pub fn invoke!(
     hd: &HdCommand,
@@ -102,7 +111,7 @@ pub fn invoke!(
     env: List[(string, string)] = [],
     what: string = "",
 ) -> Result[ProcessOutput, ToolError] $ Process + Clock:
-    match attempt!(hd, args, cwd, env, 60):
+    match invoke_timed!(hd, args, cwd, [for (key, value) in env => (key, .Some(value))]):
         .Ok(output) => .Ok(output)
         .Err(.Start(error)) => .Err(.Host("$error"))
         .Err(.Deadline(_error)) =>

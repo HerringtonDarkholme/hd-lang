@@ -1,7 +1,7 @@
 // The contract between the runner and a metric script.
 //
 // A metric script exports one `MetricImplementation`; pillars.json supplies
-// its pillar in the dispatcher. It measures, never writes to the
+// its pillar and summary in the dispatcher. It measures, never writes to the
 // repository, and returns one result per target in its row of the Goal
 // Metrics tables (docs/compiler/goals.md). A target the
 // `hd` under test cannot be measured on, such as `hd fmt` on an `hd` with
@@ -175,4 +175,4 @@ export const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
 /** Measurement implementations share their pillar metadata through pillars.json. */
-export type MetricImplementation = Omit<Metric, "pillar">;
+export type MetricImplementation = Omit<Metric, "pillar" | "summary">;

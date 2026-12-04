@@ -34,7 +34,6 @@ const TOTAL_LIMIT_MS = 1_000;
 
 export const unitTestPerf: Metric = {
   name: NAME,
-  summary: "hd test of 1,000 generated unit tests, warm, and the overhead per test",
   async run(context) {
     const labels = ["1,000 unit tests, warm", "overhead per unit test"] as const;
     const dirs = [LARGE, SMALL].map((tests) => writePackage(`units-${tests}`, unitPackage(tests)));

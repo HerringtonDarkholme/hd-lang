@@ -106,7 +106,6 @@ async function shrinkTime(context: MetricContext, seed: string[]): Promise<Targe
 
 export const proptestPerf: Metric = {
   name: NAME,
-  summary: "property-test cases per second with derived Arbitrary, and time to shrink a failure",
   async run(context) {
     const seed = (await supportsFlag(context.hd, "test", "--seed", makeTempDir("seed-probe")))
       ? ["--seed", SEED]

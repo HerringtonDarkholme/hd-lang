@@ -44,7 +44,6 @@ export function under(paths: Iterable<string>, roots: readonly string[], cwd: st
 
 export const ioPerCheck: Metric = {
   name: NAME,
-  summary: "source files a warm check reads after a one-module edit",
   async run(context) {
     const log = join(makeTempDir("trace"), "trace.log");
     const tracer = fileTracer(log);

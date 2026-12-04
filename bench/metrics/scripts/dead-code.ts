@@ -158,7 +158,6 @@ async function unusedStd(context: MetricContext): Promise<TargetResult> {
 
 export const deadCode: Metric = {
   name: NAME,
-  summary: "Wasm bytes per 1,000 generated lines; no unused std in a std-free program",
   async run(context) {
     context.log(`${NAME}: builds of the 1k and 10k packages, and a std-free program`);
     return [await bytesPerThousand(context), await unusedStd(context)];

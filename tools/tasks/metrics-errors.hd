@@ -1,0 +1,60 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_errors.run
+use pkg.metrics_process.HdCommand
+use pkg.metrics_model.Target
+use std.cli.{Args, args}
+use std.console.{eprintln, print}
+use std.encoding.json.{encode, decode}
+use std.fs.{FsRead, FsWrite, temp_dir}
+use std.host.{Env, env}
+use std.path.Path
+use std.process.{ExitCode, Process}
+use std.time.Clock
+
+pub fn main!() -> ExitCode $ Args + Console + Env + FsRead + FsWrite + Process + Clock:
+    values := args()
+    let start: usize = 0
+    let directory: Path? = .None
+    let mut environment: List[(string, string?)] = []
+    while values.get(start) != .Some("--") && start + 1 < values.len():
+        if values[start] == "--directory":
+            directory = .Some(Path(values[start + 1]))
+        else if values[start] == "--cache-env":
+            match decode::[string?](values[start + 1]):
+                .Ok(cache) => environment.push(("HD_CACHE", cache))
+                .Err(error) =>
+                    eprintln("$error")
+                    return ExitCode(2)
+        else:
+            eprintln("unknown metric argument: ${values[start]}")
+            return ExitCode(2)
+        start += 2
+    if values.get(start) != .Some("--") || values.len() <= start + 1:
+        eprintln(
+            "usage: bash scripts/hd-tools.sh metrics-errors [--directory PATH] -- HD [ARGS...]",
+        )
+        return ExitCode(2)
+    root := Path(env("HD_TOOLS_ROOT").unwrap_or(".."))
+    hd := HdCommand {
+        argv: values.slice(start + 1, values.len()),
+        display: values.slice(start + 1, values.len()).join(" "),
+    }
+    match execute!(root, &hd, directory, environment):
+        .Ok(results) =>
+            print(encode(results) + "\n")
+            ExitCode(0)
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)
+
+fn execute!(
+    root: Path,
+    hd: &HdCommand,
+    directory: Path?,
+    environment: List[(string, string?)],
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
+    if (path := directory).is_some():
+        return run!(root, hd, path.expect("provided directory"), environment)
+    using! temporary = temp_dir!("hd-metrics-errors-per-run-")
+        .map_err(fn(error): ToolError.Host("$error"))?
+    run!(root, hd, temporary.path, environment)

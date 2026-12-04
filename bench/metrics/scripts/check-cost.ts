@@ -39,7 +39,6 @@ const TARGET = "≤ 1.30x";
 
 export const checkCost: Metric = {
   name: NAME,
-  summary: "run time of a checked-arithmetic loop, checks on vs off, optimized pipeline",
   async run(context) {
     const packages = new Map(
       [SMALL, LARGE].map((rounds) => [

@@ -16,7 +16,6 @@ const TIMEOUT_MS = 30_000;
 
 export const coldCheck: Metric = {
   name: NAME,
-  summary: "cold hd check of a 10k-line package, median of 3 fresh copies",
   async run(context) {
     const { dir: source, pkg } = materialize("10k", NAME);
     context.log(`${NAME}: ${pkg.lines} lines, ${RUNS} cold checks`);

@@ -20,7 +20,6 @@ const TOKEN_LIMIT = 60;
 
 export const mistakes: Metric = {
   name: NAME,
-  summary: "single-mistake corpus: one diagnostic each, fix-it resolution, diagnostic size",
   async run(context) {
     const outcomes = await mistakeOutcomes(context);
     const results: TargetResult[] = [];

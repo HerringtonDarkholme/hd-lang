@@ -125,8 +125,6 @@ async function measureCommand({
 
 export const resources: Metric = {
   name: NAME,
-  summary:
-    "CPU time and peak RSS of check, test and build on small, 10k and 50k lines, cold and warm",
   async run(context) {
     if (!canMeasure()) {
       return [

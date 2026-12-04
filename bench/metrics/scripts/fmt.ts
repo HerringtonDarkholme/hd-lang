@@ -21,7 +21,6 @@ const TIMEOUT_MS = 30_000;
 
 export const fmt: Metric = {
   name: NAME,
-  summary: "hd fmt time on a 10k-line package, and idempotence",
   async run(context) {
     const { dir } = materialize("10k", NAME);
     if (!(await supportsCommand(context.hd, "fmt", dir))) {

@@ -95,7 +95,6 @@ const mbPerSecond = (bytes: number, ms: number): number => bytes / MB / (ms / 10
 
 export const textThroughput: Metric = {
   name: NAME,
-  summary: "string build, split and regex MB/s, against Node",
   async run(context) {
     const target = `≥ ${LIMIT.toFixed(2)}x`;
     let node: Record<string, unknown>;
