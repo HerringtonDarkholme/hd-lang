@@ -197,13 +197,22 @@ pub fn held_args(b: &Body, call: usize) -> u64 {
         return 0;
     }
     let args = b.call_args(call);
-    (args.iter().enumerate().take(64))
-        .filter(|&(_, &v)| {
-            Ref(v).as_inst().is_some_and(|i| {
-                let i = i.0 as usize;
-                b.tags[i] == Tag::Ref && b.data[i][1] & (FRAME | TAKES) != 0
-            })
+    arg_mask(args, |_, v| {
+        Ref(v).as_inst().is_some_and(|i| {
+            let i = i.0 as usize;
+            b.tags[i] == Tag::Ref && b.data[i][1] & (FRAME | TAKES) != 0
         })
+    })
+}
+
+/// The bit `k` of the mask is set when `pred(k, args[k])` holds, over the
+/// first 64 arguments (the width of a call's argument masks).
+#[must_use]
+pub fn arg_mask(args: &[u32], mut pred: impl FnMut(usize, u32) -> bool) -> u64 {
+    args.iter()
+        .enumerate()
+        .take(64)
+        .filter(|&(k, &v)| pred(k, v))
         .fold(0, |mask, (k, _)| mask | 1 << k)
 }
 
@@ -234,15 +243,13 @@ pub fn promotable_args_in(b: &Body, call: usize, facts: &Promotion) -> u64 {
         return 0;
     }
     let args = crate::inline::arguments(b, call);
-    (args.iter().enumerate().take(64))
-        .filter(|&(_, &v)| {
-            census_work(1);
-            Ref(v).as_inst().is_some_and(|i| {
-                lent_ref_with(b, i.0 as usize, call, Some(&facts.census), false)
-                    .is_some_and(|steps| steps == Steps::InPlace)
-            })
+    arg_mask(args, |_, v| {
+        census_work(1);
+        Ref(v).as_inst().is_some_and(|i| {
+            lent_ref_with(b, i.0 as usize, call, Some(&facts.census), false)
+                .is_some_and(|steps| steps == Steps::InPlace)
         })
-        .fold(0, |mask, (k, _)| mask | 1 << k)
+    })
 }
 
 /// Whether `Ref` `i` of `b` is a read-only reference to a part of a local
@@ -474,20 +481,18 @@ pub fn inline_args(
     }
     let args = b.call_args(call);
     let facts = effects.promotion.get_or_init(|| Census::new(b));
-    (args.iter().enumerate().take(64))
-        .filter(|&(k, &v)| {
-            Ref(v).as_inst().is_some_and(|i| {
-                let i = i.0 as usize;
-                match lent_ref_with(b, i, call, Some(facts), false) {
-                    Some(Steps::InPlace) => true,
-                    Some(_) if relaxed & 1 << k == 0 => false,
-                    Some(Steps::Elements) => true,
-                    Some(Steps::Deref) => !copy_writes && !effects.in_range(i + 1..call, may_write),
-                    None => false,
-                }
-            })
+    arg_mask(args, |k, v| {
+        Ref(v).as_inst().is_some_and(|i| {
+            let i = i.0 as usize;
+            match lent_ref_with(b, i, call, Some(facts), false) {
+                Some(Steps::InPlace) => true,
+                Some(_) if relaxed & 1 << k == 0 => false,
+                Some(Steps::Elements) => true,
+                Some(Steps::Deref) => !copy_writes && !effects.in_range(i + 1..call, may_write),
+                None => false,
+            }
         })
-        .fold(0, |mask, (k, _)| mask | 1 << k)
+    })
 }
 
 #[cfg(test)]
