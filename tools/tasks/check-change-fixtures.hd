@@ -101,9 +101,24 @@ fn case_3!() -> void $ FsWrite + Process:
     commit!(root, "lane removes the program", ["crates/hd_wasm/src/a.rs"])
     assert_equal(check!(root).status, 0)
 
+# A "fix-it" in a subject names a diagnostic edit, not a bug fix.
+fn case_4!() -> void $ FsWrite + Process:
+    using! directory = temp_dir!("check-change-").expect("directory")
+    root := directory.path
+    initialize!(root, PLAIN)
+    git!(root, ["checkout", "-qb", "lane"])
+    source!(root, PLAIN + "fn b() {}\n")
+    commit!(root, "add Finding::new for findings without a fix-it", ["crates/hd_wasm/src/a.rs"])
+    report := check!(root)
+    assert(!report.stderr.contains("NO TEST FOR A FIX"))
+    source!(root, PLAIN + "fn b() {}\nfn c() {}\n")
+    commit!(root, "fix the wrong answer in b", ["crates/hd_wasm/src/a.rs"])
+    assert(check!(root).stderr.contains("NO TEST FOR A FIX"))
+
 pub fn main!() -> void $ FsWrite + Process + Console:
     case_0!()
     case_1!()
     case_2!()
     case_3!()
-    println("check-change Git fixtures: 4 passed")
+    case_4!()
+    println("check-change Git fixtures: 5 passed")

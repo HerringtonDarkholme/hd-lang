@@ -301,3 +301,28 @@ pub(crate) fn opaque_argument() {
         }
     });
 }
+
+thread_local! {
+    static EMBED_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// Count the steps of the embedding checks on this thread
+/// (`data.embed.depth`, `data.embed.cycle`): one per struct entered by the
+/// component walk, the depth walk or the cycle path search, and one per
+/// embedded field they read. Use the driver's serial executor to measure a
+/// whole build.
+pub fn count_embed_steps<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    let previous = EMBED_STEPS.with(|c| c.replace(Some(0)));
+    let result = run();
+    let n = EMBED_STEPS.with(|c| c.replace(previous)).unwrap_or(0);
+    (result, n)
+}
+
+/// One step of an embedding check.
+pub(crate) fn embed_step() {
+    EMBED_STEPS.with(|c| {
+        if let Some(n) = c.get() {
+            c.set(Some(n + 1));
+        }
+    });
+}

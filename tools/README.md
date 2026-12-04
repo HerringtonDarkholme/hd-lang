@@ -316,3 +316,7 @@ hd fmt --check
 `metrics-store RUN.json DIRECTORY` writes daily goal-metric JSON, history and
 README files to the explicit data directory and prints the change summary.
 It shares `bench/metrics/pillars.json` with the measurement dispatcher.
+
+`wasm-size FILE.wasm` reports encoded section and function sizes, imports,
+exports, data previews and the existing padded-call/ref.func reachability
+heuristic as JSON. It reads the named artifact and never compiles or runs it.

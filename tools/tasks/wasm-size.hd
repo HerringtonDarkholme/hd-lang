@@ -1,0 +1,27 @@
+use pkg.wasm_size.report
+use pkg.doc_files.invocation_directory
+use std.cli.{Args, args}
+use std.host.Env
+use std.fs.{FsRead, read_bytes}
+use std.process.ExitCode
+use std.console.{print, eprintln}
+use std.encoding.json.encode_pretty
+
+pub fn main!() -> ExitCode $ Args + Env + FsRead + Console:
+    values := args()
+    if values.is_empty() || values[0].is_empty():
+        eprintln("usage: bash scripts/hd-tools.sh wasm-size FILE.wasm")
+        return ExitCode(2)
+    file := values[0]
+    match read_bytes!(invocation_directory().join(file)):
+        .Ok(bytes) =>
+            match report(file, bytes):
+                .Ok(output) =>
+                    print(encode_pretty(output) + "\n")
+                    ExitCode(0)
+                .Err(error) =>
+                    eprintln("$error")
+                    ExitCode(1)
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)

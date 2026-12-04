@@ -6083,3 +6083,425 @@ fn simd_legalize_adds_a_fixed_count_per_vector_operation() {
         );
     });
 }
+
+// Checker: #2622, a question about one local costs O(1), so a body's cost
+// is linear in its locals.
+/// `n` `let mut` locals, each passed by `&mut` three times.
+fn many_mut_locals(n: usize) -> String {
+    let mut s = String::from(
+        "fn bump(x: &mut i32) -> void:\n    *x = *x + 1\n\npub fn main() -> void $ Console:\n",
+    );
+    for i in 0..n {
+        let _ = writeln!(s, "    let mut v{i}: i32 = 0");
+    }
+    for i in 0..n {
+        for _ in 0..3 {
+            let _ = writeln!(s, "    bump(&mut v{i})");
+        }
+    }
+    s.push_str("    println(v0)\n");
+    s
+}
+
+#[test]
+fn mut_local_questions_cost_linear_work_in_the_locals() {
+    let mut base = 0;
+    for n in [1000, 10_000] {
+        let (out, work) =
+            hd_check::work::count_local_probes(|| compile(&many_mut_locals(n), &Goal::Analyze));
+        assert!(out.diags.is_empty(), "{n}: {}", out.render());
+        if n == 1000 {
+            base = work;
+        }
+        assert!(
+            base > 0 && work <= 10 * base + 100,
+            "local-set work for 1,000 and {n} locals: {base}, {work}"
+        );
+    }
+}
+
+// Ownership: #2616, a trait-object coercion's ownership proof asks the
+// body's use lists, built once, so the pass is linear in the coercions.
+/// The issue's `gen.py N`: `n` boxed values coerced to `*dyn Shape`.
+fn trait_object_coercions(n: usize) -> String {
+    let mut s = String::from(
+        "trait Shape:\n    fn area(&self) -> f64\n\nstruct Sq:\n    side: f64\nimpl Shape for Sq:\n    fn area(&self) -> f64: self.side * self.side\n\nfn use_it(s: *dyn Shape) -> f64: s.area()\n\nfn many() -> f64:\n    let mut t = 0.0\n",
+    );
+    for i in 0..n {
+        let _ = writeln!(s, "    b{i} := box(Sq {{ side: {i}.0 }})");
+        let _ = writeln!(s, "    t = t + use_it(b{i})");
+    }
+    s.push_str("    t\n\npub fn main() -> void $ Console:\n    println(many())\n");
+    s
+}
+
+#[test]
+fn trait_object_coercions_cost_linear_retain_planning() {
+    let mut base = 0;
+    for n in [500, 5000] {
+        let (out, work) = hd_tir::work::count_retain_scan_work(|| {
+            compile(
+                &trait_object_coercions(n),
+                &Goal::Program {
+                    entry: "main".into(),
+                },
+            )
+        });
+        assert!(out.diags.is_empty(), "{n}: {}", out.render());
+        if n == 500 {
+            base = work;
+        }
+        assert!(
+            base > 0 && work <= 10 * base + 100,
+            "retain scan work for 500 and {n} coercions: {base}, {work}"
+        );
+    }
+}
+
+// Ownership: #2617, a repeated uniqueness check behind a reference asks the
+// body's user rows, built once, so the pass is linear in the checks. The
+// rule is the optimized link's, so the program builds optimized.
+/// The issue's `gen.py N`: `n` pushes and element reads through `&mut`.
+fn pushes_through_a_reference(n: usize) -> String {
+    let mut s = String::from("fn fill(xs: &mut List[i32], k: i32) -> i32:\n    let mut t = 0\n");
+    for i in 0..n {
+        let _ = writeln!(s, "    xs.push(k + {i})");
+        let _ = writeln!(s, "    t = t + i32(xs.len()) + xs[{i}]");
+    }
+    s.push_str(
+        "    t\n\npub fn main() -> void $ Console:\n    let mut xs: List[i32] = []\n    println(fill(&mut xs, 1))\n",
+    );
+    s
+}
+
+#[test]
+fn repeated_checks_behind_a_reference_cost_linear_hoist_scans() {
+    on_test_stack(|| {
+        let mut base = 0;
+        for n in [500, 5000] {
+            let (out, work) = hd_tir::work::count_hoist_scan_work(|| {
+                build_at(
+                    &pushes_through_a_reference(n),
+                    hd_driver::OptLevel::Optimized,
+                )
+            });
+            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            if n == 500 {
+                base = work;
+            }
+            assert!(
+                base > 0 && work <= 10 * base + 100,
+                "hoist scan work for 500 and {n} pushes: {base}, {work}"
+            );
+        }
+    });
+}
+
+// Checker: #2623, a call cycle's inferred row settles by a worklist, so each
+// edge is revisited only when its callee's row grew.
+/// The issue's `gen.py N fwd`, with `fan` calls per function: a cycle of `n`
+/// functions, `g_i` calling the next `fan` ones in source order, the last
+/// printing, so the inferred `$ Console` crosses the whole cycle.
+fn call_cycle(n: usize, fan: usize) -> String {
+    let mut s = String::new();
+    for i in 0..n {
+        let _ = writeln!(
+            s,
+            "fn g{i}(n: i32) -> i32:\n    if n == 0:\n        return 0"
+        );
+        if i == n - 1 {
+            s.push_str("    println(\"x\")\n");
+        }
+        for k in 1..=fan {
+            let _ = writeln!(s, "    g{}(n - 1)", (i + k) % n);
+        }
+        s.push('\n');
+    }
+    s.push_str("pub fn main() -> void $ Console:\n    println(g0(3))\n");
+    s
+}
+
+#[test]
+fn call_cycle_rows_cost_linear_solve_work_in_width_and_fan() {
+    for fan in [1, 20] {
+        let mut base = 0;
+        for n in [200, 2000] {
+            let (out, work) =
+                hd_check::work::count_solve_work(|| compile(&call_cycle(n, fan), &Goal::Analyze));
+            assert!(out.diags.is_empty(), "{n}: {}", out.render());
+            if n == 200 {
+                base = work;
+            }
+            assert!(
+                base > 0 && work <= 10 * base + base / 2,
+                "fan {fan}: solve work for 200 and {n} functions: {base}, {work}"
+            );
+        }
+    }
+}
+
+// Resolver: #2678, the embedding checks (`data.embed.depth`,
+// `data.embed.cycle`) enter each struct once and read each embedded field
+// once. Before, the depth check enumerated every path: x6 per four structs
+// when each `S{i}` embeds `S{i+1}` and `S{i+2}`, and a chain cost more
+// than a hundred times as much for four times the structs.
+fn embedding_graph(n: usize, skip: bool) -> String {
+    let mut out = String::new();
+    for i in 0..n {
+        let _ = writeln!(out, "struct S{i}:");
+        if i + 1 < n {
+            let _ = writeln!(out, "    S{}", i + 1);
+        }
+        if skip && i + 2 < n {
+            let _ = writeln!(out, "    S{}", i + 2);
+        }
+        let _ = writeln!(out, "    f{i}: i32\n");
+    }
+    out.push_str("pub fn main() -> void $ Console:\n    println(\"ok\")\n");
+    out
+}
+
+#[test]
+fn embedding_depth_check_is_linear_in_the_structs() {
+    on_small_stack(|| {
+        // The first build also lowers the standard library; keep it out of
+        // the counts.
+        compile(&embedding_graph(2, false), &Goal::Analyze);
+        for (label, skip, sizes) in [
+            ("two edges per struct", true, [36, 72]),
+            ("a chain", false, [1_000, 4_000]),
+        ] {
+            let mut base = 0;
+            for n in sizes {
+                let (out, steps) = hd_resolve::work::count_embed_steps(|| {
+                    compile(&embedding_graph(n, skip), &Goal::Analyze)
+                });
+                assert!(out.diags.has_errors(), "{label} {n}: too deep expected");
+                eprintln!("embedding: {label}, {n} structs: {steps} steps");
+                assert!(steps > 0, "{label} {n}: no embedding steps counted");
+                eprintln!("embedding: {label}, {n} structs: {steps} steps");
+                assert!(steps > 0, "{label} {n}: no embedding steps counted");
+                if base == 0 {
+                    base = steps;
+                }
+                let ratio = sizes[1] as u64 / sizes[0] as u64;
+                assert!(
+                    steps <= base * ratio * 5 / 4,
+                    "{label}: embedding steps for {} and {n}: {base}, {steps}",
+                    sizes[0]
+                );
+            }
+        }
+    });
+}
+
+// Optimizer: #2688, the release scan for written heap objects walks a
+// type's fields with a worklist, so a chain of N structs, each holding a
+// `List` of the next, takes no native stack per level. Before, it
+// recursed once per level and a release build overflowed the stack at
+// 70,000 structs. A small thread stack overflows at a few thousand.
+fn struct_chain_with_lists(n: usize) -> String {
+    let mut out = String::new();
+    for i in 0..n {
+        let next = if i + 1 < n {
+            format!("List[S{}]", i + 1)
+        } else {
+            "i32".to_string()
+        };
+        let _ = writeln!(out, "struct S{i}:\n    next: {next}\n");
+    }
+    out.push_str(
+        "fn bump(x: &mut S0) -> void:\n    x.next = []\n\n\
+         pub fn main() -> void $ Console:\n    let mut s = S0 { next: [] }\n    bump(&mut s)\n    println(1)\n",
+    );
+    out
+}
+
+#[test]
+fn the_release_mutation_scan_takes_no_stack_per_field_level() {
+    // The default test-thread stack, at the issue's depth.
+    let mut src = MemorySources::default();
+    src.insert("main.hd", &struct_chain_with_lists(70_000));
+    let store = crate::warm_store();
+    let host = hd_testkit::serial_host(&src, &store);
+    let packages = hd_driver::Packages {
+        level: hd_driver::OptLevel::Optimized,
+        build_profile: hd_driver::BuildProfile::Release,
+        ..hd_driver::Packages::default()
+    };
+    let out = hd_driver::build_packages(
+        &host,
+        "app",
+        &packages,
+        &Goal::Program {
+            entry: "main".into(),
+        },
+    );
+    assert!(!out.diags.has_errors(), "{}", out.render());
+    assert!(out.wasm.is_some(), "links");
+}
+
+// Checker: #2679, an enum's shared data is checked with one name index of
+// its variants, one lookup per syntax variant, not a scan per variant.
+fn shared_data_enum(n: usize) -> String {
+    let mut out = String::from("enum Code(code: i32):\n");
+    for i in 0..n {
+        let _ = writeln!(out, "    V{i} -> Code({i})");
+    }
+    out.push_str("\npub fn main() -> void $ Console:\n    c := Code.V0\n    println(c.code)\n");
+    out
+}
+
+#[test]
+fn enum_shared_data_is_checked_in_time_linear_in_the_variants() {
+    on_test_stack(|| {
+        compile(&shared_data_enum(2), &Goal::Analyze);
+        let mut base = 0;
+        for n in [2_000, 8_000] {
+            let (out, probes) = hd_check::work::count_shared_variant_probes(|| {
+                compile(&shared_data_enum(n), &Goal::Analyze)
+            });
+            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            eprintln!("shared data: {n} variants, {probes} probes");
+            if base == 0 {
+                base = probes;
+            }
+            assert!(
+                base > 0 && probes <= base * (n as u64 / 2_000) * 5 / 4,
+                "variant probes for 2000 and {n}: {base}, {probes}"
+            );
+        }
+    });
+}
+
+fn compile_release(source: &str) -> Output {
+    let mut src = MemorySources::default();
+    src.insert("main.hd", source);
+    let store = crate::warm_store();
+    let host = hd_testkit::serial_host(&src, &store);
+    let packages = hd_driver::Packages {
+        level: hd_driver::OptLevel::Optimized,
+        build_profile: hd_driver::BuildProfile::Release,
+        ..hd_driver::Packages::default()
+    };
+    hd_driver::build_packages(
+        &host,
+        "app",
+        &packages,
+        &Goal::Program {
+            entry: "main".into(),
+        },
+    )
+}
+
+// Ownership: #2683, forwarding a copy (`self := s`) reads only the
+// instructions that name the local, not the whole body per store. Each
+// `mk(s)` call below inlines to one such binding.
+fn forwarded_copies(n: usize) -> String {
+    let mut out = String::from(
+        "fn mk(s: string) -> string:\n  s\n\nfn f(s: string) -> usize:\n  let mut t = 0\n",
+    );
+    for _ in 0..n {
+        out.push_str("  t += mk(s).len()\n");
+    }
+    out.push_str("  t\n\npub fn main() -> void $ Console:\n  println(f(\"x\"))\n");
+    out
+}
+
+#[test]
+fn copy_forwarding_reads_each_local_s_own_uses() {
+    on_test_stack(|| {
+        compile_release(&forwarded_copies(2));
+        let mut base = 0;
+        for n in [1_000, 4_000] {
+            let (out, work) =
+                hd_tir::work::count_forward_use_work(|| compile_release(&forwarded_copies(n)));
+            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            eprintln!("forward uses: {n} copies, {work} instructions read");
+            if base == 0 {
+                base = work;
+            }
+            assert!(
+                base > 0 && work <= base * (n as u64 / 1_000) * 5 / 4,
+                "forwarding reads for 1000 and {n}: {base}, {work}"
+            );
+        }
+    });
+}
+
+// Ownership: #2686, the short-loan root search finds the one store of a
+// local from the use census, not by scanning the body per local.
+fn list_lookups(n: usize) -> String {
+    let mut out = String::from(
+        "fn build() -> Map[string, string]:\n  {\"a\": \"b\"}\n\nfn f() -> usize:\n  let mut t = 0\n  let m = build()\n",
+    );
+    for _ in 0..n {
+        out.push_str("  match m.get(\"a\"):\n    .Some(w) => t += w.len()\n    .None => pass\n");
+    }
+    out.push_str("  t\n\npub fn main() -> void $ Console:\n  println(f())\n");
+    out
+}
+
+#[test]
+fn short_loan_root_search_reads_a_local_s_sole_store_in_one_step() {
+    on_test_stack(|| {
+        compile_release(&list_lookups(2));
+        let mut base = 0;
+        for n in [250, 1_000] {
+            let (out, work) =
+                hd_tir::work::count_short_root_work(|| compile_release(&list_lookups(n)));
+            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            eprintln!("short roots: {n} lookups, {work} instructions read");
+            if base == 0 {
+                base = work;
+            }
+            assert!(
+                base > 0 && work <= base * (n as u64 / 250) * 5 / 4,
+                "root search reads for 250 and {n}: {base}, {work}"
+            );
+        }
+    });
+}
+
+// Checker: a call cycle whose callee is checked before its caller keeps its
+// blocked verdicts across settles, so a settle does not re-walk the chain.
+/// `call_cycle` reversed: `g_i` calls the previous `fan` functions, so each
+/// body is checked after the callees it calls and the cycle closes last.
+fn call_cycle_rev(n: usize, fan: usize) -> String {
+    let mut s = String::new();
+    for i in 0..n {
+        let _ = writeln!(
+            s,
+            "fn g{i}(n: i32) -> i32:\n    if n == 0:\n        return 0"
+        );
+        if i == n - 1 {
+            s.push_str("    println(\"x\")\n");
+        }
+        for k in 1..=fan {
+            let _ = writeln!(s, "    g{}(n - 1)", (i + n - k) % n);
+        }
+        s.push('\n');
+    }
+    s.push_str("pub fn main() -> void $ Console:\n    println(g0(3))\n");
+    s
+}
+
+#[test]
+fn call_cycle_rows_checked_callee_first_cost_linear_solve_work() {
+    for fan in [1, 20] {
+        let mut base = 0;
+        for n in [200, 2000] {
+            let (out, work) = hd_check::work::count_solve_work(|| {
+                compile(&call_cycle_rev(n, fan), &Goal::Analyze)
+            });
+            assert!(out.diags.is_empty(), "{n}: {}", out.render());
+            if n == 200 {
+                base = work;
+            }
+            assert!(
+                base > 0 && work <= 10 * base + base / 2,
+                "fan {fan}: solve work for 200 and {n} functions: {base}, {work}"
+            );
+        }
+    }
+}

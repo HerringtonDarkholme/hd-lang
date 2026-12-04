@@ -9,7 +9,7 @@ use std.testing.hd_run
 it("check-change real Git fixtures"):
     output := hd_run!(*Command::new("check-change-fixtures"))
     assert_equal(output.status, 0, reason=output.stderr)
-    assert_equal(output.stdout, "check-change Git fixtures: 4 passed\n")
+    assert_equal(output.stdout, "check-change Git fixtures: 5 passed\n")
 
 @derive(Deserialize)
 struct ExpectedProgram:

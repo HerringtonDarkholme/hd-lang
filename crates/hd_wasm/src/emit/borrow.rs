@@ -391,7 +391,7 @@ fn walk_crossings(
 /// through a `*dyn Tr` or `*mut dyn Tr` (`Read [*$t]`): such a receiver
 /// lends the object at the pointer's data address, of one of the types
 /// [`Module::dyn_types`] lists for the trait.
-pub(super) fn dyn_receiver(
+pub(crate) fn dyn_receiver(
     pool: &InternPool,
     env: &dyn ProgramEnv,
     b: &Body,

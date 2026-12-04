@@ -159,7 +159,7 @@ mod tests {
             splice::apply(&mut b, &topo, &mut edits).unwrap();
             let check = b.tags.iter().rposition(|&t| t == Tag::IsUnique).unwrap();
             assert!(
-                hoist::repeats(&b, &Topology::new(&b), check),
+                hoist::repeats(&b, &Topology::new(&b), &hoist::Users::default(), check),
                 "through={through}"
             );
             let retain = b.tags.iter().position(|&t| t == Tag::Retain).unwrap();
@@ -169,12 +169,12 @@ mod tests {
             let set = b.tags.iter().position(|&t| t == Tag::Intrinsic).unwrap();
             b.data[retain][0] = u32_of(set);
             assert!(
-                hoist::repeats(&b, &Topology::new(&b), check),
+                hoist::repeats(&b, &Topology::new(&b), &hoist::Users::default(), check),
                 "through={through}"
             );
             b.data[retain][0] = b.record(b.data[set][1])[0];
             assert!(
-                !hoist::repeats(&b, &Topology::new(&b), check),
+                !hoist::repeats(&b, &Topology::new(&b), &hoist::Users::default(), check),
                 "through={through}"
             );
         }
