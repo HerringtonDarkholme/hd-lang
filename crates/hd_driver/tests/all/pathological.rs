@@ -986,6 +986,23 @@ fn fn_value_uses(width: usize, depth: usize) -> String {
     s
 }
 
+/// A function value copied through `n` bindings, each copy passed once.
+fn fn_value_chain_uses(n: usize) -> String {
+    let mut s = String::from(
+        "fn loose['a](value: &'a i32) -> void:\n    pass\n\nlet shared: i32 = 5\n\n\
+         fn apply['a](f: fn(&'a i32) -> void, value: &'a i32) -> void:\n    f(value)\n\n\
+         fn run['a]() -> fn(&'a i32) -> void:\n    g0 := loose\n",
+    );
+    for i in 1..=n {
+        let _ = writeln!(s, "    g{i} := g{}", i - 1);
+    }
+    for i in 1..=n {
+        let _ = writeln!(s, "    apply(g{i}, &shared)");
+    }
+    let _ = writeln!(s, "    g{n}");
+    s
+}
+
 /// #2258: what a function value needs at its inputs is traced once per
 /// local part, however many arguments and results read it: the work grows
 /// with the copies, not with the uses times the copies.
@@ -1014,6 +1031,20 @@ fn function_value_input_needs_are_traced_once_per_local() {
     assert!(
         deep > shallow && deep <= 2 * shallow + 8,
         "traced parts at depths 10 and 20: {shallow} and {deep}",
+    );
+    // #2682: each copy of a chain is used once, so each use reads the set
+    // of the copy before it instead of walking back to the first.
+    let chain = |n| {
+        let (out, traced) = hd_check::work::count_fn_input_traces(|| {
+            compile(&fn_value_chain_uses(n), &Goal::Analyze)
+        });
+        assert!(!out.diags.has_errors(), "chain {n}: {}", out.render());
+        traced
+    };
+    let (short, long) = (chain(500), chain(2000));
+    assert!(
+        short > 0 && long * 10 <= short * 45,
+        "traced parts for chains of 500 and 2000 copies: {short} and {long}",
     );
 }
 

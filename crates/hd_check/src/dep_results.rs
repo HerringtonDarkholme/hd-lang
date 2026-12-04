@@ -3576,7 +3576,6 @@ impl Ck<'_, '_> {
         {
             return found;
         }
-        let mut out = Vec::new();
         let push = |out: &mut Vec<(usize, Var)>, k: usize, var: Var| {
             if !out.contains(&(k, var)) {
                 out.push((k, var));
@@ -3587,24 +3586,67 @@ impl Ck<'_, '_> {
         // so a depth cap traced nothing past it (#1777). Values lead to
         // earlier values, and each local's part is traced once (`seen`),
         // which ends a cycle through a binding.
+        //
+        // Each local part is a frame that collects what its own trace
+        // writes; when it ends, its set is memoized in `values.inputs`
+        // and joined into its parent's, so a chain of copies `g2 := g1`
+        // reads the set of `g1` instead of walking back to the start
+        // (as rustc's query memos do). A part that met a cycle, or a part
+        // another frame traced and could not memoize, leaves every frame
+        // then open without a memo: their sets are incomplete.
+        let mut frames = vec![Frame {
+            key: None,
+            out: Vec::new(),
+        }];
+        // Frames below this index are incomplete.
+        let mut open_below = 0usize;
         let mut seen: HashSet<(u32, Vec<Part>)> = HashSet::default();
         let mut stack: Vec<Trace> = vec![Trace::Value(v, path)];
         while let Some(t) = stack.pop() {
             crate::work::fn_input_trace();
+            let top = frames.len() - 1;
             match t {
                 Trace::Value(v, path) => {
                     self.trace_value(ls, b, (v, path), &mut stack, &mut |k, var| {
-                        push(&mut out, k, var);
+                        push(&mut frames[top].out, k, var);
                     });
                 }
                 Trace::Local(l, path) => {
-                    if !seen.contains(&(l, path.clone())) {
-                        seen.insert((l, path.clone()));
-                        self.trace_local(ls, b, values, (l, &path), &mut stack, &mut out);
+                    let key = (l, path);
+                    let memo = values.inputs.borrow().get(&key).cloned();
+                    if let Some(found) = memo {
+                        for (k, var) in found {
+                            push(&mut frames[top].out, k, var);
+                        }
+                    } else if seen.contains(&key) {
+                        open_below = frames.len();
+                    } else {
+                        seen.insert(key.clone());
+                        stack.push(Trace::Exit);
+                        frames.push(Frame {
+                            key: Some(key.clone()),
+                            out: Vec::new(),
+                        });
+                        let out = &mut frames[top + 1].out;
+                        self.trace_local(ls, b, values, (key.0, &key.1), &mut stack, out);
+                    }
+                }
+                Trace::Exit => {
+                    let frame = frames.pop().expect("an open frame");
+                    if frames.len() >= open_below
+                        && let Some(key) = frame.key
+                    {
+                        values.inputs.borrow_mut().insert(key, frame.out.clone());
+                    }
+                    open_below = open_below.min(frames.len());
+                    let parent = frames.last_mut().expect("the root frame");
+                    for (k, var) in frame.out {
+                        push(&mut parent.out, k, var);
                     }
                 }
             }
         }
+        let out = frames.pop().expect("the root frame").out;
         if let Some(k) = local {
             values.inputs.borrow_mut().insert(k, out.clone());
         }
@@ -5821,11 +5863,20 @@ fn returned(b: &Body, root: u32) -> Vec<u32> {
     out
 }
 
+/// The set a local part's trace collects ([`Ck::written_inputs`]); the
+/// root frame has no key.
+struct Frame {
+    key: Option<(u32, Vec<Part>)>,
+    out: Vec<(usize, Var)>,
+}
+
 /// A part [`Ck::written_inputs`] traces: part `path` of a value or of a
 /// local.
 enum Trace {
     Value(u32, Vec<Part>),
     Local(u32, Vec<Part>),
+    /// The end of the local part whose frame is open.
+    Exit,
 }
 
 /// One step into a value [`Ck::written_inputs`] traces: a place
