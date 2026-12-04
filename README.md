@@ -145,8 +145,21 @@ track every target. The scripts are in [bench/metrics](bench/metrics/README.md).
 
 Every [release](https://github.com/HerringtonDarkholme/hd-lang/releases/latest)
 has a prebuilt `hd` for macOS (Apple silicon and Intel), Linux (arm64 and x86-64)
-and Windows (x86-64), with a `SHA256SUMS` file. Download the archive for your
-machine and keep the complete installation on your `PATH`:
+and Windows (x86-64), with a `SHA256SUMS` file. The install script picks the
+archive for your machine, checks it against `SHA256SUMS`, and installs it in
+`~/.local/hd` (Windows: `%LOCALAPPDATA%\hd`):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/HerringtonDarkholme/hd-lang/main/install.sh | sh
+```
+
+```powershell
+irm https://raw.githubusercontent.com/HerringtonDarkholme/hd-lang/main/install.ps1 | iex
+```
+
+Set `HD_VERSION` (for example `v0.0.8`) to pin a release, and `HD_INSTALL` to
+choose the directory. To install by hand, download the archive for your machine
+and keep the complete installation on your `PATH`:
 
 ```sh
 # macOS on Apple silicon; the others are hd-x86_64-apple-darwin.tar.gz,
