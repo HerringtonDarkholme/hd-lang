@@ -260,8 +260,8 @@ the checker's state, never reports a diagnostic, and never sees spans.
 pub struct TraitRef { pub trait_: DefId, pub self_ty: Ty, pub args: TyList }
 
 pub enum Goal {
-    Implements { tref: TraitRef, bindings: Vec<(DefId, Ty)>, mut_: bool },
-    Instantiations { self_ty: Ty, trait_: DefId, mut_: bool },
+    Implements { tref: TraitRef, bindings: Vec<(DefId, Ty)> },
+    Instantiations { self_ty: Ty, trait_: DefId },
     /// The trait part of method lookup: the available traits that declare
     /// `name`, from the module's method index, in content order.
     Methods { receiver: Ty, name: Symbol, traits: Vec<DefId> },
@@ -1934,7 +1934,7 @@ A goal is canonicalized before any memo lookup (`canonicalize`):
 
 ```rust
 pub struct CanonGoal {
-    pub kind: GoalKind, pub mut_: bool,
+    pub kind: GoalKind,
     pub n_vars: u8,          // placeholders; a goal with 255 or more is asked, never memoized
     pub trait_: DefId, pub self_ty: Ty, pub args: TyList,
 }
@@ -2185,7 +2185,7 @@ interface time:
 
 ```rust
 pub enum PlanStep {
-    Bound { param: u8, trait_: DefId, args: TyList, mut_: bool },
+    Bound { param: u8, trait_: DefId, args: TyList },
     /// `P < Tr[A, Name = Q]` with `Q` a bare impl parameter: Q is the normal
     /// form of `<P as Tr[A]>::Name`.
     Bind { param: u8, trait_: DefId, args: TyList, assoc: DefId, target: u8 },
@@ -3034,14 +3034,12 @@ These are the rows of source 2 in section 3.1 (`trait_value_holds`):
 | any other trait | never: the value satisfies no other bound and is no impl target ([`trait.dyn.bound.reference-no-impl`](../../spec/lang/09-traits.md#r-trait.dyn.bound.reference-no-impl)) |
 
 The binding rule ([`trait.dyn.bound.reference-binding`](../../spec/lang/09-traits.md#r-trait.dyn.bound.reference-binding))
-is checked by the checker against the normalized projection. The
-goal's `mut_` flag is part of its memo key, but the solver does not test
-it.
+is checked by the checker against the normalized projection.
 
 ### 9.4 Conversion To A Trait Value
 
 `S` converts to `Tr[A, N = U]` when `Implements { S: Tr[A], bindings:
-[N = U], mut_ }` holds
+[N = U] }` holds
 ([`trait.dyn.binding.reference-convert`](../../spec/lang/09-traits.md#r-trait.dyn.binding.reference-convert)). `Any`
 always converts. `Inspectable` converts through its compiler-supplied row.
 A trait extending `Inspectable` still needs its own impl

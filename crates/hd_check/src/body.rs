@@ -1273,13 +1273,7 @@ pub(crate) fn add_bound(
     // A bound that names no trait, already reported, is a clause on no
     // trait: the parameter satisfies every trait (`implements`).
     if bound == Ty::POISON {
-        if env.push(
-            self_ty,
-            DefId::NONE,
-            hd_types::TyList::EMPTY,
-            Vec::new(),
-            false,
-        ) {
+        if env.push(self_ty, DefId::NONE, hd_types::TyList::EMPTY, Vec::new()) {
             crate::work::env_clause();
         }
         return;
@@ -1298,7 +1292,7 @@ pub(crate) fn add_bound(
         Some(it) => hd_resolve::fill_trait_args(pool, def, &it.generics, args, Some(self_ty)),
         None => args,
     };
-    if !env.push(self_ty, def, args, bindings, false) {
+    if !env.push(self_ty, def, args, bindings) {
         return;
     }
     crate::work::env_clause();
@@ -3849,7 +3843,6 @@ impl Ck<'_, '_> {
         self.solve_goal(&Goal::Implements {
             tref,
             bindings: vec![],
-            mut_: false,
         })
     }
 
@@ -4305,7 +4298,6 @@ impl Ck<'_, '_> {
         let goal = Goal::Instantiations {
             self_ty,
             trait_: g.tref.trait_,
-            mut_: false,
         };
         let (shown, advice) = match self.solve_goal(&goal)? {
             Answer::Candidates(c) => {

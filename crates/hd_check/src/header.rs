@@ -1721,7 +1721,6 @@ impl<'a> ItemCheck<'_, 'a> {
         let goal = Goal::Implements {
             tref,
             bindings: vec![],
-            mut_: false,
         };
         let decls = self.cx.decls(&mut self.values.local);
         self.env.renew_key(self.cx.global);
@@ -1772,7 +1771,6 @@ impl<'a> ItemCheck<'_, 'a> {
                 args: pool.list(&[row]),
             },
             bindings: vec![],
-            mut_: false,
         };
         let decls = self.cx.decls(&mut self.values.local);
         self.env.renew_key(self.cx.global);

@@ -6118,11 +6118,7 @@ impl Ck<'_, '_> {
             crate::work::scan_work(1);
             return Ok(Ok(std::sync::Arc::clone(found)));
         }
-        let goal = Goal::Instantiations {
-            self_ty: t,
-            trait_,
-            mut_: false,
-        };
+        let goal = Goal::Instantiations { self_ty: t, trait_ };
         let cands = match self.solve_goal(&goal)? {
             Answer::Candidates(c) => c,
             other => return Ok(Err(other)),
@@ -6156,7 +6152,6 @@ impl Ck<'_, '_> {
             let goal = Goal::Instantiations {
                 self_ty: t,
                 trait_: tr,
-                mut_: false,
             };
             match self.solve_goal(&goal)? {
                 Answer::Fails(_) => {}
@@ -7274,7 +7269,6 @@ impl Ck<'_, '_> {
                 self.solve_goal(&hd_types::solver::Goal::Instantiations {
                     self_ty: st,
                     trait_,
-                    mut_: false,
                 })?
             && let [c] = &cands[..]
             && let Some(table) = self.cx.impl_table(c.row.module)

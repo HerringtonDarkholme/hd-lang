@@ -3253,7 +3253,6 @@ pub fn impl_table(names: &Names<'_>, impls: &[&Item]) -> ImplTable {
                         param,
                         trait_: tr,
                         args,
-                        mut_: false,
                     });
                     let known = &names.known;
                     if tr == known.fn_trait || tr == known.fn_mut_trait {

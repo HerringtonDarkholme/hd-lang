@@ -185,7 +185,6 @@ mod proof_answer_tests {
         let failure = Answer::Fails(Box::new(FailInfo {
             leaf: CanonGoal {
                 kind: GoalKind::Implements,
-                mut_: false,
                 n_vars: 0,
                 trait_: DefId::from_raw(1),
                 self_ty: Ty::I32,

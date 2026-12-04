@@ -2109,7 +2109,6 @@ impl Ck<'_, '_> {
         let goal = hd_types::solver::Goal::Instantiations {
             self_ty: t,
             trait_: tr,
-            mut_: false,
         };
         let Answer::Candidates(cands) = self.solve_goal(&goal)? else {
             return Ok(None);
@@ -2157,7 +2156,6 @@ impl Ck<'_, '_> {
             let goal = hd_types::solver::Goal::Instantiations {
                 self_ty: t,
                 trait_: tr,
-                mut_: false,
             };
             let Answer::Candidates(cands) = self.solve_goal(&goal)? else {
                 return Ok(());
