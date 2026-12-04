@@ -1187,6 +1187,18 @@ impl LazyBody {
         })
     }
 
+    /// Whether there is a body, without decoding it: its bytes in a check
+    /// entry, which the store took whole and checksummed, or a body built
+    /// in this run. Collection asks it of each callee (`has_body`); a
+    /// decode there read every callee's checked body, though a dev build
+    /// takes most owned forms from the store and reads none of them.
+    fn present(&self) -> bool {
+        match &self.wire {
+            Some((_, entry, at)) => entry.get(at.clone()).is_some(),
+            None => self.body.get().is_some_and(Option::is_some),
+        }
+    }
+
     fn ready(body: Body, tir: Hash128) -> Self {
         let forms = BodyForms {
             body: OnceLock::from(Some((body, tir))),
@@ -14550,8 +14562,9 @@ impl ProgramEnv for Env<'_> {
         self.run.body_of(self.p, def).map(|b| &b.0)
     }
     fn has_body(&self, def: DefId) -> bool {
-        let lazy = self.run.lazy_body(self.p, def);
-        lazy.is_some_and(|b| self.run.decode(b).is_some())
+        self.run
+            .lazy_body(self.p, def)
+            .is_some_and(LazyBody::present)
     }
     fn shape_body(&self, def: DefId) -> Option<&Body> {
         let generic = self.parent(def).is_some_and(|(_, n)| n > 0)
