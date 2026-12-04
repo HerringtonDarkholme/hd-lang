@@ -6157,3 +6157,42 @@ fn trait_object_coercions_cost_linear_retain_planning() {
         );
     }
 }
+
+// Ownership: #2617, a repeated uniqueness check behind a reference asks the
+// body's user rows, built once, so the pass is linear in the checks. The
+// rule is the optimized link's, so the program builds optimized.
+/// The issue's `gen.py N`: `n` pushes and element reads through `&mut`.
+fn pushes_through_a_reference(n: usize) -> String {
+    let mut s = String::from("fn fill(xs: &mut List[i32], k: i32) -> i32:\n    let mut t = 0\n");
+    for i in 0..n {
+        let _ = writeln!(s, "    xs.push(k + {i})");
+        let _ = writeln!(s, "    t = t + i32(xs.len()) + xs[{i}]");
+    }
+    s.push_str(
+        "    t\n\npub fn main() -> void $ Console:\n    let mut xs: List[i32] = []\n    println(fill(&mut xs, 1))\n",
+    );
+    s
+}
+
+#[test]
+fn repeated_checks_behind_a_reference_cost_linear_hoist_scans() {
+    on_test_stack(|| {
+        let mut base = 0;
+        for n in [500, 5000] {
+            let (out, work) = hd_tir::work::count_hoist_scan_work(|| {
+                build_at(
+                    &pushes_through_a_reference(n),
+                    hd_driver::OptLevel::Optimized,
+                )
+            });
+            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            if n == 500 {
+                base = work;
+            }
+            assert!(
+                base > 0 && work <= 10 * base + 100,
+                "hoist scan work for 500 and {n} pushes: {base}, {work}"
+            );
+        }
+    });
+}

@@ -8,6 +8,7 @@ thread_local! {
     static EMPTY_PLACES: Cell<Option<u64>> = const { Cell::new(None) };
     static MATCH_READS: Cell<Option<u64>> = const { Cell::new(None) };
     static RETAIN_SCANS: Cell<Option<u64>> = const { Cell::new(None) };
+    static HOIST_SCANS: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 /// Runs `run` with `key` counting from zero, then restores the caller's.
@@ -62,6 +63,17 @@ pub fn count_retain_scan_work<R>(run: impl FnOnce() -> R) -> (R, u64) {
 
 pub(crate) fn retain_scan_work(n: usize) {
     charge(&RETAIN_SCANS, n);
+}
+
+/// Count the instructions and users the repeated-check proof
+/// (`own::hoist::repeats`) lists on this thread: the body's user rows,
+/// built once, cost one per instruction; a borrow's question costs its users.
+pub fn count_hoist_scan_work<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    measure(&HOIST_SCANS, run)
+}
+
+pub(crate) fn hoist_scan_work(n: usize) {
+    charge(&HOIST_SCANS, n);
 }
 
 #[cfg(test)]

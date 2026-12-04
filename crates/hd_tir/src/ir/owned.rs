@@ -406,13 +406,14 @@ fn hoisted(b: &Body, topo: &Topology, cx: &dyn OwnCx, errs: &mut Vec<VerifyError
                     .take_while(|&&(l, _)| l == local)
                     .any(|&(_, r)| hoist::ref_in_loop(r, last[r as usize], first[lp as usize], lp)))
     };
+    let users = hoist::Users::default();
     let (mut steps, mut raw, mut other) = (Vec::new(), Vec::new(), Vec::new());
     for i in 0..n {
         if b.tags[i] != Tag::IsUnique {
             continue;
         }
         let w = b.data[i][1];
-        if w == REPEAT && !element_checks.repeats_unique(i) && !hoist::repeats(b, topo, i) {
+        if w == REPEAT && !element_checks.repeats_unique(i) && !hoist::repeats(b, topo, &users, i) {
             err(
                 errs,
                 u32_of(i),
