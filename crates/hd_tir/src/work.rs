@@ -9,6 +9,8 @@ thread_local! {
     static MATCH_READS: Cell<Option<u64>> = const { Cell::new(None) };
     static RETAIN_SCANS: Cell<Option<u64>> = const { Cell::new(None) };
     static HOIST_SCANS: Cell<Option<u64>> = const { Cell::new(None) };
+    static FORWARD_USES: Cell<Option<u64>> = const { Cell::new(None) };
+    static SHORT_ROOT_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 /// Runs `run` with `key` counting from zero, then restores the caller's.
@@ -74,6 +76,27 @@ pub fn count_hoist_scan_work<R>(run: impl FnOnce() -> R) -> (R, u64) {
 
 pub(crate) fn hoist_scan_work(n: usize) {
     charge(&HOIST_SCANS, n);
+}
+
+/// Count the instructions the copy-forwarding check reads to decide that
+/// every use of a local follows its store, plus those indexed per local
+/// ([`crate::own::values`]'s `aliases`) on this thread.
+pub fn count_forward_use_work<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    measure(&FORWARD_USES, run)
+}
+
+pub(crate) fn forward_use_work(n: usize) {
+    charge(&FORWARD_USES, n);
+}
+
+/// Count the instructions the short-loan root search reads to find a
+/// local's store ([`crate::own::short`]) on this thread.
+pub fn count_short_root_work<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    measure(&SHORT_ROOT_STEPS, run)
+}
+
+pub(crate) fn short_root_work(n: usize) {
+    charge(&SHORT_ROOT_STEPS, n);
 }
 
 #[cfg(test)]

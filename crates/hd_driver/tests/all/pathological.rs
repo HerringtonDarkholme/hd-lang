@@ -6374,3 +6374,92 @@ fn enum_shared_data_is_checked_in_time_linear_in_the_variants() {
         }
     });
 }
+
+fn compile_release(source: &str) -> Output {
+    let mut src = MemorySources::default();
+    src.insert("main.hd", source);
+    let store = crate::warm_store();
+    let host = hd_testkit::serial_host(&src, &store);
+    let packages = hd_driver::Packages {
+        level: hd_driver::OptLevel::Optimized,
+        build_profile: hd_driver::BuildProfile::Release,
+        ..hd_driver::Packages::default()
+    };
+    hd_driver::build_packages(
+        &host,
+        "app",
+        &packages,
+        &Goal::Program {
+            entry: "main".into(),
+        },
+    )
+}
+
+// Ownership: #2683, forwarding a copy (`self := s`) reads only the
+// instructions that name the local, not the whole body per store. Each
+// `mk(s)` call below inlines to one such binding.
+fn forwarded_copies(n: usize) -> String {
+    let mut out = String::from(
+        "fn mk(s: string) -> string:\n  s\n\nfn f(s: string) -> usize:\n  let mut t = 0\n",
+    );
+    for _ in 0..n {
+        out.push_str("  t += mk(s).len()\n");
+    }
+    out.push_str("  t\n\npub fn main() -> void $ Console:\n  println(f(\"x\"))\n");
+    out
+}
+
+#[test]
+fn copy_forwarding_reads_each_local_s_own_uses() {
+    on_test_stack(|| {
+        compile_release(&forwarded_copies(2));
+        let mut base = 0;
+        for n in [1_000, 4_000] {
+            let (out, work) =
+                hd_tir::work::count_forward_use_work(|| compile_release(&forwarded_copies(n)));
+            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            eprintln!("forward uses: {n} copies, {work} instructions read");
+            if base == 0 {
+                base = work;
+            }
+            assert!(
+                base > 0 && work <= base * (n as u64 / 1_000) * 5 / 4,
+                "forwarding reads for 1000 and {n}: {base}, {work}"
+            );
+        }
+    });
+}
+
+// Ownership: #2686, the short-loan root search finds the one store of a
+// local from the use census, not by scanning the body per local.
+fn list_lookups(n: usize) -> String {
+    let mut out = String::from(
+        "fn build() -> Map[string, string]:\n  {\"a\": \"b\"}\n\nfn f() -> usize:\n  let mut t = 0\n  let m = build()\n",
+    );
+    for _ in 0..n {
+        out.push_str("  match m.get(\"a\"):\n    .Some(w) => t += w.len()\n    .None => pass\n");
+    }
+    out.push_str("  t\n\npub fn main() -> void $ Console:\n  println(f())\n");
+    out
+}
+
+#[test]
+fn short_loan_root_search_reads_a_local_s_sole_store_in_one_step() {
+    on_test_stack(|| {
+        compile_release(&list_lookups(2));
+        let mut base = 0;
+        for n in [250, 1_000] {
+            let (out, work) =
+                hd_tir::work::count_short_root_work(|| compile_release(&list_lookups(n)));
+            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            eprintln!("short roots: {n} lookups, {work} instructions read");
+            if base == 0 {
+                base = work;
+            }
+            assert!(
+                base > 0 && work <= base * (n as u64 / 250) * 5 / 4,
+                "root search reads for 250 and {n}: {base}, {work}"
+            );
+        }
+    });
+}
