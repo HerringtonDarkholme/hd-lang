@@ -1,0 +1,28 @@
+# test: a local generic function's Fn-bounded parameter has no default Copy bound
+# Spec 13 Copy: ref.copy.generic.fn. A local function takes a closure over a non-Copy capture, as a top-level one does.
+# expect-stdout: 1
+# expect-stdout: 2
+# expect-stdout: 3
+use std.ops.Fn
+
+struct Token:
+    n: i32
+
+impl !Copy for Token
+
+fn apply_top[F < Fn() -> i32](f: F) -> i32:
+    f()
+
+pub fn main() -> void $ Console:
+    fn apply_local[F < Fn() -> i32](f: F) -> i32:
+        f()
+
+    fn apply_impl(f: impl Fn() -> i32) -> i32:
+        f()
+
+    let a = Token { n: 1 }
+    let b = Token { n: 2 }
+    let c = Token { n: 3 }
+    println(apply_top(fn() -> i32: a.n))
+    println(apply_local(fn() -> i32: b.n))
+    println(apply_impl(fn() -> i32: c.n))

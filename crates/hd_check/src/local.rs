@@ -530,7 +530,7 @@ impl Ck<'_, '_> {
                     }
                 }
                 // The default `Copy` bound (`ref.copy.generic.default`).
-                if !lifted && !generic.row {
+                if !lifted && !generic.row && !self.cx.names.known.fn_bounded(pool, &bs) {
                     let copy = pool.bare_trait(self.cx.names.known.copy);
                     self.add_bound(p, copy);
                     bs.push(copy);
@@ -630,7 +630,9 @@ impl Ck<'_, '_> {
                 );
             }
         }
-        bounds.push(pool.bare_trait(self.cx.names.known.copy));
+        if !self.cx.names.known.fn_bounded(pool, &bounds) {
+            bounds.push(pool.bare_trait(self.cx.names.known.copy));
+        }
         for &b in &bounds {
             self.add_bound(p, b);
         }
