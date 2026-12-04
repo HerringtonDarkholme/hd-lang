@@ -295,6 +295,51 @@ pub(crate) enum LetMutKind {
     Primitive,
 }
 
+/// A set of locals kept in the order they were added, with a bit per local
+/// so a membership question costs O(1) in any body. A checkpoint truncates
+/// it, like the vectors it replaces, and the bits of the dropped entries
+/// clear with them. rustc's `BitSet<Local>` answers the same question the
+/// same way; the order list is what `truncate` needs.
+#[derive(Default)]
+pub(crate) struct LocalSet {
+    list: Vec<LocalId>,
+    bits: Vec<u64>,
+}
+
+impl LocalSet {
+    pub fn contains(&self, l: LocalId) -> bool {
+        crate::work::local_probes(1);
+        self.bits
+            .get(l.idx() / 64)
+            .is_some_and(|w| w >> (l.idx() % 64) & 1 != 0)
+    }
+
+    pub fn push(&mut self, l: LocalId) {
+        crate::work::local_probes(1);
+        let (w, b) = (l.idx() / 64, l.idx() % 64);
+        if self.bits.len() <= w {
+            self.bits.resize(w + 1, 0);
+        }
+        if self.bits[w] >> b & 1 == 0 {
+            self.bits[w] |= 1 << b;
+            self.list.push(l);
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.list.len()
+    }
+
+    pub fn truncate(&mut self, len: usize) {
+        crate::work::local_probes(self.list.len().saturating_sub(len));
+        while self.list.len() > len {
+            if let Some(l) = self.list.pop() {
+                self.bits[l.idx() / 64] &= !(1 << (l.idx() % 64));
+            }
+        }
+    }
+}
+
 pub(crate) struct OpenSub {
     pub mark: SubMark,
     pub depth: usize,
@@ -390,7 +435,7 @@ pub(crate) struct Ck<'a, 'c> {
     pub using_bind: bool,
     /// The locals bound with `using`, which are not reassignable
     /// (`flow.using.binding.v2`).
-    pub using_locals: Vec<LocalId>,
+    pub using_locals: LocalSet,
     /// Whether each open lexical block has registered cleanup. A block is
     /// grouped as a TIR cleanup scope only when its own entry becomes true.
     pub cleanup_blocks: Vec<bool>,
@@ -415,7 +460,7 @@ pub(crate) struct Ck<'a, 'c> {
     pub named_fns: hd_base::HashMap<(u32, u32), DefId>,
     /// The locals bound with `let mut`: a struct value in one changes in
     /// place (`types.value.writable-places`).
-    pub mut_locals: Vec<LocalId>,
+    pub mut_locals: LocalSet,
     /// The locals whose collection a change reaches in place (a push, an
     /// element or map store), which a closure capturing them shares
     /// (`fn.capture.cell.writes`).
@@ -424,7 +469,7 @@ pub(crate) struct Ck<'a, 'c> {
     /// copy, each with its `Parameter` node.
     pub mut_params: Vec<(LocalId, hd_base::NodeIdx)>,
     /// Source-only mutable-address and written binding facts requested by tooling.
-    pub ref_taken: Vec<LocalId>,
+    pub ref_taken: LocalSet,
     pub mut_bindings: Vec<(LocalId, hd_base::NodeIdx, Option<LetMutKind>)>,
     pub self_ty: Option<Ty>,
     /// The available keys: the body's row, then closures and `$.with`
@@ -900,7 +945,7 @@ pub(crate) fn new_ck<'a, 'c>(
         gens: hd_resolve::GenericScope::default(),
         const_gens: Vec::new(),
         using_bind: false,
-        using_locals: Vec::new(),
+        using_locals: LocalSet::default(),
         cleanup_blocks: Vec::new(),
         auto_closing_statement: None,
         auto_closing_function: false,
@@ -908,10 +953,10 @@ pub(crate) fn new_ck<'a, 'c>(
         trailing_heads: Vec::new(),
         site_value: false,
         named_fns: hd_base::HashMap::default(),
-        mut_locals: Vec::new(),
+        mut_locals: LocalSet::default(),
         changed_locals: Vec::new(),
         mut_params: Vec::new(),
-        ref_taken: Vec::new(),
+        ref_taken: LocalSet::default(),
         mut_bindings: Vec::new(),
         self_ty: None,
         rows: vec![
@@ -2082,7 +2127,7 @@ impl Ck<'_, '_> {
             }
             if self.cx.source_facts.is_some() {
                 let unbound_disposable =
-                    !self.using_locals.contains(&l) && self.implements_disposal_protocol(lt)?;
+                    !self.using_locals.contains(l) && self.implements_disposal_protocol(lt)?;
                 self.tool_facts.bindings.push(crate::comparison::Binding {
                     body: item,
                     local: l,
@@ -5049,7 +5094,7 @@ impl Ck<'_, '_> {
                 };
                 let flags = self.b.body_mut().local_flags[l.idx()];
                 let refused = self.diags.len();
-                if self.using_locals.contains(&l) {
+                if self.using_locals.contains(l) {
                     let msg = format!(
                         "`{}` is bound with `using`, so it cannot be reassigned",
                         self.cx.names.text(name)

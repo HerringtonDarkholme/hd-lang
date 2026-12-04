@@ -597,7 +597,7 @@ impl Ck<'_, '_> {
     /// Whether the local `l` is writable for a `&mut self` receiver: a
     /// `let mut` binding or a `mut` parameter. Reports why not otherwise.
     fn receiver_local_writable(&mut self, l: LocalId, at: NodeRef<'_>, name: &str) -> bool {
-        if self.mut_locals.contains(&l) {
+        if self.mut_locals.contains(l) {
             self.note_param_write(l, at.index());
             return true;
         }
@@ -611,7 +611,7 @@ impl Ck<'_, '_> {
         };
         let binding = self.cx.names.text(sym).to_owned();
         let short = flags & local_flags::SHORT != 0;
-        let using = self.using_locals.contains(&l);
+        let using = self.using_locals.contains(l);
         let param = flags & local_flags::PARAM != 0;
         let msg = if param && binding == "self" {
             format!(

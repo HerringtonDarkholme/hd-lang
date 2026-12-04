@@ -562,6 +562,7 @@ pub(crate) fn run(
     let n = b.len();
     let fresh = fresh_buffers(b, cx);
     let element_checks = super::ElementChecks::new(b);
+    let users = Users::default();
     let mut marked = Vec::new();
     for i in 0..n {
         if b.tags[i] == Tag::IsUnique
@@ -577,7 +578,7 @@ pub(crate) fn run(
         if b.tags[i] == Tag::IsUnique
             && b.data[i][1] == 0
             && (topo.loop_of[i] == NONE || param_place(b, b.data[i][0], &mut Vec::new()).is_some())
-            && (element_checks.repeats_unique(i) || repeats(b, topo, i))
+            && (element_checks.repeats_unique(i) || repeats(b, topo, &users, i))
         {
             b.data[i][1] = unique_word::REPEAT;
             marked.push(i);
@@ -648,6 +649,50 @@ fn exclusive_params(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
     }
 }
 
+/// The users of each value, in compressed rows built in one pass over the
+/// body on first use, as LLVM keeps a use-list per value: the question "is
+/// every use of this borrow between two checks" then reads the borrow's
+/// own users, not the whole body.
+#[derive(Default)]
+pub(crate) struct Users(std::cell::OnceCell<UserRows>);
+
+/// The row starts per value, and the (user, role) entries they index.
+type UserRows = (Vec<u32>, Vec<(u32, Role)>);
+
+impl Users {
+    fn of(&self, b: &Body, v: u32) -> &[(u32, Role)] {
+        let (start, at) = self.0.get_or_init(|| {
+            crate::work::hoist_scan_work(b.len());
+            let n = b.len();
+            let mut ops = Vec::new();
+            let mut start = vec![0u32; n + 1];
+            for i in 0..n {
+                operands(b, i, &mut ops);
+                for op in &ops {
+                    start[op.value as usize + 1] += 1;
+                }
+            }
+            for v in 0..n {
+                start[v + 1] += start[v];
+            }
+            let mut fill = start[..n].to_vec();
+            let mut at = vec![(NONE, Role::Lend); start[n] as usize];
+            for i in 0..n {
+                operands(b, i, &mut ops);
+                for op in &ops {
+                    let k = &mut fill[op.value as usize];
+                    at[*k as usize] = (u32_of(i), op.role);
+                    *k += 1;
+                }
+            }
+            (start, at)
+        });
+        let rows = &at[start[v as usize] as usize..start[v as usize + 1] as usize];
+        crate::work::hoist_scan_work(1 + rows.len());
+        rows
+    }
+}
+
 /// Whether `IsUnique` `i`, of all of a local, repeats an earlier one of
 /// the same local in its block with nothing between that can share the
 /// buffer (step 15b): the statements between are reads, stores, operators,
@@ -657,10 +702,10 @@ fn exclusive_params(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
 /// makes a second owner of the buffer the first check left unique. A
 /// `Retain` of a value made between the checks counts that value, which
 /// names none of the local ([`retained_between`]).
-pub(crate) fn repeats(b: &Body, topo: &Topology, i: usize) -> bool {
+pub(crate) fn repeats(b: &Body, topo: &Topology, users: &Users, i: usize) -> bool {
     let p = b.view(b.data[i][0]);
     let (Some(l), true) = (p.local(), p.whole()) else {
-        return repeats_through(b, topo, i);
+        return repeats_through(b, topo, users, i);
     };
     let blk = topo.blk[i];
     if blk == NONE {
@@ -721,7 +766,7 @@ pub(crate) fn param_place(b: &Body, word: u32, out: &mut Vec<u32>) -> Option<u32
 /// and a store over either. A `Retain` of a value made between the checks
 /// counts only that value ([`retained_between`]). No second owner of the
 /// buffer the first check left unique can appear.
-fn repeats_through(b: &Body, topo: &Topology, i: usize) -> bool {
+fn repeats_through(b: &Body, topo: &Topology, users: &Users, i: usize) -> bool {
     let mut ts = Vec::new();
     let Some(pl) = param_place(b, b.data[i][0], &mut ts) else {
         return false;
@@ -808,19 +853,17 @@ fn repeats_through(b: &Body, topo: &Topology, i: usize) -> bool {
     }
     // Each borrow of the place is used only between the checks, by uses
     // that keep nothing.
-    let between = &list[start + 1..pos];
-    let mut ops = Vec::new();
-    for x in 0..b.len() {
-        operands(b, x, &mut ops);
-        for op in &ops {
-            if lent.contains(&op.value)
-                && (!between.contains(&u32_of(x)) || keeps(b, u32_of(x), op.role))
-            {
-                return false;
-            }
-        }
-    }
-    true
+    // A user is between them when it is a member of this block's list after
+    // the first check and before this one.
+    let between = |x: u32| {
+        topo.blk[x as usize] == blk && (start + 1..pos).contains(&(topo.pos[x as usize] as usize))
+    };
+    lent.iter().all(|&v| {
+        users
+            .of(b, v)
+            .iter()
+            .all(|&(x, role)| between(x) && !keeps(b, x, role))
+    })
 }
 
 /// Whether `Retain` `m` counts its value's own result (`At::Value`): the

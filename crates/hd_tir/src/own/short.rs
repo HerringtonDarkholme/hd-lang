@@ -115,6 +115,8 @@ pub struct Uses {
     of_value: Vec<Vec<u32>>,
     of_local: Vec<Vec<u32>>,
     stores: Vec<u32>,
+    /// The last store into each local: its only one when `stores` is 1.
+    store_at: Vec<u32>,
     captured: Vec<bool>,
 }
 
@@ -289,6 +291,7 @@ impl Pass<'_> {
             of_value: vec![Vec::new(); n],
             of_local: vec![Vec::new(); locals],
             stores: vec![0; locals],
+            store_at: vec![NONE; locals],
             captured: vec![false; locals],
         };
         let mut ops = Vec::new();
@@ -312,6 +315,7 @@ impl Pass<'_> {
                 u.of_local[l as usize].push(x);
                 if self.b.tags[j] == Tag::Store {
                     u.stores[l as usize] += 1;
+                    u.store_at[l as usize] = x;
                 }
             }
         }
@@ -359,7 +363,7 @@ impl Pass<'_> {
                 }
             }
         }
-        let roots = self.loan_roots(o);
+        let roots = self.loan_roots(u, o);
         // A lookup's copy of its value is the loan's own: it goes with it.
         own.extend(u.retains.get(&o).into_iter().flatten().copied());
         if let [end] = ends[..]
@@ -620,52 +624,56 @@ impl Pass<'_> {
     /// through: from the map operand of a probe, or the list local of an
     /// element reference, back through coercions, reads, references and
     /// locals stored once.
-    fn loan_roots(&self, o: u32) -> (HashSet<u32>, HashSet<u32>) {
+    fn loan_roots(&self, u: &Uses, o: u32) -> (HashSet<u32>, HashSet<u32>) {
         let mut roots = (HashSet::default(), HashSet::default());
         let k = o as usize;
         if matches!(self.b.tags[k], Tag::Call | Tag::Intrinsic) {
             if let Some(&map) = self.b.record(self.b.data[k][1]).first() {
-                self.root_value(map, &mut roots, 0);
+                self.root_value(u, map, &mut roots, 0);
             }
         } else {
             let p = self.b.view(self.b.data[k][0]);
-            self.root_place(p.root, &mut roots, 0);
+            self.root_place(u, p.root, &mut roots, 0);
         }
         roots
     }
 
-    fn root_value(&self, v: u32, roots: &mut (HashSet<u32>, HashSet<u32>), depth: u32) {
+    fn root_value(&self, u: &Uses, v: u32, roots: &mut (HashSet<u32>, HashSet<u32>), depth: u32) {
         if depth > 16 || crate::ir::Ref(v).as_inst().is_none() || !roots.1.insert(v) {
             return;
         }
         let k = v as usize;
         match self.b.tags[k] {
             Tag::Coerce if self.b.row_adaptation(k).is_none() => {
-                self.root_value(self.b.data[k][0], roots, depth + 1);
+                self.root_value(u, self.b.data[k][0], roots, depth + 1);
             }
             Tag::Read | Tag::Ref => {
                 let root = self.b.view(self.b.data[k][0]).root;
-                self.root_place(root, roots, depth + 1);
+                self.root_place(u, root, roots, depth + 1);
             }
             _ => {}
         }
     }
 
-    fn root_place(&self, root: Root, roots: &mut (HashSet<u32>, HashSet<u32>), depth: u32) {
+    fn root_place(
+        &self,
+        u: &Uses,
+        root: Root,
+        roots: &mut (HashSet<u32>, HashSet<u32>),
+        depth: u32,
+    ) {
         match root {
-            Root::Value(v) => self.root_value(v, roots, depth),
+            Root::Value(v) => self.root_value(u, v, roots, depth),
             Root::Local(l) => {
                 if !roots.0.insert(l) {
                     return;
                 }
                 // A local stored once (an inlined body's `self`) stands
                 // for what was stored.
-                let mut stored = (0..self.b.len()).filter(|&j| {
-                    self.b.tags[j] == Tag::Store
-                        && self.b.view(self.b.data[j][0]).local() == Some(l)
-                });
-                if let (Some(j), None) = (stored.next(), stored.next()) {
-                    self.root_value(self.b.data[j][1], roots, depth + 1);
+                if u.stores[l as usize] == 1 {
+                    crate::work::short_root_work(1);
+                    let j = u.store_at[l as usize] as usize;
+                    self.root_value(u, self.b.data[j][1], roots, depth + 1);
                 }
             }
             _ => {}

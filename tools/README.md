@@ -320,3 +320,7 @@ It shares `bench/metrics/pillars.json` with the measurement dispatcher.
 `metrics-errors -- HD [ARGS...]` measures independent diagnostic reporting on
 the two existing errors-per-run fixtures, returning result rows as JSON. It
 uses the common HD fixture, process and diagnostic helpers.
+
+`wasm-size FILE.wasm` reports encoded section and function sizes, imports,
+exports, data previews and the existing padded-call/ref.func reachability
+heuristic as JSON. It reads the named artifact and never compiles or runs it.

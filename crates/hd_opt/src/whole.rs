@@ -116,7 +116,24 @@ impl Scan<'_> {
     }
 
     /// Adds mutable counted references nested anywhere in concrete `t`.
+    /// A worklist, not recursion: a chain of field types as long as the
+    /// program takes no stack. Each distinct type is expanded once.
     fn mutation_type(&self, t: Ty, seen: &mut HashSet<Ty>, out: &mut HashSet<Ty>) {
+        let mut work = vec![t];
+        while let Some(t) = work.pop() {
+            self.expand_type(t, seen, out, &mut work);
+        }
+    }
+
+    /// One step of [`Self::mutation_type`]: records `t`'s target and
+    /// pushes its unseen children.
+    fn expand_type(
+        &self,
+        t: Ty,
+        seen: &mut HashSet<Ty>,
+        out: &mut HashSet<Ty>,
+        work: &mut Vec<Ty>,
+    ) {
         if !seen.insert(t) {
             return;
         }
@@ -171,9 +188,7 @@ impl Scan<'_> {
             | TyData::Row(_)
             | TyData::Context(_) => {}
         }
-        for child in children {
-            self.mutation_type(child, seen, out);
-        }
+        work.extend(children);
     }
 }
 
