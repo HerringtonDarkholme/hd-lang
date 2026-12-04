@@ -1,0 +1,17 @@
+# test: to_precision switches to the exponent form below 1e-6 and from 10 to the power digits up
+# Spec std/num Significant-Digit Text: std-num.to-precision.exponent-form, .exponent-text, .fixed-form, and .fixed-below-one.
+tests:
+    use std.testing.assert_equal
+
+    it("uses the exponent form at e = -7 and e = digits"):
+        assert_equal(0.0000001234.to_precision(2), "1.2e-7", reason="e of -7")
+        assert_equal(123456.0.to_precision(3), "1.23e+5", reason="e above digits")
+        assert_equal(1000.0.to_precision(3), "1.00e+3", reason="e of digits")
+        assert_equal(1e21.to_precision(1), "1e+21", reason="one digit has no point")
+        assert_equal(5e-324.to_precision(3), "4.94e-324", reason="the smallest subnormal")
+        assert_equal(1.7976931348623157e308.to_precision(4), "1.798e+308", reason="the largest f64")
+    it("uses the fixed form from e = -6 to digits - 1"):
+        assert_equal(0.000001234.to_precision(2), "0.0000012", reason="e of -6")
+        assert_equal(0.05.to_precision(2), "0.050", reason="e of -2")
+        assert_equal(12.5.to_precision(4), "12.50", reason="e of 1")
+        assert_equal(100.0.to_precision(3), "100", reason="e of digits - 1")

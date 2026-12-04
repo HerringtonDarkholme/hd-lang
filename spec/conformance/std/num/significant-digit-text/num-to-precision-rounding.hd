@@ -1,0 +1,21 @@
+# test: to_precision rounds the exact binary value once, a tie to the larger magnitude, with a carry into the next power of ten
+# Spec std/num Significant-Digit Text: std-num.to-precision.value and .ties.
+tests:
+    use std.testing.assert_equal
+
+    it("rounds the exact binary value"):
+        assert_equal(9.995.to_precision(3), "9.99", reason="9.995 is below the tie")
+        assert_equal(1.005.to_precision(3), "1.00", reason="1.005 is below the tie")
+        assert_equal(0.3.to_precision(1), "0.3", reason="short")
+        assert_equal(2.0.to_precision(100).len(), 101, reason="one hundred digits and the point")
+    it("rounds a tie to the larger magnitude"):
+        assert_equal(1.125.to_precision(3), "1.13", reason="1.125 is exact")
+        assert_equal(2.5.to_precision(1), "3", reason="not to even")
+        assert_equal((-2.5).to_precision(1), "-3", reason="a negative tie")
+        assert_equal(0.375.to_precision(2), "0.38", reason="a binary fraction tie")
+        assert_equal(1.25.to_precision(2), "1.3", reason="up where ties to even goes down")
+    it("carries into the next power of ten"):
+        assert_equal(999.5.to_precision(3), "1.00e+3", reason="into the exponent form")
+        assert_equal(99.99.to_precision(3), "100", reason="into the fixed form")
+        assert_equal(9.5.to_precision(1), "1e+1", reason="one digit")
+        assert_equal(0.000099999.to_precision(2), "0.00010", reason="into a smaller exponent")

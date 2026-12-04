@@ -1,0 +1,9 @@
+# test: to_precision with digits 0 panics
+# Spec std/num Significant-Digit Text: std-num.to-precision.digits-range.
+
+fn shown(value: f64) -> string:
+    value.to_precision(0) # panic: explicit-panic
+
+tests:
+    it("rejects no digits"):
+        _ := shown(1.0)

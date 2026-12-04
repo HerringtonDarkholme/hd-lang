@@ -1,0 +1,12 @@
+# @dump: wat
+# @build: v8 release
+# @helpers: std/float_text_internal/precision_text std/float_text_internal/big_shr
+# `to_precision` (std-num.to-precision.value) over the exact value in
+# 32-bit limbs: one room, a multiplication by 10^9 a pass or a division
+# by 10^9 a pass, nine digits a division, and one rounding digit; no host
+# call and no intrinsic beyond the memory ones.
+fn three(value: f64) -> string:
+    value.to_precision(3)
+
+fn narrow(value: f32) -> string:
+    value.to_precision(9)

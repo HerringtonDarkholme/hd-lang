@@ -3709,6 +3709,12 @@ std/text/splitting-and-padding/string-pad-default-fill.hd	runtime	accept	std/tex
 std/text/splitting-and-padding/string-count.hd	runtime	accept	std/text.md#r-std-text.count
 std/num/fixed-point-text/num-to-fixed.hd	runtime	accept	std/num.md#fixed-point-text
 std/num/fixed-point-text/num-to-fixed-digits-range.hd	runtime	panic:explicit-panic	std/num.md#r-std-num.to-fixed.digits-max
+std/num/significant-digit-text/num-to-precision.hd	runtime	accept	std/num.md#significant-digit-text
+std/num/significant-digit-text/num-to-precision-rounding.hd	runtime	accept	std/num.md#r-std-num.to-precision.ties
+std/num/significant-digit-text/num-to-precision-forms.hd	runtime	accept	std/num.md#r-std-num.to-precision.exponent-form
+std/num/significant-digit-text/num-to-precision-zero-sign-special.hd	runtime	accept	std/num.md#r-std-num.to-precision.zero
+std/num/significant-digit-text/num-to-precision-digits-zero.hd	runtime	panic:explicit-panic	std/num.md#r-std-num.to-precision.digits-range
+std/num/significant-digit-text/num-to-precision-digits-above-100.hd	runtime	panic:explicit-panic	std/num.md#r-std-num.to-precision.digits-range
 std/collections/list-helpers/list-sorted-by-key.hd	runtime	accept	std/collections.md#r-std-collections.helper.sorted-by-key
 lang/expressions/primary-expressions/list-spread-empty-spreads-add-nothing.hd	runtime	accept	lang/05-expressions.md#r-expr.list.spread
 lang/expressions/primary-expressions/list-spread-operands-are-evaluated-once-in-element-order.hd	runtime	accept	lang/05-expressions.md#r-expr.list.spread.once

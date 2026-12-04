@@ -319,6 +319,7 @@ tests:
         assert(u8::try_from(n).is_err())                # narrowing can fail
         assert_equal(i64(7u8), 7)                       # widening cannot
         assert_equal(3.14159.to_fixed(2), "3.14")
+        assert_equal(1234.5.to_precision(3), "1.23e+3")    # JavaScript's toPrecision
         assert_equal(i32(7) / 2, 3)                     # integer division truncates
         assert_equal(i32(-7) % 3, -1)                   # the sign follows the dividend
         assert_equal(i32(2147483647).checked_add(1), .None)
@@ -333,7 +334,7 @@ tests:
 - Widen with `i64(x)`. Narrow with `T::try_from(x)`, a `Result` that needs `std.convert.TryFrom`.
 - Overflow panics. Use `checked_add`, `wrapping_add` or `saturating_add` (also `_sub`, `_mul`) when expected.
 - Also on integers: `abs`, `abs_diff`, `pow`, `count_ones`, `to_radix`; on floats: `sqrt`, `floor`, `ceil`,
-  `round`, `is_nan`, `to_fixed(digits)`. `Integer` and `Float` bound generic numeric code.
+  `round`, `is_nan`, `to_fixed(digits)`, `to_precision(digits)`. `Integer` and `Float` bound generic numeric code.
 - Float math (`sin` to `mul_add` above) gives musl libm's result bit for bit at both widths, so a program
   prints the digits C and Rust print on musl. `exp_m1` and `ln_1p` stay accurate near zero. There is no
   `gamma`, `erf`, `frexp` or Bessel function in std.

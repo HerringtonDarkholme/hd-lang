@@ -1,7 +1,8 @@
-## Float text and float reading, private to std: `Display` for `f64` and `f32`, `f64.to_fixed`, and the rounding of `f64.parse`.
+## Float text and float reading, private to std: `Display` for `f64` and `f32`, `to_fixed`, `to_precision`, and the rounding of `f64.parse`.
 
 # Float text (spec/lang/04-type-system.md#numeric-display), fixed-point
-# text (spec/std/num.md#fixed-point-text) and the correctly rounded
+# and significant-digit text (spec/std/num.md#fixed-point-text,
+# spec/std/num.md#significant-digit-text) and the correctly rounded
 # reading of an unsigned decimal number (spec/std/num.md#float-parsing),
 # in hd with no host call.
 #
@@ -10,6 +11,10 @@
 #   ones, about 0.8 KB; an `f32` runs the same steps on its own
 #   significand and interval.
 # - `to_fixed`: the exact value over 32-bit limbs, rounded half to even.
+# - `to_precision`: the same exact value scaled by a power of 10 to an
+#   integer of `digits + 1` or `digits + 2` digits, rounded at one digit:
+#   ECMA-262 `Number.prototype.toPrecision`, the text V8's
+#   `DoubleToPrecisionCString` writes.
 # - Reading: Clinger's exact fast paths, then a 64-bit approximation of
 #   the decimal times a power of 5 computed by squaring (no table), with
 #   an error bound; a value the bound leaves within reach of a halfway
@@ -19,9 +24,15 @@
 # significant digits a few multiplications, or one 64-bit power and a
 # division when the exponent is past 10^22; the limb path is linear in
 # the digits (at most 800 are read) times the limbs of 5^|exponent|.
+# `to_fixed` and `to_precision` multiply by 10^9 a pass over at most 46
+# limbs, and `to_precision` divides a value from 10^digits up by 10^9 a
+# pass over at most 32; it then reads `digits + 2` digits, nine a pass
+# over at most 11 limbs, and rounds and writes them in one pass.
 
 use std.meta.inline
 use std.rt.{
+    copy_bytes,
+    fill,
     free_room,
     load_u32,
     load_u8,
@@ -500,6 +511,37 @@ fn big_cmp(a: usize, a_len: usize, b: usize, b_len: usize) -> i32:
             return if x < y: -1 else: +1
     +0
 
+# Shifts the number right by `bits` in place, dropping the bits below:
+# whole limbs move, then the bits.
+fn big_shr(at: usize, len: usize, bits: u64) -> usize:
+    words := usize(bits / 32)
+    rest := u32(bits % 32)
+    let kept: usize = 0
+    while words + kept < len:
+        limb := load_u32(at + 4 * (words + kept))
+        let high: u32 = if words + kept + 1 < len: load_u32(at + 4 * (words + kept + 1)) else: 0
+        store_u32(at + 4 * kept, if rest == 0: limb else: (limb >> rest) | (high << (32 - rest)))
+        kept += 1
+    while kept > 0 && load_u32(at + 4 * (kept - 1)) == 0:
+        kept -= 1
+    kept
+
+# Divides the number by `divisor` in place: the new length and the
+# remainder.
+@inline(.Always)
+fn big_div_small(at: usize, len: usize, divisor: u32) -> (usize, u32):
+    let remainder: u64 = 0
+    let index = len
+    while index > 0:
+        index -= 1
+        part := (remainder << 32) | u64(load_u32(at + 4 * index))
+        store_u32(at + 4 * index, u32(part / u64(divisor)))
+        remainder = part % u64(divisor)
+    let size = len
+    if size > 0 && load_u32(at + 4 * (size - 1)) == 0:
+        size -= 1
+    (size, u32(remainder))
+
 # Bit `index` of the number.
 fn big_bit(at: usize, len: usize, index: u64) -> bool:
     word := usize(index / 32)
@@ -535,39 +577,15 @@ pub fn fixed_text(value: f64, places: usize) -> string:
             below = big_bit(space, len, index)
             index += 1
         up := big_bit(space, len, shift - 1) && (below || big_bit(space, len, shift))
-        # Shift right by moving whole limbs, then the bits.
-        words := usize(shift / 32)
-        rest := u32(shift % 32)
-        let kept: usize = 0
-        while words + kept < len:
-            limb := load_u32(space + 4 * (words + kept))
-            let high: u32 = if words + kept + 1 < len:
-                load_u32(space + 4 * (words + kept + 1))
-            else:
-                0
-            store_u32(
-                space + 4 * kept,
-                if rest == 0: limb else: (limb >> rest) | (high << (32 - rest))
-            )
-            kept += 1
-        len = kept
-        while len > 0 && load_u32(space + 4 * (len - 1)) == 0:
-            len -= 1
+        len = big_shr(space, len, shift)
         if up:
             len = big_add_small(space, len, 1)
     # Divide by 10^9 until zero, keeping each remainder.
     let count: usize = 0
     while len > 0:
-        let remainder: u64 = 0
-        let index = len
-        while index > 0:
-            index -= 1
-            part := (remainder << 32) | u64(load_u32(space + 4 * index))
-            store_u32(space + 4 * index, u32(part / 1000000000))
-            remainder = part % 1000000000
-        if load_u32(space + 4 * (len - 1)) == 0:
-            len -= 1
-        store_u32(groups + 4 * count, u32(remainder))
+        let (size, group) = big_div_small(space, len, 1000000000)
+        len = size
+        store_u32(groups + 4 * count, group)
         count += 1
     length := if count == 0:
         1
@@ -596,6 +614,114 @@ pub fn fixed_text(value: f64, places: usize) -> string:
             store_u8(digits + at, load_u8(digits + at - 1))
             at -= 1
         store_u8(digits + width - places, 46)
+    text
+
+## The `to_precision` text of `value` (r-std-num.to-precision.value): its exact value rounded to `digits` significant digits, a tie away from zero, in JavaScript's `toPrecision` form; `digits` is from 1 to 100.
+pub fn precision_text(value: f64, digits: usize) -> string:
+    bits := f64_bits(value)
+    biased := (bits >> 52) & 2047
+    fraction := bits & 4503599627370495
+    if biased == 2047:
+        return display(bits >> 63 != 0, fraction != 0, 0, 999)
+    significand := if biased == 0: fraction else: fraction | 4503599627370496
+    # Two numbers of 48 limbs, then at most 102 digits in groups of 9.
+    space := room(128, 4)
+    scratch := space + 4 * 48
+    end := space + 4 * 128
+    let first = end - digits
+    let exponent: i64 = 0
+    if significand == 0:
+        # A zero of either sign: `digits` zeros, exponent 0 (ECMA-262 step 9).
+        fill(first, 48, digits)
+    else:
+        e := (if biased == 0: 1 else: i64(biased)) - 1075
+        top := e + 63 - i64(significand.leading_zeros())
+        # floor(top * log10(2)) (Ryu's log10Pow2, exact for |top| <= 1650):
+        # the value is in [10^low, 10^(low + 2)), so the integer part of
+        # value * 10^scale has `digits + 1` or `digits + 2` digits.
+        low := if top >= 0: (top * 78913) >> 18 else: -(((-top) * 78913) >> 18) - 1
+        scale := i64(digits) - low
+        # floor(f * 2^e * 10^scale), its largest step f * 10^424 within 46
+        # limbs; a floor of a floor is the floor of the quotient.
+        let at = space
+        let len = big_set(space, significand)
+        if e > 0:
+            len = big_shl(space, len, u64(e), scratch)
+            at = scratch
+        if scale > 0:
+            len = big_mul_pow(at, len, u64(scale), true)
+        if e < 0:
+            len = big_shr(at, len, u64(-e))
+        let rest: i64 = if scale < 0: -scale else: 0
+        while rest >= 9:
+            let (size, _) = big_div_small(at, len, 1000000000)
+            len = size
+            rest -= 9
+        if rest > 0:
+            let (size, _) = big_div_small(at, len, u32(pow10(rest)))
+            len = size
+        # Its digits, nine a pass, right-aligned at `end`.
+        first = end
+        while len > 0:
+            let (size, group) = big_div_small(at, len, 1000000000)
+            len = size
+            fill(first - 9, 48, 9)
+            put_digits(first, u64(group))
+            first -= 9
+        while load_u8(first) == 48:
+            first += 1
+        exponent = low + i64(end - first) - i64(digits) - 1
+        # The digit after the kept ones decides: 5 or more rounds the
+        # magnitude up, so a tie picks the larger (ECMA-262 step 10).
+        if load_u8(first + digits) >= 53:
+            let index = digits
+            while index > 0 && load_u8(first + index - 1) == 57:
+                index -= 1
+                store_u8(first + index, 48)
+            if index == 0:
+                store_u8(first, 49)
+                exponent += 1
+            else:
+                store_u8(first + index - 1, load_u8(first + index - 1) + 1)
+    # ECMA-262 from step 10.c: the sign of a nonzero value, then the
+    # exponent form below 10^-6 or from 10^digits up, else every digit
+    # with a point.
+    let sign: usize = if significand != 0 && bits >> 63 != 0: 1 else: 0
+    text := if exponent < -6 || exponent >= i64(digits):
+        magnitude := u64(if exponent < 0: -exponent else: exponent)
+        width := digit_count(magnitude)
+        let point: usize = if digits > 1: 1 else: 0
+        written := new_string(sign + digits + point + 2 + width)
+        at := string_bytes(written).address + sign
+        store_u8(at, load_u8(first))
+        store_u8(at + 1, 46)
+        copy_bytes(at + 1 + point, first + 1, digits - 1)
+        after := at + digits + point
+        store_u8(after, 101)
+        store_u8(after + 1, if exponent < 0: 45 else: 43)
+        put_digits(after + 2 + width, magnitude)
+        written
+    else if exponent >= 0:
+        whole := usize(exponent) + 1
+        let point: usize = if whole < digits: 1 else: 0
+        written := new_string(sign + digits + point)
+        at := string_bytes(written).address + sign
+        copy_bytes(at, first, whole)
+        if point == 1:
+            store_u8(at + whole, 46)
+            copy_bytes(at + whole + 1, first + whole, digits - whole)
+        written
+    else:
+        zeros := usize(-exponent) + 1
+        written := new_string(sign + zeros + digits)
+        at := string_bytes(written).address + sign
+        fill(at, 48, zeros)
+        store_u8(at + 1, 46)
+        copy_bytes(at + zeros, first, digits)
+        written
+    if sign == 1:
+        store_u8(string_bytes(text).address, 45)
+    free_room(space)
     text
 
 # 10^count for count from 0 to 19.
@@ -907,5 +1033,28 @@ tests:
             text := f64_text(value)
             negative := bits >> 63 != 0
             magnitude := parse_decimal(if negative: text.slice(1, text.len()) else: text)
+            assert_equal(f64_bits(if negative: -magnitude else: magnitude), bits)
+    )
+
+    # r-std-num.to-precision.value at 17 digits, which tell every f64
+    # apart: the text has exactly 17 significant digits and reads back
+    # as the same value.
+    it_prop("an f64 reads back from its to_precision(17) text", cases=1000, prop=fn!(bits: u64):
+        value := f64_from(bits)
+        if value - value == 0.0 && value != 0.0:
+            text := precision_text(value, 17)
+            negative := bits >> 63 != 0
+            body := if negative: text.slice(1, text.len()) else: text
+            let significant: usize = 0
+            let started = false
+            for byte in body.bytes():
+                if byte == 101:
+                    break
+                if byte >= 49 && byte <= 57:
+                    started = true
+                if started && byte >= 48 && byte <= 57:
+                    significant += 1
+            assert_equal(significant, 17)
+            magnitude := parse_decimal(body)
             assert_equal(f64_bits(if negative: -magnitude else: magnitude), bits)
     )

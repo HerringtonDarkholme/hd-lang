@@ -5,7 +5,7 @@
 # behaviors explicit. They are declared for every integer width.
 use std.ops.{Add, BitAnd, BitOr, BitXor, Div, Mul, Neg, Not, Rem, Shl, Shr, Sub}
 use std.meta.inline
-use std.float_text_internal.fixed_text
+use std.float_text_internal.{fixed_text, precision_text}
 use std.cmp.Ordering
 use std.rt.{string_from_bytes, panic_with, bytes_at}
 use std.rt.{address_of, load_u64, store_u64, string_bytes}
@@ -616,6 +616,12 @@ impl f32:
     pub fn is_infinite(self) -> bool:
         self.abs() == f32::from_bits(0x7f800000)
 
+    # The exact `f64` widening, as JavaScript reads an `f32`.
+    ## The value with `digits` significant digits, as `f64.to_precision` writes the same value.
+    ## See [std-num.to-precision.decl](../../spec/std/num.md#r-std-num.to-precision.decl).
+    pub fn to_precision(self, digits: u32) -> string:
+        f64(self).to_precision(digits)
+
 impl f64:
     ## True when the value is NaN.
     ## See [std-num.is-nan](../../spec/std/num.md#r-std-num.is-nan).
@@ -642,6 +648,16 @@ impl f64:
         if digits > 100:
             panic("to_fixed: digits must be from 0 to 100")
         fixed_text(self, digits)
+
+    # JavaScript's `toPrecision` over the exact value
+    # (spec/std/num.md#significant-digit-text), over big numbers
+    # (std.float_text_internal).
+    ## The value rounded to `digits` significant digits, in JavaScript's `toPrecision` text.
+    ## See [std-num.to-precision.decl](../../spec/std/num.md#r-std-num.to-precision.decl).
+    pub fn to_precision(self, digits: u32) -> string:
+        if digits == 0 || digits > 100:
+            panic("to_precision: digits must be from 1 to 100")
+        precision_text(self, usize(digits))
 
 impl f64:
     ## The absolute value; `-0.0` gives `0.0` and NaN stays NaN.
