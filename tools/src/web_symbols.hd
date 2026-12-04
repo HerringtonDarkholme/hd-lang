@@ -1,0 +1,126 @@
+# Rust v0 defining paths, matching the web-build attribution tool.
+# Prior art: rustc's v0 grammar and LLD wasm/MapFile.cpp. Read only the
+# defining path prefix; generic arguments and backreferences are not walked.
+# Cost: O(symbol bytes + displayed path bytes), forward scans, no recursion.
+
+pub fn symbol_crate(symbol: string, display: string) -> string?:
+    if !symbol.starts_with("_R"):
+        return .None
+    let at = 2
+    while at < symbol.len() && digit(symbol[at]):
+        at += 1
+    while at < symbol.len():
+        tag := symbol[at]
+        at += 1
+        match tag:
+            73 => pass
+            78 => at += 1
+            77 => at = skip_disambiguator(symbol, at)
+            88 => at = skip_disambiguator(symbol, at)
+            67 => return crate_identifier(symbol, skip_disambiguator(symbol, at))
+            89 => return trait_definition_crate(display)
+            _ => return .None
+    .None
+
+fn digit(byte: u8) -> bool:
+    byte >= 48u8 && byte <= 57u8
+
+fn skip_disambiguator(symbol: string, at: usize) -> usize:
+    if at >= symbol.len() || symbol[at] != 115u8:
+        return at
+    let end = at + 1
+    while end < symbol.len() && symbol[end] != 95u8:
+        end += 1
+    if end < symbol.len(): end + 1 else: end
+
+fn crate_identifier(symbol: string, start: usize) -> string?:
+    let at = start
+    encoded := at < symbol.len() && symbol[at] == 117u8
+    if encoded:
+        at += 1
+    digits := at
+    while at < symbol.len() && digit(symbol[at]):
+        at += 1
+    if at == digits:
+        return .None
+    count := symbol.slice(digits, at).parse::[usize]().ok()?
+    if at < symbol.len() && symbol[at] == 95u8:
+        at += 1
+    # Rust v0 identifiers are ASCII (non-ASCII names use the u encoding).
+    # An out-of-range declared length cannot name the remaining identifier.
+    if count == 0 || count > symbol.len() - at:
+        return .None
+    name := symbol.slice(at, at + count)
+    .Some(if encoded: "[encoded crate: $name]" else: name)
+
+fn trait_definition_crate(display: string) -> string?:
+    let depth: i64 = 0
+    for (at, character) in display.char_indices():
+        if character == '<':
+            depth += 1
+        else if character == '>' && (at == 0 || display[at - 1] != 45u8):
+            depth -= 1
+        else if (
+            depth == 1
+            && character == ' '
+            && at + 4 <= display.len()
+            && display.slice(at, at + 4) == " as "
+        ):
+            start := at + 4
+            let end = start
+            while end < display.len():
+                byte := display[end]
+                alpha := (byte >= 65u8 && byte <= 90u8) || (byte >= 97u8 && byte <= 122u8)
+                if !(alpha || byte == 95u8 || (end > start && digit(byte))):
+                    break
+                end += 1
+            if end > start && end + 2 <= display.len() && display.slice(end, end + 2) == "::":
+                return .Some(display.slice(start, end))
+            return .None
+    .None
+
+tests:
+    it("web symbols: primitive impls use their defining crate"):
+        for (raw, display, expected) in [
+            (
+                "_RINvMNtCsdkdt1aaAg1T_4core3stre5parsemECs9GySAVyJnKy_12hd_structure",
+                "<str>::parse::<u32>",
+                "core",
+            ),
+            ("_RNvMs3_NtCsewWLk9TkM7w_5alloc3stre12to_lowercase", "<str>::to_lowercase", "alloc"),
+            (
+                "_RNvYNvCsaOZAPJhKjLy_6hd_web10no_sessionINtNtNtCsdkdt1aaAg1T_4core3ops8function6FnOnceuE9call_onceB4_",
+                "<hd_web::no_session as core::ops::function::FnOnce<()>>::call_once",
+                "core",
+            ),
+            (
+                "_RNvYNtNtCsewWLk9TkM7w_5alloc6string6StringNtNtCsdkdt1aaAg1T_4core3cmp9PartialEq2neCs9fJtWx8x6jI_10hd_project",
+                "<alloc::string::String as core::cmp::PartialEq>::ne",
+                "core",
+            ),
+        ]:
+            assert_equal(symbol_crate(raw, display), .Some(expected))
+
+    it("web symbols: prefixes retain encoded crates and leave unknown extensions unowned"):
+        assert_equal(symbol_crate("_RNvC3foo", "foo"), .Some("foo"))
+        assert_equal(symbol_crate("_RCu3abc", "abc"), .Some("[encoded crate: abc]"))
+        for raw in [
+            "plain",
+            "_RZfuture",
+            "_RC0",
+            "_RC999999999999999999999x",
+            "_RC9tiny",
+            "_RC",
+            "_RMsbroken",
+        ]:
+            assert_equal(symbol_crate(raw, "unknown"), .None)
+
+    it("web symbols: trait paths ignore nested Self and function return arrows"):
+        assert_equal(
+            symbol_crate("_RY", "<Vec<other::Ty> as core::fmt::Debug>::fmt"),
+            .Some("core"),
+        )
+        assert_equal(
+            symbol_crate("_RY", "<fn() -> other::Ty as owner::Trait>::call"),
+            .Some("owner"),
+        )

@@ -1,0 +1,95 @@
+use pkg.doc_files.ToolError
+use pkg.json_decode.number
+use pkg.spec_rules.{group, pattern}
+use std.encoding.Serialize
+use std.num.Integer
+use std.text.r
+
+@derive(Serialize)
+pub struct Section:
+    pub name: string
+    pub bytes: f64
+
+@derive(Serialize)
+pub struct LinkedFunction:
+    pub linkerOffset: f64
+    pub bytes: f64
+    pub input: string
+    pub names: List[string] = []
+
+@derive(Serialize)
+pub struct LinkMap:
+    pub sections: List[Section]
+    pub linked: List[LinkedFunction]
+
+# LLD wasm/MapFile.cpp: section rows have no indent, chunks have eight
+# spaces, and symbol aliases have sixteen. Accumulate aliases on their
+# chunk rather than attributing the same emitted body more than once.
+# Cost: O(map bytes) time/space, one forward scan and one append per row.
+pub fn read_link_map(text: string) -> Result[LinkMap, ToolError]:
+    row := pattern(r"(?i)^\s*(-|[0-9a-f]+)\s+([0-9a-f]+)\s+([0-9a-f]+) ( *)(.*)$")?
+    let mut sections: List[Section] = []
+    let mut linked: List[LinkedFunction] = []
+    let in_code = false
+    for line in text.split("\n"):
+        let .Some(found) = row.captures(line) else:
+            continue
+        address := group(found, 1)
+        offset := hexadecimal(group(found, 2))
+        size := hexadecimal(group(found, 3))
+        indent := group(found, 4).len()
+        name := group(found, 5)
+        if address == "-" && indent == 0:
+            sections.push(Section { name, bytes: size })
+            in_code = name == "CODE"
+        else if in_code && indent == 8:
+            linked.push(LinkedFunction { linkerOffset: offset, bytes: size, input: name })
+        else if in_code && indent == 16:
+            if linked.is_empty() || linked[linked.len() - 1].linkerOffset != offset:
+                return .Err(.Host("link map symbol has no matching function chunk"))
+            linked[linked.len() - 1].names.push(name)
+    .Ok(LinkMap { sections, linked })
+
+# LLD columns are hexadecimal integers. Use the standard integer parser
+# directly, retaining the original binary64 rounding for larger values.
+# cost: one digit scan, or two on overflow; no prefix allocation/whitespace scan.
+fn hexadecimal(text: string) -> f64:
+    match u64::parse_radix(text, 16):
+        .Ok(value) => f64(value)
+        .Err(_) => number(.Some("0x$text"))
+
+tests:
+    it("web link map: chunk aliases do not become extra function records"):
+        text := "       -        8        8 TYPE\n       -       40       14 CODE\n       -       41        9         probe.o:(hd_web::inner)\n       -       41        9                 hd_web::inner\n       -       41        9                 hd_web::alias\n       -       4a        8         probe.o:(entry)\n       -       4a        8                 entry\n"
+        map := read_link_map(text).expect("map")
+        assert_equal(map.sections.len(), 2)
+        assert_equal(map.sections[1].bytes, 20.0)
+        assert_equal(map.linked.len(), 2)
+        assert_equal(map.linked[0].names, ["hd_web::inner", "hd_web::alias"])
+        assert_equal(map.linked[1].linkerOffset, 74.0)
+
+    it("web link map: unmatched symbols fail and non-code rows stay out"):
+        assert(
+            read_link_map(
+                "       -       40       14 CODE\n       -       41        9                 orphan\n",
+            )
+                .is_err(),
+        )
+        map := read_link_map(
+            "header\n       -       21        b GLOBAL\n       0        0        0         __stack_pointer\n",
+        )
+            .expect("globals")
+        assert_equal(map.sections.len(), 1)
+        assert(map.linked.is_empty())
+
+    it("web link map: hexadecimal columns retain binary64 rounding beyond u64"):
+        for text in [
+            "0",
+            "7f",
+            "ABCDEF",
+            "20000000000001",
+            "ffffffffffffffff",
+            "10000000000000000",
+            "ffffffffffffffffffffffffffffffff",
+        ]:
+            assert_equal(hexadecimal(text), number(.Some("0x$text")))

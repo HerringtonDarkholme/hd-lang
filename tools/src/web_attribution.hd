@@ -1,0 +1,196 @@
+use pkg.doc_files.ToolError
+use pkg.web_link_map.{LinkedFunction, read_link_map}
+use pkg.web_symbols.symbol_crate
+use pkg.web_wasm.bodies
+use std.encoding.Serialize
+
+@derive(Serialize)
+pub struct Section:
+    pub name: string
+    pub bytes: usize
+
+@derive(Serialize)
+pub struct Crate:
+    pub crate: string
+    pub bytes: usize = 0
+    pub functions: usize = 0
+
+@derive(Serialize)
+pub struct Function:
+    pub linkerOffset: u64
+    pub bytes: usize
+    pub input: string
+    pub names: List[string]
+    pub offset: usize
+    pub crate: string
+
+@derive(Serialize)
+pub struct Attribution:
+    pub ownership: string = "defining crate from Rust v0 paths; includes inlined code"
+    pub rawBytes: usize
+    pub sections: List[Section]
+    pub codeBytes: usize
+    pub functionBytes: usize
+    pub codeFramingBytes: i64
+    pub crates: List[Crate]
+    pub functions: List[Function]
+
+fn names(row: LinkedFunction) -> List[string]:
+    if !row.names.is_empty():
+        return row.names
+    # LLD prints an unnamed function as input.o:(symbol). The old tool's
+    # greedy prefix keeps the text after the last such opening delimiter.
+    if row.input.ends_with(")"):
+        match row.input.rfind(":("):
+            .Some(at) => return [row.input.slice(at + 2, row.input.len() - 1)]
+            .None => pass
+    [row.input]
+
+fn owner(symbols: List[string], displayed: List[string]) -> string:
+    let result: string? = .None
+    let shared = false
+    for (index, symbol) in symbols.enumerate():
+        fallback := if symbol.starts_with("_R") || symbol.starts_with("_ZN"):
+            "[unattributed Rust]"
+        else:
+            "[unqualified]"
+        current := symbol_crate(symbol, displayed[index]).unwrap_or(fallback)
+        match result:
+            .None => result = .Some(current)
+            .Some(previous) => shared = shared || previous != current
+    if shared: "[shared aliases]" else: result.unwrap_or("[unqualified]")
+
+# Follow LLD's chunk/alias model. Keep the original map/size consistency
+# checks and stable ranking, indexed by defining crate for aggregation.
+# Cost: O(map bytes + module headers + F log F), O(map bytes + F) space;
+# no per-function scan, subprocess or input-controlled native recursion.
+pub fn attribute(map: string, module: List[u8], raw_map: string) -> Result[Attribution, ToolError]:
+    parsed := read_link_map(map)?
+    raw := read_link_map(raw_map)?.linked
+    if raw.len() != parsed.linked.len():
+        return .Err(.Host("raw and demangled maps have different functions"))
+    spans := bodies(module)?
+    let total = 8.0
+    for section in parsed.sections:
+        total += section.bytes
+    if total != f64(module.len()):
+        return .Err(.Host("link map sections do not account for the module"))
+    if spans.len() != parsed.linked.len():
+        return .Err(.Host("link map does not account for every function"))
+    let mut sections: List[Section] = []
+    let code_bytes = 0
+    let code_seen = false
+    for section in parsed.sections:
+        # Ruled out: a nonnegative section size cannot exceed the reconciled
+        # total, which equals this Wasm list's length and fits usize.
+        size := usize(section.bytes)
+        sections.push(Section { name: section.name, bytes: size })
+        if section.name == "CODE" && !code_seen:
+            code_bytes = size
+            code_seen = true
+    let mut crates: List[Crate] = []
+    let mut indices: Map[string, usize] = {}
+    let mut functions: List[Function] = []
+    let function_bytes = 0
+    for (i, row) in parsed.linked.enumerate():
+        span := spans[i]
+        if row.bytes != f64(span.bytes):
+            return .Err(.Host("link map size differs for function $i"))
+        original := raw[i]
+        if (
+            original.linkerOffset != row.linkerOffset
+            || original.bytes != row.bytes
+            || original.names.len() != row.names.len()
+        ):
+            return .Err(.Host("raw and demangled function records differ"))
+        displayed := names(row)
+        defining := owner(names(original), displayed)
+        index := match indices.get(defining):
+            .Some(index) => index
+            .None =>
+                index := crates.len()
+                indices[defining] = index
+                crates.push(Crate { crate: defining })
+                index
+        crates[index].bytes += span.bytes
+        crates[index].functions += 1
+        function_bytes += span.bytes
+        # LLD emits file offsets in the map for this linked module. Real
+        # module offsets fit the loaded Wasm list, hence the u64 wire field.
+        functions.push(
+            Function {
+                linkerOffset: u64(row.linkerOffset),
+                bytes: span.bytes,
+                input: row.input,
+                names: displayed,
+                offset: span.offset,
+                crate: defining,
+            },
+        )
+    functions.sort_by(fn(left, right):
+        match right.bytes.cmp(&left.bytes):
+            .Equal => left.offset.cmp(&right.offset)
+            order => order
+    )
+    # Stable ties retain first appearance, matching JavaScript's Map/sort.
+    crates.sort_by(fn(left, right): right.bytes.cmp(&left.bytes))
+    .Ok(
+        Attribution {
+            rawBytes: module.len(),
+            sections,
+            codeBytes: code_bytes,
+            functionBytes: function_bytes,
+            codeFramingBytes: i64(code_bytes) - i64(function_bytes),
+            crates,
+            functions,
+        },
+    )
+
+tests:
+    fn probe() -> (string, List[u8]):
+        map := "       -        8        8 TYPE\n       -       10        5 FUNCTION\n       -       15        7 TABLE\n       -       1c        5 MEMORY\n       -       21        b GLOBAL\n       0        0        0         __stack_pointer\n       -       2c       14 EXPORT\n       -       40       14 CODE\n       -       41        9         probe.o:(hd_web::inner)\n       -       41        9                 hd_web::inner\n       -       4a        8         probe.o:(entry)\n       -       4a        8                 entry\n"
+        (
+            map,
+            [
+                0u8, 97, 115, 109, 1, 0, 0, 0, 1, 6, 1, 96, 1, 127, 1, 127, 3, 3, 2, 0, 0, 4, 5, 1,
+                112, 1, 1, 1, 5, 3, 1, 0, 16, 6, 9, 1, 127, 1, 65, 128, 128, 192, 0, 11, 7, 18, 2,
+                6, 109, 101, 109, 111, 114, 121, 2, 0, 5, 101, 110, 116, 114, 121, 0, 1, 10, 18, 2,
+                8, 0, 32, 0, 65, 7, 106, 15, 11, 7, 0, 32, 0, 16, 0, 15, 11,
+            ],
+        )
+
+    fn raw(map: string) -> string:
+        map.replace("hd_web::inner", "_RNvCs7YG8Vh4EwDy_6hd_web5inner")
+            .replace("hd_web::alias", "_RNvCs7YG8Vh4EwDy_6hd_web5alias")
+            .replace("hd_check::alias", "_RNvCs7YG8Vh4EwDy_8hd_check5alias")
+
+    it("web attribution: body bytes reconcile without counting aliases twice"):
+        let (map, module) = probe()
+        result := attribute(map, module, raw(map)).expect("attribution")
+        assert_equal(
+            (result.rawBytes, result.codeBytes, result.functionBytes, result.codeFramingBytes),
+            (84, 20, 17, +3),
+        )
+        assert_equal(result.crates[0].crate, "hd_web")
+        assert_equal(result.crates[0].bytes, 9)
+        assert_equal(result.functions[0].offset, 67)
+        alias := "       -       41        9                 hd_web::alias\n"
+        let (before, after) = map.split_once("       -       4a").expect("entry chunk")
+        same := before + alias + "       -       4a" + after
+        with_alias := attribute(same, module, raw(same)).expect("alias")
+        assert_equal(with_alias.functionBytes, 17)
+        assert_equal(with_alias.functions[0].names, ["hd_web::inner", "hd_web::alias"])
+        mixed := same.replace("hd_web::alias", "hd_check::alias")
+        assert_equal(
+            attribute(mixed, module, raw(mixed)).expect("mixed").crates[0].crate,
+            "[shared aliases]",
+        )
+
+    it("web attribution: stale sections, functions and raw aliases are rejected"):
+        let (map, module) = probe()
+        assert(
+            attribute(map.replace("8        8 TYPE", "8        9 TYPE"), module, raw(map)).is_err(),
+        )
+        changed := map.replace("41        9         probe", "41        a         probe")
+        assert(attribute(changed, module, raw(changed)).is_err())
+        assert(attribute(map, module, "").is_err())

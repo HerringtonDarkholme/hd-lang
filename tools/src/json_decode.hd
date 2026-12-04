@@ -85,18 +85,24 @@ fn fixed(value: f64, places: usize) -> string:
         return number_label(value)
     # toFixed chooses the greater magnitude at an exact decimal halfway.
     # Test the exact binary rational, not the rounded product value * 10.
-    # A binary64 significand times 10 or 1000 fits in 64 bits.
+    # A binary64 significand times each internal scale (10, 100, 1000) fits u64.
     bits := magnitude.to_bits()
     exponent := i32((bits >> 52) & 0x7ff)
     mantissa := (bits & 0xfffffffffffff) | (if exponent == 0: 0 else: 0x10000000000000)
     shift := if exponent == 0: 1074 else: 1075 - exponent
     if shift > 0 && shift < 64:
-        numerator := mantissa * (if places == 1: 10 else: 1000)
+        let scale: u64 = 1
+        for _ in 0..places:
+            scale *= 10
+        numerator := mantissa * scale
         mask := (1u64 << u32(shift)) - 1
         if (numerator & mask) == (1u64 << u32(shift - 1)):
             adjusted := f64::from_bits(bits + 1)
             return (if value < 0.0: -adjusted else: adjusted).to_fixed(places)
     value.to_fixed(places)
+
+pub fn fixed_two(value: f64) -> string:
+    fixed(value, 2)
 
 fn grouped(value: f64) -> string:
     if value.is_nan():

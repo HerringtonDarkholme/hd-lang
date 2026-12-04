@@ -261,7 +261,7 @@ pub(crate) const MAX_CHAIN_LINKS: u32 = 10_000;
 /// The browser build's chain limit. A wasm frame lives on the engine's
 /// own stack, which a page cannot raise (about 1 MiB in V8), so the
 /// browser build takes shorter chains. Measured on Node 25's V8 with
-/// the 2 MiB linear-memory stack `scripts/build-web-compiler.ts` links:
+/// the 2 MiB linear-memory stack `tools/tasks/build-web-compiler.hd` links:
 /// the first shape to fail, `f()()...` under 79 nested blocks, fails
 /// between 1,200 and 1,300 links; `x |> f(_)...` past 1,500 and every
 /// other shape past 1,900. 500 leaves more than twice that margin for

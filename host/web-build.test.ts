@@ -12,136 +12,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { attributeLinkMap, symbolCrate } from "./build-web-compiler.ts";
-
-// A real rustc dev build with strip=symbols and compressed relocations.
-// Adding LLD's -Map produced an identical module (SHA-256 9e638d704f45...).
-const module = Buffer.from(
-  "0061736d0100000001060160017f017f0303020000040501700101010503010010" +
-    "0609017f01418080c0000b071202066d656d6f7279020005656e7472790001" +
-    "0a12020800200041076a0f0b0700200010000f0b",
-  "hex",
-);
-const map = `    Addr      Off     Size Out     In      Symbol
-       -        8        8 TYPE
-       -       10        5 FUNCTION
-       -       15        7 TABLE
-       -       1c        5 MEMORY
-       -       21        b GLOBAL
-       0        0        0         __stack_pointer
-       -       2c       14 EXPORT
-       -       40       14 CODE
-       -       41        9         probe.o:(hd_web::inner)
-       -       41        9                 hd_web::inner
-       -       4a        8         probe.o:(entry)
-       -       4a        8                 entry
-`;
-
-function analyze(text: string, bytes: Uint8Array) {
-  const raw = text
-    .replaceAll("hd_web::inner", "_RNvCs7YG8Vh4EwDy_6hd_web5inner")
-    .replaceAll("hd_web::alias", "_RNvCs7YG8Vh4EwDy_6hd_web5alias")
-    .replaceAll("hd_check::alias", "_RNvCs7YG8Vh4EwDy_8hd_check5alias")
-    .replaceAll(
-      "<hd_types::Ty as core::fmt::Debug>::fmt",
-      "_RNvXCs15kBYyAo9fc_8hd_typesNtB2_7ExampleNtB2_5Trait3foo",
-    );
-  return attributeLinkMap(text, bytes, raw);
-}
-
-test("link map sizes reconcile with stripped, relocation-compressed Wasm", () => {
-  assert.ok(WebAssembly.validate(module));
-  const report = analyze(map, module);
-  assert.equal(report.rawBytes, 84);
-  assert.equal(report.codeBytes, 20);
-  assert.equal(report.functionBytes, 17);
-  assert.equal(report.codeFramingBytes, 3);
-  assert.deepEqual(report.crates, [
-    { crate: "hd_web", bytes: 9, functions: 1 },
-    { crate: "[unqualified]", bytes: 8, functions: 1 },
-  ]);
-  assert.deepEqual(
-    report.functions.map(({ offset, bytes }) => [offset, bytes]),
-    [
-      [67, 9],
-      [76, 8],
-    ],
-  );
-});
-
-test("aliases do not double-count a function and mixed owners stay explicit", () => {
-  const alias = "       -       41        9                 hd_web::alias\n";
-  const same = analyze(map.replace("       -       4a", alias + "       -       4a"), module);
-  assert.equal(same.functionBytes, 17);
-  assert.deepEqual(same.functions[0].names, ["hd_web::inner", "hd_web::alias"]);
-  assert.equal(same.crates[0].bytes, 9);
-  const mixed = analyze(
-    map.replace("hd_web::inner\n", "hd_web::inner\n" + alias.replace("hd_web", "hd_check")),
-    module,
-  );
-  assert.equal(mixed.crates[0].crate, "[shared aliases]");
-  assert.equal(mixed.functionBytes, 17);
-});
-
-test("impl symbols use their self type's crate; unnamed chunks retain their input name", () => {
-  const impl = map.replace(
-    "                 entry",
-    "                 <hd_types::Ty as core::fmt::Debug>::fmt",
-  );
-  assert.equal(analyze(impl, module).crates[1].crate, "hd_types");
-  const noSymbols = map
-    .split("\n")
-    .filter((line) => !/ {17}\S/.test(line))
-    .join("\n");
-  assert.deepEqual(analyze(noSymbols, module).functions[0].names, ["hd_web::inner"]);
-});
-
-test("stale maps and malformed module ranges fail rather than misattribute bytes", () => {
-  assert.throws(
-    () => analyze(map.replace("41        9         probe", "41        a         probe"), module),
-    /size differs/,
-  );
-  assert.throws(() => analyze(map.replaceAll(/.*entry.*\n/g, ""), module), /every function/);
-  assert.throws(
-    () => analyze(map.replace("8        8 TYPE", "8        9 TYPE"), module),
-    /account for the module/,
-  );
-  assert.throws(() => analyze(map, module.subarray(0, 83)), /exceeds/);
-  assert.throws(() => analyze(map, Buffer.from("0061736d01000000018080808010", "hex")), /LEB/);
-});
-
-// These primitive-method symbols came from the full CI link map. Their
-// defining crate is absent from LLVM's human-readable <str>::method name.
-test("Rust v0 impl paths identify primitive methods and ignore instantiating crates", () => {
-  assert.equal(
-    symbolCrate(
-      "_RINvMNtCsdkdt1aaAg1T_4core3stre5parsemECs9GySAVyJnKy_12hd_structure",
-      "<str>::parse::<u32>",
-    ),
-    "core",
-  );
-  assert.equal(
-    symbolCrate("_RNvMs3_NtCsewWLk9TkM7w_5alloc3stre12to_lowercase", "<str>::to_lowercase"),
-    "alloc",
-  );
-  assert.equal(
-    symbolCrate(
-      "_RNvYNvCsaOZAPJhKjLy_6hd_web10no_sessionINtNtNtCsdkdt1aaAg1T_4core3ops8function6FnOnceuE9call_onceB4_",
-      "<hd_web::no_session as core::ops::function::FnOnce<()>>::call_once",
-    ),
-    "core",
-  );
-  assert.equal(
-    symbolCrate(
-      "_RNvYNtNtCsewWLk9TkM7w_5alloc6string6StringNtNtCsdkdt1aaAg1T_4core3cmp9PartialEq2neCs9fJtWx8x6jI_10hd_project",
-      "<alloc::string::String as core::cmp::PartialEq>::ne",
-    ),
-    "core",
-  );
-  assert.equal(symbolCrate("_RZfuture", "unknown"), undefined);
-});
-
+import { gzipSync } from "node:zlib";
 test(
   "builder actually requests LTO for mixed-type manifests and map output preserves Wasm",
   { timeout: 60_000 },
@@ -155,9 +28,13 @@ test(
         new URL("../rust-toolchain.toml", import.meta.url),
         join(root, "rust-toolchain.toml"),
       );
-      const builder = join(root, "scripts/build-web-compiler.ts");
-      copyFileSync(new URL("./build-web-compiler.ts", import.meta.url), builder);
-      copyFileSync(new URL("./hd-tools.sh", import.meta.url), join(root, "scripts/hd-tools.sh"));
+      const builder = join(root, "scripts/hd-tools.sh");
+      mkdirSync(join(root, "host"));
+      copyFileSync(new URL("./web-build.ts", import.meta.url), join(root, "host/web-build.ts"));
+      copyFileSync(
+        new URL("../scripts/hd-tools.sh", import.meta.url),
+        join(root, "scripts/hd-tools.sh"),
+      );
       mkdirSync(join(root, "tools/tasks"), { recursive: true });
       cpSync(new URL("../tools/src", import.meta.url), join(root, "tools/src"), {
         recursive: true,
@@ -166,6 +43,10 @@ test(
       copyFileSync(
         new URL("../tools/tasks/std-assets.hd", import.meta.url),
         join(root, "tools/tasks/std-assets.hd"),
+      );
+      copyFileSync(
+        new URL("../tools/tasks/build-web-compiler.hd", import.meta.url),
+        join(root, "tools/tasks/build-web-compiler.hd"),
       );
       // The builder's engine step loads the compiler through the playground's host.
       for (const path of [
@@ -233,7 +114,8 @@ test(
       };
       // cost: two small, dependency-free Cargo packages per invocation; this
       // exercises the real builder, Cargo's LTO planner, LLD and the demangler.
-      const mapped = spawnSync(process.execPath, [builder], {
+      const mapped = spawnSync("bash", [builder, "build-web-compiler"], {
+        cwd: root,
         env: { ...env, HD_WEB_SIZE_REPORT: "target/size-report" },
         encoding: "utf8",
         timeout: 25_000,
@@ -288,25 +170,8 @@ test(
         'throw new Error("optimizer ran on a cache hit");\n',
       );
       const cacheDirectory = join(root, "target/web-compiler-opt");
-      const probe = join(root, "count-cache.mjs");
-      writeFileSync(
-        probe,
-        `
-import fs from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
-import { sep } from "node:path";
-const counts = { existsSync: 0, copyFileSync: 0, readFileSync: 0, readdirSync: 0 };
-for (const name of Object.keys(counts)) {
-  const original = fs[name];
-  fs[name] = (path, ...args) => {
-    if (typeof path === "string" && path.startsWith(process.env.OPT_CACHE + sep)) counts[name]++;
-    return original(path, ...args);
-  };
-}
-syncBuiltinESMExports();
-process.on("exit", () => fs.writeFileSync(process.env.OPT_COUNTS, JSON.stringify(counts)));
-`,
-      );
+      // Exact cache I/O counts moved to the actual HD optimize! test:
+      // one stat + one copy at both widths, zero reads/listings/children.
       let previous = 0;
       // cost: 1,000 fixed cache rows total and two warm fixture invocations;
       // count operations at 100/1,000 rows instead of asserting elapsed time.
@@ -315,14 +180,12 @@ process.on("exit", () => fs.writeFileSync(process.env.OPT_COUNTS, JSON.stringify
           writeFileSync(join(cacheDirectory, `unused-${i}.wasm`), "unused");
         }
         previous = width;
-        const counts = join(root, `cache-counts-${width}.json`);
-        const ordinary = spawnSync(process.execPath, ["--import", probe, builder], {
+        const ordinary = spawnSync("bash", [builder, "build-web-compiler"], {
+          cwd: root,
           env: {
             ...env,
             HD_WEB_SIZE_REPORT: "",
             NODE_PATH: fakeModules,
-            OPT_CACHE: cacheDirectory,
-            OPT_COUNTS: counts,
           },
           encoding: "utf8",
           timeout: 25_000,
@@ -330,12 +193,6 @@ process.on("exit", () => fs.writeFileSync(process.env.OPT_COUNTS, JSON.stringify
         assert.ifError(ordinary.error);
         assert.equal(ordinary.status, 0, ordinary.stderr);
         assert.match(ordinary.stdout, /hd_web Binaryen: cache hit/);
-        assert.deepEqual(JSON.parse(readFileSync(counts, "utf8")), {
-          existsSync: 1,
-          copyFileSync: 1,
-          readFileSync: 0,
-          readdirSync: 0,
-        });
         for (const [index, name] of ["hd_web", "hd_wat"].entries()) {
           assert.deepEqual(
             readFileSync(join(root, "website/playground/assets", `${name}.wasm`)),
@@ -348,3 +205,46 @@ process.on("exit", () => fs.writeFileSync(process.env.OPT_COUNTS, JSON.stringify
     }
   },
 );
+
+test("web primitives: one worker frames gzip replies and survives request errors", () => {
+  const root = mkdtempSync(join(tmpdir(), "hd-web-primitives-"));
+  try {
+    const file = join(root, "fixture.wasm");
+    const bytes = Buffer.from("0061736d01000000", "hex");
+    writeFileSync(file, bytes);
+    const requests = [
+      { op: "meta" },
+      { op: "sizes", paths: [file] },
+      { op: "unknown" },
+      { op: "sizes", paths: [file] },
+      { op: "table", rows: [{ crate: "core", bytes: 8, functions: 1 }] },
+    ];
+    const child = spawnSync(
+      process.execPath,
+      [fileURLToPath(new URL("./web-build.ts", import.meta.url))],
+      {
+        input: requests.map((request) => JSON.stringify(request) + "\n").join(""),
+        encoding: "utf8",
+        timeout: 15_000,
+      },
+    );
+    assert.ifError(child.error);
+    assert.equal(child.status, 0, child.stderr);
+    assert.equal(child.stderr, "");
+    const replies = child.stdout
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.equal(replies.length, requests.length);
+    assert.equal(replies[0].ok, true);
+    assert.equal(replies[0].value.node, process.execPath);
+    const expected = [{ raw: bytes.length, gzip: gzipSync(bytes, { level: 9 }).length }];
+    assert.deepEqual(replies[1], { ok: true, value: expected });
+    assert.deepEqual(replies[2], { ok: false, error: "unknown web primitive: unknown" });
+    assert.deepEqual(replies[3], { ok: true, value: expected });
+    assert.equal(replies[4].ok, true);
+    assert.match(replies[4].value, /core/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -50,8 +50,9 @@ before(async () => {
   // The compiler wasm is a build output (not committed); build it when a
   // fresh checkout has none.
   if (!existsSync(COMPILER_WASM) || !existsSync(join(playground, "assets/hd_wat.wasm"))) {
-    execFileSync(process.execPath, [join(playground, "../../scripts/build-web-compiler.ts")], {
+    execFileSync("bash", [join(playground, "../../scripts/hd-tools.sh"), "build-web-compiler"], {
       stdio: "inherit",
+      timeout: 40 * 60_000,
     });
   }
   const { createRustRunner } = await bundled<typeof RustRunnerModule>("rust-runner.ts");

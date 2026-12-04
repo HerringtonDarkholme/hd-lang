@@ -18,6 +18,7 @@ bash scripts/hd-tools.sh spec coverage --compiler
 bash scripts/hd-tools.sh check-host-sources
 bash scripts/hd-tools.sh check-typescript-sources
 bash scripts/hd-tools.sh check-cost
+bash scripts/hd-tools.sh build-web-compiler
 bash scripts/hd-tools.sh count-audit target/count-audit/cases.jsonl
 bash scripts/hd-tools.sh rebar-report /path/to/measurements.csv
 bash scripts/hd-tools.sh release-workflow gate
@@ -42,8 +43,10 @@ bash scripts/hd-tools.sh ledger --hd /absolute/path/to/instrumented/hd
 The launcher selects `HD` when set, then `target/release/hd`,
 `target/debug/hd`, and `hd` on PATH. It uses Wasmtime and optimized guest
 code by default, with two jobs and a ten-minute command limit.
-`fuzz-programs` keeps its debug profile and one-hour limit. It neither installs
-nor builds a compiler. `HD_CACHE` selects a cache; the default is
+`build-web-compiler` has a forty-minute overall limit for its two existing
+fifteen-minute Cargo links and bounded optimizer.
+`fuzz-programs` keeps its debug profile and one-hour limit.
+`HD_CACHE` selects a cache; the default is
 `target/tools-cache`. `HD_TOOLS_TIME_LIMIT` changes the command limit.
 
 CI installs `HerringtonDarkholme/setup-hd@v1` once, pinned to v0.0.8,
@@ -367,3 +370,11 @@ The native `cache-contention` task preserves the dependency/compilation cache
 checks with eight concurrent copies and an offline second pass. Its temporary
 trees retry removal with the existing writable-tree walk when cached entries
 are read-only. Local Git setup is shared with the diagnostic dependency check.
+
+`build-web-compiler` runs Cargo once for `hd_web` and once for `hd_wat`,
+retains the web profile, and publishes the compiler, std bundle and property
+engine into `website/playground/assets`. `CARGO_TARGET_DIR` selects Cargo and
+optimizer output. `HD_WEB_SIZE_REPORT=DIR` adds linked-module attribution;
+`LLVM_CXXFILT` selects its demangler. HD owns orchestration, content keys,
+link-map parsing, attribution and reports. `host/web-build.ts` supplies
+Node package resolution, zlib gzip, WebAssembly loading and table rendering.
