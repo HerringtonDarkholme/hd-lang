@@ -1,0 +1,563 @@
+use pkg.doc_files.ToolError
+use std.encoding.{Serialize, Serializer}
+use std.cmp.min
+
+@derive(Serialize)
+struct Section:
+    name: string
+    offset: usize
+    payloadBytes: usize
+    encodedBytes: usize
+
+@derive(Serialize)
+struct Export:
+    name: string
+    kind: usize
+    index: usize
+
+@derive(Serialize)
+struct DataSegment:
+    index: usize
+    mode: string
+    bytes: usize
+    preview: string
+
+@derive(Serialize)
+struct ImportedFunction:
+    index: usize
+    name: string
+    bodyBytes: usize = 0
+    encodedBytes: usize = 0
+    why: string = "host import reached by emitted code"
+
+@derive(Serialize)
+struct DefinedFunction:
+    index: usize
+    name: string
+    bodyBytes: usize
+    encodedBytes: usize
+    edges: List[Edge]
+    why: string
+
+enum FunctionRow:
+    Import(row: ImportedFunction)
+    Defined(row: DefinedFunction)
+
+impl Serialize for FunctionRow:
+    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+        match self:
+            .Import(row) => row.serialize(out)
+            .Defined(row) => row.serialize(out)
+
+@derive(Serialize)
+pub struct Report:
+    file: string
+    bytes: usize
+    sections: List[Section]
+    exports: List[Export]
+    functions: List[FunctionRow]
+    dataSegments: List[DataSegment]
+
+struct Cursor:
+    bytes: List[u8]
+    at: usize
+
+impl Cursor:
+    fn byte(&mut self) -> Result[u8, ToolError]:
+        value := self.bytes.get(self.at).ok_or(ToolError.Host("unexpected end of Wasm module"))?
+        self.at += 1
+        .Ok(value)
+
+    fn u32(&mut self) -> Result[u32, ToolError]:
+        let value: u32 = 0
+        let shift: u32 = 0
+        # One bounded LEB operand, with the legacy report's bitwise semantics.
+        while true:
+            byte := self.byte()?
+            value |= u32(byte & 127) << (shift % 32)
+            if (byte & 128) == 0:
+                return .Ok(value)
+            shift += 7
+            if shift > 35:
+                return .Err(.Host("invalid u32 LEB"))
+
+    fn text(&mut self) -> Result[string, ToolError]:
+        length := usize(self.u32()?)
+        start := self.at
+        if length > self.bytes.len() - start:
+            return .Err(.Host("string exceeds module"))
+        self.at += length
+        .Ok(string::from_utf8_lossy(self.bytes.slice(start, self.at)))
+
+    fn limits(&mut self) -> Result[void, ToolError]:
+        flags := self.u32()?
+        _ := self.u32()?
+        if (flags & 1) != 0:
+            _ := self.u32()?
+        if (flags & 4) != 0:
+            _ := self.u32()?
+        .Ok(())
+
+    fn offset(&mut self) -> Result[void, ToolError]:
+        # Data offsets have i32/i64 constant expressions: integer literals,
+        # global.get, and extended-const add/sub/mul (wasmparser core validator).
+        # Decode immediate boundaries; a literal byte 0x0b is not an end opcode.
+        while true:
+            opcode := self.byte()?
+            if opcode == 11:
+                return .Ok(())
+            if opcode == 65 || opcode == 66:
+                while (self.byte()? & 128) != 0:
+                    pass
+            else if opcode == 35:
+                _ := self.u32()?
+            else if ![106u8, 107, 108, 124, 125, 126].contains(&opcode):
+                return .Err(.Host("invalid data offset opcode $opcode"))
+
+    fn reference(&mut self) -> Result[void, ToolError]:
+        first := self.byte()?
+        if first == 99 || first == 100:
+            _ := self.u32()?
+        .Ok(())
+
+struct Range:
+    start: usize
+    end: usize
+
+struct Custom:
+    name: string
+    range: Range
+
+@derive(Serialize)
+struct Edge:
+    kind: string
+    target: usize
+
+struct Function:
+    index: usize
+    name: string
+    body_bytes: usize
+    encoded_bytes: usize
+    edges: List[Edge]
+
+fn section_name(id: u8) -> string:
+    names := [
+        "custom",
+        "type",
+        "import",
+        "function",
+        "table",
+        "memory",
+        "global",
+        "export",
+        "start",
+        "element",
+        "code",
+        "data",
+        "data_count",
+        "tag",
+    ]
+    names.get(usize(id)).unwrap_or("section_$id")
+
+fn padded_index(bytes: List[u8], at: usize, end: usize) -> usize?:
+    if at > end || end - at < 5:
+        return .None
+    if (
+        (bytes[at] & 128) == 0
+        || (bytes[at + 1] & 128) == 0
+        || (bytes[at + 2] & 128) == 0
+        || (bytes[at + 3] & 128) == 0
+        || (bytes[at + 4] & 128) != 0
+    ):
+        return .None
+    let mut cursor = Cursor { bytes, at }
+    cursor.u32().ok().map(fn(value): usize(value))
+
+fn functions(
+    bytes: List[u8],
+    range: Range?,
+    imports: usize,
+    names: Map[usize, string],
+) -> Result[List[Function], ToolError]:
+    let mut result: List[Function] = []
+    let .Some(range) = range else:
+        return .Ok(result)
+    let mut cursor = Cursor { bytes, at: range.start }
+    count := usize(cursor.u32()?)
+    for item in 0..count:
+        encoded_start := cursor.at
+        size := usize(cursor.u32()?)
+        start := cursor.at
+        if size > bytes.len() - start:
+            return .Err(.Host("function exceeds module"))
+        end := start + size
+        index := imports + item
+        let mut edges: List[Edge] = []
+        let at = start
+        # Retain the original padded-immediate byte heuristic, not a decoder
+        # of all instructions. One pass per body; no rescans per edge.
+        while at < end && end - at > 5:
+            opcode := bytes[at]
+            if opcode == 16 || opcode == 210:
+                match padded_index(bytes, at + 1, end):
+                    .Some(target) =>
+                        edges.push(Edge { kind: if opcode == 16: "call" else: "ref.func", target })
+                        at += 6
+                        continue
+                    .None => pass
+            at += 1
+        result.push(
+            Function {
+                index,
+                name: names.get(index).unwrap_or("func[$index]"),
+                body_bytes: size,
+                encoded_bytes: end - encoded_start,
+                edges,
+            },
+        )
+        cursor.at = end
+    .Ok(result)
+
+fn chain(
+    index: usize,
+    parents: Map[usize, usize?],
+    kinds: Map[usize, string],
+    names: Map[usize, string],
+) -> string:
+    if !parents.contains_key(index):
+        return "reachable through a table, adapter, or linker root"
+    let mut path: List[usize] = []
+    let at: usize? = .Some(index)
+    while at.is_some():
+        current := at.expect("ruled out: loop tests Some")
+        path.push(current)
+        at = parents.get(current).unwrap_or(.None)
+    path.reverse()
+    let mut result: List[string] = []
+    for at in 0..path.len():
+        item := path[at]
+        name := names.get(item).unwrap_or("func[$item]")
+        result.push(if at == 0: name else: "${kinds.get(item).unwrap_or("call")} $name")
+    result.join(" -> ")
+
+pub fn report(file: string, bytes: List[u8]) -> Result[Report, ToolError]:
+    if bytes.len() < 8 || bytes.slice(0, 4) != [0, 97, 115, 109]:
+        return .Err(.Host("$file: not a Wasm module"))
+    let mut sections: List[Section] = []
+    let mut by_id: Map[u8, Range] = {}
+    let mut custom: List[Custom] = []
+    let mut cursor = Cursor { bytes, at: 8 }
+    while cursor.at < bytes.len():
+        start := cursor.at
+        id := cursor.byte()?
+        size := usize(cursor.u32()?)
+        payload := cursor.at
+        if size > bytes.len() - payload:
+            return .Err(.Host("section exceeds module"))
+        end := payload + size
+        range := Range { start: payload, end }
+        let name = section_name(id)
+        if id == 0:
+            let mut name_cursor = Cursor { bytes, at: payload }
+            name = "custom:${name_cursor.text()?}"
+            custom.push(Custom { name, range })
+        else:
+            by_id[id] = range
+        sections.push(
+            Section { name, offset: start, payloadBytes: size, encodedBytes: end - start },
+        )
+        cursor.at = end
+
+    let mut imports: List[(usize, string)] = []
+    match by_id.get(2):
+        .Some(range) =>
+            cursor.at = range.start
+            count := cursor.u32()?
+            for _ in 0..count:
+                module := cursor.text()?
+                name := cursor.text()?
+                kind := cursor.byte()?
+                if kind == 0:
+                    _ := cursor.u32()?
+                    imports.push((imports.len(), "$module/$name"))
+                else if kind == 1:
+                    cursor.reference()?
+                    cursor.limits()?
+                else if kind == 2:
+                    cursor.limits()?
+                else if kind == 3:
+                    cursor.reference()?
+                    _ := cursor.byte()?
+                else if kind == 4:
+                    _ := cursor.u32()?
+                    _ := cursor.u32()?
+                else:
+                    return .Err(.Host("invalid import kind $kind"))
+        .None => pass
+    let mut names: Map[usize, string] = {}
+    for (index, name) in imports:
+        names[index] = name
+    let name_section: Range? = .None
+    for item in custom:
+        if item.name == "custom:name":
+            name_section = .Some(item.range)
+            break
+    match name_section:
+        .Some(range) =>
+            cursor.at = range.start
+            _ := cursor.text()?
+            while cursor.at < range.end:
+                kind := cursor.byte()?
+                size := usize(cursor.u32()?)
+                if size > bytes.len() - cursor.at:
+                    return .Err(.Host("name subsection exceeds module"))
+                end := cursor.at + size
+                if kind == 1:
+                    count := cursor.u32()?
+                    for _ in 0..count:
+                        index := usize(cursor.u32()?)
+                        names[index] = cursor.text()?
+                cursor.at = end
+        .None => pass
+
+    let mut exports: List[Export] = []
+    let root: usize? = .None
+    match by_id.get(7):
+        .Some(range) =>
+            cursor.at = range.start
+            count := cursor.u32()?
+            for _ in 0..count:
+                name := cursor.text()?
+                kind := cursor.byte()?
+                index := usize(cursor.u32()?)
+                exports.push(Export { name, kind: usize(kind), index })
+                if root.is_none() && kind == 0 && name == "main":
+                    root = .Some(index)
+        .None => pass
+    bodies := functions(bytes, by_id.get(10), imports.len(), names)?
+    let mut data: List[DataSegment] = []
+    match by_id.get(11):
+        .Some(range) =>
+            cursor.at = range.start
+            count := cursor.u32()?
+            for index in 0..count:
+                flags := cursor.u32()?
+                if flags == 0 || flags == 2:
+                    if flags == 2:
+                        _ := cursor.u32()?
+                    cursor.offset()?
+                length := usize(cursor.u32()?)
+                start := cursor.at
+                if length > bytes.len() - start:
+                    return .Err(.Host("data segment exceeds module"))
+                cursor.at += length
+                preview := string::from_utf8_lossy(bytes.slice(start, start + min(length, 200)))
+                data.push(
+                    DataSegment {
+                        index: usize(index),
+                        mode: if flags == 1: "passive" else: "active",
+                        bytes: length,
+                        preview,
+                    }
+                )
+        .None => pass
+
+    let mut parents: Map[usize, usize?] = {}
+    let mut kinds: Map[usize, string] = {}
+    let mut queue: List[usize] = []
+    match root:
+        .Some(index) =>
+            parents[index] = .None
+            queue.push(index)
+        .None => pass
+    let mut by_index: Map[usize, usize] = {}
+    for at in 0..bodies.len():
+        by_index[bodies[at].index] = at
+    let head: usize = 0
+    # Binaryen-style indexed worklist with a visited map: each discovered function and edge once; never shift the queue.
+    while head < queue.len():
+        from := queue[head]
+        head += 1
+        match by_index.get(from):
+            .Some(at) =>
+                body := bodies[at]
+                for edge in body.edges:
+                    if parents.contains_key(edge.target):
+                        continue
+                    parents[edge.target] = .Some(from)
+                    kinds[edge.target] = edge.kind
+                    queue.push(edge.target)
+            .None => pass
+    let mut rows: List[FunctionRow] = []
+    for (index, name) in imports:
+        rows.push(.Import(ImportedFunction { index, name }))
+    for body in bodies:
+        rows.push(
+            .Defined(
+                DefinedFunction {
+                    index: body.index,
+                    name: body.name,
+                    bodyBytes: body.body_bytes,
+                    encodedBytes: body.encoded_bytes,
+                    edges: body.edges,
+                    why: chain(body.index, parents, kinds, names),
+                },
+            ),
+        )
+    .Ok(Report { file, bytes: bytes.len(), sections, exports, functions: rows, dataSegments: data })
+
+tests:
+    use std.encoding.json.{Json, encode, to_json}
+
+    fn leb(value: usize) -> List[u8]:
+        let left = value
+        let mut result: List[u8] = []
+        while true:
+            byte := u8(left & 127)
+            left >>= 7
+            result.push(if left == 0: byte else: byte | 128)
+            if left == 0:
+                break
+        result
+
+    fn text(value: string) -> List[u8]:
+        let mut result = leb(value.len())
+        result.extend(value.to_utf8())
+        result
+
+    fn section(id: u8, payload: List[u8]) -> List[u8]:
+        let mut result = [id]
+        result.extend(leb(payload.len()))
+        result.extend(payload)
+        result
+
+    fn module(parts: List[List[u8]]) -> List[u8]:
+        let mut result: List[u8] = [0, 97, 115, 109, 1, 0, 0, 0]
+        for part in parts:
+            result.extend(part)
+        result
+
+    fn item[T < Serialize](value: T, name: string) -> Json:
+        to_json(value).get(name).expect("report field")
+
+    it("keeps encoded section sizes and unknown section labels"):
+        empty := report("empty.wasm", module([])).expect("empty")
+        assert_equal(item(empty, "bytes").as_u64(), .Some(8))
+        assert_equal(encode(item(empty, "functions")), "[]")
+        next := report("custom.wasm", module([section(0, text("note")), section(15, [1, 2, 3])]))
+            .expect("sections")
+        sections := item(next, "sections")
+        first := sections.at(0).expect("custom")
+        assert_equal(item(first, "name").as_text(), .Some("custom:note"))
+        assert_equal(item(first, "offset").as_u64(), .Some(8))
+        assert_equal(item(first, "payloadBytes").as_u64(), .Some(5))
+        assert_equal(item(first, "encodedBytes").as_u64(), .Some(7))
+        assert_equal(item(sections.at(1).expect("unknown"), "name").as_text(), .Some("section_15"))
+
+    it("walks call and ref.func cycles once and uses function name metadata"):
+        let mut imported = [1u8]
+        imported.extend(text("m"))
+        imported.extend(text("host"))
+        imported.extend([0, 0])
+        let mut exports = [1u8]
+        exports.extend(text("main"))
+        exports.extend([0, 1])
+        first := [0u8, 16, 130, 128, 128, 128, 0, 11]
+        second := [0u8, 210, 129, 128, 128, 128, 0, 26, 11]
+        let mut code = [2u8]
+        for body in [first, second]:
+            code.extend(leb(body.len()))
+            code.extend(body)
+        let mut named = [2u8, 1]
+        named.extend(text("entry"))
+        named.push(2)
+        named.extend(text("helper"))
+        let mut custom = text("name")
+        custom.push(1)
+        custom.extend(leb(named.len()))
+        custom.extend(named)
+        output := report(
+            "graph.wasm",
+            module(
+                [
+                    section(1, [1, 96, 0, 0]),
+                    section(2, imported),
+                    section(3, [2, 0, 0]),
+                    section(7, exports),
+                    section(10, code),
+                    section(0, custom),
+                ],
+            ),
+        )
+            .expect("graph")
+        rows := item(output, "functions")
+        assert_equal(item(rows.at(0).expect("import"), "name").as_text(), .Some("m/host"))
+        assert_equal(item(rows.at(1).expect("root"), "why").as_text(), .Some("entry"))
+        helper := rows.at(2).expect("helper")
+        assert_equal(item(helper, "why").as_text(), .Some("entry -> call helper"))
+        assert_equal(encode(item(helper, "edges")), "[{\"kind\":\"ref.func\",\"target\":1}]")
+
+    it("reads every standard import kind and passive/active data previews"):
+        let mut imported = [5u8]
+        for kind in 0u8..5:
+            imported.extend(text("m"))
+            imported.extend(text("x$kind"))
+            imported.push(kind)
+            imported.extend(
+                match kind:
+                    0 => [0u8]
+                    1 => [112u8, 1, 1, 2]
+                    2 => [0u8, 1]
+                    3 => [127u8, 0]
+                    _ => [0u8, 0]
+            )
+        let mut data = [3u8, 1]
+        data.extend(text("passive"))
+        data.extend([0, 65, 0, 11])
+        data.extend(text("active"))
+        data.extend([2, 0, 65, 0, 11])
+        data.extend(text("explicit"))
+        output := report(
+            "data.wasm",
+            module([section(1, [1, 96, 0, 0]), section(2, imported), section(11, data)]),
+        )
+            .expect("imports/data")
+        rows := item(output, "functions")
+        assert(rows.at(0).is_some())
+        assert(rows.at(1).is_none())
+        segments := item(output, "dataSegments")
+        assert_equal(item(segments.at(0).expect("passive"), "mode").as_text(), .Some("passive"))
+        assert_equal(item(segments.at(1).expect("active"), "preview").as_text(), .Some("active"))
+        assert_equal(item(segments.at(2).expect("explicit"), "bytes").as_u64(), .Some(8))
+
+    it("reports truncated inputs without scanning beyond the module"):
+        assert(report("bad", [1, 2, 3]).is_err())
+        for bytes in [
+            module([[1u8, 2, 0]]),
+            module([section(0, [5, 65])]),
+            module([section(11, [1, 0, 65, 0])]),
+            module([[1u8, 128, 128, 128, 128, 128, 128]]),
+        ]:
+            assert(report("truncated", bytes).is_err())
+
+    it("distinguishes an offset immediate 0x0b from the end instruction"):
+        for expression in [
+            [65u8, 11, 11],
+            [65u8, 139, 0, 11],
+            [66u8, 139, 0, 11],
+            [35u8, 11, 11],
+            [65u8, 5, 65, 6, 106, 11],
+            [65u8, 12, 65, 1, 107, 11],
+            [65u8, 11, 65, 1, 108, 11],
+            [66u8, 5, 66, 6, 124, 11],
+            [66u8, 12, 66, 1, 125, 11],
+            [66u8, 11, 66, 1, 126, 11],
+        ]:
+            let mut data = [1u8, 0]
+            data.extend(expression)
+            data.extend(text("A"))
+            output := report("offset.wasm", module([section(5, [1, 0, 1]), section(11, data)]))
+                .expect("offset")
+            segment := item(output, "dataSegments").at(0).expect("segment")
+            assert_equal(item(segment, "bytes").as_u64(), .Some(1))
+            assert_equal(item(segment, "preview").as_text(), .Some("A"))

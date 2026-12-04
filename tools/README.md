@@ -312,3 +312,7 @@ hd test src/fuzz_generate.hd --engine wasmtime
 hd test src/fuzz_runner.hd --engine wasmtime
 hd fmt --check
 ```
+
+`wasm-size FILE.wasm` reports encoded section and function sizes, imports,
+exports, data previews and the existing padded-call/ref.func reachability
+heuristic as JSON. It reads the named artifact and never compiles or runs it.
