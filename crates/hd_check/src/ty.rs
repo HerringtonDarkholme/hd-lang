@@ -158,14 +158,15 @@ impl Ck<'_, '_> {
     /// and only when it is `pub` or declared in the body's module
     /// (`module.vis.private-default`): an interface also carries the
     /// private types its headers reach, for markers and `Copy` only (#2349).
+    /// Cost: one probe of the module's own unit, not one per unit.
     pub(crate) fn export(&self, module: u32, name: &str) -> Option<DefId> {
         let m = self.cx.scope_at(self.at).modules.get(module as usize)?;
         let sym = self.cx.names.syms.intern(name);
         self.cx
             .lookup
             .ifaces
-            .iter()
-            .find_map(|f| f.export(m, sym))
+            .module(m)
+            .and_then(|f| f.export(m, sym))
             .map(|e| e.def)
             .or_else(|| {
                 let d = self.cx.names.item(m, name);

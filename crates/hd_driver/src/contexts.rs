@@ -196,6 +196,13 @@ impl hd_resolve::iface::InterfaceContext for View<'_, '_> {
                 .filter_map(|u| self.run.iface.get(u as usize)?.get()?.as_deref()),
         )
     }
+
+    /// One probe of the module table, not a scan of the units.
+    fn module(&self, module: &str) -> Option<&hd_resolve::UnitIface> {
+        let unit = self.run.table.unit_of_module(module)?.raw();
+        (self.units.contains(unit) || self.metadata.reach.contains(unit)).then_some(())?;
+        self.run.iface.get(unit as usize)?.get()?.as_deref()
+    }
 }
 
 impl hd_types::lookup::UnitContext for View<'_, '_> {

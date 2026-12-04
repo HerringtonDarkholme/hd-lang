@@ -1413,6 +1413,12 @@ impl IfaceIndex {
 pub trait InterfaceContext: Sync {
     fn unit(&self, unit: UnitId) -> Option<&UnitIface>;
     fn iter(&self) -> Box<dyn Iterator<Item = &UnitIface> + '_>;
+    /// The interface of the unit that holds `module`, among [`Self::iter`]'s.
+    /// The default scans them; a context that knows each module's unit
+    /// answers with one probe.
+    fn module(&self, module: &str) -> Option<&UnitIface> {
+        self.iter().find(|i| i.export_index.contains_key(module))
+    }
 }
 
 pub type Interfaces<'a> = dyn InterfaceContext + 'a;
@@ -1646,7 +1652,10 @@ pub struct UnitIface {
     pub items: Items,
     pub by_def: HashMap<DefId, usize>,
     pub exports: Vec<Export>,
-    pub export_index: HashMap<(String, Symbol), usize>,
+    /// Each export's place in `exports`, by module path, then name: a
+    /// lookup by `&str` allocates nothing, as one keyed by an owned
+    /// `(String, Symbol)` pair would per call.
+    pub export_index: HashMap<String, HashMap<Symbol, usize>>,
     pub blob: Arc<[u8]>,
     /// The hash of what a dependent's check can read: the blob without
     /// the impls of private types (`private_impl_items`).
@@ -1720,7 +1729,8 @@ impl UnitIface {
     #[must_use]
     pub fn export(&self, module: &str, name: Symbol) -> Option<&Export> {
         self.export_index
-            .get(&(module.to_owned(), name))
+            .get(module)
+            .and_then(|names| names.get(&name))
             .and_then(|&i| self.exports.get(i))
     }
 
@@ -3109,11 +3119,17 @@ pub fn unit_iface(
         .enumerate()
         .map(|(i, d)| (*d, i))
         .collect();
-    let export_index = exports
-        .iter()
-        .enumerate()
-        .map(|(i, e)| ((e.module.clone(), e.name), i))
-        .collect();
+    let mut export_index: HashMap<String, HashMap<Symbol, usize>> = HashMap::default();
+    for (i, e) in exports.iter().enumerate() {
+        match export_index.get_mut(&e.module) {
+            Some(names) => {
+                names.insert(e.name, i);
+            }
+            None => {
+                export_index.insert(e.module.clone(), [(e.name, i)].into_iter().collect());
+            }
+        }
+    }
     // `heads_hash` covers the whole blob; `api_hash` covers it without
     // the impls of private types (`api_blob`, the hash of that encoding,
     // when there are any).
