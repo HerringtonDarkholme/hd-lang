@@ -46,13 +46,15 @@ pub fn build(m: &Module, row: &RowAdapter) -> Func {
     }
     let groups: Vec<_> = groups.into_iter().collect();
     let u = hd_tir::ir::u32_of(groups.len());
-    let tail = f.local(Val::I32);
-    let out = f.local(Val::I32);
-    let flags = f.local(Val::I32);
-    let at = f.local(Val::I32);
-    let end = f.local(Val::I32);
-    let id = f.local(Val::I64);
-    let remaining = f.local(Val::I32);
+    let [tail, out, flags, at, end, id, remaining] = f.locals([
+        Val::I32,
+        Val::I32,
+        Val::I32,
+        Val::I32,
+        Val::I32,
+        Val::I64,
+        Val::I32,
+    ]);
     if row.open {
         f.get(incoming);
         f.op(I::If(BlockType::Empty));

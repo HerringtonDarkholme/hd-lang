@@ -3247,7 +3247,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
 /// left unused.
 fn alloc(m: &Module) -> Func {
     let mut f = m.func("rt:alloc", vec![Val::I32], vec![Val::I32]);
-    let (at, n, pages) = (f.local(Val::I32), f.local(Val::I32), f.local(Val::I32));
+    let [at, n, pages] = f.locals([Val::I32, Val::I32, Val::I32]);
     let exhausted = |f: &mut Func| {
         f.op(Instruction::If(BlockType::Empty));
         f.helper(Helper::Panic(
@@ -3316,12 +3316,7 @@ fn fmt_int(m: &Module, signed: bool) -> Func {
         vec![Val::I64, Val::I32],
         vec![Val::I32, Val::I32],
     );
-    let (buf, at, neg, v) = (
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I64),
-    );
+    let [buf, at, neg, v] = f.locals([Val::I32, Val::I32, Val::I32, Val::I64]);
     f.get(1);
     f.set(buf);
     // Fixed-size stores keep initialization local to this tiny kernel;
@@ -3442,12 +3437,7 @@ fn host_prim(m: &Module, name: &str, result: Option<Val>) -> Func {
     if result.is_some() {
         return f;
     }
-    let (n, at, len, out) = (
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-    );
+    let [n, at, len, out] = f.locals([Val::I32, Val::I32, Val::I32, Val::I32]);
     f.set(n);
     // `at`: one past the length prefix.
     f.op(Instruction::Loop(BlockType::Empty));
@@ -3681,8 +3671,7 @@ fn release_spilled(m: &Module, size: u32, leaves: &[Leaf], shim: Sym) -> Func {
         leaves.iter().map(|l| l.val).collect(),
         vec![],
     );
-    let base = f.local(Val::I32);
-    let at = f.local(Val::I32);
+    let [base, at] = f.locals([Val::I32, Val::I32]);
     f.get(base);
     f.op(Instruction::I64Const(0));
     f.op(Instruction::I64Store(mem(HEAP, 0, 3)));
@@ -3756,13 +3745,8 @@ const FREED: u32 = 640;
 fn alloc_class(m: &Module, class: u32, bytes: u32) -> Func {
     let mut f = m.func(format!("rt:alloc_class/{class}"), vec![], vec![Val::I32]);
     let r = m.runtime;
-    let (table, page, slot, next, bump) = (
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-    );
+    let [table, page, slot, next, bump] =
+        f.locals([Val::I32, Val::I32, Val::I32, Val::I32, Val::I32]);
     f.op(Instruction::Block(BlockType::Empty));
     f.call(Sym::Inst(r.small.metadata));
     f.op(Instruction::LocalTee(table));
@@ -3862,7 +3846,7 @@ fn collect_if_due(f: &mut Func, m: &Module) {
 /// the collector's free.
 fn free_class(m: &Module) -> Func {
     let mut f = m.func("rt:free_class", vec![Val::I32], vec![]);
-    let (desc, class) = (f.local(Val::I32), f.local(Val::I32));
+    let [desc, class] = f.locals([Val::I32, Val::I32]);
     f.get(0);
     f.op(Instruction::I32Load(mem(HEAP, 4, 2)));
     f.set(desc);
@@ -4306,7 +4290,7 @@ fn ctx_find(m: &Module) -> Func {
 /// [`Helper::CtxNew`].
 fn ctx_new(m: &Module) -> Func {
     let mut f = m.func("rt:ctx_new", vec![Val::I32, Val::I32], vec![Val::I32]);
-    let (len, c, at) = (f.local(Val::I32), f.local(Val::I32), f.local(Val::I32));
+    let [len, c, at] = f.locals([Val::I32, Val::I32, Val::I32]);
     f.get(1);
     f.op(Instruction::If(BlockType::Empty));
     f.get(1);
@@ -4440,7 +4424,7 @@ fn list_truncate(m: &Module, elem: &Elem) -> Func {
 /// [`Helper::DropElems`].
 fn drop_elems(m: &Module, elem: &Elem) -> Func {
     let mut f = m.func("rt:drop_elems", vec![Val::I32], vec![]);
-    let (at, n) = (f.local(Val::I32), f.local(Val::I32));
+    let [at, n] = f.locals([Val::I32, Val::I32]);
     f.get(0);
     f.op(Instruction::I32Load(mem(HEAP, LIST_LEN, 2)));
     f.set(n);
@@ -4634,12 +4618,7 @@ fn buffer_own(f: &mut Func, b: u32, m: &Module) {
 fn list_reserve(elem: &Elem, m: &Module) -> Func {
     let mut f = m.func("rt:list_reserve", vec![Val::I32, Val::I32], vec![Val::I32]);
     let (b, extra) = (0, 1);
-    let (n, need, own, nb) = (
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-    );
+    let [n, need, own, nb] = f.locals([Val::I32, Val::I32, Val::I32, Val::I32]);
     f.get(b);
     f.op(Instruction::I32Load(mem(HEAP, LIST_LEN, 2)));
     f.set(n);
@@ -4708,12 +4687,7 @@ fn list_reserve(elem: &Elem, m: &Module) -> Func {
 fn list_extend(elem: &Elem, m: &Module) -> Func {
     let mut f = m.func("rt:list_extend", vec![Val::I32, Val::I32], vec![Val::I32]);
     let (b, src) = (0, 1);
-    let (count, alias, n, at) = (
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-    );
+    let [count, alias, n, at] = f.locals([Val::I32, Val::I32, Val::I32, Val::I32]);
     f.get(src);
     f.op(Instruction::I32Load(mem(HEAP, LIST_LEN, 2)));
     f.op(Instruction::LocalTee(count));
@@ -4866,12 +4840,7 @@ fn str_to_bytes(m: &Module, elem: &Elem) -> Func {
 fn str_append(m: &Module) -> Func {
     let mut f = m.func("rt:str_append", vec![Val::I32; 4], vec![Val::I32; 2]);
     let (left, left_len, right, right_len) = (0, 1, 2, 3);
-    let (block, total, capacity, at) = (
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-    );
+    let [block, total, capacity, at] = f.locals([Val::I32, Val::I32, Val::I32, Val::I32]);
     f.get(left_len);
     f.get(right_len);
     f.op(Instruction::I32Add);
@@ -5088,7 +5057,7 @@ fn loan_share(m: &Module, begin: bool) -> Func {
         "rt:loan_unshare"
     };
     let mut f = m.func(name, vec![Val::I32], vec![]);
-    let (s, i, e) = (f.local(Val::I32), f.local(Val::I32), f.local(Val::I32));
+    let [s, i, e] = f.locals([Val::I32, Val::I32, Val::I32]);
     f.get(0);
     f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
     f.set(s);
@@ -5174,7 +5143,7 @@ fn loan_share(m: &Module, begin: bool) -> Func {
 /// may reach 31 (`emit/borrow.rs`, `Em::own_conflict`).
 fn loan_shared(m: &Module) -> Func {
     let mut f = m.func("rt:loan_shared", vec![Val::I32], vec![Val::I32]);
-    let (i, e) = (f.local(Val::I32), f.local(Val::I32));
+    let [i, e] = f.locals([Val::I32, Val::I32]);
     let full = (LOAN_STATE - LOAN_EXCL) / LOAN_SHARED;
     f.global_get(Global::SpillTab);
     f.op(Instruction::I32Eqz);
@@ -5245,7 +5214,7 @@ fn spill_find(f: &mut Func, key: u32, i: u32, e: u32) {
 /// Stores the entry `(key, count)`, whose key the map lacks, at the empty
 /// slot its probe ends at.
 fn spill_put(f: &mut Func, key: u32, count: u32) {
-    let (i, e) = (f.local(Val::I32), f.local(Val::I32));
+    let [i, e] = f.locals([Val::I32, Val::I32]);
     spill_find(f, key, i, e);
     f.get(e);
     f.get(key);
@@ -5257,13 +5226,7 @@ fn spill_put(f: &mut Func, key: u32, count: u32) {
 
 /// Doubles the spill map (16 entries at first), moving its entries.
 fn spill_grow(f: &mut Func, m: &Module) {
-    let (old, cap, at, key, count) = (
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-    );
+    let [old, cap, at, key, count] = f.locals([Val::I32, Val::I32, Val::I32, Val::I32, Val::I32]);
     f.global_get(Global::SpillTab);
     f.set(old);
     f.global_get(Global::SpillCap);
@@ -5319,7 +5282,7 @@ fn spill_grow(f: &mut Func, m: &Module) {
 /// entries of its probe run after it, so no probe stops short; frees the
 /// map when it holds no entry.
 fn spill_remove(f: &mut Func, m: &Module, i: u32, e: u32) {
-    let (key, count) = (f.local(Val::I32), f.local(Val::I32));
+    let [key, count] = f.locals([Val::I32, Val::I32]);
     f.get(e);
     f.i32(0);
     f.op(Instruction::I32Store(mem(HEAP, 0, 2)));

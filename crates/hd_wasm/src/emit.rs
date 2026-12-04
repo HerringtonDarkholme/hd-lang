@@ -459,9 +459,7 @@ fn body_func<'i>(
     }
     em.bangs = plan.2;
     if suspending {
-        let pc = em.f.local(Val::I32);
-        let cancelled = em.f.local(Val::I32);
-        let spill_base = em.f.local(Val::I32);
+        let [pc, cancelled, spill_base] = em.f.locals([Val::I32, Val::I32, Val::I32]);
         // A frame holds a count of each provider's data, and of the
         // context, which holds the closure's own.
         let provs = em.providers.iter().map(|p| p.1[0]).chain(ctx).collect();
@@ -3987,7 +3985,7 @@ impl Em<'_, '_, '_> {
             // wait on with no wake: the driver polls again.
             "task_abandon" => {
                 self.f.helper(Helper::CancellationRoot);
-                let (s, before) = (self.f.local(Val::I32), self.f.local(Val::I32));
+                let [s, before] = self.f.locals([Val::I32, Val::I32]);
                 self.comp(args[0], 0)?;
                 self.f.set(s);
                 self.f.get(s);
@@ -4388,12 +4386,7 @@ impl Em<'_, '_, '_> {
         if fused.is_none() {
             self.f.helper(Helper::ForbidCheck);
         }
-        let (frame, ready, flags, seen) = (
-            self.f.local(Val::I32),
-            self.f.local(Val::I32),
-            self.f.local(Val::I32),
-            self.f.local(Val::I32),
-        );
+        let [frame, ready, flags, seen] = self.f.locals([Val::I32, Val::I32, Val::I32, Val::I32]);
         let tmp: Vec<u32> = match &fused {
             Some(driven) => driven.values.clone(),
             None => result.iter().map(|v| self.f.local(*v)).collect(),

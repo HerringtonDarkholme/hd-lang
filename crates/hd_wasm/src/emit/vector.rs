@@ -559,7 +559,7 @@ impl Em<'_, '_, '_> {
             self.ty(i)
         };
         let s = self.shape_of(vt)?;
-        let (base, len) = (self.f.local(Val::I32), self.f.local(Val::I32));
+        let [base, len] = self.f.locals([Val::I32, Val::I32]);
         if op == VecOp::LoadStr {
             self.comp(list, 0)?;
             self.f.set(base);

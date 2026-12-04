@@ -2076,7 +2076,7 @@ pub fn leb_put(m: &Module) -> Func {
 /// number; a byte past the buffer is `host-contract`.
 pub fn leb_get(m: &Module) -> Func {
     let mut f = m.func("rt:leb_get", vec![Val::I32], vec![Val::I64, Val::I32]);
-    let (r, sh, b) = (f.local(Val::I64), f.local(Val::I64), f.local(Val::I32));
+    let [r, sh, b] = f.locals([Val::I64, Val::I64, Val::I32]);
     f.op(I::Loop(BlockType::Empty));
     f.get(0);
     buffer_size(&mut f);
@@ -2279,7 +2279,7 @@ fn enc_body(f: &mut Func, b: &LTy, m: &Module) {
             });
         }
         LTy::List(l) => {
-            let (at, n, i) = (f.local(Val::I32), f.local(Val::I32), f.local(Val::I32));
+            let [at, n, i] = f.locals([Val::I32, Val::I32, Val::I32]);
             f.get(1);
             f.set(at);
             f.get(at);
@@ -2372,8 +2372,7 @@ fn enc_body(f: &mut Func, b: &LTy, m: &Module) {
         }
         LTy::Codec(c) => {
             let text = [f.local(Val::I32), f.local(Val::I32)];
-            let base = f.local(Val::I32);
-            let at = f.local(Val::I32);
+            let [base, at] = f.locals([Val::I32, Val::I32]);
             f.get(base);
             f.op(I::I64Const(0));
             f.op(I::I64Store(mem(HEAP, 0, 3)));
@@ -2561,7 +2560,7 @@ fn dec_body(f: &mut Func, b: &LTy, m: &mut Module) {
             f.i32(0);
         }
         LTy::Str => {
-            let (n, s) = (f.local(Val::I32), f.local(Val::I32));
+            let [n, s] = f.locals([Val::I32, Val::I32]);
             get_len(f, 0);
             f.set(n);
             check_room(f, 0, n);
@@ -2579,7 +2578,7 @@ fn dec_body(f: &mut Func, b: &LTy, m: &mut Module) {
             f.get(n);
         }
         LTy::Bytes => {
-            let (n, buf) = (f.local(Val::I32), f.local(Val::I32));
+            let [n, buf] = f.locals([Val::I32, Val::I32]);
             get_len(f, 0);
             f.set(n);
             check_room(f, 0, n);
@@ -2597,12 +2596,7 @@ fn dec_body(f: &mut Func, b: &LTy, m: &mut Module) {
             f.get(buf);
         }
         LTy::List(l) => {
-            let (n, buf, at, i) = (
-                f.local(Val::I32),
-                f.local(Val::I32),
-                f.local(Val::I32),
-                f.local(Val::I32),
-            );
+            let [n, buf, at, i] = f.locals([Val::I32, Val::I32, Val::I32, Val::I32]);
             get_len(f, 0);
             f.set(n);
             // Every element takes at least one byte.
@@ -2795,14 +2789,8 @@ fn wrap_handle(f: &mut Func, m: &Module, h: &LHandle, number: u32) {
 /// allocated once.
 fn dec_map(f: &mut Func, mp: &LMap) {
     let e = &mp.entry;
-    let (n, t, cap, i, h, probe) = (
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-    );
+    let [n, t, cap, i, h, probe] =
+        f.locals([Val::I32, Val::I32, Val::I32, Val::I32, Val::I32, Val::I32]);
     get_len(f, 0);
     f.set(n);
     // Every entry takes at least one byte.

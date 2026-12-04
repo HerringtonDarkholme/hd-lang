@@ -1205,6 +1205,12 @@ impl Func {
         self.rebuild_callees();
     }
 
+    /// Declares one local per `vals`, in order: the same locals as that many
+    /// [`Self::local`] calls.
+    pub fn locals<const N: usize>(&mut self, vals: [Val; N]) -> [u32; N] {
+        vals.map(|v| self.local(v))
+    }
+
     /// A fresh local of type `v`: its index.
     pub fn local(&mut self, v: Val) -> u32 {
         self.locals.push(v);

@@ -318,7 +318,7 @@ impl Em<'_, '_, '_> {
             return self.new_variant(i, 0, &[]);
         }
         // A reference to a trait value is that trait value (`refs.rs`).
-        let (data, table) = (self.f.local(Val::I32), self.f.local(Val::I32));
+        let [data, table] = self.f.locals([Val::I32, Val::I32]);
         self.comp(recv, 0)?;
         self.f.set(data);
         self.comp(recv, 1)?;

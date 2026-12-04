@@ -65,11 +65,7 @@ impl Em<'_, '_, '_> {
                 return self.store(i);
             }
         }
-        let (len, at, to) = (
-            self.f.local(Val::I32),
-            self.f.local(Val::I32),
-            self.f.local(Val::I32),
-        );
+        let [len, at, to] = self.f.locals([Val::I32, Val::I32, Val::I32]);
         self.f.i32(0);
         for p in parts {
             self.comp(*p, 1)?;
@@ -286,7 +282,7 @@ impl Em<'_, '_, '_> {
     /// `bytes_slice(text, start, end)`: `start <= end <= len`, then a view
     /// of the same bytes, or the empty value when it has none.
     pub(super) fn str_slice(&mut self, i: u32, text: u32, start: u32, end: u32) -> StageResult<()> {
-        let (lo, hi) = (self.f.local(Val::I32), self.f.local(Val::I32));
+        let [lo, hi] = self.f.locals([Val::I32, Val::I32]);
         self.comp(start, 0)?;
         self.f.set(lo);
         self.comp(end, 0)?;
@@ -309,7 +305,7 @@ impl Em<'_, '_, '_> {
             self.comp(text, 0)?;
             self.f.helper(Helper::RetainKnown);
         }
-        let (lo, hi) = (self.f.local(Val::I32), self.f.local(Val::I32));
+        let [lo, hi] = self.f.locals([Val::I32, Val::I32]);
         self.comp(start, 0)?;
         self.f.set(lo);
         self.comp(end, 0)?;
@@ -398,7 +394,7 @@ impl Em<'_, '_, '_> {
     /// the `char?`'s values (its niche's, `layout::variant_steps`) for
     /// `.Some` or `.None`, chosen by a `select`.
     pub(super) fn char_from_scalar(&mut self, i: u32, point: u32) -> StageResult<()> {
-        let (p, ok) = (self.f.local(Val::I32), self.f.local(Val::I32));
+        let [p, ok] = self.f.locals([Val::I32, Val::I32]);
         self.comp(point, 0)?;
         self.f.set(p);
         self.f.get(p);

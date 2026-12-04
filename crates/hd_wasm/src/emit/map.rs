@@ -33,7 +33,7 @@ impl Em<'_, '_, '_> {
         let (kt, vt, entry) = self.entry(t)?;
         let (_, parts) = payload_mem(self.pool(), self.env(), &[kt, vt])?;
         let value = &parts[1];
-        let (ix, at) = (self.f.local(Val::I32), self.f.local(Val::I32));
+        let [ix, at] = self.f.locals([Val::I32, Val::I32]);
         self.src(e, 0)?;
         self.f.set(ix);
         entry_address(&mut self.f, m, ix, entry.size);

@@ -688,11 +688,7 @@ impl Em<'_, '_, '_> {
         // (`hd_tir::own::scopes`). A child left unwinding is waited for here first; the
         // child cancels are bracketed as a frame's cancel brackets its
         // work (`req.abandon.carry`).
-        let (c, wait, seen) = (
-            self.f.local(Val::I32),
-            self.f.local(Val::I32),
-            self.f.local(Val::I32),
-        );
+        let [c, wait, seen] = self.f.locals([Val::I32, Val::I32, Val::I32]);
         if let Some((lo, hi)) = inside {
             self.in_range(lo, hi);
             self.f.op(I::I32Eqz);
@@ -1025,7 +1021,7 @@ impl Em<'_, '_, '_> {
     ) -> StageResult<()> {
         ledger!(if owned => "susp/await-stored-dyn-call" else "susp/await-stored-value");
         let pc = self.pc();
-        let (s, held) = (self.f.local(Val::I32), self.f.local(Val::I32));
+        let [s, held] = self.f.locals([Val::I32, Val::I32]);
         self.f.get(pc);
         self.f.u32(k);
         self.f.op(I::I32Eq);
@@ -1112,7 +1108,7 @@ impl Em<'_, '_, '_> {
     fn await_driven(&mut self, i: u32, k: u32, a: u32, args: &[u32]) -> StageResult<()> {
         ledger!("susp/await-driven-vtable-slot");
         let pc = self.pc();
-        let (s, held) = (self.f.local(Val::I32), self.f.local(Val::I32));
+        let [s, held] = self.f.locals([Val::I32, Val::I32]);
         let res = self.vals(self.ty(i))?;
         let tmp: Vec<u32> = res.iter().map(|v| self.f.local(*v)).collect();
         let ready = self.f.local(Val::I32);
@@ -1224,12 +1220,7 @@ impl Em<'_, '_, '_> {
             self.pool(),
             crate::layout::strip_newtype(self.pool(), self.env(), self.ty(i)),
         );
-        let (done, gone, ready, s) = (
-            self.f.local(Val::I32),
-            self.f.local(Val::I32),
-            self.f.local(Val::I32),
-            self.f.local(Val::I32),
-        );
+        let [done, gone, ready, s] = self.f.locals([Val::I32, Val::I32, Val::I32, Val::I32]);
         let mut parts = Vec::new();
         for (&ch, &t) in children.iter().zip(&tys) {
             let vs = self.vals(t)?;
@@ -1253,8 +1244,7 @@ impl Em<'_, '_, '_> {
         })?;
         self.f.get(node);
         self.f.helper(Helper::WakerParent);
-        let parent = self.f.local(Val::I32);
-        let parent_bit = self.f.local(Val::I32);
+        let [parent, parent_bit] = self.f.locals([Val::I32, Val::I32]);
         self.f.global_get(Global::Waker);
         self.f.set(parent);
         self.f.global_get(Global::WakeBit);

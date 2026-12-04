@@ -191,7 +191,7 @@ impl KeyOps {
 /// in the order they were added: `body` runs for each with a local that
 /// holds the entry's address.
 pub(crate) fn each_entry(f: &mut Func, t: u32, size: u32, body: &dyn Fn(&mut Func, u32)) {
-    let (cap, e, at) = (f.local(Val::I32), f.local(Val::I32), f.local(Val::I32));
+    let [cap, e, at] = f.locals([Val::I32, Val::I32, Val::I32]);
     load_u32(f, t, CAP);
     f.set(cap);
     each_live(f, t, cap, e, &|f| {
@@ -436,7 +436,7 @@ pub fn table(m: &Module, entry: &Entry) -> Func {
 /// One pass over the written entries.
 pub fn drop_entries(m: &Module, entry: &Entry) -> Func {
     let mut f = m.func("rt:drop_entries", vec![Val::I32], vec![]);
-    let (cap, e, at) = (f.local(Val::I32), f.local(Val::I32), f.local(Val::I32));
+    let [cap, e, at] = f.locals([Val::I32, Val::I32, Val::I32]);
     load_u32(&mut f, 0, CAP);
     f.set(cap);
     let n = entry.leaves.len();
@@ -507,14 +507,8 @@ pub fn find(m: &Module, entry: &Entry, ops: &KeyOps) -> Func {
 }
 
 fn find_body(f: &mut Func, m: &Module, entry: &Entry, ops: &KeyOps, probe: bool) {
-    let (cap, gmask, g, at, e) = (
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-    );
-    let (pattern, ctrl, hits) = (f.local(Val::I64), f.local(Val::I64), f.local(Val::I64));
+    let [cap, gmask, g, at, e] = f.locals([Val::I32, Val::I32, Val::I32, Val::I32, Val::I32]);
+    let [pattern, ctrl, hits] = f.locals([Val::I64, Val::I64, Val::I64]);
     load_u32(f, 0, CAP);
     f.set(cap);
     f.get(cap);
@@ -649,15 +643,10 @@ pub fn lookup(m: &Module, entry: &Entry, ops: &KeyOps, probe: bool) -> Func {
         vec![Val::I32; if probe { 2 } else { 1 }],
     );
     if !probe && !matches!(ops, KeyOps::Call { .. }) {
-        let cap = f.local(Val::I32);
-        let used = f.local(Val::I32);
-        let at = f.local(Val::I32);
-        let entries = f.local(Val::I32);
-        let e = f.local(Val::I32);
+        let [cap, used, at, entries, e] =
+            f.locals([Val::I32, Val::I32, Val::I32, Val::I32, Val::I32]);
         let strings = matches!(ops, KeyOps::Str(..));
-        let candidate = f.local(Val::I32);
-        let first = f.local(Val::I32);
-        let last = f.local(Val::I32);
+        let [candidate, first, last] = f.locals([Val::I32, Val::I32, Val::I32]);
         load_u32(&mut f, 0, CAP);
         f.set(cap);
         f.get(cap);
@@ -877,7 +866,7 @@ fn group_slot(f: &mut Func, at: u32, bits: u32) {
 /// Sets the first empty index slot from the hash in local `h` of the
 /// table in local `t`, of capacity `cap`, to entry number `e` (a local).
 fn index_insert(f: &mut Func, t: u32, cap: u32, h: u32, e: u32) {
-    let (gmask, g, p) = (f.local(Val::I32), f.local(Val::I32), f.local(Val::I32));
+    let [gmask, g, p] = f.locals([Val::I32, Val::I32, Val::I32]);
     let empty = f.local(Val::I64);
     groups(f, cap);
     f.sub(1);
@@ -969,12 +958,7 @@ pub fn put(m: &Module, entry: &Entry) -> Func {
     ]
     .concat();
     let mut f = m.func("rt:map_put", params, vec![Val::I32]);
-    let (cap, e, at, grew) = (
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-    );
+    let [cap, e, at, grew] = f.locals([Val::I32, Val::I32, Val::I32, Val::I32]);
     let (t, arg) = (0, |k: usize| 3 + n32(k));
     load_u32(&mut f, t, CAP);
     f.set(cap);
@@ -1063,14 +1047,8 @@ pub fn put(m: &Module, entry: &Entry) -> Func {
 pub fn grow(entry: &Entry, m: &Module) -> Func {
     let mut f = m.func("rt:map_grow", vec![Val::I32], vec![Val::I32]);
     let t = 0;
-    let (cap, ncap, nt, e, j, h) = (
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-    );
+    let [cap, ncap, nt, e, j, h] =
+        f.locals([Val::I32, Val::I32, Val::I32, Val::I32, Val::I32, Val::I32]);
     load_u32(&mut f, t, CAP);
     f.set(cap);
     f.get(cap);
@@ -1233,8 +1211,8 @@ pub fn step(m: &Module, entry: &Entry, item: &crate::layout::Flat) -> Func {
         vec![Val::I32, Val::I32, Val::I32],
         results.clone(),
     );
-    let (t, cap) = (f.local(Val::I32), f.local(Val::I32));
-    let (i, end, at) = (f.local(Val::I32), f.local(Val::I32), f.local(Val::I32));
+    let [t, cap] = f.locals([Val::I32, Val::I32]);
+    let [i, end, at] = f.locals([Val::I32, Val::I32, Val::I32]);
     let out: Vec<u32> = results.iter().map(|v| f.local(*v)).collect();
     let elems: Vec<u32> = entry.leaves.iter().map(|l| f.local(l.val)).collect();
     let values = crate::layout::variant_steps(item, 1);

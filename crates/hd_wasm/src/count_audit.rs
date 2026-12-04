@@ -31,12 +31,8 @@ pub(crate) fn instrument(
     let origins = f.origins.as_mut().map(std::mem::take);
     let outer = f.origin_at;
     let outer_anchor = f.at;
-    let saved = f.local(Val::I32);
-    let value = f.local(Val::I32);
-    let wide = f.local(Val::I64);
-    let address = f.local(Val::I32);
-    let source = f.local(Val::I32);
-    let length = f.local(Val::I32);
+    let [saved, value, wide, address, source, length] =
+        f.locals([Val::I32, Val::I32, Val::I64, Val::I32, Val::I32, Val::I32]);
     for (position, ins) in body.into_iter().enumerate() {
         f.origin_at = origins.as_ref().and_then(|o| o[position]);
         f.at = ins.call_anchor();

@@ -5087,7 +5087,7 @@ pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
     }) {
         return false;
     }
-    let (t, b, c) = (f.local(Val::I32), f.local(Val::I32), f.local(Val::I32));
+    let [t, b, c] = f.locals([Val::I32, Val::I32, Val::I32]);
     let body = std::mem::take(&mut f.body);
     let origins = f.origins.as_mut().map(std::mem::take);
     let outer = f.origin_at;
