@@ -72,6 +72,11 @@ hd_diag = { workspace = true }
 hd_project = { workspace = true }
 hd_syntax = { workspace = true }
 
+[[example]]
+name = "count_audit"
+# Its test checks that one named program reports its count sites (#2765).
+test = true
+
 [lints]
 workspace = true
 

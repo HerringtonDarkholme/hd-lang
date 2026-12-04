@@ -1,0 +1,7 @@
+# The count_audit example's test program (#2765): the list goes through
+# `map` twice, so `List.map`'s second-owner site counts 2.
+pub fn main() -> void $ Console:
+    let mut points = [1, 2, 3]
+    for round in 0..2:
+        points = points.map(fn(p): p + round)
+    println(points.len())
