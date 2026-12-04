@@ -406,10 +406,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash scripts/hd-tools.sh check-budget check:spec -- bash scripts/hd-tools.sh check-spec --skip-std-api
 
-      - name: Test conservative-site comparator
-        if: ${{ !cancelled() }}
-        run: node --test bench/counts/conservative-baseline.test.ts
-
   # These gates need Build's exact native compiler and count probes. No Rust
   # cache/build here; download once, then preserve every original gate.
   native-checks:
@@ -542,7 +538,7 @@ jobs:
             flags+=(--cost-ok "$COST_OK")
           fi
           runner="$(awk -F'\t' '$1 == "crates/hd_driver" && $2 == "count_reasons" { print $3 }' target/ci-tests.tsv)"
-          node bench/counts/conservative-sites.ts --runner "$runner" "${flags[@]}"
+          bash scripts/hd-tools.sh conservative-sites --runner "$runner" "${flags[@]}"
 
       - name: Measure and compare per-program totals
         if: ${{ !cancelled() }}

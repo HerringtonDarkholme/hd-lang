@@ -1,0 +1,330 @@
+use pkg.count_operations.{Comparison, judge}
+use pkg.count_totals.natural
+use pkg.doc_files.ToolError
+use pkg.numbers.number_label
+use pkg.spec_compare.trim
+use std.cmp.Ordering
+use std.text.Parse
+use std.encoding.Serialize
+use std.encoding.json.{Json, decode, encode, encode_pretty}
+
+@derive(Serialize)
+pub struct ReasonSites:
+    pub reason: string
+    pub app: u64 = 0
+    pub std: u64 = 0
+    pub runtime: u64 = 0
+    pub sites: u64 = 0
+
+@derive(Serialize)
+pub struct SiteReport:
+    pub programs: List[string]
+    pub reasons: List[ReasonSites]
+
+struct SortKey:
+    name: string
+    units: List[u32]
+
+fn key(name: &string) -> SortKey:
+    let mut units: List[u32] = []
+    for character in name.chars():
+        code := character.to_u32()
+        if code < 0x10000:
+            units.push(code)
+        else:
+            units.push(0xd800 + ((code - 0x10000) >> 10))
+            units.push(0xdc00 + ((code - 0x10000) & 0x3ff))
+    SortKey { name: *name, units }
+
+fn key_order(a: &SortKey, b: &SortKey) -> Ordering:
+    let at: usize = 0
+    while at < a.units.len() && at < b.units.len():
+        if a.units[at] != b.units[at]:
+            return a.units[at].cmp(&b.units[at])
+        at += 1
+    a.units.len().cmp(&b.units.len())
+
+fn sorted(names: List[string]) -> List[string]:
+    # Cost: build UTF-16 keys once, then O(n log n) comparisons, preserving
+    # ECMAScript Array.sort's default code-unit order even for astral names.
+    names.map(key).sorted_by(key_order).map(fn(entry): entry.name)
+
+fn programs(text: string, expected: List[string]) -> Result[List[string], ToolError]:
+    let mut wanted: Map[string, bool] = {}
+    for name in expected:
+        wanted[name] = true
+    if wanted.is_empty() || wanted.len() != expected.len():
+        return .Err(.Host("expected a nonempty, unique benchmark set"))
+    let mut seen: Map[string, bool] = {}
+    let mut names: List[string] = []
+    for line in trim(text, left=false).split("\n"):
+        fields := [for field in line.split("\t") => field]
+        valid := (
+            fields.len() == 3
+            && fields[0] == "bench"
+            && wanted.contains_key(fields[1])
+            && !seen.contains_key(fields[1])
+            && fields[2].len() == 16
+            && fields[2].bytes()
+                .all(fn(byte): (byte >= 48u8 && byte <= 57u8) || (byte >= 97u8 && byte <= 102u8))
+        )
+        if !valid:
+            return .Err(.Host("benchmark did not build or report is invalid: $line"))
+        seen[fields[1]] = true
+        names.push(fields[1])
+    if names.len() != wanted.len():
+        return .Err(.Host("count-site report is missing a benchmark"))
+    .Ok(sorted(names))
+
+pub fn read_report(
+    reasons: string,
+    digests: string,
+    expected: List[string],
+) -> Result[SiteReport, ToolError]:
+    names := programs(digests, expected)?
+    let mut lines = trim(reasons, left=false).split("\n")
+    if lines.next() != .Some("part\tside\treason\taction\tcount"):
+        return .Err(.Host("invalid count-reason report header"))
+    let mut seen: Map[string, bool] = {}
+    let mut rows: Map[string, ReasonSites] = {}
+    let built = false
+    # Cost: visit each TSV row once; hash indexes replace the reference's
+    # repeated program-membership scans. Nonnegative per-reason sums are
+    # bounded by the existing JS Number safe-integer format, not a new cap.
+    for line in lines:
+        fields := [for field in line.split("\t") => field]
+        if fields.len() != 5:
+            return .Err(.Host("invalid or duplicate count-reason row: $line"))
+        let (part, side, reason, action, count) = (
+            fields[0],
+            fields[1],
+            fields[2],
+            fields[3],
+            fields[4],
+        )
+        identity := "$side\t$reason\t$action"
+        sites := u64::parse(count).ok()
+        if (
+            part != "bench"
+            || reason.is_empty()
+            || !natural(count)
+            || sites.is_none()
+            || sites.unwrap_or(0) > 9007199254740991
+            || seen.contains_key(identity)
+        ):
+            return .Err(.Host("invalid or duplicate count-reason row: $line"))
+        seen[identity] = true
+        if (
+            side != "-"
+            && (
+                !["app", "std", "runtime"].contains(&side)
+                || !["retain", "release", "copy", "free", "unique"].contains(&action)
+            )
+        ):
+            return .Err(.Host("unknown count-reason side or action: $line"))
+        value := sites.unwrap_or(0)
+        if side == "-":
+            if reason != "built" || action != "-" || value != u64(names.len()) || built:
+                return .Err(.Host("benchmarks were skipped or failed: $line"))
+            built = true
+            continue
+        let mut row = rows.get(reason).unwrap_or(ReasonSites { reason })
+        match side:
+            "app" => row.app += value
+            "std" => row.std += value
+            _ => row.runtime += value
+        row.sites += value
+        if row.sites > 9007199254740991:
+            return .Err(.Host("count-site sum exceeds integer precision"))
+        rows[reason] = row
+    if !built:
+        return .Err(.Host("count-site report has no successful build total"))
+    .Ok(
+        SiteReport {
+            programs: names,
+            reasons: sorted([for (name, _) in rows => *name]).map(fn(name): rows[*name])
+        }
+    )
+
+pub fn measurement(report: SiteReport) -> string:
+    encode_pretty(report) + "\n"
+
+pub fn read_base(text: string) -> Result[Map[string, u64], ToolError]:
+    value := decode::[Json](text).map_err(fn(error): ToolError.Host("$error"))?
+    let .Some(.Array(_)) = value.get("programs") else:
+        return .Err(.Host("not a conservative-site measurement"))
+    let .Some(.Array(rows)) = value.get("reasons") else:
+        return .Err(.Host("not a conservative-site measurement"))
+    let mut result: Map[string, u64] = {}
+    for row in rows:
+        name := row.get("reason").and_then(fn(value): value.as_text())
+        # Stored JSON may spell a safe integer as 1.0 or 1e0, like JS JSON.parse.
+        number := row.get("sites").and_then(fn(value): value.as_f64())
+        if (
+            name.is_none()
+            || number.is_none()
+            || !number.unwrap_or(-1.0).is_finite()
+            || number.unwrap_or(-1.0) < 0.0
+            || number.unwrap_or(-1.0) > 9007199254740991.0
+            || number.unwrap_or(-1.0).floor() != number.unwrap_or(-1.0)
+            || result.contains_key(name.unwrap_or(""))
+        ):
+            shown := row.get("reason")
+                .map(fn(value):
+                    (if value.as_text().is_some():
+                        value.as_text().unwrap_or("")
+                    else:
+                        encode(value))
+                )
+                .unwrap_or("undefined")
+            return .Err(.Host("invalid or duplicate count-site reason: $shown"))
+        result[name.unwrap_or("")] = u64(number.unwrap_or(0.0))
+    .Ok(result)
+
+pub fn compare(report: SiteReport, base: Map[string, u64]? = .None) -> Comparison:
+    before := base.unwrap_or({})
+    let mut measured: Map[string, ReasonSites] = {}
+    let mut all: Map[string, bool] = {}
+    for row in report.reasons:
+        measured[row.reason] = row
+        all[row.reason] = true
+    for (name, _) in before:
+        all[*name] = true
+    let mut result = Comparison {}
+    let mut lines = [
+        "### Conservative count sites",
+        "",
+        "${report.programs.len()} benchmarks; static emitted sites, including std and generated runtime bodies.",
+        "",
+        "| Reason | App | Std | Runtime | Sites | Base | Change |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    let total = 0.0
+    let fallback = 0.0
+    for reason in sorted([for (name, _) in all => *name]):
+        row := measured.get(reason).unwrap_or(ReasonSites { reason })
+        old := before.get(reason)
+        let change = old.map(fn(value): number_label(f64(row.sites) - f64(value))).unwrap_or("—")
+        if base.is_some() && reason.starts_with("conservative: "):
+            change = judge(
+                &mut result,
+                "$reason: conservative sites",
+                "${old.unwrap_or(0)}",
+                "${row.sites}",
+            )
+        lines.push(
+            "| $reason | ${row.app} | ${row.std} | ${row.runtime} | ${row.sites} | ${old.map(fn(value): "$value").unwrap_or("—")} | $change |"
+        )
+        total += f64(row.sites)
+        if reason.starts_with("conservative: "):
+            fallback += f64(row.sites)
+    lines.push("")
+    lines.push("**${number_label(fallback)} conservative / ${number_label(total)} total sites.**")
+    lines.push("")
+    result.table = lines.join("\n")
+    result
+
+HEADER := "part\tside\treason\taction\tcount\n"
+DIGEST := "bench\tloop.hd\t1234567890abcdef\n"
+
+tests:
+    fn report(entry: u64 = 2, call: u64 = 3) -> SiteReport:
+        read_report(
+            HEADER
+            + "bench\t-\tbuilt\t-\t1\nbench\tapp\tconservative: entry\tretain\t$entry\nbench\tstd\tconservative: Call\tcopy\t$call\nbench\truntime\tby design\trelease\t7\n",
+            DIGEST,
+            ["loop.hd"],
+        )
+            .expect("report")
+
+    fn baseline(report: SiteReport) -> Map[string, u64]:
+        read_base(measurement(report)).expect("base")
+
+    it("one conservative increase cannot be hidden by another reason's decrease"):
+        let mut actual = report(3, 0)
+        compared := compare(actual, .Some(baseline(report())))
+        assert_equal(compared.increases, ["conservative: entry: conservative sites 2 -> 3 (+1)"])
+        assert_equal(compared.decreases, ["conservative: Call: conservative sites 3 -> 0 (-3)"])
+        assert(compared.table.contains("3 conservative / 10 total sites"))
+        actual.reasons[0].sites += 100
+        assert_equal(compare(actual, .Some(baseline(report()))).increases.len(), 1)
+        assert(compare(actual).increases.is_empty())
+
+    it("new conservative reasons start at zero and removed reasons decrease"):
+        let mut actual = report()
+        actual.reasons.push(ReasonSites { reason: "conservative: new glue", app: 1, sites: 1 })
+        assert(
+            compare(actual, .Some(baseline(report())))
+                .increases
+                .join("")
+                .contains("new glue: conservative sites 0 -> 1"),
+        )
+        let mut eliminated = report()
+        eliminated.reasons = eliminated.reasons.filter(fn(row): row.reason != "conservative: entry")
+        assert(
+            compare(eliminated, .Some(baseline(report())))
+                .decreases
+                .join("")
+                .contains("entry: conservative sites 2 -> 0"),
+        )
+
+    it("every benchmark must build with a complete unambiguous tally"):
+        valid := HEADER + "bench\t-\tbuilt\t-\t1\nbench\tapp\tconservative: entry\tretain\t1\n"
+        for action in ["retain", "copy", "release", "free", "unique"]:
+            assert_equal(
+                read_report(valid.replace("\tretain\t", "\t$action\t"), DIGEST, ["loop.hd"])
+                    .expect("action")
+                    .reasons[0]
+                    .sites,
+                1,
+            )
+        for digest in [DIGEST.replace("1234567890abcdef", "panic"), DIGEST + DIGEST, ""]:
+            assert(read_report(valid, digest, ["loop.hd"]).is_err())
+        assert(read_report(valid, DIGEST, ["loop.hd", "missing.hd"]).is_err())
+        for broken in [
+            valid + "bench\t-\tskipped\t-\t1\n",
+            valid + "bench\tapp\tconservative: entry\tretain\t1\n",
+            valid.replace("\tapp\t", "\tother\t"),
+            valid.replace("\tretain\t1", "\tretain\t-1"),
+            valid.replace("bench\t-\tbuilt\t-\t1\n", ""),
+            valid.replace("part\t", "corpus\t"),
+        ]:
+            assert(read_report(broken, DIGEST, ["loop.hd"]).is_err())
+
+    it("malformed stored measurements and unsafe integer totals are refused"):
+        assert_equal(baseline(report()).len(), 3)
+        for text in [
+            "{}",
+            "{\"programs\":[],\"reasons\":[{\"reason\":\"x\",\"sites\":-1}]}",
+            "{\"programs\":[],\"reasons\":[{\"reason\":\"x\",\"sites\":9007199254740992}]}",
+            "{\"programs\":[],\"reasons\":[{\"reason\":\"x\",\"sites\":1},{\"reason\":\"x\",\"sites\":2}]}",
+        ]:
+            assert(read_base(text).is_err())
+        # JSON spellings and ignored fields match the old reader's permissive shape.
+        assert_equal(
+            read_base("{\"programs\":[null],\"reasons\":[{\"reason\":\"x\",\"sites\":1e0}]}")
+                .expect("float spelling")["x"],
+            1,
+        )
+        for text in ["9007199254740992", "18446744073709551616"]:
+            assert(
+                read_report(
+                    HEADER + "bench\t-\tbuilt\t-\t1\nbench\tapp\tx\tcopy\t$text\n",
+                    DIGEST,
+                    ["loop.hd"],
+                )
+                    .is_err(),
+            )
+        assert(
+            read_report(
+                HEADER
+                + "bench\t-\tbuilt\t-\t1\nbench\tapp\tx\tcopy\t9007199254740991\nbench\tstd\tx\tcopy\t1\n",
+                DIGEST,
+                ["loop.hd"],
+            )
+                .is_err(),
+        )
+
+    it("report sorting follows UTF-16 code units rather than UTF-8 scalar order"):
+        assert_equal(sorted(["\u{e000}", "𐀀", "a"]), ["a", "𐀀", "\u{e000}"])
+        assert_equal(sorted(["a", "aa", "", "a😀"]), ["", "a", "aa", "a😀"])

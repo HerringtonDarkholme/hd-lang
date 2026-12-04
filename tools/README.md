@@ -25,6 +25,7 @@ bash scripts/hd-tools.sh release-workflow pack TARGET
 bash scripts/hd-tools.sh release-workflow smoke-native BUILD_JSON
 bash scripts/hd-tools.sh release-workflow publish
 bash scripts/hd-tools.sh count-operations --compiler /absolute/path/to/count_ops
+bash scripts/hd-tools.sh conservative-sites --input /path/to/corpus/reports
 bash scripts/hd-tools.sh check-bench-packages --hd /absolute/path/to/compiler
 bash scripts/hd-tools.sh check-metrics-fixtures --hd /absolute/path/to/compiler
 bash scripts/hd-tools.sh generate-bench [OUTPUT_DIRECTORY]

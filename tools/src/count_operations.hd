@@ -66,7 +66,7 @@ pub fn measurement(rows: List[Entry]) -> string:
     object.set("programs", .Array(rows.map(fn(row): row.raw)))
     encode_pretty(Json.Object(object)) + "\n"
 
-fn judge(into: &mut Comparison, what: string, before: string, after: string) -> string:
+pub fn judge(into: &mut Comparison, what: string, before: string, after: string) -> string:
     change := delta(before, after)
     line := "$what ${normalized(before)} -> ${normalized(after)} ($change)"
     direction := compare(after, before)

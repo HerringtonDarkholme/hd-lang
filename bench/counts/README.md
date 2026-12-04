@@ -82,9 +82,9 @@ how often a benchmark executes them. The Rust corpus reader's `bench`
 selection reads no conformance, stage, example or guide files.
 
 ```sh
-node bench/counts/conservative-sites.ts
-node bench/counts/conservative-sites.ts --base OLD/actual.json
-node --test bench/counts/conservative-baseline.test.ts
+bash scripts/hd-tools.sh conservative-sites
+bash scripts/hd-tools.sh conservative-sites --base OLD/actual.json
+cd tools && hd test src/conservative_sites.hd && hd test src/conservative_site_files.hd
 ```
 
 Only `conservative: ` reasons are judged. Named reasons are deliberate and stay
