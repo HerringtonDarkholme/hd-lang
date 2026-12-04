@@ -825,6 +825,7 @@ pub(crate) fn aliases(
         });
     }
     let once = |c: &[Local], l: u32| c[l as usize] == Local::Value(1);
+    let touches = Touches::build(b);
     let mut to: Vec<u32> = vec![NONE; n];
     let mut stores = Vec::new();
     for i in 0..b.len() {
@@ -843,7 +844,7 @@ pub(crate) fn aliases(
             && b.local_ty[xi] == b.local_ty[fi]
             && cx.counted(b.local_ty[xi])
             && (!cx.holds_ref(b.local_ty[xi]) || cx.function_value(b.local_ty[xi]))
-            && uses_follow(b, topo, x, i)
+            && uses_follow(topo, &touches, x, i)
         {
             to[xi] = from;
             stores.push((u32_of(i), u32_of(r)));
@@ -882,18 +883,57 @@ pub(crate) fn aliases(
     Ok(())
 }
 
+/// Per local, the instructions that read it, store it or take a reference
+/// to it, in body order: `items[starts[l]..starts[l + 1]]`. One pass.
+struct Touches {
+    starts: Vec<u32>,
+    items: Vec<u32>,
+}
+
+impl Touches {
+    fn build(b: &Body) -> Touches {
+        let local_of = |i: usize| {
+            matches!(b.tags[i], Tag::Read | Tag::Store | Tag::Ref)
+                .then(|| b.view(b.data[i][0]).local())
+                .flatten()
+        };
+        crate::work::forward_use_work(b.len());
+        let mut starts = vec![0u32; b.local_ty.len() + 1];
+        for i in 0..b.len() {
+            if let Some(l) = local_of(i) {
+                starts[l as usize + 1] += 1;
+            }
+        }
+        for l in 0..b.local_ty.len() {
+            starts[l + 1] += starts[l];
+        }
+        let mut next = starts.clone();
+        let mut items = vec![0u32; starts[b.local_ty.len()] as usize];
+        for i in 0..b.len() {
+            if let Some(l) = local_of(i) {
+                items[next[l as usize] as usize] = u32_of(i);
+                next[l as usize] += 1;
+            }
+        }
+        Touches { starts, items }
+    }
+
+    fn of(&self, l: u32) -> &[u32] {
+        &self.items[self.starts[l as usize] as usize..self.starts[l as usize + 1] as usize]
+    }
+}
+
 /// Whether every read and every reference or store through local `l` comes
-/// after store `s` in `s`'s block.
-fn uses_follow(b: &Body, topo: &Topology, l: u32, s: usize) -> bool {
+/// after store `s` in `s`'s block. Walks only `l`'s own instructions.
+fn uses_follow(topo: &Topology, touches: &Touches, l: u32, s: usize) -> bool {
     let home = topo.blk[s];
-    (0..b.len()).all(|i| {
-        if i == s || !matches!(b.tags[i], Tag::Read | Tag::Store | Tag::Ref) {
+    let own = touches.of(l);
+    crate::work::forward_use_work(own.len());
+    own.iter().all(|&i| {
+        if i as usize == s {
             return true;
         }
-        if b.view(b.data[i][0]).local() != Some(l) {
-            return true;
-        }
-        let mut x = u32_of(i);
+        let mut x = i;
         while x != NONE && topo.blk[x as usize] != home {
             x = if topo.is_root[x as usize] {
                 NONE

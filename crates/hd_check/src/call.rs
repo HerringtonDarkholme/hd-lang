@@ -2177,7 +2177,7 @@ impl Ck<'_, '_> {
         let direct = f
             .as_inst()
             .and_then(|i| self.b.body_mut().local_read(i.0 as usize))
-            .filter(|l| !self.using_locals.contains(l));
+            .filter(|l| !self.using_locals.contains(*l));
         let Some(l) = direct else {
             self.err(
                 Code::NotWritable,

@@ -410,8 +410,8 @@ impl Results {
 
     /// Solves every waiting row whose edges reach only checked callables:
     /// the least rows that satisfy each member of the group
-    /// (`req.row.omitted.cycle`), by a monotone pass over the edges in
-    /// source order until nothing grows.
+    /// (`req.row.omitted.cycle`), by a worklist over the edges that starts
+    /// in source order and requeues an edge's callers when its row grows.
     ///
     /// Every row still waiting after a settle is blocked, so a row can be
     /// ready now only if it reaches a callable checked since then. The
@@ -523,38 +523,56 @@ impl Results {
             }
         }
         let mut deep: Vec<(DefId, NodeIdx, Ty)> = Vec::new();
-        loop {
+        // A worklist, as a dataflow solver keeps one (rustc's
+        // `rustc_mir_dataflow` engine, LLVM's `SCCP`): an edge is revisited
+        // only when its callee's row grew, so each edge runs once plus once
+        // per growth of its callee. The first pass is in source order.
+        let mut callers: HashMap<DefId, Vec<usize>> = HashMap::default();
+        for (k, (_, e)) in edges.iter().enumerate() {
+            if cur.contains_key(&e.callee) {
+                callers.entry(e.callee).or_default().push(k);
+            }
+        }
+        let mut queued = vec![true; edges.len()];
+        let mut work: std::collections::VecDeque<usize> = (0..edges.len()).collect();
+        let empty = RowData::default();
+        while let Some(k) = work.pop_front() {
+            queued[k] = false;
+            crate::work::solve_work(1);
+            let (f, e) = &edges[k];
+            let add = match (cur.get(&e.callee), self.rows.get(&e.callee)) {
+                (Some(r), _) => edge_row(cx, pool, r, e),
+                (None, Some(RowState::Solved(r))) => edge_row(cx, pool, &pool.row_data(*r), e),
+                _ => edge_row(cx, pool, &empty, e),
+            };
+            let row = cur.entry(*f).or_default();
             let mut grew = false;
-            for (f, e) in &edges {
-                let callee = match (cur.get(&e.callee), self.rows.get(&e.callee)) {
-                    (Some(r), _) => r.clone(),
-                    (None, Some(RowState::Solved(r))) => pool.row_data(*r),
-                    _ => RowData::default(),
-                };
-                let add = edge_row(cx, pool, &callee, e);
-                let row = cur.entry(*f).or_default();
-                for k in add.keys {
-                    if row.keys.contains(&k) {
-                        continue;
+            for key in add.keys {
+                if row.keys.contains(&key) {
+                    continue;
+                }
+                if depth(pool, key, 0) > MAX_KEY_DEPTH {
+                    if !deep.iter().any(|x| x.0 == *f && x.1 == e.at) {
+                        deep.push((*f, e.at, key));
                     }
-                    if depth(pool, k, 0) > MAX_KEY_DEPTH {
-                        if !deep.iter().any(|x| x.0 == *f && x.1 == e.at) {
-                            deep.push((*f, e.at, k));
-                        }
-                        continue;
-                    }
-                    row.keys.push(k);
+                    continue;
+                }
+                row.keys.push(key);
+                grew = true;
+            }
+            for p in add.params {
+                if !row.params.contains(&p) {
+                    row.params.push(p);
                     grew = true;
                 }
-                for p in add.params {
-                    if !row.params.contains(&p) {
-                        row.params.push(p);
-                        grew = true;
+            }
+            if grew && let Some(dependents) = callers.get(f) {
+                for &j in dependents {
+                    if !queued[j] {
+                        queued[j] = true;
+                        work.push_back(j);
                     }
                 }
-            }
-            if !grew {
-                break;
             }
         }
         // Interned in source order, so the run's ids do not depend on the

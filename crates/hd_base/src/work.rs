@@ -67,6 +67,7 @@ counters! {
     ItemDecodes = "item_decodes",
     EntryLookups = "entry_lookups",
     DiscoveredFiles = "discovered_files",
+    LocalProbes = "local_probes",
 }
 
 static ON: AtomicBool = AtomicBool::new(false);

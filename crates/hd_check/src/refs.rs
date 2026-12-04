@@ -970,7 +970,7 @@ impl Ck<'_, '_> {
     /// Whether `&mut` may refer to the local `l`: a `let mut` binding or a
     /// `mut` parameter (`ref.place.writable`). Reports why not otherwise.
     fn local_ref_writable(&mut self, l: LocalId, at: NodeRef<'_>) -> bool {
-        if self.mut_locals.contains(&l) {
+        if self.mut_locals.contains(l) {
             return true;
         }
         let (name, flags, syn) = {
@@ -982,7 +982,7 @@ impl Ck<'_, '_> {
             )
         };
         let name = self.cx.names.text(name).to_owned();
-        let short = flags & local_flags::SHORT != 0 || self.using_locals.contains(&l);
+        let short = flags & local_flags::SHORT != 0 || self.using_locals.contains(l);
         self.ref_not_writable(&name, short, flags & local_flags::PARAM != 0, Some(syn), at);
         false
     }
@@ -1330,7 +1330,7 @@ impl Ck<'_, '_> {
     ) -> crate::comparison::Mutability {
         crate::comparison::Mutability {
             primitive: kind == Some(LetMutKind::Primitive),
-            address_taken: self.ref_taken.contains(&local),
+            address_taken: self.ref_taken.contains(local),
             pattern,
         }
     }
