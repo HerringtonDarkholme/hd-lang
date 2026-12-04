@@ -92,7 +92,8 @@
   },
   "cache-contention": {
     "pillar": 2,
-    "summary": "8 processes filling one cache at once: no corruption, each entry computed once"
+    "summary": "8 processes filling one cache at once: no corruption, each entry computed once",
+    "task": "metrics-cache-contention"
   },
   "cache-growth": {
     "pillar": 2,

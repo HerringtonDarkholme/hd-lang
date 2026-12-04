@@ -1,0 +1,291 @@
+use pkg.doc_files.{ToolError, files}
+use pkg.metrics_capability.compile_cache
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_files.Catalog
+use pkg.metrics_generate.generate_package
+use pkg.metrics_model.Target
+use pkg.metrics_process.HdCommand
+use pkg.metrics_remote.{prepare, entry_problem}
+use pkg.metrics_run.{run as capture, problem}
+use pkg.metrics_temp.{Directories, settle}
+use pkg.spec_rules.pattern
+use std.fs.{FsRead, FsWrite}
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+use std.task.map_join
+use std.console.eprintln
+use std.text.r
+
+NAME := "cache-contention"
+COUNT := 8
+SAFE := "no corruption"
+ONCE := "computed once"
+
+fn unavailable(name: string, target: string, status: string, reason: string) -> Target:
+    Target {
+        metric: NAME,
+        name,
+        target,
+        value: "-",
+        status,
+        note: .Some(if status == "n/a": "not supported by this hd: $reason" else: reason)
+    }
+
+fn judged(name: string, target: string, success: bool, value: string, note: string?) -> Target:
+    Target { metric: NAME, name, target, value, status: if success: "pass" else: "fail", note }
+
+fn check_all!(
+    hd: &HdCommand,
+    directories: List[Path],
+    environment: List[(string, string?)],
+    what: string,
+) -> Result[string?, ToolError] $ Process + Clock:
+    owned := *hd
+    # cost: exactly the fixture's eight checks at once, one result per input;
+    # map_join keeps input order when choosing the first failed check.
+    results := map_join!([for index in 0..directories.len() => index], COUNT, fn!(
+        index: usize,
+    ) -> Result[string?, ToolError] $ Process + Clock:
+        output := capture!(&owned, ["check"], directories[index], environment, seconds=60)?
+        problem(&output, 60, "$what ${index + 1} of ${directories.len()}")
+    )
+    for outcome in results:
+        reason := outcome?
+        if reason.is_some():
+            return .Ok(reason)
+    .Ok(.None)
+
+pub fn cache_shape(paths: List[string]) -> Result[List[string], ToolError]:
+    hash := pattern(r"\b[0-9a-f]{16,}\b")?
+    .Ok(paths.map(fn(path): hash.replace_all(*path, "*")).sorted())
+
+fn listed!(root: Path) -> Result[List[string], ToolError] $ FsRead:
+    .Ok(
+        [for path in files!(root, regular_only=false)? => string(
+            path.strip_prefix(root).unwrap_or(path),
+        )],
+    )
+
+fn dependency_lines!(
+    root: Path,
+    hd: &HdCommand,
+    catalog: &mut Catalog,
+    directories: &Directories,
+    suite: Path,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+    safe_label := "dependency cache, 8 concurrent fetches: no corruption"
+    once_label := "dependency cache, 8 concurrent fetches: fetched once"
+    let (remote, source) = match prepare!(
+        root,
+        hd,
+        catalog,
+        directories,
+        [("HD_CACHE", .Some(string(suite)))],
+    )?:
+        .Na(reason) =>
+            return .Ok(
+                [
+                    unavailable(safe_label, SAFE, "n/a", reason),
+                    unavailable(once_label, ONCE, "n/a", reason),
+                ],
+            )
+        .Failed(reason) =>
+            return .Ok(
+                [
+                    unavailable(safe_label, SAFE, "fail", reason),
+                    unavailable(once_label, ONCE, "fail", reason),
+                ],
+            )
+        .Ready(found, dir) => (found, dir)
+    let start = remote.connections!()?
+    alone := directories.create!("cache")?
+    single := check_all!(
+        hd,
+        [directories.copy!(source, NAME)?],
+        [remote.env..., ("HD_CACHE", .Some(string(alone)))],
+        "the single check",
+    )?
+    if (reason := single).is_some():
+        return .Ok(
+            [
+                unavailable(safe_label, SAFE, "fail", reason.expect("single failure")),
+                unavailable(once_label, ONCE, "fail", reason.expect("single failure")),
+            ],
+        )
+    one := remote.connections!()? - start
+    start = remote.connections!()?
+    cache := directories.create!("cache")?
+    let environment: List[(string, string?)] = [remote.env..., ("HD_CACHE", .Some(string(cache)))]
+    copies := [for _ in 0..COUNT => directories.copy!(source, NAME)?]
+    eprintln("  cache-contention: 8 concurrent checks that fetch one dependency")
+    let failure = check_all!(hd, copies, environment, "concurrent check")?
+    total := remote.connections!()? - start
+    remote.disconnect!()?
+    if failure.is_none():
+        failure = entry_problem!(cache, catalog)?
+    if failure.is_none():
+        failure = check_all!(hd, copies, environment, "the check with the remote gone, in copy")?
+    .Ok(
+        [
+            judged(
+                safe_label,
+                SAFE,
+                failure.is_none(),
+                if failure.is_some(): "corrupt" else: "intact",
+                failure,
+            ),
+            judged(
+                once_label,
+                "≤ $one, one check's connections",
+                total <= one,
+                "$total",
+                .Some("connections to the remote"),
+            ),
+        ]
+    )
+
+fn compilation_lines!(
+    root: Path,
+    hd: &HdCommand,
+    catalog: &mut Catalog,
+    directories: &Directories,
+    memo: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+    safe_label := "compilation cache, 8 concurrent checks: no corruption"
+    once_label := "compilation cache, 8 concurrent checks: written once"
+    detected := compile_cache!(root, hd, memo, keep)?
+    if (probe_reason := detected.problem).is_some():
+        return .Ok(
+            [
+                unavailable(safe_label, SAFE, "fail", probe_reason.expect("probe failure")),
+                unavailable(once_label, ONCE, "fail", probe_reason.expect("probe failure")),
+            ],
+        )
+    if detected.where.is_empty():
+        return .Ok(
+            [
+                unavailable(safe_label, SAFE, "n/a", "hd check writes no compilation cache"),
+                unavailable(once_label, ONCE, "n/a", "hd check writes no compilation cache"),
+            ],
+        )
+    source := directories.create!("pkg-small")?
+    package := generate_package!(catalog, NAME, 1000)?
+    write_tree!(source, package.files)?
+    alone := directories.create!("cache")?
+    single := check_all!(
+        hd,
+        [directories.copy!(source, NAME)?],
+        [("HD_CACHE", .Some(string(alone)))],
+        "the single check",
+    )?
+    if (reason := single).is_some():
+        return .Ok(
+            [
+                unavailable(safe_label, SAFE, "fail", reason.expect("single failure")),
+                unavailable(once_label, ONCE, "fail", reason.expect("single failure")),
+            ],
+        )
+    cache := directories.create!("cache")?
+    copies := [for _ in 0..COUNT => directories.copy!(source, NAME)?]
+    settle!(copies)?
+    eprintln("  cache-contention: 8 concurrent checks with one compilation cache")
+    let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(cache)))]
+    let failure = check_all!(hd, copies, environment, "concurrent check")?
+    if failure.is_none():
+        failure = check_all!(hd, copies, environment, "the second check in copy")?
+    safe := judged(
+        safe_label,
+        SAFE,
+        failure.is_none(),
+        if failure.is_some(): "corrupt" else: "intact",
+        failure,
+    )
+    if detected.where == "package":
+        return .Ok(
+            [
+                safe,
+                unavailable(
+                    once_label,
+                    ONCE,
+                    "n/a",
+                    "the cache lives in each package, so none is shared",
+                ),
+            ],
+        )
+    expected := cache_shape(listed!(alone)?)?
+    found := cache_shape(listed!(cache)?)?
+    .Ok(
+        [
+            safe,
+            judged(
+                once_label,
+                "the files of one check's cache",
+                expected == found,
+                "${found.len()} files",
+                .Some("one check alone: ${expected.len()} files"),
+            ),
+        ],
+    )
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    suite: Path,
+    memo: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+    using! directories = Directories::new(keep)
+    let mut catalog = Catalog::new(root)?
+    result := measure!(root, hd, &mut catalog, &directories, suite, memo, keep)
+    directories.close!()?
+    result
+
+fn measure!(
+    root: Path,
+    hd: &HdCommand,
+    catalog: &mut Catalog,
+    directories: &Directories,
+    suite: Path,
+    memo: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+    dependency := dependency_lines!(root, hd, catalog, directories, suite)?
+    compilation := compilation_lines!(root, hd, catalog, directories, memo, keep)?
+    .Ok([dependency..., compilation...])
+
+tests:
+    it("cache shapes compare multisets after replacing whole hash stems"):
+        assert_equal(
+            cache_shape(["obj/pack-v1/5bab78bb9d0fea6a2297b731bf7942b7.pack", "obj/pack-v1/index"])
+                .expect("pack"),
+            ["obj/pack-v1/*.pack", "obj/pack-v1/index"],
+        )
+        assert_equal(
+            cache_shape(["z/0123456789abcdef.pack", "a/a0123456789abcdefz", "a/ABCDEF0123456789"])
+                .expect("shape"),
+            ["a/ABCDEF0123456789", "a/a0123456789abcdefz", "z/*.pack"],
+        )
+
+    use std.process.{ScriptedProcess, ProcessOutput}
+    use std.time.{ManualClock, Timestamp}
+
+    it("concurrent checks wait for every input and report the first input's failure"):
+        process := ScriptedProcess::new()
+        process.reply("compiler", .Ok(ProcessOutput { status: 7, stderr: "failed" }))
+        for _ in 1..8:
+            process.reply("compiler", .Ok(ProcessOutput {}))
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        $.with(Process=process, Clock=clock):
+            hd := HdCommand { argv: ["compiler", "prefix"], display: "compiler prefix" }
+            directories := [for index in 0..8 => Path("/copy-$index")]
+            assert_equal(
+                check_all!(&hd, directories, [("HD_CACHE", .Some("/shared"))], "concurrent check")
+                    .expect("checks"),
+                .Some("concurrent check 1 of 8 exited 7: failed"),
+            )
+        assert_equal(process.received().len(), 8)
+        for command in process.received():
+            assert_equal(command.args, ["prefix", "check"])
+            assert_equal(command.env, [("NO_COLOR", "1"), ("HD_CACHE", "/shared")])

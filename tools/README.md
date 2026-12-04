@@ -362,3 +362,8 @@ Capability probes share two named memo records with the remaining TS metrics.
 Their directory is separate from `HD_CACHE` and ends with the suite; no previous
 run is consulted. Native task arguments carry the measurement cache explicitly,
 so formatter children use that cache rather than the SDK build cache.
+
+The native `cache-contention` task preserves the dependency/compilation cache
+checks with eight concurrent copies and an offline second pass. Its temporary
+trees retry removal with the existing writable-tree walk when cached entries
+are read-only. Local Git setup is shared with the diagnostic dependency check.

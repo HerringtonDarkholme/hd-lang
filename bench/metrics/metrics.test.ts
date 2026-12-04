@@ -69,7 +69,6 @@ import {
   treeBytes,
 } from "./lib/tmp.ts";
 import { parseStrace } from "./lib/trace.ts";
-import { cacheShape } from "./scripts/cache-contention.ts";
 import { latencyBound } from "./scripts/concurrency.ts";
 import { CASES, generate } from "./lib/pathological.ts";
 import { SHAPES, scope } from "./lib/scale.ts";
@@ -323,18 +322,6 @@ describe("pillar 2 helpers", () => {
       "/p/src/m002.hd",
       "/p/src/m003.hd",
     ]);
-  });
-
-  it("matches hash-named cache files by their place", () => {
-    const pack = (hash: string) => `obj/pack-v1/${hash}.pack`;
-    assert.deepEqual(cacheShape([pack("5bab78bb9d0fea6a2297b731bf7942b7"), "obj/pack-v1/index"]), [
-      "obj/pack-v1/*.pack",
-      "obj/pack-v1/index",
-    ]);
-    assert.deepEqual(
-      cacheShape([pack("8220cddcb8057615261e169576720938")]),
-      cacheShape([pack("525ef66a5bc28d6893f8dfa60ea5495f")]),
-    );
   });
 
   it("bounds concurrent latency by the core count", () => {
