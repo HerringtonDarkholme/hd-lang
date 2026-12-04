@@ -62,7 +62,7 @@ pub fn place(b: &mut Body, sites: &[Site], rows: &[(Holder, u32)]) -> Result<(),
     let mut walk = Walk::new(b, &topo, sites, rows);
     let mut flow = Flow::default();
     flow.arena.words = walk.bits.div_ceil(64).max(1);
-    backward(b, &topo, &mut flow, &mut walk);
+    backward(b, &mut flow, &mut walk);
     // Nothing is live after a sub-body's end: the loans its root's tail
     // holds end there.
     for &r in &b.sub_root {

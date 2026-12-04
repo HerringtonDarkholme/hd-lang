@@ -2094,7 +2094,7 @@ pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables)
     t.capture_drops.build(b, cx, topo);
     index_writes(b, cx, t);
     let mut back = std::mem::take(&mut t.back);
-    backward(b, topo, &mut back, t);
+    backward(b, &mut back, t);
     t.back = back;
     solve(b, topo, cx, t);
     parameter_joins(b, topo, cx, t);

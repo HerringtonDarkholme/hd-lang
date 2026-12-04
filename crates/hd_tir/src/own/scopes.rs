@@ -21,11 +21,9 @@ use hd_base::NodeIdx;
 use hd_base::{HashMap, SliceSort as _};
 use hd_types::Ty;
 
-use super::splice::permute_columns;
-
 use crate::ir::{
-    Body, NONE, Ref, Remap, SideRows, Tag, Through, Topology, copy_rows, for_blocks, grow, halts,
-    inside, renumber, return_word, u32_of,
+    Body, NONE, Ref, Remap, SideRows, Tag, Topology, copy_rows, for_blocks, grow, halts, inside,
+    return_word, u32_of,
 };
 
 /// One open cleanup scope: its suites, and how many its body registered.
@@ -579,19 +577,7 @@ pub(crate) fn place(
     for s in &spans[k..] {
         order.extend(s.1..s.2);
     }
-    let mut new_of = vec![NONE; b.len()];
-    for (k, &o) in order.iter().enumerate() {
-        new_of[o as usize] = u32_of(k);
-    }
-    permute_columns(b, &order);
-    let konst = 0;
-    renumber(
-        b,
-        &mut Through {
-            new_of: &new_of,
-            konst,
-        },
-    )
+    super::splice::reorder(b, &order, &mut Vec::new())
 }
 
 /// Whether `i` is a cleanup scope: a `Scope` with suites.

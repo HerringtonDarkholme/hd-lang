@@ -362,7 +362,7 @@ fn last_uses(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> b
     part_uses(b, cx, t);
     touches(b, t);
     let mut back = std::mem::take(&mut t.back);
-    backward(b, topo, &mut back, t);
+    backward(b, &mut back, t);
     // A frame local's references are no reads of it here. Where its last
     // whole read has no drop right after it, the walk runs again with
     // their uses as reads of it.
@@ -374,7 +374,7 @@ fn last_uses(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> b
     // into its object or buffer, so no move of it comes before one.
     if root_reads(b, cx, t) || apart {
         fill(&mut t.decide, b.len(), UNSEEN);
-        backward(b, topo, &mut back, t);
+        backward(b, &mut back, t);
     }
     t.back = back;
     true

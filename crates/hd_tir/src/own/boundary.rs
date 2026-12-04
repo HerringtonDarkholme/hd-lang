@@ -111,20 +111,11 @@ pub struct Counts {
     pub owned: HashSet<(u32, usize)>,
     pub exits: HashMap<u32, Vec<usize>>,
     pub unwound: HashSet<u32>,
-    pub stored: HashSet<usize>,
     pub captures: HashSet<usize>,
 }
 
 impl Counts {
     fn observe(&mut self, b: &Body, i: usize) {
-        if b.tags[i] == Tag::Store {
-            let p = b.view(b.data[i][0]);
-            if p.whole()
-                && let Some(l) = p.local()
-            {
-                self.stored.insert(l as usize);
-            }
-        }
         if let Some(c) = crate::ir::count::Info::read(b, i) {
             self.descriptors
                 .entry((b.data[i][0], b.tags[i], c.at, c.part))

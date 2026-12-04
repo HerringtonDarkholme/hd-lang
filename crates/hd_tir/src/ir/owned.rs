@@ -1625,7 +1625,7 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
         for (local, &global) in walk.domains[sub].iter().enumerate() {
             walk.number[global] = u32_of(local);
         }
-        backward_blocks(b, cx.topo, &mut back, &mut walk, &[root]);
+        backward_blocks(b, &mut back, &mut walk, &[root]);
         for &global in &walk.domains[sub] {
             walk.number[global] = NONE;
         }

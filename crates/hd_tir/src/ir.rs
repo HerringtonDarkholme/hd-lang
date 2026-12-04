@@ -2137,14 +2137,6 @@ impl Body {
             .then(|| LocalId::from_raw(word & !place::BARE_LOCAL))
     }
 
-    /// The unaddressed immutable binding of recursive closure `ci`.
-    /// Its value is reconstructed from the code and current environment;
-    /// the checker's shared initialization capture needs no mutable cell.
-    #[must_use]
-    pub fn closure_self(&self, ci: usize) -> Option<LocalId> {
-        crate::own::RecursiveBindings::new(self).self_local(ci)
-    }
-
     /// The value projection read `i` projects from and its one step: a
     /// `Read` of a value root followed by one field, a dereference and one
     /// field, or a variant and one of its fields. These are the reads of a

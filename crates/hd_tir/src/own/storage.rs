@@ -664,7 +664,7 @@ mod tests {
         b.syn.push(NodeIdx::NONE);
         let index = RecursiveBindings::new(&b);
         for ci in 0..4 {
-            assert_eq!(index.own[ci], b.closure_self(ci));
+            assert_eq!(index.own[ci], index.self_local(ci));
         }
         for mode in [CaptureMode::Shared, CaptureMode::Frame] {
             assert_eq!(
@@ -686,7 +686,6 @@ mod tests {
         b.inlined_shared.push((SubId::from_raw(0), 3));
         let index = RecursiveBindings::new(&b);
         assert_eq!(index.self_local(3), None);
-        assert_eq!(b.closure_self(3), None);
         assert_eq!(
             index.capture_mode(LocalId::from_raw(3), CaptureMode::Shared),
             CaptureMode::Shared
