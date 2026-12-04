@@ -124,8 +124,9 @@ pub fn supports_command!(
     hd: &HdCommand,
     command: string,
     cwd: Path,
+    environment: List[(string, string?)] = [],
 ) -> Result[bool, ToolError] $ Process + Clock:
-    match attempt!(hd, ["help", command], cwd, [], 30):
+    match attempt!(hd, ["help", command], cwd, environment, 30):
         .Ok(output) => .Ok(output.status == 0)
         .Err(.Deadline(_error)) => .Ok(false)
         .Err(.Start(error)) => .Err(.Host("$error"))

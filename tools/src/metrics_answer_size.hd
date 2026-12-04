@@ -1,0 +1,131 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_model.Target
+use pkg.metrics_files.Catalog
+use pkg.metrics_generate.failing_package
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_process.{HdCommand, supports_command, excerpt}
+use pkg.metrics_capture.{Captured, run as capture}
+use pkg.metrics_json.{bytes, records}
+use pkg.metrics_template.Engine
+use std.encoding.json.Json
+use std.fs.{FsRead, FsWrite, temp_dir, write_text}
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+
+fn judged(label: string, budget: usize, amount: usize) -> Target:
+    Target {
+        metric: "answer-size",
+        name: label,
+        value: "$amount B",
+        target: "≤ $budget B",
+        status: if amount <= budget: "pass" else: "fail",
+        note: .None,
+    }
+
+fn failed(label: string, budget: usize, note: string) -> Target:
+    Target {
+        metric: "answer-size",
+        name: label,
+        value: "-",
+        target: "≤ $budget B",
+        status: "fail",
+        note: .Some(note),
+    }
+
+fn first_lines(output: &Captured) -> Result[string, ToolError]:
+    engine := Engine::new()?
+    text := engine.trim(output.stdout + output.stderr)
+    .Ok(excerpt([for line in text.split("\n").take(2) => line].join(" | "), 300))
+
+fn record_target(label: string, budget: usize, record: Json?, missing: string) -> Target:
+    match record:
+        .Some(value) => judged(label, budget, bytes(value))
+        .None => failed(label, budget, missing)
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
+    using! package_dir = temp_dir!("hd-metrics-answer-package-")
+        .map_err(fn(error): ToolError.Host("$error"))?
+    using! mistake_dir = temp_dir!("hd-metrics-answer-")
+        .map_err(fn(error): ToolError.Host("$error"))?
+    if keep:
+        _ := package_dir.keep()
+        _ := mistake_dir.keep()
+    let mut catalog = Catalog::new(root)?
+    package := failing_package!(&mut catalog, "answer-size")?
+    write_tree!(package_dir.path, package.files)?
+    filter := package.modules[1].test_name
+    let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(cache)))]
+    let mut results: List[Target] = []
+    if !supports_command!(hd, "doc", package_dir.path, environment)?:
+        results.push(
+            Target {
+                metric: "answer-size",
+                name: "hd doc of a data type",
+                value: "-",
+                target: "≤ 1000 B",
+                status: "n/a",
+                note: .Some("not supported by this hd: no hd doc"),
+            },
+        )
+    else:
+        doc := capture!(hd, ["doc", "m001.Item1"], package_dir.path, environment)?
+        results.push(
+            if doc.status == .Some(0) && !doc.timed_out:
+                judged("hd doc of a data type", 1000, (doc.stdout + doc.stderr).len())
+            else:
+                failed("hd doc of a data type", 1000, "hd doc failed: ${first_lines(&doc)?}")
+        )
+    text := capture!(hd, ["test", "--filter", filter], package_dir.path, environment)?
+    results.push(
+        if text.status != .Some(0) && !text.timed_out:
+            judged("one failing hd test, text", 800, (text.stdout + text.stderr).len())
+        else:
+            failed("one failing hd test, text", 800, "expected one failure: ${first_lines(&text)?}")
+    )
+    json := capture!(
+        hd,
+        ["test", "--filter", filter, "--format", "json"],
+        package_dir.path,
+        environment,
+    )?
+    failed_record := records(json.stdout)?
+        .find(fn(item):
+            (
+                item.get("kind").and_then(fn(value): value.as_text()) == .Some("test")
+                && item.get("outcome").and_then(fn(value): value.as_text()) == .Some("failed")
+            )
+        )
+    results.push(
+        record_target("one failing test, JSON object", 400, failed_record, "no failed test object"),
+    )
+    write_text!(
+        mistake_dir.path.join("length-as-i32.hd"),
+        catalog.fixture!("mistakes/length-as-i32.hd")?,
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    checked := capture!(
+        hd,
+        ["check", "--format", "json", "length-as-i32.hd"],
+        mistake_dir.path,
+        environment,
+    )?
+    diagnostic := records(checked.stdout)?
+        .find(fn(item):
+            item.get("kind").and_then(fn(value): value.as_text()) == .Some("diagnostic")
+        )
+    results.push(
+        record_target("one diagnostic, JSON object", 600, diagnostic, "no diagnostic object"),
+    )
+    .Ok(results)
+
+tests:
+    it("answer-size judges inclusive byte budgets and reports missing records"):
+        assert_equal(judged("target", 600, 600).status, "pass")
+        assert_equal(judged("target", 600, 601).status, "fail")
+        assert_equal(record_target("target", 600, .None, "missing").note, .Some("missing"))

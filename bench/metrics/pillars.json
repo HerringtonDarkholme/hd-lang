@@ -17,7 +17,8 @@
   },
   "answer-size": {
     "pillar": 1,
-    "summary": "bytes of hd doc ITEM, one failing hd test, and one --format json record"
+    "summary": "bytes of hd doc ITEM, one failing hd test, and one --format json record",
+    "task": "metrics-answer-size"
   },
   "determinism": {
     "pillar": 1,

@@ -19,18 +19,7 @@ pub struct GeneratedPackage:
     pub lines: usize
 
 WORDS := [
-    "pen",
-    "cup",
-    "lamp",
-    "desk",
-    "book",
-    "coat",
-    "shoe",
-    "ring",
-    "card",
-    "seed",
-    "tile",
-    "rope",
+    "pen", "cup", "lamp", "desk", "book", "coat", "shoe", "ring", "card", "seed", "tile", "rope",
 ]
 
 pub fn module_name(index: usize) -> string:
@@ -123,6 +112,22 @@ pub fn generate_package!(
     files["hd.toml"] = manifest(name, ["Console"])
     total += line_count(lib) + line_count(smoke) + 2
     .Ok(GeneratedPackage { files, modules, lines: total })
+
+pub fn break_test(text: string) -> Result[string, ToolError]:
+    expected := pattern("assert_equal\\(total[0-9]+\\(items\\), 6,")?
+    found := expected.find(text)
+        .ok_or(ToolError.Host("no test expectation to break in the module"))?
+    .Ok(text.slice(0, found.end - 2) + "7," + text.slice(found.end, text.len()))
+
+pub fn failing_package!(
+    catalog: &mut Catalog,
+    seed: string,
+) -> Result[GeneratedPackage, ToolError] $ FsRead:
+    let mut package = generate_package!(catalog, seed, 1000)?
+    module := package.modules.get(1)
+        .ok_or(ToolError.Host("small metrics package has no second module"))?
+    package.files[module.file] = break_test(package.files[module.file])?
+    .Ok(package)
 
 pub fn executable!(catalog: &mut Catalog) -> Result[string, ToolError] $ FsRead:
     catalog.fixture!("package/main.hd")
@@ -237,3 +242,11 @@ tests:
         assert_equal(line_count("a\n"), 2)
         assert_equal(unit_cases(0.0, 2.0, 3.0).len(), 2)
         assert_equal(unit_cases(2.0, 2.5, 3.0).len(), 0)
+
+    it("metrics failing package breaks only the first matching expectation"):
+        text := "assert_equal(total1(items), 6, msg)\nassert_equal(total1(items), 6, msg)\n"
+        assert_equal(
+            break_test(text).expect("break"),
+            "assert_equal(total1(items), 7, msg)\nassert_equal(total1(items), 6, msg)\n",
+        )
+        assert(break_test("nothing").is_err())

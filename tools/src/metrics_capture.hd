@@ -1,0 +1,121 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_process.HdCommand
+use std.io.Read
+use std.path.Path
+use std.process.{Child, ChildOutput, Command, Process, ProcessOutput}
+use std.task.{TimedOut, apply, timeout, join}
+use std.time.{Clock, Duration}
+
+pub struct Captured:
+    pub stdout: string
+    pub stderr: string
+    pub status: i32?
+    pub timed_out: bool
+
+struct Buffers:
+    stdout: List[u8] = []
+    stderr: List[u8] = []
+
+@error
+enum CaptureError:
+    @error("$error")
+    Operation(error: ToolError)
+    @error("$error")
+    Deadline(
+        @from
+        error: TimedOut,
+    )
+
+fn drain!(source: &mut dyn ChildOutput, into: &mut List[u8]) -> Result[void, ToolError]:
+    while true:
+        bytes := source.read!(8192).map_err(fn(error): ToolError.Host("$error"))?
+        if bytes.is_empty():
+            return .Ok(())
+        into.extend(bytes)
+
+fn wait!(child: Child) -> Result[ProcessOutput, ToolError]:
+    child.wait!().map_err(fn(error): ToolError.Host("$error"))
+
+fn capture!(command: Command, buffers: *mut Buffers) -> Result[ProcessOutput, ToolError] $ Process:
+    request := box(command)
+    let mut child = request.input(.Null)
+        .stdout(.Piped)
+        .stderr(.Piped)
+        .spawn!()
+        .map_err(fn(error): ToolError.Host("$error"))?
+    stdout := child.take_stdout().ok_or(ToolError.Host("captured process has no stdout pipe"))?
+    stderr := child.take_stderr().ok_or(ToolError.Host("captured process has no stderr pipe"))?
+    let (output, read_out, read_err) = join!(
+        wait(child),
+        drain(stdout, &mut buffers.stdout),
+        drain(stderr, &mut buffers.stderr),
+    )
+    read_out?
+    read_err?
+    output
+
+# A single capture with partial buffers kept outside the cancellable future.
+# Tokio's native process capture uses the same concurrent pipe draining and 8KiB reads.
+pub fn run!(
+    hd: &HdCommand,
+    args: List[string],
+    cwd: Path,
+    environment: List[(string, string?)] = [],
+    seconds: i64 = 60,
+) -> Result[Captured, ToolError] $ Process + Clock:
+    buffers := box(Buffers {})
+    command := Command {
+        program: hd.argv[0],
+        args: [hd.argv.slice(1, hd.argv.len())..., args...],
+        current_dir: .Some(cwd),
+        env: [("NO_COLOR", .Some("1")), environment...],
+    }
+    result := apply!(timeout(Duration::seconds(seconds), cleanup=1s), fn!() -> Result[
+        ProcessOutput,
+        CaptureError,
+    ] $ Process:
+        capture!(command, buffers).map_err(fn(error): CaptureError.Operation(error))
+    )
+    let timed_out = false
+    let status: i32? = .None
+    match result:
+        .Ok(output) =>
+            if output.signal.is_none():
+                status = .Some(output.status)
+        .Err(.Deadline(_)) => timed_out = true
+        .Err(.Operation(error)) => return .Err(error)
+    .Ok(
+        Captured {
+            stdout: string::from_utf8_lossy(buffers.stdout),
+            stderr: string::from_utf8_lossy(buffers.stderr),
+            status,
+            timed_out,
+        },
+    )
+
+tests:
+    use std.process.{ScriptedProcess, ScriptedChild, ChildEnd}
+    use std.time.{ManualClock, Timestamp}
+
+    it("captured processes drain both pipes preserving bytes and wait exactly once"):
+        process := ScriptedProcess::new()
+        process.reply_spawn(
+            "compiler",
+            ScriptedChild { stdout: "雪😀", stderr: "error", status: 101 },
+        )
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        $.with(Process=process, Clock=clock):
+            found := run!(
+                &HdCommand { argv: ["compiler", "prefix"], display: "compiler" },
+                ["check"],
+                Path("/work"),
+                [("HD_CACHE", .Some("private"))],
+            )
+                .expect("capture")
+            assert_equal(found.stdout, "雪😀")
+            assert_equal(found.stderr, "error")
+            assert_equal(found.status, .Some(101))
+            assert(!found.timed_out)
+        record := process.spawned()[0]
+        assert_equal(record.command.args, ["prefix", "check"])
+        assert_equal(record.ended, ChildEnd.Waited)

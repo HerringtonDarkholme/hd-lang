@@ -4,6 +4,7 @@ use pkg.metrics_model.{Target, Run}
 use pkg.metrics_process.{HdCommand, parse_command, invoke}
 use pkg.metrics_errors
 use pkg.metrics_conformance
+use pkg.metrics_answer_size
 use pkg.metrics_machine.machine
 use pkg.metrics_worker.Worker
 use std.encoding.Serialize
@@ -39,6 +40,8 @@ fn native!(
     keep: bool,
     suite: bool,
 ) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+    if definition.task == .Some("metrics-answer-size"):
+        return metrics_answer_size.run!(root, hd, cache, keep)
     if definition.task == .Some("metrics-conformance"):
         return metrics_conformance.run!(root, suite, keep)
     using! directory = temp_dir!("hd-metrics-${definition.name}-")
