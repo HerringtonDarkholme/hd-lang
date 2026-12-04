@@ -29,14 +29,8 @@ const OPENING: &[&str] = &[
 
 /// What `.start` of an `Fs` method does.
 pub enum Start {
-    /// A fresh directory is registered with the host before its path enters hd.
+    /// A fresh directory retains ownership until its path reply enters hd.
     Temporary(super::temp::Directory),
-    /// A successful recursive removal releases the host's fallback owner.
-    Removed {
-        path: PathBuf,
-        succeeded: bool,
-        encoded: Enc,
-    },
     /// The result, at once: a refusal, an error, or a regular file or a
     /// directory, which run inline on the program thread.
     Ready(Enc),
@@ -516,16 +510,11 @@ pub fn start(
         } else {
             place.remove_dir_all()
         };
-        let succeeded = result.is_ok();
         let encoded = match result {
             Ok(()) => ok(()),
             Err(error) => failure(&path, method, &path, &Failure::new("rmdir", error)),
         };
-        return Ok(Start::Removed {
-            path: at(cwd, &path),
-            succeeded,
-            encoded,
-        });
+        return Ok(Start::Ready(encoded));
     }
     let special = (OPENING.contains(&method) || method == "copy") && place.is_special()
         || method == "copy" && to_place.as_ref().is_some_and(Place::is_special);
@@ -635,9 +624,7 @@ pub fn call_until_at(
     let sandbox = Sandbox::default();
     Ok(
         match start(key, method, bytes, grants, &sandbox, deadline, cwd)? {
-            Start::Ready(encoded)
-            | Start::Opened(Err(encoded), ..)
-            | Start::Removed { encoded, .. } => encoded,
+            Start::Ready(encoded) | Start::Opened(Err(encoded), ..) => encoded,
             // The direct API test wrapper retains no resource, as for File.
             Start::Temporary(directory) => ok(crate::abi::Path(
                 directory.path.to_string_lossy().into_owned(),

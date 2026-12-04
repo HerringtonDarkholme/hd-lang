@@ -4,6 +4,7 @@ import { once } from "node:events";
 import {
   chmodSync,
   readFileSync,
+  rmSync,
   existsSync,
   openSync,
   closeSync,
@@ -30,7 +31,7 @@ import {
   temporaryRoot,
 } from "./node-files.ts";
 import { fixture, netHost, positivePid, signalProcess } from "./node-test-support.ts";
-import { FileId } from "./gen/abi.ts";
+import { FileId, Path as PathCodec } from "./gen/abi.ts";
 import { Dec, Enc, Err, Ok } from "./wire.ts";
 
 type Dynamic = ReturnType<typeof JSON.parse>;
@@ -650,6 +651,7 @@ test("Fs temporary directories are fresh, scoped, and removed recursively", (tes
   assert.equal(first.ok, true);
   assert.equal(second.ok, true);
   assert.notEqual(first.value, second.value);
+  testContext.after(() => rmSync(second.value, { recursive: true, force: true }));
   assert.equal(first.value.startsWith(temporaryRoot()), true);
   mkdirSync(join(first.value, "nested"));
   writeFileSync(join(first.value, "nested/file"), "data");
@@ -658,7 +660,45 @@ test("Fs temporary directories are fresh, scoped, and removed recursively", (tes
   assert.equal(existsSync(second.value), true);
   assert.deepEqual(api.call("remove_dir_all", first.value), { result: Ok(undefined) });
   api.host.close();
-  assert.equal(existsSync(second.value), false, "unclaimed paths retain a host fallback owner");
+  assert.equal(
+    existsSync(second.value),
+    true,
+    "delivered paths belong to the guest after host close",
+  );
+});
+
+test("Fs temporary creation cleans unpublished paths on encoding and delivery errors", (testContext) => {
+  const root = fixture(testContext, {});
+  for (const phase of ["encoding", "delivery"]) {
+    const created = join(root, phase);
+    const api = netHost(testContext, "hd:FsWrite");
+    const create = testContext.mock.method(fileOperations["hd:FsWrite"], "create_temp_dir", () => {
+      mkdirSync(created);
+      mkdirSync(join(created, "nested"));
+      writeFileSync(join(created, "nested/file"), "unpublished");
+      chmodSync(join(created, "nested"), 0);
+      return Ok(created);
+    });
+    const encodePath = PathCodec.enc;
+    const encoding = testContext.mock.method(PathCodec, "enc", (encoder: Enc, path: string) => {
+      if (phase === "encoding") {
+        throw new Error("injected encoding failure");
+      }
+      encoder.bytes(new Uint8Array(65536));
+      encodePath(encoder, path);
+    });
+    const grow = testContext.mock.method(api.host.core.st.memory, "grow", () => {
+      throw new Error("injected delivery failure");
+    });
+    assert.throws(
+      () => api.call("create_temp_dir", "unused-"),
+      new RegExp(`injected ${phase} failure`),
+    );
+    assert.equal(existsSync(created), false, "failed replies retain cleanup ownership");
+    grow.mock.restore();
+    encoding.mock.restore();
+    create.mock.restore();
+  }
 });
 
 test("Fs temporary cleanup restores nested permissions and leaves link targets unchanged", (testContext) => {
@@ -686,15 +726,16 @@ test("Fs temporary cleanup restores nested permissions and leaves link targets u
   assert.deepEqual(api.call("remove_temp_dir", root), { result: Ok(undefined) });
 });
 
-test("Fs temporary host fallback restores read-only trees", (testContext) => {
+test("Fs published read-only trees remain owned by their caller after host exit", (testContext) => {
   const api = netHost(testContext, "hd:FsWrite");
   const made = api.call("create_temp_dir", "hd-readonly-fallback-").result;
   assert.equal(made.ok, true);
+  testContext.after(() => fileOperations["hd:FsWrite"].remove_temp_dir(made.value));
   mkdirSync(join(made.value, "nested"));
   writeFileSync(join(made.value, "nested/file"), "owned");
   chmodSync(join(made.value, "nested"), 0o500);
   api.host.close();
-  assert.equal(existsSync(made.value), false);
+  assert.equal(existsSync(made.value), true);
 });
 
 test("Fs temporary-directory creation checks the OS-temp grant and prefix", (testContext) => {

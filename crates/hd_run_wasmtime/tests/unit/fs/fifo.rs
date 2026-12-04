@@ -42,7 +42,7 @@ fn begin(method: &str, path: &str, payload: Option<&[u8]>) -> Start {
 fn job(method: &str, path: &str, payload: Option<&[u8]>) -> Box<Job> {
     match begin(method, path, payload) {
         Start::Run(job) => job,
-        Start::Ready(_) | Start::Opened(..) | Start::Temporary(_) | Start::Removed { .. } => {
+        Start::Ready(_) | Start::Opened(..) | Start::Temporary(_) => {
             panic!("{method} of a FIFO ran inline")
         }
     }
@@ -50,7 +50,7 @@ fn job(method: &str, path: &str, payload: Option<&[u8]>) -> Box<Job> {
 
 fn ready(method: &str, path: &str, payload: Option<&[u8]>) -> Enc {
     match begin(method, path, payload) {
-        Start::Ready(encoded) | Start::Removed { encoded, .. } => encoded,
+        Start::Ready(encoded) => encoded,
         Start::Run(_) => panic!("{method} of {path} was offloaded"),
         Start::Opened(..) => panic!("{method} of {path} opened a file"),
         Start::Temporary(_) => panic!("{method} of {path} created a temporary directory"),

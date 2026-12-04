@@ -691,6 +691,17 @@ function argsDecoder(
   };
 }
 
+// A synchronous provider retains a newly created resource until its encoded
+// reply reaches the guest. Failed encoding/delivery still owns cleanup.
+export class OwnedReply<ResultValue> {
+  readonly value: ResultValue;
+  readonly abort: () => void;
+  constructor(value: ResultValue, abort: () => void) {
+    this.value = value;
+    this.abort = abort;
+  }
+}
+
 // The imports of the host trait module `module` (§17.2) around `provider`,
 // its methods' JS functions by name, as its generated descriptors
 // (gen/abi.ts `METHODS`) shape them. `io` reads and writes the exchange
@@ -722,16 +733,23 @@ function traitImports(
     const key = `${module} ${name}`;
     // The import's result: a scalar as itself; a structured value written
     // at offset 0 and its length; `void` nothing, or 0 from a `.finish`.
-    const written = (value: Dynamic): Dynamic => {
-      if (typeof message.result !== "string") {
-        const encoder = new Enc();
-        message.result.enc(encoder, value);
-        return put(encoder);
+    const written = (reply: Dynamic): Dynamic => {
+      const owned = reply instanceof OwnedReply ? reply : undefined;
+      const value = owned ? owned.value : reply;
+      try {
+        if (typeof message.result !== "string") {
+          const encoder = new Enc();
+          message.result.enc(encoder, value);
+          return put(encoder);
+        }
+        if (message.result !== "void") {
+          return value;
+        }
+        return message.wait === "may" ? 0 : undefined;
+      } catch (error) {
+        owned?.abort();
+        throw error;
       }
-      if (message.result !== "void") {
-        return value;
-      }
-      return message.wait === "may" ? 0 : undefined;
     };
     if (message.wait === "never") {
       out[name] = (...raw: Dynamic[]) => written(providerFunction(...decode(raw)));
