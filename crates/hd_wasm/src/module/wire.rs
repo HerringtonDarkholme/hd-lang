@@ -949,6 +949,7 @@ fn put_func(f: &Func, o: &mut Out) {
         raw,
         at,
         inlined,
+        coalesced,
     } = f;
     if body
         .iter()
@@ -981,6 +982,7 @@ fn put_func(f: &Func, o: &mut Out) {
     raw.put(o);
     at.put(o);
     inlined.put(o);
+    coalesced.put(o);
 }
 
 fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
@@ -1010,6 +1012,7 @@ fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
         raw: Wire::get(i)?,
         at: Wire::get(i)?,
         inlined: Wire::get(i)?,
+        coalesced: Wire::get(i)?,
     };
     f.rebuild_callees();
     Some(f)
@@ -1018,7 +1021,7 @@ fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 16;
+const VERSION: u32 = 17;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that is not stored: one the merge emits again in order, one whose

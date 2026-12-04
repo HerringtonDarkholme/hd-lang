@@ -914,6 +914,10 @@ pub struct Func {
     /// callee's stable path, its instruction and the call's anchor
     /// (`hd_tir::ir::Body::inlined`).
     pub inlined: Vec<(String, u32, u32)>,
+    /// Its locals are shared already ([`crate::opt::coalesce`]): a dev
+    /// unit shares its functions' locals as it emits them, so a stored
+    /// unit brings them shared and the link does not share them again.
+    pub coalesced: bool,
 }
 
 /// `Func` methods that apply an `i32` binary operator to the stack's top
@@ -2140,18 +2144,44 @@ impl Module {
     /// reads `facts`, numbers what it names in tables of its own
     /// ([`Symbols::unit`]) and keeps what it adds in its [`Unit`] for
     /// [`Module::merge`]. Units emit at once on the task's threads.
+    /// With `share_locals`, a dev unit's functions' locals are shared here
+    /// ([`Func::coalesced`]).
     /// Cost: one empty module, and the cell of the instance's body facts,
     /// kept until the merge for a serial unit.
     pub(crate) fn emit_unit<E>(
         facts: &Arc<Facts>,
         cell: Option<(hd_base::InstId, crate::emit::BodyFactCell)>,
+        share_locals: bool,
         emit: impl FnOnce(&mut Self) -> Result<Func, E>,
     ) -> Emitted<E> {
         let mut unit = Self::new(&facts.runtime);
         unit.facts = Arc::clone(facts);
         unit.symbols = Symbols::unit();
         unit.body_facts.extend(cell.clone());
-        let f = emit(&mut unit);
+        let mut f = emit(&mut unit);
+        // Dev shares each function's locals here, on the task's threads,
+        // and the unit store keeps the result (Cranelift's per-function
+        // regalloc, cached with rustc's codegen-unit work product): the
+        // link's later rewrites (statics, cold calls, constant reads)
+        // replace instructions, never a local's reads or writes. A serial
+        // unit is emitted again at the merge, and the link shares that.
+        // Only the function direct calls reach is shared here: the
+        // instance's worker when it has one, as the link drops the
+        // leaf-ABI wrapper that only tables call (`emit/indirect.rs`), and
+        // sharing every wrapper cost struct-chain-values quadratic work.
+        if share_locals && !facts.optimized && !unit.unit.serial {
+            let symbols = &unit.symbols;
+            let worker = (unit.unit.defines.iter_mut())
+                .find(|(id, _)| matches!(&*symbols.get(*id), Sym::Part(_, Part::Indirect)));
+            let direct = match worker {
+                Some((_, g)) => Some(g),
+                None => f.as_mut().ok(),
+            };
+            if let Some(g) = direct {
+                crate::opt::coalesce(g);
+                g.coalesced = true;
+            }
+        }
         Emitted {
             symbols: unit.symbols,
             cell: cell.filter(|_| unit.unit.serial),
@@ -3427,7 +3457,9 @@ impl Module {
                 self.skip_quiet_inits();
             }
             hd_sched::par_each_mut(&mut self.funcs, |_, f| {
-                if let Some(f) = f {
+                if let Some(f) = f
+                    && !f.coalesced
+                {
                     crate::opt::coalesce(f);
                 }
             });

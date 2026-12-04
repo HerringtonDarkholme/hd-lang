@@ -894,11 +894,17 @@ fn link_prepared(
         .units
         .filter(|_| session.is_none() && previous.is_none())
         .map(|store| units::Keys::new(input, store, &facts));
+    // The link's init constants fold rewrites an init's locals first
+    // (`opt::constants`), so an init's unit leaves them to the link.
+    let inits: hd_base::HashSet<_> = facts.init_insts.iter().copied().collect();
     hd_sched::par_each_mut(&mut units, |_, (id, cell, out, reused)| {
         let mut cell = cell.take().map(|cell| (*id, cell));
+        let share = !inits.contains(&input.collected.table.key[id.idx()]);
         let mut emit = || {
             hd_layout::cached_for_run(layouts, || {
-                module::Module::emit_unit(&facts, cell.take(), |m| emit::instance(input, m, *id))
+                module::Module::emit_unit(&facts, cell.take(), share, |m| {
+                    emit::instance(input, m, *id)
+                })
             })
         };
         let Some((keys, key)) = keys.as_ref().and_then(|k| Some((k, k.key(*id)?))) else {
