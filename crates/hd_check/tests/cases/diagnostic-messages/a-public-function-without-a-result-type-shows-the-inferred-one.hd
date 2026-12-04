@@ -1,0 +1,9 @@
+# @dump: diagnostics fixed
+# `missing-result-type` on a `pub fn` writes the inferred result as its fix-it
+# (#2751); a body whose result is not known keeps the plain message.
+pub fn answer(base: i32) $ Console:
+    println("asked")
+    base + 2
+
+pub fn nothing():
+    []

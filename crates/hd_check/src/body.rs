@@ -1554,6 +1554,13 @@ fn check_fn_body_as(
     infer: Infer,
     inferred: Option<(Option<Ty>, Option<RowId>)>,
 ) -> StageResult<(Body, Ty, crate::results::RowFacts)> {
+    // A `pub` callable without its result type is checked as an omitted
+    // private result is, so its report names the type (`unstated_result`).
+    let unstated = cx.src.is_pub(node) && Src::type_child(node).is_none();
+    let infer = Infer {
+        ret: infer.ret || unstated,
+        ..infer
+    };
     let result = fn_body_steps(cx, def, node, diags, hooks, infer, inferred);
     crate::work::item_body(cx, def, node.index(), || {
         let budget = infer.budget.unwrap_or(cx.fuel);
@@ -5677,6 +5684,37 @@ impl Ck<'_, '_> {
     /// from the impl target. Declared parameters, results and rows go
     /// through `impl_variance` in lowering; only the inferred result
     /// needs this, once inference has settled it.
+    /// `fn.decl.result-required-pub`: a `pub` callable whose body is
+    /// checked here writes its result type (`missing-result-type`). Lowering
+    /// reports the others, which have no body to infer from. The body was
+    /// checked as an omitted result is, so a result it fixes, with no
+    /// variable, poison or opaque part, is the fix-it's `-> T`, written
+    /// after the parameters (#2751); rustc's E0121 suggests the same.
+    fn unstated_result(&mut self, node: NodeRef<'_>, ret: Ty) {
+        if !self.cx.src.is_pub(node) || Src::type_child(node).is_some() {
+            return;
+        }
+        let pool = self.pool();
+        let known = !(pool.has_poison(ret) || pool.has_infer(ret) || pool.has_opaque(ret));
+        let params = Src::child(node, SyntaxKind::ParameterList);
+        let span = self.cx.src.span(node);
+        let Some((params, true)) = params.map(|p| (p, known)) else {
+            let msg = "this declaration must state its result type: write `-> T`";
+            self.diags.error(Code::MissingResultType, span, msg);
+            return;
+        };
+        let shown = self.show(ret);
+        let msg = format!("this declaration must state its result type: write `-> {shown}`");
+        self.diags.error(Code::MissingResultType, span, &msg);
+        let at = self.cx.src.span(params);
+        let at = hd_base::Span { lo: at.hi, ..at };
+        self.diags.add_fix(
+            &format!("write `-> {shown}`"),
+            hd_diag::FixSafety::Suggestion,
+            &[(at, &format!(" -> {shown}"))],
+        );
+    }
+
     fn check_inferred_result(&mut self, node: NodeRef<'_>, ret: Ty) {
         // A declared result already checks in lowering, and a poisoned
         // or still-open result already reports elsewhere.
@@ -6099,6 +6137,7 @@ impl Ck<'_, '_> {
         }
         if let Some(node) = fun {
             self.check_inferred_result(node, ret);
+            self.unstated_result(node, ret);
         }
         // Capture modes (`crates/hd_tir/DESIGN.md` "Data and closures"): `Copy`
         // for a copyable local when no side assigns it after its declaration

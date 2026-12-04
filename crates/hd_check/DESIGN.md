@@ -1318,7 +1318,8 @@ summaries (`stages::cycle_order`;
 A non-public function and a non-public inherent method may omit `-> T`
 ([`fn.decl.result-omitted-private`](../../spec/lang/07-functions.md#r-fn.decl.result-omitted-private)).
 Public functions, trait methods and impl methods cannot
-(`missing-result-type`, a header error). A local `fn` is a closure
+(`missing-result-type`, a header error; for a `pub` one with a body, body
+checking reports it with the result it infers as the fix-it). A local `fn` is a closure
 (section 2.6).
 
 **Private items a template names.** A derive template may call private

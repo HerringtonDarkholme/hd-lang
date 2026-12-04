@@ -4857,9 +4857,12 @@ impl Lower<'_, '_, '_> {
 
     /// `fn.decl.result-required-pub`: a public function, a public inherent
     /// method, and a trait method or the method of a trait implementation
-    /// declare their result type.
+    /// declare their result type. A `pub` one with a body is reported where
+    /// the checker infers that body's result, which the report names
+    /// (`hd_check` `unstated_result`, #2751).
     fn result_required(&mut self, f: NodeRef<'_>, required: bool) {
-        if required && self.r.frozen.is_none() && Src::type_child(f).is_none() {
+        let checked = self.src.is_pub(f) && Src::child(f, SyntaxKind::Block).is_some();
+        if required && !checked && self.r.frozen.is_none() && Src::type_child(f).is_none() {
             self.diags.error(
                 Code::MissingResultType,
                 self.src.span(f),
