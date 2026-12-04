@@ -1064,7 +1064,7 @@ fn address_globals(
         let init = (input.collected.table.key.get(id.idx())).is_some_and(|k| inits.contains(k));
         let roots = storage
             .entry(std::ptr::from_ref(b))
-            .or_insert_with(|| emit::StorageRoots::new(b));
+            .or_insert_with(|| b.read_roots());
         for i in 0..b.len() {
             let write = match b.tags[i] {
                 hd_tir::ir::Tag::Store | hd_tir::ir::Tag::IsUnique => true,
@@ -1088,7 +1088,7 @@ fn address_globals(
         };
         let roots = storage
             .entry(std::ptr::from_ref(b))
-            .or_insert_with(|| emit::StorageRoots::new(b));
+            .or_insert_with(|| b.read_roots());
         let receivers = emit::lent_receiver_reads(input, *id, b);
         for i in 0..b.len() {
             // Every thread reads the program's bindings, so a program that
@@ -1174,7 +1174,7 @@ fn runtime_item(path: &str) -> bool {
 fn referenced_global(
     env: &dyn ProgramEnv,
     b: &hd_tir::ir::Body,
-    roots: &emit::StorageRoots,
+    roots: &[hd_tir::ir::Root],
     i: usize,
     written: &hd_base::HashSet<hd_base::Hash128>,
 ) -> Option<(DefId, Ty)> {

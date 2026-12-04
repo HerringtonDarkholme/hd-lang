@@ -6,7 +6,7 @@
 //! alone computes source-deduplicated accesses, transitive call effects,
 //! trait payload types and kept loan sites.
 
-use crate::ir::{Body, NONE, Place, PlaceRoot, Proj, Tag, loan_word};
+use crate::ir::{Body, NONE, Place, PlaceRoot, Proj, Root, Tag, loan_word};
 use hd_base::{DefId, HashMap, HashSet, InstId, NodeIdx, SliceSort as _};
 use hd_types::{Ty, TyList};
 
@@ -342,10 +342,7 @@ pub fn decide(cx: &impl Context) -> Decisions {
     let mut count_w: HashMap<Ty, u32> = HashMap::default();
     let mut count_r: HashMap<Ty, u32> = HashMap::default();
     // Each instance's root facts, built once per distinct body.
-    let mut prepared: HashMap<
-        *const Body,
-        (std::sync::Arc<StorageRoots>, std::sync::Arc<HashSet<usize>>),
-    > = HashMap::default();
+    let mut prepared: Prepared = HashMap::default();
     let mut roots: HashMap<InstId, std::sync::Arc<Roots>> = HashMap::default();
     for id in cx.order() {
         let Some(b) = cx.body(*id) else {
@@ -639,57 +636,27 @@ pub const ROOT: usize = u32::MAX as usize - 2;
 /// root value is ([`root_read`]): `READ + k` for its step `k`.
 pub const READ: usize = 1 << 30;
 
-/// The terminal storage binding of each value-backed `Read` chain,
-/// prepared once per body rather than walked at every access.
-#[derive(Default)]
-pub struct StorageRoots {
-    reads: Vec<Option<PlaceRoot>>,
-}
-
-impl StorageRoots {
-    #[must_use]
-    pub fn new(body: &Body) -> Self {
-        Self::prepare(body, |_| {})
-    }
-
-    fn prepare(body: &Body, mut measure: impl FnMut(usize)) -> Self {
-        let mut reads = vec![None; body.len()];
-        measure(body.len());
-        // The verifier orders a Read's value-root producer before that Read.
-        // Reading a named binding stops here: a stored counted copy does not
-        // inherit the original binding's loan identity.
-        for i in 0..body.len() {
-            measure(1);
-            if body.tags[i] != Tag::Read {
-                continue;
-            }
-            reads[i] = match body.view(body.data[i][0]).root {
-                crate::ir::Root::Local(local) => {
-                    Some(PlaceRoot::Local(hd_base::LocalId::from_raw(local)))
-                }
-                crate::ir::Root::Global(def, ty) => Some(PlaceRoot::Global(def, ty)),
-                crate::ir::Root::Value(value) => reads.get(value as usize).copied().flatten(),
-                _ => None,
-            };
-        }
-        Self { reads }
-    }
-
-    fn binding(&self, place: &Place) -> Option<PlaceRoot> {
-        match place.root {
-            root @ (PlaceRoot::Local(_) | PlaceRoot::Global(..)) => Some(root),
-            PlaceRoot::Value(value) => value
-                .as_inst()
-                .and_then(|value| self.reads.get(value.0 as usize).copied().flatten()),
-            _ => None,
-        }
+/// The binding place `p` takes its storage from, through its root's chain
+/// of reads (`roots`, [`Body::read_roots`], built once per body). Reading
+/// a named binding stops there: a stored counted copy does not inherit
+/// the original binding's loan identity.
+fn binding(roots: &[Root], place: &Place) -> Option<PlaceRoot> {
+    let root = match place.root {
+        root @ (PlaceRoot::Local(_) | PlaceRoot::Global(..)) => return Some(root),
+        PlaceRoot::Value(value) => roots.get(value.as_inst()?.0 as usize)?,
+        PlaceRoot::Ptr(_) => return None,
+    };
+    match *root {
+        Root::Local(l) => Some(PlaceRoot::Local(hd_base::LocalId::from_raw(l))),
+        Root::Global(def, ty) => Some(PlaceRoot::Global(def, ty)),
+        _ => None,
     }
 }
 
 /// The top-level binding place `p` starts from, through its Read roots.
 #[must_use]
-pub fn global_root(roots: &StorageRoots, p: &Place) -> Option<(DefId, Ty)> {
-    match roots.binding(p)? {
+pub fn global_root(roots: &[Root], p: &Place) -> Option<(DefId, Ty)> {
+    match binding(roots, p)? {
         PlaceRoot::Global(def, ty) => Some((def, ty)),
         _ => None,
     }
@@ -726,18 +693,18 @@ pub fn root_ty(b: &Body, root: PlaceRoot) -> Option<Ty> {
 /// locals a closure shares (each in a cell, an object a place crosses at
 /// its root), and the local references that hold only whole `*T` values.
 struct Roots {
-    storage: std::sync::Arc<StorageRoots>,
+    storage: std::sync::Arc<Vec<Root>>,
     shared: std::sync::Arc<HashSet<usize>>,
     pointers: HashSet<usize>,
 }
 
+/// Each body's shared root facts: its read roots and its shared locals.
+type Prepared = HashMap<*const Body, (std::sync::Arc<Vec<Root>>, std::sync::Arc<HashSet<usize>>)>;
+
 /// Instance `id`'s root facts, its body's shared parts built once.
 fn roots_of(
     cx: &impl Context,
-    prepared: &mut HashMap<
-        *const Body,
-        (std::sync::Arc<StorageRoots>, std::sync::Arc<HashSet<usize>>),
-    >,
+    prepared: &mut Prepared,
     roots: &mut HashMap<InstId, std::sync::Arc<Roots>>,
     id: InstId,
     b: &Body,
@@ -762,7 +729,7 @@ fn roots_of(
                 )
                 .collect();
             (
-                std::sync::Arc::new(StorageRoots::new(b)),
+                std::sync::Arc::new(b.read_roots()),
                 std::sync::Arc::new(shared),
             )
         })
@@ -810,7 +777,7 @@ fn place_crossings(cx: &impl Context, b: &Body, roots: &Roots, p: &Place) -> Cro
     let Some(root) = root_ty(b, p.root) else {
         return out;
     };
-    let binding = roots.storage.binding(p);
+    let binding = binding(&roots.storage, p);
     if let Some(PlaceRoot::Local(l)) = binding
         && roots.shared.contains(&l.idx())
     {
@@ -869,17 +836,17 @@ mod tests {
         let copied_child = storage_read(&mut body, PlaceRoot::Value(copied));
         let global = storage_read(&mut body, PlaceRoot::Global(DefId::from_raw(0), Ty::VOID));
         let global_child = storage_read(&mut body, PlaceRoot::Value(global));
-        let roots = StorageRoots::new(body.body_mut());
+        let roots = body.body_mut().read_roots();
         let place = |value| crate::ir::Place {
             root: PlaceRoot::Value(value),
             proj: vec![],
         };
         assert_eq!(
-            roots.binding(&place(nested)),
+            binding(&roots, &place(nested)),
             Some(PlaceRoot::Local(hd_base::LocalId::from_raw(0)))
         );
         assert_eq!(
-            roots.binding(&place(copied_child)),
+            binding(&roots, &place(copied_child)),
             Some(PlaceRoot::Local(hd_base::LocalId::from_raw(1)))
         );
         assert_eq!(
@@ -889,7 +856,7 @@ mod tests {
     }
 
     #[test]
-    fn storage_root_preparation_and_queries_have_bounded_work() {
+    fn storage_roots_resolve_wide_and_deep_chains() {
         for (width, depth) in [(100, 20), (1000, 20), (20, 1000)] {
             let mut body = storage_body(1);
             let first = storage_read(&mut body, PlaceRoot::Local(hd_base::LocalId::from_raw(0)));
@@ -899,9 +866,7 @@ mod tests {
                     *value = storage_read(&mut body, PlaceRoot::Value(*value));
                 }
             }
-            let mut work = 0;
-            let roots = StorageRoots::prepare(body.body_mut(), |n| work += n);
-            assert_eq!(work, 2 * body.body_mut().len());
+            let roots = body.body_mut().read_roots();
             for value in previous {
                 let place = crate::ir::Place {
                     root: PlaceRoot::Value(value),
@@ -909,7 +874,7 @@ mod tests {
                 };
                 for _ in 0..10 {
                     assert_eq!(
-                        roots.binding(&place),
+                        binding(&roots, &place),
                         Some(PlaceRoot::Local(hd_base::LocalId::from_raw(0)))
                     );
                 }

@@ -139,6 +139,8 @@ pub(crate) struct Tables {
     relook: Vec<(u32, u32)>,
     /// Per read: the change that reads its place again, or `NONE`.
     reread: Vec<u32>,
+    /// Per instruction: [`read_root`]'s answer, built once ([`read_roots`]).
+    roots: Vec<u32>,
     /// The element projections of one place: the `extra` position of each
     /// element word.
     elems: Vec<u32>,
@@ -316,6 +318,7 @@ pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Res
         t.tracked[i] = tracked(b, cx, i);
     }
     collect_uses(b, t);
+    read_roots(b, topo, &mut t.roots);
     for i in 0..n {
         changes(b, topo, t, i);
     }
@@ -802,7 +805,7 @@ fn uniqueness(
                 // its checks name that place, and it reads the place again
                 // after them, as a change does.
                 let root = b.view(a).value();
-                let base = root.and_then(|v| read_place(b, topo, v));
+                let base = root.and_then(|v| read_place(b, topo, &t.roots, v));
                 let readonly = pin
                     && (t.readonly_elements[i]
                         || cx.shared_place(b, a)
@@ -892,6 +895,7 @@ pub(super) fn pinned_elements(b: &Body, topo: &Topology, out: &mut Vec<bool>) {
     if loops.is_empty() || !b.tags.contains(&Tag::Ref) {
         return;
     }
+    let roots = b.read_roots();
     let (mut child, mut next) = (vec![NONE; n], vec![NONE; n]);
     let mut stack = Vec::new();
     for &l in &loops {
@@ -943,7 +947,7 @@ pub(super) fn pinned_elements(b: &Body, topo: &Topology, out: &mut Vec<bool>) {
         }
         let [a, w] = b.data[i];
         if (b.tags[i] == Tag::Store || b.tags[i] == Tag::Ref && w & ref_word::MUT != 0)
-            && let Some(root) = root_local(b, a)
+            && let Some(root) = b.root_local(&roots, a)
         {
             writes.push((root, first_write[l as usize]));
             first_write[l as usize] = u32_of(writes.len() - 1);
@@ -969,7 +973,7 @@ pub(super) fn pinned_elements(b: &Body, topo: &Topology, out: &mut Vec<bool>) {
         if paths[a as usize] != 2 {
             continue;
         }
-        let Some(root) = root_local(b, b.data[vi][0]) else {
+        let Some(root) = b.root_local(&roots, b.data[vi][0]) else {
             continue;
         };
         if b.local_flags[root as usize] & (local_flags::CAPTURED | local_flags::CAPTURED_ASSIGNED)
@@ -1006,18 +1010,6 @@ pub(super) fn pinned_elements(b: &Body, topo: &Topology, out: &mut Vec<bool>) {
     }
 }
 
-/// The local a place word's chain of reads starts at.
-fn root_local(b: &Body, mut word: u32) -> Option<u32> {
-    for _ in 0..64 {
-        match b.view(word).root {
-            Root::Local(l) => return Some(l),
-            Root::Value(v) if b.tags[v as usize] == Tag::Read => word = b.data[v as usize][0],
-            _ => return None,
-        }
-    }
-    None
-}
-
 type Change = (u32, u32, u32, Option<bool>);
 
 /// The collection changes of instruction `i` into `t.changes`, as
@@ -1038,7 +1030,7 @@ fn changes(b: &Body, topo: &Topology, t: &mut Tables, i: usize) {
     // The read a store's or a reference's place is rooted at, which
     // [`uniqueness`] replaces with a new `borrow` read, no longer needs a
     // count at the change: it's dropped after its last other use.
-    if let Some(v) = rerooted_read(b, topo, &t.pinned, i)
+    if let Some(v) = rerooted_read(b, &t.roots, &t.pinned, i)
         && t.reread[v as usize] == NONE
     {
         t.reread[v as usize] = u32_of(i);
@@ -1049,7 +1041,7 @@ fn changes(b: &Body, topo: &Topology, t: &mut Tables, i: usize) {
         && let Some(l) = b
             .view(b.data[i][0])
             .value()
-            .and_then(|v| read_root(b, topo, v))
+            .and_then(|v| read_root(&t.roots, v))
             .filter(|&l| l != NONE)
     {
         t.acc.push((topo.sub[i], l, u32_of(i)));
@@ -1065,7 +1057,7 @@ fn changes(b: &Body, topo: &Topology, t: &mut Tables, i: usize) {
             .flatten();
         // An operand through reads of a local's place, which folding kept,
         // names that place and reads it again, as one rooted there does.
-        let chained = root.is_none().then(|| read_root(b, topo, v)).flatten();
+        let chained = root.is_none().then(|| read_root(&t.roots, v)).flatten();
         let once = t.start[r + 1] - t.start[r] == 1;
         // A read right before its change is the change's operand; one with
         // an argument between is read again, after the drops the argument
@@ -1113,13 +1105,13 @@ fn changes(b: &Body, topo: &Topology, t: &mut Tables, i: usize) {
 /// [`uniqueness`] roots the place at a new `borrow` read instead: the
 /// read's chain starts at a place ([`read_place`]), and the place has an
 /// element step, which gets an `IsUnique`.
-fn rerooted_read(b: &Body, topo: &Topology, pinned: &[bool], i: usize) -> Option<u32> {
+fn rerooted_read(b: &Body, roots: &[u32], pinned: &[bool], i: usize) -> Option<u32> {
     if !matches!(b.tags[i], Tag::Store | Tag::Ref) || pinned[i] {
         return None;
     }
     let a = b.data[i][0];
     let v = b.view(a).value()?;
-    (b.tags[v as usize] == Tag::Read && read_root(b, topo, v).is_some() && has_elem(b, a))
+    (b.tags[v as usize] == Tag::Read && read_root(roots, v).is_some() && has_elem(b, a))
         .then_some(v)
 }
 
@@ -1153,7 +1145,7 @@ fn own_place(b: &mut Body, topo: &Topology, t: &mut Tables, edits: &mut splice::
     let (blk, pos, syn, word) = (topo.blk[s], topo.pos[s], b.syn[s], b.data[r][0]);
     if quiet.is_none() {
         through(b, topo, t, edits, c.2, false);
-        let word = read_place(b, topo, c.2).unwrap_or_else(|| value_place(b, c.2));
+        let word = read_place(b, topo, &t.roots, c.2).unwrap_or_else(|| value_place(b, c.2));
         edits.insert(blk, pos, Tag::IsUnique, [word, 0], Ty::VOID, syn);
         return;
     }
@@ -1164,7 +1156,7 @@ fn own_place(b: &mut Body, topo: &Topology, t: &mut Tables, edits: &mut splice::
     let (n, mode) = (u32_of(b.len()), ReadMode::Borrow as u32);
     // The re-read's own place, whose entries the new lookups replace,
     // rooted where its reads start.
-    let word = match (quiet, read_place(b, topo, c.2)) {
+    let word = match (quiet, read_place(b, topo, &t.roots, c.2)) {
         (Some(false), Some(w)) if b.view(word).value().is_some() => w,
         (Some(false), _) => whole(b, word),
         _ => word,
@@ -1209,45 +1201,68 @@ fn in_memory(b: &Body, word: u32) -> bool {
     b.view(word).kinds(b) != (0, false)
 }
 
+/// [`read_roots`]' marks for a `None` of [`read_root`]: a value's own
+/// parts, and a chain from another value that has not gone into memory.
+const PARTS: u32 = NONE - 1;
+const OPEN: u32 = NONE - 2;
+
 /// The local the chain of reads ending at value `v` starts at, through
 /// the reads of values; `Some(NONE)` for a top-level binding, or for a
 /// chain from another value that goes into memory on the way (a list
 /// behind a reference a call returned). `None` for a value's own parts.
-fn read_root(b: &Body, topo: &Topology, mut v: u32) -> Option<u32> {
-    let mut memory = false;
-    for _ in 0..64 {
-        let i = v as usize;
-        if b.tags[i] != Tag::Read || topo.blk[i] == NONE {
-            return memory.then_some(NONE);
+fn read_root(roots: &[u32], v: u32) -> Option<u32> {
+    let r = roots[v as usize];
+    (r < OPEN || r == NONE).then_some(r)
+}
+
+/// [`read_root`] of every instruction, in one pass in instruction order:
+/// the verifier defines a place's root value first, so each read extends
+/// its producer's answer. O(instructions), with no cap on a chain.
+fn read_roots(b: &Body, topo: &Topology, roots: &mut Vec<u32>) {
+    fill(roots, b.len(), OPEN);
+    for v in 0..b.len() {
+        if b.tags[v] != Tag::Read || topo.blk[v] == NONE {
+            continue;
         }
-        let w = b.data[i][0];
-        if let Some(l) = named_root(b, w) {
-            return Some(l);
-        }
-        memory |= in_memory(b, w);
-        v = b.view(w).value()?;
+        let w = b.data[v][0];
+        roots[v] = match (named_root(b, w), b.view(w).value()) {
+            (Some(l), _) => l,
+            (None, None) => PARTS,
+            (None, Some(u)) if roots[u as usize] == OPEN && in_memory(b, w) => NONE,
+            (None, Some(u)) => roots[u as usize],
+        };
     }
-    None
 }
 
 /// The place read `v` reads, rooted where its chain of reads starts
-/// ([`read_root`]): `[*%0]` after `%0 = Read [$0]` is `[$0 *]`.
-fn read_place(b: &mut Body, topo: &Topology, v: u32) -> Option<u32> {
-    let i = v as usize;
-    if b.tags[i] != Tag::Read || topo.blk[i] == NONE {
-        return None;
+/// ([`read_root`]): `[*%0]` after `%0 = Read [$0]` is `[$0 *]`. One walk
+/// down the chain, then each read's steps grafted on from the bottom up.
+fn read_place(b: &mut Body, topo: &Topology, roots: &[u32], v: u32) -> Option<u32> {
+    let (mut chain, mut next) = (Vec::new(), Some(v));
+    while let Some(u) =
+        next.filter(|&u| b.tags[u as usize] == Tag::Read && topo.blk[u as usize] != NONE)
+    {
+        let w = b.data[u as usize][0];
+        chain.push((u, w));
+        next = named_root(b, w)
+            .is_none()
+            .then(|| b.view(w).value())
+            .flatten();
     }
-    let w = b.data[i][0];
-    if named_root(b, w).is_some() {
-        return Some(w);
+    let mut base = chain
+        .last()
+        .filter(|&&(_, w)| named_root(b, w).is_some())
+        .map(|&(_, w)| w);
+    chain.truncate(chain.len() - usize::from(base.is_some()));
+    for &(u, w) in chain.iter().rev() {
+        base = match base {
+            Some(base) => Some(graft(b, base, w, w + 1 + b.extra[w as usize])),
+            // A chain from another value names a place once it goes into
+            // memory.
+            None => read_root(roots, u).map(|_| w),
+        };
     }
-    let u = b.view(w).value()?;
-    match read_place(b, topo, u) {
-        Some(base) => Some(graft(b, base, w, w + 1 + b.extra[w as usize])),
-        // A chain from another value names a place once it goes into
-        // memory.
-        None => read_root(b, topo, v).map(|_| w),
-    }
+    base
 }
 
 /// A new place record: the place at `base` followed by the steps of the
@@ -1307,7 +1322,10 @@ fn through(
                 let done = t.walked[i];
                 if done & need != need {
                     let (blk, pos, syn) = (topo.blk[i], topo.pos[i], b.syn[i]);
-                    let base = b.view(word).value().and_then(|u| read_place(b, topo, u));
+                    let base = b
+                        .view(word)
+                        .value()
+                        .and_then(|u| read_place(b, topo, &t.roots, u));
                     for k in 0..t.elems.len() {
                         let place = match base {
                             Some(w) => graft(b, w, word, t.elems[k]),
@@ -1404,7 +1422,8 @@ mod pin_tests {
         {
             return false;
         }
-        let Some(root) = root_local(b, b.data[vi][0]) else {
+        let roots = b.read_roots();
+        let Some(root) = b.root_local(&roots, b.data[vi][0]) else {
             return false;
         };
         if b.local_flags[root as usize] & (local_flags::CAPTURED | local_flags::CAPTURED_ASSIGNED)
@@ -1415,7 +1434,7 @@ mod pin_tests {
         !(0..b.len()).any(|j| {
             (b.tags[j] == Tag::Store || b.tags[j] == Tag::Ref && b.data[j][1] & ref_word::MUT != 0)
                 && inside(j, l)
-                && root_local(b, b.data[j][0]) == Some(root)
+                && b.root_local(&roots, b.data[j][0]) == Some(root)
         })
     }
 
@@ -1486,6 +1505,43 @@ mod pin_tests {
         }
         let root = b.close_block(root, None, Ty::VOID, syn);
         b.finish(root, &[]).map_err(|errors| format!("{errors:?}"))
+    }
+
+    /// A chain of reads deeper than any old walker's cap (#2694): every
+    /// consumer finds the one root, and `read_place` walks it without
+    /// recursing, at a depth native recursion could not reach.
+    #[test]
+    fn read_chains_have_one_root_at_any_depth() -> Result<(), String> {
+        for aliases in [100, 100_000] {
+            let mut b = fixture(
+                1,
+                1,
+                Case {
+                    aliases,
+                    ..Case::default()
+                },
+            )?;
+            let (topo, shared, mut roots) = (Topology::new(&b), b.read_roots(), Vec::new());
+            read_roots(&b, &topo, &mut roots);
+            for i in 0..b.len() {
+                let rooted = match b.tags[i] {
+                    Tag::Read => {
+                        shared[i] == Root::Local(0) && read_root(&roots, u32_of(i)) == Some(0)
+                    }
+                    Tag::Ref => b.root_local(&shared, b.data[i][0]) == Some(0),
+                    _ => true,
+                };
+                assert!(rooted, "%{i}");
+            }
+            let last = b
+                .tags
+                .iter()
+                .rposition(|&t| t == Tag::Read)
+                .expect("a read");
+            let word = read_place(&mut b, &topo, &roots, u32_of(last));
+            assert_eq!(word.map(|w| b.view(w).local()), Some(Some(0)));
+        }
+        Ok(())
     }
 
     #[test]
