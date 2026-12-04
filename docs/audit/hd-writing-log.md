@@ -101,3 +101,8 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 
 | Date | Task | Kind | Wrote | Compiler said (verbatim) | Helped? | Fix | Model |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+
+| 2026-12-01 | #2514 Wasm-size port | type | Wrote `let at = .Some(index)` without an expected enum type | `missing-contextual-enum-type`: "`.Some` needs an expected enum type" | yes | Annotate `let at: usize?` | GPT-6 (Codex) |
+| 2026-12-01 | #2514 Wasm-size port | api | Called `length.min(200)` on usize | `unknown-method`: "no method `min` on usize" | yes | Import `std.cmp.min` and call `min(length, 200)` | GPT-6 (Codex) |
+| 2026-12-01 | #2514 Wasm-size port | semantic | Bound a test result as `report`, shadowing the function before another call | `not-callable`: "Json is not a function" | yes | Name the result `empty` | GPT-6 (Codex) |
+| 2026-12-01 | #2514 Wasm-size port | semantic | Copied the raw-byte scan for an active data offset end marker | Compiler accepted it; format-source review and a valid 22-byte offset-11 module exposed that an immediate can contain `0x0b` | no diagnostic | Decode integer/global immediates and extended-const operators before recognizing the end opcode | GPT-6 (Codex) |
