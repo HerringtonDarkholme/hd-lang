@@ -17,3 +17,23 @@ pub fn megabytes(bytes: f64) -> string:
     if absolute - whole == 0.25:
         return (if value < 0.0: "-" else: "") + whole.to_fixed(0) + ".3 MB"
     value.to_fixed(1) + " MB"
+
+# The two-decimal counterpart of megabytes: exact midpoints are odd eighths.
+# Only .125 and .625 choose the lower decimal under ties-to-even.
+pub fn multiple(value: f64) -> string:
+    if !value.is_finite():
+        return number_label(value)
+    if value == 0.0:
+        return "0.00x"
+    absolute := value.abs()
+    if absolute >= 1e21:
+        return number_text(value) + "x"
+    whole := absolute.floor()
+    fraction := absolute - whole
+    if fraction == 0.125 || fraction == 0.625:
+        return (
+            (if value < 0.0: "-" else: "")
+            + whole.to_fixed(0)
+            + (if fraction == 0.125: ".13x" else: ".63x")
+        )
+    value.to_fixed(2) + "x"

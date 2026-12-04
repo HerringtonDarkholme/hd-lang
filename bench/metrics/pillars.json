@@ -90,7 +90,8 @@
   },
   "parallel-speedup": {
     "pillar": 2,
-    "summary": "check of the 50k-line package with 1 thread against all cores"
+    "summary": "check of the 50k-line package with 1 thread against all cores",
+    "task": "metrics-parallel-speedup"
   },
   "cache-contention": {
     "pillar": 2,
