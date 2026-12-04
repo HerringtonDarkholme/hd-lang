@@ -6462,3 +6462,46 @@ fn short_loan_root_search_reads_a_local_s_sole_store_in_one_step() {
         }
     });
 }
+
+// Checker: a call cycle whose callee is checked before its caller keeps its
+// blocked verdicts across settles, so a settle does not re-walk the chain.
+/// `call_cycle` reversed: `g_i` calls the previous `fan` functions, so each
+/// body is checked after the callees it calls and the cycle closes last.
+fn call_cycle_rev(n: usize, fan: usize) -> String {
+    let mut s = String::new();
+    for i in 0..n {
+        let _ = writeln!(
+            s,
+            "fn g{i}(n: i32) -> i32:\n    if n == 0:\n        return 0"
+        );
+        if i == n - 1 {
+            s.push_str("    println(\"x\")\n");
+        }
+        for k in 1..=fan {
+            let _ = writeln!(s, "    g{}(n - 1)", (i + n - k) % n);
+        }
+        s.push('\n');
+    }
+    s.push_str("pub fn main() -> void $ Console:\n    println(g0(3))\n");
+    s
+}
+
+#[test]
+fn call_cycle_rows_checked_callee_first_cost_linear_solve_work() {
+    for fan in [1, 20] {
+        let mut base = 0;
+        for n in [200, 2000] {
+            let (out, work) = hd_check::work::count_solve_work(|| {
+                compile(&call_cycle_rev(n, fan), &Goal::Analyze)
+            });
+            assert!(out.diags.is_empty(), "{n}: {}", out.render());
+            if n == 200 {
+                base = work;
+            }
+            assert!(
+                base > 0 && work <= 10 * base + base / 2,
+                "fan {fan}: solve work for 200 and {n} functions: {base}, {work}"
+            );
+        }
+    }
+}

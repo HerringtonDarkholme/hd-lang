@@ -274,3 +274,47 @@ fn an_impl_added_for_a_used_type_emits_its_users() {
         "{emitted:?}"
     );
 }
+
+/// The program of #2618: `n` functions no trait touches, one `*dyn Shape`
+/// source `Sq` and, when `second`, another source `Ci`.
+fn dyn_sources(n: usize, second: bool) -> Vec<(String, String)> {
+    let mut s = String::from(
+        "trait Shape:\n    fn area(&self) -> f64\n\n\
+         struct Sq:\n    side: f64\nimpl Shape for Sq:\n    fn area(&self) -> f64: self.side * self.side\n\n\
+         struct Ci:\n    r: f64\nimpl Shape for Ci:\n    fn area(&self) -> f64: self.r * self.r * 3.0\n\n\
+         fn use_it(s: *dyn Shape) -> f64: s.area()\n\n",
+    );
+    for i in 0..n {
+        let _ = writeln!(s, "fn step{i}(x: i64) -> i64: x + {i}");
+    }
+    s.push_str("pub fn main() -> void $ Console:\n    let mut s: i64 = 0\n");
+    for i in 0..n {
+        let _ = writeln!(s, "    s = s + step{i}({i})");
+    }
+    s.push_str("    println(\"${s} ${use_it(box(Sq { side: 2.0 }))}\")\n");
+    if second {
+        s.push_str("    println(\"${use_it(box(Ci { r: 2.0 }))}\")\n");
+    }
+    main_file(&s)
+}
+
+/// A second type converted to `*dyn Shape` changes the list of types a
+/// `*dyn Shape` receiver may lend, which only the units that receive
+/// through `Shape` read: the `step` functions keep their stored units, and
+/// the warm module is the cold build's.
+#[test]
+fn a_second_dyn_source_emits_only_the_units_that_receive_through_the_trait() {
+    let store = MemoryStore::default();
+    build(&store, &dyn_sources(40, false));
+    let warm = build(&store, &dyn_sources(40, true));
+    let emitted = own_emitted(&warm);
+    assert!(emitted.len() <= 4, "{emitted:?}");
+    assert!(
+        !emitted.iter().any(|p| p.starts_with("own/main/step")),
+        "{emitted:?}"
+    );
+    assert_eq!(
+        warm.wasm,
+        build(&MemoryStore::default(), &dyn_sources(40, true)).wasm
+    );
+}

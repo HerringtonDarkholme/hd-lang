@@ -166,6 +166,13 @@ pub struct Results {
     /// Per waiting row, the edge that last reached a callable not done:
     /// the next search for one starts there.
     undone_hint: HashMap<DefId, usize>,
+    /// Per blocked waiting row, a callable not done that it reaches and the
+    /// `edge_epoch` it was found in: the row stays blocked while that
+    /// callable is not done and no waiting row's edges were replaced.
+    witness: HashMap<DefId, (DefId, u32)>,
+    /// Bumped when a waiting row's edges are replaced by a recheck, which
+    /// may remove the path a witness relies on.
+    edge_epoch: u32,
     /// In a forked context: how many of `template_named` it was forked
     /// with ([`crate::fork`]).
     named_base: usize,
@@ -243,6 +250,8 @@ impl Results {
             settled_since: Vec::new(),
             wait_callees: self.wait_callees.clone(),
             undone_hint: HashMap::default(),
+            witness: HashMap::default(),
+            edge_epoch: 0,
             named_base: self.template_named.len(),
             plan: self.plan.clone(),
         }
@@ -448,6 +457,14 @@ impl Results {
         }
     }
 
+    /// The callable not done that waiting row `d` is known to reach, if
+    /// the verdict kept from an earlier settle still holds.
+    fn kept_witness(&self, d: DefId) -> Option<DefId> {
+        let &(u, epoch) = self.witness.get(&d)?;
+        (epoch == self.edge_epoch && !matches!(self.state.get(&u), Some(State::Done { .. })))
+            .then_some(u)
+    }
+
     /// Whether waiting row `d` has an edge to a callable not done: the
     /// scan starts at the edge that last had one and wraps around.
     fn reaches_undone(&mut self, d: DefId) -> bool {
@@ -480,9 +497,16 @@ impl Results {
                             return false;
                         }
                         crate::work::solve_work(1);
+                        if self.kept_witness(v).is_some() {
+                            search.blocked.insert(v, true);
+                            return true;
+                        }
                         let blocked = self.reaches_undone(v);
                         search.blocked.insert(v, blocked);
-                        if !blocked {
+                        if blocked {
+                            let u = self.wait_callees[&v][self.undone_hint[&v]];
+                            self.witness.insert(v, (u, self.edge_epoch));
+                        } else {
                             out.extend_from_slice(&self.wait_callees[&v]);
                         }
                     }
@@ -490,12 +514,23 @@ impl Results {
                         crate::work::solve_work(1);
                         if search.blocked.get(&w) == Some(&true) {
                             search.blocked.insert(v, true);
+                            if let Some(u) = self.kept_witness(w)
+                                && self.kept_witness(v).is_none()
+                            {
+                                self.witness.insert(v, (u, self.edge_epoch));
+                            }
                         }
                     }
                     hd_base::scc::Event::Component(members, _) => {
                         let blocked = members.iter().any(|m| search.blocked[m]);
+                        let shared = members.iter().find_map(|&m| self.kept_witness(m));
                         for &m in members {
                             search.blocked.insert(m, blocked);
+                            if let Some(u) = shared
+                                && self.kept_witness(m).is_none()
+                            {
+                                self.witness.insert(m, (u, self.edge_epoch));
+                            }
                         }
                         if !blocked {
                             ready.extend_from_slice(members);
@@ -583,6 +618,7 @@ impl Results {
             self.waiting.remove(&d);
             self.wait_callees.remove(&d);
             self.undone_hint.remove(&d);
+            self.witness.remove(&d);
             if row != RowId::EMPTY {
                 self.changed(d);
             }
@@ -1307,7 +1343,9 @@ fn check(cx: &BodyCx<'_>, def: DefId, node: NodeIdx, omits: Omits) -> Vec<DefId>
             for &c in &callees {
                 r.waiters.entry(c).or_default().push(def);
             }
-            r.wait_callees.insert(def, callees);
+            if r.wait_callees.insert(def, callees).is_some() {
+                r.edge_epoch += 1;
+            }
             r.undone_hint.remove(&def);
             r.waiting.insert(def);
         } else {
