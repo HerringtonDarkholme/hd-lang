@@ -143,7 +143,8 @@
   },
   "dead-code": {
     "pillar": 3,
-    "summary": "Wasm bytes per 1,000 generated lines; no unused std in a std-free program"
+    "summary": "Wasm bytes per 1,000 generated lines; no unused std in a std-free program",
+    "task": "metrics-dead-code"
   },
   "long-run-memory": {
     "pillar": 3,

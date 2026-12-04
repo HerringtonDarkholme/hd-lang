@@ -89,6 +89,83 @@ impl Cursor:
         self.at += length
         .Ok(string::from_utf8_lossy(self.bytes.slice(start, self.at)))
 
+    # Metadata operands follow Core binary u32/u64 widths, not the report's legacy wrapping.
+    fn external_unsigned(&mut self, bits: u32) -> Result[u64, ToolError]:
+        let value: u64 = 0
+        let shift: u32 = 0
+        while shift < bits:
+            byte := self.byte()?
+            low := u64(byte & 127)
+            remaining := bits - shift
+            if remaining < 7 && (low >> remaining) != 0:
+                return .Err(.Host("Wasm unsigned integer exceeds its binary width"))
+            value |= low << shift
+            if (byte & 128) == 0:
+                return .Ok(value)
+            shift += 7
+        .Err(.Host("unterminated Wasm unsigned integer"))
+
+    fn external_text(&mut self) -> Result[string, ToolError]:
+        length := usize(self.external_unsigned(32)?)
+        start := self.at
+        if length > self.bytes.len() - start:
+            return .Err(.Host("Wasm name exceeds its section"))
+        self.at += length
+        string::from_utf8(self.bytes.slice(start, self.at)).map_err(fn(error): ToolError.Host("invalid Wasm UTF-8 name: $error"))
+
+    fn external_type(&mut self, reference_only: bool) -> Result[void, ToolError]:
+        byte := self.byte()?
+        if byte >= 0x69 && byte <= 0x74:
+            return .Ok(())
+        if !reference_only && byte >= 0x7b && byte <= 0x7f:
+            return .Ok(())
+        if byte != 0x63 && byte != 0x64:
+            return .Err(.Host("invalid Wasm value type"))
+        first := self.byte()?
+        if first >= 0x69 && first <= 0x74:
+            return .Ok(())
+        let current = first
+        # A positive signed33 type index occupies at most ceil(33/7) bytes.
+        for step in 0..5:
+            if step == 4 && (current & 127) > 15:
+                return .Err(.Host("Wasm heap type exceeds signed33"))
+            if (current & 128) == 0:
+                if (current & 64) != 0:
+                    return .Err(.Host("invalid negative Wasm heap type"))
+                return .Ok(())
+            if step < 4:
+                current = self.byte()?
+        .Err(.Host("unterminated Wasm heap type"))
+
+    fn external_limits(&mut self, memory: bool) -> Result[void, ToolError]:
+        flags := self.byte()?
+        if flags > 7 || (!memory && (flags & 2) != 0) || ((flags & 2) != 0 && (flags & 1) == 0):
+            return .Err(.Host("invalid Wasm limits flags"))
+        minimum := self.external_unsigned(64)?
+        if (flags & 1) != 0:
+            maximum := self.external_unsigned(64)?
+            if maximum < minimum:
+                return .Err(.Host("Wasm maximum is smaller than minimum"))
+        .Ok(())
+
+    fn external_import(&mut self) -> Result[void, ToolError]:
+        match self.byte()?:
+            0 => _ := self.external_unsigned(32)?
+            1 =>
+                self.external_type(true)?
+                self.external_limits(false)?
+            2 => self.external_limits(true)?
+            3 =>
+                self.external_type(false)?
+                if self.byte()? > 1:
+                    return .Err(.Host("invalid Wasm global mutability"))
+            4 =>
+                if self.byte()? != 0:
+                    return .Err(.Host("invalid Wasm tag attributes"))
+                _ := self.external_unsigned(32)?
+            _ => return .Err(.Host("invalid Wasm import kind"))
+        .Ok(())
+
     fn limits(&mut self) -> Result[void, ToolError]:
         flags := self.u32()?
         _ := self.u32()?
@@ -239,6 +316,48 @@ fn chain(
         name := names.get(item).unwrap_or("func[$item]")
         result.push(if at == 0: name else: "${kinds.get(item).unwrap_or("call")} $name")
     result.join(" -> ")
+
+# Inspect only external metadata. Whole-body/type validation stays with compiler/engines.
+# One section walk; import/export cursors are bounded to their declared payloads.
+pub fn external_names(bytes: List[u8]) -> Result[List[string], ToolError]:
+    if bytes.len() < 8 || bytes.slice(0, 8) != [0u8, 97, 115, 109, 1, 0, 0, 0]:
+        return .Err(.Host("not a Wasm module"))
+    let mut cursor = Cursor { bytes, at: 8 }
+    let mut imported: List[string] = []
+    let mut exported: List[string] = []
+    let mut export_seen: Map[string, bool] = {}
+    let imports_seen = false
+    let exports_seen = false
+    while cursor.at < bytes.len():
+        id := cursor.byte()?
+        size := usize(cursor.external_unsigned(32)?)
+        if size > bytes.len() - cursor.at:
+            return .Err(.Host("Wasm section exceeds module"))
+        end := cursor.at + size
+        if id == 2 || id == 7:
+            if (id == 2 && (imports_seen || exports_seen)) || (id == 7 && exports_seen):
+                return .Err(.Host("repeated or misplaced Wasm external section"))
+            let mut section = Cursor { bytes: bytes.slice(cursor.at, end), at: 0 }
+            count := section.external_unsigned(32)?
+            for _ in 0..count:
+                name := section.external_text()?
+                if id == 2:
+                    field := section.external_text()?
+                    section.external_import()?
+                    imported.push("$name.$field")
+                else:
+                    if export_seen.contains_key(name):
+                        return .Err(.Host("duplicate Wasm export name"))
+                    export_seen[name] = true
+                    if section.byte()? > 4:
+                        return .Err(.Host("invalid Wasm export kind"))
+                    _ := section.external_unsigned(32)?
+                    exported.push(name)
+            if section.at != section.bytes.len():
+                return .Err(.Host("trailing bytes in Wasm external section"))
+            if id == 2: imports_seen = true else: exports_seen = true
+        cursor.at = end
+    .Ok([imported..., exported...])
 
 pub fn report(file: string, bytes: List[u8]) -> Result[Report, ToolError]:
     if bytes.len() < 8 || bytes.slice(0, 4) != [0, 97, 115, 109]:
@@ -561,3 +680,25 @@ tests:
             segment := item(output, "dataSegments").at(0).expect("segment")
             assert_equal(item(segment, "bytes").as_u64(), .Some(1))
             assert_equal(item(segment, "preview").as_text(), .Some("A"))
+
+    it("external metadata checks names independently of bodies"):
+        imports := [1u8, 1, 109, 1, 102, 0, 0]
+        exports := [1u8, 1, 120, 0, 0]
+        assert_equal(external_names(module([section(2, imports), section(7, exports)])).expect("names"), ["m.f", "x"])
+        assert(external_names(module([section(7, [1u8, 1, 255, 0, 0])])).is_err())
+        assert(external_names(module([section(7, [1u8, 0, 5, 0])])).is_err())
+        assert_equal(external_names(module([section(10, [255u8])])).expect("bodies are not inspected"), [])
+
+    it("external metadata visits function table memory global and tag names"):
+        let mut imports = [5u8]
+        let mut exports = [5u8]
+        descriptors := [("f", [0u8, 0]), ("t", [1u8, 0x70, 0, 0]), ("memory", [2u8, 3, 1, 2]), ("g", [3u8, 0x7f, 0]), ("tag", [4u8, 0, 0])]
+        let index: u8 = 0
+        for (name, descriptor) in descriptors:
+            imports.extend(text("m"))
+            imports.extend(text(name))
+            imports.extend(descriptor)
+            exports.extend(text(name))
+            exports.extend([index, 0])
+            index += 1
+        assert_equal(external_names(module([section(1, [1u8, 0x60, 0, 0]), section(2, imports), section(7, exports)])).expect("all kinds"), ["m.f", "m.t", "m.memory", "m.g", "m.tag", "f", "t", "memory", "g", "tag"])

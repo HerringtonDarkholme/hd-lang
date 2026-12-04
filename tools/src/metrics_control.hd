@@ -5,6 +5,8 @@ use pkg.metrics_process.{HdCommand, parse_command, invoke}
 use pkg.metrics_errors
 use pkg.metrics_conformance
 use pkg.metrics_answer_size
+use pkg.metrics_dead_code
+use pkg.metrics_artifact.Builder
 use pkg.metrics_machine.machine
 use pkg.metrics_worker.Worker
 use std.encoding.Serialize
@@ -39,7 +41,10 @@ fn native!(
     cache: Path,
     keep: bool,
     suite: bool,
-) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+    builder: &Builder,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console + Sys:
+    if definition.task == .Some("metrics-dead-code"):
+        return .Ok(metrics_dead_code.run!(root, hd, builder))
     if definition.task == .Some("metrics-answer-size"):
         return metrics_answer_size.run!(root, hd, cache, keep)
     if definition.task == .Some("metrics-conformance"):
@@ -110,13 +115,14 @@ pub fn run!(
     requested := options.hd.unwrap_or(env("HD_METRICS_COMMAND").unwrap_or("target/release/hd"))
     hd := parse_command!(requested, root)?
     println("hd under test: ${hd.display}")
+    using! builder = Builder::new(cache.path, options.keep_temp)
     using! worker = &mut Worker::new()
     let mut results: List[Target] = []
     for definition in selected:
         started := monotonic()
         eprintln("running ${definition.name} (pillar ${definition.pillar})")
         found := if definition.task.is_some():
-            native!(&definition, root, &hd, cache.path, options.keep_temp, options.suite)
+            native!(&definition, root, &hd, cache.path, options.keep_temp, options.suite, &builder)
         else:
             legacy!(&definition, root, &hd, cache.path, &options, worker)
         current := match found:

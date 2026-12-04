@@ -336,3 +336,8 @@ optional suite mode keeps the existing two Cargo tiers and their deadlines.
 The `answer-size` goal metric runs directly in the HD metrics controller.
 Its shared capture helper retains partial stdout/stderr at a deadline; its JSON
 byte counter preserves the previous JavaScript number layout.
+
+The `dead-code` metric uses the native artifact builder, sharing one release-flag
+probe per compiler command and cleaning its build directories at controller exit.
+It checks encoded import/export names without validating instruction bodies.
+Artifact ties use deterministic byte order, as approved on #2514.

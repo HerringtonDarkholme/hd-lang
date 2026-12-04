@@ -25,6 +25,7 @@ pub fn files!(
     root: Path,
     excluded: List[string] = [],
     follow_symlinks: bool = false,
+    regular_only: bool = true,
 ) -> Result[List[Path], ToolError] $ FsRead:
     let mut todo = [root]
     let mut found: List[Path] = []
@@ -44,7 +45,7 @@ pub fn files!(
                 relative := string(entry.path.strip_prefix(root).unwrap_or(entry.path))
                 if !excluded.contains(&relative):
                     todo.push(entry.path)
-            else if entry.kind == .File:
+            else if entry.kind == .File || !regular_only:
                 found.push(entry.path)
     .Ok(found)
 

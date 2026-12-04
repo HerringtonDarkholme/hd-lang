@@ -1,0 +1,111 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_artifact.{Builder, Program, how_note}
+use pkg.metrics_files.Catalog
+use pkg.metrics_generate.{generate_package, reach_every_module}
+use pkg.metrics_programs.{load_programs, program_files}
+use pkg.metrics_model.Target
+use pkg.metrics_json.number_text
+use pkg.metrics_process.HdCommand
+use pkg.numbers.number_label
+use pkg.spec_rules.pattern
+use pkg.wasm_size.external_names
+use std.fs.{FsRead, FsWrite, list_dir, read_bytes}
+use std.path.Path
+use std.process.Process
+use std.host.Sys
+use std.time.Clock
+use std.console.eprintln
+
+fn byte_value(value: f64) -> string:
+    if !value.is_finite():
+        return number_label(value)
+    floor := value.floor()
+    rounded := if value - floor < 0.5: floor else: floor + 1.0
+    number_text(rounded) + " B"
+
+fn failed(label: string, goal: string, error: ToolError) -> Target:
+    Target { metric: "dead-code", name: label, value: "-", target: goal, status: "fail", note: .Some("$error") }
+
+pub fn std_modules!(root: Path) -> Result[List[string], ToolError] $ FsRead:
+    common := ["cli", "cmp", "error", "format", "hash", "host", "iter", "num", "ops", "option", "path", "result", "text"]
+    let mut names = ["std"]
+    for entry in list_dir!(root.join("spec/std")).map_err(fn(error): ToolError.Host("$error"))?:
+        file := entry.name
+        if file.ends_with(".md") && file != "README.md":
+            name := file.slice(0, file.len() - 3)
+            if !common.contains(&name):
+                names.push(name)
+    .Ok(names)
+
+pub fn std_names(names: List[string], modules: List[string]) -> Result[List[string], ToolError]:
+    boundary := pattern("([a-z])([A-Z])")?
+    separator := pattern("[^a-z]+")?
+    let mut known: Map[string, bool] = {}
+    for name in modules:
+        known[name] = true
+    let mut found: List[string] = []
+    for name in names:
+        words := boundary.replace_all(name, "\$1 \$2").lower()
+        for word in separator.split(words):
+            if !word.is_empty() && known.contains_key(word):
+                found.push(name)
+                break
+    .Ok(found)
+
+fn size_growth!(root: Path, hd: &HdCommand, builder: &Builder) -> Result[Target, ToolError] $ FsRead + FsWrite + Process + Clock + Sys:
+    let mut catalog = Catalog::new(root)?
+    let mut sizes: List[(Program, usize)] = []
+    for (label, lines) in [("small", 1000), ("10k", 10000)]:
+        let mut package = generate_package!(&mut catalog, "dead-code", lines, "bench")?
+        package.files["src/main.hd"] = reach_every_module!(&mut catalog, &package)?
+        program := builder.build!(hd, package.files, "dead-$label", seconds=300)?
+        sizes.push((program, package.lines))
+    small := sizes[0]
+    large := sizes[1]
+    if small._0.bytes.is_none() || large._0.bytes.is_none():
+        return .Err(.Host("the build wrote no file to measure (${how_note(&large._0)})"))
+    small_bytes := f64(small._0.bytes.expect("small bytes"))
+    large_bytes := f64(large._0.bytes.expect("large bytes"))
+    per_thousand := (large_bytes - small_bytes) / f64(large._1 - small._1) * 1000.0
+    value := byte_value(per_thousand)
+    .Ok(Target { metric: "dead-code", name: "Wasm bytes per 1,000 lines", value, target: "≤ 10240 B", status: if per_thousand.is_finite() && per_thousand <= 10240.0: "pass" else: "fail", note: .Some("${number_text(small_bytes)} B at ${small._1} lines, ${number_text(large_bytes)} B at ${large._1} lines; ${how_note(&large._0)}") })
+
+fn unused_std!(root: Path, hd: &HdCommand, builder: &Builder) -> Result[Target, ToolError] $ FsRead + FsWrite + Process + Clock + Sys:
+    let mut catalog = Catalog::new(root)?
+    programs := load_programs!(root)?
+    let mut built: List[Program] = []
+    for name in ["dead-code/std-free", "dead-code/unused-uses"]:
+        files := program_files!(&mut catalog, programs.programs[name])?
+        built.push(builder.build!(hd, files, name.replace("/", "-"))?)
+    bare := built[0]
+    with_uses := built[1]
+    if bare.bytes.is_none() || with_uses.bytes.is_none():
+        return .Err(.Host("the build wrote no file to measure (${how_note(&bare)})"))
+    bare_bytes := bare.bytes.expect("bare bytes")
+    used_bytes := with_uses.bytes.expect("used bytes")
+    let mut problems: List[string] = []
+    if used_bytes != bare_bytes:
+        problems.push("unused uses add ${number_text(f64(used_bytes) - f64(bare_bytes))} B ($bare_bytes B without them)")
+    let checked = "sizes only (no .wasm file)"
+    if bare.how == "wasm" && bare.artifact.is_some():
+        bytes := read_bytes!(bare.artifact.expect("artifact")).map_err(fn(error): ToolError.Host("$error"))?
+        named := std_names(external_names(bytes)?, std_modules!(root)?)?
+        if !named.is_empty():
+            problems.push("std names in the module: ${named.slice(0, if named.len() < 5: named.len() else: 5).join(", ")}")
+        checked = "sizes, and import and export names"
+    note := (if problems.is_empty(): "$bare_bytes B either way; " else: problems.join("; ") + "; ") + "checked $checked"
+    .Ok(Target { metric: "dead-code", name: "no unused std in the program", value: if problems.is_empty(): "none" else: "${problems.len()} found", target: "none", status: if problems.is_empty(): "pass" else: "fail", note: .Some(note) })
+
+pub fn run!(root: Path, hd: &HdCommand, builder: &Builder) -> List[Target] $ FsRead + FsWrite + Process + Clock + Sys + Console:
+    eprintln("  dead-code: builds of the 1k and 10k packages, and a std-free program")
+    [size_growth!(root, hd, builder).unwrap_or_else(fn(error): failed("Wasm bytes per 1,000 lines", "≤ 10240 B", error)), unused_std!(root, hd, builder).unwrap_or_else(fn(error): failed("no unused std in the program", "none", error))]
+
+tests:
+    it("std name matching splits ASCII case boundaries and retains input order"):
+        assert_equal(std_names(["host_string_new", "std.Foo", "x.CollectionsThing", "format", "stdJson"], ["std", "collections", "json"]).expect("names"), ["std.Foo", "x.CollectionsThing", "stdJson"])
+
+    it("byte labels preserve JS ties toward positive infinity"):
+        assert_equal(byte_value(0.49999999999999994), "0 B")
+        assert_equal(byte_value(-1.5), "-1 B")
+        assert_equal(byte_value(1.5), "2 B")
+        assert_equal(byte_value(0.0 / 0.0), "NaN")

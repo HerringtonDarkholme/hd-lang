@@ -90,7 +90,6 @@ import {
 import { newErrors } from "./scripts/fixit-safety.ts";
 import { under } from "./scripts/io-per-check.ts";
 import { growthBound, growthFrom, parseSamples, replInput } from "./scripts/long-session.ts";
-import { stdModules, stdNamesIn } from "./scripts/dead-code.ts";
 import { applyEdit, difference, newEditState, outcome } from "./scripts/incremental-soundness.ts";
 import { flatGrowth } from "./scripts/long-run-memory.ts";
 import { nodeBody } from "./scripts/runtime.ts";
@@ -634,18 +633,6 @@ describe("pillar 3 helpers", () => {
       assert.ok(main.includes(`use pkg.${module.name}.`), module.name);
       assert.ok(main.includes(`shape${k}(`), module.name);
     }
-  });
-
-  it("finds std module names among Wasm names, but not runtime helpers", () => {
-    const modules = stdModules(join(import.meta.dirname, "..", ".."));
-    assert.ok(modules.includes("json") && modules.includes("std") && !modules.includes("host"));
-    assert.deepEqual(
-      stdNamesIn(
-        ["hd.host_string_new", "hd.panic", "hd.json_encode", "stdConsoleWrite", "main"],
-        modules,
-      ),
-      ["hd.json_encode", "stdConsoleWrite"],
-    );
   });
 
   it("measures flat memory from the samples after warm-up", () => {
