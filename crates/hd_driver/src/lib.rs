@@ -4472,14 +4472,25 @@ impl Run<'_> {
     /// Provider closure is computed once; each check adds O(L) prerequisite
     /// edges for the L provider units, independent of program size. Other
     /// work is O(units + unit edges), plus kept REPL closure walks.
+    ///
+    /// Every task is added held, ranked by its critical path
+    /// ([`Spawn::rank`], [`Self::task_cost`]), then released, so a long
+    /// chain such as `std.http`'s check starts before short tasks that
+    /// became ready earlier (#2631).
     #[inline(never)]
     fn unit_graph(&self, sp: &dyn Spawn) {
         let g = &self.graph;
+        let held = std::cell::RefCell::new(Vec::new());
+        let add = |kind: TaskKind, deps: &[TaskId]| {
+            let t = sp.add_held(kind, deps);
+            held.borrow_mut().push(t);
+            t
+        };
         self.report_lock().ok(Stage::UnitGraph);
         // `hd check FILE` checks only what FILE reaches (`Run::check_scope`).
         let _ = self.check_scope.set(self.check_scope());
         let checked = self.check_scope.get().and_then(Option::as_ref);
-        let pr = sp.add_held(TaskKind::PackageResult, &[]);
+        let pr = add(TaskKind::PackageResult, &[]);
         // The earlier REPL inputs are the session's, read here: they get
         // no task, so a build's tasks do not grow with the session.
         let kept = self.kept.get_or_init(|| {
@@ -4513,7 +4524,7 @@ impl Run<'_> {
                     && !self
                         .rows
                         .parsed(&self.table, m, self.skim_of(m).file.source_hash);
-                ((self.analyze() && !std) || read).then(|| sp.add(TaskKind::Parse(u32_of(m)), &[]))
+                ((self.analyze() && !std) || read).then(|| add(TaskKind::Parse(u32_of(m)), &[]))
             })
             .collect();
         let mut iface_task: Vec<Option<TaskId>> = vec![None; nf];
@@ -4540,14 +4551,14 @@ impl Run<'_> {
             let mut deps = tasks_of(&g.uses[f.idx()], &iface_task);
             let modules = &self.table.units[f.idx()].modules;
             deps.extend(modules.iter().filter_map(|m| parse_task[m.idx()]));
-            let t = sp.add(TaskKind::UnitIface(f.raw()), &deps);
+            let t = add(TaskKind::UnitIface(f.raw()), &deps);
             iface_task[f.idx()] = Some(t);
         }
         let language_deps = tasks_of(self.language_units(), &iface_task);
         for &f in g.order.iter().filter(|f| built[f.idx()]) {
             let mut deps = language_deps.clone();
             deps.extend(iface_task[f.idx()]);
-            let hc = sp.add(TaskKind::HeaderCheck(f.raw()), &deps);
+            let hc = add(TaskKind::HeaderCheck(f.raw()), &deps);
             sp.edge(hc, pr);
         }
         // A program's collection crosses packages (`crates/hd_mono/DESIGN.md` §13.2): the
@@ -4646,14 +4657,7 @@ impl Run<'_> {
             deps.extend_from_slice(&language_deps);
             deps.sort_stable_by_key(|t| t.0);
             deps.dedup();
-            // A REPL input's task is held until its edges from the
-            // earlier inputs' are in.
-            let kind = TaskKind::ModulePrep(u32_of(m));
-            let prep = if self.repl_number(m).is_some() {
-                sp.add_held(kind, &deps)
-            } else {
-                sp.add(kind, &deps)
-            };
+            let prep = add(TaskKind::ModulePrep(u32_of(m)), &deps);
             sp.edge(prep, pr);
             prep_task[m] = Some(prep);
         }
@@ -4681,12 +4685,34 @@ impl Run<'_> {
                 }
             }
         }
-        for &(_, m) in &self.repl_inputs().sorted {
-            if let Some(prep) = prep_task[m] {
-                sp.release(prep);
-            }
+        let held = held.into_inner();
+        sp.rank(&held, &|kind| self.task_cost(kind));
+        for t in held {
+            sp.release(t);
         }
-        sp.release(pr);
+    }
+
+    /// A task's estimated work for [`Spawn::rank`], in units of 16 bytes
+    /// of the source it reads, plus one. Per byte, measured over std on a
+    /// cold build: a module's check costs about ten times its parse, and a
+    /// unit's interface about twice and its header check about once the
+    /// parse of its modules. Cost: one sum over a unit's modules.
+    fn task_cost(&self, kind: TaskKind) -> u32 {
+        let bytes = |m: usize| u64::from(self.skim_of(m).file.len);
+        let unit = |f: u32| {
+            let modules = &self.table.units[f as usize].modules;
+            modules.iter().map(|m| bytes(m.idx())).sum::<u64>()
+        };
+        let work = match kind {
+            TaskKind::Parse(m) => bytes(m as usize),
+            TaskKind::UnitIface(f) => 2 * unit(f),
+            TaskKind::HeaderCheck(f) => unit(f),
+            TaskKind::ModulePrep(m) => 10 * bytes(m as usize),
+            _ => 0,
+        };
+        u32::try_from(work / 16)
+            .unwrap_or(u32::MAX)
+            .saturating_add(1)
     }
 
     /// Shared reach of a unit, without a materialized closure vector.

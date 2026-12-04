@@ -92,20 +92,24 @@ impl Spawn for Shared {
     fn add_held(&self, kind: TaskKind, deps: &[TaskId]) -> TaskId {
         self.after(|g| g.add_held(kind, deps, 0))
     }
+    fn rank(&self, held: &[TaskId], cost: &dyn Fn(TaskKind) -> u32) {
+        lock(&self.run).graph.rank(held, cost);
+    }
     fn release(&self, id: TaskId) {
         self.after(|g| g.release(id));
     }
 }
 
-/// A graph thread: runs ready tasks, in readiness order, until none is
-/// ready or running, or a task panicked. Cost per task: one pop and one
-/// completion under the lock, and one wakeup of each idle graph thread
-/// per change that may ready a task.
+/// A graph thread: runs ready tasks, the highest priority first (a task's
+/// critical path, [`TaskGraph::rank`]), until none is ready or running,
+/// or a task panicked. Cost per task: one O(log n) pop and one completion
+/// under the lock, and one wakeup of each idle graph thread per change
+/// that may ready a task.
 fn graph_thread(shared: &Shared, maps: &Arc<rayon::ThreadPool>, exec: &Exec<'_>) {
     MAPS.set(Some(Arc::clone(maps)));
     let mut run = lock(&shared.run);
     while run.failed.is_none() {
-        let Some(id) = run.graph.pop(SerialOrder::Fifo) else {
+        let Some(id) = run.graph.pop(SerialOrder::Priority) else {
             if run.running == 0 {
                 break;
             }
