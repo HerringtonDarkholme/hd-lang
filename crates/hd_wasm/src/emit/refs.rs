@@ -13,10 +13,11 @@
 //! [`Em::place_start`] starts it, then read, written or addressed.
 
 use crate::op::Op as I;
-use hd_base::{DefId, StageResult};
+use hd_base::{DefId, HashMap, StageResult};
 use hd_tir::ir::{NONE, Place, PlaceRoot, Proj, Ref, Tag};
 use hd_types::AdtId;
 use hd_types::{Ty, TyData};
+use std::collections::hash_map;
 
 use super::Em;
 use super::excl::fields;
@@ -354,28 +355,47 @@ impl Em<'_, '_, '_> {
             return Ok(false);
         };
         let pos = self.topo.pos[i as usize];
-        // The fields taken: one level below the value, of one variant.
+        // The fields taken: one level below the value, of one variant. The
+        // parts moved or dropped before this drop come from the block's
+        // index, built by one pass over its members the first time.
+        let index = match self.taken.entry(blk) {
+            hash_map::Entry::Occupied(e) => e.into_mut(),
+            hash_map::Entry::Vacant(e) => {
+                let b = self.b;
+                let mut by_value: HashMap<u32, Vec<super::TakenPart>> = HashMap::default();
+                let members = b.record(b.data[blk as usize][0]);
+                crate::work::drop_parts(members.len());
+                for (at, &m) in members.iter().enumerate() {
+                    let mi = m as usize;
+                    let part = match b.tags[mi] {
+                        Tag::Read => b.data[mi][1] == hd_tir::ir::ReadMode::Move as u32,
+                        Tag::Drop => true,
+                        _ => false,
+                    };
+                    if !part {
+                        continue;
+                    }
+                    if let Some(p) = b.decode_place(b.data[mi][0])
+                        && let PlaceRoot::Value(v) = p.root
+                        && !p.proj.is_empty()
+                    {
+                        by_value
+                            .entry(v.0)
+                            .or_default()
+                            .push((u32::try_from(at).unwrap_or(u32::MAX), p.proj));
+                    }
+                }
+                e.insert(by_value)
+            }
+        };
         let mut variant = None;
         let mut taken = Vec::new();
-        let members = self.rec(self.b.data[blk as usize][0]);
-        for &m in &members[..pos as usize] {
-            let mi = m as usize;
-            let mode = self.b.data[mi][1];
-            let part = match self.b.tags[mi] {
-                Tag::Read if mode == hd_tir::ir::ReadMode::Move as u32 => true,
-                Tag::Drop => true,
-                _ => false,
-            };
-            if !part {
-                continue;
-            }
-            let Some(p) = self.b.decode_place(self.b.data[mi][0]) else {
-                continue;
-            };
-            if p.root != PlaceRoot::Value(hd_tir::ir::Ref(r)) || p.proj.is_empty() {
-                continue;
-            }
-            let (v, f) = match p.proj.as_slice() {
+        let earlier = index.get(&r).map_or(&[][..], |parts| {
+            &parts[..parts.partition_point(|(at, _)| *at < pos)]
+        });
+        crate::work::drop_parts(earlier.len());
+        for (_, proj) in earlier {
+            let (v, f) = match proj.as_slice() {
                 [Proj::Variant(v), Proj::Field(f)] => (Some(*v), *f),
                 [Proj::Field(f)] => (None, *f),
                 _ => return Ok(false),

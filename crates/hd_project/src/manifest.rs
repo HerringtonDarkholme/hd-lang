@@ -302,7 +302,7 @@ pub struct Problem {
 /// The 1-based line of each table and key of a manifest, by its dotted
 /// path; an entry of an array of tables has its index as a segment, as
 /// `executable.0.module`.
-fn key_lines(text: &str) -> BTreeMap<String, u32> {
+fn key_lines(text: &str, doc: &toml::de::DeTable<'_>) -> BTreeMap<String, u32> {
     fn walk(
         prefix: &str,
         t: &toml::de::DeTable<'_>,
@@ -332,14 +332,22 @@ fn key_lines(text: &str) -> BTreeMap<String, u32> {
             }
         }
     }
+    // The start offset of each line, built in one pass; a key's line is
+    // then a binary search (the line table of rustc's `SourceFile`), not
+    // a count of the newlines before it.
+    let mut starts = vec![0usize];
+    starts.extend(
+        text.bytes()
+            .enumerate()
+            .filter_map(|(i, b)| (b == b'\n').then_some(i + 1)),
+    );
+    crate::work::line_table(text.len());
     let line = |at: usize| {
-        let before = text.get(..at).unwrap_or(text);
-        u32::try_from(before.bytes().filter(|&b| b == b'\n').count() + 1).unwrap_or(u32::MAX)
+        crate::work::line_lookup();
+        u32::try_from(starts.partition_point(|&s| s <= at)).unwrap_or(u32::MAX)
     };
     let mut out = BTreeMap::new();
-    if let Ok(doc) = toml::de::DeTable::parse(text) {
-        walk("", doc.get_ref(), &line, &mut out);
-    }
+    walk("", doc, &line, &mut out);
     out
 }
 
@@ -425,7 +433,9 @@ impl std::error::Error for ManifestError {}
 /// lists is read, and every other one is recorded as unknown
 /// (`cli.manifest.unknown-key.error`).
 pub fn parse_manifest(text: &str) -> Result<Manifest, ManifestError> {
-    let table: toml::Table = text.parse().map_err(|e: toml::de::Error| {
+    // One parse: the spans give each key's line, and the same tree is
+    // read as the value table.
+    let doc = toml::de::DeTable::parse(text).map_err(|e| {
         let before = e.span().and_then(|r| text.get(..r.start));
         ManifestError {
             message: e.message().to_owned(),
@@ -439,7 +449,12 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, ManifestError> {
             }),
         }
     })?;
-    let lines = key_lines(text);
+    let lines = key_lines(text, doc.get_ref());
+    let table = <toml::Table as serde::Deserialize>::deserialize(toml::de::Deserializer::from(doc))
+        .map_err(|e| ManifestError {
+            message: e.message().to_owned(),
+            at: None,
+        })?;
     let at = |path: &str| lines.get(path).copied().unwrap_or(1);
     let mut m = Manifest::default();
     let mut unknowns: Vec<(String, u32)> = Vec::new();

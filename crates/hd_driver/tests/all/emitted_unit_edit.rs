@@ -7,8 +7,10 @@
 //! too.
 
 use std::fmt::Write as _;
+use std::sync::Arc;
 
-use hd_cache::MemoryStore;
+use hd_base::Hash128;
+use hd_cache::{CacheStore, EntryKind, MemoryStore};
 use hd_driver::{Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
 
@@ -40,7 +42,7 @@ fn program(n: usize, note: &str, bump: &str) -> Vec<(String, String)> {
     ]
 }
 
-fn build(store: &MemoryStore, files: &[(String, String)]) -> Output {
+fn build(store: &dyn CacheStore, files: &[(String, String)]) -> Output {
     let mut src = MemorySources::default();
     for (path, text) in files {
         src.insert(path, text);
@@ -152,6 +154,47 @@ fn a_unit_naming_a_static_closure_object_is_reused() {
         warm.wasm,
         build(&MemoryStore::default(), &main_file(&edited)).wasm
     );
+}
+
+/// A local function takes its closure argument as a function input; how
+/// is the run's answer for the closure's type, which the ownership passes
+/// see as its signature's function value and a link as its tuple of
+/// captures (#2641). Each build makes that answer in the passes' view,
+/// whichever asks first: a warm build loads the owned bodies from the
+/// store, so its link asks first, and its re-emission of every reused
+/// unit (`UnitStore::verify`) makes the cold build's bytes.
+#[test]
+fn a_local_functions_closure_input_is_passed_alike_cold_and_warm() {
+    /// `store` without its linked modules: a build links again.
+    struct Unlinked<'a>(&'a MemoryStore);
+    impl CacheStore for Unlinked<'_> {
+        fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
+            (kind != EntryKind::Link)
+                .then(|| self.0.get(kind, key))
+                .flatten()
+        }
+        fn put(&self, kind: EntryKind, key: &Hash128, bytes: &[u8]) {
+            if kind != EntryKind::Link {
+                self.0.put(kind, key, bytes);
+            }
+        }
+        fn touch(&self, kind: EntryKind, key: &Hash128) {
+            self.0.touch(kind, key);
+        }
+    }
+    let source = main_file(include_str!(
+        "programs/emitted_unit_edit/local_closure_input.hd"
+    ));
+    let store = MemoryStore::default();
+    let cold = build(&Unlinked(&store), &source);
+    assert!(own_emitted(&cold).contains(&"own/main/main"));
+    let warm = build(&Unlinked(&store), &source);
+    assert_eq!(own_emitted(&warm), Vec::<&str>::new());
+    assert_eq!(
+        warm.counters.units_reused,
+        cold.counters.units_emitted.len()
+    );
+    assert_eq!(warm.wasm, cold.wasm);
 }
 
 /// The one file of `source`, as `main.hd`.

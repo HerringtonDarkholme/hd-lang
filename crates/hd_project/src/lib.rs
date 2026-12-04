@@ -11,6 +11,7 @@ pub mod edit;
 pub mod file_skim;
 mod manifest;
 pub mod std_bundle;
+pub mod work;
 
 use hd_base::SliceSort as _;
 use std::collections::BTreeMap;
