@@ -1,0 +1,8 @@
+# test: a local function's parameter bound naming an undeclared lifetime is unknown-lifetime
+# Spec 04 Lifetime Parameters: types.lifetime.unknown, as for a module-level function.
+trait Show:
+    fn show(&self) -> string
+
+pub fn main() -> void:
+    fn pick[T < Show & 'a](x: T) -> T: # diagnostic: unknown-lifetime
+        x

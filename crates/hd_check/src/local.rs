@@ -294,6 +294,7 @@ impl Ck<'_, '_> {
         let mut nodes = Vec::new();
         let mut generics = Vec::new();
         let mut declared_names = hd_base::HashMap::default();
+        let mut past_limit = false;
         for g in gl.iter().flat_map(|gl| gl.children()).filter(|c| {
             matches!(
                 c.kind(),
@@ -304,6 +305,23 @@ impl Ck<'_, '_> {
                 continue;
             };
             let sym = src.symbol(gt, self.cx.names.syms);
+            // `types.limit.generic-params.error`, on the first one past it.
+            // A parameter past the limit is no parameter, costs no further
+            // check, and its name binds poison (the item path's rule).
+            if usize::from(self.next_gen) >= hd_base::limits::GENERIC_PARAMS as usize {
+                if !past_limit {
+                    past_limit = true;
+                    let msg = format!(
+                        "`{}` is generic parameter {} in scope here, past the limit of {} besides lifetimes",
+                        src.text(gt),
+                        usize::from(self.next_gen) + 1,
+                        hd_base::limits::GENERIC_PARAMS,
+                    );
+                    self.err(Code::TooManyGenericParameters, g, &msg);
+                }
+                self.gens.push((sym, Ty::POISON));
+                continue;
+            }
             self.check_prelude_shadow(sym, g);
             // `names.type-param.no-redeclare`: an earlier one of the list.
             let is_const = g.kind() == SyntaxKind::ConstParameter;
@@ -464,15 +482,51 @@ impl Ck<'_, '_> {
                             continue;
                         }
                         if matches!(pool.get(t), TyData::TraitValue { .. }) {
+                            // `annot.structure.named-positions`.
+                            if pool.trait_value(t).map(|(d, _)| d)
+                                == Some(self.cx.names.known.structure)
+                            {
+                                let msg = "`Structure` may be named only inside a template";
+                                self.err(Code::StructureOutsideTemplate, b, msg);
+                            }
                             self.add_bound(p, t);
                             bs.push(t);
                         }
                     }
-                    // `T < 'static` (ref.generic.static).
-                    if bl.direct_tokens().any(|t| self.cx.src.text(t) == "'static") {
-                        let t = pool.bare_trait(self.cx.names.known.static_bound);
-                        self.add_bound(p, t);
-                        bs.push(t);
+                    // `trait.binding.once.error`: two bounds fix one
+                    // associated type.
+                    let view = hd_resolve::assoc::LookupView {
+                        lookup: self.cx.lookup,
+                        names: &self.cx.names,
+                    };
+                    let clashes = hd_resolve::assoc::bound_clashes(pool, &view, p, &bs);
+                    for c in clashes {
+                        let msg = hd_resolve::assoc::clash_message(&self.cx.names, &c);
+                        self.err(Code::DuplicateAssociatedBinding, bl, &msg);
+                    }
+                    // `T < 'static` (ref.generic.static). A local function
+                    // declares no lifetime (reported above), so any other
+                    // lifetime is unknown (`types.lifetime.unknown`).
+                    for l in bl.direct_tokens() {
+                        if toks.kind(l) != TokenKind::Lifetime {
+                            continue;
+                        }
+                        let text = src.text(l);
+                        if text == "'static" {
+                            let t = pool.bare_trait(self.cx.names.known.static_bound);
+                            self.add_bound(p, t);
+                            bs.push(t);
+                        } else if !gl.iter().flat_map(|gl| gl.children()).any(|d| {
+                            d.kind() == SyntaxKind::LifetimeParameter
+                                && src.text(d.first_token()) == text
+                        }) {
+                            let msg = format!(
+                                "no lifetime named `{text}` here: declare it in the generic list, as in `['{}]`",
+                                &text[1..]
+                            );
+                            self.diags
+                                .error(Code::UnknownLifetime, src.token_span(l), &msg);
+                        }
                     }
                 }
                 // The default `Copy` bound (`ref.copy.generic.default`).

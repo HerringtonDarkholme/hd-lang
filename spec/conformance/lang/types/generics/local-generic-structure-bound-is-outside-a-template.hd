@@ -1,0 +1,7 @@
+# test: a local function's parameter bound naming Structure is outside a template
+# Spec 14 Structure: annot.structure.named-positions, as for a module-level function.
+use std.meta.Structure
+
+pub fn main() -> void:
+    fn fields[X < Structure]() -> void: # diagnostic: structure-outside-template
+        pass

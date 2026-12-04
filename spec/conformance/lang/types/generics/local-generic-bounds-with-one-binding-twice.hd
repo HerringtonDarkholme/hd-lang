@@ -1,0 +1,12 @@
+# test: a local function's two bounds that bind one associated type are a duplicate binding
+# Spec 09 Binding Names: trait.binding.once.error, as for a module-level function.
+trait Feed:
+    type Item
+    fn next(&mut self) -> Self::Item?
+
+trait NamedFeed < Feed:
+    fn name(self) -> string
+
+pub fn main() -> void:
+    fn drain[T, F < Feed[Item = T] & NamedFeed[Item = T]](feed: &mut F) -> T?: # diagnostic: duplicate-associated-binding
+        feed.next()
