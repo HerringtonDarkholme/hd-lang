@@ -940,6 +940,7 @@ dependencies = [
  "hd_diag",
  "hd_syntax",
  "toml",
+ "toml_writer",
  "unicode-ident",
 ]
 
