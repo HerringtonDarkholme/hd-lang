@@ -46,6 +46,11 @@ code, the author checks each of these and says so in the report:
   `CoalesceLocals` for wasm locals, regalloc2 for live ranges, Cranelift
   for code generation, rustc's query system for incremental work. The
   commit's design paragraph names the one followed and where hd differs.
+- **Breaking changes are logged.** A commit that can break existing hd
+  code, an `hd.toml`, a command line or program output adds its entry to
+  [BREAKING.md](BREAKING.md) under `Unreleased` in the same commit (owner,
+  2026-12-04). A commit that retires a spec rule without breaking
+  anything says `Breaking: none (<reason>)`. Rust crate APIs do not count.
 
 ## Design Cost Order
 

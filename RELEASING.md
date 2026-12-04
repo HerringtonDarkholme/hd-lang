@@ -23,6 +23,11 @@ CHANGELOG.md with commit subjects since the last tag, grouped by their
 retired rule IDs in the spec tool's inventories, including older spec
 layouts. Ungrouped commits remain under Other changes.
 
+Before running it, rename `## Unreleased` in [BREAKING.md](BREAKING.md)
+to `## vX.Y.Z — DATE`, add an empty `## Unreleased` above it, and commit.
+BREAKING.md is the readable account of what breaks and how to migrate;
+the retired rule IDs in CHANGELOG.md are only the raw list.
+
 It creates the local commit `Release vX.Y.Z` and annotated tag `vX.Y.Z`.
 **It never pushes.** Review the manifest, lockfile and changelog before
 pushing the commit to main through the normal review process. Once it is
