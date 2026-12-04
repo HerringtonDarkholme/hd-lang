@@ -75,6 +75,53 @@ mod owned_cache_tests {
         assert_eq!(stored_bodies_verified(), Some(hits));
         assert!(hits >= owned.len());
     }
+
+    /// `main` calling `wide` functions that each call `wide` others.
+    fn fan_out(wide: usize, seed: i64) -> String {
+        use std::fmt::Write as _;
+        let mut text = String::new();
+        for b in 0..wide {
+            for a in 0..wide {
+                let _ = write!(
+                    text,
+                    "fn a{b}_{a}(x: i64) -> i64:\n    let mut s = x\n    for k in 0..{}:\n        s = s * {} + k\n    return s % 1000003\n\n",
+                    a + 3,
+                    b + 5
+                );
+            }
+            let calls: Vec<String> = (0..wide).map(|a| format!("a{b}_{a}(x)")).collect();
+            let _ = write!(
+                text,
+                "fn b{b}(x: i64) -> i64:\n    return {}\n\n",
+                calls.join(" + ")
+            );
+        }
+        let calls: Vec<String> = (0..wide).map(|b| format!("b{b}({seed})")).collect();
+        text + &format!(
+            "pub fn main() -> void $ Console:\n    println(\"${{{}}}\")\n",
+            calls.join(" + ")
+        )
+    }
+
+    /// After an edit of `main` alone, the callees of each body the walk
+    /// takes from the store were probed when it took it: the probes a walk
+    /// makes one at a time do not grow with the bodies `main` reaches.
+    #[test]
+    fn stored_bodies_callees_are_probed_ahead() {
+        let serial = |wide| {
+            let store = MemoryStore::default();
+            build(&store, &fan_out(wide, 1), BuildProfile::Checked);
+            hd_driver::testing::count_serial_probes();
+            let out = build(&store, &fan_out(wide, 2), BuildProfile::Checked);
+            assert_eq!(
+                out.counters.misses.get("owned"),
+                Some(&1),
+                "only `main` misses"
+            );
+            hd_driver::testing::serial_probes().expect("counted")
+        };
+        assert_eq!(serial(4), serial(8));
+    }
 }
 
 #[test]

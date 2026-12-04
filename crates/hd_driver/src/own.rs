@@ -4531,6 +4531,11 @@ impl Run<'_> {
     /// component's members are owned in path order and marked when it is
     /// recursive. A body the walk leaves unowned is owned again by
     /// `Run::body_of` or `Env::owned_instance`, which report a refusal.
+    ///
+    /// The probes outlive the walk ([`Probes`]): collection asks for each
+    /// body by its own call, and a body taken from the store ends its walk
+    /// at once, so the callees of a stored body are probed when it is
+    /// taken, for the walks collection starts next.
     /// Cost: one store probe per dev node, and one lock per level's
     /// component.
     pub(super) fn owned_bottom_up(&self, p: &ProgramTables, root: Node) {
@@ -4554,14 +4559,14 @@ impl Run<'_> {
         self.with_env(p, |env| {
             let keys = RefCell::new(HashMap::<Node, Hash128>::default());
             let depths = RefCell::new(HashMap::default());
-            // Each node's store probe, made when its caller's callees are
-            // known, on the task's threads ([`Run::probe_owned`]); `seen`
-            // holds the nodes probed or entered, so none is probed twice.
-            let probes = RefCell::new(HashMap::<Node, OwnedProbe>::default());
-            let seen = RefCell::new(hd_base::HashSet::<Node>::default());
             let done = |n: Node| {
-                seen.borrow_mut().insert(n);
-                let probe = probes.borrow_mut().remove(&n);
+                // A nested walk takes no probe: the reads it records are
+                // the ones its own thread makes.
+                let probe = {
+                    let mut probes = lock(&p.probes);
+                    probes.seen.insert(n);
+                    (!nested).then(|| probes.made.remove(&n)).flatten()
+                };
                 if owned(n) || deep(&self.pool, &mut depths.borrow_mut(), n) {
                     return true;
                 }
@@ -4572,6 +4577,8 @@ impl Run<'_> {
                     }
                     (key, stored)
                 } else {
+                    #[cfg(feature = "testing")]
+                    test_hooks::serial_probe();
                     let key = self.owned_key(env, n);
                     (key, key.and_then(|key| self.stored_owned(p, key)))
                 };
@@ -4584,6 +4591,10 @@ impl Run<'_> {
                 };
                 #[cfg(feature = "testing")]
                 test_hooks::verify_stored(self, p, &body);
+                if !nested {
+                    self.decode_callees(p, &body);
+                    self.probe_callees(p, &env.summarized_callees(&body));
+                }
                 if n.1 != TyList::EMPTY {
                     let body = Some(std::sync::Arc::new(body));
                     lock(&self.instances).insert(n, body);
@@ -4613,25 +4624,8 @@ impl Run<'_> {
                 } else {
                     env.borrowed_effect_callees(n)
                 };
-                // The walk enters each callee it has not seen; probe them
-                // all now, at once (a level of rustc's parallel query
-                // prefetch): the probes are the walk's serial cost.
                 if !nested {
-                    let mut seen = seen.borrow_mut();
-                    let fresh: Vec<Node> =
-                        out.iter().copied().filter(|&c| seen.insert(c)).collect();
-                    if fresh.len() >= PROBE_BATCH {
-                        let got = hd_sched::par_map(&fresh, |&c| {
-                            let _work = OwnWork::enter();
-                            self.with_env(p, |env| self.probe_owned(env, c))
-                        });
-                        let mut probes = probes.borrow_mut();
-                        for (c, probe) in fresh.into_iter().zip(got) {
-                            if let Some(probe) = probe {
-                                probes.insert(c, probe);
-                            }
-                        }
-                    }
+                    self.probe_callees(p, &out);
                 }
                 edges.borrow_mut().insert(n, out.clone());
                 out
@@ -4770,6 +4764,35 @@ impl Run<'_> {
         });
     }
 
+    /// Probes the store for each of `callees` that no walk has probed or
+    /// entered, all at once on the task's threads (a level of rustc's
+    /// parallel query prefetch): the probes are the walks' serial cost.
+    /// Fewer than [`PROBE_BATCH`] are left to the walk, one after another.
+    /// cost: one probe per fresh callee, on the task's threads.
+    fn probe_callees(&self, p: &ProgramTables, callees: &[Node]) {
+        let fresh: Vec<Node> = {
+            let seen = &mut lock(&p.probes).seen;
+            callees
+                .iter()
+                .copied()
+                .filter(|&c| seen.insert(c))
+                .collect()
+        };
+        if fresh.len() < PROBE_BATCH {
+            return;
+        }
+        let got = hd_sched::par_map(&fresh, |&c| {
+            let _work = OwnWork::enter();
+            self.with_env(p, |env| self.probe_owned(env, c))
+        });
+        let made = &mut lock(&p.probes).made;
+        for (c, probe) in fresh.into_iter().zip(got) {
+            if let Some(probe) = probe {
+                made.insert(c, probe);
+            }
+        }
+    }
+
     /// Owns component `c` of [`Run::owned_bottom_up`] on this thread: a
     /// recursive one's borrows first ([`Env::component_borrows`]), then the
     /// passes over each member in path order; in dev each owned member is
@@ -4807,6 +4830,16 @@ impl Run<'_> {
         ASSUME.with_borrow_mut(HashMap::clear);
         OWNING.set(outer);
     }
+}
+
+/// A program's dev store probes ([`Run::probe_callees`]): the nodes
+/// probed or walked, so none is probed twice, and the probes no walk has
+/// taken yet. Each probe is a function of its node and the unchanged
+/// bodies, so any later walk may take it.
+#[derive(Default)]
+pub(super) struct Probes {
+    seen: hd_base::HashSet<Node>,
+    made: HashMap<Node, OwnedProbe>,
 }
 
 /// A node's store probe ([`Run::probe_owned`]): its owned key, whether

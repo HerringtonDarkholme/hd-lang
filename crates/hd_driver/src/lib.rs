@@ -891,6 +891,9 @@ struct ProgramTables {
     /// The declarations with a `std.rt.Drop` implementation, found once
     /// on the first layout that asks.
     drop_defs: OnceLock<hd_base::HashSet<DefId>>,
+    /// The dev ownership walks' store probes (`own::Run::owned_bottom_up`):
+    /// each node probed or walked, and the probes no walk has taken yet.
+    probes: Mutex<own::Probes>,
 }
 
 /// The items collected for one program, each decoded on first use: a program reads
@@ -10285,6 +10288,7 @@ impl Run<'_> {
             recursive_instances: Mutex::new(HashMap::default()),
             closure_reprs: Mutex::new(HashMap::default()),
             drop_defs: OnceLock::new(),
+            probes: Mutex::default(),
         });
         self.program.get()
     }

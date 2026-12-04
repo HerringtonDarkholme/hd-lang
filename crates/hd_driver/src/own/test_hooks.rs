@@ -4,6 +4,8 @@
 //!
 //! - `verify_stored`: a body taken from the store passes the owned
 //!   verifier ([`verify_stored_bodies`]).
+//! - `serial_probe`: a walk probed the store for a node no earlier
+//!   prefetch probed ([`count_serial_probes`]).
 //! - `metadata::verify_checked_variants` and `metadata::verify_fresh`:
 //!   equivalent IR variants and corrupted ownership metadata of real
 //!   bodies are accepted and rejected as they should be
@@ -18,6 +20,28 @@ use super::{ProgramTables, Run};
 thread_local! {
     /// While set, how many stored bodies a build verified.
     static VERIFIED: Cell<Option<usize>> = const { Cell::new(None) };
+    /// While set, how many nodes a build's walks probed one at a time.
+    static SERIAL: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+/// Counts a probe a walk made itself (`Run::owned_bottom_up`), while
+/// [`count_serial_probes`] asks.
+pub(crate) fn serial_probe() {
+    if let Some(n) = SERIAL.get() {
+        SERIAL.set(Some(n + 1));
+    }
+}
+
+/// Starts counting the probes this thread's walks make one at a time.
+pub fn count_serial_probes() {
+    SERIAL.set(Some(0));
+}
+
+/// How many probes walks made one at a time since
+/// [`count_serial_probes`]; stops counting.
+#[must_use]
+pub fn serial_probes() -> Option<usize> {
+    SERIAL.take()
 }
 
 /// Verifies a body a build took from the store
