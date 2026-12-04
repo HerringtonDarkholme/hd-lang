@@ -107,7 +107,8 @@
   },
   "fetch-dedup": {
     "pillar": 2,
-    "summary": "a dependency used by 4 worktrees with one shared cache is fetched once"
+    "summary": "a dependency used by 4 worktrees with one shared cache is fetched once",
+    "task": "metrics-fetch-dedup"
   },
   "proptest-perf": {
     "pillar": 3,
