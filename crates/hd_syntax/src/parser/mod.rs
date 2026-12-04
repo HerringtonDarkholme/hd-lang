@@ -334,6 +334,10 @@ pub(crate) struct Parser<'t> {
     /// (`trait.where.subject`).
     declared_generics: Vec<String>,
     enclosing_generics: Vec<String>,
+    /// For the next suite, an `if` header whose `):` closes a later line
+    /// than the keyword's: the `)`'s offset and the header's indentation,
+    /// where a missing suite says that `):` goes (#2750).
+    header_close: Option<(u32, String)>,
 }
 
 impl<'t> Parser<'t> {
@@ -374,6 +378,7 @@ impl<'t> Parser<'t> {
             bound_keywords: Vec::new(),
             declared_generics: Vec::new(),
             enclosing_generics: Vec::new(),
+            header_close: None,
         }
     }
 
@@ -862,6 +867,7 @@ impl<'t> Parser<'t> {
     /// After a suite-introducing `:`: the suite body as a `Block`.
     pub(crate) fn suite(&mut self, closure: bool, inline_ctx: Ctx) -> Done {
         let marker = self.start();
+        let close = self.header_close.take();
         if !self.enter() {
             self.skip_balanced();
             return self.complete(marker, SyntaxKind::Block);
@@ -880,10 +886,9 @@ impl<'t> Parser<'t> {
                 self.suite_inline = false;
             }
             SuiteKind::Missing => {
-                self.error(
-                    Code::SyntaxError,
-                    "expected an indented suite, found a line that is not indented deeper",
-                );
+                let message =
+                    "expected an indented suite, found a line that is not indented deeper";
+                self.missing_suite(message, close);
                 self.suite_inline = false;
             }
         }

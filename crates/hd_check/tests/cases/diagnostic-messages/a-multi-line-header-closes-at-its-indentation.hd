@@ -1,0 +1,9 @@
+# @dump: diagnostics fixed
+# A parenthesized multi-line header whose `):` stands at the body's
+# indentation leaves the suite not indented deeper; the hint says where `):`
+# goes (#2750).
+fn check(a: i32, b: i32) -> i32:
+    if (a > 0 &&
+        b > 0):
+        return 1
+    0

@@ -1,0 +1,12 @@
+# @dump: diagnostics fixed
+# An `if` or `match` header that goes on to the next line without parentheses
+# gets the hint and the fix-it that wrap it, with `):` at the header's
+# indentation (#2750).
+fn check(a: i32, b: i32) -> i32:
+    if a > 0
+        && b > 0:
+        return 1
+    match a
+        + b:
+        0 => 2
+        _ => 3

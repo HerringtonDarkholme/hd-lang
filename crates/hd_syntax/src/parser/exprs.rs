@@ -343,9 +343,11 @@ impl Parser<'_> {
     /// (`grammar.limit.nesting`) and the parser loops rather than recurses.
     fn if_expr(&mut self, ctx: Ctx) -> Done {
         let marker = self.start();
+        let keyword = self.pos();
         self.bump(); // if
         self.expr(ctx.header());
-        if self.expect_token(TokenKind::Colon, "':'") {
+        if self.header_colon(keyword) {
+            self.header_close = self.closed_on_later_line(keyword);
             self.suite(false, Ctx::Inline);
             loop {
                 let elif = self.at_elif();
@@ -387,6 +389,106 @@ impl Parser<'_> {
         self.complete(marker, SyntaxKind::IfExpr)
     }
 
+    /// The `:` that ends the `if` or `match` header starting at token
+    /// `keyword`. A header that goes on past a line ending to a `:` on a
+    /// later, deeper line gets the hint and the fix-it that wrap it in
+    /// parentheses, with `):` on its own line at the header's indentation
+    /// (#2750), as Python's implicit line joining needs brackets too.
+    /// Cost: one pass over the continuation's tokens, on that error only.
+    fn header_colon(&mut self, keyword: usize) -> bool {
+        if self.eat(TokenKind::Colon) {
+            return true;
+        }
+        let at = self.pos();
+        let continued = self.at_layout(Layout::Newline);
+        let Some(colon) = continued.then(|| self.continued_colon(keyword)).flatten() else {
+            return self.expect_token(TokenKind::Colon, "':'");
+        };
+        let indent = self.line_indent(self.toks.start[keyword]).to_owned();
+        let message = format!(
+            "expected ':', found {}; to continue a header on the next line, wrap it in parentheses and put `):` at the header's indentation",
+            self.found(at)
+        );
+        let open = self.toks.start[keyword + 1];
+        let close = format!("\n{indent}):");
+        let (lo, hi) = (self.toks.start[colon], self.toks.end[colon]);
+        self.error_fixed(
+            (Code::SyntaxError, at, &message),
+            "wrap the header in parentheses",
+            &[(open, open, "("), (lo, hi, &close)],
+        );
+        false
+    }
+
+    /// The `:` that ends a header continued past its first line: the first
+    /// `:` outside brackets that ends a line, when every line before it
+    /// is indented deeper than the keyword's.
+    fn continued_colon(&self, keyword: usize) -> Option<usize> {
+        let floor = self.line_indent(self.toks.start[keyword]).len();
+        let mut depth = 0usize;
+        for i in self.pos()..self.toks.len() {
+            let (lo, kind) = (self.toks.start[i], self.toks.kind[i]);
+            let gap = &self.src[self.toks.end[i - 1] as usize..lo as usize];
+            if depth == 0 && gap.contains('\n') && self.line_indent(lo).len() <= floor {
+                return None;
+            }
+            match kind {
+                TokenKind::LParen | TokenKind::LBracket | TokenKind::LBrace => depth += 1,
+                TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace => {
+                    depth = depth.checked_sub(1)?;
+                }
+                TokenKind::Colon if depth == 0 => {
+                    let next = self
+                        .toks
+                        .start
+                        .get(i + 1)
+                        .map_or(self.src.len(), |&n| n as usize);
+                    let rest = &self.src[self.toks.end[i] as usize..next];
+                    return (rest.contains('\n') || next == self.src.len()).then_some(i);
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// For a header whose `:`, just consumed, follows a `)` on a later
+    /// line than token `keyword`'s: that `)`'s offset and the header's
+    /// indentation.
+    fn closed_on_later_line(&self, keyword: usize) -> Option<(u32, String)> {
+        let paren = self.pos().checked_sub(2)?;
+        let (first, last) = (self.toks.start[keyword], self.toks.start[paren]);
+        let later = self.src[first as usize..last as usize].contains('\n');
+        (self.toks.kind[paren] == TokenKind::RParen && later)
+            .then(|| (last, self.line_indent(first).to_owned()))
+    }
+
+    /// The indentation of the line that holds byte `at`.
+    pub(crate) fn line_indent(&self, at: u32) -> &str {
+        let start = self.src[..at as usize].rfind('\n').map_or(0, |n| n + 1);
+        let line = &self.src[start..];
+        &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
+    }
+
+    /// `message` for a header's missing suite; after a multi-line header
+    /// (`close`, [`Self::closed_on_later_line`]), with where its `):` goes
+    /// and the fix-it that moves it there (#2750).
+    pub(crate) fn missing_suite(&mut self, message: &str, close: Option<(u32, String)>) {
+        let Some((paren, indent)) = close else {
+            self.error(Code::SyntaxError, message);
+            return;
+        };
+        let message =
+            format!("{message}; a multi-line header's `):` goes at the header's indentation");
+        let at = self.pos();
+        let edit = format!("\n{indent}");
+        self.error_fixed(
+            (Code::SyntaxError, at, &message),
+            "put `):` at the header's indentation",
+            &[(paren, paren, &edit)],
+        );
+    }
+
     fn loop_else(&mut self) {
         if self.at_else() {
             let clause = self.start();
@@ -425,9 +527,11 @@ impl Parser<'_> {
 
     fn match_expr(&mut self, ctx: Ctx) -> Done {
         let marker = self.start();
+        let keyword = self.pos();
         self.bump(); // match
         self.expr(ctx.header());
-        if self.expect_token(TokenKind::Colon, "':'") {
+        if self.header_colon(keyword) {
+            let close = self.closed_on_later_line(keyword);
             match self.cur.open_suite(false) {
                 SuiteKind::Indented => {
                     self.eat_layout(Layout::Newline);
@@ -441,9 +545,9 @@ impl Parser<'_> {
                     self.expected("a line ending after the match header");
                     self.recover_line();
                 }
-                SuiteKind::Missing => self.error(
-                    Code::SyntaxError,
+                SuiteKind::Missing => self.missing_suite(
                     "expected indented match arms, found a line that is not indented deeper",
+                    close,
                 ),
             }
         }
