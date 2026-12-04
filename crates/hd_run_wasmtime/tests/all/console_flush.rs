@@ -82,8 +82,15 @@ fn run(p: Program) -> Writes {
         args: vec![],
         program: String::new(),
     };
-    let outcome =
-        hd_run_wasmtime::run(EngineConfig::default(), &p.finish(7).0, &setup, io).unwrap();
+    let outcome = hd_run_wasmtime::run_wasm(
+        EngineConfig::default(),
+        &p.finish(7).0,
+        &setup,
+        io,
+        &hd_run_wasmtime::RunOptions::default(),
+    )
+    .unwrap()
+    .0;
     assert_eq!(outcome, Outcome::Exit(7));
     out.0.lock().unwrap().clone()
 }

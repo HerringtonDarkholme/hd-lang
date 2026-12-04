@@ -196,19 +196,13 @@ fn run(library: &Library, init: &[I<'_>]) -> (Outcome, String) {
         program: "c-pointers".into(),
     };
     let wasm = module(init);
-    // SAFETY: a portable Wasm image, and the test's own library.
-    let (outcome, _) = unsafe {
-        hd_run_wasmtime::run_with_c_providers(
-            EngineConfig::default(),
-            hd_run::artifact::Image::Wasm(&wasm),
-            &setup,
-            io,
-            std::slice::from_ref(library),
-            None,
-            None,
-        )
-    }
-    .expect("the run");
+    let options = hd_run_wasmtime::RunOptions {
+        c: std::slice::from_ref(library),
+        ..Default::default()
+    };
+    let (outcome, _) =
+        hd_run_wasmtime::run_wasm(EngineConfig::default(), &wasm, &setup, io, &options)
+            .expect("the run");
     (outcome, String::from_utf8(err.take()).unwrap())
 }
 

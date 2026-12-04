@@ -205,13 +205,15 @@ fn native_child(file: &Path, status: u8) -> ! {
         args: vec![],
         program: String::new(),
     };
-    let outcome = hd_run_wasmtime::run(
+    let outcome = hd_run_wasmtime::run_wasm(
         EngineConfig::default(),
         &fs::read(file).unwrap(),
         &setup,
         HostIo::process(),
+        &hd_run_wasmtime::RunOptions::default(),
     )
-    .unwrap();
+    .unwrap()
+    .0;
     assert_eq!(outcome, Outcome::Exit(status));
     std::process::exit(i32::from(status));
 }
