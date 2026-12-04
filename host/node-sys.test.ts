@@ -40,3 +40,26 @@ test(
     assert.equal(sys.absolute("").ok, false);
   },
 );
+
+test("Sys.current_exe uses the native embedding fact without changing process helpers", () => {
+  for (const allowed of [false, true]) {
+    for (const [env, expected] of [
+      [
+        { nativeExecutable: "/native/embed", processLauncher: "/native/helper" },
+        Ok("/native/embed"),
+      ],
+      [{ processLauncher: "/native/hd" }, Ok("/native/hd")],
+      [{}, Err({ tag: "Unsupported", name: "current_exe" })],
+    ] as const) {
+      const sys = sysProvider({
+        grant: { coversName: () => allowed },
+        env,
+        cpuCount: () => 1,
+      });
+      assert.deepEqual(
+        sys.current_exe(),
+        allowed ? expected : Err({ tag: "NotGranted", subject: "current_exe" }),
+      );
+    }
+  }
+});

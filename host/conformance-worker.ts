@@ -225,6 +225,7 @@ async function runEntry(
       },
       {
         module,
+        nativeExecutable: process.env.HD_TEST_EXECUTABLE,
         args: header.args ?? [],
         program: "",
         grants: {},
@@ -270,7 +271,11 @@ async function runTests(header: Dynamic, wasm: BufferSource): Promise<Dynamic> {
   let stdoutStr = "";
   try {
     const module = await WebAssembly.compile(wasm);
-    await supervise(module, configOf(header.tests), (text) => {
+    const config = {
+      ...configOf(header.tests),
+      nativeExecutable: process.env.HD_TEST_EXECUTABLE,
+    };
+    await supervise(module, config, (text) => {
       stdoutStr += text;
     });
     return { status: 0, stdoutStr, stderrStr: "" };

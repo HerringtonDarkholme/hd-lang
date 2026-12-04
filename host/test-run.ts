@@ -260,6 +260,9 @@ if (workerData?.hdTestRun === true) {
       config: run.config,
       createHost: (sink, env) => {
         env.module = run.module;
+        if (run.config.nativeExecutable !== undefined) {
+          env.nativeExecutable = run.config.nativeExecutable;
+        }
         return createHost(sink, env);
       },
       files: nodeFiles,

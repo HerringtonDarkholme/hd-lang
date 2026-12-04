@@ -1627,6 +1627,7 @@ fn ensure_worker(slot: &mut Option<EntryWorker>) -> std::io::Result<()> {
             )
             // A property case's engine (`std.testing.engine`).
             .env("HD_TEST_ENGINE", hd_testkit::engine_file())
+            .env("HD_TEST_EXECUTABLE", std::env::current_exe()?)
             .arg(worker_script())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
