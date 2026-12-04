@@ -1743,8 +1743,8 @@ fn run(
         error
     };
 
+    let host_cases: Vec<Vec<HostCase>> = (0..built.len()).map(&make_cases).collect();
     if options.engine == crate::engine::EngineKind::Node {
-        let host_cases: Vec<Vec<HostCase>> = (0..built.len()).map(&make_cases).collect();
         let children = match programs {
             Some(TestPrograms::Node(children)) => Some(children),
             None => None,
@@ -1794,86 +1794,109 @@ fn run(
             error.get_or_insert(message);
         }
     } else {
-        for (p, ((prog, running), prepared)) in
-            built.iter().zip(&running).zip(&prepared).enumerate()
+        // Every program's cases form one queue, in program then source
+        // order, shared by up to `jobs` workers: an atomic index, as in
+        // rayon's and Go's test runners. A package of many small test
+        // programs uses every worker (#2634), and a worker that drew a
+        // slow case does not keep cases others could run (#2633). No case
+        // has a known duration to sort by. Results are released in case
+        // order whichever worker ends first.
+        let mut queue: Vec<(usize, usize)> = Vec::new();
+        let mut envs = Vec::with_capacity(built.len());
+        for (p, ((prog, cases), prepared)) in
+            built.iter().zip(&host_cases).zip(&prepared).enumerate()
         {
-            if running.is_empty() {
-                continue;
-            }
-            let Some(prepared) = prepared else {
-                error.get_or_insert_with(|| "internal: a test program was not prepared".to_owned());
-                break;
-            };
-            let test_env = TestEnv {
+            envs.push(TestEnv {
                 cwd: prog.cwd.as_deref(),
                 program: &prog.program,
                 programs: programs.filter(|_| prog.cwd.is_some()),
-            };
-            // The workers share the cases as one queue, an atomic index
-            // in source order (no case has a known duration to sort by),
-            // so a worker that drew a slow case does not keep cases
-            // others could run (#2633). Results are released in case
-            // order whichever worker ends first.
-            let workers = options.jobs.min(running.len()).max(1);
-            let (tx, rx) = mpsc::channel::<Result<(usize, CaseRun), String>>();
-            let host_cases = make_cases(p);
-            let queue = AtomicUsize::new(0);
-            let next = || {
-                let k = queue.fetch_add(1, Ordering::Relaxed);
-                (k < host_cases.len()).then_some(k)
-            };
-            let index_of: hd_base::HashMap<u32, usize> =
-                running.iter().map(|&(i, (test, _))| (test, i)).collect();
-            std::thread::scope(|s| {
-                for _ in 0..workers {
-                    let tx = tx.clone();
-                    let (test_env, session, host_cases, next, index_of) =
-                        (&test_env, &session, &host_cases, &next, &index_of);
-                    let mut builder = std::thread::Builder::new();
-                    if let Some(size) = options
-                        .engine
-                        .worker_stack(crate::level_of(options.release))
-                    {
-                        builder = builder.stack_size(size);
-                    }
-                    let worker = builder.spawn_scoped(s, move || {
+            });
+            if !cases.is_empty() && prepared.is_none() {
+                error.get_or_insert_with(|| "internal: a test program was not prepared".to_owned());
+            }
+            queue.extend((0..cases.len()).map(|k| (p, k)));
+        }
+        if error.is_some() {
+            queue.clear();
+        }
+        let index_of: Vec<hd_base::HashMap<u32, usize>> = running
+            .iter()
+            .map(|running| running.iter().map(|&(i, (test, _))| (test, i)).collect())
+            .collect();
+        let taken = AtomicUsize::new(0);
+        let take = || queue.get(taken.fetch_add(1, Ordering::Relaxed)).copied();
+        let workers = options.jobs.min(queue.len()).max(1);
+        let (tx, rx) = mpsc::channel::<Result<(usize, usize, CaseRun), String>>();
+        std::thread::scope(|s| {
+            for _ in 0..workers {
+                let tx = tx.clone();
+                let (envs, session, host_cases, prepared, take, index_of) =
+                    (&envs, &session, &host_cases, &prepared, &take, &index_of);
+                let mut builder = std::thread::Builder::new();
+                if let Some(size) = options
+                    .engine
+                    .worker_stack(crate::level_of(options.release))
+                {
+                    builder = builder.stack_size(size);
+                }
+                let worker = builder.spawn_scoped(s, move || {
+                    // One session run per stretch of one program's cases;
+                    // the first case of another program starts the next.
+                    let mut first = take();
+                    while let Some((p, k)) = first.take() {
+                        let Some(ready) = &prepared[p] else { break };
+                        let start = std::cell::Cell::new(Some(k));
+                        let other = std::cell::Cell::new(None);
+                        let next = || {
+                            if let Some(k) = start.take() {
+                                return Some(k);
+                            }
+                            match take()? {
+                                (q, k) if q == p => Some(k),
+                                item => {
+                                    other.set(Some(item));
+                                    None
+                                }
+                            }
+                        };
                         let r = session.run(
-                            prepared,
-                            test_env,
-                            host_cases,
-                            next,
+                            ready,
+                            &envs[p],
+                            &host_cases[p],
+                            &next,
                             options.limits,
                             &mut |c: CaseRun| {
-                                if let Some(&i) = index_of.get(&c.test) {
-                                    let _ = tx.send(Ok((i, c)));
+                                if let Some(&i) = index_of[p].get(&c.test) {
+                                    let _ = tx.send(Ok((p, i, c)));
                                 }
                             },
                         );
                         if let Err(e) = r {
                             let _ = tx.send(Err(e));
                         }
+                        first = other.take();
+                    }
+                });
+                if let Err(spawn_error) = worker {
+                    error.get_or_insert_with(|| {
+                        format!("cannot start a test worker: {spawn_error}")
                     });
-                    if let Err(spawn_error) = worker {
-                        error.get_or_insert_with(|| {
-                            format!("cannot start a test worker: {spawn_error}")
-                        });
-                    }
                 }
-                drop(tx);
-                for msg in rx {
-                    match msg {
-                        Ok((i, c)) => {
-                            if let Some(message) = finish(p, i, c) {
-                                error.get_or_insert(message);
-                            }
-                        }
-                        Err(e) => {
-                            error.get_or_insert(e);
+            }
+            drop(tx);
+            for msg in rx {
+                match msg {
+                    Ok((p, i, c)) => {
+                        if let Some(message) = finish(p, i, c) {
+                            error.get_or_insert(message);
                         }
                     }
+                    Err(e) => {
+                        error.get_or_insert(e);
+                    }
                 }
-            });
-        }
+            }
+        });
     }
     if let Some(message) = error {
         report.flush();
