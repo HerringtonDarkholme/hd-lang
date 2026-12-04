@@ -227,11 +227,7 @@ fn fact_list_steps(
     let names = &cx.names;
     let pool = names.pool;
     let (facts_ty, items_ty) = facts_types(cx)?;
-    let trait_value = pool.intern_ty(&TyData::TraitValue {
-        def: names.known.inspectable,
-        args: TyList::EMPTY,
-        bindings: vec![],
-    });
+    let trait_value = pool.bare_trait(names.known.inspectable);
     let local = hd_types::LocalPool::new();
     let mut ck = new_ck(
         cx,

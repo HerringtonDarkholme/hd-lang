@@ -339,11 +339,7 @@ pub fn entry_point(cx: &HeaderCx<'_>, it: &Item, host: &[DefId]) -> StageResult<
     }
     let mut findings = Vec::new();
     let mut hc = ItemCheck::new(cx, it, &mut findings);
-    let termination = pool.intern_ty(&TyData::TraitValue {
-        def: cx.names.known.termination,
-        args: TyList::EMPTY,
-        bindings: vec![],
-    });
+    let termination = pool.bare_trait(cx.names.known.termination);
     let fails = hc.fails(sig.ret, termination, 0)?;
     // A proof too deep is at the result, one out of fuel on the function.
     out.extend(findings.into_iter().map(|f| EntryFinding {
@@ -1599,13 +1595,7 @@ impl<'a> ItemCheck<'_, 'a> {
             return Vec::new();
         };
         let copy = self.cx.names.known.copy;
-        let implied = (trait_ != copy && it.requires_copy()).then(|| {
-            pool.intern_ty(&TyData::TraitValue {
-                def: copy,
-                args: TyList::EMPTY,
-                bindings: vec![],
-            })
-        });
+        let implied = (trait_ != copy && it.requires_copy()).then(|| pool.bare_trait(copy));
         let args = pool.list_items(args);
         t.supers
             .iter()
@@ -2980,11 +2970,7 @@ impl ItemCheck<'_, '_> {
                         _ if def == known.list || def == known.map => type_items.to_vec(),
                         Some(ItemData::Struct(fields, _)) => {
                             if fields.iter().any(|f| !f.public && !f.embedded) {
-                                let bound = pool.intern_ty(&TyData::TraitValue {
-                                    def: tr,
-                                    args: TyList::EMPTY,
-                                    bindings: vec![],
-                                });
+                                let bound = pool.bare_trait(tr);
                                 if self.fails(t, bound, 0)? {
                                     return Ok(Some((t, Fault::Private)));
                                 }

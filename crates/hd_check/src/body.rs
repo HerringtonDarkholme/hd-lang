@@ -1299,11 +1299,7 @@ pub(crate) fn add_bound(
                 .item(def)
                 .is_some_and(hd_resolve::Item::requires_copy)
         {
-            let c = pool.intern_ty(&TyData::TraitValue {
-                def: copy,
-                args: hd_types::TyList::EMPTY,
-                bindings: vec![],
-            });
+            let c = pool.bare_trait(copy);
             add_bound(lookup, pool, env, (self_ty, c), copy);
         }
     }

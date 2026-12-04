@@ -4737,11 +4737,7 @@ mod tests {
                 assert_eq!(match_ty(p, owner, a, b, &mut binds), M::Yes);
                 assert_eq!(binds, [Some(Ty::I32)]);
                 // Rows match keys by trait, rather than their sorted type IDs.
-                let extra = p.intern_ty(&TyData::TraitValue {
-                    def: DefId::from_raw(4),
-                    args: TyList::EMPTY,
-                    bindings: Vec::new(),
-                });
+                let extra = p.bare_trait(DefId::from_raw(4));
                 let row = |keys| {
                     p.intern_ty(&TyData::Row(p.row(&RowData {
                         keys,
@@ -6884,11 +6880,7 @@ mod tests {
     fn sealed_decls(p: Types<'_>) -> TestDecls {
         let id = DefId::from_raw;
         let point = adt(p, id(20), &[]);
-        let fancy_super = p.intern_ty(&TyData::TraitValue {
-            def: id(30),
-            args: TyList::EMPTY,
-            bindings: vec![],
-        });
+        let fancy_super = p.bare_trait(id(30));
         TestDecls {
             sealed: super::SealedTraits {
                 any: id(1),
@@ -6980,11 +6972,7 @@ mod tests {
         let color = adt(p, id(21), &[]);
         let mile = adt(p, id(22), &[]);
         let owner = adt(p, id(23), &[]);
-        let dyn_show = p.intern_ty(&TyData::TraitValue {
-            def: id(30),
-            args: TyList::EMPTY,
-            bindings: vec![],
-        });
+        let dyn_show = p.bare_trait(id(30));
         for t in [Ty::I32, Ty::STRING, Ty::VOID, pair, color, mile] {
             assert_eq!(ask(2, t), Some(AnyVal), "{:?}", p.get(t));
             assert_eq!(ask(3, t), None, "{:?}", p.get(t));
@@ -7113,11 +7101,7 @@ mod tests {
         let global = GlobalMemo::default();
         let id = DefId::from_raw;
         let list = |t| adt(p, id(50), &[t]);
-        let dyn_show = p.intern_ty(&TyData::TraitValue {
-            def: id(30),
-            args: TyList::EMPTY,
-            bindings: vec![],
-        });
+        let dyn_show = p.bare_trait(id(30));
         let func = p.intern_ty(&TyData::Fn {
             params: TyList::EMPTY,
             result: Ty::I32,
@@ -7817,11 +7801,7 @@ mod tests {
         let input = tuple(p, &[Ty::I32], None);
         let empty_row = p.intern_ty(&TyData::Row(crate::RowId::EMPTY));
         let wrong_row = p.intern_ty(&TyData::Row(p.row(&RowData {
-            keys: vec![p.intern_ty(&TyData::TraitValue {
-                def: DefId::from_raw(103),
-                args: TyList::EMPTY,
-                bindings: vec![],
-            })],
+            keys: vec![p.bare_trait(DefId::from_raw(103))],
             params: vec![],
         })));
         let decls = TestDecls {

@@ -46,13 +46,7 @@ impl TyMap for RowMap {
 fn child_mapping_treats_row_and_context_as_one_row_child() {
     let pool = InternPool::new();
     let types = pool.types();
-    let key = |raw| {
-        types.intern_ty(&TyData::TraitValue {
-            def: DefId::from_raw(raw),
-            args: TyList::EMPTY,
-            bindings: vec![],
-        })
-    };
+    let key = |raw| types.bare_trait(DefId::from_raw(raw));
     let row = types.row(&RowData {
         keys: vec![key(1)],
         params: vec![],

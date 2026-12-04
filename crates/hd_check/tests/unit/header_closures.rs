@@ -12,11 +12,7 @@ fn closure_headers_validate_the_same_signature_bounds_as_function_types() {
             let mut parameter = Generic::plain(names.syms.intern("T"));
             parameter
                 .bounds
-                .push(names.pool.intern_ty(&TyData::TraitValue {
-                    def: names.known.num,
-                    args: TyList::EMPTY,
-                    bindings: Vec::new(),
-                }));
+                .push(names.pool.bare_trait(names.known.num));
             let mut item = Item::new(
                 names.item("app.main", "NeedsNum"),
                 names.syms.intern("NeedsNum"),

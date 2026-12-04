@@ -11423,13 +11423,7 @@ impl Run<'_> {
         }
         let keys = defs
             .into_iter()
-            .map(|def| {
-                self.pool.intern_ty(&TyData::TraitValue {
-                    def,
-                    args: TyList::EMPTY,
-                    bindings: vec![],
-                })
-            })
+            .map(|def| self.pool.bare_trait(def))
             .collect();
         self.pool.row(&hd_types::RowData {
             keys,
@@ -14604,11 +14598,7 @@ impl ProgramEnv for Env<'_> {
         let adapter = names.item(module, name);
         self.p.items.get(adapter)?;
         Some(hd_mono::HostBridge {
-            wire: self.run.pool.intern_ty(&TyData::TraitValue {
-                def: wire,
-                args: TyList::EMPTY,
-                bindings: vec![],
-            }),
+            wire: self.run.pool.bare_trait(wire),
             adapter,
         })
     }

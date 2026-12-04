@@ -64,11 +64,7 @@ fn optional_source_payload_is_preserved_and_malformed_metadata_is_fallible() {
     with_checker(|ck| {
         let pool = ck.cx().names.pool;
         let option = ck.cx().names.known.option;
-        let erased = pool.intern_ty(&TyData::TraitValue {
-            def: ck.cx().names.known.error,
-            args: TyList::EMPTY,
-            bindings: Vec::new(),
-        });
+        let erased = pool.bare_trait(ck.cx().names.known.error);
         let reference = pool.intern_ty(&TyData::Ref {
             inner: erased,
             mutable: false,

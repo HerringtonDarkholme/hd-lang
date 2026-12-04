@@ -4376,11 +4376,7 @@ impl Lower<'_, '_, '_> {
     /// The `Copy` bound a type parameter has by default
     /// (`ref.copy.generic.default`).
     fn copy_bound(&self) -> Ty {
-        self.names.pool.intern_ty(&TyData::TraitValue {
-            def: self.names.known.copy,
-            args: TyList::EMPTY,
-            bindings: vec![],
-        })
+        self.names.pool.bare_trait(self.names.known.copy)
     }
 
     /// The first token of each bound in `bl` written after a `?`.
@@ -4584,11 +4580,7 @@ impl Lower<'_, '_, '_> {
                         continue;
                     }
                     if self.src.text(t) == "'static" {
-                        bounds.push(self.names.pool.intern_ty(&TyData::TraitValue {
-                            def: self.names.known.static_bound,
-                            args: TyList::EMPTY,
-                            bindings: vec![],
-                        }));
+                        bounds.push(self.names.pool.bare_trait(self.names.known.static_bound));
                     } else if row || g.outlives != 0 {
                         if self.r.frozen.is_none() {
                             self.diags.error(
@@ -4909,11 +4901,7 @@ impl Lower<'_, '_, '_> {
         generic.anonymous = true;
         if let Some(token) = n.direct_token(&self.src.parse.tokens, TokenKind::Lifetime) {
             if self.src.text(token) == "'static" {
-                bounds.push(self.names.pool.intern_ty(&TyData::TraitValue {
-                    def: self.names.known.static_bound,
-                    args: TyList::EMPTY,
-                    bindings: vec![],
-                }));
+                bounds.push(self.names.pool.bare_trait(self.names.known.static_bound));
             } else {
                 generic.outlives = self.lifetime_of(token, gn);
             }
@@ -6687,11 +6675,7 @@ impl Lower<'_, '_, '_> {
                 }
             })
             .collect();
-        let error_ty = pool.intern_ty(&TyData::TraitValue {
-            def: known.error,
-            args: TyList::EMPTY,
-            bindings: vec![],
-        });
+        let error_ty = pool.bare_trait(known.error);
         let cause_ref = pool.intern_ty(&TyData::Ref {
             inner: error_ty,
             mutable: false,

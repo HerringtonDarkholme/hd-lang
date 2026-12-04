@@ -1115,11 +1115,7 @@ impl<'a, 'n> Gen<'a, 'n> {
         let pair_t = pool.list_items(args)[0];
         // ruled out: shared pairs erase values to *dyn Inspectable, as
         // annot.variant.shared-pairs declares; no field-dependent type remains.
-        let inner = pool.intern_ty(&TyData::TraitValue {
-            def: self.names.known.inspectable,
-            args: TyList::EMPTY,
-            bindings: vec![],
-        });
+        let inner = pool.bare_trait(self.names.known.inspectable);
         let mut pairs = Vec::new();
         for f in &v.shared {
             let name = self.str_(&f.name);

@@ -1126,6 +1126,10 @@ impl InternPool {
         self.types().intern_ty(t)
     }
     #[must_use]
+    pub fn bare_trait(&self, def: DefId) -> Ty {
+        self.types().bare_trait(def)
+    }
+    #[must_use]
     pub fn get(&self, t: Ty) -> TyData {
         self.types().get(t)
     }
@@ -2530,6 +2534,16 @@ impl<'a> Types<'a> {
             (p.owner == owner)
                 .then(|| args.get(usize::from(p.index)).copied())
                 .flatten()
+        })
+    }
+
+    /// The trait value of `def` with no arguments and no bindings.
+    #[must_use]
+    pub fn bare_trait(self, def: DefId) -> Ty {
+        self.intern_ty(&TyData::TraitValue {
+            def,
+            args: TyList::EMPTY,
+            bindings: vec![],
         })
     }
 
