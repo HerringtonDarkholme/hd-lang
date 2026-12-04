@@ -92,31 +92,25 @@ impl Plan {
 /// Each instruction's label name: an opener's own index, a `br` or
 /// `br_if`'s target, a `br_table`'s index into `tables` (its targets and
 /// its default); `NONE` for any
-/// other. And whether a branch names each opener.
+/// other.
 struct Names {
     of: Vec<u32>,
     /// Whether a branch to each opener's label carries stack values: a
     /// loop's takes its parameters, a block's or an `if`'s its results.
     values: Vec<bool>,
     tables: Vec<(Vec<u32>, u32)>,
-    targeted: Vec<bool>,
 }
 
 fn names(f: &Func) -> Names {
     let n = f.body.len();
     let mut of = vec![NONE; n];
     let mut tables = Vec::new();
-    let mut targeted = vec![false; n];
     let mut values = vec![false; n];
     let mut open: Vec<u32> = Vec::new();
-    let name = |d: u32, open: &[u32], targeted: &mut [bool]| -> u32 {
-        match open.len().checked_sub(d as usize + 1) {
-            Some(at) => {
-                targeted[open[at] as usize] = true;
-                open[at]
-            }
-            None => FUNC,
-        }
+    let name = |d: u32, open: &[u32]| -> u32 {
+        open.len()
+            .checked_sub(d as usize + 1)
+            .map_or(FUNC, |at| open[at])
     };
     for (at, ins) in f.body.iter().enumerate() {
         crate::work::control(1);
@@ -133,24 +127,19 @@ fn names(f: &Func) -> Names {
         } else if let Ins::Op(I::End) = ins {
             open.pop();
         } else if let Ins::Op(I::Br(d) | I::BrIf(d)) = ins {
-            of[at] = name(*d, &open, &mut targeted);
+            of[at] = name(*d, &open);
         } else if let Ins::Op(I::BrTable(table, default)) = ins {
             let list = f
                 .label_list(*table)
                 .iter()
-                .map(|&d| name(d, &open, &mut targeted))
+                .map(|&d| name(d, &open))
                 .collect();
-            let default = name(*default, &open, &mut targeted);
+            let default = name(*default, &open);
             of[at] = word(tables.len());
             tables.push((list, default));
         }
     }
-    Names {
-        of,
-        values,
-        tables,
-        targeted,
-    }
+    Names { of, values, tables }
 }
 
 /// Index `i` as a word.
@@ -174,9 +163,9 @@ fn takes_values(f: &Func, names: &Names, name: u32) -> bool {
 fn plan(
     f: &Func,
     names: &Names,
-    (s, e, n): (usize, Option<usize>, usize),
+    (s, e, n, targeted): (usize, Option<usize>, usize, bool),
     at_start: &[u32],
-    sites: &[(usize, Option<usize>, usize)],
+    sites: &[(usize, Option<usize>, usize, bool)],
     arity: &Arity,
 ) -> Option<Plan> {
     let b = &f.body;
@@ -185,7 +174,7 @@ fn plan(
     };
     let k = short_circuit(&b[e + 1..n])?;
     // A branch to the value's own `if` comes from `X`.
-    if names.targeted[s] {
+    if targeted {
         return None;
     }
     let flip = matches!(b.get(n + 1), Some(Ins::Op(I::I32Eqz)));
@@ -201,7 +190,7 @@ fn plan(
         }
         Ins::Op(I::BrIf(_)) => Form::Takes { c },
         Ins::Op(I::If(bt)) if !matches!(bt, BlockType::FunctionType(_)) => {
-            let (_, ce, cn) = sites[at_start[c] as usize];
+            let (_, ce, cn, _) = sites[at_start[c] as usize];
             let a = (c + 1, ce.unwrap_or(cn));
             let other = ce.map_or((cn, cn), |ce| (ce + 1, cn));
             // A nested short-circuit value is a value use: it stays.
@@ -366,9 +355,13 @@ impl Out<'_> {
 
 /// Rule 19 at every site of `sites` whose instructions overlap no other
 /// taken site's, outermost first, in one rebuild. Whether it rewrote one.
-pub(super) fn run(f: &mut Func, sites: &[(usize, Option<usize>, usize)], arity: &Arity) -> bool {
+pub(super) fn run(
+    f: &mut Func,
+    sites: &[(usize, Option<usize>, usize, bool)],
+    arity: &Arity,
+) -> bool {
     // Name the targets only for a body with a short-circuit value.
-    let value = |&(s, e, n): &(usize, Option<usize>, usize)| {
+    let value = |&(s, e, n, _): &(usize, Option<usize>, usize, bool)| {
         matches!(f.body[s], Ins::Op(I::If(BlockType::Result(ValType::I32))))
             && e.is_some_and(|e| short_circuit(&f.body[e + 1..n]).is_some())
     };
@@ -378,7 +371,7 @@ pub(super) fn run(f: &mut Func, sites: &[(usize, Option<usize>, usize)], arity: 
     let names = names(f);
     // Each site by the index of its `if`.
     let mut at_start = vec![NONE; f.body.len()];
-    for (k, &(s, _, _)) in sites.iter().enumerate() {
+    for (k, &(s, ..)) in sites.iter().enumerate() {
         at_start[s] = word(k);
     }
     let mut plans: Vec<Plan> = sites

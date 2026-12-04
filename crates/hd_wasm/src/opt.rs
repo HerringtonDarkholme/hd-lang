@@ -4374,7 +4374,7 @@ pub fn blocks_with(f: &mut Func, arity: &Arity, mut visit: impl FnMut()) -> bool
 pub fn shapes(f: &mut Func, np: u32, arity: &Arity) -> bool {
     let mut changed = false;
     loop {
-        let sites = ifs(&f.body);
+        let sites = ifs(f);
         if branch_shapes::run(f, &sites)
             || branch_shapes::value_arms(f, np, &sites)
             || chains::run(f, &sites, arity)
@@ -4450,27 +4450,41 @@ fn operand_start(b: &[Ins], at: usize, arity: &Arity, symbols: &Symbols) -> Opti
     Some(k)
 }
 
-/// Each `if` of `b`: its own index, its `else`'s and its `end`'s.
+/// Each `if` of `f`: its own index, its `else`'s and its `end`'s, and
+/// whether a branch targets its label. Every such branch is inside it, so
+/// one pass with a stack of open labels finds both.
 #[must_use]
-pub fn ifs(b: &[Ins]) -> Vec<(usize, Option<usize>, usize)> {
-    let mut open: Vec<(usize, bool, Option<usize>)> = Vec::new();
+pub fn ifs(f: &Func) -> Vec<(usize, Option<usize>, usize, bool)> {
+    // Each open label: its opener, whether an `if`, its `else`, and
+    // whether a branch targets it.
+    let mut open: Vec<(usize, bool, Option<usize>, bool)> = Vec::new();
     let mut out = Vec::new();
-    for (k, i) in b.iter().enumerate() {
+    for (k, i) in f.body.iter().enumerate() {
         crate::work::control(1);
+        let mut mark = |d: &u32| {
+            crate::work::control(1);
+            if let Some(n) = open.len().checked_sub(*d as usize + 1) {
+                open[n].3 = true;
+            }
+        };
         match i {
-            Ins::Op(I::If(_)) => open.push((k, true, None)),
-            Ins::Op(I::Block(_) | I::Loop(_)) => open.push((k, false, None)),
+            Ins::Op(I::If(_)) => open.push((k, true, None, false)),
+            Ins::Op(I::Block(_) | I::Loop(_)) => open.push((k, false, None, false)),
             Ins::Op(I::Else) => {
                 if let Some(top) = open.last_mut() {
                     top.2 = Some(k);
                 }
             }
             Ins::Op(I::End) => {
-                if let Some((at, is_if, els)) = open.pop()
+                if let Some((at, is_if, els, targeted)) = open.pop()
                     && is_if
                 {
-                    out.push((at, els, k));
+                    out.push((at, els, k, targeted));
                 }
+            }
+            Ins::Op(I::Br(d) | I::BrIf(d)) => mark(d),
+            Ins::Op(I::BrTable(table, default)) => {
+                f.label_list(*table).iter().chain([default]).for_each(mark);
             }
             _ => {}
         }
