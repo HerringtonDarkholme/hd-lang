@@ -994,7 +994,7 @@ impl Ck<'_, '_> {
                     stmt: self.init_stmt,
                     at: self.cx.src.span(s).lo,
                     short: s.kind() == SyntaxKind::ExprStmt,
-                    mutable: self.mut_locals.contains(&l),
+                    mutable: self.mut_locals.contains(l),
                 },
             );
             self.store_global(def, t, v, s.index());

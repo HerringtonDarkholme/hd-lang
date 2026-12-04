@@ -102,7 +102,7 @@ impl Ck<'_, '_> {
                     cur = Ref(data[0]);
                 }
                 Tag::Read if let Some(l) = self.b.body_mut().local_read(i.0 as usize) => {
-                    return self.mut_locals.contains(&l);
+                    return self.mut_locals.contains(l);
                 }
                 Tag::Read if let Some(def) = self.b.body_mut().global_read(i.0 as usize) => {
                     return self.global_mutable(def);
@@ -208,7 +208,7 @@ impl Ck<'_, '_> {
         };
         let binding = self.cx.names.text(sym).to_owned();
         let short = flags & local_flags::SHORT != 0;
-        let using = self.using_locals.contains(&l);
+        let using = self.using_locals.contains(l);
         let param = flags & local_flags::PARAM != 0;
         let direct = recv
             .as_inst()

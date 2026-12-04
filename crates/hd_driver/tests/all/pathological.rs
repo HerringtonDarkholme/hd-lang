@@ -6083,3 +6083,39 @@ fn simd_legalize_adds_a_fixed_count_per_vector_operation() {
         );
     });
 }
+
+// Checker: #2622, a question about one local costs O(1), so a body's cost
+// is linear in its locals.
+/// `n` `let mut` locals, each passed by `&mut` three times.
+fn many_mut_locals(n: usize) -> String {
+    let mut s = String::from(
+        "fn bump(x: &mut i32) -> void:\n    *x = *x + 1\n\npub fn main() -> void $ Console:\n",
+    );
+    for i in 0..n {
+        let _ = writeln!(s, "    let mut v{i}: i32 = 0");
+    }
+    for i in 0..n {
+        for _ in 0..3 {
+            let _ = writeln!(s, "    bump(&mut v{i})");
+        }
+    }
+    s.push_str("    println(v0)\n");
+    s
+}
+
+#[test]
+fn mut_local_questions_cost_linear_work_in_the_locals() {
+    let mut base = 0;
+    for n in [1000, 4000] {
+        let (out, work) =
+            hd_check::work::count_local_probes(|| compile(&many_mut_locals(n), &Goal::Analyze));
+        assert!(out.diags.is_empty(), "{n}: {}", out.render());
+        if n == 1000 {
+            base = work;
+        }
+        assert!(
+            base > 0 && work <= 5 * base,
+            "local-set work for 1,000 and {n} locals: {base}, {work}"
+        );
+    }
+}

@@ -444,7 +444,7 @@ impl Ck<'_, '_> {
     /// Whether the local `l` is writable: bound with `let mut`. Reports
     /// why not otherwise.
     fn local_writable(&mut self, l: LocalId, at: NodeRef<'_>) -> bool {
-        if self.mut_locals.contains(&l) {
+        if self.mut_locals.contains(l) {
             return true;
         }
         let name = self
@@ -453,7 +453,7 @@ impl Ck<'_, '_> {
             .text(self.b.body_mut().local_name[l.idx()])
             .to_owned();
         let flags = self.b.body_mut().local_flags[l.idx()];
-        let short = flags & local_flags::SHORT != 0 || self.using_locals.contains(&l);
+        let short = flags & local_flags::SHORT != 0 || self.using_locals.contains(l);
         let param = flags & local_flags::PARAM != 0;
         self.not_writable(&name, short, param, at);
         // `fn.method.self-struct-write`: the fix takes `&mut self`; a

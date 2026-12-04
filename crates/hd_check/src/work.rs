@@ -394,6 +394,29 @@ pub(crate) fn solve_work(n: usize) {
 }
 
 thread_local! {
+    static LOCAL_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// Count the local-set work `run` does on this thread (`crate::body::LocalSet`):
+/// one per membership question or add, and one per entry a checkpoint drops.
+pub fn count_local_probes<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    let previous = LOCAL_PROBES.with(|c| c.replace(Some(0)));
+    let result = run();
+    let n = LOCAL_PROBES.with(|c| c.replace(previous)).unwrap_or(0);
+    (result, n)
+}
+
+/// `n` units of local-set work.
+pub(crate) fn local_probes(n: usize) {
+    hd_base::work::add(hd_base::work::Counter::LocalProbes, n as u64);
+    LOCAL_PROBES.with(|c| {
+        if let Some(w) = c.get() {
+            c.set(Some(w + n as u64));
+        }
+    });
+}
+
+thread_local! {
     static PLAN_EDGES: Cell<Option<u64>> = const { Cell::new(None) };
 }
 

@@ -296,7 +296,7 @@ impl Ck<'_, '_> {
             TyData::Adt(AdtId::Declared(def), _) if def == known.map => name == "remove",
             _ => false,
         };
-        if !changes || !self.mut_locals.contains(&l) || self.local_generics.contains_key(&l) {
+        if !changes || !self.mut_locals.contains(l) || self.local_generics.contains_key(&l) {
             return Ok(None);
         }
         Ok(Some(self.address_of_place(base, name, true, Vec::new())?))
