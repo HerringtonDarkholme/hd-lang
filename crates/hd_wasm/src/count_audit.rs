@@ -27,14 +27,10 @@ pub(crate) fn instrument(
         return;
     }
     let generated = f.origin_item.is_none();
-    let body = std::mem::take(&mut f.body);
-    let origins = f.origins.as_mut().map(std::mem::take);
-    let outer = f.origin_at;
     let outer_anchor = f.at;
     let [saved, value, wide, address, source, length] =
         f.locals([Val::I32, Val::I32, Val::I64, Val::I32, Val::I32, Val::I32]);
-    for (position, ins) in body.into_iter().enumerate() {
-        f.origin_at = origins.as_ref().and_then(|o| o[position]);
+    f.replay(|f, _, ins| {
         f.at = ins.call_anchor();
         let count = match ins {
             Ins::Call(callee, _) => crate::views::count_action(&f.symbol(callee), r).is_some(),
@@ -69,7 +65,7 @@ pub(crate) fn instrument(
             f.get(saved);
             f.call(Sym::Inst(hooks.mark));
             f.op(I::Drop);
-            continue;
+            return;
         }
         let load = match ins {
             Ins::Op(I::I32Load(m) | I::F32Load(m)) => Some((m, 4)),
@@ -102,7 +98,7 @@ pub(crate) fn instrument(
                 f.op(I::I32Add);
                 f.u32(if is_wide { 8 } else { 4 });
                 f.call(Sym::Inst(hooks.escape_range));
-                continue;
+                return;
             }
             Ins::Op(I::MemoryCopy { dst_mem: HEAP, .. }) => {
                 f.set(length);
@@ -114,7 +110,7 @@ pub(crate) fn instrument(
                 f.get(address);
                 f.get(length);
                 f.call(Sym::Inst(hooks.escape_range));
-                continue;
+                return;
             }
             Ins::GlobalSet(g)
                 if matches!(
@@ -127,8 +123,7 @@ pub(crate) fn instrument(
             _ => {}
         }
         f.push(ins);
-    }
-    f.origin_at = outer;
+    });
     f.at = outer_anchor;
     f.rebuild_callees();
 }

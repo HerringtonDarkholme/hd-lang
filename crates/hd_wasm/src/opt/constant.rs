@@ -135,16 +135,7 @@ pub fn run_with(f: &mut Func, words: &StaticWords<'_>, visit: &mut impl FnMut())
         // The labels gone between a branch and its target.
         let top = gone[gone.len() - 1];
         let past = |depth: u32| top - gone[gone.len() - 1 - depth as usize];
-        match ins {
-            Ins::Op(I::Br(depth)) => ins = Ins::Op(I::Br(depth - past(depth))),
-            Ins::Op(I::BrIf(depth)) => ins = Ins::Op(I::BrIf(depth - past(depth))),
-            Ins::Op(I::BrTable(table, default)) if top > 0 => {
-                let labels = f.label_list(table).iter().map(|&d| d - past(d)).collect();
-                let table = f.intern_labels(labels);
-                ins = Ins::Op(I::BrTable(table, default - past(default)));
-            }
-            _ => {}
-        }
+        ins = super::relabel(f, ins, |d| d - past(d));
         match ins {
             Ins::Op(I::LocalGet(l))
                 if let Some((value, set, id, a)) = facts[l as usize]

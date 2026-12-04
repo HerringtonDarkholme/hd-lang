@@ -34,25 +34,22 @@ pub fn lower<'a>(f: &mut Func, static_bytes: impl Fn(u32, u32) -> Option<&'a [u8
     }) {
         return false;
     }
-    let body = std::mem::take(&mut f.body);
-    let origins = f.origins.as_mut().map(std::mem::take);
-    let (outer, at) = (f.origin_at, f.at.take());
+    let at = f.at.take();
     let mut scratch = Scratch::default();
-    for (k, ins) in body.into_iter().enumerate() {
-        f.origin_at = origins.as_ref().and_then(|o| o[k]);
+    f.replay(|f, _, ins| {
         let (source, dest, copying) = match ins {
             Ins::Op(I::MemoryCopy { src_mem, dst_mem }) => (src_mem, dst_mem, true),
             Ins::Op(I::MemoryFill(memory)) => (memory, memory, false),
             _ => {
                 f.push(ins);
-                continue;
+                return;
             }
         };
         // A known large range already selected the bulk operation. It
         // needs neither a helper call nor a run-time length dispatch.
         if matches!(f.body.last(), Some(Ins::Op(I::I32Const(n))) if !(0..=SMALL).contains(n)) {
             f.push(ins);
-            continue;
+            return;
         }
         if let Some(Ins::Op(I::I32Const(n))) = f.body.last().copied()
             && (0..=SMALL).contains(&n)
@@ -81,8 +78,7 @@ pub fn lower<'a>(f: &mut Func, static_bytes: impl Fn(u32, u32) -> Option<&'a [u8
                 Helper::MemoryFill(dest)
             });
         }
-    }
-    f.origin_at = outer;
+    });
     f.at = at;
     f.rebuild_callees();
     true

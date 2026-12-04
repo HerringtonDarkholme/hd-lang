@@ -16,7 +16,7 @@ mod origin_tests {
     use wasm_encoder::BlockType;
 
     fn batch_branch_shapes(f: &mut Func) -> bool {
-        let sites = ifs(&f.body);
+        let sites = ifs(f);
         branch_shapes::run(f, &sites)
     }
 
