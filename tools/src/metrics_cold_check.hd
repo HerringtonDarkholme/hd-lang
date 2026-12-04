@@ -1,0 +1,84 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_files.Catalog
+use pkg.metrics_generate.generate_package
+use pkg.metrics_model.Target
+use pkg.metrics_process.HdCommand
+use pkg.metrics_run.{run as capture, problem}
+use pkg.metrics_temp.Directories
+use std.fs.{FsRead, FsWrite}
+use std.path.Path
+use std.process.Process
+use std.time.{Clock, monotonic, elapsed}
+use std.console.eprintln
+
+NAME := "cold-check"
+
+fn row(status: string, value: string, note: string?) -> Target:
+    Target {
+        metric: NAME,
+        name: "median cold check, 10k lines",
+        target: "≤ 1000 ms",
+        status,
+        value,
+        note,
+    }
+
+fn judged(samples: List[i64]) -> Target:
+    # The original fixture always records three successful checks.
+    milliseconds := samples.sorted()[1]
+    row(
+        if milliseconds <= 1000: "pass" else: "fail",
+        if milliseconds < 10: "${f64(milliseconds).to_fixed(1)} ms" else: "$milliseconds ms",
+        .None,
+    )
+
+fn measure!(
+    root: Path,
+    hd: &HdCommand,
+    directories: &Directories,
+) -> Result[Target, ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+    let mut catalog = Catalog::new(root)?
+    package := generate_package!(&mut catalog, NAME, 10000)?
+    source := directories.create!("pkg-10k")?
+    write_tree!(source, package.files)?
+    eprintln("  $NAME: ${package.lines} lines, 3 cold checks")
+    let mut samples: List[i64] = []
+    # cost: the original three sequential checks; each has a fresh copy and cache.
+    # Generation, copies and cleanup are linear in the fixture's entries/bytes.
+    for index in 0..3:
+        directory := directories.copy!(source, "cold")?
+        cache := directories.create!("cache")?
+        start := monotonic()
+        output := capture!(
+            hd,
+            ["check"],
+            directory,
+            [("HD_CACHE", .Some(string(cache)))],
+            seconds=30,
+        )?
+        milliseconds := elapsed(start).as_milliseconds()
+        if (reason := problem(&output, 30, "cold check ${index + 1}")?).is_some():
+            return .Ok(row("fail", "-", reason))
+        samples.push(milliseconds)
+    .Ok(judged(samples))
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    _suite: Path,
+    _memo: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+    using! directories = Directories::new(keep)
+    result := measure!(root, hd, &directories)
+    directories.close!()?
+    .Ok([result?])
+
+tests:
+    it("cold check uses the middle of three checks and an inclusive one-second target"):
+        assert_equal(judged([3000, 1000, 1]).value, "1000 ms")
+        assert_equal(judged([3000, 1000, 1]).status, "pass")
+        assert_equal(judged([1001, 1, 3000]).status, "fail")
+        assert_equal(judged([7, 2, 9]).value, "7.0 ms")
+        assert_equal(judged([0, 0, 0]).value, "0.0 ms")

@@ -1,0 +1,16 @@
+use std.host.{Signal, Signals}
+use std.process.{Command, Process}
+use std.task.join
+
+fn wait_for!(kind: Signal) -> string $ Signals:
+    $.use(Signals).wait!(kind)
+    "signal"
+
+# The `ready` task creates the file `ready` once the wait has started: the
+# harness then sends SIGINT to `hd` alone.
+fn ready!() -> string $ Process:
+    _ := Command.new("ready").status!()
+    "ready"
+
+it("a SIGINT sent to hd completes a test's wait of its kind"):
+    join!(wait_for(.Interrupt), ready())

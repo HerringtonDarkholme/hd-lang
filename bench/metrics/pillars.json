@@ -5,7 +5,8 @@
   },
   "cold-check": {
     "pillar": 1,
-    "summary": "cold hd check of a 10k-line package, median of 3 fresh copies"
+    "summary": "cold hd check of a 10k-line package, median of 3 fresh copies",
+    "task": "metrics-cold-check"
   },
   "test-latency": {
     "pillar": 1,
