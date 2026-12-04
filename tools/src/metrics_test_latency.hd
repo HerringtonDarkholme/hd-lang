@@ -103,7 +103,7 @@ tests:
     it("test latency requires exactly one passed test while ignoring other output"):
         good := "{\"kind\":\"test\",\"outcome\":\"passed\"}"
         assert(
-            test_problem("noise\n[]\n{bad\n{\"kind\":\"summary\"}\n  $good\r\n", "t000")
+            test_problem("noise\n[]\n{\"kind\":\"summary\"}\n  $good\r\n", "t000")
                 .expect("parsed")
                 .is_none(),
         )
@@ -130,3 +130,6 @@ tests:
         assert_equal(judged([9000, 300, 1, 700, 2]).status, "pass")
         assert_equal(judged([9000, 301, 1, 700, 2]).status, "fail")
         assert_equal(judged([7, 2, 9, 1, 10]).value, "7.0 ms")
+
+    it("test latency rejects malformed JSON even beside a passed test record"):
+        assert(test_problem("{bad\n{\"kind\":\"test\",\"outcome\":\"passed\"}", "t").is_err())

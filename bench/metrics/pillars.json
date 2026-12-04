@@ -38,7 +38,8 @@
   },
   "recheck-precision": {
     "pillar": 1,
-    "summary": "modules rechecked after a private body edit, and after a public signature edit"
+    "summary": "modules rechecked after a private body edit, and after a public signature edit",
+    "task": "metrics-recheck-precision"
   },
   "errors-per-run": {
     "pillar": 1,

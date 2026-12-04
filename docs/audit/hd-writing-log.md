@@ -212,3 +212,5 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-04 | Omitted `note` from a `Target` literal | `note` is required in `Target` | Yes | Set `note: .None` for measured rows. | GPT-6 Codex |
 | 2026-12-04 | Called `join` on `Map.keys()` | no method `join` on MapKeys[string, f64] | Yes | Collect the keys into a list before joining. | GPT-6 Codex |
 | 2026-12-04 | Called a logging helper in a test without binding Console | this needs `$ Console`, which the runner does not bind for this test case: bind it with $.with(Console=...) | Yes | Bind `MemoryConsole` for the test call. | GPT-6 Codex |
+| 2026-12-04 | Used a four-digit unbraced Unicode escape in an HD test string | invalid Unicode escape sequence | Yes | Use the braced `\u{feff}` escape. | GPT-6 Codex |
+| 2026-12-04 | Closed a multiline closure call on the body line | expected a line ending before `)` after a closure body | Yes | Keep the closure expression on one line before formatting. | GPT-6 Codex |
