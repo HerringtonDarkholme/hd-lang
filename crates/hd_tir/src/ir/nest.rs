@@ -225,6 +225,27 @@ pub fn buckets(n: usize, key: impl Fn(usize) -> u32) -> (Vec<u32>, Vec<u32>) {
     (at, items)
 }
 
+/// A compressed row table of `n` rows from (row, value) pairs by counting
+/// sort: row `r`'s values are `out[at[r]..at[r + 1]]`, in pair order.
+/// O(n + pairs).
+#[must_use]
+pub fn csr(n: usize, pairs: impl Iterator<Item = (u32, u32)> + Clone) -> (Vec<u32>, Vec<u32>) {
+    let mut at = vec![0u32; n + 1];
+    for (r, _) in pairs.clone() {
+        at[r as usize + 1] += 1;
+    }
+    for k in 0..n {
+        at[k + 1] += at[k];
+    }
+    let mut fill = at.clone();
+    let mut out = vec![0u32; at[n] as usize];
+    for (r, v) in pairs {
+        out[fill[r as usize] as usize] = v;
+        fill[r as usize] += 1;
+    }
+    (at, out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

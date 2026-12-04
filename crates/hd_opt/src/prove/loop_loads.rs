@@ -230,9 +230,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
         }
         .words()
         .ok_or("a hoisted load's place is a bare local")?;
-        let word = u32_of(b.extra.len());
-        b.extra.push(u32_of(words.len()));
-        b.extra.extend(words);
+        let word = b.push_record(&words);
         // Insertion `k` is value `n + k` (`insert_batch`).
         let read = u32_of(n + inserts.len());
         let syn = b.syn[l as usize];

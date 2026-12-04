@@ -4,7 +4,7 @@
 //! (`crates/hd_wasm/DESIGN.md` §23.28). The scan reads the
 //! backend's layout through [`ObjectLayout`].
 
-use hd_base::{DefId, HashSet, InstId, SliceSort as _};
+use hd_base::{DefId, HashSet, InstId};
 use hd_mono::{InstanceTable, ProgramEnv, Sub, subst};
 use hd_tir::ir::{Body, PlaceRoot, Tag, ref_word};
 use hd_types::{InternPool, Ty, TyData, TyList};
@@ -389,21 +389,10 @@ pub fn solve_flags(
     let out_of = |i: u32| &callees[from[i as usize] as usize..from[i as usize + 1] as usize];
     // The reversed edges, as one counting sort: `callers[rfrom[j]..rfrom[j
     // + 1]]` call `j`.
-    let mut rfrom = vec![0u32; n + 1];
-    for &j in callees {
-        rfrom[j as usize + 1] += 1;
-    }
-    for j in 0..n {
-        rfrom[j + 1] += rfrom[j];
-    }
-    let mut fill = rfrom.clone();
-    let mut by_callee = vec![0u32; callees.len()];
-    for i in 0..word(n) {
-        for &j in out_of(i) {
-            by_callee[fill[j as usize] as usize] = i;
-            fill[j as usize] += 1;
-        }
-    }
+    let (rfrom, by_callee) = hd_tir::ir::csr(
+        n,
+        (0..word(n)).flat_map(|i| out_of(i).iter().map(move |&j| (j, i))),
+    );
     let callers_of =
         |j: u32| &by_callee[rfrom[j as usize] as usize..rfrom[j as usize + 1] as usize];
     // A body is pure when it is local and calls only pure bodies: the
@@ -669,9 +658,9 @@ pub fn completes_at_once(
         }
     }
     // Instance and slot nodes share one reverse-edge worklist. Each node is
-    // marked once, and each edge is visited at most once after sorting.
+    // marked once, and each edge is visited at most once.
     let mut work = 0;
-    propagate_waits(&mut waits, &mut edges, &mut work);
+    propagate_waits(&mut waits, &edges, &mut work);
     Ok(Ready {
         instances: (0..n)
             .filter(|&i| !waits[i])
@@ -685,21 +674,14 @@ pub fn completes_at_once(
     })
 }
 
-fn propagate_waits(waits: &mut [bool], edges: &mut [(u32, u32)], work: &mut u64) {
-    edges.sort_stable();
-    let mut start = vec![0; waits.len() + 1];
-    for &(callee, _) in edges.iter() {
-        start[callee as usize + 1] += 1;
-    }
-    for i in 1..start.len() {
-        start[i] += start[i - 1];
-    }
+fn propagate_waits(waits: &mut [bool], edges: &[(u32, u32)], work: &mut u64) {
+    let (start, callers) = hd_tir::ir::csr(waits.len(), edges.iter().copied());
     *work += (waits.len() + edges.len()) as u64;
     let mut stack: Vec<u32> = (0..word(waits.len()))
         .filter(|&i| waits[i as usize])
         .collect();
     while let Some(j) = stack.pop() {
-        for &(_, caller) in &edges[start[j as usize]..start[j as usize + 1]] {
+        for &caller in &callers[start[j as usize] as usize..start[j as usize + 1] as usize] {
             *work += 1;
             if !std::mem::replace(&mut waits[caller as usize], true) {
                 stack.push(caller);
@@ -734,12 +716,12 @@ mod tests {
             }
             let mut waits = vec![false; n];
             let mut work = 0;
-            super::propagate_waits(&mut waits, &mut edges, &mut work);
+            super::propagate_waits(&mut waits, &edges, &mut work);
             assert!(waits.iter().all(|v| !v));
             assert_eq!(work, (n + edges.len()) as u64);
             waits[0] = true;
             work = 0;
-            super::propagate_waits(&mut waits, &mut edges, &mut work);
+            super::propagate_waits(&mut waits, &edges, &mut work);
             assert!(waits.iter().all(|v| *v));
             assert_eq!(work, (n + 2 * edges.len()) as u64);
         }

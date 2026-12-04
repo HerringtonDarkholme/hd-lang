@@ -268,8 +268,7 @@ fn root_at_headers(
             .push(local_flags::ASSIGNED | local_flags::READ);
         // Insertion `k` is value `n + k` (`insert_batch`).
         let read = hd_tir::ir::u32_of(n + inserts.len());
-        let rec = hd_tir::ir::u32_of(b.extra.len());
-        b.extra.extend([1, read]);
+        let rec = b.push_record(&[read]);
         let syn = b.syn[h.l as usize];
         for (tag, data, ty) in [
             (Tag::Read, [h.word, ReadMode::Borrow as u32], h.ty),
@@ -1040,7 +1039,7 @@ impl Lists<'_> {
                 }
             }
             scans(b.len());
-            csr(b.local_ty.len(), &edges)
+            hd_tir::ir::csr(b.local_ty.len(), edges.iter().copied())
         });
         let mut roots: Vec<ListRoot> = Vec::new();
         for &x in &reads[at[u] as usize..at[u + 1] as usize] {
@@ -1383,25 +1382,6 @@ fn scans(n: usize) {
             w.set(Some(k + n as u64));
         }
     });
-}
-
-/// Compressed rows of `edges` by source, over `nodes` nodes: node `x`'s
-/// targets are `succ[at[x]..at[x + 1]]`. O(nodes + edges).
-fn csr(nodes: usize, edges: &[(u32, u32)]) -> (Vec<u32>, Vec<u32>) {
-    let mut at = vec![0u32; nodes + 1];
-    for &(x, _) in edges {
-        at[x as usize + 1] += 1;
-    }
-    for x in 0..nodes {
-        at[x + 1] += at[x];
-    }
-    let mut fill = at.clone();
-    let mut succ = vec![0u32; edges.len()];
-    for &(x, y) in edges {
-        succ[fill[x as usize] as usize] = y;
-        fill[x as usize] += 1;
-    }
-    (at, succ)
 }
 
 #[cfg(test)]

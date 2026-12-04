@@ -256,7 +256,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
         }
         .words()
         .ok_or("a reused load's place is a bare local")?;
-        let word = push_record(b, &words);
+        let word = b.push_record(&words);
         // Insertion `k` is value `n + k` (`insert_batch`).
         let read = u32_of(n + inserts.len());
         let syn = b.syn[g.leader as usize];
@@ -292,7 +292,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
                     let rest = suffix_words(b, x, j).ok_or("a reused load's place is malformed")?;
                     let mut w = vec![place::ROOT_VALUE, read, place::PROJ_DEREF];
                     w.extend(rest);
-                    b.data[x][0] = push_record(b, &w);
+                    b.data[x][0] = b.push_record(&w);
                 }
             }
         }
@@ -459,12 +459,4 @@ fn record(b: &Body, i: usize) -> Option<&[u32]> {
     let len = *b.extra.get(at)? as usize;
     let rec = b.extra.get(at + 1..at + 1 + len)?;
     (rec.first() == Some(&place::ROOT_LOCAL)).then_some(rec)
-}
-
-/// Appends place record `words` and gives its word.
-fn push_record(b: &mut Body, words: &[u32]) -> u32 {
-    let word = u32_of(b.extra.len());
-    b.extra.push(u32_of(words.len()));
-    b.extra.extend_from_slice(words);
-    word
 }

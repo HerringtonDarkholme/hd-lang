@@ -233,29 +233,14 @@ impl Values {
         }
         // The `Break`s to each block, bucketed by their target (a
         // counting sort: `from[t]..from[t + 1]` are target `t`'s values).
-        let mut from = vec![0u32; n + 1];
-        for i in 0..n {
-            if body.tags[i] == Tag::Break
-                && let Some(&t) = body.label_inst.get(body.data[i][0] as usize)
-                && (t as usize) < n
-            {
-                from[t as usize + 1] += 1;
-            }
-        }
-        for t in 0..n {
-            from[t + 1] += from[t];
-        }
-        let mut next = from.clone();
-        let mut breaks = vec![NONE; from[n] as usize];
-        for i in 0..n {
-            if body.tags[i] == Tag::Break
-                && let Some(&t) = body.label_inst.get(body.data[i][0] as usize)
-                && (t as usize) < n
-            {
-                breaks[next[t as usize] as usize] = index(i);
-                next[t as usize] += 1;
-            }
-        }
+        let (from, breaks) = hd_tir::ir::buckets(n, |i| match body.tags[i] {
+            Tag::Break => body
+                .label_inst
+                .get(body.data[i][0] as usize)
+                .copied()
+                .unwrap_or(NONE),
+            _ => NONE,
+        });
         let mut out = Self {
             val: vec![None; n],
             decision: vec![NONE; n],
