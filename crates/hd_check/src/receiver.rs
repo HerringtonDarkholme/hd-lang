@@ -8,7 +8,7 @@
 //! The address is a reference value (`crates/hd_wasm/DESIGN.md`
 //! §15.2, "References"), built by `refs.rs`.
 
-use hd_base::{DefId, LocalId, NodeIdx, StageResult};
+use hd_base::{DefId, NodeIdx, StageResult};
 use hd_diag::{Code, FixSafety};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::ir::{ChoiceKind, NONE, Ref, Tag, local_flags};
@@ -17,6 +17,7 @@ use hd_types::{Ty, TyData};
 use crate::body::Ck;
 use crate::call::Hit;
 use crate::refs::{Operand, Place, Root};
+use crate::writable::Use;
 
 impl Ck<'_, '_> {
     /// Whether the method `method` takes a reference receiver, as
@@ -308,7 +309,7 @@ impl Ck<'_, '_> {
         };
         let place = match op {
             Operand::Place(p) => {
-                if mutable && !self.receiver_writable(&p, base, name) {
+                if mutable && !self.place_writable(&p, Use::Receiver(name), base) {
                     // The receiver is still read, so its binding is used.
                     self.read_place(&p, base);
                     return Ok(self.poison(base));
@@ -555,86 +556,6 @@ impl Ck<'_, '_> {
             "`{name}` takes `&mut self`, which changes the receiver in place, but this receiver is not a variable or a field of one; bind it with `let mut` first"
         );
         self.err(Code::NotWritable, n, &msg);
-    }
-
-    /// Whether a `&mut self` method may take the address of the place `p`
-    /// (`fn.method.auto-address.place-writable`); reports why not otherwise, with
-    /// a fix-it that makes the binding writable.
-    fn receiver_writable(&mut self, p: &Place, at: NodeRef<'_>, name: &str) -> bool {
-        match p.root {
-            Root::Local(l, _) => self.receiver_local_writable(l, at, name),
-            Root::Global(s, _, _) => {
-                let g = self.global_binding(s);
-                if g.is_some_and(|g| g.mutable) {
-                    true
-                } else {
-                    let binding = self.cx.names.text(s).to_owned();
-                    let msg = format!(
-                        "`{name}` takes `&mut self`, which changes `{binding}` in place, but `{binding}` is not `let mut`; bind it with `let mut`"
-                    );
-                    self.err(Code::NotWritable, at, &msg);
-                    false
-                }
-            }
-            Root::Deref(_, rt) => {
-                if self.ref_of(rt).is_some_and(|(_, m)| m) {
-                    true
-                } else {
-                    let msg = format!(
-                        "`{name}` takes `&mut self`, but the receiver is reached through a read-only reference {}; take it with `&mut`",
-                        self.show(rt)
-                    );
-                    self.err(Code::NotWritable, at, &msg);
-                    false
-                }
-            }
-            Root::Elem(list, _, lt) | Root::Slot(list, _, lt, _) => {
-                self.coll_change(list, lt, "this call", at)
-            }
-        }
-    }
-
-    /// Whether the local `l` is writable for a `&mut self` receiver: a
-    /// `let mut` binding or a `mut` parameter. Reports why not otherwise.
-    fn receiver_local_writable(&mut self, l: LocalId, at: NodeRef<'_>, name: &str) -> bool {
-        if self.mut_locals.contains(l) {
-            self.note_param_write(l, at.index());
-            return true;
-        }
-        let (sym, flags, syn) = {
-            let body = self.b.body_mut();
-            (
-                body.local_name[l.idx()],
-                body.local_flags[l.idx()],
-                body.local_syn[l.idx()],
-            )
-        };
-        let binding = self.cx.names.text(sym).to_owned();
-        let short = flags & local_flags::SHORT != 0;
-        let using = self.using_locals.contains(l);
-        let param = flags & local_flags::PARAM != 0;
-        let msg = if param && binding == "self" {
-            format!(
-                "`{name}` takes `&mut self`, but this method's `self` is its own read-only copy; take `&mut self` to change the caller's value"
-            )
-        } else if param {
-            format!(
-                "`{name}` takes `&mut self`, which changes `{binding}` in place, but parameter `{binding}` is the function's own copy, which never changes; write `mut {binding}`"
-            )
-        } else if short || using {
-            format!(
-                "`{name}` takes `&mut self`, which changes `{binding}` in place, but `{binding}` never changes; bind it with `let mut`"
-            )
-        } else {
-            format!(
-                "`{name}` takes `&mut self`, which changes `{binding}` in place, but `{binding}` is not `let mut`; bind it with `let mut`"
-            )
-        };
-        self.err(Code::NotWritable, at, &msg);
-        if !using {
-            self.writable_binding_fix(&binding, short, param, syn);
-        }
-        false
     }
 
     /// The fix-it that makes the binding declared at `decl` writable:

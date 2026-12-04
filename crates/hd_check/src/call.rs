@@ -19,6 +19,7 @@ use hd_types::{Inputs, ParamRef, Prim, Ty, TyData, TyList, VarKind, holds, with_
 
 use crate::body::{Ck, ExpectPosition, ProjectSite};
 use crate::ty::Named;
+use crate::writable::{Unwritable, Use};
 
 /// Own methods followed by shared immutable interface indexes. Every map
 /// is a persistent integer trie: extending a dependency copies key paths,
@@ -2178,41 +2179,8 @@ impl Ck<'_, '_> {
             .as_inst()
             .and_then(|i| self.b.body_mut().local_read(i.0 as usize))
             .filter(|l| !self.using_locals.contains(*l));
-        let Some(l) = direct else {
-            self.err(
-                Code::NotWritable,
-                n,
-                "calling an `FnMut` value may change it, so the callee must be writable: a `let mut` binding, a `mut` parameter, or a field reached through `&mut`",
-            );
-            return;
-        };
-        let body = self.b.body_mut();
-        let (sym, flags, syn) = (
-            body.local_name[l.idx()],
-            body.local_flags[l.idx()],
-            body.local_syn[l.idx()],
-        );
-        let binding = self.cx.names.text(sym).to_owned();
-        let param = flags & local_flags::PARAM != 0;
-        let fix = if param {
-            "write `mut"
-        } else {
-            "bind it with `let mut"
-        };
-        let msg = format!(
-            "calling `{binding}` may change it, since its value may change a capture, but `{binding}` is not writable; {fix} {binding}`"
-        );
-        self.err(Code::NotWritable, n, &msg);
-        // A closure initializer's own name is declared at the closure
-        // (`names.scope.recursive-closure`); its pattern is the binding's.
-        let tree = &self.cx.src.parse.tree;
-        let syn = match tree.node(syn).kind() {
-            SyntaxKind::ClosureExpr => tree
-                .parent(syn)
-                .map_or(syn, |at| crate::pat::binding_parts(tree.node(at)).0.index()),
-            _ => syn,
-        };
-        self.writable_binding_fix(&binding, flags & local_flags::SHORT != 0, param, syn);
+        let why = direct.map_or(Unwritable::NotAPlace, Unwritable::Local);
+        self.why_unwritable(why, Use::FnMutCall, n);
     }
 
     /// The concrete function type exposed by a value's `Fn[I, O, $R]` or

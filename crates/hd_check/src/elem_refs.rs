@@ -20,6 +20,7 @@ use hd_types::{Prim, Ty};
 use crate::body::Ck;
 use crate::expr::Indexed;
 use crate::refs::{Place, Root};
+use crate::writable::Use;
 
 /// `e` without its parentheses.
 pub(crate) fn strip_parens(mut e: NodeRef<'_>) -> NodeRef<'_> {
@@ -122,7 +123,7 @@ impl Ck<'_, '_> {
                     }
                 }
             };
-            if !fresh && !self.place_writable(&place, operand) {
+            if !fresh && !self.place_writable(&place, Use::Ref, operand) {
                 let p = self
                     .b
                     .emit(Tag::Poison, NONE, NONE, Ty::POISON, src.index());
@@ -233,7 +234,7 @@ impl Ck<'_, '_> {
             path: vec![],
             ty: vt,
         };
-        let ok = !mutable || self.place_writable(&place, src);
+        let ok = !mutable || self.place_writable(&place, Use::Ref, src);
         let inner = self.resolved(self.infer.resolve(self.pool(), vt));
         // An element reference loop's binding is local, as `&e` is
         // (`ref.expr.kind.always-local`).

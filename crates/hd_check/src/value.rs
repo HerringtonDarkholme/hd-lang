@@ -15,15 +15,15 @@
 //! map value's `Store [%m [%e] .b .x] v` at the number `%e` of the key's
 //! entry (`MapEntry`).
 
-use hd_base::{DefId, Fuel, HashMap, HashSet, LocalId, StageResult};
-use hd_diag::Code;
+use hd_base::{DefId, Fuel, HashMap, HashSet, StageResult};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
-use hd_tir::ir::{Place as TirPlace, PlaceRoot, Proj, Ref, Tag, local_flags};
+use hd_tir::ir::{Place as TirPlace, PlaceRoot, Proj, Ref, Tag};
 use hd_types::AdtId;
 use hd_types::{ANON_SUM, Ty, TyData};
 
 use crate::body::{Ck, ExpectPosition};
 use crate::refs::{Place, Root};
+use crate::writable::Use;
 
 /// Concrete containment under one immutable impl view. Edges normalize
 /// projections *after* substituting the containing instance's arguments
@@ -365,7 +365,17 @@ impl Ck<'_, '_> {
         if elem.is_none() {
             self.check_field_visible(bt, name, lhs);
         }
-        if !self.place_writable_for_field(&place, (base, lhs)) {
+        // A local root is read here, as a read of `base` would.
+        if let Root::Local(l, d) = place.root {
+            let mut name = base;
+            while matches!(name.kind(), SyntaxKind::FieldExpr | SyntaxKind::ParenExpr)
+                && let Some(inner) = name.children().next()
+            {
+                name = inner;
+            }
+            self.note_read(l, d, name);
+        }
+        if !self.place_writable(&place, Use::FieldWrite, lhs) {
             return Ok(());
         }
         self.push_field(&mut place, idx, ft);
@@ -382,112 +392,6 @@ impl Ck<'_, '_> {
         };
         self.store_field(&place, v, s);
         Ok(())
-    }
-
-    /// Whether a struct field of the place `p`, which `base` names, may be
-    /// written by a statement whose target is `at`; reports why not
-    /// otherwise. A local root is read here, as a read of `base`
-    /// would.
-    fn place_writable_for_field(
-        &mut self,
-        p: &Place,
-        (base, at): (NodeRef<'_>, NodeRef<'_>),
-    ) -> bool {
-        match p.root {
-            Root::Local(l, d) => {
-                let mut name = base;
-                while matches!(name.kind(), SyntaxKind::FieldExpr | SyntaxKind::ParenExpr)
-                    && let Some(inner) = name.children().next()
-                {
-                    name = inner;
-                }
-                self.note_read(l, d, name);
-                self.local_writable(l, at)
-            }
-            Root::Global(s, ..) => {
-                let Some(g) = self.global_binding(s) else {
-                    return true;
-                };
-                if g.mutable {
-                    return true;
-                }
-                if !self.imported_write(s, at) {
-                    let text = self.cx.names.text(s).to_owned();
-                    self.not_writable(&text, g.short, false, at);
-                }
-                false
-            }
-            // `ref.write.field`: through `&mut` only.
-            Root::Deref(_, rt) => {
-                if self.ref_of(rt).is_some_and(|(_, m)| m) {
-                    return true;
-                }
-                let msg = format!(
-                    "this writes through a read-only reference {}; take the reference with `&mut` to write through it",
-                    self.show(rt)
-                );
-                self.err(Code::NotWritable, at, &msg);
-                false
-            }
-            // A list element is a place of a writable list
-            // (`types.coll.element-place`).
-            Root::Slot(list, _, lt, e) => {
-                let index = self.cx.src.parse.tree.node(e);
-                let list_node = index.children().next().unwrap_or(index);
-                self.coll_change(list, lt, "this field write", list_node)
-            }
-            // A write names no pinned element (`PlaceUse::Write`).
-            Root::Elem(..) => true,
-        }
-    }
-
-    /// Whether the local `l` is writable: bound with `let mut`. Reports
-    /// why not otherwise.
-    fn local_writable(&mut self, l: LocalId, at: NodeRef<'_>) -> bool {
-        if self.mut_locals.contains(l) {
-            return true;
-        }
-        let name = self
-            .cx
-            .names
-            .text(self.b.body_mut().local_name[l.idx()])
-            .to_owned();
-        let flags = self.b.body_mut().local_flags[l.idx()];
-        let short = flags & local_flags::SHORT != 0 || self.using_locals.contains(l);
-        let param = flags & local_flags::PARAM != 0;
-        self.not_writable(&name, short, param, at);
-        // `fn.method.self-struct-write`: the fix takes `&mut self`; a
-        // parameter or a `let` becomes `mut` (`ref.place.not-writable.fix`).
-        // A `:=` binding is left to the author, who may want a copy.
-        if !short {
-            let syn = self.b.body_mut().local_syn[l.idx()];
-            self.writable_binding_fix(&name, short, param, syn);
-        }
-        false
-    }
-
-    /// Reports a field write through the binding `name`, which is not
-    /// `let mut` (`types.value.write.using-split`, `types.value.write.plain-param`,
-    /// `types.value.write.let`).
-    fn not_writable(&mut self, name: &str, short: bool, param: bool, at: NodeRef<'_>) {
-        if param {
-            let msg = if name == "self" {
-                "`self` is the method's own read-only copy of the receiver; take `&mut self` to change the caller's value".to_owned()
-            } else {
-                format!(
-                    "parameter `{name}` is the function's own copy, which never changes; write `mut {name}` to change the copy"
-                )
-            };
-            self.err(Code::NonReassignableParameterBinding, at, &msg);
-        } else if short {
-            let msg = format!("`{name}` never changes; bind it with `let mut` to change a field");
-            self.err(Code::NonReassignableBinding, at, &msg);
-        } else {
-            let msg = format!(
-                "`{name}` is not `let mut`, so it may only be reassigned as a whole; bind it with `let mut` to change a field"
-            );
-            self.err(Code::NotWritable, at, &msg);
-        }
     }
 
     /// Stores `v` into the struct field that ends the path of `place`:
@@ -517,7 +421,7 @@ impl Ck<'_, '_> {
                 (PlaceRoot::Local(l), fields.collect())
             }
             Root::Global(_, def, ty) => (PlaceRoot::Global(def, ty), fields.collect()),
-            // Reported by `place_writable_for_field`.
+            // Reported by `place_writable`.
             Root::Elem(..) => return,
         };
         let word = self.b.place(&TirPlace { root, proj });
