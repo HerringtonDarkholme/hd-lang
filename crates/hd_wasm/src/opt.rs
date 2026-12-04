@@ -1040,20 +1040,9 @@ pub fn zero_releases(f: &mut Func, cfg: &mut Option<Cfg>, visit: &mut dyn FnMut(
         return false;
     }
     *cfg = None;
-    let mut origins = Remap::new(f.origins.as_deref());
-    f.body = std::mem::take(&mut f.body)
-        .into_iter()
-        .enumerate()
-        .filter_map(|(at, ins)| {
-            if gone[at] {
-                None
-            } else {
-                origins.copy(at..at + 1);
-                Some(ins)
-            }
-        })
-        .collect();
-    origins.finish(f);
+    f.rewrite(Vec::new(), |_, at, ins, out| {
+        out.extend((!gone[at]).then_some(ins));
+    });
     true
 }
 
@@ -3237,18 +3226,10 @@ pub fn forward_with(f: &mut Func, np: u32, mut visit: impl FnMut()) -> bool {
     if !changed {
         return false;
     }
-    let body = std::mem::take(&mut f.body);
-    let mut out = Vec::with_capacity(body.len());
-    let mut origins = Remap::new(f.origins.as_deref());
-    for (i, ins) in body.into_iter().enumerate() {
+    f.rewrite(Vec::new(), |_, i, ins, out| {
         visit();
-        if next[i] != usize::MAX {
-            out.push(ins);
-            origins.copy(i..i + 1);
-        }
-    }
-    f.body = out;
-    origins.finish(f);
+        out.extend((next[i] != usize::MAX).then_some(ins));
+    });
     true
 }
 
@@ -4033,21 +4014,12 @@ pub fn exits(f: &mut Func) -> bool {
     if returns.is_empty() {
         return false;
     }
-    let mut origins = Remap::new(f.origins.as_deref());
-    let mut out = Vec::with_capacity(b.len());
-    for (at, ins) in b.iter().enumerate() {
-        if gone[at] {
-            continue;
+    f.rewrite(Vec::new(), |_, at, ins, out| {
+        if !gone[at] {
+            let ret = returns.binary_search(&at).is_ok();
+            out.push(if ret { Ins::Op(I::Return) } else { ins });
         }
-        out.push(if returns.binary_search(&at).is_ok() {
-            Ins::Op(I::Return)
-        } else {
-            *ins
-        });
-        origins.copy(at..at + 1);
-    }
-    f.body = out;
-    origins.finish(f);
+    });
     true
 }
 
@@ -4309,18 +4281,10 @@ fn block_frames(f: &Func, visit: &mut impl FnMut()) -> Option<(Vec<BlockFrame>, 
 pub fn blocks_with(f: &mut Func, arity: &Arity, mut visit: impl FnMut()) -> bool {
     let falls = no_op_controls(f, arity, &mut visit);
     if !falls.is_empty() {
-        let mut origins = Remap::new(f.origins.as_deref());
-        let body = std::mem::take(&mut f.body);
-        let mut out = Vec::with_capacity(body.len() - falls.len());
         let mut next = falls.iter().copied().peekable();
-        for (at, ins) in body.into_iter().enumerate() {
-            if next.next_if_eq(&at).is_none() {
-                out.push(ins);
-                origins.copy(at..at + 1);
-            }
-        }
-        f.body = out;
-        origins.finish(f);
+        f.rewrite(Vec::new(), |_, at, ins, out| {
+            out.extend(next.next_if_eq(&at).is_none().then_some(ins));
+        });
     }
     let Some((mut frames, ids)) = block_frames(f, &mut visit) else {
         return !falls.is_empty();
@@ -4328,14 +4292,11 @@ pub fn blocks_with(f: &mut Func, arity: &Arity, mut visit: impl FnMut()) -> bool
     if frames.iter().all(|frame| frame.keep) {
         return !falls.is_empty();
     }
-    let mut origins = Remap::new(f.origins.as_deref());
-    let body = std::mem::take(&mut f.body);
-    let mut out = Vec::with_capacity(body.len());
     let mut stack = vec![0];
     let mut kept = 1;
-    for (i, ins) in body.into_iter().enumerate() {
+    f.rewrite(Vec::new(), |f, i, ins, out| {
         visit();
-        let rewritten = match ins {
+        out.extend(match ins {
             Ins::Op(I::Block(_) | I::Loop(_) | I::If(_)) => {
                 let id = ids[i];
                 stack.push(id);
@@ -4354,14 +4315,8 @@ pub fn blocks_with(f: &mut Func, arity: &Arity, mut visit: impl FnMut()) -> bool
                 visit();
                 kept - frames[stack[stack.len() - 1 - d as usize]].kept_depth
             })),
-        };
-        if let Some(ins) = rewritten {
-            out.push(ins);
-            origins.copy(i..i + 1);
-        }
-    }
-    f.body = out;
-    origins.finish(f);
+        });
+    });
     true
 }
 
@@ -4646,22 +4601,13 @@ pub fn static_counts(f: &mut Func, retain: Hash128, arity: &Arity, static_params
     if gone.is_empty() {
         return false;
     }
-    let mut origins = Remap::new(f.origins.as_deref());
-    let body = std::mem::take(&mut f.body);
     let mut next = gone.iter().peekable();
-    for (k, ins) in body.into_iter().enumerate() {
-        if let Some(&&(at, n)) = next.peek()
-            && at == k
-        {
-            next.next();
-            f.body.extend(std::iter::repeat_n(Ins::Op(I::Drop), n));
-            origins.merged(k..k + 1, n);
-        } else {
-            f.body.push(ins);
-            origins.copy(k..k + 1);
+    f.rewrite(Vec::new(), |_, k, ins, out| {
+        match next.next_if(|&&(at, _)| at == k) {
+            Some(&(_, n)) => out.extend(std::iter::repeat_n(Ins::Op(I::Drop), n)),
+            None => out.push(ins),
         }
-    }
-    origins.finish(f);
+    });
     true
 }
 
@@ -4913,20 +4859,10 @@ pub fn effect_free_calls(funcs: &mut [Option<Func>], symbols: &Symbols) -> Vec<b
         if f.raw.is_some() || !f.body.iter().any(|ins| gone(ins).is_some()) {
             continue;
         }
-        let mut origins = Remap::new(f.origins.as_deref());
-        let mut body = Vec::with_capacity(f.body.len());
-        for (at, ins) in std::mem::take(&mut f.body).into_iter().enumerate() {
-            if let Some(params) = gone(&ins) {
-                let origin = origins.first(at..at + 1);
-                origins.repeat(origin, params);
-                body.extend(std::iter::repeat_n(Ins::Op(I::Drop), params));
-            } else {
-                origins.copy(at..at + 1);
-                body.push(ins);
-            }
-        }
-        f.body = body;
-        origins.finish(f);
+        f.rewrite(Vec::new(), |_, _, ins, out| match gone(&ins) {
+            Some(params) => out.extend(std::iter::repeat_n(Ins::Op(I::Drop), params)),
+            None => out.push(ins),
+        });
         f.rebuild_callees();
         changed[k] = true;
     }
@@ -4951,9 +4887,6 @@ pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
         return false;
     }
     let [t, b, c] = f.locals([Val::I32, Val::I32, Val::I32]);
-    let body = std::mem::take(&mut f.body);
-    let origins = f.origins.as_mut().map(std::mem::take);
-    let outer = f.origin_at;
     let outer_anchor = f.at;
     // Leaves the header's address in `b` and its count in `c`, branching
     // out of the enclosing block for null.
@@ -4969,8 +4902,7 @@ pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
         f.op(I::I32Load(mem(HEAP, 0, 2)));
         f.op(I::LocalTee(c));
     };
-    for (position, ins) in body.into_iter().enumerate() {
-        f.origin_at = origins.as_ref().and_then(|o| o[position]);
+    f.replay(|f, _, ins| {
         f.at = ins.call_anchor();
         let known = match ins {
             Ins::Call(id, _) => match &*f.symbol(id) {
@@ -5028,8 +4960,7 @@ pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
             }
             None => f.push(ins),
         }
-    }
-    f.origin_at = outer;
+    });
     f.at = outer_anchor;
     true
 }

@@ -1023,6 +1023,48 @@ impl Func {
             .extend(self.body.iter().copied().filter_map(Self::edge));
     }
 
+    /// Rebuilds the body as `head`, which takes the root origin, then what
+    /// `each` writes to `out` for each instruction `at`, which takes `at`'s.
+    pub(crate) fn rewrite(
+        &mut self,
+        head: Vec<Ins>,
+        mut each: impl FnMut(&mut Self, usize, Ins, &mut Vec<Ins>),
+    ) {
+        let mut origins = crate::origins::Remap::new(self.origins.as_deref());
+        origins.repeat(self.origin_root, head.len());
+        let body = std::mem::take(&mut self.body);
+        let mut out = head;
+        out.reserve(body.len());
+        for (at, ins) in body.into_iter().enumerate() {
+            let before = out.len();
+            each(self, at, ins, &mut out);
+            origins.merged(at..at + 1, out.len() - before);
+        }
+        self.body = out;
+        origins.finish(self);
+    }
+
+    /// Appends `tail` with the root origin.
+    pub(crate) fn append_root(&mut self, tail: Vec<Ins>) {
+        if let Some(origins) = &mut self.origins {
+            origins.resize(self.body.len() + tail.len(), self.origin_root);
+        }
+        self.body.extend(tail);
+    }
+
+    /// Emits the body again through `each`, which pushes what instruction
+    /// `at` becomes under `at`'s origin; `origin_at` is restored after.
+    pub(crate) fn replay(&mut self, mut each: impl FnMut(&mut Self, usize, Ins)) {
+        let body = std::mem::take(&mut self.body);
+        let origins = self.origins.as_mut().map(std::mem::take);
+        let outer = self.origin_at;
+        for (at, ins) in body.into_iter().enumerate() {
+            self.origin_at = origins.as_ref().and_then(|o| o[at]);
+            each(self, at, ins);
+        }
+        self.origin_at = outer;
+    }
+
     pub fn set_origin_source_len(&mut self, len: usize) {
         self.count_origin_base = Some(u32::try_from(len).expect("TIR instructions"));
     }
@@ -1174,7 +1216,7 @@ impl Func {
     /// Resolves static addresses before ordinary constant/local optimization.
     /// A linked extension instead loads its allocated segment base from `base`.
     pub fn resolve_statics(&mut self, base: Option<Global>) {
-        if base.is_none() {
+        let Some(base) = base else {
             for ins in &mut self.body {
                 if let Ins::Static(at) = *ins
                     && at & PENDING == 0
@@ -1184,24 +1226,19 @@ impl Func {
                 }
             }
             return;
-        }
-        let body = std::mem::take(&mut self.body);
-        let origins = self.origins.as_mut().map(std::mem::take);
-        let outer = self.origin_at;
-        for (i, ins) in body.into_iter().enumerate() {
-            self.origin_at = origins.as_ref().and_then(|o| o[i]);
+        };
+        self.replay(|f, _, ins| {
             if let Ins::Static(at) = ins {
-                self.global_get(base.expect("extension data base"));
+                f.global_get(base);
                 let offset = at.checked_sub(STATIC_BASE).expect("static segment address");
                 if offset != 0 {
-                    self.u32(offset);
-                    self.op(Instruction::I32Add);
+                    f.u32(offset);
+                    f.op(Instruction::I32Add);
                 }
             } else {
-                self.push(ins);
+                f.push(ins);
             }
-        }
-        self.origin_at = outer;
+        });
         self.rebuild_callees();
     }
 
@@ -3330,17 +3367,13 @@ impl Module {
         let (symbols, cancellable) = (&self.symbols, self.cancellable);
         hd_sched::par_each_mut(&mut self.funcs, |_, f| {
             let Some(f) = f else { return };
-            let body = std::mem::take(&mut f.body);
-            let origins = f.origins.as_mut().map(std::mem::take);
-            let outer = f.origin_at;
-            for (position, ins) in body.into_iter().enumerate() {
-                f.origin_at = origins.as_ref().and_then(|o| o[position]);
+            f.replay(|f, _, ins| {
                 if let Ins::Call(id, anchor) = ins
                     && let Some(sig) = cold.get(&id)
                 {
                     f.push(Ins::TableSlot(id));
                     f.push(Ins::CallIndirect(*sig, anchor));
-                    continue;
+                    return;
                 }
                 let helper = match ins {
                     Ins::Call(id, _) => match &*symbols.get(id) {
@@ -3355,8 +3388,7 @@ impl Module {
                     4 => {}
                     _ => f.push(ins),
                 }
-            }
-            f.origin_at = outer;
+            });
             f.rebuild_callees();
         });
         self.reach();
