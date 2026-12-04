@@ -1,6 +1,6 @@
 # Module `std.collections.map`
 
-The `Map` methods beside the language-tier `len`, `get` and `remove`.
+The `Map` methods: `len`, `get` and `remove`, which are intrinsics, and those written in hd.
 
 - [`MapKeys`](#MapKeys): A snapshot cursor over a map's keys.
 - [`MapValues`](#MapValues): A snapshot cursor over a map's values.
@@ -46,6 +46,36 @@ See [std-collections.map.drain](../../../spec/std/collections.md#r-std-collectio
 ```hd
 impl[K < Eq & Hash, V] Map[K, V]
 ```
+
+<a id="Map.len"></a>
+### `Map.len`
+
+```hd
+pub fn len(self) -> usize
+```
+
+Returns the number of entries.
+See [std-collections.core.methods](../../../spec/std/collections.md#r-std-collections.core.methods).
+
+<a id="Map.get"></a>
+### `Map.get`
+
+```hd
+pub fn get(self, key: K) -> V?
+```
+
+Returns `.Some` of a copy of the value for `key`, or `.None` when the map has no equal key.
+See [std-collections.core.methods](../../../spec/std/collections.md#r-std-collections.core.methods).
+
+<a id="Map.remove"></a>
+### `Map.remove`
+
+```hd
+pub fn remove(&mut self, key: K) -> V?
+```
+
+Removes the entry for `key` and returns its value, or `.None` when the map has no equal key.
+See [std-collections.core.changing-ref](../../../spec/std/collections.md#r-std-collections.core.changing-ref).
 
 <a id="Map.retain"></a>
 ### `Map.retain`
