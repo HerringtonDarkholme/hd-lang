@@ -29,19 +29,18 @@ struct Origin {
     fields: Vec<Proj>,
 }
 
-fn copy(origin: Option<&Origin>, measure: &mut impl FnMut(usize)) -> Option<Origin> {
+fn copy(origin: Option<&Origin>) -> Option<Origin> {
     origin.map(|origin| {
-        measure(1 + origin.fields.len());
+        super::flow::charge(1 + origin.fields.len());
         origin.clone()
     })
 }
 
-fn value(origins: &[Option<Origin>], word: u32, measure: &mut impl FnMut(usize)) -> Option<Origin> {
+fn value(origins: &[Option<Origin>], word: u32) -> Option<Origin> {
     copy(
         Ref(word)
             .as_inst()
             .and_then(|v| origins[v.0 as usize].as_ref()),
-        measure,
     )
 }
 
@@ -50,12 +49,11 @@ fn through(
     word: u32,
     values: &[Option<Origin>],
     locals: &[Option<Origin>],
-    measure: &mut impl FnMut(usize),
 ) -> Option<Origin> {
     let p = b.view(word);
     let mut origin = match p.root {
-        Root::Local(l) => copy(locals[l as usize].as_ref(), measure),
-        Root::Value(v) => value(values, v, measure),
+        Root::Local(l) => copy(locals[l as usize].as_ref()),
+        Root::Value(v) => value(values, v),
         _ => None,
     }?;
     let mut steps = p.steps(b);
@@ -63,7 +61,7 @@ fn through(
         return None;
     }
     for step in steps {
-        measure(1);
+        super::flow::charge(1);
         if !matches!(step, Proj::Field(_)) || origin.fields.len() == FIELDS {
             return None;
         }
@@ -77,16 +75,6 @@ pub(super) fn run(
     cx: &dyn OwnCx,
     topo: &mut Topology,
     edits: &mut splice::Tables,
-) -> Result<(), String> {
-    forward(b, cx, topo, edits, |_| {})
-}
-
-fn forward(
-    b: &mut Body,
-    cx: &dyn OwnCx,
-    topo: &mut Topology,
-    edits: &mut splice::Tables,
-    mut measure: impl FnMut(usize),
 ) -> Result<(), String> {
     if !cx.summarizes() || cx.suspending(b.item) || !b.tags.contains(&Tag::Ref) {
         return Ok(());
@@ -103,7 +91,7 @@ fn forward(
     // shared-place work before scanning any path; budget exhaustion keeps
     // the original storage and dynamic checks, as alias exhaustion does.
     for i in 0..n {
-        measure(1);
+        super::flow::charge(1);
         if b.tags[i].operands().0 == Op::Place {
             let p = b.view(b.data[i][0]);
             if p.to - p.from > u32_of(2 * FIELDS) {
@@ -111,7 +99,7 @@ fn forward(
             }
         }
     }
-    measure(n + b.local_ty.len() + b.cap_local.len());
+    super::flow::charge(n + b.local_ty.len() + b.cap_local.len());
     let mut eligible: Vec<_> = b
         .local_ty
         .iter()
@@ -122,7 +110,7 @@ fn forward(
     }
     let mut stores = vec![0usize; b.local_ty.len()];
     for i in 0..n {
-        measure(1);
+        super::flow::charge(1);
         if b.tags[i] == Tag::Store {
             let p = b.view(b.data[i][0]);
             if p.whole()
@@ -136,10 +124,10 @@ fn forward(
     let mut locals = vec![None; b.local_ty.len()];
     let mut rewritten = vec![None; n];
     for i in 0..n {
-        measure(1);
+        super::flow::charge(1);
         let [a, w] = b.data[i];
         if matches!(b.tags[i], Tag::Read | Tag::Store | Tag::Ref) {
-            rewritten[i] = through(b, a, &values, &locals, &mut measure);
+            rewritten[i] = through(b, a, &values, &locals);
         }
         if b.tags[i] == Tag::Store {
             let p = b.view(a);
@@ -148,7 +136,7 @@ fn forward(
                 && stores[l as usize] == 1
                 && b.local_flags[l as usize] & local_flags::PARAM == 0
             {
-                locals[l as usize] = value(&values, w, &mut measure);
+                locals[l as usize] = value(&values, w);
             }
         }
         if !cx.plain_reference(b.ty[i]) {
@@ -157,7 +145,7 @@ fn forward(
         values[i] = match b.tags[i] {
             Tag::Ref if w & ref_word::LOCAL != 0 && w & ref_word::TAKES == 0 => {
                 if let Some(origin) = &rewritten[i] {
-                    copy(Some(origin), &mut measure)
+                    copy(Some(origin))
                 } else {
                     let p = b.view(a);
                     if let Root::Local(l) = p.root
@@ -166,7 +154,7 @@ fn forward(
                         let fields: Vec<_> = p
                             .steps(b)
                             .take(FIELDS + 1)
-                            .inspect(|_| measure(1))
+                            .inspect(|_| super::flow::charge(1))
                             .collect();
                         (fields.len() <= FIELDS
                             && fields.iter().all(|p| matches!(p, Proj::Field(_))))
@@ -181,14 +169,12 @@ fn forward(
                 if p.whole()
                     && let Root::Local(l) = p.root
                 {
-                    copy(locals[l as usize].as_ref(), &mut measure)
+                    copy(locals[l as usize].as_ref())
                 } else {
                     None
                 }
             }
-            Tag::Coerce if b.same_value_coercion(i) && !b.provider_ref(i) => {
-                value(&values, a, &mut measure)
-            }
+            Tag::Coerce if b.same_value_coercion(i) && !b.provider_ref(i) => value(&values, a),
             _ => None,
         };
     }
@@ -200,7 +186,7 @@ fn forward(
     }
     let mut ops: Vec<Operand> = Vec::new();
     for i in 0..n {
-        measure(1);
+        super::flow::charge(1);
         if b.tags[i] == Tag::Ref
             && values[i].is_none()
             && let Root::Local(l) = b.view(b.data[i][0]).root
@@ -209,7 +195,7 @@ fn forward(
         }
         super::operands(b, i, &mut ops);
         for op in &ops {
-            measure(1);
+            super::flow::charge(1);
             let Some(origin) = &values[op.value as usize] else {
                 continue;
             };
@@ -250,7 +236,7 @@ fn forward(
     topo.build(b);
     edits.clear();
     for i in 0..n {
-        measure(1);
+        super::flow::charge(1);
         if values[i].as_ref().is_some_and(|o| !bad[o.local as usize]) {
             edits.remove(u32_of(i));
             continue;
@@ -391,15 +377,15 @@ mod tests {
             for width in [1, 100, 1000] {
                 let mut b = generated(width, depth, 0, false);
                 let input = b.len() + b.extra.len();
-                let mut work = 0;
-                forward(
-                    &mut b,
-                    &Facts,
-                    &mut Topology::default(),
-                    &mut splice::Tables::default(),
-                    |count| work += count,
-                )
-                .unwrap();
+                let (out, work) = super::super::flow::work::measure(|| {
+                    run(
+                        &mut b,
+                        &Facts,
+                        &mut Topology::default(),
+                        &mut splice::Tables::default(),
+                    )
+                });
+                out.unwrap();
                 assert!(!b.tags.contains(&Tag::Ref));
                 assert!(verify_checked(&b).is_empty());
                 assert!(
@@ -424,27 +410,26 @@ mod tests {
             generated(1000, 20, 1000, false),
         ] {
             let before = b.clone();
-            forward(
+            run(
                 &mut b,
                 &Facts,
                 &mut Topology::default(),
                 &mut splice::Tables::default(),
-                |_| {},
             )
             .unwrap();
             assert_eq!(b, before);
         }
         let mut b = generated(1, 20, 20, false);
-        let mut work = 0;
         let input = b.len() + b.extra.len();
-        forward(
-            &mut b,
-            &Facts,
-            &mut Topology::default(),
-            &mut splice::Tables::default(),
-            |count| work += count,
-        )
-        .unwrap();
+        let (out, work) = super::super::flow::work::measure(|| {
+            run(
+                &mut b,
+                &Facts,
+                &mut Topology::default(),
+                &mut splice::Tables::default(),
+            )
+        });
+        out.unwrap();
         assert!(!b.tags.contains(&Tag::Ref));
         assert!(work <= (FIELDS + 16) * input);
     }

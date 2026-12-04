@@ -102,43 +102,6 @@ export function helpText(hd: HdCommand): Promise<{ readonly all: string; readonl
   return found;
 }
 
-/** How to run `hd check` with a given number of threads. */
-export interface ThreadControl {
-  /** The flag or variable, for a report. */
-  readonly name: string;
-  readonly args: (threads: number) => string[];
-  readonly env: (threads: number) => Record<string, string>;
-  /** The control to use when this one is a flag the hd rejects. */
-  readonly fallback?: ThreadControl;
-}
-
-/**
- * The documented thread control of `hd check`: a `--jobs`, `--threads` or
- * `-j` flag in `hd help check`, else an `HD_THREADS`, `HD_JOBS` or
- * `HD_PARALLELISM` variable named in any help text. The flag comes first
- * because it is the documented command-line control; an older hd lists a
- * flag it rejects, so the variable stays as `fallback`. Undefined when none
- * is documented.
- */
-export function findThreadControl(checkHelp: string, allHelp: string): ThreadControl | undefined {
-  const name = /\b(HD_(?:THREADS|JOBS|PARALLELISM|NUM_THREADS))\b/.exec(allHelp)?.[1];
-  const variable: ThreadControl | undefined = name
-    ? { name, args: () => [], env: (threads) => ({ [name]: String(threads) }) }
-    : undefined;
-  const named = (pattern: string) =>
-    new RegExp(`(?:^|\\s)(${pattern})(?=[\\s=,]|$)`, "m").exec(checkHelp)?.[1];
-  const flag = named("--jobs|--threads") ?? named("-j");
-  if (flag) {
-    return {
-      name: flag,
-      args: (threads) => (flag === "-j" ? [`-j${threads}`] : [`${flag}=${threads}`]),
-      env: () => ({}),
-      ...(variable ? { fallback: variable } : {}),
-    };
-  }
-  return variable;
-}
-
 /** Where a compilation cache lives, as found by `findCompileCache`. */
 export interface CompileCache {
   /** `HD_CACHE`, or `package` for files the check wrote inside the package. */

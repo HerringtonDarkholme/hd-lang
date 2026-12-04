@@ -2,17 +2,8 @@ use pkg.doc_files.{ToolError, files}
 use pkg.metrics_diagnostics.{clean, diagnostics}
 use pkg.metrics_files.{Catalog, manifest}
 use pkg.metrics_process.{HdCommand, excerpt, invoke, supports_command}
-use std.fs.{
-    EntryKind,
-    FsRead,
-    FsWrite,
-    create_dir_all,
-    list_dir,
-    read_text,
-    set_permissions,
-    temp_dir,
-    write_text,
-}
+use std.fs.{FsRead, FsWrite, create_dir_all, read_text, temp_dir, write_text}
+use pkg.metrics_temp.writable
 use std.path.Path
 use std.process.Process
 use std.time.Clock
@@ -31,31 +22,11 @@ pub fn has_git!(cwd: Path) -> bool $ Process + Clock:
     git := HdCommand { argv: ["git"], display: "git" }
     invoke!(&git, ["--version"], cwd).map(fn(output): output.status == 0).unwrap_or(false)
 
-fn writable!(root: Path) -> Result[void, ToolError] $ FsRead + FsWrite:
-    let mut todo = [root]
-    while !todo.is_empty():
-        let .Some(directory) = todo.pop() else:
-            break
-        set_permissions!(directory, 0o700).map_err(fn(error): ToolError.Host("$error"))?
-        for entry in list_dir!(directory).map_err(fn(error): ToolError.Host("$error"))?:
-            if entry.kind == .Symlink:
-                continue
-            if entry.kind == .Directory:
-                todo.push(entry.path)
-            else:
-                set_permissions!(entry.path, entry.mode.unwrap_or(0) | 0o600)
-                    .map_err(fn(error): ToolError.Host("$error"))?
-    .Ok(())
-
-fn prepare_and_check!(
-    hd: &HdCommand,
-    catalog: &mut Catalog,
+pub fn local_remote!(
     root: Path,
-) -> Result[string?, ToolError] $ Process + Clock + FsRead + FsWrite:
-    help := root.join("help")
-    create_dir_all!(help).map_err(fn(error): ToolError.Host("$error"))?
-    if !supports_command!(hd, "add", help)?:
-        return .Ok(.Some("no dependency to check: no hd add"))
+    catalog: &mut Catalog,
+) -> Result[List[(string, string)], ToolError] $ FsRead + FsWrite + Process + Clock:
+    # cost: two fixture files and four fixed git commands, one setup per remote.
     repository := root.join("remotes/acme/dep.git")
     home := root.join("home")
     create_dir_all!(repository).map_err(fn(error): ToolError.Host("$error"))?
@@ -83,6 +54,18 @@ fn prepare_and_check!(
         result := invoke!(&git, args, repository, env)?
         if result.status != 0:
             return .Err(.Host("git ${args[0]} failed: ${result.stderr.trim()}"))
+    .Ok(env)
+
+fn prepare_and_check!(
+    hd: &HdCommand,
+    catalog: &mut Catalog,
+    root: Path,
+) -> Result[string?, ToolError] $ Process + Clock + FsRead + FsWrite:
+    help := root.join("help")
+    create_dir_all!(help).map_err(fn(error): ToolError.Host("$error"))?
+    if !supports_command!(hd, "add", help)?:
+        return .Ok(.Some("no dependency to check: no hd add"))
+    env := local_remote!(root, catalog)?
     dependent := root.join("dependent")
     write_tree!(
         dependent,

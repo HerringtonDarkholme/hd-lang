@@ -5,11 +5,13 @@
   },
   "cold-check": {
     "pillar": 1,
-    "summary": "cold hd check of a 10k-line package, median of 3 fresh copies"
+    "summary": "cold hd check of a 10k-line package, median of 3 fresh copies",
+    "task": "metrics-cold-check"
   },
   "test-latency": {
     "pillar": 1,
-    "summary": "edit, then hd test --filter for one test case in a 10k-line package; median of 5"
+    "summary": "edit, then hd test --filter for one test case in a 10k-line package; median of 5",
+    "task": "metrics-test-latency"
   },
   "mistakes": {
     "pillar": 1,
@@ -88,11 +90,13 @@
   },
   "parallel-speedup": {
     "pillar": 2,
-    "summary": "check of the 50k-line package with 1 thread against all cores"
+    "summary": "check of the 50k-line package with 1 thread against all cores",
+    "task": "metrics-parallel-speedup"
   },
   "cache-contention": {
     "pillar": 2,
-    "summary": "8 processes filling one cache at once: no corruption, each entry computed once"
+    "summary": "8 processes filling one cache at once: no corruption, each entry computed once",
+    "task": "metrics-cache-contention"
   },
   "cache-growth": {
     "pillar": 2,

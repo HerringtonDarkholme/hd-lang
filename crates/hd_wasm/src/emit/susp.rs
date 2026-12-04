@@ -2249,11 +2249,7 @@ fn direct_body(f: &mut crate::module::Func) {
             .map(|(l, name)| (local(l), name))
             .collect();
     }
-    let body = std::mem::take(&mut f.body);
-    let origins = f.origins.as_mut().map(std::mem::take);
-    let outer = f.origin_at;
-    for (at, mut ins) in body.into_iter().enumerate() {
-        f.origin_at = origins.as_ref().and_then(|o| o[at]);
+    f.replay(|f, _, mut ins| {
         if let Ins::Op(I::LocalGet(l) | I::LocalSet(l) | I::LocalTee(l)) = &mut ins {
             *l = local(*l);
         }
@@ -2261,8 +2257,7 @@ fn direct_body(f: &mut crate::module::Func) {
             f.op(I::Drop);
         }
         f.push(ins);
-    }
-    f.origin_at = outer;
+    });
     f.op(I::Drop);
     crate::opt::fold_local_constants(f, &|_, _| None);
     crate::opt::drops(f);

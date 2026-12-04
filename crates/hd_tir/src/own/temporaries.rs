@@ -40,7 +40,6 @@ pub(crate) fn run(
         topo,
         tables,
         edits,
-        |_| {},
     )
 }
 
@@ -56,7 +55,7 @@ fn reference_value(body: &Body, i: usize, local: impl Fn(Ty) -> bool) -> Option<
 }
 
 /// Scans instructions a bounded number of times, walks each Read root once,
-/// and copies each shared place record once. `measure` counts those actual visits and bulk copies for the cost test.
+/// and copies each shared place record once. `flow::charge` counts those actual visits and bulk copies for the cost test.
 fn normalize(
     body: &mut Body,
     source: impl Fn(&Body, usize) -> Option<usize>,
@@ -65,11 +64,10 @@ fn normalize(
     topo: &mut Topology,
     tables: &mut Tables,
     edits: &mut splice::Tables,
-    mut measure: impl FnMut(usize),
 ) -> Result<(), String> {
     let direct = |body: &Body, i: usize| source(body, i).filter(|value| *value < body.len());
     let found = (0..body.len()).any(|i| {
-        measure(1);
+        super::flow::charge(1);
         direct(body, i).is_some()
     });
     if !found {
@@ -84,9 +82,9 @@ fn normalize(
     tables.seen.clear();
     tables.seen.resize(body.len(), false);
     tables.pending.clear();
-    measure(2 * body.len());
+    super::flow::charge(2 * body.len());
     for i in 0..body.len() {
-        measure(1);
+        super::flow::charge(1);
         let Some(value) = direct(body, i) else {
             continue;
         };
@@ -100,7 +98,7 @@ fn normalize(
         }
     }
     while let Some(value) = tables.pending.pop() {
-        measure(1);
+        super::flow::charge(1);
         let Root::Value(parent) = body.view(body.data[value][0]).root else {
             continue;
         };
@@ -118,7 +116,7 @@ fn normalize(
         (tables.sources[i] != NONE).then_some(tables.sources[i] as usize)
     };
     let planned = tables.sources.iter().any(|source| {
-        measure(1);
+        super::flow::charge(1);
         *source != NONE
     });
     if !planned {
@@ -133,14 +131,14 @@ fn normalize(
     tables.first.resize(body.len(), NONE);
     tables.nested.clear();
     tables.nested.resize(body.len(), false);
-    measure(3 * body.len() + body.extra.len());
+    super::flow::charge(3 * body.len() + body.extra.len());
     edits.clear();
     let instructions = body.len();
     // Delay a move only when every borrower is a statement of the source's
     // own block. Use execution positions, not instruction numbering. One
     // earlier nested borrower forces placement immediately after the source.
     for i in 0..instructions {
-        measure(1);
+        super::flow::charge(1);
         if let Some(value) = candidate(tables, i) {
             if topo.blk[value] == topo.blk[i] {
                 tables.first[value] = tables.first[value].min(topo.pos[i]);
@@ -150,7 +148,7 @@ fn normalize(
         }
     }
     for i in 0..instructions {
-        measure(1);
+        super::flow::charge(1);
         let Some(value) = candidate(tables, i) else {
             continue;
         };
@@ -202,7 +200,7 @@ fn normalize(
             body.extra[rewritten as usize + 1] = place::ROOT_LOCAL;
             body.extra[rewritten as usize + 2] = local;
             tables.places[word] = rewritten;
-            measure(words);
+            super::flow::charge(words);
             rewritten
         } else {
             tables.places[word]
@@ -221,17 +219,18 @@ mod tests {
     const LOCAL_REF: Ty = Ty(81);
 
     fn apply(body: &mut Body) -> Result<usize, String> {
-        let mut work = 0;
-        normalize(
-            body,
-            |body, i| reference_value(body, i, |ty| ty == LOCAL_REF),
-            |ty| ty != LOCAL_REF,
-            || Symbol::NONE,
-            &mut Topology::default(),
-            &mut Tables::default(),
-            &mut splice::Tables::default(),
-            |n| work += n,
-        )?;
+        let (out, work) = crate::own::flow::work::measure(|| {
+            normalize(
+                body,
+                |body, i| reference_value(body, i, |ty| ty == LOCAL_REF),
+                |ty| ty != LOCAL_REF,
+                || Symbol::NONE,
+                &mut Topology::default(),
+                &mut Tables::default(),
+                &mut splice::Tables::default(),
+            )
+        });
+        out?;
         assert_eq!(verify_checked(body), []);
         let roots = body.read_roots();
         for (i, tag) in body.tags.iter().enumerate() {

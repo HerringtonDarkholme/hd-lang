@@ -450,6 +450,7 @@ pub struct Date:
 15. r[std-time.datetime.fraction-retained] Parsing `%f` keeps all its one through six microsecond digits in `DateTime.nanosecond`, padding the fraction on the right.
 16. r[std-time.datetime.floor-milliseconds] `to_timestamp()` floors the represented instant to whole milliseconds toward negative infinity, including times before the epoch.
 17. r[std-time.datetime.microsecond-format] `%f` prints six microsecond digits from `DateTime.nanosecond`; converting a Timestamp to DateTime therefore gives three trailing zeros.
+18. r[std-time.time-error.out-of-range-text] The `Display` text of `TimeError.OutOfRange` is `the value is outside the supported range`. The one variant covers a timestamp outside `i64` milliseconds and a calendar result whose year lies outside `i32`.
 
 | DateTime text parsed with `%F %T.%f` at UTC | `to_timestamp().unix_milliseconds()` |
 | --- | ---: |

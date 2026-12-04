@@ -1,0 +1,119 @@
+use pkg.doc_files.{ToolError, files}
+use pkg.metrics_dependency.{dependency_files, write_tree, has_git, local_remote}
+use pkg.metrics_files.{Catalog, manifest}
+use pkg.metrics_process.{HdCommand, supports_command}
+use pkg.metrics_run.{run as capture, problem}
+use pkg.metrics_temp.Directories
+use std.fs.{FsRead, FsWrite, create_dir_all, read_bytes, read_text, write_text, stat, rename}
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+
+HOST_PATH := "hd-metrics.invalid/acme/dep.git"
+VERSION := "1.0.0"
+
+pub struct Remote:
+    pub root: Path
+    pub env: List[(string, string?)]
+
+pub enum Setup:
+    Na(reason: string)
+    Failed(reason: string)
+    Ready(remote: Remote, dir: Path)
+
+impl Remote:
+    pub fn connections!(&self) -> Result[usize, ToolError] $ FsRead:
+        log := self.root.join("connections.log")
+        if stat!(log).map_err(fn(error): ToolError.Host("$error"))?.is_none():
+            return .Ok(0)
+        text := read_text!(log).map_err(fn(error): ToolError.Host("$error"))?
+        .Ok(text.split("\n").filter(fn(line): !line.is_empty()).count())
+
+    pub fn disconnect!(&self) -> Result[void, ToolError] $ FsWrite:
+        rename!(self.root.join("remotes"), self.root.join("gone"))
+            .map_err(fn(error): ToolError.Host("$error"))
+
+pub fn entry_problem!(cache: Path, catalog: &mut Catalog) -> Result[string?, ToolError] $ FsRead:
+    relative := "pkg/$HOST_PATH@$VERSION"
+    entry := cache.join(relative)
+    if stat!(entry).map_err(fn(error): ToolError.Host("$error"))?.is_none():
+        return .Ok(.Some("no cache entry at $relative"))
+    for (path, text) in dependency_files!(catalog)?:
+        file := entry.join(*path)
+        if stat!(file).map_err(fn(error): ToolError.Host("$error"))?.is_none():
+            return .Ok(.Some("the cache entry lacks $path"))
+        bytes := read_bytes!(file).map_err(fn(error): ToolError.Host("$error"))?
+        if string::from_utf8_lossy(bytes) != *text:
+            return .Ok(.Some("the cache entry's $path differs from the tag"))
+    .Ok(.None)
+
+fn make!(
+    catalog: &mut Catalog,
+    directories: &Directories,
+) -> Result[Remote, ToolError] $ FsRead + FsWrite + Process + Clock:
+    root := directories.create!("remote")?
+    environment := local_remote!(root, catalog)?
+    .Ok(Remote { root, env: [for (name, value) in environment => (name, .Some(value))] })
+
+pub fn prepare!(
+    root: Path,
+    hd: &HdCommand,
+    catalog: &mut Catalog,
+    directories: &Directories,
+    environment: List[(string, string?)],
+) -> Result[Setup, ToolError] $ FsRead + FsWrite + Process + Clock:
+    if !has_git!(root):
+        return .Ok(.Na("no git on PATH, so no local remote"))
+    if !supports_command!(hd, "add", directories.create!("help")?, environment)?:
+        return .Ok(.Na("no hd add"))
+    remote := make!(catalog, directories)?
+    dir := directories.create!("dependent")?
+    write_tree!(
+        dir,
+        { "hd.toml": manifest("app"), "src/lib.hd": catalog.fixture!("deps/dependent.hd")? },
+    )?
+    cache := directories.create!("cache")?
+    output := capture!(
+        hd,
+        ["add", "$HOST_PATH@$VERSION"],
+        dir,
+        [remote.env..., ("HD_CACHE", .Some(string(cache)))],
+    )?
+    if (reason := problem(&output, 60, "hd add of a local dependency")?).is_some():
+        return .Ok(.Failed(reason.expect("add failure")))
+    if files!(cache, regular_only=false)?.is_empty():
+        return .Ok(
+            .Na("no dependency cache: hd add fetched a version and wrote nothing under HD_CACHE"),
+        )
+    .Ok(.Ready(remote, dir))
+
+tests:
+    use std.fs.{MemoryFs, write_bytes}
+
+    it("remote cache entry reports absent, incomplete, differing and matching files"):
+        fs := MemoryFs::new()
+        $.with(FsRead=fs, FsWrite=fs):
+            assert(create_dir_all!(Path("/repo/bench/metrics/fixtures/deps")).is_ok())
+            assert(
+                write_text!(Path("/repo/bench/metrics/fixtures/deps/dep.hd"), "dependency bytes")
+                    .is_ok(),
+            )
+            let mut catalog = Catalog::new(Path("/repo")).expect("catalog")
+            cache := Path("/cache")
+            entry := cache.join("pkg/hd-metrics.invalid/acme/dep.git@1.0.0")
+            assert_equal(
+                entry_problem!(cache, &mut catalog).expect("absent"),
+                .Some("no cache entry at pkg/hd-metrics.invalid/acme/dep.git@1.0.0"),
+            )
+            assert(create_dir_all!(entry.join("src")).is_ok())
+            assert_equal(
+                entry_problem!(cache, &mut catalog).expect("missing"),
+                .Some("the cache entry lacks hd.toml"),
+            )
+            write_tree!(entry, dependency_files!(&mut catalog).expect("files")).expect("tree")
+            assert(entry_problem!(cache, &mut catalog).expect("matching").is_none())
+            assert(write_bytes!(entry.join("src/lib.hd"), [255u8]).is_ok())
+            assert_equal(
+                entry_problem!(cache, &mut catalog).expect("lossy bytes"),
+                .Some("the cache entry's src/lib.hd differs from the tag"),
+            )

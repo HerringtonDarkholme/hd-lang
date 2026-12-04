@@ -257,38 +257,29 @@ pub fn storage(f: &mut Func) -> StageResult<bool> {
         crate::bulk::fill(HEAP),
     ]);
     let restore = |out: &mut Vec<Ins>| restore_frame(base, size, saved, stack, out);
-    let mut origins = crate::origins::Remap::new(f.origins.as_deref());
-    origins.repeat(f.origin_root, out.len());
-    let body = std::mem::take(&mut f.body);
     let mut depth = 0;
-    for (position, ins) in body.into_iter().enumerate() {
-        let output_start = out.len();
-        match ins {
-            Ins::Op(I::LocalGet(l)) if (np..end).contains(&l) => {
-                out.push(Ins::Op(I::LocalGet(base)));
-                out.push(Ins::Op(I::heap_load(
-                    locals[(l - np) as usize],
-                    slots.offsets[(l - np) as usize],
-                )));
-            }
-            Ins::Op(I::LocalSet(l) | I::LocalTee(l)) if (np..end).contains(&l) => {
-                let v = locals[(l - np) as usize];
-                let t = temps[&v];
-                let tee = matches!(ins, Ins::Op(I::LocalTee(_)));
-                out.push(Ins::Op(if tee { I::LocalTee(t) } else { I::LocalSet(t) }));
-                out.push(Ins::Op(I::LocalGet(base)));
-                out.push(Ins::Op(I::LocalGet(t)));
-                out.push(Ins::Op(I::heap_store(v, slots.offsets[(l - np) as usize])));
-            }
-            ins => exit(f, ins, &mut depth, selector, &restore, &mut out),
+    f.rewrite(out, |f, _, ins, out| match ins {
+        Ins::Op(I::LocalGet(l)) if (np..end).contains(&l) => {
+            out.push(Ins::Op(I::LocalGet(base)));
+            out.push(Ins::Op(I::heap_load(
+                locals[(l - np) as usize],
+                slots.offsets[(l - np) as usize],
+            )));
         }
-        origins.merged(position..position + 1, out.len() - output_start);
-    }
-    let output_start = out.len();
-    restore(&mut out);
-    origins.repeat(f.origin_root, out.len() - output_start);
-    f.body = out;
-    origins.finish(f);
+        Ins::Op(I::LocalSet(l) | I::LocalTee(l)) if (np..end).contains(&l) => {
+            let v = locals[(l - np) as usize];
+            let t = temps[&v];
+            let tee = matches!(ins, Ins::Op(I::LocalTee(_)));
+            out.push(Ins::Op(if tee { I::LocalTee(t) } else { I::LocalSet(t) }));
+            out.push(Ins::Op(I::LocalGet(base)));
+            out.push(Ins::Op(I::LocalGet(t)));
+            out.push(Ins::Op(I::heap_store(v, slots.offsets[(l - np) as usize])));
+        }
+        ins => exit(f, ins, &mut depth, selector, &restore, out),
+    });
+    let mut tail = Vec::new();
+    restore(&mut tail);
+    f.append_root(tail);
     crate::opt::renumber(f);
     Ok(true)
 }
@@ -370,7 +361,7 @@ pub(crate) fn exit(
 /// every exit. The shared heap-memory region is checked before each
 /// reservation; the allocator cannot consume its pages.
 pub fn locals_frame(f: &mut Func, base: u32, size: u32) {
-    let (mut out, size) = frame_enter(f, base, size);
+    let (out, size) = frame_enter(f, base, size);
     let selector = f.local(Val::I32);
     let top = f.intern_global(Global::Stack);
     let restore = |out: &mut Vec<Ins>| {
@@ -381,20 +372,13 @@ pub fn locals_frame(f: &mut Func, base: u32, size: u32) {
             Ins::GlobalSet(top),
         ]);
     };
-    let mut origins = crate::origins::Remap::new(f.origins.as_deref());
-    origins.repeat(f.origin_root, out.len());
-    let body = std::mem::take(&mut f.body);
     let mut depth = 0;
-    for (position, ins) in body.into_iter().enumerate() {
-        let output_start = out.len();
-        exit(f, ins, &mut depth, selector, &restore, &mut out);
-        origins.merged(position..position + 1, out.len() - output_start);
-    }
-    let output_start = out.len();
-    restore(&mut out);
-    origins.repeat(f.origin_root, out.len() - output_start);
-    f.body = out;
-    origins.finish(f);
+    f.rewrite(out, |f, _, ins, out| {
+        exit(f, ins, &mut depth, selector, &restore, out);
+    });
+    let mut tail = Vec::new();
+    restore(&mut tail);
+    f.append_root(tail);
 }
 
 /// The entry of a frame of `size` bytes on the local stack (§23.38),
@@ -528,9 +512,7 @@ pub fn callee(f: &mut Func) -> StageResult<()> {
     f.params = np;
     f.results = nr;
     f.locals = locals;
-    let mut origins = crate::origins::Remap::new(f.origins.as_deref());
-    let body = std::mem::take(&mut f.body);
-    let mut out = Vec::with_capacity(body.len() + 3 * params.len());
+    let mut out = Vec::with_capacity(3 * params.len());
     if wp {
         for (k, v) in params.iter().enumerate() {
             out.push(Ins::Op(I::LocalGet(base)));
@@ -538,25 +520,20 @@ pub fn callee(f: &mut Func) -> StageResult<()> {
             out.push(Ins::Op(I::LocalSet(1 + u32::try_from(k).expect("params"))));
         }
     }
-    origins.repeat(f.origin_root, out.len());
     let mut scratch = Scratch::default();
-    for (position, i) in body.into_iter().enumerate() {
-        let output_start = out.len();
+    f.rewrite(out, |f, _, i, out| {
         if wr && matches!(i, Ins::Op(I::Return)) {
             scratch.reset();
-            spill(f, &mut scratch, &results, &result_slots, base, &mut out);
+            spill(f, &mut scratch, &results, &result_slots, base, out);
         }
         out.push(i);
-        origins.merged(position..position + 1, out.len() - output_start);
-    }
-    let output_start = out.len();
+    });
+    let mut tail = Vec::new();
     if wr {
         scratch.reset();
-        spill(f, &mut scratch, &results, &result_slots, base, &mut out);
+        spill(f, &mut scratch, &results, &result_slots, base, &mut tail);
     }
-    origins.repeat(f.origin_root, out.len() - output_start);
-    f.body = out;
-    origins.finish(f);
+    f.append_root(tail);
     Ok(())
 }
 
@@ -602,13 +579,9 @@ pub fn calls(f: &mut Func, sig: &[Option<(Vec<Val>, Vec<Val>)>]) -> StageResult<
     if !needs {
         return Ok(false);
     }
-    let mut origins = crate::origins::Remap::new(f.origins.as_deref());
-    let body = std::mem::take(&mut f.body);
-    let mut out = Vec::with_capacity(body.len());
     let mut scratch = Scratch::default();
     let stack = f.intern_global(Global::Stack);
-    for (position, i) in body.into_iter().enumerate() {
-        let output_start = out.len();
+    f.rewrite(Vec::new(), |f, _, i, out| {
         let signature = match i {
             Ins::Call(id, _) => sig.get(id.idx()).and_then(Option::as_ref).cloned(),
             Ins::CallIndirect(id, _) => {
@@ -619,8 +592,7 @@ pub fn calls(f: &mut Func, sig: &[Option<(Vec<Val>, Vec<Val>)>]) -> StageResult<
         };
         let Some((params, results)) = signature else {
             out.push(i);
-            origins.copy(position..position + 1);
-            continue;
+            return;
         };
         scratch.reset();
         // A `call_indirect`'s table slot is over its arguments.
@@ -632,14 +604,13 @@ pub fn calls(f: &mut Func, sig: &[Option<(Vec<Val>, Vec<Val>)>]) -> StageResult<
         let (param_slots, result_slots, bytes, align) = frame(&params, &results);
         let Some(size) = frame_size(bytes) else {
             out.extend(exhausted(f));
-            origins.merged(position..position + 1, out.len() - output_start);
-            continue;
+            return;
         };
         let base = scratch.take(f, Val::I32);
         let saved = (align > SLOT).then(|| scratch.take(f, Val::I32));
         out.extend(reserve(f, base, size, align, saved));
         if params.len() > WIDTH {
-            spill(f, &mut scratch, &params, &param_slots, base, &mut out);
+            spill(f, &mut scratch, &params, &param_slots, base, out);
         }
         out.push(Ins::Op(I::LocalGet(base)));
         match index {
@@ -659,10 +630,7 @@ pub fn calls(f: &mut Func, sig: &[Option<(Vec<Val>, Vec<Val>)>]) -> StageResult<
                 out.push(Ins::Op(I::heap_load(*v, result_slots.offsets[k])));
             }
         }
-        restore_frame(base, size, saved, stack, &mut out);
-        origins.merged(position..position + 1, out.len() - output_start);
-    }
-    f.body = out;
-    origins.finish(f);
+        restore_frame(base, size, saved, stack, out);
+    });
     Ok(true)
 }

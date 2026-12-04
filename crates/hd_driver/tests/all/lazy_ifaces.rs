@@ -39,7 +39,7 @@ fn a_warm_check_decodes_few_interface_records() {
     assert!(c.iface_other_records <= 10, "{}", c.iface_other_records);
 }
 
-/// Evict both standalone interfaces and their canonical source-set records.
+/// Evict the source-set records, which hold the interfaces.
 #[derive(Default)]
 struct EvictedIfaces {
     inner: MemoryStore,
@@ -49,9 +49,7 @@ struct EvictedIfaces {
 
 impl CacheStore for EvictedIfaces {
     fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
-        if matches!(kind, EntryKind::Iface | EntryKind::Depfiles)
-            && self.evict.load(Ordering::Relaxed)
-        {
+        if kind == EntryKind::Depfiles && self.evict.load(Ordering::Relaxed) {
             self.misses.fetch_add(1, Ordering::Relaxed);
             None
         } else {
@@ -96,9 +94,6 @@ fn stored_blobs(kind: EntryKind, bytes: &[u8], wanted: Hash128) -> usize {
     let Some((_, payload)) = sections.first() else {
         return 0;
     };
-    if kind == EntryKind::Iface {
-        return usize::from(hd_base::hash128(payload) == wanted);
-    }
     if kind != EntryKind::Depfiles {
         return 0;
     }

@@ -1,0 +1,125 @@
+use pkg.doc_files.ToolError
+use std.fs.{FsRead, FsWrite, EntryKind, temp_dir, copy_dir_all, list_dir, set_permissions}
+use std.path.Path
+use std.ops.AsyncDisposable
+use std.time.{Clock, now, sleep, Duration}
+use std.cmp.max
+
+pub fn writable!(root: Path) -> Result[void, ToolError] $ FsRead + FsWrite:
+    let mut todo = [root]
+    while !todo.is_empty():
+        let .Some(directory) = todo.pop() else:
+            break
+        set_permissions!(directory, 0o700).map_err(fn(error): ToolError.Host("$error"))?
+        for entry in list_dir!(directory).map_err(fn(error): ToolError.Host("$error"))?:
+            if entry.kind == .Symlink:
+                continue
+            if entry.kind == .Directory:
+                todo.push(entry.path)
+            else:
+                set_permissions!(entry.path, entry.mode.unwrap_or(0) | 0o600)
+                    .map_err(fn(error): ToolError.Host("$error"))?
+    .Ok(())
+
+struct State:
+    reader: *dyn FsRead
+    writer: *mut dyn FsWrite
+    directories: List[Path] = []
+    keep: bool
+    closed: bool = false
+
+pub struct Directories:
+    state: *mut State
+
+impl Directories:
+    pub fn new(keep: bool) -> Directories $ FsRead + FsWrite:
+        Directories { state: box(State { reader: $.use(FsRead), writer: $.use(FsWrite), keep }) }
+
+    pub fn create!(&self, label: string) -> Result[Path, ToolError]:
+        using! directory = $.with(FsWrite=self.state.writer):
+            temp_dir!("hd-metrics-$label-").map_err(fn(error): ToolError.Host("$error"))?
+        self.state.directories.push(directory.path)
+        _ := directory.keep()
+        .Ok(directory.path)
+
+    pub fn copy!(&self, source: Path, label: string) -> Result[Path, ToolError]:
+        root := self.create!(label)?
+        destination := root.join("package")
+        $.with(FsRead=self.state.reader, FsWrite=self.state.writer):
+            copy_dir_all!(source, destination).map_err(fn(error): ToolError.Host("$error"))?
+        .Ok(destination)
+
+    pub fn close!(&self) -> Result[void, ToolError]:
+        if self.state.closed:
+            return .Ok(())
+        self.state.closed = true
+        let first: ToolError? = .None
+        # cost: one removal per owned root; only failed removals get a single
+        # iterative permission-recovery walk, as the old removeTree does.
+        while (owned := self.state.directories.pop()).is_some():
+            directory := owned.expect("registered directory")
+            if !self.state.keep:
+                result := remove!(directory, self.state.reader, self.state.writer)
+                if first.is_none():
+                    first = result.err()
+        match first:
+            .Some(error) => .Err(error)
+            .None => .Ok(())
+
+fn remove!(path: Path, reader: *dyn FsRead, writer: *mut dyn FsWrite) -> Result[void, ToolError]:
+    if writer.remove_dir_all!(path).is_ok():
+        return .Ok(())
+    $.with(FsRead=reader, FsWrite=writer):
+        writable!(path)?
+    writer.remove_dir_all!(path).map_err(fn(error): ToolError.Host("$error"))
+
+impl AsyncDisposable for Directories:
+    fn dispose!(&mut self) -> void:
+        _ := self.close!()
+
+pub fn settle!(roots: List[Path]) -> Result[void, ToolError] $ FsRead + Clock:
+    let newest: i64 = 0
+    # cost: one metadata walk, followed only by the wait's clock rechecks.
+    let mut pending = roots
+    while (directory := pending.pop()).is_some():
+        for item in (
+            list_dir!(directory.expect("pending directory"))
+                .map_err(fn(error): ToolError.Host("$error"))?
+        ):
+            if item.kind == .Directory:
+                pending.push(item.path)
+            else:
+                for stamp in [item.modified, item.changed]:
+                    if (time := stamp).is_some():
+                        newest = max(newest, time.expect("timestamp").unix_milliseconds())
+    while true:
+        remaining := newest + 2100 - now().unix_milliseconds()
+        if remaining <= 0:
+            return .Ok(())
+        sleep!(Duration::milliseconds(remaining))
+
+tests:
+    use std.fs.{MemoryFs, create_dir_all, write_text, stat}
+
+    it("temporary directory group owns copies and cleans them through its captured providers"):
+        fs := MemoryFs::new()
+        let paths: List[Path] = []
+        $.with(FsRead=fs, FsWrite=fs):
+            using! directories = Directories::new(false)
+            root := directories.create!("source").expect("source")
+            assert(create_dir_all!(root.join("sub")).is_ok())
+            assert(write_text!(root.join("sub/a"), "bytes").is_ok())
+            copied := directories.copy!(root, "copy").expect("copy")
+            paths = [root, copied]
+        $.with(FsRead=fs):
+            for path in paths:
+                assert(stat!(path).expect("stat").is_none())
+
+    it("temporary directory keep retains its original trees"):
+        fs := MemoryFs::new()
+        let path = Path("/")
+        $.with(FsRead=fs, FsWrite=fs):
+            using! directories = Directories::new(true)
+            path = directories.create!("keep").expect("root")
+        $.with(FsRead=fs):
+            assert(stat!(path).expect("kept").is_some())

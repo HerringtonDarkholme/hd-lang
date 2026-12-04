@@ -328,24 +328,9 @@ fn emit(
         let inner = s.depth[at] - s.depth[p.start];
         // ruled out: planning checked every escaping label has room for
         // the one enclosing version-selection If added here.
-        let adjust = |target: u32| {
-            if (target as usize) < inner {
-                target
-            } else {
-                target + 1
-            }
-        };
-        let ins = match source[at] {
-            Ins::Op(I::Br(t)) => Ins::Op(I::Br(adjust(t))),
-            Ins::Op(I::BrIf(t)) => Ins::Op(I::BrIf(adjust(t))),
-            Ins::Op(I::BrTable(id, default)) => {
-                let labels = f.label_list(id).iter().copied().map(adjust).collect();
-                let id = f.intern_labels(labels);
-                Ins::Op(I::BrTable(id, adjust(default)))
-            }
-            other => other,
-        };
-        out.push(ins);
+        out.push(super::relabel(f, source[at], |t| {
+            t + u32::from(t as usize >= inner)
+        }));
         origins.copy(at..at + 1);
         at += 1;
     }

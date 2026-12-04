@@ -4,19 +4,8 @@ thread_local! {
 
 /// Counts actual persistent-context map union nodes on this thread.
 pub fn count_context_map_steps<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let previous = CONTEXT_MAP_STEPS.with(|c| c.replace(Some(0)));
-    let result = run();
-    let work = CONTEXT_MAP_STEPS.with(|c| {
-        let work = c.get().unwrap_or(0);
-        c.set(previous.map(|n| n + work));
-        work
-    });
-    (result, work)
+    hd_base::work::count(&CONTEXT_MAP_STEPS, run)
 }
 pub(crate) fn context_map_step() {
-    CONTEXT_MAP_STEPS.with(|c| {
-        if let Some(n) = c.get() {
-            c.set(Some(n + 1));
-        }
-    });
+    hd_base::work::tally(&CONTEXT_MAP_STEPS, 1);
 }

@@ -7,7 +7,6 @@ use std::collections::BTreeMap;
 
 use crate::module::{Func, HEAP, Ins, Val};
 use crate::op::Op as I;
-use crate::origins::Remap;
 use wasm_encoder::BlockType;
 
 use super::susp::FRAME;
@@ -15,12 +14,8 @@ use super::susp::FRAME;
 /// A body with no suspension point has no persistent scalar accesses. Its
 /// one cold-entry marker restores constructor slots, never a per-state row.
 pub(super) fn initial(f: &mut Func, area: &[(u32, u32, Val)], selected: &[bool]) {
-    let body = std::mem::take(&mut f.body);
-    let mut origins = Remap::new(f.origins.as_deref());
-    let mut out = Vec::new();
-    crate::suspension_work::add(body.len(), 0, 0, 0, 0);
-    for (at, ins) in body.into_iter().enumerate() {
-        let before = out.len();
+    crate::suspension_work::add(f.body.len(), 0, 0, 0, 0);
+    f.rewrite(Vec::new(), |_, _, ins, out| {
         if matches!(ins, Ins::LoadAll) {
             for &(l, offset, value) in area {
                 if selected[l as usize] {
@@ -34,10 +29,7 @@ pub(super) fn initial(f: &mut Func, area: &[(u32, u32, Val)], selected: &[bool])
         } else {
             out.push(ins);
         }
-        origins.merged(at..at + 1, out.len() - before);
-    }
-    f.body = out;
-    origins.finish(f);
+    });
 }
 
 /// Rewrite original virtual-local accesses once. The immutable reservation
@@ -65,8 +57,6 @@ pub fn resident(f: &mut Func, plan: Plan<'_>, base: u32, stack: u32, stack_offse
             positions[l as usize] = Some((at - start, v));
         }
     }
-    let body = std::mem::take(&mut f.body);
-    let mut origins = Remap::new(f.origins.as_deref());
     // One test of the frame: a frame's area, or a fresh one on the local
     // stack, zeroed and given the arguments.
     let mut out = vec![
@@ -99,49 +89,43 @@ pub fn resident(f: &mut Func, plan: Plan<'_>, base: u32, stack: u32, stack_offse
         }
     }
     out.push(Ins::Op(I::End));
-    origins.repeat(f.origin_root, out.len());
     let mut temps = BTreeMap::new();
     let mut accesses = 0;
-    crate::suspension_work::add(body.len(), 0, positions.iter().flatten().count(), 0, 0);
-    for (at, ins) in body.into_iter().enumerate() {
-        let before = out.len();
-        match ins {
-            Ins::Op(I::LocalGet(l)) if positions.get(l as usize).is_some_and(Option::is_some) => {
-                if let Some((offset, value)) = positions[l as usize] {
-                    accesses += 1;
-                    out.push(Ins::Op(I::LocalGet(base)));
-                    out.push(Ins::Op(I::heap_load(value, offset)));
-                }
+    let slots = positions.iter().flatten().count();
+    crate::suspension_work::add(f.body.len(), 0, slots, 0, 0);
+    f.rewrite(out, |f, _, ins, out| match ins {
+        Ins::Op(I::LocalGet(l)) if positions.get(l as usize).is_some_and(Option::is_some) => {
+            if let Some((offset, value)) = positions[l as usize] {
+                accesses += 1;
+                out.push(Ins::Op(I::LocalGet(base)));
+                out.push(Ins::Op(I::heap_load(value, offset)));
             }
-            Ins::Op(I::LocalSet(l) | I::LocalTee(l))
-                if positions.get(l as usize).is_some_and(Option::is_some) =>
-            {
-                if let Some((offset, value)) = positions[l as usize] {
-                    accesses += 1;
-                    let temp = *temps.entry(value).or_insert_with(|| f.local(value));
-                    let tee = matches!(ins, Ins::Op(I::LocalTee(_)));
-                    out.extend([
-                        Ins::Op(if tee {
-                            I::LocalTee(temp)
-                        } else {
-                            I::LocalSet(temp)
-                        }),
-                        Ins::Op(I::LocalGet(base)),
-                        Ins::Op(I::LocalGet(temp)),
-                        Ins::Op(I::heap_store(value, offset)),
-                    ]);
-                }
-            }
-            Ins::SpillBase => {
-                out.push(Ins::Op(I::I32Const(start.cast_signed())));
-                out.push(Ins::Op(I::I32Add));
-            }
-            Ins::LoadAll => {}
-            other => out.push(other),
         }
-        origins.merged(at..at + 1, out.len() - before);
-    }
+        Ins::Op(I::LocalSet(l) | I::LocalTee(l))
+            if positions.get(l as usize).is_some_and(Option::is_some) =>
+        {
+            if let Some((offset, value)) = positions[l as usize] {
+                accesses += 1;
+                let temp = *temps.entry(value).or_insert_with(|| f.local(value));
+                let tee = matches!(ins, Ins::Op(I::LocalTee(_)));
+                out.extend([
+                    Ins::Op(if tee {
+                        I::LocalTee(temp)
+                    } else {
+                        I::LocalSet(temp)
+                    }),
+                    Ins::Op(I::LocalGet(base)),
+                    Ins::Op(I::LocalGet(temp)),
+                    Ins::Op(I::heap_store(value, offset)),
+                ]);
+            }
+        }
+        Ins::SpillBase => {
+            out.push(Ins::Op(I::I32Const(start.cast_signed())));
+            out.push(Ins::Op(I::I32Add));
+        }
+        Ins::LoadAll => {}
+        other => out.push(other),
+    });
     crate::suspension_work::add(0, accesses, 0, 0, 0);
-    f.body = out;
-    origins.finish(f);
 }

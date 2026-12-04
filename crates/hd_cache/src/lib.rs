@@ -140,6 +140,17 @@ pub fn depfiles_key(toolchain: Hash128, identity: &str) -> Hash128 {
     k.finish()
 }
 
+/// The `graph` key a run claims while it computes a source set's unit
+/// rows for `content` (DESIGN.md §5.4): `content` under the first byte
+/// of `record`, the key of the `depfiles` record that holds those rows.
+/// That byte picks both keys' index and eviction shards, so a reader
+/// that finds this key, put after the record, finds the record too.
+#[must_use]
+pub fn rows_claim_key(record: Hash128, content: Hash128) -> Hash128 {
+    const TOP: u128 = 0xff << 120;
+    Hash128((record.0 & TOP) | (content.0 & !TOP))
+}
+
 /// `hdr_key(F) = H("hdr", toolchain, package, F, own,
 /// [(unit, deep_hash) for every unit of closure(F)])`: a part key of
 /// the `graph` entry (stage-B header findings and F's use diagnostics,

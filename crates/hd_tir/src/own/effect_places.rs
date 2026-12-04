@@ -7,21 +7,6 @@
 use super::memory_effects::Origin;
 use crate::ir::{Body, NONE, Proj, ReadMode, Ref, Root, Tag, local_flags, ref_word, u32_of};
 
-#[cfg(test)]
-thread_local! {
-    static WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-pub(super) fn work(n: usize) {
-    WORK.with(|work| work.set(work.get() + n));
-}
-
-#[cfg(test)]
-pub(super) fn take_work() -> usize {
-    WORK.with(|work| work.replace(0))
-}
-
 pub(super) struct Places {
     storage: Vec<(bool, bool)>,
     /// Whether a reference's first dereference reaches private local storage.
@@ -50,8 +35,6 @@ impl Places {
         // address, which the census below invalidates.
         for i in 0..b.len() {
             super::flow::charge(1);
-            #[cfg(test)]
-            work(1);
             if let Some((l, whole)) = b.stored_local(i) {
                 let entry = &mut out.stores[l.idx()];
                 entry.0 += 1;
@@ -68,8 +51,6 @@ impl Places {
         // may later name another object. It cannot seed a parameter-only proof.
         for (index, local) in super::params(b).into_iter().enumerate() {
             super::flow::charge(1);
-            #[cfg(test)]
-            work(1);
             let l = local as usize;
             if out.stores[l].0 == 0
                 && !out.ambiguous[l]
@@ -80,14 +61,10 @@ impl Places {
         }
         for (l, &flags) in b.local_flags.iter().enumerate() {
             super::flow::charge(1);
-            #[cfg(test)]
-            work(1);
             out.ambiguous[l] |= flags & (local_flags::PARAM | local_flags::CAPTURED_ASSIGNED) != 0;
         }
         for i in 0..b.len() {
             super::flow::charge(1);
-            #[cfg(test)]
-            work(1);
             let [a, w] = b.data[i];
             out.reference_sources[i] = match b.tags[i] {
                 Tag::Read => {
@@ -263,8 +240,6 @@ impl Places {
         };
         for (at, step) in p.steps(b).enumerate() {
             super::flow::charge(1);
-            #[cfg(test)]
-            work(1);
             match step {
                 // Only an exact known local address proves this dereference.
                 // Fields of a reference-bearing aggregate and further derefs

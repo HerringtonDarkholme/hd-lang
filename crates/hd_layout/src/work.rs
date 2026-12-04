@@ -1,14 +1,8 @@
 //! Opt-in work counters of the layout builder, for generated complexity
 //! regressions; off unless a test takes a count on its thread.
 
+use hd_base::work::{count, tally as add};
 use std::cell::Cell;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-
-/// The counts being taken on any thread. While it is zero, as in every
-/// build but a counting test, [`add`] returns after one relaxed load, not
-/// a thread-local lookup, which is a call on macOS: the counters sit in
-/// the backend's per-instruction loops.
-static TAKING: AtomicUsize = AtomicUsize::new(0);
 
 thread_local! {
     static MEMBER_LAYOUTS: Cell<Option<u64>> = const { Cell::new(None) };
@@ -58,39 +52,4 @@ pub fn count_layout_leaves<R>(run: impl FnOnce() -> R) -> (R, u64) {
 
 pub fn layout_leaves(n: usize) {
     add(&LAYOUT_LEAVES, n);
-}
-
-/// Runs `run` with `counter` counting on this thread, and its count.
-pub fn count<R>(
-    counter: &'static std::thread::LocalKey<Cell<Option<u64>>>,
-    run: impl FnOnce() -> R,
-) -> (R, u64) {
-    struct Restore(
-        &'static std::thread::LocalKey<Cell<Option<u64>>>,
-        Option<u64>,
-    );
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            self.0.set(self.1);
-            TAKING.fetch_sub(1, Relaxed);
-        }
-    }
-    TAKING.fetch_add(1, Relaxed);
-    let restore = Restore(counter, counter.replace(Some(0)));
-    let result = run();
-    let work = counter.get().unwrap_or(0);
-    drop(restore);
-    (result, work)
-}
-
-/// Adds `n` to `counter`, when one is being taken.
-pub fn add(counter: &'static std::thread::LocalKey<Cell<Option<u64>>>, n: usize) {
-    if TAKING.load(Relaxed) == 0 {
-        return;
-    }
-    counter.with(|c| {
-        if let Some(w) = c.get() {
-            c.set(Some(w + n as u64));
-        }
-    });
 }

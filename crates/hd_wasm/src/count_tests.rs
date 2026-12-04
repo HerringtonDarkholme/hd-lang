@@ -82,9 +82,6 @@ pub fn lower_with_work(f: &mut Func, c: Counts, visit: &mut impl FnMut()) -> boo
     }) {
         return false;
     }
-    let body = std::mem::take(&mut f.body);
-    let origins = f.origins.as_mut().map(std::mem::take);
-    let outer = f.origin_at;
     let outer_anchor = f.at;
     let close = |f: &mut Func| {
         if let Some(skipped) = c.skipped {
@@ -94,9 +91,8 @@ pub fn lower_with_work(f: &mut Func, c: Counts, visit: &mut impl FnMut()) -> boo
         f.op(I::End);
     };
     let mut operand_local = None;
-    for (position, ins) in body.into_iter().enumerate() {
+    f.replay(|f, _, ins| {
         visit();
-        f.origin_at = origins.as_ref().and_then(|o| o[position]);
         f.at = ins.call_anchor();
         let Some(form) = kind(f, &ins, c) else {
             match &ins {
@@ -107,7 +103,7 @@ pub fn lower_with_work(f: &mut Func, c: Counts, visit: &mut impl FnMut()) -> boo
                 _ => operand_local = None,
             }
             f.push(ins);
-            continue;
+            return;
         };
         // A Wasm local cannot be changed by the calls inside the guard.
         // A computed stack value instead gets its own single-definition
@@ -135,8 +131,7 @@ pub fn lower_with_work(f: &mut Func, c: Counts, visit: &mut impl FnMut()) -> boo
             close(f);
         }
         close(f);
-    }
-    f.origin_at = outer;
+    });
     f.at = outer_anchor;
     true
 }

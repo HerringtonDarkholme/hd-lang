@@ -9,20 +9,12 @@ use crate::ir::{
     u32_of,
 };
 
-pub(super) fn counts(b: &Body, cx: &dyn OwnCx) -> Vec<(Tag, u32, Info)> {
-    b.tags
-        .iter()
-        .enumerate()
-        .filter_map(|(i, &tag)| {
-            if tag != Tag::Call || !b.callee(i).is_some_and(|callee| cx.is_map_probe(&callee)) {
-                return None;
-            }
-            let args = b.call_args(i).len();
-            (args == 3).then_some((
-                Tag::MakeUnique,
-                u32_of(i),
-                Info::new(At::Operation, Part::Operand(0), 5),
-            ))
-        })
-        .collect()
+pub(super) fn counts(b: &Body, cx: &dyn OwnCx, i: usize, out: &mut Vec<(Tag, u32, Info)>) {
+    if b.tags[i] == Tag::Call
+        && b.callee(i).is_some_and(|callee| cx.is_map_probe(&callee))
+        && b.call_args(i).len() == 3
+    {
+        let info = Info::new(At::Operation, Part::Operand(0), 5);
+        out.push((Tag::MakeUnique, u32_of(i), info));
+    }
 }

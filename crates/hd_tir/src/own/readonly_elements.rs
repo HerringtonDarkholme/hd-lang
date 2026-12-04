@@ -17,12 +17,10 @@ impl Calls {
         let mut last = vec![NONE; b.len()];
         let mut ops = Vec::new();
         for i in 0..b.len() {
-            #[cfg(test)]
-            super::effect_places::work(1);
+            super::flow::charge(1);
             operands(b, i, &mut ops);
             for op in &ops {
-                #[cfg(test)]
-                super::effect_places::work(1);
+                super::flow::charge(1);
                 if op.role != Role::Dropped {
                     counts[op.value as usize] += 1;
                     last[op.value as usize] = crate::ir::u32_of(i);
@@ -39,8 +37,7 @@ impl Calls {
         self.lending(b, cx)
             .into_iter()
             .map(|call| {
-                #[cfg(test)]
-                super::effect_places::work(1);
+                super::flow::charge(1);
                 call != NONE
                     && b.callee(call as usize)
                         .is_some_and(|callee| !cx.may_write(&callee))
@@ -55,15 +52,13 @@ impl Calls {
         let calls = derive::local_lending_calls(b, cx, &self.counts, &self.last);
         let mut out = vec![NONE; b.len()];
         for block in 0..b.len() {
-            #[cfg(test)]
-            super::effect_places::work(1);
+            super::flow::charge(1);
             if b.tags[block] != Tag::Block {
                 continue;
             }
             let mut endpoint = NONE;
             for &word in b.record(b.data[block][0]).iter().rev() {
-                #[cfg(test)]
-                super::effect_places::work(1);
+                super::flow::charge(1);
                 let i = word as usize;
                 match b.tags[i] {
                     Tag::Call => {
@@ -210,10 +205,11 @@ mod tests {
         for (width, depth) in [(1, 1), (1000, 1), (1, 20), (1000, 20)] {
             let (body, _) = body(width, depth, 0)?;
             let cx = Cx(Cell::new(false));
-            super::super::effect_places::take_work();
-            let effects = WriteEffects::new(&body);
-            assert!(!effects.writes(&cx));
-            let work = super::super::effect_places::take_work();
+            let (effects, work) = super::super::flow::work::measure(|| {
+                let effects = WriteEffects::new(&body);
+                assert!(!effects.writes(&cx));
+                effects
+            });
             assert!(
                 work <= 16 * body.len() + body.local_ty.len(),
                 "{width}x{depth}: {work}"

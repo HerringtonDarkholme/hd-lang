@@ -4,7 +4,7 @@
 
 use std::cell::Cell;
 
-use hd_layout::work::{add, count};
+use hd_base::work::{count, tally as add};
 
 thread_local! {
     static CONTROL: Cell<Option<u64>> = const { Cell::new(None) };

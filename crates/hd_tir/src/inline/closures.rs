@@ -59,7 +59,6 @@ impl Index {
             copy_roots[sub.idx()].push((snapshot, creator));
         }
         let recursive = crate::own::RecursiveBindings::new(body);
-        work!(recursive.work_units());
         Self {
             copy_roots,
             recursive,
