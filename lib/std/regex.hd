@@ -2596,11 +2596,12 @@ impl Vm:
     # offsets would otherwise mutate a retained snapshot. Equal offsets
     # need no writes, even when a snapshot is retained on different text.
     fn groups(&self, names: List[string]) -> Captures:
-        slots := self.group_slots
+        slots := &mut *self.group_slots
         if slots.len() != self.found.len():
-            slots.clear()
+            let mut initial = List::[i64].with_capacity(self.found.len())
             for slot in 0..self.found.len():
-                slots.push(self.found[slot])
+                initial.push(self.found[slot])
+            *slots = initial
         else:
             for slot in 0..self.found.len():
                 value := self.found[slot]
