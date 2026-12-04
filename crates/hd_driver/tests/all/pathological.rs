@@ -952,7 +952,9 @@ fn local_generic_header_environment_keys_grow_linearly() {
     };
     // The first build also checks the standard library's items.
     work(1, false);
-    for (nested, small, large) in [(false, 100, 1000), (true, 10, 20)] {
+    // At 500 pairs the header holds 1,000 parameters, under the limit of
+    // 1,024 in scope (`types.limit.generic-params`).
+    for (nested, small, large) in [(false, 50, 500), (true, 10, 20)] {
         let ((c0, l0), (c1, l1)) = (work(small, nested), work(large, nested));
         assert!(
             l1 > l0 && l1 * small as u64 <= 5 * l0 * large as u64 / 4,
