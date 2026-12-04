@@ -7,9 +7,23 @@ each job the way you would do it, with real output.
 ## Install
 
 Each [release](https://github.com/HerringtonDarkholme/hd-lang/releases/latest)
-has a prebuilt `hd` for macOS, Linux and Windows. Download your platform's
-archive, check it against `SHA256SUMS`, and put the complete installation
-on your `PATH`:
+has a prebuilt `hd` for macOS, Linux and Windows. The install script picks your
+platform's archive, checks it against `SHA256SUMS`, and installs the complete
+installation in `~/.local/hd`:
+
+```sh
+$ curl -fsSL https://raw.githubusercontent.com/HerringtonDarkholme/hd-lang/main/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/HerringtonDarkholme/hd-lang/main/install.ps1 | iex
+```
+
+`HD_VERSION` pins a release (for example `v0.0.8`) and `HD_INSTALL` chooses the
+directory. To install by hand, download your platform's archive and put the
+complete installation on your `PATH`:
 
 ```sh
 $ curl -fsSLO https://github.com/HerringtonDarkholme/hd-lang/releases/latest/download/hd-aarch64-apple-darwin.tar.gz
