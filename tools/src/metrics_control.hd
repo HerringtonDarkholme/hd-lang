@@ -25,6 +25,7 @@ struct Init:
     root: string
     hd: HdCommand
     cache: string
+    capability: string
     keep: bool
     suite: bool
     max: bool
@@ -49,6 +50,7 @@ fn native!(
         definition.task == .Some("metrics-mistakes")
         || definition.task == .Some("metrics-disk")
         || definition.task == .Some("metrics-fmt")
+        || definition.task == .Some("metrics-cache-growth")
     ):
         return .Ok(
             tasks.results!(definition.task.expect("native task"), hd)?
@@ -74,6 +76,7 @@ fn legacy!(
     root: Path,
     hd: &HdCommand,
     cache: Path,
+    capability: Path,
     options: &Options,
     worker: &mut Worker,
 ) -> Result[List[Target], ToolError] $ Process + Env:
@@ -89,6 +92,7 @@ fn legacy!(
                     root: string(root),
                     hd: *hd,
                     cache: string(cache),
+                    capability: string(capability),
                     keep: options.keep_temp,
                     suite: options.suite,
                     max: options.max,
@@ -121,13 +125,16 @@ pub fn run!(
         return .Err(.Host("no metric selected"))
     using! cache = temp_dir!("hd-metrics-suite-cache-")
         .map_err(fn(error): ToolError.Host("$error"))?
+    using! capability = temp_dir!("hd-metrics-capability-memo-")
+        .map_err(fn(error): ToolError.Host("$error"))?
     if options.keep_temp:
         _ := cache.keep()
+        _ := capability.keep()
     requested := options.hd.unwrap_or(env("HD_METRICS_COMMAND").unwrap_or("target/release/hd"))
     hd := parse_command!(requested, root)?
     println("hd under test: ${hd.display}")
     using! builder = Builder::new(cache.path, options.keep_temp)
-    tasks := Tasks::new(root, cache.path, options.keep_temp)
+    tasks := Tasks::new(root, cache.path, options.keep_temp, .Some(capability.path))
     using! worker = &mut Worker::new()
     let mut results: List[Target] = []
     for definition in selected:
@@ -145,7 +152,7 @@ pub fn run!(
                 &tasks,
             )
         else:
-            legacy!(&definition, root, &hd, cache.path, &options, worker)
+            legacy!(&definition, root, &hd, cache.path, capability.path, &options, worker)
         current := match found:
             .Ok(values) => values
             .Err(error) =>
@@ -250,6 +257,7 @@ tests:
         messages := [for line in spawned[0].stdin.trim_end().split("\n") => decode::[Json](line)
             .expect("request")]
         assert_equal(messages.len(), 4)
+        assert(messages[0].get("capability") != messages[0].get("cache"))
         assert_equal(messages[0].get("kind").and_then(fn(value): value.as_text()), .Some("init"))
         assert_equal(messages[1].get("name").and_then(fn(value): value.as_text()), .Some("one"))
         assert_equal(messages[2].get("name").and_then(fn(value): value.as_text()), .Some("two"))

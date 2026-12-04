@@ -4,8 +4,8 @@ use pkg.metrics_dependency.write_tree
 use pkg.metrics_files.Catalog
 use pkg.metrics_generate.generate_package
 use pkg.metrics_model.Target
-use pkg.metrics_process.{HdCommand, excerpt, supports_command, invoke_timed}
-use pkg.metrics_template.Engine
+use pkg.metrics_process.{HdCommand, supports_command}
+use pkg.metrics_run.{run as invoke, problem as run_problem}
 use std.fs.{FsRead, FsWrite, read_bytes, temp_dir}
 use std.path.Path
 use std.process.Process
@@ -55,34 +55,10 @@ pub fn idempotence(once: Map[string, string], twice: Map[string, string], status
             .Some("changed: ${changed.slice(0, min(changed.len(), 5)).join(", ")}")
     }
 
-fn problem(output: &Captured) -> Result[string?, ToolError]:
-    if output.timed_out:
-        return .Ok(.Some("hd fmt timed out after 30 s"))
-    if output.status == .Some(0):
-        return .Ok(.None)
-    text := Engine::new()?.trim(output.stdout + output.stderr)
-    head := excerpt([for line in text.split("\n").take(2) => line].join(" | "), 300)
-    status := output.status.map(fn(code): "$code").unwrap_or("null")
-    .Ok(.Some("hd fmt exited $status: $head"))
-
-fn format!(hd: &HdCommand, cwd: Path) -> Result[Captured, ToolError] $ Process + Clock:
-    match invoke_timed!(hd, ["fmt"], cwd, seconds=30):
-        .Err(.Start(error)) => .Err(.Host("$error"))
-        .Err(.Deadline(_)) =>
-            .Ok(Captured { stdout: "", stderr: "", status: .None, timed_out: true })
-        .Ok(output) =>
-            .Ok(
-                Captured {
-                    stdout: output.stdout,
-                    stderr: output.stderr,
-                    status: if output.signal.is_some(): .None else: .Some(output.status),
-                    timed_out: false,
-                }
-            )
-
 pub fn run!(
     root: Path,
     hd: &HdCommand,
+    cache: Path,
     keep: bool,
 ) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
     using! directory = temp_dir!("hd-metrics-pkg-10k-")
@@ -92,15 +68,21 @@ pub fn run!(
     let mut catalog = Catalog::new(root)?
     package := generate_package!(&mut catalog, "fmt", 10000)?
     write_tree!(directory.path, package.files)?
-    if !supports_command!(hd, "fmt", directory.path)?:
+    if !supports_command!(hd, "fmt", directory.path, [("HD_CACHE", .Some(string(cache)))])?:
         return .Ok(unavailable("n/a", "not supported by this hd: no hd fmt"))
     start := monotonic()
-    first := format!(hd, directory.path)?
+    first := invoke!(hd, ["fmt"], directory.path, [("HD_CACHE", .Some(string(cache)))], seconds=30)?
     milliseconds := elapsed(start).as_milliseconds()
-    if (reason := problem(&first)?).is_some():
+    if (reason := run_problem(&first, 30, "hd fmt")?).is_some():
         return .Ok(unavailable("fail", reason.expect("failed first format")))
     once := snapshot!(directory.path)?
-    second := format!(hd, directory.path)?
+    second := invoke!(
+        hd,
+        ["fmt"],
+        directory.path,
+        [("HD_CACHE", .Some(string(cache)))],
+        seconds=30,
+    )?
     twice := snapshot!(directory.path)?
     .Ok(
         [
@@ -115,6 +97,9 @@ pub fn run!(
             idempotence(once, twice, second.status),
         ]
     )
+
+fn problem(output: &Captured) -> Result[string?, ToolError]:
+    run_problem(output, 30, "hd fmt")
 
 tests:
     it("formatter idempotence judges deletions, changes, status, and sorted first five names"):

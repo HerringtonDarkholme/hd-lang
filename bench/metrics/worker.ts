@@ -1,4 +1,6 @@
 // Temporary transport for remaining TS measurements; removed with the last port.
+import { join } from "node:path";
+import { setCapabilityMemo } from "./lib/capability.ts";
 import { createInterface } from "node:readline";
 import { METRICS, definitions } from "./scripts/index.ts";
 import { killLiveRuns } from "./lib/hd.ts";
@@ -24,6 +26,7 @@ async function handle(request: {
   name?: string;
   keep: boolean;
   cache: string;
+  capability: string;
   hd: MetricContext["hd"];
   root: string;
   suite: boolean;
@@ -33,6 +36,7 @@ async function handle(request: {
   if (request.kind === "init") {
     keepTempDirs(request.keep);
     process.env.HD_CACHE = request.cache;
+    setCapabilityMemo(join(request.capability, "metrics-capability"));
     context = {
       hd: request.hd,
       repoRoot: request.root,

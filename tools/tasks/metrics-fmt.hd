@@ -14,10 +14,10 @@ use std.task.race
 fn run!(
 ) -> Result[void, ToolError] $ Args + Console + FsRead + FsWrite + Process + Clock + Env + Sys:
     values := args()
-    if values.len() < 5:
-        return .Err(.Host("metrics-fmt needs ROOT CACHE KEEP DISPLAY COMMAND [ARGS...]"))
-    hd := HdCommand { display: values[3], argv: values.slice(4, values.len()) }
-    reply := match measure!(Path(values[0]), &hd, values[2] == "true"):
+    if values.len() < 6:
+        return .Err(.Host("metrics-fmt needs ROOT CACHE KEEP DISPLAY MEMO COMMAND [ARGS...]"))
+    hd := HdCommand { display: values[3], argv: values.slice(5, values.len()) }
+    reply := match measure!(Path(values[0]), &hd, Path(values[1]), values[2] == "true"):
         .Err(error) => Reply { error: .Some("$error") }
         .Ok(results) => Reply { result: results }
     println(encode(reply))

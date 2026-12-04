@@ -1,0 +1,38 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_capture.Captured
+use pkg.metrics_process.{HdCommand, excerpt, invoke_timed}
+use pkg.metrics_template.Engine
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+
+pub fn problem(output: &Captured, seconds: i64, what: string) -> Result[string?, ToolError]:
+    if output.timed_out:
+        return .Ok(.Some("$what timed out after $seconds s"))
+    if output.status == .Some(0):
+        return .Ok(.None)
+    text := Engine::new()?.trim(output.stdout + output.stderr)
+    head := excerpt([for line in text.split("\n").take(2) => line].join(" | "), 300)
+    status := output.status.map(fn(code): "$code").unwrap_or("null")
+    .Ok(.Some("$what exited $status: $head"))
+
+pub fn run!(
+    hd: &HdCommand,
+    args: List[string],
+    cwd: Path,
+    environment: List[(string, string?)] = [],
+    seconds: i64 = 60,
+) -> Result[Captured, ToolError] $ Process + Clock:
+    match invoke_timed!(hd, args, cwd, environment, seconds=seconds):
+        .Err(.Start(error)) => .Err(.Host("$error"))
+        .Err(.Deadline(_)) =>
+            .Ok(Captured { stdout: "", stderr: "", status: .None, timed_out: true })
+        .Ok(output) =>
+            .Ok(
+                Captured {
+                    stdout: output.stdout,
+                    stderr: output.stderr,
+                    status: if output.signal.is_some(): .None else: .Some(output.status),
+                    timed_out: false,
+                }
+            )

@@ -1,0 +1,49 @@
+use pkg.doc_files.ToolError
+use pkg.numbers.number_label
+use pkg.spec_rules.{pattern, group}
+use std.regex.Regex
+use std.text.Parse
+
+pub struct Editors:
+    body: Regex
+    signature: Regex
+
+impl Editors:
+    pub fn new() -> Result[Editors, ToolError]:
+        .Ok(
+            Editors {
+                body: pattern("(?m)^( {4}let bump = [+])([0-9]+)\$")?,
+                signature: pattern("(?m)^(pub fn shape[0-9]+\\(x: i32)\\) -> i32:\$")?,
+            },
+        )
+
+    pub fn body(&self, text: string) -> Result[string, ToolError]:
+        let .Some(found) = self.body.captures(text) else:
+            return .Err(.Host("no body edit site in the module"))
+        full := found.get(0).ok_or(ToolError.Host("body match is absent"))?
+        number := f64::parse(group(found, 2)).map_err(fn(error): ToolError.Host("$error"))?
+        .Ok(
+            text.slice(0, full.start)
+            + group(found, 1)
+            + number_label(number + 1.0)
+            + text.slice(full.end, text.len()),
+        )
+
+    pub fn signature(&self, text: string) -> Result[string, ToolError]:
+        added := ", extra: i32 = 0)"
+        if text.contains(added):
+            return .Ok(text.replacen(added, ")", 1))
+        next := self.signature.replace(text, "\$1, extra: i32 = 0) -> i32:")
+        if next == text:
+            return .Err(.Host("no signature edit site in the module"))
+        .Ok(next)
+
+tests:
+    it("cache edit patterns change only the first matching body or signature"):
+        edits := Editors::new().expect("patterns")
+        body := "    let bump = +1\n    let bump = +2\n"
+        assert_equal(edits.body(body).expect("body"), "    let bump = +2\n    let bump = +2\n")
+        text := "pub fn shape0(x: i32) -> i32:\n    x\n"
+        added := edits.signature(text).expect("add")
+        assert_equal(added, "pub fn shape0(x: i32, extra: i32 = 0) -> i32:\n    x\n")
+        assert_equal(edits.signature(added).expect("remove"), text)

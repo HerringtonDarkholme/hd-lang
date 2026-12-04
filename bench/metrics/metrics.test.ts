@@ -26,7 +26,7 @@ import {
   selfTimedMs,
   selfTimedSource,
 } from "./lib/artifact.ts";
-import { findCacheCap, findThreadControl } from "./lib/capability.ts";
+import { findThreadControl } from "./lib/capability.ts";
 import {
   fixture,
   manifest,
@@ -288,7 +288,7 @@ describe("pillar 2 helpers", () => {
     assert.equal(existsSync(dir), false);
   });
 
-  it("finds documented thread controls and cache caps", () => {
+  it("finds documented thread controls", () => {
     const flag = findThreadControl("flags:\n  -j, --jobs N  threads to use\n", "");
     assert.deepEqual(flag?.args(4), ["--jobs=4"]);
     const variable = findThreadControl("flags:\n  --tests\n", "HD_THREADS sets the thread count");
@@ -298,8 +298,6 @@ describe("pillar 2 helpers", () => {
     assert.deepEqual(both?.fallback?.env(3), { HD_JOBS: "3" });
     assert.deepEqual(both?.fallback?.args(3), []);
     assert.equal(findThreadControl("  -p, --package NAME\n", "HD_CACHE"), undefined);
-    assert.equal(findCacheCap("HD_CACHE_MAX_BYTES caps the cache"), "HD_CACHE_MAX_BYTES");
-    assert.equal(findCacheCap("Fetched versions go to HD_CACHE when it is set."), undefined);
   });
 
   it("reads file calls from an strace log", () => {

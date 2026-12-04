@@ -2,9 +2,63 @@
 // from what its runs write. Pillar 2 metrics use these probes to report
 // `n/a` for a feature this hd lacks. Each probe runs once per hd command.
 
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { freshCache, type HdCommand, runHd, runProblem } from "./hd.ts";
 import { listTree, makeTempDir } from "./tmp.ts";
 import { materialize } from "./gen.ts";
+
+// Transitional shared memo for the sequential native controller and remaining
+// TS measurements. This directory lives only for one suite, never across runs.
+let memoDirectory: string | undefined;
+export function setCapabilityMemo(directory: string): void {
+  memoDirectory = directory;
+}
+async function shared<Probe>(
+  hd: HdCommand,
+  key: string,
+  produce: () => Promise<Probe>,
+  codec: { decode: (value: unknown) => Probe; encode: (value: Probe) => unknown },
+): Promise<Probe> {
+  if (!memoDirectory) {
+    return produce();
+  }
+  const file = join(memoDirectory, `${key}.json`);
+  // cost: exactly one named file lookup; no cache directory scan.
+  if (existsSync(file)) {
+    const saved = JSON.parse(readFileSync(file, "utf8")) as {
+      hd: string;
+      value: unknown;
+      error: string | null;
+    };
+    if (saved.hd === hd.display) {
+      if (saved.error !== null) {
+        throw new Error(saved.error);
+      }
+      return codec.decode(saved.value);
+    }
+  }
+  mkdirSync(memoDirectory, { recursive: true });
+  try {
+    const value = await produce();
+    writeFileSync(
+      file,
+      JSON.stringify({ hd: hd.display, value: codec.encode(value), error: null }),
+    );
+    return value;
+  } catch (error) {
+    writeFileSync(
+      file,
+      JSON.stringify({
+        hd: hd.display,
+        value: null,
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    );
+    throw error;
+  }
+}
 
 /** The commands whose help text the probes read. */
 const HELP_COMMANDS = ["check", "test", "build", "clean", "cache gc", "add", "fetch", "repl"];
@@ -19,25 +73,30 @@ const helpTexts = new Map<string, Promise<{ readonly all: string; readonly check
 export function helpText(hd: HdCommand): Promise<{ readonly all: string; readonly check: string }> {
   let found = helpTexts.get(hd.display);
   if (!found) {
-    found = (async () => {
-      const cwd = makeTempDir("help");
-      const texts: string[] = [];
-      let check = "";
-      for (const command of [undefined, ...HELP_COMMANDS]) {
-        const result = await runHd(hd, command ? ["help", command] : ["help"], {
-          cwd,
-          timeoutMs: 30_000,
-        });
-        if (result.status !== 0) {
-          continue;
+    found = shared(
+      hd,
+      "help",
+      async () => {
+        const cwd = makeTempDir("help");
+        const texts: string[] = [];
+        let check = "";
+        for (const command of [undefined, ...HELP_COMMANDS]) {
+          const result = await runHd(hd, command ? ["help", command] : ["help"], {
+            cwd,
+            timeoutMs: 30_000,
+          });
+          if (result.status !== 0) {
+            continue;
+          }
+          texts.push(result.stdout);
+          if (command === "check") {
+            check = result.stdout;
+          }
         }
-        texts.push(result.stdout);
-        if (command === "check") {
-          check = result.stdout;
-        }
-      }
-      return { all: texts.join("\n"), check };
-    })();
+        return { all: texts.join("\n"), check };
+      },
+      { decode: (value) => value as { all: string; check: string }, encode: (value) => value },
+    );
     helpTexts.set(hd.display, found);
   }
   return found;
@@ -80,15 +139,6 @@ export function findThreadControl(checkHelp: string, allHelp: string): ThreadCon
   return variable;
 }
 
-/**
- * A documented size cap of the cache: an environment variable named in the
- * help text as `HD_CACHE_..._MAX`, `..._CAP` or `..._LIMIT`. The metrics set
- * it to a byte count. Undefined when none is documented.
- */
-export function findCacheCap(allHelp: string): string | undefined {
-  return /\b(HD_CACHE_[A-Z_]*?(?:MAX|CAP|LIMIT)[A-Z_]*)\b/.exec(allHelp)?.[1];
-}
-
 /** Where a compilation cache lives, as found by `findCompileCache`. */
 export interface CompileCache {
   /** `HD_CACHE`, or `package` for files the check wrote inside the package. */
@@ -109,48 +159,45 @@ const compileCaches = new Map<string, Promise<CompileCache | string | undefined>
 export function findCompileCache(hd: HdCommand): Promise<CompileCache | string | undefined> {
   let found = compileCaches.get(hd.display);
   if (!found) {
-    found = (async () => {
-      const { dir, pkg } = materialize("small", "compile-cache-probe");
-      const env = freshCache();
-      const result = await runHd(hd, ["check"], { cwd: dir, env, timeoutMs: 60_000 });
-      const problem = runProblem(result, 60_000, "the cache probe's hd check");
-      if (problem) {
-        return problem;
-      }
-      const cached = listTree(env.HD_CACHE!);
-      if (cached.length) {
-        return { where: "HD_CACHE", paths: cached };
-      }
-      const written = listTree(dir).filter((path) => !pkg.files.has(path));
-      if (written.length) {
-        return { where: "package", paths: written };
-      }
-      return undefined;
-    })();
+    found = shared(
+      hd,
+      "compile",
+      async () => {
+        const { dir, pkg } = materialize("small", "compile-cache-probe");
+        const env = freshCache();
+        const result = await runHd(hd, ["check"], { cwd: dir, env, timeoutMs: 60_000 });
+        const problem = runProblem(result, 60_000, "the cache probe's hd check");
+        if (problem) {
+          return problem;
+        }
+        const cached = listTree(env.HD_CACHE!);
+        if (cached.length) {
+          return { where: "HD_CACHE", paths: cached };
+        }
+        const written = listTree(dir).filter((path) => !pkg.files.has(path));
+        if (written.length) {
+          return { where: "package", paths: written };
+        }
+        return undefined;
+      },
+      {
+        decode: (value) => {
+          const saved = value as { where: string; paths: string[]; problem: string | null };
+          return (
+            saved.problem ??
+            (saved.where
+              ? { where: saved.where as CompileCache["where"], paths: saved.paths }
+              : undefined)
+          );
+        },
+        encode: (value) => ({
+          where: typeof value === "object" ? value.where : "",
+          paths: typeof value === "object" ? value.paths : [],
+          problem: typeof value === "string" ? value : null,
+        }),
+      },
+    );
     compileCaches.set(hd.display, found);
-  }
-  return found;
-}
-
-const repls = new Map<string, Promise<boolean>>();
-
-/**
- * Whether this hd has a REPL that reads standard input: `hd help repl`
- * succeeds, and `hd repl` fed `1 + 2` shows 3 and exits 0.
- */
-export function hasStdinRepl(hd: HdCommand): Promise<boolean> {
-  let found = repls.get(hd.display);
-  if (!found) {
-    found = (async () => {
-      const cwd = makeTempDir("repl-probe");
-      const help = await runHd(hd, ["help", "repl"], { cwd, timeoutMs: 30_000 });
-      if (help.status !== 0) {
-        return false;
-      }
-      const result = await runHd(hd, ["repl"], { cwd, timeoutMs: 30_000, input: "1 + 2\n" });
-      return result.status === 0 && /(^|\D)3(\D|$)/m.test(result.stdout);
-    })();
-    repls.set(hd.display, found);
   }
   return found;
 }

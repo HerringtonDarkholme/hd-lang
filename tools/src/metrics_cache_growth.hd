@@ -1,0 +1,100 @@
+use pkg.doc_files.{ToolError, files}
+use pkg.metrics_capability.{compile_cache, help, cache_cap}
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_disk_files.tree_bytes
+use pkg.metrics_edit.Editors
+use pkg.metrics_files.Catalog
+use pkg.metrics_format.megabytes
+use pkg.metrics_generate.generate_package
+use pkg.metrics_model.Target
+use pkg.metrics_process.HdCommand
+use pkg.metrics_run.{run as invoke, problem}
+use std.fs.{FsRead, FsWrite, temp_dir, read_text, write_text, lstat}
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+use std.console.eprintln
+
+CYCLES := 100
+CAP := 5242880.0
+LABEL := "cache size after 100 edits, cap 5 MB"
+TARGET := "≤ 5.0 MB"
+
+fn unavailable(status: string, reason: string) -> List[Target]:
+    [
+        Target {
+            metric: "cache-growth",
+            name: LABEL,
+            value: "-",
+            target: TARGET,
+            status,
+            note: .Some(if status == "n/a": "not supported by this hd: $reason" else: reason)
+        }
+    ]
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    memo: Path,
+    keep: bool,
+    environment: List[(string, string?)] = [],
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+    detected := compile_cache!(root, hd, memo, keep)?
+    if (reason := detected.problem).is_some():
+        return .Ok(unavailable("fail", reason.expect("probe failure")))
+    if detected.where.is_empty():
+        return .Ok(unavailable("n/a", "hd check writes no compilation cache"))
+    cap := cache_cap(help!(hd, memo, keep, environment)?.all)?
+    let .Some(variable) = cap else:
+        return .Ok(unavailable("n/a", "no documented cache size cap"))
+    using! directory = temp_dir!("hd-metrics-pkg-small-")
+        .map_err(fn(error): ToolError.Host("$error"))?
+    using! cache = temp_dir!("hd-metrics-cache-").map_err(fn(error): ToolError.Host("$error"))?
+    if keep:
+        _ := directory.keep()
+        _ := cache.keep()
+    let mut catalog = Catalog::new(root)?
+    package := generate_package!(&mut catalog, "cache-growth", 1000)?
+    write_tree!(directory.path, package.files)?
+    eprintln("  cache-growth: 100 edits and checks, $variable=5242880")
+    editors := Editors::new()?
+    # cost: the existing 100-edit fixture, one module read/write and one check per edit.
+    # Patterns are compiled once; no whole-package read to apply an edit.
+    for index in 0..CYCLES:
+        module := package.modules[index % package.modules.len()]
+        path := directory.path.join(module.file)
+        original := read_text!(path).map_err(fn(error): ToolError.Host("$error"))?
+        edited := if index % 10 == 9: editors.signature(original)? else: editors.body(original)?
+        write_text!(path, edited).map_err(fn(error): ToolError.Host("$error"))?
+        output := invoke!(
+            hd,
+            ["check"],
+            directory.path,
+            [("HD_CACHE", .Some(string(cache.path))), (variable, .Some("5242880"))],
+            seconds=30,
+        )?
+        if (reason := problem(&output, 30, "check ${index + 1}")?).is_some():
+            return .Ok(unavailable("fail", reason.expect("failed edit check")))
+    let bytes = 0.0
+    if detected.where == "HD_CACHE":
+        bytes = tree_bytes!(cache.path)?._0
+    else:
+        for path in files!(directory.path, regular_only=false)?:
+            relative := string(path.strip_prefix(directory.path).unwrap_or(path))
+            if !package.files.contains_key(relative):
+                entry := lstat!(path)
+                    .map_err(fn(error): ToolError.Host("$error"))?
+                    .ok_or(ToolError.Host("cache artifact disappeared: $path"))?
+                bytes += f64(entry.size)
+    .Ok(
+        [
+            Target {
+                metric: "cache-growth",
+                name: LABEL,
+                value: megabytes(bytes),
+                target: TARGET,
+                status: if bytes.is_finite() && bytes <= CAP: "pass" else: "fail",
+                note: .Some("cap set by $variable"),
+            }
+        ]
+    )

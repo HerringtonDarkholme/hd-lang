@@ -1,0 +1,227 @@
+use pkg.doc_files.{ToolError, files}
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_files.Catalog
+use pkg.metrics_generate.generate_package
+use pkg.metrics_process.HdCommand
+use pkg.metrics_run.{run as invoke, problem}
+use pkg.spec_rules.{pattern, group}
+use std.encoding.{Serialize, Deserialize}
+use std.encoding.json.{Json, encode, decode, to_json, from_json}
+use std.fs.{FsRead, FsWrite, stat, read_text, write_text, create_dir_all, temp_dir}
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+use std.text.r
+
+@derive(Serialize, Deserialize)
+pub struct Help:
+    pub all: string
+    pub check: string
+
+@derive(Serialize, Deserialize)
+pub struct CompileCache:
+    pub where: string = ""
+    pub paths: List[string] = []
+    pub problem: string? = .None
+
+@derive(Serialize, Deserialize)
+struct Saved:
+    hd: string
+    value: Json
+    error: string? = .None
+
+# The controller runs metrics sequentially. Its private suite directory is the
+# memo's entire lifetime; TS leaves use the same two records during migration.
+# cost: a named file lookup, never a scan of the compiler cache or prior runs.
+fn load!(directory: Path, key: string, hd: &HdCommand) -> Result[Json?, ToolError] $ FsRead:
+    file := directory.join("metrics-capability/$key.json")
+    if stat!(file).map_err(fn(error): ToolError.Host("$error"))?.is_none():
+        return .Ok(.None)
+    text := read_text!(file).map_err(fn(error): ToolError.Host("$error"))?
+    saved := decode::[Saved](text).map_err(fn(error): ToolError.Host("$error"))?
+    if saved.hd != hd.display:
+        return .Ok(.None)
+    if (message := saved.error).is_some():
+        return .Err(.Host(message.expect("cached error")))
+    .Ok(.Some(saved.value))
+
+fn save!(
+    directory: Path,
+    key: string,
+    hd: &HdCommand,
+    result: Result[Json, ToolError],
+) -> Result[Json, ToolError] $ FsWrite:
+    folder := directory.join("metrics-capability")
+    create_dir_all!(folder).map_err(fn(error): ToolError.Host("$error"))?
+    saved := match result:
+        .Ok(value) => Saved { hd: hd.display, value }
+        .Err(error) => Saved { hd: hd.display, value: .Null, error: .Some("$error") }
+    write_text!(folder.join("$key.json"), encode(saved))
+        .map_err(fn(error): ToolError.Host("$error"))?
+    result
+
+fn help_probe!(
+    hd: &HdCommand,
+    keep: bool,
+    environment: List[(string, string?)],
+) -> Result[Help, ToolError] $ Process + Clock + FsWrite:
+    using! directory = temp_dir!("hd-metrics-help-").map_err(fn(error): ToolError.Host("$error"))?
+    if keep:
+        _ := directory.keep()
+    # cost: the original nine fixed help commands, one append per successful reply.
+    let mut texts: List[string] = []
+    let check = ""
+    for command in ["", "check", "test", "build", "clean", "cache gc", "add", "fetch", "repl"]:
+        args := if command.is_empty(): ["help"] else: ["help", command]
+        output := invoke!(hd, args, directory.path, environment, seconds=30)?
+        if output.status != .Some(0):
+            continue
+        texts.push(output.stdout)
+        if command == "check":
+            check = output.stdout
+    .Ok(Help { all: texts.join("\n"), check })
+
+pub fn help!(
+    hd: &HdCommand,
+    cache: Path,
+    keep: bool,
+    environment: List[(string, string?)] = [],
+) -> Result[Help, ToolError] $ FsRead + FsWrite + Process + Clock:
+    if (previous := load!(cache, "help", hd)?).is_some():
+        return from_json::[Help](previous.expect("cached help"))
+            .map_err(fn(error): ToolError.Host("$error"))
+    value := save!(
+        cache,
+        "help",
+        hd,
+        help_probe!(hd, keep, environment).map(fn(found): to_json(found))
+    )?
+    from_json::[Help](value).map_err(fn(error): ToolError.Host("$error"))
+
+fn cache_probe!(
+    root: Path,
+    hd: &HdCommand,
+    keep: bool,
+) -> Result[CompileCache, ToolError] $ FsRead + FsWrite + Process + Clock:
+    using! directory = temp_dir!("hd-metrics-pkg-small-")
+        .map_err(fn(error): ToolError.Host("$error"))?
+    using! cache = temp_dir!("hd-metrics-cache-").map_err(fn(error): ToolError.Host("$error"))?
+    if keep:
+        _ := directory.keep()
+        _ := cache.keep()
+    # cost: one generated fixture and one check, followed by at most two linear file walks.
+    let mut catalog = Catalog::new(root)?
+    package := generate_package!(&mut catalog, "compile-cache-probe", 1000)?
+    write_tree!(directory.path, package.files)?
+    output := invoke!(
+        hd,
+        ["check"],
+        directory.path,
+        [("HD_CACHE", .Some(string(cache.path)))],
+        seconds=60,
+    )?
+    if (reason := problem(&output, 60, "the cache probe's hd check")?).is_some():
+        return .Ok(CompileCache { problem: reason })
+    cached := files!(cache.path, regular_only=false)?
+    if !cached.is_empty():
+        return .Ok(
+            CompileCache {
+                where: "HD_CACHE",
+                paths: [for path in cached => string(
+                    path.strip_prefix(cache.path).unwrap_or(path),
+                )].sorted(),
+            },
+        )
+    written := [for path in files!(directory.path, regular_only=false)? => string(
+        path.strip_prefix(directory.path).unwrap_or(path),
+    )].filter(fn(path): !package.files.contains_key(*path))
+        .sorted()
+    .Ok(
+        if written.is_empty():
+            CompileCache {}
+        else:
+            CompileCache { where: "package", paths: written }
+    )
+
+pub fn compile_cache!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    keep: bool,
+) -> Result[CompileCache, ToolError] $ FsRead + FsWrite + Process + Clock:
+    if (previous := load!(cache, "compile", hd)?).is_some():
+        return from_json::[CompileCache](previous.expect("cached probe"))
+            .map_err(fn(error): ToolError.Host("$error"))
+    value := save!(
+        cache,
+        "compile",
+        hd,
+        cache_probe!(root, hd, keep).map(fn(found): to_json(found))
+    )?
+    from_json::[CompileCache](value).map_err(fn(error): ToolError.Host("$error"))
+
+pub fn cache_cap(text: string) -> Result[string?, ToolError]:
+    cap := pattern(
+        r"(?:^|[^A-Za-z0-9_])(HD_CACHE_[A-Z_]*?(?:MAX|CAP|LIMIT)[A-Z_]*)(?:$|[^A-Za-z0-9_])",
+    )?
+    .Ok(cap.captures(text).map(fn(found): group(found, 1)))
+
+tests:
+    use std.fs.MemoryFs
+    use std.process.{ScriptedProcess, ProcessOutput}
+    use std.time.{ManualClock, Timestamp}
+
+    it("cache caps retain ASCII word boundaries and the first documented variable"):
+        assert_equal(
+            cache_cap("HD_CACHE_MAX_BYTES HD_CACHE_SIZE_CAP").expect("cap"),
+            .Some("HD_CACHE_MAX_BYTES"),
+        )
+        assert_equal(cache_cap("éHD_CACHE_CAP雪").expect("ASCII boundary"), .Some("HD_CACHE_CAP"))
+        assert_equal(cache_cap("xHD_CACHE_CAP HD_CACHE_BYTES").expect("no cap"), .None)
+
+    it("capability memo reads one named record and preserves cached errors and command identity"):
+        fs := MemoryFs::new()
+        hd := HdCommand { argv: ["compiler"], display: "compiler" }
+        $.with(FsRead=fs, FsWrite=fs):
+            assert_equal(load!(Path("/cache"), "help", &hd).expect("missing"), .None)
+            _ := save!(
+                Path("/cache"),
+                "help",
+                &hd,
+                .Ok(to_json(Help { all: "all", check: "check" })),
+            )
+                .expect("save")
+            for count in [1, 10]:
+                for index in 0..count:
+                    assert(write_text!(Path("/cache/unrelated-$index"), "not read").is_ok())
+                assert_equal(
+                    from_json::[Help](
+                        load!(Path("/cache"), "help", &hd).expect("load").expect("value"),
+                    )
+                        .expect("help")
+                        .check,
+                    "check",
+                )
+            other := HdCommand { argv: ["other"], display: "other" }
+            assert(load!(Path("/cache"), "help", &other).expect("other command").is_none())
+            assert(save!(Path("/cache"), "compile", &hd, .Err(.Host("spawn failure"))).is_err())
+            assert_equal(
+                load!(Path("/cache"), "compile", &hd).err().expect("cached error").to_string(),
+                "spawn failure",
+            )
+
+    it("warm help probe makes no child calls when unrelated memo state grows tenfold"):
+        fs := MemoryFs::new()
+        process := ScriptedProcess::new()
+        for index in 0..9:
+            process.reply("compiler", .Ok(ProcessOutput { stdout: "help $index" }))
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        hd := HdCommand { argv: ["compiler"], display: "compiler" }
+        $.with(FsRead=fs, FsWrite=fs, Process=process, Clock=clock):
+            first := help!(&hd, Path("/cache"), false).expect("first")
+            assert_equal(process.received().len(), 9)
+            for count in [1, 10]:
+                for index in 0..count:
+                    assert(write_text!(Path("/cache/unrelated-$index"), "not read").is_ok())
+                assert_equal(help!(&hd, Path("/cache"), false).expect("cached").all, first.all)
+                assert_equal(process.received().len(), 9)

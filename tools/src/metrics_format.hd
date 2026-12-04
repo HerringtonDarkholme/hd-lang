@@ -1,0 +1,19 @@
+use pkg.metrics_json.number_text
+use pkg.numbers.number_label
+
+pub fn megabytes(bytes: f64) -> string:
+    if !bytes.is_finite():
+        return number_label(bytes)
+    value := bytes / 1048576.0
+    if value == 0.0:
+        return "0.0 MB"
+    absolute := value.abs()
+    if absolute >= 1e21:
+        return number_text(value) + " MB"
+    # ECMA toFixed chooses the larger magnitude at a tie; std formatting uses even.
+    # At one decimal the only binary-exact midpoints are odd quarters; .75 already
+    # rounds upward under even, so only .25 needs the other neighboring decimal.
+    whole := absolute.floor()
+    if absolute - whole == 0.25:
+        return (if value < 0.0: "-" else: "") + whole.to_fixed(0) + ".3 MB"
+    value.to_fixed(1) + " MB"

@@ -19,6 +19,7 @@ struct State:
     root: Path
     cache: Path
     keep: bool
+    memo: Path
     groups: Map[string, *mut AsyncMutex[Result[List[Target], ToolError]?]] = {}
 
 pub struct Tasks:
@@ -30,6 +31,7 @@ fn execute!(
     keep: bool,
     task: string,
     hd: HdCommand,
+    memo: Path,
 ) -> Result[List[Target], ToolError] $ Process + Clock + Sys + Console:
     binary := current_exe().map_err(fn(error): ToolError.Host("$error"))?
     # cost: one HD child per selected group, with the existing graceful worker guard.
@@ -51,6 +53,7 @@ fn execute!(
                     string(cache),
                     "$keep",
                     hd.display,
+                    string(memo),
                     hd.argv...,
                 ],
             )
@@ -65,8 +68,8 @@ fn execute!(
     .Ok(reply.result)
 
 impl Tasks:
-    pub fn new(root: Path, cache: Path, keep: bool) -> Tasks:
-        Tasks { state: box(State { root, cache, keep }) }
+    pub fn new(root: Path, cache: Path, keep: bool, memo: Path? = .None) -> Tasks:
+        Tasks { state: box(State { root, cache, keep, memo: memo.unwrap_or(cache) }) }
 
     pub fn results!(
         &self,
@@ -83,6 +86,7 @@ impl Tasks:
         root := self.state.root
         cache := self.state.cache
         keep := self.state.keep
+        memo := self.state.memo
         owned := *hd
         cell.lock!(fn!(saved: &mut (Result[List[Target], ToolError]?)) -> Result[
             List[Target],
@@ -90,7 +94,7 @@ impl Tasks:
         ] $ Process + Clock + Sys + Console:
             if (previous := *saved).is_some():
                 return previous.expect("cached group")
-            result := execute!(root, cache, keep, task, owned)
+            result := execute!(root, cache, keep, task, owned, memo)
             *saved = .Some(result)
             result
         )
@@ -151,6 +155,7 @@ tests:
                 "/cache",
                 "true",
                 "compiler 'arg with spaces'",
+                "/cache",
                 "compiler",
                 "arg with spaces",
             ],

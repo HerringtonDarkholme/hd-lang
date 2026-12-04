@@ -356,3 +356,9 @@ symlinks are not traversed. Its MB labels preserve the previous JS tie rounding.
 The `fmt` metric uses its native task to generate the same 10k-line package,
 run the formatter twice and compare file snapshots. Elapsed time uses the
 approved whole-millisecond clock; changed paths retain UTF-16 ordering.
+
+The `cache-growth` metric uses a native task and preserves the 100-edit fixture.
+Capability probes share two named memo records with the remaining TS metrics.
+Their directory is separate from `HD_CACHE` and ends with the suite; no previous
+run is consulted. Native task arguments carry the measurement cache explicitly,
+so formatter children use that cache rather than the SDK build cache.

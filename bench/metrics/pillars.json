@@ -96,7 +96,8 @@
   },
   "cache-growth": {
     "pillar": 2,
-    "summary": "compilation cache size after a scripted day of edits, against a configured cap"
+    "summary": "compilation cache size after a scripted day of edits, against a configured cap",
+    "task": "metrics-cache-growth"
   },
   "io-per-check": {
     "pillar": 2,

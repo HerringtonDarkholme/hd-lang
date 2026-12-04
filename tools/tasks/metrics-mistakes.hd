@@ -14,10 +14,10 @@ use std.task.race
 
 fn run!() -> Result[void, ToolError] $ Args + Console + FsRead + FsWrite + Process + Clock:
     values := args()
-    if values.len() < 5:
-        return .Err(.Host("metrics-mistakes needs ROOT CACHE KEEP DISPLAY COMMAND [ARGS...]"))
+    if values.len() < 6:
+        return .Err(.Host("metrics-mistakes needs ROOT CACHE KEEP DISPLAY MEMO COMMAND [ARGS...]"))
     corpus := Corpus::new(Path(values[0]), Path(values[1]), values[2] == "true")
-    hd := HdCommand { display: values[3], argv: values.slice(4, values.len()) }
+    hd := HdCommand { display: values[3], argv: values.slice(5, values.len()) }
     let reply = Reply {}
     match corpus.outcomes!(&hd):
         .Err(error) => reply = Reply { error: .Some("$error") }
