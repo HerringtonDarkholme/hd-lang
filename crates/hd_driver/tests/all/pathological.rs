@@ -6573,15 +6573,9 @@ fn manifest_key_lines_grow_linearly_in_keys() {
 #[test]
 fn loan_conflict_check_visits_pairs_linear_in_sites() {
     let program = |n: usize| {
-        let mut s = String::from(
-            "fn bump(x: &mut i32, y: &i32) -> void:\n    *x = *x + *y\n\n\
-             pub fn main() -> void $ Console:\n    let mut v: i32 = 0\n    let w: i32 = 1\n",
-        );
-        for i in 0..n {
-            let _ = writeln!(s, "    let r{i} = &mut v\n    bump(r{i}, &w)");
-        }
-        s.push_str("    println(v)\n");
-        s
+        let each = "    let r$i = &mut v\n    bump(r$i, &w)\n";
+        let lines: String = (0..n).map(|i| each.replace("$i", &i.to_string())).collect();
+        include_str!("loan_conflict_scale.hd").replace("    # bindings\n", &lines)
     };
     let work = |n: usize| {
         let (out, pairs) =
@@ -6607,14 +6601,8 @@ fn drop_after_partial_move_emission_is_linear_in_drops() {
             entry: "main".into(),
         };
         let work = |n: usize| {
-            let mut s = String::from(
-                "struct P:\n  a: string\n  b: string\n\nfn mk(s: string) -> P:\n  P { a: s, b: s }\n\n\
-                 fn take(s: string) -> usize:\n  s.len()\n\nfn f(s: string) -> usize:\n  let mut t = 0\n",
-            );
-            for _ in 0..n {
-                s.push_str("  t += take(mk(s).a)\n");
-            }
-            s.push_str("  t\npub fn main() -> void $ Console:\n  println(f(\"x\"))\n");
+            let s = include_str!("drop_partial_scale.hd")
+                .replace("  # drops\n", &"  t += take(mk(s).a)\n".repeat(n));
             let (out, work) = hd_wasm::work::count_drop_parts(|| compile(&s, &goal));
             assert!(!out.diags.has_errors(), "{n}: {}", out.render());
             work

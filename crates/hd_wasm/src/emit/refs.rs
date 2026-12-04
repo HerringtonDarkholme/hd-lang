@@ -382,7 +382,7 @@ impl Em<'_, '_, '_> {
                         by_value
                             .entry(v.0)
                             .or_default()
-                            .push((u32::try_from(at).expect("block position"), p.proj));
+                            .push((u32::try_from(at).unwrap_or(u32::MAX), p.proj));
                     }
                 }
                 e.insert(by_value)

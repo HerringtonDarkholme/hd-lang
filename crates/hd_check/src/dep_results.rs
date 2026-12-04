@@ -3632,21 +3632,22 @@ impl Ck<'_, '_> {
                     }
                 }
                 Trace::Exit => {
-                    let frame = frames.pop().expect("an open frame");
+                    let Some(frame) = frames.pop() else { continue };
                     if frames.len() >= open_below
                         && let Some(key) = frame.key
                     {
                         values.inputs.borrow_mut().insert(key, frame.out.clone());
                     }
                     open_below = open_below.min(frames.len());
-                    let parent = frames.last_mut().expect("the root frame");
-                    for (k, var) in frame.out {
-                        push(&mut parent.out, k, var);
+                    if let Some(parent) = frames.last_mut() {
+                        for (k, var) in frame.out {
+                            push(&mut parent.out, k, var);
+                        }
                     }
                 }
             }
         }
-        let out = frames.pop().expect("the root frame").out;
+        let out = frames.pop().map(|f| f.out).unwrap_or_default();
         if let Some(k) = local {
             values.inputs.borrow_mut().insert(k, out.clone());
         }

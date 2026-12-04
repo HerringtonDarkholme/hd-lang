@@ -1,0 +1,8 @@
+fn bump(x: &mut i32, y: &i32) -> void:
+    *x = *x + *y
+
+pub fn main() -> void $ Console:
+    let mut v: i32 = 0
+    let w: i32 = 1
+    # bindings
+    println(v)
