@@ -7,7 +7,53 @@ use crate::ir::count::{At, Info, Part};
 use crate::ir::{
     Body, Coercion, NONE, Proj, ReadMode, Ref, Root, Tag, Topology, local_flags, ref_word, u32_of,
 };
+use hd_base::{HashMap, HashSet};
 use hd_types::Ty;
+use std::cell::OnceCell;
+
+/// The body's `Break`s per labeled block and its `Store`s per stored value
+/// and per stored local, listed in one pass over the body on first use, so
+/// each [`owns_its_count`] question is a lookup, not a body scan. That is
+/// one pass per body, as LLVM's use-lists give a value its users.
+#[derive(Default)]
+pub(crate) struct Uses(OnceCell<UseLists>);
+
+#[derive(Default)]
+struct UseLists {
+    /// The values each labeled block's `Break`s carry, by the block.
+    breaks: HashMap<u32, Vec<u32>>,
+    /// The values some `Store` writes.
+    kept: HashSet<u32>,
+    /// The `Store`s that fill a local through fields, in body order.
+    stores: HashMap<hd_base::LocalId, Vec<usize>>,
+}
+
+impl Uses {
+    fn lists(&self, b: &Body) -> &UseLists {
+        crate::work::retain_scan_work(1);
+        self.0.get_or_init(|| {
+            crate::work::retain_scan_work(b.len());
+            let mut u = UseLists::default();
+            for x in 0..b.len() {
+                match b.tags[x] {
+                    Tag::Break => {
+                        if let Some(&blk) = b.label_inst.get(b.data[x][0] as usize) {
+                            u.breaks.entry(blk).or_default().push(b.data[x][1]);
+                        }
+                    }
+                    Tag::Store => {
+                        u.kept.insert(b.data[x][1]);
+                        if let Some((l, _)) = b.stored_local(x) {
+                            u.stores.entry(l).or_default().push(x);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            u
+        })
+    }
+}
 
 pub(super) fn plan(
     b: &mut Body,
@@ -17,6 +63,7 @@ pub(super) fn plan(
 ) -> Result<(), String> {
     let results = results(b, cx, topo);
     let returned = returned_ends(b, cx, topo, Tag::Drop);
+    let uses = Uses::default();
     let mut consumers = Vec::new();
     super::consumers(b, topo, cx, &mut consumers);
     let record = Info::new(At::Value, Part::Result, 0).write(b);
@@ -32,7 +79,8 @@ pub(super) fn plan(
             return Err("a retained borrowed result outside a block".into());
         }
         if retained
-            && let Some(drop) = returned[i].or_else(|| handed(b, cx, topo, &results, i, Tag::Drop))
+            && let Some(drop) =
+                returned[i].or_else(|| handed(b, cx, topo, &results, &uses, i, Tag::Drop))
         {
             b.tags[drop as usize] = Tag::LoanEnd;
             continue;
@@ -422,6 +470,7 @@ pub(crate) fn handed(
     cx: &dyn OwnCx,
     topo: &Topology,
     results: &[bool],
+    uses: &Uses,
     i: usize,
     end: Tag,
 ) -> Option<u32> {
@@ -437,7 +486,7 @@ pub(crate) fn handed(
         if !provider && !cx.trait_value(target) && cx.trait_value_widens(target, b.ty[i]) {
             return None;
         }
-        return (ends(next, source.0) && owns_its_count(b, cx, results, source.0, 8))
+        return (ends(next, source.0) && owns_its_count(b, cx, results, uses, source.0, 8))
             .then_some(next);
     }
     // A borrowed result dropped at once: nothing wanted the count.
@@ -507,7 +556,14 @@ fn read_through_end(b: &Body, store: usize, end: Tag) -> Option<u32> {
 /// that takes a count or keeps such a value, a `&dyn` or a block whose every value is one,
 /// and a move or a stored counted copy of all of a local whose one store is one. A call
 /// that lends its result counts too: a trait-value coercion is no use a short loan allows.
-fn owns_its_count(b: &Body, cx: &dyn OwnCx, results: &[bool], v: u32, depth: u32) -> bool {
+fn owns_its_count(
+    b: &Body,
+    cx: &dyn OwnCx,
+    results: &[bool],
+    uses: &Uses,
+    v: u32,
+    depth: u32,
+) -> bool {
     let i = v as usize;
     if depth == 0 || Ref(v).as_inst().is_none() {
         return false;
@@ -521,9 +577,10 @@ fn owns_its_count(b: &Body, cx: &dyn OwnCx, results: &[bool], v: u32, depth: u32
         // A result that takes a count, stated or its source's.
         Tag::Coerce if b.row_adaptation(i).is_some() || result(b, cx, i) => true,
         Tag::Coerce => {
-            b.same_value_coercion(i) && owns_its_count(b, cx, results, b.data[i][0], depth - 1)
+            b.same_value_coercion(i)
+                && owns_its_count(b, cx, results, uses, b.data[i][0], depth - 1)
         }
-        Tag::RefDyn => owns_its_count(b, cx, results, b.data[i][0], depth - 1),
+        Tag::RefDyn => owns_its_count(b, cx, results, uses, b.data[i][0], depth - 1),
         // Its tail and each `break` to it.
         Tag::Block | Tag::Scope => {
             let tail = if b.tags[i] == Tag::Scope {
@@ -531,17 +588,12 @@ fn owns_its_count(b: &Body, cx: &dyn OwnCx, results: &[bool], v: u32, depth: u32
             } else {
                 b.data[i][1]
             };
-            let breaks: Vec<u32> = (0..b.len())
-                .filter(|&x| {
-                    b.tags[x] == Tag::Break && b.label_inst.get(b.data[x][0] as usize) == Some(&v)
-                })
-                .map(|x| b.data[x][1])
-                .collect();
+            let breaks = uses.lists(b).breaks.get(&v).map_or(&[][..], Vec::as_slice);
             (tail != NONE || !breaks.is_empty())
-                && (tail == NONE || owns_its_count(b, cx, results, tail, depth - 1))
+                && (tail == NONE || owns_its_count(b, cx, results, uses, tail, depth - 1))
                 && breaks
                     .iter()
-                    .all(|&x| owns_its_count(b, cx, results, x, depth - 1))
+                    .all(|&x| owns_its_count(b, cx, results, uses, x, depth - 1))
         }
         Tag::Read if b.is_borrow(v) => false,
         Tag::Read => {
@@ -551,7 +603,7 @@ fn owns_its_count(b: &Body, cx: &dyn OwnCx, results: &[bool], v: u32, depth: u32
             let Some(l) = b.local_read(i) else {
                 return false;
             };
-            let kept = (0..b.len()).any(|x| b.tags[x] == Tag::Store && b.data[x][1] == v);
+            let kept = uses.lists(b).kept.contains(&v);
             let copy = b.data[i][1] == ReadMode::Copy as u32 && b.ty[i] == b.local_ty[l.idx()];
             if b.data[i][1] != ReadMode::Move as u32 && !(copy && kept && cx.counted(b.ty[i]))
                 || b.local_flags[l.idx()] & local_flags::PARAM != 0
@@ -559,11 +611,10 @@ fn owns_its_count(b: &Body, cx: &dyn OwnCx, results: &[bool], v: u32, depth: u32
             {
                 return false;
             }
-            let mut stores =
-                (0..b.len()).filter(|&x| b.stored_local(x).is_some_and(|(y, _)| y == l));
-            match (stores.next(), stores.next()) {
-                (Some(x), None) if b.stored_local(x).is_some_and(|(_, whole)| whole) => {
-                    owns_its_count(b, cx, results, b.data[x][1], depth - 1)
+            let stores = uses.lists(b).stores.get(&l);
+            match stores.map(Vec::as_slice) {
+                Some(&[x]) if b.stored_local(x).is_some_and(|(_, whole)| whole) => {
+                    owns_its_count(b, cx, results, uses, b.data[x][1], depth - 1)
                 }
                 _ => false,
             }
@@ -775,7 +826,14 @@ mod tests {
             // A canceled call cannot donate a count to another coercion.
             let mut results = vec![false; b.len()];
             results[call.0 as usize] = true;
-            assert!(!owns_its_count(&b, &Facts, &results, call.0, 8));
+            assert!(!owns_its_count(
+                &b,
+                &Facts,
+                &results,
+                &Uses::default(),
+                call.0,
+                8
+            ));
         }
         Ok(())
     }

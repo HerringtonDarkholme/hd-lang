@@ -6106,7 +6106,7 @@ fn many_mut_locals(n: usize) -> String {
 #[test]
 fn mut_local_questions_cost_linear_work_in_the_locals() {
     let mut base = 0;
-    for n in [1000, 4000] {
+    for n in [1000, 10_000] {
         let (out, work) =
             hd_check::work::count_local_probes(|| compile(&many_mut_locals(n), &Goal::Analyze));
         assert!(out.diags.is_empty(), "{n}: {}", out.render());
@@ -6114,8 +6114,46 @@ fn mut_local_questions_cost_linear_work_in_the_locals() {
             base = work;
         }
         assert!(
-            base > 0 && work <= 5 * base,
+            base > 0 && work <= 10 * base + 100,
             "local-set work for 1,000 and {n} locals: {base}, {work}"
+        );
+    }
+}
+
+// Ownership: #2616, a trait-object coercion's ownership proof asks the
+// body's use lists, built once, so the pass is linear in the coercions.
+/// The issue's `gen.py N`: `n` boxed values coerced to `*dyn Shape`.
+fn trait_object_coercions(n: usize) -> String {
+    let mut s = String::from(
+        "trait Shape:\n    fn area(&self) -> f64\n\nstruct Sq:\n    side: f64\nimpl Shape for Sq:\n    fn area(&self) -> f64: self.side * self.side\n\nfn use_it(s: *dyn Shape) -> f64: s.area()\n\nfn many() -> f64:\n    let mut t = 0.0\n",
+    );
+    for i in 0..n {
+        let _ = writeln!(s, "    b{i} := box(Sq {{ side: {i}.0 }})");
+        let _ = writeln!(s, "    t = t + use_it(b{i})");
+    }
+    s.push_str("    t\n\npub fn main() -> void $ Console:\n    println(many())\n");
+    s
+}
+
+#[test]
+fn trait_object_coercions_cost_linear_retain_planning() {
+    let mut base = 0;
+    for n in [500, 5000] {
+        let (out, work) = hd_tir::work::count_retain_scan_work(|| {
+            compile(
+                &trait_object_coercions(n),
+                &Goal::Program {
+                    entry: "main".into(),
+                },
+            )
+        });
+        assert!(out.diags.is_empty(), "{n}: {}", out.render());
+        if n == 500 {
+            base = work;
+        }
+        assert!(
+            base > 0 && work <= 10 * base + 100,
+            "retain scan work for 500 and {n} coercions: {base}, {work}"
         );
     }
 }

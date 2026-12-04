@@ -7,6 +7,7 @@ use std::thread::LocalKey;
 thread_local! {
     static EMPTY_PLACES: Cell<Option<u64>> = const { Cell::new(None) };
     static MATCH_READS: Cell<Option<u64>> = const { Cell::new(None) };
+    static RETAIN_SCANS: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 /// Runs `run` with `key` counting from zero, then restores the caller's.
@@ -50,6 +51,17 @@ pub fn count_match_read_work<R>(run: impl FnOnce() -> R) -> (R, u64) {
 
 pub(crate) fn match_read_work(n: usize) {
     charge(&MATCH_READS, n);
+}
+
+/// Count the instructions the count-retain planning lists (`own::retains`)
+/// on this thread: its per-body use lists, built once, cost one per
+/// instruction; a question about one value costs none.
+pub fn count_retain_scan_work<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    measure(&RETAIN_SCANS, run)
+}
+
+pub(crate) fn retain_scan_work(n: usize) {
+    charge(&RETAIN_SCANS, n);
 }
 
 #[cfg(test)]
