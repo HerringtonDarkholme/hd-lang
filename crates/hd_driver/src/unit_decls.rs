@@ -298,77 +298,30 @@ impl Decls {
 
 /// Each node's deep hash: its component's members (key and
 /// fingerprint, sorted) and the deep hashes of the components it reaches.
-/// Tarjan's algorithm with an explicit stack, so a long chain of
-/// declarations cannot overflow the thread's stack; a component closes
-/// after every component it reaches, so their hashes are ready.
+/// [`hd_base::scc`] walks with an explicit stack, so a long chain of
+/// declarations cannot overflow the thread's stack, and numbers a
+/// component after every component it reaches, so their hashes are ready.
 fn deep_hashes(nodes: &mut [Node]) -> Vec<Option<Hash128>> {
-    const UNSEEN: u32 = u32::MAX;
-    let n = nodes.len();
     for node in nodes.iter_mut() {
         node.edges.sort_stable();
         node.edges.dedup();
     }
-    let mut index = vec![UNSEEN; n];
-    let mut low = vec![0u32; n];
-    let mut on_stack = vec![false; n];
-    let mut comp = vec![UNSEEN; n];
-    let mut comp_hash: Vec<Option<Hash128>> = Vec::new();
-    let mut stack: Vec<u32> = Vec::new();
-    let mut next = 0u32;
-    // (node, position in its edges)
-    let mut work: Vec<(u32, usize)> = Vec::new();
-    for root in 0..n {
-        if index[root] != UNSEEN {
-            continue;
-        }
-        // ruled out: a failure. `Decls::new` numbers at most `u32::MAX` nodes.
-        let Ok(root) = u32::try_from(root) else { break };
-        work.push((root, 0));
-        while let Some(&(v, e)) = work.last() {
-            let vi = v as usize;
-            if e == 0 && index[vi] == UNSEEN {
-                index[vi] = next;
-                low[vi] = next;
-                next += 1;
-                stack.push(v);
-                on_stack[vi] = true;
-            }
-            if let Some(&w) = nodes[vi].edges.get(e) {
-                if let Some(top) = work.last_mut() {
-                    top.1 = e + 1;
-                }
-                let wi = w as usize;
-                if index[wi] == UNSEEN {
-                    work.push((w, 0));
-                } else if on_stack[wi] {
-                    low[vi] = low[vi].min(index[wi]);
-                }
-                continue;
-            }
-            work.pop();
-            if let Some(&(parent, _)) = work.last() {
-                let pi = parent as usize;
-                low[pi] = low[pi].min(low[vi]);
-            }
-            if low[vi] != index[vi] {
-                continue;
-            }
-            // `v` roots a component: its members are on the stack above it.
-            // ruled out: UNSEEN. There are no more components than nodes.
-            let c = u32::try_from(comp_hash.len()).unwrap_or(UNSEEN);
-            let mut members = Vec::new();
-            while let Some(w) = stack.pop() {
-                on_stack[w as usize] = false;
-                comp[w as usize] = c;
-                members.push(w);
-                if w == v {
-                    break;
-                }
-            }
-            comp_hash.push(component_hash(nodes, &members, &comp, &comp_hash, c));
-        }
+    let s = hd_base::scc::sccs(nodes.len(), |v, out| {
+        out.extend_from_slice(&nodes[v as usize].edges);
+    });
+    let mut comp_hash: Vec<Option<Hash128>> = Vec::with_capacity(s.len());
+    for c in 0..s.len() {
+        let hash = component_hash(
+            nodes,
+            s.members(c),
+            &s.comp,
+            &comp_hash,
+            hd_base::scc::node(c),
+        );
+        comp_hash.push(hash);
     }
-    comp.iter()
+    s.comp
+        .iter()
         .map(|&c| comp_hash.get(c as usize).copied().flatten())
         .collect()
 }
