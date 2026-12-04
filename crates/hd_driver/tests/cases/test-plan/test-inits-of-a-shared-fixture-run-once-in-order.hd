@@ -1,0 +1,53 @@
+# @dump: tests
+# @build: tests
+# Two test modules share a diamond of fixtures: main uses b and c, and b
+# and c both use a. Each module's walk runs a once, before b and c, in
+# the ready order (`module.init.cycle.ready-order`); the order is the one
+# the heapsort walk gave before #2713.
+use pkg.b.{b}
+use pkg.c.{c}
+use pkg.log.{record, recorded}
+use std.testing.assert_equal
+
+record("main")
+
+tests:
+    it("diamond order from main"):
+        assert_equal(recorded(), ["a", "c", "b", "main"], reason="a once, before b and c")
+        assert_equal("${b()}${c()}", "baca", reason="every module is in use")
+# @file: log.hd
+let mut lines: List[string] = []
+
+pub fn record(line: string) -> void:
+    lines.push(line)
+
+pub fn recorded() -> List[string]:
+    lines
+# @file: a.hd
+use pkg.log.{record}
+
+record("a")
+
+pub fn a() -> string:
+    "a"
+# @file: b.hd
+use pkg.a.{a}
+use pkg.log.{record, recorded}
+use std.testing.assert_equal
+
+record("b")
+
+pub fn b() -> string:
+    "b${a()}"
+
+tests:
+    it("diamond order from b"):
+        assert_equal(recorded(), ["a", "b"], reason="b's walk reaches a and b only")
+# @file: c.hd
+use pkg.a.{a}
+use pkg.log.{record}
+
+record("c")
+
+pub fn c() -> string:
+    "c${a()}"

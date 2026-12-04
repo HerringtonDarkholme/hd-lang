@@ -47,7 +47,7 @@ fn test_graph(m: &mut Module, words: &[u32], unit_offsets: u32) -> TestGraph {
         .map_or(0, |first| first - unit_offsets - 1);
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
     let at = m.static_bytes(&bytes, 4);
-    let scratch = m.static_slot(units * 9, 4);
+    let scratch = m.static_slot(units, 4);
     TestGraph {
         at,
         unit_offsets,
@@ -189,11 +189,10 @@ pub enum Helper {
         polls: Vec<Helper>,
     },
     /// `hd.test.init(group)`: marks the units `graph` says the group
-    /// reaches, by an explicit stack in static memory, sorts their numbers
-    /// in place (heapsort) and runs each through [`Helper::TestInit`] over
-    /// `inits`, one list per unit. A call costs `r log r` for the `r`
-    /// units it reaches, and no call nests: a chain of modules is a loop,
-    /// not a recursion.
+    /// reaches, by a descending sweep over a byte per unit in static
+    /// memory, and runs each in number order through [`Helper::TestInit`]
+    /// over `inits`, one list per unit. A call costs O(units + edges), and
+    /// no call nests: a chain of modules is a loop, not a recursion.
     TestInitWalk {
         inits: Vec<Vec<(Hash128, bool)>>,
         graph: TestGraph,
@@ -1780,186 +1779,99 @@ fn test_init(m: &Module, name: &str, groups: &[Vec<(Hash128, bool)>]) -> Func {
 /// Pushes the word at word index `idx` (a local) of the array at static
 /// address `at`.
 fn load_word(f: &mut Func, at: u32, idx: u32) {
-    word_addr(f, at, idx);
-    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
-}
-
-/// Pushes the address of word `idx` (a local) of the array at `at`.
-fn word_addr(f: &mut Func, at: u32, idx: u32) {
     f.static_addr(at);
     f.get(idx);
     f.shl(2);
     f.op(Instruction::I32Add);
+    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
 }
 
-/// Stores local `value` at word `idx` (a local) of the array at `at`.
-fn store_word(f: &mut Func, at: u32, idx: u32, value: u32) {
-    word_addr(f, at, idx);
-    f.get(value);
-    f.op(Instruction::I32Store(mem(HEAP, 0, 2)));
-}
-
-/// Marks unit `u` (a local) and pushes it on the stack at `stack`, depth
-/// `sp`, unless its mark byte at `marks` is already set.
-fn test_visit(f: &mut Func, marks: u32, stack: u32, sp: u32, u: u32) {
+/// Marks unit `u` (a local) needed (1) unless its byte at `marks` is set.
+fn test_need(f: &mut Func, marks: u32, u: u32) {
     f.static_addr(marks);
     f.get(u);
     f.op(Instruction::I32Add);
     f.op(Instruction::I32Load8U(mem(HEAP, 0, 0)));
     f.op(Instruction::I32Eqz);
     f.op(Instruction::If(BlockType::Empty));
+    test_mark(f, marks, u, 1);
+    f.op(Instruction::End);
+}
+
+/// Sets unit `u`'s (a local) byte at `marks` to `to`.
+fn test_mark(f: &mut Func, marks: u32, u: u32, to: i32) {
     f.static_addr(marks);
     f.get(u);
     f.op(Instruction::I32Add);
-    f.i32(1);
+    f.i32(to);
     f.op(Instruction::I32Store8(mem(HEAP, 0, 0)));
-    store_word(f, stack, sp, u);
-    f.bump(sp, 1);
-    f.op(Instruction::End);
 }
 
-/// Sifts the word at index `r` (a local, changed) of the max-heap of
-/// `size` (a local) words at `at` down to its place, as heapsort does:
-/// a loop, `log size` steps. `c` and `t` are scratch locals.
-fn test_sift(f: &mut Func, at: u32, r: u32, size: u32, c: u32, t: u32) {
-    f.op(Instruction::Block(BlockType::Empty));
-    f.op(Instruction::Loop(BlockType::Empty));
-    // c = 2r + 1; stop at the heap's end.
-    f.get(r);
-    f.shl(1);
-    f.add(1);
-    f.set(c);
-    f.get(c);
-    f.get(size);
-    f.op(Instruction::I32GeU);
-    f.op(Instruction::BrIf(1));
-    // The larger child.
-    f.get(c);
-    f.add(1);
-    f.get(size);
-    f.op(Instruction::I32LtU);
+/// Whether unit `u`'s (a local) byte at `marks` is needed (1), opening
+/// an `if`.
+fn test_if_needed(f: &mut Func, marks: u32, u: u32) {
+    f.static_addr(marks);
+    f.get(u);
+    f.op(Instruction::I32Add);
+    f.op(Instruction::I32Load8U(mem(HEAP, 0, 0)));
+    f.i32(1);
+    f.op(Instruction::I32Eq);
     f.op(Instruction::If(BlockType::Empty));
-    load_word(f, at, c);
-    f.get(c);
-    f.add(1);
-    f.set(t);
-    load_word(f, at, t);
-    f.op(Instruction::I32LtU);
-    f.op(Instruction::If(BlockType::Empty));
-    f.get(t);
-    f.set(c);
-    f.op(Instruction::End);
-    f.op(Instruction::End);
-    // Stop once the parent is no smaller.
-    load_word(f, at, r);
-    load_word(f, at, c);
-    f.op(Instruction::I32GeU);
-    f.op(Instruction::BrIf(1));
-    test_swap(f, at, r, c, t);
-    f.get(c);
-    f.set(r);
-    f.op(Instruction::Br(0));
-    f.op(Instruction::End);
-    f.op(Instruction::End);
 }
 
-/// Swaps words `a` and `b` (locals) of the array at `at`, through `t`.
-fn test_swap(f: &mut Func, at: u32, a: u32, b: u32, t: u32) {
-    load_word(f, at, a);
-    f.set(t);
-    word_addr(f, at, a);
-    load_word(f, at, b);
-    f.op(Instruction::I32Store(mem(HEAP, 0, 2)));
-    store_word(f, at, b, t);
-}
-
-/// [`Helper::TestInitWalk`]: group (parameter 0)'s roots onto the stack,
-/// then a depth-first walk of the units, each marked once and recorded;
-/// a heapsort of the recorded unit numbers, whose order is the run
-/// order; then each unit's inits through [`Helper::TestInit`]. Every
-/// step is a loop over static memory, so no input nests a call.
+/// [`Helper::TestInitWalk`]: marks group (parameter 0)'s roots needed;
+/// as each unit's dependencies have lower numbers
+/// (`Run::test_init_units`), a descending sweep marks each needed unit's
+/// dependencies, and an ascending one runs each needed unit through
+/// [`Helper::TestInit`] and marks it run (2), so a later group skips it.
+/// O(units + edges), loops over static memory only, one byte per unit.
 fn test_init_walk(m: &Module, inits: &[Vec<(Hash128, bool)>], g: TestGraph) -> Func {
     let mut f = m.func("rt:test_init_walk", vec![Val::I32], vec![]);
-    let (stack, out, marks) = (g.scratch, g.scratch + 4 * g.units, g.scratch + 8 * g.units);
-    let [i, end, sp, n, u, c, t, r] = [(); 8].map(|()| f.local(Val::I32));
-    // The group's roots: words [at[g], at[g + 1]).
-    load_word(&mut f, g.at, 0);
-    f.set(i);
+    let marks = g.scratch;
+    let [i, end, u, t] = [(); 4].map(|()| f.local(Val::I32));
+    // The words [at[x], at[x + 1]) of local `x`'s offset, into `i`, `end`.
+    let span = |f: &mut Func, x: u32| {
+        load_word(f, g.at, x);
+        f.set(i);
+        f.bump(x, 1);
+        load_word(f, g.at, x);
+        f.set(end);
+    };
     f.get(0);
-    f.add(1);
     f.set(t);
-    load_word(&mut f, g.at, t);
-    f.set(end);
+    span(&mut f, t);
     f.while_lt(i, end, |f| {
         load_word(f, g.at, i);
         f.set(u);
-        test_visit(f, marks, stack, sp, u);
+        test_need(f, marks, u);
     });
-    // The walk: pop a unit, record it, push its unmarked dependencies.
-    f.while_nonzero(sp, |f| {
-        f.bump(sp, -1);
-        load_word(f, stack, sp);
-        f.set(u);
-        store_word(f, out, n, u);
-        f.bump(n, 1);
+    f.u32(g.units);
+    f.set(u);
+    f.while_nonzero(u, |f| {
+        f.bump(u, -1);
+        test_if_needed(f, marks, u);
         f.get(u);
         f.u32(g.unit_offsets);
         f.op(Instruction::I32Add);
         f.set(t);
-        load_word(f, g.at, t);
-        f.set(i);
-        f.bump(t, 1);
-        load_word(f, g.at, t);
-        f.set(end);
-        f.op(Instruction::Block(BlockType::Empty));
-        f.op(Instruction::Loop(BlockType::Empty));
-        f.get(i);
-        f.get(end);
-        f.op(Instruction::I32GeU);
-        f.op(Instruction::BrIf(1));
-        load_word(f, g.at, i);
-        f.set(c);
-        test_visit(f, marks, stack, sp, c);
-        f.bump(i, 1);
-        f.op(Instruction::Br(0));
-        f.op(Instruction::End);
+        span(f, t);
+        f.while_lt(i, end, |f| {
+            load_word(f, g.at, i);
+            f.set(t);
+            test_need(f, marks, t);
+        });
         f.op(Instruction::End);
     });
-    // Heapsort the n recorded units: build the heap from n / 2 down, then
-    // move the largest to the end, n - 1 times.
-    f.get(n);
-    f.shr_u(1);
-    f.set(i);
-    f.while_nonzero(i, |f| {
-        f.bump(i, -1);
-        f.get(i);
-        f.set(r);
-        test_sift(f, out, r, n, c, t);
-    });
-    f.get(n);
+    f.u32(g.units);
     f.set(end);
-    f.op(Instruction::Block(BlockType::Empty));
-    f.op(Instruction::Loop(BlockType::Empty));
-    f.get(end);
-    f.i32(1);
-    f.op(Instruction::I32LeU);
-    f.op(Instruction::BrIf(1));
-    f.bump(end, -1);
-    f.i32(0);
-    f.set(r);
-    test_swap(&mut f, out, r, end, t);
-    test_sift(&mut f, out, r, end, c, t);
-    f.op(Instruction::Br(0));
-    f.op(Instruction::End);
-    f.op(Instruction::End);
-    // Run the units in order.
-    f.i32(0);
-    f.set(i);
-    f.while_lt(i, n, |f| {
-        load_word(f, out, i);
+    f.while_lt(u, end, |f| {
+        test_if_needed(f, marks, u);
+        test_mark(f, marks, u, 2);
+        f.get(u);
         f.helper(Helper::TestInit {
             inits: inits.to_vec(),
         });
+        f.op(Instruction::End);
     });
     f
 }
