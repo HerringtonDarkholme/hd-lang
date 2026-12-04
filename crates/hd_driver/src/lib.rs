@@ -14379,6 +14379,12 @@ impl Env<'_> {
     /// parameter's or field's declared type. A facts body is one that takes
     /// no parameter.
     fn default_body(&self, def: DefId) -> Option<&Body> {
+        // A declared item is never a default or facts body: the item table
+        // answers for every function (`Env::ret` asks of each callee) with
+        // no decode and no recorded read, as in `generics_owner`.
+        if self.p.items.get(def).is_some() {
+            return None;
+        }
         // The kind is the checked body's: only a default's or a fact's
         // body is owned here.
         let (checked, _) = self.run.decode(self.run.lazy_body(self.p, def)?)?;
