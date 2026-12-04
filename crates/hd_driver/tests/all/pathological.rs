@@ -5726,9 +5726,9 @@ fn the_init_order_is_built_once_per_collect() {
     });
 }
 
-// Wasm: #2063, `hd.test.init` walks the unit graph with a stack in
-// static memory and sorts with a heapsort, so a chain of 2,000 modules
-// initializes in one call that nests none.
+// Wasm: #2063, `hd.test.init` marks the unit graph by a descending sweep
+// over static memory (#2713), so a chain of 2,000 modules initializes in
+// one call that nests none.
 #[test]
 fn a_deep_chain_of_modules_initializes_in_one_flat_call() {
     on_test_stack(|| {

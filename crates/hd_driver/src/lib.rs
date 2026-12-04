@@ -13406,6 +13406,8 @@ fn runs_per_module(runs: &[InitRun]) -> HashMap<&str, usize> {
 /// units' dependencies, each offset a word index. Linear in the groups,
 /// roots, units and edges.
 fn test_graph_words(groups: &[Vec<u32>], deps: &[Vec<u32>]) -> Vec<u32> {
+    // `hd.test.init`'s descending sweep needs each dependency numbered first.
+    debug_assert!((deps.iter().zip(0..)).all(|(d, u)| d.iter().all(|&x| x < u)));
     let roots: usize = groups.iter().map(Vec::len).sum();
     let edges: usize = deps.iter().map(Vec::len).sum();
     let mut words: Vec<u32> = Vec::with_capacity(groups.len() + roots + deps.len() + edges + 2);

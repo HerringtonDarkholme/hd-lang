@@ -1249,22 +1249,8 @@ fn reach_hash(
     canons: &mut CanonMemo,
     (memo, reach): (&mut HashMap<DefId, Hash128>, &mut HashMap<Ty, Hash128>),
 ) -> Hash128 {
-    let mut work = vec![(t, false)];
-    while let Some((u, ready)) = work.pop() {
-        if reach.contains_key(&u) {
-            continue;
-        }
-        let (own, parts) = type_parts(pool, u);
-        if !ready {
-            work.push((u, true));
-            work.extend(
-                parts
-                    .into_iter()
-                    .filter(|p| !reach.contains_key(p))
-                    .map(|p| (p, false)),
-            );
-            continue;
-        }
+    let parts = |u| type_parts(pool, u);
+    merkle(t, reach, parts, |_, own, parts, reach| {
         crate::work::type_step();
         let mut h = StableHasher::new("layout-reach");
         match own {
@@ -1275,12 +1261,40 @@ fn reach_hash(
             None => h.u8(0),
         }
         h.len(parts.len());
-        for p in &parts {
+        for p in parts {
             h.hash(reach[p]);
         }
-        reach.insert(u, h.finish());
+        h.finish()
+    })
+}
+
+/// The Merkle hash of `root` over the DAG `parts` gives, memoized in
+/// `memo`: post-order on an explicit stack, each node hashed once.
+fn merkle<K: Copy + Eq + std::hash::Hash, X>(
+    root: K,
+    memo: &mut HashMap<K, Hash128>,
+    mut parts: impl FnMut(K) -> (X, Vec<K>),
+    mut hash: impl FnMut(K, X, &[K], &HashMap<K, Hash128>) -> Hash128,
+) -> Hash128 {
+    let mut work = vec![(root, false)];
+    while let Some((u, ready)) = work.pop() {
+        if memo.contains_key(&u) {
+            continue;
+        }
+        let (own, ps) = parts(u);
+        if !ready {
+            work.push((u, true));
+            work.extend(
+                (ps.into_iter())
+                    .filter(|p| !memo.contains_key(p))
+                    .map(|p| (p, false)),
+            );
+            continue;
+        }
+        let h = hash(u, own, &ps, memo);
+        memo.insert(u, h);
     }
-    reach[&t]
+    memo[&root]
 }
 
 /// The hash of an item's declaration and of every declaration it reaches
@@ -1687,35 +1701,58 @@ impl Cx<'_> {
         t: CallTarget,
         caller: InstId,
     ) -> StageResult<CallTarget> {
-        if t.kind != TargetKind::Instance {
+        if !self.plain_instance(&t) {
             return Ok(t);
         }
         let Some((relies, copy)) = self.env.exclusive_body(t.item, t.args) else {
             return Ok(t);
         };
-        let table = &self.out.table;
-        let plain = table.get(t.item, Sub::Body(0), t.args);
-        if plain.is_none_or(|p| table.key[p.idx()] != t.key) {
+        if !hd_tir::own::exclusive_call(body, at, relies, self.own_exclusive(body, caller)) {
             return Ok(t);
         }
-        let flag = hd_tir::ir::sub_flags::EXCLUSIVE;
-        let own = match body.sub_flags.first() {
-            Some(f) if f & flag != 0 => {
+        let mark = [defaults::EXCLUSIVE];
+        let key = self.push_copy(t.item, t.args, &mark, || copy, caller)?;
+        Ok(CallTarget { key, ..t })
+    }
+
+    /// Whether `t` targets its item's plain instance.
+    fn plain_instance(&self, t: &CallTarget) -> bool {
+        let table = &self.out.table;
+        t.kind == TargetKind::Instance
+            && table
+                .get(t.item, Sub::Body(0), t.args)
+                .is_some_and(|p| table.key[p.idx()] == t.key)
+    }
+
+    /// The exclusive mask `body` of instance `caller` relies on: its own
+    /// exclusive copy's, or 0 when `body` is no such copy.
+    fn own_exclusive(&self, body: &Body, caller: InstId) -> u64 {
+        match body.sub_flags.first() {
+            Some(f) if f & hd_tir::ir::sub_flags::EXCLUSIVE != 0 => {
+                let table = &self.out.table;
                 let (item, args) = (table.item[caller.idx()], table.args[caller.idx()]);
                 self.env.exclusive_body(item, args).map_or(0, |e| e.0)
             }
             _ => 0,
-        };
-        if !hd_tir::own::exclusive_call(body, at, relies, own) {
-            return Ok(t);
         }
-        let mark = [defaults::EXCLUSIVE];
-        let key = self.push_specialized(t.item, Sub::Body(0), t.args, &[], &mark, caller)?;
+    }
+
+    /// [`Self::push_specialized`] of the copy of `item`'s body at `args`
+    /// that `defaults` marks, recording `copy` as the body it runs.
+    fn push_copy(
+        &mut self,
+        item: DefId,
+        args: TyList,
+        defaults: &[(u32, defaults::Value)],
+        copy: impl FnOnce() -> Arc<Body>,
+        parent: InstId,
+    ) -> StageResult<Hash128> {
+        let key = self.push_specialized(item, Sub::Body(0), args, &[], defaults, parent)?;
         let table = &self.out.table;
-        if let Some(id) = table.get_with_defaults(t.item, Sub::Body(0), t.args, &[], &mark) {
-            self.out.instance_bodies.entry(id).or_insert(copy);
+        if let Some(id) = table.get_with_defaults(item, Sub::Body(0), args, &[], defaults) {
+            self.out.instance_bodies.entry(id).or_insert_with(copy);
         }
-        Ok(CallTarget { key, ..t })
+        Ok(key)
     }
 
     /// Argument promotion (#1151): call `at` of `body` (instance
@@ -1731,12 +1768,7 @@ impl Cx<'_> {
         t: &CallTarget,
         caller: InstId,
     ) -> StageResult<Option<CallTarget>> {
-        if t.kind != TargetKind::Instance {
-            return Ok(None);
-        }
-        let table = &self.out.table;
-        let plain = table.get(t.item, Sub::Body(0), t.args);
-        if plain.is_none_or(|p| table.key[p.idx()] != t.key) {
+        if !self.plain_instance(t) {
             return Ok(None);
         }
         // A call that may also run the exclusive copy runs the promoted
@@ -1745,14 +1777,7 @@ impl Cx<'_> {
             .env
             .exclusive_body(t.item, t.args)
             .is_some_and(|(relies, _)| {
-                let own = match body.sub_flags.first() {
-                    Some(f) if f & hd_tir::ir::sub_flags::EXCLUSIVE != 0 => {
-                        let table = &self.out.table;
-                        let (item, args) = (table.item[caller.idx()], table.args[caller.idx()]);
-                        self.env.exclusive_body(item, args).map_or(0, |e| e.0)
-                    }
-                    _ => 0,
-                };
+                let own = self.own_exclusive(body, caller);
                 hd_tir::own::exclusive_call(body, at, relies, own)
             });
         // The body's facts, made at its first call site that gets here.
@@ -1772,11 +1797,7 @@ impl Cx<'_> {
         // promotion facts have not changed, so this subset is already proved.
         let marks = [defaults::promoted(by_value), defaults::EXCLUSIVE];
         let mark = if exclusive { &marks[..] } else { &marks[..1] };
-        let key = self.push_specialized(t.item, Sub::Body(0), t.args, &[], mark, caller)?;
-        let table = &self.out.table;
-        if let Some(id) = table.get_with_defaults(t.item, Sub::Body(0), t.args, &[], mark) {
-            self.out.instance_bodies.entry(id).or_insert(copy);
-        }
+        let key = self.push_copy(t.item, t.args, mark, || copy, caller)?;
         Ok(Some(CallTarget { key, ..t.clone() }))
     }
 
@@ -1821,17 +1842,7 @@ impl Cx<'_> {
         let Some(transformed) = defaults::specialize(callee, &values) else {
             return Ok(None);
         };
-        let key = self.push_specialized(def, Sub::Body(0), inst, &[], &values, parent)?;
-        if let Some(id) = self
-            .out
-            .table
-            .get_with_defaults(def, Sub::Body(0), inst, &[], &values)
-        {
-            self.out
-                .instance_bodies
-                .entry(id)
-                .or_insert_with(|| Arc::new(transformed));
-        }
+        let key = self.push_copy(def, inst, &values, || Arc::new(transformed), parent)?;
         Ok(Some(self.instance_target(key, def, args)))
     }
 
@@ -2912,29 +2923,16 @@ impl Cx<'_> {
     /// stack and memoized per trait in `memo`.
     fn slot_layout(&self, root: DefId, memo: &mut HashMap<DefId, Hash128>) -> Hash128 {
         let (pool, env) = (self.pool, self.env);
-        let supers = |d: DefId| -> Vec<DefId> {
-            (env.decls().supertraits(d).iter())
+        // ruled out: a cycle, by `trait.super.acyclic` in hd_resolve.
+        let supers = |d: DefId| {
+            let supers = (env.decls().supertraits(d).iter())
                 // ruled out: a non-trait supertype. Resolver::supers_of
                 // produces only trait-value types (trait.super.bound).
                 .map(|&s| pool.trait_value_parts(s).0)
-                .collect()
+                .collect();
+            ((), supers)
         };
-        // ruled out: a cycle, by `trait.super.acyclic` in hd_resolve.
-        let mut stack = vec![(root, false)];
-        while let Some((d, ready)) = stack.pop() {
-            if memo.contains_key(&d) {
-                continue;
-            }
-            let parents = supers(d);
-            if !ready {
-                stack.push((d, true));
-                stack.extend(
-                    (parents.into_iter())
-                        .filter(|p| !memo.contains_key(p))
-                        .map(|p| (p, false)),
-                );
-                continue;
-            }
+        merkle(root, memo, supers, |d, (), parents, memo| {
             work::dyn_fold(1);
             let mut h = StableHasher::new("slot-layout");
             let kept = self.out.slots(env, d);
@@ -2943,12 +2941,11 @@ impl Cx<'_> {
                 h.hash(env.path_hash(m));
             }
             h.len(parents.len());
-            for p in &parents {
+            for p in parents {
                 h.hash(memo[p]);
             }
-            memo.insert(d, h.finish());
-        }
-        memo[&root]
+            h.finish()
+        })
     }
 
     /// The parameters of `def` a known value is worth specializing on, by
@@ -3263,6 +3260,14 @@ impl Cx<'_> {
         Ok(Target::MapKey { hash, eq })
     }
 
+    /// `ProgramEnv::local_scopes` of `owner`, once per build.
+    fn local_scopes(&mut self, owner: DefId) -> LocalScopes {
+        let scopes = self.local_scopes.entry(owner);
+        scopes
+            .or_insert_with(|| Arc::new(self.env.local_scopes(owner)))
+            .clone()
+    }
+
     /// `item`'s instance body at `args` (`ProgramEnv::instance_body`),
     /// once per build.
     fn item_body(&mut self, item: DefId, args: TyList) -> StageResult<Option<Arc<Body>>> {
@@ -3418,12 +3423,7 @@ impl Cx<'_> {
                     // One in a generic local function names only the
                     // parameters in scope there; its instance is the
                     // lifted function's, keyed by [`lifted_args`].
-                    let scopes = self
-                        .local_scopes
-                        .entry(owner)
-                        .or_insert_with(|| Arc::new(env.local_scopes(owner)))
-                        .clone();
-                    let at = match scopes.get(usize::from(k)) {
+                    let at = match self.local_scopes(owner).get(usize::from(k)) {
                         Some(around) if !around.is_empty() => {
                             let Some(at) =
                                 lifted_args(pool, env, owner, at, around, (0, &[], TyList::EMPTY))
@@ -3681,11 +3681,7 @@ impl Cx<'_> {
                             .iter()
                             .map(|&t| s(t))
                             .collect();
-                        let scopes = self
-                            .local_scopes
-                            .entry(item)
-                            .or_insert_with(|| Arc::new(env.local_scopes(item)))
-                            .clone();
+                        let scopes = self.local_scopes(item);
                         let around = scopes
                             .get(usize::from(sub_k))
                             .map_or(&[][..], Vec::as_slice);
