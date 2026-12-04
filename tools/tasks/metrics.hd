@@ -1,0 +1,25 @@
+use pkg.metrics_runner.{options, parser}
+use pkg.metrics_control.run
+use std.cli.{Args, args}
+use std.console.eprintln
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys, env}
+use std.path.{Path, absolute}
+use std.process.{Process, ExitCode}
+use std.time.Clock
+
+pub fn main!() -> ExitCode $ Args + Console + Env + Sys + FsRead + FsWrite + Process + Clock:
+    selected := match options(args()):
+        .Ok(value) => value
+        .Err(error) => return error.exit()
+    root := match absolute(Path(env("HD_TOOLS_ROOT").unwrap_or(".."))):
+        .Ok(path) => path
+        .Err(error) =>
+            eprintln("$error")
+            return ExitCode(2)
+    match run!(root, selected):
+        .Ok(status) => ExitCode(u8(status))
+        .Err(error) =>
+            eprintln("$error")
+            eprintln(parser().usage())
+            ExitCode(2)

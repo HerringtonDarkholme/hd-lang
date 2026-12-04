@@ -1,0 +1,65 @@
+use pkg.metrics_model.Machine
+use pkg.metrics_process.{HdCommand, invoke_timed}
+use std.fs.{FsRead, open}
+use std.host.{Sys, env, Env}
+use std.io.BufReader
+use std.path.Path
+use std.time.Clock
+use std.process.Process
+
+pub fn cpu_model!(os: string, root: Path) -> string? $ FsRead + Process + Clock:
+    if os == "linux":
+        using! source = open!(Path("/proc/cpuinfo")).ok()?
+        let mut lines = BufReader::new(source)
+        while (line := lines.read_line!().ok()?).is_some():
+            text := line.expect("line")
+            if (colon := text.find(":")).is_some():
+                at := colon.expect("colon")
+                if text.slice(0, at).trim() == "model name":
+                    value := text.slice(at + 1, text.len()).trim()
+                    return if value.is_empty(): .None else: .Some(value)
+        return .None
+    if os == "macos":
+        command := HdCommand { argv: ["/usr/sbin/sysctl"], display: "sysctl" }
+        output := invoke_timed!(&command, ["-n", "machdep.cpu.brand_string"], root, seconds=10)
+            .ok()?
+        value := output.stdout.trim()
+        if output.status == 0 && !value.is_empty():
+            return .Some(value)
+    .None
+
+pub fn machine!(root: Path) -> Machine $ Sys + Env + FsRead + Process + Clock:
+    system := $.use(Sys)
+    os := system.os().unwrap_or("unknown")
+    arch := system.arch().unwrap_or("unknown")
+    # Match Node's labels for the shared operating systems and architectures.
+    platform := if os == "macos": "darwin" else if os == "windows": "win32" else: os
+    architecture := if arch == "aarch64": "arm64" else if arch == "x86_64": "x64" else: arch
+    Machine {
+        runner: env("HD_METRICS_RUNNER").unwrap_or("$platform/$architecture"),
+        cpus: usize(system.cpu_count().unwrap_or(0)),
+        cpu: cpu_model!(os, root),
+    }
+
+tests:
+    use std.fs.{MemoryFs, FsWrite, create_dir_all, write_text}
+    use std.process.ScriptedProcess
+    use std.time.{ManualClock, Timestamp}
+
+    it("CPU model reads the first Linux model and omits missing or unsupported values"):
+        fs := MemoryFs::new()
+        process := ScriptedProcess::new()
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        $.with(FsRead=fs, FsWrite=fs, Process=process, Clock=clock):
+            assert(create_dir_all!(Path("/proc")).is_ok())
+            assert(
+                write_text!(
+                    Path("/proc/cpuinfo"),
+                    "processor : 0\nmodel name : first CPU\nmodel name : second CPU\n",
+                )
+                    .is_ok(),
+            )
+            assert_equal(cpu_model!("linux", Path("/repo")), .Some("first CPU"))
+            assert_equal(cpu_model!("windows", Path("/repo")), .None)
+            assert_equal(cpu_model!("macos", Path("/repo")), .None)
+        assert_equal(process.received().len(), 1)

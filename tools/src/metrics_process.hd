@@ -1,4 +1,5 @@
 use pkg.doc_files.ToolError
+use std.encoding.Serialize
 use pkg.metrics_template.space
 use pkg.spec_rules.pattern
 use std.fs.{FsRead, stat}
@@ -9,6 +10,7 @@ use std.task.{TimedOut, apply, timeout}
 use std.text.StringBuilder
 use std.time.{Clock, Duration}
 
+@derive(Serialize)
 pub struct HdCommand:
     pub argv: List[string]
     pub display: string

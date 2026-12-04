@@ -1,0 +1,98 @@
+use pkg.doc_files.ToolError
+use std.encoding.json.{Json, encode, decode}
+use std.io.{BufReader, Write}
+use std.ops.AsyncDisposable
+use std.collections.UniqList
+use std.path.Path
+use std.process.{Child, ChildStdin, ChildOutput, Command, Process}
+use std.task.race
+use std.time.{Clock, Duration}
+
+struct State:
+    children: UniqList[Child]
+    input: (*mut dyn ChildStdin)?
+    reader: BufReader[*mut dyn ChildOutput]?
+    clock: *mut dyn Clock
+    closed: bool = false
+
+impl !Copy for State
+
+pub struct Worker:
+    state: *mut State
+
+impl Worker:
+    pub fn new() -> Worker $ Clock:
+        let clock: *mut dyn Clock = $.use(Clock)
+        Worker {
+            state: box(State { children: UniqList::new(), input: .None, reader: .None, clock }),
+        }
+
+    pub fn start!(
+        &mut self,
+        root: Path,
+        script: Path,
+        node: string = "node",
+    ) -> Result[void, ToolError] $ Process:
+        if self.state.closed || !self.state.children.is_empty():
+            return .Err(.Host("metric worker is already started or closed"))
+        let mut child = Command::new(node)
+            .arg(string(script))
+            .current_dir(root)
+            .input(.Piped)
+            .stdout(.Piped)
+            .stderr(.Inherit)
+            .spawn!()
+            .map_err(fn(error): ToolError.Host("$error"))?
+        input := child.take_stdin().ok_or(ToolError.Host("metric worker has no input pipe"))?
+        output := child.take_stdout().ok_or(ToolError.Host("metric worker has no output pipe"))?
+        self.state.input = .Some(input)
+        self.state.reader = .Some(BufReader::new(output))
+        self.state.children.push(child)
+        .Ok(())
+
+    pub fn request!(&mut self, value: Json) -> Result[Json, ToolError]:
+        if self.state.closed:
+            return .Err(.Host("metric worker is closed"))
+        input := self.state.input.ok_or(ToolError.Host("metric worker is not running"))?
+        input.write!((encode(value) + "\n").to_utf8()).map_err(fn(error): ToolError.Host("$error"))?
+        input.flush!().map_err(fn(error): ToolError.Host("$error"))?
+        reader := self.state.reader.as_mut().ok_or(ToolError.Host("metric worker has no reader"))?
+        line := reader.read_line!()
+            .map_err(fn(error): ToolError.Host("$error"))?
+            .ok_or(ToolError.Host("metric worker ended before replying"))?
+        decode::[Json](line).map_err(fn(error): ToolError.Host("$error"))
+
+    pub fn is_started(&self) -> bool:
+        !self.state.closed && !self.state.children.is_empty()
+
+    pub fn stop!(&mut self, stop_request: Json) -> Result[void, ToolError]:
+        if !self.is_started():
+            return .Ok(())
+        reply := self.request!(stop_request)?
+        if (error := reply.get("error").and_then(fn(value): value.as_text())).is_some():
+            return .Err(.Host(error.expect("worker error")))
+        self.state.input.expect("input").close()
+        self.state.closed = true
+        match self.state.children.pop():
+            .Some(child) => wait_child!(child)
+            .None => .Ok(())
+
+fn wait_child!(child: Child) -> Result[void, ToolError]:
+    child.wait!().map(fn(_output): ()).map_err(fn(error): ToolError.Host("$error"))
+
+fn cleanup_deadline!(clock: &mut dyn Clock) -> Result[void, ToolError]:
+    clock.sleep!(Duration::seconds(2))
+    .Err(.Host("metric worker cleanup deadline exceeded"))
+
+impl AsyncDisposable for Worker:
+    fn dispose!(&mut self) -> void:
+        if self.state.closed:
+            return
+        self.state.closed = true
+        if (input := self.state.input).is_some():
+            input.expect("input").close()
+        if (current := self.state.children.last_mut()).is_some():
+            current.expect("child").terminate()
+        match self.state.children.pop():
+            .Some(owned) => _ := race!(wait_child(owned), cleanup_deadline(self.state.clock))
+            .None => pass

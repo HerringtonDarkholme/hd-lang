@@ -1,6 +1,6 @@
 use pkg.doc_files.ToolError
 use pkg.spec_rules.{group, pattern}
-use std.encoding.{Deserialize, Serialize}
+use std.encoding.{Deserialize, Serialize, skip_none}
 use std.encoding.json.encode
 use std.regex.Regex
 use std.text.{Parse, r}
@@ -12,15 +12,17 @@ pub struct Target:
     pub value: string
     pub target: string
     pub status: string
+    @skip_none()
     pub note: string?
 
-@derive(Deserialize)
+@derive(Deserialize, Serialize)
 pub struct Machine:
     pub runner: string
     pub cpus: usize
-    pub cpu: string
+    @skip_none()
+    pub cpu: string?
 
-@derive(Deserialize)
+@derive(Deserialize, Serialize)
 pub struct Run:
     pub hd: string
     pub commit: string

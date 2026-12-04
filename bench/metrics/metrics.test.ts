@@ -27,7 +27,6 @@ import {
   selfTimedMs,
   selfTimedSource,
 } from "./lib/artifact.ts";
-import { formatTable, selectMetrics } from "./run.ts";
 import { findCacheCap, findThreadControl } from "./lib/capability.ts";
 import { loadMistakes, parseMistake } from "./lib/corpus.ts";
 import { applyEdits, fixOf, hasFixField } from "./lib/fixit.ts";
@@ -89,7 +88,6 @@ import {
   syntaxKinds,
 } from "./scripts/scale.ts";
 import { newErrors } from "./scripts/fixit-safety.ts";
-import { METRICS } from "./scripts/index.ts";
 import { under } from "./scripts/io-per-check.ts";
 import { growthBound, growthFrom, parseSamples, replInput } from "./scripts/long-session.ts";
 import { conformanceCounts, tsvRows } from "./scripts/conformance.ts";
@@ -390,59 +388,7 @@ describe("corpora", () => {
 });
 
 describe("runner", () => {
-  it("selects metrics by name and pillar", () => {
-    assert.deepEqual(
-      selectMetrics(METRICS, ["fmt,mistakes"], undefined).map((metric) => metric.name),
-      ["mistakes", "fmt"],
-    );
-    assert.equal(selectMetrics(METRICS, [], "1").length, 15);
-    assert.deepEqual(
-      selectMetrics(METRICS, [], "2").map((metric) => metric.name),
-      [
-        "resources",
-        "long-session",
-        "startup",
-        "concurrency",
-        "disk",
-        "parallel-speedup",
-        "cache-contention",
-        "cache-growth",
-        "io-per-check",
-        "fetch-dedup",
-      ],
-    );
-    assert.deepEqual(
-      selectMetrics(METRICS, [], "3").map((metric) => metric.name),
-      [
-        "proptest-perf",
-        "unit-test-perf",
-        "integration-test-perf",
-        "runtime",
-        "allocations",
-        "size-startup-heap",
-        "host-call-overhead",
-        "suspension-overhead",
-        "serde-throughput",
-        "text-throughput",
-        "dead-code",
-        "long-run-memory",
-      ],
-    );
-    assert.deepEqual(
-      selectMetrics(METRICS, [], "gate").map((metric) => metric.name),
-      ["conformance", "incremental-soundness"],
-    );
-    assert.throws(() => selectMetrics(METRICS, ["nope"], undefined), /unknown metric/);
-  });
-
-  it("formats a table and judges targets", () => {
-    assert.equal(
-      formatTable([
-        ["a", "bb"],
-        ["ccc", "d"],
-      ]),
-      "a   | bb\n----|---\nccc | d",
-    );
+  it("judges targets", () => {
     assert.equal(judge("m", "t", 40, 50, "ms").status, "pass");
     assert.equal(judge("m", "t", 0.9, 0.95, "%", "at-least").status, "fail");
     assert.equal(judge("m", "t", Number.NaN, 1, "x").status, "fail");

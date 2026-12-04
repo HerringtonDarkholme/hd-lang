@@ -59,6 +59,7 @@ jobs:
         id: metrics
         continue-on-error: true
         env:
+          HD: hd
           HD_METRICS_RUNNER: ubuntu-latest
         run: pnpm run metrics -- --hd target/dist/hd --suite --json metrics.json
 

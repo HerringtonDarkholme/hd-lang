@@ -446,7 +446,7 @@ fails.
 
 | Path                                                  | Holds                                                                                                                                                                   |
 | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `run.ts`                                              | the runner                                                                                                                                                              |
+| `../../tools/tasks/metrics.hd`                                              | the runner                                                                                                                                                              |
 | `scripts/`                                            | one file per metric, and `index.ts`, the list the runner reads                                                                                                          |
 | `fixtures/`                                           | every hd program the metrics run: program fixtures, templates, the mistake corpus                                                                                       |
 | `check-metrics-fixtures`                              | the fixture check with one `hd`                                                                                                                                         |
@@ -504,3 +504,9 @@ A new metric is added the same way:
 The dispatcher loads only selected measurement modules. `errors-per-run` runs
 through the `metrics-errors` hd task; its tool cache stays separate from the
 compiler measurement cache, and `--keep-temp` retains its fixture directory.
+
+The HD controller owns selection, progress, summary and JSON output. It starts
+one temporary Node worker for the remaining TypeScript measurements, preserving
+their shared caches. Native measurements run directly in HD. The worker will be
+removed with the last TypeScript measurement. CPU model metadata is read from
+`/proc/cpuinfo` on Linux or `sysctl` on macOS and omitted when unavailable.
