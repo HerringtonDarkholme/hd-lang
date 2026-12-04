@@ -3,7 +3,9 @@
 //! with every run ID (item, type, type list, symbol) replaced by a table
 //! row. The tables are per body, so the TIR hash is a function of the body
 //! alone (reconciliation, SK-N9). An owned body, after the ownership
-//! passes, adds their columns after the locations ([`write_owned`]).
+//! passes, adds their columns after the locations. Each column is listed
+//! once, in [`columns!`], which makes the writer, the reader and
+//! `Body::new`.
 //!
 //! Remapping knows the ID-carrying words of each tag. A tag whose words
 //! are not mapped yet is refused with a structured error, never written
@@ -20,7 +22,10 @@ use hd_intern::{PathTable, ShardedInterner};
 use hd_types::wire::{TableWriter, Tables};
 use hd_types::{InternPool, Ty, TyList};
 
-use crate::ir::{Body, BodyKind, CaptureMode, ChoiceKind, Op, Phase, Storage, Tag, place};
+use crate::ir::{
+    Body, BodyKind, CaptureMode, ChoiceKind, Inlined, LoanField, LoanSlot, Op, Phase, Storage, Tag,
+    place,
+};
 
 const KINDS: [BodyKind; 7] = [
     BodyKind::Fn,
@@ -453,7 +458,10 @@ pub fn write_body_named(
     Ok(out)
 }
 
-/// [`write_body_named`] of a compacted body.
+/// [`write_body_named`] of a compacted body. The columns are written
+/// first, assigning table rows in column order, then the tables that
+/// name them; the bytes are the tables, the item and kind, then the
+/// columns.
 fn encode(
     b: &Body,
     pool: &InternPool,
@@ -484,253 +492,381 @@ fn encode(
         }
     }
     let item = t.def(b.item);
-    let ty: Vec<u32> = b.ty.iter().map(|x| t.ty(*x)).collect::<StageResult<_>>()?;
-    let local_ty: Vec<u32> = b
-        .local_ty
-        .iter()
-        .map(|x| t.ty(*x))
-        .collect::<StageResult<_>>()?;
-    let local_name: Vec<u32> = b.local_name.iter().map(|s| t.sym(*s)).collect();
-    let consts: Vec<(u32, u64)> = b
-        .consts
-        .iter()
-        .map(|(ct, bits)| Ok((t.ty(*ct)?, *bits)))
-        .collect::<StageResult<_>>()?;
-    // The inliner's frames name their callees: IDs, in the tables.
-    let inlined: Vec<[u32; 4]> = b
-        .inlined
-        .frames
-        .iter()
-        .map(|&[first, len, callee, call]| [first, len, t.def(DefId::from_raw(callee)), call])
-        .collect();
+    let mut columns = Writer::default();
+    let hashed_columns = write_columns(b, &mut Enc { t: &mut t, extra }, &mut columns)?;
     let mut w = Writer::default();
     t.write(&mut w);
     w.u32(item);
     w.u8(b.kind as u8);
-    // In the hashed prefix: an instance body and its item's checked body
-    // are different bodies (`Phase`).
-    w.u8(b.phase as u8);
-    u32s(&mut w, b.tags.iter().map(|x| *x as u32));
-    u32s(
-        &mut w,
-        b.data
-            .iter()
-            .flat_map(|d| d.iter().copied())
-            .collect::<Vec<_>>()
-            .into_iter(),
-    );
-    u32s(&mut w, ty.into_iter());
-    u32s(&mut w, extra.into_iter());
-    u32s(&mut w, local_ty.into_iter());
-    u32s(&mut w, local_name.into_iter());
-    u32s(&mut w, b.local_flags.iter().map(|f| u32::from(*f)));
-    u32s(&mut w, b.sub_root.iter().copied());
-    u32s(
-        &mut w,
-        b.sub_params
-            .iter()
-            .flat_map(|r| [if r.len == 0 { 0 } else { r.start }, r.len])
-            .collect::<Vec<_>>()
-            .into_iter(),
-    );
-    u32s(&mut w, b.sub_flags.iter().map(|f| u32::from(*f)));
-    u32s(&mut w, b.label_inst.iter().copied());
-    u32s(&mut w, b.cap_local.iter().map(|l| l.raw()));
-    u32s(&mut w, b.cap_mode.iter().map(|m| *m as u32));
-    w.len_of(&consts);
-    for (ct, bits) in consts {
-        w.u32(ct);
-        w.u64(bits);
-    }
-    w.len_of(&b.strings);
-    for st in &b.strings {
-        w.str(st);
-    }
-    w.str(&b.label);
-    let held: Vec<u32> = b.held_args.iter().flat_map(|&(c, a)| [c, a]).collect();
-    u32s(&mut w, held.into_iter());
-    write_loan_slots(&mut w, &b.loan_slots);
-    // Locations last, outside the hashed prefix: moving a body in its file
+    // Locations, after the hashed prefix: moving a body in its file
     // changes node indices, not the body (`crates/hd_cache/DESIGN.md` §5.3).
-    let hashed = u32::try_from(w.bytes.len()).expect("body over 4 GiB");
-    u32s(&mut w, b.syn.iter().map(|n| n.raw()));
-    u32s(&mut w, b.local_syn.iter().map(|n| n.raw()));
-    u32s(
-        &mut w,
-        b.fallback
-            .iter()
-            .flatten()
-            .copied()
-            .collect::<Vec<_>>()
-            .into_iter(),
-    );
-    if owned(b) {
-        write_owned(&mut w, b, &inlined);
-    }
-    let mut out = hashed.to_le_bytes().to_vec();
+    // ruled out: a body of 4 GiB; its columns' u32 word counts overflow first.
+    let hashed = u32::try_from(w.bytes.len() + hashed_columns).expect("body over 4 GiB");
+    let mut out = Vec::with_capacity(4 + w.bytes.len() + columns.bytes.len());
+    out.extend_from_slice(&hashed.to_le_bytes());
     out.extend_from_slice(&w.bytes);
+    out.extend_from_slice(&columns.bytes);
     Ok((out, t.paths().collect()))
 }
 
-/// Whether `b` holds the ownership passes' output, which only an owned
-/// body's wire form carries: a checker's body encodes as it always has.
-fn owned(b: &Body) -> bool {
-    !(b.exit_drops.is_empty()
-        && b.storage.is_empty()
-        && b.cancel.is_empty()
-        && b.stable_lists.is_empty()
-        && b.forwarded_reads.is_empty()
-        && b.anchors.is_empty()
-        && b.inlined == crate::ir::Inlined::default())
+/// What a column writer has: the table rows it names run IDs by, and
+/// `extra` with its ID words already replaced by rows ([`encode`]).
+struct Enc<'e, 'p> {
+    t: &'e mut TableWriter<'p>,
+    extra: Vec<u32>,
 }
 
-/// The owned section, after the locations: the passes' columns
-/// (`Body::exit_drops` to `Body::inlined`), each a flat `u32`
-/// column of its rows; `inlined` has its callees as table rows. Outside
-/// the hashed prefix: a cache of owned bodies keys one by its checked
-/// body, never by this encoding's hash.
-fn write_owned(w: &mut Writer, b: &Body, inlined: &[[u32; 4]]) {
-    let pairs = |w: &mut Writer, v: &[(u32, u32)]| {
-        u32s(
-            w,
-            v.iter()
-                .flat_map(|&(x, y)| [x, y])
-                .collect::<Vec<_>>()
-                .into_iter(),
-        );
+/// One row of a column as fixed `u32` words, its run IDs as table rows.
+trait Row: Sized {
+    /// The words of one row.
+    const N: usize;
+    fn put(&self, t: &mut TableWriter<'_>, out: &mut Vec<u32>) -> StageResult<()>;
+    /// The row of `w`, `N` words; `None` on a malformed word.
+    fn get(w: &[u32], t: &Tables) -> Option<Self>;
+}
+
+/// [`Row`]s of one word.
+macro_rules! word_rows {
+    ($($ty:ty: |$x:ident, $t:ident| $put:expr, $get:expr;)*) => {$(
+        impl Row for $ty {
+            const N: usize = 1;
+            fn put(&self, $t: &mut TableWriter<'_>, out: &mut Vec<u32>) -> StageResult<()> {
+                let $x = *self;
+                out.push($put);
+                Ok(())
+            }
+            fn get(w: &[u32], $t: &Tables) -> Option<Self> {
+                let $x = w[0];
+                $get
+            }
+        }
+    )*};
+}
+
+word_rows! {
+    u32: |x, _t| x, Some(x);
+    u16: |x, _t| u32::from(x), u16::try_from(x).ok();
+    u8: |x, _t| u32::from(x), u8::try_from(x).ok();
+    Tag: |x, _t| x as u32, Tag::from_u32(x);
+    LocalId: |x, _t| x.raw(), Some(LocalId::from_raw(x));
+    SubId: |x, _t| x.raw(), Some(SubId::from_raw(x));
+    NodeIdx: |x, _t| x.raw(), Some(NodeIdx::from_raw(x));
+    Ty: |x, t| t.ty(x)?, t.ty(x);
+    Symbol: |x, t| t.sym(x), t.sym(x);
+    CaptureMode: |x, _t| x as u32, [
+        CaptureMode::Copy,
+        CaptureMode::Move,
+        CaptureMode::Shared,
+        CaptureMode::Frame,
+    ]
+    .get(x as usize)
+    .copied();
+    Storage: |x, _t| x as u32,
+        [Storage::Slot, Storage::Cell, Storage::Static].get(x as usize).copied();
+}
+
+impl<const K: usize> Row for [u32; K] {
+    const N: usize = K;
+    fn put(&self, _: &mut TableWriter<'_>, out: &mut Vec<u32>) -> StageResult<()> {
+        out.extend_from_slice(self);
+        Ok(())
+    }
+    fn get(w: &[u32], _: &Tables) -> Option<Self> {
+        w.try_into().ok()
+    }
+}
+
+/// A parameter range; an empty one writes start 0, whatever offset a
+/// copy left in it.
+impl Row for Range32 {
+    const N: usize = 2;
+    fn put(&self, _: &mut TableWriter<'_>, out: &mut Vec<u32>) -> StageResult<()> {
+        out.extend([if self.len == 0 { 0 } else { self.start }, self.len]);
+        Ok(())
+    }
+    fn get(w: &[u32], _: &Tables) -> Option<Self> {
+        Some(Range32::new(w[0], w[1]))
+    }
+}
+
+impl<A: Row, B: Row> Row for (A, B) {
+    const N: usize = A::N + B::N;
+    fn put(&self, t: &mut TableWriter<'_>, out: &mut Vec<u32>) -> StageResult<()> {
+        self.0.put(t, out)?;
+        self.1.put(t, out)
+    }
+    fn get(w: &[u32], t: &Tables) -> Option<Self> {
+        Some((A::get(&w[..A::N], t)?, B::get(&w[A::N..], t)?))
+    }
+}
+
+impl<A: Row, B: Row, C: Row> Row for (A, B, C) {
+    const N: usize = A::N + B::N + C::N;
+    fn put(&self, t: &mut TableWriter<'_>, out: &mut Vec<u32>) -> StageResult<()> {
+        self.0.put(t, out)?;
+        self.1.put(t, out)?;
+        self.2.put(t, out)
+    }
+    fn get(w: &[u32], t: &Tables) -> Option<Self> {
+        let (a, rest) = w.split_at(A::N);
+        let (b, c) = rest.split_at(B::N);
+        Some((A::get(a, t)?, B::get(b, t)?, C::get(c, t)?))
+    }
+}
+
+/// How one `Body` field is written and read, in the order [`columns!`]
+/// lists it.
+trait Field {
+    type T: Default + PartialEq;
+    fn write(x: &Self::T, e: &mut Enc<'_, '_>, w: &mut Writer) -> StageResult<()>;
+    fn read(r: &mut Reader<'_>, t: &Tables) -> Option<Self::T>;
+}
+
+/// A column of [`Row`]s: its word count, then its words.
+struct Col<R>(std::marker::PhantomData<R>);
+
+impl<R: Row + PartialEq> Field for Col<R> {
+    type T = Vec<R>;
+    fn write(x: &Vec<R>, e: &mut Enc<'_, '_>, w: &mut Writer) -> StageResult<()> {
+        let mut out = Vec::with_capacity(x.len() * R::N);
+        for row in x {
+            row.put(e.t, &mut out)?;
+        }
+        u32s(w, out.into_iter());
+        Ok(())
+    }
+    fn read(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<R>> {
+        let words = col(r);
+        if !words.len().is_multiple_of(R::N) {
+            return None;
+        }
+        words.chunks_exact(R::N).map(|c| R::get(c, t)).collect()
+    }
+}
+
+/// [`Field`]s written and read by hand.
+macro_rules! fields {
+    ($($(#[$m:meta])* $name:ident: $ty:ty =
+        |$x:tt, $e:tt, $w:ident| $write:block,
+        |$r:ident, $t:tt| $read:expr;)*) => {$(
+        $(#[$m])*
+        struct $name;
+        impl Field for $name {
+            type T = $ty;
+            fn write($x: &$ty, $e: &mut Enc<'_, '_>, $w: &mut Writer) -> StageResult<()> {
+                $write
+                Ok(())
+            }
+            fn read($r: &mut Reader<'_>, $t: &Tables) -> Option<$ty> {
+                $read
+            }
+        }
+    )*};
+}
+
+fields! {
+    /// `extra`, as [`encode`] remapped it; its ID words are mapped back
+    /// once the whole body is read ([`read_body`]).
+    Extra: Vec<u32> = |_, e, w| { u32s(w, e.extra.iter().copied()); }, |r, _| Some(col(r));
+    /// The phase, one byte: an instance body and its item's checked body
+    /// are different bodies.
+    PhaseByte: Phase = |x, _, w| { w.u8(*x as u8); }, |r, _| Phase::from_u8(r.u8());
+    /// The constants: a count, then each type row and its 64 bits.
+    Consts: Vec<(Ty, u64)> = |x, e, w| {
+        w.len_of(x);
+        for &(ct, bits) in x {
+            w.u32(e.t.ty(ct)?);
+            w.u64(bits);
+        }
+    }, |r, t| (0..r.count()).map(|_| Some((t.ty(r.u32())?, r.u64()))).collect();
+    /// The string pieces: a count, then each string.
+    Strings: Vec<Box<str>> = |x, _, w| {
+        w.len_of(x);
+        for s in x {
+            w.str(s);
+        }
+    }, |r, _| Some((0..r.count()).map(|_| r.str().into()).collect());
+    /// One string.
+    Text: Box<str> = |x, _, w| { w.str(x); }, |r, _| Some(r.str().into());
+    /// The loan slots: a count, then each slot with its field path.
+    LoanSlots: Vec<LoanSlot> = |x, _, w| {
+        w.len_of(x);
+        for slot in x {
+            w.u32(slot.call);
+            w.u32(slot.value);
+            w.u32(slot.origin);
+            w.u8(u8::from(slot.expand));
+            w.len_of(&slot.path);
+            for step in &slot.path {
+                let (kind, index) = match *step {
+                    LoanField::Field(index) => (0, index),
+                    LoanField::Variant(index) => (1, index),
+                };
+                w.u8(kind);
+                w.u32(index);
+            }
+        }
+    }, |r, _| (0..r.count()).map(|_| read_loan_slot(r)).collect();
+    /// The inliner's rows: four columns; a frame's callee (its third
+    /// word) is a table row.
+    InlinedRows: Inlined = |x, e, w| {
+        let frames: Vec<[u32; 4]> = x
+            .frames
+            .iter()
+            .map(|&[first, len, callee, call]| [first, len, e.t.def(DefId::from_raw(callee)), call])
+            .collect();
+        Col::write(&frames, e, w)?;
+        Col::write(&x.origins, e, w)?;
+        Col::write(&x.shared, e, w)?;
+        Col::write(&x.captures, e, w)?;
+    }, |r, t| {
+        let frames: Vec<[u32; 4]> = Col::read(r, t)?;
+        Some(Inlined {
+            frames: frames
+                .into_iter()
+                .map(|[first, len, callee, call]| Some([first, len, t.def(callee)?.raw(), call]))
+                .collect::<Option<_>>()?,
+            origins: Col::read(r, t)?,
+            shared: Col::read(r, t)?,
+            captures: Col::read(r, t)?,
+        })
     };
-    u32s(
-        w,
-        b.exit_drops
-            .iter()
-            .flat_map(|&(s, l)| [s.raw(), l.raw()])
-            .collect::<Vec<_>>()
-            .into_iter(),
-    );
-    u32s(
-        w,
-        b.storage
-            .iter()
-            .flat_map(|&(s, l, k)| [s.raw(), l.raw(), k as u32])
-            .collect::<Vec<_>>()
-            .into_iter(),
-    );
-    pairs(w, &b.cancel);
-    u32s(
-        w,
-        b.stable_lists
-            .iter()
-            .flatten()
-            .copied()
-            .collect::<Vec<_>>()
-            .into_iter(),
-    );
-    u32s(w, b.anchors.iter().copied());
-    u32s(
-        w,
-        inlined
-            .iter()
-            .flatten()
-            .copied()
-            .collect::<Vec<_>>()
-            .into_iter(),
-    );
-    u32s(
-        w,
-        b.inlined
-            .origins
-            .iter()
-            .flatten()
-            .copied()
-            .collect::<Vec<_>>()
-            .into_iter(),
-    );
-    u32s(
-        w,
-        b.inlined
-            .shared
-            .iter()
-            .flat_map(|&(s, row)| [s.raw(), row])
-            .collect::<Vec<_>>()
-            .into_iter(),
-    );
-    u32s(
-        w,
-        b.inlined
-            .captures
-            .iter()
-            .flat_map(|&(s, a, c)| [s.raw(), a.raw(), c.raw()])
-            .collect::<Vec<_>>()
-            .into_iter(),
-    );
-    if !b.forwarded_reads.is_empty() {
-        pairs(w, &b.forwarded_reads);
+}
+
+fn read_loan_slot(r: &mut Reader<'_>) -> Option<LoanSlot> {
+    let (call, value, origin, expand) = (r.u32(), r.u32(), r.u32(), r.u8());
+    let path = (0..r.count())
+        .map(|_| match (r.u8(), r.u32()) {
+            (0, index) => Some(LoanField::Field(index)),
+            (1, index) => Some(LoanField::Variant(index)),
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
+    (expand <= 1).then_some(LoanSlot {
+        call,
+        value,
+        origin,
+        path,
+        expand: expand != 0,
+    })
+}
+
+/// A last column written only when it is not empty, so a body without
+/// it encodes as before it existed.
+struct Trailing<C>(std::marker::PhantomData<C>);
+
+impl<C: Field> Field for Trailing<C> {
+    type T = C::T;
+    fn write(x: &C::T, e: &mut Enc<'_, '_>, w: &mut Writer) -> StageResult<()> {
+        if *x == C::T::default() {
+            return Ok(());
+        }
+        C::write(x, e, w)
+    }
+    fn read(r: &mut Reader<'_>, t: &Tables) -> Option<C::T> {
+        if r.at_end() {
+            Some(C::T::default())
+        } else {
+            C::read(r, t)
+        }
     }
 }
 
-/// Reads the owned section into `b` ([`write_owned`]); `None` on a
-/// malformed row.
-fn read_owned(r: &mut Reader<'_>, b: &mut Body, t: &Tables) -> Option<()> {
-    let pairs = |v: Vec<u32>| v.as_chunks::<2>().0.iter().map(|c| (c[0], c[1])).collect();
-    b.exit_drops = col(r)
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|c| (SubId::from_raw(c[0]), LocalId::from_raw(c[1])))
-        .collect();
-    b.storage = col(r)
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .map(|c| {
-            let k = [Storage::Slot, Storage::Cell, Storage::Static]
-                .get(c[2] as usize)
-                .copied()?;
-            Some((SubId::from_raw(c[0]), LocalId::from_raw(c[1]), k))
-        })
-        .collect::<Option<_>>()?;
-    b.cancel = pairs(col(r));
-    b.stable_lists = col(r)
-        .as_chunks::<5>()
-        .0
-        .iter()
-        .map(|c| [c[0], c[1], c[2], c[3], c[4]])
-        .collect();
-    b.anchors = col(r);
-    b.inlined.frames = col(r)
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| Some([c[0], c[1], t.def(c[2])?.raw(), c[3]]))
-        .collect::<Option<_>>()?;
-    b.inlined.origins = col(r)
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|c| [c[0], c[1]])
-        .collect();
-    b.inlined.shared = col(r)
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|c| (SubId::from_raw(c[0]), c[1]))
-        .collect();
-    b.inlined.captures = col(r)
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .map(|c| {
-            (
-                SubId::from_raw(c[0]),
-                LocalId::from_raw(c[1]),
-                LocalId::from_raw(c[2]),
-            )
-        })
-        .collect();
-    if !r.at_end() {
-        b.forwarded_reads = pairs(col(r));
+/// The `Body` columns, each listed once with its [`Field`], in wire
+/// order (`crates/hd_tir/DESIGN.md` §4.13.11), as `tags!` lists each
+/// tag's operands. From the table come `Body::new`, the writer and the
+/// reader:
+///
+/// - `hashed`: the TIR hash covers them (with the tables, item and kind
+///   before them);
+/// - `locations`: the node indices and fallback rows, which a moved body
+///   changes; [`read_locations`] and [`read_closure_sources`] step over
+///   the hashed columns by count, so that order is part of the format;
+/// - `owned`: the ownership passes' output, written only when one of them
+///   is not empty, so a checker's body encodes as it always has. Outside
+///   the hashed prefix: a cache of owned bodies keys one by its checked
+///   body, never by this encoding's hash.
+macro_rules! columns {
+    (
+        hashed { $($h:ident: $hc:ty,)* }
+        locations { $($l:ident: $lc:ty,)* }
+        owned { $($o:ident: $oc:ty,)* }
+    ) => {
+        impl Body {
+            /// An empty body of `item`: every column empty, phase
+            /// `Checked`.
+            #[must_use]
+            pub fn new(item: DefId, kind: BodyKind) -> Self {
+                Self {
+                    item,
+                    kind,
+                    $($h: <<$hc as Field>::T as Default>::default(),)*
+                    $($l: <<$lc as Field>::T as Default>::default(),)*
+                    $($o: <<$oc as Field>::T as Default>::default(),)*
+                }
+            }
+        }
+
+        /// Writes every column of `b`: the length of the hashed ones.
+        fn write_columns(b: &Body, e: &mut Enc<'_, '_>, w: &mut Writer) -> StageResult<usize> {
+            $(<$hc as Field>::write(&b.$h, e, w)?;)*
+            let hashed = w.bytes.len();
+            $(<$lc as Field>::write(&b.$l, e, w)?;)*
+            if $(b.$o != <<$oc as Field>::T as Default>::default())||* {
+                $(<$oc as Field>::write(&b.$o, e, w)?;)*
+            }
+            Ok(hashed)
+        }
+
+        /// Reads every column into `b` ([`write_columns`]); `None` on a
+        /// malformed row.
+        fn read_columns(b: &mut Body, r: &mut Reader<'_>, t: &Tables) -> Option<()> {
+            $(b.$h = <$hc as Field>::read(r, t)?;)*
+            $(b.$l = <$lc as Field>::read(r, t)?;)*
+            if !r.at_end() {
+                $(b.$o = <$oc as Field>::read(r, t)?;)*
+            }
+            Some(())
+        }
+    };
+}
+
+columns! {
+    hashed {
+        phase: PhaseByte,
+        tags: Col<Tag>,
+        data: Col<[u32; 2]>,
+        ty: Col<Ty>,
+        extra: Extra,
+        local_ty: Col<Ty>,
+        local_name: Col<Symbol>,
+        local_flags: Col<u16>,
+        sub_root: Col<u32>,
+        sub_params: Col<Range32>,
+        sub_flags: Col<u8>,
+        label_inst: Col<u32>,
+        cap_local: Col<LocalId>,
+        cap_mode: Col<CaptureMode>,
+        consts: Consts,
+        strings: Strings,
+        label: Text,
+        held_args: Col<(u32, u32)>,
+        loan_slots: LoanSlots,
     }
-    Some(())
+    locations {
+        syn: Col<NodeIdx>,
+        local_syn: Col<NodeIdx>,
+        fallback: Col<[u32; 2]>,
+    }
+    owned {
+        exit_drops: Col<(SubId, LocalId)>,
+        storage: Col<(SubId, LocalId, Storage)>,
+        cancel: Col<(u32, u32)>,
+        stable_lists: Col<[u32; 5]>,
+        anchors: Col<u32>,
+        inlined: InlinedRows,
+        forwarded_reads: Trailing<Col<(u32, u32)>>,
+    }
 }
 
 /// The source locations of a body's wire form ([`write_body`]): what a
@@ -861,56 +997,6 @@ fn col(r: &mut Reader<'_>) -> Vec<u32> {
     (0..n).map(|_| r.u32()).collect()
 }
 
-fn write_loan_slots(w: &mut Writer, slots: &[crate::ir::LoanSlot]) {
-    w.len_of(slots);
-    for slot in slots {
-        w.u32(slot.call);
-        w.u32(slot.value);
-        w.u32(slot.origin);
-        w.u8(u8::from(slot.expand));
-        w.len_of(&slot.path);
-        for step in &slot.path {
-            match *step {
-                crate::ir::LoanField::Field(index) => {
-                    w.u8(0);
-                    w.u32(index);
-                }
-                crate::ir::LoanField::Variant(index) => {
-                    w.u8(1);
-                    w.u32(index);
-                }
-            }
-        }
-    }
-}
-
-fn read_loan_slots(r: &mut Reader<'_>) -> Option<Vec<crate::ir::LoanSlot>> {
-    let mut slots = Vec::new();
-    for _ in 0..r.count() {
-        let (call, value, origin, expand) = (r.u32(), r.u32(), r.u32(), r.u8());
-        if expand > 1 {
-            return None;
-        }
-        let mut path = Vec::new();
-        for _ in 0..r.count() {
-            let (kind, index) = (r.u8(), r.u32());
-            path.push(match kind {
-                0 => crate::ir::LoanField::Field(index),
-                1 => crate::ir::LoanField::Variant(index),
-                _ => return None,
-            });
-        }
-        slots.push(crate::ir::LoanSlot {
-            call,
-            value,
-            origin,
-            path,
-            expand: expand != 0,
-        });
-    }
-    Some(slots)
-}
-
 /// Decodes a body into this run's tables; `None` on a malformed entry.
 #[must_use]
 pub fn read_body(
@@ -924,83 +1010,7 @@ pub fn read_body(
     let item = t.def(r.u32())?;
     let kind = *KINDS.get(r.u8() as usize)?;
     let mut b = Body::new(item, kind);
-    b.phase = Phase::from_u8(r.u8())?;
-    b.tags = col(&mut r)
-        .into_iter()
-        .map(Tag::from_u32)
-        .collect::<Option<_>>()?;
-    let data = col(&mut r);
-    b.data = data
-        .chunks(2)
-        .map(|c| [c[0], c.get(1).copied().unwrap_or(0)])
-        .collect();
-    b.ty = col(&mut r)
-        .into_iter()
-        .map(|x| t.ty(x))
-        .collect::<Option<_>>()?;
-    b.extra = col(&mut r);
-    b.local_ty = col(&mut r)
-        .into_iter()
-        .map(|x| t.ty(x))
-        .collect::<Option<_>>()?;
-    b.local_name = col(&mut r)
-        .into_iter()
-        .map(|x| t.sym(x))
-        .collect::<Option<Vec<Symbol>>>()?;
-    b.local_flags = col(&mut r)
-        .into_iter()
-        .map(|x| u16::try_from(x).ok())
-        .collect::<Option<_>>()?;
-    b.sub_root = col(&mut r);
-    b.sub_params = col(&mut r)
-        .chunks(2)
-        .map(|c| Range32::new(c[0], c.get(1).copied().unwrap_or(0)))
-        .collect();
-    b.sub_flags = col(&mut r)
-        .into_iter()
-        .map(|x| u8::try_from(x).ok())
-        .collect::<Option<_>>()?;
-    b.label_inst = col(&mut r);
-    b.cap_local = col(&mut r).into_iter().map(LocalId::from_raw).collect();
-    b.cap_mode = col(&mut r)
-        .into_iter()
-        .map(|m| {
-            [
-                CaptureMode::Copy,
-                CaptureMode::Move,
-                CaptureMode::Shared,
-                CaptureMode::Frame,
-            ]
-            .get(m as usize)
-            .copied()
-        })
-        .collect::<Option<_>>()?;
-    for _ in 0..r.count() {
-        let ct = t.ty(r.u32())?;
-        b.consts.push((ct, r.u64()));
-    }
-    for _ in 0..r.count() {
-        b.strings.push(r.str().into());
-    }
-    b.label = r.str().into();
-    b.held_args = col(&mut r)
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|c| (c[0], c[1]))
-        .collect();
-    b.loan_slots = read_loan_slots(&mut r)?;
-    b.syn = col(&mut r).into_iter().map(NodeIdx::from_raw).collect();
-    b.local_syn = col(&mut r).into_iter().map(NodeIdx::from_raw).collect();
-    b.fallback = col(&mut r)
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|c| [c[0], c[1]])
-        .collect();
-    if !r.at_end() {
-        read_owned(&mut r, &mut b, &t)?;
-    }
+    read_columns(&mut b, &mut r, &t)?;
     if !r.ok() || b.data.len() != b.tags.len() || b.ty.len() != b.tags.len() {
         return None;
     }
@@ -1343,6 +1353,80 @@ mod tests {
         // A checker's body reads back with no pass column.
         let plain = read_body(&checked, &pool2, &paths2, &syms2).expect("read");
         assert!(plain.anchors.is_empty() && plain.inlined.frames.is_empty());
+    }
+
+    /// The encoded bytes of a body with every column written, checker's
+    /// and owned, are pinned: the column table (`columns!`) writes what
+    /// the hand-written encoder wrote, so no cache key moves.
+    #[test]
+    fn every_column_encodes_to_the_pinned_bytes() {
+        use crate::ir::{CaptureMode, Storage};
+        use hd_base::{LocalId, SubId};
+        let (pool, paths, syms) = (
+            InternPool::new(),
+            PathTable::new(),
+            ShardedInterner::default(),
+        );
+        let g = paths.item("app", "main", "g");
+        let mut b = TirBuilder::new(paths.item("app", "main", "f"), BodyKind::Fn);
+        let n = NodeIdx::from_raw(5);
+        let blk = b.open_block();
+        let x = b.local(
+            Ty::prim(hd_types::Prim::I64),
+            syms.intern("x"),
+            local_flags::PARAM,
+            n,
+        );
+        let get = b.get(x, Ty::prim(hd_types::Prim::I64), n);
+        let wide = b.const_value(Ty::prim(hd_types::Prim::I64), u64::MAX - 1);
+        let sum = b.prim(
+            crate::ir::PrimOp::Add as u32,
+            &[get, wide],
+            Ty::prim(hd_types::Prim::I64),
+            n,
+        );
+        b.emit(Tag::Return, sum.0, crate::ir::NONE, Ty::NEVER, n);
+        let root = b.close_block(blk, None, Ty::NEVER, n);
+        let mut body = b.finish(root, &[]).expect("verifies");
+        let checked = write_body(&body, &pool, &paths, &syms).expect("wire");
+        body.strings = vec!["piece".into()];
+        body.label = "label".into();
+        body.cap_local = vec![LocalId::from_raw(0)];
+        body.cap_mode = vec![CaptureMode::Shared];
+        body.held_args = vec![(1, 0)];
+        body.fallback = vec![[2, 1]];
+        body.loan_slots = vec![crate::ir::LoanSlot {
+            call: 1,
+            value: 0,
+            path: vec![crate::ir::LoanField::Field(2)],
+            origin: 3,
+            expand: true,
+        }];
+        body.exit_drops = vec![(SubId::from_raw(0), LocalId::from_raw(0))];
+        body.storage = vec![(SubId::from_raw(0), LocalId::from_raw(0), Storage::Cell)];
+        body.cancel = vec![(1, 2)];
+        body.stable_lists = vec![[2, crate::ir::place::BARE_LOCAL, 0, crate::ir::NONE, 1]];
+        body.forwarded_reads = vec![(2, 0)];
+        body.anchors = vec![0, crate::ir::NONE, 2];
+        body.inlined.frames = vec![[3, 2, g.raw(), 1]];
+        body.inlined.origins = vec![[4, 1]];
+        body.inlined.shared = vec![(SubId::from_raw(0), 0)];
+        body.inlined.captures = vec![(
+            SubId::from_raw(0),
+            LocalId::from_raw(1),
+            LocalId::from_raw(0),
+        )];
+        let owned = write_body(&body, &pool, &paths, &syms).expect("wire");
+        let hex = |bytes: &[u8]| format!("{:032x}", hd_base::hash128(bytes).0);
+        assert_eq!(
+            (checked.len(), hex(&checked), owned.len(), hex(&owned)),
+            (
+                312,
+                "14b94fc0cc3bf828799e020a1045c424".to_owned(),
+                534,
+                "c6dc07d5d5dc7cd87b830644b45f6212".to_owned()
+            )
+        );
     }
 
     /// A record nothing reaches, such as an inlined call's callee record,

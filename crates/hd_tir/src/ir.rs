@@ -1422,44 +1422,9 @@ pub struct Inlined {
     pub captures: Vec<(SubId, LocalId, LocalId)>,
 }
 
+/// `Body::new` comes with the wire form from one column table
+/// (`wire::columns!`).
 impl Body {
-    #[must_use]
-    pub fn new(item: DefId, kind: BodyKind) -> Self {
-        Self {
-            item,
-            kind,
-            phase: Phase::Checked,
-            tags: vec![],
-            data: vec![],
-            ty: vec![],
-            syn: vec![],
-            extra: vec![],
-            local_ty: vec![],
-            local_name: vec![],
-            local_syn: vec![],
-            local_flags: vec![],
-            sub_root: vec![],
-            sub_params: vec![],
-            sub_flags: vec![],
-            label_inst: vec![],
-            cap_local: vec![],
-            cap_mode: vec![],
-            consts: vec![],
-            strings: vec![],
-            label: "".into(),
-            fallback: vec![],
-            held_args: vec![],
-            loan_slots: vec![],
-            exit_drops: vec![],
-            storage: vec![],
-            cancel: vec![],
-            stable_lists: vec![],
-            forwarded_reads: vec![],
-            anchors: vec![],
-            inlined: Inlined::default(),
-        }
-    }
-
     /// The instruction of the checker's body that instruction `i` came
     /// from, which the line table names ([`Body::anchors`]), or `NONE`.
     #[must_use]
