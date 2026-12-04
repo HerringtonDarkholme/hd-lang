@@ -19,40 +19,55 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 const reply = (value: unknown): void => {
   process.stdout.write(JSON.stringify(value) + "\n");
 };
+async function handle(request: {
+  kind: string;
+  name?: string;
+  keep: boolean;
+  cache: string;
+  hd: MetricContext["hd"];
+  root: string;
+  suite: boolean;
+  max: boolean;
+  long: boolean;
+}): Promise<boolean> {
+  if (request.kind === "init") {
+    keepTempDirs(request.keep);
+    process.env.HD_CACHE = request.cache;
+    context = {
+      hd: request.hd,
+      repoRoot: request.root,
+      suite: request.suite,
+      max: request.max,
+      long: request.long,
+      log: (message) => console.error(`  ${message}`),
+    };
+    reply({ result: null });
+  } else if (request.kind === "run") {
+    if (!context) {
+      throw new Error("metric worker is not initialized");
+    }
+    const metric = METRICS.find((item) => item.name === request.name);
+    if (!metric) {
+      throw new Error(`unknown metric: ${request.name}`);
+    }
+    if (definitions[metric.name]?.task) {
+      throw new Error("native metrics belong in the hd controller");
+    }
+    reply({ result: await metric.run(context) });
+  } else if (request.kind === "stop") {
+    cleanup();
+    reply({ result: null });
+    return false;
+  } else {
+    throw new Error(`unknown worker request: ${request.kind}`);
+  }
+  return true;
+}
 try {
   for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
     try {
-      const request = JSON.parse(line);
-      if (request.kind === "init") {
-        keepTempDirs(request.keep);
-        process.env.HD_CACHE = request.cache;
-        context = {
-          hd: request.hd,
-          repoRoot: request.root,
-          suite: request.suite,
-          max: request.max,
-          long: request.long,
-          log: (message) => console.error(`  ${message}`),
-        };
-        reply({ result: null });
-      } else if (request.kind === "run") {
-        if (!context) {
-          throw new Error("metric worker is not initialized");
-        }
-        const metric = METRICS.find((item) => item.name === request.name);
-        if (!metric) {
-          throw new Error(`unknown metric: ${request.name}`);
-        }
-        if (definitions[request.name]?.task) {
-          throw new Error("native metrics belong in the hd controller");
-        }
-        reply({ result: await metric.run(context) });
-      } else if (request.kind === "stop") {
-        cleanup();
-        reply({ result: null });
+      if (!(await handle(JSON.parse(line)))) {
         break;
-      } else {
-        throw new Error(`unknown worker request: ${request.kind}`);
       }
     } catch (error) {
       reply({ error: error instanceof Error ? error.message : String(error) });

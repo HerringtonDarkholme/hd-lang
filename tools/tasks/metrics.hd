@@ -1,14 +1,21 @@
 use pkg.metrics_runner.{options, parser}
 use pkg.metrics_control.run
+use pkg.doc_files.ToolError
+use std.task.race
 use std.cli.{Args, args}
 use std.console.eprintln
 use std.fs.{FsRead, FsWrite}
-use std.host.{Env, Sys, env}
+use std.host.{Env, Sys, Signals, Signal, env}
 use std.path.{Path, absolute}
 use std.process.{Process, ExitCode}
 use std.time.Clock
 
-pub fn main!() -> ExitCode $ Args + Console + Env + Sys + FsRead + FsWrite + Process + Clock:
+fn interrupted!(kind: Signal) -> Result[i32, ToolError] $ Signals:
+    $.use(Signals).wait!(kind)
+    .Ok(130)
+
+pub fn main!(
+) -> ExitCode $ Args + Console + Env + Sys + Signals + FsRead + FsWrite + Process + Clock:
     selected := match options(args()):
         .Ok(value) => value
         .Err(error) => return error.exit()
@@ -17,7 +24,7 @@ pub fn main!() -> ExitCode $ Args + Console + Env + Sys + FsRead + FsWrite + Pro
         .Err(error) =>
             eprintln("$error")
             return ExitCode(2)
-    match run!(root, selected):
+    match race!(run(root, selected), interrupted(.Interrupt), interrupted(.Terminate)):
         .Ok(status) => ExitCode(u8(status))
         .Err(error) =>
             eprintln("$error")

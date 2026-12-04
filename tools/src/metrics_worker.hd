@@ -96,3 +96,20 @@ impl AsyncDisposable for Worker:
         match self.state.children.pop():
             .Some(owned) => _ := race!(wait_child(owned), cleanup_deadline(self.state.clock))
             .None => pass
+
+tests:
+    use std.process.{ScriptedProcess, ScriptedChild, ChildEnd}
+    use std.time.{ManualClock, Timestamp}
+
+    it("worker disposal terminates and reaps a child after a failed response"):
+        process := ScriptedProcess::new()
+        process.reply_spawn(
+            "node",
+            ScriptedChild { stdout: "invalid JSON\n", runs_until_killed: true },
+        )
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        $.with(Process=process, Clock=clock):
+            using! worker = &mut Worker::new()
+            worker.start!(Path("/repo"), Path("worker.ts")).expect("start")
+            assert(worker.request!(.Null).is_err())
+        assert_equal(process.spawned()[0].ended, ChildEnd.Killed)
