@@ -1,5 +1,5 @@
 # test: println panics if its single line write returns an error.
-# Spec 10 Console: module.console.println-write-error.single, module.console.println-error.category.
+# Spec 10 Console: module.console.println-write-error.single, std-console.println.error-category.
 
 use std.io as console_io
 struct LineFails:
