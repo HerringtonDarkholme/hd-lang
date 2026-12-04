@@ -364,13 +364,23 @@ impl Regex:
     # the VM, and the VM's prefilter starts from what it found (`ready`),
     # so a text without the literal costs one byte scan and no search.
     # A match of an anchored pattern starts at byte 0, so its literal
-    # starts `lo` to `hi` bytes in, and only those bytes are searched.
+    # starts `lo` to `hi` bytes in, and only those bytes are searched; and
+    # a text whose byte 0 is none of the prefilter's first bytes is turned
+    # away with no search at all, where the forward DFA would stop.
     fn first_literal(&self, text: string) -> i64:
         self.first_literal_at(text, 0)
 
     fn first_literal_at(&self, text: string, start: usize) -> i64:
-        if self.program.anchored && start > 0:
-            return -1
+        if self.program.anchored:
+            if start > 0:
+                return -1
+            # Every match is nonempty and starts at byte 0 with one of
+            # `firsts`, when there are any (`Prefilter`).
+            firsts := &self.filter.firsts
+            if firsts.len() > 0 && bytes_len(text) > 0:
+                lead := bytes_at(text, 0)
+                if (firsts[usize(lead / 64)] >> u64(lead % 64)) & 1 == 0:
+                    return -1
         width := bytes_len(self.filter.literal)
         if width == 0:
             return 0
@@ -2617,12 +2627,16 @@ fn advance(vm: &mut Vm) -> bool:
 # instruction would fit. The visited set needs fewer bits (see
 # `Program.marks`), but past that length the DFAs plus the backtracker
 # over the match measured faster than the backtracker alone (#2514's
-# duplicate check: 920 ms against 970). Not alone either when the
-# pattern is anchored: a match then has one start, and the forward DFA
-# turns a text away at the first byte no match can take, where the
-# backtracker would first try every choice before it, as for `^\s*>` on
-# an indented line (regex-automata's meta engine runs the DFA first for
-# every capture search, meta/strategy.rs, Core::search_slots). Otherwise
+# duplicate check: 920 ms against 970). An anchored pattern runs alone
+# too: `Regex.first_literal` has turned away a text whose first byte no
+# match starts with, and the backtracker runs a greedy loop such as the
+# `\s*` of `^\s*>` over an indented line in one go, then tries no exit
+# whose lookahead lacks the next byte, so it fails about as soon as the
+# forward DFA would, and a text that matches is read once, not twice
+# (regex-automata's meta engine runs the lazy DFA first for every
+# capture search, meta/strategy.rs, Core::search_slots; with no native
+# code for the DFA, that pass cost a matching row as much as the
+# groups). Otherwise
 # the DFAs find the match's bounds; a call that wants groups gets them by running the
 # Pike VM over just those bounds, anchored at the match's start, which
 # finds the same match (`backtrack`, or `single` or the Pike VM when the
@@ -2633,8 +2647,7 @@ fn advance(vm: &mut Vm) -> bool:
 # span the same way (meta/strategy.rs, search_slots_nofail), so the Pike
 # VM's slot copies run over the match only.
 fn locate(vm: &mut Vm, from: usize) -> bool:
-    alone := !vm.program.anchored || vm.program.contextual
-    if alone && vm.slot_count > 2 && vm.program.ops.len() * (vm.size - from + 1) <= max_visited():
+    if vm.slot_count > 2 && vm.program.ops.len() * (vm.size - from + 1) <= max_visited():
         return backtrack(vm, from, vm.size, false)
     if vm.program.contextual:
         return run(vm, from, false, -1)
@@ -2660,9 +2673,6 @@ fn run(vm: &mut Vm, from: usize, earliest: bool, end: i64) -> bool:
     program := vm.program
     ops := &program.ops
     points := &program.points
-    ranges := &program.ranges
-    left := &program.left
-    right := &program.right
     text := vm.text
     size := vm.size
     slot_count := vm.slot_count
@@ -2736,15 +2746,7 @@ fn run(vm: &mut Vm, from: usize, earliest: bool, end: i64) -> bool:
             else if op <= 3 && point >= 0 && point < 128:
                 step = (program.ascii[2 * pc + usize(point / 64)] >> u64(point % 64)) & 1 != 0
             else if op <= 3 && point >= 0:
-                let hit = false
-                let bound = left[pc]
-                end := right[pc]
-                while bound < end:
-                    if point >= ranges[bound] && point <= ranges[bound + 1]:
-                        hit = true
-                        break
-                    bound = bound + 2
-                step = hit != (op == 3)
+                step = reads(program, pc, point)
             if !step:
                 give_row(vm, row)
                 continue
@@ -2824,10 +2826,11 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
     marks := &program.marks
     width := program.marked
     points := &program.points
-    ranges := &program.ranges
     left := &program.left
     right := &program.right
     ascii := &program.ascii
+    # A trail entry of `runs` or more holds a greedy loop's exits.
+    runs := ops.len()
     text := vm.text
     size := vm.size
     slot_count := vm.slot_count
@@ -2882,6 +2885,29 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
                 continue
             let pc = usize(entry)
             let at = usize(value)
+            if pc >= runs:
+                # The exits of a greedy loop's run, from byte `first` up to
+                # `last`: the trail entries a byte each would have put
+                # there, the last on top, held in one. The latest whose
+                # lookahead has the next byte comes off; the rest stay.
+                pc = pc - runs
+                first := usize(value >> 32)
+                at = usize(value & 4294967295)
+                let open = false
+                while true:
+                    while at < size && continuation(bytes_at(text, at)):
+                        at = at - 1
+                    open = may_step(program, pc, next_byte(text, size, at))
+                    if open || at == first:
+                        break
+                    at = at - 1
+                if !open:
+                    continue
+                if at > first:
+                    # The byte before `at`, which the loop above backs up
+                    # to the start of its scalar when this entry comes off.
+                    vm.trail[top + 1] = (i64(first) << 32) | i64(at - 1)
+                    top = top + 2
             while true:
                 mark := marks[pc]
                 if mark >= 0:
@@ -2899,28 +2925,13 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
                         stop = zero_visited(vm, at, base, end, width)
                     lead := bytes_at(text, at)
                     let after = at + 1
-                    let step = false
                     if lead < 128:
-                        step = (ascii[2 * pc + usize(lead / 64)] >> u64(lead % 64)) & 1 != 0
+                        if (ascii[2 * pc + usize(lead / 64)] >> u64(lead % 64)) & 1 == 0:
+                            break
                     else:
-                        after = at + scalar_width(lead)
-                        point := scalar_point(text, at, after, lead)
-                        if op == 0:
-                            step = point == points[pc]
-                        else if op == 1:
-                            step = true
-                        else:
-                            let hit = false
-                            let bound = left[pc]
-                            limit := right[pc]
-                            while bound < limit:
-                                if point >= ranges[bound] && point <= ranges[bound + 1]:
-                                    hit = true
-                                    break
-                                bound = bound + 2
-                            step = hit != (op == 3)
-                    if !step:
-                        break
+                        after = wide_step(program, text, pc, at, lead)
+                        if after == 0:
+                            break
                     pc = program.steps[pc]
                     at = after
                 else if op == 4:
@@ -2932,16 +2943,64 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
                         vm.found[1] = i64(at)
                     return true
                 else if op == 5:
-                    # A second choice whose lookahead lacks the next byte
-                    # would fail on it: not kept to try later.
-                    next := if at < size: usize(bytes_at(text, at)) else: 256
-                    if may_step(program, right[pc], next):
-                        if top >= vm.trail.len():
-                            grow(&mut vm.trail)
-                        vm.trail[top] = i64(right[pc])
-                        vm.trail[top + 1] = i64(at)
-                        top = top + 2
-                    pc = left[pc]
+                    body := left[pc]
+                    out := right[pc]
+                    let first: i64 = -1
+                    if ops[body] <= 3 && program.steps[body] == pc:
+                        # A greedy loop whose body is one instruction that
+                        # reads a character, as `\s*`, `[0-9a-f]+` and `.*`
+                        # compile: the body steps from byte to byte in this
+                        # loop, with the same visited bits the dispatch
+                        # above would test, and no trail entry a byte.
+                        # Where it stops, one entry holds the loop's exits
+                        # from the bytes it passed (`runs`), and the search
+                        # takes it off at once. regex-automata's
+                        # BoundedBacktracker pushes a frame at each visit of
+                        # the split instead (backtrack.rs, BinaryUnion).
+                        body_mark := marks[body]
+                        first = i64(at)
+                        while true:
+                            if body_mark >= 0:
+                                key := (at - base) * width + usize(body_mark)
+                                bit := u64(1) << u64(key % 64)
+                                seen := vm.visited[key / 64]
+                                if seen & bit != 0:
+                                    break
+                                vm.visited[key / 64] = seen | bit
+                            if at >= stop:
+                                if at >= end:
+                                    break
+                                stop = zero_visited(vm, at, base, end, width)
+                            lead := bytes_at(text, at)
+                            let after = at + 1
+                            if lead < 128:
+                                if (ascii[2 * body + usize(lead / 64)] >> u64(lead % 64)) & 1 == 0:
+                                    break
+                            else:
+                                after = wide_step(program, text, body, at, lead)
+                                if after == 0:
+                                    break
+                            if mark >= 0:
+                                key := (after - base) * width + usize(mark)
+                                bit := u64(1) << u64(key % 64)
+                                seen := vm.visited[key / 64]
+                                if seen & bit != 0:
+                                    break
+                                vm.visited[key / 64] = seen | bit
+                            at = after
+                    else if !may_step(program, out, next_byte(text, size, at)):
+                        # A second choice whose lookahead lacks the next
+                        # byte would fail on it: not kept to try later.
+                        pc = body
+                        continue
+                    if top >= vm.trail.len():
+                        grow(&mut vm.trail)
+                    vm.trail[top] = i64(out) + (if first < 0: 0 else: i64(runs))
+                    vm.trail[top + 1] = if first < 0: i64(at) else: (first << 32) | i64(at)
+                    top = top + 2
+                    if first >= 0:
+                        break
+                    pc = body
                 else if op == 6:
                     pc = left[pc]
                 else if op == 7:
@@ -2973,6 +3032,17 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
             return false
         start = start + scalar_width(bytes_at(text, start))
     false
+
+# The byte after the scalar at byte `at`, whose first byte `lead` is at
+# least 128, when instruction `pc`, one of ops 0 to 3, steps on it; else 0.
+fn wide_step(program: &Program, text: string, pc: usize, at: usize, lead: u8) -> usize:
+    after := at + scalar_width(lead)
+    if reads(program, pc, scalar_point(text, at, after, lead)): after else: 0
+
+# The byte at `at`, or 256 at the text's end, `size`, as `may_step` reads it.
+@inline(.Always)
+fn next_byte(text: string, size: usize, at: usize) -> usize:
+    if at < size: usize(bytes_at(text, at)) else: 256
 
 # The visited words a search zeroes before it starts, 2048 bits, or the
 # span's words when they are fewer. Not a limit: a search that reaches
@@ -3455,6 +3525,7 @@ fn scalar_width(lead: u8) -> usize:
 
 # The code point of the scalar from byte `at` up to `after`, whose first
 # byte is `lead`, at least 128.
+@inline(.Always)
 fn scalar_point(text: string, at: usize, after: usize, lead: u8) -> i32:
     let point = i32(lead)
     if lead < 224:
@@ -4545,13 +4616,25 @@ tests:
         regex.idle.busy = false
         assert_equal(regex.find("abbcb"), .Some(Match { start: 1, end: 3, text: "bb" }))
 
-    it("an anchored pattern's groups come from the span the forward DFA ends"):
+    it("an anchored pattern searches only a text whose first byte can start a match"):
         lead := match Regex::new("^r\\[([^\\]]*)\\](?:\\s+|\$)"):
             .Ok(regex) => regex
             .Err(_) => panic("pattern")
         # The literal `r[` can start only at byte 0, so only there is it searched.
         assert_equal(lead.first_literal("r[a.b] text"), 0)
         assert_equal(lead.first_literal(" r[a.b] text"), -1)
+        assert_equal(lead.first_literal("s[a.b] text"), -1)
+        assert_equal(lead.first_literal(""), -1)
+        # `^\s*>` starts with a space or `>`; `^a*` may match empty, so
+        # its first byte turns nothing away.
+        quote := Regex::new("^\\s*>").expect("pattern")
+        assert_equal(quote.first_literal("x>"), -1)
+        assert(quote.first_literal("  >") >= 0)
+        assert(quote.is_match("  >"))
+        assert(!quote.is_match("  x >"))
+        empty := Regex::new("^a*").expect("pattern")
+        assert_equal(empty.first_literal("x"), 0)
+        assert_equal(empty.find("x"), .Some(Match { start: 0, end: 0, text: "" }))
         found := lead.captures("r[a.b]  text").expect("a marker")
         assert_equal(found.get(0).expect("whole").text, "r[a.b]  ")
         assert_equal(found.get(1).expect("id").text, "a.b")
@@ -4566,6 +4649,37 @@ tests:
         assert_equal(groups.get(3).expect("info").text, "hd")
         assert(fence.captures("    let x = 1;").is_none())
         assert_equal(fence.captures_all("~~~\n").count(), 0)
+
+    it("a greedy loop over one character keeps one trail entry for its run"):
+        # Before the run, `.*` put an exit on the trail for each byte it
+        # passed; a run keeps one entry, whatever the line's length.
+        row := Regex::new("(?i)^\\s*(-|[0-9a-f]+)\\s+([0-9a-f]+)\\s+([0-9a-f]+) ( *)(.*)\$")
+            .expect("pattern")
+        let mut depths: List[usize] = []
+        for size in [10, 1000]:
+            name := "hd_web::" + "x".repeat(size)
+            found := row.captures("       -       41        9                 " + name)
+            groups := found.expect("a row")
+            assert_equal(groups.get(1).expect("address").text, "-")
+            assert_equal(groups.get(4).expect("indent").text, " ".repeat(16))
+            assert_equal(groups.get(5).expect("name").text, name)
+            assert(row.captures("       -       41        9" + name).is_none())
+            depths.push(row.idle.trail.len())
+        assert_equal(depths[0], depths[1])
+        # A loop's exits come off latest first, each where its lookahead
+        # has the next byte: `(a*)ab` gives back two `a`s, `(\s*) ` one
+        # space, and `(é*)é` one two-byte scalar.
+        tail := Regex::new("^(a*)ab").expect("pattern")
+        assert_equal(tail.captures("aaaab").expect("a match").get(1).expect("run").text, "aaa")
+        assert(tail.captures("aaaa").is_none())
+        space := Regex::new("^(\\s*) x").expect("pattern")
+        assert_equal(space.captures("    x").expect("a match").get(1).expect("run").text, "   ")
+        wide := Regex::new("(é*)é\$").expect("pattern")
+        assert_equal(wide.captures("aééé").expect("a match").get(1).expect("run").text, "éé")
+        # Loops that reach the same place again keep linear time through
+        # their visited bits: each run stops where an earlier one passed.
+        nested := Regex::new("^(?:a*a*)*b").expect("pattern")
+        assert(nested.captures("a".repeat(3000)).is_none())
 
     it("a capture search zeroes visited words up to the byte it reaches, not past it"):
         group := match Regex::new("(a)"):

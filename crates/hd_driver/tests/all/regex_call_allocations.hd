@@ -1,0 +1,44 @@
+# The blocks each regex call allocates, from the checked allocator's count
+# (validate_pattern.rs builds this in checked mode): the same at both text
+# sizes, once the first call has grown the regex's VM to the text.
+use std.regex.Regex
+use std.rt.checked.allocated
+use std.testing.{assert, assert_equal}
+use std.text.r
+
+pub fn main() -> void $ Console:
+    row := Regex::new(r"(?i)^\s*(-|[0-9a-f]+)\s+([0-9a-f]+)\s+([0-9a-f]+) ( *)(.*)$").expect("row")
+    pair := Regex::new(r"(\w+)=(\w*)").expect("pair")
+    let mut counts: List[List[usize]] = []
+    for size in [10, 10000]:
+        line := "       -       41        9                 hd_web::" + "x".repeat(size)
+        text := "; ".repeat(size) + "key=value"
+        assert(row.captures(line).is_some())
+        assert(pair.captures(text).is_some())
+        assert(row.find(line).is_some())
+        assert(row.is_match(line))
+        let mut blocks: List[usize] = []
+        let before = allocated()
+        for _ in 0..100:
+            assert(row.captures(line).is_some())
+        blocks.push(allocated() - before)
+        before = allocated()
+        for _ in 0..100:
+            assert(pair.captures(text).is_some())
+        blocks.push(allocated() - before)
+        before = allocated()
+        for _ in 0..100:
+            assert(row.find(line).is_some())
+        blocks.push(allocated() - before)
+        before = allocated()
+        for _ in 0..100:
+            assert(row.is_match(line))
+        blocks.push(allocated() - before)
+        counts.push(blocks)
+    # A capture call allocates its slot list and nothing else; the others
+    # allocate no more at 10,000 bytes than at 10.
+    assert_equal(counts[0][0], 100, reason="anchored captures")
+    assert_equal(counts[0][1], 100, reason="unanchored captures")
+    assert_equal(counts[0][3], 0, reason="is_match")
+    assert_equal(counts[0], counts[1])
+    println("regex call allocations are flat")
