@@ -150,7 +150,8 @@
   },
   "conformance": {
     "pillar": "gate",
-    "summary": "conformance pass rate without the known failures, and the known failures left"
+    "summary": "conformance pass rate without the known failures, and the known failures left",
+    "task": "metrics-conformance"
   },
   "incremental-soundness": {
     "pillar": "gate",

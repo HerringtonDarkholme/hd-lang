@@ -3,6 +3,7 @@ use pkg.metrics_runner.{Options, Definition, catalogue, select, table, status_la
 use pkg.metrics_model.{Target, Run}
 use pkg.metrics_process.{HdCommand, parse_command, invoke}
 use pkg.metrics_errors
+use pkg.metrics_conformance
 use pkg.metrics_machine.machine
 use pkg.metrics_worker.Worker
 use std.encoding.Serialize
@@ -36,7 +37,10 @@ fn native!(
     hd: &HdCommand,
     cache: Path,
     keep: bool,
-) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
+    suite: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+    if definition.task == .Some("metrics-conformance"):
+        return metrics_conformance.run!(root, suite, keep)
     using! directory = temp_dir!("hd-metrics-${definition.name}-")
         .map_err(fn(error): ToolError.Host("$error"))?
     if keep:
@@ -109,7 +113,7 @@ pub fn run!(
         started := monotonic()
         eprintln("running ${definition.name} (pillar ${definition.pillar})")
         found := if definition.task.is_some():
-            native!(&definition, root, &hd, cache.path, options.keep_temp)
+            native!(&definition, root, &hd, cache.path, options.keep_temp, options.suite)
         else:
             legacy!(&definition, root, &hd, cache.path, &options, worker)
         current := match found:

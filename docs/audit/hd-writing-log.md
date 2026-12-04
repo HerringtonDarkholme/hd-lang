@@ -139,3 +139,8 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-03 | #2514 control test closure 130 | port | value.as_text() after invalid qualified decode | a closure parameter needs a type annotation here | yes | Import decode explicitly. | GPT-6 (Codex) |
 | 2026-12-03 | #2514 control test closure 131 | port | value.as_text() after invalid qualified decode | a closure parameter needs a type annotation here | yes | Import decode explicitly. | GPT-6 (Codex) |
 | 2026-12-03 | #2514 affine worker condition | compiler | Consume Child? from a condition binding | Collect: internal Read copy of Child? | no | Filed #2754; consuming match preserves ownership. | GPT-6 (Codex) |
+| 2026-12-03 | #2514 conformance TSV | API | Indexed the lazy Split result as a List | no method `len` on Split | yes | Materialize split rows through a comprehension. | GPT-6 (Codex) |
+| 2026-12-03 | #2514 conformance TSV | API | Indexed the lazy Split result as a List | Split has no `Index` implementation for this key | yes | Materialize split rows through a comprehension. | GPT-6 (Codex) |
+| 2026-12-03 | #2514 conformance TSV | API | Indexed the lazy Split result as a List | Split has no `Index` implementation for this key | yes | Materialize split rows through a comprehension. | GPT-6 (Codex) |
+| 2026-12-03 | #2514 conformance fake cache | semantic | Expected MemoryFs to reserve a removed temporary name | panic: assertion-failed | no | Test distinct retained caches with keep=true; MemoryFs may reuse a removed name. | GPT-6 (Codex) |
+| 2026-12-03 | #2514 conformance task root | effects | Called absolute without Sys | this needs `$ Sys`, which the enclosing function's row does not name | yes | Import and declare Sys. | GPT-6 (Codex) |

@@ -1,0 +1,173 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_model.Target
+use pkg.metrics_process.{HdCommand, invoke_timed}
+use pkg.metrics_template.{Engine, space}
+use pkg.numbers.number_label
+use pkg.spec_rules.{pattern, group}
+use std.fs.{FsRead, FsWrite, read_text, temp_dir}
+use std.path.Path
+use std.process.Process
+use std.text.Parse
+use std.time.Clock
+use std.console.eprintln
+
+pub struct Counts:
+    pub passed: f64 = 0.0
+    pub selected: f64 = 0.0
+
+pub fn counts(output: string) -> Result[Counts?, ToolError]:
+    summary := pattern(
+        "^[^${space()}]+ conformance on [^:\n]+: pass ([0-9]+), known ([0-9]+), fail [0-9]+, unsupported [0-9]+, total ([0-9]+)\r?\$",
+    )?
+    let mut result = Counts {}
+    let found = false
+    for line in output.split("\n"):
+        if (matched := summary.captures(line)).is_some():
+            fields := matched.expect("summary")
+            found = true
+            result.passed += group(fields, 1)
+                .parse::[f64]()
+                .map_err(fn(error): ToolError.Host("$error"))?
+            result.selected += (
+                group(fields, 3).parse::[f64]().map_err(fn(error): ToolError.Host("$error"))?
+                - group(fields, 2).parse::[f64]().map_err(fn(error): ToolError.Host("$error"))?
+            )
+    .Ok(if found: .Some(result) else: .None)
+
+pub fn tsv_rows(text: string) -> Result[List[string], ToolError]:
+    engine := Engine::new()?
+    rows := [for line in text.split("\n") => line]
+    .Ok([for at in 1..rows.len() if !engine.trim(rows[at]).is_empty() => rows[at]])
+
+fn rate(value: string, status: string, note: string) -> Target:
+    Target {
+        metric: "conformance",
+        name: "pass rate, known failures excluded",
+        value,
+        target: "≥ 100.0%",
+        status,
+        note: .Some(note),
+    }
+
+pub fn run!(
+    root: Path,
+    suite: bool,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+    known := tsv_rows(
+        read_text!(root.join("KNOWN_FAILURES.tsv")).map_err(fn(error): ToolError.Host("$error"))?
+    )?
+        .len()
+    known_line := Target {
+        metric: "conformance",
+        name: "listed known failures",
+        value: "$known",
+        target: "≤ 0",
+        status: if known == 0: "pass" else: "fail",
+        note: .Some("KNOWN_FAILURES.tsv"),
+    }
+    if !suite:
+        return .Ok([rate("-", "n/a", "run with --suite"), known_line])
+    eprintln("  conformance: the cargo conformance tiers, up to 30 min")
+    let mut outputs: List[string] = []
+    for (crate, test, features) in [
+        ("hd_driver", "conformance", []),
+        ("hd_command", "cli_conformance", ["--features", "wasmtime"]),
+    ]:
+        using! cache = temp_dir!("hd-metrics-conformance-cache-")
+            .map_err(fn(error): ToolError.Host("$error"))?
+        if keep:
+            _ := cache.keep()
+        command := HdCommand { argv: ["cargo"], display: "cargo" }
+        match invoke_timed!(
+            &command,
+            ["test", "-q", "-p", crate, "--test", test, features...],
+            root,
+            [("HD_CACHE", .Some(string(cache.path)))],
+            seconds=1800,
+        ):
+            .Ok(output) => outputs.push(output.stdout)
+            .Err(.Start(error)) => return .Err(.Host("$error"))
+            .Err(.Deadline(_)) => return .Ok([rate("-", "fail", "$test timed out"), known_line])
+    let .Some(found) = counts(outputs.join(""))? else:
+        return .Ok([rate("-", "fail", "no summary line"), known_line])
+    if found.selected == 0.0:
+        return .Ok([rate("-", "fail", "no summary line"), known_line])
+    share := found.passed / found.selected
+    value := if share.is_finite(): (share * 100.0).to_fixed(1) + "%" else: number_label(share)
+    .Ok(
+        [
+            rate(
+                value,
+                if share.is_finite() && share >= 1.0: "pass" else: "fail",
+                "${number_label(found.passed)} of ${number_label(found.selected)} unlisted cases passed",
+            ),
+            known_line,
+        ]
+    )
+
+tests:
+    use std.fs.{MemoryFs, create_dir_all, write_text}
+    use std.process.{ScriptedProcess, ProcessOutput}
+    use std.console.MemoryConsole
+    use std.time.{ManualClock, Timestamp}
+
+    it("conformance summary sums both tiers and TSV ignores only empty data rows"):
+        output := "........\ndriver conformance on node, dev pipeline: pass 90, known 1, fail 9, unsupported 0, total 100\n  unsupported:Link (1):\nCLI conformance on node: pass 4, known 0, fail 0, unsupported 0, total 4\r\n"
+        found := counts(output).expect("parse").expect("summary")
+        assert_equal(found.passed, 94.0)
+        assert_equal(found.selected, 103.0)
+        assert(counts("nothing").expect("parse").is_none())
+        assert_equal(tsv_rows("path\treason\na\tb\n\nc\td\n").expect("rows"), ["a\tb", "c\td"])
+
+    it("conformance uses recorded cargo tiers and does not judge their exit statuses"):
+        fs := MemoryFs::new()
+        process := ScriptedProcess::new()
+        process.reply(
+            "cargo",
+            .Ok(
+                ProcessOutput {
+                    status: 19,
+                    stdout: "driver conformance on node: pass 4, known 1, fail 0, unsupported 0, total 5\n",
+                },
+            ),
+        )
+        process.reply(
+            "cargo",
+            .Ok(
+                ProcessOutput {
+                    status: 0,
+                    stdout: "CLI conformance on node: pass 6, known 0, fail 0, unsupported 0, total 6\n",
+                },
+            ),
+        )
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        console := MemoryConsole::new()
+        $.with(FsRead=fs, FsWrite=fs, Process=process, Clock=clock, Console=console):
+            assert(create_dir_all!(Path("/repo")).is_ok())
+            assert(write_text!(Path("/repo/KNOWN_FAILURES.tsv"), "path\treason\n").is_ok())
+            skipped := run!(Path("/repo"), false, false).expect("skipped")
+            assert_equal(skipped[0].status, "n/a")
+            assert_equal(process.received().len(), 0)
+            results := run!(Path("/repo"), true, true).expect("results")
+            assert_equal(results[0].value, "100.0%")
+            assert_equal(results[0].status, "pass")
+            assert_equal(results[1].value, "0")
+        calls := process.received()
+        assert_equal(calls.len(), 2)
+        assert_equal(calls[0].args, ["test", "-q", "-p", "hd_driver", "--test", "conformance"])
+        assert_equal(
+            calls[1].args,
+            [
+                "test",
+                "-q",
+                "-p",
+                "hd_command",
+                "--test",
+                "cli_conformance",
+                "--features",
+                "wasmtime",
+            ],
+        )
+        assert_equal(calls[0].current_dir, .Some(Path("/repo")))
+        assert(calls[0].env != calls[1].env)
