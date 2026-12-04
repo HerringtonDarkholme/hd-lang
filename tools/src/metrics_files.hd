@@ -6,6 +6,7 @@ use std.iter.Iterator
 use std.path.Path
 use std.regex.Regex
 use std.text.StringBuilder
+use pkg.numbers.number_label
 
 pub struct Catalog:
     root: Path
@@ -16,6 +17,11 @@ pub struct Catalog:
     integer: Regex
     paragraph: Regex
     helper_cache: List[string]? = .None
+
+struct Parameter:
+    name: string
+    start: usize
+    end: usize
 
 impl Catalog:
     pub fn new(repository: Path) -> Result[Catalog, ToolError]:
@@ -76,44 +82,92 @@ impl Catalog:
         self.helper_cache = .Some(helpers)
         .Ok(helpers)
 
-    ## Check the default parameter literals; the guard uses no replacement values.
-    pub fn validate_params(&self, text: string, where: string) -> Result[void, ToolError]:
+    fn parameter(&self, line: string, where: string) -> Result[Parameter?, ToolError]:
+        let .Some(mark) = self.param.captures(line) else:
+            return .Ok(.None)
+        let .Some(whole) = mark.get(0) else:
+            return .Err(.Host("$where: parameter marker has no matched text"))
+        code := line.slice(0, whole.start)
+        let mut strings = self.quoted.find_all(code).peekable()
+        let count = 0
+        let start = 0
+        let end = 0
         # cost: a monotone merge of number and quoted-string matches, O(bytes).
         # Byte offsets preserve replacement positions around non-ASCII text.
-        for line in text.split("\n"):
-            let .Some(mark) = self.param.captures(line) else:
+        for number in self.integer.find_all(code):
+            while strings.peek().map(fn(found): found.end <= number.start).unwrap_or(false):
+                _ := strings.next()
+            if (
+                strings.peek()
+                    .map(fn(found): found.start <= number.start && number.start < found.end)
+                    .unwrap_or(false)
+            ):
                 continue
-            let .Some(whole) = mark.get(0) else:
-                return .Err(.Host("$where: parameter marker has no matched text"))
-            code := line.slice(0, whole.start)
-            let mut strings = self.quoted.find_all(code).peekable()
-            let count = 0
-            for number in self.integer.find_all(code):
-                while strings.peek().map(fn(found): found.end <= number.start).unwrap_or(false):
-                    _ := strings.next()
-                if (
-                    strings.peek()
-                        .map(fn(found): found.start <= number.start && number.start < found.end)
-                        .unwrap_or(false)
-                ):
+            if number.start > 0:
+                before := code[number.start - 1]
+                if word(before) || before == 46 || before == 36:
                     continue
-                if number.start > 0:
-                    before := code[number.start - 1]
-                    if word(before) || before == 46 || before == 36:
-                        continue
-                if number.end < code.len():
-                    after := code[number.end]
-                    if word(after) || after == 46:
-                        continue
-                count += 1
-            if count != 1:
-                name := group(mark, 1)
-                return .Err(
-                    .Host(
-                        "$where: a `# param: $name` line needs exactly one integer literal outside strings, found $count",
-                    ),
-                )
+            if number.end < code.len():
+                after := code[number.end]
+                if word(after) || after == 46:
+                    continue
+            count += 1
+            start = number.start
+            end = number.end
+        name := group(mark, 1)
+        if count != 1:
+            return .Err(
+                .Host(
+                    "$where: a `# param: $name` line needs exactly one integer literal outside strings, found $count",
+                ),
+            )
+        .Ok(.Some(Parameter { name, start, end }))
+
+    ## Check the default parameter literals without building replacement text.
+    pub fn validate_params(&self, text: string, where: string) -> Result[void, ToolError]:
+        for line in text.split("\n"):
+            _ := self.parameter(line, where)?
         .Ok(())
+
+    ## Substitute parameters found in this fixture and return their names.
+    ## Package-level callers check unused names across all its files.
+    pub fn with_params(
+        &self,
+        text: string,
+        params: &Map[string, f64],
+        where: string,
+    ) -> Result[(string, List[string]), ToolError]:
+        out := StringBuilder::new()
+        let mut used: List[string] = []
+        let offset = 0
+        let copied = 0
+        # cost: one forward scan of the fixture and one append per replacement;
+        # unchanged spans are copied once, not rebuilt after each parameter.
+        for line in text.split("\n"):
+            if (found := self.parameter(line, where)?).is_some():
+                parameter := found.expect("parameter")
+                if (value := params.get(parameter.name)).is_some():
+                    number := value.expect("provided value")
+                    if (
+                        !number.is_finite()
+                        || number < 0.0
+                        || number.floor() != number
+                        || number > 9007199254740991.0
+                    ):
+                        return .Err(
+                            .Host(
+                                "$where: param ${parameter.name} must be a non-negative integer, not ${number_label(number)}",
+                            ),
+                        )
+                    out.push(text.slice(copied, offset + parameter.start))
+                    out.push(number_label(number))
+                    copied = offset + parameter.end
+                    used.push(parameter.name)
+            offset += line.len() + 1
+        if used.is_empty():
+            return .Ok((text, used))
+        out.push(text.slice(copied, text.len()))
+        .Ok((out.build(), used))
 
 fn word(byte: u8) -> bool:
     (
@@ -189,4 +243,37 @@ tests:
         assert_equal(
             manifest("shop", ["Console"], ["FsRead", "FsWrite"]),
             "[package]\nname = \"shop\"\n\n[capabilities]\nConsole = true\n\n[dev-capabilities]\nFsRead = true\nFsWrite = true\n",
+        )
+
+    it("metrics catalog: parameter replacement preserves strings Unicode markers and defaults"):
+        catalog := Catalog::new(Path("repo")).expect("catalog")
+        text := "let text = \"雪123\" + 1_000 # param: rounds\nlet n = 7 # param: other\n"
+        let (changed, used) = catalog.with_params(text, &{ "rounds": 200100.0 }, "fixture")
+            .expect("replace")
+        assert_equal(
+            changed,
+            "let text = \"雪123\" + 200100 # param: rounds\nlet n = 7 # param: other\n",
+        )
+        assert_equal(used, ["rounds"])
+        assert_equal(catalog.with_params(text, &{}, "fixture").expect("defaults")._0, text)
+        assert_equal(
+            catalog.with_params("let n = 2 # param: rounds", &{ "rounds": 0.0 }, "fixture")
+                .expect("zero")
+                ._0,
+            "let n = 0 # param: rounds",
+        )
+
+    it(
+        "metrics catalog: parameter replacement rejects invalid supplied values only at declared markers",
+    ):
+        catalog := Catalog::new(Path("repo")).expect("catalog")
+        for value in [-1.0, 1.5, 9007199254740992.0, 0.0 / 0.0, 1.0 / 0.0]:
+            assert(
+                catalog.with_params("let n = 2 # param: rounds", &{ "rounds": value }, "fixture")
+                    .is_err(),
+            )
+        assert(catalog.with_params("let n = 2 + 3 # param: rounds", &{}, "fixture").is_err())
+        assert_equal(
+            catalog.with_params("unmarked", &{ "rounds": -1.0 }, "fixture").expect("unused")._1,
+            [],
         )

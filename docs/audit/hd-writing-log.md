@@ -208,3 +208,5 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-04 | Passed several file arguments to `hd fmt` | `error: `hd fmt` takes at most one FILE` | Yes | Run the package formatter, then revert its unrelated existing noncanonical file. | GPT-6 Codex |
 | 2026-12-04 | Inferred an environment list and result-valued match without contextual types | `.Some` needs an expected enum type; `.Ok` needs an expected enum type (two arms) | Yes | Annotate `List[(string, string?)]` and `Result[Target, ToolError]`. | GPT-6 Codex |
 | 2026-12-04 | Passed three file arguments to `hd fmt --check` | error: `hd fmt` takes at most one FILE | Yes | Invoke the formatter once per file. | GPT-6 Codex |
+| 2026-12-04 | Called `join` on `Map.keys()` | no method `join` on MapKeys[string, f64] | Yes | Collect the keys into a list before joining. | GPT-6 Codex |
+| 2026-12-04 | Called a logging helper in a test without binding Console | this needs `$ Console`, which the runner does not bind for this test case: bind it with $.with(Console=...) | Yes | Bind `MemoryConsole` for the test call. | GPT-6 Codex |

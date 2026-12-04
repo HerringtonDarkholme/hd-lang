@@ -61,7 +61,8 @@
   },
   "check-cost": {
     "pillar": 1,
-    "summary": "run time of a checked-arithmetic loop, checks on vs off, optimized pipeline"
+    "summary": "run time of a checked-arithmetic loop, checks on vs off, optimized pipeline",
+    "task": "metrics-check-cost"
   },
   "dev-speed": {
     "pillar": 1,

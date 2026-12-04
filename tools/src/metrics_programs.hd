@@ -32,14 +32,25 @@ pub fn load_programs!(root: Path) -> Result[Programs, ToolError] $ FsRead:
 pub fn program_files!(
     catalog: &mut Catalog,
     program: Program,
+    params: Map[string, f64] = {},
+    name: string = "program",
 ) -> Result[Map[string, string], ToolError] $ FsRead:
     let mut files: Map[string, string] = {
         "hd.toml": manifest(program.name, program.capabilities, program.dev_capabilities),
     }
+    let mut unused = params
     for (path, source) in program.files:
         text := catalog.fixture!(*source)?
-        catalog.validate_params(text, *source)?
-        files[*path] = text
+        if params.is_empty():
+            catalog.validate_params(text, *source)?
+            files[*path] = text
+        else:
+            let (changed, used) = catalog.with_params(text, &params, *source)?
+            files[*path] = changed
+            for key in used:
+                _ := unused.remove(key)
+    if !unused.is_empty():
+        return .Err(.Host("$name: no param ${[for (key, _value) in unused => *key].join(", ")}"))
     .Ok(files)
 
 pub fn micro_names() -> List[string]:
@@ -68,3 +79,36 @@ pub fn micro_package!(
         { "case": Value.Text(catalog.trim_end(changed)), "repeat": .Number(30.0) },
     )?
     .Ok({ "hd.toml": manifest("case"), "src/main.hd": source })
+
+tests:
+    use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
+
+    it("metrics program parameters apply across files and reject absent package parameters"):
+        fs := MemoryFs::new()
+        $.with(FsRead=fs, FsWrite=fs):
+            root := Path("/repo")
+            fixtures := root.join("bench/metrics/fixtures")
+            assert(create_dir_all!(fixtures).is_ok())
+            assert(write_text!(fixtures.join("first.hd"), "let n = 1 # param: rounds\n").is_ok())
+            assert(write_text!(fixtures.join("second.hd"), "let n = 2 # param: rounds\n").is_ok())
+            let mut catalog = Catalog::new(root).expect("catalog")
+            program := Program {
+                name: "cost",
+                files: { "src/main.hd": "first.hd", "src/lib.hd": "second.hd" },
+            }
+            files := program_files!(&mut catalog, program, { "rounds": 7.0 }, "demo")
+                .expect("files")
+            assert_equal(files["src/main.hd"], "let n = 7 # param: rounds\n")
+            assert_equal(files["src/lib.hd"], "let n = 7 # param: rounds\n")
+            assert_equal(files["hd.toml"], manifest("cost"))
+            assert_equal(
+                program_files!(&mut catalog, program, {}, "demo").expect("defaults")["src/lib.hd"],
+                "let n = 2 # param: rounds\n",
+            )
+            assert_equal(
+                program_files!(&mut catalog, program, { "absent": 7.0 }, "demo")
+                    .err()
+                    .expect("absent")
+                    .to_string(),
+                "demo: no param absent",
+            )
