@@ -585,7 +585,9 @@ impl Unit<'_, '_> {
                 while let Some(top) = stack.last_mut() {
                     crate::work::embed_step();
                     if top.best.0 >= EMBED_CAP || top.next == top.kids.len() {
-                        let Frame { d, best, .. } = stack.pop().unwrap_or_else(|| unreachable!());
+                        let Some(Frame { d, best, .. }) = stack.pop() else {
+                            break;
+                        };
                         on_stack.remove(&d);
                         depth.insert(d, best);
                         if let Some(parent) = stack.last_mut()
