@@ -557,7 +557,7 @@ impl Ck<'_, '_> {
                 } else {
                     format!("no method `{name}` on {}", self.show(t))
                 };
-                self.no_method(t, name, n, &msg);
+                self.no_method(t, name, (n, None), &msg);
                 return Ok(None);
             }
         };

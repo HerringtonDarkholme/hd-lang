@@ -4985,8 +4985,11 @@ impl Ck<'_, '_> {
                 }
                 _ => {
                     let msg = format!("no method `{name}` on {}", self.show(t));
-                    if self.no_method(t, name, n, &msg) && name == "new" && !bang {
-                        self.empty_map_fix(t, args, n, want);
+                    if self.no_method(t, name, (n, want), &msg) && !bang {
+                        if name == "new" {
+                            self.empty_map_fix(t, args, n, want);
+                        }
+                        self.call_form_fix(t, name, (args, n), want);
                     }
                     return Ok((Ref(NONE), Ty::POISON));
                 }
@@ -5036,7 +5039,7 @@ impl Ck<'_, '_> {
             [] => {}
         }
         let msg = format!("no method `{name}` on {}", self.show(t));
-        self.no_method(t, name, n, &msg);
+        self.no_method(t, name, (n, want), &msg);
         Ok((Ref(NONE), Ty::POISON))
     }
 
@@ -5217,7 +5220,13 @@ impl Ck<'_, '_> {
     /// (`names.method-lookup.private`), else `unknown-method` with `msg`
     /// (`names.method-lookup.unknown`).
     /// Returns true only for an unknown method with no hidden candidate.
-    pub(crate) fn no_method(&mut self, t: Ty, name: &str, n: NodeRef<'_>, msg: &str) -> bool {
+    pub(crate) fn no_method(
+        &mut self,
+        t: Ty,
+        name: &str,
+        (n, want): (NodeRef<'_>, Option<Ty>),
+        msg: &str,
+    ) -> bool {
         // A parameter bound by a trait that does not exist has the methods
         // of that trait, whatever they are; the bound is the one error.
         let bare = self.resolved(t);
@@ -5253,7 +5262,7 @@ impl Ck<'_, '_> {
                 self.err(Code::UnsatisfiedTraitBound, n, &unmet);
                 false
             } else if hidden.is_empty() {
-                let (hint, best) = self.method_hint(t, name);
+                let (hint, best) = self.method_hint(t, name, want);
                 self.err(Code::UnknownMethod, n, &format!("{msg}{hint}"));
                 if let Some(span) = self.member_span(n, name) {
                     self.diags.add_typo_fix(span, best.as_deref());
@@ -5325,7 +5334,14 @@ impl Ck<'_, '_> {
     /// The end of an `unknown-method` message and, for a misspelt name,
     /// the method it meant ([`hd_diag::suggest::best_match`]): one the
     /// receiver has and that applies to it.
-    fn method_hint(&mut self, t: Ty, name: &str) -> (String, Option<String>) {
+    fn method_hint(&mut self, t: Ty, name: &str, want: Option<Ty>) -> (String, Option<String>) {
+        if let Some((form, numeric)) = self.call_form(t, name, want) {
+            let verb = if numeric { "converts to" } else { "constructs" };
+            return (
+                format!("; hd {verb} `{form}` with a call: `{form}(..)`"),
+                None,
+            );
+        }
         let bare = self.resolved(self.infer.resolve(self.pool(), t));
         let data = self.pool().get(bare);
         if name == "new"
@@ -5350,6 +5366,87 @@ impl Ck<'_, '_> {
         })
         .map(str::to_owned);
         (hd_diag::suggest::did_you_mean(best.as_deref()), best)
+    }
+
+    /// The type a Rust-style `T::new(x)`, `T::from(x)` or `x.into()`
+    /// (with `T` expected) builds, when hd builds it with a call instead
+    /// (#2748): a numeric type, which a cast converts to
+    /// (`types.cast.syntax`), or a newtype, which its constructor makes
+    /// (`types.newtype.construct`). Its name as a call writes it, and
+    /// whether it is numeric.
+    fn call_form(&mut self, t: Ty, name: &str, want: Option<Ty>) -> Option<(String, bool)> {
+        let target = match name {
+            "new" | "from" => t,
+            "into" => self.literal_want(want)?,
+            _ => return None,
+        };
+        let pool = self.pool();
+        let target = self.resolved(self.infer.resolve(pool, target));
+        match pool.get(target) {
+            TyData::Prim(p) if p.is_integer() || p.is_float() => Some((p.name().to_owned(), true)),
+            TyData::Adt(AdtId::Declared(def), _) if self.newtype_base(target).is_some() => {
+                Some((self.cx.names.display_name(def).to_owned(), false))
+            }
+            _ => None,
+        }
+    }
+
+    /// The fix-it for [`Self::call_form`]'s hint, once `unknown-method`
+    /// reported it: `T::new(x)` loses its `::new`, and `x.into()` becomes
+    /// `T(x)`. Only a call with the one argument a cast or a constructor
+    /// takes (`types.cast.argument`), and no comment in what it replaces.
+    fn call_form_fix(
+        &mut self,
+        t: Ty,
+        name: &str,
+        (args, n): (&Args<'_>, NodeRef<'_>),
+        want: Option<Ty>,
+    ) {
+        let Some((form, _)) = self.call_form(t, name, want) else {
+            return;
+        };
+        let plain = args.spread.is_none()
+            && args.after_spread.is_empty()
+            && args.named.is_empty()
+            && args.trailing.is_none()
+            && self.method_targs.is_empty();
+        let (Some(callee), true) = (
+            n.children().next(),
+            plain && n.kind() == SyntaxKind::CallExpr,
+        ) else {
+            return;
+        };
+        let src = &self.cx.src;
+        let text = src.text;
+        let (span, to) = match (name, args.positional.len()) {
+            ("into", 0) => {
+                let Some(recv) = callee.children().next() else {
+                    return;
+                };
+                let r = src.span(recv);
+                (
+                    src.span(n),
+                    format!("{form}({})", &text[r.lo as usize..r.hi as usize]),
+                )
+            }
+            ("new" | "from", 1) => {
+                let Some(m) = self.member_span(n, name) else {
+                    return;
+                };
+                let lo = m.lo.saturating_sub(2);
+                if &text[lo as usize..m.lo as usize] != "::" {
+                    return;
+                }
+                (hd_base::Span { lo, ..m }, String::new())
+            }
+            _ => return,
+        };
+        if text[span.lo as usize..span.hi as usize].contains('#') {
+            return;
+        }
+        let title = format!("write `{form}(..)`");
+        self.diags
+            .add_fix(&title, hd_diag::FixSafety::Suggestion, &[(span, &to)]);
     }
 
     /// Whether `bare` has a method `candidate` here, tried and rolled back.
@@ -6498,7 +6595,9 @@ impl Ck<'_, '_> {
                     String::new()
                 };
                 let msg = format!("no method `{name}` on {}{advice}", self.show(rt));
-                self.no_method(rt, name, n, &msg);
+                if self.no_method(rt, name, (n, want), &msg) && !bang {
+                    self.call_form_fix(rt, name, (args, n), want);
+                }
                 Ok((Ref(NONE), Ty::POISON))
             }
         }

@@ -1,0 +1,14 @@
+# @dump: diagnostics fixed
+# `Type::new(x)`, `T::from(x)` and `x.into()` on a type hd constructs or
+# converts with a call point at that call (#2748); another unknown method
+# keeps its message.
+use std.path.Path
+
+fn main() -> void $ Console:
+    p := Path::new("x")
+    let n: i32 = 7
+    f := f32::from(n % 1000)
+    let g: f64 = n.into()
+    _ := n.unknown()
+    _ := p
+    println("${f} ${g}")
