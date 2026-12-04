@@ -10,46 +10,39 @@ use crate::ir::{
 };
 use hd_types::Ty;
 
-pub(super) fn counts(b: &Body, cx: &dyn OwnCx) -> Vec<(Tag, u32, Info)> {
-    let mut out = Vec::new();
-    for (i, &tag) in b.tags.iter().enumerate() {
-        if tag != Tag::Intrinsic {
-            continue;
-        }
-        let op = IntrinsicOp::from_u32(b.data[i][0]);
-        if !matches!(op, Some(IntrinsicOp::MapGet | IntrinsicOp::MapRemove)) {
-            continue;
-        }
-        let remove = op == Some(IntrinsicOp::MapRemove);
-        if cx.counted(b.ty[i]) {
+pub(super) fn counts(b: &Body, cx: &dyn OwnCx, i: usize, out: &mut Vec<(Tag, u32, Info)>) {
+    let op = (b.tags[i] == Tag::Intrinsic).then(|| IntrinsicOp::from_u32(b.data[i][0]));
+    if !matches!(op, Some(Some(IntrinsicOp::MapGet | IntrinsicOp::MapRemove))) {
+        return;
+    }
+    let remove = op == Some(Some(IntrinsicOp::MapRemove));
+    if cx.counted(b.ty[i]) {
+        out.push((
+            Tag::Retain,
+            u32_of(i),
+            Info::new(At::Operation, Part::Operand(0), 0),
+        ));
+        if remove {
             out.push((
-                Tag::Retain,
+                Tag::Release,
                 u32_of(i),
-                Info::new(At::Operation, Part::Operand(0), 0),
+                Info::new(At::Operation, Part::Operand(0), 2),
             ));
-            if remove {
-                out.push((
-                    Tag::Release,
-                    u32_of(i),
-                    Info::new(At::Operation, Part::Operand(0), 2),
-                ));
-            }
-        }
-        if remove && let Some(&key) = b.record(b.data[i][1]).get(1) {
-            // The builtin's key argument has K, not &K. A constant lookup
-            // key still ends the table's stored key, which can be dynamic.
-            let key = Ref(key);
-            let ty = b.value_ty(key.0).unwrap_or(Ty::POISON);
-            if cx.counted(ty) {
-                out.push((
-                    Tag::Release,
-                    u32_of(i),
-                    Info::new(At::Operation, Part::Operand(1), 2),
-                ));
-            }
         }
     }
-    out
+    if remove && let Some(&key) = b.record(b.data[i][1]).get(1) {
+        // The builtin's key argument has K, not &K. A constant lookup
+        // key still ends the table's stored key, which can be dynamic.
+        let key = Ref(key);
+        let ty = b.value_ty(key.0).unwrap_or(Ty::POISON);
+        if cx.counted(ty) {
+            out.push((
+                Tag::Release,
+                u32_of(i),
+                Info::new(At::Operation, Part::Operand(1), 2),
+            ));
+        }
+    }
 }
 
 #[cfg(test)]

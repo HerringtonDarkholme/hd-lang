@@ -116,10 +116,6 @@ struct EffectIndex<'a> {
     reads: HashMap<Ty, Vec<u32>>,
     unknown: Vec<u32>,
     frequent: Vec<(&'a Eff, Vec<u32>)>,
-    #[cfg(test)]
-    indexed: usize,
-    #[cfg(test)]
-    probes: std::cell::Cell<usize>,
 }
 
 impl<'a> EffectIndex<'a> {
@@ -130,10 +126,7 @@ impl<'a> EffectIndex<'a> {
         positions.sort_stable();
         for position in positions {
             let acc = &accesses[&position];
-            #[cfg(test)]
-            {
-                index.indexed += 1 + acc.callees.len();
-            }
+            super::flow::charge(1 + acc.callees.len());
             if acc.any
                 || acc
                     .callees
@@ -145,17 +138,11 @@ impl<'a> EffectIndex<'a> {
             }
             for &ty in &acc.w {
                 index.writes.entry(ty).or_default().push(position);
-                #[cfg(test)]
-                {
-                    index.indexed += 1;
-                }
+                super::flow::charge(1);
             }
             for &ty in &acc.r {
                 index.reads.entry(ty).or_default().push(position);
-                #[cfg(test)]
-                {
-                    index.indexed += 1;
-                }
+                super::flow::charge(1);
             }
             for &callee in &acc.callees {
                 let sites = calls.entry(callee).or_default();
@@ -176,17 +163,11 @@ impl<'a> EffectIndex<'a> {
             }
             for &ty in &effect.w {
                 index.writes.entry(ty).or_default().extend(&positions);
-                #[cfg(test)]
-                {
-                    index.indexed += positions.len();
-                }
+                super::flow::charge(positions.len());
             }
             for &ty in &effect.r {
                 index.reads.entry(ty).or_default().extend(&positions);
-                #[cfg(test)]
-                {
-                    index.indexed += positions.len();
-                }
+                super::flow::charge(positions.len());
             }
         }
         for positions in index.writes.values_mut().chain(index.reads.values_mut()) {
@@ -196,19 +177,13 @@ impl<'a> EffectIndex<'a> {
         index
     }
 
-    #[cfg_attr(
-        not(test),
-        allow(clippy::unused_self, reason = "counts position probes in tests")
-    )]
-    fn hits(&self, positions: &[u32], from: u32, to: u32, excluded: &[u32]) -> bool {
+    fn hits(positions: &[u32], from: u32, to: u32, excluded: &[u32]) -> bool {
         let start = positions.partition_point(|&position| {
-            #[cfg(test)]
-            self.probes.set(self.probes.get() + 1);
+            super::flow::charge(1);
             position < from
         });
         for &position in &positions[start..] {
-            #[cfg(test)]
-            self.probes.set(self.probes.get() + 1);
+            super::flow::charge(1);
             if position >= to {
                 return false;
             }
@@ -220,20 +195,19 @@ impl<'a> EffectIndex<'a> {
     }
 
     fn meets(&self, from: u32, to: u32, excluded: &[u32], ty: Ty, exclusive: bool) -> bool {
-        self.hits(&self.unknown, from, to, excluded)
+        Self::hits(&self.unknown, from, to, excluded)
             || self
                 .writes
                 .get(&ty)
-                .is_some_and(|p| self.hits(p, from, to, excluded))
+                .is_some_and(|p| Self::hits(p, from, to, excluded))
             || exclusive
                 && self
                     .reads
                     .get(&ty)
-                    .is_some_and(|p| self.hits(p, from, to, excluded))
+                    .is_some_and(|p| Self::hits(p, from, to, excluded))
             || self.frequent.iter().any(|(effect, positions)| {
-                #[cfg(test)]
-                self.probes.set(self.probes.get() + 1);
-                effect.meets(ty, exclusive) && self.hits(positions, from, to, excluded)
+                super::flow::charge(1);
+                effect.meets(ty, exclusive) && Self::hits(positions, from, to, excluded)
             })
     }
 }
@@ -1014,20 +988,21 @@ mod tests {
                 summary = combined;
             }
             let summaries = [(callee, summary)].into_iter().collect();
-            let index = EffectIndex::new(&accesses, &summaries);
+            let (index, indexed) =
+                super::super::flow::work::measure(|| EffectIndex::new(&accesses, &summaries));
             assert_eq!(index.frequent.len(), 1);
             assert!(index.writes.is_empty(), "do not expand a repeated summary");
-            for (i, ty) in (0..width).zip(types.cycle()) {
-                assert!(index.meets(i, i + 1, &[], ty, false));
-                assert!(!index.meets(i, i + 1, &[i], ty, true));
-            }
-            let probes = index.probes.get();
-            assert_eq!(index.indexed, 2 * width as usize);
+            let ((), probes) = super::super::flow::work::measure(|| {
+                for (i, ty) in (0..width).zip(types.cycle()) {
+                    assert!(index.meets(i, i + 1, &[], ty, false));
+                    assert!(!index.meets(i, i + 1, &[i], ty, true));
+                }
+            });
+            assert_eq!(indexed, 2 * width as usize);
             let per_query = width.ilog2() as usize + 5;
             assert!(probes <= 2 * width as usize * per_query);
             eprintln!(
-                "width {width}, effect depth {depth}: {} indexing visits, {probes} probes",
-                index.indexed
+                "width {width}, effect depth {depth}: {indexed} indexing visits, {probes} probes"
             );
         }
     }

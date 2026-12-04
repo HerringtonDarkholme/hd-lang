@@ -20,8 +20,6 @@ use crate::ir::{Body, NONE, ReadMode, Tag, place, u32_of};
 #[derive(Default)]
 pub(crate) struct EmptyVariants {
     edges: HashMap<(u32, u32), u32>,
-    #[cfg(test)]
-    visits: usize,
 }
 
 impl EmptyVariants {
@@ -35,10 +33,7 @@ impl EmptyVariants {
         let mut out = Self::default();
         let mut addressed = HashSet::default();
         for i in 0..b.len() {
-            #[cfg(test)]
-            {
-                out.visits += 1;
-            }
+            super::flow::charge(1);
             if matches!(b.tags[i], Tag::Ref | Tag::Store)
                 && let Some(v) = b.view(b.data[i][0]).value()
             {
@@ -50,10 +45,7 @@ impl EmptyVariants {
         let mut parts = Vec::new();
         let mut blocks: HashMap<u32, bool> = HashMap::default();
         for x in 0..b.len() {
-            #[cfg(test)]
-            {
-                out.visits += 1;
-            }
+            super::flow::charge(1);
             if b.tags[x] != Tag::SwitchTag {
                 continue;
             }
@@ -85,10 +77,7 @@ impl EmptyVariants {
             blocks.clear();
             let mut remaining = info.nonempty;
             for case in cases.as_chunks::<2>().0 {
-                #[cfg(test)]
-                {
-                    out.visits += 1;
-                }
+                super::flow::charge(1);
                 let (tag, block) = (case[0], case[1]);
                 let empty = if info.complete {
                     info.empty.get(tag as usize).copied().unwrap_or(false)
@@ -116,10 +105,7 @@ impl EmptyVariants {
                 .and_modify(|all| *all &= empty_default)
                 .or_insert(empty_default);
             for (&block, &empty) in &blocks {
-                #[cfg(test)]
-                {
-                    out.visits += 1;
-                }
+                super::flow::charge(1);
                 if empty && block != NONE {
                     out.edges.insert((u32_of(x), block), value);
                 }
@@ -430,10 +416,11 @@ mod tests {
                     switches.push((sw, default));
                     default = block(&mut b, &[sw]);
                 }
-                let edges = EmptyVariants::build(&b, &cx);
+                let (edges, visits) =
+                    super::super::flow::work::measure(|| EmptyVariants::build(&b, &cx));
                 assert_eq!(cx.queries.get(), 1);
                 assert_eq!(cx.fields.get(), width);
-                assert_eq!(edges.visits, 2 * b.len() + depth * (width + 1));
+                assert_eq!(visits, 2 * b.len() + depth * (width + 1));
                 for _ in 0..20 {
                     for &(sw, target) in &switches {
                         assert_eq!(edges.get(sw, target), Some(0));

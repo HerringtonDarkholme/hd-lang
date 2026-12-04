@@ -316,14 +316,12 @@ impl Census {
             counts: vec![(0, 0); b.len()],
         };
         for l in &b.cap_local {
-            #[cfg(test)]
-            super::effect_places::work(1);
+            super::flow::charge(1);
             out.captured[l.idx()] = true;
         }
         let mut ops = Vec::new();
         for i in 0..b.len() {
-            #[cfg(test)]
-            super::effect_places::work(1);
+            super::flow::charge(1);
             if b.tags[i] == Tag::Ref
                 && let Root::Local(l) = b.view(b.data[i][0]).root
             {
@@ -334,8 +332,7 @@ impl Census {
             }
             super::operands(b, i, &mut ops);
             for op in &ops {
-                #[cfg(test)]
-                super::effect_places::work(1);
+                super::flow::charge(1);
                 let entry = &mut out.counts[op.value as usize];
                 entry.0 += 1;
                 entry.1 = i;

@@ -1561,8 +1561,7 @@ impl<'a> AllocationOrigins<'a> {
         let mut refs = vec![NONE; b.len()];
         let (mut ops, mut headers) = (Vec::new(), Vec::new());
         for i in 0..b.len() {
-            #[cfg(test)]
-            effect_places::work(1);
+            flow::charge(1);
             let [a, w] = b.data[i];
             let p = b.view(a);
             let whole = p.local().filter(|_| p.whole()).unwrap_or(NONE);
@@ -1609,8 +1608,7 @@ impl<'a> AllocationOrigins<'a> {
     /// cycle included, is external. Memoized per value: O(N + P) a body.
     fn room(&mut self, places: &effect_places::Places, value: u32) -> memory_effects::Origin {
         use memory_effects::Origin;
-        #[cfg(test)]
-        effect_places::work(1);
+        flow::charge(1);
         let Some(i) = Ref(value).as_inst().map(|v| v.0 as usize) else {
             return Origin::External;
         };
@@ -1879,8 +1877,6 @@ impl EffectIndex {
         let places = effect_places::Places::new(body);
         let suspends = body.tags.iter().any(|&tag| {
             flow::charge(1);
-            #[cfg(test)]
-            effect_places::work(1);
             tag.is_await()
         });
         Self {
@@ -1993,8 +1989,7 @@ impl<'a> WriteEffects<'a> {
             if active.get(i) == Some(&false) || read_only_calls.get(i) == Some(&true) {
                 continue;
             }
-            #[cfg(test)]
-            effect_places::work(1);
+            flow::charge(1);
             let [a, _] = b.data[i];
             if b.tags[i] == Tag::Call {
                 if let Some(callee) = b.callee(i) {
@@ -2120,8 +2115,6 @@ impl<'a> WriteEffects<'a> {
     ) -> bool {
         range.any(|i| {
             flow::charge(1);
-            #[cfg(test)]
-            effect_places::work(1);
             write_at(self, i, may_write, None)
         })
     }
@@ -2626,9 +2619,8 @@ pub(crate) mod tests {
             }
             let root = b.close_block(block, None, Ty::VOID, n);
             let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
-            super::effect_places::take_work();
-            let effects = super::WriteEffects::new(&body).equation(&Raw);
-            let work = super::effect_places::take_work();
+            let (effects, work) =
+                super::flow::work::measure(|| super::WriteEffects::new(&body).equation(&Raw));
             let expected = match source {
                 0 => Writes::parameter(0),
                 2 => Writes::default(),
@@ -2676,15 +2668,16 @@ pub(crate) mod tests {
             }
             let root = b.close_block(block, None, Ty::VOID, n);
             let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
-            super::effect_places::take_work();
-            let effects = super::WriteEffects::new(&body);
-            for call in calls {
-                assert_eq!(
-                    super::promote::inline_args(&effects, call, 1, false, &|_| false),
-                    1
-                );
-            }
-            let work = super::effect_places::take_work();
+            let (effects, work) = super::flow::work::measure(|| {
+                let effects = super::WriteEffects::new(&body);
+                for call in calls {
+                    assert_eq!(
+                        super::promote::inline_args(&effects, call, 1, false, &|_| false),
+                        1
+                    );
+                }
+                effects
+            });
             assert!(
                 work <= 16 * (body.len() + body.local_ty.len()),
                 "{width}x{depth}: {work}"

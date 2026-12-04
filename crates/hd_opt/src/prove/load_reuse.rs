@@ -51,8 +51,8 @@
 //! root's keyed stores: O(n × log n) plus the places' lengths.
 
 use super::places::{Defs, Key};
-use super::{Cx, Lists, Sets, Topology, scans};
-use hd_tir::ir::{Body, NONE, Nest, Place, PlaceRoot, Proj, ReadMode, Tag, local_flags};
+use super::{Cx, Sets, Topology};
+use hd_tir::ir::{Body, NONE, Place, PlaceRoot, Proj, ReadMode, Tag, local_flags};
 use hd_tir::ir::{place, u32_of};
 use hd_types::Ty;
 
@@ -87,23 +87,10 @@ struct Group {
 /// # Errors
 /// The splice of the new reads failing, a malformed body.
 pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
-    let topo = Topology::new(b);
-    let nest = Nest::new(b, &topo);
-    let sets = Sets::new(b);
-    scans(2 * b.len());
-    let n = b.len();
-    let mut awaits = vec![false; b.sub_root.len()];
-    for i in 0..n {
-        if b.tags[i].is_await() {
-            awaits[topo.sub[i] as usize] = true;
-        }
-    }
-    let stored = |sub: u32, local: usize| {
-        b.storage
-            .binary_search_by(|&(s, x, _)| (s.idx(), x.idx()).cmp(&(sub as usize, local)))
-            .is_ok()
-    };
-    let defs = Defs::new(b, &topo, &nest, &sets, &stored);
+    let f = super::BodyFacts::new(b);
+    let (topo, sets, n) = (&f.topo, &f.sets, b.len());
+    let stored = |sub, local| super::stored(b, sub, local);
+    let defs = Defs::new(b, topo, &f.nest, sets, &stored);
     // A collection change's operand reads its place from its root right
     // after the place's `IsUnique` (invariant 23): it restarts at no read.
     let mut operand = vec![false; n];
@@ -123,14 +110,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
         let x = u32_of(i);
         let sub = topo.sub[i];
         let cell = |local: usize| stored(sub, local);
-        let lists = Lists {
-            b,
-            topo: &topo,
-            nest: &nest,
-            cx,
-            cell: &cell,
-            sets: &sets,
-        };
+        let lists = f.lists(b, cx, &cell);
         // A store that drops nothing: of an uncounted value, or into a
         // `Ptr` place (`module.rt.ptr.write.over`).
         let plain_store = b.tags[i] == Tag::Store
@@ -150,14 +130,14 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
             keyed.entry((root, field)).or_default().push(x);
             keyed_root.entry(root).or_default().push(x);
         }
-        if awaits[sub as usize] {
+        if f.awaits[sub as usize] {
             continue;
         }
         if !operand[i]
             && let Some((part, place, ty)) = candidate(b, cx, i)
             && let Some(key) = key(&defs, &place, x)
             && let Some(class) = class_of(b, cx, &defs, key)
-            && fixed(b, &sets, &cell, defs.local(key) as usize)
+            && fixed(b, sets, &cell, defs.local(key) as usize)
         {
             loads.push((x, part, key, class, ty));
         }
@@ -173,7 +153,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
         while let Some(&g) = stack.last() {
             let (l, (blk, pos)) = (groups[g].leader, groups[g].at);
             if topo.sub[l as usize] == sub
-                && nest
+                && f.nest
                     .child_above(blk, x)
                     .is_some_and(|c| topo.pos[c as usize] >= pos)
             {
@@ -183,7 +163,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
         }
         if let Some(&g) = stack.last() {
             let l = groups[g].leader;
-            let hi = range_end(&topo, l, x);
+            let hi = range_end(topo, l, x);
             let count = |v: &[u32]| v[hi as usize + 1] - v[l as usize];
             let within = |v: Option<&Vec<u32>>| {
                 v.map_or(0, |v| {
@@ -223,7 +203,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
         let at = if class == Class::Frozen
             && !sets.emptied(b, root, 0, x.saturating_sub(1), || defs.proj(key))
         {
-            anchor(b, &topo, x)
+            anchor(b, topo, x)
         } else {
             (topo.blk[x as usize], topo.pos[x as usize])
         };
@@ -266,12 +246,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
         // value (invariant 23).
         let mut local = NONE;
         if g.members.iter().any(|m| m.1 == Part::Whole) {
-            local = u32_of(b.local_ty.len());
-            b.local_ty.push(g.ty);
-            b.local_name.push(cx.load_name());
-            b.local_syn.push(b.local_syn[root as usize]);
-            b.local_flags
-                .push(local_flags::ASSIGNED | local_flags::READ);
+            local = super::new_local(b, g.ty, cx.load_name(), root);
             new.push((Tag::Store, [local | place::BARE_LOCAL, read], Ty::VOID));
         }
         for (tag, data, ty) in new {
@@ -297,7 +272,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
             }
         }
     }
-    hd_tir::own::insert_batch(b, &topo, &inserts).map(|_| ())
+    hd_tir::own::insert_batch(b, topo, &inserts).map(|_| ())
 }
 
 /// Where a frozen group led by load `x` reads: before the outermost
