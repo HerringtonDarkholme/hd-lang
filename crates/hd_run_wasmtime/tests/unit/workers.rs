@@ -18,4 +18,23 @@ mod tests {
         assert_eq!(waits.try_recv(), Ok(vec![4]));
         assert_eq!(take(&mut port), None, "a closed channel has no frame");
     }
+
+    /// A cancelled wait for a thread's end wakes its waiter and blocks
+    /// until the waiter has left the wait: one notify, no spin.
+    #[test]
+    fn a_cancelled_watch_notifies_its_waiter_once() {
+        use hd_run_wasmtime::EngineConfig;
+        use hd_run_wasmtime::internals::wasmtime_config;
+        use std::sync::atomic::Ordering::SeqCst;
+        let engine = wasmtime::Engine::new(&wasmtime_config(EngineConfig::default())).unwrap();
+        let heap =
+            wasmtime::SharedMemory::new(&engine, wasmtime::MemoryType::shared(1, 1)).unwrap();
+        let call = watch(heap, 0, 0).unwrap();
+        // The waiter is asleep in its wait well before this.
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let before = WATCH_NOTIFIES.load(SeqCst);
+        drop(call);
+        let notifies = WATCH_NOTIFIES.load(SeqCst) - before;
+        assert_eq!(notifies, 1);
+    }
 }

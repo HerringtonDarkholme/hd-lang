@@ -255,46 +255,51 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: wasmtime::SharedMemory, block: i
     started.is_ok() && rx.recv() == Ok(true)
 }
 
+/// The notifies that cancelled watches sent.
+#[cfg(feature = "testing")]
+pub static WATCH_NOTIFIES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// A task's wait for a thread of the program to end
 /// (`module.rt.thread.running`): a pending call that one waiter thread
 /// completes once the word at `address` of `heap` no longer holds `seen`,
-/// or a notify there wakes it. The call's abort wakes the waiter until it
-/// has left the wait, so it never sleeps on a word whose block, which the
-/// task owns until the abort returns, was freed. An error when no thread
-/// starts. Cost: one OS thread per pending wait, asleep in the wait.
-pub(crate) fn watch(
-    heap: wasmtime::SharedMemory,
-    address: u64,
-    seen: u32,
-) -> std::io::Result<Suspension> {
+/// or a notify there wakes it. The call's abort wakes the waiter and
+/// blocks until it has left the wait, so it never sleeps on a word whose
+/// block, which the task owns until the abort returns, was freed. An
+/// error when no thread starts. Cost: one OS thread per pending wait,
+/// asleep in the wait; an abort sends one notify, and one more each
+/// millisecond only while the waiter has yet to enter the wait.
+pub fn watch(heap: wasmtime::SharedMemory, address: u64, seen: u32) -> std::io::Result<Suspension> {
     use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-    let (stop, left) = (
-        Arc::new(AtomicBool::new(false)),
-        Arc::new(AtomicBool::new(false)),
-    );
+    use std::sync::mpsc::{RecvTimeoutError, channel};
+    let stop = Arc::new(AtomicBool::new(false));
+    // The waiter holds `inside` until it has left the wait; dropping it
+    // ends `left`.
+    let (inside, left) = channel::<()>();
     let (call, done) = crate::native::pending::<()>({
-        let (heap, stop, left) = (heap.clone(), Arc::clone(&stop), Arc::clone(&left));
+        let (heap, stop) = (heap.clone(), Arc::clone(&stop));
         move || {
             stop.store(true, SeqCst);
-            while !left.load(SeqCst) {
+            // A waiter that read `stop` before the store can enter the wait
+            // after a notify, so the notify repeats until it has left.
+            loop {
+                #[cfg(feature = "testing")]
+                WATCH_NOTIFIES.fetch_add(1, SeqCst);
                 let _ = heap.atomic_notify(address, u32::MAX);
-                std::thread::yield_now();
+                let wait = left.recv_timeout(std::time::Duration::from_millis(1));
+                if !matches!(wait, Err(RecvTimeoutError::Timeout)) {
+                    break;
+                }
             }
         }
     });
     let waiter = std::thread::Builder::new().name("hd-watch".into());
     // cost: one OS thread per pending wait for a thread's end
-    let waiting = Arc::clone(&left);
-    if let Err(error) = waiter.spawn(move || {
+    waiter.spawn(move || {
         if !stop.load(SeqCst) {
             let _ = heap.atomic_wait32(address, seen, None);
         }
         done.complete(Ok(()));
-        waiting.store(true, SeqCst);
-    }) {
-        // No waiter: the call's abort, as it drops, has none to wake.
-        left.store(true, SeqCst);
-        return Err(error);
-    }
+        drop(inside);
+    })?;
     Ok(Suspension::new(call, |(), _| Ok(Vec::new())))
 }
