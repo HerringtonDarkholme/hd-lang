@@ -75,12 +75,9 @@ fn header_answers_follow_the_unit_closure_on_any_executor() {
     }
 }
 
-/// One analysis over a shared store: the file's lines and the counters.
-fn analyze_in(
-    store: &MemoryStore,
-    files: &[(&str, &str)],
-    file: &str,
-) -> (Vec<String>, usize, usize) {
+/// One analysis over a shared store: the file's lines and how many
+/// units' header findings it computed instead of reading their rows.
+fn analyze_in(store: &MemoryStore, files: &[(&str, &str)], file: &str) -> (Vec<String>, usize) {
     let mut src = MemorySources::default();
     for (path, text) in files {
         src.insert(path, text);
@@ -94,7 +91,8 @@ fn analyze_in(
         .filter(|l| l.contains(&format!(" {file}:")))
         .map(str::to_owned)
         .collect();
-    (lines, out.counters.hit("graph"), out.counters.miss("graph"))
+    let computed = out.counters.parts_computed.get("HeaderCheck");
+    (lines, computed.copied().unwrap_or(0))
 }
 
 #[test]
@@ -106,13 +104,12 @@ fn a_dependency_impl_head_edit_invalidates_the_cached_header_findings() {
         ("with/main.hd", WITH),
         ("without/main.hd", WITHOUT),
     ];
-    let (cold, hits, _) = analyze_in(&store, &files, "with/main.hd");
+    let (cold, computed) = analyze_in(&store, &files, "with/main.hd");
     assert!(cold.is_empty(), "{cold:#?}");
-    assert_eq!(hits, 0);
-    let (warm, hits, misses) = analyze_in(&store, &files, "with/main.hd");
+    assert!(computed >= 4, "every unit's findings computed: {computed}");
+    let (warm, computed) = analyze_in(&store, &files, "with/main.hd");
     assert_eq!(warm, cold);
-    assert_eq!(misses, 0, "a warm run misses nothing");
-    assert!(hits >= 4, "every unit's findings hit: {hits}");
+    assert_eq!(computed, 0, "every unit's findings hit");
     // `prod` no longer owns `Pick[Product] for Receiver`: its impl head
     // changes, and so does the answer for `with`.
     let edited = PROD.replace(
@@ -129,8 +126,8 @@ fn a_dependency_impl_head_edit_invalidates_the_cached_header_findings() {
         ("with/main.hd", WITH),
         ("without/main.hd", WITHOUT),
     ];
-    let (after, _, _) = analyze_in(&store, &files, "with/main.hd");
-    let (fresh, _, _) = analyze_in(&MemoryStore::default(), &files, "with/main.hd");
+    let (after, _) = analyze_in(&store, &files, "with/main.hd");
+    let (fresh, _) = analyze_in(&MemoryStore::default(), &files, "with/main.hd");
     assert_eq!(after, fresh, "warm and fresh agree");
     assert_eq!(after.len(), 1, "{after:#?}");
     assert!(after[0].contains("unsatisfied-trait-bound"), "{after:#?}");
@@ -140,23 +137,21 @@ fn a_dependency_impl_head_edit_invalidates_the_cached_header_findings() {
 fn a_comment_edit_keeps_the_cached_findings_and_moves_their_positions() {
     let store = MemoryStore::default();
     let files = [("lib/defs.hd", LIB), ("without/main.hd", WITHOUT)];
-    let (cold, _, _) = analyze_in(&store, &files, "without/main.hd");
+    let (cold, _) = analyze_in(&store, &files, "without/main.hd");
     assert_eq!(cold.len(), 1, "{cold:#?}");
-    let (warm, hits, misses) = analyze_in(&store, &files, "without/main.hd");
+    let (warm, computed) = analyze_in(&store, &files, "without/main.hd");
     assert_eq!(warm, cold);
-    assert_eq!(misses, 0);
-    assert!(hits >= 2, "{hits}");
+    assert_eq!(computed, 0);
     let commented = format!("# note\n{WITHOUT}");
     let files = [
         ("lib/defs.hd", LIB),
         ("without/main.hd", commented.as_str()),
     ];
-    let (after, hits, misses) = analyze_in(&store, &files, "without/main.hd");
-    let (fresh, _, _) = analyze_in(&MemoryStore::default(), &files, "without/main.hd");
+    let (after, computed) = analyze_in(&store, &files, "without/main.hd");
+    let (fresh, _) = analyze_in(&MemoryStore::default(), &files, "without/main.hd");
     assert_eq!(after, fresh, "the position follows the edit");
     assert_ne!(after, cold, "the finding moved down a line");
-    assert_eq!(misses, 0, "the interface key ignores comments");
-    assert!(hits >= 2, "{hits}");
+    assert_eq!(computed, 0, "the interface key ignores comments");
 }
 
 /// A module that does not parse is checked with its broken items left
@@ -168,7 +163,7 @@ fn a_comment_edit_keeps_the_cached_findings_and_moves_their_positions() {
 fn a_parse_error_hides_only_its_own_items_cached_header_findings() {
     let store = MemoryStore::default();
     let files = [("lib/defs.hd", LIB), ("without/main.hd", WITHOUT)];
-    let (cold, _, _) = analyze_in(&store, &files, "without/main.hd");
+    let (cold, _) = analyze_in(&store, &files, "without/main.hd");
     assert_eq!(cold.len(), 1, "{cold:#?}");
     for (broken, codes) in [
         (
@@ -181,8 +176,8 @@ fn a_parse_error_hides_only_its_own_items_cached_header_findings() {
         ),
     ] {
         let files = [("lib/defs.hd", LIB), ("without/main.hd", broken.as_str())];
-        let (warm, _, _) = analyze_in(&store, &files, "without/main.hd");
-        let (fresh, _, _) = analyze_in(&MemoryStore::default(), &files, "without/main.hd");
+        let (warm, _) = analyze_in(&store, &files, "without/main.hd");
+        let (fresh, _) = analyze_in(&MemoryStore::default(), &files, "without/main.hd");
         assert_eq!(warm, fresh, "{broken:?}");
         assert_eq!(warm.len(), codes.len(), "{warm:#?}");
         for (d, code) in warm.iter().zip(codes) {
