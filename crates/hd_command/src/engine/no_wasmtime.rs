@@ -53,6 +53,7 @@ impl Session {
         _prepared: &Prepared,
         _env: &TestEnv<'_>,
         _cases: &[HostCase],
+        _next: &dyn Fn() -> Option<usize>,
         _limits: ProgramLimits,
         _done: &mut dyn FnMut(CaseRun),
     ) -> Result<(), String> {

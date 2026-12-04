@@ -10,6 +10,7 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::Instant;
 
@@ -1808,19 +1809,26 @@ fn run(
                 program: &prog.program,
                 programs: programs.filter(|_| prog.cwd.is_some()),
             };
+            // The workers share the cases as one queue, an atomic index
+            // in source order (no case has a known duration to sort by),
+            // so a worker that drew a slow case does not keep cases
+            // others could run (#2633). Results are released in case
+            // order whichever worker ends first.
             let workers = options.jobs.min(running.len()).max(1);
             let (tx, rx) = mpsc::channel::<Result<(usize, CaseRun), String>>();
-            let mut native_chunks: Vec<Vec<HostCase>> = (0..workers).map(|_| Vec::new()).collect();
-            for (index, case) in make_cases(p).into_iter().enumerate() {
-                native_chunks[index % workers].push(case);
-            }
+            let host_cases = make_cases(p);
+            let queue = AtomicUsize::new(0);
+            let next = || {
+                let k = queue.fetch_add(1, Ordering::Relaxed);
+                (k < host_cases.len()).then_some(k)
+            };
+            let index_of: hd_base::HashMap<u32, usize> =
+                running.iter().map(|&(i, (test, _))| (test, i)).collect();
             std::thread::scope(|s| {
-                for (w, host_cases) in native_chunks.into_iter().enumerate() {
+                for _ in 0..workers {
                     let tx = tx.clone();
-                    let chunk: Vec<(usize, (u32, u32))> =
-                        running.iter().skip(w).step_by(workers).copied().collect();
-                    let test_env = &test_env;
-                    let session = &session;
+                    let (test_env, session, host_cases, next, index_of) =
+                        (&test_env, &session, &host_cases, &next, &index_of);
                     let mut builder = std::thread::Builder::new();
                     if let Some(size) = options
                         .engine
@@ -1832,12 +1840,12 @@ fn run(
                         let r = session.run(
                             prepared,
                             test_env,
-                            &host_cases,
+                            host_cases,
+                            next,
                             options.limits,
                             &mut |c: CaseRun| {
-                                if let Some((i, _)) = chunk.iter().find(|(_, (t, _))| *t == c.test)
-                                {
-                                    let _ = tx.send(Ok((*i, c)));
+                                if let Some(&i) = index_of.get(&c.test) {
+                                    let _ = tx.send(Ok((i, c)));
                                 }
                             },
                         );

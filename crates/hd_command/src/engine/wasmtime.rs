@@ -160,6 +160,7 @@ impl Session {
         prepared: &Prepared,
         env: &TestEnv<'_>,
         cases: &[HostCase],
+        next: &dyn Fn() -> Option<usize>,
         limits: ProgramLimits,
         done: &mut dyn FnMut(CaseRun),
     ) -> Result<(), String> {
@@ -179,7 +180,8 @@ impl Session {
         // One property engine instance for this worker's cases, made at its
         // first property case.
         let mut property = None;
-        for case in cases {
+        while let Some(k) = next() {
+            let case = &cases[k];
             if case.seed.is_some() && property.is_none() {
                 let prepared = self
                     .property

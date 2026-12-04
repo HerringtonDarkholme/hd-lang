@@ -107,11 +107,14 @@ impl TestSession {
         }
     }
 
+    /// Runs `cases[k]` for each `k` that `next` hands out, until it hands
+    /// out none: workers that share one `next` share the cases as a queue.
     pub(crate) fn run(
         &self,
         prepared: &PreparedCases<'_>,
         env: &TestEnv<'_>,
         cases: &[HostCase],
+        next: &dyn Fn() -> Option<usize>,
         limits: ProgramLimits,
         done: &mut dyn FnMut(CaseRun),
     ) -> Result<(), String> {
@@ -131,10 +134,15 @@ impl TestSession {
                     wall_ms: limits.wall_ms,
                     engine: engine.as_deref(),
                 };
-                crate::node::run_cases(wasm, &env, cases, done)
+                // One Node process per case: `hd test` runs Node cases
+                // through `node::run_batch`, so only a direct caller pays it.
+                while let Some(k) = next() {
+                    crate::node::run_cases(wasm, &env, std::slice::from_ref(&cases[k]), done)?;
+                }
+                Ok(())
             }
             (Self::Wasmtime(session), PreparedCases::Wasmtime(prepared)) => {
-                session.run(prepared, env, cases, limits, done)
+                session.run(prepared, env, cases, next, limits, done)
             }
             _ => Err("internal: prepared tests belong to another engine".into()),
         }
