@@ -60,7 +60,7 @@ describe("website build", () => {
     const types = await readFile(join(outDir, "spec/04-type-system.html"), "utf8");
     assert.match(types, /<span class="hl-keyword">fn<\/span>/);
     assert.match(types, /href="\/hd-lang\/spec\/09-traits\.html#[a-z0-9-]+"/);
-    assert.match(types, /href="\/hd-lang\/assets\/style\.css"/);
+    assert.match(types, /href="\/hd-lang\/assets\/style\.css\?v=[0-9a-f]{10}"/);
     assert.match(types, /href="https:\/\/github\.com\/HerringtonDarkholme\/hd-lang"/);
     assert.match(types, /id="writable-places"/);
 
