@@ -1418,7 +1418,7 @@ impl Ck<'_, '_> {
         }
     }
 
-    fn left_binary(kind: SyntaxKind) -> bool {
+    pub(crate) fn left_binary(kind: SyntaxKind) -> bool {
         matches!(
             kind,
             SyntaxKind::AdditiveExpr

@@ -1387,6 +1387,59 @@ impl Ck<'_, '_> {
         self.call_args(n, callee, &args, want)
     }
 
+    /// `f[T](args)`, where `f` names a generic function and no value:
+    /// type arguments written without `::` (#2749), which parse as an
+    /// index of the function. One `cannot-infer-type` that says where they
+    /// go, with the fix-it inserting `::`, in place of the unsolved
+    /// argument, the missing `Index` and the type read as a value. The
+    /// arguments are still checked. Cost: one scope probe per indexed call.
+    fn bracket_type_args(
+        &mut self,
+        callee: NodeRef<'_>,
+        args: &Args<'_>,
+    ) -> StageResult<Option<(Ref, Ty)>> {
+        let [base, _] = callee.parts();
+        if base.kind() != SyntaxKind::NameExpr {
+            return Ok(None);
+        }
+        let s = self.sym_of(base);
+        if self.find_local(s).is_some() || self.cx.init.borrow().globals.contains_key(&s) {
+            return Ok(None);
+        }
+        let name = self.cx.names.text(s).to_owned();
+        let generic = match self.scope_name(&name) {
+            Some(Named::Item(d)) => matches!(
+                self.cx.lookup.item(d).map(|i| &i.data),
+                Some(ItemData::Fn(sig, _)) if !sig.generics.is_empty()
+            ),
+            _ => false,
+        };
+        if !generic {
+            return Ok(None);
+        }
+        let named = args.named.iter().map(|(_, e)| e);
+        for e in args
+            .positional
+            .iter()
+            .chain(&args.after_spread)
+            .chain(named)
+        {
+            self.expr(*e, None)?;
+        }
+        let msg = format!(
+            "`{name}[..]` indexes the generic function `{name}`; its type arguments go after `::`, as in `{name}::[..](..)`"
+        );
+        self.err(Code::CannotInferType, callee, &msg);
+        let at = self.cx.src.span(base);
+        let at = hd_base::Span { lo: at.hi, ..at };
+        self.diags.add_fix(
+            "insert `::` before the type arguments",
+            hd_diag::FixSafety::Exact,
+            &[(at, "::")],
+        );
+        Ok(Some(self.poison_value(callee)))
+    }
+
     /// `f(a): block` and `f: block` (`fn.trailing.form`,
     /// `fn.trailing.empty-parentheses`): the call with one more final
     /// argument, the block, which `check_args` checks as a zero-argument
@@ -1428,6 +1481,11 @@ impl Ck<'_, '_> {
         } else {
             callee
         };
+        if callee.kind() == SyntaxKind::IndexExpr
+            && let Some(v) = self.bracket_type_args(callee, args)?
+        {
+            return Ok(v);
+        }
         match callee.kind() {
             SyntaxKind::VariantExpr => self.variant_value(callee, args, want, Some(n)),
             SyntaxKind::NameExpr => {

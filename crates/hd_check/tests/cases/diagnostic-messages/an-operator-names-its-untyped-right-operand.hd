@@ -1,0 +1,28 @@
+# @dump: diagnostics
+# An operator gives its right operand no expected type, so two candidate
+# implementations leave a generic operand unsolved; the diagnostic names
+# that operand (#2749).
+use std.ops.Mul
+
+struct Scale[T]:
+    by: List[T]
+
+impl[T] Scale[T]:
+    fn empty() -> Scale[T]:
+        Scale { by: [] }
+
+struct Gain:
+    by: i64
+
+impl Mul[Scale[i64]] for Gain:
+    type Out = i64
+    fn mul(self, rhs: Scale[i64]) -> i64:
+        self.by
+
+impl Mul[Scale[f64]] for Gain:
+    type Out = i64
+    fn mul(self, rhs: Scale[f64]) -> i64:
+        self.by
+
+fn apply(gain: Gain) -> void:
+    _ := gain * Scale::empty()

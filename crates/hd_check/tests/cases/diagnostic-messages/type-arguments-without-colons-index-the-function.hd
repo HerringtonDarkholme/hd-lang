@@ -1,0 +1,8 @@
+# @dump: diagnostics fixed
+# `name[T](args)` on a generic function indexes it; the diagnostic says
+# type arguments go after `::`, and the fix-it inserts it (#2749).
+fn steps[T](n: i32) -> i32:
+    n
+
+fn main() -> void $ Console:
+    println(steps[i64](3))

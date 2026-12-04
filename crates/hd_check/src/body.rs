@@ -6060,7 +6060,26 @@ impl Ck<'_, '_> {
                                 | (Tag::NewMap, SyntaxKind::MapExpr)
                         ) && self.b.body().record(self.b.body().data[i][1]).is_empty();
                     if !reported || empty_collection {
-                        self.err(Code::CannotInferType, node, "annotate this value's type");
+                        // An operator's right operand gets no expected type
+                        // (`expr.op.left-dispatch.right-type.tie`): name it,
+                        // since that is why nothing solved it (#2749).
+                        let tree = &self.cx.src.parse.tree;
+                        let op = tree.parent(at).map(|p| tree.node(p));
+                        let msg = match op {
+                            Some(op)
+                                if Self::left_binary(op.kind())
+                                    && op.children().last().map(hd_syntax::NodeRef::index)
+                                        == Some(at) =>
+                            {
+                                let s = self.cx.src.span(node);
+                                let text = &self.cx.src.text[s.lo as usize..s.hi as usize];
+                                format!(
+                                    "annotate this value's type: `{text}` is an operator's right operand, which gets no expected type from it"
+                                )
+                            }
+                            _ => "annotate this value's type".to_owned(),
+                        };
+                        self.err(Code::CannotInferType, node, &msg);
                         reported = true;
                     }
                 }
