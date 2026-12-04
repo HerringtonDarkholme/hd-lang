@@ -806,6 +806,8 @@ pub fn round_trip_records() {
     check(&Helper::Opaque);
     check(&Helper::Panic(s(11)));
     check(&Helper::PanicStr);
+    check(&Helper::LoanShare);
+    check(&Helper::LoanUnshare);
     check(&Helper::PanicWith);
     check(&Helper::ToBuf);
     check(&Helper::Alloc);
@@ -1050,6 +1052,9 @@ pub fn round_trip_records() {
     check(&Global::NodeCap);
     check(&Global::NodeLen);
     check(&Global::NodeFree);
+    check(&Global::SpillTab);
+    check(&Global::SpillCap);
+    check(&Global::SpillLen);
     check(&Global::Waker);
     check(&Global::WakeBit);
     check(&Global::AllPolls);

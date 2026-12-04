@@ -12,8 +12,8 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
+  (import "fixture" "rt:loan_unshare" (func $rt:loan_unshare (param i32)))
+  (import "fixture" "rt:loan_share" (func $rt:loan_share (param i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
@@ -336,7 +336,7 @@
         i32.eq
         if
           local.get $t1
-          call $loan_unshare
+          call $rt:loan_unshare
         else
           local.get $t1
           local.get $message.1
@@ -361,7 +361,7 @@
       i32.eq
       if
         local.get $t1
-        call $loan_share
+        call $rt:loan_share
       else
         local.get $t1
         local.get $self
@@ -462,7 +462,7 @@
         i32.eq
         if
           local.get $t1
-          call $loan_unshare
+          call $rt:loan_unshare
         else
           local.get $t1
           local.get $self
@@ -519,7 +519,7 @@
         i32.eq
         if
           local.get $t1
-          call $loan_unshare
+          call $rt:loan_unshare
         else
           local.get $t1
           local.get $message.1
@@ -544,7 +544,7 @@
       i32.eq
       if
         local.get $t1
-        call $loan_share
+        call $rt:loan_share
       else
         local.get $t1
         local.get $self
@@ -641,7 +641,7 @@
         i32.eq
         if
           local.get $t1
-          call $loan_unshare
+          call $rt:loan_unshare
         else
           local.get $t1
           local.get $self

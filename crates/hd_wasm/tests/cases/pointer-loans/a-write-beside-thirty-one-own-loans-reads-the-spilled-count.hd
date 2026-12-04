@@ -4,7 +4,7 @@
 # high word, shared ones in its low word. The write through `t` compares
 # the exclusive flag with a nonzero exclusive count, then the shared
 # count with the object's: the inline count, or at a full one
-# std.rt.loan's `loan_shared`, 31 and the spill entry (#2549).
+# `rt:loan_shared`, 31 and the spill entry (#2549).
 # With 30 slots or fewer the check is the plain compare.
 struct Team:
     names: List[string]

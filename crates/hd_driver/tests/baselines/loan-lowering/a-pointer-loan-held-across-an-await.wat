@@ -19,8 +19,8 @@
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
+  (import "fixture" "rt:loan_unshare" (func $rt:loan_unshare (param i32)))
+  (import "fixture" "rt:loan_share" (func $rt:loan_share (param i32)))
   (import "fixture" "impl Duration.milliseconds" (func $"impl Duration.milliseconds" (param i64) (result i64)))
   (import "fixture" "sleep" (func $sleep (param i32 i64 i32 i32) (result i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
@@ -810,7 +810,7 @@
               if
                 local.get $t1
                 i32.load $heap offset=16
-                call $loan_unshare
+                call $rt:loan_unshare
               else
                 local.get $t1
                 i32.load $heap offset=16
@@ -845,7 +845,7 @@
             if
               local.get $t1
               i32.load $heap offset=16
-              call $loan_share
+              call $rt:loan_share
             else
               local.get $t1
               i32.load $heap offset=16
@@ -1021,7 +1021,7 @@
               if
                 local.get $t1
                 i32.load $heap offset=16
-                call $loan_unshare
+                call $rt:loan_unshare
               else
                 local.get $t1
                 i32.load $heap offset=16
@@ -1079,7 +1079,7 @@
             if
               local.get $t1
               i32.load $heap offset=16
-              call $loan_unshare
+              call $rt:loan_unshare
             else
               local.get $t1
               i32.load $heap offset=16
@@ -1519,8 +1519,8 @@
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
+  (import "fixture" "rt:loan_unshare" (func $rt:loan_unshare (param i32)))
+  (import "fixture" "rt:loan_share" (func $rt:loan_share (param i32)))
   (import "fixture" "impl Duration.milliseconds" (func $"impl Duration.milliseconds" (param i64) (result i64)))
   (import "fixture" "sleep" (func $sleep (param i32 i64 i32 i32) (result i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
@@ -2328,7 +2328,7 @@
               if
                 local.get $t1
                 i32.load $heap offset=16
-                call $loan_unshare
+                call $rt:loan_unshare
               else
                 local.get $t1
                 i32.load $heap offset=16
@@ -2360,7 +2360,7 @@
             if
               local.get $t1
               i32.load $heap offset=16
-              call $loan_share
+              call $rt:loan_share
             else
               local.get $t1
               i32.load $heap offset=16
@@ -2566,7 +2566,7 @@
               if
                 local.get $t1
                 i32.load $heap offset=16
-                call $loan_unshare
+                call $rt:loan_unshare
               else
                 local.get $t1
                 i32.load $heap offset=16
@@ -2622,7 +2622,7 @@
             if
               local.get $t1
               i32.load $heap offset=16
-              call $loan_unshare
+              call $rt:loan_unshare
             else
               local.get $t1
               i32.load $heap offset=16

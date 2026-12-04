@@ -6,10 +6,10 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
+  (import "fixture" "rt:loan_share" (func $rt:loan_share (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
+  (import "fixture" "rt:loan_unshare" (func $rt:loan_unshare (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
@@ -102,7 +102,7 @@
     i32.eq
     if
       local.get $t2
-      call $loan_share
+      call $rt:loan_share
     else
       local.get $t2
       local.get $t3
@@ -195,7 +195,7 @@
       i32.eq
       if
         local.get $t2
-        call $loan_unshare
+        call $rt:loan_unshare
       else
         local.get $t2
         local.get $t4

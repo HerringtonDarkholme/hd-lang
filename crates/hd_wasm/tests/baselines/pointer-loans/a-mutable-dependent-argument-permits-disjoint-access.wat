@@ -2,8 +2,8 @@
 == @build: dev
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
+  (import "fixture" "rt:loan_unshare" (func $rt:loan_unshare (param i32)))
+  (import "fixture" "rt:loan_share" (func $rt:loan_share (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl Slots.at" (func $"impl Slots.at" (param i32 i32) (result i32)))
   (import "fixture" "later" (func $later (param i32) (result i32)))
@@ -54,7 +54,7 @@
           i32.eq
           if
             local.get $t3
-            call $loan_unshare
+            call $rt:loan_unshare
           else
             local.get $t3
             local.get $t4
@@ -82,7 +82,7 @@
       i32.eq
       if
         local.get $t3
-        call $loan_share
+        call $rt:loan_share
       else
         local.get $t3
         local.get $t0
@@ -116,7 +116,7 @@
         i32.eq
         if
           local.get $t3
-          call $loan_unshare
+          call $rt:loan_unshare
         else
           local.get $t3
           local.get $t4
@@ -184,7 +184,7 @@
           i32.eq
           if
             local.get $t3
-            call $loan_unshare
+            call $rt:loan_unshare
           else
             local.get $t3
             local.get $t4
@@ -216,9 +216,9 @@
 == @build: release
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
+  (import "fixture" "rt:loan_share" (func $rt:loan_share (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
+  (import "fixture" "rt:loan_unshare" (func $rt:loan_unshare (param i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "later" (func $later (param i32) (result i32)))
@@ -247,7 +247,7 @@
     i32.eq
     if
       local.get $t0
-      call $loan_share
+      call $rt:loan_share
     else
       local.get $t0
       local.get $t1
@@ -276,7 +276,7 @@
       i32.eq
       if
         local.get $t0
-        call $loan_unshare
+        call $rt:loan_unshare
       else
         local.get $t0
         local.get $t2
@@ -338,7 +338,7 @@
         i32.eq
         if
           local.get $t0
-          call $loan_unshare
+          call $rt:loan_unshare
         else
           local.get $t0
           local.get $t2

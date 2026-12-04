@@ -87,13 +87,10 @@ mod cache_section_tests {
         let store = MemoryStore::default();
         let cold = compile(&store);
         let control = compile(&store);
-        assert!(control.counters.ifaces_built.is_empty());
+        assert!(control.counters.hit("iface") + control.counters.hit("check") > 0);
         let mut replaced = 0;
         for (kind, key) in store.drain_new() {
-            if matches!(
-                kind,
-                EntryKind::Check | EntryKind::Graph | EntryKind::Depfiles
-            ) {
+            if matches!(kind, EntryKind::Iface | EntryKind::Check | EntryKind::Graph) {
                 let old = encode_entry(kind, LAYOUT - 1, key, Hash128(1), 0, &[(0, 0, &[])]);
                 store.put(kind, &key, &old);
                 replaced += 1;
@@ -102,8 +99,7 @@ mod cache_section_tests {
         assert!(replaced > 0);
         let warm = compile(&store);
         assert_eq!(warm.wasm, cold.wasm);
-        assert!(!warm.counters.ifaces_built.is_empty());
-        assert_eq!(warm.counters.hit("check"), 0);
+        assert_eq!(warm.counters.hit("iface") + warm.counters.hit("check"), 0);
     }
 
     #[test]
@@ -111,16 +107,18 @@ mod cache_section_tests {
         use hd_cache::MemoryStore;
         use hd_project::MemorySources;
 
-        // Every source set keeps rows in `depfiles` records (#2723); std's
-        // skim record would show as the run's one `depfiles` read.
         let compile = |store: &MemoryStore, sources: &MemorySources, goal: super::Goal| {
             let host = hd_testkit::serial_host(sources, store);
             let out = super::build_packages(&host, "shop", &super::Packages::default(), &goal);
             assert!(out.diags.is_empty(), "{}", out.render());
             assert!(out.wasm.is_some(), "the program builds");
-            assert_eq!(
-                out.counters.hit("depfiles") + out.counters.miss("depfiles"),
-                0,
+        };
+        let no_std_pack = |store: &MemoryStore| {
+            assert!(
+                store
+                    .drain_new()
+                    .into_iter()
+                    .all(|(kind, _)| kind != EntryKind::Depfiles),
                 "native std facts come from its manifest, without a skim cache record"
             );
         };
@@ -135,11 +133,13 @@ mod cache_section_tests {
                 entry: "main".into(),
             },
         );
+        no_std_pack(&full);
 
         let partial = MemoryStore::default();
         let mut repl = MemorySources::default();
         repl.insert(&hd_project::repl_file(1), "+1\n");
         compile(&partial, &repl, super::Goal::ReplInput { input: 1 });
+        no_std_pack(&partial);
 
         // A later test build also uses the supplied native manifest facts.
         let mut tests = MemorySources::default();

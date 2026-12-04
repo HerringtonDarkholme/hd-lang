@@ -444,6 +444,7 @@ fn new_store() -> Store {
     SingleFlight::new(
         MemoryStore::default(),
         &[
+            EntryKind::Iface,
             EntryKind::Check,
             EntryKind::Graph,
             EntryKind::Parse,
