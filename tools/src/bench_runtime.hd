@@ -1,0 +1,170 @@
+use pkg.doc_files.{ToolError, invocation_directory}
+use pkg.metrics_capture.{Captured, run as capture}
+use pkg.metrics_process.HdCommand
+use pkg.metrics_temp.Directories
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_files.manifest
+use pkg.metrics_bench.format
+use pkg.json_decode.fixed_two
+use std.fs.{FsRead, FsWrite, list_dir, read_text, create_dir_all, remove_dir_all}
+use std.path.{Path, absolute}
+use std.host.{Sys, Env, env}
+use std.time.{Clock, monotonic, elapsed}
+use std.process.Process
+use std.cmp.Ordering
+
+struct Measurement:
+    p50: f64
+    p95: f64
+
+fn checked!(
+    argv: List[string],
+    cwd: Path,
+    environment: List[(string, string?)] = [],
+) -> Result[Captured, ToolError] $ Process + Clock:
+    capture!(&HdCommand { argv, display: argv.join(" ") }, [], cwd, environment, seconds=300)
+
+# Preserve the reference's excluded preflight and RUNS additional untimed calls.
+fn measure!(
+    argv: List[string],
+    cwd: Path,
+    runs: usize,
+    environment: List[(string, string?)] = [],
+) -> Result[Measurement, ToolError] $ Process + Clock:
+    _ := checked!(argv, cwd, environment)?
+    for _ in 0..runs:
+        _ := checked!(argv, cwd, environment)?
+    let mut times: List[f64] = []
+    for _ in 0..runs:
+        start := monotonic()
+        _ := checked!(argv, cwd, environment)?
+        times.push(f64(elapsed(start).as_milliseconds()))
+    times.sort_by(fn(a, b):
+        (if a < b: Ordering.Less else if a > b: .Greater else: .Equal)
+    )
+    .Ok(Measurement { p50: times[times.len() / 2], p95: times[times.len() - 1] })
+
+fn query!(argv: List[string], cwd: Path) -> string $ Process + Clock:
+    checked!(argv, cwd)
+        .ok()
+        .filter(fn(value): value.status == .Some(0))
+        .map(fn(value): value.stdout.trim())
+        .unwrap_or("unknown")
+
+pub fn run!(
+    root: Path,
+    args: List[string],
+) -> Result[(string, i32), ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Env:
+    let release = false
+    let hd = string(root.join("target/release/hd"))
+    let only: List[string]? = .None
+    let work: Path? = .None
+    let runs: usize = 5
+    let i = 0
+    while i < args.len():
+        arg := args[i]
+        if arg == "--release":
+            release = true
+        else if ["--hd", "--only", "--runs"].contains(&arg) && i + 1 < args.len():
+            i += 1
+            value := args[i]
+            match arg:
+                "--hd" =>
+                    hd = string(
+                        absolute(invocation_directory().join(value))
+                            .map_err(fn(error): ToolError.Host("$error"))?
+                    )
+                "--only" => only = .Some(value.split(",").collect())
+                _ =>
+                    runs = value.parse::[usize]().map_err(fn(error): ToolError.Host("$error"))?
+        else if !arg.starts_with("--") && work.is_none():
+            work = .Some(invocation_directory().join(arg))
+        else:
+            return .Err(.Host("unknown argument $arg"))
+        i += 1
+    if runs == 0:
+        return .Err(.Host("--runs must be positive"))
+    using! dirs = Directories::new(true)
+    directory := match work:
+        .Some(path) => path
+        .None => dirs.create!("runtime")?
+    create_dir_all!(directory).map_err(fn(error): ToolError.Host("$error"))?
+    profile := if release: "release" else: "debug"
+    here := root.join("bench/runtime")
+    node := env("HD_METRICS_NODE").unwrap_or("node")
+    let environment: List[(string, string?)] = [
+        ("NODE_COMPILE_CACHE", .Some(string(directory.join("node-cache")))),
+    ]
+    let mut names: List[string] = []
+    for entry in list_dir!(here.join("progs")).map_err(fn(error): ToolError.Host("$error"))?:
+        name := entry.path.file_name().unwrap_or("")
+        if name.ends_with(".hd"):
+            names.push(name.slice(0, name.len() - 3))
+    names = names.sorted()
+    for name in only.unwrap_or([]):
+        if !names.contains(&name):
+            return .Err(.Host("unknown program $name"))
+    selected := names.filter(fn(name):
+        only.map(fn(wanted): wanted.contains(name)).unwrap_or(true)
+    )
+    let mut errors: List[string] = []
+    let mut rows: List[string] = []
+    let logs = 0.0
+    let status: i32 = 0
+    for name in selected:
+        dir := directory.join(name)
+        _ := remove_dir_all!(dir)
+        write_tree!(
+            dir,
+            {
+                "hd.toml": manifest(name, ["Console"]),
+                "src/main.hd": read_text!(here.join("progs/$name.hd"))
+                    .map_err(fn(error): ToolError.Host("$error"))?
+            }
+        )?
+        cache := directory.join("cache-$name")
+        _ := remove_dir_all!(cache)
+        create_dir_all!(cache).map_err(fn(error): ToolError.Host("$error"))?
+        built := checked!(
+            [hd, "build", "--engine", "node", (if release: ["--release"] else: [])...],
+            dir,
+            [("HD_CACHE", .Some(string(cache)))],
+        )?
+        if built.status != .Some(0):
+            errors.push("| $name | BUILD FAILED |\n${built.stdout + built.stderr}")
+            status = 1
+            continue
+        wasm := dir.join("build/$profile/$name.wasm")
+        hd_argv := [node, string(root.join("host/run.ts")), string(wasm)]
+        js_argv := [node, string(here.join("progs/$name.js"))]
+        a := checked!(hd_argv, root, environment)?
+        b := checked!(js_argv, root)?
+        a_text := a.stdout + (if a.status == .Some(0): "" else: a.stderr)
+        b_text := b.stdout + (if b.status == .Some(0): "" else: b.stderr)
+        if a_text != b_text:
+            errors.push("| $name | OUTPUT MISMATCH: hd=${a_text.trim()} js=${b_text.trim()} |")
+            status = 1
+            continue
+        hd_time := measure!(hd_argv, root, runs, environment)?
+        js_time := measure!(js_argv, root, runs)?
+        ratio := hd_time.p50 / js_time.p50
+        logs += ratio.ln()
+        rows.push(
+            "| $name | ${hd_time.p50.to_fixed(0)} / ${hd_time.p95.to_fixed(0)} | ${js_time.p50.to_fixed(0)} / ${js_time.p95.to_fixed(0)} | ${fixed_two(ratio)}x | ${a_text.trim()} |",
+        )
+    hash := query!(["git", "rev-parse", "--short", "HEAD"], root)
+    version := query!([node, "--version"], root)
+    body := """# Runtime vs Node
+
+- hd commit: `$hash`; binary: `$hd build` ($profile profile)
+- runner: `node $version host/run.ts` for hd, `node` directly for JS
+- method: build once per program; 1 warmup + $runs measured runs each; p50 = median, p95 = max
+- outputs verified equal before timing (checksum printed by each program)
+
+| Program | hd p50 / p95 (ms) | JS p50 / p95 (ms) | hd/JS | Checksum |
+| --- | ---: | ---: | ---: | ---: |
+${rows.join("\n")}
+
+Geomean hd/JS: ${fixed_two((logs / f64(rows.len())).exp())}x
+"""
+    .Ok(((if errors.is_empty(): "" else: errors.join("\n") + "\n") + body, status))

@@ -1,0 +1,22 @@
+use pkg.bench_runtime.run
+use std.cli.{Args, args}
+use std.console.{print, eprintln}
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys, env}
+use std.path.{Path, absolute}
+use std.process.{Process, ExitCode}
+use std.time.Clock
+
+pub fn main!() -> ExitCode $ Args + Console + Env + Sys + FsRead + FsWrite + Process + Clock:
+    root := match absolute(Path(env("HD_TOOLS_ROOT").unwrap_or(".."))):
+        .Ok(path) => path
+        .Err(error) =>
+            eprintln("$error")
+            return ExitCode(1)
+    match run!(root, args()):
+        .Ok((text, status)) =>
+            print(text)
+            ExitCode(u8(status))
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)
