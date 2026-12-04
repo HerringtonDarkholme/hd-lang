@@ -1,0 +1,5 @@
+# test: selection with more than one leading underscore is unknown
+# Spec 05 Tuple Selection: `__1` is a different identifier from `_1`, so it
+# selects nothing.
+fn f(t: (i32, i32)) -> i32:
+    t.__1 # diagnostic: unknown-field

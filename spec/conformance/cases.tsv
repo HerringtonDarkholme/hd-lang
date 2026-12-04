@@ -415,6 +415,7 @@ lang/types/generics/generic-representation/a-tuple-of-2048-references-is-too-lar
 lang/types/generics/generic-representation/a-value-of-2147483647-bytes-is-at-the-limit.hd	type	accept	lang/04-type-system.md#r-types.limit.value-size
 lang/expressions/primary-expressions/tuple-rest-a-tuple-expression-needs-the-fixed-elements-of-a-rest-type-spread-short.hd	type	reject:type-mismatch	lang/05-expressions.md#tuple-rest-elements
 lang/expressions/primary-expressions/tuple-rest-a-tuple-spread-takes-a-list-of-the-rest-items-spread-item.hd	type	reject:type-mismatch	lang/05-expressions.md#tuple-rest-elements
+lang/expressions/primary-expressions/tuple-selection-with-two-underscores-is-unknown.hd	type	reject:unknown-field	lang/05-expressions.md#r-expr.tuple.select-underscore
 lang/expressions/primary-expressions/tuple-rest-selection-past-the-tuple-is-unknown-fixed.hd	type	reject:unknown-field	lang/05-expressions.md#r-expr.tuple.select-underscore
 lang/expressions/primary-expressions/tuple-rest-selection-past-the-tuple-is-unknown-rest.hd	type	reject:unknown-field	lang/05-expressions.md#r-expr.tuple.select-underscore
 lang/expressions/expression-categories/shared-enum-data-is-not-assignable.hd	type	reject:invalid-assignment-target	lang/05-expressions.md#r-expr.place.enum-shared-field
