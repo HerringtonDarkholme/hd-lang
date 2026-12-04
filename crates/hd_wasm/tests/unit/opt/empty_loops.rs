@@ -40,7 +40,9 @@ mod tests {
     #[test]
     fn deletes_only_finite_unobserved_effect_free_loops() {
         let mut f = function(finite(1), 1);
-        assert!(run(&mut f));
+        let (deleted, loops) = hd_wasm::work::count_empty_loops(|| run(&mut f));
+        assert!(deleted);
+        assert_eq!(loops, 1);
         assert_eq!(f.body.len(), 2);
         assert_eq!(f.origins, Some(vec![Some(7); 2]));
         for body in [

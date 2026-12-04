@@ -254,6 +254,7 @@ pub fn rewrite(f: &mut Func, visit: &mut impl FnMut()) -> bool {
     if plans.is_empty() {
         return false;
     }
+    crate::work::loop_versions(plans.len());
     let mut origins = Remap::new(f.origins.as_deref());
     let source = std::mem::take(&mut f.body);
     let mut out = Vec::with_capacity(source.len());

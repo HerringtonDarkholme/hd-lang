@@ -38,6 +38,7 @@ pub fn rewrite(f: &mut Func, visit: &mut impl FnMut()) -> bool {
         // unobservable, including through an enclosing loop's backedge.
         if reads[counter as usize] == 2 {
             gone[at..end].fill(true);
+            crate::work::empty_loops(1);
         }
     }
     if !gone.iter().any(|g| *g) {
