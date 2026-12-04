@@ -326,10 +326,7 @@ tests:
                 ],
             )
             assert_equal(requests[1].args, ["-C", "repo", "cat-file", "--batch"])
-            assert_equal(
-                [for split_piece in requests[1].stdin.split("\n") => split_piece].len(),
-                count + 1,
-            )
+            assert_equal(requests[1].stdin.split("\n").count(), count + 1)
 
     it("example error markers retain Unicode whitespace and JS line endings"):
         patterns := Patterns::new().expect("patterns")
