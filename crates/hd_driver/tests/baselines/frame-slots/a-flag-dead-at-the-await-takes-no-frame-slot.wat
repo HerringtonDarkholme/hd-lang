@@ -2,9 +2,9 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:loan_unshare" (func $rt:loan_unshare (param i32)))
-  (import "fixture" "rt:loan_share" (func $rt:loan_share (param i32)))
-  (import "fixture" "rt:loan_shared" (func $rt:loan_shared (param i32) (result i32)))
+  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
+  (import "fixture" "loan_share" (func $loan_share (param i32)))
+  (import "fixture" "loan_shared" (func $loan_shared (param i32) (result i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl[T < ?Copy] UniqList[T].len[std.rt_tests.stage_case.Item]" (func $"impl[T < ?Copy] UniqList[T].len[std.rt_tests.stage_case.Item]" (param i32) (result i32)))
   (import "fixture" "impl[T < ?Copy] Buffer[T].capacity[std.rt_tests.stage_case.Item]" (func $"impl[T < ?Copy] Buffer[T].capacity[std.rt_tests.stage_case.Item]" (param i32) (result i32)))
@@ -217,7 +217,7 @@
                     if
                       local.get $t1
                       i32.load $heap offset=28
-                      call $rt:loan_unshare
+                      call $loan_unshare
                     else
                       local.get $t1
                       i32.load $heap offset=28
@@ -258,7 +258,7 @@
                 if
                   local.get $t1
                   i32.load $heap offset=28
-                  call $rt:loan_share
+                  call $loan_share
                 else
                   local.get $t1
                   i32.load $heap offset=28
@@ -305,7 +305,7 @@
                   if (result i32)
                     local.get $t1
                     i32.load $heap offset=28
-                    call $rt:loan_shared
+                    call $loan_shared
                   else
                     local.get $kept.name.0
                     i32.const 16
@@ -340,7 +340,7 @@
                   if
                     local.get $t1
                     i32.load $heap offset=28
-                    call $rt:loan_unshare
+                    call $loan_unshare
                   else
                     local.get $t1
                     i32.load $heap offset=28
@@ -535,7 +535,7 @@
                     i32.eq
                     if (result i32)
                       local.get $provider0
-                      call $rt:loan_shared
+                      call $loan_shared
                     else
                       local.get $provider0.vtable
                       i32.const 16
@@ -614,7 +614,7 @@
                     if
                       local.get $t1
                       i32.load $heap offset=28
-                      call $rt:loan_unshare
+                      call $loan_unshare
                     else
                       local.get $t1
                       i32.load $heap offset=28
@@ -833,7 +833,7 @@
                 if
                   local.get $t1
                   i32.load $heap offset=28
-                  call $rt:loan_unshare
+                  call $loan_unshare
                 else
                   local.get $t1
                   i32.load $heap offset=28
@@ -905,7 +905,7 @@
                 if
                   local.get $t1
                   i32.load $heap offset=32
-                  call $rt:loan_unshare
+                  call $loan_unshare
                 else
                   local.get $t1
                   i32.load $heap offset=32
@@ -1015,7 +1015,7 @@
                 if
                   local.get $t1
                   i32.load $heap offset=32
-                  call $rt:loan_unshare
+                  call $loan_unshare
                 else
                   local.get $t1
                   i32.load $heap offset=32
@@ -1056,7 +1056,7 @@
             if
               local.get $t1
               i32.load $heap offset=32
-              call $rt:loan_share
+              call $loan_share
             else
               local.get $t1
               i32.load $heap offset=32
@@ -1114,7 +1114,7 @@
               if (result i32)
                 local.get $t1
                 i32.load $heap offset=32
-                call $rt:loan_shared
+                call $loan_shared
               else
                 local.get $kept.name.0
                 i32.const 16
@@ -1149,7 +1149,7 @@
               if
                 local.get $t1
                 i32.load $heap offset=32
-                call $rt:loan_unshare
+                call $loan_unshare
               else
                 local.get $t1
                 i32.load $heap offset=32
@@ -1344,7 +1344,7 @@
                 i32.eq
                 if (result i32)
                   local.get $kept.name.1
-                  call $rt:loan_shared
+                  call $loan_shared
                 else
                   local.get $ready
                   i32.const 16
@@ -1423,7 +1423,7 @@
                 if
                   local.get $t1
                   i32.load $heap offset=32
-                  call $rt:loan_unshare
+                  call $loan_unshare
                 else
                   local.get $t1
                   i32.load $heap offset=32

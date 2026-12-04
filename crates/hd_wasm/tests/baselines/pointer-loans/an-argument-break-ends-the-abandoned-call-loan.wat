@@ -2,8 +2,8 @@
 == @build: dev
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:loan_unshare" (func $rt:loan_unshare (param i32)))
-  (import "fixture" "rt:loan_share" (func $rt:loan_share (param i32)))
+  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
+  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "impl Slots.at" (func $"impl Slots.at" (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "later" (func $later (param i32) (result i32)))
@@ -60,7 +60,7 @@
               i32.eq
               if
                 local.get $t4
-                call $rt:loan_unshare
+                call $loan_unshare
               else
                 local.get $t4
                 local.get $t5
@@ -85,7 +85,7 @@
             i32.eq
             if
               local.get $t4
-              call $rt:loan_share
+              call $loan_share
             else
               local.get $t4
               local.get $t0
@@ -127,7 +127,7 @@
                 i32.eq
                 if
                   local.get $t4
-                  call $rt:loan_unshare
+                  call $loan_unshare
                 else
                   local.get $t4
                   local.get $t1
@@ -169,7 +169,7 @@
               i32.eq
               if
                 local.get $t4
-                call $rt:loan_unshare
+                call $loan_unshare
               else
                 local.get $t4
                 local.get $t3
@@ -232,8 +232,8 @@
 )
 == @build: release
 (module
-  (import "fixture" "rt:loan_unshare" (func $rt:loan_unshare (param i32)))
-  (import "fixture" "rt:loan_share" (func $rt:loan_share (param i32)))
+  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
+  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "later" (func $later (param i32) (result i32)))
@@ -272,7 +272,7 @@
           i32.eq
           if
             local.get $t2
-            call $rt:loan_unshare
+            call $loan_unshare
           else
             local.get $t2
             local.get $t3
@@ -295,7 +295,7 @@
         i32.eq
         if
           local.get $t2
-          call $rt:loan_share
+          call $loan_share
         else
           local.get $t2
           local.get $t1
@@ -339,7 +339,7 @@
             i32.eq
             if
               local.get $t2
-              call $rt:loan_unshare
+              call $loan_unshare
             else
               local.get $t2
               local.get $p
@@ -381,7 +381,7 @@
           i32.eq
           if
             local.get $t2
-            call $rt:loan_unshare
+            call $loan_unshare
           else
             local.get $t2
             local.get $t5

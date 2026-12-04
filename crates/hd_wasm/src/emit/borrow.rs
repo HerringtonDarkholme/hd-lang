@@ -62,7 +62,7 @@ use wasm_encoder::BlockType;
 use super::Em;
 use super::excl::{call_args, call_info};
 use crate::layout::{Kind, coll_kind, kind, ref_mutable, strip_newtype, variants};
-use crate::module::{HEAP, LOAN_EXCL, LOAN_SHARED, LOAN_STATE, Module, Val, mem};
+use crate::module::{HEAP, LOAN_EXCL, LOAN_SHARED, LOAN_STATE, Module, Sym, Val, mem};
 use crate::op::Op as I;
 use crate::rt::Helper;
 
@@ -318,7 +318,7 @@ pub struct Borrows {
 }
 
 /// The shared count a descriptor word holds inline, in place: at it, the
-/// rest are in the spill map (`rt:loan_share`).
+/// rest are in std.rt.loan's spill map (`loan_share`).
 const SHARED_FULL: u32 = LOAN_STATE - LOAN_EXCL;
 
 /// A wide own-loan count's exclusive loan: its high word counts them, its
@@ -1209,7 +1209,7 @@ impl Em<'_, '_, '_> {
     /// the inline state as it is. A wide one compares the exclusive flag
     /// with whether it counts an exclusive loan, and for a write its exact
     /// shared count with the object's: the inline count, or at a full one
-    /// `rt:loan_shared`'s, on that path only.
+    /// std.rt.loan's `loan_shared`, on that path only.
     /// Unlike `RefCell`'s word-wide counter, which refuses a borrow at
     /// `isize::MAX`, the inline field is 5 bits: the state spills instead
     /// of refusing, and the check reads the spill exactly.
@@ -1261,7 +1261,7 @@ impl Em<'_, '_, '_> {
         self.f
             .op(I::If(BlockType::Result(wasm_encoder::ValType::I32)));
         self.f.get(header);
-        self.f.helper(Helper::LoanShared);
+        self.f.call(Sym::Inst(self.m.runtime.loan.shared));
         self.f.op(I::Else);
         self.f.get(st);
         self.f.u32(LOAN_SHARED.trailing_zeros());
@@ -1341,7 +1341,7 @@ impl Em<'_, '_, '_> {
 
     /// Adds `delta` (or subtracts it, with `sign` -1) to the borrow state
     /// at the header address in local `header`. A shared loan goes
-    /// through `rt:loan_share`, which spills past 31
+    /// through std.rt.loan's `loan_share` at 31, which spills past it
     /// (`docs/compiler/ownership.md#the-mechanism-in-detail-formerly-e2`).
     fn loan_state_add(&mut self, header: u32, delta: u32, sign: i32) {
         let op = if sign < 0 { I::I32Sub } else { I::I32Add };
@@ -1359,11 +1359,9 @@ impl Em<'_, '_, '_> {
             self.f.op(I::I32Eq);
             self.f.op(I::If(BlockType::Empty));
             self.f.get(header);
-            self.f.helper(if sign < 0 {
-                Helper::LoanUnshare
-            } else {
-                Helper::LoanShare
-            });
+            let loan = self.m.runtime.loan;
+            self.f
+                .call(Sym::Inst(if sign < 0 { loan.unshare } else { loan.share }));
             self.f.op(I::Else);
             self.f.get(header);
             self.f.get(st);

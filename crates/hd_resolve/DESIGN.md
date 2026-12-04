@@ -476,7 +476,7 @@ diags       stage-A header diagnostics, spans relative to their declaration (out
   as token text plus the resolution table.
 
 Implementation differs: the interface entry is six sections
-(`crates/hd_driver/src/lib.rs`, the `EntryKind::Iface` put): the items
+(`crates/hd_driver/src/lib.rs`, `unit_iface`'s `record_iface`): the items
 blob (`encode_items`: entry-local string, path and type tables, then
 items and exports sorted by module and name), stage-A diagnostics,
 anchors, private names, loop names, and REPL module uses. Items are

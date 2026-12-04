@@ -25,11 +25,11 @@ says.
 
 | Kind | Content | Written by | Read by |
 | --- | --- | --- | --- |
-| `iface` | a unit interface blob (§4.11), its anchored diagnostics, private and loop names, module uses; under `reads_key`, the unit's read list | `UnitIface` | dependents' keys, resolution, coherence, `hd doc` |
+| `iface` | nothing since #2723: a unit's interface is its row of its source set's `depfiles` record. The kind stays so that a disk index an earlier hd wrote still reads as valid | none | none |
 | `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), test registrations, the init summary, `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text, #2423); a REPL input adds its bindings | `ModuleFinish` | output, `InitOrder`, D2, `hd check --tests`, `hd test` |
 | `parse` | empty: its presence says a file's bytes parse with no diagnostic | `ModulePrep` | `ModulePrep`, before trusting a `check` hit |
-| `graph` | stage-B header findings and the unit's use diagnostics per unit (`hdr_key`); one entry per package run for the overlap findings and every unit's init order, keyed by their part keys; one entry per package for the coherence rows (§5.3) | `HeaderCheck`; the last of `Coherence` and the `InitOrder`s to finish; `Coherence` for the rows | output, `PackageResult`, D2; `Coherence` |
-| `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows; per run key, the stored package result and a caller's stored report (§5.5) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
+| `graph` | one entry per package run for the overlap findings and every unit's init order, keyed by their part keys; one entry per package for the coherence rows (§5.3); empty, per source set and unit-row content (`rows_claim_key`): its presence says a run published those unit rows | the last of `Coherence` and the `InitOrder`s to finish; `Coherence` for the rows; a set's last `UnitIface` or `HeaderCheck` | output, `PackageResult`, D2; `Coherence`; `UnitGraph` |
+| `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses and read list, then its header findings and use diagnostics (`hdr_key`); per run key, the stored package result and a caller's stored report (§5.5) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
 | `link` | the program's Wasm, keyed by `prog_key`; the REPL prelude with its session exports | `Link` | D2, the REPL |
 | `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash (#1423). A dev build's package body (#2028) and generic instance (#2106) add the root package's key and settings and the program's declarations, each non-std module's checked items hash and each unit's impl heads, so a body edit that infers the same signature keeps them; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, checked on load | `Collect`, after the passes on a miss | `Collect`, before running them |
 | `unit` | one instance's emitted unit in a dev link, before the link's finish (#2423, `crates/hd_wasm/DESIGN.md` §23.41), in sections: each other instance its emission read with that instance's content hash then, checked on load; the type tables of its types; the unit. Keyed by the run (toolchain, pipeline, profile and settings), the link's program-wide facts, the instance key and the instance's content, which holds the deep hash of each non-std declaration its body, type arguments, call targets and loan rows name (`hd_driver/src/unit_decls.rs`), so an added function no unit reaches keeps every key | `Link`, after emitting a unit | `Link`, before emitting it |
@@ -146,10 +146,11 @@ code_key      = H("code", pipeline, profile, instance key, item TIR hash,
   run's `World` and notes each module path asked about and each unit
   whose interface was opened. Binding F's uses reads quietly: a use's
   reads count only when a lookup during the lowering consults a name it
-  binds, and are then read again, recorded. That read list is an `iface`
-  entry keyed by `reads_key(F)`. On a run, `UnitIface(F)` reads the list, answers each
-  read now, and looks up `iface_key(F)` over those answers. A miss builds
-  F and rewrites the list when it changed.
+  binds, and are then read again, recorded. That read list is in F's
+  unit row (§5.5), beside the interface, under `reads_key(F)`. On a run,
+  `UnitIface(F)` reads the list, answers each read now, and takes the
+  row's interface when those answers give its `iface_key(F)`. A miss
+  builds F and rewrites the row.
 - **A read's answer.** For a module path: its unit, whether a use may
   name it, whether it is test-only code, and, when its unit's
   interface was opened, that interface's deep hash and names hash (the
@@ -165,11 +166,11 @@ code_key      = H("code", pipeline, profile, instance key, item TIR hash,
   dependency names.
 - **A REPL input keeps its closure.** Its session scope reads the
   earlier inputs outside the `World`, so its `iface_key` lists every
-  other unit of its closure with its deep hash, as before #248, and it
-  writes no read list.
-- **What a recorded read costs.** A warm `UnitIface` opens two entries,
-  the read list and the interface, where a closure key needs one. The
-  list is written only when it changes.
+  other unit of its closure with its deep hash, as before #248, and its
+  row's read list is not consulted.
+- **What a recorded read costs.** A warm `UnitIface` reads its row of
+  the set's record, which a run reads once; the record is written only
+  when a row changed.
 - **Argument-owned impls need no extra hash.** A goal with an open trait
   argument reads impls owned only through a trait argument, from any
   unit in the asking context's closure
@@ -261,8 +262,8 @@ code_key      = H("code", pipeline, profile, instance key, item TIR hash,
   the template, in a function whose signature is written, rechecks no
   other module.
 - **Locations are not semantic.** `iface_key` ignores source positions,
-  so a whitespace edit above a declaration keeps it. An `iface` entry
-  therefore stores no absolute position: a span in it is a **token
+  so a whitespace edit above a declaration keeps it. A unit's interface
+  row therefore stores no absolute position: a span in it is a **token
   anchor**, a declaration's stable path, a token index and count among
   that declaration's tokens, and byte offsets inside the first and last
   token ([docs/compiler/data-structures.md §3.7](../../docs/compiler/data-structures.md#37-spans-and-files)).
@@ -561,19 +562,30 @@ obj/
     std's: keys are content hashes.
   - `depfiles` is not claimed. A run writes its source records and
     package results as it ends, so a claim would make other programs wait
-    for that whole command. Native std lexical facts come directly from
+    for that whole command. A set's unit rows (interfaces and header
+    findings, #2723) are claimed by content instead: `UnitGraph` claims
+    one empty `graph` key per set it builds units of, over those units'
+    paths and source hashes, its dependency sets' and its record's key
+    (`Rows::claim`). The holder publishes the set's unit record at the
+    set's last unit task, then puts the key, in the record's shard, so a
+    waiter that finds the key reads the record. Runs that build other
+    content of a set do not wait for each other. A holder keeps the claim
+    for the set's whole unit phase, so a phase longer than the deadline
+    (a package of many units) is computed beside it, a logged stall. Native std lexical facts come directly from
     its build manifest, without a separate std-skims cache record. Browser
     std uses the ordinary stamped source-set record.
 - **Why claims cannot deadlock.** A claim is held from a miss to the put of
   the same entry. Every place `hd_driver` misses a claimed kind, and what
   it reads while it holds the claim (`crates/hd_driver/src/lib.rs`):
   - `parses` (`parse`): it parses one module's text and reads no entry.
-  - `unit_iface` (`iface`, the reads record then the interface): it
-    returns blocked until every unit of its closure has an interface in
-    memory. It resolves against those, reading no other entry.
-  - `header_check` (`graph`, a unit's findings): blocked until its own
-    and its closure's interfaces and template sources are in memory; then
-    it reads no entry.
+  - `unit_graph` (`graph`, each built set's unit rows): it claims its
+    sets in key order before it adds any task, so it holds only sets
+    earlier in that order while it waits: two-phase locking in one global
+    order, which closes no cycle among sets. The holder keeps each claim
+    to its set's last `UnitIface` or `HeaderCheck`. While it does, it
+    waits only for `parse`, `check` and package `graph` claims. Their
+    holders are past their own `UnitGraph`, or parse, so none waits for
+    a set. `unit_iface` and `header_check` themselves claim nothing.
   - `module_prep` (`check`): `check_key` needs every dependency in
     memory. Its `parse` and `lint` reads come before the `check` miss.
     Preparation, bodies and the put execute in that one scheduler task.
@@ -599,7 +611,8 @@ obj/
   waits for publication.
 
   So a holder waits for no claim, except a package graph holder for its
-  coherence rows, whose holder waits for nothing. Every wait follows a
+  coherence rows, whose holder waits for nothing, and a set's unit-row
+  holder, as above. Every wait follows a
   dependency edge, and no wait forms a cycle; no order of process IDs is
   needed. A cycle through something outside the cache, such as a parent
   that waits for the child process it started, is what the wait deadline
@@ -611,7 +624,8 @@ obj/
   it computes the entry, which another run may compute too (#2018). Waiting
   there could close a cycle, since the suspended task resumes only after
   this one returns. Before a thread waits, a debug build checks that the
-  only unfinished claim of its own depth or deeper is a package `graph`; a
+  only unfinished claim of its own depth or deeper is a `graph` key, a
+  package's or a set's unit rows'; a
   release build lets any other such claim go.
 - **Cost per run.** A run that reads `k` keys reads at most `k` shard
   logs (a 112-byte header and at most about 4 KiB of records each), at
@@ -1052,8 +1066,12 @@ A warm run reads no source file it does not check, and hashes none
 - **Unit rows** (#2347, `hd_driver::rows::UnitRows`). Beside the module
   rows, under their own kind, one `depfiles` entry holds per unit, by
   its path: its `reads_key`, its interface key, the read list and the
-  `iface` entry's sections, then its last header key and the `graph`
-  entry's findings. A unit whose `reads_key` matches and whose read
+  interface's sections, then its last header key and the header
+  findings. Every set has these rows, the only store of both: a set with
+  no identity (a REPL session outside a package, a test's or a fixture's
+  memory set) keeps them under its package's name, and each row checks
+  its own keys (#2723). A REPL input's listing is partial: it lists the
+  session up to that input, so the later inputs' rows stay. A unit whose `reads_key` matches and whose read
   answers give the row's interface key takes its interface from the row;
   a header check whose key matches takes the findings. So a warm run
   reads no entry for an unchanged unit, as with folders it read one

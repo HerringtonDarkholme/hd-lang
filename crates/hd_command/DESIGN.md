@@ -18,9 +18,9 @@ Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
    Wasm engine.
 3. Read and skim every source file; build the module graph and its units
    from the skims' use lists.
-4. Bottom-up over units: read the unit's read list, compute
-   `iface_key` from it, look it up, and on a miss parse the unit's
-   files and run `UnitIface`.
+4. Bottom-up over units: read the unit's row of its source set's
+   record, compute `iface_key` from its read list, and on a miss parse
+   the unit's files and run `UnitIface`.
 5. For each module, compute `check_key`; on a hit take its result, on a
    miss parse it and run M1 to M3.
 6. Run `HeaderCheck` per unit, `Coherence` once and `InitOrder` per
@@ -210,8 +210,8 @@ no FILE, no `-p` and no `--format`, as the Commands table and
    with the counts, all on standard error. Status 101 when an error
    remains (`cli.check.fix.status`).
 
-Stage-A diagnostics are re-emitted from `iface` entries on a warm run, so
-those entries keep the fix-its too, anchored like their diagnostics:
+Stage-A diagnostics are re-emitted from interface rows on a warm run, so
+those rows keep the fix-its too, anchored like their diagnostics:
 each edit is an anchor of its first token plus byte distances from it.
 
 ### 7.7 `hd doc`
