@@ -13,6 +13,7 @@
   (import "fixture" "std/rt.alloc/init.init" (func $std/rt.alloc/init.init))
   (import "fixture" "std/rt.cycle/init.init" (func $std/rt.cycle/init.init))
   (import "fixture" "std/rt.thread/init.init" (func $std/rt.thread/init.init))
+  (import "fixture" "std/rt.loan/init.init" (func $std/rt.loan/init.init))
   (import "fixture" "free_block" (func $free_block (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -235,6 +236,7 @@
       call $std/rt.alloc/init.init
       call $std/rt.cycle/init.init
       call $std/rt.thread/init.init
+      call $std/rt.loan/init.init
       global.get $forbid
       i32.const -1
       i32.add

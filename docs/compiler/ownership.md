@@ -426,10 +426,10 @@ elision removes it because `area` writes nothing through a pointer.
   static object has the same header. A static cell (`crates/hd_wasm/DESIGN.md` §23.20) has only a
   count word, so one that a closure shares gains a descriptor word: 4
   bytes of static data, no heap object.
-- **Spill.** A shared begin at count 31 (`rt:loan_share`) adds to a side
-  table keyed by address and leaves the count at 31, so the inline check
-  still sees a shared loan; the matching end (`rt:loan_unshare`) consults
-  the table first.
+- **Spill.** A shared begin at count 31 (`loan_share` in
+  `lib/std/rt/loan.hd`) adds to a side table keyed by address and leaves
+  the count at 31, so the inline check still sees a shared loan; the
+  matching end (`loan_unshare`) consults the table first.
 - **Own loans.** The checker counts, per pointer local and program point,
   the loans its references hold, and the emitted check compares the state
   with that constant. Where the count is not one constant (a loan taken
@@ -443,7 +443,7 @@ elision removes it because `area` writes nothing through a pointer.
   its holder's own through one pointer, since a second passes its check
   only so. A check compares the flag with a nonzero exclusive count and,
   for a write, the shared count with the object's, the inline one or,
-  at 31, `rt:loan_shared`'s (31 and the spill entry), so it is exact at
+  at 31, `loan_shared`'s (31 and the spill entry), so it is exact at
   every count (#2549). `RefCell` refuses a borrow at `isize::MAX`
   instead; a 5-bit field must spill. A narrow count emits the plain
   compare.

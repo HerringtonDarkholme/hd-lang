@@ -11664,6 +11664,18 @@ impl Run<'_> {
             return Vec::new();
         };
         let mut roots = vec![m];
+        // The runtime's inits include those of every module whose functions
+        // emitted code calls (`hd_wasm::runtime_items`), as std.rt.loan,
+        // which no hd code uses.
+        if entry == self.init_runtime() {
+            for (path, _) in hd_wasm::runtime_items(self.checked(), self.report()) {
+                if let Some(id) = self.table.module(path).map(ModuleId::idx)
+                    && !roots.contains(&id)
+                {
+                    roots.push(id);
+                }
+            }
+        }
         if matches!(self.goal, Goal::Tests { .. }) && self.role(m) == "test" {
             roots.extend(
                 self.skim_of(m)

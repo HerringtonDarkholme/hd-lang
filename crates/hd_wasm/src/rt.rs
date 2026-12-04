@@ -14,8 +14,8 @@ use crate::map::{self, KeyOps};
 #[cfg(feature = "checked-report")]
 use crate::module::DescriptorKey;
 use crate::module::{
-    BUF, CYCLIC, EMPTY, Func, GLUE, Global, HEADER, HEAP, Import, Ins, LOAN_EXCL, LOAN_SHARED,
-    LOAN_STATE, Module, Sym, Val, WasmVal as _, mem,
+    BUF, CYCLIC, EMPTY, Func, GLUE, Global, HEADER, HEAP, Import, Ins, Module, Sym, Val,
+    WasmVal as _, mem,
 };
 use crate::{Entry, Input};
 
@@ -233,14 +233,6 @@ pub enum Helper {
     Panic(String),
     /// `(text)`: the `explicit-panic` report of `panic(text)`.
     PanicStr,
-    /// `(header)`: a shared loan's begin on the object whose descriptor
-    /// word is at `header`, spilling past 31 ([`loan_share`]).
-    LoanShare,
-    /// `(header)`: a shared loan's end, from the spill table first.
-    LoanUnshare,
-    /// `(header) -> count`: the shared loans on an object whose inline
-    /// count is full, 31 and its spill entry's ([`loan_shared`]).
-    LoanShared,
     /// `(category, message)`: std's `panic_with`, whose report shows the
     /// message after the category when it is not empty
     /// (`flow.panic.report`).
@@ -2518,12 +2510,9 @@ pub fn arity(helper: &Helper) -> (usize, usize) {
         | H::WaitCold
         | H::WaitPoll
         | H::RuntimeType(_)
-        | H::LoanShared
         | H::Race { part: 0, .. }
         | H::All { part: 0, .. } => (1, 1),
         H::Opaque
-        | H::LoanShare
-        | H::LoanUnshare
         | H::FreeClass
         | H::FreeFrame
         | H::ReleaseRef
@@ -2863,9 +2852,6 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             f.op(Instruction::Unreachable);
             f
         }
-        Helper::LoanShare => loan_share(m, true),
-        Helper::LoanUnshare => loan_share(m, false),
-        Helper::LoanShared => loan_shared(m),
         Helper::PanicStr => {
             let mut f = m.func("rt:panic_str", vec![Val::I32, Val::I32], vec![]);
             f.call(rt_import("panic", &[], &[]));
@@ -4950,309 +4936,6 @@ pub(crate) fn grow_table(m: &Module, f: &mut Func, [tab, len]: [Global; 2], cap:
     f.global_set(tab);
     f.get(cap);
     f.global_set(len);
-}
-
-/// [`Helper::LoanShare`] and [`Helper::LoanUnshare`]: a shared loan's
-/// begin or end on the object whose descriptor word is at address
-/// parameter 0, at a count of 31 (model A,
-/// `docs/compiler/ownership.md#the-mechanism-in-detail-formerly-e2`). A begin adds to the object's
-/// entry in the spill map instead, leaving the count at 31 so the inline
-/// checks still see a shared loan; an end takes from the entry first. The
-/// map is an open-addressed table of `(address, count)` pairs, linearly
-/// probed, in a raw block it allocates on first use, doubles at three
-/// quarters full and frees when its last entry goes (`SpillTab`,
-/// `SpillCap` entries, `SpillLen` used), so only memory limits it.
-fn loan_share(m: &Module, begin: bool) -> Func {
-    let name = if begin {
-        "rt:loan_share"
-    } else {
-        "rt:loan_unshare"
-    };
-    let mut f = m.func(name, vec![Val::I32], vec![]);
-    let [s, i, e] = f.locals([Val::I32, Val::I32, Val::I32]);
-    f.get(0);
-    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
-    f.set(s);
-    // Below 31 (an end whose object has no entry too): the count itself.
-    let plain = |f: &mut Func| {
-        f.get(0);
-        f.get(s);
-        f.u32(LOAN_SHARED);
-        f.op(if begin {
-            Instruction::I32Add
-        } else {
-            Instruction::I32Sub
-        });
-        f.op(Instruction::I32Store(mem(HEAP, 0, 2)));
-    };
-    f.get(s);
-    f.u32(LOAN_STATE - LOAN_EXCL);
-    f.op(Instruction::I32And);
-    f.u32(LOAN_STATE - LOAN_EXCL);
-    f.op(Instruction::I32Ne);
-    if !begin {
-        f.global_get(Global::SpillTab);
-        f.op(Instruction::I32Eqz);
-        f.op(Instruction::I32Or);
-    }
-    f.op(Instruction::If(BlockType::Empty));
-    plain(&mut f);
-    f.op(Instruction::Return);
-    f.op(Instruction::End);
-    if begin {
-        // Room for one more at three quarters full.
-        f.global_get(Global::SpillLen);
-        f.add(1);
-        f.mul(4);
-        f.global_get(Global::SpillCap);
-        f.mul(3);
-        f.op(Instruction::I32GtU);
-        f.op(Instruction::If(BlockType::Empty));
-        spill_grow(&mut f, m);
-        f.op(Instruction::End);
-    }
-    // The object's entry, or the empty slot that ends its probe.
-    spill_find(&mut f, 0, i, e);
-    f.get(e);
-    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
-    f.op(Instruction::I32Eqz);
-    f.op(Instruction::If(BlockType::Empty));
-    if begin {
-        f.get(e);
-        f.get(0);
-        f.op(Instruction::I32Store(mem(HEAP, 0, 2)));
-        f.get(e);
-        f.i32(1);
-        f.op(Instruction::I32Store(mem(HEAP, 4, 2)));
-        f.global_get(Global::SpillLen);
-        f.add(1);
-        f.global_set(Global::SpillLen);
-    } else {
-        plain(&mut f);
-    }
-    f.op(Instruction::Return);
-    f.op(Instruction::End);
-    f.get(e);
-    f.get(e);
-    f.op(Instruction::I32Load(mem(HEAP, 4, 2)));
-    f.add(if begin { 1 } else { -1 });
-    f.op(Instruction::I32Store(mem(HEAP, 4, 2)));
-    if !begin {
-        f.get(e);
-        f.op(Instruction::I32Load(mem(HEAP, 4, 2)));
-        f.op(Instruction::I32Eqz);
-        f.op(Instruction::If(BlockType::Empty));
-        spill_remove(&mut f, m, i, e);
-        f.op(Instruction::End);
-    }
-    f
-}
-
-/// [`Helper::LoanShared`]: the shared loans on the object whose
-/// descriptor word is at address parameter 0, whose inline count is full:
-/// 31 and its entry in the spill map, as [`loan_share`] keeps them. A
-/// check calls it only at a full count, when its function's own loans
-/// may reach 31 (`emit/borrow.rs`, `Em::own_conflict`).
-fn loan_shared(m: &Module) -> Func {
-    let mut f = m.func("rt:loan_shared", vec![Val::I32], vec![Val::I32]);
-    let [i, e] = f.locals([Val::I32, Val::I32]);
-    let full = (LOAN_STATE - LOAN_EXCL) / LOAN_SHARED;
-    f.global_get(Global::SpillTab);
-    f.op(Instruction::I32Eqz);
-    f.op(Instruction::If(BlockType::Empty));
-    f.u32(full);
-    f.op(Instruction::Return);
-    f.op(Instruction::End);
-    spill_find(&mut f, 0, i, e);
-    f.u32(full);
-    f.get(e);
-    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
-    f.op(Instruction::If(BlockType::Result(
-        wasm_encoder::ValType::I32,
-    )));
-    f.get(e);
-    f.op(Instruction::I32Load(mem(HEAP, 4, 2)));
-    f.op(Instruction::Else);
-    f.i32(0);
-    f.op(Instruction::End);
-    f.op(Instruction::I32Add);
-    f
-}
-
-/// Pushes the home slot of address `key`'s entry in the spill map.
-fn spill_home(f: &mut Func, key: u32) {
-    f.get(key);
-    f.shr_u(4);
-    f.get(key);
-    f.shr_u(12);
-    f.op(Instruction::I32Xor);
-    f.global_get(Global::SpillCap);
-    f.sub(1);
-    f.op(Instruction::I32And);
-}
-
-/// Sets `i` and `e` to the slot and address of `key`'s entry in the spill
-/// map, or of the empty slot where its probe ends.
-fn spill_find(f: &mut Func, key: u32, i: u32, e: u32) {
-    spill_home(f, key);
-    f.set(i);
-    f.op(Instruction::Block(BlockType::Empty));
-    f.op(Instruction::Loop(BlockType::Empty));
-    f.global_get(Global::SpillTab);
-    f.get(i);
-    f.mul(8);
-    f.op(Instruction::I32Add);
-    f.set(e);
-    f.get(e);
-    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
-    f.op(Instruction::I32Eqz);
-    f.get(e);
-    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
-    f.get(key);
-    f.op(Instruction::I32Eq);
-    f.op(Instruction::I32Or);
-    f.op(Instruction::BrIf(1));
-    f.get(i);
-    f.add(1);
-    f.global_get(Global::SpillCap);
-    f.sub(1);
-    f.op(Instruction::I32And);
-    f.set(i);
-    f.op(Instruction::Br(0));
-    f.op(Instruction::End);
-    f.op(Instruction::End);
-}
-
-/// Stores the entry `(key, count)`, whose key the map lacks, at the empty
-/// slot its probe ends at.
-fn spill_put(f: &mut Func, key: u32, count: u32) {
-    let [i, e] = f.locals([Val::I32, Val::I32]);
-    spill_find(f, key, i, e);
-    f.get(e);
-    f.get(key);
-    f.op(Instruction::I32Store(mem(HEAP, 0, 2)));
-    f.get(e);
-    f.get(count);
-    f.op(Instruction::I32Store(mem(HEAP, 4, 2)));
-}
-
-/// Doubles the spill map (16 entries at first), moving its entries.
-fn spill_grow(f: &mut Func, m: &Module) {
-    let [old, cap, at, key, count] = f.locals([Val::I32, Val::I32, Val::I32, Val::I32, Val::I32]);
-    f.global_get(Global::SpillTab);
-    f.set(old);
-    f.global_get(Global::SpillCap);
-    f.set(cap);
-    f.get(cap);
-    f.mul(2);
-    f.i32(16);
-    f.get(cap);
-    f.op(Instruction::Select);
-    f.global_set(Global::SpillCap);
-    f.global_get(Global::SpillCap);
-    f.mul(8);
-    spill_alloc(f, m);
-    f.global_set(Global::SpillTab);
-    f.global_get(Global::SpillTab);
-    f.i32(0);
-    f.global_get(Global::SpillCap);
-    f.mul(8);
-    f.push(crate::bulk::fill(HEAP));
-    f.get(old);
-    f.op(Instruction::If(BlockType::Empty));
-    f.get(old);
-    f.set(at);
-    f.op(Instruction::Block(BlockType::Empty));
-    f.op(Instruction::Loop(BlockType::Empty));
-    f.get(at);
-    f.get(old);
-    f.get(cap);
-    f.mul(8);
-    f.op(Instruction::I32Add);
-    f.op(Instruction::I32Eq);
-    f.op(Instruction::BrIf(1));
-    f.get(at);
-    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
-    f.set(key);
-    f.get(key);
-    f.op(Instruction::If(BlockType::Empty));
-    f.get(at);
-    f.op(Instruction::I32Load(mem(HEAP, 4, 2)));
-    f.set(count);
-    spill_put(f, key, count);
-    f.op(Instruction::End);
-    f.bump(at, 8);
-    f.op(Instruction::Br(0));
-    f.op(Instruction::End);
-    f.op(Instruction::End);
-    f.get(old);
-    spill_free(f, m);
-    f.op(Instruction::End);
-}
-
-/// Empties slot `i` at address `e` of the spill map and moves back the
-/// entries of its probe run after it, so no probe stops short; frees the
-/// map when it holds no entry.
-fn spill_remove(f: &mut Func, m: &Module, i: u32, e: u32) {
-    let [key, count] = f.locals([Val::I32, Val::I32]);
-    f.get(e);
-    f.i32(0);
-    f.op(Instruction::I32Store(mem(HEAP, 0, 2)));
-    f.global_get(Global::SpillLen);
-    f.sub(1);
-    f.global_set(Global::SpillLen);
-    f.global_get(Global::SpillLen);
-    f.op(Instruction::I32Eqz);
-    f.op(Instruction::If(BlockType::Empty));
-    f.global_get(Global::SpillTab);
-    spill_free(f, m);
-    f.i32(0);
-    f.global_set(Global::SpillTab);
-    f.i32(0);
-    f.global_set(Global::SpillCap);
-    f.op(Instruction::Return);
-    f.op(Instruction::End);
-    // Each later entry of the run, taken out and put back.
-    f.op(Instruction::Block(BlockType::Empty));
-    f.op(Instruction::Loop(BlockType::Empty));
-    f.get(i);
-    f.add(1);
-    f.global_get(Global::SpillCap);
-    f.sub(1);
-    f.op(Instruction::I32And);
-    f.set(i);
-    f.global_get(Global::SpillTab);
-    f.get(i);
-    f.mul(8);
-    f.op(Instruction::I32Add);
-    f.set(e);
-    f.get(e);
-    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
-    f.set(key);
-    f.get(key);
-    f.op(Instruction::I32Eqz);
-    f.op(Instruction::BrIf(1));
-    f.get(e);
-    f.op(Instruction::I32Load(mem(HEAP, 4, 2)));
-    f.set(count);
-    f.get(e);
-    f.i32(0);
-    f.op(Instruction::I32Store(mem(HEAP, 0, 2)));
-    spill_put(f, key, count);
-    f.op(Instruction::Br(0));
-    f.op(Instruction::End);
-    f.op(Instruction::End);
-}
-
-/// Allocates a raw block of the size on the stack, leaving its address.
-fn spill_alloc(f: &mut Func, m: &Module) {
-    f.call(Sym::Inst(m.runtime.alloc));
-}
-
-/// Frees the raw block whose address is on the stack: the free that skips
-/// the collector's candidate test.
-fn spill_free(f: &mut Func, m: &Module) {
-    f.call(Sym::Inst(m.runtime.acyclic.free));
 }
 
 /// One immutable host fact, cached with three states in one guest global.
