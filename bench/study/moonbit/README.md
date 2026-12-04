@@ -14,7 +14,7 @@ Versions measured: moon 0.1.20261023 (3778465 2026-10-23), node v24.19.0.
 
 ```sh
 cargo build --release -p hd_command -j 4            # target/release/hd
-node bench/study/moonbit/compare.ts --build    # hd packages into work/, then moon build
+bash scripts/hd-tools.sh bench-moonbit --build    # hd packages into work/, then moon build
 # the MoonBit half alone:
 cd bench/study/moonbit && /Users/hd/.moon/bin/moon build --target wasm --release
 ```
@@ -22,9 +22,9 @@ cd bench/study/moonbit && /Users/hd/.moon/bin/moon build --target wasm --release
 ## Run
 
 ```sh
-node bench/study/moonbit/compare.ts                        # 11 runs, all programs
-node bench/study/moonbit/compare.ts --runs 5 --only study_json,empty
-node bench/study/moonbit/compare.ts --build --target wasm-gc   # then run with --target wasm-gc
+bash scripts/hd-tools.sh bench-moonbit                        # 11 runs, all programs
+bash scripts/hd-tools.sh bench-moonbit --runs 5 --only study_json,empty
+bash scripts/hd-tools.sh bench-moonbit --build --target wasm-gc   # then run with --target wasm-gc
 ```
 
 Each run is a fresh `node` process; one discarded warm-up, then `--runs`
@@ -55,10 +55,10 @@ rolling checksum, `563962784`.
 The benchmark is registered in both hd runners and this comparison:
 
 ```sh
-node bench/runtime/run.ts target/bench-nested-display-runtime --release --hd target/debug/hd --only nested-display
-node bench/study/run.ts --only progs/nested-display --engines node --hd target/debug/hd --work target/bench-nested-display-study
-node bench/study/moonbit/compare.ts --build --only progs_nested_display --hd target/debug/hd
-node bench/study/moonbit/compare.ts --only progs_nested_display --runs 5
+bash scripts/hd-tools.sh bench-runtime target/bench-nested-display-runtime --release --hd target/debug/hd --only nested-display
+bash scripts/hd-tools.sh bench-study --only progs/nested-display --engines node --hd target/debug/hd --work target/bench-nested-display-study
+bash scripts/hd-tools.sh bench-moonbit --build --only progs_nested_display --hd target/debug/hd
+bash scripts/hd-tools.sh bench-moonbit --only progs_nested_display --runs 5
 ```
 
 `--hd` selects an existing compiler, including a dev compiler. `--only` also

@@ -1,0 +1,264 @@
+use pkg.doc_files.{ToolError, invocation_directory}
+use pkg.metrics_process.{HdCommand, suffix, excerpt}
+use pkg.metrics_capture.run as capture
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_files.manifest
+use pkg.metrics_bench.percentile
+use pkg.json_decode.fixed_two
+use std.encoding.{Deserialize, Serialize}
+use std.encoding.json.{decode, encode, encode_pretty}
+use std.fs.{FsRead, FsWrite, read_text, write_text, remove_dir_all, create_dir_all}
+use std.host.{Env, Sys, env}
+use std.path.Path
+use std.process.Process
+use std.time.{Clock, monotonic, elapsed}
+use std.console.eprintln
+
+@derive(Deserialize)
+struct Case:
+    name: string
+    hd: string
+
+@derive(Deserialize)
+struct Activation:
+    ms: f64
+    out: string
+
+@derive(Serialize)
+struct Samples:
+    ms: List[f64] = []
+    wall: List[f64] = []
+
+@derive(Serialize)
+struct Row:
+    name: string
+    hd: f64
+    mbt: f64
+    hdWall: f64
+    mbtWall: f64
+    samples: Map[string, Samples]
+    loadStart: List[f64]
+    loadEnd: List[f64]
+
+@derive(Deserialize)
+struct Host:
+    version: string
+    load: List[f64]
+
+fn host!(root: Path) -> Result[Host, ToolError] $ Process + Clock:
+    result := capture!(
+        &HdCommand {
+            argv: [
+                "node",
+                "-p",
+                "JSON.stringify({version:process.version,load:require('node:os').loadavg()})",
+            ],
+            display: "node host metadata",
+        },
+        [],
+        root,
+    )?
+    decode::[Host](result.stdout).map_err(fn(error): ToolError.Host("$error"))
+
+fn command!(
+    root: Path,
+    argv: List[string],
+    environment: List[(string, string?)] = [],
+) -> Result[void, ToolError] $ Process + Clock:
+    result := capture!(
+        &HdCommand { argv, display: argv.join(" ") },
+        [],
+        root,
+        environment,
+        seconds=300,
+    )?
+    if result.timed_out || result.status != .Some(0):
+        return .Err(.Host(result.stderr + result.stdout))
+    .Ok(())
+
+fn once!(
+    root: Path,
+    kind: string,
+    file: Path,
+) -> Result[(Activation, f64), ToolError] $ Process + Clock:
+    start := monotonic()
+    result := capture!(
+        &HdCommand {
+            argv: ["node", string(root.join("host/bench-moonbit.ts")), kind, string(file)],
+            display: "$kind $file",
+        },
+        [],
+        root,
+        seconds=300,
+    )?
+    wall := f64(elapsed(start).as_milliseconds())
+    if result.timed_out || result.status != .Some(0):
+        return .Err(.Host("$kind $file: ${suffix(result.stderr, 400)}"))
+    activation := decode::[Activation](result.stdout).map_err(fn(error): ToolError.Host("$error"))?
+    .Ok((activation, wall))
+
+# The reference uses the upper middle sample at even counts.
+fn median(values: List[f64]) -> f64:
+    percentile(values, 100.0 * f64(values.len() / 2 + 1) / f64(values.len()))
+
+pub fn run!(
+    root: Path,
+    args: List[string],
+) -> Result[string, ToolError] $ Process + Clock + FsRead + FsWrite + Env + Sys + Console:
+    here := root.join("bench/study/moonbit")
+    work := here.join("work")
+    let target = "wasm"
+    let runs: usize = 11
+    let only: List[string]? = .None
+    let hd = string(root.join("target/release/hd"))
+    let build = false
+    let i = 0
+    while i < args.len():
+        arg := args[i]
+        if arg == "--build":
+            build = true
+        else if ["--target", "--runs", "--only", "--hd"].contains(&arg) && i + 1 < args.len():
+            i += 1
+            value := args[i]
+            match arg:
+                "--target" => target = value
+                "--runs" =>
+                    runs = value.parse::[usize]().map_err(fn(error): ToolError.Host("$error"))?
+                "--only" => only = .Some(value.split(",").collect())
+                _ => hd = string(invocation_directory().join(value).normalize())
+        else:
+            return .Err(.Host("unknown flag $arg"))
+        i += 1
+    if target != "wasm" && target != "wasm-gc":
+        return .Err(.Host("unknown --target $target"))
+    if runs == 0:
+        return .Err(.Host("--runs must be positive"))
+    cases := decode::[List[Case]](
+        read_text!(here.join("cases.json")).map_err(fn(error): ToolError.Host("$error"))?
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+        .filter(fn(item):
+            only.map(fn(names): names.contains(&item.name)).unwrap_or(true)
+        )
+    if cases.is_empty():
+        return .Err(.Host("no matching program"))
+    create_dir_all!(work).map_err(fn(error): ToolError.Host("$error"))?
+    if build:
+        for item in cases:
+            dir := work.join(item.name)
+            _ := remove_dir_all!(dir)
+            source := if item.hd.is_empty():
+                """pub fn main() -> void:
+    if 1 + 1 != 2: panic("wrong")
+"""
+            else:
+                read_text!(root.join(item.hd)).map_err(fn(error): ToolError.Host("$error"))?
+            write_tree!(
+                dir,
+                {
+                    "hd.toml": manifest(item.name.replace("_", "-"), ["Console", "Clock"]),
+                    "src/main.hd": source,
+                },
+            )?
+            command!(
+                dir,
+                ["nice", hd, "build", "--release", "--engine", "node"],
+                [("HD_CACHE", .Some(string(work.join("cache"))))],
+            )?
+        command!(
+            here,
+            [
+                "nice",
+                env("MOON").unwrap_or("/Users/hd/.moon/bin/moon"),
+                "build",
+                "--target",
+                target,
+                "--release",
+                cases.map(fn(item): item.name)...
+            ]
+        )?
+        return .Ok("")
+    let mut rows: List[Row] = []
+    for item in cases:
+        let mut samples: Map[string, Samples] = { "hd": Samples {}, "mbt": Samples {} }
+        let mut outputs: Map[string, string] = {}
+        load_start := host!(root)?.load
+        for round in 0..runs + 1:
+            # round 0 is reference i=-1, so MoonBit runs first.
+            kinds := if round % 2 == 1: ["hd", "mbt"] else: ["mbt", "hd"]
+            for kind in kinds:
+                file := if kind == "hd":
+                    work.join("${item.name}/build/release/${item.name.replace("_", "-")}.wasm")
+                else:
+                    here.join("_build/$target/release/build/${item.name}/${item.name}.wasm")
+                let (activation, wall) = once!(root, kind, file)?
+                if !outputs.contains_key(kind):
+                    outputs[kind] = activation.out
+                if activation.out != outputs[kind]:
+                    return .Err(.Host("${item.name} $kind: output changed between runs"))
+                if round > 0:
+                    samples[kind].ms.push(activation.ms)
+                    samples[kind].wall.push(wall)
+        if outputs["hd"] != outputs["mbt"]:
+            return .Err(
+                .Host(
+                    "${item.name}: stdout differs\n hd:  ${encode(excerpt(outputs["hd"], 200))}\n mbt: ${encode(excerpt(outputs["mbt"], 200))}",
+                ),
+            )
+        rows.push(
+            Row {
+                name: item.name,
+                hd: median(samples["hd"].ms),
+                mbt: median(samples["mbt"].ms),
+                hdWall: median(samples["hd"].wall),
+                mbtWall: median(samples["mbt"].wall),
+                samples,
+                loadStart: load_start,
+                loadEnd: host!(root)?.load,
+            },
+        )
+        eprintln("done ${item.name}")
+    metadata := host!(root)?
+    let mut lines = [
+        "MoonBit target $target; node ${metadata.version}, runs $runs (median, 1 discarded warm-up), load avg at end ${metadata.load.map(fn(value): fixed_two(*value)).join(" ")}"
+    ]
+    for wall in [false, true]:
+        lines.extend(
+            [
+                "",
+                if wall: "Wall time (whole node process)" else: "Run time (entry call only, after instantiation)",
+                "",
+                "| program | hd default ms | MoonBit default ms | hd/MBT |",
+                "| --- | ---: | ---: | ---: |",
+            ]
+        )
+        let logs = 0.0
+        let count = 0
+        for row in rows:
+            a := if wall: row.hdWall else: row.hd
+            b := if wall: row.mbtWall else: row.mbt
+            lines.push(
+                "| ${row.name} | ${a.to_fixed(if a < 10.0: 2 else: 1)} | ${b.to_fixed(if b < 10.0: 2 else: 1)} | ${fixed_two(a / b)} |"
+            )
+            if row.name != "empty":
+                logs += (a / b).ln()
+                count += 1
+        lines.push("| **geomean (excl. empty)** | | | ${fixed_two((logs / f64(count)).exp())} |")
+    # Typed envelope preserves all sample arrays, metadata and load measurements.
+    write_text!(
+        work.join("comparison-$target.json"),
+        encode_pretty(Report { target, node: metadata.version, runs, rows }),
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    .Ok(lines.join("\n") + "\n")
+
+@derive(Serialize)
+struct Report:
+    target: string
+    node: string
+    runs: usize
+    rows: List[Row]
+
+tests:
+    it("MoonBit median uses upper middle sample"):
+        assert_equal(median([3.0, 1.0, 2.0, 4.0]), 3.0)
