@@ -970,13 +970,17 @@ mod packed {
         used: u64,
     }
 
+    /// A pack open for reading. Shared, so a read holds it after the
+    /// snapshot's lock is released, and a handle evicted meanwhile closes
+    /// when its last read ends. Every read of it is positioned
+    /// ([`files::read_exact_at`]): it has no cursor to share.
     struct Opened {
-        file: files::Handle,
+        file: Arc<files::Handle>,
         len: u64,
     }
 
-    /// What a reader has read: each shard's head once (`None` when it
-    /// has none), and the pages under it.
+    /// What a reader has read of one shard: its head once (`None` when
+    /// it has none), and the pages under it.
     #[derive(Default)]
     struct Snapshot {
         views: BTreeMap<u8, View>,
@@ -985,7 +989,6 @@ mod packed {
         pages: BTreeMap<(u8, u64), (Entries, u32)>,
         /// The segment buckets read under the views (#2458).
         segments: SegmentCache,
-        files: BTreeMap<u128, Opened>,
         touched: BTreeMap<Key, u64>,
         /// Packs found missing after the index was read again: each one
         /// refreshes the view at most once per run.
@@ -994,7 +997,13 @@ mod packed {
 
     pub(super) struct Store {
         root: PathBuf,
-        snapshot: Mutex<Option<Snapshot>>,
+        /// Each shard's snapshot under its own lock, so lookups of
+        /// different shards never wait for each other (rustc shards its
+        /// query caches the same way).
+        snapshot: [Mutex<Option<Snapshot>>; SHARDS as usize],
+        /// The packs open for reading, at most [`MAX_HANDLES`]; taken
+        /// after a shard's lock, never before.
+        packs: Mutex<BTreeMap<u128, Opened>>,
         used: AtomicU64,
         /// The namespace directory was found or made.
         rooted: AtomicBool,
@@ -1491,14 +1500,13 @@ mod packed {
         out
     }
 
-    fn read_footer(file: &mut File, len: u64) -> io::Result<Frames> {
+    fn read_footer(file: &File, len: u64) -> io::Result<Frames> {
         let trailer = u64::try_from(HEADER).expect("small");
         if len < trailer {
             return Err(invalid("cache pack has no footer"));
         }
         let mut tail = [0; HEADER];
-        file.seek(SeekFrom::Start(len - trailer))?;
-        file.read_exact(&mut tail)?;
+        files::read_exact_at(file, &mut tail, len - trailer)?;
         let count = u64_at(&tail, 0);
         let rows_len = count
             .checked_mul(u64::try_from(FOOT_ROW).expect("small"))
@@ -1509,8 +1517,7 @@ mod packed {
         }
         let start = len - trailer - rows_len;
         let mut bytes = vec![0; usize::try_from(rows_len).map_err(io::Error::other)?];
-        file.seek(SeekFrom::Start(start))?;
-        file.read_exact(&mut bytes)?;
+        files::read_exact_at(file, &mut bytes, start)?;
         if checksum(&bytes) != u128_at(&tail, 8) {
             return Err(invalid("invalid cache pack footer"));
         }
@@ -1631,6 +1638,27 @@ mod packed {
             fn deref_mut(&mut self) -> &mut File {
                 &mut self.file
             }
+        }
+
+        /// A reader of `file` from an offset that moves no cursor of the
+        /// file's (`pread`), so reads of one shared handle need no lock, as
+        /// git's pack reads share a mapped window.
+        pub(super) struct At<'a>(pub &'a File, pub u64);
+
+        impl io::Read for At<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                #[cfg(unix)]
+                let n = std::os::unix::fs::FileExt::read_at(self.0, buf, self.1)?;
+                #[cfg(windows)]
+                let n = std::os::windows::fs::FileExt::seek_read(self.0, buf, self.1)?;
+                self.1 += n as u64;
+                Ok(n)
+            }
+        }
+
+        /// Fills `buf` from `file` at `offset` ([`At`]).
+        pub(super) fn read_exact_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<()> {
+            io::Read::read_exact(&mut At(file, offset), buf)
         }
 
         /// Whether `error`, opening or querying a file an index named, says
@@ -3062,7 +3090,8 @@ mod packed {
         pub(super) fn new(root: &Path) -> Self {
             Self {
                 root: root.join(NAMESPACE),
-                snapshot: Mutex::new(None),
+                snapshot: std::array::from_fn(|_| Mutex::new(None)),
+                packs: Mutex::new(BTreeMap::new()),
                 used: AtomicU64::new(0),
                 published: AtomicU32::new(0),
                 rooted: AtomicBool::new(false),
@@ -3088,8 +3117,15 @@ mod packed {
             }
         }
 
-        fn state(&self) -> MutexGuard<'_, Option<Snapshot>> {
-            self.snapshot
+        /// Shard `shard`'s snapshot.
+        fn state(&self, shard: u8) -> MutexGuard<'_, Option<Snapshot>> {
+            self.snapshot[usize::from(shard)]
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        }
+
+        fn packs(&self) -> MutexGuard<'_, BTreeMap<u128, Opened>> {
+            self.packs
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
         }
@@ -3337,7 +3373,10 @@ mod packed {
             let file = files::open(&path)?;
             count!(packs_opened, 1);
             let len = file.metadata()?.len();
-            Ok(Opened { file, len })
+            Ok(Opened {
+                file: Arc::new(file),
+                len,
+            })
         }
 
         /// `key`'s location in the snapshot, reading its shard's log once
@@ -3440,46 +3479,65 @@ mod packed {
             guard.get_or_insert_with(Snapshot::default)
         }
 
+        /// Cost: the key's shard's lock held for the lookup (its pages
+        /// and log read once per run), the packs' lock for a map lookup,
+        /// then one positioned read of the entry with no lock held. So a
+        /// hit waits only for a lookup in the same shard, and hits read
+        /// in parallel, as git's pack reads share a mapped window without
+        /// a lock. The entry is read straight into its shared buffer: no
+        /// second copy.
         pub(super) fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
+            use hd_base::trace::{Wait, wait};
             self.used.store(1, Ordering::Relaxed);
-            let mut guard = self.state();
-            let state = Self::snapshot(&mut guard);
-            let loc = self.opened(state, (kind as u16, key.0))?;
-            let opened = state.files.get_mut(&loc.pack)?;
-            if loc.len > MAX_ENTRY || loc.offset.checked_add(loc.len)? > opened.len {
+            let k = (kind as u16, key.0);
+            let (loc, file, len) = {
+                let mut guard = wait(Wait::CacheGet, || self.state(shard_of(key.0)));
+                let state = Self::snapshot(&mut guard);
+                let (loc, file, len) = self.opened(state, k)?;
+                let at = unix_now();
+                if at.saturating_sub(loc.used) > USE_MARK_AGE.as_secs() {
+                    state.touched.insert(k, at);
+                }
+                (loc, file, len)
+            };
+            if loc.len > MAX_ENTRY || loc.offset.checked_add(loc.len)? > len {
                 return None;
             }
-            let mut bytes = vec![0; usize::try_from(loc.len).ok()?];
-            opened.file.seek(SeekFrom::Start(loc.offset)).ok()?;
-            opened.file.read_exact(&mut bytes).ok()?;
-            let at = unix_now();
-            if at.saturating_sub(loc.used) > USE_MARK_AGE.as_secs() {
-                state.touched.insert((kind as u16, key.0), at);
-            }
-            Some(Arc::from(bytes))
+            let mut bytes: Arc<[u8]> =
+                std::iter::repeat_n(0, usize::try_from(loc.len).ok()?).collect();
+            files::read_exact_at(&file, Arc::get_mut(&mut bytes)?, loc.offset).ok()?;
+            Some(bytes)
         }
 
-        /// `key`'s location, with its pack open in the snapshot. Packs are
-        /// immutable and a merge or GC removes one only after committing
-        /// an index that no longer names it, so a pack the snapshot names
-        /// but cannot find means its pages predate another process's
-        /// commit. The snapshot then reads the heads and pages again, once
-        /// per vanished pack, as git rescans its packs when one disappears
-        /// (`reprepare_packed_git`). Cost: nothing on a hit or an ordinary
-        /// miss; per vanished pack, the heads and pages read after it.
-        fn opened(&self, state: &mut Snapshot, key: Key) -> Option<Location> {
+        /// `key`'s location in its shard's snapshot, with its pack, opened,
+        /// and the pack's length. Packs are immutable and a merge or GC
+        /// removes one only after committing an index that no longer
+        /// names it, so a pack the snapshot names but cannot find means
+        /// its pages predate another process's commit. The shard then
+        /// reads its head and pages again, once per vanished pack, as git
+        /// rescans its packs when one disappears (`reprepare_packed_git`).
+        /// Cost: nothing on a hit or an ordinary miss; per vanished pack,
+        /// the head and pages read after it.
+        fn opened(
+            &self,
+            state: &mut Snapshot,
+            key: Key,
+        ) -> Option<(Location, Arc<files::Handle>, u64)> {
             loop {
                 let loc = self.locate(state, key)?;
-                if state.files.contains_key(&loc.pack) {
-                    return Some(loc);
+                let mut packs = self.packs();
+                if let Some(opened) = packs.get(&loc.pack) {
+                    return Some((loc, Arc::clone(&opened.file), opened.len));
                 }
                 match self.open(loc.pack) {
-                    Ok(file) => {
-                        if state.files.len() >= MAX_HANDLES {
-                            state.files.pop_first();
+                    Ok(opened) => {
+                        if packs.len() >= MAX_HANDLES {
+                            packs.pop_first();
                         }
-                        state.files.insert(loc.pack, file);
-                        return Some(loc);
+                        let file = Arc::clone(&opened.file);
+                        let len = opened.len;
+                        packs.insert(loc.pack, opened);
+                        return Some((loc, file, len));
                     }
                     // A pack the index still names after a refresh is
                     // missing for good: a miss, left to the collection.
@@ -3494,7 +3552,7 @@ mod packed {
 
         pub(super) fn touch(&self, kind: EntryKind, key: &Hash128) {
             self.used.store(1, Ordering::Relaxed);
-            let mut guard = self.state();
+            let mut guard = self.state(shard_of(key.0));
             let state = Self::snapshot(&mut guard);
             let k = (kind as u16, key.0);
             let at = unix_now();
@@ -3509,18 +3567,10 @@ mod packed {
         /// Applies the pending recency marks of `shard` to the rows they
         /// name.
         fn merge_touches(&self, shard: &mut Shard) -> io::Result<()> {
-            let id = shard.id;
-            let touched: Vec<(Key, u64)> = self.state().as_mut().map_or_else(Vec::new, |s| {
-                let mine: Vec<Key> = s
-                    .touched
-                    .keys()
-                    .filter(|k| shard_of(k.1) == id)
-                    .copied()
-                    .collect();
-                mine.into_iter()
-                    .filter_map(|k| s.touched.remove(&k).map(|at| (k, at)))
-                    .collect()
-            });
+            let touched: Vec<(Key, u64)> =
+                self.state(shard.id).as_mut().map_or_else(Vec::new, |s| {
+                    std::mem::take(&mut s.touched).into_iter().collect()
+                });
             for (key, used) in touched {
                 if let Some(loc) = shard.get(key)?
                     && used > loc.used
@@ -3533,17 +3583,20 @@ mod packed {
 
         /// The shards with pending recency marks.
         fn touched_shards(&self) -> BTreeSet<u8> {
-            self.state()
-                .as_ref()
-                .map(|s| s.touched.keys().map(|k| shard_of(k.1)).collect())
-                .unwrap_or_default()
+            (0..SHARDS)
+                .filter(|&shard| {
+                    self.state(shard)
+                        .as_ref()
+                        .is_some_and(|s| !s.touched.is_empty())
+                })
+                .collect()
         }
 
         /// The snapshot after this process's commit to `shard`: its log as
         /// this writer left it, and the pages it folded; other pages are
         /// read again when needed.
         fn adopt(&self, shard: &Shard) {
-            let mut guard = self.state();
+            let mut guard = self.state(shard.id);
             let state = guard.get_or_insert_with(Snapshot::default);
             state.views.insert(
                 shard.id,
@@ -3962,9 +4015,11 @@ mod packed {
                 ) {
                     return None;
                 }
-                if let Some(state) = self.state().as_mut() {
-                    state.views.clear();
-                    state.pages.clear();
+                for shard in 0..SHARDS {
+                    if let Some(state) = self.state(shard).as_mut() {
+                        state.views.clear();
+                        state.pages.clear();
+                    }
                 }
                 if let Some(bytes) = self.get(kind, key) {
                     return Some(bytes);
@@ -3972,8 +4027,8 @@ mod packed {
             } else {
                 // The snapshot may predate another run's publication of
                 // this entry, which let the claim go: read its shard again.
-                if let Some(state) = self.state().as_mut() {
-                    let shard = shard_of(key.0);
+                let shard = shard_of(key.0);
+                if let Some(state) = self.state(shard).as_mut() {
                     state.views.remove(&shard);
                     state.pages.retain(|(s, _), _| *s != shard);
                 }
@@ -4378,8 +4433,8 @@ mod packed {
         /// The keys whose rows may name pack `id`: its footer's. `None` when
         /// it has no readable footer.
         fn footer_keys(&self, id: u128) -> Option<Vec<Key>> {
-            let mut opened = self.open(id).ok()?;
-            let frames = read_footer(&mut opened.file, opened.len).ok()?;
+            let opened = self.open(id).ok()?;
+            let frames = read_footer(&opened.file, opened.len).ok()?;
             Some(frames.into_iter().map(|(key, _, _)| key).collect())
         }
 
@@ -4454,15 +4509,14 @@ mod packed {
             let mut frames = Frames::new();
             let mut moved = BTreeMap::<u8, Vec<(Key, u128, u64, u64, u64)>>::new();
             for source in sources {
-                let mut file = match self.open(source.id) {
+                let file = match self.open(source.id) {
                     Ok(opened) => opened.file,
                     // Another collection or merge took it first.
                     Err(e) if files::gone(&e) => return Ok(0),
                     Err(e) => return Err(e),
                 };
                 for &(key, from, len) in &source.copy {
-                    file.seek(SeekFrom::Start(from))?;
-                    let got = io::copy(&mut (&mut *file).take(len), &mut lease.file)?;
+                    let got = io::copy(&mut files::At(&file, from).take(len), &mut lease.file)?;
                     count!(merge_frames, 1);
                     count!(merge_bytes, got);
                     if got != len {
@@ -4583,7 +4637,7 @@ mod packed {
             for id in ids.into_iter().take(FANOUT) {
                 match self
                     .open(id)
-                    .and_then(|mut opened| read_footer(&mut opened.file, opened.len))
+                    .and_then(|opened| read_footer(&opened.file, opened.len))
                 {
                     Ok(frames) => {
                         let mut copy = Frames::new();
@@ -4640,14 +4694,13 @@ mod packed {
             let mut total = 0_u64;
             // The shards this process just committed to: their totals as it
             // left them, with no read.
-            let known: BTreeMap<u8, Option<u64>> =
-                self.state().as_ref().map_or_else(BTreeMap::new, |s| {
-                    s.views
-                        .iter()
-                        .filter(|(_, v)| v.committed)
-                        .map(|(&k, v)| (k, v.total))
-                        .collect()
-                });
+            let known: BTreeMap<u8, Option<u64>> = (0..SHARDS)
+                .filter_map(|shard| {
+                    let state = self.state(shard);
+                    let view = state.as_ref()?.views.get(&shard)?;
+                    view.committed.then_some((shard, view.total))
+                })
+                .collect();
             for shard in 0..SHARDS {
                 if let Some(&known) = known.get(&shard) {
                     total = total.saturating_add(known?);
@@ -5834,7 +5887,7 @@ mod packed {
             // Cache the old page without retaining an open pack descriptor.
             let mut reader = Store::new(&root);
             {
-                let mut guard = reader.state();
+                let mut guard = reader.state(shard_of(key.1));
                 let snapshot = Store::snapshot(&mut guard);
                 assert_eq!(reader.locate(snapshot, key), Some(location));
             }
@@ -5905,7 +5958,7 @@ mod packed {
             writer.open_shard(0)?.fold()?;
             let reader = Store::new(&root);
             let view = reader.read_view(0);
-            Store::snapshot(&mut reader.state()).views.insert(0, view);
+            Store::snapshot(&mut reader.state(0)).views.insert(0, view);
             writer.publish(&batch(30, 60))?;
             let visited = Arc::new(AtomicBool::new(false));
             let visiting = Arc::clone(&visited);
@@ -6740,7 +6793,7 @@ mod packed {
                     })
                 );
             }
-            assert!(reader.state().as_ref().unwrap().files.len() <= MAX_HANDLES);
+            assert!(reader.packs().len() <= MAX_HANDLES);
             let collected = store.collect(16 * 1024).unwrap();
             assert!(collected.after <= 16 * 1024, "{collected:?}");
             eprintln!(
@@ -7156,7 +7209,7 @@ mod packed {
             let reader = Store::new(&root);
             let view = reader.read_view(0);
             assert_eq!(view.head.map(Head::buckets), Some(1));
-            Store::snapshot(&mut reader.state()).views.insert(0, view);
+            Store::snapshot(&mut reader.state(0)).views.insert(0, view);
             writer.publish(&batch(30, 60)).unwrap();
             let mut shard = writer.open_shard(0).unwrap();
             shard.fold().unwrap();
@@ -7201,7 +7254,7 @@ mod packed {
             let survivor = (0..60).find(|&k| head.bucket(key(k)) == 1).unwrap();
             let reader = Store::new(&root);
             let view = reader.read_view(0);
-            Store::snapshot(&mut reader.state()).views.insert(0, view);
+            Store::snapshot(&mut reader.state(0)).views.insert(0, view);
             let mut shard = writer.open_shard(0).unwrap();
             for k in (0..60).filter(|&k| k != survivor) {
                 shard.remove((EntryKind::Check as u16, key(k))).unwrap();

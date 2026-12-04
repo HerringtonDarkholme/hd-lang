@@ -1,10 +1,11 @@
 //! A timing trace (#1802 draft 31): with `HD_TRACE=FILE`, `hd` records one
-//! event per scheduler task and per named serial phase, and writes them as
+//! event per scheduler task and per named serial phase, and one total per
+//! timed lock ([`Wait`]), and writes them as
 //! Chrome trace-event JSON, the format of Clang's `-ftime-trace` and
 //! rustc's `-Z self-profile` converters, which Perfetto opens. Off, a span
 //! costs one relaxed load; on, two clock reads and one locked push.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
@@ -70,12 +71,55 @@ impl Drop for Span {
     }
 }
 
-/// Every event recorded so far, in order of their ends.
+/// A shared lock whose waits the trace totals (#2632).
+#[derive(Clone, Copy)]
+pub enum Wait {
+    /// The disk cache's snapshot, taken by every entry read.
+    CacheGet,
+    /// The build's stage report, taken by every task.
+    Report,
+}
+
+const WAITS: [&str; 2] = ["cache get", "report"];
+/// Per [`Wait`]: the locks taken and the ns spent taking them.
+static WAITED: [(AtomicU64, AtomicU64); 2] = [const { (AtomicU64::new(0), AtomicU64::new(0)) }; 2];
+
+/// Takes a lock with `acquire`, adding its wait to `lock`'s total while
+/// the trace is on. Off, it costs one relaxed load.
+pub fn wait<T>(lock: Wait, acquire: impl FnOnce() -> T) -> T {
+    if !ON.load(Ordering::Relaxed) {
+        return acquire();
+    }
+    let at = Instant::now();
+    let guard = acquire();
+    let ns = u64::try_from(at.elapsed().as_nanos()).unwrap_or(u64::MAX);
+    let (taken, waited) = &WAITED[lock as usize];
+    taken.fetch_add(1, Ordering::Relaxed);
+    waited.fetch_add(ns, Ordering::Relaxed);
+    guard
+}
+
+/// Every event recorded so far, in order of their ends, then one `wait`
+/// event per [`Wait`] lock taken: its total wait as its length, and the
+/// locks taken in its name.
 #[must_use]
 pub fn take() -> Vec<Event> {
-    std::mem::take(
+    let mut events = std::mem::take(
         &mut *EVENTS
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner),
-    )
+    );
+    for (name, (taken, waited)) in WAITS.iter().zip(&WAITED) {
+        let taken = taken.swap(0, Ordering::Relaxed);
+        if taken > 0 {
+            events.push(Event {
+                name: format!("{name} lock: {taken} taken"),
+                cat: "wait",
+                thread: 0,
+                start_us: 0,
+                dur_us: waited.swap(0, Ordering::Relaxed) / 1000,
+            });
+        }
+    }
+    events
 }

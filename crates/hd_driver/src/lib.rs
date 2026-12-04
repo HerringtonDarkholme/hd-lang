@@ -4016,6 +4016,11 @@ impl Run<'_> {
     }
 
     /// Whether this checked build links the checked report's hooks.
+    /// The stage report, its wait timed under `HD_TRACE`.
+    fn report_lock(&self) -> std::sync::MutexGuard<'_, PipelineReport> {
+        hd_base::trace::wait(hd_base::trace::Wait::Report, || lock(&self.report))
+    }
+
     fn report(&self) -> bool {
         cfg!(feature = "checked-report") && self.checked() && self.checked_report
     }
@@ -4188,11 +4193,11 @@ impl Run<'_> {
     fn stage<T>(&self, s: Stage, r: StageResult<T>) -> Option<T> {
         match r {
             Ok(v) => {
-                lock(&self.report).ok(s);
+                self.report_lock().ok(s);
                 Some(v)
             }
             Err(e) => {
-                lock(&self.report).not_implemented(s, &e.what);
+                self.report_lock().not_implemented(s, &e.what);
                 self.stop(s, &e);
                 None
             }
@@ -4226,7 +4231,7 @@ impl Run<'_> {
     }
 
     fn blocked(&self, s: Stage) {
-        lock(&self.report).blocked(s);
+        self.report_lock().blocked(s);
     }
 
     fn item_module(&self, item: DefId) -> Option<ModuleId> {
@@ -4335,7 +4340,7 @@ impl Run<'_> {
 
     fn skim(&self, m: usize) {
         self.skim_of(m);
-        lock(&self.report).ok(Stage::Skim);
+        self.report_lock().ok(Stage::Skim);
     }
 
     /// The full parse, on demand (the "full parse if needed" of M1). Its
@@ -4350,10 +4355,10 @@ impl Run<'_> {
                 *c.tasks.entry("Parse").or_default() += 1;
             }
             if p.is_ok() {
-                lock(&self.report).ok(Stage::Parse);
+                self.report_lock().ok(Stage::Parse);
             } else {
                 let code = p.diagnostics[0].code.as_str();
-                lock(&self.report)
+                self.report_lock()
                     .not_implemented(Stage::Parse, &format!("full parser reports {code}"));
                 let mut d = lock(&self.diags);
                 for x in &p.diagnostics {
@@ -4463,7 +4468,7 @@ impl Run<'_> {
     #[inline(never)]
     fn unit_graph(&self, sp: &dyn Spawn) {
         let g = &self.graph;
-        lock(&self.report).ok(Stage::UnitGraph);
+        self.report_lock().ok(Stage::UnitGraph);
         // `hd check FILE` checks only what FILE reaches (`Run::check_scope`).
         let _ = self.check_scope.set(self.check_scope());
         let checked = self.check_scope.get().and_then(Option::as_ref);
@@ -5184,7 +5189,7 @@ impl Run<'_> {
         iface.set_broken(&names, out.broken_names, &mentions);
         lock(&self.diags).append(&diags);
         self.note_iface(&unit.path, &iface, true);
-        lock(&self.report).ok(Stage::UnitIface);
+        self.report_lock().ok(Stage::UnitIface);
         self.iface_index.insert(unit.id, &iface);
         let _ = self.iface[fi].set(Some(Arc::new(iface)));
         if !input && !broken {
@@ -5225,7 +5230,7 @@ impl Run<'_> {
         }
         self.emit_iface_diags(fi, &kept.diags);
         self.note_iface(&unit.path, iface, false);
-        lock(&self.report).ok(Stage::UnitIface);
+        self.report_lock().ok(Stage::UnitIface);
         self.iface_index.insert(unit.id, iface);
         let _ = self.iface[fi].set(Some(Arc::clone(iface)));
         true
@@ -5576,7 +5581,7 @@ impl Run<'_> {
         iface.names_hash = names_hash(sections.get(3)?.as_ref(), sections.get(4)?.as_ref());
         self.emit_iface_diags(fi, &diags);
         self.note_iface(&unit.path, &iface, false);
-        lock(&self.report).ok(Stage::UnitIface);
+        self.report_lock().ok(Stage::UnitIface);
         self.iface_index.insert(unit.id, &iface);
         let _ = self.iface[fi].set(Some(Arc::new(iface)));
         Some(mentions)
@@ -5612,13 +5617,13 @@ impl Run<'_> {
         else {
             return false;
         };
-        lock(&self.report).ok(Stage::HeaderCheck);
+        self.report_lock().ok(Stage::HeaderCheck);
         self.emit_iface_diags(fi, &uses);
         self.emit_findings(&found);
         let _ = self.init_runs[fi].set(Vec::new());
-        lock(&self.report).ok(Stage::InitOrder);
+        self.report_lock().ok(Stage::InitOrder);
         let m = self.table.units[fi].modules[0].idx();
-        lock(&self.report).ok(Stage::ModulePrep);
+        self.report_lock().ok(Stage::ModulePrep);
         self.read_check(m, check, Some(Arc::from(join_sections(check))));
         let _ = self.prep[m].set(None);
         true
@@ -6236,7 +6241,7 @@ impl Run<'_> {
         ) else {
             return false;
         };
-        lock(&self.report).ok(Stage::HeaderCheck);
+        self.report_lock().ok(Stage::HeaderCheck);
         self.emit_iface_diags(fi, &uses);
         self.emit_findings(&found);
         self.keep_input(
@@ -6384,7 +6389,7 @@ impl Run<'_> {
             encode_runs(&out)
         };
         let _ = self.init_runs[fi].set(out);
-        lock(&self.report).ok(Stage::InitOrder);
+        self.report_lock().ok(Stage::InitOrder);
         // An initialization cycle is reported again by every run.
         (!stuck).then_some(bytes)
     }
@@ -6683,7 +6688,7 @@ impl Run<'_> {
             let mut c = lock(&self.counters);
             c.overlap_pairs += tried;
         }
-        lock(&self.report).ok(Stage::Coherence);
+        self.report_lock().ok(Stage::Coherence);
         let bytes = if found.is_empty() {
             Some(Vec::new())
         } else {
@@ -6820,7 +6825,7 @@ impl Run<'_> {
             });
             return false;
         };
-        lock(&self.report).ok(Stage::Coherence);
+        self.report_lock().ok(Stage::Coherence);
         {
             let mut d = lock(&self.diags);
             for (item, other, msg) in found {
@@ -6830,7 +6835,7 @@ impl Run<'_> {
         }
         for (&f, r) in units.iter().zip(runs) {
             let _ = self.init_runs[f].set(r);
-            lock(&self.report).ok(Stage::InitOrder);
+            self.report_lock().ok(Stage::InitOrder);
         }
         true
     }
@@ -7174,7 +7179,7 @@ impl Run<'_> {
             if let Some(findings) = cached_analysis {
                 self.lint_keep(mi, findings);
             }
-            lock(&self.report).ok(Stage::ModulePrep);
+            self.report_lock().ok(Stage::ModulePrep);
             let fetched = entry.is_some();
             self.read_check(mi, &sections, entry);
             if fetched {
@@ -7455,7 +7460,7 @@ impl Run<'_> {
     #[cold]
     #[inline(never)]
     fn body_failure(&self, name: &str, reason: &str, message: &str) {
-        let mut report = lock(&self.report);
+        let mut report = self.report_lock();
         report.body_failed += 1;
         *report
             .body_reasons
@@ -7513,7 +7518,7 @@ impl Run<'_> {
         };
         // The report and rendered text of bodies that checked.
         let note_bodies = |bs: &[Body]| {
-            lock(&self.report).body_ok += bs.len();
+            self.report_lock().body_ok += bs.len();
             for b in bs {
                 let path = names.path(b.item);
                 if self.renders_tir(&path) {
@@ -7683,7 +7688,7 @@ impl Run<'_> {
             };
             match hd_check::init::check_init(&cx, item, &module.path, &stmts, top, &mut diags) {
                 Ok((b, facts)) => {
-                    lock(&self.report).body_ok += 1;
+                    self.report_lock().body_ok += 1;
                     init_facts = facts;
                     bodies.push(b);
                 }
@@ -7847,7 +7852,7 @@ impl Run<'_> {
             };
             match checked {
                 Ok(b) => {
-                    lock(&self.report).body_ok += 1;
+                    self.report_lock().body_ok += 1;
                     if let Some(profile) = profile {
                         cfg_bodies.push((bodies.len(), profile));
                     }
@@ -7984,12 +7989,12 @@ impl Run<'_> {
             match hd_check::tests::check_tests(&cx, &module.path, &test_stmts, profile, &mut diags)
             {
                 Ok(t) => {
-                    lock(&self.report).body_ok += t.bodies.len();
+                    self.report_lock().body_ok += t.bodies.len();
                     bodies.extend(t.bodies);
                     let _ = self.tests[m].set((t.items, t.regs));
                 }
                 Err(e) => {
-                    lock(&self.report)
+                    self.report_lock()
                         .body_failures
                         .push(format!("{} tests: {}", module.path, e.what));
                     failed.get_or_insert(e);
@@ -8054,7 +8059,7 @@ impl Run<'_> {
         for (owner, input, e, profile) in defaults {
             match hd_check::check_default(&cx, owner, input, e, &mut diags) {
                 Ok(b) => {
-                    lock(&self.report).body_ok += 1;
+                    self.report_lock().body_ok += 1;
                     if let Some(profile) = profile {
                         cfg_bodies.push((bodies.len(), profile));
                     }
@@ -8081,7 +8086,7 @@ impl Run<'_> {
         {
             match hd_check::check_facts(&cx, h.def, h.node, &mut diags) {
                 Ok(b) => {
-                    lock(&self.report).body_ok += 1;
+                    self.report_lock().body_ok += 1;
                     if let Some(profile) = hd_resolve::lower::cfg_profile(&src, h.node) {
                         cfg_bodies.push((bodies.len(), profile));
                     }
@@ -8163,7 +8168,7 @@ impl Run<'_> {
         }
         note_bodies(&derived.bodies);
         bodies.extend(derived.bodies);
-        lock(&self.report).ok(Stage::Body);
+        self.report_lock().ok(Stage::Body);
         let mut inferred = hd_check::results::inferred(&cx);
         inferred.extend(hd_check::remote::public_results(&cx));
         let unit = module.unit;
@@ -9450,7 +9455,7 @@ impl Run<'_> {
         lock(&self.counters)
             .modules_checked
             .push(self.table.modules[m].path.clone());
-        lock(&self.report).ok(Stage::ModuleFinish);
+        self.report_lock().ok(Stage::ModuleFinish);
         let owned: Vec<Vec<u8>> = sections.iter().map(|s| s.to_vec()).collect();
         self.read_check(m, &owned, Some(Arc::from(join_sections(&owned))));
         if parses {
@@ -9978,7 +9983,7 @@ impl Run<'_> {
 
     #[inline(never)]
     fn package_result(&self, sp: &dyn Spawn) {
-        lock(&self.report).ok(Stage::PackageResult);
+        self.report_lock().ok(Stage::PackageResult);
         self.check_inline_always();
         self.check_opaque_cycles();
         // Recompute the unit graph from current module summaries, including
@@ -10040,7 +10045,7 @@ impl Run<'_> {
                 }
             }
             Goal::Analyze | Goal::CheckTests => {
-                lock(&self.report).not_implemented(
+                self.report_lock().not_implemented(
                     Stage::Collect,
                     "no program root: a library package needs a test plan (§13.1)",
                 );
@@ -10646,7 +10651,7 @@ impl Run<'_> {
             && let Some(sections) = self.lookup(EntryKind::Link, pkey)
             && let Some(w) = sections.first()
         {
-            lock(&self.report).ok(Stage::Collect);
+            self.report_lock().ok(Stage::Collect);
             let _ = self.wasm.set(w.to_vec());
             return;
         }
