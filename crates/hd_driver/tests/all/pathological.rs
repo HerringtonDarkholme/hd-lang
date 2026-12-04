@@ -5726,9 +5726,9 @@ fn the_init_order_is_built_once_per_collect() {
     });
 }
 
-// Wasm: #2063, `hd.test.init` walks the unit graph with a stack in
-// static memory and sorts with a heapsort, so a chain of 2,000 modules
-// initializes in one call that nests none.
+// Wasm: #2063, `hd.test.init` marks the unit graph by a descending sweep
+// over static memory (#2713), so a chain of 2,000 modules initializes in
+// one call that nests none.
 #[test]
 fn a_deep_chain_of_modules_initializes_in_one_flat_call() {
     on_test_stack(|| {
@@ -6640,5 +6640,56 @@ fn drop_after_partial_move_emission_is_linear_in_drops() {
             small > 0 && large <= 5 * small,
             "drop part reads at 400 and 1600 drops: {small} and {large}"
         );
+    });
+}
+
+/// #2620: `depth` nested closure arguments, each to a method of `X` that
+/// chooses among `k` instantiations of `Tk` by the closure's result.
+fn nested_closure_choices(k: usize, depth: usize) -> String {
+    let tys = [
+        "string", "i32", "i64", "u8", "u16", "u32", "u64", "i8", "i16", "f32", "f64", "bool",
+    ];
+    let mut s = String::from(
+        "trait Tk[T]:\n    fn tk(&self, f: fn(i32) -> T) -> T\n\nstruct X:\n    v: i32\n\n",
+    );
+    for t in &tys[..k] {
+        let _ = write!(
+            s,
+            "impl Tk[{t}] for X:\n    fn tk(&self, f: fn(i32) -> {t}) -> {t}: f(self.v)\n\n"
+        );
+    }
+    s.push_str("pub fn main() -> void $ Console:\n    let x = X { v: 1 }\n");
+    for i in 0..depth {
+        let pad = "    ".repeat(i + 1);
+        let _ = writeln!(s, "{pad}let r{i} = x.tk(fn(a{i}):");
+    }
+    for i in (0..depth).rev() {
+        let pad = "    ".repeat(i + 1);
+        let _ = writeln!(s, "{pad}    \"a\"\n{pad})");
+    }
+    s.push_str("    println(\"done\")\n");
+    s
+}
+
+// Checker: a closure argument of an instantiation choice is checked once,
+// before the trials (`trait.resolve.applies.closure`), so nested choices
+// cost their depth times the candidates, not (k+1)^depth.
+#[test]
+fn nested_closure_choices_check_each_body_once() {
+    on_test_stack(|| {
+        let work = |k: usize, depth: usize| {
+            let (out, work) = hd_check::work::count_scan_work(|| {
+                compile(&nested_closure_choices(k, depth), &Goal::Analyze)
+            });
+            assert!(out.diags.is_empty(), "{k}, {depth}: {}", out.render());
+            work
+        };
+        for k in [4, 12] {
+            let (small, large) = (work(k, 3), work(k, 30));
+            assert!(
+                small > 0 && large <= 10 * small,
+                "scan work for {k} candidates at depth 3 and 30: {small} and {large}"
+            );
+        }
     });
 }

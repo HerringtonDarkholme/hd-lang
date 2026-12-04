@@ -242,7 +242,8 @@ code_key      = H("code", pipeline, profile, instance key, item TIR hash,
 - **Use diagnostics.** `HeaderCheck(F)` also reports what F's uses
   report when they name nothing: `unknown-import`, `private-import`,
   `unknown-module`, `ambiguous-import`, `test-only-use` and
-  `cyclic-test-dependency` (`hd_resolve::use_diags`). They read every
+  `cyclic-test-dependency`: the interface build's when it ran this run
+  (`UnitOut::use_diags`), else `hd_resolve::use_diags`. They read every
   unit F's uses reach, which `iface_key` no longer lists, and F's own
   uses, which a body-only use edit changes without changing F's
   interface. So `hdr_key`'s own part adds `reads_key(F)` and the names

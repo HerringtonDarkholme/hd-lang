@@ -60,6 +60,26 @@ pub fn list_reserve[T](items: &mut List[T], additional: usize) -> void
 impl[T] List[T]
 ```
 
+<a id="List.len"></a>
+### `List.len`
+
+```hd
+pub fn len(self) -> usize
+```
+
+Returns the number of items.
+See [std-collections.core.methods](../../../spec/std/collections.md#r-std-collections.core.methods).
+
+<a id="List.push"></a>
+### `List.push`
+
+```hd
+pub fn push(&mut self, value: T) -> void
+```
+
+Appends `value` after the last item.
+See [std-collections.core.changing-ref](../../../spec/std/collections.md#r-std-collections.core.changing-ref).
+
 <a id="List.with_capacity"></a>
 ### `List.with_capacity`
 
@@ -170,7 +190,7 @@ pub fn pop(&mut self) -> T?
 ```
 
 Removes and returns the last item, or `.None` for an empty list.
-See [module.method.list-pop](../../../spec/lang/10-modules.md#r-module.method.list-pop).
+See [std-collections.list.pop](../../../spec/std/collections.md#r-std-collections.list.pop).
 
 <a id="List.insert"></a>
 ### `List.insert`
@@ -180,7 +200,7 @@ pub fn insert(&mut self, index: usize, value: T) -> void
 ```
 
 Puts `value` at `index` and moves the later items up one place; `index == len()` appends.
-See [module.method.list-insert](../../../spec/lang/10-modules.md#r-module.method.list-insert).
+See [std-collections.list.insert](../../../spec/std/collections.md#r-std-collections.list.insert).
 
 <a id="List.remove"></a>
 ### `List.remove`
@@ -190,7 +210,7 @@ pub fn remove(&mut self, index: usize) -> T
 ```
 
 Removes and returns the item at `index`, moving the later items down one place.
-See [module.method.list-remove-indexed](../../../spec/lang/10-modules.md#r-module.method.list-remove-indexed).
+See [std-collections.list.remove-indexed](../../../spec/std/collections.md#r-std-collections.list.remove-indexed).
 
 <a id="List.clear"></a>
 ### `List.clear`
@@ -200,7 +220,7 @@ pub fn clear(&mut self) -> void
 ```
 
 Removes every item, so `len()` is 0 after it.
-See [module.method.list-clear](../../../spec/lang/10-modules.md#r-module.method.list-clear).
+See [std-collections.list.clear](../../../spec/std/collections.md#r-std-collections.list.clear).
 
 <a id="List.map"></a>
 ### `List.map`

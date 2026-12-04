@@ -1859,6 +1859,10 @@ struct Run<'a> {
     language_metadata: OnceLock<Option<contexts::Metadata>>,
     context_universes: Mutex<ContextUniverses>,
     iface: Vec<OnceLock<Option<Arc<UnitIface>>>>,
+    /// Per unit: what its uses report, found by the interface build this
+    /// run, taken by its `HeaderCheck` (#2626), so a cold build builds
+    /// each module scope once.
+    use_found: Vec<Mutex<Option<DiagBuf>>>,
     iface_index: IfaceIndex,
     /// Each module's prepared declarations.
     prep: Vec<OnceLock<Option<PrepOut>>>,
@@ -3159,6 +3163,7 @@ fn build_packages_inner(
         context_universes: Mutex::default(),
         graph,
         iface: (0..nf).map(|_| OnceLock::new()).collect(),
+        use_found: (0..nf).map(|_| Mutex::default()).collect(),
         iface_index: IfaceIndex::default(),
         prep: (0..n).map(|_| OnceLock::new()).collect(),
         template_mods: (0..n).map(|_| OnceLock::new()).collect(),
@@ -5074,7 +5079,8 @@ impl Run<'_> {
             world: &world,
         };
         let mut diags = DiagBuf::default();
-        let out = hd_resolve::build_unit(&cx, &mods, None, &mut diags);
+        let mut out = hd_resolve::build_unit(&cx, &mods, None, &mut diags);
+        *lock(&self.use_found[fi]) = Some(std::mem::take(&mut out.use_diags));
         let reads = self.read_list(fid, &world.reads());
         let key = key_of(&reads);
         let mut anchored = Vec::new();
@@ -6182,16 +6188,21 @@ impl Run<'_> {
             return;
         };
         let names = self.names();
-        // The uses' diagnostics (#248), reported whatever stage B finds.
-        let mods: Vec<hd_resolve::ModIn<'_>> =
-            unit.modules.iter().map(|m| self.mod_in(m.idx())).collect();
-        let cx = hd_resolve::Cx {
-            names,
-            unit: fid.raw(),
-            world: self,
-        };
-        let mut found_uses = DiagBuf::default();
-        hd_resolve::use_diags(&cx, &mods, &mut found_uses);
+        // The uses' diagnostics (#248), reported whatever stage B finds:
+        // the interface build's when it ran this run, else built here.
+        let found = lock(&self.use_found[fi]).take();
+        let found_uses = found.unwrap_or_else(|| {
+            let mods: Vec<hd_resolve::ModIn<'_>> =
+                unit.modules.iter().map(|m| self.mod_in(m.idx())).collect();
+            let cx = hd_resolve::Cx {
+                names,
+                unit: fid.raw(),
+                world: self,
+            };
+            let mut found_uses = DiagBuf::default();
+            hd_resolve::use_diags(&cx, &mods, &mut found_uses);
+            found_uses
+        });
         let uses = encode_iface_diags(&self.anchored_diags(fi, &found_uses));
         lock(&self.diags).append(&found_uses);
         let lookup = Lookup::new(
@@ -13395,6 +13406,8 @@ fn runs_per_module(runs: &[InitRun]) -> HashMap<&str, usize> {
 /// units' dependencies, each offset a word index. Linear in the groups,
 /// roots, units and edges.
 fn test_graph_words(groups: &[Vec<u32>], deps: &[Vec<u32>]) -> Vec<u32> {
+    // `hd.test.init`'s descending sweep needs each dependency numbered first.
+    debug_assert!((deps.iter().zip(0..)).all(|(d, u)| d.iter().all(|&x| x < u)));
     let roots: usize = groups.iter().map(Vec::len).sum();
     let edges: usize = deps.iter().map(Vec::len).sum();
     let mut words: Vec<u32> = Vec::with_capacity(groups.len() + roots + deps.len() + edges + 2);

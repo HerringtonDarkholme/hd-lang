@@ -28,7 +28,7 @@ For a body or an edge case, read the std source
 | [`std.collections.deque`](collections.deque.md) | `Deque`, a double-ended queue in a ring buffer. |
 | [`std.collections.heap`](collections.heap.md) | `Heap`, a binary max-heap, as Rust's `BinaryHeap`. |
 | [`std.collections.list`](collections.list.md) | The `List` methods written in hd: sums, sorting, searching, grouping and `counts`. |
-| [`std.collections.map`](collections.map.md) | The `Map` methods beside the language-tier `len`, `get` and `remove`. |
+| [`std.collections.map`](collections.map.md) | The `Map` methods: `len`, `get` and `remove`, which are intrinsics, and those written in hd. |
 | [`std.collections.set`](collections.set.md) | `Set`, a set of distinct elements in its map's deterministic order. |
 | [`std.collections.sort`](collections.sort.md) | The stable sort behind `List.sort`: Rust's driftsort. |
 | [`std.collections.span`](collections.span.md) | `Span` and `SpanMut`, live views of a list's elements. |

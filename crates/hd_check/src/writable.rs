@@ -276,7 +276,9 @@ impl Ck<'_, '_> {
                 };
                 self.writable_binding_fix(name, d.short, d.param, syn);
             }
-            _ => {}
+            // A `using` binding, and a `:=` one under `&mut` or a field
+            // write, take no fix-it (`ref.place.not-writable.fix`).
+            Use::Ref | Use::FieldWrite | Use::Receiver(_) | Use::Coll(..) => {}
         }
     }
 

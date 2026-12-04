@@ -583,11 +583,13 @@ issue-backed exceptions; there is no per-backend rollout pass list.
   protocol (§23.21). The inits come in units, one per module cycle, each
   named once, in run order (the runtime's first, then the global ready
   order). Static data holds the unit graph: each module's root units and
-  each unit's direct dependencies. `hd.test.init(N)` walks it with a
-  stack in static memory, marking each unit once, heapsorts the reached
-  unit numbers and runs each unit through the unit dispatch, so a call
-  costs `r log r` for the `r` units it runs, the module is linear in
-  modules plus uses, and no chain of modules nests a call (#2063).
+  each unit's direct dependencies. A unit's dependencies have lower
+  numbers, so `hd.test.init(N)` marks the module's roots, then each
+  marked unit's dependencies by a descending sweep over a byte per unit
+  in static memory, and runs the marked units in ascending order through
+  the unit dispatch: a call costs O(units + edges), the module is linear
+  in modules plus uses, and no chain of modules nests a call (#2063,
+  #2713).
   `hd.test(N, ctx)` and the unit dispatch each go by a `br_table`, so an instance's
   exports, which every instantiate builds, are constant in the case count.
   Over more than 256 arms (`rt::DISPATCH_ARMS`) a dispatch is a tree of
