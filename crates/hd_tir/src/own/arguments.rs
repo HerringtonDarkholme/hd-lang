@@ -8,6 +8,7 @@ use crate::ir::{
     count::{At, Info, Part},
     u32_of,
 };
+use hd_types::Ty;
 
 pub(super) fn counts(b: &Body, cx: &dyn OwnCx) -> Vec<(Tag, u32, Info)> {
     let mut out = Vec::new();
@@ -16,10 +17,7 @@ pub(super) fn counts(b: &Body, cx: &dyn OwnCx) -> Vec<(Tag, u32, Info)> {
             continue;
         }
         let callee = Ref(b.data[i][0]);
-        let ty = match callee.as_inst() {
-            Some(v) => b.ty[v.0 as usize],
-            None => b.consts[(callee.0 & !Ref::CONST_BIT) as usize].0,
-        };
+        let ty = b.value_ty(callee.0).unwrap_or(Ty::POISON);
         let n = b.call_args(i).len();
         if (0..n).any(|k| {
             cx.pass_value(ty, k, n) == super::Pass::Owned && cx.function_lends_counts(ty, k, n)

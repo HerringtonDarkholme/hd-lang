@@ -92,14 +92,7 @@ impl<'a, 'e> View<'a, 'e> {
         value
     }
     fn word_ty(&self, body: &Body, word: u32) -> Ty {
-        let ty = Ref(word).as_inst().map_or_else(
-            || {
-                body.consts
-                    .get((word & !Ref::CONST_BIT) as usize)
-                    .map_or(Ty::POISON, |v| v.0)
-            },
-            |v| body.ty[v.0 as usize],
-        );
+        let ty = body.value_ty(word).unwrap_or(Ty::POISON);
         self.ty(ty)
     }
 }

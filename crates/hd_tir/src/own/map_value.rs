@@ -8,6 +8,7 @@ use crate::ir::{
     count::{At, Info, Part},
     u32_of,
 };
+use hd_types::Ty;
 
 pub(super) fn counts(b: &Body, cx: &dyn OwnCx) -> Vec<(Tag, u32, Info)> {
     let mut out = Vec::new();
@@ -38,10 +39,7 @@ pub(super) fn counts(b: &Body, cx: &dyn OwnCx) -> Vec<(Tag, u32, Info)> {
             // The builtin's key argument has K, not &K. A constant lookup
             // key still ends the table's stored key, which can be dynamic.
             let key = Ref(key);
-            let ty = match key.as_inst() {
-                Some(v) => b.ty[v.0 as usize],
-                None => b.consts[(key.0 & !Ref::CONST_BIT) as usize].0,
-            };
+            let ty = b.value_ty(key.0).unwrap_or(Ty::POISON);
             if cx.counted(ty) {
                 out.push((
                     Tag::Release,

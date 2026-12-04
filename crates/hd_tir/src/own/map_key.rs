@@ -18,11 +18,7 @@ pub(super) fn needed(b: &Body, cx: &dyn OwnCx, i: usize, k: usize) -> bool {
     };
     let [_, _, _] = *args else { return false };
     let r = Ref(args[k]);
-    let ty = match r.as_inst() {
-        Some(v) => b.ty.get(v.0 as usize).copied(),
-        None => b.consts.get((r.0 & !Ref::CONST_BIT) as usize).map(|c| c.0),
-    };
-    ty.is_some_and(|ty| cx.counted(ty))
+    b.value_ty(r.0).is_some_and(|ty| cx.counted(ty))
 }
 
 #[cfg(test)]

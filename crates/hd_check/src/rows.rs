@@ -877,10 +877,7 @@ impl Ck<'_, '_> {
                 continue;
             }
             let source = Ref(body.data[i][0]);
-            let got = source.as_inst().map_or_else(
-                || body.consts[(source.0 & !Ref::CONST_BIT) as usize].0,
-                |inst| body.ty[inst.0 as usize],
-            );
+            let got = body.value_ty(source.0).unwrap_or(Ty::POISON);
             let (TyData::Fn { row: source, .. }, TyData::Fn { row: target, .. }) =
                 (pool.get(got), pool.get(body.ty[i]))
             else {

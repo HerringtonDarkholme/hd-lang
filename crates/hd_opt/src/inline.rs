@@ -1730,15 +1730,7 @@ impl dyn InlineEnv + '_ {
             if a == hd_tir::ir::NONE {
                 continue;
             }
-            let arg = if a & hd_tir::ir::Ref::CONST_BIT != 0 {
-                caller
-                    .consts
-                    .get((a & !hd_tir::ir::Ref::CONST_BIT) as usize)
-                    .map(|k| k.0)
-            } else {
-                caller.ty.get(a as usize).copied()
-            };
-            let Some(arg) = arg.and_then(open) else {
+            let Some(arg) = caller.value_ty(a).and_then(open) else {
                 return false;
             };
             let want = copy.local_ty[l];
@@ -2260,10 +2252,7 @@ fn result_holds_local(pool: &InternPool, copy: &Body) -> bool {
             return None;
         }
         let r = copy.data[i][0];
-        copy.ty
-            .get(r as usize)
-            .copied()
-            .or_else(|| copy.consts.get((r & !Ref::CONST_BIT) as usize).map(|c| c.0))
+        copy.value_ty(r)
     });
     holds_local_with(pool, results, || {})
 }

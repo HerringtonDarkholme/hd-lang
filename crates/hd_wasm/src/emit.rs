@@ -1707,7 +1707,7 @@ impl Em<'_, '_, '_> {
         }
         match Ref(r).as_inst() {
             Some(i) => self.ty(i.0),
-            None => self.b.consts[(r & !Ref::CONST_BIT) as usize].0,
+            None => self.b.value_ty(r).unwrap_or(Ty::POISON),
         }
     }
 

@@ -254,10 +254,7 @@ fn needed_row(cx: &BodyCx<'_>, b: &Body, i: usize) -> RowId {
         },
         Tag::CallValue | Tag::AwaitValue => {
             let value = Ref(b.data[i][0]);
-            let ty = value.as_inst().map_or_else(
-                || b.consts[(value.0 & !Ref::CONST_BIT) as usize].0,
-                |v| b.ty[v.0 as usize],
-            );
+            let ty = b.value_ty(value.0).unwrap_or(Ty::POISON);
             // A closure's own type is called as its signature
             // (`fn.closure.type.call`), row included.
             match pool.get(pool.fn_view(ty)) {

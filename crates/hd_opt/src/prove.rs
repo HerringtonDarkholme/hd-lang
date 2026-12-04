@@ -664,10 +664,7 @@ impl Lists<'_> {
         if r == NONE {
             return Ty::VOID;
         }
-        match Ref(r).as_inst() {
-            Some(i) => self.b.ty[i.0 as usize],
-            None => self.b.consts[(r & !Ref::CONST_BIT) as usize].0,
-        }
+        self.b.value_ty(r).unwrap_or(Ty::POISON)
     }
 
     /// The value of `usize` constant `r`.

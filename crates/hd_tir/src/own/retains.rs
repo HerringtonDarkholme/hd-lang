@@ -650,13 +650,7 @@ pub(crate) fn result(b: &Body, cx: &dyn OwnCx, i: usize) -> bool {
                 return false;
             }
             let value = Ref(b.data[i][0]);
-            let source = match value.as_inst() {
-                Some(inst) => b.ty.get(inst.0 as usize).copied().unwrap_or(Ty::POISON),
-                None => b
-                    .consts
-                    .get((value.0 & !Ref::CONST_BIT) as usize)
-                    .map_or(Ty::POISON, |c| c.0),
-            };
+            let source = b.value_ty(value.0).unwrap_or(Ty::POISON);
             // A materialized trait value already has its data words;
             // widening only selects a different vtable path.
             if cx.trait_value(source) {

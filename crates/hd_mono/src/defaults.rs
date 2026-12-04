@@ -331,7 +331,7 @@ impl Values {
                         }
                         (Some(PrimOp::Conv), [x]) => {
                             let types = (
-                                crate::scalar::primitive(word_ty(body, *x)),
+                                crate::scalar::primitive(body.value_ty(*x).unwrap_or(Ty::POISON)),
                                 crate::scalar::primitive(body.ty[i]),
                             );
                             match (types, out.word(body, *x)) {
@@ -342,7 +342,7 @@ impl Values {
                             }
                         }
                         (Some(op), [x, y]) => match (
-                            crate::scalar::primitive(word_ty(body, *x)),
+                            crate::scalar::primitive(body.value_ty(*x).unwrap_or(Ty::POISON)),
                             out.word(body, *x),
                             out.word(body, *y),
                         ) {
@@ -507,7 +507,7 @@ impl Values {
                 },
             })
             .collect();
-        let shape = |w: u32| shapes(word_ty(body, w));
+        let shape = |w: u32| shapes(body.value_ty(w).unwrap_or(Ty::POISON));
         match body.tags[i] {
             Tag::Prim => {
                 let first = shape(*words.first()?)?;
@@ -1529,16 +1529,6 @@ fn mark(body: &Body) -> Vec<bool> {
         }
     }
     live
-}
-
-fn word_ty(body: &Body, word: u32) -> Ty {
-    if word & Ref::CONST_BIT != 0 {
-        body.consts
-            .get((word & !Ref::CONST_BIT) as usize)
-            .map_or(Ty::POISON, |c| c.0)
-    } else {
-        body.ty.get(word as usize).copied().unwrap_or(Ty::POISON)
-    }
 }
 
 // Only total operations: checked arithmetic keeps its possible panic.

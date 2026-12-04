@@ -859,10 +859,7 @@ pub(crate) fn argument_lends_counts(b: &Body, cx: &dyn OwnCx, i: usize, op: &Ope
         return false;
     }
     let callee = Ref(b.data[i][0]);
-    let ty = match callee.as_inst() {
-        Some(value) => b.ty[value.0 as usize],
-        None => b.consts[(callee.0 & !Ref::CONST_BIT) as usize].0,
-    };
+    let ty = b.value_ty(callee.0).unwrap_or(Ty::POISON);
     cx.function_lends_counts(ty, k as usize, b.call_args(i).len())
 }
 
@@ -927,10 +924,7 @@ fn consumes_operand(
                     .get(2 * k as usize)
                     .is_some_and(|&key| cx.trait_value(Ty(key))),
                 Tag::CallValue => {
-                    let fn_ty = match Ref(a).as_inst() {
-                        Some(x) => b.ty[x.0 as usize],
-                        None => b.consts[(a & !Ref::CONST_BIT) as usize].0,
-                    };
+                    let fn_ty = b.value_ty(a).unwrap_or(Ty::POISON);
                     cx.pass_value(fn_ty, k as usize, n) == Pass::Owned
                 }
                 _ => false,

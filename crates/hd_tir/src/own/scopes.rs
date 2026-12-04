@@ -22,7 +22,7 @@ use hd_base::{HashMap, SliceSort as _};
 use hd_types::Ty;
 
 use crate::ir::{
-    Body, NONE, Ref, Remap, SideRows, Tag, Topology, copy_rows, for_blocks, grow, halts, inside,
+    Body, NONE, Remap, SideRows, Tag, Topology, copy_rows, for_blocks, grow, halts, inside,
     return_word, u32_of,
 };
 
@@ -470,10 +470,10 @@ pub(crate) fn lower(b: &mut Body) -> Result<(), String> {
                             k
                         } else {
                             b.label_inst.push(NONE);
-                            let ty = match Ref(value).as_inst() {
-                                _ if value == NONE => Ty::VOID,
-                                Some(v) => src.ty[v.0 as usize],
-                                None => src.consts[(value & !Ref::CONST_BIT) as usize].0,
+                            let ty = if value == NONE {
+                                Ty::VOID
+                            } else {
+                                src.value_ty(value).unwrap_or(Ty::POISON)
                             };
                             o.exits.push(Chain {
                                 key,

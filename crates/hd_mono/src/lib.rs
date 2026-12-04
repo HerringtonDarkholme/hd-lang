@@ -1531,18 +1531,6 @@ pub struct TooDeep {
     pub message: String,
 }
 
-/// The type of a value operand: an instruction's, or a constant's when
-/// the word has `Ref::CONST_BIT`.
-fn value_ty(body: &Body, word: u32) -> Ty {
-    let c = hd_tir::ir::Ref::CONST_BIT;
-    let t = if word & c == 0 {
-        body.ty.get(word as usize).copied()
-    } else {
-        body.consts.get((word & !c) as usize).map(|k| k.0)
-    };
-    t.unwrap_or(Ty::POISON)
-}
-
 /// The body of one call of `item` at `args` through `target`, a call
 /// emission lowers in place (an intrinsic, a built-in family's method, a
 /// trait method at a trait-value `Self`): its parameters are `item`'s, at
@@ -2000,11 +1988,11 @@ impl Cx<'_> {
                     Some(k) if k == Coercion::RowAdapt as u32 => {
                         // A row wrapper embeds whole key IDs and projections;
                         // equal two-word function layouts cannot erase those.
-                        pool.has_param(value_ty(body, body.data[i][0]))
+                        pool.has_param(body.value_ty(body.data[i][0]).unwrap_or(Ty::POISON))
                             || pool.has_param(body.ty[i])
                     }
                     Some(k) if k == Coercion::RefToTraitValue as u32 => {
-                        pool.has_param(value_ty(body, body.data[i][0]))
+                        pool.has_param(body.value_ty(body.data[i][0]).unwrap_or(Ty::POISON))
                     }
                     _ => false,
                 }
@@ -3166,7 +3154,13 @@ impl Cx<'_> {
             .into_iter()
             .filter(|&(p, _, w)| {
                 subst(pool, env, def, cargs, params[p])
-                    == subst(pool, env, item, iargs, value_ty(body, w))
+                    == subst(
+                        pool,
+                        env,
+                        item,
+                        iargs,
+                        body.value_ty(w).unwrap_or(Ty::POISON),
+                    )
             })
             .map(|(p, k, _)| (hd_tir::ir::u32_of(p), k))
             .collect();
@@ -3524,7 +3518,7 @@ impl Cx<'_> {
                         sub: k,
                         args: at,
                         ..
-                    } = pool.get(s(value_ty(body, a))) =>
+                    } = pool.get(s(body.value_ty(a).unwrap_or(Ty::POISON))) =>
                 {
                     let Ok(k) = u16::try_from(k) else {
                         return err("a closure type's sub-body past the sub-body limit");
@@ -3720,7 +3714,11 @@ impl Cx<'_> {
                         let Some(&map) = body.record(b).first() else {
                             return err("a map probe without its map");
                         };
-                        let target = self.map_key(s(value_ty(body, map)), id, Some(&mut reps))?;
+                        let target = self.map_key(
+                            s(body.value_ty(map).unwrap_or(Ty::POISON)),
+                            id,
+                            Some(&mut reps),
+                        )?;
                         calls.insert(ix, target);
                         continue;
                     }
@@ -3859,7 +3857,7 @@ impl Cx<'_> {
                     if rec.first().copied() != Some(Coercion::RefToTraitValue as u32) {
                         continue;
                     }
-                    let from = s(value_ty(body, a));
+                    let from = s(body.value_ty(a).unwrap_or(Ty::POISON));
                     // A reference whose target is already a trait value
                     // widens without a new implementation or vtable
                     // (trait.erase.keeps, trait.dyn.widen).
@@ -3908,7 +3906,11 @@ impl Cx<'_> {
                     let Some(&m) = body.record(b).first() else {
                         return err("a map operation without its map");
                     };
-                    let t = self.map_key(s(value_ty(body, m)), id, Some(&mut reps))?;
+                    let t = self.map_key(
+                        s(body.value_ty(m).unwrap_or(Ty::POISON)),
+                        id,
+                        Some(&mut reps),
+                    )?;
                     calls.insert(ix, t);
                 }
                 _ => {}

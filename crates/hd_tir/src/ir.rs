@@ -2138,6 +2138,19 @@ impl Body {
             .then(|| LocalId::from_raw(word & !place::BARE_LOCAL))
     }
 
+    /// The type of value word `word`: an instruction's or a constant's.
+    /// `None` when the word names no row.
+    #[must_use]
+    pub fn value_ty(&self, word: u32) -> Option<Ty> {
+        match Ref(word).as_inst() {
+            Some(i) => self.ty.get(i.0 as usize).copied(),
+            None => self
+                .consts
+                .get((word & !Ref::CONST_BIT) as usize)
+                .map(|c| c.0),
+        }
+    }
+
     /// The value projection read `i` projects from and its one step: a
     /// `Read` of a value root followed by one field, a dereference and one
     /// field, or a variant and one of its fields. These are the reads of a
@@ -2534,19 +2547,7 @@ impl TirBuilder {
     /// The type of a value: an instruction's or a constant's.
     #[must_use]
     pub fn ty_of(&self, r: Ref) -> Ty {
-        match r.as_inst() {
-            Some(i) => self
-                .body
-                .ty
-                .get(i.0 as usize)
-                .copied()
-                .unwrap_or(Ty::POISON),
-            None => self
-                .body
-                .consts
-                .get((r.0 & !Ref::CONST_BIT) as usize)
-                .map_or(Ty::POISON, |c| c.0),
-        }
+        self.body.value_ty(r.0).unwrap_or(Ty::POISON)
     }
 
     /// The constant behind a value, if it is one.
@@ -3241,13 +3242,6 @@ pub(crate) fn verify_structure(b: &Body) -> Vec<VerifyError> {
             }
         }
     }
-    let ty_of = |v: u32| {
-        if v & Ref::CONST_BIT != 0 {
-            b.consts.get((v & !Ref::CONST_BIT) as usize).map(|c| c.0)
-        } else {
-            b.ty.get(v as usize).copied()
-        }
-    };
     for (i, &tag) in b.tags.iter().enumerate() {
         let [a, w] = b.data[i];
         // Of invariant 4, the operands a body's own columns type: a
@@ -3264,7 +3258,7 @@ pub(crate) fn verify_structure(b: &Body) -> Vec<VerifyError> {
             _ => None,
         };
         if let Some(want) = want
-            && let Some(got) = ty_of(w)
+            && let Some(got) = b.value_ty(w)
             && got != want
             && ![got, want]
                 .iter()
