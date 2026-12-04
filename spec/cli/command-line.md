@@ -1462,7 +1462,8 @@ hd run --cleanup-limit 0s       # Ctrl-C: cleanup is abandoned at once
 9. r[cli.cancel.status] A run that is cancelled or stopped exits with status 130, its [cancellation status](../lang/11-requirements-and-suspension.md#r-req.entry.cancelled.status), on every platform.
 10. r[cli.cancel.unhandled-signals] On Unix, a SIGINT or a SIGTERM sent to `hd` alone, without an active `Signals` wait for its kind, is a Ctrl-C in every rule above, on every engine.
 11. r[cli.cancel.forward] On the Node engine, `hd` passes each Ctrl-C it hears on to the process that runs the program. That process hears each one once, from a terminal or from a signal sent to `hd` alone.
-12. r[cli.cancel.windows] On Windows, `hd` passes nothing on, since the console delivers a Ctrl-C to every process attached to it, the Node process included. A Ctrl-Break is not a Ctrl-C there on the Node engine, and the in-process engine takes it as one.
+12. r[cli.cancel.test] On the Node engine, `hd test` passes each SIGINT, SIGTERM and SIGHUP it hears on to the process that runs the tests. It passes them as [`cli.cancel.forward`](#r-cli.cancel.forward) does for a program. On every engine, such a signal completes a test's active `Signals` wait of its kind. When no wait of its kind is active, the signal takes its default action and ends `hd test`.
+13. r[cli.cancel.windows] On Windows, `hd` passes nothing on, since the console delivers a Ctrl-C to every process attached to it, the Node process included. A Ctrl-Break is not a Ctrl-C there on the Node engine, and the in-process engine takes it as one.
 
 ```sh
 hd run; echo $?   # Ctrl-C while main waits, and its dispose closes in time

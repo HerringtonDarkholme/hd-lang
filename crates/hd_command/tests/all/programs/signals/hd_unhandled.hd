@@ -1,0 +1,15 @@
+use std.host.{Signal, Signals}
+use std.process.{Command, Process}
+use std.task.join
+
+fn wait_for!(kind: Signal) -> string $ Signals:
+    $.use(Signals).wait!(kind)
+    "signal"
+
+fn ready!() -> string $ Process:
+    _ := Command.new("ready").status!()
+    "ready"
+
+# No wait owns SIGINT, so it takes its default action and ends `hd test`.
+it("a SIGINT no test waits for ends hd test"):
+    join!(wait_for(.Hangup), ready())

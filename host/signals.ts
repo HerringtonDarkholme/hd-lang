@@ -17,7 +17,7 @@ const waits = new Map(kinds.map((kind) => [kind, new Set<() => void>()]));
 const fallbacks = new Map(kinds.map((kind) => [kind, new Set<() => void>()]));
 const listeners = new Map<SignalKind, () => void>();
 let relayListening = false;
-let forwarded: { fd: number; offset: number } | null = null;
+let forwarded: { fd: number; offset: number; direct: boolean } | null = null;
 const ignore = () => {};
 const dispatch = (kind: SignalKind): void => {
   const pending = waits.get(kind)!;
@@ -57,11 +57,11 @@ function update(kind: SignalKind): void {
   if (active && !listeners.has(kind)) {
     const listener = () => dispatch(kind);
     listeners.set(kind, listener);
-    if (!forwarded) {
+    if (!forwarded || forwarded.direct) {
       process.on(names[kind], listener);
     }
   } else if (!active && listeners.has(kind)) {
-    if (!forwarded) {
+    if (!forwarded || forwarded.direct) {
       process.off(names[kind], listeners.get(kind)!);
     }
     listeners.delete(kind);
@@ -96,19 +96,27 @@ export const cancelSignals = (request: () => void): Release => {
   };
 };
 // CLI-only: SIGUSR2 wakes an append-only queue, retaining original kinds.
-export function configureSignalRelay(path?: string): Release {
+// A `direct` host also hears signals sent to its own process: `hd test`'s
+// host has no terminal, so a terminal's Ctrl-C reaches only `hd`, which
+// relays it, and none arrives twice. `hd run`'s host owns the terminal and
+// ignores its duplicates.
+export function configureSignalRelay(path?: string, direct = false): Release {
   if (!path) {
     return () => {};
   }
-  forwarded = { fd: openSync(path, "r"), offset: 0 };
-  for (const kind of kinds) {
-    process.on(names[kind], ignore);
+  forwarded = { fd: openSync(path, "r"), offset: 0, direct };
+  if (!direct) {
+    for (const kind of kinds) {
+      process.on(names[kind], ignore);
+    }
   }
   return () => {
     process.off("SIGUSR2", forwardedReady);
     relayListening = false;
-    for (const kind of kinds) {
-      process.off(names[kind], ignore);
+    if (!direct) {
+      for (const kind of kinds) {
+        process.off(names[kind], ignore);
+      }
     }
     closeSync(forwarded!.fd);
     forwarded = null;
