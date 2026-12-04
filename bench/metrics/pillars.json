@@ -10,7 +10,8 @@
   },
   "test-latency": {
     "pillar": 1,
-    "summary": "edit, then hd test --filter for one test case in a 10k-line package; median of 5"
+    "summary": "edit, then hd test --filter for one test case in a 10k-line package; median of 5",
+    "task": "metrics-test-latency"
   },
   "mistakes": {
     "pillar": 1,
@@ -89,7 +90,8 @@
   },
   "parallel-speedup": {
     "pillar": 2,
-    "summary": "check of the 50k-line package with 1 thread against all cores"
+    "summary": "check of the 50k-line package with 1 thread against all cores",
+    "task": "metrics-parallel-speedup"
   },
   "cache-contention": {
     "pillar": 2,
