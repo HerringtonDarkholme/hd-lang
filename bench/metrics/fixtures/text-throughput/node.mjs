@@ -1,16 +1,25 @@
-
 const WORDS = 100000;
-function build(n) {
+function build(count) {
   const parts = [];
-  for (let i = 0; i < n; i++) parts.push(`word-${i} `);
+  for (let i = 0; i < count; i++) {
+    parts.push(`word-${i} `);
+  }
   return parts.join("");
 }
 const text = build(WORDS);
 const bytes = Buffer.byteLength(text);
 let sink = 0;
-const buildMs = measure(() => { sink += build(WORDS).length; });
-const splitMs = measure(() => { sink += text.split(" ").length; });
+const buildMs = measure(() => {
+  sink += build(WORDS).length;
+});
+const splitMs = measure(() => {
+  sink += text.split(" ").length;
+});
 const pattern = /[a-z]+-[0-9]+/g;
-const regexMs = measure(() => { sink += [...text.matchAll(pattern)].length; });
-if (sink === 0) throw new Error("no work");
+const regexMs = measure(() => {
+  sink += [...text.matchAll(pattern)].length;
+});
+if (sink === 0) {
+  throw new Error("no work");
+}
 console.log(JSON.stringify({ bytes, build: buildMs, split: splitMs, regex: regexMs }));
