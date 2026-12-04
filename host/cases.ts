@@ -64,6 +64,8 @@ export interface CaseConfig {
   tempDir: string | null;
   seed: number | null;
   grants: Record<string, false | string[]>;
+  // What its `Args.program` returns; the run's `program` when absent.
+  program?: string;
   snapshot?: { dir: string; shown?: string | null; slug: string; update: boolean } | null;
   regression?: { file: string; shown?: string } | null;
 }
@@ -248,7 +250,7 @@ class Runner {
     const io = { stdout: "", stderr: "" };
     const env = {
       args: this.config.args,
-      program: this.config.program,
+      program: context.program ?? this.config.program,
       programs: this.config.programs ?? null,
       processLauncher: this.config.processLauncher,
       stdin: null,

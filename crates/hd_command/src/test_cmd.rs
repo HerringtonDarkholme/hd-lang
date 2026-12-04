@@ -256,9 +256,13 @@ struct Built {
     /// its working directory and a closed standard input
     /// (`cli.test.env.cwd`, `cli.test.env.stdin`); a unit test has none.
     cwd: Option<PathBuf>,
-    /// What its `Args.program` returns: the test case's file relative to
-    /// the package directory (`cli.test.env.args.program`).
+    /// The program a refusal names: an integration test file or a doc
+    /// test, relative to the package directory; empty for the unit tests.
     program: String,
+    /// For the program of the unit tests and integration test files: each
+    /// capability an integration test case's row names, with that case's
+    /// file, which a refusal names (`cli.cap.total.test`).
+    needs: Vec<(String, String)>,
     /// What names its panics' frames, when it was built.
     frames: Option<Frames>,
     /// Its frame classes (`LineTable::classes`), which a property
@@ -489,6 +493,11 @@ struct Selected {
     /// Its test program (`cli.test.program`), by index into the package's
     /// [`TestProgramRecord`]s.
     record: usize,
+    /// An integration test case's or a doc test's file, relative to the
+    /// package directory, which its `Args.program` returns
+    /// (`cli.test.env.args.program`); `None` for a unit test, which gets
+    /// no environment (`cli.test.env.unit`).
+    integration: Option<String>,
 }
 
 /// A test program (`cli.test.program`) and its fingerprint
@@ -893,7 +902,7 @@ fn stored_build(
         ..program.packages()
     };
     let key = hd_driver::result_key(&host, &program.package, &packages, &Goal::CheckTests)?;
-    let mut client = hd_base::StableHasher::new("cli-test-build-v3");
+    let mut client = hd_base::StableHasher::new("cli-test-build-v4");
     // The stored diagnostics name a single file as written.
     for part in [
         file,
@@ -942,6 +951,11 @@ fn encode_prepared(prep: &Prepared) -> Option<Vec<u8>> {
         }
         w.u8(u8::from(b.cwd.is_some()));
         w.str(&b.program);
+        w.len_of(&b.needs);
+        for (need, file) in &b.needs {
+            w.str(need);
+            w.str(file);
+        }
         w.str(&b.classes);
     }
     w.len_of(&prep.selected);
@@ -977,6 +991,7 @@ fn encode_prepared(prep: &Prepared) -> Option<Vec<u8>> {
         }
         w.str(&s.snapshots);
         w.u32(u32::try_from(s.record).ok()?);
+        opt(&mut w, s.integration.as_deref());
     }
     w.len_of(&prep.records);
     for r in &prep.records {
@@ -1009,6 +1024,9 @@ fn decode_prepared(bytes: &[u8], root: &Path) -> Option<Prepared> {
             wasm: (r.u8() == 1).then(|| r.blob().to_vec()),
             cwd: (r.u8() == 1).then(|| root.to_path_buf()),
             program: r.str().to_owned(),
+            needs: (0..r.count())
+                .map(|_| (r.str().to_owned(), r.str().to_owned()))
+                .collect(),
             frames: None,
             classes: r.str().into(),
         })
@@ -1048,6 +1066,7 @@ fn decode_prepared(bytes: &[u8], root: &Path) -> Option<Prepared> {
             fixed,
             snapshots: r.str().to_owned(),
             record: r.u32() as usize,
+            integration: opt(&mut r),
         });
     }
     let records = (0..r.count())
@@ -1125,6 +1144,7 @@ fn prepare(
         (t, doc)
     })
     .collect();
+    let specs = one_program(specs, file.is_none());
     let clock = Wall(Instant::now());
     let executor = if o.jobs == 1 {
         Executor::Serial(hd_sched::SerialOrder::Priority)
@@ -1150,6 +1170,19 @@ fn prepare(
     let mut diags: Vec<report::Diag> = Vec::new();
     for (spec, doc) in &specs {
         let path = &spec.file;
+        // Whether its cases include integration test cases or a doc test,
+        // which run in the package directory (Test Environments).
+        let integration = path.is_some() || spec.keep.iter().any(|k| integration_file(k));
+        // The file whose environment a case gets, as `Args.program` shows it.
+        let env_file = |case: &TestCase| -> Option<String> {
+            match (path, doc) {
+                (Some(_), Some(d)) => Some(program.sources.display(&d.file)),
+                (Some(p), None) => Some(program.sources.display(p)),
+                (None, _) => {
+                    integration_file(&case.file).then(|| program.sources.display(&case.file))
+                }
+            }
+        };
         let mut sources = program.sources.clone();
         sources.retain(|p| spec.keep.iter().any(|k| k == p));
         let host = Host {
@@ -1173,14 +1206,14 @@ fn prepare(
         let (doc_record, case_records) = {
             let read = affected::Build::new(&out, &sources);
             let mut extra = Vec::new();
-            if path.is_some() && out.wasm.as_deref().is_some_and(starts_programs) {
+            if integration && out.wasm.as_deref().is_some_and(starts_programs) {
                 extra.push(Some(
                     *every_hash.get_or_insert_with(|| affected::all_sources(&every, stamps)),
                 ));
             }
             // A program that can read environment variables
             // (`std.host.Env`) depends on them, which the run hashes.
-            if path.is_some() && out.wasm.as_deref().is_some_and(|w| imports(w, "hd:Env")) {
+            if integration && out.wasm.as_deref().is_some_and(|w| imports(w, "hd:Env")) {
                 extra.push(None);
             }
             if let Some(d) = doc {
@@ -1188,18 +1221,21 @@ fn prepare(
                 h.str(&format!("{:?}", d.test.compile_fail));
                 extra.push(Some(h.finish()));
             }
-            let package_data = path.is_some();
             // A program's record, made on its first case: its id, the files
             // it is built from beside std's and the dependencies', and the
-            // cases it holds.
+            // cases it holds. Only an integration test file or a doc test
+            // reads the package's files, its environment and its programs.
             let mut add = |id: String,
                            mine: &dyn Fn(&TestCase) -> bool,
-                           own: &dyn Fn() -> hd_base::Hash128| {
+                           own: &dyn Fn() -> hd_base::Hash128,
+                           package_data: bool| {
                 if let Some(i) = records.iter().position(|r| r.id == id) {
                     return i;
                 }
                 let mut sources = vec![Some(own())];
-                sources.extend_from_slice(&extra);
+                if package_data {
+                    sources.extend_from_slice(&extra);
+                }
                 let cases: Vec<&TestCase> = out.tests.iter().filter(|c| mine(c)).collect();
                 records.push(RecordInputs {
                     id,
@@ -1217,16 +1253,25 @@ fn prepare(
             let doc_record = program_id
                 .as_ref()
                 .filter(|_| doc.is_some_and(|d| d.test.compile_fail.is_some()))
-                .map(|id| add(id.clone(), &|_| true, &|| read.all()));
+                .map(|id| add(id.clone(), &|_| true, &|| read.all(), true));
             let case_records: Vec<usize> = out
                 .tests
                 .iter()
                 .map(|case| match &program_id {
-                    Some(id) => add(id.clone(), &|_| true, &|| read.all()),
+                    Some(id) => add(id.clone(), &|_| true, &|| read.all(), true),
+                    // An integration test file's cases keep the record of
+                    // the program it was before it joined the unit tests'.
+                    None if integration_file(&case.file) => add(
+                        format!("test {}", case.file),
+                        &|c| c.file == case.file,
+                        &|| read.module(&case.file),
+                        true,
+                    ),
                     None => add(
                         format!("unit {}", case.file),
                         &|c| c.file == case.file,
                         &|| read.module(&case.file),
+                        false,
                     ),
                 })
                 .collect();
@@ -1271,11 +1316,13 @@ fn prepare(
                 fixed: Some(fixed),
                 snapshots: snapshot_module(&d.file),
                 record: doc_record.unwrap_or_default(),
+                integration: None,
             });
             built.push(Built {
                 wasm: None,
                 cwd: None,
                 program: String::new(),
+                needs: Vec::new(),
                 frames: None,
                 classes: std::sync::Arc::default(),
             });
@@ -1293,8 +1340,27 @@ fn prepare(
             }
         }
         let mut property = false;
+        // Each capability an integration test case's row names, with the
+        // case's file (`cli.cap.total.test`).
+        let mut needs = Vec::new();
+        if path.is_none() {
+            for need in &out.entry_capabilities {
+                let hd_driver::CapabilityEntry::Test(_) = &need.entry else {
+                    continue;
+                };
+                let Some(f) = out.files.get(need.span.file.idx()) else {
+                    continue;
+                };
+                if integration_file(f) {
+                    for s in &need.selectors {
+                        needs.push((s.clone(), program.sources.display(f)));
+                    }
+                }
+            }
+        }
         for (mut case, record) in std::mem::take(&mut out.tests).into_iter().zip(case_records) {
             property |= case.kind.starts_with("it_prop");
+            let integration = env_file(&case);
             if let Some(d) = doc {
                 case.file.clone_from(&d.file);
                 case.line = u32::try_from(d.line(case.line as usize)).unwrap_or(u32::MAX);
@@ -1305,6 +1371,7 @@ fn prepare(
                 case,
                 fixed: None,
                 record,
+                integration,
             });
         }
         // A doc test's file is the source file of its block.
@@ -1326,8 +1393,9 @@ fn prepare(
         };
         built.push(Built {
             wasm: out.wasm,
-            cwd: path.as_ref().map(|_| root.to_path_buf()),
+            cwd: integration.then(|| root.to_path_buf()),
             program: program.sources.display(&shown),
+            needs,
             frames: Some(frames),
             classes,
         });
@@ -1345,6 +1413,35 @@ fn prepare(
         records,
         diags,
     }
+}
+
+/// The test programs with every integration test file's joined to the unit
+/// tests' when `all` (a plain `hd test`), as one program: each program
+/// collects, links and compiles its own copy of the code they share, std's
+/// and the package's, so a package of K test files built K + 1 copies.
+/// Rust's `cargo test` builds one test binary per crate for its unit tests
+/// the same way. Each integration test case still runs in a fresh instance
+/// with its own environment and record. A doc test stays a program of its
+/// own: a compile-fail one passes only when its build fails. Cost: one
+/// pass over the specs and their kept files.
+fn one_program(
+    specs: Vec<(hd_driver::TestProgram, Option<&Doc>)>,
+    all: bool,
+) -> Vec<(hd_driver::TestProgram, Option<&Doc>)> {
+    if !all || !specs.iter().any(|(t, _)| t.file.is_none()) {
+        return specs;
+    }
+    let (joined, mut out): (Vec<_>, Vec<_>) = specs
+        .into_iter()
+        .partition(|(t, doc)| doc.is_none() && t.file.is_some());
+    if let Some((unit, _)) = out.iter_mut().find(|(t, _)| t.file.is_none()) {
+        let mut keep: hd_base::HashSet<String> =
+            std::mem::take(&mut unit.keep).into_iter().collect();
+        keep.extend(joined.into_iter().flat_map(|(t, _)| t.keep));
+        unit.keep = keep.into_iter().collect();
+        hd_base::SliceSort::sort_stable(&mut unit.keep[..]);
+    }
+    out
 }
 
 /// Whether a test program can start the package's executables and tasks
@@ -1589,7 +1686,13 @@ fn run(
             continue;
         }
         if let Some(wasm) = &prog.wasm
-            && let Some(d) = crate::caps::test_refusal(wasm, &env.table, env.flags, &prog.program)
+            && let Some(d) = crate::caps::test_refusal(wasm, &env.table, env.flags, &|need| {
+                prog.needs
+                    .iter()
+                    .find(|(n, _)| n == need)
+                    .map_or(prog.program.as_str(), |(_, f)| f.as_str())
+                    .to_owned()
+            })
         {
             report.rep.diag(&d);
             return Err(report.rep.finish(HD_FAILURE));
@@ -1628,7 +1731,8 @@ fn run(
                     slug: slug(&cases[i].name),
                     update: env.update,
                 },
-                grants: if prog.cwd.is_some() {
+                program: selected[i].integration.clone().unwrap_or_default(),
+                grants: if selected[i].integration.is_some() {
                     crate::caps::test_grants(
                         &env.table,
                         env.root,
@@ -1765,7 +1869,6 @@ fn run(
                     wasm,
                     env: crate::node::TestEnv {
                         cwd: prog.cwd.as_deref(),
-                        program: &prog.program,
                         programs: children.filter(|_| prog.cwd.is_some()),
                         wall_ms: options.limits.wall_ms,
                         engine: property,
@@ -1808,7 +1911,6 @@ fn run(
         {
             envs.push(TestEnv {
                 cwd: prog.cwd.as_deref(),
-                program: &prog.program,
                 programs: programs.filter(|_| prog.cwd.is_some()),
             });
             if !cases.is_empty() && prepared.is_none() {
@@ -2311,6 +2413,42 @@ mod stored_build_tests {
 #[cfg(test)]
 mod tests {
     use super::{TempDirs, TestCase, collapse, parse_with_engine, repro, shell_quoted};
+
+    /// A plain `hd test` builds the unit tests and every integration test
+    /// file as one program, which keeps each one's files, so the code they
+    /// share is built once; `hd test FILE` keeps its programs apart.
+    #[test]
+    fn integration_test_files_join_the_unit_tests_program() {
+        let spec = |file: Option<&str>, keep: &[&str]| {
+            let t = hd_driver::TestProgram {
+                file: file.map(str::to_owned),
+                keep: keep.iter().map(|k| (*k).to_owned()).collect(),
+                module: None,
+            };
+            (t, None)
+        };
+        let specs = || {
+            vec![
+                spec(None, &["src/a.hd", "src/b.hd"]),
+                spec(Some("tests/x.hd"), &["src/a.hd", "tests/x.hd"]),
+                spec(Some("tests/y.hd"), &["tests/common/mod.hd", "tests/y.hd"]),
+            ]
+        };
+        let one = super::one_program(specs(), true);
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].0.file, None);
+        assert_eq!(
+            one[0].0.keep,
+            [
+                "src/a.hd",
+                "src/b.hd",
+                "tests/common/mod.hd",
+                "tests/x.hd",
+                "tests/y.hd"
+            ]
+        );
+        assert_eq!(super::one_program(specs(), false).len(), 3);
+    }
 
     #[test]
     fn runner_failure_cannot_pass_as_an_expected_panic() {

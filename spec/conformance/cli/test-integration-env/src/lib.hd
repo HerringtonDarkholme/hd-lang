@@ -1,2 +1,6 @@
 pub fn order_count(csv: string) -> usize:
     csv.lines().collect::[List[string]]().len() - 1
+
+tests:
+    it("counts the rows after the header"):
+        assert_equal(order_count("id\nA-1\n"), 1)

@@ -872,6 +872,10 @@ pub struct HostCase {
     /// `hd test --shrink-fresh` (`cli.test.shrink-fresh`).
     pub shrink_fresh: bool,
     pub grants: Grants,
+    /// What its `Args.program` returns: an integration test case's or a
+    /// doc test's file relative to the package directory
+    /// (`cli.test.env.args.program`); empty for a unit test.
+    pub program: String,
     pub snapshot: Snapshot,
 }
 
@@ -891,13 +895,12 @@ pub struct Snapshot {
 
 /// What the cases of one test program share (Test Environments): an
 /// integration test's or a doc test's working directory, the package
-/// directory (`cli.test.env.cwd`), and the path that `Args.program`
-/// returns (`cli.test.env.args.program`). Every case's program arguments
-/// are empty (`cli.test.env.args`) and its standard input is closed
-/// (`cli.test.env.stdin`).
+/// directory (`cli.test.env.cwd`). Every case's program arguments are
+/// empty (`cli.test.env.args`) and its standard input is closed
+/// (`cli.test.env.stdin`); its `Args.program` is its own
+/// ([`HostCase::program`]).
 pub struct TestEnv<'a> {
     pub cwd: Option<&'a Path>,
-    pub program: &'a str,
     /// The programs its `Process` provider starts by name, an integration
     /// test's or a doc test's (`cli.test.process`).
     pub programs: Option<&'a Programs>,
@@ -923,7 +926,7 @@ fn host_config(env: &TestEnv<'_>, cases: &[HostCase], node: &str, engine: Option
     let frames = cases.first().map_or("", |c| &c.frames);
     let mut out = format!(
         "{{\"program\":{},\"args\":[],\"node\":{},{limit}{engine}\"programs\":{programs}{launcher},\"frames\":{},\"cases\":[",
-        quote(env.program),
+        quote(cases.first().map_or("", |c| &c.program)),
         quote(node),
         quote(frames)
     );
@@ -952,7 +955,7 @@ fn host_config(env: &TestEnv<'_>, cases: &[HostCase], node: &str, engine: Option
         };
         let _ = write!(
             out,
-            "{{\"test\":{},\"init\":{},\"kind\":{},\"expectPanic\":{},\"tempDir\":{},\"seed\":{seed},\"grants\":{},\"snapshot\":{{\"dir\":{},\"shown\":{},\"slug\":{},\"update\":{}}},\"regression\":{regression}{fresh}}}",
+            "{{\"test\":{},\"init\":{},\"kind\":{},\"expectPanic\":{},\"tempDir\":{},\"seed\":{seed},\"grants\":{},\"program\":{},\"snapshot\":{{\"dir\":{},\"shown\":{},\"slug\":{},\"update\":{}}},\"regression\":{regression}{fresh}}}",
             c.test,
             c.init,
             quote(&c.kind),
@@ -961,6 +964,7 @@ fn host_config(env: &TestEnv<'_>, cases: &[HostCase], node: &str, engine: Option
                 .map_or_else(|| "null".to_owned(), quote),
             quote(&c.temp_dir.to_string_lossy()),
             grants_json(&c.grants),
+            quote(&c.program),
             quote(&s.root.join(&s.folder).to_string_lossy()),
             quote(&s.folder),
             quote(&s.slug),
@@ -1709,7 +1713,6 @@ mod tests {
     fn refuses_an_older_node() {
         let env = TestEnv {
             cwd: None,
-            program: "main.hd",
             programs: None,
             wall_ms: None,
             engine: None,
@@ -1738,6 +1741,7 @@ mod tests {
                 ("Console".into(), Limit::Deny),
                 ("FsWrite".into(), Limit::Entries(vec!["/tmp/a\"b".into()])),
             ]),
+            program: "tests/report.hd".into(),
             snapshot: Snapshot {
                 root: PathBuf::from("/pkg"),
                 folder: "__snapshots__/tests.report".into(),
@@ -1748,7 +1752,6 @@ mod tests {
         }];
         let env = TestEnv {
             cwd: Some(Path::new("/pkg")),
-            program: "tests/report.hd",
             programs: None,
             wall_ms: Some(300),
             engine: None,
@@ -1760,7 +1763,7 @@ mod tests {
         assert_eq!(
             host_config(&env, &cases, "26.13.1", None),
             format!(
-                r#"{{"program":"tests/report.hd","args":[],"node":"26.13.1","timeLimitMs":300,"programs":null{launcher},"frames":"hsu","cases":[{{"test":2,"init":1,"kind":"it_prop","expectPanic":"explicit-panic","tempDir":"/tmp/hd-test-1-0/4","seed":9,"grants":{{"Console":false,"FsWrite":["/tmp/a\"b"]}},"snapshot":{{"dir":"/pkg{sep}__snapshots__/tests.report","shown":"__snapshots__/tests.report","slug":"sums-prices","update":false}},"regression":{{"file":"/pkg{sep}__regressions__/tests.report/sums-prices","shown":"__regressions__/tests.report/sums-prices"}}}}]}}"#
+                r#"{{"program":"tests/report.hd","args":[],"node":"26.13.1","timeLimitMs":300,"programs":null{launcher},"frames":"hsu","cases":[{{"test":2,"init":1,"kind":"it_prop","expectPanic":"explicit-panic","tempDir":"/tmp/hd-test-1-0/4","seed":9,"grants":{{"Console":false,"FsWrite":["/tmp/a\"b"]}},"program":"tests/report.hd","snapshot":{{"dir":"/pkg{sep}__snapshots__/tests.report","shown":"__snapshots__/tests.report","slug":"sums-prices","update":false}},"regression":{{"file":"/pkg{sep}__regressions__/tests.report/sums-prices","shown":"__regressions__/tests.report/sums-prices"}}}}]}}"#
             )
         );
     }

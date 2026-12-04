@@ -182,9 +182,11 @@ The design record in #182 is closed; no implementation ticket is open.
 
 ### 19.1 Building
 
-1. `hd check --tests`, then the test plan: **one unit-test program per
-   package**, holding every module's `tests:` cases and doc tests, and one
-   program per integration test file (`hd_driver::test_programs`).
+1. `hd check --tests`, then the test plan: **one test program per
+   package**, holding every module's `tests:` cases and every integration
+   test file's (`hd_driver::test_programs`, joined by
+   `hd_command::test_cmd::one_program`), and one program per doc test,
+   since a compile-fail doc test passes only when its build fails.
    - **Init per module.** The unit-test program exports `hd.test.init(j)`,
      which runs exactly the init groups module `j` reaches, and
      `hd.test(i, ctx)`, which polls case `i` (`hd_wasm` emission). Each
@@ -203,9 +205,18 @@ The design record in #182 is closed; no implementation ticket is open.
      own copy of the shared code: std's collections, formatting, `Debug`
      and the `std.testing` harness. With one program, shared code is
      collected, linked and compiled once.
-   - **Integration tests stay one program per file.** Their environments
-     differ ([Test Environments](../../spec/cli/command-line.md#test-environments)),
-     and each sees only the package's public interfaces.
+   - **Integration test files join it (#2637).** One program per file
+     collected, linked and compiled the shared code once per file: 1,200
+     cases in 20 modules and 30 files took 1.45 s cold, 31 builds of about
+     29 ms each, serial, then 31 Cranelift compiles; as one program,
+     0.42 s, and 2,400 and 4,800 cases took 0.69 s and 1.22 s. Each file
+     is still checked as its own module and sees only the package's
+     public interfaces. The environment is a case's, not a program's
+     ([Test Environments](../../spec/cli/command-line.md#test-environments)):
+     an integration case gets the package directory, the test grant and
+     its file as `Args.program`; a unit case's row holds `TestRunner`
+     alone, so the providers the program also binds are out of its reach.
+     A case's `--affected` record stays its file's (`test FILE`).
    - **A build error in one module's tests** (such as
      `instantiation-too-deep`) is reported for that module's cases;
      the other modules' cases are built and run.

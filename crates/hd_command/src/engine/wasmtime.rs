@@ -168,14 +168,10 @@ impl Session {
             Some(cwd) => cwd.to_path_buf(),
             None => std::env::current_dir().map_err(|error| error.to_string())?,
         };
-        let environment = hd_run_wasmtime::TestEnvironment {
-            cwd,
-            program: env.program.to_owned(),
-            children: if env.programs.is_some() {
-                self.children.clone()
-            } else {
-                Vec::new()
-            },
+        let children = if env.programs.is_some() {
+            self.children.clone()
+        } else {
+            Vec::new()
         };
         // One property engine instance for this worker's cases, made at its
         // first property case.
@@ -218,12 +214,17 @@ impl Session {
                 grants: case.grants.clone(),
                 limits: limits.into(),
                 args: Vec::new(),
-                program: env.program.to_owned(),
+                program: case.program.clone(),
+            };
+            let environment = hd_run_wasmtime::TestEnvironment {
+                cwd: cwd.clone(),
+                program: case.program.clone(),
+                children: children.clone(),
             };
             let mut runner = hd_run_wasmtime::NativeBodyRunner::new(
                 prepared.clone(),
                 test_case.clone(),
-                environment.clone(),
+                environment,
                 setup,
             );
             let engine = property.clone().filter(|_| case.seed.is_some());

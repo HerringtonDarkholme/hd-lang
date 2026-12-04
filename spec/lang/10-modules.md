@@ -377,7 +377,7 @@ tests/common/mod.hd    # a shared test module, reached as self.common
 5. r[module.test.module.view] A test module is otherwise an ordinary module of its package: it sees public declarations package-wide and may use other test modules.
 6. r[module.test.module.import] Seeing a public declaration means a test module may import it: the declaration is in its scope only through a `use`, as for any module.
 6. r[module.test.integration.view] An integration test module sees the package as a dependent package does: its public declarations, built without its test code.
-7. r[module.test.integration.program] Each file directly under the test root, such as `tests/checkout.hd`, is an **integration test program**: its own program, compiled separately from the others.
+7. r[module.test.integration.program] Each file directly under the test root, such as `tests/checkout.hd`, is an **integration test program**. Its test cases see only the modules it uses, and each runs in a fresh program instance ([`module.testing.instance`](#r-module.testing.instance)), so no integration test program sees another's state.
 8. r[module.test.integration.shared] A module in a subdirectory of the test root, such as `tests/common/mod.hd`, is a **shared test module**. Every integration test program of the package may use it.
 9. r[module.test.integration.beside-directory] A file directly under the test root beside a directory of the same name, such as `tests/common.hd` beside `tests/common/`, is an error. It has no fix-it, and its message names the file's target, `tests/common/mod.hd`. Error: `duplicate-module-name`.
 10. r[module.test.integration.program-use] A use of an integration test program from another module is an error. Error: `unknown-module`.

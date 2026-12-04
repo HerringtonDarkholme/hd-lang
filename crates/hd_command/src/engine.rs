@@ -62,7 +62,6 @@ impl TestPrograms {
 
 pub(crate) struct TestEnv<'a> {
     pub(crate) cwd: Option<&'a std::path::Path>,
-    pub(crate) program: &'a str,
     pub(crate) programs: Option<&'a TestPrograms>,
 }
 
@@ -129,7 +128,6 @@ impl TestSession {
                 };
                 let env = crate::node::TestEnv {
                     cwd: env.cwd,
-                    program: env.program,
                     programs,
                     wall_ms: limits.wall_ms,
                     engine: engine.as_deref(),
