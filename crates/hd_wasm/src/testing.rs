@@ -77,8 +77,8 @@ pub fn define_runtime(module: &mut Module) {
 
 pub mod boundary {
     pub use crate::boundary::{
-        CallRes, LCodec, LEnum, LHandle, LList, LNamed, LTy, discard_strings, dynamic_method,
-        package_module, record_package_interface, tags_only,
+        CallRes, LCodec, LEnum, LHandle, LList, LNamed, LTy, package_module,
+        record_package_interface,
     };
 }
 pub mod bulk {
@@ -169,9 +169,9 @@ pub mod op {
 pub mod opt {
     pub use crate::opt::{
         Arity, Live, OPERAND_REACH, Rule, Settled, basic_blocks, blocks, blocks_with, coalesce,
-        copy_sources, drops, exits, fold, fold_constant_branches, forward, forward_with, ifs,
-        inline_counts, live_after, live_once, live_rules, locals, locals_with_work, schedule,
-        schedule_with, shapes, static_counts, static_values, zero_edges, zero_releases,
+        copy_sources, drops, exits, fold, forward, forward_with, ifs, inline_counts, live_after,
+        live_once, live_rules, locals, locals_with_work, schedule, schedule_with, shapes,
+        static_counts, static_values, zero_edges, zero_releases,
     };
     pub mod bounds {
         pub use crate::opt::bounds::{rewrite, run};

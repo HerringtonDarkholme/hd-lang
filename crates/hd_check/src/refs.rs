@@ -24,7 +24,7 @@
 //! in the backend.
 
 use hd_base::{DefId, LocalId, NodeIdx, StageResult, Symbol};
-use hd_diag::{Code, FixSafety};
+use hd_diag::Code;
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::ir::{
     Coercion, NONE, Place as TirPlace, PlaceRoot, Proj, ReadMode, Ref, Tag, local_flags,
@@ -34,6 +34,7 @@ use hd_types::{Ty, TyData};
 
 use crate::body::{Ck, ExpectPosition, LetMutKind};
 use crate::expr::Indexed;
+use crate::writable::Use;
 
 /// Where a place starts (`docs/compiler/tir-v2.md`, "Places").
 #[derive(Clone, Copy)]
@@ -494,7 +495,7 @@ impl Ck<'_, '_> {
         };
         let place = match op {
             Operand::Place(p) => {
-                if mutable && !self.place_writable(&p, e) {
+                if mutable && !self.place_writable(&p, Use::Ref, e) {
                     return Ok(self.poison(n));
                 }
                 if mutable
@@ -928,133 +929,6 @@ impl Ck<'_, '_> {
                     mutable: false,
                 })
             })
-    }
-
-    /// Whether `&mut` may refer to the place `p` (`ref.place.writable`);
-    /// reports why not otherwise.
-    pub(crate) fn place_writable(&mut self, p: &Place, at: NodeRef<'_>) -> bool {
-        match p.root {
-            Root::Local(l, _) => self.local_ref_writable(l, at),
-            Root::Global(s, _, _) => {
-                let g = self.global_binding(s);
-                if g.is_some_and(|g| g.mutable) {
-                    true
-                } else if self.imported_write(s, at) {
-                    false
-                } else {
-                    let name = self.cx.names.text(s).to_owned();
-                    let short = g.is_some_and(|g| g.short);
-                    self.ref_not_writable(&name, short, false, None, at);
-                    false
-                }
-            }
-            Root::Deref(_, rt) => {
-                if self.ref_of(rt).is_some_and(|(_, m)| m) {
-                    true
-                } else {
-                    let msg = format!(
-                        "`&mut` refers through a read-only reference {}; take the reference with `&mut` to write through it",
-                        self.show(rt)
-                    );
-                    self.err(Code::NotWritable, at, &msg);
-                    false
-                }
-            }
-            // `ref.elem.writable`: as an element store needs.
-            Root::Elem(list, _, lt) | Root::Slot(list, _, lt, _) => {
-                self.coll_change(list, lt, "a `&mut` element reference", at)
-            }
-        }
-    }
-
-    /// Whether `&mut` may refer to the local `l`: a `let mut` binding or a
-    /// `mut` parameter (`ref.place.writable`). Reports why not otherwise.
-    fn local_ref_writable(&mut self, l: LocalId, at: NodeRef<'_>) -> bool {
-        if self.mut_locals.contains(l) {
-            return true;
-        }
-        let (name, flags, syn) = {
-            let body = self.b.body_mut();
-            (
-                body.local_name[l.idx()],
-                body.local_flags[l.idx()],
-                body.local_syn[l.idx()],
-            )
-        };
-        let name = self.cx.names.text(name).to_owned();
-        let short = flags & local_flags::SHORT != 0 || self.using_locals.contains(l);
-        self.ref_not_writable(&name, short, flags & local_flags::PARAM != 0, Some(syn), at);
-        false
-    }
-
-    /// Reports `&mut` of the binding `name`, which is not writable
-    /// (`ref.place.not-writable.*`), with the fix-it that marks the
-    /// binding when the binding's declaration `decl` takes one.
-    fn ref_not_writable(
-        &mut self,
-        name: &str,
-        short: bool,
-        param: bool,
-        decl: Option<NodeIdx>,
-        at: NodeRef<'_>,
-    ) {
-        let (code, msg) = if param {
-            let msg = if name == "self" {
-                "`&mut self` needs a writable receiver, but `self` is the method's own copy, which never changes".to_owned()
-            } else {
-                format!(
-                    "`&mut` needs a writable place, but parameter `{name}` is the function's own copy, which never changes; write `mut {name}` to change the copy"
-                )
-            };
-            (Code::NonReassignableParameterBinding, msg)
-        } else if short {
-            (
-                Code::NonReassignableBinding,
-                format!(
-                    "`&mut` needs a writable place, but `{name}` never changes; bind it with `let mut`"
-                ),
-            )
-        } else {
-            (
-                Code::NotWritable,
-                format!(
-                    "`&mut` needs a writable place, but `{name}` is not `let mut`; bind it with `let mut`"
-                ),
-            )
-        };
-        self.err(code, at, &msg);
-        // The fix-it marks the binding: `let x` becomes `let mut x`, and a
-        // parameter `x: T` becomes `mut x: T`. A `:=` binding is left to
-        // the author, who may want a copy instead.
-        let Some(decl) = decl.filter(|d| *d != NodeIdx::NONE && !short) else {
-            return;
-        };
-        let node = self.cx.src.parse.tree.node(decl);
-        let kind_ok = match node.kind() {
-            SyntaxKind::BindingPattern => true,
-            SyntaxKind::Parameter => name != "self",
-            _ => false,
-        };
-        if !kind_ok {
-            return;
-        }
-        let Some(tok) = self.cx.src.tokens(node).find(|t| {
-            matches!(
-                self.cx.src.tkind(*t),
-                Some(TokenKind::Ident | TokenKind::RawIdent)
-            )
-        }) else {
-            return;
-        };
-        let lo = self.cx.src.token_span(tok).lo;
-        let span = hd_base::Span {
-            file: self.cx.src.file,
-            lo,
-            hi: lo,
-        };
-        let title = format!("mark `{name}` with `mut`");
-        self.diags
-            .add_fix(&title, FixSafety::Suggestion, &[(span, "mut ")]);
     }
 
     /// Reads the place `p`: its root, then each struct field on its path.

@@ -3040,7 +3040,7 @@ impl Module {
         self.symbols.freeze();
         hd_sched::par_each_mut(&mut self.funcs, |_, f| {
             if let Some(f) = f {
-                crate::opt::fold_constant_branches(f);
+                crate::opt::fold_local_constants(f, &|_, _| None);
                 crate::opt::locals(f, arity);
             }
         });
@@ -3141,10 +3141,6 @@ impl Module {
             // straight-line runs the local rules read.
             if crate::opt::blocks(f, arity) {
                 crate::opt::locals(f, arity);
-                // Forwarding can carry a constant into a branch test.
-                if crate::opt::fold_constant_branches(f) {
-                    crate::opt::locals(f, arity);
-                }
             }
             if crate::opt::fold_local_constants(f, &words) {
                 crate::opt::locals(f, arity);

@@ -18,7 +18,7 @@
       i32.const 20
       return
     end
-    local.get $value
+    i32.const 0
   )
   (func $partial (param $value i32) (result i32)
     ;; 27 |     match value:
@@ -40,7 +40,7 @@
       i32.const 0
       return
     end
-    local.get $value
+    i32.const 0
   )
   (func $ordinal (param $value i32) (result i32)
     ;; 12 |     match value:
@@ -63,7 +63,7 @@
       i32.const 30
       return
     end
-    local.get $value
+    i32.const 0
   )
   (func $optional (param $value.0 i32) (param $value.1 i32) (result i32)
     ;; 32 |     match value:
@@ -86,6 +86,6 @@
       i32.const 0
       return
     end
-    local.get $value.0
+    i32.const 0
   )
 )

@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $multiply (param $n i32) (result f64) (local $b.buffer.ptr i32) (local $b.len i32) (local $c i32) (local $t0 i32) (local $a i32) (local $value f64) (local $key'1 i32) (local $j i32) (local $idx i32) (local $key'2 i32) (local $prev f64) (local $t1 f64)
+  (func $multiply (param $n i32) (result f64) (local $b.buffer.ptr i32) (local $b.len i32) (local $c i32) (local $t0 i32) (local $a i32) (local $key'1 i32) (local $aik f64) (local $j i32) (local $idx i32) (local $key'2 i32) (local $prev f64) (local $t1 f64)
     ;; ...
     block
       loop
@@ -83,7 +83,7 @@
     ;; 30 |                 c[idx] = prev + add
                 local.get $prev
     ;; 29 |                 add := aik * b[k * n + j]
-                local.get $value
+                local.get $aik
                 local.get $t1
                 f64.mul
     ;; 30 |                 c[idx] = prev + add

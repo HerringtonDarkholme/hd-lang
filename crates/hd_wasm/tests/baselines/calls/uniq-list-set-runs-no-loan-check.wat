@@ -7,7 +7,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $fill (param $n i32) (result i32 i32 i32) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32) (local $xs.len i32) (local $t1 i32) (local $value f64) (local $t2 i32) (local $xs i32) (local $t0 i32) (local $t3 i32)
+  (func $fill (param $n i32) (result i32 i32 i32) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32) (local $xs.len i32) (local $t1 i32) (local $t2 i32) (local $xs i32) (local $t0 i32) (local $t3 i32)
     ;; 10 |     let mut xs = UniqList::[f64].with_capacity(n)
     global.get $stack
     global.get $stack_limit
@@ -107,7 +107,7 @@
         i32.const 8
         i32.mul
         i32.add
-        local.get $value
+        f64.const 0x0p+0
         f64.store $heap
         local.get $xs.len
         i32.const 1

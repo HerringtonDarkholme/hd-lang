@@ -16,7 +16,7 @@
     local.get $cursor
     call $"impl Iterator[string] for Lines.next"
   )
-  (func $"impl Iterator[string] for Lines.next" (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $"impl Iterator[string] for Lines.next" (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; (no span)
     local.get $t0
     call $"impl Iterator[string] for Split.next"
@@ -49,8 +49,6 @@
       local.get $t1
       return
     end
-    i32.const 71 ;; &"\r"
-    local.set $t0
     i32.const 1
     local.get $t1
     i32.le_u
@@ -58,12 +56,12 @@
       local.get $t1
       i32.const 1
       i32.sub
-      local.set $t3
+      local.set $t0
       local.get $t2
       local.get $t1
-      local.get $t0
+      i32.const 71 ;; &"\r"
       i32.const 1
-      local.get $t3
+      local.get $t0
       call $bytes_match
       if
         local.get $t1

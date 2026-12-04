@@ -2401,9 +2401,7 @@
             i32.load $heap offset=4
             local.tee $p
             local.get $t1
-    ;; 25 |     value := p.first()
             i32.const 0
-    ;; 26 |     maybe_change(alias, false)
             i32.store $heap offset=4
             i32.const 0
             call $maybe_change
@@ -2590,8 +2588,7 @@
               i32.store $heap offset=16
             end
             i32.const 0
-            local.set $p
-            i32.const 0
+            local.tee $p
             local.set $alias
             i32.const 1
             local.set $t4

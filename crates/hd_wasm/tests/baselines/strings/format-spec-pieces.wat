@@ -287,7 +287,7 @@
     i32.const 3
     call $"impl StringBuilder #2.char_prefix"
   )
-  (func $padded (param $n i32) (result i32 i32) (local $t0 i64) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t3 i32)
+  (func $padded (param $n i32) (result i32 i32) (local $t0 i64) (local $chars i32) (local $t1 i32) (local $t3 i32) (local $t2 i32)
     ;; 8 |     "${n:>8}"
     local.get $n
     i64.extend_i32_s
@@ -296,42 +296,43 @@
     i32.const 0
     i32.const 0
     call $"impl StringBuilder #2.int_len"
-    local.set $n
+    local.tee $n
+    local.set $chars
     i32.const 8
-    local.get $n
+    local.get $chars
     i32.gt_u
     if (result i32)
       i32.const 8
-      local.get $n
+      local.get $chars
       i32.sub
     else
       i32.const 0
     end
+    local.tee $chars
     local.tee $t1
-    local.tee $t2
     local.get $n
     i32.add
-    local.tee $t3
+    local.tee $t2
     i32.const 16
-    local.set $t4
+    local.set $t3
     if
-      local.get $t3
+      local.get $t2
       call $rt:str
-      local.set $t4
+      local.set $t3
     end
-    local.get $t4
+    local.get $t3
     i32.const 32
-    local.get $t1
+    local.get $chars
     call $write_fill
-    local.get $t4
     local.get $t3
     local.get $t2
+    local.get $t1
     local.get $t0
     i32.const 10
     i32.const 0
     local.get $n
     call $"impl StringBuilder #2.value_int"
-    local.get $t4
     local.get $t3
+    local.get $t2
   )
 )

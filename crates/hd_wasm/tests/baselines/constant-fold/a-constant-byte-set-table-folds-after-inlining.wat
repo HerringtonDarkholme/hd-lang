@@ -76,7 +76,7 @@
     i8x16.bitmask
     i64.extend_i32_u
   )
-  (func $json_specials (param $v v128) (result i64) (local $bit v128) (local $t0 v128) (local $t1 i64)
+  (func $json_specials (param $v v128) (result i64) (local $bit v128) (local $t0 v128)
     ;; 24 |     in_set(v, 0x0000_0004_FFFF_FFFF, 0x1000_0000, 0, 0)
     block
       v128.const i32x4 0x08040201 0x80402010 0x08040201 0x80402010
@@ -112,7 +112,7 @@
       i64.extend_i32_u
       return
     end
-    local.get $t1
+    i64.const 0
   )
   (func $table (param $low i64) (param $high i64) (result v128)
     ;; 10 |     Simd::[u64, 2]::splat(low).with_lane(1, high).bitcast::[u8, 16]()

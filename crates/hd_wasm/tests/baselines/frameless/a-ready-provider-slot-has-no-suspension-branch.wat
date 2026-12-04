@@ -86,8 +86,7 @@
       local.set $t0
       local.set $t1
       i32.const 0
-      local.set $provider0
-      i32.const 0
+      local.tee $provider0
       local.set $provider0.vtable
       local.get $t1
       local.get $t0
@@ -96,8 +95,7 @@
       local.get $provider0.vtable
       call $retain
       i32.const 0
-      local.set $t1
-      i32.const 0
+      local.tee $t1
       local.set $t0
       local.get $provider0.vtable
       local.get $provider0
@@ -108,8 +106,7 @@
       local.get $provider0.vtable
       call $rt:release_ref'2
       i32.const 0
-      local.set $provider0.vtable
-      i32.const 0
+      local.tee $provider0.vtable
       local.set $provider0
     end
     local.get $t0
@@ -156,8 +153,8 @@
       end
     end
     local.get $t0
-    i32.const 344 ;; &vtable[rt:dyn_trap, rt:drive]
     ;; 23 |         println(read!())
+    i32.const 344 ;; &vtable[rt:dyn_trap, rt:drive]
     call $read
     local.get $provider0
     local.get $provider0.vtable

@@ -439,16 +439,12 @@
             end
             local.get $t3
             local.set $t10
-            i32.const 0
-            local.set $t3
           else
             call $serve_wrong_home
             local.set $t10
-            i32.const 0
-            local.set $t3
           end
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap
           local.get $t1
           i32.load $heap offset=4
@@ -470,31 +466,31 @@
           i32.load $heap offset=44
           call $"release_value[std.remote.Served]"
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=4
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=8
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=12
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=16
           local.get $t1
           i64.const 0
           i64.store $heap offset=24
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=32
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=36
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=40
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=44
           local.get $t1
           i32.load $heap offset=4
@@ -886,17 +882,13 @@
                 call $rt:release_ref
               end
             end
-            i32.const 0
-            local.set $t2
             local.get $t0
             i32.load $heap offset=12
-            local.tee $t1
+            local.tee $transport.1
             if
-              local.get $t1
+              local.get $transport.1
               call $rt:release_ref
             end
-            i32.const 0
-            local.set $t1
             local.get $t0
             i32.const 0
             i32.store $heap offset=12
@@ -905,21 +897,23 @@
             i32.store $heap offset=16
             local.get $t0
             i32.load $heap
-            local.tee $t5
+            local.tee $transport.1
             if
-              local.get $t5
+              local.get $transport.1
               call $rt:release_ref
             end
             local.get $t0
             i32.load $heap offset=8
-            local.tee $t5
+            local.tee $t0
             if
-              local.get $t5
+              local.get $t0
               call $rt:release_ref
             end
             i32.const 0
             local.tee $transport.1
-            local.set $transport.0
+            local.tee $t2
+            local.tee $transport.0
+            local.set $t1
             i32.const 1
             local.set $t8
             br 1
@@ -932,7 +926,7 @@
     end
     ;; ...
   )
-  (func $"Users.count[std.remote.Stub]" (param $frame i32) (param $t3 i32) (param $t4 i64) (result i32 i32 i32 i32 i64 i32) (local $t5 i32) (local $t10 i32) (local $t13 i32) (local $t12 i32) (local $t11 i64) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $"Users.count[std.remote.Stub]" (param $frame i32) (param $t3 i32) (param $t4 i64) (result i32 i32 i32 i32 i64 i32) (local $t5 i32) (local $t10 i32) (local $t7 i32) (local $t6 i32) (local $t11 i64) (local $t9 i32) (local $t8 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1118,11 +1112,14 @@
               end
             end
             i32.const 0
-            local.tee $t5
-            local.set $t3
+            local.set $t5
             local.get $t1
             i32.const 0
             i32.store $heap offset=20
+            i32.const 0
+            local.tee $t3
+            local.tee $t7
+            local.set $t6
             i32.const 1
             local.set $t10
             br 1
@@ -1132,12 +1129,8 @@
           i32.store $heap offset=20
           local.get $t9
           local.get $t8
-          local.get $t7
-          local.get $t6
           local.get $t4
           local.set $t11
-          local.set $t12
-          local.set $t13
           local.set $t3
           local.set $t5
         end
@@ -1150,8 +1143,8 @@
         end
         local.get $t5
         local.get $t3
-        local.get $t13
-        local.get $t12
+        local.get $t7
+        local.get $t6
         local.get $t11
         local.get $frame
         if

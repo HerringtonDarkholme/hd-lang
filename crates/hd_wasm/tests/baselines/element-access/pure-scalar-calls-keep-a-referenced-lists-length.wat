@@ -6,11 +6,13 @@
   (import "fixture" "rt:list_buf'2" (func $rt:list_buf'2 (param i32) (result i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $wrap'1 (param $xs i32) (result i32) (local $s i32) (local $t1 i32) (local $t0 i32) (local $i i32)
+  (func $wrap'1 (param $xs i32) (result i32) (local $s i32) (local $t0 i32) (local $t1 i32) (local $i i32)
     ;; 15 |     for i in 0..xs.len():
+    i32.const 0
     local.get $xs
     i32.load $heap offset=4
     local.set $t0
+    local.set $t1
     block
       loop
         local.get $t1
@@ -41,12 +43,14 @@
     ;; 17 |     s
     local.get $s
   )
-  (func $wrap'2 (param $xs i32) (result i32) (local $s i32) (local $t1 i32) (local $t0 i32) (local $i i32)
+  (func $wrap'2 (param $xs i32) (result i32) (local $s i32) (local $t0 i32) (local $t1 i32) (local $i i32)
     ;; 15 |     for i in 0..xs.len():
+    i32.const 0
     local.get $xs
     i32.load $heap
     i32.load $heap offset=4
     local.set $t0
+    local.set $t1
     local.get $xs
     i32.load $heap
     local.set $xs
@@ -144,11 +148,13 @@
     local.get $provider0.vtable
     call $"println[usize]"
   )
-  (func $total'1 (param $xs i32) (result f64) (local $s f64) (local $t1 i32) (local $t0 i32) (local $i i32)
+  (func $total'1 (param $xs i32) (result f64) (local $s f64) (local $t0 i32) (local $t1 i32) (local $i i32)
     ;; 9 |     for i in 0..xs.len():
+    i32.const 0
     local.get $xs
     i32.load $heap offset=4
     local.set $t0
+    local.set $t1
     block
       loop
         local.get $t1
@@ -197,12 +203,14 @@
     ;; 11 |     s
     local.get $s
   )
-  (func $total'2 (param $xs i32) (result f64) (local $s f64) (local $t1 i32) (local $t0 i32) (local $i i32)
+  (func $total'2 (param $xs i32) (result f64) (local $s f64) (local $t0 i32) (local $t1 i32) (local $i i32)
     ;; 9 |     for i in 0..xs.len():
+    i32.const 0
     local.get $xs
     i32.load $heap
     i32.load $heap offset=4
     local.set $t0
+    local.set $t1
     local.get $xs
     i32.load $heap
     local.set $xs

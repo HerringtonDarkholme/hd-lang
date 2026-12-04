@@ -1236,68 +1236,6 @@ mod origin_tests {
             },
         );
         assert_eq!(spans(&f), [10, 11, 12, 14, 15, 17]);
-        let f = run(
-            tracked(
-                &symbols,
-                0,
-                0,
-                vec![
-                    op(I::I32Const(0)),
-                    op(I::If(BlockType::Empty)),
-                    op(I::I32Const(10)),
-                    op(I::Drop),
-                    op(I::Else),
-                    op(I::I32Const(20)),
-                    op(I::Drop),
-                    op(I::End),
-                ],
-            ),
-            |f| {
-                assert!(fold_constant_branches(f));
-            },
-        );
-        assert_eq!(spans(&f), [15, 16]);
-        // An arm takes its `if`'s place, one label fewer past it, unless
-        // it branches to the `if` itself.
-        for (target, kept) in [(1, false), (0, true)] {
-            let mut f = tracked(
-                &symbols,
-                0,
-                0,
-                vec![
-                    op(I::Block(BlockType::Empty)),
-                    op(I::I32Const(1)),
-                    op(I::If(BlockType::Empty)),
-                    op(I::Br(target)),
-                    op(I::End),
-                    op(I::End),
-                ],
-            );
-            assert!(fold_constant_branches(&mut f));
-            let body: Vec<String> = f.body.iter().map(|i| format!("{i:?}")).collect();
-            let want = if kept {
-                ["Block", "Block", "Br(0)", "End", "End"].as_slice()
-            } else {
-                ["Block", "Br(0)", "End"].as_slice()
-            };
-            assert_eq!(body.len(), want.len(), "{body:?}");
-            assert!(
-                body.iter().zip(want).all(|(b, w)| b.contains(w)),
-                "{body:?}"
-            );
-        }
-        let f = run(
-            tracked(
-                &symbols,
-                0,
-                1,
-                vec![op(I::I32Const(0)), op(I::LocalSet(0)), op(I::LocalGet(0))],
-            ),
-            |f| {
-                assert!(fold_constant_branches(f));
-            },
-        );
-        assert_eq!(spans(&f), [12]);
     }
 
     #[test]

@@ -1,5 +1,5 @@
 # @dump: stdout
-# Unbound references to `List` and `Map` built-in methods: with the
+# Unbound references to `List` and `Map` intrinsic methods: with the
 # type arguments written, from the expected type, and as a callback.
 # `push` takes the receiver `mut`.
 fn length_of(f: fn(List[i32]) -> usize, items: List[i32]) -> usize:

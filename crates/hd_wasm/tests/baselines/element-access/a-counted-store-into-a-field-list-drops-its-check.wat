@@ -2,13 +2,14 @@
 (module
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $bump (param $b i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $i i32) (local $t2 i64)
+  (func $bump (param $b i32) (result i64) (local $s i64) (local $t0 i32) (local $t1 i32) (local $i i32) (local $t2 i64)
     ;; 11 |     for i in 0..b.xs.len():
+    i32.const 0
     local.get $b
     i32.load $heap
     i32.load $heap offset=4
     local.set $t0
-    i32.const 0
+    local.tee $t1
     local.get $t0
     i32.lt_u
     if

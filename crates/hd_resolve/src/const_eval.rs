@@ -82,6 +82,19 @@ fn failed(what: &str) -> Fail {
     })
 }
 
+/// Checks a const string's length in bytes against
+/// [`hd_base::limits::CONST_STRING`] (`types.limit.const-string.error`)
+/// before a string of that length is built.
+fn string_fits(len: usize) -> Result<(), Fail> {
+    if len > hd_base::limits::CONST_STRING {
+        return Err(failed(&format!(
+            "the value is longer than {} bytes",
+            hd_base::limits::CONST_STRING
+        )));
+    }
+    Ok(())
+}
+
 fn nonconstant(why: &str) -> Fail {
     Fail::Error(ConstError {
         code: Code::NonconstantGenericArgument,
@@ -607,7 +620,10 @@ impl<'a> Eval<'_, 'a> {
         let p = self.common(src, (*l, *r), want, fallback);
         let (a, b) = (self.eval(src, *l, Some(p))?, self.eval(src, *r, Some(p))?);
         match (a, b) {
-            (V::Str(x), V::Str(y)) if op == Some(TokenKind::Plus) => Ok(V::Str(x + &y)),
+            (V::Str(x), V::Str(y)) if op == Some(TokenKind::Plus) => {
+                string_fits(x.len().saturating_add(y.len()))?;
+                Ok(V::Str(x + &y))
+            }
             (V::Int(x, p), V::Int(y, q)) => {
                 if p != q {
                     return Err(mismatch(p, q));
@@ -723,5 +739,6 @@ fn string(src: &Src<'_>, n: NodeRef<'_>) -> Result<V, Fail> {
             Piece::Name(_) => return Err(unavailable()),
         }
     }
+    string_fits(out.len())?;
     Ok(V::Str(out))
 }

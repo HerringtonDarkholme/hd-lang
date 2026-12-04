@@ -2,7 +2,7 @@
 
 Status: design record; may lag the code. The code and the spec win.
 
-Part of the [compiler design](ARCHITECTURE.md). The pass manager is
+Part of the [compiler design](ARCHITECTURE.md). The pipelines are
 built in `crates/hd_opt` ([crates/hd_opt/DESIGN.md](../../crates/hd_opt/DESIGN.md));
 this file gives the model behind it and the two pipelines. Numbers marked
 "estimate" are not measurements.
@@ -262,58 +262,55 @@ Most unit tests are dominated by instantiation and init, so slow code
 costs them little. Property tests over heavy code and tests that sort or
 parse large inputs feel the full slowdown; `--release` is their escape.
 
-## 6. A Pass Manager For hd
+## 6. Pipelines For hd
 
 ### 6.1 Units
 
 | Level | Unit | Runs in | Examples |
 | --- | --- | --- | --- |
-| body pass | generic body | collection, through the pipeline's planner | `value_flow`, `devirt_known`, `closure_spec` |
-| instance pass | instance | emission | `liveness`, which suspension lowering owns; the declared passes with no body |
+| body pass | generic body | collection, through `plan` | `value_flow`, `devirt_known`, `closure_spec` |
+| instance pass | instance | the driver, under a pipeline flag | the folds, `sroa`, the summaries, argument promotion |
 | engine | function | the engine | Cranelift level |
 
-A body pass never rewrites TIR: it writes body facts (`ValueFlow`,
-`KnownCallees`, `ClosureSpec`) that collection reads through
-`hd_mono::plan::BodyPlan`. The rewrites (the folds, the inliner and the
-ownership passes) run per instance in the driver, on a copy of the
-instance's body (§2.2).
+A body pass never rewrites TIR: it writes its decisions into one
+`hd_mono::plan::BodyPlan` that collection reads. The rewrites (the folds,
+the inliner and the ownership passes) run per instance in the driver, on
+a copy of the instance's body (§2.2). Suspension lowering does liveness
+in every pipeline.
 
-### 6.2 A Pass Declaration
+### 6.2 The Plan Function
 
-`hd_opt::passes::PassSpec` holds a pass's name, version, the facts
-it reads and writes, its gate bits, whether it is required, its run
-function (per body or per instance), and its knobs with their allowed
-ranges. A `Pipeline` holds its passes in order, its link passes, and a
-value for each knob of each pass it holds.
+`hd_opt::passes::plan(def, body, env, knobs)` runs `value_flow`, then
+`devirt_known` where the body calls a value, then `closure_spec`, and
+returns their `BodyPlan`. A body that calls nothing skips them. The
+order is fixed in code, so no pass declares what it reads or writes and
+nothing validates an order (owner, #2722).
 
 - **Facts never go stale.** TIR is immutable and every decision is a new
   table, so there is no invalidation.
-- **The validator** (`validate`) checks each pipeline once per process:
-  each read is produced earlier, every required pass is present, a body
-  pass reads only body facts, only body passes write them, and every knob
-  is known, in range and given once.
-- **Gates.** `body_gate` sets `HAS_CALL` and `HAS_DYN_CALL` from the
-  body's instructions; the other gate bits are always set, so a gate on
-  them skips nothing yet.
 
 ### 6.3 Pipelines As Data
 
+A `Pipeline` holds a name, `flags` (`PLAN` for the body passes, one flag
+per instance pass the driver runs, and `INLINE_COUNTS` for the link) and
+typed `Knobs` (`max_insts`, `max_depth`, `cold_spill`).
 `hd_opt::passes::pipeline(target, level)` is a total `match` over the
 engine target (`V8`, `Wasmtime`, `Browser`) and the level (`Dev`,
-`Optimized`). Every target has the same two rows today, because the knob
+`Optimized`). V8 and the browser share two rows, because the knob
 measurements found one best value for both engines
-([crates/hd_opt/DESIGN.md](../../crates/hd_opt/DESIGN.md) §8). Keying by
-target, not by level alone, is better than the design: lowering that
-depends on the engine (the closure code field) has one place to live.
+([crates/hd_opt/DESIGN.md](../../crates/hd_opt/DESIGN.md) §8); wasmtime's
+rows add `INLINE_COUNTS` and drop `cold_spill`. Keying by target, not by
+level alone, is better than the design: lowering that depends on the
+engine (the closure code field) has one place to live.
 
 ### 6.4 Keys And Determinism
 
-- **The pass hash** replaces the tier in every key: each pass's name,
-  version and knob values in order, then the link pass names. The
-  pipeline's name and its target are not hashed, so two rows with equal
-  content share cache entries. A version bump or a knob change misses
-  only the pipelines that hold the pass. The profile stays a separate
-  key part.
+- **The pipeline key** (`Pipeline::key`) replaces the tier in every
+  key: `passes::VERSION`, the flags and the knobs. The pipeline's name
+  and its target are not hashed, so two rows with equal content share
+  cache entries. A `VERSION` bump misses every optimized pipeline; a
+  flag or knob change misses only the pipelines that hold it. The
+  profile stays a separate key part.
 - **Per-body passes read only what the code key covers.** A decision that
   needs whole-program facts (for example, "this trait has one impl in the
   program") cannot run per body, because code entries are shared across
@@ -332,7 +329,7 @@ instance requested inside a specialized instance is the last
 (`max_depth` 2).
 
 Planned, not built: `hd build --stats`, reporting per pass the bodies
-visited, gated out, decisions made and fuel exhaustions.
+visited, skipped, decisions made and fuel exhaustions.
 
 ## 7. Pipelines And Spike Experiments
 

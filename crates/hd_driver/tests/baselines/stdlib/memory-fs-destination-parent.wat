@@ -20,6 +20,7 @@
       block
         block
           i32.const 0
+          local.tee $t0
           call $"impl MemoryFs.with_dialect"
           local.set $t0
           local.get $t0

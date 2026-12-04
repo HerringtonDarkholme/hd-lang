@@ -23,11 +23,14 @@
     local.get $provider1.vtable
     i32.const 3
     i32.store $heap offset=20
-    local.get $provider1
+    ;; 12 |     for i in 0..n:
+    i32.const 0
     ;; 11 |     n := xs.len()
+    local.get $provider1
     i32.load $heap offset=4
     ;; 12 |     for i in 0..n:
     local.set $provider1.vtable
+    local.set $t0
     block
       loop
         local.get $t0

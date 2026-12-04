@@ -78,6 +78,7 @@ mod using;
 mod value;
 mod wire_crossing;
 pub mod work;
+mod writable;
 mod written_bounds;
 
 pub use body::{

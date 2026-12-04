@@ -82,8 +82,17 @@ mod tests {
             i,
             Ins::Op(I::If(_) | I::Else | I::Unreachable | I::I64Shl | I::I32LtU | I::I32GtU)
         )));
-        assert!(f.body.iter().any(|i| matches!(i, Ins::Op(I::LocalSet(2)))));
-        assert!(matches!(f.body.last(), Some(Ins::Op(I::I64Const(7)))));
+        // The arms that run take their `if`s' places, so the write stays
+        // and the read after them is its literal, kept as a tee.
+        assert!(
+            !f.body
+                .iter()
+                .any(|i| matches!(i, Ins::Op(I::Block(_) | I::End)))
+        );
+        assert!(matches!(
+            f.body[f.body.len() - 2..],
+            [Ins::Op(I::I64Const(7)), Ins::Op(I::LocalTee(2))]
+        ));
         assert_eq!(f.origins.as_ref().map(Vec::len), Some(f.body.len()));
     }
 
@@ -121,6 +130,69 @@ mod tests {
         ]);
         run(&mut f, &|_, _| None);
         assert!(matches!(f.body.last(), Some(Ins::Op(I::LocalGet(1)))));
+    }
+
+    /// A declared local starts zero: a flag no path sets folds the branch
+    /// it guards, while a parameter and a local a loop writes stay reads.
+    #[test]
+    fn a_declared_local_reads_its_zero_until_a_write_may_reach() {
+        let mut f = function(vec![
+            I::LocalGet(1),
+            I::If(BlockType::Empty),
+            I::Unreachable,
+            I::End,
+            I::LocalGet(0),
+            I::Drop,
+        ]);
+        assert!(run(&mut f, &|_, _| None));
+        assert!(
+            !f.body
+                .iter()
+                .any(|i| matches!(i, Ins::Op(I::If(_) | I::Unreachable)))
+        );
+        assert!(f.body.iter().any(|i| matches!(i, Ins::Op(I::LocalGet(0)))));
+        let mut f = function(vec![
+            I::Loop(BlockType::Empty),
+            I::LocalGet(1),
+            I::Drop,
+            I::I32Const(1),
+            I::LocalSet(1),
+            I::LocalGet(0),
+            I::BrIf(0),
+            I::End,
+        ]);
+        run(&mut f, &|_, _| None);
+        assert!(matches!(f.body[1], Ins::Op(I::LocalGet(1))));
+    }
+
+    /// An arm that runs takes its `if`'s place, each branch past it
+    /// naming one label fewer, unless a branch names the `if` itself,
+    /// which keeps a `block` of the same depth.
+    #[test]
+    fn a_selected_arm_drops_its_label_unless_a_branch_names_it() {
+        for (target, kept) in [(1, false), (0, true)] {
+            let mut f = function(vec![
+                I::Block(BlockType::Empty),
+                I::I32Const(1),
+                I::If(BlockType::Empty),
+                I::LocalGet(0),
+                I::BrIf(target),
+                I::End,
+                I::End,
+            ]);
+            assert!(run(&mut f, &|_, _| None));
+            let body: Vec<String> = f.body.iter().map(|i| format!("{i:?}")).collect();
+            let want = if kept {
+                ["Block", "Block", "LocalGet(0)", "BrIf(0)", "End", "End"].as_slice()
+            } else {
+                ["Block", "LocalGet(0)", "BrIf(0)", "End"].as_slice()
+            };
+            assert_eq!(body.len(), want.len(), "{body:?}");
+            assert!(
+                body.iter().zip(want).all(|(b, w)| b.contains(w)),
+                "{body:?}"
+            );
+        }
     }
 
     #[test]

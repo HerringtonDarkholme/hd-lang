@@ -174,8 +174,6 @@
                 call $rt:release_ref'1
               end
             end
-            i32.const 0
-            local.set $t3
             local.get $t1
             i32.load $heap
             local.tee $key.1
@@ -184,7 +182,8 @@
               call $rt:release_ref'1
             end
             i32.const 0
-            local.set $key.1
+            local.tee $key.1
+            local.set $t3
             i32.const 1
             local.set $t4
             br 1

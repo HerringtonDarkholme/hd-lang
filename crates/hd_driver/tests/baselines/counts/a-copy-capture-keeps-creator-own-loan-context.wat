@@ -17,7 +17,7 @@
     i32.load $heap
     call_indirect $table0 (param i32 i32)
   )
-  (func $probe (result i32 i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $r i32) (local $t3 i32) (local $t2 i32)
+  (func $probe (result i32 i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $r i32) (local $t2 i32) (local $t3 i32)
     ;; 13 |     p := box(Cell { value: "a", other: "o" })
     i32.const 16
     i32.const 1
@@ -59,10 +59,6 @@
       i32.add
       i32.store $heap
     end
-    local.get $t3
-    i32.const 65536
-    i32.add
-    local.set $t3
     ;; 15 |     run_plain(fn() -> void: p.value = "b")
     local.get $t0
     i32.const 4
@@ -70,7 +66,7 @@
     i32.load $heap
     i32.const 4128768
     i32.and
-    local.get $t3
+    i32.const 65536
     i32.ne
     if
       call $rt:panic
@@ -84,9 +80,9 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=4
-    local.tee $t3
+    local.tee $t2
     if
-      local.get $t3
+      local.get $t2
       call $rt:release_ref'1
     end
     ;; 16 |     (*r, p.value)
@@ -94,17 +90,17 @@
     i32.load $heap
     local.get $r
     i32.load $heap offset=4
-    local.set $t3
-    local.tee $r
+    local.set $r
+    local.tee $t2
     if
-      local.get $r
+      local.get $t2
       call $retain
     end
     local.get $t1
     if
       local.get $t1
       i32.load $heap
-      local.tee $t2
+      local.tee $t3
       i32.const 2031616
       i32.and
       i32.const 2031616
@@ -114,7 +110,7 @@
         call $rt:loan_unshare
       else
         local.get $t1
-        local.get $t2
+        local.get $t3
         i32.const 65536
         i32.sub
         i32.store $heap
@@ -125,9 +121,9 @@
     local.get $t0
     i32.load $heap offset=4
     local.set $t1
-    local.tee $t2
+    local.tee $t3
     if
-      local.get $t2
+      local.get $t3
       call $retain
     end
     ;; 13 |     p := box(Cell { value: "a", other: "o" })
@@ -142,9 +138,9 @@
         call $rt:release_ref'2
       end
     end
+    local.get $t2
     local.get $r
     local.get $t3
-    local.get $t2
     local.get $t1
   )
 )

@@ -1318,8 +1318,6 @@
                   call $rt:release_ref'1
                 end
               end
-              i32.const 0
-              local.set $t3
               br 1
             end
             local.get $frame
@@ -1354,7 +1352,7 @@
           i32.load $heap
           local.set $value
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap
           block
             block

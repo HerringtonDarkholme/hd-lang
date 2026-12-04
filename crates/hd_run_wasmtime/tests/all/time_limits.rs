@@ -136,13 +136,15 @@ fn setup(wall_ms: Option<u64>) -> HostSetup {
 }
 
 fn run(program: Program, wall_ms: Option<u64>, expected: u8) {
-    let outcome = hd_run_wasmtime::run(
+    let outcome = hd_run_wasmtime::run_wasm(
         EngineConfig::default(),
         &module(program),
         &setup(wall_ms),
         HostIo::process(),
+        &hd_run_wasmtime::RunOptions::default(),
     )
-    .expect("run raw Wasm");
+    .expect("run raw Wasm")
+    .0;
     assert_eq!(outcome, Outcome::Exit(expected));
 }
 

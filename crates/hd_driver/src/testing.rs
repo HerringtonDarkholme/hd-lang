@@ -81,13 +81,6 @@ pub mod positions {
     }
 }
 
-/// The optimizer pipeline's cache keys and table checks.
-pub mod pipeline {
-    pub use crate::pipeline::{
-        Row, check_distinct, content_key, key, validate_table, validate_table_of,
-    };
-}
-
 /// Reports the stage stop `e` into `diags`.
 pub fn report_stop(
     diags: &mut hd_diag::DiagBuf,

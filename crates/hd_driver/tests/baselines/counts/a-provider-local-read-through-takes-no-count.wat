@@ -8,7 +8,7 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $go (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $sink.0 i32) (local $t4 i32)
+  (func $go (result i32) (local $t4 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32)
     ;; 28 |     first := box(Count { n: 0 })
     i32.const 4
     i32.const 0
@@ -39,12 +39,11 @@
     local.get $t2
     local.tee $t3
     ;; 31 |         line("ab")
-    local.tee $sink.0
     i32.const 16 ;; &"ab"
     i32.const 2
     i32.const 0
     call_indirect $table0 (param i32 i32 i32)
-    local.get $sink.0
+    local.get $t3
     i32.const 18 ;; &"!"
     i32.const 1
     i32.const 0
@@ -53,26 +52,22 @@
     local.get $t1
     i32.const 4
     i32.sub
-    local.tee $sink.0
+    local.tee $t4
     i32.load $heap
     i32.const 4128768
     i32.and
-    local.get $t4
-    i32.ne
     if
       call $rt:panic'1
       unreachable
     end
-    local.get $sink.0
-    local.get $sink.0
+    local.get $t4
+    local.get $t4
     i32.load $heap
     i32.const 2097152
     i32.add
     i32.store $heap
-    local.get $t4
     i32.const 2097152
-    i32.add
-    local.set $t4
+    local.set $t5
     i32.const 19 ;; &"c"
     i32.const 1
     local.get $t1
@@ -80,18 +75,16 @@
     local.get $t3
     i32.const 380 ;; &vtable[rt:dyn_slot]
     call $swapped
-    local.get $sink.0
+    local.get $t4
     if
-      local.get $sink.0
-      local.get $sink.0
+      local.get $t4
+      local.get $t4
       i32.load $heap
       i32.const 2097152
       i32.sub
       i32.store $heap
-      local.get $t4
-      i32.const 2097152
-      i32.sub
-      local.set $t4
+      i32.const 0
+      local.set $t5
     end
     ;; 30 |     $.with(Sink = first):
     local.get $t2
@@ -118,7 +111,7 @@
     i32.load $heap
     i32.const 2097152
     i32.and
-    local.get $t4
+    local.get $t5
     i32.const 2097152
     i32.and
     i32.ne

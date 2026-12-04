@@ -16,7 +16,12 @@
   )
   (func $and_false (param $value i32) (result i32)
     ;; 7 |     value && false
-    i32.const 0
+    local.get $value
+    if (result i32)
+      i32.const 0
+    else
+      i32.const 0
+    end
   )
   (func $choose_int'1 (param $value i32) (result i32)
     ;; 13 |     match value:
@@ -48,7 +53,7 @@
       i32.const 30
       return
     end
-    local.get $value
+    i32.const 0
   )
   (func $choose_char'2 (param $value i32) (result i32)
     ;; 19 |     match value:
@@ -80,7 +85,7 @@
       i32.const 30
       return
     end
-    local.get $value
+    i32.const 0
   )
   (func $choose_int'2 (param $value i32) (result i32)
     ;; 13 |     match value:

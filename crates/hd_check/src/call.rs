@@ -19,6 +19,7 @@ use hd_types::{Inputs, ParamRef, Prim, Ty, TyData, TyList, VarKind, holds, with_
 
 use crate::body::{Ck, ExpectPosition, ProjectSite};
 use crate::ty::Named;
+use crate::writable::{Unwritable, Use};
 
 /// Own methods followed by shared immutable interface indexes. Every map
 /// is a persistent integer trie: extending a dependency copies key paths,
@@ -347,12 +348,6 @@ pub(crate) enum Hit {
         method: DefId,
         impl_def: DefId,
         impl_args: Vec<Ty>,
-    },
-    /// A language-tier built-in method.
-    Builtin {
-        op: IntrinsicOp,
-        params: Vec<Ty>,
-        ret: Ty,
     },
     /// A trait method: the trait's arguments and the evidence choice.
     Trait {
@@ -2178,41 +2173,8 @@ impl Ck<'_, '_> {
             .as_inst()
             .and_then(|i| self.b.body_mut().local_read(i.0 as usize))
             .filter(|l| !self.using_locals.contains(*l));
-        let Some(l) = direct else {
-            self.err(
-                Code::NotWritable,
-                n,
-                "calling an `FnMut` value may change it, so the callee must be writable: a `let mut` binding, a `mut` parameter, or a field reached through `&mut`",
-            );
-            return;
-        };
-        let body = self.b.body_mut();
-        let (sym, flags, syn) = (
-            body.local_name[l.idx()],
-            body.local_flags[l.idx()],
-            body.local_syn[l.idx()],
-        );
-        let binding = self.cx.names.text(sym).to_owned();
-        let param = flags & local_flags::PARAM != 0;
-        let fix = if param {
-            "write `mut"
-        } else {
-            "bind it with `let mut"
-        };
-        let msg = format!(
-            "calling `{binding}` may change it, since its value may change a capture, but `{binding}` is not writable; {fix} {binding}`"
-        );
-        self.err(Code::NotWritable, n, &msg);
-        // A closure initializer's own name is declared at the closure
-        // (`names.scope.recursive-closure`); its pattern is the binding's.
-        let tree = &self.cx.src.parse.tree;
-        let syn = match tree.node(syn).kind() {
-            SyntaxKind::ClosureExpr => tree
-                .parent(syn)
-                .map_or(syn, |at| crate::pat::binding_parts(tree.node(at)).0.index()),
-            _ => syn,
-        };
-        self.writable_binding_fix(&binding, flags & local_flags::SHORT != 0, param, syn);
+        let why = direct.map_or(Unwritable::NotAPlace, Unwritable::Local);
+        self.why_unwritable(why, Use::FnMutCall, n);
     }
 
     /// The concrete function type exposed by a value's `Fn[I, O, $R]` or
@@ -4063,8 +4025,9 @@ impl Ck<'_, '_> {
             .item(def)
             .and_then(hd_resolve::Item::intrinsic)
             .is_some_and(|k| {
+                let k = self.cx.names.text(k);
                 matches!(
-                    self.cx.names.text(k),
+                    k,
                     "ref_identity"
                         | "box"
                         | "caller_location"
@@ -4073,7 +4036,7 @@ impl Ck<'_, '_> {
                         | "ptr_write"
                         | "fn_call"
                         | "fn_mut_call"
-                )
+                ) || IntrinsicOp::from_key(k).is_some()
             })
     }
 
@@ -4126,8 +4089,12 @@ impl Ck<'_, '_> {
                 Some((r, rt))
             }
             // `Ptr[T]`'s `read` and `write`: `emit_call` makes them a read
-            // and a store of the place at the pointer's target.
+            // and a store of the place at the pointer's target; a `List`
+            // or `Map` intrinsic, its one `Intrinsic` instruction.
             ("ptr_read" | "ptr_write", _) => Some(self.emit_call(c, refs, ret, false, bang, n)),
+            (k, _) if IntrinsicOp::from_key(k).is_some() => {
+                Some(self.emit_call(c, refs, ret, false, bang, n))
+            }
             // `Fn.call` and `FnMut.call_mut` call the function value their
             // receiver refers to: only a plain function value implements
             // either (`fn.trait.function-values-read-only`,
@@ -4193,6 +4160,25 @@ impl Ck<'_, '_> {
             }
             if let Some(op) = key.and_then(hd_tir::ir::PrimOp::from_simd_key) {
                 return (self.b.prim(op as u32, refs, ret, n.index()), ret);
+            }
+            // `len`, `push`, and a map's `get` and `remove`
+            // (lib/std/collections) are their one `Intrinsic` instruction on
+            // the collection's value. A call passes the receiver's value
+            // (`Ck::changes_in_place`); a method reference's `&mut self` is
+            // read through.
+            if let Some(op) = key.and_then(IntrinsicOp::from_key) {
+                let mut refs = refs.to_vec();
+                if let Some(first) = refs.first_mut() {
+                    let t = self.b.ty_of(*first);
+                    if self.ref_of(t).is_some() {
+                        *first = self.emit_deref(*first, t, n.index()).0;
+                    }
+                }
+                let rec = self.b.refs_record(&refs);
+                return (
+                    self.b.emit(Tag::Intrinsic, op as u32, rec, ret, n.index()),
+                    ret,
+                );
             }
         }
         // `fn.caller.site-argument`: a `@track_caller` callee takes the call
@@ -4829,7 +4815,7 @@ impl Ck<'_, '_> {
         }
         // A `&self` or `&mut self` method on a place takes its address
         // (`fn.method.auto-address`).
-        if let Some((recv, rt)) = self.auto_address(base, &name)? {
+        if let Some((recv, rt)) = self.auto_address(base, &name, true)? {
             self.method_targs = method_targs;
             return self.method_on(recv, rt, &name, args, (n, bang), want);
         }
@@ -4859,7 +4845,13 @@ impl Ck<'_, '_> {
         }
         // A method call through a reference calls it on the referenced
         // value (`ref.read.auto`), unless the method takes a reference.
-        if let Some(passed) = self.pass_reference_receiver(recv, rt, &name, base)? {
+        // One that changes a collection in place reads the value through
+        // it (`Ck::changes_in_place`).
+        let in_place = match self.ref_of(rt) {
+            Some((inner, _)) => self.changes_in_place_named(self.deref_ty(inner), &name)?,
+            None => false,
+        };
+        if !in_place && let Some(passed) = self.pass_reference_receiver(recv, rt, &name, base)? {
             self.method_targs = method_targs;
             return self.method_on(passed.0, passed.1, &name, args, (n, bang), want);
         }
@@ -5340,7 +5332,6 @@ impl Ck<'_, '_> {
             .receiver_method_names(bare)
             .into_iter()
             .map(|s| self.cx.names.text(s).to_owned())
-            .chain(["len", "push", "get", "remove"].map(str::to_owned))
             .collect();
         crate::work::scan_work(names.len());
         let best = hd_diag::suggest::best_match(name, names.iter().map(String::as_str), |c| {
@@ -5355,8 +5346,7 @@ impl Ck<'_, '_> {
         let checkpoint = self.checkpoint();
         let memo = std::mem::take(&mut self.memo);
         let fuel = std::mem::replace(&mut self.fuel, hd_base::Fuel::new(4096));
-        let inherent = self.find_inherent(bare, candidate).is_some()
-            || self.builtin_method(bare, candidate).is_some();
+        let inherent = self.find_inherent(bare, candidate).is_some();
         let sym = self.cx.names.syms.intern(candidate);
         let traits = self
             .available_traits(sym)
@@ -5674,7 +5664,11 @@ impl Ck<'_, '_> {
             let snap = self.infer.snapshot();
             if self.infer.unify(pool, head, t).is_ok() {
                 // The impl's bounds must hold (`impl[T < Eq] List[T]`).
-                let ok = self.unmet_impl_bound(impl_def, &vars).is_none();
+                // A `List` or `Map` intrinsic's bounds are the ones the
+                // collection type declares (`types.map-key.declared-bound`),
+                // which the receiver's type already met or reported.
+                let ok = self.unmet_impl_bound(impl_def, &vars).is_none()
+                    || self.coll_intrinsic(method).is_some();
                 if ok {
                     return Some((method, impl_def, vars));
                 }
@@ -5682,45 +5676,6 @@ impl Ck<'_, '_> {
             self.infer.rollback(snap);
         }
         None
-    }
-
-    /// Emits the built-in method `op` on `refs`, whose intrinsic gives
-    /// `ret`.
-    pub(crate) fn emit_builtin(
-        &mut self,
-        op: IntrinsicOp,
-        refs: &[Ref],
-        ret: Ty,
-        n: NodeRef<'_>,
-    ) -> (Ref, Ty) {
-        let rec = self.b.refs_record(refs);
-        let r = self.b.emit(Tag::Intrinsic, op as u32, rec, ret, n.index());
-        (r, ret)
-    }
-
-    /// A built-in method of `List`, `Map` (spec/lang/10-modules.md#built-in-methods).
-    fn builtin_method(&mut self, t: Ty, name: &str) -> Option<(IntrinsicOp, Vec<Ty>, Ty)> {
-        let pool = self.pool();
-        let t = self.infer.resolve(pool, t);
-        let (def, args) = pool.adt(t)?;
-        let a = pool.list_items(args);
-        let usize_t = Ty::prim(Prim::Usize);
-        let known = self.cx.names.known;
-        let which = if def == known.list {
-            1
-        } else if def == known.map {
-            2
-        } else {
-            0
-        };
-        match (which, name) {
-            (1, "len") => Some((IntrinsicOp::ListLen, vec![], usize_t)),
-            (1, "push") => Some((IntrinsicOp::ListPush, vec![a[0]], Ty::VOID)),
-            (2, "len") => Some((IntrinsicOp::MapLen, vec![], usize_t)),
-            (2, "get") => Some((IntrinsicOp::MapGet, vec![a[0]], self.optional(a[1]))),
-            (2, "remove") => Some((IntrinsicOp::MapRemove, vec![a[0]], self.optional(a[1]))),
-            _ => None,
-        }
     }
 
     pub(crate) fn resolve_method(&mut self, rt: Ty, name: &str) -> StageResult<Option<Hit>> {
@@ -5759,9 +5714,6 @@ impl Ck<'_, '_> {
                 impl_def,
                 impl_args,
             }));
-        }
-        if let Some((op, params, ret)) = self.builtin_method(t, name) {
-            return Ok(Some(Hit::Builtin { op, params, ret }));
         }
         let sym = self.cx.names.syms.intern(name);
         // A parameter: its bounds, supertraits included. A rigid
@@ -6321,6 +6273,12 @@ impl Ck<'_, '_> {
                     return Ok((Ref(NONE), Ty::POISON));
                 }
                 let recv = match self.ref_receiver_kind(method) {
+                    // `push` or a map's `remove` changes the place its
+                    // receiver read (`types.coll.writable.call`).
+                    Some(_) if !addressed && self.changes_in_place(method) => {
+                        self.coll_change(recv, rt, "this call", n);
+                        recv
+                    }
                     Some(k) if !addressed => self.fit_call_receiver(recv, rt, k, name, n),
                     _ => recv,
                 };
@@ -6403,7 +6361,11 @@ impl Ck<'_, '_> {
                 } else {
                     self.bounds_of(method, &sig, &vars, &inst, n)?;
                 }
-                self.impl_bounds_of(impl_def, &impl_args, n)?;
+                // A `List` or `Map` intrinsic's bounds are the collection
+                // type's own, as in `inherent_where`.
+                if self.coll_intrinsic(method).is_none() {
+                    self.impl_bounds_of(impl_def, &impl_args, n)?;
+                }
                 self.inherent_row(method, &sig, (impl_def, &impl_args), &vars, n);
                 let mut targs = impl_args.clone();
                 targs.extend(&vars);
@@ -6413,44 +6375,6 @@ impl Ck<'_, '_> {
                 };
                 let ret = self.normalize_deep(inst(sig.ret))?;
                 Ok(self.emit_call(&c, &refs, ret, sig.suspends, bang, n))
-            }
-            Some(Hit::Builtin { op, params, ret }) => {
-                if matches!(op, IntrinsicOp::ListPush | IntrinsicOp::MapRemove) {
-                    // `push` and `remove` change the receiver in place
-                    // (`types.coll.writable.call`).
-                    self.coll_change(recv, rt, "this call", n);
-                }
-                // The spec's declared parameter name, so a named argument
-                // matches (`module.method.normative`).
-                let pname = match op {
-                    IntrinsicOp::MapGet | IntrinsicOp::MapRemove => "key",
-                    _ => "value",
-                };
-                let ps: Vec<(Symbol, Ty)> = params
-                    .iter()
-                    .map(|t| (self.cx.names.syms.intern(pname), *t))
-                    .collect();
-                let mut refs = vec![recv];
-                let mut full = vec![(self.cx.names.syms.intern("self"), rt)];
-                full.extend(ps);
-                // Builtin signatures are fixed: the join check stays off.
-                let inferred: Vec<Vec<usize>> = vec![Vec::new(); full.len()];
-                // A builtin's parameters are the collection's type
-                // arguments, never references.
-                let formals = Formals {
-                    params: &full,
-                    defaults: &[],
-                    variadic: false,
-                    inferred: &inferred,
-                    closure_wants: None,
-                    destination: ArgumentDestination::Call,
-                    crossing: &[],
-                };
-                refs.extend(self.check_args(&formals, 1, args, n, name)?);
-                if op == IntrinsicOp::MapGet && self.cx.source_facts.is_some() {
-                    self.tool_facts.map_gets.push(n.index());
-                }
-                Ok(self.emit_builtin(op, &refs, ret, n))
             }
             Some(Hit::Trait {
                 trait_,

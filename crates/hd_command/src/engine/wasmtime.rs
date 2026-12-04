@@ -264,7 +264,7 @@ fn case_run(case: hd_run_wasmtime::testing::CaseRun) -> CaseRun {
 /// Runs a built program to its end with the process's standard streams.
 /// With a cleanup bound, each Ctrl-C is a request to cancel its entry
 /// (`cli.cancel.unhandled-ctrl-c`). The C providers `c` are bound before
-/// the guest starts (`hd_run_wasmtime::run_with_c_providers`).
+/// the guest starts (`hd_run_wasmtime::RunOptions::c`).
 #[allow(unsafe_code)]
 pub(crate) fn run_program(
     level: hd_driver::OptLevel,
@@ -295,36 +295,24 @@ pub(crate) fn run_program(
         .as_ref()
         .zip(host.limits.cleanup_ms)
         .map(|(interrupt, ms)| (interrupt, std::time::Duration::from_millis(ms)));
-    if !c.is_empty() {
-        let libraries = libraries(c);
-        let config = match image {
-            hd_run::artifact::Image::Wasm(_) => config,
-            hd_run::artifact::Image::Native(_) => {
-                hd_run_wasmtime::EngineConfig::pipeline(hd_base::OptLevel::Optimized)
-            }
-        };
-        // SAFETY: as `run_native_image`: the CLI passes only an explicitly
-        // selected native artifact or its own build output, held open for
-        // this run; each library is one the root manifest consented to.
-        return unsafe {
-            hd_run_wasmtime::run_with_c_providers(
-                config, image, host, io, &libraries, cancel, sampling,
-            )
-        };
-    }
+    let libraries = libraries(c);
+    let options = hd_run_wasmtime::RunOptions {
+        cancel,
+        sample: sampling,
+        c: &libraries,
+        ..Default::default()
+    };
     match image {
-        hd_run::artifact::Image::Wasm(wasm) => match (sampling, cancel) {
-            (Some(output), cancel) => {
-                hd_run_wasmtime::run_sampled(config, wasm, host, io, output, cancel)
-            }
-            (None, Some((interrupt, bound))) => {
-                hd_run_wasmtime::run_cancellable(config, wasm, host, io, interrupt, bound)
-            }
-            (None, None) => hd_run_wasmtime::run_traced(config, wasm, host, io),
-        },
-        hd_run::artifact::Image::Native(native) => {
-            run_native_image(native, host, io, cancel, sampling)
+        hd_run::artifact::Image::Wasm(wasm) => {
+            hd_run_wasmtime::run_wasm(config, wasm, host, io, &options)
         }
+        // SAFETY: the CLI only passes an explicitly selected native
+        // artifact or its own build/install output, held open for this run.
+        // Its writers publish replacements instead of modifying existing
+        // mapped files; each library is one the root manifest consented to.
+        hd_run::artifact::Image::Native(native) => unsafe {
+            hd_run_wasmtime::run_native(native, host, io, &options)
+        },
     }
 }
 
@@ -338,23 +326,4 @@ pub(crate) fn precompile(wasm: &[u8]) -> Result<Vec<u8>, String> {
 /// The stack a test worker thread needs to host a guest.
 pub(crate) fn worker_stack(level: hd_driver::OptLevel) -> usize {
     hd_run_wasmtime::thread_stack(&hd_run_wasmtime::EngineConfig::pipeline(level))
-}
-
-#[allow(unsafe_code)]
-fn run_native_image(
-    native: &hd_run::artifact::Native,
-    host: &HostSetup,
-    io: hd_run_wasmtime::HostIo,
-    cancel: Option<(&hd_run_wasmtime::HostInterrupt, std::time::Duration)>,
-    sampling: Option<&std::path::Path>,
-) -> Result<(Outcome, Vec<(u32, u32)>), String> {
-    // SAFETY: the CLI only passes an explicitly selected native artifact
-    // or its own build/install output, held open for this run. Its writers
-    // publish replacements instead of modifying existing mapped files.
-    unsafe {
-        match sampling {
-            Some(output) => hd_run_wasmtime::run_native_sampled(native, host, io, output, cancel),
-            None => hd_run_wasmtime::run_native(native, host, io, cancel),
-        }
-    }
 }

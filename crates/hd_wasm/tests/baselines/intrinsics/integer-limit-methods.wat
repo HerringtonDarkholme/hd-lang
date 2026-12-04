@@ -597,9 +597,9 @@
     ;; 28 |     high::[i32]()
     i32.const 2147483647
   )
-  (func $min_u64 (result i64) (local $t0 i64)
+  (func $min_u64 (result i64)
     ;; 55 |     u64::min_value()
-    local.get $t0
+    i64.const 0
   )
   (func $max_u16 (result i32)
     ;; 46 |     high::[u16]()
@@ -676,9 +676,9 @@
     ;; 28 |     high::[i32]()
     i32.const 2147483647
   )
-  (func $min_u64 (result i64) (local $t0 i64)
+  (func $min_u64 (result i64)
     ;; 55 |     u64::min_value()
-    local.get $t0
+    i64.const 0
   )
   (func $max_u16 (result i32)
     ;; 46 |     high::[u16]()

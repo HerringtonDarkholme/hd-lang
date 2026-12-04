@@ -199,7 +199,7 @@
       end
       unreachable
     end
-    local.get $t4
+    i64.const 0
   )
   (func $probe (param $regex i32) (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32)
     ;; 9 |     regex.captures_all(text).count()

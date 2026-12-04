@@ -15,12 +15,13 @@
 
 use hd_base::LocalId;
 use hd_syntax::NodeRef;
-use hd_tir::ir::{IntrinsicOp, NONE, Ref, Tag, local_flags};
+use hd_tir::ir::{IntrinsicOp, NONE, Ref, Tag};
 use hd_types::AdtId;
 use hd_types::{Ty, TyData};
 
 use crate::access::Projection;
 use crate::body::Ck;
+use crate::writable::{Unwritable, Use};
 
 impl Ck<'_, '_> {
     /// Whether `t` is a `List` or `Map` type.
@@ -168,7 +169,6 @@ impl Ck<'_, '_> {
     /// not, `not-writable`, with the fix-it that makes the binding
     /// writable. `what` names the change.
     pub(crate) fn coll_change(&mut self, recv: Ref, rt: Ty, what: &str, at: NodeRef<'_>) -> bool {
-        let code = hd_diag::Code::NotWritable;
         if recv.0 == NONE || matches!(self.resolved(rt), Ty::NEVER | Ty::POISON) {
             return true;
         }
@@ -180,64 +180,23 @@ impl Ck<'_, '_> {
             }
             return true;
         }
-        let shown = self.show(rt);
         // `ref.write.index`: through `&T` the referenced value is read-only.
-        if let Some(reft) = self.readonly_ref_root(recv) {
-            let msg = format!(
-                "{what} changes this {shown} through a read-only reference {}; take the reference with `&mut` to write through it",
-                self.show(reft)
-            );
-            self.err(code, at, &msg);
-            return false;
-        }
-        let root = self.place_root_local(recv);
-        let Some(l) = root else {
-            let msg = format!(
-                "{what} changes this {shown} in place, but it is not a variable or a field of one; bind it with `let mut` first"
-            );
-            self.err(code, at, &msg);
-            return false;
-        };
-        let (sym, flags, syn) = {
-            let body = self.b.body_mut();
-            (
-                body.local_name[l.idx()],
-                body.local_flags[l.idx()],
-                body.local_syn[l.idx()],
-            )
-        };
-        let binding = self.cx.names.text(sym).to_owned();
-        let short = flags & local_flags::SHORT != 0;
-        let using = self.using_locals.contains(l);
-        let param = flags & local_flags::PARAM != 0;
-        let direct = recv
-            .as_inst()
-            .is_some_and(|i| self.b.body_mut().local_read(i.0 as usize).is_some());
-        let msg = if !direct {
-            format!(
-                "{what} changes a {shown} inside `{binding}`, but `{binding}` is not writable; bind it with `let mut`"
-            )
-        } else if param && binding == "self" {
-            format!(
-                "{what} changes `self`, which is this method's own read-only copy; take `&mut self` to change the caller's value"
-            )
-        } else if param {
-            format!(
-                "{what} changes parameter `{binding}`, which is the function's own copy and never changes; write `mut {binding}`"
-            )
-        } else if short || using {
-            format!(
-                "{what} changes `{binding}` in place, but `{binding}` never changes; bind it with `let mut`"
-            )
+        let why = if let Some(reft) = self.readonly_ref_root(recv) {
+            Unwritable::ReadOnlyRef(reft)
         } else {
-            format!(
-                "{what} changes `{binding}` in place, but `{binding}` is not `let mut`; bind it with `let mut`"
-            )
+            match self.place_root_local(recv) {
+                None => Unwritable::NotAPlace,
+                Some(l)
+                    if recv
+                        .as_inst()
+                        .is_some_and(|i| self.b.body_mut().local_read(i.0 as usize).is_some()) =>
+                {
+                    Unwritable::Local(l)
+                }
+                Some(l) => Unwritable::Inside(l),
+            }
         };
-        self.err(code, at, &msg);
-        if !using {
-            self.writable_binding_fix(&binding, short, param, syn);
-        }
+        self.why_unwritable(why, Use::Coll(what, rt), at);
         false
     }
 }

@@ -1119,7 +1119,6 @@ pub fn round_trip_records() {
     check(&LTy::F32);
     check(&LTy::F64);
     check(&LTy::Str);
-    check(&LTy::DiscardStr);
     check(&LTy::Bytes);
     check(&LTy::List(s(11)));
     check(&LTy::Record(s(11)));

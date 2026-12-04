@@ -68,7 +68,6 @@ mod own;
 mod package_result;
 mod simd_reference;
 pub use own::copy_report_label;
-mod pipeline;
 mod positions;
 mod remote;
 mod report;
@@ -634,7 +633,7 @@ pub struct Output {
     /// std sources it built with.
     pub toolchain: Hash128,
     /// The content key of the pipeline that built this output
-    /// (`crates/hd_opt/DESIGN.md` (optimization pipelines) §3.3), for its `target` and `level`.
+    /// (`crates/hd_opt/DESIGN.md` (optimization pipelines) §3.2), for its `target` and `level`.
     pub pipeline: Hash128,
 }
 
@@ -1751,8 +1750,9 @@ struct Run<'a> {
     package_key: Hash128,
     root_settings: Hash128,
     pipeline: Hash128,
-    /// The pipeline's body-unit passes, which collection applies.
-    planner: hd_opt::planner::PipelinePlanner,
+    /// The pipeline: its body passes, which collection applies, and the
+    /// flags and knobs of its instance and link passes.
+    planner: &'static hd_opt::passes::Pipeline,
     /// Whether the pipeline's link inlines the count fast paths
     /// (`inline_counts`, the wasmtime target's).
     inline_counts: bool,
@@ -2977,11 +2977,8 @@ fn build_packages_inner(
     drop(graph_phase);
     let n = table.modules.len();
     let nf = table.units.len();
-    let pipeline = pipeline::key(packages.target, packages.level);
-    let planner = hd_opt::planner::PipelinePlanner::new(hd_opt::passes::pipeline(
-        packages.target,
-        packages.level,
-    ));
+    let planner = hd_opt::passes::pipeline(packages.target, packages.level);
+    let pipeline = planner.key();
     // A build that reads a filled `Reuse` names its items through the
     // filling build's interners.
     let reused = packages.reuse.and_then(|r| r.0.get());
@@ -3099,9 +3096,7 @@ fn build_packages_inner(
         host_contract_key,
         pipeline,
         planner,
-        inline_counts: hd_opt::passes::pipeline(packages.target, packages.level)
-            .link
-            .contains(&"inline_counts"),
+        inline_counts: planner.has(hd_opt::passes::flags::INLINE_COUNTS),
         build_profile: match goal {
             // The engine keeps its state across `step`s, which a checked
             // case's end would reinitialize, so its caller picks a profile.
@@ -3135,9 +3130,8 @@ fn build_packages_inner(
         own_cold: Mutex::new(HashMap::default()),
         own_return_shapes: Mutex::new(HashMap::default()),
         own_return_layouts: Mutex::new(HashMap::default()),
-        summaries: hd_opt::passes::pipeline(packages.target, packages.level)
-            .tir
-            .contains(&"summaries")
+        summaries: planner
+            .has(hd_opt::passes::flags::SUMMARIES)
             .then(own::Summaries::default),
         instances: Mutex::new(HashMap::default()),
         lifted: Mutex::new(HashMap::default()),
@@ -3145,21 +3139,11 @@ fn build_packages_inner(
         entry_roots: OnceLock::new(),
         program_api: OnceLock::new(),
         own_canons: Mutex::new(hd_mono::layout::CanonMemo::default()),
-        promote_args: hd_opt::passes::pipeline(packages.target, packages.level)
-            .tir
-            .contains(&"arg_promote"),
-        const_fold: hd_opt::passes::pipeline(packages.target, packages.level)
-            .tir
-            .contains(&"const_fold"),
-        sroa: hd_opt::passes::pipeline(packages.target, packages.level)
-            .tir
-            .contains(&"sroa"),
-        known_ctor: hd_opt::passes::pipeline(packages.target, packages.level)
-            .tir
-            .contains(&"known_ctor"),
-        sroa_spill: hd_opt::passes::pipeline(packages.target, packages.level)
-            .knob("sroa", "cold_spill")
-            == Some(1),
+        promote_args: planner.has(hd_opt::passes::flags::ARG_PROMOTE),
+        const_fold: planner.has(hd_opt::passes::flags::CONST_FOLD),
+        sroa: planner.has(hd_opt::passes::flags::SROA),
+        known_ctor: planner.has(hd_opt::passes::flags::KNOWN_CTOR),
+        sroa_spill: planner.knobs.cold_spill,
         fetched: std::iter::once(false)
             .chain(packages.deps.iter().map(|d| d.fetched))
             .chain(std::iter::once(false))
@@ -3673,7 +3657,7 @@ fn stored_output(
         level: packages.level,
         checked: packages.checked,
         toolchain,
-        pipeline: pipeline::key(packages.target, packages.level),
+        pipeline: hd_opt::passes::pipeline(packages.target, packages.level).key(),
     }
 }
 
@@ -10988,7 +10972,7 @@ impl Run<'_> {
                 // A REPL input's tables serve later inputs' calls too, as
                 // the link's open world does (`hd_wasm` `Facts::open_world`).
                 self.session.is_some() || matches!(self.goal, Goal::ReplInput { .. }),
-                &self.planner,
+                self.planner,
             );
             drop(reach);
             // Bodies decode as collection reaches them: a body whose bytes did
@@ -11221,7 +11205,7 @@ impl Run<'_> {
                 &TableSolver,
                 &inits,
                 &roots,
-                &self.planner,
+                self.planner,
             );
             let result = if p.bodies.bad.load(std::sync::atomic::Ordering::Relaxed) {
                 Err(NotImplemented::bug(

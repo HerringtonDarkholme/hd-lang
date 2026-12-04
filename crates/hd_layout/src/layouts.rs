@@ -218,16 +218,13 @@ impl Layouts {
     }
 }
 
-thread_local! {
-    /// The layouts of the run or link in place ([`crate::cached`]).
-    pub(crate) static LAYOUTS: RefCell<Option<Rc<Layouts>>> = const { RefCell::new(None) };
-}
-
 /// The layouts of the run or link in place, or, outside one, a table of
 /// the caller's own.
 #[must_use]
 pub fn layouts() -> Rc<Layouts> {
-    LAYOUTS.with(|l| l.borrow().clone()).unwrap_or_default()
+    crate::SCOPE
+        .with(|s| s.borrow().as_ref().map(|s| Rc::clone(&s.layouts)))
+        .unwrap_or_default()
 }
 
 /// `t`'s layout ([`Layouts::of`]).

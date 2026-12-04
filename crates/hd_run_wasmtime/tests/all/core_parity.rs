@@ -1491,7 +1491,7 @@ fn filesystem_fifo_read_keeps_a_sibling_running_on_both_engines() {
                 args: vec![],
                 program: String::new(),
             };
-            let outcome = hd_run_wasmtime::run(
+            let outcome = hd_run_wasmtime::run_wasm(
                 EngineConfig::default(),
                 &wasm,
                 &setup,
@@ -1500,8 +1500,10 @@ fn filesystem_fifo_read_keeps_a_sibling_running_on_both_engines() {
                     err: Box::new(Vec::<u8>::new()),
                     input: None,
                 },
+                &hd_run_wasmtime::RunOptions::default(),
             )
-            .unwrap();
+            .unwrap()
+            .0;
             assert_eq!(outcome, Outcome::Exit(0));
         } else {
             let file = scratch.join("pending-fifo.wasm");

@@ -31,9 +31,8 @@
     local.get $s.1
     i32.store $heap offset=4
     local.get $t0
-    ;; 22 |     $.with(Namer=f):
-    i32.const 1
     ;; 23 |         ask()
+    i32.const 1
     call_indirect $table0 (param i32) (result i32 i32)
     local.set $s.0
     local.tee $s.1

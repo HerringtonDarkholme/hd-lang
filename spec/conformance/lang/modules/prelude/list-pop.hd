@@ -1,5 +1,5 @@
 # test: list pop removes the last element, and gives .None when empty
-# Spec 10 Built-In Methods: module.method.list-pop, module.method.list-pop.empty.
+# Spec std/collections Core List And Map Methods: std-collections.list.pop, std-collections.list.pop.empty.
 
 fn drain() -> i32:
     let mut values: List[i32] = [1, 2]

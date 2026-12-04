@@ -1713,14 +1713,6 @@
         i32.mul
         i32.add
         i32.load $heap offset=16
-        local.get $t4
-        local.get $t2
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
         local.get $t2
         local.get $t4
         i32.const 4
@@ -3502,14 +3494,6 @@
         i32.mul
         i32.add
         i32.load $heap offset=16
-        local.get $t4
-        local.get $t2
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
         local.get $t2
         local.get $t4
         i32.const 4

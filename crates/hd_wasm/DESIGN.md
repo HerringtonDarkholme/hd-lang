@@ -1056,28 +1056,13 @@ Each operation implements collection value semantics (§15.2;
   group from the 24 above them, so a map of more than 2^26 entries (over
   a gigabyte) starts its probes in the first 2^24 groups only, and they
   grow longer; a smaller map can start in every group.
-- **Small lookups.** Builtin integer, boolean and character keys bypass
-  hashing in tables of capacity at most eight. The lookup scans written
-  entries, comparing the inline key before checking its hash for a
-  tombstone. Removed inline bits remain initialized, so only a matching
-  key needs the metadata read. This is the ordering used by
-  [Go's small integer maps](https://go.dev/src/internal/runtime/maps/runtime_fast32.go).
-  The loop examines at most eight entries, independent of program or map
-  size; it allocates nothing.
-  Strings bypass hashing in one physical index group, capacity four.
-  Length and first/last bytes select a candidate before a full comparison;
-  an empty string needs no byte load. A unique candidate gets one full
-  comparison; ambiguity falls back to the hash filter. The maximum four
-  quick checks are constant work, followed by at most one linear byte
-  comparison or the ordinary hashed probe. Larger string tables retain
-  Swiss filtering. Unlike
-  [Go's string lookup](https://go.dev/src/internal/runtime/maps/runtime_faststr.go),
-  this path also covers short strings: avoiding the Wasm hash call pays
-  for one group, but scanning a second group costs more than its filter.
-  No string-length threshold or key-specific case is used.
-  `map_lookup` fuses fallback hashing and probing in one helper, so a
-  large lookup gains no extra helper call. User-defined hash/equality
-  operations keep their original call sequence and ownership handling.
+- **Lookups.** Every key and table size takes one path: the key's hash,
+  then the hash-filtered probe, fused in the one `map_lookup` helper.
+  User-defined hash/equality operations keep their call sequence and
+  ownership handling. A scan of small tables before hashing (after Go's
+  `runtime_fast32.go`) was deleted (#2736): on the `bench/runtime` map
+  workloads it moved wasmtime's counted instructions by under 0.1 per
+  lookup, within run-to-run noise.
 - **Literals and puts.** A literal makes a table with room for its
   entries and puts each in source order (`expr.map.order`). A put of an
   equal key replaces the value in the entry's place
@@ -2472,11 +2457,11 @@ store.
   projected field (§23.31). A field of a local, a top-level binding
   or a referenced value is stored in place the same way
   (`emit/refs.rs`).
-- **Constant branches** (`opt::fold_constant_branches`, after `opt::constants`).
+- **Constant branches** (`opt::fold_local_constants`, after `opt::constants`).
   An `if` whose condition is an `i32` constant becomes a `block` of the
-  arm that runs, which keeps every branch depth inside it. An `if` with
-  no `else` and no result that never runs goes. An `i32` local whose every
-  write stores 0 is read as 0.
+  arm that runs, which keeps every branch depth inside it, in the same
+  linear walk that carries a literal a dominating write stored to a read
+  of its local (`opt/constant.rs`).
 - **Cost.** nbody's `advance` (release, V8 target) goes from 63
   `f64.store`s and 146 `f64.load`s to 9 and 83, from 154 calls to 47, and
   from 3,211 to 1,508 lines of text. The module shrinks from 20,446 bytes
@@ -2638,11 +2623,14 @@ iteration is strictly below the endpoint. Dynamic and inclusive ranges
 keep their endpoint handling, including the largest integer value.
 Advancing still precedes the user body, preserving `continue`.
 
-`hd_opt::prove` recognizes an exact `usize` induction variable from
-zero to an observed list length, and the emitter writes no check for an
-element it cleared. Its local definition and increment must
-match the loop test, with no cell or captured assignment; the index read
-must precede the increment and dominate the access. Scalar aliases and
+`hd_opt::prove` keeps one table of interval facts per loop
+(`hd_opt::prove::table`, #2730, after LLVM's `ConstraintElimination`),
+and the emitter writes no check for an element it cleared. A conjunct
+`i < n` of the loop test bounds `i` below an observed list length `n`
+at a read after the test that sees the tested value: every store of `i`
+in the loop is among the loop's own statements and after the read, and
+`i` lives in no cell and has no captured assignment. How the loop
+changes `i` does not matter. Scalar aliases and
 fields of fresh range values may carry the bound. The list must keep its
 length over the loop and the statements from the length observation
 through the statement that holds the loop. The hoisting pass's row for
@@ -2650,9 +2638,9 @@ the list and loop (`Body::stable_lists`) answers both: its region bounds
 are the last change before the loop and the first after it. A list with
 no row keeps the normal check. Thus a pop in that prelude invalidates
 the fact too, and so do unknown calls and possibly aliased mutations of
-a list a reference reaches. The falling-index and masked-index proofs
-ask the same row (`Lists::keeps_length` in `hd_opt::prove`, where all
-three proofs run before emission).
+a list a reference reaches. The falling and masked
+rows ask the same row (`Lists::keeps_length` in `hd_opt::prove`, whose
+one table holds all three shapes before emission).
 
 For straight-line accesses, ownership and `hd_opt::prove` share
 `hd_tir::own::ElementChecks`; the pass marks each proven element step
@@ -2683,8 +2671,7 @@ A proven element step carries `place::ELEM_UNCHECKED` in its place
 record; TIR tags, operands and arities do not change. Their physical reads calculate the
 element address directly. Other index expressions,
 wide indices, offset indices and unproved paths retain their checks.
-The range proof covers element reads only; the falling proof covers
-element stores too (`walk_place` serves both).
+The table clears element reads and element stores alike.
 
 The focused WAT cases show the eliminated loop comparison and exact
 index check, and the retained checks for a pop in the body, a pop in the

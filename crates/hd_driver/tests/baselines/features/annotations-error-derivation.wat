@@ -190,7 +190,7 @@
     local.get $t2
     local.get $t1
   )
-  (func $parse (param $text.0 i32) (param $text.1 i32) (result i32 i64) (local $t0 i64)
+  (func $parse (param $text.0 i32) (param $text.1 i32) (result i32 i64)
     ;; 45 |     if text.len() > 3:
     local.get $text.1
     i32.const 3
@@ -203,7 +203,7 @@
     ;; 45 |     if text.len() > 3:
     end
     i32.const 0
-    local.get $t0
+    i64.const 0
   )
   (func $message (param $e i32) (result i32) (local $t0 i32)
     ;; 54 |     e.to_string().len()
@@ -306,47 +306,25 @@
     ;; 25 | @error
     local.get $self
   )
-  (func $load (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i64 i32 i32) (local $t2 i32) (local $t0 i64) (local $t1 i32)
+  (func $load (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i64 i32 i32) (local $t0 i64) (local $t1 i32)
     ;; 50 |     value := parse(text)?
     block
-      block
-        local.get $text.1
-        i32.const 3
-        i32.gt_u
-        if
-          i32.const 1
-          i64.const 1
-          local.set $t0
-          local.set $t1
-          br 1
-        end
-      end
-      local.get $t1
-      i32.eqz
+      local.get $text.1
+      i32.const 3
+      i32.gt_u
       if
-      else
         i32.const 1
-        i32.const 0
-        local.get $t0
-        i64.const 4294967295
-        i64.and
-        i32.wrap_i64
-        local.get $t0
-        local.get $t0
-        i64.const 32
-        i64.shr_u
-        i64.const 4294967295
-        i64.and
-        i32.wrap_i64
-        local.set $text.0
+        i64.const 1
         local.set $t0
-        local.set $text.1
         local.set $t1
-        local.set $t2
         br 1
       end
-    ;; 51 |     .Ok(value)
-      i32.const 3
+    end
+    local.get $t1
+    i32.eqz
+    if
+    else
+      i32.const 1
       i32.const 0
       local.get $t0
       i64.const 4294967295
@@ -359,18 +337,24 @@
       i64.const 4294967295
       i64.and
       i32.wrap_i64
-    ;; 50 |     value := parse(text)?
-      local.set $text.0
-      local.set $t0
-      local.set $text.1
-      local.set $t1
-      local.set $t2
+      i32.const 0
+      return
     end
-    local.get $t2
-    local.get $t1
-    local.get $text.1
+    ;; 51 |     .Ok(value)
+    i32.const 3
+    i32.const 0
     local.get $t0
-    local.get $text.0
+    i64.const 4294967295
+    i64.and
+    i32.wrap_i64
+    local.get $t0
+    local.get $t0
+    i64.const 32
+    i64.shr_u
+    i64.const 4294967295
+    i64.and
+    i32.wrap_i64
+    ;; 50 |     value := parse(text)?
     i32.const 0
   )
   (func $"error From 1.0 for LoadError.from" (param $value i64) (result i32 i32 i32 i64 i32 i32)

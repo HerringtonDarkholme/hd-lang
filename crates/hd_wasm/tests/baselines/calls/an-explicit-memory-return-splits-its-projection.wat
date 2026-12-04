@@ -936,7 +936,6 @@
 == @build: release
 (module
   (import "fixture" "retain_value[(string, string, string, string, string, string, string, string, string)]" (func $"retain_value[(string, string, string, string, string, string, string, string, string)]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
-  (import "fixture" "rt:drop" (func $rt:drop (param i32)))
   (import "fixture" "release_value[(string, string, string, string, string, string, string, string, string)]" (func $"release_value[(string, string, string, string, string, string, string, string, string)]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $borrowed (param $t1 i32) (param $t0 i32)
@@ -1081,21 +1080,15 @@
       return
     end
   )
-  (func $moved (param $t1 i32) (param $t2 i32) (local $t0 i32)
+  (func $moved (param $t0 i32) (param $t1 i32)
     ;; 22 |     return x._0
     block
       local.get $t0
-      if
-        local.get $t1
-        call $rt:drop
-      else
-        local.get $t1
-        i32.const 72
-        i32.add
-        call $"release_value[(string, string, string, string, string, string, string, string, string)]"
-      end
-      local.get $t2
+      i32.const 72
+      i32.add
+      call $"release_value[(string, string, string, string, string, string, string, string, string)]"
       local.get $t1
+      local.get $t0
       i32.const 72
       memory.copy $heap $heap
       return
@@ -1120,7 +1113,6 @@
 == @build: release checked
 (module
   (import "fixture" "retain_value[(string, string, string, string, string, string, string, string, string)]" (func $"retain_value[(string, string, string, string, string, string, string, string, string)]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
-  (import "fixture" "rt:drop" (func $rt:drop (param i32)))
   (import "fixture" "release_value[(string, string, string, string, string, string, string, string, string)]" (func $"release_value[(string, string, string, string, string, string, string, string, string)]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $borrowed (param $t1 i32) (param $t0 i32)
@@ -1265,21 +1257,15 @@
       return
     end
   )
-  (func $moved (param $t1 i32) (param $t2 i32) (local $t0 i32)
+  (func $moved (param $t0 i32) (param $t1 i32)
     ;; 22 |     return x._0
     block
       local.get $t0
-      if
-        local.get $t1
-        call $rt:drop
-      else
-        local.get $t1
-        i32.const 72
-        i32.add
-        call $"release_value[(string, string, string, string, string, string, string, string, string)]"
-      end
-      local.get $t2
+      i32.const 72
+      i32.add
+      call $"release_value[(string, string, string, string, string, string, string, string, string)]"
       local.get $t1
+      local.get $t0
       i32.const 72
       memory.copy $heap $heap
       return

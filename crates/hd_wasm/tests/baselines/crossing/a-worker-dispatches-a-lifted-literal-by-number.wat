@@ -246,8 +246,6 @@
                 call $rt:release_ref'2
               end
             end
-            i32.const 0
-            local.set $t4
             local.get $t1
             i32.load $heap offset=4
             local.tee $frame'2
@@ -265,6 +263,7 @@
             end
             i32.const 0
             local.tee $frame'2
+            local.tee $t4
             local.set $self
             i32.const 1
             local.set $t5
@@ -775,9 +774,7 @@
               i32.load $heap offset=32
               i32.store $heap offset=4
               local.get $b.1
-    ;; 28 |     side := u32(64)
               i32.const 64
-    ;; 30 |     a := workers.run!(fn() -> u32: side * 2)
               i32.store $heap offset=8
               local.get $b.1
               local.get $t3
@@ -825,8 +822,6 @@
                 local.set $self.1
                 local.set $self.0
                 local.set $fallback
-                i32.const 0
-                local.set $provider0.vtable
                 local.get $t1
                 i32.const 0
                 i32.store $heap offset=36
@@ -927,16 +922,16 @@
               end
               local.get $t1
               i32.load $heap offset=32
-              local.tee $self.2
+              local.tee $self.1
               if
-                local.get $self.2
+                local.get $self.1
                 i32.const 8
                 i32.sub
                 i32.load $heap
                 global.get $tracing
                 i32.or
                 if
-                  local.get $self.2
+                  local.get $self.1
                   call $rt:release_ref'1
                 end
               end
@@ -946,16 +941,16 @@
             end
             local.get $t1
             i32.load $heap offset=24
-            local.tee $b.1
+            local.tee $provider0.vtable
             if
-              local.get $b.1
+              local.get $provider0.vtable
               call $rt:release_ref'2
             end
             local.get $t1
-            local.get $provider0.vtable
+            i32.const 0
             i32.store $heap offset=24
             local.get $t1
-            local.get $provider0.vtable
+            i32.const 0
             i32.store $heap offset=28
             local.get $fallback
             local.get $self.0
@@ -1087,8 +1082,6 @@
               local.set $self.1
               local.set $self.0
               local.set $fallback
-              i32.const 0
-              local.set $provider0.vtable
               local.get $t1
               i32.const 0
               i32.store $heap offset=72
@@ -1209,16 +1202,16 @@
             end
             local.get $t1
             i32.load $heap offset=68
-            local.tee $self.1
+            local.tee $fallback
             if
-              local.get $self.1
+              local.get $fallback
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $self.1
+                local.get $fallback
                 call $rt:release_ref'1
               end
             end
@@ -1228,16 +1221,16 @@
           end
           local.get $t1
           i32.load $heap offset=52
-          local.tee $b.1
+          local.tee $provider0.vtable
           if
-            local.get $b.1
+            local.get $provider0.vtable
             call $rt:release_ref'2
           end
           local.get $t1
-          local.get $provider0.vtable
+          i32.const 0
           i32.store $heap offset=52
           local.get $t1
-          local.get $provider0.vtable
+          i32.const 0
           i32.store $heap offset=56
           local.get $fallback
           local.get $self.0
@@ -1326,10 +1319,8 @@
             call $rt:str
             local.set $self.2
           end
-          local.get $self.2
-          local.set $self.0
           local.get $t3
-          local.get $self.0
+          local.get $self.2
           local.get $self.1
           call $write_unsigned_sized
           local.get $self.2

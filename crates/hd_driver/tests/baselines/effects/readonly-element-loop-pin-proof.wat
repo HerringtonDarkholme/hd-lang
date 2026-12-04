@@ -146,12 +146,14 @@
       end
     end
   )
-  (func $read_inside_loop (param $values i32) (result i32) (local $total i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $read_inside_loop (param $values i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 21 |     for _ in 0..values.len():
+    i32.const 0
     local.get $values
     i32.load $heap
     i32.load $heap offset=4
     local.set $t0
+    local.set $t1
     block
       loop
         local.get $t1

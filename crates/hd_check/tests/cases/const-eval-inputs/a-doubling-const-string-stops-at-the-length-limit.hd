@@ -1,0 +1,34 @@
+# @dump: diagnostics
+struct Tag[T < const string]:
+    v: i32
+
+A0 := "abcdefgh"
+A1 := A0 + A0
+A2 := A1 + A1
+A3 := A2 + A2
+A4 := A3 + A3
+A5 := A4 + A4
+A6 := A5 + A5
+A7 := A6 + A6
+A8 := A7 + A7
+A9 := A8 + A8
+A10 := A9 + A9
+A11 := A10 + A10
+A12 := A11 + A11
+A13 := A12 + A12
+A14 := A13 + A13
+A15 := A14 + A14
+A16 := A15 + A15
+A17 := A16 + A16
+A18 := A17 + A17
+A19 := A18 + A18
+A20 := A19 + A19
+A21 := A20 + A20
+A22 := A21 + A21
+A23 := A22 + A22
+A24 := A23 + A23
+A25 := A24 + A24
+A26 := A25 + A25
+
+fn reject(value: Tag[A26]) -> void:
+    pass

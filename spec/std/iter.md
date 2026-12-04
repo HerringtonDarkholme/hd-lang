@@ -382,7 +382,8 @@ tests:
 ```
 
 See also: [Built-In Methods](../lang/10-modules.md#built-in-methods), which
-lists the methods of the built-in types that stay in the language tier.
+lists the methods of the built-in types that stay in the language tier, and
+[Core List And Map Methods](collections.md#core-list-and-map-methods).
 
 ## Value Consuming Methods
 

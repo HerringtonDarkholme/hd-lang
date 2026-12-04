@@ -19,10 +19,7 @@
 use crate::op::Op as I;
 use hd_base::{DefId, Hash128, StageResult};
 use hd_mono::layout::StdKind;
-use hd_mono::{BoundaryMap, ProgramEnv, Target, subst};
-use hd_tir::ir::{
-    Body, Callee, NONE, PlaceRoot, Proj, Ref, Role, Tag, Topology, Word, local_flags, slot_words,
-};
+use hd_mono::{BoundaryMap, ProgramEnv, subst};
 use hd_types::AdtId;
 use hd_types::{InternPool, Prim, Ty, TyData, TyList};
 use wasm_encoder::BlockType;
@@ -52,9 +49,6 @@ pub enum LTy {
     F64,
     /// A string `(address, length)`: its length, then its bytes.
     Str,
-    /// A decoder-only string whose bytes no reachable consumer observes.
-    /// It checks the length and bounds as `Str`, returning the static empty view.
-    DiscardStr,
     /// `List[u8]`, a buffer's address: its length, then its bytes.
     Bytes,
     /// Any other list: its count, then its elements.
@@ -237,7 +231,7 @@ impl LTy {
                 | LTy::List(_)
                 | LTy::Map(_)
                 | LTy::Object(_) => 1,
-                LTy::Str | LTy::DiscardStr | LTy::Handle(_) => 2,
+                LTy::Str | LTy::Handle(_) => 2,
                 LTy::Record(fields) => {
                     work.extend(fields);
                     0
@@ -259,7 +253,7 @@ impl LTy {
             LTy::Char => vec![Val::I32],
             LTy::F32 => vec![Val::F32],
             LTy::F64 => vec![Val::F64],
-            LTy::Str | LTy::DiscardStr | LTy::Handle(_) => vec![Val::I32, Val::I32],
+            LTy::Str | LTy::Handle(_) => vec![Val::I32, Val::I32],
             LTy::Bytes | LTy::List(_) | LTy::Map(_) | LTy::Object(_) => vec![Val::I32],
             LTy::Record(fields) => fields.iter().flat_map(LTy::vals).collect(),
             LTy::Enum(e) => e.layout.mem.vals(),
@@ -308,7 +302,6 @@ impl LTy {
                 | LTy::F32
                 | LTy::F64
                 | LTy::Str
-                | LTy::DiscardStr
                 | LTy::Bytes
                 | LTy::Codec(_) => {}
             }
@@ -1127,229 +1120,7 @@ fn result_type(
         let label = (input.path)(method).replace('/', ".");
         return Ok(LTy::Never(label.into()));
     }
-    let mut boundary = of(input, module, ty, at.map(|a| AtProfile { out: false, ..a }))?;
-    if input.optimized
-        && !module.open_world
-        && has_direct_strings(&boundary)
-        && host_result_tags_only(input, method)
-    {
-        discard_strings(&mut boundary);
-    }
-    Ok(boundary)
-}
-
-/// Whether a direct string field can use the non-owning decoder. Host codecs,
-/// handles and collection construction retain their existing behavior and checks.
-fn has_direct_strings(ty: &LTy) -> bool {
-    match ty {
-        LTy::Str => true,
-        LTy::Record(fields) => fields.iter().any(has_direct_strings),
-        LTy::Enum(e) => e.variants.iter().flatten().any(has_direct_strings),
-        _ => false,
-    }
-}
-
-pub fn discard_strings(ty: &mut LTy) {
-    match ty {
-        LTy::Str => *ty = LTy::DiscardStr,
-        LTy::Record(fields) => fields.iter_mut().for_each(discard_strings),
-        LTy::Enum(e) => e.variants.iter_mut().flatten().for_each(discard_strings),
-        _ => {}
-    }
-}
-
-/// A closed-program proof for one dynamic method, not one boundary type.
-/// Any unknown, escaping, or observing use keeps its ordinary owned decoder.
-fn host_result_tags_only(input: &Input<'_>, method: DefId) -> bool {
-    let mut found = false;
-    for id in input.order {
-        let calls = &input.collected.calls[id.idx()];
-        let mut topology = None;
-        for (&call, target) in calls {
-            if !matches!(target, Target::Dyn) {
-                continue;
-            }
-            let Some(body) = (input.body)(*id) else {
-                return false;
-            };
-            // A dynamic target may be a CallValue through a constant,
-            // parameter or local function value. Its first operand is a Ref,
-            // not a callee record; without a method identity any observer is
-            // possible, so keep ordinary decoding for the whole method.
-            let Some(callee) = dynamic_method(body, call) else {
-                return false;
-            };
-            if callee != method {
-                continue;
-            }
-            found = true;
-            let result = if body.tags[call as usize] == Tag::Await {
-                call
-            } else if input.env.suspends(method) {
-                let topo = topology.get_or_insert_with(|| Topology::new(body));
-                let Some(on) = crate::drive::block_on_of(body, topo, calls, call) else {
-                    return false;
-                };
-                // block_on_of checks the intrinsic target, so its value is the completed outcome.
-                on
-            } else if body.tags[call as usize] == Tag::Call {
-                call
-            } else {
-                return false;
-            };
-            if !tags_only(body, result) {
-                return false;
-            }
-        }
-    }
-    found
-}
-
-/// Read a method identity only from instruction kinds with a callee record.
-/// Inlining can leave dynamic function values or rows this proof cannot resolve;
-/// those are conservative failures, never record or instruction indices.
-#[must_use]
-pub fn dynamic_method(body: &Body, call: u32) -> Option<DefId> {
-    let i = usize::try_from(call).ok()?;
-    if !body.tags.get(i).is_some_and(|t| t.is_call()) {
-        return None;
-    }
-    let start = usize::try_from(body.data.get(i)?[0]).ok()?;
-    let count = usize::try_from(*body.extra.get(start)?).ok()?;
-    let start = start.checked_add(1)?;
-    let words = body.extra.get(start..start.checked_add(count)?)?;
-    match Callee::from_words(words)? {
-        Callee::TraitMethod { method, .. } => Some(method),
-        Callee::Item { .. } => None,
-    }
-}
-
-fn tracked(values: &[bool], value: u32) -> bool {
-    Ref(value)
-        .as_inst()
-        .is_some_and(|i| values.get(i.0 as usize) == Some(&true))
-}
-
-/// Follow the completed value through copies and enum projections. Stores to
-/// another object, references, captures, calls and non-tag observations refuse.
-/// The flow-insensitive union deliberately keeps a decoder when aliasing is unclear.
-#[must_use]
-pub fn tags_only(body: &Body, root: u32) -> bool {
-    if root as usize >= body.len() {
-        return false;
-    }
-    let mut values = vec![false; body.len()];
-    let mut locals = vec![false; body.local_ty.len()];
-    let topo = Topology::new(body);
-    values[root as usize] = true;
-    loop {
-        let mut changed = false;
-        for i in 0..body.len() {
-            let tag = body.tags[i];
-            let used = slot_words(body, i, |word| {
-                matches!(word, Word::Value(role) if role != Role::Dropped) || word == Word::Provider
-            })
-            .into_iter()
-            .any(|v| tracked(&values, v));
-            let place = matches!(
-                tag,
-                Tag::Read | Tag::Store | Tag::Ref | Tag::Drop | Tag::LoanEnd | Tag::IsUnique
-            )
-            .then(|| body.decode_place(body.data[i][0]))
-            .flatten();
-            let placed = place.as_ref().is_some_and(|p| match p.root {
-                PlaceRoot::Local(l) => locals.get(l.idx()) == Some(&true),
-                PlaceRoot::Value(v) => tracked(&values, v.0),
-                _ => false,
-            });
-            if place.as_ref().is_some_and(|p| {
-                p.proj
-                    .iter()
-                    .any(|step| matches!(step, Proj::Elem(index) if tracked(&values, index.0)))
-            }) {
-                return false;
-            }
-            if tag == Tag::Store {
-                // A tainted place root or index is an observation, not a value copy.
-                if used && !tracked(&values, body.data[i][1]) {
-                    return false;
-                }
-                if tracked(&values, body.data[i][1]) {
-                    let Some(p) = &place else {
-                        return false;
-                    };
-                    let PlaceRoot::Local(local) = p.root else {
-                        return false;
-                    };
-                    if !p.proj.is_empty() {
-                        return false;
-                    }
-                    if !locals[local.idx()] {
-                        locals[local.idx()] = true;
-                        changed = true;
-                    }
-                } else if placed && place.as_ref().is_some_and(|p| !p.proj.is_empty()) {
-                    return false;
-                }
-            } else if tag == Tag::Read && placed {
-                if place.as_ref().is_some_and(|p| {
-                    p.proj
-                        .iter()
-                        .any(|s| !matches!(s, Proj::Field(_) | Proj::Variant(_)))
-                }) {
-                    return false;
-                }
-                if !values[i] {
-                    values[i] = true;
-                    changed = true;
-                }
-            } else if matches!(
-                tag,
-                Tag::Drop | Tag::LoanEnd | Tag::Release | Tag::FlagSet | Tag::FlagClear
-            ) {
-                if used {
-                    return false;
-                }
-                // Ending a value's lifetime does not observe its string bytes.
-            } else if used || placed {
-                match tag {
-                    Tag::SwitchTag | Tag::Match => {}
-                    Tag::Block => {
-                        if !values[i] {
-                            values[i] = true;
-                            changed = true;
-                        }
-                    }
-                    Tag::Coerce if body.same_value_coercion(i) => {
-                        if !values[i] {
-                            values[i] = true;
-                            changed = true;
-                        }
-                    }
-                    _ => return false,
-                }
-            }
-            // A block's value becomes the control expression's value, not its condition.
-            if tag == Tag::Block && values[i] {
-                let owner = topo.owner[i];
-                if owner != NONE && !values[owner as usize] {
-                    values[owner as usize] = true;
-                    changed = true;
-                }
-            }
-        }
-        if locals
-            .iter()
-            .enumerate()
-            .any(|(i, yes)| *yes && body.local_flags[i] & local_flags::CAPTURED != 0)
-            || body.sub_root.iter().any(|root| tracked(&values, *root))
-        {
-            return false;
-        }
-        if !changed {
-            return true;
-        }
-    }
+    of(input, module, ty, at.map(|a| AtProfile { out: false, ..a }))
 }
 
 /// A host leaf frame's arguments as one record of `types`. The frame
@@ -2256,7 +2027,7 @@ fn enc_body(f: &mut Func, b: &LTy, m: &Module) {
             });
             f.bump(0, n);
         }
-        LTy::Str | LTy::DiscardStr => {
+        LTy::Str => {
             put(f, 0, |f| {
                 f.get(2);
                 f.op(I::I64ExtendI32U);
@@ -2546,18 +2317,6 @@ fn dec_body(f: &mut Func, b: &LTy, m: &mut Module) {
                 I::F32Load(mem(BUF, 0, 0))
             });
             f.bump(0, n);
-        }
-        LTy::DiscardStr => {
-            let n = f.local(Val::I32);
-            get_len(f, 0);
-            f.set(n);
-            check_room(f, 0, n);
-            f.get(0);
-            f.get(n);
-            f.op(I::I32Add);
-            f.set(0);
-            f.u32(EMPTY);
-            f.i32(0);
         }
         LTy::Str => {
             let [n, s] = f.locals([Val::I32, Val::I32]);

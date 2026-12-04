@@ -1443,8 +1443,6 @@
               call $"impl Measure for Reader.measure'1"
               local.set $provider0
               local.set $provider0.vtable
-              i32.const 0
-              local.set $reader
               local.get $t1
               i32.const 0
               i32.store $heap offset=24
@@ -1539,7 +1537,7 @@
             br 1
           end
           local.get $t1
-          local.get $reader
+          i32.const 0
           i32.store $heap offset=20
           local.get $t1
           i32.load $heap offset=4

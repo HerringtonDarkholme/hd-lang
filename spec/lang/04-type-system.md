@@ -1468,15 +1468,17 @@ fn symbolic[N < const usize](value: Fixed[i32, N + 1]) -> void:  # error: noncon
 10. r[types.generic.const.no-cast-or-trait] Casts and user trait operators are not const operations in stage 1, even when all their inputs are closed.
 11. r[types.generic.const.evaluate] The compiler evaluates a closed const argument while checking its use, using the parameter's declared type.
 12. r[types.generic.const.evaluate-failure] Overflow, division by zero, or an invalid shift during that evaluation is an error on the argument expression. Error: `const-evaluation-failed`.
-13. r[types.generic.const.evaluate-message] A `const-evaluation-failed` diagnostic names the failure as overflow, division by zero, or invalid shift.
-14. r[types.generic.const.nonconstant] A runtime-dependent argument, a cast, a user trait operation, or a symbolic expression over a const parameter is an error on that argument. Error: `nonconstant-generic-argument`.
-15. r[types.generic.const.nonconstant-message] A `nonconstant-generic-argument` diagnostic says whether the expression depends on runtime data, uses symbolic const arithmetic, or contains an operation unavailable to const evaluation.
-16. r[types.generic.const.identity] The evaluated value and its declared type determine const identity. Thus `Fixed[i32, 2 + 2]` equals `Fixed[i32, 4]`, but not `Fixed[i32, 5]`.
-17. r[types.generic.const.display] A const argument in a displayed type uses its evaluated canonical literal spelling: decimal integers, `true` or `false`, and escaped character or string literals.
-18. r[types.generic.const.infer-argument-type] Call-site inference may solve a const parameter by matching an argument's type against a parameter type that contains the const parameter.
-19. r[types.generic.const.no-runtime-inference] A runtime argument value never solves a const parameter, even when its value is a literal.
-20. r[types.generic.const.infer-unsolved] A const parameter left unsolved by argument types is an error unless the caller supplies it explicitly. Error: `cannot-infer-type`.
-21. r[types.generic.const.impl-exact] Trait and inherent implementation selection matches const arguments by their exact evaluated value and declared type.
+13. r[types.generic.const.evaluate-message] A `const-evaluation-failed` diagnostic names the failure as overflow, division by zero, invalid shift, or a string over the length limit.
+14. r[types.limit.const-string] An implementation may limit how many bytes a string takes during const evaluation, whether it is a literal, the result of `+`, or a named constant's value. The limit is implementation-defined: `hd` allows 65,536 bytes.
+15. r[types.limit.const-string.error] A const argument whose evaluation reaches a longer string is an error on the argument expression, and the message names the limit. Error: `const-evaluation-failed`.
+16. r[types.generic.const.nonconstant] A runtime-dependent argument, a cast, a user trait operation, or a symbolic expression over a const parameter is an error on that argument. Error: `nonconstant-generic-argument`.
+17. r[types.generic.const.nonconstant-message] A `nonconstant-generic-argument` diagnostic says whether the expression depends on runtime data, uses symbolic const arithmetic, or contains an operation unavailable to const evaluation.
+18. r[types.generic.const.identity] The evaluated value and its declared type determine const identity. Thus `Fixed[i32, 2 + 2]` equals `Fixed[i32, 4]`, but not `Fixed[i32, 5]`.
+19. r[types.generic.const.display] A const argument in a displayed type uses its evaluated canonical literal spelling: decimal integers, `true` or `false`, and escaped character or string literals.
+20. r[types.generic.const.infer-argument-type] Call-site inference may solve a const parameter by matching an argument's type against a parameter type that contains the const parameter.
+21. r[types.generic.const.no-runtime-inference] A runtime argument value never solves a const parameter, even when its value is a literal.
+22. r[types.generic.const.infer-unsolved] A const parameter left unsolved by argument types is an error unless the caller supplies it explicitly. Error: `cannot-infer-type`.
+23. r[types.generic.const.impl-exact] Trait and inherent implementation selection matches const arguments by their exact evaluated value and declared type.
 
 For example, `Byte[127i8 + 1i8]`, `Byte[1i8 / 0i8]`, and
 `Byte[1i8 << 8i8]` report `const-evaluation-failed` for overflow, division
