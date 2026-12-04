@@ -571,6 +571,16 @@ pub fn to_fixed(self, digits: usize) -> string
 The value in fixed-point text with `digits` digits after the point.
 See [std-num.to-fixed.decl](spec/std/num.md#r-std-num.to-fixed.decl).
 
+<a id="f64.to_precision"></a>
+### `f64.to_precision`
+
+```hd
+pub fn to_precision(self, digits: u32) -> string
+```
+
+The value rounded to `digits` significant digits, in JavaScript's `toPrecision` text.
+See [std-num.to-precision.decl](spec/std/num.md#r-std-num.to-precision.decl).
+
 <a id="f64.abs"></a>
 ### `f64.abs`
 
@@ -1017,6 +1027,16 @@ pub fn is_infinite(self) -> bool
 
 True exactly for positive or negative infinity.
 See [std-num.is-infinite](spec/std/num.md#r-std-num.is-infinite).
+
+<a id="f32.to_precision"></a>
+### `f32.to_precision`
+
+```hd
+pub fn to_precision(self, digits: u32) -> string
+```
+
+The value with `digits` significant digits, as `f64.to_precision` writes the same value.
+See [std-num.to-precision.decl](spec/std/num.md#r-std-num.to-precision.decl).
 
 <a id="f32.abs"></a>
 ### `f32.abs`

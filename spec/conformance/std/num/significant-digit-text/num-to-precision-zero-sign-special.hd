@@ -1,0 +1,28 @@
+# test: to_precision writes zero digits for a zero, no sign for a negative zero, Display's special values, and an f32 as its f64 value
+# Spec std/num Significant-Digit Text: std-num.to-precision.zero, .sign, .special, and .f32.
+tests:
+    use std.testing.assert_equal
+
+    it("writes a zero of either sign without a sign"):
+        zero := 0.0
+        assert_equal(zero.to_precision(1), "0", reason="one digit")
+        assert_equal(zero.to_precision(3), "0.00", reason="three digits")
+        assert_equal((-zero).to_precision(2), "0.0", reason="negative zero")
+        assert_equal((-1e-300).to_precision(2), "-1.0e-300", reason="a tiny negative value")
+    it("writes NaN and the infinities as Display does"):
+        zero := 0.0
+        assert_equal((zero / zero).to_precision(3), "NaN", reason="NaN")
+        assert_equal((1.0 / zero).to_precision(3), "inf", reason="infinity")
+        assert_equal((-1.0 / zero).to_precision(3), "-inf", reason="negative infinity")
+    it("writes an f32 as the same f64 value"):
+        let tenth: f32 = 0.1
+        assert_equal(tenth.to_precision(10), "0.1000000015", reason="the f32 nearest 0.1")
+        assert_equal(tenth.to_precision(3), f64(tenth).to_precision(3), reason="the widened value")
+        assert_equal(
+            f32::from_bits(1).to_precision(3),
+            "1.40e-45",
+            reason="the smallest f32 subnormal",
+        )
+        let zero: f32 = 0.0
+        assert_equal((-zero).to_precision(1), "0", reason="negative zero")
+        assert_equal((1.0 / zero).to_precision(2), "inf", reason="infinity")

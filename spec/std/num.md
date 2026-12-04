@@ -22,7 +22,8 @@ This chapter defines the numeric APIs of `std.num`:
 - integer parsing through `Parse`, with `ParseNumberError`;
 - radix text: `to_radix` and `parse_radix` on the integers;
 - float parsing through `Parse`;
-- fixed-point float text: `to_fixed` on `f64`.
+- fixed-point float text: `to_fixed` on `f64`;
+- significant-digit float text: `to_precision` on `f32` and `f64`.
 
 The language tier keeps what the compiler knows by name:
 
@@ -512,6 +513,54 @@ fn seconds(elapsed: f64) -> string:
 > JavaScript's `toFixed` rounds a tie away from zero and drops that sign.
 
 See also: [Numeric Display](../lang/04-type-system.md#numeric-display), [Float Parsing](#float-parsing).
+
+## Significant-Digit Text
+
+`to_precision` writes a float with a fixed number of significant digits,
+in the text of JavaScript's `Number.prototype.toPrecision`:
+
+```text
+fn latency(ms: f64) -> string:
+    ms.to_precision(3)  # "1.23" for 1.2345, "1.23e+3" for 1234.5
+```
+
+| Rule | Method |
+| --- | --- |
+| r[std-num.to-precision.decl] `to_precision` | `pub fn to_precision(self, digits: u32) -> string`, on `f32` and `f64` |
+
+1. r[std-num.to-precision.value] For a finite nonzero `self`, `to_precision(digits)` writes the value `n` times 10 to the power `e - digits + 1` nearest the exact magnitude of `self`, where the integer `n` has exactly `digits` digits.
+2. r[std-num.to-precision.ties] When two such pairs are equally near, it picks the one with the larger magnitude, so `9.5.to_precision(1)` is `"1e+1"`.
+3. r[std-num.to-precision.zero] A zero of either sign has an `n` of `digits` zeros and an `e` of 0.
+4. r[std-num.to-precision.exponent-form] When `e` is below -6, or is `digits` or more, the text is the first digit of `n`, then `.` and the other digits when `digits` is above 1.
+5. r[std-num.to-precision.exponent-text] In that form the exponent follows: the letter `e`, then `+` for an `e` above 0 or else `-`, then the magnitude of `e` in decimal with no leading zero.
+6. r[std-num.to-precision.fixed-form] Otherwise the text is every digit of `n`, with `.` after the first `e + 1` of them when `e` is 0 or more, and none when `e` is `digits - 1`.
+7. r[std-num.to-precision.fixed-below-one] When `e` is below 0, `0.` and `-e - 1` zeros come before the digits of `n`.
+8. r[std-num.to-precision.sign] The text starts with `-` exactly when `self` is below 0, so `(-0.0).to_precision(2)` is `"0.0"`.
+9. r[std-num.to-precision.f32] On `f32`, the text is that of `f64.to_precision` on the same value, which `f64` holds exactly.
+10. r[std-num.to-precision.special] A NaN gives `NaN`, and the infinities give `inf` and `-inf`, the text that [`types.display.special`](../lang/04-type-system.md#r-types.display.special) gives.
+11. r[std-num.to-precision.digits-range] A `digits` of 0 or above 100 panics. Panic: `explicit-panic`.
+
+| Call | Result |
+| --- | --- |
+| `1.0.to_precision(3)` | `"1.00"`, trailing zeros kept |
+| `1.125.to_precision(3)` | `"1.13"`, since 1.125 is exact and the tie goes up |
+| `9.995.to_precision(3)` | `"9.99"`, since the nearest `f64` is below 9.995 |
+| `999.5.to_precision(3)` | `"1.00e+3"`, a carry into the exponent form |
+| `123456.0.to_precision(3)` | `"1.23e+5"` |
+| `0.000001234.to_precision(2)` | `"0.0000012"`, `e` of -6 |
+| `0.0000001234.to_precision(2)` | `"1.2e-7"`, `e` of -7 |
+| `5e-324.to_precision(3)` | `"4.94e-324"` |
+| `(-2.5).to_precision(1)` | `"-3"` |
+| `0.0.to_precision(3)` | `"0.00"` |
+
+> **Why.** Ports of JavaScript reports need its exact output. So the
+> rules are ECMA-262's `Number.prototype.toPrecision`: one rounding of
+> the exact binary value, a tie to the larger `n` (its step 10), and no
+> sign for a negative zero. Only the special values differ: they
+> keep hd's `Display` text, as `to_fixed` does, not JavaScript's
+> `Infinity`.
+
+See also: [Fixed-Point Text](#fixed-point-text), [Numeric Display](../lang/04-type-system.md#numeric-display).
 
 ## Rotation
 

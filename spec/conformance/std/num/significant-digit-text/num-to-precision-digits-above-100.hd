@@ -1,0 +1,9 @@
+# test: to_precision with digits above 100 panics
+# Spec std/num Significant-Digit Text: std-num.to-precision.digits-range.
+
+fn shown(value: f32) -> string:
+    value.to_precision(101) # panic: explicit-panic
+
+tests:
+    it("rejects too many digits"):
+        _ := shown(1.0)

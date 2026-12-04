@@ -1,0 +1,18 @@
+# test: to_precision writes significant digits in JavaScript's toPrecision text
+# Spec std/num Significant-Digit Text: std-num.to-precision.decl, .value, .exponent-form, and .fixed-form.
+fn latency(ms: f64) -> string:
+    ms.to_precision(3)
+
+tests:
+    use std.testing.assert_equal
+
+    it("keeps the significant digits"):
+        assert_equal(latency(1.2345), "1.23", reason="three digits")
+        assert_equal(latency(1234.5), "1.23e+3", reason="the exponent form")
+        assert_equal(1.0.to_precision(3), "1.00", reason="trailing zeros")
+        assert_equal(
+            0.1.to_precision(21),
+            "0.100000000000000005551",
+            reason="the exact binary value",
+        )
+        assert_equal(123.0.to_precision(3), "123", reason="no point at digits - 1")
