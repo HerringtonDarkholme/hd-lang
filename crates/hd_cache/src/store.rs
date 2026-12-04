@@ -342,27 +342,19 @@ pub fn encode_entry(
     flags: u32,
     sections: &[(u16, u32, &[u8])],
 ) -> Vec<u8> {
-    let mut body = Vec::new();
+    // Cost: each section's bytes are copied once, into the entry (#2630):
+    // the table and payload are written in place, sized up front, and the
+    // header's length and checksum are filled in after the body.
     let table_len = sections.len() * SECTION_LEN;
-    let mut payload = Vec::new();
-    for &(skind, rows, bytes) in sections {
-        let offset = (HEADER_LEN + table_len + payload.len()) as u64;
-        body.extend_from_slice(&skind.to_le_bytes());
-        body.extend_from_slice(&0u16.to_le_bytes());
-        body.extend_from_slice(&rows.to_le_bytes());
-        body.extend_from_slice(&offset.to_le_bytes());
-        payload.extend_from_slice(&u32::try_from(bytes.len()).expect("section").to_le_bytes());
-        payload.extend_from_slice(bytes);
-    }
-    body.extend_from_slice(&payload);
-    let mut out = Vec::with_capacity(HEADER_LEN + body.len());
+    let payload_len: usize = sections.iter().map(|s| 4 + s.2.len()).sum();
+    let mut out = Vec::with_capacity(HEADER_LEN + table_len + payload_len);
     out.extend_from_slice(MAGIC);
     out.extend_from_slice(&(kind as u16).to_le_bytes());
     out.extend_from_slice(&layout.to_le_bytes());
     out.extend_from_slice(&key.0.to_le_bytes());
     out.extend_from_slice(&toolchain.0.to_le_bytes());
-    out.extend_from_slice(&(body.len() as u64).to_le_bytes());
-    out.extend_from_slice(&checksum(&body).to_le_bytes());
+    let sums = out.len();
+    out.extend_from_slice(&[0; 16]);
     out.extend_from_slice(
         &u32::try_from(sections.len())
             .expect("sections")
@@ -370,7 +362,22 @@ pub fn encode_entry(
     );
     out.extend_from_slice(&flags.to_le_bytes());
     debug_assert_eq!(out.len(), HEADER_LEN);
-    out.extend_from_slice(&body);
+    let mut offset = HEADER_LEN + table_len;
+    for &(skind, rows, bytes) in sections {
+        out.extend_from_slice(&skind.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&rows.to_le_bytes());
+        out.extend_from_slice(&(offset as u64).to_le_bytes());
+        offset += 4 + bytes.len();
+    }
+    for &(_, _, bytes) in sections {
+        out.extend_from_slice(&u32::try_from(bytes.len()).expect("section").to_le_bytes());
+        out.extend_from_slice(bytes);
+    }
+    let body = &out[HEADER_LEN..];
+    let (len, sum) = (body.len() as u64, checksum(body));
+    out[sums..sums + 8].copy_from_slice(&len.to_le_bytes());
+    out[sums + 8..sums + 16].copy_from_slice(&sum.to_le_bytes());
     out
 }
 

@@ -9525,10 +9525,9 @@ impl Run<'_> {
             .modules_checked
             .push(self.table.modules[m].path.clone());
         self.report_lock().ok(Stage::ModuleFinish);
-        let owned: Vec<Vec<u8>> = sections.iter().map(|s| s.to_vec()).collect();
-        self.read_check(m, &owned, Some(Arc::from(join_sections(&owned))));
+        self.read_check(m, &sections, Some(Arc::from(join_sections(&sections))));
         if parses {
-            self.record_row(m, key, &owned);
+            self.record_row(m, key, &sections);
         }
     }
 
