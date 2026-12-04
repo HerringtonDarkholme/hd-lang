@@ -6294,3 +6294,50 @@ fn embedding_depth_check_is_linear_in_the_structs() {
         }
     });
 }
+
+// Optimizer: #2688, the release scan for written heap objects walks a
+// type's fields with a worklist, so a chain of N structs, each holding a
+// `List` of the next, takes no native stack per level. Before, it
+// recursed once per level and a release build overflowed the stack at
+// 70,000 structs. A small thread stack overflows at a few thousand.
+fn struct_chain_with_lists(n: usize) -> String {
+    let mut out = String::new();
+    for i in 0..n {
+        let next = if i + 1 < n {
+            format!("List[S{}]", i + 1)
+        } else {
+            "i32".to_string()
+        };
+        let _ = writeln!(out, "struct S{i}:\n    next: {next}\n");
+    }
+    out.push_str(
+        "fn bump(x: &mut S0) -> void:\n    x.next = []\n\n\
+         pub fn main() -> void $ Console:\n    let mut s = S0 { next: [] }\n    bump(&mut s)\n    println(1)\n",
+    );
+    out
+}
+
+#[test]
+fn the_release_mutation_scan_takes_no_stack_per_field_level() {
+    on_small_stack(|| {
+        let mut src = MemorySources::default();
+        src.insert("main.hd", &struct_chain_with_lists(20_000));
+        let store = crate::warm_store();
+        let host = hd_testkit::serial_host(&src, &store);
+        let packages = hd_driver::Packages {
+            level: hd_driver::OptLevel::Optimized,
+            build_profile: hd_driver::BuildProfile::Release,
+            ..hd_driver::Packages::default()
+        };
+        let out = hd_driver::build_packages(
+            &host,
+            "app",
+            &packages,
+            &Goal::Program {
+                entry: "main".into(),
+            },
+        );
+        assert!(!out.diags.has_errors(), "{}", out.render());
+        assert!(out.wasm.is_some(), "links");
+    });
+}
