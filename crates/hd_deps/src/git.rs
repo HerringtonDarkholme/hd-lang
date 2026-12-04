@@ -752,52 +752,55 @@ fn utc_stamp(seconds: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{cause, mask_credentials, parse_refs, run_bounded, safe_path, utc_stamp};
-    use std::process::Command;
-    use std::time::{Duration, Instant};
+    use super::{cause, mask_credentials, parse_refs, safe_path, utc_stamp};
 
-    fn shell(script: &str) -> Command {
-        let mut c = Command::new("sh");
-        c.args(["-c", script]);
-        c
-    }
-
+    /// `run_bounded` is tested on Unix only: the cases drive `sh`.
     #[cfg(unix)]
-    #[test]
-    fn a_command_that_outlives_its_limit_is_killed() {
-        let start = Instant::now();
-        let err = run_bounded(shell("sleep 30"), "fetch", Duration::from_secs(1), None)
-            .expect_err("times out");
-        assert_eq!(err.0, "`git fetch` timed out after 1 second");
-        assert!(start.elapsed() < Duration::from_secs(10));
-    }
+    mod bounded {
+        use super::super::run_bounded;
+        use std::process::Command;
+        use std::time::{Duration, Instant};
 
-    #[cfg(unix)]
-    #[test]
-    fn a_left_behind_process_does_not_hold_the_output() {
-        let start = Instant::now();
-        let out = run_bounded(
-            shell("sleep 30 >&2 & echo done"),
-            "fetch",
-            Duration::from_secs(20),
-            None,
-        )
-        .expect("exits");
-        assert_eq!(out.stdout, b"done\n");
-        assert!(start.elapsed() < Duration::from_secs(10));
-    }
+        fn shell(script: &str) -> Command {
+            let mut c = Command::new("sh");
+            c.args(["-c", script]);
+            c
+        }
 
-    #[cfg(unix)]
-    #[test]
-    fn input_reaches_the_command() {
-        let out = run_bounded(
-            shell("cat"),
-            "cat-file",
-            Duration::from_secs(20),
-            Some(b"abc\n".to_vec()),
-        )
-        .expect("exits");
-        assert_eq!(out.stdout, b"abc\n");
+        #[test]
+        fn a_command_that_outlives_its_limit_is_killed() {
+            let start = Instant::now();
+            let err = run_bounded(shell("sleep 30"), "fetch", Duration::from_secs(1), None)
+                .expect_err("times out");
+            assert_eq!(err.0, "`git fetch` timed out after 1 second");
+            assert!(start.elapsed() < Duration::from_secs(10));
+        }
+
+        #[test]
+        fn a_left_behind_process_does_not_hold_the_output() {
+            let start = Instant::now();
+            let out = run_bounded(
+                shell("sleep 30 >&2 & echo done"),
+                "fetch",
+                Duration::from_secs(20),
+                None,
+            )
+            .expect("exits");
+            assert_eq!(out.stdout, b"done\n");
+            assert!(start.elapsed() < Duration::from_secs(10));
+        }
+
+        #[test]
+        fn input_reaches_the_command() {
+            let out = run_bounded(
+                shell("cat"),
+                "cat-file",
+                Duration::from_secs(20),
+                Some(b"abc\n".to_vec()),
+            )
+            .expect("exits");
+            assert_eq!(out.stdout, b"abc\n");
+        }
     }
 
     #[test]
