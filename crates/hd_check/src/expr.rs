@@ -327,7 +327,8 @@ impl Ck<'_, '_> {
                 v
             }
             (SyntaxKind::TupleExpr, _) => self.tuple_expr(n, &kids, want)?,
-            (SyntaxKind::NameExpr, _) => self.name_expr(n, want)?,
+            // A binding's name, after `bound_name` checked its binding.
+            (SyntaxKind::NameExpr | SyntaxKind::BindingPattern, _) => self.name_expr(n, want)?,
             (SyntaxKind::VariantExpr, _) => {
                 self.variant_value(n, &crate::call::Args::empty(), want, None)?
             }

@@ -1,0 +1,23 @@
+# @dump: stdout own
+# @build: dev | checked | release
+# A binding expression in a condition binds its name, and a `&self`
+# method on it borrows that place (#2754): `is_some` reads `owned` by
+# reference, and `expect` moves it later. Reading the binding as a
+# temporary copied a `Token?`, which no copy may take, and Collect
+# failed with an internal error.
+use std.collections.UniqList
+
+struct Token:
+    value: usize
+
+impl !Copy for Token
+
+fn consume!(token: Token) -> void $ Console:
+    println(token.value)
+
+pub fn main!() -> void $ Console:
+    let mut tokens: UniqList[Token] = UniqList::new()
+    tokens.push(Token { value: 42 })
+    # subject
+    if (owned := tokens.pop()).is_some():
+        consume!(owned.expect("token"))

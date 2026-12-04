@@ -62,6 +62,32 @@ impl Ck<'_, '_> {
             .is_some_and(|(_, counted)| counted))
     }
 
+    /// The receiver a member of `base` reads. A binding expression
+    /// `(name := e)` evaluates to its initializer's value, which its name
+    /// now holds (`expr.bind.one-name`): it is checked here, as a
+    /// statement, and its name is the receiver, a place. So a `&self`
+    /// method borrows the bound value and a `self` method moves it
+    /// (`ref.move.sites`), as on any local; reading it as a temporary
+    /// would copy a value that may not be copied. Any other `base` is
+    /// returned as it is.
+    pub(crate) fn bound_name<'t>(&mut self, base: NodeRef<'t>) -> StageResult<NodeRef<'t>> {
+        let mut e = base;
+        while e.kind() == SyntaxKind::ParenExpr {
+            let [inner] = e.parts();
+            e = inner;
+        }
+        match e.children().next() {
+            Some(pat)
+                if e.kind() == SyntaxKind::BindingExpr
+                    && pat.kind() == SyntaxKind::BindingPattern =>
+            {
+                self.expr(e, Some(Ty::VOID))?;
+                Ok(pat)
+            }
+            _ => Ok(base),
+        }
+    }
+
     /// The type a place-shaped receiver expression would read, without
     /// evaluating it: a local or top-level binding, a field of one, or a
     /// value read through a reference (`*r`). `None` for any other
@@ -73,7 +99,8 @@ impl Ck<'_, '_> {
                 [inner] => self.peek_place_ty(*inner),
                 _ => None,
             },
-            SyntaxKind::NameExpr => {
+            // A binding's name, after `bound_name` checked it.
+            SyntaxKind::NameExpr | SyntaxKind::BindingPattern => {
                 let s = self.sym_of(e);
                 if let Some((l, _)) = self.find_local(s) {
                     return (!self.local_generics.contains_key(&l)).then(|| self.b.local_ty(l));

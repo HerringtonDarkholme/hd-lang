@@ -1,0 +1,20 @@
+# @dump: diagnostics
+# A `self` method on a binding expression moves the bound value, as on
+# any local (`ref.move.sites`): a later use of `owned` reads a moved
+# value (#2754).
+use std.collections.UniqList
+
+struct Token:
+    value: usize
+
+impl !Copy for Token
+
+fn consume!(token: Token) -> void $ Console:
+    println(token.value)
+
+pub fn main!() -> void $ Console:
+    let mut tokens: UniqList[Token] = UniqList::new()
+    tokens.push(Token { value: 42 })
+    first := (owned := tokens.pop()).expect("token")
+    consume!(first)
+    consume!(owned.expect("again"))

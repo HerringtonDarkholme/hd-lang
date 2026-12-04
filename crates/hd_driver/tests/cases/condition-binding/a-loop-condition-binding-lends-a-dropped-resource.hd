@@ -1,0 +1,32 @@
+# @dump: stdout
+# @build: std | std,checked | std,release
+# A resource with a drop hook, as a `Child` popped from an owned
+# collection (#2754): each loop test binds the popped `Handle?` and
+# `is_some` borrows it, then `expect` moves it into `close`, whose
+# parameter runs the hook. Each handle drops once; the last test's
+# `.None` drops nothing. (A `std` build, which `Drop` needs, did not
+# fail before the fix; the plain cases beside this one did.)
+use std.collections.UniqList
+use std.rt.Drop
+
+let drops: usize = 0
+
+struct Handle:
+    id: usize
+
+impl !Copy for Handle
+
+impl Drop for Handle:
+    fn drop(&mut self) -> void:
+        drops = drops + 1
+
+fn close(handle: Handle) -> usize:
+    handle.id
+
+pub fn main() -> void $ Console:
+    let mut handles: UniqList[Handle] = UniqList::new()
+    handles.push(Handle { id: 1 })
+    handles.push(Handle { id: 2 })
+    while (next := handles.pop()).is_some():
+        println(close(next.expect("handle")))
+    println("drops: ${drops}")
