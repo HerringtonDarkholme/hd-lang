@@ -69,7 +69,6 @@ id!(Symbol);
 id!(FileId);
 id!(TokenIdx);
 id!(NodeIdx);
-id!(ItemIdx);
 id!(PackageId);
 id!(ModuleId);
 id!(UnitId);

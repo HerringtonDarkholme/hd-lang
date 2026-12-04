@@ -23,7 +23,7 @@ contract. §3.11 to §3.23 describe each structure.
 | tokens and line tables | §3.11 | `hd_syntax::TokenBuf` |
 | layout cursor | §3.12 | `hd_syntax::LayoutCursor` |
 | green tree and its wire form | §3.13 | `hd_syntax::GreenTree` |
-| header skeleton, item index | §3.14 | `hd_syntax::HeaderSkeleton`, `ItemIndex` |
+| header skeleton, item index | §3.14 | `hd_syntax::HeaderSkeleton`, `Parse::items` |
 | name-resolution tables | §3.15 | `hd_resolve::ModuleScope` |
 | unit interface and blob | §3.16 | `hd_resolve::UnitIface` |
 | impl tables | §3.17 | `hd_types::solver::ImplTable` |
@@ -108,8 +108,6 @@ seed changes a tested output.
 | stable paths (`PathId`) | the trie of §3.2 | the same scheme | run |
 | InternPool (`Ty`) | types with no inference variables, rows, lists | one set of columns, one append lock, 64 dedup shards, a per-thread read-through table | run |
 | body-local pool | types holding `InferVar`s | hash-consed through a body-local table; one pool per body | body |
-
-The parser interns names into a per-parse `hd_intern::Interner`.
 
 1. **Lookup** hashes the content, locks one shard and probes it.
 2. **Miss**: append under the append lock, publish the length, insert
@@ -578,12 +576,10 @@ lines without plain comments, so a comment edit keeps it), `code_lines`,
 `bodies` (byte ranges of each header and body, with the header's kind),
 `uses` (byte ranges of `use` lines) and `broken`.
 
-**The item index** comes from the full parse (`hd_syntax::ItemIndex`, in
-`Parse`): columns `at` (the header node), `parent`, `name`, `kind`
-(`Function | Data | Enum | Trait | Impl | Alias | Test | Statement`) and
-`flags`, plus a `by_name` index. `name` and `kind` are copied from the
-tree on purpose: name lookup and "all functions" filters run before any
-view decode.
+**The item index** comes from the full parse (`Parse::items`): the
+header node of each top-level item except `use` and error nodes, in
+source order. It is sorted by node index, so a binary search finds the
+item that holds a node.
 
 Implementation differs: the design's skeleton also carried a header-only
 tree and the item index, so `UnitIface` built a unit's interface

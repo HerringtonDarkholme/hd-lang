@@ -337,9 +337,8 @@ syntax tree's typed views or the interface reader. Derived impls
 `Impl` items in the module of their declaration
 ([`trait.own.module.generated`](../../spec/lang/09-traits.md#r-trait.own.module.generated)).
 
-Implementation differs: `parse` builds an `ItemIndex`
-(`src/parser/mod.rs:42`, `:801`) of top-level tree items only, with
-`name`, `kind` and an unused `flags` column, `parent` always `NONE`, and
-no interface records or synthetic impls. No crate outside `hd_syntax`
-reads it; resolution keeps its own item tables
-(`crates/hd_resolve/src/lower.rs`). Not judged.
+Implementation differs: `parse` builds `Parse::items`
+(`src/parser/mod.rs`), the header nodes of the top-level items only, with
+no names, kinds, parents or interface records, and no synthetic impls.
+Resolution keeps its own item tables (`crates/hd_resolve/src/lower.rs`)
+and reads it for one binary search. Not judged.

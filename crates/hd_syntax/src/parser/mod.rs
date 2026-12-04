@@ -11,13 +11,11 @@ mod patterns;
 mod stmts;
 mod types;
 
-use hd_base::HashMap;
 use hd_base::SliceSort as _;
 use hd_base::lines::LineIndex;
 
-use hd_base::{FileId, ItemIdx, NodeIdx, Span, Symbol, TokenIdx};
+use hd_base::{FileId, NodeIdx, Span, TokenIdx};
 use hd_diag::{Code, Diagnostic, DiagnosticFix, FixSafety};
-use hd_intern::Interner;
 
 use crate::green::{Event, build};
 use crate::layout::SuiteKind;
@@ -27,36 +25,13 @@ use crate::{
     lex,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ItemKind {
-    Function,
-    Struct,
-    Enum,
-    Trait,
-    Impl,
-    Alias,
-    Test,
-    Statement,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct ItemIndex {
-    pub at: Vec<NodeIdx>,
-    pub parent: Vec<ItemIdx>,
-    pub name: Vec<Symbol>,
-    pub kind: Vec<ItemKind>,
-    pub flags: Vec<u8>,
-    pub by_name: HashMap<Symbol, ItemIdx>,
-}
-
 #[derive(Clone, Debug)]
 pub struct Parse {
     pub tokens: TokenBuf,
     pub tree: GreenTree,
     pub diagnostics: Vec<Diagnostic>,
-    pub items: ItemIndex,
-    pub symbols: Interner,
+    /// The root's children but `use` and error nodes, in order.
+    pub items: Vec<NodeIdx>,
     /// The top-level children that hold a parse error, in tree order
     /// ([`broken_items`]). Empty, with no work done, for a clean
     /// parse.
@@ -200,7 +175,7 @@ pub fn parse(source: &[u8]) -> Parse {
     placed.extend(lexed.diagnostics.iter().map(|d| d.primary.lo));
     placed.sort_stable();
     let tree = build(&mut parser.events);
-    let (items, symbols) = build_item_index(&tree, &lexed.tokens, text);
+    let items = build_item_index(&tree);
     diagnostics.sort_stable_by_key(|diagnostic| (diagnostic.primary.lo, diagnostic.code as u16));
     diagnostics.dedup_by_key(|diagnostic| (diagnostic.primary.lo, diagnostic.code as u16));
     let broken = broken_items(&tree, &lexed.tokens, &placed, &parser.errored_items);
@@ -209,7 +184,6 @@ pub fn parse(source: &[u8]) -> Parse {
         tree,
         diagnostics,
         items,
-        symbols,
         broken,
         lines: std::sync::OnceLock::new(),
         use_at: std::sync::OnceLock::new(),
@@ -1250,37 +1224,12 @@ fn broken_items(
     out
 }
 
-fn build_item_index(tree: &GreenTree, tokens: &TokenBuf, source: &str) -> (ItemIndex, Interner) {
-    let mut result = ItemIndex::default();
-    let mut symbols = Interner::new();
-    for child in tree.root().children() {
-        let kind = match child.kind() {
-            SyntaxKind::FnDecl => ItemKind::Function,
-            SyntaxKind::StructDecl => ItemKind::Struct,
-            SyntaxKind::EnumDecl => ItemKind::Enum,
-            SyntaxKind::TraitDecl => ItemKind::Trait,
-            SyntaxKind::ImplDecl => ItemKind::Impl,
-            SyntaxKind::TypeDecl => ItemKind::Alias,
-            SyntaxKind::TestsBlock => ItemKind::Test,
-            SyntaxKind::UseDecl | SyntaxKind::Error => continue,
-            _ => ItemKind::Statement,
-        };
-        let name = crate::green::Decl::cast(child)
-            .and_then(|decl| decl.name(tokens))
-            .map_or(Symbol::NONE, |token| {
-                symbols.intern(tokens.text(token, source).trim_matches('`'))
-            });
-        let item = ItemIdx::from_raw(u32_of(result.at.len()));
-        result.at.push(child.index());
-        result.parent.push(ItemIdx::NONE);
-        result.name.push(name);
-        result.kind.push(kind);
-        result.flags.push(0);
-        if name.get().is_some() {
-            result.by_name.entry(name).or_insert(item);
-        }
-    }
-    (result, symbols)
+fn build_item_index(tree: &GreenTree) -> Vec<NodeIdx> {
+    tree.root()
+        .children()
+        .filter(|child| !matches!(child.kind(), SyntaxKind::UseDecl | SyntaxKind::Error))
+        .map(super::green::NodeRef::index)
+        .collect()
 }
 
 pub(crate) fn u32_of(value: usize) -> u32 {

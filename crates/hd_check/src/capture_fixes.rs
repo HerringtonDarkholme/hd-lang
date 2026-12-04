@@ -43,21 +43,16 @@ impl CaptureFixes {
             }
         }
         let mut next = [0, 0];
-        let index = &src.parse.items;
-        crate::work::scan_work(index.at.len());
-        let declarations = index
-            .at
+        crate::work::scan_work(src.parse.items.len());
+        let declarations = src
+            .parse
+            .items
             .iter()
-            .zip(&index.kind)
-            .zip(&index.name)
-            .filter(|((node, kind), _)| {
-                **kind == hd_syntax::ItemKind::Function && !src.parse.is_broken(**node)
-            })
-            .filter_map(|((&node, _), &name)| {
-                src.parse
-                    .symbols
-                    .resolve(name)
-                    .map(|name| (src.parse.tree.node(node), names.syms.intern(name)))
+            .map(|&node| src.parse.tree.node(node))
+            .filter(|decl| decl.kind() == SyntaxKind::FnDecl && !src.parse.is_broken(decl.index()))
+            .filter_map(|decl| {
+                let name = decl.name(&src.parse.tokens)?;
+                Some((decl, src.symbol(name, names.syms)))
             });
         for (decl, name) in declarations {
             crate::work::scan_work(1);

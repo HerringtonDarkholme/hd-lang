@@ -3833,7 +3833,7 @@ impl Lower<'_, '_, '_> {
         // children in order (all but `use` and error nodes), so a binary
         // search finds it in O(log items), not a walk over every item
         // before it, which made lowering a module quadratic in its items.
-        let at = &self.src.parse.items.at;
+        let at = &self.src.parse.items;
         let top = at
             .partition_point(|a| a.raw() <= x)
             .checked_sub(1)
