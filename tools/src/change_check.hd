@@ -246,7 +246,7 @@ fn check_fixes!(context: &mut Context) -> Result[void, ToolError] $ Process:
     fixes := pattern(
         r"(?mi)\b(fix(es)?|revert|leak|double free|miscompil[A-Za-z0-9_]*|wrong answer|use after free)\b|^fixed\b",
     )?
-    stripped := pattern(r"fixed point|fixed-[a-z]+")?
+    stripped := pattern(r"fixed point|fixed-[a-z]+|fix-its?\b")?
     fixture_override := pattern(r"(?m)^No-fixture-OK:")?
     global_override := pattern(r"(?mi)^No-fixture-OK:\s*(.+)$")?.is_match(context.messages)
     new_fixture := pattern(r"(?m)^A\s+(spec/conformance/(lang|std|cli)/|crates/[a-z_]+/tests/)")?
