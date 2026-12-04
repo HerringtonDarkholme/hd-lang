@@ -6,16 +6,12 @@ thread_local! {
 /// Counts method-context registrations and persistent-map union nodes.
 /// Normal compiler runs retain no counter or table.
 pub fn count_method_context_steps<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let prior = METHOD_CONTEXT_STEPS.with(|c| c.replace(Some(0)));
-    let (result, maps) = hd_types::work::count_context_map_steps(run);
-    let steps = METHOD_CONTEXT_STEPS.with(|c| c.replace(prior)).unwrap_or(0);
+    let ((result, maps), steps) = hd_base::work::count(&METHOD_CONTEXT_STEPS, || {
+        hd_types::work::count_context_map_steps(run)
+    });
     (result, steps + maps)
 }
 
 pub(crate) fn method_context_step() {
-    METHOD_CONTEXT_STEPS.with(|c| {
-        if let Some(n) = c.get() {
-            c.set(Some(n + 1));
-        }
-    });
+    hd_base::work::tally(&METHOD_CONTEXT_STEPS, 1);
 }
