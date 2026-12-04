@@ -6535,3 +6535,32 @@ fn manifest_key_lines_grow_linearly_in_keys() {
         "line steps at 2000 and 20000 keys: {small} and {large}"
     );
 }
+
+/// #2680: the loan-conflict check offers an access the sites whose holders
+/// are live at it, not every site of its root: `n` `&mut v` bindings, each
+/// read once, give each access a few sites however large `n` is.
+#[test]
+fn loan_conflict_check_visits_pairs_linear_in_sites() {
+    let program = |n: usize| {
+        let mut s = String::from(
+            "fn bump(x: &mut i32, y: &i32) -> void:\n    *x = *x + *y\n\n\
+             pub fn main() -> void $ Console:\n    let mut v: i32 = 0\n    let w: i32 = 1\n",
+        );
+        for i in 0..n {
+            let _ = writeln!(s, "    let r{i} = &mut v\n    bump(r{i}, &w)");
+        }
+        s.push_str("    println(v)\n");
+        s
+    };
+    let work = |n: usize| {
+        let (out, pairs) =
+            hd_check::work::count_loan_pairs(|| compile(&program(n), &Goal::Analyze));
+        assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+        pairs
+    };
+    let (small, large) = (work(500), work(2000));
+    assert!(
+        small > 0 && large <= 5 * small,
+        "(access, site) pairs at 500 and 2000 bindings: {small} and {large}"
+    );
+}

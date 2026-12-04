@@ -2450,6 +2450,56 @@ struct Inputs<'a> {
     /// The locals a crossing closure captures: a reference one holds is a
     /// frozen loan, whose element stores conflict too (`ref.frozen.write`).
     frozen: Vec<u32>,
+    /// The one `Store` of the whole of each local, indexed once on first
+    /// use ([`Inputs::sole_stores`]).
+    sole: std::cell::OnceCell<Vec<u32>>,
+    /// The call that returns a result holding each site loan, with the
+    /// path steps its result paths name, indexed once on first use
+    /// ([`Inputs::held_by`]).
+    held: std::cell::OnceCell<HashMap<u32, (u32, &'a [Proj])>>,
+}
+
+impl<'a> Inputs<'a> {
+    /// Per local, its only whole-value `Store`, or `u32::MAX` for none or
+    /// several: one pass over the body, so resolving a reference binding's
+    /// source reads a table instead of scanning every instruction.
+    fn sole_stores(&self) -> &[u32] {
+        self.sole.get_or_init(|| {
+            let b = self.b;
+            let mut out = vec![u32::MAX; b.local_ty.len()];
+            let mut seen = vec![false; b.local_ty.len()];
+            for i in 0..b.tags.len() {
+                if let Some((l, true)) = b.stored_local(i) {
+                    let l = l.raw() as usize;
+                    out[l] = if std::mem::replace(&mut seen[l], true) {
+                        u32::MAX
+                    } else {
+                        w(i)
+                    };
+                }
+            }
+            out
+        })
+    }
+
+    /// The call whose result holds site loan `i`, with the steps its result
+    /// paths name (`ref.result.path.caller`); the lowest call when
+    /// several do. One pass over the calls, then a lookup per loan.
+    fn held_by(&self, i: u32) -> Option<(u32, &'a [Proj])> {
+        let index = self.held.get_or_init(|| {
+            let mut out: HashMap<u32, (u32, &'a [Proj])> = HashMap::default();
+            for (&c, sig) in self.calls {
+                for (site, steps) in &sig.paths {
+                    let e = out.entry(*site).or_insert((c, steps));
+                    if c < e.0 {
+                        *e = (c, steps);
+                    }
+                }
+            }
+            out
+        });
+        index.get(&i).copied()
+    }
 }
 
 impl Inputs<'_> {
@@ -5026,6 +5076,8 @@ impl Ck<'_, '_> {
             lent,
             runtime,
             frozen: self.frozen_locals(),
+            sole: std::cell::OnceCell::new(),
+            held: std::cell::OnceCell::new(),
         };
         let slots = own
             .as_ref()
