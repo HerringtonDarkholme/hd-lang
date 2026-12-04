@@ -61,5 +61,12 @@ if [[ "$tools_task" == fuzz-programs ]]; then
   fi
 fi
 cd -- "$tools_root/tools"
+if [[ "$tools_task" == metrics ]]; then
+  # cost: one cached build and one artifact launch. The build process exits before
+  # native metric tasks compile, so compiler memory does not overlap their work.
+  "$tools_compiler" build tasks/metrics.hd --release --engine wasmtime
+  exec "$tools_compiler" build/release/files/metrics.cwasm --engine wasmtime \
+    --time-limit "$tools_deadline" -- "$@"
+fi
 exec "$tools_compiler" run "$tools_task" "${tools_run_flags[@]}" \
   --time-limit "$tools_deadline" -- "$@"

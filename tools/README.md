@@ -341,3 +341,9 @@ The `dead-code` metric uses the native artifact builder, sharing one release-fla
 probe per compiler command and cleaning its build directories at controller exit.
 It checks encoded import/export names without validating instruction bodies.
 Artifact ties use deterministic byte order, as approved on #2514.
+
+The `mistakes`, `diag-location` and `fixit-safety` metrics share one native
+`metrics-mistakes` task and one cached set of corpus results. It preserves the
+four-case pool, two checks per case and optional fix recheck. The metrics launcher
+builds then executes its native artifact, letting the compiler process exit before
+a metric task compiles. No Node adapter executes this corpus.

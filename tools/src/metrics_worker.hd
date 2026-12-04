@@ -33,19 +33,18 @@ impl Worker:
         script: Path,
         node: string = "node",
     ) -> Result[void, ToolError] $ Process:
+        self.start_command!(Command::new(node).arg(string(script)).current_dir(root).input(.Piped))
+
+    pub fn start_command!(&mut self, command: *mut Command) -> Result[void, ToolError] $ Process:
         if self.state.closed || !self.state.children.is_empty():
             return .Err(.Host("metric worker is already started or closed"))
-        let mut child = Command::new(node)
-            .arg(string(script))
-            .current_dir(root)
-            .input(.Piped)
-            .stdout(.Piped)
+        let mut child = command.stdout(.Piped)
             .stderr(.Inherit)
             .spawn!()
             .map_err(fn(error): ToolError.Host("$error"))?
-        input := child.take_stdin().ok_or(ToolError.Host("metric worker has no input pipe"))?
+        input := child.take_stdin()
         output := child.take_stdout().ok_or(ToolError.Host("metric worker has no output pipe"))?
-        self.state.input = .Some(input)
+        self.state.input = input
         self.state.reader = .Some(BufReader::new(output))
         self.state.children.push(child)
         .Ok(())
@@ -56,6 +55,9 @@ impl Worker:
         input := self.state.input.ok_or(ToolError.Host("metric worker is not running"))?
         input.write!((encode(value) + "\n").to_utf8()).map_err(fn(error): ToolError.Host("$error"))?
         input.flush!().map_err(fn(error): ToolError.Host("$error"))?
+        self.receive!()
+
+    pub fn receive!(&mut self) -> Result[Json, ToolError]:
         reader := self.state.reader.as_mut().ok_or(ToolError.Host("metric worker has no reader"))?
         line := reader.read_line!()
             .map_err(fn(error): ToolError.Host("$error"))?
@@ -71,7 +73,11 @@ impl Worker:
         reply := self.request!(stop_request)?
         if (error := reply.get("error").and_then(fn(value): value.as_text())).is_some():
             return .Err(.Host(error.expect("worker error")))
-        self.state.input.expect("input").close()
+        self.finish!()
+
+    pub fn finish!(&mut self) -> Result[void, ToolError]:
+        if (input := self.state.input).is_some():
+            input.expect("input").close()
         self.state.closed = true
         match self.state.children.pop():
             .Some(child) => wait_child!(child)

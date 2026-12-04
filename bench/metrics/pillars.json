@@ -13,7 +13,8 @@
   },
   "mistakes": {
     "pillar": 1,
-    "summary": "single-mistake corpus: one diagnostic each, fix-it resolution, diagnostic size"
+    "summary": "single-mistake corpus: one diagnostic each, fix-it resolution, diagnostic size",
+    "task": "metrics-mistakes"
   },
   "answer-size": {
     "pillar": 1,
@@ -43,11 +44,13 @@
   },
   "diag-location": {
     "pillar": 1,
-    "summary": "mistake corpus: share of diagnostics on the mistake's line"
+    "summary": "mistake corpus: share of diagnostics on the mistake's line",
+    "task": "metrics-mistakes"
   },
   "fixit-safety": {
     "pillar": 1,
-    "summary": "mistake corpus: applied fix-its add no new error"
+    "summary": "mistake corpus: applied fix-its add no new error",
+    "task": "metrics-mistakes"
   },
   "fmt": {
     "pillar": 1,

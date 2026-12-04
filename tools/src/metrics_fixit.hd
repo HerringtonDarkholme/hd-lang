@@ -1,0 +1,181 @@
+use pkg.doc_files.ToolError
+use std.encoding.json.Json
+
+pub struct Edit:
+    pub file: string
+    pub start: f64
+    pub end: f64
+    pub text: string
+
+fn offset(value: Json?) -> f64?:
+    number := value.and_then(fn(item): item.as_f64())?
+    if (
+        number.is_finite()
+        && number >= 0.0
+        && number <= 9007199254740991.0
+        && number == number.floor()
+    ):
+        .Some(number)
+    else:
+        .None
+
+pub fn has_fix_field(diagnostic: Json) -> bool:
+    match diagnostic:
+        .Object(fields) => fields.contains_key("fixes")
+        _ => false
+
+pub fn fix_of(diagnostic: Json) -> List[Edit]?:
+    let .Some(.Array(fixes)) = diagnostic.get("fixes") else:
+        return .None
+    first := fixes.get(0)?
+    _ := first.get("message").and_then(fn(value): value.as_text())?
+    let .Some(.Array(raw)) = first.get("edits") else:
+        return .None
+    let mut edits: List[Edit] = []
+    let file: string? = .None
+    expected := diagnostic.get("file").and_then(fn(value): value.as_text())
+    for value in raw:
+        path := value.get("file").and_then(fn(item): item.as_text())?
+        if (
+            path.is_empty()
+            || file.map(fn(previous): previous != path).unwrap_or(false)
+            || expected.map(fn(previous): previous != path).unwrap_or(false)
+        ):
+            return .None
+        file = .Some(path)
+        start := offset(value.get("start"))?
+        end := offset(value.get("end"))?
+        if end < start:
+            return .None
+        text := value.get("text").and_then(fn(item): item.as_text())?
+        edits.push(Edit { file: path, start, end, text })
+    .Some(edits)
+
+fn boundary(text: string, at: usize) -> bool:
+    at == text.len() || (text[at] & 0xc0) != 0x80
+
+# cost: O(e log e + source bytes + replacement bytes), no repeatedly copied document.
+# Follows vscode-languageserver TextDocument.applyEdits' sorted spans and one join.
+# Descending ranges retain the old helper's ordering for equal-offset insertions.
+pub fn apply_edits(text: string, edits: List[Edit]) -> Result[string, ToolError]:
+    let mut order: List[(usize, usize, usize)] = []
+    let file: string? = .None
+    for index in 0..edits.len():
+        edit := edits[index]
+        if file.map(fn(previous): previous != edit.file).unwrap_or(false):
+            return .Err(.Host("edits span multiple files"))
+        file = .Some(edit.file)
+    for index in 0..edits.len():
+        edit := edits[index]
+        if (
+            !edit.start.is_finite()
+            || !edit.end.is_finite()
+            || edit.start < 0.0
+            || edit.end < edit.start
+            || edit.end > f64(text.len())
+            || edit.start != edit.start.floor()
+            || edit.end != edit.end.floor()
+        ):
+            return .Err(.Host("invalid UTF-8 byte edit range"))
+        if !boundary(text, usize(edit.start)) || !boundary(text, usize(edit.end)):
+            return .Err(.Host("invalid UTF-8 byte edit range"))
+        order.push((text.len() - usize(edit.start), text.len() - usize(edit.end), index))
+    order.sort()
+    let mut spans: List[string] = []
+    let limit = text.len()
+    for (_, _, index) in order:
+        edit := edits[index]
+        start := usize(edit.start)
+        end := usize(edit.end)
+        if end > limit:
+            return .Err(.Host("overlapping edits"))
+        spans.push(text.slice(end, limit))
+        spans.push(edit.text)
+        limit = start
+    spans.push(text.slice(0, limit))
+    spans.reverse()
+    .Ok(spans.join(""))
+
+tests:
+    use std.encoding.json.parse
+
+    it("fix-it reads the first alternative and rejects foreign or malformed edits"):
+        value := parse(
+            "{\"file\":\"x\",\"fixes\":[{\"message\":\"fix\",\"edits\":[{\"file\":\"x\",\"start\":0,\"end\":1,\"text\":\"雪\"}]}]}",
+        )
+            .expect("JSON")
+        assert(has_fix_field(value))
+        edits := fix_of(value).expect("fix")
+        assert_equal(apply_edits("a", edits).expect("apply"), "雪")
+        for text in [
+            "{}",
+            "{\"fixes\":null}",
+            "{\"fixes\":[{\"message\":\"fix\",\"edits\":[{\"file\":\"x\",\"start\":0.5,\"end\":1,\"text\":\"x\"}]}]}",
+            "{\"file\":\"y\",\"fixes\":[{\"message\":\"fix\",\"edits\":[{\"file\":\"x\",\"start\":0,\"end\":1,\"text\":\"x\"}]}]}",
+        ]:
+            assert(fix_of(parse(text).expect("JSON")).is_none())
+
+    it("fix-it applies original-byte spans and stable equal-offset insertions"):
+        a := Edit { file: "x", start: 0.0, end: 0.0, text: "A" }
+        b := Edit { ...a, text: "B" }
+        assert_equal(apply_edits("雪😀", [a, b]).expect("insert"), "BA雪😀")
+        replace := Edit { ...a, start: 3.0, end: 7.0, text: "z" }
+        assert_equal(apply_edits("雪😀!", [replace, a]).expect("edits"), "A雪z!")
+        assert_equal(
+            apply_edits("雪", [Edit { ...a, start: 1.0, end: 2.0 }])
+                .err()
+                .expect("range")
+                .to_string(),
+            "invalid UTF-8 byte edit range",
+        )
+        assert_equal(
+            apply_edits("abc", [Edit { ...a, end: 2.0 }, Edit { ...a, start: 1.0, end: 3.0 }])
+                .err()
+                .expect("overlap")
+                .to_string(),
+            "overlapping edits",
+        )
+
+    it("fix-it schema preserves guesses, legacy rejection, invalid ranges and multiple files"):
+        read := fn(text: string): parse(text).expect("JSON")
+        edit := """{"file":"x","start":0,"end":1,"text":""}"""
+        ranked := read(
+            """{"fixes":[{"message":"first","guess":true,"edits":[$edit]},{"message":"next","edits":[]}]}""",
+        )
+        assert_equal(fix_of(ranked).expect("first").len(), 1)
+        assert(!has_fix_field(read("""{"fix":null}""")))
+        assert(has_fix_field(read("""{"fixes":[]}""")))
+        for value in [
+            """{"fixes":[null,{"message":"next","edits":[]}]}""",
+            """{"fixes":[]}""",
+            """{"fix":{"message":"legacy","edits":[]}}""",
+            """{"fixes":[{"message":"multi","edits":[$edit,{"file":"y","start":0,"end":0,"text":""}]}]}""",
+        ]:
+            assert(fix_of(read(value)).is_none())
+        for malformed in [
+            """{"file":"x","start":-1,"end":1,"text":""}""",
+            """{"file":"x","start":0,"end":0.5,"text":""}""",
+            """{"file":"x","start":2,"end":1,"text":""}""",
+            """{"file":"x","start":0,"end":1,"text":null}""",
+        ]:
+            assert(fix_of(read("""{"fixes":[{"message":"bad","edits":[$malformed]}]}""")).is_none())
+        a := Edit { file: "x", start: 0.0, end: 1.0, text: "" }
+        assert_equal(
+            apply_edits("x", [a, Edit { ...a, file: "y" }]).err().expect("files").to_string(),
+            "edits span multiple files",
+        )
+        assert_equal(
+            apply_edits("x", [Edit { ...a, end: 2.0 }]).err().expect("range").to_string(),
+            "invalid UTF-8 byte edit range",
+        )
+        assert_equal(
+            apply_edits(
+                "αβ\nlet café = 1\n",
+                [
+                    Edit { ...a, start: 9.0, end: 14.0, text: "coffee" },
+                    Edit { ...a, end: 0.0, text: "# note\n" },
+                ],
+            )
+                .expect("UTF-8"),
+            "# note\nαβ\nlet coffee = 1\n",
+        )

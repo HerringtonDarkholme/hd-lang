@@ -1,0 +1,157 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_model.Target
+use pkg.metrics_process.HdCommand
+use pkg.metrics_worker.Worker
+use std.encoding.{Serialize, Deserialize}
+use std.encoding.json.from_json
+use std.path.Path
+use std.host.{Sys, current_exe}
+use std.process.{Process, Command}
+use std.time.Clock
+use std.sync.AsyncMutex
+
+@derive(Serialize, Deserialize)
+pub struct Reply:
+    pub result: List[Target] = []
+    pub error: string? = .None
+
+struct State:
+    root: Path
+    cache: Path
+    keep: bool
+    groups: Map[string, *mut AsyncMutex[Result[List[Target], ToolError]?]] = {}
+
+pub struct Tasks:
+    state: *mut State
+
+fn execute!(
+    root: Path,
+    cache: Path,
+    keep: bool,
+    task: string,
+    hd: HdCommand,
+) -> Result[List[Target], ToolError] $ Process + Clock + Sys + Console:
+    binary := current_exe().map_err(fn(error): ToolError.Host("$error"))?
+    # cost: one HD child per selected group, with the existing graceful worker guard.
+    using! worker = &mut Worker::new()
+    worker.start_command!(
+        Command::new(string(binary))
+            .input(.Null)
+            .args(
+                [
+                    "run",
+                    task,
+                    "--release",
+                    "--engine",
+                    "wasmtime",
+                    "--time-limit",
+                    "90min",
+                    "--",
+                    string(root),
+                    string(cache),
+                    "$keep",
+                    hd.display,
+                    hd.argv...,
+                ],
+            )
+            .current_dir(root.join("tools")),
+    )?
+    received := worker.receive!()?
+    worker.finish!()?
+    reply := from_json::[Reply](received)
+        .map_err(fn(error): ToolError.Host("$task returned invalid JSON: $error"))?
+    if (error := reply.error).is_some():
+        return .Err(.Host(error.expect("task error")))
+    .Ok(reply.result)
+
+impl Tasks:
+    pub fn new(root: Path, cache: Path, keep: bool) -> Tasks:
+        Tasks { state: box(State { root, cache, keep }) }
+
+    pub fn results!(
+        &self,
+        task: string,
+        hd: &HdCommand,
+    ) -> Result[List[Target], ToolError] $ Process + Clock + Sys + Console:
+        key := task + "\0" + hd.display
+        cell := match self.state.groups.get(key):
+            .Some(value) => value
+            .None =>
+                created := box(AsyncMutex::[Result[List[Target], ToolError]?]::new(.None))
+                self.state.groups[key] = created
+                created
+        root := self.state.root
+        cache := self.state.cache
+        keep := self.state.keep
+        owned := *hd
+        cell.lock!(fn!(saved: &mut (Result[List[Target], ToolError]?)) -> Result[
+            List[Target],
+            ToolError,
+        ] $ Process + Clock + Sys + Console:
+            if (previous := *saved).is_some():
+                return previous.expect("cached group")
+            result := execute!(root, cache, keep, task, owned)
+            *saved = .Some(result)
+            result
+        )
+
+tests:
+    use std.process.{ScriptedProcess, ScriptedChild}
+    use std.host.ScriptedSys
+    use std.console.MemoryConsole
+    use std.time.{ManualClock, Timestamp}
+    use std.task.join
+
+    it("native task shares all result groups with one child and preserves the runner command"):
+        process := ScriptedProcess::new()
+        process.reply_spawn(
+            "/sdk/hd",
+            ScriptedChild {
+                stdout: "{\"result\":[{\"metric\":\"mistakes\",\"name\":\"target\",\"value\":\"1\",\"target\":\"1\",\"status\":\"pass\"}],\"error\":null}\n",
+            },
+        )
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        $.with(
+            Process=process,
+            Clock=clock,
+            Sys=ScriptedSys::new({ "current_exe": "/sdk/hd" }),
+            Console=MemoryConsole::new(),
+        ):
+            tasks := Tasks::new(Path("/repo"), Path("/cache"), true)
+            hd := HdCommand {
+                argv: ["compiler", "arg with spaces"],
+                display: "compiler 'arg with spaces'",
+            }
+            let (left, right) = join!(
+                tasks.results("metrics-mistakes", &hd),
+                tasks.results("metrics-mistakes", &hd),
+            )
+            assert_equal(left.expect("left").len(), 1)
+            assert_equal(right.expect("right").len(), 1)
+            assert_equal(
+                tasks.results!("metrics-mistakes", &hd).expect("cached")[0].metric,
+                "mistakes",
+            )
+        spawned := process.spawned()
+        assert_equal(spawned.len(), 1)
+        assert_equal(spawned[0].command.input, .Some(.Null))
+        assert_equal(spawned[0].command.current_dir, .Some(Path("/repo/tools")))
+        assert_equal(
+            spawned[0].command.args,
+            [
+                "run",
+                "metrics-mistakes",
+                "--release",
+                "--engine",
+                "wasmtime",
+                "--time-limit",
+                "90min",
+                "--",
+                "/repo",
+                "/cache",
+                "true",
+                "compiler 'arg with spaces'",
+                "compiler",
+                "arg with spaces",
+            ],
+        )

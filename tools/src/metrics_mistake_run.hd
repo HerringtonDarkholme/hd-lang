@@ -1,0 +1,245 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_corpus.{Mistake, Parser}
+use pkg.metrics_fixit.{fix_of, has_fix_field, apply_edits}
+use pkg.metrics_capture.run as capture
+use pkg.metrics_process.{HdCommand, invoke_timed}
+use pkg.metrics_template.Engine
+use std.encoding.json.{Json, parse}
+use std.fs.{FsRead, FsWrite, temp_dir, list_dir, read_text, write_text}
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+use std.sync.AsyncMutex
+use std.task.map_join
+use std.console.eprintln
+
+pub struct Outcome:
+    pub mistake: Mistake
+    pub diagnostics: List[Json] = []
+    pub diagnostic_json_bytes: List[usize] = []
+    pub text: string = ""
+    pub reported: Json? = .None
+    pub fix_field_seen: bool = false
+    pub fix_applied: bool = false
+    pub after_fix: List[Json]? = .None
+    pub problem: string? = .None
+
+pub fn diagnostic_rows(
+    engine: &Engine,
+    text: string,
+) -> Result[(List[Json], List[usize]), ToolError]:
+    let mut rows: List[Json] = []
+    let mut sizes: List[usize] = []
+    for line in text.split("\n"):
+        trimmed := engine.trim(line)
+        if !trimmed.starts_with("{"):
+            continue
+        let .Ok(value) = parse(trimmed) else:
+            continue
+        if value.get("kind").and_then(fn(item): item.as_text()) == .Some("diagnostic"):
+            rows.push(value)
+            sizes.push(line.len())
+    .Ok((rows, sizes))
+
+fn check_json!(
+    hd: &HdCommand,
+    directory: Path,
+    file: string,
+    tool: string,
+    cache: Path,
+    engine: &Engine,
+) -> Result[(List[Json], List[usize]), ToolError] $ Process + Clock:
+    result := match invoke_timed!(
+        hd,
+        [tool, "--tests", "--format", "json", file],
+        directory,
+        [("HD_CACHE", .Some(string(cache)))],
+        seconds=30,
+    ):
+        .Ok(output) => output
+        .Err(.Deadline(_)) => return .Err(.Host("hd $tool timed out after 30 s"))
+        .Err(.Start(error)) => return .Err(.Host("$error"))
+    diagnostic_rows(engine, result.stdout + result.stderr)
+
+fn check_case!(
+    hd: &HdCommand,
+    directory: Path,
+    mistake: Mistake,
+    cache: Path,
+    engine: &Engine,
+) -> Result[Outcome, ToolError] $ Process + Clock + FsWrite:
+    file := "${mistake.name}.hd"
+    let (diagnostics, diagnostic_json_bytes) = check_json!(
+        hd,
+        directory,
+        file,
+        mistake.tool,
+        cache,
+        engine,
+    )?
+    text_run := capture!(
+        hd,
+        [mistake.tool, "--tests", file],
+        directory,
+        [("HD_CACHE", .Some(string(cache)))],
+        30,
+    )?
+    reported := diagnostics.find(fn(item):
+        item.get("code").and_then(fn(code): code.as_text()) == .Some(mistake.code)
+    )
+        .or(diagnostics.get(0))
+    fix_field_seen := diagnostics.any(fn(item): has_fix_field(*item))
+    edits := reported.and_then(fix_of)
+    let mut result = Outcome {
+        mistake,
+        diagnostics,
+        diagnostic_json_bytes,
+        text: text_run.stdout + text_run.stderr,
+        reported,
+        fix_field_seen,
+    }
+    if (offered := edits).is_some():
+        changes := offered.expect("offered edits")
+        if !changes.is_empty():
+            updated := apply_edits(mistake.text, changes)?
+            write_text!(directory.join(file), updated).map_err(fn(error): ToolError.Host("$error"))?
+            result.after_fix = .Some(
+                check_json!(hd, directory, file, mistake.tool, cache, engine)?._0,
+            )
+            result.fix_applied = true
+    .Ok(result)
+
+fn run_one!(
+    hd: &HdCommand,
+    mistake: Mistake,
+    cache: Path,
+    keep: bool,
+    engine: &Engine,
+) -> Result[Outcome, ToolError] $ FsWrite + Process + Clock:
+    using! directory = temp_dir!("hd-metrics-mistake-")
+        .map_err(fn(error): ToolError.Host("$error"))?
+    if keep:
+        _ := directory.keep()
+    write_text!(directory.path.join("${mistake.name}.hd"), mistake.text)
+        .map_err(fn(error): ToolError.Host("$error"))?
+    .Ok(
+        check_case!(hd, directory.path, mistake, cache, engine)
+            .unwrap_or_else(fn(error): Outcome { mistake, problem: .Some("$error") })
+    )
+
+fn run_all!(
+    root: Path,
+    hd: HdCommand,
+    cache: Path,
+    keep: bool,
+) -> Result[List[Outcome], ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+    directory := root.join("bench/metrics/fixtures/mistakes")
+    let mut names = [for entry in list_dir!(directory).map_err(fn(error): ToolError.Host("$error"))?
+    if entry.name.ends_with(".hd") => entry.name]
+    names.sort()
+    parser := Parser::new()?
+    # Compile immutable whitespace patterns once for the corpus, not once per check.
+    engine := Engine::new()?
+    let mut corpus: List[Mistake] = []
+    for name in names:
+        file := directory.join(name)
+        text := read_text!(file).map_err(fn(error): ToolError.Host("$error"))?
+        corpus.push(parser.parse(name.slice(0, name.len() - 3), string(file), text)?)
+    eprintln("  mistake corpus: checking ${corpus.len()} programs")
+    # cost: each corpus case runs twice, plus once if it offers a fix; width is the old pool of four.
+    found := map_join!(
+        corpus,
+        4,
+        fn!(mistake: Mistake) -> Result[Outcome, ToolError] $ FsWrite + Process + Clock:
+            run_one!(&hd, mistake, cache, keep, &engine)
+    )
+    let mut outcomes: List[Outcome] = []
+    for item in found:
+        outcomes.push(item?)
+    .Ok(outcomes)
+
+struct State:
+    root: Path
+    cache: Path
+    keep: bool
+    commands: Map[string, *mut AsyncMutex[Result[List[Outcome], ToolError]?]] = {}
+
+pub struct Corpus:
+    state: *mut State
+
+impl Corpus:
+    pub fn new(root: Path, cache: Path, keep: bool) -> Corpus:
+        Corpus { state: box(State { root, cache, keep }) }
+
+    pub fn outcomes!(
+        &self,
+        hd: &HdCommand,
+    ) -> Result[List[Outcome], ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+        cell := match self.state.commands.get(hd.display):
+            .Some(saved) => saved
+            .None =>
+                created := box(AsyncMutex::[Result[List[Outcome], ToolError]?]::new(.None))
+                self.state.commands[hd.display] = created
+                created
+        root := self.state.root
+        cache := self.state.cache
+        keep := self.state.keep
+        owned := *hd
+        cell.lock!(fn!(saved: &mut (Result[List[Outcome], ToolError]?)) -> Result[
+            List[Outcome],
+            ToolError,
+        ] $ FsRead + FsWrite + Process + Clock + Console:
+            if (previous := *saved).is_some():
+                return previous.expect("cached outcomes")
+            result := run_all!(root, owned, cache, keep)
+            *saved = .Some(result)
+            result
+        )
+
+tests:
+    it("diagnostic rows preserve raw UTF-8 wire size and ignore summaries"):
+        text := "noise\n{\"kind\":\"diagnostic\",\"message\":\"雪😀\"}  \r\n{\"kind\":\"summary\"}\n"
+        let (rows, sizes) = diagnostic_rows(&Engine::new().expect("engine"), text).expect("rows")
+        assert_equal(rows.len(), 1)
+        assert_equal(sizes, [44])
+
+    use std.fs.{MemoryFs, create_dir_all, stat}
+    use std.process.{ScriptedProcess, ScriptedChild, ProcessOutput}
+    use std.time.{ManualClock, Timestamp}
+    use std.console.MemoryConsole
+    use std.task.join
+
+    it("mistake corpus shares completed outcomes and cleans every case directory"):
+        process := ScriptedProcess::new()
+        process.reply(
+            "compiler",
+            .Ok(
+                ProcessOutput {
+                    status: 101,
+                    stdout: "{\"kind\":\"diagnostic\",\"code\":\"wrong\",\"line\":4}\n",
+                },
+            ),
+        )
+        process.reply_spawn("compiler", ScriptedChild { stdout: "a diagnostic\n" })
+        fs := MemoryFs::new()
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        console := MemoryConsole::new()
+        $.with(Process=process, FsRead=fs, FsWrite=fs, Clock=clock, Console=console):
+            assert(create_dir_all!(Path("/repo/bench/metrics/fixtures/mistakes")).is_ok())
+            assert(
+                write_text!(
+                    Path("/repo/bench/metrics/fixtures/mistakes/sample.hd"),
+                    "# mistake: bad\n# log: trial\n# expect: wrong\nx # diagnostic: wrong\n",
+                )
+                    .is_ok(),
+            )
+            corpus := Corpus::new(Path("/repo"), Path("/cache"), false)
+            hd := HdCommand { argv: ["compiler"], display: "compiler" }
+            let (left, right) = join!(corpus.outcomes(&hd), corpus.outcomes(&hd))
+            assert_equal(left.expect("left").len(), 1)
+            assert_equal(right.expect("right").len(), 1)
+            assert_equal(corpus.outcomes!(&hd).expect("cached")[0].text, "a diagnostic\n")
+            for received in process.spawned():
+                assert(stat!(received.command.current_dir.expect("cwd")).expect("stat").is_none())
+        assert_equal(process.spawned().len(), 1)
+        assert_equal(process.received().len(), 1)
