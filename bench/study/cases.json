@@ -1,0 +1,262 @@
+{
+  "cases": [
+    {
+      "name": "spectral_norm",
+      "hd": "bench/study/spectral_norm.hd",
+      "js": "bench/study/spectral_norm.js",
+      "go": "bench/study/go/spectral_norm.go",
+      "py": "bench/study/py/spectral_norm.py"
+    },
+    {
+      "name": "fannkuch_redux",
+      "hd": "bench/study/fannkuch_redux.hd",
+      "js": "bench/study/fannkuch_redux.js",
+      "go": "bench/study/go/fannkuch_redux.go",
+      "py": "bench/study/py/fannkuch_redux.py"
+    },
+    {
+      "name": "mandelbrot",
+      "hd": "bench/study/mandelbrot.hd",
+      "js": "bench/study/mandelbrot.js",
+      "go": "bench/study/go/mandelbrot.go",
+      "py": "bench/study/py/mandelbrot.py"
+    },
+    {
+      "name": "nbody",
+      "hd": "bench/study/nbody.hd",
+      "js": "bench/study/nbody.js",
+      "go": "bench/study/go/nbody.go",
+      "py": "bench/study/py/nbody.py"
+    },
+    {
+      "name": "sieve",
+      "hd": "bench/study/sieve.hd",
+      "js": "bench/study/sieve.js",
+      "go": "bench/study/go/sieve.go",
+      "py": "bench/study/py/sieve.py"
+    },
+    {
+      "name": "binary_trees",
+      "hd": "bench/study/binary_trees.hd",
+      "js": "bench/study/binary_trees.js",
+      "go": "bench/study/go/binary_trees.go",
+      "py": "bench/study/py/binary_trees.py"
+    },
+    {
+      "name": "points",
+      "hd": "bench/study/points.hd",
+      "js": "bench/study/points.js",
+      "go": "bench/study/go/points.go",
+      "py": "bench/study/py/points.py"
+    },
+    {
+      "name": "closures",
+      "hd": "bench/study/closures.hd",
+      "js": "bench/study/closures.js",
+      "go": "bench/study/go/closures.go",
+      "py": "bench/study/py/closures.py"
+    },
+    {
+      "name": "map_count",
+      "hd": "bench/study/map_count.hd",
+      "js": "bench/study/map_count.js",
+      "go": "bench/study/go/map_count.go",
+      "py": "bench/study/py/map_count.py"
+    },
+    {
+      "name": "string_build",
+      "hd": "bench/study/string_build.hd",
+      "js": "bench/study/string_build.js",
+      "go": "bench/study/go/string_build.go",
+      "py": "bench/study/py/string_build.py"
+    },
+    {
+      "name": "json",
+      "hd": "bench/study/json.hd",
+      "js": "bench/study/json.js",
+      "go": "bench/study/go/json.go",
+      "py": "bench/study/py/json.py"
+    },
+    {
+      "name": "structure_walk",
+      "hd": "bench/study/structure_walk.hd",
+      "js": "bench/study/structure_walk.js",
+      "go": "bench/study/go/structure_walk.go",
+      "py": "bench/study/py/structure_walk.py"
+    },
+    {
+      "name": "dyn_iter",
+      "hd": "bench/study/dyn_iter.hd",
+      "go": "bench/study/go/dyn_iter.go",
+      "py": "bench/study/py/dyn_iter.py"
+    },
+    {
+      "name": "progs/closures",
+      "hd": "bench/runtime/progs/closures.hd",
+      "js": "bench/runtime/progs/closures.js"
+    },
+    {
+      "name": "progs/int-loop",
+      "hd": "bench/runtime/progs/int-loop.hd",
+      "js": "bench/runtime/progs/int-loop.js"
+    },
+    {
+      "name": "progs/list-sort",
+      "hd": "bench/runtime/progs/list-sort.hd",
+      "js": "bench/runtime/progs/list-sort.js"
+    },
+    {
+      "name": "progs/map-count",
+      "hd": "bench/runtime/progs/map-count.hd",
+      "js": "bench/runtime/progs/map-count.js"
+    },
+    {
+      "name": "progs/nested-display",
+      "hd": "bench/runtime/progs/nested-display.hd",
+      "js": "bench/runtime/progs/nested-display.js"
+    },
+    {
+      "name": "progs/string-build",
+      "hd": "bench/runtime/progs/string-build.hd",
+      "js": "bench/runtime/progs/string-build.js"
+    },
+    {
+      "name": "progs/string-builder",
+      "hd": "bench/runtime/progs/string-builder.hd",
+      "js": "bench/runtime/progs/string-builder.js"
+    },
+    {
+      "name": "progs/trait-dispatch",
+      "hd": "bench/runtime/progs/trait-dispatch.hd",
+      "js": "bench/runtime/progs/trait-dispatch.js"
+    },
+    {
+      "name": "micro/fib",
+      "hd": "bench/micro/fib.hd"
+    },
+    {
+      "name": "micro/sum",
+      "hd": "bench/micro/sum.hd"
+    },
+    {
+      "name": "micro/string_build",
+      "hd": "bench/micro/string_build.hd"
+    },
+    {
+      "name": "micro/map",
+      "hd": "bench/micro/map.hd"
+    },
+    {
+      "name": "micro/sort",
+      "hd": "bench/micro/sort.hd"
+    },
+    {
+      "name": "empty",
+      "src": "pub fn main() -> void:\n    if 1 + 1 != 2: panic(\"wrong\")\n",
+      "emptyExpected": true
+    },
+    {
+      "name": "tokenizer",
+      "hd": "bench/tokenizer/main.hd",
+      "expected": "bench/tokenizer/expected.out"
+    },
+    {
+      "name": "math",
+      "hd": "bench/math/main.hd",
+      "expected": "bench/math/expected.out"
+    }
+  ],
+  "expected": {
+    "spectral_norm": "1274224152\n",
+    "fannkuch_redux": "73196 38\n",
+    "mandelbrot": "778803\n",
+    "nbody": "-169075163 -169008104\n",
+    "sieve": "2204262\n",
+    "binary_trees": "stretch 18 524287\n131072 4 4063232\n32768 6 4161536\n8192 8 4186112\n2048 10 4192256\n512 12 4193792\n128 14 4194176\n32 16 4194272\nlong 17 262143\n",
+    "points": "3631250395357\n",
+    "closures": "745614\n",
+    "map_count": "50021 124948550\n",
+    "string_build": "89888890\n",
+    "json": "13302414 85311667\n",
+    "structure_walk": "787500\n",
+    "dyn_iter": "dyn 66666653333334\nin-place 66666653333334\nloop 66666653333334\nrange 66666653333334\ndyn-short 653400000\nin-place-short 653400000\n"
+  },
+  "small": {
+    "spectral_norm": [
+      [
+        "N := 2800",
+        "N := 250"
+      ]
+    ],
+    "fannkuch_redux": [
+      [
+        "N := 10",
+        "N := 8"
+      ]
+    ],
+    "mandelbrot": [
+      [
+        "SIZE := 1400",
+        "SIZE := 160"
+      ]
+    ],
+    "nbody": [
+      [
+        "STEPS := 7_000_000",
+        "STEPS := 50_000"
+      ]
+    ],
+    "sieve": [
+      [
+        "N := 36_000_000",
+        "N := 300_000"
+      ]
+    ],
+    "binary_trees": [
+      [
+        "MAX := +17",
+        "MAX := +10"
+      ]
+    ],
+    "points": [
+      [
+        "N := 7_500_000",
+        "N := 10_000"
+      ]
+    ],
+    "closures": [
+      [
+        "N := +650_000",
+        "N := +10_000"
+      ]
+    ],
+    "map_count": [
+      [
+        "N := 2_500_000",
+        "N := 20_000"
+      ]
+    ],
+    "string_build": [
+      [
+        "N := 7_000_000",
+        "N := 30_000"
+      ]
+    ],
+    "json": [
+      [
+        "N := 170_000",
+        "N := 4_000"
+      ]
+    ],
+    "dyn_iter": [
+      [
+        "N := 10_000_000i64",
+        "N := 100_000i64"
+      ],
+      [
+        "CALLS := 100_000",
+        "CALLS := 1_000"
+      ]
+    ]
+  }
+}

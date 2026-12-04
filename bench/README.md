@@ -46,10 +46,10 @@ The runner also times `runtime/progs`, `micro`, `tokenizer`, `math` and an empty
 
 ```sh
 cargo build --release -p hd_command --features wasmtime
-node bench/study/run.ts                      # every case, median of 5
-node bench/study/run.ts --quick              # hd on V8 only, 3 runs, about a minute
-node bench/study/run.ts --only nbody,json    # some cases
-node bench/study/run.ts --python-only        # Python only, once each
+bash scripts/hd-tools.sh bench-study                      # every case, median of 5
+bash scripts/hd-tools.sh bench-study --quick              # hd on V8 only, 3 runs, about a minute
+bash scripts/hd-tools.sh bench-study --only nbody,json    # some cases
+bash scripts/hd-tools.sh bench-study --python-only        # Python only, once each
 ```
 
 With `HD_WAT=1` set, each `hd build` also writes hd's text of the module,
@@ -100,7 +100,7 @@ unmeasured activations, then measures fresh hosts and instances of that
 same module in one process:
 
 ```sh
-node bench/study/run.ts --quick --only mandelbrot --warm-module
+bash scripts/hd-tools.sh bench-study --quick --only mandelbrot --warm-module
 node --test bench/study/run.test.ts
 ```
 
@@ -255,7 +255,7 @@ separate range-adapter comparison. Long-case checksums are
 `66666653333334`; the short-chain aggregate is `653400000`.
 
 ```sh
-node bench/study/run.ts --hd target/debug/hd --only dyn_iter --no-refs --runs 1
+bash scripts/hd-tools.sh bench-study --hd target/debug/hd --only dyn_iter --no-refs --runs 1
 go build -o target/dyn-iter-go bench/study/go/dyn_iter.go
 target/dyn-iter-go
 ```

@@ -1,0 +1,636 @@
+use pkg.doc_files.{ToolError, invocation_directory}
+use pkg.metrics_capture.{Captured, run as capture}
+use pkg.metrics_process.{HdCommand, excerpt, suffix}
+use pkg.metrics_files.manifest
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_worker.Worker
+use pkg.bench_micro.ask
+use pkg.spec_rules.{pattern, group}
+use pkg.metrics_json.number_text
+use pkg.json_decode.fixed_two
+use std.encoding.{Serialize, Deserialize, skip_none}
+use std.encoding.json.{Json, JsonObject, decode, encode, encode_pretty, to_json, from_json}
+use std.fs.{
+    FsRead,
+    FsWrite,
+    read_text,
+    write_text,
+    read_bytes,
+    stat,
+    create_dir_all,
+    remove_dir_all,
+}
+use std.host.{Env, Sys, env}
+use std.path.Path
+use std.process.Process
+use std.time.{Clock, monotonic, elapsed}
+use std.console.eprintln
+use std.cmp.Ordering
+
+@derive(Deserialize)
+struct Case:
+    name: string
+    hd: string = ""
+    src: string? = .None
+    js: string? = .None
+    go: string? = .None
+    py: string? = .None
+    expected: string? = .None
+    emptyExpected: bool = false
+
+@derive(Deserialize)
+struct Catalogue:
+    cases: List[Case]
+    expected: Map[string, string]
+    small: Map[string, List[(string, string)]]
+
+struct Options:
+    runs: usize = 5
+    engines: List[string] = ["node", "wasmtime"]
+    refs: bool = true
+    warm: bool = false
+    python_only: bool = false
+    only: List[string]? = .None
+    hd: string
+    work: Path
+    checked: string? = .None
+    backend: string? = .None
+
+@derive(Serialize, Deserialize)
+pub struct Measurement:
+    @skip_none()
+    pub runs: usize? = .None
+    @skip_none()
+    pub ms: f64? = .None
+    @skip_none()
+    pub spread: f64? = .None
+    @skip_none()
+    pub rssMb: f64? = .None
+    @skip_none()
+    pub out: string? = .None
+    @skip_none()
+    pub err: string? = .None
+    @skip_none()
+    pub warmups: usize? = .None
+    @skip_none()
+    pub outputValidation: string? = .None
+    @skip_none()
+    pub error: string? = .None
+
+struct Sample:
+    ms: f64
+    rss: f64?
+    out: string
+    err: string
+    status: i32?
+
+pub fn median(values: List[f64]) -> f64:
+    let mut sorted = values
+    sorted.sort_by(fn(a, b):
+        (if a < b: Ordering.Less else if a > b: .Greater else: .Equal)
+    )
+    sorted[sorted.len() / 2]
+
+fn options(root: Path, args: List[string]) -> Result[Options, ToolError] $ Env:
+    let mut result = Options {
+        hd: string(root.join("target/release/hd")),
+        work: root.join("target/bench-study"),
+    }
+    let quick = false
+    let explicit_runs: usize? = .None
+    let i = 0
+    while i < args.len():
+        arg := args[i]
+        match arg:
+            "--no-refs" => result.refs = false
+            "--warm-module" => result.warm = true
+            "--python-only" => result.python_only = true
+            "--quick" =>
+                quick = true
+                result.runs = 3
+                result.engines = ["node"]
+                result.refs = false
+            _ =>
+                if (
+                    ![
+                        "--runs",
+                        "--only",
+                        "--engines",
+                        "--hd",
+                        "--work",
+                        "--checked",
+                        "--backend",
+                    ].contains(&arg)
+                    || i + 1 == args.len()
+                ):
+                    return .Err(.Host("unknown flag $arg"))
+                i += 1
+                value := args[i]
+                match arg:
+                    "--runs" =>
+                        result.runs = value.parse::[usize]()
+                            .map_err(
+                                fn(_error): ToolError.Host("--runs must be a positive integer")
+                            )?
+                        if explicit_runs.is_none():
+                            explicit_runs = .Some(result.runs)
+                    "--only" => result.only = .Some(value.split(",").collect())
+                    "--engines" => result.engines = value.split(",").collect()
+                    "--work" => result.work = invocation_directory().join(value).normalize()
+                    "--checked" =>
+                        result.checked = .Some(
+                            string(invocation_directory().join(value).normalize()),
+                        )
+                    "--backend" => result.backend = .Some(value)
+                    _ => result.hd = string(invocation_directory().join(value).normalize())
+        i += 1
+    if quick && explicit_runs.is_some():
+        result.runs = explicit_runs.expect("explicit runs")
+    if result.runs == 0:
+        return .Err(.Host("--runs must be a positive integer"))
+    if (
+        result.warm
+        && (result.checked.is_some() || result.python_only || !result.engines.contains(&"node"))
+    ):
+        return .Err(.Host("--warm-module requires the Node engine and ordinary timing mode"))
+    .Ok(result)
+
+fn command!(
+    root: Path,
+    argv: List[string],
+    environment: List[(string, string?)] = [],
+) -> Result[Captured, ToolError] $ Process + Clock:
+    capture!(&HdCommand { argv, display: argv.join(" ") }, [], root, environment, seconds=300)
+
+fn required!(
+    root: Path,
+    argv: List[string],
+    environment: List[(string, string?)] = [],
+) -> Result[string, ToolError] $ Process + Clock:
+    result := command!(root, argv, environment)?
+    if result.timed_out || result.status != .Some(0):
+        return .Err(.Host(result.stderr + result.stdout))
+    .Ok(result.stdout)
+
+fn timed!(
+    root: Path,
+    argv: List[string],
+    environment: List[(string, string?)],
+) -> Result[Sample, ToolError] $ Process + Clock:
+    start := monotonic()
+    output := command!(root, ["/usr/bin/time", "-l", argv...], environment)?
+    ms := f64(elapsed(start).as_milliseconds())
+    rss := pattern("([0-9]+)\\s+maximum resident set size")?
+        .captures(output.stderr)
+        .map(fn(found): group(found, 1).parse::[f64]().unwrap_or(0.0) / 1048576.0)
+    .Ok(
+        Sample {
+            ms,
+            rss,
+            out: output.stdout,
+            err: output.stderr,
+            status: if output.timed_out: .None else: output.status
+        }
+    )
+
+fn validate(sample: &Sample, expected: string) -> string?:
+    if sample.status != .Some(0):
+        return .Some(
+            "exit ${sample.status.map(fn(code): "$code").unwrap_or("null")}: ${suffix(sample.err, 400)}"
+        )
+    if sample.out != expected:
+        return .Some("output ${encode(excerpt(sample.out, 200))}")
+    .None
+
+fn summarize(samples: List[f64]) -> Measurement:
+    let low = 1.0 / 0.0
+    let high = -1.0 / 0.0
+    for value in samples:
+        if value < low:
+            low = value
+        if value > high:
+            high = value
+    Measurement {
+        runs: .Some(samples.len()),
+        ms: .Some(median(samples)),
+        spread: .Some(high - low),
+    }
+
+fn measure!(
+    root: Path,
+    argv: List[string],
+    runs: usize,
+    expected: string?,
+    environment: List[(string, string?)] = [],
+    preflight: bool = true,
+) -> Result[Measurement, ToolError] $ Process + Clock:
+    first := timed!(root, argv, environment)?
+    wanted_output := expected.unwrap_or(first.out)
+    if (error := validate(&first, wanted_output)).is_some():
+        return .Ok(Measurement { error })
+    let mut samples: List[Sample] = if !preflight || first.ms > 20000.0: [first] else: []
+    count := if first.ms > 60000.0: 1 else: runs
+    while samples.len() < count:
+        value := timed!(root, argv, environment)?
+        if (failure := validate(&value, wanted_output)).is_some():
+            return .Ok(Measurement { error: failure })
+        samples.push(value)
+    let peak = 0.0
+    for sample in samples:
+        if sample.rss.unwrap_or(0.0) > peak:
+            peak = sample.rss.unwrap_or(0.0)
+    .Ok(
+        Measurement {
+            ...summarize(samples.map(fn(sample): sample.ms)),
+            rssMb: .Some(peak),
+            out: .Some(first.out),
+            err: .Some(first.err),
+        }
+    )
+
+fn build!(
+    root: Path,
+    hd: string,
+    work: Path,
+    name: string,
+    source: string,
+    engine: string,
+    backend: string?,
+    checked: bool = false,
+) -> Result[Path, ToolError] $ FsRead + FsWrite + Process + Clock:
+    flat := name.replace("/", "-").replace("_", "-")
+    dir := work.join("pkgs/$flat-$engine")
+    _ := remove_dir_all!(dir)
+    write_tree!(dir, { "hd.toml": manifest(flat, ["Console", "Clock"]), "src/main.hd": source })?
+    extra := backend.map(fn(value): ["--backend", value]).unwrap_or([])
+    let mut environment: List[(string, string?)] = [("HD_CACHE", .Some(string(work.join("cache"))))]
+    if checked:
+        environment.push(("HD_BENCH_CHECKED", .Some("1")))
+    _ := required!(dir, [hd, "build", "--release", "--engine", engine, extra...], environment)?
+    .Ok(dir.join("build/release/$flat.wasm"))
+
+fn source!(root: Path, item: &Case) -> Result[string, ToolError] $ FsRead:
+    match item.src:
+        .Some(value) => .Ok(value)
+        .None =>
+            read_text!(root.join(item.hd)).map_err(fn(error): ToolError.Host("$error"))
+
+fn warm!(
+    root: Path,
+    wasm: Path,
+    runs: usize,
+    expected: string,
+) -> Result[Measurement, ToolError] $ Process + Clock + Console:
+    using! worker = &mut Worker::new()
+    worker.start!(root, root.join("host/bench-engine.ts"))?
+    _ := ask!(worker, "compile", string(wasm))?
+    let mut samples: List[f64] = []
+    for i in 0..3 + runs:
+        value := ask!(worker, "warm")?
+        sample := Sample {
+            ms: value.get("ms").and_then(fn(v): from_json::[f64](v).ok()).unwrap_or(0.0),
+            rss: .None,
+            out: value.get("out").and_then(fn(v): v.as_text()).unwrap_or(""),
+            err: value.get("err").and_then(fn(v): v.as_text()).unwrap_or(""),
+            status: value.get("status").and_then(fn(v): from_json::[i32](v).ok())
+        }
+        if (error := validate(&sample, expected)).is_some():
+            return .Ok(Measurement { error })
+        if i >= 3:
+            samples.push(sample.ms)
+    worker.finish!()?
+    .Ok(
+        Measurement {
+            ...summarize(samples),
+            warmups: .Some(3),
+            outputValidation: .Some("exact stdout, every activation"),
+        },
+    )
+
+fn get(row: Json, key: string) -> Measurement?:
+    row.get(key).and_then(fn(value): from_json::[Measurement](value).ok())
+
+fn cell(value: Measurement?) -> string:
+    let .Some(m) = value else:
+        return ""
+    if m.error.is_some(): "fail" else: number_text((m.ms.unwrap_or(0.0) + 0.5).floor())
+
+fn rss(value: Measurement?) -> string:
+    value.filter(fn(m): m.error.is_none())
+        .map(fn(m): number_text((m.rssMb.unwrap_or(0.0) + 0.5).floor()))
+        .unwrap_or("")
+
+fn ratio(a: Measurement?, b: Measurement?) -> string:
+    match (a, b):
+        (.Some(x), .Some(y)) =>
+            if x.error.is_some() || y.error.is_some():
+                ""
+            else:
+                (x.ms.unwrap_or(0.0) / y.ms.unwrap_or(0.0)).to_fixed(1)
+        _ => ""
+
+fn checked!(
+    root: Path,
+    opts: &Options,
+    catalogue: &Catalogue,
+    cases: List[Case],
+) -> Result[string, ToolError] $ FsRead + FsWrite + Process + Clock:
+    work := opts.work.join("checked")
+    create_dir_all!(work).map_err(fn(error): ToolError.Host("$error"))?
+    let mut lines = [
+        "| Program | reduced input | retains | releases | allocations | heap pages |",
+        "| --- | --- | ---: | ---: | ---: | ---: |",
+    ]
+    for item in cases:
+        let text = source!(root, &item)?
+        changes := catalogue.small.get(item.name).unwrap_or([])
+        for (from, to) in changes:
+            text = text.replacen(from, to, 1)
+        wasm := build!(
+            root,
+            opts.checked.expect("checked binary"),
+            work,
+            item.name,
+            text,
+            "node",
+            .None,
+            true,
+        )?
+        output := command!(
+            root,
+            ["node", string(root.join("host/bench-checked.ts")), string(wasm)],
+        )?
+        packed := pattern("PROBE (.*)")?
+            .captures(output.stderr)
+            .and_then(fn(found): decode::[Json](group(found, 1)).ok())
+        let retained: u64? = .None
+        let released: u64? = .None
+        if (record := packed).is_some():
+            r := record.expect("probe")
+            retained = r.get("retained")
+                .and_then(fn(v): v.as_text())
+                .and_then(fn(v): v.parse::[u64]().ok())
+            released = r.get("released")
+                .and_then(fn(v): v.as_text())
+                .and_then(fn(v): v.parse::[u64]().ok())
+        input := if changes.is_empty(): "full" else: changes.map(fn(pair): pair._1).join(", ")
+        note := if output.status == .Some(0):
+            ""
+        else:
+            " (exit ${output.status.map(fn(code): "$code").unwrap_or("null")}: ${output.stderr.split("\n").next().unwrap_or("")})"
+        lines.push(
+            "| ${item.name}$note | $input | ${retained.map(fn(v): "${v & 0xffffffff}").unwrap_or("?")} | ${released.map(fn(v): "${v & 0xffffffff}").unwrap_or("?")} | ${retained.map(fn(v): "${v >> 32}").unwrap_or("?")} | ${released.map(fn(v): "${v >> 32}").unwrap_or("?")} |"
+        )
+    .Ok(lines.join("\n") + "\n")
+
+fn pretty_one(value: List[Json]) -> string:
+    lines := encode_pretty(value).split("\n")
+    let mut output: List[string] = []
+    for line in lines:
+        let spaces = 0
+        while spaces < line.len() && line[spaces] == 32:
+            spaces += 1
+        output.push(" ".repeat(spaces / 2) + line.slice(spaces, line.len()))
+    output.join("\n")
+
+pub fn run!(
+    root: Path,
+    args: List[string],
+) -> Result[(string, i32), ToolError] $ FsRead + FsWrite + Process + Clock + Env + Sys + Console:
+    started := monotonic()
+    opts := options(root, args)?
+    catalogue := decode::[Catalogue](
+        read_text!(root.join("bench/study/cases.json"))
+            .map_err(fn(error): ToolError.Host("$error"))?
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    let cases = catalogue.cases.filter(fn(item):
+        opts.only.map(fn(names): names.contains(&item.name)).unwrap_or(true)
+    )
+    create_dir_all!(opts.work.join("go")).map_err(fn(error): ToolError.Host("$error"))?
+    if opts.checked.is_some():
+        return .Ok((checked!(root, &opts, &catalogue, cases)?, 0))
+    if opts.python_only:
+        cases = cases.filter(fn(item): item.py.is_some())
+    let python = false
+    if (opts.refs || opts.python_only) && cases.any(fn(item): item.py.is_some()):
+        python = command!(root, ["python3", "--version"])
+            .ok()
+            .map(fn(out): out.status == .Some(0))
+            .unwrap_or(false)
+        if !python:
+            eprintln("Note: python3 unavailable; skipping Python references.")
+    let mut rows: List[Json] = []
+    let failed = false
+    for item in cases:
+        let mut row = JsonObject::new()
+        row.set("name", to_json(item.name))
+        let expected = catalogue.expected.get(item.name)
+        if expected.is_none():
+            if item.js.is_some() && !opts.python_only:
+                expected = .Some(
+                    required!(root, ["node", string(root.join(item.js.expect("JS")))])?,
+                )
+            else if item.expected.is_some():
+                expected = .Some(
+                    read_text!(root.join(item.expected.expect("expected file")))
+                        .map_err(fn(error): ToolError.Host("$error"))?
+                )
+            else if item.emptyExpected:
+                expected = .Some("")
+        if opts.refs && !opts.python_only:
+            if (js := item.js).is_some():
+                row.set(
+                    "js",
+                    to_json(
+                        measure!(
+                            root,
+                            ["node", string(root.join(js.expect("JS")))],
+                            opts.runs,
+                            expected,
+                        )?,
+                    ),
+                )
+            if (go := item.go).is_some():
+                bin := opts.work.join("go/${item.name}")
+                _ := required!(
+                    root,
+                    ["go", "build", "-o", string(bin), string(root.join(go.expect("Go")))],
+                )?
+                row.set("go", to_json(measure!(root, [string(bin)], opts.runs, expected)?))
+        if python && item.py.is_some():
+            row.set(
+                "py",
+                to_json(
+                    measure!(
+                        root,
+                        ["python3", string(root.join(item.py.expect("Python")))],
+                        if opts.python_only: 1 else: opts.runs,
+                        expected,
+                        preflight=!opts.python_only,
+                    )?
+                )
+            )
+        for engine in (if opts.python_only: [] else: opts.engines):
+            wasm := build!(
+                root,
+                opts.hd,
+                opts.work,
+                item.name,
+                source!(root, &item)?,
+                engine,
+                opts.backend,
+            )?
+            bytes := stat!(wasm)
+                .map_err(fn(error): ToolError.Host("$error"))?
+                .ok_or(ToolError.Host("build wrote no Wasm"))?
+                .size
+            row.set("${engine}Bytes", to_json(bytes))
+            argv := if engine == "node":
+                ["node", string(root.join("host/run.ts")), string(wasm)]
+            else:
+                [opts.hd, string(wasm), "--engine", "wasmtime"]
+            measurement := measure!(
+                root,
+                argv,
+                opts.runs,
+                expected,
+                [("NODE_COMPILE_CACHE", .Some(string(opts.work.join("node-cache"))))],
+            )?
+            row.set(engine, to_json(measurement))
+            if engine == "node" && opts.warm && measurement.error.is_none():
+                row.set(
+                    "warmModule",
+                    to_json(
+                        warm!(
+                            root,
+                            wasm,
+                            opts.runs,
+                            expected.unwrap_or(measurement.out.unwrap_or("")),
+                        )?,
+                    ),
+                )
+        full := Json.Object(row)
+        let mut short = JsonObject::new()
+        for (key, value) in row:
+            match value:
+                .Object(fields) =>
+                    let mut filtered = JsonObject::new()
+                    for (name, v) in fields:
+                        if name != "out" && name != "err":
+                            filtered.set(name, v)
+                    short.set(key, Json.Object(filtered))
+                _ => short.set(key, value)
+        eprintln(encode(Json.Object(short)))
+        for key in ["node", "wasmtime", "js", "go", "py", "warmModule"]:
+            if get(full, key).map(fn(m): m.error.is_some()).unwrap_or(false):
+                failed = true
+        rows.push(full)
+    write_text!(opts.work.join("results.json"), pretty_one(rows))
+        .map_err(fn(error): ToolError.Host("$error"))?
+    metadata := decode::[Json](
+        required!(
+            root,
+            ["node", "-p", "JSON.stringify({node:process.version,v8:process.versions.v8})"],
+        )?,
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    node := metadata.get("node").and_then(fn(value): value.as_text()).unwrap_or("")
+    v8 := metadata.get("v8").and_then(fn(value): value.as_text()).unwrap_or("")
+    let mut lines = [
+        "Node $node; V8 $v8. Process-wall samples each start a fresh process; a discarded preflight is not module warm-up.",
+        "| Program | hd, V8 | hd, wasmtime | Node | Go | py | hd/Node | hd/Go | RSS MB: hd V8, wasmtime, Node, Go, py |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+    ]
+    for row in rows:
+        name := row.get("name").and_then(fn(value): value.as_text()).unwrap_or("")
+        lines.push(
+            "| $name | ${cell(get(row, "node"))} | ${cell(get(row, "wasmtime"))} | ${cell(get(row, "js"))} | ${cell(get(row, "go"))} | ${cell(get(row, "py"))} | ${ratio(get(row, "node"), get(row, "js"))} | ${ratio(get(row, "node"), get(row, "go"))} | ${["node", "wasmtime", "js", "go", "py"].map(fn(key): rss(get(row, *key))).join(", ")} |"
+        )
+    for row in rows:
+        name := row.get("name").and_then(fn(value): value.as_text()).unwrap_or("")
+        for key in ["node", "wasmtime", "js", "go", "py"]:
+            if (error := get(row, key).and_then(fn(m): m.error)).is_some():
+                lines.push("- $name $key: ${error.expect("error")}")
+    if opts.warm:
+        lines.extend(
+            [
+                "",
+                "Node/V8 timings, ms (median):",
+                "| Program | fresh-process wall | samples | warm-module activation | samples | discarded activations | output validation |",
+                "| --- | ---: | ---: | ---: | ---: | ---: | --- |",
+            ],
+        )
+        for row in rows:
+            name := row.get("name").and_then(fn(value): value.as_text()).unwrap_or("")
+            warm := get(row, "warmModule")
+            valid := warm.map(fn(m): m.error.is_none()).unwrap_or(false)
+            lines.push(
+                "| $name | ${cell(get(row, "node"))} | ${get(row, "node").and_then(fn(m): m.runs).map(fn(n): "$n").unwrap_or("")} | ${cell(warm)} | ${warm.and_then(fn(m): m.runs).map(fn(n): "$n").unwrap_or("")} | ${warm.and_then(fn(m): m.warmups).map(fn(n): "$n").unwrap_or("")} | ${(if valid: "exact stdout, every sample" else: "failed")} |"
+            )
+            if (error := warm.and_then(fn(m): m.error)).is_some():
+                lines.push("- $name warm-module: ${error.expect("error")}")
+    for row in rows:
+        if row.get("name").and_then(fn(value): value.as_text()) != .Some("dyn_iter"):
+            continue
+        for key in ["node", "wasmtime", "go", "py"]:
+            if (m := get(row, key).filter(fn(value): value.error.is_none())).is_some():
+                parser := pattern("^\\S+ [0-9]+ms\$")?
+                text := m.expect("measurement").err.unwrap_or("")
+                times := [for line in text.split("\n") if parser.is_match(line) => line].join("; ")
+                lines.push("- dyn_iter $key: $times")
+    lines.extend(
+        [
+            "",
+            "Total ${number_text((f64(elapsed(started).as_milliseconds()) / 1000.0 + 0.5).floor())} s.",
+        ],
+    )
+    .Ok((lines.join("\n") + "\n", if failed: 1 else: 0))
+
+tests:
+    it("study summary retains upper median and validates warm-up output"):
+        assert_equal(median([1.0, 4.0, 3.0, 2.0]), 3.0)
+        sample := Sample { ms: 1.0, rss: .None, out: "wrong", err: "", status: .Some(0) }
+        assert_equal(validate(&sample, "right"), .Some("output \"wrong\""))
+        assert_equal(summarize([1.0, 2.0, 3.0]).spread, .Some(2.0))
+
+    use std.process.{ScriptedProcess, ScriptedChild}
+    use std.time.{ManualClock, Timestamp}
+    use std.console.MemoryConsole
+
+    it("study warm scheduling validates discarded and measured activations"):
+        for bad in [false, true]:
+            process := ScriptedProcess::new()
+            let reply = "{}\n"
+            for i in 0..5:
+                out := if bad: "wrong" else: "ok"
+                reply += "{\"ms\":${i + 1},\"status\":0,\"out\":\"$out\",\"err\":\"\"}\n"
+            process.reply_spawn("node", ScriptedChild { stdout: reply })
+            $.with(
+                Process=process,
+                Clock=ManualClock::new(Timestamp::from_unix_milliseconds(0)),
+                Console=MemoryConsole::new(),
+            ):
+                result := warm!(Path("/repo"), Path("/module.wasm"), 2, "ok").expect("warm")
+                if bad:
+                    assert(result.error.is_some())
+                else:
+                    assert_equal(result.ms, .Some(5.0))
+                    assert_equal(result.runs, .Some(2))
+                    assert_equal(result.warmups, .Some(3))
+
+    it("study fresh-process validation includes samples after preflight"):
+        for failure in ["output", "status"]:
+            process := ScriptedProcess::new()
+            process.reply_spawn("/usr/bin/time", ScriptedChild { stdout: "ok" })
+            process.reply_spawn(
+                "/usr/bin/time",
+                ScriptedChild {
+                    stdout: if failure == "output": "wrong" else: "ok",
+                    status: if failure == "status": 7 else: 0
+                }
+            )
+            $.with(Process=process, Clock=ManualClock::new(Timestamp::from_unix_milliseconds(0))):
+                result := measure!(Path("/repo"), ["program"], 2, .Some("ok")).expect("measure")
+                assert(result.error.is_some())
+            assert_equal(process.spawned().len(), 2)
