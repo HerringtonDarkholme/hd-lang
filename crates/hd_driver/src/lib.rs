@@ -62,6 +62,7 @@ pub mod bench;
 mod checked_rooms;
 mod contexts;
 mod dbg;
+mod diag_rows;
 pub mod diagnostics;
 mod import_hints;
 mod own;
@@ -9252,34 +9253,9 @@ impl Run<'_> {
         let mut diags = prep.diags.clone();
         diags.append(bdiags);
         let mut dw = Writer::default();
-        dw.len_of(&diags.code);
-        for i in 0..diags.len() {
-            dw.str(diags.code[i].as_str());
-            dw.u8(u8::from(diags.severity[i] == Severity::Warning));
-            lines.write(&mut dw, diags.primary[i].lo);
-            lines.write(&mut dw, diags.primary[i].hi);
-            dw.str(diags.get_text(diags.message[i]));
-            // The row's fix-its (entry layout 6): each title, safety,
-            // and its edits as spans with replacement text.
-            let fixes = diags.fixes[i];
-            dw.u32(fixes.len);
-            for f in fixes.start..fixes.start + fixes.len {
-                let f = f as usize;
-                dw.str(diags.get_text(diags.fix_title[f]));
-                dw.u8(match diags.fix_safety[f] {
-                    hd_diag::FixSafety::Exact => 0,
-                    hd_diag::FixSafety::Suggestion => 1,
-                });
-                let edits = diags.fix_edits[f];
-                dw.u32(edits.len);
-                for e in &diags.edits[edits.range()] {
-                    lines.write(&mut dw, e.span.lo);
-                    lines.write(&mut dw, e.span.hi);
-                    dw.str(diags.get_text(e.text));
-                }
-            }
-            write_labels(&mut dw, &self.anchor_labels(&diags, i));
-        }
+        diag_rows::write_rows(&mut dw, &diags, &lines, |w, i| {
+            write_labels(w, &self.anchor_labels(&diags, i));
+        });
         // Invariant 3 (`crates/hd_tir/DESIGN.md` §4.13.11): `Hole` and
         // `Poison` only where something reported an error. A header's
         // error is the unit's, reported before its modules finish, so
@@ -9606,56 +9582,23 @@ impl Run<'_> {
             return;
         };
         let lines = self.lines(m);
-        let mut r = Reader::new(d.as_ref());
-        let mut buf = DiagBuf::default();
-        for _ in 0..r.count() {
-            let code = Code::from_name(r.str()).unwrap_or(Code::Unsupported);
-            let severity = if r.u8() == 0 {
-                Severity::Error
-            } else {
-                Severity::Warning
-            };
-            let (lo, hi) = (lines.read(&mut r), lines.read(&mut r));
-            let msg = r.str().to_owned();
-            buf.push(
-                code,
-                severity,
-                Span {
-                    file: FileId::from_raw(u32_of(m)),
-                    lo,
-                    hi,
-                },
-                &msg,
-                None,
-            );
-            // The row's fix-its (entry layout 6).
-            for _ in 0..r.count() {
-                let title = r.str();
-                let safety = match r.u8() {
-                    0 => hd_diag::FixSafety::Exact,
-                    _ => hd_diag::FixSafety::Suggestion,
-                };
-                let mut edits = Vec::new();
-                for _ in 0..r.count() {
-                    let (lo, hi) = (lines.read(&mut r), lines.read(&mut r));
-                    let text = r.str();
-                    edits.push((
-                        Span {
-                            file: FileId::from_raw(u32_of(m)),
-                            lo,
-                            hi,
-                        },
-                        text,
-                    ));
+        let file = FileId::from_raw(u32_of(m));
+        let Some(buf) = diag_rows::read_rows(
+            &mut Reader::new(d.as_ref()),
+            &lines,
+            file,
+            Code::from_name,
+            |r, buf| {
+                for label in read_labels(r) {
+                    if let Some(span) = self.place_label(&label) {
+                        buf.add_label(span, &label.message);
+                    }
                 }
-                buf.add_fix(title, safety, &edits);
-            }
-            for label in read_labels(&mut r) {
-                if let Some(span) = self.place_label(&label) {
-                    buf.add_label(span, &label.message);
-                }
-            }
-        }
+            },
+        ) else {
+            let _ = self.check[m].set(None);
+            return;
+        };
         // A module that does not parse has its parse errors besides.
         let has_errors = buf.has_errors() || !self.parses(m);
         lock(&self.diags).append(&buf);
@@ -9670,7 +9613,6 @@ impl Run<'_> {
             for _ in 0..r.count() {
                 let (lo, hi) = (lines.read(&mut r), lines.read(&mut r));
                 let call = r.u8() != 0;
-                let file = FileId::from_raw(u32_of(m));
                 dbg.push(hd_check::DbgRef {
                     span: Span { file, lo, hi },
                     call,
@@ -9684,7 +9626,7 @@ impl Run<'_> {
         }
         let Some((generic_edges, reach)) = sections
             .get(8)
-            .and_then(|b| decode_generic_edges(b.as_ref(), &lines, FileId::from_raw(u32_of(m))))
+            .and_then(|b| decode_generic_edges(b.as_ref(), &lines, file))
         else {
             let _ = self.check[m].set(None);
             return;
