@@ -856,10 +856,7 @@ impl NodeSession {
     }
 
     fn text(json: &str) -> Result<String, String> {
-        crate::node::json_str(json)
-            .filter(|(_, rest)| rest.is_empty())
-            .map(|(text, _)| text)
-            .ok_or_else(|| "the Node session sent an invalid text frame".into())
+        serde_json::from_str(json).map_err(|_| "the Node session sent an invalid text frame".into())
     }
 
     fn open(&mut self) -> Result<(), String> {

@@ -16,6 +16,7 @@ use std::task::Poll;
 use hd_cache::CacheStore;
 use hd_host_abi::schema::{Identity, Interface};
 use hd_run::{Engine, Grants, HostSetup, Instance, Limit, LoadError, Outcome, StartError};
+use serde_json::Value;
 
 use crate::report::quote;
 
@@ -489,7 +490,7 @@ impl NodeInstance {
                 }
             });
         if let Ok(text) = std::fs::read_to_string(&frames)
-            && let Some((raw, _)) = json_frames(&text)
+            && let Ok(raw) = serde_json::from_str(&text)
             && let Ok(mut trace) = self.trace.lock()
         {
             *trace = raw;
@@ -1380,127 +1381,44 @@ fn read_results(
 
 /// Reads one flat JSON object of the test host.
 fn parse_case(line: &str) -> Option<CaseRun> {
+    let Value::Object(fields) = serde_json::from_str(line).ok()? else {
+        return None;
+    };
     let mut r = CaseRun::default();
-    let mut s = line.trim().strip_prefix('{')?.strip_suffix('}')?;
-    while !s.is_empty() {
-        let (key, rest) = json_str(s.trim_start())?;
-        let rest = rest.trim_start().strip_prefix(':')?.trim_start();
-        let rest = if rest.starts_with('[') {
-            let (frames, rest) = json_frames(rest)?;
-            if key == "frames" {
-                r.frames = frames;
+    for (key, v) in fields {
+        let text = || v.as_str().map(str::to_owned);
+        let num = || v.as_u64();
+        match key.as_str() {
+            "stdout" => r.stdout = text()?,
+            "stderr" => r.stderr = text()?,
+            "input" => r.input = text(),
+            "shrink" => r.shrink = text(),
+            "failure" => r.failure = text(),
+            "notice" => r.notice = text(),
+            "skipped" => r.skipped = text(),
+            "updates" => {
+                r.snapshots = text()?
+                    .split('\n')
+                    .map(|l| {
+                        Some(Recorded {
+                            text: serde_json::from_str(l).ok()?,
+                        })
+                    })
+                    .collect::<Option<_>>()?
             }
-            rest
-        } else if rest.starts_with('"') {
-            let (v, rest) = json_str(rest)?;
-            match key.as_str() {
-                "stdout" => r.stdout = v,
-                "stderr" => r.stderr = v,
-                "input" => r.input = Some(v),
-                "shrink" => r.shrink = Some(v),
-                "failure" => r.failure = Some(v),
-                "notice" => r.notice = Some(v),
-                "skipped" => r.skipped = Some(v),
-                "updates" => r.snapshots = parse_updates(&v)?,
-                "category" => r.panic.get_or_insert_with(Panic::default).category = v,
-                "message" => r.panic.get_or_insert_with(Panic::default).message = v,
-                _ => {}
-            }
-            rest
-        } else {
-            let end = rest.find(',').unwrap_or(rest.len());
-            let v = rest[..end].trim();
-            match key.as_str() {
-                "test" => r.test = v.parse().ok()?,
-                "status" => r.status = v.parse().ok()?,
-                "trapped" => r.trapped = v == "true",
-                "us" => r.us = v.parse().ok()?,
-                "row" => r.row = Some((v.parse().ok()?, r.row.map_or(0, |x| x.1))),
-                "rows" => r.row = Some((r.row.map_or(0, |x| x.0), v.parse().ok()?)),
-                _ => {}
-            }
-            &rest[end..]
-        };
-        s = rest
-            .trim_start()
-            .strip_prefix(',')
-            .unwrap_or(rest.trim_start());
+            "category" => r.panic.get_or_insert_with(Panic::default).category = text()?,
+            "message" => r.panic.get_or_insert_with(Panic::default).message = text()?,
+            "frames" => r.frames = serde_json::from_value(v).ok()?,
+            "test" => r.test = num()?.try_into().ok()?,
+            "status" => r.status = v.as_i64()?,
+            "trapped" => r.trapped = v.as_bool()?,
+            "us" => r.us = num()?,
+            "row" => r.row = Some((num()?.try_into().ok()?, r.row.map_or(0, |x| x.1))),
+            "rows" => r.row = Some((r.row.map_or(0, |x| x.0), num()?.try_into().ok()?)),
+            _ => {}
+        }
     }
     Some(r)
-}
-
-/// The `updates` of a case record: a line for each recorded snapshot, its
-/// text as a JSON string (`host/cases.ts`).
-fn parse_updates(s: &str) -> Option<Vec<Recorded>> {
-    s.split('\n')
-        .map(|line| {
-            let (text, rest) = json_str(line)?;
-            rest.is_empty().then_some(Recorded { text })
-        })
-        .collect()
-}
-
-/// A JSON array of number pairs at the start of `s`, `[[1,2],[3,4]]`, and
-/// the rest after it.
-fn json_frames(s: &str) -> Option<(Vec<(u32, u32)>, &str)> {
-    let mut rest = s.strip_prefix('[')?.trim_start();
-    let mut out = Vec::new();
-    loop {
-        if let Some(after) = rest.strip_prefix(']') {
-            return Some((out, after));
-        }
-        let pair = rest
-            .trim_start_matches(',')
-            .trim_start()
-            .strip_prefix('[')?;
-        let end = pair.find(']')?;
-        let (f, off) = pair[..end].split_once(',')?;
-        out.push((f.trim().parse().ok()?, off.trim().parse().ok()?));
-        rest = pair[end + 1..].trim_start();
-        if let Some(after) = rest.strip_prefix(',') {
-            rest = after.trim_start();
-        }
-    }
-}
-
-/// A JSON string at the start of `s`, decoded, and the rest after it.
-pub(crate) fn json_str(s: &str) -> Option<(String, &str)> {
-    let body = s.strip_prefix('"')?;
-    let mut out = String::new();
-    let mut chars = body.char_indices();
-    while let Some((i, c)) = chars.next() {
-        match c {
-            '"' => return Some((out, &body[i + 1..])),
-            '\\' => {
-                let (_, e) = chars.next()?;
-                match e {
-                    'n' => out.push('\n'),
-                    't' => out.push('\t'),
-                    'r' => out.push('\r'),
-                    'b' => out.push('\u{8}'),
-                    'f' => out.push('\u{c}'),
-                    'u' => {
-                        let mut code = 0u32;
-                        for _ in 0..4 {
-                            code = code * 16 + chars.next()?.1.to_digit(16)?;
-                        }
-                        // A surrogate pair is two escapes.
-                        if (0xD800..0xDC00).contains(&code) {
-                            let rest: String = chars.by_ref().take(6).map(|x| x.1).collect();
-                            let low = u32::from_str_radix(rest.strip_prefix("\\u")?, 16).ok()?;
-                            let hi = code.checked_sub(0xD800)?;
-                            let lo = low.checked_sub(0xDC00).filter(|l| *l < 0x400)?;
-                            code = 0x10000 + (hi << 10) + lo;
-                        }
-                        out.push(char::from_u32(code).unwrap_or('\u{FFFD}'));
-                    }
-                    other => out.push(other),
-                }
-            }
-            c => out.push(c),
-        }
-    }
-    None
 }
 
 #[cfg(test)]
