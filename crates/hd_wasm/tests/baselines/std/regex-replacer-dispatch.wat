@@ -31,7 +31,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 19 funcref))
+  (import "fixture" "table0" (table $table0 21 funcref))
   (func $"impl Regex.replacing[std.rt_tests.stage_case.callback#closure1]" (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t2 i32) (param $t10 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t6 i64) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t13 i32) (local $t12 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t11 i32)
     ;; (no span)
     global.get $stack
@@ -838,7 +838,7 @@
     local.get $regex
     local.get $text.0
     local.get $text.1
-    i32.const 8
+    i32.const 9
     call $"impl Regex.replace_all[std.rt_tests.stage_case.callback#closure1]"
   )
   (func $literal (param $regex i32) (param $text.0 i32) (param $text.1 i32) (result i32 i32)
@@ -872,7 +872,7 @@
       end
       i32.const 685 ;; &"whole"
       i32.const 5
-      i32.const 11
+      i32.const 12
       call_indirect $table0 (param i32 i32)
       unreachable
     end

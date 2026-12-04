@@ -35,10 +35,11 @@ pub fn main() -> void $ Console:
             assert(row.is_match(line))
         blocks.push(allocated() - before)
         counts.push(blocks)
-    # A capture call allocates its slot list and nothing else; the others
-    # allocate no more at 10,000 bytes than at 10.
-    assert_equal(counts[0][0], 100, reason="anchored captures")
-    assert_equal(counts[0][1], 100, reason="unanchored captures")
+    # Dropped captures reuse the value buffer; retained snapshots are
+    # covered by std.regex's copy-on-write tests. Warm calls allocate no
+    # slot lists, independently of either text's length.
+    assert_equal(counts[0][0], 0, reason="anchored captures reuse slots")
+    assert_equal(counts[0][1], 0, reason="unanchored captures reuse slots")
     assert_equal(counts[0][3], 0, reason="is_match")
     assert_equal(counts[0], counts[1])
     println("regex call allocations are flat")

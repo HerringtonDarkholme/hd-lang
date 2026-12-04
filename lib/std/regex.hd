@@ -2472,6 +2472,7 @@ struct Vm:
     trail: UniqList[i64]
     # The slots of the match the last search found.
     found: UniqList[i64]
+    group_slots: *mut List[i64]
     # Where the next search of `advance` starts, where the last match
     # ended (-1 before the first), and whether the series is over.
     from: usize
@@ -2507,6 +2508,7 @@ fn blank_vm(program: *Program, filter: Prefilter, forward: *mut Dfa, reverse: *m
     while single.len() < width:
         single.push(0)
     Vm {
+        group_slots: box::[List[i64]]([]),
         program: program,
         text: "",
         size: 0,
@@ -2589,11 +2591,23 @@ impl Vm:
         Match { start: from, end: to, text: bytes_slice(self.text, from, to) }
 
     # The groups of the match found.
+    # O(g) offsets per result, with no warm allocation after the previous
+    # result is dropped. List copy-on-write detaches once when changed
+    # offsets would otherwise mutate a retained snapshot. Equal offsets
+    # need no writes, even when a snapshot is retained on different text.
     fn groups(&self, names: List[string]) -> Captures:
-        let mut slots = List::[i64].with_capacity(self.found.len())
-        for slot in 0..self.found.len():
-            slots.push(self.found[slot])
-        Captures { text: self.text, slots: slots, names: names }
+        slots := &mut *self.group_slots
+        if slots.len() != self.found.len():
+            let mut initial = List::[i64].with_capacity(self.found.len())
+            for slot in 0..self.found.len():
+                initial.push(self.found[slot])
+            *slots = initial
+        else:
+            for slot in 0..self.found.len():
+                value := self.found[slot]
+                if slots[slot] != value:
+                    slots[slot] = value
+        Captures { text: self.text, slots: *slots, names: names }
 
 # Runs the next search of a `find_all` series (r-std-regex.find-all.next)
 # and leaves the match to report in `found`: after a match the next search
@@ -4759,6 +4773,23 @@ tests:
             vm := lines.idle
             assert(vm.one_pass)
             assert_equal(vm.fallbacks + vm.threads + vm.copies, 0)
+
+    it("reused capture buffers preserve retained snapshots"):
+        regex := Regex::new("([a-z]+)").expect("pattern")
+        first := regex.captures("alpha").expect("first")
+        same_slots := regex.captures("omega").expect("same positions")
+        second := regex.captures("xx beta").expect("changed end")
+        third := regex.captures("X gamma").expect("changed start and end")
+        assert_equal(first.get(1).expect("first group").text, "alpha")
+        assert_equal(same_slots.get(1).expect("same group").text, "omega")
+        assert_equal(second.get(1).expect("second group"), Match { start: 0, end: 2, text: "xx" })
+        assert_equal(third.get(1).expect("third group"), Match { start: 2, end: 7, text: "gamma" })
+        assert_equal(
+            regex.captures_all("a bb ccc")
+                .map(fn(found): found.get(1).expect("group").text)
+                .collect::[List[string]](),
+            ["a", "bb", "ccc"],
+        )
 
     it("the one-pass search, the backtracker and the Pike VM find the same groups"):
         # A seeded generator (MINSTD), so each run checks the same cases.
