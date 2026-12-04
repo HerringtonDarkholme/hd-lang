@@ -532,7 +532,7 @@ pub struct Body {
     pub local_ty: Vec<Ty>, pub local_name: Vec<Symbol>, pub local_syn: Vec<NodeIdx>,
     pub local_flags: Vec<u8>,           // READ | ASSIGNED | MUTATED | CAPTURED | CAPTURED_ASSIGNED | PARAM | SHORT | NOT_YET
     // sub-bodies, by SubId: 0 is the body itself, then one per closure in creation order
-    pub sub_root: Vec<u32>, pub sub_params: Vec<Range32>, pub sub_parent: Vec<SubId>,
+    pub sub_root: Vec<u32>, pub sub_params: Vec<Range32>, // nesting comes from Topology
     pub sub_flags: Vec<u8>,             // GENERIC
     pub label_inst: Vec<u32>,           // by LabelId: the Loop or Block a Break or Continue targets
     pub cap_local: Vec<LocalId>,        // by CaptureId; one closure's captures are contiguous
@@ -739,8 +739,6 @@ ownership analysis or caching. `Pending` cannot escape that boundary.
 | `Await` | a: `[callee]`, b: `[arguments, providers]` | the callee's result `T`. A bang call: a suspension point |
 | `AwaitValue` | a: a `Suspend[T]` value, b: `[arguments, providers]` | `T`. `s!()` on a stored suspension: a suspension point |
 | `AwaitAll` | b: `[children]`, each `Suspend[X_i]` | `(X_1, ..., X_n)`. `join!`: one suspension point |
-| `AwaitRace` | a: a `List[Suspend[T]]` | `T`. `race!`: one suspension point |
-| `Hook` | a: the hook's kind, b: the instruction it observes | `void`; normal emission drops it |
 
 Ownership lowering records each suspension point's cancellation block
 in `Body::cancel` (`own::scopes`). Emission derives suspension states
@@ -945,7 +943,7 @@ is a run ID.
 | a type parameter in a type (`T?`) | nothing: the name resolves to the in-scope parameter (`names.type-param.local`) and types erase |
 | `$.with`, `$.use`, `$.context` | `With`, `ProviderGet`, `ContextNew` |
 | `join!(a(x), b(y))` | two cold `Call`s, then `AwaitAll` |
-| `race!(...)` | a `NewList` of cold suspensions, then `AwaitRace` |
+| `race!(...)` | a bang `Call` of `std.task.race!` on a `NewList` of cold suspensions, then `Await` |
 | test registrations | `Call`s in a `TestCase` body |
 | `f(a): block` (trailing block call) | the ordinary arguments, then `Call` with one more final argument: a `Closure` built from the block, contextually typed by the callee's final zero-argument function parameter |
 | top-level `it("name"):` in a test module | test registration, exactly as in a `tests:` block (a `TestCase` body), not an ordinary statement |
@@ -1062,7 +1060,7 @@ The verifier checks each of these:
 5. `Break` and `Continue` labels name a `Loop` or `Block` that encloses
    them, and each label row is written. `ToArm` is inside its `Match`'s
    decision block. `Defer` is inside its `Scope`.
-6. `Await`, `AwaitValue`, `AwaitAll` and `AwaitRace` occur only in a
+6. `Await`, `AwaitValue` and `AwaitAll` occur only in a
    suspending body or closure. No `Return`, `Break`, `Continue` or
    failing `?` leaf is inside a cleanup suite. A suspension point is
    only where a `using!` binding's `dispose!` put it; a `defer` action is
