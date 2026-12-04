@@ -184,7 +184,7 @@
     i32.const 4504 ;; &"file length exceeds the target address space"
     i32.const 44
   )
-  (func $memory_seek (param $t9 i64) (param $t8 i64) (param $t3 i32) (param $t4 i64) (result i32 i32 i32 i64 i32) (local $t2 i64) (local $t1 i32) (local $t0 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t10 i32) (local $t11 i32)
+  (func $memory_seek (param $t4 i64) (param $t8 i64) (param $t2 i32) (param $t3 i64) (result i32 i32 i32 i64 i32) (local $t1 i32) (local $t0 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t9 i32) (local $t10 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -210,7 +210,7 @@
     i32.const 24 ;; &empty-buffer
     i32.store $heap offset=8
     local.get $t1
-    local.get $t2
+    i64.const 0
     i64.store $heap
     block
       block
@@ -220,7 +220,7 @@
               block
                 block
                   block
-                    local.get $t3
+                    local.get $t2
                     br_table 0 1 2
                   end
                   br 3
@@ -233,19 +233,19 @@
           end
           i32.const 0
           i32.const 0
-          local.get $t4
+          local.get $t3
           i64.const 4294967295
           i64.and
           i32.wrap_i64
-          local.get $t4
-          local.get $t4
+          local.get $t3
+          local.get $t3
           i64.const 32
           i64.shr_u
           i64.const 4294967295
           i64.and
           i32.wrap_i64
-          local.set $t3
           local.set $t2
+          local.set $t4
           local.set $t5
           local.set $t6
           local.set $t7
@@ -256,24 +256,24 @@
         i64.store $heap
         local.get $t1
         i32.const 2
-        local.get $t4
+        local.get $t3
         call $"impl Seek for Cursor.seek"
-        local.set $t3
         local.set $t2
+        local.set $t4
         local.set $t5
         local.set $t6
         local.set $t7
         br 1
       end
       local.get $t1
-      local.get $t9
+      local.get $t4
       i64.store $heap
       local.get $t1
       i32.const 2
-      local.get $t4
+      local.get $t3
       call $"impl Seek for Cursor.seek"
-      local.set $t3
       local.set $t2
+      local.set $t4
       local.set $t5
       local.set $t6
       local.set $t7
@@ -290,27 +290,27 @@
         local.get $t1
         i32.const 8
         i32.sub
-        local.tee $t10
+        local.tee $t9
         i32.load $heap
-        local.tee $t11
+        local.tee $t10
         i32.const 1
         i32.gt_u
         global.get $tracing
         i32.eqz
         i32.and
-        local.get $t10
+        local.get $t9
         i32.load $heap offset=4
         i32.const 0
         i32.ge_s
         i32.and
         if
+          local.get $t9
           local.get $t10
-          local.get $t11
           i32.const 1
           i32.sub
           i32.store $heap
         else
-          local.get $t11
+          local.get $t10
           global.get $tracing
           i32.or
           if
@@ -323,8 +323,8 @@
     local.get $t7
     local.get $t6
     local.get $t5
+    local.get $t4
     local.get $t2
-    local.get $t3
     i32.const 0
     local.get $t0
     i32.const 24 ;; &empty-buffer

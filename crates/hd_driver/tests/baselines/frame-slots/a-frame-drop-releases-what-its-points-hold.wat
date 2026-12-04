@@ -645,9 +645,8 @@
               end
             end
             i32.const 0
+            local.tee $provider0.vtable
             local.set $t4
-            i32.const 0
-            local.set $provider0.vtable
             i32.const 1
             local.set $t5
             br 1

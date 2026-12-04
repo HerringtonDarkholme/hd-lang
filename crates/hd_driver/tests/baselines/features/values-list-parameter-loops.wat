@@ -112,7 +112,9 @@
     i32.add
     global.set $stack
   )
-  (func $advance (param $bodies i32) (param $dt f64) (local $n i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $i i32) (local $t3 f64) (local $t5 i32) (local $t4 i32)
+  (func $advance (param $bodies i32) (param $dt f64) (local $n i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $i i32) (local $t3 f64) (local $t5 i32) (local $t4 i32)
+    ;; 14 |     for i in 0..n:
+    i32.const 0
     ;; 13 |     n := bodies.len()
     local.get $bodies
     i32.load $heap
@@ -120,33 +122,33 @@
     local.tee $n
     ;; 14 |     for i in 0..n:
     local.set $t0
-    i32.const 0
+    local.tee $t1
     local.get $t0
     i32.lt_u
     if
       local.get $bodies
       i32.load $heap
       call $rt:list_unique
-      local.set $t1
+      local.set $t2
       local.get $bodies
-      local.get $t1
+      local.get $t2
       i32.store $heap
     end
     block
       loop
-        local.get $t2
+        local.get $t1
         local.get $t0
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t2
+        local.get $t1
         local.set $i
-        local.get $t2
+        local.get $t1
         i32.const 1
         i32.add
-        local.set $t2
+        local.set $t1
     ;; 15 |         bodies[i].v = bodies[i].v + dt
-        local.get $t1
+        local.get $t2
         local.get $i
         i32.const 16
         i32.mul
@@ -155,7 +157,7 @@
         local.get $dt
         f64.add
         local.set $t3
-        local.get $t1
+        local.get $t2
         local.get $i
         i32.const 16
         i32.mul

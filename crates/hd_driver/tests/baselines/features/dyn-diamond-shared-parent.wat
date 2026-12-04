@@ -919,8 +919,8 @@
     call $rt:new/class-1
     ;; 45 |     let mutable: *mut dyn Top = box(S {})
     local.tee $mutable.0
-    i32.const 344 ;; &vtable[]
     ;; 46 |     println(read(mutable))
+    i32.const 344 ;; &vtable[]
     call $read
     local.get $mutable.0
     if
@@ -939,8 +939,8 @@
     call $"println[i32]"
     ;; 49 |     callback := fn() -> i32: read(boxed)
     local.get $boxed.0
-    i32.const 344 ;; &vtable[]
     ;; 42 |     println(read(&S {}))
+    i32.const 344 ;; &vtable[]
     call $read
     local.set $mutable.0
     local.get $boxed.0
@@ -1065,8 +1065,8 @@
     call $rt:new
     ;; 45 |     let mutable: *mut dyn Top = box(S {})
     local.tee $mutable.0
-    i32.const 684 ;; &vtable[]
     ;; 46 |     println(read(mutable))
+    i32.const 684 ;; &vtable[]
     call $read
     local.get $mutable.0
     if
@@ -1087,8 +1087,8 @@
     call $"println[i32]"
     ;; 49 |     callback := fn() -> i32: read(boxed)
     local.get $boxed.0
-    i32.const 684 ;; &vtable[]
     ;; 42 |     println(read(&S {}))
+    i32.const 684 ;; &vtable[]
     call $read
     local.set $mutable.0
     local.get $boxed.0

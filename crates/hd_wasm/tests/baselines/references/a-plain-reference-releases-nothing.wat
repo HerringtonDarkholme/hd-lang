@@ -5,7 +5,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $slot (result i32)
-    ;; 19 |     *r = +2
+    ;; 17 |     let mut n = +1
     i32.const 2
   )
   (func $set (param $xs i32) (param $i i32) (param $v i32)

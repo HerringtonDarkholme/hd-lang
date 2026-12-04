@@ -465,8 +465,8 @@
     local.tee $x
     local.get $t1
     i32.store $heap
-    i32.const 488 ;; &vtable[borrowed#1]
     ;; 23 |     read(&x)
+    i32.const 488 ;; &vtable[borrowed#1]
     local.get $x
     i32.const 0
     call $"borrowed#1[usize]"

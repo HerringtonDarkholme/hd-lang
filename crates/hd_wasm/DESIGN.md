@@ -2471,11 +2471,11 @@ store.
   projected field (§23.31). A field of a local, a top-level binding
   or a referenced value is stored in place the same way
   (`emit/refs.rs`).
-- **Constant branches** (`opt::fold_constant_branches`, after `opt::constants`).
+- **Constant branches** (`opt::fold_local_constants`, after `opt::constants`).
   An `if` whose condition is an `i32` constant becomes a `block` of the
-  arm that runs, which keeps every branch depth inside it. An `if` with
-  no `else` and no result that never runs goes. An `i32` local whose every
-  write stores 0 is read as 0.
+  arm that runs, which keeps every branch depth inside it, in the same
+  linear walk that carries a literal a dominating write stored to a read
+  of its local (`opt/constant.rs`).
 - **Cost.** nbody's `advance` (release, V8 target) goes from 63
   `f64.store`s and 146 `f64.load`s to 9 and 83, from 154 calls to 47, and
   from 3,211 to 1,508 lines of text. The module shrinks from 20,446 bytes

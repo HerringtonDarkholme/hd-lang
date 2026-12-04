@@ -61,11 +61,11 @@
         unreachable
       end
       local.get $t2
+      local.get $t1
       i32.const 0
       i32.const 0
       local.get $t0
       call $"release_value[(string, List[string])]"
-      local.get $t1
       return
     end
     i32.const 0

@@ -238,15 +238,13 @@
           local.set $t2
           br 2
         end
-        i32.const 107 ;; &"\\??\\"
-        local.set $t9
         i32.const 4
         local.get $t1
         i32.le_u
         if
           local.get $t2
           local.get $t1
-          local.get $t9
+          i32.const 107 ;; &"\\??\\"
           i32.const 4
           i32.const 0
           call $bytes_match
@@ -1035,15 +1033,13 @@
           local.set $t2
           br 2
         end
-        i32.const 107 ;; &"\\??\\"
-        local.set $t10
         i32.const 4
         local.get $t1
         i32.le_u
         if
           local.get $t2
           local.get $t1
-          local.get $t10
+          i32.const 107 ;; &"\\??\\"
           i32.const 4
           i32.const 0
           call $bytes_match

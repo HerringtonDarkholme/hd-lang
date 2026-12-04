@@ -185,7 +185,7 @@
     local.get $value
     i64.trunc_sat_f32_s
   )
-  (func $pick (param $value f32) (result i32) (local $t0 i32)
+  (func $pick (param $value f32) (result i32)
     ;; 6 |     match value:
     block
       block
@@ -206,7 +206,7 @@
       i32.const 9
       return
     end
-    local.get $t0
+    i32.const 0
   )
   (func $greater (param $value f32) (result i32)
     ;; 17 |     value > 1.0
@@ -275,7 +275,7 @@
     local.get $value
     i64.trunc_sat_f32_s
   )
-  (func $pick (param $value f32) (result i32) (local $t0 i32)
+  (func $pick (param $value f32) (result i32)
     ;; 6 |     match value:
     block
       block
@@ -296,7 +296,7 @@
       i32.const 9
       return
     end
-    local.get $t0
+    i32.const 0
   )
   (func $greater (param $value f32) (result i32)
     ;; 17 |     value > 1.0

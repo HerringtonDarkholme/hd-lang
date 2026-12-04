@@ -303,8 +303,8 @@
   (func $stored (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32) (local $value.1 i32)
     ;; 20 |     match block_on(pending):
     call $rt:forbid_check
-    i32.const 0
     ;; 19 |     let pending: Suspend[string] = fetch(key)
+    i32.const 0
     local.get $key.0
     local.get $key.1
     call $fetch'1

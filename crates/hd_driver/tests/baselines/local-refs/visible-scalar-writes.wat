@@ -11,9 +11,7 @@
     ;; 20 |     mix(alias, value)
     local.get $value
     i32.add
-    ;; 17 |     let mut state = State { word: +5, salt: +7 }
     i32.const 7
-    ;; 20 |     mix(alias, value)
     local.get $value
     i32.add
     ;; 21 |     state.word + state.salt
@@ -22,8 +20,8 @@
   (func $observed (param $value i32) (result i32)
     ;; 28 |     let mut state = State { word: value, salt: +7 }
     local.get $value
-    i32.const 7
     ;; 29 |     observe(&state)
+    i32.const 7
     i32.const 0
     call_indirect $table0 (param i32 i32) (result i32)
   )

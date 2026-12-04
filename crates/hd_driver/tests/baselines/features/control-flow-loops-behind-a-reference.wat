@@ -215,11 +215,16 @@
     i32.const 0
     i32.store $heap offset=8
     ;; 34 |     for i in 0..4:
-    local.get $p
-    local.get $p
-    i32.load $heap offset=4
-    call $rt:list_unique
-    i32.store $heap offset=4
+    i32.const 0
+    i32.const 4
+    i32.lt_u
+    if
+      local.get $p
+      local.get $p
+      i32.load $heap offset=4
+      call $rt:list_unique
+      i32.store $heap offset=4
+    end
     block
       loop
         local.get $t1

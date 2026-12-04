@@ -3294,8 +3294,6 @@
         local.set $t2
         br 1
       end
-      i32.const 190 ;; &"/"
-      local.set $t3
       block (result i32)
         i32.const 1
         local.get $t1
@@ -3303,7 +3301,7 @@
         if
           local.get $t2
           local.get $t1
-          local.get $t3
+          i32.const 190 ;; &"/"
           i32.const 1
           i32.const 0
           call $bytes_match

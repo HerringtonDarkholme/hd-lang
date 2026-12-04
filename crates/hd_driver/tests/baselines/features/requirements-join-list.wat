@@ -171,8 +171,6 @@
                 call $rt:release_ref'1
               end
             end
-            i32.const 0
-            local.set $t3
             local.get $t1
             i32.load $heap
             local.tee $key.1
@@ -181,7 +179,8 @@
               call $rt:release_ref'1
             end
             i32.const 0
-            local.set $key.1
+            local.tee $key.1
+            local.set $t3
             i32.const 1
             local.set $t4
             br 1
@@ -1129,7 +1128,7 @@
             local.get $t1
             i32.load $heap
             local.get $t1
-            local.get $t5
+            i32.const 0
             i32.store $heap
             local.tee $t5
             i32.load $heap offset=4
@@ -1229,8 +1228,6 @@
             local.get $t4
     ;; 16 |     results := join!(tasks...)
             i32.store $heap offset=4
-            i32.const 0
-            local.set $t5
     ;; 15 |     let tasks: List[Suspend[string]] = [for k in keys => fetch(k)]
           end
     ;; 16 |     results := join!(tasks...)
@@ -1263,7 +1260,7 @@
               local.set $t4
               local.set $t6
               local.get $t1
-              local.get $t5
+              i32.const 0
               i32.store $heap offset=4
               local.get $t4
               if
@@ -1356,8 +1353,8 @@
           end
           local.get $t6
           local.tee $t5
-    ;; 17 |     let mut n = 0
           i32.const 0
+    ;; 17 |     let mut n = 0
           local.set $t4
     ;; 18 |     for r in &results:
           i32.load $heap offset=4

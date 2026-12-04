@@ -638,10 +638,8 @@
             call $rt:str
             local.set $provider0
           end
-          local.get $provider0
-          local.set $provider1
           local.get $value
-          local.get $provider1
+          local.get $provider0
           local.get $provider1.vtable
           call $write_unsigned_sized
           local.get $provider0

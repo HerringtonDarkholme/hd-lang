@@ -1314,7 +1314,7 @@
     i32.store $heap offset=140
     local.get $t0
   )
-  (func $"impl Process for ScriptedProcess.run" (param $t26 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i64) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i64) (param $t18 i32) (param $t19 i32) (param $t20 i32) (param $t21 i32) (param $t22 i64) (param $t23 i32) (param $t24 i32) (param $t25 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t27 i32) (local $t28 i32) (local $t29 i32) (local $t30 i32) (local $t39 i32) (local $t38 i32) (local $t37 i32) (local $t36 i32) (local $t32 i32) (local $t31 i32) (local $t34 i32) (local $t33 i32) (local $t35 i32) (local $t40 i64)
+  (func $"impl Process for ScriptedProcess.run" (param $t26 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i64) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i64) (param $t18 i32) (param $t19 i32) (param $t20 i32) (param $t21 i32) (param $t22 i64) (param $t23 i32) (param $t24 i32) (param $t25 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t27 i32) (local $t28 i32) (local $t29 i32) (local $t30 i32) (local $t39 i32) (local $t38 i32) (local $t37 i32) (local $t36 i32) (local $t32 i32) (local $t31 i32) (local $t34 i32) (local $t33 i32) (local $t35 i32)
     ;; (no span)
     i32.const 112
     i32.const 1
@@ -1834,7 +1834,7 @@
             i32.const 0
             i32.store $heap offset=8
             local.get $t1
-            local.get $t40
+            i64.const 0
             i64.store $heap offset=8
             local.get $t1
             i32.const 0
@@ -3487,7 +3487,7 @@
     i32.store $heap offset=140
     local.get $t0
   )
-  (func $"impl Process for ScriptedProcess.run" (param $t26 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i64) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i64) (param $t18 i32) (param $t19 i32) (param $t20 i32) (param $t21 i32) (param $t22 i64) (param $t23 i32) (param $t24 i32) (param $t25 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t27 i32) (local $t28 i32) (local $t29 i32) (local $t30 i32) (local $t39 i32) (local $t38 i32) (local $t37 i32) (local $t36 i32) (local $t32 i32) (local $t31 i32) (local $t34 i32) (local $t33 i32) (local $t35 i32) (local $t40 i64)
+  (func $"impl Process for ScriptedProcess.run" (param $t26 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i64) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i64) (param $t18 i32) (param $t19 i32) (param $t20 i32) (param $t21 i32) (param $t22 i64) (param $t23 i32) (param $t24 i32) (param $t25 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t27 i32) (local $t28 i32) (local $t29 i32) (local $t30 i32) (local $t39 i32) (local $t38 i32) (local $t37 i32) (local $t36 i32) (local $t32 i32) (local $t31 i32) (local $t34 i32) (local $t33 i32) (local $t35 i32)
     ;; (no span)
     i32.const 112
     i32.const 1
@@ -4007,7 +4007,7 @@
             i32.const 0
             i32.store $heap offset=8
             local.get $t5
-            local.get $t40
+            i64.const 0
             i64.store $heap offset=8
             local.get $t5
             i32.const 0

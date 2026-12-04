@@ -367,26 +367,26 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i64) (local $t3 i32) (local $t2 i32) (local $t4 i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; ...
     ;; 27 |     println("${finish(opts)}")
-    local.get $t0
+    i64.const 0
     call $unsigned_width
+    local.tee $t0
     local.tee $t1
-    local.tee $t2
     i32.const 16
-    local.set $t3
+    local.set $t2
     if
-      local.get $t2
+      local.get $t1
       call $rt:str
-      local.set $t3
+      local.set $t2
     end
-    local.get $t4
-    local.get $t3
-    local.get $t1
-    call $write_unsigned_sized
-    local.get $t3
+    i64.const 0
     local.get $t2
+    local.get $t0
+    call $write_unsigned_sized
+    local.get $t2
+    local.get $t1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
@@ -399,26 +399,26 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i64) (local $t3 i32) (local $t2 i32) (local $t4 i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; ...
     ;; 27 |     println("${finish(opts)}")
-    local.get $t0
+    i64.const 0
     call $unsigned_width
+    local.tee $t0
     local.tee $t1
-    local.tee $t2
     i32.const 16
-    local.set $t3
+    local.set $t2
     if
-      local.get $t2
+      local.get $t1
       call $rt:str
-      local.set $t3
+      local.set $t2
     end
-    local.get $t4
-    local.get $t3
-    local.get $t1
-    call $write_unsigned_sized
-    local.get $t3
+    i64.const 0
     local.get $t2
+    local.get $t0
+    call $write_unsigned_sized
+    local.get $t2
+    local.get $t1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"

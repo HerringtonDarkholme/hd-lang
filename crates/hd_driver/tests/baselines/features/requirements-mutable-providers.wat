@@ -28,7 +28,7 @@
     i32.load $heap
     i32.load $heap offset=4
   )
-  (func $demo (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $rec.0 i32)
+  (func $demo (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 28 |     tally := box(Log { lines: [] })
     i32.const 4
     i32.const 1
@@ -52,12 +52,11 @@
     local.get $t1
     local.tee $t2
     ;; 30 |         _ := tick(a)
-    local.tee $rec.0
     local.get $a.0
     local.get $a.1
     i32.const 2
     call_indirect $table0 (param i32 i32 i32)
-    local.get $rec.0
+    local.get $t2
     i32.const 3
     call_indirect $table0 (param i32) (result i32)
     drop

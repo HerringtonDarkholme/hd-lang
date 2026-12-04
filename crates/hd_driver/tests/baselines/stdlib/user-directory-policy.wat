@@ -1750,99 +1750,97 @@
     local.get $t5
     local.get $t4
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $message.0 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $value.0 i32) (local $value.1 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $value.0 i32) (local $value.1 i32)
     ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
     i32.const 4
     call $rt:map_seed
     call $rt:map_table
-    local.set $message.0
+    local.set $t0
     i32.const 83 ;; &"HOME"
     i32.const 4
-    local.get $message.0
+    local.get $t0
     i64.load $heap offset=24
     call $rt:map_hash
-    local.set $t0
-    local.get $message.0
+    local.set $t1
     local.get $t0
+    local.get $t1
     i32.const 83 ;; &"HOME"
     i32.const 4
     call $rt:map_find
-    local.set $t1
-    local.get $message.0
+    local.set $t2
     local.get $t0
     local.get $t1
+    local.get $t2
     i32.const 83 ;; &"HOME"
     i32.const 4
     i32.const 201 ;; &"/home/alice"
     i32.const 11
     call $rt:map_put
-    local.set $message.0
+    local.set $t0
     i32.const 4
     i32.const 1
     call $rt:new
-    local.tee $t0
-    local.get $message.0
+    local.tee $t1
+    local.get $t0
     i32.store $heap
     i32.const 4
     call $rt:map_seed
     call $rt:map_table
-    local.set $message.0
+    local.set $t0
     i32.const 212 ;; &"os"
     i32.const 2
-    local.get $message.0
+    local.get $t0
     i64.load $heap offset=24
     call $rt:map_hash
-    local.set $t1
-    local.get $message.0
-    local.get $t1
+    local.set $t2
+    local.get $t0
+    local.get $t2
     i32.const 212 ;; &"os"
     i32.const 2
     call $rt:map_find
-    local.set $t2
-    local.get $message.0
-    local.get $t1
+    local.set $t3
+    local.get $t0
     local.get $t2
+    local.get $t3
     i32.const 212 ;; &"os"
     i32.const 2
     i32.const 214 ;; &"linux"
     i32.const 5
     call $rt:map_put
-    local.set $message.0
+    local.set $t0
     i32.const 4
     i32.const 1
     call $rt:new
-    local.tee $t1
-    local.get $message.0
+    local.tee $t2
+    local.get $t0
     i32.store $heap
     ;; 9 |         println(home_dir().expect("home").expect("available home"))
     i32.const 0
-    local.get $t1
+    local.get $t2
     i32.const 1360 ;; &vtable[rt:dyn_read]
-    local.get $t0
+    local.get $t1
     i32.const 1356 ;; &vtable[rt:dyn_read]
     call $user_directory
-    local.set $message.0
-    local.set $t2
+    local.set $t0
     local.set $t3
     local.set $t4
-    local.tee $t5
+    local.set $t5
+    local.tee $t6
+    local.get $t5
     local.get $t4
     local.get $t3
-    local.get $t2
-    local.get $message.0
+    local.get $t0
     i32.const 219 ;; &"home"
     i32.const 4
     call $"impl[T, E < Display] Result[T, E].expect[std.path.Path?, std.host.HostError]"
     local.set $value.1
     local.set $value.0
+    local.get $t6
     local.get $t5
     local.get $t4
     local.get $t3
-    local.get $t2
-    local.get $message.0
+    local.get $t0
     call $"release_value[Result[std.path.Path?, std.host.HostError]]"
-    i32.const 223 ;; &"available home"
-    local.set $message.0
     block
       block
         block
@@ -1854,7 +1852,7 @@
         end
         br 1
       end
-      local.get $message.0
+      i32.const 223 ;; &"available home"
       i32.const 14
       i32.const 6
       call_indirect $table0 (param i32 i32)
@@ -1874,33 +1872,31 @@
       call $skipped_test
     end
     i32.const 1
-    local.get $t1
+    local.get $t2
     i32.const 1360 ;; &vtable[rt:dyn_read]
-    local.get $t0
+    local.get $t1
     i32.const 1356 ;; &vtable[rt:dyn_read]
     call $user_directory
-    local.set $message.0
-    local.set $t2
+    local.set $t0
     local.set $t3
     local.set $t4
-    local.tee $t5
+    local.set $t5
+    local.tee $t6
+    local.get $t5
     local.get $t4
     local.get $t3
-    local.get $t2
-    local.get $message.0
+    local.get $t0
     i32.const 272 ;; &"config"
     i32.const 6
     call $"impl[T, E < Display] Result[T, E].expect[std.path.Path?, std.host.HostError]"
     local.set $value.1
     local.set $value.0
+    local.get $t6
     local.get $t5
     local.get $t4
     local.get $t3
-    local.get $t2
-    local.get $message.0
+    local.get $t0
     call $"release_value[Result[std.path.Path?, std.host.HostError]]"
-    i32.const 278 ;; &"available config"
-    local.set $message.0
     block
       block
         block
@@ -1912,7 +1908,7 @@
         end
         br 1
       end
-      local.get $message.0
+      i32.const 278 ;; &"available config"
       i32.const 16
       i32.const 6
       call_indirect $table0 (param i32 i32)
@@ -1932,33 +1928,31 @@
       call $skipped_test
     end
     i32.const 2
-    local.get $t1
+    local.get $t2
     i32.const 1360 ;; &vtable[rt:dyn_read]
-    local.get $t0
+    local.get $t1
     i32.const 1356 ;; &vtable[rt:dyn_read]
     call $user_directory
-    local.set $message.0
-    local.set $t2
+    local.set $t0
     local.set $t3
     local.set $t4
-    local.tee $t5
+    local.set $t5
+    local.tee $t6
+    local.get $t5
     local.get $t4
     local.get $t3
-    local.get $t2
-    local.get $message.0
+    local.get $t0
     i32.const 294 ;; &"cache"
     i32.const 5
     call $"impl[T, E < Display] Result[T, E].expect[std.path.Path?, std.host.HostError]"
     local.set $value.1
     local.set $value.0
+    local.get $t6
     local.get $t5
     local.get $t4
     local.get $t3
-    local.get $t2
-    local.get $message.0
+    local.get $t0
     call $"release_value[Result[std.path.Path?, std.host.HostError]]"
-    i32.const 299 ;; &"available cache"
-    local.set $message.0
     block
       block
         block
@@ -1970,7 +1964,7 @@
         end
         br 1
       end
-      local.get $message.0
+      i32.const 299 ;; &"available cache"
       i32.const 15
       i32.const 6
       call_indirect $table0 (param i32 i32)
@@ -1989,16 +1983,16 @@
     else
       call $skipped_test
     end
-    local.get $t1
+    local.get $t2
     if
-      local.get $t1
+      local.get $t2
       call $rt:release_ref
     else
       call $skipped_test
     end
-    local.get $t0
+    local.get $t1
     if
-      local.get $t0
+      local.get $t1
       call $rt:release_ref
     else
       call $skipped_test

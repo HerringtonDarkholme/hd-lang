@@ -205,7 +205,7 @@
     i32.store $heap offset=12
     local.get $ctx
   )
-  (func $"impl[T, E, $ R, $ S, F < Fn() -> Suspend[Result[T, E]] $ S & 'static] Layer[fn ! () -> Result[T, E] $ R,] for Fallback[F].wrap#1[i32, string, {open row}, {open row}, main#closure1]" (param $frame i32) (param $env i32) (param $ctx i32) (result i32 i32 i32) (local $t3 i32) (local $t6 i32) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $"impl[T, E, $ R, $ S, F < Fn() -> Suspend[Result[T, E]] $ S & 'static] Layer[fn ! () -> Result[T, E] $ R,] for Fallback[F].wrap#1[i32, string, {open row}, {open row}, main#closure1]" (param $frame i32) (param $env i32) (param $ctx i32) (result i32 i32 i32) (local $t3 i32) (local $t6 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -522,7 +522,8 @@
                 end
               end
               i32.const 0
-              local.set $t4
+              local.tee $t4
+              local.set $t5
               i32.const 1
               local.set $t6
               br 2
@@ -584,8 +585,6 @@
               local.get $env
               local.set $t5
               local.set $t4
-              i32.const 0
-              local.set $env
               br 1
             end
             local.get $t3
@@ -667,7 +666,7 @@
                 local.get $ctx
                 i32.load $heap
                 call_indirect $table0 (param i32) (result i32 i32 i32)
-                local.set $t7
+                local.set $env
                 local.set $t4
                 i32.eqz
                 if
@@ -802,25 +801,23 @@
             end
             local.get $t1
             i32.load $heap offset=36
-            local.tee $env
+            local.tee $t5
             if
-              local.get $env
+              local.get $t5
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $env
+                local.get $t5
                 call $rt:release_ref'2
               end
             end
-            i32.const 0
-            local.set $env
             local.get $t1
             i32.const 0
             i32.store $heap offset=36
-            local.get $t7
+            local.get $env
             local.set $t5
           end
           local.get $t1
@@ -831,10 +828,10 @@
             call $rt:release_ref'1
           end
           local.get $t1
-          local.get $env
+          i32.const 0
           i32.store $heap offset=28
           local.get $t1
-          local.get $env
+          i32.const 0
           i32.store $heap offset=32
           local.get $t1
           i32.load $heap offset=8
@@ -1176,13 +1173,10 @@
           local.get $result.0
           i32.eqz
           if
-    ;; 9 |     other := fn!() -> Result[i32, string]: .Ok(base + 2)
+    ;; 10 |     result := apply!(fallback(other, ())):
             i32.const 13
-    ;; 10 |     result := apply!(fallback(other, ())):
             local.get $t1
-    ;; 8 |     let base: i32 = 40
             i32.const 40
-    ;; 10 |     result := apply!(fallback(other, ())):
             i32.store $heap offset=12
             local.set $provider0
             local.get $t1
@@ -1357,10 +1351,8 @@
             call $rt:str
             local.set $provider0.vtable
           end
-          local.get $provider0.vtable
-          local.set $offset
           local.get $value
-          local.get $offset
+          local.get $provider0.vtable
           local.get $provider0
           call $write_signed_sized
           local.get $provider0.vtable

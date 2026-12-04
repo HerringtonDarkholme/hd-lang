@@ -33,7 +33,7 @@
   (import "fixture" "std/rt.cycle/COLLECT" (global $std/rt.cycle/COLLECT (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 13 funcref))
-  (func $start_and_drop'1 (param $frame i32) (param $program.0 i32) (param $program.1 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t3 i32) (local $t26 i32) (local $t5 i32) (local $t4 i32) (local $t7 i32) (local $t6 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i64) (local $t8 i32) (local $t17 i32) (local $t16 i32) (local $t15 i32) (local $t14 i64) (local $t13 i32) (local $t20 i32) (local $t19 i64) (local $t18 i32) (local $t25 i32) (local $t24 i32) (local $t23 i32) (local $t22 i32) (local $t21 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $start_and_drop'1 (param $frame i32) (param $program.0 i32) (param $program.1 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t3 i32) (local $t25 i32) (local $t5 i32) (local $t4 i32) (local $t7 i32) (local $t6 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i64) (local $t8 i32) (local $t17 i32) (local $t16 i32) (local $t15 i32) (local $t14 i64) (local $t13 i32) (local $t20 i32) (local $t19 i64) (local $t18 i32) (local $t21 i32) (local $t24 i32) (local $t23 i32) (local $t22 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 8 |     child := Command::new(program).spawn!()?
     global.get $stack
     global.get $stack_limit
@@ -215,7 +215,7 @@
             local.get $t18
             i32.store $heap offset=64
             local.get $provider0
-            local.get $t25
+            i32.const 0
             i32.store8 $heap offset=108
             local.get $provider0
             local.get $t21
@@ -641,38 +641,35 @@
                 call $rt:release_ref'2
               end
             end
-            i32.const 0
-            local.set $t3
             local.get $t1
             i32.load $heap
-            local.tee $t13
+            local.tee $t1
             if
-              local.get $t13
+              local.get $t1
               call $rt:release_ref'2
             end
             i32.const 0
             local.tee $program.1
             local.tee $provider0
             local.tee $program.0
+            local.tee $t3
             local.tee $t15
             local.tee $t16
             local.tee $t17
             local.tee $t18
             local.set $t20
             i32.const 1
-            local.set $t26
+            local.set $t25
             br 1
           end
           local.get $t13
           i32.const 8
           i32.eq
           if
-            local.get $t12
             local.get $t11
             local.get $t10
             local.set $program.1
             local.set $program.0
-            local.set $t25
           else
             local.get $t13
             local.get $t12
@@ -705,7 +702,7 @@
           i32.const -2147483646
           call $rt:new/class-2
           local.tee $t20
-          local.get $t25
+          local.get $t12
           i32.store $heap
           local.get $t20
           local.get $program.0
@@ -786,7 +783,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t26
+        local.get $t25
         if (result i32)
           local.get $frame
           local.get $frame
