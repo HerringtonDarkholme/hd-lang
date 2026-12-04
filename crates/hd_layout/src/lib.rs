@@ -593,19 +593,68 @@ fn by_parts<T: Clone>(
 
 /// The layouts and walks one link has computed, by stripped type
 /// ([`cached`]); a type's layout is fixed for the whole link.
-type Memo<T> = std::cell::RefCell<Option<hd_base::HashMap<Ty, T>>>;
+type Map<T> = hd_base::HashMap<Ty, T>;
 type VariantTypes = std::rc::Rc<Vec<Vec<Ty>>>;
 
 thread_local! {
-    static MEMS: Memo<StageResult<Mem>> = const { std::cell::RefCell::new(None) };
-    static TRACKS: Memo<bool> = const { std::cell::RefCell::new(None) };
-    static COUNTS: Memo<bool> = const { std::cell::RefCell::new(None) };
-    static DROPS: Memo<bool> = const { std::cell::RefCell::new(None) };
-    static THIN_REFS: Memo<bool> = const { std::cell::RefCell::new(None) };
-    static LOCAL_REFS: Memo<bool> = const { std::cell::RefCell::new(None) };
-    static FLATS: Memo<StageResult<std::rc::Rc<Flat>>> = const { std::cell::RefCell::new(None) };
-    static VARIANTS: Memo<Option<VariantTypes>> = const { std::cell::RefCell::new(None) };
-    static MEMBERS: Memo<StageResult<std::rc::Rc<Members>>> = const { std::cell::RefCell::new(None) };
+    /// The scope in place on this thread, if any.
+    static SCOPE: std::cell::RefCell<Option<Scope>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A layout cache scope's state on its thread: the memo maps.
+#[derive(Default)]
+struct Scope {
+    mems: Map<StageResult<Mem>>,
+    layouts: std::rc::Rc<Layouts>,
+    tracks: Map<bool>,
+    counts: Map<bool>,
+    drops: Map<bool>,
+    thin_refs: Map<bool>,
+    local_refs: Map<bool>,
+    flats: Map<StageResult<std::rc::Rc<Flat>>>,
+    variants: Map<Option<VariantTypes>>,
+    members: Map<StageResult<std::rc::Rc<Members>>>,
+}
+
+/// Whether a scope is in place on this thread.
+fn linked() -> bool {
+    SCOPE.with(|s| s.borrow().is_some())
+}
+
+/// `t`'s answer in the scope's map `field`, if one is in place and has it.
+fn lookup<T: Clone>(field: fn(&mut Scope) -> &mut Map<T>, t: Ty) -> Option<T> {
+    SCOPE.with(|s| {
+        s.borrow_mut()
+            .as_mut()
+            .and_then(|s| field(s).get(&t).cloned())
+    })
+}
+
+/// Records `t`'s answer in the scope's map `field`, if one is in place.
+fn remember<T>(field: fn(&mut Scope) -> &mut Map<T>, t: Ty, value: T) {
+    SCOPE.with(|s| {
+        if let Some(s) = s.borrow_mut().as_mut() {
+            field(s).insert(t, value);
+        }
+    });
+}
+
+/// `run` over the scope's map `field` when a scope is in place, else over a
+/// map of this call's own. The map is out of the scope while `run` runs, so
+/// a nested query sees it empty and `run` puts back what it learned.
+fn with_map<T, R>(field: fn(&mut Scope) -> &mut Map<T>, run: impl FnOnce(&mut Map<T>) -> R) -> R {
+    let held = SCOPE.with(|s| s.borrow_mut().as_mut().map(|s| std::mem::take(field(s))));
+    let linked = held.is_some();
+    let mut done = held.unwrap_or_default();
+    let got = run(&mut done);
+    if linked {
+        SCOPE.with(|s| {
+            if let Some(s) = s.borrow_mut().as_mut() {
+                *field(s) = done;
+            }
+        });
+    }
+    got
 }
 
 /// Runs `link` with the layout cache in place: within it, [`mem`] and
@@ -613,7 +662,7 @@ thread_local! {
 /// value costs its length, not its square, at every use.
 pub fn cached<R>(link: impl FnOnce() -> R) -> R {
     let _restore = Restore::set_aside();
-    Scope::fresh().put();
+    SCOPE.set(Some(Scope::default()));
     link()
 }
 
@@ -622,77 +671,13 @@ pub fn cached<R>(link: impl FnOnce() -> R) -> R {
 struct Restore(Option<Scope>, Option<u64>);
 impl Restore {
     fn set_aside() -> Self {
-        Self(Some(Scope::take()), ACTIVE_RUN.take())
+        Self(SCOPE.take(), ACTIVE_RUN.take())
     }
 }
 impl Drop for Restore {
     fn drop(&mut self) {
-        if let Some(outer) = self.0.take() {
-            outer.put();
-        }
+        SCOPE.set(self.0.take());
         ACTIVE_RUN.set(self.1);
-    }
-}
-
-/// A layout cache scope's state on its thread: the memo maps.
-struct Scope {
-    mems: Option<hd_base::HashMap<Ty, StageResult<Mem>>>,
-    layouts: Option<std::rc::Rc<Layouts>>,
-    tracks: Option<hd_base::HashMap<Ty, bool>>,
-    counts: Option<hd_base::HashMap<Ty, bool>>,
-    drops: Option<hd_base::HashMap<Ty, bool>>,
-    thin_refs: Option<hd_base::HashMap<Ty, bool>>,
-    local_refs: Option<hd_base::HashMap<Ty, bool>>,
-    flats: Option<hd_base::HashMap<Ty, StageResult<std::rc::Rc<Flat>>>>,
-    variants: Option<hd_base::HashMap<Ty, Option<VariantTypes>>>,
-    members: Option<hd_base::HashMap<Ty, StageResult<std::rc::Rc<Members>>>>,
-}
-
-impl Scope {
-    /// The thread's scope, leaving none in place.
-    fn take() -> Self {
-        Self {
-            mems: MEMS.take(),
-            layouts: layouts::LAYOUTS.take(),
-            tracks: TRACKS.take(),
-            counts: COUNTS.take(),
-            drops: DROPS.take(),
-            thin_refs: THIN_REFS.take(),
-            local_refs: LOCAL_REFS.take(),
-            flats: FLATS.take(),
-            variants: VARIANTS.take(),
-            members: MEMBERS.take(),
-        }
-    }
-
-    /// An empty scope.
-    fn fresh() -> Self {
-        Self {
-            mems: Some(hd_base::HashMap::default()),
-            layouts: Some(std::rc::Rc::default()),
-            tracks: Some(hd_base::HashMap::default()),
-            counts: Some(hd_base::HashMap::default()),
-            drops: Some(hd_base::HashMap::default()),
-            thin_refs: Some(hd_base::HashMap::default()),
-            local_refs: Some(hd_base::HashMap::default()),
-            flats: Some(hd_base::HashMap::default()),
-            variants: Some(hd_base::HashMap::default()),
-            members: Some(hd_base::HashMap::default()),
-        }
-    }
-
-    /// Puts the scope in place on the thread.
-    fn put(self) {
-        MEMS.set(self.mems);
-        layouts::LAYOUTS.set(self.layouts);
-        TRACKS.set(self.tracks);
-        COUNTS.set(self.counts);
-        DROPS.set(self.drops);
-        THIN_REFS.set(self.thin_refs);
-        LOCAL_REFS.set(self.local_refs);
-        FLATS.set(self.flats);
-        VARIANTS.set(self.variants);
-        MEMBERS.set(self.members);
     }
 }
 
@@ -721,29 +706,29 @@ pub fn cached_for_run<R>(run: u64, body: impl FnOnce() -> R) -> R {
     }
     impl Drop for Keep {
         fn drop(&mut self) {
-            let ours = Scope::take();
-            if let Some(outer) = self.outer.take() {
-                outer.put();
-            }
+            let ours = SCOPE.take();
+            SCOPE.set(self.outer.take());
             ACTIVE_RUN.set(self.outer_run);
-            if !std::thread::panicking() {
+            if !std::thread::panicking()
+                && let Some(ours) = ours
+            {
                 RUN_SCOPE.set(Some((self.run, ours)));
             }
         }
     }
-    if MEMS.with(|m| m.borrow().is_some()) {
+    if linked() {
         return body();
     }
     let ours = match RUN_SCOPE.take() {
         Some((key, scope)) if key == run => scope,
-        _ => Scope::fresh(),
+        _ => Scope::default(),
     };
     let _keep = Keep {
         run,
-        outer: Some(Scope::take()),
+        outer: SCOPE.take(),
         outer_run: ACTIVE_RUN.replace(Some(run)),
     };
-    ours.put();
+    SCOPE.set(Some(ours));
     body()
 }
 
@@ -765,23 +750,16 @@ pub fn cached_apart_for_run<R>(run: u64, body: impl FnOnce() -> R) -> R {
     cached_for_run(run, body)
 }
 
-/// [`by_parts`] over `memo`'s map when a link has one in place, else over
-/// a map of this call's own.
-fn memoized<T: Clone + 'static>(
-    memo: &'static std::thread::LocalKey<Memo<T>>,
+/// [`by_parts`] over the scope's map `field` when a link has one in place,
+/// else over a map of this call's own.
+fn memoized<T: Clone>(
+    field: fn(&mut Scope) -> &mut Map<T>,
     pool: &InternPool,
     env: &dyn ProgramEnv,
     t: Ty,
     one: &PartFn<'_, T>,
 ) -> T {
-    let held = memo.take();
-    let linked = held.is_some();
-    let mut done = held.unwrap_or_default();
-    let got = by_parts(pool, env, t, &mut done, one);
-    if linked {
-        memo.set(Some(done));
-    }
-    got
+    with_map(field, |done| by_parts(pool, env, t, done, one))
 }
 
 /// A concrete type's layout. A type not laid out yet has its [`Layout`]
@@ -789,11 +767,11 @@ fn memoized<T: Clone + 'static>(
 /// before any of its parts' leaves is copied.
 pub fn mem(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> StageResult<Mem> {
     let u = strip_newtype(pool, env, t);
-    if let Some(got) = MEMS.with(|m| m.borrow().as_ref().and_then(|m| m.get(&u).cloned())) {
+    if let Some(got) = lookup(|s| &mut s.mems, u) {
         return got;
     }
     layout(pool, env, u)?;
-    memoized(&MEMS, pool, env, u, &|u, part| {
+    memoized(|s| &mut s.mems, pool, env, u, &|u, part| {
         mem_one(pool, env, u, part, true)
     })
 }
@@ -883,11 +861,7 @@ fn enum_flat_by(
     if !full {
         return Ok(got?.mem.clone());
     }
-    FLATS.with(|m| {
-        if let Some(m) = m.borrow_mut().as_mut() {
-            m.insert(t, got.clone());
-        }
-    });
+    remember(|s| &mut s.flats, t, got.clone());
     Ok(got?.mem.clone())
 }
 
@@ -1020,7 +994,7 @@ pub fn ref_leaves(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> Vec<RefLeaf
 /// or local reference, or a `Drop` hook. Memoized per link.
 #[must_use]
 pub fn tracked(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> bool {
-    memoized(&TRACKS, pool, env, t, &|u, part| {
+    memoized(|s| &mut s.tracks, pool, env, t, &|u, part| {
         holds_one(pool, env, u, part, false)
     })
 }
@@ -1030,7 +1004,7 @@ pub fn tracked(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> bool {
 /// hook. Memoized per link.
 #[must_use]
 pub fn counted(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> bool {
-    memoized(&COUNTS, pool, env, t, &|u, part| {
+    memoized(|s| &mut s.counts, pool, env, t, &|u, part| {
         holds_one(pool, env, u, part, true)
     })
 }
@@ -1074,7 +1048,7 @@ fn holds_one(
 /// frame construction later computes the guarded leaf plan once per parameter.
 pub fn holds_local_ref(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> bool {
     memoized(
-        &LOCAL_REFS,
+        |s| &mut s.local_refs,
         pool,
         env,
         t,
@@ -1093,7 +1067,7 @@ pub fn holds_local_ref(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> bool {
 /// reference counts either way, and a collection's elements or a boxed
 /// enum's payload are not held by value.
 pub fn holds_thin_ref(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> bool {
-    memoized(&THIN_REFS, pool, env, t, &|t, part| {
+    memoized(|s| &mut s.thin_refs, pool, env, t, &|t, part| {
         if let Kind::Ref { fat, .. } = kind(pool, env, t) {
             return !fat;
         }
@@ -1362,7 +1336,7 @@ pub fn members(
 ) -> StageResult<std::rc::Rc<Members>> {
     let t = strip_newtype(pool, env, t);
     crate::work::member_layouts(1);
-    if let Some(got) = MEMBERS.with(|m| m.borrow().as_ref().and_then(|m| m.get(&t).cloned())) {
+    if let Some(got) = lookup(|s| &mut s.members, t) {
         return got;
     }
     let tys: Vec<Ty> = match pool.get(t) {
@@ -1373,11 +1347,7 @@ pub fn members(
     crate::work::member_layouts(tys.len());
     let got =
         payload_mem(pool, env, &tys).map(|(_, parts)| std::rc::Rc::new(Members { tys, parts }));
-    MEMBERS.with(|m| {
-        if let Some(m) = m.borrow_mut().as_mut() {
-            m.insert(t, got.clone());
-        }
-    });
+    remember(|s| &mut s.members, t, got.clone());
     got
 }
 
@@ -1630,18 +1600,14 @@ pub fn flat(
     t: Ty,
 ) -> StageResult<Option<std::rc::Rc<Flat>>> {
     let t = strip_newtype(pool, env, t);
-    if let Some(got) = FLATS.with(|m| m.borrow().as_ref().and_then(|m| m.get(&t)).cloned()) {
+    if let Some(got) = lookup(|s| &mut s.flats, t) {
         return got.map(Some);
     }
     let Some(vs) = variants(pool, env, t) else {
         return Ok(None);
     };
     let got = enum_mem(pool, env, &vs).map(std::rc::Rc::new);
-    FLATS.with(|m| {
-        if let Some(m) = m.borrow_mut().as_mut() {
-            m.insert(t, got.clone());
-        }
-    });
+    remember(|s| &mut s.flats, t, got.clone());
     got.map(Some)
 }
 
@@ -1953,14 +1919,7 @@ fn assemble(
 /// never bound twice (a `UniqList`). A newtype layer counts as well as its
 /// base: `type Flag(usize)` with a `Drop` of its own holds one.
 pub fn holds_drop(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> bool {
-    let held = DROPS.take();
-    let linked = held.is_some();
-    let mut done = held.unwrap_or_default();
-    let got = drops_by_parts(pool, env, t, &mut done);
-    if linked {
-        DROPS.set(Some(done));
-    }
-    got
+    with_map(|s| &mut s.drops, |done| drops_by_parts(pool, env, t, done))
 }
 
 /// [`holds_drop`] over `memo`, a map the caller keeps across links and
@@ -2053,18 +2012,14 @@ pub fn variants(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> Option<Varian
 }
 
 fn cached_variants(t: Ty, build: impl FnOnce() -> Option<Vec<Vec<Ty>>>) -> Option<VariantTypes> {
-    if let Some(got) = VARIANTS.with(|m| m.borrow().as_ref().and_then(|m| m.get(&t)).cloned()) {
+    if let Some(got) = lookup(|s| &mut s.variants, t) {
         return got;
     }
     let got = build().map(|vs| {
         crate::work::member_layouts(vs.len());
         std::rc::Rc::new(vs)
     });
-    VARIANTS.with(|m| {
-        if let Some(m) = m.borrow_mut().as_mut() {
-            m.insert(t, got.clone());
-        }
-    });
+    remember(|s| &mut s.variants, t, got.clone());
     got
 }
 
@@ -2228,14 +2183,7 @@ mod tests {
     }
 
     fn caches_are_absent() -> bool {
-        MEMS.with(|m| m.borrow().is_none())
-            && TRACKS.with(|w| w.borrow().is_none())
-            && COUNTS.with(|w| w.borrow().is_none())
-            && DROPS.with(|d| d.borrow().is_none())
-            && THIN_REFS.with(|r| r.borrow().is_none())
-            && LOCAL_REFS.with(|r| r.borrow().is_none())
-            && FLATS.with(|d| d.borrow().is_none())
-            && VARIANTS.with(|d| d.borrow().is_none())
+        !linked()
     }
 
     #[test]
@@ -2275,10 +2223,7 @@ mod tests {
         let second = query(1);
         assert!(matches!((&first, &second), (Some(a), Some(b)) if std::rc::Rc::ptr_eq(a, b)));
         assert_eq!(builds.get(), 1, "one build for the run's two bodies");
-        assert!(
-            MEMS.with(|m| m.borrow().is_none()),
-            "no cache in place between bodies"
-        );
+        assert!(!linked(), "no cache in place between bodies");
         query(2);
         assert_eq!(builds.get(), 2, "another run builds its own");
         query(1);
@@ -2291,10 +2236,7 @@ mod tests {
             cached_for_run(1, || panic!("caught compiler panic"));
         }));
         assert!(panicked.is_err());
-        assert!(
-            MEMS.with(|m| m.borrow().is_none()),
-            "the panic leaves no cache in place"
-        );
+        assert!(!linked(), "the panic leaves no cache in place");
         query(1);
         assert_eq!(builds.get(), 4, "a panic drops the run's cache");
     }
@@ -2379,50 +2321,27 @@ mod tests {
     #[test]
     fn a_panicking_nested_cache_scope_restores_both_outer_caches() {
         cached(|| {
-            MEMS.with(|m| {
-                m.borrow_mut()
-                    .as_mut()
-                    .expect("outer layout cache")
-                    .insert(Ty::VOID, Ok(Mem::NEVER));
-            });
-            TRACKS.with(|w| {
-                w.borrow_mut()
-                    .as_mut()
-                    .expect("outer tracked cache")
-                    .insert(Ty::VOID, true);
-            });
+            remember(|s| &mut s.mems, Ty::VOID, Ok(Mem::NEVER));
+            remember(|s| &mut s.tracks, Ty::VOID, true);
 
             let result = catch_unwind(AssertUnwindSafe(|| {
                 cached(|| {
-                    MEMS.with(|m| {
-                        assert!(m.borrow().as_ref().is_some_and(hd_base::HashMap::is_empty));
-                    });
-                    TRACKS.with(|w| {
-                        assert!(w.borrow().as_ref().is_some_and(hd_base::HashMap::is_empty));
-                    });
+                    assert!(lookup(|s| &mut s.mems, Ty::VOID).is_none());
+                    assert!(lookup(|s| &mut s.tracks, Ty::VOID).is_none());
                     panic!("nested cache scope test");
                 });
             }));
             assert!(result.is_err());
 
-            MEMS.with(|m| {
-                let m = m.borrow();
-                let saved = m
-                    .as_ref()
-                    .and_then(|m| m.get(&Ty::VOID))
-                    .expect("restored outer layout");
-                assert!(saved.as_ref().is_ok_and(|m| *m == Mem::NEVER));
-            });
-            TRACKS.with(|w| {
-                let w = w.borrow();
-                assert_eq!(w.as_ref().and_then(|w| w.get(&Ty::VOID)), Some(&true));
-            });
+            let saved = lookup(|s| &mut s.mems, Ty::VOID).expect("restored outer layout");
+            assert!(saved.as_ref().is_ok_and(|m| *m == Mem::NEVER));
+            assert_eq!(lookup(|s| &mut s.tracks, Ty::VOID), Some(true));
         });
         assert!(caches_are_absent());
     }
 
     fn tuple_mem(pool: &InternPool, ty: Ty) -> StageResult<Mem> {
-        if let Some(saved) = MEMS.with(|m| m.borrow().as_ref().and_then(|m| m.get(&ty)).cloned()) {
+        if let Some(saved) = lookup(|s| &mut s.mems, ty) {
             return saved;
         }
         let (elems, _) = pool.product_parts(ty).expect("test product");
@@ -2432,12 +2351,7 @@ mod tests {
             TyData::Prim(Prim::String) => Mem::string(),
             _ => panic!("test tuple item"),
         };
-        MEMS.with(|m| {
-            m.borrow_mut()
-                .as_mut()
-                .expect("layout cache")
-                .insert(ty, Ok(computed.clone()));
-        });
+        remember(|s| &mut s.mems, ty, Ok(computed.clone()));
         Ok(computed)
     }
 
