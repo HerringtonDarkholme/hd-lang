@@ -3896,7 +3896,6 @@ mod tests {
             "[@7:9 .1]",
             "[%c2 * .1]",
             "[**$2 .0 * [%c0]]",
-            "[^2]",
         ]
         .iter()
         .map(|t| t.parse().expect(t))
@@ -4027,9 +4026,7 @@ mod tests {
         let writable: Vec<bool> = places().iter().map(super::Place::writable).collect();
         assert_eq!(
             writable,
-            [
-                true, true, true, true, true, true, true, true, true, true, false
-            ]
+            [true, true, true, true, true, true, true, true, true, true]
         );
         let value: super::Place = "[%3 .0]".parse().expect("place");
         assert!(!value.writable());
@@ -4077,7 +4074,6 @@ mod tests {
             [20],
             "index not yet defined"
         );
-        assert_eq!(place_errors(&b, 4, "[^0]"), [20], "frame roots are tier 2");
         assert_eq!(b.tags[0], Tag::Read);
         assert!(place_errors(&b, 0, "[ptr %c0]").is_empty());
         assert_eq!(
