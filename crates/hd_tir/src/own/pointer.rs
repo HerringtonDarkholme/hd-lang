@@ -60,6 +60,11 @@ pub trait Context {
     fn dyn_receiver(&self, id: InstId, value: usize) -> Option<DefId>;
     fn param_locals(&self, id: InstId) -> Vec<usize>;
     fn conversions(&self) -> Vec<Conversion>;
+    /// Maps `items`, the output in item order. A context whose link runs
+    /// on several threads maps them there; by default, on this thread.
+    fn map<T: Sync, R: Send>(&self, items: &[T], f: impl Fn(&T) -> R + Sync + Send) -> Vec<R> {
+        items.iter().map(f).collect()
+    }
 }
 
 /// Link-time answers read by the emitter. No loan policy lives in the reader.
@@ -298,10 +303,44 @@ fn accesses(
 }
 
 /// Compute the complete link-time loan table, preserving content/source order.
+///
+/// Each instance's facts (its roots and accesses, then its kept loans) are
+/// its own, so they are mapped on the context's threads ([`Context::map`])
+/// and folded in instance order, as rustc maps its codegen units and then
+/// merges them in a fixed order: the table is the same at any thread count.
 #[must_use]
-pub fn decide(cx: &impl Context) -> Decisions {
+pub fn decide(cx: &(impl Context + Sync)) -> Decisions {
+    let dyn_types = dyn_types(cx);
+    let order = cx.order();
+    // Each distinct body's read roots and shared locals, once.
+    let mut bodies: Vec<&Body> = Vec::new();
+    let mut body_at: HashMap<usize, usize> = HashMap::default();
+    for id in order {
+        if let (Some(b), Some(_)) = (cx.body(*id), cx.source(*id)) {
+            body_at
+                .entry(std::ptr::from_ref(b).addr())
+                .or_insert_with(|| {
+                    bodies.push(b);
+                    bodies.len() - 1
+                });
+        }
+    }
+    let prepared = cx.map(&bodies, |b| prepare(cx, b));
+    // Each instance's root facts and accesses.
+    let facts = cx.map(order, |id| {
+        let b = cx.body(*id)?;
+        cx.source(*id)?;
+        let (storage, shared) = prepared[body_at[&std::ptr::from_ref(b).addr()]].clone();
+        let r = Roots {
+            storage,
+            shared,
+            pointers: pointer_locals(cx, b, cx.instructions(*id)),
+        };
+        let a = accesses(cx, &dyn_types, *id, b, &r);
+        Some((r, a))
+    });
     let mut out = Decisions {
-        dyn_types: dyn_types(cx),
+        dyn_types,
         ..Decisions::default()
     };
     // Each body's accesses, and the program's per-type counts.
@@ -315,18 +354,13 @@ pub fn decide(cx: &impl Context) -> Decisions {
     let mut seen: HashSet<(Ty, bool, Source)> = HashSet::default();
     let mut count_w: HashMap<Ty, u32> = HashMap::default();
     let mut count_r: HashMap<Ty, u32> = HashMap::default();
-    // Each instance's root facts, built once per distinct body.
-    let mut prepared: Prepared = HashMap::default();
-    let mut roots: HashMap<InstId, std::sync::Arc<Roots>> = HashMap::default();
-    for id in cx.order() {
-        let Some(b) = cx.body(*id) else {
+    let mut roots: HashMap<InstId, Roots> = HashMap::default();
+    for (id, fact) in order.iter().zip(facts) {
+        let (Some(b), Some((item, args, sub_body)), Some((r, a))) =
+            (cx.body(*id), cx.source(*id), fact)
+        else {
             continue;
         };
-        let Some((item, args, sub_body)) = cx.source(*id) else {
-            continue;
-        };
-        let r = roots_of(cx, &mut prepared, &mut roots, *id, b);
-        let a = accesses(cx, &out.dyn_types, *id, b, &r);
         let mut at: Vec<u32> = a.keys().copied().collect();
         at.sort_stable();
         let mut rank: HashMap<hd_base::NodeIdx, u32> = HashMap::default();
@@ -350,145 +384,221 @@ pub fn decide(cx: &impl Context) -> Decisions {
                 }
             }
         }
+        roots.insert(*id, r);
         accs.insert(*id, a);
     }
-    // Each instance's summary, with its callees', to a fixed point.
-    let mut sums: HashMap<InstId, Eff> = HashMap::default();
-    for (id, a) in &accs {
-        let mut e = Eff::default();
-        for acc in a.values() {
-            e.w.extend(acc.w.iter().copied());
-            e.r.extend(acc.r.iter().copied());
-            e.any |= acc.any;
-        }
-        sums.insert(*id, e);
-    }
-    let ids: Vec<InstId> = cx
-        .order()
+    let ids: Vec<InstId> = order
         .iter()
         .copied()
         .filter(|i| accs.contains_key(i))
         .collect();
-    loop {
-        let mut grew = false;
-        for id in &ids {
-            let callees: Vec<InstId> = accs[id].values().flat_map(|a| a.callees.clone()).collect();
-            let mut e = sums[id].clone();
-            for c in callees {
-                match sums.get(&c) {
-                    Some(ce) => {
-                        let ce = ce.clone();
-                        grew |= e.add(&ce);
-                    }
-                    None => grew |= !std::mem::replace(&mut e.any, true),
-                }
-            }
-            sums.insert(*id, e);
-        }
-        if !grew {
-            break;
-        }
-    }
-    // Whether the program accesses `t` through a `*T` beyond `own`'s.
-    let program = |t: Ty, excl: bool, own: Option<&Acc>| -> bool {
-        let less = |list: Option<&Vec<Ty>>| usize::from(list.is_some_and(|l| l.contains(&t)));
-        let w = count_w.get(&t).copied().unwrap_or(0) as usize - less(own.map(|a| &a.w));
-        let r = count_r.get(&t).copied().unwrap_or(0) as usize - less(own.map(|a| &a.r));
-        w > 0 || (excl && r > 0)
-    };
-    let mut kept: Vec<(LoanSite, Ty, bool)> = Vec::new();
-    let mut topos: HashMap<*const Body, Box<crate::ir::Topology>> = HashMap::default();
-    for id in &ids {
-        let b = cx.body(*id).expect("body");
-        let n = u32::try_from(b.tags.len()).expect("insts");
-        let effects = std::cell::OnceCell::new();
-        let meets = |from, to, excluded: &[u32], ty, exclusive| {
-            effects
-                .get_or_init(|| EffectIndex::new(&accs[id], &sums))
-                .meets(from, to, excluded, ty, exclusive)
-        };
-        // Each loan's range: from its site, or from the start of a loop
-        // whose next round it may outlive (a close past the loop), to its
-        // last `LoanClose`, or the body's end with none. Cost: one pass over
-        // the instance's instructions, then each begin's loops.
-        // An instance with no loan needs no structure: a closure's sub-body
-        // instance reads the whole body's, built once per body.
-        if !cx
-            .instructions(*id)
+    let sums = summaries(&ids, &accs);
+    // An instance with no loan needs no structure: a closure's sub-body
+    // instance reads the whole body's, built once per body.
+    let loans = |id: InstId, b: &Body| {
+        cx.instructions(id)
             .iter()
             .any(|&i| b.tags[i] == Tag::LoanBegin)
-        {
-            continue;
-        }
-        let topo = &**topos
-            .entry(std::ptr::from_ref(b))
-            .or_insert_with(|| Box::new(crate::ir::Topology::new(b)));
-        let mut last_close: HashMap<u32, u32> = HashMap::default();
-        // A two-phase site's loan becomes exclusive at its call.
-        let mut activated: HashSet<u32> = HashSet::default();
-        for &i in cx.instructions(*id) {
-            if b.tags[i] == Tag::LoanClose {
-                let end = last_close.entry(b.data[i][0]).or_insert(0);
-                *end = (*end).max(u32::try_from(i).expect("insts") + 1);
-            }
-            if b.tags[i] == Tag::LoanBegin && b.data[i][1] & loan_word::ACTIVATE != 0 {
-                activated.insert(b.data[i][0]);
-            }
-        }
-        for &i in cx.instructions(*id) {
-            if b.tags[i] != Tag::LoanBegin {
-                continue;
-            }
-            let [v, word] = b.data[i];
-            if word & loan_word::ACTIVATE != 0 {
-                continue;
-            }
-            let iu = crate::ir::u32_of(i);
-            let hi = last_close.get(&iu).copied().unwrap_or(n);
-            let mut lo = v;
-            let mut l = topo.loop_of[v as usize];
-            while l != NONE {
-                if hi > l {
-                    lo = lo.min(topo.first[l as usize]);
-                }
-                l = topo.loop_of[l as usize];
-            }
-            let excl = word & loan_word::EXCL != 0 || activated.contains(&v);
-            let own = accs[id].get(&v);
-            let r = roots_of(cx, &mut prepared, &mut roots, *id, b);
-            ref_sites(cx, b, *id, v, &r, |site, object, x| {
-                if program(object, x, own) && meets(lo, hi, &[v], object, x) {
-                    kept.push((site, object, x));
-                }
-            });
-            if b.tags[v as usize] != Tag::Ref {
-                // A lent `*T` (read, or forwarded to its value): its whole
-                // object, or a `*dyn` receiver's payload types.
-                let whole = match cx.reference(b.ty[v as usize]) {
-                    Some(Reference {
-                        target,
-                        whole: true,
-                        fat: false,
-                        ..
-                    }) => vec![target],
-                    _ => cx
-                        .dyn_receiver(*id, v as usize)
-                        .and_then(|tr| out.dyn_types.get(&tr).cloned())
-                        .unwrap_or_default(),
-                };
-                for t in whole {
-                    if program(t, excl, own) && meets(lo, hi, &[v], t, excl) {
-                        kept.push(((*id, v, u32::MAX), t, excl));
-                    }
-                }
-            }
+    };
+    let mut lent: Vec<&Body> = Vec::new();
+    let mut lent_at: HashMap<usize, usize> = HashMap::default();
+    for id in &ids {
+        let b = cx.body(*id).expect("body");
+        if loans(*id, b) {
+            lent_at
+                .entry(std::ptr::from_ref(b).addr())
+                .or_insert_with(|| {
+                    lent.push(b);
+                    lent.len() - 1
+                });
         }
     }
-    for (site, object, excl) in kept {
+    let topos = cx.map(&lent, |b| crate::ir::Topology::new(b));
+    let cx_out = &out;
+    let kept = cx.map(&ids, |id| {
+        let b = cx.body(*id).expect("body");
+        if !loans(*id, b) {
+            return Vec::new();
+        }
+        let topo = &topos[lent_at[&std::ptr::from_ref(b).addr()]];
+        let own_accs = &accs[id];
+        kept_loans(
+            cx,
+            cx_out,
+            *id,
+            b,
+            topo,
+            &roots[id],
+            own_accs,
+            &|t, excl, own| program(&count_w, &count_r, t, excl, own),
+            &|| EffectIndex::new(own_accs, &sums),
+        )
+    });
+    for (site, object, excl) in kept.into_iter().flatten() {
         out.kept.insert(site);
         *out.lent.entry(object).or_insert(false) |= excl;
     }
     out
+}
+
+/// Whether the program accesses `t` through a `*T` beyond `own`'s.
+fn program(
+    count_w: &HashMap<Ty, u32>,
+    count_r: &HashMap<Ty, u32>,
+    t: Ty,
+    excl: bool,
+    own: Option<&Acc>,
+) -> bool {
+    let less = |list: Option<&Vec<Ty>>| usize::from(list.is_some_and(|l| l.contains(&t)));
+    let w = count_w.get(&t).copied().unwrap_or(0) as usize - less(own.map(|a| &a.w));
+    let r = count_r.get(&t).copied().unwrap_or(0) as usize - less(own.map(|a| &a.r));
+    w > 0 || (excl && r > 0)
+}
+
+/// Instance `id`'s kept loans, in its instruction order: body `b` with
+/// its loop structure `topo` and root facts `r`.
+#[allow(clippy::too_many_arguments)]
+fn kept_loans<'a>(
+    cx: &impl Context,
+    out: &Decisions,
+    id: InstId,
+    b: &Body,
+    topo: &crate::ir::Topology,
+    r: &Roots,
+    accs: &HashMap<u32, Acc>,
+    program: &dyn Fn(Ty, bool, Option<&Acc>) -> bool,
+    effects: &dyn Fn() -> EffectIndex<'a>,
+) -> Vec<(LoanSite, Ty, bool)> {
+    let mut kept = Vec::new();
+    let n = u32::try_from(b.tags.len()).expect("insts");
+    let index = std::cell::OnceCell::new();
+    let meets = |from, to, excluded: &[u32], ty, exclusive| {
+        index
+            .get_or_init(effects)
+            .meets(from, to, excluded, ty, exclusive)
+    };
+    // Each loan's range: from its site, or from the start of a loop
+    // whose next round it may outlive (a close past the loop), to its
+    // last `LoanClose`, or the body's end with none. Cost: one pass over
+    // the instance's instructions, then each begin's loops.
+    let mut last_close: HashMap<u32, u32> = HashMap::default();
+    // A two-phase site's loan becomes exclusive at its call.
+    let mut activated: HashSet<u32> = HashSet::default();
+    for &i in cx.instructions(id) {
+        if b.tags[i] == Tag::LoanClose {
+            let end = last_close.entry(b.data[i][0]).or_insert(0);
+            *end = (*end).max(u32::try_from(i).expect("insts") + 1);
+        }
+        if b.tags[i] == Tag::LoanBegin && b.data[i][1] & loan_word::ACTIVATE != 0 {
+            activated.insert(b.data[i][0]);
+        }
+    }
+    for &i in cx.instructions(id) {
+        if b.tags[i] != Tag::LoanBegin {
+            continue;
+        }
+        let [v, word] = b.data[i];
+        if word & loan_word::ACTIVATE != 0 {
+            continue;
+        }
+        let iu = crate::ir::u32_of(i);
+        let hi = last_close.get(&iu).copied().unwrap_or(n);
+        let mut lo = v;
+        let mut l = topo.loop_of[v as usize];
+        while l != NONE {
+            if hi > l {
+                lo = lo.min(topo.first[l as usize]);
+            }
+            l = topo.loop_of[l as usize];
+        }
+        let excl = word & loan_word::EXCL != 0 || activated.contains(&v);
+        let own = accs.get(&v);
+        ref_sites(cx, b, id, v, r, |site, object, x| {
+            if program(object, x, own) && meets(lo, hi, &[v], object, x) {
+                kept.push((site, object, x));
+            }
+        });
+        if b.tags[v as usize] != Tag::Ref {
+            // A lent `*T` (read, or forwarded to its value): its whole
+            // object, or a `*dyn` receiver's payload types.
+            let whole = match cx.reference(b.ty[v as usize]) {
+                Some(Reference {
+                    target,
+                    whole: true,
+                    fat: false,
+                    ..
+                }) => vec![target],
+                _ => cx
+                    .dyn_receiver(id, v as usize)
+                    .and_then(|tr| out.dyn_types.get(&tr).cloned())
+                    .unwrap_or_default(),
+            };
+            for t in whole {
+                if program(t, excl, own) && meets(lo, hi, &[v], t, excl) {
+                    kept.push(((id, v, u32::MAX), t, excl));
+                }
+            }
+        }
+    }
+    kept
+}
+
+/// Each instance's summary: its own accesses with those of every instance
+/// it reaches through calls, and `any` when one of them calls an instance
+/// with no accesses row. That is a union over reachability, so it is made
+/// once per strongly connected component of the call graph, in Tarjan's
+/// finishing order (each after the components it calls), as LLVM's
+/// interprocedural mod/ref summaries are. Cost: O(instances + call edges)
+/// set unions, where a round-robin fixed point re-copied every callee's
+/// summary every round, about the call graph's depth in rounds.
+fn summaries(ids: &[InstId], accs: &HashMap<InstId, HashMap<u32, Acc>>) -> HashMap<InstId, Eff> {
+    let at: HashMap<InstId, u32> = ids
+        .iter()
+        .enumerate()
+        .map(|(k, id)| (*id, hd_base::scc::node(k)))
+        .collect();
+    // Each instance's callees with a row, in order, and whether it calls
+    // one without.
+    let mut unknown = vec![false; ids.len()];
+    let succ: Vec<Vec<u32>> = ids
+        .iter()
+        .enumerate()
+        .map(|(k, id)| {
+            let mut out = Vec::new();
+            for c in accs[id].values().flat_map(|a| &a.callees) {
+                match at.get(c) {
+                    Some(&j) => out.push(j),
+                    None => unknown[k] = true,
+                }
+            }
+            out
+        })
+        .collect();
+    let sccs = hd_base::scc::sccs(ids.len(), |v, out| out.extend(&succ[v as usize]));
+    let mut comps: Vec<Eff> = Vec::with_capacity(sccs.len());
+    for (c, members) in sccs.iter().enumerate() {
+        let mut e = Eff::default();
+        for &m in members {
+            let m = m as usize;
+            for acc in accs[&ids[m]].values() {
+                e.w.extend(acc.w.iter().copied());
+                e.r.extend(acc.r.iter().copied());
+                e.any |= acc.any;
+            }
+            e.any |= unknown[m];
+            for &s in &succ[m] {
+                let sc = sccs.comp[s as usize] as usize;
+                if sc != c {
+                    e.add(&comps[sc]);
+                }
+            }
+        }
+        comps.push(e);
+    }
+    ids.iter()
+        .enumerate()
+        .map(|(k, id)| (*id, comps[sccs.comp[k] as usize].clone()))
+        .collect()
 }
 
 fn mutable(cx: &impl Context, ty: Ty) -> bool {
@@ -673,48 +783,29 @@ struct Roots {
 }
 
 /// Each body's shared root facts: its read roots and its shared locals.
-type Prepared = HashMap<*const Body, (std::sync::Arc<Vec<Root>>, std::sync::Arc<HashSet<usize>>)>;
-
-/// Instance `id`'s root facts, its body's shared parts built once.
-fn roots_of(
+/// A body's read roots and the locals its closures share, which every
+/// instance of the body reads.
+fn prepare(
     cx: &impl Context,
-    prepared: &mut Prepared,
-    roots: &mut HashMap<InstId, std::sync::Arc<Roots>>,
-    id: InstId,
     b: &Body,
-) -> std::sync::Arc<Roots> {
-    if let Some(r) = roots.get(&id) {
-        return std::sync::Arc::clone(r);
-    }
-    let (storage, shared) = prepared
-        .entry(std::ptr::from_ref(b))
-        .or_insert_with(|| {
-            cx.shared_census();
-            let recursive = super::RecursiveBindings::new(b);
-            let shared = (0..b.len())
-                .filter(|&ci| b.tags[ci] == Tag::Closure)
-                .flat_map(|ci| super::closure_captures(b, ci, &recursive))
-                .filter_map(|(l, shared)| shared.then_some(l))
-                .chain(
-                    b.inlined
-                        .shared
-                        .iter()
-                        .map(|&(_, c)| b.cap_local[c as usize].idx()),
-                )
-                .collect();
-            (
-                std::sync::Arc::new(b.read_roots()),
-                std::sync::Arc::new(shared),
-            )
-        })
-        .clone();
-    let r = std::sync::Arc::new(Roots {
-        storage,
-        shared,
-        pointers: pointer_locals(cx, b, cx.instructions(id)),
-    });
-    roots.insert(id, std::sync::Arc::clone(&r));
-    r
+) -> (std::sync::Arc<Vec<Root>>, std::sync::Arc<HashSet<usize>>) {
+    cx.shared_census();
+    let recursive = super::RecursiveBindings::new(b);
+    let shared = (0..b.len())
+        .filter(|&ci| b.tags[ci] == Tag::Closure)
+        .flat_map(|ci| super::closure_captures(b, ci, &recursive))
+        .filter_map(|(l, shared)| shared.then_some(l))
+        .chain(
+            b.inlined
+                .shared
+                .iter()
+                .map(|&(_, c)| b.cap_local[c as usize].idx()),
+        )
+        .collect();
+    (
+        std::sync::Arc::new(b.read_roots()),
+        std::sync::Arc::new(shared),
+    )
 }
 
 /// The local references of `b` that hold only whole `*T` values: every

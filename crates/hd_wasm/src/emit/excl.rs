@@ -72,8 +72,8 @@ pub(super) fn call_info(
 }
 
 /// Install the TIR link pass's pointer-loan tables for emission.
-pub(crate) fn collect_loans(input: &Input<'_>, m: &mut Module) {
-    let decisions = super::loan_facts::decide(input, m);
+pub(crate) fn collect_loans(input: &Input<'_>, m: &mut Module, layouts: u64) {
+    let decisions = super::loan_facts::decide(input, m, layouts);
     let facts = m.facts_mut();
     facts.kept_sites = decisions
         .kept

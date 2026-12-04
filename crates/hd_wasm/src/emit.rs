@@ -1090,9 +1090,19 @@ pub(crate) fn callee_params(
     item: DefId,
     args: TyList,
 ) -> Vec<Ty> {
+    params_of(input, m.inst(key), item, args)
+}
+
+/// [`callee_params`] of the callee whose instance is `inst`, if any.
+pub(crate) fn params_of(
+    input: &Input<'_>,
+    inst: Option<hd_base::InstId>,
+    item: DefId,
+    args: TyList,
+) -> Vec<Ty> {
     let (pool, env) = (input.pool, input.env);
     let t = &input.collected.table;
-    if let Some(id) = m.inst(key)
+    if let Some(id) = inst
         && t.sub[id.idx()] == Sub::Body(0)
         && let Some(b) = (input.body)(id)
     {

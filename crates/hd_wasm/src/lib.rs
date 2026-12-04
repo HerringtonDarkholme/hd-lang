@@ -864,10 +864,16 @@ fn link_prepared(
             .then(|| (input.mutation_targets)())
             .flatten(),
     );
+    // A pool thread keeps one layout cache for this link's maps, as the
+    // link's own thread has its own (`hd_layout::cached_for_run`).
+    let layouts = {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        1 << 63 | NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    };
     let span = hd_base::trace::span("phase", || "link: emit prepare".to_owned());
     address_globals(input, &mut m, session.is_some(), previous)?;
     drive::collect(input, &mut m);
-    emit::collect_loans(input, &mut m);
+    emit::collect_loans(input, &mut m, layouts);
     emit::prepare_body_facts(input, &mut m);
     emit::prepare_indirect(input, &mut m);
     drop(span);
@@ -882,12 +888,6 @@ fn link_prepared(
         .iter()
         .map(|&id| (id, m.body_facts.remove(&id), None, false))
         .collect();
-    // A pool thread keeps one layout cache for this link's units, as
-    // the link's own thread has its own (`hd_layout::cached_for_run`).
-    let layouts = {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        1 << 63 | NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    };
     // A dev link takes each unit whose key and reads are unchanged from
     // the store, and stores each unit it emits (#2423, §23.41).
     let keys = input

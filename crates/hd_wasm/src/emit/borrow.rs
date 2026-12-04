@@ -62,7 +62,7 @@ use wasm_encoder::BlockType;
 use super::Em;
 use super::excl::{call_args, call_info};
 use crate::layout::{Kind, coll_kind, kind, ref_mutable, strip_newtype, variants};
-use crate::module::{HEAP, LOAN_EXCL, LOAN_SHARED, LOAN_STATE, Module, Sym, Val, mem};
+use crate::module::{HEAP, LOAN_EXCL, LOAN_SHARED, LOAN_STATE, Sym, Val, mem};
 use crate::op::Op as I;
 use crate::rt::Helper;
 
@@ -455,12 +455,12 @@ pub(crate) fn lent_receiver_reads(
 /// own body has them ([`crate::emit::callee_params`]): a direct call's.
 pub(super) fn call_params(
     input: &crate::Input<'_>,
-    m: &Module,
+    facts: &crate::module::Facts,
     target: Option<&Target>,
 ) -> Vec<Ty> {
     match target {
         Some(Target::Call(c) | Target::CrossingNumber { call: c, .. }) => {
-            super::callee_params(input, m, c.key, c.item, c.args)
+            super::params_of(input, facts.instance(c.key), c.item, c.args)
         }
         _ => Vec::new(),
     }

@@ -4380,7 +4380,17 @@ impl Run<'_> {
     /// body its passes read still has the TIR hash they read.
     pub(super) fn stored_owned(&self, p: &ProgramTables, key: Hash128) -> Option<(Body, Hash128)> {
         let sections = self.lookup(hd_cache::EntryKind::Owned, key)?;
-        let [hash, wire, reads] = &sections[..] else {
+        self.owned_from(p, &sections)
+    }
+
+    /// The owned form an `owned` entry's sections hold, while the bodies
+    /// it read are unchanged.
+    fn owned_from(
+        &self,
+        p: &ProgramTables,
+        sections: &[super::CacheSection],
+    ) -> Option<(Body, Hash128)> {
+        let [hash, wire, reads] = sections else {
             return None;
         };
         for read in reads.chunks(32) {
@@ -4445,6 +4455,64 @@ impl Run<'_> {
         }
     }
 
+    /// Node `n`'s store probe for [`Run::owned_bottom_up`], or `None` when
+    /// the walk will not look it up: it is owned, or past the depth limit.
+    /// It reads and decodes the stored owned form and counts nothing; the
+    /// walk counts the lookup when it takes the probe. Each probe is
+    /// independent of the walk's order: the key and the entry are
+    /// functions of the node and the unchanged bodies.
+    fn probe_owned(&self, env: &Env<'_>, n: Node) -> Option<OwnedProbe> {
+        let owned = if n.1 == TyList::EMPTY {
+            self.lazy_body(env.p, n.0)
+                .is_none_or(|b| b.owned.get().is_some())
+        } else {
+            lock(&self.instances).contains_key(&n)
+        };
+        if owned || deep(&self.pool, &mut HashMap::default(), n) {
+            return None;
+        }
+        let Some(key) = self.owned_key(env, n) else {
+            return Some(OwnedProbe {
+                key: None,
+                hit: None,
+                stored: None,
+            });
+        };
+        let sections = self.fetch(hd_cache::EntryKind::Owned, key);
+        Some(OwnedProbe {
+            key: Some(key),
+            hit: Some(sections.is_some()),
+            stored: sections.and_then(|s| self.owned_from(env.p, &s)),
+        })
+    }
+
+    /// Decodes the bodies `body` calls by item, on the task's threads, before
+    /// [`Env::summarized_callees`] reads each one's kind
+    /// (`ProgramEnv::generics_owner`): the same decodes, each memoized,
+    /// made at once instead of one after another.
+    fn decode_callees(&self, p: &ProgramTables, body: &Body) {
+        let mut seen = hd_base::HashSet::default();
+        let defs: Vec<DefId> = (0..body.len())
+            .filter(|&i| body.tags[i] == Tag::Call)
+            .filter_map(|i| match body.callee(i)? {
+                Callee::Item { def, .. } => Some(def),
+                Callee::TraitMethod { .. } => None,
+            })
+            .filter(|&def| seen.insert(def))
+            .filter(|&def| {
+                self.lazy_body(p, def)
+                    .is_some_and(|b| b.body.get().is_none())
+            })
+            .collect();
+        if defs.len() >= PROBE_BATCH {
+            hd_sched::par_map(&defs, |&def| {
+                if let Some(b) = self.lazy_body(p, def) {
+                    self.decode(b);
+                }
+            });
+        }
+    }
+
     /// Owns the instances `root` reaches through the callee scan, the
     /// callees' strongly connected components first, one level of
     /// components at a time on the task's threads; dev and release alike,
@@ -4479,25 +4547,38 @@ impl Run<'_> {
         }
         let _span = super::phase("collect: own bottom-up");
         let _work = OwnWork::enter();
+        // A nested walk stays on its thread ([`OWNING`]), and its probes
+        // would record their reads on other threads than the reading
+        // that wants them ([`reading`]).
+        let nested = OWNING.get() || READS.with_borrow(|r| !r.is_empty());
         self.with_env(p, |env| {
             let keys = RefCell::new(HashMap::<Node, Hash128>::default());
             let depths = RefCell::new(HashMap::default());
+            // Each node's store probe, made when its caller's callees are
+            // known, on the task's threads ([`Run::probe_owned`]); `seen`
+            // holds the nodes probed or entered, so none is probed twice.
+            let probes = RefCell::new(HashMap::<Node, OwnedProbe>::default());
+            let seen = RefCell::new(hd_base::HashSet::<Node>::default());
             let done = |n: Node| {
-                // Collection stops at an instance past the depth limit
-                // before it asks for its body, so the walk does not enter
-                // one: polymorphic recursion would grow without end.
-                let deep = |&t: &Ty| {
-                    let depth =
-                        hd_mono::type_argument_depth(&self.pool, &mut depths.borrow_mut(), t);
-                    depth > u32::from(hd_mono::layout::MAX_DEPTH)
-                };
-                if owned(n) || self.pool.list_items(n.1).iter().any(deep) {
+                seen.borrow_mut().insert(n);
+                let probe = probes.borrow_mut().remove(&n);
+                if owned(n) || deep(&self.pool, &mut depths.borrow_mut(), n) {
                     return true;
                 }
-                let Some(key) = self.owned_key(env, n) else {
+                // A probe's lookup counts here, where a serial walk makes it.
+                let (key, stored) = if let Some(OwnedProbe { key, hit, stored }) = probe {
+                    if let Some(hit) = hit {
+                        self.count_lookup(hd_cache::EntryKind::Owned, hit);
+                    }
+                    (key, stored)
+                } else {
+                    let key = self.owned_key(env, n);
+                    (key, key.and_then(|key| self.stored_owned(p, key)))
+                };
+                let Some(key) = key else {
                     return false;
                 };
-                let Some((body, hash)) = self.stored_owned(p, key) else {
+                let Some((body, hash)) = stored else {
                     keys.borrow_mut().insert(n, key);
                     return false;
                 };
@@ -4522,6 +4603,9 @@ impl Run<'_> {
                     None => (env.inlined_instance(n), Vec::new()),
                 };
                 let out = if let Ok(Some((body, hash))) = inlined_instance {
+                    if !nested {
+                        self.decode_callees(p, &body);
+                    }
                     let out = env.summarized_callees(&body);
                     let store = key.map(|key| (key, read));
                     inlined.borrow_mut().insert(n, (body, hash, store));
@@ -4529,6 +4613,26 @@ impl Run<'_> {
                 } else {
                     env.borrowed_effect_callees(n)
                 };
+                // The walk enters each callee it has not seen; probe them
+                // all now, at once (a level of rustc's parallel query
+                // prefetch): the probes are the walk's serial cost.
+                if !nested {
+                    let mut seen = seen.borrow_mut();
+                    let fresh: Vec<Node> =
+                        out.iter().copied().filter(|&c| seen.insert(c)).collect();
+                    if fresh.len() >= PROBE_BATCH {
+                        let got = hd_sched::par_map(&fresh, |&c| {
+                            let _work = OwnWork::enter();
+                            self.with_env(p, |env| self.probe_owned(env, c))
+                        });
+                        let mut probes = probes.borrow_mut();
+                        for (c, probe) in fresh.into_iter().zip(got) {
+                            if let Some(probe) = probe {
+                                probes.insert(c, probe);
+                            }
+                        }
+                    }
+                }
                 edges.borrow_mut().insert(n, out.clone());
                 out
             };
@@ -4652,7 +4756,6 @@ impl Run<'_> {
             if self.summaries.is_none() && !self.promote_args {
                 levels = vec![levels.into_iter().flatten().collect()];
             }
-            let nested = OWNING.get() || READS.with_borrow(|r| !r.is_empty());
             for level in &levels {
                 if nested || level.len() == 1 {
                     for c in level {
@@ -4704,6 +4807,29 @@ impl Run<'_> {
         ASSUME.with_borrow_mut(HashMap::clear);
         OWNING.set(outer);
     }
+}
+
+/// A node's store probe ([`Run::probe_owned`]): its owned key, whether
+/// its lookup hit (none without a key), and the stored owned form while
+/// the bodies it read are unchanged.
+struct OwnedProbe {
+    key: Option<Hash128>,
+    hit: Option<bool>,
+    stored: Option<(Body, Hash128)>,
+}
+
+/// The fewest fresh callees a walk probes on the task's threads. A probe
+/// is a store read and a body decode, about 10 µs; a map's round trip
+/// through the pool costs about one probe, so fewer run in order.
+const PROBE_BATCH: usize = 4;
+
+/// Whether instance `n` is past collection's type-argument depth limit:
+/// collection stops there before it asks for the body, so the walk does
+/// not enter one, as polymorphic recursion would grow without end.
+fn deep(pool: &InternPool, depths: &mut HashMap<Ty, u32>, n: Node) -> bool {
+    pool.list_items(n.1).iter().any(|&t| {
+        hd_mono::type_argument_depth(pool, depths, t) > u32::from(hd_mono::layout::MAX_DEPTH)
+    })
 }
 
 #[cfg(feature = "testing")]

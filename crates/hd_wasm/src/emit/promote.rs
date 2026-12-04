@@ -82,7 +82,7 @@ pub(super) fn plain_root(
 /// settle it together, in one walk; an adapter's call body has no `Ref`.
 #[must_use]
 pub fn settled(input: &Input<'_>) -> Settled {
-    let (pool, env, t) = (input.pool, input.env, &input.collected.table);
+    let t = &input.collected.table;
     let masks: HashMap<_, _> = (t.key.iter().zip(&t.defaults))
         .map(|(&k, d)| (k, hd_mono::defaults::promoted_mask(d)))
         .filter(|&(_, m)| m != 0)
@@ -104,91 +104,15 @@ pub fn settled(input: &Input<'_>) -> Settled {
         }
         groups[*g].2[usize::from(sub)] = Some(id);
     }
+    // Each group settles alone, reading only its body and the link's
+    // shared facts, so the groups run on the task's threads and their
+    // results go in, in group order (rustc's per-codegen-unit map, then a
+    // deterministic reduce): the output is the same at any thread count.
+    let settled = hd_sched::par_map(&groups, |&(b, item, ref insts)| {
+        settle_group(input, &masks, b, item, insts)
+    });
     let mut out = Settled::default();
-    for (b, item, insts) in groups {
-        let root = insts.first().copied().flatten();
-        let none = HashMap::default();
-        let calls = root.map_or(&none, |id| &input.collected.calls[id.idx()]);
-        let plain = !env.suspends(item) || plain_root(input, b, calls, item);
-        let (mut args, mut ops, mut counted) = (Vec::new(), Vec::new(), Vec::new());
-        let mut census = None;
-        let topo = hd_tir::ir::Topology::new(b);
-        for (i, &sub) in topo.sub.iter().enumerate() {
-            let (Some(Some(id)), Ok(sub)) = (insts.get(sub as usize), u16::try_from(sub)) else {
-                continue;
-            };
-            let target = match input.collected.calls[id.idx()].get(&hd_tir::ir::u32_of(i)) {
-                Some(Target::Call(ct) | Target::CrossingNumber { call: ct, .. }) => Some(ct),
-                _ => None,
-            };
-            let instance = target.filter(|ct| ct.kind == TargetKind::Instance);
-            if b.tags[i] == Tag::Await && sub == 0 && instance.is_none() {
-                hd_tir::own::operands(b, i, &mut ops);
-                counted.resize(b.local_ty.len(), false);
-                for l in ops
-                    .iter()
-                    .filter_map(|op| super::shape::ref_local(b, op.value as usize))
-                {
-                    counted[l] = true;
-                }
-            } else if b.tags[i] == Tag::Call
-                && let Some(ct) = instance
-            {
-                // ruled out: collection's promoted_target installs this mask
-                // only after promoted_call proves a local Ref. Its operand
-                // word is therefore an instruction ID, not a constant.
-                let mask = masks.get(&ct.key).copied().unwrap_or(0);
-                let ks = b.call_args(i).iter().take(64).enumerate();
-                args.extend(
-                    ks.filter(|&(k, _)| mask & (1 << k) != 0)
-                        .map(|(_, &w)| (sub, w)),
-                );
-            } else if b.tags[i] == Tag::Call
-                && let Some(ct) = target.filter(|_| input.promote_args && sub == 0 && plain)
-            {
-                // A list change through a local's `&mut` (`Em::list_ref_change`).
-                if let TargetKind::Intrinsic(k) = &ct.kind
-                    && matches!(k.as_str(), "list_truncate" | "list_extend" | "list_reserve")
-                {
-                    let census = census.get_or_insert_with(|| Promotion::new(b));
-                    args.extend(changed_in_place(b, i, census).map(|r| (sub, u32_of(r))));
-                    continue;
-                }
-                let path = (input.path)(ct.item);
-                let compares = matches!(
-                    path.rsplit(['.', '/']).next(),
-                    Some("eq" | "cmp" | "partial_cmp")
-                );
-                let refs = b.call_args(i).iter().filter_map(|&w| Ref(w).as_inst());
-                args.extend(refs.map(|a| (sub, a.0)).filter(|&(_, a)| {
-                    compares
-                        && matches!(ct.kind, TargetKind::Builtin { .. })
-                        && hd_tir::own::promote::promotable_ref(b, a as usize, i)
-                        && hd_layout::facts::promotable_referent(pool, env, b.ty[a as usize])
-                            .is_some()
-                }));
-            }
-        }
-        let changed = !(args.is_empty() && counted.is_empty());
-        let changed = changed
-            .then(|| hd_tir::own::settle(b, &args, &counted, input.own_cx))
-            .flatten()
-            .map(std::sync::Arc::new);
-        let body = changed.as_deref().unwrap_or(b);
-        let lends = insts.first().copied().flatten().map_or(0, |id| {
-            input.env.lends(item, t.args[id.idx()])
-                | hd_mono::defaults::promoted_mask(&t.defaults[id.idx()])
-        });
-        let inputs = boundary_inputs(input, body, calls, item, false, lends);
-        let mut boundary = hd_tir::own::boundary::plan(
-            body,
-            &topo,
-            input.own_cx,
-            &inputs,
-            &mut crate::work::loan_queries,
-        );
-        short_loans(input, body, &topo, &mut boundary);
-        let boundary = std::sync::Arc::new(boundary);
+    for ((_, _, insts), (changed, boundary)) in groups.into_iter().zip(settled) {
         for id in insts.into_iter().flatten() {
             out.boundaries.insert(id, std::sync::Arc::clone(&boundary));
             if let Some(body) = &changed {
@@ -197,6 +121,103 @@ pub fn settled(input: &Input<'_>) -> Settled {
         }
     }
     out
+}
+
+/// One group of [`settled`]: body `b` of `item`, with the instances of
+/// its sub-bodies `insts`; its changed body, if any, and its boundary.
+fn settle_group(
+    input: &Input<'_>,
+    masks: &HashMap<hd_base::Hash128, u64>,
+    b: &Body,
+    item: hd_base::DefId,
+    insts: &[Option<InstId>],
+) -> (
+    Option<std::sync::Arc<Body>>,
+    std::sync::Arc<hd_tir::own::boundary::Boundary>,
+) {
+    let (pool, env, t) = (input.pool, input.env, &input.collected.table);
+    let root = insts.first().copied().flatten();
+    let none = HashMap::default();
+    let calls = root.map_or(&none, |id| &input.collected.calls[id.idx()]);
+    let plain = !env.suspends(item) || plain_root(input, b, calls, item);
+    let (mut args, mut ops, mut counted) = (Vec::new(), Vec::new(), Vec::new());
+    let mut census = None;
+    let topo = hd_tir::ir::Topology::new(b);
+    for (i, &sub) in topo.sub.iter().enumerate() {
+        let (Some(Some(id)), Ok(sub)) = (insts.get(sub as usize), u16::try_from(sub)) else {
+            continue;
+        };
+        let target = match input.collected.calls[id.idx()].get(&hd_tir::ir::u32_of(i)) {
+            Some(Target::Call(ct) | Target::CrossingNumber { call: ct, .. }) => Some(ct),
+            _ => None,
+        };
+        let instance = target.filter(|ct| ct.kind == TargetKind::Instance);
+        if b.tags[i] == Tag::Await && sub == 0 && instance.is_none() {
+            hd_tir::own::operands(b, i, &mut ops);
+            counted.resize(b.local_ty.len(), false);
+            for l in ops
+                .iter()
+                .filter_map(|op| super::shape::ref_local(b, op.value as usize))
+            {
+                counted[l] = true;
+            }
+        } else if b.tags[i] == Tag::Call
+            && let Some(ct) = instance
+        {
+            // ruled out: collection's promoted_target installs this mask
+            // only after promoted_call proves a local Ref. Its operand
+            // word is therefore an instruction ID, not a constant.
+            let mask = masks.get(&ct.key).copied().unwrap_or(0);
+            let ks = b.call_args(i).iter().take(64).enumerate();
+            args.extend(
+                ks.filter(|&(k, _)| mask & (1 << k) != 0)
+                    .map(|(_, &w)| (sub, w)),
+            );
+        } else if b.tags[i] == Tag::Call
+            && let Some(ct) = target.filter(|_| input.promote_args && sub == 0 && plain)
+        {
+            // A list change through a local's `&mut` (`Em::list_ref_change`).
+            if let TargetKind::Intrinsic(k) = &ct.kind
+                && matches!(k.as_str(), "list_truncate" | "list_extend" | "list_reserve")
+            {
+                let census = census.get_or_insert_with(|| Promotion::new(b));
+                args.extend(changed_in_place(b, i, census).map(|r| (sub, u32_of(r))));
+                continue;
+            }
+            let path = (input.path)(ct.item);
+            let compares = matches!(
+                path.rsplit(['.', '/']).next(),
+                Some("eq" | "cmp" | "partial_cmp")
+            );
+            let refs = b.call_args(i).iter().filter_map(|&w| Ref(w).as_inst());
+            args.extend(refs.map(|a| (sub, a.0)).filter(|&(_, a)| {
+                compares
+                    && matches!(ct.kind, TargetKind::Builtin { .. })
+                    && hd_tir::own::promote::promotable_ref(b, a as usize, i)
+                    && hd_layout::facts::promotable_referent(pool, env, b.ty[a as usize]).is_some()
+            }));
+        }
+    }
+    let changed = !(args.is_empty() && counted.is_empty());
+    let changed = changed
+        .then(|| hd_tir::own::settle(b, &args, &counted, input.own_cx))
+        .flatten()
+        .map(std::sync::Arc::new);
+    let body = changed.as_deref().unwrap_or(b);
+    let lends = insts.first().copied().flatten().map_or(0, |id| {
+        input.env.lends(item, t.args[id.idx()])
+            | hd_mono::defaults::promoted_mask(&t.defaults[id.idx()])
+    });
+    let inputs = boundary_inputs(input, body, calls, item, false, lends);
+    let mut boundary = hd_tir::own::boundary::plan(
+        body,
+        &topo,
+        input.own_cx,
+        &inputs,
+        &mut crate::work::loan_queries,
+    );
+    short_loans(input, body, &topo, &mut boundary);
+    (changed, std::sync::Arc::new(boundary))
 }
 
 /// Each sub-body's short loans (`hd_tir::own::short`), in its rows: one use

@@ -36,8 +36,11 @@ owns what each task does.
   package's `graph` entry and, on a miss, adds one `Coherence` and one
   `InitOrder` per unit, then `Collect` after them. `Collect` looks up
   the program's `link` entry; on a miss it collects the instances and
-  adds one `ExtTask::Link`, which emits and links the whole module on one
-  thread.
+  adds one `ExtTask::Link`, which links the whole module. Both are single
+  tasks whose per-item work maps on the task's map pool and folds in a
+  fixed order, so their output does not depend on the thread count:
+  Collect's ownership walk probes the store for a body's callees at once,
+  and Link settles, decides loans for and emits each instance there.
   Planned, not built: one `Emit` task per unit group with a code-entry
   miss, the `codepack` cache unit (crates/hd_cache/DESIGN.md §5.4, #49
   point 4). An edge from a task that is already done counts as satisfied

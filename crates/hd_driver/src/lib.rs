@@ -4286,20 +4286,31 @@ impl Run<'_> {
     }
 
     fn lookup(&self, kind: EntryKind, key: Hash128) -> Option<Vec<CacheSection>> {
-        hd_base::work::add(hd_base::work::Counter::EntryLookups, 1);
-        let sections = self
-            .host
+        let sections = self.fetch(kind, key);
+        self.count_lookup(kind, sections.is_some());
+        sections
+    }
+
+    /// [`Self::lookup`]'s read, uncounted: a probe made ahead of the walk
+    /// that asks for it counts when that walk takes it
+    /// ([`Self::count_lookup`]), so the counts are a serial run's.
+    fn fetch(&self, kind: EntryKind, key: Hash128) -> Option<Vec<CacheSection>> {
+        self.host
             .store
             .get(kind, &key)
-            .and_then(|bytes| cache_sections(&bytes, key, self.toolchain));
+            .and_then(|bytes| cache_sections(&bytes, key, self.toolchain))
+    }
+
+    /// Counts one lookup of `kind`, a hit or a miss.
+    fn count_lookup(&self, kind: EntryKind, hit: bool) {
+        hd_base::work::add(hd_base::work::Counter::EntryLookups, 1);
         let mut c = lock(&self.counters);
-        *if sections.is_some() {
+        *if hit {
             c.hits.entry(kind.as_str())
         } else {
             c.misses.entry(kind.as_str())
         }
         .or_default() += 1;
-        sections
     }
 
     /// [`Self::lookup`] for an entry this task computes and puts on a

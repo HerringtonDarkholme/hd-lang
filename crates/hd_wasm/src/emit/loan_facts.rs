@@ -11,17 +11,21 @@ use std::sync::Arc;
 use super::{borrow, excl};
 use crate::Input;
 use crate::layout::{self, Kind};
-use crate::module::Module;
+use crate::module::{self, Module};
 
 struct Facts<'a, 'b> {
     input: &'a Input<'b>,
-    module: &'a Module,
+    /// The module's prepared facts, which the threads read.
+    module: &'a module::Facts,
+    /// The layout cache the mapping threads keep for this link
+    /// ([`hd_layout::cached_for_run`]).
+    layouts: u64,
     /// Each instance's body, by instance number, which every fact reads.
     bodies: Vec<Option<&'a Body>>,
     rows: Vec<Arc<[usize]>>,
 }
 
-pub(super) fn decide(input: &Input<'_>, module: &mut Module) -> pointer::Decisions {
+pub(super) fn decide(input: &Input<'_>, module: &Module, layouts: u64) -> pointer::Decisions {
     let mut bodies = vec![None; input.collected.table.item.len()];
     // The retained body references keep these identities live throughout
     // preparation; no pointer key survives in Module. A generic body's
@@ -49,6 +53,7 @@ pub(super) fn decide(input: &Input<'_>, module: &mut Module) -> pointer::Decisio
     let facts = Facts {
         input,
         module,
+        layouts,
         bodies,
         rows,
     };
@@ -136,7 +141,7 @@ impl Context for Facts<'_, '_> {
             callees: keys.map(|keys| {
                 keys.into_iter()
                     .map(|k| {
-                        self.module.inst(k).filter(|id| {
+                        self.module.instance(k).filter(|id| {
                             matches!(self.input.collected.table.sub[id.idx()], Sub::Body(_))
                         })
                     })
@@ -164,6 +169,13 @@ impl Context for Facts<'_, '_> {
 
     fn param_locals(&self, id: InstId) -> Vec<usize> {
         self.body(id).map_or_else(Vec::new, super::param_locals)
+    }
+
+    /// On the link task's threads, each keeping this link's layouts.
+    fn map<T: Sync, R: Send>(&self, items: &[T], f: impl Fn(&T) -> R + Sync + Send) -> Vec<R> {
+        hd_sched::par_map(items, |item| {
+            hd_layout::cached_for_run(self.layouts, || f(item))
+        })
     }
 
     fn conversions(&self) -> Vec<Conversion> {
