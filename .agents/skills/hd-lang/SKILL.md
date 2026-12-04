@@ -14,7 +14,7 @@ right.
 ## Setup
 
 ```sh
-cargo install --locked --git https://github.com/HerringtonDarkholme/hd-lang hd-lang
+curl -fsSL https://raw.githubusercontent.com/HerringtonDarkholme/hd-lang/main/install.sh | sh
 hd help                  # the commands; `hd help COMMAND` for one command's flags
 ```
 
