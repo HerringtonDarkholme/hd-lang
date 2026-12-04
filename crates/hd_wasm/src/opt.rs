@@ -4234,6 +4234,26 @@ struct BlockFrame {
     kept_depth: u32,
 }
 
+/// `ins` with each branch depth `d` it names replaced by `depth(d)`; a
+/// branch table keeps its list when no depth in it moves.
+fn relabel(f: &mut Func, ins: Ins, mut depth: impl FnMut(u32) -> u32) -> Ins {
+    match ins {
+        Ins::Op(I::Br(d)) => Ins::Op(I::Br(depth(d))),
+        Ins::Op(I::BrIf(d)) => Ins::Op(I::BrIf(depth(d))),
+        Ins::Op(I::BrTable(table, default)) => {
+            let list: Vec<u32> = f.label_list(table).iter().map(|&d| depth(d)).collect();
+            let default = depth(default);
+            let table = if list == f.label_list(table) {
+                table
+            } else {
+                f.intern_labels(list)
+            };
+            Ins::Op(I::BrTable(table, default))
+        }
+        other => other,
+    }
+}
+
 fn branch_frame(stack: &[usize], depth: u32) -> Option<usize> {
     let offset = (depth as usize).checked_add(1)?;
     stack.get(stack.len().checked_sub(offset)?).copied()
@@ -4315,11 +4335,6 @@ pub fn blocks_with(f: &mut Func, arity: &Arity, mut visit: impl FnMut()) -> bool
     let mut kept = 1;
     for (i, ins) in body.into_iter().enumerate() {
         visit();
-        // The first walk validated every depth and kept every target.
-        let depth = |d: u32, frames: &[BlockFrame]| {
-            let target = stack[stack.len() - 1 - d as usize];
-            kept - frames[target].kept_depth
-        };
         let rewritten = match ins {
             Ins::Op(I::Block(_) | I::Loop(_) | I::If(_)) => {
                 let id = ids[i];
@@ -4334,21 +4349,11 @@ pub fn blocks_with(f: &mut Func, arity: &Arity, mut visit: impl FnMut()) -> bool
                 kept -= u32::from(frames[id].keep);
                 frames[id].keep.then_some(ins)
             }
-            Ins::Op(I::Br(d)) => Some(Ins::Op(I::Br(depth(d, &frames)))),
-            Ins::Op(I::BrIf(d)) => Some(Ins::Op(I::BrIf(depth(d, &frames)))),
-            Ins::Op(I::BrTable(table, default)) => {
-                let targets = f
-                    .label_list(table)
-                    .iter()
-                    .map(|&d| {
-                        visit();
-                        depth(d, &frames)
-                    })
-                    .collect();
-                let default = depth(default, &frames);
-                Some(Ins::Op(I::BrTable(f.intern_labels(targets), default)))
-            }
-            _ => Some(ins),
+            // The first walk validated every depth and kept every target.
+            _ => Some(relabel(f, ins, |d| {
+                visit();
+                kept - frames[stack[stack.len() - 1 - d as usize]].kept_depth
+            })),
         };
         if let Some(ins) = rewritten {
             out.push(ins);

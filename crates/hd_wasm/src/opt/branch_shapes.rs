@@ -144,20 +144,7 @@ pub fn run(f: &mut Func, sites: &[(usize, Option<usize>, usize, bool)]) -> bool 
             out.push(Ins::Op(I::BrIf(depth(d))));
             origins.repeat(origin, usize::from(negate) + 1);
         } else if !gone[at] {
-            out.push(match ins {
-                Ins::Op(I::Br(d)) => Ins::Op(I::Br(depth(d))),
-                Ins::Op(I::BrIf(d)) => Ins::Op(I::BrIf(depth(d))),
-                Ins::Op(I::BrTable(table, default)) => {
-                    let targets: Vec<_> = f.label_list(table).iter().map(|&d| depth(d)).collect();
-                    let table = if targets == f.label_list(table) {
-                        table
-                    } else {
-                        f.intern_labels(targets)
-                    };
-                    Ins::Op(I::BrTable(table, depth(default)))
-                }
-                other => other,
-            });
+            out.push(super::relabel(f, ins, depth));
             origins.copy(at..at + 1);
         }
         if matches!(ins, Ins::Op(I::End)) {
