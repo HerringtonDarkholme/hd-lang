@@ -618,7 +618,7 @@ impl Policy {
             if self.level(code) == Level::Allow || source.suppresses(code, findings.primary[row]) {
                 continue;
             }
-            append_row(&mut selected, findings, row);
+            selected.append_row(findings, row);
             let severity = selected
                 .severity
                 .last_mut()
@@ -795,29 +795,6 @@ fn site_reachable(code: Code) -> bool {
         code,
         Code::UnboundDisposable | Code::UnsignedComparisonAlways | Code::UnusedDebugText
     )
-}
-
-fn append_row(out: &mut DiagBuf, source: &DiagBuf, row: usize) {
-    if !out.push(
-        source.code[row],
-        source.severity[row],
-        source.primary[row],
-        source.get_text(source.message[row]),
-        source.root[row],
-    ) {
-        return;
-    }
-    for fix in source.fixes[row].range() {
-        let edits: Vec<_> = source.edits[source.fix_edits[fix].range()]
-            .iter()
-            .map(|edit| (edit.span, source.get_text(edit.text)))
-            .collect();
-        out.add_fix(
-            source.get_text(source.fix_title[fix]),
-            source.fix_safety[fix],
-            &edits,
-        );
-    }
 }
 
 fn unsigned_comparison(event: &Event<'_>, cx: &Cx<'_>, out: &mut DiagBuf) {

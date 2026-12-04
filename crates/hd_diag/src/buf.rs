@@ -240,7 +240,7 @@ impl DiagBuf {
 
     /// Appends row `i` of `other` and its fix-its, unless its root
     /// is reported already.
-    fn append_row(&mut self, other: &DiagBuf, i: usize) {
+    pub fn append_row(&mut self, other: &DiagBuf, i: usize) {
         if !self.push(
             other.code[i],
             other.severity[i],
