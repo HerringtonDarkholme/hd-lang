@@ -10,10 +10,8 @@ impl !Copy for Photo
 
 fn width(photo: Photo?) -> u32:
 > app/main/width
->   local $0 photo: Photo? [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 p: Photo [read assigned] value
->     uses $1: %9 -> %3 consume last
+>   local $0 photo: Photo? [param read]
+>   local $1 p: Photo [read assigned]
 >   %0 = Retain %18 Entry local $0 #0 : ()
     match photo:
 >   %1 = Read move [$0] : Photo?
@@ -38,17 +36,12 @@ fn width(photo: Photo?) -> u32:
 
 fn part_bind(small: Photo?, n: i32) -> u32:
 > app/main/part_bind
->   local $0 small: Photo? [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 n: i32 [param read] value
->     uses $1: entry -> %3 consume last
->   local $2 p: Photo [read assigned] value
->     uses $2: %37 -> %5 consume last
->   local $3 x: Photo? [read assigned] place
->   local $4 photo: Photo? [read] value
->     uses $4: %10 -> %11 lend last
->   local $5 p: Photo [read assigned] value
->     uses $5: %19 -> %13 consume last
+>   local $0 small: Photo? [param read]
+>   local $1 n: i32 [param read]
+>   local $2 p: Photo [read assigned]
+>   local $3 x: Photo? [read assigned]
+>   local $4 photo: Photo? [read]
+>   local $5 p: Photo [read assigned]
 >   %0 = Retain %56 Entry local $0 #0 : ()
     match (small, n):
 >   %1 = Read move [$0] : Photo?

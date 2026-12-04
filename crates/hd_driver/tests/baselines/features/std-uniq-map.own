@@ -10,12 +10,9 @@ use std.collections.{UniqList, UniqMap}
 
 fn put(m: &mut UniqMap[string, string], k: string, v: string) -> void:
 > app/main/put
->   local $0 m: &mut UniqMap[string, string] [param read] value
->     uses $0: entry -> %2 lend last
->   local $1 k: string [param read] value
->     uses $1: entry -> %3 consume last
->   local $2 v: string [param read] value
->     uses $2: entry -> %5 consume last
+>   local $0 m: &mut UniqMap[string, string] [param read]
+>   local $1 k: string [param read]
+>   local $2 v: string [param read]
 >   %0 = Retain %11 Entry local $1 #0 : ()
 >   %1 = Retain %11 Entry local $2 #0 : ()
     _ := m.insert(k, v)
@@ -34,12 +31,9 @@ fn put(m: &mut UniqMap[string, string], k: string, v: string) -> void:
 
 fn lookup(m: &UniqMap[string, string], k: string) -> usize:
 > app/main/lookup
->   local $0 m: &UniqMap[string, string] [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 k: string [param read] value
->     uses $1: entry -> %2 consume last
->   local $2 v: &string [read assigned] value
->     uses $2: %10 -> %5 lend last
+>   local $0 m: &UniqMap[string, string] [param read]
+>   local $1 k: string [param read]
+>   local $2 v: &string [read assigned]
 >   %0 = Retain %20 Entry local $1 #0 : ()
     match m.get_ref(k):
 >   %1 = Read borrow [$0] : &UniqMap[string, string]
@@ -66,18 +60,12 @@ fn lookup(m: &UniqMap[string, string], k: string) -> usize:
 
 fn group(m: &mut UniqMap[string, UniqList[string]], k: string, v: string) -> void:
 > app/main/group
->   local $0 m: &mut UniqMap[string, UniqList[string]] [param read] value
->     uses $0: entry -> %2 lend last
->   local $1 k: string [param read] value
->     uses $1: entry -> %3 consume last
->   local $2 v: string [param read] value
->     uses $2: entry -> %46 consume last
->   local $3 self: &mut UniqList[string] [read] value
->     uses $3: %10 -> %11 consume, %18 lend, %28 lend, %34 lend, %52 lend last
->   local $5 size: usize [:= read assigned] value
->     uses $5: %17 -> %26 lend, %29 lend, %36 consume, %50 lend last
->   local $7 index: usize [read] value
->     uses $7: %37 -> %39 lend last
+>   local $0 m: &mut UniqMap[string, UniqList[string]] [param read]
+>   local $1 k: string [param read]
+>   local $2 v: string [param read]
+>   local $3 self: &mut UniqList[string] [read]
+>   local $5 size: usize [:= read assigned]
+>   local $7 index: usize [read]
 >   %0 = Retain %59 Entry local $1 #0 : ()
 >   %1 = Retain %59 Entry local $2 #0 : ()
     m.get_or_insert(k, UniqList::new()).push(v)

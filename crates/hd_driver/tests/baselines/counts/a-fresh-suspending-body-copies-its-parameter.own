@@ -6,9 +6,8 @@ use std.time.{Clock, ms, sleep}
 
 fn after!(text: string) -> usize $ Clock:
 > app/main/after
->   local $0 text: string [param read captured] place
->   local $1 count: i64 [read] value
->     uses $1: %7 -> %8 lend last
+>   local $0 text: string [param read captured]
+>   local $1 count: i64 [read]
 >   %0 = Retain %20 Cold local $0 #0 : ()
 >   %1 = Retain %20 Entry local $0 #0 : ()
     sleep!(ms(1))

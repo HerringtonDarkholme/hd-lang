@@ -5,8 +5,7 @@
 # their own copies at Cold or fresh Entry; the caller retains its owners.
 fn fetch!(key: string) -> string:
 > app/main/fetch
->   local $0 key: string [param read] value
->     uses $0: entry -> %5 lend last
+>   local $0 key: string [param read]
 >   %0 = Retain %10 Cold local $0 #0 : ()
 >   %1 = Retain %10 Entry local $0 #0 : ()
     pause!()
@@ -32,17 +31,12 @@ fn fetch!(key: string) -> string:
 
 fn stored!(key: string, keys: List[string]) -> usize:
 > app/main/stored
->   local $0 key: string [param read] value
->     uses $0: entry -> %35 lend last
->   local $1 keys: List[string] [param read] value
->     uses $1: entry -> %37 lend last
->   local $2 word: string [param read] value
->     uses $2: entry -> %13 consume last
->   local $3 words: List[string] [param read] value
->     uses $3: entry -> %23 lend last
->   local $4 loader: closure fn!(string, List[string]) -> usize [:= read assigned] value
->     uses $4: %32 -> %33 lend last
->   local $5 $ref: string [read assigned captured captured-assigned] place
+>   local $0 key: string [param read]
+>   local $1 keys: List[string] [param read]
+>   local $2 word: string [param read]
+>   local $3 words: List[string] [param read]
+>   local $4 loader: closure fn!(string, List[string]) -> usize [:= read assigned]
+>   local $5 $ref: string [read assigned captured captured-assigned]
 >   %0 = Retain %49 Cold local $0 #0 : ()
 >   %1 = Retain %49 Entry local $0 #0 : ()
 >   %2 = Retain %49 Cold local $1 #0 : ()
@@ -116,17 +110,12 @@ fn stored!(key: string, keys: List[string]) -> usize:
 fn cancel(key: string, keys: List[string]) -> void:
     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
 > app/main/cancel
->   local $0 key: string [param read] value
->     uses $0: entry -> %30 lend last
->   local $1 keys: List[string] [param read] value
->     uses $1: entry -> %31 lend last
->   local $2 word: string [param read] value
->     uses $2: entry -> %8 consume last
->   local $3 words: List[string] [param read] value
->     uses $3: entry -> %18 lend last
->   local $4 loader: closure fn!(string, List[string]) -> usize [:= read assigned] value
->     uses $4: %27 -> %28 lend last
->   local $5 $ref: string [read assigned captured captured-assigned] place
+>   local $0 key: string [param read]
+>   local $1 keys: List[string] [param read]
+>   local $2 word: string [param read]
+>   local $3 words: List[string] [param read]
+>   local $4 loader: closure fn!(string, List[string]) -> usize [:= read assigned]
+>   local $5 $ref: string [read assigned captured captured-assigned]
 >   %0 = Retain %25 Cold local $2 #0 : ()
 >   %1 = Retain %25 Entry local $2 #0 : ()
 >   %2 = Retain %25 Cold local $3 #0 : ()
@@ -191,18 +180,13 @@ fn cancel(key: string, keys: List[string]) -> void:
 
 fn live!(key: string, keys: List[string]) -> usize:
 > app/main/live
->   local $0 key: string [param read captured] place
->   local $1 keys: List[string] [param read] value
->     uses $1: entry -> %37 lend, %51 lend last
->   local $2 word: string [param read] value
->     uses $2: entry -> %14 consume last
->   local $3 words: List[string] [param read] value
->     uses $3: entry -> %24 lend last
->   local $4 loader: closure fn!(string, List[string]) -> usize [:= read assigned] value
->     uses $4: %33 -> %34 lend last
->   local $5 $ref: string [read assigned captured captured-assigned] place
->   local $6 size: usize [:= read assigned] value
->     uses $6: %44 -> %45 lend last
+>   local $0 key: string [param read captured]
+>   local $1 keys: List[string] [param read]
+>   local $2 word: string [param read]
+>   local $3 words: List[string] [param read]
+>   local $4 loader: closure fn!(string, List[string]) -> usize [:= read assigned]
+>   local $5 $ref: string [read assigned captured captured-assigned]
+>   local $6 size: usize [:= read assigned]
 >   %0 = Retain %58 Cold local $0 #0 : ()
 >   %1 = Retain %58 Entry local $0 #0 : ()
 >   %2 = Retain %58 Cold local $1 #0 : ()
@@ -289,8 +273,7 @@ fn live!(key: string, keys: List[string]) -> usize:
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
->   local $0 step: closure fn!() -> () [:= read assigned] value
->     uses $0: %6 -> %7 lend last
+>   local $0 step: closure fn!() -> () [:= read assigned]
 >   %0 = Retain %4 Cold row #0 : ()
 >   %1 = Retain %4 Materialize row #0 : ()
 >   %2 = Release %4 FrameDrop row #2 : ()

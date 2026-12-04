@@ -14,8 +14,7 @@ impl Named for User:
     fn name(&self) -> string:
         self.name
 > app/main/impl Named for User.name
->   local $0 self: &User [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 self: &User [param read]
 >   %0 = Read copy [*$0 .name] : string
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Block %0 : string
@@ -24,16 +23,11 @@ impl Named for User:
 fn same_dyn(user: &mut User) -> bool:
     let first: &mut dyn Named = user
 > app/main/same_dyn
->   local $0 user: &mut User [param read] value
->     uses $0: entry -> %0 consume, %9 consume last
->   local $1 $ref: &mut User [read assigned captured] value
->     uses $1: %1 -> %2 lend last
->   local $2 first: &mut dyn Named [read assigned] value
->     uses $2: %8 -> %18 lend last
->   local $3 $ref: &mut User [read assigned captured] value
->     uses $3: %10 -> %11 lend last
->   local $4 second: &mut dyn Named [read assigned] value
->     uses $4: %17 -> %20 lend last
+>   local $0 user: &mut User [param read]
+>   local $1 $ref: &mut User [read assigned captured]
+>   local $2 first: &mut dyn Named [read assigned]
+>   local $3 $ref: &mut User [read assigned captured]
+>   local $4 second: &mut dyn Named [read assigned]
 >   %0 = Read borrow [$0] : &mut User
 >   %1 = Store [$1] %0 : ()
 >   %2 = Read copy [$1] : &mut User

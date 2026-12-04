@@ -9,8 +9,7 @@ use std.meta.inline
 fn ident(s: string) -> string:
     s
 > app/main/ident
->   local $0 s: string [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 s: string [param read]
 >   %0 = Read borrow [$0] : string
 >   %1 = Intrinsic ParamOwned [0:i32] : bool
 >   %2 = Drop [$0] : ()
@@ -22,8 +21,7 @@ fn ident(s: string) -> string:
 
 @inline(.Never)
 > app/main/generic
->   local $0 x: T [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 x: T [param read]
 >   %0 = Retain %4 Entry local $0 #0 : ()
 fn generic[T](x: T) -> T:
     x
@@ -37,10 +35,8 @@ fn generic[T](x: T) -> T:
 fn reads(s: string) -> usize:
     ident(s).len() + s.len()
 > app/main/reads
->   local $0 s: string [param read] value
->     uses $0: entry -> %0 lend, %9 lend last
->   local $1 $ref: string [read assigned captured captured-assigned] value
->     uses $1: %2 -> %3 lend last
+>   local $0 s: string [param read]
+>   local $1 $ref: string [read assigned captured captured-assigned]
 >   %0 = Read borrow [$0] : string
 >   %1 = Call app/main/ident[] (%0) : string
 >   %2 = Store [$1] %1 : ()
@@ -67,8 +63,7 @@ fn reads(s: string) -> usize:
 fn keeps(s: string) -> string:
     ident(s)
 > app/main/keeps
->   local $0 s: string [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 s: string [param read]
 >   %0 = Read borrow [$0] : string
 >   %1 = Call app/main/ident[] (%0) : string
 >   %2 = Retain %1 Value #0 : ()
@@ -83,10 +78,8 @@ fn keeps(s: string) -> string:
 fn generic_reads(s: string) -> usize:
     generic(s).len() + s.len()
 > app/main/generic_reads
->   local $0 s: string [param read] value
->     uses $0: entry -> %0 lend, %9 lend last
->   local $1 $ref: string [read assigned captured captured-assigned] value
->     uses $1: %2 -> %3 lend last
+>   local $0 s: string [param read]
+>   local $1 $ref: string [read assigned captured captured-assigned]
 >   %0 = Read borrow [$0] : string
 >   %1 = Call app/main/generic[string] (%0) : string
 >   %2 = Store [$1] %1 : ()
@@ -124,8 +117,7 @@ struct Point:
 fn weaken(p: *mut Point) -> *Point:
     p
 > app/main/weaken
->   local $0 p: *mut Point [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 p: *mut Point [param read]
 >   %0 = Read borrow [$0] : *mut Point
 >   %1 = Coerce %0 [Weaken -] : *Point
 >   %2 = Intrinsic ParamOwned [0:i32] : bool
@@ -139,8 +131,7 @@ fn weaken(p: *mut Point) -> *Point:
 fn reads_weakened(p: *mut Point) -> usize:
     weaken(p).n
 > app/main/reads_weakened
->   local $0 p: *mut Point [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 p: *mut Point [param read]
 >   %0 = Read borrow [$0] : *mut Point
 >   %1 = Call app/main/weaken[] (%0) : *Point
 >   %2 = Read copy [*%1 .n] : usize
@@ -157,10 +148,8 @@ fn reads_weakened(p: *mut Point) -> usize:
 fn explicit(s: string, first: bool) -> string:
     if first:
 > app/main/explicit
->   local $0 s: string [param read] value
->     uses $0: entry -> %1 lend last, %10 lend last
->   local $1 first: bool [param read] value
->     uses $1: entry -> %0 lend last
+>   local $0 s: string [param read]
+>   local $1 first: bool [param read]
 >   %0 = Read copy [$1] : bool
 >   %9 = If %0 [%8 -] : ()
 >   %11 = Intrinsic ParamOwned [0:i32] : bool
@@ -185,12 +174,9 @@ fn explicit(s: string, first: bool) -> string:
 fn reads_explicit(s: string, first: bool) -> usize:
     explicit(s, first).len() + s.len()
 > app/main/reads_explicit
->   local $0 s: string [param read] value
->     uses $0: entry -> %0 lend, %10 lend last
->   local $1 first: bool [param read] value
->     uses $1: entry -> %1 lend last
->   local $2 $ref: string [read assigned captured captured-assigned] value
->     uses $2: %3 -> %4 lend last
+>   local $0 s: string [param read]
+>   local $1 first: bool [param read]
+>   local $2 $ref: string [read assigned captured captured-assigned]
 >   %0 = Read borrow [$0] : string
 >   %1 = Read copy [$1] : bool
 >   %2 = Call app/main/explicit[] (%0, %1) : string
@@ -218,24 +204,15 @@ fn reads_explicit(s: string, first: bool) -> usize:
 fn takes_temporary() -> string:
     ident("a longer heap string ${41 + 1}")
 > app/main/takes_temporary
->   local $0 result: string [read] value
->     uses $0: %36 -> %41 lend last
->   local $1 offset: usize [read] value
->     uses $1: %37 -> %43 lend last
->   local $2 value: u64 [read] value
->     uses $2: %38 -> %40 lend last
->   local $3 width: usize [read] value
->     uses $3: %39 -> %45 lend last
->   local $4 result: string [read] value
->     uses $4: %17 -> %20 lend last
->   local $5 offset: usize [read] value
->     uses $5: %18 -> %23 lend last
->   local $6 text: string [read] value
->     uses $6: %19 -> %25 lend, %28 lend last
->   local $7 size: usize [read] value
->     uses $7: %10 -> %11 lend last
->   local $8 value: u64 [read] value
->     uses $8: %2 -> %3 lend last
+>   local $0 result: string [read]
+>   local $1 offset: usize [read]
+>   local $2 value: u64 [read]
+>   local $3 width: usize [read]
+>   local $4 result: string [read]
+>   local $5 offset: usize [read]
+>   local $6 text: string [read]
+>   local $7 size: usize [read]
+>   local $8 value: u64 [read]
 >   %0 = Block - : ()
 >   %1 = Coerce 42:u64 [Identity -] : u64
 >   %2 = Store [$8] %1 : ()
@@ -294,11 +271,9 @@ fn takes_temporary() -> string:
 fn temporary_reference() -> usize:
     point := box(Point { n: 19 })
 > app/main/temporary_reference
->   local $0 $ref: Point [read assigned captured captured-assigned] place
->   local $1 point: *mut Point [:= read assigned] value
->     uses $1: %4 -> %5 lend last
->   local $2 result: *Point [:= read assigned] value
->     uses $2: %9 -> %10 lend last
+>   local $0 $ref: Point [read assigned captured captured-assigned]
+>   local $1 point: *mut Point [:= read assigned]
+>   local $2 result: *Point [:= read assigned]
 >   %0 = NewStruct [19:usize] : Point
 >   %1 = Box #0 #1 : ()
 >   %2 = Store [$0] %0 : ()
@@ -323,10 +298,8 @@ struct Named:
 fn reads_field(value: Named) -> usize:
     ident(value.name).len()
 > app/main/reads_field
->   local $0 value: Named [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 $ref: string [read assigned captured captured-assigned] value
->     uses $1: %2 -> %3 lend last
+>   local $0 value: Named [param read]
+>   local $1 $ref: string [read assigned captured captured-assigned]
 >   %0 = Read borrow [$0 .name] : string
 >   %1 = Call app/main/ident[] (%0) : string
 >   %2 = Store [$1] %1 : ()
@@ -347,10 +320,8 @@ fn reads_field(value: Named) -> usize:
 fn reads_heap_field(value: *Named) -> usize:
     ident(value.name).len()
 > app/main/reads_heap_field
->   local $0 value: *Named [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 $ref: string [read assigned captured captured-assigned] value
->     uses $1: %2 -> %3 lend last
+>   local $0 value: *Named [param read]
+>   local $1 $ref: string [read assigned captured captured-assigned]
 >   %0 = Read borrow [*$0 .name] : string
 >   %1 = Call app/main/ident[] (%0) : string
 >   %2 = Store [$1] %1 : ()
@@ -371,12 +342,9 @@ fn reads_heap_field(value: *Named) -> usize:
 fn reads_heap_field_after(value: *Named, action: fn() -> void) -> usize:
     result := ident(value.name)
 > app/main/reads_heap_field_after
->   local $0 value: *Named [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 action: fn() -> () [param read] value
->     uses $1: entry -> %4 lend last
->   local $2 result: string [:= read assigned] value
->     uses $2: %3 -> %6 lend last
+>   local $0 value: *Named [param read]
+>   local $1 action: fn() -> () [param read]
+>   local $2 result: string [:= read assigned]
 >   %0 = Read borrow [*$0 .name] : string
 >   %1 = Call app/main/ident[] (%0) : string
 >   %2 = Retain %1 Value #0 : ()
@@ -407,12 +375,9 @@ fn reads_heap_field_after(value: *Named, action: fn() -> void) -> usize:
 fn reads_element(value: List[string], index: usize) -> usize:
     ident(value[index]).len()
 > app/main/reads_element
->   local $0 value: List[string] [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 index: usize [param read] value
->     uses $1: entry -> %0 lend last
->   local $2 $ref: string [read assigned captured captured-assigned] value
->     uses $2: %3 -> %4 lend last
+>   local $0 value: List[string] [param read]
+>   local $1 index: usize [param read]
+>   local $2 $ref: string [read assigned captured captured-assigned]
 >   %0 = Read copy [$1] : usize
 >   %1 = Read borrow [$0 [%0]] : string
 >   %2 = Call app/main/ident[] (%1) : string

@@ -12,14 +12,10 @@ enum Shape:
 fn read_match(s: Shape) -> usize:
     match s:
 > app/main/read_match
->   local $0 s: Shape [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 n: string [read assigned] value
->     uses $1: %21 -> %1 lend last
->   local $2 a: string [read assigned] value
->     uses $2: %25 -> %7 lend last
->   local $3 b: string [read assigned] value
->     uses $3: %27 -> %12 lend last
+>   local $0 s: Shape [param read]
+>   local $1 n: string [read assigned]
+>   local $2 a: string [read assigned]
+>   local $3 b: string [read assigned]
 >   %0 = Read borrow [$0] : Shape
 >   %33 = Block - : never
 >   %34 = Match %0 [%33 %6 %18 %19] : usize
@@ -65,12 +61,9 @@ fn read_match(s: Shape) -> usize:
 fn take_match(s: Shape) -> string:
     match s:
 > app/main/take_match
->   local $0 s: Shape [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 n: string [read assigned] value
->     uses $1: %9 -> %1 consume last
->   local $2 a: string [read assigned] value
->     uses $2: %13 -> %4 consume last
+>   local $0 s: Shape [param read]
+>   local $1 n: string [read assigned]
+>   local $2 a: string [read assigned]
 >   %0 = Read borrow [$0] : Shape
 >   %19 = Block - : never
 >   %20 = Match %0 [%19 %3 %6 %7] : string
@@ -102,14 +95,10 @@ fn take_match(s: Shape) -> string:
 fn ref_match(s: &Shape) -> usize:
     match s:
 > app/main/ref_match
->   local $0 s: &Shape [param read] value
->     uses $0: entry -> %0 lend, %20 lend, %21 lend last, %25 lend, %27 lend last
->   local $1 n: string [read assigned] value
->     uses $1: %22 -> %1 lend last
->   local $2 a: string [read assigned] value
->     uses $2: %26 -> %7 lend last
->   local $3 b: string [read assigned] value
->     uses $3: %28 -> %12 lend last
+>   local $0 s: &Shape [param read]
+>   local $1 n: string [read assigned]
+>   local $2 a: string [read assigned]
+>   local $3 b: string [read assigned]
 >   %0 = Read borrow [$0] : &Shape
 >   %34 = Block - : never
 >   %35 = Match %0 [%34 %6 %18 %19] : usize

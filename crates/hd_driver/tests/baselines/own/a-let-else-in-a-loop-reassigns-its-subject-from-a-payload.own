@@ -8,15 +8,11 @@
 # which has no `:`.
 fn parse(raw: string) -> usize:
 > app/main/parse
->   local $0 raw: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 rest: string [read assigned mutated] place
->   local $2 key: string [assigned] value
->     uses $2: none
->   local $3 after: string [read assigned] value
->     uses $3: %26 -> %34 consume last
->   local $4 self: string [read] value
->     uses $4: %5 -> %6 lend last
+>   local $0 raw: string [param read]
+>   local $1 rest: string [read assigned mutated]
+>   local $2 key: string [assigned]
+>   local $3 after: string [read assigned]
+>   local $4 self: string [read]
 >   %0 = Retain %45 Entry local $0 #0 : ()
     let rest = raw
 >   %1 = Read move [$0] : string
@@ -83,15 +79,11 @@ pub fn main() -> void $ Console:
 # which has no `:`.
 fn parse(raw: string) -> usize:
 > app/main/parse
->   local $0 raw: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 rest: string [read assigned mutated] place
->   local $2 key: string [assigned] value
->     uses $2: none
->   local $3 after: string [read assigned] value
->     uses $3: %26 -> %34 consume last
->   local $4 self: string [read] value
->     uses $4: %5 -> %6 lend last
+>   local $0 raw: string [param read]
+>   local $1 rest: string [read assigned mutated]
+>   local $2 key: string [assigned]
+>   local $3 after: string [read assigned]
+>   local $4 self: string [read]
 >   %0 = Retain %46 Entry local $0 #0 : ()
     let rest = raw
 >   %1 = Read move [$0] : string

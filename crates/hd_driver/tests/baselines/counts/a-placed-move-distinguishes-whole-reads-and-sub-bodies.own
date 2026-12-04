@@ -13,10 +13,8 @@ struct Item:
 fn same[T](a: &T, b: &T) -> bool:
     a is b
 > std/rt_tests.stage_case/same
->   local $0 a: &T [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 b: &T [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 a: &T [param read]
+>   local $1 b: &T [param read]
 >   %0 = Read borrow [$0] : &T
 >   %1 = Read borrow [$1] : &T
 >   %2 = Is %0 %1 : bool
@@ -24,8 +22,7 @@ fn same[T](a: &T, b: &T) -> bool:
 
 @cold
 > std/rt_tests.stage_case/keep
->   local $0 value: string [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 value: string [param read]
 >   %0 = Retain %4 Entry local $0 #0 : ()
 fn keep(value: string) -> string:
     value
@@ -37,7 +34,7 @@ fn keep(value: string) -> string:
 
 @cold
 > std/rt_tests.stage_case/copied
->   local $0 value: string [param read captured] place
+>   local $0 value: string [param read captured]
 >   %0 = Retain %15 Entry local $0 #0 : ()
 fn copied(value: string) -> (string, string):
     _ := same(&value, &value)
@@ -63,7 +60,7 @@ fn copied(value: string) -> (string, string):
 
 @cold
 > std/rt_tests.stage_case/projected
->   local $0 value: Item [param read captured] place
+>   local $0 value: Item [param read captured]
 >   %0 = Retain %11 Entry local $0 #0 : ()
 fn projected(value: Item) -> string:
     _ := same(&value, &value)
@@ -85,7 +82,7 @@ fn projected(value: Item) -> string:
 fn nested() -> (fn(string) -> string):
     fn(value: string) -> string:
 > std/rt_tests.stage_case/nested
->   local $0 value: string [param read captured] place
+>   local $0 value: string [param read captured]
 >   %0 = Retain %12 Entry local $0 #0 : ()
 >   %1 = Box #0 #1 : ()
 >   %11 = Drop [$0] : ()

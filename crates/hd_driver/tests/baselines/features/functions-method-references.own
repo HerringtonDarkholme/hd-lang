@@ -13,10 +13,8 @@ impl User:
     fn name_len(self) -> usize:
         self.name.len()
 > app/main/impl User.name_len
->   local $0 self: User [param read] value
->     uses $0: entry -> %0 consume last
->   local $1 self: string [read] value
->     uses $1: %1 -> %2 lend last
+>   local $0 self: User [param read]
+>   local $1 self: string [read]
 >   %0 = Read borrow [$0 .name] : string
 >   %1 = Store [$1] %0 : ()
 >   %2 = Read borrow [$1] : string
@@ -34,10 +32,8 @@ impl User:
 
     fn rename(&mut self, n: string) -> void:
 > app/main/impl User.rename
->   local $0 self: &mut User [param read] value
->     uses $0: entry -> %3 lend last
->   local $1 n: string [param read] value
->     uses $1: entry -> %1 consume last
+>   local $0 self: &mut User [param read]
+>   local $1 n: string [param read]
 >   %0 = Retain %6 Entry local $1 #0 : ()
         self.name = n
 >   %1 = Read move [$1] : string
@@ -52,12 +48,9 @@ impl User:
 fn unbound(u: User) -> usize:
     f := User::name_len
 > app/main/unbound
->   local $0 u: User [param read] value
->     uses $0: entry -> %4 consume last
->   local $1 f: fn(User) -> usize [:= read assigned] value
->     uses $1: %1 -> %2 lend last
->   local $3 self: string [read] value
->     uses $3: %5 -> %6 lend last
+>   local $0 u: User [param read]
+>   local $1 f: fn(User) -> usize [:= read assigned]
+>   local $3 self: string [read]
 >   %0 = ItemRef #0 [..] : fn(User) -> usize
 >   %1 = Store [$1] %0 : ()
 >   %14 = Intrinsic ParamOwned [0:i32] : bool
@@ -84,12 +77,9 @@ fn unbound(u: User) -> usize:
 fn bound(u: User) -> usize:
     f := u::name_len
 > app/main/bound
->   local $0 u: User [param read] value
->     uses $0: entry -> %0 consume, %10 lend, %16 consume, %26 lend last
->   local $4 self: string [read] value
->     uses $4: %17 -> %18 lend last
->   local $6 self: string [read] value
->     uses $6: %1 -> %2 lend last
+>   local $0 u: User [param read]
+>   local $4 self: string [read]
+>   local $6 self: string [read]
 >   %33 = Intrinsic ParamOwned [0:i32] : bool
 >   %34 = Drop [$0] : ()
 >   %35 = Block - : ()
@@ -134,14 +124,10 @@ fn bound(u: User) -> usize:
 
 fn bound_mut(u: *mut User, n: string) -> void:
 > app/main/bound_mut
->   local $0 u: *mut User [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 n: string [param read] value
->     uses $1: entry -> %7 consume last
->   local $2 $receiver: *mut User [read assigned] value
->     uses $2: %2 -> %3 consume last
->   local $3 $receiver: *mut User [read assigned] value
->     uses $3: %4 -> %5 lend, %12 lend last
+>   local $0 u: *mut User [param read]
+>   local $1 n: string [param read]
+>   local $2 $receiver: *mut User [read assigned]
+>   local $3 $receiver: *mut User [read assigned]
 >   %0 = Retain %24 Entry local $1 #0 : ()
     f := u::rename
 >   %1 = Read borrow [$0] : *mut User
@@ -175,16 +161,12 @@ fn bound_mut(u: *mut User, n: string) -> void:
 fn adapter(us: List[User]) -> usize:
     g := fn(u: User) -> usize: u.name_len()
 > app/main/adapter
->   local $0 us: List[User] [param read] value
->     uses $0: entry -> %1 lend, %9 lend
->   local $1 n: usize [read assigned mutated] place
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %3 -> %6 lend
->   local $6 u: User [read assigned] value
->     uses $6: %31 -> %14 consume last
->   local $9 self: string [read] value
->     uses $9: %15 -> %16 lend last
+>   local $0 us: List[User] [param read]
+>   local $1 n: usize [read assigned mutated]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 u: User [read assigned]
+>   local $9 self: string [read]
 >   %42 = Intrinsic ParamOwned [0:i32] : bool
 >   %43 = Drop [$0] : ()
 >   %44 = Block - : ()

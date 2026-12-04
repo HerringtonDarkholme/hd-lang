@@ -13,8 +13,7 @@ struct Point:
 fn invoke[F < Fn() -> i32](callback: F) -> i32:
     callback()
 > app/main/invoke
->   local $0 callback: F [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 callback: F [param read]
 >   %0 = Read borrow [$0] : F
 >   %1 = CallValue %0 [] : i32
 >   %2 = Intrinsic ParamOwned [0:i32] : bool
@@ -28,9 +27,8 @@ fn invoke[F < Fn() -> i32](callback: F) -> i32:
 fn read() -> i32:
     point := Point { x: +7 }
 > app/main/read
->   local $0 point: Point [:= read assigned captured] place
->   local $1 reference: &Point [:= read assigned captured] value
->     uses $1: %4 -> %6 lend, %10 consume last
+>   local $0 point: Point [:= read assigned captured]
+>   local $1 reference: &Point [:= read assigned captured]
 >   %0 = NewStruct [7:i32] : Point
 >   %1 = Box #0 #0 : ()
 >   %2 = Store [$0] %0 : ()

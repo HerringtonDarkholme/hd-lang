@@ -7,12 +7,10 @@
 fn count_while(xs: List[string]) -> usize:
     let i: usize = 0
 > app/main/count_while
->   local $0 xs: List[string] [param read] value
->     uses $0: entry -> %3 lend, %8 lend
->   local $1 i: usize [read assigned mutated] place
->   local $2 n: usize [read assigned mutated] place
->   local $3 self: string [read] value
->     uses $3: %9 -> %10 lend last
+>   local $0 xs: List[string] [param read]
+>   local $1 i: usize [read assigned mutated]
+>   local $2 n: usize [read assigned mutated]
+>   local $3 self: string [read]
 >   %0 = Store [$1] 0:usize : ()
 >   %27 = Intrinsic ParamOwned [0:i32] : bool
 >   %28 = Drop [$0] : ()
@@ -57,12 +55,10 @@ fn count_while(xs: List[string]) -> usize:
 fn build_while(s: string, k: usize) -> string:
     let out = s
 > app/main/build_while
->   local $0 s: string [param read] value
->     uses $0: entry -> %0 consume, %8 lend
->   local $1 k: usize [param read] value
->     uses $1: entry -> %5 lend
->   local $2 out: string [read assigned mutated] place
->   local $3 i: usize [read assigned mutated] place
+>   local $0 s: string [param read]
+>   local $1 k: usize [param read]
+>   local $2 out: string [read assigned mutated]
+>   local $3 i: usize [read assigned mutated]
 >   %0 = Read copy [$0] : string
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Store [$2] %0 : ()

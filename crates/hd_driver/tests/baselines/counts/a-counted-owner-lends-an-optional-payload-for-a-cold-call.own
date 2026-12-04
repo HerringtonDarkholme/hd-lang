@@ -9,10 +9,8 @@ use std.meta.cold
 fn read(value: (&i32)?) -> i32:
     match value:
 > app/main/read
->   local $0 value: &i32? [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 item: &i32 [read assigned] value
->     uses $1: %5 -> %1 lend last
+>   local $0 value: &i32? [param read]
+>   local $1 item: &i32 [read assigned]
 >   %0 = Read borrow [$0] : &i32?
 >   %11 = Block - : never
 >   %12 = Match %0 [%11 %2 %3] : i32
@@ -35,11 +33,9 @@ fn read(value: (&i32)?) -> i32:
 fn call() -> i32:
     let owner: *i32 = box(+7)
 > app/main/call
->   local $0 $ref: i32 [read assigned captured captured-assigned] place
->   local $1 owner: *i32 [read assigned] value
->     uses $1: %4 -> %9 lend last
->   local $2 callback: fn(&i32?) -> i32 [read assigned] value
->     uses $2: %6 -> %7 lend last
+>   local $0 $ref: i32 [read assigned captured captured-assigned]
+>   local $1 owner: *i32 [read assigned]
+>   local $2 callback: fn(&i32?) -> i32 [read assigned]
 >   %0 = Box #0 #1 : ()
 >   %1 = Store [$0] 7:i32 : ()
 >   %2 = Ref take mut [$0] : *mut i32

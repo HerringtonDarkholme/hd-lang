@@ -16,8 +16,7 @@ enum AppError:
 impl From[ReadError] for AppError:
     fn from(value: ReadError) -> AppError:
 > app/main/impl From[ReadError] for AppError.from
->   local $0 value: ReadError [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 value: ReadError [param read]
 >   %0 = Retain %5 Entry local $0 #0 : ()
         AppError.Read(value)
 >   %1 = Read move [$0] : ReadError
@@ -30,8 +29,7 @@ impl From[ReadError] for AppError:
 
 fn read(path: string) -> Result[string, ReadError]:
 > app/main/read
->   local $0 path: string [param read] value
->     uses $0: entry -> %1 lend, %7 lend last, %12 consume last
+>   local $0 path: string [param read]
 >   %0 = Retain %19 Entry local $0 #0 : ()
     if path.len() > 0: .Ok(path + "/") else: .Err(ReadError.Missing(path))
 >   %1 = Read borrow [$0] : string
@@ -58,11 +56,9 @@ fn read(path: string) -> Result[string, ReadError]:
 
 fn result_try(path: string) -> Result[usize, ReadError]:
 > app/main/result_try
->   local $0 path: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 text: string [:= read assigned] value
->     uses $1: %31 -> %32 lend last
->   local $3 path: string [read captured] place
+>   local $0 path: string [param read]
+>   local $1 text: string [:= read assigned]
+>   local $3 path: string [read captured]
 >   %0 = Retain %40 Entry local $0 #0 : ()
     text := read(path)?
 >   %1 = Read move [$0] : string
@@ -111,13 +107,10 @@ fn result_try(path: string) -> Result[usize, ReadError]:
 
 fn converted(path: string) -> Result[usize, AppError]:
 > app/main/converted
->   local $0 path: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 text: string [:= read assigned] value
->     uses $1: %38 -> %39 lend last
->   local $3 value: ReadError [read] value
->     uses $3: %26 -> %27 consume last
->   local $4 path: string [read captured] place
+>   local $0 path: string [param read]
+>   local $1 text: string [:= read assigned]
+>   local $3 value: ReadError [read]
+>   local $4 path: string [read captured]
 >   %0 = Retain %47 Entry local $0 #0 : ()
     text := read(path)?
 >   %1 = Read move [$0] : string

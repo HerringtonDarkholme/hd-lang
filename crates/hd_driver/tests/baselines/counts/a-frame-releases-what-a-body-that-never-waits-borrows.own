@@ -12,10 +12,8 @@ struct Note:
 
 fn change!(n: *mut Note) -> usize:
 > std/rt_tests.stage_case/change
->   local $0 n: *mut Note [param read] value
->     uses $0: entry -> %2 lend, %4 lend last
->   local $1 self: string [read] value
->     uses $1: %6 -> %7 lend last
+>   local $0 n: *mut Note [param read]
+>   local $1 self: string [read]
 >   %0 = Retain %15 Cold local $0 #0 : ()
 >   %1 = Retain %15 Entry local $0 #0 : ()
     n.text = "m"
@@ -50,22 +48,15 @@ fn other!() -> usize:
 pub fn main!() -> void $ Console:
     n := box::[Note](Note { text: "n" })
 > std/rt_tests.stage_case/main
->   local $0 $ref: Note [read assigned captured captured-assigned] place
->   local $1 n: *mut Note [:= read assigned] value
->     uses $1: %9 -> %10 consume last
->   local $2 a: usize [read assigned captured] place
->   local $3 result: string [read] value
->     uses $3: %44 -> %49 lend last
->   local $4 offset: usize [read] value
->     uses $4: %45 -> %51 lend last
->   local $5 value: u64 [read] value
->     uses $5: %46 -> %48 lend last
->   local $6 width: usize [read] value
->     uses $6: %47 -> %53 lend last
->   local $7 size: usize [read] value
->     uses $7: %37 -> %38 lend last
->   local $8 value: u64 [read] value
->     uses $8: %30 -> %31 lend last
+>   local $0 $ref: Note [read assigned captured captured-assigned]
+>   local $1 n: *mut Note [:= read assigned]
+>   local $2 a: usize [read assigned captured]
+>   local $3 result: string [read]
+>   local $4 offset: usize [read]
+>   local $5 value: u64 [read]
+>   local $6 width: usize [read]
+>   local $7 size: usize [read]
+>   local $8 value: u64 [read]
 >   %0 = Retain %61 Cold row #0 : ()
 >   %1 = Retain %61 Materialize row #0 : ()
 >   %2 = Release %61 FrameDrop row #2 : ()

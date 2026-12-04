@@ -12,16 +12,11 @@ enum Tag:
 fn pick(t: Tag) -> string:
     match t:
 > app/main/pick
->   local $0 t: Tag [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 n: string [read assigned] value
->     uses $1: %31 -> %1 lend last, %8 consume last
->   local $2 l: string [read assigned] value
->     uses $2: %39 -> %11 lend last, %23 consume last
->   local $3 r: string [read assigned] value
->     uses $3: %41 -> %16 lend last
->   local $4 r: string [read assigned] value
->     uses $4: %45 -> %26 consume last
+>   local $0 t: Tag [param read]
+>   local $1 n: string [read assigned]
+>   local $2 l: string [read assigned]
+>   local $3 r: string [read assigned]
+>   local $4 r: string [read assigned]
 >   %0 = Read borrow [$0] : Tag
 >   %51 = Block - : never
 >   %52 = Match %0 [%51 %10 %25 %28 %29] : string
@@ -78,13 +73,10 @@ fn pick(t: Tag) -> string:
 
 fn whole(o: string?) -> usize:
 > app/main/whole
->   local $0 o: string? [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 s: string [read assigned] value
->     uses $1: %38 -> %3 lend last, %10 lend last
->   local $2 other: string? [read assigned] place
->   local $3 self: string? [read] value
->     uses $3: %17 -> %18 lend last
+>   local $0 o: string? [param read]
+>   local $1 s: string [read assigned]
+>   local $2 other: string? [read assigned]
+>   local $3 self: string? [read]
 >   %0 = Retain %58 Entry local $0 #0 : ()
     match o:
 >   %1 = Read move [$0] : string?

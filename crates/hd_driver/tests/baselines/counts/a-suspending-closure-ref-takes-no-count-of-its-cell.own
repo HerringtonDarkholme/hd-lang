@@ -7,8 +7,7 @@ struct Tally:
 
 fn bump!(t: &mut Tally) -> void:
 > app/main/bump
->   local $0 t: &mut Tally [param read] value
->     uses $0: entry -> %8 lend, %10 lend last
+>   local $0 t: &mut Tally [param read]
 >   %0 = Retain %13 Cold local $0 #0 : ()
 >   %1 = Retain %13 Entry local $0 #0 : ()
 >   %2 = Retain %13 Cold referent $0 #8 : ()
@@ -37,8 +36,7 @@ fn bump!(t: &mut Tally) -> void:
 
 fn read!(t: &Tally) -> i64:
 > app/main/read
->   local $0 t: &Tally [param read] value
->     uses $0: entry -> %8 lend last
+>   local $0 t: &Tally [param read]
 >   %0 = Retain %11 Cold local $0 #0 : ()
 >   %1 = Retain %11 Entry local $0 #0 : ()
 >   %2 = Retain %11 Cold referent $0 #8 : ()
@@ -66,9 +64,8 @@ fn read!(t: &Tally) -> i64:
 fn local!() -> i64:
     run := fn!() -> i64:
 > app/main/local
->   local $0 run: closure fn!() -> i64 [:= read assigned] value
->     uses $0: %17 -> %18 lend last
->   local $1 tally: Tally [read assigned captured captured-assigned] place
+>   local $0 run: closure fn!() -> i64 [:= read assigned]
+>   local $1 tally: Tally [read assigned captured captured-assigned]
 >   %0 = Retain %15 Cold row #0 : ()
 >   %1 = Retain %15 Materialize row #0 : ()
 >   %2 = Release %15 FrameDrop row #2 : ()
@@ -111,9 +108,8 @@ fn local!() -> i64:
 fn shared!() -> i64:
     let mut tally = Tally { n: 0 }
 > app/main/shared
->   local $0 tally: Tally [read assigned captured captured-assigned] place
->   local $1 run: closure fn!() -> () [read assigned] value
->     uses $1: %21 -> %22 lend last
+>   local $0 tally: Tally [read assigned captured captured-assigned]
+>   local $1 run: closure fn!() -> () [read assigned]
 >   %0 = Release %33 FrameDrop child #2 : ()
 >   %1 = NewStruct [0:i64] : Tally
 >   %2 = Box #0 #1 : ()
@@ -169,9 +165,8 @@ fn shared!() -> i64:
 fn copied!() -> i64:
     tally := Tally { n: 0 }
 > app/main/copied
->   local $0 tally: Tally [:= read assigned captured] place
->   local $1 run: closure fn!() -> i64 [:= read assigned] value
->     uses $1: %18 -> %19 lend last
+>   local $0 tally: Tally [:= read assigned captured]
+>   local $1 run: closure fn!() -> i64 [:= read assigned]
 >   %0 = Release %28 FrameDrop child #2 : ()
 >   %1 = NewStruct [0:i64] : Tally
 >   %2 = Store [$0] %1 : ()
@@ -221,8 +216,7 @@ fn copied!() -> i64:
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
->   local $0 step: closure fn!() -> () [:= read assigned] value
->     uses $0: %6 -> %7 lend last
+>   local $0 step: closure fn!() -> () [:= read assigned]
 >   %0 = Retain %4 Cold row #0 : ()
 >   %1 = Retain %4 Materialize row #0 : ()
 >   %2 = Release %4 FrameDrop row #2 : ()

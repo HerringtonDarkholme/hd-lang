@@ -5,10 +5,8 @@
 fn lookup[T](values: Map[string, T], key: string) -> T?:
     values.get(key)
 > app/main/lookup
->   local $0 values: Map[string, T] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 key: string [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 values: Map[string, T] [param read]
+>   local $1 key: string [param read]
 >   %0 = Read borrow [$0] : Map[string, T]
 >   %1 = Read borrow [$1] : string
 >   %2 = Intrinsic MapGet [%0 %1] : T?
@@ -29,10 +27,8 @@ fn lookup[T](values: Map[string, T], key: string) -> T?:
 fn text(values: Map[string, string], key: string) -> string?:
     lookup(values, key)
 > app/main/text
->   local $0 values: Map[string, string] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 key: string [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 values: Map[string, string] [param read]
+>   local $1 key: string [param read]
 >   %0 = Read borrow [$0] : Map[string, string]
 >   %1 = Read borrow [$1] : string
 >   %2 = Intrinsic MapGet [%0 %1] : string?
@@ -56,10 +52,8 @@ fn text(values: Map[string, string], key: string) -> string?:
 fn lists(values: Map[string, List[string]], key: string) -> List[string]?:
     lookup(values, key)
 > app/main/lists
->   local $0 values: Map[string, List[string]] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 key: string [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 values: Map[string, List[string]] [param read]
+>   local $1 key: string [param read]
 >   %0 = Read borrow [$0] : Map[string, List[string]]
 >   %1 = Read borrow [$1] : string
 >   %2 = Intrinsic MapGet [%0 %1] : List[string]?
@@ -83,10 +77,8 @@ fn lists(values: Map[string, List[string]], key: string) -> List[string]?:
 fn scalar(values: Map[string, i32], key: string) -> i32?:
     lookup(values, key)
 > app/main/scalar
->   local $0 values: Map[string, i32] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 key: string [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 values: Map[string, i32] [param read]
+>   local $1 key: string [param read]
 >   %0 = Read borrow [$0] : Map[string, i32]
 >   %1 = Read borrow [$1] : string
 >   %2 = Intrinsic MapGet [%0 %1] : i32?
@@ -109,10 +101,8 @@ fn scalar(values: Map[string, i32], key: string) -> i32?:
 fn unused(values: Map[string, string], key: string) -> void:
     _ := values.get(key)
 > app/main/unused
->   local $0 values: Map[string, string] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 key: string [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 values: Map[string, string] [param read]
+>   local $1 key: string [param read]
 >   %0 = Read borrow [$0] : Map[string, string]
 >   %1 = Read borrow [$1] : string
 >   %2 = Intrinsic MapGet [%0 %1] : string?

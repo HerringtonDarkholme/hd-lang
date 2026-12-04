@@ -14,8 +14,7 @@ enum Event:
 fn width(s: string) -> usize:
     s.len()
 > app/main/width
->   local $0 s: string [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 s: string [param read]
 >   %0 = Read borrow [$0] : string
 >   %1 = Call std/core/bytes_len[] (%0) : usize
 >   %2 = Break L0 %1 : never
@@ -32,10 +31,8 @@ fn width(s: string) -> usize:
 fn apply(f: fn(string) -> usize, s: string) -> usize:
     f(s)
 > app/main/apply
->   local $0 f: fn(string) -> usize [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 s: string [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 f: fn(string) -> usize [param read]
+>   local $1 s: string [param read]
 >   %0 = Read borrow [$0] : fn(string) -> usize
 >   %1 = Read borrow [$1] : string
 >   %2 = CallValue %0 [%1] : usize
@@ -55,10 +52,8 @@ fn apply(f: fn(string) -> usize, s: string) -> usize:
 fn named_value(s: string) -> usize:
     apply(width, s)
 > app/main/named_value
->   local $0 s: string [param read] value
->     uses $0: entry -> %3 lend last
->   local $1 f: fn(string) -> usize [read] value
->     uses $1: %1 -> %2 lend last
+>   local $0 s: string [param read]
+>   local $1 f: fn(string) -> usize [read]
 >   %0 = ItemRef #0 [..] : fn(string) -> usize
 >   %1 = Store [$1] %0 : ()
 >   %2 = Read borrow [$1] : fn(string) -> usize
@@ -84,8 +79,7 @@ fn named_value(s: string) -> usize:
 
 fn ident[T](x: T) -> T:
 > app/main/ident
->   local $0 x: T [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 x: T [param read]
 >   %0 = Retain %4 Entry local $0 #0 : ()
     x
 >   %1 = Read move [$0] : T
@@ -98,10 +92,8 @@ fn ident[T](x: T) -> T:
 fn map_one[A, B](x: A, f: fn(A) -> B) -> B:
     f(x)
 > app/main/map_one
->   local $0 x: A [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 f: fn(A) -> B [param read] value
->     uses $1: entry -> %0 lend last
+>   local $0 x: A [param read]
+>   local $1 f: fn(A) -> B [param read]
 >   %0 = Read borrow [$1] : fn(A) -> B
 >   %1 = Read borrow [$0] : A
 >   %2 = CallValue %0 [%1] : B
@@ -120,10 +112,8 @@ fn map_one[A, B](x: A, f: fn(A) -> B) -> B:
 
 fn generic_value(s: string) -> string:
 > app/main/generic_value
->   local $0 s: string [param read] value
->     uses $0: entry -> %4 consume last
->   local $2 f: fn(string) -> string [read] value
->     uses $2: %2 -> %3 lend last
+>   local $0 s: string [param read]
+>   local $2 f: fn(string) -> string [read]
 >   %0 = Retain %14 Entry local $0 #0 : ()
     map_one(s, ident)
 >   %1 = ItemRef #0 [..] : fn(string) -> string
@@ -145,8 +135,7 @@ fn generic_value(s: string) -> string:
 
 fn variant_value(s: string) -> Event:
 > app/main/variant_value
->   local $0 s: string [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 s: string [param read]
 >   %0 = Retain %11 Entry local $0 #0 : ()
     map_one(s, Event.Named)
 >   %1 = Read move [$0] : string

@@ -62,7 +62,7 @@ impl RecursiveBindings {
         let mut addressed = vec![false; b.local_ty.len()];
         #[cfg(test)]
         let mut work = b.local_ty.len();
-        for &(_, capture) in &b.inlined_shared {
+        for &(_, capture) in &b.inlined.shared {
             addressed[b.cap_local[capture as usize].idx()] = true;
             #[cfg(test)]
             {
@@ -303,7 +303,7 @@ fn census(
             refs[l] += 1;
         }
     }
-    for &(_, capture) in &b.inlined_shared {
+    for &(_, capture) in &b.inlined.shared {
         shared[b.cap_local[capture as usize].idx()] = true;
     }
     (refs, shared)
@@ -369,7 +369,7 @@ pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, framed: bool) {
             }
         }
     });
-    for &(sub, capture) in &b.inlined_shared {
+    for &(sub, capture) in &b.inlined.shared {
         super::flow::charge(1);
         uses[b.cap_local[capture as usize].idx()].push(sub.raw());
     }
@@ -683,7 +683,7 @@ mod tests {
         assert_eq!(captures(&b, 2, &index).collect::<Vec<_>>(), [(2, true)]);
         // An eliminated closure's retained cell is still addressable even
         // after its executable Ref has vanished.
-        b.inlined_shared.push((SubId::from_raw(0), 3));
+        b.inlined.shared.push((SubId::from_raw(0), 3));
         let index = RecursiveBindings::new(&b);
         assert_eq!(index.self_local(3), None);
         assert_eq!(

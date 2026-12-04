@@ -9,12 +9,9 @@ use std.meta.inline
 fn apply(by: fn(&i32, &i32) -> i32, left: &i32, right: &i32) -> i32:
     by(left, right)
 > app/main/apply
->   local $0 by: fn(&i32, &i32) -> i32 [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 left: &i32 [param read] value
->     uses $1: entry -> %1 lend last
->   local $2 right: &i32 [param read] value
->     uses $2: entry -> %2 lend last
+>   local $0 by: fn(&i32, &i32) -> i32 [param read]
+>   local $1 left: &i32 [param read]
+>   local $2 right: &i32 [param read]
 >   %0 = Read borrow [$0] : fn(&i32, &i32) -> i32
 >   %1 = Read borrow [$1] : &i32
 >   %2 = Read borrow [$2] : &i32
@@ -30,22 +27,14 @@ fn apply(by: fn(&i32, &i32) -> i32, left: &i32, right: &i32) -> i32:
 fn difference(reverse: bool, left: &i32, right: &i32) -> i32:
     let by: fn(&i32, &i32) -> i32 = if reverse: fn(a: &i32, b: &i32): *b - *a else: fn(a: &i32, b: &i32): *a - *b
 > app/main/difference
->   local $0 reverse: bool [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 left: &i32 [param read] value
->     uses $1: entry -> %29 lend last
->   local $2 right: &i32 [param read] value
->     uses $2: entry -> %30 lend last
->   local $3 a: &i32 [param read] value
->     uses $3: entry -> %4 lend last
->   local $4 b: &i32 [param read] value
->     uses $4: entry -> %3 lend last
->   local $5 a: &i32 [param read] value
->     uses $5: entry -> %15 lend last
->   local $6 b: &i32 [param read] value
->     uses $6: entry -> %16 lend last
->   local $7 by: fn(&i32, &i32) -> i32 [read assigned] value
->     uses $7: %26 -> %27 lend last
+>   local $0 reverse: bool [param read]
+>   local $1 left: &i32 [param read]
+>   local $2 right: &i32 [param read]
+>   local $3 a: &i32 [param read]
+>   local $4 b: &i32 [param read]
+>   local $5 a: &i32 [param read]
+>   local $6 b: &i32 [param read]
+>   local $7 by: fn(&i32, &i32) -> i32 [read assigned]
 >   %0 = Read copy [$0] : bool
 >   %1 = Retain %10 Entry local $3 #0 : ()
 >   %2 = Retain %10 Entry local $4 #0 : ()

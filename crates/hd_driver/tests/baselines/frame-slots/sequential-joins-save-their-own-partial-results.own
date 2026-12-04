@@ -7,8 +7,7 @@ use std.task.join
 
 fn ready!(value: string) -> string:
 > app/main/ready
->   local $0 value: string [param read] value
->     uses $0: entry -> %5 consume last
+>   local $0 value: string [param read]
 >   %0 = Retain %8 Cold local $0 #0 : ()
 >   %1 = Retain %8 Entry local $0 #0 : ()
     pause!()
@@ -32,18 +31,12 @@ fn ready!(value: string) -> string:
 
 fn sequential!(left: string, right: string) -> string:
 > app/main/sequential
->   local $0 left: string [param read] value
->     uses $0: entry -> %4 consume last
->   local $1 right: string [param read] value
->     uses $1: entry -> %7 consume last
->   local $2 a: string [read assigned] value
->     uses $2: %18 -> %25 consume, %46 lend last
->   local $3 b: string [read assigned] value
->     uses $3: %21 -> %28 consume last
->   local $4 c: string [read assigned] value
->     uses $4: %39 -> %48 lend last
->   local $5 d: string [read assigned] value
->     uses $5: %42 -> %53 lend last
+>   local $0 left: string [param read]
+>   local $1 right: string [param read]
+>   local $2 a: string [read assigned]
+>   local $3 b: string [read assigned]
+>   local $4 c: string [read assigned]
+>   local $5 d: string [read assigned]
 >   %0 = Retain %61 Cold local $0 #0 : ()
 >   %1 = Retain %61 Entry local $0 #0 : ()
 >   %2 = Retain %61 Cold local $1 #0 : ()
@@ -126,8 +119,7 @@ fn sequential!(left: string, right: string) -> string:
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
->   local $0 step: closure fn!() -> () [:= read assigned] value
->     uses $0: %6 -> %7 lend last
+>   local $0 step: closure fn!() -> () [:= read assigned]
 >   %0 = Retain %4 Cold row #0 : ()
 >   %1 = Retain %4 Materialize row #0 : ()
 >   %2 = Release %4 FrameDrop row #2 : ()

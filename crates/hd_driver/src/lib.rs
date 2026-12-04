@@ -10487,12 +10487,6 @@ impl Run<'_> {
             Some((names.text(f.name).to_owned(), pool.erase_fn_deps(ft)))
         };
         let text = hd_check::render(&names, body, &fields);
-        // Each local's class (`hd_tir::own::values`) after its line, and a
-        // value local's reads on the line below.
-        let mut classes = Vec::new();
-        hd_tir::own::values::classify(body, &mut classes);
-        let mut uses = Vec::new();
-        let topo = hd_tir::ir::Topology::new(body);
         // The function values each call may keep (`hd_tir::own::kept_args`).
         let mut kept = Vec::new();
         // The shared locals that may live in frame slots (`CaptureMode::Frame`).
@@ -10500,18 +10494,14 @@ impl Run<'_> {
             .filter(|(_, m)| **m == hd_tir::ir::CaptureMode::Frame)
             .map(|(l, _)| l.raw())
             .collect();
-        self.with_env(p, |cx| {
-            hd_tir::own::values::uses(body, cx, &topo, &classes, &mut uses);
-            hd_tir::own::values::mark_last(body, &topo, &mut uses);
-            hd_tir::own::kept_args(body, cx, &mut kept);
-        });
+        self.with_env(p, |cx| hd_tir::own::kept_args(body, cx, &mut kept));
         kept.retain(|&(_, v)| {
             matches!(
                 names.pool.get(body.ty[v as usize]),
                 TyData::Fn { .. } | TyData::Closure { .. }
             )
         });
-        let mut out = String::with_capacity(text.len() + 24 * classes.len());
+        let mut out = String::with_capacity(text.len());
         for line in text.split_inclusive('\n') {
             let call = line
                 .trim_start()
@@ -10527,26 +10517,13 @@ impl Run<'_> {
                 }
                 continue;
             }
+            out.push_str(line);
             let local = line
                 .strip_prefix("  local $")
                 .and_then(|r| r.split(' ').next())
                 .and_then(|k| k.parse::<u32>().ok());
-            match local.and_then(|k| Some((k, *classes.get(k as usize)?))) {
-                Some((k, c)) => {
-                    out.push_str(line.trim_end_matches('\n'));
-                    out.push(' ');
-                    out.push_str(&hd_tir::own::values::label(c));
-                    out.push('\n');
-                    if cells.contains(&k) {
-                        let _ = writeln!(out, "  frame cell [${k}]");
-                    }
-                    if matches!(c, hd_tir::own::values::Local::Value(_)) {
-                        out.push_str("  ");
-                        out.push_str(&hd_tir::own::values::uses_line(k, &uses));
-                        out.push('\n');
-                    }
-                }
-                None => out.push_str(line),
+            if let Some(k) = local.filter(|k| cells.contains(k)) {
+                let _ = writeln!(out, "  frame cell [${k}]");
             }
         }
         out

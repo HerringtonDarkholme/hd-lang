@@ -14,13 +14,10 @@ impl Parser:
     fn drain_into(&mut self, mark: usize) -> void:
         held := self.held
 > app/main/impl Parser.drain_into
->   local $0 self: &mut Parser [param read] value
->     uses $0: entry -> %0 lend, %9 lend, %10 lend, %22 lend last
->   local $1 mark: usize [param read] value
->     uses $1: entry -> %2 consume, %21 consume last
->   local $2 held: usize [:= read assigned] value
->     uses $2: %1 -> %6 lend
->   local $3 word: usize [read assigned mutated] place
+>   local $0 self: &mut Parser [param read]
+>   local $1 mark: usize [param read]
+>   local $2 held: usize [:= read assigned]
+>   local $3 word: usize [read assigned mutated]
 >   %0 = Read copy [*$0 .held] : usize
 >   %1 = Store [$2] %0 : ()
 >   %23 = Block - : ()
@@ -55,17 +52,12 @@ impl Parser:
     fn refill(&mut self, n: usize) -> void:
         for i in 0..n:
 > app/main/impl Parser.refill
->   local $0 self: &mut Parser [param read] value
->     uses $0: entry -> %18 lend, %19 lend
->   local $1 n: usize [param read] value
->     uses $1: entry -> %0 consume last
->   local $2 $cur: usize [assigned] place
->   local $3 $end: usize [assigned] value
->     uses $3: %5 -> %10 lend
->   local $4 $incl: bool [assigned] value
->     uses $4: none
->   local $5 i: usize [read assigned] value
->     uses $5: %13 -> %17 lend last
+>   local $0 self: &mut Parser [param read]
+>   local $1 n: usize [param read]
+>   local $2 $cur: usize [assigned]
+>   local $3 $end: usize [assigned]
+>   local $4 $incl: bool [assigned]
+>   local $5 i: usize [read assigned]
 >   %0 = Read copy [$1] : usize
 >   %1 = NewStruct [0:usize %0 0:bool] : Range[usize]
 >   %2 = Read copy [%1 .start] : usize
@@ -100,18 +92,13 @@ impl Parser:
     fn snapshot(&mut self, n: usize) -> usize:
         let mut last: List[usize] = []
 > app/main/impl Parser.snapshot
->   local $0 self: &mut Parser [param read] value
->     uses $0: entry -> %18 lend, %23 lend, %25 lend
->   local $1 n: usize [param read] value
->     uses $1: entry -> %2 consume last
->   local $2 last: List[usize] [read assigned mutated] place
->   local $3 $cur: usize [assigned] place
->   local $4 $end: usize [assigned] value
->     uses $4: %7 -> %11 lend
->   local $5 $incl: bool [assigned] value
->     uses $5: none
->   local $6 i: usize [read assigned] value
->     uses $6: %14 -> %22 lend last
+>   local $0 self: &mut Parser [param read]
+>   local $1 n: usize [param read]
+>   local $2 last: List[usize] [read assigned mutated]
+>   local $3 $cur: usize [assigned]
+>   local $4 $end: usize [assigned]
+>   local $5 $incl: bool [assigned]
+>   local $6 i: usize [read assigned]
 >   %0 = NewList - [] : List[usize]
 >   %1 = Store [$2] %0 : ()
 >   %36 = Block %34 : usize
@@ -158,42 +145,25 @@ impl Parser:
 pub fn main() -> void $ Console:
     let mut p = Parser { index: [], pending: [], held: 0 }
 > app/main/main
->   local $0 p: Parser [read assigned mutated captured captured-assigned] place
->   local $1 $cur: usize [assigned] place
->   local $2 $end: usize [assigned] value
->     uses $2: %9 -> %14 lend
->   local $3 $incl: bool [assigned] value
->     uses $3: none
->   local $4 i: usize [read assigned] value
->     uses $4: %17 -> %21 consume last
->   local $5 result: string [read] value
->     uses $5: %101 -> %106 lend last
->   local $6 offset: usize [read] value
->     uses $6: %102 -> %108 lend last
->   local $7 value: u64 [read] value
->     uses $7: %103 -> %105 lend last
->   local $8 width: usize [read] value
->     uses $8: %104 -> %110 lend last
->   local $9 result: string [read] value
->     uses $9: %82 -> %85 lend last
->   local $10 offset: usize [read] value
->     uses $10: %83 -> %88 lend last
->   local $11 text: string [read] value
->     uses $11: %84 -> %90 lend, %93 lend last
->   local $12 result: string [read] value
->     uses $12: %67 -> %72 lend last
->   local $13 offset: usize [read] value
->     uses $13: %68 -> %74 lend last
->   local $14 value: u64 [read] value
->     uses $14: %69 -> %71 lend last
->   local $15 width: usize [read] value
->     uses $15: %70 -> %76 lend last
->   local $16 size: usize [read] value
->     uses $16: %60 -> %61 lend last
->   local $17 value: u64 [read] value
->     uses $17: %51 -> %52 lend last
->   local $18 value: u64 [read] value
->     uses $18: %40 -> %41 lend last
+>   local $0 p: Parser [read assigned mutated captured captured-assigned]
+>   local $1 $cur: usize [assigned]
+>   local $2 $end: usize [assigned]
+>   local $3 $incl: bool [assigned]
+>   local $4 i: usize [read assigned]
+>   local $5 result: string [read]
+>   local $6 offset: usize [read]
+>   local $7 value: u64 [read]
+>   local $8 width: usize [read]
+>   local $9 result: string [read]
+>   local $10 offset: usize [read]
+>   local $11 text: string [read]
+>   local $12 result: string [read]
+>   local $13 offset: usize [read]
+>   local $14 value: u64 [read]
+>   local $15 width: usize [read]
+>   local $16 size: usize [read]
+>   local $17 value: u64 [read]
+>   local $18 value: u64 [read]
 >   %0 = NewList - [] : List[usize]
 >   %1 = NewList - [] : List[usize]
 >   %2 = NewStruct [%0 %1 0:usize] : Parser

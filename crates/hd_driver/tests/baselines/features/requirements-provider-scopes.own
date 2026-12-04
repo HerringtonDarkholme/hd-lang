@@ -18,8 +18,7 @@ struct Named:
 impl Tag for Named:
     fn name(self) -> string:
 > app/main/impl Tag for Named.name
->   local $0 self: Named [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 self: Named [param read]
 >   %0 = Retain %4 Entry local $0 #0 : ()
         self.label
 >   %1 = Read move [$0 .label] : string
@@ -32,8 +31,7 @@ impl Tag for Named:
 fn read_tag() -> usize $ Tag:
     $.use(Tag).name().len()
 > app/main/read_tag
->   local $0 $ref: string [read assigned captured captured-assigned] value
->     uses $0: %5 -> %6 lend last
+>   local $0 $ref: string [read assigned captured captured-assigned]
 >   %0 = ProviderGet #0 : Tag
 >   %1 = Coerce %0 [ProviderAsRef -] : &dyn Tag
 >   %2 = Read borrow [*%1] : Tag
@@ -51,13 +49,10 @@ fn read_tag() -> usize $ Tag:
 
 fn by_value(s: string) -> usize:
 > app/main/by_value
->   local $0 s: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 $ref: string [read assigned captured captured-assigned] value
->     uses $1: %24 -> %25 lend last
->   local $3 provider: Named [read] value
->     uses $3: %4 -> %5 consume last
->   local $4 $ref: Named [read assigned captured captured-assigned] place
+>   local $0 s: string [param read]
+>   local $1 $ref: string [read assigned captured captured-assigned]
+>   local $3 provider: Named [read]
+>   local $4 $ref: Named [read assigned captured captured-assigned]
 >   %0 = Retain %38 Entry local $0 #0 : ()
     $.with(Tag=Named { label: s }):
 >   %1 = Read move [$0] : string
@@ -105,22 +100,15 @@ fn by_value(s: string) -> usize:
 
 fn nested(a: string, b: string) -> usize:
 > app/main/nested
->   local $0 a: string [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 b: string [param read] value
->     uses $1: entry -> %36 consume last
->   local $2 outer: usize [:= read assigned] value
->     uses $2: %35 -> %54 lend last
->   local $3 $ref: string [read assigned captured captured-assigned] value
->     uses $3: %60 -> %61 lend last
->   local $5 provider: Named [read] value
->     uses $5: %39 -> %40 consume last
->   local $6 $ref: Named [read assigned captured captured-assigned] place
->   local $7 $ref: string [read assigned captured captured-assigned] value
->     uses $7: %25 -> %26 lend last
->   local $9 provider: Named [read] value
->     uses $9: %5 -> %6 consume last
->   local $10 $ref: Named [read assigned captured captured-assigned] place
+>   local $0 a: string [param read]
+>   local $1 b: string [param read]
+>   local $2 outer: usize [:= read assigned]
+>   local $3 $ref: string [read assigned captured captured-assigned]
+>   local $5 provider: Named [read]
+>   local $6 $ref: Named [read assigned captured captured-assigned]
+>   local $7 $ref: string [read assigned captured captured-assigned]
+>   local $9 provider: Named [read]
+>   local $10 $ref: Named [read assigned captured captured-assigned]
 >   %0 = Retain %79 Entry local $0 #0 : ()
 >   %1 = Retain %79 Entry local $1 #0 : ()
     $.with(Tag=Named { label: a }):
@@ -212,8 +200,7 @@ fn nested(a: string, b: string) -> usize:
 fn apply(f: impl Fn() -> usize) -> usize:
     f()
 > app/main/apply
->   local $0 f: <impl:0> [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 f: <impl:0> [param read]
 >   %0 = Read borrow [$0] : <impl:0>
 >   %1 = CallValue %0 [] : usize
 >   %2 = Intrinsic ParamOwned [0:i32] : bool
@@ -226,17 +213,12 @@ fn apply(f: impl Fn() -> usize) -> usize:
 
 fn lexical(s: string) -> usize:
 > app/main/lexical
->   local $0 s: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 tag: &dyn Tag [:= read assigned] value
->     uses $1: %21 -> %22 consume last
->   local $2 provider: Named [read] value
->     uses $2: %4 -> %5 consume last
->   local $3 $ref: Named [read assigned mutated] place
->   local $4 tag: &dyn Tag [read assigned] value
->     uses $4: %24 -> %25 lend, %34 lend last
->   local $5 $ref: string [read assigned mutated] value
->     uses $5: %27 -> %28 lend last
+>   local $0 s: string [param read]
+>   local $1 tag: &dyn Tag [:= read assigned]
+>   local $2 provider: Named [read]
+>   local $3 $ref: Named [read assigned mutated]
+>   local $4 tag: &dyn Tag [read assigned]
+>   local $5 $ref: string [read assigned mutated]
 >   %0 = Retain %48 Entry local $0 #0 : ()
     $.with(Tag=Named { label: s }):
 >   %1 = Read move [$0] : string
@@ -297,13 +279,10 @@ fn lexical(s: string) -> usize:
 fn unrelated_provider(s: string) -> usize:
     f := fn() -> usize: s.len()
 > app/main/unrelated_provider
->   local $0 s: string [param read] value
->     uses $0: entry -> %0 consume, %33 lend, %38 lend last
->   local $3 $ref: string [read assigned captured captured-assigned] value
->     uses $3: %23 -> %24 lend last
->   local $5 provider: Named [read] value
->     uses $5: %3 -> %4 consume last
->   local $6 $ref: Named [read assigned captured captured-assigned] place
+>   local $0 s: string [param read]
+>   local $3 $ref: string [read assigned captured captured-assigned]
+>   local $5 provider: Named [read]
+>   local $6 $ref: Named [read assigned captured captured-assigned]
 >   %48 = Intrinsic ParamOwned [0:i32] : bool
 >   %49 = Drop [$0] : ()
 >   %50 = Block - : ()

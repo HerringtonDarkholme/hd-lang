@@ -5,10 +5,8 @@
 # has; a constant default with one still folds to its constant at the call.
 fn note(log: *mut List[string], text: string) -> string:
 > app/main/note
->   local $0 log: *mut List[string] [param read] value
->     uses $0: entry -> %4 lend last
->   local $1 text: string [param read] value
->     uses $1: entry -> %1 consume, %6 consume last
+>   local $0 log: *mut List[string] [param read]
+>   local $1 text: string [param read]
 >   %0 = Retain %14 Entry local $1 #0 : ()
     log.push(text)
 >   %1 = Read copy [$1] : string
@@ -33,10 +31,8 @@ fn join(
     first: string,
     second: string = note(log, "second"),
 > app/main/join.second
->   local $0 log: *mut List[string] [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 first: string [param] value
->     uses $1: none
+>   local $0 log: *mut List[string] [param read]
+>   local $1 first: string [param]
 >   %0 = Retain %10 Entry local $0 #0 : ()
 >   %1 = Read move [$0] : *mut List[string]
 >   %2 = Intrinsic Empty [] : ()
@@ -51,12 +47,9 @@ fn join(
 >   exit sub 0 drops [$0]
     limit: usize = 64,
 > app/main/join.limit
->   local $0 log: *mut List[string] [param] value
->     uses $0: none
->   local $1 first: string [param] value
->     uses $1: none
->   local $2 second: string [param] value
->     uses $2: none
+>   local $0 log: *mut List[string] [param]
+>   local $1 first: string [param]
+>   local $2 second: string [param]
 >   %0 = Intrinsic ParamOwned [0:i32] : bool
 >   %1 = Drop [$0] : ()
 >   %2 = Block - : ()
@@ -76,53 +69,30 @@ fn join(
 ) -> string:
     "$first $second $limit"
 > app/main/join
->   local $0 log: *mut List[string] [param] value
->     uses $0: none
->   local $1 first: string [param read] value
->     uses $1: entry -> %1 lend last
->   local $2 second: string [param read] value
->     uses $2: entry -> %9 lend last
->   local $3 limit: usize [param read captured] place
->   local $4 result: string [read] value
->     uses $4: %116 -> %121 lend last
->   local $5 offset: usize [read] value
->     uses $5: %117 -> %123 lend last
->   local $6 value: u64 [read] value
->     uses $6: %118 -> %120 lend last
->   local $7 width: usize [read] value
->     uses $7: %119 -> %125 lend last
->   local $8 result: string [read] value
->     uses $8: %97 -> %100 lend last
->   local $9 offset: usize [read] value
->     uses $9: %98 -> %103 lend last
->   local $10 text: string [read] value
->     uses $10: %99 -> %105 lend, %108 lend last
->   local $11 result: string [read] value
->     uses $11: %78 -> %82 lend last
->   local $12 offset: usize [read] value
->     uses $12: %79 -> %85 lend last
->   local $13 text: string [read] value
->     uses $13: %81 -> %87 lend, %90 lend last
->   local $14 result: string [read] value
->     uses $14: %59 -> %62 lend last
->   local $15 offset: usize [read] value
->     uses $15: %60 -> %65 lend last
->   local $16 text: string [read] value
->     uses $16: %61 -> %67 lend, %70 lend last
->   local $17 result: string [read] value
->     uses $17: %40 -> %44 lend last
->   local $18 offset: usize [read] value
->     uses $18: %41 -> %47 lend last
->   local $19 text: string [read] value
->     uses $19: %43 -> %49 lend, %52 lend last
->   local $20 size: usize [read] value
->     uses $20: %33 -> %34 lend last
->   local $21 value: u64 [read] value
->     uses $21: %22 -> %23 lend last
->   local $22 value: string [read] value
->     uses $22: %11 -> %12 lend last
->   local $23 value: string [read] value
->     uses $23: %3 -> %4 lend last
+>   local $0 log: *mut List[string] [param]
+>   local $1 first: string [param read]
+>   local $2 second: string [param read]
+>   local $3 limit: usize [param read captured]
+>   local $4 result: string [read]
+>   local $5 offset: usize [read]
+>   local $6 value: u64 [read]
+>   local $7 width: usize [read]
+>   local $8 result: string [read]
+>   local $9 offset: usize [read]
+>   local $10 text: string [read]
+>   local $11 result: string [read]
+>   local $12 offset: usize [read]
+>   local $13 text: string [read]
+>   local $14 result: string [read]
+>   local $15 offset: usize [read]
+>   local $16 text: string [read]
+>   local $17 result: string [read]
+>   local $18 offset: usize [read]
+>   local $19 text: string [read]
+>   local $20 size: usize [read]
+>   local $21 value: u64 [read]
+>   local $22 value: string [read]
+>   local $23 value: string [read]
 >   %0 = Box #3 #0 : ()
 >   %1 = Read borrow [$1] : string
 >   %2 = Read borrow [%1] : string
@@ -278,9 +248,8 @@ fn join(
 pub fn main() -> void $ Console:
     log := box::[List[string]]([])
 > app/main/main
->   local $0 $ref: List[string] [read assigned captured captured-assigned] place
->   local $1 log: *mut List[string] [:= read assigned] value
->     uses $1: %4 -> %5 lend last
+>   local $0 $ref: List[string] [read assigned captured captured-assigned]
+>   local $1 log: *mut List[string] [:= read assigned]
 >   %0 = NewList - [] : List[string]
 >   %1 = Box #0 #1 : ()
 >   %2 = Store [$0] %0 : ()

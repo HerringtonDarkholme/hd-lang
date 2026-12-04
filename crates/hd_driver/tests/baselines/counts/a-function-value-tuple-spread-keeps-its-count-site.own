@@ -8,10 +8,8 @@ use std.ops.{Fn, Tuple}
 fn call[Args < Tuple, O](f: Fn[Args, O, $()], args: Args) -> O:
     f(args...)
 > app/main/call
->   local $0 f: Fn[Args, O, $()] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 args: Args [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 f: Fn[Args, O, $()] [param read]
+>   local $1 args: Args [param read]
 >   %0 = Read borrow [$0] : Fn[Args, O, $()]
 >   %1 = Read borrow [$1] : Args
 >   %2 = CallValue %0 [%1] : O
@@ -30,14 +28,10 @@ fn call[Args < Tuple, O](f: Fn[Args, O, $()], args: Args) -> O:
 
 fn through(f: fn(string, List[i32]) -> usize, text: string, values: List[i32]) -> usize:
 > app/main/through
->   local $0 f: fn(string, List[i32]) -> usize [param read] value
->     uses $0: entry -> %8 lend last
->   local $1 text: string [param read] value
->     uses $1: entry -> %2 consume last
->   local $2 values: List[i32] [param read] value
->     uses $2: entry -> %4 consume last
->   local $4 args: (string, List[i32]) [read] value
->     uses $4: %7 -> %9 consume last
+>   local $0 f: fn(string, List[i32]) -> usize [param read]
+>   local $1 text: string [param read]
+>   local $2 values: List[i32] [param read]
+>   local $4 args: (string, List[i32]) [read]
 >   %0 = Retain %24 Entry local $1 #0 : ()
 >   %1 = Retain %24 Entry local $2 #0 : ()
     call(f, (text, values))

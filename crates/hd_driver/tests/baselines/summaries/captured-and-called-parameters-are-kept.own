@@ -7,8 +7,7 @@
 # convention.
 fn later(name: string) -> fn() -> usize:
 > app/main/later
->   local $0 name: string [param read captured] value
->     uses $0: entry -> %2 lend, %10 consume last
+>   local $0 name: string [param read captured]
 >   %1 = Retain %13 Entry local $0 #0 : ()
     fn() -> usize: name.len()
 >   %0 = Retain %9 Entry captures #0 : ()
@@ -31,10 +30,8 @@ fn later(name: string) -> fn() -> usize:
 fn apply(f: fn(string) -> usize, s: string) -> usize:
     f(s)
 > app/main/apply
->   local $0 f: fn(string) -> usize [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 s: string [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 f: fn(string) -> usize [param read]
+>   local $1 s: string [param read]
 >   %0 = Read borrow [$0] : fn(string) -> usize
 >   %1 = Read borrow [$1] : string
 >   %2 = CallValue %0 [%1] : usize

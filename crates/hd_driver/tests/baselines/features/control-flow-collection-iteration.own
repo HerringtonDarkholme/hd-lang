@@ -7,18 +7,13 @@
 fn by_value(m: Map[string, string]) -> usize:
     let n: usize = 0
 > app/main/by_value
->   local $0 m: Map[string, string] [param read] value
->     uses $0: entry -> %1 lend, %4 lend, %8 lend, %16 lend
->   local $1 n: usize [read assigned mutated] place
->   local $3 $len: usize [assigned] value
->     uses $3: none
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %6 -> %10 lend, %14 lend
->   local $6 k: &string [read assigned] value
->     uses $6: %32 -> %23 lend last
->   local $7 v: &string [read assigned] value
->     uses $7: %34 -> %25 lend last
+>   local $0 m: Map[string, string] [param read]
+>   local $1 n: usize [read assigned mutated]
+>   local $3 $len: usize [assigned]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 k: &string [read assigned]
+>   local $7 v: &string [read assigned]
 >   %0 = Store [$1] 0:usize : ()
 >   %46 = Intrinsic ParamOwned [0:i32] : bool
 >   %47 = Drop [$0] : ()
@@ -78,18 +73,13 @@ fn by_value(m: Map[string, string]) -> usize:
 fn by_ref(m: &Map[string, string]) -> usize:
     let n: usize = 0
 > app/main/by_ref
->   local $0 m: &Map[string, string] [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 n: usize [read assigned mutated] place
->   local $2 $coll: Map[string, string] [assigned] value
->     uses $2: %2 -> %3 lend, %6 lend, %10 lend, %18 lend
->   local $3 $len: usize [assigned] value
->     uses $3: none
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %8 -> %12 lend, %16 lend
->   local $6 v: &string [read assigned] value
->     uses $6: %31 -> %25 lend last
+>   local $0 m: &Map[string, string] [param read]
+>   local $1 n: usize [read assigned mutated]
+>   local $2 $coll: Map[string, string] [assigned]
+>   local $3 $len: usize [assigned]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 v: &string [read assigned]
 >   %0 = Store [$1] 0:usize : ()
 >   %43 = Block %42 : usize
     for (_, v) in m:
@@ -141,17 +131,12 @@ fn by_ref(m: &Map[string, string]) -> usize:
 fn keys(m: Map[string, string]) -> List[string]:
     let mut out: List[string] = []
 > app/main/keys
->   local $0 m: Map[string, string] [param read] value
->     uses $0: entry -> %2 lend, %5 lend, %9 lend, %17 lend
->   local $1 out: List[string] [read assigned] value
->     uses $1: %1 -> %26 lend, %43 consume last
->   local $3 $len: usize [assigned] value
->     uses $3: none
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %7 -> %11 lend, %15 lend
->   local $6 k: &string [read assigned] value
->     uses $6: %31 -> %23 lend last
+>   local $0 m: Map[string, string] [param read]
+>   local $1 out: List[string] [read assigned]
+>   local $3 $len: usize [assigned]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 k: &string [read assigned]
 >   %0 = NewList - [] : List[string]
 >   %1 = Store [$1] %0 : ()
 >   %45 = Intrinsic ParamOwned [0:i32] : bool

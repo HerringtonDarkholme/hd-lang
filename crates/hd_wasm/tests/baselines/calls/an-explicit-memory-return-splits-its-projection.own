@@ -13,16 +13,14 @@ type D5 = (D4, D4)
 fn implicit(x: D5) -> D4:
     x._0
 > app/main/implicit
->   local $0 x: ((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))))), (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))) [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 x: ((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))))), (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))) [param read]
 >   %0 = Read copy [$0 .0] : (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))
 >   %1 = Block %0 : (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))
 
 fn explicit(x: D5) -> D4:
     return x._0
 > app/main/explicit
->   local $0 x: ((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))))), (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))) [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 x: ((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))))), (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))) [param read]
 >   %0 = Read copy [$0 .0] : (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))
 >   %1 = Return %0 : never
 >   %2 = Block - : (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))
@@ -33,12 +31,9 @@ type S1 = (S0, S0)
 
 fn moved(x: S1) -> S0:
 > app/main/moved
->   local $0 x: ((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string)) [param read] value
->     uses $0: entry -> %4 consume last
->   local $1 $temporary_owner: bool [read assigned] value
->     uses $1: %2 -> %7 lend, %22 lend last
->   local $2 $temporary_owner: bool [read assigned] value
->     uses $2: entry -> %9 lend, %10 lend, %24 lend, %25 lend last
+>   local $0 x: ((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string)) [param read]
+>   local $1 $temporary_owner: bool [read assigned]
+>   local $2 $temporary_owner: bool [read assigned]
 >   %3 = Retain %36 Entry local $0 #0 : ()
     return x._0
 >   %0 = FlagSet [$0 .0] #2 : ()
@@ -82,8 +77,7 @@ fn moved(x: S1) -> S0:
 fn copied(x: &S1) -> S0:
     return x._0
 > app/main/copied
->   local $0 x: &((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string)) [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 x: &((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string)) [param read]
 >   %0 = Read copy [*$0 .0] : (string, string, string, string, string, string, string, string, string)
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Return %0 : never
@@ -107,12 +101,9 @@ type B2['a] = (B1['a], B1['a])
 
 fn borrowed['a](x: B2['a]) -> B1['a]:
 > app/main/borrowed
->   local $0 x: (((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string)), ((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string))) [param read] value
->     uses $0: entry -> %4 consume last
->   local $1 $temporary_owner: bool [read assigned] value
->     uses $1: %2 -> %7 lend, %22 lend last
->   local $2 $temporary_owner: bool [read assigned] value
->     uses $2: entry -> %9 lend, %10 lend, %24 lend, %25 lend last
+>   local $0 x: (((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string)), ((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string))) [param read]
+>   local $1 $temporary_owner: bool [read assigned]
+>   local $2 $temporary_owner: bool [read assigned]
 >   %3 = Retain %36 Entry local $0 #0 : ()
     return x._0
 >   %0 = FlagSet [$0 .0] #2 : ()
@@ -166,16 +157,14 @@ type D5 = (D4, D4)
 fn implicit(x: D5) -> D4:
     x._0
 > app/main/implicit
->   local $0 x: ((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))))), (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))) [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 x: ((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))))), (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))) [param read]
 >   %0 = Read copy [$0 .0] : (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))
 >   %1 = Block %0 : (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))
 
 fn explicit(x: D5) -> D4:
     return x._0
 > app/main/explicit
->   local $0 x: ((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))))), (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))) [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 x: ((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))))), (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))) [param read]
 >   %0 = Read copy [$0 .0] : (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))
 >   %1 = Return %0 : never
 >   %2 = Block - : (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))
@@ -186,12 +175,9 @@ type S1 = (S0, S0)
 
 fn moved(x: S1) -> S0:
 > app/main/moved
->   local $0 x: ((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string)) [param read] value
->     uses $0: entry -> %4 consume last
->   local $1 $temporary_owner: bool [read assigned] value
->     uses $1: %2 -> %7 lend, %22 lend last
->   local $2 $temporary_owner: bool [read assigned] value
->     uses $2: entry -> %9 lend, %10 lend, %24 lend, %25 lend last
+>   local $0 x: ((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string)) [param read]
+>   local $1 $temporary_owner: bool [read assigned]
+>   local $2 $temporary_owner: bool [read assigned]
 >   %3 = Retain %36 Entry local $0 #0 : ()
     return x._0
 >   %0 = FlagSet [$0 .0] #2 : ()
@@ -235,8 +221,7 @@ fn moved(x: S1) -> S0:
 fn copied(x: &S1) -> S0:
     return x._0
 > app/main/copied
->   local $0 x: &((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string)) [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 x: &((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string)) [param read]
 >   %0 = Read copy [*$0 .0] : (string, string, string, string, string, string, string, string, string)
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Return %0 : never
@@ -260,12 +245,9 @@ type B2['a] = (B1['a], B1['a])
 
 fn borrowed['a](x: B2['a]) -> B1['a]:
 > app/main/borrowed
->   local $0 x: (((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string)), ((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string))) [param read] value
->     uses $0: entry -> %4 consume last
->   local $1 $temporary_owner: bool [read assigned] value
->     uses $1: %2 -> %7 lend, %22 lend last
->   local $2 $temporary_owner: bool [read assigned] value
->     uses $2: entry -> %9 lend, %10 lend, %24 lend, %25 lend last
+>   local $0 x: (((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string)), ((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string))) [param read]
+>   local $1 $temporary_owner: bool [read assigned]
+>   local $2 $temporary_owner: bool [read assigned]
 >   %3 = Retain %36 Entry local $0 #0 : ()
     return x._0
 >   %0 = FlagSet [$0 .0] #2 : ()
@@ -319,8 +301,7 @@ type D5 = (D4, D4)
 fn implicit(x: D5) -> D4:
     x._0
 > app/main/implicit
->   local $0 x: ((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))))), (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))) [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 x: ((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))))), (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))) [param read]
 >   %0 = Read copy [$0 .0] : (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))
 >   %1 = Block %0 : (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))
 >   summary kept []
@@ -328,8 +309,7 @@ fn implicit(x: D5) -> D4:
 fn explicit(x: D5) -> D4:
     return x._0
 > app/main/explicit
->   local $0 x: ((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))))), (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))) [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 x: ((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))))), (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))) [param read]
 >   %0 = Read copy [$0 .0] : (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))
 >   %1 = Return %0 : never
 >   %2 = Block - : (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))
@@ -341,12 +321,9 @@ type S1 = (S0, S0)
 
 fn moved(x: S1) -> S0:
 > app/main/moved
->   local $0 x: ((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string)) [param read] value
->     uses $0: entry -> %4 consume last
->   local $1 $temporary_owner: bool [read assigned] value
->     uses $1: %2 -> %7 lend, %22 lend last
->   local $2 $temporary_owner: bool [read assigned] value
->     uses $2: entry -> %9 lend, %10 lend, %24 lend, %25 lend last
+>   local $0 x: ((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string)) [param read]
+>   local $1 $temporary_owner: bool [read assigned]
+>   local $2 $temporary_owner: bool [read assigned]
 >   %3 = Retain %36 Entry local $0 #0 : ()
     return x._0
 >   %0 = FlagSet [$0 .0] #2 : ()
@@ -391,8 +368,7 @@ fn moved(x: S1) -> S0:
 fn copied(x: &S1) -> S0:
     return x._0
 > app/main/copied
->   local $0 x: &((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string)) [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 x: &((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string)) [param read]
 >   %0 = Read copy [*$0 .0] : (string, string, string, string, string, string, string, string, string)
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Return %0 : never
@@ -417,12 +393,9 @@ type B2['a] = (B1['a], B1['a])
 
 fn borrowed['a](x: B2['a]) -> B1['a]:
 > app/main/borrowed
->   local $0 x: (((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string)), ((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string))) [param read] value
->     uses $0: entry -> %4 consume last
->   local $1 $temporary_owner: bool [read assigned] value
->     uses $1: %2 -> %7 lend, %22 lend last
->   local $2 $temporary_owner: bool [read assigned] value
->     uses $2: entry -> %9 lend, %10 lend, %24 lend, %25 lend last
+>   local $0 x: (((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string)), ((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string))) [param read]
+>   local $1 $temporary_owner: bool [read assigned]
+>   local $2 $temporary_owner: bool [read assigned]
 >   %3 = Retain %36 Entry local $0 #0 : ()
     return x._0
 >   %0 = FlagSet [$0 .0] #2 : ()
@@ -477,8 +450,7 @@ type D5 = (D4, D4)
 fn implicit(x: D5) -> D4:
     x._0
 > app/main/implicit
->   local $0 x: ((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))))), (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))) [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 x: ((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))))), (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))) [param read]
 >   %0 = Read copy [$0 .0] : (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))
 >   %1 = Block %0 : (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))
 >   summary kept []
@@ -486,8 +458,7 @@ fn implicit(x: D5) -> D4:
 fn explicit(x: D5) -> D4:
     return x._0
 > app/main/explicit
->   local $0 x: ((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))))), (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))) [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 x: ((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))))), (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))) [param read]
 >   %0 = Read copy [$0 .0] : (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))
 >   %1 = Return %0 : never
 >   %2 = Block - : (((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))), ((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32), (i32, i32)), ((i32, i32), (i32, i32)))))
@@ -499,12 +470,9 @@ type S1 = (S0, S0)
 
 fn moved(x: S1) -> S0:
 > app/main/moved
->   local $0 x: ((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string)) [param read] value
->     uses $0: entry -> %4 consume last
->   local $1 $temporary_owner: bool [read assigned] value
->     uses $1: %2 -> %7 lend, %22 lend last
->   local $2 $temporary_owner: bool [read assigned] value
->     uses $2: entry -> %9 lend, %10 lend, %24 lend, %25 lend last
+>   local $0 x: ((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string)) [param read]
+>   local $1 $temporary_owner: bool [read assigned]
+>   local $2 $temporary_owner: bool [read assigned]
 >   %3 = Retain %36 Entry local $0 #0 : ()
     return x._0
 >   %0 = FlagSet [$0 .0] #2 : ()
@@ -549,8 +517,7 @@ fn moved(x: S1) -> S0:
 fn copied(x: &S1) -> S0:
     return x._0
 > app/main/copied
->   local $0 x: &((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string)) [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 x: &((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string)) [param read]
 >   %0 = Read copy [*$0 .0] : (string, string, string, string, string, string, string, string, string)
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Return %0 : never
@@ -575,12 +542,9 @@ type B2['a] = (B1['a], B1['a])
 
 fn borrowed['a](x: B2['a]) -> B1['a]:
 > app/main/borrowed
->   local $0 x: (((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string)), ((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string))) [param read] value
->     uses $0: entry -> %4 consume last
->   local $1 $temporary_owner: bool [read assigned] value
->     uses $1: %2 -> %7 lend, %22 lend last
->   local $2 $temporary_owner: bool [read assigned] value
->     uses $2: entry -> %9 lend, %10 lend, %24 lend, %25 lend last
+>   local $0 x: (((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string)), ((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string))) [param read]
+>   local $1 $temporary_owner: bool [read assigned]
+>   local $2 $temporary_owner: bool [read assigned]
 >   %3 = Retain %36 Entry local $0 #0 : ()
     return x._0
 >   %0 = FlagSet [$0 .0] #2 : ()

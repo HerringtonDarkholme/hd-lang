@@ -10,33 +10,22 @@
 fn total(c: bool) -> i64:
     let mut xs = [1i64, 2, 3, 4]
 > app/main/total
->   local $0 c: bool [param read] value
->     uses $0: entry -> %89 lend
->   local $1 xs: List[i64] [read assigned captured captured-assigned] place
->   local $2 n: usize [:= read assigned] value
->     uses $2: %9 -> %11 consume, %38 consume, %72 lend last
->   local $3 s: i64 [read assigned mutated] place
->   local $4 $cur: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %16 -> %20 lend
->   local $6 $incl: bool [assigned] value
->     uses $6: none
->   local $7 i: usize [read assigned] value
->     uses $7: %23 -> %28 lend last
->   local $8 $cur: usize [assigned] place
->   local $9 $end: usize [assigned] value
->     uses $9: %43 -> %47 lend
->   local $10 $incl: bool [assigned] value
->     uses $10: none
->   local $11 i: usize [read assigned] value
->     uses $11: %50 -> %55 lend last
->   local $12 $cur: usize [assigned] place
->   local $13 $end: usize [assigned] value
->     uses $13: %78 -> %82 lend
->   local $14 $incl: bool [assigned] value
->     uses $14: none
->   local $15 i: usize [read assigned] value
->     uses $15: %85 -> %90 lend, %96 lend last
+>   local $0 c: bool [param read]
+>   local $1 xs: List[i64] [read assigned captured captured-assigned]
+>   local $2 n: usize [:= read assigned]
+>   local $3 s: i64 [read assigned mutated]
+>   local $4 $cur: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 $incl: bool [assigned]
+>   local $7 i: usize [read assigned]
+>   local $8 $cur: usize [assigned]
+>   local $9 $end: usize [assigned]
+>   local $10 $incl: bool [assigned]
+>   local $11 i: usize [read assigned]
+>   local $12 $cur: usize [assigned]
+>   local $13 $end: usize [assigned]
+>   local $14 $incl: bool [assigned]
+>   local $15 i: usize [read assigned]
 >   %0 = Coerce 1:i64 [Identity -] : i64
 >   %1 = Coerce 2:i64 [Identity -] : i64
 >   %2 = Coerce 3:i64 [Identity -] : i64

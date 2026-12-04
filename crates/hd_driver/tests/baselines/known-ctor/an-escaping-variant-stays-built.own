@@ -10,8 +10,7 @@ use std.meta.inline
 fn half(k: i64) -> i64?:
     if k % 2 == 0:
 > app/main/half
->   local $0 k: i64 [param read] value
->     uses $0: entry -> %0 lend, %3 lend last
+>   local $0 k: i64 [param read]
 >   %0 = Read copy [$0] : i64
 >   %1 = Prim Rem [%0 2:i64] : i64
 >   %2 = Prim Eq [%1 0:i64] : bool
@@ -30,14 +29,10 @@ fn half(k: i64) -> i64?:
 pub fn kept(k: i64) -> i64?:
     h := half(k)
 > app/main/kept
->   local $0 k: i64 [param read] value
->     uses $0: entry -> %0 consume last
->   local $1 h: i64? [:= read assigned] value
->     uses $1: %15 -> %16 lend, %36 consume last
->   local $2 v: i64 [read assigned] value
->     uses $2: %28 -> %17 lend last
->   local $3 k: i64 [read] value
->     uses $3: %1 -> %2 lend, %5 lend last
+>   local $0 k: i64 [param read]
+>   local $1 h: i64? [:= read assigned]
+>   local $2 v: i64 [read assigned]
+>   local $3 k: i64 [read]
 >   %0 = Read copy [$0] : i64
 >   %1 = Store [$3] %0 : ()
 >   %2 = Read copy [$3] : i64

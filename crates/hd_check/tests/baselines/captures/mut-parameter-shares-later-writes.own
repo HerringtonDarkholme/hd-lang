@@ -4,12 +4,10 @@
 fn changed(mut value: usize) -> usize:
     first := fn() -> usize: value
 > app/main/changed
->   local $0 value: usize [param read assigned mutated captured] place
+>   local $0 value: usize [param read assigned mutated captured]
 >     frame cell [$0]
->   local $1 first: closure fn() -> usize [:= read assigned] value
->     uses $1: %8 -> %19 lend last
->   local $2 second: closure fn() -> usize [:= read assigned] value
->     uses $2: %16 -> %23 lend last
+>   local $1 first: closure fn() -> usize [:= read assigned]
+>   local $2 second: closure fn() -> usize [:= read assigned]
 >   %0 = Box #0 #0 : ()
 >   %1 = Retain %5 Entry captures #0 : ()
 >   %2 = Read copy [$0] : usize
@@ -54,8 +52,7 @@ fn changed(mut value: usize) -> usize:
 fn immutable(value: usize) -> fn() -> usize:
     fn() -> usize: value
 > app/main/immutable
->   local $0 value: usize [param read captured] value
->     uses $0: entry -> %0 consume, %2 consume last
+>   local $0 value: usize [param read captured]
 >   %0 = Read copy [$0] : usize
 >   %1 = Block %0 : usize
 >   %2 = Closure #1 : fn() -> usize
@@ -64,11 +61,9 @@ fn immutable(value: usize) -> fn() -> usize:
 fn closure_parameter() -> usize:
     change := fn(mut value: usize) -> usize:
 > app/main/closure_parameter
->   local $0 value: usize [param read assigned mutated captured] place
->   local $1 change: closure fn(usize) -> usize [:= read assigned] value
->     uses $1: %19 -> %20 lend last
->   local $2 read: closure fn() -> usize [:= read assigned] value
->     uses $2: %8 -> %12 lend last
+>   local $0 value: usize [param read assigned mutated captured]
+>   local $1 change: closure fn(usize) -> usize [:= read assigned]
+>   local $2 read: closure fn() -> usize [:= read assigned]
 >   %0 = Box #0 #1 : ()
 >   %16 = Drop [$0] : ()
 >   %17 = Block %14 : usize

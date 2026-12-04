@@ -10,8 +10,7 @@ struct Guard:
 fn view(value: &Guard) -> &Guard:
     value
 > app/main/view
->   local $0 value: &Guard [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 value: &Guard [param read]
 >   %0 = Read copy [$0] : &Guard
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Block %0 : &Guard
@@ -19,12 +18,9 @@ fn view(value: &Guard) -> &Guard:
 fn choose(value: &Guard) -> usize:
     match 7usize:
 > app/main/choose
->   local $0 value: &Guard [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 number: usize [read assigned] value
->     uses $1: %17 -> %14 consume last
->   local $2 $ref: string [read assigned captured captured-assigned] value
->     uses $2: %5 -> %6 lend last
+>   local $0 value: &Guard [param read]
+>   local $1 number: usize [read assigned]
+>   local $2 $ref: string [read assigned captured captured-assigned]
 >   %23 = Block - : never
 >   %24 = Match 7:usize [%23 %15 %16] : usize
 >   %25 = Block %24 : usize
@@ -52,7 +48,7 @@ fn choose(value: &Guard) -> usize:
 pub fn main() -> void $ Console:
     guard := Guard { text: "guard" }
 > app/main/main
->   local $0 guard: Guard [:= read assigned captured] place
+>   local $0 guard: Guard [:= read assigned captured]
 >   %0 = NewStruct ["guard"] : Guard
 >   %1 = Box #0 #0 : ()
 >   %2 = Store [$0] %0 : ()
@@ -75,8 +71,7 @@ struct Guard:
 fn view(value: &Guard) -> &Guard:
     value
 > app/main/view
->   local $0 value: &Guard [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 value: &Guard [param read]
 >   %0 = Read copy [$0] : &Guard
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Block %0 : &Guard
@@ -84,12 +79,9 @@ fn view(value: &Guard) -> &Guard:
 fn choose(value: &Guard) -> usize:
     match 7usize:
 > app/main/choose
->   local $0 value: &Guard [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 number: usize [read assigned] value
->     uses $1: %17 -> %14 consume last
->   local $2 $ref: string [read assigned captured captured-assigned] value
->     uses $2: %5 -> %6 lend last
+>   local $0 value: &Guard [param read]
+>   local $1 number: usize [read assigned]
+>   local $2 $ref: string [read assigned captured captured-assigned]
 >   %23 = Block - : never
 >   %24 = Match 7:usize [%23 %15 %16] : usize
 >   %25 = Block %24 : usize
@@ -117,7 +109,7 @@ fn choose(value: &Guard) -> usize:
 pub fn main() -> void $ Console:
     guard := Guard { text: "guard" }
 > app/main/main
->   local $0 guard: Guard [:= read assigned captured] place
+>   local $0 guard: Guard [:= read assigned captured]
 >   %0 = NewStruct ["guard"] : Guard
 >   %1 = Box #0 #0 : ()
 >   %2 = Store [$0] %0 : ()
@@ -140,8 +132,7 @@ struct Guard:
 fn view(value: &Guard) -> &Guard:
     value
 > app/main/view
->   local $0 value: &Guard [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 value: &Guard [param read]
 >   %0 = Read borrow [$0] : &Guard
 >   %1 = Block %0 : &Guard
 >   summary kept [] returns $0
@@ -149,14 +140,10 @@ fn view(value: &Guard) -> &Guard:
 fn choose(value: &Guard) -> usize:
     match 7usize:
 > app/main/choose
->   local $0 value: &Guard [param read] value
->     uses $0: entry -> %0 consume last
->   local $1 number: usize [read assigned] value
->     uses $1: %18 -> %15 consume last
->   local $2 $ref: string [read assigned captured captured-assigned] value
->     uses $2: %7 -> %8 lend last
->   local $4 value: &Guard [read] value
->     uses $4: %1 -> %2 consume last
+>   local $0 value: &Guard [param read]
+>   local $1 number: usize [read assigned]
+>   local $2 $ref: string [read assigned captured captured-assigned]
+>   local $4 value: &Guard [read]
 >   %24 = Block - : never
 >   %25 = Match 7:usize [%24 %16 %17] : usize
 >   %26 = Block %25 : usize
@@ -186,7 +173,7 @@ fn choose(value: &Guard) -> usize:
 pub fn main() -> void $ Console:
     guard := Guard { text: "guard" }
 > app/main/main
->   local $0 guard: Guard [:= read assigned captured] place
+>   local $0 guard: Guard [:= read assigned captured]
 >   %0 = NewStruct ["guard"] : Guard
 >   %1 = Box #0 #0 : ()
 >   %2 = Store [$0] %0 : ()

@@ -9,10 +9,8 @@
 fn unwrap(o: string?) -> usize:
     match o:
 > app/main/unwrap
->   local $0 o: string? [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 s: string [read assigned] value
->     uses $1: %9 -> %1 lend last
+>   local $0 o: string? [param read]
+>   local $1 s: string [read assigned]
 >   %0 = Read borrow [$0] : string?
 >   %15 = Block - : never
 >   %16 = Match %0 [%15 %6 %7] : usize
@@ -39,8 +37,7 @@ fn unwrap(o: string?) -> usize:
 
 fn question(o: string?) -> string?:
 > app/main/question
->   local $0 o: string? [param read] value
->     uses $0: entry -> %1 lend last
+>   local $0 o: string? [param read]
 >   %0 = Retain %14 Entry local $0 #0 : ()
     s := o?
 >   %1 = Read move [$0] : string?
@@ -64,12 +61,9 @@ fn question(o: string?) -> string?:
 fn or_default(o: string?) -> string:
     o.unwrap_or("none")
 > app/main/or_default
->   local $0 o: string? [param read] value
->     uses $0: entry -> %1 lend last
->   local $2 fallback: string [read] value
->     uses $2: %0 -> %5 consume last
->   local $3 value: string [read assigned] value
->     uses $3: %9 -> %2 consume last
+>   local $0 o: string? [param read]
+>   local $2 fallback: string [read]
+>   local $3 value: string [read assigned]
 >   %0 = Store [$2] "none" : ()
 >   %1 = Read borrow [$0] : string?
 >   %2 = Read copy [$3] : string

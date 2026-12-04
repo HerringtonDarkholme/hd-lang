@@ -42,7 +42,7 @@ impl Index {
         );
         let side = SideRows::group(body, rows.len(), |i| subs[i as usize] as usize);
         let mut shared = vec![Vec::new(); rows.len()];
-        for &(sub, capture) in &body.inlined_shared {
+        for &(sub, capture) in &body.inlined.shared {
             work!(1);
             shared[sub.idx()].push(capture);
         }
@@ -54,7 +54,7 @@ impl Index {
             params.push(locals.to_vec());
         }
         let mut copy_roots = vec![Vec::new(); rows.len()];
-        for &(sub, snapshot, creator) in &body.inlined_capture_origins {
+        for &(sub, snapshot, creator) in &body.inlined.captures {
             work!(1);
             copy_roots[sub.idx()].push((snapshot, creator));
         }
@@ -157,7 +157,8 @@ impl Index {
         }
         for &capture in self.shared.get(sub)? {
             work!(1);
-            out.inlined_shared
+            out.inlined
+                .shared
                 .push((SubId::from_raw(0), u32_of(out.cap_local.len())));
             out.cap_local.push(hd_base::LocalId::from_raw(
                 local_map[&body.cap_local[capture as usize].raw()],
@@ -166,7 +167,7 @@ impl Index {
         }
         for &(snapshot, creator) in self.copy_roots.get(sub)? {
             work!(1);
-            out.inlined_capture_origins.push((
+            out.inlined.captures.push((
                 SubId::from_raw(0),
                 hd_base::LocalId::from_raw(local_map[&snapshot.raw()]),
                 hd_base::LocalId::from_raw(local_map[&creator.raw()]),
@@ -430,9 +431,10 @@ fn copy_frames(source: &Body, out: &mut Body, mut budget: usize) -> Option<()> {
         let at = anchor & !INLINED;
         let k = source
             .inlined
+            .frames
             .partition_point(|f| f[0] <= at)
             .checked_sub(1)?;
-        (at - source.inlined[k][0] < source.inlined[k][1]).then_some((k, at))
+        (at - source.inlined.frames[k][0] < source.inlined.frames[k][1]).then_some((k, at))
     };
     let mut todo = out.anchors.clone();
     let mut used = HashSet::default();
@@ -444,7 +446,7 @@ fn copy_frames(source: &Body, out: &mut Body, mut budget: usize) -> Option<()> {
             // Four frame words and at most two origin words per projection.
             // Reject before walking the rest of an arbitrarily deep ancestry.
             budget = budget.checked_sub(6)?;
-            todo.push(source.inlined[k][3]);
+            todo.push(source.inlined.frames[k][3]);
         }
     }
     let mut used: Vec<_> = used.into_iter().collect();
@@ -467,11 +469,11 @@ fn copy_frames(source: &Body, out: &mut Body, mut budget: usize) -> Option<()> {
             work!(1);
             cursor += 1;
         }
-        let f = source.inlined[k];
+        let f = source.inlined.frames[k];
         let original = |&(_, at): &(usize, u32)| {
-            (source.inlined_origins)
+            (source.inlined.origins)
                 .binary_search_by_key(&at, |row| row[0])
-                .map_or(at - f[0], |i| source.inlined_origins[i][1])
+                .map_or(at - f[0], |i| source.inlined.origins[i][1])
         };
         push_frame(
             out,
@@ -619,7 +621,7 @@ impl Flow {
                 }
             }
         }
-        for &(_, capture) in &body.inlined_shared {
+        for &(_, capture) in &body.inlined.shared {
             work!(1);
             let made = out.locals[body.cap_local[capture as usize].idx()];
             if made != unresolved {
@@ -753,7 +755,7 @@ pub fn inline_local_closures(
                     body.local_ty[outer as usize],
                     body.syn[made],
                 );
-                body.inlined_capture_origins.push((
+                body.inlined.captures.push((
                     SubId::from_raw(topo.sub[made]),
                     hd_base::LocalId::from_raw(local),
                     hd_base::LocalId::from_raw(outer),
@@ -908,7 +910,8 @@ fn erase_definitions(
             dead_sub[sub] = true;
         }
     }
-    body.inlined_capture_origins
+    body.inlined
+        .captures
         .retain(|&(sub, _, _)| !dead_sub[sub.idx()]);
     let mut dead_inst = vec![false; body.len()];
     for (i, &sub) in topo.sub.iter().enumerate() {
@@ -965,7 +968,7 @@ fn erase_definitions(
     body.label_inst = kept;
     // The function value disappears, but a shared capture remains a logical
     // alias of its cell, including when a parent writes after a reader call.
-    let mut logical = std::mem::take(&mut body.inlined_shared);
+    let mut logical = std::mem::take(&mut body.inlined.shared);
     for (made, &tag) in body.tags.iter().enumerate() {
         work!(1);
         if tag != Tag::Closure || !removed.contains(&u32_of(made)) {
@@ -1019,7 +1022,7 @@ fn erase_definitions(
         let next = u32_of(body.cap_local.len());
         body.cap_local.push(old_locals[c]);
         body.cap_mode.push(old_modes[c]);
-        body.inlined_shared.push((sub, next));
+        body.inlined.shared.push((sub, next));
     }
     let mut captured = vec![false; body.local_ty.len()];
     for local in &body.cap_local {
@@ -1081,7 +1084,7 @@ mod tests {
         if frames != 0 {
             body.anchors = (0..body.len()).map(u32_of).collect();
             for k in 0..frames {
-                body.inlined.push([
+                body.inlined.frames.push([
                     u32_of(k),
                     1,
                     body.item.raw(),
@@ -1106,11 +1109,11 @@ mod tests {
             + b.extra.len()
             + b.local_ty.len()
             + b.cap_local.len()
-            + b.inlined.len() * 4
-            + b.inlined_origins.len() * 2
+            + b.inlined.frames.len() * 4
+            + b.inlined.origins.len() * 2
             + b.anchors.len()
-            + b.inlined_shared.len() * 2
-            + b.inlined_capture_origins.len() * 3
+            + b.inlined.shared.len() * 2
+            + b.inlined.captures.len() * 3
     }
 
     fn run(
@@ -1141,7 +1144,7 @@ mod tests {
         );
         if expected {
             assert!(!body.tags.contains(&Tag::Closure));
-            assert!(body.inlined.iter().all(|f| f[0] != NONE));
+            assert!(body.inlined.frames.iter().all(|f| f[0] != NONE));
         }
         println!(
             "width={width} aliases={aliases} frames={frames}: input={input} output={output} work={work}"
@@ -1208,7 +1211,7 @@ mod tests {
             inline_local_closures(&mut copy, 16, &|_, _, _| true),
             Ok(true)
         );
-        assert_eq!(copy.inlined_shared.len(), 1);
+        assert_eq!(copy.inlined.shared.len(), 1);
         assert!(copyable(&copy), "{copy:?}");
         let original = copy.cap_local[0].raw();
         let n = NodeIdx::from_raw(1);
@@ -1240,7 +1243,7 @@ mod tests {
             ),
             Ok(vec![true])
         );
-        let (sub, capture) = body.inlined_shared[0];
+        let (sub, capture) = body.inlined.shared[0];
         assert_eq!(sub.raw(), 0);
         assert_eq!(body.cap_local[capture as usize].raw(), original + 1);
         assert_eq!(body.cap_mode[capture as usize], CaptureMode::Shared);
@@ -1258,7 +1261,7 @@ mod tests {
             inline_local_closures(&mut copy, 16, &|_, _, _| true),
             Ok(true)
         );
-        let (scope, snapshot, creator) = copy.inlined_capture_origins[0];
+        let (scope, snapshot, creator) = copy.inlined.captures[0];
         assert_eq!(scope.raw(), 0);
         assert!(creator.idx() < snapshot.idx());
         let n = NodeIdx::from_raw(1);
@@ -1289,7 +1292,7 @@ mod tests {
             ),
             Ok(vec![true])
         );
-        let (scope, moved_snapshot, moved_creator) = body.inlined_capture_origins[0];
+        let (scope, moved_snapshot, moved_creator) = body.inlined.captures[0];
         assert_eq!(scope.raw(), 0);
         assert_eq!(moved_snapshot.raw(), snapshot.raw() + 1);
         assert_eq!(moved_creator.raw(), creator.raw() + 1);

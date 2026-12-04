@@ -21,10 +21,8 @@ impl Sink for Count:
     fn put(&mut self, m: Member) -> void:
         if m.name == "":
 > app/main/impl Sink for Count.put
->   local $0 self: &mut Count [param read] value
->     uses $0: entry -> %2 lend, %4 lend last
->   local $1 m: Member [param read] value
->     uses $1: entry -> %0 lend last
+>   local $0 self: &mut Count [param read]
+>   local $1 m: Member [param read]
 >   %0 = Read borrow [$1 .name] : string
 >   %1 = Intrinsic StrEq [%0 ""] : bool
 >   %6 = If %1 [%5 -] : ()
@@ -44,10 +42,8 @@ impl Sink for Count:
 impl Sink for Keep:
     fn put(&mut self, m: Member) -> void:
 > app/main/impl Sink for Keep.put
->   local $0 self: &mut Keep [param read] value
->     uses $0: entry -> %4 lend last
->   local $1 m: Member [param read] value
->     uses $1: entry -> %1 consume last
+>   local $0 self: &mut Keep [param read]
+>   local $1 m: Member [param read]
 >   %0 = Retain %7 Entry local $1 #0 : ()
         self.all.push(m)
 >   %1 = Read move [$1] : Member
@@ -63,10 +59,8 @@ impl Sink for Keep:
 fn emit(s: &mut dyn Sink, m: Member) -> void:
     s.put(m)
 > app/main/emit
->   local $0 s: &mut dyn Sink [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 m: Member [param read] value
->     uses $1: entry -> %2 lend last
+>   local $0 s: &mut dyn Sink [param read]
+>   local $1 m: Member [param read]
 >   %0 = Read borrow [*$0] : Sink
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Read borrow [$1] : Member

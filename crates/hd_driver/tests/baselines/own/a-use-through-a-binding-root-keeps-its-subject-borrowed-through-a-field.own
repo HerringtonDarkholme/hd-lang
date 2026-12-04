@@ -12,8 +12,7 @@ struct Items:
 fn update(path: List[Value]) -> void:
     pass
 > app/main/update
->   local $0 path: List[Value] [param] value
->     uses $0: none
+>   local $0 path: List[Value] [param]
 >   %0 = Intrinsic ParamOwned [0:i32] : bool
 >   %1 = Drop [$0] : ()
 >   %2 = Block - : ()
@@ -23,19 +22,13 @@ fn update(path: List[Value]) -> void:
 
 fn choose(p: Value) -> (Value, Value)?:
 > app/main/choose
->   local $0 p: Value [param read] value
->     uses $0: entry -> %1 lend, %34 consume
->   local $1 pa: *mut Items [read assigned] value
->     uses $1: %9 -> %17 lend last
->   local $2 $coll: List[Value] [assigned] value
->     uses $2: %19 -> %20 lend, %28 lend
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %22 -> %25 lend
->   local $6 q: Value [read assigned] value
->     uses $6: %58 -> %32 lend, %36 consume last
->   local $7 path: *mut Items [read assigned] value
->     uses $7: %45 -> %53 lend last
+>   local $0 p: Value [param read]
+>   local $1 pa: *mut Items [read assigned]
+>   local $2 $coll: List[Value] [assigned]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 q: Value [read assigned]
+>   local $7 path: *mut Items [read assigned]
 >   %0 = Retain %73 Entry local $0 #0 : ()
     let .Arr(pa) = p else:
 >   %1 = Read borrow [$0] : Value

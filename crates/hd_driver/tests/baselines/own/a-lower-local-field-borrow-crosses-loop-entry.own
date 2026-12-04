@@ -8,17 +8,12 @@ struct Bag:
 
 fn fill(mut bag: Bag, other: Bag, n: usize) -> usize:
 > app/main/fill
->   local $0 bag: Bag [param read] value
->     uses $0: entry -> %12 lend, %29 lend, %47 lend last
->   local $1 other: Bag [param read] value
->     uses $1: entry -> %1 lend last
->   local $2 n: usize [param read] value
->     uses $2: entry -> %13 consume last
->   local $3 $cur: usize [assigned] place
->   local $4 $end: usize [assigned] value
->     uses $4: %18 -> %22 lend
->   local $5 $incl: bool [assigned] value
->     uses $5: none
+>   local $0 bag: Bag [param read]
+>   local $1 other: Bag [param read]
+>   local $2 n: usize [param read]
+>   local $3 $cur: usize [assigned]
+>   local $4 $end: usize [assigned]
+>   local $5 $incl: bool [assigned]
 >   %0 = Retain %58 Entry local $0 #0 : ()
     match other.label:
 >   %1 = Read borrow [$1 .label] : string

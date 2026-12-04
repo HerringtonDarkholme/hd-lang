@@ -6,8 +6,7 @@ use std.error.Error
 fn loaded(value: &(*dyn Error)) -> string:
     value.to_string()
 > app/main/loaded
->   local $0 value: &*dyn Error [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 value: &*dyn Error [param read]
 >   %0 = Read borrow [$0] : &*dyn Error
 >   %1 = Call std/format/Display.to_string for *dyn Error [] via Impl (%0) : string
 >   %2 = Retain %1 Operation dynamic receiver #1 : ()
@@ -18,8 +17,7 @@ fn loaded(value: &(*dyn Error)) -> string:
 fn direct(value: *dyn Error) -> string:
     value.to_string()
 > app/main/direct
->   local $0 value: *dyn Error [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 value: *dyn Error [param read]
 >   %0 = Read borrow [*$0] : Error
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Call std/format/Display.to_string for Error [] via TraitValue (%0) : string

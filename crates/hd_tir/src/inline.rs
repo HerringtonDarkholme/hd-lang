@@ -161,7 +161,7 @@ pub fn copyable(c: &Body) -> bool {
         && c.sub_root == [u32_of(n - 1)]
         // Only eliminated shared-cell facts and instantiations' captures
         // remain, not a callee environment.
-        && c.cap_local.len() == c.inlined_shared.len() + held
+        && c.cap_local.len() == c.inlined.shared.len() + held
 
         && c.label.is_empty()
         && !(0..n).any(refused)
@@ -650,7 +650,7 @@ fn copy_in(out: &mut Body, r: Ready) -> Result<(usize, u32, Vec<u32>), String> {
     // copies of its own (a release build's, inlined bottom-up) brings their
     // rows after its own, each called at its anchor in the copy.
     let anchor = out.anchors[c];
-    let first = out.inlined.last().map_or(0, |e| e[0] + e[1]);
+    let first = out.inlined.frames.last().map_or(0, |e| e[0] + e[1]);
     // A sparse closure body retains enclosing-body source indices. Give
     // every referenced source row a dense virtual ID, instead of reserving
     // its entire enclosing body's address range for each call.
@@ -660,7 +660,7 @@ fn copy_in(out: &mut Body, r: Ready) -> Result<(usize, u32, Vec<u32>), String> {
         k.anchors
             .iter()
             .copied()
-            .chain(k.inlined.iter().map(|f| f[3]))
+            .chain(k.inlined.frames.iter().map(|f| f[3]))
             .filter(|&a| a != NONE && a & INLINED == 0)
             .collect()
     };
@@ -682,11 +682,13 @@ fn copy_in(out: &mut Body, r: Ready) -> Result<(usize, u32, Vec<u32>), String> {
         a => INLINED | (first + source_ids[&a]),
     };
     push_frame(out, source_rows.iter().copied(), k.item.raw(), anchor);
-    for &[f, len, callee, call] in &k.inlined {
-        out.inlined.push([nested + f, len, callee, moved(call)]);
+    for &[f, len, callee, call] in &k.inlined.frames {
+        out.inlined
+            .frames
+            .push([nested + f, len, callee, moved(call)]);
     }
-    for &[at, source] in &k.inlined_origins {
-        out.inlined_origins.push([nested + at, source]);
+    for &[at, source] in &k.inlined.origins {
+        out.inlined.origins.push([nested + at, source]);
     }
     // Each row the copy adds takes the call's position; the callee's keep
     // theirs, or none.
@@ -748,24 +750,21 @@ fn copy_in(out: &mut Body, r: Ready) -> Result<(usize, u32, Vec<u32>), String> {
     out.strings.append(&mut k.strings);
     // An instantiation's captures moved with it (`copy_rows`); the shared
     // cells' facts take rows of their own.
-    for &(_, c) in &k.inlined_shared {
+    for &(_, c) in &k.inlined.shared {
         let local = relocated_local(k.cap_local[c as usize].raw(), lbase, &environment);
-        out.inlined_shared.push((sub, u32_of(out.cap_local.len())));
+        out.inlined.shared.push((sub, u32_of(out.cap_local.len())));
         out.cap_local.push(LocalId::from_raw(local));
         out.cap_mode.push(k.cap_mode[c as usize]);
     }
-    out.inlined_capture_origins
-        .extend(
-            k.inlined_capture_origins
-                .iter()
-                .map(|&(_, snapshot, creator)| {
-                    (
-                        sub,
-                        LocalId::from_raw(relocated_local(snapshot.raw(), lbase, &environment)),
-                        LocalId::from_raw(relocated_local(creator.raw(), lbase, &environment)),
-                    )
-                }),
-        );
+    out.inlined
+        .captures
+        .extend(k.inlined.captures.iter().map(|&(_, snapshot, creator)| {
+            (
+                sub,
+                LocalId::from_raw(relocated_local(snapshot.raw(), lbase, &environment)),
+                LocalId::from_raw(relocated_local(creator.raw(), lbase, &environment)),
+            )
+        }));
     Ok((outer, scope, before))
 }
 
@@ -1071,8 +1070,8 @@ mod tests {
         assert!(leaf(&m));
         let mut b = caller();
         inline_call(&mut b, 1, m).expect("inlines 5");
-        let [outer, inner] = b.inlined[..] else {
-            panic!("two rows: {:?}", b.inlined);
+        let [outer, inner] = b.inlined.frames[..] else {
+            panic!("two rows: {:?}", b.inlined.frames);
         };
         assert_eq!((outer[2], outer[3]), (5, 1));
         let i = crate::ir::INLINED;

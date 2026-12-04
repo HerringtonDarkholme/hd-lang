@@ -5,8 +5,7 @@
 # buffer it replaces, which must be the body's own.
 fn grown(mut xs: List[i64]) -> usize:
 > app/main/grown
->   local $0 xs: List[i64] [param read] value
->     uses $0: entry -> %2 lend, %4 lend last
+>   local $0 xs: List[i64] [param read]
 >   %0 = Retain %9 Entry local $0 #0 : ()
     xs.push(1)
 >   %1 = IsUnique [$0] : ()

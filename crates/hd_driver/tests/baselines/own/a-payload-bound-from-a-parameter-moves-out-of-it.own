@@ -10,10 +10,8 @@ impl !Copy for Parcel
 
 fn label(value: Parcel?) -> string:
 > app/main/label
->   local $0 value: Parcel? [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 parcel: Parcel [read assigned] value
->     uses $1: %9 -> %3 consume last
+>   local $0 value: Parcel? [param read]
+>   local $1 parcel: Parcel [read assigned]
 >   %0 = Retain %18 Entry local $0 #0 : ()
     match value:
 >   %1 = Read move [$0] : Parcel?

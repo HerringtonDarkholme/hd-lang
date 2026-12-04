@@ -14,10 +14,8 @@ struct Node:
 fn walk(n: *Node?) -> i64:
     match n:
 > app/main/walk
->   local $0 n: *Node? [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 node: *Node [read assigned] value
->     uses $1: %16 -> %2 lend, %4 lend, %8 lend last
+>   local $0 n: *Node? [param read]
+>   local $1 node: *Node [read assigned]
 >   %0 = Read borrow [$0] : *Node?
 >   %20 = Block - : never
 >   %21 = Match %0 [%20 %1 %12] : i64
@@ -49,12 +47,9 @@ fn walk(n: *Node?) -> i64:
 
 fn leftmost(n: *Node?, last: *Node) -> *Node:
 > app/main/leftmost
->   local $0 n: *Node? [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 last: *Node [param read] value
->     uses $1: entry -> %2 consume last
->   local $2 node: *Node [read assigned] value
->     uses $2: %15 -> %5 lend, %6 consume last
+>   local $0 n: *Node? [param read]
+>   local $1 last: *Node [param read]
+>   local $2 node: *Node [read assigned]
 >   %0 = Retain %27 Entry local $1 #0 : ()
     match n:
 >   %1 = Read borrow [$0] : *Node?

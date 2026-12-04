@@ -17,8 +17,7 @@ impl[S] Walker[S] for Reader[S]:
     fn variant(&mut self, variant: Variant[S]) -> Result[void, never]:
         .Ok(())
 > app/main/impl[S] Walker[S] for Reader[S].variant
->   local $1 variant: *VariantRecord[S] [param] value
->     uses $1: none
+>   local $1 variant: *VariantRecord[S] [param]
 >   %0 = NewVariant #0 [-] : Result[(), never]
 >   %1 = Intrinsic ParamOwned [1:i32] : bool
 >   %2 = Drop [$1] : ()
@@ -30,12 +29,9 @@ impl[S] Walker[S] for Reader[S]:
     fn member[F](&mut self, handle: Field[S, F], value: &F) -> Result[void, never]:
         self.found = !handle.info.facts.items.is_empty()
 > app/main/impl[S] Walker[S] for Reader[S].member
->   local $0 self: &mut Reader[S] [param read] value
->     uses $0: entry -> %11 lend last
->   local $1 handle: *FieldRecord[S, F] [param read] value
->     uses $1: entry -> %0 lend last
->   local $3 self: List[*dyn Inspectable] [read] value
->     uses $3: %2 -> %3 lend last
+>   local $0 self: &mut Reader[S] [param read]
+>   local $1 handle: *FieldRecord[S, F] [param read]
+>   local $3 self: List[*dyn Inspectable] [read]
 >   %0 = Read borrow [*$1 .info .facts .items] : List[*dyn Inspectable]
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Store [$3] %0 : ()
@@ -64,14 +60,13 @@ trait HasFacts:
 impl[T] HasFacts for T by Structure:
     fn has_facts(self) -> bool:
 > app/main/impl HasFacts for Record by Structure.has_facts
->   local $0 self: Record [param read captured] place
->   local $1 reader: Reader[Record] [read assigned captured captured-assigned] place
->   local $2 self: &Record value
->     uses $2: %5 -> %6 lend last
+>   local $0 self: Record [param read captured]
+>   local $1 reader: Reader[Record] [read assigned captured captured-assigned]
+>   local $2 self: &Record
 >   %0 = Retain %64 Entry local $0 #0 : ()
 > app/main/impl[T] HasFacts for T by Structure.has_facts
->   local $0 self: T [param read captured] place
->   local $1 reader: Reader[T] [read assigned captured captured-assigned] place
+>   local $0 self: T [param read captured]
+>   local $1 reader: Reader[T] [read assigned captured captured-assigned]
 >   %0 = Retain %14 Entry local $0 #0 : ()
         let mut reader = Reader::[T] { found: false }
 >   %1 = Box #0 #0 : ()
@@ -111,9 +106,8 @@ impl[T] HasFacts for T by Structure:
 
 struct Record:
 > app/main/impl HasFacts for Record by Structure.structure member facts 0 0
->   local $0 $ref: Mark [read assigned captured captured-assigned] place
->   local $1 $ref: *Mark [read assigned captured] value
->     uses $1: %6 -> %7 lend last
+>   local $0 $ref: Mark [read assigned captured captured-assigned]
+>   local $1 $ref: *Mark [read assigned captured]
 >   %0 = Retain %15 CacheRead #0 : ()
 >   %1 = Retain %15 CacheWrite #0 : ()
 >   %3 = Box #0 #1 : ()

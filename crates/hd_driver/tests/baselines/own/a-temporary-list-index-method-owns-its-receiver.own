@@ -9,8 +9,7 @@ impl Item:
     fn label(&self) -> string?:
         .Some(self.name)
 > app/main/impl Item.label
->   local $0 self: &Item [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 self: &Item [param read]
 >   %0 = Read copy [*$0 .name] : string
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = NewVariant #1 [%0] : string?
@@ -18,8 +17,7 @@ impl Item:
 
 fn received(items: List[Item]) -> List[Item]:
 > app/main/received
->   local $0 items: List[Item] [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 items: List[Item] [param read]
 >   %0 = Retain %4 Entry local $0 #0 : ()
     items
 >   %1 = Read move [$0] : List[Item]
@@ -30,9 +28,8 @@ fn received(items: List[Item]) -> List[Item]:
 
 fn read(items: List[Item]) -> string?:
 > app/main/read
->   local $0 items: List[Item] [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 $ref: Item [read assigned captured captured-assigned] place
+>   local $0 items: List[Item] [param read]
+>   local $1 $ref: Item [read assigned captured captured-assigned]
 >   %0 = Retain %14 Entry local $0 #0 : ()
     received(items)[0].label()
 >   %1 = Read move [$0] : List[Item]

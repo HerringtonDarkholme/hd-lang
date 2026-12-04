@@ -11,8 +11,7 @@ use std.meta.cold
 fn read(value: (&i32, i32)) -> i32:
     *value._0 + value._1
 > app/main/read
->   local $0 value: (&i32, i32) [param read] value
->     uses $0: entry -> %0 lend, %1 lend last
+>   local $0 value: (&i32, i32) [param read]
 >   %0 = Read copy [$0 .0 *] : i32
 >   %1 = Read copy [$0 .1] : i32
 >   %2 = Prim Add [%0 %1] : i32
@@ -25,8 +24,7 @@ fn read(value: (&i32, i32)) -> i32:
 
 @cold
 > app/main/read_cold
->   local $0 value: (&i32, i32) [param read] value
->     uses $0: entry -> %8 lend, %9 lend last
+>   local $0 value: (&i32, i32) [param read]
 >   %0 = Retain %13 Cold local $0 #0 : ()
 >   %1 = Retain %13 Entry local $0 #0 : ()
 >   %2 = Retain %13 Cold referent $0 #8 : ()
@@ -55,10 +53,8 @@ fn read_cold!(value: (&i32, i32)) -> i32:
 
 @cold
 > app/main/invoke
->   local $0 call: fn((*i32, i32)) -> i32 [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 value: *i32 [param read] value
->     uses $1: entry -> %2 consume last
+>   local $0 call: fn((*i32, i32)) -> i32 [param read]
+>   local $1 value: *i32 [param read]
 >   %0 = Retain %13 Entry local $1 #0 : ()
 fn invoke(call: fn((*i32, i32)) -> i32, value: *i32) -> i32:
     call((value, +3))
@@ -79,12 +75,9 @@ fn invoke(call: fn((*i32, i32)) -> i32, value: *i32) -> i32:
 
 fn escaped(value: *i32) -> Suspend[i32]:
 > app/main/escaped
->   local $0 value: *i32 [param read] value
->     uses $0: entry -> %10 consume last
->   local $1 adapted: fn!((*i32, i32)) -> i32 [read assigned] value
->     uses $1: %3 -> %4 consume last
->   local $2 call: fn((*i32, i32)) -> Suspend[i32] [read assigned] value
->     uses $2: %7 -> %8 lend last
+>   local $0 value: *i32 [param read]
+>   local $1 adapted: fn!((*i32, i32)) -> i32 [read assigned]
+>   local $2 call: fn((*i32, i32)) -> Suspend[i32] [read assigned]
 >   %0 = Retain %17 Entry local $0 #0 : ()
     let adapted: fn!((*i32, i32)) -> i32 = read_cold
 >   %1 = ItemRef #0 [..] : fn!((&i32, i32)) -> i32
@@ -111,7 +104,7 @@ fn escaped(value: *i32) -> Suspend[i32]:
 fn main_like() -> bool:
     invoke(read, box(+7)) == 10
 > app/main/main_like
->   local $0 $ref: i32 [read assigned captured captured-assigned] place
+>   local $0 $ref: i32 [read assigned captured captured-assigned]
 >   %0 = ItemRef #0 [..] : fn((&i32, i32)) -> i32
 >   %1 = Coerce %0 [Weaken -] : fn((*i32, i32)) -> i32
 >   %2 = Box #0 #1 : ()
@@ -128,8 +121,7 @@ fn main_like() -> bool:
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
->   local $0 step: closure fn!() -> () [:= read assigned] value
->     uses $0: %6 -> %7 lend last
+>   local $0 step: closure fn!() -> () [:= read assigned]
 >   %0 = Retain %4 Cold row #0 : ()
 >   %1 = Retain %4 Materialize row #0 : ()
 >   %2 = Release %4 FrameDrop row #2 : ()

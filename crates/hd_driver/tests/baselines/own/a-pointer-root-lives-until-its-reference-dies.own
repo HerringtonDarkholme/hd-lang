@@ -11,27 +11,17 @@ struct Outer:
 fn probe(items: UniqList[string]) -> string:
     p := box(Outer { items: items })
 > app/main/probe
->   local $0 items: UniqList[string] [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 $ref: Outer [read assigned captured captured-assigned] place
->   local $2 p: *mut Outer [:= read assigned] value
->     uses $2: %9 -> %10 lend last
->   local $3 r: &string [:= read assigned] value
->     uses $3: %56 -> %59 lend last
->   local $4 junk: string [:= read assigned] value
->     uses $4: %58 -> %63 lend last
->   local $5 self: &string? [read] value
->     uses $5: %33 -> %35 lend last
->   local $6 message: string [read] value
->     uses $6: %34 -> %39 lend last
->   local $7 value: &string [read assigned] value
->     uses $7: %43 -> %36 consume last
->   local $8 self: &UniqList[string] [read] value
->     uses $8: %12 -> %15 lend, %19 lend last
->   local $9 index: usize [read] value
->     uses $9: %13 -> %14 lend, %21 lend last
->   local $10 $temporary_owner: bool [read assigned] value
->     uses $10: %1 -> %70 lend last
+>   local $0 items: UniqList[string] [param read]
+>   local $1 $ref: Outer [read assigned captured captured-assigned]
+>   local $2 p: *mut Outer [:= read assigned]
+>   local $3 r: &string [:= read assigned]
+>   local $4 junk: string [:= read assigned]
+>   local $5 self: &string? [read]
+>   local $6 message: string [read]
+>   local $7 value: &string [read assigned]
+>   local $8 self: &UniqList[string] [read]
+>   local $9 index: usize [read]
+>   local $10 $temporary_owner: bool [read assigned]
 >   %0 = Intrinsic ParamOwned [0:i32] : bool
 >   %1 = Store [$10] %0 : ()
 >   %2 = Read move [$0] : UniqList[string]

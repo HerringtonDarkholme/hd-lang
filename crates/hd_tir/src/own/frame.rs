@@ -584,7 +584,7 @@ fn plan_cells(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> Orig
             _ => {}
         }
     }
-    for &(sub, capture) in &b.inlined_shared {
+    for &(sub, capture) in &b.inlined.shared {
         if sub.raw() != 0 {
             t.bad[b.cap_local[capture as usize].idx()] = true;
         }
@@ -597,7 +597,7 @@ fn plan_cells(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> Orig
             }
         }
     }
-    for &(sub, capture) in &b.inlined_shared {
+    for &(sub, capture) in &b.inlined.shared {
         let l = b.cap_local[capture as usize];
         if sub.raw() == 0 && !t.bad[l.idx()] && t.bit[l.idx()] == 0 && t.cands.len() < 64 {
             t.bit[l.idx()] = Origins::bit(t.cands.len());
@@ -663,7 +663,7 @@ fn cell_uses(
             }
         }
     }
-    for &(_, capture) in &b.inlined_shared {
+    for &(_, capture) in &b.inlined.shared {
         let c = capture as usize;
         if t.bit[b.cap_local[c].idx()].clone() & frame.clone() != 0 {
             marks(Mark::Capture(c));

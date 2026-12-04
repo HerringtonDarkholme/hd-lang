@@ -112,7 +112,7 @@ fn a_shared_capture_of_an_immutable_callback_keeps_its_environment_live() {
         hd_tir::inline::inline_local_closures(&mut body, 64, &|_, _, _| true)
             .expect("copy the callback's immediate consumer")
     );
-    assert!(!body.inlined_shared.is_empty());
+    assert!(!body.inlined.shared.is_empty());
     hd_tir::inline::inline_local_closures(&mut body, 64, &|_, _, _| true)
         .expect("respect the surviving logical capture");
     assert_eq!(
@@ -291,7 +291,7 @@ fn interning_live_capture_records_preserves_them_when_another_closure_is_copied(
             .expect("copy scratch")
     );
     assert_eq!(body.tags.iter().filter(|&&t| t == Tag::Closure).count(), 2);
-    assert!(!body.inlined.is_empty());
+    assert!(!body.inlined.frames.is_empty());
     let before = hd_tir::wire::write_body(&body, &pool, &paths, &syms).expect("copied wire");
     let mapped = std::cell::Cell::new(0);
     hd_tir::wire::map_ids(
@@ -304,7 +304,7 @@ fn interning_live_capture_records_preserves_them_when_another_closure_is_copied(
         &|l| l,
     )
     .expect("identity remap");
-    assert!(mapped.get() > body.inlined.len());
+    assert!(mapped.get() > body.inlined.frames.len());
     let after = hd_tir::wire::write_body(&body, &pool, &paths, &syms).expect("remapped wire");
     assert_eq!(before, after);
 }

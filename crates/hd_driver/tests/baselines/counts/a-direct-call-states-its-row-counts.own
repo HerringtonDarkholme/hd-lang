@@ -11,8 +11,7 @@ trait Tag:
 fn forward[$ R](callback: fn() -> i32 $ R) -> i32 $ R:
     callback()
 > app/main/forward
->   local $0 callback: fn() -> i32 [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 callback: fn() -> i32 [param read]
 >   %0 = Read borrow [$0] : fn() -> i32
 >   %1 = CallValue %0 [] : i32
 >   %2 = Retain %1 Operation row #0 : ()
@@ -27,8 +26,7 @@ fn forward[$ R](callback: fn() -> i32 $ R) -> i32 $ R:
 
 fn later![$ R](callback: fn() -> i32 $ R) -> i32 $ R:
 > app/main/later
->   local $0 callback: fn() -> i32 [param read] value
->     uses $0: entry -> %11 lend last
+>   local $0 callback: fn() -> i32 [param read]
 >   %0 = Retain %18 Cold local $0 #0 : ()
 >   %1 = Retain %18 Entry local $0 #0 : ()
 >   %5 = Retain %18 Cold referent $0 #8 : ()
@@ -63,8 +61,7 @@ fn later![$ R](callback: fn() -> i32 $ R) -> i32 $ R:
 fn ordinary(callback: fn() -> i32 $ Tag) -> i32 $ Tag:
     forward(callback)
 > app/main/ordinary
->   local $0 callback: fn() -> i32 [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 callback: fn() -> i32 [param read]
 >   %0 = Read borrow [$0] : fn() -> i32
 >   %1 = Call app/main/forward[$ Tag] (%0) : i32
 >   %2 = Retain %1 Operation row #0 : ()
@@ -80,8 +77,7 @@ fn ordinary(callback: fn() -> i32 $ Tag) -> i32 $ Tag:
 
 fn cold(callback: fn() -> i32 $ Tag) -> Suspend[i32] $ Tag:
 > app/main/cold
->   local $0 callback: fn() -> i32 [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 callback: fn() -> i32 [param read]
 >   %0 = Retain %7 Entry local $0 #0 : ()
     later(callback)
 >   %1 = Read move [$0] : fn() -> i32
@@ -97,8 +93,7 @@ fn cold(callback: fn() -> i32 $ Tag) -> Suspend[i32] $ Tag:
 
 fn awaited!(callback: fn() -> i32 $ Tag) -> i32 $ Tag:
 > app/main/awaited
->   local $0 callback: fn() -> i32 [param read] value
->     uses $0: entry -> %6 consume last
+>   local $0 callback: fn() -> i32 [param read]
 >   %0 = Retain %13 Cold local $0 #0 : ()
 >   %1 = Retain %13 Entry local $0 #0 : ()
     later!(callback)
@@ -127,8 +122,7 @@ fn awaited!(callback: fn() -> i32 $ Tag) -> i32 $ Tag:
 fn empty(callback: fn() -> i32) -> i32:
     forward(callback)
 > app/main/empty
->   local $0 callback: fn() -> i32 [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 callback: fn() -> i32 [param read]
 >   %0 = Read borrow [$0] : fn() -> i32
 >   %1 = Call app/main/forward[$()] (%0) : i32
 >   %2 = Retain %1 Operation operand 0 #0 : ()
@@ -145,8 +139,7 @@ fn empty(callback: fn() -> i32) -> i32:
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
->   local $0 step: closure fn!() -> () [:= read assigned] value
->     uses $0: %6 -> %7 lend last
+>   local $0 step: closure fn!() -> () [:= read assigned]
 >   %0 = Retain %4 Cold row #0 : ()
 >   %1 = Retain %4 Materialize row #0 : ()
 >   %2 = Release %4 FrameDrop row #2 : ()

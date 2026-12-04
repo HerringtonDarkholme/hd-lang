@@ -117,7 +117,7 @@ fn index_bytes(obj: &Path) -> u64 {
 }
 
 /// Physical compiled bytes, including index and obsolete pack records;
-/// leases, the publication lock and the legacy stats ledger are not entries.
+/// leases and the publication lock are not entries.
 fn total(obj: &Path) -> u64 {
     let packs = sizes(&obj.join("pack-v3"), |name| {
         name.strip_suffix(".pack")
@@ -170,15 +170,23 @@ fn gc_outside_a_package_prints_both_sizes_and_creates_nothing() {
     assert_eq!(gc_lines(&r).1, "compiled cache after: 0 B (cap 2.0 GiB)");
 }
 
+#[cfg(unix)]
 #[test]
 fn gc_reports_an_unreadable_inventory_without_printing_partial_sizes() -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
     let dir = scratch("gc-incomplete");
     let cache = dir.join("cache");
-    std::fs::create_dir_all(cache.join("obj/stats"))?;
-    let r = hd(&dir, &cache, None, &["cache", "gc"]);
-    assert_eq!(r.code, Some(101), "{}", r.err);
-    assert!(r.out.is_empty(), "{}", r.out);
-    assert!(r.err.contains("cannot collect compiled cache"), "{}", r.err);
+    let shard = cache.join("obj/clpack/00");
+    std::fs::create_dir_all(&shard)?;
+    std::fs::set_permissions(&shard, std::fs::Permissions::from_mode(0o000))?;
+    // A superuser lists the shard anyway: then there is nothing to test.
+    if std::fs::read_dir(&shard).is_err() {
+        let r = hd(&dir, &cache, None, &["cache", "gc"]);
+        assert_eq!(r.code, Some(101), "{}", r.err);
+        assert!(r.out.is_empty(), "{}", r.out);
+        assert!(r.err.contains("cannot collect compiled cache"), "{}", r.err);
+    }
+    std::fs::set_permissions(&shard, std::fs::Permissions::from_mode(0o700))?;
     Ok(())
 }
 

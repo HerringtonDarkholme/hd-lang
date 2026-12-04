@@ -16,8 +16,7 @@ struct Config:
 
 fn make(name: string) -> Config:
 > app/main/make
->   local $0 name: string [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 name: string [param read]
 >   %0 = Retain %13 Entry local $0 #0 : ()
     Config { name: name }
 >   %1 = Read move [$0] : string
@@ -38,10 +37,8 @@ fn make(name: string) -> Config:
 
 fn shorthand(name: string, tags: List[string]) -> Config:
 > app/main/shorthand
->   local $0 name: string [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 tags: List[string] [param read] value
->     uses $1: entry -> %4 consume last
+>   local $0 name: string [param read]
+>   local $1 tags: List[string] [param read]
 >   %0 = Retain %13 Entry local $0 #0 : ()
 >   %1 = Retain %13 Entry local $1 #0 : ()
     Config { name, tags }

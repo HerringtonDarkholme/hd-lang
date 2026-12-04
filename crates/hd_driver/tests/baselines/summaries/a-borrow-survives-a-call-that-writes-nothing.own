@@ -12,10 +12,8 @@ impl Node:
     fn twice(&self) -> usize:
         match self.left:
 > app/main/impl Node.twice
->   local $0 self: &Node [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 left: *Node [read assigned] value
->     uses $1: %17 -> %2 lend, %7 lend last
+>   local $0 self: &Node [param read]
+>   local $1 left: *Node [read assigned]
 >   %0 = Read borrow [*$0 .left] : *Node?
 >   %21 = Block - : never
 >   %22 = Match %0 [%21 %1 %13] : usize
@@ -44,10 +42,8 @@ impl Node:
 fn depth(node: &Node) -> usize:
     match node.left:
 > app/main/depth
->   local $0 node: &Node [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 left: *Node [read assigned] value
->     uses $1: %12 -> %2 lend last
+>   local $0 node: &Node [param read]
+>   local $1 left: *Node [read assigned]
 >   %0 = Read borrow [*$0 .left] : *Node?
 >   %16 = Block - : never
 >   %17 = Match %0 [%16 %1 %8] : usize
@@ -71,12 +67,9 @@ fn depth(node: &Node) -> usize:
 fn check(node: &Node) -> i64:
     match node.left:
 > app/main/check
->   local $0 node: &Node [param read] value
->     uses $0: entry -> %0 lend, %2 lend last
->   local $1 left: *Node [read assigned] value
->     uses $1: %36 -> %3 lend last, %10 lend last
->   local $2 right: *Node [read assigned] value
->     uses $2: %26 -> %16 lend last
+>   local $0 node: &Node [param read]
+>   local $1 left: *Node [read assigned]
+>   local $2 right: *Node [read assigned]
 >   %0 = Read borrow [*$0 .left] : *Node?
 >   %40 = Block - : never
 >   %41 = Match %0 [%40 %1 %32] : i64

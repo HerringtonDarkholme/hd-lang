@@ -11,18 +11,13 @@ use std.text.StringBuilder
 fn build(parts: &List[string]) -> string:
     sb := StringBuilder::new()
 > app/main/build
->   local $0 parts: &List[string] [param read] value
->     uses $0: entry -> %9 lend last
->   local $1 sb: *mut StringBuilder [:= read assigned] value
->     uses $1: %8 -> %24 lend, %31 lend, %49 lend last
->   local $2 $coll: List[string] [assigned] value
->     uses $2: %11 -> %12 lend, %20 lend
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %14 -> %17 lend
->   local $6 p: string [read assigned] value
->     uses $6: %38 -> %26 lend last
->   local $7 $ref: StringBuilder [read assigned captured captured-assigned] place
+>   local $0 parts: &List[string] [param read]
+>   local $1 sb: *mut StringBuilder [:= read assigned]
+>   local $2 $coll: List[string] [assigned]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 p: string [read assigned]
+>   local $7 $ref: StringBuilder [read assigned captured captured-assigned]
 >   %0 = Call std/rt.bytes/impl TextBuffer.new[] () : TextBuffer
 >   %1 = NewStruct [%0] : StringBuilder
 >   %2 = Box #7 #1 : ()
@@ -89,16 +84,12 @@ fn build(parts: &List[string]) -> string:
 
 fn fields(line: string) -> usize:
 > app/main/fields
->   local $0 line: string [param read] value
->     uses $0: entry -> %3 consume last
->   local $1 n: usize [read assigned mutated] place
->   local $2 $ref: Split [read assigned captured captured-assigned] place
->   local $3 $iter: &mut Split [assigned] value
->     uses $3: %15 -> %16 lend
->   local $4 f: string [read assigned] value
->     uses $4: %30 -> %19 lend last
->   local $7 separator: string [read] value
->     uses $7: %2 -> %5 consume last
+>   local $0 line: string [param read]
+>   local $1 n: usize [read assigned mutated]
+>   local $2 $ref: Split [read assigned captured captured-assigned]
+>   local $3 $iter: &mut Split [assigned]
+>   local $4 f: string [read assigned]
+>   local $7 separator: string [read]
 >   %0 = Retain %45 Entry local $0 #0 : ()
     let mut n = 0
 >   %1 = Store [$1] 0:usize : ()

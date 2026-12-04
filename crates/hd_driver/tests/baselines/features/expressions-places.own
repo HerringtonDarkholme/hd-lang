@@ -10,14 +10,10 @@ struct Node:
 
 fn tuple_slot(a: string, b: string, s: string) -> (string, string):
 > app/main/tuple_slot
->   local $0 a: string [param read] value
->     uses $0: entry -> %3 consume last
->   local $1 b: string [param read] value
->     uses $1: entry -> %5 consume last
->   local $2 s: string [param read] value
->     uses $2: entry -> %9 consume last
->   local $3 p: (string, string) [read assigned mutated] value ×2
->     uses $3: %11 -> %13 consume last
+>   local $0 a: string [param read]
+>   local $1 b: string [param read]
+>   local $2 s: string [param read]
+>   local $3 p: (string, string) [read assigned mutated]
 >   %0 = Retain %18 Entry local $0 #0 : ()
 >   %1 = Retain %18 Entry local $1 #0 : ()
 >   %2 = Retain %18 Entry local $2 #0 : ()
@@ -46,10 +42,8 @@ fn tuple_slot(a: string, b: string, s: string) -> (string, string):
 fn pick(xs: List[*mut Node], i: usize) -> *mut Node:
     xs[i]
 > app/main/pick
->   local $0 xs: List[*mut Node] [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 i: usize [param read] value
->     uses $1: entry -> %0 lend last
+>   local $0 xs: List[*mut Node] [param read]
+>   local $1 i: usize [param read]
 >   %0 = Read copy [$1] : usize
 >   %1 = Read copy [$0 [%0]] : *mut Node
 >   %2 = Retain %1 Value #0 : ()
@@ -63,14 +57,10 @@ fn pick(xs: List[*mut Node], i: usize) -> *mut Node:
 
 fn call_receiver(xs: List[*mut Node], s: string) -> void:
 > app/main/call_receiver
->   local $0 xs: List[*mut Node] [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 s: string [param read] value
->     uses $1: entry -> %10 consume last
->   local $2 xs: List[*mut Node] [read] value
->     uses $2: %2 -> %5 lend last
->   local $3 i: usize [read] value
->     uses $3: %3 -> %4 lend last
+>   local $0 xs: List[*mut Node] [param read]
+>   local $1 s: string [param read]
+>   local $2 xs: List[*mut Node] [read]
+>   local $3 i: usize [read]
 >   %0 = Retain %21 Entry local $1 #0 : ()
     pick(xs, 0).name = s
 >   %1 = Read borrow [$0] : List[*mut Node]
@@ -99,10 +89,8 @@ fn call_receiver(xs: List[*mut Node], s: string) -> void:
 
 fn deref_store(r: &mut string, s: string) -> void:
 > app/main/deref_store
->   local $0 r: &mut string [param read] value
->     uses $0: entry -> %3 lend last
->   local $1 s: string [param read] value
->     uses $1: entry -> %1 consume last
+>   local $0 r: &mut string [param read]
+>   local $1 s: string [param read]
 >   %0 = Retain %6 Entry local $1 #0 : ()
     *r = s
 >   %1 = Read move [$1] : string

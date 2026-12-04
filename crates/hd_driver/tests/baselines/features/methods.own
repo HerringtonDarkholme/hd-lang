@@ -11,8 +11,7 @@ impl Shelf:
     fn by_self(self) -> usize:
         (self.books.len() + 1) * (self.books.len() + 2) * (self.books.len() + 3) / 7
 > app/main/impl Shelf.by_self
->   local $0 self: Shelf [param read] value
->     uses $0: entry -> %0 lend, %3 lend, %7 lend last
+>   local $0 self: Shelf [param read]
 >   %0 = Read borrow [$0 .books] : List[string]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = Prim Add [%1 1:usize] : usize
@@ -36,8 +35,7 @@ impl Shelf:
     fn by_ref(&self) -> usize:
         (self.books.len() + 1) * (self.books.len() + 2) * (self.books.len() + 3) / 7
 > app/main/impl Shelf.by_ref
->   local $0 self: &Shelf [param read] value
->     uses $0: entry -> %0 lend, %3 lend, %7 lend last
+>   local $0 self: &Shelf [param read]
 >   %0 = Read borrow [*$0 .books] : List[string]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = Prim Add [%1 1:usize] : usize
@@ -55,10 +53,8 @@ impl Shelf:
 
     fn by_mut(&mut self, b: string) -> void:
 > app/main/impl Shelf.by_mut
->   local $0 self: &mut Shelf [param read] value
->     uses $0: entry -> %4 lend last
->   local $1 b: string [param read] value
->     uses $1: entry -> %1 consume last
+>   local $0 self: &mut Shelf [param read]
+>   local $1 b: string [param read]
 >   %0 = Retain %7 Entry local $1 #0 : ()
         self.books.push(b)
 >   %1 = Read move [$1] : string
@@ -73,8 +69,7 @@ impl Shelf:
 
     fn consume(self) -> List[string]:
 > app/main/impl Shelf.consume
->   local $0 self: Shelf [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 self: Shelf [param read]
 >   %0 = Retain %4 Entry local $0 #0 : ()
         self.books
 >   %1 = Read move [$0 .books] : List[string]
@@ -86,13 +81,10 @@ impl Shelf:
 
 fn use_methods(s: Shelf, b: string) -> usize:
 > app/main/use_methods
->   local $0 s: Shelf [param read] value
->     uses $0: entry -> %2 consume, %11 lend, %14 lend, %18 lend, %26 lend, %29 lend, %33 lend last
->   local $1 b: string [param read] value
->     uses $1: entry -> %7 consume last
->   local $2 t: Shelf [read assigned captured captured-assigned] place
->   local $3 self: Shelf [read] value
->     uses $3: %45 -> %46 consume last
+>   local $0 s: Shelf [param read]
+>   local $1 b: string [param read]
+>   local $2 t: Shelf [read assigned captured captured-assigned]
+>   local $3 self: Shelf [read]
 >   %0 = Retain %56 Entry local $0 #0 : ()
 >   %1 = Retain %56 Entry local $1 #0 : ()
     let mut t = s

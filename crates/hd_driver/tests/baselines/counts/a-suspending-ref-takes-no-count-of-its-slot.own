@@ -10,10 +10,8 @@ struct Tally:
 # `direct!` keep their frames (#2419).
 fn bump!(t: &mut Tally) -> void:
 > app/main/bump
->   local $0 t: &mut Tally [param read] value
->     uses $0: entry -> %12 lend, %22 lend last
->   local $1 step: closure fn!() -> i64 [:= read assigned] value
->     uses $1: %11 -> %13 lend last
+>   local $0 t: &mut Tally [param read]
+>   local $1 step: closure fn!() -> i64 [:= read assigned]
 >   %0 = Retain %25 Cold local $0 #0 : ()
 >   %1 = Retain %25 Entry local $0 #0 : ()
 >   %5 = Retain %25 Cold referent $0 #8 : ()
@@ -55,7 +53,7 @@ fn bump!(t: &mut Tally) -> void:
 fn direct!() -> i64:
     let mut tally = Tally { n: 0 }
 > app/main/direct
->   local $0 tally: Tally [read assigned captured captured-assigned] place
+>   local $0 tally: Tally [read assigned captured captured-assigned]
 >   %0 = Release %11 FrameDrop child #2 : ()
 >   %1 = NewStruct [0:i64] : Tally
 >   %2 = Box #0 #0 : ()

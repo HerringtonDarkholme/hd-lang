@@ -6,8 +6,8 @@
 fn ordered(left: (string, i64), right: (string, i64)) -> bool:
     left > right
 > app/main/ordered
->   local $0 left: (string, i64) [param read captured] place
->   local $1 right: (string, i64) [param read captured] place
+>   local $0 left: (string, i64) [param read captured]
+>   local $1 right: (string, i64) [param read captured]
 >   %0 = Box #0 #0 : ()
 >   %1 = Box #1 #0 : ()
 >   %2 = Ref local frame [$0] : &(string, i64)
@@ -39,8 +39,8 @@ fn ordered(left: (string, i64), right: (string, i64)) -> bool:
 fn nested(left: ((string, i64), string), right: ((string, i64), string)) -> bool:
     left <= right
 > app/main/nested
->   local $0 left: ((string, i64), string) [param read captured] place
->   local $1 right: ((string, i64), string) [param read captured] place
+>   local $0 left: ((string, i64), string) [param read captured]
+>   local $1 right: ((string, i64), string) [param read captured]
 >   %0 = Box #0 #0 : ()
 >   %1 = Box #1 #0 : ()
 >   %2 = Ref local frame [$0] : &((string, i64), string)

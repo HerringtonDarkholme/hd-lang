@@ -4,11 +4,9 @@
 # expected: a single-use copied left read states its conditional append cleanup; cell appends retire that copy before transferring the place, borrowed reads count nothing, and a RHS call that writes the place prevents transfer.
 fn captured(text: string, suffix: string) -> string:
 > app/main/captured
->   local $0 text: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 suffix: string [param read] value
->     uses $1: entry -> %7 lend, %13 lend last
->   local $2 current: string [read assigned captured captured-assigned] place
+>   local $0 text: string [param read]
+>   local $1 suffix: string [param read]
+>   local $2 current: string [read assigned captured captured-assigned]
 >     frame cell [$2]
 >   %0 = Retain %30 Entry local $0 #0 : ()
     let current = text
@@ -51,11 +49,9 @@ fn captured(text: string, suffix: string) -> string:
 
 fn dynamic(text: string, suffix: string) -> string:
 > app/main/dynamic
->   local $0 text: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 suffix: string [param read] value
->     uses $1: entry -> %7 lend last
->   local $2 current: string [read assigned captured captured-assigned] place
+>   local $0 text: string [param read]
+>   local $1 suffix: string [param read]
+>   local $2 current: string [read assigned captured captured-assigned]
 >     frame cell [$2]
 >   %0 = Retain %29 Entry local $0 #0 : ()
     let current = text
@@ -98,10 +94,8 @@ fn dynamic(text: string, suffix: string) -> string:
 fn borrowed(text: &mut string, suffix: string) -> void:
     *text += suffix
 > app/main/borrowed
->   local $0 text: &mut string [param read] value
->     uses $0: entry -> %0 lend, %3 lend last
->   local $1 suffix: string [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 text: &mut string [param read]
+>   local $1 suffix: string [param read]
 >   %0 = Read borrow [*$0] : string
 >   %1 = Read borrow [$1] : string
 >   %2 = Intrinsic StrConcat [%0 %1] : string
@@ -118,8 +112,7 @@ fn borrowed(text: &mut string, suffix: string) -> void:
 fn replace(text: &mut string) -> string:
     *text = "replacement"
 > app/main/replace
->   local $0 text: &mut string [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 text: &mut string [param read]
 >   %0 = Store [*$0] "replacement" : ()
 >   %1 = Release %0 Operation #3 : ()
 >   %2 = Block "!" : string
@@ -129,8 +122,7 @@ fn replace(text: &mut string) -> string:
 fn changed_rhs(text: &mut string) -> void:
     *text += replace(text)
 > app/main/changed_rhs
->   local $0 text: &mut string [param read] value
->     uses $0: entry -> %0 lend, %3 lend, %9 lend last
+>   local $0 text: &mut string [param read]
 >   %0 = Read borrow [$0] : &mut string
 >   %1 = Read copy [*%0] : string
 >   %2 = Retain %1 Value #0 : ()
@@ -148,10 +140,8 @@ fn changed_rhs(text: &mut string) -> void:
 fn joined(left: string, right: string) -> string:
     left + right
 > app/main/joined
->   local $0 left: string [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 right: string [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 left: string [param read]
+>   local $1 right: string [param read]
 >   %0 = Read borrow [$0] : string
 >   %1 = Read borrow [$1] : string
 >   %2 = Intrinsic StrConcat [%0 %1] : string

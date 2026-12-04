@@ -17,13 +17,10 @@ struct Pair:
 fn through_address() -> u32:
     pair := Pair { buf: Buffer::[u32].new(1), n: 17 }
 > std/rt_tests.stage_case/through_address
->   local $0 pair: Pair [:= read assigned captured] place
->   local $1 at: usize [:= read assigned] value
->     uses $1: %17 -> %18 lend, %21 lend last
->   local $2 v: u32 [:= read assigned] value
->     uses $2: %20 -> %22 lend, %26 consume last
->   local $3 capacity: usize [read] value
->     uses $3: %0 -> %1 lend, %5 consume last
+>   local $0 pair: Pair [:= read assigned captured]
+>   local $1 at: usize [:= read assigned]
+>   local $2 v: u32 [:= read assigned]
+>   local $3 capacity: usize [read]
 >   %0 = Store [$3] 1:usize : ()
 >   %1 = Read copy [$3] : usize
 >   %2 = Call std/rt.memory/size_of[u32] () : usize
@@ -62,24 +59,15 @@ fn through_address() -> u32:
 pub fn main() -> void $ Console:
     println("address ${through_address()}")
 > std/rt_tests.stage_case/main
->   local $0 result: string [read] value
->     uses $0: %36 -> %41 lend last
->   local $1 offset: usize [read] value
->     uses $1: %37 -> %43 lend last
->   local $2 value: u64 [read] value
->     uses $2: %38 -> %40 lend last
->   local $3 width: usize [read] value
->     uses $3: %39 -> %45 lend last
->   local $4 result: string [read] value
->     uses $4: %17 -> %20 lend last
->   local $5 offset: usize [read] value
->     uses $5: %18 -> %23 lend last
->   local $6 text: string [read] value
->     uses $6: %19 -> %25 lend, %28 lend last
->   local $7 size: usize [read] value
->     uses $7: %10 -> %11 lend last
->   local $8 value: u64 [read] value
->     uses $8: %2 -> %3 lend last
+>   local $0 result: string [read]
+>   local $1 offset: usize [read]
+>   local $2 value: u64 [read]
+>   local $3 width: usize [read]
+>   local $4 result: string [read]
+>   local $5 offset: usize [read]
+>   local $6 text: string [read]
+>   local $7 size: usize [read]
+>   local $8 value: u64 [read]
 >   %0 = Call std/rt_tests.stage_case/through_address[] () : u32
 >   %1 = Prim Conv [%0] : u64
 >   %2 = Store [$8] %1 : ()

@@ -22,8 +22,7 @@ impl Drop for Held:
     fn drop(&mut self) -> void:
         self.id = 0
 > std/rt_tests.stage_case/impl Drop for Held.drop
->   local $0 self: &mut Held [param read] value
->     uses $0: entry -> %1 lend last
+>   local $0 self: &mut Held [param read]
 >   %0 = Coerce 0:usize [Weaken -] : usize
 >   %1 = Store [*$0 .id] %0 : ()
 >   %2 = Block - : ()
@@ -31,8 +30,7 @@ impl Drop for Held:
 fn bump(held: &mut Held) -> void:
     held.id = held.id + 1
 > std/rt_tests.stage_case/bump
->   local $0 held: &mut Held [param read] value
->     uses $0: entry -> %0 lend, %2 lend last
+>   local $0 held: &mut Held [param read]
 >   %0 = Read copy [*$0 .id] : usize
 >   %1 = Prim Add [%0 1:usize] : usize
 >   %2 = Store [*$0 .id] %1 : ()
@@ -41,8 +39,7 @@ fn bump(held: &mut Held) -> void:
 fn grow(xs: &mut List[string]) -> void:
     xs.push("g")
 > std/rt_tests.stage_case/grow
->   local $0 xs: &mut List[string] [param read] value
->     uses $0: entry -> %1 lend last
+>   local $0 xs: &mut List[string] [param read]
 >   %0 = IsUnique [*$0] : ()
 >   %1 = Read borrow [*$0] : List[string]
 >   %2 = Intrinsic ListPush [%1 "g"] : ()
@@ -52,8 +49,7 @@ fn grow(xs: &mut List[string]) -> void:
 fn consume(held: Held) -> usize:
     held.id
 > std/rt_tests.stage_case/consume
->   local $0 held: Held [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 held: Held [param read]
 >   %0 = Read copy [$0 .id] : usize
 >   %1 = Intrinsic ParamOwned [0:i32] : bool
 >   %2 = Drop [$0] : ()
@@ -66,8 +62,7 @@ fn consume(held: Held) -> usize:
 fn eat(xs: List[string]) -> usize:
     xs.len()
 > std/rt_tests.stage_case/eat
->   local $0 xs: List[string] [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 xs: List[string] [param read]
 >   %0 = Read borrow [$0] : List[string]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = Intrinsic ParamOwned [0:i32] : bool
@@ -80,19 +75,14 @@ fn eat(xs: List[string]) -> usize:
 fn moved_each_round(n: usize) -> usize:
     let mut total = 0
 > std/rt_tests.stage_case/moved_each_round
->   local $0 n: usize [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 total: usize [read assigned mutated] place
->   local $2 $cur: usize [assigned] place
->   local $3 $end: usize [assigned] value
->     uses $3: %6 -> %10 lend
->   local $4 $incl: bool [assigned] value
->     uses $4: none
->   local $5 i: usize [read assigned] value
->     uses $5: %13 -> %17 consume, %25 lend last
->   local $6 held: Held [read assigned captured captured-assigned] place
->   local $7 $temporary_owner: bool [read assigned] value
->     uses $7: entry -> %37 lend
+>   local $0 n: usize [param read]
+>   local $1 total: usize [read assigned mutated]
+>   local $2 $cur: usize [assigned]
+>   local $3 $end: usize [assigned]
+>   local $4 $incl: bool [assigned]
+>   local $5 i: usize [read assigned]
+>   local $6 held: Held [read assigned captured captured-assigned]
+>   local $7 $temporary_owner: bool [read assigned]
 >   %0 = Store [$1] 0:usize : ()
 >   %48 = Block %47 : usize
     for i in 0..n:
@@ -153,19 +143,14 @@ fn moved_each_round(n: usize) -> usize:
 fn moved_then_stored(n: usize) -> usize:
     let mut held = Held { id: 0 }
 > std/rt_tests.stage_case/moved_then_stored
->   local $0 n: usize [param read] value
->     uses $0: entry -> %5 consume last
->   local $1 held: Held [read assigned mutated captured captured-assigned] place
->   local $2 total: usize [read assigned mutated] place
->   local $3 $cur: usize [assigned] place
->   local $4 $end: usize [assigned] value
->     uses $4: %10 -> %14 lend
->   local $5 $incl: bool [assigned] value
->     uses $5: none
->   local $6 i: usize [read assigned] value
->     uses $6: %17 -> %24 lend, %36 consume last
->   local $7 $temporary_owner: bool [read assigned] value
->     uses $7: entry -> %38 lend, %60 lend last
+>   local $0 n: usize [param read]
+>   local $1 held: Held [read assigned mutated captured captured-assigned]
+>   local $2 total: usize [read assigned mutated]
+>   local $3 $cur: usize [assigned]
+>   local $4 $end: usize [assigned]
+>   local $5 $incl: bool [assigned]
+>   local $6 i: usize [read assigned]
+>   local $7 $temporary_owner: bool [read assigned]
 >   %0 = NewStruct [0:usize] : Held
 >   %1 = Box #1 #0 : ()
 >   %2 = Store [$1] %0 : ()
@@ -244,17 +229,13 @@ fn moved_then_stored(n: usize) -> usize:
 fn counted(n: usize) -> usize:
     let mut total = 0
 > std/rt_tests.stage_case/counted
->   local $0 n: usize [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 total: usize [read assigned mutated] place
->   local $2 $cur: usize [assigned] place
->   local $3 $end: usize [assigned] value
->     uses $3: %6 -> %10 lend
->   local $4 $incl: bool [assigned] value
->     uses $4: none
->   local $5 i: usize [read assigned] value
->     uses $5: %13 -> %23 lend last
->   local $6 xs: List[string] [read assigned captured captured-assigned] place
+>   local $0 n: usize [param read]
+>   local $1 total: usize [read assigned mutated]
+>   local $2 $cur: usize [assigned]
+>   local $3 $end: usize [assigned]
+>   local $4 $incl: bool [assigned]
+>   local $5 i: usize [read assigned]
+>   local $6 xs: List[string] [read assigned captured captured-assigned]
 >   %0 = Store [$1] 0:usize : ()
 >   %42 = Block %41 : usize
     for i in 0..n:
@@ -309,11 +290,9 @@ fn counted(n: usize) -> usize:
 fn parameter(mut held: Held, early: bool) -> usize:
     bump(&mut held)
 > std/rt_tests.stage_case/parameter
->   local $0 held: Held [param read assigned captured captured-assigned] place
->   local $1 early: bool [param read] value
->     uses $1: entry -> %5 lend last
->   local $2 $temporary_owner: bool [read assigned] value
->     uses $2: entry -> %10 lend last, %18 lend, %22 lend last
+>   local $0 held: Held [param read assigned captured captured-assigned]
+>   local $1 early: bool [param read]
+>   local $2 $temporary_owner: bool [read assigned]
 >   %0 = FlagSet [$0] #2 : ()
 >   %1 = Box #0 #0 : ()
 >   %2 = Ref mut local frame [$0] : &mut Held
@@ -350,9 +329,8 @@ fn parameter(mut held: Held, early: bool) -> usize:
 fn kept(n: usize) -> usize:
     let mut held = Held { id: n }
 > std/rt_tests.stage_case/kept
->   local $0 n: usize [param read] value
->     uses $0: entry -> %0 consume last
->   local $1 held: Held [read assigned captured captured-assigned] place
+>   local $0 n: usize [param read]
+>   local $1 held: Held [read assigned captured captured-assigned]
 >   %0 = Read copy [$0] : usize
 >   %1 = NewStruct [%0] : Held
 >   %2 = Box #1 #0 : ()

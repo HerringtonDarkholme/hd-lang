@@ -165,7 +165,7 @@ records checked supertrait suppliers without changing row inference.
   wire relocation visit that list, so inlining preserves the lexical binding
   without making unused generic slots live. Its instantiations share those captures, so their
   convention is the generic sub-body's: each environment takes its own
-  copy, and none moves a capture (`own::values::capture_moves`), as
+  copy, and none moves a capture (`own::moves`, rule 5), as
   Swift's lifted function takes its captures by one convention. A local `impl` emits no item and captures nothing
   (`names.local-impl.static`, `names.local-impl.no-capture`). It extends
   the lexical impl-table overlay to the suite's end, so method and trait
@@ -1310,8 +1310,13 @@ with its per-item interface hash), for code keys.
 | item, kind, phase | the item's path row, the body kind, and `Phase` (checked or instance), hashed so an instance body's hash differs from its item's checked body's |
 | columns | `tags`, `data`, `ty`, `extra`, the local, sub-body, label and capture columns, `consts`, `strings`, `label`; ID words of `extra` remapped by `id_words`, other words copied |
 | locations | `syn`, `local_syn`, `fallback`: after the hashed prefix |
-| owned section | an owned body's pass columns, `exit_drops` to `inlined_capture_origins`, `inlined` callees as path rows; written only when one is non-empty |
+| owned section | an owned body's pass columns, `exit_drops` to `inlined`, its frames' callees as path rows; written only when one is non-empty |
 
+- **One column table.** `columns!` in `src/wire.rs` lists each `Body`
+  column once, with how its rows are written (`Field`, `Row`), and makes
+  the writer, the reader, the owned-section test and `Body::new` from it,
+  as `tags!` lists each tag's operands. A column is added in one place.
+  A golden test pins the encoded bytes of a body with every column set.
 - **Remap, not copy.** Pool indices, `DefId`s and `Symbol`s are run IDs
   and cannot be written. `id_words` knows the ID-carrying words of each
   tag, and a tag whose words are not mapped is refused with a structured

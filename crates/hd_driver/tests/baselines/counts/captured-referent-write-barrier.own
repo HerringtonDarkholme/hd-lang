@@ -8,8 +8,7 @@ use std.ops.FnMut
 fn apply(mut f: impl FnMut() -> usize) -> usize:
     f()
 > app/main/apply
->   local $0 f: <impl:0> [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 f: <impl:0> [param read]
 >   %0 = Read borrow [$0] : <impl:0>
 >   %1 = CallValue %0 [] : usize
 >   %2 = Intrinsic ParamOwned [0:i32] : bool
@@ -23,12 +22,9 @@ fn apply(mut f: impl FnMut() -> usize) -> usize:
 fn snapshot(xs: &mut List[string]) -> usize:
     apply:
 > app/main/snapshot
->   local $0 xs: &mut List[string] [param read] value
->     uses $0: entry -> %0 consume last
->   local $1 xs: &mut List[string] [read assigned] value
->     uses $1: %1 -> %2 lend, %6 lend, %12 lend last
->   local $2 before: List[string] [:= read assigned] value
->     uses $2: %4 -> %8 lend last
+>   local $0 xs: &mut List[string] [param read]
+>   local $1 xs: &mut List[string] [read assigned]
+>   local $2 before: List[string] [:= read assigned]
 >   %2 = Read copy [*$1] : List[string]
 >   %3 = Retain %2 Value #0 : ()
 >   %4 = Store [$2] %2 : ()

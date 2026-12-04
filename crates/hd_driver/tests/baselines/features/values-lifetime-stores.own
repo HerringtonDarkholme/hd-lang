@@ -11,10 +11,8 @@ struct User:
 fn remember['a](seen: &mut List[&'a User], u: &'a User) -> void:
     seen.push(u)
 > app/main/remember
->   local $0 seen: &mut List[&User] [param read] value
->     uses $0: entry -> %3 lend last
->   local $1 u: &User [param read] value
->     uses $1: entry -> %0 consume last
+>   local $0 seen: &mut List[&User] [param read]
+>   local $1 u: &User [param read]
 >   %0 = Read copy [$1] : &User
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = IsUnique [*$0] : ()
@@ -26,10 +24,8 @@ fn remember['a](seen: &mut List[&'a User], u: &'a User) -> void:
 fn index['a](by: &mut Map[string, &'a User], u: &'a User) -> void:
     by[u.name] = u
 > app/main/index
->   local $0 by: &mut Map[string, &User] [param read] value
->     uses $0: entry -> %5 lend last
->   local $1 u: &User [param read] value
->     uses $1: entry -> %0 lend, %2 consume last
+>   local $0 by: &mut Map[string, &User] [param read]
+>   local $1 u: &User [param read]
 >   %0 = Read copy [*$1 .name] : string
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Read copy [$1] : &User
@@ -44,14 +40,12 @@ fn index['a](by: &mut Map[string, &'a User], u: &'a User) -> void:
 
 fn total(a: User, b: User) -> usize:
 > app/main/total
->   local $0 a: User [param read captured] place
->   local $1 b: User [param read captured] place
->   local $2 seen: List[&User] [read assigned captured captured-assigned] place
->   local $3 by: Map[string, &User] [read assigned captured captured-assigned] place
->   local $4 self: string [read] value
->     uses $4: %36 -> %37 lend last
->   local $5 self: string [read] value
->     uses $5: %27 -> %28 lend last
+>   local $0 a: User [param read captured]
+>   local $1 b: User [param read captured]
+>   local $2 seen: List[&User] [read assigned captured captured-assigned]
+>   local $3 by: Map[string, &User] [read assigned captured captured-assigned]
+>   local $4 self: string [read]
+>   local $5 self: string [read]
 >   %0 = Retain %54 Entry local $0 #0 : ()
 >   %1 = Retain %54 Entry local $1 #0 : ()
     let mut seen: List[&User] = []

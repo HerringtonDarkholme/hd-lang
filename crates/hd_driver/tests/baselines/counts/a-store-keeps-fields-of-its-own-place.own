@@ -20,12 +20,9 @@ struct Outer:
 fn element(items: &mut List[Item], i: usize) -> void:
     previous := items[i]
 > app/main/element
->   local $0 items: &mut List[Item] [param read] value
->     uses $0: entry -> %1 lend, %8 lend last
->   local $1 i: usize [param read] value
->     uses $1: entry -> %0 lend, %3 lend last
->   local $2 previous: Item [:= read assigned] value
->     uses $2: %2 -> %4 lend, %5 lend last
+>   local $0 items: &mut List[Item] [param read]
+>   local $1 i: usize [param read]
+>   local $2 previous: Item [:= read assigned]
 >   %0 = Read copy [$1] : usize
 >   %1 = Read borrow [*$0 [%0]] : Item
 >   %2 = Store [$2] %1 : ()
@@ -42,8 +39,7 @@ fn element(items: &mut List[Item], i: usize) -> void:
 fn through_reference(p: &mut Item) -> void:
     *p = Item { ...*p, r: p.r + 1 }
 > app/main/through_reference
->   local $0 p: &mut Item [param read] value
->     uses $0: entry -> %0 lend, %1 lend, %3 lend last
+>   local $0 p: &mut Item [param read]
 >   %0 = Read borrow [*$0] : Item
 >   %1 = Read copy [*$0 .r] : usize
 >   %2 = Prim Add [%1 1:usize] : usize
@@ -54,8 +50,7 @@ fn through_reference(p: &mut Item) -> void:
 fn field(o: &mut Outer) -> void:
     o.item = Item { ...o.item, r: o.item.r + 1 }
 > app/main/field
->   local $0 o: &mut Outer [param read] value
->     uses $0: entry -> %0 lend, %1 lend, %3 lend last
+>   local $0 o: &mut Outer [param read]
 >   %0 = Read borrow [*$0 .item] : Item
 >   %1 = Read copy [*$0 .item .r] : usize
 >   %2 = Prim Add [%1 1:usize] : usize
@@ -66,8 +61,7 @@ fn field(o: &mut Outer) -> void:
 fn local_part() -> usize:
     let mut o = Outer { item: Item { batches: [0], depots: { "a": 1 }, r: 0 }, tag: "t" }
 > app/main/local_part
->   local $0 o: Outer [read assigned mutated] value ×2
->     uses $0: %4 -> %5 lend last; %7 -> %8 lend, %9 lend last
+>   local $0 o: Outer [read assigned mutated]
 >   %0 = NewList - [0:i64] : List[i64]
 >   %1 = NewMap ["a" 1:i64] : Map[string, i64]
 >   %2 = NewStruct [%0 %1 0:usize] : Item
@@ -91,8 +85,7 @@ fn local_part() -> usize:
 fn replaced(p: &mut Item) -> void:
     *p = Item { ...*p, batches: [1] }
 > app/main/replaced
->   local $0 p: &mut Item [param read] value
->     uses $0: entry -> %0 lend, %2 lend last
+>   local $0 p: &mut Item [param read]
 >   %0 = Read borrow [*$0] : Item
 >   %1 = NewList - [1:i64] : List[i64]
 >   %2 = Store [*$0 .batches] %1 : ()
@@ -103,12 +96,9 @@ fn replaced(p: &mut Item) -> void:
 fn used_after(items: &mut List[Item], i: usize) -> usize:
     previous := items[i]
 > app/main/used_after
->   local $0 items: &mut List[Item] [param read] value
->     uses $0: entry -> %1 lend, %12 lend last
->   local $1 i: usize [param read] value
->     uses $1: entry -> %0 lend, %4 lend last
->   local $2 previous: Item [:= read assigned] value
->     uses $2: %3 -> %5 lend, %6 consume, %8 consume, %14 consume last
+>   local $0 items: &mut List[Item] [param read]
+>   local $1 i: usize [param read]
+>   local $2 previous: Item [:= read assigned]
 >   %0 = Read copy [$1] : usize
 >   %1 = Read copy [*$0 [%0]] : Item
 >   %2 = Retain %1 Value #0 : ()
@@ -132,10 +122,8 @@ fn used_after(items: &mut List[Item], i: usize) -> usize:
 fn grow(items: &mut List[Item], i: usize) -> usize:
     items[i].batches = [9]
 > app/main/grow
->   local $0 items: &mut List[Item] [param read] value
->     uses $0: entry -> %3 lend last
->   local $1 i: usize [param read] value
->     uses $1: entry -> %0 lend last
+>   local $0 items: &mut List[Item] [param read]
+>   local $1 i: usize [param read]
 >   %0 = Read copy [$1] : usize
 >   %1 = NewList - [9:i64] : List[i64]
 >   %2 = IsUnique [*$0] : ()
@@ -148,10 +136,8 @@ fn grow(items: &mut List[Item], i: usize) -> usize:
 fn call_between(items: &mut List[Item], i: usize) -> void:
     items[i] = Item { ...items[i], r: grow(items, i) }
 > app/main/call_between
->   local $0 items: &mut List[Item] [param read] value
->     uses $0: entry -> %2 lend, %7 lend, %12 lend last
->   local $1 i: usize [param read] value
->     uses $1: entry -> %0 lend, %1 lend, %8 lend last
+>   local $0 items: &mut List[Item] [param read]
+>   local $1 i: usize [param read]
 >   %0 = Read copy [$1] : usize
 >   %1 = Read copy [$1] : usize
 >   %2 = Read borrow [*$0 [%1]] : Item
@@ -172,10 +158,9 @@ fn call_between(items: &mut List[Item], i: usize) -> void:
 pub fn main() -> void $ Console:
     let mut items = [Item { batches: [0], depots: { "a": 1 }, r: 0 }]
 > app/main/main
->   local $0 items: List[Item] [read assigned captured captured-assigned] place
->   local $1 shared: List[Item] [:= read assigned] value
->     uses $1: %9 -> %42 lend last
->   local $2 o: Outer [read assigned captured captured-assigned] place
+>   local $0 items: List[Item] [read assigned captured captured-assigned]
+>   local $1 shared: List[Item] [:= read assigned]
+>   local $2 o: Outer [read assigned captured captured-assigned]
 >   %0 = NewList - [0:i64] : List[i64]
 >   %1 = NewMap ["a" 1:i64] : Map[string, i64]
 >   %2 = NewStruct [%0 %1 0:usize] : Item

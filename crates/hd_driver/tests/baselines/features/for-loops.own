@@ -8,14 +8,11 @@
 fn over_value(xs: List[string]) -> usize:
     let n: usize = 0
 > app/main/over_value
->   local $0 xs: List[string] [param read] value
->     uses $0: entry -> %1 lend, %9 lend
->   local $1 n: usize [read assigned mutated] place
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %3 -> %6 lend
->   local $6 x: string [read assigned] value
->     uses $6: %23 -> %14 lend last
+>   local $0 xs: List[string] [param read]
+>   local $1 n: usize [read assigned mutated]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 x: string [read assigned]
 >   %0 = Store [$1] 0:usize : ()
 >   %34 = Intrinsic ParamOwned [0:i32] : bool
 >   %35 = Drop [$0] : ()
@@ -64,16 +61,12 @@ fn over_value(xs: List[string]) -> usize:
 fn over_ref(xs: &List[string]) -> usize:
     let n: usize = 0
 > app/main/over_ref
->   local $0 xs: &List[string] [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 n: usize [read assigned mutated] place
->   local $2 $coll: List[string] [assigned] value
->     uses $2: %2 -> %3 lend, %11 lend
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %5 -> %8 lend
->   local $6 x: string [read assigned] value
->     uses $6: %25 -> %16 lend last
+>   local $0 xs: &List[string] [param read]
+>   local $1 n: usize [read assigned mutated]
+>   local $2 $coll: List[string] [assigned]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 x: string [read assigned]
 >   %0 = Store [$1] 0:usize : ()
 >   %36 = Block %35 : usize
     for x in xs:
@@ -119,13 +112,10 @@ fn over_ref(xs: &List[string]) -> usize:
 fn over_mut(xs: &mut List[string]) -> void:
     for x in &mut *xs:
 > app/main/over_mut
->   local $0 xs: &mut List[string] [param read] value
->     uses $0: entry -> %0 lend, %12 lend
->   local $1 $len: usize [assigned] value
->     uses $1: %2 -> %6 lend
->   local $2 $pos: usize [assigned] place
->   local $3 x: &mut string [read assigned] value
->     uses $3: %21 -> %15 lend, %17 lend last
+>   local $0 xs: &mut List[string] [param read]
+>   local $1 $len: usize [assigned]
+>   local $2 $pos: usize [assigned]
+>   local $3 x: &mut string [read assigned]
 >   %0 = Read borrow [*$0] : List[string]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = Store [$1] %1 : ()
@@ -166,15 +156,11 @@ fn over_mut(xs: &mut List[string]) -> void:
 fn keep_each(xs: List[string]) -> List[string]:
     let mut out: List[string] = []
 > app/main/keep_each
->   local $0 xs: List[string] [param read] value
->     uses $0: entry -> %2 lend, %10 lend
->   local $1 out: List[string] [read assigned] value
->     uses $1: %1 -> %17 lend, %31 consume last
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %4 -> %7 lend
->   local $6 x: string [read assigned] value
->     uses $6: %21 -> %14 consume last
+>   local $0 xs: List[string] [param read]
+>   local $1 out: List[string] [read assigned]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 x: string [read assigned]
 >   %0 = NewList - [] : List[string]
 >   %1 = Store [$1] %0 : ()
 >   %33 = Intrinsic ParamOwned [0:i32] : bool
@@ -222,17 +208,12 @@ fn keep_each(xs: List[string]) -> List[string]:
 fn comprehension(xs: List[string]) -> List[usize]:
     [for x in xs => x.len()]
 > app/main/comprehension
->   local $0 xs: List[string] [param read] value
->     uses $0: entry -> %2 lend, %16 lend
->   local $1 $acc: List[usize] [assigned] value
->     uses $1: %1 -> %7 lend, %26 lend, %40 consume last
->   local $3 $len: usize [assigned] value
->     uses $3: %4 -> %5 lend, %9 consume last
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %10 -> %13 lend
->   local $6 x: string [read assigned] value
->     uses $6: %30 -> %20 lend last
+>   local $0 xs: List[string] [param read]
+>   local $1 $acc: List[usize] [assigned]
+>   local $3 $len: usize [assigned]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 x: string [read assigned]
 >   %0 = NewList - [] : List[usize]
 >   %1 = Store [$1] %0 : ()
 >   %2 = Read borrow [$0] : List[string]

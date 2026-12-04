@@ -11,12 +11,9 @@ use std.collections.{UniqList}
 fn list_read(xs: List[string], i: usize) -> usize:
     xs[i].len()
 > app/main/list_read
->   local $0 xs: List[string] [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 i: usize [param read] value
->     uses $1: entry -> %0 lend last
->   local $2 self: string [read] value
->     uses $2: %2 -> %3 lend last
+>   local $0 xs: List[string] [param read]
+>   local $1 i: usize [param read]
+>   local $2 self: string [read]
 >   %0 = Read copy [$1] : usize
 >   %1 = Read borrow [$0 [%0]] : string
 >   %2 = Store [$2] %1 : ()
@@ -36,10 +33,8 @@ fn list_read(xs: List[string], i: usize) -> usize:
 fn list_take(xs: List[string], i: usize) -> string:
     xs[i]
 > app/main/list_take
->   local $0 xs: List[string] [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 i: usize [param read] value
->     uses $1: entry -> %0 lend last
+>   local $0 xs: List[string] [param read]
+>   local $1 i: usize [param read]
 >   %0 = Read copy [$1] : usize
 >   %1 = Read copy [$0 [%0]] : string
 >   %2 = Retain %1 Value #0 : ()
@@ -53,12 +48,9 @@ fn list_take(xs: List[string], i: usize) -> string:
 
 fn list_write(xs: &mut List[string], i: usize, s: string) -> void:
 > app/main/list_write
->   local $0 xs: &mut List[string] [param read] value
->     uses $0: entry -> %5 lend last
->   local $1 i: usize [param read] value
->     uses $1: entry -> %1 lend last
->   local $2 s: string [param read] value
->     uses $2: entry -> %2 consume last
+>   local $0 xs: &mut List[string] [param read]
+>   local $1 i: usize [param read]
+>   local $2 s: string [param read]
 >   %0 = Retain %8 Entry local $2 #0 : ()
     xs[i] = s
 >   %1 = Read copy [$1] : usize
@@ -75,12 +67,9 @@ fn list_write(xs: &mut List[string], i: usize, s: string) -> void:
 fn map_read(m: Map[string, string], k: string) -> usize:
     match m.get(k):
 > app/main/map_read
->   local $0 m: Map[string, string] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 k: string [param read] value
->     uses $1: entry -> %1 lend last
->   local $2 v: string [read assigned] value
->     uses $2: %12 -> %4 lend last
+>   local $0 m: Map[string, string] [param read]
+>   local $1 k: string [param read]
+>   local $2 v: string [read assigned]
 >   %0 = Read borrow [$0] : Map[string, string]
 >   %1 = Read borrow [$1] : string
 >   %2 = Intrinsic MapGet [%0 %1] : string?
@@ -116,12 +105,9 @@ fn map_read(m: Map[string, string], k: string) -> usize:
 
 fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 > app/main/map_write
->   local $0 m: &mut Map[string, string] [param read] value
->     uses $0: entry -> %5 lend last
->   local $1 k: string [param read] value
->     uses $1: entry -> %1 lend last
->   local $2 v: string [param read] value
->     uses $2: entry -> %2 consume last
+>   local $0 m: &mut Map[string, string] [param read]
+>   local $1 k: string [param read]
+>   local $2 v: string [param read]
 >   %0 = Retain %14 Entry local $2 #0 : ()
     m[k] = v
 >   %1 = Read borrow [$1] : string
@@ -144,18 +130,12 @@ fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 fn uniq_read(xs: &UniqList[string], i: usize) -> usize:
     match xs.get_ref(i):
 > app/main/uniq_read
->   local $0 xs: &UniqList[string] [param read] value
->     uses $0: entry -> %0 consume last
->   local $1 i: usize [param read] value
->     uses $1: entry -> %1 consume last
->   local $2 s: &string [read assigned] value
->     uses $2: %22 -> %30 lend last
->   local $3 self: &UniqList[string] [read] value
->     uses $3: %2 -> %5 lend, %9 lend last
->   local $4 index: usize [read] value
->     uses $4: %3 -> %4 lend, %11 consume last
->   local $6 index: usize [read] value
->     uses $6: %12 -> %14 lend last
+>   local $0 xs: &UniqList[string] [param read]
+>   local $1 i: usize [param read]
+>   local $2 s: &string [read assigned]
+>   local $3 self: &UniqList[string] [read]
+>   local $4 index: usize [read]
+>   local $6 index: usize [read]
 >   %0 = Read borrow [$0] : &UniqList[string]
 >   %1 = Read copy [$1] : usize
 >   %2 = Store [$3] %0 : ()
@@ -206,20 +186,13 @@ fn uniq_read(xs: &UniqList[string], i: usize) -> usize:
 
 fn uniq_write(xs: &mut UniqList[string], i: usize, s: string) -> void:
 > app/main/uniq_write
->   local $0 xs: &mut UniqList[string] [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 i: usize [param read] value
->     uses $1: entry -> %2 consume last
->   local $2 s: string [param read] value
->     uses $2: entry -> %31 consume last
->   local $3 r: &mut string [read assigned] value
->     uses $3: %23 -> %33 lend last
->   local $4 self: &mut UniqList[string] [read] value
->     uses $4: %3 -> %6 lend, %10 lend last
->   local $5 index: usize [read] value
->     uses $5: %4 -> %5 lend, %12 consume last
->   local $7 index: usize [read] value
->     uses $7: %13 -> %15 lend last
+>   local $0 xs: &mut UniqList[string] [param read]
+>   local $1 i: usize [param read]
+>   local $2 s: string [param read]
+>   local $3 r: &mut string [read assigned]
+>   local $4 self: &mut UniqList[string] [read]
+>   local $5 index: usize [read]
+>   local $7 index: usize [read]
 >   %0 = Retain %47 Entry local $2 #0 : ()
     match xs.get_mut(i):
 >   %1 = Read borrow [$0] : &mut UniqList[string]

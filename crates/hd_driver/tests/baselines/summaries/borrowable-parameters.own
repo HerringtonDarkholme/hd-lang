@@ -14,8 +14,7 @@ impl Bag:
     fn size(self) -> usize:
         self.items.len()
 > app/main/impl Bag.size
->   local $0 self: Bag [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 self: Bag [param read]
 >   %0 = Read borrow [$0 .items] : List[string]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = Intrinsic ParamOwned [0:i32] : bool
@@ -29,8 +28,7 @@ impl Bag:
 fn twice(b: Bag) -> usize:
     b.size() + b.size()
 > app/main/twice
->   local $0 b: Bag [param read] value
->     uses $0: entry -> %0 lend, %5 lend last
+>   local $0 b: Bag [param read]
 >   %0 = Read borrow [$0 .items] : List[string]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = Break L1 %1 : never
@@ -52,8 +50,7 @@ fn twice(b: Bag) -> usize:
 
 fn wrap(items: List[string]) -> Bag:
 > app/main/wrap
->   local $0 items: List[string] [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 items: List[string] [param read]
 >   %0 = Retain %5 Entry local $0 #0 : ()
     Bag { items: items, n: 0 }
 >   %1 = Read move [$0] : List[string]
@@ -67,8 +64,7 @@ fn wrap(items: List[string]) -> Bag:
 fn same(b: Bag) -> Bag:
     b
 > app/main/same
->   local $0 b: Bag [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 b: Bag [param read]
 >   %0 = Read borrow [$0] : Bag
 >   %1 = Intrinsic ParamOwned [0:i32] : bool
 >   %2 = Drop [$0] : ()
@@ -80,10 +76,8 @@ fn same(b: Bag) -> Bag:
 
 fn add(all: &mut List[Bag], b: Bag) -> void:
 > app/main/add
->   local $0 all: &mut List[Bag] [param read] value
->     uses $0: entry -> %4 lend last
->   local $1 b: Bag [param read] value
->     uses $1: entry -> %1 consume last
+>   local $0 all: &mut List[Bag] [param read]
+>   local $1 b: Bag [param read]
 >   %0 = Retain %7 Entry local $1 #0 : ()
     all.push(b)
 >   %1 = Read move [$1] : Bag
@@ -98,8 +92,7 @@ fn add(all: &mut List[Bag], b: Bag) -> void:
 
 fn later(b: Bag) -> fn() -> usize:
 > app/main/later
->   local $0 b: Bag [param read captured] value
->     uses $0: entry -> %2 lend, %8 consume last
+>   local $0 b: Bag [param read captured]
 >   %1 = Retain %11 Entry local $0 #0 : ()
     fn() -> usize: b.items.len()
 >   %0 = Retain %7 Entry captures #0 : ()

@@ -7,27 +7,18 @@ use std.meta.inline
 fn repeat_after_callback(xs: &mut List[i32], rounds: usize, tick: fn() -> i32) -> i32:
     let total = +0
 > app/main/repeat_after_callback
->   local $0 xs: &mut List[i32] [param read] value
->     uses $0: entry -> %22 lend, %49 lend, %57 lend
->   local $1 rounds: usize [param read] value
->     uses $1: entry -> %1 consume last
->   local $2 tick: fn() -> i32 [param read] value
->     uses $2: entry -> %18 lend
->   local $3 total: i32 [read assigned mutated] place
->   local $4 $cur: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %6 -> %10 lend
->   local $6 $incl: bool [assigned] value
->     uses $6: none
->   local $7 round: usize [read assigned] value
->     uses $7: %13 -> %46 lend
->   local $8 $cur: usize [assigned] place
->   local $9 $end: usize [assigned] value
->     uses $9: %28 -> %33 lend
->   local $10 $incl: bool [assigned] value
->     uses $10: none
->   local $11 i: usize [read assigned] value
->     uses $11: %36 -> %40 lend, %45 lend last
+>   local $0 xs: &mut List[i32] [param read]
+>   local $1 rounds: usize [param read]
+>   local $2 tick: fn() -> i32 [param read]
+>   local $3 total: i32 [read assigned mutated]
+>   local $4 $cur: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 $incl: bool [assigned]
+>   local $7 round: usize [read assigned]
+>   local $8 $cur: usize [assigned]
+>   local $9 $end: usize [assigned]
+>   local $10 $incl: bool [assigned]
+>   local $11 i: usize [read assigned]
 >   %0 = Store [$3] 0:i32 : ()
 >   %67 = Intrinsic ParamOwned [2:i32] : bool
 >   %68 = Drop [$2] : ()

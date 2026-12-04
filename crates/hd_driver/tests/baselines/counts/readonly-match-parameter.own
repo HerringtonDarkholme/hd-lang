@@ -5,7 +5,7 @@
 fn absent(value: string?) -> bool:
     value == .None
 > app/main/absent
->   local $0 value: string? [param read captured] place
+>   local $0 value: string? [param read captured]
 >   %0 = Box #0 #0 : ()
 >   %1 = Ref local frame [$0] : &(string?)
 >   %2 = NewVariant #0 [] : string?
@@ -33,7 +33,7 @@ fn absent(value: string?) -> bool:
 fn present(value: string?) -> bool:
     match &value:
 > app/main/present
->   local $0 value: string? [param read captured] place
+>   local $0 value: string? [param read captured]
 >   %0 = Box #0 #0 : ()
 >   %1 = Ref local frame [$0] : &(string?)
 >   %10 = Block - : never

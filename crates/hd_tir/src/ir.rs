@@ -195,7 +195,8 @@ tags! {
     // providers
     With = 37: Record, Block, flows;
     ContextNew = 38: Record, None, flows;
-    // control flow and cleanup
+    // control flow and cleanup. A `Scope`'s b is its cleanup suites,
+    // `NONE` only on a dispose suite's copy ([`Body::is_suite`]).
     Block = 40: Record, Value, inert;
     Scope = 41: Block, Blocks, inert;
     Defer = 42: Meta, None, inert;
@@ -1362,10 +1363,6 @@ pub struct Body {
     /// one row per point. A pass output: empty in the checker's TIR
     /// (invariant 22); the wire's owned section.
     pub cancel: Vec<(u32, u32)>,
-    /// The cleanup suites' copies (`own::scopes`): each a wrapper `Scope`
-    /// that runs one suite on one way out of its cleanup scope. A pass
-    /// output, like [`Body::cancel`].
-    pub suites: Vec<u32>,
     /// The hoisting pass's stable list places (`docs/compiler/tir-v2.md`,
     /// "Hoisting"): per row, a `Loop` and a place word of a list whose
     /// header and buffer nothing in the loop replaces, so `hd_opt::prove`
@@ -1394,72 +1391,40 @@ pub struct Body {
     /// fills it before the passes and every rebuild carries it; the
     /// wire's owned section.
     pub anchors: Vec<u32>,
-    /// The inliner's copies, each `[first, len, callee, call]`, sorted:
-    /// an anchor `INLINED | a` with `first <= a < first + len` names
-    /// instruction `a - first` of the callee's checker body, which the
-    /// copy's call at anchor `call` ran ([`Body::inlined_frame`]); `call`
-    /// is itself `INLINED | a` of an earlier row for a copy made inside a
-    /// copy (release, bottom-up). The wire's owned section.
-    pub inlined: Vec<[u32; 4]>,
-    /// Sparse source-instruction overrides for dense inlined anchors: the
-    /// virtual anchor and its instruction in the frame's checked body.
-    /// Sorted, pass output only; the wire's owned section.
-    pub inlined_origins: Vec<[u32; 2]>,
-    /// Logical shared captures whose function values were eliminated by
-    /// inlining: (creation sub-body, row in `cap_local`/`cap_mode`). Their cell
-    /// alias/loan contract survives the environment. Pass output; the wire's
-    /// owned section.
-    pub inlined_shared: Vec<(SubId, u32)>,
-    /// Copy-capture provenance after literal elimination: (creation sub-body,
-    /// snapshot local, creator local). Only captures share creator own-loan
-    /// context; ordinary reference copies remain distinct aliases. Snapshots
-    /// are appended after their creators. Pass output; the wire's owned
+    /// The inliner's provenance rows ([`Inlined`]); the wire's owned
     /// section.
-    pub inlined_capture_origins: Vec<(SubId, LocalId, LocalId)>,
+    pub inlined: Inlined,
 }
 
-impl Body {
-    #[must_use]
-    pub fn new(item: DefId, kind: BodyKind) -> Self {
-        Self {
-            item,
-            kind,
-            phase: Phase::Checked,
-            tags: vec![],
-            data: vec![],
-            ty: vec![],
-            syn: vec![],
-            extra: vec![],
-            local_ty: vec![],
-            local_name: vec![],
-            local_syn: vec![],
-            local_flags: vec![],
-            sub_root: vec![],
-            sub_params: vec![],
-            sub_flags: vec![],
-            label_inst: vec![],
-            cap_local: vec![],
-            cap_mode: vec![],
-            consts: vec![],
-            strings: vec![],
-            label: "".into(),
-            fallback: vec![],
-            held_args: vec![],
-            loan_slots: vec![],
-            exit_drops: vec![],
-            storage: vec![],
-            cancel: vec![],
-            suites: vec![],
-            stable_lists: vec![],
-            forwarded_reads: vec![],
-            anchors: vec![],
-            inlined: vec![],
-            inlined_origins: vec![],
-            inlined_shared: vec![],
-            inlined_capture_origins: vec![],
-        }
-    }
+/// Where a body's inlined copies came from (`crate::inline`): pass
+/// output, empty in the checker's TIR.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Inlined {
+    /// The copies, each `[first, len, callee, call]`, sorted: an anchor
+    /// `INLINED | a` with `first <= a < first + len` names instruction
+    /// `a - first` of the callee's checker body, which the copy's call at
+    /// anchor `call` ran ([`Body::inlined_frame`]); `call` is itself
+    /// `INLINED | a` of an earlier row for a copy made inside a copy
+    /// (release, bottom-up).
+    pub frames: Vec<[u32; 4]>,
+    /// Sparse source-instruction overrides for dense inlined anchors: the
+    /// virtual anchor and its instruction in the frame's checked body.
+    /// Sorted.
+    pub origins: Vec<[u32; 2]>,
+    /// Logical shared captures whose function values were eliminated by
+    /// inlining: (creation sub-body, row in `cap_local`/`cap_mode`). Their
+    /// cell alias/loan contract survives the environment.
+    pub shared: Vec<(SubId, u32)>,
+    /// Copy-capture provenance after literal elimination: (creation
+    /// sub-body, snapshot local, creator local). Only captures share
+    /// creator own-loan context; ordinary reference copies remain distinct
+    /// aliases. Snapshots are appended after their creators.
+    pub captures: Vec<(SubId, LocalId, LocalId)>,
+}
 
+/// `Body::new` comes with the wire form from one column table
+/// (`wire::columns!`).
+impl Body {
     /// The instruction of the checker's body that instruction `i` came
     /// from, which the line table names ([`Body::anchors`]), or `NONE`.
     #[must_use]
@@ -1920,12 +1885,17 @@ impl Body {
             return None;
         }
         let a = a & !INLINED;
-        let k = self.inlined.partition_point(|e| e[0] <= a).checked_sub(1)?;
-        let [first, _, callee, call] = self.inlined[k];
+        let k = self
+            .inlined
+            .frames
+            .partition_point(|e| e[0] <= a)
+            .checked_sub(1)?;
+        let [first, _, callee, call] = self.inlined.frames[k];
         let source = self
-            .inlined_origins
+            .inlined
+            .origins
             .binary_search_by_key(&a, |row| row[0])
-            .map_or(a - first, |i| self.inlined_origins[i][1]);
+            .map_or(a - first, |i| self.inlined.origins[i][1]);
         Some((DefId::from_raw(callee), source, call))
     }
 
@@ -1935,17 +1905,22 @@ impl Body {
         Callee::from_words(self.record(self.data[i][0]))
     }
 
-    /// A record in `extra`: its words after the length word.
+    /// A record in `extra`: its words after the length word; `NONE`
+    /// reads as the empty record.
     #[must_use]
     pub fn record(&self, at: u32) -> &[u32] {
+        if at == NONE {
+            return &[];
+        }
         let n = self.extra[at as usize] as usize;
         &self.extra[at as usize + 1..at as usize + 1 + n]
     }
 
-    /// Whether wrapper `Scope` `i` runs a cleanup suite ([`Body::suites`]).
+    /// Whether wrapper `Scope` `i` runs a cleanup suite: a dispose
+    /// suite's copy (`own::scopes`), whose suites word is `NONE`.
     #[must_use]
     pub fn is_suite(&self, i: u32) -> bool {
-        self.suites.binary_search(&i).is_ok()
+        self.tags.get(i as usize) == Some(&Tag::Scope) && self.data[i as usize][1] == NONE
     }
 
     /// Suspension point `at`'s cancel block ([`Body::cancel`]): one probe.
@@ -3089,6 +3064,7 @@ fn no_ownership(b: &Body, errs: &mut Vec<VerifyError>) {
             Tag::Ref if w & ref_word::FRAME != 0 => "a frame `Ref` before the passes".to_owned(),
             Tag::Ref if w & ref_word::PINS != 0 => "a pinning `Ref` before the passes".to_owned(),
             Tag::Ref if w & ref_word::LENT != 0 => "a lent `Ref` before the passes".to_owned(),
+            Tag::Scope if w == NONE => "a cleanup suite's copy before the passes".to_owned(),
             _ => continue,
         };
         errs.push(VerifyError {
@@ -3107,7 +3083,6 @@ fn no_ownership(b: &Body, errs: &mut Vec<VerifyError>) {
     if !b.exit_drops.is_empty()
         || !b.storage.is_empty()
         || !b.cancel.is_empty()
-        || !b.suites.is_empty()
         || !b.stable_lists.is_empty()
         || !b.anchors.is_empty()
     {
@@ -3337,7 +3312,7 @@ pub(crate) fn verify_structure(b: &Body) -> Vec<VerifyError> {
             });
         }
     }
-    for &(sub, capture) in &b.inlined_shared {
+    for &(sub, capture) in &b.inlined.shared {
         if sub.idx() >= b.sub_root.len()
             || capture as usize >= b.cap_local.len()
             || b.cap_mode.get(capture as usize).is_none_or(|m| !m.shares())
@@ -3350,7 +3325,7 @@ pub(crate) fn verify_structure(b: &Body) -> Vec<VerifyError> {
         }
     }
     let mut snapshots = hd_base::HashSet::default();
-    for &(sub, snapshot, creator) in &b.inlined_capture_origins {
+    for &(sub, snapshot, creator) in &b.inlined.captures {
         if sub.idx() >= b.sub_root.len()
             || snapshot.idx() >= b.local_ty.len()
             || creator.idx() >= snapshot.idx()

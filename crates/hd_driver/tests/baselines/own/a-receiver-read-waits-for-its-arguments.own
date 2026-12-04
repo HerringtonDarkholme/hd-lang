@@ -17,10 +17,8 @@ impl Members:
     fn at(self, position: usize) -> usize:
         self.infos.len() + position
 > app/main/impl Members.at
->   local $0 self: Members [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 position: usize [param read] value
->     uses $1: entry -> %2 lend last
+>   local $0 self: Members [param read]
+>   local $1 position: usize [param read]
 >   %0 = Read borrow [$0 .infos] : List[Info]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = Read copy [$1] : usize
@@ -35,10 +33,8 @@ impl Members:
     fn peek(&self, position: usize) -> usize:
         self.infos.len() + position
 > app/main/impl Members.peek
->   local $0 self: &Members [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 position: usize [param read] value
->     uses $1: entry -> %2 lend last
+>   local $0 self: &Members [param read]
+>   local $1 position: usize [param read]
 >   %0 = Read borrow [*$0 .infos] : List[Info]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = Read copy [$1] : usize
@@ -48,10 +44,8 @@ impl Members:
     fn pop(&mut self) -> usize:
         match self.infos.pop():
 > app/main/impl Members.pop
->   local $0 self: &mut Members [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 info: Info [read assigned] value
->     uses $1: %10 -> %6 consume last
+>   local $0 self: &mut Members [param read]
+>   local $1 info: Info [read assigned]
 >   %0 = Ref mut local [*$0 .infos] : &mut List[Info]
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = LoanBegin %0 #2 : ()
@@ -74,10 +68,8 @@ impl Members:
 
 fn by_value(m: Members, i: usize) -> usize:
 > app/main/by_value
->   local $0 m: Members [param read] value
->     uses $0: entry -> %2 lend, %3 consume last
->   local $1 i: usize [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 m: Members [param read]
+>   local $1 i: usize [param read]
 >   %0 = Retain %7 Entry local $0 #0 : ()
     m.at(m.infos[i].position)
 >   %1 = Read copy [$1] : usize
@@ -91,9 +83,8 @@ fn by_value(m: Members, i: usize) -> usize:
 
 fn by_reference(m: Members, i: usize) -> usize:
 > app/main/by_reference
->   local $0 m: Members [param read captured] place
->   local $1 i: usize [param read] value
->     uses $1: entry -> %2 lend last
+>   local $0 m: Members [param read captured]
+>   local $1 i: usize [param read]
 >   %0 = Retain %9 Entry local $0 #0 : ()
     m.peek(m.infos[i].position)
 >   %1 = Box #0 #0 : ()
@@ -110,9 +101,8 @@ fn by_reference(m: Members, i: usize) -> usize:
 
 fn changed_by_argument(items: List[Info]) -> usize:
 > app/main/changed_by_argument
->   local $0 items: List[Info] [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 m: Members [read assigned captured captured-assigned] place
+>   local $0 items: List[Info] [param read]
+>   local $1 m: Members [read assigned captured captured-assigned]
 >   %0 = Retain %14 Entry local $0 #0 : ()
     let mut m = Members { infos: items }
 >   %1 = Read move [$0] : List[Info]

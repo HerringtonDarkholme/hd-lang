@@ -13,8 +13,7 @@ struct Payload:
 fn replace(value: &mut Payload) -> void:
     *value = Payload { text: "replacement" }
 > app/main/replace
->   local $0 value: &mut Payload [param read] value
->     uses $0: entry -> %1 lend last
+>   local $0 value: &mut Payload [param read]
 >   %0 = NewStruct ["replacement"] : Payload
 >   %1 = Store [*$0] %0 : ()
 >   %2 = Release %1 Operation #3 : ()
@@ -23,29 +22,18 @@ fn replace(value: &mut Payload) -> void:
 fn run() -> string:
     let mut value = Payload { text: "original:${1}" }
 > app/main/run
->   local $0 value: Payload [read assigned captured captured-assigned] place
->   local $1 reference: &mut Payload [:= read assigned] value
->     uses $1: %55 -> %56 consume last
->   local $2 value: &mut Payload [read] value
->     uses $2: %58 -> %60 lend last
->   local $3 result: string [read] value
->     uses $3: %35 -> %40 lend last
->   local $4 offset: usize [read] value
->     uses $4: %36 -> %42 lend last
->   local $5 value: u64 [read] value
->     uses $5: %37 -> %39 lend last
->   local $6 width: usize [read] value
->     uses $6: %38 -> %44 lend last
->   local $7 result: string [read] value
->     uses $7: %16 -> %19 lend last
->   local $8 offset: usize [read] value
->     uses $8: %17 -> %22 lend last
->   local $9 text: string [read] value
->     uses $9: %18 -> %24 lend, %27 lend last
->   local $10 size: usize [read] value
->     uses $10: %9 -> %10 lend last
->   local $11 value: u64 [read] value
->     uses $11: %1 -> %2 lend last
+>   local $0 value: Payload [read assigned captured captured-assigned]
+>   local $1 reference: &mut Payload [:= read assigned]
+>   local $2 value: &mut Payload [read]
+>   local $3 result: string [read]
+>   local $4 offset: usize [read]
+>   local $5 value: u64 [read]
+>   local $6 width: usize [read]
+>   local $7 result: string [read]
+>   local $8 offset: usize [read]
+>   local $9 text: string [read]
+>   local $10 size: usize [read]
+>   local $11 value: u64 [read]
 >   %0 = Prim Conv [1:usize] : u64
 >   %1 = Store [$11] %0 : ()
 >   %2 = Read copy [$11] : u64
@@ -140,8 +128,7 @@ struct Payload:
 fn replace(value: &mut Payload) -> void:
     *value = Payload { text: "replacement" }
 > app/main/replace
->   local $0 value: &mut Payload [param read] value
->     uses $0: entry -> %1 lend last
+>   local $0 value: &mut Payload [param read]
 >   %0 = NewStruct ["replacement"] : Payload
 >   %1 = Store [*$0] %0 : ()
 >   %2 = Release %1 Operation #3 : ()
@@ -150,29 +137,18 @@ fn replace(value: &mut Payload) -> void:
 fn run() -> string:
     let mut value = Payload { text: "original:${1}" }
 > app/main/run
->   local $0 value: Payload [read assigned captured captured-assigned] place
->   local $1 reference: &mut Payload [:= read assigned] value
->     uses $1: %55 -> %56 consume last
->   local $2 value: &mut Payload [read] value
->     uses $2: %58 -> %60 lend last
->   local $3 result: string [read] value
->     uses $3: %35 -> %40 lend last
->   local $4 offset: usize [read] value
->     uses $4: %36 -> %42 lend last
->   local $5 value: u64 [read] value
->     uses $5: %37 -> %39 lend last
->   local $6 width: usize [read] value
->     uses $6: %38 -> %44 lend last
->   local $7 result: string [read] value
->     uses $7: %16 -> %19 lend last
->   local $8 offset: usize [read] value
->     uses $8: %17 -> %22 lend last
->   local $9 text: string [read] value
->     uses $9: %18 -> %24 lend, %27 lend last
->   local $10 size: usize [read] value
->     uses $10: %9 -> %10 lend last
->   local $11 value: u64 [read] value
->     uses $11: %1 -> %2 lend last
+>   local $0 value: Payload [read assigned captured captured-assigned]
+>   local $1 reference: &mut Payload [:= read assigned]
+>   local $2 value: &mut Payload [read]
+>   local $3 result: string [read]
+>   local $4 offset: usize [read]
+>   local $5 value: u64 [read]
+>   local $6 width: usize [read]
+>   local $7 result: string [read]
+>   local $8 offset: usize [read]
+>   local $9 text: string [read]
+>   local $10 size: usize [read]
+>   local $11 value: u64 [read]
 >   %0 = Prim Conv [1:usize] : u64
 >   %1 = Store [$11] %0 : ()
 >   %2 = Read copy [$11] : u64
@@ -267,8 +243,7 @@ struct Payload:
 fn replace(value: &mut Payload) -> void:
     *value = Payload { text: "replacement" }
 > app/main/replace
->   local $0 value: &mut Payload [param read] value
->     uses $0: entry -> %1 lend last
+>   local $0 value: &mut Payload [param read]
 >   %0 = NewStruct ["replacement"] : Payload
 >   %1 = Store [*$0] %0 : ()
 >   %2 = Release %1 Operation #3 : ()
@@ -278,25 +253,16 @@ fn replace(value: &mut Payload) -> void:
 fn run() -> string:
     let mut value = Payload { text: "original:${1}" }
 > app/main/run
->   local $0 value: Payload [read assigned captured captured-assigned] place
->   local $3 result: string [read] value
->     uses $3: %35 -> %40 lend last
->   local $4 offset: usize [read] value
->     uses $4: %36 -> %42 lend last
->   local $5 value: u64 [read] value
->     uses $5: %37 -> %39 lend last
->   local $6 width: usize [read] value
->     uses $6: %38 -> %44 lend last
->   local $7 result: string [read] value
->     uses $7: %16 -> %19 lend last
->   local $8 offset: usize [read] value
->     uses $8: %17 -> %22 lend last
->   local $9 text: string [read] value
->     uses $9: %18 -> %24 lend, %27 lend last
->   local $10 size: usize [read] value
->     uses $10: %9 -> %10 lend last
->   local $11 value: u64 [read] value
->     uses $11: %1 -> %2 lend last
+>   local $0 value: Payload [read assigned captured captured-assigned]
+>   local $3 result: string [read]
+>   local $4 offset: usize [read]
+>   local $5 value: u64 [read]
+>   local $6 width: usize [read]
+>   local $7 result: string [read]
+>   local $8 offset: usize [read]
+>   local $9 text: string [read]
+>   local $10 size: usize [read]
+>   local $11 value: u64 [read]
 >   %0 = Coerce 1:u64 [Identity -] : u64
 >   %1 = Store [$11] %0 : ()
 >   %2 = Read copy [$11] : u64
@@ -367,9 +333,8 @@ fn run() -> string:
 pub fn main() -> void $ Console:
     println(run())
 > app/main/main
->   local $0 value: Payload [read assigned captured captured-assigned] place
->   local $1 reference: &mut Payload [:= read assigned] value
->     uses $1: %15 -> %16 lend last
+>   local $0 value: Payload [read assigned captured captured-assigned]
+>   local $1 reference: &mut Payload [:= read assigned]
 >   %0 = Coerce 1:u64 [Identity -] : u64
 >   %1 = Call std/text/impl StringBuilder.unsigned_width[] (%0) : usize
 >   %2 = Coerce 9:usize [Identity -] : usize
@@ -415,8 +380,7 @@ struct Payload:
 fn replace(value: &mut Payload) -> void:
     *value = Payload { text: "replacement" }
 > app/main/replace
->   local $0 value: &mut Payload [param read] value
->     uses $0: entry -> %1 lend last
+>   local $0 value: &mut Payload [param read]
 >   %0 = NewStruct ["replacement"] : Payload
 >   %1 = Store [*$0] %0 : ()
 >   %2 = Release %1 Operation #3 : ()
@@ -426,25 +390,16 @@ fn replace(value: &mut Payload) -> void:
 fn run() -> string:
     let mut value = Payload { text: "original:${1}" }
 > app/main/run
->   local $0 value: Payload [read assigned captured captured-assigned] place
->   local $3 result: string [read] value
->     uses $3: %35 -> %40 lend last
->   local $4 offset: usize [read] value
->     uses $4: %36 -> %42 lend last
->   local $5 value: u64 [read] value
->     uses $5: %37 -> %39 lend last
->   local $6 width: usize [read] value
->     uses $6: %38 -> %44 lend last
->   local $7 result: string [read] value
->     uses $7: %16 -> %19 lend last
->   local $8 offset: usize [read] value
->     uses $8: %17 -> %22 lend last
->   local $9 text: string [read] value
->     uses $9: %18 -> %24 lend, %27 lend last
->   local $10 size: usize [read] value
->     uses $10: %9 -> %10 lend last
->   local $11 value: u64 [read] value
->     uses $11: %1 -> %2 lend last
+>   local $0 value: Payload [read assigned captured captured-assigned]
+>   local $3 result: string [read]
+>   local $4 offset: usize [read]
+>   local $5 value: u64 [read]
+>   local $6 width: usize [read]
+>   local $7 result: string [read]
+>   local $8 offset: usize [read]
+>   local $9 text: string [read]
+>   local $10 size: usize [read]
+>   local $11 value: u64 [read]
 >   %0 = Coerce 1:u64 [Identity -] : u64
 >   %1 = Store [$11] %0 : ()
 >   %2 = Read copy [$11] : u64
@@ -515,9 +470,8 @@ fn run() -> string:
 pub fn main() -> void $ Console:
     println(run())
 > app/main/main
->   local $0 value: Payload [read assigned captured captured-assigned] place
->   local $1 reference: &mut Payload [:= read assigned] value
->     uses $1: %15 -> %16 lend last
+>   local $0 value: Payload [read assigned captured captured-assigned]
+>   local $1 reference: &mut Payload [:= read assigned]
 >   %0 = Coerce 1:u64 [Identity -] : u64
 >   %1 = Call std/text/impl StringBuilder.unsigned_width[] (%0) : usize
 >   %2 = Coerce 9:usize [Identity -] : usize

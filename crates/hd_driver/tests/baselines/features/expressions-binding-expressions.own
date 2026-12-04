@@ -7,10 +7,8 @@
 fn guard(s: string) -> usize:
     if (n := s.len()) > 0: n else: 0
 > app/main/guard
->   local $0 s: string [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 n: usize [:= read assigned] value
->     uses $1: %5 -> %6 lend, %8 consume last
+>   local $0 s: string [param read]
+>   local $1 n: usize [:= read assigned]
 >   %0 = Read borrow [$0] : string
 >   %1 = Call std/core/bytes_len[] (%0) : usize
 >   %2 = Break L0 %1 : never
@@ -34,10 +32,8 @@ fn guard(s: string) -> usize:
 fn bind_counted(s: string) -> usize:
     if (t := s + "!").len() > 3: t.len() else: 0
 > app/main/bind_counted
->   local $0 s: string [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 t: string [:= read assigned] value
->     uses $1: %2 -> %3 lend, %9 lend last
+>   local $0 s: string [param read]
+>   local $1 t: string [:= read assigned]
 >   %0 = Read borrow [$0] : string
 >   %1 = Intrinsic StrConcat [%0 "!"] : string
 >   %2 = Store [$1] %1 : ()
@@ -67,8 +63,7 @@ fn bind_counted(s: string) -> usize:
 fn bind_param(xs: List[string]) -> usize:
     if (ys := xs).len() > 0: ys.len() else: 0
 > app/main/bind_param
->   local $0 xs: List[string] [param read] value
->     uses $0: entry -> %0 lend, %3 lend last
+>   local $0 xs: List[string] [param read]
 >   %0 = Read borrow [$0] : List[string]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = Prim Gt [%1 0:usize] : bool

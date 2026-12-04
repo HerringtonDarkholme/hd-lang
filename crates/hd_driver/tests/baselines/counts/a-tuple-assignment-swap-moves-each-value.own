@@ -12,12 +12,9 @@ struct Pair:
 
 fn swap_locals(a: string, b: string) -> string:
 > app/main/swap_locals
->   local $0 a: string [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 b: string [param read] value
->     uses $1: entry -> %5 consume last
->   local $2 x: string [read assigned mutated] value ×2
->     uses $2: %4 -> %7 lend last; %9 -> %10 lend last
+>   local $0 a: string [param read]
+>   local $1 b: string [param read]
+>   local $2 x: string [read assigned mutated]
 >   %0 = Retain %17 Entry local $0 #0 : ()
 >   %1 = Retain %17 Entry local $1 #0 : ()
     let mut x = a
@@ -45,12 +42,9 @@ fn swap_locals(a: string, b: string) -> string:
 fn swap_elements(names: &mut List[string], i: usize, j: usize) -> void:
     (names[i], names[j]) = (names[j], names[i])
 > app/main/swap_elements
->   local $0 names: &mut List[string] [param read] value
->     uses $0: entry -> %1 lend, %5 lend, %7 lend, %10 lend last
->   local $1 i: usize [param read] value
->     uses $1: entry -> %3 lend, %6 lend last
->   local $2 j: usize [param read] value
->     uses $2: entry -> %0 lend, %8 lend last
+>   local $0 names: &mut List[string] [param read]
+>   local $1 i: usize [param read]
+>   local $2 j: usize [param read]
 >   %0 = Read copy [$2] : usize
 >   %1 = Read copy [*$0 [%0]] : string
 >   %2 = Retain %1 Value #0 : ()
@@ -68,8 +62,7 @@ fn swap_elements(names: &mut List[string], i: usize, j: usize) -> void:
 fn swap_fields(pair: &mut Pair) -> void:
     (pair.left, pair.right) = (pair.right, pair.left)
 > app/main/swap_fields
->   local $0 pair: &mut Pair [param read] value
->     uses $0: entry -> %0 lend, %1 lend, %2 lend, %3 lend last
+>   local $0 pair: &mut Pair [param read]
 >   %0 = Read move [*$0 .right] : string
 >   %1 = Read move [*$0 .left] : string
 >   %2 = Store [*$0 .left] %0 : ()
@@ -88,12 +81,9 @@ struct Pair:
 
 fn swap_locals(a: string, b: string) -> string:
 > app/main/swap_locals
->   local $0 a: string [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 b: string [param read] value
->     uses $1: entry -> %5 consume last
->   local $2 x: string [read assigned mutated] value ×2
->     uses $2: %4 -> %7 lend last; %9 -> %10 lend last
+>   local $0 a: string [param read]
+>   local $1 b: string [param read]
+>   local $2 x: string [read assigned mutated]
 >   %0 = Retain %17 Entry local $0 #0 : ()
 >   %1 = Retain %17 Entry local $1 #0 : ()
     let mut x = a
@@ -122,12 +112,9 @@ fn swap_locals(a: string, b: string) -> string:
 fn swap_elements(names: &mut List[string], i: usize, j: usize) -> void:
     (names[i], names[j]) = (names[j], names[i])
 > app/main/swap_elements
->   local $0 names: &mut List[string] [param read] value
->     uses $0: entry -> %1 lend, %5 lend, %7 lend, %10 lend last
->   local $1 i: usize [param read] value
->     uses $1: entry -> %3 lend, %6 lend last
->   local $2 j: usize [param read] value
->     uses $2: entry -> %0 lend, %8 lend last
+>   local $0 names: &mut List[string] [param read]
+>   local $1 i: usize [param read]
+>   local $2 j: usize [param read]
 >   %0 = Read copy [$2] : usize
 >   %1 = Read copy [*$0 [%0]] : string
 >   %2 = Retain %1 Value #0 : ()
@@ -146,8 +133,7 @@ fn swap_elements(names: &mut List[string], i: usize, j: usize) -> void:
 fn swap_fields(pair: &mut Pair) -> void:
     (pair.left, pair.right) = (pair.right, pair.left)
 > app/main/swap_fields
->   local $0 pair: &mut Pair [param read] value
->     uses $0: entry -> %0 lend, %1 lend, %2 lend, %3 lend last
+>   local $0 pair: &mut Pair [param read]
 >   %0 = Read move [*$0 .right] : string
 >   %1 = Read move [*$0 .left] : string
 >   %2 = Store [*$0 .left] %0 : ()

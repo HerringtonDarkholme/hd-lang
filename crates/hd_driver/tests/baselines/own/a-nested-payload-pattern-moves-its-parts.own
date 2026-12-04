@@ -12,20 +12,14 @@ impl !Copy for Parcel
 fn drain(parcels: UniqMap[string, Parcel]) -> usize:
     let n: usize = 0
 > app/main/drain
->   local $0 parcels: UniqMap[string, Parcel] [param read] value
->     uses $0: entry -> %3 consume last
->   local $1 n: usize [read assigned mutated] place
->   local $2 $ref: UniqMapIntoIter[string, Parcel] [read assigned captured captured-assigned] place
->   local $3 $iter: &mut UniqMapIntoIter[string, Parcel] [assigned] value
->     uses $3: %13 -> %14 lend
->   local $4 key: string [read assigned] value
->     uses $4: %38 -> %17 lend last
->   local $5 parcel: Parcel [read assigned] value
->     uses $5: %40 -> %22 consume last
->   local $6 self: string [read] value
->     uses $6: %23 -> %24 lend last
->   local $9 $temporary_owner: bool [read assigned] value
->     uses $9: %1 -> %55 lend last
+>   local $0 parcels: UniqMap[string, Parcel] [param read]
+>   local $1 n: usize [read assigned mutated]
+>   local $2 $ref: UniqMapIntoIter[string, Parcel] [read assigned captured captured-assigned]
+>   local $3 $iter: &mut UniqMapIntoIter[string, Parcel] [assigned]
+>   local $4 key: string [read assigned]
+>   local $5 parcel: Parcel [read assigned]
+>   local $6 self: string [read]
+>   local $9 $temporary_owner: bool [read assigned]
 >   %0 = Intrinsic ParamOwned [0:i32] : bool
 >   %1 = Store [$9] %0 : ()
 >   %2 = Store [$1] 0:usize : ()

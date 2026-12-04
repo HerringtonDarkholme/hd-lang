@@ -8,81 +8,46 @@ use std.hash.hash_of
 fn digest(value: usize) -> u64:
     hash_of(value)
 > app/main/digest
->   local $0 value: usize [param read] value
->     uses $0: entry -> %0 consume last
->   local $1 value: usize [read captured] value
->     uses $1: %1 -> %11 consume last
->   local $2 hasher: DefaultHasher [read assigned captured captured-assigned] place
->   local $3 self: DefaultHasher [read] value
->     uses $3: %167 -> %168 consume last
->   local $4 self: FoldHasher [read] value
->     uses $4: %169 -> %170 lend, %172 consume last, %174 lend, %175 lend, %177 lend last
->   local $5 x: u64 [read] value
->     uses $5: %182 -> %185 lend, %193 lend last
->   local $6 y: u64 [read] value
->     uses $6: %183 -> %189 lend, %196 lend last
->   local $7 mask: u64 [:= read assigned] value
->     uses $7: %184 -> %186 lend, %190 lend last
->   local $8 lx: u64 [:= read assigned] value
->     uses $8: %188 -> %199 lend, %203 lend last
->   local $9 ly: u64 [:= read assigned] value
->     uses $9: %192 -> %200 lend, %208 lend last
->   local $10 hx: u64 [:= read assigned] value
->     uses $10: %195 -> %207 lend, %211 lend last
->   local $11 hy: u64 [:= read assigned] value
->     uses $11: %198 -> %204 lend, %212 lend last
->   local $12 ll: u64 [:= read assigned] value
->     uses $12: %202 -> %220 lend last
->   local $13 lh: u64 [:= read assigned] value
->     uses $13: %206 -> %216 lend last
->   local $14 hl: u64 [:= read assigned] value
->     uses $14: %210 -> %215 lend last
->   local $15 hh: u64 [:= read assigned] value
->     uses $15: %214 -> %219 lend last
->   local $16 cross: u64 [:= read assigned] value
->     uses $16: %218 -> %222 lend, %224 lend last
->   local $20 value: usize [read] value
->     uses $20: %12 -> %13 consume last
->   local $22 value: usize [read] value
->     uses $22: %14 -> %15 lend last
->   local $24 value: u64 [read] value
->     uses $24: %17 -> %40 lend, %48 lend last, %58 lend last, %68 lend, %138 lend last
->   local $25 width: usize [read] value
->     uses $25: %18 -> %30 lend last
->   local $26 h: FoldHasher [read assigned] value
->     uses $26: %20 -> %21 consume, %23 consume, %25 consume, %27 consume last
->   local $27 low: u64 [read assigned mutated] place
->   local $28 high: u64 [read assigned mutated] place
->   local $29 accumulator: u64 [read assigned mutated] place
->   local $30 bits: usize [:= read assigned] value
->     uses $30: %28 -> %29 lend, %37 lend, %41 lend, %49 lend last, %59 lend last, %69 lend, %139 lend last
->   local $31 total: usize [:= read assigned] value
->     uses $31: %32 -> %33 consume, %35 lend, %45 lend last, %132 lend last
->   local $32 next: usize [read assigned mutated] place
->   local $33 x: u64 [read] value
->     uses $33: %82 -> %85 lend, %93 lend last
->   local $34 y: u64 [read] value
->     uses $34: %83 -> %89 lend, %96 lend last
->   local $35 mask: u64 [:= read assigned] value
->     uses $35: %84 -> %86 lend, %90 lend last
->   local $36 lx: u64 [:= read assigned] value
->     uses $36: %88 -> %99 lend, %103 lend last
->   local $37 ly: u64 [:= read assigned] value
->     uses $37: %92 -> %100 lend, %108 lend last
->   local $38 hx: u64 [:= read assigned] value
->     uses $38: %95 -> %107 lend, %111 lend last
->   local $39 hy: u64 [:= read assigned] value
->     uses $39: %98 -> %104 lend, %112 lend last
->   local $40 ll: u64 [:= read assigned] value
->     uses $40: %102 -> %120 lend last
->   local $41 lh: u64 [:= read assigned] value
->     uses $41: %106 -> %116 lend last
->   local $42 hl: u64 [:= read assigned] value
->     uses $42: %110 -> %115 lend last
->   local $43 hh: u64 [:= read assigned] value
->     uses $43: %114 -> %119 lend last
->   local $44 cross: u64 [:= read assigned] value
->     uses $44: %118 -> %122 lend, %124 lend last
+>   local $0 value: usize [param read]
+>   local $1 value: usize [read captured]
+>   local $2 hasher: DefaultHasher [read assigned captured captured-assigned]
+>   local $3 self: DefaultHasher [read]
+>   local $4 self: FoldHasher [read]
+>   local $5 x: u64 [read]
+>   local $6 y: u64 [read]
+>   local $7 mask: u64 [:= read assigned]
+>   local $8 lx: u64 [:= read assigned]
+>   local $9 ly: u64 [:= read assigned]
+>   local $10 hx: u64 [:= read assigned]
+>   local $11 hy: u64 [:= read assigned]
+>   local $12 ll: u64 [:= read assigned]
+>   local $13 lh: u64 [:= read assigned]
+>   local $14 hl: u64 [:= read assigned]
+>   local $15 hh: u64 [:= read assigned]
+>   local $16 cross: u64 [:= read assigned]
+>   local $20 value: usize [read]
+>   local $22 value: usize [read]
+>   local $24 value: u64 [read]
+>   local $25 width: usize [read]
+>   local $26 h: FoldHasher [read assigned]
+>   local $27 low: u64 [read assigned mutated]
+>   local $28 high: u64 [read assigned mutated]
+>   local $29 accumulator: u64 [read assigned mutated]
+>   local $30 bits: usize [:= read assigned]
+>   local $31 total: usize [:= read assigned]
+>   local $32 next: usize [read assigned mutated]
+>   local $33 x: u64 [read]
+>   local $34 y: u64 [read]
+>   local $35 mask: u64 [:= read assigned]
+>   local $36 lx: u64 [:= read assigned]
+>   local $37 ly: u64 [:= read assigned]
+>   local $38 hx: u64 [:= read assigned]
+>   local $39 hy: u64 [:= read assigned]
+>   local $40 ll: u64 [:= read assigned]
+>   local $41 lh: u64 [:= read assigned]
+>   local $42 hl: u64 [:= read assigned]
+>   local $43 hh: u64 [:= read assigned]
+>   local $44 cross: u64 [:= read assigned]
 >   %0 = Read copy [$0] : usize
 >   %1 = Store [$1] %0 : ()
 >   %2 = NewStruct [589684135938649225:u64 0:u64 0:u64 0:usize] : FoldHasher

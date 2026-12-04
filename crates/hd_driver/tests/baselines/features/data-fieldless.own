@@ -19,8 +19,7 @@ fn make() -> Unit:
 
 fn wrap(name: string) -> Tagged:
 > app/main/wrap
->   local $0 name: string [param read] value
->     uses $0: entry -> %5 consume last
+>   local $0 name: string [param read]
 >   %0 = Retain %9 Entry local $0 #0 : ()
     Tagged { unit: make(), name: name }
 >   %1 = NewStruct [] : Unit

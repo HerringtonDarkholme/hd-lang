@@ -5,17 +5,12 @@
 fn evens(n: usize) -> List[usize]:
     [for i in 0..n if i % 2 == 0 => i]
 > app/main/evens
->   local $0 n: usize [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 $acc: List[usize] [assigned] value
->     uses $1: %1 -> %23 lend, %33 consume last
->   local $2 $cur: usize [assigned] place
->   local $3 $end: usize [assigned] value
->     uses $3: %7 -> %11 lend
->   local $4 $incl: bool [assigned] value
->     uses $4: none
->   local $5 i: usize [read assigned] value
->     uses $5: %14 -> %18 lend, %21 consume last
+>   local $0 n: usize [param read]
+>   local $1 $acc: List[usize] [assigned]
+>   local $2 $cur: usize [assigned]
+>   local $3 $end: usize [assigned]
+>   local $4 $incl: bool [assigned]
+>   local $5 i: usize [read assigned]
 >   %0 = NewList - [] : List[usize]
 >   %1 = Store [$1] %0 : ()
 >   %2 = Read copy [$0] : usize
@@ -56,15 +51,11 @@ fn evens(n: usize) -> List[usize]:
 fn counted(n: usize) -> List[usize]:
     [for i in (0..n).iter() => i]
 > app/main/counted
->   local $0 n: usize [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 $acc: List[usize] [assigned] value
->     uses $1: %1 -> %13 lend, %31 consume last
->   local $2 $ref: RangeIter[usize] [read assigned captured captured-assigned] place
->   local $3 $iter: &mut RangeIter[usize] [assigned] value
->     uses $3: %8 -> %9 lend
->   local $4 i: usize [read assigned] value
->     uses $4: %19 -> %11 consume last
+>   local $0 n: usize [param read]
+>   local $1 $acc: List[usize] [assigned]
+>   local $2 $ref: RangeIter[usize] [read assigned captured captured-assigned]
+>   local $3 $iter: &mut RangeIter[usize] [assigned]
+>   local $4 i: usize [read assigned]
 >   %0 = NewList - [] : List[usize]
 >   %1 = Store [$1] %0 : ()
 >   %2 = Read copy [$0] : usize
