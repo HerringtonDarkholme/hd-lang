@@ -97,9 +97,50 @@ pub fn main() -> ExitCode {
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
         Err(_) => command_main(),
     };
+    join_publishing();
     work::finish(work);
     work::finish_trace(trace);
     status
+}
+
+/// The threads publishing a build's cache entries while its program
+/// runs ([`publish_behind`]).
+static PUBLISHING: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Publishes `store`'s waiting entries on a thread of their own, so the
+/// program runs while they reach the disk (#2629), as cargo's job queue
+/// writes a unit's fingerprint beside the next job instead of before it.
+/// Diagnostics printed before the build returned, so no entry reaches
+/// the store before them; a killed run loses only entries not yet
+/// published. Where no thread starts, the store publishes here.
+fn publish_behind(store: hd_cache::DeferredStore<work::Store>) {
+    if let Ok(thread) = std::thread::Builder::new()
+        .name("publish".to_owned())
+        // cost: one thread per build that runs a program; it writes the
+        // entries this build made, no more.
+        .spawn(move || drop(store))
+    {
+        PUBLISHING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(thread);
+    }
+}
+
+/// Waits for every [`publish_behind`] thread: before the process exits,
+/// and before another build reads the store.
+fn join_publishing() {
+    let threads = std::mem::take(
+        &mut *PUBLISHING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
+    for thread in threads {
+        if let Err(panic) = thread.join() {
+            std::panic::resume_unwind(panic);
+        }
+    }
 }
 
 fn command_main() -> ExitCode {
@@ -924,8 +965,11 @@ fn compile_traced<'a>(
     settings: (BuildProfile, Pipeline),
     rep: &mut Reporter,
 ) -> Result<Compiled<'a>, ExitCode> {
+    join_publishing();
     let store = hd_cache::DeferredStore::new(disk_store());
-    compile_traced_in(program, settings, rep, &store)
+    let compiled = compile_traced_in(program, settings, rep, &store);
+    publish_behind(store);
+    compiled
 }
 
 /// [`compile_traced`], its module stored in and replayed from `store`.
