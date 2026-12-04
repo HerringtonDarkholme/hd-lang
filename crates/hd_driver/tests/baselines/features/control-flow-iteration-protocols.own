@@ -14,10 +14,8 @@ impl Iterator[string] for Words:
     fn next(&mut self) -> string?:
         if self.at >= self.items.len():
 > app/main/impl Iterator[string] for Words.next
->   local $0 self: &mut Words [param read] value
->     uses $0: entry -> %0 lend, %3 lend, %12 lend, %13 lend, %15 lend last
->   local $1 $load: usize [read assigned] value
->     uses $1: %1 -> %2 lend, %10 lend last
+>   local $0 self: &mut Words [param read]
+>   local $1 $load: usize [read assigned]
 >   %0 = Read copy [*$0 .at] : usize
 >   %1 = Store [$1] %0 : ()
 >   %2 = Read copy [$1] : usize
@@ -44,14 +42,11 @@ impl Iterator[string] for Words:
 
 fn user_cursor(words: Words) -> usize:
 > app/main/user_cursor
->   local $0 words: Words [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 n: usize [read assigned mutated] place
->   local $2 $ref: Words [read assigned captured captured-assigned] place
->   local $3 $iter: &mut Words [assigned] value
->     uses $3: %7 -> %8 lend
->   local $4 w: string [read assigned] value
->     uses $4: %22 -> %11 lend last
+>   local $0 words: Words [param read]
+>   local $1 n: usize [read assigned mutated]
+>   local $2 $ref: Words [read assigned captured captured-assigned]
+>   local $3 $iter: &mut Words [assigned]
+>   local $4 w: string [read assigned]
 >   %0 = Retain %37 Entry local $0 #0 : ()
     let n: usize = 0
 >   %1 = Store [$1] 0:usize : ()
@@ -95,19 +90,14 @@ fn user_cursor(words: Words) -> usize:
 
 fn twice(xs: List[string]) -> usize:
 > app/main/twice
->   local $0 xs: List[string] [param read] value
->     uses $0: entry -> %2 lend, %4 consume, %41 lend, %43 consume last
->   local $1 n: usize [read assigned mutated] place
->   local $2 $ref: ListIter[string] [read assigned captured captured-assigned] place
->   local $3 $iter: &mut ListIter[string] [assigned] value
->     uses $3: %13 -> %14 lend
->   local $4 x: string [read assigned] value
->     uses $4: %28 -> %17 lend last
->   local $5 $ref: ListIter[string] [read assigned captured captured-assigned] place
->   local $6 $iter: &mut ListIter[string] [assigned] value
->     uses $6: %52 -> %53 lend
->   local $7 x: string [read assigned] value
->     uses $7: %67 -> %56 lend last
+>   local $0 xs: List[string] [param read]
+>   local $1 n: usize [read assigned mutated]
+>   local $2 $ref: ListIter[string] [read assigned captured captured-assigned]
+>   local $3 $iter: &mut ListIter[string] [assigned]
+>   local $4 x: string [read assigned]
+>   local $5 $ref: ListIter[string] [read assigned captured captured-assigned]
+>   local $6 $iter: &mut ListIter[string] [assigned]
+>   local $7 x: string [read assigned]
 >   %0 = Retain %82 Entry local $0 #0 : ()
     let n: usize = 0
 >   %1 = Store [$1] 0:usize : ()

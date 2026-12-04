@@ -13,17 +13,12 @@ use std.meta.inline
 fn filled(n: usize, value: usize) -> List[usize]:
     [for _ in 0..n => value]
 > app/main/filled
->   local $0 n: usize [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 value: usize [param read] value
->     uses $1: entry -> %30 consume
->   local $2 $acc: List[usize] [assigned] value
->     uses $2: %1 -> %21 lend, %32 lend, %40 consume last
->   local $3 $cur: usize [assigned] place
->   local $4 $end: usize [assigned] value
->     uses $4: %7 -> %12 lend, %24 lend
->   local $5 $incl: bool [assigned] value
->     uses $5: none
+>   local $0 n: usize [param read]
+>   local $1 value: usize [param read]
+>   local $2 $acc: List[usize] [assigned]
+>   local $3 $cur: usize [assigned]
+>   local $4 $end: usize [assigned]
+>   local $5 $incl: bool [assigned]
 >   %0 = NewList - [] : List[usize]
 >   %1 = Store [$2] %0 : ()
 >   %2 = Read copy [$0] : usize
@@ -71,26 +66,17 @@ fn filled(n: usize, value: usize) -> List[usize]:
 fn rotate(n: usize) -> usize:
     let mut items = filled(n, 0)
 > app/main/rotate
->   local $0 n: usize [param read] value
->     uses $0: entry -> %0 lend, %3 lend, %56 lend
->   local $1 items: List[usize] [read assigned] value
->     uses $1: %2 -> %7 lend, %72 lend last
->   local $2 count: List[usize] [read assigned] value
->     uses $2: %5 -> %10 lend, %74 lend last
->   local $3 r: usize [read assigned mutated] place
->   local $4 first: usize [:= read assigned] value
->     uses $4: %16 -> %45 consume last
->   local $5 $cur: usize [assigned] place
->   local $6 $end: usize [assigned] value
->     uses $6: %22 -> %26 lend
->   local $7 $incl: bool [assigned] value
->     uses $7: none
->   local $8 i: usize [read assigned] value
->     uses $8: %29 -> %33 lend, %34 lend last
->   local $9 $len: usize [read assigned] value
->     uses $9: none
->   local $10 $len: usize [read assigned] value
->     uses $10: none
+>   local $0 n: usize [param read]
+>   local $1 items: List[usize] [read assigned]
+>   local $2 count: List[usize] [read assigned]
+>   local $3 r: usize [read assigned mutated]
+>   local $4 first: usize [:= read assigned]
+>   local $5 $cur: usize [assigned]
+>   local $6 $end: usize [assigned]
+>   local $7 $incl: bool [assigned]
+>   local $8 i: usize [read assigned]
+>   local $9 $len: usize [read assigned]
+>   local $10 $len: usize [read assigned]
 >   %0 = Read copy [$0] : usize
 >   %1 = Call app/main/filled[] (%0, 0:usize) : List[usize]
 >   %2 = Store [$1] %1 : ()

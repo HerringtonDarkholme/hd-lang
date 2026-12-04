@@ -7,16 +7,12 @@
 fn total(values: &List[string]) -> usize:
     let size = 0usize
 > app/main/total
->   local $0 values: &List[string] [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 size: usize [read assigned mutated] place
->   local $2 $len: usize [assigned] value
->     uses $2: %4 -> %7 lend
->   local $3 $pos: usize [assigned] place
->   local $4 item: &string [read assigned] value
->     uses $4: %24 -> %15 consume last
->   local $5 copied: &string [:= read assigned] value
->     uses $5: %16 -> %18 lend last
+>   local $0 values: &List[string] [param read]
+>   local $1 size: usize [read assigned mutated]
+>   local $2 $len: usize [assigned]
+>   local $3 $pos: usize [assigned]
+>   local $4 item: &string [read assigned]
+>   local $5 copied: &string [:= read assigned]
 >   %0 = Store [$1] 0:usize : ()
 >   %39 = Block %38 : usize
     for item in &*values:
@@ -64,7 +60,7 @@ fn total(values: &List[string]) -> usize:
 pub fn main() -> void $ Console:
     values := ["one", "second"]
 > app/main/main
->   local $0 values: List[string] [:= read assigned captured] place
+>   local $0 values: List[string] [:= read assigned captured]
 >   %0 = Coerce "one" [Identity -] : string
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = NewList - [%0 "second"] : List[string]
@@ -86,16 +82,12 @@ pub fn main() -> void $ Console:
 fn total(values: &List[string]) -> usize:
     let size = 0usize
 > app/main/total
->   local $0 values: &List[string] [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 size: usize [read assigned mutated] place
->   local $2 $len: usize [assigned] value
->     uses $2: %4 -> %7 lend
->   local $3 $pos: usize [assigned] place
->   local $4 item: &string [read assigned] value
->     uses $4: %24 -> %15 consume last
->   local $5 copied: &string [:= read assigned] value
->     uses $5: %16 -> %18 lend last
+>   local $0 values: &List[string] [param read]
+>   local $1 size: usize [read assigned mutated]
+>   local $2 $len: usize [assigned]
+>   local $3 $pos: usize [assigned]
+>   local $4 item: &string [read assigned]
+>   local $5 copied: &string [:= read assigned]
 >   %0 = Store [$1] 0:usize : ()
 >   %39 = Block %38 : usize
     for item in &*values:
@@ -143,7 +135,7 @@ fn total(values: &List[string]) -> usize:
 pub fn main() -> void $ Console:
     values := ["one", "second"]
 > app/main/main
->   local $0 values: List[string] [:= read assigned captured] place
+>   local $0 values: List[string] [:= read assigned captured]
 >   %0 = Coerce "one" [Identity -] : string
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = NewList - [%0 "second"] : List[string]
@@ -165,16 +157,12 @@ pub fn main() -> void $ Console:
 fn total(values: &List[string]) -> usize:
     let size = 0usize
 > app/main/total
->   local $0 values: &List[string] [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 size: usize [read assigned mutated] place
->   local $2 $len: usize [assigned] value
->     uses $2: %3 -> %6 lend
->   local $3 $pos: usize [assigned] place
->   local $4 item: &string [read assigned] value
->     uses $4: %23 -> %14 consume last
->   local $5 copied: &string [:= read assigned] value
->     uses $5: %15 -> %17 lend last
+>   local $0 values: &List[string] [param read]
+>   local $1 size: usize [read assigned mutated]
+>   local $2 $len: usize [assigned]
+>   local $3 $pos: usize [assigned]
+>   local $4 item: &string [read assigned]
+>   local $5 copied: &string [:= read assigned]
 >   %0 = Store [$1] 0:usize : ()
 >   %37 = Block %36 : usize
     for item in &*values:
@@ -221,7 +209,7 @@ fn total(values: &List[string]) -> usize:
 pub fn main() -> void $ Console:
     values := ["one", "second"]
 > app/main/main
->   local $0 values: List[string] [:= read assigned captured] place
+>   local $0 values: List[string] [:= read assigned captured]
 >   %0 = Coerce "one" [Identity -] : string
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = NewList - [%0 "second"] : List[string]
@@ -243,16 +231,12 @@ pub fn main() -> void $ Console:
 fn total(values: &List[string]) -> usize:
     let size = 0usize
 > app/main/total
->   local $0 values: &List[string] [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 size: usize [read assigned mutated] place
->   local $2 $len: usize [assigned] value
->     uses $2: %3 -> %6 lend
->   local $3 $pos: usize [assigned] place
->   local $4 item: &string [read assigned] value
->     uses $4: %23 -> %14 consume last
->   local $5 copied: &string [:= read assigned] value
->     uses $5: %15 -> %17 lend last
+>   local $0 values: &List[string] [param read]
+>   local $1 size: usize [read assigned mutated]
+>   local $2 $len: usize [assigned]
+>   local $3 $pos: usize [assigned]
+>   local $4 item: &string [read assigned]
+>   local $5 copied: &string [:= read assigned]
 >   %0 = Store [$1] 0:usize : ()
 >   %37 = Block %36 : usize
     for item in &*values:
@@ -299,7 +283,7 @@ fn total(values: &List[string]) -> usize:
 pub fn main() -> void $ Console:
     values := ["one", "second"]
 > app/main/main
->   local $0 values: List[string] [:= read assigned captured] place
+>   local $0 values: List[string] [:= read assigned captured]
 >   %0 = Coerce "one" [Identity -] : string
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = NewList - [%0 "second"] : List[string]

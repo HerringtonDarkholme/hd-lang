@@ -16,8 +16,7 @@ type View[T](T)
 
 @cold
 > app/main/capture
->   local $0 value: *mut Point [param read captured] value
->     uses $0: entry -> %2 lend, %4 lend, %5 lend, %9 consume last
+>   local $0 value: *mut Point [param read captured]
 >   %1 = Retain %12 Entry local $0 #0 : ()
 fn capture(value: *mut Point) -> fn() -> i32:
     fn() -> i32:
@@ -41,8 +40,7 @@ fn capture(value: *mut Point) -> fn() -> i32:
 
 @cold
 > app/main/handle
->   local $0 value: Handle [param read captured] value
->     uses $0: entry -> %2 consume, %6 consume last
+>   local $0 value: Handle [param read captured]
 >   %1 = Retain %9 Entry local $0 #0 : ()
 fn handle(value: Handle) -> fn() -> Handle:
     fn() -> Handle: value
@@ -61,8 +59,7 @@ fn handle(value: Handle) -> fn() -> Handle:
 
 @cold
 > app/main/later
->   local $0 value: T [param read captured] value
->     uses $0: entry -> %2 consume, %6 consume last
+>   local $0 value: T [param read captured]
 >   %1 = Retain %9 Entry local $0 #0 : ()
 fn later[T < 'static](value: T) -> fn() -> T:
     fn() -> T: value
@@ -83,17 +80,15 @@ fn later[T < 'static](value: T) -> fn() -> T:
 fn loan(value: View[&Point]) -> View[&Point]:
     value
 > app/main/loan
->   local $0 value: View[&Point] [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 value: View[&Point] [param read]
 >   %0 = Read borrow [$0] : View[&Point]
 >   %1 = Block %0 : View[&Point]
 >   summary kept [] returns $0
 
 fn fresh(name: string) -> fn() -> i32:
 > app/main/fresh
->   local $0 name: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 $ref: Point [read assigned captured captured-assigned] place
+>   local $0 name: string [param read]
+>   local $1 $ref: Point [read assigned captured captured-assigned]
 >   %0 = Retain %9 Entry local $0 #0 : ()
     capture(box(Point { name: name, x: 0 }))
 >   %1 = Read move [$0] : string
@@ -112,10 +107,8 @@ fn fresh(name: string) -> fn() -> i32:
 fn live(value: *mut Point) -> i32:
     step := capture(value)
 > app/main/live
->   local $0 value: *mut Point [param read] value
->     uses $0: entry -> %0 consume, %8 lend last
->   local $1 step: fn() -> i32 [:= read assigned] value
->     uses $1: %3 -> %4 lend last
+>   local $0 value: *mut Point [param read]
+>   local $1 step: fn() -> i32 [:= read assigned]
 >   %0 = Read copy [$0] : *mut Point
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Call app/main/capture[] (%0) : fn() -> i32
@@ -138,8 +131,7 @@ fn live(value: *mut Point) -> i32:
 fn borrowed(value: &Point) -> i32:
     value.x
 > app/main/borrowed
->   local $0 value: &Point [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 value: &Point [param read]
 >   %0 = Read copy [*$0 .x] : i32
 >   %1 = Block %0 : i32
 >   summary kept []
@@ -147,8 +139,7 @@ fn borrowed(value: &Point) -> i32:
 fn local_view(value: &Point) -> View[&Point]:
     loan(View(value))
 > app/main/local_view
->   local $0 value: &Point [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 value: &Point [param read]
 >   %0 = Read copy [$0] : &Point
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = NewStruct [%0] : View[&Point]
@@ -160,8 +151,7 @@ fn local_view(value: &Point) -> View[&Point]:
 
 fn generic(value: *mut Point) -> fn() -> *mut Point:
 > app/main/generic
->   local $0 value: *mut Point [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 value: *mut Point [param read]
 >   %0 = Retain %5 Entry local $0 #0 : ()
     later(value)
 >   %1 = Read move [$0] : *mut Point

@@ -9,17 +9,12 @@ use std.ops.Fn
 fn through[F < Fn() -> void](text: &string, f: F) -> &string:
     f()
 > app/main/through
->   local $0 text: &string [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 f: F [param read] value
->     uses $1: entry -> %0 lend, %18 lend
->   local $2 picked: &string [read assigned] value
->     uses $2: %3 -> %26 consume last
->   local $3 $cur: usize [assigned] place
->   local $4 $end: usize [assigned] value
->     uses $4: %8 -> %12 lend
->   local $5 $incl: bool [assigned] value
->     uses $5: none
+>   local $0 text: &string [param read]
+>   local $1 f: F [param read]
+>   local $2 picked: &string [read assigned]
+>   local $3 $cur: usize [assigned]
+>   local $4 $end: usize [assigned]
+>   local $5 $incl: bool [assigned]
 >   %0 = Read borrow [$1] : F
 >   %1 = CallValue %0 [] : ()
 >   %28 = Intrinsic ParamOwned [1:i32] : bool
@@ -63,8 +58,7 @@ fn through[F < Fn() -> void](text: &string, f: F) -> &string:
 fn kept(text: &string) -> &string:
     through(text, fn() -> void: ())
 > app/main/kept
->   local $0 text: &string [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 text: &string [param read]
 >   %0 = Read borrow [$0] : &string
 >   %1 = Block - : ()
 >   %2 = Closure #1 : closure fn() -> ()

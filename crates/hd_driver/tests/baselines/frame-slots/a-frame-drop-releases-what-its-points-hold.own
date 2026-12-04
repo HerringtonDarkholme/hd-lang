@@ -13,28 +13,17 @@ use std.time.{Clock, ms, sleep}
 fn text(n: i32) -> string:
     "t${n}"
 > app/main/text
->   local $0 n: i32 [param read captured] value
->     uses $0: entry -> %0 lend last
->   local $1 result: string [read] value
->     uses $1: %48 -> %53 lend last
->   local $2 offset: usize [read] value
->     uses $2: %49 -> %55 lend last
->   local $3 value: i64 [read] value
->     uses $3: %50 -> %52 lend last
->   local $4 width: usize [read] value
->     uses $4: %51 -> %57 lend last
->   local $5 result: string [read] value
->     uses $5: %29 -> %32 lend last
->   local $6 offset: usize [read] value
->     uses $6: %30 -> %35 lend last
->   local $7 text: string [read] value
->     uses $7: %31 -> %37 lend, %40 lend last
->   local $8 size: usize [read] value
->     uses $8: %22 -> %23 lend last
->   local $9 value: i64 [read] value
->     uses $9: %2 -> %3 consume last
->   local $10 value: i64 [read] value
->     uses $10: %4 -> %5 lend, %8 lend last
+>   local $0 n: i32 [param read captured]
+>   local $1 result: string [read]
+>   local $2 offset: usize [read]
+>   local $3 value: i64 [read]
+>   local $4 width: usize [read]
+>   local $5 result: string [read]
+>   local $6 offset: usize [read]
+>   local $7 text: string [read]
+>   local $8 size: usize [read]
+>   local $9 value: i64 [read]
+>   local $10 value: i64 [read]
 >   %0 = Read copy [$0] : i32
 >   %1 = Prim Conv [%0] : i64
 >   %2 = Store [$9] %1 : ()
@@ -106,10 +95,8 @@ fn text(n: i32) -> string:
 fn total(a: string, b: string) -> usize:
     a.len() + b.len()
 > app/main/total
->   local $0 a: string [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 b: string [param read] value
->     uses $1: entry -> %5 lend last
+>   local $0 a: string [param read]
+>   local $1 b: string [param read]
 >   %0 = Read borrow [$0] : string
 >   %1 = Call std/core/bytes_len[] (%0) : usize
 >   %2 = Break L1 %1 : never
@@ -137,8 +124,7 @@ fn total(a: string, b: string) -> usize:
 fn pause!() -> string $ Clock:
     sleep!(ms(1))
 > app/main/pause
->   local $0 count: i64 [read] value
->     uses $0: %4 -> %5 lend last
+>   local $0 count: i64 [read]
 >   %0 = Retain %12 Cold row #0 : ()
 >   %1 = Retain %12 Materialize row #0 : ()
 >   %2 = Release %12 FrameDrop row #2 : ()
@@ -180,11 +166,9 @@ fn holds!() -> usize $ Clock:
 fn gone!() -> usize $ Clock:
     n := text(1).len()
 > app/main/gone
->   local $0 $ref: string [read assigned captured captured-assigned] place
->   local $1 n: usize [:= read assigned] value
->     uses $1: %11 -> %20 consume last
->   local $2 count: i64 [read] value
->     uses $2: %12 -> %13 lend last
+>   local $0 $ref: string [read assigned captured captured-assigned]
+>   local $1 n: usize [:= read assigned]
+>   local $2 count: i64 [read]
 >   %0 = Retain %21 Cold row #0 : ()
 >   %1 = Retain %21 Materialize row #0 : ()
 >   %2 = Release %21 FrameDrop row #2 : ()

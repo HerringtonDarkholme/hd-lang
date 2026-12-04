@@ -15,10 +15,8 @@ struct Frame:
 fn has_style(facts: Facts) -> bool:
     facts.find::[RenameAll]().is_some()
 > app/main/has_style
->   local $0 facts: Facts [param read] value
->     uses $0: entry -> %0 lend last
->   local $2 self: RenameAll? [read] value
->     uses $2: %3 -> %4 lend last
+>   local $0 facts: Facts [param read]
+>   local $2 self: RenameAll? [read]
 >   %0 = Read borrow [$0] : Facts
 >   %1 = Call std/meta/impl Facts.find[RenameAll] (%0) : RenameAll?
 >   %2 = Retain %1 Operation operand 0 #0 : ()
@@ -45,10 +43,8 @@ fn has_style(facts: Facts) -> bool:
 fn name_of(m: &Member, frames: &List[Frame]) -> string:
     member_name(m, frames[0].facts)
 > app/main/name_of
->   local $0 m: &Member [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 frames: &List[Frame] [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 m: &Member [param read]
+>   local $1 frames: &List[Frame] [param read]
 >   %0 = Read borrow [$0] : &Member
 >   %1 = Read borrow [*$1 [0:usize] .facts] : Facts
 >   %2 = Call std/encoding.serde/member_name[] (%0, %1) : string

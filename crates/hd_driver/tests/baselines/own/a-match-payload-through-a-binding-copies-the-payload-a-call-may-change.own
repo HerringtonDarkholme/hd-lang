@@ -16,45 +16,27 @@ enum Inst:
 fn lower(program: List[Inst]) -> UniqList[i32]:
     let mut ranges = UniqList::[i32].new()
 > app/main/lower
->   local $0 program: List[Inst] [param read] value
->     uses $0: entry -> %7 lend, %15 lend
->   local $1 ranges: UniqList[i32] [read assigned captured captured-assigned] place
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %9 -> %12 lend
->   local $6 inst: Inst [read assigned] value
->     uses $6: %175 -> %19 lend last
->   local $7 value: i32 [read assigned] value
->     uses $7: %158 -> %21 consume last
->   local $8 bounds: List[i32] [read assigned] value
->     uses $8: %163 -> %57 lend, %61 lend last
->   local $9 negated: bool [assigned] value
->     uses $9: none
->   local $12 $pos: usize [assigned] place
->   local $13 $end: usize [assigned] value
->     uses $13: %59 -> %65 lend
->   local $14 bound: i32 [read assigned] value
->     uses $14: %109 -> %73 consume last
->   local $15 self: &mut UniqList[i32] [read] value
->     uses $15: %122 -> %124 consume, %128 lend, %135 lend, %141 lend, %151 lend last
->   local $16 value: i32 [read] value
->     uses $16: %123 -> %147 consume last
->   local $17 size: usize [:= read assigned] value
->     uses $17: %127 -> %133 lend, %136 lend, %143 lend, %149 lend last
->   local $18 self: &mut UniqList[i32] [read] value
->     uses $18: %74 -> %76 consume, %80 lend, %87 lend, %93 lend, %103 lend last
->   local $19 value: i32 [read] value
->     uses $19: %75 -> %99 consume last
->   local $20 size: usize [:= read assigned] value
->     uses $20: %79 -> %85 lend, %88 lend, %95 lend, %101 lend last
->   local $21 self: &mut UniqList[i32] [read] value
->     uses $21: %22 -> %24 consume, %28 lend, %35 lend, %41 lend, %51 lend last
->   local $22 value: i32 [read] value
->     uses $22: %23 -> %47 consume last
->   local $23 size: usize [:= read assigned] value
->     uses $23: %27 -> %33 lend, %36 lend, %43 lend, %49 lend last
->   local $25 $len: usize [read assigned] value
->     uses $25: none
+>   local $0 program: List[Inst] [param read]
+>   local $1 ranges: UniqList[i32] [read assigned captured captured-assigned]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 inst: Inst [read assigned]
+>   local $7 value: i32 [read assigned]
+>   local $8 bounds: List[i32] [read assigned]
+>   local $9 negated: bool [assigned]
+>   local $12 $pos: usize [assigned]
+>   local $13 $end: usize [assigned]
+>   local $14 bound: i32 [read assigned]
+>   local $15 self: &mut UniqList[i32] [read]
+>   local $16 value: i32 [read]
+>   local $17 size: usize [:= read assigned]
+>   local $18 self: &mut UniqList[i32] [read]
+>   local $19 value: i32 [read]
+>   local $20 size: usize [:= read assigned]
+>   local $21 self: &mut UniqList[i32] [read]
+>   local $22 value: i32 [read]
+>   local $23 size: usize [:= read assigned]
+>   local $25 $len: usize [read assigned]
 >   %0 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].with_capacity[i32] (0:usize) : UniqList[i32]
 >   %1 = Break L5 %0 : never
 >   %2 = Block - : UniqList[i32]
@@ -258,7 +240,7 @@ fn lower(program: List[Inst]) -> UniqList[i32]:
 pub fn main() -> void $ Console:
     r := lower([Inst.Char(+1), Inst.Class([+1, +2], false), Inst.Done])
 > app/main/main
->   local $0 r: UniqList[i32] [:= read assigned captured] place
+>   local $0 r: UniqList[i32] [:= read assigned captured]
 >   %0 = NewVariant #0 [1:i32] : Inst
 >   %1 = NewList - [1:i32 2:i32] : List[i32]
 >   %2 = NewVariant #1 [%1 0:bool] : Inst

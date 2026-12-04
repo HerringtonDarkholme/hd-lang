@@ -11,70 +11,39 @@ use std.rt.bytes.{panic_with}
 
 fn check_equal[T < Eq & Debug](actual: T, expected: T, reason: string) -> void:
 > std/rt_tests.stage_case/check_equal
->   local $0 actual: T [param read captured] place
->   local $1 expected: T [param read captured] place
->   local $2 reason: string [param read] value
->     uses $2: entry -> %127 lend, %133 lend last
->   local $3 details: string [:= read assigned] value
->     uses $3: %126 -> %129 consume last, %141 lend last
->   local $5 result: string [read] value
->     uses $5: %197 -> %201 lend last
->   local $6 offset: usize [read] value
->     uses $6: %198 -> %204 lend last
->   local $7 text: string [read] value
->     uses $7: %200 -> %206 lend, %209 lend last
->   local $8 result: string [read] value
->     uses $8: %178 -> %181 lend last
->   local $9 offset: usize [read] value
->     uses $9: %179 -> %184 lend last
->   local $10 text: string [read] value
->     uses $10: %180 -> %186 lend, %189 lend last
->   local $11 result: string [read] value
->     uses $11: %159 -> %163 lend last
->   local $12 offset: usize [read] value
->     uses $12: %160 -> %166 lend last
->   local $13 text: string [read] value
->     uses $13: %162 -> %168 lend, %171 lend last
->   local $14 size: usize [read] value
->     uses $14: %152 -> %153 lend last
->   local $15 value: string [read] value
->     uses $15: %143 -> %144 lend last
->   local $16 value: string [read] value
->     uses $16: %135 -> %136 lend last
->   local $17 result: string [read] value
->     uses $17: %104 -> %109 lend last
->   local $18 offset: usize [read] value
->     uses $18: %105 -> %112 lend last
->   local $19 text: string [read] value
->     uses $19: %108 -> %114 lend, %117 lend last
->   local $20 result: string [read] value
->     uses $20: %85 -> %88 lend last
->   local $21 offset: usize [read] value
->     uses $21: %86 -> %91 lend last
->   local $22 text: string [read] value
->     uses $22: %87 -> %93 lend, %96 lend last
->   local $23 result: string [read] value
->     uses $23: %64 -> %69 lend last
->   local $24 offset: usize [read] value
->     uses $24: %65 -> %72 lend last
->   local $25 text: string [read] value
->     uses $25: %68 -> %74 lend, %77 lend last
->   local $26 result: string [read] value
->     uses $26: %45 -> %48 lend last
->   local $27 offset: usize [read] value
->     uses $27: %46 -> %51 lend last
->   local $28 text: string [read] value
->     uses $28: %47 -> %53 lend, %56 lend last
->   local $29 size: usize [read] value
->     uses $29: %38 -> %39 lend last
->   local $30 value: string [read] value
->     uses $30: %28 -> %29 lend last
->   local $31 value: string [read] value
->     uses $31: %17 -> %18 lend last
->   local $32 $temporary_owner: bool [read assigned] value
->     uses $32: entry -> %224 lend, %232 lend last
->   local $33 $temporary_owner: bool [read assigned] value
->     uses $33: entry -> %228 lend, %236 lend last
+>   local $0 actual: T [param read captured]
+>   local $1 expected: T [param read captured]
+>   local $2 reason: string [param read]
+>   local $3 details: string [:= read assigned]
+>   local $5 result: string [read]
+>   local $6 offset: usize [read]
+>   local $7 text: string [read]
+>   local $8 result: string [read]
+>   local $9 offset: usize [read]
+>   local $10 text: string [read]
+>   local $11 result: string [read]
+>   local $12 offset: usize [read]
+>   local $13 text: string [read]
+>   local $14 size: usize [read]
+>   local $15 value: string [read]
+>   local $16 value: string [read]
+>   local $17 result: string [read]
+>   local $18 offset: usize [read]
+>   local $19 text: string [read]
+>   local $20 result: string [read]
+>   local $21 offset: usize [read]
+>   local $22 text: string [read]
+>   local $23 result: string [read]
+>   local $24 offset: usize [read]
+>   local $25 text: string [read]
+>   local $26 result: string [read]
+>   local $27 offset: usize [read]
+>   local $28 text: string [read]
+>   local $29 size: usize [read]
+>   local $30 value: string [read]
+>   local $31 value: string [read]
+>   local $32 $temporary_owner: bool [read assigned]
+>   local $33 $temporary_owner: bool [read assigned]
 >   %2 = Retain %245 Entry local $0 #0 : ()
 >   %3 = Retain %245 Entry local $1 #0 : ()
     if actual != expected:

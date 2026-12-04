@@ -8,15 +8,11 @@ use std.ops.FnMut
 fn each[F < FnMut(string) -> void](xs: List[string], mut f: F) -> void:
     for x in xs:
 > app/main/each
->   local $0 xs: List[string] [param read] value
->     uses $0: entry -> %0 lend, %8 lend
->   local $1 f: F [param read] value
->     uses $1: entry -> %12 lend
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %2 -> %5 lend
->   local $6 x: string [read assigned] value
->     uses $6: %19 -> %13 lend last
+>   local $0 xs: List[string] [param read]
+>   local $1 f: F [param read]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 x: string [read assigned]
 >   %0 = Read borrow [$0] : List[string]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = Store [$5] %1 : ()
@@ -63,19 +59,14 @@ fn each[F < FnMut(string) -> void](xs: List[string], mut f: F) -> void:
 fn mixed(xs: List[string]) -> usize:
     let total: usize = 0
 > app/main/mixed
->   local $0 xs: List[string] [param read] value
->     uses $0: entry -> %16 lend, %45 lend last
->   local $1 total: usize [read assigned captured captured-assigned] place
+>   local $0 xs: List[string] [param read]
+>   local $1 total: usize [read assigned captured captured-assigned]
 >     frame cell [$1]
->   local $2 $cur: usize [assigned] place
->   local $3 $end: usize [assigned] value
->     uses $3: %6 -> %10 lend
->   local $4 $incl: bool [assigned] value
->     uses $4: none
->   local $5 x: string [param read] value
->     uses $5: entry -> %20 lend last
->   local $6 x: string [param read] value
->     uses $6: entry -> %49 lend last
+>   local $2 $cur: usize [assigned]
+>   local $3 $end: usize [assigned]
+>   local $4 $incl: bool [assigned]
+>   local $5 x: string [param read]
+>   local $6 x: string [param read]
 >   %0 = Box #1 #0 : ()
 >   %1 = Store [$1] 0:usize : ()
 >   %70 = Drop [$1] : ()

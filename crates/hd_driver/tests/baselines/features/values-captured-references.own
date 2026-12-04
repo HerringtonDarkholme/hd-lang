@@ -13,8 +13,7 @@ struct Point:
 
 fn bump(p: *mut Point) -> fn() -> void:
 > app/main/bump
->   local $0 p: *mut Point [param read captured] value
->     uses $0: entry -> %2 lend, %4 lend, %8 consume last
+>   local $0 p: *mut Point [param read captured]
 >   %1 = Retain %11 Entry local $0 #0 : ()
     fn() -> void: p.x = p.x + 1
 >   %0 = Retain %7 Entry captures #0 : ()
@@ -34,13 +33,10 @@ fn bump(p: *mut Point) -> fn() -> void:
 
 fn demo(s: string) -> i32:
 > app/main/demo
->   local $0 s: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 $ref: Point [read assigned captured captured-assigned] place
->   local $2 origin: *mut Point [:= read assigned] value
->     uses $2: %7 -> %8 consume, %18 lend last
->   local $3 step: fn() -> () [:= read assigned] value
->     uses $3: %11 -> %12 lend, %14 lend last
+>   local $0 s: string [param read]
+>   local $1 $ref: Point [read assigned captured captured-assigned]
+>   local $2 origin: *mut Point [:= read assigned]
+>   local $3 step: fn() -> () [:= read assigned]
 >   %0 = Retain %21 Entry local $0 #0 : ()
     origin := box(Point { name: s, x: 0 })
 >   %1 = Read move [$0] : string
@@ -75,8 +71,7 @@ fn demo(s: string) -> i32:
 fn apply(f: impl Fn() -> usize) -> usize:
     f()
 > app/main/apply
->   local $0 f: <impl:0> [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 f: <impl:0> [param read]
 >   %0 = Read borrow [$0] : <impl:0>
 >   %1 = CallValue %0 [] : usize
 >   %2 = Intrinsic ParamOwned [0:i32] : bool
@@ -90,10 +85,8 @@ fn apply(f: impl Fn() -> usize) -> usize:
 fn local(xs: &List[string]) -> usize:
     apply(fn() -> usize: xs.len())
 > app/main/local
->   local $0 xs: &List[string] [param read] value
->     uses $0: entry -> %0 consume last
->   local $1 xs: &List[string] [read assigned] value
->     uses $1: %1 -> %2 lend, %4 lend last
+>   local $0 xs: &List[string] [param read]
+>   local $1 xs: &List[string] [read assigned]
 >   %0 = Read borrow [$0] : &List[string]
 >   %1 = Store [$1] %0 : ()
 >   %2 = Read borrow [*$1] : List[string]

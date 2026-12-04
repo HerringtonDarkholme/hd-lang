@@ -139,8 +139,7 @@ struct Top:
 fn keep(x: S0) -> S0:
     y := x
 > app/main/keep
->   local $0 x: S0 [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 x: S0 [param read]
 >   %0 = Read move [$0] : S0
 >   %1 = Intrinsic Empty [] : ()
 >   %2 = Block %0 : S0
@@ -149,8 +148,7 @@ fn keep(x: S0) -> S0:
 fn keep_top(x: Top) -> Top:
     y := x
 > app/main/keep_top
->   local $0 x: Top [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 x: Top [param read]
 >   %0 = Read move [$0] : Top
 >   %1 = Intrinsic Empty [] : ()
 >   %2 = Block %0 : Top
@@ -159,8 +157,7 @@ fn keep_top(x: Top) -> Top:
 fn keep_tuple(x: (i32, S0)) -> (i32, S0):
     y := x
 > app/main/keep_tuple
->   local $0 x: (i32, S0) [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 x: (i32, S0) [param read]
 >   %0 = Read move [$0] : (i32, S0)
 >   %1 = Intrinsic Empty [] : ()
 >   %2 = Block %0 : (i32, S0)
@@ -169,8 +166,7 @@ fn keep_tuple(x: (i32, S0)) -> (i32, S0):
 fn keep_option(x: S0?) -> S0?:
     y := x
 > app/main/keep_option
->   local $0 x: S0? [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 x: S0? [param read]
 >   %0 = Read move [$0] : S0?
 >   %1 = Intrinsic Empty [] : ()
 >   %2 = Block %0 : S0?
@@ -179,8 +175,7 @@ fn keep_option(x: S0?) -> S0?:
 fn keep_union(x: S0 | i32) -> S0 | i32:
     y := x
 > app/main/keep_union
->   local $0 x: S0 | i32 [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 x: S0 | i32 [param read]
 >   %0 = Read move [$0] : S0 | i32
 >   %1 = Intrinsic Empty [] : ()
 >   %2 = Block %0 : S0 | i32
@@ -192,8 +187,7 @@ struct Plain[T]:
 
 fn keep_unknown[T < ?Copy](x: (T, i32)) -> (T, i32):
 > app/main/keep_unknown
->   local $0 x: (T, i32) [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 x: (T, i32) [param read]
 >   %0 = Retain %4 Entry local $0 #0 : ()
     y := x
 >   %3 = Drop [$0] : ()
@@ -205,8 +199,7 @@ fn keep_unknown[T < ?Copy](x: (T, i32)) -> (T, i32):
 
 fn keep_plain[T](x: Plain[T]) -> Plain[T]:
 > app/main/keep_plain
->   local $0 x: Plain[T] [param read] value
->     uses $0: entry -> %1 lend, %2 consume last
+>   local $0 x: Plain[T] [param read]
 >   %0 = Retain %5 Entry local $0 #0 : ()
     y := x
 >   %4 = Drop [$0] : ()
@@ -230,8 +223,7 @@ struct Q2:
 fn keep_copies(x: Q0) -> Q0:
     y := x
 > app/main/keep_copies
->   local $0 x: Q0 [param read] value
->     uses $0: entry -> %0 consume, %1 lend last
+>   local $0 x: Q0 [param read]
 >   %0 = Read copy [$0] : Q0
 >   %2 = Block %0 : Q0
     _ := x

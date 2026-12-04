@@ -12,12 +12,9 @@ struct Trail:
 fn record_step(steps: &mut List[i64], slot: usize, step: i64) -> void:
     if slot < steps.len():
 > app/main/record_step
->   local $0 steps: &mut List[i64] [param read] value
->     uses $0: entry -> %1 lend, %7 lend last, %11 lend last
->   local $1 slot: usize [param read] value
->     uses $1: entry -> %0 lend, %4 lend last
->   local $2 step: i64 [param read] value
->     uses $2: entry -> %5 consume last, %9 consume last
+>   local $0 steps: &mut List[i64] [param read]
+>   local $1 slot: usize [param read]
+>   local $2 step: i64 [param read]
 >   %0 = Read copy [$1] : usize
 >   %1 = Read borrow [*$0] : List[i64]
 >   %2 = Intrinsic ListLen [%1] : usize
@@ -42,10 +39,8 @@ fn record_step(steps: &mut List[i64], slot: usize, step: i64) -> void:
 fn set_first(xs: &mut List[i64], v: i64) -> void:
     xs[0] = v
 > app/main/set_first
->   local $0 xs: &mut List[i64] [param read] value
->     uses $0: entry -> %2 lend last
->   local $1 v: i64 [param read] value
->     uses $1: entry -> %0 consume last
+>   local $0 xs: &mut List[i64] [param read]
+>   local $1 v: i64 [param read]
 >   %0 = Read copy [$1] : i64
 >   %1 = IsUnique [*$0] : ()
 >   %2 = Store [*$0 [0:usize]] %0 : ()
@@ -56,10 +51,8 @@ impl Trail:
     fn enter(&mut self, step: i64) -> void:
         record_step(&mut self.steps, self.depth, step)
 > app/main/impl Trail.enter
->   local $0 self: &mut Trail [param read] value
->     uses $0: entry -> %0 lend, %2 lend, %7 lend, %9 lend last
->   local $1 step: i64 [param read] value
->     uses $1: entry -> %3 lend last
+>   local $0 self: &mut Trail [param read]
+>   local $1 step: i64 [param read]
 >   %0 = Ref mut local [*$0 .steps] : &mut List[i64]
 >   %1 = LoanBegin %0 #1 : ()
 >   %2 = Read copy [*$0 .depth] : usize
@@ -77,65 +70,37 @@ impl Trail:
 pub fn main() -> void $ Console:
     let mut trail = Trail { steps: [], depth: 0 }
 > app/main/main
->   local $0 trail: Trail [read assigned captured captured-assigned] place
->   local $1 $cur: usize [assigned] place
->   local $2 $end: usize [assigned] value
->     uses $2: %8 -> %12 lend
->   local $3 $incl: bool [assigned] value
->     uses $3: none
->   local $4 i: usize [read assigned] value
->     uses $4: %15 -> %20 lend last
->   local $5 local: List[i64] [read assigned captured captured-assigned] place
->   local $6 saved: List[i64] [:= read assigned] value
->     uses $6: %35 -> %48 lend last
->   local $7 result: string [read] value
->     uses $7: %170 -> %175 lend last
->   local $8 offset: usize [read] value
->     uses $8: %171 -> %177 lend last
->   local $9 value: i64 [read] value
->     uses $9: %172 -> %174 lend last
->   local $10 width: usize [read] value
->     uses $10: %173 -> %179 lend last
->   local $11 result: string [read] value
->     uses $11: %151 -> %154 lend last
->   local $12 offset: usize [read] value
->     uses $12: %152 -> %157 lend last
->   local $13 text: string [read] value
->     uses $13: %153 -> %159 lend, %162 lend last
->   local $14 result: string [read] value
->     uses $14: %136 -> %141 lend last
->   local $15 offset: usize [read] value
->     uses $15: %137 -> %143 lend last
->   local $16 value: i64 [read] value
->     uses $16: %138 -> %140 lend last
->   local $17 width: usize [read] value
->     uses $17: %139 -> %145 lend last
->   local $18 result: string [read] value
->     uses $18: %117 -> %120 lend last
->   local $19 offset: usize [read] value
->     uses $19: %118 -> %123 lend last
->   local $20 text: string [read] value
->     uses $20: %119 -> %125 lend, %128 lend last
->   local $21 result: string [read] value
->     uses $21: %102 -> %107 lend last
->   local $22 offset: usize [read] value
->     uses $22: %103 -> %109 lend last
->   local $23 value: u64 [read] value
->     uses $23: %104 -> %106 lend last
->   local $24 width: usize [read] value
->     uses $24: %105 -> %111 lend last
->   local $25 size: usize [read] value
->     uses $25: %95 -> %96 lend last
->   local $26 value: i64 [read] value
->     uses $26: %72 -> %73 consume last
->   local $27 value: i64 [read] value
->     uses $27: %74 -> %75 lend, %78 lend last
->   local $28 value: i64 [read] value
->     uses $28: %51 -> %52 consume last
->   local $29 value: i64 [read] value
->     uses $29: %53 -> %54 lend, %57 lend last
->   local $30 value: u64 [read] value
->     uses $30: %42 -> %43 lend last
+>   local $0 trail: Trail [read assigned captured captured-assigned]
+>   local $1 $cur: usize [assigned]
+>   local $2 $end: usize [assigned]
+>   local $3 $incl: bool [assigned]
+>   local $4 i: usize [read assigned]
+>   local $5 local: List[i64] [read assigned captured captured-assigned]
+>   local $6 saved: List[i64] [:= read assigned]
+>   local $7 result: string [read]
+>   local $8 offset: usize [read]
+>   local $9 value: i64 [read]
+>   local $10 width: usize [read]
+>   local $11 result: string [read]
+>   local $12 offset: usize [read]
+>   local $13 text: string [read]
+>   local $14 result: string [read]
+>   local $15 offset: usize [read]
+>   local $16 value: i64 [read]
+>   local $17 width: usize [read]
+>   local $18 result: string [read]
+>   local $19 offset: usize [read]
+>   local $20 text: string [read]
+>   local $21 result: string [read]
+>   local $22 offset: usize [read]
+>   local $23 value: u64 [read]
+>   local $24 width: usize [read]
+>   local $25 size: usize [read]
+>   local $26 value: i64 [read]
+>   local $27 value: i64 [read]
+>   local $28 value: i64 [read]
+>   local $29 value: i64 [read]
+>   local $30 value: u64 [read]
 >   %0 = NewList - [] : List[i64]
 >   %1 = NewStruct [%0 0:usize] : Trail
 >   %2 = Box #0 #0 : ()

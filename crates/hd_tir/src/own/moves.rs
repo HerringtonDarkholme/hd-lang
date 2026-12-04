@@ -44,7 +44,16 @@
 //!    the slot as a read of it, drops aside (`frame`), and the read moves
 //!    when no such use follows it on any path.
 //!
-//! A capture at its last use moves by [`super::values::capture_moves`].
+//! 5. **Captures at last use.** A closure's `Copy` capture of a whole
+//!    candidate local (no cell) that no path touches after the `Closure`
+//!    becomes a `Move` when the local's whole `Drop` is the next thing to
+//!    touch it in the closure's block: the environment takes the local's
+//!    count, and the drop goes ([`capture_moves`]). Not a capture that
+//!    more than one `Closure` reads: a lifted generic local function's
+//!    instantiations and its defining `Closure` share its declaration's
+//!    captures (`crate::ir::lift`), so each environment takes its own
+//!    copy, as Swift's lifted function takes its captures by one
+//!    convention whatever its type arguments.
 //!
 //! "No path reads it again" is a backward liveness walk over the
 //! control-flow graph of each sub-body, with one bit per candidate
@@ -67,7 +76,9 @@ use hd_base::SliceSort as _;
 use super::flow::{Backward, BitArena, Flow, backward};
 use super::frame::UseKind;
 use super::{Operand, OwnCx, Role, Tri, fill, operands, owned_value, splice, tracked};
-use crate::ir::{Body, NONE, PlaceView, Proj, ReadMode, Root, Tag, Topology, place, u32_of};
+use crate::ir::{
+    Body, CaptureMode, NONE, PlaceView, Proj, ReadMode, Root, Tag, Topology, place, u32_of,
+};
 use hd_types::Ty;
 
 /// A decision of [`Tables::decide`].
@@ -109,6 +120,9 @@ pub(crate) struct Tables {
     /// Per instruction: [`MOVE`] or [`KEEP`] for a candidate read the walk
     /// reached, from the state after it.
     decide: Vec<u8>,
+    /// Each `Copy` capture of a candidate the walk found dead after its
+    /// `Closure`, as (closure, capture row): rule 5.
+    captures: Vec<(u32, u32)>,
     /// The instructions that touch each candidate (any read, store, drop,
     /// reference or capture of it), in compressed rows by bit, in index
     /// order.
@@ -232,6 +246,7 @@ impl Tables {
         fill(&mut self.holds, locals, NONE);
         fill(&mut self.owns, locals, false);
         fill(&mut self.decide, n, UNSEEN);
+        self.captures.clear();
         self.touch.clear();
         self.stack.clear();
         self.frame_uses.clear();
@@ -374,6 +389,7 @@ fn last_uses(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> b
     // into its object or buffer, so no move of it comes before one.
     if root_reads(b, cx, t) || apart {
         fill(&mut t.decide, b.len(), UNSEEN);
+        t.captures.clear();
         backward(b, &mut back, t);
     }
     t.back = back;
@@ -876,6 +892,12 @@ impl Backward for Tables {
                 for c in rec[0] as usize..(rec[0] + rec[1]) as usize {
                     let l = b.cap_local[c].idx();
                     if self.lnum[l] != NONE {
+                        if self.record
+                            && b.cap_mode[c] == CaptureMode::Copy
+                            && !s.get(live, self.lnum[l])
+                        {
+                            self.captures.push((x, u32_of(c)));
+                        }
                         s.set(live, self.lnum[l], true);
                         let (lo, hi) = (self.pstart[l], self.pstart[l + 1]);
                         for &(_, _, pb) in &self.pbits[lo as usize..hi as usize] {
@@ -981,6 +1003,45 @@ fn apply(
             continue;
         }
         b.data[i][1] = ReadMode::Move as u32;
+    }
+    if !t.captures.is_empty() {
+        capture_moves(b, topo, t, edits);
+    }
+}
+
+/// Rule 5: each capture the walk found dead after its `Closure` moves when
+/// one `Closure` reads its range, its local has no cell, and the local's
+/// whole `Drop` is the next touch of it, in the closure's block; that drop
+/// goes. A candidate holds a count or is not copyable, so the environment
+/// takes something.
+fn capture_moves(b: &mut Body, topo: &Topology, t: &Tables, edits: &mut splice::Tables) {
+    // How many `Closure`s read each capture range, by its start: two
+    // nonempty ranges never start together.
+    let mut readers = vec![0u32; b.cap_local.len()];
+    for i in (0..b.len()).filter(|&i| b.tags[i] == Tag::Closure) {
+        if let [start, len, ..] = *b.record(b.data[i][1])
+            && len != 0
+            && let Some(r) = readers.get_mut(start as usize)
+        {
+            *r += 1;
+        }
+    }
+    for &(x, c) in &t.captures {
+        let i = x as usize;
+        let l = b.cap_local[c as usize].raw();
+        let start = b.record(b.data[i][1])[0] as usize;
+        if topo.blk[i] == NONE || readers[start] != 1 || t.addr[l as usize] {
+            continue;
+        }
+        let drop = t.next_touch(t.lnum[l as usize], x).filter(|&d| {
+            b.tags[d as usize] == Tag::Drop
+                && topo.blk[d as usize] == topo.blk[i]
+                && b.data[d as usize][0] == l | place::BARE_LOCAL
+        });
+        if let Some(d) = drop {
+            b.cap_mode[c as usize] = CaptureMode::Move;
+            edits.remove(d);
+        }
     }
 }
 

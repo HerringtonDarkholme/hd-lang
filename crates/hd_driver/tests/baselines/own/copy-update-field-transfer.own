@@ -10,10 +10,8 @@ struct Rec:
 
 fn update(r: Rec, name: string) -> Rec:
 > app/main/update
->   local $0 r: Rec [param read] value
->     uses $0: entry -> %2 lend, %3 consume last
->   local $1 name: string [param read] value
->     uses $1: entry -> %6 consume last
+>   local $0 r: Rec [param read]
+>   local $1 name: string [param read]
 >   %0 = Retain %11 Entry local $0 #0 : ()
 >   %1 = Retain %11 Entry local $1 #0 : ()
     Rec { ...r, name }
@@ -32,10 +30,8 @@ fn update(r: Rec, name: string) -> Rec:
 
 fn still_live(r: Rec, name: string) -> (Rec, Rec):
 > app/main/still_live
->   local $0 r: Rec [param read] value
->     uses $0: entry -> %2 lend, %3 consume, %8 consume last
->   local $1 name: string [param read] value
->     uses $1: entry -> %5 consume last
+>   local $0 r: Rec [param read]
+>   local $1 name: string [param read]
 >   %0 = Retain %13 Entry local $0 #0 : ()
 >   %1 = Retain %13 Entry local $1 #0 : ()
     next := Rec { ...r, name }
@@ -57,12 +53,9 @@ fn still_live(r: Rec, name: string) -> (Rec, Rec):
 
 fn replace_all(r: Rec, name: string, tags: List[string]) -> Rec:
 > app/main/replace_all
->   local $0 r: Rec [param read] value
->     uses $0: entry -> %2 lend last
->   local $1 name: string [param read] value
->     uses $1: entry -> %3 consume last
->   local $2 tags: List[string] [param read] value
->     uses $2: entry -> %5 consume last
+>   local $0 r: Rec [param read]
+>   local $1 name: string [param read]
+>   local $2 tags: List[string] [param read]
 >   %0 = Retain %15 Entry local $1 #0 : ()
 >   %1 = Retain %15 Entry local $2 #0 : ()
     Rec { ...r, name, tags }

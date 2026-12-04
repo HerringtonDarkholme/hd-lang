@@ -8,16 +8,12 @@
 fn until_long(xs: List[string]) -> usize:
     let n: usize = 0
 > app/main/until_long
->   local $0 xs: List[string] [param read] value
->     uses $0: entry -> %1 lend, %9 lend
->   local $1 n: usize [read assigned mutated] place
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %3 -> %6 lend
->   local $6 x: string [read assigned] value
->     uses $6: %47 -> %13 lend last
->   local $7 t: string [:= read assigned] value
->     uses $7: %15 -> %16 lend, %26 lend, %37 lend last
+>   local $0 xs: List[string] [param read]
+>   local $1 n: usize [read assigned mutated]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 x: string [read assigned]
+>   local $7 t: string [:= read assigned]
 >   %0 = Store [$1] 0:usize : ()
 >   %58 = Intrinsic ParamOwned [0:i32] : bool
 >   %59 = Drop [$0] : ()

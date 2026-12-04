@@ -12,10 +12,8 @@ struct Tagged:
 
 fn bumped(mut t: Tagged, s: string) -> Tagged:
 > app/main/bumped
->   local $0 t: Tagged [param read] value
->     uses $0: entry -> %5 lend, %7 consume last
->   local $1 s: string [param read] value
->     uses $1: entry -> %2 consume last
+>   local $0 t: Tagged [param read]
+>   local $1 s: string [param read]
 >   %0 = Retain %11 Entry local $0 #0 : ()
 >   %1 = Retain %11 Entry local $1 #0 : ()
     t.tags.push(s)
@@ -35,10 +33,8 @@ fn bumped(mut t: Tagged, s: string) -> Tagged:
 
 fn bump_only(mut t: Tagged, s: string) -> usize:
 > app/main/bump_only
->   local $0 t: Tagged [param read] value
->     uses $0: entry -> %5 lend, %7 lend last
->   local $1 s: string [param read] value
->     uses $1: entry -> %2 consume last
+>   local $0 t: Tagged [param read]
+>   local $1 s: string [param read]
 >   %0 = Retain %14 Entry local $0 #0 : ()
 >   %1 = Retain %14 Entry local $1 #0 : ()
     t.tags.push(s)
@@ -61,12 +57,9 @@ fn bump_only(mut t: Tagged, s: string) -> usize:
 
 fn last_use(t: Tagged, s: string) -> Tagged:
 > app/main/last_use
->   local $0 t: Tagged [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 s: string [param read] value
->     uses $1: entry -> %5 consume last
->   local $2 t: Tagged [read] value
->     uses $2: %4 -> %8 lend, %10 consume last
+>   local $0 t: Tagged [param read]
+>   local $1 s: string [param read]
+>   local $2 t: Tagged [read]
 >   %0 = Retain %17 Entry local $0 #0 : ()
 >   %1 = Retain %17 Entry local $1 #0 : ()
     bumped(t, s)
@@ -91,14 +84,10 @@ fn last_use(t: Tagged, s: string) -> Tagged:
 
 fn kept_after(t: Tagged, s: string) -> usize:
 > app/main/kept_after
->   local $0 t: Tagged [param read] value
->     uses $0: entry -> %2 consume, %21 lend last
->   local $1 s: string [param read] value
->     uses $1: entry -> %5 consume last
->   local $2 u: Tagged [:= read assigned] value
->     uses $2: %15 -> %16 lend last
->   local $3 t: Tagged [read] value
->     uses $3: %4 -> %8 lend, %10 consume last
+>   local $0 t: Tagged [param read]
+>   local $1 s: string [param read]
+>   local $2 u: Tagged [:= read assigned]
+>   local $3 t: Tagged [read]
 >   %0 = Retain %29 Entry local $0 #0 : ()
 >   %1 = Retain %29 Entry local $1 #0 : ()
     u := bumped(t, s)

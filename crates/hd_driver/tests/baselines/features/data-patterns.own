@@ -12,12 +12,9 @@ struct User:
 fn sizes(u: User) -> usize:
     match u:
 > app/main/sizes
->   local $0 u: User [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 name: string [read assigned] value
->     uses $1: %11 -> %1 lend last
->   local $2 tags: List[string] [read assigned] value
->     uses $2: %13 -> %6 lend last
+>   local $0 u: User [param read]
+>   local $1 name: string [read assigned]
+>   local $2 tags: List[string] [read assigned]
 >   %0 = Read borrow [$0] : User
 >   %15 = Block - : never
 >   %16 = Match %0 [%15 %9] : usize
@@ -46,10 +43,8 @@ fn sizes(u: User) -> usize:
 fn pick(u: User) -> string:
     match u:
 > app/main/pick
->   local $0 u: User [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 name: string [read assigned] value
->     uses $1: %10 -> %2 consume last
+>   local $0 u: User [param read]
+>   local $1 name: string [read assigned]
 >   %0 = Read borrow [$0] : User
 >   %14 = Block - : never
 >   %15 = Match %0 [%14 %1 %4] : string

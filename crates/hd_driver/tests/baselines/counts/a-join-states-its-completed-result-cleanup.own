@@ -6,8 +6,7 @@ use std.task.join
 
 fn ready![T < 'static](value: T) -> T:
 > app/main/ready
->   local $0 value: T [param read] value
->     uses $0: entry -> %8 consume last
+>   local $0 value: T [param read]
 >   %0 = Retain %11 Cold local $0 #0 : ()
 >   %1 = Retain %11 Entry local $0 #0 : ()
 >   %2 = Retain %11 Cold referent $0 #8 : ()
@@ -34,10 +33,8 @@ fn ready![T < 'static](value: T) -> T:
 
 fn generic![T < 'static](a: T, b: T) -> (T, T):
 > app/main/generic
->   local $0 a: T [param read] value
->     uses $0: entry -> %10 consume last
->   local $1 b: T [param read] value
->     uses $1: entry -> %13 consume last
+>   local $0 a: T [param read]
+>   local $1 b: T [param read]
 >   %0 = Retain %23 Cold local $0 #0 : ()
 >   %1 = Retain %23 Entry local $0 #0 : ()
 >   %2 = Retain %23 Cold local $1 #0 : ()
@@ -79,10 +76,8 @@ fn generic![T < 'static](a: T, b: T) -> (T, T):
 
 fn text!(a: string, b: string) -> (string, string):
 > app/main/text
->   local $0 a: string [param read] value
->     uses $0: entry -> %5 consume last
->   local $1 b: string [param read] value
->     uses $1: entry -> %7 consume last
+>   local $0 a: string [param read]
+>   local $1 b: string [param read]
 >   %0 = Retain %13 Cold local $0 #0 : ()
 >   %1 = Retain %13 Entry local $0 #0 : ()
 >   %2 = Retain %13 Cold local $1 #0 : ()
@@ -115,10 +110,8 @@ fn text!(a: string, b: string) -> (string, string):
 fn scalar!(a: i32, b: i32) -> (i32, i32):
     join!(ready(a), ready(b))
 > app/main/scalar
->   local $0 a: i32 [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 b: i32 [param read] value
->     uses $1: entry -> %2 lend last
+>   local $0 a: i32 [param read]
+>   local $1 b: i32 [param read]
 >   %0 = Read copy [$0] : i32
 >   %1 = Call app/main/ready[i32] (%0) : Suspend[i32]
 >   %2 = Read copy [$1] : i32
@@ -134,12 +127,9 @@ fn scalar!(a: i32, b: i32) -> (i32, i32):
 
 fn sequential!(a: string, b: string) -> (string, string):
 > app/main/sequential
->   local $0 a: string [param read] value
->     uses $0: entry -> %4 consume last
->   local $1 b: string [param read] value
->     uses $1: entry -> %7 consume last
->   local $2 pair: (string, string) [:= read assigned] value
->     uses $2: %15 -> %16 consume, %19 consume last
+>   local $0 a: string [param read]
+>   local $1 b: string [param read]
+>   local $2 pair: (string, string) [:= read assigned]
 >   %0 = Retain %29 Cold local $0 #0 : ()
 >   %1 = Retain %29 Entry local $0 #0 : ()
 >   %2 = Retain %29 Cold local $1 #0 : ()
@@ -191,8 +181,7 @@ fn sequential!(a: string, b: string) -> (string, string):
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
->   local $0 step: closure fn!() -> () [:= read assigned] value
->     uses $0: %6 -> %7 lend last
+>   local $0 step: closure fn!() -> () [:= read assigned]
 >   %0 = Retain %4 Cold row #0 : ()
 >   %1 = Retain %4 Materialize row #0 : ()
 >   %2 = Release %4 FrameDrop row #2 : ()

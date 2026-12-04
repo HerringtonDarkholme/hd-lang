@@ -13,10 +13,8 @@ struct User:
 fn user_name(value: &dyn Inspectable) -> string:
     match value.downcast_ref::[User]():
 > app/main/user_name
->   local $0 value: &dyn Inspectable [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 user: &User [read assigned] value
->     uses $1: %9 -> %2 lend last
+>   local $0 value: &dyn Inspectable [param read]
+>   local $1 user: &User [read assigned]
 >   %0 = Read borrow [$0] : &dyn Inspectable
 >   %1 = Call std/meta/impl dyn Inspectable.downcast_ref[User] (%0) : &User?
 >   %4 = Drop [$1] : ()
@@ -39,12 +37,9 @@ fn user_name(value: &dyn Inspectable) -> string:
 fn is_user(value: &dyn Inspectable) -> bool:
     value.runtime_type() == TypeId::of::[User]()
 > app/main/is_user
->   local $0 value: &dyn Inspectable [param read] value
->     uses $0: entry -> %0 lend last
->   local $3 self: TypeId [read] value
->     uses $3: %5 -> %7 lend last
->   local $4 other: TypeId [read] value
->     uses $4: %6 -> %8 lend last
+>   local $0 value: &dyn Inspectable [param read]
+>   local $3 self: TypeId [read]
+>   local $4 other: TypeId [read]
 >   %0 = Read borrow [*$0] : Inspectable
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Call std/meta/Inspectable.runtime_type for Inspectable [] via TraitValue (%0) : TypeId
@@ -63,11 +58,9 @@ fn is_user(value: &dyn Inspectable) -> bool:
 
 fn erase(u: User) -> *dyn Inspectable:
 > app/main/erase
->   local $0 u: User [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 $ref: User [read assigned captured captured-assigned] place
->   local $2 $ref: *User [read assigned captured] value
->     uses $2: %7 -> %8 lend last
+>   local $0 u: User [param read]
+>   local $1 $ref: User [read assigned captured captured-assigned]
+>   local $2 $ref: *User [read assigned captured]
 >   %0 = Retain %15 Entry local $0 #0 : ()
     box(u)
 >   %1 = Read move [$0] : User

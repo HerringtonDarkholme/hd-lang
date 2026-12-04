@@ -15,10 +15,8 @@ enum Shape:
 
 fn make_struct(n: string, t: List[string]) -> Rec:
 > app/main/make_struct
->   local $0 n: string [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 t: List[string] [param read] value
->     uses $1: entry -> %4 consume last
+>   local $0 n: string [param read]
+>   local $1 t: List[string] [param read]
 >   %0 = Retain %9 Entry local $0 #0 : ()
 >   %1 = Retain %9 Entry local $1 #0 : ()
     Rec { name: n, tags: t }
@@ -35,10 +33,8 @@ fn make_struct(n: string, t: List[string]) -> Rec:
 
 fn make_tuple(n: string, t: List[string]) -> (string, List[string]):
 > app/main/make_tuple
->   local $0 n: string [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 t: List[string] [param read] value
->     uses $1: entry -> %4 consume last
+>   local $0 n: string [param read]
+>   local $1 t: List[string] [param read]
 >   %0 = Retain %9 Entry local $0 #0 : ()
 >   %1 = Retain %9 Entry local $1 #0 : ()
     (n, t)
@@ -55,8 +51,7 @@ fn make_tuple(n: string, t: List[string]) -> (string, List[string]):
 
 fn make_enum(n: string) -> Shape:
 > app/main/make_enum
->   local $0 n: string [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 n: string [param read]
 >   %0 = Retain %5 Entry local $0 #0 : ()
     Shape.Named(n)
 >   %1 = Read move [$0] : string
@@ -69,10 +64,8 @@ fn make_enum(n: string) -> Shape:
 
 fn update(r: Rec, n: string) -> Rec:
 > app/main/update
->   local $0 r: Rec [param read] value
->     uses $0: entry -> %2 lend, %3 consume last
->   local $1 n: string [param read] value
->     uses $1: entry -> %6 consume last
+>   local $0 r: Rec [param read]
+>   local $1 n: string [param read]
 >   %0 = Retain %11 Entry local $0 #0 : ()
 >   %1 = Retain %11 Entry local $1 #0 : ()
     Rec { ...r, name: n }
@@ -91,8 +84,7 @@ fn update(r: Rec, n: string) -> Rec:
 
 fn reuse(n: string) -> (Rec, Rec):
 > app/main/reuse
->   local $0 n: string [param read] value
->     uses $0: entry -> %1 consume, %5 consume last
+>   local $0 n: string [param read]
 >   %0 = Retain %11 Entry local $0 #0 : ()
     (Rec { name: n, tags: [] }, Rec { name: n, tags: [] })
 >   %1 = Read copy [$0] : string

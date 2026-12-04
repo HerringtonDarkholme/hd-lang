@@ -10,10 +10,8 @@ struct Sink:
 impl Update[string] for Sink:
     fn update(&mut self, value: string) -> void:
 > app/main/impl Update[string] for Sink.update
->   local $0 self: &mut Sink [param read] value
->     uses $0: entry -> %3 lend last
->   local $1 value: string [param read] value
->     uses $1: entry -> %1 consume last
+>   local $0 self: &mut Sink [param read]
+>   local $1 value: string [param read]
 >   %0 = Retain %6 Entry local $1 #0 : ()
         self.text = value
 >   %1 = Read move [$1] : string
@@ -27,7 +25,7 @@ impl Update[string] for Sink:
 fn helper!() -> string:
     pause!()
 > app/main/helper
->   local $0 sink: Sink [read assigned captured captured-assigned] place
+>   local $0 sink: Sink [read assigned captured captured-assigned]
 >   %0 = Release %12 FrameDrop child #2 : ()
 >   %1 = Await app/main/pause[] () : ()
 >   %2 = Release %1 Operation child #2 : ()
@@ -51,7 +49,7 @@ fn helper!() -> string:
 pub fn main!() -> void $ Console:
     let mut sink = Sink { text: "" }
 > app/main/main
->   local $0 sink: Sink [read assigned captured captured-assigned] place
+>   local $0 sink: Sink [read assigned captured captured-assigned]
 >   %0 = Retain %15 Cold row #0 : ()
 >   %1 = Retain %15 Materialize row #0 : ()
 >   %2 = Release %15 FrameDrop row #2 : ()
@@ -77,8 +75,7 @@ pub fn main!() -> void $ Console:
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
->   local $0 step: closure fn!() -> () [:= read assigned] value
->     uses $0: %6 -> %7 lend last
+>   local $0 step: closure fn!() -> () [:= read assigned]
 >   %0 = Retain %4 Cold row #0 : ()
 >   %1 = Retain %4 Materialize row #0 : ()
 >   %2 = Release %4 FrameDrop row #2 : ()

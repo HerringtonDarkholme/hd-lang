@@ -21,10 +21,8 @@ impl !Copy for Owner
 fn measure(room: &Room) -> usize:
     room.text.len() + room.offset
 > app/main/measure
->   local $0 room: &Room [param read] value
->     uses $0: entry -> %0 lend, %9 lend last
->   local $1 self: string [read] value
->     uses $1: %2 -> %3 lend last
+>   local $0 room: &Room [param read]
+>   local $1 self: string [read]
 >   %0 = Read borrow [*$0 .text] : string
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Store [$1] %0 : ()
@@ -43,16 +41,11 @@ fn measure(room: &Room) -> usize:
 fn total(owner: &Owner, depth: usize) -> usize:
     field := &owner.room
 > app/main/total
->   local $0 owner: &Owner [param read] value
->     uses $0: entry -> %0 lend, %7 lend last
->   local $1 depth: usize [param read] value
->     uses $1: entry -> %3 lend, %8 lend last
->   local $2 field: &Room [:= read assigned] value
->     uses $2: %2 -> %15 lend last
->   local $3 below: usize [:= read assigned] value
->     uses $3: %14 -> %33 lend last
->   local $5 self: string [read] value
->     uses $5: %19 -> %20 lend last
+>   local $0 owner: &Owner [param read]
+>   local $1 depth: usize [param read]
+>   local $2 field: &Room [:= read assigned]
+>   local $3 below: usize [:= read assigned]
+>   local $5 self: string [read]
 >   %0 = Ref local [*$0 .room] : &Room
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Store [$2] %0 : ()

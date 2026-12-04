@@ -13,22 +13,15 @@ struct User:
 fn pairs(xs: List[string], ys: List[string]) -> List[(string, string)]:
     [for x in xs for y in ys if x.len() == y.len() => (x, y)]
 > app/main/pairs
->   local $0 xs: List[string] [param read] value
->     uses $0: entry -> %2 lend, %10 lend
->   local $1 ys: List[string] [param read] value
->     uses $1: entry -> %14 lend, %22 lend
->   local $2 $acc: List[(string, string)] [assigned] value
->     uses $2: %1 -> %43 lend, %71 consume last
->   local $5 $pos: usize [assigned] place
->   local $6 $end: usize [assigned] value
->     uses $6: %4 -> %7 lend
->   local $7 x: string [read assigned] value
->     uses $7: %61 -> %26 lend, %37 consume
->   local $10 $pos: usize [assigned] place
->   local $11 $end: usize [assigned] value
->     uses $11: %16 -> %19 lend
->   local $12 y: string [read assigned] value
->     uses $12: %49 -> %31 lend, %39 consume last
+>   local $0 xs: List[string] [param read]
+>   local $1 ys: List[string] [param read]
+>   local $2 $acc: List[(string, string)] [assigned]
+>   local $5 $pos: usize [assigned]
+>   local $6 $end: usize [assigned]
+>   local $7 x: string [read assigned]
+>   local $10 $pos: usize [assigned]
+>   local $11 $end: usize [assigned]
+>   local $12 y: string [read assigned]
 >   %0 = NewList - [] : List[(string, string)]
 >   %1 = Store [$2] %0 : ()
 >   %2 = Read borrow [$0] : List[string]
@@ -118,15 +111,11 @@ fn pairs(xs: List[string], ys: List[string]) -> List[(string, string)]:
 fn names(users: List[User]) -> List[string]:
     [for u in users if u.active => u.name]
 > app/main/names
->   local $0 users: List[User] [param read] value
->     uses $0: entry -> %2 lend, %10 lend
->   local $1 $acc: List[string] [assigned] value
->     uses $1: %1 -> %18 lend, %34 consume last
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %4 -> %7 lend
->   local $6 u: User [read assigned] value
->     uses $6: %24 -> %14 lend, %15 consume last
+>   local $0 users: List[User] [param read]
+>   local $1 $acc: List[string] [assigned]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 u: User [read assigned]
 >   %0 = NewList - [] : List[string]
 >   %1 = Store [$1] %0 : ()
 >   %2 = Read borrow [$0] : List[User]
@@ -174,15 +163,11 @@ fn names(users: List[User]) -> List[string]:
 fn by_name(users: List[User]) -> Map[string, i64]:
     {for u in users if u.active => u.name: u.id}
 > app/main/by_name
->   local $0 users: List[User] [param read] value
->     uses $0: entry -> %2 lend, %10 lend
->   local $1 $acc: Map[string, i64] [assigned] value
->     uses $1: %1 -> %18 lend, %35 consume last
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %4 -> %7 lend
->   local $6 u: User [read assigned] value
->     uses $6: %25 -> %14 lend, %15 lend, %16 consume last
+>   local $0 users: List[User] [param read]
+>   local $1 $acc: Map[string, i64] [assigned]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 u: User [read assigned]
 >   %0 = NewMap [] : Map[string, i64]
 >   %1 = Store [$1] %0 : ()
 >   %2 = Read borrow [$0] : List[User]
@@ -231,19 +216,13 @@ fn by_name(users: List[User]) -> Map[string, i64]:
 fn sizes(users: List[User]) -> List[usize]:
     [for u in users if (n := u.name.len()) > 0 => n]
 > app/main/sizes
->   local $0 users: List[User] [param read] value
->     uses $0: entry -> %2 lend, %10 lend
->   local $1 $acc: List[usize] [assigned] value
->     uses $1: %1 -> %26 lend, %42 consume last
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %4 -> %7 lend
->   local $6 u: User [read assigned] value
->     uses $6: %32 -> %14 consume last
->   local $7 n: usize [:= read assigned] value
->     uses $7: %21 -> %22 lend, %24 consume last
->   local $8 self: string [read] value
->     uses $8: %15 -> %16 lend last
+>   local $0 users: List[User] [param read]
+>   local $1 $acc: List[usize] [assigned]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 u: User [read assigned]
+>   local $7 n: usize [:= read assigned]
+>   local $8 self: string [read]
 >   %0 = NewList - [] : List[usize]
 >   %1 = Store [$1] %0 : ()
 >   %2 = Read borrow [$0] : List[User]

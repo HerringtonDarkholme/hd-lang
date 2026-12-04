@@ -12,11 +12,9 @@
 fn fill(n: usize) -> List[i32]:
     let mut items: List[i32] = []
 > app/main/fill
->   local $0 n: usize [param read] value
->     uses $0: entry -> %4 lend
->   local $1 items: List[i32] [read assigned] value
->     uses $1: %1 -> %7 lend, %18 consume last
->   local $2 i: usize [read assigned mutated] place
+>   local $0 n: usize [param read]
+>   local $1 items: List[i32] [read assigned]
+>   local $2 i: usize [read assigned mutated]
 >   %0 = NewList - [] : List[i32]
 >   %1 = Store [$1] %0 : ()
 >   %20 = Block %18 : List[i32]
@@ -47,12 +45,10 @@ fn fill(n: usize) -> List[i32]:
 fn shift(items: &mut List[i32]) -> void:
     let i: usize = 1
 > app/main/shift
->   local $0 items: &mut List[i32] [param read] value
->     uses $0: entry -> %1 lend, %6 lend
->   local $1 i: usize [read assigned mutated] place
->   local $2 j: usize [read assigned mutated] place
->   local $3 $len: usize [read assigned] value
->     uses $3: entry -> %7 lend
+>   local $0 items: &mut List[i32] [param read]
+>   local $1 i: usize [read assigned mutated]
+>   local $2 j: usize [read assigned mutated]
+>   local $3 $len: usize [read assigned]
 >   %0 = Store [$1] 1:usize : ()
 >   %37 = Block - : ()
     while i < items.len():
@@ -104,12 +100,10 @@ fn shift(items: &mut List[i32]) -> void:
 fn total(items: &List[i32]) -> i32:
     let sum = +0
 > app/main/total
->   local $0 items: &List[i32] [param read] value
->     uses $0: entry -> %2 lend, %6 lend
->   local $1 sum: i32 [read assigned mutated] place
->   local $2 i: usize [read assigned mutated] place
->   local $3 $len: usize [read assigned] value
->     uses $3: entry -> %7 lend
+>   local $0 items: &List[i32] [param read]
+>   local $1 sum: i32 [read assigned mutated]
+>   local $2 i: usize [read assigned mutated]
+>   local $3 $len: usize [read assigned]
 >   %0 = Store [$1] 0:i32 : ()
 >   %24 = Block %23 : i32
     let i: usize = 0

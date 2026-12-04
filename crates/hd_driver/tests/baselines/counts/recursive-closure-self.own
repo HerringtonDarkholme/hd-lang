@@ -5,11 +5,9 @@
 fn sum_to(limit: i32) -> i32:
     sum := fn(n: i32) -> i32:
 > app/main/sum_to
->   local $0 limit: i32 [param read] value
->     uses $0: entry -> %22 lend last
->   local $1 n: i32 [param read] value
->     uses $1: entry -> %1 lend, %4 lend, %6 lend last
->   local $2 sum: fn(i32) -> i32 [:= read assigned captured captured-assigned] place
+>   local $0 limit: i32 [param read]
+>   local $1 n: i32 [param read]
+>   local $2 sum: fn(i32) -> i32 [:= read assigned captured captured-assigned]
 >   %0 = Retain %14 Entry captures #0 : ()
 >   %13 = Drop [$2] : ()
 >   %14 = Block %11 : i32

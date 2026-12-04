@@ -14,18 +14,12 @@ use std.rt.memory.Buffer
 fn last_write() -> usize:
     buf := Buffer::[usize].new(2)
 > std/rt_tests.stage_case/last_write
->   local $0 buf: Buffer[usize] [:= read assigned captured] value
->     uses $0: %10 -> %12 lend, %20 lend, %29 lend last
->   local $1 first: usize [:= read assigned] value
->     uses $1: %27 -> %35 lend, %39 consume last
->   local $3 index: usize [read] value
->     uses $3: %28 -> %30 lend last
->   local $5 index: usize [read] value
->     uses $5: %19 -> %21 lend last
->   local $7 index: usize [read] value
->     uses $7: %11 -> %13 lend last
->   local $8 capacity: usize [read] value
->     uses $8: %0 -> %1 lend, %5 consume last
+>   local $0 buf: Buffer[usize] [:= read assigned captured]
+>   local $1 first: usize [:= read assigned]
+>   local $3 index: usize [read]
+>   local $5 index: usize [read]
+>   local $7 index: usize [read]
+>   local $8 capacity: usize [read]
 >   %0 = Store [$8] 2:usize : ()
 >   %1 = Read copy [$8] : usize
 >   %2 = Call std/rt.memory/size_of[usize] () : usize
@@ -76,24 +70,15 @@ fn last_write() -> usize:
 pub fn main() -> void $ Console:
     println("first ${last_write()}")
 > std/rt_tests.stage_case/main
->   local $0 result: string [read] value
->     uses $0: %36 -> %41 lend last
->   local $1 offset: usize [read] value
->     uses $1: %37 -> %43 lend last
->   local $2 value: u64 [read] value
->     uses $2: %38 -> %40 lend last
->   local $3 width: usize [read] value
->     uses $3: %39 -> %45 lend last
->   local $4 result: string [read] value
->     uses $4: %17 -> %20 lend last
->   local $5 offset: usize [read] value
->     uses $5: %18 -> %23 lend last
->   local $6 text: string [read] value
->     uses $6: %19 -> %25 lend, %28 lend last
->   local $7 size: usize [read] value
->     uses $7: %10 -> %11 lend last
->   local $8 value: u64 [read] value
->     uses $8: %2 -> %3 lend last
+>   local $0 result: string [read]
+>   local $1 offset: usize [read]
+>   local $2 value: u64 [read]
+>   local $3 width: usize [read]
+>   local $4 result: string [read]
+>   local $5 offset: usize [read]
+>   local $6 text: string [read]
+>   local $7 size: usize [read]
+>   local $8 value: u64 [read]
 >   %0 = Call std/rt_tests.stage_case/last_write[] () : usize
 >   %1 = Prim Conv [%0] : u64
 >   %2 = Store [$8] %1 : ()

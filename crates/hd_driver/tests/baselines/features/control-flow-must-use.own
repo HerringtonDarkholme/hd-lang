@@ -11,8 +11,7 @@ enum SaveError:
 fn save(s: string) -> Result[string, SaveError]:
     if s.len() > 0: .Ok(s + "!") else: .Err(SaveError.Failed("empty"))
 > app/main/save
->   local $0 s: string [param read] value
->     uses $0: entry -> %0 lend, %6 lend last
+>   local $0 s: string [param read]
 >   %0 = Read borrow [$0] : string
 >   %1 = Call std/core/bytes_len[] (%0) : usize
 >   %2 = Break L0 %1 : never
@@ -38,10 +37,9 @@ fn save(s: string) -> Result[string, SaveError]:
 fn discard(s: string) -> usize:
     _ := save(s)
 > app/main/discard
->   local $0 s: string [param read] value
->     uses $0: entry -> %0 consume, %19 consume, %42 lend last
->   local $2 s: string [read captured] place
->   local $3 s: string [read captured] place
+>   local $0 s: string [param read]
+>   local $2 s: string [read captured]
+>   local $3 s: string [read captured]
 >   %0 = Read borrow [$0] : string
 >   %1 = Box #3 #255 : ()
 >   %2 = Store [$3] %0 : ()
@@ -101,8 +99,7 @@ fn discard(s: string) -> usize:
 fn unused(s: string) -> usize:
     _kept := s
 > app/main/unused
->   local $0 s: string [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 s: string [param read]
 >   %5 = Intrinsic ParamOwned [0:i32] : bool
 >   %6 = Drop [$0] : ()
 >   %7 = Block - : ()

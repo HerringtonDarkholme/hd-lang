@@ -5,10 +5,8 @@
 # parameter takes its borrowed input's own count at Cold or fresh Entry.
 fn plain(captured: string) -> (fn(string) -> (string, string)):
 > app/main/plain
->   local $0 captured: string [param read captured] value
->     uses $0: entry -> %3 consume, %11 consume last
->   local $1 value: string [param read] value
->     uses $1: entry -> %5 consume last
+>   local $0 captured: string [param read captured]
+>   local $1 value: string [param read]
 >   %1 = Retain %14 Entry local $0 #0 : ()
     fn(value: string) -> (string, string): (captured, value)
 >   %0 = Retain %10 Entry captures #0 : ()
@@ -30,10 +28,8 @@ fn plain(captured: string) -> (fn(string) -> (string, string)):
 
 fn cold_capture(captured: string) -> (fn!(string) -> (string, string)):
 > app/main/cold_capture
->   local $0 captured: string [param read captured] value
->     uses $0: entry -> %8 consume, %16 consume last
->   local $1 value: string [param read] value
->     uses $1: entry -> %10 consume last
+>   local $0 captured: string [param read captured]
+>   local $1 value: string [param read]
 >   %7 = Retain %19 Entry local $0 #0 : ()
     fn!(value: string) -> (string, string): (captured, value)
 >   %0 = Retain %15 Cold local $1 #0 : ()

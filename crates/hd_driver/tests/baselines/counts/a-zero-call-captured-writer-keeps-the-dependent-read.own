@@ -17,8 +17,7 @@ struct Holder:
 fn name_of(p: &P) -> &string:
     &p.name
 > app/main/name_of
->   local $0 p: &P [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 p: &P [param read]
 >   %0 = Ref local [*$0 .name] : &string
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = LoanClose %1 : ()
@@ -27,15 +26,11 @@ fn name_of(p: &P) -> &string:
 fn repeat[F < FnMut() -> void](n: usize, mut f: F) -> void:
     for _ in 0..n:
 > app/main/repeat
->   local $0 n: usize [param read] value
->     uses $0: entry -> %0 consume last
->   local $1 f: F [param read] value
->     uses $1: entry -> %15 lend
->   local $2 $cur: usize [assigned] place
->   local $3 $end: usize [assigned] value
->     uses $3: %5 -> %9 lend
->   local $4 $incl: bool [assigned] value
->     uses $4: none
+>   local $0 n: usize [param read]
+>   local $1 f: F [param read]
+>   local $2 $cur: usize [assigned]
+>   local $3 $end: usize [assigned]
+>   local $4 $incl: bool [assigned]
 >   %0 = Read copy [$0] : usize
 >   %1 = NewStruct [0:usize %0 0:bool] : Range[usize]
 >   %2 = Read copy [%1 .start] : usize
@@ -70,14 +65,12 @@ fn repeat[F < FnMut() -> void](n: usize, mut f: F) -> void:
 fn element() -> string:
     let mut ps = [box(P { name: "a" })]
 > app/main/element
->   local $0 $ref: P [read assigned captured captured-assigned] place
->   local $1 ps: List[*mut P] [read assigned captured] place
+>   local $0 $ref: P [read assigned captured captured-assigned]
+>   local $1 ps: List[*mut P] [read assigned captured]
 >     frame cell [$1]
->   local $2 change: closure fn() -> () [:= read assigned] value
->     uses $2: %20 -> %27 consume last
->   local $3 $ref: P [read assigned captured captured-assigned] place
->   local $4 d: &string [:= read assigned] value
->     uses $4: %26 -> %30 lend last
+>   local $2 change: closure fn() -> () [:= read assigned]
+>   local $3 $ref: P [read assigned captured captured-assigned]
+>   local $4 d: &string [:= read assigned]
 >   %0 = NewStruct ["a"] : P
 >   %1 = Box #0 #1 : ()
 >   %2 = Store [$0] %0 : ()
@@ -127,14 +120,12 @@ fn element() -> string:
 fn field() -> string:
     let mut h = Holder { p: box(P { name: "e" }) }
 > app/main/field
->   local $0 $ref: P [read assigned captured captured-assigned] place
->   local $1 h: Holder [read assigned captured captured-assigned] place
+>   local $0 $ref: P [read assigned captured captured-assigned]
+>   local $1 h: Holder [read assigned captured captured-assigned]
 >     frame cell [$1]
->   local $2 change: closure fn() -> () [:= read assigned] value
->     uses $2: %21 -> %27 consume last
->   local $3 $ref: P [read assigned captured captured-assigned] place
->   local $4 d: &string [:= read assigned] value
->     uses $4: %26 -> %30 lend last
+>   local $2 change: closure fn() -> () [:= read assigned]
+>   local $3 $ref: P [read assigned captured captured-assigned]
+>   local $4 d: &string [:= read assigned]
 >   %0 = NewStruct ["e"] : P
 >   %1 = Box #0 #1 : ()
 >   %2 = Store [$0] %0 : ()

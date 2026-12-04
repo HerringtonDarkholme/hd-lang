@@ -10,15 +10,11 @@ use std.meta.inline
 fn each(xs: List[string], f: fn(string) -> void) -> void:
     for x in xs:
 > app/main/each
->   local $0 xs: List[string] [param read] value
->     uses $0: entry -> %0 lend, %8 lend
->   local $1 f: fn(string) -> () [param read] value
->     uses $1: entry -> %12 lend
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %2 -> %5 lend
->   local $6 x: string [read assigned] value
->     uses $6: %19 -> %13 lend last
+>   local $0 xs: List[string] [param read]
+>   local $1 f: fn(string) -> () [param read]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 x: string [read assigned]
 >   %0 = Read borrow [$0] : List[string]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = Store [$5] %1 : ()
@@ -66,8 +62,7 @@ fn each(xs: List[string], f: fn(string) -> void) -> void:
 fn keep(f: fn() -> void) -> fn() -> void:
     f
 > app/main/keep
->   local $0 f: fn() -> () [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 f: fn() -> () [param read]
 >   %0 = Read borrow [$0] : fn() -> ()
 >   %1 = Intrinsic ParamOwned [0:i32] : bool
 >   %2 = Drop [$0] : ()
@@ -80,15 +75,11 @@ fn keep(f: fn() -> void) -> fn() -> void:
 fn run(xs: List[string], g: fn(fn() -> void) -> void) -> usize:
     let n: usize = 0
 > app/main/run
->   local $0 xs: List[string] [param read] value
->     uses $0: entry -> %2 lend last
->   local $1 g: fn(fn() -> ()) -> () [param read] value
->     uses $1: entry -> %42 lend last
->   local $2 n: usize [read assigned captured captured-assigned] place
->   local $3 x: string [param read] value
->     uses $3: entry -> %6 lend last
->   local $4 later: fn() -> () [:= read assigned] value
->     uses $4: %37 -> %38 lend last
+>   local $0 xs: List[string] [param read]
+>   local $1 g: fn(fn() -> ()) -> () [param read]
+>   local $2 n: usize [read assigned captured captured-assigned]
+>   local $3 x: string [param read]
+>   local $4 later: fn() -> () [:= read assigned]
 >   %0 = Box #2 #1 : ()
 >   %1 = Store [$2] 0:usize : ()
 >   %57 = Drop [$2] : ()

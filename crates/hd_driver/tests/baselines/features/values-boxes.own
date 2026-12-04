@@ -14,19 +14,13 @@ struct Holder:
 
 fn copy_box(s: string, t: string) -> usize:
 > app/main/copy_box
->   local $0 s: string [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 t: string [param read] value
->     uses $1: entry -> %12 consume last
->   local $2 p: Point [read assigned mutated] value ×2
->     uses $2: %5 -> %6 consume last; %14 -> %26 consume last
->   local $3 $ref: Point [read assigned captured captured-assigned] place
->   local $4 copy: *mut Point [:= read assigned] value
->     uses $4: %11 -> %16 lend last
->   local $5 self: string [read] value
->     uses $5: %28 -> %29 lend last
->   local $6 self: string [read] value
->     uses $6: %18 -> %19 lend last
+>   local $0 s: string [param read]
+>   local $1 t: string [param read]
+>   local $2 p: Point [read assigned mutated]
+>   local $3 $ref: Point [read assigned captured captured-assigned]
+>   local $4 copy: *mut Point [:= read assigned]
+>   local $5 self: string [read]
+>   local $6 self: string [read]
 >   %0 = Retain %38 Entry local $0 #0 : ()
 >   %1 = Retain %38 Entry local $1 #0 : ()
     let mut p = Point { name: s }
@@ -76,9 +70,8 @@ fn copy_box(s: string, t: string) -> usize:
 
 fn move_box(s: string) -> *mut Point:
 > app/main/move_box
->   local $0 s: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $2 $ref: Point [read assigned captured captured-assigned] place
+>   local $0 s: string [param read]
+>   local $2 $ref: Point [read assigned captured captured-assigned]
 >   %0 = Retain %8 Entry local $0 #0 : ()
     p := Point { name: s }
 >   %1 = Read move [$0] : string
@@ -96,17 +89,12 @@ fn move_box(s: string) -> *mut Point:
 
 fn shared(s: string, t: string) -> usize:
 > app/main/shared
->   local $0 s: string [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 t: string [param read] value
->     uses $1: entry -> %13 consume last
->   local $2 $ref: Point [read assigned captured captured-assigned] place
->   local $3 b: *mut Point [:= read assigned] value
->     uses $3: %8 -> %9 consume, %15 lend last
->   local $4 h: Holder [:= read assigned] value
->     uses $4: %12 -> %18 lend last
->   local $5 self: string [read] value
->     uses $5: %20 -> %21 lend last
+>   local $0 s: string [param read]
+>   local $1 t: string [param read]
+>   local $2 $ref: Point [read assigned captured captured-assigned]
+>   local $3 b: *mut Point [:= read assigned]
+>   local $4 h: Holder [:= read assigned]
+>   local $5 self: string [read]
 >   %0 = Retain %30 Entry local $0 #0 : ()
 >   %1 = Retain %30 Entry local $1 #0 : ()
     b := box(Point { name: s })

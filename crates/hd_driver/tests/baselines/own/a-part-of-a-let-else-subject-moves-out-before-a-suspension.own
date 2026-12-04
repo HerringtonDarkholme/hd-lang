@@ -16,10 +16,8 @@ struct C:
 impl C:
     fn add!(&mut self, q: *mut Query) -> Result[void, string]:
 > app/main/impl C.add
->   local $0 self: &mut C [param read] value
->     uses $0: entry -> %7 lend, %11 lend last
->   local $1 q: *mut Query [param read] value
->     uses $1: entry -> %8 lend last
+>   local $0 self: &mut C [param read]
+>   local $1 q: *mut Query [param read]
 >   %0 = Retain %16 Cold local $0 #0 : ()
 >   %1 = Retain %16 Entry local $0 #0 : ()
 >   %2 = Retain %16 Cold local $1 #0 : ()
@@ -53,16 +51,11 @@ impl C:
 
     fn body!(&mut self, body: Body) -> Result[void, string]:
 > app/main/impl C.body
->   local $0 self: &mut C [param read] value
->     uses $0: entry -> %31 lend, %66 lend last
->   local $1 body: Body [param read] value
->     uses $1: entry -> %8 lend last
->   local $2 update: *mut Query [read assigned] value
->     uses $2: %20 -> %32 consume last
->   local $3 extract: *mut Query? [read assigned] value
->     uses $3: %23 -> %47 lend last
->   local $4 x: *mut Query [read assigned] value
->     uses $4: %58 -> %68 consume last
+>   local $0 self: &mut C [param read]
+>   local $1 body: Body [param read]
+>   local $2 update: *mut Query [read assigned]
+>   local $3 extract: *mut Query? [read assigned]
+>   local $4 x: *mut Query [read assigned]
 >   %0 = Retain %88 Cold local $0 #0 : ()
 >   %1 = Retain %88 Entry local $0 #0 : ()
 >   %2 = Retain %88 Cold local $1 #0 : ()

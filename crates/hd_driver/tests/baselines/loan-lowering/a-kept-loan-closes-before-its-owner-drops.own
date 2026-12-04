@@ -10,10 +10,8 @@ struct Box:
 fn bump(a: *mut Box, b: &Box) -> i32:
     a.n = 1
 > app/main/bump
->   local $0 a: *mut Box [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 b: &Box [param read] value
->     uses $1: entry -> %2 lend last
+>   local $0 a: *mut Box [param read]
+>   local $1 b: &Box [param read]
 >   %0 = Coerce 1:i32 [Weaken -] : i32
 >   %1 = Store [*$0 .n] %0 : ()
 >   %3 = Intrinsic ParamOwned [0:i32] : bool
@@ -27,11 +25,9 @@ fn bump(a: *mut Box, b: &Box) -> i32:
 
 fn last(y: *mut Box) -> i32:
 > app/main/last
->   local $0 y: *mut Box [param read] value
->     uses $0: entry -> %6 consume last
->   local $1 $ref: Box [read assigned captured captured-assigned] place
->   local $2 x: *mut Box [:= read assigned] value
->     uses $2: %5 -> %8 lend last
+>   local $0 y: *mut Box [param read]
+>   local $1 $ref: Box [read assigned captured captured-assigned]
+>   local $2 x: *mut Box [:= read assigned]
 >   %0 = Retain %15 Entry local $0 #0 : ()
     x := box(Box { n: 0 })
 >   %1 = NewStruct [0:i32] : Box

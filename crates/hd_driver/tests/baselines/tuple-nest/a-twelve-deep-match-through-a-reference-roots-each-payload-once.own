@@ -7,33 +7,20 @@
 fn last(x: (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, string))))))))))))) -> string:
     match &x:
 > app/main/last
->   local $0 x: (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, string)))))))))))) [param read captured] place
->   local $1 a0: string [assigned] value
->     uses $1: none
->   local $2 a1: string [assigned] value
->     uses $2: none
->   local $3 a2: string [assigned] value
->     uses $3: none
->   local $4 a3: string [assigned] value
->     uses $4: none
->   local $5 a4: string [assigned] value
->     uses $5: none
->   local $6 a5: string [assigned] value
->     uses $6: none
->   local $7 a6: string [assigned] value
->     uses $7: none
->   local $8 a7: string [assigned] value
->     uses $8: none
->   local $9 a8: string [assigned] value
->     uses $9: none
->   local $10 a9: string [assigned] value
->     uses $10: none
->   local $11 a10: string [assigned] value
->     uses $11: none
->   local $12 a11: string [assigned] value
->     uses $12: none
->   local $13 z: string [read assigned] value
->     uses $13: %41 -> %2 consume last
+>   local $0 x: (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, string)))))))))))) [param read captured]
+>   local $1 a0: string [assigned]
+>   local $2 a1: string [assigned]
+>   local $3 a2: string [assigned]
+>   local $4 a3: string [assigned]
+>   local $5 a4: string [assigned]
+>   local $6 a5: string [assigned]
+>   local $7 a6: string [assigned]
+>   local $8 a7: string [assigned]
+>   local $9 a8: string [assigned]
+>   local $10 a9: string [assigned]
+>   local $11 a10: string [assigned]
+>   local $12 a11: string [assigned]
+>   local $13 z: string [read assigned]
 >   %0 = Box #0 #0 : ()
 >   %1 = Ref local frame [$0] : &(string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, string))))))))))))
 >   %43 = Block - : never
@@ -91,8 +78,7 @@ fn last(x: (string, (string, (string, (string, (string, (string, (string, (strin
 pub fn main() -> void $ Console:
     t := "s"
 > app/main/main
->   local $0 t: string [:= read assigned] value
->     uses $0: %0 -> %1 consume, %3 consume, %6 consume, %9 consume, %12 consume, %15 consume, %18 consume, %21 consume, %24 consume, %27 consume, %30 consume, %33 consume, %36 consume last
+>   local $0 t: string [:= read assigned]
 >   %0 = Store [$0] "s" : ()
 >   %41 = Block - : ()
     println(last((t, (t, (t, (t, (t, (t, (t, (t, (t, (t, (t, (t, t))))))))))))))

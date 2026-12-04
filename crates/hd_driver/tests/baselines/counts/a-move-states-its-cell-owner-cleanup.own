@@ -9,10 +9,8 @@ use std.time.{Clock, ms, sleep}
 fn same[T](a: &T, b: &T) -> bool:
     a is b
 > std/rt_tests.stage_case/same
->   local $0 a: &T [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 b: &T [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 a: &T [param read]
+>   local $1 b: &T [param read]
 >   %0 = Read borrow [$0] : &T
 >   %1 = Read borrow [$1] : &T
 >   %2 = Is %0 %1 : bool
@@ -20,9 +18,8 @@ fn same[T](a: &T, b: &T) -> bool:
 
 fn take![T < 'static](value: T) -> T $ Clock:
 > std/rt_tests.stage_case/take
->   local $0 value: T [param read captured] place
->   local $1 count: i64 [read] value
->     uses $1: %16 -> %17 lend last
+>   local $0 value: T [param read captured]
+>   local $1 count: i64 [read]
 >   %0 = Retain %29 Cold local $0 #0 : ()
 >   %1 = Retain %29 Entry local $0 #0 : ()
 >   %5 = Retain %29 Cold referent $0 #8 : ()
@@ -68,9 +65,8 @@ fn take![T < 'static](value: T) -> T $ Clock:
 
 @cold
 > std/rt_tests.stage_case/stack
->   local $0 value: T [param read captured] place
->   local $1 $temporary_owner: bool [read assigned] value
->     uses $1: entry -> %12 lend last
+>   local $0 value: T [param read captured]
+>   local $1 $temporary_owner: bool [read assigned]
 >   %1 = Retain %16 Entry local $0 #0 : ()
 fn stack[T](value: T) -> T:
     _ := same(&value, &value)
@@ -96,8 +92,7 @@ fn stack[T](value: T) -> T:
 
 @cold
 > std/rt_tests.stage_case/direct
->   local $0 value: T [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 value: T [param read]
 >   %0 = Retain %4 Entry local $0 #0 : ()
 fn direct[T](value: T) -> T:
     value

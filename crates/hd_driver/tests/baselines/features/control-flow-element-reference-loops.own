@@ -9,13 +9,11 @@
 fn total_len(xs: List[string]) -> usize:
     let n: usize = 0
 > app/main/total_len
->   local $0 xs: List[string] [param read] place
->   local $1 n: usize [read assigned mutated] place
->   local $2 $len: usize [assigned] value
->     uses $2: %3 -> %6 lend
->   local $3 $pos: usize [assigned] place
->   local $4 p: &string [read assigned] value
->     uses $4: %20 -> %14 lend last
+>   local $0 xs: List[string] [param read]
+>   local $1 n: usize [read assigned mutated]
+>   local $2 $len: usize [assigned]
+>   local $3 $pos: usize [assigned]
+>   local $4 p: &string [read assigned]
 >   %0 = Store [$1] 0:usize : ()
 >   %32 = Intrinsic ParamOwned [0:i32] : bool
 >   %33 = Drop [$0] : ()
@@ -61,14 +59,11 @@ fn total_len(xs: List[string]) -> usize:
 fn through_ref(r: &List[string]) -> usize:
     let n: usize = 0
 > app/main/through_ref
->   local $0 r: &List[string] [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 n: usize [read assigned mutated] place
->   local $2 $len: usize [assigned] value
->     uses $2: %3 -> %6 lend
->   local $3 $pos: usize [assigned] place
->   local $4 p: &string [read assigned] value
->     uses $4: %21 -> %15 lend last
+>   local $0 r: &List[string] [param read]
+>   local $1 n: usize [read assigned mutated]
+>   local $2 $len: usize [assigned]
+>   local $3 $pos: usize [assigned]
+>   local $4 p: &string [read assigned]
 >   %0 = Store [$1] 0:usize : ()
 >   %35 = Block %34 : usize
     for p in &r:
@@ -111,14 +106,11 @@ fn through_ref(r: &List[string]) -> usize:
 
 fn shouted(prices: List[string]) -> List[string]:
 > app/main/shouted
->   local $0 prices: List[string] [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 out: List[string] [read assigned] place
->   local $2 $len: usize [assigned] value
->     uses $2: %6 -> %10 lend
->   local $3 $pos: usize [assigned] place
->   local $4 p: &mut string [read assigned] value
->     uses $4: %24 -> %18 lend, %20 lend last
+>   local $0 prices: List[string] [param read]
+>   local $1 out: List[string] [read assigned]
+>   local $2 $len: usize [assigned]
+>   local $3 $pos: usize [assigned]
+>   local $4 p: &mut string [read assigned]
 >   %0 = Retain %38 Entry local $0 #0 : ()
     let mut out = prices
 >   %1 = Read move [$0] : List[string]

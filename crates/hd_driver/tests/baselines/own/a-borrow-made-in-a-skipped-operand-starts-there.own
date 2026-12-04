@@ -5,58 +5,32 @@
 # at the `Store` into `args` before the `if`.
 fn greeting(input: string) -> string:
 > app/main/greeting
->   local $0 input: string [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 args: List[string] [:= read assigned] value
->     uses $1: %18 -> %19 lend, %22 lend, %98 lend last
->   local $2 name: string [:= read assigned] value
->     uses $2: %24 -> %25 lend, %32 lend last
->   local $4 result: string [read] value
->     uses $4: %159 -> %164 lend last
->   local $5 offset: usize [read] value
->     uses $5: %160 -> %166 lend last
->   local $6 value: u64 [read] value
->     uses $6: %161 -> %163 lend last
->   local $7 width: usize [read] value
->     uses $7: %162 -> %168 lend last
->   local $8 result: string [read] value
->     uses $8: %140 -> %143 lend last
->   local $9 offset: usize [read] value
->     uses $9: %141 -> %146 lend last
->   local $10 text: string [read] value
->     uses $10: %142 -> %148 lend, %151 lend last
->   local $11 result: string [read] value
->     uses $11: %119 -> %124 lend last
->   local $12 offset: usize [read] value
->     uses $12: %120 -> %127 lend last
->   local $13 text: string [read] value
->     uses $13: %123 -> %129 lend, %132 lend last
->   local $14 size: usize [read] value
->     uses $14: %112 -> %113 lend last
->   local $15 value: u64 [read] value
->     uses $15: %103 -> %104 lend last
->   local $16 value: string [read] value
->     uses $16: %92 -> %93 lend last
->   local $17 result: string [read] value
->     uses $17: %68 -> %72 lend last
->   local $18 offset: usize [read] value
->     uses $18: %69 -> %75 lend last
->   local $19 text: string [read] value
->     uses $19: %71 -> %77 lend, %80 lend last
->   local $20 result: string [read] value
->     uses $20: %49 -> %52 lend last
->   local $21 offset: usize [read] value
->     uses $21: %50 -> %55 lend last
->   local $22 text: string [read] value
->     uses $22: %51 -> %57 lend, %60 lend last
->   local $23 size: usize [read] value
->     uses $23: %42 -> %43 lend last
->   local $24 value: string [read] value
->     uses $24: %34 -> %35 lend last
->   local $25 self: Split [read] value
->     uses $25: %11 -> %12 consume last
->   local $27 separator: string [read] value
->     uses $27: %1 -> %4 consume last
+>   local $0 input: string [param read]
+>   local $1 args: List[string] [:= read assigned]
+>   local $2 name: string [:= read assigned]
+>   local $4 result: string [read]
+>   local $5 offset: usize [read]
+>   local $6 value: u64 [read]
+>   local $7 width: usize [read]
+>   local $8 result: string [read]
+>   local $9 offset: usize [read]
+>   local $10 text: string [read]
+>   local $11 result: string [read]
+>   local $12 offset: usize [read]
+>   local $13 text: string [read]
+>   local $14 size: usize [read]
+>   local $15 value: u64 [read]
+>   local $16 value: string [read]
+>   local $17 result: string [read]
+>   local $18 offset: usize [read]
+>   local $19 text: string [read]
+>   local $20 result: string [read]
+>   local $21 offset: usize [read]
+>   local $22 text: string [read]
+>   local $23 size: usize [read]
+>   local $24 value: string [read]
+>   local $25 self: Split [read]
+>   local $27 separator: string [read]
 >   %0 = Retain %176 Entry local $0 #0 : ()
     args := input.split(",").collect::[List[string]]()
 >   %1 = Store [$27] "," : ()

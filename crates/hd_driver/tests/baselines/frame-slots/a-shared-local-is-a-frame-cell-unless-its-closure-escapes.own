@@ -10,15 +10,11 @@
 fn each(xs: List[string], f: fn(string) -> void) -> void:
     for x in xs:
 > app/main/each
->   local $0 xs: List[string] [param read] value
->     uses $0: entry -> %0 lend, %8 lend
->   local $1 f: fn(string) -> () [param read] value
->     uses $1: entry -> %12 lend
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %2 -> %5 lend
->   local $6 x: string [read assigned] value
->     uses $6: %19 -> %13 lend last
+>   local $0 xs: List[string] [param read]
+>   local $1 f: fn(string) -> () [param read]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 x: string [read assigned]
 >   %0 = Read borrow [$0] : List[string]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = Store [$5] %1 : ()
@@ -65,12 +61,10 @@ fn each(xs: List[string], f: fn(string) -> void) -> void:
 fn lent(xs: List[string]) -> usize:
     let n: usize = 0
 > app/main/lent
->   local $0 xs: List[string] [param read] value
->     uses $0: entry -> %2 lend last
->   local $1 n: usize [read assigned captured captured-assigned] place
+>   local $0 xs: List[string] [param read]
+>   local $1 n: usize [read assigned captured captured-assigned]
 >     frame cell [$1]
->   local $2 x: string [param read] value
->     uses $2: entry -> %6 lend last
+>   local $2 x: string [param read]
 >   %0 = Box #1 #0 : ()
 >   %1 = Store [$1] 0:usize : ()
 >   %27 = Drop [$1] : ()
@@ -116,7 +110,7 @@ fn lent(xs: List[string]) -> usize:
 fn returned() -> fn() -> void:
     let n: usize = 0
 > app/main/returned
->   local $0 n: usize [read assigned captured captured-assigned] place
+>   local $0 n: usize [read assigned captured captured-assigned]
 >   %0 = Box #0 #1 : ()
 >   %1 = Store [$0] 0:usize : ()
 >   %13 = Drop [$0] : ()
@@ -142,10 +136,9 @@ fn returned() -> fn() -> void:
 fn listed() -> usize:
     let n: usize = 0
 > app/main/listed
->   local $0 n: usize [read assigned captured captured-assigned] place
+>   local $0 n: usize [read assigned captured captured-assigned]
 >     frame cell [$0]
->   local $1 fs: List[fn() -> ()] [read assigned] value
->     uses $1: %13 -> %14 lend last
+>   local $1 fs: List[fn() -> ()] [read assigned]
 >   %0 = Box #0 #0 : ()
 >   %1 = Store [$0] 0:usize : ()
 >   %21 = Drop [$0] : ()
@@ -181,9 +174,8 @@ fn listed() -> usize:
 fn pushed(fs: &mut List[fn() -> void]) -> void:
     let n: usize = 0
 > app/main/pushed
->   local $0 fs: &mut List[fn() -> ()] [param read] value
->     uses $0: entry -> %14 lend last
->   local $1 n: usize [read assigned captured captured-assigned] place
+>   local $0 fs: &mut List[fn() -> ()] [param read]
+>   local $1 n: usize [read assigned captured captured-assigned]
 >   %0 = Box #1 #1 : ()
 >   %1 = Store [$1] 0:usize : ()
 >   %16 = Drop [$1] : ()
@@ -212,11 +204,10 @@ fn pushed(fs: &mut List[fn() -> void]) -> void:
 fn captured() -> usize:
     let n: usize = 0
 > app/main/captured
->   local $0 n: usize [read assigned captured captured-assigned] place
+>   local $0 n: usize [read assigned captured captured-assigned]
 >     frame cell [$0]
->   local $1 inc: closure fn() -> () [read assigned captured] value
+>   local $1 inc: closure fn() -> () [read assigned captured]
 >     frame cell [$1]
->     uses $1: %13 -> %16 lend, %20 lend, %24 lend last
 >   %0 = Box #0 #0 : ()
 >   %1 = Store [$0] 0:usize : ()
 >   %12 = Box #1 #0 : ()

@@ -7,56 +7,33 @@
 pub fn main() -> void $ Console:
     let mut xs = [1i64, 2, 3]
 > app/main/main
->   local $0 xs: List[i64] [read assigned captured captured-assigned] place
+>   local $0 xs: List[i64] [read assigned captured captured-assigned]
 >     frame cell [$0]
->   local $2 n: usize [:= read assigned] value
->     uses $2: %12 -> %14 consume last
->   local $3 s: i64 [read assigned mutated] place
->   local $4 $cur: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %19 -> %23 lend
->   local $6 $incl: bool [assigned] value
->     uses $6: none
->   local $7 i: usize [read assigned] value
->     uses $7: %26 -> %31 lend last
->   local $9 result: string [read] value
->     uses $9: %157 -> %162 lend last
->   local $10 offset: usize [read] value
->     uses $10: %158 -> %164 lend last
->   local $11 value: u64 [read] value
->     uses $11: %159 -> %161 lend last
->   local $12 width: usize [read] value
->     uses $12: %160 -> %166 lend last
->   local $13 result: string [read] value
->     uses $13: %138 -> %141 lend last
->   local $14 offset: usize [read] value
->     uses $14: %139 -> %144 lend last
->   local $15 text: string [read] value
->     uses $15: %140 -> %146 lend, %149 lend last
->   local $16 result: string [read] value
->     uses $16: %107 -> %112 lend last
->   local $17 offset: usize [read] value
->     uses $17: %108 -> %114 lend last
->   local $18 value: i64 [read] value
->     uses $18: %109 -> %111 consume last
->   local $19 width: usize [read] value
->     uses $19: %110 -> %116 consume last
->   local $20 size: usize [read] value
->     uses $20: %100 -> %101 lend last
->   local $21 value: u64 [read] value
->     uses $21: %91 -> %92 lend last
->   local $22 value: i64 [read] value
->     uses $22: %52 -> %53 consume last
->   local $23 value: i64 [read] value
->     uses $23: %54 -> %55 consume, %73 lend last
->   local $24 value: i64 [read] value
->     uses $24: %117 -> %120 lend, %125 lend last
->   local $25 destination: Ptr[u8] [read] value
->     uses $25: %118 -> %122 lend, %127 lend last
->   local $26 width: usize [read] value
->     uses $26: %119 -> %123 lend last
->   local $27 value: i64 [read] value
->     uses $27: %56 -> %57 lend, %59 lend last, %65 lend last
+>   local $2 n: usize [:= read assigned]
+>   local $3 s: i64 [read assigned mutated]
+>   local $4 $cur: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 $incl: bool [assigned]
+>   local $7 i: usize [read assigned]
+>   local $9 result: string [read]
+>   local $10 offset: usize [read]
+>   local $11 value: u64 [read]
+>   local $12 width: usize [read]
+>   local $13 result: string [read]
+>   local $14 offset: usize [read]
+>   local $15 text: string [read]
+>   local $16 result: string [read]
+>   local $17 offset: usize [read]
+>   local $18 value: i64 [read]
+>   local $19 width: usize [read]
+>   local $20 size: usize [read]
+>   local $21 value: u64 [read]
+>   local $22 value: i64 [read]
+>   local $23 value: i64 [read]
+>   local $24 value: i64 [read]
+>   local $25 destination: Ptr[u8] [read]
+>   local $26 width: usize [read]
+>   local $27 value: i64 [read]
 >   %0 = Coerce 1:i64 [Identity -] : i64
 >   %1 = Coerce 2:i64 [Identity -] : i64
 >   %2 = Coerce 3:i64 [Identity -] : i64

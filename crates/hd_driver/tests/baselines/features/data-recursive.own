@@ -11,11 +11,9 @@ struct Chain:
 
 fn push_front(head: *Chain?, name: string) -> *Chain:
 > app/main/push_front
->   local $0 head: *Chain? [param read] value
->     uses $0: entry -> %4 consume last
->   local $1 name: string [param read] value
->     uses $1: entry -> %2 consume last
->   local $2 $ref: Chain [read assigned captured captured-assigned] place
+>   local $0 head: *Chain? [param read]
+>   local $1 name: string [param read]
+>   local $2 $ref: Chain [read assigned captured captured-assigned]
 >   %0 = Retain %13 Entry local $0 #0 : ()
 >   %1 = Retain %13 Entry local $1 #0 : ()
     box(Chain { name: name, next: head })
@@ -37,14 +35,11 @@ fn push_front(head: *Chain?, name: string) -> *Chain:
 
 fn total(head: *Chain?) -> usize:
 > app/main/total
->   local $0 head: *Chain? [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 n: usize [read assigned mutated] place
->   local $2 cur: *Chain? [read assigned mutated] place
->   local $3 c: *Chain [read assigned] value
->     uses $3: %26 -> %7 lend, %18 lend last
->   local $4 self: string [read] value
->     uses $4: %9 -> %10 lend last
+>   local $0 head: *Chain? [param read]
+>   local $1 n: usize [read assigned mutated]
+>   local $2 cur: *Chain? [read assigned mutated]
+>   local $3 c: *Chain [read assigned]
+>   local $4 self: string [read]
 >   %0 = Retain %43 Entry local $0 #0 : ()
     let n: usize = 0
 >   %1 = Store [$1] 0:usize : ()

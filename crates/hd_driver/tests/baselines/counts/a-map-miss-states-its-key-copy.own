@@ -5,10 +5,8 @@
 fn bump(items: &mut Map[string, i32], key: string) -> void:
     *items.get_or_insert(key, +0) += 1
 > app/main/bump
->   local $0 items: &mut Map[string, i32] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 key: string [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 items: &mut Map[string, i32] [param read]
+>   local $1 key: string [param read]
 >   %0 = Read borrow [$0] : &mut Map[string, i32]
 >   %1 = Read borrow [$1] : string
 >   %2 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V].get_or_insert[string, i32] (%0, %1, 0:i32) : &mut i32
@@ -29,10 +27,8 @@ fn bump(items: &mut Map[string, i32], key: string) -> void:
 fn scalar(items: &mut Map[usize, i32], key: usize) -> void:
     *items.get_or_insert(key, +0) += 1
 > app/main/scalar
->   local $0 items: &mut Map[usize, i32] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 key: usize [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 items: &mut Map[usize, i32] [param read]
+>   local $1 key: usize [param read]
 >   %0 = Read borrow [$0] : &mut Map[usize, i32]
 >   %1 = Read copy [$1] : usize
 >   %2 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V].get_or_insert[usize, i32] (%0, %1, 0:i32) : &mut i32

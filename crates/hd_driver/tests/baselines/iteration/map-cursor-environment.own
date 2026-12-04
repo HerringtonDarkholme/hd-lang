@@ -8,8 +8,7 @@ use std.iter.MapEntries
 fn cursor(values: Map[u64, (u8, u64)]) -> MapEntries[u64, (u8, u64)]:
     values.iter()
 > app/main/cursor
->   local $0 values: Map[u64, (u8, u64)] [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 values: Map[u64, (u8, u64)] [param read]
 >   %0 = Read borrow [$0] : Map[u64, (u8, u64)]
 >   %1 = Call std/iter/map_steps[u64, (u8, u64)] (%0) : fn(usize) -> (usize, (u64, (u8, u64)))?
 >   %2 = Retain %1 Operation operand 0 #0 : ()

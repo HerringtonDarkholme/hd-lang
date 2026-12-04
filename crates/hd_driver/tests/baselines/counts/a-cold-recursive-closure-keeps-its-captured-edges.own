@@ -4,11 +4,9 @@
 # expected: each cold closure states one capture packet, including recursive self; concrete generic scalar fields need no count.
 fn make(value: string) -> fn!(usize) -> string:
 > app/main/make
->   local $0 value: string [param read captured] value
->     uses $0: entry -> %9 consume, %28 consume last
->   local $1 n: usize [param read] value
->     uses $1: entry -> %7 lend, %13 lend last
->   local $2 read: fn!(usize) -> string [:= read assigned captured captured-assigned] place
+>   local $0 value: string [param read captured]
+>   local $1 n: usize [param read]
+>   local $2 read: fn!(usize) -> string [:= read assigned captured captured-assigned]
 >   %5 = Retain %37 Entry local $0 #0 : ()
     read := fn!(n: usize) -> string:
 >   %0 = Retain %26 Cold row #0 : ()
@@ -67,8 +65,7 @@ fn make(value: string) -> fn!(usize) -> string:
 
 fn generic[T < 'static](value: T) -> fn!() -> T:
 > app/main/generic
->   local $0 value: T [param read captured] value
->     uses $0: entry -> %6 consume, %10 consume last
+>   local $0 value: T [param read captured]
 >   %5 = Retain %13 Entry local $0 #0 : ()
     fn!() -> T: value
 >   %0 = Retain %9 Cold row #0 : ()
@@ -97,12 +94,9 @@ fn generic[T < 'static](value: T) -> fn!() -> T:
 pub fn main!() -> void $ Console:
     read := make("kept")
 > app/main/main
->   local $0 read: fn!(usize) -> string [:= read assigned] value
->     uses $0: %5 -> %6 lend last
->   local $1 text: fn!() -> string [:= read assigned] value
->     uses $1: %18 -> %21 lend last
->   local $2 number: fn!() -> i32 [:= read assigned] value
->     uses $2: %20 -> %32 lend last
+>   local $0 read: fn!(usize) -> string [:= read assigned]
+>   local $1 text: fn!() -> string [:= read assigned]
+>   local $2 number: fn!() -> i32 [:= read assigned]
 >   %0 = Retain %42 Cold row #0 : ()
 >   %1 = Retain %42 Materialize row #0 : ()
 >   %2 = Release %42 FrameDrop row #2 : ()

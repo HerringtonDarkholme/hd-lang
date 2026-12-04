@@ -9,8 +9,7 @@ use std.task.CleanupEnd
 
 fn fetch!(key: string) -> string:
 > app/main/fetch
->   local $0 key: string [param read] value
->     uses $0: entry -> %5 lend last
+>   local $0 key: string [param read]
 >   %0 = Retain %10 Cold local $0 #0 : ()
 >   %1 = Retain %10 Entry local $0 #0 : ()
     pause!()
@@ -36,12 +35,9 @@ fn fetch!(key: string) -> string:
 
 fn stop!(key: string) -> bool:
 > app/main/stop
->   local $0 key: string [param read] value
->     uses $0: entry -> %3 consume last
->   local $1 job: Suspend[string] [read assigned] value
->     uses $1: %6 -> %7 consume last
->   local $2 end: CleanupEnd [:= read assigned] value
->     uses $2: %11 -> %12 lend last
+>   local $0 key: string [param read]
+>   local $1 job: Suspend[string] [read assigned]
+>   local $2 end: CleanupEnd [:= read assigned]
 >   %0 = Retain %23 Cold local $0 #0 : ()
 >   %1 = Retain %23 Entry local $0 #0 : ()
     let mut job = fetch(key)
@@ -80,10 +76,8 @@ fn stop!(key: string) -> bool:
 
 fn drop_now(key: string) -> void:
 > app/main/drop_now
->   local $0 key: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 job: Suspend[string] [read assigned] value
->     uses $1: %4 -> %5 lend last
+>   local $0 key: string [param read]
+>   local $1 job: Suspend[string] [read assigned]
 >   %0 = Retain %12 Entry local $0 #0 : ()
     let mut job = fetch(key)
 >   %1 = Read move [$0] : string
@@ -106,8 +100,7 @@ fn drop_now(key: string) -> void:
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
->   local $0 step: closure fn!() -> () [:= read assigned] value
->     uses $0: %6 -> %7 lend last
+>   local $0 step: closure fn!() -> () [:= read assigned]
 >   %0 = Retain %4 Cold row #0 : ()
 >   %1 = Retain %4 Materialize row #0 : ()
 >   %2 = Release %4 FrameDrop row #2 : ()

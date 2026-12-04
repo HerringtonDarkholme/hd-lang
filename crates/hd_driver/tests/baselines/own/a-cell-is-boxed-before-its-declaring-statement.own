@@ -19,24 +19,15 @@ use std.meta.inline
 fn bang(s: &mut string) -> void:
     *s = "${*s}!"
 > std/rt_tests.stage_case/bang
->   local $0 s: &mut string [param read] value
->     uses $0: entry -> %0 lend, %59 lend last
->   local $1 result: string [read] value
->     uses $1: %39 -> %42 lend last
->   local $2 offset: usize [read] value
->     uses $2: %40 -> %45 lend last
->   local $3 text: string [read] value
->     uses $3: %41 -> %47 lend, %50 lend last
->   local $4 result: string [read] value
->     uses $4: %18 -> %23 lend last
->   local $5 offset: usize [read] value
->     uses $5: %19 -> %26 lend last
->   local $6 text: string [read] value
->     uses $6: %22 -> %28 lend, %31 lend last
->   local $7 size: usize [read] value
->     uses $7: %11 -> %12 lend last
->   local $8 value: string [read] value
->     uses $8: %3 -> %4 lend last
+>   local $0 s: &mut string [param read]
+>   local $1 result: string [read]
+>   local $2 offset: usize [read]
+>   local $3 text: string [read]
+>   local $4 result: string [read]
+>   local $5 offset: usize [read]
+>   local $6 text: string [read]
+>   local $7 size: usize [read]
+>   local $8 value: string [read]
 >   %0 = Read copy [*$0] : string
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Read borrow [%0] : string
@@ -104,24 +95,15 @@ fn bang(s: &mut string) -> void:
 fn show(s: &string) -> string:
     "${*s}?"
 > std/rt_tests.stage_case/show
->   local $0 s: &string [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 result: string [read] value
->     uses $1: %39 -> %42 lend last
->   local $2 offset: usize [read] value
->     uses $2: %40 -> %45 lend last
->   local $3 text: string [read] value
->     uses $3: %41 -> %47 lend, %50 lend last
->   local $4 result: string [read] value
->     uses $4: %18 -> %23 lend last
->   local $5 offset: usize [read] value
->     uses $5: %19 -> %26 lend last
->   local $6 text: string [read] value
->     uses $6: %22 -> %28 lend, %31 lend last
->   local $7 size: usize [read] value
->     uses $7: %11 -> %12 lend last
->   local $8 value: string [read] value
->     uses $8: %3 -> %4 lend last
+>   local $0 s: &string [param read]
+>   local $1 result: string [read]
+>   local $2 offset: usize [read]
+>   local $3 text: string [read]
+>   local $4 result: string [read]
+>   local $5 offset: usize [read]
+>   local $6 text: string [read]
+>   local $7 size: usize [read]
+>   local $8 value: string [read]
 >   %0 = Read copy [*$0] : string
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Read borrow [%0] : string
@@ -186,47 +168,28 @@ fn show(s: &string) -> string:
 fn early(n: i32) -> string:
     if n > 1:
 > std/rt_tests.stage_case/early
->   local $0 n: i32 [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 s: string [read assigned captured captured-assigned] place
+>   local $0 n: i32 [param read]
+>   local $1 s: string [read assigned captured captured-assigned]
 >     frame cell [$1]
->   local $2 add: closure fn() -> () [read assigned] value
->     uses $2: %77 -> %78 lend last
->   local $3 t: string [read assigned captured captured-assigned] place
->   local $4 result: string [read] value
->     uses $4: %140 -> %145 lend last
->   local $5 offset: usize [read] value
->     uses $5: %141 -> %148 lend last
->   local $6 text: string [read] value
->     uses $6: %144 -> %150 lend, %153 lend last
->   local $7 result: string [read] value
->     uses $7: %119 -> %124 lend last
->   local $8 offset: usize [read] value
->     uses $8: %120 -> %127 lend last
->   local $9 text: string [read] value
->     uses $9: %123 -> %129 lend, %132 lend last
->   local $10 size: usize [read] value
->     uses $10: %112 -> %113 lend last
->   local $11 value: string [read] value
->     uses $11: %103 -> %104 lend last
->   local $12 value: string [read] value
->     uses $12: %92 -> %93 lend last
->   local $13 result: string [read] value
->     uses $13: %50 -> %53 lend last
->   local $14 offset: usize [read] value
->     uses $14: %51 -> %56 lend last
->   local $15 text: string [read] value
->     uses $15: %52 -> %58 lend, %61 lend last
->   local $16 result: string [read] value
->     uses $16: %29 -> %34 lend last
->   local $17 offset: usize [read] value
->     uses $17: %30 -> %37 lend last
->   local $18 text: string [read] value
->     uses $18: %33 -> %39 lend, %42 lend last
->   local $19 size: usize [read] value
->     uses $19: %22 -> %23 lend last
->   local $20 value: string [read] value
->     uses $20: %13 -> %14 lend last
+>   local $2 add: closure fn() -> () [read assigned]
+>   local $3 t: string [read assigned captured captured-assigned]
+>   local $4 result: string [read]
+>   local $5 offset: usize [read]
+>   local $6 text: string [read]
+>   local $7 result: string [read]
+>   local $8 offset: usize [read]
+>   local $9 text: string [read]
+>   local $10 size: usize [read]
+>   local $11 value: string [read]
+>   local $12 value: string [read]
+>   local $13 result: string [read]
+>   local $14 offset: usize [read]
+>   local $15 text: string [read]
+>   local $16 result: string [read]
+>   local $17 offset: usize [read]
+>   local $18 text: string [read]
+>   local $19 size: usize [read]
+>   local $20 value: string [read]
 >   %0 = Read copy [$0] : i32
 >   %1 = Prim Gt [%0 1:i32] : bool
 >   %5 = If %1 [%4 -] : ()
@@ -406,27 +369,17 @@ fn early(n: i32) -> string:
 fn maker(n: i32) -> fn() -> string:
     if n > 1:
 > std/rt_tests.stage_case/maker
->   local $0 n: i32 [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 s: string [read assigned captured captured-assigned] place
->   local $2 bump: closure fn() -> string [:= read assigned] value
->     uses $2: %82 -> %83 consume last
->   local $3 result: string [read] value
->     uses $3: %52 -> %55 lend last
->   local $4 offset: usize [read] value
->     uses $4: %53 -> %58 lend last
->   local $5 text: string [read] value
->     uses $5: %54 -> %60 lend, %63 lend last
->   local $6 result: string [read] value
->     uses $6: %31 -> %36 lend last
->   local $7 offset: usize [read] value
->     uses $7: %32 -> %39 lend last
->   local $8 text: string [read] value
->     uses $8: %35 -> %41 lend, %44 lend last
->   local $9 size: usize [read] value
->     uses $9: %24 -> %25 lend last
->   local $10 value: string [read] value
->     uses $10: %15 -> %16 lend last
+>   local $0 n: i32 [param read]
+>   local $1 s: string [read assigned captured captured-assigned]
+>   local $2 bump: closure fn() -> string [:= read assigned]
+>   local $3 result: string [read]
+>   local $4 offset: usize [read]
+>   local $5 text: string [read]
+>   local $6 result: string [read]
+>   local $7 offset: usize [read]
+>   local $8 text: string [read]
+>   local $9 size: usize [read]
+>   local $10 value: string [read]
 >   %0 = Read copy [$0] : i32
 >   %1 = Prim Gt [%0 1:i32] : bool
 >   %7 = If %1 [%6 -] : ()
@@ -529,54 +482,32 @@ fn maker(n: i32) -> fn() -> string:
 fn rounds(n: i32) -> string:
     let mut out = ""
 > std/rt_tests.stage_case/rounds
->   local $0 n: i32 [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 out: string [read assigned mutated] place
->   local $2 $cur: i32 [assigned] place
->   local $3 $end: i32 [assigned] value
->     uses $3: %6 -> %10 lend
->   local $4 $incl: bool [assigned] value
->     uses $4: none
->   local $5 i: i32 [read assigned] value
->     uses $5: %13 -> %17 lend last
->   local $6 s: string [read assigned captured captured-assigned] place
+>   local $0 n: i32 [param read]
+>   local $1 out: string [read assigned mutated]
+>   local $2 $cur: i32 [assigned]
+>   local $3 $end: i32 [assigned]
+>   local $4 $incl: bool [assigned]
+>   local $5 i: i32 [read assigned]
+>   local $6 s: string [read assigned captured captured-assigned]
 >     frame cell [$6]
->   local $7 add: closure fn() -> () [read assigned] value
->     uses $7: %95 -> %96 lend last
->   local $8 result: string [read] value
->     uses $8: %148 -> %153 lend last
->   local $9 offset: usize [read] value
->     uses $9: %149 -> %156 lend last
->   local $10 text: string [read] value
->     uses $10: %152 -> %158 lend, %161 lend last
->   local $11 result: string [read] value
->     uses $11: %129 -> %133 lend last
->   local $12 offset: usize [read] value
->     uses $12: %130 -> %136 lend last
->   local $13 text: string [read] value
->     uses $13: %132 -> %138 lend, %141 lend last
->   local $14 size: usize [read] value
->     uses $14: %122 -> %123 lend last
->   local $15 value: string [read] value
->     uses $15: %113 -> %114 lend last
->   local $16 value: string [read] value
->     uses $16: %102 -> %103 lend last
->   local $17 result: string [read] value
->     uses $17: %68 -> %71 lend last
->   local $18 offset: usize [read] value
->     uses $18: %69 -> %74 lend last
->   local $19 text: string [read] value
->     uses $19: %70 -> %76 lend, %79 lend last
->   local $20 result: string [read] value
->     uses $20: %47 -> %52 lend last
->   local $21 offset: usize [read] value
->     uses $21: %48 -> %55 lend last
->   local $22 text: string [read] value
->     uses $22: %51 -> %57 lend, %60 lend last
->   local $23 size: usize [read] value
->     uses $23: %40 -> %41 lend last
->   local $24 value: string [read] value
->     uses $24: %31 -> %32 lend last
+>   local $7 add: closure fn() -> () [read assigned]
+>   local $8 result: string [read]
+>   local $9 offset: usize [read]
+>   local $10 text: string [read]
+>   local $11 result: string [read]
+>   local $12 offset: usize [read]
+>   local $13 text: string [read]
+>   local $14 size: usize [read]
+>   local $15 value: string [read]
+>   local $16 value: string [read]
+>   local $17 result: string [read]
+>   local $18 offset: usize [read]
+>   local $19 text: string [read]
+>   local $20 result: string [read]
+>   local $21 offset: usize [read]
+>   local $22 text: string [read]
+>   local $23 size: usize [read]
+>   local $24 value: string [read]
 >   %0 = Store [$1] "" : ()
 >   %180 = Drop [$6] : ()
 >   %181 = Block %178 : string
@@ -775,9 +706,8 @@ fn rounds(n: i32) -> string:
 fn arm(x: Option[string]) -> string:
     match x:
 > std/rt_tests.stage_case/arm
->   local $0 x: string? [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 v: string [read assigned captured] place
+>   local $0 x: string? [param read]
+>   local $1 v: string [read assigned captured]
 >   %0 = Read borrow [$0] : string?
 >   %1 = Box #1 #256 : ()
 >   %20 = Block - : never
@@ -809,29 +739,18 @@ fn arm(x: Option[string]) -> string:
 
 fn param(p: string) -> string:
 > std/rt_tests.stage_case/param
->   local $0 p: string [param read captured] value
->     uses $0: entry -> %1 consume, %11 lend, %89 consume last
->   local $1 q: string [read assigned captured captured-assigned] place
->   local $2 add: closure fn() -> string [:= read assigned] value
->     uses $2: %92 -> %93 lend last
->   local $3 result: string [read] value
->     uses $3: %64 -> %69 lend last
->   local $4 offset: usize [read] value
->     uses $4: %65 -> %72 lend last
->   local $5 text: string [read] value
->     uses $5: %68 -> %74 lend, %77 lend last
->   local $6 result: string [read] value
->     uses $6: %43 -> %48 lend last
->   local $7 offset: usize [read] value
->     uses $7: %44 -> %51 lend last
->   local $8 text: string [read] value
->     uses $8: %47 -> %53 lend, %56 lend last
->   local $9 size: usize [read] value
->     uses $9: %36 -> %37 lend last
->   local $10 value: string [read] value
->     uses $10: %27 -> %28 lend last
->   local $11 value: string [read] value
->     uses $11: %15 -> %16 lend last
+>   local $0 p: string [param read captured]
+>   local $1 q: string [read assigned captured captured-assigned]
+>   local $2 add: closure fn() -> string [:= read assigned]
+>   local $3 result: string [read]
+>   local $4 offset: usize [read]
+>   local $5 text: string [read]
+>   local $6 result: string [read]
+>   local $7 offset: usize [read]
+>   local $8 text: string [read]
+>   local $9 size: usize [read]
+>   local $10 value: string [read]
+>   local $11 value: string [read]
 >   %0 = Retain %99 Entry local $0 #0 : ()
     let mut q = p
 >   %1 = Read copy [$0] : string
@@ -944,73 +863,40 @@ fn param(p: string) -> string:
 pub fn main() -> void $ Console:
     println("${early(1)} ${maker(1)()} ${rounds(3)} ${arm(.Some("v"))} ${param("p")}")
 > std/rt_tests.stage_case/main
->   local $0 result: string [read] value
->     uses $0: %238 -> %243 lend last
->   local $1 offset: usize [read] value
->     uses $1: %239 -> %246 lend last
->   local $2 text: string [read] value
->     uses $2: %242 -> %248 lend, %251 lend last
->   local $3 result: string [read] value
->     uses $3: %219 -> %222 lend last
->   local $4 offset: usize [read] value
->     uses $4: %220 -> %225 lend last
->   local $5 text: string [read] value
->     uses $5: %221 -> %227 lend, %230 lend last
->   local $6 result: string [read] value
->     uses $6: %198 -> %203 lend last
->   local $7 offset: usize [read] value
->     uses $7: %199 -> %206 lend last
->   local $8 text: string [read] value
->     uses $8: %202 -> %208 lend, %211 lend last
->   local $9 result: string [read] value
->     uses $9: %179 -> %182 lend last
->   local $10 offset: usize [read] value
->     uses $10: %180 -> %185 lend last
->   local $11 text: string [read] value
->     uses $11: %181 -> %187 lend, %190 lend last
->   local $12 result: string [read] value
->     uses $12: %158 -> %163 lend last
->   local $13 offset: usize [read] value
->     uses $13: %159 -> %166 lend last
->   local $14 text: string [read] value
->     uses $14: %162 -> %168 lend, %171 lend last
->   local $15 result: string [read] value
->     uses $15: %139 -> %142 lend last
->   local $16 offset: usize [read] value
->     uses $16: %140 -> %145 lend last
->   local $17 text: string [read] value
->     uses $17: %141 -> %147 lend, %150 lend last
->   local $18 result: string [read] value
->     uses $18: %118 -> %123 lend last
->   local $19 offset: usize [read] value
->     uses $19: %119 -> %126 lend last
->   local $20 text: string [read] value
->     uses $20: %122 -> %128 lend, %131 lend last
->   local $21 result: string [read] value
->     uses $21: %99 -> %102 lend last
->   local $22 offset: usize [read] value
->     uses $22: %100 -> %105 lend last
->   local $23 text: string [read] value
->     uses $23: %101 -> %107 lend, %110 lend last
->   local $24 result: string [read] value
->     uses $24: %78 -> %83 lend last
->   local $25 offset: usize [read] value
->     uses $25: %79 -> %86 lend last
->   local $26 text: string [read] value
->     uses $26: %82 -> %88 lend, %91 lend last
->   local $27 size: usize [read] value
->     uses $27: %71 -> %72 lend last
->   local $28 value: string [read] value
->     uses $28: %56 -> %57 lend last
->   local $29 value: string [read] value
->     uses $29: %48 -> %49 lend last
->   local $31 v: string [read assigned captured] place
->   local $32 value: string [read] value
->     uses $32: %20 -> %21 lend last
->   local $33 value: string [read] value
->     uses $33: %12 -> %13 lend last
->   local $34 value: string [read] value
->     uses $34: %2 -> %3 lend last
+>   local $0 result: string [read]
+>   local $1 offset: usize [read]
+>   local $2 text: string [read]
+>   local $3 result: string [read]
+>   local $4 offset: usize [read]
+>   local $5 text: string [read]
+>   local $6 result: string [read]
+>   local $7 offset: usize [read]
+>   local $8 text: string [read]
+>   local $9 result: string [read]
+>   local $10 offset: usize [read]
+>   local $11 text: string [read]
+>   local $12 result: string [read]
+>   local $13 offset: usize [read]
+>   local $14 text: string [read]
+>   local $15 result: string [read]
+>   local $16 offset: usize [read]
+>   local $17 text: string [read]
+>   local $18 result: string [read]
+>   local $19 offset: usize [read]
+>   local $20 text: string [read]
+>   local $21 result: string [read]
+>   local $22 offset: usize [read]
+>   local $23 text: string [read]
+>   local $24 result: string [read]
+>   local $25 offset: usize [read]
+>   local $26 text: string [read]
+>   local $27 size: usize [read]
+>   local $28 value: string [read]
+>   local $29 value: string [read]
+>   local $31 v: string [read assigned captured]
+>   local $32 value: string [read]
+>   local $33 value: string [read]
+>   local $34 value: string [read]
 >   %0 = Call std/rt_tests.stage_case/early[] (1:i32) : string
 >   %1 = Read borrow [%0] : string
 >   %2 = Store [$34] %1 : ()

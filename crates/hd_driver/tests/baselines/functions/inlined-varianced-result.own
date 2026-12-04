@@ -8,8 +8,7 @@ use std.meta.cold
 fn read(value: &i32) -> i32:
     *value
 > app/main/read
->   local $0 value: &i32 [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 value: &i32 [param read]
 >   %0 = Read copy [*$0] : i32
 >   %1 = Block %0 : i32
 >   summary kept []
@@ -25,8 +24,7 @@ fn view() -> fn(*i32) -> i32:
 fn early_view(first: bool) -> fn(*i32) -> i32:
     if first:
 > app/main/early_view
->   local $0 first: bool [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 first: bool [param read]
 >   %0 = Read copy [$0] : bool
 >   %5 = If %0 [%4 -] : ()
 >   %8 = Block %7 : fn(*i32) -> i32
@@ -52,8 +50,7 @@ fn control() -> fn(*i32) -> i32:
 fn use_view(value: *i32) -> i32:
     view()(value) + control()(value)
 > app/main/use_view
->   local $0 value: *i32 [param read] value
->     uses $0: entry -> %5 lend, %9 lend last
+>   local $0 value: *i32 [param read]
 >   %0 = ItemRef #37 [..] : fn(&i32) -> i32
 >   %1 = Coerce %0 [Weaken -] : fn(*i32) -> i32
 >   %2 = Break L0 %1 : never
@@ -78,12 +75,9 @@ fn use_view(value: *i32) -> i32:
 fn use_early_view(first: bool, value: *i32) -> i32:
     early_view(first)(value)
 > app/main/use_early_view
->   local $0 first: bool [param read] value
->     uses $0: entry -> %0 consume last
->   local $1 value: *i32 [param read] value
->     uses $1: entry -> %13 lend last
->   local $2 first: bool [read] value
->     uses $2: %1 -> %2 lend last
+>   local $0 first: bool [param read]
+>   local $1 value: *i32 [param read]
+>   local $2 first: bool [read]
 >   %0 = Read copy [$0] : bool
 >   %1 = Store [$2] %0 : ()
 >   %2 = Read copy [$2] : bool

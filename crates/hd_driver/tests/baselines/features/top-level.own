@@ -6,42 +6,24 @@
 # temporaries it frees; a read takes none; `copy_top` retains once.
 greeting := "hello ${1}"
 > app/main/init.init
->   local $0 result: string [read] value
->     uses $0: %87 -> %92 lend last
->   local $1 offset: usize [read] value
->     uses $1: %88 -> %94 lend last
->   local $2 value: u64 [read] value
->     uses $2: %89 -> %91 lend last
->   local $3 width: usize [read] value
->     uses $3: %90 -> %96 lend last
->   local $4 result: string [read] value
->     uses $4: %68 -> %71 lend last
->   local $5 offset: usize [read] value
->     uses $5: %69 -> %74 lend last
->   local $6 text: string [read] value
->     uses $6: %70 -> %76 lend, %79 lend last
->   local $7 size: usize [read] value
->     uses $7: %61 -> %62 lend last
->   local $8 value: u64 [read] value
->     uses $8: %53 -> %54 lend last
->   local $9 result: string [read] value
->     uses $9: %35 -> %40 lend last
->   local $10 offset: usize [read] value
->     uses $10: %36 -> %42 lend last
->   local $11 value: u64 [read] value
->     uses $11: %37 -> %39 lend last
->   local $12 width: usize [read] value
->     uses $12: %38 -> %44 lend last
->   local $13 result: string [read] value
->     uses $13: %16 -> %19 lend last
->   local $14 offset: usize [read] value
->     uses $14: %17 -> %22 lend last
->   local $15 text: string [read] value
->     uses $15: %18 -> %24 lend, %27 lend last
->   local $16 size: usize [read] value
->     uses $16: %9 -> %10 lend last
->   local $17 value: u64 [read] value
->     uses $17: %1 -> %2 lend last
+>   local $0 result: string [read]
+>   local $1 offset: usize [read]
+>   local $2 value: u64 [read]
+>   local $3 width: usize [read]
+>   local $4 result: string [read]
+>   local $5 offset: usize [read]
+>   local $6 text: string [read]
+>   local $7 size: usize [read]
+>   local $8 value: u64 [read]
+>   local $9 result: string [read]
+>   local $10 offset: usize [read]
+>   local $11 value: u64 [read]
+>   local $12 width: usize [read]
+>   local $13 result: string [read]
+>   local $14 offset: usize [read]
+>   local $15 text: string [read]
+>   local $16 size: usize [read]
+>   local $17 value: u64 [read]
 >   %0 = Coerce 1:u64 [Identity -] : u64
 >   %1 = Store [$17] %0 : ()
 >   %2 = Read copy [$17] : u64

@@ -10,8 +10,7 @@ struct Cell:
 fn run_plain(f: fn() -> void) -> void:
     f()
 > app/main/run_plain
->   local $0 f: fn() -> () [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 f: fn() -> () [param read]
 >   %0 = Read borrow [$0] : fn() -> ()
 >   %1 = CallValue %0 [] : ()
 >   %2 = Intrinsic ParamOwned [0:i32] : bool
@@ -25,13 +24,10 @@ fn run_plain(f: fn() -> void) -> void:
 fn probe() -> (string, string):
     p := box(Cell { value: "a", other: "o" })
 > app/main/probe
->   local $0 $ref: Cell [read assigned mutated] place
->   local $1 p: *mut Cell [:= read assigned] value
->     uses $1: %4 -> %5 lend, %8 consume, %25 lend last
->   local $2 r: &string [:= read assigned] value
->     uses $2: %7 -> %21 lend last
->   local $3 p: *mut Cell [read assigned] value
->     uses $3: %9 -> %10 lend, %12 lend last
+>   local $0 $ref: Cell [read assigned mutated]
+>   local $1 p: *mut Cell [:= read assigned]
+>   local $2 r: &string [:= read assigned]
+>   local $3 p: *mut Cell [read assigned]
 >   %0 = NewStruct ["a" "o"] : Cell
 >   %1 = Box #0 #1 : ()
 >   %2 = Store [$0] %0 : ()

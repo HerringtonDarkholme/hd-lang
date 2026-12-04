@@ -8,14 +8,10 @@ struct State:
 fn mix(value: u64, byte: u8) -> u64:
     a := value ^ u64(byte)
 > app/main/mix
->   local $0 value: u64 [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 byte: u8 [param read] value
->     uses $1: entry -> %1 lend last
->   local $2 a: u64 [:= read assigned] value
->     uses $2: %4 -> %5 lend, %9 lend, %12 lend last
->   local $3 b: u64 [:= read assigned] value
->     uses $3: %8 -> %16 lend, %21 lend last
+>   local $0 value: u64 [param read]
+>   local $1 byte: u8 [param read]
+>   local $2 a: u64 [:= read assigned]
+>   local $3 b: u64 [:= read assigned]
 >   %0 = Read copy [$0] : u64
 >   %1 = Read copy [$1] : u8
 >   %2 = Prim Conv [%1] : u64
@@ -49,20 +45,14 @@ fn mix(value: u64, byte: u8) -> u64:
 fn write(state: &mut State, value: u32) -> void:
     let bits = u64(value)
 > app/main/write
->   local $0 state: &mut State [param read] value
->     uses $0: entry -> %6 lend, %39 lend
->   local $1 value: u32 [param read] value
->     uses $1: entry -> %0 lend last
->   local $2 bits: u64 [read assigned mutated] place
->   local $3 index: usize [read assigned mutated] place
->   local $4 value: u64 [read] value
->     uses $4: %10 -> %12 lend last
->   local $5 byte: u8 [read] value
->     uses $5: %11 -> %13 lend last
->   local $6 a: u64 [:= read assigned] value
->     uses $6: %16 -> %17 lend, %21 lend, %24 lend last
->   local $7 b: u64 [:= read assigned] value
->     uses $7: %20 -> %28 lend, %33 lend last
+>   local $0 state: &mut State [param read]
+>   local $1 value: u32 [param read]
+>   local $2 bits: u64 [read assigned mutated]
+>   local $3 index: usize [read assigned mutated]
+>   local $4 value: u64 [read]
+>   local $5 byte: u8 [read]
+>   local $6 a: u64 [:= read assigned]
+>   local $7 b: u64 [:= read assigned]
 >   %0 = Read copy [$1] : u32
 >   %1 = Prim Conv [%0] : u64
 >   %2 = Store [$2] %1 : ()
@@ -126,21 +116,15 @@ fn write(state: &mut State, value: u32) -> void:
 fn digest(value: u32) -> u64:
     let mut state = State { value: 14695981039346656037 }
 > app/main/digest
->   local $0 value: u32 [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 state: State [read assigned captured captured-assigned] place
->   local $3 value: u32 [read] value
->     uses $3: %3 -> %4 lend last
->   local $4 bits: u64 [read assigned mutated] place
->   local $5 index: usize [read assigned mutated] place
->   local $6 value: u64 [read] value
->     uses $6: %14 -> %16 lend last
->   local $7 byte: u8 [read] value
->     uses $7: %15 -> %17 lend last
->   local $8 a: u64 [:= read assigned] value
->     uses $8: %20 -> %21 lend, %25 lend, %28 lend last
->   local $9 b: u64 [:= read assigned] value
->     uses $9: %24 -> %32 lend, %37 lend last
+>   local $0 value: u32 [param read]
+>   local $1 state: State [read assigned captured captured-assigned]
+>   local $3 value: u32 [read]
+>   local $4 bits: u64 [read assigned mutated]
+>   local $5 index: usize [read assigned mutated]
+>   local $6 value: u64 [read]
+>   local $7 byte: u8 [read]
+>   local $8 a: u64 [:= read assigned]
+>   local $9 b: u64 [:= read assigned]
 >   %0 = NewStruct [14695981039346656037:u64] : State
 >   %1 = Store [$1] %0 : ()
 >   %60 = Block %59 : u64

@@ -11,13 +11,10 @@ struct Bag:
 
 fn change(mut rows: List[List[i32]], mut bags: List[Bag], mut m: Map[string, List[i32]], i: usize) -> void:
 > app/main/change
->   local $0 rows: List[List[i32]] [param read] value
->     uses $0: entry -> %6 lend last
->   local $1 bags: List[Bag] [param read] place
->   local $2 m: Map[string, List[i32]] [param read] value
->     uses $2: entry -> %20 lend, %23 lend, %27 lend last
->   local $3 i: usize [param read] value
->     uses $3: entry -> %3 lend, %9 lend, %12 lend last
+>   local $0 rows: List[List[i32]] [param read]
+>   local $1 bags: List[Bag] [param read]
+>   local $2 m: Map[string, List[i32]] [param read]
+>   local $3 i: usize [param read]
 >   %0 = Retain %33 Entry local $0 #0 : ()
 >   %1 = Retain %33 Entry local $1 #0 : ()
 >   %2 = Retain %33 Entry local $2 #0 : ()

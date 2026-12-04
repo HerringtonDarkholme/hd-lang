@@ -4,8 +4,7 @@
 # expected: cold, exit and teardown state the parameter's object counts; an ordinary call has none.
 fn read!(value: &i32) -> i32:
 > app/main/read
->   local $0 value: &i32 [param read] value
->     uses $0: entry -> %8 lend last
+>   local $0 value: &i32 [param read]
 >   %0 = Retain %11 Cold local $0 #0 : ()
 >   %1 = Retain %11 Entry local $0 #0 : ()
 >   %2 = Retain %11 Cold referent $0 #8 : ()
@@ -33,8 +32,7 @@ fn read!(value: &i32) -> i32:
 fn plain(value: &i32) -> i32:
     *value
 > app/main/plain
->   local $0 value: &i32 [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 value: &i32 [param read]
 >   %0 = Read copy [*$0] : i32
 >   %1 = Block %0 : i32
 >   summary kept []
@@ -43,8 +41,7 @@ fn plain(value: &i32) -> i32:
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
->   local $0 step: closure fn!() -> () [:= read assigned] value
->     uses $0: %6 -> %7 lend last
+>   local $0 step: closure fn!() -> () [:= read assigned]
 >   %0 = Retain %4 Cold row #0 : ()
 >   %1 = Retain %4 Materialize row #0 : ()
 >   %2 = Release %4 FrameDrop row #2 : ()

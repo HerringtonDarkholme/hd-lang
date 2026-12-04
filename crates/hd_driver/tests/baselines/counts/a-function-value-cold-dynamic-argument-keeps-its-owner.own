@@ -15,10 +15,8 @@ struct Echoer:
 impl[T] Echo[T] for Echoer:
     fn echo!(&self, value: T) -> T:
 > app/main/impl[T] Echo[T] for Echoer.echo
->   local $0 self: &Echoer [param] value
->     uses $0: none
->   local $1 value: T [param read] value
->     uses $1: entry -> %11 consume last
+>   local $0 self: &Echoer [param]
+>   local $1 value: T [param read]
 >   %0 = Retain %15 Cold local $0 #0 : ()
 >   %1 = Retain %15 Entry local $0 #0 : ()
 >   %2 = Retain %15 Cold local $1 #0 : ()
@@ -52,8 +50,7 @@ impl[T] Echo[T] for Echoer:
     fn read(&self, value: List[string]) -> usize:
         value.len()
 > app/main/impl[T] Echo[T] for Echoer.read
->   local $1 value: List[string] [param read] value
->     uses $1: entry -> %0 lend last
+>   local $1 value: List[string] [param read]
 >   %0 = Read borrow [$1] : List[string]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = Intrinsic ParamOwned [1:i32] : bool
@@ -66,10 +63,8 @@ impl[T] Echo[T] for Echoer:
 
 fn cold_adapter(dynamic: *dyn Echo[List[string]]) -> (fn(List[string]) -> Suspend[List[string]]):
 > app/main/cold_adapter
->   local $0 dynamic: *dyn Echo[List[string]] [param read captured] value
->     uses $0: entry -> %3 lend, %13 consume last
->   local $1 value: List[string] [param read] value
->     uses $1: entry -> %5 consume last
+>   local $0 dynamic: *dyn Echo[List[string]] [param read captured]
+>   local $1 value: List[string] [param read]
 >   %1 = Retain %16 Entry local $0 #0 : ()
     fn(value: List[string]) -> Suspend[List[string]]: dynamic.echo(value)
 >   %0 = Retain %12 Entry captures #0 : ()
@@ -94,10 +89,8 @@ fn cold_adapter(dynamic: *dyn Echo[List[string]]) -> (fn(List[string]) -> Suspen
 
 fn reader_adapter(dynamic: *dyn Echo[List[string]]) -> (fn(List[string]) -> usize):
 > app/main/reader_adapter
->   local $0 dynamic: *dyn Echo[List[string]] [param read captured] value
->     uses $0: entry -> %3 lend, %14 consume last
->   local $1 value: List[string] [param read] value
->     uses $1: entry -> %5 lend last
+>   local $0 dynamic: *dyn Echo[List[string]] [param read captured]
+>   local $1 value: List[string] [param read]
 >   %1 = Retain %17 Entry local $0 #0 : ()
     fn(value: List[string]) -> usize: dynamic.read(value)
 >   %0 = Retain %13 Entry captures #0 : ()

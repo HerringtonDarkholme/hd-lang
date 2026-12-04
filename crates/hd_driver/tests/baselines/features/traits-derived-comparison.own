@@ -15,8 +15,8 @@ struct Key:
 fn same(a: Key, b: Key) -> bool:
     a == b
 > app/main/same
->   local $0 a: Key [param read captured] place
->   local $1 b: Key [param read captured] place
+>   local $0 a: Key [param read captured]
+>   local $1 b: Key [param read captured]
 >   %0 = Box #0 #0 : ()
 >   %1 = Box #1 #0 : ()
 >   %2 = Ref local frame [$0] : &Key
@@ -41,8 +41,8 @@ fn same(a: Key, b: Key) -> bool:
 fn before(a: Key, b: Key) -> bool:
     a < b
 > app/main/before
->   local $0 a: Key [param read captured] place
->   local $1 b: Key [param read captured] place
+>   local $0 a: Key [param read captured]
+>   local $1 b: Key [param read captured]
 >   %0 = Box #0 #0 : ()
 >   %1 = Box #1 #0 : ()
 >   %2 = Ref local frame [$0] : &Key
@@ -74,12 +74,9 @@ fn before(a: Key, b: Key) -> bool:
 fn lookup(m: Map[Key, string], k: Key) -> usize:
     match m.get(k):
 > app/main/lookup
->   local $0 m: Map[Key, string] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 k: Key [param read] value
->     uses $1: entry -> %1 lend last
->   local $2 v: string [read assigned] value
->     uses $2: %12 -> %4 lend last
+>   local $0 m: Map[Key, string] [param read]
+>   local $1 k: Key [param read]
+>   local $2 v: string [read assigned]
 >   %0 = Read borrow [$0] : Map[Key, string]
 >   %1 = Read borrow [$1] : Key
 >   %2 = Intrinsic MapGet [%0 %1] : string?
@@ -116,14 +113,10 @@ fn lookup(m: Map[Key, string], k: Key) -> usize:
 fn tuple_key(m: Map[(string, i32), i32], s: string) -> i32:
     m.get((s, 1)).unwrap_or(0)
 > app/main/tuple_key
->   local $0 m: Map[(string, i32), i32] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 s: string [param read] value
->     uses $1: entry -> %1 consume last
->   local $3 fallback: i32 [read] value
->     uses $3: %4 -> %7 consume last
->   local $4 value: i32 [read assigned] value
->     uses $4: %10 -> %5 consume last
+>   local $0 m: Map[(string, i32), i32] [param read]
+>   local $1 s: string [param read]
+>   local $3 fallback: i32 [read]
+>   local $4 value: i32 [read assigned]
 >   %0 = Read borrow [$0] : Map[(string, i32), i32]
 >   %1 = Read borrow [$1] : string
 >   %2 = NewTuple - [%1 1:i32] : (string, i32)

@@ -7,8 +7,7 @@ use std.time.{Clock, ms, sleep}
 fn make() -> (fn!() -> void $ Clock):
     fn!() -> void $ Clock: sleep!(ms(1))
 > app/main/make
->   local $0 count: i64 [read] value
->     uses $0: %4 -> %5 lend last
+>   local $0 count: i64 [read]
 >   %0 = Retain %12 Cold row #0 : ()
 >   %1 = Retain %12 Materialize row #0 : ()
 >   %2 = Release %12 FrameDrop row #2 : ()

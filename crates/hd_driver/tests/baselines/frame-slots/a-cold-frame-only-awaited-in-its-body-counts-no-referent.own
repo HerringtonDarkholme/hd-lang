@@ -12,10 +12,8 @@ use std.time.{Clock, ms, sleep}
 
 fn size!(text: &string) -> usize $ Clock:
 > app/main/size
->   local $0 text: &string [param read] value
->     uses $0: entry -> %17 lend last
->   local $2 count: i64 [read] value
->     uses $2: %9 -> %10 lend last
+>   local $0 text: &string [param read]
+>   local $2 count: i64 [read]
 >   %0 = Retain %25 Cold local $0 #0 : ()
 >   %1 = Retain %25 Entry local $0 #0 : ()
 >   %5 = Retain %25 Cold referent $0 #8 : ()
@@ -57,11 +55,9 @@ fn size!(text: &string) -> usize $ Clock:
 fn later!(n: usize) -> usize $ Clock:
     let text = "x".repeat(n)
 > app/main/later
->   local $0 n: usize [param read] value
->     uses $0: entry -> %4 lend last
->   local $1 text: string [read assigned captured] place
->   local $2 f: Suspend[usize] [:= read assigned] value
->     uses $2: %11 -> %12 lend last
+>   local $0 n: usize [param read]
+>   local $1 text: string [read assigned captured]
+>   local $2 f: Suspend[usize] [:= read assigned]
 >   %0 = Retain %20 Cold row #0 : ()
 >   %1 = Retain %20 Materialize row #0 : ()
 >   %2 = Release %20 FrameDrop row #2 : ()
@@ -95,14 +91,11 @@ fn later!(n: usize) -> usize $ Clock:
 fn both!(n: usize) -> usize $ Clock:
     let a = "a".repeat(n)
 > app/main/both
->   local $0 n: usize [param read] value
->     uses $0: entry -> %3 lend, %7 lend last
->   local $1 a: string [read assigned captured] place
->   local $2 b: string [read assigned captured] place
->   local $3 x: usize [read assigned] value
->     uses $3: %25 -> %31 lend last
->   local $4 y: usize [read assigned] value
->     uses $4: %27 -> %32 lend last
+>   local $0 n: usize [param read]
+>   local $1 a: string [read assigned captured]
+>   local $2 b: string [read assigned captured]
+>   local $3 x: usize [read assigned]
+>   local $4 y: usize [read assigned]
 >   %0 = Retain %36 Cold row #0 : ()
 >   %1 = Retain %36 Materialize row #0 : ()
 >   %2 = Release %36 FrameDrop row #2 : ()
@@ -153,10 +146,9 @@ fn both!(n: usize) -> usize $ Clock:
 fn first!(n: usize) -> usize $ Clock:
     let a = "a".repeat(n)
 > app/main/first
->   local $0 n: usize [param read] value
->     uses $0: entry -> %4 lend, %8 lend last
->   local $1 a: string [read assigned captured] place
->   local $2 b: string [read assigned captured] place
+>   local $0 n: usize [param read]
+>   local $1 a: string [read assigned captured]
+>   local $2 b: string [read assigned captured]
 >   %0 = Retain %23 Cold row #0 : ()
 >   %1 = Retain %23 Materialize row #0 : ()
 >   %2 = Release %23 FrameDrop row #2 : ()

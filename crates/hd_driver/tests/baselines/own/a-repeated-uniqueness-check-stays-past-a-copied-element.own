@@ -16,10 +16,8 @@ struct C:
 
 fn code(op: Op, v: string) -> Code:
 > app/main/code
->   local $0 op: Op [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 v: string [param read] value
->     uses $1: entry -> %2 consume last
+>   local $0 op: Op [param read]
+>   local $1 v: string [param read]
 >   %0 = Retain %6 Entry local $1 #0 : ()
     Code { op: op, v: v }
 >   %1 = Read copy [$0] : Op
@@ -33,12 +31,9 @@ fn code(op: Op, v: string) -> Code:
 impl C:
     fn opt(&mut self, v: string) -> void:
 > app/main/impl C.opt
->   local $0 self: &mut C [param read] value
->     uses $0: entry -> %1 lend, %11 lend, %17 lend, %20 lend, %22 lend last
->   local $1 v: string [param read] value
->     uses $1: entry -> %7 consume last
->   local $2 j: usize [:= read assigned] value
->     uses $2: %4 -> %5 lend, %13 lend, %15 lend, %24 lend last
+>   local $0 self: &mut C [param read]
+>   local $1 v: string [param read]
+>   local $2 j: usize [:= read assigned]
 >   %0 = Retain %31 Entry local $1 #0 : ()
         j := self.codes.len() - 4
 >   %1 = Read borrow [*$0 .codes] : List[Code]

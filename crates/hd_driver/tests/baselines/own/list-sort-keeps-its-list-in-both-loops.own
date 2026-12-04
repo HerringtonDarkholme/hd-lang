@@ -6,20 +6,14 @@
 fn sort(items: &mut List[i32]) -> void:
     for i in 1..items.len():
 > app/main/sort
->   local $0 items: &mut List[i32] [param read] value
->     uses $0: entry -> %0 lend, %9 lend last
->   local $1 $cur: usize [assigned] place
->   local $2 $end: usize [assigned] value
->     uses $2: %6 -> %14 lend
->   local $3 $incl: bool [assigned] value
->     uses $3: none
->   local $4 i: usize [read assigned] value
->     uses $4: %17 -> %21 lend, %24 consume last
->   local $5 key: i32 [:= read assigned] value
->     uses $5: %23 -> %31 lend, %51 consume last
->   local $6 j: usize [read assigned mutated] place
->   local $7 $len: usize [read assigned] value
->     uses $7: none
+>   local $0 items: &mut List[i32] [param read]
+>   local $1 $cur: usize [assigned]
+>   local $2 $end: usize [assigned]
+>   local $3 $incl: bool [assigned]
+>   local $4 i: usize [read assigned]
+>   local $5 key: i32 [:= read assigned]
+>   local $6 j: usize [read assigned mutated]
+>   local $7 $len: usize [read assigned]
 >   %0 = Read borrow [*$0] : List[i32]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = NewStruct [1:usize %1 0:bool] : Range[usize]

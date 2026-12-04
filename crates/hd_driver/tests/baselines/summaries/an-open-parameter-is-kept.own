@@ -9,10 +9,8 @@ struct Member:
 
 fn pick[T](x: T, m: Member) -> T:
 > app/main/pick
->   local $0 x: T [param read] value
->     uses $0: entry -> %3 consume last, %14 consume last
->   local $1 m: Member [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 x: T [param read]
+>   local $1 m: Member [param read]
 >   %0 = Retain %22 Entry local $0 #0 : ()
     if m.name == "":
 >   %1 = Read borrow [$1 .name] : string

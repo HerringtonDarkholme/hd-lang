@@ -19,8 +19,7 @@ struct Named:
 impl Tag for Named:
     fn name(self) -> string:
 > app/main/impl Tag for Named.name
->   local $0 self: Named [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 self: Named [param read]
 >   %0 = Retain %4 Entry local $0 #0 : ()
         self.label
 >   %1 = Read move [$0 .label] : string
@@ -32,8 +31,7 @@ impl Tag for Named:
 
 fn fetch!(key: string) -> string:
 > app/main/fetch
->   local $0 key: string [param read] value
->     uses $0: entry -> %5 lend last
+>   local $0 key: string [param read]
 >   %0 = Retain %10 Cold local $0 #0 : ()
 >   %1 = Retain %10 Entry local $0 #0 : ()
     pause!()
@@ -60,7 +58,7 @@ fn fetch!(key: string) -> string:
 fn tagged!() -> usize $ Tag:
     pause!()
 > app/main/tagged
->   local $0 $ref: string [read assigned captured captured-assigned] place
+>   local $0 $ref: string [read assigned captured captured-assigned]
 >   %0 = Retain %17 Cold row #0 : ()
 >   %1 = Retain %17 Materialize row #0 : ()
 >   %2 = Release %17 FrameDrop row #2 : ()
@@ -87,11 +85,9 @@ fn tagged!() -> usize $ Tag:
 
 fn later!(key: string) -> usize:
 > app/main/later
->   local $0 key: string [param read] value
->     uses $0: entry -> %3 consume last
->   local $1 pending: Suspend[string] [read assigned] value
->     uses $1: %6 -> %7 lend last
->   local $2 $ref: string [read assigned captured captured-assigned] place
+>   local $0 key: string [param read]
+>   local $1 pending: Suspend[string] [read assigned]
+>   local $2 $ref: string [read assigned captured captured-assigned]
 >   %0 = Retain %20 Cold local $0 #0 : ()
 >   %1 = Retain %20 Entry local $0 #0 : ()
     let mut pending = fetch(key)
@@ -128,10 +124,8 @@ fn later!(key: string) -> usize:
 
 fn blocking(key: string) -> usize:
 > app/main/blocking
->   local $0 key: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 v: string [read assigned] value
->     uses $1: %14 -> %6 lend last
+>   local $0 key: string [param read]
+>   local $1 v: string [read assigned]
 >   %0 = Retain %24 Entry local $0 #0 : ()
     match block_on(fetch(key)):
 >   %1 = Read move [$0] : string
@@ -162,8 +156,7 @@ fn blocking(key: string) -> usize:
 
 fn discard(key: string) -> usize:
 > app/main/discard
->   local $0 key: string [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 key: string [param read]
 >   %0 = Retain %6 Entry local $0 #0 : ()
     _ := fetch(key)
 >   %1 = Read move [$0] : string
@@ -178,13 +171,10 @@ fn discard(key: string) -> usize:
 
 fn bound!(s: string) -> usize:
 > app/main/bound
->   local $0 s: string [param read] value
->     uses $0: entry -> %3 consume last
->   local $1 pending: Suspend[usize] [read assigned] value
->     uses $1: %27 -> %28 lend last
->   local $2 provider: Named [read] value
->     uses $2: %6 -> %7 consume last
->   local $3 $ref: Named [read assigned captured captured-assigned] place
+>   local $0 s: string [param read]
+>   local $1 pending: Suspend[usize] [read assigned]
+>   local $2 provider: Named [read]
+>   local $3 $ref: Named [read assigned captured captured-assigned]
 >   %0 = Retain %35 Cold local $0 #0 : ()
 >   %1 = Retain %35 Entry local $0 #0 : ()
     let mut pending: Suspend[usize] = $.with(Tag=Named { label: s }):
@@ -239,8 +229,7 @@ fn bound!(s: string) -> usize:
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
->   local $0 step: closure fn!() -> () [:= read assigned] value
->     uses $0: %6 -> %7 lend last
+>   local $0 step: closure fn!() -> () [:= read assigned]
 >   %0 = Retain %4 Cold row #0 : ()
 >   %1 = Retain %4 Materialize row #0 : ()
 >   %2 = Release %4 FrameDrop row #2 : ()

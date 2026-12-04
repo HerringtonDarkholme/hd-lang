@@ -7,8 +7,7 @@
 fn save(s: string) -> Result[void, string]:
     if s.len() > 0:
 > app/main/save
->   local $0 s: string [param read] value
->     uses $0: entry -> %0 lend, %15 lend last
+>   local $0 s: string [param read]
 >   %0 = Read borrow [$0] : string
 >   %1 = Call std/core/bytes_len[] (%0) : usize
 >   %2 = Break L0 %1 : never
@@ -40,10 +39,8 @@ fn save(s: string) -> Result[void, string]:
 fn report(s: string) -> string:
     match save(s):
 > app/main/report
->   local $0 s: string [param read] value
->     uses $0: entry -> %0 lend, %9 lend last
->   local $1 message: string [read assigned] value
->     uses $1: %11 -> %22 consume last
+>   local $0 s: string [param read]
+>   local $1 message: string [read assigned]
 >   %0 = Read borrow [$0] : string
 >   %1 = Call std/core/bytes_len[] (%0) : usize
 >   %2 = Break L0 %1 : never

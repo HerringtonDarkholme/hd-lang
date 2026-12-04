@@ -11,8 +11,7 @@ impl Slots:
     fn get_ref['a](&'a self) -> (&'a string)?:
         if self.items.len() > 0: .Some(&self.items[0]) else: .None
 > app/main/impl Slots.get_ref
->   local $0 self: &Slots [param read] value
->     uses $0: entry -> %0 lend, %3 lend last
+>   local $0 self: &Slots [param read]
 >   %0 = Read borrow [*$0 .items] : List[string]
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = Prim Gt [%1 0:usize] : bool
@@ -29,15 +28,11 @@ impl Slots:
     fn push(&mut self) -> void:
         for round in 0..64:
 > app/main/impl Slots.push
->   local $0 self: &mut Slots [param read] value
->     uses $0: entry -> %21 lend
->   local $1 $cur: usize [assigned] place
->   local $2 $end: usize [assigned] value
->     uses $2: %4 -> %8 lend
->   local $3 $incl: bool [assigned] value
->     uses $3: none
->   local $4 round: usize [read assigned] value
->     uses $4: %11 -> %15 lend last
+>   local $0 self: &mut Slots [param read]
+>   local $1 $cur: usize [assigned]
+>   local $2 $end: usize [assigned]
+>   local $3 $incl: bool [assigned]
+>   local $4 round: usize [read assigned]
 >   %0 = NewStruct [0:usize 64:usize 0:bool] : Range[usize]
 >   %1 = Read copy [%0 .start] : usize
 >   %2 = Store [$1] %1 : ()
@@ -74,8 +69,7 @@ impl Slots:
 fn keep['a](value: &'a string) -> &'a string:
     value
 > app/main/keep
->   local $0 value: &string [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 value: &string [param read]
 >   %0 = Read copy [$0] : &string
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Block %0 : &string
@@ -84,8 +78,7 @@ fn keep['a](value: &'a string) -> &'a string:
 fn fwd['a](value: &'a string) -> &'a string:
     value
 > app/main/fwd
->   local $0 value: &string [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 value: &string [param read]
 >   %0 = Read copy [$0] : &string
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Block %0 : &string
@@ -93,18 +86,12 @@ fn fwd['a](value: &'a string) -> &'a string:
 fn through_call(p: *mut Slots, alias: *mut Slots) -> string:
     r := keep(p.get_ref().expect("slot"))
 > app/main/through_call
->   local $0 p: *mut Slots [param read] value
->     uses $0: entry -> %0 consume last
->   local $1 alias: *mut Slots [param read] value
->     uses $1: entry -> %30 lend last
->   local $2 r: &string [:= read assigned] value
->     uses $2: %29 -> %35 lend last
->   local $3 self: &string? [read] value
->     uses $3: %4 -> %6 lend last
->   local $4 message: string [read] value
->     uses $4: %5 -> %10 lend last
->   local $5 value: &string [read assigned] value
->     uses $5: %14 -> %7 consume last
+>   local $0 p: *mut Slots [param read]
+>   local $1 alias: *mut Slots [param read]
+>   local $2 r: &string [:= read assigned]
+>   local $3 self: &string? [read]
+>   local $4 message: string [read]
+>   local $5 value: &string [read assigned]
 >   %0 = Read borrow [$0] : *mut Slots
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Coerce %0 [Weaken -] : *Slots
@@ -158,20 +145,13 @@ fn through_call(p: *mut Slots, alias: *mut Slots) -> string:
 fn through_inline(p: *mut Slots, alias: *mut Slots) -> string:
     r := fwd(p.get_ref().expect("slot"))
 > app/main/through_inline
->   local $0 p: *mut Slots [param read] value
->     uses $0: entry -> %0 consume last
->   local $1 alias: *mut Slots [param read] value
->     uses $1: entry -> %34 lend last
->   local $2 r: &string [:= read assigned] value
->     uses $2: %33 -> %39 lend last
->   local $3 value: &string [read] value
->     uses $3: %27 -> %28 consume last
->   local $4 self: &string? [read] value
->     uses $4: %4 -> %6 lend last
->   local $5 message: string [read] value
->     uses $5: %5 -> %10 lend last
->   local $6 value: &string [read assigned] value
->     uses $6: %14 -> %7 consume last
+>   local $0 p: *mut Slots [param read]
+>   local $1 alias: *mut Slots [param read]
+>   local $2 r: &string [:= read assigned]
+>   local $3 value: &string [read]
+>   local $4 self: &string? [read]
+>   local $5 message: string [read]
+>   local $6 value: &string [read assigned]
 >   %0 = Read borrow [$0] : *mut Slots
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Coerce %0 [Weaken -] : *Slots
@@ -229,9 +209,8 @@ fn through_inline(p: *mut Slots, alias: *mut Slots) -> string:
 pub fn main() -> void $ Console:
     p := box(Slots { items: ["original-" + "z".repeat(40)] })
 > app/main/main
->   local $0 $ref: Slots [read assigned captured captured-assigned] place
->   local $1 p: *mut Slots [:= read assigned] value
->     uses $1: %8 -> %9 consume, %11 consume last
+>   local $0 $ref: Slots [read assigned captured captured-assigned]
+>   local $1 p: *mut Slots [:= read assigned]
 >   %0 = Call std/text/impl string.repeat[] ("z", 40:usize) : string
 >   %1 = Intrinsic StrConcat ["original-" %0] : string
 >   %2 = Drop [%0] : ()

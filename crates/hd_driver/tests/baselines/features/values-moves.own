@@ -18,8 +18,7 @@ struct Album:
 fn keep[T](x: T) -> void:
     pass
 > app/main/keep
->   local $0 x: T [param] value
->     uses $0: none
+>   local $0 x: T [param]
 >   %0 = Intrinsic ParamOwned [0:i32] : bool
 >   %1 = Drop [$0] : ()
 >   %2 = Block - : ()
@@ -30,8 +29,7 @@ fn keep[T](x: T) -> void:
 
 fn hold[T < ?Copy](x: T) -> T:
 > app/main/hold
->   local $0 x: T [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 x: T [param read]
 >   %0 = Retain %4 Entry local $0 #0 : ()
     x
 >   %1 = Read move [$0] : T
@@ -43,10 +41,8 @@ fn hold[T < ?Copy](x: T) -> T:
 
 fn export(photo: Photo) -> Photo:
 > app/main/export
->   local $0 photo: Photo [param read] value
->     uses $0: entry -> %1 consume, %6 consume last
->   local $2 x: u32 value
->     uses $2: none
+>   local $0 photo: Photo [param read]
+>   local $2 x: u32
 >   %0 = Retain %12 Entry local $0 #0 : ()
     keep(photo.width)
 >   %1 = Read copy [$0 .width] : u32
@@ -67,8 +63,7 @@ fn export(photo: Photo) -> Photo:
 
 fn into_field(photo: Photo) -> Album:
 > app/main/into_field
->   local $0 photo: Photo [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 photo: Photo [param read]
 >   %0 = Retain %5 Entry local $0 #0 : ()
     Album { cover: photo }
 >   %1 = Read move [$0] : Photo
@@ -81,18 +76,13 @@ fn into_field(photo: Photo) -> Album:
 
 fn uniq(xs: UniqList[string], s: string) -> UniqList[string]:
 > app/main/uniq
->   local $0 xs: UniqList[string] [param read] value
->     uses $0: entry -> %3 consume last
->   local $1 s: string [param read] value
->     uses $1: entry -> %45 consume last
->   local $2 ys: UniqList[string] [read assigned captured captured-assigned] place
->   local $5 size: usize [:= read assigned] value
->     uses $5: %12 -> %17 lend, %19 lend, %37 consume, %49 lend last
->   local $7 index: usize [read] value
->     uses $7: %38 -> %40 lend last
->   local $10 ys: UniqList[string] [read assigned mutated] place
->   local $11 $temporary_owner: bool [read assigned] value
->     uses $11: %1 -> %58 lend last
+>   local $0 xs: UniqList[string] [param read]
+>   local $1 s: string [param read]
+>   local $2 ys: UniqList[string] [read assigned captured captured-assigned]
+>   local $5 size: usize [:= read assigned]
+>   local $7 index: usize [read]
+>   local $10 ys: UniqList[string] [read assigned mutated]
+>   local $11 $temporary_owner: bool [read assigned]
 >   %2 = Retain %63 Entry local $1 #0 : ()
     let mut ys = xs
 >   %0 = Intrinsic ParamOwned [0:i32] : bool
@@ -166,10 +156,8 @@ fn uniq(xs: UniqList[string], s: string) -> UniqList[string]:
 
 fn grow(c: &mut Photo, s: string) -> void:
 > app/main/grow
->   local $0 c: &mut Photo [param read] value
->     uses $0: entry -> %4 lend last
->   local $1 s: string [param read] value
->     uses $1: entry -> %1 consume last
+>   local $0 c: &mut Photo [param read]
+>   local $1 s: string [param read]
 >   %0 = Retain %7 Entry local $1 #0 : ()
     c.tags.push(s)
 >   %1 = Read move [$1] : string
@@ -184,14 +172,10 @@ fn grow(c: &mut Photo, s: string) -> void:
 
 fn reborrow(c: &mut Photo, s: string, t: string) -> void:
 > app/main/reborrow
->   local $0 c: &mut Photo [param read] value
->     uses $0: entry -> %2 lend, %6 consume last
->   local $1 s: string [param read] value
->     uses $1: entry -> %3 consume last
->   local $2 t: string [param read] value
->     uses $2: entry -> %9 consume last
->   local $3 d: &mut Photo [:= read assigned] value
->     uses $3: %7 -> %8 lend last
+>   local $0 c: &mut Photo [param read]
+>   local $1 s: string [param read]
+>   local $2 t: string [param read]
+>   local $3 d: &mut Photo [:= read assigned]
 >   %0 = Retain %14 Entry local $1 #0 : ()
 >   %1 = Retain %14 Entry local $2 #0 : ()
     grow(c, s)

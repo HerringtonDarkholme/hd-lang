@@ -6,7 +6,7 @@
 fn absent(value: string?) -> bool:
     value == .None
 > app/main/absent
->   local $0 value: string? [param read captured] place
+>   local $0 value: string? [param read captured]
 >   %0 = Box #0 #0 : ()
 >   %1 = Ref local frame [$0] : &(string?)
 >   %2 = NewVariant #0 [] : string?
@@ -34,7 +34,7 @@ fn absent(value: string?) -> bool:
 fn present(value: string?) -> bool:
     value != .None
 > app/main/present
->   local $0 value: string? [param read captured] place
+>   local $0 value: string? [param read captured]
 >   %0 = Box #0 #0 : ()
 >   %1 = Ref local frame [$0] : &(string?)
 >   %2 = NewVariant #0 [] : string?
@@ -62,8 +62,7 @@ fn present(value: string?) -> bool:
 fn none_first(value: string?) -> bool:
     .None == value
 > app/main/none_first
->   local $0 value: string? [param read] value
->     uses $0: entry -> %2 lend last
+>   local $0 value: string? [param read]
 >   %0 = NewVariant #0 [] : string?
 >   %1 = Drop [%0] : ()
 >   %2 = Read borrow [$0] : string?
@@ -87,8 +86,7 @@ fn none_first(value: string?) -> bool:
 fn none_first_ne(value: string?) -> bool:
     .None != value
 > app/main/none_first_ne
->   local $0 value: string? [param read] value
->     uses $0: entry -> %2 lend last
+>   local $0 value: string? [param read]
 >   %0 = NewVariant #0 [] : string?
 >   %1 = Drop [%0] : ()
 >   %2 = Read borrow [$0] : string?
@@ -112,8 +110,7 @@ fn none_first_ne(value: string?) -> bool:
 fn generic[T < ?Copy & Eq](value: &(T?)) -> bool:
     value == .None
 > app/main/generic
->   local $0 value: &(T?) [param read] value
->     uses $0: entry -> %0 lend, %3 lend last
+>   local $0 value: &(T?) [param read]
 >   %0 = Read borrow [$0] : &(T?)
 >   %1 = NewVariant #0 [] : T?
 >   %2 = Drop [%1] : ()
@@ -133,8 +130,7 @@ fn generic[T < ?Copy & Eq](value: &(T?)) -> bool:
 fn borrowed(value: &(string?)) -> bool:
     generic(value)
 > app/main/borrowed
->   local $0 value: &(string?) [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 value: &(string?) [param read]
 >   %0 = Read borrow [$0] : &(string?)
 >   %1 = Coerce %0 [Weaken -] : &(string?)
 >   %2 = Call app/main/generic[string] (%1) : bool

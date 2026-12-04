@@ -38,10 +38,8 @@ impl Histogram:
     fn add(&mut self, at: usize) -> void:
         self.buckets[at] = self.buckets[at] + 1
 > app/main/impl Histogram.add
->   local $0 self: &mut Histogram [param read] value
->     uses $0: entry -> %2 lend, %5 lend last
->   local $1 at: usize [param read] value
->     uses $1: entry -> %0 lend, %1 lend last
+>   local $0 self: &mut Histogram [param read]
+>   local $1 at: usize [param read]
 >   %0 = Read copy [$1] : usize
 >   %1 = Read copy [$1] : usize
 >   %2 = Read copy [*$0 .buckets [%1]] : i64
@@ -55,10 +53,8 @@ impl Shelf:
     fn put(&mut self, v: i64) -> void:
         self.items[0] = v
 > app/main/impl Shelf.put
->   local $0 self: &mut Shelf [param read] value
->     uses $0: entry -> %2 lend last
->   local $1 v: i64 [param read] value
->     uses $1: entry -> %0 consume last
+>   local $0 self: &mut Shelf [param read]
+>   local $1 v: i64 [param read]
 >   %0 = Read copy [$1] : i64
 >   %1 = IsUnique [*$0 .items] : ()
 >   %2 = Store [*$0 .items [0:usize]] %0 : ()
@@ -68,65 +64,37 @@ impl Shelf:
 pub fn main() -> void $ Console:
     let mut h = histogram()
 > app/main/main
->   local $0 h: Histogram [read assigned captured captured-assigned] place
->   local $1 $cur: usize [assigned] place
->   local $2 $end: usize [assigned] value
->     uses $2: %11 -> %15 lend
->   local $3 $incl: bool [assigned] value
->     uses $3: none
->   local $4 i: usize [read assigned] value
->     uses $4: %18 -> %23 lend last
->   local $5 s: Shelf [read assigned captured captured-assigned] place
->   local $6 result: string [read] value
->     uses $6: %186 -> %191 lend last
->   local $7 offset: usize [read] value
->     uses $7: %187 -> %193 lend last
->   local $8 value: i64 [read] value
->     uses $8: %188 -> %190 lend last
->   local $9 width: usize [read] value
->     uses $9: %189 -> %195 lend last
->   local $10 result: string [read] value
->     uses $10: %167 -> %170 lend last
->   local $11 offset: usize [read] value
->     uses $11: %168 -> %173 lend last
->   local $12 text: string [read] value
->     uses $12: %169 -> %175 lend, %178 lend last
->   local $13 result: string [read] value
->     uses $13: %152 -> %157 lend last
->   local $14 offset: usize [read] value
->     uses $14: %153 -> %159 lend last
->   local $15 value: i64 [read] value
->     uses $15: %154 -> %156 lend last
->   local $16 width: usize [read] value
->     uses $16: %155 -> %161 lend last
->   local $17 result: string [read] value
->     uses $17: %133 -> %136 lend last
->   local $18 offset: usize [read] value
->     uses $18: %134 -> %139 lend last
->   local $19 text: string [read] value
->     uses $19: %135 -> %141 lend, %144 lend last
->   local $20 result: string [read] value
->     uses $20: %118 -> %123 lend last
->   local $21 offset: usize [read] value
->     uses $21: %119 -> %125 lend last
->   local $22 value: i64 [read] value
->     uses $22: %120 -> %122 lend last
->   local $23 width: usize [read] value
->     uses $23: %121 -> %127 lend last
->   local $24 size: usize [read] value
->     uses $24: %111 -> %112 lend last
->   local $25 value: i64 [read] value
->     uses $25: %88 -> %89 consume last
->   local $26 value: i64 [read] value
->     uses $26: %90 -> %91 lend, %94 lend last
->   local $27 value: i64 [read] value
->     uses $27: %68 -> %69 consume last
->   local $28 value: i64 [read] value
->     uses $28: %70 -> %71 lend, %74 lend last
->   local $29 value: i64 [read] value
->     uses $29: %47 -> %48 consume last
->   local $30 value: i64 [read] value
->     uses $30: %49 -> %50 lend, %53 lend last
+>   local $0 h: Histogram [read assigned captured captured-assigned]
+>   local $1 $cur: usize [assigned]
+>   local $2 $end: usize [assigned]
+>   local $3 $incl: bool [assigned]
+>   local $4 i: usize [read assigned]
+>   local $5 s: Shelf [read assigned captured captured-assigned]
+>   local $6 result: string [read]
+>   local $7 offset: usize [read]
+>   local $8 value: i64 [read]
+>   local $9 width: usize [read]
+>   local $10 result: string [read]
+>   local $11 offset: usize [read]
+>   local $12 text: string [read]
+>   local $13 result: string [read]
+>   local $14 offset: usize [read]
+>   local $15 value: i64 [read]
+>   local $16 width: usize [read]
+>   local $17 result: string [read]
+>   local $18 offset: usize [read]
+>   local $19 text: string [read]
+>   local $20 result: string [read]
+>   local $21 offset: usize [read]
+>   local $22 value: i64 [read]
+>   local $23 width: usize [read]
+>   local $24 size: usize [read]
+>   local $25 value: i64 [read]
+>   local $26 value: i64 [read]
+>   local $27 value: i64 [read]
+>   local $28 value: i64 [read]
+>   local $29 value: i64 [read]
+>   local $30 value: i64 [read]
 >   %0 = NewList - [0:i64 0:i64 0:i64 0:i64] : List[i64]
 >   %1 = NewStruct [%0] : Histogram
 >   %2 = Break L14 %1 : never

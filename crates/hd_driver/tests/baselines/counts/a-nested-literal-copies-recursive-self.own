@@ -6,17 +6,12 @@
 fn nested_sum(seed: i32, limit: i32) -> i32:
     sum := fn(n: i32) -> i32:
 > app/main/nested_sum
->   local $0 seed: i32 [param read captured] value
->     uses $0: entry -> %3 consume, %30 consume last
->   local $1 limit: i32 [param read] value
->     uses $1: entry -> %36 lend last
->   local $2 n: i32 [param read] value
->     uses $2: entry -> %1 lend, %9 consume, %11 lend last
->   local $3 sum: fn(i32) -> i32 [:= read assigned captured captured-assigned] place
->   local $5 sum: fn(i32) -> i32 [read assigned] value
->     uses $5: %8 -> %12 lend, %17 lend last
->   local $6 n: i32 [read assigned] value
->     uses $6: %10 -> %13 lend, %16 lend last
+>   local $0 seed: i32 [param read captured]
+>   local $1 limit: i32 [param read]
+>   local $2 n: i32 [param read]
+>   local $3 sum: fn(i32) -> i32 [:= read assigned captured captured-assigned]
+>   local $5 sum: fn(i32) -> i32 [read assigned]
+>   local $6 n: i32 [read assigned]
 >   %0 = Retain %28 Entry captures #0 : ()
 >   %27 = Drop [$3] : ()
 >   %28 = Block %25 : i32

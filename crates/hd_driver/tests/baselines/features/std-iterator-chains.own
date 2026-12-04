@@ -8,16 +8,11 @@
 # `filter` and `map` with no retain; `collect` reserves once.
 fn lens(xs: List[string]) -> List[usize]:
 > app/main/lens
->   local $0 xs: List[string] [param read] value
->     uses $0: entry -> %1 lend, %3 consume last
->   local $1 s: string [param read] value
->     uses $1: entry -> %10 lend last
->   local $2 self: MapIter[ListIter[string], string, usize, closure fn(string) -> usize] [read] value
->     uses $2: %29 -> %30 consume last
->   local $3 self: ListIter[string] [read] value
->     uses $3: %19 -> %21 consume last
->   local $4 transform: closure fn(string) -> usize [read] value
->     uses $4: %20 -> %23 consume last
+>   local $0 xs: List[string] [param read]
+>   local $1 s: string [param read]
+>   local $2 self: MapIter[ListIter[string], string, usize, closure fn(string) -> usize] [read]
+>   local $3 self: ListIter[string] [read]
+>   local $4 transform: closure fn(string) -> usize [read]
 >   %0 = Retain %37 Entry local $0 #0 : ()
     xs.iter().map(fn(s: string) -> usize: s.len()).collect()
 >   %1 = Read borrow [$0] : List[string]
@@ -63,22 +58,14 @@ fn lens(xs: List[string]) -> List[usize]:
 
 fn loud(xs: List[string]) -> List[string]:
 > app/main/loud
->   local $0 xs: List[string] [param read] value
->     uses $0: entry -> %1 lend, %3 consume last
->   local $1 s: &string [param read] value
->     uses $1: entry -> %10 lend last
->   local $2 s: string [param read] value
->     uses $2: entry -> %32 lend last
->   local $3 self: MapIter[Filter[ListIter[string], string, closure fn(&string) -> bool], string, string, closure fn(string) -> string] [read] value
->     uses $3: %49 -> %50 consume last
->   local $4 self: Filter[ListIter[string], string, closure fn(&string) -> bool] [read] value
->     uses $4: %39 -> %41 consume last
->   local $5 transform: closure fn(string) -> string [read] value
->     uses $5: %40 -> %43 consume last
->   local $6 self: ListIter[string] [read] value
->     uses $6: %21 -> %23 consume last
->   local $7 keep: closure fn(&string) -> bool [read] value
->     uses $7: %22 -> %25 consume last
+>   local $0 xs: List[string] [param read]
+>   local $1 s: &string [param read]
+>   local $2 s: string [param read]
+>   local $3 self: MapIter[Filter[ListIter[string], string, closure fn(&string) -> bool], string, string, closure fn(string) -> string] [read]
+>   local $4 self: Filter[ListIter[string], string, closure fn(&string) -> bool] [read]
+>   local $5 transform: closure fn(string) -> string [read]
+>   local $6 self: ListIter[string] [read]
+>   local $7 keep: closure fn(&string) -> bool [read]
 >   %0 = Retain %57 Entry local $0 #0 : ()
     xs.iter()
 >   %1 = Read borrow [$0] : List[string]

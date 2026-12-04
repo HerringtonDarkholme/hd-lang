@@ -6,58 +6,32 @@
 fn inner(r0: (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, string))))))))))))) -> string:
     match r0:
 > app/main/inner
->   local $0 r0: (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, string)))))))))))) [param read] value
->     uses $0: entry -> %2 lend last
->   local $1 a0: string [assigned] value
->     uses $1: none
->   local $2 r1: (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, string))))))))))) [read assigned] value
->     uses $2: %111 -> %3 lend last
->   local $3 a1: string [assigned] value
->     uses $3: none
->   local $4 r2: (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, string)))))))))) [read assigned] value
->     uses $4: %102 -> %4 lend last
->   local $5 a2: string [assigned] value
->     uses $5: none
->   local $6 r3: (string, (string, (string, (string, (string, (string, (string, (string, (string, string))))))))) [read assigned] value
->     uses $6: %93 -> %5 lend last
->   local $7 a3: string [assigned] value
->     uses $7: none
->   local $8 r4: (string, (string, (string, (string, (string, (string, (string, (string, string)))))))) [read assigned] value
->     uses $8: %84 -> %6 lend last
->   local $9 a4: string [assigned] value
->     uses $9: none
->   local $10 r5: (string, (string, (string, (string, (string, (string, (string, string))))))) [read assigned] value
->     uses $10: %76 -> %7 lend last
->   local $11 a5: string [assigned] value
->     uses $11: none
->   local $12 r6: (string, (string, (string, (string, (string, (string, string)))))) [read assigned] value
->     uses $12: %68 -> %8 lend last
->   local $13 a6: string [assigned] value
->     uses $13: none
->   local $14 r7: (string, (string, (string, (string, (string, string))))) [read assigned] value
->     uses $14: %60 -> %9 lend last
->   local $15 a7: string [assigned] value
->     uses $15: none
->   local $16 r8: (string, (string, (string, (string, string)))) [read assigned] value
->     uses $16: %52 -> %10 lend last
->   local $17 a8: string [assigned] value
->     uses $17: none
->   local $18 r9: (string, (string, (string, string))) [read assigned] value
->     uses $18: %44 -> %11 lend last
->   local $19 a9: string [assigned] value
->     uses $19: none
->   local $20 r10: (string, (string, string)) [read assigned] value
->     uses $20: %36 -> %12 lend last
->   local $21 a10: string [assigned] value
->     uses $21: none
->   local $22 r11: (string, string) [read assigned] value
->     uses $22: %28 -> %13 lend last
->   local $23 a11: string [assigned] value
->     uses $23: none
->   local $24 z: string [read assigned] value
->     uses $24: %20 -> %14 consume last
->   local $25 $temporary_owner: bool [read assigned] value
->     uses $25: %1 -> %117 lend last
+>   local $0 r0: (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, string)))))))))))) [param read]
+>   local $1 a0: string [assigned]
+>   local $2 r1: (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, string))))))))))) [read assigned]
+>   local $3 a1: string [assigned]
+>   local $4 r2: (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, string)))))))))) [read assigned]
+>   local $5 a2: string [assigned]
+>   local $6 r3: (string, (string, (string, (string, (string, (string, (string, (string, (string, string))))))))) [read assigned]
+>   local $7 a3: string [assigned]
+>   local $8 r4: (string, (string, (string, (string, (string, (string, (string, (string, string)))))))) [read assigned]
+>   local $9 a4: string [assigned]
+>   local $10 r5: (string, (string, (string, (string, (string, (string, (string, string))))))) [read assigned]
+>   local $11 a5: string [assigned]
+>   local $12 r6: (string, (string, (string, (string, (string, (string, string)))))) [read assigned]
+>   local $13 a6: string [assigned]
+>   local $14 r7: (string, (string, (string, (string, (string, string))))) [read assigned]
+>   local $15 a7: string [assigned]
+>   local $16 r8: (string, (string, (string, (string, string)))) [read assigned]
+>   local $17 a8: string [assigned]
+>   local $18 r9: (string, (string, (string, string))) [read assigned]
+>   local $19 a9: string [assigned]
+>   local $20 r10: (string, (string, string)) [read assigned]
+>   local $21 a10: string [assigned]
+>   local $22 r11: (string, string) [read assigned]
+>   local $23 a11: string [assigned]
+>   local $24 z: string [read assigned]
+>   local $25 $temporary_owner: bool [read assigned]
 >   %0 = Intrinsic ParamOwned [0:i32] : bool
 >   %1 = Store [$25] %0 : ()
 >   %2 = Read borrow [$0] : (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, (string, string))))))))))))
@@ -199,8 +173,7 @@ fn inner(r0: (string, (string, (string, (string, (string, (string, (string, (str
 pub fn main() -> void $ Console:
     t := "s"
 > app/main/main
->   local $0 t: string [:= read assigned] value
->     uses $0: %0 -> %1 consume, %3 consume, %6 consume, %9 consume, %12 consume, %15 consume, %18 consume, %21 consume, %24 consume, %27 consume, %30 consume, %33 consume, %36 consume last
+>   local $0 t: string [:= read assigned]
 >   %0 = Store [$0] "s" : ()
 >   %41 = Block - : ()
     println(inner((t, (t, (t, (t, (t, (t, (t, (t, (t, (t, (t, (t, t))))))))))))))

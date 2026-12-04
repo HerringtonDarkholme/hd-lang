@@ -5,7 +5,7 @@
 fn make() -> (fn() -> usize):
     let count: usize = 0
 > app/main/make
->   local $0 count: usize [read assigned captured captured-assigned] place
+>   local $0 count: usize [read assigned captured captured-assigned]
 >   %0 = Box #0 #1 : ()
 >   %1 = Store [$0] 0:usize : ()
 >   %14 = Drop [$0] : ()

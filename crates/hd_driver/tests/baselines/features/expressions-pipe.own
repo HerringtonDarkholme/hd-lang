@@ -12,30 +12,18 @@ struct Point:
 fn clean(raw: string) -> string:
     "[${raw}]"
 > app/main/clean
->   local $0 raw: string [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 result: string [read] value
->     uses $1: %56 -> %59 lend last
->   local $2 offset: usize [read] value
->     uses $2: %57 -> %62 lend last
->   local $3 text: string [read] value
->     uses $3: %58 -> %64 lend, %67 lend last
->   local $4 result: string [read] value
->     uses $4: %37 -> %41 lend last
->   local $5 offset: usize [read] value
->     uses $5: %38 -> %44 lend last
->   local $6 text: string [read] value
->     uses $6: %40 -> %46 lend, %49 lend last
->   local $7 result: string [read] value
->     uses $7: %18 -> %21 lend last
->   local $8 offset: usize [read] value
->     uses $8: %19 -> %24 lend last
->   local $9 text: string [read] value
->     uses $9: %20 -> %26 lend, %29 lend last
->   local $10 size: usize [read] value
->     uses $10: %11 -> %12 lend last
->   local $11 value: string [read] value
->     uses $11: %2 -> %3 lend last
+>   local $0 raw: string [param read]
+>   local $1 result: string [read]
+>   local $2 offset: usize [read]
+>   local $3 text: string [read]
+>   local $4 result: string [read]
+>   local $5 offset: usize [read]
+>   local $6 text: string [read]
+>   local $7 result: string [read]
+>   local $8 offset: usize [read]
+>   local $9 text: string [read]
+>   local $10 size: usize [read]
+>   local $11 value: string [read]
 >   %0 = Read borrow [$0] : string
 >   %1 = Read borrow [%0] : string
 >   %2 = Store [$11] %1 : ()
@@ -123,38 +111,22 @@ fn clean(raw: string) -> string:
 fn tag(label: string, level: i64) -> string:
     "${label}:${level}"
 > app/main/tag
->   local $0 label: string [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 level: i64 [param read captured] value
->     uses $1: entry -> %8 lend last
->   local $2 result: string [read] value
->     uses $2: %76 -> %81 lend last
->   local $3 offset: usize [read] value
->     uses $3: %77 -> %83 lend last
->   local $4 value: i64 [read] value
->     uses $4: %78 -> %80 lend last
->   local $5 width: usize [read] value
->     uses $5: %79 -> %85 lend last
->   local $6 result: string [read] value
->     uses $6: %57 -> %60 lend last
->   local $7 offset: usize [read] value
->     uses $7: %58 -> %63 lend last
->   local $8 text: string [read] value
->     uses $8: %59 -> %65 lend, %68 lend last
->   local $9 result: string [read] value
->     uses $9: %38 -> %42 lend last
->   local $10 offset: usize [read] value
->     uses $10: %39 -> %45 lend last
->   local $11 text: string [read] value
->     uses $11: %41 -> %47 lend, %50 lend last
->   local $12 size: usize [read] value
->     uses $12: %31 -> %32 lend last
->   local $13 value: i64 [read] value
->     uses $13: %10 -> %11 consume last
->   local $14 value: i64 [read] value
->     uses $14: %12 -> %13 lend, %16 lend last
->   local $15 value: string [read] value
->     uses $15: %2 -> %3 lend last
+>   local $0 label: string [param read]
+>   local $1 level: i64 [param read captured]
+>   local $2 result: string [read]
+>   local $3 offset: usize [read]
+>   local $4 value: i64 [read]
+>   local $5 width: usize [read]
+>   local $6 result: string [read]
+>   local $7 offset: usize [read]
+>   local $8 text: string [read]
+>   local $9 result: string [read]
+>   local $10 offset: usize [read]
+>   local $11 text: string [read]
+>   local $12 size: usize [read]
+>   local $13 value: i64 [read]
+>   local $14 value: i64 [read]
+>   local $15 value: string [read]
 >   %0 = Read borrow [$0] : string
 >   %1 = Read borrow [%0] : string
 >   %2 = Store [$15] %1 : ()
@@ -258,8 +230,7 @@ fn tag(label: string, level: i64) -> string:
 fn bare(raw: string) -> string:
     raw |> clean
 > app/main/bare
->   local $0 raw: string [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 raw: string [param read]
 >   %0 = Read borrow [$0] : string
 >   %1 = Call std/text/impl StringBuilder.text_width[] (%0) : usize
 >   %2 = Retain %1 Operation operand 0 #0 : ()
@@ -290,12 +261,9 @@ fn bare(raw: string) -> string:
 fn chain(raw: string) -> string:
     raw |> clean |> tag(_, 2)
 > app/main/chain
->   local $0 raw: string [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 label: string [read] value
->     uses $1: %19 -> %21 lend last
->   local $2 level: i64 [read captured] value
->     uses $2: none
+>   local $0 raw: string [param read]
+>   local $1 label: string [read]
+>   local $2 level: i64 [read captured]
 >   %0 = Read borrow [$0] : string
 >   %1 = Call std/text/impl StringBuilder.text_width[] (%0) : usize
 >   %2 = Retain %1 Operation operand 0 #0 : ()
@@ -351,12 +319,9 @@ fn chain(raw: string) -> string:
 fn direct(raw: string) -> string:
     tag(clean(raw), 2)
 > app/main/direct
->   local $0 raw: string [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 label: string [read] value
->     uses $1: %19 -> %21 lend last
->   local $2 level: i64 [read captured] value
->     uses $2: none
+>   local $0 raw: string [param read]
+>   local $1 label: string [read]
+>   local $2 level: i64 [read captured]
 >   %0 = Read borrow [$0] : string
 >   %1 = Call std/text/impl StringBuilder.text_width[] (%0) : usize
 >   %2 = Retain %1 Operation operand 0 #0 : ()
@@ -412,8 +377,7 @@ fn direct(raw: string) -> string:
 fn method_slot(raw: string) -> usize:
     raw |> _.len()
 > app/main/method_slot
->   local $0 raw: string [param read] value
->     uses $0: entry -> %0 lend last
+>   local $0 raw: string [param read]
 >   %0 = Read borrow [$0] : string
 >   %1 = Call std/core/bytes_len[] (%0) : usize
 >   %2 = Break L0 %1 : never
@@ -429,8 +393,7 @@ fn method_slot(raw: string) -> usize:
 
 fn literal_slot(raw: string) -> Point:
 > app/main/literal_slot
->   local $0 raw: string [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 raw: string [param read]
 >   %0 = Retain %5 Entry local $0 #0 : ()
     raw |> Point { name: _, x: 0 }
 >   %1 = Read move [$0] : string

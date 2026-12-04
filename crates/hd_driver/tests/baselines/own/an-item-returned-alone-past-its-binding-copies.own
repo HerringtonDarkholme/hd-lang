@@ -9,8 +9,7 @@ enum Value:
 fn update(path: List[Value]) -> void:
     pass
 > app/main/update
->   local $0 path: List[Value] [param] value
->     uses $0: none
+>   local $0 path: List[Value] [param]
 >   %0 = Intrinsic ParamOwned [0:i32] : bool
 >   %1 = Drop [$0] : ()
 >   %2 = Block - : ()
@@ -21,17 +20,12 @@ fn update(path: List[Value]) -> void:
 fn choose(p: Value) -> Value?:
     let .Arr(pa) = p else:
 > app/main/choose
->   local $0 p: Value [param read] value
->     uses $0: entry -> %0 lend, %71 lend last
->   local $1 pa: *mut List[Value] [read assigned] value
->     uses $1: %12 -> %20 lend, %55 lend
->   local $2 $coll: List[Value] [assigned] value
->     uses $2: %22 -> %23 lend, %31 lend
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %25 -> %28 lend
->   local $6 q: Value [read assigned] value
->     uses $6: %60 -> %35 lend, %37 consume last
+>   local $0 p: Value [param read]
+>   local $1 pa: *mut List[Value] [read assigned]
+>   local $2 $coll: List[Value] [assigned]
+>   local $4 $pos: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 q: Value [read assigned]
 >   %0 = Read borrow [$0] : Value
 >   %1 = Block - : ()
 >   %10 = Block - : never

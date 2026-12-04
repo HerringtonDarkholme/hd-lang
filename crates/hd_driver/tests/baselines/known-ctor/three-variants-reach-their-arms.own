@@ -16,8 +16,7 @@ enum Shape:
 fn pick(k: i64) -> Shape:
     if k == 0:
 > app/main/pick
->   local $0 k: i64 [param read] value
->     uses $0: entry -> %0 lend, %6 lend, %8 lend last, %14 consume, %15 lend last
+>   local $0 k: i64 [param read]
 >   %0 = Read copy [$0] : i64
 >   %1 = Prim Eq [%0 0:i64] : bool
 >   %5 = If %1 [%4 -] : ()
@@ -46,16 +45,11 @@ fn pick(k: i64) -> Shape:
 pub fn area(k: i64) -> i64:
     match pick(k):
 > app/main/area
->   local $0 k: i64 [param read] value
->     uses $0: entry -> %0 consume last
->   local $1 n: i64 [read assigned] value
->     uses $1: %11 -> %30 consume last
->   local $2 w: i64 [read assigned] value
->     uses $2: %18 -> %36 lend last
->   local $3 h: i64 [read assigned] value
->     uses $3: %19 -> %37 lend last
->   local $4 k: i64 [read] value
->     uses $4: %1 -> %2 lend, %7 lend, %9 lend last, %15 consume, %16 lend last
+>   local $0 k: i64 [param read]
+>   local $1 n: i64 [read assigned]
+>   local $2 w: i64 [read assigned]
+>   local $3 h: i64 [read assigned]
+>   local $4 k: i64 [read]
 >   %0 = Read copy [$0] : i64
 >   %1 = Store [$4] %0 : ()
 >   %2 = Read copy [$4] : i64
@@ -109,92 +103,50 @@ pub fn area(k: i64) -> i64:
 pub fn main() -> void $ Console:
     let mut s: i64 = 0
 > app/main/main
->   local $0 s: i64 [read assigned mutated captured] place
->   local $1 $coll: List[i64] [assigned] value
->     uses $1: %7 -> %8 lend, %12 lend last
->   local $3 $pos: usize [assigned] place
->   local $4 $end: usize [assigned] value
->     uses $4: %10 -> %16 lend
->   local $5 k: i64 [read assigned] value
->     uses $5: %74 -> %23 consume last
->   local $6 n: i64 [read assigned] value
->     uses $6: %34 -> %54 consume last
->   local $7 w: i64 [read assigned] value
->     uses $7: %41 -> %61 lend last
->   local $8 h: i64 [read assigned] value
->     uses $8: %42 -> %62 lend last
->   local $10 result: string [read] value
->     uses $10: %281 -> %286 lend last
->   local $11 offset: usize [read] value
->     uses $11: %282 -> %288 lend last
->   local $12 value: i64 [read] value
->     uses $12: %283 -> %285 lend last
->   local $13 width: usize [read] value
->     uses $13: %284 -> %290 lend last
->   local $14 result: string [read] value
->     uses $14: %262 -> %265 lend last
->   local $15 offset: usize [read] value
->     uses $15: %263 -> %268 lend last
->   local $16 text: string [read] value
->     uses $16: %264 -> %270 lend, %273 lend last
->   local $17 result: string [read] value
->     uses $17: %247 -> %252 lend last
->   local $18 offset: usize [read] value
->     uses $18: %248 -> %254 lend last
->   local $19 value: i64 [read] value
->     uses $19: %249 -> %251 lend last
->   local $20 width: usize [read] value
->     uses $20: %250 -> %256 lend last
->   local $21 result: string [read] value
->     uses $21: %228 -> %231 lend last
->   local $22 offset: usize [read] value
->     uses $22: %229 -> %234 lend last
->   local $23 text: string [read] value
->     uses $23: %230 -> %236 lend, %239 lend last
->   local $24 result: string [read] value
->     uses $24: %213 -> %218 lend last
->   local $25 offset: usize [read] value
->     uses $25: %214 -> %220 lend last
->   local $26 value: i64 [read] value
->     uses $26: %215 -> %217 lend last
->   local $27 width: usize [read] value
->     uses $27: %216 -> %222 lend last
->   local $28 result: string [read] value
->     uses $28: %194 -> %197 lend last
->   local $29 offset: usize [read] value
->     uses $29: %195 -> %200 lend last
->   local $30 text: string [read] value
->     uses $30: %196 -> %202 lend, %205 lend last
->   local $31 result: string [read] value
->     uses $31: %179 -> %184 lend last
->   local $32 offset: usize [read] value
->     uses $32: %180 -> %186 lend last
->   local $33 value: i64 [read] value
->     uses $33: %181 -> %183 lend last
->   local $34 width: usize [read] value
->     uses $34: %182 -> %188 lend last
->   local $35 size: usize [read] value
->     uses $35: %172 -> %173 lend last
->   local $36 value: i64 [read] value
->     uses $36: %147 -> %148 consume last
->   local $37 value: i64 [read] value
->     uses $37: %149 -> %150 lend, %153 lend last
->   local $38 value: i64 [read] value
->     uses $38: %127 -> %128 consume last
->   local $39 value: i64 [read] value
->     uses $39: %129 -> %130 lend, %133 lend last
->   local $40 value: i64 [read] value
->     uses $40: %107 -> %108 consume last
->   local $41 value: i64 [read] value
->     uses $41: %109 -> %110 lend, %113 lend last
->   local $42 value: i64 [read] value
->     uses $42: %87 -> %88 consume last
->   local $43 value: i64 [read] value
->     uses $43: %89 -> %90 lend, %93 lend last
->   local $44 k: i64 [read] value
->     uses $44: %24 -> %25 lend, %30 lend, %32 lend last, %38 consume, %39 lend last
->   local $45 $len: usize [read assigned] value
->     uses $45: none
+>   local $0 s: i64 [read assigned mutated captured]
+>   local $1 $coll: List[i64] [assigned]
+>   local $3 $pos: usize [assigned]
+>   local $4 $end: usize [assigned]
+>   local $5 k: i64 [read assigned]
+>   local $6 n: i64 [read assigned]
+>   local $7 w: i64 [read assigned]
+>   local $8 h: i64 [read assigned]
+>   local $10 result: string [read]
+>   local $11 offset: usize [read]
+>   local $12 value: i64 [read]
+>   local $13 width: usize [read]
+>   local $14 result: string [read]
+>   local $15 offset: usize [read]
+>   local $16 text: string [read]
+>   local $17 result: string [read]
+>   local $18 offset: usize [read]
+>   local $19 value: i64 [read]
+>   local $20 width: usize [read]
+>   local $21 result: string [read]
+>   local $22 offset: usize [read]
+>   local $23 text: string [read]
+>   local $24 result: string [read]
+>   local $25 offset: usize [read]
+>   local $26 value: i64 [read]
+>   local $27 width: usize [read]
+>   local $28 result: string [read]
+>   local $29 offset: usize [read]
+>   local $30 text: string [read]
+>   local $31 result: string [read]
+>   local $32 offset: usize [read]
+>   local $33 value: i64 [read]
+>   local $34 width: usize [read]
+>   local $35 size: usize [read]
+>   local $36 value: i64 [read]
+>   local $37 value: i64 [read]
+>   local $38 value: i64 [read]
+>   local $39 value: i64 [read]
+>   local $40 value: i64 [read]
+>   local $41 value: i64 [read]
+>   local $42 value: i64 [read]
+>   local $43 value: i64 [read]
+>   local $44 k: i64 [read]
+>   local $45 $len: usize [read assigned]
 >   %0 = Store [$0] 0:i64 : ()
 >   %298 = Block - : ()
     for k in [5, 0, 20, 0, 3]:

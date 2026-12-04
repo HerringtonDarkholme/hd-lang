@@ -165,7 +165,7 @@ records checked supertrait suppliers without changing row inference.
   wire relocation visit that list, so inlining preserves the lexical binding
   without making unused generic slots live. Its instantiations share those captures, so their
   convention is the generic sub-body's: each environment takes its own
-  copy, and none moves a capture (`own::values::capture_moves`), as
+  copy, and none moves a capture (`own::moves`, rule 5), as
   Swift's lifted function takes its captures by one convention. A local `impl` emits no item and captures nothing
   (`names.local-impl.static`, `names.local-impl.no-capture`). It extends
   the lexical impl-table overlay to the suite's end, so method and trait

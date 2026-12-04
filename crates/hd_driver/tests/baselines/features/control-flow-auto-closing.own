@@ -14,8 +14,7 @@ impl Disposable for Guard:
     fn dispose(&mut self) -> void:
         self.log.push(self.label)
 > app/main/impl Disposable for Guard.dispose
->   local $0 self: &mut Guard [param read] value
->     uses $0: entry -> %0 lend, %3 lend last
+>   local $0 self: &mut Guard [param read]
 >   %0 = Read copy [*$0 .label] : string
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = IsUnique [*$0 .log *] : ()
@@ -29,10 +28,8 @@ impl AutoClosing for Guard:
 
 @auto_closing
 > app/main/guard
->   local $0 log: *mut List[string] [param read] value
->     uses $0: entry -> %2 consume last
->   local $1 label: string [param read] value
->     uses $1: entry -> %4 consume last
+>   local $0 log: *mut List[string] [param read]
+>   local $1 label: string [param read]
 >   %0 = Retain %9 Entry local $0 #0 : ()
 >   %1 = Retain %9 Entry local $1 #0 : ()
 fn guard(log: *mut List[string], label: string) -> Guard:
@@ -50,11 +47,9 @@ fn guard(log: *mut List[string], label: string) -> Guard:
 
 fn work(log: *mut List[string], label: string) -> void:
 > app/main/work
->   local $0 log: *mut List[string] [param read] value
->     uses $0: entry -> %1 consume, %9 lend last
->   local $1 label: string [param read] value
->     uses $1: entry -> %3 consume last
->   local $2 $ref: Guard [:= read assigned captured captured-assigned] place
+>   local $0 log: *mut List[string] [param read]
+>   local $1 label: string [param read]
+>   local $2 $ref: Guard [:= read assigned captured captured-assigned]
 >   %0 = Retain %25 Entry local $1 #0 : ()
     guard(log, label)
 >   %1 = Read copy [$0] : *mut List[string]

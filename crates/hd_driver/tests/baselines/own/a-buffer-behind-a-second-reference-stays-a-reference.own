@@ -29,16 +29,11 @@ impl['a] Cursor['a]:
     fn next(&mut self) -> usize?:
         while self.at < self.items.used:
 > std/rt_tests.stage_case/impl['a] Cursor['a].next
->   local $0 self: &mut Cursor [param read] value
->     uses $0: entry -> %0 lend, %3 lend, %10 lend
->   local $1 index: usize [:= read assigned] value
->     uses $1: %7 -> %13 consume last
->   local $2 found: usize [read assigned] value
->     uses $2: %32 -> %24 consume last
->   local $4 index: usize [read] value
->     uses $4: %14 -> %16 lend last
->   local $5 $load: usize [read assigned] value
->     uses $5: %1 -> %2 lend, %6 consume, %8 lend last
+>   local $0 self: &mut Cursor [param read]
+>   local $1 index: usize [:= read assigned]
+>   local $2 found: usize [read assigned]
+>   local $4 index: usize [read]
+>   local $5 $load: usize [read assigned]
 >   %0 = Read copy [*$0 .at] : usize
 >   %1 = Store [$5] %0 : ()
 >   %2 = Read copy [$5] : usize

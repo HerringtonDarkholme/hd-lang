@@ -16,12 +16,9 @@ impl Iterator[i64] for Cursor:
     fn next(&mut self) -> i64?:
         if self.at >= self.end:
 > app/main/impl Iterator[i64] for Cursor.next
->   local $0 self: &mut Cursor [param read] value
->     uses $0: entry -> %0 lend, %3 lend, %14 lend last
->   local $1 value: i64 [:= read assigned] value
->     uses $1: %11 -> %15 consume last
->   local $2 $load: i64 [read assigned] value
->     uses $2: %1 -> %2 lend, %9 lend, %12 lend last
+>   local $0 self: &mut Cursor [param read]
+>   local $1 value: i64 [:= read assigned]
+>   local $2 $load: i64 [read assigned]
 >   %0 = Read copy [*$0 .at] : i64
 >   %1 = Store [$2] %0 : ()
 >   %2 = Read copy [$2] : i64
@@ -49,14 +46,11 @@ impl Iterator[i64] for Cursor:
 pub fn total(n: i64) -> i64:
     let mut s: i64 = 0
 > app/main/total
->   local $0 n: i64 [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 s: i64 [read assigned mutated] place
->   local $2 $ref: Cursor [read assigned captured captured-assigned] place
->   local $4 x: i64 [read assigned] value
->     uses $4: %17 -> %24 lend last
->   local $6 value: i64 [:= read assigned] value
->     uses $6: %12 -> %16 consume last
+>   local $0 n: i64 [param read]
+>   local $1 s: i64 [read assigned mutated]
+>   local $2 $ref: Cursor [read assigned captured captured-assigned]
+>   local $4 x: i64 [read assigned]
+>   local $6 value: i64 [:= read assigned]
 >   %0 = Store [$1] 0:i64 : ()
 >   %40 = Block %39 : i64
     for x in Cursor { end: n, at: 0 }:

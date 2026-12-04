@@ -10,10 +10,8 @@ trait Tag:
 fn call[Args < Tuple, O, $ R](f: Fn[Args, O, $ R], args: Args) -> O $ R:
     f(args...)
 > app/main/call
->   local $0 f: Fn[Args, O, $ R] [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 args: Args [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 f: Fn[Args, O, $ R] [param read]
+>   local $1 args: Args [param read]
 >   %0 = Read borrow [$0] : Fn[Args, O, $ R]
 >   %1 = Read borrow [$1] : Args
 >   %2 = CallValue %0 [%1] : O
@@ -34,10 +32,8 @@ fn call[Args < Tuple, O, $ R](f: Fn[Args, O, $ R], args: Args) -> O $ R:
 
 fn spread(f: fn(string, List[i32]) -> usize $ Tag, values: (string, List[i32])) -> usize $ Tag:
 > app/main/spread
->   local $0 f: fn(string, List[i32]) -> usize [param read] value
->     uses $0: entry -> %1 lend last
->   local $1 values: (string, List[i32]) [param read] value
->     uses $1: entry -> %2 consume last
+>   local $0 f: fn(string, List[i32]) -> usize [param read]
+>   local $1 values: (string, List[i32]) [param read]
 >   %0 = Retain %18 Entry local $1 #0 : ()
     call(f, values)
 >   %1 = Read borrow [$0] : fn(string, List[i32]) -> usize
@@ -64,12 +60,9 @@ fn spread(f: fn(string, List[i32]) -> usize $ Tag, values: (string, List[i32])) 
 fn scalars(f: fn(i32, usize) -> i32, values: (i32, usize)) -> i32:
     call(f, values)
 > app/main/scalars
->   local $0 f: fn(i32, usize) -> i32 [param read] value
->     uses $0: entry -> %2 lend last
->   local $1 values: (i32, usize) [param read] value
->     uses $1: entry -> %0 consume last
->   local $3 args: (i32, usize) [read] value
->     uses $3: %1 -> %3 consume last
+>   local $0 f: fn(i32, usize) -> i32 [param read]
+>   local $1 values: (i32, usize) [param read]
+>   local $3 args: (i32, usize) [read]
 >   %0 = Read copy [$1] : (i32, usize)
 >   %1 = Store [$3] %0 : ()
 >   %2 = Read borrow [$0] : fn(i32, usize) -> i32
@@ -90,10 +83,8 @@ fn scalars(f: fn(i32, usize) -> i32, values: (i32, usize)) -> i32:
 fn one(f: fn((string, List[i32])) -> usize, value: (string, List[i32])) -> usize:
     f(value)
 > app/main/one
->   local $0 f: fn((string, List[i32])) -> usize [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 value: (string, List[i32]) [param read] value
->     uses $1: entry -> %1 lend last
+>   local $0 f: fn((string, List[i32])) -> usize [param read]
+>   local $1 value: (string, List[i32]) [param read]
 >   %0 = Read borrow [$0] : fn((string, List[i32])) -> usize
 >   %1 = Read borrow [$1] : (string, List[i32])
 >   %2 = CallValue %0 [%1] : usize

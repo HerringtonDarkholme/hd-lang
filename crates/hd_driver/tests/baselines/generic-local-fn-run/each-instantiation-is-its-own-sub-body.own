@@ -9,16 +9,11 @@
 # a recursive one, a bounded one and one in a trait default each run.
 fn generic(captured: string) -> (string, i32, string):
 > app/main/generic
->   local $0 captured: string [param read captured] value
->     uses $0: entry -> %1 consume, %14 consume, %25 consume last
->   local $3 a: string [read assigned] value
->     uses $3: %8 -> %37 consume last
->   local $4 n: i32 [read assigned] value
->     uses $4: %10 -> %39 lend last
->   local $5 m: i32 [read assigned] value
->     uses $5: %20 -> %40 lend last
->   local $6 s: string [read assigned] value
->     uses $6: %32 -> %42 consume last
+>   local $0 captured: string [param read captured]
+>   local $3 a: string [read assigned]
+>   local $4 n: i32 [read assigned]
+>   local $5 m: i32 [read assigned]
+>   local $6 s: string [read assigned]
 >   %0 = Retain %46 Entry local $0 #0 : ()
     fn pair[T](value: T) -> (string, T):
 >   %45 = Drop [$0] : ()
@@ -28,10 +23,8 @@ fn generic(captured: string) -> (string, i32, string):
 >   %49 = Drop [$0] : ()
 >   %50 = Block - : ()
 > app/main/generic#1
->   local $0 captured: string [read captured] value
->     uses $0: entry -> %1 consume, %7 consume last
->   local $1 value: i32 [param read] value
->     uses $1: entry -> %3 consume last
+>   local $0 captured: string [read captured]
+>   local $1 value: i32 [param read]
 >   %0 = Retain %6 Entry captures #0 : ()
 >   %5 = Drop [$0] : ()
 >   %6 = Block %4 : (string, i32)
@@ -98,18 +91,12 @@ fn generic(captured: string) -> (string, i32, string):
 fn outer[T](x: T) -> (T, i32):
     fn wrap[U](u: U, t: T) -> (T, U):
 > app/main/outer
->   local $0 x: T [param read] value
->     uses $0: entry -> %13 lend, %27 lend last
->   local $1 u: U [param read] value
->     uses $1: entry -> %4 consume last
->   local $2 t: T [param read] value
->     uses $2: entry -> %2 consume last
->   local $4 t: T [read assigned] value
->     uses $4: %19 -> %37 consume last
->   local $5 k: i32 [read assigned] value
->     uses $5: %21 -> %40 consume last
->   local $6 b: bool [read assigned] value
->     uses $6: %32 -> %39 lend last
+>   local $0 x: T [param read]
+>   local $1 u: U [param read]
+>   local $2 t: T [param read]
+>   local $4 t: T [read assigned]
+>   local $5 k: i32 [read assigned]
+>   local $6 b: bool [read assigned]
 >   %0 = Retain %9 Entry local $1 #0 : ()
 >   %1 = Retain %9 Entry local $2 #0 : ()
 >   %7 = Drop [$1] : ()
@@ -124,10 +111,8 @@ fn outer[T](x: T) -> (T, i32):
 >   %49 = Release %50 Exit local $0 #2 : ()
 >   %50 = Block %44 : (T, i32)
 > app/main/outer#1
->   local $0 u: i32 [param read] value
->     uses $0: entry -> %3 consume last
->   local $1 t: string [param read] value
->     uses $1: entry -> %1 consume last
+>   local $0 u: i32 [param read]
+>   local $1 t: string [param read]
 >   %0 = Retain %6 Entry local $1 #0 : ()
 >   %5 = Drop [$1] : ()
 >   %6 = Block %4 : (string, i32)
@@ -184,12 +169,9 @@ fn outer[T](x: T) -> (T, i32):
 fn nested[T](x: T) -> T:
     fn a[S](s: S) -> S:
 > app/main/nested
->   local $0 x: T [param read] value
->     uses $0: entry -> %24 lend last
->   local $1 s: S [param read] value
->     uses $1: entry -> %10 lend last
->   local $3 u: U [param read] value
->     uses $3: entry -> %2 consume last
+>   local $0 x: T [param read]
+>   local $1 s: S [param read]
+>   local $3 u: U [param read]
 >   %0 = Retain %19 Entry local $1 #0 : ()
 >   %18 = Drop [$1] : ()
 >   %19 = Block %15 : S
@@ -202,15 +184,13 @@ fn nested[T](x: T) -> T:
 >   %34 = Release %35 Exit local $0 #2 : ()
 >   %35 = Block %27 : T
 > app/main/nested#1
->   local $0 s: usize [param read] value
->     uses $0: entry -> %2 lend last
+>   local $0 s: usize [param read]
 >   %7 = Block %5 : usize
 >   %8 = Closure #1 : fn(usize) -> usize
 >   %9 = Drop [%8] : ()
 >   %10 = Block - : ()
 > app/main/nested#2
->   local $0 u: usize [param read] value
->     uses $0: entry -> %0 consume last
+>   local $0 u: usize [param read]
 >   %4 = Block - : ()
 >   %5 = Block - : ()
         fn b[U](u: U) -> U:
@@ -260,15 +240,12 @@ fn nested[T](x: T) -> T:
 fn countdown(n: i32) -> i32:
     fn down[S](k: i32, s: S) -> i32:
 > app/main/countdown
->   local $0 n: i32 [param read] value
->     uses $0: entry -> %1 lend, %5 lend last
+>   local $0 n: i32 [param read]
 >   %9 = Block %8 : i32
 >   %10 = Block - : ()
 > app/main/countdown#1
->   local $0 k: i32 [param read] value
->     uses $0: entry -> %1 lend, %5 lend last
->   local $1 s: string [param read] value
->     uses $1: entry -> %7 lend last
+>   local $0 k: i32 [param read]
+>   local $1 s: string [param read]
 >   %0 = Retain %15 Entry local $1 #0 : ()
 >   %14 = Drop [$1] : ()
 >   %15 = Block %12 : i32
@@ -311,8 +288,7 @@ impl Area for Sq:
     fn area(self) -> i32:
         self.side * self.side
 > app/main/impl Area for Sq.area
->   local $0 self: Sq [param read] value
->     uses $0: entry -> %0 lend, %1 lend last
+>   local $0 self: Sq [param read]
 >   %0 = Read copy [$0 .side] : i32
 >   %1 = Read copy [$0 .side] : i32
 >   %2 = Prim Mul [%0 %1] : i32
@@ -324,10 +300,8 @@ fn bounded() -> i32:
 >   %5 = Block %3 : i32
 >   %6 = Block - : ()
 > app/main/bounded#1
->   local $0 a: Sq [param read] value
->     uses $0: entry -> %0 lend last
->   local $1 b: Sq [param read] value
->     uses $1: entry -> %2 lend last
+>   local $0 a: Sq [param read]
+>   local $1 b: Sq [param read]
 >   %5 = Block %4 : i32
 >   %6 = Closure #1 : fn(Sq, Sq) -> i32
 >   %7 = Drop [%6] : ()
@@ -349,14 +323,10 @@ trait Named:
     fn name(self) -> string
     fn shout(self) -> string:
 > app/main/Named.shout
->   local $0 self: Self [param read] value
->     uses $0: entry -> %12 consume last
->   local $1 s: S [param read] value
->     uses $1: entry -> %2 consume, %4 consume last
->   local $3 a: string [read assigned] value
->     uses $3: %21 -> %28 lend last
->   local $4 b: string [read assigned] value
->     uses $4: %24 -> %30 lend last
+>   local $0 self: Self [param read]
+>   local $1 s: S [param read]
+>   local $3 a: string [read assigned]
+>   local $4 b: string [read assigned]
 >   %0 = Retain %36 Entry local $0 #0 : ()
         fn twice[S](s: S) -> (S, S):
 >   %1 = Retain %8 Entry local $1 #0 : ()
@@ -367,8 +337,7 @@ trait Named:
 >   %35 = Drop [$0] : ()
 >   %36 = Block %32 : string
 > app/main/Named.shout#1
->   local $0 s: string [param read] value
->     uses $0: entry -> %1 consume, %3 consume last
+>   local $0 s: string [param read]
 >   %0 = Retain %7 Entry local $0 #0 : ()
 >   %6 = Drop [$0] : ()
 >   %7 = Block %5 : (string, string)
@@ -424,154 +393,81 @@ impl Named for Sq:
 pub fn main() -> void $ Console:
     let (a, n, s) = generic("c")
 > app/main/main
->   local $0 a: string [read assigned] value
->     uses $0: %5 -> %25 lend last
->   local $1 n: i32 [read assigned captured] place
->   local $2 s: string [read assigned] value
->     uses $2: %10 -> %59 lend last
->   local $3 t: string [read assigned] value
->     uses $3: %19 -> %70 lend last
->   local $4 k: i32 [read assigned captured] place
->   local $5 result: string [read] value
->     uses $5: %475 -> %480 lend last
->   local $6 offset: usize [read] value
->     uses $6: %476 -> %483 lend last
->   local $7 text: string [read] value
->     uses $7: %479 -> %485 lend, %488 lend last
->   local $8 result: string [read] value
->     uses $8: %456 -> %459 lend last
->   local $9 offset: usize [read] value
->     uses $9: %457 -> %462 lend last
->   local $10 text: string [read] value
->     uses $10: %458 -> %464 lend, %467 lend last
->   local $11 result: string [read] value
->     uses $11: %441 -> %446 lend last
->   local $12 offset: usize [read] value
->     uses $12: %442 -> %448 lend last
->   local $13 value: i64 [read] value
->     uses $13: %443 -> %445 lend last
->   local $14 width: usize [read] value
->     uses $14: %444 -> %450 lend last
->   local $15 result: string [read] value
->     uses $15: %422 -> %425 lend last
->   local $16 offset: usize [read] value
->     uses $16: %423 -> %428 lend last
->   local $17 text: string [read] value
->     uses $17: %424 -> %430 lend, %433 lend last
->   local $18 result: string [read] value
->     uses $18: %407 -> %412 lend last
->   local $19 offset: usize [read] value
->     uses $19: %408 -> %414 lend last
->   local $20 value: i64 [read] value
->     uses $20: %409 -> %411 lend last
->   local $21 width: usize [read] value
->     uses $21: %410 -> %416 lend last
->   local $22 result: string [read] value
->     uses $22: %388 -> %391 lend last
->   local $23 offset: usize [read] value
->     uses $23: %389 -> %394 lend last
->   local $24 text: string [read] value
->     uses $24: %390 -> %396 lend, %399 lend last
->   local $25 result: string [read] value
->     uses $25: %373 -> %378 lend last
->   local $26 offset: usize [read] value
->     uses $26: %374 -> %380 lend last
->   local $27 value: u64 [read] value
->     uses $27: %375 -> %377 lend last
->   local $28 width: usize [read] value
->     uses $28: %376 -> %382 lend last
->   local $29 result: string [read] value
->     uses $29: %354 -> %357 lend last
->   local $30 offset: usize [read] value
->     uses $30: %355 -> %360 lend last
->   local $31 text: string [read] value
->     uses $31: %356 -> %362 lend, %365 lend last
->   local $32 result: string [read] value
->     uses $32: %339 -> %344 lend last
->   local $33 offset: usize [read] value
->     uses $33: %340 -> %346 lend last
->   local $34 value: i64 [read] value
->     uses $34: %341 -> %343 lend last
->   local $35 width: usize [read] value
->     uses $35: %342 -> %348 lend last
->   local $36 result: string [read] value
->     uses $36: %320 -> %323 lend last
->   local $37 offset: usize [read] value
->     uses $37: %321 -> %326 lend last
->   local $38 text: string [read] value
->     uses $38: %322 -> %328 lend, %331 lend last
->   local $39 result: string [read] value
->     uses $39: %299 -> %304 lend last
->   local $40 offset: usize [read] value
->     uses $40: %300 -> %307 lend last
->   local $41 text: string [read] value
->     uses $41: %303 -> %309 lend, %312 lend last
->   local $42 result: string [read] value
->     uses $42: %280 -> %283 lend last
->   local $43 offset: usize [read] value
->     uses $43: %281 -> %286 lend last
->   local $44 text: string [read] value
->     uses $44: %282 -> %288 lend, %291 lend last
->   local $45 result: string [read] value
->     uses $45: %259 -> %264 lend last
->   local $46 offset: usize [read] value
->     uses $46: %260 -> %267 lend last
->   local $47 text: string [read] value
->     uses $47: %263 -> %269 lend, %272 lend last
->   local $48 result: string [read] value
->     uses $48: %240 -> %243 lend last
->   local $49 offset: usize [read] value
->     uses $49: %241 -> %246 lend last
->   local $50 text: string [read] value
->     uses $50: %242 -> %248 lend, %251 lend last
->   local $51 result: string [read] value
->     uses $51: %225 -> %230 lend last
->   local $52 offset: usize [read] value
->     uses $52: %226 -> %232 lend last
->   local $53 value: i64 [read] value
->     uses $53: %227 -> %229 lend last
->   local $54 width: usize [read] value
->     uses $54: %228 -> %234 lend last
->   local $55 result: string [read] value
->     uses $55: %206 -> %209 lend last
->   local $56 offset: usize [read] value
->     uses $56: %207 -> %212 lend last
->   local $57 text: string [read] value
->     uses $57: %208 -> %214 lend, %217 lend last
->   local $58 result: string [read] value
->     uses $58: %185 -> %190 lend last
->   local $59 offset: usize [read] value
->     uses $59: %186 -> %193 lend last
->   local $60 text: string [read] value
->     uses $60: %189 -> %195 lend, %198 lend last
->   local $61 size: usize [read] value
->     uses $61: %178 -> %179 lend last
->   local $62 value: string [read] value
->     uses $62: %155 -> %156 lend last
->   local $63 value: i64 [read] value
->     uses $63: %134 -> %135 consume last
->   local $64 value: i64 [read] value
->     uses $64: %136 -> %137 lend, %140 lend last
->   local $65 value: i64 [read] value
->     uses $65: %114 -> %115 consume last
->   local $66 value: i64 [read] value
->     uses $66: %116 -> %117 lend, %120 lend last
->   local $67 value: u64 [read] value
->     uses $67: %106 -> %107 lend last
->   local $68 value: i64 [read] value
->     uses $68: %86 -> %87 consume last
->   local $69 value: i64 [read] value
->     uses $69: %88 -> %89 lend, %92 lend last
->   local $70 value: string [read] value
->     uses $70: %74 -> %75 lend last
->   local $71 value: string [read] value
->     uses $71: %63 -> %64 lend last
->   local $72 value: i64 [read] value
->     uses $72: %41 -> %42 consume last
->   local $73 value: i64 [read] value
->     uses $73: %43 -> %44 lend, %47 lend last
->   local $74 value: string [read] value
->     uses $74: %29 -> %30 lend last
+>   local $0 a: string [read assigned]
+>   local $1 n: i32 [read assigned captured]
+>   local $2 s: string [read assigned]
+>   local $3 t: string [read assigned]
+>   local $4 k: i32 [read assigned captured]
+>   local $5 result: string [read]
+>   local $6 offset: usize [read]
+>   local $7 text: string [read]
+>   local $8 result: string [read]
+>   local $9 offset: usize [read]
+>   local $10 text: string [read]
+>   local $11 result: string [read]
+>   local $12 offset: usize [read]
+>   local $13 value: i64 [read]
+>   local $14 width: usize [read]
+>   local $15 result: string [read]
+>   local $16 offset: usize [read]
+>   local $17 text: string [read]
+>   local $18 result: string [read]
+>   local $19 offset: usize [read]
+>   local $20 value: i64 [read]
+>   local $21 width: usize [read]
+>   local $22 result: string [read]
+>   local $23 offset: usize [read]
+>   local $24 text: string [read]
+>   local $25 result: string [read]
+>   local $26 offset: usize [read]
+>   local $27 value: u64 [read]
+>   local $28 width: usize [read]
+>   local $29 result: string [read]
+>   local $30 offset: usize [read]
+>   local $31 text: string [read]
+>   local $32 result: string [read]
+>   local $33 offset: usize [read]
+>   local $34 value: i64 [read]
+>   local $35 width: usize [read]
+>   local $36 result: string [read]
+>   local $37 offset: usize [read]
+>   local $38 text: string [read]
+>   local $39 result: string [read]
+>   local $40 offset: usize [read]
+>   local $41 text: string [read]
+>   local $42 result: string [read]
+>   local $43 offset: usize [read]
+>   local $44 text: string [read]
+>   local $45 result: string [read]
+>   local $46 offset: usize [read]
+>   local $47 text: string [read]
+>   local $48 result: string [read]
+>   local $49 offset: usize [read]
+>   local $50 text: string [read]
+>   local $51 result: string [read]
+>   local $52 offset: usize [read]
+>   local $53 value: i64 [read]
+>   local $54 width: usize [read]
+>   local $55 result: string [read]
+>   local $56 offset: usize [read]
+>   local $57 text: string [read]
+>   local $58 result: string [read]
+>   local $59 offset: usize [read]
+>   local $60 text: string [read]
+>   local $61 size: usize [read]
+>   local $62 value: string [read]
+>   local $63 value: i64 [read]
+>   local $64 value: i64 [read]
+>   local $65 value: i64 [read]
+>   local $66 value: i64 [read]
+>   local $67 value: u64 [read]
+>   local $68 value: i64 [read]
+>   local $69 value: i64 [read]
+>   local $70 value: string [read]
+>   local $71 value: string [read]
+>   local $72 value: i64 [read]
+>   local $73 value: i64 [read]
+>   local $74 value: string [read]
 >   %0 = Call app/main/generic[] ("c") : (string, i32, string)
 >   %1 = Box #1 #256 : ()
 >   %2 = Block - : ()

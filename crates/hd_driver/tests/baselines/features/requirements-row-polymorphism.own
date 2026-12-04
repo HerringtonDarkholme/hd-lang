@@ -15,8 +15,7 @@ struct Named:
 impl Tag for Named:
     fn name(self) -> string:
 > app/main/impl Tag for Named.name
->   local $0 self: Named [param read] value
->     uses $0: entry -> %1 consume last
+>   local $0 self: Named [param read]
 >   %0 = Retain %4 Entry local $0 #0 : ()
         self.label
 >   %1 = Read move [$0 .label] : string
@@ -29,8 +28,7 @@ impl Tag for Named:
 fn read_tag() -> usize $ Tag:
     $.use(Tag).name().len()
 > app/main/read_tag
->   local $0 $ref: string [read assigned captured captured-assigned] value
->     uses $0: %5 -> %6 lend last
+>   local $0 $ref: string [read assigned captured captured-assigned]
 >   %0 = ProviderGet #0 : Tag
 >   %1 = Coerce %0 [ProviderAsRef -] : &dyn Tag
 >   %2 = Read borrow [*%1] : Tag
@@ -48,13 +46,10 @@ fn read_tag() -> usize $ Tag:
 
 fn with_tag[$ R](s: string, callback: fn() -> usize $ R + Tag) -> usize $ R:
 > app/main/with_tag
->   local $0 s: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 callback: fn() -> usize [param read] value
->     uses $1: entry -> %19 lend last
->   local $2 provider: Named [read] value
->     uses $2: %4 -> %5 consume last
->   local $3 $ref: Named [read assigned captured captured-assigned] place
+>   local $0 s: string [param read]
+>   local $1 callback: fn() -> usize [param read]
+>   local $2 provider: Named [read]
+>   local $3 $ref: Named [read assigned captured captured-assigned]
 >   %0 = Retain %33 Entry local $0 #0 : ()
     $.with(Tag=Named { label: s }):
 >   %1 = Read move [$0] : string
@@ -97,15 +92,11 @@ fn with_tag[$ R](s: string, callback: fn() -> usize $ R + Tag) -> usize $ R:
 
 fn run(s: string) -> usize:
 > app/main/run
->   local $0 s: string [param read] value
->     uses $0: entry -> %3 consume last
->   local $2 callback: fn() -> usize [read] value
->     uses $2: %2 -> %21 lend last
->   local $3 $ref: string [read assigned captured captured-assigned] value
->     uses $3: %27 -> %28 lend last
->   local $5 provider: Named [read] value
->     uses $5: %6 -> %7 consume last
->   local $6 $ref: Named [read assigned captured captured-assigned] place
+>   local $0 s: string [param read]
+>   local $2 callback: fn() -> usize [read]
+>   local $3 $ref: string [read assigned captured captured-assigned]
+>   local $5 provider: Named [read]
+>   local $6 $ref: Named [read assigned captured captured-assigned]
 >   %0 = Retain %45 Entry local $0 #0 : ()
     with_tag(s, read_tag)
 >   %1 = ItemRef #0 [..] : fn() -> usize
@@ -159,13 +150,10 @@ fn run(s: string) -> usize:
 
 fn closure(s: string) -> usize:
 > app/main/closure
->   local $0 s: string [param read] value
->     uses $0: entry -> %1 consume last
->   local $2 $ref: string [read assigned mutated] value
->     uses $2: %24 -> %25 lend last
->   local $4 provider: Named [read] value
->     uses $4: %4 -> %5 consume last
->   local $5 $ref: Named [read assigned captured captured-assigned] place
+>   local $0 s: string [param read]
+>   local $2 $ref: string [read assigned mutated]
+>   local $4 provider: Named [read]
+>   local $5 $ref: Named [read assigned captured captured-assigned]
 >   %0 = Retain %41 Entry local $0 #0 : ()
     with_tag(s, fn() -> usize $ Tag: $.use(Tag).name().len())
 >   %1 = Read move [$0] : string

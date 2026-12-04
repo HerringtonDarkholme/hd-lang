@@ -8,19 +8,14 @@
 fn kept(n: i32) -> i32:
     let mut f: fn() -> i32 = fn() -> i32: +0
 > app/main/kept
->   local $0 n: i32 [param read] value
->     uses $0: entry -> %3 consume last
->   local $1 f: fn() -> i32 [read assigned mutated] place
->   local $2 $cur: i32 [assigned] place
->   local $3 $end: i32 [assigned] value
->     uses $3: %8 -> %12 lend
->   local $4 $incl: bool [assigned] value
->     uses $4: none
->   local $5 i: i32 [read assigned] value
->     uses $5: %15 -> %19 consume, %36 lend last
->   local $6 total: i32 [read assigned captured captured-assigned] place
->   local $7 step: closure fn() -> i32 [:= read assigned] value
->     uses $7: %35 -> %38 consume last
+>   local $0 n: i32 [param read]
+>   local $1 f: fn() -> i32 [read assigned mutated]
+>   local $2 $cur: i32 [assigned]
+>   local $3 $end: i32 [assigned]
+>   local $4 $incl: bool [assigned]
+>   local $5 i: i32 [read assigned]
+>   local $6 total: i32 [read assigned captured captured-assigned]
+>   local $7 step: closure fn() -> i32 [:= read assigned]
 >   %0 = Block 0:i32 : i32
 >   %1 = Closure #1 : fn() -> i32
 >   %2 = Store [$1] %1 : ()
@@ -96,17 +91,13 @@ fn kept(n: i32) -> i32:
 fn fresh(n: i32) -> i32:
     let mut out = +0
 > app/main/fresh
->   local $0 n: i32 [param read] value
->     uses $0: entry -> %1 consume last
->   local $1 out: i32 [read assigned mutated] place
->   local $2 $cur: i32 [assigned] place
->   local $3 $end: i32 [assigned] value
->     uses $3: %6 -> %10 lend
->   local $4 $incl: bool [assigned] value
->     uses $4: none
->   local $5 i: i32 [read assigned] value
->     uses $5: %13 -> %17 consume last
->   local $6 total: i32 [read assigned captured captured-assigned] place
+>   local $0 n: i32 [param read]
+>   local $1 out: i32 [read assigned mutated]
+>   local $2 $cur: i32 [assigned]
+>   local $3 $end: i32 [assigned]
+>   local $4 $incl: bool [assigned]
+>   local $5 i: i32 [read assigned]
+>   local $6 total: i32 [read assigned captured captured-assigned]
 >     frame cell [$6]
 >   %0 = Store [$1] 0:i32 : ()
 >   %43 = Drop [$6] : ()

@@ -11,8 +11,7 @@
 fn copied(s: string) -> usize:
     f := fn() -> usize: s.len()
 > app/main/copied
->   local $0 s: string [param read] value
->     uses $0: entry -> %0 lend, %5 lend, %11 lend last
+>   local $0 s: string [param read]
 >   %17 = Intrinsic ParamOwned [0:i32] : bool
 >   %18 = Drop [$0] : ()
 >   %19 = Block - : ()
@@ -41,11 +40,9 @@ fn copied(s: string) -> usize:
 
 fn shared_list(s: string) -> usize:
 > app/main/shared_list
->   local $0 s: string [param read] value
->     uses $0: entry -> %4 consume, %9 lend, %16 consume, %21 lend last
->   local $1 xs: List[string] [read assigned captured] value
+>   local $0 s: string [param read]
+>   local $1 xs: List[string] [read assigned captured]
 >     frame cell [$1]
->     uses $1: %3 -> %7 lend, %10 lend, %19 lend, %22 lend, %29 lend last
 >   %0 = Retain %36 Entry local $0 #0 : ()
     let mut xs: List[string] = []
 >   %1 = NewList - [] : List[string]
@@ -95,9 +92,8 @@ fn shared_list(s: string) -> usize:
 fn copy_shares(s: string) -> usize:
     let n: usize = 0
 > app/main/copy_shares
->   local $0 s: string [param read] value
->     uses $0: entry -> %3 lend, %11 lend, %19 lend, %27 lend last
->   local $1 n: usize [read assigned captured captured-assigned] place
+>   local $0 s: string [param read]
+>   local $1 n: usize [read assigned captured captured-assigned]
 >     frame cell [$1]
 >   %0 = Box #1 #0 : ()
 >   %1 = Store [$1] 0:usize : ()
@@ -153,10 +149,8 @@ fn copy_shares(s: string) -> usize:
 
 fn through_ptr(items: *mut List[string], s: string) -> fn() -> void:
 > app/main/through_ptr
->   local $0 items: *mut List[string] [param read captured] value
->     uses $0: entry -> %6 lend, %12 consume last
->   local $1 s: string [param read captured] value
->     uses $1: entry -> %3 consume, %12 consume last
+>   local $0 items: *mut List[string] [param read captured]
+>   local $1 s: string [param read captured]
 >   %1 = Retain %16 Entry local $0 #0 : ()
 >   %2 = Retain %16 Entry local $1 #0 : ()
     fn() -> void: items.push(s)

@@ -8,12 +8,9 @@
 # own count for the first two, and the store reads the place again.
 fn put(mut m: Map[string, List[i64]], k: string, n: i64) -> Map[string, List[i64]]:
 > app/main/put
->   local $0 m: Map[string, List[i64]] [param read] value
->     uses $0: entry -> %4 lend, %11 lend, %16 lend, %22 consume last
->   local $1 k: string [param read] value
->     uses $1: entry -> %1 lend, %7 lend, %14 lend last
->   local $2 n: i64 [param read] value
->     uses $2: entry -> %8 consume last
+>   local $0 m: Map[string, List[i64]] [param read]
+>   local $1 k: string [param read]
+>   local $2 n: i64 [param read]
 >   %0 = Retain %30 Entry local $0 #0 : ()
     m[k] = []
 >   %1 = Read borrow [$1] : string
@@ -53,10 +50,8 @@ fn put(mut m: Map[string, List[i64]], k: string, n: i64) -> Map[string, List[i64
 
 fn tally(mut counts: Map[string, i64], k: string) -> Map[string, i64]:
 > app/main/tally
->   local $0 counts: Map[string, i64] [param read] value
->     uses $0: entry -> %1 lend, %8 lend, %11 consume last
->   local $1 k: string [param read] value
->     uses $1: entry -> %2 lend last
+>   local $0 counts: Map[string, i64] [param read]
+>   local $1 k: string [param read]
 >   %0 = Retain %19 Entry local $0 #0 : ()
     counts[k] += 1
 >   %1 = Read borrow [$0] : Map[string, i64]
