@@ -1,0 +1,21 @@
+# @dump: diagnostics
+# A chain that runs into a cycle counts the same whichever struct is checked
+# first (data.embed.depth): `F` reaches the cycle `B > C > B` before `G`
+# does, and `G > E > D > C > B` is still four levels deep.
+struct F:
+    B
+
+struct B:
+    C
+
+struct C:
+    B
+
+struct D:
+    C
+
+struct E:
+    D
+
+struct G:
+    E
