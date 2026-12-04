@@ -825,7 +825,6 @@ wire_enum!(LTy {
     3 => F32,
     4 => F64,
     5 => Str,
-    6 => DiscardStr,
     7 => Bytes,
     8 => List(a),
     9 => Record(a),
@@ -1017,7 +1016,7 @@ fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 14;
+const VERSION: u32 = 15;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that is not stored: one the merge emits again in order, one whose
