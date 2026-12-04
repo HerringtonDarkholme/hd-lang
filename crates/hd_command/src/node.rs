@@ -691,6 +691,15 @@ struct TestHost {
     relay: SignalRelay,
 }
 
+#[cfg_attr(
+    not(unix),
+    expect(
+        unused_variables,
+        clippy::unnecessary_wraps,
+        clippy::unused_self,
+        reason = "the relay exists on Unix only; elsewhere these keep one signature for both"
+    )
+)]
 impl TestHost {
     fn new(dir: &Path) -> Result<Self, String> {
         Ok(Self {
