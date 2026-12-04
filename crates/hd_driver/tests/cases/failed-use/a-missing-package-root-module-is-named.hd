@@ -1,0 +1,9 @@
+# @dump: diagnostics
+# @main: src/main.hd
+# A package with no `src/lib.hd` has no root module, and `use pkg as
+# root` names that module alone (#2747). The message names it; it
+# printed an empty name.
+use pkg as root
+
+pub fn main() -> void:
+    pass

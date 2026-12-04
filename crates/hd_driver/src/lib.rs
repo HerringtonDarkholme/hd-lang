@@ -4549,8 +4549,13 @@ impl Run<'_> {
                         continue;
                     };
                     let written = &skim.file.use_paths[line as usize];
-                    let message =
-                        hd_resolve::lower::missing_module_diagnostic(missing, written, false, "");
+                    let message = hd_resolve::lower::missing_module_diagnostic(
+                        missing,
+                        written,
+                        false,
+                        "",
+                        self.table.outside_source(missing),
+                    );
                     let (lo, hi) = skim.file.use_lines[line as usize];
                     lock(&self.diags).error(
                         Code::UnknownModule,
@@ -12889,6 +12894,9 @@ impl hd_resolve::World for Run<'_> {
     }
     fn published(&self, module: &str) -> Option<bool> {
         self.table.published(module)
+    }
+    fn outside_source(&self, module: &str) -> Option<String> {
+        self.table.outside_source(module).map(str::to_owned)
     }
     fn iface(&self, unit: u32) -> Option<Arc<UnitIface>> {
         // A use from outside the test unit never reads it: only test code

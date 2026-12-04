@@ -739,6 +739,12 @@ pub struct ModuleTable {
     /// Identity errors of discovery (§4.7 step 3): each module's file, the
     /// code and the message, in path order.
     pub problems: Vec<(FileId, Code, String)>,
+    /// Files listed outside a package's roots that no module under its
+    /// source root reads where it is: a library-scope package's flat
+    /// files, which discovery drops, and a flat `lib.hd`, which is module
+    /// `ROOT.lib`, not the package root module. By package index and
+    /// relative path, sorted, for [`Self::outside_source`].
+    outside: Vec<(u16, String)>,
     by_path: BTreeMap<String, ModuleId>,
 }
 
@@ -884,6 +890,17 @@ impl ModuleTable {
             let pi = u16::try_from(pi).expect("packages");
             let mut entries = p.sources.list();
             entries.sort_stable_by(|a, b| a.path.cmp(&b.path));
+            // cost: one root test per listed file; the rows kept are
+            // the package's dropped flat files and a flat `lib.hd`.
+            t.outside.extend(
+                entries
+                    .iter()
+                    .filter(|e| {
+                        Root::of(&e.path).0 == Root::Flat
+                            && (p.scope == Scope::Library || e.path == "lib.hd")
+                    })
+                    .map(|e| (pi, e.path.clone())),
+            );
             if p.scope == Scope::Library {
                 entries.retain(|e| {
                     matches!(Root::of(&e.path), (Root::Source, rest) if rest != "main.hd")
@@ -1077,6 +1094,30 @@ impl ModuleTable {
     pub fn usable(&self, path: &str) -> bool {
         self.module(path)
             .is_some_and(|m| !self.modules[m.idx()].entry)
+    }
+
+    /// The file outside its package's source root that would be the
+    /// module at `path` under it, as its package lists it: `lib.hd` for
+    /// a package root module, `a/b.hd` or `a/b/mod.hd` for `ROOT.a.b`
+    /// (`unknown-module`'s layout hint). `None` when there is none.
+    /// Cost: O(log n) in the listed outside files.
+    #[must_use]
+    pub fn outside_source(&self, path: &str) -> Option<&str> {
+        let (root, below) = path.split_once('.').unwrap_or((path, ""));
+        let pi = u16::try_from(self.roots.iter().position(|r| r == root)?).ok()?;
+        let stem = below.replace('.', "/");
+        let candidates = if below.is_empty() {
+            ["lib.hd".to_owned(), String::new()]
+        } else {
+            [format!("{stem}.hd"), format!("{stem}/mod.hd")]
+        };
+        candidates.iter().find_map(|file| {
+            let at = self
+                .outside
+                .binary_search_by(|(p, f)| (*p, f.as_str()).cmp(&(pi, file.as_str())))
+                .ok()?;
+            Some(self.outside[at].1.as_str())
+        })
     }
 
     /// Whether the module at `path` is one its parent re-exports; `None`
@@ -2542,6 +2583,43 @@ mod tests {
     /// `module.package.no-sharing`): each has its own module root, its
     /// dependers reach it by their own keys (`module.dep.key-name`), and
     /// people still read its name.
+    #[test]
+    fn files_outside_a_source_root_are_found_for_their_modules() {
+        let mut app = MemorySources::default();
+        app.insert("main.hd", "");
+        app.insert("lib.hd", "");
+        app.insert("tools.hd", "");
+        let mut dep = MemorySources::default();
+        dep.insert("lib.hd", "");
+        dep.insert("marks.hd", "");
+        dep.insert("shapes/mod.hd", "");
+        dep.insert("src/kept.hd", "");
+        let p = |name, sources, scope| PackageIn {
+            name,
+            identity: name,
+            sources,
+            scope,
+            requires: Vec::new(),
+            entries: Vec::new(),
+            dev_requires: Vec::new(),
+        };
+        let t = ModuleTable::discover_all(&[
+            p("app", &app, Scope::All),
+            p("dep", &dep, Scope::Library),
+        ]);
+        // A flat `lib.hd` is module `app.lib`, not the root module; a
+        // flat module of any other name is the module it names.
+        assert_eq!(t.outside_source("app"), Some("lib.hd"));
+        assert!(t.module("app.tools").is_some());
+        assert_eq!(t.outside_source("app.missing"), None);
+        // A library's flat files are no modules.
+        assert_eq!(t.outside_source("dep"), Some("lib.hd"));
+        assert_eq!(t.outside_source("dep.marks"), Some("marks.hd"));
+        assert_eq!(t.outside_source("dep.shapes"), Some("shapes/mod.hd"));
+        assert_eq!(t.outside_source("dep.kept"), None);
+        assert_eq!(t.outside_source("nowhere"), None);
+    }
+
     #[test]
     fn same_named_packages_get_their_own_roots() {
         let mut lib = MemorySources::default();

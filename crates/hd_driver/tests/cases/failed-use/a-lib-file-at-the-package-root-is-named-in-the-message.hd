@@ -1,0 +1,11 @@
+# @dump: diagnostics
+# A package whose `lib.hd` lies at the package root, not under `src/`,
+# has no root module (#2747): `use pkg as root` names the module, and
+# the message says where `lib.hd` is and where modules live.
+use pkg as root
+
+pub fn main() -> void:
+    pass
+# @file: lib.hd
+pub fn answer() -> i32:
+    42
