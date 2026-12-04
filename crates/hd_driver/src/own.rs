@@ -4468,7 +4468,7 @@ impl Run<'_> {
         } else {
             lock(&self.instances).contains_key(&n)
         };
-        if owned || deep(&self.pool, &mut HashMap::default(), n) {
+        if owned || deep(&self.pool, &mut lock(&env.p.probes).depths, n) {
             return None;
         }
         let Some(key) = self.owned_key(env, n) else {
@@ -4558,7 +4558,6 @@ impl Run<'_> {
         let nested = OWNING.get() || READS.with_borrow(|r| !r.is_empty());
         self.with_env(p, |env| {
             let keys = RefCell::new(HashMap::<Node, Hash128>::default());
-            let depths = RefCell::new(HashMap::default());
             let done = |n: Node| {
                 // A nested walk takes no probe: the reads it records are
                 // the ones its own thread makes.
@@ -4567,7 +4566,7 @@ impl Run<'_> {
                     probes.seen.insert(n);
                     (!nested).then(|| probes.made.remove(&n)).flatten()
                 };
-                if owned(n) || deep(&self.pool, &mut depths.borrow_mut(), n) {
+                if owned(n) || deep(&self.pool, &mut lock(&p.probes).depths, n) {
                     return true;
                 }
                 // A probe's lookup counts here, where a serial walk makes it.
@@ -4589,18 +4588,11 @@ impl Run<'_> {
                     keys.borrow_mut().insert(n, key);
                     return false;
                 };
-                #[cfg(feature = "testing")]
-                test_hooks::verify_stored(self, p, &body);
                 if !nested {
                     self.decode_callees(p, &body);
                     self.probe_callees(p, &env.summarized_callees(&body));
                 }
-                if n.1 != TyList::EMPTY {
-                    let body = Some(std::sync::Arc::new(body));
-                    lock(&self.instances).insert(n, body);
-                } else if let Some(lazy) = self.lazy_body(p, n.0) {
-                    let _ = lazy.owned.set(Some((body, hash)));
-                }
+                self.take_stored(p, n, body, hash);
                 true
             };
             let inlined = RefCell::new(Inlined::default());
@@ -4767,29 +4759,65 @@ impl Run<'_> {
     /// Probes the store for each of `callees` that no walk has probed or
     /// entered, all at once on the task's threads (a level of rustc's
     /// parallel query prefetch): the probes are the walks' serial cost.
-    /// Fewer than [`PROBE_BATCH`] are left to the walk, one after another.
-    /// cost: one probe per fresh callee, on the task's threads.
+    /// A probe that finds the stored owned form finishes that callee's
+    /// walk here, as [`Run::owned_bottom_up`] would take it, and its own
+    /// callees are probed next, a level at a time; a body taken from the
+    /// store ends its walk at once, so without this collection walked a
+    /// stored body's callees one after another (#2637). Other probes wait
+    /// for the walk that enters their node ([`Probes`]). Fewer than
+    /// [`PROBE_BATCH`] fresh callees are left to the walk, one after
+    /// another.
+    /// cost: one probe per fresh callee, on the task's threads, and one
+    /// store of each hit's owned form on this thread.
     fn probe_callees(&self, p: &ProgramTables, callees: &[Node]) {
-        let fresh: Vec<Node> = {
-            let seen = &mut lock(&p.probes).seen;
-            callees
-                .iter()
-                .copied()
-                .filter(|&c| seen.insert(c))
-                .collect()
-        };
-        if fresh.len() < PROBE_BATCH {
-            return;
-        }
-        let got = hd_sched::par_map(&fresh, |&c| {
-            let _work = OwnWork::enter();
-            self.with_env(p, |env| self.probe_owned(env, c))
-        });
-        let made = &mut lock(&p.probes).made;
-        for (c, probe) in fresh.into_iter().zip(got) {
-            if let Some(probe) = probe {
-                made.insert(c, probe);
+        let mut fresh = fresh_callees(p, callees);
+        while fresh.len() >= PROBE_BATCH {
+            let got = hd_sched::par_map(&fresh, |&c| {
+                let _work = OwnWork::enter();
+                self.with_env(p, |env| {
+                    let probe = self.probe_owned(env, c)?;
+                    let next = probe
+                        .stored
+                        .as_ref()
+                        .map(|(body, _)| env.summarized_callees(body));
+                    Some((probe, next))
+                })
+            });
+            let mut next = Vec::new();
+            for (c, got) in fresh.into_iter().zip(got) {
+                match got {
+                    Some((
+                        OwnedProbe {
+                            hit: Some(hit),
+                            stored: Some((body, hash)),
+                            ..
+                        },
+                        Some(callees),
+                    )) => {
+                        self.count_lookup(hd_cache::EntryKind::Owned, hit);
+                        self.take_stored(p, c, body, hash);
+                        next.extend(callees);
+                    }
+                    Some((probe, _)) => {
+                        lock(&p.probes).made.insert(c, probe);
+                    }
+                    None => {}
+                }
             }
+            fresh = fresh_callees(p, &next);
+        }
+    }
+
+    /// Keeps node `n`'s owned form, taken from the store: an instance's
+    /// for collection, an item's own in its lazy body.
+    fn take_stored(&self, p: &ProgramTables, n: Node, body: Body, hash: Hash128) {
+        #[cfg(feature = "testing")]
+        test_hooks::verify_stored(self, p, &body);
+        if n.1 != TyList::EMPTY {
+            let body = Some(std::sync::Arc::new(body));
+            lock(&self.instances).insert(n, body);
+        } else if let Some(lazy) = self.lazy_body(p, n.0) {
+            let _ = lazy.owned.set(Some((body, hash)));
         }
     }
 
@@ -4840,6 +4868,10 @@ impl Run<'_> {
 pub(super) struct Probes {
     seen: hd_base::HashSet<Node>,
     made: HashMap<Node, OwnedProbe>,
+    /// Each type's argument depth ([`deep`]), for every walk and probe of
+    /// the program: a memo per walk or probe walked each nested type
+    /// again, so a program nesting generic instances k deep did O(k^2).
+    depths: HashMap<Ty, u32>,
 }
 
 /// A node's store probe ([`Run::probe_owned`]): its owned key, whether
@@ -4849,6 +4881,16 @@ struct OwnedProbe {
     key: Option<Hash128>,
     hit: Option<bool>,
     stored: Option<(Body, Hash128)>,
+}
+
+/// The nodes of `callees` no walk or probe has seen yet, now marked.
+fn fresh_callees(p: &ProgramTables, callees: &[Node]) -> Vec<Node> {
+    let seen = &mut lock(&p.probes).seen;
+    callees
+        .iter()
+        .copied()
+        .filter(|&c| seen.insert(c))
+        .collect()
 }
 
 /// The fewest fresh callees a walk probes on the task's threads. A probe

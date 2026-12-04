@@ -14756,10 +14756,20 @@ impl ProgramEnv for Env<'_> {
         }
     }
     fn generics_owner(&self, def: DefId) -> DefId {
-        // The decoded body's kind, not the owned body: the inliner
+        // A declared item is never a default or facts body: the item
+        // table answers for every function, with no decode.
+        if self.p.items.get(def).is_some() {
+            return def;
+        }
+        // Else the decoded body's kind, not the owned body: the inliner
         // substitutes a callee's types while its caller's passes wait
         // (`own.rs`), and owning a body there would start another walk.
-        let default = (self.run.lazy_body(self.p, def))
+        // The kind follows from the body's path (a hidden default or
+        // facts member), so it is no read of the body's content: an owned
+        // form that asks records no read (`own::reading`), and an edit to
+        // the body leaves its callers' owned forms in the store (#2637).
+        let hash = self.run.paths.hash(hd_base::PathId::from_raw(def.raw()));
+        let default = (self.p.body_entry(hash, def))
             .and_then(|b| self.run.decode(b))
             .is_some_and(|(b, _)| {
                 matches!(b.kind, hd_tir::BodyKind::Default | hd_tir::BodyKind::Fact)
