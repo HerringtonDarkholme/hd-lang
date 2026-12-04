@@ -2173,10 +2173,10 @@ fn teardown(m: &Module) -> Func {
             let g = Global::Storage(*h, u32::try_from(k).expect("k"), *v);
             if let Some((at, leaves)) = &s.slot {
                 f.address(*at);
-                crate::task::zero(&mut f, *v);
+                f.push_zero(*v);
                 f.op(leaves[k].store(0));
             } else {
-                crate::task::zero(&mut f, *v);
+                f.push_zero(*v);
                 f.global_set(g);
             }
         }

@@ -1117,6 +1117,11 @@ impl Func {
         }
     }
 
+    /// Pushes the zero of `v`.
+    pub fn push_zero(&mut self, v: Val) {
+        self.op(crate::op::Op::zero(v));
+    }
+
     /// Sets local `l`, a parameter or a local, to its type's zero.
     pub fn zero(&mut self, l: u32) {
         let at = l as usize;

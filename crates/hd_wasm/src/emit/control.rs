@@ -4,7 +4,6 @@
 
 use super::{Ctl, Em, Instruction, NONE, Reason, Tag};
 use hd_base::StageResult;
-use wasm_encoder::BlockType;
 
 /// Each open target's current absolute position. Entries remember shadowed
 /// positions, so popping restores a prior target without searching the stack.
@@ -164,8 +163,7 @@ impl Em<'_, '_, '_> {
                     };
                     self.push(a)?;
                     self.resume_branch(i, r[0]);
-                    self.f.op(Instruction::If(BlockType::Empty));
-                    self.ctl.push(Ctl::Plain);
+                    self.open_if();
                     work.push(Task::Close);
                     if let Some(&els) = r.get(1).filter(|e| **e != NONE) {
                         work.push(arm(1, els));

@@ -275,9 +275,7 @@ impl Em<'_, '_, '_> {
         self.f.get(ix);
         self.comp(text, 1)?;
         self.f.op(I::I32GeU);
-        self.f.op(I::If(BlockType::Empty));
-        self.panic("index-out-of-bounds: string index out of bounds");
-        self.f.op(I::End);
+        self.trap_if("index-out-of-bounds: string index out of bounds");
         self.comp(text, 0)?;
         self.f.get(ix);
         self.f.op(I::I32Add);
@@ -334,9 +332,7 @@ impl Em<'_, '_, '_> {
         self.comp(text, 1)?;
         self.f.op(I::I32GtU);
         self.f.op(I::I32Or);
-        self.f.op(I::If(BlockType::Empty));
-        self.panic("index-out-of-bounds: string slice out of bounds");
-        self.f.op(I::End);
+        self.trap_if("index-out-of-bounds: string slice out of bounds");
         if scalar_boundaries {
             for offset in [lo, hi] {
                 // The bounds check makes `offset <= len`; only a UTF-8
@@ -358,9 +354,7 @@ impl Em<'_, '_, '_> {
                 self.f.i32(192);
                 self.f.op(I::I32LtU);
                 self.f.op(I::I32And);
-                self.f.op(I::If(BlockType::Empty));
-                self.panic("index-out-of-bounds: string slice offset is inside a character");
-                self.f.op(I::End);
+                self.trap_if("index-out-of-bounds: string slice offset is inside a character");
                 self.f.op(I::End);
             }
         }

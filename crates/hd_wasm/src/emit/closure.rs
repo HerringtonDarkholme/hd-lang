@@ -385,21 +385,6 @@ impl Em<'_, '_, '_> {
         self.store(i)
     }
 
-    /// Moves local `l`'s value out of its cell into instruction `i`. The
-    /// cell stays, as Swift's box after a `load [take]`: a heap cell's drop
-    /// or exit row ends it, a slot keeps its address and clears its flag
-    /// ([`Em::slot_flag`]), and a later store fills it again. Move proves no use
-    /// reads the value before such a store; shared captures are not
-    /// candidates.
-    pub(super) fn cell_take(&mut self, i: u32, l: usize) -> StageResult<()> {
-        let (m, c) = (self.cell_mem(l)?, self.cell_of(l)?);
-        // Its `Empty` clears the payload (`Em::empty_place`).
-        for x in self.f.load_locals(c, &m.leaves) {
-            self.f.get(x);
-        }
-        self.store(i)
-    }
-
     /// A `Store` into the whole of a cell's local. Its declaration fills
     /// the cell its `Box` made; any other store writes the cell, counting
     /// the new value before it releases the old. `NONE` stores zeros: a recursive local function's

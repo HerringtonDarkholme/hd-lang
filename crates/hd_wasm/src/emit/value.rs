@@ -118,11 +118,6 @@ impl Em<'_, '_, '_> {
         true
     }
 
-    /// Pushes a zero of `v`.
-    pub(super) fn zero(&mut self, v: Val) {
-        self.f.op(I::zero(v));
-    }
-
     /// Pushes value `k` of a source.
     pub(super) fn src(&mut self, s: &Src, k: usize) -> StageResult<()> {
         match s {

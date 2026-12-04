@@ -13,7 +13,7 @@ use hd_types::Ty;
 use wasm_encoder::BlockType;
 
 use super::value::{Dst, Src};
-use super::{Ctl, Em, MapProbe};
+use super::{Em, MapProbe};
 use crate::layout::{payload_mem, strip_newtype};
 use crate::map::{Entry, KeyOps, LIVE, USED, entry_address, hash_address};
 use crate::module::{HEADER, HEAP, Ins, Sym, Val, mem};
@@ -512,8 +512,7 @@ impl Em<'_, '_, '_> {
         self.f.get(ent);
         self.f.i32(0);
         self.f.op(I::I32GeS);
-        self.f.op(I::If(BlockType::Empty));
-        self.ctl.push(Ctl::Plain);
+        self.open_if();
         let (at, vl) = read(self, e.keys, n);
         let hit = [Src::Locals(vl.clone())];
         let copy = self.operation_count(i, Tag::Retain, Part::Operand(0));
@@ -658,8 +657,7 @@ impl Em<'_, '_, '_> {
         self.f.get(found);
         self.f.i32(0);
         self.f.op(I::I32GeS);
-        self.f.op(I::If(BlockType::Empty));
-        self.ctl.push(Ctl::Plain);
+        self.open_if();
         self.map_probe_store(at, m);
         let (_, value_at) = self.map_value_from(m, mt, &Src::Locals(vec![found]))?;
         self.f.get(value_at);

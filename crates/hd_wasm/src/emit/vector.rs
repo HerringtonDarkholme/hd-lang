@@ -484,9 +484,7 @@ impl Em<'_, '_, '_> {
         self.f.get(ix);
         self.f.u32(n);
         self.f.op(I::I32GeU);
-        self.f.op(I::If(BlockType::Empty));
-        self.panic("index-out-of-bounds: vector lane out of bounds");
-        self.f.op(I::End);
+        self.trap_if("index-out-of-bounds: vector lane out of bounds");
         Ok(ix)
     }
 
@@ -588,9 +586,7 @@ impl Em<'_, '_, '_> {
             self.f.op(I::I32Sub);
             self.f.op(I::I32GtU);
             self.f.op(I::I32Or);
-            self.f.op(I::If(BlockType::Empty));
-            self.panic("index-out-of-bounds: vector load or store out of bounds");
-            self.f.op(I::End);
+            self.trap_if("index-out-of-bounds: vector load or store out of bounds");
         }
         self.f.get(base);
         self.f.get(ix);

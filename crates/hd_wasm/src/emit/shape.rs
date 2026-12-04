@@ -6,12 +6,6 @@
 
 use hd_tir::ir::{Body, PlaceRoot, Proj, Tag};
 
-pub(super) fn u32_of(i: usize) -> u32 {
-    // ruled out: TIR names instructions by `u32` words, so a body's
-    // instruction count fits.
-    u32::try_from(i).expect("instructions fit u32")
-}
-
 pub(super) use hd_opt::prove::read_local;
 
 /// A `Store` `i` into a whole local: the local and the value it takes.

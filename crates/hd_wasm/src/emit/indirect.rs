@@ -87,11 +87,11 @@ use hd_base::{HashMap, HashSet, InstId, SliceSort as _};
 use hd_mono::{Sub, subst};
 use hd_tir::ir::{NONE, PlaceRoot, Proj, ReadMode, Ref, Tag, Word, slots};
 
-use super::shape::u32_of;
 use super::{Em, Input, param_locals};
 use crate::layout::{LeafOps as _, Mem, by_address};
 use crate::module::{Func, Global, HEAP, Module, Part, Sym, Val};
 use crate::op::Op as I;
+use hd_tir::ir::u32_of;
 
 /// What an instance's worker takes or gives by address: per parameter
 /// local, in order, the layout of each one that passes by address, and

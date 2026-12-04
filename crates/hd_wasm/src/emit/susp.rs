@@ -318,8 +318,7 @@ impl Em<'_, '_, '_> {
         let pc = self.pc();
         self.f.get(pc);
         self.f.op(I::I32Eqz);
-        self.f.op(I::If(BlockType::Empty));
-        self.ctl.push(Ctl::Plain);
+        self.open_if();
         f(self)?;
         self.close();
         Ok(())
@@ -340,8 +339,7 @@ impl Em<'_, '_, '_> {
         self.f.op(I::I32Eqz);
         self.in_range(lo, hi);
         self.f.op(I::I32Or);
-        self.f.op(I::If(BlockType::Empty));
-        self.ctl.push(Ctl::Plain);
+        self.open_if();
         f(self)?;
         self.close();
         Ok(())
@@ -553,7 +551,7 @@ impl Em<'_, '_, '_> {
         state(&mut self.f);
         self.f.op(I::I32Store(mem(HEAP, F_STATE, 2)));
         for v in self.results.clone() {
-            push_zero(&mut self.f, v);
+            self.f.push_zero(v);
         }
         self.f.get(FRAME);
         self.f.op(I::Return);
@@ -588,10 +586,10 @@ impl Em<'_, '_, '_> {
     /// The frame of a body that counts nothing left by its cancellation:
     /// exited, unwound, returned.
     fn gone(&mut self) {
-        self.flags_or(FRAME, EXITED);
+        crate::task::flags_or(&mut self.f, FRAME, EXITED);
         self.unwound();
         for v in self.results.clone() {
-            push_zero(&mut self.f, v);
+            self.f.push_zero(v);
         }
         self.f.get(FRAME);
         self.f.op(I::Return);
@@ -618,19 +616,9 @@ impl Em<'_, '_, '_> {
             self.f.get(c);
             self.f.op(I::I32Store(mem(HEAP, F_CHILD, 2)));
         }
-        self.flags_or(FRAME, CANCELLED | UNWINDING);
+        crate::task::flags_or(&mut self.f, FRAME, CANCELLED | UNWINDING);
         let d = u32::try_from(self.ctl.len() - 1 - at).expect("depth");
         self.f.op(I::Br(d));
-    }
-
-    /// Sets bits `bits` in the flags of the task in local `t`.
-    fn flags_or(&mut self, t: u32, bits: i32) {
-        self.f.get(t);
-        self.f.get(t);
-        self.f.op(I::I32Load(mem(HEAP, F_FLAGS, 2)));
-        self.f.i32(bits);
-        self.f.op(I::I32Or);
-        self.f.op(I::I32Store(mem(HEAP, F_FLAGS, 2)));
     }
 
     /// Cancels the task in local `c`, when there is one, and sets local
@@ -681,8 +669,7 @@ impl Em<'_, '_, '_> {
         self.f.get(pc);
         self.f.u32(k);
         self.f.op(I::I32Eq);
-        self.f.op(I::If(BlockType::Empty));
-        self.ctl.push(Ctl::Plain);
+        self.open_if();
         self.f.get(FRAME);
         self.f.op(I::I32Load(mem(HEAP, F_FLAGS, 2)));
         self.f.i32(CANCELLED);
@@ -709,8 +696,7 @@ impl Em<'_, '_, '_> {
         if let Some((lo, hi)) = inside {
             self.in_range(lo, hi);
             self.f.op(I::I32Eqz);
-            self.f.op(I::If(BlockType::Empty));
-            self.ctl.push(Ctl::Plain);
+            self.open_if();
         }
         let all = self.susp.as_ref().and_then(|s| s.alls.get(&i).cloned());
         if let Some(all) = &all {
@@ -725,8 +711,7 @@ impl Em<'_, '_, '_> {
                 self.f.i32(1 << j);
                 self.f.op(I::I32And);
                 self.f.op(I::I32Eqz);
-                self.f.op(I::If(BlockType::Empty));
-                self.ctl.push(Ctl::Plain);
+                self.open_if();
                 self.comp(*ch, 0)?;
                 self.f.set(c);
                 self.cancel_task(c, wait);
@@ -746,8 +731,7 @@ impl Em<'_, '_, '_> {
             self.f.set(c);
         }
         self.f.get(wait);
-        self.f.op(I::If(BlockType::Empty));
-        self.ctl.push(Ctl::Plain);
+        self.open_if();
         self.suspend(k, c);
         self.close();
         // The results of the children that completed are let go.
@@ -913,14 +897,12 @@ impl Em<'_, '_, '_> {
             self.shield_leave(i, nc, ch);
         }
         self.f.get(nc);
-        self.f.op(I::If(BlockType::Empty));
-        self.ctl.push(Ctl::Plain);
+        self.open_if();
         // A child that ended cancelled hands back its frame: this task is
         // cancelled too (`req.cancel.await`).
         if let Some(at) = self.susp.as_ref().and_then(|s| s.cancel_to) {
             self.is_cancelled(nc);
-            self.f.op(I::If(BlockType::Empty));
-            self.ctl.push(Ctl::Plain);
+            self.open_if();
             self.cancel_here(at, Some(nc));
             self.close();
         }
@@ -1047,8 +1029,7 @@ impl Em<'_, '_, '_> {
         self.f.get(pc);
         self.f.u32(k);
         self.f.op(I::I32Eq);
-        self.f.op(I::If(BlockType::Empty));
-        self.ctl.push(Ctl::Plain);
+        self.open_if();
         self.f.get(FRAME);
         self.f.op(I::I32Load(mem(HEAP, F_CHILD, 2)));
         self.f.set(s);
@@ -1079,8 +1060,7 @@ impl Em<'_, '_, '_> {
         self.f.set(ready);
         self.f.get(ready);
         self.f.op(I::I32Eqz);
-        self.f.op(I::If(BlockType::Empty));
-        self.ctl.push(Ctl::Plain);
+        self.open_if();
         // The frame takes its own count of a borrowed suspension it starts
         // waiting on.
         if !owned {
@@ -1092,8 +1072,7 @@ impl Em<'_, '_, '_> {
         }
         if let Some(at) = self.susp.as_ref().and_then(|s| s.cancel_to) {
             self.is_cancelled(s);
-            self.f.op(I::If(BlockType::Empty));
-            self.ctl.push(Ctl::Plain);
+            self.open_if();
             self.cancel_here(at, Some(s));
             self.close();
         }
@@ -1152,8 +1131,7 @@ impl Em<'_, '_, '_> {
             self.shield_enter(k, s, &tmp, gone);
             self.f.get(held);
         }
-        self.f.op(I::If(BlockType::Empty));
-        self.ctl.push(Ctl::Plain);
+        self.open_if();
         if !shielded {
             self.load_child(s);
             self.f.i32(1);
@@ -1196,12 +1174,10 @@ impl Em<'_, '_, '_> {
         }
         self.f.get(ready);
         self.f.op(I::I32Eqz);
-        self.f.op(I::If(BlockType::Empty));
-        self.ctl.push(Ctl::Plain);
+        self.open_if();
         if let Some(at) = self.susp.as_ref().and_then(|s| s.cancel_to) {
             self.is_cancelled(s);
-            self.f.op(I::If(BlockType::Empty));
-            self.ctl.push(Ctl::Plain);
+            self.open_if();
             self.cancel_here(at, Some(s));
             self.close();
         }
@@ -1298,8 +1274,7 @@ impl Em<'_, '_, '_> {
             self.f.i32(0);
             self.f.op(I::I32Ne);
             self.f.op(I::I32And);
-            self.f.op(I::If(BlockType::Empty));
-            self.ctl.push(Ctl::Plain);
+            self.open_if();
             self.f.get(node);
             self.f.get(node);
             self.f.op(I::I32Load(mem(HEAP, crate::task::W_READY, 2)));
@@ -1349,12 +1324,10 @@ impl Em<'_, '_, '_> {
         self.f.get(done);
         self.f.i32(all);
         self.f.op(I::I32Ne);
-        self.f.op(I::If(BlockType::Empty));
-        self.ctl.push(Ctl::Plain);
+        self.open_if();
         if let Some(at) = self.susp.as_ref().and_then(|s| s.cancel_to) {
             self.f.get(gone);
-            self.f.op(I::If(BlockType::Empty));
-            self.ctl.push(Ctl::Plain);
+            self.open_if();
             self.cancel_here(at, None);
             self.close();
         }
@@ -1421,7 +1394,7 @@ impl Em<'_, '_, '_> {
         self.f.op(I::If(BlockType::Empty));
         self.f.get(FRAME);
         self.f.op(I::If(BlockType::Empty));
-        self.flags_or(FRAME, ABANDONED);
+        crate::task::flags_or(&mut self.f, FRAME, ABANDONED);
         self.f.op(I::End);
         crate::task::abandon_by(&mut self.f, 1);
         self.cancel_task(out, wait);
@@ -1448,11 +1421,6 @@ impl Em<'_, '_, '_> {
     }
 }
 
-/// Pushes the zero of `v`.
-pub(super) fn push_zero(f: &mut crate::module::Func, v: Val) {
-    f.op(I::zero(v));
-}
-
 /// The save area of a body whose locals `0..n` are `vals`, from offset
 /// `start` on, past the frame's slots (#1707): each local's offset in the
 /// frame, excluding `skip`, and the frame's payload size.
@@ -1474,16 +1442,6 @@ pub fn save_area(vals: &[Val], skip: &[u32], start: u32) -> (Vec<(u32, u32, Val)
     (out, at.div_ceil(8) * 8)
 }
 
-/// The store instruction of a `v` at `at` in a heap object.
-pub(super) fn store_op(v: Val, at: u32) -> I {
-    I::store(v, mem(HEAP, u64::from(at), v.bytes().trailing_zeros()))
-}
-
-/// The load instruction of a `v` at `at` in a heap object.
-pub(super) fn load_op(v: Val, at: u32) -> I {
-    I::load(v, mem(HEAP, u64::from(at), v.bytes().trailing_zeros()))
-}
-
 impl Em<'_, '_, '_> {
     /// Pushes the body's frame result after its results at its end: 0,
     /// Ready, once it marked a frame it has `EXITED`; or, when it left by
@@ -1492,7 +1450,7 @@ impl Em<'_, '_, '_> {
     pub(super) fn exit_frame(&mut self, cancelled: u32, own: Option<u32>) {
         self.f.get(FRAME);
         self.f.op(I::If(BlockType::Empty));
-        self.flags_or(FRAME, EXITED);
+        crate::task::flags_or(&mut self.f, FRAME, EXITED);
         self.f.op(I::End);
         self.f.get(cancelled);
         self.f
@@ -1729,7 +1687,7 @@ pub(super) fn finish(
             let (at, v) = at_of(l)?;
             let x = em.f.local(v);
             em.f.get(FRAME);
-            em.f.op(load_op(v, at));
+            em.f.op(I::heap_load(v, at));
             em.f.set(x);
             loaded.push(x);
         }
@@ -1801,7 +1759,7 @@ pub(super) fn finish(
             for (at, v) in slots {
                 let x = em.f.local(v);
                 em.f.get(FRAME);
-                em.f.op(load_op(v, at));
+                em.f.op(I::heap_load(v, at));
                 em.f.set(x);
                 loaded.push(x);
             }
@@ -1820,7 +1778,7 @@ pub(super) fn finish(
             for &d in &row {
                 if let Some((at, v)) = at_of(d) {
                     em.f.get(FRAME);
-                    em.f.op(load_op(v, at));
+                    em.f.op(I::heap_load(v, at));
                     em.f.helper(Helper::ReleaseRef);
                 }
             }
@@ -1899,7 +1857,7 @@ pub(super) fn finish(
             if let Some((at, v)) = at_of(l) {
                 em.f.get(fr);
                 em.f.get(l - 1);
-                em.f.op(store_op(v, at));
+                em.f.op(I::heap_store(v, at));
             }
         }
         // A parameter a reference refers to or a closure shares is in its cell
@@ -1912,7 +1870,7 @@ pub(super) fn finish(
                 if let Some((at, v)) = at_of(em.locals[&l][0]) {
                     em.f.get(fr);
                     em.f.get(cell);
-                    em.f.op(store_op(v, at));
+                    em.f.op(I::heap_store(v, at));
                 }
             }
         }
@@ -1969,7 +1927,7 @@ pub(super) fn finish(
                         super::required(at_of(*held), "saved referent owners have frame slots");
                     em.f.get(fr);
                     em.f.i32(0);
-                    em.f.op(store_op(value, at));
+                    em.f.op(I::heap_store(value, at));
                 }
             }
             for (leaf, slot) in saved.plan.refs.iter().zip(saved.slots) {
@@ -1987,7 +1945,7 @@ pub(super) fn finish(
                 });
                 em.f.get(fr);
                 em.f.get(source);
-                em.f.op(store_op(value, at));
+                em.f.op(I::heap_store(value, at));
                 if leaf.guard.is_some() {
                     em.f.op(I::End);
                 }
@@ -1998,7 +1956,7 @@ pub(super) fn finish(
             if let Some((at, val)) = at_of(v) {
                 em.f.get(fr);
                 em.f.i32(1);
-                em.f.op(store_op(val, at));
+                em.f.op(I::heap_store(val, at));
             }
         }
         em.retain_row(CountAt::Cold, 1);
@@ -2015,7 +1973,7 @@ pub(super) fn finish(
                     if let Some((at, v)) = at_of(*x) {
                         em.f.get(fr);
                         em.f.get(0);
-                        em.f.op(store_op(v, at));
+                        em.f.op(I::heap_store(v, at));
                     }
                 }
                 // ruled out: own::cold_captures states Captures whenever
@@ -2038,7 +1996,7 @@ pub(super) fn finish(
                         if let Some((at, v)) = at_of(*x) {
                             em.f.get(fr);
                             em.f.get(*y);
-                            em.f.op(store_op(v, at));
+                            em.f.op(I::heap_store(v, at));
                         }
                     }
                 }
@@ -2145,7 +2103,7 @@ pub(super) fn finish(
     let pending = |f: &mut crate::module::Func| {
         f.i32(0);
         for v in &results {
-            push_zero(f, *v);
+            f.push_zero(*v);
         }
         f.op(I::Return);
     };
@@ -2157,7 +2115,7 @@ pub(super) fn finish(
     set_flags(&mut f, ACTIVE, true);
     f.get(FRAME);
     for v in &cold_params {
-        push_zero(&mut f, *v);
+        f.push_zero(*v);
     }
     f.call(Sym::Part(key, Part::Body));
     f.set(nf);
@@ -2200,10 +2158,10 @@ pub(super) fn finish(
     em.f.op(I::I32Load(mem(HEAP, F_STATE, 2)));
     em.f.op(I::I32Eqz);
     em.f.op(I::BrIf(0));
-    em.flags_or(FRAME, UNWINDING);
+    crate::task::flags_or(&mut em.f, FRAME, UNWINDING);
     em.f.get(FRAME);
     for v in &cold_params {
-        push_zero(&mut em.f, *v);
+        em.f.push_zero(*v);
     }
     em.f.call(Sym::Part(key, Part::Body));
     em.f.set(back);
@@ -2241,7 +2199,7 @@ pub(super) fn finish(
             }
             p.i32(0);
             for v in &results {
-                push_zero(&mut p, *v);
+                p.push_zero(*v);
             }
             let mut bres = results.clone();
             bres.push(Val::I32);
@@ -2260,7 +2218,7 @@ pub(super) fn finish(
             b.set(fr);
             b.op(I::End);
             for v in &results {
-                push_zero(&mut b, *v);
+                b.push_zero(*v);
             }
             b.get(fr);
             (b, p)
@@ -2282,7 +2240,7 @@ pub(super) fn finish(
 /// and result. The existing constant folds delete the cold-entry branches.
 /// Cost O(instructions + locals); there is no retry or recursive traversal.
 fn direct_body(f: &mut crate::module::Func) {
-    let np = super::shape::u32_of(f.params.len());
+    let np = hd_tir::ir::u32_of(f.params.len());
     f.params.remove(0);
     f.locals.insert(0, Val::I32);
     let _ = f.results.pop();
@@ -2344,7 +2302,7 @@ fn ready_poll(
     em.f.op(I::If(BlockType::Empty));
     em.f.i32(0);
     for &value in &results {
-        push_zero(&mut em.f, value);
+        em.f.push_zero(value);
     }
     em.f.op(I::Return);
     em.f.op(I::End);
@@ -2364,7 +2322,7 @@ fn ready_poll(
         );
         let cell = em.f.local(value);
         em.f.get(FRAME);
-        em.f.op(load_op(value, offset));
+        em.f.op(I::heap_load(value, offset));
         em.f.set(cell);
         // ruled out: an indirect arrival. indirect::compute excludes
         // bang functions and non-root sub-bodies, so every cold parameter
@@ -2384,7 +2342,7 @@ fn ready_poll(
             );
             let v = em.f.local(value);
             em.f.get(FRAME);
-            em.f.op(load_op(value, offset));
+            em.f.op(I::heap_load(value, offset));
             em.f.set(v);
             args[j] = Some(v);
         }
@@ -2406,7 +2364,7 @@ fn ready_poll(
             let old = em.locals.insert(l, vec![cell]);
             if transferred(em, l) {
                 // The fresh body took the value; its old cell keeps no count.
-                em.empty_place(hd_tir::ir::place::BARE_LOCAL | super::shape::u32_of(l))?;
+                em.empty_place(hd_tir::ir::place::BARE_LOCAL | hd_tir::ir::u32_of(l))?;
                 em.init_cell_drop(cell, ty, Some(false));
             }
             em.because(Reason::ByDesign, |em| em.release_cell_of(l, cell))?;
@@ -2418,7 +2376,7 @@ fn ready_poll(
                 .stated_count(
                     Tag::Retain,
                     CountAt::Cold,
-                    CountPart::Local(super::shape::u32_of(l)),
+                    CountPart::Local(hd_tir::ir::u32_of(l)),
                 )
                 .is_some()
         {
@@ -2438,7 +2396,7 @@ fn ready_poll(
         let reason = em.required_stated_count(
             Tag::Release,
             CountAt::Exit,
-            CountPart::Referent(super::shape::u32_of(saved.local)),
+            CountPart::Referent(hd_tir::ir::u32_of(saved.local)),
         );
         for (conditional, held) in saved.conditional.iter().copied().zip(saved.held) {
             let (offset, value) = super::required(
@@ -2447,7 +2405,7 @@ fn ready_poll(
             );
             let owner = em.f.local(value);
             em.f.get(FRAME);
-            em.f.op(load_op(value, offset));
+            em.f.op(I::heap_load(value, offset));
             em.f.set(owner);
             em.because(reason, |em| em.release_frame_referent(owner, conditional));
         }

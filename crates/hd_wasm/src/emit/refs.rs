@@ -1012,7 +1012,7 @@ impl Em<'_, '_, '_> {
         if self.needs_drop(pt) {
             for leaf in &leaves {
                 self.f.get(c);
-                self.zero(leaf.val);
+                self.f.push_zero(leaf.val);
                 self.f.op(leaf.store(0));
             }
         }

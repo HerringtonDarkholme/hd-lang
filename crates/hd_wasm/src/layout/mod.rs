@@ -448,11 +448,6 @@ pub fn variant_steps(flat: &Flat, v: u32) -> Vec<Option<Vec<Step>>> {
 pub fn value_or_zero(values: &[Leaf], c: usize, steps: Option<&Vec<Step>>) -> Vec<Step> {
     match steps {
         Some(s) => s.clone(),
-        None => vec![Step::Op(zero_of(values[c].val))],
+        None => vec![Step::Op(I::zero(values[c].val))],
     }
-}
-
-/// A zero of `v`.
-fn zero_of(v: Val) -> I {
-    I::zero(v)
 }

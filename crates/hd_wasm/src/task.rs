@@ -127,19 +127,6 @@ fn size_of(v: Val) -> u32 {
     v.bytes()
 }
 
-fn store(v: Val, at: u32) -> Instruction {
-    Instruction::store(v, mem(HEAP, u64::from(at), v.bytes().trailing_zeros()))
-}
-
-fn load(v: Val, at: u32) -> Instruction {
-    Instruction::load(v, mem(HEAP, u64::from(at), v.bytes().trailing_zeros()))
-}
-
-/// Pushes the zero of `v`.
-pub fn zero(f: &mut Func, v: Val) {
-    f.op(Instruction::zero(v));
-}
-
 /// Sets bits `bits` in the flags of the task in local `t`.
 pub fn flags_or(f: &mut Func, t: u32, bits: i32) {
     f.get(t);
@@ -1395,7 +1382,7 @@ fn host_poll(
     let pending = |f: &mut Func| {
         f.i32(0);
         for v in &rvals {
-            zero(f, *v);
+            f.push_zero(*v);
         }
         f.op(Instruction::Return);
     };
@@ -1587,7 +1574,7 @@ pub fn host_drive(m: &Module, blocking: bool, leaf: &HostLeaf<'_>) -> Func {
     }
     f.get(fr);
     for v in &rvals {
-        zero(&mut f, *v);
+        f.push_zero(*v);
     }
     f.op(Instruction::Return);
     f.op(Instruction::End);
@@ -1659,7 +1646,7 @@ fn drive(m: &Module, blocking: bool, cold: &Helper, params: &[Val], results: &[V
     f.op(Instruction::End);
     f.get(fr);
     for v in results {
-        zero(&mut f, *v);
+        f.push_zero(*v);
     }
     f
 }
@@ -2011,7 +1998,7 @@ fn pending_poll(m: &Module, results: &[Val]) -> Func {
     f.helper(Helper::PollCheck);
     f.op(Instruction::Drop);
     for v in &res {
-        zero(&mut f, *v);
+        f.push_zero(*v);
     }
     f
 }
@@ -3061,7 +3048,7 @@ fn race_poll(m: &Module, results: &[Val]) -> Func {
     let pending = |f: &mut Func| {
         f.i32(0);
         for v in results {
-            zero(f, *v);
+            f.push_zero(*v);
         }
         f.op(Instruction::Return);
     };
@@ -3079,7 +3066,7 @@ fn race_poll(m: &Module, results: &[Val]) -> Func {
         f.i32(1);
         for (at, v) in &area {
             f.get(0);
-            f.op(load(*v, *at));
+            f.op(Instruction::heap_load(*v, *at));
         }
         f.op(Instruction::Return);
     };
@@ -3118,7 +3105,7 @@ fn race_poll(m: &Module, results: &[Val]) -> Func {
     for ((at, v), t) in area.iter().zip(&tmp) {
         f.get(0);
         f.get(*t);
-        f.op(store(*v, *at));
+        f.op(Instruction::heap_store(*v, *at));
     }
     f.get(0);
     f.i32(1);
@@ -3169,7 +3156,7 @@ fn race_drop(m: &Module, results: &[Val], counted: &crate::rt::Counted) -> Func 
         let ls: Vec<u32> = area.iter().map(|(_, v)| f.local(*v)).collect();
         for ((at, v), l) in area.iter().zip(&ls) {
             f.get(0);
-            f.op(load(*v, *at));
+            f.op(Instruction::heap_load(*v, *at));
             f.set(*l);
         }
         counted.emit(&mut f, m, &|f, k| f.get(ls[k as usize]), false);
