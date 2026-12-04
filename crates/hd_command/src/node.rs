@@ -1404,7 +1404,7 @@ fn parse_case(line: &str) -> Option<CaseRun> {
                             text: serde_json::from_str(l).ok()?,
                         })
                     })
-                    .collect::<Option<_>>()?
+                    .collect::<Option<_>>()?;
             }
             "category" => r.panic.get_or_insert_with(Panic::default).category = text()?,
             "message" => r.panic.get_or_insert_with(Panic::default).message = text()?,
