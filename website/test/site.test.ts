@@ -570,6 +570,8 @@ describe("link checker", () => {
         '<a href="/b/spec/">dir</a>',
         '<a href="#top" id="top">self</a>',
         '<a href="/b/playground.html#code=abc">state</a>',
+        '<link href="/b/playground.html?v=0123abcd">',
+        '<a href="/b/spec/missing.html?v=1#x">query</a>',
         '<a href="https://example.com/x">external</a>',
         '<a href="/b/spec/a.html#gone">anchor</a>',
         '<a href="/b/spec/missing.html">page</a>',
@@ -581,6 +583,7 @@ describe("link checker", () => {
     await writeFile(join(outDir, "spec/index.html"), "");
     const failures = await checkLinks(outDir, "/b/", ["index.html"]);
     assert.deepEqual(failures, [
+      "index.html: /b/spec/missing.html?v=1#x does not resolve to a generated file",
       "index.html: /b/spec/a.html#gone names a missing anchor #gone",
       "index.html: /b/spec/missing.html does not resolve to a generated file",
       "index.html: /elsewhere/a.html is not under the site base /b/",

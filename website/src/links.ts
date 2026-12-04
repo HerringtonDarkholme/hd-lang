@@ -29,7 +29,8 @@ function servedFile(outDir: string, sitePath: string): string {
 
 /**
  * Checks every `href` and `src` in `pages` (paths relative to `outDir`).
- * Internal URLs must start with `base`, name a file in `outDir`, and, when
+ * Internal URLs must start with `base`, name a file in `outDir` (a `?`
+ * query is ignored), and, when
  * they carry a fragment, name an element id in that file. A fragment that
  * starts with `code=` is playground state, not an anchor.
  */
@@ -58,7 +59,10 @@ export async function checkLinks(
         continue;
       }
       const hash = url.indexOf("#");
-      const path = hash < 0 ? url : url.slice(0, hash);
+      const beforeHash = hash < 0 ? url : url.slice(0, hash);
+      // A query, such as an asset's `?v=` content hash, never names the file.
+      const query = beforeHash.indexOf("?");
+      const path = query < 0 ? beforeHash : beforeHash.slice(0, query);
       const fragment = hash < 0 ? "" : decodeURIComponent(url.slice(hash + 1));
       let target = pageFile;
       if (path !== "") {
