@@ -499,10 +499,6 @@
     i32.store $heap offset=4
     local.get $t0
   )
-  (func $"same[*Named]" (param $t0 i32) (result i32)
-    ;; 20 |     value
-    local.get $t0
-  )
   (func $"same[string]" (param $t0 i32) (param $t1 i32) (result i32 i32)
     ;; 20 |     value
     local.get $t0

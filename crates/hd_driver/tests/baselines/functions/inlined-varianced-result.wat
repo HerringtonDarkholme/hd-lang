@@ -66,10 +66,6 @@
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32) (result i32)
   )
-  (func $control (result i32)
-    ;; 20 |     read
-    i32.const 200 ;; &vtable[read#adapter]
-  )
   (func $read (param $value i32) (result i32)
     ;; 8 |     *value
     local.get $value

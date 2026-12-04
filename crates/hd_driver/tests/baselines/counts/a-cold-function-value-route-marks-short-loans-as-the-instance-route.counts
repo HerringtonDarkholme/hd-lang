@@ -40,10 +40,6 @@ fn lookup_viewed!(values: *Map[string, string], key: string) -> usize:
 >   release counted reference (last use)
 >   release *Map[string, string] (last use)
 >   release string (last use)
-> app/main/lookup_viewed
->   release *Map[string, string] (cancelled)
->   release string (cancelled)
->   release counted reference (last use)
     match values.get(key):
 > app/main/lookup_viewed
 >   release *Map[string, string] (last use)
@@ -99,8 +95,6 @@ fn pause!() -> void:
 >   retain counted reference (stored)
 > app/main/pause
 >   release Suspend[()] (last use)
-> app/main/pause
->   release counted reference (last use)
     step!()
 >   retain counted reference (stored)
 >   release counted reference (last use)

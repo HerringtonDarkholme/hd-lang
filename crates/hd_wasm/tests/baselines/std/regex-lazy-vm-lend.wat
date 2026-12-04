@@ -7,7 +7,6 @@
   (import "fixture" "impl[T < ?Copy] T?.as_mut[*std.regex.Vm]" (func $"impl[T < ?Copy] T?.as_mut[*std.regex.Vm]" (param i32) (result i32)))
   (import "fixture" "advance" (func $advance (param i32) (result i32)))
   (import "fixture" "impl SearchCursor.finish" (func $"impl SearchCursor.finish" (param i32)))
-  (import "fixture" "impl[T < ?Copy] T?.as_ref[*std.regex.Vm]" (func $"impl[T < ?Copy] T?.as_ref[*std.regex.Vm]" (param i32) (result i32)))
   (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
   (import "fixture" "impl Vm.groups" (func $"impl Vm.groups" (param i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl Vm.whole" (func $"impl Vm.whole" (param i32) (result i32 i32 i32 i32)))
@@ -172,7 +171,7 @@
     local.get $t0
     i32.const 68
     i32.add
-    call $"impl[T < ?Copy] T?.as_ref[*std.regex.Vm]"
+    call $"impl[T < ?Copy] T?.as_mut[*std.regex.Vm]"
     local.set $t1
     block
       block
@@ -217,7 +216,7 @@
     local.get $t0
     i32.const 68
     i32.add
-    call $"impl[T < ?Copy] T?.as_ref[*std.regex.Vm]"
+    call $"impl[T < ?Copy] T?.as_mut[*std.regex.Vm]"
     local.set $t0
     block
       block

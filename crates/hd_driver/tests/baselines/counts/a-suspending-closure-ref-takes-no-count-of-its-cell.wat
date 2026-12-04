@@ -1426,20 +1426,6 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $copied.drop (param $t0 i32)
-    ;; 29 |     tally := Tally { n: 0 }
-    local.get $t0
-    i32.load $heap offset=16
-    if
-      local.get $t0
-      i32.load $heap offset=16
-      local.tee $t0
-      if
-        local.get $t0
-        call $rt:release_ref'1
-      end
-    end
-  )
   (func $copied'2 (result i32)
     ;; 29 |     tally := Tally { n: 0 }
     call $rt:frame'3
@@ -2625,20 +2611,6 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $pause.drop (param $t0 i32)
-    ;; 36 |     step := fn!() -> void: pass
-    local.get $t0
-    i32.load $heap offset=16
-    if
-      local.get $t0
-      i32.load $heap offset=16
-      local.tee $t0
-      if
-        local.get $t0
-        call $rt:release_ref'1
-      end
-    end
-  )
   (func $pause'2 (result i32)
     ;; 36 |     step := fn!() -> void: pass
     call $rt:frame'6
@@ -3071,27 +3043,6 @@
     local.get $t1
     local.get $t0
     call $rt:cancel_leave
-  )
-  (func $copied#1.drop (param $t0 i32) (local $t1 i32)
-    ;; 30 |     run := fn!() -> i64: read!(&tally)
-    local.get $t0
-    i32.load $heap offset=28
-    local.tee $t1
-    if
-      local.get $t1
-      call $rt:release_ref'1
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    if
-      local.get $t0
-      i32.load $heap offset=16
-      local.tee $t0
-      if
-        local.get $t0
-        call $rt:release_ref'1
-      end
-    end
   )
   (func $copied#1'1 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 30 |     run := fn!() -> i64: read!(&tally)

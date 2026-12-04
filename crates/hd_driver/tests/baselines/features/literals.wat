@@ -22,12 +22,6 @@
     local.get $n.1
     local.get $t
   )
-  (func $make_struct (param $n.0 i32) (param $n.1 i32) (param $t i32) (result i32 i32 i32)
-    ;; 16 |     Rec { name: n, tags: t }
-    local.get $n.0
-    local.get $n.1
-    local.get $t
-  )
   (func $update (param $r.name.0 i32) (param $r.name.1 i32) (param $r.tags i32) (param $n.0 i32) (param $n.1 i32) (result i32 i32 i32)
     ;; 25 |     Rec { ...r, name: n }
     local.get $r.name.0

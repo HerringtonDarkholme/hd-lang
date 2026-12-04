@@ -9,9 +9,4 @@
     local.get $s.0
     local.get $s.1
   )
-  (func $"impl From[string] for Name.from" (param $value.0 i32) (param $value.1 i32) (result i32 i32)
-    ;; 13 |         Name { text: value }
-    local.get $value.0
-    local.get $value.1
-  )
 )

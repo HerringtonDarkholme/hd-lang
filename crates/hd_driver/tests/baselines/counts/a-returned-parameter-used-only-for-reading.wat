@@ -14,7 +14,7 @@
     ;; 22 |     generic(s).len() + s.len()
     local.get $s.0
     local.get $s.1
-    call $"generic[string]"
+    call $ident
     local.set $s.0
     drop
     local.get $s.0
@@ -159,11 +159,6 @@
   (func $adapter (result i32)
     ;; 25 |     ident
     i32.const 268 ;; &vtable[ident#adapter]
-  )
-  (func $"generic[string]" (param $x.0 i32) (param $x.1 i32) (result i32 i32)
-    ;; 13 |     x
-    local.get $x.0
-    local.get $x.1
   )
   (func $weaken (param $p i32) (result i32)
     ;; 32 |     p

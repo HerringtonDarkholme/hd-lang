@@ -72,7 +72,6 @@ std/format/impl Display for bool.to_string#0
 std/rt.loan/loan_share#0
 std/rt.alloc/release_value#0 [std.net.ScriptedConnection]
 std/rt.alloc/retain_value#0 [std.net.ScriptedConnection]
-std/rt.alloc/release_value#0 [Result[List[u8], std.net.NetError]]
 std/rt.alloc/release_value#0 [Result[(), std.net.NetError]]
 std/rt.alloc/release_value#0 [std.net.ScriptedStream]
 std/rt.alloc/release_value#0 [std.net.NetError]
@@ -120,7 +119,6 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:retain_coll
 rt:drop#0
 rt:drop#1
 rt:list_buf#0
@@ -300,7 +298,6 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:retain_coll
 rt:drop#0
 rt:drop#1
 rt:list_buf#0
@@ -420,7 +417,6 @@ std/format/impl Display for bool.to_string#0
 std/rt.loan/loan_share#0
 std/rt.alloc/release_value#0 [std.net.ScriptedConnection]
 std/rt.alloc/retain_value#0 [std.net.ScriptedConnection]
-std/rt.alloc/release_value#0 [Result[List[u8], std.net.NetError]]
 std/rt.alloc/release_value#0 [Result[(), std.net.NetError]]
 std/rt.alloc/release_value#0 [std.net.ScriptedStream]
 std/rt.alloc/release_value#0 [std.net.NetError]
@@ -466,7 +462,6 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:retain_coll
 rt:drop#0
 rt:drop#1
 rt:list_buf#0
@@ -601,7 +596,6 @@ std/format/impl Display for bool.to_string#0
 std/rt.loan/loan_share#0
 std/rt.alloc/release_value#0 [std.net.ScriptedConnection]
 std/rt.alloc/retain_value#0 [std.net.ScriptedConnection]
-std/rt.alloc/release_value#0 [Result[List[u8], std.net.NetError]]
 std/rt.alloc/release_value#0 [Result[(), std.net.NetError]]
 std/rt.alloc/release_value#0 [std.net.ScriptedStream]
 std/rt.alloc/release_value#0 [std.net.NetError]
@@ -639,7 +633,6 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:retain_coll
 rt:drop#0
 rt:drop#1
 rt:list_buf#0

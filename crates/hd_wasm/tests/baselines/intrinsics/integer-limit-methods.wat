@@ -48,30 +48,8 @@
   )
   (func $generic_min_i64 (result i64) (local $t0 i64)
     ;; 67 |     low::[i64]()
-    call $"low[i64]"
+    call $min_i64
     local.set $t0
-    local.get $t0
-  )
-  (func $min_usize (result i32) (local $t0 i32)
-    ;; 61 |     usize::min_value()
-    block
-      block
-        i32.const 0
-        local.set $t0
-        br 0
-      end
-    end
-    local.get $t0
-  )
-  (func $min_u32 (result i32) (local $t0 i32)
-    ;; 49 |     u32::min_value()
-    block
-      block
-        i32.const 0
-        local.set $t0
-        br 0
-      end
-    end
     local.get $t0
   )
   (func $"high[u16]" (result i32) (local $t0 i32)
@@ -121,7 +99,7 @@
   )
   (func $max_usize (result i32) (local $t0 i32)
     ;; 64 |     high::[usize]()
-    call $"high[usize]"
+    call $"high[u32]"
     local.set $t0
     local.get $t0
   )
@@ -147,17 +125,6 @@
     block
       block
         i64.const -1
-        local.set $t0
-        br 0
-      end
-    end
-    local.get $t0
-  )
-  (func $"low[i64]" (result i64) (local $t0 i64)
-    ;; 10 |     N::min_value()
-    block
-      block
-        i64.const -9223372036854775808
         local.set $t0
         br 0
       end
@@ -215,17 +182,6 @@
     end
     local.get $t0
   )
-  (func $min_u16 (result i32) (local $t0 i32)
-    ;; 43 |     u16::min_value()
-    block
-      block
-        i32.const 0
-        local.set $t0
-        br 0
-      end
-    end
-    local.get $t0
-  )
   (func $"high[i8]" (result i32) (local $t0 i32)
     ;; 7 |     N::max_value()
     block
@@ -242,17 +198,6 @@
     block
       block
         i32.const 2147483647
-        local.set $t0
-        br 0
-      end
-    end
-    local.get $t0
-  )
-  (func $"high[usize]" (result i32) (local $t0 i32)
-    ;; 7 |     N::max_value()
-    block
-      block
-        i32.const -1
         local.set $t0
         br 0
       end
@@ -320,30 +265,8 @@
   )
   (func $generic_min_i64 (result i64) (local $t0 i64)
     ;; 67 |     low::[i64]()
-    call $"low[i64]"
+    call $min_i64
     local.set $t0
-    local.get $t0
-  )
-  (func $min_usize (result i32) (local $t0 i32)
-    ;; 61 |     usize::min_value()
-    block
-      block
-        i32.const 0
-        local.set $t0
-        br 0
-      end
-    end
-    local.get $t0
-  )
-  (func $min_u32 (result i32) (local $t0 i32)
-    ;; 49 |     u32::min_value()
-    block
-      block
-        i32.const 0
-        local.set $t0
-        br 0
-      end
-    end
     local.get $t0
   )
   (func $"high[u16]" (result i32) (local $t0 i32)
@@ -393,7 +316,7 @@
   )
   (func $max_usize (result i32) (local $t0 i32)
     ;; 64 |     high::[usize]()
-    call $"high[usize]"
+    call $"high[u32]"
     local.set $t0
     local.get $t0
   )
@@ -419,17 +342,6 @@
     block
       block
         i64.const -1
-        local.set $t0
-        br 0
-      end
-    end
-    local.get $t0
-  )
-  (func $"low[i64]" (result i64) (local $t0 i64)
-    ;; 10 |     N::min_value()
-    block
-      block
-        i64.const -9223372036854775808
         local.set $t0
         br 0
       end
@@ -487,17 +399,6 @@
     end
     local.get $t0
   )
-  (func $min_u16 (result i32) (local $t0 i32)
-    ;; 43 |     u16::min_value()
-    block
-      block
-        i32.const 0
-        local.set $t0
-        br 0
-      end
-    end
-    local.get $t0
-  )
   (func $"high[i8]" (result i32) (local $t0 i32)
     ;; 7 |     N::max_value()
     block
@@ -514,17 +415,6 @@
     block
       block
         i32.const 2147483647
-        local.set $t0
-        br 0
-      end
-    end
-    local.get $t0
-  )
-  (func $"high[usize]" (result i32) (local $t0 i32)
-    ;; 7 |     N::max_value()
-    block
-      block
-        i32.const -1
         local.set $t0
         br 0
       end
@@ -565,18 +455,6 @@
     ;; 19 |     i16::min_value()
     i32.const -32768
   )
-  (func $generic_min_i64 (result i64)
-    ;; 67 |     low::[i64]()
-    i64.const -9223372036854775808
-  )
-  (func $min_usize (result i32)
-    ;; 61 |     usize::min_value()
-    i32.const 0
-  )
-  (func $min_u32 (result i32)
-    ;; 49 |     u32::min_value()
-    i32.const 0
-  )
   (func $max_i16 (result i32)
     ;; 22 |     high::[i16]()
     i32.const 32767
@@ -584,10 +462,6 @@
   (func $max_u8 (result i32)
     ;; 40 |     high::[u8]()
     i32.const 255
-  )
-  (func $max_usize (result i32)
-    ;; 64 |     high::[usize]()
-    i32.const -1
   )
   (func $max_i64 (result i64)
     ;; 34 |     high::[i64]()
@@ -612,10 +486,6 @@
   (func $min_i8 (result i32)
     ;; 13 |     i8::min_value()
     i32.const -128
-  )
-  (func $min_u16 (result i32)
-    ;; 43 |     u16::min_value()
-    i32.const 0
   )
   (func $min_i32 (result i32)
     ;; 25 |     i32::min_value()
@@ -644,18 +514,6 @@
     ;; 19 |     i16::min_value()
     i32.const -32768
   )
-  (func $generic_min_i64 (result i64)
-    ;; 67 |     low::[i64]()
-    i64.const -9223372036854775808
-  )
-  (func $min_usize (result i32)
-    ;; 61 |     usize::min_value()
-    i32.const 0
-  )
-  (func $min_u32 (result i32)
-    ;; 49 |     u32::min_value()
-    i32.const 0
-  )
   (func $max_i16 (result i32)
     ;; 22 |     high::[i16]()
     i32.const 32767
@@ -663,10 +521,6 @@
   (func $max_u8 (result i32)
     ;; 40 |     high::[u8]()
     i32.const 255
-  )
-  (func $max_usize (result i32)
-    ;; 64 |     high::[usize]()
-    i32.const -1
   )
   (func $max_i64 (result i64)
     ;; 34 |     high::[i64]()
@@ -691,10 +545,6 @@
   (func $min_i8 (result i32)
     ;; 13 |     i8::min_value()
     i32.const -128
-  )
-  (func $min_u16 (result i32)
-    ;; 43 |     u16::min_value()
-    i32.const 0
   )
   (func $min_i32 (result i32)
     ;; 25 |     i32::min_value()

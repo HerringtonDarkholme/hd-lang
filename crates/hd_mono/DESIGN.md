@@ -50,7 +50,7 @@ interfaces and does not reach around them:
 
 `═══►` marks a cache boundary. Every boundary goes through `CacheStore`,
 and every key follows crates/hd_cache/DESIGN.md §5.3's hygiene: no paths,
-no IDs, no thread counts. Fold at link is not built (§13.7).
+no IDs, no thread counts. Link folds byte-identical functions (§13.7).
 `hd_run_wasmtime` compiles and runs outside the task graph.
 
 Implementation differs: there is no `Emit` task and no `code` entry.
@@ -905,67 +905,50 @@ There are no variadic generics. Tuples are ordinary types:
 
 ### 13.7 Merging Byte-Identical Functions
 
-Not built yet; see #175 ("merge identical functions"). Link folds
-nothing, and no `hd.folds` section is written. The design:
+Built (#2619): `Link` folds two functions whose bodies would encode to
+the same bytes, as a linker's safe identical-code folding does
+(`crates/hd_wasm/src/module/fold.rs`). Every reference to the other then
+names the representative.
 
-**Where merging comes from.** Each instance is emitted with exact Wasm
-types (§15.2). Two instances fold when their emitted bytes are equal after
-relocation. Equal bytes arise from:
+**Where equal bodies come from.** Each instance is emitted with exact
+Wasm types (§15.2), so equal bytes come from type arguments with the same
+Wasm layout (`List[u32].push` and `List[i32].push`), structs with the same
+field layout, type parameters the body does not use, and identical small
+helpers at different arguments (`rt:new/class-1` twins).
 
-- type arguments with the same Wasm layout: `List[u32].push` and
-  `List[i32].push`, `Option[char]` and `Option[u32]` helpers;
-- structs with the same field layout. RC layouts share the same
-  Wasm value shape, so `struct A: x: i32` and `struct B: x: i32` can share
-  emitted instances when their ownership operations also agree;
-- type parameters that the body does not use in any operation;
-- identical small std helpers at different types.
+**The fold key.** A hash of the signature, the locals, the label lists,
+a raw body's bytes and every instruction. A direct call hashes as the
+callee's own key, or as a self call when it calls itself. A call to an
+import, or into a cycle the walk below is still inside, hashes as the
+callee's symbol. Table slots, descriptors, globals, statics and vtables
+hash as themselves. The signature comes first: an `i32 -> i32` identity
+and an `i64 -> i64` identity have equal instructions and must not fold.
+A body with a call anchor also hashes its name and its inlined frames: a
+panic's reported location reads the function's item and the anchor, and
+that location is program output. Statement lines are not in the key.
 
-Under exact element types, `List[Point].push` and `List[User].push`
-would fold only when `Point` and `User` have the same field layout. With
-A1 they are one
-instance from collection on (§13.2), so folding is left with scalar
-twins, equal field layouts and identical helpers.
+**One walk, bottom up.** The keys are computed in one post-order walk of
+the call graph, so a function's key is computed after its callees' keys.
+`List[u32].push` and `List[i32].push` fold once their `Array` callees
+have folded, with no rounds. Self-recursive twins fold. Mutually
+recursive copies never fold, the pessimistic side; optimistic partition
+refinement comes only if a measurement shows real bytes left.
 
-**The algorithm (after safe ICF in linkers).** Fold exact duplicates
-only:
+**The representative** of a class is the member `Link` numbers first, so
+it keeps its place and its name. The others get no body and take its
+index. No `hd.folds` section lists the aliases yet: a backtrace names
+the representative.
 
-1. **Fold key.** `H(canonical signature, local declarations, body bytes,
-   every relocation as (offset, kind, exact target), every site record
-   as (offset, kind, anchor))`, where an anchor names an item and a TIR
-   instruction in it (§13.8). The signature comes first: an
-   `i32 -> i32` identity and an `i64 -> i64` identity have equal
-   instructions and must not fold. Function targets are instance keys or
-   getter symbols (a literal, a fact), global targets are global symbols
-   (a vtable, a constant, module storage), so two bodies that reference
-   different literals or globals never fold.
-   Site records are in the key because a panic's reported location is
-   program output. Statement lines (`lines`) are not: they only feed
-   backtraces, which name the representative and its aliases.
-2. **Classes, bottom up.** Instances with equal fold keys form one
-   class. Then each function target is replaced by its target's class
-   representative, keys are recomputed, and classes merge again, until a
-   round merges nothing. This is the pessimistic direction: it merges
-   only bodies already proven equal, so `List[u32].push` and
-   `List[i32].push` fold once their `Array` callees have folded. Rounds
-   are bounded by the call graph's depth and are usually two or three.
-   **A worklist:** after the first round, only bodies
-   whose function targets changed class are rehashed, so a deep call
-   chain costs linear work, not depth times bytes.
-3. The representative of a class is the member with the smallest instance
-   key. The others become aliases.
-4. The fold list (representative, then aliases in key order) goes into
-   the `hd.folds` custom section, so a backtrace can say "also
-   `List[Point].push`" (§15.5).
+A REPL session, which links against earlier inputs' numbering, and a
+checked count audit, which reports each instance's counts by itself,
+fold nothing. Every other build folds, in both pipelines (§12.6), with
+or without origins, so both write the same bytes. The keys are content
+hashes, so the result does not depend on threads.
 
-Mutually recursive copies never fold in this scheme, since each waits
-for the other. Optimistic partition refinement, which would fold them,
-comes only if the `dead-code` or tiny-size measurement shows real bytes
-left on the table.
-
-Every step works on content keys, so the result does not depend on
-threads or order. Merging runs in `Link`, in both pipelines (§12.6): it
-saves more Cranelift time than its hashing costs (under 1 ms at 10k
-lines), so a dev build without it would compile slower.
+Cost: one walk of every body and one map entry per function. On
+`bench/json-decode` the release module drops from 731 functions and
+218,930 bytes to 515 functions and 198,344 bytes, and Link takes 1.5 ms
+more (57.0 to 58.5 ms); wall time is unchanged.
 
 ### 13.8 Code Entries
 
@@ -1174,7 +1157,7 @@ entry emits the whole program again.
 - **Custom sections**: `hd.lines`, then the compact `hd.names` in a
   release build, so release omits the standard `name` section, or `name`
   otherwise (crates/hd_wasm/DESIGN.md §15.9). Planned, not built:
-  `hd.runtime` and `hd.folds`.
+  `hd.runtime`, and `hd.folds` (§13.7).
 
 The `link` entry is keyed by `prog_key` (§11.3). Link is serial per
 program and linear in output size.

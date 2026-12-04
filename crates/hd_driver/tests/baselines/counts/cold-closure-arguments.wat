@@ -1581,57 +1581,6 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $live#1.drop (param $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 18 |     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-      local.get $t0
-      i32.load $heap offset=28
-      local.get $t0
-      i32.load $heap offset=36
-      local.set $t1
-      local.tee $t2
-      if
-        local.get $t2
-        call $rt:release_ref'1
-      end
-      local.get $t1
-      if
-        local.get $t1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        global.get $tracing
-        i32.or
-        if
-          local.get $t1
-          call $rt:release_ref'2
-        end
-      end
-    end
-    local.get $t0
-    i32.load $heap offset=40
-    local.tee $t1
-    if
-      local.get $t1
-      call $rt:release_ref'1
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    if
-      local.get $t0
-      i32.load $heap offset=16
-      local.tee $t0
-      if
-        local.get $t0
-        call $rt:release_ref'1
-      end
-    end
-  )
   (func $live#1'2 (param $t3 i32) (param $t1 i32) (param $t4 i32) (param $t2 i32) (param $t5 i32) (result i32) (local $t0 i32)
     ;; 18 |     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
     call $rt:frame'3
@@ -3451,57 +3400,6 @@
     local.get $t1
     local.get $t0
     call $rt:cancel_leave
-  )
-  (func $stored#1.drop (param $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 10 |     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-      local.get $t0
-      i32.load $heap offset=28
-      local.get $t0
-      i32.load $heap offset=36
-      local.set $t1
-      local.tee $t2
-      if
-        local.get $t2
-        call $rt:release_ref'1
-      end
-      local.get $t1
-      if
-        local.get $t1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        global.get $tracing
-        i32.or
-        if
-          local.get $t1
-          call $rt:release_ref'2
-        end
-      end
-    end
-    local.get $t0
-    i32.load $heap offset=40
-    local.tee $t1
-    if
-      local.get $t1
-      call $rt:release_ref'1
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    if
-      local.get $t0
-      i32.load $heap offset=16
-      local.tee $t0
-      if
-        local.get $t0
-        call $rt:release_ref'1
-      end
-    end
   )
   (func $stored#1'1 (param $t3 i32) (param $t1 i32) (param $t4 i32) (param $t2 i32) (param $t5 i32) (result i32) (local $t0 i32)
     ;; 10 |     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()

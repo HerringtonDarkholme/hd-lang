@@ -5,7 +5,6 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "write_signed_sized" (func $write_signed_sized (param i64 i32 i32)))
-  (import "fixture" "impl StringBuilder.text_width" (func $"impl StringBuilder.text_width" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
   (import "fixture" "impl StringBuilder.value_text" (func $"impl StringBuilder.value_text" (param i32 i32 i32 i32 i32)))
   (import "fixture" "impl StringBuilder.signed_width" (func $"impl StringBuilder.signed_width" (param i64) (result i32)))
@@ -73,7 +72,7 @@
     i32.const 1
     local.get $raw.0
     local.get $raw.1
-    call $"impl StringBuilder.text_width"
+    call $method_slot
     i32.add
     local.tee $t0
     i32.const 1
@@ -101,7 +100,7 @@
     local.get $label.0
     local.tee $raw.0
     local.get $t1
-    call $"impl StringBuilder.text_width"
+    call $method_slot
     i64.const 2
     call $"impl StringBuilder.signed_width"
     local.set $raw.1
@@ -148,7 +147,7 @@
     i32.const 1
     local.get $raw.0
     local.get $raw.1
-    call $"impl StringBuilder.text_width"
+    call $method_slot
     i32.add
     local.tee $t0
     i32.const 1
@@ -176,7 +175,7 @@
     local.get $label.0
     local.tee $raw.0
     local.get $t1
-    call $"impl StringBuilder.text_width"
+    call $method_slot
     i64.const 2
     call $"impl StringBuilder.signed_width"
     local.set $raw.1
@@ -252,7 +251,7 @@
     i32.const 1
     local.get $raw.0
     local.get $raw.1
-    call $"impl StringBuilder.text_width"
+    call $method_slot
     i32.add
     local.tee $t0
     i32.const 1

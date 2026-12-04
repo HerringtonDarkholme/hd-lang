@@ -5,10 +5,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "HostSettings.dns_servers" (func $HostSettings.dns_servers (result i32)))
   (import "fixture" "HostSettings.tls_identity" (func $HostSettings.tls_identity (result i32 i32 i32 i32)))
-  (import "fixture" "HostSettings.connect_timeout" (func $HostSettings.connect_timeout (result i32 i64)))
-  (import "fixture" "HostSettings.tls_handshake_timeout" (func $HostSettings.tls_handshake_timeout (result i32 i64)))
   (import "fixture" "HostSettings.response_header_timeout" (func $HostSettings.response_header_timeout (result i32 i64)))
-  (import "fixture" "HostSettings.body_read_timeout" (func $HostSettings.body_read_timeout (result i32 i64)))
   (import "fixture" "rt:new/class-7" (func $rt:new/class-7 (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 10 funcref))
@@ -94,16 +91,16 @@
       local.set $t6
       local.set $t7
       local.set $t8
-      call $HostSettings.connect_timeout
+      call $HostSettings.response_header_timeout
       local.set $t9
       local.set $t10
-      call $HostSettings.tls_handshake_timeout
+      call $HostSettings.response_header_timeout
       local.set $t11
       local.set $t12
       call $HostSettings.response_header_timeout
       local.set $t13
       local.set $t14
-      call $HostSettings.body_read_timeout
+      call $HostSettings.response_header_timeout
       local.set $t15
       local.set $t16
       i32.const 96
@@ -185,10 +182,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "HostSettings.dns_servers" (func $HostSettings.dns_servers (result i32)))
   (import "fixture" "HostSettings.tls_identity" (func $HostSettings.tls_identity (result i32 i32 i32 i32)))
-  (import "fixture" "HostSettings.connect_timeout" (func $HostSettings.connect_timeout (result i32 i64)))
-  (import "fixture" "HostSettings.tls_handshake_timeout" (func $HostSettings.tls_handshake_timeout (result i32 i64)))
   (import "fixture" "HostSettings.response_header_timeout" (func $HostSettings.response_header_timeout (result i32 i64)))
-  (import "fixture" "HostSettings.body_read_timeout" (func $HostSettings.body_read_timeout (result i32 i64)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 10 funcref))
@@ -274,16 +268,16 @@
       local.set $t6
       local.set $t7
       local.set $t8
-      call $HostSettings.connect_timeout
+      call $HostSettings.response_header_timeout
       local.set $t9
       local.set $t10
-      call $HostSettings.tls_handshake_timeout
+      call $HostSettings.response_header_timeout
       local.set $t11
       local.set $t12
       call $HostSettings.response_header_timeout
       local.set $t13
       local.set $t14
-      call $HostSettings.body_read_timeout
+      call $HostSettings.response_header_timeout
       local.set $t15
       local.set $t16
       i32.const 96
@@ -365,10 +359,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "HostSettings.dns_servers" (func $HostSettings.dns_servers (result i32)))
   (import "fixture" "HostSettings.tls_identity" (func $HostSettings.tls_identity (result i32 i32 i32 i32)))
-  (import "fixture" "HostSettings.connect_timeout" (func $HostSettings.connect_timeout (result i32 i64)))
-  (import "fixture" "HostSettings.tls_handshake_timeout" (func $HostSettings.tls_handshake_timeout (result i32 i64)))
   (import "fixture" "HostSettings.response_header_timeout" (func $HostSettings.response_header_timeout (result i32 i64)))
-  (import "fixture" "HostSettings.body_read_timeout" (func $HostSettings.body_read_timeout (result i32 i64)))
   (import "fixture" "rt:new/class-7" (func $rt:new/class-7 (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 10 funcref))
@@ -415,16 +406,16 @@
     local.set $t3
     local.set $t4
     local.set $t5
-    call $HostSettings.connect_timeout
+    call $HostSettings.response_header_timeout
     local.set $t6
     local.set $t7
-    call $HostSettings.tls_handshake_timeout
+    call $HostSettings.response_header_timeout
     local.set $t8
     local.set $t9
     call $HostSettings.response_header_timeout
     local.set $t10
     local.set $t11
-    call $HostSettings.body_read_timeout
+    call $HostSettings.response_header_timeout
     local.set $t12
     local.set $t13
     i32.const 96 ;; &empty-buffer
@@ -489,10 +480,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "HostSettings.dns_servers" (func $HostSettings.dns_servers (result i32)))
   (import "fixture" "HostSettings.tls_identity" (func $HostSettings.tls_identity (result i32 i32 i32 i32)))
-  (import "fixture" "HostSettings.connect_timeout" (func $HostSettings.connect_timeout (result i32 i64)))
-  (import "fixture" "HostSettings.tls_handshake_timeout" (func $HostSettings.tls_handshake_timeout (result i32 i64)))
   (import "fixture" "HostSettings.response_header_timeout" (func $HostSettings.response_header_timeout (result i32 i64)))
-  (import "fixture" "HostSettings.body_read_timeout" (func $HostSettings.body_read_timeout (result i32 i64)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 10 funcref))
@@ -549,16 +537,16 @@
     local.set $t3
     local.set $t4
     local.set $t5
-    call $HostSettings.connect_timeout
+    call $HostSettings.response_header_timeout
     local.set $t6
     local.set $t7
-    call $HostSettings.tls_handshake_timeout
+    call $HostSettings.response_header_timeout
     local.set $t8
     local.set $t9
     call $HostSettings.response_header_timeout
     local.set $t10
     local.set $t11
-    call $HostSettings.body_read_timeout
+    call $HostSettings.response_header_timeout
     local.set $t12
     local.set $t13
     i32.const 96

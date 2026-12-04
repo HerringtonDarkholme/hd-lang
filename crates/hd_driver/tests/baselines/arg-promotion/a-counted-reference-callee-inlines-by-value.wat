@@ -57,18 +57,6 @@
     end
     local.get $n
   )
-  (func $"impl Name.width" (param $self i32) (result i32)
-    ;; 36 |         string(*self).len() + 1
-    local.get $self
-    i32.load $heap
-    local.get $self
-    i32.load $heap offset=4
-    local.set $self
-    drop
-    local.get $self
-    i32.const 1
-    i32.add
-  )
   (func $named (param $n i32) (result i32) (local $t0 i64) (local $value i64) (local $t1 i32) (local $t2 i32)
     ;; 39 |     Name("n${n}").width()
     local.get $n

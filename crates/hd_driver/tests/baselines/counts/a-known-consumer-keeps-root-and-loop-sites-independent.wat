@@ -62,19 +62,6 @@
     local.get $provider0.vtable
     call $"println[usize]"
   )
-  (func $mixed#1 (param $env i32) (param $x.0 i32) (param $x.1 i32) (param $ctx i32)
-    ;; 14 |         each(xs, fn(x: string) -> void: total += x.len())
-    local.get $env
-    i32.load $heap offset=4
-    local.tee $env
-    i32.load $heap
-    local.set $x.0
-    local.get $env
-    local.get $x.0
-    local.get $x.1
-    i32.add
-    i32.store $heap
-  )
   (func $mixed (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32)
     ;; 12 |     let total: usize = 0
     global.get $stack
@@ -116,7 +103,7 @@
         local.get $xs
         i32.const 2
         local.get $total
-        call $"each[mixed#closure1]"
+        call $"each[mixed#closure2]"
     ;; 13 |     for _ in 0..3:
         br 0
       end
@@ -197,82 +184,6 @@
         local.get $x.1
         i32.const 0
         call $mixed#2
-    ;; 8 |     for x in xs:
-        local.get $x.0
-        if
-          local.get $x.0
-          call $rt:release_ref'2
-        end
-        br 0
-      end
-    end
-    local.get $f.0
-    i32.const 16
-    i32.add
-    global.set $stack
-  )
-  (func $"each[mixed#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (local $t0 i32) (local $t1 i32) (local $x.1 i32) (local $x.0 i32) (local $t2 i32)
-    ;; 8 |     for x in xs:
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $f.0
-    global.set $stack
-    local.get $xs
-    i32.load $heap offset=4
-    local.set $t0
-    block
-      loop
-        local.get $t1
-        local.get $t0
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $xs
-        local.get $t1
-        i32.const 8
-        i32.mul
-        i32.add
-        local.tee $x.1
-        i32.load $heap offset=16
-        local.get $x.1
-        i32.load $heap offset=20
-        local.set $x.1
-        local.set $x.0
-        local.get $t1
-        i32.const 1
-        i32.add
-        local.set $t1
-        block
-          br 0
-          unreachable
-        end
-    ;; 9 |         f(x)
-        local.get $x.0
-        if
-          local.get $x.0
-          call $retain
-        end
-        local.get $f.0
-        i32.const 8
-        i32.add
-        local.tee $t2
-        local.get $f.1
-        i32.store $heap offset=4
-        local.get $t2
-        local.get $x.0
-        local.get $x.1
-        i32.const 0
-        call $mixed#1
     ;; 8 |     for x in xs:
         local.get $x.0
         if

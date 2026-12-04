@@ -13,7 +13,6 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "rt:list_buf" (func $rt:list_buf (param i32) (result i32)))
-  (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
@@ -274,7 +273,7 @@
     local.get $items
     ;; 29 |     println(keep(items)().len())
     local.tee $t1
-    call $rt:retain_coll
+    call $rt:retain_known
     local.get $t1
     i32.const 16
     call_indirect $table0 (param i32) (result i32)
@@ -426,7 +425,7 @@
     local.get $env
     i32.load $heap offset=4
     local.tee $env
-    call $rt:retain_coll
+    call $rt:retain_known
     local.get $env
   )
   (func $"keep[List[string]]" (param $t1 i32) (result i32) (local $t0 i32)

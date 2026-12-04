@@ -11,7 +11,7 @@
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:new/class-1'1" (func $rt:new/class-1'1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -25,7 +25,6 @@
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "rt:frame'4" (func $rt:frame'4 (result i32)))
-  (import "fixture" "rt:new/class-1'2" (func $rt:new/class-1'2 (param i32 i32) (result i32)))
   (import "fixture" "rt:ctx_new" (func $rt:ctx_new (param i32 i32) (result i32)))
   (import "fixture" "rt:frame'5" (func $rt:frame'5 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -670,7 +669,7 @@
               end
               i32.const 0
               i32.const 0
-              call $rt:new/class-1'1
+              call $rt:new/class-1
               local.set $provider0
               local.get $t1
               local.get $provider0
@@ -2494,7 +2493,7 @@
             local.set $sizer.1
             i32.const 8
             i32.const 1
-            call $rt:new/class-1'2
+            call $rt:new/class-1
             local.set $n
             local.get $t1
             local.get $n

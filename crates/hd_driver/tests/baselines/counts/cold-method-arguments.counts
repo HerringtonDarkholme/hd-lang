@@ -44,11 +44,6 @@ pub fn known!(reader: &Reader, values: List[string]) -> usize $ Clock:
 >   release List[string] (last use)
 >   release counted reference (by design)
 > app/main/known
->   release List[string] (cancelled)
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
-> app/main/known
 >   retain counted reference (stored)
 > app/main/known
 >   retain counted reference (by design)

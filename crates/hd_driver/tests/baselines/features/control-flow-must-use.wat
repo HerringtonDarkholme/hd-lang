@@ -2,7 +2,6 @@
 (module
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32 i32) (result i32)))
   (import "fixture" "release_value[Result[string, SaveError]]" (func $"release_value[Result[string, SaveError]]" (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $unused (param $s.0 i32) (param $s.1 i32) (result i32)
@@ -43,7 +42,7 @@
     ;; 14 |     _ := save(s)
     local.get $s.0
     local.get $s.1
-    call $"impl string.len"
+    call $unused
     if (result i32)
       local.get $s.1
       i32.const 1
@@ -74,7 +73,7 @@
     ;; 15 |     let _ = save(s)
     local.get $s.0
     local.get $s.1
-    call $"impl string.len"
+    call $unused
     if (result i32)
       local.get $s.1
       i32.const 1

@@ -20,8 +20,6 @@ fn helper!() -> string:
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
-> app/main/helper
->   release counted reference (last use)
     let mut sink = Sink { text: "" }
     sink() = "helper"
     sink.text

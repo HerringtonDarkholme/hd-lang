@@ -191,8 +191,4 @@
     local.get $alias
     local.get $h
   )
-  (func $name_of (param $p i32) (result i32)
-    ;; 11 |     &p.name
-    local.get $p
-  )
 )

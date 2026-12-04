@@ -113,8 +113,6 @@ fn behind_pointer(p: *mut Names, alias: *mut Names) -> usize:
 
 fn enum_len(text: string) -> usize:
     value := Choice.Pick(text)
-> app/main/enum_len
->   release string (last use)
     match value:
         .Pick(s) => s.len()
         .Empty => 0
@@ -334,8 +332,6 @@ fn behind_pointer(p: *mut Names, alias: *mut Names) -> usize:
 
 fn enum_len(text: string) -> usize:
     value := Choice.Pick(text)
-> app/main/enum_len
->   release string (last use)
     match value:
         .Pick(s) => s.len()
         .Empty => 0

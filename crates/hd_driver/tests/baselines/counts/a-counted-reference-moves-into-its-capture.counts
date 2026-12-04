@@ -23,8 +23,6 @@ fn capture(value: *mut Point) -> fn() -> i32:
 @cold
 fn handle(value: Handle) -> fn() -> Handle:
     fn() -> Handle: value
-> app/main/handle
->   retain app.main.Handle (stored)
 
 @cold
 fn later[T < 'static](value: T) -> fn() -> T:

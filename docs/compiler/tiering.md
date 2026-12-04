@@ -165,8 +165,8 @@ Planned, not built: escape analysis and scalar replacement, which the
 `allocations` target (0 per counted loop, at most
 1 per iterator chain) needs. The pass table declares a pass only once
 something runs it. Dead-function removal and LEB compaction at link: planned,
-not built. Merging
-byte-identical functions (`fold`): not built, and no issue tracks it. The compact
+not built. Link merges
+byte-identical functions (crates/hd_mono/DESIGN.md §13.7). The compact
 `hd.names` section replaces `name` in release builds; the emitter writes
 it, not a link pass.
 

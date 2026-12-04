@@ -29,14 +29,10 @@
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32) (result i32)
   )
-  (func $"Named.twice[P]" (param $self i32) (result i32)
-    ;; 45 |         read(self)
-    local.get $self
-  )
   (func $main'1 (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i64) (local $text.0'1 i32) (local $t1 i64) (local $t2 i32) (local $t3 i64) (local $value'1 i64) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $value'2 i64) (local $t7 i32) (local $text.0'2 i32) (local $t8 i64) (local $value'3 i64) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t22 i32) (local $t21 i32)
     ;; 55 |     println("${plain(7)} ${held(7)} ${borrowed(7)} ${tupled(7)} ${counted(7, fn(v: i32) -> i32: v + 1)} ${literal(7)} ${P { n: 7 }.twice()}")
     i32.const 7
-    call $"plain[usize]"
+    call $"held[usize]"
     i64.extend_i32_u
     local.tee $t0
     call $unsigned_width
@@ -93,13 +89,13 @@
     i32.add
     local.set $text.0'2
     i32.const 7
-    call $"literal[usize]"
+    call $"held[usize]"
     i64.extend_i32_u
     local.tee $value'2
     call $unsigned_width
     local.set $t7
     i32.const 7
-    call $"Named.twice[P]"
+    call $"held[usize]"
     i64.extend_i32_s
     local.tee $t8
     local.tee $value'3
@@ -412,14 +408,6 @@
     local.get $x.0
     local.get $x.1
   )
-  (func $"literal[usize]" (param $x i32) (result i32)
-    ;; 38 |     id(x)
-    local.get $x
-  )
-  (func $"impl Named for P.get" (param $self i32) (result i32)
-    ;; 52 |         self.n
-    local.get $self
-  )
   (func $main#1 (param $env i32) (param $v i32) (param $ctx i32) (result i32)
     ;; 55 |     println("${plain(7)} ${held(7)} ${borrowed(7)} ${tupled(7)} ${counted(7, fn(v: i32) -> i32: v + 1)} ${literal(7)} ${P { n: 7 }.twice()}")
     local.get $v
@@ -475,9 +463,5 @@
     i32.const 16
     i32.add
     global.set $stack
-  )
-  (func $"plain[usize]" (param $x i32) (result i32)
-    ;; 13 |     read(x)
-    local.get $x
   )
 )

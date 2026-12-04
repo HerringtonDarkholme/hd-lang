@@ -483,41 +483,6 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $create.drop (param $t0 i32) (local $t1 i32)
-    ;; 6 |     temp_dir!(prefix)
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-      local.get $t0
-      i32.load $heap offset=24
-      local.tee $t1
-      if
-        local.get $t1
-        call $rt:release_ref
-      end
-    end
-    local.get $t0
-    i32.load $heap offset=32
-    local.tee $t1
-    if
-      local.get $t1
-      call $rt:release_ref
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    if
-      local.get $t0
-      i32.load $heap offset=16
-      local.tee $t0
-      if
-        local.get $t0
-        call $rt:release_ref
-      end
-    end
-  )
   (func $create'2 (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32)
     ;; 6 |     temp_dir!(prefix)
     call $rt:frame

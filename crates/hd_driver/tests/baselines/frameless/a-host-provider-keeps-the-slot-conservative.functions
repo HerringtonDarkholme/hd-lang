@@ -42,7 +42,6 @@ std/rt.cycle/sweep#0
 std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
-std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/retain_known#0
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
@@ -86,8 +85,7 @@ rt:to_buf
 rt:new
 rt:new/class-1
 rt:new/class-3
-rt:new/class-4#0
-rt:new/class-4#1
+rt:new/class-4
 rt:alloc_class/1
 rt:alloc_class/3
 rt:alloc_class/4
@@ -173,7 +171,6 @@ std/rt.cycle/sweep#0
 std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
-std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/retain_known#0
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
@@ -215,8 +212,7 @@ rt:to_buf
 rt:new
 rt:new/class-1
 rt:new/class-3
-rt:new/class-4#0
-rt:new/class-4#1
+rt:new/class-4
 rt:alloc_class/1
 rt:alloc_class/3
 rt:alloc_class/4

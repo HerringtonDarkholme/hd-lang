@@ -11,12 +11,11 @@
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:new/class-1'1" (func $rt:new/class-1'1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl Duration.milliseconds" (func $"impl Duration.milliseconds" (param i64) (result i64)))
   (import "fixture" "sleep" (func $sleep (param i32 i64 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
-  (import "fixture" "rt:new/class-1'2" (func $rt:new/class-1'2 (param i32 i32) (result i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -637,16 +636,6 @@
     end
     local.get $a
   )
-  (func $"same[string]" (param $a i32) (param $b i32) (result i32)
-    ;; 9 |     a is b
-    block
-      local.get $a
-      local.get $b
-      i32.eq
-      local.set $a
-    end
-    local.get $a
-  )
   (func $"direct[string]" (param $value.0 i32) (param $value.1 i32) (result i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 23 |     value
     block
@@ -726,7 +715,7 @@
         else
           i32.const 8
           i32.const 1
-          call $rt:new/class-1'1
+          call $rt:new/class-1
           local.set $provider0
           local.get $t1
           local.get $provider0
@@ -1150,7 +1139,7 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $take.drop'1 (param $t0 i32) (local $t1 i32)
+  (func $take.drop (param $t0 i32) (local $t1 i32)
     ;; 12 |     _ := same(&value, &value)
     local.get $t0
     i32.load $heap offset=12
@@ -1189,7 +1178,7 @@
     i32.store $heap offset=28
     i32.const 8
     i32.const 1
-    call $rt:new/class-1'1
+    call $rt:new/class-1
     local.set $t2
     local.get $t2
     local.get $t3
@@ -1351,7 +1340,7 @@
         else
           i32.const 4
           i32.const 0
-          call $rt:new/class-1'2
+          call $rt:new/class-1
           local.set $provider0
           local.get $t1
           local.get $provider0
@@ -1735,33 +1724,6 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $take.drop'2 (param $t0 i32) (local $t1 i32)
-    ;; 12 |     _ := same(&value, &value)
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-      local.get $t0
-      i32.load $heap offset=32
-      local.set $t1
-      local.get $t1
-      call $rt:release_ref'2
-      i32.const 0
-      local.set $t1
-    end
-    local.get $t0
-    i32.load $heap offset=24
-    call $rt:release_ref'1
-    local.get $t0
-    i32.load $heap offset=16
-    if
-      local.get $t0
-      i32.load $heap offset=16
-      call $rt:release_ref'1
-    end
-  )
   (func $take'2 (param $t3 i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 12 |     _ := same(&value, &value)
     call $rt:frame'3
@@ -1774,7 +1736,7 @@
     i32.store $heap offset=28
     i32.const 4
     i32.const 0
-    call $rt:new/class-1'2
+    call $rt:new/class-1
     local.set $t2
     local.get $t2
     local.get $t3

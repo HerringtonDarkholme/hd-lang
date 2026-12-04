@@ -254,12 +254,6 @@
     ;; 36 |     p := box(Slots { items: ["original-" + "z".repeat(40)] })
     end
   )
-  (func $keep (param $value i32) (result i32)
-    ;; 19 |     value
-    block
-    end
-    local.get $value
-  )
   (func $"impl Slots.get_ref" (param $self i32) (result i32) (local $t0 i32)
     ;; 11 |         if self.items.len() > 0: .Some(&self.items[0]) else: .None
     block
@@ -599,7 +593,7 @@
       i32.const 0
       local.set $self
       local.get $t2
-      call $keep
+      call $fwd
       local.set $self
       i32.const 0
       local.set $t2

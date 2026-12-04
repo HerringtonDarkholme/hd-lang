@@ -24,11 +24,6 @@
     local.get $values
     i32.load $heap offset=4
   )
-  (func $spread_list (param $xs i32) (result i32)
-    ;; 23 |     count(xs...)
-    local.get $xs
-    i32.load $heap offset=4
-  )
   (func $collect (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 26 |     count(a, b)
     i32.const 2

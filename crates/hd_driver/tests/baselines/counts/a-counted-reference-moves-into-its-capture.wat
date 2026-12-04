@@ -24,23 +24,6 @@
     end
     local.get $env
   )
-  (func $handle#1 (param $env i32) (param $ctx i32) (result i32)
-    ;; 24 |     fn() -> Handle: value
-    local.get $env
-    i32.load $heap offset=4
-    local.tee $env
-    if
-      local.get $env
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $env
-        call $rt:retain_known
-      end
-    end
-    local.get $env
-  )
   (func $loan (param $value i32) (result i32)
     ;; 32 |     value
     local.get $value

@@ -10,7 +10,7 @@
   (import "fixture" "rt:list_reserve'4" (func $rt:list_reserve'4 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:list_reserve'5" (func $rt:list_reserve'5 (param i32 i32) (result i32)))
   (import "fixture" "main#3" (func $main#3 (param i32 i32 i32) (result i32)))
@@ -489,7 +489,7 @@
     local.get $t2
     i32.load $heap
     local.tee $t2
-    call $rt:retain_coll
+    call $rt:retain_known
     local.get $t2
     i32.load $heap offset=4
     local.set $t3
@@ -980,7 +980,7 @@
     local.get $t2
     i32.load $heap
     local.tee $t2
-    call $rt:retain_coll
+    call $rt:retain_known
     local.get $t2
     i32.load $heap offset=4
     local.set $t3
@@ -1071,7 +1071,7 @@
     i32.add
     global.set $stack
   )
-  (func $"std/collections.list/impl[T] List[T].sorted_by_key#1[i32, i32, main#closure3]'1" (param $env i32) (param $t0 i32) (param $t1 i32) (param $ctx i32) (result i32)
+  (func $"impl[T] List[T].sorted_by_key#1[i32, i32, main#closure3]" (param $env i32) (param $t0 i32) (param $t1 i32) (param $ctx i32) (result i32)
     ;; (no span)
     local.get $t0
     i32.load $heap
@@ -1630,24 +1630,6 @@
     end
     local.get $t1
   )
-  (func $"std/collections.list/impl[T] List[T].sorted_by_key#1[i32, i32, main#closure3]'2" (param $env i32) (param $t0 i32) (param $t1 i32) (param $ctx i32) (result i32)
-    ;; (no span)
-    local.get $t0
-    i32.load $heap
-    local.set $env
-    local.get $t1
-    i32.load $heap
-    local.set $t0
-    i32.const 1
-    local.get $env
-    local.get $t0
-    i32.gt_s
-    i32.add
-    local.get $env
-    local.get $t0
-    i32.lt_s
-    i32.sub
-  )
   (func $map_once'2 (param $values i32) (param $transform i32) (result i32)
     ;; 21 |     values.map(transform)
     local.get $values
@@ -1773,7 +1755,7 @@
   (import "fixture" "rt:list_reserve'4" (func $rt:list_reserve'4 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:list_reserve'5" (func $rt:list_reserve'5 (param i32 i32) (result i32)))
   (import "fixture" "main#3" (func $main#3 (param i32 i32 i32) (result i32)))
@@ -2254,7 +2236,7 @@
     local.get $t2
     i32.load $heap
     local.tee $t2
-    call $rt:retain_coll
+    call $rt:retain_known
     local.get $t2
     i32.load $heap offset=4
     local.set $t3
@@ -2757,7 +2739,7 @@
     local.get $t2
     i32.load $heap
     local.tee $t2
-    call $rt:retain_coll
+    call $rt:retain_known
     local.get $t2
     i32.load $heap offset=4
     local.set $t3
@@ -2852,7 +2834,7 @@
     i32.add
     global.set $stack
   )
-  (func $"std/collections.list/impl[T] List[T].sorted_by_key#1[i32, i32, main#closure3]'1" (param $env i32) (param $t0 i32) (param $t1 i32) (param $ctx i32) (result i32)
+  (func $"impl[T] List[T].sorted_by_key#1[i32, i32, main#closure3]" (param $env i32) (param $t0 i32) (param $t1 i32) (param $ctx i32) (result i32)
     ;; (no span)
     local.get $t0
     i32.load $heap
@@ -3410,24 +3392,6 @@
       end
     end
     local.get $t1
-  )
-  (func $"std/collections.list/impl[T] List[T].sorted_by_key#1[i32, i32, main#closure3]'2" (param $env i32) (param $t0 i32) (param $t1 i32) (param $ctx i32) (result i32)
-    ;; (no span)
-    local.get $t0
-    i32.load $heap
-    local.set $env
-    local.get $t1
-    i32.load $heap
-    local.set $t0
-    i32.const 1
-    local.get $env
-    local.get $t0
-    i32.gt_s
-    i32.add
-    local.get $env
-    local.get $t0
-    i32.lt_s
-    i32.sub
   )
   (func $map_once'2 (param $values i32) (param $transform i32) (result i32)
     ;; 21 |     values.map(transform)

@@ -31,8 +31,8 @@ checking.
   parameter has no `dyn` slot, so nothing is erased (#1421).
 - Polymorphic recursion is a build error at the instantiation depth limit
   (`instantiation-too-deep`); there is no boxed fallback.
-- Merging byte-identical functions after monomorphization: not built yet;
-  see #175.
+- Link merges byte-identical functions after monomorphization
+  (crates/hd_mono/DESIGN.md §13.7).
 - The host ABI is hd's own core-Wasm imports, not the Component Model.
 - A browser `block_on` that waits on the host uses JSPI, else a
   synchronous same-origin XHR for HTTP, else a `host-contract` panic.

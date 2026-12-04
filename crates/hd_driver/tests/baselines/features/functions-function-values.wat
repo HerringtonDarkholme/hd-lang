@@ -17,22 +17,8 @@
     local.get $s.0
     local.get $s.1
   )
-  (func $"ident[string]" (param $x.0 i32) (param $x.1 i32) (result i32 i32)
-    ;; 23 |     x
-    local.get $x.0
-    local.get $x.1
-  )
   (func $named_value (param $s.0 i32) (param $s.1 i32) (result i32)
     ;; 20 |     apply(width, s)
-    local.get $s.1
-  )
-  (func $variant_value (param $s.0 i32) (param $s.1 i32) (result i32 i32)
-    ;; 32 |     map_one(s, Event.Named)
-    local.get $s.0
-    local.get $s.1
-  )
-  (func $width (param $s.0 i32) (param $s.1 i32) (result i32)
-    ;; 14 |     s.len()
     local.get $s.1
   )
   (func $spelled (result i32)

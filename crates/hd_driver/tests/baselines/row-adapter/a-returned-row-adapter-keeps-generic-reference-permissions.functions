@@ -23,7 +23,6 @@ std/rt.cycle/item#0
 std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/rt.alloc/unlink#0
-app/main/discard#adapter
 std/rt.alloc/retain#0
 app/main/widen#0 [&mut i32]
 std/rt.cycle/sweep#0
@@ -39,7 +38,6 @@ app/main/adapt_keys#0 [&i32]
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.alloc/init.init#0
-app/main/widen#0 [&i32]
 std/rt.cycle/collection_due#0
 app/main/discard#0 [&i32]
 std/rt.cycle/drop_root#0
@@ -124,7 +122,6 @@ std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
 std/rt.checked/release_known#0
 std/rt.alloc/unlink#0
-app/main/discard#adapter
 app/main/widen#0 [&mut i32]
 std/rt.cycle/sweep#0
 std/rt.checked/unique_checks#0
@@ -144,7 +141,6 @@ std/rt.checked/retain_known#0
 std/rt.checked/counted#0
 std/rt.checked/release#0
 std/rt.alloc/init.init#0
-app/main/widen#0 [&i32]
 std/rt.cycle/collection_due#0
 std/rt.checked/freeable#0
 app/main/discard#0 [&i32]
@@ -223,7 +219,6 @@ app/main/main#0
 std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/rt.alloc/unlink#0
-app/main/discard#adapter
 std/rt.alloc/retain#0
 app/main/widen#0 [&mut i32]
 std/rt.cycle/sweep#0
@@ -238,7 +233,6 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.alloc/init.init#0
 app/main/adapt_keys#0 [&i32]
-app/main/widen#0 [&i32]
 std/rt.cycle/collection_due#0
 app/main/discard#0 [&i32]
 std/rt.cycle/mark#0
@@ -319,7 +313,6 @@ std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
 std/rt.checked/release_known#0
 std/rt.alloc/unlink#0
-app/main/discard#adapter
 app/main/widen#0 [&mut i32]
 std/rt.cycle/sweep#0
 std/rt.checked/unique_checks#0
@@ -338,7 +331,6 @@ std/rt.checked/counted#0
 std/rt.checked/release#0
 std/rt.alloc/init.init#0
 app/main/adapt_keys#0 [&i32]
-app/main/widen#0 [&i32]
 std/rt.cycle/collection_due#0
 std/rt.checked/freeable#0
 app/main/discard#0 [&i32]

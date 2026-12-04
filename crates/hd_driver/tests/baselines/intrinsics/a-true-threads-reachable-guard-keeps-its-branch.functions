@@ -41,7 +41,6 @@ std/rt.entry/host_provider#0 [Console]
 std/thread/impl['s] Scope['s].spawn#0 [u32]
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
-std/rt.thread/init.init#0
 std/rt.alloc/joined#0
 std/rt.alloc/foreign_block#0
 std/rt.alloc/start#0
@@ -135,7 +134,6 @@ std/rt.entry/host_provider#0 [Console]
 std/thread/impl['s] Scope['s].spawn#0 [u32]
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
-std/rt.thread/init.init#0
 std/rt.alloc/joined#0
 std/thread/scope#0 [u32, std.rt_tests.stage_case.main#closure1]
 std/rt.alloc/foreign_block#0

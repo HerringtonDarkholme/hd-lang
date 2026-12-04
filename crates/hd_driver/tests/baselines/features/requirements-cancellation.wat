@@ -1530,34 +1530,6 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $stop.drop (param $t0 i32) (local $t1 i32)
-    ;; 14 |     let mut job = fetch(key)
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-      local.get $t0
-      i32.load $heap offset=24
-      local.tee $t1
-      if
-        local.get $t1
-        call $rt:release_ref'1
-      end
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    if
-      local.get $t0
-      i32.load $heap offset=16
-      local.tee $t0
-      if
-        local.get $t0
-        call $rt:release_ref'1
-      end
-    end
-  )
   (func $stop'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 14 |     let mut job = fetch(key)
     call $rt:frame'4

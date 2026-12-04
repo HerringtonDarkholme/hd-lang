@@ -73,7 +73,7 @@
       i32.add
       local.set $t3
       local.get $t0
-      call $name_of
+      call $name_mut
       local.set $d
       i32.const 0
       local.set $t0
@@ -330,11 +330,5 @@
     end
     local.get $t0
     local.get $t2
-  )
-  (func $name_of (param $p i32) (result i32)
-    ;; 10 |     &p.name
-    block
-    end
-    local.get $p
   )
 )

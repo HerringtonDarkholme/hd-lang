@@ -7,7 +7,7 @@
   (import "fixture" "rt:map_hash" (func $rt:map_hash (param i32 i32 i64) (result i32)))
   (import "fixture" "rt:map_find" (func $rt:map_find (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:map_put" (func $rt:map_put (param i32 i32 i32 i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:new/class-1'1" (func $rt:new/class-1'1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
@@ -18,7 +18,6 @@
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "rt:map_lookup" (func $rt:map_lookup (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:new/class-1'2" (func $rt:new/class-1'2 (param i32 i32) (result i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
@@ -164,7 +163,7 @@
               local.set $t6
               i32.const 4
               i32.const 1
-              call $rt:new/class-1'1
+              call $rt:new/class-1
               local.set $t5
               local.get $t5
               local.get $t8
@@ -1035,7 +1034,7 @@
     ;; 11 |     pause!()
           i32.const 8
           i32.const 2
-          call $rt:new/class-1'2
+          call $rt:new/class-1
           local.set $key.1
           local.get $key.1
           local.get $t1
@@ -1962,23 +1961,6 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $pause.drop (param $t0 i32)
-    ;; 36 |     step := fn!() -> void: pass
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    if
-      local.get $t0
-      i32.load $heap offset=16
-      call $rt:release_ref'2
-    end
-  )
   (func $pause'2 (result i32) (local $t0 i32)
     ;; 36 |     step := fn!() -> void: pass
     call $rt:frame'4
@@ -2272,7 +2254,7 @@
     ;; 18 |     pause!()
           i32.const 8
           i32.const 2
-          call $rt:new/class-1'2
+          call $rt:new/class-1
           local.set $key.1
           local.get $key.1
           local.get $t1
@@ -2549,42 +2531,6 @@
     local.get $t1
     local.get $t0
     call $rt:cancel_leave
-  )
-  (func $lookup_viewed.drop (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
-    ;; 18 |     pause!()
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-      local.get $t0
-      i32.load $heap offset=24
-      local.set $t1
-      local.get $t0
-      i32.load $heap offset=28
-      local.set $t2
-      local.get $t0
-      i32.load $heap offset=32
-      local.set $t3
-      local.get $t1
-      call $rt:release_ref'1
-      i32.const 0
-      local.set $t1
-      local.get $t2
-      call $rt:release_ref'2
-      i32.const 0
-      local.set $t2
-      i32.const 0
-      local.set $t3
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    if
-      local.get $t0
-      i32.load $heap offset=16
-      call $rt:release_ref'2
-    end
   )
   (func $lookup_viewed'3 (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32)
     ;; 18 |     pause!()

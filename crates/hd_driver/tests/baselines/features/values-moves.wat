@@ -127,11 +127,6 @@
     i32.add
     global.set $stack
   )
-  (func $export (param $photo.width i32) (param $photo.tags i32) (result i32 i32)
-    ;; 25 |     hold(photo)
-    local.get $photo.width
-    local.get $photo.tags
-  )
   (func $grow (param $c i32) (param $s.0 i32) (param $s.1 i32) (local $t0 i32) (local $t1 i32)
     ;; 36 |     c.tags.push(s)
     local.get $c

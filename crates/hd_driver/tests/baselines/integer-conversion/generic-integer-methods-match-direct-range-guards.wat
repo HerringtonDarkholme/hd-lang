@@ -78,35 +78,6 @@
     local.get $t0
     local.get $t1
   )
-  (func $"impl[S < Integer, T < Integer] TryFrom[S] for T.try_from[i8, i64]" (param $t0 i32) (result i32 i64)
-    ;; (no span)
-    i32.const 0
-    local.get $t0
-    i64.extend_i32_s
-  )
-  (func $"impl[S < Integer, T < Integer] TryFrom[S] for T.try_from[i64, i8]" (param $t0 i64) (result i32 i32)
-    block
-    ;; (no span)
-      local.get $t0
-      i64.const -128
-      i64.lt_s
-      i32.eqz
-      if
-        local.get $t0
-        i64.const 127
-        i64.gt_s
-        i32.eqz
-        br_if 1
-      end
-      i32.const 1
-      i32.const 0
-      return
-    end
-    i32.const 0
-    local.get $t0
-    i32.wrap_i64
-    i32.extend8_s
-  )
   (func $narrowing_value (result i32)
     ;; 33 |     i8::try_from
     i32.const 88 ;; &vtable[std/convert/TryFrom.try_from#adapter]
@@ -129,28 +100,6 @@
     end
     local.get $t0
     local.get $t1
-  )
-  (func $widen (param $value i32) (result i32 i64)
-    ;; 8 |     i64::try_from(value)
-    i32.const 0
-    local.get $value
-    i64.extend_i32_s
-  )
-  (func $sign_change_hand (param $value i64) (result i32 i64)
-    ;; 25 |     if value < 0:
-    local.get $value
-    i64.const 0
-    i64.lt_s
-    if
-    ;; 26 |         return .Err(TryFromIntError {})
-      i32.const 1
-      i64.const 0
-      return
-    ;; 25 |     if value < 0:
-    end
-    ;; 27 |     .Ok(u64(value))
-    i32.const 0
-    local.get $value
   )
   (func $widening_value (result i32)
     ;; 30 |     i64::try_from

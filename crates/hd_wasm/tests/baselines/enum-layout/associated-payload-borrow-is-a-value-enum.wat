@@ -40,43 +40,4 @@
       end
     end
   )
-  (func $rewrite (param $holder i32) (param $replacement i32) (local $t0 i32)
-    ;; 30 |     match holder:
-    block
-      block
-        block
-          block
-    ;; 31 |         .Full(value) => *value = replacement
-            local.get $holder
-            i32.load $heap
-            local.set $t0
-            local.get $t0
-            if
-              local.get $holder
-              i32.const 4
-              i32.add
-              local.set $holder
-              br 1
-            else
-              br 2
-            end
-    ;; 30 |     match holder:
-            unreachable
-          end
-    ;; 31 |         .Full(value) => *value = replacement
-          local.get $holder
-          i32.load $heap
-          local.set $t0
-          local.get $holder
-          local.get $replacement
-          i32.store $heap
-    ;; 30 |     match holder:
-          i32.const 0
-          local.set $holder
-          br 1
-        end
-        br 0
-      end
-    end
-  )
 )

@@ -1766,56 +1766,6 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $known.drop (param $t0 i32) (local $t1 i32)
-    ;; 19 |     reader.measure!(values)
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-      local.get $t0
-      i32.load $heap offset=28
-      local.tee $t1
-      if
-        local.get $t1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        global.get $tracing
-        i32.or
-        if
-          local.get $t1
-          call $rt:release_ref'2
-        end
-      end
-      local.get $t0
-      i32.load $heap offset=40
-      local.tee $t1
-      if
-        local.get $t1
-        call $rt:release_ref'1
-      end
-    end
-    local.get $t0
-    i32.load $heap offset=32
-    local.tee $t1
-    if
-      local.get $t1
-      call $rt:release_ref'1
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    if
-      local.get $t0
-      i32.load $heap offset=16
-      local.tee $t0
-      if
-        local.get $t0
-        call $rt:release_ref'1
-      end
-    end
-  )
   (func $known.lent (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32)
     ;; 19 |     reader.measure!(values)
     call $rt:frame'3

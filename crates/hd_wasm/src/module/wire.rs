@@ -38,6 +38,14 @@ pub(crate) struct Out {
     unstorable: bool,
 }
 
+impl Out {
+    /// The bytes put so far: link hashes a function's as its fold key
+    /// (`super::fold`).
+    pub(crate) fn bytes(&self) -> &[u8] {
+        &self.w.bytes
+    }
+}
+
 /// The reader of a unit: its bytes and its types, decoded by the caller.
 pub(crate) struct In<'a> {
     r: Reader<'a>,

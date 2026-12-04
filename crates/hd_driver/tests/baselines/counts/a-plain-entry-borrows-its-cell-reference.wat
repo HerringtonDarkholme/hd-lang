@@ -1013,23 +1013,6 @@
     i32.const 0
     return
   )
-  (func $helper.drop (param $t0 i32)
-    ;; 14 |     pause!()
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    if
-      local.get $t0
-      i32.load $heap offset=16
-      call $rt:release_ref'1
-    end
-  )
   (func $helper'1 (result i32) (local $t0 i32)
     ;; 14 |     pause!()
     call $rt:frame'2

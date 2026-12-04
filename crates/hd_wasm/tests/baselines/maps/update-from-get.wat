@@ -7,12 +7,11 @@
   (import "fixture" "rt:map_find" (func $rt:map_find (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:map_put" (func $rt:map_put (param i32 i32 i32 i32 i32 i64) (result i32)))
-  (import "fixture" "rt:map_lookup'2" (func $rt:map_lookup'2 (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:map_unique'2" (func $rt:map_unique'2 (param i32) (result i32)))
-  (import "fixture" "rt:map_lookup'3" (func $rt:map_lookup'3 (param i32 i32 i32 i32) (result i32 i32)))
+  (import "fixture" "rt:map_lookup'2" (func $rt:map_lookup'2 (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $changed_rhs (param $counts i32) (param $word.0 i32) (param $word.1 i32) (param $other.0 i32) (param $other.1 i32) (local $t0 i32) (local $t1 i32) (local $t2 i64)
     ;; 29 |     counts[word] += change(counts, other)
@@ -130,7 +129,7 @@
     i32.const 0
     local.get $key.0
     local.get $key.1
-    call $rt:map_lookup'2
+    call $rt:map_lookup'1
     local.tee $key.0
     i32.const 0
     i32.lt_s
@@ -346,7 +345,7 @@
     i32.const 0
     local.get $word.0
     local.get $word.1
-    call $rt:map_lookup'3
+    call $rt:map_lookup'2
     local.set $t1
     local.tee $t2
     i32.const 0
@@ -469,7 +468,7 @@
     i32.const 0
     local.get $word.0
     local.get $word.1
-    call $rt:map_lookup'3
+    call $rt:map_lookup'2
     local.set $t1
     local.tee $t2
     i32.const 0

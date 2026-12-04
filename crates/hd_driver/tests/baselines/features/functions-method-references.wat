@@ -81,8 +81,4 @@
     local.get $n.1
     call $"impl User.rename"
   )
-  (func $unbound (param $u.name.0 i32) (param $u.name.1 i32) (result i32)
-    ;; 20 |     f(u)
-    local.get $u.name.1
-  )
 )

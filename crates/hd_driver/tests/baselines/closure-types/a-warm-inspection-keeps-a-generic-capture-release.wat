@@ -501,7 +501,7 @@
     ;; 24 |         invoke(fn() -> i32: token.number())
     i32.store $heap offset=4
     local.get $t0
-    call $"invoke[read#closure1]'2"
+    call $"invoke[read#closure1]'1"
     local.get $t0
     ;; 23 |         token := self.value
     if
@@ -538,7 +538,7 @@
     ;; 24 |         invoke(fn() -> i32: token.number())
     i32.store $heap offset=8
     local.get $t0
-    call $"invoke[read#closure1]'3"
+    call $"invoke[read#closure1]'2"
     local.get $t0
     ;; 23 |         token := self.value
     if
@@ -575,7 +575,7 @@
     ;; 32 |     invoke(fn() -> i32: token.number())
     i32.store $heap offset=8
     local.get $t0
-    call $"invoke[read#closure1]'4"
+    call $"invoke[read#closure1]'2"
     local.get $t0
     ;; 31 |     token := seed
     if
@@ -617,7 +617,7 @@
     i32.store $heap offset=4
     local.get $t0
     i32.const 0
-    call $fixed#1
+    call $"read#1[i32]"
     local.get $callback.0
     i32.const 16
     i32.add
@@ -628,7 +628,7 @@
     local.get $env
     i32.load $heap offset=4
   )
-  (func $"invoke[read#closure1]'3" (param $callback i32) (result i32)
+  (func $"invoke[read#closure1]'2" (param $callback i32) (result i32)
     ;; 28 |     callback()
     local.get $callback
     i32.const 0
@@ -639,18 +639,8 @@
     local.get $self
     i32.load $heap
   )
-  (func $"impl[T < Number & 'static] Wrap[T].read#1[i32]" (param $env i32) (param $ctx i32) (result i32)
-    ;; 24 |         invoke(fn() -> i32: token.number())
-    local.get $env
-    i32.load $heap offset=4
-  )
   (func $"impl[T < Number & 'static] Wrap[T].read#1[string]" (param $env i32) (param $ctx i32) (result i32)
     ;; 24 |         invoke(fn() -> i32: token.number())
-    local.get $env
-    i32.load $heap offset=8
-  )
-  (func $"read#1[string]" (param $env i32) (param $ctx i32) (result i32)
-    ;; 32 |     invoke(fn() -> i32: token.number())
     local.get $env
     i32.load $heap offset=8
   )
@@ -664,11 +654,6 @@
     i32.const 5
     local.get $seed
     call $"invoke[fixed#closure1]"
-  )
-  (func $fixed#1 (param $env i32) (param $ctx i32) (result i32)
-    ;; 36 |     invoke(fn() -> i32: token.number())
-    local.get $env
-    i32.load $heap offset=4
   )
   (func $"impl Number for string.number" (param $self i32) (result i32)
     ;; 16 |         i32(self.len())
@@ -706,17 +691,5 @@
     else
       call $skipped_test
     end
-  )
-  (func $"invoke[read#closure1]'2" (param $callback i32) (result i32)
-    ;; 28 |     callback()
-    local.get $callback
-    i32.const 0
-    call $"impl[T < Number & 'static] Wrap[T].read#1[i32]"
-  )
-  (func $"invoke[read#closure1]'4" (param $callback i32) (result i32)
-    ;; 28 |     callback()
-    local.get $callback
-    i32.const 0
-    call $"read#1[string]"
   )
 )

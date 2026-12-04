@@ -111,7 +111,6 @@ app/main/Pair.structure member facts 0 0#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].grow#0 [u8]
 std/rt.bytes/impl TextSink for TextRoom.append_unsigned#0
 std/rt.cycle/hold_room#0
-app/main/Pair.structure handle 0 0#2
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/encoding.json/impl Serializer for JsonWriter.end_variant#0
 std/encoding.json/object_of#0
@@ -208,7 +207,6 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:retain_coll
 rt:release_spilled
 rt:drop
 rt:list_buf#0

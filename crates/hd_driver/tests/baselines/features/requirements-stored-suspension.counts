@@ -30,9 +30,6 @@ fn fetch!(key: string) -> string:
 >   release string (last use)
 > app/main/fetch
 >   release string (cancelled)
-> app/main/fetch
->   release string (cancelled)
->   release counted reference (last use)
     key + "?"
 
 fn tagged!() -> usize $ Tag:
@@ -55,9 +52,6 @@ fn later!(key: string) -> usize:
 > app/main/later
 >   release counted reference (last use)
 >   release string (last use)
-> app/main/later
->   release string (cancelled)
->   release counted reference (last use)
     pending!().len()
 >   retain counted reference (stored)
 >   release counted reference (last use)

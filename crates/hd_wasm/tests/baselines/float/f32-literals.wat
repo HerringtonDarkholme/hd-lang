@@ -4,10 +4,6 @@
     ;; 5 |     1.5
     f32.const 0x1.8p+0
   )
-  (func $suffixed (result f32)
-    ;; 8 |     1.5f32
-    f32.const 0x1.8p+0
-  )
   (func $negative_zero (result f32)
     ;; 20 |     -0.0f32
     f32.const -0x0p+0

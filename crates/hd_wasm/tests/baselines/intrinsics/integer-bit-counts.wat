@@ -40,13 +40,6 @@
     local.set $t0
     local.get $t0
   )
-  (func $u32_count_ones (param $value i32) (result i32)
-    ;; 23 |     value.count_ones()
-    local.get $value
-    i32.popcnt
-    local.set $value
-    local.get $value
-  )
   (func $i8_leading_zeros (param $value i32) (result i32)
     ;; 8 |     value.leading_zeros()
     local.get $value

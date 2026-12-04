@@ -21,7 +21,6 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.alloc/init.init#0
 std/format/format_int#0 [i32]
-app/main/retry#0
 std/console/println#0 [i32]
 std/rt.alloc/take#0
 rt:memory_copy/0/0

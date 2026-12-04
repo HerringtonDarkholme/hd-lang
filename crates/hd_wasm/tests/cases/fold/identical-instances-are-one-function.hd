@@ -1,0 +1,25 @@
+# @dump: wat
+# @build: v8 release
+# Instances whose bodies are the same bytes are one function (#2619):
+# `pick[i32]` folds into `pick[u32]`, and both calls name it. So do the
+# two `twice` instances, once their `pick` callees have folded, and the
+# two recursive `count` instances, whose calls to themselves match.
+use std.meta.inline
+
+@inline(.Never)
+fn pick[T](a: T, b: T, c: bool) -> T:
+    if c: a else: b
+
+@inline(.Never)
+fn twice[T](a: T, b: T) -> T:
+    pick(pick(a, b, true), b, false)
+
+@inline(.Never)
+fn count[T](n: u32, x: T) -> u32:
+    if n == 0: 0 else: count(n - 1, x) + 1
+
+pub fn main() -> void $ Console:
+    println(twice::[u32](1, 2))
+    println(twice::[i32](1, 2))
+    println(count::[u32](3, 1))
+    println(count::[i32](3, 1))

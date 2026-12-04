@@ -2,12 +2,9 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "Command.args" (func $Command.args (result i32)))
-  (import "fixture" "Command.env" (func $Command.env (result i32)))
   (import "fixture" "Command.current_dir" (func $Command.current_dir (result i32 i32)))
   (import "fixture" "Command.stdin" (func $Command.stdin (result i32 i32)))
-  (import "fixture" "Command.stdout" (func $Command.stdout (result i32 i32 i32 i64 i32)))
   (import "fixture" "Command.stderr" (func $Command.stderr (result i32 i32 i32 i64 i32)))
-  (import "fixture" "Command.input" (func $Command.input (result i32 i32 i32 i64 i32)))
   (import "fixture" "Command.stdin_bytes" (func $Command.stdin_bytes (result i32)))
   (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
@@ -111,7 +108,7 @@
             i32.const 0
             i32.store $heap offset=4
             call $Command.args
-            call $Command.env
+            call $Command.args
             local.set $provider0.vtable
             call $Command.current_dir
             local.set $t4
@@ -119,7 +116,7 @@
             call $Command.stdin
             local.set $t6
             local.set $t7
-            call $Command.stdout
+            call $Command.stderr
             local.set $t8
             local.set $t9
             local.set $t10
@@ -131,7 +128,7 @@
             local.set $t15
             local.set $t16
             local.set $t17
-            call $Command.input
+            call $Command.stderr
             local.set $t18
             local.set $t19
             local.set $t20

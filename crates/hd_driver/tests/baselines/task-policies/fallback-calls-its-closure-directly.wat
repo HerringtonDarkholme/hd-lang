@@ -1728,16 +1728,6 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $main#1.drop (param $t0 i32)
-    ;; 9 |     other := fn!() -> Result[i32, string]: .Ok(base + 2)
-    local.get $t0
-    i32.load $heap offset=28
-    local.tee $t0
-    if
-      local.get $t0
-      call $rt:release_ref'1
-    end
-  )
   (func $main#1'1 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 9 |     other := fn!() -> Result[i32, string]: .Ok(base + 2)
     call $rt:frame'4

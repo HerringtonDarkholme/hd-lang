@@ -42,7 +42,6 @@ std/text/impl string.len#0
 app/main/producer#0
 app/main/producer#0.poll
 app/main/producer#0.cancel
-app/main/producer#0.drop
 app/main/producer#0
 std/rt.alloc/unlink#0
 app/main/consumer#0
@@ -126,9 +125,7 @@ rt:panic_with
 rt:to_buf
 rt:new
 rt:new/class-1
-rt:new/class-3#0
-rt:new/class-3#1
-rt:new/class-3#2
+rt:new/class-3
 rt:new/class-4
 rt:new/class-5
 rt:alloc_class/1
@@ -143,7 +140,6 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:retain_coll
 rt:drop#0
 rt:drop#1
 rt:drop#2
@@ -257,7 +253,6 @@ std/text/impl string.len#0
 app/main/producer#0
 app/main/producer#0.poll
 app/main/producer#0.cancel
-app/main/producer#0.drop
 app/main/producer#0
 std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
@@ -357,7 +352,6 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:retain_coll
 rt:drop#0
 rt:drop#1
 rt:drop#2
@@ -463,7 +457,6 @@ std/rt.alloc/move_table#0
 app/main/producer#0
 app/main/producer#0.poll
 app/main/producer#0.cancel
-app/main/producer#0.drop
 app/main/producer#0
 std/rt.alloc/unlink#0
 app/main/consumer#0
@@ -545,9 +538,7 @@ rt:panic_with
 rt:to_buf
 rt:new
 rt:new/class-1
-rt:new/class-3#0
-rt:new/class-3#1
-rt:new/class-3#2
+rt:new/class-3
 rt:new/class-4
 rt:new/class-5
 rt:alloc_class/1
@@ -673,7 +664,6 @@ std/rt.alloc/move_table#0
 app/main/producer#0
 app/main/producer#0.poll
 app/main/producer#0.cancel
-app/main/producer#0.drop
 app/main/producer#0
 std/rt.checked/audit#0
 std/rt.checked/skipped_test#0

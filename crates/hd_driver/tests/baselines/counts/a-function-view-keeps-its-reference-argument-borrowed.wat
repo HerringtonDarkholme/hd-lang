@@ -15,10 +15,6 @@
     ;; 23 |     keep
     i32.const 212 ;; &vtable[keep#adapter]
   )
-  (func $keep (param $value i32) (result i32)
-    ;; 16 |     value
-    local.get $value
-  )
   (func $"invoke[*i32]" (param $call i32) (param $value i32) (result i32)
     ;; 30 |     call(value)
     local.get $call

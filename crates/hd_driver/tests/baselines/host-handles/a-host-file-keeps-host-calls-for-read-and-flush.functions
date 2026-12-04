@@ -47,9 +47,7 @@ std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.entry/host_provider#0 [std.fs.FsWrite]
-std/rt.entry/host_provider#0 [std.fs.File]
 std/result/impl[T, E < Display] Result[T, E].expect#0 [*mut std.fs.File, std.fs.FsError]
-std/rt.entry/host_provider#0 [Console]
 std/rt.memory/impl[T < ?Copy] Buffer[T].capacity#0 [u8]
 std/rt.alloc/retain_known#0
 std/rt.memory/room#0
@@ -112,8 +110,7 @@ rt:panic_with
 rt:to_buf
 rt:new
 rt:new/class-1
-rt:new/class-7#0
-rt:new/class-7#1
+rt:new/class-7
 rt:alloc_class/1
 rt:alloc_class/7
 rt:free_class
@@ -123,7 +120,6 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:retain_coll
 rt:drop
 rt:list_buf
 rt:dyn_trap#0
@@ -226,7 +222,6 @@ std/rt.alloc/claim#0
 std/rt.entry/host_provider#0 [std.fs.FsWrite]
 std/rt.entry/host_provider#0 [std.fs.File]
 std/result/impl[T, E < Display] Result[T, E].expect#0 [*mut std.fs.File, std.fs.FsError]
-std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/retain_known#0
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
@@ -285,8 +280,7 @@ rt:panic_with
 rt:to_buf
 rt:new
 rt:new/class-1
-rt:new/class-7#0
-rt:new/class-7#1
+rt:new/class-7
 rt:alloc_class/1
 rt:alloc_class/7
 rt:free_class
@@ -296,7 +290,6 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:retain_coll
 rt:release_spilled
 rt:drop
 rt:list_buf

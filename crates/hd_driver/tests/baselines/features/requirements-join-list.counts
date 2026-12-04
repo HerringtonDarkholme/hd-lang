@@ -29,9 +29,6 @@ fn all!(keys: List[string]) -> usize:
 >   retain string (stored)
 >   release List[string] (last use)
 >   release List[string] (last use)
-> app/main/all
->   release List[string] (cancelled)
->   release counted reference (last use)
     results := join!(tasks...)
 >   release counted reference (last use)
 >   release counted reference (last use)

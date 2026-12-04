@@ -51,11 +51,9 @@ std/text/impl StringBuilder.push#0
 std/core/impl Eq for string.eq#0
 std/rt.alloc/unlink#0
 std/url/impl Url.parse#4
-std/url/impl Url.parse#7
 std/url_internal/url_component_byte#0
 std/text/impl string.split_once#0
 std/rt.scan/utf8_vector_start#2
-std/url/impl Url.parse#1
 std/url_internal/url_unreserved#0
 std/format/impl Display for string.write#0
 std/rt.checked/unique_checks#0
@@ -81,7 +79,6 @@ std/url_internal/url_prepare_path#0
 std/url_internal/message_form_parse#0
 std/url/impl UrlWire for Url.escaped_path#0
 std/url/Url.query_error#0
-std/url/impl Url.parse#5
 std/url_internal/client_url_parts#0
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
 std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].map_err#0 [u16, std.num.ParseNumberError, std.url.UrlError]
@@ -185,7 +182,6 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:retain_coll
 rt:retain_fields
 rt:drop#0
 rt:drop#1
@@ -245,7 +241,6 @@ std/rt.checked/retain#0
 std/rt.checked/allocate#0
 std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].map_err#0 [string, usize, std.url.UrlError]
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
-std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].map_err#0 [string, usize, std.url.UrlError]
 std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].map_err#0 [u16, std.num.ParseNumberError, std.url.UrlError]
 std/url_internal/url_ipv6#0
 std/url_internal/url_invalid_message#0
@@ -260,7 +255,6 @@ std/rt.alloc/move_table#0
 std/url/header_ascii_lower#0
 std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].map_err#0 [List[(string, string)], std.url_internal.FormError, std.url.UrlError]
 std/url/impl Url.path_segments#0
-std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].map_err#0 [string, usize, std.url.UrlError]
 std/url/impl Url.parse#6
 std/text/split_searcher#0
 std/rt.checked/audit#0
@@ -270,11 +264,8 @@ std/text/impl StringBuilder.push#0
 std/core/impl Eq for string.eq#0
 std/rt.alloc/unlink#0
 std/url/impl Url.parse#4
-std/url/impl Url.parse#7
 std/url_internal/url_component_byte#0
 std/text/impl string.split_once#0
-std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].map_err#0 [string, usize, std.url.UrlError]
-std/url/impl Url.parse#1
 std/url_internal/url_unreserved#0
 std/format/impl Display for string.write#0
 std/rt.checked/unique_checks#0
@@ -296,7 +287,6 @@ std/text/impl string.slice#0
 std/url_internal/url_prepare_path#0
 std/url/impl UrlWire for Url.escaped_path#0
 std/url/Url.query_error#0
-std/url/impl Url.parse#5
 std/url_internal/client_url_parts#0
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
 std/iter/impl[T] FromIterator[T] for List[T].from_iter#0 [string, std.text.Split]

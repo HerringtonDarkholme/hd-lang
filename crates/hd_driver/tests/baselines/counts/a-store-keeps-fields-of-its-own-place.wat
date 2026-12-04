@@ -585,13 +585,4 @@
     local.get $previous.r
     i32.store $heap offset=24
   )
-  (func $field (param $o i32)
-    ;; 27 |     o.item = Item { ...o.item, r: o.item.r + 1 }
-    local.get $o
-    local.get $o
-    i32.load $heap offset=8
-    i32.const 1
-    i32.add
-    i32.store $heap offset=8
-  )
 )

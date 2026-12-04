@@ -1624,20 +1624,6 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $pause.drop (param $t0 i32)
-    ;; 25 |     step := fn!() -> void: pass
-    local.get $t0
-    i32.load $heap offset=16
-    if
-      local.get $t0
-      i32.load $heap offset=16
-      local.tee $t0
-      if
-        local.get $t0
-        call $rt:release_ref'1
-      end
-    end
-  )
   (func $pause'2 (result i32)
     ;; 25 |     step := fn!() -> void: pass
     call $rt:frame'4
@@ -4685,31 +4671,6 @@
     local.get $t1
     local.get $t0
     call $rt:cancel_leave
-  )
-  (func $sequential.drop (param $t0 i32) (local $t1 i32)
-    ;; 20 |     pair := join!(ready(a), ready(b))
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-      local.get $t0
-      i32.load $heap offset=24
-      local.get $t0
-      i32.load $heap offset=32
-      local.set $t0
-      local.tee $t1
-      if
-        local.get $t1
-        call $rt:release_ref'1
-      end
-      local.get $t0
-      if
-        local.get $t0
-        call $rt:release_ref'1
-      end
-    end
   )
   (func $sequential'2 (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32)
     ;; 20 |     pair := join!(ready(a), ready(b))

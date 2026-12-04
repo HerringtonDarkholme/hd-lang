@@ -27,6 +27,8 @@ use crate::rt::Helper;
 
 pub(crate) mod wire;
 
+mod fold;
+
 /// The exchange buffer `hd.x`, the host contract's memory
 /// (`crates/hd_run_wasmtime/DESIGN.md` §17.3).
 pub const BUF: u32 = 1;
@@ -3570,9 +3572,29 @@ impl Module {
             .collect();
         helpers.sort_stable_by(|(a, _), (b, _)| self.symbols.cmp(*a, *b));
         defined.extend(helpers);
+        // Identical bodies fold into one (`fold::folds`), with or without
+        // origins, so both builds write the same bytes. A REPL session
+        // links against earlier inputs' numbering, and a count audit
+        // reports each instance's counts by itself.
+        #[cfg(feature = "checked-report")]
+        let audit = self.count_audit;
+        #[cfg(not(feature = "checked-report"))]
+        let audit = false;
+        let folded = if session || previous.is_some() || audit {
+            Vec::new()
+        } else {
+            fold::folds(&defined)
+        };
+        if !folded.is_empty() {
+            let gone: hd_base::HashSet<SymId> = folded.iter().map(|&(s, _)| s).collect();
+            defined.retain(|(s, _)| !gone.contains(s));
+        }
         for &(s, _) in &defined {
             index.insert(s, next);
             next += 1;
+        }
+        for &(s, rep) in &folded {
+            index.insert(s, index[&rep]);
         }
         // A shared heap's start function follows every other function.
         let heap_init = next;

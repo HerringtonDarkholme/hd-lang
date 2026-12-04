@@ -112,16 +112,6 @@
     i32.add
     global.set $stack
   )
-  (func $"same[string]" (param $a i32) (param $b i32) (result i32)
-    ;; 13 |     a is b
-    block
-      local.get $a
-      local.get $b
-      i32.eq
-      local.set $a
-    end
-    local.get $a
-  )
   (func $nested (result i32) (local $t0 i32)
     ;; 31 |     fn(value: string) -> string:
     block

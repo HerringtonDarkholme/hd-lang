@@ -6,7 +6,7 @@
   (import "fixture" "release_value[Result[List[u8], std.compress.CompressError]]" (func $"release_value[Result[List[u8], std.compress.CompressError]]" (param i32 i32 i32 i64 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
-  (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:memory_fill/0/0" (func $rt:memory_fill/0/0 (param i32 i32 i32)))
@@ -207,11 +207,11 @@
     local.get $t0
     i32.load $heap offset=60
     local.tee $t3
-    call $rt:retain_coll
+    call $rt:retain_known
     local.get $t0
     i32.load $heap offset=64
     local.tee $t4
-    call $rt:retain_coll
+    call $rt:retain_known
     local.get $t0
     i32.load $heap offset=40
     local.set $t5

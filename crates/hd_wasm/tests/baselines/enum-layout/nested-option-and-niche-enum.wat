@@ -11,13 +11,6 @@
     local.get $t0
     local.get $x
   )
-  (func $make_a (param $x i32) (result i32 i32) (local $t0 i32)
-    ;; 34 |     .Maybe(.Some(x))
-    i32.const 1
-    local.set $t0
-    local.get $t0
-    local.get $x
-  )
   (func $read_a_ref (param $a i32) (result i32) (local $y i32)
     ;; 28 |     match a:
     block

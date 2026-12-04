@@ -5,9 +5,8 @@
   (import "fixture" "rt:map_hash" (func $rt:map_hash (param i32 i64) (result i32)))
   (import "fixture" "rt:map_find" (func $rt:map_find (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:map_put" (func $rt:map_put (param i32 i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:new/class-1'1" (func $rt:new/class-1'1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:new/class-1'2" (func $rt:new/class-1'2 (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "impl Fast for Tree.regular#evaluating" (global $"impl Fast for Tree.regular#evaluating" (mut i32)))
@@ -50,7 +49,7 @@
     ;; 51 |         apply(bump, seen.get(Key { id: +1 }).unwrap_or(0)) + sized().size() > 0 && Tree::regular()
     i32.const 8
     i32.const 0
-    call $rt:new/class-1'1
+    call $rt:new/class-1
     local.tee $f
     ;; 42 |         bump := fn(n: i32) -> i32:
     i32.const 4
@@ -133,7 +132,7 @@
     end
     i32.const 4
     i32.const 0
-    call $rt:new/class-1'2
+    call $rt:new/class-1
     local.tee $t1
     i32.const 1
     i32.store $heap

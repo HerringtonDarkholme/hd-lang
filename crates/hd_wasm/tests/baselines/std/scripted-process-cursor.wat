@@ -9,9 +9,8 @@
   (import "fixture" "retain_value[std.process.Command]" (func $"retain_value[std.process.Command]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i64 i32 i32 i32 i32 i64 i32 i32 i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "release_value[std.process.Stdio?]" (func $"release_value[std.process.Stdio?]" (param i32 i32 i32 i64 i32)))
-  (import "fixture" "rt:map_lookup'1" (func $rt:map_lookup'1 (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
-  (import "fixture" "rt:map_lookup'2" (func $rt:map_lookup'2 (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "rt:map_lookup" (func $rt:map_lookup (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "rt:map_unique" (func $rt:map_unique (param i32) (result i32)))
   (import "fixture" "rt:map_hash" (func $rt:map_hash (param i32 i32 i64) (result i32)))
   (import "fixture" "rt:map_find" (func $rt:map_find (param i32 i32 i32 i32) (result i32)))
@@ -678,7 +677,7 @@
     i32.const 0
     local.get $t0
     local.get $t1
-    call $rt:map_lookup'1
+    call $rt:map_lookup
     local.tee $t3
     i32.const 0
     i32.ge_s
@@ -695,7 +694,7 @@
       i32.add
       i32.load $heap offset=40
       local.tee $t29
-      call $rt:retain_coll
+      call $rt:retain_known
     end
     block
       block
@@ -712,7 +711,7 @@
         i32.const 0
         local.get $t0
         local.get $t1
-        call $rt:map_lookup'2
+        call $rt:map_lookup
         local.tee $t31
         i32.const 0
         i32.ge_s
@@ -1083,149 +1082,6 @@
       local.get $t2
       i32.or
       i32.store $heap offset=12
-    end
-  )
-  (func $status_sample.drop (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i64) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i64) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t21 i32) (local $t22 i64) (local $t23 i32) (local $t24 i32) (local $t25 i32) (local $t26 i32) (local $t27 i32)
-    ;; 9 |     script.status!(command)
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-      local.get $t0
-      i32.load $heap offset=24
-      local.get $t0
-      i32.load $heap offset=28
-      local.set $t1
-      local.get $t0
-      i32.load $heap offset=32
-      local.set $t2
-      local.get $t0
-      i32.load $heap offset=36
-      local.set $t3
-      local.get $t0
-      i32.load $heap offset=40
-      local.set $t4
-      local.get $t0
-      i32.load $heap offset=44
-      local.set $t5
-      local.get $t0
-      i32.load $heap offset=48
-      local.set $t6
-      local.get $t0
-      i32.load $heap offset=52
-      local.set $t7
-      local.get $t0
-      i32.load $heap offset=56
-      local.set $t8
-      local.get $t0
-      i32.load $heap offset=60
-      local.set $t9
-      local.get $t0
-      i32.load $heap offset=64
-      local.set $t10
-      local.get $t0
-      i32.load $heap offset=68
-      local.set $t11
-      local.get $t0
-      i64.load $heap offset=72
-      local.set $t12
-      local.get $t0
-      i32.load $heap offset=80
-      local.set $t13
-      local.get $t0
-      i32.load $heap offset=84
-      local.set $t14
-      local.get $t0
-      i32.load $heap offset=88
-      local.set $t15
-      local.get $t0
-      i32.load $heap offset=92
-      local.set $t16
-      local.get $t0
-      i64.load $heap offset=96
-      local.set $t17
-      local.get $t0
-      i32.load $heap offset=104
-      local.set $t18
-      local.get $t0
-      i32.load $heap offset=108
-      local.set $t19
-      local.get $t0
-      i32.load $heap offset=112
-      local.set $t20
-      local.get $t0
-      i32.load $heap offset=116
-      local.set $t21
-      local.get $t0
-      i64.load $heap offset=120
-      local.set $t22
-      local.get $t0
-      i32.load $heap offset=128
-      local.set $t23
-      local.get $t0
-      i32.load $heap offset=132
-      local.set $t24
-      local.get $t0
-      i32.load $heap offset=136
-      local.set $t25
-      local.get $t0
-      i32.load $heap offset=140
-      local.set $t26
-      local.tee $t27
-      if
-        local.get $t27
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        global.get $tracing
-        i32.or
-        if
-          local.get $t27
-          call $rt:release_ref'1
-        end
-      end
-      local.get $t26
-      if
-        local.get $t1
-        local.get $t2
-        local.get $t3
-        local.get $t4
-        local.get $t5
-        local.get $t6
-        local.get $t7
-        local.get $t8
-        local.get $t9
-        local.get $t10
-        local.get $t11
-        local.get $t12
-        local.get $t13
-        local.get $t14
-        local.get $t15
-        local.get $t16
-        local.get $t17
-        local.get $t18
-        local.get $t19
-        local.get $t20
-        local.get $t21
-        local.get $t22
-        local.get $t23
-        local.get $t24
-        local.get $t25
-        call $"release_value[std.process.Command]"
-      end
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    if
-      local.get $t0
-      i32.load $heap offset=16
-      local.tee $t0
-      if
-        local.get $t0
-        call $rt:release_ref'2
-      end
     end
   )
   (func $status_sample'2 (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i64) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i32) (param $t18 i64) (param $t19 i32) (param $t20 i32) (param $t21 i32) (param $t22 i32) (param $t23 i64) (param $t24 i32) (param $t25 i32) (param $t26 i32) (result i32) (local $t0 i32)
@@ -1617,7 +1473,7 @@
     i32.const 0
     local.get $t2
     local.get $t1
-    call $rt:map_lookup'1
+    call $rt:map_lookup
     local.tee $t4
     i32.const 0
     i32.ge_s
@@ -1634,7 +1490,7 @@
       i32.add
       i32.load $heap offset=40
       local.tee $t30
-      call $rt:retain_coll
+      call $rt:retain_known
     end
     block
       block
@@ -1651,7 +1507,7 @@
         i32.const 0
         local.get $t2
         local.get $t1
-        call $rt:map_lookup'2
+        call $rt:map_lookup
         local.tee $t32
         i32.const 0
         i32.ge_s
@@ -1990,9 +1846,8 @@
   (import "fixture" "retain_value[std.process.Command]" (func $"retain_value[std.process.Command]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i64 i32 i32 i32 i32 i64 i32 i32 i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "release_value[std.process.Stdio?]" (func $"release_value[std.process.Stdio?]" (param i32 i32 i32 i64 i32)))
-  (import "fixture" "rt:map_lookup'1" (func $rt:map_lookup'1 (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "rt:map_lookup" (func $rt:map_lookup (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
-  (import "fixture" "rt:map_lookup'2" (func $rt:map_lookup'2 (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:map_unique" (func $rt:map_unique (param i32) (result i32)))
   (import "fixture" "rt:map_hash" (func $rt:map_hash (param i32 i32 i64) (result i32)))
   (import "fixture" "rt:map_find" (func $rt:map_find (param i32 i32 i32 i32) (result i32)))
@@ -2779,7 +2634,7 @@
     i32.const 0
     local.get $t0
     local.get $t1
-    call $rt:map_lookup'1
+    call $rt:map_lookup
     local.tee $t5
     i32.const 0
     i32.ge_s
@@ -2813,7 +2668,7 @@
         i32.const 0
         local.get $t0
         local.get $t1
-        call $rt:map_lookup'2
+        call $rt:map_lookup
         local.tee $t31
         i32.const 0
         i32.ge_s
@@ -3234,173 +3089,6 @@
       i32.store $heap offset=12
     end
   )
-  (func $status_sample.drop (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i64) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i64) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t21 i32) (local $t22 i64) (local $t23 i32) (local $t24 i32) (local $t25 i32) (local $t26 i32) (local $t27 i32) (local $t28 i32) (local $t29 i32)
-    ;; 9 |     script.status!(command)
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-      local.get $t0
-      i32.load $heap offset=24
-      local.get $t0
-      i32.load $heap offset=28
-      local.set $t1
-      local.get $t0
-      i32.load $heap offset=32
-      local.set $t2
-      local.get $t0
-      i32.load $heap offset=36
-      local.set $t3
-      local.get $t0
-      i32.load $heap offset=40
-      local.set $t4
-      local.get $t0
-      i32.load $heap offset=44
-      local.set $t5
-      local.get $t0
-      i32.load $heap offset=48
-      local.set $t6
-      local.get $t0
-      i32.load $heap offset=52
-      local.set $t7
-      local.get $t0
-      i32.load $heap offset=56
-      local.set $t8
-      local.get $t0
-      i32.load $heap offset=60
-      local.set $t9
-      local.get $t0
-      i32.load $heap offset=64
-      local.set $t10
-      local.get $t0
-      i32.load $heap offset=68
-      local.set $t11
-      local.get $t0
-      i64.load $heap offset=72
-      local.set $t12
-      local.get $t0
-      i32.load $heap offset=80
-      local.set $t13
-      local.get $t0
-      i32.load $heap offset=84
-      local.set $t14
-      local.get $t0
-      i32.load $heap offset=88
-      local.set $t15
-      local.get $t0
-      i32.load $heap offset=92
-      local.set $t16
-      local.get $t0
-      i64.load $heap offset=96
-      local.set $t17
-      local.get $t0
-      i32.load $heap offset=104
-      local.set $t18
-      local.get $t0
-      i32.load $heap offset=108
-      local.set $t19
-      local.get $t0
-      i32.load $heap offset=112
-      local.set $t20
-      local.get $t0
-      i32.load $heap offset=116
-      local.set $t21
-      local.get $t0
-      i64.load $heap offset=120
-      local.set $t22
-      local.get $t0
-      i32.load $heap offset=128
-      local.set $t23
-      local.get $t0
-      i32.load $heap offset=132
-      local.set $t24
-      local.get $t0
-      i32.load $heap offset=136
-      local.set $t25
-      local.get $t0
-      i32.load $heap offset=140
-      local.set $t26
-      local.set $t27
-      block
-        local.get $t27
-        i32.eqz
-        br_if 0
-        local.get $t27
-        i32.const 8
-        i32.sub
-        local.tee $t28
-        i32.load $heap
-        local.tee $t29
-        i32.const 1
-        i32.gt_u
-        global.get $tracing
-        i32.eqz
-        i32.and
-        local.get $t28
-        i32.load $heap offset=4
-        i32.const 0
-        i32.ge_s
-        i32.and
-        if
-          local.get $t28
-          local.get $t29
-          i32.const 1
-          i32.sub
-          i32.store $heap
-        else
-          local.get $t29
-          global.get $tracing
-          i32.or
-          if
-            local.get $t27
-            call $rt:release_ref'1
-          end
-        end
-      end
-      local.get $t26
-      if
-        local.get $t1
-        local.get $t2
-        local.get $t3
-        local.get $t4
-        local.get $t5
-        local.get $t6
-        local.get $t7
-        local.get $t8
-        local.get $t9
-        local.get $t10
-        local.get $t11
-        local.get $t12
-        local.get $t13
-        local.get $t14
-        local.get $t15
-        local.get $t16
-        local.get $t17
-        local.get $t18
-        local.get $t19
-        local.get $t20
-        local.get $t21
-        local.get $t22
-        local.get $t23
-        local.get $t24
-        local.get $t25
-        call $"release_value[std.process.Command]"
-      end
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    if
-      local.get $t0
-      i32.load $heap offset=16
-      local.tee $t0
-      if
-        local.get $t0
-        call $rt:release_ref'2
-      end
-    end
-  )
   (func $status_sample'2 (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i64) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i32) (param $t18 i64) (param $t19 i32) (param $t20 i32) (param $t21 i32) (param $t22 i32) (param $t23 i64) (param $t24 i32) (param $t25 i32) (param $t26 i32) (result i32) (local $t0 i32)
     ;; 9 |     script.status!(command)
     call $rt:frame'2
@@ -3790,7 +3478,7 @@
     i32.const 0
     local.get $t2
     local.get $t1
-    call $rt:map_lookup'1
+    call $rt:map_lookup
     local.tee $t4
     i32.const 0
     i32.ge_s
@@ -3824,7 +3512,7 @@
         i32.const 0
         local.get $t2
         local.get $t1
-        call $rt:map_lookup'2
+        call $rt:map_lookup
         local.tee $t32
         i32.const 0
         i32.ge_s

@@ -5,10 +5,9 @@
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "rt:map_table'1" (func $rt:map_table'1 (param i32 i64) (result i32)))
   (import "fixture" "rt:map_hash" (func $rt:map_hash (param i32 i32 i64) (result i32)))
-  (import "fixture" "rt:map_find'1" (func $rt:map_find'1 (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "rt:map_find" (func $rt:map_find (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:map_put'1" (func $rt:map_put'1 (param i32 i32 i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:map_table'2" (func $rt:map_table'2 (param i32 i64) (result i32)))
-  (import "fixture" "rt:map_find'2" (func $rt:map_find'2 (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:map_put'2" (func $rt:map_put'2 (param i32 i32 i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -44,7 +43,7 @@
     local.get $t2
     i32.const 65 ;; &"inner"
     i32.const 5
-    call $rt:map_find'1
+    call $rt:map_find
     local.set $t3
     local.get $t0
     local.get $t2
@@ -68,7 +67,7 @@
     local.get $t3
     i32.const 70 ;; &"outer"
     i32.const 5
-    call $rt:map_find'2
+    call $rt:map_find
     local.set $t4
     local.get $t2
     local.get $t3

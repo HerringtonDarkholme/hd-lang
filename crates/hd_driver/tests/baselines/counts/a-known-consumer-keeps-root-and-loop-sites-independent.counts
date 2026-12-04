@@ -9,10 +9,7 @@ fn each[F < FnMut(string) -> void](xs: List[string], mut f: F) -> void:
     for x in xs:
 > app/main/each
 >   release string (last use)
-> app/main/each
->   release string (last use)
         f(x)
->   retain string (second owner)
 >   retain string (second owner)
 
 fn mixed(xs: List[string]) -> usize:

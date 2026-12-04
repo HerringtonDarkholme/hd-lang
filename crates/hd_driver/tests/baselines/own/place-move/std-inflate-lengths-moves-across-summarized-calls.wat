@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:list_buf" (func $rt:list_buf (param i32) (result i32)))
   (import "fixture" "compress.level" (func $compress.level (param i32 i32) (result i32)))
-  (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "compress" (func $compress (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "decompress" (func $decompress (param i32 i32 i32) (result i32 i32 i32 i64 i32)))
@@ -50,7 +50,7 @@
     call $compress.level
     local.set $t1
     local.get $t0
-    call $rt:retain_coll
+    call $rt:retain_known
     local.get $t0
     i32.const 0
     local.get $t1
@@ -295,7 +295,7 @@
       local.get $t1
       i32.load $heap offset=60
       local.tee $t4
-      call $rt:retain_coll
+      call $rt:retain_known
       local.get $t0
       i64.const 0
       i64.store $heap offset=16

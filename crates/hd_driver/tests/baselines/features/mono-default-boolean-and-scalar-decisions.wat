@@ -23,7 +23,7 @@
       i32.const 0
     end
   )
-  (func $choose_int'1 (param $value i32) (result i32)
+  (func $choose_int (param $value i32) (result i32)
     ;; 13 |     match value:
     block
       block
@@ -87,14 +87,10 @@
     end
     i32.const 0
   )
-  (func $choose_int'2 (param $value i32) (result i32)
-    ;; 13 |     match value:
-    i32.const 20
-  )
   (func $probe (param $value i32) (result i32 i32 i32 i32) (local $t0 i32)
     ;; 25 |     (and_false(value), or_true(value), choose_int(), choose_char())
     i32.const 2
-    call $choose_int'2
+    call $choose_char'1
     local.set $value
     i32.const 946
     call $choose_char'1

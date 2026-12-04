@@ -9,7 +9,6 @@ std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 app/main/walk#0 [&i32]
 app/main/walk#0 [*i32]
-app/main/walk#0 [*mut i32]
 std/rt.alloc/unlink#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
@@ -21,7 +20,6 @@ std/rt.alloc/free_block#0
 std/rt.alloc/init.init#0
 std/rt.alloc/release_known_acyclic#0
 std/rt.alloc/take#0
-app/main/walk#0 [&mut i32]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_fill/0/0

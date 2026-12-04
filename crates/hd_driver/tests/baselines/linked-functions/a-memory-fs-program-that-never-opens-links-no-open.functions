@@ -79,7 +79,6 @@ std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/text/searcher#0
-std/fs/StoredFile.modified#0
 std/fs/impl MemoryFs.with_dialect#0
 std/rt.hash/hash_integer#0
 std/fs/impl MemoryFs.write_error#0
@@ -208,7 +207,6 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:retain_coll
 rt:retain_fields
 rt:drop#0
 rt:drop#1
@@ -239,7 +237,6 @@ rt:map_find#0
 rt:map_find#1
 rt:map_lookup#0
 rt:map_lookup#1
-rt:map_lookup#2
 rt:map_put#0
 rt:map_put#1
 rt:map_grow#0

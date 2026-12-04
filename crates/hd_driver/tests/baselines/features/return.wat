@@ -14,11 +14,6 @@
     local.get $r.name.0
     local.get $r.name.1
   )
-  (func $ret_param (param $s.0 i32) (param $s.1 i32) (result i32 i32)
-    ;; 10 |     s
-    local.get $s.0
-    local.get $s.1
-  )
   (func $ret_new (param $n i64) (result i32 i32) (local $value i64) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 16 |     "n=${n}"
     local.get $n

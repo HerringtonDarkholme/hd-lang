@@ -19,7 +19,7 @@
     local.set $x
     ;; 93 |     q.bump()
     local.get $q
-    call $"impl Pair.bump"
+    call $"impl Wrap.inc"
     ;; 94 |     p.a + x
     local.get $p
     i64.load $heap
@@ -33,7 +33,7 @@
     local.set $x
     ;; 121 |     p.bump()
     local.get $p
-    call $"impl Pair.bump"
+    call $"impl Wrap.inc"
     ;; 122 |     p.a + x
     local.get $p
     i64.load $heap
@@ -43,7 +43,7 @@
   (func $inline_alias (param $p i32) (result i64)
     ;; 50 |     add_one(&mut p.a)
     local.get $p
-    call $add_one
+    call $"impl Wrap.inc"
     ;; 51 |     p.a
     local.get $p
     i64.load $heap
@@ -65,7 +65,7 @@
   (func $inline_mut (param $p i32) (result i64)
     ;; 60 |     bump(p)
     local.get $p
-    call $bump
+    call $"impl Wrap.inc"
     ;; 61 |     p.a
     local.get $p
     i64.load $heap
@@ -85,7 +85,7 @@
         br_if 1
     ;; 132 |         bump(p)
         local.get $p
-        call $bump
+        call $"impl Wrap.inc"
     ;; 133 |         s += p.a
         local.get $s
         local.get $p
@@ -119,7 +119,7 @@
         br_if 1
     ;; 81 |         add_one(&mut p.a)
         local.get $p
-        call $add_one
+        call $"impl Wrap.inc"
     ;; 82 |         s += p.a
         local.get $s
         local.get $p
@@ -145,7 +145,7 @@
     local.set $x
     ;; 116 |     bump(p)
     local.get $p
-    call $bump
+    call $"impl Wrap.inc"
     ;; 117 |     p.a + x
     local.get $p
     i64.load $heap
@@ -167,7 +167,7 @@
         br_if 1
     ;; 104 |         bump_ptr(q)
         local.get $q
-        call $bump_ptr
+        call $"impl Wrap.inc"
     ;; 105 |         s += p.a
         local.get $s
         local.get $p
@@ -193,7 +193,7 @@
     local.set $x
     ;; 126 |     inline_mut(p) + x
     local.get $p
-    call $bump
+    call $"impl Wrap.inc"
     local.get $p
     i64.load $heap
     local.get $x
@@ -202,19 +202,10 @@
   (func $inline_ptr (param $p i32) (param $q i32) (result i64)
     ;; 55 |     bump_ptr(q)
     local.get $q
-    call $bump_ptr
+    call $"impl Wrap.inc"
     ;; 56 |     p.a
     local.get $p
     i64.load $heap
-  )
-  (func $"impl Pair.bump" (param $self i32)
-    ;; 34 |         self.a += 1
-    local.get $self
-    local.get $self
-    i64.load $heap
-    i64.const 1
-    i64.add
-    i64.store $heap
   )
   (func $inlined_alias (param $p i32) (result i64) (local $x i64)
     ;; 74 |     x := p.a
@@ -223,20 +214,11 @@
     local.set $x
     ;; 75 |     inline_alias(p) + x
     local.get $p
-    call $add_one
+    call $"impl Wrap.inc"
     local.get $p
     i64.load $heap
     local.get $x
     i64.add
-  )
-  (func $bump (param $p i32)
-    ;; 46 |     p.a += 1
-    local.get $p
-    local.get $p
-    i64.load $heap
-    i64.const 1
-    i64.add
-    i64.store $heap
   )
   (func $inlined_ptr (param $p i32) (param $q i32) (result i64) (local $x i64)
     ;; 97 |     x := p.a
@@ -245,20 +227,11 @@
     local.set $x
     ;; 98 |     inline_ptr(p, q) + x
     local.get $q
-    call $bump_ptr
+    call $"impl Wrap.inc"
     local.get $p
     i64.load $heap
     local.get $x
     i64.add
-  )
-  (func $bump_ptr (param $q i32)
-    ;; 42 |     q.a += 1
-    local.get $q
-    local.get $q
-    i64.load $heap
-    i64.const 1
-    i64.add
-    i64.store $heap
   )
   (func $through (param $c i32) (result i64) (local $t0 i32) (local $x i64)
     ;; 110 |     x := c.inner.a
@@ -282,7 +255,7 @@
       end
     end
     local.get $c
-    call $bump_ptr
+    call $"impl Wrap.inc"
     local.get $c
     if
       local.get $c
@@ -300,15 +273,6 @@
     local.get $x
     i64.add
   )
-  (func $add_one (param $x i32)
-    ;; 38 |     *x += 1
-    local.get $x
-    local.get $x
-    i64.load $heap
-    i64.const 1
-    i64.add
-    i64.store $heap
-  )
   (func $direct_ptr (param $p i32) (param $q i32) (result i64) (local $x i64)
     ;; 87 |     x := p.a
     local.get $p
@@ -316,7 +280,7 @@
     local.set $x
     ;; 88 |     bump_ptr(q)
     local.get $q
-    call $bump_ptr
+    call $"impl Wrap.inc"
     ;; 89 |     p.a + x
     local.get $p
     i64.load $heap
@@ -330,7 +294,7 @@
     local.set $x
     ;; 65 |     add_one(&mut p.a)
     local.get $p
-    call $add_one
+    call $"impl Wrap.inc"
     ;; 66 |     p.a + x
     local.get $p
     i64.load $heap

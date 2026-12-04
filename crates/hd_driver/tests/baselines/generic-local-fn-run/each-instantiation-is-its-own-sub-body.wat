@@ -2069,28 +2069,6 @@
     local.get $b.0
     local.get $b.1
   )
-  (func $"outer#1[string, bool]" (param $env i32) (param $u i32) (param $t.0 i32) (param $t.1 i32) (param $ctx i32) (result i32 i32 i32)
-    ;; 18 |     fn wrap[U](u: U, t: T) -> (T, U):
-    local.get $t.0
-    call $retain
-    block
-    ;; 19 |         (t, u)
-      local.get $t.0
-      local.get $t.1
-      local.set $env
-      local.set $ctx
-      i32.const 0
-      local.set $t.0
-      i32.const 0
-      local.set $t.1
-    ;; 18 |     fn wrap[U](u: U, t: T) -> (T, U):
-      local.get $t.0
-      call $rt:release_ref'2
-    end
-    local.get $ctx
-    local.get $env
-    local.get $u
-  )
   (func $"generic#1[i32]" (param $env i32) (param $value i32) (param $ctx i32) (result i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 10 |     fn pair[T](value: T) -> (string, T):
     local.get $env

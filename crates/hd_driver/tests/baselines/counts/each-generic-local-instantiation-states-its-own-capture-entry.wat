@@ -12,8 +12,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_fields'1" (func $rt:retain_fields'1 (param i32)))
-  (import "fixture" "rt:new/class-1'1" (func $rt:new/class-1'1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:new/class-1'2" (func $rt:new/class-1'2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_fields'2" (func $rt:retain_fields'2 (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -340,7 +339,7 @@
     block
       i32.const 4
       i32.const 0
-      call $rt:new/class-1'1
+      call $rt:new/class-1
       local.set $count
       local.get $count
       i32.const 0
@@ -348,7 +347,7 @@
     ;; 15 |     fn!() -> usize:
       i32.const 8
       i32.const -2147483646
-      call $rt:new/class-1'2
+      call $rt:new/class-1
       local.set $t0
       local.get $t0
       i32.const 9

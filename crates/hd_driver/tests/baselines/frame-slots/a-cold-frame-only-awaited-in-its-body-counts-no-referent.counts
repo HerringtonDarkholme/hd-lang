@@ -79,9 +79,6 @@ fn both!(n: usize) -> usize $ Clock:
 fn first!(n: usize) -> usize $ Clock:
     let a = "a".repeat(n)
 > app/main/first
->   release counted reference (last use)
->   release counted reference (last use)
-> app/main/first
 >   retain counted reference (stored)
 > app/main/first
 >   retain counted reference (stored)

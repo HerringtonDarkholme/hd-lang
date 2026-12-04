@@ -66,7 +66,7 @@
     i32.add
     local.set $t1
     i32.const 4
-    call $aliased
+    call $siblings
     i64.extend_i32_s
     local.tee $value'1
     local.tee $value'2
@@ -236,19 +236,6 @@
     local.get $n
     i32.const 0
     call $"recursive#1[i32]"
-  )
-  (func $aliased (param $x i32) (result i32) (local $b i32)
-    ;; 29 |     let (a, b) = f(x)
-    local.get $x
-    local.set $b
-    block
-      br 0
-      unreachable
-    end
-    ;; 30 |     a + b
-    local.get $x
-    local.get $b
-    i32.add
   )
   (func $"recursive#1[i32]" (param $env i32) (param $v i32) (param $k i32) (param $ctx i32) (result i32)
     ;; 34 |         if k == 0:

@@ -10,7 +10,7 @@
   (import "fixture" "hd:pkg:942554bb3c1f42a00348124ac126c5cb/open" (func $hd:pkg:942554bb3c1f42a00348124ac126c5cb/open (param i32) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "host_provider[Cursor]" (func $"host_provider[Cursor]" (param i32 i32) (result i32 i32)))
+  (import "fixture" "host_provider[Console]" (func $"host_provider[Console]" (param i32 i32) (result i32 i32)))
   (import "fixture" "hd:pkg:bdbfc8b94b6788e3df29e90ae6e11092/next" (func $hd:pkg:bdbfc8b94b6788e3df29e90ae6e11092/next (param i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 7 funcref))
@@ -150,7 +150,7 @@
     i32.const 344 ;; &vtable[rt:handle_slot]
     local.get $t0
     call $retain
-    call $"host_provider[Cursor]"
+    call $"host_provider[Console]"
     local.get $t0
     call $rt:release_ref
   )

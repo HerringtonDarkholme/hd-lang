@@ -108,7 +108,6 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:retain_coll
 rt:drop
 rt:map_seed
 rt:map_table

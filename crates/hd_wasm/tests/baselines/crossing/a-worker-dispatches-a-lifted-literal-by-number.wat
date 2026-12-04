@@ -15,10 +15,9 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
-  (import "fixture" "crossing_number[fn((u32)) -> u32]" (func $"crossing_number[fn((u32)) -> u32]" (param i64 i32) (result i64)))
+  (import "fixture" "crossing_number[fn((string)) -> string]" (func $"crossing_number[fn((string)) -> string]" (param i64 i32) (result i64)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "impl dyn Workers.run[u32]" (func $"impl dyn Workers.run[u32]" (param i32 i32 i32 i32) (result i32 i32 i32 i32)))
-  (import "fixture" "crossing_number[fn((string)) -> string]" (func $"crossing_number[fn((string)) -> string]" (param i64 i32) (result i64)))
   (import "fixture" "impl dyn Workers.run[string]" (func $"impl dyn Workers.run[string]" (param i32 i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "release_value[Result[string, std.remote.CrossError]]" (func $"release_value[Result[string, std.remote.CrossError]]" (param i32 i32 i32)))
@@ -761,7 +760,7 @@
               local.set $provider0.vtable
               i64.const 8902989296798280274
               local.get $provider0.vtable
-              call $"crossing_number[fn((u32)) -> u32]"
+              call $"crossing_number[fn((string)) -> string]"
               local.set $t3
               i32.const 24
               i32.const -2147483646

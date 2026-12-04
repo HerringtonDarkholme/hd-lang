@@ -93,9 +93,6 @@ fn sequential!(a: string, b: string) -> (string, string):
 >   release counted reference (last use)
 > app/main/sequential
 >   release (string, string) [0.0, 1.0] (cancelled)
-> app/main/sequential
->   release string (cancelled)
->   release string (cancelled)
     join!(ready(pair._0), ready(pair._1))
 >   release counted reference (last use)
 >   release string (last use)
@@ -115,8 +112,6 @@ fn pause!() -> void:
 >   retain counted reference (stored)
 > app/main/pause
 >   release Suspend[()] (last use)
-> app/main/pause
->   release counted reference (last use)
     step!()
 >   retain counted reference (stored)
 >   release counted reference (last use)

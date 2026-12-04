@@ -26,7 +26,6 @@ app/main/read_tag#adapter
 app/main/main#0
 app/main/main#0.poll
 app/main/main#0.cancel
-app/main/main#0.drop
 app/main/main#0
 std/rt.cycle/item#0
 std/rt.alloc/full#0
@@ -96,8 +95,7 @@ rt:to_buf
 rt:new
 rt:new/class-1
 rt:new/class-2
-rt:new/class-3#0
-rt:new/class-3#1
+rt:new/class-3
 rt:new/class-4
 rt:new/class-5
 rt:alloc_class/1
