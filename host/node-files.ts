@@ -45,6 +45,65 @@ export const pathSeparator = sep;
 const { tmpdir } = process.getBuiltinModule("node:os");
 export const temporaryRoot = (): string => resolvePath(tmpdir());
 
+// Python TemporaryDirectory restores access before walking an owned tree. Keep
+// the traversal iterative.
+// cost: O(entries + total path bytes), O(entries) stored names and O(depth) frames.
+export function removeTemporaryDirectory(path: string): void {
+  type Frame = { path: string; names: string[]; next: number };
+  const enter = (path: string): Frame | undefined => {
+    let info;
+    try {
+      info = lstatSync(path);
+    } catch (error) {
+      if (errorLike(error).code === "ENOENT") {
+        return;
+      }
+      throw error;
+    }
+    if (info.isSymbolicLink()) {
+      rmSync(path, { force: true });
+      return;
+    }
+    if (!info.isDirectory()) {
+      const error = new Error("temporary path is not a directory");
+      Object.assign(error, { code: "ENOTDIR", path });
+      throw error;
+    }
+    if ((info.mode & 0o700) !== 0o700) {
+      chmodSync(path, info.mode | 0o700);
+    }
+    return { path, names: readdirSync(path), next: 0 };
+  };
+  const first = enter(path);
+  if (!first) {
+    return;
+  }
+  const stack = [first];
+  while (stack.length) {
+    const frame = stack[stack.length - 1];
+    if (frame.next === frame.names.length) {
+      rmdirSync(frame.path);
+      stack.pop();
+      continue;
+    }
+    const child = join(frame.path, frame.names[frame.next++]);
+    const info = lstatSync(child);
+    if (info.isDirectory() && !info.isSymbolicLink()) {
+      const next = enter(child);
+      if (next) {
+        stack.push(next);
+      }
+    } else {
+      // Windows prevents unlinking read-only files; POSIX needs only the
+      // parent's write/search permission. Never chmod a symbolic link.
+      if (process.platform === "win32" && !info.isSymbolicLink() && !(info.mode & 0o200)) {
+        chmodSync(child, info.mode | 0o200);
+      }
+      rmSync(child, { force: true });
+    }
+  }
+}
+
 // A path resolved as the OS resolves it, so no path escapes a granted
 // directory (cli.cap.scope.path.resolved); `hd_run::resolve_path` on the
 // Rust side. The longest existing prefix goes to the OS, then each further
@@ -719,6 +778,10 @@ export const fileOperations = {
       const root = temporaryRoot();
       const base = root.endsWith(sep) ? root : root + sep;
       return Ok(mkdtempSync(base + prefix));
+    },
+    remove_temp_dir: (path: string) => {
+      removeTemporaryDirectory(path);
+      return Ok(undefined);
     },
     remove_dir_all: (path: string) => {
       try {

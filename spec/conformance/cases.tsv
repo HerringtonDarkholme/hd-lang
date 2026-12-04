@@ -7675,6 +7675,7 @@ std/fs/temporary-directories/temporary-directories.hd	runtime	accept	std/fs.md#t
 std/fs/temporary-directories/keep-temporary-directory.hd	runtime	accept	std/fs.md#temporary-directories
 std/fs/temporary-directories/remove-tree-without-provider.hd	type	reject:missing-requirement	std/fs.md#r-std-fs.helper.remove-dir-all
 std/fs/temporary-directories/native-temporary-directories.hd	runtime	accept	std/fs.md#temporary-directories
+std/fs/temporary-directories/close-temporary-directory.hd	runtime	accept	std/fs.md#r-std-fs.temp-dir.close
 std/fs/writing-files-in-chunks/create-writes-a-file-in-chunks.hd	runtime	accept	std/fs.md#r-std-fs.create.chunks
 lang/functions/closure-types/closures-for-bare-parameters-run-directly.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
 lang/functions/closure-types/a-closure-sharing-a-cell-solves-a-type-parameter.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type

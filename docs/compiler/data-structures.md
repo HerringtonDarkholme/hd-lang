@@ -224,7 +224,7 @@ fresh. That is simpler, and the saved allocation was never measured.
 - In a `check` entry, positions are written relative to the module's
   code lines (the skeleton's `code_lines`), so a comment or blank-line
   edit moves them without changing the module's semantic key.
-- **Token anchors.** An interface row stores locations as
+- **Token anchors.** An `iface` entry stores locations as
   `hd_resolve::anchor::Anchor { decl, member, tok, count }`: the
   declaration's index among the file's top-level nodes, the block
   member, the first token counted from the declaration's first token,
@@ -643,7 +643,7 @@ index), `exports` (with an index by module and name), the `blob` bytes,
 `api_hash` and `deep_hash`, and, outside every hash, item anchors,
 private names, `pub use` loop names and a REPL input's module uses.
 
-**A unit's interface row** (its source set's record, `hd_driver::rows`) has six sections: the blob, header diagnostics,
+**The `iface` entry** has six sections: the blob, header diagnostics,
 anchors, private names, loop names and module uses. The blob is the
 entry-local tables (§3.20.2), then the items, then the exports sorted by
 (module path, name).

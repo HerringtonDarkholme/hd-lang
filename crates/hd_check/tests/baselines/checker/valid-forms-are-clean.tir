@@ -12,37 +12,37 @@ struct DiskError:
 
 @error
 > app/main/error Display for SaveError.to_string
->   local $1 $self: SaveError[E] [assigned]
->   local $2 $ref: E [read assigned captured captured-assigned]
->   %0 = Read [*$0] : SaveError[E]
+>   local $1 $self: SaveError[error Display for SaveError#0] [assigned]
+>   local $2 $ref: error Display for SaveError#0 [read assigned captured captured-assigned]
+>   %0 = Read [*$0] : SaveError[error Display for SaveError#0]
 >   %1 = Store [$1] %0 : ()
 >   %18 = Block %17 : string
 > app/main/error Error for SaveError.source
->   local $1 $self: SaveError[E] [assigned]
+>   local $1 $self: SaveError[error Error for SaveError#0] [assigned]
 >   local $2 $ref: DiskError [read assigned captured captured-assigned]
 >   local $3 $ref: *DiskError [read assigned captured]
->   local $4 $ref: E [read assigned captured captured-assigned]
+>   local $4 $ref: error Error for SaveError#0 [read assigned captured captured-assigned]
 >   local $5 $ref: DiskError [read assigned captured captured-assigned]
 >   local $6 $ref: *DiskError [read assigned captured]
 >   local $7 $ref: DiskError [read assigned captured captured-assigned]
 >   local $8 $ref: *DiskError [read assigned captured]
->   %0 = Read [*$0] : SaveError[E]
+>   %0 = Read [*$0] : SaveError[error Error for SaveError#0]
 >   %1 = Store [$1] %0 : ()
 >   %50 = Block %49 : *dyn Error?
 > app/main/error From 0.0 for SaveError.from
 >   local $0 value: DiskError [param]
 >   %0 = Read [$0] : DiskError
->   %1 = NewVariant #0 [%0] : SaveError[E]
->   %2 = Block %1 : SaveError[E]
+>   %1 = NewVariant #0 [%0] : SaveError[error From 0.0 for SaveError#0]
+>   %2 = Block %1 : SaveError[error From 0.0 for SaveError#0]
 enum SaveError[E]:
     @error("cannot save")
 >   %2 = Block "cannot save" : string
 >   %15 = Block %14 : string
->   %16 = Read [$1] : SaveError[E]
+>   %16 = Read [$1] : SaveError[error Display for SaveError#0]
 >   %17 = SwitchTag %16 [#0 %2 %15] : string
 >   %11 = Block %10 : *dyn Error?
 >   %47 = Block %46 : *dyn Error?
->   %48 = Read [$1] : SaveError[E]
+>   %48 = Read [$1] : SaveError[error Error for SaveError#0]
 >   %49 = SwitchTag %48 [#0 %11 %47] : *dyn Error?
     Write(@from error: DiskError)
 >   %2 = Read [$1 as #0 .0] : DiskError
@@ -57,29 +57,29 @@ enum SaveError[E]:
     @error(transparent)
 >   %7 = Block %6 : string
 >   %12 = Block %11 : string
->   %13 = Read [$1] : SaveError[E]
+>   %13 = Read [$1] : SaveError[error Display for SaveError#0]
 >   %14 = SwitchTag %13 [#1 %7 %12] : string
 >   %16 = Block %15 : *dyn Error?
 >   %44 = Block %43 : *dyn Error?
->   %45 = Read [$1] : SaveError[E]
+>   %45 = Read [$1] : SaveError[error Error for SaveError#0]
 >   %46 = SwitchTag %45 [#1 %16 %44] : *dyn Error?
     Wrap(@source inner: E)
->   %3 = Read [$1 as #1 .0] : E
+>   %3 = Read [$1 as #1 .0] : error Display for SaveError#0
 >   %4 = Store [$2] %3 : ()
->   %5 = Ref local [$2] : &E
->   %6 = Call std/format/Display.to_string for E [] via Bound (%5) : string
->   %12 = Read [$1 as #1 .0] : E
+>   %5 = Ref local [$2] : &error Display for SaveError#0
+>   %6 = Call std/format/Display.to_string for error Display for SaveError#0 [] via Bound (%5) : string
+>   %12 = Read [$1 as #1 .0] : error Error for SaveError#0
 >   %13 = Store [$4] %12 : ()
->   %14 = Ref local [$4] : &E
->   %15 = Call std/error/Error.source for E [] via Bound (%14) : *dyn Error?
+>   %14 = Ref local [$4] : &error Error for SaveError#0
+>   %15 = Call std/error/Error.source for error Error for SaveError#0 [] via Bound (%14) : *dyn Error?
     @error("two")
 >   %8 = Block "two" : string
 >   %9 = Block "opt" : string
->   %10 = Read [$1] : SaveError[E]
+>   %10 = Read [$1] : SaveError[error Display for SaveError#0]
 >   %11 = SwitchTag %10 [#2 %8 %9] : string
 >   %26 = Block %25 : *dyn Error?
 >   %41 = Block %40 : *dyn Error?
->   %42 = Read [$1] : SaveError[E]
+>   %42 = Read [$1] : SaveError[error Error for SaveError#0]
 >   %43 = SwitchTag %42 [#2 %26 %41] : *dyn Error?
     Pair(a: string, @source b: DiskError)
 >   %17 = Read [$1 as #2 .1] : DiskError

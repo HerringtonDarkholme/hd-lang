@@ -359,7 +359,7 @@ impl Unit<'_, '_> {
                     cands.sort_stable();
                     cands.dedup();
                 }
-                crate::work::member_pairs(cands.len() as u64 + 1);
+                crate::work::member_pairs(cands.len() + 1);
                 let clash =
                     cands
                         .iter()

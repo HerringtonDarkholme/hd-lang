@@ -51,7 +51,7 @@
 //! definition a key follows is computed once ([`super::places`]).
 
 use super::places::{Def, Defs, Key};
-use super::{Induction, Lists, Nest, Sets, Topology, scans};
+use super::{Induction, Lists, Topology};
 use hd_base::LocalId;
 use hd_tir::ir::{
     Body, IntrinsicOp, NONE, PlaceRoot, Proj, ReadMode, Ref, Tag, local_flags, place, u32_of,
@@ -110,39 +110,18 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
     if !b.tags.contains(&Tag::Loop) {
         return Ok(());
     }
-    let topo = Topology::new(b);
-    let nest = Nest::new(b, &topo);
-    let sets = Sets::new(b);
-    scans(2 * b.len());
-    let mut awaits = vec![false; b.sub_root.len()];
-    for i in 0..b.len() {
-        if b.tags[i].is_await() {
-            awaits[topo.sub[i] as usize] = true;
-        }
-    }
-    let stored = |sub: u32, local: usize| {
-        b.storage
-            .binary_search_by(|&(s, x, _)| (s.idx(), x.idx()).cmp(&(sub as usize, local)))
-            .is_ok()
-    };
-    let defs = Defs::new(b, &topo, &nest, &sets, &stored);
+    let f = super::BodyFacts::new(b);
+    let stored = |sub, local| super::stored(b, sub, local);
+    let defs = Defs::new(b, &f.topo, &f.nest, &f.sets, &stored);
     // `kills[i]`: how many instructions before `i` may write memory.
     let mut kills = vec![0u32; b.len() + 1];
     let mut decided = Vec::new();
     let mut hoists: Vec<Hoist> = Vec::new();
     {
         let plain = |i: usize| -> bool {
-            let sub = topo.sub[i];
+            let sub = f.topo.sub[i];
             let cell = |local: usize| stored(sub, local);
-            let lists = Lists {
-                b,
-                topo: &topo,
-                nest: &nest,
-                cx,
-                cell: &cell,
-                sets: &sets,
-            };
-            !lists.writes_memory(i)
+            !f.lists(b, cx, &cell).writes_memory(i)
         };
         for i in 0..b.len() {
             kills[i + 1] = kills[i] + u32::from(!plain(i));
@@ -151,19 +130,12 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
         // Outer loops first (a loop follows its body), so a load leaves
         // the outermost read-only loop it is invariant in.
         for l in (0..b.len()).rev().filter(|&l| b.tags[l] == Tag::Loop) {
-            let sub = topo.sub[l];
-            if awaits[sub as usize] {
+            let sub = f.topo.sub[l];
+            if f.awaits[sub as usize] {
                 continue;
             }
             let cell = |local: usize| stored(sub, local);
-            let lists = Lists {
-                b,
-                topo: &topo,
-                nest: &nest,
-                cx,
-                cell: &cell,
-                sets: &sets,
-            };
+            let lists = f.lists(b, cx, &cell);
             let body = lists.loop_body(u32_of(l));
             let Some(&first) = body.first() else { continue };
             if body
@@ -218,12 +190,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
     let n = b.len();
     let mut inserts = Vec::new();
     for (l, (block, pos), (root, proj), ty, loads) in hoists {
-        let local = u32_of(b.local_ty.len());
-        b.local_ty.push(ty);
-        b.local_name.push(cx.load_name());
-        b.local_syn.push(b.local_syn[root as usize]);
-        b.local_flags
-            .push(local_flags::ASSIGNED | local_flags::READ);
+        let local = super::new_local(b, ty, cx.load_name(), root);
         let words = hd_tir::ir::Place {
             root: PlaceRoot::Local(LocalId::from_raw(root)),
             proj,
@@ -253,7 +220,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
             b.data[x as usize] = [local | place::BARE_LOCAL, mode];
         }
     }
-    hd_tir::own::insert_batch(b, &topo, &inserts).map(|_| ())
+    hd_tir::own::insert_batch(b, &f.topo, &inserts).map(|_| ())
 }
 
 /// The first instruction of the outermost loop around `at` that loop

@@ -52,38 +52,26 @@ fn root_of(b: &Body, cx: &dyn OwnCx, i: usize) -> Option<usize> {
 pub struct RecursiveBindings {
     recursive: Vec<bool>,
     own: Vec<Option<LocalId>>,
-    #[cfg(test)]
-    work: usize,
 }
 
 impl RecursiveBindings {
     #[must_use]
     pub fn new(b: &Body) -> Self {
         let mut addressed = vec![false; b.local_ty.len()];
-        #[cfg(test)]
-        let mut work = b.local_ty.len();
+        super::flow::charge(b.local_ty.len());
         for &(_, capture) in &b.inlined.shared {
             addressed[b.cap_local[capture as usize].idx()] = true;
-            #[cfg(test)]
-            {
-                work += 1;
-            }
+            super::flow::charge(1);
         }
         for i in 0..b.len() {
-            #[cfg(test)]
-            {
-                work += 1;
-            }
+            super::flow::charge(1);
             if b.tags[i] != Tag::Ref {
                 continue;
             }
             let Some(place) = b.decode_place(b.data[i][0]) else {
                 continue;
             };
-            #[cfg(test)]
-            {
-                work += place.proj.len();
-            }
+            super::flow::charge(place.proj.len());
             if let crate::ir::PlaceRoot::Local(l) = place.root
                 && place.proj.iter().all(|s| matches!(s, Proj::Field(_)))
             {
@@ -93,20 +81,14 @@ impl RecursiveBindings {
         let mut recursive = vec![false; b.local_ty.len()];
         let mut own = vec![None; b.len()];
         for (ci, slot) in own.iter_mut().enumerate() {
-            #[cfg(test)]
-            {
-                work += 1;
-            }
+            super::flow::charge(1);
             if b.tags[ci] != Tag::Closure || b.syn[ci] == hd_base::NodeIdx::NONE {
                 continue;
             }
             let rec = b.record(b.data[ci][1]);
             let (start, n) = (rec[0] as usize, rec[1] as usize);
             for &l in &b.cap_local[start..start + n] {
-                #[cfg(test)]
-                {
-                    work += 1;
-                }
+                super::flow::charge(1);
                 if b.local_flags[l.idx()] & crate::ir::local_flags::SHORT != 0
                     && b.local_syn[l.idx()] == b.syn[ci]
                     && !addressed[l.idx()]
@@ -117,12 +99,7 @@ impl RecursiveBindings {
                 }
             }
         }
-        Self {
-            recursive,
-            own,
-            #[cfg(test)]
-            work,
-        }
+        Self { recursive, own }
     }
 
     #[must_use]
@@ -137,12 +114,6 @@ impl RecursiveBindings {
         } else {
             mode
         }
-    }
-
-    #[cfg(test)]
-    #[must_use]
-    pub fn work_units(&self) -> usize {
-        self.work
     }
 }
 
@@ -827,8 +798,8 @@ mod tests {
     fn recursive_capture_census_counts_linear_work() {
         for width in [100, 1_000] {
             let b = recursive_body(width);
-            let index = RecursiveBindings::new(&b);
-            assert_eq!(index.work_units(), 4 * width);
+            let (index, work) = super::super::flow::work::measure(|| RecursiveBindings::new(&b));
+            assert_eq!(work, 4 * width);
             for l in 0..width {
                 assert_eq!(
                     index
@@ -880,11 +851,14 @@ mod tests {
                     })
                 })
                 .collect();
+            // The recursive-binding census: locals, two instruction walks
+            // and the captures it reads ([`RecursiveBindings::new`]).
+            let census = b.local_ty.len() + 2 * b.len() + b.cap_local.len();
             for framed in [false, true] {
                 let ((), work) =
                     super::super::flow::work::measure(|| run(&mut b, &topo, &cx, framed));
                 assert_eq!(b.storage, expected);
-                assert!(work <= 12 * width + 16, "{width} closures: {work}");
+                assert!(work <= 12 * width + 16 + census, "{width} closures: {work}");
                 if !framed {
                     costs.push(work);
                 }

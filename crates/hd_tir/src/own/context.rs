@@ -11,32 +11,24 @@ use crate::ir::{
     u32_of,
 };
 
-pub(super) fn counts(b: &Body, cx: &dyn super::OwnCx) -> Vec<(Tag, u32, Info)> {
-    let mut out = Vec::new();
-    for (i, tag) in b.tags.iter().enumerate() {
-        if *tag != Tag::ContextNew {
-            continue;
-        }
-        let pairs = b.record(b.data[i][0]);
-        if pairs.is_empty() {
-            continue;
-        }
-        out.push((
-            Tag::Retain,
-            u32_of(i),
-            Info::new(At::Operation, Part::Row, 0),
-        ));
-        for (k, pair) in pairs.as_chunks::<2>().0.iter().enumerate() {
-            if cx.trait_value(hd_types::Ty(pair[0])) {
-                out.push((
-                    Tag::Release,
-                    u32_of(i),
-                    Info::new(At::Operation, Part::Operand(u32_of(k)), 2),
-                ));
-            }
+pub(super) fn counts(b: &Body, cx: &dyn super::OwnCx, i: usize, out: &mut Vec<(Tag, u32, Info)>) {
+    if b.tags[i] != Tag::ContextNew || b.record(b.data[i][0]).is_empty() {
+        return;
+    }
+    out.push((
+        Tag::Retain,
+        u32_of(i),
+        Info::new(At::Operation, Part::Row, 0),
+    ));
+    for (k, pair) in b.record(b.data[i][0]).as_chunks::<2>().0.iter().enumerate() {
+        if cx.trait_value(hd_types::Ty(pair[0])) {
+            out.push((
+                Tag::Release,
+                u32_of(i),
+                Info::new(At::Operation, Part::Operand(u32_of(k)), 2),
+            ));
         }
     }
-    out
 }
 
 #[cfg(test)]
@@ -186,13 +178,10 @@ mod tests {
         // the statement, without changing the context's instruction.
         let mut wrong = b.clone();
         let target = wrong.data[i][0] as usize;
-        let record = wrong.data[target][0] as usize;
+        let (record, mut out) = (wrong.data[target][0] as usize, Vec::new());
         wrong.extra[record] = 0;
-        assert!(
-            !super::counts(&wrong, &Cx)
-                .iter()
-                .any(|c| c.1 == u32_of(target))
-        );
+        super::counts(&wrong, &Cx, target, &mut out);
+        assert!(out.is_empty());
         assert!(!verify_owned(&wrong, &Cx).is_empty());
     }
 

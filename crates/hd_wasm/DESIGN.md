@@ -220,7 +220,6 @@ what the spec names as intrinsic or what only it can build.
 | checked mode | `std.rt.checked`, the counts and the allocator with their checks, and `rt.rs`'s audit at an entry's end, with checked allocation/count auditing enabled (§23.24) |
 | iterative release | `rt.rs::release_ref`: nested releases enqueue through `ReleaseHead`; the outer release hands its block to `rt:release_drain`, which runs it and then the queue. The drain calls the glue of up to eight recursive types (those allocated with `CYCLIC`; `Module::drain_glues`) directly when a block's descriptor names it, so V8 can inline it, and any other glue through the table |
 | the cycle collector | hd in `std.rt.cycle`, called by emitted code, which runs each object's release glue as its trace (§23.28) |
-| shared loans past 31 | hd in `std.rt.loan`, called by emitted code at a full inline count; its init runs with the runtime's |
 
 `std.rt` modules are privileged: only std modules may import them, so the
 runtime can change its representation without breaking a program.
@@ -1430,16 +1429,15 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   address; its loan is decided per type over the types the program
   converts to the trait (`Module::dyn_types`, class-hierarchy analysis).
   A shared loan's begin and end test the count inline; at 31 they call
-  `loan_share` and `loan_unshare` of `lib/std/rt/loan.hd`, runtime items
-  (`Runtime::loan`), which add to the object's entry in a spill map
-  instead, leaving the count at 31, and take from it first: an
-  open-addressed table keyed by the descriptor's address, in a raw block
-  `std.rt.alloc` gives on first use, doubled at three quarters full and
-  freed when its last entry goes.
+  `rt:loan_share` and `rt:loan_unshare`, which add to the object's entry
+  in a spill map instead, leaving the count at 31, and take from it
+  first: an open-addressed table keyed by the descriptor's address, in a
+  raw block allocated on first use, doubled at three quarters full and
+  freed when its last entry goes (`SpillTab`, `SpillCap`, `SpillLen`).
   An own count that may reach 31 or hold two exclusive loans is a wide
   `i64`; through it the exclusive bit is a flag the first own exclusive
   loan sets and the last clears, and a write's check reads
-  `loan_shared` at a full count (`Em::own_conflict`).
+  `rt:loan_shared` at a full count (`Em::own_conflict`).
   The creator and its closures change the cell together (each change
   adds to it, each check reads it); a suspending closure's frame holds
   a count of it across suspensions.

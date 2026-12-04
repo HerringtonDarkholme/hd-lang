@@ -242,7 +242,7 @@ impl MethodIndex {
     fn inherent_for(&self, sym: Symbol, t: &TyData) -> Option<Vec<(DefId, DefId)>> {
         let TyData::Adt(AdtId::Declared(def), _) = *t else {
             let all = self.candidates(sym, true);
-            crate::work::trait_lookup(all.as_ref().map_or(0, Vec::len) as u64);
+            crate::work::trait_lookup(all.as_ref().map_or(0, Vec::len));
             return all;
         };
         let mut out = Vec::new();

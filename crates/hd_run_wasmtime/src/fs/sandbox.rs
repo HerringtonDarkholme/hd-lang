@@ -794,6 +794,14 @@ impl Place {
     }
 
     pub(crate) fn remove_dir_all(&self) -> io::Result<()> {
+        self.remove_tree(false)
+    }
+
+    pub(crate) fn remove_temp_dir(&self) -> io::Result<()> {
+        self.remove_tree(true)
+    }
+
+    fn remove_tree(&self, owned: bool) -> io::Result<()> {
         match self.symlink_metadata() {
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
             result => {
@@ -810,10 +818,13 @@ impl Place {
                 remove_tree_at(
                     Arc::new(Dir::open_ambient_dir(parent, ambient_authority())?),
                     name,
+                    owned,
                 )
                 .map(|_| ())
             })(),
-            Place::Under { dir, rel, .. } => remove_tree_at(Arc::clone(dir), rel).map(|_| ()),
+            Place::Under { dir, rel, .. } => {
+                remove_tree_at(Arc::clone(dir), rel, owned).map(|_| ())
+            }
             Place::Unreachable(error) => Err(again(error)),
         }
     }
@@ -936,7 +947,7 @@ pub(crate) type Names = Box<dyn Iterator<Item = io::Result<std::ffi::OsString>>>
 /// cap-primitives' `remove_dir_all_recursive` visits entries once, but recurses
 /// natively. Keep its no-follow, postorder algorithm on an explicit heap stack.
 /// Cost: O(entries) directory operations and O(depth) live directory handles.
-fn remove_tree_at(parent: Arc<Dir>, name: &Path) -> io::Result<usize> {
+fn remove_tree_at(parent: Arc<Dir>, name: &Path, owned: bool) -> io::Result<usize> {
     struct Frame {
         parent: Arc<Dir>,
         name: PathBuf,
@@ -955,6 +966,9 @@ fn remove_tree_at(parent: Arc<Dir>, name: &Path) -> io::Result<usize> {
         return Err(ErrorKind::NotADirectory.into());
     }
     let open = |parent: Arc<Dir>, name: PathBuf| -> io::Result<Frame> {
+        if owned {
+            restore_tree_permissions(&parent, &name, true)?;
+        }
         let directory = Arc::new(parent.open_dir_nofollow(&name)?);
         // cost: each directory is enumerated once, and each entry visited once.
         let entries = directory.entries()?;
@@ -975,6 +989,10 @@ fn remove_tree_at(parent: Arc<Dir>, name: &Path) -> io::Result<usize> {
                 let next = open(Arc::clone(&frame.directory), name.into())?;
                 stack.push(next);
             } else {
+                #[cfg(windows)]
+                if owned && !entry.file_type()?.is_symlink() {
+                    restore_tree_permissions(&frame.directory, Path::new(&name), false)?;
+                }
                 frame.directory.remove_file_or_symlink(name)?;
                 removed += 1;
             }
@@ -996,27 +1014,76 @@ fn remove_tree_at(parent: Arc<Dir>, name: &Path) -> io::Result<usize> {
     Ok(removed)
 }
 
-#[cfg(test)]
-mod tree_cost_tests {
-    use super::*;
-
-    #[test]
-    fn tree_removal_visits_wide_and_deep_entries_once() {
-        let root = tempfile::tempdir().unwrap();
-        let tree = root.path().join("tree");
-        std::fs::create_dir(&tree).unwrap();
-        for n in 0..1000 {
-            std::fs::write(tree.join(n.to_string()), b"x").unwrap();
-        }
-        let mut at = tree.clone();
-        for _ in 0..20 {
-            at.push("nested");
-            std::fs::create_dir(&at).unwrap();
-        }
-        let parent = Arc::new(Dir::open_ambient_dir(root.path(), ambient_authority()).unwrap());
-        assert_eq!(remove_tree_at(parent, Path::new("tree")).unwrap(), 1021);
-        assert!(!tree.exists());
+/// Change the entry itself, never a symlink target. Do this before opening a
+/// directory: an owned mode-000 directory must be accessible for enumeration.
+fn restore_tree_permissions(parent: &Dir, name: &Path, directory: bool) -> io::Result<()> {
+    let metadata = parent.symlink_metadata(name)?;
+    if metadata.file_type().is_symlink() {
+        return Err(ErrorKind::InvalidInput.into());
     }
+    let mut permissions = metadata.permissions();
+    #[cfg(unix)]
+    {
+        use cap_std::fs::PermissionsExt;
+        let required = if directory { 0o700 } else { 0o200 };
+        let mode = permissions.mode();
+        if mode & required == required {
+            return Ok(());
+        }
+        permissions.set_mode(mode | required);
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = directory;
+        if !permissions.readonly() {
+            return Ok(());
+        }
+        permissions.set_readonly(false);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        restore_linux_directory_permissions(parent, name)
+    }
+    #[cfg(not(target_os = "linux"))]
+    parent.set_symlink_permissions(name, permissions)
+}
+
+/// Linux rejects chmod's `SYMLINK_NOFOLLOW` flag. Pin the directory instead.
+/// `cap-primitives` uses the same `O_PATH`/proc-self-fd route when read access is
+/// unavailable; a normal readable descriptor can use fchmod directly.
+#[cfg(target_os = "linux")]
+fn restore_linux_directory_permissions(parent: &Dir, name: &Path) -> io::Result<()> {
+    use cap_std::fs::{OpenOptions, OpenOptionsExt, PermissionsExt};
+    use std::os::{fd::AsRawFd, unix::fs::PermissionsExt as StdPermissionsExt};
+
+    // cost: at most two no-follow opens and one chmod per directory. O_DIRECTORY
+    // prevents a concurrently substituted FIFO/device from opening or blocking.
+    let mut options = OpenOptions::new();
+    options
+        .read(true)
+        .follow(FollowSymlinks::No)
+        .custom_flags(rustix::fs::OFlags::DIRECTORY.bits().cast_signed());
+    match parent.open_with(name, &options) {
+        Ok(file) => {
+            let mode = file.metadata()?.permissions().mode() | 0o700;
+            file.set_permissions(cap_std::fs::Permissions::from_mode(mode))
+        }
+        Err(error) if error.kind() == ErrorKind::PermissionDenied => {
+            // cap-std opens directories with O_PATH on Linux, including mode
+            // 000. fchmod rejects O_PATH; procfs's magic link names the pinned
+            // inode and cannot be redirected by replacing the directory entry.
+            let directory = parent.open_dir_nofollow(name)?;
+            let mode = directory.dir_metadata()?.permissions().mode() | 0o700;
+            let path = format!("/proc/self/fd/{}", directory.as_raw_fd());
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(feature = "testing")]
+pub fn remove_tree_counted(parent: Dir, name: &Path, owned: bool) -> io::Result<usize> {
+    remove_tree_at(Arc::new(parent), name, owned)
 }
 
 #[cfg(all(test, unix))]

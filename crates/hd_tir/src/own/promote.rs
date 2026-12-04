@@ -290,21 +290,11 @@ thread_local! {
 /// Counts, on this thread while `run` runs, each instruction and operand
 /// a [`Census`] reads and each argument a promotion check looks up.
 pub fn count_census<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let outer = CENSUS_WORK.with(|w| w.replace(Some(0)));
-    let out = run();
-    let work = CENSUS_WORK.with(|w| w.replace(outer)).unwrap_or(0);
-    if let Some(outer) = outer {
-        CENSUS_WORK.with(|w| w.set(Some(outer + work)));
-    }
-    (out, work)
+    hd_base::work::count(&CENSUS_WORK, run)
 }
 
 fn census_work(n: usize) {
-    CENSUS_WORK.with(|w| {
-        if let Some(k) = w.get() {
-            w.set(Some(k + n as u64));
-        }
-    });
+    hd_base::work::tally(&CENSUS_WORK, n);
 }
 
 impl Census {
@@ -316,14 +306,12 @@ impl Census {
             counts: vec![(0, 0); b.len()],
         };
         for l in &b.cap_local {
-            #[cfg(test)]
-            super::effect_places::work(1);
+            super::flow::charge(1);
             out.captured[l.idx()] = true;
         }
         let mut ops = Vec::new();
         for i in 0..b.len() {
-            #[cfg(test)]
-            super::effect_places::work(1);
+            super::flow::charge(1);
             if b.tags[i] == Tag::Ref
                 && let Root::Local(l) = b.view(b.data[i][0]).root
             {
@@ -334,8 +322,7 @@ impl Census {
             }
             super::operands(b, i, &mut ops);
             for op in &ops {
-                #[cfg(test)]
-                super::effect_places::work(1);
+                super::flow::charge(1);
                 let entry = &mut out.counts[op.value as usize];
                 entry.0 += 1;
                 entry.1 = i;

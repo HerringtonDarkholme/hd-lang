@@ -102,40 +102,20 @@ pub fn run(b: &mut Body, cx: &dyn Cx, release: bool) -> Result<(), String> {
     }
     let mut proven = Vec::new();
     let mut headers = Vec::new();
-    let topo = b.tags.contains(&Tag::Loop).then(|| Topology::new(b));
-    if let Some(topo) = &topo {
-        let nest = Nest::new(b, topo);
-        let sets = Sets::new(b);
-        scans(2 * b.len());
-        let mut awaits = vec![false; b.sub_root.len()];
-        for i in 0..b.len() {
-            if b.tags[i].is_await() {
-                awaits[topo.sub[i] as usize] = true;
-            }
-        }
+    let facts = b.tags.contains(&Tag::Loop).then(|| BodyFacts::new(b));
+    if let Some(f) = &facts {
         for l in (0..b.len()).filter(|&l| b.tags[l] == Tag::Loop) {
-            let sub = topo.sub[l];
-            if awaits[sub as usize] {
+            let sub = f.topo.sub[l];
+            if f.awaits[sub as usize] {
                 continue;
             }
-            let cell = |local: usize| {
-                b.storage
-                    .binary_search_by(|&(s, x, _)| (s.idx(), x.idx()).cmp(&(sub as usize, local)))
-                    .is_ok()
-            };
-            let lists = Lists {
-                b,
-                topo,
-                nest: &nest,
-                cx,
-                cell: &cell,
-                sets: &sets,
-            };
+            let cell = |local| stored(b, sub, local);
+            let lists = f.lists(b, cx, &cell);
             proven.extend(lists.proofs(hd_tir::ir::u32_of(l), release));
             headers.extend(lists.kept(hd_tir::ir::u32_of(l)));
         }
-        headers = outermost(headers, topo, &nest);
-        uses(b, cx, topo, &mut headers);
+        headers = outermost(headers, &f.topo, &f.nest);
+        uses(b, cx, &f.topo, &mut headers);
     }
     // Two proofs may clear one access; each record is copied once.
     proven.sort_stable();
@@ -154,10 +134,10 @@ pub fn run(b: &mut Body, cx: &dyn Cx, release: bool) -> Result<(), String> {
             b.uncheck_elem(i, k);
         }
     }
-    if let Some(topo) = &topo
+    if let Some(f) = &facts
         && !headers.is_empty()
     {
-        root_at_headers(b, cx, topo, &headers)?;
+        root_at_headers(b, cx, &f.topo, &headers)?;
     }
     if release {
         loop_loads::run(b, cx)?;
@@ -262,12 +242,7 @@ fn root_at_headers(
     let n = b.len();
     let mut inserts = Vec::new();
     for h in headers {
-        let len = hd_tir::ir::u32_of(b.local_ty.len());
-        b.local_ty.push(usize_ty());
-        b.local_name.push(cx.length_name());
-        b.local_syn.push(b.local_syn[h.root.local as usize]);
-        b.local_flags
-            .push(local_flags::ASSIGNED | local_flags::READ);
+        let len = new_local(b, usize_ty(), cx.length_name(), h.root.local);
         // Insertion `k` is value `n + k` (`insert_batch`).
         let read = hd_tir::ir::u32_of(n + inserts.len());
         let rec = b.push_record(&[read]);
@@ -457,6 +432,69 @@ struct Lists<'a> {
     /// Whether a local lives in a cell or slot, where a call may reach it.
     cell: &'a dyn Fn(usize) -> bool,
     sets: &'a Sets,
+}
+
+/// What each pass of a prove run reads of a body: its blocks, loop
+/// forest, stores and the sub-bodies with an await. A splice makes it
+/// stale, so each pass builds its own.
+struct BodyFacts {
+    topo: Topology,
+    nest: Nest,
+    sets: Sets,
+    awaits: Vec<bool>,
+}
+
+impl BodyFacts {
+    fn new(b: &Body) -> Self {
+        let topo = Topology::new(b);
+        let (nest, sets) = (Nest::new(b, &topo), Sets::new(b));
+        scans(2 * b.len());
+        let mut awaits = vec![false; b.sub_root.len()];
+        for i in (0..b.len()).filter(|&i| b.tags[i].is_await()) {
+            awaits[topo.sub[i] as usize] = true;
+        }
+        Self {
+            topo,
+            nest,
+            sets,
+            awaits,
+        }
+    }
+
+    fn lists<'a>(
+        &'a self,
+        b: &'a Body,
+        cx: &'a dyn Cx,
+        cell: &'a dyn Fn(usize) -> bool,
+    ) -> Lists<'a> {
+        let (topo, nest, sets) = (&self.topo, &self.nest, &self.sets);
+        Lists {
+            b,
+            topo,
+            nest,
+            cx,
+            cell,
+            sets,
+        }
+    }
+}
+
+/// A new local of type `ty` named `name`, at local `like`'s syntax, that a
+/// pass stores and reads.
+fn new_local(b: &mut Body, ty: Ty, name: hd_base::Symbol, like: u32) -> u32 {
+    b.local_ty.push(ty);
+    b.local_name.push(name);
+    b.local_syn.push(b.local_syn[like as usize]);
+    b.local_flags
+        .push(local_flags::ASSIGNED | local_flags::READ);
+    hd_tir::ir::u32_of(b.local_ty.len() - 1)
+}
+
+/// Whether local `local` of sub-body `sub` lives in a cell or slot.
+fn stored(b: &Body, sub: u32, local: usize) -> bool {
+    b.storage
+        .binary_search_by(|&(s, x, _)| (s.idx(), x.idx()).cmp(&(sub as usize, local)))
+        .is_ok()
 }
 
 /// Each comparison's negation, on `usize` operands.
@@ -1238,17 +1276,7 @@ mod tests {
         cell: &dyn Fn(usize) -> bool,
         run: impl FnOnce(&Lists<'_>) -> R,
     ) -> R {
-        let topo = Topology::new(body);
-        let nest = Nest::new(body, &topo);
-        let sets = Sets::new(body);
-        run(&Lists {
-            b: body,
-            topo: &topo,
-            nest: &nest,
-            cx: &Facts,
-            cell,
-            sets: &sets,
-        })
+        run(&BodyFacts::new(body).lists(body, &Facts, cell))
     }
     fn build() -> TirBuilder {
         TirBuilder::new(DefId::from_raw(1), BodyKind::Fn)

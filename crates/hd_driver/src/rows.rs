@@ -1,6 +1,7 @@
 //! Source-set findings and canonical interface records share one row
 //! format, indexed by source set and normal/test checking role.
-//! Every set has a record, which alone holds its units' interfaces.
+//! For named source sets this record owns the canonical interface
+//! sections; standalone Iface entries are used only without such a record.
 //! Interface records are separate from changing check findings, so a body
 //! edit never rewrites unchanged interface blobs. Both use this one codec.
 //! Cost: O(current modules + units) setup, two records read per source set,
@@ -76,7 +77,7 @@ struct Set {
 /// Module, interface and header rows, indexed once by their source set.
 pub(crate) struct Rows<'a> {
     store: &'a dyn CacheStore,
-    sets: Vec<Set>,
+    sets: Vec<Option<Set>>,
     packages: Vec<Vec<usize>>,
     modules: usize,
     units: usize,
@@ -106,7 +107,7 @@ impl<'a> Rows<'a> {
     pub(crate) fn new(
         store: &'a dyn CacheStore,
         toolchain: Hash128,
-        identities: &[(Hash128, bool)],
+        identities: &[Option<(Hash128, bool)>],
         kind: Hash128,
         table: &ModuleTable,
     ) -> Self {
@@ -117,17 +118,18 @@ impl<'a> Rows<'a> {
         };
         let sets = identities
             .iter()
-            .flat_map(|&(key, partial)| {
+            .flat_map(|identity| {
                 [false, true].map(|interfaces| {
+                    let &(key, partial) = identity.as_ref()?;
                     let mut record = hd_base::StableHasher::new("source-set-rows");
                     record.hash(kind);
                     record.u8(u8::from(interfaces));
-                    Set {
+                    Some(Set {
                         at: ResultKey { toolchain, key },
                         kind: record.finish(),
                         partial,
                         old: OnceLock::new(),
-                    }
+                    })
                 })
             })
             .collect();
@@ -181,7 +183,7 @@ impl<'a> Rows<'a> {
 
     fn row(&self, table: &ModuleTable, index: usize) -> Option<(&Old, usize)> {
         let (kind, package, path) = self.slot(table, index);
-        let old = self.old(&self.sets[package])?;
+        let old = self.old(self.sets[package].as_ref()?)?;
         let find = || {
             old.rows
                 .binary_search_by(|r| {
@@ -193,10 +195,20 @@ impl<'a> Rows<'a> {
         Some((old, (*self.found[index].get_or_init(find))?))
     }
 
-    fn write(&self, index: usize, key: Hash128, source: Hash128, encode: impl FnOnce(&mut Writer)) {
-        let mut w = Writer::default();
-        encode(&mut w);
-        let _ = self.made[index].set((key, source, w.bytes));
+    fn write(
+        &self,
+        table: &ModuleTable,
+        index: usize,
+        key: Hash128,
+        source: Hash128,
+        encode: impl FnOnce(&mut Writer),
+    ) {
+        let (_, package, _) = self.slot(table, index);
+        if self.sets[package].is_some() {
+            let mut w = Writer::default();
+            encode(&mut w);
+            let _ = self.made[index].set((key, source, w.bytes));
+        }
     }
 
     pub(crate) fn get(
@@ -233,12 +245,13 @@ impl<'a> Rows<'a> {
 
     pub(crate) fn record(
         &self,
+        table: &ModuleTable,
         m: usize,
         key: Hash128,
         source: Hash128,
         sections: &[impl AsRef<[u8]>],
     ) {
-        self.write(m, key, source, |w| {
+        self.write(table, m, key, source, |w| {
             for i in KEPT {
                 w.blob(sections.get(i).map_or(&[][..], AsRef::as_ref));
             }
@@ -273,14 +286,19 @@ impl<'a> Rows<'a> {
             .flatten()
     }
 
+    pub(crate) fn keeps_interfaces(&self, table: &ModuleTable, u: usize) -> bool {
+        self.sets[usize::from(table.units[u].package) * 2 + 1].is_some()
+    }
+
     pub(crate) fn record_iface(
         &self,
+        table: &ModuleTable,
         u: usize,
         (own, key): (Hash128, Hash128),
         reads: &[u8],
         sections: &[impl AsRef<[u8]>],
     ) {
-        self.write(self.modules + u, own, key, |w| {
+        self.write(table, self.modules + u, own, key, |w| {
             w.blob(reads);
             for section in sections {
                 w.blob(section.as_ref());
@@ -288,8 +306,14 @@ impl<'a> Rows<'a> {
         });
     }
 
-    pub(crate) fn record_header(&self, u: usize, key: Hash128, sections: &[impl AsRef<[u8]>]) {
-        self.write(self.modules + self.units + u, key, Hash128(0), |w| {
+    pub(crate) fn record_header(
+        &self,
+        table: &ModuleTable,
+        u: usize,
+        key: Hash128,
+        sections: &[impl AsRef<[u8]>],
+    ) {
+        self.write(table, self.modules + self.units + u, key, Hash128(0), |w| {
             for section in sections {
                 w.blob(section.as_ref());
             }
@@ -300,6 +324,7 @@ impl<'a> Rows<'a> {
     /// The per-package row index avoids a package-by-all-rows nested scan.
     pub(crate) fn finish(&self, table: &ModuleTable) {
         for (p, set) in self.sets.iter().enumerate() {
+            let Some(set) = set else { continue };
             let old = self.old(set);
             let mut kept = vec![false; old.map_or(0, |o| o.rows.len())];
             let (mut rows, mut changed): (Vec<Written<'_>>, bool) = (Vec::new(), false);

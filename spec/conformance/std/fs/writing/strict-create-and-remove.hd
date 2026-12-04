@@ -1,6 +1,6 @@
 # fixture-test-layout: integration
 # test: strict directory creation and file/directory removal preserve unrelated entries
-# Spec std/fs: std-fs.write.open-options-methods, std-fs.write.create-dir, std-fs.write.create-dir.exists,
+# Spec std/fs: std-fs.write.owned-temp-methods, std-fs.write.create-dir, std-fs.write.create-dir.exists,
 # std-fs.write.create-dir.parent, std-fs.write.remove-file, std-fs.write.remove-file.directory,
 # std-fs.write.remove-dir, std-fs.write.remove-dir.nonempty, std-fs.write.strict-remove.missing,
 # std-fs.write.strict-remove.links, std-fs.write.strict.host, std-fs.write.strict.memory, std-fs.write.strict.empty.

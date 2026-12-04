@@ -43,18 +43,20 @@ fn expected(b: &Body, cx: &dyn OwnCx, topo: &Topology) -> Vec<(Tag, u32, Info)> 
     }
     out.extend(referent::counts(b, cx));
     out.extend(captures::counts(b, cx));
-    out.extend(context::counts(b, cx));
     out.extend(call_row::counts(b, cx, topo));
     out.extend(call_args::counts(b, cx, topo));
     out.extend(append_copy::counts(b, cx));
     out.extend(parameter_copy::counts(b, cx));
-    out.extend(arguments::counts(b, cx));
     out.extend(copy_struct::counts(b, cx));
-    out.extend(join_results::counts(b, cx));
-    out.extend(map_value::counts(b, cx));
-    out.extend(map_probe_unique::counts(b, cx));
     out.extend(child::counts(b, cx, topo));
+    // The per-operation producers share one walk. Each states packets for
+    // its own instruction only, so each target's packets keep their order.
     for i in 0..b.len() {
+        context::counts(b, cx, i, &mut out);
+        arguments::counts(b, cx, i, &mut out);
+        join_results::counts(b, cx, i, &mut out);
+        map_value::counts(b, cx, i, &mut out);
+        map_probe_unique::counts(b, cx, i, &mut out);
         if b.tags[i].is_call()
             && let Some(callee) = b.callee(i)
         {

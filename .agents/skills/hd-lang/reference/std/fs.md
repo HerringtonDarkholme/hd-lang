@@ -11,7 +11,7 @@ Files: the host capabilities `FsRead` and `FsWrite`, `FsError`, `File`, and the 
 - [`File`](#File): A closable file with selected read/write access; aliases share its cursor and close state.
 - [`open`](#open): Opens the file at `path` for reading in chunks, through the covering `FsRead` provider.
 - [`OpenOptions`](#OpenOptions): Options for opening one read/write file through `FsWrite`.
-- [`FsWrite`](#FsWrite): The host capability to change the file system: `open_options!`, `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `create_dir!`, `remove_file!`, `remove_dir!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_dir_all!`, `symlink!`, `hard_link!`, `set_permissions!`, `set_readonly!`, and `create!`.
+- [`FsWrite`](#FsWrite): The host capability to change the file system: `open_options!`, `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `create_dir!`, `remove_file!`, `remove_dir!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_temp_dir!`, `remove_dir_all!`, `symlink!`, `hard_link!`, `set_permissions!`, `set_readonly!`, and `create!`.
 - [`FileWriter`](#FileWriter): A file opened for writing: a `Write` sink and a closable handle that a `using!` binding disposes.
 - [`create`](#create): Creates the file at `path`, or empties it, and opens it for writing in chunks, through the covering `FsWrite` provider.
 - [`TempDir`](#TempDir): A fresh temporary directory whose original tree is removed by `using!`.
@@ -482,6 +482,7 @@ pub trait FsWrite:
     fn copy!(&mut self, from: Path, to: Path) -> Result[void, FsError]
     fn create_temp_dir!(&mut self, prefix: string) -> Result[Path, FsError]
     fn remove_dir_all!(&mut self, path: Path) -> Result[void, FsError]
+    fn remove_temp_dir!(&mut self, path: Path) -> Result[void, FsError]
     fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]
     fn symlink!(&mut self, target: Path, link: Path) -> Result[void, FsError]
     fn hard_link!(&mut self, original: Path, link: Path) -> Result[void, FsError]
@@ -490,8 +491,8 @@ pub trait FsWrite:
     fn create!(&mut self, path: Path) -> Result[(*mut dyn FileWriter)?, FsError]
 ```
 
-The host capability to change the file system: `open_options!`, `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `create_dir!`, `remove_file!`, `remove_dir!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_dir_all!`, `symlink!`, `hard_link!`, `set_permissions!`, `set_readonly!`, and `create!`.
-See [std-fs.write.open-options-methods](spec/std/fs.md#r-std-fs.write.open-options-methods).
+The host capability to change the file system: `open_options!`, `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `create_dir!`, `remove_file!`, `remove_dir!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_temp_dir!`, `remove_dir_all!`, `symlink!`, `hard_link!`, `set_permissions!`, `set_readonly!`, and `create!`.
+See [std-fs.write.owned-temp-methods](spec/std/fs.md#r-std-fs.write.owned-temp-methods).
 
 <a id="FsWrite.open_options"></a>
 ### `FsWrite.open_options`
@@ -502,6 +503,16 @@ fn open_options!(*mut self, path: Path, options: OpenOptions) -> Result[*mut dyn
 
 Opens with selected flags, retaining this provider as the handle owner.
 See [std-fs.options.provider](spec/std/fs.md#r-std-fs.options.provider).
+
+<a id="FsWrite.remove_temp_dir"></a>
+### `FsWrite.remove_temp_dir`
+
+```hd
+fn remove_temp_dir!(&mut self, path: Path) -> Result[void, FsError]
+```
+
+Removes an owned temporary tree; custom providers default to plain removal.
+See [std-fs.temp-dir.provider-remove](spec/std/fs.md#r-std-fs.temp-dir.provider-remove).
 
 <a id="FsWrite.set_readonly"></a>
 ### `FsWrite.set_readonly`
@@ -552,6 +563,16 @@ pub path: Path
 ```
 
 The created directory path; editing it does not change the tree owned by this guard.
+
+<a id="TempDir.close"></a>
+### `TempDir.close`
+
+```hd
+pub fn close!(self) -> Result[void, FsError]
+```
+
+Removes the original tree and returns its first cleanup error.
+See [std-fs.temp-dir.close](spec/std/fs.md#r-std-fs.temp-dir.close).
 
 <a id="TempDir.keep"></a>
 ### `TempDir.keep`

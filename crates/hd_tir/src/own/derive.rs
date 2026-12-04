@@ -2205,11 +2205,7 @@ pub(crate) fn local_lending_calls(
     counts: &[u32],
     last: &[u32],
 ) -> Vec<u32> {
-    let visit = || {
-        super::flow::charge(1);
-        #[cfg(test)]
-        super::effect_places::work(1);
-    };
+    let visit = || super::flow::charge(1);
     let mut calls = vec![NONE; b.len()];
     let mut work = Vec::new();
     for v in 0..b.len() {

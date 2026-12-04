@@ -8,12 +8,12 @@ use hd_base::{FileId, Hash128, NodeIdx, Span};
 use hd_cache::EntryKind;
 use hd_check::body::BodyCx;
 use hd_check::comparison::SourceFacts;
-use hd_diag::{Code, DiagBuf, FixSafety, Severity};
+use hd_diag::{Code, DiagBuf};
 use hd_project::MainSite;
 use hd_resolve::Src;
 use hd_resolve::facts::DeclView;
 
-use crate::{Lines, Reader, Run, Writer, u32_of};
+use crate::{Lines, Reader, Run, Writer, diag_rows, u32_of};
 
 /// What an analysis consumer asks a run to collect beyond a plain check.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -273,50 +273,23 @@ impl Run<'_> {
 /// Encodes one module's policy-free findings with line-relative spans.
 /// Root keys are checker-local identities and cannot cross a cache boundary.
 fn encode_cache(findings: &DiagBuf, lines: &Lines<'_>, file: FileId) -> Option<Vec<u8>> {
+    let foreign = |span: &Span| span.file != file;
+    if findings.root.iter().any(Option::is_some)
+        || findings.primary.iter().any(foreign)
+        || findings.edits.iter().any(|e| foreign(&e.span))
+        || (0..findings.len()).any(|i| findings.labels(i).iter().any(|(s, _)| foreign(s)))
+    {
+        return None;
+    }
     let mut w = Writer::default();
-    w.len_of(&findings.code);
-    for i in 0..findings.len() {
-        if findings.root[i].is_some() || findings.primary[i].file != file {
-            return None;
-        }
-        w.str(findings.code[i].as_str());
-        w.u8(match findings.severity[i] {
-            Severity::Error => 0,
-            Severity::Warning => 1,
-        });
-        lines.write(&mut w, findings.primary[i].lo);
-        lines.write(&mut w, findings.primary[i].hi);
-        w.str(findings.get_text(findings.message[i]));
-        let fixes = findings.fixes[i];
-        w.u32(fixes.len);
-        for fix in fixes.start..fixes.start + fixes.len {
-            let fix = fix as usize;
-            w.str(findings.get_text(findings.fix_title[fix]));
-            w.u8(match findings.fix_safety[fix] {
-                FixSafety::Exact => 0,
-                FixSafety::Suggestion => 1,
-            });
-            let edits = findings.fix_edits[fix];
-            w.u32(edits.len);
-            for edit in &findings.edits[edits.range()] {
-                if edit.span.file != file {
-                    return None;
-                }
-                lines.write(&mut w, edit.span.lo);
-                lines.write(&mut w, edit.span.hi);
-                w.str(findings.get_text(edit.text));
-            }
-        }
+    diag_rows::write_rows(&mut w, findings, lines, |w, i| {
         w.len_of(findings.labels(i));
         for (span, message) in findings.labels(i) {
-            if span.file != file {
-                return None;
-            }
-            lines.write(&mut w, span.lo);
-            lines.write(&mut w, span.hi);
+            lines.write(w, span.lo);
+            lines.write(w, span.hi);
             w.str(message);
         }
-    }
+    });
     Some(w.bytes)
 }
 
@@ -328,52 +301,11 @@ fn decode_cache(
     sink: &dyn AnalysisSink,
 ) -> Option<DiagBuf> {
     let mut r = Reader::new(bytes);
-    let mut findings = DiagBuf::default();
-    for _ in 0..r.count() {
-        let code = sink.diagnostic_code(r.str())?;
-        let severity = match r.u8() {
-            0 => Severity::Error,
-            1 => Severity::Warning,
-            _ => return None,
-        };
-        let primary = Span {
-            file,
-            lo: lines.read(&mut r),
-            hi: lines.read(&mut r),
-        };
-        let message = r.str().to_owned();
-        findings.push(code, severity, primary, &message, None);
+    let code = |name: &str| sink.diagnostic_code(name);
+    let findings = diag_rows::read_rows(&mut r, lines, file, code, |r, findings| {
         for _ in 0..r.count() {
-            let title = r.str().to_owned();
-            let safety = match r.u8() {
-                0 => FixSafety::Exact,
-                1 => FixSafety::Suggestion,
-                _ => return None,
-            };
-            let edits: Vec<(Span, String)> = (0..r.count())
-                .map(|_| {
-                    let span = Span {
-                        file,
-                        lo: lines.read(&mut r),
-                        hi: lines.read(&mut r),
-                    };
-                    (span, r.str().to_owned())
-                })
-                .collect();
-            let edits: Vec<(Span, &str)> = edits
-                .iter()
-                .map(|(span, text)| (*span, text.as_str()))
-                .collect();
-            findings.add_fix(&title, safety, &edits);
+            findings.add_label(diag_rows::read_span(r, lines, file), r.str());
         }
-        for _ in 0..r.count() {
-            let span = Span {
-                file,
-                lo: lines.read(&mut r),
-                hi: lines.read(&mut r),
-            };
-            findings.add_label(span, r.str());
-        }
-    }
+    })?;
     r.ok().then_some(findings)
 }

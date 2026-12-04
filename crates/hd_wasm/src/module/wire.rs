@@ -427,6 +427,8 @@ wire_enum!(Helper {
         19 => Opaque,
         20 => Panic(a),
         21 => PanicStr,
+        22 => LoanShare,
+        23 => LoanUnshare,
         24 => PanicWith,
         25 => ToBuf,
         26 => Alloc,
@@ -543,6 +545,7 @@ wire_enum!(Helper {
         138 => PathIsWindows,
         139 => NewCycle,
         140 => NewFixedCycle { size },
+        141 => LoanShared,
 });
 
 wire_enum!(Sym {
@@ -588,6 +591,9 @@ wire_enum!(Global {
     17 => NodeCap,
     18 => NodeLen,
     19 => NodeFree,
+    20 => SpillTab,
+    21 => SpillCap,
+    22 => SpillLen,
     23 => Waker,
     24 => WakeBit,
     25 => AllPolls,
@@ -1010,7 +1016,7 @@ fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 16;
+const VERSION: u32 = 15;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that is not stored: one the merge emits again in order, one whose

@@ -78,7 +78,7 @@ impl ScopeTraits {
     /// O(b + m) for b bindings and the m methods of the traits bound.
     fn new(scope: &ModuleScope, lookup: &Lookup<'_>) -> ScopeTraits {
         let mut out = ScopeTraits::default();
-        crate::work::trait_lookup(scope.binding.len() as u64);
+        crate::work::trait_lookup(scope.binding.len());
         for b in &scope.binding {
             if b.kind != BindingKind::Item {
                 continue;
@@ -90,7 +90,7 @@ impl ScopeTraits {
             let Some(ItemData::Trait(t)) = lookup.item(tr).map(|i| &i.data) else {
                 continue;
             };
-            crate::work::trait_lookup(t.methods.len() as u64);
+            crate::work::trait_lookup(t.methods.len());
             for &(n, m) in &t.methods {
                 out.by_method.entry(n).or_default().push((tr, m));
             }
@@ -123,7 +123,7 @@ impl TraitsInScope {
                 let Some(ItemData::Trait(t)) = lookup.item(l.def).map(|i| &i.data) else {
                     continue;
                 };
-                crate::work::trait_lookup(t.methods.len() as u64 + 1);
+                crate::work::trait_lookup(t.methods.len() + 1);
                 for &(n, m) in &t.methods {
                     by_method
                         .entry(n)
@@ -189,7 +189,7 @@ impl crate::body::BodyCx<'_> {
     pub(crate) fn trait_names(&self, tr: DefId, f: &mut dyn FnMut(Symbol)) -> bool {
         match self.lookup.item(tr).map(|i| &i.data) {
             Some(ItemData::Trait(t)) => {
-                crate::work::trait_lookup(t.methods.len() as u64 + 1);
+                crate::work::trait_lookup(t.methods.len() + 1);
                 for &(n, _) in &t.methods {
                     f(n);
                 }
@@ -219,7 +219,7 @@ impl crate::body::BodyCx<'_> {
             l.at(at, &mut out);
         }
         if let Some(bound) = self.scope_traits(at).by_method.get(&sym) {
-            crate::work::trait_lookup(bound.len() as u64);
+            crate::work::trait_lookup(bound.len());
             out.extend(bound);
         }
         // Only the traits the index holds are candidates, as before the

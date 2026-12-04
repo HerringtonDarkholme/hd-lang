@@ -10,8 +10,8 @@
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "rt:list_buf" (func $rt:list_buf (param i32) (result i32)))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
+  (import "fixture" "rt:loan_unshare" (func $rt:loan_unshare (param i32)))
+  (import "fixture" "rt:loan_share" (func $rt:loan_share (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -431,7 +431,7 @@
         i32.eq
         if
           local.get $t5
-          call $loan_unshare
+          call $rt:loan_unshare
         else
           local.get $t5
           local.get $t4
@@ -456,7 +456,7 @@
       i32.eq
       if
         local.get $t5
-        call $loan_share
+        call $rt:loan_share
       else
         local.get $t5
         local.get $d
@@ -507,7 +507,7 @@
         i32.eq
         if
           local.get $t6
-          call $loan_unshare
+          call $rt:loan_unshare
         else
           local.get $t6
           local.get $d
@@ -534,7 +534,7 @@
         i32.eq
         if
           local.get $t5
-          call $loan_unshare
+          call $rt:loan_unshare
         else
           local.get $t5
           local.get $d
@@ -648,7 +648,7 @@
         i32.eq
         if
           local.get $t3
-          call $loan_unshare
+          call $rt:loan_unshare
         else
           local.get $t3
           local.get $t4
@@ -673,7 +673,7 @@
       i32.eq
       if
         local.get $t3
-        call $loan_share
+        call $rt:loan_share
       else
         local.get $t3
         local.get $d
@@ -724,7 +724,7 @@
         i32.eq
         if
           local.get $t6
-          call $loan_unshare
+          call $rt:loan_unshare
         else
           local.get $t6
           local.get $d
@@ -751,7 +751,7 @@
         i32.eq
         if
           local.get $t3
-          call $loan_unshare
+          call $rt:loan_unshare
         else
           local.get $t3
           local.get $d

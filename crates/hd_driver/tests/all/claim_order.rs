@@ -144,7 +144,7 @@ fn a_rejected_parse_abandons_its_claim_before_the_next_query() {
     }
 }
 
-/// A store that claims every `check` and `graph` miss, and whose
+/// A store that claims every `check`, `iface` and `graph` miss, and whose
 /// put of `stop`'s kind fails: the computation that missed it ends
 /// without its put, as an internal stop ends it (#2021).
 struct Stops {
@@ -156,7 +156,8 @@ struct Stops {
 impl CacheStore for Stops {
     fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
         let found = self.inner.get(kind, key);
-        if found.is_none() && matches!(kind, EntryKind::Check | EntryKind::Graph) {
+        if found.is_none() && matches!(kind, EntryKind::Check | EntryKind::Iface | EntryKind::Graph)
+        {
             self.held.lock().unwrap().push((kind, *key));
         }
         found
@@ -182,12 +183,18 @@ impl CacheStore for Stops {
 
 /// Each claimed kind's computation ends its claim on every exit, not
 /// only at its put: a `check` miss (`module_prep` through
-/// `module_finish`) and a `graph` miss (the coherence rows, the
-/// package's parts) that stop before their puts
+/// `module_finish`), an `iface` miss (`unit_iface`, the read list and
+/// the interface) and a `graph` miss (a unit's header findings, the
+/// coherence rows, the package's parts) that stop before their puts
 /// leave no claim held, and a build that finishes leaves none either.
 #[test]
 fn a_computation_that_stops_before_its_put_ends_its_claim() {
-    for stop in [None, Some(EntryKind::Check), Some(EntryKind::Graph)] {
+    for stop in [
+        None,
+        Some(EntryKind::Check),
+        Some(EntryKind::Iface),
+        Some(EntryKind::Graph),
+    ] {
         let mut sources = MemorySources::default();
         sources.insert("main.hd", include_str!("programs/claim_order/stops.hd"));
         sources.insert("util/util.hd", "pub fn one() -> i32: 1\n");

@@ -3,8 +3,8 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
+  (import "fixture" "rt:loan_unshare" (func $rt:loan_unshare (param i32)))
+  (import "fixture" "rt:loan_share" (func $rt:loan_share (param i32)))
   (import "fixture" "impl Slots.at" (func $"impl Slots.at" (param i32 i32) (result i32)))
   (import "fixture" "later" (func $later (param i32) (result i32)))
   (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
@@ -84,7 +84,7 @@
                 i32.eq
                 if
                   local.get $t4
-                  call $loan_unshare
+                  call $rt:loan_unshare
                 else
                   local.get $t4
                   local.get $t5
@@ -109,7 +109,7 @@
               i32.eq
               if
                 local.get $t4
-                call $loan_share
+                call $rt:loan_share
               else
                 local.get $t4
                 local.get $t0
@@ -146,7 +146,7 @@
                 i32.eq
                 if
                   local.get $t7
-                  call $loan_unshare
+                  call $rt:loan_unshare
                 else
                   local.get $t7
                   local.get $t5
@@ -171,7 +171,7 @@
               i32.eq
               if
                 local.get $t7
-                call $loan_share
+                call $rt:loan_share
               else
                 local.get $t7
                 local.get $t0
@@ -214,7 +214,7 @@
               i32.eq
               if
                 local.get $t4
-                call $loan_unshare
+                call $rt:loan_unshare
               else
                 local.get $t4
                 local.get $alias
@@ -241,7 +241,7 @@
               i32.eq
               if
                 local.get $t7
-                call $loan_unshare
+                call $rt:loan_unshare
               else
                 local.get $t7
                 local.get $alias
@@ -285,8 +285,8 @@
 == @build: release
 (module
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
+  (import "fixture" "rt:loan_unshare" (func $rt:loan_unshare (param i32)))
+  (import "fixture" "rt:loan_share" (func $rt:loan_share (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "later" (func $later (param i32) (result i32)))
   (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
@@ -359,7 +359,7 @@
             i32.eq
             if
               local.get $t1
-              call $loan_unshare
+              call $rt:loan_unshare
             else
               local.get $t1
               local.get $t2
@@ -382,7 +382,7 @@
           i32.eq
           if
             local.get $t1
-            call $loan_share
+            call $rt:loan_share
           else
             local.get $t1
             local.get $pick
@@ -425,7 +425,7 @@
             i32.eq
             if
               local.get $t4
-              call $loan_unshare
+              call $rt:loan_unshare
             else
               local.get $t4
               local.get $t2
@@ -448,7 +448,7 @@
           i32.eq
           if
             local.get $t4
-            call $loan_share
+            call $rt:loan_share
           else
             local.get $t4
             local.get $pick
@@ -495,7 +495,7 @@
           i32.eq
           if
             local.get $t1
-            call $loan_unshare
+            call $rt:loan_unshare
           else
             local.get $t1
             local.get $t2
@@ -521,7 +521,7 @@
           i32.eq
           if
             local.get $t4
-            call $loan_unshare
+            call $rt:loan_unshare
           else
             local.get $t4
             local.get $t2

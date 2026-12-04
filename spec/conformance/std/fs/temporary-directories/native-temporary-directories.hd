@@ -1,5 +1,5 @@
 # test: native filesystem temporary trees are removed on normal, error and cancelled exits.
-# Spec: std-fs.temp-dir.atomic, std-fs.temp-dir.cleanup-on-exit, std-fs.temp-dir.keep.
+# Spec: std-fs.temp-dir.atomic, std-fs.temp-dir.cleanup-scopes, std-fs.temp-dir.keep, std-fs.temp-dir.host-permissions, std-fs.temp-dir.host-links, std-fs.temp-dir.close.
 # expect-stdout: normal error cancellation cleaned
 use std.fs.{FsRead, FsWrite, FsError, temp_dir, stat, write_text, read_text, remove_dir_all}
 use std.path.Path
@@ -9,24 +9,32 @@ use std.testing.{assert, assert_equal}
 struct Seen:
     path: Path = Path("")
 
+fn readonly_tree!(path: Path) -> Result[void, FsError] $ FsWrite:
+    $.use(FsWrite).create_dir_all!(path.join("nested"))?
+    write_text!(path.join("nested/file"), "data")?
+    $.use(FsWrite).set_permissions!(path.join("nested/file"), 0o400)?
+    $.use(FsWrite).set_permissions!(path.join("nested"), 0)?
+    $.use(FsWrite).set_permissions!(path, 0o500)
+
 fn ordinary!() -> Result[Path, FsError] $ FsWrite:
     using! dir = temp_dir!("normal-")?
     $.use(FsWrite).create_dir_all!(dir.path.join("nested"))?
     file := dir.path.join("nested/file")
     write_text!(file, "data")?
     assert_equal($.use(FsWrite).remove_dir_all!(file), .Err(FsError.NotADirectory(file)))
+    readonly_tree!(dir.path)?
     .Ok(dir.path)
 
 fn fail!(seen: *mut Seen) -> Result[void, FsError] $ FsWrite:
     using! dir = temp_dir!("error-")?
     seen.path = dir.path
-    write_text!(dir.path.join("file"), "data")?
+    readonly_tree!(dir.path)?
     .Err(.Other("expected failure"))
 
 fn wait!(seen: *mut Seen, rx: Receiver[bool]) -> bool $ FsWrite:
     using! dir = temp_dir!("cancel-").expect("fresh directory")
     seen.path = dir.path
-    _ := write_text!(dir.path.join("file"), "data").expect("write")
+    readonly_tree!(dir.path).expect("read-only tree")
     rx.recv!().unwrap_or(true)
 
 fn ready!() -> bool:
@@ -56,4 +64,10 @@ pub fn main!() -> void $ FsRead + FsWrite + Console:
     assert_equal(read_text!(kept.join("data")), .Ok("retained"))
     remove_dir_all!(kept).expect("explicit cleanup")
     assert_equal(stat!(kept), .Ok(.None))
+    using! explicitly = temp_dir!("explicit-").expect("explicit directory")
+    explicit_path := explicitly.path
+    readonly_tree!(explicit_path).expect("read-only explicit tree")
+    assert_equal(explicitly.close!(), .Ok(()))
+    assert_equal(stat!(explicit_path), .Ok(.None))
+    assert_equal(explicitly.close!(), .Ok(()))
     println("normal error cancellation cleaned")

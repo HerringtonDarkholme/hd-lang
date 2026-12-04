@@ -25,11 +25,11 @@ says.
 
 | Kind | Content | Written by | Read by |
 | --- | --- | --- | --- |
-| `iface` | nothing since #2723: a unit's interface is its row of its source set's `depfiles` record. The kind stays so that a disk index an earlier hd wrote still reads as valid | none | none |
+| `iface` | a unit interface blob (§4.11), its anchored diagnostics, private and loop names, module uses; under `reads_key`, the unit's read list | `UnitIface` | dependents' keys, resolution, coherence, `hd doc` |
 | `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), test registrations, the init summary, `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text, #2423); a REPL input adds its bindings | `ModuleFinish` | output, `InitOrder`, D2, `hd check --tests`, `hd test` |
 | `parse` | empty: its presence says a file's bytes parse with no diagnostic | `ModulePrep` | `ModulePrep`, before trusting a `check` hit |
-| `graph` | one entry per package run for the overlap findings and every unit's init order, keyed by their part keys; one entry per package for the coherence rows (§5.3) | the last of `Coherence` and the `InitOrder`s to finish; `Coherence` for the rows | output, `PackageResult`, D2; `Coherence` |
-| `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses and read list, then its header findings and use diagnostics (`hdr_key`); per run key, the stored package result and a caller's stored report (§5.5) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
+| `graph` | stage-B header findings and the unit's use diagnostics per unit (`hdr_key`); one entry per package run for the overlap findings and every unit's init order, keyed by their part keys; one entry per package for the coherence rows (§5.3) | `HeaderCheck`; the last of `Coherence` and the `InitOrder`s to finish; `Coherence` for the rows | output, `PackageResult`, D2; `Coherence` |
+| `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows; per run key, the stored package result and a caller's stored report (§5.5) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
 | `link` | the program's Wasm, keyed by `prog_key`; the REPL prelude with its session exports | `Link` | D2, the REPL |
 | `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash (#1423). A dev build's package body (#2028) and generic instance (#2106) add the root package's key and settings and the program's declarations, each non-std module's checked items hash and each unit's impl heads, so a body edit that infers the same signature keeps them; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, checked on load | `Collect`, after the passes on a miss | `Collect`, before running them |
 | `unit` | one instance's emitted unit in a dev link, before the link's finish (#2423, `crates/hd_wasm/DESIGN.md` §23.41), in sections: each other instance its emission read with that instance's content hash then, checked on load; the type tables of its types; the unit. Keyed by the run (toolchain, pipeline, profile and settings), the link's program-wide facts, the instance key and the instance's content, which holds the deep hash of each non-std declaration its body, type arguments, call targets and loan rows name (`hd_driver/src/unit_decls.rs`), so an added function no unit reaches keeps every key | `Link`, after emitting a unit | `Link`, before emitting it |
@@ -146,11 +146,10 @@ code_key      = H("code", pipeline, profile, instance key, item TIR hash,
   run's `World` and notes each module path asked about and each unit
   whose interface was opened. Binding F's uses reads quietly: a use's
   reads count only when a lookup during the lowering consults a name it
-  binds, and are then read again, recorded. That read list is in F's
-  unit row (§5.5), beside the interface, under `reads_key(F)`. On a run,
-  `UnitIface(F)` reads the list, answers each read now, and takes the
-  row's interface when those answers give its `iface_key(F)`. A miss
-  builds F and rewrites the row.
+  binds, and are then read again, recorded. That read list is an `iface`
+  entry keyed by `reads_key(F)`. On a run, `UnitIface(F)` reads the list, answers each
+  read now, and looks up `iface_key(F)` over those answers. A miss builds
+  F and rewrites the list when it changed.
 - **A read's answer.** For a module path: its unit, whether a use may
   name it, whether it is test-only code, and, when its unit's
   interface was opened, that interface's deep hash and names hash (the
@@ -166,11 +165,11 @@ code_key      = H("code", pipeline, profile, instance key, item TIR hash,
   dependency names.
 - **A REPL input keeps its closure.** Its session scope reads the
   earlier inputs outside the `World`, so its `iface_key` lists every
-  other unit of its closure with its deep hash, as before #248, and its
-  row's read list is not consulted.
-- **What a recorded read costs.** A warm `UnitIface` reads its row of
-  the set's record, which a run reads once; the record is written only
-  when a row changed.
+  other unit of its closure with its deep hash, as before #248, and it
+  writes no read list.
+- **What a recorded read costs.** A warm `UnitIface` opens two entries,
+  the read list and the interface, where a closure key needs one. The
+  list is written only when it changes.
 - **Argument-owned impls need no extra hash.** A goal with an open trait
   argument reads impls owned only through a trait argument, from any
   unit in the asking context's closure
@@ -262,8 +261,8 @@ code_key      = H("code", pipeline, profile, instance key, item TIR hash,
   the template, in a function whose signature is written, rechecks no
   other module.
 - **Locations are not semantic.** `iface_key` ignores source positions,
-  so a whitespace edit above a declaration keeps it. A unit's interface
-  row therefore stores no absolute position: a span in it is a **token
+  so a whitespace edit above a declaration keeps it. An `iface` entry
+  therefore stores no absolute position: a span in it is a **token
   anchor**, a declaration's stable path, a token index and count among
   that declaration's tokens, and byte offsets inside the first and last
   token ([docs/compiler/data-structures.md §3.7](../../docs/compiler/data-structures.md#37-spans-and-files)).
@@ -1053,12 +1052,8 @@ A warm run reads no source file it does not check, and hashes none
 - **Unit rows** (#2347, `hd_driver::rows::UnitRows`). Beside the module
   rows, under their own kind, one `depfiles` entry holds per unit, by
   its path: its `reads_key`, its interface key, the read list and the
-  interface's sections, then its last header key and the header
-  findings. Every set has these rows, the only store of both: a set with
-  no identity (a REPL session outside a package, a test's or a fixture's
-  memory set) keeps them under its package's name, and each row checks
-  its own keys (#2723). A REPL input's listing is partial: it lists the
-  session up to that input, so the later inputs' rows stay. A unit whose `reads_key` matches and whose read
+  `iface` entry's sections, then its last header key and the `graph`
+  entry's findings. A unit whose `reads_key` matches and whose read
   answers give the row's interface key takes its interface from the row;
   a header check whose key matches takes the findings. So a warm run
   reads no entry for an unchanged unit, as with folders it read one
