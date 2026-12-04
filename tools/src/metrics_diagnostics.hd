@@ -1,9 +1,10 @@
 use pkg.doc_files.ToolError
 use pkg.metrics_corpus.Mistake
 use pkg.metrics_template.{Engine, space}
+use pkg.metrics_json.record
 use pkg.numbers.number_label
 use pkg.spec_rules.{group, pattern}
-use std.encoding.json.{Json, parse}
+use std.encoding.json.Json
 use std.text.Parse
 
 pub struct Diagnostic:
@@ -70,11 +71,10 @@ fn truthy(value: Json?) -> bool:
 pub fn diagnostics(text: string) -> Result[List[Diagnostic], ToolError]:
     engine := Engine::new()?
     let mut found: List[Diagnostic] = []
+    let line_number = 0
     for line in text.split("\n"):
-        trimmed := engine.trim(line)
-        if !trimmed.starts_with("{"):
-            continue
-        let .Ok(value) = parse(trimmed) else:
+        line_number += 1
+        let .Some(value) = record(&engine, line, line_number)? else:
             continue
         if value.get("kind").and_then(fn(kind): kind.as_text()).unwrap_or("") != "diagnostic":
             continue
@@ -144,7 +144,7 @@ tests:
 
     it("metrics diagnostics: ignores non-diagnostics and preserves file and line display"):
         found := diagnostics(
-            "noise\n{}\n[{}]\n{bad\n{\"kind\":\"summary\"}\n{\"kind\":\"diagnostic\",\"code\":\"a\",\"line\":6}\n{\"kind\":\"diagnostic\",\"code\":\"b\",\"line\":\"9\",\"file\":\"case.hd\"}\n",
+            "noise\n{}\n[{}]\n{\"kind\":\"summary\"}\n{\"kind\":\"diagnostic\",\"code\":\"a\",\"line\":6}\n{\"kind\":\"diagnostic\",\"code\":\"b\",\"line\":\"9\",\"file\":\"case.hd\"}\n",
         )
             .expect("records")
         assert_equal(describe(found), "a@6 b@case.hd:9")
@@ -189,3 +189,6 @@ tests:
             marker_problem(text, []).expect("markers"),
             .Some("marked lines not reported: unknown-name@1 syntax-error@2"),
         )
+
+    it("metrics diagnostics reject malformed JSON instead of claiming a clean check"):
+        assert(diagnostics("{\"kind\":\"diagnostic\",\"other\":1e400}").is_err())

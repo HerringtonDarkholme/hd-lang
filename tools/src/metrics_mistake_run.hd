@@ -4,7 +4,8 @@ use pkg.metrics_fixit.{fix_of, has_fix_field, apply_edits}
 use pkg.metrics_capture.run as capture
 use pkg.metrics_process.{HdCommand, invoke_timed}
 use pkg.metrics_template.Engine
-use std.encoding.json.{Json, parse}
+use std.encoding.json.Json
+use pkg.metrics_json.record
 use std.fs.{FsRead, FsWrite, temp_dir, list_dir, read_text, write_text}
 use std.path.Path
 use std.process.Process
@@ -30,11 +31,10 @@ pub fn diagnostic_rows(
 ) -> Result[(List[Json], List[usize]), ToolError]:
     let mut rows: List[Json] = []
     let mut sizes: List[usize] = []
+    let line_number = 0
     for line in text.split("\n"):
-        trimmed := engine.trim(line)
-        if !trimmed.starts_with("{"):
-            continue
-        let .Ok(value) = parse(trimmed) else:
+        line_number += 1
+        let .Some(value) = record(engine, line, line_number)? else:
             continue
         if value.get("kind").and_then(fn(item): item.as_text()) == .Some("diagnostic"):
             rows.push(value)
@@ -243,3 +243,11 @@ tests:
                 assert(stat!(received.command.current_dir.expect("cwd")).expect("stat").is_none())
         assert_equal(process.spawned().len(), 1)
         assert_equal(process.received().len(), 1)
+
+    it("mistake diagnostic rows reject malformed records while retaining raw byte lengths"):
+        engine := Engine::new().expect("engine")
+        line := "  {\"kind\":\"diagnostic\",\"code\":\"snow-雪\"}  "
+        let (rows, sizes) = diagnostic_rows(&engine, line).expect("record")
+        assert_equal(rows.len(), 1)
+        assert_equal(sizes, [line.len()])
+        assert(diagnostic_rows(&engine, "{\"kind\":\"diagnostic\",\"other\":1e400}").is_err())

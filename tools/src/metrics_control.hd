@@ -46,33 +46,6 @@ fn native!(
     builder: &Builder,
     tasks: &Tasks,
 ) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console + Sys:
-    if (
-        definition.task == .Some("metrics-mistakes")
-        || definition.task == .Some("metrics-disk")
-        || definition.task == .Some("metrics-fmt")
-        || definition.task == .Some("metrics-cache-growth")
-        || definition.task == .Some("metrics-cache-contention")
-        || definition.task == .Some("metrics-test-latency")
-        || definition.task == .Some("metrics-parallel-speedup")
-        || definition.task == .Some("metrics-cold-check")
-        || definition.task == .Some("metrics-fetch-dedup")
-        || definition.task == .Some("metrics-edit-latency")
-        || definition.task == .Some("metrics-check-cost")
-    ):
-        return .Ok(
-            tasks.results!(definition.task.expect("native task"), hd)?
-                .filter(fn(row): row.metric == definition.name)
-        )
-    if definition.task == .Some("metrics-dead-code"):
-        return .Ok(metrics_dead_code.run!(root, hd, builder))
-    if definition.task == .Some("metrics-answer-size"):
-        return metrics_answer_size.run!(root, hd, cache, keep)
-    if definition.task == .Some("metrics-conformance"):
-        return metrics_conformance.run!(root, suite, keep)
-    using! directory = temp_dir!("hd-metrics-${definition.name}-")
-        .map_err(fn(error): ToolError.Host("$error"))?
-    if keep:
-        _ := directory.keep()
     match definition.task:
         .Some("metrics-dead-code") => .Ok(metrics_dead_code.run!(root, hd, builder))
         .Some("metrics-answer-size") => metrics_answer_size.run!(root, hd, cache, keep)

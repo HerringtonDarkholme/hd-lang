@@ -217,3 +217,5 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-04 | Continued an expression after its closing parenthesis with `&&` | expected an expression, found `&&` | Yes | Enclose the whole continued expression in parentheses. | GPT-6 Codex |
 | 2026-12-04 | Put an unparenthesized `if` in a same-line comparison closure | a same-line suite cannot contain `if`; put the body on an indented line | Yes | Parenthesize the conditional expression. | GPT-6 Codex |
 | 2026-12-04 | Closed a multiline provider header at the same indentation as its body | expected an indented suite, found a line that is not indented deeper | Yes | Put the closing header parenthesis at the header indentation. | GPT-6 Codex |
+| 2026-12-04 | Used a four-digit unbraced Unicode escape in an HD test string | invalid Unicode escape sequence | Yes | Use the braced `\u{feff}` escape. | GPT-6 Codex |
+| 2026-12-04 | Closed a multiline closure call on the body line | expected a line ending before `)` after a closure body | Yes | Keep the closure expression on one line before formatting. | GPT-6 Codex |
