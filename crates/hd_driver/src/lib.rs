@@ -3268,17 +3268,9 @@ fn build_packages_inner(
     {
         let _span = phase("tasks");
         let mut g = TaskGraph::default();
-        let mut skims = Vec::new();
-        for (file, i) in (0u32..).zip(0..n) {
-            skims.push(g.add(TaskKind::Skim(file), &[]));
-            // The supplied std always parses, so analysis parses it only
-            // where a later stage reads it (`parse_of`).
-            let supplied_std = supplied_std.is_some()
-                && usize::from(run.table.modules[i].package) + 1 == run.table.packages.len();
-            if matches!(goal, Goal::Analyze | Goal::CheckTests) && !supplied_std {
-                g.add(TaskKind::Parse(file), &[]);
-            }
-        }
+        let skims: Vec<TaskId> = (0..u32_of(n))
+            .map(|file| g.add(TaskKind::Skim(file), &[]))
+            .collect();
         g.add(TaskKind::UnitGraph, &skims);
         let _graph_claim = GraphClaim(&run);
         let exec = |id: TaskId, kind: TaskKind, sp: &dyn Spawn| run.exec(id, kind, sp);
@@ -4504,6 +4496,26 @@ impl Run<'_> {
         // wait here for this one's, or this one for theirs.
         self.rows
             .claim(&self.table, &built, |m| self.skim_of(m).file.source_hash);
+        // Each parse a stage reads runs as its own task first: every
+        // module analysis reports on (the supplied std always parses, so
+        // analysis parses it only where a later stage reads it), and each
+        // module of a built unit that no row says parses. A unit's
+        // interface waits for its modules' parses, so a unit of many
+        // modules (std's cycle through `std.cmp`) parses on every thread,
+        // not inside its one interface task (#2627). Cost: one task per
+        // module parsed, none for a module a row certifies.
+        let supplied_std = self.package != "std";
+        let parse_task: Vec<Option<TaskId>> = (self.table.modules.iter().enumerate())
+            .map(|(m, module)| {
+                let std =
+                    supplied_std && usize::from(module.package) + 1 == self.table.packages.len();
+                let read = built[module.unit.idx()]
+                    && !self
+                        .rows
+                        .parsed(&self.table, m, self.skim_of(m).file.source_hash);
+                ((self.analyze() && !std) || read).then(|| sp.add(TaskKind::Parse(u32_of(m)), &[]))
+            })
+            .collect();
         let mut iface_task: Vec<Option<TaskId>> = vec![None; nf];
         // The tasks building `units`: a unit read from the session has no
         // task, so one that uses it waits for the tasks of its closure.
@@ -4525,7 +4537,9 @@ impl Run<'_> {
             deps
         };
         for &f in g.order.iter().filter(|f| built[f.idx()]) {
-            let deps = tasks_of(&g.uses[f.idx()], &iface_task);
+            let mut deps = tasks_of(&g.uses[f.idx()], &iface_task);
+            let modules = &self.table.units[f.idx()].modules;
+            deps.extend(modules.iter().filter_map(|m| parse_task[m.idx()]));
             let t = sp.add(TaskKind::UnitIface(f.raw()), &deps);
             iface_task[f.idx()] = Some(t);
         }
