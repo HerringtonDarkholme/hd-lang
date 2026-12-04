@@ -2,15 +2,14 @@
 //! the known-value decisions. It reads only the body's own TIR, so it runs
 //! once per body, never per instance.
 
-use hd_tir::ir::{Body, Tag};
+use hd_tir::ir::{Body, LocalStores, Tag};
 
 /// What `devirt_known` and `closure_spec` read of a body's data flow
 /// (options A1 and A2 of `crates/hd_opt/DESIGN.md` (known closure calls)).
 #[derive(Default)]
 pub struct ValueFlow {
-    /// Per local: how many `Store`s write it or a field of it, and the last
-    /// one's value (`u32::MAX` for a field's).
-    sets: Vec<(u32, u32)>,
+    /// Per local: the `Store`s that write it or a field of it.
+    sets: LocalStores,
     /// Each instruction's sub-body (`Body::inst_subs`).
     subs: Vec<u32>,
     /// The item's own parameter locals, in parameter order: those of sub 0,
@@ -27,14 +26,7 @@ impl ValueFlow {
     #[must_use]
     pub fn new(body: &Body) -> Self {
         use hd_tir::ir::local_flags::PARAM;
-        let mut sets: Vec<(u32, u32)> = vec![(0, u32::MAX); body.local_flags.len()];
-        for i in 0..body.len() {
-            if let Some((l, whole)) = body.stored_local(i)
-                && let Some(s) = sets.get_mut(l.idx())
-            {
-                *s = (s.0 + 1, if whole { body.data[i][1] } else { u32::MAX });
-            }
-        }
+        let sets = LocalStores::new(body);
         let mut in_sub = vec![false; body.local_flags.len()];
         for sub in 1..body.sub_params.len() {
             for &l in body.sub_param_locals(sub) {
@@ -122,9 +114,7 @@ impl ValueFlow {
         if let Some(l) = body.local_read(made) {
             let l = l.idx();
             let flags = body.local_flags.get(l).copied().unwrap_or(PARAM);
-            let &(1, value) = self.sets.get(l)? else {
-                return None;
-            };
+            let value = self.sets.unique(l)?;
             if flags & (PARAM | MUTATED | CAPTURED_ASSIGNED) != 0 {
                 return None;
             }
@@ -146,7 +136,7 @@ impl ValueFlow {
         let l = body.local_read(g)?.raw();
         let p = self.params.iter().position(|&x| x == l)?;
         let flags = body.local_flags[l as usize];
-        let written = self.sets.get(l as usize).is_some_and(|s| s.0 != 0);
+        let written = !self.sets[l as usize].is_empty();
         (flags & (ASSIGNED | MUTATED | CAPTURED_ASSIGNED) == 0 && !written)
             .then(|| u32::try_from(p).expect("params"))
     }

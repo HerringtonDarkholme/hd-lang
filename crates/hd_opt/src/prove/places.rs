@@ -217,7 +217,7 @@ impl<'a> Defs<'a> {
     /// local no reference, cell or capture can change behind its store.
     fn single(&self, k: usize, at: usize) -> Option<u32> {
         let b = self.b;
-        let [(set, value)] = self.sets.stores[k].as_slice() else {
+        let [(set, value)] = &self.sets.stores[k] else {
             return None;
         };
         (*value != NONE

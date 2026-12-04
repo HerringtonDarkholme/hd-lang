@@ -33,8 +33,8 @@
 use hd_base::LocalId;
 use hd_base::SliceSort as _;
 use hd_tir::ir::{
-    Body, Callee, Coercion, IntrinsicOp, NONE, Nest, Place, PlaceRoot, PrimOp, Proj, ReadMode, Ref,
-    Step, Tag, Topology, local_flags,
+    Body, Callee, Coercion, IntrinsicOp, LocalStores, NONE, Nest, Place, PlaceRoot, PrimOp, Proj,
+    ReadMode, Ref, Step, Tag, Topology, local_flags,
 };
 use hd_tir::own::ElementChecks;
 use hd_types::{Prim, Ty};
@@ -346,7 +346,7 @@ impl ListRoot {
 struct Sets {
     /// Each local's stores, with the value of a store into all of it
     /// (`NONE` for a field's).
-    stores: Vec<Vec<(u32, u32)>>,
+    stores: LocalStores,
     /// Each local's `move` reads and `Drop`s of a place rooted at it, in
     /// instruction order.
     empties: Vec<Vec<u32>>,
@@ -362,7 +362,6 @@ struct Sets {
 impl Sets {
     fn new(b: &Body) -> Self {
         let locals = b.local_ty.len();
-        let mut sets = vec![Vec::new(); locals];
         let mut empties = vec![Vec::new(); locals];
         let mut referenced = vec![false; locals];
         let mut breaks = vec![0; b.len()];
@@ -372,10 +371,6 @@ impl Sets {
                 && let Some(n) = breaks.get_mut(blk as usize)
             {
                 *n += 1;
-            }
-            if let Some((local, whole)) = b.stored_local(i) {
-                let value = if whole { b.data[i][1] } else { NONE };
-                sets[local.idx()].push((hd_tir::ir::u32_of(i), value));
             }
             let empties_place = b.tags[i] == Tag::Drop
                 || b.tags[i] == Tag::Read && b.data[i][1] == ReadMode::Move as u32;
@@ -391,7 +386,7 @@ impl Sets {
             }
         }
         Sets {
-            stores: sets,
+            stores: LocalStores::new(b),
             empties,
             referenced,
             breaks,
@@ -762,7 +757,7 @@ impl Lists<'_> {
                             & (local_flags::CAPTURED | local_flags::CAPTURED_ASSIGNED)
                             == 0 =>
                 {
-                    let [(set, value)] = self.sets.stores[l].as_slice() else {
+                    let [(set, value)] = &self.sets.stores[l] else {
                         break;
                     };
                     if !self.dominates(*set, r) {
@@ -875,7 +870,7 @@ impl Lists<'_> {
         // xs.len()`, #2186).
         let len = match bound {
             Some(bound) => {
-                let [(bound_set, value)] = self.sets.stores[bound].as_slice() else {
+                let [(bound_set, value)] = &self.sets.stores[bound] else {
                     return None;
                 };
                 if !self.dominates(*bound_set, l) {

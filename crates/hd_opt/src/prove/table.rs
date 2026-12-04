@@ -222,7 +222,7 @@ impl Lists<'_> {
         }
         let len = match bound {
             Some(bound) => {
-                let [(set, value)] = self.sets.stores[bound].as_slice() else {
+                let [(set, value)] = &self.sets.stores[bound] else {
                     return None;
                 };
                 if !self.dominates(*set, l) {
