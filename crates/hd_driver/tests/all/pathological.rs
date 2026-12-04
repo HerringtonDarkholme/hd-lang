@@ -6239,3 +6239,58 @@ fn call_cycle_rows_cost_linear_solve_work_in_width_and_fan() {
         }
     }
 }
+
+// Resolver: #2678, the embedding checks (`data.embed.depth`,
+// `data.embed.cycle`) enter each struct once and read each embedded field
+// once. Before, the depth check enumerated every path: x6 per four structs
+// when each `S{i}` embeds `S{i+1}` and `S{i+2}`, and a chain cost more
+// than a hundred times as much for four times the structs.
+fn embedding_graph(n: usize, skip: bool) -> String {
+    let mut out = String::new();
+    for i in 0..n {
+        let _ = writeln!(out, "struct S{i}:");
+        if i + 1 < n {
+            let _ = writeln!(out, "    S{}", i + 1);
+        }
+        if skip && i + 2 < n {
+            let _ = writeln!(out, "    S{}", i + 2);
+        }
+        let _ = writeln!(out, "    f{i}: i32\n");
+    }
+    out.push_str("pub fn main() -> void $ Console:\n    println(\"ok\")\n");
+    out
+}
+
+#[test]
+fn embedding_depth_check_is_linear_in_the_structs() {
+    on_small_stack(|| {
+        // The first build also lowers the standard library; keep it out of
+        // the counts.
+        compile(&embedding_graph(2, false), &Goal::Analyze);
+        for (label, skip, sizes) in [
+            ("two edges per struct", true, [36, 72]),
+            ("a chain", false, [1_000, 4_000]),
+        ] {
+            let mut base = 0;
+            for n in sizes {
+                let (out, steps) = hd_resolve::work::count_embed_steps(|| {
+                    compile(&embedding_graph(n, skip), &Goal::Analyze)
+                });
+                assert!(out.diags.has_errors(), "{label} {n}: too deep expected");
+                eprintln!("embedding: {label}, {n} structs: {steps} steps");
+                assert!(steps > 0, "{label} {n}: no embedding steps counted");
+                eprintln!("embedding: {label}, {n} structs: {steps} steps");
+                assert!(steps > 0, "{label} {n}: no embedding steps counted");
+                if base == 0 {
+                    base = steps;
+                }
+                let ratio = sizes[1] as u64 / sizes[0] as u64;
+                assert!(
+                    steps <= base * ratio * 5 / 4,
+                    "{label}: embedding steps for {} and {n}: {base}, {steps}",
+                    sizes[0]
+                );
+            }
+        }
+    });
+}

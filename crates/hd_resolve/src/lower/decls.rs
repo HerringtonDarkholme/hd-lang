@@ -24,6 +24,9 @@ use crate::view::Src;
 /// The embedding chain limit of `data.embed.depth`.
 const MAX_EMBED_DEPTH: usize = 3;
 
+/// The longest chain length the depth walk counts: the first past the limit.
+const EMBED_CAP: usize = MAX_EMBED_DEPTH + 1;
+
 /// The unit's modules with their heads and lowered items.
 struct Unit<'a, 't> {
     names: Names<'a>,
@@ -495,22 +498,36 @@ impl Unit<'_, '_> {
                 })
                 .collect()
         };
-        let reaches = |from: DefId, to: DefId| -> Option<Vec<DefId>> {
-            // A path of embedded types from `from` to `to`, if any.
+        // A path of embedded types from `from` to `to`, if any, that stays
+        // inside `to`'s strongly connected component: a type outside it
+        // cannot reach `to`, so skipping it keeps the path DFS finds. Each
+        // stack entry is an arena slot with a link to its parent, so no
+        // entry copies its path.
+        let reaches = |from: DefId, to: DefId, in_comp: &dyn Fn(DefId) -> bool| {
             let mut seen = HashSet::default();
-            let mut stack = vec![vec![from]];
-            while let Some(path) = stack.pop() {
-                let last = path[path.len() - 1];
-                if last == to && path.len() > 1 {
+            let mut arena: Vec<(DefId, usize)> = vec![(from, usize::MAX)];
+            let mut stack = vec![0usize];
+            while let Some(at) = stack.pop() {
+                crate::work::embed_step();
+                let last = arena[at].0;
+                if last == to {
+                    let mut path = Vec::new();
+                    let mut cur = at;
+                    while cur != usize::MAX {
+                        path.push(arena[cur].0);
+                        cur = arena[cur].1;
+                    }
+                    path.reverse();
                     return Some(path);
                 }
                 if !seen.insert(last) {
                     continue;
                 }
                 for p in parts(last).into_iter().rev().flatten() {
-                    let mut next = path.clone();
-                    next.push(p);
-                    stack.push(next);
+                    if in_comp(p) {
+                        arena.push((p, at));
+                        stack.push(arena.len() - 1);
+                    }
                 }
             }
             None
@@ -524,7 +541,83 @@ impl Unit<'_, '_> {
             .filter(|h| h.kind == HeadKind::Struct)
             .map(|h| h.def)
             .collect();
-        let rank = |d: DefId| order.iter().position(|o| *o == d).unwrap_or(usize::MAX);
+        let index: HashMap<DefId, u32> = order
+            .iter()
+            .enumerate()
+            .map(|(i, d)| (*d, hd_base::scc::node(i)))
+            .collect();
+        let rank = |d: DefId| index.get(&d).map_or(usize::MAX, |i| *i as usize);
+        // The embedding graph's components, once: a type is on a cycle
+        // exactly when its component is one. Only the unit's own structs
+        // can be on a cycle, a dependency never embeds back into the unit.
+        let comps = hd_base::scc::sccs(order.len(), |v, out| {
+            crate::work::embed_step();
+            out.extend(
+                parts(order[v as usize])
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|p| index.get(&p).copied()),
+            );
+        });
+        let comp_of = |d: DefId| index.get(&d).map(|i| comps.comp[*i as usize]);
+        // The longest embedding chain below a type, capped at the first
+        // length past the limit, memoized per type: each type is entered
+        // once and each embedded field read once, on an explicit stack. A
+        // type on the walk's stack cuts it, as a cycle does.
+        let mut depth: HashMap<DefId, (usize, Option<DefId>)> = HashMap::default();
+        let mut deepest = |from: DefId| -> Vec<DefId> {
+            struct Frame {
+                d: DefId,
+                kids: Vec<DefId>,
+                next: usize,
+                best: (usize, Option<DefId>),
+            }
+            let enter = |d: DefId| Frame {
+                d,
+                kids: parts(d).into_iter().flatten().collect(),
+                next: 0,
+                best: (1, None),
+            };
+            if !depth.contains_key(&from) {
+                let mut on_stack: HashSet<DefId> = HashSet::default();
+                on_stack.insert(from);
+                let mut stack = vec![enter(from)];
+                while let Some(top) = stack.last_mut() {
+                    crate::work::embed_step();
+                    if top.best.0 >= EMBED_CAP || top.next == top.kids.len() {
+                        let Frame { d, best, .. } = stack.pop().unwrap_or_else(|| unreachable!());
+                        on_stack.remove(&d);
+                        depth.insert(d, best);
+                        if let Some(parent) = stack.last_mut()
+                            && best.0 + 1 > parent.best.0
+                        {
+                            parent.best = (best.0 + 1, Some(d));
+                        }
+                        continue;
+                    }
+                    let p = top.kids[top.next];
+                    top.next += 1;
+                    if on_stack.contains(&p) {
+                        continue;
+                    }
+                    if let Some(&(len, _)) = depth.get(&p) {
+                        if len + 1 > top.best.0 {
+                            top.best = (len + 1, Some(p));
+                        }
+                        continue;
+                    }
+                    on_stack.insert(p);
+                    stack.push(enter(p));
+                }
+            }
+            let mut chain = vec![from];
+            while chain.len() < EMBED_CAP
+                && let Some(&(_, Some(next))) = depth.get(&chain[chain.len() - 1])
+            {
+                chain.push(next);
+            }
+            chain
+        };
         let show = |path: &[DefId]| {
             path.iter()
                 .map(|d| self.names.display_name(*d))
@@ -544,16 +637,22 @@ impl Unit<'_, '_> {
                     .collect();
                 // A cycle through `h`, reported by the first declared type
                 // of its members, on the field that begins it.
-                let cycle = embedded.iter().enumerate().find_map(|(i, p)| {
-                    let path = if *p == Some(h.def) {
-                        Some(vec![h.def, h.def])
-                    } else {
-                        p.and_then(|p| reaches(p, h.def)).map(|mut rest| {
-                            rest.insert(0, h.def);
-                            rest
-                        })
-                    };
-                    path.map(|p| (i, p))
+                let own_comp = comp_of(h.def).filter(|c| comps.cyclic(*c as usize));
+                let in_comp = |d: DefId| comp_of(d) == own_comp;
+                let cycle = own_comp.and_then(|_| {
+                    embedded.iter().enumerate().find_map(|(i, p)| {
+                        let path = if *p == Some(h.def) {
+                            Some(vec![h.def, h.def])
+                        } else {
+                            p.filter(|p| in_comp(*p))
+                                .and_then(|p| reaches(p, h.def, &in_comp))
+                                .map(|mut rest| {
+                                    rest.insert(0, h.def);
+                                    rest
+                                })
+                        };
+                        path.map(|p| (i, p))
+                    })
                 });
                 if let Some((i, path)) = cycle {
                     let first = path.iter().map(|d| rank(*d)).min().unwrap_or(usize::MAX);
@@ -570,29 +669,6 @@ impl Unit<'_, '_> {
                     continue;
                 }
                 // The longest chain below `h`; a type on a cycle cuts it.
-                let deepest = |from: DefId| -> Vec<DefId> {
-                    fn go(
-                        d: DefId,
-                        parts: &dyn Fn(DefId) -> Vec<Option<DefId>>,
-                        path: &mut Vec<DefId>,
-                    ) -> Vec<DefId> {
-                        let mut best = vec![d];
-                        path.push(d);
-                        for p in parts(d).into_iter().flatten() {
-                            if path.contains(&p) {
-                                continue;
-                            }
-                            let mut chain = vec![d];
-                            chain.extend(go(p, parts, path));
-                            if chain.len() > best.len() {
-                                best = chain;
-                            }
-                        }
-                        path.pop();
-                        best
-                    }
-                    go(from, &parts, &mut Vec::new())
-                };
                 let too_deep = embedded.iter().enumerate().find_map(|(i, p)| {
                     let mut via = vec![h.def];
                     via.extend(deepest((*p)?));
