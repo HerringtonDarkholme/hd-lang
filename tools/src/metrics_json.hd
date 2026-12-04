@@ -5,6 +5,7 @@ use pkg.doc_files.ToolError
 
 # Adapt the standard shortest float digits to ECMAScript's decimal layout.
 # JSON.parse in the reference rounds every JSON number to binary64 first.
+# Layout: ECMA-262 Number::toString, decimal radix.
 pub fn number_text(value: f64) -> string:
     if !value.is_finite():
         return "null"
@@ -39,6 +40,8 @@ pub fn number_text(value: f64) -> string:
     power := point - 1
     sign + digits.slice(0, 1) + tail + "e" + (if power >= 0: "+" else: "") + "$power"
 
+# One visit per parsed record node; string escaping reuses std.
+# Counting avoids constructing a second JSON document and keeps nesting off the call stack.
 pub fn bytes(value: Json) -> usize:
     let mut todo = [value]
     let total: usize = 0
