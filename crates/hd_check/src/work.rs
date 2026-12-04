@@ -511,6 +511,31 @@ pub(crate) fn loan_words(n: usize) {
     });
 }
 
+thread_local! {
+    static SHARED_VARIANT_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// Count the variant records an enum's shared-data check indexes and
+/// looks up on this thread (`data.shared.per-variant`): one per variant
+/// indexed and one per syntax variant looked up.
+pub fn count_shared_variant_probes<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    let previous = SHARED_VARIANT_PROBES.with(|c| c.replace(Some(0)));
+    let result = run();
+    let n = SHARED_VARIANT_PROBES
+        .with(|c| c.replace(previous))
+        .unwrap_or(0);
+    (result, n)
+}
+
+/// One variant indexed or looked up.
+pub(crate) fn shared_variant_probe() {
+    SHARED_VARIANT_PROBES.with(|c| {
+        if let Some(n) = c.get() {
+            c.set(Some(n + 1));
+        }
+    });
+}
+
 #[cfg(feature = "testing")]
 #[path = "../tests/support/method_context_work.rs"]
 mod method_context_work;

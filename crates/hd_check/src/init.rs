@@ -1103,6 +1103,14 @@ impl Ck<'_, '_> {
             return Ok(());
         };
         let params: Vec<(Symbol, Ty)> = shared.iter().map(|f| (f.name, f.ty)).collect();
+        // The enum's variants by name, the first of a repeated name
+        // winning, built once: one lookup per syntax variant, not a scan.
+        let mut by_name: hd_base::HashMap<&str, &hd_resolve::iface::Variant> =
+            hd_base::HashMap::default();
+        for x in variants {
+            crate::work::shared_variant_probe();
+            by_name.entry(self.cx.names.text(x.name)).or_insert(x);
+        }
         for v in s
             .descendants()
             .filter(|c| c.kind() == SyntaxKind::EnumVariant)
@@ -1111,10 +1119,8 @@ impl Ck<'_, '_> {
                 continue;
             };
             let vname = self.cx.src.text(vt).to_owned();
-            let Some(var) = variants
-                .iter()
-                .find(|x| self.cx.names.text(x.name) == vname)
-            else {
+            crate::work::shared_variant_probe();
+            let Some(var) = by_name.get(vname.as_str()).copied() else {
                 continue;
             };
             let Some(sd) = v

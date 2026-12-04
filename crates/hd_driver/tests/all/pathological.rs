@@ -6341,3 +6341,36 @@ fn the_release_mutation_scan_takes_no_stack_per_field_level() {
         assert!(out.wasm.is_some(), "links");
     });
 }
+
+// Checker: #2679, an enum's shared data is checked with one name index of
+// its variants, one lookup per syntax variant, not a scan per variant.
+fn shared_data_enum(n: usize) -> String {
+    let mut out = String::from("enum Code(code: i32):\n");
+    for i in 0..n {
+        let _ = writeln!(out, "    V{i} -> Code({i})");
+    }
+    out.push_str("\npub fn main() -> void $ Console:\n    c := Code.V0\n    println(c.code)\n");
+    out
+}
+
+#[test]
+fn enum_shared_data_is_checked_in_time_linear_in_the_variants() {
+    on_test_stack(|| {
+        compile(&shared_data_enum(2), &Goal::Analyze);
+        let mut base = 0;
+        for n in [2_000, 8_000] {
+            let (out, probes) = hd_check::work::count_shared_variant_probes(|| {
+                compile(&shared_data_enum(n), &Goal::Analyze)
+            });
+            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            eprintln!("shared data: {n} variants, {probes} probes");
+            if base == 0 {
+                base = probes;
+            }
+            assert!(
+                base > 0 && probes <= base * (n as u64 / 2_000) * 5 / 4,
+                "variant probes for 2000 and {n}: {base}, {probes}"
+            );
+        }
+    });
+}
