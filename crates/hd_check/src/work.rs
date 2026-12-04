@@ -370,6 +370,30 @@ pub(crate) fn scan_work(n: usize) {
 }
 
 thread_local! {
+    static LOAN_PAIRS: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// Count the (access, site) pairs the loan-conflict check
+/// (`ref.excl.shared`, `ref.excl.mut`) visits on this thread: for each
+/// access, the sites its index offers. Use the driver's serial executor to
+/// measure a whole build.
+pub fn count_loan_pairs<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    let previous = LOAN_PAIRS.with(|c| c.replace(Some(0)));
+    let result = run();
+    let n = LOAN_PAIRS.with(|c| c.replace(previous)).unwrap_or(0);
+    (result, n)
+}
+
+/// `n` sites offered to one access.
+pub(crate) fn loan_pairs(n: usize) {
+    LOAN_PAIRS.with(|c| {
+        if let Some(w) = c.get() {
+            c.set(Some(w + n as u64));
+        }
+    });
+}
+
+thread_local! {
     static SOLVE: Cell<Option<u64>> = const { Cell::new(None) };
 }
 

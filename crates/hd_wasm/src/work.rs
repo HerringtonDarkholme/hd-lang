@@ -19,6 +19,19 @@ thread_local! {
     static SHARED_CENSUSES: Cell<Option<u64>> = const { Cell::new(None) };
     static ENTRY_ROOTS: Cell<Option<u64>> = const { Cell::new(None) };
     static MERGE: Cell<Option<u64>> = const { Cell::new(None) };
+    static DROP_PARTS: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// Counts the members of a block that emitting a whole-value `Drop` after
+/// partial moves reads on this thread: each member of a block when its
+/// index of moved parts is built, and each earlier part of the dropped
+/// value ([`crate::emit`]'s `own_drop_rest`).
+pub fn count_drop_parts<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    count(&DROP_PARTS, run)
+}
+
+pub(crate) fn drop_parts(n: usize) {
+    add(&DROP_PARTS, n);
 }
 
 /// Counts the link's merge of its emitted units on this thread: one per

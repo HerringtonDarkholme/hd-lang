@@ -69,12 +69,8 @@ fn source_path(s: &Inputs<'_>, mut path: Path) -> Path {
         {
             break;
         }
-        let mut stores = (0..b.tags.len()).filter(|&i| {
-            b.stored_local(i)
-                .is_some_and(|(local, whole)| whole && local.raw() == *l)
-        });
-        let Some(store) = stores.next() else { break };
-        if stores.next().is_some() {
+        let store = s.sole_stores()[*l as usize] as usize;
+        if store == u32::MAX as usize {
             break;
         }
         let Some(mut v) = Ref(b.data[store][1]).as_inst().map(|v| v.0 as usize) else {
@@ -370,12 +366,10 @@ fn held_path(s: &Inputs<'_>, i: u32, (l, path): &Path, kind: Kind) -> Option<(us
     if matches!(kind, Kind::Elem(_)) {
         return None;
     }
-    s.calls.iter().find_map(|(&c, sig)| {
-        let (_, steps) = sig.paths.iter().find(|x| x.0 == i)?;
-        let mut path = path.clone();
-        path.extend(steps.iter().copied());
-        Some((c as usize, (*l, path)))
-    })
+    let (c, steps) = s.held_by(i)?;
+    let mut path = path.clone();
+    path.extend(steps.iter().copied());
+    Some((c as usize, (*l, path)))
 }
 
 /// Whether `Ref` `i` is a written `&` or `&mut` that takes a site loan
@@ -743,12 +737,26 @@ impl Gen<'_, '_> {
             b,
             t: &topo,
             cx: self,
+            loops: std::cell::OnceCell::new(),
         };
         // Each site: its `Ref`, its place, the bindings that hold it, each
         // with its stores of a value that does not, and an element
         // reference loop's loop.
-        let mut sites = Vec::new();
-        let mut rooted = Vec::new();
+        let mut sites: Vec<Site> = Vec::new();
+        // The locals that hold each loan, ascending, read from each
+        // local's regions' loan sets in one pass, not by asking every
+        // local about every site.
+        let mut held_by: Vec<Vec<u32>> = vec![Vec::new(); self.loans.len()];
+        for h in 0..self.locals {
+            for g in self.local(h).0 {
+                for loan in sol.loans(g) {
+                    let list = &mut held_by[loan as usize];
+                    if list.last() != Some(&h) {
+                        list.push(h);
+                    }
+                }
+            }
+        }
         for (loan, o) in self.loans.iter().enumerate() {
             let Origin::Site(i) = *o else { continue };
             let Some((mut place, mut kind)) = loan_path(self.s, i) else {
@@ -763,16 +771,15 @@ impl Gen<'_, '_> {
             {
                 (place, kind) = (own, Kind::Shared);
             }
-            if !matches!(kind, Kind::Elem(_))
-                && raw_loan_path(self.s, i).is_some_and(|original| original != place)
-            {
-                rooted.push(i);
-            }
+            let is_rooted = !matches!(kind, Kind::Elem(_))
+                && raw_loan_path(self.s, i).is_some_and(|original| original != place);
             if let Some((_, p)) = held_path(self.s, i, &place, kind) {
                 place = p;
             }
-            let holders: Vec<(u32, Vec<u32>)> = (0..self.locals)
-                .filter(|&h| h != place.0 && has(&self.local(h).0, w(loan)))
+            let holders: Vec<(u32, Vec<u32>)> = held_by[loan]
+                .iter()
+                .copied()
+                .filter(|&h| h != place.0)
                 .map(|h| {
                     let other = (sets[h as usize].iter().copied())
                         .filter(|&s| {
@@ -787,7 +794,7 @@ impl Gen<'_, '_> {
             let lp = matches!(kind, Kind::Elem(_))
                 .then(|| order.ref_loop(i))
                 .flatten();
-            sites.push((i, place, kind, holders, lp));
+            sites.push((i, place, kind, holders, lp, is_rooted));
         }
         if sites.iter().all(|s| s.3.is_empty() && s.4.is_none()) {
             return Vec::new();
@@ -812,18 +819,24 @@ impl Gen<'_, '_> {
         // One error for a node, or a node inside or around it.
         let range = |n: NodeIdx| super::super::range(self.s.cx.src.parse.tree.node(n));
         let nests = |(a, b): (u32, u32), (c, d): (u32, u32)| a <= c && d <= b || c <= a && b <= d;
-        for (wi, place, at, access) in moves.chain(writes).chain(touches) {
-            let resolved = (!rooted.is_empty()).then(|| source_path(self.s, place.clone()));
-            let node = b.syn[wi as usize];
-            if node == NodeIdx::NONE || out.iter().any(|x| nests(range(x.0), range(node))) {
-                continue;
-            }
-            'site: for (i, (r, sp), kind, holders, lp) in &sites {
+        let index = self.site_index(&order, &sites, &reads);
+        // The first conflict of one access (`place`, at `at`) with the sites
+        // `cands`, in site order.
+        let first_conflict = |wi: u32,
+                              place: &Path,
+                              at: u32,
+                              access: Access,
+                              resolved: &Option<Path>,
+                              cands: &[u32],
+                              node: NodeIdx|
+         -> Option<String> {
+            for &k in cands {
+                let (i, (r, sp), kind, holders, lp, is_rooted) = &sites[k as usize];
                 // A rooted loan's source resolves through the binding that
                 // holds it; `resolved` is computed whenever any loan is rooted.
-                let (root, path) = match &resolved {
-                    Some(source) if rooted.contains(i) => source,
-                    _ => &place,
+                let (root, path) = match resolved {
+                    Some(source) if *is_rooted => source,
+                    _ => place,
                 };
                 let root = *root;
                 if *r != root
@@ -863,8 +876,7 @@ impl Gen<'_, '_> {
                         } else {
                             self.conflict_message(root, h, *kind, inner)
                         };
-                        out.push((node, msg));
-                        break 'site;
+                        return Some(msg);
                     }
                 }
                 // A loop over element references is one access for the
@@ -884,8 +896,7 @@ impl Gen<'_, '_> {
                         }
                         None => msg,
                     };
-                    out.push((node, msg));
-                    break 'site;
+                    return Some(msg);
                 }
                 // A mutable source reference is the loop's loan, even
                 // when none of its yielded bindings is read afterward.
@@ -899,9 +910,23 @@ impl Gen<'_, '_> {
                     } else {
                         format!("`{name}`")
                     };
-                    out.push((node, format!("this accesses {place} while its `&mut` borrowing loop is active; use the loop binding or wait until the loop ends")));
-                    break 'site;
+                    return Some(format!(
+                        "this accesses {place} while its `&mut` borrowing loop is active; use the loop binding or wait until the loop ends"
+                    ));
                 }
+            }
+            None
+        };
+        for (wi, place, at, access) in moves.chain(writes).chain(touches) {
+            let resolved = index.any_rooted.then(|| source_path(self.s, place.clone()));
+            let node = b.syn[wi as usize];
+            if node == NodeIdx::NONE || out.iter().any(|x| nests(range(x.0), range(node))) {
+                continue;
+            }
+            let cands = index.candidates(&order, b, at, &place, resolved.as_ref());
+            crate::work::loan_pairs(cands.len());
+            if let Some(msg) = first_conflict(wi, &place, at, access, &resolved, &cands, node) {
+                out.push((node, msg));
             }
         }
         out
@@ -1496,6 +1521,9 @@ struct Order<'x, 's, 'a> {
     b: &'x Body,
     t: &'x Topology,
     cx: &'x Gen<'s, 'a>,
+    /// The first loop whose written source is each node, indexed once on
+    /// first use ([`Order::source_loop`]).
+    loops: std::cell::OnceCell<HashMap<u32, u32>>,
 }
 
 impl Order<'_, '_, '_> {
@@ -1530,18 +1558,25 @@ impl Order<'_, '_, '_> {
         {
             return None;
         }
-        let tree = &self.cx.s.cx.src.parse.tree;
-        (0..b.tags.len()).find_map(|l| {
-            if b.tags[l] != Tag::Loop || b.syn[l] == NodeIdx::NONE {
-                return None;
+        let loops = self.loops.get_or_init(|| {
+            let tree = &self.cx.s.cx.src.parse.tree;
+            let mut out = HashMap::default();
+            for l in 0..b.tags.len() {
+                if b.tags[l] != Tag::Loop || b.syn[l] == NodeIdx::NONE {
+                    continue;
+                }
+                let node = tree.node(b.syn[l]);
+                if node.kind() != SyntaxKind::ForExpr {
+                    continue;
+                }
+                if let Some(source) = node.children().nth(1) {
+                    let source = crate::elem_refs::strip_parens(source);
+                    out.entry(source.index().raw()).or_insert(w(l));
+                }
             }
-            let node = tree.node(b.syn[l]);
-            if node.kind() != SyntaxKind::ForExpr {
-                return None;
-            }
-            let source = crate::elem_refs::strip_parens(node.children().nth(1)?);
-            (source.index() == at).then_some(w(l))
-        })
+            out
+        });
+        loops.get(&at.raw()).copied()
     }
 
     /// The loop of `for p in &xs` or `for p in &mut xs` whose element
@@ -1670,5 +1705,217 @@ impl Order<'_, '_, '_> {
         }
         let (lo, hi) = super::super::range(self.cx.s.cx.src.parse.tree.node(at));
         !(lo <= decl.raw() && decl.raw() < hi)
+    }
+}
+
+/// A site loan checked by [`Gen::conflicts`]: its `Ref`, its place, its
+/// kind, the locals that hold it each with its stores of a value that does
+/// not, an element reference loop's loop, and whether its source resolves
+/// through the binding that holds it.
+type Site = (u32, Path, Kind, Vec<(u32, Vec<u32>)>, Option<u32>, bool);
+
+/// A static index over intervals `(lo, hi, item)`: the items whose
+/// interval holds a point, in `O((found + 1) log n)`, by a maximum tree
+/// over the items sorted by `lo`.
+#[derive(Default)]
+struct Stab {
+    lo: Vec<u32>,
+    items: Vec<u32>,
+    /// `hi + 1` of each leaf, the maximum of its children above, 0 for none.
+    top: Vec<u32>,
+    leaves: usize,
+}
+
+impl Stab {
+    fn new(mut spans: Vec<(u32, u32, u32)>) -> Stab {
+        spans.sort_stable();
+        let leaves = spans.len().next_power_of_two();
+        let mut top = vec![0u32; 2 * leaves];
+        for (j, s) in spans.iter().enumerate() {
+            top[leaves + j] = s.1.saturating_add(1);
+        }
+        for j in (1..leaves).rev() {
+            top[j] = top[2 * j].max(top[2 * j + 1]);
+        }
+        Stab {
+            lo: spans.iter().map(|s| s.0).collect(),
+            items: spans.iter().map(|s| s.2).collect(),
+            top,
+            leaves,
+        }
+    }
+
+    /// Adds to `out` each item whose interval holds `at`.
+    fn query(&self, at: u32, out: &mut Vec<u32>) {
+        let end = self.lo.partition_point(|&l| l <= at);
+        let mut stack = vec![(1usize, 0usize, self.leaves)];
+        while let Some((node, l, r)) = stack.pop() {
+            if l >= end || self.top[node] <= at {
+                continue;
+            }
+            if r - l == 1 {
+                out.push(self.items[l]);
+                continue;
+            }
+            let mid = usize::midpoint(l, r);
+            stack.push((2 * node + 1, mid, r));
+            stack.push((2 * node, l, mid));
+        }
+    }
+}
+
+/// Which sites an access can conflict with (`Gen::conflicts`), so it reads
+/// those and not every site. A conflict needs a holder read after the
+/// access ([`Order::hop`]), so a site is a candidate by its interval, from
+/// its `Ref` to its holders' last read, among the sites of the access's
+/// root. `hop` also holds out of order in a loop that a holder outlives, in
+/// a `match` whose scrutinee holds one side and an arm the other, and an
+/// element loop or a `&mut` source loop is one access for its whole body:
+/// each of those containers lists the sites it can make candidates.
+#[derive(Default)]
+struct SiteIndex {
+    /// By the root a site covers: the sites that compare it with their
+    /// accesses' own root, and the rooted ones, with their sources'.
+    plain: HashMap<u32, Stab>,
+    rooted: HashMap<u32, Stab>,
+    any_rooted: bool,
+    /// By loop: the sites a holder outside it, or an element or source
+    /// loop of it, ties to accesses inside it.
+    loops: HashMap<u32, Vec<u32>>,
+    /// By `match`: the sites made in its scrutinee block.
+    arms: HashMap<u32, Vec<u32>>,
+    /// By `match`: its scrutinee block, and the sites whose holders are
+    /// read inside it, for accesses in that block.
+    firsts: HashMap<u32, (u32, Vec<u32>)>,
+}
+
+impl SiteIndex {
+    /// The candidate sites of an access at `at` to `place`, ascending.
+    fn candidates(
+        &self,
+        order: &Order<'_, '_, '_>,
+        b: &Body,
+        at: u32,
+        place: &Path,
+        resolved: Option<&Path>,
+    ) -> Vec<u32> {
+        let mut out = Vec::new();
+        if let Some(stab) = self.plain.get(&place.0) {
+            stab.query(at, &mut out);
+        }
+        if let Some(stab) = resolved.and_then(|r| self.rooted.get(&r.0)) {
+            stab.query(at, &mut out);
+        }
+        let chain = order.chain(at);
+        for &c in &chain {
+            match b.tags[c as usize] {
+                Tag::Loop => out.extend(self.loops.get(&c).into_iter().flatten()),
+                Tag::Match => {
+                    out.extend(self.arms.get(&c).into_iter().flatten());
+                    if let Some((first, sites)) = self.firsts.get(&c)
+                        && chain.contains(first)
+                    {
+                        out.extend(sites);
+                    }
+                }
+                _ => {}
+            }
+        }
+        out.sort_stable();
+        out.dedup();
+        out
+    }
+}
+
+impl Gen<'_, '_> {
+    /// The [`SiteIndex`] of `sites`; `reads` are each local's reads.
+    /// Cost: each site's and each holder's reads' chains once, and the
+    /// sites' holders: linear in them times the nesting depth.
+    fn site_index(
+        &self,
+        order: &Order<'_, '_, '_>,
+        sites: &[Site],
+        reads: &[Vec<u32>],
+    ) -> SiteIndex {
+        let b = self.s.b;
+        let bound: hd_base::HashSet<u32> = self.bound.iter().map(|x| x.0).collect();
+        let mut index = SiteIndex::default();
+        let (mut plain, mut rooted): (HashMap<u32, Vec<_>>, HashMap<u32, Vec<_>>) =
+            Default::default();
+        // The loops and matches around each local's reads.
+        let mut around: HashMap<u32, Vec<u32>> = HashMap::default();
+        let is_container = |c: u32| matches!(b.tags[c as usize], Tag::Loop | Tag::Match);
+        for (k, (i, (root, _), _, holders, lp, is_rooted)) in sites.iter().enumerate() {
+            let k = w(k);
+            let chain = order.chain(*i);
+            let mine: Vec<u32> = chain.iter().copied().filter(|&c| is_container(c)).collect();
+            // In a match's scrutinee block, which runs before its arms.
+            for (j, &c) in chain.iter().enumerate().skip(1) {
+                if b.tags[c as usize] == Tag::Match
+                    && b.record(b.data[c as usize][1]).first() == Some(&chain[j - 1])
+                {
+                    index.arms.entry(c).or_default().push(k);
+                }
+            }
+            let mut last: Option<u32> = None;
+            for (h, _) in holders {
+                let end = if bound.contains(h) {
+                    Some(u32::MAX)
+                } else {
+                    reads[*h as usize].iter().max().copied()
+                };
+                last = last.max(end);
+                let theirs = around.entry(*h).or_insert_with(|| {
+                    let mut all: Vec<u32> = (reads[*h as usize].iter())
+                        .flat_map(|&u| order.chain(u))
+                        .filter(|&c| is_container(c))
+                        .collect();
+                    all.sort_stable();
+                    all.dedup();
+                    all
+                });
+                for &c in theirs.iter() {
+                    if b.tags[c as usize] == Tag::Match {
+                        let first = b.record(b.data[c as usize][1]).first().copied();
+                        let entry = index.firsts.entry(c);
+                        entry
+                            .or_insert_with(|| (first.unwrap_or(NONE), Vec::new()))
+                            .1
+                            .push(k);
+                    }
+                }
+                for &c in theirs.iter().chain(&mine) {
+                    if b.tags[c as usize] == Tag::Loop && order.outside(*h, c) {
+                        index.loops.entry(c).or_default().push(k);
+                    }
+                }
+            }
+            for l in [*lp, order.source_loop(*i).filter(|_| !holders.is_empty())]
+                .into_iter()
+                .flatten()
+            {
+                index.loops.entry(l).or_default().push(k);
+            }
+            if let Some(hi) = last {
+                let into = if *is_rooted { &mut rooted } else { &mut plain };
+                into.entry(*root).or_default().push((*i, hi, k));
+            }
+            index.any_rooted |= *is_rooted;
+        }
+        index.plain = plain.into_iter().map(|(r, v)| (r, Stab::new(v))).collect();
+        index.rooted = rooted.into_iter().map(|(r, v)| (r, Stab::new(v))).collect();
+        for l in index.loops.values_mut() {
+            l.sort_stable();
+            l.dedup();
+        }
+        for l in index.arms.values_mut() {
+            l.sort_stable();
+            l.dedup();
+        }
+        for (_, l) in index.firsts.values_mut() {
+            l.sort_stable();
+            l.dedup();
+        }
+        index
     }
 }

@@ -986,6 +986,23 @@ fn fn_value_uses(width: usize, depth: usize) -> String {
     s
 }
 
+/// A function value copied through `n` bindings, each copy passed once.
+fn fn_value_chain_uses(n: usize) -> String {
+    let mut s = String::from(
+        "fn loose['a](value: &'a i32) -> void:\n    pass\n\nlet shared: i32 = 5\n\n\
+         fn apply['a](f: fn(&'a i32) -> void, value: &'a i32) -> void:\n    f(value)\n\n\
+         fn run['a]() -> fn(&'a i32) -> void:\n    g0 := loose\n",
+    );
+    for i in 1..=n {
+        let _ = writeln!(s, "    g{i} := g{}", i - 1);
+    }
+    for i in 1..=n {
+        let _ = writeln!(s, "    apply(g{i}, &shared)");
+    }
+    let _ = writeln!(s, "    g{n}");
+    s
+}
+
 /// #2258: what a function value needs at its inputs is traced once per
 /// local part, however many arguments and results read it: the work grows
 /// with the copies, not with the uses times the copies.
@@ -1014,6 +1031,20 @@ fn function_value_input_needs_are_traced_once_per_local() {
     assert!(
         deep > shallow && deep <= 2 * shallow + 8,
         "traced parts at depths 10 and 20: {shallow} and {deep}",
+    );
+    // #2682: each copy of a chain is used once, so each use reads the set
+    // of the copy before it instead of walking back to the first.
+    let chain = |n| {
+        let (out, traced) = hd_check::work::count_fn_input_traces(|| {
+            compile(&fn_value_chain_uses(n), &Goal::Analyze)
+        });
+        assert!(!out.diags.has_errors(), "chain {n}: {}", out.render());
+        traced
+    };
+    let (short, long) = (chain(500), chain(2000));
+    assert!(
+        short > 0 && long * 10 <= short * 45,
+        "traced parts for chains of 500 and 2000 copies: {short} and {long}",
     );
 }
 
@@ -6504,4 +6535,82 @@ fn call_cycle_rows_checked_callee_first_cost_linear_solve_work() {
             );
         }
     }
+}
+
+/// #2676: mapping a manifest key to its line costs a binary search, not a
+/// count of the newlines before it: the work of parsing an `hd.toml` with
+/// n extra keys grows linearly in n (the old per-key scan grew with n^2).
+#[test]
+fn manifest_key_lines_grow_linearly_in_keys() {
+    let manifest = |n: usize| {
+        let mut s = String::from("[package]\nname = \"app\"\n\n[package.extra]\n");
+        for i in 0..n {
+            let _ = writeln!(s, "k{i} = 1");
+        }
+        s.push_str("\n[capabilities]\nConsole = true\n");
+        s
+    };
+    let work = |n: usize| {
+        let text = manifest(n);
+        let (parsed, steps) =
+            hd_project::work::count_manifest_line_steps(|| hd_project::parse_manifest(&text));
+        assert!(
+            parsed.is_ok(),
+            "{n}: the unknown keys are reported, not fatal"
+        );
+        steps
+    };
+    let (small, large) = (work(2_000), work(20_000));
+    assert!(
+        small > 0 && large <= 11 * small,
+        "line steps at 2000 and 20000 keys: {small} and {large}"
+    );
+}
+
+/// #2680: the loan-conflict check offers an access the sites whose holders
+/// are live at it, not every site of its root: `n` `&mut v` bindings, each
+/// read once, give each access a few sites however large `n` is.
+#[test]
+fn loan_conflict_check_visits_pairs_linear_in_sites() {
+    let program = |n: usize| {
+        let each = "    let r$i = &mut v\n    bump(r$i, &w)\n";
+        let lines: String = (0..n).map(|i| each.replace("$i", &i.to_string())).collect();
+        include_str!("loan_conflict_scale.hd").replace("    # bindings\n", &lines)
+    };
+    let work = |n: usize| {
+        let (out, pairs) =
+            hd_check::work::count_loan_pairs(|| compile(&program(n), &Goal::Analyze));
+        assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+        pairs
+    };
+    let (small, large) = (work(500), work(2000));
+    assert!(
+        small > 0 && large <= 5 * small,
+        "(access, site) pairs at 500 and 2000 bindings: {small} and {large}"
+    );
+}
+
+/// #2684: emitting a whole-value `Drop` after a partial move reads the
+/// moved parts of its value from a per-block index, not by copying and
+/// scanning the block: `n` temporaries each moved from and dropped in one
+/// body cost work linear in `n`.
+#[test]
+fn drop_after_partial_move_emission_is_linear_in_drops() {
+    on_test_stack(|| {
+        let goal = Goal::Program {
+            entry: "main".into(),
+        };
+        let work = |n: usize| {
+            let s = include_str!("drop_partial_scale.hd")
+                .replace("  # drops\n", &"  t += take(mk(s).a)\n".repeat(n));
+            let (out, work) = hd_wasm::work::count_drop_parts(|| compile(&s, &goal));
+            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            work
+        };
+        let (small, large) = (work(400), work(1600));
+        assert!(
+            small > 0 && large <= 5 * small,
+            "drop part reads at 400 and 1600 drops: {small} and {large}"
+        );
+    });
 }

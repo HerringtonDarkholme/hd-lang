@@ -1,0 +1,17 @@
+struct P:
+  a: string
+  b: string
+
+fn mk(s: string) -> P:
+  P { a: s, b: s }
+
+fn take(s: string) -> usize:
+  s.len()
+
+fn f(s: string) -> usize:
+  let mut t = 0
+  # drops
+  t
+
+pub fn main() -> void $ Console:
+  println(f("x"))
