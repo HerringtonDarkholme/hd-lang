@@ -2294,6 +2294,7 @@ lang/data/enum-declarations/generic-variant-constructor-argument.hd	runtime	acce
 lang/data/enum-declarations/generic-variant-constructor-argument-unsolved.hd	type	reject:cannot-infer-type	lang/08-data-and-enums.md#variant-constructors-as-function-values
 lang/annotations/typed-derivation/typed-derivation.hd	type	accept	lang/14-annotations.md#typed-derivation
 lang/annotations/typed-derivation/walk-describe-and-build/typed-derivation-walk.hd	runtime	accept	lang/14-annotations.md#walk-describe-and-build
+lang/annotations/typed-derivation/opting-in/derive-error-trait-after-literal-decorator.hd	type	reject:underivable-trait	lang/14-annotations.md#r-annot.derive.error-trait
 lang/annotations/typed-derivation/opting-in/derive-error-trait.hd	type	reject:underivable-trait	lang/14-annotations.md#r-annot.derive.error-trait
 lang/annotations/typed-derivation/opting-in/derive-and-block-overlap.hd	type	reject:overlapping-impl	lang/14-annotations.md#r-annot.derive.overlap
 lang/annotations/typed-derivation/the-structure-trait/structure-outside-template.hd	type	reject:structure-outside-template	lang/14-annotations.md#r-annot.structure.named-positions.error

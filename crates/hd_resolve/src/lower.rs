@@ -8505,7 +8505,9 @@ pub fn derive_span<'h, 't: 'h>(
             .children()
             .filter(|c| c.kind() == SyntaxKind::Decorator)
         {
-            let (name, args) = decorator_line(src, d)?;
+            let Some((name, args)) = decorator_line(src, d) else {
+                continue;
+            };
             if name != "derive" {
                 continue;
             }
