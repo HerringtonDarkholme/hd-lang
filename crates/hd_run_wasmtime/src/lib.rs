@@ -71,8 +71,8 @@ pub use instance::WasmtimeInstance;
 pub use profiles::RuntimeProfile;
 pub(crate) use run::Shared;
 pub use run::{
-    Captured, run, run_cancellable, run_captured, run_captured_reading, run_captured_with_profile,
-    run_sampled, run_traced, run_with_profile,
+    Captured, RunOptions, run_captured, run_captured_reading, run_captured_with_profile,
+    run_native, run_wasm,
 };
 pub use runtime::io::io_started;
 pub use session::{Ran, Stopper, WasmtimeSession};
@@ -82,4 +82,3 @@ pub use test_engine::{
 };
 
 pub use precompiled::{load as load_native, precompile, precompile_key};
-pub use run::{run_native, run_native_sampled, run_with_c_providers};

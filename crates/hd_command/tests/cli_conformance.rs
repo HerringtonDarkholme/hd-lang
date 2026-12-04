@@ -24,6 +24,7 @@
 //! `HD_TEST_TIMINGS=1` logs per-case or per-command wall times for profiling.
 
 use hd_base::SliceSort as _;
+use serde_json::Value;
 use std::collections::BTreeSet;
 use std::io::{Read, Write as _};
 use std::path::{Path, PathBuf};
@@ -298,210 +299,24 @@ impl Verdict {
 
 // ---------------------------------------------------------------- JSON
 
-#[derive(Debug, Clone, PartialEq)]
-enum Json {
-    Null,
-    Bool(bool),
-    Num(f64),
-    Str(String),
-    Arr(Vec<Json>),
-    Obj(Vec<(String, Json)>),
-}
-
-struct JsonParser<'a> {
-    bytes: &'a [u8],
-    at: usize,
-}
-
-impl JsonParser<'_> {
-    fn parse(text: &str) -> Result<Json, String> {
-        let mut parser = JsonParser {
-            bytes: text.as_bytes(),
-            at: 0,
-        };
-        let value = parser.value()?;
-        parser.space();
-        if parser.at != parser.bytes.len() {
-            return Err("trailing text after JSON value".to_owned());
-        }
-        Ok(value)
-    }
-
-    fn space(&mut self) {
-        while matches!(self.bytes.get(self.at), Some(b' ' | b'\t' | b'\n' | b'\r')) {
-            self.at += 1;
-        }
-    }
-
-    fn eat(&mut self, byte: u8) -> Result<(), String> {
-        self.space();
-        if self.bytes.get(self.at) == Some(&byte) {
-            self.at += 1;
-            Ok(())
-        } else {
-            Err(format!("expected `{}` at byte {}", byte as char, self.at))
-        }
-    }
-
-    fn word(&mut self, word: &str, value: Json) -> Result<Json, String> {
-        if self.bytes[self.at..].starts_with(word.as_bytes()) {
-            self.at += word.len();
-            Ok(value)
-        } else {
-            Err(format!("bad JSON at byte {}", self.at))
-        }
-    }
-
-    fn value(&mut self) -> Result<Json, String> {
-        self.space();
-        match self.bytes.get(self.at) {
-            Some(b'{') => {
-                self.at += 1;
-                let mut fields = Vec::new();
-                self.space();
-                if self.bytes.get(self.at) == Some(&b'}') {
-                    self.at += 1;
-                    return Ok(Json::Obj(fields));
-                }
-                loop {
-                    self.space();
-                    let key = self.string()?;
-                    self.eat(b':')?;
-                    fields.push((key, self.value()?));
-                    self.space();
-                    match self.bytes.get(self.at) {
-                        Some(b',') => self.at += 1,
-                        Some(b'}') => {
-                            self.at += 1;
-                            return Ok(Json::Obj(fields));
-                        }
-                        _ => return Err(format!("bad object at byte {}", self.at)),
-                    }
-                }
-            }
-            Some(b'[') => {
-                self.at += 1;
-                let mut items = Vec::new();
-                self.space();
-                if self.bytes.get(self.at) == Some(&b']') {
-                    self.at += 1;
-                    return Ok(Json::Arr(items));
-                }
-                loop {
-                    items.push(self.value()?);
-                    self.space();
-                    match self.bytes.get(self.at) {
-                        Some(b',') => self.at += 1,
-                        Some(b']') => {
-                            self.at += 1;
-                            return Ok(Json::Arr(items));
-                        }
-                        _ => return Err(format!("bad array at byte {}", self.at)),
-                    }
-                }
-            }
-            Some(b'"') => Ok(Json::Str(self.string()?)),
-            Some(b't') => self.word("true", Json::Bool(true)),
-            Some(b'f') => self.word("false", Json::Bool(false)),
-            Some(b'n') => self.word("null", Json::Null),
-            Some(b'-' | b'0'..=b'9') => {
-                let start = self.at;
-                while matches!(
-                    self.bytes.get(self.at),
-                    Some(b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9')
-                ) {
-                    self.at += 1;
-                }
-                let text =
-                    std::str::from_utf8(&self.bytes[start..self.at]).map_err(|e| e.to_string())?;
-                text.parse::<f64>()
-                    .map(Json::Num)
-                    .map_err(|_| format!("bad number `{text}`"))
-            }
-            _ => Err(format!("bad JSON at byte {}", self.at)),
-        }
-    }
-
-    fn hex4(&mut self) -> Result<u32, String> {
-        let digits = self
-            .bytes
-            .get(self.at..self.at + 4)
-            .ok_or("short \\u escape")?;
-        let text = std::str::from_utf8(digits).map_err(|e| e.to_string())?;
-        self.at += 4;
-        u32::from_str_radix(text, 16).map_err(|_| "bad \\u escape".to_owned())
-    }
-
-    fn string(&mut self) -> Result<String, String> {
-        if self.bytes.get(self.at) != Some(&b'"') {
-            return Err(format!("expected string at byte {}", self.at));
-        }
-        self.at += 1;
-        let mut out: Vec<u8> = Vec::new();
-        loop {
-            let Some(&byte) = self.bytes.get(self.at) else {
-                return Err("unterminated string".to_owned());
-            };
-            self.at += 1;
-            match byte {
-                b'"' => break,
-                b'\\' => {
-                    let Some(&escape) = self.bytes.get(self.at) else {
-                        return Err("unterminated escape".to_owned());
-                    };
-                    self.at += 1;
-                    let ch = match escape {
-                        b'"' => '"',
-                        b'\\' => '\\',
-                        b'/' => '/',
-                        b'b' => '\u{8}',
-                        b'f' => '\u{c}',
-                        b'n' => '\n',
-                        b'r' => '\r',
-                        b't' => '\t',
-                        b'u' => {
-                            let mut unit = self.hex4()?;
-                            if (0xD800..0xDC00).contains(&unit)
-                                && self.bytes[self.at..].starts_with(b"\\u")
-                            {
-                                self.at += 2;
-                                let low = self.hex4()?;
-                                unit =
-                                    0x10000 + ((unit - 0xD800) << 10) + (low.wrapping_sub(0xDC00));
-                            }
-                            char::from_u32(unit).ok_or("bad \\u scalar")?
-                        }
-                        _ => return Err("bad string escape".to_owned()),
-                    };
-                    let mut buf = [0u8; 4];
-                    out.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes());
-                }
-                _ => out.push(byte),
-            }
-        }
-        String::from_utf8(out).map_err(|e| e.to_string())
-    }
-}
-
 /// The README's matching rules: `expected` matches `actual`.
-fn json_matches(expected: &Json, actual: &Json) -> bool {
+fn json_matches(expected: &Value, actual: &Value) -> bool {
     match (expected, actual) {
-        (Json::Null, _) => true,
-        (Json::Obj(fields), Json::Obj(have)) => fields.iter().all(|(key, want)| {
-            have.iter()
-                .find(|(name, _)| name == key)
-                .is_some_and(|(_, value)| json_matches(want, value))
-        }),
-        (Json::Arr(want), Json::Arr(have)) => {
+        (Value::Null, _) => true,
+        (Value::Object(want), Value::Object(have)) => want
+            .iter()
+            .all(|(key, want)| have.get(key).is_some_and(|value| json_matches(want, value))),
+        (Value::Array(want), Value::Array(have)) => {
             want.len() == have.len() && want.iter().zip(have).all(|(w, h)| json_matches(w, h))
         }
-        (want, have) => want == have && !matches!(want, Json::Obj(_) | Json::Arr(_)),
+        (Value::Number(want), Value::Number(have)) => want.as_f64() == have.as_f64(),
+        (want, have) => want == have && !matches!(want, Value::Object(_) | Value::Array(_)),
     }
 }
 
 fn judge_json(stream: &str, expected: &str) -> Result<(), String> {
-    let Json::Arr(want) =
-        JsonParser::parse(expected).map_err(|e| format!("bad expectation: {e}"))?
+    let Value::Array(want) =
+        serde_json::from_str(expected).map_err(|e| format!("bad expectation: {e}"))?
     else {
         return Err("expectation is not an array".to_owned());
     };
@@ -511,9 +326,9 @@ fn judge_json(stream: &str, expected: &str) -> Result<(), String> {
     }
     let mut have = Vec::new();
     for (index, line) in lines.iter().enumerate() {
-        let value = JsonParser::parse(line)
+        let value: Value = serde_json::from_str(line)
             .map_err(|e| format!("line {} is not JSON ({e}): {line}", index + 1))?;
-        if !matches!(value, Json::Obj(_)) {
+        if !value.is_object() {
             return Err(format!("line {} is not a JSON object", index + 1));
         }
         have.push(value);

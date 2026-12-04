@@ -86,8 +86,11 @@ fn sampling_covers_start_functions_and_keeps_deadlines_for_wasm_and_native()
             let image = hd_run::artifact::Native::open(&artifact)?;
             // SAFETY: this test just produced the image. Output is published
             // by replacement, so profiling never changes the mapped bytes.
-            let result =
-                unsafe { hd_run_wasmtime::run_native_sampled(&image, &host, io(), &output, None) }?;
+            let options = hd_run_wasmtime::RunOptions {
+                sample: Some(&output),
+                ..Default::default()
+            };
+            let result = unsafe { hd_run_wasmtime::run_native(&image, &host, io(), &options) }?;
             assert_eq!(
                 std::fs::read(&artifact)?,
                 bytes,
@@ -95,14 +98,11 @@ fn sampling_covers_start_functions_and_keeps_deadlines_for_wasm_and_native()
             );
             result
         } else {
-            hd_run_wasmtime::run_sampled(
-                EngineConfig::default(),
-                &wasm,
-                &host,
-                io(),
-                &output,
-                None,
-            )?
+            let options = hd_run_wasmtime::RunOptions {
+                sample: Some(&output),
+                ..Default::default()
+            };
+            hd_run_wasmtime::run_wasm(EngineConfig::default(), &wasm, &host, io(), &options)?
         };
         assert!(matches!(outcome, Outcome::Exit(3)), "deadline: {outcome:?}");
         let text = std::fs::read_to_string(&output)?;
@@ -148,13 +148,16 @@ fn a_failed_profile_start_preserves_the_previous_output() -> Result<(), Box<dyn 
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
     let output = dir.path().join("profile.json");
     std::fs::write(&output, "previous profile")?;
-    let result = hd_run_wasmtime::run_sampled(
+    let options = hd_run_wasmtime::RunOptions {
+        sample: Some(&output),
+        ..Default::default()
+    };
+    let result = hd_run_wasmtime::run_wasm(
         EngineConfig::default(),
         b"\0asm\x01\0\0\0",
         &setup(),
         io(),
-        &output,
-        None,
+        &options,
     );
     assert!(result.is_err(), "missing hd entry points");
     assert_eq!(std::fs::read_to_string(&output)?, "previous profile");
@@ -178,8 +181,11 @@ fn sampling_never_truncates_a_mapped_input_when_it_is_the_output()
     std::fs::write(&output, &bytes)?;
     let image = hd_run::artifact::Native::open(&output)?;
     // SAFETY: this test produced the image; publication never truncates it.
-    let result =
-        unsafe { hd_run_wasmtime::run_native_sampled(&image, &setup(), io(), &output, None) };
+    let options = hd_run_wasmtime::RunOptions {
+        sample: Some(&output),
+        ..Default::default()
+    };
+    let result = unsafe { hd_run_wasmtime::run_native(&image, &setup(), io(), &options) };
     #[cfg(windows)]
     {
         assert!(

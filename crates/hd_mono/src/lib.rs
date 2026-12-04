@@ -1832,14 +1832,20 @@ impl Cx<'_> {
                 .entry(id)
                 .or_insert_with(|| Arc::new(transformed));
         }
+        Ok(Some(self.instance_target(key, def, args)))
+    }
+
+    /// The target of the instance `key` of `def` at `args`, its return
+    /// type substituted.
+    fn instance_target(&self, key: Hash128, def: DefId, args: TyList) -> CallTarget {
         let ret = self.env.ret(def).unwrap_or(Ty::VOID);
-        Ok(Some(CallTarget {
+        CallTarget {
             key,
             item: def,
             args,
             ret: subst(self.pool, self.env, def, args, ret),
             kind: TargetKind::Instance,
-        }))
+        }
     }
 
     /// The nesting depth of `t`: 1 for a type with no type parts, else one
@@ -2080,13 +2086,7 @@ impl Cx<'_> {
             .is_some_and(|&self_ty| self.out.supplied.contains_key(&(def, self_ty)))
         {
             let key = self.push(def, Sub::Body(0), args, parent)?;
-            return Ok(CallTarget {
-                key,
-                item: def,
-                args,
-                ret: subst(self.pool, self.env, def, args, ret),
-                kind: TargetKind::Instance,
-            });
+            return Ok(self.instance_target(key, def, args));
         }
         // Specialization may leave direct calls to a supplied family's
         // factories after removing the traversal that registered them.
@@ -2129,13 +2129,7 @@ impl Cx<'_> {
         // in the context.
         let (pool, env) = (self.pool, self.env);
         let key = self.push(def, Sub::Body(0), rowless(pool, env, def, args), parent)?;
-        Ok(CallTarget {
-            key,
-            item: def,
-            args,
-            ret: subst(self.pool, self.env, def, args, ret),
-            kind: TargetKind::Instance,
-        })
+        Ok(self.instance_target(key, def, args))
     }
 
     /// Selects the implementation of `trait_` for `self_ty` (`crates/hd_mono/DESIGN.md`
@@ -2463,19 +2457,7 @@ impl Cx<'_> {
         }
         let args = self.pool.list(&[&[self_ty], targs].concat());
         let key = self.push(method, Sub::Body(0), args, parent)?;
-        Ok(Some(CallTarget {
-            key,
-            item: method,
-            args,
-            ret: subst(
-                self.pool,
-                self.env,
-                method,
-                args,
-                self.env.ret(method).unwrap_or(Ty::VOID),
-            ),
-            kind: TargetKind::Instance,
-        }))
+        Ok(Some(self.instance_target(key, method, args)))
     }
 
     /// A call of `dbg_printer`, `debug_texts`, `wire_put`, `wire_take`,
@@ -2500,19 +2482,7 @@ impl Cx<'_> {
             self.out.supplied.insert((def, ty), Arc::new(body));
         }
         let key = self.push(def, Sub::Body(0), args, parent)?;
-        Ok(CallTarget {
-            key,
-            item: def,
-            args,
-            ret: subst(
-                self.pool,
-                self.env,
-                def,
-                args,
-                self.env.ret(def).unwrap_or(Ty::VOID),
-            ),
-            kind: TargetKind::Instance,
-        })
+        Ok(self.instance_target(key, def, args))
     }
 
     /// Whether the concrete `ty` implements `Debug`, bounds included.
@@ -4254,11 +4224,7 @@ impl Cx<'_> {
         // Breadth-first in push order (`crates/hd_mono/DESIGN.md` §13.4): the first
         // instance over a limit is the same on every run.
         let mut next = 0;
-        while next < self.work.len() {
-            let id = self.work[next];
-            next += 1;
-            self.scan(id)?;
-        }
+        self.drain(&mut next)?;
         // A program that sends to a worker holds the worker's root, which a
         // second instance runs (`std-remote.workers.serve`).
         if self.worker_sends
@@ -4266,11 +4232,7 @@ impl Cx<'_> {
         {
             let key = self.push(serve, Sub::Body(0), TyList::EMPTY, InstId::NONE)?;
             self.out.worker = Some((serve, key));
-            while next < self.work.len() {
-                let id = self.work[next];
-                next += 1;
-                self.scan(id)?;
-            }
+            self.drain(&mut next)?;
         }
         // The worker's dispatcher (`fn.crossing.lift`): every literal is
         // numbered now, and its arms reach no new one.
@@ -4294,14 +4256,20 @@ impl Cx<'_> {
             let body = self.env.crossing_run_body(def, &arms)?;
             self.out.supplied.insert((def, Ty::VOID), Arc::new(body));
             self.push(def, Sub::Body(0), TyList::EMPTY, InstId::NONE)?;
-            while next < self.work.len() {
-                let id = self.work[next];
-                next += 1;
-                self.scan(id)?;
-            }
+            self.drain(&mut next)?;
             if self.crossing_arms.len() != arms.len() {
                 return err("a crossing dispatcher's arm numbered another literal");
             }
+        }
+        Ok(())
+    }
+
+    /// Scans the work list from `next` to its end, which scans may extend.
+    fn drain(&mut self, next: &mut usize) -> StageResult<()> {
+        while *next < self.work.len() {
+            let id = self.work[*next];
+            *next += 1;
+            self.scan(id)?;
         }
         Ok(())
     }
