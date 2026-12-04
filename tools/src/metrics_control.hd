@@ -52,6 +52,7 @@ fn native!(
         || definition.task == .Some("metrics-fmt")
         || definition.task == .Some("metrics-cache-growth")
         || definition.task == .Some("metrics-cache-contention")
+        || definition.task == .Some("metrics-test-latency")
         || definition.task == .Some("metrics-cold-check")
     ):
         return .Ok(
