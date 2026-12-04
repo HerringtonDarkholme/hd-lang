@@ -1,0 +1,203 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_capture.Captured
+use pkg.metrics_process.HdCommand
+use pkg.metrics_run.run as capture
+use pkg.metrics_temp.Directories
+use pkg.metrics_template.space
+use pkg.spec_rules.{pattern, group}
+use std.fs.{FsRead, FsWrite, stat, read_bytes}
+use std.host.Sys
+use std.path.Path
+use std.process.Process
+use std.regex.Regex
+use std.text.Parse
+use std.time.{Clock, monotonic, elapsed}
+
+@derive(Eq, Debug)
+pub struct Usage:
+    pub cpu_ms: f64
+    pub rss_bytes: f64
+
+pub struct Measured:
+    pub output: Captured
+    pub wall_ms: f64
+    pub usage: Usage?
+
+pub struct Timer:
+    bsd: Regex
+    bsd_rss: Regex
+    user: Regex
+    system: Regex
+    gnu_rss: Regex
+    os: string
+    keep: bool
+
+fn number(text: string) -> f64:
+    f64::parse(text).unwrap_or(0.0 / 0.0)
+
+impl Timer:
+    pub fn new(keep: bool) -> Result[Timer, ToolError] $ Sys:
+        whitespace := "[${space()}]"
+        .Ok(
+            Timer {
+                bsd: pattern(
+                    "([0-9.]+)${whitespace}+real${whitespace}+([0-9.]+)${whitespace}+user${whitespace}+([0-9.]+)${whitespace}+sys",
+                )?,
+                bsd_rss: pattern("([0-9]+)${whitespace}+maximum resident set size")?,
+                user: pattern("User time \\(seconds\\):${whitespace}*([0-9.]+)")?,
+                system: pattern("System time \\(seconds\\):${whitespace}*([0-9.]+)")?,
+                gnu_rss: pattern("Maximum resident set size \\(kbytes\\):${whitespace}*([0-9]+)")?,
+                os: $.use(Sys).os().map_err(fn(error): ToolError.Host("$error"))?,
+                keep,
+            }
+        )
+
+    pub fn available!(&self) -> bool $ FsRead:
+        (
+            (self.os == "macos" || self.os == "linux")
+            && stat!(Path("/usr/bin/time")).unwrap_or(.None).is_some()
+        )
+
+    pub fn parse(&self, text: string) -> Usage?:
+        bsd := self.bsd.captures(text)
+        rss := self.bsd_rss.captures(text)
+        if bsd.is_some() && rss.is_some():
+            found := bsd.expect("BSD times")
+            return .Some(
+                Usage {
+                    cpu_ms: (number(group(found, 2)) + number(group(found, 3))) * 1000.0,
+                    rss_bytes: number(group(rss.expect("BSD RSS"), 1)),
+                },
+            )
+        user := self.user.captures(text)
+        system := self.system.captures(text)
+        gnu := self.gnu_rss.captures(text)
+        if user.is_none() || system.is_none() || gnu.is_none():
+            return .None
+        .Some(
+            Usage {
+                cpu_ms: (
+                    number(group(user.expect("GNU user"), 1))
+                    + number(group(system.expect("GNU system"), 1))
+                )
+                * 1000.0,
+                rss_bytes: number(group(gnu.expect("GNU RSS"), 1)) * 1024.0,
+            },
+        )
+
+    pub fn run!(
+        &self,
+        hd: &HdCommand,
+        args: List[string],
+        cwd: Path,
+        environment: List[(string, string?)],
+        seconds: i64,
+    ) -> Result[Measured, ToolError] $ FsRead + FsWrite + Process + Clock:
+        if !self.available!():
+            start := monotonic()
+            output := capture!(hd, args, cwd, environment, seconds)?
+            return .Ok(
+                Measured { output, wall_ms: f64(elapsed(start).as_milliseconds()), usage: .None },
+            )
+        using! directories = Directories::new(self.keep)
+        report := directories.create!("time")?.join("time.txt")
+        command := HdCommand {
+            display: hd.display,
+            argv: [
+                "/usr/bin/time",
+                if self.os == "macos": "-l" else: "-v",
+                "-o",
+                string(report),
+                hd.argv...,
+            ]
+        }
+        # cost: one timed child, one report read and one directory removal per
+        # call; report parsing is five fixed linear scans. No accumulated reports.
+        start := monotonic()
+        output := capture!(&command, args, cwd, environment, seconds)?
+        wall_ms := f64(elapsed(start).as_milliseconds())
+        usage := if stat!(report).unwrap_or(.None).is_some():
+            self.parse(
+                string::from_utf8_lossy(
+                    read_bytes!(report).map_err(fn(error): ToolError.Host("$error"))?
+                )
+            )
+        else:
+            .None
+        directories.close!()?
+        .Ok(Measured { output, wall_ms, usage })
+
+tests:
+    use std.host.ScriptedSys
+
+    it("usage reports preserve BSD/GNU CPU totals RSS units and BSD precedence"):
+        $.with(Sys=ScriptedSys::new({ "os": "macos" })):
+            timer := Timer::new(false).expect("patterns")
+            bsd := "0.5 real 1.0 user 0.5 sys\n65536 maximum resident set size\n"
+            gnu := "User time (seconds): 2.0\nSystem time (seconds): 0.5\nMaximum resident set size (kbytes): 42\n"
+            assert_equal(timer.parse(bsd), .Some(Usage { cpu_ms: 1500.0, rss_bytes: 65536.0 }))
+            assert_equal(timer.parse(gnu), .Some(Usage { cpu_ms: 2500.0, rss_bytes: 43008.0 }))
+            assert_equal(timer.parse(bsd + gnu), timer.parse(bsd))
+            assert_equal(timer.parse("0.5 real 1.0 user 0.5 sys"), .None)
+            assert_equal(timer.parse("unrecognized report"), .None)
+
+    use std.fs.{MemoryFs, create_dir_all, write_text}
+    use std.process.{ScriptedProcess, ProcessOutput}
+    use std.time.{ManualClock, Timestamp}
+
+    it("usage wrapper selects BSD time argv and removes its report directory before returning"):
+        fs := MemoryFs::new()
+        process := ScriptedProcess::new()
+        process.reply("/usr/bin/time", .Ok(ProcessOutput { stdout: "ready" }))
+        $.with(
+            FsRead=fs,
+            FsWrite=fs,
+            Process=process,
+            Clock=ManualClock::new(Timestamp::from_unix_milliseconds(0)),
+            Sys=ScriptedSys::new({ "os": "macos" }),
+        ):
+            assert(create_dir_all!(Path("/usr/bin")).is_ok())
+            assert(write_text!(Path("/usr/bin/time"), "time").is_ok())
+            timer := Timer::new(false).expect("timer")
+            measured := timer.run!(
+                &HdCommand { argv: ["compiler", "prefix"], display: "compiler prefix" },
+                ["check"],
+                Path("/work"),
+                [],
+                10,
+            )
+                .expect("run")
+            assert_equal(measured.output.stdout, "ready")
+            assert_equal(measured.usage, .None)
+            args := process.received()[0].args
+            assert_equal(args.slice(0, 2), ["-l", "-o"])
+            assert_equal(args.slice(3, args.len()), ["compiler", "prefix", "check"])
+            assert(
+                stat!(Path(args[2]).parent().expect("report directory"))
+                    .expect("removed")
+                    .is_none(),
+            )
+
+    it("usage wrapper leaves unsupported hosts unwrapped"):
+        fs := MemoryFs::new()
+        process := ScriptedProcess::new()
+        process.reply("compiler", .Ok(ProcessOutput {}))
+        $.with(
+            FsRead=fs,
+            FsWrite=fs,
+            Process=process,
+            Clock=ManualClock::new(Timestamp::from_unix_milliseconds(0)),
+            Sys=ScriptedSys::new({ "os": "windows" }),
+        ):
+            timer := Timer::new(false).expect("timer")
+            assert(!timer.available!())
+            result := timer.run!(
+                &HdCommand { argv: ["compiler"], display: "compiler" },
+                ["--version"],
+                Path("/work"),
+                [],
+                10,
+            )
+                .expect("unwrapped")
+            assert_equal(result.usage, .None)
+        assert_equal(process.received()[0].args, ["--version"])
