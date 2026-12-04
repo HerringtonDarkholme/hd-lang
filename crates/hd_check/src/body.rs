@@ -4678,7 +4678,7 @@ impl Ck<'_, '_> {
 
     fn stmt_node(&mut self, s: NodeRef<'_>, void_tail: bool) -> StageResult<Ty> {
         self.charge()?;
-        let kids: Vec<NodeRef<'_>> = s.children().collect();
+        let kids = s.kids();
         match s.kind() {
             SyntaxKind::ExprStmt => {
                 let Some(e) = kids.first() else {

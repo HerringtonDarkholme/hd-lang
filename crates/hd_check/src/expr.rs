@@ -287,7 +287,7 @@ impl Ck<'_, '_> {
         {
             return Ok(v);
         }
-        let kids: Vec<NodeRef<'_>> = n.children().collect();
+        let kids = n.kids();
         // ruled out: parser::primary/postfix fix expression kinds and child
         // shapes; suites and bang/spread wrappers use their parent checkers.
         Ok(match (n.kind(), kids.as_slice()) {
@@ -6189,7 +6189,7 @@ impl Ck<'_, '_> {
             .children()
             .filter(|c| c.kind() == SyntaxKind::ContextEntry)
         {
-            let kids: Vec<NodeRef<'_>> = entry.children().collect();
+            let kids = entry.kids();
             let before = keys.len();
             let (kn, vn) = match kids.as_slice() {
                 [kn, vn] => (kn, vn),

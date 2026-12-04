@@ -93,7 +93,7 @@ impl Ck<'_, '_> {
     /// value read through a reference (`*r`). `None` for any other
     /// expression.
     pub(crate) fn peek_place_ty(&self, e: NodeRef<'_>) -> Option<Ty> {
-        let kids: Vec<NodeRef<'_>> = e.children().collect();
+        let kids = e.kids();
         match e.kind() {
             SyntaxKind::ParenExpr => match kids.as_slice() {
                 [inner] => self.peek_place_ty(*inner),

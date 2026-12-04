@@ -640,7 +640,7 @@ impl Ck<'_, '_> {
                 self.expect_ty(t, Ty::VOID, p, "pattern", ExpectPosition::General);
             }
             SyntaxKind::TuplePattern => {
-                let subs: Vec<NodeRef<'_>> = p.children().collect();
+                let subs = p.kids();
                 // A spread pattern ends the pattern (grammar.pattern.tuple-spread).
                 let spread = subs
                     .last()

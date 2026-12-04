@@ -832,7 +832,7 @@ impl Ck<'_, '_> {
         if s.kind() != SyntaxKind::LetStmt {
             return;
         }
-        let kids: Vec<NodeRef<'_>> = s.children().collect();
+        let kids = s.kids();
         let (Some(pat), Some(tn)) = (
             kids.first().copied(),
             kids.iter().copied().find(|k| k.kind().is_type()),
@@ -909,7 +909,7 @@ impl Ck<'_, '_> {
 
     /// A top-level statement: a simple binding becomes a global.
     fn top_level_binding(&mut self, s: NodeRef<'_>) -> StageResult<()> {
-        let kids: Vec<NodeRef<'_>> = s.children().collect();
+        let kids = s.kids();
         let binding = match s.kind() {
             SyntaxKind::LetStmt => {
                 let pat = kids.first().copied();
@@ -923,7 +923,7 @@ impl Ck<'_, '_> {
             }
             SyntaxKind::ExprStmt => match kids.first() {
                 Some(b) if b.kind() == SyntaxKind::BindingExpr => {
-                    let bk: Vec<NodeRef<'_>> = b.children().collect();
+                    let bk = b.kids();
                     match bk.as_slice() {
                         [p, r] => Some((*p, None, *r, *b)),
                         _ => None,

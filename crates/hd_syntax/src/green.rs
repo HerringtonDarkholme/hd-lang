@@ -217,6 +217,32 @@ impl GreenTree {
     }
 }
 
+/// A node's children ([`NodeRef::kids`]), held inline up to three, the
+/// most any fixed-shape node has, as `SmallVec<[_; 3]>` would; a longer
+/// list (a tuple's, a list's, a data expression's fields) is one `Vec`.
+/// Cost: one pass over the children, as `collect` makes.
+pub enum Kids<'t> {
+    Inline([NodeRef<'t>; 3], usize),
+    Heap(Vec<NodeRef<'t>>),
+}
+
+impl<'t> Kids<'t> {
+    #[must_use]
+    pub fn as_slice(&self) -> &[NodeRef<'t>] {
+        match self {
+            Kids::Inline(inline, len) => &inline[..*len],
+            Kids::Heap(all) => all,
+        }
+    }
+}
+
+impl<'t> std::ops::Deref for Kids<'t> {
+    type Target = [NodeRef<'t>];
+    fn deref(&self) -> &[NodeRef<'t>] {
+        self.as_slice()
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct NodeRef<'t> {
     tree: &'t GreenTree,
@@ -232,6 +258,26 @@ impl<'t> NodeRef<'t> {
     #[must_use]
     pub fn kind(self) -> SyntaxKind {
         self.tree.kind(self.index)
+    }
+
+    /// The node's children as a slice, held inline up to three
+    /// ([`Kids`]): matching a node's shape allocates nothing.
+    #[must_use]
+    pub fn kids(self) -> Kids<'t> {
+        let mut children = self.children();
+        let mut inline = [self; 3];
+        let mut len = 0;
+        while let Some(child) = children.next() {
+            if len == inline.len() {
+                let mut all = inline.to_vec();
+                all.push(child);
+                all.extend(children);
+                return Kids::Heap(all);
+            }
+            inline[len] = child;
+            len += 1;
+        }
+        Kids::Inline(inline, len)
     }
 
     pub fn children(self) -> impl Iterator<Item = NodeRef<'t>> {
