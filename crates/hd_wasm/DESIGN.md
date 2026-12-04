@@ -1056,28 +1056,13 @@ Each operation implements collection value semantics (§15.2;
   group from the 24 above them, so a map of more than 2^26 entries (over
   a gigabyte) starts its probes in the first 2^24 groups only, and they
   grow longer; a smaller map can start in every group.
-- **Small lookups.** Builtin integer, boolean and character keys bypass
-  hashing in tables of capacity at most eight. The lookup scans written
-  entries, comparing the inline key before checking its hash for a
-  tombstone. Removed inline bits remain initialized, so only a matching
-  key needs the metadata read. This is the ordering used by
-  [Go's small integer maps](https://go.dev/src/internal/runtime/maps/runtime_fast32.go).
-  The loop examines at most eight entries, independent of program or map
-  size; it allocates nothing.
-  Strings bypass hashing in one physical index group, capacity four.
-  Length and first/last bytes select a candidate before a full comparison;
-  an empty string needs no byte load. A unique candidate gets one full
-  comparison; ambiguity falls back to the hash filter. The maximum four
-  quick checks are constant work, followed by at most one linear byte
-  comparison or the ordinary hashed probe. Larger string tables retain
-  Swiss filtering. Unlike
-  [Go's string lookup](https://go.dev/src/internal/runtime/maps/runtime_faststr.go),
-  this path also covers short strings: avoiding the Wasm hash call pays
-  for one group, but scanning a second group costs more than its filter.
-  No string-length threshold or key-specific case is used.
-  `map_lookup` fuses fallback hashing and probing in one helper, so a
-  large lookup gains no extra helper call. User-defined hash/equality
-  operations keep their original call sequence and ownership handling.
+- **Lookups.** Every key and table size takes one path: the key's hash,
+  then the hash-filtered probe, fused in the one `map_lookup` helper.
+  User-defined hash/equality operations keep their call sequence and
+  ownership handling. A scan of small tables before hashing (after Go's
+  `runtime_fast32.go`) was deleted (#2736): on the `bench/runtime` map
+  workloads it moved wasmtime's counted instructions by under 0.1 per
+  lookup, within run-to-run noise.
 - **Literals and puts.** A literal makes a table with room for its
   entries and puts each in source order (`expr.map.order`). A put of an
   equal key replaces the value in the entry's place
