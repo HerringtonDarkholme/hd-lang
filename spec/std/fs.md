@@ -147,6 +147,7 @@ pub trait FsWrite:
     fn copy!(&mut self, from: Path, to: Path) -> Result[void, FsError]
     fn create_temp_dir!(&mut self, prefix: string) -> Result[Path, FsError]
     fn remove_dir_all!(&mut self, path: Path) -> Result[void, FsError]
+    fn remove_temp_dir!(&mut self, path: Path) -> Result[void, FsError]
     fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]
     fn symlink!(&mut self, target: Path, link: Path) -> Result[void, FsError]
     fn hard_link!(&mut self, original: Path, link: Path) -> Result[void, FsError]
@@ -155,7 +156,7 @@ pub trait FsWrite:
     fn create!(&mut self, path: Path) -> Result[(*mut dyn FileWriter)?, FsError]
 ```
 
-1. r[std-fs.write.open-options-methods] `std.fs` declares the host capability trait `FsWrite` with the methods above. Code imports it, as in `use std.fs.FsWrite`.
+1. r[std-fs.write.owned-temp-methods] `std.fs` declares the host capability trait `FsWrite` with the methods above. Code imports it, as in `use std.fs.FsWrite`.
 2. r[std-fs.write.replace] `write_bytes!` and `write_text!` create the file at `path`, or replace its whole content.
 3. r[std-fs.write.append] `append_text!` adds `text` at the end of the file at `path`, and creates the file when there is none.
 4. r[std-fs.write.append-bytes] `append_bytes!` adds `bytes` at the end of the file at `path`, as `append_text!` adds text.
@@ -212,7 +213,7 @@ fn prepare!() -> Result[void, FsError] $ FsWrite:
 3. r[std-fs.temp-dir.prefix] The literal filename prefix must contain neither a path separator nor NUL; an invalid prefix returns `FsError.Other`.
 4. r[std-fs.temp-dir.path] `TempDir` is a value with a public `path: Path` naming its created directory and private ownership state.
 5. r[std-fs.temp-dir.protocol] `TempDir` implements `AsyncDisposable` without an additional requirement row.
-6. r[std-fs.temp-dir.cleanup-on-exit] Unless kept, the resource recursively removes its created tree on normal, error, and cancelled scope exits, under the [using rules](../lang/06-control-flow.md#using-bindings).
+6. r[std-fs.temp-dir.cleanup-scopes] Unless kept, disposal attempts recursive tree removal on normal, error, and cancelled exits, under the [using rules](../lang/06-control-flow.md#using-bindings).
 7. r[std-fs.temp-dir.aliases] Copies share ownership state, so disposal through one copy also disposes every alias and repeated disposal does nothing.
 8. r[std-fs.temp-dir.original-path] Changing the public `path` field does not change the tree that disposal removes.
 9. r[std-fs.temp-dir.provider] The resource retains its creating provider, including after that provider's `$.with` scope ends.
@@ -226,9 +227,18 @@ fn prepare!() -> Result[void, FsError] $ FsWrite:
 17. r[std-fs.temp-dir.keep-closed] Repeating `keep`, or calling it after disposal, returns the original path without creating or removing anything.
 18. r[std-fs.temp-dir.keep-pure] `keep` is synchronous, requires no provider or grant, and takes constant work without filesystem access.
 19. r[std-fs.helper.remove-dir-all] `remove_dir_all!(path: Path) -> Result[void, FsError] $ FsWrite` forwards once to the covering provider, preserving its errors and cancellation.
+20. r[std-fs.temp-dir.close] `TempDir.close!(self) -> Result[void, FsError]` removes the original tree through its creating provider and returns the first cleanup error.
+21. r[std-fs.temp-dir.close-once] Closing or disposing one alias disables later cleanup through every alias, including when removal returns an error.
+22. r[std-fs.temp-dir.close-closed] Closing a kept or already closed resource returns `.Ok(())` without filesystem access.
+23. r[std-fs.temp-dir.cleanup-best-effort] Disposal ignores cleanup errors; `close!` makes those errors observable.
+24. r[std-fs.temp-dir.provider-remove] `FsWrite.remove_temp_dir!(path: Path) -> Result[void, FsError]` removes an owned temporary tree, with a default body forwarding to `remove_dir_all!`.
+25. r[std-fs.temp-dir.host-permissions] Host implementations of `remove_temp_dir!` restore owner write and search permission on directories before removing their contents.
+26. r[std-fs.temp-dir.host-links] Host owned-tree removal never follows symbolic links or changes permissions outside the tree.
+27. r[std-fs.temp-dir.plain-removal] `remove_dir_all!` retains its ordinary removal semantics without permission recovery.
 
 > **Why.** `using!` ties cleanup to a scope, while counted provider values preserve the filesystem that created the resource.
 > Atomic creation follows `mkdtemp`, Go's `os.MkdirTemp`, and Rust's `tempfile::TempDir`.
+> Permission recovery follows Python's `TemporaryDirectory`; fallible close follows Rust's `TempDir::close`.
 
 See also: [temporary-directory grants](../cli/command-line.md#temporary-directory-scope), [provider values](../lang/11-requirements-and-suspension.md#provider-values).
 

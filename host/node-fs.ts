@@ -219,7 +219,7 @@ export function fsProviders({
   const recordTemporaryDirectory = (name: string, args: Dynamic[], result: Dynamic): void => {
     if (result.ok === true && name === "create_temp_dir") {
       (st.temporaryDirectories ??= new Set<string>()).add(resolveTarget(result.value));
-    } else if (result.ok === true && name === "remove_dir_all") {
+    } else if (result.ok === true && (name === "remove_dir_all" || name === "remove_temp_dir")) {
       st.temporaryDirectories?.delete(resolveTarget(args[0]));
     }
   };

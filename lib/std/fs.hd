@@ -368,8 +368,8 @@ impl OpenOptions:
             return .Err(.Other("append and truncate require create_new"))
         .Ok(())
 
-## The host capability to change the file system: `open_options!`, `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `create_dir!`, `remove_file!`, `remove_dir!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_dir_all!`, `symlink!`, `hard_link!`, `set_permissions!`, `set_readonly!`, and `create!`.
-## See [std-fs.write.open-options-methods](../../spec/std/fs.md#r-std-fs.write.open-options-methods).
+## The host capability to change the file system: `open_options!`, `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `create_dir!`, `remove_file!`, `remove_dir!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_temp_dir!`, `remove_dir_all!`, `symlink!`, `hard_link!`, `set_permissions!`, `set_readonly!`, and `create!`.
+## See [std-fs.write.owned-temp-methods](../../spec/std/fs.md#r-std-fs.write.owned-temp-methods).
 pub trait FsWrite:
     ## Opens with selected flags, retaining this provider as the handle owner.
     ## See [std-fs.options.provider](../../spec/std/fs.md#r-std-fs.options.provider).
@@ -386,6 +386,10 @@ pub trait FsWrite:
     fn copy!(&mut self, from: Path, to: Path) -> Result[void, FsError]
     fn create_temp_dir!(&mut self, prefix: string) -> Result[Path, FsError]
     fn remove_dir_all!(&mut self, path: Path) -> Result[void, FsError]
+    ## Removes an owned temporary tree; custom providers default to plain removal.
+    ## See [std-fs.temp-dir.provider-remove](../../spec/std/fs.md#r-std-fs.temp-dir.provider-remove).
+    fn remove_temp_dir!(&mut self, path: Path) -> Result[void, FsError]:
+        self.remove_dir_all!(path)
     fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]
     fn symlink!(&mut self, target: Path, link: Path) -> Result[void, FsError]
     fn hard_link!(&mut self, original: Path, link: Path) -> Result[void, FsError]
@@ -454,6 +458,14 @@ struct TempDirState:
     closed: bool = false
 
 impl TempDir:
+    ## Removes the original tree and returns its first cleanup error.
+    ## See [std-fs.temp-dir.close](../../spec/std/fs.md#r-std-fs.temp-dir.close).
+    pub fn close!(self) -> Result[void, FsError]:
+        if self.state.closed:
+            return .Ok(())
+        self.state.closed = true
+        self.state.files.remove_temp_dir!(self.state.path)
+
     ## Keeps the original created tree and disables cleanup through every alias.
     ## See [std-fs.temp-dir.keep](../../spec/std/fs.md#r-std-fs.temp-dir.keep).
     pub fn keep(self) -> Path:
@@ -462,9 +474,7 @@ impl TempDir:
 
 impl AsyncDisposable for TempDir:
     fn dispose!(&mut self) -> void:
-        if !self.state.closed:
-            self.state.closed = true
-            _ := self.state.files.remove_dir_all!(self.state.path)
+        _ := self.close!()
 
 ## Atomically creates a fresh directory under the provider's temporary root.
 pub fn temp_dir!(prefix: string) -> Result[TempDir, FsError] $ FsWrite:
