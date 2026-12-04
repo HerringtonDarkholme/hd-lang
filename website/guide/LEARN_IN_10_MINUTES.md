@@ -12,10 +12,14 @@ them in a real program. Each topic links to its page of the
 [tour](../tour/01-hello.md), where you run and change the code; the
 [specification](../../spec/README.md) is the normative reference.
 
-To run the examples on your machine, download a prebuilt `hd` from the
-[latest release](https://github.com/HerringtonDarkholme/hd-lang/releases/latest)
-(macOS, Linux and Windows). Keep the archive's `lib/std` beside `hd`. Or press
-**Run** in the [tour](../tour/01-hello.md) to run them in your browser.
+To run the examples on your machine, install `hd` (macOS and Linux; for
+Windows, see [Install](COMMANDS.md#install)):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/HerringtonDarkholme/hd-lang/main/install.sh | sh
+```
+
+Or press **Run** in the [tour](../tour/01-hello.md) to run them in your browser.
 
 ## Hello
 
