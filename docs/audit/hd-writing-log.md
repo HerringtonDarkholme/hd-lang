@@ -210,3 +210,5 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-04 | Passed three file arguments to `hd fmt --check` | error: `hd fmt` takes at most one FILE | Yes | Invoke the formatter once per file. | GPT-6 Codex |
 | 2026-12-04 | Ended a multiline `if` used as a struct field with a comma in its else arm | "expected a line ending, found ','" | Yes | Parenthesize the field expression before its comma. | GPT-6 Codex |
 | 2026-12-04 | Omitted `note` from a `Target` literal | `note` is required in `Target` | Yes | Set `note: .None` for measured rows. | GPT-6 Codex |
+| 2026-12-04 | Called `join` on `Map.keys()` | no method `join` on MapKeys[string, f64] | Yes | Collect the keys into a list before joining. | GPT-6 Codex |
+| 2026-12-04 | Called a logging helper in a test without binding Console | this needs `$ Console`, which the runner does not bind for this test case: bind it with $.with(Console=...) | Yes | Bind `MemoryConsole` for the test call. | GPT-6 Codex |
