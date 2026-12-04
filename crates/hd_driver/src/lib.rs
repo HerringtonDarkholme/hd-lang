@@ -5313,8 +5313,9 @@ impl Run<'_> {
                             .iter()
                             .map(|e| {
                                 let m = module_of(e.span.file)?;
-                                let src = self.src(unit.modules[m].idx());
-                                let (anchor, lo, hi) = edit_anchor(&src, e.span);
+                                let idx = unit.modules[m].idx();
+                                let (anchor, lo, hi) =
+                                    edit_anchor(self.span_index(idx), &self.src(idx), e.span);
                                 Some((m, anchor, lo, hi, diags.get_text(e.text).to_owned()))
                             })
                             .collect::<Option<Vec<_>>>()?;
@@ -13937,9 +13938,13 @@ fn decode_header_findings(b: &[u8], items: &Items) -> Option<Vec<hd_check::heade
 /// the token at its start, and its start and end as byte distances from
 /// that token's start ([`IfaceFix`]). An empty edit is anchored by the
 /// byte after it.
-fn edit_anchor(src: &Src<'_>, span: Span) -> (hd_resolve::anchor::Anchor, u32, u32) {
-    let anchor = hd_resolve::anchor::of_span(src, span.lo, span.hi.max(span.lo.saturating_add(1)));
-    let base = hd_resolve::anchor::resolve(src, &anchor).map_or(span.lo, |s| s.lo);
+fn edit_anchor(
+    index: &hd_resolve::anchor::SpanIndex,
+    src: &Src<'_>,
+    span: Span,
+) -> (hd_resolve::anchor::Anchor, u32, u32) {
+    let anchor = index.of_span(src, span.lo, span.hi.max(span.lo.saturating_add(1)));
+    let base = index.resolve(src, &anchor).map_or(span.lo, |s| s.lo);
     (
         anchor,
         span.lo.wrapping_sub(base),
