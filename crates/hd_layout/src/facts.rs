@@ -11,13 +11,6 @@ use hd_types::{InternPool, Ty, TyData};
 
 use crate::{Kind, kind};
 
-/// Concrete values have no implicit owned-address class: recursive links
-/// are explicit references, whose loan convention keeps their concrete keys.
-#[must_use]
-pub fn shared_reference_layout(_pool: &InternPool, _env: &dyn ProgramEnv, _ty: Ty) -> bool {
-    false
-}
-
 /// The types a value of `ty` holds by value, `ty` stripped of newtypes
 /// first: a tuple's or a union's members, a value enum's payload fields,
 /// a struct's fields (`crate::value_parts`). A collection, a reference

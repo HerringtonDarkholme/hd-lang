@@ -443,9 +443,8 @@ fn call_target_hash(
             h.u8(1);
             h.str(name);
         }
-        hd_mono::TargetKind::Builtin { method, self_ty } => {
+        hd_mono::TargetKind::Builtin { self_ty } => {
             h.u8(2);
-            h.str(method);
             h.hash(canon(*self_ty));
         }
     }

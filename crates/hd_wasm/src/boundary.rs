@@ -1431,10 +1431,8 @@ fn synchronous_owned_arguments(
 pub(crate) fn release_host_arguments(
     f: &mut Func,
     m: &Module,
-    area: &Elem,
     parts: &[(u32, crate::rt::Counted)],
 ) {
-    let _ = area;
     let start = f.body.len();
     for (first, counted) in parts {
         let first = *first;
@@ -1960,7 +1958,7 @@ pub fn host_call(
         wrap_handle(&mut f, m, h, number);
     }
     if let Some(area) = owned {
-        release_host_arguments(&mut f, m, area, &area.parts);
+        release_host_arguments(&mut f, m, &area.parts);
     }
     f
 }
@@ -2859,10 +2857,7 @@ fn dec_map(f: &mut Func, mp: &LMap) {
         for l in key.iter().chain(&val) {
             f.get(*l);
         }
-        f.helper(Helper::MapPut {
-            entry: e.clone(),
-            ops: mp.ops.clone(),
-        });
+        f.helper(Helper::MapPut { entry: e.clone() });
         f.set(t);
     });
     f.get(t);

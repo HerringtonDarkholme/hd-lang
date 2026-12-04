@@ -959,7 +959,7 @@ fn set_slot(f: &mut Func, t: u32, p: u32, h: u32, e: u32) {
 /// element reference makes that a compile-time or a pointer-loan conflict
 /// (`ref.elem.access.length`, `ref.excl.alias.conflict`). The map's table
 /// is its own already.
-pub fn put(m: &Module, entry: &Entry, _ops: &KeyOps) -> Func {
+pub fn put(m: &Module, entry: &Entry) -> Func {
     let nk = entry.keys;
     let n = entry.leaves.len();
     let params = [

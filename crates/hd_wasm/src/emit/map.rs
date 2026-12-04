@@ -138,7 +138,7 @@ impl Em<'_, '_, '_> {
         &mut self,
         m: u32,
         vt: Ty,
-        (e, ops): (&Entry, &KeyOps),
+        e: &Entry,
         (kl, h, probe): (&[u32], u32, u32),
         v: &Src,
     ) -> StageResult<()> {
@@ -152,10 +152,7 @@ impl Em<'_, '_, '_> {
         for k in 0..e.leaves.len() - e.keys {
             self.src(&s, k)?;
         }
-        self.f.helper(Helper::MapPut {
-            entry: e.clone(),
-            ops: ops.clone(),
-        });
+        self.f.helper(Helper::MapPut { entry: e.clone() });
         self.f.set(m);
         Ok(())
     }
@@ -195,7 +192,7 @@ impl Em<'_, '_, '_> {
             }
             let h = self.map_hash(m, &kl, &e, &ops);
             let probe = self.map_find(m, h, &kl, &e, &ops);
-            self.map_put_taking_key(m, vt, (&e, &ops), (&kl, h, probe), &Src::Ref(pair[1]))?;
+            self.map_put_taking_key(m, vt, &e, (&kl, h, probe), &Src::Ref(pair[1]))?;
         }
         self.f.get(m);
         self.store(i)
@@ -444,7 +441,7 @@ impl Em<'_, '_, '_> {
             if let Some(reason) = self.operation_count(i, Tag::Retain, Part::Operand(1)) {
                 self.because(reason, |s| s.retain_locals(&kl, kt))?;
             }
-            self.map_put_taking_key(m, vt, (&e, &ops), (&kl, h, probe), &Src::Ref(args[2]))?;
+            self.map_put_taking_key(m, vt, &e, (&kl, h, probe), &Src::Ref(args[2]))?;
             return self.put_back(args[0], m);
         }
         let (h, ent, lookup) = if matches!(ops, KeyOps::Call { .. }) {
@@ -670,13 +667,7 @@ impl Em<'_, '_, '_> {
         }
         let copy = self.operation_count(i, Tag::Retain, Part::Operand(2));
         let was = std::mem::replace(&mut self.f.reason, copy);
-        self.map_put_taking_key(
-            m,
-            vt,
-            (&entry, &ops),
-            (&kl, hash, found),
-            &Src::Ref(default),
-        )?;
+        self.map_put_taking_key(m, vt, &entry, (&kl, hash, found), &Src::Ref(default))?;
         self.f.reason = was;
         self.f.get(m);
         self.f.op(I::I32Load(mem(HEAP, USED, 2)));

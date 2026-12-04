@@ -14554,10 +14554,6 @@ impl ProgramEnv for Env<'_> {
             adapter,
         })
     }
-    fn shared_reference_layout(&self, ty: Ty) -> bool {
-        hd_layout::facts::shared_reference_layout(&self.run.pool, self, ty)
-    }
-
     fn body(&self, def: DefId) -> Option<&Body> {
         self.run.body_of(self.p, def).map(|b| &b.0)
     }

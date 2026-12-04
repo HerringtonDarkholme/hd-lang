@@ -58,10 +58,6 @@ pub trait ProgramEnv: LayoutEnv {
     /// as rustc's mono collector follows backend-inserted helper calls.
     fn float_operator(&self, op: hd_tir::ir::PrimOp, ty: Ty) -> Option<DefId>;
 
-    /// Whether `ty` has the layout and owned parameter convention of
-    /// the A1 class [`A1Class::Ref`]. References with a loan convention
-    /// keep their concrete keys even when they fit in one address.
-    fn shared_reference_layout(&self, ty: Ty) -> bool;
     fn body(&self, def: DefId) -> Option<&Body>;
     /// Whether `def` has a body ([`ProgramEnv::body`]), asked without
     /// running the passes over it.
@@ -341,9 +337,9 @@ pub enum TargetKind {
     Intrinsic(String),
     /// A body-less method of a built-in family (`impl[N < Num] Display for
     /// N`), or a method of a sealed trait's compiler-supplied impl
-    /// (`Inspectable.runtime_type`, `crates/hd_check/DESIGN.md` (trait solver) §3.9): the method's
-    /// name at a concrete self type.
-    Builtin { method: String, self_ty: Ty },
+    /// (`Inspectable.runtime_type`, `crates/hd_check/DESIGN.md` (trait solver) §3.9):
+    /// the method at a concrete self type.
+    Builtin { self_ty: Ty },
 }
 
 /// Where one call goes: the callee instance's key, its item, arguments and
@@ -1403,7 +1399,6 @@ struct Cx<'a> {
     selected: HashMap<SelectKey, Picked>,
     /// Per item: which of its own type parameters need their exact
     /// representation (A1's representation summary, §13.2).
-    exact: HashMap<DefId, Vec<bool>>,
     permission_sensitive: HashMap<DefId, bool>,
     permission_shared: HashMap<Ty, Ty>,
     /// `canon` per type, for the build: instance keys, layout hashes and
@@ -1815,8 +1810,7 @@ impl Cx<'_> {
         if values.is_empty() {
             return Ok(None);
         }
-        let own_from = self.env.parent(def).map_or(0, |p| p.1);
-        let args = self.classify(def, self.pool.list_items(targs), own_from);
+        let args = self.classify(def, self.pool.list_items(targs));
         let inst = rowless(self.pool, self.env, def, args);
         // The copy of the body the instance runs: its instance body, whose
         // summary decides how the copy takes its parameters.
@@ -1913,58 +1907,6 @@ impl Cx<'_> {
         NotImplemented::new(Stage::Collect, "instantiation-too-deep")
     }
 
-    /// A1's representation summary of `def` (`crates/hd_mono/DESIGN.md` §13.2): per own
-    /// type parameter, whether a type of its signature or body holds the
-    /// parameter where the layout depends on its exact representation.
-    /// Only a value of the parameter itself, `mut`, an optional, and the
-    /// erased storage of a `List`, `Map` or enum payload keep it movable:
-    /// a data type's fields, a tuple, a function type, a trait value or a
-    /// projection that mentions it change their Wasm type with it. A
-    /// requirement key that mentions it (the item's own row, a function
-    /// type's row, a `$.with` key) changes which provider the instance
-    /// passes and reads, so it is exact too (`crates/hd_mono/DESIGN.md` §13.18).
-    fn exact_params(&mut self, def: DefId) -> Vec<bool> {
-        if let Some(e) = self.exact.get(&def) {
-            return e.clone();
-        }
-        let n = self.env.bounded(def).map_or(0, |b| b.len());
-        let mut out = vec![false; n];
-        let pool = self.pool;
-        let env = self.env;
-        let mut types: Vec<Ty> = env.params(def).unwrap_or_default();
-        types.extend(env.ret(def));
-        // Unsubstituted: the keys over the item's own parameters.
-        types.extend(env.row_keys(def, TyList::EMPTY));
-        if let Some(b) = env.shape_body(def) {
-            types.extend(b.ty.iter().copied());
-            types.extend(b.local_ty.iter().copied());
-            for i in 0..b.len() {
-                if matches!(b.tags[i], Tag::With | Tag::ContextNew) {
-                    types.extend(b.record(b.data[i][0]).chunks(2).map(|c| Ty(c[0])));
-                    continue;
-                }
-                if !b.tags[i].is_call() {
-                    continue;
-                }
-                match b.callee(i) {
-                    Some(Callee::Item { targs, .. }) => {
-                        types.extend(pool.list_items(targs).iter().copied());
-                    }
-                    Some(Callee::TraitMethod { self_ty, targs, .. }) => {
-                        types.push(self_ty);
-                        types.extend(pool.list_items(targs).iter().copied());
-                    }
-                    None => {}
-                }
-            }
-        }
-        for t in types {
-            pinned(pool, env, def, t, false, &mut out);
-        }
-        self.exact.insert(def, out.clone());
-        out
-    }
-
     /// A reference's permission affects identity and implementation selection,
     /// not its physical layout. Keep it when this body or a generic callee
     /// can observe it; otherwise share the same instance for both permissions.
@@ -2052,10 +1994,7 @@ impl Cx<'_> {
 
     /// A1 (`crates/hd_mono/DESIGN.md` §13.2): an unbounded, move-only argument
     /// with the class's layout and pass mode is keyed and laid out as `REF`.
-    fn classify(&mut self, def: DefId, args: &[Ty], own_from: usize) -> TyList {
-        let bounded = self.env.bounded(def).unwrap_or_default();
-        let pinned = self.exact_params(def);
-        let returns_parameter = self.env.pass_through_parameter(def).is_some();
+    fn classify(&mut self, def: DefId, args: &[Ty]) -> TyList {
         let shared_args: Vec<Ty> = args
             .iter()
             .map(|t| self.shared_permission_type(*t))
@@ -2069,18 +2008,7 @@ impl Cx<'_> {
             } else {
                 shared_args[k]
             };
-            // A row argument is part of the instance (`crates/hd_mono/DESIGN.md` §12.4:
-            // its keys are the instance's provider parameters).
-            let exact = returns_parameter
-                || k < own_from
-                || bounded.get(k - own_from).copied().unwrap_or(true)
-                || pinned.get(k - own_from).copied().unwrap_or(false)
-                || is_class_ref(self.pool, t)
-                || matches!(self.pool.get(t), TyData::Row(_))
-                || !self.env.has_body(def)
-                || holds_coll(self.pool, self.env, t);
-            let shared = !exact && self.env.shared_reference_layout(t);
-            a.push(if shared { class_ref(self.pool) } else { t });
+            a.push(t);
         }
         self.pool.list(&a)
     }
@@ -2181,7 +2109,6 @@ impl Cx<'_> {
                 args: TyList::EMPTY,
                 ret: subst(self.pool, self.env, def, args, ret),
                 kind: TargetKind::Builtin {
-                    method: String::new(),
                     self_ty: subst(self.pool, self.env, def, args, head),
                 },
             });
@@ -2195,8 +2122,7 @@ impl Cx<'_> {
                 ),
             ));
         }
-        let own_from = self.env.parent(def).map_or(0, |p| p.1);
-        let args = self.classify(def, self.pool.list_items(args), own_from);
+        let args = self.classify(def, self.pool.list_items(args));
         // One instance serves every row of the item's own row parameters
         // (`req.poly.one-body`, §12.4): it is keyed at the open row, and
         // the target keeps the call's rows, whose keys the caller passes
@@ -2654,10 +2580,7 @@ impl Cx<'_> {
                 self.pool.list(&[&[self_ty], targs].concat()),
                 self.env.ret(method).unwrap_or(Ty::VOID),
             ),
-            kind: TargetKind::Builtin {
-                method: String::new(),
-                self_ty,
-            },
+            kind: TargetKind::Builtin { self_ty },
         }
     }
 
@@ -3147,8 +3070,7 @@ impl Cx<'_> {
         if found.is_empty() {
             return Ok(Specialize::Plain);
         }
-        let own_from = env.parent(def).map_or(0, |p| p.1);
-        let cargs = self.classify(def, pool.list_items(targs), own_from);
+        let cargs = self.classify(def, pool.list_items(targs));
         let (item, iargs) = (self.out.table.item[id.idx()], self.out.table.args[id.idx()]);
         let known: Vec<(u32, Hash128)> = found
             .into_iter()
@@ -3697,10 +3619,7 @@ impl Cx<'_> {
                                                 item: method,
                                                 args: TyList::EMPTY,
                                                 ret: ty,
-                                                kind: TargetKind::Builtin {
-                                                    method: String::new(),
-                                                    self_ty,
-                                                },
+                                                kind: TargetKind::Builtin { self_ty },
                                             }),
                                         );
                                         continue;
@@ -4153,87 +4072,6 @@ fn bitcast_size(pool: &InternPool, args: &[Ty]) -> StageResult<()> {
     }
 }
 
-/// Marks in `out` each own parameter of `def` that `t` holds where its
-/// exact representation matters (`inside`: below a data type, tuple,
-/// function type, trait value or projection, or in a requirement key).
-fn pinned(
-    pool: &InternPool,
-    env: &dyn ProgramEnv,
-    def: DefId,
-    t: Ty,
-    inside: bool,
-    out: &mut [bool],
-) {
-    if !pool.has_param(t) {
-        return;
-    }
-    match pool.get(t) {
-        TyData::Param(p) => {
-            if inside
-                && p.owner == def
-                && let Some(x) = out.get_mut(usize::from(p.index))
-            {
-                *x = true;
-            }
-        }
-        TyData::Adt(d, args) => {
-            // `List`, `Map`, a buffer's room and enum payloads store
-            // references erased.
-            let erased = match d {
-                AdtId::Sum => true,
-                AdtId::Product { .. } => false,
-                AdtId::Declared(d) => {
-                    matches!(
-                        env.std_kind(d),
-                        layout::StdKind::List | layout::StdKind::Map
-                    ) || env.raw_buffer(d)
-                        || env.enum_variants(d, args).is_some()
-                }
-            };
-            for a in pool.list_items(args).iter().copied() {
-                pinned(pool, env, def, a, inside || !erased, out);
-            }
-        }
-
-        TyData::Fn {
-            params,
-            result,
-            row,
-            ..
-        } => {
-            for e in pool.list_items(params).iter().copied().chain([result]) {
-                pinned(pool, env, def, e, true, out);
-            }
-            for k in pool.row_data(row).keys {
-                pinned(pool, env, def, k, true, out);
-            }
-        }
-        TyData::Row(row) | TyData::Context(row) => {
-            for k in pool.row_data(row).keys {
-                pinned(pool, env, def, k, true, out);
-            }
-        }
-        TyData::TraitValue { args, bindings, .. } => {
-            for e in pool
-                .list_items(args)
-                .iter()
-                .copied()
-                .chain(bindings.iter().map(|b| b.1))
-            {
-                pinned(pool, env, def, e, true, out);
-            }
-        }
-        TyData::Assoc { self_ty, args, .. } => {
-            for e in pool.list_items(args).iter().copied().chain([self_ty]) {
-                pinned(pool, env, def, e, true, out);
-            }
-        }
-        // A reference stores its referent's address, never erased.
-        TyData::Ref { inner, .. } => pinned(pool, env, def, inner, true, out),
-        _ => {}
-    }
-}
-
 fn note_data(pool: &InternPool, env: &dyn ProgramEnv, t: Ty, out: &mut BTreeSet<DefIdOrd>) {
     if let Some((def, _)) = pool.adt(t)
         && env.data_fields(def).is_some()
@@ -4311,7 +4149,6 @@ fn collect_roots(
         penv: ParamEnv::default(),
         memo: BodyMemo::default(),
         selected: HashMap::default(),
-        exact: HashMap::default(),
         permission_sensitive: HashMap::default(),
         permission_shared: HashMap::default(),
         canons: CanonMemo::default(),

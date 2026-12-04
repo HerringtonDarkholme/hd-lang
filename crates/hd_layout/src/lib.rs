@@ -34,7 +34,7 @@ pub mod shims;
 pub mod simd_legalize;
 pub mod work;
 
-pub use layouts::{Fields, Layout, LayoutId, Layouts, Repr, Tag, Variants, layout, layouts};
+pub use layouts::{Fields, Layout, LayoutId, Layouts, Repr, layout, layouts};
 
 use hd_base::limits::VALUE_SIZE;
 use hd_base::{NotImplemented, SliceSort as _, Stage, StageResult};

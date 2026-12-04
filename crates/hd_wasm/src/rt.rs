@@ -404,7 +404,6 @@ pub enum Helper {
     /// already, and moves when full.
     MapPut {
         entry: map::Entry,
-        ops: KeyOps,
     },
     /// `(map) -> map`: the map's full table moved to one with room.
     MapGrow {
@@ -2672,7 +2671,7 @@ pub fn arity(helper: &Helper) -> (usize, usize) {
         H::MapHash { key, .. } => (key.len() + 1, 1),
         H::MapFind { entry, .. } => (2 + entry.keys, 1),
         H::MapLookup { entry, probe, .. } => (2 + entry.keys, if *probe { 2 } else { 1 }),
-        H::MapPut { entry, .. } => (3 + entry.leaves.len(), 1),
+        H::MapPut { entry } => (3 + entry.leaves.len(), 1),
         H::MapSlotNext => (3, 1),
         H::DynSlot {
             params, results, ..
@@ -3079,7 +3078,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
         Helper::MapHash { key, ops } => map::hash(m, key, ops),
         Helper::MapFind { entry, ops } => map::find(m, entry, ops),
         Helper::MapLookup { entry, ops, probe } => map::lookup(m, entry, ops, *probe),
-        Helper::MapPut { entry, ops } => map::put(m, entry, ops),
+        Helper::MapPut { entry } => map::put(m, entry),
         Helper::MapGrow { entry } => map::grow(entry, m),
         Helper::MapUnique { entry } => map::unique(entry, m),
         Helper::MapSlotNext => map::slot_next(m),

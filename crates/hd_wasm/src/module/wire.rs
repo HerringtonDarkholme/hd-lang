@@ -463,7 +463,7 @@ wire_enum!(Helper {
         55 => MapHash { key, ops },
         56 => MapFind { entry, ops },
         57 => MapLookup { entry, ops, probe },
-        58 => MapPut { entry, ops },
+        58 => MapPut { entry },
         59 => MapGrow { entry },
         60 => MapUnique { entry },
         61 => MapSlotNext,
@@ -1017,7 +1017,7 @@ fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 13;
+const VERSION: u32 = 14;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that is not stored: one the merge emits again in order, one whose

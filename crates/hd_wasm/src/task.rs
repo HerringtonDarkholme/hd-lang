@@ -1581,7 +1581,7 @@ pub fn host_drive(m: &Module, blocking: bool, leaf: &HostLeaf<'_>) -> Func {
     f.i32(0);
     host_result(&mut f, res, n);
     if let Some(owned) = owned {
-        crate::boundary::release_host_arguments(&mut f, m, area, owned);
+        crate::boundary::release_host_arguments(&mut f, m, owned);
     }
     f
 }
