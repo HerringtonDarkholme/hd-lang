@@ -1,0 +1,158 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_process.HdCommand
+use pkg.metrics_capture.run as capture
+use pkg.metrics_run.problem
+use pkg.metrics_worker.Worker
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_temp.Directories
+use pkg.metrics_files.manifest
+use pkg.metrics_programs.micro_names
+use pkg.json_decode.fixed_two
+use std.encoding.{Serialize, Deserialize}
+use std.encoding.json.{decode, to_json, from_json, Json}
+use std.fs.{FsRead, FsWrite, read_text, stat}
+use std.host.{Env, Sys, env}
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+
+@derive(Serialize)
+struct Request:
+    op: string
+    path: string = ""
+
+pub fn ask!(worker: &mut Worker, op: string, path: string = "") -> Result[Json, ToolError]:
+    reply := worker.request!(to_json(Request { op, path }))?
+    if (error := reply.get("error").and_then(fn(value): value.as_text())).is_some():
+        return .Err(.Host(error.expect("V8 error")))
+    .Ok(reply)
+
+fn minimum!(worker: &mut Worker, op: string, runs: usize) -> Result[f64, ToolError]:
+    let best = 1.0 / 0.0
+    for _ in 0..runs:
+        value := from_json::[f64](
+            ask!(worker, op)?.get("ms").ok_or(ToolError.Host("V8 reply has no elapsed time"))?,
+        )
+            .map_err(fn(error): ToolError.Host("$error"))?
+        if value < best:
+            best = value
+    .Ok(best)
+
+pub fn padded_table(header: List[string], rows: List[List[string]]) -> string:
+    let mut widths = header.map(fn(cell): cell.len())
+    for row in rows:
+        for column in 0..header.len():
+            if row[column].len() > widths[column]:
+                widths[column] = row[column].len()
+    let mut lines: List[string] = []
+    for (index, row) in [header, rows...].enumerate():
+        let mut cells: List[string] = []
+        for column in 0..row.len():
+            cells.push(" ".repeat(widths[column] - row[column].len()) + row[column])
+        lines.push(cells.join("  "))
+        if index == 0:
+            lines.push(widths.map(fn(width): "-".repeat(*width)).join("  "))
+    lines.join("\n") + "\n"
+
+fn time_tool!(tool: string, source: Path) -> Result[f64?, ToolError] $ Process + Clock:
+    result := match capture!(
+        &HdCommand { argv: [tool, string(source)], display: tool },
+        [],
+        Path("."),
+    ):
+        .Err(_) => return .Ok(.None)
+        .Ok(value) => value
+    if (error := problem(&result, 60, "$tool $source")?).is_some():
+        return .Err(.Host(error.expect("tool failure")))
+    .Ok(.Some(result.stdout.trim().parse::[f64]().unwrap_or(0.0 / 0.0)))
+
+pub fn run!(
+    root: Path,
+    requested: List[string],
+    costs: bool,
+) -> Result[string, ToolError] $ FsRead + FsWrite + Process + Clock + Env + Sys + Console:
+    all := if costs:
+        decode::[List[string]](
+            read_text!(root.join("bench/micro/cases.json"))
+                .map_err(fn(error): ToolError.Host("$error"))?
+        )
+            .map_err(fn(error): ToolError.Host("$error"))?
+    else:
+        micro_names()
+    for name in requested:
+        if !all.contains(&name):
+            return .Err(.Host("unknown case: $name"))
+    names := if requested.is_empty(): all else: requested
+    runs := if costs: env("HD_MICRO_RUNS").unwrap_or("7").parse::[usize]().unwrap_or(0) else: 7
+    if runs < 1:
+        return .Err(.Host("HD_MICRO_RUNS must be a positive integer"))
+    hd := root.join("target/release/hd")
+    if stat!(hd).map_err(fn(error): ToolError.Host("$error"))?.is_none():
+        if !costs:
+            println("building the release hd binary (one time)...")
+        built := capture!(
+            &HdCommand { argv: ["cargo"], display: "cargo" },
+            ["build", "--release", "-j", "2", "-p", "hd_command"],
+            root,
+            seconds=600,
+        )?
+        if (error := problem(&built, 600, "cargo build --release -p hd_command")?).is_some():
+            return .Err(.Host(error.expect("cargo build")))
+    let mut rows: List[List[string]] = []
+    using! worker = &mut Worker::new()
+    worker.start!(
+        root,
+        root.join("host/bench-engine.ts"),
+        env("HD_METRICS_NODE").unwrap_or("node"),
+    )?
+    for name in names:
+        using! dirs = Directories::new(false)
+        scratch := dirs.create!(if costs: "cost" else: "micro")?
+        package := if costs: "cost" else: "bench"
+        source := read_text!(root.join("bench/micro/${name.replace("-", "_")}.hd"))
+            .map_err(fn(error): ToolError.Host("$error"))?
+        write_tree!(scratch, { "hd.toml": manifest(package), "src/main.hd": source })?
+        built := capture!(
+            &HdCommand { argv: [string(hd)], display: "hd" },
+            ["build", "--release"],
+            scratch,
+            seconds=300,
+        )?
+        if (error := problem(&built, 300, "hd build --release $scratch")?).is_some():
+            return .Err(.Host(error.expect("build failure")))
+        wasm := scratch.join("build/release/$package.wasm")
+        size := stat!(wasm)
+            .map_err(fn(error): ToolError.Host("$error"))?
+            .ok_or(ToolError.Host("build wrote no Wasm"))?
+            .size
+        _ := ask!(worker, "compile", string(wasm))?
+        hd_ms := minimum!(worker, "wasm", runs)?
+        let mut cells = [name, hd_ms.to_fixed(1)]
+        if costs:
+            using! js_worker = &mut Worker::new()
+            js_worker.start!(
+                root,
+                root.join("host/bench-engine.ts"),
+                env("HD_METRICS_NODE").unwrap_or("node"),
+            )?
+            _ := ask!(js_worker, "load-js", string(root.join("bench/micro/$name.js")))?
+            _ := ask!(js_worker, "js")?
+            js_ms := minimum!(js_worker, "js", runs)?
+            js_worker.stop!(to_json(Request { op: "stop" }))?
+            cells.extend([js_ms.to_fixed(1), fixed_two(hd_ms / js_ms)])
+        else:
+            for (tool, extension) in [("python3", "py"), ("node", "js")]:
+                ms := time_tool!(tool, root.join("bench/micro/$name.$extension"))?
+                cells.push(ms.map(fn(value): value.to_fixed(1)).unwrap_or("(missing)"))
+        cells.push("$size")
+        rows.push(cells)
+    worker.stop!(to_json(Request { op: "stop" }))?
+    header := if costs:
+        ["case", "hd (ms)", "js (ms)", "hd/js", "wasm (B)"]
+    else:
+        ["case", "hd (ms)", "python (ms)", "node (ms)", "wasm (B)"]
+    .Ok(padded_table(header, rows))
+
+tests:
+    it("micro tables keep right-aligned columns and separator widths"):
+        assert_equal(padded_table(["case", "ms"], [["fib", "1"]]), "case  ms\n----  --\n fib   1\n")

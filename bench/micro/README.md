@@ -6,7 +6,7 @@ lookups, and sorting 100k items. Every program checks its own result, so
 dead-code elimination cannot skip the work.
 
 ```sh
-node --experimental-strip-types bench/micro/run.ts
+bash scripts/hd-tools.sh bench-micro
 ```
 
 The runner builds each hd program with the Rust `hd`
@@ -29,8 +29,8 @@ microbenchmarks above, so they do not expand the metrics manifest or CI. Run all
 name a subset:
 
 ```sh
-node --experimental-strip-types bench/micro/costs.ts
-HD_MICRO_RUNS=1 node --experimental-strip-types bench/micro/costs.ts string-trim list-get-string
+bash scripts/hd-tools.sh bench-costs
+HD_MICRO_RUNS=1 bash scripts/hd-tools.sh bench-costs string-trim list-get-string
 ```
 
 Each hd source marks its target expression for the compiler's release `counts` view. The
