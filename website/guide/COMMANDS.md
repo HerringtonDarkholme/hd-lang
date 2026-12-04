@@ -6,11 +6,6 @@ each job the way you would do it, with real output.
 
 ## Install
 
-Each [release](https://github.com/HerringtonDarkholme/hd-lang/releases/latest)
-has a prebuilt `hd` for macOS, Linux and Windows. The install script picks your
-platform's archive, checks it against `SHA256SUMS`, and installs the complete
-installation in `~/.local/hd`:
-
 ```sh
 $ curl -fsSL https://raw.githubusercontent.com/HerringtonDarkholme/hd-lang/main/install.sh | sh
 ```
@@ -21,26 +16,10 @@ On Windows, in PowerShell:
 irm https://raw.githubusercontent.com/HerringtonDarkholme/hd-lang/main/install.ps1 | iex
 ```
 
-`HD_VERSION` pins a release (for example `v0.0.8`) and `HD_INSTALL` chooses the
-directory. To install by hand, download your platform's archive and put the
-complete installation on your `PATH`:
-
-```sh
-$ curl -fsSLO https://github.com/HerringtonDarkholme/hd-lang/releases/latest/download/hd-aarch64-apple-darwin.tar.gz
-$ mkdir -p ~/.local/hd
-$ tar -xzf hd-aarch64-apple-darwin.tar.gz -C ~/.local/hd
-$ export PATH="$HOME/.local/hd:$PATH"
-```
-
-Keep `lib/std` beside `hd`; its plain source, documentation, tests and build
-manifest belong to that compiler. Replace the complete installation when
-upgrading. `HD_STD` overrides the std directory with another matching tree.
-There is no embedded fallback.
-
-On GitHub Actions, `HerringtonDarkholme/setup-hd@v1` installs the complete
-archive. With Rust 1.97 or newer, `cargo install hd-lang` builds `hd` from
-[crates.io](https://crates.io/crates/hd-lang) instead, and puts std's sources
-in `~/.hd/std/<hash>/` (`HD_HOME` moves it).
+This installs the latest [release](https://github.com/HerringtonDarkholme/hd-lang/releases/latest).
+Set `HD_VERSION=v0.0.8` to pin one. On GitHub Actions, use
+`HerringtonDarkholme/setup-hd@v1`. With Rust 1.97 or newer, `cargo install hd-lang`
+also works.
 
 `hd help` lists every command. `hd --version` prints the installed compiler release version.
 
