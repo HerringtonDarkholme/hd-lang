@@ -1,0 +1,229 @@
+use pkg.metrics_mistake_run.Outcome
+use pkg.metrics_model.Target
+use pkg.metrics_diagnostics.value_text
+use pkg.metrics_template.Engine
+use pkg.doc_files.ToolError
+use std.encoding.json.Json
+
+fn percentage(metric: string, name: string, value: f64, limit: f64, note: string) -> Target:
+    label := if value.is_finite(): (value * 100.0).to_fixed(1) + "%" else: "NaN"
+    Target {
+        metric,
+        name,
+        value: label,
+        target: "≥ ${(limit * 100.0).to_fixed(1)}%",
+        status: if value.is_finite() && value >= limit: "pass" else: "fail",
+        note: .Some(note),
+    }
+
+fn unavailable(metric: string, why: string) -> List[Target]:
+    [
+        Target {
+            metric,
+            name: if metric == "mistakes": "fix-it makes hd check pass" else: "fix-its that add no error",
+            value: "-",
+            target: if metric == "mistakes": "≥ 80.0%" else: "≥ 100.0%",
+            status: "n/a",
+            note: .Some("not supported by this hd: $why"),
+        }
+    ]
+
+fn first(values: List[string], limit: usize) -> List[string]:
+    values.slice(0, if values.len() < limit: values.len() else: limit)
+
+fn counts(rows: List[Json]) -> (Map[string, usize], List[string]):
+    let mut result: Map[string, usize] = {}
+    let mut ordered: List[string] = []
+    for row in rows:
+        if row.get("severity").and_then(fn(value): value.as_text()) == .Some("warning"):
+            continue
+        code := value_text(row.get("code"))
+        if !result.contains_key(code):
+            ordered.push(code)
+        result[code] = result.get(code).unwrap_or(0) + 1
+    (result, ordered)
+
+pub fn new_errors(before: List[Json], after: List[Json]) -> List[string]:
+    old := counts(before)._0
+    let (now, ordered) = counts(after)
+    [for code in ordered if now[code] > old.get(code).unwrap_or(0) => code]
+
+fn location(outcomes: List[Outcome]) -> List[Target]:
+    let hits: usize = 0
+    let mut misses: List[string] = []
+    for item in outcomes:
+        if (
+            item.reported.and_then(fn(row): row.get("line")).and_then(fn(value): value.as_f64())
+            == .Some(f64(item.mistake.line))
+        ):
+            hits += 1
+        else:
+            line := if item.reported.is_some():
+                value_text(item.reported.and_then(fn(row): row.get("line")))
+            else:
+                "none"
+            misses.push("${item.mistake.name}@$line")
+    [
+        percentage(
+            "diag-location",
+            "diagnostics on the mistake's line",
+            f64(hits) / f64(outcomes.len()),
+            0.95,
+            "$hits of ${outcomes.len()}${(if misses.is_empty(): "" else: "; misses: ${first(misses, 6).join(", ")}")}"
+        )
+    ]
+
+fn safety(outcomes: List[Outcome]) -> List[Target]:
+    if !outcomes.any(fn(item): item.fix_field_seen):
+        return unavailable("fixit-safety", "no fix-it field in --format json")
+    let applied: usize = 0
+    let mut unsafe: List[string] = []
+    for item in outcomes:
+        if item.fix_applied && item.after_fix.is_some():
+            applied += 1
+            added := new_errors(item.diagnostics, item.after_fix.expect("after fix"))
+            if !added.is_empty():
+                unsafe.push("${item.mistake.name} (+${added.join(" +")})")
+    if applied == 0:
+        return unavailable("fixit-safety", "no corpus diagnostic offers a fix-it")
+    safe := applied - unsafe.len()
+    [
+        percentage(
+            "fixit-safety",
+            "fix-its that add no error",
+            f64(safe) / f64(applied),
+            1.0,
+            "$safe of $applied safe${(if unsafe.is_empty(): "" else: "; unsafe: ${first(unsafe, 5).join(", ")}")}"
+        )
+    ]
+
+fn tokens(bytes: usize) -> usize:
+    bytes / 4 + (if bytes % 4 == 0: 0 else: 1)
+
+fn median(values: List[usize]) -> usize:
+    ordered := values.sorted()
+    ordered[(ordered.len() - 1) / 2]
+
+fn budget(name: string, amount: usize?, note: string) -> Target:
+    Target {
+        metric: "mistakes",
+        name,
+        value: amount.map(fn(value): "$value tokens").unwrap_or("NaN"),
+        target: "≤ 60 tokens",
+        status: if amount.map(fn(value): value <= 60).unwrap_or(false): "pass" else: "fail",
+        note: .Some(note),
+    }
+
+fn mistakes(outcomes: List[Outcome]) -> Result[List[Target], ToolError]:
+    let single: usize = 0
+    let coded: usize = 0
+    let mut wrong: List[string] = []
+    let mut broken: List[string] = []
+    let resolved: usize = 0
+    let offered: usize = 0
+    let mut text_tokens: List[usize] = []
+    let mut text_bytes: List[usize] = []
+    let mut json_tokens: List[usize] = []
+    let mut json_bytes: List[usize] = []
+    let largest_text: (string, usize)? = .None
+    let largest_json: (string, usize)? = .None
+    engine := Engine::new()?
+    # cost: one outcome pass and four nearest-rank sorts; membership uses hash counts.
+    for item in outcomes:
+        if item.problem.map(fn(value): !value.is_empty()).unwrap_or(false):
+            broken.push(item.mistake.name)
+        if item.diagnostics.len() == 1:
+            single += 1
+        if (
+            item.diagnostics.len() == 1
+            && item.diagnostics[0].get("code").and_then(fn(value): value.as_text()) == .Some(
+                item.mistake.code,
+            )
+        ):
+            coded += 1
+        else:
+            wrong.push(item.mistake.name)
+        if item.fix_applied:
+            offered += 1
+        if item.after_fix.map(fn(rows): rows.is_empty()).unwrap_or(false):
+            resolved += 1
+        if !engine.trim(item.text).is_empty():
+            amount := tokens(item.text.len())
+            text_tokens.push(amount)
+            text_bytes.push(item.text.len())
+            if largest_text.map(fn(value): amount > value._1).unwrap_or(true):
+                largest_text = .Some((item.mistake.name, amount))
+        for bytes in item.diagnostic_json_bytes:
+            json_bytes.push(bytes)
+            json_tokens.push(tokens(bytes))
+            if largest_json.map(fn(value): bytes > value._1).unwrap_or(true):
+                largest_json = .Some((item.mistake.name, bytes))
+    denominator := f64(outcomes.len())
+    let mut results = [
+        percentage(
+            "mistakes",
+            "programs with exactly one diagnostic",
+            if outcomes.is_empty(): 0.0 else: f64(single) / denominator,
+            0.95,
+            "$single of ${outcomes.len()}${(if broken.is_empty(): "" else: "; runs failed: ${broken.join(", ")}")}"
+        ),
+        percentage(
+            "mistakes",
+            "one diagnostic with the expected code",
+            f64(coded) / denominator,
+            0.95,
+            "$coded of ${outcomes.len()}${(if wrong.is_empty(): "" else: "; first misses: ${first(wrong, 8).join(", ")}")}"
+        )
+    ]
+    if !outcomes.any(fn(item): item.fix_field_seen):
+        results.extend(unavailable("mistakes", "no fix-it field in --format json"))
+    else:
+        results.push(
+            percentage(
+                "mistakes",
+                "fix-it makes hd check pass",
+                f64(resolved) / denominator,
+                0.8,
+                "$resolved of ${outcomes.len()} resolved; $offered offered a fix-it",
+            ),
+        )
+    let text_note = "no program printed a diagnostic"
+    if (best := largest_text).is_some():
+        value := best.expect("largest text")
+        within := text_tokens.iter().filter(fn(value): value <= 60).count()
+        text_note = "largest: ${value._0}; median ${median(text_tokens)} tokens, ${median(text_bytes)} B; $within of ${text_tokens.len()} within"
+    results.push(
+        budget(
+            "largest diagnostic text (bytes / 4)",
+            largest_text.map(fn(value): value._1),
+            text_note,
+        )
+    )
+    let json_note = "no JSON diagnostic"
+    if (json_best := largest_json).is_some():
+        value := json_best.expect("largest JSON")
+        json_note = "largest: ${value._0}, ${value._1} B; median ${median(json_tokens)} tokens, ${median(json_bytes)} B; ${json_bytes.len()} diagnostics"
+    results.push(
+        budget(
+            "largest diagnostic JSON (bytes / 4)",
+            largest_json.map(fn(value): tokens(value._1)),
+            json_note,
+        )
+    )
+    .Ok(results)
+
+pub fn judge(name: string, outcomes: List[Outcome]) -> Result[List[Target], ToolError]:
+    match name:
+        "diag-location" => .Ok(location(outcomes))
+        "fixit-safety" => .Ok(safety(outcomes))
+        _ => mistakes(outcomes)
+
+tests:
+    use std.encoding.json.parse
+
+    it("fix-it safety counts repeated error codes but excludes warnings"):
+        a := parse("{\"code\":\"a\"}").expect("JSON")
+        b := parse("{\"code\":\"b\"}").expect("JSON")
+        warning := parse("{\"code\":\"w\",\"severity\":\"warning\"}").expect("JSON")
+        assert_equal(new_errors([a, b], [a, a, b, warning]), ["a"])
+        assert_equal(new_errors([a, b], [b]), [])

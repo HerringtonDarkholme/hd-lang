@@ -1,0 +1,41 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_native_task.Reply
+use pkg.metrics_process.HdCommand
+use pkg.metrics_mistake_run.Corpus
+use pkg.metrics_mistakes.judge
+use std.cli.{Args, args}
+use std.encoding.json.encode
+use std.fs.{FsRead, FsWrite}
+use std.path.Path
+use std.process.{Process, ExitCode}
+use std.time.Clock
+use std.host.{Signals, Signal}
+use std.task.race
+
+fn run!() -> Result[void, ToolError] $ Args + Console + FsRead + FsWrite + Process + Clock:
+    values := args()
+    if values.len() < 5:
+        return .Err(.Host("metrics-mistakes needs ROOT CACHE KEEP DISPLAY COMMAND [ARGS...]"))
+    corpus := Corpus::new(Path(values[0]), Path(values[1]), values[2] == "true")
+    hd := HdCommand { display: values[3], argv: values.slice(4, values.len()) }
+    let reply = Reply {}
+    match corpus.outcomes!(&hd):
+        .Err(error) => reply = Reply { error: .Some("$error") }
+        .Ok(outcomes) =>
+            let mut results = []
+            for name in ["mistakes", "diag-location", "fixit-safety"]:
+                results.extend(judge(name, outcomes)?)
+            reply = Reply { result: results }
+    println(encode(reply))
+    .Ok(())
+
+fn interrupted!(kind: Signal) -> Result[void, ToolError] $ Signals:
+    $.use(Signals).wait!(kind)
+    .Err(.Host("metrics-mistakes interrupted"))
+
+pub fn main!() -> ExitCode $ Args + Console + Signals + FsRead + FsWrite + Process + Clock:
+    match race!(run(), interrupted(.Interrupt), interrupted(.Terminate)):
+        .Ok(_) => ExitCode(0)
+        .Err(error) =>
+            println(encode(Reply { error: .Some("$error") }))
+            ExitCode(0)

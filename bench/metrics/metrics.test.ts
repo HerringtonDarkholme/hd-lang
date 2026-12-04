@@ -28,8 +28,6 @@ import {
   selfTimedSource,
 } from "./lib/artifact.ts";
 import { findCacheCap, findThreadControl } from "./lib/capability.ts";
-import { loadMistakes, parseMistake } from "./lib/corpus.ts";
-import { applyEdits, fixOf, hasFixField } from "./lib/fixit.ts";
 import {
   fixture,
   manifest,
@@ -53,7 +51,6 @@ import {
   unitPackage,
 } from "./lib/gen.ts";
 import { parsePsRss, parseTimeReport, splitCommand } from "./lib/hd.ts";
-import { diagnosticRows } from "./lib/mistake-run.ts";
 import { formatValue, judge } from "./lib/metric.ts";
 import {
   estimateTokens,
@@ -87,7 +84,6 @@ import {
   selected,
   syntaxKinds,
 } from "./scripts/scale.ts";
-import { newErrors } from "./scripts/fixit-safety.ts";
 import { under } from "./scripts/io-per-check.ts";
 import { growthBound, growthFrom, parseSamples, replInput } from "./scripts/long-session.ts";
 import { applyEdit, difference, newEditState, outcome } from "./scripts/incremental-soundness.ts";
@@ -171,83 +167,6 @@ describe("hd command", () => {
   });
 });
 
-describe("fix-its", () => {
-  it("applies UTF-8 byte edits without shifting earlier offsets", () => {
-    const text = "αβ\nlet café = 1\n";
-    assert.equal(
-      applyEdits(text, [
-        { file: "case.hd", start: 9, end: 14, text: "coffee" },
-        { file: "case.hd", start: 0, end: 0, text: "# note\n" },
-      ]),
-      "# note\nαβ\nlet coffee = 1\n",
-    );
-  });
-
-  it("takes the first ranked fix, including a marked guess", () => {
-    const edit = { file: "case.hd", start: 0, end: 1, text: "" };
-    const fix = { message: "remove the prefix", edits: [edit] };
-    assert.deepEqual(fixOf({ file: "case.hd", fixes: [fix] }), [edit]);
-    const alternative = {
-      message: "another repair",
-      guess: true,
-      edits: [{ ...edit, text: "other" }],
-    };
-    assert.deepEqual(fixOf({ fixes: [{ ...fix, guess: true }, alternative] }), [edit]);
-    assert.equal(fixOf({ fixes: [null, alternative] }), undefined);
-    assert.equal(fixOf({ fixes: [] }), undefined);
-    assert.equal(fixOf({}), undefined);
-    assert.equal(fixOf({ fix }), undefined);
-    assert.equal(hasFixField({ fixes: [] }), true);
-    assert.equal(hasFixField({ fix: null }), false);
-  });
-
-  it("leaves edits for other files to a multi-file applicator", () => {
-    const edit = { file: "case.hd", start: 0, end: 1, text: "" };
-    assert.equal(
-      fixOf({ file: "other.hd", fixes: [{ message: "remove", edits: [edit] }] }),
-      undefined,
-    );
-    assert.equal(
-      fixOf({ fixes: [{ message: "remove", edits: [edit, { ...edit, file: "other.hd" }] }] }),
-      undefined,
-    );
-    assert.throws(() => applyEdits("x", [edit, { ...edit, file: "other.hd" }]), /multiple files/);
-  });
-
-  it("rejects malformed ranges and edits inside a UTF-8 character", () => {
-    const edit = { file: "case.hd", start: 0, end: 1, text: "" };
-    for (const invalid of [
-      { ...edit, start: -1 },
-      { ...edit, end: 0.5 },
-      { ...edit, start: 2 },
-      { ...edit, text: null },
-    ]) {
-      assert.equal(fixOf({ fixes: [{ message: "remove", edits: [invalid] }] }), undefined);
-    }
-    assert.throws(() => applyEdits("éx", [{ ...edit, start: 1, end: 2 }]), /UTF-8/);
-    assert.throws(() => applyEdits("x", [{ ...edit, end: 2 }]), /range/);
-    assert.throws(
-      () =>
-        applyEdits("abcd", [
-          { ...edit, end: 3 },
-          { ...edit, start: 2, end: 4 },
-        ]),
-      /overlapping/,
-    );
-  });
-
-  it("counts error codes added by a fix", () => {
-    const before = [{ code: "a", severity: "error" }];
-    const after = [
-      { code: "a", severity: "error" },
-      { code: "b", severity: "error" },
-      { code: "c", severity: "warning" },
-    ];
-    assert.deepEqual(newErrors(before, after), ["b"]);
-    assert.deepEqual(newErrors(before, []), []);
-  });
-});
-
 describe("fixtures", () => {
   it("replaces the literal of each param line, and only there", () => {
     const text = 'let n: i64 = 1_000  # param: n\nf("1000 ${n}", 3)  # param: m\nx := 5\n';
@@ -322,41 +241,6 @@ describe("fixtures", () => {
 });
 
 describe("corpora", () => {
-  it("loads the mistake corpus", () => {
-    const corpus = loadMistakes();
-    assert.ok(corpus.length >= 40 && corpus.length <= 80, `${corpus.length} programs`);
-    for (const mistake of corpus) {
-      assert.ok(mistake.line > 1, mistake.name);
-      assert.ok(mistake.text.split("\n")[mistake.line - 1]!.includes(mistake.code), mistake.name);
-    }
-  });
-
-  it("selects lint explicitly while ordinary mistakes default to check", () => {
-    const text =
-      "# mistake: m\n# log: l\n# expect: unused-local-binding\n# fixed: _value := +1\n\nvalue := +1  # warning: unused-local-binding\n";
-    assert.equal(parseMistake("p", "p.hd", text).tool, "check");
-    const lint = parseMistake("p", "p.hd", "# tool: lint\n" + text);
-    assert.equal(lint.tool, "lint");
-    assert.ok(lint.fixedText?.startsWith("# tool: lint\n"));
-    assert.throws(
-      () => parseMistake("p", "p.hd", "# tool: build\n" + text),
-      /tool must be check or lint/,
-    );
-  });
-
-  it("rejects a program whose marker and header disagree", () => {
-    const text = "# mistake: m\n# log: l\n# expect: a\n\nx  # diagnostic: b\n";
-    assert.throws(() => parseMistake("bad", "bad.hd", text), /differs/);
-  });
-
-  it("builds the fixed variant of a program", () => {
-    const text = "# mistake: m\n# log: l\n# expect: a\n# fixed: y\\nz\n\nx  # diagnostic: a\nw\n";
-    assert.equal(
-      parseMistake("p", "p.hd", text).fixedText,
-      text.replace("x  # diagnostic: a", "y\nz"),
-    );
-  });
-
   it("generates pathological cases that grow with scale", () => {
     for (const entry of CASES) {
       assert.equal(generate(entry, 1), generate(entry, 1), entry.name);
@@ -376,12 +260,6 @@ describe("corpora", () => {
         assert.equal(chain.match(/\.count\(\)/g)?.length, 1);
       }
     }
-  });
-
-  it("reads the cascade codes a mistake allows", () => {
-    const text = "# mistake: m\n# log: l\n# expect: a\n# cascade: b, c\n\nx  # diagnostic: a\n";
-    const mistake = parseMistake("p", "p.hd", text);
-    assert.deepEqual(mistake.cascade, ["b", "c"]);
   });
 });
 
@@ -885,23 +763,5 @@ describe("scale", () => {
     const dump =
       'Root Some(0)..Some(3) "x"\n  FnDecl Some(0)..Some(3) "fn f"\n    Block None..None ""\n';
     assert.deepEqual([...kindsOfTree(dump)], ["Root", "FnDecl", "Block"]);
-  });
-});
-
-describe("diagnostic JSON size", () => {
-  it("counts actual UTF-8 wire bytes per diagnostic, excluding summaries", () => {
-    const first = ' {"kind":"diagnostic","message":"é"}';
-    const second = '{"kind":"diagnostic","message":"two","fixes":[]}';
-    const summary = '{"kind":"summary","errors":2}';
-    const result = diagnosticRows(`${first}\n${second}\n${summary}\n`);
-    assert.deepEqual(
-      result.diagnostics.map((row) => row.message),
-      ["é", "two"],
-    );
-    assert.deepEqual(result.diagnosticJsonBytes, [
-      Buffer.byteLength(first),
-      Buffer.byteLength(second),
-    ]);
-    assert.deepEqual(diagnosticRows(`${summary}\n`).diagnosticJsonBytes, []);
   });
 });

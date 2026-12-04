@@ -19,7 +19,7 @@ pub fn describe(found: List[Diagnostic]) -> string:
         " ",
     )
 
-fn value_text(value: Json?) -> string:
+pub fn value_text(value: Json?) -> string:
     match value:
         .None => "undefined"
         .Some(.Null) => "null"
