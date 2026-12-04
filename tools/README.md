@@ -328,3 +328,7 @@ heuristic as JSON. It reads the named artifact and never compiles or runs it.
 `metrics` runs selected goal metrics with the existing `pnpm run metrics` flags.
 The HD controller invokes native measurements directly and shares one temporary
 Node worker across the remaining TypeScript measurements.
+
+`metrics-conformance [--suite] [--keep-temp]` emits the conformance metric
+results as JSON. The main metrics controller calls its module directly. The
+optional suite mode keeps the existing two Cargo tiers and their deadlines.
