@@ -352,3 +352,7 @@ The `disk` metric runs in its native task through the shared task cache. It coun
 new package artifacts separately from the fresh measurement cache, and identifies
 the toolchain through file metadata. Hard links count once within each tree;
 symlinks are not traversed. Its MB labels preserve the previous JS tie rounding.
+
+The `fmt` metric uses its native task to generate the same 10k-line package,
+run the formatter twice and compare file snapshots. Elapsed time uses the
+approved whole-millisecond clock; changed paths retain UTF-16 ordering.

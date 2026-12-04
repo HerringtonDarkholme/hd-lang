@@ -1,0 +1,154 @@
+use pkg.doc_files.{ToolError, files}
+use pkg.metrics_capture.Captured
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_files.Catalog
+use pkg.metrics_generate.generate_package
+use pkg.metrics_model.Target
+use pkg.metrics_process.{HdCommand, excerpt, supports_command, invoke_timed}
+use pkg.metrics_template.Engine
+use std.fs.{FsRead, FsWrite, read_bytes, temp_dir}
+use std.path.Path
+use std.process.Process
+use std.time.{Clock, monotonic, elapsed}
+use std.cmp.min
+
+fn unavailable(status: string, note: string) -> List[Target]:
+    [for (name, target) in [
+        ("hd fmt, 10k lines", "≤ 200 ms"),
+        ("second hd fmt changes nothing", "idempotent"),
+    ] => Target { metric: "fmt", name, value: "-", target, status, note: .Some(note) }]
+
+fn snapshot!(root: Path) -> Result[Map[string, string], ToolError] $ FsRead:
+    # cost: one directory walk and one read per file, O(entries + file/path bytes).
+    let mut result: Map[string, string] = {}
+    for path in files!(root, regular_only=false)?:
+        bytes := read_bytes!(path).map_err(fn(error): ToolError.Host("$error"))?
+        result[string(path.strip_prefix(root).unwrap_or(path))] = string::from_utf8_lossy(bytes)
+    .Ok(result)
+
+fn path_order(path: string) -> List[u16]:
+    let mut units: List[u16] = []
+    for character in path.chars():
+        code := character.to_u32()
+        if code <= 0xffff:
+            units.push(u16(code))
+        else:
+            shifted := code - 0x10000
+            units.push(u16(0xd800 + (shifted >> 10)))
+            units.push(u16(0xdc00 + (shifted & 0x3ff)))
+    units
+
+pub fn idempotence(once: Map[string, string], twice: Map[string, string], status: i32?) -> Target:
+    # cost: one hash lookup per resulting file, then sort only changed names for reporting.
+    changed := [for (path, text) in twice if once.get(*path) != .Some(
+        *text,
+    ) => *path].sorted_by_key(fn(path): path_order(*path))
+    Target {
+        metric: "fmt",
+        name: "second hd fmt changes nothing",
+        value: if changed.is_empty(): "no change" else: "${changed.len()} files changed",
+        target: "idempotent",
+        status: if status == .Some(0) && changed.is_empty() && once.len() == twice.len(): "pass" else: "fail",
+        note: if changed.is_empty():
+            .None
+        else:
+            .Some("changed: ${changed.slice(0, min(changed.len(), 5)).join(", ")}")
+    }
+
+fn problem(output: &Captured) -> Result[string?, ToolError]:
+    if output.timed_out:
+        return .Ok(.Some("hd fmt timed out after 30 s"))
+    if output.status == .Some(0):
+        return .Ok(.None)
+    text := Engine::new()?.trim(output.stdout + output.stderr)
+    head := excerpt([for line in text.split("\n").take(2) => line].join(" | "), 300)
+    status := output.status.map(fn(code): "$code").unwrap_or("null")
+    .Ok(.Some("hd fmt exited $status: $head"))
+
+fn format!(hd: &HdCommand, cwd: Path) -> Result[Captured, ToolError] $ Process + Clock:
+    match invoke_timed!(hd, ["fmt"], cwd, seconds=30):
+        .Err(.Start(error)) => .Err(.Host("$error"))
+        .Err(.Deadline(_)) =>
+            .Ok(Captured { stdout: "", stderr: "", status: .None, timed_out: true })
+        .Ok(output) =>
+            .Ok(
+                Captured {
+                    stdout: output.stdout,
+                    stderr: output.stderr,
+                    status: if output.signal.is_some(): .None else: .Some(output.status),
+                    timed_out: false,
+                }
+            )
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
+    using! directory = temp_dir!("hd-metrics-pkg-10k-")
+        .map_err(fn(error): ToolError.Host("$error"))?
+    if keep:
+        _ := directory.keep()
+    let mut catalog = Catalog::new(root)?
+    package := generate_package!(&mut catalog, "fmt", 10000)?
+    write_tree!(directory.path, package.files)?
+    if !supports_command!(hd, "fmt", directory.path)?:
+        return .Ok(unavailable("n/a", "not supported by this hd: no hd fmt"))
+    start := monotonic()
+    first := format!(hd, directory.path)?
+    milliseconds := elapsed(start).as_milliseconds()
+    if (reason := problem(&first)?).is_some():
+        return .Ok(unavailable("fail", reason.expect("failed first format")))
+    once := snapshot!(directory.path)?
+    second := format!(hd, directory.path)?
+    twice := snapshot!(directory.path)?
+    .Ok(
+        [
+            Target {
+                metric: "fmt",
+                name: "hd fmt, 10k lines",
+                value: if milliseconds < 10: "${f64(milliseconds).to_fixed(1)} ms" else: "$milliseconds ms",
+                target: "≤ 200 ms",
+                status: if milliseconds <= 200: "pass" else: "fail",
+                note: .None,
+            },
+            idempotence(once, twice, second.status),
+        ]
+    )
+
+tests:
+    it("formatter idempotence judges deletions, changes, status, and sorted first five names"):
+        assert_equal(idempotence({ "a": "x" }, { "a": "x" }, .Some(0)).status, "pass")
+        assert_equal(idempotence({ "a": "x" }, {}, .Some(0)).status, "fail")
+        assert_equal(idempotence({}, {}, .Some(1)).status, "fail")
+        assert_equal(idempotence({}, {}, .None).status, "fail")
+        changed := idempotence(
+            {},
+            { "z": "", "a": "", "b": "", "c": "", "d": "", "e": "" },
+            .Some(0),
+        )
+        assert_equal(changed.value, "6 files changed")
+        assert_equal(changed.note, .Some("changed: a, b, c, d, e"))
+        assert_equal(
+            idempotence({}, { "\u{e000}": "", "\u{10000}": "" }, .Some(0)).note,
+            .Some("changed: \u{10000}, \u{e000}"),
+        )
+
+    it("formatter problems retain timeout and two-line error wording"):
+        assert_equal(
+            problem(&Captured { stdout: "", stderr: "", status: .None, timed_out: true })
+                .expect("timeout"),
+            .Some("hd fmt timed out after 30 s"),
+        )
+        assert_equal(
+            problem(
+                &Captured {
+                    stdout: " one\ntwo\nthree ",
+                    stderr: "",
+                    status: .Some(2),
+                    timed_out: false,
+                },
+            )
+                .expect("failure"),
+            .Some("hd fmt exited 2: one | two"),
+        )

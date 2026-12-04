@@ -54,7 +54,8 @@
   },
   "fmt": {
     "pillar": 1,
-    "summary": "hd fmt time on a 10k-line package, and idempotence"
+    "summary": "hd fmt time on a 10k-line package, and idempotence",
+    "task": "metrics-fmt"
   },
   "check-cost": {
     "pillar": 1,

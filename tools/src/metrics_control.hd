@@ -45,7 +45,11 @@ fn native!(
     builder: &Builder,
     tasks: &Tasks,
 ) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console + Sys:
-    if definition.task == .Some("metrics-mistakes") || definition.task == .Some("metrics-disk"):
+    if (
+        definition.task == .Some("metrics-mistakes")
+        || definition.task == .Some("metrics-disk")
+        || definition.task == .Some("metrics-fmt")
+    ):
         return .Ok(
             tasks.results!(definition.task.expect("native task"), hd)?
                 .filter(fn(row): row.metric == definition.name)
