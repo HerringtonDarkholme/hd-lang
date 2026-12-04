@@ -359,7 +359,6 @@ mod tests {
                 b.extra.extend(members);
                 b.sub_root.push(u32_of(b.len()));
                 b.sub_params.push(hd_base::Range32::new(0, 0));
-                b.sub_parent.push(hd_base::SubId::from_raw(NONE));
                 b.sub_flags.push(0);
                 b.tags.push(Tag::Block);
                 b.data.push([record, NONE]);

@@ -3,7 +3,6 @@
 
 use hd_base::SliceSort as _;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use hd_base::{DefId, Fuel};
 use hd_mono::ProgramEnv;
@@ -24,8 +23,6 @@ pub struct PipelinePlanner {
     /// `Planner::spec_depth`: `closure_spec`'s `max_depth` knob when the
     /// pipeline holds it, else 0, so no specialized instance is made.
     spec_depth: u32,
-    /// How many body-pass runs `plan` made, for the build's counters.
-    runs: AtomicUsize,
 }
 
 impl PipelinePlanner {
@@ -61,18 +58,7 @@ impl PipelinePlanner {
         } else {
             0
         };
-        Self {
-            passes,
-            spec_depth,
-            runs: AtomicUsize::new(0),
-        }
-    }
-
-    /// How many body-pass runs this planner has made: 0 for a pipeline
-    /// with no body pass, however many bodies collection scanned.
-    #[must_use]
-    pub fn pass_runs(&self) -> usize {
-        self.runs.load(Ordering::Relaxed)
+        Self { passes, spec_depth }
     }
 }
 
@@ -95,7 +81,6 @@ impl Planner for PipelinePlanner {
                     env,
                     params,
                 };
-                self.runs.fetch_add(1, Ordering::Relaxed);
                 run(&cx, &mut facts, &mut fuel).ok()?;
             }
         }

@@ -26,16 +26,6 @@ fn scalar(ty: Ty) -> bool {
     ty.0 < Ty::STRING.0
 }
 
-fn value_ty(body: &Body, value: u32) -> Option<Ty> {
-    if let Some(i) = Ref(value).as_inst() {
-        body.ty.get(i.0 as usize).copied()
-    } else {
-        body.consts
-            .get((value & !Ref::CONST_BIT) as usize)
-            .map(|&(ty, _)| ty)
-    }
-}
-
 /// A direct element and fields of its value. Dereferencing a value
 /// inside the element or indexing a nested collection has its own checks.
 fn element(body: &Body, word: u32) -> Option<(u32, u32)> {
@@ -121,7 +111,7 @@ impl ElementChecks {
             bounds: vec![false; body.len()],
         };
         let index = |value: u32, epoch, reads: &[usize]| {
-            if value_ty(body, value) != Some(Ty::prim(Prim::Usize)) {
+            if body.value_ty(value) != Some(Ty::prim(Prim::Usize)) {
                 return None;
             }
             let local = Ref(value).as_inst().and_then(|i| {
@@ -184,7 +174,7 @@ impl ElementChecks {
                         args.clear();
                         let element_only = call_args(body, i).is_some_and(|values| {
                             values.iter().all(|&value| {
-                                if value_ty(body, value).is_some_and(scalar) {
+                                if body.value_ty(value).is_some_and(scalar) {
                                     return true;
                                 }
                                 let Some(j) =

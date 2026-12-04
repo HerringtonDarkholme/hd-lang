@@ -1429,7 +1429,6 @@ fn ungenerated_helper_shapes_match_their_constructed_functions() {
         },
         Helper::MapPut {
             entry: entry.clone(),
-            ops,
         },
         Helper::MapSlotNext,
         Helper::BytesIndexPair,

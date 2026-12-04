@@ -13,7 +13,7 @@ use hd_types::Ty;
 use wasm_encoder::BlockType;
 
 use super::value::{Dst, Src};
-use super::{Ctl, Em, MapProbe};
+use super::{Em, MapProbe};
 use crate::layout::{payload_mem, strip_newtype};
 use crate::map::{Entry, KeyOps, LIVE, USED, entry_address, hash_address};
 use crate::module::{HEADER, HEAP, Ins, Sym, Val, mem};
@@ -33,7 +33,7 @@ impl Em<'_, '_, '_> {
         let (kt, vt, entry) = self.entry(t)?;
         let (_, parts) = payload_mem(self.pool(), self.env(), &[kt, vt])?;
         let value = &parts[1];
-        let (ix, at) = (self.f.local(Val::I32), self.f.local(Val::I32));
+        let [ix, at] = self.f.locals([Val::I32, Val::I32]);
         self.src(e, 0)?;
         self.f.set(ix);
         entry_address(&mut self.f, m, ix, entry.size);
@@ -138,7 +138,7 @@ impl Em<'_, '_, '_> {
         &mut self,
         m: u32,
         vt: Ty,
-        (e, ops): (&Entry, &KeyOps),
+        e: &Entry,
         (kl, h, probe): (&[u32], u32, u32),
         v: &Src,
     ) -> StageResult<()> {
@@ -152,10 +152,7 @@ impl Em<'_, '_, '_> {
         for k in 0..e.leaves.len() - e.keys {
             self.src(&s, k)?;
         }
-        self.f.helper(Helper::MapPut {
-            entry: e.clone(),
-            ops: ops.clone(),
-        });
+        self.f.helper(Helper::MapPut { entry: e.clone() });
         self.f.set(m);
         Ok(())
     }
@@ -195,7 +192,7 @@ impl Em<'_, '_, '_> {
             }
             let h = self.map_hash(m, &kl, &e, &ops);
             let probe = self.map_find(m, h, &kl, &e, &ops);
-            self.map_put_taking_key(m, vt, (&e, &ops), (&kl, h, probe), &Src::Ref(pair[1]))?;
+            self.map_put_taking_key(m, vt, &e, (&kl, h, probe), &Src::Ref(pair[1]))?;
         }
         self.f.get(m);
         self.store(i)
@@ -444,7 +441,7 @@ impl Em<'_, '_, '_> {
             if let Some(reason) = self.operation_count(i, Tag::Retain, Part::Operand(1)) {
                 self.because(reason, |s| s.retain_locals(&kl, kt))?;
             }
-            self.map_put_taking_key(m, vt, (&e, &ops), (&kl, h, probe), &Src::Ref(args[2]))?;
+            self.map_put_taking_key(m, vt, &e, (&kl, h, probe), &Src::Ref(args[2]))?;
             return self.put_back(args[0], m);
         }
         let (h, ent, lookup) = if matches!(ops, KeyOps::Call { .. }) {
@@ -512,8 +509,7 @@ impl Em<'_, '_, '_> {
         self.f.get(ent);
         self.f.i32(0);
         self.f.op(I::I32GeS);
-        self.f.op(I::If(BlockType::Empty));
-        self.ctl.push(Ctl::Plain);
+        self.open_if();
         let (at, vl) = read(self, e.keys, n);
         let hit = [Src::Locals(vl.clone())];
         let copy = self.operation_count(i, Tag::Retain, Part::Operand(0));
@@ -658,8 +654,7 @@ impl Em<'_, '_, '_> {
         self.f.get(found);
         self.f.i32(0);
         self.f.op(I::I32GeS);
-        self.f.op(I::If(BlockType::Empty));
-        self.ctl.push(Ctl::Plain);
+        self.open_if();
         self.map_probe_store(at, m);
         let (_, value_at) = self.map_value_from(m, mt, &Src::Locals(vec![found]))?;
         self.f.get(value_at);
@@ -672,13 +667,7 @@ impl Em<'_, '_, '_> {
         }
         let copy = self.operation_count(i, Tag::Retain, Part::Operand(2));
         let was = std::mem::replace(&mut self.f.reason, copy);
-        self.map_put_taking_key(
-            m,
-            vt,
-            (&entry, &ops),
-            (&kl, hash, found),
-            &Src::Ref(default),
-        )?;
+        self.map_put_taking_key(m, vt, &entry, (&kl, hash, found), &Src::Ref(default))?;
         self.f.reason = was;
         self.f.get(m);
         self.f.op(I::I32Load(mem(HEAP, USED, 2)));

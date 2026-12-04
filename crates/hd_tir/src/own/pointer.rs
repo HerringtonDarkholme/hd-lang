@@ -277,7 +277,7 @@ fn accesses(
                     }
                 }
             }
-            Tag::Await | Tag::AwaitValue | Tag::AwaitAll | Tag::AwaitRace => {
+            Tag::Await | Tag::AwaitValue | Tag::AwaitAll => {
                 out.entry(iu).or_default().any = true;
             }
             _ => {}
@@ -718,7 +718,7 @@ pub fn root_ty(b: &Body, root: PlaceRoot) -> Option<Ty> {
         PlaceRoot::Local(l) => Some(b.local_ty[l.idx()]),
         PlaceRoot::Global(_, t) => Some(t),
         PlaceRoot::Value(r) => r.as_inst().map(|v| b.ty[v.0 as usize]),
-        PlaceRoot::Frame(_) | PlaceRoot::Ptr(_) => None,
+        PlaceRoot::Ptr(_) => None,
     }
 }
 

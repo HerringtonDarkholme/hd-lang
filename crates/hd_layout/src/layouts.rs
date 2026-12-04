@@ -16,7 +16,7 @@ use hd_mono::ProgramEnv;
 use hd_types::{InternPool, Ty};
 
 use crate::{
-    Enc, INDIRECT, Leaf, Mem, Niche, VectorShape, by_parts, enum_mem_by, inline, mem_one,
+    INDIRECT, Leaf, Mem, Niche, VectorShape, by_parts, enum_mem_by, inline, mem_one,
     payload_mem_by, too_large, value_parts, variants, vector_shape,
 };
 
@@ -36,7 +36,6 @@ pub struct Layout {
     /// A by-value field or payload has a Memory representation.
     pub contains_memory: bool,
     pub fields: Fields,
-    pub variants: Variants,
     pub niche: Option<Niche>,
     pub uninhabited: bool,
 }
@@ -62,29 +61,7 @@ pub enum Fields {
     Primitive,
     /// A struct's or a tuple's fields, or one variant's payload: each
     /// field's offset and layout (`FieldsShape::Arbitrary`).
-    Record {
-        offsets: Box<[u32]>,
-        layouts: Box<[LayoutId]>,
-    },
-}
-
-/// What says a value's variant (rustc's `Variants`).
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum Variants {
-    /// Not an enum.
-    Single,
-    /// An enum: what says its variant, and each variant's payload as a
-    /// [`Fields::Record`].
-    Enum { tag: Tag, payloads: Box<[Fields]> },
-}
-
-/// An enum's discriminant (rustc's `TagEncoding`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Tag {
-    /// Only variant `k` is present: no bytes say it.
-    One(u32),
-    /// The scalar that holds the tag or niche, and how it says the variant.
-    Cell(Leaf, Enc),
+    Record { offsets: Box<[u32]> },
 }
 
 impl Layout {
@@ -112,7 +89,7 @@ impl Layout {
     }
 
     /// The layout of `m`, whose values are `scalars`, saturated.
-    fn new(m: Mem, scalars: usize, fields: Fields, variants: Variants) -> Layout {
+    fn new(m: Mem, scalars: usize, fields: Fields) -> Layout {
         let scalars = scalars.min(INDIRECT + 1);
         Layout {
             size: m.size,
@@ -124,7 +101,6 @@ impl Layout {
                 Repr::Memory
             },
             fields,
-            variants,
             contains_memory: false,
             niche: m.niche,
             uninhabited: m.uninhabited,
@@ -194,18 +170,11 @@ impl Layouts {
         let mem_of = |f: Ty| part(f).map(|id| self.get(id).part());
         let scalars_of = |f: Ty| part(f).map(|id| self.get(id).scalars as usize);
         let mut contains_memory = false;
-        let mut record = |tys: &[Ty], offsets: Vec<u32>| -> StageResult<Fields> {
-            Ok(Fields::Record {
-                offsets: offsets.into(),
-                layouts: tys
-                    .iter()
-                    .map(|&f| {
-                        part(f).inspect(|&id| {
-                            contains_memory |= self.get(id).by_address();
-                        })
-                    })
-                    .collect::<StageResult<_>>()?,
-            })
+        let mut by_address = |tys: &[Ty]| -> StageResult<()> {
+            for &f in tys {
+                contains_memory |= self.get(part(f)?).by_address();
+            }
+            Ok(())
         };
         let sum = |tys: &[Ty]| -> StageResult<usize> {
             let mut n = 0;
@@ -220,39 +189,29 @@ impl Layouts {
             let n = m.leaves.len();
             Layout {
                 repr: Repr::Vector(shape),
-                ..Layout::new(m, n, Fields::Primitive, Variants::Single)
+                ..Layout::new(m, n, Fields::Primitive)
             }
         } else if !inline(pool, env, t) {
             let m = mem_one(pool, env, t, &mem_of, false)?;
             let n = m.leaves.len();
-            Layout::new(m, n, Fields::Primitive, Variants::Single)
+            Layout::new(m, n, Fields::Primitive)
         } else if let Some(vs) = variants(pool, env, t) {
             let flat = enum_mem_by(&vs, &mem_of, &named)?;
             let mut n = flat.mem.leaves.len();
             for fields in vs.iter() {
                 n = n.max(sum(fields)?);
             }
-            let payloads = vs
-                .iter()
-                .zip(&flat.offsets)
-                .map(|(tys, offsets)| record(tys, offsets.clone()))
-                .collect::<StageResult<_>>()?;
-            let tag = match flat.disc {
-                crate::Disc::One(k) => Tag::One(k),
-                crate::Disc::Cell(d) => Tag::Cell(d.leaf, d.enc),
-            };
-            Layout::new(
-                flat.mem.clone(),
-                n,
-                Fields::Primitive,
-                Variants::Enum { tag, payloads },
-            )
+            for fields in vs.iter() {
+                by_address(fields)?;
+            }
+            Layout::new(flat.mem.clone(), n, Fields::Primitive)
         } else {
             let tys = value_parts(pool, env, t);
             let (m, parts) = payload_mem_by(&tys, &mem_of, &named)?;
             let n = sum(&tys)?;
             let offsets = parts.iter().map(|p| p.offset).collect();
-            Layout::new(m, n, record(&tys, offsets)?, Variants::Single)
+            by_address(&tys)?;
+            Layout::new(m, n, Fields::Record { offsets })
         };
         layout.contains_memory = contains_memory;
         Ok(self.intern(layout))
@@ -299,7 +258,6 @@ mod tests {
             },
             n as usize,
             Fields::Primitive,
-            Variants::Single,
         )
     }
 

@@ -3358,7 +3358,6 @@ fn run_output(
     drop(records);
     let _span = phase("output");
     let mut counters = lock(&run.counters).clone();
-    counters.body_passes = run.planner.pass_runs();
     // The interface item records this run decoded from blobs (#213).
     counters.iface_records = run
         .iface
@@ -6651,7 +6650,7 @@ impl Run<'_> {
         }
         let part_of = |t: DefId| Some(parts.get(&t).cloned().unwrap_or_default());
         let (mut found, mut rows, mut ran) = (Vec::new(), Vec::new(), Vec::new());
-        let (mut tried, mut read) = (0, 0);
+        let mut tried = 0;
         for tr in u.traits() {
             let key = if cacheable {
                 u.coh_key(tr, &part_of)
@@ -6676,7 +6675,6 @@ impl Run<'_> {
                     .collect::<Option<Vec<_>>>()
             });
             let part: Vec<(DefId, DefId, String)> = if let Some(part) = reused {
-                read += 1;
                 part
             } else {
                 let (overlaps, n) = u.trait_overlaps(tr, &order);
@@ -6719,8 +6717,6 @@ impl Run<'_> {
         {
             let mut c = lock(&self.counters);
             c.overlap_pairs += tried;
-            c.coherence_traits.extend(ran);
-            c.coherence_traits_read += read;
         }
         lock(&self.report).ok(Stage::Coherence);
         let bytes = if found.is_empty() {
@@ -7547,6 +7543,16 @@ impl Run<'_> {
             let ft = pool.subst_owner(f.ty, def, argv);
             Some((names.text(f.name).to_owned(), ft))
         };
+        // The report and rendered text of bodies that checked.
+        let note_bodies = |bs: &[Body]| {
+            lock(&self.report).body_ok += bs.len();
+            for b in bs {
+                let path = names.path(b.item);
+                if self.renders_tir(&path) {
+                    lock(&self.tir_text).insert(path, hd_check::render(&names, b, &field_names));
+                }
+            }
+        };
         let own_impls: Vec<&Item> = prep
             .items
             .iter()
@@ -7924,24 +7930,11 @@ impl Run<'_> {
             };
             match hd_check::error::error_bodies(&cx, h.def, &shape, &mut diags) {
                 Ok(bs) => {
-                    lock(&self.report).body_ok += bs.len();
-                    for b in &bs {
-                        let path = names.path(b.item);
-                        if self.renders_tir(&path) {
-                            lock(&self.tir_text)
-                                .insert(path, hd_check::render(&names, b, &field_names));
-                        }
-                    }
+                    note_bodies(&bs);
                     bodies.extend(bs);
                 }
                 Err(e) => {
-                    let mut r = lock(&self.report);
-                    r.body_failed += 1;
-                    let short: String = e.what.chars().take(90).collect();
-                    *r.body_reasons.entry(short).or_default() += 1;
-                    r.body_failures
-                        .push(format!("{} @error: {}", names.path(h.def), e.what));
-                    drop(r);
+                    self.body_failure(&format!("{} @error", names.path(h.def)), &e.what, &e.what);
                     failed.get_or_insert(e);
                 }
             }
@@ -7957,24 +7950,11 @@ impl Run<'_> {
             }
             match hd_check::delegate::forwarder_bodies(&cx, h.def, h.node, &mut diags) {
                 Ok(bs) => {
-                    lock(&self.report).body_ok += bs.len();
-                    for b in &bs {
-                        let path = names.path(b.item);
-                        if self.renders_tir(&path) {
-                            lock(&self.tir_text)
-                                .insert(path, hd_check::render(&names, b, &field_names));
-                        }
-                    }
+                    note_bodies(&bs);
                     bodies.extend(bs);
                 }
                 Err(e) => {
-                    let mut r = lock(&self.report);
-                    r.body_failed += 1;
-                    let short: String = e.what.chars().take(90).collect();
-                    *r.body_reasons.entry(short).or_default() += 1;
-                    r.body_failures
-                        .push(format!("{} by: {}", names.path(h.def), e.what));
-                    drop(r);
+                    self.body_failure(&format!("{} by", names.path(h.def)), &e.what, &e.what);
                     failed.get_or_insert(e);
                 }
             }
@@ -8019,13 +7999,7 @@ impl Run<'_> {
                     }
                 }
                 Err(e) => {
-                    let mut r = lock(&self.report);
-                    r.body_failed += 1;
-                    let short: String = e.what.chars().take(90).collect();
-                    *r.body_reasons.entry(short).or_default() += 1;
-                    r.body_failures
-                        .push(format!("{} derive: {}", names.path(h.def), e.what));
-                    drop(r);
+                    self.body_failure(&format!("{} derive", names.path(h.def)), &e.what, &e.what);
                     failed.get_or_insert(e);
                 }
             }
@@ -8119,17 +8093,9 @@ impl Run<'_> {
                     bodies.push(b);
                 }
                 Err(err) => {
-                    let mut r = lock(&self.report);
-                    r.body_failed += 1;
-                    let short: String = err.what.chars().take(90).collect();
-                    *r.body_reasons.entry(short).or_default() += 1;
-                    r.body_failures.push(format!(
-                        "{} default {}: {}",
-                        names.path(owner),
-                        names.text(input.slot.0),
-                        err.what
-                    ));
-                    drop(r);
+                    let name =
+                        format!("{} default {}", names.path(owner), names.text(input.slot.0));
+                    self.body_failure(&name, &err.what, &err.what);
                     failed.get_or_insert(err);
                 }
             }
@@ -8154,11 +8120,8 @@ impl Run<'_> {
                     bodies.push(b);
                 }
                 Err(err) => {
-                    let mut r = lock(&self.report);
-                    r.body_failed += 1;
-                    r.body_failures
-                        .push(format!("{} facts: {}", names.path(h.def), err.what));
-                    drop(r);
+                    let name = format!("{} facts", names.path(h.def));
+                    self.body_failure(&name, &err.what, &err.what);
                     failed.get_or_insert(err);
                 }
             }
@@ -8230,13 +8193,7 @@ impl Run<'_> {
         if !diags.has_errors() {
             self.lint_module(m, &cx, &prep.blocks);
         }
-        lock(&self.report).body_ok += derived.bodies.len();
-        for b in &derived.bodies {
-            let path = names.path(b.item);
-            if self.renders_tir(&path) {
-                lock(&self.tir_text).insert(path, hd_check::render(&names, b, &field_names));
-            }
-        }
+        note_bodies(&derived.bodies);
         bodies.extend(derived.bodies);
         lock(&self.report).ok(Stage::Body);
         let mut inferred = hd_check::results::inferred(&cx);
@@ -14447,10 +14404,7 @@ impl Env<'_> {
         let awaits = |t: &hd_tir::Tag| {
             matches!(
                 t,
-                hd_tir::Tag::Await
-                    | hd_tir::Tag::AwaitValue
-                    | hd_tir::Tag::AwaitAll
-                    | hd_tir::Tag::AwaitRace
+                hd_tir::Tag::Await | hd_tir::Tag::AwaitValue | hd_tir::Tag::AwaitAll
             )
         };
         if b.kind != hd_tir::BodyKind::Init || !b.tags.iter().any(awaits) {
@@ -14600,10 +14554,6 @@ impl ProgramEnv for Env<'_> {
             adapter,
         })
     }
-    fn shared_reference_layout(&self, ty: Ty) -> bool {
-        hd_layout::facts::shared_reference_layout(&self.run.pool, self, ty)
-    }
-
     fn body(&self, def: DefId) -> Option<&Body> {
         self.run.body_of(self.p, def).map(|b| &b.0)
     }

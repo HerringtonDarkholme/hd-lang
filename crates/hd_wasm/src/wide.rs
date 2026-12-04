@@ -30,7 +30,7 @@ use crate::op::Op as I;
 use hd_base::{NotImplemented, Stage, StageResult};
 use wasm_encoder::BlockType;
 
-use crate::module::{Func, Global, HEAP, Ins, STACK_PAGES, Sym, SymId, Symbols, Val, mem};
+use crate::module::{Func, Global, HEAP, Ins, STACK_PAGES, Sym, SymId, Symbols, Val};
 
 /// The most parameters, and the most results, that a signature passes as
 /// Wasm values. V8 and wasmparser (wasmtime) both refuse a function type
@@ -266,7 +266,7 @@ pub fn storage(f: &mut Func) -> StageResult<bool> {
         match ins {
             Ins::Op(I::LocalGet(l)) if (np..end).contains(&l) => {
                 out.push(Ins::Op(I::LocalGet(base)));
-                out.push(Ins::Op(load(
+                out.push(Ins::Op(I::heap_load(
                     locals[(l - np) as usize],
                     slots.offsets[(l - np) as usize],
                 )));
@@ -278,7 +278,7 @@ pub fn storage(f: &mut Func) -> StageResult<bool> {
                 out.push(Ins::Op(if tee { I::LocalTee(t) } else { I::LocalSet(t) }));
                 out.push(Ins::Op(I::LocalGet(base)));
                 out.push(Ins::Op(I::LocalGet(t)));
-                out.push(Ins::Op(store(v, slots.offsets[(l - np) as usize])));
+                out.push(Ins::Op(I::heap_store(v, slots.offsets[(l - np) as usize])));
             }
             ins => exit(f, ins, &mut depth, selector, &restore, &mut out),
         }
@@ -439,14 +439,6 @@ fn bug(what: &str) -> NotImplemented {
     NotImplemented::bug(Stage::Link, format!("the linear backend has {what}"))
 }
 
-fn load(v: Val, at: u64) -> I {
-    I::load(v, mem(HEAP, at, v.bytes().trailing_zeros()))
-}
-
-fn store(v: Val, at: u64) -> I {
-    I::store(v, mem(HEAP, at, v.bytes().trailing_zeros()))
-}
-
 /// Scratch locals of one function, by type, that each lowered sequence
 /// takes afresh: the `k`th of each type it needs.
 #[derive(Default)]
@@ -489,7 +481,7 @@ fn spill(
     for (k, (v, t)) in vals.iter().zip(&tmps).enumerate() {
         out.push(Ins::Op(I::LocalGet(base)));
         out.push(Ins::Op(I::LocalGet(*t)));
-        out.push(Ins::Op(store(*v, slots.offsets[k])));
+        out.push(Ins::Op(I::heap_store(*v, slots.offsets[k])));
     }
 }
 
@@ -542,7 +534,7 @@ pub fn callee(f: &mut Func) -> StageResult<()> {
     if wp {
         for (k, v) in params.iter().enumerate() {
             out.push(Ins::Op(I::LocalGet(base)));
-            out.push(Ins::Op(load(*v, param_slots.offsets[k])));
+            out.push(Ins::Op(I::heap_load(*v, param_slots.offsets[k])));
             out.push(Ins::Op(I::LocalSet(1 + u32::try_from(k).expect("params"))));
         }
     }
@@ -664,7 +656,7 @@ pub fn calls(f: &mut Func, sig: &[Option<(Vec<Val>, Vec<Val>)>]) -> StageResult<
         if results.len() > WIDTH {
             for (k, v) in results.iter().enumerate() {
                 out.push(Ins::Op(I::LocalGet(base)));
-                out.push(Ins::Op(load(*v, result_slots.offsets[k])));
+                out.push(Ins::Op(I::heap_load(*v, result_slots.offsets[k])));
             }
         }
         restore_frame(base, size, saved, stack, &mut out);

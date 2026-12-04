@@ -394,6 +394,24 @@ pub mod simd {
 }
 
 impl Op {
+    /// The load of a `v` at `at` in a heap object.
+    #[must_use]
+    pub fn heap_load(v: Val, at: impl Into<u64>) -> Op {
+        Op::load(
+            v,
+            crate::module::mem(crate::module::HEAP, at.into(), v.bytes().trailing_zeros()),
+        )
+    }
+
+    /// The store of a `v` at `at` in a heap object.
+    #[must_use]
+    pub fn heap_store(v: Val, at: impl Into<u64>) -> Op {
+        Op::store(
+            v,
+            crate::module::mem(crate::module::HEAP, at.into(), v.bytes().trailing_zeros()),
+        )
+    }
+
     /// The zero of `v`.
     #[must_use]
     pub fn zero(v: Val) -> Op {

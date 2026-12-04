@@ -135,9 +135,8 @@ Collection applies a plan with rules that name no pass:
    only.
 
 The dev pipeline has no body pass, so its planner returns `None` and
-collection does no plan work: `Counters::body_passes` is 0 in dev, since
-the dev planner has no pass (`only_the_optimized_pipeline_has_body_passes`
-in `planner.rs`). A new body pass that decides the same kinds
+collection does no plan work: the dev planner has no pass
+(`only_the_optimized_pipeline_has_body_passes` in `planner.rs`). A new body pass that decides the same kinds
 of things reuses these rules; a new kind becomes a new generic rule in
 `hd_mono::plan`.
 

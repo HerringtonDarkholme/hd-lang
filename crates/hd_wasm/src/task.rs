@@ -127,19 +127,6 @@ fn size_of(v: Val) -> u32 {
     v.bytes()
 }
 
-fn store(v: Val, at: u32) -> Instruction {
-    Instruction::store(v, mem(HEAP, u64::from(at), v.bytes().trailing_zeros()))
-}
-
-fn load(v: Val, at: u32) -> Instruction {
-    Instruction::load(v, mem(HEAP, u64::from(at), v.bytes().trailing_zeros()))
-}
-
-/// Pushes the zero of `v`.
-pub fn zero(f: &mut Func, v: Val) {
-    f.op(Instruction::zero(v));
-}
-
 /// Sets bits `bits` in the flags of the task in local `t`.
 pub fn flags_or(f: &mut Func, t: u32, bits: i32) {
     f.get(t);
@@ -395,8 +382,7 @@ pub fn guard_frame(f: &mut Func) {
     let origins = f.origins.as_mut().map(std::mem::take);
     let outer = f.origin_at;
     f.origin_at = f.origin_root;
-    let previous = f.local(Val::I32);
-    let flags = f.local(Val::I32);
+    let [previous, flags] = f.locals([Val::I32, Val::I32]);
     f.get(0);
     f.op(Instruction::If(BlockType::Empty));
     // One load of the flags word: the previous bit, then the word with it.
@@ -614,7 +600,7 @@ fn cancel_check(m: &Module) -> Func {
 /// did inline: the cancel bracket around the child's cancel.
 fn cancel_child(m: &mut Module) -> Func {
     let mut f = m.func("rt:cancel_child", vec![Val::I32], vec![Val::I32]);
-    let (seen, c, wait) = (f.local(Val::I32), f.local(Val::I32), f.local(Val::I32));
+    let [seen, c, wait] = f.locals([Val::I32, Val::I32, Val::I32]);
     f.helper(Helper::CancelEnter);
     f.set(seen);
     f.get(0);
@@ -743,7 +729,7 @@ fn waker_live(m: &Module) -> Func {
 /// the exhausted slot is retired, so no stale handle can become live.
 fn waker_drop(m: &Module) -> Func {
     let mut f = m.func("rt:waker_drop", vec![Val::I32], vec![]);
-    let (id, at, generation) = (f.local(Val::I32), f.local(Val::I32), f.local(Val::I32));
+    let [id, at, generation] = f.locals([Val::I32, Val::I32, Val::I32]);
     f.get(0);
     f.op(Instruction::I32Load(mem(HEAP, W_SLOT, 2)));
     f.set(id);
@@ -779,7 +765,7 @@ fn waker_drop(m: &Module) -> Func {
 /// registration. Allocating once per capacity keeps lookup O(1).
 fn wake_slot(m: &Module) -> Func {
     let mut f = m.func("rt:wake_slot", vec![Val::I32], vec![Val::I32]);
-    let (cap, fresh) = (f.local(Val::I32), f.local(Val::I32));
+    let [cap, fresh] = f.locals([Val::I32, Val::I32]);
     slot(&mut f, 0);
     f.global_get(Global::WakeCap);
     f.op(Instruction::I32GeU);
@@ -838,7 +824,7 @@ fn blocking_wake_register(f: &mut Func, frame: u32) {
 
 /// Remove by address, including a cancelled outer drive below a nested one.
 fn blocking_wake_remove(f: &mut Func, frame: u32) {
-    let (previous, at, next) = (f.local(Val::I32), f.local(Val::I32), f.local(Val::I32));
+    let [previous, at, next] = f.locals([Val::I32, Val::I32, Val::I32]);
     f.global_get(Global::BlockingWakes);
     f.set(at);
     f.op(Instruction::Block(BlockType::Empty));
@@ -925,13 +911,8 @@ fn wake_link(m: &Module) -> Func {
     #[cfg(not(feature = "checked-report"))]
     let _ = m;
     let mut f = m.func("rt:wake_link", vec![Val::I32; 3], vec![]);
-    let (edge, id, generation, at, stale) = (
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-    );
+    let [edge, id, generation, at, stale] =
+        f.locals([Val::I32, Val::I32, Val::I32, Val::I32, Val::I32]);
     f.get(1);
     f.op(Instruction::I32Eqz);
     f.op(Instruction::If(BlockType::Empty));
@@ -1065,7 +1046,7 @@ fn waker_parent(m: &Module) -> Func {
 fn waker_new(m: &Module) -> Func {
     let mut f = m.func("rt:waker_new", vec![Val::I32], vec![Val::I32]);
     let node = new_zeroed(&mut f, m, 12, Some(Sym::Helper(Helper::WakerDrop)), false);
-    let (id, at) = (f.local(Val::I32), f.local(Val::I32));
+    let [id, at] = f.locals([Val::I32, Val::I32]);
     f.global_get(Global::NodeFree);
     f.set(id);
     f.get(id);
@@ -1167,7 +1148,7 @@ fn wake_remove(m: &Module) -> Func {
 /// child named by each live registration plus its enclosing parents.
 fn wake_mark(m: &Module) -> Func {
     let mut f = m.func("rt:wake_mark", vec![Val::I32], vec![]);
-    let (i, h, at) = (f.local(Val::I32), f.local(Val::I32), f.local(Val::I32));
+    let [i, h, at] = f.locals([Val::I32, Val::I32, Val::I32]);
     f.while_lt(i, 0, |f| {
         f.get(i);
         f.mul(4);
@@ -1391,11 +1372,11 @@ fn host_poll(
         vec![Val::I32],
         results,
     );
-    let (st, n, h) = (f.local(Val::I32), f.local(Val::I32), f.local(Val::I32));
+    let [st, n, h] = f.locals([Val::I32, Val::I32, Val::I32]);
     let pending = |f: &mut Func| {
         f.i32(0);
         for v in &rvals {
-            zero(f, *v);
+            f.push_zero(*v);
         }
         f.op(Instruction::Return);
     };
@@ -1530,7 +1511,7 @@ pub fn host_drive(m: &Module, blocking: bool, leaf: &HostLeaf<'_>) -> Func {
     }
     let suffix = if blocking { "block_drive" } else { "drive" };
     let mut f = m.func(format!("rt:{module}/{method}.{suffix}"), params, results);
-    let (st, n, fr) = (f.local(Val::I32), f.local(Val::I32), f.local(Val::I32));
+    let [st, n, fr] = f.locals([Val::I32, Val::I32, Val::I32]);
     let imp = crate::boundary::push_args(&mut f, args, &|f, k| f.get(k + 1));
     f.call(Sym::Import(Import::new(
         module,
@@ -1587,14 +1568,14 @@ pub fn host_drive(m: &Module, blocking: bool, leaf: &HostLeaf<'_>) -> Func {
     }
     f.get(fr);
     for v in &rvals {
-        zero(&mut f, *v);
+        f.push_zero(*v);
     }
     f.op(Instruction::Return);
     f.op(Instruction::End);
     f.i32(0);
     host_result(&mut f, res, n);
     if let Some(owned) = owned {
-        crate::boundary::release_host_arguments(&mut f, m, area, owned);
+        crate::boundary::release_host_arguments(&mut f, m, owned);
     }
     f
 }
@@ -1659,7 +1640,7 @@ fn drive(m: &Module, blocking: bool, cold: &Helper, params: &[Val], results: &[V
     f.op(Instruction::End);
     f.get(fr);
     for v in results {
-        zero(&mut f, *v);
+        f.push_zero(*v);
     }
     f
 }
@@ -1740,7 +1721,7 @@ pub fn root_poll(
     report: Option<Hash128>,
 ) -> Func {
     let mut f = m.func("rt:entry_poll", vec![Val::I32], vec![Val::I32]);
-    let (root, ready) = (f.local(Val::I32), f.local(Val::I32));
+    let [root, ready] = f.locals([Val::I32, Val::I32]);
     let got: Vec<u32> = rvals.iter().map(|v| f.local(*v)).collect();
     let release = |f: &mut Func| {
         f.global_get(Global::Root);
@@ -2011,7 +1992,7 @@ fn pending_poll(m: &Module, results: &[Val]) -> Func {
     f.helper(Helper::PollCheck);
     f.op(Instruction::Drop);
     for v in &res {
-        zero(&mut f, *v);
+        f.push_zero(*v);
     }
     f
 }
@@ -2254,17 +2235,17 @@ fn all_done(f: &mut Func, index: u32, state: i32) {
 
 fn all_cold(m: &Module, elem: &Elem) -> Func {
     let mut f = m.func("rt:all_cold", vec![Val::I32], vec![Val::I32]);
-    let (n, count, width, previous, offset, row, base, children, at) = (
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-    );
+    let [n, count, width, previous, offset, row, base, children, at] = f.locals([
+        Val::I32,
+        Val::I32,
+        Val::I32,
+        Val::I32,
+        Val::I32,
+        Val::I32,
+        Val::I32,
+        Val::I32,
+        Val::I32,
+    ]);
     f.get(0);
     f.op(Instruction::I32Load(mem(HEAP, crate::rt::LIST_LEN, 2)));
     f.set(n);
@@ -2483,13 +2464,8 @@ fn all_cold(m: &Module, elem: &Elem) -> Func {
 
 fn all_init(m: &Module) -> Func {
     let mut f = m.func("rt:all_init", vec![Val::I32], vec![]);
-    let (count, parent, parent_bit, node, index) = (
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-    );
+    let [count, parent, parent_bit, node, index] =
+        f.locals([Val::I32, Val::I32, Val::I32, Val::I32, Val::I32]);
     f.get(0);
     f.op(Instruction::I32Load(mem(HEAP, F_STATE, 2)));
     f.op(Instruction::If(BlockType::Empty));
@@ -2570,16 +2546,16 @@ fn all_cancel_child(f: &mut Func, index: u32) {
 
 fn all_node_poll(m: &Module, elem: &Elem) -> Func {
     let mut f = m.func("rt:all_node", vec![Val::I32, Val::I32], vec![]);
-    let (node, waker, bits, bit, index, child, ready, result) = (
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-    );
+    let [node, waker, bits, bit, index, child, ready, result] = f.locals([
+        Val::I32,
+        Val::I32,
+        Val::I32,
+        Val::I32,
+        Val::I32,
+        Val::I32,
+        Val::I32,
+        Val::I32,
+    ]);
     let tmp: Vec<_> = elem.leaves.iter().map(|l| f.local(l.val)).collect();
     all_node(&mut f, 0, 1);
     f.set(node);
@@ -2712,7 +2688,7 @@ fn all_root(f: &mut Func, elem: &Elem) {
 
 fn all_poll(m: &Module, elem: &Elem) -> Func {
     let mut f = m.func("rt:all_poll", vec![Val::I32], vec![Val::I32, Val::I32]);
-    let (parent, parent_bit, buffer) = (f.local(Val::I32), f.local(Val::I32), f.local(Val::I32));
+    let [parent, parent_bit, buffer] = f.locals([Val::I32, Val::I32, Val::I32]);
     f.get(0);
     f.helper(Helper::PollCheck);
     f.op(Instruction::If(BlockType::Empty));
@@ -2775,14 +2751,8 @@ fn all_poll(m: &Module, elem: &Elem) -> Func {
 
 fn all_cancel(m: &Module, elem: &Elem) -> Func {
     let mut f = m.func("rt:all_cancel", vec![Val::I32], vec![]);
-    let (parent, parent_bit, n, initial, wait, seen) = (
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-    );
+    let [parent, parent_bit, n, initial, wait, seen] =
+        f.locals([Val::I32, Val::I32, Val::I32, Val::I32, Val::I32, Val::I32]);
     f.get(0);
     f.helper(Helper::CancelCheck);
     f.op(Instruction::I32Eqz);
@@ -2876,12 +2846,7 @@ fn all_cancel(m: &Module, elem: &Elem) -> Func {
 
 fn all_drop(m: &Module, elem: &Elem) -> Func {
     let mut f = m.func("rt:all_drop", vec![Val::I32], vec![]);
-    let (n, count, buffer, address) = (
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-    );
+    let [n, count, buffer, address] = f.locals([Val::I32, Val::I32, Val::I32, Val::I32]);
     all_field(&mut f, 0, ALL_LEN);
     f.set(n);
     all_field(&mut f, 0, ALL_RESULTS);
@@ -3007,7 +2972,7 @@ fn race_len(f: &mut Func) {
 /// Cancels every task of the race frame in local 0 in list order, but the
 /// one at local `skip`, and sets local `wait` when one is left unwinding.
 fn cancel_tasks(f: &mut Func, skip: Option<u32>, wait: u32) {
-    let (i, c) = (f.local(Val::I32), f.local(Val::I32));
+    let [i, c] = f.locals([Val::I32, Val::I32]);
     f.i32(0);
     f.set(wait);
     f.i32(0);
@@ -3051,17 +3016,12 @@ fn race_poll(m: &Module, results: &[Val]) -> Func {
     let mut res = vec![Val::I32];
     res.extend(results.iter().copied());
     let mut f = m.func("rt:race_poll", vec![Val::I32], res);
-    let (i, c, ready, wait) = (
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-        f.local(Val::I32),
-    );
+    let [i, c, ready, wait] = f.locals([Val::I32, Val::I32, Val::I32, Val::I32]);
     let tmp: Vec<u32> = results.iter().map(|v| f.local(*v)).collect();
     let pending = |f: &mut Func| {
         f.i32(0);
         for v in results {
-            zero(f, *v);
+            f.push_zero(*v);
         }
         f.op(Instruction::Return);
     };
@@ -3079,7 +3039,7 @@ fn race_poll(m: &Module, results: &[Val]) -> Func {
         f.i32(1);
         for (at, v) in &area {
             f.get(0);
-            f.op(load(*v, *at));
+            f.op(Instruction::heap_load(*v, *at));
         }
         f.op(Instruction::Return);
     };
@@ -3118,7 +3078,7 @@ fn race_poll(m: &Module, results: &[Val]) -> Func {
     for ((at, v), t) in area.iter().zip(&tmp) {
         f.get(0);
         f.get(*t);
-        f.op(store(*v, *at));
+        f.op(Instruction::heap_store(*v, *at));
     }
     f.get(0);
     f.i32(1);
@@ -3169,7 +3129,7 @@ fn race_drop(m: &Module, results: &[Val], counted: &crate::rt::Counted) -> Func 
         let ls: Vec<u32> = area.iter().map(|(_, v)| f.local(*v)).collect();
         for ((at, v), l) in area.iter().zip(&ls) {
             f.get(0);
-            f.op(load(*v, *at));
+            f.op(Instruction::heap_load(*v, *at));
             f.set(*l);
         }
         counted.emit(&mut f, m, &|f, k| f.get(ls[k as usize]), false);

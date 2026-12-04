@@ -233,29 +233,14 @@ impl Values {
         }
         // The `Break`s to each block, bucketed by their target (a
         // counting sort: `from[t]..from[t + 1]` are target `t`'s values).
-        let mut from = vec![0u32; n + 1];
-        for i in 0..n {
-            if body.tags[i] == Tag::Break
-                && let Some(&t) = body.label_inst.get(body.data[i][0] as usize)
-                && (t as usize) < n
-            {
-                from[t as usize + 1] += 1;
-            }
-        }
-        for t in 0..n {
-            from[t + 1] += from[t];
-        }
-        let mut next = from.clone();
-        let mut breaks = vec![NONE; from[n] as usize];
-        for i in 0..n {
-            if body.tags[i] == Tag::Break
-                && let Some(&t) = body.label_inst.get(body.data[i][0] as usize)
-                && (t as usize) < n
-            {
-                breaks[next[t as usize] as usize] = index(i);
-                next[t as usize] += 1;
-            }
-        }
+        let (from, breaks) = hd_tir::ir::buckets(n, |i| match body.tags[i] {
+            Tag::Break => body
+                .label_inst
+                .get(body.data[i][0] as usize)
+                .copied()
+                .unwrap_or(NONE),
+            _ => NONE,
+        });
         let mut out = Self {
             val: vec![None; n],
             decision: vec![NONE; n],
@@ -331,7 +316,7 @@ impl Values {
                         }
                         (Some(PrimOp::Conv), [x]) => {
                             let types = (
-                                crate::scalar::primitive(word_ty(body, *x)),
+                                crate::scalar::primitive(body.value_ty(*x).unwrap_or(Ty::POISON)),
                                 crate::scalar::primitive(body.ty[i]),
                             );
                             match (types, out.word(body, *x)) {
@@ -342,7 +327,7 @@ impl Values {
                             }
                         }
                         (Some(op), [x, y]) => match (
-                            crate::scalar::primitive(word_ty(body, *x)),
+                            crate::scalar::primitive(body.value_ty(*x).unwrap_or(Ty::POISON)),
                             out.word(body, *x),
                             out.word(body, *y),
                         ) {
@@ -507,7 +492,7 @@ impl Values {
                 },
             })
             .collect();
-        let shape = |w: u32| shapes(word_ty(body, w));
+        let shape = |w: u32| shapes(body.value_ty(w).unwrap_or(Ty::POISON));
         match body.tags[i] {
             Tag::Prim => {
                 let first = shape(*words.first()?)?;
@@ -1301,7 +1286,6 @@ fn collapsed(body: &Body, root: u32, value: Value) -> Option<Body> {
         out.local_flags.push(body.local_flags[local]);
     }
     out.sub_params.push(Range32::default());
-    out.sub_parent.clone_from(&body.sub_parent);
     out.sub_flags.clone_from(&body.sub_flags);
     out.label.clone_from(&body.label);
     // An instruction the fold made has no checker instruction of its own;
@@ -1530,16 +1514,6 @@ fn mark(body: &Body) -> Vec<bool> {
         }
     }
     live
-}
-
-fn word_ty(body: &Body, word: u32) -> Ty {
-    if word & Ref::CONST_BIT != 0 {
-        body.consts
-            .get((word & !Ref::CONST_BIT) as usize)
-            .map_or(Ty::POISON, |c| c.0)
-    } else {
-        body.ty.get(word as usize).copied().unwrap_or(Ty::POISON)
-    }
 }
 
 // Only total operations: checked arithmetic keeps its possible panic.

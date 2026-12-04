@@ -326,13 +326,7 @@ fn source_handle(
 }
 
 fn target_of_ref(body: &Body, value: u32, env: &dyn StructureEnv) -> Option<Ty> {
-    let ty = if value & Ref::CONST_BIT != 0 {
-        body.consts
-            .get((value & !Ref::CONST_BIT) as usize)
-            .map(|constant| constant.0)?
-    } else {
-        *body.ty.get(value as usize)?
-    };
+    let ty = body.value_ty(value)?;
     let pool = env.pool();
     let TyData::Ref { inner, .. } = pool.get(ty) else {
         return None;

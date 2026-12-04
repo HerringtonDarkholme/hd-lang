@@ -960,7 +960,7 @@ fn receivers(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
     for i in 0..b.len() {
         let call = match b.tags[i] {
             Tag::Call | Tag::CallValue | Tag::DefaultCall => true,
-            Tag::Hook | Tag::Await => true,
+            Tag::Await => true,
             Tag::Intrinsic => IntrinsicOp::from_u32(b.data[i][0]) == Some(IntrinsicOp::Item),
             _ => false,
         };
@@ -1263,7 +1263,7 @@ fn index_writes(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
         t.effects[i].may = match tag {
             Tag::Call => b.callee(i).is_none_or(|c| cx.may_write(&c)),
             Tag::Intrinsic => IntrinsicOp::from_u32(a) == Some(IntrinsicOp::Item),
-            Tag::CallValue | Tag::DefaultCall | Tag::Hook | Tag::Await => true,
+            Tag::CallValue | Tag::DefaultCall | Tag::Await => true,
             _ => false,
         };
         if tag == Tag::CallValue {
@@ -1840,7 +1840,6 @@ pub(super) fn lend_copied_parameters(
                 | Tag::IsUnique
                 | Tag::CallValue
                 | Tag::DefaultCall
-                | Tag::Hook
                 | Tag::NewStruct
                 | Tag::NewTuple
                 | Tag::NewVariant
@@ -2095,7 +2094,7 @@ pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables)
     t.capture_drops.build(b, cx, topo);
     index_writes(b, cx, t);
     let mut back = std::mem::take(&mut t.back);
-    backward(b, topo, &mut back, t);
+    backward(b, &mut back, t);
     t.back = back;
     solve(b, topo, cx, t);
     parameter_joins(b, topo, cx, t);
@@ -3398,11 +3397,7 @@ mod lending_tests {
             )
             .map_err(|e| format!("{e:?}"))?;
             let errors = crate::ir::verify_owned(&body, &ReadOnly);
-            assert!(
-                errors.is_empty(),
-                "control {control}: {errors:?}\n{}",
-                crate::ir::print(&body)
-            );
+            assert!(errors.is_empty(), "control {control}: {errors:?}\n{body:?}");
             assert_eq!(
                 body.exit_drops.is_empty(),
                 matches!(control, 0 | 2 | 3 | 5),
@@ -3438,13 +3433,13 @@ mod lending_tests {
                 &mut super::super::OwnScratch::default(),
             )?;
             let errors = crate::ir::verify_owned(&body, &ReadOnly);
-            assert!(errors.is_empty(), "{errors:?}\n{}", crate::ir::print(&body));
+            assert!(errors.is_empty(), "{errors:?}\n{body:?}");
             let read = (0..body.len())
                 .find(|&i| {
                     body.tags[i] == Tag::Read
                         && body.view(body.data[i][0]).local() == Some(source.raw())
                 })
-                .unwrap_or_else(|| panic!("the source copy\n{}", crate::ir::print(&body)));
+                .unwrap_or_else(|| panic!("the source copy\n{body:?}"));
             assert_eq!(body.data[read][1] == ReadMode::Borrow as u32, !mutate);
             if mutate {
                 body.data[read][1] = ReadMode::Borrow as u32;

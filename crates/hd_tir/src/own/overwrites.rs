@@ -11,7 +11,7 @@
 use super::{OwnCx, splice};
 use crate::ir::count::{At, Info, Part};
 
-use crate::ir::{Body, BodyKind, NONE, Ref, Root, Tag, Topology, local_flags, u32_of};
+use crate::ir::{Body, BodyKind, NONE, Root, Tag, Topology, local_flags, u32_of};
 use hd_base::{HashMap, HashSet};
 use hd_types::Ty;
 
@@ -76,13 +76,7 @@ impl Stores {
         }
         let counts = match whole {
             Some(l) => self.placed[l as usize] || cx.counted(b.local_ty[l as usize]),
-            None => match Ref(value).as_inst() {
-                Some(v) => value != NONE && cx.counted(b.ty[v.0 as usize]),
-                None => b
-                    .consts
-                    .get((value & !Ref::CONST_BIT) as usize)
-                    .is_some_and(|c| cx.counted(c.0)),
-            },
+            None => value != NONE && b.value_ty(value).is_some_and(|t| cx.counted(t)),
         };
         // A store into a place a move left empty (`place_moves`) is in
         // the observations too.

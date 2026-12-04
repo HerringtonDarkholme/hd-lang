@@ -10,7 +10,7 @@ use crate::op::Op as I;
 use crate::origins::Remap;
 use wasm_encoder::BlockType;
 
-use super::susp::{FRAME, load_op, store_op};
+use super::susp::FRAME;
 
 /// A body with no suspension point has no persistent scalar accesses. Its
 /// one cold-entry marker restores constructor slots, never a per-state row.
@@ -26,7 +26,7 @@ pub(super) fn initial(f: &mut Func, area: &[(u32, u32, Val)], selected: &[bool])
                 if selected[l as usize] {
                     out.extend([
                         Ins::Op(I::LocalGet(FRAME)),
-                        Ins::Op(load_op(value, offset)),
+                        Ins::Op(I::heap_load(value, offset)),
                         Ins::Op(I::LocalSet(l)),
                     ]);
                 }
@@ -94,7 +94,7 @@ pub fn resident(f: &mut Func, plan: Plan<'_>, base: u32, stack: u32, stack_offse
             out.extend([
                 Ins::Op(I::LocalGet(base)),
                 Ins::Op(I::LocalGet(l)),
-                Ins::Op(store_op(v, at - start)),
+                Ins::Op(I::heap_store(v, at - start)),
             ]);
         }
     }
@@ -110,7 +110,7 @@ pub fn resident(f: &mut Func, plan: Plan<'_>, base: u32, stack: u32, stack_offse
                 if let Some((offset, value)) = positions[l as usize] {
                     accesses += 1;
                     out.push(Ins::Op(I::LocalGet(base)));
-                    out.push(Ins::Op(load_op(value, offset)));
+                    out.push(Ins::Op(I::heap_load(value, offset)));
                 }
             }
             Ins::Op(I::LocalSet(l) | I::LocalTee(l))
@@ -128,7 +128,7 @@ pub fn resident(f: &mut Func, plan: Plan<'_>, base: u32, stack: u32, stack_offse
                         }),
                         Ins::Op(I::LocalGet(base)),
                         Ins::Op(I::LocalGet(temp)),
-                        Ins::Op(store_op(value, offset)),
+                        Ins::Op(I::heap_store(value, offset)),
                     ]);
                 }
             }

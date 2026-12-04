@@ -87,7 +87,7 @@ mod tests {
 
     #[test]
     fn only_a_join_with_possibly_counted_results_states_a_cleanup_packet() {
-        for tag in [Tag::AwaitAll, Tag::AwaitRace, Tag::Call] {
+        for tag in [Tag::AwaitAll, Tag::Call] {
             // Counted/open tuples, then scalar/empty tuples.
             for ty in [Ty(43), Ty(45), Ty::I32, Ty::VOID] {
                 let mut b = body(tag, ty);

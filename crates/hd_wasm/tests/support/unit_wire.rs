@@ -865,10 +865,7 @@ pub fn round_trip_records() {
         ops: s(12),
         probe: s(13),
     });
-    check(&Helper::MapPut {
-        entry: s(11),
-        ops: s(12),
-    });
+    check(&Helper::MapPut { entry: s(11) });
     check(&Helper::MapGrow { entry: s(11) });
     check(&Helper::MapUnique { entry: s(11) });
     check(&Helper::MapSlotNext);

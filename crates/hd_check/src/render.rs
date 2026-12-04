@@ -109,14 +109,6 @@ fn field(fields: &FieldNames<'_>, t: Ty, k: u32) -> String {
     }
 }
 
-/// The type of value `w` of `b`: an instruction's, or a constant's.
-fn type_of(b: &Body, w: u32) -> Option<Ty> {
-    match Ref(w).as_inst() {
-        Some(i) => b.ty.get(i.0 as usize).copied(),
-        None => b.consts.get((w & !Ref::CONST_BIT) as usize).map(|c| c.0),
-    }
-}
-
 /// The type a dereference of a value of type `t` reaches: a reference's
 /// referent. The checker dereferences only references; a malformed body
 /// keeps `t`, so the dump still prints.
@@ -137,8 +129,7 @@ fn place(names: &Names<'_>, b: &Body, word: u32, fields: &FieldNames<'_>) -> Str
     let (root, mut at) = match p.root {
         PlaceRoot::Local(l) => (format!("${}", l.raw()), b.local_ty.get(l.idx()).copied()),
         PlaceRoot::Global(d, t) => (format!("@{}", names.path(d)), Some(t)),
-        PlaceRoot::Value(r) => (value(names, b, r.0), type_of(b, r.0)),
-        PlaceRoot::Frame(s) => (format!("^{s}"), None),
+        PlaceRoot::Value(r) => (value(names, b, r.0), b.value_ty(r.0)),
         PlaceRoot::Ptr(r) => (format!("ptr {}", value(names, b, r.0)), None),
     };
     let lead = p.proj.iter().take_while(|x| **x == Proj::Deref).count();
@@ -295,7 +286,7 @@ pub fn render(names: &Names<'_>, b: &Body, fields: &FieldNames<'_>) -> String {
         } else if tag == Tag::CopyStruct {
             // `base` with each replaced field `.name = value`.
             ops.push(value(names, b, a));
-            let t = type_of(b, a);
+            let t = b.value_ty(a);
             let pairs: Vec<String> = b
                 .record(w)
                 .chunks(2)

@@ -18,11 +18,7 @@ pub(super) fn needed(b: &Body, cx: &dyn OwnCx, i: usize, k: usize) -> bool {
     };
     let [_, _, _] = *args else { return false };
     let r = Ref(args[k]);
-    let ty = match r.as_inst() {
-        Some(v) => b.ty.get(v.0 as usize).copied(),
-        None => b.consts.get((r.0 & !Ref::CONST_BIT) as usize).map(|c| c.0),
-    };
-    ty.is_some_and(|ty| cx.counted(ty))
+    b.value_ty(r.0).is_some_and(|ty| cx.counted(ty))
 }
 
 #[cfg(test)]
@@ -98,11 +94,7 @@ mod tests {
             run(&mut b);
             run(&mut b);
             assert_eq!(b.tags.iter().filter(|&&t| t == Tag::Retain).count(), n);
-            assert!(
-                verify_owned(&b, &Facts).is_empty(),
-                "{}",
-                crate::ir::print(&b)
-            );
+            assert!(verify_owned(&b, &Facts).is_empty(), "{b:?}");
             for (i, &tag) in b.tags.iter().enumerate() {
                 if tag == Tag::Retain {
                     assert_eq!(b.anchors[i], b.anchors[b.data[i][0] as usize]);

@@ -25,6 +25,7 @@ use hd_base::SliceSort as _;
 
 use super::OwnCx;
 use crate::ir::{Body, Callee, NONE, Proj, Ref, Root, Tag, local_flags, ref_word, u32_of};
+use hd_types::Ty;
 
 /// How far a value's origin is followed: past it, a `Drop` stays.
 const DEPTH: u32 = 64;
@@ -111,10 +112,7 @@ impl Origins<'_> {
             }
             Tag::Call => Callee::from_words(b.record(a)).is_some_and(|c| self.cx.plain_result(&c)),
             Tag::NewVariant | Tag::NewTuple | Tag::NewStruct => b.record(w).iter().all(|&part| {
-                let ty = match Ref(part).as_inst() {
-                    Some(i) => b.ty[i.0 as usize],
-                    None => b.consts[(part & !Ref::CONST_BIT) as usize].0,
-                };
+                let ty = b.value_ty(part).unwrap_or(Ty::POISON);
                 !self.cx.counted(ty) || self.value(part, depth)
             }),
             Tag::Coerce => b.same_value_coercion(k) && !b.provider_ref(k) && self.value(a, depth),

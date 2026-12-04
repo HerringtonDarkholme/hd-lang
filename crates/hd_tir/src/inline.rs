@@ -140,8 +140,6 @@ pub fn copyable(c: &Body) -> bool {
             t,
             Tag::AwaitValue
                 | Tag::AwaitAll
-                | Tag::AwaitRace
-                | Tag::Hook
                 | Tag::Defer
                 | Tag::Closure
                 | Tag::ContextNew
@@ -193,7 +191,6 @@ pub fn inlinable(c: &Body, limit: usize) -> bool {
                 | Tag::Await
                 | Tag::AwaitValue
                 | Tag::AwaitAll
-                | Tag::AwaitRace
         ) {
             slots(c, i, |_, _, word| {
                 if matches!(
@@ -225,7 +222,6 @@ pub fn leaf(c: &Body) -> bool {
                 | Tag::Await
                 | Tag::AwaitValue
                 | Tag::AwaitAll
-                | Tag::AwaitRace
         )
     })
 }

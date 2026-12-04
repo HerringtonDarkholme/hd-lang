@@ -139,9 +139,12 @@ impl Pass<'_> {
     /// Value `v`'s type as the instance emits it: a promoted argument as
     /// its referent.
     fn value_type(&self, v: u32) -> Ty {
-        match crate::ir::Ref(v).as_inst() {
-            Some(i) => (self.cx.retyped.get(&i.0).copied()).unwrap_or(self.b.ty[i.0 as usize]),
-            None => self.b.consts[(v & !crate::ir::Ref::CONST_BIT) as usize].0,
+        match crate::ir::Ref(v)
+            .as_inst()
+            .and_then(|i| self.cx.retyped.get(&i.0))
+        {
+            Some(&t) => t,
+            None => self.b.value_ty(v).unwrap_or(Ty::POISON),
         }
     }
 

@@ -1306,13 +1306,10 @@ impl Em<'_, '_, '_> {
             self.owned_refs.insert(i);
         }
         if self.is_cell(l) {
-            return match mode {
-                // A last whole-value read moves the payload out and ends
-                // the cell. A last reference instead takes the cell's
-                // count (`docs/compiler/tir-v2.md`, "Move" rule 4).
-                Some(ReadMode::Move) => self.cell_take(i, l),
-                _ => self.cell_get(i, l),
-            };
+            // A last whole-value read moves the payload out and ends the
+            // cell, and a last reference takes the cell's count
+            // (`docs/compiler/tir-v2.md`, "Move" rule 4): the same loads.
+            return self.cell_get(i, l);
         }
         let ls = self.local(u32::try_from(l).expect("locals"))?;
         // A borrow read only by parts (`drop_flags::part_read_only`) is

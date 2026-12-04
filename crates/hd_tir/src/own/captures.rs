@@ -29,7 +29,7 @@ use crate::ir::{
 /// The three packets, in that order. Cost: one pass over the body, plus
 /// each closure's capture record.
 pub(super) fn counts(b: &Body, cx: &dyn OwnCx) -> Vec<(Tag, u32, Info)> {
-    let recursive = super::RecursiveBindings::new(b);
+    let recursive = crate::own::RecursiveBindings::new(b);
     let (mut fresh, mut cold, mut entry) = (Vec::new(), Vec::new(), Vec::new());
     let mut stated = vec![[false; 2]; b.sub_root.len()];
     for i in (0..b.len()).filter(|&i| b.tags[i] == Tag::Closure) {
@@ -215,7 +215,11 @@ mod tests {
         b.syn[ci] = syn;
         b.local_syn[0] = syn;
         b.local_flags[0] |= local_flags::SHORT;
-        assert!(b.closure_self(ci).is_some());
+        assert!(
+            crate::own::RecursiveBindings::new(&b)
+                .self_local(ci)
+                .is_some()
+        );
         assert!(fresh(&b, &Facts).is_empty());
     }
 
@@ -298,7 +302,11 @@ mod tests {
         b.syn[ci] = NodeIdx::from_raw(1);
         b.local_syn[0] = b.syn[ci];
         b.local_flags[0] |= local_flags::SHORT;
-        assert!(b.closure_self(ci).is_some());
+        assert!(
+            crate::own::RecursiveBindings::new(&b)
+                .self_local(ci)
+                .is_some()
+        );
         assert!(fresh(&b, &Facts).is_empty());
         state(&mut b);
         assert_eq!(declarations(&b).len(), 1);

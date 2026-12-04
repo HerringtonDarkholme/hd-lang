@@ -35,7 +35,6 @@ fn transform(_: &hd_wasm::Input<'_>, path: &str, original: &Body) -> Option<Body
     b.local_syn.clone_from(&original.local_syn);
     b.local_flags.clone_from(&original.local_flags);
     b.sub_params.clone_from(&original.sub_params);
-    b.sub_parent.clone_from(&original.sub_parent);
     b.sub_flags.clone_from(&original.sub_flags);
     b.consts = vec![
         (Ty::prim(Prim::Usize), 0),
@@ -143,7 +142,6 @@ fn enum_reference_place(_: &hd_wasm::Input<'_>, path: &str, original: &Body) -> 
     b.local_syn.clone_from(&original.local_syn);
     b.local_flags.clone_from(&original.local_flags);
     b.sub_params.clone_from(&original.sub_params);
-    b.sub_parent.clone_from(&original.sub_parent);
     b.sub_flags.clone_from(&original.sub_flags);
     let place = b.push_record(&[
         place::ROOT_LOCAL,
@@ -175,7 +173,6 @@ fn borrowed_place(_: &hd_wasm::Input<'_>, path: &str, original: &Body) -> Option
     b.local_syn.clone_from(&original.local_syn);
     b.local_flags.clone_from(&original.local_flags);
     b.sub_params.clone_from(&original.sub_params);
-    b.sub_parent.clone_from(&original.sub_parent);
     b.sub_flags.clone_from(&original.sub_flags);
     let pair_ty = b.local_ty[0];
     let whole = inst(
@@ -218,7 +215,6 @@ fn bodyless_closure_to_fn(input: &hd_wasm::Input<'_>, path: &str, original: &Bod
     b.local_syn.clone_from(&original.local_syn);
     b.local_flags.clone_from(&original.local_flags);
     b.sub_params.clone_from(&original.sub_params);
-    b.sub_parent.clone_from(&original.sub_parent);
     b.sub_flags.clone_from(&original.sub_flags);
     let read = inst(
         &mut b,

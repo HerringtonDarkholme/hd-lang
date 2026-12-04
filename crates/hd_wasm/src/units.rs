@@ -421,10 +421,6 @@ pub fn place_root(
             h.u8(3);
             h.u32(r.0);
         }
-        PlaceRoot::Frame(k) => {
-            h.u8(4);
-            h.u32(k);
-        }
         PlaceRoot::Ptr(r) => {
             h.u8(5);
             h.u32(r.0);
@@ -447,9 +443,8 @@ fn call_target_hash(
             h.u8(1);
             h.str(name);
         }
-        hd_mono::TargetKind::Builtin { method, self_ty } => {
+        hd_mono::TargetKind::Builtin { self_ty } => {
             h.u8(2);
-            h.str(method);
             h.hash(canon(*self_ty));
         }
     }

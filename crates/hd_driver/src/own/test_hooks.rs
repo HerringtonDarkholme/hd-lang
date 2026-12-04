@@ -368,10 +368,7 @@ pub mod metadata {
                     if tag != Tag::CallValue
                         || !body.call_args(i).iter().any(|&arg| {
                             let value = hd_tir::ir::Ref(arg);
-                            let ty = value.as_inst().map_or_else(
-                                || body.consts[(arg & !hd_tir::ir::Ref::CONST_BIT) as usize].0,
-                                |inst| body.ty[inst.0 as usize],
-                            );
+                            let ty = body.value_ty(value.0).unwrap_or(hd_types::Ty::POISON);
                             env.counted(ty) && env.copies(ty) == hd_tir::own::Tri::No
                         })
                     {

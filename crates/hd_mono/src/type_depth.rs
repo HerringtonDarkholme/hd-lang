@@ -1,57 +1,6 @@
 //! The existing monomorphization depth check, over the interned type DAG.
 use hd_base::HashMap;
-use hd_types::{InternPool, Ty, TyData};
-
-fn parts(pool: &InternPool, t: Ty) -> Vec<Ty> {
-    let mut parts = Vec::new();
-    let row_keys = |row, parts: &mut Vec<Ty>| parts.extend(pool.row_data(row).keys);
-    match pool.get(t) {
-        TyData::Adt(_, args) => parts.extend(pool.list_items(args)),
-        TyData::Opaque { args, bound, .. } => {
-            parts.extend(pool.list_items(args));
-            parts.push(bound);
-        }
-        TyData::Closure {
-            args,
-            sig,
-            captures,
-            ..
-        } => {
-            parts.extend(pool.list_items(args));
-            parts.push(sig);
-            parts.extend(pool.list_items(captures));
-        }
-
-        TyData::Ref { inner: i, .. } => parts.push(i),
-        TyData::Fn {
-            params,
-            result,
-            row,
-            ..
-        } => {
-            parts.extend(pool.list_items(params));
-            parts.push(result);
-            row_keys(row, &mut parts);
-        }
-        TyData::TraitValue { args, bindings, .. } => {
-            parts.extend(pool.list_items(args));
-            parts.extend(bindings.into_iter().map(|(_, b)| b));
-        }
-        TyData::Assoc { self_ty, args, .. } => {
-            parts.push(self_ty);
-            parts.extend(pool.list_items(args));
-        }
-        TyData::Row(r) | TyData::Context(r) => row_keys(r, &mut parts),
-        TyData::Prim(_)
-        | TyData::Never
-        | TyData::Poison
-        | TyData::Param(_)
-        | TyData::Const(_)
-        | TyData::Infer(_)
-        | TyData::Canon(_) => {}
-    }
-    parts
-}
+use hd_types::{InternPool, Ty, Types};
 
 /// Cached argument depth used by emission and summary-only clients. Each new
 /// type/edge is visited a constant number of times, with an explicit stack.
@@ -66,18 +15,20 @@ fn depth_with(
     visit: &mut impl FnMut(),
 ) -> u32 {
     let mut work = vec![(root, false)];
+    let mut children = Vec::new();
     while let Some((ty, ready)) = work.pop() {
         visit();
         if done.contains_key(&ty) {
             continue;
         }
-        let children = parts(pool, ty);
+        children.clear();
+        Types::of(pool).children(ty, &mut children);
         if !ready {
             // ruled out: interned argument edges form an immutable DAG;
             // nominal declaration recursion is not an argument edge.
             if children.iter().any(|child| !done.contains_key(child)) {
                 work.push((ty, true));
-                for child in children {
+                for &child in &children {
                     visit();
                     work.push((child, false));
                 }
@@ -85,9 +36,9 @@ fn depth_with(
             }
         }
         let mut depth = 0;
-        for child in children {
+        for child in &children {
             visit();
-            depth = depth.max(done.get(&child).copied().unwrap_or(u32::MAX));
+            depth = depth.max(done.get(child).copied().unwrap_or(u32::MAX));
         }
         done.insert(ty, depth.saturating_add(1));
     }
@@ -97,6 +48,7 @@ fn depth_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hd_types::TyData;
     #[test]
     fn opaque_bounds_arguments_and_associated_self_contribute_depth() {
         use hd_base::DefId;

@@ -277,7 +277,7 @@ pub(crate) fn run(
     flow.arena.words = t.bit_root.len().div_ceil(64);
     t.last.clear();
     t.last.resize(b.len(), false);
-    backward_blocks(b, topo, &mut flow, t, &[root]);
+    backward_blocks(b, &mut flow, t, &[root]);
     let moved: Vec<u32> = (0..u32_of(b.len()))
         .filter(|&i| t.last[i as usize])
         .collect();
@@ -827,7 +827,7 @@ fn touches(b: &Body, cx: &dyn OwnCx, t: &mut Tables, reach: &[Reach]) {
             }
             let calls = matches!(
                 tag,
-                Tag::Call | Tag::CallValue | Tag::DefaultCall | Tag::Hook | Tag::Intrinsic
+                Tag::Call | Tag::CallValue | Tag::DefaultCall | Tag::Intrinsic
             );
             // A callee given all of the referent touches the fields its
             // summary names ([`OwnCx::param_fields`]).

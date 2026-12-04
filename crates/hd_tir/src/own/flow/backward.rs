@@ -5,7 +5,7 @@ use hd_base::{HashMap, HashSet};
 use std::collections::VecDeque;
 
 use super::{Backward, Flow, Role, charge, operands};
-use crate::ir::{Body, NONE, Ref, Tag, Topology, halts};
+use crate::ir::{Body, NONE, Ref, Tag, halts};
 
 #[derive(Clone, Copy)]
 enum Action {
@@ -313,7 +313,7 @@ impl Blocks {
     }
 }
 
-pub(super) fn run<A: Backward>(b: &Body, _topo: &Topology, s: &mut Flow, a: &mut A, roots: &[u32]) {
+pub(super) fn run<A: Backward>(b: &Body, s: &mut Flow, a: &mut A, roots: &[u32]) {
     s.reset(b);
     s.arena.free(0);
     let graph = Graph::new(b, roots);

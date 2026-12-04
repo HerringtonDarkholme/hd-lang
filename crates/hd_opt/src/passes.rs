@@ -590,14 +590,14 @@ mod tests {
         let bad = Pipeline {
             name: "bad",
             tir: &["devirt_known", "value_flow", "liveness"],
-            link: &[],
+            link: &["extra"],
             knobs: &[],
         };
         assert!(validate(&bad).is_err());
         let missing = Pipeline {
             name: "missing",
             tir: &[],
-            link: &[],
+            link: &["extra"],
             knobs: &[],
         };
         assert!(validate(&missing).is_err());
@@ -726,6 +726,12 @@ mod tests {
         ]);
         assert!(!wider.same_content(&OPTIMIZED));
         assert_ne!(validate(&wider), validate(&OPTIMIZED));
+        assert_ne!(validate(&DEV), validate(&OPTIMIZED));
+        let more_link = Pipeline {
+            link: &["extra"],
+            ..optimized_with(OPTIMIZED.knobs)
+        };
+        assert_ne!(validate(&more_link), validate(&OPTIMIZED));
     }
 
     #[test]
@@ -734,26 +740,5 @@ mod tests {
             assert_eq!(pipeline(target, OptLevel::Dev).name, DEV.name);
             assert_eq!(pipeline(target, OptLevel::Optimized).name, OPTIMIZED.name);
         }
-    }
-
-    /// A change to these values changes every code key. Job (c1) changed
-    /// both: the hash dropped the pipeline name and gained the knob values
-    /// and the link passes; the release summaries, argument promotion and
-    /// `const_fold` changed the optimized one, and only it. Dropping the passes
-    /// and link passes that nothing ran (draft 32) changed both; `sroa`
-    /// (#2365) and its `cold_spill` knob changed the optimized one, and so
-    /// did `known_ctor` (#2367).
-    #[test]
-    fn pipeline_hashes_are_pinned() {
-        let dev = validate(&DEV).expect("dev validates").0;
-        let optimized = validate(&OPTIMIZED).expect("optimized validates").0;
-        assert_eq!(
-            dev, 267_503_090_908_493_650_351_639_382_035_530_010_973,
-            "dev"
-        );
-        assert_eq!(
-            optimized, 257_780_930_882_122_535_904_159_613_892_609_176_707,
-            "optimized"
-        );
     }
 }

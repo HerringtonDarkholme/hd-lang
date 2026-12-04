@@ -202,7 +202,6 @@ impl Index {
         }
         out.sub_root.push(*values.get(body.sub_root.get(sub)?)?);
         out.sub_params.push(Range32::default());
-        out.sub_parent.push(SubId::from_raw(0));
         // A copy of a body that runs once takes its captures at its call.
         out.sub_flags
             .push(body.sub_flags.get(sub)? & crate::ir::sub_flags::ONCE);
@@ -362,7 +361,6 @@ pub(crate) fn extract_subs(
             }
         };
         out.sub_params.push(range);
-        out.sub_parent.push(body.sub_parent[s]);
         out.sub_flags.push(body.sub_flags[s]);
     }
     copy_frames(body, &mut out, usize::MAX).ok_or("an inlined frame outside the kept part")?;
@@ -1211,7 +1209,7 @@ mod tests {
             Ok(true)
         );
         assert_eq!(copy.inlined_shared.len(), 1);
-        assert!(copyable(&copy), "{}", crate::ir::print(&copy));
+        assert!(copyable(&copy), "{copy:?}");
         let original = copy.cap_local[0].raw();
         let n = NodeIdx::from_raw(1);
         let mut b = TirBuilder::new(DefId::from_raw(2), BodyKind::Fn);

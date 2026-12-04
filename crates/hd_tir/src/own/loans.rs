@@ -24,6 +24,7 @@
 //! a jump or a block start reads the state's words once, then each
 //! candidate loan's holders until one is live.
 
+use crate::ir::csr;
 use hd_base::NodeIdx;
 use hd_base::SliceSort as _;
 use hd_types::Ty;
@@ -62,7 +63,7 @@ pub fn place(b: &mut Body, sites: &[Site], rows: &[(Holder, u32)]) -> Result<(),
     let mut walk = Walk::new(b, &topo, sites, rows);
     let mut flow = Flow::default();
     flow.arena.words = walk.bits.div_ceil(64).max(1);
-    backward(b, &topo, &mut flow, &mut walk);
+    backward(b, &mut flow, &mut walk);
     // Nothing is live after a sub-body's end: the loans its root's tail
     // holds end there.
     for &r in &b.sub_root {
@@ -563,24 +564,6 @@ fn insert(block: u32, pos: u32, tag: Tag, data: [u32; 2], syn: NodeIdx) -> Batch
 
 fn bit(row: &[u64], b: u32) -> bool {
     row[(b / 64) as usize] & (1 << (b % 64)) != 0
-}
-
-/// A compressed row table of `n` rows from (row, value) pairs.
-fn csr(n: usize, pairs: impl Iterator<Item = (u32, u32)> + Clone) -> (Vec<u32>, Vec<u32>) {
-    let mut at = vec![0u32; n + 1];
-    for (r, _) in pairs.clone() {
-        at[r as usize + 1] += 1;
-    }
-    for k in 0..n {
-        at[k + 1] += at[k];
-    }
-    let mut fill = at.clone();
-    let mut out = vec![0u32; at[n] as usize];
-    for (r, v) in pairs {
-        out[fill[r as usize] as usize] = v;
-        fill[r as usize] += 1;
-    }
-    (at, out)
 }
 
 impl super::flow::Backward for Walk<'_> {

@@ -1117,6 +1117,11 @@ impl Func {
         }
     }
 
+    /// Pushes the zero of `v`.
+    pub fn push_zero(&mut self, v: Val) {
+        self.op(crate::op::Op::zero(v));
+    }
+
     /// Sets local `l`, a parameter or a local, to its type's zero.
     pub fn zero(&mut self, l: u32) {
         let at = l as usize;
@@ -1198,6 +1203,12 @@ impl Func {
         }
         self.origin_at = outer;
         self.rebuild_callees();
+    }
+
+    /// Declares one local per `vals`, in order: the same locals as that many
+    /// [`Self::local`] calls.
+    pub fn locals<const N: usize>(&mut self, vals: [Val; N]) -> [u32; N] {
+        vals.map(|v| self.local(v))
     }
 
     /// A fresh local of type `v`: its index.

@@ -292,9 +292,6 @@ fn body_func<'i>(
         .extend(em.boundary.subs[usize::from(sub)].promoted.iter().copied());
     em.plan_slots(&slots, framed_slots)?;
     em.origin_root = b.anchor(b.sub_root[sub as usize]);
-    if sub == 0 {
-        em.lends = own.lends;
-    }
     if own.cold.is_none() {
         em.find_borrows();
     }
@@ -335,7 +332,7 @@ fn body_func<'i>(
     // suspending entries use the selected cold argument convention.
     for (k, &l) in plocals.iter().enumerate() {
         if let Some(Some(mem)) = own.indirect.as_ref().map(|abi| abi.params[k].clone()) {
-            let at = shape::u32_of(params.len());
+            let at = hd_tir::ir::u32_of(params.len());
             em.mem_locals.insert(l, (at, 0, std::rc::Rc::new(mem)));
             params.push(Val::I32);
             continue;
@@ -378,7 +375,7 @@ fn body_func<'i>(
     // A worker that writes its result takes the block's address last and
     // returns nothing (`indirect.rs`).
     if let Some(mem) = own.indirect.as_ref().and_then(|abi| abi.ret.clone()) {
-        em.sret = Some((shape::u32_of(params.len()), mem));
+        em.sret = Some((hd_tir::ir::u32_of(params.len()), mem));
         params.push(Val::I32);
     }
     let results = if em.sret.is_some() {
@@ -462,9 +459,7 @@ fn body_func<'i>(
     }
     em.bangs = plan.2;
     if suspending {
-        let pc = em.f.local(Val::I32);
-        let cancelled = em.f.local(Val::I32);
-        let spill_base = em.f.local(Val::I32);
+        let [pc, cancelled, spill_base] = em.f.locals([Val::I32, Val::I32, Val::I32]);
         // A frame holds a count of each provider's data, and of the
         // context, which holds the closure's own.
         let provs = em.providers.iter().map(|p| p.1[0]).chain(ctx).collect();
@@ -854,9 +849,7 @@ impl OnceCell<'_> {
             em.f.helper(Helper::ToBuf);
             em.f.call(Self::fact_import());
             em.f.global_get(flag);
-            em.f.op(I::If(BlockType::Empty));
-            em.panic("reentrant-evaluation: the fact reads itself");
-            em.f.op(I::End);
+            em.trap_if("reentrant-evaluation: the fact reads itself");
             em.f.i32(2);
             em.f.global_set(flag);
             em.forbid_by(1);
@@ -1385,9 +1378,6 @@ struct Em<'i, 'a, 'm> {
     /// The parameters borrowed from the caller, which the body never
     /// counts ([`crate::layout::Pass::Borrowed`]).
     borrowed: hd_base::HashSet<usize>,
-    /// The parameters of the body's own function that its item's release
-    /// summary lends (`ProgramEnv::lends`).
-    lends: u64,
     /// The instructions being emitted, innermost last.
     emitting: Vec<u32>,
     /// The operands whose counts moved into an instruction being emitted,
@@ -1608,7 +1598,6 @@ impl<'i, 'a, 'm> Em<'i, 'a, 'm> {
             frame_refs: Vec::new(),
             key: Hash128::default(),
             borrowed: hd_base::HashSet::default(),
-            lends: 0,
             emitting: Vec::new(),
             moving: Vec::new(),
             cell_layouts: std::cell::RefCell::default(),
@@ -1707,7 +1696,7 @@ impl Em<'_, '_, '_> {
         }
         match Ref(r).as_inst() {
             Some(i) => self.ty(i.0),
-            None => self.b.consts[(r & !Ref::CONST_BIT) as usize].0,
+            None => self.b.value_ty(r).unwrap_or(Ty::POISON),
         }
     }
 
@@ -2098,6 +2087,38 @@ impl Em<'_, '_, '_> {
     fn open(&mut self, c: Ctl) {
         self.f.op(Instruction::Block(BlockType::Empty));
         self.ctl.push(c);
+    }
+
+    /// Widens the `i32` on the stack to `i64`, as its signedness says.
+    fn extend(&mut self, signed: bool) {
+        self.f.op(if signed {
+            Instruction::I64ExtendI32S
+        } else {
+            Instruction::I64ExtendI32U
+        });
+    }
+
+    /// Traps when the divisor on the stack is zero, as an `i64` when `wide`.
+    fn zero_check(&mut self, wide: bool) {
+        self.f.op(if wide {
+            Instruction::I64Eqz
+        } else {
+            Instruction::I32Eqz
+        });
+        self.trap_if("integer-division-by-zero: division by zero");
+    }
+
+    /// Opens an `if` over the condition on the stack.
+    fn open_if(&mut self) {
+        self.f.op(Instruction::If(BlockType::Empty));
+        self.ctl.push(Ctl::Plain);
+    }
+
+    /// Panics with `msg` when the condition on the stack holds.
+    fn trap_if(&mut self, msg: &str) {
+        self.f.op(Instruction::If(BlockType::Empty));
+        self.panic(msg);
+        self.f.op(Instruction::End);
     }
 
     fn close(&mut self) {
@@ -2616,8 +2637,7 @@ impl Em<'_, '_, '_> {
                         self.f.op(Instruction::I32Eqz);
                     }
                     self.resume_branch(i, bw);
-                    self.f.op(Instruction::If(BlockType::Empty));
-                    self.ctl.push(Ctl::Plain);
+                    self.open_if();
                     if self.guard_value(a) != Some(or) {
                         self.block_into(bw, Some(i))?;
                     }
@@ -2803,8 +2823,7 @@ impl Em<'_, '_, '_> {
                         self.f.op(Instruction::I32Eq);
                     }
                     self.resume_branch(i, then);
-                    self.f.op(Instruction::If(BlockType::Empty));
-                    self.ctl.push(Ctl::Plain);
+                    self.open_if();
                     self.block_into(then, Some(i))?;
                     self.f.op(Instruction::Else);
                 }
@@ -2877,7 +2896,6 @@ impl Em<'_, '_, '_> {
                     }
                 }
             }
-            Tag::Hook => {}
             Tag::NewStruct if self.placed.contains_key(&i) => {
                 let fields = self.rec(bw);
                 self.write_in_place(i, &fields)?;
@@ -2915,7 +2933,7 @@ impl Em<'_, '_, '_> {
                 let args = self.b.call_args(i as usize).to_vec();
                 self.call_value(i, a, &args)?;
             }
-            Tag::Await | Tag::AwaitValue | Tag::AwaitAll | Tag::AwaitRace => {
+            Tag::Await | Tag::AwaitValue | Tag::AwaitAll => {
                 match susp::ready_callee(self.input, self.calls, self.b, i) {
                     Some(t) => self.await_ready(i, t.key, t.item, t.args)?,
                     None if susp::ready_slot(self.input, self.calls, self.b, i) => {
@@ -2940,8 +2958,7 @@ impl Em<'_, '_, '_> {
                 })?;
                 self.f.get(c);
                 self.resume_branch(i, r[0]);
-                self.f.op(Instruction::If(BlockType::Empty));
-                self.ctl.push(Ctl::Plain);
+                self.open_if();
                 self.block_into(r[0], None)?;
                 self.f.op(Instruction::Else);
                 self.block_into(r[1], None)?;
@@ -3865,11 +3882,7 @@ impl Em<'_, '_, '_> {
                 let (bits, signed, _) = self.num(t);
                 self.push(args[0])?;
                 if bits < 64 {
-                    self.f.op(if signed {
-                        Instruction::I64ExtendI32S
-                    } else {
-                        Instruction::I64ExtendI32U
-                    });
+                    self.extend(signed);
                 }
                 self.push(args[1])?;
                 self.f.helper(Helper::FmtInt { signed });
@@ -3987,7 +4000,7 @@ impl Em<'_, '_, '_> {
             // wait on with no wake: the driver polls again.
             "task_abandon" => {
                 self.f.helper(Helper::CancellationRoot);
-                let (s, before) = (self.f.local(Val::I32), self.f.local(Val::I32));
+                let [s, before] = self.f.locals([Val::I32, Val::I32]);
                 self.comp(args[0], 0)?;
                 self.f.set(s);
                 self.f.get(s);
@@ -4388,12 +4401,7 @@ impl Em<'_, '_, '_> {
         if fused.is_none() {
             self.f.helper(Helper::ForbidCheck);
         }
-        let (frame, ready, flags, seen) = (
-            self.f.local(Val::I32),
-            self.f.local(Val::I32),
-            self.f.local(Val::I32),
-            self.f.local(Val::I32),
-        );
+        let [frame, ready, flags, seen] = self.f.locals([Val::I32, Val::I32, Val::I32, Val::I32]);
         let tmp: Vec<u32> = match &fused {
             Some(driven) => driven.values.clone(),
             None => result.iter().map(|v| self.f.local(*v)).collect(),
@@ -4481,18 +4489,15 @@ impl Em<'_, '_, '_> {
         // carries `ABANDONED`, else `.Cancelled`.
         self.slot(i)?;
         self.f.helper(Helper::CanCancel);
-        self.f.op(Instruction::If(BlockType::Empty));
-        self.ctl.push(Ctl::Plain);
+        self.open_if();
         self.f.get(ready);
-        self.f.op(Instruction::If(BlockType::Empty));
-        self.ctl.push(Ctl::Plain);
+        self.open_if();
         self.variant(i, 0, &[value::Src::Locals(tmp.clone())], true)?;
         self.f.op(Instruction::Else);
         self.f.get(flags);
         self.f.i32(crate::task::ABANDONED);
         self.f.op(Instruction::I32And);
-        self.f.op(Instruction::If(BlockType::Empty));
-        self.ctl.push(Ctl::Plain);
+        self.open_if();
         self.new_variant(i, 2, &[])?;
         self.f.op(Instruction::Else);
         self.new_variant(i, 1, &[])?;
@@ -4853,9 +4858,7 @@ impl Em<'_, '_, '_> {
                 self.f.i32(i32::from(bits));
                 self.f.op(Instruction::I32GeU);
             }
-            self.f.op(Instruction::If(BlockType::Empty));
-            self.panic("invalid-shift: shift count out of range");
-            self.f.op(Instruction::End);
+            self.trap_if("invalid-shift: shift count out of range");
             self.f.get(n);
         }
         match (c64, wide) {
@@ -4880,11 +4883,7 @@ impl Em<'_, '_, '_> {
         let (tbits, tsigned, tfloat) = self.num(ty);
         self.comp(op, 0)?;
         match (from, to) {
-            (Val::I32, Val::I64) => self.f.op(if signed {
-                I::I64ExtendI32S
-            } else {
-                I::I64ExtendI32U
-            }),
+            (Val::I32, Val::I64) => self.extend(signed),
             (Val::I64, Val::I32) => self.f.op(I::I32WrapI64),
             (Val::I32, Val::F32) => self.f.op(if signed {
                 I::F32ConvertI32S
@@ -5133,10 +5132,7 @@ impl Em<'_, '_, '_> {
             self.comp(ops[1], 0)?;
             self.f.set(y);
             self.f.get(y);
-            self.f.op(Instruction::I32Eqz);
-            self.f.op(Instruction::If(BlockType::Empty));
-            self.panic("integer-division-by-zero: division by zero");
-            self.f.op(Instruction::End);
+            self.zero_check(false);
             self.f.get(y);
             self.f.op(if op == PrimOp::Div {
                 I::I32DivU
@@ -5164,14 +5160,7 @@ impl Em<'_, '_, '_> {
                 self.comp(ops[1], 0)?;
                 self.f.set(y);
                 self.f.get(y);
-                self.f.op(if wide {
-                    Instruction::I64Eqz
-                } else {
-                    Instruction::I32Eqz
-                });
-                self.f.op(Instruction::If(BlockType::Empty));
-                self.panic("integer-division-by-zero: division by zero");
-                self.f.op(Instruction::End);
+                self.zero_check(wide);
                 self.f.get(y);
             }
             self.f.op(match (wide, signed) {
@@ -5205,11 +5194,7 @@ impl Em<'_, '_, '_> {
                 Some(v) => {
                     self.comp(v, 0)?;
                     if bits == 32 {
-                        self.f.op(if signed {
-                            Instruction::I64ExtendI32S
-                        } else {
-                            Instruction::I64ExtendI32U
-                        });
+                        self.extend(signed);
                     }
                 }
                 None => self.f.op(if in64 {
@@ -5222,14 +5207,7 @@ impl Em<'_, '_, '_> {
         }
         if matches!(op, PrimOp::Div | PrimOp::Rem) {
             self.f.get(y);
-            self.f.op(if in64 {
-                Instruction::I64Eqz
-            } else {
-                Instruction::I32Eqz
-            });
-            self.f.op(Instruction::If(BlockType::Empty));
-            self.panic("integer-division-by-zero: division by zero");
-            self.f.op(Instruction::End);
+            self.zero_check(in64);
         }
         // `MIN / -1` overflows in every build (`types.arith.min-division`);
         // at 64 bits it is tested before `i64.div_s`, which would trap.
@@ -5241,9 +5219,7 @@ impl Em<'_, '_, '_> {
             self.f.op(Instruction::I64Const(-1));
             self.f.op(Instruction::I64Eq);
             self.f.op(Instruction::I32And);
-            self.f.op(Instruction::If(BlockType::Empty));
-            self.panic("integer-overflow: integer overflow");
-            self.f.op(Instruction::End);
+            self.trap_if("integer-overflow: integer overflow");
         }
         self.f.get(x);
         self.f.get(y);
@@ -5265,9 +5241,7 @@ impl Em<'_, '_, '_> {
         });
         self.f.set(r);
         self.int_overflow(op, bits, signed, (x, y, r));
-        self.f.op(I::If(BlockType::Empty));
-        self.panic("integer-overflow: integer overflow");
-        self.f.op(I::End);
+        self.trap_if("integer-overflow: integer overflow");
         self.f.get(r);
         if bits == 32 {
             self.f.op(I::I32WrapI64);
@@ -5339,9 +5313,7 @@ impl Em<'_, '_, '_> {
                 konst(self, hi - lo);
                 self.f.op(if wide { I::I64GtU } else { I::I32GtU });
             }
-            self.f.op(I::If(BlockType::Empty));
-            self.panic("integer-overflow: integer overflow");
-            self.f.op(I::End);
+            self.trap_if("integer-overflow: integer overflow");
         }
         if c_left {
             konst(self, c);
@@ -5427,11 +5399,7 @@ impl Em<'_, '_, '_> {
         let exponent = self.f.local(Val::I64);
         self.comp(ops[0], 0)?;
         if bits == 32 {
-            self.f.op(if signed {
-                I::I64ExtendI32S
-            } else {
-                I::I64ExtendI32U
-            });
+            self.extend(signed);
         }
         self.f.set(base);
         self.comp(ops[1], 0)?;
@@ -5487,9 +5455,7 @@ impl Em<'_, '_, '_> {
         self.f.set(r);
         if !self.wraps() {
             self.int_overflow(PrimOp::Mul, bits, signed, (x, y, r));
-            self.f.op(I::If(BlockType::Empty));
-            self.panic("integer-overflow: integer overflow");
-            self.f.op(I::End);
+            self.trap_if("integer-overflow: integer overflow");
         }
     }
 

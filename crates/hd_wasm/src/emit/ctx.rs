@@ -77,7 +77,7 @@ fn with_self(pool: &hd_types::InternPool, args: hd_types::TyList) -> hd_types::T
 /// two fresh locals of `f`, its data and its vtable. The provider is
 /// borrowed from the context.
 pub(crate) fn ctx_lookup(f: &mut Func, c: u32, id: i64) -> [u32; 2] {
-    let (at, d, v) = (f.local(Val::I32), f.local(Val::I32), f.local(Val::I32));
+    let [at, d, v] = f.locals([Val::I32, Val::I32, Val::I32]);
     f.get(c);
     f.op(I::I64Const(id));
     f.helper(Helper::CtxFind);

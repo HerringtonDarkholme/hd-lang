@@ -46,7 +46,6 @@ mod tests {
         let list = b.push_record(&list);
         let root = inst(&mut b, Tag::Block, list, hd_tir::ir::NONE);
         b.sub_root.push(root);
-        b.sub_parent.push(hd_base::SubId::NONE);
         b.sub_flags.push(0);
         b.sub_params.push(hd_base::Range32::default());
         b

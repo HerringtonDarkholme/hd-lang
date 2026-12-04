@@ -149,7 +149,7 @@ fn changed_local(body: &Body, value: u32, depth: u8) -> Option<LocalId> {
         Tag::Read => match body.decode_place(body.data[instruction][0])?.root {
             PlaceRoot::Local(local) => Some(local),
             PlaceRoot::Value(value) => changed_local(body, value.0, depth + 1),
-            PlaceRoot::Global(..) | PlaceRoot::Frame(_) | PlaceRoot::Ptr(_) => None,
+            PlaceRoot::Global(..) | PlaceRoot::Ptr(_) => None,
         },
         Tag::Block => changed_local(body, body.data[instruction][1], depth + 1),
         Tag::Coerce if body.same_value_coercion(instruction) => {

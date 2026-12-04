@@ -400,7 +400,7 @@ impl Em<'_, '_, '_> {
         let coded: Vec<usize> = (0..g.targets.len())
             .filter(|&j| direct[j].is_none())
             .collect();
-        let n = coded.iter().fold(0u32, |n, _| n + 1);
+        let n = hd_tir::ir::u32_of(coded.len());
         for _ in 0..n + u32::from(n > 0) {
             self.open(Ctl::Plain);
         }

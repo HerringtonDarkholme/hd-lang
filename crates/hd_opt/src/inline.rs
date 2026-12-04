@@ -1730,15 +1730,7 @@ impl dyn InlineEnv + '_ {
             if a == hd_tir::ir::NONE {
                 continue;
             }
-            let arg = if a & hd_tir::ir::Ref::CONST_BIT != 0 {
-                caller
-                    .consts
-                    .get((a & !hd_tir::ir::Ref::CONST_BIT) as usize)
-                    .map(|k| k.0)
-            } else {
-                caller.ty.get(a as usize).copied()
-            };
-            let Some(arg) = arg.and_then(open) else {
+            let Some(arg) = caller.value_ty(a).and_then(open) else {
                 return false;
             };
             let want = copy.local_ty[l];
@@ -1993,17 +1985,13 @@ fn independent_writer_values(
             None => return 0,
         }
     }
-    args.iter()
-        .enumerate()
-        .take(64)
-        .filter(|&(k, &arg)| {
-            candidates & (1 << k) != 0
-                && origin(arg).is_some_and(|source| match source {
-                    WriterOrigin::Local(local) => !locals.contains(&local),
-                    WriterOrigin::Parameter(_) => !external,
-                })
-        })
-        .fold(0, |mask, (k, _)| mask | 1 << k)
+    hd_tir::own::promote::arg_mask(args, |k, arg| {
+        candidates & (1 << k) != 0
+            && origin(arg).is_some_and(|source| match source {
+                WriterOrigin::Local(local) => !locals.contains(&local),
+                WriterOrigin::Parameter(_) => !external,
+            })
+    })
 }
 
 /// Count uses once for the caller, rather than walking it separately for
@@ -2039,17 +2027,12 @@ fn writer_uses_counted(body: &Body, mut visit: impl FnMut()) -> Vec<u32> {
 /// Only the call reads this evaluated shared address. Replacing it by a
 /// scalar read cannot change another use of the same reference value.
 fn fresh_writer_args(body: &Body, call: usize, uses: &[u32]) -> u64 {
-    hd_tir::inline::arguments(body, call)
-        .iter()
-        .enumerate()
-        .take(64)
-        .filter(|&(_, &arg)| {
-            Ref(arg).as_inst().is_some_and(|inst| {
-                let i = inst.0 as usize;
-                body.tags[i] == Tag::Ref && body.data[i][1] & ref_word::MUT == 0 && uses[i] == 1
-            })
+    hd_tir::own::promote::arg_mask(hd_tir::inline::arguments(body, call), |_, arg| {
+        Ref(arg).as_inst().is_some_and(|inst| {
+            let i = inst.0 as usize;
+            body.tags[i] == Tag::Ref && body.data[i][1] & ref_word::MUT == 0 && uses[i] == 1
         })
-        .fold(0, |mask, (k, _)| mask | 1 << k)
+    })
 }
 
 fn writer_arguments(body: &Body, call: usize, mask: u64, origins: &[Option<WriterOrigin>]) -> bool {
@@ -2070,110 +2053,84 @@ fn writer_arguments(body: &Body, call: usize, mask: u64, origins: &[Option<Write
 /// after substitution: the ownership walk follows the read back to that
 /// parameter. References held in fields or call results lack this proof.
 fn reference_read_args(body: &Body, call: usize) -> u64 {
-    hd_tir::inline::arguments(body, call)
-        .iter()
-        .enumerate()
-        .take(64)
-        .filter(|&(_, &arg)| {
-            let Some(i) = Ref(arg).as_inst().map(|v| v.0 as usize) else {
-                return false;
-            };
-            if body.tags[i] != Tag::Read {
-                return false;
-            }
-            let Some(local) = body.local_read(i) else {
-                return false;
-            };
-            let flags = body.local_flags[local.idx()];
-            flags & local_flags::PARAM != 0
-                && flags & (local_flags::ASSIGNED | local_flags::CAPTURED) == 0
-        })
-        .fold(0, |mask, (k, _)| mask | 1 << k)
+    hd_tir::own::promote::arg_mask(hd_tir::inline::arguments(body, call), |_, arg| {
+        let Some(i) = Ref(arg).as_inst().map(|v| v.0 as usize) else {
+            return false;
+        };
+        if body.tags[i] != Tag::Read {
+            return false;
+        }
+        let Some(local) = body.local_read(i) else {
+            return false;
+        };
+        let flags = body.local_flags[local.idx()];
+        flags & local_flags::PARAM != 0
+            && flags & (local_flags::ASSIGNED | local_flags::CAPTURED) == 0
+    })
 }
 
 /// Weakening an address of an uncaptured local keeps its evaluated
 /// reference. An ordinary inline binding retains that origin; directly
 /// substituting the coercion would hide it behind a value-rooted place.
 fn weakened_read_args(body: &Body, call: usize) -> u64 {
-    if body.tags.iter().any(|t| {
-        matches!(
-            t,
-            Tag::Await | Tag::AwaitValue | Tag::AwaitAll | Tag::AwaitRace | Tag::Hook
-        )
-    }) {
+    if body.tags.iter().copied().any(crate::whole::is_point) {
         return 0;
     }
-    hd_tir::inline::arguments(body, call)
-        .iter()
-        .enumerate()
-        .take(64)
-        .filter(|&(_, &arg)| {
-            let Some(i) = Ref(arg).as_inst().map(|v| v.0 as usize) else {
-                return false;
-            };
-            body.tags[i] == Tag::Coerce
-                && body.record(body.data[i][1]).first()
-                    == Some(&(hd_tir::ir::Coercion::Weaken as u32))
-                && Ref(body.data[i][0]).as_inst().is_some_and(|source| {
-                    hd_tir::own::promote::promotable_ref(body, source.0 as usize, i)
-                })
-        })
-        .fold(0, |mask, (k, _)| mask | 1 << k)
+    hd_tir::own::promote::arg_mask(hd_tir::inline::arguments(body, call), |_, arg| {
+        let Some(i) = Ref(arg).as_inst().map(|v| v.0 as usize) else {
+            return false;
+        };
+        body.tags[i] == Tag::Coerce
+            && body.record(body.data[i][1]).first() == Some(&(hd_tir::ir::Coercion::Weaken as u32))
+            && Ref(body.data[i][0]).as_inst().is_some_and(|source| {
+                hd_tir::own::promote::promotable_ref(body, source.0 as usize, i)
+            })
+    })
 }
 
 /// A single-use shared reference into an immutable value capture may
 /// read that capture once instead. It is the closure's own snapshot,
 /// rather than a cell another invocation can change.
 fn captured_read_args(body: &Body, call: usize) -> u64 {
-    if body.tags.iter().any(|&t| {
-        matches!(
-            t,
-            Tag::Await | Tag::AwaitValue | Tag::AwaitAll | Tag::AwaitRace | Tag::Hook
-        )
-    }) {
+    if body.tags.iter().copied().any(crate::whole::is_point) {
         return 0;
     }
-    hd_tir::inline::arguments(body, call)
-        .iter()
-        .enumerate()
-        .take(64)
-        .filter(|&(_, &arg)| {
-            let Some(i) = Ref(arg).as_inst().map(|v| v.0 as usize) else {
-                return false;
-            };
-            if body.tags[i] != Tag::Ref || body.data[i][1] & ref_word::MUT != 0 {
-                return false;
-            }
-            let p = body.view(body.data[i][0]);
-            let Some(local) = p.local().filter(|_| p.steps(body).next().is_none()) else {
-                return false;
-            };
-            let mut captured = false;
-            for (&l, &mode) in body.cap_local.iter().zip(&body.cap_mode) {
-                if l.raw() == local {
-                    if mode.shares() {
-                        return false;
-                    }
-                    captured = true;
-                }
-            }
-            if !captured {
-                return false;
-            }
-            let mut ops = Vec::new();
-            let mut seen = 0;
-            for j in 0..body.len() {
-                hd_tir::own::operands(body, j, &mut ops);
-                let n = ops.iter().filter(|o| o.value == arg).count();
-                if j == call {
-                    seen += n;
-                } else if n != 0 && !matches!(body.tags[j], Tag::Drop | Tag::LoanEnd) {
+    hd_tir::own::promote::arg_mask(hd_tir::inline::arguments(body, call), |_, arg| {
+        let Some(i) = Ref(arg).as_inst().map(|v| v.0 as usize) else {
+            return false;
+        };
+        if body.tags[i] != Tag::Ref || body.data[i][1] & ref_word::MUT != 0 {
+            return false;
+        }
+        let p = body.view(body.data[i][0]);
+        let Some(local) = p.local().filter(|_| p.steps(body).next().is_none()) else {
+            return false;
+        };
+        let mut captured = false;
+        for (&l, &mode) in body.cap_local.iter().zip(&body.cap_mode) {
+            if l.raw() == local {
+                if mode.shares() {
                     return false;
                 }
+                captured = true;
             }
-            seen == 1
-        })
-        .fold(0, |mask, (k, _)| mask | 1 << k)
+        }
+        if !captured {
+            return false;
+        }
+        let mut ops = Vec::new();
+        let mut seen = 0;
+        for j in 0..body.len() {
+            hd_tir::own::operands(body, j, &mut ops);
+            let n = ops.iter().filter(|o| o.value == arg).count();
+            if j == call {
+                seen += n;
+            } else if n != 0 && !matches!(body.tags[j], Tag::Drop | Tag::LoanEnd) {
+                return false;
+            }
+        }
+        seen == 1
+    })
 }
 
 /// Carries a rebound parameter's reference kind through copies already
@@ -2262,10 +2219,7 @@ fn result_holds_local(pool: &InternPool, copy: &Body) -> bool {
             return None;
         }
         let r = copy.data[i][0];
-        copy.ty
-            .get(r as usize)
-            .copied()
-            .or_else(|| copy.consts.get((r & !Ref::CONST_BIT) as usize).map(|c| c.0))
+        copy.value_ty(r)
     });
     holds_local_with(pool, results, || {})
 }

@@ -81,22 +81,30 @@ pub fn edit_batch(
     Ok(tables.new_of)
 }
 
-/// One new instruction: it stands in block `blk` before position `pos`
-/// (`pos` = the block's length: at its end).
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Edit {
-    blk: u32,
-    pos: u32,
-    tag: Tag,
-    data: [u32; 2],
-    ty: Ty,
-    syn: NodeIdx,
+/// The first position at or after `pos` of `members` that is no
+/// `LoanClose` or `OwnLoans`, memoized per `(block, pos)`.
+fn past_closes(
+    b: &Body,
+    members: &[u32],
+    key: (u32, u32),
+    cache: &mut hd_base::HashMap<(u32, u32), u32>,
+) -> u32 {
+    *cache.entry(key).or_insert_with(|| {
+        let mut p = key.1 as usize;
+        while members
+            .get(p)
+            .is_some_and(|&m| matches!(b.tags[m as usize], Tag::LoanClose | Tag::OwnLoans))
+        {
+            p += 1;
+        }
+        u32_of(p)
+    })
 }
 
 /// The edits of one body, and the scratch of their splicing, reused.
 #[derive(Default)]
 pub(crate) struct Tables {
-    edits: Vec<Edit>,
+    edits: Vec<BatchInsert>,
     /// (instruction, operand position, edit): the operand names the edit.
     rewrites: Vec<(u32, Loc, u32)>,
     /// Statements to delete, which nothing uses (a `Drop` the move pass
@@ -145,8 +153,8 @@ impl Tables {
         ty: Ty,
         syn: NodeIdx,
     ) -> u32 {
-        self.edits.push(Edit {
-            blk,
+        self.edits.push(BatchInsert {
+            block: blk,
             pos,
             tag,
             data,
@@ -230,29 +238,20 @@ pub(crate) fn apply(b: &mut Body, topo: &Topology, t: &mut Tables) -> Result<(),
     let mut closes: hd_base::HashMap<(u32, u32), u32> = hd_base::HashMap::default();
     for ed in &mut t.edits {
         if ed.tag == Tag::Drop {
-            let members = b.record(b.data[ed.blk as usize][0]);
-            ed.pos = *closes.entry((ed.blk, ed.pos)).or_insert_with(|| {
-                let mut p = ed.pos as usize;
-                while members
-                    .get(p)
-                    .is_some_and(|&m| matches!(b.tags[m as usize], Tag::LoanClose | Tag::OwnLoans))
-                {
-                    p += 1;
-                }
-                u32_of(p)
-            });
+            let members = b.record(b.data[ed.block as usize][0]);
+            ed.pos = past_closes(b, members, (ed.block, ed.pos), &mut closes);
         }
     }
     // Each edit's column position: before the first instruction of the
     // statement it precedes, or after a block's last statement.
     t.anchor.clear();
     for (e, ed) in t.edits.iter().enumerate() {
-        let members = b.record(b.data[ed.blk as usize][0]);
+        let members = b.record(b.data[ed.block as usize][0]);
         let at = match members.get(ed.pos as usize) {
             Some(&m) => topo.first[m as usize],
             None => match members.last() {
                 Some(&m) => m + 1,
-                None => topo.first[ed.blk as usize],
+                None => topo.first[ed.block as usize],
             },
         };
         t.anchor.push((at, u32_of(e)));
@@ -286,17 +285,8 @@ pub(crate) fn apply(b: &mut Body, topo: &Topology, t: &mut Tables) -> Result<(),
     let mut past: hd_base::HashMap<(u32, u32), u32> = hd_base::HashMap::default();
     // Append the new instructions, numbered n.. in the old numbering.
     for ed in &t.edits {
-        let members = b.record(b.data[ed.blk as usize][0]);
-        let at = *past.entry((ed.blk, ed.pos)).or_insert_with(|| {
-            let mut p = ed.pos as usize;
-            while members
-                .get(p)
-                .is_some_and(|&m| matches!(b.tags[m as usize], Tag::LoanClose | Tag::OwnLoans))
-            {
-                p += 1;
-            }
-            u32_of(p)
-        });
+        let members = b.record(b.data[ed.block as usize][0]);
+        let at = past_closes(b, members, (ed.block, ed.pos), &mut past);
         let anchor = match members.get(at as usize) {
             Some(&m) if anchored && ed.syn != NodeIdx::NONE => {
                 let next = b.anchors[m as usize];
@@ -315,11 +305,11 @@ pub(crate) fn apply(b: &mut Body, topo: &Topology, t: &mut Tables) -> Result<(),
     // The blocks that gain or lose members get new records.
     t.per_block.clear();
     for (e, ed) in t.edits.iter().enumerate() {
-        t.per_block.push((ed.blk, ed.pos, u32_of(e)));
+        t.per_block.push((ed.block, ed.pos, u32_of(e)));
     }
     t.per_block.sort_stable();
     t.blocks.clear();
-    t.blocks.extend(t.edits.iter().map(|ed| ed.blk));
+    t.blocks.extend(t.edits.iter().map(|ed| ed.block));
     t.blocks
         .extend(t.removed.iter().map(|&x| topo.blk[x as usize]));
     t.blocks.sort_stable();

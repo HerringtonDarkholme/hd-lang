@@ -13,7 +13,7 @@ use crate::ir::{
     u32_of,
 };
 use hd_base::DefId;
-use hd_types::TyList;
+use hd_types::{Ty, TyList};
 
 pub(super) fn counts(b: &Body, cx: &dyn OwnCx, topo: &Topology) -> Vec<(Tag, u32, Info)> {
     let mut out = Vec::new();
@@ -22,10 +22,7 @@ pub(super) fn counts(b: &Body, cx: &dyn OwnCx, topo: &Topology) -> Vec<(Tag, u32
         let needed = match tag {
             Tag::CallValue => {
                 let callee = Ref(b.data[i][0]);
-                let ty = match callee.as_inst() {
-                    Some(v) => b.ty[v.0 as usize],
-                    None => b.consts[(callee.0 & !Ref::CONST_BIT) as usize].0,
-                };
+                let ty = b.value_ty(callee.0).unwrap_or(Ty::POISON);
                 cx.function_has_requirement_row(ty)
             }
             Tag::Call | Tag::Await => b
