@@ -6595,3 +6595,34 @@ fn loan_conflict_check_visits_pairs_linear_in_sites() {
         "(access, site) pairs at 500 and 2000 bindings: {small} and {large}"
     );
 }
+
+/// #2684: emitting a whole-value `Drop` after a partial move reads the
+/// moved parts of its value from a per-block index, not by copying and
+/// scanning the block: `n` temporaries each moved from and dropped in one
+/// body cost work linear in `n`.
+#[test]
+fn drop_after_partial_move_emission_is_linear_in_drops() {
+    on_test_stack(|| {
+        let goal = Goal::Program {
+            entry: "main".into(),
+        };
+        let work = |n: usize| {
+            let mut s = String::from(
+                "struct P:\n  a: string\n  b: string\n\nfn mk(s: string) -> P:\n  P { a: s, b: s }\n\n\
+                 fn take(s: string) -> usize:\n  s.len()\n\nfn f(s: string) -> usize:\n  let mut t = 0\n",
+            );
+            for _ in 0..n {
+                s.push_str("  t += take(mk(s).a)\n");
+            }
+            s.push_str("  t\npub fn main() -> void $ Console:\n  println(f(\"x\"))\n");
+            let (out, work) = hd_wasm::work::count_drop_parts(|| compile(&s, &goal));
+            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            work
+        };
+        let (small, large) = (work(400), work(1600));
+        assert!(
+            small > 0 && large <= 5 * small,
+            "drop part reads at 400 and 1600 drops: {small} and {large}"
+        );
+    });
+}
