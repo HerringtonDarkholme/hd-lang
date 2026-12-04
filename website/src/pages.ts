@@ -1,6 +1,9 @@
 /** The GitHub repository the site is built from. */
 export const REPOSITORY_URL = "https://github.com/HerringtonDarkholme/hd-lang";
 
+/** The project's Discord server invite. */
+export const DISCORD_URL = "https://discord.gg/WEY7JdtAf";
+
 /** One Markdown source rendered as one site page. */
 export interface PageSource {
   /** Repository-relative Markdown path. */

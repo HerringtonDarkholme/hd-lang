@@ -263,7 +263,7 @@ pre {
 }
 
 .theme-toggle,
-.github-link {
+.icon-link {
   display: inline-grid;
   place-items: center;
   flex: none;
@@ -278,7 +278,7 @@ pre {
 }
 
 .theme-toggle:hover,
-.github-link:hover {
+.icon-link:hover {
   color: var(--text);
   background: var(--bg-soft);
 }
@@ -3025,7 +3025,7 @@ body.repl-open .repl-toggle {
   }
 
   .topnav,
-  .github-link,
+  .icon-link,
   .search-key {
     display: none;
   }

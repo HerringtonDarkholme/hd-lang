@@ -13,7 +13,7 @@ import { DERIVATION, EFFECT_STEPS, featureClaims, STD_FEATURES } from "./feature
 import { logoSvg } from "./logo.ts";
 import { escapeHtml, highlightHd, type RenderEnv } from "./markdown.ts";
 import { PILLARS } from "./metrics.ts";
-import { REPOSITORY_URL } from "./pages.ts";
+import { DISCORD_URL, REPOSITORY_URL } from "./pages.ts";
 
 interface HomeInput {
   readonly md: MarkdownIt;
@@ -293,6 +293,7 @@ ${uses
 <div class="install-actions">
 <a class="button button-primary" href="${pageUrl("guide/learn-in-10-minutes.html")}">Learn hd in 10 minutes ${ARROW_ICON}</a>
 <a class="button" href="${REPOSITORY_URL}">View on GitHub</a>
+<a class="button" href="${DISCORD_URL}">Join the Discord</a>
 </div>
 </div>
 <div class="install-code">
@@ -304,7 +305,7 @@ ${md.render(installBlock, env)}
   const footer = `<footer class="home-footer">
 <a class="home-footer-brand" href="${pageUrl("index.html")}">${logoSvg({ id: "footer-logo", variant: "mark", className: "home-footer-mark" })}hd-lang</a>
 <p>${inline(slogan)}</p>
-<nav aria-label="Footer"><a href="${pageUrl("guide/learn-in-10-minutes.html")}">Learn</a><a href="${pageUrl("tour/index.html")}">Tour</a><a href="${pageUrl("playground.html")}">Playground</a><a href="${pageUrl("spec/index.html")}">Spec</a><a href="${REPOSITORY_URL}">GitHub</a></nav>
+<nav aria-label="Footer"><a href="${pageUrl("guide/learn-in-10-minutes.html")}">Learn</a><a href="${pageUrl("tour/index.html")}">Tour</a><a href="${pageUrl("playground.html")}">Playground</a><a href="${pageUrl("spec/index.html")}">Spec</a><a href="${REPOSITORY_URL}">GitHub</a><a href="${DISCORD_URL}">Discord</a></nav>
 </footer>`;
 
   return [

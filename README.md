@@ -13,7 +13,8 @@ language and its standard library still change.
 [Website](https://herringtondarkholme.github.io/hd-lang/) ·
 [Playground](https://herringtondarkholme.github.io/hd-lang/playground.html) ·
 [Learn hd in 10 minutes](website/guide/LEARN_IN_10_MINUTES.md) ·
-[Specification](spec/README.md)
+[Specification](spec/README.md) ·
+[Discord](https://discord.gg/WEY7JdtAf)
 
 ## A taste: algebraic effects in orbit
 
