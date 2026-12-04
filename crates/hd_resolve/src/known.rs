@@ -8,6 +8,7 @@
 
 use hd_base::{DefId, PathId};
 use hd_intern::{PathKind, PathTable};
+use hd_types::{Ty, Types};
 
 /// Shared module spellings for source seeding, runtime roots and textual import hints.
 pub const CORE_MODULE: &str = "std.core";
@@ -698,6 +699,17 @@ impl KnownItems {
             stub: item(REMOTE_MODULE, "Stub"),
             handle_call: item(REMOTE_MODULE, "handle_call"),
         }
+    }
+
+    /// Whether `bounds` name `Fn` or `FnMut`: such a parameter has no
+    /// default `Copy` bound, since a closure's own type copies only when
+    /// its captures do (`ref.copy.generic.fn`).
+    #[must_use]
+    pub fn fn_bounded(&self, pool: Types<'_>, bounds: &[Ty]) -> bool {
+        bounds.iter().any(|&b| {
+            pool.trait_value(b)
+                .is_some_and(|(d, _)| self.fn_trait_name(d).is_some())
+        })
     }
 
     /// `Fn` or `FnMut` when `d` is that function trait.

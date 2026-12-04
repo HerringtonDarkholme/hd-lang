@@ -34,20 +34,18 @@ impl Uses {
         self.0.get_or_init(|| {
             crate::work::retain_scan_work(b.len());
             let mut u = UseLists::default();
+            // Only breaks and stores are listed.
             for x in 0..b.len() {
-                match b.tags[x] {
-                    Tag::Break => {
-                        if let Some(&blk) = b.label_inst.get(b.data[x][0] as usize) {
-                            u.breaks.entry(blk).or_default().push(b.data[x][1]);
-                        }
+                let tag = b.tags[x];
+                if tag == Tag::Break {
+                    if let Some(&blk) = b.label_inst.get(b.data[x][0] as usize) {
+                        u.breaks.entry(blk).or_default().push(b.data[x][1]);
                     }
-                    Tag::Store => {
-                        u.kept.insert(b.data[x][1]);
-                        if let Some((l, _)) = b.stored_local(x) {
-                            u.stores.entry(l).or_default().push(x);
-                        }
+                } else if tag == Tag::Store {
+                    u.kept.insert(b.data[x][1]);
+                    if let Some((l, _)) = b.stored_local(x) {
+                        u.stores.entry(l).or_default().push(x);
                     }
-                    _ => {}
                 }
             }
             u

@@ -307,7 +307,7 @@ thread_local! {
 }
 
 /// Count the steps of the embedding checks on this thread
-/// (`data.embed.depth`, `data.embed.cycle`): one per struct entered by the
+/// (`data.embed.depth`, `data.embed.depth.self`): one per struct entered by the
 /// component walk, the depth walk or the cycle path search, and one per
 /// embedded field they read. Use the driver's serial executor to measure a
 /// whole build.

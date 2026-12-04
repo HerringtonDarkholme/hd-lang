@@ -1210,6 +1210,10 @@ impl FrameRefs {
 /// (`hd_layout::shims::input_portions`).
 type Carried = Vec<(u32, Ty, hd_layout::shims::Portion)>;
 
+/// A move or drop of a part of a value in a block: its position in the
+/// block and the part's projection ([`Em::own_drop_rest`]).
+type TakenPart = (u32, Vec<hd_tir::ir::Proj>);
+
 struct Em<'i, 'a, 'm> {
     input: &'i Input<'a>,
     m: &'m mut Module,
@@ -1438,6 +1442,10 @@ struct Em<'i, 'a, 'm> {
     boundary: std::sync::Arc<hd_tir::own::boundary::Boundary>,
     /// The final body's shared block structure.
     topo: std::sync::Arc<hd_tir::ir::Topology>,
+    /// By block, then by value, the moves and drops of a part of that
+    /// value in the block with their positions, in order: indexed with one
+    /// pass over a block when first asked ([`Em::own_drop_rest`]).
+    taken: HashMap<u32, HashMap<u32, Vec<TakenPart>>>,
     /// The hoisted `IsUnique`s met before the loop that follows them
     /// (`docs/compiler/tir-v2.md`, "Hoisting"), which run at that loop
     /// under its entry test ([`Em::hoisted_uniques`]).
@@ -1622,6 +1630,7 @@ impl<'i, 'a, 'm> Em<'i, 'a, 'm> {
             break_counts: std::sync::Arc::clone(&facts.break_counts),
             captured: std::sync::Arc::clone(&facts.captured),
             topo: std::sync::Arc::clone(&facts.topo),
+            taken: HashMap::default(),
             hoisted: Vec::new(),
             deferred_uniques: HashMap::default(),
             walked: None,
@@ -3504,7 +3513,8 @@ impl Em<'_, '_, '_> {
         // the drive see a spurious live loan.
         let blk = self.topo.blk[i as usize];
         if blk != NONE {
-            let members = self.b.record(self.b.data[blk as usize][0]).to_vec();
+            let b = self.b;
+            let members = b.record(b.data[blk as usize][0]);
             let from = self.topo.pos[i as usize] as usize + 1;
             for &x in members.iter().skip(from).take_while(|&&x| x != on) {
                 if self.b.tags[x as usize] == Tag::LoanClose {
