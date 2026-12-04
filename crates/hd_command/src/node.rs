@@ -687,11 +687,6 @@ impl Instance for NodeInstance {
         Poll::Ready(self.done.clone().unwrap_or(Outcome::Exit(0)))
     }
     fn wake(&mut self, _: &[u32]) {}
-    fn call_test(&mut self, _: u32) -> Poll<Outcome> {
-        Poll::Ready(Outcome::Internal(
-            "a test case runs through `run_cases` on the Node engine".into(),
-        ))
-    }
     fn completed(&mut self) -> Vec<u32> {
         Vec::new()
     }
