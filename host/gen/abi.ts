@@ -392,6 +392,7 @@ export const METHODS = {
   },
   "hd:FsWrite": {
     create_temp_dir: method("may", null, [str], result(Path, FsError)),
+    remove_temp_dir: method("may", "path", [Path], result(unit, FsError)),
     remove_dir_all: method("may", "path", [Path], result(unit, FsError)),
     write_bytes: method("may", "path", [Path, bytes], result(unit, FsError)),
     write_text: method("may", "path", [Path, str], result(unit, FsError)),

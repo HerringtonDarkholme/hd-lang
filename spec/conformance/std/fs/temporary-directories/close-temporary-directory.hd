@@ -1,0 +1,102 @@
+# test: close is fallible, shared across aliases, and uses the captured provider and original path.
+# Spec: std-fs.temp-dir.close, std-fs.temp-dir.close-once, std-fs.temp-dir.close-closed, std-fs.temp-dir.cleanup-best-effort, std-fs.temp-dir.provider-remove.
+use std.fs.{File, FsError, FsRead, FsWrite, MemoryFs, OpenOptions, TempDir, temp_dir}
+use std.ops.AsyncDisposable
+use std.path.Path
+
+struct FailedRemoval:
+    files: *mut MemoryFs
+    directory: Path? = .None
+    removals: usize = 0
+
+impl FsWrite for FailedRemoval:
+    fn open_options!(*mut self, path: Path, options: OpenOptions) -> Result[*mut dyn File, FsError]:
+        self.files.open_options!(path, options)
+    fn write_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]:
+        self.files.write_bytes!(path, bytes)
+    fn write_text!(&mut self, path: Path, text: string) -> Result[void, FsError]:
+        self.files.write_text!(path, text)
+    fn append_text!(&mut self, path: Path, text: string) -> Result[void, FsError]:
+        self.files.append_text!(path, text)
+    fn create_dir_all!(&mut self, path: Path) -> Result[void, FsError]:
+        self.files.create_dir_all!(path)
+    fn create_dir!(&mut self, path: Path) -> Result[void, FsError]:
+        self.files.create_dir!(path)
+    fn remove_file!(&mut self, path: Path) -> Result[void, FsError]:
+        self.files.remove_file!(path)
+    fn remove_dir!(&mut self, path: Path) -> Result[void, FsError]:
+        self.files.remove_dir!(path)
+    fn remove!(&mut self, path: Path) -> Result[void, FsError]:
+        self.files.remove!(path)
+    fn rename!(&mut self, from: Path, to: Path) -> Result[void, FsError]:
+        self.files.rename!(from, to)
+    fn copy!(&mut self, from: Path, to: Path) -> Result[void, FsError]:
+        self.files.copy!(from, to)
+    fn create_temp_dir!(&mut self, prefix: string) -> Result[Path, FsError]:
+        path := self.files.create_temp_dir!(prefix)?
+        self.directory = .Some(path)
+        .Ok(path)
+    fn remove_dir_all!(&mut self, path: Path) -> Result[void, FsError]:
+        self.removals += 1
+        .Err(.PermissionDenied(path))
+    fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]:
+        self.files.append_bytes!(path, bytes)
+    fn symlink!(&mut self, target: Path, link: Path) -> Result[void, FsError]:
+        self.files.symlink!(target, link)
+    fn hard_link!(&mut self, original: Path, link: Path) -> Result[void, FsError]:
+        self.files.hard_link!(original, link)
+    fn set_permissions!(&mut self, path: Path, mode: u32) -> Result[void, FsError]:
+        self.files.set_permissions!(path, mode)
+    fn set_readonly!(&mut self, path: Path, readonly: bool) -> Result[void, FsError]:
+        self.files.set_readonly!(path, readonly)
+
+tests:
+    it("explicit close reports the removal error once across aliases"):
+        files := MemoryFs::new()
+        failed := box(FailedRemoval { files })
+        $.with(FsWrite=failed):
+            using! dir = temp_dir!("failed-").unwrap()
+            let mut alias = dir
+            original := dir.path
+            alias.path = Path("different")
+            assert_equal(alias.close!(), .Err(FsError.PermissionDenied(original)))
+            assert_equal(dir.close!(), .Ok(()))
+            alias.dispose!()
+        assert_equal(failed.removals, 1)
+        assert(files.stat!(failed.directory.unwrap()).unwrap().is_some())
+
+    it("implicit disposal ignores cleanup errors and still closes once"):
+        files := MemoryFs::new()
+        failed := box(FailedRemoval { files })
+        $.with(FsWrite=failed):
+            using! dir = temp_dir!("best-effort-").unwrap()
+            let mut alias = dir
+            alias.dispose!()
+            assert_equal(dir.close!(), .Ok(()))
+        assert_equal(failed.removals, 1)
+
+    it("closing a kept tree does no filesystem access"):
+        files := MemoryFs::new()
+        failed := box(FailedRemoval { files })
+        $.with(FsWrite=failed):
+            using! dir = temp_dir!("kept-").unwrap()
+            path := dir.keep()
+            assert_equal(dir.close!(), .Ok(()))
+            assert(files.stat!(path).unwrap().is_some())
+        assert_equal(failed.removals, 0)
+
+    it("close retains the creator and original path after leaving its scope"):
+        files := MemoryFs::new()
+        other := MemoryFs::new()
+        let saved: TempDir? = .None
+        $.with(FsWrite=files):
+            saved = .Some(temp_dir!("creator-").unwrap())
+        original := saved.unwrap().path
+        $.with(FsWrite=other):
+            using! guard = saved.unwrap()
+            let mut alias = guard
+            alias.path = Path("unrelated")
+            assert_equal(alias.close!(), .Ok(()))
+            files.create_dir_all!(original).unwrap()
+            assert_equal(guard.close!(), .Ok(()))
+        assert(files.stat!(original).unwrap().is_some())

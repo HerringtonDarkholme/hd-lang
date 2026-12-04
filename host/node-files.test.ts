@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import {
+  chmodSync,
+  readFileSync,
   existsSync,
   openSync,
   closeSync,
@@ -657,6 +659,42 @@ test("Fs temporary directories are fresh, scoped, and removed recursively", (tes
   assert.deepEqual(api.call("remove_dir_all", first.value), { result: Ok(undefined) });
   api.host.close();
   assert.equal(existsSync(second.value), false, "unclaimed paths retain a host fallback owner");
+});
+
+test("Fs temporary cleanup restores nested permissions and leaves link targets unchanged", (testContext) => {
+  const api = netHost(testContext, "hd:FsWrite");
+  const made = api.call("create_temp_dir", "hd-readonly-").result;
+  assert.equal(made.ok, true);
+  const root = made.value;
+  const nested = join(root, "nested");
+  mkdirSync(nested);
+  writeFileSync(join(nested, "file"), "owned");
+  const outside = fixture(testContext, { sentinel: "outside" });
+  const original = statSync(outside).mode;
+  symlinkSync(outside, join(nested, "outside"), process.platform === "win32" ? "junction" : "dir");
+  chmodSync(join(nested, "file"), 0o400);
+  chmodSync(nested, 0);
+  chmodSync(root, 0o500);
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    assert.equal(api.call("remove_dir_all", root).result.ok, false);
+    assert.equal(lstatSync(nested).mode & 0o777, 0, "plain removal does not restore access");
+  }
+  assert.deepEqual(api.call("remove_temp_dir", root), { result: Ok(undefined) });
+  assert.equal(existsSync(root), false);
+  assert.equal(readFileSync(join(outside, "sentinel"), "utf8"), "outside");
+  assert.equal(statSync(outside).mode, original);
+  assert.deepEqual(api.call("remove_temp_dir", root), { result: Ok(undefined) });
+});
+
+test("Fs temporary host fallback restores read-only trees", (testContext) => {
+  const api = netHost(testContext, "hd:FsWrite");
+  const made = api.call("create_temp_dir", "hd-readonly-fallback-").result;
+  assert.equal(made.ok, true);
+  mkdirSync(join(made.value, "nested"));
+  writeFileSync(join(made.value, "nested/file"), "owned");
+  chmodSync(join(made.value, "nested"), 0o500);
+  api.host.close();
+  assert.equal(existsSync(made.value), false);
 });
 
 test("Fs temporary-directory creation checks the OS-temp grant and prefix", (testContext) => {

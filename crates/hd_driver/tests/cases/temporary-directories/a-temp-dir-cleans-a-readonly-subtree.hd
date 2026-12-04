@@ -1,0 +1,17 @@
+# @dump: stdout
+# @build: wasmtime dev | wasmtime checked | wasmtime release
+use std.fs.{FsRead, FsWrite, temp_dir, stat, write_text}
+use std.path.Path
+
+fn prepare!() -> Path $ FsWrite:
+    using! dir = temp_dir!("stage-readonly-").expect("fresh directory")
+    nested := dir.path.join("nested")
+    $.use(FsWrite).create_dir!(nested).expect("nested directory")
+    write_text!(nested.join("file"), "data").expect("write")
+    $.use(FsWrite).set_permissions!(nested, 0).expect("remove directory access")
+    $.use(FsWrite).set_permissions!(dir.path, 0o500).expect("read-only root")
+    dir.path
+
+pub fn main!() -> void $ FsRead + FsWrite + Console:
+    original := prepare!()
+    println("left after disposal: ${stat!(original).expect("stat").is_some()}")

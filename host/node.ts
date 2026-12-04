@@ -34,7 +34,13 @@ import {
   timeLimitReport,
 } from "./core.ts";
 import { NetError } from "./gen/abi.ts";
-import { fileOperation, resolvePath, temporaryRoot, validHost } from "./node-files.ts";
+import {
+  fileOperation,
+  removeTemporaryDirectory,
+  resolvePath,
+  temporaryRoot,
+  validHost,
+} from "./node-files.ts";
 import { Err, Ok, variant } from "./wire.ts";
 import { startThread, workersProvider } from "./workers.ts";
 import { fsProviders } from "./node-fs.ts";
@@ -1223,7 +1229,7 @@ export const nodeLayer = {
           // hd TempDir guard. Explicit disposal removes the entry in O(1).
           for (const path of st.temporaryDirectories ?? []) {
             try {
-              rmSync(path, { recursive: true, force: true });
+              removeTemporaryDirectory(path);
             } catch {
               /* best effort */
             }

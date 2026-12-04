@@ -473,6 +473,7 @@ pub fn start(
                 | "remove_file"
                 | "remove_dir"
                 | "remove_dir_all"
+                | "remove_temp_dir"
                 | "create_dir"
                 | "rename"
                 | "hard_link"
@@ -508,9 +509,13 @@ pub fn start(
             Err(err) => failure(&path, method, &path, &Failure::new("chmod", err)),
         }));
     }
-    if method == "remove_dir_all" {
+    if matches!(method, "remove_dir_all" | "remove_temp_dir") {
         sandbox.forget(&place);
-        let result = place.remove_dir_all();
+        let result = if method == "remove_temp_dir" {
+            place.remove_temp_dir()
+        } else {
+            place.remove_dir_all()
+        };
         let succeeded = result.is_ok();
         let encoded = match result {
             Ok(()) => ok(()),

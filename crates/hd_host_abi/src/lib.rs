@@ -264,6 +264,13 @@ pub static TABLE: &[HostTrait] = &[
                 None,
             ),
             m(
+                "remove_temp_dir",
+                &[B("Path")],
+                B("Result[void, FsError]"),
+                Wait::May,
+                Some(ResourceArg::Path),
+            ),
+            m(
                 "remove_dir_all",
                 &[B("Path")],
                 B("Result[void, FsError]"),

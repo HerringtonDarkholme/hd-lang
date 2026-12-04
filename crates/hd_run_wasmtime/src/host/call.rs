@@ -99,6 +99,7 @@ fn host(
         | Id::FsWriteRemove
         | Id::FsWriteRename
         | Id::FsWriteCreateTempDir
+        | Id::FsWriteRemoveTempDir
         | Id::FsWriteRemoveDirAll
         | Id::FsWriteCopy
         | Id::FsWriteCreate

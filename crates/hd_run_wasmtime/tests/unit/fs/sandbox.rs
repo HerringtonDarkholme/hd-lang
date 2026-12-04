@@ -55,3 +55,31 @@ mod timestamp_tests {
         }
     }
 }
+
+#[test]
+fn tree_removal_visits_wide_and_deep_entries_once() -> std::io::Result<()> {
+    use cap_std::{ambient_authority, fs::Dir};
+    use hd_run_wasmtime::internals::fs::sandbox::remove_tree_counted;
+    for owned in [false, true] {
+        for width in [100, 1000] {
+            let root = tempfile::tempdir()?;
+            let tree = root.path().join("tree");
+            std::fs::create_dir(&tree)?;
+            for n in 0..width {
+                std::fs::write(tree.join(n.to_string()), b"x")?;
+            }
+            let mut at = tree.clone();
+            for _ in 0..20 {
+                at.push("nested");
+                std::fs::create_dir(&at)?;
+            }
+            let parent = Dir::open_ambient_dir(root.path(), ambient_authority())?;
+            assert_eq!(
+                remove_tree_counted(parent, std::path::Path::new("tree"), owned)?,
+                width + 21
+            );
+            assert!(!tree.exists());
+        }
+    }
+    Ok(())
+}

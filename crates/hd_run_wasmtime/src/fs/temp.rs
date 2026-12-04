@@ -22,7 +22,7 @@ pub struct Directory {
 impl Drop for Directory {
     fn drop(&mut self) {
         if self.armed {
-            let _ = self.place.remove_dir_all();
+            let _ = self.place.remove_temp_dir();
         }
     }
 }

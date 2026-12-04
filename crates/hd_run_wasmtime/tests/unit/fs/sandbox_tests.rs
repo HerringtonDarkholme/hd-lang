@@ -421,3 +421,37 @@ fn a_granted_directory_swapped_after_opening_keeps_its_handle() {
     assert_eq!(fs::read(dir.join("moved/sub/b.txt")).unwrap(), b"kept");
     assert_eq!(fs::read_dir(dir.join("outside")).unwrap().count(), 1);
 }
+
+#[test]
+#[cfg(unix)]
+fn owned_temporary_cleanup_restores_permissions_without_touching_link_targets() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let root = tempfile::tempdir().unwrap();
+    let tree = root.path().join("owned");
+    let outside = root.path().join("outside");
+    fs::create_dir_all(tree.join("nested")).unwrap();
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("sentinel"), b"preserve").unwrap();
+    fs::write(tree.join("nested/file"), b"owned").unwrap();
+    symlink(&outside, tree.join("nested/link")).unwrap();
+    let original = fs::metadata(&outside).unwrap().permissions().mode();
+    fs::set_permissions(tree.join("nested"), fs::Permissions::from_mode(0o0)).unwrap();
+    fs::set_permissions(&tree, fs::Permissions::from_mode(0o500)).unwrap();
+    let sandbox = Sandbox::default();
+    let granted = grants(&[root.path().to_owned()]);
+    let result = call(
+        &sandbox,
+        &granted,
+        root.path(),
+        "remove_temp_dir",
+        "owned",
+        None,
+    );
+    assert_eq!(result.done(), vec![0]);
+    assert!(!tree.exists());
+    assert_eq!(fs::read(outside.join("sentinel")).unwrap(), b"preserve");
+    assert_eq!(
+        fs::metadata(outside).unwrap().permissions().mode(),
+        original
+    );
+}
