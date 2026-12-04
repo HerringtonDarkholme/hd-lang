@@ -123,7 +123,7 @@ pub fn run!(
                 value: "-",
                 target: "< 1.00",
                 status: "n/a",
-                note: .Some("no /usr/bin/time on this host"),
+                note: .Some("not supported by this hd: no /usr/bin/time on this host"),
             },
         )
     else:

@@ -46,7 +46,7 @@ pub fn run!(
                     value: "-",
                     target: "≤ 200 ms",
                     status: "n/a",
-                    note: .Some("no /usr/bin/time on this host"),
+                    note: .Some("not supported by this hd: no /usr/bin/time on this host"),
                 },
                 Target {
                     metric: "resources",
@@ -54,7 +54,7 @@ pub fn run!(
                     value: "-",
                     target: "≤ 50.0 MB",
                     status: "n/a",
-                    note: .Some("no /usr/bin/time on this host"),
+                    note: .Some("not supported by this hd: no /usr/bin/time on this host"),
                 },
             ],
         )

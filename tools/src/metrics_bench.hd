@@ -3,7 +3,8 @@ use pkg.metrics_model.Target
 use pkg.metrics_artifact.{Builder, Program}
 use pkg.metrics_files.Catalog
 use pkg.metrics_programs.{Programs, load_programs, program_files}
-use pkg.metrics_process.HdCommand
+use pkg.metrics_process.{HdCommand, excerpt}
+use pkg.metrics_template.Engine
 use pkg.metrics_capture.{Captured, run as capture}
 use pkg.metrics_run.problem
 use pkg.metrics_temp.Directories
@@ -225,10 +226,11 @@ pub fn command_times!(
     failure: bool = false,
     fresh: bool = false,
     seconds: i64 = 300,
+    warmup: bool = true,
 ) -> Result[Timing, ToolError] $ Process + Clock:
     let mut samples: List[List[f64]] = [for _ in dirs => []]
     let mut outputs: List[string] = [for _ in dirs => ""]
-    for round in 0..runs + 1:
+    for round in 0..runs + (if warmup: 1 else: 0):
         for i in 0..dirs.len():
             cwd := if fresh: directories.copy!(dirs[i], "fresh")? else: dirs[i]
             start := monotonic()
@@ -248,13 +250,15 @@ pub fn command_times!(
             else:
                 result.status != .Some(0)):
                     code := result.status.map(fn(v): "$v").unwrap_or("null")
+                    text := Engine::new()?.trim(result.stdout + result.stderr)
+                    head := excerpt([for line in text.split("\n").take(2) => line].join(" | "), 300)
                     return .Err(
                         .Host(
-                            "$what exited $code${(if failure: ", not a test failure" else: "")}: ${result.stdout + result.stderr}"
+                            "$what exited $code${(if failure: ", not a test failure" else: "")}: ${head}"
                         )
                     )
             outputs[i] = result.stdout + result.stderr
-            if round > 0:
+            if !warmup || round > 0:
                 samples[i].push(wall)
     .Ok(Timing { samples, outputs })
 
@@ -270,3 +274,34 @@ tests:
         assert_equal(percentile([1.0, 3.0, 2.0, 4.0]), 2.0)
         assert_equal(difference([10.0, 9.0], [4.0, 3.0], 2.0), 3.0)
         assert_equal(passed("3 passed, 0 failed; 2 passed"), 5)
+
+    use std.fs.MemoryFs
+    use std.process.{ScriptedProcess, ScriptedChild}
+    use std.time.{ManualClock, Timestamp}
+
+    it("command timing preserves explicit warmup counts"):
+        for warmup in [false, true]:
+            process := ScriptedProcess::new()
+            expected := if warmup: 4 else: 3
+            for _ in 0..expected:
+                process.reply_spawn("compiler", ScriptedChild { stdout: "1 passed" })
+            fs := MemoryFs::new()
+            $.with(
+                Process=process,
+                Clock=ManualClock::new(Timestamp::from_unix_milliseconds(0)),
+                FsRead=fs,
+                FsWrite=fs,
+            ):
+                using! directories = Directories::new(false)
+                timing := command_times!(
+                    &HdCommand { argv: ["compiler"], display: "compiler" },
+                    &directories,
+                    [Path("/pkg")],
+                    ["test"],
+                    Path("/cache"),
+                    "unit",
+                    warmup=warmup,
+                )
+                    .expect("timing")
+                assert_equal(timing.samples[0].len(), 3)
+            assert_equal(process.spawned().len(), expected)

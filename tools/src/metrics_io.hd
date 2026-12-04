@@ -69,7 +69,7 @@ fn unavailable(reason: string) -> List[Target]:
             value: "-",
             target: "≤ 1",
             status: "n/a",
-            note: .Some(reason),
+            note: .Some("not supported by this hd: $reason"),
         },
     ]
 

@@ -41,7 +41,7 @@ fn measure!(
                     value: "-",
                     target: "≤ 4.00x",
                     status: "n/a",
-                    note: .Some("hd test has no --release"),
+                    note: .Some("not supported by this hd: hd test has no --release"),
                 },
                 Target {
                     metric: "dev-speed",
@@ -49,12 +49,13 @@ fn measure!(
                     value: "-",
                     target: "≤ 10.00x",
                     status: "n/a",
-                    note: .Some("hd test has no --release"),
+                    note: .Some("not supported by this hd: hd test has no --release"),
                 },
             ],
         )
     baseline_dev := percentile(
-        command_times!(hd, dirs, [empty], ["test"], cache, "hd test", seconds=120)?.samples[0],
+        command_times!(hd, dirs, [empty], ["test"], cache, "hd test", seconds=120, warmup=false)?
+            .samples[0],
     )
     baseline_opt := percentile(
         command_times!(
@@ -65,6 +66,7 @@ fn measure!(
             cache,
             "hd test --release",
             seconds=120,
+            warmup=false,
         )?
             .samples[0],
     )
@@ -75,7 +77,16 @@ fn measure!(
         write_tree!(dir, micro_package!(&mut catalog, root, name, true)?)?
         dev := (
             percentile(
-                command_times!(hd, dirs, [dir], ["test"], cache, "hd test", seconds=120)?
+                command_times!(
+                    hd,
+                    dirs,
+                    [dir],
+                    ["test"],
+                    cache,
+                    "hd test",
+                    seconds=120,
+                    warmup=false,
+                )?
                     .samples[0],
             )
             - baseline_dev
@@ -90,6 +101,7 @@ fn measure!(
                     cache,
                     "hd test --release",
                     seconds=120,
+                    warmup=false,
                 )?
                     .samples[0],
             )

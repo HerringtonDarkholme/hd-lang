@@ -17,6 +17,7 @@ use pkg.metrics_model.Target
 use pkg.metrics_process.HdCommand
 use pkg.metrics_capture.run as capture
 use pkg.metrics_run.problem
+use pkg.metrics_json.number_text
 use pkg.metrics_temp.Directories
 use std.encoding.json.{Json, parse, from_json}
 use std.fs.{FsRead, FsWrite, read_text, write_text}
@@ -139,7 +140,7 @@ fn throughput!(
                                             if name == "text-throughput" && size != js_size:
                                                 result = .Err(
                                                     .Host(
-                                                        "hd built $size bytes per text; Node built $js_size",
+                                                        "hd built ${number_text(size)} bytes per text; Node built ${number_text(js_size)}",
                                                     ),
                                                 )
                                             else if (
@@ -162,9 +163,9 @@ fn throughput!(
                                                 rate := size / 1048576.0 / (value.ms / 1000.0)
                                                 node_rate := js_size / 1048576.0 / (js_ms / 1000.0)
                                                 detail := if name == "serde-throughput":
-                                                    "hd ${format(rate, "MB/s")} (${size} B document), Node ${format(node_rate, "MB/s")}; ${how_note(&value.program)}"
+                                                    "hd ${format(rate, "MB/s")} (${number_text(size)} B document), Node ${format(node_rate, "MB/s")}; ${how_note(&value.program)}"
                                                 else:
-                                                    "hd ${format(rate, "MB/s")}, Node ${format(node_rate, "MB/s")}; 100000 words, $size bytes per text${(if op == "build": "; hd StringBuilder, Node Array.join" else: "")}; ${how_note(&value.program)}"
+                                                    "hd ${format(rate, "MB/s")}, Node ${format(node_rate, "MB/s")}; 100000 words, ${number_text(size)} bytes per text${(if op == "build": "; hd StringBuilder, Node Array.join" else: "")}; ${how_note(&value.program)}"
                                                 result = .Ok(
                                                     judge(
                                                         name,
@@ -245,7 +246,7 @@ fn calls!(
                         else:
                             (if cost > 0.0: cost else: 0.0)
                         note := if name == "host-call-overhead":
-                            "$count calls; ${how_note(&first)}"
+                            "${number_text(count)} calls; ${how_note(&first)}"
                         else:
                             "${format(cost, "ns")} per iteration; ${how_note(&first)}"
                         result = .Ok(judge(name, label, value, limit, unit, tasks, .Some(note)))

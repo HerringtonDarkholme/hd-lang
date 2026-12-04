@@ -111,7 +111,7 @@ fn loop!(
                     target,
                     status: "n/a",
                     note: .Some(
-                        "the program does not run on Node, so V8 heap statistics are out of reach, and no other allocation counter is known",
+                        "not supported by this hd: the program does not run on Node, so V8 heap statistics are out of reach, and no other allocation counter is known",
                     ),
                 },
             )

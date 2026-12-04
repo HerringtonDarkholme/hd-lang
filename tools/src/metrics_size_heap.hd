@@ -57,7 +57,9 @@ fn sizes!(
                 value: "-",
                 target: "≤ 2048 B",
                 status: "n/a",
-                note: .Some("the build wrote no .wasm file (${how_note(tiny)})"),
+                note: .Some(
+                    "not supported by this hd: the build wrote no .wasm file (${how_note(tiny)})",
+                ),
             },
         )
     let mut sizes: List[string] = []
@@ -123,7 +125,7 @@ fn heap!(
                 value: "-",
                 target: "≤ 2.00x",
                 status: "n/a",
-                note: .Some("no /usr/bin/time on this host"),
+                note: .Some("not supported by this hd: no /usr/bin/time on this host"),
             }],
         )
     node := env("HD_METRICS_NODE").unwrap_or("node")
