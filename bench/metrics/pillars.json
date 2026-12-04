@@ -77,7 +77,8 @@
   },
   "startup": {
     "pillar": 2,
-    "summary": "wall time, CPU time and peak RSS of the version command and of checking an empty file"
+    "summary": "wall time, CPU time and peak RSS of the version command and of checking an empty file",
+    "task": "metrics-startup"
   },
   "concurrency": {
     "pillar": 2,
