@@ -15,8 +15,9 @@
 //! which runs at most once per [`GC_INTERVAL`] under `<root>/gc`'s lock,
 //! detached when the caller installs a spawner, and evicts to 90%.
 //! GC follows no links and deletes only recognized managed file names.
-//! The legacy shard ledger and use marks serve private Clpack data, the
-//! only loose kind.
+//! Private Clpack data, the only loose kind, is measured only by a
+//! collection: a command that writes one asks for a collection, so loose
+//! bytes may pass the cap by one [`GC_INTERVAL`]'s writes (#2672).
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -116,10 +117,6 @@ macro_rules! count {
 /// The default size cap of the compiled entries, 10 GiB (`cli.cache.obj.cap`).
 pub const DEFAULT_CAP: u64 = 10 << 30;
 
-/// How many legacy shards that writes put over their budget one command
-/// cleans; later commands clean the rest (#1932). A count, not a time.
-const SETTLE_SHARDS: usize = 1;
-
 /// How often automatic collection may run (#1932), as cargo's automatic
 /// cache GC runs at most once per `gc.auto.frequency`. A smaller cap than
 /// the last collection's collects again sooner.
@@ -153,18 +150,15 @@ const GC_LEN: usize = 24;
 const USE_MARK_AGE: Duration = Duration::from_hours(1);
 
 const SHARDS: usize = 256;
-const STATS: &str = "stats";
-const STATS_MAGIC: &[u8; 8] = b"HDSTATS3";
-const STATS_LEN: usize = 8 + SHARDS * 8;
-/// A shard size the ledger does not know yet.
-const UNKNOWN: u64 = u64::MAX;
 
 /// The disk store over one `obj` directory.
 pub struct DiskStore {
     root: PathBuf,
     packed: packed::Store,
     cap: u64,
-    used: AtomicBool,
+    /// Set by a publish of a loose (`clpack`) entry: the drop then asks
+    /// for a collection, which measures the loose store.
+    wrote_loose: AtomicBool,
     /// Set by the first failed publish; the store writes nothing after it.
     write_failed: AtomicBool,
     /// Told of the first failed publish, with the store's root (§5.4).
@@ -205,7 +199,7 @@ impl DiskStore {
             packed: packed::Store::new(&root),
             root,
             cap: DEFAULT_CAP,
-            used: AtomicBool::new(false),
+            wrote_loose: AtomicBool::new(false),
             write_failed: AtomicBool::new(false),
             on_write_failure: None,
             on_collection_due: None,
@@ -286,8 +280,7 @@ impl DiskStore {
     }
 
     /// `hd cache gc` (`cli.cache.gc`): collects now, with no time bound,
-    /// after any collection another process is running, and writes the
-    /// exact shard sizes to the ledger.
+    /// after any collection another process is running.
     pub fn collect(&self) -> std::io::Result<Collected> {
         let claim = self.gc_file().and_then(|file| {
             file.lock().ok()?;
@@ -301,20 +294,17 @@ impl DiskStore {
         }
     }
 
-    /// The collection: every legacy shard, then the packed store under
-    /// the cap the legacy bytes leave. Automatic collection tolerates an
-    /// unreadable ledger, counting the legacy bytes it knows; `hd cache
-    /// gc` reports it before reclaiming packed data.
+    /// The collection: every loose shard, then the packed store under
+    /// the cap the loose bytes leave. Automatic collection tolerates an
+    /// unreadable loose store, counting none of it; `hd cache gc` reports
+    /// it before reclaiming packed data.
     fn collect_now(&self, automatic: bool) -> std::io::Result<Collected> {
-        let loose = match self.clean(&(0..=u8::MAX).collect::<Vec<_>>()) {
+        let loose = match self.clean() {
             Ok(loose) => loose,
-            Err(_) if automatic => {
-                let known = self.known_loose();
-                Collected {
-                    before: known,
-                    after: known,
-                }
-            }
+            Err(_) if automatic => Collected {
+                before: 0,
+                after: 0,
+            },
             Err(error) => return Err(error),
         };
         Ok(
@@ -447,59 +437,10 @@ impl DiskStore {
         let _ = self.collect_now(true);
     }
 
-    /// The legacy bytes the ledger knows, unknown shards counting none.
-    fn known_loose(&self) -> u64 {
-        File::open(self.root.join(STATS))
-            .ok()
-            .and_then(|file| {
-                let mut bytes = Vec::with_capacity(STATS_LEN);
-                file.take(u64::try_from(STATS_LEN + 1).expect("ledger limit"))
-                    .read_to_end(&mut bytes)
-                    .ok()?;
-                Some(bytes)
-            })
-            .map_or(0, |bytes| {
-                Ledger::decode(&bytes)
-                    .sizes
-                    .into_iter()
-                    .filter(|&n| n != UNKNOWN)
-                    .fold(0_u64, u64::saturating_add)
-            })
-    }
-
-    /// A command's legacy settlement: cleans the known shards over their
-    /// budget, at most [`SETTLE_SHARDS`] of them, and says whether any shard's size
-    /// is unknown, which wants a collection. A command never lists an
-    /// unknown shard: only a collection does (#1932). Called on drop; a
-    /// store never used does nothing.
-    fn settle(&self) -> bool {
-        if !self.used.load(Ordering::Relaxed) {
-            return false;
-        }
+    /// Cleans every loose shard, each down to 90% of its budget when it is
+    /// over it: the loose bytes before and after.
+    fn clean(&self) -> std::io::Result<Collected> {
         let budget = self.budget();
-        let mut work = Vec::new();
-        let mut unknown = false;
-        let snapshot = Ledger::update(&self.root, |l| {
-            unknown = l.sizes.contains(&UNKNOWN);
-            work.extend(
-                (0..=u8::MAX)
-                    .zip(l.sizes)
-                    .filter(|(_, size)| *size != UNKNOWN && *size > budget)
-                    .map(|(s, _)| s),
-            );
-        });
-        if snapshot.is_some() {
-            work.truncate(SETTLE_SHARDS);
-            let _ = self.clean(&work);
-        }
-        snapshot.is_some() && unknown
-    }
-
-    /// Cleans `shards` in order, each down to 90% of its budget when it is
-    /// over it, recording each one's exact size under the ledger lock.
-    fn clean(&self, shards: &[u8]) -> std::io::Result<Collected> {
-        let budget = self.budget();
-        let kinds = [EntryKind::Clpack];
         let mut total = Collected {
             before: 0,
             after: 0,
@@ -507,31 +448,18 @@ impl DiskStore {
         if !self.root.try_exists()? {
             return Ok(total);
         }
-        for &shard in shards {
-            let result = Ledger::transaction(&self.root, |l| {
-                let result = self.clean_shard(&kinds, shard, budget);
-                l.sizes[shard as usize] = match &result {
-                    Ok((_, after)) => *after,
-                    // An incomplete inventory must never become a known
-                    // under-budget size: recovery retries this shard.
-                    Err(_) => UNKNOWN,
-                };
-                result
-            });
-            let (_, result) =
-                result.ok_or_else(|| std::io::Error::other("cache ledger transaction failed"))?;
-            let (before, after) = result?;
+        for shard in 0..=u8::MAX {
+            let (before, after) = self.clean_shard(shard, budget)?;
             total.before = total.before.saturating_add(before);
             total.after = total.after.saturating_add(after);
         }
         Ok(total)
     }
 
-    /// The entries of one shard across the kind directories `kinds`, with
-    /// their total size.
-    fn scan(&self, kinds: &[EntryKind], shard: u8) -> std::io::Result<(u64, Vec<EntryStat>)> {
+    /// The entries of one loose shard, with their total size.
+    fn scan(&self, shard: u8) -> std::io::Result<(u64, Vec<EntryStat>)> {
         let mut out = Vec::new();
-        for &kind in kinds {
+        for kind in [EntryKind::Clpack] {
             let kind_dir = self.root.join(kind.as_str());
             if !managed_dir(&kind_dir)? {
                 continue;
@@ -540,8 +468,7 @@ impl DiskStore {
             if !managed_dir(&dir)? {
                 continue;
             }
-            // cost: only explicit GC, unknown recovery, or a recorded
-            // over-budget shard lists its entries; warm known shards do not.
+            // cost: only a collection lists a shard's entries.
             let list = std::fs::read_dir(&dir)?;
             count!(dirs_listed, 1);
             for e in list {
@@ -568,13 +495,8 @@ impl DiskStore {
 
     /// Scans one shard and evicts its oldest entries when it is over
     /// `budget`: its size before and after.
-    fn clean_shard(
-        &self,
-        kinds: &[EntryKind],
-        shard: u8,
-        budget: u64,
-    ) -> std::io::Result<(u64, u64)> {
-        let (before, entries) = self.scan(kinds, shard)?;
+    fn clean_shard(&self, shard: u8, budget: u64) -> std::io::Result<(u64, u64)> {
+        let (before, entries) = self.scan(shard)?;
         let mut after = before;
         for e in plan_eviction(&entries, budget) {
             // A file another process removed first, or one in use on
@@ -589,24 +511,15 @@ impl DiskStore {
 
 impl Drop for DiskStore {
     /// A command's settlement: O(entries written and marked), no walk
-    /// (#1932). A total over the cap or unknown asks for a collection.
+    /// (#1932). A packed total over the cap or unknown, or a loose entry
+    /// written, asks for a collection. Loose bytes are known only to a
+    /// collection, so they may pass the cap by an interval's writes.
     fn drop(&mut self) {
         // Runs waiting for this one's claims compute what it left.
         self.packed.release_all();
-        if self.packed.was_used()
-            && (is_real_dir(&self.root.join(EntryKind::Clpack.as_str()))
-                || self.root.join(STATS).is_file())
-        {
-            self.used.store(true, Ordering::Relaxed);
-        }
-        let mut wanted = self.settle();
+        let mut wanted = self.wrote_loose.load(Ordering::Relaxed);
         if self.packed.was_used() {
-            // The legacy ledger is approximate between collections; a
-            // collection scans both namespaces and uses exact bytes.
-            match self
-                .packed
-                .settle(self.cap.saturating_sub(self.known_loose()))
-            {
+            match self.packed.settle(self.cap) {
                 Ok(over) => wanted |= over,
                 Err(error) => self.warn(&error),
             }
@@ -626,7 +539,6 @@ impl DiskStore {
         key: &Hash128,
         accept: impl FnOnce(&Path, &File, &std::fs::Metadata) -> bool,
     ) -> Option<Arc<[u8]>> {
-        self.used.store(true, Ordering::Relaxed);
         let path = self.path(kind, key);
         let mut file = File::open(&path).ok()?;
         let meta = file.metadata().ok()?;
@@ -653,7 +565,7 @@ impl DiskStore {
     ) {
         /// Tells apart the temporary files of one process's threads.
         static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
-        self.used.store(true, Ordering::Relaxed);
+        self.wrote_loose.store(true, Ordering::Relaxed);
         if self.write_failed.load(Ordering::Relaxed) {
             return;
         }
@@ -672,34 +584,12 @@ impl DiskStore {
                 let _ = std::fs::remove_file(&tmp);
                 return Err(e);
             }
-            let ledger = Ledger::transaction(&self.root, |l| {
-                let mut commit = || {
-                    let before = match std::fs::symlink_metadata(&path) {
-                        Ok(meta) if meta.file_type().is_file() => meta.len(),
-                        Ok(_) => 0,
-                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0,
-                        Err(error) => return Err(error),
-                    };
-                    if let Err(error) = std::fs::rename(&tmp, &path) {
-                        // A lost publication race adds no bytes. On Windows
-                        // an open destination may prevent replacement.
-                        return if path.is_file() { Ok(()) } else { Err(error) };
-                    }
-                    let size = &mut l.sizes[shard_of(*key) as usize];
-                    if *size != UNKNOWN {
-                        *size = size
-                            .saturating_sub(before)
-                            .saturating_add(bytes.len() as u64);
-                    }
-                    Ok(())
-                };
-                commit()
-            });
+            // A lost publication race is no failure. On Windows an open
+            // destination may prevent replacement.
+            let renamed = std::fs::rename(&tmp, &path)
+                .or_else(|error| if path.is_file() { Ok(()) } else { Err(error) });
             let _ = std::fs::remove_file(&tmp);
-            match ledger {
-                Some((_, result)) => result,
-                None => Err(std::io::Error::other("cache ledger transaction failed")),
-            }
+            renamed
         };
         if let Err(e) = publish()
             && !self.write_failed.swap(true, Ordering::Relaxed)
@@ -859,7 +749,6 @@ impl DiskStore {
     }
 
     fn touch_loose(&self, kind: EntryKind, key: &Hash128) {
-        self.used.store(true, Ordering::Relaxed);
         let path = self.path(kind, key);
         if std::fs::metadata(&path).is_ok_and(|m| stale(&m)) {
             mark_used(&path);
@@ -931,8 +820,6 @@ fn parse_key(name: &str) -> Option<Hash128> {
         .flatten()
 }
 
-/// The shard-size ledger `<root>/stats`: a magic, the packed-migration
-/// flag, and 256 sizes, little-endian. A prior version recovers as unknown.
 /// A locked file, and the workspace's only way to lock one: std's file
 /// lock methods are disallowed everywhere else (clippy.toml). Dropping it
 /// unlocks before the close. A child that any thread spawns shares every
@@ -984,83 +871,6 @@ impl std::ops::DerefMut for LockFile {
 impl Drop for LockFile {
     fn drop(&mut self) {
         let _ = self.0.unlock();
-    }
-}
-
-struct Ledger {
-    sizes: [u64; SHARDS],
-}
-
-impl Ledger {
-    fn decode(bytes: &[u8]) -> Ledger {
-        let mut l = Ledger {
-            sizes: [UNKNOWN; SHARDS],
-        };
-        if bytes.len() == STATS_LEN && &bytes[..8] == STATS_MAGIC {
-            let word = |i: usize| {
-                u64::from_le_bytes(bytes[8 + i * 8..16 + i * 8].try_into().expect("8 bytes"))
-            };
-            for (i, s) in l.sizes.iter_mut().enumerate() {
-                *s = word(i);
-            }
-        }
-        l
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(STATS_LEN);
-        out.extend_from_slice(STATS_MAGIC);
-        for s in &self.sizes {
-            out.extend_from_slice(&s.to_le_bytes());
-        }
-        out
-    }
-
-    /// Reads the ledger under an exclusive lock, applies `f`, and writes it
-    /// back: the ledger as `f` left it. A missing or foreign ledger reads as
-    /// every size unknown. `None` when `root` is no directory or the ledger
-    /// cannot be locked; the command then leaves eviction to a later one.
-    fn update(root: &Path, f: impl FnOnce(&mut Ledger)) -> Option<Ledger> {
-        Self::transaction(root, f).map(|(ledger, ())| ledger)
-    }
-
-    /// File mutations and their accounting use one exclusive lock. The
-    /// fixed-size invalid header is the recovery intent, committed last.
-    fn transaction<R>(root: &Path, f: impl FnOnce(&mut Ledger) -> R) -> Option<(Ledger, R)> {
-        // The caller-selected root may alias its cache directory (the CLI
-        // shares object stores this way). Links below that root are still
-        // excluded by managed_dir and private-entry ownership checks.
-        if !root.is_dir() {
-            return None;
-        }
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(root.join(STATS))
-            .map(LockFile)
-            .ok()?;
-        file.lock().ok()?;
-        let mut bytes = Vec::with_capacity(STATS_LEN);
-        (&mut *file)
-            .take(u64::try_from(STATS_LEN + 1).expect("ledger limit"))
-            .read_to_end(&mut bytes)
-            .ok()?;
-        let mut l = Ledger::decode(&bytes);
-        // Persist an invalid header before any file mutation. Process
-        // interruption leaves every shard unknown, rather than silently
-        // trusting a size recorded before a successful rename or removal.
-        file.seek(SeekFrom::Start(0)).ok()?;
-        file.write_all(&[0; 8]).ok()?;
-        let result = f(&mut l);
-        let out = l.encode();
-        file.seek(SeekFrom::Start(8)).ok()?;
-        file.write_all(&out[8..]).ok()?;
-        file.set_len(out.len() as u64).ok()?;
-        file.seek(SeekFrom::Start(0)).ok()?;
-        file.write_all(STATS_MAGIC).ok()?;
-        Some((l, result))
     }
 }
 
@@ -7062,17 +6872,6 @@ mod packed {
                 let unknown = cache(n, false);
                 unrecorded(&Store::new(&unknown));
                 states.push(("total unknown", unknown, DEFAULT, true));
-                let ledger = cache(n, true);
-                {
-                    let store = DiskStore::new(ledger.clone());
-                    // Ledger recovery needs a loose entry, not executable
-                    // native code or Unix-specific permission checks.
-                    store.put(EntryKind::Clpack, &Hash128(5), b"fixture bytes");
-                }
-                std::fs::write(ledger.join("stats"), b"stale").unwrap();
-                // No collection covers it yet.
-                std::fs::remove_file(ledger.join("gc")).unwrap();
-                states.push(("stale ledger", ledger, DEFAULT, true));
                 let collecting = cache(n, false);
                 unrecorded(&Store::new(&collecting));
                 let gc = OpenOptions::new()
@@ -8477,7 +8276,7 @@ mod packed {
 
 #[cfg(test)]
 mod tests {
-    use super::{DiskStore, Ledger, LockFile, SHARDS, UNKNOWN, parse_key};
+    use super::{DiskStore, LockFile, parse_key};
     use crate::store::EntryKind;
     use hd_base::Hash128;
     use std::path::PathBuf;
@@ -8535,14 +8334,9 @@ mod tests {
     }
 
     fn total(store: &DiskStore) -> u64 {
-        let kinds = [EntryKind::Clpack];
         (0..=u8::MAX).fold(0_u64, |sum, shard| {
-            sum.saturating_add(store.scan(&kinds, shard).map_or(u64::MAX, |scan| scan.0))
+            sum.saturating_add(store.scan(shard).map_or(u64::MAX, |scan| scan.0))
         })
-    }
-
-    fn ledger(root: &std::path::Path) -> std::io::Result<Ledger> {
-        Ok(Ledger::decode(&std::fs::read(root.join("stats"))?))
     }
 
     /// Warm work depends on the keys read, not the private store's size,
@@ -8595,14 +8389,17 @@ mod tests {
     }
 
     #[test]
-    fn replacement_and_lost_publication_account_only_committed_bytes() -> std::io::Result<()> {
-        let root = scratch("replacement-ledger");
+    fn replacement_and_lost_publication_keep_the_committed_entry() -> std::io::Result<()> {
+        let root = scratch("replacement");
         let store = DiskStore::new(root.clone());
         assert!(store.collect().is_ok());
         let k = key(5, 1);
         for size in [100, 300, 40, 40] {
             store.put_loose(EntryKind::Clpack, &k, &vec![0; size]);
-            assert_eq!(ledger(&root)?.sizes[5], size as u64);
+            assert_eq!(
+                std::fs::metadata(store.path(EntryKind::Clpack, &k))?.len(),
+                size as u64
+            );
         }
         // An open temporary can disappear while its bytes are written.
         // The existing destination makes this a lost publication race.
@@ -8611,7 +8408,6 @@ mod tests {
             std::fs::remove_file(tmp)?;
             Ok(file)
         });
-        assert_eq!(ledger(&root)?.sizes[5], 40);
         assert_eq!(
             std::fs::metadata(store.path(EntryKind::Clpack, &k))?.len(),
             40
@@ -8623,7 +8419,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn private_publication_accounts_through_a_selected_root_alias() -> std::io::Result<()> {
+    fn private_publication_lands_through_a_selected_root_alias() -> std::io::Result<()> {
         use std::os::unix::fs::MetadataExt as _;
         let base = scratch("selected-root-alias");
         let root = base.join("objects");
@@ -8639,7 +8435,10 @@ mod tests {
                 .write_failed
                 .load(std::sync::atomic::Ordering::Relaxed)
         );
-        assert_eq!(ledger(&root)?.sizes[5], 11);
+        assert_eq!(
+            std::fs::metadata(root.join(format!("clpack/05/{:032x}", k.0)))?.len(),
+            11
+        );
         let owner = std::fs::metadata(store.path(EntryKind::Clpack, &k))?.uid();
         assert_eq!(
             store.get_private(EntryKind::Clpack, &k, owner).as_deref(),
@@ -8653,52 +8452,25 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn interrupted_accounting_recovers_unknown_sizes_once() -> std::io::Result<()> {
-        let root = scratch("interrupted-ledger");
-        let store = DiskStore::new(root.clone());
-        assert!(store.collect().is_ok());
-        let path = store.path(EntryKind::Clpack, &key(0, 1));
-        std::fs::create_dir_all(
-            path.parent()
-                .ok_or_else(|| std::io::Error::other("missing shard"))?,
-        )?;
-        let interrupted = std::panic::catch_unwind(|| {
-            let _ = Ledger::update(&root, |_| {
-                assert!(std::fs::write(&path, b"published before interruption").is_ok());
-                assert!(
-                    !path.exists(),
-                    "simulate interruption before accounting commits"
-                );
-            });
-        });
-        assert!(interrupted.is_err());
-        assert!(ledger(&root)?.sizes.iter().all(|&size| size == UNKNOWN));
-        assert!(store.collect().is_ok());
-        assert_eq!(ledger(&root)?.sizes[0], 29);
-        super::cost::take();
-        store.touch_loose(EntryKind::Clpack, &key(0, 1));
-        drop(store);
-        let counts = super::cost::take();
-        assert_eq!((counts.dirs_listed, counts.entries_listed), (0, 0));
-        std::fs::remove_dir_all(root)?;
-        Ok(())
-    }
-
+    #[cfg(unix)]
     #[test]
     fn incomplete_loose_inventory_cannot_grant_packed_storage_a_fresh_cap() -> std::io::Result<()> {
         use crate::store::CacheStore as _;
-        let root = scratch("incomplete-ledger");
+        use std::os::unix::fs::PermissionsExt as _;
+        let root = scratch("incomplete-inventory");
         let store = DiskStore::new(root.clone()).with_cap(0);
         store.put(EntryKind::Check, &key(0, 1), b"retained packed entry");
         store.put_loose(EntryKind::Clpack, &key(0, 2), b"retained private entry");
-        std::fs::remove_file(root.join("stats"))?;
-        std::fs::create_dir(root.join("stats"))?;
-        assert!(store.collect().is_err());
-        assert!(store.get(EntryKind::Check, &key(0, 1)).is_some());
+        let shard = root.join("clpack/00");
+        std::fs::set_permissions(&shard, std::fs::Permissions::from_mode(0o000))?;
+        // A superuser lists the shard anyway: then there is nothing to test.
+        // cost: one listing of one test shard.
+        if std::fs::read_dir(&shard).is_err() {
+            assert!(store.collect().is_err());
+            assert!(store.get(EntryKind::Check, &key(0, 1)).is_some());
+        }
+        std::fs::set_permissions(&shard, std::fs::Permissions::from_mode(0o700))?;
         assert!(store.path(EntryKind::Clpack, &key(0, 2)).is_file());
-        // Restore the ledger before Drop's independent automatic cleanup.
-        std::fs::remove_dir(root.join("stats"))?;
         drop(store);
         std::fs::remove_dir_all(root)?;
         Ok(())
@@ -8806,15 +8578,8 @@ mod tests {
     }
 
     #[test]
-    fn a_dropped_store_records_its_bytes_and_evicts_over_the_cap() {
+    fn a_store_that_wrote_loose_entries_asks_for_a_collection() {
         let root = scratch("auto");
-        let read = |r: &PathBuf| Ledger::decode(&std::fs::read(r.join("stats")).expect("ledger"));
-        // Marks a store used with no write, as a run of only hits does.
-        let run = |cap: u64| {
-            DiskStore::new(root.clone())
-                .with_cap(cap)
-                .touch_loose(EntryKind::Clpack, &key(0, 1));
-        };
         // A cap of 256 bytes is a budget of one byte per shard.
         let store = DiskStore::new(root.clone()).with_cap(256);
         for n in 0..8 {
@@ -8822,61 +8587,23 @@ mod tests {
         }
         assert_eq!(total(&store), 800);
         drop(store);
-        // A new ledger knows no shard's size, so each run scans unknown
-        // shards within its time bound until every size is known.
-        for _ in 0..SHARDS {
-            if read(&root).sizes.iter().all(|s| *s != UNKNOWN) {
-                break;
-            }
-            run(256);
-        }
+        // No collection covered the cache, so the drop collected.
         assert_eq!(total(&DiskStore::new(root.clone())), 0);
-        assert!(read(&root).sizes.iter().all(|s| *s == 0));
-        // With known sizes, a run that pushes a shard over its budget of
-        // 1000 bytes cleans it to 90%, oldest first; ties go by key.
+        // Within the interval, writes may pass a shard's budget of 1000
+        // bytes; the next collection cleans it to 90%, oldest first, ties
+        // by key.
         let cap = 256 * 1000;
         for n in 1..=2 {
             let store = DiskStore::new(root.clone()).with_cap(cap);
             store.put_loose(EntryKind::Clpack, &key(9, n), &[0; 600]);
         }
-        for _ in 0..SHARDS {
-            if read(&root).sizes[9] <= 1000 {
-                break;
-            }
-            run(cap);
-        }
-        assert_eq!(read(&root).sizes[9], 600);
-        let store = DiskStore::new(root.clone());
+        let store = DiskStore::new(root.clone()).with_cap(cap);
+        assert_eq!(total(&store), 1200);
+        assert_eq!(store.collect().map(|c| c.after).ok(), Some(600));
         assert!(!store.path(EntryKind::Clpack, &key(9, 1)).exists());
         assert!(store.path(EntryKind::Clpack, &key(9, 2)).exists());
         drop(store);
         let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn the_ledger_keeps_bytes_another_process_added() -> std::io::Result<()> {
-        let root = scratch("ledger");
-        let store = DiskStore::new(root.clone()).with_cap(256 * 1000);
-        let k = key(5, 1);
-        // Start from exact sizes, so the bounded drops below need no
-        // rescan: the test is about byte merging, not eviction timing.
-        assert_eq!(store.collect()?.after, 0);
-        store.put_loose(EntryKind::Clpack, &k, &[0; 300]);
-        drop(store);
-        let read = |r: &PathBuf| Ledger::decode(&std::fs::read(r.join("stats")).expect("ledger"));
-        assert_eq!(read(&root).sizes[5], 300);
-        assert_eq!(read(&root).sizes[6], 0);
-        // A later store over the same tree adds its own bytes.
-        let other = DiskStore::new(root.clone()).with_cap(256 * 1000);
-        other.put_loose(EntryKind::Clpack, &key(5, 2), &[0; 200]);
-        drop(other);
-        assert_eq!(read(&root).sizes[5], 500);
-        // A foreign ledger reads as unknown sizes.
-        std::fs::write(root.join("stats"), b"junk").expect("junk");
-        assert!(read(&root).sizes.iter().all(|s| *s == UNKNOWN));
-        assert_eq!(SHARDS, 256);
-        let _ = std::fs::remove_dir_all(root);
-        Ok(())
     }
 
     #[test]
@@ -8918,7 +8645,7 @@ mod tests {
     }
 
     #[test]
-    fn threads_writing_one_key_publish_whole_entries() -> std::io::Result<()> {
+    fn threads_writing_one_key_publish_whole_entries() {
         let root = scratch("same-key");
         let store = DiskStore::new(root.clone());
         assert!(store.collect().is_ok());
@@ -8939,7 +8666,6 @@ mod tests {
             store.get_loose(EntryKind::Clpack, &k).as_deref(),
             Some(&body[..])
         );
-        assert_eq!(ledger(&root)?.sizes[4], body.len() as u64);
         let dir = store.path(EntryKind::Clpack, &k);
         let left = std::fs::read_dir(dir.parent().expect("shard"))
             .expect("shard")
@@ -8947,7 +8673,6 @@ mod tests {
         assert_eq!(left, 1, "no temporary file is left behind");
         drop(store);
         let _ = std::fs::remove_dir_all(root);
-        Ok(())
     }
 
     #[cfg(unix)]

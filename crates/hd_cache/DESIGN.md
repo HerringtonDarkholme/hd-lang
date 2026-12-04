@@ -332,7 +332,6 @@ obj/
       packs                   the pack table: the packs whose home is this shard
       <32 hex>.seg            a segment: changes the log spilled, by bucket (#2458)
   clpack/<2 hex>/<32 hex>      private native code, with the existing owner checks
-  stats                       legacy/private shard ledger (§5.7)
   gc                          the collection lock and the last collection's time and cap
 ```
 
@@ -1142,7 +1141,7 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   that already fits.
 - **Physical accounting.** Final pack files, including dead/unindexed
   records, and the index count toward the compiled-data cap. Pending leased
-  writes, the 32-byte lock and the small legacy stats ledger are not
+  writes and the 32-byte lock are not
   committed entries, as with the old temporary publish files. Unindexed
   final packs and dead pending files are reclaimed by lease-aware GC.
 - **Running total (#1501).** Each shard's log header records that shard's
@@ -1176,28 +1175,22 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   each shard's lock for its commit and at most four unlinks. A frame is copied once per
   class it climbs; packs stay at most three per class plus the 8 MiB packs,
   which the cap bounds. 1,000 publishing commands leave at most 14 packs.
-- **Private/legacy accounting.** `obj/stats` tracks 256 shard sizes and the
-  packed-migration state. Publication and eviction serialize file changes
-  and their size updates with the ledger lock. Replacing a key subtracts
-  its previous size; a lost publication race adds nothing. The fixed-size
-  ledger header becomes invalid before file changes and valid only after
-  accounting commits. Process interruption or an older ledger makes sizes
-  unknown, recovered by bounded scans. An incomplete scan leaves its shard
-  unknown. The first packed publication invalidates known loose sizes once
-  so scans retire obsolete ordinary files. Known under-budget shards never
-  get listed automatically; Clpack keeps its per-shard mtime LRU. A selected
-  root may alias its directory; kind and shard links remain excluded. Automatic
-  packed cleanup subtracts known legacy bytes from the shared cap. Explicit
-  `hd cache gc` scans both namespaces and uses exact remaining legacy bytes
-  as the packed budget; incomplete loose inventory returns an error before
-  packed reclamation. The two stores do not each get a fresh 10 GiB.
+- **Private accounting (#2672).** Private Clpack code keeps no size
+  record: a command that publishes a loose entry asks for a collection,
+  which lists every loose shard and cleans each one over its share of the
+  cap by its per-shard mtime LRU. Between collections loose bytes may pass
+  the cap by one interval's writes, as ccache's cleanup lags its counters.
+  A selected root may alias its directory; kind and shard links remain
+  excluded. A collection measures the loose bytes first and gives the
+  packed store the rest of the cap. Automatic collection counts an
+  unreadable loose store as empty; explicit `hd cache gc` returns its
+  error before packed reclamation. The two stores do not each get a fresh
+  10 GiB.
 - **A command never walks (#1932).** A command's settlement applies its
   recency marks and, after a publication, one small-pack merge: O(entries
   written and marked). It then reads each shard's 112-byte log header with
   no lock. Over the cap, or unknown, it asks for a collection.
-  It also asks when the ledger knows no size for some legacy shard. Known
-  legacy shards that writes put over budget are cleaned one per command,
-  a count rather than a time; unknown ones are left to the collection.
+  It also asks when it published a private loose entry.
   The only wall-clock deadline is a wait for another run's claim or
   `solo` lock (#2056).
 - **Collection, once per interval.** `<obj>/gc` holds a lock and the start
@@ -1212,7 +1205,7 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   the cap, in one commit per shard, under that shard's lock, that keeps
   rows hit or replaced since the read. Then it removes unnamed packs with no lock,
   compacts, merges one size class, sweeps crashed files, walks again and
-  records the total. Every legacy shard is cleaned too. Cost: O(packs +
+  records the total. Every loose shard is cleaned too. Cost: O(packs +
   rows) once per interval, plus the bytes it reclaims; a shard lock
   covers that shard's index commits only. Writes within the interval can take the
   cache past the cap, as ccache's cleanup lags its counters.
@@ -1221,9 +1214,9 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   tracker, and holds the package-cache lock that other cargos wait for;
   hd's collector holds a lock no publisher or reader takes. ccache keeps
   per-directory size counters and cleans a full directory down to
-  `limit_multiple` of its share; hd's legacy ledger works the same way,
-  but the packed store needs a whole walk to find orphans, so it collects
-  whole, per interval. sccache's single server walks once at startup and
+  `limit_multiple` of its share; hd cleans its loose shards to a share
+  the same way, without counters. The packed store needs a whole walk to
+  find orphans, so it collects whole, per interval. sccache's single server walks once at startup and
   evicts on insert; hd has no server, so LRU order lives in the shared
   index. rustc's incremental GC try-locks other sessions' lock files and
   deletes only those it can lock, as hd's lease and collection locks do.
