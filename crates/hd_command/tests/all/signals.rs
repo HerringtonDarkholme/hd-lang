@@ -179,20 +179,13 @@ fn test_waits(engine: &str) {
     );
     let released = run("tests/released.hd");
     let stdout = String::from_utf8_lossy(&released.stdout);
-    if engine == "node" {
-        // Node's test host ends; `hd` reports the cases it never finished.
-        assert_eq!(released.status.code(), Some(101), "{stdout}");
-        assert!(
-            stdout.contains("the test host stopped after 0 of 1 cases"),
-            "{stdout}"
-        );
-    } else {
-        assert_eq!(
-            released.status.signal(),
-            Some(Signal::SIGTERM as i32),
-            "{stdout}"
-        );
-    }
+    // Node's test host ends by the signal, and `hd` with it, as the
+    // in-process engine's host, `hd` itself, ends (`cli.cancel.test`).
+    assert_eq!(
+        released.status.signal(),
+        Some(Signal::SIGTERM as i32),
+        "{engine}: {stdout}"
+    );
 }
 #[test]
 fn node_test_waits_complete_on_their_kind_and_release_on_cancel() {
@@ -202,4 +195,101 @@ fn node_test_waits_complete_on_their_kind_and_release_on_cancel() {
 #[test]
 fn wasmtime_test_waits_complete_on_their_kind_and_release_on_cancel() {
     test_waits("wasmtime");
+}
+
+/// `hd test` passes a SIGINT sent to `hd` alone on to the host that runs
+/// the tests, on every engine (`cli.cancel.test`, #2742). A test's wait of
+/// that kind completes and the test passes; with no wait of its kind, the
+/// signal's default action ends `hd test`.
+fn test_hears_hd(engine: &str) {
+    for (file, waits) in [("hd_waits", true), ("hd_unhandled", false)] {
+        let dir = hd_testkit::Scratch::new(
+            env!("CARGO_TARGET_TMPDIR"),
+            &format!("signals-test-hd-{engine}-{file}"),
+        );
+        let source = match file {
+            "hd_waits" => include_str!("programs/signals/hd_waits.hd"),
+            _ => include_str!("programs/signals/hd_unhandled.hd"),
+        };
+        for (path, text) in [
+            (
+                "hd.toml",
+                "[package]\nname = \"waits\"\n\n[capabilities]\nProcess = true\n\n\
+                 [dev-capabilities]\nSignals = true\n",
+            ),
+            (
+                "tasks/ready.hd",
+                include_str!("programs/signals/ready_task.hd"),
+            ),
+            ("tests/wait.hd", source),
+        ] {
+            let path = dir.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let mut child = crate::hd_cmd(&dir, &dir.cache())
+            .args(["test", "--engine", engine, "--time-limit", "60s"])
+            .process_group(0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let result = || {
+            let deadline = Instant::now() + Duration::from_mins(2);
+            while !dir.join("ready").exists() {
+                assert!(
+                    child.try_wait().unwrap().is_none(),
+                    "{engine} {file}: hd ended before the test was ready"
+                );
+                assert!(Instant::now() < deadline, "{engine} {file}: never ready");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let pid = Pid::from_raw(i32::try_from(child.id()).unwrap());
+            kill(pid, Signal::SIGINT).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(30);
+            let status = loop {
+                if let Some(status) = child.try_wait().unwrap() {
+                    break status;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "{engine} {file}: hd test did not end after the signal"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            };
+            let mut stdout = String::new();
+            child
+                .stdout
+                .take()
+                .unwrap()
+                .read_to_string(&mut stdout)
+                .unwrap();
+            if waits {
+                assert!(status.success(), "{engine}: {stdout}");
+                assert!(stdout.contains("1 passed"), "{engine}: {stdout}");
+            } else {
+                assert_eq!(
+                    status.signal(),
+                    Some(Signal::SIGINT as i32),
+                    "{engine}: {stdout}"
+                );
+            }
+        };
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(result));
+        let _ = child.kill();
+        let _ = child.wait();
+        if let Err(error) = result {
+            std::panic::resume_unwind(error);
+        }
+    }
+}
+#[test]
+fn node_test_hears_a_signal_sent_to_hd() {
+    test_hears_hd("node");
+}
+#[cfg(feature = "wasmtime")]
+#[test]
+fn wasmtime_test_hears_a_signal_sent_to_hd() {
+    test_hears_hd("wasmtime");
 }

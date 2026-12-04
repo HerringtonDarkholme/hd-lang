@@ -12,17 +12,10 @@ thread_local! {
 /// merge that places the lines, and each function body and each `by`
 /// implementation of the merge that places the bodies.
 pub fn count_skim_steps<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let previous = SKIM_STEPS.with(|c| c.replace(Some(0)));
-    let result = run();
-    let n = SKIM_STEPS.with(|c| c.replace(previous)).unwrap_or(0);
-    (result, n)
+    hd_base::work::count(&SKIM_STEPS, run)
 }
 
 /// One skim step.
 pub(crate) fn skim_step() {
-    SKIM_STEPS.with(|c| {
-        if let Some(n) = c.get() {
-            c.set(Some(n + 1));
-        }
-    });
+    hd_base::work::tally(&SKIM_STEPS, 1);
 }

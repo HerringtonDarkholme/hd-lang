@@ -126,20 +126,13 @@ thread_local! {
 /// the bounds' own and those their projections add on demand. Use the
 /// driver's serial executor to measure a whole build.
 pub fn count_env_clauses<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let previous = CLAUSES.with(|c| c.replace(Some(0)));
-    let result = run();
-    let n = CLAUSES.with(|c| c.replace(previous)).unwrap_or(0);
-    (result, n)
+    hd_base::work::count(&CLAUSES, run)
 }
 
 /// One clause added to a parameter environment.
 pub(crate) fn env_clause() {
     hd_base::work::add(hd_base::work::Counter::EnvClauses, 1);
-    CLAUSES.with(|c| {
-        if let Some(n) = c.get() {
-            c.set(Some(n + 1));
-        }
-    });
+    hd_base::work::tally(&CLAUSES, 1);
 }
 
 thread_local! {
@@ -150,19 +143,12 @@ thread_local! {
 /// lifetimes visits on this thread (`fn.type.lifetime.call.written`,
 /// `fn.type.lifetime.input`).
 pub fn count_fn_input_traces<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let previous = FN_INPUT_TRACES.with(|c| c.replace(Some(0)));
-    let result = run();
-    let n = FN_INPUT_TRACES.with(|c| c.replace(previous)).unwrap_or(0);
-    (result, n)
+    hd_base::work::count(&FN_INPUT_TRACES, run)
 }
 
 /// One part traced.
 pub(crate) fn fn_input_trace() {
-    FN_INPUT_TRACES.with(|c| {
-        if let Some(n) = c.get() {
-            c.set(Some(n + 1));
-        }
-    });
+    hd_base::work::tally(&FN_INPUT_TRACES, 1);
 }
 
 thread_local! {
@@ -172,7 +158,9 @@ thread_local! {
 /// Count the least-common-type work `run` does on this thread: one per
 /// value a site joins, and one per earlier value of the site that a join
 /// compares again (`crate::join`). Use the driver's serial executor to
-/// measure a whole build.
+/// measure a whole build. A nested count restores the outer one rather
+/// than adding into it (`tests/unit/work.rs`), so it is not
+/// `hd_base::work::count`.
 pub fn count_join_work<R>(run: impl FnOnce() -> R) -> (R, u64) {
     let previous = JOINS.with(|c| c.replace(Some(0)));
     let result = run();
@@ -198,20 +186,13 @@ thread_local! {
 /// it checks, not per memo hit). Use the driver's serial executor to
 /// measure a whole build.
 pub fn count_header_types<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let previous = HEADER_TYPES.with(|c| c.replace(Some(0)));
-    let result = run();
-    let n = HEADER_TYPES.with(|c| c.replace(previous)).unwrap_or(0);
-    (result, n)
+    hd_base::work::count(&HEADER_TYPES, run)
 }
 
 /// One type the header check walks.
 pub(crate) fn header_type() {
     hd_base::work::add(hd_base::work::Counter::HeaderTypes, 1);
-    HEADER_TYPES.with(|c| {
-        if let Some(n) = c.get() {
-            c.set(Some(n + 1));
-        }
-    });
+    hd_base::work::tally(&HEADER_TYPES, 1);
 }
 
 thread_local! {
@@ -222,19 +203,12 @@ thread_local! {
 /// this thread ([`hd_resolve::AliasUse`]), one per distinct use of an
 /// item. Use the driver's serial executor to measure a whole build.
 pub fn count_alias_uses<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let previous = ALIAS_USES.with(|c| c.replace(Some(0)));
-    let result = run();
-    let n = ALIAS_USES.with(|c| c.replace(previous)).unwrap_or(0);
-    (result, n)
+    hd_base::work::count(&ALIAS_USES, run)
 }
 
 /// One bounded alias use the header check asks the bounds of.
 pub(crate) fn alias_use() {
-    ALIAS_USES.with(|c| {
-        if let Some(n) = c.get() {
-            c.set(Some(n + 1));
-        }
-    });
+    hd_base::work::tally(&ALIAS_USES, 1);
 }
 
 thread_local! {
@@ -246,19 +220,12 @@ thread_local! {
 /// not per part it skips. Use the driver's serial executor to measure a
 /// whole build.
 pub fn count_layout_steps<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let previous = LAYOUT_STEPS.with(|c| c.replace(Some(0)));
-    let result = run();
-    let n = LAYOUT_STEPS.with(|c| c.replace(previous)).unwrap_or(0);
-    (result, n)
+    hd_base::work::count(&LAYOUT_STEPS, run)
 }
 
 /// One type the slot layout walk enters.
 pub(crate) fn layout_step() {
-    LAYOUT_STEPS.with(|c| {
-        if let Some(n) = c.get() {
-            c.set(Some(n + 1));
-        }
-    });
+    hd_base::work::tally(&LAYOUT_STEPS, 1);
 }
 
 thread_local! {
@@ -271,19 +238,12 @@ thread_local! {
 /// type holds enters (`crate::dep_results::own_proj`, `wholes`,
 /// `bare_parts`, `proj_holds`).
 pub fn count_slot_counts<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let previous = SLOT_COUNTS.with(|c| c.replace(Some(0)));
-    let result = run();
-    let n = SLOT_COUNTS.with(|c| c.replace(previous)).unwrap_or(0);
-    (result, n)
+    hd_base::work::count(&SLOT_COUNTS, run)
 }
 
 /// One type the origin-slot count, or a projection or parameter walk, enters.
 pub(crate) fn slot_count_step() {
-    SLOT_COUNTS.with(|c| {
-        if let Some(n) = c.get() {
-            c.set(Some(n + 1));
-        }
-    });
+    hd_base::work::tally(&SLOT_COUNTS, 1);
 }
 
 thread_local! {
@@ -294,20 +254,13 @@ thread_local! {
 /// (`crate::value::InlineDecls`), one per entry, not per memo hit. Use the
 /// driver's serial executor to measure a whole build.
 pub fn count_held_types<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let previous = HELD_TYPES.with(|c| c.replace(Some(0)));
-    let result = run();
-    let n = HELD_TYPES.with(|c| c.replace(previous)).unwrap_or(0);
-    (result, n)
+    hd_base::work::count(&HELD_TYPES, run)
 }
 
 /// One type a value rule walk enters.
 pub(crate) fn held_type() {
     hd_base::work::add(hd_base::work::Counter::HeldTypes, 1);
-    HELD_TYPES.with(|c| {
-        if let Some(n) = c.get() {
-            c.set(Some(n + 1));
-        }
-    });
+    hd_base::work::tally(&HELD_TYPES, 1);
 }
 
 thread_local! {
@@ -319,20 +272,13 @@ thread_local! {
 /// partitions or splits. Use the driver's serial executor to measure a
 /// whole build.
 pub fn count_decision_rows<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let previous = DECISION_ROWS.with(|c| c.replace(Some(0)));
-    let result = run();
-    let n = DECISION_ROWS.with(|c| c.replace(previous)).unwrap_or(0);
-    (result, n)
+    hd_base::work::count(&DECISION_ROWS, run)
 }
 
 /// `n` rows a decision step looks at.
 pub(crate) fn decision_rows(n: usize) {
     hd_base::work::add(hd_base::work::Counter::DecisionRows, n as u64);
-    DECISION_ROWS.with(|c| {
-        if let Some(w) = c.get() {
-            c.set(Some(w + n as u64));
-        }
-    });
+    hd_base::work::tally(&DECISION_ROWS, n);
 }
 
 thread_local! {
@@ -354,19 +300,12 @@ thread_local! {
 /// of a call's exclusivity check (`dep_results::constraints::exclusive`). Use the driver's serial executor to measure a
 /// whole build.
 pub fn count_scan_work<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let previous = SCAN_WORK.with(|c| c.replace(Some(0)));
-    let result = run();
-    let n = SCAN_WORK.with(|c| c.replace(previous)).unwrap_or(0);
-    (result, n)
+    hd_base::work::count(&SCAN_WORK, run)
 }
 
 /// `n` steps of a bounded declaration scan.
 pub(crate) fn scan_work(n: usize) {
-    SCAN_WORK.with(|c| {
-        if let Some(w) = c.get() {
-            c.set(Some(w + n as u64));
-        }
-    });
+    hd_base::work::tally(&SCAN_WORK, n);
 }
 
 thread_local! {
@@ -378,19 +317,12 @@ thread_local! {
 /// access, the sites its index offers. Use the driver's serial executor to
 /// measure a whole build.
 pub fn count_loan_pairs<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let previous = LOAN_PAIRS.with(|c| c.replace(Some(0)));
-    let result = run();
-    let n = LOAN_PAIRS.with(|c| c.replace(previous)).unwrap_or(0);
-    (result, n)
+    hd_base::work::count(&LOAN_PAIRS, run)
 }
 
 /// `n` sites offered to one access.
 pub(crate) fn loan_pairs(n: usize) {
-    LOAN_PAIRS.with(|c| {
-        if let Some(w) = c.get() {
-            c.set(Some(w + n as u64));
-        }
-    });
+    hd_base::work::tally(&LOAN_PAIRS, n);
 }
 
 thread_local! {
@@ -401,20 +333,13 @@ thread_local! {
 /// (`crate::results`): one per waiting row and per edge a settle visits.
 /// Use the driver's serial executor to measure a whole build.
 pub fn count_solve_work<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let previous = SOLVE.with(|c| c.replace(Some(0)));
-    let result = run();
-    let n = SOLVE.with(|c| c.replace(previous)).unwrap_or(0);
-    (result, n)
+    hd_base::work::count(&SOLVE, run)
 }
 
 /// `n` units of omitted-row solving work.
 pub(crate) fn solve_work(n: usize) {
     hd_base::work::add(hd_base::work::Counter::SolveWork, n as u64);
-    SOLVE.with(|c| {
-        if let Some(w) = c.get() {
-            c.set(Some(w + n as u64));
-        }
-    });
+    hd_base::work::tally(&SOLVE, n);
 }
 
 thread_local! {
@@ -424,20 +349,13 @@ thread_local! {
 /// Count the local-set work `run` does on this thread (`crate::body::LocalSet`):
 /// one per membership question or add, and one per entry a checkpoint drops.
 pub fn count_local_probes<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let previous = LOCAL_PROBES.with(|c| c.replace(Some(0)));
-    let result = run();
-    let n = LOCAL_PROBES.with(|c| c.replace(previous)).unwrap_or(0);
-    (result, n)
+    hd_base::work::count(&LOCAL_PROBES, run)
 }
 
 /// `n` units of local-set work.
 pub(crate) fn local_probes(n: usize) {
     hd_base::work::add(hd_base::work::Counter::LocalProbes, n as u64);
-    LOCAL_PROBES.with(|c| {
-        if let Some(w) = c.get() {
-            c.set(Some(w + n as u64));
-        }
-    });
+    hd_base::work::tally(&LOCAL_PROBES, n);
 }
 
 thread_local! {
@@ -449,19 +367,12 @@ thread_local! {
 /// and one per callable a shared name joins. Use the driver's serial
 /// executor to measure a whole build.
 pub fn count_plan_edges<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let previous = PLAN_EDGES.with(|c| c.replace(Some(0)));
-    let result = run();
-    let n = PLAN_EDGES.with(|c| c.replace(previous)).unwrap_or(0);
-    (result, n)
+    hd_base::work::count(&PLAN_EDGES, run)
 }
 
 /// `n` plan edges.
 pub(crate) fn plan_edges(n: usize) {
-    PLAN_EDGES.with(|c| {
-        if let Some(w) = c.get() {
-            c.set(Some(w + n as u64));
-        }
-    });
+    hd_base::work::tally(&PLAN_EDGES, n);
 }
 
 thread_local! {
@@ -473,20 +384,13 @@ thread_local! {
 /// local trait indexed, one per trait a call looks at, and one per
 /// inherent method a call's receiver is tried against.
 pub fn count_trait_lookup_work<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let previous = TRAIT_LOOKUP.with(|c| c.replace(Some(0)));
-    let result = run();
-    let n = TRAIT_LOOKUP.with(|c| c.replace(previous)).unwrap_or(0);
-    (result, n)
+    hd_base::work::count(&TRAIT_LOOKUP, run)
 }
 
 /// `n` units of trait lookup work.
-pub(crate) fn trait_lookup(n: u64) {
-    hd_base::work::add(hd_base::work::Counter::TraitLookup, n);
-    TRAIT_LOOKUP.with(|c| {
-        if let Some(w) = c.get() {
-            c.set(Some(w + n));
-        }
-    });
+pub(crate) fn trait_lookup(n: usize) {
+    hd_base::work::add(hd_base::work::Counter::TraitLookup, n as u64);
+    hd_base::work::tally(&TRAIT_LOOKUP, n);
 }
 
 thread_local! {
@@ -496,19 +400,12 @@ thread_local! {
 /// Count entries visited or indexed by global mutability questions on
 /// this thread. Use the driver's serial executor for a whole build.
 pub fn count_global_mutability_work<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let previous = GLOBAL_MUTABILITY.with(|c| c.replace(Some(0)));
-    let result = run();
-    let n = GLOBAL_MUTABILITY.with(|c| c.replace(previous)).unwrap_or(0);
-    (result, n)
+    hd_base::work::count(&GLOBAL_MUTABILITY, run)
 }
 
 /// One entry visited or probed by a global mutability question.
 pub(crate) fn global_mutability_probe() {
-    GLOBAL_MUTABILITY.with(|c| {
-        if let Some(n) = c.get() {
-            c.set(Some(n + 1));
-        }
-    });
+    hd_base::work::tally(&GLOBAL_MUTABILITY, 1);
 }
 
 thread_local! {
@@ -520,19 +417,12 @@ thread_local! {
 /// passes along an edge, and each solved set a reader iterates or probes.
 /// Use the driver's serial executor to measure a whole build.
 pub fn count_loan_words<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let previous = LOAN_WORDS.with(|c| c.replace(Some(0)));
-    let result = run();
-    let n = LOAN_WORDS.with(|c| c.replace(previous)).unwrap_or(0);
-    (result, n)
+    hd_base::work::count(&LOAN_WORDS, run)
 }
 
 /// `n` loan-set words read or written.
 pub(crate) fn loan_words(n: usize) {
-    LOAN_WORDS.with(|c| {
-        if let Some(w) = c.get() {
-            c.set(Some(w + n as u64));
-        }
-    });
+    hd_base::work::tally(&LOAN_WORDS, n);
 }
 
 thread_local! {
@@ -543,21 +433,12 @@ thread_local! {
 /// looks up on this thread (`data.shared.per-variant`): one per variant
 /// indexed and one per syntax variant looked up.
 pub fn count_shared_variant_probes<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let previous = SHARED_VARIANT_PROBES.with(|c| c.replace(Some(0)));
-    let result = run();
-    let n = SHARED_VARIANT_PROBES
-        .with(|c| c.replace(previous))
-        .unwrap_or(0);
-    (result, n)
+    hd_base::work::count(&SHARED_VARIANT_PROBES, run)
 }
 
 /// One variant indexed or looked up.
 pub(crate) fn shared_variant_probe() {
-    SHARED_VARIANT_PROBES.with(|c| {
-        if let Some(n) = c.get() {
-            c.set(Some(n + 1));
-        }
-    });
+    hd_base::work::tally(&SHARED_VARIANT_PROBES, 1);
 }
 
 #[cfg(feature = "testing")]

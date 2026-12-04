@@ -1,0 +1,27 @@
+# test: TimeError.OutOfRange has one general text for timestamp and calendar range failures
+# Spec std/time Broken-down Time: std-time.time-error.out-of-range-text, std-time.datetime.conversion-range, std-time.datetime.add.range.
+use std.testing.assert_equal
+use std.time.{DateTime, Timestamp, UtcOffset, TimeError}
+
+fn text(result: Result[DateTime, TimeError]) -> string:
+    match result:
+        .Ok(_) => "in range"
+        .Err(error) => "$error"
+
+tests:
+    it("displays the same general text for every range failure"):
+        assert_equal("${TimeError.OutOfRange}", "the value is outside the supported range")
+
+    it("a timestamp outside i64 milliseconds gives that text"):
+        let mut value = Timestamp::from_unix_milliseconds(9223372036854775807)
+            .to_datetime(UtcOffset::utc())
+        value.nanosecond += 1000000
+        match value.to_timestamp():
+            .Ok(_) => assert_equal("in range", "out of range")
+            .Err(error) => assert_equal("$error", "the value is outside the supported range")
+
+    it("a calendar result outside the i32 years gives that text"):
+        last := Timestamp::from_unix_milliseconds(0).to_datetime(UtcOffset::utc())
+        last_year := DateTime { ...last, year: 2147483647, month: 12, day: 31 }
+        assert_equal(text(last_year.add_days(1)), "the value is outside the supported range")
+        assert_equal(text(last_year.add_months(1)), "the value is outside the supported range")

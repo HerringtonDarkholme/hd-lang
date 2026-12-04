@@ -33,6 +33,7 @@
 // One JSON line per result record (cases.ts) goes to standard output.
 import { readFileSync, writeSync } from "node:fs";
 import { exitPast } from "./node.ts";
+import { configureSignalRelay } from "./signals.ts";
 import { configOf, prestart, supervise } from "./test-run.ts";
 
 // Writes all of `text` to standard output. A pipe takes a long line, such
@@ -123,6 +124,8 @@ if (typeof config.node === "string" && olderThan(process.versions.node, config.n
   );
   process.exit(OLD_NODE);
 }
+// Each signal `hd` hears comes through its relay (`cli.cancel.test`).
+configureSignalRelay(config.signalFile, true);
 // The cases' worker loads the host while the program compiles.
 prestart();
 // Every result is written; `hd` reads the results, not the status.

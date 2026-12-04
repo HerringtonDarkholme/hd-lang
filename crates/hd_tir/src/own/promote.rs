@@ -290,21 +290,11 @@ thread_local! {
 /// Counts, on this thread while `run` runs, each instruction and operand
 /// a [`Census`] reads and each argument a promotion check looks up.
 pub fn count_census<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let outer = CENSUS_WORK.with(|w| w.replace(Some(0)));
-    let out = run();
-    let work = CENSUS_WORK.with(|w| w.replace(outer)).unwrap_or(0);
-    if let Some(outer) = outer {
-        CENSUS_WORK.with(|w| w.set(Some(outer + work)));
-    }
-    (out, work)
+    hd_base::work::count(&CENSUS_WORK, run)
 }
 
 fn census_work(n: usize) {
-    CENSUS_WORK.with(|w| {
-        if let Some(k) = w.get() {
-            w.set(Some(k + n as u64));
-        }
-    });
+    hd_base::work::tally(&CENSUS_WORK, n);
 }
 
 impl Census {
