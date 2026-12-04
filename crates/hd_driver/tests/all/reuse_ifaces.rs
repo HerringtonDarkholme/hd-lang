@@ -1,7 +1,7 @@
 //! `Packages::reuse` (#1423): a later build takes each unit interface an
 //! earlier build of the caller left, instead of reading and decoding its
-//! `iface` entry again, and builds what a build without it builds. A unit
-//! whose key moved is read as usual.
+//! row again, and builds what a build without it builds. A unit whose key
+//! moved is built as usual.
 
 use hd_cache::MemoryStore;
 use hd_driver::{Executor, Goal, Host, Output, Packages, Reuse, build_packages};
@@ -25,11 +25,6 @@ fn program() -> Goal {
     }
 }
 
-fn iface_reads(out: &Output) -> usize {
-    out.counters.hits.get("iface").copied().unwrap_or(0)
-        + out.counters.misses.get("iface").copied().unwrap_or(0)
-}
-
 const MAIN: &str = include_str!("programs/reuse_ifaces/main.hd");
 
 #[test]
@@ -43,8 +38,10 @@ fn a_program_build_takes_the_interfaces_its_check_build_left() {
     assert!(fresh.wasm.is_some(), "{}", fresh.render());
     assert_eq!(reused.wasm, fresh.wasm);
     assert_eq!(reused.render(), fresh.render());
-    assert_eq!(iface_reads(&reused), 0);
-    assert!(iface_reads(&fresh) > 0);
+    // The check's rows are test-role records, which a program build does
+    // not read: without the reuse, it builds every interface.
+    assert!(reused.counters.ifaces_built.is_empty());
+    assert!(!fresh.counters.ifaces_built.is_empty());
     // What the program build decoded is its own count, not the check's.
     assert!(
         reused.counters.iface_records <= fresh.counters.iface_records,
@@ -66,7 +63,6 @@ fn a_unit_whose_key_moved_is_read_again() {
     assert_eq!(reused.wasm, fresh.wasm);
     // The edited module's unit alone: std's interfaces are taken.
     assert_eq!(reused.counters.ifaces_built, ["app.main"]);
-    assert_eq!(iface_reads(&reused), 1);
 }
 
 #[test]
@@ -78,7 +74,7 @@ fn a_reused_interface_reports_its_header_findings_again() {
     assert!(check.diags.has_errors(), "{}", check.render());
     let reused = build(text, &store, &program(), Some(&reuse));
     let fresh = build(text, &store, &program(), None);
-    assert_eq!(iface_reads(&reused), 0);
+    assert!(reused.counters.ifaces_built.is_empty());
     assert_eq!(reused.render(), fresh.render());
     assert!(reused.diags.has_errors());
 }
@@ -106,8 +102,7 @@ fn assert_anonymous_warm_reads(text: &str) {
     assert!(!warm.diags.has_errors(), "{}", warm.render());
     assert_eq!(warm.wasm, cold.wasm);
     assert_eq!(warm.render(), cold.render());
-    assert!(warm.counters.hit("iface") > 0);
-    assert_eq!(warm.counters.miss("iface"), 0);
+    assert!(warm.counters.ifaces_built.is_empty());
     assert!(warm.counters.bodies_owned.is_empty());
 }
 

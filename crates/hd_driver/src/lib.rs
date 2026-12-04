@@ -1675,19 +1675,12 @@ fn session_uses(table: &ModuleTable, repl: &ReplInputs, m: usize) -> Vec<String>
 
 /// A claimed miss the task still owes a put: dropping it abandons the
 /// claim, a no-op once the entry is put ([`Run::lookup_owed`]).
+/// `GraphParts::claimed` holds one handed on to the graph part tasks.
 #[must_use = "dropping the guard at once ends the claim before the put"]
 struct Owed<'s> {
     store: &'s dyn CacheStore,
     kind: EntryKind,
     key: Hash128,
-}
-
-impl Owed<'_> {
-    /// Passes the claim to the tasks that compute the entry; the last of
-    /// them ends it with a guard of its own (`GraphParts::claimed`).
-    fn hand_on(self) {
-        std::mem::forget(self);
-    }
 }
 
 impl Drop for Owed<'_> {
@@ -2936,10 +2929,22 @@ fn build_packages_inner(
     }
     drop(stored);
     let setup = phase("run setup");
-    // Every stamped source set, including std, uses the same lazy skim record.
-    let identities: Vec<Option<(Hash128, bool)>> = sets
+    // Every set keeps its rows, interfaces included, under a name: its
+    // own, or its package's for a set with none, as a REPL session's, a
+    // test's or a fixture's. Every row checks its own key (#2723). A REPL
+    // input lists the session up to it, so the later inputs' rows stay.
+    let session = matches!(goal, Goal::ReplInput { .. });
+    let identities: Vec<(Hash128, bool)> = sets
         .iter()
-        .map(|source| source.identity().map(|id| (id, source.partial())))
+        .zip(&table.identities)
+        .map(|(source, package)| {
+            let id = source.identity().unwrap_or_else(|| {
+                let mut h = hd_base::StableHasher::new("unnamed-source-set");
+                h.str(package);
+                h.finish()
+            });
+            (id, session || source.partial())
+        })
         .collect();
     let files = skims::FileSkims::new(
         host.store,
@@ -3274,6 +3279,7 @@ fn build_packages_inner(
             }
         }
         g.add(TaskKind::UnitGraph, &skims);
+        let _graph_claim = GraphClaim(&run);
         let exec = |id: TaskId, kind: TaskKind, sp: &dyn Spawn| run.exec(id, kind, sp);
         let left = match host.executor {
             Executor::Serial(order) => SerialScheduler { order }.run(&mut g, &exec),
@@ -5020,62 +5026,28 @@ impl Run<'_> {
                 iface_key(own, &rows)
             }
         };
-        // The indexed source-set record owns these canonical sections: do not
-        // look up or store a second copy under an individual interface key.
-        if !input
-            && !broken
+        // The unit's row of its source set's record (`rows`), checked
+        // against the key its read list answers to in this run.
+        if !broken
             && let Some((key, row)) = self.rows.iface(&self.table, fi, own)
             && let Some(reads) = decode_reads(&row[0])
             && key_of(&reads) == key
             && let sections = &row[1..]
             && let Some(mentions) = self.iface_hit(fi, sections, None)
         {
-            if let Some(diags) = sections.get(1).and_then(|d| decode_iface_diags(d)) {
-                self.leave_reused(fi, own, reads, key, diags, &mentions);
-            }
-            return;
-        }
-        let (stored, _owed_reads) = if input || broken {
-            (None, None)
-        } else {
-            match self.lookup_owed(EntryKind::Iface, own) {
-                Ok(s) => (s.into_iter().next(), None),
-                Err(owed) => (None, Some(owed)),
-            }
-        };
-        let last = stored.as_deref().and_then(decode_reads);
-        let names = self.names();
-        let last_key = (input || last.is_some()).then(|| key_of(last.as_deref().unwrap_or(&[])));
-        // The interface this run computes may key on other reads than
-        // the last run's: then the missed key is never put, and its
-        // guard ends the claim.
-        let mut _owed = None;
-        if let Some(key) = last_key.filter(|_| !broken)
-            && let Some(sections) = self
-                .lookup_owed(EntryKind::Iface, key)
-                .map_err(|owed| _owed = Some(owed))
-                .ok()
-            && let Some(mentions) = self.iface_hit(fi, &sections, None)
-        {
-            if let (Some(reads), Some(diags)) = (
-                last.as_ref().filter(|_| !input),
-                sections.get(1).and_then(|d| decode_iface_diags(d)),
-            ) {
-                self.leave_reused(fi, own, reads.clone(), key, diags, &mentions);
-            }
-            if let Some(reads) = stored.as_deref().filter(|_| !input) {
-                self.rows
-                    .record_iface(&self.table, fi, (own, key), reads, &sections);
-            }
             let m = unit.modules[0].idx();
             self.keep_input(
                 m,
                 |e| &mut e.iface,
                 || sections.iter().map(|section| section.to_vec()).collect(),
             );
-            self.keep_input(m, |e| &mut e.mentions, || mentions);
+            self.keep_input(m, |e| &mut e.mentions, || mentions.clone());
+            if !input && let Some(diags) = sections.get(1).and_then(|d| decode_iface_diags(d)) {
+                self.leave_reused(fi, own, reads, key, diags, &mentions);
+            }
             return;
         }
+        let names = self.names();
         let mods: Vec<hd_resolve::ModIn<'_>> =
             unit.modules.iter().map(|m| self.mod_in(m.idx())).collect();
         let world = hd_resolve::Recorded::new(self);
@@ -5096,6 +5068,9 @@ impl Run<'_> {
             }
         }
         let all: Vec<Item> = out.modules.into_iter().flat_map(|m| m.items).collect();
+        for item in &all {
+            names.record_params(item);
+        }
         let hidden = if input {
             hd_base::HashSet::default()
         } else {
@@ -5163,19 +5138,10 @@ impl Run<'_> {
         let sections = [
             &blob, &dsec, &asec, &psec, &lsec, &usec, &hsec, &msec, &docs,
         ];
-        let retained = !input && self.rows.keeps_interfaces(&self.table, fi);
-        if !broken && !retained {
-            self.put(EntryKind::Iface, key, &sections.map(Vec::as_slice));
-        }
-        // Stable source sets publish their canonical record at finish.
-        // Other callers publish the canonical entry before its read list.
-        if !input && !broken {
-            let bytes = encode_reads(&reads);
-            if !retained && stored.as_deref() != Some(bytes.as_slice()) {
-                self.put(EntryKind::Iface, own, &[&bytes]);
-            }
+        // The source set's record is published when the run finishes.
+        if !broken {
             self.rows
-                .record_iface(&self.table, fi, (own, key), &bytes, &sections);
+                .record_iface(fi, (own, key), &encode_reads(&reads), &sections);
         }
         self.keep_input(
             unit.modules[0].idx(),
@@ -6177,17 +6143,6 @@ impl Run<'_> {
         {
             return;
         }
-        let mut _owed = None;
-        if parses
-            && let Some(sections) = self
-                .lookup_owed(EntryKind::Graph, key)
-                .map_err(|owed| _owed = Some(owed))
-                .ok()
-            && self.header_hit(fi, &own, &sections)
-        {
-            self.rows.record_header(&self.table, fi, key, &sections);
-            return;
-        }
         self.computed(Stage::HeaderCheck);
         let Some(context) = self.check_view([fid]).filter(|c| !c.metadata.missing) else {
             self.blocked(Stage::HeaderCheck);
@@ -6247,11 +6202,17 @@ impl Run<'_> {
         let Some(findings) = self.stage(Stage::HeaderCheck, r) else {
             return;
         };
-        let bytes = encode_header_findings(&findings, &lookup.own_index);
+        // Indexed as `header_hit` decodes them: by the interface's items.
+        let index: HashMap<DefId, usize> = own
+            .items
+            .defs()
+            .iter()
+            .enumerate()
+            .map(|(i, d)| (*d, i))
+            .collect();
+        let bytes = encode_header_findings(&findings, &index);
         if parses {
-            self.put(EntryKind::Graph, key, &[&bytes, &uses]);
-            self.rows
-                .record_header(&self.table, fi, key, &[&bytes, &uses]);
+            self.rows.record_header(fi, key, &[&bytes, &uses]);
         }
         self.keep_input(
             unit.modules[0].idx(),
@@ -6779,11 +6740,14 @@ impl Run<'_> {
         if g.left.fetch_sub(1, std::sync::atomic::Ordering::AcqRel) != 1 {
             return;
         }
-        let _owed = g.claimed.then(|| Owed {
-            store: self.host.store,
-            kind: EntryKind::Graph,
-            key: g.key,
-        });
+        let _owed = g
+            .claimed
+            .swap(false, std::sync::atomic::Ordering::AcqRel)
+            .then(|| Owed {
+                store: self.host.store,
+                kind: EntryKind::Graph,
+                key: g.key,
+            });
         let Some(parts) = g
             .slots
             .iter()
@@ -6849,7 +6813,7 @@ impl Run<'_> {
                 units: units.to_vec(),
                 slots: (0..keys.len()).map(|_| OnceLock::new()).collect(),
                 left: std::sync::atomic::AtomicUsize::new(keys.len()),
-                claimed: owed.map(Owed::hand_on).is_some(),
+                claimed: std::sync::atomic::AtomicBool::new(owed.map(std::mem::forget).is_some()),
             });
             return false;
         };
@@ -9671,7 +9635,7 @@ impl Run<'_> {
             })
         {
             let source = self.skim_of(m).file.source_hash;
-            self.rows.record(&self.table, m, key, source, sections);
+            self.rows.record(m, key, source, sections);
         }
     }
 
@@ -11606,6 +11570,18 @@ impl Run<'_> {
             return Vec::new();
         };
         let mut roots = vec![m];
+        // The runtime's inits include those of every module whose functions
+        // emitted code calls (`hd_wasm::runtime_items`), as std.rt.loan,
+        // which no hd code uses.
+        if entry == self.init_runtime() {
+            for (path, _) in hd_wasm::runtime_items(self.checked(), self.report()) {
+                if let Some(id) = self.table.module(path).map(ModuleId::idx)
+                    && !roots.contains(&id)
+                {
+                    roots.push(id);
+                }
+            }
+        }
         if matches!(self.goal, Goal::Tests { .. }) && self.role(m) == "test" {
             roots.extend(
                 self.skim_of(m)
@@ -13224,8 +13200,23 @@ struct GraphParts {
     slots: Vec<OnceLock<Option<Vec<u8>>>>,
     left: std::sync::atomic::AtomicUsize,
     /// Whether the entry's miss is claimed, which the last part ends:
-    /// with the put, or, when a part has none, without it.
-    claimed: bool,
+    /// with the put, or, when a part has none, without it. A run that
+    /// stops before then ends it as it unwinds ([`GraphClaim`]).
+    claimed: std::sync::atomic::AtomicBool,
+}
+
+/// Ends the graph entry's claim of a run that stops before its last
+/// part does (#2021): an internal stop in a part unwinds past it.
+struct GraphClaim<'r, 'a>(&'r Run<'a>);
+
+impl Drop for GraphClaim<'_, '_> {
+    fn drop(&mut self) {
+        if let Some(g) = self.0.graph_parts.get()
+            && g.claimed.swap(false, std::sync::atomic::Ordering::AcqRel)
+        {
+            self.0.host.store.abandon(EntryKind::Graph, &g.key);
+        }
+    }
 }
 
 /// The sections of a package's `graph` entry: an index holding, per

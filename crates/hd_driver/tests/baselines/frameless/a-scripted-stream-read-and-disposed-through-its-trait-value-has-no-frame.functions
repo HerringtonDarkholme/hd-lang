@@ -13,8 +13,10 @@ std/rt.alloc/metadata#0
 std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
+std/rt.loan/find#0
 std/rt.alloc/release_known#0
 std/rt.hash/hash_bytes_long#0
+std/rt.loan/init.init#0
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 std/rt.alloc/release#0
@@ -24,11 +26,13 @@ std/rt.cycle/item#0
 std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/collections.deque/impl[T] Deque[T].pop_front#0 [std.net.ScriptedConnection]
+std/rt.loan/remove#0
 std/net/impl ScriptedStream.is_closed#0
 std/rt.alloc/unlink#0
 std/net/impl ScriptedStream.written#0
 std/rt.alloc/retain#0
 std/rt.cycle/sweep#0
+std/rt.loan/grow#0
 std/collections.deque/impl[T] Deque[T].push_back#0 [std.net.ScriptedConnection]
 std/rt.hash/hash_string#0
 std/rt.alloc/free#0
@@ -37,6 +41,7 @@ std/net/impl ScriptedNet.add_connection#0
 std/rt.alloc/claim#0
 std/collections.deque/impl[T] Deque[T].slot#0 [std.net.ScriptedConnection]
 std/net/impl TcpStream for ScriptedStream.write#0
+std/rt.loan/loan_unshare#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/retain_known#0
 std/rt.alloc/alloc#0
@@ -52,6 +57,7 @@ std/rt.cycle/collection_due#0
 std/rt.hash/rotate_right#0
 std/rt.cycle/drop_root#0
 std/net/impl TcpStream for ScriptedStream.read#0
+std/rt.loan/loan_shared#0
 std/rt.cycle/mark#0
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [std.net.ScriptedConnection]
 std/rt.hash/hash_bytes#0
@@ -63,6 +69,7 @@ std/rt.bytes/write_unsigned_sized#0
 std/rt.alloc/take#0
 std/rt.cycle/init.init#0
 std/format/impl Display for bool.to_string#0
+std/rt.loan/loan_share#0
 std/rt.alloc/release_value#0 [std.net.ScriptedConnection]
 std/rt.alloc/retain_value#0 [std.net.ScriptedConnection]
 std/rt.alloc/release_value#0 [Result[List[u8], std.net.NetError]]
@@ -97,9 +104,6 @@ rt:panic#11
 rt:panic#12
 rt:panic#13
 rt:panic_str
-rt:loan_share
-rt:loan_unshare
-rt:loan_shared
 rt:panic_with
 rt:to_buf
 rt:new
@@ -186,7 +190,9 @@ std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
+std/rt.loan/find#0
 std/rt.hash/hash_bytes_long#0
+std/rt.loan/init.init#0
 std/rt.cycle/takes_part#0
 std/rt.checked/retain#0
 std/rt.checked/allocate#0
@@ -199,11 +205,13 @@ std/rt.alloc/move_table#0
 std/rt.checked/audit#0
 std/collections.deque/impl[T] Deque[T].pop_front#0 [std.net.ScriptedConnection]
 std/rt.checked/skipped_test#0
+std/rt.loan/remove#0
 std/rt.checked/release_known#0
 std/net/impl ScriptedStream.is_closed#0
 std/rt.alloc/unlink#0
 std/net/impl ScriptedStream.written#0
 std/rt.cycle/sweep#0
+std/rt.loan/grow#0
 std/collections.deque/impl[T] Deque[T].push_back#0 [std.net.ScriptedConnection]
 std/rt.checked/unique_checks#0
 std/rt.hash/hash_string#0
@@ -212,6 +220,7 @@ std/net/impl ScriptedNet.add_connection#0
 std/rt.alloc/claim#0
 std/collections.deque/impl[T] Deque[T].slot#0 [std.net.ScriptedConnection]
 std/net/impl TcpStream for ScriptedStream.write#0
+std/rt.loan/loan_unshare#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
 std/rt.alloc/alloc#0
@@ -234,6 +243,7 @@ std/rt.checked/skipped_tests#0
 std/rt.cycle/drop_root#0
 std/rt.checked/hold#0
 std/net/impl TcpStream for ScriptedStream.read#0
+std/rt.loan/loan_shared#0
 std/rt.cycle/mark#0
 std/rt.checked/init.init#0
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [std.net.ScriptedConnection]
@@ -246,6 +256,7 @@ std/rt.bytes/write_unsigned_sized#0
 std/rt.alloc/take#0
 std/rt.cycle/init.init#0
 std/format/impl Display for bool.to_string#0
+std/rt.loan/loan_share#0
 std/rt.alloc/release_value#0 [std.net.ScriptedConnection]
 std/rt.alloc/retain_value#0 [std.net.ScriptedConnection]
 std/rt.alloc/release_value#0 [Result[List[u8], std.net.NetError]]
@@ -281,9 +292,6 @@ rt:panic#11
 rt:panic#12
 rt:panic#13
 rt:panic_str
-rt:loan_share
-rt:loan_unshare
-rt:loan_shared
 rt:panic_with
 rt:to_buf
 rt:new
@@ -357,8 +365,10 @@ std/rt.alloc/metadata#0
 std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
+std/rt.loan/find#0
 std/rt.alloc/release_known#0
 std/rt.hash/hash_bytes_long#0
+std/rt.loan/init.init#0
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 std/rt.alloc/release#0
@@ -367,9 +377,11 @@ app/main/main#0
 std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/collections.deque/impl[T] Deque[T].pop_front#0 [std.net.ScriptedConnection]
+std/rt.loan/remove#0
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
 std/rt.cycle/sweep#0
+std/rt.loan/grow#0
 std/collections.deque/impl[T] Deque[T].push_back#0 [std.net.ScriptedConnection]
 std/rt.hash/hash_string#0
 std/rt.alloc/free#0
@@ -378,6 +390,7 @@ std/net/impl ScriptedNet.add_connection#0
 std/rt.alloc/claim#0
 std/collections.deque/impl[T] Deque[T].slot#0 [std.net.ScriptedConnection]
 std/net/impl TcpStream for ScriptedStream.write#0
+std/rt.loan/loan_unshare#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/retain_known#0
 std/rt.alloc/alloc#0
@@ -392,6 +405,7 @@ std/rt.alloc/init.init#0
 std/rt.cycle/collection_due#0
 std/rt.hash/rotate_right#0
 std/net/impl TcpStream for ScriptedStream.read#0
+std/rt.loan/loan_shared#0
 std/rt.cycle/mark#0
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [std.net.ScriptedConnection]
 std/rt.hash/hash_bytes#0
@@ -403,6 +417,7 @@ std/rt.bytes/write_unsigned_sized#0
 std/rt.alloc/take#0
 std/rt.cycle/init.init#0
 std/format/impl Display for bool.to_string#0
+std/rt.loan/loan_share#0
 std/rt.alloc/release_value#0 [std.net.ScriptedConnection]
 std/rt.alloc/retain_value#0 [std.net.ScriptedConnection]
 std/rt.alloc/release_value#0 [Result[List[u8], std.net.NetError]]
@@ -435,9 +450,6 @@ rt:panic#9
 rt:panic#10
 rt:panic#11
 rt:panic_str
-rt:loan_share
-rt:loan_unshare
-rt:loan_shared
 rt:panic_with
 rt:to_buf
 rt:new
@@ -524,7 +536,9 @@ std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
+std/rt.loan/find#0
 std/rt.hash/hash_bytes_long#0
+std/rt.loan/init.init#0
 std/rt.cycle/takes_part#0
 std/rt.checked/retain#0
 std/rt.checked/allocate#0
@@ -536,9 +550,11 @@ std/rt.alloc/move_table#0
 std/rt.checked/audit#0
 std/collections.deque/impl[T] Deque[T].pop_front#0 [std.net.ScriptedConnection]
 std/rt.checked/skipped_test#0
+std/rt.loan/remove#0
 std/rt.checked/release_known#0
 std/rt.alloc/unlink#0
 std/rt.cycle/sweep#0
+std/rt.loan/grow#0
 std/collections.deque/impl[T] Deque[T].push_back#0 [std.net.ScriptedConnection]
 std/rt.checked/unique_checks#0
 std/rt.hash/hash_string#0
@@ -547,6 +563,7 @@ std/net/impl ScriptedNet.add_connection#0
 std/rt.alloc/claim#0
 std/collections.deque/impl[T] Deque[T].slot#0 [std.net.ScriptedConnection]
 std/net/impl TcpStream for ScriptedStream.write#0
+std/rt.loan/loan_unshare#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
 std/rt.alloc/alloc#0
@@ -568,6 +585,7 @@ std/rt.checked/freeable#0
 std/rt.checked/skipped_tests#0
 std/rt.checked/hold#0
 std/net/impl TcpStream for ScriptedStream.read#0
+std/rt.loan/loan_shared#0
 std/rt.cycle/mark#0
 std/rt.checked/init.init#0
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [std.net.ScriptedConnection]
@@ -580,6 +598,7 @@ std/rt.bytes/write_unsigned_sized#0
 std/rt.alloc/take#0
 std/rt.cycle/init.init#0
 std/format/impl Display for bool.to_string#0
+std/rt.loan/loan_share#0
 std/rt.alloc/release_value#0 [std.net.ScriptedConnection]
 std/rt.alloc/retain_value#0 [std.net.ScriptedConnection]
 std/rt.alloc/release_value#0 [Result[List[u8], std.net.NetError]]
@@ -612,9 +631,6 @@ rt:panic#9
 rt:panic#10
 rt:panic#11
 rt:panic_str
-rt:loan_share
-rt:loan_unshare
-rt:loan_shared
 rt:panic_with
 rt:to_buf
 rt:new
