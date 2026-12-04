@@ -30,12 +30,15 @@ pub struct StdSources(Arc<Inner>);
 impl StdSources {
     /// Reads a build-generated manifest. Its identity must match the compiler;
     /// installation verifies the archive containing the manifest and files.
-    /// `remedy` tells the user how this installation is repaired.
+    /// `version` is the compiler's release version, which a mismatch names
+    /// beside the manifest's (`cli.command.std-version`). `remedy` tells the
+    /// user how a missing installation is repaired.
     /// cost: O(manifest bytes + path bytes + file count), no source reads.
     pub fn open(
         root: &Path,
         manifest: &Path,
         expected: Hash128,
+        version: &str,
         remedy: &str,
     ) -> Result<Self, String> {
         if !root.is_dir() {
@@ -50,16 +53,26 @@ impl StdSources {
                 manifest.display()
             )
         })?;
-        let decoded = hd_project::std_bundle::decode_manifest(&bytes)
-            .map_err(|error| format!("invalid std manifest {}: {error}", manifest.display()))?;
-        if decoded.hash != expected {
+        // The header alone names a mismatch, even in a format this compiler
+        // cannot decode further; a matching identity has this format.
+        if let Some((found, built_by)) = hd_project::std_bundle::manifest_identity(&bytes)
+            && found != expected
+        {
+            let built_by = built_by.map_or_else(
+                || "an older hd".to_owned(),
+                |built_by| format!("hd {built_by}"),
+            );
             return Err(format!(
-                "std manifest {} does not match this compiler (expected {:032x}, found {:032x}); {remedy}",
-                manifest.display(),
-                expected.0,
-                decoded.hash.0
+                "the std tree {} is from {built_by}, and this compiler is hd {version} \
+                 (std identity {:032x}, expected {:032x}); \
+                 reinstall the release, or rebuild `hd_command` and repackage std",
+                root.display(),
+                found.0,
+                expected.0
             ));
         }
+        let decoded = hd_project::std_bundle::decode_manifest(&bytes)
+            .map_err(|error| format!("invalid std manifest {}: {error}", manifest.display()))?;
         let files = decoded
             .files
             .into_iter()
@@ -171,10 +184,10 @@ mod tests {
             Self(root)
         }
         fn manifest(&self) -> Hash128 {
-            let bytes = hd_project::std_bundle::encode_manifest(&[
-                ("a.hd", "contents"),
-                ("b.hd", "missing"),
-            ])
+            let bytes = hd_project::std_bundle::encode_manifest(
+                &[("a.hd", "contents"), ("b.hd", "missing")],
+                "0.0.1",
+            )
             .expect("encode manifest");
             let hash = hd_project::std_bundle::decode_manifest(&bytes)
                 .expect("decode manifest")
@@ -183,7 +196,7 @@ mod tests {
             hash
         }
         fn open(&self, hash: Hash128) -> Result<StdSources, String> {
-            StdSources::open(&self.0, &self.0.join(MANIFEST), hash, "reinstall")
+            StdSources::open(&self.0, &self.0.join(MANIFEST), hash, "0.0.2", "reinstall")
         }
     }
     impl Drop for Fixture {
@@ -221,7 +234,11 @@ mod tests {
         let fixture = Fixture::new();
         let hash = fixture.manifest();
         let wrong = fixture.open(Hash128(hash.0 ^ 1));
-        assert!(matches!(wrong, Err(message) if message.contains("does not match this compiler")));
+        assert!(
+            matches!(&wrong, Err(message) if message.contains("is from hd 0.0.1, and this compiler is hd 0.0.2")),
+            "{:?}",
+            wrong.err()
+        );
         let sources = fixture.open(hash).expect("matching identity");
         std::fs::write(fixture.0.join("a.hd"), "different length").expect("changed source");
         assert!(sources.text("a.hd").is_none());

@@ -449,16 +449,7 @@ impl NodeInstance {
             &self.host_providers,
         );
         #[cfg(unix)]
-        let text = {
-            let mut text = text;
-            text.pop();
-            let _ = write!(
-                text,
-                ",\"signalFile\":{}}}",
-                quote(&relay.path.to_string_lossy())
-            );
-            text
-        };
+        let text = relay.configure(text);
         if let Err(e) = std::fs::write(&config, text) {
             return Outcome::Internal(format!("{}: {e}", config.display()));
         }
@@ -482,6 +473,7 @@ impl NodeInstance {
                 };
                 #[cfg(unix)]
                 {
+                    relay.attach(&child)?;
                     relay.wait(&mut child)
                 }
                 #[cfg(not(unix))]
@@ -582,17 +574,35 @@ impl SignalRelay {
             path,
         })
     }
+    /// `config`, a host configuration's JSON object, with the relay's file
+    /// as its `signalFile` (`signals.ts`).
+    fn configure(&self, mut config: String) -> String {
+        config.pop();
+        let _ = write!(
+            config,
+            ",\"signalFile\":{}}}",
+            quote(&self.path.to_string_lossy())
+        );
+        config
+    }
+    /// Forwards to `child` from now on, and wakes it for any signal heard
+    /// before it started.
+    fn attach(&self, child: &std::process::Child) -> std::io::Result<()> {
+        let raw = i32::try_from(child.id()).map_err(std::io::Error::other)?;
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let pid = nix::unistd::Pid::from_raw(raw);
+        state.pid = Some(pid);
+        if state.last.is_some() {
+            let _ = nix::sys::signal::kill(pid, FORWARD);
+        }
+        Ok(())
+    }
+    /// Waits for the [attached](Self::attach) `child` to end and reaps it.
     fn wait(&self, child: &mut std::process::Child) -> std::io::Result<std::process::ExitStatus> {
         use std::sync::PoisonError;
-        let raw = i32::try_from(child.id()).map_err(std::io::Error::other)?;
-        {
-            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-            let pid = nix::unistd::Pid::from_raw(raw);
-            state.pid = Some(pid);
-            if state.last.is_some() {
-                let _ = nix::sys::signal::kill(pid, FORWARD);
-            }
-        }
         // Keep the PID waitable until forwarding is disabled. This prevents a
         // late broker callback from signalling a reused PID after reaping.
         let id = rustix::process::Pid::from_child(child);
@@ -627,14 +637,15 @@ impl SignalRelay {
             .error
             .clone()
     }
-    fn stopped_status(&self, status: std::process::ExitStatus) -> u8 {
-        use hd_run::signals::Kind;
+    /// The portable kind that ended the child: its own signal, or for the
+    /// relay's wake, the last kind forwarded.
+    fn original(&self, status: std::process::ExitStatus) -> Option<hd_run::signals::Kind> {
         use std::os::unix::process::ExitStatusExt as _;
-        let original = status
+        status
             .signal()
             .filter(|signal| *signal != FORWARD as i32)
             .and_then(|signal| {
-                Kind::ALL
+                hd_run::signals::Kind::ALL
                     .into_iter()
                     .find(|kind| kind.os_number() == signal)
             })
@@ -643,11 +654,87 @@ impl SignalRelay {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .last
-            });
-        match original {
+            })
+    }
+    fn stopped_status(&self, status: std::process::ExitStatus) -> u8 {
+        use hd_run::signals::Kind;
+        match self.original(status) {
             Some(Kind::Hangup) => u8::try_from(128 + Kind::Hangup.os_number()).unwrap_or(1),
             _ => crate::engine::CANCEL_STATUS,
         }
+    }
+    /// A test host that an unhandled portable signal ended ends `hd` by the
+    /// same kind's default action, as the in-process engine, whose host is
+    /// `hd` itself, ends (`cli.cancel.test`). Dropping the relay first
+    /// gives the kind back to that default.
+    fn end_as_host(self, status: std::process::ExitStatus) {
+        if !interrupted(status) {
+            return;
+        }
+        let Some(kind) = self.original(status) else {
+            return;
+        };
+        drop(self);
+        if let Ok(signal) = nix::sys::signal::Signal::try_from(kind.os_number()) {
+            let _ = nix::sys::signal::raise(signal);
+        }
+    }
+}
+
+/// `hd test`'s Node host hears each signal `hd` hears through the same
+/// relay as `hd run`'s (`cli.cancel.test`). Its tests read no terminal, so
+/// it keeps its own process group without the foreground: a terminal's
+/// Ctrl-C reaches `hd` alone, and the host also listens directly, so a
+/// test that signals its own process (`std.process.id`) is heard.
+struct TestHost {
+    #[cfg(unix)]
+    relay: SignalRelay,
+}
+
+impl TestHost {
+    fn new(dir: &Path) -> Result<Self, String> {
+        Ok(Self {
+            #[cfg(unix)]
+            relay: SignalRelay::new(dir.join("signals.bin"))?,
+        })
+    }
+    /// `config`, the host's JSON configuration, with the relay's file.
+    fn configure(&self, config: String) -> String {
+        #[cfg(unix)]
+        let config = self.relay.configure(config);
+        config
+    }
+    /// Spawns `command` and attaches the relay to it.
+    /// cost: one process per call; callers start one per test command or program.
+    fn spawn(&self, command: &mut Command) -> Result<std::process::Child, String> {
+        let child = command.spawn().map_err(|e| format!("node: {e}"))?;
+        #[cfg(unix)]
+        if let Err(error) = self.relay.attach(&child) {
+            let mut child = child;
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("node: {error}"));
+        }
+        Ok(child)
+    }
+    fn wait(&self, child: &mut std::process::Child) -> Result<std::process::ExitStatus, String> {
+        #[cfg(unix)]
+        let status = self.relay.wait(child);
+        #[cfg(not(unix))]
+        let status = child.wait();
+        status.map_err(|e| format!("node: {e}"))
+    }
+    /// Stops a host that broke its protocol.
+    fn kill(&self, child: &mut std::process::Child) {
+        let _ = child.kill();
+        let _ = self.wait(child);
+    }
+    /// See [`SignalRelay::end_as_host`].
+    fn end(self, status: std::process::ExitStatus) {
+        #[cfg(unix)]
+        self.relay.end_as_host(status);
+        #[cfg(not(unix))]
+        let _ = status;
     }
 }
 
@@ -1183,21 +1270,22 @@ pub(crate) fn run_batch(
         ));
     }
     manifest.push_str("]}");
+    let host = TestHost::new(&dir.0)?;
     let config = dir.0.join("batch.json");
-    std::fs::write(&config, manifest).map_err(|error| format!("{}: {error}", config.display()))?;
-    // cost: one Node process per hd test command (see below).
-    let mut child = node_command()
-        .arg(dir.0.join("test.js"))
-        .arg("--batch")
-        .arg(config)
-        .current_dir(cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        // cost: one Node process per hd test command, shared by all programs;
-        // compiled module storage is linear in the command's module bytes.
-        .spawn()
-        .map_err(|error| format!("node: {error}"))?;
+    std::fs::write(&config, host.configure(manifest))
+        .map_err(|error| format!("{}: {error}", config.display()))?;
+    // cost: one Node process per hd test command, shared by all programs;
+    // compiled module storage is linear in the command's module bytes.
+    let mut child = host.spawn(
+        node_command()
+            .arg(dir.0.join("test.js"))
+            .arg("--batch")
+            .arg(config)
+            .current_dir(cwd)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )?;
     let stdout = child.stdout.take().ok_or("node: no standard output")?;
     let stderr = child.stderr.take().ok_or("node: no standard error")?;
     std::thread::scope(|scope| {
@@ -1209,7 +1297,8 @@ pub(crate) fn run_batch(
         if read.is_err() {
             let _ = child.kill();
         }
-        let status = child.wait().map_err(|error| format!("node: {error}"))?;
+        let status = host.wait(&mut child)?;
+        host.end(status);
         let stderr = diagnostics
             .join()
             .map_err(|_| "node: diagnostic reader failed".to_owned())?
@@ -1295,8 +1384,12 @@ fn run_host(
         }
         None => None,
     };
-    std::fs::write(&config, host_config(env, cases, node, engine.as_deref()))
-        .map_err(|e| format!("{}: {e}", config.display()))?;
+    let host = TestHost::new(&dir.0)?;
+    std::fs::write(
+        &config,
+        host.configure(host_config(env, cases, node, engine.as_deref())),
+    )
+    .map_err(|e| format!("{}: {e}", config.display()))?;
     // cost: one Node process per test program, which runs its cases.
     let mut command = node_command();
     command
@@ -1306,12 +1399,13 @@ fn run_host(
     if let Some(cwd) = env.cwd {
         command.current_dir(cwd);
     }
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("node: {e}"))?;
+    // cost: the one Node process of this test program.
+    let mut child = host.spawn(
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )?;
     let stdout = child.stdout.take().ok_or("node: no standard output")?;
     let tests: Vec<u32> = cases.iter().map(|c| c.test).collect();
     let read = read_results(BufReader::new(stdout), &tests, done);
@@ -1319,24 +1413,26 @@ fn run_host(
         Ok(seen) => seen,
         Err(e) => {
             // The host broke its protocol; it has nothing more to say.
-            let _ = child.kill();
-            let _ = child.wait();
+            host.kill(&mut child);
             return Err(e);
         }
     };
-    let out = child.wait_with_output().map_err(|e| format!("node: {e}"))?;
+    // Standard output has ended, so the host is writing only diagnostics.
+    let mut stderr = Vec::new();
+    if let Some(mut pipe) = child.stderr.take() {
+        let _ = std::io::Read::read_to_end(&mut pipe, &mut stderr);
+    }
+    let stderr = String::from_utf8_lossy(&stderr);
+    let status = host.wait(&mut child)?;
+    host.end(status);
     // A Node older than package.json's `engines.node` ran no case, and
     // its host says why (`host/test.ts`).
-    if out.status.code() == Some(OLD_NODE) {
-        return Err(format!(
-            "node: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
+    if status.code() == Some(OLD_NODE) {
+        return Err(format!("node: {}", stderr.trim()));
     }
     if seen != cases.len() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
         let reason = match stderr.trim() {
-            "" => out.status.to_string(),
+            "" => status.to_string(),
             text => text.to_owned(),
         };
         return Err(format!(

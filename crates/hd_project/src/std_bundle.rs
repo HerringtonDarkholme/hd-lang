@@ -7,7 +7,10 @@ use hd_base::{Hash128, StableHasher};
 use std::sync::Arc;
 
 const MAGIC: &[u8; 8] = b"HDSTD\0\0\x01";
-const MANIFEST_MAGIC: &[u8; 8] = b"HDSTM\0\0\x01";
+/// A native manifest records, after its identity, the release version of
+/// the `hd` that built it. The first format, `MANIFEST_MAGIC_V1`, has none.
+const MANIFEST_MAGIC: &[u8; 8] = b"HDSTM\0\0\x02";
+const MANIFEST_MAGIC_V1: &[u8; 8] = b"HDSTM\0\0\x01";
 
 #[derive(Debug)]
 pub struct ManifestFile<'a, M = ()> {
@@ -45,16 +48,20 @@ fn valid_path(path: &str) -> bool {
 /// cost: O(B+P+F) time and O(B+P+F) output for text bytes B, path bytes P,
 /// files F. No sorting, recursive traversal or per-file process.
 pub fn encode(files: &[(&str, &str)]) -> Result<Vec<u8>, &'static str> {
-    encode_with(files, true)
+    encode_with(files, None)
 }
 
 /// Native ships the original source tree; only its build-time directory and
 /// hashes belong in this file. Same framing and ordering as the web archive.
-pub fn encode_manifest(files: &[(&str, &str)]) -> Result<Vec<u8>, &'static str> {
-    encode_with(files, false)
+/// `version` is the release version of the `hd` that builds it, which a
+/// compiler it does not match names (`cli.command.std-version`).
+pub fn encode_manifest(files: &[(&str, &str)], version: &str) -> Result<Vec<u8>, &'static str> {
+    encode_with(files, Some(version))
 }
 
-fn encode_with(files: &[(&str, &str)], payload: bool) -> Result<Vec<u8>, &'static str> {
+/// A manifest has a `version`; the browser bundle, its payload instead.
+fn encode_with(files: &[(&str, &str)], version: Option<&str>) -> Result<Vec<u8>, &'static str> {
+    let payload = version.is_none();
     let count = u32::try_from(files.len()).map_err(|_| "std bundle file count exceeds u32")?;
     // Native identity covers derived facts too, so changed skim output cannot
     // silently use an old manifest. Browser source stays compiler-independent.
@@ -76,6 +83,11 @@ fn encode_with(files: &[(&str, &str)], payload: bool) -> Result<Vec<u8>, &'stati
     let mut out = Vec::new();
     out.extend_from_slice(if payload { MAGIC } else { MANIFEST_MAGIC });
     out.extend_from_slice(&hash.finish().0.to_le_bytes());
+    if let Some(version) = version {
+        let len = u32::try_from(version.len()).map_err(|_| "std manifest version exceeds u32")?;
+        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(version.as_bytes());
+    }
     out.extend_from_slice(&count.to_le_bytes());
     let mut offset = 0_u64;
     for &(path, text) in files {
@@ -133,7 +145,8 @@ impl<'a> Reader<'a> {
 /// the build-time content identity; installation verifies downloaded bytes.
 /// cost: O(B+P+F) validation, O(F) directory storage, no text copies or hashing.
 pub fn decode(bytes: &[u8]) -> Result<Bundle<'_>, &'static str> {
-    let (manifest, mut reader, payload_end) = decode_directory(bytes, *MAGIC, |_| Ok(()))?;
+    let (hash, reader) = header(bytes, *MAGIC)?;
+    let (manifest, mut reader, payload_end) = decode_directory(reader, hash, |_| Ok(()))?;
     if u64::try_from(reader.0.len()).map_err(|_| "std bundle exceeds u64")? != payload_end {
         return Err("std bundle payload length mismatch");
     }
@@ -154,8 +167,24 @@ pub fn decode(bytes: &[u8]) -> Result<Bundle<'_>, &'static str> {
     })
 }
 
+/// A native manifest's identity and the release version of the `hd` that
+/// built it, read from the header alone, so a compiler can name both for a
+/// manifest it cannot otherwise read. A first-format manifest has no
+/// version; bytes that are no manifest give `None`.
+/// cost: O(1) reads of the fixed header and the version's bytes.
+#[must_use]
+pub fn manifest_identity(bytes: &[u8]) -> Option<(Hash128, Option<&str>)> {
+    if let Ok((hash, _)) = header(bytes, *MANIFEST_MAGIC_V1) {
+        return Some((hash, None));
+    }
+    let (hash, mut reader) = header(bytes, *MANIFEST_MAGIC).ok()?;
+    Some((hash, Some(version(&mut reader).ok()?)))
+}
+
 pub fn decode_manifest(bytes: &[u8]) -> Result<Manifest<'_, Arc<FileSkim>>, &'static str> {
-    let (manifest, reader, _) = decode_directory(bytes, *MANIFEST_MAGIC, |reader| {
+    let (hash, mut reader) = header(bytes, *MANIFEST_MAGIC)?;
+    version(&mut reader)?;
+    let (manifest, reader, _) = decode_directory(reader, hash, |reader| {
         let len = usize::try_from(u32::from_le_bytes(reader.array()?))
             .map_err(|_| "std metadata exceeds address space")?;
         let bytes = reader.take(len)?;
@@ -172,16 +201,28 @@ pub fn decode_manifest(bytes: &[u8]) -> Result<Manifest<'_, Arc<FileSkim>>, &'st
     Ok(manifest)
 }
 
-fn decode_directory<'a, M>(
-    bytes: &'a [u8],
-    magic: [u8; 8],
-    read_metadata: impl Fn(&mut Reader<'a>) -> Result<M, &'static str>,
-) -> Result<(Manifest<'a, M>, Reader<'a>, u64), &'static str> {
+/// The identity after `magic`, and a reader of the rest.
+fn header(bytes: &[u8], magic: [u8; 8]) -> Result<(Hash128, Reader<'_>), &'static str> {
     let mut reader = Reader(bytes);
     if reader.take(magic.len())? != magic {
         return Err("unknown std bundle format");
     }
     let hash = Hash128(u128::from_le_bytes(reader.array()?));
+    Ok((hash, reader))
+}
+
+/// A manifest's version of the `hd` that built it.
+fn version<'a>(reader: &mut Reader<'a>) -> Result<&'a str, &'static str> {
+    let len = usize::try_from(u32::from_le_bytes(reader.array()?))
+        .map_err(|_| "std manifest version exceeds address space")?;
+    std::str::from_utf8(reader.take(len)?).map_err(|_| "invalid std manifest version UTF-8")
+}
+
+fn decode_directory<'a, M>(
+    mut reader: Reader<'a>,
+    hash: Hash128,
+    read_metadata: impl Fn(&mut Reader<'a>) -> Result<M, &'static str>,
+) -> Result<(Manifest<'a, M>, Reader<'a>, u64), &'static str> {
     let count = u32::from_le_bytes(reader.array()?);
     // Each directory entry needs at least 36 framing bytes. Check before
     // reading entries; never reserve memory from an unchecked wire count.

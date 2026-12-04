@@ -870,7 +870,7 @@ impl Ord for DateTime:
 pub enum TimeError:
     @error("invalid time field $field")
     InvalidField(field: string)
-    @error("timestamp is outside the i64 millisecond range")
+    @error("the value is outside the supported range")
     OutOfRange
     @error("$message")
     Other(message: string)

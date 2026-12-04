@@ -670,24 +670,44 @@ fn std_override_missing_manifest_is_actionable() -> Result<(), Box<dyn std::erro
     Ok(())
 }
 
-/// A readable but mismatched SDK is rejected before any source is checked.
+/// A readable but mismatched SDK is rejected before any source is checked,
+/// with both versions and the fix (`cli.command.std-version`, #2752): one
+/// from another release, and one from before manifests recorded a version.
 #[test]
 fn std_override_rejects_mismatched_manifest() -> Result<(), Box<dyn std::error::Error>> {
     let directory = cache("std-mismatched-manifest");
     let root = directory.join("std");
     std::fs::create_dir_all(&root)?;
-    let mut manifest = std::fs::read(hd_driver::DEV_STD_MANIFEST)?;
-    let hash_byte = manifest.get_mut(8).ok_or("manifest has no identity")?;
-    *hash_byte ^= 1;
-    std::fs::write(root.join("hd-std.manifest"), manifest)?;
-    let output = hd_own_objects(&directory)
-        .arg("check")
-        .arg(samples().join("core.hd"))
-        .env("HD_STD", &root)
-        .output()?;
-    assert!(!output.status.success());
-    let stderr = String::from_utf8(output.stderr)?;
-    assert!(stderr.contains("does not match"), "{stderr}");
+    let ours = std::fs::read(hd_driver::DEV_STD_MANIFEST)?;
+    // The header: magic, identity, then the version's length and bytes.
+    let length = u32::from_le_bytes(ours.get(24..28).ok_or("no version")?.try_into()?);
+    let directory_start = 28 + usize::try_from(length)?;
+    let mut other = ours[..24].to_vec();
+    other[8] ^= 1;
+    other.extend_from_slice(&5u32.to_le_bytes());
+    other.extend_from_slice(b"0.0.1");
+    other.extend_from_slice(&ours[directory_start..]);
+    let mut first_format = ours[..24].to_vec();
+    first_format[7] = 1;
+    first_format[8] ^= 1;
+    first_format.extend_from_slice(&ours[directory_start..]);
+    let fix = "reinstall the release, or rebuild `hd_command` and repackage std";
+    let version = env!("CARGO_PKG_VERSION");
+    for (manifest, from) in [(other, "hd 0.0.1"), (first_format, "an older hd")] {
+        std::fs::write(root.join("hd-std.manifest"), manifest)?;
+        let output = hd_own_objects(&directory)
+            .arg("check")
+            .arg(samples().join("core.hd"))
+            .args(["--format", "json"])
+            .env("HD_STD", &root)
+            .output()?;
+        assert_eq!(output.status.code(), Some(101));
+        let stdout = String::from_utf8(output.stdout)?;
+        let both = format!("is from {from}, and this compiler is hd {version}");
+        assert!(stdout.contains(&both), "{stdout}");
+        assert!(stdout.contains(fix), "{stdout}");
+        assert!(stdout.contains("\"modules_checked\":0"), "{stdout}");
+    }
     Ok(())
 }
 

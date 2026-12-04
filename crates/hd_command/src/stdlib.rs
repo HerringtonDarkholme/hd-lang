@@ -56,6 +56,7 @@ fn installed() -> Result<&'static Installed, String> {
             &root,
             &manifest,
             hd_driver::NATIVE_STD_HASH,
+            env!("CARGO_PKG_VERSION"),
             remedy,
         )?;
         let library =
