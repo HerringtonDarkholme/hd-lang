@@ -1,0 +1,104 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_edit.Editors
+use pkg.metrics_files.Catalog
+use pkg.metrics_generate.generate_package
+use pkg.metrics_model.Target
+use pkg.metrics_process.HdCommand
+use pkg.metrics_run.{run as capture, problem}
+use pkg.metrics_temp.{Directories, settle}
+use std.fs.{FsRead, FsWrite, read_text, write_text}
+use std.path.Path
+use std.process.Process
+use std.time.{Clock, monotonic, elapsed}
+use std.console.eprintln
+
+NAME := "edit-latency"
+
+fn failed(note: string?) -> List[Target]:
+    [for index in 0..2 => Target {
+        metric: NAME,
+        name: if index == 0: "p50 check after an edit" else: "p95 check after an edit",
+        target: if index == 0: "≤ 50 ms" else: "≤ 200 ms",
+        value: "-",
+        status: "fail",
+        note,
+    }]
+
+fn judged(samples: List[i64]) -> List[Target]:
+    ordered := samples.sorted()
+    # Nearest-rank p50/p95 of the reference's twenty successful edits.
+    [for index in [9, 18] => Target {
+        metric: NAME,
+        name: if index == 9: "p50 check after an edit" else: "p95 check after an edit",
+        target: if index == 9: "≤ 50 ms" else: "≤ 200 ms",
+        value: (if ordered[index] < 10:
+            "${f64(ordered[index]).to_fixed(1)} ms"
+        else:
+            "${ordered[index]} ms"),
+        status: if ordered[index] <= (if index == 9: 50 else: 200): "pass" else: "fail",
+        note: .None,
+    }]
+
+fn measure!(
+    root: Path,
+    hd: &HdCommand,
+    directories: &Directories,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+    let mut catalog = Catalog::new(root)?
+    package := generate_package!(&mut catalog, NAME, 10000)?
+    directory := directories.create!("pkg-10k")?
+    cache := directories.create!("cache")?
+    write_tree!(directory, package.files)?
+    let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(cache)))]
+    settle!([directory])?
+    eprintln("  $NAME: ${package.lines} lines, ${package.modules.len()} modules; warm-up check")
+    warm := capture!(hd, ["check"], directory, environment, seconds=60)?
+    if (reason := problem(&warm, 60, "the warm-up check")?).is_some():
+        return .Ok(failed(reason))
+    editors := Editors::new()?
+    let mut samples: List[i64] = []
+    # cost: the original twenty sequential edits/checks; one selected module
+    # read/write per edit and a fixed twenty-sample sort. No whole-tree reread.
+    for index in 0..20:
+        module := package.modules[(index * package.modules.len()) / 20]
+        path := directory.join(module.file)
+        original := read_text!(path).map_err(fn(error): ToolError.Host("$error"))?
+        write_text!(path, editors.body(original)?).map_err(fn(error): ToolError.Host("$error"))?
+        start := monotonic()
+        output := capture!(hd, ["check"], directory, environment, seconds=10)?
+        milliseconds := elapsed(start).as_milliseconds()
+        if (failure := problem(&output, 10, "check after edit ${index + 1}")?).is_some():
+            return .Ok(failed(failure))
+        samples.push(milliseconds)
+    .Ok(judged(samples))
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    _suite: Path,
+    _memo: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+    using! directories = Directories::new(keep)
+    result := measure!(root, hd, &directories)
+    directories.close!()?
+    .Ok(result?)
+
+tests:
+    it("edit latency takes nearest-rank p50 and p95 with inclusive targets"):
+        values := [for index in 0..20 => i64(index + 41)]
+        result := judged(values.reversed())
+        assert_equal(result[0].value, "50 ms")
+        assert_equal(result[0].status, "pass")
+        assert_equal(result[1].value, "59 ms")
+        assert_equal(judged([for _index in 0..20 => 201i64])[1].status, "fail")
+        assert_equal(judged([for _index in 0..20 => 200i64])[1].status, "pass")
+        assert_equal(judged([for _index in 0..20 => 7i64])[0].value, "7.0 ms")
+
+    it("edit latency reports the same failure on both percentile rows"):
+        result := failed(.Some("check after edit 2 exited 17: message"))
+        assert_equal(result.len(), 2)
+        assert_equal(result[0].status, "fail")
+        assert_equal(result[1].value, "-")
+        assert_equal(result[0].note, result[1].note)
