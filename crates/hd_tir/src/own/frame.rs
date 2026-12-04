@@ -110,7 +110,7 @@ pub(crate) struct Tables {
     /// Per value and per local: the candidates it may point into.
     val: Vec<Origins>,
     /// Root-owner queries only: the local each Read chain takes storage from.
-    read_roots: Vec<u32>,
+    read_roots: Vec<Root>,
     held: Vec<Origins>,
     /// Per value and per local: the candidates a value read through a
     /// reference lives on, as a borrow of it does (a superset of `val`'s
@@ -215,17 +215,13 @@ impl Tables {
             ),
             // A read of all of a local (`%h = Read [$xs]`) is that local's
             // storage, a borrow's, or a copy sharing its buffer.
-            Root::Value(v) if self.roots => {
-                let local = self.read_roots[v as usize];
-                (
-                    if local == NONE {
-                        Origins::default()
-                    } else {
-                        self.bit[local as usize].clone()
-                    },
-                    self.of(v),
-                )
-            }
+            Root::Value(v) if self.roots => (
+                match self.read_roots[v as usize] {
+                    Root::Local(local) => self.bit[local as usize].clone(),
+                    _ => Origins::default(),
+                },
+                self.of(v),
+            ),
             Root::Value(v) => match whole_local_read(b, v) {
                 Some(w) => (
                     self.place(b, w)
@@ -826,47 +822,6 @@ pub(crate) fn roots(b: &Body, cx: &dyn OwnCx, mut uses: impl FnMut(u32, u32, Use
     root_uses(b, cx, &mut each);
 }
 
-/// Storage roots, without flattening projected places or repeating shared
-/// Read chains. Each instruction enters and leaves the work path once.
-pub(super) fn read_roots(b: &Body, mut measure: impl FnMut(usize)) -> Vec<u32> {
-    let mut roots = vec![NONE; b.len()];
-    let mut state = vec![0u8; b.len()];
-    let mut path = Vec::new();
-    measure(2 * b.len());
-    for start in 0..b.len() {
-        measure(1);
-        if b.tags[start] != Tag::Read || state[start] != 0 {
-            continue;
-        }
-        let mut value = start;
-        let root = loop {
-            measure(1);
-            if state[value] != 0 {
-                break if state[value] == 2 {
-                    roots[value]
-                } else {
-                    NONE
-                };
-            }
-            state[value] = 1;
-            path.push(value);
-            match b.view(b.data[value][0]).root {
-                Root::Local(local) => break local,
-                Root::Value(parent) if b.tags[parent as usize] == Tag::Read => {
-                    value = parent as usize;
-                }
-                _ => break NONE,
-            }
-        };
-        while let Some(value) = path.pop() {
-            measure(1);
-            roots[value] = root;
-            state[value] = 2;
-        }
-    }
-    roots
-}
-
 /// Rule 5, roots (`ref.box.root`): a counted local, captured or not,
 /// whose value a place dereferences (`[*$p .items]`, a `*T`) or takes an
 /// element of (`[$xs [%i]]`, a list or a map), or whose value or in-place
@@ -876,7 +831,7 @@ pub(super) fn read_roots(b: &Body, mut measure: impl FnMut(usize)) -> Vec<u32> {
 /// the root, so its drop, or a move of it, follows the reference's last
 /// use, in a suspending body's frame too.
 fn root_uses(b: &Body, cx: &dyn OwnCx, uses: &mut impl FnMut(u32, u32, bool, UseKind)) {
-    let read_roots = read_roots(b, |_| {});
+    let read_roots = b.read_roots();
     let mut locals = Vec::new();
     let mut lent_reads: Vec<u32> = Vec::new();
     let mut lent = Vec::new();
@@ -908,18 +863,7 @@ fn root_uses(b: &Body, cx: &dyn OwnCx, uses: &mut impl FnMut(u32, u32, bool, Use
         // roots the reference there too.
         let lent = b.tags[i] == Tag::Read
             && (lent_reads.binary_search(&u32_of(i)).is_ok() || super::lending_read(b, cx, i));
-        let root = match p.root {
-            Root::Value(v) => {
-                let local = read_roots[v as usize];
-                if local == NONE {
-                    p.root
-                } else {
-                    Root::Local(local)
-                }
-            }
-            r => r,
-        };
-        if let Root::Local(l) = root
+        if let Some(l) = b.root_local(&read_roots, b.data[i][0])
             && (lent || p.steps(b).any(|s| matches!(s, Proj::Deref | Proj::Elem(_))))
             && cx.counted(b.local_ty[l as usize])
         {

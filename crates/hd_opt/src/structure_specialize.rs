@@ -5,7 +5,9 @@
 
 use hd_base::{DefId, Hash128, StableHasher};
 use hd_tir::inline::Site;
-use hd_tir::ir::{Body, BodyKind, Callee, Coercion, NONE, Place, PlaceRoot, Proj, Ref, Tag};
+use hd_tir::ir::{
+    Body, BodyKind, Callee, Coercion, LocalStores, NONE, Place, PlaceRoot, Proj, Ref, Tag,
+};
 use hd_types::{AdtId, Ty, TyData, TyList};
 
 use crate::inline::{InlineEnv, InlineHint};
@@ -195,7 +197,7 @@ fn inline_source_methods(env: &dyn StructureEnv, body: &mut Body) -> Vec<Hash128
 /// active switch arm; projecting an enum field without that proof would skip
 /// `structure-variant-mismatch`.
 fn fold_handle_accessors(env: &dyn StructureEnv, body: &mut Body) {
-    let stores = stored_values(body);
+    let stores = LocalStores::new(body);
     let field_get = env.field_get();
     let variant_holds = env.variant_holds();
     for call in 0..body.len() {
@@ -263,36 +265,10 @@ fn fold_handle_accessors(env: &dyn StructureEnv, body: &mut Body) {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-enum StoredValue {
-    #[default]
-    Missing,
-    Unique(u32),
-    Ambiguous,
-}
-
-fn stored_values(body: &Body) -> Vec<StoredValue> {
-    let mut values = vec![StoredValue::Missing; body.local_ty.len()];
-    for instruction in 0..body.len() {
-        let Some((local, whole)) = body.stored_local(instruction) else {
-            continue;
-        };
-        if !whole {
-            values[local.idx()] = StoredValue::Ambiguous;
-            continue;
-        }
-        values[local.idx()] = match values[local.idx()] {
-            StoredValue::Missing => StoredValue::Unique(body.data[instruction][1]),
-            StoredValue::Unique(_) | StoredValue::Ambiguous => StoredValue::Ambiguous,
-        };
-    }
-    values
-}
-
 fn source_handle(
     env: &dyn StructureEnv,
     body: &Body,
-    stores: &[StoredValue],
+    stores: &LocalStores,
     value: u32,
     depth: u8,
 ) -> Option<GeneratedHandle> {
@@ -303,10 +279,8 @@ fn source_handle(
     if body.tags.get(instruction) == Some(&Tag::Read)
         && let Some(local) = body.local_read(instruction)
     {
-        let StoredValue::Unique(value) = stores.get(local.idx())? else {
-            return None;
-        };
-        return source_handle(env, body, stores, *value, depth + 1);
+        let value = stores.unique(local.idx())?;
+        return source_handle(env, body, stores, value, depth + 1);
     }
     // The default data hook weakens its handle reference before forwarding
     // it to the ordinary member hook. This coercion preserves the value, so

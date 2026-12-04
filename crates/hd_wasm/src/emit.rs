@@ -41,7 +41,7 @@ pub(crate) use indirect::prepare as prepare_indirect;
 mod loan_facts;
 pub(crate) use borrow::lent_receiver_reads;
 pub(crate) use hd_tir::own::pointer::LoanSite;
-pub(crate) use hd_tir::own::pointer::{StorageRoots, global_root};
+pub(crate) use hd_tir::own::pointer::global_root;
 mod closure;
 pub(crate) mod control;
 mod count;

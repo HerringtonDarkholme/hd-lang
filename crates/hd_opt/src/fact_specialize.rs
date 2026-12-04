@@ -3,7 +3,7 @@
 //! helper that asks it is deliberately cold.
 
 use hd_base::{DefId, Hash128, LocalId, StableHasher};
-use hd_tir::ir::{Body, Callee, IntrinsicOp, PlaceRoot, Proj, Ref, Tag};
+use hd_tir::ir::{Body, Callee, IntrinsicOp, LocalStores, PlaceRoot, Proj, Ref, Tag};
 use hd_types::{Ty, TyList};
 
 use crate::structure_specialize::StructureEnv;
@@ -42,14 +42,6 @@ pub trait FactEnv: StructureEnv {
 pub struct KnownFacts {
     pub types: Vec<Ty>,
     pub digest: Hash128,
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-enum StoredValue {
-    #[default]
-    Missing,
-    Unique(u32),
-    Ambiguous,
 }
 
 /// Folds emptiness queries on fixed, literal declaration facts. The
@@ -97,45 +89,37 @@ pub fn specialize_calls(env: &dyn FactEnv, body: &mut Body, hash: Hash128) -> Ha
     key.finish()
 }
 
-fn stored_values(body: &Body) -> Vec<StoredValue> {
-    let mut values = vec![StoredValue::Missing; body.local_ty.len()];
+/// The value of each local's one whole store ([`LocalStores::unique`]),
+/// but none for a local a collection change or a `mut` reference changes.
+fn stored_values(body: &Body) -> Vec<Option<u32>> {
+    let stores = LocalStores::new(body);
+    let mut values: Vec<_> = (0..body.local_ty.len()).map(|l| stores.unique(l)).collect();
     for instruction in 0..body.len() {
-        if body.tags[instruction] == Tag::Intrinsic
-            && matches!(
-                IntrinsicOp::from_u32(body.data[instruction][0]),
-                Some(
-                    IntrinsicOp::ListPush
-                        | IntrinsicOp::ListReserve
-                        | IntrinsicOp::MapSet
-                        | IntrinsicOp::MapRemove
-                )
-            )
-            && let Some(&receiver) = body.record(body.data[instruction][1]).first()
-            && let Some(local) = changed_local(body, receiver, 0)
-        {
+        let changed = match body.tags[instruction] {
             // Collection intrinsics mutate through an ordinary value read,
             // not a `Ref` to the local. The initializer is stale afterwards.
-            values[local.idx()] = StoredValue::Ambiguous;
-            continue;
-        }
-        if body.tags[instruction] == Tag::Ref
-            && body.data[instruction][1] & hd_tir::ir::ref_word::MUT != 0
-            && let Some(local) = body.local_in_place(body.data[instruction][0])
-        {
-            values[local.idx()] = StoredValue::Ambiguous;
-            continue;
-        }
-        let Some((local, whole)) = body.stored_local(instruction) else {
-            continue;
-        };
-        values[local.idx()] = if whole {
-            match values[local.idx()] {
-                StoredValue::Missing => StoredValue::Unique(body.data[instruction][1]),
-                StoredValue::Unique(_) | StoredValue::Ambiguous => StoredValue::Ambiguous,
+            Tag::Intrinsic
+                if matches!(
+                    IntrinsicOp::from_u32(body.data[instruction][0]),
+                    Some(
+                        IntrinsicOp::ListPush
+                            | IntrinsicOp::ListReserve
+                            | IntrinsicOp::MapSet
+                            | IntrinsicOp::MapRemove
+                    )
+                ) =>
+            {
+                let receiver = body.record(body.data[instruction][1]).first();
+                receiver.and_then(|&receiver| changed_local(body, receiver, 0))
             }
-        } else {
-            StoredValue::Ambiguous
+            Tag::Ref if body.data[instruction][1] & hd_tir::ir::ref_word::MUT != 0 => {
+                body.local_in_place(body.data[instruction][0])
+            }
+            _ => None,
         };
+        if let Some(local) = changed {
+            values[local.idx()] = None;
+        }
     }
     values
 }
@@ -162,7 +146,7 @@ fn changed_local(body: &Body, value: u32, depth: u8) -> Option<LocalId> {
 fn source_facts(
     env: &dyn FactEnv,
     body: &Body,
-    stores: &[StoredValue],
+    stores: &[Option<u32>],
     value: u32,
     projected: &[Proj],
     depth: u8,
@@ -253,17 +237,15 @@ fn source_facts(
 fn source_place(
     env: &dyn FactEnv,
     body: &Body,
-    stores: &[StoredValue],
+    stores: &[Option<u32>],
     root: PlaceRoot,
     projected: &[Proj],
     depth: u8,
 ) -> Option<KnownFacts> {
     match root {
         PlaceRoot::Local(local) => {
-            let StoredValue::Unique(value) = stores.get(local.idx())? else {
-                return None;
-            };
-            source_facts(env, body, stores, *value, projected, depth)
+            let value = (*stores.get(local.idx())?)?;
+            source_facts(env, body, stores, value, projected, depth)
         }
         PlaceRoot::Value(value) => source_facts(env, body, stores, value.0, projected, depth),
         _ => None,
@@ -273,7 +255,7 @@ fn source_place(
 fn literal_facts(
     env: &dyn FactEnv,
     body: &Body,
-    stores: &[StoredValue],
+    stores: &[Option<u32>],
     value: usize,
     depth: u8,
 ) -> Option<KnownFacts> {
@@ -328,7 +310,7 @@ fn literal_fact_list(env: &dyn FactEnv, body: &Body, items: usize) -> Option<Kno
     })
 }
 
-fn literal_list(body: &Body, stores: &[StoredValue], value: u32, depth: u8) -> Option<usize> {
+fn literal_list(body: &Body, stores: &[Option<u32>], value: u32, depth: u8) -> Option<usize> {
     if depth >= 16 || value & Ref::CONST_BIT != 0 {
         return None;
     }
@@ -347,10 +329,8 @@ fn literal_list(body: &Body, stores: &[StoredValue], value: u32, depth: u8) -> O
             let PlaceRoot::Local(local) = place.root else {
                 return None;
             };
-            let StoredValue::Unique(value) = stores.get(local.idx())? else {
-                return None;
-            };
-            literal_list(body, stores, *value, depth + 1)
+            let value = (*stores.get(local.idx())?)?;
+            literal_list(body, stores, value, depth + 1)
         }
         _ => None,
     }

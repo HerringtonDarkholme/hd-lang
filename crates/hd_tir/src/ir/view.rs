@@ -100,6 +100,40 @@ impl Body {
             to,
         }
     }
+
+    /// The place root behind each `Read`'s chain of reads (`%h` after
+    /// `%h = Read [$0]`, `%e = Read [%h [%i]]` is `$0` for both): a local or
+    /// a top-level binding, else [`Root::Other`], as for every other
+    /// instruction. One pass in instruction order, with no cap on a chain's
+    /// length: the verifier defines a place's root value before the place.
+    #[must_use]
+    pub fn read_roots(&self) -> Vec<Root> {
+        let mut roots = vec![Root::Other; self.len()];
+        for i in 0..self.len() {
+            if self.tags[i] == Tag::Read {
+                roots[i] = match self.view(self.data[i][0]).root {
+                    root @ (Root::Local(_) | Root::Global(..)) => root,
+                    Root::Value(v) if (v as usize) < i => roots[v as usize],
+                    _ => Root::Other,
+                };
+            }
+        }
+        roots
+    }
+
+    /// The local place word `word` is rooted at, directly or through the
+    /// chain of reads its root value is ([`Body::read_roots`], `roots`).
+    #[must_use]
+    pub fn root_local(&self, roots: &[Root], word: u32) -> Option<u32> {
+        let root = match self.view(word).root {
+            Root::Value(v) => roots[v as usize],
+            root => root,
+        };
+        match root {
+            Root::Local(l) => Some(l),
+            _ => None,
+        }
+    }
 }
 
 impl PlaceView {

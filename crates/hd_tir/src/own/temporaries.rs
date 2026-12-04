@@ -233,12 +233,14 @@ mod tests {
             |n| work += n,
         )?;
         assert_eq!(verify_checked(body), []);
-        let mut root_work = 0;
-        let roots = super::super::frame::read_roots(body, |n| root_work += n);
-        assert!(root_work <= 6 * body.len(), "shared root work {root_work}");
+        let roots = body.read_roots();
         for (i, tag) in body.tags.iter().enumerate() {
             if *tag == Tag::Read {
-                assert_eq!(roots[i], 0, "every projected read uses the one owner");
+                assert_eq!(
+                    roots[i],
+                    crate::ir::Root::Local(0),
+                    "every projected read uses the one owner"
+                );
             }
         }
         Ok(work)

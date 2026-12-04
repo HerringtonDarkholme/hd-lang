@@ -24,7 +24,9 @@
 //! change, so both stay where they are.
 
 use super::{Loc, Operand, OwnCx, Role, operands, splice, tracked};
-use crate::ir::{Body, CaptureMode, IntrinsicOp, NONE, ReadMode, Tag, Topology, place, u32_of};
+use crate::ir::{
+    Body, CaptureMode, IntrinsicOp, NONE, ReadMode, Root, Tag, Topology, place, u32_of,
+};
 
 /// The pass's tables, reused across bodies.
 #[derive(Default)]
@@ -41,6 +43,9 @@ pub(crate) struct Tables {
     /// Per local, counted once a candidate needs it: how many `Ref`s are
     /// rooted at it, plus one for a shared capture.
     reach: Vec<u32>,
+    /// The root of each read's chain ([`Body::read_roots`]), built once a
+    /// body has a read to check.
+    roots: Vec<Root>,
 }
 
 /// Moves each operand read that qualifies to just before its consumer.
@@ -55,6 +60,7 @@ pub(crate) fn run(
     t.uses.clear();
     t.found.clear();
     t.reach.clear();
+    t.roots.clear();
     let mut ops = std::mem::take(&mut t.ops);
     for i in 0..b.len() {
         if !matches!(
@@ -79,7 +85,7 @@ pub(crate) fn run(
             let Some(l) = field_path_local(b, v) else {
                 continue;
             };
-            if !clear_between(b, l, v, i, &mut t.reach) {
+            if !clear_between(b, l, v, i, t) {
                 continue;
             }
             if t.uses.is_empty() {
@@ -188,14 +194,18 @@ fn count_uses(b: &Body, ops: &mut Vec<Operand>, uses: &mut Vec<u32>) {
 /// reads too), no closure that captures it other than by copy, no
 /// suspension, and no collection change. When a reference or a shared
 /// capture elsewhere in the body may reach `l`, no call or store at all.
-fn clear_between(b: &Body, l: u32, v: usize, i: usize, reach: &mut Vec<u32>) -> bool {
+fn clear_between(b: &Body, l: u32, v: usize, i: usize, tables: &mut Tables) -> bool {
+    if tables.roots.is_empty() {
+        tables.roots = b.read_roots();
+    }
+    let roots = &tables.roots;
     let mut reads = false;
     let mut writes = false;
     for x in v + 1..i {
         match b.tags[x] {
-            Tag::Read => reads |= overlaps(b, b.data[v][0], b.data[x][0], l),
+            Tag::Read => reads |= overlaps(b, roots, b.data[v][0], b.data[x][0], l),
             Tag::Store | Tag::Ref => {
-                if rooted_at(b, b.data[x][0], l) {
+                if b.root_local(roots, b.data[x][0]) == Some(l) {
                     return false;
                 }
                 writes |= b.tags[x] == Tag::Store;
@@ -231,19 +241,19 @@ fn clear_between(b: &Body, l: u32, v: usize, i: usize, reach: &mut Vec<u32>) -> 
     if !reads {
         return false;
     }
-    if writes && reach.is_empty() {
-        count_reach(b, reach);
+    if writes && tables.reach.is_empty() {
+        count_reach(b, &tables.roots, &mut tables.reach);
     }
-    !writes || reach[l as usize] == u32::from(b.tags[v] == Tag::Ref)
+    !writes || tables.reach[l as usize] == u32::from(b.tags[v] == Tag::Ref)
 }
 
 /// Whether place word `w` reads part of the place `p` of local `l` names
 /// or contains it: one's field path is a prefix of the other's. A place
 /// rooted at `l` through a chain of reads counts as overlapping.
-fn overlaps(b: &Body, p: u32, w: u32, l: u32) -> bool {
+fn overlaps(b: &Body, roots: &[Root], p: u32, w: u32, l: u32) -> bool {
     let (pv, wv) = (b.view(p), b.view(w));
     if wv.local() != Some(l) {
-        return rooted_at(b, w, l);
+        return b.root_local(roots, w) == Some(l);
     }
     let a = &b.extra[pv.from as usize..pv.to as usize];
     let c = &b.extra[wv.from as usize..wv.to as usize];
@@ -251,37 +261,15 @@ fn overlaps(b: &Body, p: u32, w: u32, l: u32) -> bool {
     a[..k] == c[..k]
 }
 
-/// Whether place word `w` is rooted at local `l` ([`root_local`]).
-fn rooted_at(b: &Body, w: u32, l: u32) -> bool {
-    root_local(b, w) == Some(l)
-}
-
-/// The local place word `w` is rooted at, directly or through a chain of
-/// reads (`[%r .a]` after `%r = Read [$l]`).
-fn root_local(b: &Body, mut w: u32) -> Option<u32> {
-    for _ in 0..64 {
-        let view = b.view(w);
-        if let Some(l) = view.local() {
-            return Some(l);
-        }
-        let r = view.value()? as usize;
-        if b.tags[r] != Tag::Read {
-            return None;
-        }
-        w = b.data[r][0];
-    }
-    None
-}
-
 /// Counts, per local, the `Ref`s rooted at it and its shared captures:
 /// whatever may reach it through memory.
-fn count_reach(b: &Body, reach: &mut Vec<u32>) {
+fn count_reach(b: &Body, roots: &[Root], reach: &mut Vec<u32>) {
     reach.clear();
     reach.resize(b.local_ty.len(), 0);
     for x in 0..b.len() {
         match b.tags[x] {
             Tag::Ref => {
-                if let Some(l) = root_local(b, b.data[x][0]) {
+                if let Some(l) = b.root_local(roots, b.data[x][0]) {
                     reach[l as usize] += 1;
                 }
             }

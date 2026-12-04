@@ -21,6 +21,7 @@ mod nest;
 mod owned;
 mod root;
 mod slots;
+mod stores;
 mod topo;
 mod view;
 pub(crate) use copy::{
@@ -31,6 +32,7 @@ pub use nest::{Nest, buckets, csr};
 pub use owned::verify_owned;
 pub use root::{RootTables, root_places};
 pub use slots::{Loc, Role, Word, slot_words, slots};
+pub use stores::LocalStores;
 pub use topo::Topology;
 pub(crate) use topo::{for_blocks, inside};
 pub use view::{DEREF, ELEM, PlaceView, Root, Steps, VARIANT};

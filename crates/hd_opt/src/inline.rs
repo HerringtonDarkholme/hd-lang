@@ -17,7 +17,7 @@ use std::task::{Context, Poll, Waker};
 use hd_base::{DefId, Hash128, HashMap, HashSet, SliceSort, StableHasher};
 use hd_mono::ProgramEnv;
 use hd_tir::inline::Site;
-use hd_tir::ir::{Body, Callee, Proj, Ref, Tag, local_flags, place, ref_word};
+use hd_tir::ir::{Body, Callee, LocalStores, Proj, Ref, Tag, local_flags, place, ref_word};
 use hd_types::{InternPool, Ty, TyData, TyList};
 
 /// The default callee size budget, in std and outside it alike.
@@ -1393,7 +1393,7 @@ impl dyn InlineEnv + '_ {
     fn lifted_call(
         &self,
         body: &Body,
-        sets: &[(u32, u32)],
+        sets: &[Option<u32>],
         c: usize,
         args: TyList,
     ) -> Option<(TyList, Vec<(u32, u32)>)> {
@@ -1749,25 +1749,22 @@ impl dyn InlineEnv + '_ {
     }
 }
 
-/// Per local of `body`: its stores, and the value of the last whole one;
-/// a parameter, or a local a `Ref` takes, counts as stored twice.
-fn value_sets(body: &Body) -> Vec<(u32, u32)> {
-    let none = u32::MAX;
-    let mut sets = vec![(0u32, none); body.local_ty.len()];
+/// Per local of `body`: the value of its one whole store
+/// ([`LocalStores::unique`]), but none for a parameter or a local a `Ref`
+/// takes.
+fn value_sets(body: &Body) -> Vec<Option<u32>> {
+    let stores = LocalStores::new(body);
+    let mut sets: Vec<_> = (0..body.local_ty.len()).map(|l| stores.unique(l)).collect();
     for i in 0..body.len() {
-        if let Some((l, whole)) = body.stored_local(i) {
-            let s = &mut sets[l.idx()];
-            *s = (s.0 + 1, if whole { body.data[i][1] } else { none });
-        }
         if body.tags[i] == Tag::Ref
             && let Some(l) = body.local_in_place(body.data[i][0])
         {
-            sets[l.idx()].0 = 2;
+            sets[l.idx()] = None;
         }
     }
     for (l, &f) in body.local_flags.iter().enumerate() {
         if f & local_flags::PARAM != 0 {
-            sets[l].0 = 2;
+            sets[l] = None;
         }
     }
     sets
@@ -1776,17 +1773,14 @@ fn value_sets(body: &Body) -> Vec<(u32, u32)> {
 /// The row that makes the function `CallValue` `i` calls when the body
 /// knows it statically, an `ItemRef` or a `Closure`: its callee, or the
 /// value of a local stored once with it (`sets`, [`value_sets`]).
-fn known_value(body: &Body, sets: &[(u32, u32)], i: usize) -> Option<u32> {
+fn known_value(body: &Body, sets: &[Option<u32>], i: usize) -> Option<u32> {
     if body.tags[i] != Tag::CallValue {
         return None;
     }
     let v = body.data[i][0];
     let made = match body.tags.get(v as usize)? {
         Tag::Read => match body.view(body.data[v as usize][0]) {
-            p if p.whole() => match p.local().map(|l| sets[l as usize]) {
-                Some((1, x)) => x,
-                _ => return None,
-            },
+            p if p.whole() => p.local().and_then(|l| sets[l as usize])?,
             _ => return None,
         },
         _ => v,

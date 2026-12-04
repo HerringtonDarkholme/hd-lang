@@ -647,6 +647,44 @@ pub fn operands(b: &Body, i: usize, out: &mut Vec<Operand>) {
     });
 }
 
+/// The uses of each value in compressed rows, into reused buffers: value
+/// `v`'s are `rows[at[v]..at[v + 1]]`, in instruction order, each its user
+/// and what `keep` makes of the operand there (`None` leaves the operand
+/// out; it must answer the same twice). Each pass keeps its own filter.
+/// Two scans of the operands: O(instructions + operands).
+pub(crate) fn use_rows<T: Copy>(
+    b: &Body,
+    ops: &mut Vec<Operand>,
+    mut keep: impl FnMut(usize, &Operand) -> Option<T>,
+    blank: T,
+    (at, rows): (&mut Vec<u32>, &mut Vec<(u32, T)>),
+) {
+    let n = b.len();
+    // Counted one slot up, so the fill below leaves each row's start.
+    fill(at, n + 2, 0);
+    for i in 0..n {
+        operands(b, i, ops);
+        for op in ops.iter().filter(|op| keep(i, op).is_some()) {
+            at[op.value as usize + 2] += 1;
+        }
+    }
+    for v in 0..n {
+        at[v + 2] += at[v + 1];
+    }
+    fill(rows, at[n + 1] as usize, (NONE, blank));
+    for i in 0..n {
+        operands(b, i, ops);
+        for op in ops.iter() {
+            if let Some(x) = keep(i, op) {
+                let k = &mut at[op.value as usize + 1];
+                rows[*k as usize] = (u32_of(i), x);
+                *k += 1;
+            }
+        }
+    }
+    at.truncate(n + 1);
+}
+
 /// The block owners whose value takes their block's tail: the arms of an
 /// `If`, a `Match` and a switch (a switch outside a decision tree has a
 /// value, as a generated body's do), a cleanup scope's and a `With`'s
