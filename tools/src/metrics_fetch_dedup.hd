@@ -1,0 +1,125 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_files.Catalog
+use pkg.metrics_model.Target
+use pkg.metrics_process.HdCommand
+use pkg.metrics_remote.{Remote, prepare}
+use pkg.metrics_run.{run as capture, problem}
+use pkg.metrics_temp.Directories
+use std.fs.{FsRead, FsWrite}
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+
+NAME := "fetch-dedup"
+LABEL := "connections to the remote, 4 worktrees"
+TARGET := "= the first worktree's"
+
+fn unavailable(status: string, reason: string) -> Target:
+    Target {
+        metric: NAME,
+        name: LABEL,
+        value: "-",
+        target: TARGET,
+        status,
+        note: .Some(if status == "n/a": "not supported by this hd: $reason" else: reason)
+    }
+
+fn judged(first: usize, total: usize) -> Target:
+    if first == 0:
+        return unavailable("fail", "the first check made no connection, so it fetched nothing")
+    Target {
+        metric: NAME,
+        name: LABEL,
+        value: "$total",
+        target: TARGET,
+        status: if total == first: "pass" else: "fail",
+        note: .Some("the first worktree's: $first"),
+    }
+
+fn check_worktrees!(
+    hd: &HdCommand,
+    remote: Remote,
+    source: Path,
+    directories: &Directories,
+) -> Result[Target, ToolError] $ FsRead + Process + Clock:
+    cache := directories.create!("cache")?
+    let environment: List[(string, string?)] = [remote.env..., ("HD_CACHE", .Some(string(cache)))]
+    start := remote.connections!()?
+    let first = 0
+    # cost: the original four sequential checks, one fresh copy each and one
+    # shared empty cache. Three connection-log reads, linear in their bytes.
+    for index in 0..4:
+        output := capture!(
+            hd,
+            ["check"],
+            directories.copy!(source, NAME)?,
+            environment,
+            seconds=60,
+        )?
+        if (reason := problem(&output, 60, "hd check in worktree ${index + 1}")?).is_some():
+            return .Ok(unavailable("fail", reason.expect("failed check")))
+        if index == 0:
+            first = remote.connections!()? - start
+    .Ok(judged(first, remote.connections!()? - start))
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    suite: Path,
+    _memo: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
+    using! directories = Directories::new(keep)
+    let mut catalog = Catalog::new(root)?
+    let result: Result[Target, ToolError] = match prepare!(
+        root,
+        hd,
+        &mut catalog,
+        &directories,
+        [("HD_CACHE", .Some(string(suite)))],
+    )?:
+        .Na(reason) => .Ok(unavailable("n/a", reason))
+        .Failed(reason) => .Ok(unavailable("fail", reason))
+        .Ready(remote, source) => check_worktrees!(hd, remote, source, &directories)
+    directories.close!()?
+    .Ok([result?])
+
+tests:
+    use std.fs.{MemoryFs, create_dir_all, write_text, stat}
+    use std.process.{ScriptedProcess, ProcessOutput}
+    use std.time.{ManualClock, Timestamp}
+
+    it("fetch dedup requires a first connection and preserves its actual count"):
+        assert_equal(judged(0, 0).status, "fail")
+        assert_equal(judged(0, 3).value, "-")
+        assert_equal(judged(2, 2).status, "pass")
+        assert_equal(judged(2, 2).value, "2")
+        assert_equal(judged(2, 3).status, "fail")
+        assert_equal(judged(2, 3).note, .Some("the first worktree's: 2"))
+
+    it("fetch dedup stops on the failing worktree and removes both isolated copies"):
+        fs := MemoryFs::new()
+        process := ScriptedProcess::new()
+        process.reply("compiler", .Ok(ProcessOutput {}))
+        process.reply("compiler", .Ok(ProcessOutput { status: 17, stdout: "first\nsecond\nthird" }))
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        $.with(FsRead=fs, FsWrite=fs, Process=process, Clock=clock):
+            assert(create_dir_all!(Path("/source/src")).is_ok())
+            assert(write_text!(Path("/source/src/lib.hd"), "dependency consumer").is_ok())
+            using! directories = Directories::new(false)
+            row := check_worktrees!(
+                &HdCommand { display: "compiler", argv: ["compiler"] },
+                Remote { root: Path("/remote"), env: [] },
+                Path("/source"),
+                &directories,
+            )
+                .expect("checks")
+            assert_equal(row.note, .Some("hd check in worktree 2 exited 17: first | second"))
+            calls := process.received()
+            assert_equal(calls.len(), 2)
+            assert_equal(calls[0].args, ["check"])
+            assert_equal(calls[0].env, calls[1].env)
+            assert(calls[0].current_dir != calls[1].current_dir)
+            assert(directories.close!().is_ok())
+            for call in calls:
+                assert(stat!(call.current_dir.expect("copy")).expect("stat").is_none())

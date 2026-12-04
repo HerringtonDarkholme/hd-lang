@@ -203,7 +203,7 @@ Notes on the choices:
   program on PATH and the files the command names. A hard-linked file counts once. `HD_CACHE` is shared per
   user ([`cli.cache.shared`](../../spec/cli/command-line.md#r-cli.cache.shared)),
   so the note gives its size but the artifacts line leaves it out.
-- **Dependencies without a network.** [`lib/deps.ts`](lib/deps.ts) makes a
+- **Dependencies without a network.** [`metrics_remote.hd`](../../tools/src/metrics_remote.hd) makes a
   local repository and a temporary `GIT_CONFIG_GLOBAL` whose `insteadOf`
   maps `https://hd-metrics.invalid/` to git's `ext::` transport. That
   transport runs a script that logs each connection and serves the
@@ -461,7 +461,7 @@ fails.
 | `lib/metric.ts`                                       | the metric contract and target judging                                                                                                                                  |
 | `tools/src/metrics_corpus.hd`, `tools/src/metrics_mistake_run.hd`, `tools/src/metrics_fixit.hd` | the mistake corpus, its shared run, fix-it application                                                                                                                  |
 | `lib/capability.ts`                                   | probes of what this `hd` offers: help text, thread control, cache cap, compilation cache, REPL                                                                          |
-| `lib/deps.ts`                                         | the local remote that counts fetches, and a dependent package                                                                                                           |
+| `tools/src/metrics_remote.hd`, `tools/src/metrics_dependency.hd` | the local remote that counts fetches, and a dependent package                                                                                                           |
 | `lib/trace.ts`                                        | `strace` file-call tracing and its parser                                                                                                                               |
 | `metrics.test.ts`                                     | unit tests of the helpers, part of `pnpm test`: `node --test --experimental-strip-types bench/metrics/metrics.test.ts`. They start no process.                          |
 | `integration/`                                        | opt-in tests that start processes, outside the `pnpm test` glob: `node --test --experimental-strip-types 'bench/metrics/integration/*.test.ts'`                         |
