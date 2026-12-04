@@ -1,14 +1,32 @@
-## The `Map` methods beside the language-tier `len`, `get` and `remove`.
+## The `Map` methods: `len`, `get` and `remove`, which are intrinsics, and those written in hd.
 
 use std.meta.inline
 use std.collections.list.{before, list_reserve}
 use std.ops.FnMut
 use std.iter.MapEntries
 
-# The std `Map` methods beside the language-tier `len`, `get`, and `remove`
-# (spec/std/collections.md#map-methods). `keys` and `values` copy into new
+# The std `Map` methods (spec/std/collections.md#core-list-and-map-methods,
+# spec/std/collections.md#map-methods). `keys` and `values` copy into new
 # lists, so a later change to the map does not show in them.
 impl[K < Eq & Hash, V] Map[K, V]:
+    ## Returns the number of entries.
+    ## See [std-collections.core.methods](../../../spec/std/collections.md#r-std-collections.core.methods).
+    @intrinsic("map_len")
+    pub fn len(self) -> usize:
+        panic("intrinsic")
+
+    ## Returns `.Some` of a copy of the value for `key`, or `.None` when the map has no equal key.
+    ## See [std-collections.core.methods](../../../spec/std/collections.md#r-std-collections.core.methods).
+    @intrinsic("map_get")
+    pub fn get(self, key: K) -> V?:
+        panic("intrinsic")
+
+    ## Removes the entry for `key` and returns its value, or `.None` when the map has no equal key.
+    ## See [std-collections.core.changing-ref](../../../spec/std/collections.md#r-std-collections.core.changing-ref).
+    @intrinsic("map_remove")
+    pub fn remove(&mut self, key: K) -> V?:
+        panic("intrinsic")
+
     ## Keeps entries selected by `keep`, which may change their values.
     ## See [std-collections.map.retain](../../../spec/std/collections.md#r-std-collections.map.retain).
     pub fn retain[F < ?Copy & FnMut(&K, &mut V) -> bool](&mut self, mut keep: F) -> void:

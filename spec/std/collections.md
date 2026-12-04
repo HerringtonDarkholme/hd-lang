@@ -5,6 +5,8 @@ Status: standard library specification draft.
 This chapter defines the part of `std.collections` that `lib/std` writes
 in ordinary hd over the language tier:
 
+- the core `List` and `Map` methods, such as `len`, `push`, `pop`, and
+  a map's `get` and `remove`;
 - the `List` methods `view` and `chunks`, and the access and building
   methods such as `get`, `take`, and `extend`;
 - the `ListView[T]` type returned by `view`, `chunks`, and `windows`;
@@ -25,7 +27,7 @@ The language tier keeps what the compiler knows about a list
 
 | Item | Why it stays in the language tier |
 | --- | --- |
-| `items[i]`, `len`, `iter`, `push`, `pop`, `insert`, `remove`, `clear` | built-in indexing and intrinsics over the list's representation |
+| `items[i]` and `iter` | built-in indexing, and the cursor a `for` loop takes |
 
 ## UniqList
 
@@ -206,14 +208,54 @@ fn joined(first: List[i32], second: List[i32]) -> List[i32]:
     all
 ```
 
-1. r[std-collections.value.receiver] A `std` method that changes a list or a map, as `extend` does, needs its receiver in a writable place, as a language-tier changing method does ([`types.coll.writable`](../lang/04-type-system.md#r-types.coll.writable)).
+1. r[std-collections.value.receiver] A `std` method that changes a list or a map, as `extend` does, needs its receiver in a writable place, as `push` does ([`types.coll.writable`](../lang/04-type-system.md#r-types.coll.writable)).
 2. r[std-collections.value.own-copy] Such a change reaches only the receiver's own value. Another copy of the list or the map is unchanged.
 3. r[std-collections.value.results] A method that returns a list or a map, as `keys`, `filter`, and `chunks` do, returns a new value, which the caller may bind with `let mut` and change.
 4. r[std-collections.value.ref-receiver] Each such method takes `&mut self`. On a map value or a list element, as in `groups[key].extend(more)`, it changes the collection where it is stored, as [`types.coll.nested`](../lang/04-type-system.md#r-types.coll.nested) states for every change through a path.
 
+## Core List And Map Methods
+
+`lib/std` declares the core methods of `List[T]` and `Map[K, V]`.
+`len`, `push`, and a map's `get` and `remove` have intrinsic bodies, so
+each call is one operation on the collection's representation. A list's
+or a map's `iter` stays in the language tier
+([Built-In Methods](../lang/10-modules.md#built-in-methods)).
+
+| Receiver | Methods |
+| --- | --- |
+| `List[T]` | `len(self) -> usize` |
+| `List[T]`, changing | `push(&mut self, value: T) -> void`; `pop(&mut self) -> T?`; `insert(&mut self, index: usize, value: T) -> void`; `remove(&mut self, index: usize) -> T`; `clear(&mut self) -> void` |
+| `Map[K, V]` | `len(self) -> usize`; `get(self, key: K) -> V?` |
+| `Map[K, V]`, changing | `remove(&mut self, key: K) -> V?` |
+
+1. r[std-collections.core.methods] The methods in the table are normative.
+2. r[std-collections.core.changing-ref] The methods of the changing rows take `&mut self` and change the collection. Calling one needs the list or map in a writable place, or a list element or a map value of one, as [Collection Values](../lang/04-type-system.md#collection-values) states. Error: `not-writable`.
+3. r[std-collections.list.pop] `pop` removes the last element of the list and returns it as `.Some`.
+4. r[std-collections.list.pop.empty] `pop` on an empty list returns `.None` and leaves the list unchanged.
+5. r[std-collections.list.insert] `insert(index, value)` puts `value` at `index` and moves each element from `index` on one place up.
+6. r[std-collections.list.insert.end] `insert` at `len()` appends `value`, as `push` does.
+7. r[std-collections.list.insert.range] An `insert` index greater than `len()` is a checked runtime panic. Panic: `index-out-of-bounds`.
+8. r[std-collections.list.remove-indexed] `remove(index)` removes the element at `index`, moves each later element one place down, and returns the removed element.
+9. r[std-collections.list.remove-indexed.range] A `remove` index that is not less than `len()` is a checked runtime panic. Panic: `index-out-of-bounds`.
+10. r[std-collections.list.clear] `clear` removes every element, so `len()` is 0 after it.
+
+| Call on `[1, 2, 3]` | List after |
+| --- | --- |
+| `insert(1, 9)` | `[1, 9, 2, 3]` |
+| `insert(3, 9)` | `[1, 2, 3, 9]` |
+| `remove(0)`, which returns `1` | `[2, 3]` |
+| `clear()` | `[]` |
+
+> **Why.** The name follows Rust's `Vec::remove`: indexed removal returns the removed element and preserves the remaining order.
+
+> **Note.** `push`, `insert`, `remove`, `pop` and `clear` change the
+> list, not an iterator taken from it before the change, which iterates
+> the list as `iter()` found it
+> ([`flow.for.cursor.snapshot`](../lang/06-control-flow.md#r-flow.for.cursor.snapshot)).
+
 ## List Methods
 
-`std` gives `List[T]` these methods, beside the language-tier ones:
+`std` gives `List[T]` these methods, beside the [core ones](#core-list-and-map-methods):
 
 | Receiver | Methods |
 | --- | --- |
@@ -578,7 +620,7 @@ fn tally(words: List[string]) -> Map[string, usize]:
 
 ## Map Methods
 
-`std` gives `Map[K, V]` these methods, beside the language-tier ones:
+`std` gives `Map[K, V]` these methods, beside the [core ones](#core-list-and-map-methods):
 
 | Receiver | Methods |
 | --- | --- |
@@ -925,7 +967,7 @@ fn adjust(items: &mut List[i32], stock: &mut Map[string, i32]) -> void:
 > method is eager and returns a list, while `Iterator.take` stays lazy.
 > `extend` is Rust's `Vec::extend`, and replaces `items = items + more`.
 
-See also: [Built-In Methods](../lang/10-modules.md#built-in-methods),
+See also: [Core List And Map Methods](#core-list-and-map-methods),
 [Iterator Adapters](iter.md#iterator-adapters).
 
 ## Map Insertion And Clearing

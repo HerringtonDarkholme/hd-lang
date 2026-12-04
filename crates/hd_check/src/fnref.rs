@@ -16,7 +16,7 @@ use hd_base::{DefId, NotImplemented, Stage, StageResult};
 use hd_diag::{Code, Severity};
 use hd_resolve::{FnSig, HeadKind, ItemData};
 use hd_syntax::{NodeRef, SyntaxKind};
-use hd_tir::ir::{Callee, ChoiceKind, IntrinsicOp, NONE, Providers, Ref, Tag, local_flags};
+use hd_tir::ir::{Callee, ChoiceKind, NONE, Providers, Ref, Tag, local_flags};
 use hd_types::AdtId;
 use hd_types::solver::TraitRef;
 use hd_types::{Inputs, ParamRef, Prim, RowId, Ty, TyData, TyList, VarKind, with_assoc_args};
@@ -77,20 +77,6 @@ pub struct Member {
     pub sig: FnSig,
     pub vars: Vec<Ty>,
     pub owner: Owner,
-}
-
-/// What a reference's `::` name finds: a declared member, or a
-/// language-tier built-in method of `List` or `Map`, which has no
-/// declaration (spec/lang/10-modules.md#built-in-methods).
-enum Found {
-    // Boxed: a member's signature is far larger than a built-in's.
-    Member(Box<Member>),
-    Builtin {
-        op: IntrinsicOp,
-        params: Vec<Ty>,
-        ret: Ty,
-        self_ty: Ty,
-    },
 }
 
 /// `t` under the member's instantiation.
@@ -235,16 +221,7 @@ impl Ck<'_, '_> {
         }
         // `fn.ref.bound`: the base names a value. A `&self` or `&mut self`
         // method takes the address of a place now (`fn.ref.bound.address`).
-        if let Some((recv, rt)) = self.auto_address(base, &name)? {
-            self.bound_receiver_kept(recv, base, n);
-            return self.bound_ref(recv, rt, &name, method_targs, want, n);
-        }
-        // A bound `push` or `remove` of a `let mut` collection takes the
-        // local's address, as a `&mut self` method's does
-        // (`fn.ref.bound.address`), so calling it changes that collection
-        // in place; a copy of the list would get its own buffer at the
-        // change.
-        if let Some((recv, rt)) = self.in_place_bound_receiver(base, &name)? {
+        if let Some((recv, rt)) = self.auto_address(base, &name, false)? {
             self.bound_receiver_kept(recv, base, n);
             return self.bound_ref(recv, rt, &name, method_targs, want, n);
         }
@@ -272,34 +249,6 @@ impl Ck<'_, '_> {
             }
             self.local_ref_escapes(base, crate::local_refs::Escape::Capture);
         }
-    }
-
-    /// The address of `base` for a bound reference to a collection method
-    /// that changes its receiver in place (`push`, a map's `remove`), when
-    /// `base` names a `let mut` local holding a list or a map: `&mut base`,
-    /// and the collection's type.
-    fn in_place_bound_receiver(
-        &mut self,
-        base: NodeRef<'_>,
-        name: &str,
-    ) -> StageResult<Option<(Ref, Ty)>> {
-        if base.kind() != SyntaxKind::NameExpr {
-            return Ok(None);
-        }
-        let Some((l, _)) = self.find_local(self.sym_of(base)) else {
-            return Ok(None);
-        };
-        let t = self.infer.resolve(self.pool(), self.b.local_ty(l));
-        let known = self.cx.names.known;
-        let changes = match self.pool().get(self.resolved(t)) {
-            TyData::Adt(AdtId::Declared(def), _) if def == known.list => name == "push",
-            TyData::Adt(AdtId::Declared(def), _) if def == known.map => name == "remove",
-            _ => false,
-        };
-        if !changes || !self.mut_locals.contains(l) || self.local_generics.contains_key(&l) {
-            return Ok(None);
-        }
-        Ok(Some(self.address_of_place(base, name, true, Vec::new())?))
     }
 
     /// A function item as a value (`fn.type.generic.*`).
@@ -373,13 +322,7 @@ impl Ck<'_, '_> {
         n: NodeRef<'_>,
     ) -> StageResult<(Ref, Ty)> {
         match self.member_of(t, name, explicit, n)? {
-            Some(Found::Member(m)) => self.unbound(*m, want, n),
-            Some(Found::Builtin {
-                op,
-                params,
-                ret,
-                self_ty,
-            }) => Ok(self.builtin_ref(None, self_ty, op, &params, ret, want, n)),
+            Some(m) => self.unbound(m, want, n),
             None => Ok((Ref(NONE), Ty::POISON)),
         }
     }
@@ -501,7 +444,7 @@ impl Ck<'_, '_> {
         name: &str,
         explicit: &[Ty],
         n: NodeRef<'_>,
-    ) -> StageResult<Option<Found>> {
+    ) -> StageResult<Option<Member>> {
         let pool = self.pool();
         let t = self.norm_ty(t);
         if matches!(self.resolved(t), Ty::NEVER | Ty::POISON) {
@@ -579,15 +522,6 @@ impl Ck<'_, '_> {
                     },
                 }
             }
-            Some(Hit::Builtin { op, params, ret }) => {
-                let self_ty = self.resolved(t);
-                return Ok(Some(Found::Builtin {
-                    op,
-                    params,
-                    ret,
-                    self_ty,
-                }));
-            }
             Some(Hit::UnknownReceiver(on)) => {
                 self.unknown_method_receiver(&on, name, n);
                 return Ok(None);
@@ -626,7 +560,7 @@ impl Ck<'_, '_> {
                 return Ok(None);
             }
         };
-        Ok(Some(Found::Member(Box::new(m))))
+        Ok(Some(m))
     }
 
     /// Whether `t` has a member `name` that `T::name` reaches, by the
@@ -1005,11 +939,11 @@ impl Ck<'_, '_> {
 
     /// A reference to a member whose call checking lowers itself
     /// (`Ck::lowered_call`: `box`, `identity_of`,
-    /// `Ptr.read`, `Ptr.write`, `Fn.call`, `FnMut.call_mut`): a closure of
-    /// type `ft` (`params` to `result`) whose body is that lowered call of
-    /// its parameters, as
-    /// `builtin_ref` makes for a built-in method. Such a member has no body
-    /// a later stage could call, so an `ItemRef` of it would have no target.
+    /// `Ptr.read`, `Ptr.write`, `Fn.call`, `FnMut.call_mut`, and the `List`
+    /// and `Map` intrinsics such as `push`): a closure of type `ft`
+    /// (`params` to `result`) whose body is that lowered call of its
+    /// parameters. Such a member has no body a later stage could call, so
+    /// an `ItemRef` of it would have no target.
     /// Cost: one closure body of one call, per reference.
     fn lowered_ref(
         &mut self,
@@ -1055,108 +989,6 @@ impl Ck<'_, '_> {
         self.scopes.pop();
         let root = self.b.close_block(blk, Some(r), result, syn);
         self.b.close_sub(mark, root, ft, syn)
-    }
-
-    /// A reference to a built-in method of `List` or `Map`
-    /// (`List::len`, `xs::push`): a closure whose body is the intrinsic
-    /// the method call is, since the method has no declaration to point
-    /// an `ItemRef` at. An unbound reference takes the receiver first
-    /// (`fn.ref.unbound.receiver`); a bound one captures the receiver
-    /// once, as any bound reference does (`fn.ref.bound.capture`).
-    fn builtin_ref(
-        &mut self,
-        bound: Option<(Ref, Ty)>,
-        self_ty: Ty,
-        op: IntrinsicOp,
-        params: &[Ty],
-        ret: Ty,
-        want: Option<Ty>,
-        n: NodeRef<'_>,
-    ) -> (Ref, Ty) {
-        let pool = self.pool();
-        let syn = n.index();
-        // `push` and `remove` change the receiver, which a bound reference
-        // takes in place and an unbound one as `&mut List[T]` or
-        // `&mut Map[K, V]` (`fn.ref.unbound.ref-self`).
-        let mutates = matches!(op, IntrinsicOp::ListPush | IntrinsicOp::MapRemove);
-        let unbound_ref = mutates && bound.is_none();
-        let first_ty = if unbound_ref {
-            pool.reference(self.resolved(self_ty), true, false)
-        } else {
-            self_ty
-        };
-        let mut ptys = Vec::new();
-        let mut captured = None;
-        if let Some((recv, rt)) = bound {
-            // A receiver whose address the reference took
-            // (`Ck::in_place_bound_receiver`) is captured as the reference,
-            // and read through for the call.
-            let by_ref = self.ref_of(rt).is_none() && self.ref_of(self.b.ty_of(recv)).is_some();
-            // `fn.ref.bound.address.writable`.
-            if !by_ref && mutates {
-                self.coll_change(recv, rt, "this call", n);
-            }
-            let lt = if by_ref { self.b.ty_of(recv) } else { rt };
-            let receiver = self.cx.names.syms.intern("$receiver");
-            let rl = self.b.local(lt, receiver, local_flags::ASSIGNED, syn);
-            self.set_local(rl, recv, syn);
-            // `fn.trait.read-only.bound-ref`: it changes its receiver.
-            if mutates {
-                self.closure_writes.insert(syn, rl);
-            }
-            captured = Some((rl, lt, by_ref));
-        } else {
-            ptys.push(first_ty);
-            if let TyData::Adt(_, args) = pool.get(self_ty) {
-                for a in pool.list_items(args) {
-                    self.ref_params.push((*a, None, syn));
-                }
-            }
-        }
-        ptys.extend(params);
-        let result = ret;
-        let ft = pool.fn_ty(pool.list(&ptys), result, RowId::EMPTY).intern();
-        self.fit_expected(ft, want);
-        let locals: Vec<_> = ptys
-            .iter()
-            .enumerate()
-            .map(|(i, t)| {
-                let s = self.cx.names.syms.intern(&format!("${i}"));
-                self.b.local(*t, s, local_flags::PARAM, syn)
-            })
-            .collect();
-        let mark = self.b.open_sub(&locals);
-        if let Some((rl, _, _)) = captured {
-            self.b.capture(mark, rl);
-            self.add_flags(rl, local_flags::READ | local_flags::CAPTURED);
-        }
-        let blk = self.b.open_block();
-        let mut refs = Vec::new();
-        if let Some((rl, lt, by_ref)) = captured {
-            let v = self.b.get(rl, lt, syn);
-            refs.push(if by_ref {
-                self.emit_deref(v, lt, syn).0
-            } else {
-                v
-            });
-        }
-        for (i, (l, t)) in locals.iter().zip(&ptys).enumerate() {
-            let v = self.b.get(*l, *t, syn);
-            // The receiver reference is read through to the collection.
-            let v = if i == 0 && unbound_ref {
-                self.emit_deref(v, *t, syn).0
-            } else {
-                v
-            };
-            refs.push(v);
-        }
-        // The new object `emit_builtin` makes for `iter` belongs to this
-        // closure's body, not to an enclosing one.
-        self.scopes.push(hd_base::HashMap::default());
-        let (r, _) = self.emit_builtin(op, &refs, ret, n);
-        self.scopes.pop();
-        let root = self.b.close_block(blk, Some(r), result, syn);
-        (self.b.close_sub(mark, root, ft, syn), ft)
     }
 
     /// A method reference through a trait value reference. Keep the written
@@ -1293,12 +1125,8 @@ impl Ck<'_, '_> {
         let rt = self.norm_ty(rt);
         let dynamic = self.dyn_ref_of(rt);
         let lookup = dynamic.map_or(rt, |(tv, _)| tv);
-        let mut m = match self.member_of(lookup, name, explicit, n)? {
-            Some(Found::Member(m)) => *m,
-            Some(Found::Builtin {
-                op, params, ret, ..
-            }) => return Ok(self.builtin_ref(Some((recv, rt)), rt, op, &params, ret, want, n)),
-            None => return Ok((Ref(NONE), Ty::POISON)),
+        let Some(mut m) = self.member_of(lookup, name, explicit, n)? else {
+            return Ok((Ref(NONE), Ty::POISON));
         };
         // `fn.ref.bound.associated`.
         if !self.has_self(&m) {

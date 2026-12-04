@@ -11,7 +11,7 @@
 use hd_base::{DefId, NodeIdx, StageResult};
 use hd_diag::{Code, FixSafety};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
-use hd_tir::ir::{ChoiceKind, NONE, Ref, Tag, local_flags};
+use hd_tir::ir::{ChoiceKind, IntrinsicOp, NONE, Ref, Tag, local_flags};
 use hd_types::{Ty, TyData};
 
 use crate::body::Ck;
@@ -131,6 +131,14 @@ impl Ck<'_, '_> {
         t: Ty,
         name: &str,
     ) -> StageResult<Option<(bool, bool)>> {
+        Ok(self
+            .receiver_method(t, name)?
+            .and_then(|method| self.ref_receiver_kind(method)))
+    }
+
+    /// The method a call of `name` on a receiver of type `t` resolves to,
+    /// when its declaration fixes how the receiver is passed.
+    fn receiver_method(&mut self, t: Ty, name: &str) -> StageResult<Option<DefId>> {
         let t = self.norm_ty(t);
         if matches!(self.resolved(t), Ty::NEVER | Ty::POISON) {
             return Ok(None);
@@ -145,9 +153,42 @@ impl Ck<'_, '_> {
                 | Hit::Trait { method, .. }
                 | Hit::Choice { method, .. }
                 | Hit::Pending { method, .. },
-            ) => self.ref_receiver_kind(method),
+            ) => Some(method),
             _ => None,
         })
+    }
+
+    /// The `Intrinsic` operation a call of `method` is, for the `List`
+    /// and `Map` methods of `lib/std/collections` with `@intrinsic(key)`
+    /// ([`IntrinsicOp::from_key`]).
+    pub(crate) fn coll_intrinsic(&self, method: DefId) -> Option<IntrinsicOp> {
+        let key = self
+            .cx
+            .lookup
+            .item(method)
+            .and_then(hd_resolve::Item::intrinsic)?;
+        IntrinsicOp::from_key(self.cx.names.text(key))
+    }
+
+    /// Whether `method` is a `List` or `Map` intrinsic that changes its
+    /// collection, `push` or a map's `remove`. A call of one reads the
+    /// receiver and changes the place it read, as a store to an element
+    /// does (`types.coll.writable.call`, [`Self::coll_change`]), so it
+    /// takes no address and the collection stays in its local; a method
+    /// reference to one takes `&mut self` (`fn.ref.bound.address`).
+    pub(crate) fn changes_in_place(&self, method: DefId) -> bool {
+        matches!(
+            self.coll_intrinsic(method),
+            Some(IntrinsicOp::ListPush | IntrinsicOp::MapRemove)
+        )
+    }
+
+    /// [`Self::changes_in_place`] for the method `name` on a receiver of
+    /// type `t`.
+    pub(crate) fn changes_in_place_named(&mut self, t: Ty, name: &str) -> StageResult<bool> {
+        Ok(self
+            .receiver_method(t, name)?
+            .is_some_and(|method| self.changes_in_place(method)))
     }
 
     /// Whether reference type `t` has a method `name` of its own that
@@ -181,7 +222,10 @@ impl Ck<'_, '_> {
     /// `&mut self` and `base` is place-shaped (`fn.method.auto-address`):
     /// the reference to the place, and the type of the value it refers
     /// to. A receiver that already is a reference is passed on. `None`
-    /// when the call takes its receiver some other way.
+    /// when the call takes its receiver some other way, as a `call` of a
+    /// method that changes a collection in place does
+    /// ([`Self::changes_in_place`]); a bound reference (`!call`) to one
+    /// takes the address.
     ///
     /// A `&self` or `&mut self` receiver's address is a local reference,
     /// for a call and a bound method reference alike
@@ -190,6 +234,7 @@ impl Ck<'_, '_> {
         &mut self,
         base: NodeRef<'_>,
         name: &str,
+        call: bool,
     ) -> StageResult<Option<(Ref, Ty)>> {
         let mut bt = self.peek_place_ty(base);
         let mut indexed = base;
@@ -241,10 +286,14 @@ impl Ck<'_, '_> {
             Some((inner, _)) => self.deref_ty(inner),
             None => bt,
         };
+        let method = self.receiver_method(vt, name)?;
+        if call && method.is_some_and(|m| self.changes_in_place(m)) {
+            return Ok(None);
+        }
         // A method promoted from an embedded struct takes the address of
         // that part of the place (`names.promoted.path`).
         let mut part = Vec::new();
-        let mut kind = self.ref_receiver_kind_named(vt, name)?;
+        let mut kind = method.and_then(|m| self.ref_receiver_kind(m));
         if kind.is_none()
             && self.is_struct_ty(vt)
             && let Some(path) = self.promoted_method_path(vt, name)

@@ -1806,7 +1806,7 @@ lang/control-flow/for-loops/for-map-snapshot-rebuild.hd	runtime	accept	lang/06-c
 lang/types/collection-values/list-copy-iterator-unaffected.hd	runtime	accept	lang/04-type-system.md#r-types.coll.value
 lang/control-flow/for-loops/iterator-shape-versus-value-changes.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.snapshot.change
 std/collections/map-methods/map-properties.hd	runtime	accept	std/collections.md#r-std-collections.map.entries
-lang/modules/prelude/map-remove-absent-key.hd	runtime	accept	lang/10-modules.md#prelude
+lang/modules/prelude/map-remove-absent-key.hd	runtime	accept	std/collections.md#r-std-collections.core.methods
 lang/functions/parameters/defaults-reference-earlier-parameters.hd	runtime	accept	lang/07-functions.md#default-values
 lang/functions/parameters/default-later-parameter-earlier-twin.hd	type	reject:binding-not-yet-visible	lang/07-functions.md#default-values
 lang/expressions/primary-expressions/copy-update-source-order-observed.hd	runtime	accept	lang/05-expressions.md#data-expressions
@@ -3682,12 +3682,12 @@ std/collections/heap/heap-order.hd	runtime	accept	std/collections.md#r-std-colle
 std/collections/heap/heap-reverse.hd	runtime	accept	std/collections.md#r-std-collections.heap.min
 std/cmp/reverse/cmp-reverse.hd	runtime	accept	std/cmp.md#r-std-cmp.reverse.order
 std/cmp/reverse/reverse-value-copy.hd	runtime	accept	std/cmp.md#r-std-cmp.reverse.decl-struct
-lang/modules/prelude/list-pop.hd	runtime	accept	lang/10-modules.md#r-module.method.list-pop
-lang/modules/prelude/list-insert-remove-clear.hd	runtime	accept	lang/10-modules.md#r-module.method.list-insert
+lang/modules/prelude/list-pop.hd	runtime	accept	std/collections.md#r-std-collections.list.pop
+lang/modules/prelude/list-insert-remove-clear.hd	runtime	accept	std/collections.md#r-std-collections.list.insert
 lang/control-flow/for-loops/list-invalidation-a-loop-that-never-changes-the-list-finishes.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.snapshot
 lang/control-flow/for-loops/list-invalidation-removing-during-a-list-loop-leaves-the-loop-on-its-snapshot.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.snapshot
-lang/modules/prelude/list-insert-out-of-range.hd	runtime	panic:index-out-of-bounds	lang/10-modules.md#r-module.method.list-insert.range
-lang/modules/prelude/list-remove-at-out-of-range.hd	runtime	panic:index-out-of-bounds	lang/10-modules.md#r-module.method.list-remove-indexed.range
+lang/modules/prelude/list-insert-out-of-range.hd	runtime	panic:index-out-of-bounds	std/collections.md#r-std-collections.list.insert.range
+lang/modules/prelude/list-remove-at-out-of-range.hd	runtime	panic:index-out-of-bounds	std/collections.md#r-std-collections.list.remove-indexed.range
 std/task/map-join/task-all-list-order.hd	runtime	accept	std/task.md#r-std-task.map-all.order
 std/task/map-join/task-all-list-empty.hd	runtime	accept	std/task.md#r-std-task.map-all.empty
 std/text/character-classification/char-ascii-classes.hd	runtime	accept	std/text.md#character-classification

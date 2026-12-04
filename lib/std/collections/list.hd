@@ -14,6 +14,18 @@ use std.rt.{Drop}
 use std.rt.{panic_with}
 
 impl[T] List[T]:
+    ## Returns the number of items.
+    ## See [std-collections.core.methods](../../../spec/std/collections.md#r-std-collections.core.methods).
+    @intrinsic("list_len")
+    pub fn len(self) -> usize:
+        panic("intrinsic")
+
+    ## Appends `value` after the last item.
+    ## See [std-collections.core.changing-ref](../../../spec/std/collections.md#r-std-collections.core.changing-ref).
+    @intrinsic("list_push")
+    pub fn push(&mut self, value: T) -> void:
+        panic("intrinsic")
+
     ## Returns an empty list with room for at least `capacity` elements.
     ## See [std-collections.list.with-capacity](../../../spec/std/collections.md#r-std-collections.list.with-capacity).
     pub fn with_capacity(capacity: usize) -> List[T]:
@@ -107,14 +119,12 @@ impl[T] List[T]:
             return *self
         [for index in start..end => self[index]]
 
-    # `push` is a language-tier intrinsic method of the checker
-    # (spec/lang/10-modules.md#built-in-methods). The other mutators are
-    # plain hd over it, `list_truncate`, the one shrinking primitive, and
-    # `list_extend`, the one bulk append.
+    # The other mutators are plain hd over `push`, `list_truncate`, the
+    # one shrinking primitive, and `list_extend`, the one bulk append.
     # Removes the last item, or gives `.None` for an empty list
-    # (module.method.list-pop).
+    # (std-collections.list.pop).
     ## Removes and returns the last item, or `.None` for an empty list.
-    ## See [module.method.list-pop](../../../spec/lang/10-modules.md#r-module.method.list-pop).
+    ## See [std-collections.list.pop](../../../spec/std/collections.md#r-std-collections.list.pop).
     pub fn pop(&mut self) -> T?:
         size := self.len()
         if size == 0:
@@ -124,9 +134,9 @@ impl[T] List[T]:
         .Some(last)
 
     # Puts `value` at `index` and moves the later items up one place;
-    # `index == len()` appends (module.method.list-insert).
+    # `index == len()` appends (std-collections.list.insert).
     ## Puts `value` at `index` and moves the later items up one place; `index == len()` appends.
-    ## See [module.method.list-insert](../../../spec/lang/10-modules.md#r-module.method.list-insert).
+    ## See [std-collections.list.insert](../../../spec/std/collections.md#r-std-collections.list.insert).
     pub fn insert(&mut self, index: usize, value: T) -> void:
         size := self.len()
         if index > size:
@@ -142,9 +152,9 @@ impl[T] List[T]:
         self[index] = value
 
     # Removes and returns the item at `index`, moving the later items down
-    # one place (module.method.list-remove-indexed).
+    # one place (std-collections.list.remove-indexed).
     ## Removes and returns the item at `index`, moving the later items down one place.
-    ## See [module.method.list-remove-indexed](../../../spec/lang/10-modules.md#r-module.method.list-remove-indexed).
+    ## See [std-collections.list.remove-indexed](../../../spec/std/collections.md#r-std-collections.list.remove-indexed).
     pub fn remove(&mut self, index: usize) -> T:
         size := self.len()
         if index >= size:
@@ -160,9 +170,9 @@ impl[T] List[T]:
         list_truncate(self, size - 1)
         removed
 
-    # Removes every item (module.method.list-clear).
+    # Removes every item (std-collections.list.clear).
     ## Removes every item, so `len()` is 0 after it.
-    ## See [module.method.list-clear](../../../spec/lang/10-modules.md#r-module.method.list-clear).
+    ## See [std-collections.list.clear](../../../spec/std/collections.md#r-std-collections.list.clear).
     pub fn clear(&mut self) -> void:
         list_truncate(self, 0)
 
