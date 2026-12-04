@@ -1,5 +1,9 @@
+// The hd runner supplies the shared measurement function before this body.
+declare function measure(body: () => void): number[];
+export {};
+
 const WORDS = 100000;
-function build(count) {
+function build(count: number) {
   const parts = [];
   for (let i = 0; i < count; i++) {
     parts.push(`word-${i} `);

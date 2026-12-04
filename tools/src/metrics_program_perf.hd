@@ -41,22 +41,22 @@ function measure(fn) {
 }
 """
     dir := directories.create!("node-bench")?
-    file := dir.join("$name.mjs")
+    file := dir.join("$name.ts")
     write_text!(file, prelude + body).map_err(fn(e): ToolError.Host("$e"))?
     output := capture!(
         &HdCommand {
             argv: [env("HD_METRICS_NODE").unwrap_or("node"), string(file)],
-            display: "node $name.mjs",
+            display: "node $name.ts",
         },
         [],
         dir,
         seconds=120,
     )?
-    if (issue := problem(&output, 120, "node $name.mjs")?).is_some():
+    if (issue := problem(&output, 120, "node $name.ts")?).is_some():
         return .Err(.Host(issue.expect("problem")))
     last := output.stdout.trim().split("\n").last().unwrap_or("")
     parse(last)
-        .map_err(fn(_error): ToolError.Host("node $name.mjs printed no JSON: ${output.stdout}"))
+        .map_err(fn(_error): ToolError.Host("node $name.ts printed no JSON: ${output.stdout}"))
 
 pub fn node_median(result: Json, key: string) -> Result[f64, ToolError]:
     values := result.get(key).and_then(fn(value): from_json::[List[f64]](value).ok()).unwrap_or([])
@@ -75,7 +75,7 @@ fn throughput!(
     using! builder = Builder::new(cache, keep)
     let mut catalog = Catalog::new(root)?
     programs := load_programs!(root)?
-    body := read_text!(root.join("bench/metrics/fixtures/$name/node.mjs"))
+    body := read_text!(root.join("bench/metrics/fixtures/$name/node.ts"))
         .map_err(fn(e): ToolError.Host("$e"))?
     reference := node!(root, &directories, name, body)
     operations := if name == "serde-throughput":

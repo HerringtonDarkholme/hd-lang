@@ -365,7 +365,11 @@ jobs:
         env:
           HD_CACHE: ${{ github.workspace }}/target/tools-tests-cache
           HD_JOBS: 2
-        run: timeout 100 hd test --release --engine wasmtime
+        # Running the real Git fixture through hd_run! eagerly builds every
+        # package task. Run that unchanged fixture directly instead.
+        run: |
+          timeout 100 hd test --release --engine wasmtime
+          timeout 100 hd run check-change-fixtures --release --engine wasmtime
 
       - name: Check formatting
         if: ${{ !cancelled() }}

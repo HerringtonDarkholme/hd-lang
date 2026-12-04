@@ -1,4 +1,16 @@
-const orders = [];
+// The hd runner supplies the shared measurement function before this body.
+declare function measure(body: () => void): number[];
+export {};
+
+type Order = {
+  id: number;
+  customer: string;
+  paid: boolean;
+  note: string | null;
+  tags: string[];
+  lines: { sku: string; quantity: number; price: number }[];
+};
+const orders: Order[] = [];
 for (let i = 0; i < 200; i++) {
   const lines = [];
   for (let j = 0; j < 3; j++) {

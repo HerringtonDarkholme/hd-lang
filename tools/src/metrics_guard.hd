@@ -80,8 +80,8 @@ fn plan!(catalog: &mut Catalog, root: Path) -> Result[List[Check], ToolError] $ 
         checks.push(package("program $name", program_files!(catalog, spec)))
     for path in [
         "scale/shapes.json",
-        "serde-throughput/node.mjs",
-        "text-throughput/node.mjs",
+        "serde-throughput/node.ts",
+        "text-throughput/node.ts",
         "package/module.hd.tmpl",
         "package/helpers.hd.tmpl",
         "package/lib.hd",
