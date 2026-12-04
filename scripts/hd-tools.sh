@@ -41,7 +41,7 @@ fi
 tools_run_flags=(--release --engine wasmtime)
 tools_deadline="${HD_TOOLS_TIME_LIMIT:-10min}"
 # The full metrics run includes the existing ten-minute soak and suite checks.
-if [[ "$tools_task" == metrics ]]; then
+if [[ "$tools_task" == metrics || "$tools_task" == metrics-conformance ]]; then
   tools_deadline="${HD_TOOLS_TIME_LIMIT:-90min}"
 fi
 # Keep the existing fuzzer driver's checked arithmetic and long-run deadline.

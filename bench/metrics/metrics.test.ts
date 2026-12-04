@@ -90,7 +90,6 @@ import {
 import { newErrors } from "./scripts/fixit-safety.ts";
 import { under } from "./scripts/io-per-check.ts";
 import { growthBound, growthFrom, parseSamples, replInput } from "./scripts/long-session.ts";
-import { conformanceCounts, tsvRows } from "./scripts/conformance.ts";
 import { stdModules, stdNamesIn } from "./scripts/dead-code.ts";
 import { applyEdit, difference, newEditState, outcome } from "./scripts/incremental-soundness.ts";
 import { flatGrowth } from "./scripts/long-run-memory.ts";
@@ -656,14 +655,6 @@ describe("pillar 3 helpers", () => {
     const growing = Array.from({ length: 12 }, (_, i) => (100 + i * 5) * mb);
     assert.equal(flatGrowth(growing), 30 * mb);
     assert.ok(Number.isNaN(flatGrowth([1, 2, 3])));
-  });
-
-  it("reads a conformance summary and a TSV", () => {
-    const output =
-      "........\ndriver conformance on node, dev pipeline: pass 90, known 1, fail 9, unsupported 0, total 100\n  unsupported:Link (1):\nCLI conformance on node: pass 4, known 0, fail 0, unsupported 0, total 4\n";
-    assert.deepEqual(conformanceCounts(output), { passed: 94, selected: 103 });
-    assert.equal(conformanceCounts("nothing"), undefined);
-    assert.deepEqual(tsvRows("path\treason\na\tb\n\nc\td\n"), ["a\tb", "c\td"]);
   });
 
   it("applies each edit of a soundness script and undoes breakage", () => {

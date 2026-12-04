@@ -1,0 +1,29 @@
+use pkg.metrics_conformance.run
+use std.cli.{Arg, ArgParser, Args, args}
+use std.console.eprintln
+use std.encoding.json.encode
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys, env}
+use std.path.{Path, absolute}
+use std.process.{Process, ExitCode}
+use std.time.Clock
+
+pub fn main!() -> ExitCode $ Args + Console + Env + Sys + FsRead + FsWrite + Process + Clock:
+    parser := ArgParser::new("metrics-conformance", "Measure conformance gate targets")
+    _ := parser.arg(Arg { name: "suite", kind: .Flag })
+    _ := parser.arg(Arg { name: "keep-temp", kind: .Flag })
+    parsed := match parser.parse(args()):
+        .Ok(value) => value
+        .Err(error) => return error.exit()
+    root := match absolute(Path(env("HD_TOOLS_ROOT").unwrap_or(".."))):
+        .Ok(value) => value
+        .Err(error) =>
+            eprintln("$error")
+            return ExitCode(2)
+    match run!(root, parsed.flag("suite"), parsed.flag("keep-temp")):
+        .Ok(results) =>
+            println(encode(results))
+            ExitCode(0)
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)
