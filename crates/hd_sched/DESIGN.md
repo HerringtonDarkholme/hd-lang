@@ -141,6 +141,15 @@ became ready; the driver reports a nonzero count as an internal error.
   each graph thread pops the next ready task, in readiness order. A
   task's batched map (`par_map`) runs on the map pool, which the graph
   thread enters from outside and waits on without running other work.
+  The run keeps at most `threads` threads busy: a running task holds one
+  turn, which its waiting map lends to the map pool, and a map borrows
+  only the turns of idle graph threads: one map job per turn held, so one
+  job on one worker when there are none. A cold build of `lib/std` keeps
+  every graph thread busy, so its maps run one worker each; Collect and
+  Link run alone and map on every turn. Two busy sets
+  of `threads` cost CPU time in wakeups, spinning and preemption and
+  saved no wall time (#2628). A change wakes one idle graph thread per
+  task it made ready.
   So every task starts at the bottom of a graph thread's stack and every
   map item at the bottom of a map worker's, however busy the machine is
   (#2423): a rayon worker waiting in a `join` runs queued jobs on its own

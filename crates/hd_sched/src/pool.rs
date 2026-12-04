@@ -16,6 +16,7 @@
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
 use crate::{Exec, SerialOrder, Spawn, TaskGraph, TaskId, TaskKind};
@@ -23,7 +24,7 @@ use crate::{Exec, SerialOrder, Spawn, TaskGraph, TaskId, TaskKind};
 thread_local! {
     static CALLER_RUN: Cell<bool> = const { Cell::new(false) };
     /// The map pool of the run whose graph thread this is.
-    static MAPS: RefCell<Option<Arc<rayon::ThreadPool>>> = const { RefCell::new(None) };
+    static MAPS: RefCell<Option<Arc<Maps>>> = const { RefCell::new(None) };
     /// Whether this thread is a map pool's worker.
     static MAP_WORKER: Cell<bool> = const { Cell::new(false) };
 }
@@ -35,11 +36,75 @@ pub(crate) fn on_caller() -> bool {
 
 /// The map pool a batched map on this thread runs on: the run's, on a
 /// graph thread outside a nested graph; none on any other thread.
-pub(crate) fn maps() -> Option<Arc<rayon::ThreadPool>> {
+pub(crate) fn maps() -> Option<Arc<Maps>> {
     if CALLER_RUN.get() {
         return None;
     }
     MAPS.with_borrow(Clone::clone)
+}
+
+/// A run's map pool and its turns. The run may keep as many threads busy
+/// as it has graph threads: a graph thread running a task takes one turn,
+/// and a task's map borrows the turns of idle graph threads (`spare`) for
+/// its workers, and gives them back when it ends. A map with none to
+/// borrow runs as one job on one worker while its task's thread waits, so
+/// it still starts at the bottom of a worker's stack (#2423). So when the
+/// graph keeps every graph thread busy, as in a cold build of `lib/std`,
+/// maps add no busy threads, and a single task (Collect, Link) maps on all
+/// of them. Two
+/// thread sets of `threads` each ran 2N threads on N turns: each wakeup,
+/// spin and preemption cost CPU time and no wall time (#2628).
+pub(crate) struct Maps {
+    pool: rayon::ThreadPool,
+    /// Turns no task holds or lends: below zero while a task readied after
+    /// a map borrowed them runs.
+    spare: AtomicIsize,
+}
+
+impl Maps {
+    pub(crate) fn pool(&self) -> &rayon::ThreadPool {
+        &self.pool
+    }
+
+    /// Turns a map could borrow now.
+    pub(crate) fn spare(&self) -> usize {
+        usize::try_from(self.spare.load(Ordering::Relaxed)).unwrap_or(0)
+    }
+
+    /// Borrows up to `want` spare turns until the lease drops.
+    pub(crate) fn lease(&self, want: usize) -> Lease<'_> {
+        let mut now = self.spare.load(Ordering::Relaxed);
+        loop {
+            let n = usize::try_from(now).unwrap_or(0).min(want);
+            if n == 0 {
+                return Lease { maps: self, n: 0 };
+            }
+            let next = now - isize::try_from(n).expect("turns");
+            match self
+                .spare
+                .compare_exchange_weak(now, next, Ordering::Relaxed, Ordering::Relaxed)
+            {
+                Ok(_) => return Lease { maps: self, n },
+                Err(seen) => now = seen,
+            }
+        }
+    }
+
+    fn take(&self, turns: isize) {
+        self.spare.fetch_add(turns, Ordering::Relaxed);
+    }
+}
+
+/// Spare turns a map borrowed; dropping it gives them back.
+pub(crate) struct Lease<'a> {
+    maps: &'a Maps,
+    pub(crate) n: usize,
+}
+
+impl Drop for Lease<'_> {
+    fn drop(&mut self) {
+        self.maps.take(isize::try_from(self.n).expect("turns"));
+    }
 }
 
 struct CallerRun(bool);
@@ -75,10 +140,26 @@ struct Shared {
 }
 
 impl Shared {
+    /// Applies a change from a running task and wakes one idle graph
+    /// thread per task it made ready: the caller is busy with its task.
     fn after<T>(&self, f: impl FnOnce(&mut TaskGraph) -> T) -> T {
-        let v = f(&mut lock(&self.run).graph);
-        self.changed.notify_all();
+        let (v, ready) = {
+            let mut run = lock(&self.run);
+            let before = run.graph.readied();
+            let v = f(&mut run.graph);
+            (v, run.graph.readied() - before)
+        };
+        self.wake(ready);
         v
+    }
+
+    /// Wakes `n` idle graph threads. A thread waits only after it found
+    /// no ready task under the lock, so a task made ready while every
+    /// thread is busy is popped by the next one to finish.
+    fn wake(&self, n: u64) {
+        for _ in 0..n {
+            self.changed.notify_one();
+        }
     }
 }
 
@@ -103,9 +184,10 @@ impl Spawn for Shared {
 /// A graph thread: runs ready tasks, the highest priority first (a task's
 /// critical path, [`TaskGraph::rank`]), until none is ready or running,
 /// or a task panicked. Cost per task: one O(log n) pop and one completion
-/// under the lock, and one wakeup of each idle graph thread per change
-/// that may ready a task.
-fn graph_thread(shared: &Shared, maps: &Arc<rayon::ThreadPool>, exec: &Exec<'_>) {
+/// under the lock, and one wakeup of an idle graph thread per task a
+/// change made ready (a wakeup per idle thread per change woke about 700
+/// threads to find nothing in a cold build of `lib/std`, #2628).
+fn graph_thread(shared: &Shared, maps: &Arc<Maps>, exec: &Exec<'_>) {
     MAPS.set(Some(Arc::clone(maps)));
     let mut run = lock(&shared.run);
     while run.failed.is_none() {
@@ -122,16 +204,26 @@ fn graph_thread(shared: &Shared, maps: &Arc<rayon::ThreadPool>, exec: &Exec<'_>)
         let kind = run.graph.kind(id);
         run.running += 1;
         drop(run);
+        maps.take(-1);
         let ran = catch_unwind(AssertUnwindSafe(|| exec(id, kind, shared)));
+        maps.take(1);
         run = lock(&shared.run);
         run.running -= 1;
+        let before = run.graph.readied();
         match ran {
             Ok(()) => run.graph.complete(id),
             Err(payload) => {
                 run.failed.get_or_insert(payload);
             }
         }
-        shared.changed.notify_all();
+        let ready = run.graph.readied() - before;
+        if run.failed.is_some() || (run.running == 0 && ready == 0) {
+            // The run stopped or may have ended: every idle thread checks.
+            shared.changed.notify_all();
+        } else {
+            // This thread takes one of the tasks it made ready.
+            shared.wake(ready.saturating_sub(1));
+        }
     }
     shared.changed.notify_all();
     drop(run);
@@ -172,7 +264,10 @@ pub fn run_pool(graph: TaskGraph, threads: usize, exec: &Exec<'_>) -> (TaskGraph
     else {
         return run_on_caller(graph, exec, SerialOrder::Priority);
     };
-    let maps = Arc::new(maps);
+    let maps = Arc::new(Maps {
+        pool: maps,
+        spare: AtomicIsize::new(isize::try_from(threads).expect("threads")),
+    });
     let shared = Shared {
         run: Mutex::new(Run {
             graph,

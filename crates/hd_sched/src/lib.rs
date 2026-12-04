@@ -11,44 +11,66 @@ use std::collections::{BinaryHeap, VecDeque};
 #[cfg(feature = "threads")]
 pub mod pool;
 
-/// The threads a batched parallel iterator inside a task may use (§6.2):
-/// the run's map pool's when this thread runs a pool task, else 1. A map
-/// item, a nested graph and any other thread, a rayon worker included,
-/// map in order.
+/// The threads a batched parallel iterator inside a task could use now
+/// (§6.2): this one and the run's spare turns ([`pool`]'s `Maps`) when this
+/// thread runs a pool task, else 1. A map item, a nested graph and any
+/// other thread, a rayon worker included, map in order.
 #[must_use]
 pub fn task_threads() -> usize {
     #[cfg(feature = "threads")]
     if let Some(maps) = pool::maps() {
-        return maps.current_num_threads();
+        return 1 + maps.spare().min(maps.pool().current_num_threads() - 1);
     }
     1
 }
 
+/// The fewest items of one map job when `helpers` borrowed turns join the
+/// caller's: one job per turn while some turns are busy elsewhere, so a
+/// map keeps no more workers busy than it holds turns (one, the caller's,
+/// when it borrowed none); rayon's own split when the whole pool is free.
+#[cfg(feature = "threads")]
+fn job_items(len: usize, helpers: usize, threads: usize) -> usize {
+    if helpers + 1 >= threads {
+        1
+    } else {
+        len.div_ceil(helpers + 1)
+    }
+}
+
 /// Maps `items` inside one task (§6.2 granularity rule): on the run's map
-/// pool when [`task_threads`] is above 1, else in order on this thread.
-/// Either way the output is in item order.
+/// pool, on the caller's turn and the spare turns it can borrow, else in
+/// order on this thread. Either way the output is in item order.
 pub fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync + Send) -> Vec<R> {
     #[cfg(feature = "threads")]
-    if let Some(maps) = pool::maps().filter(|m| m.current_num_threads() > 1) {
-        use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
-        return maps.install(|| items.par_iter().map(f).collect());
+    if let Some(maps) = pool::maps() {
+        use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
+        let threads = maps.pool().current_num_threads();
+        let lease = maps.lease(items.len().saturating_sub(1).min(threads - 1));
+        let min = job_items(items.len(), lease.n, threads);
+        return maps
+            .pool()
+            .install(|| items.par_iter().with_min_len(min).map(f).collect());
     }
     items.iter().map(f).collect()
 }
 
 /// Runs `f` on each of `items` with its index, as [`par_map`] maps: on
-/// the run's map pool when [`task_threads`] is above 1, else in order. Each
-/// call owns its item, so the items end the same at any thread count.
+/// the run's map pool with the turns it holds, else in order.
+/// Each call owns its item, so the items end the same at any thread count.
 pub fn par_each_mut<T: Send>(items: &mut [T], f: impl Fn(usize, &mut T) + Sync + Send) {
     #[cfg(feature = "threads")]
-    if let Some(maps) = pool::maps().filter(|m| m.current_num_threads() > 1) {
+    if let Some(maps) = pool::maps() {
         use rayon::iter::{IndexedParallelIterator, IntoParallelRefMutIterator, ParallelIterator};
         // A job of at least 16 items: one split per small function costs
         // more than its cleanup.
-        maps.install(|| {
+        const MIN: usize = 16;
+        let threads = maps.pool().current_num_threads();
+        let lease = maps.lease((items.len() / MIN).saturating_sub(1).min(threads - 1));
+        let min = job_items(items.len(), lease.n, threads).max(MIN);
+        maps.pool().install(|| {
             items
                 .par_iter_mut()
-                .with_min_len(16)
+                .with_min_len(min)
                 .enumerate()
                 .for_each(|(k, item)| f(k, item));
         });
@@ -287,6 +309,13 @@ impl TaskGraph {
             ReadyQueue::Priority(h) => h.push((n.priority, Reverse(id.0), e.seq)),
             ReadyQueue::Shuffled(_, b) => b.push(e),
         }
+    }
+
+    /// The readinesses so far: a change made `readied()` after minus
+    /// before tasks ready.
+    #[must_use]
+    pub fn readied(&self) -> u64 {
+        self.seq
     }
 
     /// Whether `e` is its task's live entry.

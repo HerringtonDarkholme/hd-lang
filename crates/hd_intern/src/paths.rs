@@ -7,8 +7,10 @@
 //! `hash(node) = H(hash(parent) ‖ kind ‖ segment bytes)`.
 
 use hd_base::HashMap;
+use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use hd_base::{AppendVec, DefId, Hash128, PathId, StableHasher, Symbol};
 
@@ -46,6 +48,49 @@ impl PathKind {
 
 const SHARDS: usize = 64;
 
+/// Slots of each thread's read-through table.
+const READ_THROUGH_SLOTS: usize = 4096;
+
+/// Numbers interners and path tables, so a read-through slot names its own.
+static NEXT_TABLE: AtomicU64 = AtomicU64::new(1);
+
+thread_local! {
+    /// This thread's read-through table, as the type pool's (§3.3 item 6):
+    /// direct-mapped `(table, hash << 32 | id + 1)` slots shared by every
+    /// interner and path table on the thread. A hit is checked against the
+    /// node's columns, which read without a lock, so it locks no shard. A
+    /// node never changes, so a slot is never stale. Lexing and resolving
+    /// `lib/std` at 8 threads made 250,000 symbol lookups, each locking a
+    /// shard whose line moved between cores (#2628).
+    static READ_THROUGH: RefCell<Vec<(u64, u64)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The read-through slot of `hash` in table `table`.
+fn slot(table: u64, hash: u64) -> usize {
+    let mixed =
+        (hash ^ table.wrapping_mul(0x9e37_79b9_7f4a_7c15)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    usize::try_from(mixed >> 52).expect("slot") % READ_THROUGH_SLOTS
+}
+
+/// The id this thread last found for `hash` in `table`, if `is` confirms it.
+fn read_through(table: u64, hash: u64, is: impl Fn(u32) -> bool) -> Option<u32> {
+    READ_THROUGH.with_borrow(|rt| {
+        let &(t, w) = rt.get(slot(table, hash))?;
+        let id = u32::try_from(w & 0xffff_ffff).expect("id").checked_sub(1)?;
+        (t == table && w >> 32 == hash >> 32 && is(id)).then_some(id)
+    })
+}
+
+/// Remembers that `hash` in `table` is node `id`.
+fn remember(table: u64, hash: u64, id: u32) {
+    READ_THROUGH.with_borrow_mut(|rt| {
+        if rt.is_empty() {
+            rt.resize(READ_THROUGH_SLOTS, (0, 0));
+        }
+        rt[slot(table, hash)] = (table, hash >> 32 << 32 | (u64::from(id) + 1));
+    });
+}
+
 /// One dedup shard on its own cache lines, as the type pool's are (#1802
 /// draft 92): 16 shards packed three to a line made each lock bounce its
 /// neighbors' line between the pool's threads.
@@ -77,6 +122,8 @@ pub struct PathTable {
     hash: AppendVec<Hash128>,
     def_module: AppendVec<PathId>,
     append: Mutex<()>,
+    /// This table's number in the read-through tables.
+    uid: u64,
     /// The names declared type and row parameters are written with, by
     /// owner and position, for messages (the trie holds no parameter nodes).
     param_names: Mutex<HashMap<(u32, u16), Box<str>>>,
@@ -95,6 +142,7 @@ impl Default for PathTable {
             hash: AppendVec::new(),
             def_module: AppendVec::new(),
             append: Mutex::new(()),
+            uid: NEXT_TABLE.fetch_add(1, Ordering::Relaxed),
             param_names: Mutex::new(HashMap::default()),
             index: (0..SHARDS).map(|_| Shard::default()).collect(),
         }
@@ -116,26 +164,52 @@ impl PathTable {
             % SHARDS
     }
 
+    /// A node key's read-through hash.
+    fn key_hash(parent: PathId, kind: PathKind, symbol: Symbol) -> u64 {
+        (u64::from(parent.raw()) << 32 | u64::from(symbol.raw()))
+            .wrapping_add(kind as u64)
+            .wrapping_mul(0xf135_7aea_2e62_a9c5)
+    }
+
+    /// The node `(parent, kind, symbol)` this thread found before, if any.
+    fn read_through(&self, parent: PathId, kind: PathKind, symbol: Symbol) -> Option<PathId> {
+        let hash = Self::key_hash(parent, kind, symbol);
+        read_through(self.uid, hash, |id| {
+            self.parent[id] == parent && self.kind[id] == kind && self.seg[id] == symbol
+        })
+        .map(PathId::from_raw)
+    }
+
     /// Finds an existing node without adding a path or a segment symbol.
     #[must_use]
     pub fn find(&self, parent: PathId, kind: PathKind, seg: &str) -> Option<PathId> {
         let symbol = self.symbols.find(seg)?;
-        self.index[Self::shard(parent, kind, symbol)]
+        if let Some(id) = self.read_through(parent, kind, symbol) {
+            return Some(id);
+        }
+        let id = self.index[Self::shard(parent, kind, symbol)]
             .lock()
             .expect("path shard")
             .get(&(parent, kind, symbol))
-            .copied()
+            .copied()?;
+        remember(self.uid, Self::key_hash(parent, kind, symbol), id.raw());
+        Some(id)
     }
 
     /// Interns one node under `parent` (`PathId::NONE` for a package root).
     pub fn intern(&self, parent: PathId, kind: PathKind, seg: &str) -> PathId {
         // No symbol lock remains held when acquiring a path shard.
         let symbol = self.symbols.intern(seg);
+        if let Some(id) = self.read_through(parent, kind, symbol) {
+            return id;
+        }
         let key = (parent, kind, symbol);
         let mut idx = self.index[Self::shard(parent, kind, symbol)]
             .lock()
             .expect("path shard");
         if let Some(&id) = idx.get(&key) {
+            drop(idx);
+            remember(self.uid, Self::key_hash(parent, kind, symbol), id.raw());
             return id;
         }
         let mut h = StableHasher::new("path");
@@ -156,6 +230,8 @@ impl PathTable {
                 self.def_module(parent)
             });
         idx.insert(key, id);
+        drop(idx);
+        remember(self.uid, Self::key_hash(parent, kind, symbol), id.raw());
         id
     }
 
@@ -257,11 +333,14 @@ impl core::fmt::Display for StablePath<'_> {
     }
 }
 
-/// The sharded string interner of §3.3: lookups lock one of 64 shards,
-/// reads of an existing symbol take no lock.
+/// The sharded string interner of §3.3: a lookup this thread made before
+/// is a read-through hit and takes no lock, other lookups lock one of 64
+/// shards; reads of an existing symbol take no lock.
 pub struct ShardedInterner {
     text: AppendVec<Box<str>>,
     append: Mutex<()>,
+    /// This interner's number in the read-through tables.
+    uid: u64,
     /// On the heap, as the path table's shards.
     index: Box<[Shard<Box<str>, u32>]>,
 }
@@ -271,37 +350,60 @@ impl Default for ShardedInterner {
         Self {
             text: AppendVec::new(),
             append: Mutex::new(()),
+            uid: NEXT_TABLE.fetch_add(1, Ordering::Relaxed),
             index: (0..SHARDS).map(|_| Shard::default()).collect(),
         }
     }
 }
 
 impl ShardedInterner {
-    fn shard(s: &str) -> usize {
-        usize::try_from(hd_base::hash128(s.as_bytes()).0 % SHARDS as u128).expect("shard")
+    /// The text's hash: its low bits pick the shard, its high bits check
+    /// a read-through slot.
+    fn hash(s: &str) -> u64 {
+        u64::try_from(hd_base::hash128(s.as_bytes()).0 & u128::from(u64::MAX)).expect("low word")
+    }
+
+    fn shard(hash: u64) -> usize {
+        usize::try_from(hash % SHARDS as u64).expect("shard")
+    }
+
+    /// The symbol this thread found for `s` before, if any.
+    fn read_through(&self, s: &str, hash: u64) -> Option<u32> {
+        read_through(self.uid, hash, |id| &*self.text[id] == s)
     }
 
     /// Finds an existing symbol without inserting text on a miss.
     #[must_use]
     pub fn find(&self, s: &str) -> Option<Symbol> {
-        self.index[Self::shard(s)]
+        let hash = Self::hash(s);
+        if let Some(id) = self.read_through(s, hash) {
+            return Some(Symbol::from_raw(id));
+        }
+        let id = *self.index[Self::shard(hash)]
             .lock()
             .expect("symbol shard")
-            .get(s)
-            .copied()
-            .map(Symbol::from_raw)
+            .get(s)?;
+        remember(self.uid, hash, id);
+        Some(Symbol::from_raw(id))
     }
 
     pub fn intern(&self, s: &str) -> hd_base::Symbol {
-        let shard = Self::shard(s);
-        let mut idx = self.index[shard].lock().expect("symbol shard");
-        if let Some(&id) = idx.get(s) {
-            return hd_base::Symbol::from_raw(id);
+        let hash = Self::hash(s);
+        if let Some(id) = self.read_through(s, hash) {
+            return Symbol::from_raw(id);
         }
-        let _g = self.append.lock().expect("symbol append");
-        let id = self.text.push(s.into());
-        idx.insert(s.into(), id);
-        hd_base::Symbol::from_raw(id)
+        let mut idx = self.index[Self::shard(hash)].lock().expect("symbol shard");
+        let id = if let Some(&id) = idx.get(s) {
+            id
+        } else {
+            let _g = self.append.lock().expect("symbol append");
+            let id = self.text.push(s.into());
+            idx.insert(s.into(), id);
+            id
+        };
+        drop(idx);
+        remember(self.uid, hash, id);
+        Symbol::from_raw(id)
     }
     #[must_use]
     pub fn resolve(&self, s: hd_base::Symbol) -> &str {
