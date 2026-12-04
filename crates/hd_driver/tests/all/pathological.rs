@@ -6505,3 +6505,33 @@ fn call_cycle_rows_checked_callee_first_cost_linear_solve_work() {
         }
     }
 }
+
+/// #2676: mapping a manifest key to its line costs a binary search, not a
+/// count of the newlines before it: the work of parsing an `hd.toml` with
+/// n extra keys grows linearly in n (the old per-key scan grew with n^2).
+#[test]
+fn manifest_key_lines_grow_linearly_in_keys() {
+    let manifest = |n: usize| {
+        let mut s = String::from("[package]\nname = \"app\"\n\n[package.extra]\n");
+        for i in 0..n {
+            let _ = writeln!(s, "k{i} = 1");
+        }
+        s.push_str("\n[capabilities]\nConsole = true\n");
+        s
+    };
+    let work = |n: usize| {
+        let text = manifest(n);
+        let (parsed, steps) =
+            hd_project::work::count_manifest_line_steps(|| hd_project::parse_manifest(&text));
+        assert!(
+            parsed.is_ok(),
+            "{n}: the unknown keys are reported, not fatal"
+        );
+        steps
+    };
+    let (small, large) = (work(2_000), work(20_000));
+    assert!(
+        small > 0 && large <= 11 * small,
+        "line steps at 2000 and 20000 keys: {small} and {large}"
+    );
+}
