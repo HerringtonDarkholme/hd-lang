@@ -151,7 +151,7 @@ impl Job {
             let mut target = target.into_std();
             if let Err(err) = target
                 .set_len(0)
-                .and_then(|()| io::copy(&mut source, &mut target).map(|_| ()))
+                .and_then(|()| copy_bytes(&mut source, &mut target, source_meta.len()))
                 .and_then(|()| source_meta.permissions().into_std(&target))
                 .and_then(|permissions| target.set_permissions(permissions))
             {
@@ -256,6 +256,48 @@ impl Job {
             )),
         }
     }
+}
+
+/// Copies the rest of `source` to `target`, `len` the source's size when
+/// it was opened. Linux's `io::copy` moves the bytes in the kernel
+/// (`copy_file_range`); elsewhere it would read and write through an
+/// 8 KiB stack buffer, 1,024 system calls for a 4 MiB file (#2745), so
+/// [`copy_chunks`] moves them instead.
+fn copy_bytes(source: &mut std::fs::File, target: &mut std::fs::File, len: u64) -> io::Result<()> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        let _ = len;
+        io::copy(source, target).map(|_| ())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        copy_chunks(source, target, len).map(|_| ())
+    }
+}
+
+/// The largest chunk [`copy_chunks`] reads: macOS `copyfile(3)`, which
+/// Node's `copyFileSync` calls, reads in the file system's I/O size,
+/// 1 MiB on APFS.
+pub const COPY_CHUNK: usize = 1 << 20;
+
+/// Copies the rest of `source` to `target` in chunks of `len`, the
+/// source's expected size, between 8 KiB and [`COPY_CHUNK`], and gives the
+/// bytes copied. Cost: O(len) bytes in O(len / `COPY_CHUNK` + 1) reads and
+/// as many writes.
+#[cfg_attr(any(target_os = "linux", target_os = "android"), allow(dead_code))]
+pub fn copy_chunks<R: io::Read + ?Sized, W: io::Write + ?Sized>(
+    source: &mut R,
+    target: &mut W,
+    len: u64,
+) -> io::Result<u64> {
+    use io::Write as _;
+    let chunk = usize::try_from(len)
+        .unwrap_or(COPY_CHUNK)
+        .clamp(8 << 10, COPY_CHUNK);
+    let mut writer = io::BufWriter::with_capacity(chunk, target);
+    let copied = io::copy(source, &mut writer)?;
+    writer.flush()?;
+    Ok(copied)
 }
 
 /// Identity of opened files, including aliases across independently scoped grants.

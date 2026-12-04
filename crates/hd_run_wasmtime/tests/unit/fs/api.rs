@@ -132,6 +132,76 @@ mod tests {
         assert_eq!(fs::read(outside.join("preserve")).unwrap(), b"outside");
     }
 
+    // A chunked copy reads O(len / COPY_CHUNK + 1) times, not once per
+    // 8 KiB (#2745): ten times the bytes take at most ten times the reads,
+    // and every chunk is a full one but the last.
+    #[test]
+    fn copy_chunks_reads_grow_with_the_chunks_not_the_bytes() {
+        use hd_run_wasmtime::internals::fs::api::{COPY_CHUNK, copy_chunks};
+        struct Counting<R>(R, usize);
+        impl<R: std::io::Read> std::io::Read for Counting<R> {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                self.1 += 1;
+                self.0.read(buf)
+            }
+        }
+        let reads = |len: usize| {
+            let bytes: Vec<u8> = (0..len).map(|i| u8::try_from(i % 251).unwrap()).collect();
+            let mut source = Counting(std::io::Cursor::new(&bytes), 0);
+            let mut target = Vec::new();
+            let copied = copy_chunks(&mut source, &mut target, len as u64).unwrap();
+            assert_eq!(copied, len as u64);
+            assert!(target == bytes, "length {len}");
+            source.1
+        };
+        let small = 4 * COPY_CHUNK + 17;
+        let (one, ten) = (reads(small), reads(10 * small));
+        // One read per full chunk, one for the rest, one at the end.
+        assert!(one <= small / COPY_CHUNK + 2, "{one} reads");
+        assert!(ten <= 10 * small / COPY_CHUNK + 2, "{ten} reads");
+        assert!(ten <= 10 * one, "{one} then {ten} reads");
+    }
+
+    // `copy` moves a file larger than one chunk whole, over a longer
+    // target, and gives the target the source's mode (#2745).
+    #[test]
+    fn copy_moves_every_chunk_and_the_mode() {
+        let dir = temp_dir();
+        let source = dir.join("source");
+        let target = dir.join("target");
+        for len in [0, 1, 4096, (3 << 20) + 17] {
+            let bytes: Vec<u8> = (0..len)
+                .map(|i| u8::try_from(i * 31 % 251).unwrap())
+                .collect();
+            fs::write(&source, &bytes).unwrap();
+            fs::write(&target, vec![7; len + 4096]).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&source, fs::Permissions::from_mode(0o640)).unwrap();
+            }
+            let mut args = Enc::default();
+            args.str("source").str("target");
+            let result = call_until_at(
+                "FsWrite",
+                "copy",
+                args.done(),
+                &Grants::default(),
+                None,
+                dir.path(),
+            )
+            .unwrap();
+            assert_eq!(result.done(), [0], "length {len}");
+            assert!(fs::read(&target).unwrap() == bytes, "length {len}");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+                assert_eq!(mode, 0o640, "length {len}");
+            }
+        }
+    }
+
     #[test]
     fn copy_uses_independent_endpoint_grants_and_preserves_opened_aliases() {
         let dir = temp_dir();
