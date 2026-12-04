@@ -4,12 +4,8 @@ use pkg.spec_compare.trim
 use std.crypto.sha256.Sha256
 use std.encoding.json.{Json, decode}
 use std.fs.{
-    Entry,
     FsRead,
     FsWrite,
-    FsError,
-    canonicalize,
-    list_dir,
     lstat,
     read_link,
     read_bytes,
@@ -17,6 +13,8 @@ use std.fs.{
     write_text,
     write_bytes,
     copy,
+    copy_dir_all,
+    canonicalize,
     create_dir_all,
     remove,
     remove_dir_all,
@@ -69,102 +67,6 @@ pub fn artifact_paths(
         )
     )
 
-pub struct CopyStats:
-    pub entries: usize = 0
-    pub directories: usize = 0
-    pub files: usize = 0
-    pub links: usize = 0
-
-# A fresh output tree: directory permissions are restored after its children.
-# Symlinks are copied without traversing them, matching Node cpSync defaults.
-enum Work:
-    Copy(entry: Entry, destination: Path)
-    Mode(destination: Path, mode: u32?)
-
-fn canonical_target!(path: Path) -> Result[Path, ToolError] $ FsRead:
-    let candidate = path
-    let mut suffix: List[string] = []
-    # cost: one query per missing ancestor, then one forward reconstruction.
-    while true:
-        match canonicalize!(candidate):
-            .Ok(base) =>
-                let target = base
-                while !suffix.is_empty():
-                    let .Some(part) = suffix.pop() else:
-                        break
-                    target = target.join(part)
-                return .Ok(target.normalize())
-            .Err(FsError.NotFound(_)) =>
-                name := candidate.file_name()
-                    .ok_or(ToolError.Host("cannot resolve destination $path"))?
-                suffix.push(name)
-                candidate = candidate.parent()
-                    .ok_or(ToolError.Host("cannot resolve destination $path"))?
-            .Err(error) => return .Err(.Host("$error"))
-
-pub fn copy_tree!(
-    source: Path,
-    destination: Path,
-) -> Result[CopyStats, ToolError] $ FsRead + FsWrite:
-    let .Some(entry) = lstat!(source).map_err(fn(error): ToolError.Host("$error"))? else:
-        return .Err(.Host("not found: $source"))
-    if entry.kind == .Directory:
-        root := canonicalize!(source).map_err(fn(error): ToolError.Host("$error"))?
-        target := canonical_target!(destination)?
-        if target.strip_prefix(root).is_some():
-            return .Err(.Host("cannot copy $source to a subdirectory of itself: $destination"))
-    let mut work = [Work.Copy(entry, destination)]
-    let mut stats = CopyStats {}
-    # cost: one visit per entry, one listing per directory; no native recursion
-    # or symlink traversal. The destination is fresh and exclusively generated.
-    while !work.is_empty():
-        let .Some(item) = work.pop() else:
-            break
-        match item:
-            .Mode(path, mode) =>
-                match mode:
-                    .Some(bits) =>
-                        set_permissions!(path, bits).map_err(fn(error): ToolError.Host("$error"))?
-                    .None => pass
-            .Copy(entry, target) =>
-                stats.entries += 1
-                match entry.kind:
-                    .Directory =>
-                        stats.directories += 1
-                        create_dir_all!(target).map_err(fn(error): ToolError.Host("$error"))?
-                        work.push(.Mode(target, entry.mode))
-                        for child in (
-                            list_dir!(entry.path)
-                                .map_err(fn(error): ToolError.Host("$error"))?
-                        ):
-                            name := child.path.file_name()
-                                .ok_or(ToolError.Host("entry has no name: ${child.path}"))?
-                            work.push(.Copy(child, target.join(name)))
-                    .Symlink =>
-                        stats.links += 1
-                        link := read_link!(entry.path)
-                            .map_err(fn(error): ToolError.Host("$error"))?
-                            .ok_or(ToolError.Host("entry is not a symlink: ${entry.path}"))?
-                        parent := entry.path.parent().unwrap_or(Path("."))
-                        resolved := if link.is_absolute():
-                            link
-                        else:
-                            parent.join(string(link)).normalize()
-                        symlink!(resolved, target).map_err(fn(error): ToolError.Host("$error"))?
-                    _ =>
-                        if entry.kind != .File:
-                            return .Err(
-                                .Host("SDK source entry is not a regular file: ${entry.path}"),
-                            )
-                        stats.files += 1
-                        copy!(entry.path, target).map_err(fn(error): ToolError.Host("$error"))?
-                        match entry.mode:
-                            .Some(bits) =>
-                                set_permissions!(target, bits)
-                                    .map_err(fn(error): ToolError.Host("$error"))?
-                            .None => pass
-    .Ok(stats)
-
 pub fn remove_tree!(path: Path) -> Result[void, ToolError] $ FsRead + FsWrite:
     match lstat!(path).map_err(fn(error): ToolError.Host("$error"))?:
         .Some(entry) if entry.kind == .Directory =>
@@ -179,7 +81,7 @@ pub fn prepare_native!(
     destination: Path,
     source: Path,
     cwd: Path,
-) -> Result[CopyStats, ToolError] $ FsRead + FsWrite:
+) -> Result[void, ToolError] $ FsRead + FsWrite:
     output := resolved(cwd, build_output(cargo)?)
     input := resolved(cwd, string(source))
     dest := resolved(cwd, string(destination))
@@ -188,13 +90,22 @@ pub fn prepare_native!(
     # Read matching build facts before deleting old generated output.
     manifest := read_bytes!(output.join("hd-std.manifest"))
         .map_err(fn(error): ToolError.Host("$error"))?
-    create_dir_all!(dest.parent().unwrap_or(Path(".")))
-        .map_err(fn(error): ToolError.Host("$error"))?
+    # Only a non-link destination root is recursively removed. Validate its
+    # physical location before deletion, including aliases through ancestors.
+    existing := lstat!(dest).map_err(fn(error): ToolError.Host("$error"))?
+    if existing.map(fn(entry): entry.kind != .Symlink).unwrap_or(false):
+        physical_source := canonicalize!(input).map_err(fn(error): ToolError.Host("$error"))?
+        physical_dest := canonicalize!(dest).map_err(fn(error): ToolError.Host("$error"))?
+        if (
+            physical_source.strip_prefix(physical_dest).is_some()
+            || physical_dest.strip_prefix(physical_source).is_some()
+        ):
+            return .Err(.Host("std distribution output must be separate from its source tree"))
     remove_tree!(dest)?
-    stats := copy_tree!(input, dest)?
+    copy_dir_all!(input, dest).map_err(fn(error): ToolError.Host("$error"))?
     write_bytes!(dest.join("hd-std.manifest"), manifest)
         .map_err(fn(error): ToolError.Host("$error"))?
-    .Ok(stats)
+    .Ok(())
 
 ## Content-address the whole framed bundle and preserve it byte for byte.
 pub fn write_browser!(bundle: Path, assets: Path) -> Result[Path, ToolError] $ FsRead + FsWrite:
@@ -208,7 +119,7 @@ pub fn write_browser!(bundle: Path, assets: Path) -> Result[Path, ToolError] $ F
     .Ok(target)
 
 tests:
-    use std.fs.{MemoryFs, stat}
+    use std.fs.{MemoryFs, stat, walk}
     use std.host.ScriptedSys
     use std.encoding.json.encode
 
@@ -280,26 +191,37 @@ tests:
                 != first,
             )
 
-    it("copies complete trees without recursion at widths 100 and 1000, depth 20"):
+    it("packages complete SDK trees at widths100 and1000, depth20"):
         for width in [100, 1000]:
             fs := MemoryFs::new()
             $.with(FsRead=fs, FsWrite=fs):
                 let directory = Path("/repo/source")
                 assert(create_dir_all!(directory).is_ok())
+                assert(create_dir_all!(Path("/repo/build")).is_ok())
+                assert(write_bytes!(Path("/repo/build/hd-std.manifest"), [0u8, 255]).is_ok())
                 for at in 0..20:
                     directory = directory.join("d$at")
                     assert(create_dir_all!(directory).is_ok())
                 for at in 0..width:
                     assert(write_text!(directory.join("f$at.hd"), "source").is_ok())
-                stats := copy_tree!(Path("/repo/source"), Path("/repo/output")).expect("tree")
-                assert_equal(stats.directories, 21)
-                assert_equal(stats.files, width)
-                assert_equal(stats.entries, width + 21)
+                prepare_native!(
+                    event("/repo/build"),
+                    Path("/repo/output"),
+                    Path("/repo/source"),
+                    Path("/repo"),
+                )
+                    .expect("package")
+                # Walk excludes its root:20 directories, width files, one manifest.
+                assert_equal(walk!(Path("/repo/output")).expect("entries").len(), width + 21)
                 suffix := directory.strip_prefix(Path("/repo/source")).expect("suffix")
                 assert_equal(
                     read_text!(Path("/repo/output").join(string(suffix)).join("f0.hd"))
                         .expect("copied"),
                     "source",
+                )
+                assert_equal(
+                    read_bytes!(Path("/repo/output/hd-std.manifest")).expect("manifest"),
+                    [0u8, 255],
                 )
 
     it("native packaging replaces stale output only after reading matching build facts"):
@@ -363,34 +285,61 @@ tests:
                     .is_err(),
             )
 
-    it("preserves file and directory modes and copies symlinks without following loops"):
+    it("packaging replaces a final destination symlink without removing its target"):
         fs := MemoryFs::new()
         $.with(FsRead=fs, FsWrite=fs):
             assert(create_dir_all!(Path("/repo/source")).is_ok())
+            assert(create_dir_all!(Path("/repo/build")).is_ok())
+            assert(write_bytes!(Path("/repo/build/hd-std.manifest"), [0u8, 255]).is_ok())
+            assert(write_text!(Path("/repo/source/data"), "keep source").is_ok())
+            assert(symlink!(Path("/repo/source"), Path("/repo/output")).is_ok())
+            prepare_native!(
+                event("/repo/build"),
+                Path("/repo/output"),
+                Path("/repo/source"),
+                Path("/repo"),
+            )
+                .expect("replace link")
+            assert_equal(
+                lstat!(Path("/repo/output")).expect("output").expect("present").kind,
+                .Directory,
+            )
+            assert_equal(read_text!(Path("/repo/source/data")).expect("source"), "keep source")
+            assert_equal(read_text!(Path("/repo/output/data")).expect("copy"), "keep source")
+
+    it("packaged SDK links remain relocatable and directories use std defaults"):
+        fs := MemoryFs::new()
+        $.with(FsRead=fs, FsWrite=fs):
+            assert(create_dir_all!(Path("/repo/source")).is_ok())
+            assert(create_dir_all!(Path("/repo/build")).is_ok())
+            assert(write_bytes!(Path("/repo/build/hd-std.manifest"), [0u8, 255]).is_ok())
             assert(write_text!(Path("/repo/source/data"), "data").is_ok())
             assert(set_permissions!(Path("/repo/source/data"), 0o640).is_ok())
             assert(set_permissions!(Path("/repo/source"), 0o750).is_ok())
             assert(symlink!(Path("data"), Path("/repo/source/link")).is_ok())
             assert(symlink!(Path("."), Path("/repo/source/loop")).is_ok())
-            stats := copy_tree!(Path("/repo/source"), Path("/repo/output")).expect("copy")
-            assert_equal(stats.directories, 1)
-            assert_equal(stats.files, 1)
-            assert_equal(stats.links, 2)
-            assert_equal(
-                read_link!(Path("/repo/output/link")).expect("link"),
-                .Some(Path("/repo/source/data")),
+            prepare_native!(
+                event("/repo/build"),
+                Path("/repo/output"),
+                Path("/repo/source"),
+                Path("/repo"),
             )
-            assert_equal(
-                read_link!(Path("/repo/output/loop")).expect("loop"),
-                .Some(Path("/repo/source")),
-            )
+                .expect("package")
+            assert_equal(read_link!(Path("/repo/output/link")).expect("link"), .Some(Path("data")))
+            assert_equal(read_link!(Path("/repo/output/loop")).expect("loop"), .Some(Path(".")))
             assert_equal(
                 stat!(Path("/repo/output/data")).expect("file").expect("present").mode,
                 .Some(0o640),
             )
             assert_equal(
                 stat!(Path("/repo/output")).expect("dir").expect("present").mode,
-                .Some(0o750),
+                .Some(0o755),
+            )
+            assert(remove_dir_all!(Path("/repo/source")).is_ok())
+            assert_equal(read_text!(Path("/repo/output/link")).expect("relocated link"), "data")
+            assert_equal(
+                read_bytes!(Path("/repo/output/hd-std.manifest")).expect("matching manifest"),
+                [0u8, 255],
             )
 
     it("rejects copying through an ancestor symlink back into the source before creating output"):
@@ -399,6 +348,32 @@ tests:
             assert(create_dir_all!(Path("/repo/source")).is_ok())
             assert(write_text!(Path("/repo/source/data"), "original").is_ok())
             assert(symlink!(Path("/repo/source"), Path("/repo/alias")).is_ok())
-            assert(copy_tree!(Path("/repo/source"), Path("/repo/alias/nested/deeper")).is_err())
+            assert(create_dir_all!(Path("/repo/build")).is_ok())
+            assert(write_bytes!(Path("/repo/build/hd-std.manifest"), [0u8, 255]).is_ok())
+            assert(
+                prepare_native!(
+                    event("/repo/build"),
+                    Path("/repo/alias/nested/deeper"),
+                    Path("/repo/source"),
+                    Path("/repo"),
+                )
+                    .is_err(),
+            )
             assert(stat!(Path("/repo/source/nested")).expect("nested").is_none())
             assert_equal(read_text!(Path("/repo/source/data")).expect("source"), "original")
+            assert(create_dir_all!(Path("/repo/source/nested/deeper")).is_ok())
+            assert(write_text!(Path("/repo/source/nested/deeper/keep"), "keep source").is_ok())
+            assert(
+                prepare_native!(
+                    event("/repo/build"),
+                    Path("/repo/alias/nested/deeper"),
+                    Path("/repo/source"),
+                    Path("/repo"),
+                )
+                    .is_err(),
+            )
+            assert_equal(
+                read_text!(Path("/repo/source/nested/deeper/keep"))
+                    .expect("existing source output"),
+                "keep source",
+            )
