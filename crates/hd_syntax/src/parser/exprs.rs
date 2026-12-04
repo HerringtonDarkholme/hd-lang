@@ -432,21 +432,26 @@ impl Parser<'_> {
             if depth == 0 && gap.contains('\n') && self.line_indent(lo).len() <= floor {
                 return None;
             }
-            match kind {
-                TokenKind::LParen | TokenKind::LBracket | TokenKind::LBrace => depth += 1,
-                TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace => {
-                    depth = depth.checked_sub(1)?;
-                }
-                TokenKind::Colon if depth == 0 => {
-                    let next = self
-                        .toks
-                        .start
-                        .get(i + 1)
-                        .map_or(self.src.len(), |&n| n as usize);
-                    let rest = &self.src[self.toks.end[i] as usize..next];
-                    return (rest.contains('\n') || next == self.src.len()).then_some(i);
-                }
-                _ => {}
+            // Only brackets and a top-level `:` matter; every other token is
+            // part of the header's condition.
+            if matches!(
+                kind,
+                TokenKind::LParen | TokenKind::LBracket | TokenKind::LBrace
+            ) {
+                depth += 1;
+            } else if matches!(
+                kind,
+                TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace
+            ) {
+                depth = depth.checked_sub(1)?;
+            } else if depth == 0 && matches!(kind, TokenKind::Colon) {
+                let next = self
+                    .toks
+                    .start
+                    .get(i + 1)
+                    .map_or(self.src.len(), |&n| n as usize);
+                let rest = &self.src[self.toks.end[i] as usize..next];
+                return (rest.contains('\n') || next == self.src.len()).then_some(i);
             }
         }
         None
