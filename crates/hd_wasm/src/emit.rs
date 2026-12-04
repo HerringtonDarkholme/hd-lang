@@ -2877,7 +2877,6 @@ impl Em<'_, '_, '_> {
                     }
                 }
             }
-            Tag::Hook => {}
             Tag::NewStruct if self.placed.contains_key(&i) => {
                 let fields = self.rec(bw);
                 self.write_in_place(i, &fields)?;
@@ -2915,7 +2914,7 @@ impl Em<'_, '_, '_> {
                 let args = self.b.call_args(i as usize).to_vec();
                 self.call_value(i, a, &args)?;
             }
-            Tag::Await | Tag::AwaitValue | Tag::AwaitAll | Tag::AwaitRace => {
+            Tag::Await | Tag::AwaitValue | Tag::AwaitAll => {
                 match susp::ready_callee(self.input, self.calls, self.b, i) {
                     Some(t) => self.await_ready(i, t.key, t.item, t.args)?,
                     None if susp::ready_slot(self.input, self.calls, self.b, i) => {

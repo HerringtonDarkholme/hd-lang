@@ -141,7 +141,7 @@ impl Ck<'_, '_> {
                 let l = match place.root {
                     PlaceRoot::Local(l) => Some(l.raw() as usize),
                     PlaceRoot::Value(r) => whole_local_read(b, r.0),
-                    PlaceRoot::Global(..) | PlaceRoot::Frame(_) | PlaceRoot::Ptr(_) => None,
+                    PlaceRoot::Global(..) | PlaceRoot::Ptr(_) => None,
                 };
                 let (Some(l), Some(Proj::Deref)) = (l, place.proj.first()) else {
                     continue;
@@ -357,7 +357,7 @@ impl Ck<'_, '_> {
             PlaceRoot::Local(l) => *b.local_ty.get(l.idx())?,
             PlaceRoot::Value(r) => *b.ty.get(r.0 as usize)?,
             PlaceRoot::Global(_, t) => t,
-            PlaceRoot::Frame(_) | PlaceRoot::Ptr(_) => return None,
+            PlaceRoot::Ptr(_) => return None,
         };
         let (&Proj::Field(j), init) = place.proj.split_last()? else {
             return None;
@@ -544,11 +544,9 @@ fn whole_local_read(b: &Body, v: u32) -> Option<usize> {
     let place = b.decode_place(b.data[v as usize][0])?;
     match place.root {
         PlaceRoot::Local(l) if place.proj.is_empty() => Some(l.raw() as usize),
-        PlaceRoot::Local(_)
-        | PlaceRoot::Value(_)
-        | PlaceRoot::Global(..)
-        | PlaceRoot::Frame(_)
-        | PlaceRoot::Ptr(_) => None,
+        PlaceRoot::Local(_) | PlaceRoot::Value(_) | PlaceRoot::Global(..) | PlaceRoot::Ptr(_) => {
+            None
+        }
     }
 }
 
@@ -605,7 +603,7 @@ fn param_places(
             let m = match q.root {
                 PlaceRoot::Local(m) => Some(m.raw() as usize),
                 PlaceRoot::Value(r) => whole_local_read(b, r.0),
-                PlaceRoot::Global(..) | PlaceRoot::Frame(_) | PlaceRoot::Ptr(_) => None,
+                PlaceRoot::Global(..) | PlaceRoot::Ptr(_) => None,
             };
             let full: Vec<Proj> = q.proj.iter().chain(&proj[1..]).copied().collect();
             if let Some(m) = m.filter(|_| q.proj.first() == Some(&Proj::Deref)) {

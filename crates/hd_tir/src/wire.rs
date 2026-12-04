@@ -266,7 +266,6 @@ fn tag_ids(b: &Body, i: usize, f: &mut dyn FnMut(Reach)) -> StageResult<()> {
         | Tag::CallValue
         | Tag::AwaitValue
         | Tag::AwaitAll
-        | Tag::AwaitRace
         | Tag::Intrinsic
         | Tag::NewStruct
         | Tag::CopyStruct
@@ -294,7 +293,7 @@ fn tag_ids(b: &Body, i: usize, f: &mut dyn FnMut(Reach)) -> StageResult<()> {
         | Tag::ToArm
         | Tag::Unreachable
         | Tag::Poison => {}
-        other => {
+        other @ Tag::Hole => {
             return Err(NotImplemented::new(
                 Stage::ModuleFinish,
                 format!("wire form of TIR tag {}", other.name()),
@@ -533,7 +532,6 @@ fn encode(
             .collect::<Vec<_>>()
             .into_iter(),
     );
-    u32s(&mut w, b.sub_parent.iter().map(|s| s.raw()));
     u32s(&mut w, b.sub_flags.iter().map(|f| u32::from(*f)));
     u32s(&mut w, b.label_inst.iter().copied());
     u32s(&mut w, b.cap_local.iter().map(|l| l.raw()));
@@ -960,7 +958,6 @@ pub fn read_body(
         .chunks(2)
         .map(|c| Range32::new(c[0], c.get(1).copied().unwrap_or(0)))
         .collect();
-    b.sub_parent = col(&mut r).into_iter().map(SubId::from_raw).collect();
     b.sub_flags = col(&mut r)
         .into_iter()
         .map(|x| u8::try_from(x).ok())
@@ -1234,7 +1231,6 @@ mod tests {
         body.syn.push(NodeIdx::NONE);
         body.sub_root.push(0);
         body.sub_params.push(hd_base::Range32::new(0, 0));
-        body.sub_parent.push(hd_base::SubId::NONE);
         body.sub_flags.push(0);
         let bytes = write_body(&body, &pool, &paths, &syms).expect("wire");
         let (pool2, paths2, syms2) = (
@@ -1423,7 +1419,6 @@ mod tests {
             ] {
                 body.sub_root.push(root.0);
                 body.sub_params.push(range);
-                body.sub_parent.push(hd_base::SubId::from_raw(0));
                 body.sub_flags.push(0);
             }
             assert_eq!(body.sub_param_locals(1), &[0]);

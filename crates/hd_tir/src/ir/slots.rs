@@ -52,8 +52,7 @@ pub enum Word {
     ProviderRef,
     /// A block the instruction runs.
     Block,
-    /// An instruction that is no operand value: a block's statement, the
-    /// one a `Hook` observes.
+    /// An instruction that is no operand value: a block's statement.
     Inst,
 }
 
@@ -124,9 +123,8 @@ const LAYOUTS: [[Layout; 2]; Tag::TABLE_LEN] = {
             Tag::With | Tag::ContextNew => [L::Pairs(Word::Provider), b],
             Tag::SwitchTag | Tag::SwitchInt => [a, L::Cases],
             Tag::Intrinsic => [a, L::Stored],
-            // A defer suite and Hook instruction sit in metadata words.
+            // A defer suite sits in metadata words.
             Tag::Defer => [L::One(Word::Block), b],
-            Tag::Hook => [a, L::One(Word::Inst)],
             _ => [a, b],
         };
         k += 1;

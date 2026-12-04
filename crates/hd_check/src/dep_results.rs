@@ -3621,7 +3621,7 @@ impl Ck<'_, '_> {
                 // A top-level binding's type names no lifetime of the
                 // body's, and the frame and pointer roots hold no
                 // function value the checker built.
-                PlaceRoot::Global(..) | PlaceRoot::Frame(_) | PlaceRoot::Ptr(_) => {}
+                PlaceRoot::Global(..) | PlaceRoot::Ptr(_) => {}
             }
         } else if matches!(tag, Tag::NewStruct | Tag::NewTuple)
             && let [Part::Proj(Proj::Field(j)), rest @ ..] = path.as_slice()

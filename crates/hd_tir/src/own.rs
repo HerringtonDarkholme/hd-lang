@@ -725,7 +725,6 @@ pub(crate) fn owned_value(b: &Body, i: usize) -> bool {
             | Tag::FlagSet
             | Tag::FlagClear
             | Tag::Defer
-            | Tag::Hook
             | Tag::Break
             | Tag::Continue
             | Tag::Return
@@ -2163,12 +2162,7 @@ fn write_at(
         // Concrete call-memory effects are dispatched once in equation_in.
         // The range-only query supplies its own conservative call policy.
         Tag::Call => b.callee(i).is_none_or(|callee| may_write(&callee)),
-        Tag::CallValue
-        | Tag::DefaultCall
-        | Tag::Hook
-        | Tag::ProviderGet
-        | Tag::With
-        | Tag::ContextNew => true,
+        Tag::CallValue | Tag::DefaultCall | Tag::ProviderGet | Tag::With | Tag::ContextNew => true,
         t => t.is_await(),
     }
 }

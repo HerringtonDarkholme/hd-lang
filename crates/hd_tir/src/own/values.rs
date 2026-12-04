@@ -1155,7 +1155,7 @@ pub(crate) fn forward(
         return Ok(());
     }
     // A read some instruction names other than as a value, a provider or
-    // a block's statement keeps its local (a `Hook` observes it). A loan's
+    // a block's statement keeps its local. A loan's
     // site moves to the value the read forwards to instead.
     for i in 0..b.len() {
         let (to, member) = (&mut t.to, matches!(b.tags[i], Tag::Block | Tag::LoanBegin));

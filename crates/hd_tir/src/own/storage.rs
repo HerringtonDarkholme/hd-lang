@@ -487,13 +487,7 @@ pub(crate) fn boxes(b: &Body, topo: &Topology, edits: &mut splice::Tables) {
         }
         let leaves_block = matches!(
             b.tags[x as usize],
-            Tag::Return
-                | Tag::Break
-                | Tag::Continue
-                | Tag::Await
-                | Tag::AwaitValue
-                | Tag::AwaitAll
-                | Tag::AwaitRace
+            Tag::Return | Tag::Break | Tag::Continue | Tag::Await | Tag::AwaitValue | Tag::AwaitAll
         );
         leaves.push(leaves[leaves.len() - 1] + u32::from(leaves_block));
     }

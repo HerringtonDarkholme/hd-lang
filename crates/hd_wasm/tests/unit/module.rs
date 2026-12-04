@@ -277,8 +277,6 @@ fn emitted_unit_place_roots_hash_their_kind_and_all_identity_fields() {
         PlaceRoot::Global(DefId::from_raw(1), Ty::STRING),
         PlaceRoot::Value(Ref(1)),
         PlaceRoot::Value(Ref(2)),
-        PlaceRoot::Frame(1),
-        PlaceRoot::Frame(2),
         PlaceRoot::Ptr(Ref(1)),
         PlaceRoot::Ptr(Ref(2)),
     ];

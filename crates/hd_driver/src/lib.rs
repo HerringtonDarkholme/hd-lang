@@ -14447,10 +14447,7 @@ impl Env<'_> {
         let awaits = |t: &hd_tir::Tag| {
             matches!(
                 t,
-                hd_tir::Tag::Await
-                    | hd_tir::Tag::AwaitValue
-                    | hd_tir::Tag::AwaitAll
-                    | hd_tir::Tag::AwaitRace
+                hd_tir::Tag::Await | hd_tir::Tag::AwaitValue | hd_tir::Tag::AwaitAll
             )
         };
         if b.kind != hd_tir::BodyKind::Init || !b.tags.iter().any(awaits) {

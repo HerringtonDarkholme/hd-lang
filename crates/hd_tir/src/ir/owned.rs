@@ -241,7 +241,7 @@ fn change_places(b: &Body, topo: &Topology, errs: &mut Vec<VerifyError>) {
                         v = u.0;
                     }
                     PlaceRoot::Local(_) | PlaceRoot::Global(..) => return true,
-                    _ => return memory,
+                    PlaceRoot::Ptr(_) => return memory,
                 },
                 _ => return memory,
             }
@@ -276,7 +276,7 @@ fn change_places(b: &Body, topo: &Topology, errs: &mut Vec<VerifyError>) {
                     PlaceRoot::Local(_) | PlaceRoot::Global(..) => true,
                     // Memory behind another value: a referent, a buffer.
                     PlaceRoot::Value(u) => !placed(u.0) && in_memory(p),
-                    _ => false,
+                    PlaceRoot::Ptr(_) => false,
                 })
             else {
                 if placed(v) {
@@ -888,7 +888,7 @@ impl Cx<'_> {
     fn reachable(&self, p: &Place) -> bool {
         Self::behind(p)
             || match p.root {
-                PlaceRoot::Global(..) | PlaceRoot::Frame(_) => true,
+                PlaceRoot::Global(..) => true,
                 PlaceRoot::Local(l) => self.addressed.get(l.idx()).copied().unwrap_or(true),
                 PlaceRoot::Value(_) | PlaceRoot::Ptr(_) => false,
             }
@@ -1495,7 +1495,7 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
     let may: Vec<bool> = (0..n)
         .map(|i| match b.tags[i] {
             Tag::Call => b.callee(i).is_none_or(|c| own.may_write(&c)),
-            Tag::CallValue | Tag::DefaultCall | Tag::Hook => true,
+            Tag::CallValue | Tag::DefaultCall => true,
             Tag::Intrinsic => {
                 super::IntrinsicOp::from_u32(b.data[i][0]) == Some(super::IntrinsicOp::Item)
             }

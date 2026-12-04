@@ -1301,7 +1301,6 @@ fn collapsed(body: &Body, root: u32, value: Value) -> Option<Body> {
         out.local_flags.push(body.local_flags[local]);
     }
     out.sub_params.push(Range32::default());
-    out.sub_parent.clone_from(&body.sub_parent);
     out.sub_flags.clone_from(&body.sub_flags);
     out.label.clone_from(&body.label);
     // An instruction the fold made has no checker instruction of its own;

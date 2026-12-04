@@ -122,10 +122,7 @@ impl Tag {
     /// Whether this is a suspension point: an `Await` of any form.
     #[must_use]
     pub fn is_await(self) -> bool {
-        matches!(
-            self,
-            Tag::Await | Tag::AwaitValue | Tag::AwaitAll | Tag::AwaitRace
-        )
+        matches!(self, Tag::Await | Tag::AwaitValue | Tag::AwaitAll)
     }
 }
 
@@ -163,12 +160,10 @@ tags! {
     Intrinsic = 12: Meta, Record, flows;
     DefaultCall = 13: Record, Values, inert;
     Coerce = 14: Value, Record, inert;
-    // suspension and hooks
+    // suspension
     Await = 15: Record, Values, inert;
     AwaitValue = 16: Value, Values, inert;
     AwaitAll = 17: None, Values, inert;
-    AwaitRace = 18: Value, None, inert;
-    Hook = 19: Meta, Meta, inert;
     // data and closures
     NewStruct = 20: None, Values, flows;
     CopyStruct = 21: Value, Record, flows;
@@ -826,8 +821,6 @@ pub mod place {
     pub const ROOT_GLOBAL: u32 = 1;
     /// Root word: a `Ref`, an instruction's value or a constant.
     pub const ROOT_VALUE: u32 = 2;
-    /// Root word: a frame slot (tier 2, reserved; the verifier rejects it).
-    pub const ROOT_FRAME: u32 = 3;
     /// Root word: a `Ref` to a `std.rt.memory.Ptr[T]` value; the place is
     /// the value of `T` at its address.
     pub const ROOT_PTR: u32 = 4;
@@ -867,8 +860,6 @@ pub enum PlaceRoot {
     /// An instruction's value or a constant: `%n`. Read-only unless a
     /// dereference follows.
     Value(Ref),
-    /// A slot of the function's frame (tier 2, reserved): `^n`.
-    Frame(u32),
     /// The value a pointer value addresses (`std.rt.memory.Ptr[T]`):
     /// `ptr %n`. A `Read` of it moves the value out, and a `Store` into it
     /// drops nothing (`module.rt.ptr.read`, `module.rt.ptr.write.over`).
@@ -915,15 +906,14 @@ impl Place {
     #[must_use]
     pub fn words(&self) -> Option<Vec<u32>> {
         use place::{
-            PROJ_DEREF, PROJ_ELEM, PROJ_FIELD, PROJ_INDEX, PROJ_VARIANT, ROOT_FRAME, ROOT_GLOBAL,
-            ROOT_LOCAL, ROOT_PTR, ROOT_VALUE,
+            PROJ_DEREF, PROJ_ELEM, PROJ_FIELD, PROJ_INDEX, PROJ_VARIANT, ROOT_GLOBAL, ROOT_LOCAL,
+            ROOT_PTR, ROOT_VALUE,
         };
         let mut w = match self.root {
             PlaceRoot::Local(_) if self.proj.is_empty() => return None,
             PlaceRoot::Local(l) => vec![ROOT_LOCAL, l.raw()],
             PlaceRoot::Global(d, t) => vec![ROOT_GLOBAL, d.raw(), t.0],
             PlaceRoot::Value(r) => vec![ROOT_VALUE, r.0],
-            PlaceRoot::Frame(s) => vec![ROOT_FRAME, s],
             PlaceRoot::Ptr(r) => vec![ROOT_PTR, r.0],
         };
         for p in &self.proj {
@@ -987,7 +977,6 @@ impl std::fmt::Display for Place {
             PlaceRoot::Local(l) => write!(f, "${}", l.raw())?,
             PlaceRoot::Global(d, t) => write!(f, "@{}:{}", d.raw(), t.0)?,
             PlaceRoot::Value(r) => f.write_str(&value(r))?,
-            PlaceRoot::Frame(s) => write!(f, "^{s}")?,
             PlaceRoot::Ptr(r) => write!(f, "ptr {}", value(r))?,
         }
         for p in &self.proj[lead..] {
@@ -1033,7 +1022,6 @@ impl std::str::FromStr for Place {
             }
             Some(b'%') if ptr => PlaceRoot::Ptr(value(root_text)?),
             Some(b'%') => PlaceRoot::Value(value(root_text)?),
-            Some(b'^') => PlaceRoot::Frame(num(&root_text[1..])?),
             _ => return Err(bad()),
         };
         if ptr && !matches!(root, PlaceRoot::Ptr(_)) {
@@ -1329,7 +1317,6 @@ pub struct Body {
     /// [`Body::sub_param_locals`]; the root's ordinary parameters instead
     /// come from local flags, excluding the nested sub-bodies' parameters.
     pub sub_params: Vec<Range32>,
-    pub sub_parent: Vec<SubId>,
     pub sub_flags: Vec<u8>,
     pub label_inst: Vec<u32>,
     pub cap_local: Vec<LocalId>,
@@ -1448,7 +1435,6 @@ impl Body {
             local_flags: vec![],
             sub_root: vec![],
             sub_params: vec![],
-            sub_parent: vec![],
             sub_flags: vec![],
             label_inst: vec![],
             cap_local: vec![],
@@ -2077,7 +2063,7 @@ impl Body {
     pub fn decode_place(&self, word: u32) -> Option<Place> {
         use place::{
             BARE_LOCAL, PROJ_DEREF, PROJ_ELEM, PROJ_FIELD, PROJ_INDEX, PROJ_KIND, PROJ_VARIANT,
-            ROOT_FRAME, ROOT_GLOBAL, ROOT_LOCAL, ROOT_PTR, ROOT_VALUE,
+            ROOT_GLOBAL, ROOT_LOCAL, ROOT_PTR, ROOT_VALUE,
         };
         if word & BARE_LOCAL != 0 {
             return Some(Place::local(LocalId::from_raw(word & !BARE_LOCAL)));
@@ -2091,7 +2077,6 @@ impl Body {
                 (PlaceRoot::Global(DefId::from_raw(*d), Ty(*t)), rest)
             }
             [ROOT_VALUE, v, rest @ ..] => (PlaceRoot::Value(Ref(*v)), rest),
-            [ROOT_FRAME, s, rest @ ..] => (PlaceRoot::Frame(*s), rest),
             [ROOT_PTR, v, rest @ ..] => (PlaceRoot::Ptr(Ref(*v)), rest),
             _ => return None,
         };
@@ -2306,7 +2291,6 @@ impl TirBuilder {
         let mut body = Body::new(item, kind);
         body.sub_root.push(NONE);
         body.sub_params.push(Range32::default());
-        body.sub_parent.push(SubId::NONE);
         body.sub_flags.push(0);
         Self {
             body,
@@ -2744,7 +2728,6 @@ impl TirBuilder {
             at,
             u32::try_from(params.len()).expect("params"),
         ));
-        self.body.sub_parent.push(SubId::from_raw(0));
         self.body.sub_flags.push(0);
         SubMark(s, u32::try_from(self.open_caps.len()).expect("caps"))
     }
@@ -2802,7 +2785,6 @@ impl TirBuilder {
         b.local_flags.truncate(c.locals as usize);
         b.sub_root.truncate(c.subs as usize);
         b.sub_params.truncate(c.subs as usize);
-        b.sub_parent.truncate(c.subs as usize);
         b.sub_flags.truncate(c.subs as usize);
         b.label_inst.truncate(c.labels as usize);
         b.consts.truncate(c.consts as usize);
@@ -3457,7 +3439,6 @@ fn place_errors(b: &Body, user: u32, word: u32) -> Vec<VerifyError> {
         PlaceRoot::Local(l) if l.idx() >= b.local_ty.len() => {
             out.push(err(format!("place {p} names no local")));
         }
-        PlaceRoot::Frame(_) => out.push(err(format!("place {p} has a frame root (tier 2)"))),
         PlaceRoot::Ptr(_)
             if !p.proj.is_empty()
                 || !matches!(b.tags.get(user as usize), Some(Tag::Read | Tag::Store)) =>
@@ -3609,11 +3590,10 @@ pub fn print(b: &Body) -> String {
         let p = b.sub_params[i];
         let _ = writeln!(
             o,
-            "sub {} {} {} {} {}",
+            "sub {} {} {} {}",
             words(&[b.sub_root[i]]),
             p.start,
             p.len,
-            words(&[b.sub_parent[i].raw()]),
             b.sub_flags[i]
         );
     }
@@ -4767,7 +4747,7 @@ mod tests {
         let root = b.close_block(blk, Some(one), Ty::I32, NodeIdx::NONE);
         let body = b.finish(root, &[]).expect("ok");
         assert_eq!(body.len(), 1);
-        assert_eq!(Tag::ALL.len(), 59);
+        assert_eq!(Tag::ALL.len(), 57);
         assert!(
             [9, 11, 39, 52, 53, u32::MAX]
                 .into_iter()

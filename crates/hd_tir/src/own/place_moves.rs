@@ -827,7 +827,7 @@ fn touches(b: &Body, cx: &dyn OwnCx, t: &mut Tables, reach: &[Reach]) {
             }
             let calls = matches!(
                 tag,
-                Tag::Call | Tag::CallValue | Tag::DefaultCall | Tag::Hook | Tag::Intrinsic
+                Tag::Call | Tag::CallValue | Tag::DefaultCall | Tag::Intrinsic
             );
             // A callee given all of the referent touches the fields its
             // summary names ([`OwnCx::param_fields`]).

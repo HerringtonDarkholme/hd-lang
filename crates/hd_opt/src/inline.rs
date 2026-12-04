@@ -2095,12 +2095,11 @@ fn reference_read_args(body: &Body, call: usize) -> u64 {
 /// reference. An ordinary inline binding retains that origin; directly
 /// substituting the coercion would hide it behind a value-rooted place.
 fn weakened_read_args(body: &Body, call: usize) -> u64 {
-    if body.tags.iter().any(|t| {
-        matches!(
-            t,
-            Tag::Await | Tag::AwaitValue | Tag::AwaitAll | Tag::AwaitRace | Tag::Hook
-        )
-    }) {
+    if body
+        .tags
+        .iter()
+        .any(|t| matches!(t, Tag::Await | Tag::AwaitValue | Tag::AwaitAll))
+    {
         return 0;
     }
     hd_tir::inline::arguments(body, call)
@@ -2125,12 +2124,11 @@ fn weakened_read_args(body: &Body, call: usize) -> u64 {
 /// read that capture once instead. It is the closure's own snapshot,
 /// rather than a cell another invocation can change.
 fn captured_read_args(body: &Body, call: usize) -> u64 {
-    if body.tags.iter().any(|&t| {
-        matches!(
-            t,
-            Tag::Await | Tag::AwaitValue | Tag::AwaitAll | Tag::AwaitRace | Tag::Hook
-        )
-    }) {
+    if body
+        .tags
+        .iter()
+        .any(|&t| matches!(t, Tag::Await | Tag::AwaitValue | Tag::AwaitAll))
+    {
         return 0;
     }
     hd_tir::inline::arguments(body, call)

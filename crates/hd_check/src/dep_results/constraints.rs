@@ -362,7 +362,7 @@ impl Gen<'_, '_> {
                 Some(Ok(Origin::Static(d.raw())))
             }
             PlaceRoot::Global(d, _) => Some(Ok(Origin::Global(d.raw()))),
-            _ => None,
+            PlaceRoot::Ptr(_) => None,
         }
     }
 
@@ -1317,7 +1317,7 @@ impl Gen<'_, '_> {
                 Some(t) => t,
                 None => return false,
             },
-            _ => return false,
+            PlaceRoot::Ptr(_) => return false,
         };
         let mut variant = None;
         for q in init {

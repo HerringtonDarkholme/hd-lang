@@ -40,7 +40,7 @@ impl ValueRoot {
             PlaceRoot::Value(r) => Self::Value(r),
             // ruled out: callers split globals; inst_tag handles Ptr;
             // invariant 20 excludes Frame from value place walks.
-            PlaceRoot::Global(..) | PlaceRoot::Frame(_) | PlaceRoot::Ptr(_) => {
+            PlaceRoot::Global(..) | PlaceRoot::Ptr(_) => {
                 super::required(None, "the place must have a value-backed root")
             }
         }
@@ -1516,7 +1516,7 @@ impl Em<'_, '_, '_> {
             PlaceRoot::Local(l) => self.b.local_ty[l.idx()],
             PlaceRoot::Value(r) => self.ty_of(r.0),
             PlaceRoot::Global(_, t) => t,
-            PlaceRoot::Frame(_) | PlaceRoot::Ptr(_) => Ty::VOID,
+            PlaceRoot::Ptr(_) => Ty::VOID,
         }
     }
 

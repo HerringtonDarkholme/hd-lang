@@ -860,8 +860,7 @@ impl Em<'_, '_, '_> {
                     self.await_stored(i, k, true, &|em| em.push_dyn(i, a, &args, None, None))
                 }
             }
-            // `AwaitAll`: the checker emits `race!` as std hd, never an
-            // `AwaitRace`.
+            // `AwaitAll`: the checker emits `race!` as std hd.
             _ => self.await_all(i, k, bw),
         }
     }

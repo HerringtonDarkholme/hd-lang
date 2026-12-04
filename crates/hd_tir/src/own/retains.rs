@@ -181,12 +181,9 @@ pub(crate) fn returned_ends(
         }
         heap_changed |= match tag {
             Tag::Call => b.callee(i).is_none_or(|c| cx.may_write(&c)),
-            Tag::CallValue
-            | Tag::DefaultCall
-            | Tag::Hook
-            | Tag::ProviderGet
-            | Tag::With
-            | Tag::ContextNew => true,
+            Tag::CallValue | Tag::DefaultCall | Tag::ProviderGet | Tag::With | Tag::ContextNew => {
+                true
+            }
             Tag::Intrinsic => {
                 matches!(
                     crate::ir::IntrinsicOp::from_u32(b.data[i][0]),

@@ -421,10 +421,6 @@ pub fn place_root(
             h.u8(3);
             h.u32(r.0);
         }
-        PlaceRoot::Frame(k) => {
-            h.u8(4);
-            h.u32(k);
-        }
         PlaceRoot::Ptr(r) => {
             h.u8(5);
             h.u32(r.0);

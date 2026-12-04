@@ -4114,8 +4114,7 @@ pub fn default_needs_bracket(body: &Body) -> bool {
         | Tag::DefaultCall
         | Tag::Await
         | Tag::AwaitValue
-        | Tag::AwaitAll
-        | Tag::AwaitRace => true,
+        | Tag::AwaitAll => true,
         Tag::NewMap => !body.record(body.data[i][1]).is_empty(),
         Tag::Intrinsic => matches!(
             IntrinsicOp::from_u32(body.data[i][0]),

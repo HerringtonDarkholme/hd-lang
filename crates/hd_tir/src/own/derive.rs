@@ -960,7 +960,7 @@ fn receivers(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
     for i in 0..b.len() {
         let call = match b.tags[i] {
             Tag::Call | Tag::CallValue | Tag::DefaultCall => true,
-            Tag::Hook | Tag::Await => true,
+            Tag::Await => true,
             Tag::Intrinsic => IntrinsicOp::from_u32(b.data[i][0]) == Some(IntrinsicOp::Item),
             _ => false,
         };
@@ -1263,7 +1263,7 @@ fn index_writes(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
         t.effects[i].may = match tag {
             Tag::Call => b.callee(i).is_none_or(|c| cx.may_write(&c)),
             Tag::Intrinsic => IntrinsicOp::from_u32(a) == Some(IntrinsicOp::Item),
-            Tag::CallValue | Tag::DefaultCall | Tag::Hook | Tag::Await => true,
+            Tag::CallValue | Tag::DefaultCall | Tag::Await => true,
             _ => false,
         };
         if tag == Tag::CallValue {
@@ -1840,7 +1840,6 @@ pub(super) fn lend_copied_parameters(
                 | Tag::IsUnique
                 | Tag::CallValue
                 | Tag::DefaultCall
-                | Tag::Hook
                 | Tag::NewStruct
                 | Tag::NewTuple
                 | Tag::NewVariant
