@@ -4167,6 +4167,9 @@ impl Run<'_> {
                 self.parses(f as usize);
             }
         }
+        if let TaskKind::UnitIface(f) | TaskKind::HeaderCheck(f) = kind {
+            self.rows.unit_done(&self.table, f as usize);
+        }
         let mut c = lock(&self.counters);
         *c.tasks.entry(kind.name()).or_default() += 1;
         *c.stage_ns.entry(kind.name()).or_default() += self
@@ -4473,6 +4476,14 @@ impl Run<'_> {
                 .collect()
         });
         let nf = self.table.units.len();
+        let mut built = vec![false; nf];
+        for f in &g.order {
+            built[f.idx()] = !kept[f.idx()] && self.builds(*f);
+        }
+        // Before any unit task: other runs building the same unit rows
+        // wait here for this one's, or this one for theirs.
+        self.rows
+            .claim(&self.table, &built, |m| self.skim_of(m).file.source_hash);
         let mut iface_task: Vec<Option<TaskId>> = vec![None; nf];
         // The tasks building `units`: a unit read from the session has no
         // task, so one that uses it waits for the tasks of its closure.
@@ -4493,21 +4504,13 @@ impl Run<'_> {
             deps.dedup();
             deps
         };
-        for &f in g
-            .order
-            .iter()
-            .filter(|f| !kept[f.idx()] && self.builds(**f))
-        {
+        for &f in g.order.iter().filter(|f| built[f.idx()]) {
             let deps = tasks_of(&g.uses[f.idx()], &iface_task);
             let t = sp.add(TaskKind::UnitIface(f.raw()), &deps);
             iface_task[f.idx()] = Some(t);
         }
         let language_deps = tasks_of(self.language_units(), &iface_task);
-        for &f in g
-            .order
-            .iter()
-            .filter(|f| !kept[f.idx()] && self.builds(**f))
-        {
+        for &f in g.order.iter().filter(|f| built[f.idx()]) {
             let mut deps = language_deps.clone();
             deps.extend(iface_task[f.idx()]);
             let hc = sp.add(TaskKind::HeaderCheck(f.raw()), &deps);
