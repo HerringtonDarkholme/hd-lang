@@ -13,17 +13,16 @@ use crate::ir::{
     u32_of,
 };
 
-pub(super) fn counts(b: &Body, cx: &dyn OwnCx) -> Vec<(Tag, u32, Info)> {
-    let mut out = Vec::new();
-    for i in (0..b.len()).filter(|&i| b.tags[i] == Tag::AwaitAll) {
-        if cx.counted(b.ty[i]) {
-            let info = Info::new(At::Operation, Part::Results, 2);
-            out.push((Tag::Release, u32_of(i), info));
-        }
-        let info = Info::new(At::Operation, Part::Waker, 2);
+pub(super) fn counts(b: &Body, cx: &dyn OwnCx, i: usize, out: &mut Vec<(Tag, u32, Info)>) {
+    if b.tags[i] != Tag::AwaitAll {
+        return;
+    }
+    if cx.counted(b.ty[i]) {
+        let info = Info::new(At::Operation, Part::Results, 2);
         out.push((Tag::Release, u32_of(i), info));
     }
-    out
+    let info = Info::new(At::Operation, Part::Waker, 2);
+    out.push((Tag::Release, u32_of(i), info));
 }
 
 #[cfg(test)]
