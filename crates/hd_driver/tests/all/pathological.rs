@@ -6292,24 +6292,52 @@ fn embedding_graph(n: usize, skip: bool) -> String {
     out
 }
 
+// A cycle `H > L{j} > H` whose longest chain stays inside the limit, so
+// the exact search through it reads every path, under `n` structs that
+// each embed one of its members and `n` more that embed those, each of
+// them a chain four levels deep through the cycle.
+fn embedding_into_cycle(n: usize) -> String {
+    let members = ["H", "L0", "L1", "L2"];
+    let mut out = String::from("struct H:\n    L0\n    L1\n    L2\n\n");
+    for member in &members[1..] {
+        let _ = writeln!(out, "struct {member}:\n    H\n");
+    }
+    for i in 0..n {
+        let _ = writeln!(out, "struct S{i}:\n    {}\n", members[i % members.len()]);
+        let _ = writeln!(out, "struct T{i}:\n    S{i}\n");
+    }
+    out.push_str("pub fn main() -> void $ Console:\n    println(\"ok\")\n");
+    out
+}
+
+/// A label, the program for `n` structs, and two sizes.
+type EmbedGraph = (&'static str, fn(usize) -> String, [usize; 2]);
+
 #[test]
 fn embedding_depth_check_is_linear_in_the_structs() {
     on_small_stack(|| {
         // The first build also lowers the standard library; keep it out of
         // the counts.
         compile(&embedding_graph(2, false), &Goal::Analyze);
-        for (label, skip, sizes) in [
-            ("two edges per struct", true, [36, 72]),
-            ("a chain", false, [1_000, 4_000]),
-        ] {
+        let graphs: [EmbedGraph; 3] = [
+            (
+                "two edges per struct",
+                |n| embedding_graph(n, true),
+                [36, 72],
+            ),
+            ("a chain", |n| embedding_graph(n, false), [1_000, 4_000]),
+            (
+                "many chains into one cycle",
+                embedding_into_cycle,
+                [500, 2_000],
+            ),
+        ];
+        for (label, graph, sizes) in graphs {
             let mut base = 0;
             for n in sizes {
-                let (out, steps) = hd_resolve::work::count_embed_steps(|| {
-                    compile(&embedding_graph(n, skip), &Goal::Analyze)
-                });
+                let (out, steps) =
+                    hd_resolve::work::count_embed_steps(|| compile(&graph(n), &Goal::Analyze));
                 assert!(out.diags.has_errors(), "{label} {n}: too deep expected");
-                eprintln!("embedding: {label}, {n} structs: {steps} steps");
-                assert!(steps > 0, "{label} {n}: no embedding steps counted");
                 eprintln!("embedding: {label}, {n} structs: {steps} steps");
                 assert!(steps > 0, "{label} {n}: no embedding steps counted");
                 if base == 0 {
