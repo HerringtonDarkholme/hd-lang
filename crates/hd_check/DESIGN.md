@@ -609,10 +609,19 @@ residual bounds (trait solver §6.5). The checker then:
 
 **Trial cost.** Arguments whose check does not depend on the expected
 type are inferred once before the trials (`pre_args`), and a trial only
-unifies their types. Arguments that need the expected type (closures,
-contextual variants, `if`, `match` and block expressions, empty
-collections, and collections holding one) are checked once per
-candidate. Every trial charges fuel through the expressions it checks.
+unifies their types. A closure argument is then checked once too, against
+its parameter type with the trait's and the method's parameters as fresh
+variables, so its result is a variable each candidate's own type argument
+unifies with
+([`trait.resolve.applies.closure`](../../spec/lang/09-traits.md#r-trait.resolve.applies.closure));
+its body never chooses a candidate, and an error in it is the call's one
+error. This is rustc's order: a closure body is checked once and the
+pending obligation is solved after. Nested closure calls cost their depth
+times the candidates, not (k+1)^depth (#2620). The other arguments that
+need the expected type (contextual variants, `if`, `match` and block
+expressions, empty collections, and collections holding one) are checked
+once per candidate. Every trial charges fuel through the expressions it
+checks.
 
 **The per-site trial memo.** Nested calls multiply trials, so each call
 site would keep its trial outcomes keyed by the call's node, the

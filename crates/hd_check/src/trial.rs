@@ -434,9 +434,10 @@ impl Ck<'_, '_> {
     /// The instantiation choice (§2.5): the candidates of one trait for a
     /// receiver, in content order. One candidate is called directly.
     /// Otherwise the arguments that check alike for every candidate are
-    /// inferred once, each candidate is tried, and the one that fits is
-    /// checked for real; several fits that differ only by an open literal
-    /// default the literal and choose again
+    /// inferred once, then each closure argument once
+    /// (`trait.resolve.applies.closure`), each candidate is tried, and the
+    /// one that fits is checked for real; several fits that differ only
+    /// by an open literal default the literal and choose again
     /// (`trait.resolve.literal-arg`); several otherwise are
     /// `ambiguous-method`, none is `type-mismatch` listing them.
     pub(crate) fn choose_method(
@@ -467,6 +468,11 @@ impl Ck<'_, '_> {
             self.pre_args.truncate(pre);
             return r;
         }
+        // A closure is checked once, not per candidate; an error in it is
+        // the call's one error, so no candidate list follows it.
+        let closures = self.diags.mark();
+        self.precheck_closures(target, recv.is_some(), args)?;
+        let closure_failed = self.diags.errors_since(closures) > 0;
         let (mut fits, limited) =
             self.try_candidates(target, cands, &all, (recv, args, n, bang, want), &targs)?;
         if fits.len() > 1 {
@@ -504,6 +510,7 @@ impl Ck<'_, '_> {
                 self.method_targs = targs;
                 self.call_candidate(target, &cands[*one], recv, args, (n, bang), want)
             }
+            _ if closure_failed => Ok((Ref(NONE), Ty::POISON)),
             [] => {
                 let msg = format!(
                     "no instantiation of {} fits this call; it has {}",
@@ -1373,9 +1380,11 @@ pub(crate) fn names_param(pool: hd_types::Types<'_>, t: Ty, owner: DefId, i: usi
     hit.get()
 }
 
-/// Whether an argument's check depends on its expected type, so a trial
-/// checks it once per candidate (§2.4 step 4): a closure, a contextual
-/// variant, an empty collection, a branch, or a composite holding one.
+/// Whether an argument's check depends on its expected type, so
+/// [`Ck::precheck_args`] leaves it out (§2.4 step 4): a closure, checked
+/// once by `precheck_closures`, and a contextual variant, an empty
+/// collection, a branch, or a composite holding one, which a trial checks
+/// once per candidate.
 fn needs_expected(e: NodeRef<'_>) -> bool {
     match e.kind() {
         SyntaxKind::ClosureExpr

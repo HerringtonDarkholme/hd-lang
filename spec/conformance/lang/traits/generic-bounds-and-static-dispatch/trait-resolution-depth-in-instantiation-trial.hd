@@ -1,7 +1,8 @@
-# test: a depth error in an argument each instantiation tries is the call's one error
+# test: a depth error in a closure argument of an instantiation choice is the call's one error
 # Rule: trait.bound.depth.limit.
-# The closure argument checks once per instantiation of Conv; each trial
-# meets the depth limit at `d.go()`, which is reported, not "no instantiation fits".
+# The closure argument checks once, before the instantiations of Conv are
+# tried; it meets the depth limit at `d.go()`, which is reported, not
+# "no instantiation fits" or an ambiguity.
 
 trait Conv[T]:
     fn conv(&self, f: fn(T) -> i32) -> i32

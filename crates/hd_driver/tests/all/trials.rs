@@ -37,8 +37,10 @@ const ITEM: &str = "trait Apply[T]:\n    fn apply(self, run: fn(T) -> T) -> i32\
 const BOOL_IMPL: &str = "impl Apply[bool] for Item:\n    fn apply(self, run: fn(bool) -> bool) -> i32:\n        if run(true): 1 else: 0\n\n";
 const I32_IMPL: &str = "impl Apply[i32] for Item:\n    fn apply(self, run: fn(i32) -> i32) -> i32:\n        run(self.value)\n\n";
 // The closure captures `offset`, holds a string constant and a local, and
-// fails to check against `fn(bool) -> bool`.
-const MAIN: &str = "pub fn main() -> i32:\n    item := Item { value: 40 }\n    offset := +2\n    item.apply(fn(value):\n        label := \"trial\"\n        if label == \"trial\": value + offset else: value\n    )\n";
+// is checked once, before the trials (`trait.resolve.applies.closure`);
+// its type `fn(i32) -> i32` fails the `fn(bool) -> bool` trial. Its result
+// is written, so its body is the lone candidate's one, with no join.
+const MAIN: &str = "pub fn main() -> i32:\n    item := Item { value: 40 }\n    offset := +2\n    item.apply(fn(value: i32) -> i32:\n        label := \"trial\"\n        if label == \"trial\": value + offset else: value\n    )\n";
 
 /// A failed trial leaves no trace: with the failing `Apply[bool]`
 /// candidate present, `main`'s TIR (instructions, locals, constants,

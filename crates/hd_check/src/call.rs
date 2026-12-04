@@ -6589,6 +6589,72 @@ impl Ck<'_, '_> {
         found
     }
 
+    /// Checks each closure argument of a call that chooses among
+    /// instantiations once, before the trials, against its parameter type
+    /// with the trait's and the method's parameters as fresh variables, so
+    /// a trial meets the checked closure and its result unifies with the
+    /// candidate's type argument (`trait.resolve.applies.closure`). As
+    /// rustc checks a closure body once and solves the pending obligation
+    /// after, nested calls cost one body check each, not (k+1)^depth.
+    pub(crate) fn precheck_closures(
+        &mut self,
+        (trait_, method, self_ty): (DefId, DefId, Ty),
+        has_recv: bool,
+        args: &Args<'_>,
+    ) -> StageResult<()> {
+        let closure = |e: &NodeRef<'_>| e.kind() == SyntaxKind::ClosureExpr;
+        let named = args.named.iter().map(|(_, e)| e);
+        if !args.positional.iter().chain(named).any(closure) {
+            return Ok(());
+        }
+        let Some(sig) = self.sig_of(method) else {
+            return Ok(());
+        };
+        let pool = self.pool();
+        let n_trait = self.cx.lookup.item(trait_).map_or(0, |i| i.generics.len());
+        let tv: Vec<Ty> = (0..n_trait)
+            .map(|_| self.infer.fresh(pool, VarKind::General))
+            .collect();
+        let vars: Vec<Ty> = (0..sig.generics.len())
+            .map(|_| self.infer.fresh(pool, VarKind::General))
+            .collect();
+        let tl = pool.list(&tv);
+        let inst = |x: Ty| {
+            let x = pool.subst_owner(x, method, &vars);
+            let x = pool.subst_trait_params(x, trait_, Some(self_ty), &tv);
+            with_assoc_args(pool, x, trait_, tl)
+        };
+        let params: Vec<(Symbol, Ty)> = sig.params.iter().map(|(s, x)| (*s, inst(*x))).collect();
+        let wants = fn_bound_formals(self, method, &sig, &params, &inst);
+        let has_self = (sig.params.first()).is_some_and(|p| self.cx.names.text(p.0) == "self");
+        let skip = usize::from(has_self && has_recv);
+        let fixed = params.len() - usize::from(sig.variadic);
+        let named = args.named.iter().filter_map(|(name, e)| {
+            (params.iter())
+                .position(|p| self.cx.names.text(p.0) == name.as_str())
+                .map(|j| (j, *e))
+        });
+        let at: Vec<(usize, NodeRef<'_>)> = (args.positional.iter().enumerate())
+            .map(|(i, e)| (skip + i, *e))
+            .filter(|(j, _)| *j < fixed)
+            .chain(named)
+            .filter(|(_, e)| closure(e) && self.pre_args.iter().all(|p| p.0 != e.index()))
+            .collect();
+        for (j, e) in at {
+            let want = match wants[j] {
+                Some(f) => f.ty,
+                None => self.argument_want(params[j].1, e)?,
+            };
+            let scoped = match sig.crossing.iter().find(|c| usize::from(c.param) == j) {
+                Some(c) => c.lifetime != 0,
+                None => wants[j].is_some_and(|f| f.scoped),
+            };
+            let (r, t) = self.arg_value(e, Some(want), scoped)?;
+            self.pre_args.push((e.index(), r, t));
+        }
+        Ok(())
+    }
+
     /// A trait method call: `Self` is `self_ty`, the trait's parameters
     /// are `targs` (fresh when empty), the receiver is `recv` when given.
     pub(crate) fn trait_method_call(
