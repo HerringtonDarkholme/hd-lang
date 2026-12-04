@@ -27,6 +27,10 @@ const MAX_EMBED_DEPTH: usize = 3;
 /// The longest chain length the depth walk counts: the first past the limit.
 const EMBED_CAP: usize = MAX_EMBED_DEPTH + 1;
 
+/// The embedded fields per struct the search through a cycle reads: the
+/// three of `data.embed.width`, and the first past it.
+const EMBED_FAN: usize = 4;
+
 /// The unit's modules with their heads and lowered items.
 struct Unit<'a, 't> {
     names: Names<'a>,
@@ -541,84 +545,71 @@ impl Unit<'_, '_> {
             .filter(|h| h.kind == HeadKind::Struct)
             .map(|h| h.def)
             .collect();
-        let index: HashMap<DefId, u32> = order
+        // Every struct the unit's structs reach by embedding, numbered: the
+        // unit's own first, in declaration order, then the dependency
+        // structs they reach, each entered once with its embedded structs
+        // read once.
+        let mut structs = order.clone();
+        let mut index: HashMap<DefId, u32> = order
             .iter()
             .enumerate()
             .map(|(i, d)| (*d, hd_base::scc::node(i)))
             .collect();
-        let rank = |d: DefId| index.get(&d).map_or(usize::MAX, |i| *i as usize);
-        // The embedding graph's components, once: a type is on a cycle
-        // exactly when its component is one. Only the unit's own structs
-        // can be on a cycle, a dependency never embeds back into the unit.
-        let comps = hd_base::scc::sccs(order.len(), |v, out| {
+        let mut succ: Vec<Vec<u32>> = Vec::with_capacity(structs.len());
+        while let Some(&d) = structs.get(succ.len()) {
             crate::work::embed_step();
-            out.extend(
-                parts(order[v as usize])
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|p| index.get(&p).copied()),
-            );
+            let kids = parts(d)
+                .into_iter()
+                .flatten()
+                .map(|p| {
+                    crate::work::embed_step();
+                    *index.entry(p).or_insert_with(|| {
+                        structs.push(p);
+                        hd_base::scc::node(structs.len() - 1)
+                    })
+                })
+                .collect();
+            succ.push(kids);
+        }
+        let rank = |d: DefId| {
+            index
+                .get(&d)
+                .map(|i| *i as usize)
+                .filter(|i| *i < order.len())
+                .unwrap_or(usize::MAX)
+        };
+        // The embedding graph's components, once: a type is on a cycle
+        // exactly when its component is one.
+        let comps = hd_base::scc::sccs(structs.len(), |v, out| {
+            out.extend_from_slice(&succ[v as usize]);
         });
         let comp_of = |d: DefId| index.get(&d).map(|i| comps.comp[*i as usize]);
-        // The longest embedding chain below a type, capped at the first
-        // length past the limit, memoized per type: each type is entered
-        // once and each embedded field read once, on an explicit stack. A
-        // type on the walk's stack cuts it, as a cycle does.
-        let mut depth: HashMap<DefId, (usize, Option<DefId>)> = HashMap::default();
-        let mut deepest = |from: DefId| -> Vec<DefId> {
-            struct Frame {
-                d: DefId,
-                kids: Vec<DefId>,
-                next: usize,
-                best: (usize, Option<DefId>),
-            }
-            let enter = |d: DefId| Frame {
-                d,
-                kids: parts(d).into_iter().flatten().collect(),
-                next: 0,
-                best: (1, None),
+        let depths = embed_depths(&succ, &comps);
+        // The longest chain from `from`, cut at the first length past the
+        // limit.
+        let deepest = |from: DefId| -> Vec<DefId> {
+            let Some(&at) = index.get(&from) else {
+                return vec![from];
             };
-            if !depth.contains_key(&from) {
-                let mut on_stack: HashSet<DefId> = HashSet::default();
-                on_stack.insert(from);
-                let mut stack = vec![enter(from)];
-                while let Some(top) = stack.last_mut() {
-                    crate::work::embed_step();
-                    if top.best.0 >= EMBED_CAP || top.next == top.kids.len() {
-                        let Some(Frame { d, best, .. }) = stack.pop() else {
-                            break;
-                        };
-                        on_stack.remove(&d);
-                        depth.insert(d, best);
-                        if let Some(parent) = stack.last_mut()
-                            && best.0 + 1 > parent.best.0
-                        {
-                            parent.best = (best.0 + 1, Some(d));
-                        }
-                        continue;
+            let mut chain = vec![at];
+            let mut at = at as usize;
+            while chain.len() < EMBED_CAP {
+                match &depths[at].1 {
+                    Via::End => break,
+                    Via::Next(next) => {
+                        chain.push(*next);
+                        at = *next as usize;
                     }
-                    let p = top.kids[top.next];
-                    top.next += 1;
-                    if on_stack.contains(&p) {
-                        continue;
+                    Via::Path(path, exit) => {
+                        chain.extend_from_slice(path);
+                        let Some(exit) = exit else { break };
+                        chain.push(*exit);
+                        at = *exit as usize;
                     }
-                    if let Some(&(len, _)) = depth.get(&p) {
-                        if len + 1 > top.best.0 {
-                            top.best = (len + 1, Some(p));
-                        }
-                        continue;
-                    }
-                    on_stack.insert(p);
-                    stack.push(enter(p));
                 }
             }
-            let mut chain = vec![from];
-            while chain.len() < EMBED_CAP
-                && let Some(&(_, Some(next))) = depth.get(&chain[chain.len() - 1])
-            {
-                chain.push(next);
-            }
-            chain
+            chain.truncate(EMBED_CAP);
+            chain.into_iter().map(|i| structs[i as usize]).collect()
         };
         let show = |path: &[DefId]| {
             path.iter()
@@ -670,7 +661,7 @@ impl Unit<'_, '_> {
                     }
                     continue;
                 }
-                // The longest chain below `h`; a type on a cycle cuts it.
+                // The longest chain below `h` that repeats no type.
                 let too_deep = embedded.iter().enumerate().find_map(|(i, p)| {
                     let mut via = vec![h.def];
                     via.extend(deepest((*p)?));
@@ -690,4 +681,85 @@ impl Unit<'_, '_> {
             }
         }
     }
+}
+
+/// How the longest embedding chain from a struct continues.
+enum Via {
+    /// The struct embeds no struct.
+    End,
+    /// It continues with the next struct's own longest chain.
+    Next(u32),
+    /// The struct is on a cycle: the members of its component the chain
+    /// passes, then the struct outside the component it continues from, if
+    /// any.
+    Path(Vec<u32>, Option<u32>),
+}
+
+/// The longest embedding chain from each struct along chains that never
+/// repeat a type (`data.embed.depth`), counted in structs and cut at
+/// [`EMBED_CAP`], with how it continues.
+///
+/// A chain that leaves a component never comes back to it, so a struct's
+/// longest chain is a path inside its component and then the longest chain
+/// of the struct it leaves to. Components come sinks first, so each such
+/// struct is done when its predecessors need it. Off a cycle that makes a
+/// struct's length one more than its longest embedded struct's, once per
+/// struct and field. On a cycle it searches the component's simple paths,
+/// stopping at the first chain past the limit and reading at most
+/// [`EMBED_FAN`] fields per struct, so a member's search reads at most
+/// `EMBED_FAN + EMBED_FAN^2 + EMBED_FAN^3` (84) fields, whatever the
+/// component's size.
+fn embed_depths(succ: &[Vec<u32>], comps: &hd_base::scc::Sccs) -> Vec<(usize, Via)> {
+    let mut depths: Vec<(usize, Via)> = (0..succ.len()).map(|_| (1, Via::End)).collect();
+    for c in 0..comps.len() {
+        if !comps.cyclic(c) {
+            for &v in comps.members(c) {
+                let mut best = (1, Via::End);
+                for &k in &succ[v as usize] {
+                    crate::work::embed_step();
+                    let len = (depths[k as usize].0 + 1).min(EMBED_CAP);
+                    if len > best.0 {
+                        best = (len, Via::Next(k));
+                    }
+                }
+                depths[v as usize] = best;
+            }
+            continue;
+        }
+        let comp = comps.comp[comps.members(c)[0] as usize];
+        for &v in comps.members(c) {
+            let mut best: (usize, Vec<u32>, Option<u32>) = (1, Vec::new(), None);
+            // The path from `v`, and the next field to read at each of its
+            // structs.
+            let mut path = vec![v];
+            let mut next = vec![0usize];
+            while best.0 < EMBED_CAP
+                && let (Some(&at), Some(k)) = (path.last(), next.last_mut())
+            {
+                let kids = &succ[at as usize];
+                let Some(&w) = kids.get(*k).filter(|_| *k < EMBED_FAN) else {
+                    path.pop();
+                    next.pop();
+                    continue;
+                };
+                *k += 1;
+                crate::work::embed_step();
+                if comps.comp[w as usize] != comp {
+                    let len = (path.len() + depths[w as usize].0).min(EMBED_CAP);
+                    if len > best.0 {
+                        best = (len, path[1..].to_vec(), Some(w));
+                    }
+                } else if !path.contains(&w) {
+                    path.push(w);
+                    next.push(0);
+                    if path.len() > best.0 {
+                        best = (path.len(), path[1..].to_vec(), None);
+                    }
+                }
+            }
+            let (len, path, exit) = best;
+            depths[v as usize] = (len, Via::Path(path, exit));
+        }
+    }
+    depths
 }

@@ -2456,7 +2456,10 @@ struct Inputs<'a> {
     /// The call that returns a result holding each site loan, with the
     /// path steps its result paths name, indexed once on first use
     /// ([`Inputs::held_by`]).
-    held: std::cell::OnceCell<HashMap<u32, (u32, &'a [Proj])>>,
+    /// Sorted by loan, one row each. A `Vec`, not a map: its drop does not
+    /// use the borrowed steps, so the body's borrow ends at its last use
+    /// on every target (`hd_base::HashMap` is hashbrown's on wasm32).
+    held: std::cell::OnceCell<Vec<(u32, u32, &'a [Proj])>>,
 }
 
 impl<'a> Inputs<'a> {
@@ -2487,18 +2490,21 @@ impl<'a> Inputs<'a> {
     /// several do. One pass over the calls, then a lookup per loan.
     fn held_by(&self, i: u32) -> Option<(u32, &'a [Proj])> {
         let index = self.held.get_or_init(|| {
-            let mut out: HashMap<u32, (u32, &'a [Proj])> = HashMap::default();
+            let mut out: Vec<(u32, u32, &'a [Proj])> = Vec::new();
             for (&c, sig) in self.calls {
                 for (site, steps) in &sig.paths {
-                    let e = out.entry(*site).or_insert((c, steps));
-                    if c < e.0 {
-                        *e = (c, steps);
-                    }
+                    out.push((*site, c, steps.as_slice()));
                 }
             }
+            out.sort_stable_by_key(|&(site, c, _)| (site, c));
+            out.dedup_by_key(|row| row.0);
             out
         });
-        index.get(&i).copied()
+        let at = index.partition_point(|row| row.0 < i);
+        index
+            .get(at)
+            .filter(|row| row.0 == i)
+            .map(|&(_, c, steps)| (c, steps))
     }
 }
 
