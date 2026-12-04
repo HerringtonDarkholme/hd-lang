@@ -23,6 +23,7 @@ pub fn std_library() -> &'static hd_driver::StandardLibrary {
             &root,
             &manifest,
             hd_driver::NATIVE_STD_HASH,
+            env!("CARGO_PKG_VERSION"),
             "set HD_STD",
         )
         .expect("matching native std source fixture");

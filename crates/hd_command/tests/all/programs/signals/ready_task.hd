@@ -1,0 +1,5 @@
+use std.process.{Command, Process}
+
+# Creates `ready` in the package directory, the task's working directory.
+pub fn main!() -> void $ Process:
+    _ := Command.new("touch").args(["ready"]).status!()

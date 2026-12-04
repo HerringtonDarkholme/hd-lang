@@ -1,6 +1,6 @@
 use hd_base::StableHasher;
 use hd_project::SourceSet;
-use hd_project::std_bundle::{decode, decode_manifest, encode, encode_manifest};
+use hd_project::std_bundle::{decode, decode_manifest, encode, encode_manifest, manifest_identity};
 
 #[test]
 fn archive_preserves_all_std_paths_text_and_precomputed_identity() -> Result<(), &'static str> {
@@ -141,7 +141,7 @@ fn build_emits_native_manifest_without_source_payload() -> Result<(), String> {
 
 #[test]
 fn manifest_rejects_truncations_extra_bytes_and_bundle_data() -> Result<(), &'static str> {
-    let bytes = encode_manifest(&[("a.hd", "some source"), ("b.hd", "é")])?;
+    let bytes = encode_manifest(&[("a.hd", "some source"), ("b.hd", "é")], "1.2.3")?;
     for end in 0..bytes.len() {
         assert!(decode_manifest(&bytes[..end]).is_err());
     }
@@ -150,5 +150,23 @@ fn manifest_rejects_truncations_extra_bytes_and_bundle_data() -> Result<(), &'st
     assert!(decode_manifest(&extra).is_err());
     assert!(decode(&bytes).is_err());
     assert!(decode_manifest(&encode(&[("a.hd", "some source")])?).is_err());
+    Ok(())
+}
+
+/// A manifest names the `hd` version that built it, read from its header
+/// alone; the first format, with no version, still gives its identity.
+#[test]
+fn manifest_identity_names_the_building_version() -> Result<(), &'static str> {
+    let bytes = encode_manifest(&[("a.hd", "some source")], "1.2.3")?;
+    let hash = decode_manifest(&bytes)?.hash;
+    assert_eq!(manifest_identity(&bytes), Some((hash, Some("1.2.3"))));
+    // The first format: its own magic, and the directory right after the identity.
+    let mut first = bytes[..24].to_vec();
+    first[7] = 1;
+    first.extend_from_slice(&bytes[24 + 4 + "1.2.3".len()..]);
+    assert_eq!(manifest_identity(&first), Some((hash, None)));
+    assert!(decode_manifest(&first).is_err());
+    assert_eq!(manifest_identity(&encode(&[("a.hd", "x")])?), None);
+    assert_eq!(manifest_identity(&bytes[..20]), None);
     Ok(())
 }
