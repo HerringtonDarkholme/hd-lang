@@ -1,3 +1,4 @@
+# cost: one cached help probe per command; one directory worklist and O(n log n) artifact ranking per build.
 use pkg.doc_files.{ToolError, files}
 use pkg.metrics_dependency.write_tree
 use pkg.metrics_capture.{Captured, run as capture}
@@ -30,18 +31,32 @@ struct State:
 pub struct Builder:
     state: *mut State
 
-fn directory!(directories: *mut List[TempDir], keep: bool, label: string) -> Result[Path, ToolError] $ FsWrite:
-    directory := temp_dir!("hd-metrics-$label-").map_err(fn(error): ToolError.Host("$error"))?
+fn directory!(
+    directories: *mut List[TempDir],
+    keep: bool,
+    label: string,
+) -> Result[Path, ToolError] $ FsWrite:
+    directories.push(temp_dir!("hd-metrics-$label-").map_err(fn(error): ToolError.Host("$error"))?)
     if keep:
-        _ := directory.keep()
-    directories.push(directory)
-    .Ok(directory.path)
+        _ := directories.last().expect("stored directory").keep()
+    .Ok(directories.last().expect("stored directory").path)
 
-fn query_release!(directories: *mut List[TempDir], cache: Path, keep: bool, hd: HdCommand) -> Result[bool, ToolError] $ FsWrite + Process + Clock:
+fn query_release!(
+    directories: *mut List[TempDir],
+    cache: Path,
+    keep: bool,
+    hd: HdCommand,
+) -> Result[bool, ToolError] $ FsWrite + Process + Clock:
     cwd := directory!(directories, keep, "release-probe")?
     whitespace := space()
     flag := pattern("(^|[$whitespace])--release([$whitespace]|=|,|\$)")?
-    match invoke_timed!(&hd, ["help", "build"], cwd, [("HD_CACHE", .Some(string(cache)))], seconds=30):
+    match invoke_timed!(
+        &hd,
+        ["help", "build"],
+        cwd,
+        [("HD_CACHE", .Some(string(cache)))],
+        seconds=30,
+    ):
         .Ok(output) => .Ok(output.status == 0 && flag.is_match(output.stdout))
         .Err(.Deadline(_)) => .Ok(false)
         .Err(.Start(error)) => .Err(.Host("$error"))
@@ -50,7 +65,10 @@ pub fn ranked(paths: List[string], release: bool) -> List[string]:
     let mut scored: List[(usize, string)] = []
     for path in paths:
         parts := [for part in path.split("/") => part]
-        score := (if release && parts.contains(&"release"): 0 else: 2) + (if parts.last() == .Some("bench.wasm"): 0 else: 1)
+        score := (
+            (if release && parts.contains(&"release"): 0 else: 2)
+            + (if parts.last() == .Some("bench.wasm"): 0 else: 1)
+        )
         scored.push((score, path))
     scored.sort()
     scored.map(fn(item): item._1)
@@ -84,7 +102,10 @@ impl Builder:
         cache := self.state.cache
         keep := self.state.keep
         owned := *hd
-        cell.lock!(fn!(saved: &mut (Result[bool, ToolError]?)) -> Result[bool, ToolError] $ FsWrite + Process + Clock:
+        cell.lock!(fn!(saved: &mut (Result[bool, ToolError]?)) -> Result[
+            bool,
+            ToolError,
+        ] $ FsWrite + Process + Clock:
             if (previous := *saved).is_some():
                 return previous.expect("cached release result")
             result := query_release!(directories, cache, keep, owned)
@@ -92,7 +113,13 @@ impl Builder:
             result
         )
 
-    pub fn build!(&self, hd: &HdCommand, source: Map[string, string], label: string, seconds: i64 = 120) -> Result[Program, ToolError] $ FsRead + FsWrite + Process + Clock + Sys:
+    pub fn build!(
+        &self,
+        hd: &HdCommand,
+        source: Map[string, string],
+        label: string,
+        seconds: i64 = 120,
+    ) -> Result[Program, ToolError] $ FsRead + FsWrite + Process + Clock + Sys:
         if self.state.closed:
             return .Err(.Host("artifact builder is closed"))
         dir := directory!(self.state.directories, self.state.keep, label)?
@@ -109,7 +136,10 @@ impl Builder:
         build_dir := dir.join("build")
         # Preserve listTree: symlinks and other nondirectory entries are candidates too.
         listed := files!(build_dir, regular_only=false).unwrap_or([])
-        paths := ranked([for path in listed => string(path.strip_prefix(build_dir).unwrap_or(path))], release)
+        paths := ranked(
+            [for path in listed => string(path.strip_prefix(build_dir).unwrap_or(path))],
+            release,
+        )
         let selected: string? = paths.find(fn(path): path.ends_with(".wasm"))
         let how = "wasm"
         if selected.is_none():
@@ -117,14 +147,37 @@ impl Builder:
             windows := $.use(Sys).os().unwrap_or("") == "windows"
             for path in paths:
                 absolute := build_dir.join(path)
-                if windows || which!(string(absolute)).map(fn(value): value.is_some()).unwrap_or(false):
+                if (
+                    windows
+                    || which!(string(absolute)).map(fn(value): value.is_some()).unwrap_or(false)
+                ):
                     selected = .Some(path)
                     break
         if (chosen := selected).is_some():
             artifact := build_dir.join(chosen.expect("selected artifact"))
-            entry := stat!(artifact).map_err(fn(error): ToolError.Host("$error"))?.ok_or(ToolError.Host("build artifact disappeared: $artifact"))?
-            return .Ok(Program { dir, argv: if how == "wasm": [hd.argv..., string(artifact)] else: [string(artifact)], how, artifact: .Some(artifact), bytes: .Some(entry.size), release })
-        .Ok(Program { dir, argv: [hd.argv..., "run", (if release: ["--release"] else: [])...], how: "hd run", artifact: .None, bytes: .None, release })
+            entry := stat!(artifact)
+                .map_err(fn(error): ToolError.Host("$error"))?
+                .ok_or(ToolError.Host("build artifact disappeared: $artifact"))?
+            return .Ok(
+                Program {
+                    dir,
+                    argv: if how == "wasm": [hd.argv..., string(artifact)] else: [string(artifact)],
+                    how,
+                    artifact: .Some(artifact),
+                    bytes: .Some(entry.size),
+                    release,
+                }
+            )
+        .Ok(
+            Program {
+                dir,
+                argv: [hd.argv..., "run", (if release: ["--release"] else: [])...],
+                how: "hd run",
+                artifact: .None,
+                bytes: .None,
+                release,
+            }
+        )
 
 impl AsyncDisposable for Builder:
     fn dispose!(&mut self) -> void:
@@ -132,8 +185,7 @@ impl AsyncDisposable for Builder:
             return
         self.state.closed = true
         while (directory := self.state.directories.pop()).is_some():
-            let mut owned = directory.expect("directory")
-            owned.dispose!()
+            using! owned = directory.expect("directory")
 
 tests:
     it("artifact ranking preserves release and package-name scores"):

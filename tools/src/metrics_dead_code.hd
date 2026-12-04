@@ -1,3 +1,4 @@
+# cost: four builds, linear generated/metadata bytes, and one hash membership lookup per name word.
 use pkg.doc_files.ToolError
 use pkg.metrics_artifact.{Builder, Program, how_note}
 use pkg.metrics_files.Catalog
@@ -24,10 +25,20 @@ fn byte_value(value: f64) -> string:
     number_text(rounded) + " B"
 
 fn failed(label: string, goal: string, error: ToolError) -> Target:
-    Target { metric: "dead-code", name: label, value: "-", target: goal, status: "fail", note: .Some("$error") }
+    Target {
+        metric: "dead-code",
+        name: label,
+        value: "-",
+        target: goal,
+        status: "fail",
+        note: .Some("$error"),
+    }
 
 pub fn std_modules!(root: Path) -> Result[List[string], ToolError] $ FsRead:
-    common := ["cli", "cmp", "error", "format", "hash", "host", "iter", "num", "ops", "option", "path", "result", "text"]
+    common := [
+        "cli", "cmp", "error", "format", "hash", "host", "iter", "num", "ops", "option", "path",
+        "result", "text",
+    ]
     let mut names = ["std"]
     for entry in list_dir!(root.join("spec/std")).map_err(fn(error): ToolError.Host("$error"))?:
         file := entry.name
@@ -52,7 +63,11 @@ pub fn std_names(names: List[string], modules: List[string]) -> Result[List[stri
                 break
     .Ok(found)
 
-fn size_growth!(root: Path, hd: &HdCommand, builder: &Builder) -> Result[Target, ToolError] $ FsRead + FsWrite + Process + Clock + Sys:
+fn size_growth!(
+    root: Path,
+    hd: &HdCommand,
+    builder: &Builder,
+) -> Result[Target, ToolError] $ FsRead + FsWrite + Process + Clock + Sys:
     let mut catalog = Catalog::new(root)?
     let mut sizes: List[(Program, usize)] = []
     for (label, lines) in [("small", 1000), ("10k", 10000)]:
@@ -68,9 +83,24 @@ fn size_growth!(root: Path, hd: &HdCommand, builder: &Builder) -> Result[Target,
     large_bytes := f64(large._0.bytes.expect("large bytes"))
     per_thousand := (large_bytes - small_bytes) / f64(large._1 - small._1) * 1000.0
     value := byte_value(per_thousand)
-    .Ok(Target { metric: "dead-code", name: "Wasm bytes per 1,000 lines", value, target: "≤ 10240 B", status: if per_thousand.is_finite() && per_thousand <= 10240.0: "pass" else: "fail", note: .Some("${number_text(small_bytes)} B at ${small._1} lines, ${number_text(large_bytes)} B at ${large._1} lines; ${how_note(&large._0)}") })
+    .Ok(
+        Target {
+            metric: "dead-code",
+            name: "Wasm bytes per 1,000 lines",
+            value,
+            target: "≤ 10240 B",
+            status: if per_thousand.is_finite() && per_thousand <= 10240.0: "pass" else: "fail",
+            note: .Some(
+                "${number_text(small_bytes)} B at ${small._1} lines, ${number_text(large_bytes)} B at ${large._1} lines; ${how_note(&large._0)}",
+            ),
+        }
+    )
 
-fn unused_std!(root: Path, hd: &HdCommand, builder: &Builder) -> Result[Target, ToolError] $ FsRead + FsWrite + Process + Clock + Sys:
+fn unused_std!(
+    root: Path,
+    hd: &HdCommand,
+    builder: &Builder,
+) -> Result[Target, ToolError] $ FsRead + FsWrite + Process + Clock + Sys:
     let mut catalog = Catalog::new(root)?
     programs := load_programs!(root)?
     let mut built: List[Program] = []
@@ -85,24 +115,57 @@ fn unused_std!(root: Path, hd: &HdCommand, builder: &Builder) -> Result[Target, 
     used_bytes := with_uses.bytes.expect("used bytes")
     let mut problems: List[string] = []
     if used_bytes != bare_bytes:
-        problems.push("unused uses add ${number_text(f64(used_bytes) - f64(bare_bytes))} B ($bare_bytes B without them)")
+        problems.push(
+            "unused uses add ${number_text(f64(used_bytes) - f64(bare_bytes))} B ($bare_bytes B without them)",
+        )
     let checked = "sizes only (no .wasm file)"
     if bare.how == "wasm" && bare.artifact.is_some():
-        bytes := read_bytes!(bare.artifact.expect("artifact")).map_err(fn(error): ToolError.Host("$error"))?
+        bytes := read_bytes!(bare.artifact.expect("artifact"))
+            .map_err(fn(error): ToolError.Host("$error"))?
         named := std_names(external_names(bytes)?, std_modules!(root)?)?
         if !named.is_empty():
-            problems.push("std names in the module: ${named.slice(0, if named.len() < 5: named.len() else: 5).join(", ")}")
+            problems.push(
+                "std names in the module: ${named.slice(0, if named.len() < 5: named.len() else: 5).join(", ")}"
+            )
         checked = "sizes, and import and export names"
-    note := (if problems.is_empty(): "$bare_bytes B either way; " else: problems.join("; ") + "; ") + "checked $checked"
-    .Ok(Target { metric: "dead-code", name: "no unused std in the program", value: if problems.is_empty(): "none" else: "${problems.len()} found", target: "none", status: if problems.is_empty(): "pass" else: "fail", note: .Some(note) })
+    note := (
+        (if problems.is_empty(): "$bare_bytes B either way; " else: problems.join("; ") + "; ")
+        + "checked $checked"
+    )
+    .Ok(
+        Target {
+            metric: "dead-code",
+            name: "no unused std in the program",
+            value: if problems.is_empty(): "none" else: "${problems.len()} found",
+            target: "none",
+            status: if problems.is_empty(): "pass" else: "fail",
+            note: .Some(note),
+        }
+    )
 
-pub fn run!(root: Path, hd: &HdCommand, builder: &Builder) -> List[Target] $ FsRead + FsWrite + Process + Clock + Sys + Console:
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    builder: &Builder,
+) -> List[Target] $ FsRead + FsWrite + Process + Clock + Sys + Console:
     eprintln("  dead-code: builds of the 1k and 10k packages, and a std-free program")
-    [size_growth!(root, hd, builder).unwrap_or_else(fn(error): failed("Wasm bytes per 1,000 lines", "≤ 10240 B", error)), unused_std!(root, hd, builder).unwrap_or_else(fn(error): failed("no unused std in the program", "none", error))]
+    [
+        size_growth!(root, hd, builder)
+            .unwrap_or_else(fn(error): failed("Wasm bytes per 1,000 lines", "≤ 10240 B", error)),
+        unused_std!(root, hd, builder)
+            .unwrap_or_else(fn(error): failed("no unused std in the program", "none", error))
+    ]
 
 tests:
     it("std name matching splits ASCII case boundaries and retains input order"):
-        assert_equal(std_names(["host_string_new", "std.Foo", "x.CollectionsThing", "format", "stdJson"], ["std", "collections", "json"]).expect("names"), ["std.Foo", "x.CollectionsThing", "stdJson"])
+        assert_equal(
+            std_names(
+                ["host_string_new", "std.Foo", "x.CollectionsThing", "format", "stdJson"],
+                ["std", "collections", "json"],
+            )
+                .expect("names"),
+            ["std.Foo", "x.CollectionsThing", "stdJson"],
+        )
 
     it("byte labels preserve JS ties toward positive infinity"):
         assert_equal(byte_value(0.49999999999999994), "0 B")

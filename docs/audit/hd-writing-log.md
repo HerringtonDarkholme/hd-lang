@@ -169,3 +169,10 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-04 | #2514 dead-code signature 88 | import | Used a qualified pkg path as a parameter type | `pkg` is not defined | yes | Import HdCommand explicitly. | GPT-6 (Codex) |
 | 2026-12-04 | #2514 dead-code byte rounding | semantic | Used floor(value + 0.5) for JS Math.round | Compiler accepted it; source review found 0.49999999999999994 rounds incorrectly | no diagnostic | Compare value - floor(value) with 0.5 before incrementing. | GPT-6 (Codex) |
 | 2026-12-04 | #2514 dead-code missing artifacts | semantic | Returned immediately when the small build wrote no artifact | Compiler accepted it; source comparison showed TS still builds the large case | no diagnostic | Collect both successful builds before checking optional sizes. | GPT-6 (Codex) |
+
+| 2026-12-04 | `hd fmt` with several file arguments | `error: `hd fmt` takes at most one FILE` | Yes | Invoke the formatter once per touched file. | GPT-6 (Codex) |
+| 2026-12-04 | `--time-limit 2m` | `error: --time-limit: `2m` is not a DURATION; use a whole number followed by ms, s, min or h` | Yes | Use `2min`. | GPT-6 (Codex) |
+| 2026-12-04 | Rejected padded negative abstract heap-type encodings | Code review against wasmparser `read_var_s33`; no compiler diagnostic. | N/A | Decode and sign-extend the bounded signed33 operand before checking its value. | GPT-6 (Codex) |
+| 2026-12-04 | `0x63u8` / `0x64u8` in six fixture lists | `syntax-error: a radix literal uses a conversion, not a suffix: write `u8(value)` with any unary sign inside` | Yes | Use `u8(0x63)` / `u8(0x64)`. | GPT-6 (Codex) |
+| 2026-12-04 | Bound `directory` before storing it in the owning Builder | `unbound-disposable: `directory` binds a disposable value without registering cleanup; use `using` or `using!`` | Yes | Push the temporary directly into the owning resource list. | GPT-6 (Codex) |
+| 2026-12-04 | Bound `owned` before manually disposing it | `unbound-disposable: `owned` binds a disposable value without registering cleanup; use `using` or `using!`` | Yes | Register popped values with `using!`. | GPT-6 (Codex) |
