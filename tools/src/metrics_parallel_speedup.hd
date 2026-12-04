@@ -1,0 +1,250 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_capability.help
+use pkg.metrics_capture.{Captured, run as capture}
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_files.Catalog
+use pkg.metrics_generate.generate_package
+use pkg.metrics_model.Target
+use pkg.metrics_process.HdCommand
+use pkg.metrics_run.problem
+use pkg.metrics_temp.Directories
+use pkg.metrics_format.multiple
+use pkg.spec_rules.{pattern, group}
+use pkg.metrics_template.space
+use std.fs.{FsRead, FsWrite}
+use std.host.Sys
+use std.path.Path
+use std.process.Process
+use std.time.{Clock, monotonic, elapsed}
+use std.console.eprintln
+use std.text.r
+use std.cmp.min
+
+NAME := "parallel-speedup"
+
+@derive(Eq, Debug)
+pub struct ThreadControl:
+    pub name: string
+    pub variable: bool
+    pub fallback: string? = .None
+
+impl ThreadControl:
+    pub fn args(self, threads: u32) -> List[string]:
+        if self.variable:
+            []
+        else if self.name == "-j":
+            ["-j$threads"]
+        else:
+            ["${self.name}=$threads"]
+
+    pub fn environment(self, threads: u32) -> List[(string, string?)]:
+        if self.variable: [(self.name, .Some("$threads"))] else: []
+
+pub fn thread_control(check: string, all: string) -> Result[ThreadControl?, ToolError]:
+    # ECMAScript word boundaries are ASCII, while its whitespace includes BOM
+    # and Unicode space separators. Consume the right boundary instead of lookahead.
+    # cost: three fixed linear scans of help bytes; no backtracking or recursive walk.
+    variable := pattern(
+        r"(?:^|[^A-Za-z0-9_])(HD_(?:THREADS|JOBS|PARALLELISM|NUM_THREADS))(?:[^A-Za-z0-9_]|$)",
+    )?
+        .captures(all)
+        .map(fn(found): group(found, 1))
+    whitespace := "[${space()}]"
+    for names in ["--jobs|--threads", "-j"]:
+        found := pattern("(?:^|$whitespace)($names)(?:$whitespace|[=,]|\$)")?.captures(check)
+        if found.is_some():
+            return .Ok(
+                .Some(
+                    ThreadControl {
+                        name: group(found.expect("matched flag"), 1),
+                        variable: false,
+                        fallback: variable,
+                    },
+                ),
+            )
+    .Ok(variable.map(fn(name): ThreadControl { name, variable: true }))
+
+fn row(cores: u32, size: string, status: string, reason: string) -> Target:
+    Target {
+        metric: NAME,
+        name: "speedup, $size lines, $cores threads vs 1",
+        value: "-",
+        target: "≥ ${(0.6 * f64(min(cores, 8))).to_fixed(2)}x",
+        status,
+        note: .Some(if status == "n/a": "not supported by this hd: $reason" else: reason)
+    }
+
+pub fn judged(cores: u32, size: string, control: string, one: f64, all: f64) -> Target:
+    ratio := one / all
+    Target {
+        ...row(cores, size, "fail", ""),
+        value: multiple(ratio),
+        status: if ratio.is_finite() && ratio >= 0.6 * f64(min(cores, 8)): "pass" else: "fail",
+        note: .Some("by $control"),
+    }
+
+struct Timed:
+    output: Captured
+    milliseconds: f64
+
+fn check!(
+    hd: &HdCommand,
+    directories: &Directories,
+    source: Path,
+    control: ThreadControl,
+    threads: u32,
+) -> Result[Timed, ToolError] $ Process + Clock:
+    directory := directories.copy!(source, NAME)?
+    cache := directories.create!("cache")?
+    let environment: List[(string, string?)] = [
+        ("HD_CACHE", .Some(string(cache))),
+        control.environment(threads)...,
+    ]
+    # Package copies and fresh caches are outside the timer, as in the TS metric.
+    start := monotonic()
+    output := capture!(
+        hd,
+        ["check", control.args(threads)...],
+        directory,
+        environment,
+        seconds=150,
+    )?
+    .Ok(Timed { output, milliseconds: f64(elapsed(start).as_milliseconds()) })
+
+fn measure!(
+    root: Path,
+    hd: &HdCommand,
+    suite: Path,
+    memo: Path,
+    keep: bool,
+    directories: &Directories,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Console:
+    cores := $.use(Sys).cpu_count().map_err(fn(error): ToolError.Host("$error"))?
+    offered := help!(hd, memo, keep, [("HD_CACHE", .Some(string(suite)))])?
+    let .Some(found) = thread_control(offered.check, offered.all)? else:
+        return .Ok([row(cores, "50k", "n/a", "no documented thread count flag or variable")])
+    let control = found
+    let mut catalog = Catalog::new(root)?
+    # cost: at most two generated packages and five isolated child checks:
+    # two sizes, two thread counts, and one possible flag-to-variable retry.
+    for (size, lines) in [("50k", 50000), ("10k", 10000)]:
+        source := directories.create!("pkg-$size")?
+        package := generate_package!(&mut catalog, NAME, lines)?
+        write_tree!(source, package.files)?
+        eprintln("  $NAME: $size, 1 thread, then $cores, by ${control.name}")
+        let one = check!(hd, directories, source, control, 1)?
+        if one.output.status != .Some(0) && one.output.stderr.contains("has no option"):
+            if (fallback := control.fallback).is_some():
+                control = ThreadControl {
+                    name: fallback.expect("fallback variable"),
+                    variable: true,
+                }
+                one = check!(hd, directories, source, control, 1)?
+        reason := problem(&one.output, 150, "the 1-thread check of $size")?
+        if one.output.timed_out && size == "50k":
+            continue
+        if reason.is_some():
+            return .Ok([row(cores, size, "fail", reason.expect("failed single-thread check"))])
+        all := check!(hd, directories, source, control, cores)?
+        if (failure := problem(&all.output, 150, "the $cores-thread check of $size")?).is_some():
+            return .Ok([row(cores, size, "fail", failure.expect("failed parallel check"))])
+        return .Ok([judged(cores, size, control.name, one.milliseconds, all.milliseconds)])
+    .Ok([row(cores, "10k", "fail", "the 1-thread check of 10k timed out after 150 s")])
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    suite: Path,
+    memo: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Console:
+    using! directories = Directories::new(keep)
+    result := measure!(root, hd, suite, memo, keep, &directories)
+    directories.close!()?
+    result
+
+tests:
+    it("parallel speedup parses documented controls with JS boundaries and precedence"):
+        both := thread_control("flags:\n -j, --jobs N\n", "HD_JOBS")
+            .expect("parse")
+            .expect("control")
+        assert_equal(both.name, "--jobs")
+        assert_equal(both.args(3), ["--jobs=3"])
+        assert_equal(both.environment(3), [])
+        assert_equal(both.fallback, .Some("HD_JOBS"))
+        for space in [" ", "\t", "\n", "\u{a0}", "\u{2028}", "\u{feff}"]:
+            short := thread_control("${space}-j,", "").expect("parse").expect("short")
+            assert_equal(short.args(7), ["-j7"])
+        variable := thread_control(" --jobs-extra ", "雪HD_THREADS雪")
+            .expect("parse")
+            .expect("variable")
+        assert_equal(variable.environment(4), [("HD_THREADS", .Some("4"))])
+        assert_equal(variable.args(4), [])
+        assert(
+            thread_control("x--jobs -joke --jobs-extra", "XHD_JOBS HD_JOBS_ HD_CACHE")
+                .expect("parse")
+                .is_none(),
+        )
+        assert_equal(
+            thread_control("--threads", "HD_NUM_THREADS").expect("parse").expect("end").name,
+            "--threads",
+        )
+
+    it("parallel speedup judges the inclusive capped target and nonfinite ratios"):
+        assert_equal(judged(10, "50k", "HD_JOBS", 480.0, 100.0).status, "pass")
+        assert_equal(judged(10, "50k", "HD_JOBS", 479.0, 100.0).status, "fail")
+        assert_equal(judged(2, "10k", "-j", 150.0, 100.0).value, "1.50x")
+        assert_equal(judged(2, "10k", "-j", 150.0, 100.0).target, "≥ 1.20x")
+        assert_equal(judged(2, "50k", "-j", 2625.0, 1000.0).value, "2.63x")
+        assert_equal(judged(8, "50k", "-j", 1.0, 0.0).value, "Infinity")
+        assert_equal(judged(8, "50k", "-j", 0.0, 0.0).status, "fail")
+
+    use std.fs.{MemoryFs, create_dir_all, write_text, stat}
+    use std.process.{ScriptedProcess, ScriptedChild, ChildEnd}
+    use std.time.{ManualClock, Timestamp}
+
+    it("parallel speedup isolates copies and caches and retains rejected-flag text"):
+        fs := MemoryFs::new()
+        process := ScriptedProcess::new()
+        process.reply_spawn(
+            "compiler",
+            ScriptedChild { stderr: "has no option --jobs", status: 101 },
+        )
+        process.reply_spawn("compiler", ScriptedChild {})
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        $.with(FsRead=fs, FsWrite=fs, Process=process, Clock=clock):
+            assert(create_dir_all!(Path("/source/src")).is_ok())
+            assert(write_text!(Path("/source/src/lib.hd"), "source").is_ok())
+            using! directories = Directories::new(false)
+            hd := HdCommand { argv: ["compiler", "prefix"], display: "compiler" }
+            first := check!(
+                &hd,
+                &directories,
+                Path("/source"),
+                ThreadControl { name: "--jobs", variable: false },
+                1,
+            )
+                .expect("rejected flag")
+            assert(!first.output.timed_out)
+            assert_equal(first.output.stderr, "has no option --jobs")
+            assert_equal(first.milliseconds, 0.0)
+            second := check!(
+                &hd,
+                &directories,
+                Path("/source"),
+                ThreadControl { name: "HD_JOBS", variable: true },
+                4,
+            )
+                .expect("second")
+            assert_equal(second.output.status, .Some(0))
+            records := process.spawned()
+            assert_equal(records.len(), 2)
+            assert_equal(records[0].command.args, ["prefix", "check", "--jobs=1"])
+            assert_equal(records[1].command.args, ["prefix", "check"])
+            assert(records[0].command.current_dir != records[1].command.current_dir)
+            assert(records[0].command.env != records[1].command.env)
+            assert(records[0].ended != ChildEnd.Running)
+            assert_equal(records[1].ended, ChildEnd.Waited)
+            assert(directories.close!().is_ok())
+            for record in records:
+                assert(stat!(record.command.current_dir.expect("copy")).expect("stat").is_none())
