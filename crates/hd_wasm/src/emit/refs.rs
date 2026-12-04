@@ -13,11 +13,11 @@
 //! [`Em::place_start`] starts it, then read, written or addressed.
 
 use crate::op::Op as I;
+use hd_base::hash::hash_map;
 use hd_base::{DefId, HashMap, StageResult};
 use hd_tir::ir::{NONE, Place, PlaceRoot, Proj, Ref, Tag};
 use hd_types::AdtId;
 use hd_types::{Ty, TyData};
-use std::collections::hash_map;
 
 use super::Em;
 use super::excl::fields;
