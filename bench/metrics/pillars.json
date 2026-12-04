@@ -82,7 +82,8 @@
   },
   "disk": {
     "pillar": 2,
-    "summary": "build artifacts of the small package per worktree; the toolchain's size apart"
+    "summary": "build artifacts of the small package per worktree; the toolchain's size apart",
+    "task": "metrics-disk"
   },
   "parallel-speedup": {
     "pillar": 2,

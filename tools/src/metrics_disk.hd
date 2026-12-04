@@ -1,0 +1,153 @@
+use pkg.doc_files.{ToolError, files}
+use pkg.metrics_disk_files.{Toolchain, tree_bytes, toolchain_of}
+use pkg.metrics_files.Catalog
+use pkg.metrics_generate.{generate_package, executable}
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_model.Target
+use pkg.metrics_json.number_text
+use pkg.numbers.number_label
+use pkg.metrics_process.{HdCommand, excerpt, invoke_timed}
+use pkg.metrics_template.Engine
+use std.fs.{FsRead, FsWrite, temp_dir, lstat}
+use std.path.Path
+use std.process.Process
+use std.host.{Env, Sys}
+use std.time.Clock
+
+fn megabytes(bytes: f64) -> string:
+    if !bytes.is_finite():
+        return number_label(bytes)
+    value := bytes / 1048576.0
+    if value == 0.0:
+        return "0.0 MB"
+    absolute := value.abs()
+    if absolute >= 1e21:
+        return number_text(value) + " MB"
+    # ECMA toFixed chooses the larger magnitude at a tie; std formatting uses even.
+    # At one decimal the only binary-exact midpoints are odd quarters; .75 already
+    # rounds upward under even, so only .25 needs the other neighboring decimal.
+    whole := absolute.floor()
+    if absolute - whole == 0.25:
+        return (if value < 0.0: "-" else: "") + whole.to_fixed(0) + ".3 MB"
+    value.to_fixed(1) + " MB"
+
+pub fn lines(
+    artifacts: f64,
+    count: usize,
+    toolchain: Toolchain,
+    toolchain_bytes: f64,
+    cache_bytes: f64,
+) -> List[Target]:
+    where := match toolchain:
+        .Modules(path) => "node_modules is the toolchain ($path)"
+        .Files(paths) =>
+            "toolchain files: ${(if paths.is_empty(): "none found" else: paths.map(fn(path): string(*path)).join(", "))}"
+    title := match toolchain:
+        .Modules(_) => "toolchain (node_modules), once per machine"
+        .Files(_) => "toolchain, once per machine"
+    [
+        Target {
+            metric: "disk",
+            name: "artifacts per worktree",
+            value: megabytes(artifacts),
+            target: "≤ 10.0 MB",
+            status: if artifacts.is_finite() && artifacts <= 10485760.0: "pass" else: "fail",
+            note: .Some(
+                "$count files; HD_CACHE ${megabytes(cache_bytes)}, shared per user, not counted",
+            ),
+        },
+        Target {
+            metric: "disk",
+            name: title,
+            value: megabytes(toolchain_bytes),
+            target: "recorded, no target",
+            status: "pass",
+            note: .Some(where),
+        },
+    ]
+
+fn failed(note: string) -> List[Target]:
+    [
+        Target {
+            metric: "disk",
+            name: "artifacts per worktree",
+            value: "-",
+            target: "≤ 10.0 MB",
+            status: "fail",
+            note: .Some(note),
+        },
+    ]
+
+fn problem(output: string) -> Result[string, ToolError]:
+    text := Engine::new()?.trim(output)
+    .Ok(excerpt([for line in text.split("\n").take(2) => line].join(" | "), 300))
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Env + Sys:
+    using! directory = temp_dir!("hd-metrics-pkg-small-")
+        .map_err(fn(error): ToolError.Host("$error"))?
+    using! cache = temp_dir!("hd-metrics-cache-").map_err(fn(error): ToolError.Host("$error"))?
+    if keep:
+        _ := directory.keep()
+        _ := cache.keep()
+    let mut catalog = Catalog::new(root)?
+    let mut package = generate_package!(&mut catalog, "disk", 1000)?
+    package.files["src/main.hd"] = executable!(&mut catalog)?
+    write_tree!(directory.path, package.files)?
+    let mut source: Map[string, bool] = {}
+    for path in files!(directory.path, regular_only=false)?:
+        source[string(path)] = true
+    toolchain := toolchain_of!(hd.argv)?
+    for command in ["check", "test", "build"]:
+        output := match invoke_timed!(
+            hd,
+            [command],
+            directory.path,
+            [("HD_CACHE", .Some(string(cache.path)))],
+            seconds=120,
+        ):
+            .Ok(result) => result
+            .Err(.Deadline(_)) => return .Ok(failed("hd $command timed out after 120 s"))
+            .Err(.Start(error)) => return .Err(.Host("$error"))
+        if output.status != 0 || output.signal.is_some():
+            status := if output.signal.is_some(): "null" else: "${output.status}"
+            return .Ok(
+                failed("hd $command exited $status: ${problem(output.stdout + output.stderr)?}"),
+            )
+    let artifacts = 0.0
+    let count: usize = 0
+    # cost: one source-membership index and one artifact walk, O(entries + path bytes).
+    for path in files!(directory.path, regular_only=false)?:
+        if !source.contains_key(string(path)):
+            entry := lstat!(path)
+                .map_err(fn(error): ToolError.Host("$error"))?
+                .ok_or(ToolError.Host("artifact disappeared: $path"))?
+            artifacts += f64(entry.size)
+            count += 1
+    let toolchain_bytes = 0.0
+    match toolchain:
+        .Modules(path) => toolchain_bytes = tree_bytes!(path)?._0
+        .Files(paths) =>
+            for path in paths:
+                toolchain_bytes += tree_bytes!(path)?._0
+    .Ok(lines(artifacts, count, toolchain, toolchain_bytes, tree_bytes!(cache.path)?._0))
+
+tests:
+    it("disk rows distinguish per-worktree artifacts from the shared cache and toolchain"):
+        rows := lines(1048576.0, 3, .Files([Path("/bin/hd")]), 2097152.0, 3145728.0)
+        assert_equal(rows[0].value, "1.0 MB")
+        assert_equal(lines(262144.0, 1, .Files([]), 0.0, 0.0)[0].value, "0.3 MB")
+        assert_equal(lines(786432.0, 1, .Files([]), 0.0, 0.0)[0].value, "0.8 MB")
+        assert_equal(lines(-262144.0, 1, .Files([]), 0.0, 0.0)[0].value, "-0.3 MB")
+        assert_equal(rows[0].note, .Some("3 files; HD_CACHE 3.0 MB, shared per user, not counted"))
+        assert_equal(rows[1].name, "toolchain, once per machine")
+        assert_equal(rows[1].note, .Some("toolchain files: /bin/hd"))
+
+        assert_equal(lines(11534336.0, 1, .Files([]), 0.0, 0.0)[0].status, "fail")
+        assert_equal(
+            lines(0.0, 0, .Modules(Path("/app/node_modules")), 0.0, 0.0)[1].name,
+            "toolchain (node_modules), once per machine",
+        )

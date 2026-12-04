@@ -347,3 +347,8 @@ The `mistakes`, `diag-location` and `fixit-safety` metrics share one native
 four-case pool, two checks per case and optional fix recheck. The metrics launcher
 builds then executes its native artifact, letting the compiler process exit before
 a metric task compiles. No Node adapter executes this corpus.
+
+The `disk` metric runs in its native task through the shared task cache. It counts
+new package artifacts separately from the fresh measurement cache, and identifies
+the toolchain through file metadata. Hard links count once within each tree;
+symlinks are not traversed. Its MB labels preserve the previous JS tie rounding.

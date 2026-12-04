@@ -45,9 +45,10 @@ fn native!(
     builder: &Builder,
     tasks: &Tasks,
 ) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console + Sys:
-    if definition.task == .Some("metrics-mistakes"):
+    if definition.task == .Some("metrics-mistakes") || definition.task == .Some("metrics-disk"):
         return .Ok(
-            tasks.results!("metrics-mistakes", hd)?.filter(fn(row): row.metric == definition.name)
+            tasks.results!(definition.task.expect("native task"), hd)?
+                .filter(fn(row): row.metric == definition.name)
         )
     if definition.task == .Some("metrics-dead-code"):
         return .Ok(metrics_dead_code.run!(root, hd, builder))

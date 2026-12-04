@@ -1,0 +1,130 @@
+use pkg.doc_files.ToolError
+use std.fs.{Entry, EntryKind, FileId, FsRead, lstat, stat, list_dir, canonicalize}
+use std.host.{Env, Sys, env}
+use std.path.Path
+
+pub enum Toolchain:
+    Modules(path: Path)
+    Files(paths: List[Path])
+
+# cost: one metadata visit per entry, one directory listing per directory,
+# one hash lookup per regular file; hard links count once, symlinks never recurse.
+# Preserves the TS treeBytes Set(dev, ino), using std's opaque FileId instead.
+pub fn tree_bytes!(root: Path) -> Result[(f64, usize), ToolError] $ FsRead:
+    initial := lstat!(root).map_err(fn(error): ToolError.Host("$error"))?
+    let .Some(entry) = initial else:
+        return .Ok((0.0, 0))
+    let mut todo: List[Entry] = [entry]
+    let mut seen: Map[FileId, bool] = {}
+    let bytes = 0.0
+    let count: usize = 0
+    while (next := todo.pop()).is_some():
+        item := next.expect("entry")
+        if item.kind == .Directory:
+            todo.extend(list_dir!(item.path).map_err(fn(error): ToolError.Host("$error"))?)
+        else if item.kind == .File:
+            if (identity := item.file_id).is_some():
+                key := identity.expect("reported identity")
+                if seen.contains_key(key):
+                    continue
+                seen[key] = true
+            bytes += f64(item.size)
+            count += 1
+    .Ok((bytes, count))
+
+fn exists!(path: Path) -> Result[bool, ToolError] $ FsRead:
+    .Ok(stat!(path).map_err(fn(error): ToolError.Host("$error"))?.is_some())
+
+fn regular!(path: Path) -> Result[bool, ToolError] $ FsRead:
+    .Ok(
+        lstat!(path)
+            .map_err(fn(error): ToolError.Host("$error"))?
+            .map(fn(entry): entry.kind == .File)
+            .unwrap_or(false)
+    )
+
+fn real!(path: Path) -> Result[Path, ToolError] $ FsRead:
+    canonicalize!(path).map_err(fn(error): ToolError.Host("$error"))
+
+fn on_path!(program: string) -> Result[Path?, ToolError] $ FsRead + Env + Sys:
+    separator := if $.use(Sys).os().unwrap_or("") == "windows": ";" else: ":"
+    for dir in env("PATH").unwrap_or("").split(separator):
+        candidate := Path(dir).join(program)
+        if !dir.is_empty() && exists!(candidate)? && regular!(candidate)?:
+            return .Ok(.Some(candidate))
+    .Ok(.None)
+
+fn modules_above!(file: Path) -> Result[Path?, ToolError] $ FsRead:
+    let directory = file.parent().unwrap_or(file)
+    while true:
+        if exists!(directory.join("package.json"))?:
+            modules := directory.join("node_modules")
+            return .Ok(if exists!(modules)?: .Some(modules) else: .None)
+        parent := directory.parent().unwrap_or(directory)
+        if parent == directory:
+            return .Ok(.None)
+        directory = parent
+
+pub fn toolchain_of!(argv: List[string]) -> Result[Toolchain, ToolError] $ FsRead + Env + Sys:
+    let mut files: List[Path] = []
+    for word in argv:
+        path := Path(word)
+        if path.is_absolute() && exists!(path)? && regular!(path)?:
+            files.push(real!(path)?)
+    let program: Path? = if Path(argv[0]).is_absolute():
+        .Some(Path(argv[0]))
+    else:
+        on_path!(argv[0])?
+    let native: Path? = .None
+    if (found := program).is_some():
+        path := found.expect("program")
+        if exists!(path)?:
+            native = .Some(real!(path)?)
+    for file in files:
+        if .Some(file) == native:
+            continue
+        if (modules := modules_above!(file)?).is_some():
+            return .Ok(.Modules(modules.expect("modules")))
+    let mut paths: List[Path] = []
+    let mut seen: Map[string, bool] = {}
+    for path in [files..., (if native.is_some(): [native.expect("native")] else: [])...]:
+        key := string(path)
+        if !seen.contains_key(key):
+            seen[key] = true
+            paths.push(path)
+    .Ok(.Files(paths))
+
+tests:
+    use std.fs.{MemoryFs, FsWrite, create_dir_all, write_text, hard_link, symlink}
+    use std.host.{ScriptedEnv, ScriptedSys}
+
+    it("disk bytes count hard links once and skip symlink cycles"):
+        fs := MemoryFs::new()
+        $.with(FsRead=fs, FsWrite=fs):
+            assert(create_dir_all!(Path("/root/sub")).is_ok())
+            assert(write_text!(Path("/root/sub/a"), "雪").is_ok())
+            assert(hard_link!(Path("/root/sub/a"), Path("/root/b")).is_ok())
+            assert(symlink!(Path("/root"), Path("/root/sub/cycle")).is_ok())
+            assert_equal(tree_bytes!(Path("/root")).expect("tree"), (3.0, 1))
+            assert_equal(tree_bytes!(Path("/missing")).expect("missing"), (0.0, 0))
+
+    it("disk toolchain treats native programs separately from Node scripts"):
+        fs := MemoryFs::new()
+        $.with(
+            FsRead=fs,
+            FsWrite=fs,
+            Env=ScriptedEnv::new({ "PATH": "/bin" }),
+            Sys=ScriptedSys::new({}),
+        ):
+            assert(create_dir_all!(Path("/app/node_modules")).is_ok())
+            assert(create_dir_all!(Path("/bin")).is_ok())
+            assert(write_text!(Path("/app/package.json"), "{}").is_ok())
+            assert(write_text!(Path("/app/hd"), "native").is_ok())
+            assert(write_text!(Path("/app/host.ts"), "script").is_ok())
+            assert(write_text!(Path("/bin/node"), "node").is_ok())
+            match toolchain_of!(["/app/hd"]).expect("native"):
+                .Files(paths) => assert_equal(paths, [Path("/app/hd")])
+                _ => assert(false)
+            match toolchain_of!(["node", "/app/host.ts"]).expect("script"):
+                .Modules(path) => assert_equal(path, Path("/app/node_modules"))
+                _ => assert(false)
