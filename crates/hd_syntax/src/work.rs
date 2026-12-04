@@ -5,6 +5,19 @@ use std::cell::Cell;
 
 thread_local! {
     static SKIM_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
+    static LEXED_BYTES: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// Counts the source bytes [`crate::lex`] reads on this thread: a text
+/// lexed once counts its length once (#2625).
+pub fn count_lexed_bytes<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    hd_base::work::count(&LEXED_BYTES, run)
+}
+
+/// `n` source bytes lexed.
+pub(crate) fn lexed_bytes(n: usize) {
+    hd_base::work::add(hd_base::work::Counter::LexedBytes, n as u64);
+    hd_base::work::tally(&LEXED_BYTES, n);
 }
 
 /// Count the steps of the skim's per-range passes on this thread

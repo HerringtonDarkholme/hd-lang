@@ -3,17 +3,21 @@
 
 use hd_base::HashMap;
 use hd_base::SliceSort as _;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_cache::{CacheStore, EntryKind};
 use hd_project::{ModuleTable, SourceSet};
+use hd_syntax::Lexed;
 
 pub use hd_project::file_skim::{EntryFacts, FileSkim};
 
 /// A record's rows: per path, the stamp and the skim.
 type RecordRows = HashMap<String, (Hash128, Arc<FileSkim>)>;
+
+/// A text a skim lexed and its tokens, until the module's parse.
+type KeptTokens = Mutex<Option<(Arc<str>, Lexed)>>;
 
 /// A source set's last-run record (`crates/hd_cache/DESIGN.md` §5.5): per
 /// file listed with a stamp, the stamp and the file's skim, in one
@@ -64,17 +68,24 @@ pub(crate) struct FileSkims<'a> {
     /// Per package, the record of its source set, when it has an identity.
     records: Vec<Option<SourceRecord>>,
     cells: Vec<OnceLock<Arc<FileSkim>>>,
+    /// Per module, the text a skim lexed and its tokens, kept for the
+    /// module's parse ([`Self::take_lexed`]) so a text is lexed once per
+    /// run (#2625). `None` when the set keeps no tokens, or for a skim
+    /// read from a record or not yet made.
+    lexed: Option<Vec<KeptTokens>>,
 }
 
 impl<'a> FileSkims<'a> {
     /// `identities` holds each package's source-set identity
-    /// (`SourceSet::identity`) and whether its listing is partial.
+    /// (`SourceSet::identity`) and whether its listing is partial. A build,
+    /// which parses what it skims, `keeps` the tokens a skim lexes.
     pub(crate) fn new(
         store: &'a dyn CacheStore,
         toolchain: Hash128,
         std: Option<usize>,
         sources: &[&'a dyn SourceSet],
         modules: usize,
+        keeps: bool,
     ) -> Self {
         FileSkims {
             store,
@@ -93,7 +104,18 @@ impl<'a> FileSkims<'a> {
                 })
                 .collect(),
             cells: (0..modules).map(|_| OnceLock::new()).collect(),
+            lexed: keeps.then(|| (0..modules).map(|_| Mutex::new(None)).collect()),
         }
+    }
+
+    /// The tokens module `m`'s skim lexed from `text`, once: `None` when
+    /// the skim lexed none, they were taken, or they are of another text.
+    pub(crate) fn take_lexed(&self, m: usize, text: &Arc<str>) -> Option<Lexed> {
+        let (of, lexed) = self.lexed.as_ref()?[m]
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()?;
+        Arc::ptr_eq(&of, text).then_some(lexed)
     }
 
     /// Module `m`'s skim; `text` gives its text, read only when neither
@@ -123,7 +145,15 @@ impl<'a> FileSkims<'a> {
                     .fresh
                     .store(true, std::sync::atomic::Ordering::Relaxed);
             }
-            Arc::new(FileSkim::of(&text()))
+            let text = text();
+            let lexed = hd_syntax::lex(text.as_bytes());
+            let skim = FileSkim::of_lexed(&text, &lexed);
+            if let Some(kept) = &self.lexed {
+                *kept[m]
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((text, lexed));
+            }
+            Arc::new(skim)
         }))
     }
 

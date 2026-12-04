@@ -367,6 +367,7 @@ const FILE_TOO_LARGE: &str =
 
 #[must_use]
 pub fn lex(source: &[u8]) -> Lexed {
+    crate::work::lexed_bytes(source.len());
     if source.len() > hd_base::limits::FILE_SIZE as usize {
         return Lexed {
             diagnostics: vec![diagnostic(Code::FileTooLarge, 0, 0, FILE_TOO_LARGE)],

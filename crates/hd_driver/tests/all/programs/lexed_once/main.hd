@@ -1,0 +1,5 @@
+pub fn main() -> void $ Console:
+    let mut a = 1
+    let mut b = 2
+    a = a + b + a + b
+    println(a + b)

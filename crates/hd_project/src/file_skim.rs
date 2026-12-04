@@ -2,7 +2,7 @@
 //! native std manifest generation and the driver's module graph/cache.
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
-use hd_syntax::{HeaderKind, skim};
+use hd_syntax::{HeaderKind, Lexed, lex, skim_lexed};
 use std::sync::OnceLock;
 
 /// A byte range of a text: start and end.
@@ -186,7 +186,15 @@ impl FileSkim {
 
     #[must_use]
     pub fn of(text: &str) -> FileSkim {
-        let sk = skim(text.as_bytes());
+        Self::of_lexed(text, &lex(text.as_bytes()))
+    }
+
+    /// [`Self::of`] over `lexed`, `text`'s tokens, which a caller that
+    /// parses the text next keeps: one lexing for the skim, its
+    /// documentation hash and the parse (#2625).
+    #[must_use]
+    pub fn of_lexed(text: &str, lexed: &Lexed) -> FileSkim {
+        let sk = skim_lexed(text.as_bytes(), lexed);
         let path_of = |&(lo, hi): &(u32, u32)| {
             written_path(text.get(lo as usize..hi as usize).unwrap_or("")).to_owned()
         };
@@ -210,7 +218,7 @@ impl FileSkim {
             api_text_hash: sk.api_text_hash,
             template_text_hash: sk.template_text_hash,
             token_hash: sk.token_hash,
-            doc_hash: doc_hash(text),
+            doc_hash: doc_key(text, lexed).0,
             len: u32::try_from(text.len()).unwrap_or(u32::MAX),
             has_tests_block: sk.bodies.iter().any(|b| b.kind == HeaderKind::Tests),
             host_marker: text.contains('@') && text.contains("host"),
@@ -376,22 +384,17 @@ fn written_path(line: &str) -> &str {
     path.split(" as ").next().unwrap_or(path).trim()
 }
 
-/// The hash of `text`'s attached documentation: each documented token
-/// and its documentation's text.
-fn doc_hash(text: &str) -> Hash128 {
-    doc_key(text).0
-}
-
-/// [`doc_hash`], with the bytes of documentation it hashed. Doc comments
-/// come in source order, so the lines above one token are a run: its
-/// documentation is read and hashed once, at the run's first line, not
-/// once per line (#2510). Cost: a binary search per doc comment, and the
-/// text of each documented token's block once.
-fn doc_key(text: &str) -> (Hash128, usize) {
+/// The hash of `text`'s attached documentation, each documented token
+/// and its documentation's text, over its tokens `lexed`; with the bytes
+/// of documentation it hashed. Doc comments come in source order, so the
+/// lines above one token are a run: its documentation is read and hashed
+/// once, at the run's first line, not once per line (#2510). Cost: a
+/// binary search per doc comment, and the text of each documented
+/// token's block once.
+fn doc_key(text: &str, lexed: &Lexed) -> (Hash128, usize) {
     let mut bytes = 0;
     let mut key = hd_base::StableHasher::new("own-docs-v2");
     if text.contains("##") {
-        let lexed = hd_syntax::lex(text.as_bytes());
         let toks = &lexed.tokens;
         let mut last = None;
         for (i, kind) in toks.com_kind.iter().enumerate() {
@@ -446,7 +449,7 @@ mod tests {
     fn documentation_is_hashed_once_per_block() {
         let hashed = |n: usize| {
             let text = "## x\n".repeat(n) + include_str!("file_skim_documented.hd");
-            super::doc_key(&text).1
+            super::doc_key(&text, &hd_syntax::lex(text.as_bytes())).1
         };
         let (small, large) = (hashed(100), hashed(1_000));
         // `x` joined by newlines: 2n - 1 bytes.

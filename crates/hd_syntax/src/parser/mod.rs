@@ -21,8 +21,8 @@ use crate::green::{Event, build};
 use crate::layout::SuiteKind;
 use crate::lexer::NESTING_TOO_DEEP;
 use crate::{
-    CommentKind, GreenTree, Layout, LayoutCursor, SyntaxKind, TokenBuf, TokenKind, TokenOrLayout,
-    lex,
+    CommentKind, GreenTree, Layout, LayoutCursor, Lexed, SyntaxKind, TokenBuf, TokenKind,
+    TokenOrLayout, lex,
 };
 
 #[derive(Clone, Debug)]
@@ -165,7 +165,12 @@ impl Parse {
 
 #[must_use]
 pub fn parse(source: &[u8]) -> Parse {
-    let lexed = lex(source);
+    parse_lexed(source, lex(source))
+}
+
+/// [`parse`] over `lexed`, the tokens of `lex(source)`.
+#[must_use]
+pub fn parse_lexed(source: &[u8], lexed: Lexed) -> Parse {
     let text = core::str::from_utf8(source).unwrap_or_default();
     let mut parser = Parser::new(text, &lexed.tokens, &lexed.diagnostics);
     parser.source_file();

@@ -6693,3 +6693,38 @@ fn nested_closure_choices_check_each_body_once() {
         }
     });
 }
+
+/// #2625: a user file is lexed once per run, not once by its skim and again
+/// by its parse. What else the run lexes is the same at both sizes once the
+/// shared store holds std's entries, so the bytes lexed grow by exactly
+/// the bytes the file grew by.
+#[test]
+fn user_file_is_lexed_once_per_run() {
+    /// The program with its one assignment line repeated `lines` times.
+    fn straight(lines: usize) -> String {
+        let program = include_str!("programs/lexed_once/main.hd");
+        let line = "    a = a + b + a + b\n";
+        // ruled out: a missing line; main.hd holds it once.
+        let (head, tail) = program.split_once(line).expect("the repeated line");
+        format!("{head}{}{tail}", line.repeat(lines))
+    }
+    let lexed = |lines| {
+        let source = straight(lines);
+        let (out, bytes) = hd_syntax::work::count_lexed_bytes(|| compile(&source, &Goal::Analyze));
+        assert!(out.diags.is_empty(), "{lines}: {}", out.render());
+        (source.len() as u64, bytes)
+    };
+    // The process's first build may parse std into the store.
+    lexed(500);
+    let (small_len, small) = lexed(500);
+    let (large_len, large) = lexed(5000);
+    assert!(
+        small >= small_len,
+        "the file is lexed: {small} of {small_len}"
+    );
+    assert_eq!(
+        large - small,
+        large_len - small_len,
+        "bytes lexed grow once per source byte"
+    );
+}

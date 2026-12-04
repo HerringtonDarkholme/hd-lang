@@ -1,7 +1,7 @@
 use hd_base::SliceSort as _;
 use hd_base::{Hash128, hash128};
 
-use crate::{CommentKind, TokenBuf, TokenKind, lex};
+use crate::{CommentKind, Lexed, TokenBuf, TokenKind, lex};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeaderKind {
@@ -49,7 +49,13 @@ pub struct HeaderSkeleton {
 
 #[must_use]
 pub fn skim(source: &[u8]) -> HeaderSkeleton {
-    let lexed = lex(source);
+    skim_lexed(source, &lex(source))
+}
+
+/// [`skim`] over `lexed`, `source`'s tokens, which a caller that parses
+/// the text next keeps: a text is lexed once (#2625).
+#[must_use]
+pub fn skim_lexed(source: &[u8], lexed: &Lexed) -> HeaderSkeleton {
     let Ok(text) = core::str::from_utf8(source) else {
         return HeaderSkeleton {
             broken: true,

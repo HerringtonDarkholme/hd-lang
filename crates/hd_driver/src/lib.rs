@@ -43,7 +43,7 @@ use hd_project::{MemorySources, ModuleGraph, ModuleTable, PackageIn, Role, Scope
 use hd_resolve::iface::IfaceIndex;
 use hd_resolve::{Item, ItemData, Items, Lookup, ModOut, Names, Src, UnitIface};
 use hd_sched::{ExtTask, SerialOrder, SerialScheduler, Spawn, TaskGraph, TaskId, TaskKind};
-use hd_syntax::{Parse, parse};
+use hd_syntax::{Parse, parse_lexed};
 use hd_tir::Body;
 use hd_types::solver::{
     Declarations, GlobalMemo, ImplRef, ImplUniverseId, ImplView, Impls, MemberStep, OWN_TABLE,
@@ -2952,6 +2952,7 @@ fn build_packages_inner(
         (package != "std").then_some(ins.len() - 1),
         &sets,
         table.modules.len(),
+        true,
     );
     let repl_inputs = ReplInputs::new(
         &table,
@@ -3951,7 +3952,14 @@ fn package_skims<'a>(
 ) -> skims::FileSkims<'a> {
     let std = STD_HASH;
     let toolchain = toolchain_key(COMPILER, TARGET, &format!("a1=bounded;std={:032x}", std.0));
-    skims::FileSkims::new(store, toolchain, None, &[sources], table.modules.len())
+    skims::FileSkims::new(
+        store,
+        toolchain,
+        None,
+        &[sources],
+        table.modules.len(),
+        false,
+    )
 }
 
 /// The text of `path` in `sources`, empty when it cannot be read.
@@ -4347,7 +4355,14 @@ impl Run<'_> {
     /// diagnostics are the user's.
     fn parse_of(&self, m: usize) -> &Parse {
         self.parse[m].get_or_init(|| {
-            let mut p = parse(self.texts[m].as_bytes());
+            // The skim's tokens when it lexed this text (#2625): held from
+            // the skim to here, then owned by the parse.
+            let text = &self.texts[m];
+            let lexed = self
+                .files
+                .take_lexed(m, text)
+                .unwrap_or_else(|| hd_syntax::lex(text.as_bytes()));
+            let mut p = parse_lexed(text.as_bytes(), lexed);
             p.tokens.intern_symbols(&self.texts[m], &self.syms);
             {
                 let mut c = lock(&self.counters);
