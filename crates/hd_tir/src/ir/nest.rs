@@ -157,6 +157,27 @@ impl Nest {
         out
     }
 
+    /// The instructions of `marked` in loop `l`'s body, in index order:
+    /// `marked` pairs each with its preorder number ([`Nest::entry`]),
+    /// sorted by it. A binary search per block the loop runs, then only
+    /// the members. O(blocks × log + their number, log).
+    #[must_use]
+    pub fn loop_members(&self, l: u32, marked: &[(u32, u32)]) -> Vec<u32> {
+        let mut out = Vec::new();
+        for &blk in self.children(l) {
+            let (lo, hi) = (self.entry[blk as usize], self.exit[blk as usize]);
+            let from = marked.partition_point(|&(e, _)| e <= lo);
+            out.extend(
+                marked[from..]
+                    .iter()
+                    .take_while(|&&(e, _)| e <= hi)
+                    .map(|&(_, i)| i),
+            );
+        }
+        out.sort_stable();
+        out
+    }
+
     /// Every instruction of the statements of block `blk` at positions
     /// `from..=to`, each statement included, in index order. O(their
     /// number, log).

@@ -1,0 +1,20 @@
+# @dump: stdout
+# @build: dev | release
+# A counter tested by the outer loop and stepped in an inner one: the
+# inner loop's second run reads the stepped value, which no test saw,
+# past the end, and panics (`expr.index.list.range`). The outer loop's
+# test bounds the counter only where no store of it in the loop can come
+# between (#2730).
+fn sum(xs: List[i32]) -> i32:
+    let i: usize = 0
+    let total = 0
+    while i < xs.len():
+        let j = 0
+        while j < 3:
+            total += xs[i]
+            i += 1
+            j += 1
+    total
+
+pub fn main() -> void $ Console:
+    println(sum([1, 2, 3, 4]))

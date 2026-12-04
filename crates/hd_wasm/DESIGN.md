@@ -2622,11 +2622,14 @@ iteration is strictly below the endpoint. Dynamic and inclusive ranges
 keep their endpoint handling, including the largest integer value.
 Advancing still precedes the user body, preserving `continue`.
 
-`hd_opt::prove` recognizes an exact `usize` induction variable from
-zero to an observed list length, and the emitter writes no check for an
-element it cleared. Its local definition and increment must
-match the loop test, with no cell or captured assignment; the index read
-must precede the increment and dominate the access. Scalar aliases and
+`hd_opt::prove` keeps one table of interval facts per loop
+(`hd_opt::prove::table`, #2730, after LLVM's `ConstraintElimination`),
+and the emitter writes no check for an element it cleared. A conjunct
+`i < n` of the loop test bounds `i` below an observed list length `n`
+at a read after the test that sees the tested value: every store of `i`
+in the loop is among the loop's own statements and after the read, and
+`i` lives in no cell and has no captured assignment. How the loop
+changes `i` does not matter. Scalar aliases and
 fields of fresh range values may carry the bound. The list must keep its
 length over the loop and the statements from the length observation
 through the statement that holds the loop. The hoisting pass's row for
@@ -2634,9 +2637,9 @@ the list and loop (`Body::stable_lists`) answers both: its region bounds
 are the last change before the loop and the first after it. A list with
 no row keeps the normal check. Thus a pop in that prelude invalidates
 the fact too, and so do unknown calls and possibly aliased mutations of
-a list a reference reaches. The falling-index and masked-index proofs
-ask the same row (`Lists::keeps_length` in `hd_opt::prove`, where all
-three proofs run before emission).
+a list a reference reaches. The falling and masked
+rows ask the same row (`Lists::keeps_length` in `hd_opt::prove`, whose
+one table holds all three shapes before emission).
 
 For straight-line accesses, ownership and `hd_opt::prove` share
 `hd_tir::own::ElementChecks`; the pass marks each proven element step
@@ -2667,8 +2670,7 @@ A proven element step carries `place::ELEM_UNCHECKED` in its place
 record; TIR tags, operands and arities do not change. Their physical reads calculate the
 element address directly. Other index expressions,
 wide indices, offset indices and unproved paths retain their checks.
-The range proof covers element reads only; the falling proof covers
-element stores too (`walk_place` serves both).
+The table clears element reads and element stores alike.
 
 The focused WAT cases show the eliminated loop comparison and exact
 index check, and the retained checks for a pop in the body, a pop in the

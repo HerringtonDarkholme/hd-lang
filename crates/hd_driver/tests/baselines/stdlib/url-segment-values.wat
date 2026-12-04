@@ -1322,18 +1322,8 @@
           local.set $t3
           local.get $t3
           if
+            local.get $t0
             local.get $t2
-            local.set $t3
-            local.get $t3
-            local.get $t0
-            i32.load $heap offset=4
-            i32.ge_u
-            if
-              call $rt:panic'3
-              unreachable
-            end
-            local.get $t0
-            local.get $t3
             i32.const 1
             i32.mul
             i32.add
@@ -2738,14 +2728,6 @@
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t2
-        local.get $t0
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
         local.get $t0
         local.get $t2
         i32.add
@@ -3509,14 +3491,6 @@
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t2
-        local.get $t0
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
         local.get $t0
         local.get $t2
         i32.add
