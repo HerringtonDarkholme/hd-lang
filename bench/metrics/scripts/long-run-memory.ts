@@ -15,7 +15,13 @@
 
 import { buildFixture, howNote } from "../lib/artifact.ts";
 import { runSampled } from "../lib/hd.ts";
-import { errorText, failed, formatValue, judge, type Metric } from "../lib/metric.ts";
+import {
+  errorText,
+  failed,
+  formatValue,
+  judge,
+  type MetricImplementation as Metric,
+} from "../lib/metric.ts";
 import { p50 } from "../lib/stats.ts";
 
 const NAME = "long-run-memory";
@@ -37,7 +43,6 @@ export function flatGrowth(samples: readonly (number | undefined)[]): number {
 
 export const longRunMemory: Metric = {
   name: NAME,
-  pillar: 3,
   summary: "RSS of a simulated service over 60 s (10 min with --long): flat after warm-up",
   async run(context) {
     const durationMs = context.long ? LONG_MS : SHORT_MS;

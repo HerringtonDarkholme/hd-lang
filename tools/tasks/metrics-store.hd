@@ -1,0 +1,35 @@
+use pkg.doc_files.{ToolError, invocation_directory}
+use pkg.metrics_daily.{load_pillars, store}
+use std.cli.{Args, args}
+use std.console.{eprintln, print}
+use std.encoding.json.{Json, decode}
+use std.fs.{FsRead, FsWrite, read_text}
+use std.host.{Env, env}
+use std.path.Path
+use std.process.ExitCode
+
+pub fn main!() -> ExitCode $ Args + Console + Env + FsRead + FsWrite:
+    values := args()
+    if values.len() != 2:
+        eprintln("usage: bash scripts/hd-tools.sh metrics-store RUN.json DIRECTORY")
+        return ExitCode(2)
+    cwd := invocation_directory()
+    root := Path(env("HD_TOOLS_ROOT").unwrap_or(string(cwd)))
+    match execute!(cwd, root, values[0], values[1]):
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)
+        .Ok(summary) =>
+            print(summary)
+            ExitCode(0)
+
+fn execute!(
+    cwd: Path,
+    root: Path,
+    file: string,
+    directory: string,
+) -> Result[string, ToolError] $ FsRead + FsWrite:
+    pillars := load_pillars!(root.join("bench/metrics/pillars.json"))?
+    text := read_text!(cwd.join(file)).map_err(fn(error): ToolError.Host("$error"))?
+    input := decode::[Json](text).map_err(fn(error): ToolError.Host("$error"))?
+    store!(input, cwd.join(directory), pillars)

@@ -19,7 +19,13 @@
 
 import { writeProgram } from "../lib/fixtures.ts";
 import { supportsFlag, timedSeries } from "../lib/hd.ts";
-import { errorText, failed, judge, notApplicable, type Metric } from "../lib/metric.ts";
+import {
+  errorText,
+  failed,
+  judge,
+  notApplicable,
+  type MetricImplementation as Metric,
+} from "../lib/metric.ts";
 import { p50 } from "../lib/stats.ts";
 
 const NAME = "check-cost";
@@ -33,7 +39,6 @@ const TARGET = "≤ 1.30x";
 
 export const checkCost: Metric = {
   name: NAME,
-  pillar: 1,
   summary: "run time of a checked-arithmetic loop, checks on vs off, optimized pipeline",
   async run(context) {
     const packages = new Map(

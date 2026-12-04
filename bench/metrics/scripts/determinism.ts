@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { fixture } from "../lib/fixtures.ts";
 import { failingPackage } from "../lib/gen.ts";
 import { runHd, supportsCommand } from "../lib/hd.ts";
-import { judgeBool, type Metric } from "../lib/metric.ts";
+import { judgeBool, type MetricImplementation as Metric } from "../lib/metric.ts";
 import { makeTempDir } from "../lib/tmp.ts";
 
 const NAME = "determinism";
@@ -27,7 +27,6 @@ const PROGRAMS = ["readonly-provider", "interpolate-optional", "tuple-short-bind
 
 export const determinism: Metric = {
   name: NAME,
-  pillar: 1,
   summary: "same inputs run 10 times give byte-identical output",
   async run(context) {
     const { dir } = failingPackage(NAME);

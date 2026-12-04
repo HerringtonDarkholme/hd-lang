@@ -15,7 +15,13 @@
 
 import { howNote, nodeMedian, printed, runNodeProgram, scaledCost } from "../lib/artifact.ts";
 import type { TargetResult } from "../lib/metric.ts";
-import { errorText, failed, formatValue, judge, type Metric } from "../lib/metric.ts";
+import {
+  errorText,
+  failed,
+  formatValue,
+  judge,
+  type MetricImplementation as Metric,
+} from "../lib/metric.ts";
 
 const NAME = "text-throughput";
 const WORDS = 100_000;
@@ -89,7 +95,6 @@ const mbPerSecond = (bytes: number, ms: number): number => bytes / MB / (ms / 10
 
 export const textThroughput: Metric = {
   name: NAME,
-  pillar: 3,
   summary: "string build, split and regex MB/s, against Node",
   async run(context) {
     const target = `≥ ${LIMIT.toFixed(2)}x`;

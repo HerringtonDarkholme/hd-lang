@@ -25,7 +25,13 @@ import { findCompileCache } from "../lib/capability.ts";
 import { entryProblem, prepareDependent } from "../lib/deps.ts";
 import { freshCache, runHd, runProblem } from "../lib/hd.ts";
 import type { MetricContext } from "../lib/metric.ts";
-import { failed, judgeBool, notApplicable, type Metric, type TargetResult } from "../lib/metric.ts";
+import {
+  failed,
+  judgeBool,
+  notApplicable,
+  type MetricImplementation as Metric,
+  type TargetResult,
+} from "../lib/metric.ts";
 import { listTree, makeTempDir, settle } from "../lib/tmp.ts";
 import { copyPackage, materialize } from "../lib/gen.ts";
 
@@ -179,7 +185,6 @@ async function compileLines(context: MetricContext): Promise<TargetResult[]> {
 
 export const cacheContention: Metric = {
   name: NAME,
-  pillar: 2,
   summary: `${value} processes filling one cache at once: no corruption, each entry computed once`,
   async run(context) {
     return [...(await dependencyLines(context)), ...(await compileLines(context))];

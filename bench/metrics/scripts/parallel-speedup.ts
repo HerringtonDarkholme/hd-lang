@@ -14,14 +14,18 @@ import { availableParallelism } from "node:os";
 import { findThreadControl, helpText, type ThreadControl } from "../lib/capability.ts";
 import { copyPackage, materialize, type SizeName } from "../lib/gen.ts";
 import { freshCache, runHd, runProblem } from "../lib/hd.ts";
-import { failed, judge, notApplicable, type Metric } from "../lib/metric.ts";
+import {
+  failed,
+  judge,
+  notApplicable,
+  type MetricImplementation as Metric,
+} from "../lib/metric.ts";
 
 const NAME = "parallel-speedup";
 const TIMEOUT_MS = 150_000;
 
 export const parallelSpeedup: Metric = {
   name: NAME,
-  pillar: 2,
   summary: "check of the 50k-line package with 1 thread against all cores",
   async run(context) {
     const cores = availableParallelism();

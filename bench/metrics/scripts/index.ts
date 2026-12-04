@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import type { Pillar, MetricImplementation } from "../lib/metric.ts";
 // Every metric script, in the order of the Goal Metrics tables
 // (docs/compiler/goals.md): pillars 1, 2 and 3, then the
 // correctness gate.
@@ -43,7 +45,7 @@ import { testLatency } from "./test-latency.ts";
 import { textThroughput } from "./text-throughput.ts";
 import { unitTestPerf } from "./unit-test-perf.ts";
 
-export const METRICS: readonly Metric[] = [
+const implementations: readonly MetricImplementation[] = [
   editLatency,
   coldCheck,
   testLatency,
@@ -84,3 +86,14 @@ export const METRICS: readonly Metric[] = [
   conformance,
   incrementalSoundness,
 ];
+
+const pillars = JSON.parse(
+  readFileSync(new URL("../pillars.json", import.meta.url), "utf8"),
+) as Record<string, Pillar>;
+export const METRICS: readonly Metric[] = implementations.map((metric) => {
+  const pillar = pillars[metric.name];
+  if (pillar === undefined) {
+    throw new Error(`missing pillar for ${metric.name}`);
+  }
+  return { ...metric, pillar };
+});

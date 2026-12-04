@@ -15,7 +15,12 @@ import { join } from "node:path";
 import { findCacheCap, findCompileCache, helpText } from "../lib/capability.ts";
 import { editBody, editFile, editSignature, materialize } from "../lib/gen.ts";
 import { freshCache, runHd, runProblem } from "../lib/hd.ts";
-import { failed, judge, notApplicable, type Metric } from "../lib/metric.ts";
+import {
+  failed,
+  judge,
+  notApplicable,
+  type MetricImplementation as Metric,
+} from "../lib/metric.ts";
 import { listTree, treeBytes } from "../lib/tmp.ts";
 
 const NAME = "cache-growth";
@@ -29,7 +34,6 @@ const ADDED = ", extra: i32 = 0)";
 
 export const cacheGrowth: Metric = {
   name: NAME,
-  pillar: 2,
   summary: "compilation cache size after a scripted day of edits, against a configured cap",
   async run(context) {
     const cache = await findCompileCache(context.hd);

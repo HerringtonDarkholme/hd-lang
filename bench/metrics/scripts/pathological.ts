@@ -20,7 +20,13 @@ import { join } from "node:path";
 import { fixture } from "../lib/fixtures.ts";
 import { canMeasure, firstLines, runHd, type RunResult } from "../lib/hd.ts";
 import type { MetricContext } from "../lib/metric.ts";
-import { failed, judge, notApplicable, type Metric, type TargetResult } from "../lib/metric.ts";
+import {
+  failed,
+  judge,
+  notApplicable,
+  type MetricImplementation as Metric,
+  type TargetResult,
+} from "../lib/metric.ts";
 import { growthExponent, p50 } from "../lib/stats.ts";
 import { makeTempDir } from "../lib/tmp.ts";
 import { CASES, generate, STARTUP, type PathologicalCase } from "../lib/pathological.ts";
@@ -118,7 +124,6 @@ async function runCase(context: MetricContext, entry: PathologicalCase, startup:
 
 export const pathological: Metric = {
   name: NAME,
-  pillar: 1,
   summary: "compile-time stress cases: time and memory budgets, near-linear growth",
   async run(context) {
     const startupRuns: number[] = [];

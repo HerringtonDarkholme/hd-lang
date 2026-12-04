@@ -21,7 +21,7 @@ import {
   formatValue,
   judge,
   notApplicable,
-  type Metric,
+  type MetricImplementation as Metric,
   type TargetResult,
 } from "../lib/metric.ts";
 import { removeTempDir } from "../lib/tmp.ts";
@@ -125,7 +125,6 @@ async function measureCommand({
 
 export const resources: Metric = {
   name: NAME,
-  pillar: 2,
   summary:
     "CPU time and peak RSS of check, test and build on small, 10k and 50k lines, cold and warm",
   async run(context) {

@@ -6,7 +6,7 @@
 // n/a: no diagnostic object has a `fix` or `fixes` field, or none of the
 // corpus's diagnostics offers a fix-it to apply.
 
-import { judge, notApplicable, type Metric } from "../lib/metric.ts";
+import { judge, notApplicable, type MetricImplementation as Metric } from "../lib/metric.ts";
 import { errorsOf, mistakeOutcomes } from "../lib/mistake-run.ts";
 
 const NAME = "fixit-safety";
@@ -33,7 +33,6 @@ export function newErrors(
 
 export const fixitSafety: Metric = {
   name: NAME,
-  pillar: 1,
   summary: "mistake corpus: applied fix-its add no new error",
   async run(context) {
     const outcomes = await mistakeOutcomes(context);

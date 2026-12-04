@@ -4,14 +4,13 @@
 // reports the mistake (the one with the expected code, else the first) is on
 // the marked line. A program with no diagnostic counts as a miss.
 
-import { judge, type Metric } from "../lib/metric.ts";
+import { judge, type MetricImplementation as Metric } from "../lib/metric.ts";
 import { mistakeOutcomes } from "../lib/mistake-run.ts";
 
 const NAME = "diag-location";
 
 export const diagLocation: Metric = {
   name: NAME,
-  pillar: 1,
   summary: "mistake corpus: share of diagnostics on the mistake's line",
   async run(context) {
     const outcomes = await mistakeOutcomes(context);

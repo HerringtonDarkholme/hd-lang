@@ -14,7 +14,12 @@ import { join } from "node:path";
 
 import { fixture } from "../lib/fixtures.ts";
 import { diagnosticsOf, runHd } from "../lib/hd.ts";
-import { failed, judgeBool, type Metric, type TargetResult } from "../lib/metric.ts";
+import {
+  failed,
+  judgeBool,
+  type MetricImplementation as Metric,
+  type TargetResult,
+} from "../lib/metric.ts";
 import { makeTempDir } from "../lib/tmp.ts";
 
 const NAME = "errors-per-run";
@@ -30,7 +35,6 @@ export const markedLines = (text: string): number[] =>
 
 export const errorsPerRun: Metric = {
   name: NAME,
-  pillar: 1,
   summary: "a file with 10 independent mistakes: each reported once by one hd check",
   async run(context) {
     const dir = makeTempDir(NAME);

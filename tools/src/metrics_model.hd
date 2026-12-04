@@ -1,0 +1,133 @@
+use pkg.doc_files.ToolError
+use pkg.spec_rules.{group, pattern}
+use std.encoding.Deserialize
+use std.encoding.json.encode
+use std.regex.Regex
+use std.text.{Parse, r}
+
+@derive(Deserialize)
+pub struct Target:
+    pub metric: string
+    pub name: string
+    pub value: string
+    pub target: string
+    pub status: string
+    pub note: string?
+
+@derive(Deserialize)
+pub struct Machine:
+    pub runner: string
+    pub cpus: usize
+    pub cpu: string
+
+@derive(Deserialize)
+pub struct Run:
+    pub hd: string
+    pub commit: string
+    pub finished: string
+    pub results: List[Target]
+    pub machine: Machine
+
+pub fn key(target: &Target) -> string:
+    encode([target.metric, target.name])
+
+pub fn markdown_cell(text: string) -> string:
+    text.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace("|", "&#124;")
+        .replace("\r", " ")
+        .replace("\n", " ")
+
+pub fn tsv_cell(text: string) -> string:
+    text.replace("\t", " ").replace("\r", " ").replace("\n", " ")
+
+pub fn counts(run: &Run) -> List[usize]:
+    [for status in ["pass", "fail", "n/a"] => run.results.iter()
+        .filter(fn(item): item.status == status)
+        .count()]
+
+pub struct Patterns:
+    quantity: Regex
+    pub stamp: Regex
+    pub daily_file: Regex
+
+impl Patterns:
+    pub fn new() -> Result[Patterns, ToolError]:
+        # ECMAScript whitespace, matching the previous tool's \s exactly.
+        space := "[\t-\r \u{a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}]"
+        .Ok(
+            Patterns {
+                quantity: pattern(
+                    "^(-?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+))$space*(ms|s|ns|µs|MB/s|M/s|k/s|/s|MB|B|tokens|%|x|B/iter)?$",
+                )?,
+                stamp: pattern(
+                    r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$",
+                )?,
+                daily_file: pattern(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2})?\.json$")?,
+            },
+        )
+
+    fn quantities(&self, text: string) -> List[Quantity]?:
+        let mut result: List[Quantity] = []
+        for part in text.split(", "):
+            found := self.quantity.captures(part)?
+            amount := group(found, 1).parse::[f64]().ok()?
+            unit := group(found, 2)
+            let (scale, normalized) = match unit:
+                "s" => (1000.0, "ms")
+                "µs" => (0.001, "ms")
+                "ns" => (0.000001, "ms")
+                "MB" => (1048576.0, "B")
+                "M/s" => (1000000.0, "/s")
+                "k/s" => (1000.0, "/s")
+                "" => (1.0, "count")
+                _ => (1.0, unit)
+            result.push(Quantity { amount: amount * scale, unit: normalized })
+        .Some(result)
+
+    pub fn movement(&self, before: string, after: string) -> Movement:
+        let .Some(left) = self.quantities(before) else:
+            return Movement {}
+        let .Some(right) = self.quantities(after) else:
+            return Movement {}
+        if left.len() != right.len():
+            return Movement {}
+        let large = false
+        let timing = false
+        for at in 0..left.len():
+            if left[at].unit != right[at].unit:
+                return Movement {}
+            if (
+                (left[at].amount - right[at].amount).abs()
+                > left[at].amount.abs() * 0.1 + 2.220446049250313e-16
+            ):
+                large = true
+            timing = timing || left[at].unit == "ms"
+        Movement { large, noise: !large && before != after && timing }
+
+struct Quantity:
+    amount: f64
+    unit: string
+
+pub struct Movement:
+    pub large: bool = false
+    pub noise: bool = false
+
+pub fn changes(run: &Run, previous: List[Target]?, patterns: &Patterns) -> string:
+    let mut lines = ["## Changed since the previous run", ""]
+    let .Some(previous) = previous else:
+        return lines.join("\n") + "\nFirst recorded run.\n"
+    let mut old: Map[string, Target] = {}
+    for item in previous:
+        old[key(&item)] = item
+    for item in run.results:
+        if (before := old.get(key(&item))).is_some():
+            prior := before.expect("present target")
+            if prior.status != item.status || patterns.movement(prior.value, item.value).large:
+                lines.push(
+                    "- ${markdown_cell(item.metric + ": " + item.name)}: ${markdown_cell(prior.status + " " + prior.value)} → ${markdown_cell(item.status + " " + item.value)}",
+                )
+    if lines.len() == 2:
+        lines.push("No status flips or value movements greater than 10%.")
+    lines.push("")
+    lines.join("\n")

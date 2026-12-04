@@ -51,7 +51,7 @@ import { join } from "node:path";
 import { manifest } from "../lib/fixtures.ts";
 import { firstLines, runHd, runProcess, type HdCommand } from "../lib/hd.ts";
 import type { MetricContext } from "../lib/metric.ts";
-import { failed, type Metric, type TargetResult } from "../lib/metric.ts";
+import { failed, type MetricImplementation as Metric, type TargetResult } from "../lib/metric.ts";
 import { SHAPES, type Form, type Shape } from "../lib/scale.ts";
 import { copyTree, makeTempDir, removeTempDir, writeTree } from "../lib/tmp.ts";
 
@@ -450,7 +450,6 @@ export function selected(names: string | undefined): readonly Shape[] {
 
 export const scale: Metric = {
   name: NAME,
-  pillar: 1,
   summary: "every syntax node kind, repeated and nested, at n and 4n: no counter grows over 5x",
   run: (context) => scaleLines(context, selected(process.env.HD_SCALE_SHAPES)),
 };

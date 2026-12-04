@@ -31,7 +31,7 @@ import {
 } from "../lib/artifact.ts";
 import { runProcess } from "../lib/hd.ts";
 import type { MetricContext, TargetResult } from "../lib/metric.ts";
-import { errorText, failed, judge, type Metric } from "../lib/metric.ts";
+import { errorText, failed, judge, type MetricImplementation as Metric } from "../lib/metric.ts";
 import { geomean, spread } from "../lib/stats.ts";
 import { makeTempDir } from "../lib/tmp.ts";
 
@@ -95,7 +95,6 @@ const fmt = (ms: number): string => (ms < 10 ? ms.toFixed(1) : String(Math.round
 
 export const runtime: Metric = {
   name: NAME,
-  pillar: 3,
   summary: "microbenchmarks of user programs: median and spread, against Node",
   async run(context) {
     const results: TargetResult[] = [];

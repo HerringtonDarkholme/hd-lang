@@ -37,7 +37,7 @@ import {
 } from "../lib/gen.ts";
 import { freshCache, type HdCommand, jsonLines, runHd } from "../lib/hd.ts";
 import type { MetricContext } from "../lib/metric.ts";
-import { errorText, failed, judge, type Metric } from "../lib/metric.ts";
+import { errorText, failed, judge, type MetricImplementation as Metric } from "../lib/metric.ts";
 import { removeTempDir } from "../lib/tmp.ts";
 
 const NAME = "incremental-soundness";
@@ -255,7 +255,6 @@ async function editScript(
 
 export const incrementalSoundness: Metric = {
   name: NAME,
-  pillar: "gate",
   summary: "random edit scripts: the incremental check and test results equal a clean run",
   async run(context) {
     const cache = await findCompileCache(context.hd);

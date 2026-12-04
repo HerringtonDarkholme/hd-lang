@@ -8,7 +8,7 @@
 
 import { editBody, editFile, materialize } from "../lib/gen.ts";
 import { freshCache, jsonLines, runHd, runProblem } from "../lib/hd.ts";
-import { failed, judge, type Metric } from "../lib/metric.ts";
+import { failed, judge, type MetricImplementation as Metric } from "../lib/metric.ts";
 import { p50 } from "../lib/stats.ts";
 
 const NAME = "test-latency";
@@ -19,7 +19,6 @@ const TARGET = "≤ 300 ms";
 
 export const testLatency: Metric = {
   name: NAME,
-  pillar: 1,
   summary: "edit, then hd test --filter for one test case in a 10k-line package; median of 5",
   async run(context) {
     const { dir, pkg } = materialize("10k", NAME);

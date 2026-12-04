@@ -99,8 +99,17 @@ Counted over the rows' "Wrote" column.
 
 Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helped is `yes`, `partly` or `no` (did the message alone lead to the fix?); keep Wrote and Fix to one line where possible.
 
-| Date | Task | Kind | Wrote | Compiler said (verbatim) | Helped? | Fix | Model |
-| ---- | ---- | ---- | ----- | ------------------------ | ------- | --- | ----- |
+| Date       | Task                                | Kind      | Wrote                                                 | Compiler said (verbatim)                                                           | Helped? | Fix                                        | Model         |
+| ---------- | ----------------------------------- | --------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------- | ------- | ------------------------------------------ | ------------- |
+| 2026-12-03 | #2514 metrics daily renderer 38:53  | syntax    | right <=> left                                        | expected an expression, found '>'                                                  | yes     | Use sorted_by with the Ord.cmp method.     | GPT-6 (Codex) |
+| 2026-12-03 | #2514 metrics daily renderer 75:5   | follow-on | write_text! after invalid comparator                  | `?` needs a Result or an optional in a function returning one                      | yes     | Fix the comparator syntax.                 | GPT-6 (Codex) |
+| 2026-12-03 | #2514 metrics daily renderer 75:104 | follow-on | map_err callback after invalid comparator             | a closure parameter needs a type annotation here                                   | yes     | Fix the comparator syntax.                 | GPT-6 (Codex) |
+| 2026-12-03 | #2514 metrics daily renderer 82:16  | type      | result[name] with a borrowed Map key                  | in index: expected string, found &string                                           | yes     | Dereference the key.                       | GPT-6 (Codex) |
+| 2026-12-03 | #2514 metrics daily renderer 82:50  | API       | string(u64_value)                                     | `string` is not a function: only numeric types convert by a constructor-style call | yes     | Use string interpolation.                  | GPT-6 (Codex) |
+| 2026-12-03 | #2514 metrics daily renderer 38:16  | API       | days.sorted(comparator)                               | `sorted` takes no arguments                                                        | yes     | Read List signatures and use sorted_by.    | GPT-6 (Codex) |
+| 2026-12-03 | #2514 metrics daily renderer 38:31  | follow-on | left in callback to sorted                            | a closure parameter needs a type annotation here                                   | yes     | Use sorted_by so callback types are known. | GPT-6 (Codex) |
+| 2026-12-03 | #2514 metrics daily renderer 38:37  | follow-on | right in callback to sorted                           | a closure parameter needs a type annotation here                                   | yes     | Use sorted_by so callback types are known. | GPT-6 (Codex) |
+| 2026-12-03 | #2514 metrics daily tests 113:50    | syntax    | An inline if inside interpolation without parentheses | an inline 'if' inside '${...}' needs parentheses: its ':' starts a format spec     | yes     | Parenthesize the if expression.            | GPT-6 (Codex) |
 
 | 2026-12-01 | #2514 Wasm-size port | type | Wrote `let at = .Some(index)` without an expected enum type | `missing-contextual-enum-type`: "`.Some` needs an expected enum type" | yes | Annotate `let at: usize?` | GPT-6 (Codex) |
 | 2026-12-01 | #2514 Wasm-size port | api | Called `length.min(200)` on usize | `unknown-method`: "no method `min` on usize" | yes | Import `std.cmp.min` and call `min(length, 200)` | GPT-6 (Codex) |

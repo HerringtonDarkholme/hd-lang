@@ -22,7 +22,14 @@ import { passedCount, timeCommand } from "../lib/artifact.ts";
 import type { MetricContext, TargetResult } from "../lib/metric.ts";
 import { writePackage } from "../lib/fixtures.ts";
 import { docTestPackage, integrationPackage } from "../lib/gen.ts";
-import { errorText, failed, formatValue, judge, judgeBool, type Metric } from "../lib/metric.ts";
+import {
+  errorText,
+  failed,
+  formatValue,
+  judge,
+  judgeBool,
+  type MetricImplementation as Metric,
+} from "../lib/metric.ts";
 import { growthExponent, p50 } from "../lib/stats.ts";
 
 const NAME = "integration-test-perf";
@@ -106,7 +113,6 @@ async function docTests(context: MetricContext): Promise<TargetResult> {
 
 export const integrationTestPerf: Metric = {
   name: NAME,
-  pillar: 3,
   summary: "setup cost per integration test program and per doc test; growth in programs",
   async run(context) {
     context.log(`${NAME}: 0, ${FEW} and ${MANY} test programs; ${FEW} and ${MANY} doc tests`);

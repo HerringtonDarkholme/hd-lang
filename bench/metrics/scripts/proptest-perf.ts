@@ -20,7 +20,13 @@ import { timeCommand } from "../lib/artifact.ts";
 import { writeProgram } from "../lib/fixtures.ts";
 import { supportsFlag } from "../lib/hd.ts";
 import type { MetricContext, TargetResult } from "../lib/metric.ts";
-import { errorText, failed, formatValue, judge, type Metric } from "../lib/metric.ts";
+import {
+  errorText,
+  failed,
+  formatValue,
+  judge,
+  type MetricImplementation as Metric,
+} from "../lib/metric.ts";
 import { p50 } from "../lib/stats.ts";
 import { makeTempDir } from "../lib/tmp.ts";
 
@@ -100,7 +106,6 @@ async function shrinkTime(context: MetricContext, seed: string[]): Promise<Targe
 
 export const proptestPerf: Metric = {
   name: NAME,
-  pillar: 3,
   summary: "property-test cases per second with derived Arbitrary, and time to shrink a failure",
   async run(context) {
     const seed = (await supportsFlag(context.hd, "test", "--seed", makeTempDir("seed-probe")))

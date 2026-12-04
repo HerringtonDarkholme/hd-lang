@@ -6,7 +6,12 @@
 // n/a: the fix-it line, when no diagnostic object has a `fix` or `fixes`
 // field (see lib/fixit.ts).
 
-import { judge, notApplicable, type Metric, type TargetResult } from "../lib/metric.ts";
+import {
+  judge,
+  notApplicable,
+  type MetricImplementation as Metric,
+  type TargetResult,
+} from "../lib/metric.ts";
 import { mistakeOutcomes } from "../lib/mistake-run.ts";
 import { estimateTokens, p50, share } from "../lib/stats.ts";
 
@@ -15,7 +20,6 @@ const TOKEN_LIMIT = 60;
 
 export const mistakes: Metric = {
   name: NAME,
-  pillar: 1,
   summary: "single-mistake corpus: one diagnostic each, fix-it resolution, diagnostic size",
   async run(context) {
     const outcomes = await mistakeOutcomes(context);

@@ -18,7 +18,13 @@
 import { buildFixture, howNote, timeInterleaved, unitCost } from "../lib/artifact.ts";
 import type { ProgramName } from "../lib/fixtures.ts";
 import type { TargetResult } from "../lib/metric.ts";
-import { errorText, failed, formatValue, judge, type Metric } from "../lib/metric.ts";
+import {
+  errorText,
+  failed,
+  formatValue,
+  judge,
+  type MetricImplementation as Metric,
+} from "../lib/metric.ts";
 
 const NAME = "host-call-overhead";
 const RUNS = 5;
@@ -59,7 +65,6 @@ const CROSSINGS: readonly Crossing[] = [
 
 export const hostCallOverhead: Metric = {
   name: NAME,
-  pillar: 3,
   summary: "cost per host call: Console, Fs read, a serde-boundary call; loop minus empty loop",
   async run(context) {
     const results: TargetResult[] = [];

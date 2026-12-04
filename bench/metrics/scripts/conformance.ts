@@ -16,7 +16,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { runProcess } from "../lib/hd.ts";
-import { failed, judge, notApplicable, type Metric, type TargetResult } from "../lib/metric.ts";
+import {
+  failed,
+  judge,
+  notApplicable,
+  type MetricImplementation as Metric,
+  type TargetResult,
+} from "../lib/metric.ts";
 import { makeTempDir } from "../lib/tmp.ts";
 
 const NAME = "conformance";
@@ -61,7 +67,6 @@ export const tsvRows = (text: string): string[] =>
 
 export const conformance: Metric = {
   name: NAME,
-  pillar: "gate",
   summary: "conformance pass rate without the known failures, and the known failures left",
   async run(context) {
     const known = tsvRows(

@@ -14,7 +14,13 @@ import { join } from "node:path";
 
 import { canMeasure, freshCache, runHd, runProblem } from "../lib/hd.ts";
 import type { MetricContext } from "../lib/metric.ts";
-import { failed, judge, notApplicable, type Metric, type TargetResult } from "../lib/metric.ts";
+import {
+  failed,
+  judge,
+  notApplicable,
+  type MetricImplementation as Metric,
+  type TargetResult,
+} from "../lib/metric.ts";
 import { p50 } from "../lib/stats.ts";
 import { makeTempDir, settle } from "../lib/tmp.ts";
 
@@ -78,7 +84,6 @@ async function measure(
 
 export const startup: Metric = {
   name: NAME,
-  pillar: 2,
   summary: "wall time, CPU time and peak RSS of the version command and of checking an empty file",
   async run(context) {
     const cwd = makeTempDir(NAME);

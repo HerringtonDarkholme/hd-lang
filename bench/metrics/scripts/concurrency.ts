@@ -24,7 +24,7 @@ import {
   judge,
   judgeBool,
   notApplicable,
-  type Metric,
+  type MetricImplementation as Metric,
   type TargetResult,
 } from "../lib/metric.ts";
 import { growthExponent, p50, p95 } from "../lib/stats.ts";
@@ -63,7 +63,6 @@ const totalCpu = (results: readonly RunResult[]): number =>
 
 export const concurrency: Metric = {
   name: NAME,
-  pillar: 2,
   summary: "N = 1, 4, 16 (64 with --max) concurrent hd check: p95 latency and total CPU",
   async run(context) {
     const cores = availableParallelism();

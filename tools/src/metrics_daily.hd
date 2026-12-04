@@ -1,0 +1,247 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_history.{append_history, previous}
+use pkg.metrics_model.{Run, Target, Patterns, changes, counts, key, markdown_cell}
+use std.encoding.json.{Json, decode, encode_pretty, from_json}
+use std.fs.{FsRead, FsWrite, create_dir_all, list_dir, read_text, stat, write_text}
+use std.path.Path
+use std.text.Parse
+use std.cmp.min
+
+pub fn readme(
+    run: &Run,
+    prior: List[Target]?,
+    days: List[string],
+    pillars: Map[string, string],
+    patterns: &Patterns,
+) -> string:
+    let mut old: Map[string, Target] = {}
+    for target in prior.unwrap_or([]):
+        old[key(&target)] = target
+    total := counts(run)
+    let mut lines = [
+        "# Daily goal metrics",
+        "",
+        "Finished: ${run.finished}. Commit: ${run.commit}.",
+        "Machine: ${markdown_cell(run.machine.runner)}, ${run.machine.cpus} CPUs (${markdown_cell(run.machine.cpu)}).",
+        "Compiler: ${markdown_cell(run.hd)}.",
+        "",
+        "${total[0]} passed, ${total[1]} failed, ${total[2]} n/a.",
+        "",
+        "Timing movements of 10% or less are flagged as noise, not regressions.",
+        "",
+        changes(run, prior, patterns),
+    ]
+    # Five fixed pillars, never a pass per user-controlled category.
+    for pillar in ["1", "2", "3", "gate", "other"]:
+        targets := run.results.filter(
+            fn(target): pillars.get(target.metric).unwrap_or("other") == pillar
+        )
+        if targets.is_empty():
+            continue
+        lines.push(if pillar == "gate": "## Correctness gate" else: "## Pillar $pillar")
+        lines.push("")
+        lines.push("| Metric | Target | Value | Goal | Status | Note |")
+        lines.push("| --- | --- | --- | --- | --- | --- |")
+        for target in targets:
+            before := old.get(key(&target))
+            noise := before.map(fn(item): patterns.movement(item.value, target.value).noise)
+                .unwrap_or(false)
+            note := [
+                target.note.unwrap_or(""),
+                if noise: "Timing change ≤10%: noise." else: ""
+            ].filter(fn(value): !value.is_empty())
+                .join(" ")
+            status := match target.status:
+                "pass" => "PASS"
+                "fail" => "FAIL"
+                _ => "N/A"
+            columns := [target.metric, target.name, target.value, target.target, status, note]
+            lines.push("| " + columns.map(fn(value): markdown_cell(*value)).join(" | ") + " |")
+        lines.push("")
+    lines.push("## Recent runs")
+    lines.push("")
+    # These names passed the ASCII date-file filter; byte and JS UTF-16 order agree.
+    ordered := days.sorted_by(fn(left, right): right.cmp(left))
+    for at in 0..min(28, ordered.len()):
+        day := ordered[at]
+        lines.push("- [$day](daily/$day.json)")
+    lines.push("")
+    lines.join("\n")
+
+fn valid_stamp(value: string, patterns: &Patterns) -> bool:
+    if value.len() != 24 || !patterns.stamp.is_match(value):
+        return false
+    # Preserve Date.parse's calendar normalization: day31 is accepted even
+    # in February;24:00:00.000 is accepted, but other hour24 forms aren't.
+    month := value.slice(5, 7).parse::[usize]().unwrap_or(0)
+    day := value.slice(8, 10).parse::[usize]().unwrap_or(0)
+    hour := value.slice(11, 13).parse::[usize]().unwrap_or(99)
+    minute := value.slice(14, 16).parse::[usize]().unwrap_or(99)
+    second := value.slice(17, 19).parse::[usize]().unwrap_or(99)
+    millis := value.slice(20, 23).parse::[usize]().unwrap_or(999)
+    (
+        month >= 1
+        && month <= 12
+        && day >= 1
+        && day <= 31
+        && minute < 60
+        && second < 60
+        && (hour < 24 || (hour == 24 && minute == 0 && second == 0 && millis == 0))
+    )
+
+pub fn store!(
+    input: Json,
+    directory: Path,
+    pillars: Map[string, string],
+) -> Result[string, ToolError] $ FsRead + FsWrite:
+    run := from_json::[Run](input).map_err(fn(error): ToolError.Host("$error"))?
+    patterns := Patterns::new()?
+    if !valid_stamp(run.finished, &patterns):
+        return .Err(.Host("metrics run needs an ISO finished timestamp"))
+    create_dir_all!(directory.join("daily")).map_err(fn(error): ToolError.Host("$error"))?
+    history_file := directory.join("history.tsv")
+    history := if stat!(history_file).map_err(fn(error): ToolError.Host("$error"))?.is_some():
+        read_text!(history_file).map_err(fn(error): ToolError.Host("$error"))?
+    else:
+        ""
+    prior := previous(history, &run)?
+    stamp := run.finished.slice(0, 13)
+    # Keep unknown fields and their order in the daily JSON, as JSON.stringify did.
+    write_text!(directory.join("daily/$stamp.json"), encode_pretty(input) + "\n")
+        .map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(history_file, append_history(history, &run))
+        .map_err(fn(error): ToolError.Host("$error"))?
+    days := list_dir!(directory.join("daily"))
+        .map_err(fn(error): ToolError.Host("$error"))?
+        .filter(fn(entry): patterns.daily_file.is_match(entry.name))
+        .map(fn(entry): entry.name.slice(0, entry.name.len() - 5))
+    write_text!(directory.join("README.md"), readme(&run, prior, days, pillars, &patterns))
+        .map_err(fn(error): ToolError.Host("$error"))?
+    .Ok(changes(&run, prior, &patterns))
+
+pub fn load_pillars!(path: Path) -> Result[Map[string, string], ToolError] $ FsRead:
+    values := decode::[Map[string, Json]](
+        read_text!(path).map_err(fn(error): ToolError.Host("$error"))?
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    let mut result: Map[string, string] = {}
+    for (name, value) in values:
+        result[*name] = value.as_text().unwrap_or("${value.as_u64().unwrap_or(0)}")
+    .Ok(result)
+
+tests:
+    use std.fs.{MemoryFs, read_text}
+    use std.encoding.json.encode
+    use pkg.metrics_model.Machine
+
+    fn run(
+        value: string = "100 ms",
+        status: string = "pass",
+        finished: string = "2026-10-25T06:00:00.000Z",
+        name: string = "latency",
+        note: string? = .None,
+    ) -> Run:
+        Run {
+            hd: "hd",
+            commit: "abc123",
+            finished,
+            machine: Machine { runner: "ubuntu-latest", cpus: 4, cpu: "test CPU" },
+            results: [Target { metric: "fmt", name, value, target: "≤ 200 ms", status, note }],
+        }
+
+    fn input(
+        value: string = "100 ms",
+        status: string = "pass",
+        finished: string = "2026-10-25T06:00:00.000Z",
+    ) -> Json:
+        decode::[Json](
+            "{\"hd\":\"hd\",\"commit\":\"abc123\",\"finished\":${encode(finished)},\"machine\":{\"runner\":\"ubuntu-latest\",\"cpus\":4,\"cpu\":\"test CPU\"},\"results\":[{\"metric\":\"fmt\",\"name\":\"latency\",\"value\":${encode(value)},\"target\":\"≤ 200 ms\",\"status\":${encode(status)}}],\"future\":{\"extra\":true}}",
+        )
+            .expect("fixture")
+
+    it("daily metrics report flips and changes strictly greater than ten percent"):
+        patterns := Patterns::new().expect("patterns")
+        assert(changes(&run(), .None, &patterns).contains("First recorded"))
+        assert(!changes(&run("110 ms"), .Some(run().results), &patterns).contains("→"))
+        assert(
+            changes(&run("111 ms"), .Some(run().results), &patterns)
+                .contains("pass 100 ms → pass 111 ms"),
+        )
+        assert(
+            changes(&run("100 ms", "fail"), .Some(run().results), &patterns)
+                .contains("pass 100 ms → fail 100 ms"),
+        )
+        assert(changes(&run("-", "n/a"), .Some(run().results), &patterns).contains("→ n/a -"))
+        assert(changes(&run("1 ms"), .Some(run("0 ms").results), &patterns).contains("→"))
+
+    it("daily metrics normalize time bytes throughput composites and nonnumeric text"):
+        patterns := Patterns::new().expect("patterns")
+        for (before, after) in [
+            ("1 s", "1000 ms"),
+            ("1 MB", "1048576 B"),
+            ("1M/s", "1000k/s"),
+            ("100 ms, 2 MB", "110 ms, 2 MB"),
+        ]:
+            assert(!changes(&run(after), .Some(run(before).results), &patterns).contains("→"))
+        assert(
+            changes(&run("100 ms, 3 MB"), .Some(run("100 ms, 2 MB").results), &patterns)
+                .contains("→"),
+        )
+        assert(!changes(&run("identical"), .Some(run("same").results), &patterns).contains("→"))
+
+    it("daily metrics group pillars escape Markdown and retain twenty eight recent links"):
+        patterns := Patterns::new().expect("patterns")
+        days := [for day in 1..=30 => "2026-10-${(if day < 10: "0" else: "")}$day"]
+        text := readme(&run("105 ms"), .Some(run().results), days, { "fmt": "1" }, &patterns)
+        assert(text.contains("## Pillar 1"))
+        assert(text.contains("ubuntu-latest, 4 CPUs"))
+        assert(text.contains("Timing change ≤10%: noise"))
+        assert_equal(text.split("](daily/").count() - 1, 28)
+        assert(text.contains("daily/2026-10-30.json"))
+        assert(!text.contains("daily/2026-10-01.json"))
+        assert_equal(markdown_cell("a|<b>\nline&"), "a&#124;&lt;b> line&amp;")
+        escaped := run(name="a|<b>\nline", note=.Some("one\ttwo"))
+        assert(
+            readme(&escaped, .None, [], { "fmt": "1" }, &patterns).contains("a&#124;&lt;b> line"),
+        )
+        history := append_history("", &escaped)
+        assert_equal(history.trim_end().split("\n").count(), 2)
+        assert(history.contains("b>\\nline"))
+
+    it(
+        "daily metrics store same day runs idempotently preserve unknown JSON and reject invalid paths",
+    ):
+        fs := MemoryFs::new()
+        $.with(FsRead=fs, FsWrite=fs):
+            first := store!(input(), Path("/data"), { "fmt": "1" }).expect("first")
+            assert(first.contains("First recorded run"))
+            second := input("150 ms", "fail", "2026-10-25T07:00:00.000Z")
+            summary := store!(second, Path("/data"), { "fmt": "1" }).expect("second")
+            assert(summary.contains("pass 100 ms → fail 150 ms"))
+            assert(read_text!(Path("/data/README.md")).expect("readme").contains(summary))
+            daily := read_text!(Path("/data/daily/2026-10-25T07.json")).expect("daily")
+            assert_equal(daily, encode_pretty(second) + "\n")
+            history := read_text!(Path("/data/history.tsv")).expect("history")
+            assert_equal(history.trim_end().split("\n").count(), 3)
+            assert(store!(second, Path("/data"), { "fmt": "1" }).is_ok())
+            assert_equal(read_text!(Path("/data/history.tsv")).expect("idempotent"), history)
+            assert(store!(input(finished="../../escape"), Path("/data"), {}).is_err())
+
+    it("daily metrics retain Date.parse calendar normalization and reject invalid clock fields"):
+        patterns := Patterns::new().expect("patterns")
+        for stamp in [
+            "2026-02-31T06:00:00.000Z",
+            "2026-10-25T24:00:00.000Z",
+            "0000-01-01T00:00:00.000Z",
+        ]:
+            assert(valid_stamp(stamp, &patterns))
+        for stamp in [
+            "2026-00-01T00:00:00.000Z",
+            "2026-01-00T00:00:00.000Z",
+            "2026-01-32T00:00:00.000Z",
+            "2026-10-25T24:00:00.001Z",
+            "2026-10-25T25:00:00.000Z",
+            "2026-10-25T23:60:00.000Z",
+            "2026-10-25T06:00:00.000Z\n",
+        ]:
+            assert(!valid_stamp(stamp, &patterns))
