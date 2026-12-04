@@ -2960,6 +2960,45 @@ struct Lower<'a, 'r, 'x> {
     chains: Vec<(DefId, DefId)>,
 }
 
+impl<'a, 'r, 'x> Lower<'a, 'r, 'x> {
+    /// A lowerer for one module's headers; `at` is 0 until a local
+    /// declaration's header sets it.
+    fn new(
+        r: &'a Resolver<'r, 'x>,
+        src: Src<'a>,
+        module: &'a str,
+        scope: &'a ModuleScope,
+        kinds: &'a Kinds,
+        diags: &'a mut DiagBuf,
+        locals: &'a crate::Locals,
+    ) -> Self {
+        Self {
+            r,
+            names: r.cx.names,
+            src,
+            module,
+            scope,
+            kinds,
+            diags,
+            opaque_result: None,
+            result_paths: None,
+            kind_reported: HashSet::default(),
+            slots: None,
+            fn_written: Vec::new(),
+            held: None,
+            in_field: false,
+            locals,
+            at: 0,
+            outer: Outer::default(),
+            outer_lists: Vec::new(),
+            outer_self: None,
+            outer_trait: None,
+            outer_takes_self: false,
+            chains: Vec::new(),
+        }
+    }
+}
+
 impl Lower<'_, '_, '_> {
     /// Whether `name` is a parameter, or the `Self`, of a declaration
     /// around this local one ([`Outer`]): one hash probe per use, after one
@@ -7508,30 +7547,16 @@ fn lower_aliases(
                 (Some(_), Some(tests)) => tests,
                 _ => &s.scope,
             };
-            let mut low = Lower {
+            let mut low = Lower::new(
                 r,
-                names: r.cx.names,
-                src: mods[mi].src,
-                module: &mods[mi].path,
+                mods[mi].src,
+                &mods[mi].path,
                 scope,
-                kinds: &s.kinds,
-                diags: &mut scratch,
-                opaque_result: None,
-                result_paths: None,
-                kind_reported: HashSet::default(),
-                slots: None,
-                fn_written: Vec::new(),
-                held: None,
-                in_field: false,
-                locals: &locals[mi],
-                at: mods[mi].src.span(h.node).lo,
-                outer: Outer::default(),
-                outer_lists: Vec::new(),
-                outer_self: None,
-                outer_trait: None,
-                outer_takes_self: false,
-                chains: Vec::new(),
-            };
+                &s.kinds,
+                &mut scratch,
+                &locals[mi],
+            );
+            low.at = mods[mi].src.span(h.node).lo;
             let gl = Src::child(h.node, SyntaxKind::GenericParameterList);
             let scans = match h.kind {
                 HeadKind::Alias => [Some(h.node), None],
@@ -7584,30 +7609,15 @@ fn lower_aliases(
             }
             let mut dropped = DiagBuf::default();
             let alias = h.kind == HeadKind::Alias;
-            let mut low = Lower {
+            let mut low = Lower::new(
                 r,
-                names: r.cx.names,
                 src,
-                module: &mods[mi].path,
+                &mods[mi].path,
                 scope,
-                kinds: &*kinds,
-                diags: if alias { diags } else { &mut dropped },
-                opaque_result: None,
-                result_paths: None,
-                kind_reported: HashSet::default(),
-                slots: None,
-                fn_written: Vec::new(),
-                held: None,
-                in_field: false,
-                locals: &locals[mi],
-                at: 0,
-                outer: Outer::default(),
-                outer_lists: Vec::new(),
-                outer_self: None,
-                outer_trait: None,
-                outer_takes_self: false,
-                chains: Vec::new(),
-            };
+                &*kinds,
+                if alias { diags } else { &mut dropped },
+                &locals[mi],
+            );
             match h.kind {
                 HeadKind::Alias => low.alias_item(h, cyclic, &mut out[mi]),
                 HeadKind::Trait => low.record_trait_header(h),
@@ -9160,30 +9170,7 @@ pub fn build_unit(
             ];
             for (scope, diags, test) in parts {
                 let Some(scope) = scope else { continue };
-                let mut low = Lower {
-                    r: &r,
-                    names: cx.names,
-                    src: m.src,
-                    module: &m.path,
-                    scope,
-                    kinds: &kinds,
-                    diags,
-                    opaque_result: None,
-                    result_paths: None,
-                    kind_reported: HashSet::default(),
-                    slots: None,
-                    fn_written: Vec::new(),
-                    held: None,
-                    in_field: false,
-                    locals: &locals,
-                    at: 0,
-                    outer: Outer::default(),
-                    outer_lists: Vec::new(),
-                    outer_self: None,
-                    outer_trait: None,
-                    outer_takes_self: false,
-                    chains: Vec::new(),
-                };
+                let mut low = Lower::new(&r, m.src, &m.path, scope, &kinds, diags, &locals);
                 // The aliases are lowered already (`lower_aliases`).
                 for h in hs
                     .iter()
@@ -9313,30 +9300,7 @@ pub fn build_unit(
             .collect();
         let no_locals = crate::Locals::default();
         for (m, o) in mods.iter().zip(&out.modules) {
-            let mut low = Lower {
-                r: &r,
-                names: cx.names,
-                src: m.src,
-                module: &m.path,
-                scope: &o.scope,
-                kinds: &o.kinds,
-                diags,
-                opaque_result: None,
-                result_paths: None,
-                kind_reported: HashSet::default(),
-                slots: None,
-                fn_written: Vec::new(),
-                held: None,
-                in_field: false,
-                locals: &no_locals,
-                at: 0,
-                outer: Outer::default(),
-                outer_lists: Vec::new(),
-                outer_self: None,
-                outer_trait: None,
-                outer_takes_self: false,
-                chains: Vec::new(),
-            };
+            let mut low = Lower::new(&r, m.src, &m.path, &o.scope, &o.kinds, diags, &no_locals);
             low.check_module_decorators(&items);
         }
     }
