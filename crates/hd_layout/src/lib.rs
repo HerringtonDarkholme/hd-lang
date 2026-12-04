@@ -612,18 +612,26 @@ thread_local! {
 /// [`counted`] compute each type once, so a long chain of types held by
 /// value costs its length, not its square, at every use.
 pub fn cached<R>(link: impl FnOnce() -> R) -> R {
-    /// The scope that was in place, put back when the link ends, panic or not.
-    struct Restore(Option<Scope>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            if let Some(outer) = self.0.take() {
-                outer.put();
-            }
-        }
-    }
-    let _restore = Restore(Some(Scope::take()));
+    let _restore = Restore::set_aside();
     Scope::fresh().put();
     link()
+}
+
+/// The scope that was in place and the run it is of, put back when the
+/// scope that replaced it ends, panic or not.
+struct Restore(Option<Scope>, Option<u64>);
+impl Restore {
+    fn set_aside() -> Self {
+        Self(Some(Scope::take()), ACTIVE_RUN.take())
+    }
+}
+impl Drop for Restore {
+    fn drop(&mut self) {
+        if let Some(outer) = self.0.take() {
+            outer.put();
+        }
+        ACTIVE_RUN.set(self.1);
+    }
 }
 
 /// A layout cache scope's state on its thread: the memo maps.
@@ -692,6 +700,9 @@ thread_local! {
     /// The scope [`cached_for_run`] keeps on this thread between the
     /// bodies of one run, with the run's key.
     static RUN_SCOPE: std::cell::RefCell<Option<(u64, Scope)>> = const { std::cell::RefCell::new(None) };
+    /// The run whose cache [`cached_for_run`] put in place on this thread;
+    /// `None` for a link's own scope ([`cached`]) or none.
+    static ACTIVE_RUN: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
 }
 
 /// Runs `body` with the layout cache in place: a link's, when `body` runs
@@ -706,6 +717,7 @@ pub fn cached_for_run<R>(run: u64, body: impl FnOnce() -> R) -> R {
     struct Keep {
         run: u64,
         outer: Option<Scope>,
+        outer_run: Option<u64>,
     }
     impl Drop for Keep {
         fn drop(&mut self) {
@@ -713,6 +725,7 @@ pub fn cached_for_run<R>(run: u64, body: impl FnOnce() -> R) -> R {
             if let Some(outer) = self.outer.take() {
                 outer.put();
             }
+            ACTIVE_RUN.set(self.outer_run);
             if !std::thread::panicking() {
                 RUN_SCOPE.set(Some((self.run, ours)));
             }
@@ -728,9 +741,28 @@ pub fn cached_for_run<R>(run: u64, body: impl FnOnce() -> R) -> R {
     let _keep = Keep {
         run,
         outer: Some(Scope::take()),
+        outer_run: ACTIVE_RUN.replace(Some(run)),
     };
     ours.put();
     body()
+}
+
+/// [`cached_for_run`], but with the link's cache in place, if any, set
+/// aside until `body` returns: for an answer a run memoizes for every
+/// caller, which must not read what one link laid out. A closure's own
+/// type has one layout in ownership work and another in a link
+/// (`hd_mono::layout::LayoutEnv::closure_repr`), so a type that holds one
+/// is laid out apart in each, and a run's answer computed over a link's
+/// layouts would differ with which caller asked first (#2641).
+/// Cost: O(1) when run `run`'s cache is already in place, else a swap of
+/// the thread's memo maps; the run's cache lasts until the thread next
+/// starts another run's or link's.
+pub fn cached_apart_for_run<R>(run: u64, body: impl FnOnce() -> R) -> R {
+    if ACTIVE_RUN.get() == Some(run) {
+        return body();
+    }
+    let _restore = Restore::set_aside();
+    cached_for_run(run, body)
 }
 
 /// [`by_parts`] over `memo`'s map when a link has one in place, else over
@@ -2295,6 +2327,42 @@ mod tests {
         });
         let later = cached(|| cached_variants(Ty::STRING, || Some(vec![vec![Ty::STRING]])));
         assert_eq!(later.as_deref(), Some(&vec![vec![Ty::STRING]]));
+        assert!(caches_are_absent());
+    }
+
+    // #2641: a run's answer made inside a link reads the run's cache, not
+    // the link's, and leaves the link's as it was.
+    #[test]
+    fn a_run_cache_apart_sets_the_link_cache_aside() {
+        let link = vec![vec![Ty::VOID]];
+        let run = vec![vec![Ty::STRING]];
+        let builds = std::cell::Cell::new(0);
+        let in_run = || {
+            cached_apart_for_run(7, || {
+                cached_variants(Ty::STRING, || {
+                    builds.set(builds.get() + 1);
+                    Some(run.clone())
+                })
+            })
+        };
+        let from_run = in_run();
+        cached(|| {
+            let linked = cached_variants(Ty::STRING, || Some(link.clone()));
+            assert_eq!(linked.as_deref(), Some(&link));
+            let again = in_run();
+            assert_eq!(
+                again.as_deref(),
+                Some(&run),
+                "the run's cache, not the link's"
+            );
+            assert_eq!(builds.get(), 1, "kept since the run's first body");
+            let nested = cached_apart_for_run(7, || cached_for_run(7, in_run).zip(in_run()));
+            assert!(nested.is_some_and(|(a, b)| std::rc::Rc::ptr_eq(&a, &b)));
+            let restored = cached_variants(Ty::STRING, || None);
+            assert_eq!(restored.as_deref(), Some(&link), "the link's again");
+        });
+        assert_eq!(from_run.as_deref(), Some(&run));
+        assert_eq!(builds.get(), 1, "one build for the run");
         assert!(caches_are_absent());
     }
 

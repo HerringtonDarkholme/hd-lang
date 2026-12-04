@@ -1,0 +1,13 @@
+use std.ops.Fn
+
+struct Token:
+    n: i32
+
+impl !Copy for Token
+
+pub fn main() -> void $ Console:
+    fn apply_local[F < ?Copy & Fn() -> i32](f: F) -> i32:
+        f()
+
+    let b = Token { n: 2 }
+    println(apply_local(fn() -> i32: b.n))

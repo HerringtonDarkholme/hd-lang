@@ -2450,6 +2450,56 @@ struct Inputs<'a> {
     /// The locals a crossing closure captures: a reference one holds is a
     /// frozen loan, whose element stores conflict too (`ref.frozen.write`).
     frozen: Vec<u32>,
+    /// The one `Store` of the whole of each local, indexed once on first
+    /// use ([`Inputs::sole_stores`]).
+    sole: std::cell::OnceCell<Vec<u32>>,
+    /// The call that returns a result holding each site loan, with the
+    /// path steps its result paths name, indexed once on first use
+    /// ([`Inputs::held_by`]).
+    held: std::cell::OnceCell<HashMap<u32, (u32, &'a [Proj])>>,
+}
+
+impl<'a> Inputs<'a> {
+    /// Per local, its only whole-value `Store`, or `u32::MAX` for none or
+    /// several: one pass over the body, so resolving a reference binding's
+    /// source reads a table instead of scanning every instruction.
+    fn sole_stores(&self) -> &[u32] {
+        self.sole.get_or_init(|| {
+            let b = self.b;
+            let mut out = vec![u32::MAX; b.local_ty.len()];
+            let mut seen = vec![false; b.local_ty.len()];
+            for i in 0..b.tags.len() {
+                if let Some((l, true)) = b.stored_local(i) {
+                    let l = l.raw() as usize;
+                    out[l] = if std::mem::replace(&mut seen[l], true) {
+                        u32::MAX
+                    } else {
+                        w(i)
+                    };
+                }
+            }
+            out
+        })
+    }
+
+    /// The call whose result holds site loan `i`, with the steps its result
+    /// paths name (`ref.result.path.caller`); the lowest call when
+    /// several do. One pass over the calls, then a lookup per loan.
+    fn held_by(&self, i: u32) -> Option<(u32, &'a [Proj])> {
+        let index = self.held.get_or_init(|| {
+            let mut out: HashMap<u32, (u32, &'a [Proj])> = HashMap::default();
+            for (&c, sig) in self.calls {
+                for (site, steps) in &sig.paths {
+                    let e = out.entry(*site).or_insert((c, steps));
+                    if c < e.0 {
+                        *e = (c, steps);
+                    }
+                }
+            }
+            out
+        });
+        index.get(&i).copied()
+    }
 }
 
 impl Inputs<'_> {
@@ -3526,7 +3576,6 @@ impl Ck<'_, '_> {
         {
             return found;
         }
-        let mut out = Vec::new();
         let push = |out: &mut Vec<(usize, Var)>, k: usize, var: Var| {
             if !out.contains(&(k, var)) {
                 out.push((k, var));
@@ -3537,24 +3586,68 @@ impl Ck<'_, '_> {
         // so a depth cap traced nothing past it (#1777). Values lead to
         // earlier values, and each local's part is traced once (`seen`),
         // which ends a cycle through a binding.
+        //
+        // Each local part is a frame that collects what its own trace
+        // writes; when it ends, its set is memoized in `values.inputs`
+        // and joined into its parent's, so a chain of copies `g2 := g1`
+        // reads the set of `g1` instead of walking back to the start
+        // (as rustc's query memos do). A part that met a cycle, or a part
+        // another frame traced and could not memoize, leaves every frame
+        // then open without a memo: their sets are incomplete.
+        let mut frames = vec![Frame {
+            key: None,
+            out: Vec::new(),
+        }];
+        // Frames below this index are incomplete.
+        let mut open_below = 0usize;
         let mut seen: HashSet<(u32, Vec<Part>)> = HashSet::default();
         let mut stack: Vec<Trace> = vec![Trace::Value(v, path)];
         while let Some(t) = stack.pop() {
             crate::work::fn_input_trace();
+            let top = frames.len() - 1;
             match t {
                 Trace::Value(v, path) => {
                     self.trace_value(ls, b, (v, path), &mut stack, &mut |k, var| {
-                        push(&mut out, k, var);
+                        push(&mut frames[top].out, k, var);
                     });
                 }
                 Trace::Local(l, path) => {
-                    if !seen.contains(&(l, path.clone())) {
-                        seen.insert((l, path.clone()));
-                        self.trace_local(ls, b, values, (l, &path), &mut stack, &mut out);
+                    let key = (l, path);
+                    let memo = values.inputs.borrow().get(&key).cloned();
+                    if let Some(found) = memo {
+                        for (k, var) in found {
+                            push(&mut frames[top].out, k, var);
+                        }
+                    } else if seen.contains(&key) {
+                        open_below = frames.len();
+                    } else {
+                        seen.insert(key.clone());
+                        stack.push(Trace::Exit);
+                        frames.push(Frame {
+                            key: Some(key.clone()),
+                            out: Vec::new(),
+                        });
+                        let out = &mut frames[top + 1].out;
+                        self.trace_local(ls, b, values, (key.0, &key.1), &mut stack, out);
+                    }
+                }
+                Trace::Exit => {
+                    let Some(frame) = frames.pop() else { continue };
+                    if frames.len() >= open_below
+                        && let Some(key) = frame.key
+                    {
+                        values.inputs.borrow_mut().insert(key, frame.out.clone());
+                    }
+                    open_below = open_below.min(frames.len());
+                    if let Some(parent) = frames.last_mut() {
+                        for (k, var) in frame.out {
+                            push(&mut parent.out, k, var);
+                        }
                     }
                 }
             }
         }
+        let out = frames.pop().map(|f| f.out).unwrap_or_default();
         if let Some(k) = local {
             values.inputs.borrow_mut().insert(k, out.clone());
         }
@@ -5026,6 +5119,8 @@ impl Ck<'_, '_> {
             lent,
             runtime,
             frozen: self.frozen_locals(),
+            sole: std::cell::OnceCell::new(),
+            held: std::cell::OnceCell::new(),
         };
         let slots = own
             .as_ref()
@@ -5769,11 +5864,20 @@ fn returned(b: &Body, root: u32) -> Vec<u32> {
     out
 }
 
+/// The set a local part's trace collects ([`Ck::written_inputs`]); the
+/// root frame has no key.
+struct Frame {
+    key: Option<(u32, Vec<Part>)>,
+    out: Vec<(usize, Var)>,
+}
+
 /// A part [`Ck::written_inputs`] traces: part `path` of a value or of a
 /// local.
 enum Trace {
     Value(u32, Vec<Part>),
     Local(u32, Vec<Part>),
+    /// The end of the local part whose frame is open.
+    Exit,
 }
 
 /// One step into a value [`Ck::written_inputs`] traces: a place

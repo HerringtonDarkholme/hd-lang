@@ -1454,6 +1454,23 @@ impl OwnCx for Env<'_> {
 }
 
 impl Env<'_> {
+    /// Runs `f` in the ownership view: as ownership work ([`OwnWork`]),
+    /// over the run's layout cache, never a link's
+    /// ([`hd_layout::cached_apart_for_run`]). The run memoizes the policy
+    /// the passes and emission share (a parameter's mode, a function
+    /// input, a type's counted and drop facts, a return loan) once per
+    /// type, for every caller; each answer is made here, so it is the
+    /// passes' answer whether they or a link asked first. A closure's own
+    /// type is its signature's function value here and its tuple in a
+    /// link (`Env::closure_repr`), so an answer a link made first gave
+    /// emission another convention than the body's passes had (#2641).
+    /// Cost: O(1) in ownership work, else a swap of the thread's layout
+    /// caches per memo miss.
+    pub(super) fn owning<R>(&self, f: impl FnOnce() -> R) -> R {
+        let _work = OwnWork::enter();
+        hd_layout::cached_apart_for_run(self.run.layout_key, f)
+    }
+
     /// Whether a value of `t` holds a `std.rt.Drop` value
     /// ([`hd_layout::holds_drop_in`]), over the run's memo: the growing
     /// types of many bodies (`W^i` in the instance for level `i` of a
@@ -1463,10 +1480,10 @@ impl Env<'_> {
         if let Some(known) = thread_facts(run, |f| f.drops.get(&t).copied()) {
             return known;
         }
-        let answer = {
+        let answer = self.owning(|| {
             let mut memo = lock(&self.run.drop_types);
             hd_layout::holds_drop_in(&self.run.pool, self, t, &mut memo)
-        };
+        });
         thread_facts(run, |f| f.drops.insert(t, answer));
         answer
     }
@@ -1966,13 +1983,14 @@ impl Env<'_> {
         {
             return hit;
         }
-        let mode = self.classify_parameter(t, true);
-        let physical = hd_layout::strip_newtype(&self.run.pool, self, t);
-        let answer = FunctionInput {
-            mode,
-            transfer: !matches!(self.run.pool.get(physical), TyData::Ref { .. })
-                && self.copies(physical) != Tri::Yes,
-        };
+        let answer = self.owning(|| {
+            let physical = hd_layout::strip_newtype(&self.run.pool, self, t);
+            FunctionInput {
+                mode: self.classify_parameter(t, true),
+                transfer: !matches!(self.run.pool.get(physical), TyData::Ref { .. })
+                    && self.copies(physical) != Tri::Yes,
+            }
+        });
         self.ref_facts(t);
         if let Some(f) = lock(&self.run.own_types).get_mut(t) {
             f.function_input = Some(answer);
@@ -2128,10 +2146,12 @@ impl Env<'_> {
         // The backend's queries may ask this run's other facts: no lock
         // is held across them.
         let pool = &self.run.pool;
-        let facts = (
-            hd_layout::facts::counted_type(pool, self, t),
-            hd_layout::facts::reference_ownership(pool, self, t),
-        );
+        let facts = self.owning(|| {
+            (
+                hd_layout::facts::counted_type(pool, self, t),
+                hd_layout::facts::reference_ownership(pool, self, t),
+            )
+        });
         let mut memo = lock(&self.run.own_types);
         ref_facts(pool, self.run.known.ptr, t, &mut memo);
         if let Some(entry) = memo.get_mut(t) {
@@ -2240,8 +2260,9 @@ impl Env<'_> {
             .then(|| hd_tir::own::returned_param(&body))
             .flatten();
         // Each type's layout once per run on this thread, not once per
-        // body or per query of it.
-        let (refused, summary) = hd_layout::cached_for_run(self.run.layout_key, || {
+        // body or per query of it; in the ownership view, even for a body
+        // a link generates ([`Env::owning`]).
+        let (refused, summary) = self.owning(|| {
             let refused = hd_tir::own::run(&mut body, self, &mut scratch);
             let summary = (summarize && refused.is_ok())
                 .then(|| hd_tir::own::summary(&body, self, &scratch, returns))
