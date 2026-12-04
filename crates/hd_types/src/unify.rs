@@ -537,39 +537,13 @@ impl InferTable {
                         return true;
                     }
                 }
-                TyData::Adt(_, l) => kids.extend_from_slice(pool.list_items(l)),
-                TyData::Opaque { args, bound, .. } => {
-                    kids.push(bound);
-                    kids.extend_from_slice(pool.list_items(args));
-                }
-                TyData::Closure {
-                    args,
-                    sig,
-                    captures,
-                    ..
-                } => {
-                    kids.push(sig);
-                    kids.extend_from_slice(pool.list_items(args));
-                    kids.extend_from_slice(pool.list_items(captures));
-                }
-
-                TyData::Ref { inner: i, .. } => kids.push(i),
-                TyData::Fn { params, result, .. } => {
-                    kids.push(result);
-                    kids.extend_from_slice(pool.list_items(params));
-                }
                 // No variable is looked for inside a trait value, a
                 // projection or a row, as before the walk was memoized.
-                TyData::Prim(_)
-                | TyData::Never
-                | TyData::Poison
-                | TyData::TraitValue { .. }
-                | TyData::Param(_)
-                | TyData::Const(_)
+                TyData::TraitValue { .. }
                 | TyData::Assoc { .. }
-                | TyData::Canon(_)
                 | TyData::Row(_)
                 | TyData::Context(_) => {}
+                _ => pool.children(t, &mut kids),
             }
             todo.extend(kids.iter().rev());
         }

@@ -3062,68 +3062,14 @@ pub fn header_parts(pool: &InternPool, it: &Item, defs: &mut Vec<DefId>, tys: &m
 /// [`mentioned_defs`]'s walk.
 pub fn ty_parts(pool: &InternPool, t: Ty, defs: &mut Vec<DefId>, tys: &mut Vec<Ty>) {
     match pool.get(t) {
-        TyData::Adt(def, args) => {
-            defs.extend(def.get());
-            tys.extend(pool.list_items(args));
-        }
-        TyData::TraitValue {
-            def,
-            args,
-            bindings,
-        } => {
-            defs.push(def);
-            tys.extend(pool.list_items(args));
-            tys.extend(bindings.iter().map(|b| b.1));
-        }
-        TyData::Opaque { args, bound, .. } => {
-            tys.extend(pool.list_items(args));
-            tys.push(bound);
-        }
+        TyData::Adt(def, _) => defs.extend(def.get()),
+        TyData::TraitValue { def, .. } => defs.push(def),
         // The closure's item is its owner's, which names it.
-        TyData::Closure {
-            item,
-            args,
-            sig,
-            captures,
-            ..
-        } => {
-            defs.push(item);
-            tys.extend(pool.list_items(args));
-            tys.push(sig);
-            tys.extend(pool.list_items(captures));
-        }
-
-        TyData::Ref { inner: i, .. } => tys.push(i),
-        TyData::Fn {
-            params,
-            result,
-            row,
-            ..
-        } => {
-            tys.extend(pool.list_items(params));
-            tys.push(result);
-            tys.extend(pool.row_data(row).keys);
-        }
-        TyData::Row(row) | TyData::Context(row) => tys.extend(pool.row_data(row).keys),
-        TyData::Assoc {
-            trait_,
-            self_ty,
-            args,
-            ..
-        } => {
-            defs.push(trait_);
-            tys.push(self_ty);
-            tys.extend(pool.list_items(args));
-        }
-        // No declaration and no part.
-        TyData::Param(_)
-        | TyData::Prim(_)
-        | TyData::Never
-        | TyData::Poison
-        | TyData::Const(_)
-        | TyData::Infer(_)
-        | TyData::Canon(_) => {}
+        TyData::Closure { item, .. } => defs.push(item),
+        TyData::Assoc { trait_, .. } => defs.push(trait_),
+        _ => {}
     }
+    pool.types().children(t, tys);
 }
 
 /// A unit interface over items (already filtered), exports and their

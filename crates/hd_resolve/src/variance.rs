@@ -63,6 +63,7 @@ pub fn walk(
     seen: &mut [Seen],
 ) {
     let mut visited = hd_base::HashSet::default();
+    let mut kids = Vec::new();
     hd_base::stack::all((t, polarity), |(t, polarity), stack| {
         if !pool.has_param(t) || !visited.insert((t, polarity)) {
             return true;
@@ -75,9 +76,6 @@ pub fn walk(
                     s.add(polarity);
                 }
             }
-            // Beneath `mut` is invariant (types.polarity.mut).
-            // A reference's operand is invariant too (ref.type.distinct).
-            TyData::Ref { inner: i, .. } => go(i, 0),
             TyData::Adt(def, args) => {
                 let vs = def.get().map(&var_of);
                 for (j, a) in pool.list_items(args).iter().copied().enumerate() {
@@ -85,29 +83,6 @@ pub fn walk(
                     go(a, polarity * variance);
                 }
             }
-            TyData::Opaque { args, bound, .. } => {
-                for &a in pool.list_items(args) {
-                    go(a, 0);
-                }
-                go(bound, 0);
-            }
-            // A closure's identity is invariant in its owner's arguments.
-            TyData::Closure {
-                args,
-                sig,
-                captures,
-                ..
-            } => {
-                for &a in pool
-                    .list_items(args)
-                    .iter()
-                    .chain(pool.list_items(captures))
-                {
-                    go(a, 0);
-                }
-                go(sig, 0);
-            }
-
             TyData::Fn {
                 params,
                 result,
@@ -123,36 +98,19 @@ pub fn walk(
                     go(k, 0);
                 }
             }
-            // A row is invariant wherever it occurs, as a function type's is
-            // (types.variance.function): a row argument's keys and a
-            // context's.
-            TyData::Row(row) | TyData::Context(row) => {
-                for k in pool.row_data(row).keys {
+            // Every other part is invariant: beneath `mut` and a reference's
+            // operand (types.polarity.mut, ref.type.distinct), a closure's
+            // identity and an opaque type's arguments, a row's keys
+            // (types.variance.function), a trait value's arguments and
+            // bindings, and a projection's base and arguments. A leaf has
+            // none.
+            _ => {
+                kids.clear();
+                pool.types().children(t, &mut kids);
+                for &k in &kids {
                     go(k, 0);
                 }
             }
-            TyData::TraitValue { args, bindings, .. } => {
-                for a in pool.list_items(args).iter().copied() {
-                    go(a, 0);
-                }
-                for (_, b) in bindings {
-                    go(b, 0);
-                }
-            }
-            TyData::Assoc { self_ty, args, .. } => {
-                go(self_ty, 0);
-                for a in pool.list_items(args).iter().copied() {
-                    go(a, 0);
-                }
-            }
-            // No parameter of `owner` inside.
-            TyData::Param(_)
-            | TyData::Prim(_)
-            | TyData::Never
-            | TyData::Poison
-            | TyData::Const(_)
-            | TyData::Infer(_)
-            | TyData::Canon(_) => {}
         }
         true
     });
