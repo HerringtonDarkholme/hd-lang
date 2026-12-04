@@ -7926,6 +7926,8 @@ std/time/date-helpers/iso-week-invalid-date.hd	runtime	panic:explicit-panic	std/
 std/process/command/process-merged-stderr.hd	runtime	accept	std/process.md#r-std-process.stdio.merge
 std/process/command/process-stdio-routing.hd	runtime	accept	std/process.md#r-std-process.stdio.from
 std/process/child-processes/output-pipe-after-wait.hd	runtime	accept	std/process.md#r-std-process.child.wait
+lang/types/generics/const-generic-arguments/a-const-string-of-65536-bytes-is-at-the-limit.hd	type	accept	lang/04-type-system.md#r-types.limit.const-string
+lang/types/generics/const-generic-arguments/a-const-string-doubled-past-65536-bytes-is-rejected.hd	type	reject:const-evaluation-failed	lang/04-type-system.md#r-types.limit.const-string.error
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

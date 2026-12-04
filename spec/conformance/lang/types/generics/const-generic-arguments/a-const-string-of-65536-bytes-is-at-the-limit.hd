@@ -1,0 +1,22 @@
+# test: a named const string doubled to exactly 65,536 bytes is at the length limit
+# Spec 04 Const Generic Arguments: types.limit.const-string.
+
+struct Tag[T < const string]: pass
+
+A0 := "abcdefgh"
+A1 := A0 + A0
+A2 := A1 + A1
+A3 := A2 + A2
+A4 := A3 + A3
+A5 := A4 + A4
+A6 := A5 + A5
+A7 := A6 + A6
+A8 := A7 + A7
+A9 := A8 + A8
+A10 := A9 + A9
+A11 := A10 + A10
+A12 := A11 + A11
+A13 := A12 + A12
+
+fn at_limit(value: Tag[A13]) -> void:
+    pass
