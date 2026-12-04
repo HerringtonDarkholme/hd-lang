@@ -47,7 +47,7 @@ trait Named:
 3. r[trait.decl.unique] Member names must be unique within a trait. A repeated associated type, method, or associated function name is an error, in a trait or in an implementation of one. Error: `duplicate-trait-member`.
 4. r[trait.decl.typed] Every parameter and result type is explicit; omitting one is an error. Error: `syntax-error`.
 5. r[trait.decl.method-receiver] A function whose first parameter is a [receiver](07-functions.md#methods-and-receivers), `self`, `mut self`, `&self`, or `&mut self`, is a method.
-6. r[trait.decl.mut-receiver] A mutable receiver is a requirement callers must satisfy.
+6. r[trait.decl.mut-receiver] A mutable receiver is a requirement callers must satisfy. Error: `not-writable`.
 7. r[trait.decl.associated-fn] A function without a receiver is an associated function. It is called with qualified `Trait::function(...)` or `Type::function(...)` syntax.
 
 ```text
@@ -1020,7 +1020,7 @@ fn index(counts: Map[(i32, string), i32]) -> i32:
     counts[(1, "a")]
 ```
 
-1. r[trait.target.tuple.templates] Every tuple type, with or without a rest element, derives each trait that has a tuple template. It does so when its elements meet that template's obligation.
+1. r[trait.target.tuple.templates] Every tuple type, with or without a rest element, derives each trait that has a tuple template. It does so when its elements meet that template's obligation. Error: `unsatisfied-trait-bound`.
 2. r[trait.target.tuple.no-limit] No tuple trait stops at a fixed number of elements.
 
 > **Note.** `std` declares tuple templates for `Eq`,
@@ -1585,7 +1585,7 @@ sum := Add::[Money]::add(left, right)
 ```
 
 1. r[trait.qualified.form] `Trait::method(receiver, arguments...)` selects one trait explicitly.
-2. r[trait.qualified.receiver] The receiver is the first ordinary argument and must implement the named trait instantiation.
+2. r[trait.qualified.receiver] The receiver is the first ordinary argument and must implement the named trait instantiation. Error: `unsatisfied-trait-bound`.
 3. r[trait.qualified.arguments] Remaining arguments follow normal positional/named ordering.
 4. r[trait.qualified.bypass] This form bypasses member lookup and selects exactly the named trait method.
 5. r[trait.qualified.type-arguments] A generic trait method takes its explicit type arguments after the method name, as in `Identity::select::[i32](picker, 42)`.

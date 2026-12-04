@@ -460,7 +460,7 @@ lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a
 lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a-nested-tuple-with-a-float-member-is-no-map-key.hd	type	reject:unsatisfied-trait-bound	lang/04-type-system.md#r-types.map-key.declared-bound
 lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a-rest-list-of-floats-is-no-map-key.hd	type	reject:unsatisfied-trait-bound	lang/04-type-system.md#r-types.map-key.declared-bound
 std/ops/default-trait/tuple-default-a-fixed-element-without-default-fails-the-bound-and-a-rest-list-meets-it.hd	type	reject:unsatisfied-trait-bound	std/ops.md#r-std-ops.default.std.missing-element
-lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a-user-tuple-template-rejects-a-member-its-walker-cannot-show.hd	type	reject:unsatisfied-trait-bound	lang/09-traits.md#derived-tuple-implementations
+lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a-user-tuple-template-rejects-a-member-its-walker-cannot-show.hd	type	reject:unsatisfied-trait-bound	lang/09-traits.md#r-trait.target.tuple.templates
 lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-an-unhashable-data-member-is-no-map-key.hd	type	reject:unsatisfied-trait-bound	lang/04-type-system.md#r-types.map-key.declared-bound
 lang/types/generics/type-argument-defaults/type-arity-written-a-default-alone-missing-its-bound-reports-once.hd	type	reject:unsatisfied-trait-bound	lang/04-type-system.md#r-types.generic.default.bound
 lang/types/generics/type-argument-defaults/generic-arity-an-alias-missing-an-argument-as-a-parameter-is-partial.hd	type	reject:partial-generic-arguments	lang/04-type-system.md#r-types.generic.default.written-missing
@@ -508,9 +508,9 @@ lang/functions/generic-functions/generic-functions-a-type-parameter-no-parameter
 lang/functions/generic-functions/generic-functions-a-generic-struct-literal-with-an-empty-list-cannot-be-inferred.hd	type	reject:cannot-infer-type	lang/07-functions.md#generic-functions
 lang/functions/generic-functions/generic-functions-a-method-type-parameter-named-nowhere-cannot-be-inferred.hd	type	reject:cannot-infer-type	lang/07-functions.md#generic-functions
 lang/functions/generic-functions/generic-functions-a-placeholder-type-argument-with-nothing-to-solve-it-cannot-be-inferred.hd	type	reject:cannot-infer-type	lang/07-functions.md#generic-functions
-lang/control-flow/match-expressions/match-an-unsolved-let-else-scrutinee-reports-once.hd	type	reject:cannot-infer-type	lang/06-control-flow.md#match-expressions
-lang/control-flow/match-expressions/match-an-unsolved-match-scrutinee-reports-once.hd	type	reject:cannot-infer-type	lang/06-control-flow.md#match-expressions
-lang/control-flow/match-expressions/match-an-unsolved-scrutinee-binds-nested-names-without-a-second-error.hd	type	reject:cannot-infer-type	lang/06-control-flow.md#match-expressions
+lang/control-flow/match-expressions/match-an-unsolved-let-else-scrutinee-reports-once.hd	type	reject:cannot-infer-type	lang/04-type-system.md#r-types.generic.default.unsolved
+lang/control-flow/match-expressions/match-an-unsolved-match-scrutinee-reports-once.hd	type	reject:cannot-infer-type	lang/04-type-system.md#r-types.generic.default.unsolved
+lang/control-flow/match-expressions/match-an-unsolved-scrutinee-binds-nested-names-without-a-second-error.hd	type	reject:cannot-infer-type	lang/04-type-system.md#r-types.generic.default.unsolved
 lang/functions/parameters/varargs-a-vararg-function-value-checks-each-argument-against-the-element-type.hd	type	reject:type-mismatch	lang/07-functions.md#varargs
 lang/types/variance/variance-child-trait-widening-inside-a-list-is-a-representation-change.hd	type	reject:variance-representation-change	lang/04-type-system.md#variance
 lang/types/variance/variance-a-function-narrowing-a-trait-value-parameter-is-a-representation-change.hd	type	reject:variance-representation-change	lang/04-type-system.md#variance
@@ -526,8 +526,8 @@ lang/control-flow/blocks-and-completion/void-final-a-literal-tail-in-a-void-func
 lang/control-flow/blocks-and-completion/void-final-a-call-tail-in-a-void-function-is-one-error.hd	type	reject:type-mismatch	lang/07-functions.md#r-fn.body.void-final
 lang/types/primitive-types/void-unit-the-unit-value-is-no-other-type.hd	type	reject:type-mismatch	lang/04-type-system.md#r-types.void
 lang/traits/method-resolution/waiting-impl-a-call-left-between-instantiations-is-ambiguous.hd	type	reject:ambiguous-method	lang/09-traits.md#method-resolution
-lang/traits/method-resolution/method-resolution-a-method-on-a-tuple-with-no-matching-impl-is-one-error.hd	type	reject:unsatisfied-trait-bound	lang/09-traits.md#method-resolution
-lang/traits/method-resolution/method-resolution-a-qualified-trait-call-on-a-type-without-the-impl-is-one-error.hd	type	reject:unsatisfied-trait-bound	lang/09-traits.md#method-resolution
+lang/traits/method-resolution/method-resolution-a-method-on-a-tuple-with-no-matching-impl-is-one-error.hd	type	reject:unsatisfied-trait-bound	lang/09-traits.md#r-trait.bound.unsatisfied
+lang/traits/method-resolution/method-resolution-a-qualified-trait-call-on-a-type-without-the-impl-is-one-error.hd	type	reject:unsatisfied-trait-bound	lang/09-traits.md#r-trait.qualified.receiver
 lang/requirements/cancellation/combinators-race-over-an-empty-spread-list-panics.hd	runtime	panic:explicit-panic	lang/11-requirements-and-suspension.md#standard-combinators
 lang/requirements/cancellation/combinators-race-and-join-take-positional-typed-named-and-spread-forms.hd	runtime	accept	lang/11-requirements-and-suspension.md#standard-combinators
 lang/requirements/provider-scopes/context-values-a-built-context-installs-its-providers.hd	runtime	accept	lang/11-requirements-and-suspension.md#provider-scopes
@@ -895,7 +895,7 @@ lang/expressions/unary-and-binary-operators/equality.hd	type	accept	lang/05-expr
 lang/expressions/unary-and-binary-operators/implicit-data-equality.hd	type	reject:type-mismatch	lang/05-expressions.md#unary-and-binary-operators
 lang/expressions/unary-and-binary-operators/primitive-identity.hd	type	reject:identity-requires-references	lang/05-expressions.md#unary-and-binary-operators
 lang/traits/trait-implementations/comparison-traits/comparison-traits.hd	type	accept	lang/09-traits.md#comparison-traits
-lang/traits/trait-implementations/comparison-traits/implicit-data-ordering.hd	type	reject:type-mismatch	lang/09-traits.md#comparison-traits
+lang/traits/trait-implementations/comparison-traits/implicit-data-ordering.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.op.no-impl
 lang/control-flow/control-flow.hd	type	accept	lang/06-control-flow.md
 lang/data/matching-enums/enums.hd	type	accept	lang/08-data-and-enums.md#matching-enums
 lang/expressions/unary-and-binary-operators/equality/reference-equality-equality-of-a-reference-with-a-value-is-no-reference-equality.hd	type	accept	lang/05-expressions.md#r-expr.op.ref-read.mixed
@@ -1200,7 +1200,7 @@ lang/requirements/suspendt-protocol/reentrant-suspension-poll.hd	runtime	panic:s
 lang/modules/entry-point/console-error-entry.hd	type	accept	lang/10-modules.md#entry-point
 lang/modules/entry-point/nondisplay-entry-error.hd	type	reject:unsatisfied-trait-bound	lang/10-modules.md#r-module.entry.result-termination
 std/ops/library-defer/defer-cleanup.hd	type	accept	std/ops.md#r-std-ops.defer.cleanup
-lang/expressions/postfix-expressions/calls/the-stored-value-must-fit-the-update-impl.hd	type	reject:unsatisfied-trait-bound	lang/05-expressions.md#callable-values
+lang/expressions/postfix-expressions/calls/the-stored-value-must-fit-the-update-impl.hd	type	reject:unsatisfied-trait-bound	lang/05-expressions.md#r-expr.call.apply.choice
 lang/control-flow/using-bindings/using-transfer.hd	type	accept	lang/06-control-flow.md#using-bindings
 lang/lexical/keywords-and-reserved-words/using-contextual-word.hd	type	accept	lang/01-lexical-structure.md#contextual-words
 lang/control-flow/using-bindings/using-bang-requires-async-disposable.hd	type	reject:unsatisfied-trait-bound	lang/06-control-flow.md#r-flow.using.protocol.required-row
@@ -1211,7 +1211,7 @@ lang/control-flow/using-bindings/using-reassigned.hd	type	reject:non-reassignabl
 lang/control-flow/using-bindings/using-read-only-reference.hd	type	reject:not-writable	lang/06-control-flow.md#r-flow.using.reference.read-only.v2
 lang/control-flow/using-bindings/using-read-only-dyn-reference.hd	type	reject:not-writable	lang/06-control-flow.md#r-flow.using.reference.read-only.v2
 lang/control-flow/using-bindings/using-place-other-call.hd	type	reject:not-writable	lang/06-control-flow.md#r-flow.using.place.v2
-std/ops/scope-guards/using-scope-guard-missing-row.hd	type	reject:missing-requirement	std/ops.md#scope-guards
+std/ops/scope-guards/using-scope-guard-missing-row.hd	type	reject:missing-requirement	std/ops.md#r-std-ops.scope-guard.dispose.generic
 lang/control-flow/using-bindings/top-level-using.hd	type	reject:cleanup-outside-scope	lang/06-control-flow.md#binding-and-registration
 lang/control-flow/using-bindings/using-dispose-order.hd	runtime	accept	lang/06-control-flow.md#binding-and-registration
 lang/control-flow/using-bindings/using-dispose-suspends.hd	runtime	accept	lang/06-control-flow.md#r-flow.using.async.suite-suspends
@@ -1381,7 +1381,7 @@ lang/traits/embedding-and-trait-satisfaction/embedded-field-satisfies-trait.hd	r
 lang/traits/generic-bounds-and-static-dispatch/generic-bound-dispatch.hd	runtime	accept	lang/09-traits.md#generic-bounds-and-static-dispatch
 lang/traits/inherent-implementations/inherent-methods.hd	runtime	accept	lang/09-traits.md#inherent-implementations
 lang/traits/generic-bounds-and-static-dispatch/multiple-bounds-dispatch.hd	runtime	accept	lang/09-traits.md#generic-bounds-and-static-dispatch
-lang/traits/trait-implementations/readonly-data-mutating-trait-method.hd	type	reject:not-writable	lang/09-traits.md#trait-implementations
+lang/traits/trait-implementations/readonly-data-mutating-trait-method.hd	type	reject:not-writable	lang/09-traits.md#r-trait.decl.mut-receiver
 lang/traits/trait-implementations/trait-method-receiver-mismatch.hd	type	reject:trait-method-signature	lang/09-traits.md#trait-implementations
 lang/traits/dynamic-trait-values/mutable-receivers.hd	runtime	accept	lang/09-traits.md#dynamic-trait-values
 lang/traits/dynamic-trait-values/mut-self-copies-through-every-call-path.hd	runtime	accept	lang/09-traits.md#r-trait.dyn.ref.mut-self-copy
@@ -1839,7 +1839,7 @@ lang/functions/methods-and-receivers/associated-function-qualified-call.hd	runti
 lang/modules/entry-point/private-main-is-ordinary-function.hd	runtime	accept	lang/10-modules.md#entry-point
 lang/functions/multiple-inline-closures/multiple-inline-closures.hd	runtime	accept	lang/07-functions.md#multiple-inline-closures
 lang/functions/function-types-and-values/generic-function-value-instantiation.hd	runtime	accept	lang/07-functions.md#r-fn.type.generic.instantiate-every
-lang/functions/function-types-and-values/function-value-no-default-arguments.hd	type	reject:argument-count	lang/07-functions.md#function-types-and-values
+lang/functions/function-types-and-values/function-value-no-default-arguments.hd	type	reject:argument-count	lang/07-functions.md#r-fn.type.positional
 lang/functions/trailing-callback-blocks/trailing-block-return-targets-callback.hd	runtime	accept	lang/07-functions.md#trailing-callback-blocks
 lang/names/control-flow-binding-scopes/loop-iteration-binding-capture.hd	runtime	accept	lang/03-names-and-scopes.md#loops
 lang/names/control-flow-binding-scopes/for-binding-not-visible-in-else.hd	type	reject:unknown-name	lang/03-names-and-scopes.md#loops
@@ -1948,7 +1948,7 @@ lang/lexical/physical-and-logical-lines/leading-tuple-index-does-not-continue.hd
 lang/lexical/physical-and-logical-lines/bracketed-suite-header-line.hd	parse	accept	lang/01-lexical-structure.md#physical-and-logical-lines
 lang/grammar/expressions/literal-field-comparison-value.hd	parse	accept	lang/02-grammar.md#primary-expressions
 lang/lexical/physical-and-logical-lines/same-line-loop-else.hd	parse	accept	lang/01-lexical-structure.md#physical-and-logical-lines
-lang/lexical/keywords-and-reserved-words/keyword-type-as-parameter-type.hd	parse	reject:syntax-error	lang/01-lexical-structure.md#keywords-and-reserved-words
+lang/lexical/keywords-and-reserved-words/keyword-type-as-parameter-type.hd	parse	reject:syntax-error	lang/01-lexical-structure.md#r-lex.ident.reserved
 lang/grammar/declarations/type-in-place-of-type-keyword.hd	parse	reject:syntax-error	lang/02-grammar.md#type-declarations
 lang/lexical/literals/raw-character-literal.hd	parse	reject:syntax-error	lang/01-lexical-structure.md#string-and-character-literals
 lang/grammar/declarations/vararg-default-before-ellipsis.hd	parse	reject:syntax-error	lang/02-grammar.md#functions
@@ -2031,7 +2031,7 @@ lang/expressions/primary-expressions/list-spread-an-int-and-a-spread-string-list
 lang/expressions/primary-expressions/self-interpolation.hd	runtime	accept	lang/05-expressions.md#literals
 lang/lexical/literals/reserved-word-interpolation.hd	parse	reject:syntax-error	lang/01-lexical-structure.md#r-lex.interp.reserved-dollar
 lang/lexical/keywords-and-reserved-words/contextual-words-as-names.hd	runtime	accept	lang/01-lexical-structure.md#keywords-and-reserved-words
-lang/grammar/use-declarations/use-declaration-needs-root.hd	parse	reject:syntax-error	lang/02-grammar.md#use-declarations
+lang/grammar/use-declarations/use-declaration-needs-root.hd	parse	reject:syntax-error	lang/02-grammar.md#r-grammar.use.needs-root
 lang/types/optional-types/option-enum-spellings.hd	runtime	accept	lang/04-type-system.md#optional-types
 lang/control-flow/match-expressions/option-match-patterns.hd	runtime	accept	lang/06-control-flow.md#match-expressions
 lang/types/optional-types/nested-optional-layers.hd	runtime	accept	lang/04-type-system.md#optional-types
@@ -2141,7 +2141,7 @@ lang/data/enum-declarations/single-payload-variant-function-value.hd	runtime	acc
 lang/data/enum-declarations/two-payload-variant-as-function-value.hd	type	reject:unsaturated-enum-constructor	lang/08-data-and-enums.md#enum-declarations
 lang/traits/dynamic-trait-values/dynamic-trait-value-satisfies-own-bound.hd	runtime	accept	lang/09-traits.md#dynamic-trait-values
 lang/types/trait-values-and-any/anyval-bound-accepts-values.hd	type	accept	lang/04-type-system.md#trait-values-and-any
-lang/types/trait-values-and-any/anyval-bound-rejects-data.hd	type	reject:unsatisfied-trait-bound	lang/04-type-system.md#trait-values-and-any
+lang/types/trait-values-and-any/anyval-bound-rejects-data.hd	type	reject:unsatisfied-trait-bound	lang/04-type-system.md#r-types.sealed.bounds
 lang/types/trait-values-and-any/anyref-bound-accepts-references.hd	type	accept	lang/04-type-system.md#trait-values-and-any
 lang/types/trait-values-and-any/user-anyref-implementation.hd	type	reject:sealed-trait-implementation	lang/04-type-system.md#trait-values-and-any
 lang/types/trait-values-and-any/user-anyval-implementation.hd	type	reject:sealed-trait-implementation	lang/04-type-system.md#trait-values-and-any

@@ -497,7 +497,7 @@ fn naïve() -> i32:
 
 ### Reserved Words And Built-In Names
 
-1. r[lex.ident.reserved] An identifier that exactly matches a reserved word is not an identifier token.
+1. r[lex.ident.reserved] An identifier that exactly matches a reserved word is not an identifier token. Error: `syntax-error`.
 2. r[lex.ident.builtin-types] Built-in type names such as `i32`, `string`, `List`, and `Map` are ordinary names rather than lexically distinct tokens.
 
 ```text

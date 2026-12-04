@@ -1279,7 +1279,7 @@ pub trait Update[V]:
 4. r[expr.call.apply.read-type] The type of `v()` is that implementation's `Out`.
 5. r[expr.call.apply.arguments] A call that passes a callable value any argument, positional or named, is an error. Error: `argument-count`.
 6. r[expr.call.apply.write-ref] Assigning `v() = x` is the call `Update::[V]::update(&mut v, x)`, which takes the address of the place `v`, or passes `v` when it is a `&mut` reference, as an index store does by [`expr.index.trait.write-ref`](#r-expr.index.trait.write-ref).
-7. r[expr.call.apply.choice] The `Update` implementation is chosen by the callee's type, then by the type of `x`, as an index store's is.
+7. r[expr.call.apply.choice] The `Update` implementation is chosen by the callee's type, then by the type of `x`, as an index store's is. Error: `unsatisfied-trait-bound`.
 8. r[expr.call.apply.no-use] Neither call needs a `use` of the trait.
 9. r[expr.call.apply.place] `v()` is a place only when the callee's type implements `Update`. Assigning to any other call, including a function call, is an error. Error: `invalid-assignment-target`.
 10. r[expr.call.apply.mut-ref] A store through `v()` changes `v` in place, so `v` must be a writable place or a `&mut` reference.

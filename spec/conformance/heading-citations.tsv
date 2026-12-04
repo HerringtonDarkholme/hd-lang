@@ -1,22 +1,8 @@
 path	reason
-lang/control-flow/match-expressions/match-an-unsolved-let-else-scrutinee-reports-once.hd	A one-report recovery claim: the owner's 2026-11-16 decision makes recovery compiler behaviour, so the case belongs in an hd_check stage case.
-lang/control-flow/match-expressions/match-an-unsolved-match-scrutinee-reports-once.hd	A one-report recovery claim: the owner's 2026-11-16 decision makes recovery compiler behaviour, so the case belongs in an hd_check stage case.
-lang/control-flow/match-expressions/match-an-unsolved-scrutinee-binds-nested-names-without-a-second-error.hd	A one-report recovery claim: the owner's 2026-11-16 decision makes recovery compiler behaviour, so the case belongs in an hd_check stage case.
-lang/traits/method-resolution/method-resolution-a-method-on-a-tuple-with-no-matching-impl-is-one-error.hd	A one-report recovery claim: the owner's 2026-11-16 decision makes recovery compiler behaviour, so the case belongs in an hd_check stage case.
-lang/traits/method-resolution/method-resolution-a-qualified-trait-call-on-a-type-without-the-impl-is-one-error.hd	A one-report recovery claim: the owner's 2026-11-16 decision makes recovery compiler behaviour, so the case belongs in an hd_check stage case.
-lang/expressions/unary-and-binary-operators/logical-operators-the-word-and-is-a-syntax-error.hd	The logical-operator rules name no code; they need `Error: syntax-error`.
-lang/expressions/unary-and-binary-operators/logical-operators-the-word-or-is-a-syntax-error.hd	The logical-operator rules name no code; they need `Error: syntax-error`.
-lang/expressions/unary-and-binary-operators/logical-operators-the-word-not-is-a-syntax-error.hd	The logical-operator rules name no code; they need `Error: syntax-error`.
-lang/lexical/keywords-and-reserved-words/keyword-type-as-parameter-type.hd	The reserved-word rule names no code; it needs `Error: syntax-error`.
-lang/grammar/use-declarations/use-declaration-needs-root.hd	grammar.use.needs-root names no code; it needs `Error: syntax-error`.
-lang/grammar/requirements-and-provider-contexts/context-use-without-a-key.hd	The provider-context grammar rule names no code; it needs `Error: syntax-error`.
-lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a-user-tuple-template-rejects-a-member-its-walker-cannot-show.hd	No derived-tuple rule names unsatisfied-trait-bound; one needs to.
-lang/traits/trait-implementations/comparison-traits/implicit-data-ordering.hd	No comparison rule names type-mismatch for comparing a struct without Ord; one needs to.
-lang/expressions/postfix-expressions/calls/the-stored-value-must-fit-the-update-impl.hd	No callable-values rule names unsatisfied-trait-bound for an Update store; one needs to.
-lang/traits/trait-implementations/readonly-data-mutating-trait-method.hd	No rule names not-writable for a mutating trait method on a readonly data receiver; one needs to.
-lang/functions/function-types-and-values/function-value-no-default-arguments.hd	No function-type rule says a call through a function value drops default arguments with argument-count; one needs to.
-lang/types/trait-values-and-any/anyval-bound-rejects-data.hd	No AnyVal bound rule names unsatisfied-trait-bound; one needs to.
-std/ops/scope-guards/using-scope-guard-missing-row.hd	Stdlib tier: the row rule that names missing-requirement is language tier, which a stdlib-tier case cannot cite, and no std/ops rule names it.
+lang/expressions/unary-and-binary-operators/logical-operators-the-word-and-is-a-syntax-error.hd	No rule states that `and`, `or` and `not` are not operators; the Logical Operators rules describe `&&`, `||` and `!`, so an `Error:` line there would state a wrong code. A new rule is a spec decision.
+lang/expressions/unary-and-binary-operators/logical-operators-the-word-or-is-a-syntax-error.hd	No rule states that `and`, `or` and `not` are not operators; the Logical Operators rules describe `&&`, `||` and `!`, so an `Error:` line there would state a wrong code. A new rule is a spec decision.
+lang/expressions/unary-and-binary-operators/logical-operators-the-word-not-is-a-syntax-error.hd	No rule states that `and`, `or` and `not` are not operators; the Logical Operators rules describe `&&`, `||` and `!`, so an `Error:` line there would state a wrong code. A new rule is a spec decision.
+lang/grammar/requirements-and-provider-contexts/context-use-without-a-key.hd	No rule states that `$.use` needs a key; only the `context_use` grammar does. A new rule is a spec decision.
 std/console/custom-providers/println-line-error.hd	Stdlib tier: custom Console now requires non-prelude std.io.Write handles; println's explicit-panic rule is module.console.println-error.category in the language tier, and no std/console rule names that category.
 std/console/custom-providers/println-console-closed.hd	Stdlib tier: custom Console now requires non-prelude std.io.Write handles; println's explicit-panic rule is module.console.println-error.category in the language tier, and no std/console rule names that category.
 std/console/custom-providers/console-write-line-value-receiver.hd	Stdlib tier: the custom provider's std.io.Write handles prevent a language-tier fixture; its receiver mismatch is governed by language trait implementation rules, and no std/console rule names trait-method-signature.

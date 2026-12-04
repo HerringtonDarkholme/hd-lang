@@ -2239,7 +2239,7 @@ See also: [Runtime Type Identity](09-traits.md#runtime-type-identity).
 5. r[types.sealed.newtype] A newtype has its base type's category: `type Mile(i32)` implements `AnyVal`, and `type Owner(*User)` implements `AnyRef`.
 6. r[types.sealed.never] `never` implements neither, because it has no values.
 7. r[types.sealed.type-parameter] A type parameter implements `AnyVal` or `AnyRef` only through its bound.
-8. r[types.sealed.bounds] `T < AnyVal` accepts only `AnyVal` types, and `T < AnyRef` accepts only `AnyRef` types.
+8. r[types.sealed.bounds] `T < AnyVal` accepts only `AnyVal` types, and `T < AnyRef` accepts only `AnyRef` types. Error: `unsatisfied-trait-bound`.
 9. r[types.sealed.local-reference] A local reference `&T` or `&mut T` has identity too, so it implements `AnyRef`, and `T < AnyRef` accepts one as a type argument ([Generic Calls](13-values-and-references.md#generic-calls)).
 
 ```text

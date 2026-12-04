@@ -1101,7 +1101,7 @@ use_item = identifier, [ "as", identifier ] ;
 
 1. r[grammar.use.no-import-export] `import` and `export` are not declaration keywords.
 2. r[grammar.use.contextual-words] `pkg`, `std`, `dep`, and `super` are contextual use-root words, and `as` is contextual before an alias.
-3. r[grammar.use.needs-root] `use` begins a use declaration only when a use root follows it.
+3. r[grammar.use.needs-root] `use` begins a use declaration only when a use root follows it. Error: `syntax-error`.
 4. r[grammar.use.self-root] The reserved word `self` also acts as a relative use root.
 
 See also: [Keywords And Reserved Words](01-lexical-structure.md#keywords-and-reserved-words).
