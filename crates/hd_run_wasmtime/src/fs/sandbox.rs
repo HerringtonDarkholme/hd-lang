@@ -1040,7 +1040,45 @@ fn restore_tree_permissions(parent: &Dir, name: &Path, directory: bool) -> io::R
         }
         permissions.set_readonly(false);
     }
+    #[cfg(target_os = "linux")]
+    {
+        restore_linux_directory_permissions(parent, name)
+    }
+    #[cfg(not(target_os = "linux"))]
     parent.set_symlink_permissions(name, permissions)
+}
+
+/// Linux rejects chmod's `SYMLINK_NOFOLLOW` flag. Pin the directory instead.
+/// `cap-primitives` uses the same `O_PATH`/proc-self-fd route when read access is
+/// unavailable; a normal readable descriptor can use fchmod directly.
+#[cfg(target_os = "linux")]
+fn restore_linux_directory_permissions(parent: &Dir, name: &Path) -> io::Result<()> {
+    use cap_std::fs::{OpenOptions, OpenOptionsExt, PermissionsExt};
+    use std::os::{fd::AsRawFd, unix::fs::PermissionsExt as StdPermissionsExt};
+
+    // cost: at most two no-follow opens and one chmod per directory. O_DIRECTORY
+    // prevents a concurrently substituted FIFO/device from opening or blocking.
+    let mut options = OpenOptions::new();
+    options
+        .read(true)
+        .follow(FollowSymlinks::No)
+        .custom_flags(rustix::fs::OFlags::DIRECTORY.bits().cast_signed());
+    match parent.open_with(name, &options) {
+        Ok(file) => {
+            let mode = file.metadata()?.permissions().mode() | 0o700;
+            file.set_permissions(cap_std::fs::Permissions::from_mode(mode))
+        }
+        Err(error) if error.kind() == ErrorKind::PermissionDenied => {
+            // cap-std opens directories with O_PATH on Linux, including mode
+            // 000. fchmod rejects O_PATH; procfs's magic link names the pinned
+            // inode and cannot be redirected by replacing the directory entry.
+            let directory = parent.open_dir_nofollow(name)?;
+            let mode = directory.dir_metadata()?.permissions().mode() | 0o700;
+            let path = format!("/proc/self/fd/{}", directory.as_raw_fd());
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+        }
+        Err(error) => Err(error),
+    }
 }
 
 #[cfg(feature = "testing")]
