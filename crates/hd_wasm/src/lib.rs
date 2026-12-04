@@ -408,6 +408,13 @@ pub const CYCLE_FNS: [&str; 7] = [
     "unregister",
 ];
 
+/// The shared-loan spill (`docs/compiler/ownership.md#the-mechanism-in-detail-formerly-e2`),
+/// which both runtimes link: emitted code calls `loan_share` and
+/// `loan_unshare` at a full inline count, and `loan_shared` to read the
+/// exact count there.
+pub const LOAN_MODULE: &str = "std.rt.loan";
+pub const LOAN_FNS: [&str; 3] = ["loan_share", "loan_unshare", "loan_shared"];
+
 /// The ordinary std implementations of floating operators absent from Wasm.
 /// Collection reaches each through a corresponding operator or source call.
 pub const FLOAT_MODULE: &str = "std.num";
@@ -444,7 +451,7 @@ pub const fn runtime_fns(checked: bool) -> &'static [&'static str] {
 /// checked build asks for its `report` (and the `checked-report` feature
 /// has them), checked metrics when checked, then the collector's
 /// [`CYCLE_FNS`], then the allocator metadata/class paths, `block_of` and
-/// `block_bytes`.
+/// `block_bytes`, then the spill's [`LOAN_FNS`].
 /// [`Runtime::from_keys`] reads their keys in this order.
 #[must_use]
 pub fn runtime_items(checked: bool, report: bool) -> Vec<(&'static str, &'static str)> {
@@ -464,7 +471,7 @@ pub fn runtime_items(checked: bool, report: bool) -> Vec<(&'static str, &'static
                 .then_some(CHECKED_METRICS_FNS)
                 .into_iter()
                 .flatten()
-                .map(|n| ("std.rt.checked", n)),
+                .map(|n| (CHECKED_MODULE, n)),
         )
         .chain(CYCLE_FNS.iter().map(|n| (CYCLE_MODULE, *n)))
         .chain([
@@ -473,6 +480,7 @@ pub fn runtime_items(checked: bool, report: bool) -> Vec<(&'static str, &'static
             (RUNTIME_MODULE, "block_of"),
             (RUNTIME_MODULE, "block_bytes"),
         ])
+        .chain(LOAN_FNS.iter().map(|n| (LOAN_MODULE, *n)))
         .collect()
 }
 
@@ -491,6 +499,7 @@ pub struct Runtime {
     pub block_bytes: Hash128,
     pub cycle: Cycle,
     pub acyclic: Acyclic,
+    pub loan: Loan,
     pub checked: Option<Checked>,
     /// Private constant-class allocator entry points, unused by checked code.
     pub small: SmallAlloc,
@@ -500,6 +509,16 @@ pub struct Runtime {
 pub struct SmallAlloc {
     pub metadata: Hash128,
     pub alloc: Hash128,
+}
+
+/// The shared-loan spill's functions ([`LOAN_FNS`]): `share(header)` and
+/// `unshare(header)` begin and end a shared loan at a full inline count,
+/// and `shared(header)` is the exact count there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Loan {
+    pub share: Hash128,
+    pub unshare: Hash128,
+    pub shared: Hash128,
 }
 
 /// The runtime's free and releases without collector hooks, which a
@@ -588,6 +607,7 @@ impl Runtime {
     #[must_use]
     pub fn from_keys(keys: &[Option<Hash128>]) -> Option<Runtime> {
         let keys: Vec<Hash128> = keys.iter().copied().collect::<Option<_>>()?;
+        let (keys, [share, unshare, shared]) = keys.split_last_chunk::<3>()?;
         let (keys, [metadata, alloc_class, block_of, block_bytes]) =
             keys.split_last_chunk::<4>()?;
         let (counts, rest) = keys.split_first_chunk::<9>()?;
@@ -679,6 +699,11 @@ impl Runtime {
                 free: acyclic_free,
                 release: acyclic_release,
                 release_known: acyclic_release_known,
+            },
+            loan: Loan {
+                share: *share,
+                unshare: *unshare,
+                shared: *shared,
             },
             checked,
         })

@@ -29,11 +29,11 @@ Part of the [compiler design](ARCHITECTURE.md).
 ```text
  SourceSet ──► Skim(f), per file ──► UnitGraph (uses only; cycles)
                                           │
-                     UnitIface(F) per unit, in DAG order ═══► [iface entry]
+                     UnitIface(F) per unit, in DAG order ═══► [row: iface]
                        (resolve uses + headers, blob, deep hash)
                                           │ frozen interfaces + impl tables
               ┌───────────────────────────┼──────────────────────────────┐
-     HeaderCheck(F) ═► [graph: hdr]   ModulePrep(m)              Coherence ═► [graph: coh]
+     HeaderCheck(F) ═► [row: hdr]     ModulePrep(m)              Coherence ═► [graph: coh]
                                           │
                                    Body(m): every body of the module
                                           │

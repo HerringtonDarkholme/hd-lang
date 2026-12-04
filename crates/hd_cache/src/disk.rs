@@ -3994,8 +3994,9 @@ mod packed {
         }
 
         /// Before this thread waits for a claim: whether it may. The only
-        /// unfinished claim its task may hold is a package `graph`, an
-        /// ancestor of the coherence rows it reads (DESIGN.md §5.4, "Why
+        /// unfinished claims its task may hold are `graph` keys: a
+        /// package's, an ancestor of the coherence rows it reads, and a
+        /// set's unit rows', claimed in key order (DESIGN.md §5.4, "Why
         /// claims cannot deadlock"). A claim of a task suspended below this
         /// one on the thread (a smaller [`crate::task`] depth: a pool ran
         /// this task inside that one's join) is no ancestor, but its task

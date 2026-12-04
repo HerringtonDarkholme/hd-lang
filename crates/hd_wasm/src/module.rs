@@ -736,12 +736,6 @@ pub enum Global {
     NodeCap,
     NodeLen,
     NodeFree,
-    /// The spill map of shared loans past 31 on one object
-    /// (`rt:loan_share`): its raw block, 0 while it has no entry, its
-    /// capacity in entries, and the entries used.
-    SpillTab,
-    SpillCap,
-    SpillLen,
     /// The enclosing join! node and child bit while a child is polled.
     Waker,
     WakeBit,
@@ -796,9 +790,6 @@ impl Global {
             | Global::NodeCap
             | Global::NodeLen
             | Global::NodeFree
-            | Global::SpillTab
-            | Global::SpillCap
-            | Global::SpillLen
             | Global::Waker
             | Global::WakeBit
             | Global::AllPolls

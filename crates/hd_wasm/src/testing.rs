@@ -49,6 +49,7 @@ pub fn define_runtime(module: &mut Module) {
                 (if name == "alloc_class" { 2 } else { 1 }, true)
             }
             "alloc"
+            | "loan_shared"
             | "block_of"
             | "block_bytes"
             | "visit"
