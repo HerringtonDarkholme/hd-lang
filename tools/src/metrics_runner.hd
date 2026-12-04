@@ -1,0 +1,189 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_model.Target
+use pkg.metrics_template.Engine
+use pkg.numbers.number_label
+use std.encoding.Deserialize
+use std.encoding.json.{Json, decode, from_json}
+use std.path.Path
+use std.fs.{FsRead, read_text}
+use std.cli.{Arg, ArgParser, CliError}
+
+pub struct Options:
+    pub hd: string?
+    pub json: string?
+    pub only: List[string]
+    pub pillar: string?
+    pub list: bool
+    pub keep_temp: bool
+    pub suite: bool
+    pub max: bool
+    pub long_run: bool
+
+pub fn parser() -> *mut ArgParser:
+    command := ArgParser::new("metrics", "Run the selected compiler goal metrics")
+    for name in ["hd", "json", "pillar"]:
+        _ := command.arg(Arg { name })
+    _ := command.arg(Arg { name: "only", repeated: true })
+    for name in ["list", "keep-temp", "suite", "max", "long"]:
+        _ := command.arg(Arg { name, kind: .Flag })
+    command
+
+pub fn options(arguments: List[string]) -> Result[Options, CliError]:
+    values := if arguments.get(0) == .Some("--"):
+        arguments.slice(1, arguments.len())
+    else:
+        arguments
+    parsed := parser().parse(values)?
+    .Ok(
+        Options {
+            hd: parsed.value("hd"),
+            json: parsed.value("json"),
+            only: parsed.values("only"),
+            pillar: parsed.value("pillar"),
+            list: parsed.flag("list"),
+            keep_temp: parsed.flag("keep-temp"),
+            suite: parsed.flag("suite"),
+            max: parsed.flag("max"),
+            long_run: parsed.flag("long"),
+        },
+    )
+
+pub struct Definition:
+    pub name: string
+    pub pillar: string
+    pub summary: string
+    pub task: string?
+
+@derive(Deserialize)
+struct RawDefinition:
+    pillar: Json
+    summary: string
+    task: string?
+
+pub fn catalogue!(root: Path) -> Result[List[Definition], ToolError] $ FsRead:
+    value := decode::[Json](
+        read_text!(root.join("bench/metrics/pillars.json"))
+            .map_err(fn(error): ToolError.Host("$error"))?
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    let .Object(fields) = value else:
+        return .Err(.Host("metrics catalogue must be an object"))
+    let mut result: List[Definition] = []
+    for (name, item) in fields:
+        entry := from_json::[RawDefinition](item).map_err(fn(error): ToolError.Host("$error"))?
+        pillar := entry.pillar.as_text()
+            .unwrap_or(number_label(entry.pillar.as_f64().unwrap_or(0.0)))
+        result.push(Definition { name, pillar, summary: entry.summary, task: entry.task })
+    .Ok(result)
+
+pub fn select(
+    all: List[Definition],
+    only: List[string],
+    pillar: string?,
+) -> Result[List[Definition], ToolError]:
+    engine := Engine::new()?
+    let mut known: Map[string, bool] = {}
+    for definition in all:
+        known[definition.name] = true
+    let mut wanted: Map[string, bool] = {}
+    let mut unknown: List[string] = []
+    for item in only:
+        for part in item.split(","):
+            name := engine.trim(part)
+            if name.is_empty():
+                continue
+            wanted[name] = true
+            if !known.contains_key(name):
+                unknown.push(name)
+    if !unknown.is_empty():
+        return .Err(.Host("unknown metric: ${unknown.join(", ")}"))
+    .Ok(
+        all.filter(
+            fn(definition):
+                (
+                    (wanted.is_empty() || wanted.contains_key(definition.name))
+                    && (pillar.is_none() || pillar == .Some(definition.pillar))
+                )
+        )
+    )
+
+pub fn utf16_length(text: string) -> usize:
+    let length: usize = 0
+    for character in text.chars():
+        length += if character.to_u32() >= 65536: 2 else: 1
+    length
+
+pub fn table(rows: List[List[string]]) -> Result[string, ToolError]:
+    if rows.is_empty():
+        return .Err(.Host("a metrics table needs its header"))
+    let mut widths: List[usize] = [for _ in rows[0] => 0]
+    # Two passes over the cells; UTF-16 width matches JS string length.
+    # Render each cell once without rescanning prior output.
+    for row in rows:
+        if row.len() != widths.len():
+            return .Err(.Host("metrics table rows must have the header's width"))
+        for at in 0..row.len():
+            width := utf16_length(row[at])
+            if width > widths[at]:
+                widths[at] = width
+    engine := Engine::new()?
+    let mut lines: List[string] = []
+    for at in 0..rows.len():
+        if at == 1:
+            lines.push(widths.map(fn(width): "-".repeat(*width)).join("-|-"))
+        let mut cells: List[string] = []
+        for column in 0..widths.len():
+            text := rows[at][column]
+            cells.push(text + " ".repeat(widths[column] - utf16_length(text)))
+        lines.push(engine.trim_end(cells.join(" | ")))
+    if rows.len() == 1:
+        lines.push(widths.map(fn(width): "-".repeat(*width)).join("-|-"))
+    .Ok(lines.join("\n"))
+
+pub fn status_label(status: string) -> string:
+    match status:
+        "pass" => "PASS"
+        "fail" => "FAIL"
+        _ => "N/A "
+
+pub fn result_line(target: &Target) -> string:
+    note := target.note.map(fn(value):
+        (if value.is_empty(): "" else: " — $value")
+    )
+        .unwrap_or("")
+    "${status_label(target.status)} ${target.metric}: ${target.name}: ${target.value} (target ${target.target})$note"
+
+tests:
+    fn definition(name: string, pillar: string) -> Definition:
+        Definition { name, pillar, summary: name, task: .None }
+
+    it("metrics controller selects in catalogue order and retains duplicate unknown names"):
+        all := [definition("b", "1"), definition("a", "2"), definition("gate", "gate")]
+        assert_equal(
+            select(all, [" a,b ", "a"], .None).expect("selection").map(fn(item): item.name),
+            ["b", "a"],
+        )
+        assert_equal(select(all, [], .Some("gate")).expect("gate").len(), 1)
+        assert_equal(
+            select(all, ["missing,missing"], .None).err().expect("unknown").to_string(),
+            "unknown metric: missing, missing",
+        )
+
+    it("metrics controller tables preserve UTF16 widths and header only separators"):
+        assert_equal(
+            table([["name", "x"], ["😀", "y"]]).expect("table"),
+            "name | x\n-----|--\n😀   | y",
+        )
+        assert_equal(table([["a"]]).expect("header"), "a\n-")
+        assert_equal(utf16_length("x😀雪"), 4)
+
+    it("metrics options accept pnpm separator and repeated filters"):
+        parsed := options(["--", "--only", "a,b", "--only", "c", "--max", "--json", "out.json"])
+            .expect("options")
+        assert_equal(parsed.only, ["a,b", "c"])
+        assert(parsed.max)
+        assert_equal(parsed.json, .Some("out.json"))
+        assert_equal(
+            table([["a", "bb"], ["ccc", "d"]]).expect("table"),
+            "a   | bb\n----|---\nccc | d",
+        )

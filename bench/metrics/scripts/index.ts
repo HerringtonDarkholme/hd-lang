@@ -10,7 +10,7 @@ interface Definition {
   readonly summary: string;
   readonly task?: string;
 }
-const definitions = JSON.parse(
+export const definitions = JSON.parse(
   readFileSync(new URL("../pillars.json", import.meta.url), "utf8"),
 ) as Record<string, Definition>;
 export const METRICS: readonly Metric[] = Object.entries(definitions).map(([name, definition]) => ({

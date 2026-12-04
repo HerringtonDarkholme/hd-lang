@@ -22,7 +22,7 @@ pub fn readme(
         "# Daily goal metrics",
         "",
         "Finished: ${run.finished}. Commit: ${run.commit}.",
-        "Machine: ${markdown_cell(run.machine.runner)}, ${run.machine.cpus} CPUs (${markdown_cell(run.machine.cpu)}).",
+        "Machine: ${markdown_cell(run.machine.runner)}, ${run.machine.cpus} CPUs (${markdown_cell(run.machine.cpu.unwrap_or("unknown"))}).",
         "Compiler: ${markdown_cell(run.hd)}.",
         "",
         "${total[0]} passed, ${total[1]} failed, ${total[2]} n/a.",

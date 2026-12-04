@@ -37,7 +37,7 @@ fn rebuild(history: string, run: &Run) -> Rebuilt:
         ("hd", run.hd),
         ("runner", run.machine.runner),
         ("cpus", "${run.machine.cpus}"),
-        ("cpu", run.machine.cpu),
+        ("cpu", run.machine.cpu.unwrap_or("")),
     ]
     for target in run.results:
         target_key := key(&target)

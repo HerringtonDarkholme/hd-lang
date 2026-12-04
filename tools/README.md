@@ -324,3 +324,7 @@ uses the common HD fixture, process and diagnostic helpers.
 `wasm-size FILE.wasm` reports encoded section and function sizes, imports,
 exports, data previews and the existing padded-call/ref.func reachability
 heuristic as JSON. It reads the named artifact and never compiles or runs it.
+
+`metrics` runs selected goal metrics with the existing `pnpm run metrics` flags.
+The HD controller invokes native measurements directly and shares one temporary
+Node worker across the remaining TypeScript measurements.

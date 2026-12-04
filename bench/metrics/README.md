@@ -446,7 +446,7 @@ fails.
 
 | Path                                                  | Holds                                                                                                                                                                   |
 | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `run.ts`                                              | the runner                                                                                                                                                              |
+| `../../tools/tasks/metrics.hd`                                              | the runner                                                                                                                                                              |
 | `scripts/`                                            | one file per metric, and `index.ts`, the list the runner reads                                                                                                          |
 | `fixtures/`                                           | every hd program the metrics run: program fixtures, templates, the mistake corpus                                                                                       |
 | `check-metrics-fixtures`                              | the fixture check with one `hd`                                                                                                                                         |
@@ -488,19 +488,25 @@ gains a defaulted parameter so its callers still type-check.
 
 A new metric is added the same way:
 
-1. Write `scripts/NAME.ts` exporting a `Metric`: its name, its pillar, a
-   one-line summary, and `run(context)`, which returns one `TargetResult`
-   per target. Use `judge`, `judgeBool`, `notApplicable` and `failed` from
-   `lib/metric.ts`.
+1. Write the measurement in `tools/src/` and register its native route in
+   `tools/src/metrics_control.hd`. Reuse the shared metric and process helpers.
 2. Put its hd programs under `fixtures/NAME/` and name their packages in
    `PROGRAMS` of `lib/fixtures.ts`, or render a template from a generator
    that `check-metrics-fixtures` checks; run `check-metrics-fixtures`.
-3. Add it to `scripts/index.ts`, in the order of the Goal Metrics tables.
+3. Add its pillar, summary and native task to `pillars.json`, in the order
+   of the Goal Metrics tables.
 4. Add a row to its pillar's table above, with its n/a condition.
 
 `runProcess` with `measure: true` gives CPU time and peak RSS, and
 `materialize("50k", seed)` the large package, for the resource metrics.
 
 The dispatcher loads only selected measurement modules. `errors-per-run` runs
-through the `metrics-errors` hd task; its tool cache stays separate from the
-compiler measurement cache, and `--keep-temp` retains its fixture directory.
+directly in HD; the standalone `metrics-errors` task remains available. Its tool
+cache stays separate from the compiler measurement cache, and `--keep-temp`
+retains its fixture directory.
+
+The HD controller owns selection, progress, summary and JSON output. It starts
+one temporary Node worker for the remaining TypeScript measurements, preserving
+their shared caches. Native measurements run directly in HD. The worker will be
+removed with the last TypeScript measurement. CPU model metadata is read from
+`/proc/cpuinfo` on Linux or `sysctl` on macOS and omitted when unavailable.
