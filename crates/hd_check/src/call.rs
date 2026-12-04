@@ -5261,10 +5261,20 @@ impl Ck<'_, '_> {
                 true
             } else {
                 let names = self.cx.names.display_names(&hidden).join("`, `");
-                let msg = format!(
-                    "{msg}; `{names}` supplies it but is not available here, add a `use` for it"
-                );
+                // One std trait supplies it: the `use` that brings it in
+                // (#2746), from the same std index as a missing name's.
+                let import = match hidden.as_slice() {
+                    [tr] => self.cx.lookup.import_hint_of(&self.cx.names, *tr, &names),
+                    _ => hd_resolve::iface::ImportHint::default(),
+                };
+                let msg = match &import.path {
+                    Some(path) => format!("{msg}; `{names}` supplies it; add `use {path}`"),
+                    None => format!(
+                        "{msg}; `{names}` supplies it but is not available here, add a `use` for it"
+                    ),
+                };
                 self.err(Code::UnknownMethod, n, &msg);
+                import.add_fix(&self.cx.src, self.diags);
                 false
             }
         }

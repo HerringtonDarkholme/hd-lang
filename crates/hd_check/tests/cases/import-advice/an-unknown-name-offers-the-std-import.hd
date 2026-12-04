@@ -1,0 +1,4 @@
+# @dump: diagnostics fixed
+# A missing name that std exports offers its `use` (#2746).
+fn main() -> void $ Console:
+    println(min(1, 2))

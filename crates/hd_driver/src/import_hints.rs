@@ -83,7 +83,7 @@ pub(crate) fn build(std: &dyn SourceSet) -> ImportIndex {
             session: None,
         })
         .collect();
-    let exports = hd_resolve::lower::public_exports(
+    let mut exports = hd_resolve::lower::public_exports(
         &Cx {
             names,
             unit: 0,
@@ -91,6 +91,24 @@ pub(crate) fn build(std: &dyn SourceSet) -> ImportIndex {
         },
         &mods,
     );
+    // Advice names only a path a module outside std may use: a child
+    // module its parent does not re-export (`module.vis.parent`), such as
+    // `std.encoding.serde`, is no home. A parent publishes a child by its
+    // own grouped `pub use`, as `ModuleGraph::build` reads it. Cost: one
+    // pass over the uses, then one probe per export path segment.
+    let mut published = HashSet::default();
+    for m in &mods {
+        for u in hd_resolve::use_decls(&m.src, &m.roots) {
+            if let (true, Some(group)) = (u.public && u.module() == m.path, &u.group) {
+                published.extend(group.iter().map(|g| format!("{}.{}", m.path, g.name)));
+            }
+        }
+    }
+    exports.retain(|e| {
+        let path: Vec<&str> = e.module.split('.').collect();
+        let published = |p: &str| table.module(p).map(|_| published.contains(p));
+        hd_project::hidden_prefix("", &path, published).is_none()
+    });
     ImportIndex::new(&names, &exports)
 }
 
@@ -104,6 +122,7 @@ mod tests {
             ("min", "std.cmp.min"),
             ("StringBuilder", "std.text.StringBuilder"),
             ("Eq", "std.cmp.Eq"),
+            ("Serialize", "std.encoding.Serialize"),
         ] {
             assert_eq!(index.hint(name).path.as_deref(), Some(path));
         }

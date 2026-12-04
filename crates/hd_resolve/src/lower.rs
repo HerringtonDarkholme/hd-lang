@@ -2076,8 +2076,8 @@ fn bind_uses(
                             bind_poison(scope, local, use_origin(u), row);
                         }
                         Err(code) => {
-                            let msg = export_failure(code, &g.name, &module);
-                            diags.error(code, g.span, &msg);
+                            let at = (g.span, importer);
+                            report_export(r, u, (code, &g.name, &module), at, diags);
                             let local = names.syms.intern(g.alias.as_deref().unwrap_or(&g.name));
                             bind_poison(scope, local, use_origin(u), row);
                         }
@@ -2138,8 +2138,8 @@ fn bind_uses(
                     } else if code == Code::SyntaxError {
                         // A broken declaration (`grammar.recovery.item`).
                     } else {
-                        let msg = export_failure(code, last, &parent);
-                        diags.error(code, u.span, &msg);
+                        let at = (u.span, importer);
+                        report_export(r, u, (code, last, &parent), at, diags);
                     }
                     bind_poison(scope, local, use_origin(u), row);
                 }
@@ -2147,6 +2147,43 @@ fn bind_uses(
         }
     }
     r.cx.world.hold_reads(false);
+}
+
+/// Reports `code` at `span` for the `name` that `module` does not
+/// export. For `unknown-import` in the module `importer` outside std,
+/// when std exports a `name` (#2746): the module in the message, and,
+/// when `u` imports `name` alone, a fix-it that rewrites `u`'s path to
+/// it, as rustc's E0432 suggests the path that resolves. A grouped name
+/// keeps its group, so only a declaration replaces the module before it.
+/// Cost: one probe of the shared std index, on an error.
+fn report_export(
+    r: &Resolver<'_, '_>,
+    u: &UseDecl,
+    (code, name, module): (Code, &str, &str),
+    (span, importer): (Span, &str),
+    diags: &mut DiagBuf,
+) {
+    let msg = export_failure(code, name, module);
+    if code != Code::UnknownImport || importer.split('.').next() == Some("std") {
+        diags.error(code, span, &msg);
+        return;
+    }
+    let hint = r.cx.world.import_hints().hint(name, None);
+    let Some(path) = &hint.path else {
+        diags.error(code, span, &format!("{msg}{}", hint.text));
+        return;
+    };
+    let home = path.rsplit_once('.').map_or(path.as_str(), |(m, _)| m);
+    let (to, edit) = match &u.group {
+        Some(g) if g.len() > 1 || r.module_exists(path) => (None, home),
+        Some(_) => (Some(format!("{home}.{{{name}}}")), home),
+        None => (Some(path.clone()), path.as_str()),
+    };
+    diags.error(code, span, &format!("{msg}; `{name}` is in `{home}`"));
+    if let Some(to) = to {
+        let title = format!("use `{to}`");
+        diags.add_fix(&title, hd_diag::FixSafety::Exact, &[(u.path_span, edit)]);
+    }
 }
 
 /// The written form of the first `k` segments of `u`'s absolute path:
@@ -3222,7 +3259,7 @@ impl Lower<'_, '_, '_> {
         if self.in_std() {
             return crate::iface::ImportHint::default();
         }
-        self.r.cx.world.import_hints().hint(name)
+        self.r.cx.world.import_hints().hint(name, None)
     }
 
     fn segments(&self, n: NodeRef<'_>) -> written::Segs {

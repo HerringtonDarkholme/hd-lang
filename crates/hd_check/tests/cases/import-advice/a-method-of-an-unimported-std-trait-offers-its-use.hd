@@ -1,0 +1,6 @@
+# @dump: diagnostics fixed
+# A method of a std trait the module does not import offers its `use` (#2746).
+use std.io.Cursor
+
+fn flush_all!(c: &mut Cursor) -> void:
+    _ := c.flush!()

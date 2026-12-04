@@ -1,0 +1,4 @@
+# @dump: diagnostics fixed
+# A missing trait that std exports offers its `use` (#2746).
+fn show[T < Serialize](value: T) -> void:
+    pass

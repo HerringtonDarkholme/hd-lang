@@ -1,0 +1,9 @@
+# @dump: diagnostics fixed
+# An import from the wrong std module names the module that exports it, and
+# rewrites the path (#2746).
+use std.collections.StringBuilder
+use std.collections.{min}
+
+fn main() -> void:
+    _ := StringBuilder::new()
+    _ := min(1, 2)

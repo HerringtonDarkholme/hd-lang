@@ -1144,11 +1144,12 @@ impl ImportHint {
 /// Owned names let either index outlive the interner that built it.
 #[derive(Debug, Default)]
 pub struct ImportIndex {
-    /// By name, each std export of it: its module path, its item, and
-    /// whether that path is a re-export rather than the declaring module
-    /// (a trait of `std.core` is named by the module that re-exports it,
-    /// as Rust's std names core's).
-    by_name: HashMap<String, Vec<(String, DefId, bool)>>,
+    /// By name, each std export of it: its module path, its item's
+    /// declaring module (with the name, the item's identity in any world
+    /// that loads the same std), and whether that path is a re-export
+    /// rather than the declaring module (a trait of `std.core` is named by
+    /// the module that re-exports it, as Rust's std names core's).
+    by_name: HashMap<String, Vec<(String, String, bool)>>,
     /// By last segment, the std modules that export something.
     by_leaf: HashMap<String, Vec<String>>,
 }
@@ -1165,10 +1166,10 @@ pub trait ImportIndexSource: Sync {
 }
 
 impl ImportHints<'_> {
-    pub(crate) fn hint(self, name: &str) -> ImportHint {
+    pub(crate) fn hint(self, name: &str, declared: Option<&str>) -> ImportHint {
         match self {
-            Self::Index(index) => index.hint(name),
-            Self::Lazy(index) => index.import_index().hint(name),
+            Self::Index(index) => index.hint_of(name, declared),
+            Self::Lazy(index) => index.import_index().hint_of(name, declared),
         }
     }
 }
@@ -1208,7 +1209,7 @@ impl ImportIndex {
             out.by_name
                 .entry(names.text(e.name).to_owned())
                 .or_default()
-                .push((e.module.clone(), e.def, reexport));
+                .push((e.module.clone(), declared, reexport));
         }
         out
     }
@@ -1216,16 +1217,27 @@ impl ImportIndex {
     /// One name probe, plus work proportional to its matching candidates.
     #[must_use]
     pub fn hint(&self, name: &str) -> ImportHint {
-        let mut items = HashMap::<DefId, (bool, String)>::default();
+        self.hint_of(name, None)
+    }
+
+    /// [`Self::hint`] for the item `name` that `declared` declares, when
+    /// given: a std item a world has as a `DefId` of its own (a trait
+    /// that supplies a method), which no module leaf stands for.
+    #[must_use]
+    pub fn hint_of(&self, name: &str, declared: Option<&str>) -> ImportHint {
+        let mut items = HashMap::<&str, (bool, String)>::default();
         let mut modules = std::collections::BTreeSet::new();
         crate::work::hint_work(1);
-        if let Some(found) = self.by_leaf.get(name) {
+        if let (Some(found), None) = (self.by_leaf.get(name), declared) {
             modules.extend(found.iter().cloned());
         }
-        for (module, def, reexport) in self.by_name.get(name).into_iter().flatten() {
+        for (module, home, reexport) in self.by_name.get(name).into_iter().flatten() {
             crate::work::hint_work(1);
+            if declared.is_some_and(|d| d != home) {
+                continue;
+            }
             let path = format!("{module}.{name}");
-            let found = items.entry(*def).or_insert((*reexport, path.clone()));
+            let found = items.entry(home).or_insert((*reexport, path.clone()));
             if (*reexport, &path) < (found.0, &found.1) {
                 *found = (*reexport, path);
             }
@@ -1461,7 +1473,14 @@ impl<'a> Lookup<'a> {
 
     #[must_use]
     pub fn import_hint(&self, name: &str) -> ImportHint {
-        self.import_hints.hint(name)
+        self.import_hints.hint(name, None)
+    }
+
+    /// Where std exports the item `def`, named `name`, for a `use` of it
+    /// ([`ImportIndex::hint_of`]).
+    #[must_use]
+    pub fn import_hint_of(&self, names: &Names<'_>, def: DefId, name: &str) -> ImportHint {
+        self.import_hints.hint(name, Some(&names.module_of(def)))
     }
 
     /// The derivation template of `trait_` (`annot.template.form`): the
