@@ -478,7 +478,7 @@ export function createRustRunner(
 }
 
 // The prebuilt property engine beside the std bundle (its metadata's
-// `engine`, scripts/build-web-compiler.ts), fetched and compiled once.
+// `engine`, tools/tasks/build-web-compiler.hd), fetched and compiled once.
 let fetched: Promise<WebAssembly.Module> | null = null;
 const fetchEngine: EngineLoader = () =>
   (fetched ??= (async () => {

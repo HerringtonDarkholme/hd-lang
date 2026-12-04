@@ -1,0 +1,482 @@
+use pkg.doc_files.ToolError
+use pkg.std_assets.{resolved, build_output, write_browser}
+use pkg.web_attribution.{attribute, Section, Crate, Function}
+use pkg.web_node.{Bridge, Metadata, Request, Size}
+use pkg.web_table.table
+use pkg.json_decode.fixed_two
+use std.console.print
+use std.crypto.sha256.{Sha256, sha256}
+use std.encoding.Serialize
+use std.encoding.json.{Json, JsonObject, encode, encode_pretty, parse, to_json}
+use std.fs.{
+    FsRead,
+    FsWrite,
+    FsError,
+    read_bytes,
+    read_text,
+    write_bytes,
+    write_text,
+    copy,
+    rename,
+    remove,
+    create_dir_all,
+    stat,
+    temp_dir,
+}
+use std.host.{Env, env}
+use std.ops.AsyncDisposable
+use std.path.Path
+use std.process.{Command, Process, ProcessOutput, ProcessError}
+use std.task.{apply, timeout, TimedOut}
+use std.time.{Clock, Duration}
+
+FEATURES := [
+    "--enable-bulk-memory",
+    "--enable-multivalue",
+    "--enable-mutable-globals",
+    "--enable-nontrapping-float-to-int",
+    "--enable-reference-types",
+    "--enable-sign-ext",
+]
+PASSES := ["-O1", "--duplicate-function-elimination"]
+
+fn fs_error(error: FsError) -> ToolError:
+    .Host("$error")
+
+fn process_error(error: ProcessError) -> ToolError:
+    .Host("$error")
+
+fn work!(command: *mut Command, input: string?) -> Result[ProcessOutput, ToolError] $ Process:
+    let mut child = command.spawn!().map_err(process_error)?
+    match input:
+        .Some(text) =>
+            pipe := child.take_stdin().ok_or(ToolError.Host("child has no input pipe"))?
+            pipe.write!(text.to_utf8()).map_err(fn(error): ToolError.Host("$error"))?
+            pipe.close()
+        .None => pass
+    child.wait!().map_err(process_error)
+
+# One child per requested operation. The deadline covers input, output and exit;
+# cancellation drops the owned child, using the existing process-tree cleanup.
+fn run!(
+    command: *mut Command,
+    input: string?,
+    limit: Duration,
+) -> Result[void, ToolError] $ Process + Clock:
+    let timed: Result[Result[ProcessOutput, ToolError], TimedOut] = apply!(timeout(limit)):
+        let completed: Result[Result[ProcessOutput, ToolError], TimedOut] = .Ok(
+            work!(command, input),
+        )
+        completed
+    output := timed.map_err(
+        fn(error): ToolError.Host("${command.program}: command timed out after ${error.limit}")
+    )??
+    if output.status != 0:
+        return .Err(.Host("${command.program}: exited with status ${output.status}"))
+    .Ok(())
+
+struct Cleanup:
+    paths: List[Path]
+    files: *mut dyn FsWrite
+
+impl Cleanup:
+    fn clean!(&mut self) -> Result[void, ToolError]:
+        for path in self.paths:
+            match self.files.remove!(path):
+                .Ok(_) => pass
+                .Err(.NotFound(_)) => pass
+                .Err(error) => return .Err(fs_error(error))
+        self.paths = []
+        .Ok(())
+
+impl AsyncDisposable for Cleanup:
+    fn dispose!(&mut self) -> void:
+        # Two fixed temporary files, also removed on cancellation.
+        for path in self.paths:
+            _ := self.files.remove!(path)
+
+pub fn format_bytes(bytes: usize) -> string:
+    "$bytes B (${fixed_two(f64(bytes) / 1e6)} MB)"
+
+fn report(label: string, size: Size) -> void $ Console:
+    println("$label: raw ${format_bytes(size.raw)}, gzip ${format_bytes(size.gzip)}")
+
+fn optimize!(
+    root: Path,
+    target: Path,
+    bytes: List[u8],
+    output: Path,
+    meta: Metadata,
+) -> Result[void, ToolError] $ Console + Process + Clock + FsRead + FsWrite:
+    # cost: O(module bytes + fixed option bytes), one lookup/copy on a hit;
+    # no cache enumeration or work proportional to accumulated builds.
+    key := Sha256::new()
+        .update(bytes)
+        .update(encode((meta.binaryen, FEATURES, PASSES)).to_utf8())
+        .finish()
+        .to_hex()
+    directory := target.join("web-compiler-opt")
+    cached := directory.join("$key.wasm")
+    if stat!(cached).map(fn(entry): entry.is_some()).unwrap_or(false):
+        copy!(cached, output).map_err(fs_error)?
+        println("hd_web Binaryen: cache hit")
+        return .Ok(())
+    create_dir_all!(directory).map_err(fs_error)?
+    using! reserved = temp_dir!("hd-web-opt-").map_err(fs_error)?
+    token := reserved.path.file_name().ok_or(ToolError.Host("temporary reservation has no name"))?
+    input := directory.join("$key-$token.input.wasm")
+    optimized := directory.join("$key-$token.output.wasm")
+    # The next using! registers this value by reference, keeping clean! writable.
+    # lint-allow: unbound-disposable
+    let mut cleanup = Cleanup { paths: [input, optimized], files: $.use(FsWrite) }
+    using! cleanup_ref = &mut cleanup
+    write_bytes!(input, bytes).map_err(fs_error)?
+    result := run!(
+        Command::new(meta.node)
+            .args([meta.optimizer, "$input", FEATURES..., PASSES..., "-o", "$optimized"])
+            .current_dir(root)
+            .input(.Inherit)
+            .stdout(.Inherit)
+            .stderr(.Inherit)
+            .env("BINARYEN_CORES", "2"),
+        .None,
+        180s,
+    )
+    if result.is_ok():
+        rename!(optimized, cached).map_err(fs_error)?
+        copy!(cached, output).map_err(fs_error)?
+    cleanup_ref.clean!()?
+    result
+
+@derive(Serialize)
+struct Download:
+    rawBytes: usize
+    gzipBytes: usize
+    binaryen: string
+    passes: List[string]
+
+# The persisted shape is flat, while the attribution model is reusable.
+# Serialize this typed view directly instead of allocating a Json tree for
+# every function/alias just to add the report's three outer fields.
+@derive(Serialize)
+struct AttributionReport:
+    stage: string = "linked-before-binaryen"
+    ownership: string
+    rawBytes: usize
+    sections: List[Section]
+    codeBytes: usize
+    functionBytes: usize
+    codeFramingBytes: i64
+    crates: List[Crate]
+    functions: List[Function]
+    gzipBytes: usize
+    download: Download
+
+fn attribution!(
+    root: Path,
+    raw: string,
+    map: Path,
+    bytes: List[u8],
+    directory: Path,
+    size: Size,
+    meta: Metadata,
+    bridge: &mut Bridge,
+) -> Result[void, ToolError] $ Console + Env + Process + Clock + FsRead + FsWrite:
+    copy!(map, directory.join("hd_web.map")).map_err(fs_error)?
+    demangled := directory.join("hd_web.demangled.map")
+    write_text!(demangled, "").map_err(fs_error)?
+    filter := env("LLVM_CXXFILT").unwrap_or("llvm-cxxfilt")
+    run!(
+        Command::new(filter)
+            .current_dir(root)
+            .input(.Piped)
+            .stdout(.Append(demangled))
+            .stderr(.Inherit),
+        .Some(raw),
+        30s,
+    )?
+    result := attribute(read_text!(demangled).map_err(fs_error)?, bytes, raw)?
+    # Preserve the exact linked snapshot even if another Cargo link replaces
+    # its output while the report is being assembled. The temporary guard owns it.
+    snapshot := map.with_extension("wasm")
+    write_bytes!(snapshot, bytes).map_err(fs_error)?
+    sizes := bridge.ask!::[List[Size]](Request { op: "sizes", paths: ["$snapshot"] })?
+    download := Download {
+        rawBytes: size.raw,
+        gzipBytes: size.gzip,
+        binaryen: meta.binaryen,
+        passes: PASSES,
+    }
+    persisted := AttributionReport {
+        ownership: result.ownership,
+        rawBytes: result.rawBytes,
+        sections: result.sections,
+        codeBytes: result.codeBytes,
+        functionBytes: result.functionBytes,
+        codeFramingBytes: result.codeFramingBytes,
+        crates: result.crates,
+        functions: result.functions,
+        gzipBytes: sizes[0].gzip,
+        download,
+    }
+    write_text!(directory.join("hd_web.json"), encode_pretty(persisted) + "\n").map_err(fs_error)?
+    println("Link attribution (before Binaryen):")
+    print(table(result.crates))
+    .Ok(())
+
+fn engine!(
+    compiler: Path,
+    std: Path,
+    assets: Path,
+    bridge: &mut Bridge,
+) -> Result[void, ToolError] $ Console + FsRead + FsWrite:
+    using! reserved = temp_dir!("hd-web-engine-").map_err(fs_error)?
+    token := reserved.path.file_name().ok_or(ToolError.Host("temporary reservation has no name"))?
+    temporary := assets.join(".$token.wasm")
+    # The next using! registers this value by reference, keeping clean! writable.
+    # lint-allow: unbound-disposable
+    let mut cleanup = Cleanup { paths: [temporary], files: $.use(FsWrite) }
+    using! cleanup_ref = &mut cleanup
+    size := bridge.ask!::[Size](
+        Request { op: "engine", compiler: "$compiler", std: "$std", output: "$temporary" },
+    )?
+    file := "hd-engine-${sha256(read_bytes!(temporary).map_err(fs_error)?).to_hex()}.wasm"
+    rename!(temporary, assets.join(file)).map_err(fs_error)?
+    cleanup_ref.clean!()?
+    metadata := assets.join("hd-std.json")
+    parsed := parse(read_text!(metadata).map_err(fs_error)?)
+        .map_err(fn(error): ToolError.Host("$error"))?
+    let .Object(fields) = parsed else:
+        return .Err(.Host("std asset metadata is not an object"))
+    let mut object = fields
+    object.set("engine", to_json(file))
+    write_text!(metadata, encode(Json.Object(object)) + "\n").map_err(fs_error)?
+    report("property engine", size)
+    .Ok(())
+
+fn build_crate!(
+    root: Path,
+    target: Path,
+    crate: string,
+    selection: (Path, Path)?,
+    meta: Metadata,
+    bridge: &mut Bridge,
+) -> Result[void, ToolError] $ Console + Env + Process + Clock + FsRead + FsWrite:
+    log := target.join("$crate-web-build.jsonl")
+    assets := root.join("website/playground/assets")
+    let args = [
+        "rustc",
+        "-j",
+        "2",
+        "-p",
+        crate,
+        "--lib",
+        "--crate-type",
+        "cdylib",
+        "--target",
+        "wasm32-unknown-unknown",
+        "--profile",
+        "web",
+        "--message-format=json-render-diagnostics",
+        "--",
+        "-C",
+        "link-arg=--compress-relocations",
+    ]
+    if crate == "hd_web":
+        args = [args..., "-C", "link-arg=-zstack-size=2097152"]
+    match selection:
+        .Some((_directory, map)) => args = [args..., "-C", "link-arg=-Map=$map"]
+        .None => pass
+    write_text!(log, "").map_err(fs_error)?
+    run!(
+        Command::new("cargo")
+            .args(args)
+            .current_dir(root)
+            .input(.Null)
+            .stdout(.Append(log))
+            .stderr(.Inherit),
+        .None,
+        900s,
+    )?
+    create_dir_all!(assets).map_err(fs_error)?
+    output := assets.join("$crate.wasm")
+    linked := target.join("wasm32-unknown-unknown/web/$crate.wasm")
+    bytes := read_bytes!(linked).map_err(fs_error)?
+    if crate == "hd_web":
+        optimize!(root, target, bytes, output, meta)?
+    else:
+        copy!(linked, output).map_err(fs_error)?
+    sizes := bridge.ask!::[List[Size]](Request { op: "sizes", paths: ["$output"] })?
+    size := sizes[0]
+    report("$crate.wasm", size)
+    if crate == "hd_web":
+        bundle := resolved(root, build_output(read_text!(log).map_err(fs_error)?)?)
+            .join("hd-std.bundle")
+        asset := write_browser!(bundle, assets)?
+        sizes := bridge.ask!::[List[Size]](Request { op: "sizes", paths: ["$asset"] })?
+        report("browser std bundle", sizes[0])
+        engine!(output, asset, assets, bridge)?
+    match selection:
+        .Some((directory, map)) =>
+            attribution!(
+                root,
+                read_text!(map).map_err(fs_error)?,
+                map,
+                bytes,
+                directory,
+                size,
+                meta,
+                bridge,
+            )?
+        .None => pass
+    .Ok(())
+
+pub fn build!(
+    root: Path,
+    target: Path,
+    meta: Metadata,
+    bridge: &mut Bridge,
+) -> Result[void, ToolError] $ Console + Env + Process + Clock + FsRead + FsWrite:
+    create_dir_all!(target).map_err(fs_error)?
+    for crate in ["hd_web", "hd_wat"]:
+        selected := if crate == "hd_web":
+            env("HD_WEB_SIZE_REPORT").filter(fn(value): !value.is_empty())
+        else:
+            .None
+        match selected:
+            .Some(path) =>
+                directory := resolved(root, path)
+                create_dir_all!(directory).map_err(fs_error)?
+                # A fresh map path forces this link only; std's temporary
+                # resource removes it after the final report has copied it.
+                using! temporary = temp_dir!("hd-web-link").map_err(fs_error)?
+                build_crate!(
+                    root,
+                    target,
+                    crate,
+                    .Some((directory, temporary.path.join("hd_web.map"))),
+                    meta,
+                    bridge,
+                )?
+            .None => build_crate!(root, target, crate, .None, meta, bridge)?
+    .Ok(())
+
+tests:
+    it("web build: byte labels retain ECMAScript exact midpoint rounding"):
+        assert_equal(format_bytes(125000), "125000 B (0.13 MB)")
+        assert_equal(format_bytes(1005000), "1005000 B (1.00 MB)")
+        assert_equal(format_bytes(1234567), "1234567 B (1.23 MB)")
+
+    use std.fs.{MemoryFs, Entry, File, OpenOptions}
+    use std.process.ScriptedProcess
+    use std.time.{ManualClock, Timestamp}
+    use std.console.MemoryConsole
+
+    struct TracedFs:
+        inner: *mut MemoryFs
+        calls: *mut List[string]
+
+    impl FsRead for TracedFs:
+        fn read_bytes!(self, path: Path) -> Result[List[u8], FsError]:
+            self.calls.push("read_bytes")
+            self.inner.read_bytes!(path)
+        fn read_text!(self, path: Path) -> Result[string, FsError]:
+            self.calls.push("read_text")
+            self.inner.read_text!(path)
+        fn list_dir!(self, path: Path) -> Result[List[Entry], FsError]:
+            self.calls.push("list_dir")
+            self.inner.list_dir!(path)
+        fn stat!(self, path: Path) -> Result[Entry?, FsError]:
+            self.calls.push("stat")
+            self.inner.stat!(path)
+        fn canonicalize!(self, path: Path) -> Result[Path, FsError]:
+            self.calls.push("canonicalize")
+            self.inner.canonicalize!(path)
+
+    impl FsWrite for TracedFs:
+        fn open_options!(
+            *mut self,
+            path: Path,
+            options: OpenOptions,
+        ) -> Result[*mut dyn File, FsError]:
+            self.calls.push("open_options")
+            self.inner.open_options!(path, options)
+        fn create_dir!(&mut self, path: Path) -> Result[void, FsError]:
+            self.calls.push("create_dir")
+            self.inner.create_dir!(path)
+        fn remove_file!(&mut self, path: Path) -> Result[void, FsError]:
+            self.calls.push("remove_file")
+            self.inner.remove_file!(path)
+        fn remove_dir!(&mut self, path: Path) -> Result[void, FsError]:
+            self.calls.push("remove_dir")
+            self.inner.remove_dir!(path)
+        fn hard_link!(&mut self, original: Path, link: Path) -> Result[void, FsError]:
+            self.calls.push("hard_link")
+            self.inner.hard_link!(original, link)
+        fn set_readonly!(&mut self, path: Path, readonly: bool) -> Result[void, FsError]:
+            self.calls.push("set_readonly")
+            self.inner.set_readonly!(path, readonly)
+        fn write_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]:
+            self.calls.push("write_bytes")
+            self.inner.write_bytes!(path, bytes)
+        fn write_text!(&mut self, path: Path, text: string) -> Result[void, FsError]:
+            self.calls.push("write_text")
+            self.inner.write_text!(path, text)
+        fn append_text!(&mut self, path: Path, text: string) -> Result[void, FsError]:
+            self.calls.push("append_text")
+            self.inner.append_text!(path, text)
+        fn create_dir_all!(&mut self, path: Path) -> Result[void, FsError]:
+            self.calls.push("create_dir_all")
+            self.inner.create_dir_all!(path)
+        fn remove!(&mut self, path: Path) -> Result[void, FsError]:
+            self.calls.push("remove")
+            self.inner.remove!(path)
+        fn rename!(&mut self, from: Path, to: Path) -> Result[void, FsError]:
+            self.calls.push("rename")
+            self.inner.rename!(from, to)
+        fn copy!(&mut self, from: Path, to: Path) -> Result[void, FsError]:
+            self.calls.push("copy")
+            self.inner.copy!(from, to)
+        fn create_temp_dir!(&mut self, prefix: string) -> Result[Path, FsError]:
+            self.calls.push("create_temp_dir")
+            self.inner.create_temp_dir!(prefix)
+        fn remove_dir_all!(&mut self, path: Path) -> Result[void, FsError]:
+            self.calls.push("remove_dir_all")
+            self.inner.remove_dir_all!(path)
+        fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]:
+            self.calls.push("append_bytes")
+            self.inner.append_bytes!(path, bytes)
+        fn symlink!(&mut self, target: Path, link: Path) -> Result[void, FsError]:
+            self.calls.push("symlink")
+            self.inner.symlink!(target, link)
+        fn set_permissions!(&mut self, path: Path, mode: u32) -> Result[void, FsError]:
+            self.calls.push("set_permissions")
+            self.inner.set_permissions!(path, mode)
+
+    it("web build: warm cache work stays flat at 100 and 1000 entries"):
+        for width in [100, 1000]:
+            fs := MemoryFs::new()
+            bytes := [0u8, 97, 115, 109, 1, 0, 0, 0]
+            meta := Metadata { node: "node", optimizer: "must-not-run", binaryen: "132" }
+            key := Sha256::new()
+                .update(bytes)
+                .update(encode((meta.binaryen, FEATURES, PASSES)).to_utf8())
+                .finish()
+                .to_hex()
+            assert(fs.create_dir_all!(Path("target/web-compiler-opt")).is_ok())
+            for i in 0..width:
+                assert(fs.write_bytes!(Path("target/web-compiler-opt/unused-$i.wasm"), []).is_ok())
+            assert(fs.write_bytes!(Path("target/web-compiler-opt/$key.wasm"), bytes).is_ok())
+            let calls: *mut List[string] = box([])
+            traced := box(TracedFs { inner: fs, calls })
+            process := ScriptedProcess::new()
+            clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+            console := MemoryConsole::new()
+            $.with(FsRead=traced, FsWrite=traced, Process=process, Clock=clock, Console=console):
+                assert(
+                    optimize!(Path("."), Path("target"), bytes, Path("optimized.wasm"), meta)
+                        .is_ok(),
+                )
+            assert_equal(*calls, ["stat", "copy"])
+            assert(process.spawned().is_empty())
+            assert_equal(fs.read_bytes!(Path("optimized.wasm")).unwrap(), bytes)

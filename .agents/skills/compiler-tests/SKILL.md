@@ -248,7 +248,7 @@ Every perf change reports the same table, so results compare across jobs.
 - **Sizes:**
   - hello.wasm in dev and release; unexplained growth blocks the commit;
   - each program's Wasm bytes;
-  - the web compiler's gzip size (`node scripts/build-web-compiler.ts`;
+  - the web compiler's gzip size (`bash scripts/hd-tools.sh build-web-compiler`;
     3 MB is the current cap; `website/test/web-compiler-smoke.ts` records the owner decision).
 - **Compile time:** json release compile, cold cache, interleaved. The
   compiler must not get slower.

@@ -1,0 +1,44 @@
+use pkg.doc_files.ToolError
+use pkg.std_assets.resolved
+use pkg.web_build.build
+use pkg.web_node.{Bridge, Metadata, Request}
+use std.cli.{Args, args}
+use std.console.eprintln
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, env}
+use std.path.Path
+use std.process.{Command, Process, ExitCode}
+use std.time.Clock
+
+fn run!() -> Result[void, ToolError] $ Args + Console + Env + FsRead + FsWrite + Process + Clock:
+    if !args().is_empty():
+        return .Err(.Host("usage: build-web-compiler"))
+    root := Path(env("HD_TOOLS_ROOT").unwrap_or(".."))
+    target := resolved(root, env("CARGO_TARGET_DIR").unwrap_or("target"))
+    # One persistent Node child provides only Node/WebAssembly primitives.
+    let mut child = Command::new("node")
+        .args(["${root.join("host/web-build.ts")}"])
+        .current_dir(root)
+        .input(.Piped)
+        .stdout(.Piped)
+        .stderr(.Inherit)
+        .spawn!()
+        .map_err(fn(error): ToolError.Host("web primitives: $error"))?
+    input := child.take_stdin().ok_or(ToolError.Host("web primitives have no input pipe"))?
+    output := child.take_stdout().ok_or(ToolError.Host("web primitives have no output pipe"))?
+    let mut bridge = Bridge::new(input, output)
+    meta := bridge.ask!::[Metadata](Request { op: "meta" })?
+    result := build!(root, target, meta, &mut bridge)
+    bridge.input.close()
+    status := child.wait!().map_err(fn(error): ToolError.Host("web primitives: $error"))?
+    result?
+    if status.status != 0:
+        return .Err(.Host("web primitives exited with status ${status.status}"))
+    .Ok(())
+
+pub fn main!() -> ExitCode $ Args + Console + Env + FsRead + FsWrite + Process + Clock:
+    match run!():
+        .Ok(_) => ExitCode(0)
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)

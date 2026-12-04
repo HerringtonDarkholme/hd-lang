@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build:web-compiler": "node scripts/build-web-compiler.ts",
+    "build:web-compiler": "bash scripts/hd-tools.sh build-web-compiler",
     "check": "pnpm run check:types && pnpm run check:host-sources && pnpm run check:spec-sync && pnpm run check:cost && pnpm run check:typescript-sources && pnpm run lint && pnpm run format:check && pnpm test && pnpm run check:spec",
     "check:types": "tsc --noEmit && tsc --noEmit -p website/playground",
     "check:host-sources": "bash scripts/hd-tools.sh check-host-sources",

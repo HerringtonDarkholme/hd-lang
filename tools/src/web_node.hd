@@ -1,0 +1,95 @@
+use pkg.doc_files.ToolError
+use std.encoding.{Serialize, Deserialize}
+use std.encoding.json.{encode, decode}
+use std.io.BufReader
+use std.process.{ChildStdin, ChildOutput}
+
+@derive(Serialize)
+pub struct Request:
+    pub op: string
+    pub paths: List[string] = []
+    pub compiler: string = ""
+    pub std: string = ""
+    pub output: string = ""
+
+@derive(Deserialize)
+pub struct Metadata:
+    pub node: string
+    pub optimizer: string
+    pub binaryen: string
+
+@derive(Deserialize, Serialize)
+pub struct Size:
+    pub raw: usize
+    pub gzip: usize
+
+@derive(Deserialize)
+struct Reply[T < Deserialize]:
+    ok: bool
+    value: T? = .None
+    error: string = ""
+
+pub struct Bridge:
+    pub input: *mut dyn ChildStdin
+    output: BufReader[*mut dyn ChildOutput]
+
+impl Bridge:
+    pub fn new(input: *mut dyn ChildStdin, output: *mut dyn ChildOutput) -> Bridge:
+        Bridge { input, output: BufReader::new(output) }
+
+    # cost: one request and one reply; the persistent child starts only once.
+    pub fn ask![T < Deserialize](&mut self, request: Request) -> Result[T, ToolError]:
+        self.input.write!((encode(request) + "\n").to_utf8())
+            .map_err(fn(error): ToolError.Host("web primitive input: $error"))?
+        line := self.output.read_line!()
+            .map_err(fn(error): ToolError.Host("web primitive output: $error"))?
+            .ok_or(ToolError.Host("web primitive ended before its reply"))?
+        reply := decode::[Reply[T]](line)
+            .map_err(fn(error): ToolError.Host("web primitive reply: $error"))?
+        if !reply.ok:
+            return .Err(.Host(reply.error))
+        reply.value.ok_or(ToolError.Host("web primitive reply has no value"))
+
+tests:
+    use std.process.{Command, Process, ScriptedProcess, ScriptedChild}
+
+    it("web bridge: typed replies preserve framing and send one request per call"):
+        process := ScriptedProcess::new()
+        process.reply_spawn(
+            "adapter",
+            ScriptedChild {
+                stdout: "{\"ok\":true,\"value\":{\"node\":\"node\",\"optimizer\":\"opt\",\"binaryen\":\"132\"}}\n{\"ok\":true,\"value\":[{\"raw\":8,\"gzip\":20}]}\n",
+            },
+        )
+        $.with(Process=process):
+            let mut child = Command::new("adapter").input(.Piped).stdout(.Piped).spawn!().unwrap()
+            let mut bridge = Bridge::new(child.take_stdin().unwrap(), child.take_stdout().unwrap())
+            meta := bridge.ask!::[Metadata](Request { op: "meta" }).expect("metadata")
+            assert_equal((meta.node, meta.optimizer, meta.binaryen), ("node", "opt", "132"))
+            sizes := bridge.ask!::[List[Size]](Request { op: "sizes", paths: ["module"] })
+                .expect("sizes")
+            assert_equal((sizes[0].raw, sizes[0].gzip), (8, 20))
+            bridge.input.close()
+            _ := child.wait!().unwrap()
+        let count = 0
+        for _ in process.spawned()[0].stdin.lines():
+            count += 1
+        assert_equal(count, 2)
+
+    it("web bridge: adapter failures and absent replies are explicit errors"):
+        for text in ["{\"ok\":false,\"error\":\"primitive failed\"}\n", ""]:
+            process := ScriptedProcess::new()
+            process.reply_spawn("adapter", ScriptedChild { stdout: text })
+            $.with(Process=process):
+                let mut child = Command::new("adapter")
+                    .input(.Piped)
+                    .stdout(.Piped)
+                    .spawn!()
+                    .unwrap()
+                let mut bridge = Bridge::new(
+                    child.take_stdin().unwrap(),
+                    child.take_stdout().unwrap(),
+                )
+                assert(bridge.ask!::[Metadata](Request { op: "meta" }).is_err())
+                bridge.input.close()
+                _ := child.wait!().unwrap()

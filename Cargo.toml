@@ -100,7 +100,7 @@ strip = "symbols"
 # The playground compiler uses fat LTO and z for every crate (owner,
 # 2026-11-30, #1558). Before Binaryen, all-z reduced gzip 2,979,025 ->
 # 2,767,170 B; JSON cold 859 -> 1,089 ms. The owner accepts that tradeoff.
-# scripts/build-web-compiler.ts additionally runs pinned Binaryen passes.
+# tools/tasks/build-web-compiler.hd additionally runs pinned Binaryen passes.
 [profile.web]
 inherits = "release"
 lto = true

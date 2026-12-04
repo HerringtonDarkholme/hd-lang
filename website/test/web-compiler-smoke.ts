@@ -1,6 +1,6 @@
 import { readCompilerStd } from "../src/std-assets.ts";
 // Smoke test of the playground's compiler wasm (crates/hd_web/DESIGN.md §7, W3).
-// Loads website/playground/assets/hd_web.wasm (build-web-compiler.ts writes
+// Loads website/playground/assets/hd_web.wasm (the HD build-web-compiler task writes
 // it), compiles a conformance fixture through the four exports (the
 // playground's own wire module, compiler-wire.ts), runs the
 // program with host/run.ts as `hd run` on Node does, and checks its
@@ -33,7 +33,7 @@ import {
   encodeRequest,
   type CompilerExports,
 } from "../playground/src/compiler-wire.ts";
-import { COMPILER_WASM, WAT_WASM, formatBytes, sizes } from "../../scripts/build-web-compiler.ts";
+import { COMPILER_WASM, WAT_WASM, formatBytes, sizes } from "../../host/web-build.ts";
 import { createWatPrinter } from "../playground/src/wat-printer.ts";
 import { createNodeSession } from "../../host/node-session.ts";
 

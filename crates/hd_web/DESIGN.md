@@ -14,7 +14,7 @@ in the browser. The general design is in
 
 `hd_web` is a `cdylib` (`--profile web`: release plus LTO, one codegen
 unit, `opt-level = "z"` for every crate, `panic = "abort"`, `strip`), linked with
-`--compress-relocations` by `scripts/build-web-compiler.ts`. It depends on
+`--compress-relocations` by `tools/tasks/build-web-compiler.hd`. It depends on
 `hd_driver` with `default-features = false`, so the driver's `threads`
 feature (which enables `hd_sched/threads` and `Executor::Pool`) and
 rayon stay out of the wasm tree; `hd_command` turns the feature on. The driver's

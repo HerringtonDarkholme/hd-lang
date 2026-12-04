@@ -150,8 +150,9 @@ test("tokens concatenate back to the text the compiler wasm prints", async () =>
   // build outputs, built when a checkout has none.
   const wasm = resolve(import.meta.dirname, "../assets/hd_web.wasm");
   if (!existsSync(wasm) || !existsSync(resolve(import.meta.dirname, "../assets/hd_wat.wasm"))) {
-    execFileSync(process.execPath, [resolve(root, "scripts/build-web-compiler.ts")], {
+    execFileSync("bash", [resolve(root, "scripts/hd-tools.sh"), "build-web-compiler"], {
       stdio: "inherit",
+      timeout: 40 * 60_000,
     });
   }
   const { instance } = await instantiateCompiler(await readFile(wasm), readCompilerStd());
