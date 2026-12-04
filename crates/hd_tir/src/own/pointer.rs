@@ -400,11 +400,14 @@ pub fn decide(cx: &(impl Context + Sync)) -> Decisions {
             .iter()
             .any(|&i| b.tags[i] == Tag::LoanBegin)
     };
+    let bodies: Vec<(InstId, &Body)> = ids
+        .iter()
+        .map(|id| (*id, cx.body(*id).expect("body")))
+        .collect();
     let mut lent: Vec<&Body> = Vec::new();
     let mut lent_at: HashMap<usize, usize> = HashMap::default();
-    for id in &ids {
-        let b = cx.body(*id).expect("body");
-        if loans(*id, b) {
+    for &(id, b) in &bodies {
+        if loans(id, b) {
             lent_at
                 .entry(std::ptr::from_ref(b).addr())
                 .or_insert_with(|| {
@@ -415,20 +418,19 @@ pub fn decide(cx: &(impl Context + Sync)) -> Decisions {
     }
     let topos = cx.map(&lent, |b| crate::ir::Topology::new(b));
     let cx_out = &out;
-    let kept = cx.map(&ids, |id| {
-        let b = cx.body(*id).expect("body");
-        if !loans(*id, b) {
+    let kept = cx.map(&bodies, |&(id, b)| {
+        if !loans(id, b) {
             return Vec::new();
         }
         let topo = &topos[lent_at[&std::ptr::from_ref(b).addr()]];
-        let own_accs = &accs[id];
+        let own_accs = &accs[&id];
         kept_loans(
             cx,
             cx_out,
-            *id,
+            id,
             b,
             topo,
-            &roots[id],
+            &roots[&id],
             own_accs,
             &|t, excl, own| program(&count_w, &count_r, t, excl, own),
             &|| EffectIndex::new(own_accs, &sums),
