@@ -29,11 +29,7 @@ tests:
 
     it("a path field reads back what it wrote"):
         assert_equal(decode::[Report](encode(report())), .Ok(report()), reason="round trip")
-        assert_equal(
-            decode::[Path]("\"a//b/./c\""),
-            .Ok(Path("a//b/./c")),
-            reason="not normalized",
-        )
+        assert_equal(decode::[Path]("\"a//b/./c\""), .Ok(Path("a//b/./c")), reason="not normalized")
 
     it("a value that is not text names Path"):
         assert_equal(decode::[Path]("1"), .Err(JsonError.WrongType("$", "Path")), reason="number")
