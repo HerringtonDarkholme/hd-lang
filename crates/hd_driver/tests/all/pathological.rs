@@ -6196,3 +6196,46 @@ fn repeated_checks_behind_a_reference_cost_linear_hoist_scans() {
         }
     });
 }
+
+// Checker: #2623, a call cycle's inferred row settles by a worklist, so each
+// edge is revisited only when its callee's row grew.
+/// The issue's `gen.py N fwd`, with `fan` calls per function: a cycle of `n`
+/// functions, `g_i` calling the next `fan` ones in source order, the last
+/// printing, so the inferred `$ Console` crosses the whole cycle.
+fn call_cycle(n: usize, fan: usize) -> String {
+    let mut s = String::new();
+    for i in 0..n {
+        let _ = writeln!(
+            s,
+            "fn g{i}(n: i32) -> i32:\n    if n == 0:\n        return 0"
+        );
+        if i == n - 1 {
+            s.push_str("    println(\"x\")\n");
+        }
+        for k in 1..=fan {
+            let _ = writeln!(s, "    g{}(n - 1)", (i + k) % n);
+        }
+        s.push('\n');
+    }
+    s.push_str("pub fn main() -> void $ Console:\n    println(g0(3))\n");
+    s
+}
+
+#[test]
+fn call_cycle_rows_cost_linear_solve_work_in_width_and_fan() {
+    for fan in [1, 20] {
+        let mut base = 0;
+        for n in [200, 2000] {
+            let (out, work) =
+                hd_check::work::count_solve_work(|| compile(&call_cycle(n, fan), &Goal::Analyze));
+            assert!(out.diags.is_empty(), "{n}: {}", out.render());
+            if n == 200 {
+                base = work;
+            }
+            assert!(
+                base > 0 && work <= 10 * base + base / 2,
+                "fan {fan}: solve work for 200 and {n} functions: {base}, {work}"
+            );
+        }
+    }
+}
