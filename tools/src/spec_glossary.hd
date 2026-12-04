@@ -201,7 +201,7 @@ fn bold_terms(text: string, patterns: &Patterns) -> List[string]:
             || !patterns.letter.is_match(term)
         ):
             continue
-        if [for split_piece in normalized(term).split(" ") => split_piece].len() <= 6:
+        if normalized(term).split(" ").count() <= 6:
             terms.push(term)
     terms
 

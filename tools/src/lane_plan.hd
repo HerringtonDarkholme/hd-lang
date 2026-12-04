@@ -303,7 +303,7 @@ pub fn build(
         arguments := cargo(
             ["-p", "hd_driver", "--test", "conformance", CONFORMANCE, "--", "--exact"],
         )
-        why := "${[for split_piece in cases.split(",") => split_piece].len()} case(s): named plus changed fixtures"
+        why := "${cases.split(",").count()} case(s): named plus changed fixtures"
         only := [("HD_CONFORMANCE_ONLY", cases)]
         add(&mut steps, "conf_dev", why, arguments, only)
         add(&mut steps, "conf_checked", why, arguments, [only..., ("HD_CONFORMANCE_CHECKED", "1")])

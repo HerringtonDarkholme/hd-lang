@@ -109,7 +109,7 @@ pub fn tsv!(
         _ := lines.pop()
     if lines.get(0) != .Some(header):
         return .Err(ToolError.Host("conformance/$name: header must be $header"))
-    width := [for split_piece in header.split("\t") => split_piece].len()
+    width := header.split("\t").count()
     let mut rows: List[List[string]] = []
     for index in 1..lines.len():
         fields := [for split_piece in lines[index].split("\t") => split_piece]

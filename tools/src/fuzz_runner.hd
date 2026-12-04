@@ -497,7 +497,7 @@ pub fn main() -> void: pass
             assert(!reduced.contains("irrelevant"))
             assert(reduced.contains("fn checksum() -> i64: 0i64"))
             assert(reduced.contains("pub fn main()"))
-        assert(stats.reductions <= 4 * [for split_piece in source.split("\n") => split_piece].len())
+        assert(stats.reductions <= 4 * source.split("\n").count())
         assert(!process.received().is_empty())
 
     it("intentional checked overflow compares release to a wrapping reference"):
