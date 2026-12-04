@@ -1,0 +1,20 @@
+# @dump: stdout
+# @build: dev | checked | release
+# The control for a condition binding (#2754): a `match` consumes the
+# popped `Token?` and moves its payload to `consume`, once.
+use std.collections.UniqList
+
+struct Token:
+    value: usize
+
+impl !Copy for Token
+
+fn consume!(token: Token) -> void $ Console:
+    println(token.value)
+
+pub fn main!() -> void $ Console:
+    let mut tokens: UniqList[Token] = UniqList::new()
+    tokens.push(Token { value: 42 })
+    match tokens.pop():
+        .Some(token) => consume!(token)
+        .None => pass

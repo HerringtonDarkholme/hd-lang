@@ -307,6 +307,13 @@ pub trait World {
     /// Whether the parent of the module at `module` re-exports it
     /// (`module.use.facade.module`); `None` when no module has that path.
     fn published(&self, module: &str) -> Option<bool>;
+    /// The file, relative to its package, that would be the missing
+    /// module `module` under the package's source root but lies outside
+    /// it (`hd_project::ModuleTable::outside_source`), for
+    /// `unknown-module`'s layout hint.
+    fn outside_source(&self, _module: &str) -> Option<String> {
+        None
+    }
     fn iface(&self, unit: u32) -> Option<Arc<UnitIface>>;
     /// Explicit immutable std advice, independent of the checked interfaces.
     fn import_hints(&self) -> crate::iface::ImportHints<'_>;
@@ -407,6 +414,9 @@ impl World for Recorded<'_> {
         self.module(module);
         self.world.published(module)
     }
+    fn outside_source(&self, module: &str) -> Option<String> {
+        self.world.outside_source(module)
+    }
     fn iface(&self, unit: u32) -> Option<Arc<UnitIface>> {
         if !self.held() {
             let mut r = self.lock();
@@ -461,29 +471,38 @@ impl UseDecl {
         self.path.join(".")
     }
 
-    fn missing_module(&self, module: &str) -> String {
+    fn missing_module(&self, module: &str, world: &dyn World) -> String {
         missing_module_diagnostic(
             module,
             &self.written_path,
             self.doc_test,
             &self.written_root,
+            world.outside_source(module).as_deref(),
         )
     }
 }
 
-/// Formats a missing module found in either skim metadata or full resolution.
+/// Formats a missing module found in either skim metadata or full
+/// resolution. `outside` is the file that would be the module under its
+/// package's source root but lies outside it.
 #[must_use]
 pub fn missing_module_diagnostic(
     module: &str,
     written_path: &str,
     doc_test: bool,
     written_root: &str,
+    outside: Option<&str>,
 ) -> String {
     let written = doc_test || module.split('.').any(|s| matches!(s, "$tests" | "$tasks"));
     let path = if written { written_path } else { module };
     let mut message = format!("no module named `{path}`");
     if doc_test && written_root == "pkg" {
         message.push_str("; doc tests see only library modules, not the executable's declarations");
+    }
+    if let Some(file) = outside {
+        message.push_str("; found `");
+        message.push_str(file);
+        message.push_str("` at the package root; modules live under `src/`");
     }
     message
 }
@@ -2014,7 +2033,7 @@ fn bind_uses(
         if let Some(group) = &u.group {
             {
                 if !r.module_exists(&module) {
-                    let msg = u.missing_module(&module);
+                    let msg = u.missing_module(&module, r.cx.world);
                     diags.error(Code::UnknownModule, u.span, &msg);
                     poison_use(scope, names, u, row);
                     continue;
@@ -2101,8 +2120,12 @@ fn bind_uses(
                 } else if let Some((d, k)) = as_decl {
                     bind_item(scope, local, d, Origin::Use, row);
                     kinds.insert(d, k);
-                } else if !r.module_exists(&parent) {
-                    let msg = u.missing_module(&parent);
+                } else if parent.is_empty() || !r.module_exists(&parent) {
+                    // A one-segment path (`use pkg as root`) names a
+                    // module alone; a longer one, a module or a
+                    // declaration of its parent.
+                    let missing = if parent.is_empty() { &module } else { &parent };
+                    let msg = u.missing_module(missing, r.cx.world);
                     diags.error(Code::UnknownModule, u.span, &msg);
                     bind_poison(scope, local, use_origin(u), row);
                 } else {

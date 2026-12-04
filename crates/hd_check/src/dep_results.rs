@@ -6080,6 +6080,23 @@ struct Scope {
     lo: u32,
     hi: u32,
     lp: Option<(u32, u32)>,
+    /// A binding expression's suite start and its name's node: the
+    /// expressions around `(name := e)`, up to that suite, complete after
+    /// it binds, so they use the name in scope (`expr.bind.one-name`), as
+    /// a method call on the binding's place does.
+    binder: Option<(u32, u32)>,
+}
+
+impl Scope {
+    /// Whether node `u` lies in this scope: after the binding in its
+    /// suite, or an expression around a binding expression's name.
+    fn covers(&self, tree: &GreenTree, u: NodeIdx) -> bool {
+        let x = u.raw();
+        (self.lo <= x && x < self.hi)
+            || self
+                .binder
+                .is_some_and(|(top, name)| top < x && x <= name && tree.node(u).end().raw() > name)
+    }
 }
 
 /// The node that declares origin `o`, a binding's pattern or a compiler
@@ -6242,6 +6259,8 @@ fn scope_of(ix: &mut ScopeIndex<'_>, n: NodeIdx, temp: bool) -> Option<Scope> {
     let x = n.raw();
     let lp = ix.lp(n);
     let mut lo = temp.then_some(x);
+    // A binding expression's name node.
+    let mut name = None;
     // The node asked and its child on the path from `n`.
     let mut at = (n, None);
     loop {
@@ -6250,6 +6269,9 @@ fn scope_of(ix: &mut ScopeIndex<'_>, n: NodeIdx, temp: bool) -> Option<Scope> {
         let region = match p.kind() {
             SyntaxKind::LetStmt | SyntaxKind::BindingExpr if lo.is_none() => {
                 lo = Some(ph);
+                if p.kind() == SyntaxKind::BindingExpr {
+                    name = p.children().next().map(|c| c.index().raw());
+                }
                 None
             }
             SyntaxKind::MatchArm if lo.is_none() => Some((pl, ph)),
@@ -6266,7 +6288,8 @@ fn scope_of(ix: &mut ScopeIndex<'_>, n: NodeIdx, temp: bool) -> Option<Scope> {
             _ => None,
         };
         if let Some((lo, hi)) = region {
-            return Some(Scope { lo, hi, lp });
+            let binder = name.map(|name| (p.index().raw(), name));
+            return Some(Scope { lo, hi, lp, binder });
         }
         let (up, child) = if lo.is_none() {
             ix.anchor(at.0)?
@@ -6307,7 +6330,7 @@ fn scoped_uses(
             };
             let u = at.raw();
             let in_loop = |n: u32| sc.lp.is_some_and(|(lo, hi)| lo <= n && n < hi);
-            let earlier = if sc.lo <= u && u < sc.hi {
+            let earlier = if sc.covers(ix.tree, at) {
                 // In scope, but a binding declared outside the local's
                 // loop may hold an earlier iteration's reference.
                 let kept = st

@@ -1,0 +1,18 @@
+# @dump: diagnostics
+# @main: src/main.hd
+# A dependency whose `lib.hd` and `marks.hd` lie beside its manifest,
+# not under `src/`, has neither module (#2747). Each use names the
+# missing module and the file found outside `src/`.
+use dep.defaults
+use dep.defaults.marks.mark
+
+pub fn main() -> void:
+    pass
+
+# @dependency: defaults
+# @file: lib.hd
+pub fn answer() -> i32:
+    42
+# @file: marks.hd
+pub fn mark() -> i32:
+    2

@@ -617,7 +617,16 @@ impl Ck<'_, '_> {
                 let [inner] = e.parts();
                 self.place_of(inner, want, use_)
             }
-            SyntaxKind::NameExpr => {
+            // `(name := e)` names its binding's place (`expr.bind.one-name`).
+            SyntaxKind::BindingExpr => {
+                let name = self.bound_name(e)?;
+                if name.kind() == SyntaxKind::BindingPattern {
+                    return self.place_of(name, want, use_);
+                }
+                let (r, t) = self.expr(e, want)?;
+                Ok(Some(Operand::Value(r, t)))
+            }
+            SyntaxKind::NameExpr | SyntaxKind::BindingPattern => {
                 let s = self.sym_of(e);
                 if let Some((l, d)) = self.find_local(s)
                     && !self.local_generics.contains_key(&l)

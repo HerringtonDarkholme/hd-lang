@@ -4813,6 +4813,7 @@ impl Ck<'_, '_> {
                 None => {}
             }
         }
+        let base = self.bound_name(base)?;
         // A `&self` or `&mut self` method on a place takes its address
         // (`fn.method.auto-address`).
         if let Some((recv, rt)) = self.auto_address(base, &name, true)? {
