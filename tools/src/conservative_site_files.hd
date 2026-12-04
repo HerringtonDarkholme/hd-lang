@@ -1,0 +1,277 @@
+use pkg.conservative_sites.{read_report, read_base, compare, measurement}
+use pkg.count_operations.verdict
+use pkg.doc_files.ToolError
+use std.console.{eprint, eprintln, print}
+use std.fs.{FsRead, FsWrite, create_dir_all, list_dir, read_text, stat, write_text}
+use std.path.Path
+use std.process.{Command, Process, ProcessError, ProcessOutput}
+use std.host.Env
+use std.task.{TimedOut, apply, timeout}
+use std.time.{Clock, s}
+
+pub fn options(args: List[string]) -> Result[Map[string, string], ToolError]:
+    let mut values: Map[string, string] = {}
+    let at = 0
+    while at < args.len():
+        name := args[at]
+        if (
+            !["--base", "--cost-ok", "--output", "--input", "--runner"].contains(&name)
+            || at + 1 >= args.len()
+            || args[at + 1].is_empty()
+        ):
+            return .Err(.Host("unknown/missing conservative-site argument: $name"))
+        values[name] = args[at + 1]
+        at += 2
+    .Ok(values)
+
+@error
+enum InvocationError:
+    @error("$error")
+    Process(
+        @from
+        error: ProcessError,
+    )
+    @error("count-reasons command deadline exceeded")
+    Deadline(
+        @from
+        error: TimedOut,
+    )
+
+pub fn build_reports!(
+    root: Path,
+    cwd: Path,
+    output: Path,
+    input: Path,
+    runner: string?,
+) -> Result[void, ToolError] $ Process + Clock + FsWrite:
+    arguments := ["count_reasons", "--exact", "--ignored", "--nocapture"]
+    command := if runner.is_some():
+        Command::new(string(cwd.join(runner.unwrap_or("")).normalize()))
+            .args(arguments)
+            .current_dir(root.join("crates/hd_driver"))
+    else:
+        Command::new("cargo")
+            .args(
+                [
+                    "test",
+                    "-q",
+                    "-j",
+                    "2",
+                    "-p",
+                    "hd_driver",
+                    "--test",
+                    "count_reasons",
+                    "--",
+                    arguments...,
+                ],
+            )
+            .current_dir(root)
+    _ := command.env_remove("HD_CORPUS_DEV")
+        .env("HD_CORPUS_EVERY", "1")
+        .env("HD_CORPUS_PARTS", "bench")
+        .env("HD_CORPUS_OUT", string(input))
+        .env("HD_CACHE", string(output.join("cache")))
+        .env("CARGO_BUILD_JOBS", "2")
+        .env("RUST_TEST_THREADS", "2")
+        .env("HD_TEST_JOBS", "2")
+    # Cost: one bounded existing runner, never a child per report row.
+    let result: Result[ProcessOutput, InvocationError] = apply!(timeout(600s, cleanup=2s)):
+        command.run!().map_err(fn(error): InvocationError.Process(error))
+    match result:
+        .Err(error) =>
+            write_text!(output.join("build.log"), "\n")
+                .map_err(fn(error): ToolError.Host("$error"))?
+            .Err(.Host("$error"))
+        .Ok(done) =>
+            if done.status != 0:
+                write_text!(output.join("build.log"), "${done.stdout}\n${done.stderr}")
+                    .map_err(fn(error): ToolError.Host("$error"))?
+                return .Err(
+                    .Host(
+                        "Command failed: ${command.program} ${command.args.join(" ")}\n${done.stderr}",
+                    ),
+                )
+            write_text!(output.join("build.log"), done.stdout)
+                .map_err(fn(error): ToolError.Host("$error"))
+
+pub fn run!(
+    root: Path,
+    cwd: Path,
+    values: Map[string, string],
+) -> Result[bool, ToolError] $ FsRead + FsWrite + Process + Clock + Console + Env:
+    output := cwd.join(
+        values.get("--output").unwrap_or(string(root.join("target/conservative-sites"))),
+    )
+        .normalize()
+    input := cwd.join(values.get("--input").unwrap_or(string(output.join("reports")))).normalize()
+    create_dir_all!(output).map_err(fn(error): ToolError.Host("$error"))?
+    if !values.contains_key("--input"):
+        build_reports!(root, cwd, output, input, values.get("--runner"))?
+    let mut programs: List[string] = []
+    for directory in ["bench/study", "bench/runtime/progs"]:
+        for entry in list_dir!(root.join(directory)).map_err(fn(error): ToolError.Host("$error"))?:
+            if entry.name.ends_with(".hd"):
+                programs.push("$directory/${entry.name}")
+    report := read_report(
+        read_text!(input.join("reasons.tsv")).map_err(fn(error): ToolError.Host("$error"))?,
+        read_text!(input.join("digests.tsv")).map_err(fn(error): ToolError.Host("$error"))?,
+        programs,
+    )?
+    write_text!(output.join("actual.json"), measurement(report))
+        .map_err(fn(error): ToolError.Host("$error"))?
+    let base: Map[string, u64]? = .None
+    if (base_path := values.get("--base")).is_some():
+        path := cwd.join(base_path.unwrap_or(""))
+        if stat!(path).map_err(fn(error): ToolError.Host("$error"))?.is_some():
+            match read_text!(path).map_err(fn(error): ToolError.Host("$error")).and_then(read_base):
+                .Ok(parsed) => base = .Some(parsed)
+                .Err(error) =>
+                    eprintln(
+                        "::warning::unreadable base ${base_path.unwrap_or("")} (Error: $error): report only",
+                    )
+    compared := compare(report, base)
+    let (text, failed) = verdict(&compared, base.is_some(), values.get("--cost-ok"))
+    summary := "$text\n${compared.table}"
+    write_text!(output.join("summary.md"), summary).map_err(fn(error): ToolError.Host("$error"))?
+    print(summary)
+    if failed:
+        eprint(compared.increases.join("\n") + "\nno Cost-OK line in the change\n")
+    .Ok(failed)
+
+tests:
+    use std.console.MemoryConsole
+    use std.fs.MemoryFs
+    use std.host.ScriptedEnv
+    use std.process.ScriptedProcess
+    use std.time.{ManualClock, Timestamp}
+
+    it(
+        "conservative runner preserves argv, cwd and inherited env while deleting sampling overrides",
+    ):
+        let runners: List[string?] = [.Some("bin/count_reasons"), .None]
+        for runner in runners:
+            fs := MemoryFs::new()
+            process := ScriptedProcess::new()
+            program := if runner.is_some(): "/work/bin/count_reasons" else: "cargo"
+            process.reply(program, .Ok(ProcessOutput { stdout: "built\n" }))
+            process.reply(
+                program,
+                .Ok(ProcessOutput { status: 1, stdout: "partial", stderr: "broken" }),
+            )
+            clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+            $.with(FsRead=fs, FsWrite=fs, Process=process, Clock=clock):
+                assert(create_dir_all!(Path("/output")).is_ok())
+                assert(
+                    build_reports!(
+                        Path("/repo"),
+                        Path("/work"),
+                        Path("/output"),
+                        Path("/input"),
+                        runner,
+                    )
+                        .is_ok(),
+                )
+                assert_equal(read_text!(Path("/output/build.log")).expect("log"), "built\n")
+                assert(
+                    build_reports!(
+                        Path("/repo"),
+                        Path("/work"),
+                        Path("/output"),
+                        Path("/input"),
+                        runner,
+                    )
+                        .is_err(),
+                )
+                assert_equal(
+                    read_text!(Path("/output/build.log")).expect("failed log"),
+                    "partial\nbroken",
+                )
+            calls := process.received()
+            assert_equal(calls.len(), 2)
+            call := calls[0]
+            filter := ["count_reasons", "--exact", "--ignored", "--nocapture"]
+            assert_equal(
+                call.args,
+                if runner.is_some():
+                    filter
+                else:
+                    [
+                        "test",
+                        "-q",
+                        "-j",
+                        "2",
+                        "-p",
+                        "hd_driver",
+                        "--test",
+                        "count_reasons",
+                        "--",
+                        filter...,
+                    ]
+            )
+            assert_equal(
+                call.current_dir,
+                .Some(Path(if runner.is_some(): "/repo/crates/hd_driver" else: "/repo"))
+            )
+            assert(!call.env_cleared)
+            assert_equal(
+                call.env,
+                [
+                    ("HD_CORPUS_DEV", .None),
+                    ("HD_CORPUS_EVERY", .Some("1")),
+                    ("HD_CORPUS_PARTS", .Some("bench")),
+                    ("HD_CORPUS_OUT", .Some("/input")),
+                    ("HD_CACHE", .Some("/output/cache")),
+                    ("CARGO_BUILD_JOBS", .Some("2")),
+                    ("RUST_TEST_THREADS", .Some("2")),
+                    ("HD_TEST_JOBS", .Some("2")),
+                ],
+            )
+
+    it("conservative CI sabotage fails an increase unless Cost-OK explains it"):
+        fs := MemoryFs::new()
+        process := ScriptedProcess::new()
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        console := MemoryConsole::new()
+        environment := ScriptedEnv::new({})
+        $.with(
+            FsRead=fs,
+            FsWrite=fs,
+            Process=process,
+            Clock=clock,
+            Console=console,
+            Env=environment,
+        ):
+            for path in ["/repo/bench/study", "/repo/bench/runtime/progs", "/input"]:
+                assert(create_dir_all!(Path(path)).is_ok())
+            assert(write_text!(Path("/repo/bench/study/loop.hd"), "").is_ok())
+            rows := "part\tside\treason\taction\tcount\nbench\t-\tbuilt\t-\t1\nbench\tapp\tconservative: entry\tretain\t1\n"
+            digests := "bench\tbench/study/loop.hd\t1234567890abcdef\n"
+            assert(write_text!(Path("/input/reasons.tsv"), rows).is_ok())
+            assert(write_text!(Path("/input/digests.tsv"), digests).is_ok())
+            actual := read_report(rows, digests, ["bench/study/loop.hd"]).expect("base")
+            assert(write_text!(Path("/input/base.json"), measurement(actual)).is_ok())
+            let mut values = options(
+                ["--input", "/input", "--output", "/output", "--base", "/input/base.json"],
+            )
+                .expect("options")
+            assert(!run!(Path("/repo"), Path("/work"), values).expect("same counts"))
+            assert(
+                write_text!(
+                    Path("/input/reasons.tsv"),
+                    rows.replace("\tretain\t1\n", "\tretain\t2\n"),
+                )
+                    .is_ok(),
+            )
+            assert(run!(Path("/repo"), Path("/work"), values).expect("increase"))
+            assert(console.error_output().join("").contains("conservative sites 1 -> 2 (+1)"))
+            values["--cost-ok"] = "One new pending path."
+            assert(!run!(Path("/repo"), Path("/work"), values).expect("accepted"))
+            values["--base"] = "/missing.json"
+            assert(!run!(Path("/repo"), Path("/work"), values).expect("missing base"))
+            assert(process.received().is_empty())
+
+    it("conservative options reject missing values and preserve last duplicate"):
+        assert(options(["--input"]).is_err())
+        assert(options(["--input", ""]).is_err())
+        assert(options(["--unknown", "x"]).is_err())
+        assert_equal(options(["--input", "a", "--input", "b"]).expect("duplicate")["--input"], "b")
