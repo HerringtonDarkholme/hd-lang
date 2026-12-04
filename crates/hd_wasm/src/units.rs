@@ -44,6 +44,11 @@ pub(crate) struct Keys<'i, 'a> {
     /// Each instance's kept loans and crossed objects (`Facts::kept`,
     /// `Facts::crossed`), hashed, with the types the crossed steps name.
     loans: HashMap<InstId, (Hash128, Vec<Ty>)>,
+    /// Each trait's hash of the types the program converts to a `*dyn`
+    /// of it (`Facts::dyn_types`): an instance reads it only through the
+    /// traits its body receives through, so a conversion of another trait
+    /// leaves its unit's key as it was (#2618).
+    dyn_lends: HashMap<DefId, Hash128>,
     /// The entry's roots and held item ([`Entry::root`], [`Entry::held`]).
     roots: hd_base::HashSet<DefId>,
 }
@@ -92,6 +97,9 @@ impl<'i, 'a> Keys<'i, 'a> {
             // ruled out: collect_loans projects these sites from the per-instance hashed kept triples.
             kept_sites: _,
             crossed,
+            // ruled out: only `lent_dyn` reads it, for a body's `*dyn` receivers; each
+            // instance's content hashes the lists of the traits its body receives
+            // through (`Keys::dyn_lends`).
             dyn_types,
         } = facts;
         let mut memo = CanonMemo::default();
@@ -140,21 +148,23 @@ impl<'i, 'a> Keys<'i, 'a> {
             lent.iter()
                 .map(|(&t, &excl)| pair(canon(&mut memo, t), Hash128(u128::from(excl)))),
         );
-        sorted(
-            &mut h,
-            dyn_types.iter().map(|(&d, tys)| {
+        sorted(&mut h, input.coinductive_flags.iter().copied());
+        sorted(&mut h, input.ready.iter().copied());
+        sorted(&mut h, input.ready_slots.iter().map(|&d| env.path_hash(d)));
+        let link = h.finish();
+
+        // Each trait's convertible types, hashed once.
+        let dyn_lends = dyn_types
+            .iter()
+            .map(|(&d, tys)| {
                 let mut k = StableHasher::new("dyn-types");
                 k.hash(env.path_hash(d));
                 for &t in tys {
                     k.hash(canon(&mut memo, t));
                 }
-                k.finish()
-            }),
-        );
-        sorted(&mut h, input.coinductive_flags.iter().copied());
-        sorted(&mut h, input.ready.iter().copied());
-        sorted(&mut h, input.ready_slots.iter().map(|&d| env.path_hash(d)));
-        let link = h.finish();
+                (d, k.finish())
+            })
+            .collect();
 
         // Each instance's loan rows, in a stable order.
         let mut rows: HashMap<InstId, (Vec<Hash128>, Vec<Ty>)> = HashMap::default();
@@ -225,6 +235,7 @@ impl<'i, 'a> Keys<'i, 'a> {
                 .map(|_| OnceLock::new())
                 .collect(),
             loans,
+            dyn_lends,
             roots,
         }
     }
@@ -272,6 +283,22 @@ impl<'i, 'a> Keys<'i, 'a> {
                 tys.extend_from_slice(crossed);
             } else {
                 h.hash(Hash128::default());
+            }
+            // The conversions to each `*dyn` trait the body receives through.
+            let mut traits: Vec<DefId> = Vec::new();
+            if let Some(b) = (input.body)(id) {
+                for v in 0..b.tags.len() {
+                    if let Some(tr) = crate::emit::borrow::dyn_receiver(input.pool, env, b, v) {
+                        traits.push(tr);
+                    }
+                }
+            }
+            traits.sort_stable_by_key(|&d| env.path_hash(d));
+            traits.dedup();
+            h.len(traits.len());
+            for tr in traits {
+                h.hash(env.path_hash(tr));
+                h.hash(self.dyn_lends.get(&tr).copied().unwrap_or_default());
             }
             // The kept slots of each trait whose table layout its code
             // reads and the final digest of each table it builds
