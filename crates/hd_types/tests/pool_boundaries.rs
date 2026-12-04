@@ -14,11 +14,7 @@ fn dependency_queries_and_referent_queries_keep_their_domains() {
     assert_eq!(types.fn_ty_deps(tuple), None);
     for counted in [false, true] {
         for mutable in [false, true] {
-            let reference = types.intern_ty(&TyData::Ref {
-                inner: tuple,
-                mutable,
-                counted,
-            });
+            let reference = types.reference(tuple, mutable, counted);
             assert_eq!(types.ref_inner(reference), tuple);
             assert_eq!(types.fn_ty_deps(reference), None);
         }

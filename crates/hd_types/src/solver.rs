@@ -7111,13 +7111,7 @@ mod tests {
             deps: crate::pool::FnDeps::NONE,
         });
         let tuple = |elems: &[Ty]| p.product(p.list(elems), None);
-        let reference = |inner, counted| {
-            p.intern_ty(&TyData::Ref {
-                inner,
-                mutable: false,
-                counted,
-            })
-        };
+        let reference = |inner, counted| p.reference(inner, false, counted);
         // A struct or enum's lifetime argument is a local reference slot.
         let lifetime = reference(Ty::VOID, false);
         let view = adt(p, id(51), &[Ty::I32, lifetime]);

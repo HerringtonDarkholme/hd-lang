@@ -515,11 +515,7 @@ impl Ck<'_, '_> {
                     counted: true,
                 } = pool.get(b.ty[i])
                 {
-                    b.ty[i] = pool.intern_ty(&TyData::Ref {
-                        inner,
-                        mutable,
-                        counted: false,
-                    });
+                    b.ty[i] = pool.reference(inner, mutable, false);
                 }
             }
         }

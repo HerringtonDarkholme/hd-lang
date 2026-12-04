@@ -1795,11 +1795,7 @@ pub(crate) fn proof_statics<'o, V: Copy + Eq + std::hash::Hash>(
     let mut heads = HashMap::<(Ty, Ty, usize), (ProofBindings<V>, ProofSlots<V>)>::default();
     let mut identity = HashMap::<Ty, Option<ParamRef>>::default();
     let mut counts = SlotCounts::new(ls.suspend);
-    let slot_type = pool.intern_ty(&TyData::Ref {
-        inner: Ty::VOID,
-        mutable: false,
-        counted: false,
-    });
+    let slot_type = pool.reference(Ty::VOID, false, false);
     let mut canonical = HashMap::default();
     let mut statics = HashSet::default();
     // Retain origin vectors while their pointer identities key queries.
@@ -2523,11 +2519,7 @@ fn call_arg_ty(pool: Types<'_>, b: &Body, a: u32, decl: Ty) -> Option<Ty> {
     } = pool.get(decl)
         && is_dyn(pool, t)
     {
-        return Some(pool.intern_ty(&TyData::Ref {
-            inner: t,
-            mutable,
-            counted: false,
-        }));
+        return Some(pool.reference(t, mutable, false));
     }
     if b.tags[a as usize] == Tag::Ref
         && let TyData::Ref {
@@ -2537,11 +2529,7 @@ fn call_arg_ty(pool: Types<'_>, b: &Body, a: u32, decl: Ty) -> Option<Ty> {
         } = pool.get(t)
         && let TyData::Ref { counted: false, .. } = pool.get(decl)
     {
-        return Some(pool.intern_ty(&TyData::Ref {
-            inner,
-            mutable,
-            counted: false,
-        }));
+        return Some(pool.reference(inner, mutable, false));
     }
     Some(t)
 }

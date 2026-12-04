@@ -4970,11 +4970,7 @@ impl Lower<'_, '_, '_> {
                     // today's reference too.
                     let counted = p.direct_token(toks, TokenKind::Star).is_some();
                     let st = if p.direct_token(toks, TokenKind::Amp).is_some() || counted {
-                        pool.intern_ty(&TyData::Ref {
-                            inner: st,
-                            mutable,
-                            counted,
-                        })
+                        pool.reference(st, mutable, counted)
                     } else {
                         // `fn.method.mut-self-struct`: `mut self` is the
                         // method's own changeable copy, of type `Self`.
@@ -6676,11 +6672,7 @@ impl Lower<'_, '_, '_> {
             })
             .collect();
         let error_ty = pool.bare_trait(known.error);
-        let cause_ref = pool.intern_ty(&TyData::Ref {
-            inner: error_ty,
-            mutable: false,
-            counted: true,
-        });
+        let cause_ref = pool.reference(error_ty, false, true);
         let cause_ty = pool.applied(known.option, cause_ref);
         let mut heads = Vec::new();
         for g in shape.generated() {
@@ -6743,11 +6735,7 @@ impl Lower<'_, '_, '_> {
             let method = g.method();
             let mdef = self.names.member(def, PathKind::Member, method);
             // `Display.to_string` and `Error.source` take `&self`.
-            let self_ref = pool.intern_ty(&TyData::Ref {
-                inner: self_ty,
-                mutable: false,
-                counted: false,
-            });
+            let self_ref = pool.reference(self_ty, false, false);
             let sig = match (g, arg) {
                 (Generated::Display, _) => {
                     FnSig::simple(vec![], vec![(self.sym("self"), self_ref)], Ty::STRING)

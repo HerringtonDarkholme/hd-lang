@@ -2709,11 +2709,7 @@ impl Ck<'_, '_> {
         {
             match (mutable, shared_target(w)) {
                 (true, Some(false)) => {
-                    let shared = pool.intern_ty(&TyData::Ref {
-                        inner,
-                        mutable: false,
-                        counted,
-                    });
+                    let shared = pool.reference(inner, false, counted);
                     let r = self.b.coerce(Coercion::Weaken, NONE, r, shared, n.index());
                     return self.coerce(r, shared, target, n, what, position);
                 }

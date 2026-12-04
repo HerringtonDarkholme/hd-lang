@@ -14319,11 +14319,9 @@ impl LayoutEnv for Env<'_> {
                 fields.push(match mode {
                     // A frame cell (#1449) is a slot of the creator's frame,
                     // which outlives the value: its address counts nothing.
-                    Some(m) if m.shares() => pool.intern_ty(&TyData::Ref {
-                        inner: ty,
-                        mutable: true,
-                        counted: m != hd_tir::ir::CaptureMode::Frame,
-                    }),
+                    Some(m) if m.shares() => {
+                        pool.reference(ty, true, m != hd_tir::ir::CaptureMode::Frame)
+                    }
                     _ => ty,
                 });
             }

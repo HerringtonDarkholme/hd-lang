@@ -984,11 +984,7 @@ impl Ck<'_, '_> {
         let t = match borrow {
             Some(mutable) => {
                 let pool = self.pool();
-                pool.intern_ty(&TyData::Ref {
-                    inner: self.resolved(t),
-                    mutable,
-                    counted: false,
-                })
+                pool.reference(self.resolved(t), mutable, false)
             }
             None => t,
         };

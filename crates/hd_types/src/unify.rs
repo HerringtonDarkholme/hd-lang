@@ -2521,11 +2521,7 @@ mod tests {
             )),
             p.product(p.list(&[Ty::I32]), Some(deep_b)),
             p.intern_ty(&TyData::sum(p.list(&[deep_b]))),
-            p.intern_ty(&TyData::Ref {
-                inner: deep_b,
-                mutable: false,
-                counted: false,
-            }),
+            p.reference(deep_b, false, false),
             p.intern_ty(&TyData::Fn {
                 params: p.list(&[Ty::STRING]),
                 result: deep_b,

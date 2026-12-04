@@ -425,16 +425,8 @@ fn project(
             .or_insert_with(|| crate::access::trait_is_mutable(cx, def)),
         _ => false,
     };
-    let source = pool.intern_ty(&TyData::Ref {
-        inner: supplier,
-        mutable: permission(supplier),
-        counted: false,
-    });
-    let target = pool.intern_ty(&TyData::Ref {
-        inner: key,
-        mutable: permission(key),
-        counted: true,
-    });
+    let source = pool.reference(supplier, permission(supplier), false);
+    let target = pool.reference(key, permission(key), true);
     let base_len = b.len();
     let syn = b.syn[call];
     let mut push = |tag, data, ty| {

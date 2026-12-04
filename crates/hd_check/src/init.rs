@@ -632,11 +632,7 @@ fn init_steps(
     let ret = if script_try {
         let known = cx.names.known;
         let dyn_error = pool.bare_trait(known.error);
-        let dyn_error = pool.intern_ty(&hd_types::TyData::Ref {
-            inner: dyn_error,
-            mutable: false,
-            counted: true,
-        });
+        let dyn_error = pool.reference(dyn_error, false, true);
         pool.intern_ty(&hd_types::TyData::Adt(
             AdtId::Declared(known.result),
             pool.list(&[Ty::VOID, dyn_error]),

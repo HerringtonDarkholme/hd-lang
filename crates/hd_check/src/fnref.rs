@@ -1081,11 +1081,7 @@ impl Ck<'_, '_> {
         let mutates = matches!(op, IntrinsicOp::ListPush | IntrinsicOp::MapRemove);
         let unbound_ref = mutates && bound.is_none();
         let first_ty = if unbound_ref {
-            pool.intern_ty(&TyData::Ref {
-                inner: self.resolved(self_ty),
-                mutable: true,
-                counted: false,
-            })
+            pool.reference(self.resolved(self_ty), true, false)
         } else {
             self_ty
         };

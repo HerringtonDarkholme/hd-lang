@@ -638,11 +638,9 @@ impl Ck<'_, '_> {
                         mutable: ym,
                         counted: yc,
                     },
-                ) if self.resolved(x) == self.resolved(y) => Some(pool.intern_ty(&TyData::Ref {
-                    inner: x,
-                    mutable: xm && ym,
-                    counted: xc && yc,
-                })),
+                ) if self.resolved(x) == self.resolved(y) => {
+                    Some(pool.reference(x, xm && ym, xc && yc))
+                }
                 // A tuple element keeps its permission and converts as the
                 // whole tuple does, as assignment allows (`perm_fits`).
                 (

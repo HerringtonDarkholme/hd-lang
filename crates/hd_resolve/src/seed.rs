@@ -187,11 +187,7 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
             // hold one (ref.box.local).
             let bx = names.item(module, "box");
             let t = param(names, bx, 0);
-            let boxed = pool.intern_ty(&TyData::Ref {
-                inner: t,
-                mutable: true,
-                counted: true,
-            });
+            let boxed = pool.reference(t, true, true);
             let sig = FnSig::simple(gens(names, &["T"]), vec![(sym(names, "value"), t)], boxed);
             out.push(Item::new(
                 bx,
@@ -273,14 +269,7 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
             let mut sig = FnSig::simple(
                 vec![],
                 vec![
-                    (
-                        sym(names, "self"),
-                        pool.intern_ty(&TyData::Ref {
-                            inner: self_ty,
-                            mutable: false,
-                            counted: false,
-                        }),
-                    ),
+                    (sym(names, "self"), pool.reference(self_ty, false, false)),
                     (sym(names, "args"), input),
                 ],
                 output,
@@ -371,26 +360,12 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
                 g[0].bounds = vec![bound];
                 let mut params = Vec::new();
                 if has_receiver {
-                    params.push((
-                        sym(names, "self"),
-                        pool.intern_ty(&TyData::Ref {
-                            inner: self_ty,
-                            mutable: false,
-                            counted: false,
-                        }),
-                    ));
+                    params.push((sym(names, "self"), pool.reference(self_ty, false, false)));
                 }
                 // The walker, describer or source sits behind `&mut`
                 // (annot.structure.protocol-ref): its methods take
                 // `&mut self`.
-                params.push((
-                    sym(names, "p"),
-                    pool.intern_ty(&TyData::Ref {
-                        inner: p,
-                        mutable: true,
-                        counted: false,
-                    }),
-                ));
+                params.push((sym(names, "p"), pool.reference(p, true, false)));
                 let ok = if ret_self { self_ty } else { Ty::VOID };
                 method(name, FnSig::simple(g, params, result(ok, err)));
             }

@@ -329,11 +329,7 @@ pub fn const_literal(names: &Names<'_>, v: ConstValue) -> String {
 /// signature's slot table names them ([`FnSig::lifetimes`]).
 #[must_use]
 pub fn lifetime_arg(pool: hd_types::Types<'_>) -> Ty {
-    pool.intern_ty(&TyData::Ref {
-        inner: Ty::VOID,
-        mutable: false,
-        counted: false,
-    })
+    pool.reference(Ty::VOID, false, false)
 }
 
 /// Whether `t` is [`lifetime_arg`].
@@ -3887,11 +3883,7 @@ mod tests {
         for width in [100, 1_000] {
             for depth in [0, 20] {
                 let pool = InternPool::new();
-                let reference = pool.intern_ty(&TyData::Ref {
-                    inner: Ty::I32,
-                    mutable: false,
-                    counted: false,
-                });
+                let reference = pool.reference(Ty::I32, false, false);
                 let mut input = pool.product(pool.list(&vec![reference; width]), None);
                 for _ in 0..depth {
                     input = pool.product(pool.list(&[input]), None);
@@ -4214,11 +4206,7 @@ mod tests {
             known: &known,
         };
         let def = names.item("app", "Borrowed");
-        let body = pool.intern_ty(&TyData::Ref {
-            inner: Ty::VOID,
-            mutable: false,
-            counted: false,
-        });
+        let body = pool.reference(Ty::VOID, false, false);
         let item = Item::new(
             def,
             syms.intern("Borrowed"),

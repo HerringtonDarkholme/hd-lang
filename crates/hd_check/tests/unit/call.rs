@@ -112,11 +112,7 @@ fn normalization_at_depth_1000_fits_a_small_stack_and_shares_answers() {
                 let projected = projection(ck, base, None).0;
                 let mut deep = projected;
                 for _ in 0..1_000 {
-                    deep = p.intern_ty(&TyData::Ref {
-                        inner: deep,
-                        mutable: false,
-                        counted: true,
-                    });
+                    deep = p.reference(deep, false, true);
                 }
                 let opened = ck.open_result_projections(deep);
                 assert!(!p.has_assoc(opened));

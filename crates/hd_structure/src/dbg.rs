@@ -126,11 +126,7 @@ pub fn printer_body(cx: &Cx<'_, '_>, item: DefId, ty: Ty, debug: bool) -> StageR
     // Mutability belongs to the place, not the value being printed.
     let mut g = Gen::new(cx, ty, item, Handles::Supplied);
     g.b = TirBuilder::new(item, BodyKind::Fn);
-    let writer = pool.intern_ty(&TyData::Ref {
-        inner: g.format_ty("DebugWriter", &[]),
-        mutable: true,
-        counted: true,
-    });
+    let writer = pool.reference(g.format_ty("DebugWriter", &[]), true, true);
     let ft = g.fn_ty(&[ty, writer], Ty::VOID);
     let block = g.b.open_block();
     let (name, args) = if debug {
@@ -214,13 +210,7 @@ pub fn codec_body(cx: &Cx<'_, '_>, item: DefId, ty: Ty, take: bool) -> StageResu
     let pool = names.pool;
     let mut g = Gen::new(cx, ty, item, Handles::Supplied);
     g.b = TirBuilder::new(item, BodyKind::Fn);
-    let local = |inner, mutable| {
-        pool.intern_ty(&TyData::Ref {
-            inner,
-            mutable,
-            counted: false,
-        })
-    };
+    let local = |inner, mutable| pool.reference(inner, mutable, false);
     let ft = if take {
         let input = local(g.adt(names.item(REMOTE, "WireIn"), &[]), true);
         g.fn_ty(&[input], g.adt(names.known.option, &[ty]))
@@ -365,11 +355,10 @@ impl Gen<'_, '_> {
     }
 
     fn printer(&mut self, ty: Ty) -> Ref {
-        let writer = self.names.pool.intern_ty(&TyData::Ref {
-            inner: self.format_ty("DebugWriter", &[]),
-            mutable: true,
-            counted: true,
-        });
+        let writer = self
+            .names
+            .pool
+            .reference(self.format_ty("DebugWriter", &[]), true, true);
         let ft = self.fn_ty(&[ty, writer], Ty::VOID);
         self.b.call(
             &Callee::Item {

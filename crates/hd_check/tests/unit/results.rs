@@ -46,13 +46,7 @@ fn row_key_depth_at_1000_fits_a_small_stack() {
                 );
             }
             let tuple = |ts: &[Ty]| pool.product(pool.list(ts), None);
-            let reference = |inner| {
-                pool.intern_ty(&TyData::Ref {
-                    inner,
-                    mutable: false,
-                    counted: false,
-                })
-            };
+            let reference = |inner| pool.reference(inner, false, false);
             let shared = tuple(&[Ty::I32]);
             assert_eq!(
                 row_key_depth(types, tuple(&[shared, reference(shared)]), 0),

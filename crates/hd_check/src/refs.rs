@@ -121,11 +121,7 @@ impl Ck<'_, '_> {
 
     /// The reference type to `inner` of the given access and kind.
     pub(crate) fn ref_ty(&self, inner: Ty, mutable: bool, counted: bool) -> Ty {
-        self.pool().intern_ty(&TyData::Ref {
-            inner,
-            mutable,
-            counted,
-        })
+        self.pool().reference(inner, mutable, counted)
     }
 
     /// A read through a reference has the referent's type, whatever the

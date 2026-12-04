@@ -11,13 +11,7 @@ fn join_shape_unification_at_depth_1000_shares_pairs_and_keeps_bindings() {
         .spawn(|| {
             with_checker(|ck| {
                 let p = ck.pool();
-                let reference = |inner, mutable| {
-                    p.intern_ty(&TyData::Ref {
-                        inner,
-                        mutable,
-                        counted: mutable,
-                    })
-                };
+                let reference = |inner, mutable| p.reference(inner, mutable, mutable);
                 let tuple = |elems: &[Ty], rest| p.product(p.list(elems), rest);
                 for depth in [100, 1000] {
                     let x = ck.infer().fresh(p, VarKind::General);
@@ -71,11 +65,7 @@ fn tuple_meets_and_conversions_at_depth_1000_share_pair_answers() {
                         for bm in [false, true] {
                             for bc in [false, true] {
                                 let reference = |mutable, counted| {
-                                    p.intern_ty(&TyData::Ref {
-                                        inner: Ty::I32,
-                                        mutable,
-                                        counted,
-                                    })
+                                    p.reference(Ty::I32, mutable, counted)
                                 };
                                 for depth in [100, 1000] {
                                     let (mut a, mut b, mut wanted) = (

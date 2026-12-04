@@ -5,11 +5,7 @@ use hd_types::{
 };
 
 fn reference(p: Types<'_>, inner: Ty, mutable: bool) -> Ty {
-    p.intern_ty(&TyData::Ref {
-        inner,
-        mutable,
-        counted: false,
-    })
+    p.reference(inner, mutable, false)
 }
 
 fn rest_tuple(p: Types<'_>, fixed: Ty, item: Ty) -> Ty {

@@ -156,11 +156,7 @@ fn opaque_bounds_keep_their_names_and_references_keep_dyn() {
                 format!("impl {short} returned by create[string]")
             );
             for (counted, prefix) in [(false, "&"), (true, "*")] {
-                let reference = pool.intern_ty(&TyData::Ref {
-                    inner: bound,
-                    mutable: false,
-                    counted,
-                });
+                let reference = pool.reference(bound, false, counted);
                 assert_eq!(show_ty(names, reference), format!("{prefix}dyn {short}"));
             }
         }
