@@ -53,6 +53,7 @@ says which program a command starts. Its diagnostic codes are in the
 3. r[cli.command.positional.operands] A positional word denotes the command's declared NAME, FILE, SOURCE, PATH or TARGET.
 4. r[cli.command.positional.package-directory] A directory operand to `hd run` or `hd test` is an error whose message suggests [`-p`](#selecting-members).
 5. r[cli.command.version] `hd --version` prints `hd VERSION` followed by a newline and exits with status 0, where VERSION is the compiler release version.
+6. r[cli.command.std-version] A command that loads the standard library first checks that its std tree was built for this `hd`. A tree built for another `hd` is an error that names the tree's `hd` version and this one's. It says to reinstall the release, or to rebuild `hd_command` and repackage std. `hd` then checks no program and exits with status 101.
 
 ```sh
 hd help          # the command list

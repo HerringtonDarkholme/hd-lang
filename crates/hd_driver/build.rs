@@ -80,10 +80,14 @@ fn main() {
         .iter()
         .map(|(p, t)| (*p, t.as_str()))
         .collect();
-    let native_manifest = std_bundle::encode_manifest(&native_refs).unwrap_or_else(|error| {
-        eprintln!("cannot encode native std manifest: {error}");
-        std::process::exit(1);
-    });
+    // The version of the `hd` this std is built with, which a compiler it
+    // does not match names (`cli.command.std-version`).
+    let version = env!("CARGO_PKG_VERSION");
+    let native_manifest =
+        std_bundle::encode_manifest(&native_refs, version).unwrap_or_else(|error| {
+            eprintln!("cannot encode native std manifest: {error}");
+            std::process::exit(1);
+        });
     let browser_bundle = std_bundle::encode(&browser_refs).unwrap_or_else(|error| {
         eprintln!("cannot encode browser std bundle: {error}");
         std::process::exit(1);
