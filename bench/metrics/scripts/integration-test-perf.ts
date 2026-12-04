@@ -113,7 +113,6 @@ async function docTests(context: MetricContext): Promise<TargetResult> {
 
 export const integrationTestPerf: Metric = {
   name: NAME,
-  summary: "setup cost per integration test program and per doc test; growth in programs",
   async run(context) {
     context.log(`${NAME}: 0, ${FEW} and ${MANY} test programs; ${FEW} and ${MANY} doc tests`);
     return [...(await integration(context)), await docTests(context)];

@@ -79,7 +79,7 @@ units are normalized before comparing.
 
 The `metrics-store RUN.json DIRECTORY` hd task writes only the specified
 data worktree. Both the remaining TS dispatcher and this renderer read pillar
-metadata from `pillars.json`. The workflow creates an orphan `metrics-data` branch on its
+metadata and lazy measurement routing from `pillars.json`. The workflow creates an orphan `metrics-data` branch on its
 first run, then commits and pushes there. A concurrent push is rebased and
 retried once, regenerating history from the newly fetched branch so no
 concurrent row disappears. Nothing commits daily measurements to main.
@@ -500,3 +500,7 @@ A new metric is added the same way:
 
 `runProcess` with `measure: true` gives CPU time and peak RSS, and
 `materialize("50k", seed)` the large package, for the resource metrics.
+
+The dispatcher loads only selected measurement modules. `errors-per-run` runs
+through the `metrics-errors` hd task; its tool cache stays separate from the
+compiler measurement cache, and `--keep-temp` retains its fixture directory.

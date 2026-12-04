@@ -126,7 +126,8 @@ pub fn load_pillars!(path: Path) -> Result[Map[string, string], ToolError] $ FsR
         .map_err(fn(error): ToolError.Host("$error"))?
     let mut result: Map[string, string] = {}
     for (name, value) in values:
-        result[*name] = value.as_text().unwrap_or("${value.as_u64().unwrap_or(0)}")
+        pillar := value.get("pillar").unwrap_or(.Null)
+        result[*name] = pillar.as_text().unwrap_or("${pillar.as_u64().unwrap_or(0)}")
     .Ok(result)
 
 tests:

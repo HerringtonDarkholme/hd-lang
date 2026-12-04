@@ -177,7 +177,6 @@ async function heapLines(context: MetricContext): Promise<TargetResult[]> {
 
 export const sizeStartupHeap: Metric = {
   name: NAME,
-  summary: "release Wasm size, start to first output, and peak heap against Node",
   async run(context) {
     let tiny: Program;
     try {

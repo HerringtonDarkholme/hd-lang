@@ -43,7 +43,6 @@ export function flatGrowth(samples: readonly (number | undefined)[]): number {
 
 export const longRunMemory: Metric = {
   name: NAME,
-  summary: "RSS of a simulated service over 60 s (10 min with --long): flat after warm-up",
   async run(context) {
     const durationMs = context.long ? LONG_MS : SHORT_MS;
     const label = `RSS growth after warm-up, ${durationMs / 60_000} min`;

@@ -19,7 +19,6 @@ const TARGET = "≤ 300 ms";
 
 export const testLatency: Metric = {
   name: NAME,
-  summary: "edit, then hd test --filter for one test case in a 10k-line package; median of 5",
   async run(context) {
     const { dir, pkg } = materialize("10k", NAME);
     const env = freshCache();

@@ -1,41 +1,159 @@
 {
-  "allocations": 3,
-  "answer-size": 1,
-  "cache-contention": 2,
-  "cache-growth": 2,
-  "check-cost": 1,
-  "cold-check": 1,
-  "concurrency": 2,
-  "conformance": "gate",
-  "dead-code": 3,
-  "determinism": 1,
-  "dev-speed": 1,
-  "diag-location": 1,
-  "disk": 2,
-  "edit-latency": 1,
-  "errors-per-run": 1,
-  "fetch-dedup": 2,
-  "fixit-safety": 1,
-  "fmt": 1,
-  "host-call-overhead": 3,
-  "incremental-soundness": "gate",
-  "integration-test-perf": 3,
-  "io-per-check": 2,
-  "long-run-memory": 3,
-  "long-session": 2,
-  "mistakes": 1,
-  "parallel-speedup": 2,
-  "pathological": 1,
-  "proptest-perf": 3,
-  "recheck-precision": 1,
-  "resources": 2,
-  "runtime": 3,
-  "scale": 1,
-  "serde-throughput": 3,
-  "size-startup-heap": 3,
-  "startup": 2,
-  "suspension-overhead": 3,
-  "test-latency": 1,
-  "text-throughput": 3,
-  "unit-test-perf": 3
+  "edit-latency": {
+    "pillar": 1,
+    "summary": "one-function edit in a 10k-line package, then hd check; p50/p95 over 20 edits"
+  },
+  "cold-check": {
+    "pillar": 1,
+    "summary": "cold hd check of a 10k-line package, median of 3 fresh copies"
+  },
+  "test-latency": {
+    "pillar": 1,
+    "summary": "edit, then hd test --filter for one test case in a 10k-line package; median of 5"
+  },
+  "mistakes": {
+    "pillar": 1,
+    "summary": "single-mistake corpus: one diagnostic each, fix-it resolution, diagnostic size"
+  },
+  "answer-size": {
+    "pillar": 1,
+    "summary": "bytes of hd doc ITEM, one failing hd test, and one --format json record"
+  },
+  "determinism": {
+    "pillar": 1,
+    "summary": "same inputs run 10 times give byte-identical output"
+  },
+  "pathological": {
+    "pillar": 1,
+    "summary": "compile-time stress cases: time and memory budgets, near-linear growth"
+  },
+  "scale": {
+    "pillar": 1,
+    "summary": "every syntax node kind, repeated and nested, at n and 4n: no counter grows over 5x"
+  },
+  "recheck-precision": {
+    "pillar": 1,
+    "summary": "modules rechecked after a private body edit, and after a public signature edit"
+  },
+  "errors-per-run": {
+    "pillar": 1,
+    "summary": "a file with 10 independent mistakes: each reported once by one hd check",
+    "task": "metrics-errors"
+  },
+  "diag-location": {
+    "pillar": 1,
+    "summary": "mistake corpus: share of diagnostics on the mistake's line"
+  },
+  "fixit-safety": {
+    "pillar": 1,
+    "summary": "mistake corpus: applied fix-its add no new error"
+  },
+  "fmt": {
+    "pillar": 1,
+    "summary": "hd fmt time on a 10k-line package, and idempotence"
+  },
+  "check-cost": {
+    "pillar": 1,
+    "summary": "run time of a checked-arithmetic loop, checks on vs off, optimized pipeline"
+  },
+  "dev-speed": {
+    "pillar": 1,
+    "summary": "run time of the micro cases as tests, dev pipeline vs optimized pipeline"
+  },
+  "resources": {
+    "pillar": 2,
+    "summary": "CPU time and peak RSS of check, test and build on small, 10k and 50k lines, cold and warm"
+  },
+  "long-session": {
+    "pillar": 2,
+    "summary": "RSS across 1,000 REPL inputs on the session API (in-process, cargo test)"
+  },
+  "startup": {
+    "pillar": 2,
+    "summary": "wall time, CPU time and peak RSS of the version command and of checking an empty file"
+  },
+  "concurrency": {
+    "pillar": 2,
+    "summary": "N = 1, 4, 16 (64 with --max) concurrent hd check: p95 latency and total CPU"
+  },
+  "disk": {
+    "pillar": 2,
+    "summary": "build artifacts of the small package per worktree; the toolchain's size apart"
+  },
+  "parallel-speedup": {
+    "pillar": 2,
+    "summary": "check of the 50k-line package with 1 thread against all cores"
+  },
+  "cache-contention": {
+    "pillar": 2,
+    "summary": "8 processes filling one cache at once: no corruption, each entry computed once"
+  },
+  "cache-growth": {
+    "pillar": 2,
+    "summary": "compilation cache size after a scripted day of edits, against a configured cap"
+  },
+  "io-per-check": {
+    "pillar": 2,
+    "summary": "source files a warm check reads after a one-module edit"
+  },
+  "fetch-dedup": {
+    "pillar": 2,
+    "summary": "a dependency used by 4 worktrees with one shared cache is fetched once"
+  },
+  "proptest-perf": {
+    "pillar": 3,
+    "summary": "property-test cases per second with derived Arbitrary, and time to shrink a failure"
+  },
+  "unit-test-perf": {
+    "pillar": 3,
+    "summary": "hd test of 1,000 generated unit tests, warm, and the overhead per test"
+  },
+  "integration-test-perf": {
+    "pillar": 3,
+    "summary": "setup cost per integration test program and per doc test; growth in programs"
+  },
+  "runtime": {
+    "pillar": 3,
+    "summary": "microbenchmarks of user programs: median and spread, against Node"
+  },
+  "allocations": {
+    "pillar": 3,
+    "summary": "bytes allocated per iteration of counted, list and map loops and an iterator chain (V8 heap stats)"
+  },
+  "size-startup-heap": {
+    "pillar": 3,
+    "summary": "release Wasm size, start to first output, and peak heap against Node"
+  },
+  "host-call-overhead": {
+    "pillar": 3,
+    "summary": "cost per host call: Console, Fs read, a serde-boundary call; loop minus empty loop"
+  },
+  "suspension-overhead": {
+    "pillar": 3,
+    "summary": "cost per await of a ready value, and all!/race! task throughput"
+  },
+  "serde-throughput": {
+    "pillar": 3,
+    "summary": "JSON encode and decode MB/s of derived types, against Node's JSON"
+  },
+  "text-throughput": {
+    "pillar": 3,
+    "summary": "string build, split and regex MB/s, against Node"
+  },
+  "dead-code": {
+    "pillar": 3,
+    "summary": "Wasm bytes per 1,000 generated lines; no unused std in a std-free program"
+  },
+  "long-run-memory": {
+    "pillar": 3,
+    "summary": "RSS of a simulated service over 60 s (10 min with --long): flat after warm-up"
+  },
+  "conformance": {
+    "pillar": "gate",
+    "summary": "conformance pass rate without the known failures, and the known failures left"
+  },
+  "incremental-soundness": {
+    "pillar": "gate",
+    "summary": "random edit scripts: the incremental check and test results equal a clean run"
+  }
 }

@@ -1,0 +1,154 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_diagnostics.{Diagnostic, diagnostics}
+use pkg.metrics_files.Catalog
+use pkg.metrics_model.Target
+use pkg.metrics_process.{HdCommand, invoke_timed}
+use pkg.numbers.number_label
+use pkg.spec_rules.pattern
+use std.fs.{FsRead, FsWrite, write_text}
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+use std.text.r
+
+pub fn marked_lines(text: string) -> Result[List[usize], ToolError]:
+    marker := pattern(r"# diagnostic: [a-z0-9-]+$")?
+    let mut marked: List[usize] = []
+    let line_number = 0
+    for line in text.split("\n"):
+        line_number += 1
+        if marker.is_match(line):
+            marked.push(line_number)
+    .Ok(marked)
+
+pub fn judge(label: string, marks: List[usize], found: List[Diagnostic]) -> Target:
+    let mut expected: Map[string, bool] = {}
+    let mut counts: Map[string, usize] = {}
+    for line in marks:
+        expected["$line"] = true
+    let stray: usize = 0
+    # One marker index and one report pass; no scan per reported line.
+    for item in found:
+        line := number_label(item.position)
+        counts[line] = counts.get(line).unwrap_or(0) + 1
+        if !expected.contains_key(line):
+            stray += 1
+    let reported: usize = 0
+    let repeated: usize = 0
+    for line in marks:
+        count := counts.get("$line").unwrap_or(0)
+        if count > 0:
+            reported += 1
+        if count > 1:
+            repeated += 1
+    Target {
+        metric: "errors-per-run",
+        name: "$label: ${marks.len()} mistakes reported once",
+        value: "$reported of ${marks.len()}",
+        target: "all, once",
+        status: if reported == marks.len() && repeated == 0 && stray == 0: "pass" else: "fail",
+        note: .Some("$repeated reported twice or more; $stray on other lines"),
+    }
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    directory: Path,
+    environment: List[(string, string?)] = [],
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
+    let mut catalog = Catalog::new(root)?
+    let mut results: List[Target] = []
+    for label in ["semantic", "mixed"]:
+        file := "$label.hd"
+        text := catalog.fixture!("errors-per-run/$file")?
+        marks := marked_lines(text)?
+        write_text!(directory.join(file), text).map_err(fn(error): ToolError.Host("$error"))?
+        match invoke_timed!(hd, ["check", "--format", "json", file], directory, environment):
+            .Ok(output) => results.push(judge(label, marks, diagnostics(output.stdout)?))
+            .Err(.Start(error)) => return .Err(.Host("$error"))
+            .Err(.Deadline(_)) =>
+                results.push(
+                    Target {
+                        metric: "errors-per-run",
+                        name: "$label: ${marks.len()} mistakes reported once",
+                        value: "-",
+                        target: "all, once",
+                        status: "fail",
+                        note: .Some("timed out after 60 s"),
+                    },
+                )
+    .Ok(results)
+
+tests:
+    it("errors per run counts missing repeated stray and warning diagnostics linearly"):
+        found := [
+            Diagnostic { code: "a", line: "2", position: 2.0 },
+            Diagnostic { code: "b", line: "2", position: 2.0 },
+            Diagnostic { code: "warning", line: "5", position: 5.0 },
+            Diagnostic { code: "c", line: "NaN", position: 0.0 / 0.0 },
+        ]
+        result := judge("mixed", [2, 5, 9], found)
+        assert_equal(result.status, "fail")
+        assert_equal(result.value, "2 of 3")
+        assert_equal(result.note, .Some("1 reported twice or more; 1 on other lines"))
+        assert_equal(judge("empty", [], []).status, "pass")
+
+    it("errors per run keeps the original exact line marker grammar"):
+        text := "a # diagnostic: unknown-name\nb # warning: unused\nc # diagnostic: x \nd # diagnostic: x\n"
+        assert_equal(marked_lines(text).expect("markers"), [1, 4])
+
+    use std.fs.{MemoryFs, create_dir_all, read_text}
+    use std.process.{ScriptedProcess, ProcessOutput}
+    use std.time.{ManualClock, Timestamp}
+
+    it(
+        "errors per run checks each fixture once preserving prefix cwd cache and nonzero diagnostics",
+    ):
+        fs := MemoryFs::new()
+        process := ScriptedProcess::new()
+        process.reply(
+            "compiler",
+            .Ok(ProcessOutput { status: 19, stdout: "{\"kind\":\"diagnostic\",\"line\":1}\n" }),
+        )
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        hd := HdCommand { argv: ["compiler", "--config", "quoted \"value\""], display: "compiler" }
+        $.with(FsRead=fs, FsWrite=fs, Process=process, Clock=clock):
+            assert(create_dir_all!(Path("/repo/bench/metrics/fixtures/errors-per-run")).is_ok())
+            assert(create_dir_all!(Path("/work")).is_ok())
+            for label in ["semantic", "mixed"]:
+                assert(
+                    write_text!(
+                        Path("/repo/bench/metrics/fixtures/errors-per-run").join("$label.hd"),
+                        "x # diagnostic: unknown-name\n",
+                    )
+                        .is_ok(),
+                )
+            results := run!(
+                Path("/repo"),
+                &hd,
+                Path("/work"),
+                [("HD_CACHE", .Some("measured-cache"))],
+            )
+                .expect("results")
+            assert_equal(results.len(), 2)
+            assert_equal(results[0].status, "pass")
+            assert_equal(results[1].status, "pass")
+            assert_equal(
+                read_text!(Path("/work/semantic.hd")).expect("copied"),
+                "x # diagnostic: unknown-name\n",
+            )
+        calls := process.received()
+        assert_equal(calls.len(), 2)
+        assert_equal(
+            calls[0].args,
+            ["--config", "quoted \"value\"", "check", "--format", "json", "semantic.hd"],
+        )
+        assert_equal(
+            calls[1].args,
+            ["--config", "quoted \"value\"", "check", "--format", "json", "mixed.hd"],
+        )
+        assert_equal(calls[0].current_dir, .Some(Path("/work")))
+        assert_equal(
+            calls[0].env,
+            [("NO_COLOR", .Some("1")), ("HD_CACHE", .Some("measured-cache"))],
+        )

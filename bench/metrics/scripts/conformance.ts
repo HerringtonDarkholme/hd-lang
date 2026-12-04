@@ -67,7 +67,6 @@ export const tsvRows = (text: string): string[] =>
 
 export const conformance: Metric = {
   name: NAME,
-  summary: "conformance pass rate without the known failures, and the known failures left",
   async run(context) {
     const known = tsvRows(
       readFileSync(join(context.repoRoot, "KNOWN_FAILURES.tsv"), "utf8"),

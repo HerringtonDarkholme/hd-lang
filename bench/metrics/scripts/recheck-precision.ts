@@ -25,7 +25,6 @@ const TIMEOUT_MS = 60_000;
 
 export const recheckPrecision: Metric = {
   name: NAME,
-  summary: "modules rechecked after a private body edit, and after a public signature edit",
   async run(context) {
     const { dir, pkg } = materialize("small", NAME);
     const env = freshCache();

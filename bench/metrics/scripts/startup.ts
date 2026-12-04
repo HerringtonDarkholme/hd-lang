@@ -84,7 +84,6 @@ async function measure(
 
 export const startup: Metric = {
   name: NAME,
-  summary: "wall time, CPU time and peak RSS of the version command and of checking an empty file",
   async run(context) {
     const cwd = makeTempDir(NAME);
     writeFileSync(join(cwd, "empty.hd"), "");

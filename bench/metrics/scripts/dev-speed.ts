@@ -65,7 +65,6 @@ export const casePackage = (context: MetricContext, name: string): Files =>
 
 export const devSpeed: Metric = {
   name: NAME,
-  summary: "run time of the micro cases as tests, dev pipeline vs optimized pipeline",
   async run(context) {
     const empty = writeProgram("dev-speed/empty-test", {}, "dev-empty");
     const geomeanTarget = `≤ ${GEOMEAN_LIMIT.toFixed(2)}x`;

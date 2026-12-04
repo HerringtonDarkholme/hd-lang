@@ -255,7 +255,6 @@ async function editScript(
 
 export const incrementalSoundness: Metric = {
   name: NAME,
-  summary: "random edit scripts: the incremental check and test results equal a clean run",
   async run(context) {
     const cache = await findCompileCache(context.hd);
     if (typeof cache === "string") {

@@ -26,7 +26,6 @@ const TIMEOUT_MS = 150_000;
 
 export const parallelSpeedup: Metric = {
   name: NAME,
-  summary: "check of the 50k-line package with 1 thread against all cores",
   async run(context) {
     const cores = availableParallelism();
     const limit = 0.6 * Math.min(cores, 8);

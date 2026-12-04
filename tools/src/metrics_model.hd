@@ -1,11 +1,11 @@
 use pkg.doc_files.ToolError
 use pkg.spec_rules.{group, pattern}
-use std.encoding.Deserialize
+use std.encoding.{Deserialize, Serialize}
 use std.encoding.json.encode
 use std.regex.Regex
 use std.text.{Parse, r}
 
-@derive(Deserialize)
+@derive(Deserialize, Serialize)
 pub struct Target:
     pub metric: string
     pub name: string

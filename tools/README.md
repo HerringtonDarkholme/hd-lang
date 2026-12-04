@@ -316,3 +316,7 @@ hd fmt --check
 `metrics-store RUN.json DIRECTORY` writes daily goal-metric JSON, history and
 README files to the explicit data directory and prints the change summary.
 It shares `bench/metrics/pillars.json` with the measurement dispatcher.
+
+`metrics-errors -- HD [ARGS...]` measures independent diagnostic reporting on
+the two existing errors-per-run fixtures, returning result rows as JSON. It
+uses the common HD fixture, process and diagnostic helpers.

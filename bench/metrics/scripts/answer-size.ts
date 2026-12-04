@@ -40,7 +40,6 @@ const bytes = (text: string): number => Buffer.byteLength(text, "utf8");
 
 export const answerSize: Metric = {
   name: NAME,
-  summary: "bytes of hd doc ITEM, one failing hd test, and one --format json record",
   async run(context) {
     const results: TargetResult[] = [];
     const { dir, filter } = failingPackage(NAME);

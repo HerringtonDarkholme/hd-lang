@@ -19,7 +19,6 @@ const EDIT_TIMEOUT_MS = 10_000;
 
 export const editLatency: Metric = {
   name: NAME,
-  summary: "one-function edit in a 10k-line package, then hd check; p50/p95 over 20 edits",
   async run(context) {
     const { dir, pkg } = materialize("10k", NAME);
     const env = freshCache();

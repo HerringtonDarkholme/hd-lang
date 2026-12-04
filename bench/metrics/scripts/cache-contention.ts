@@ -185,7 +185,6 @@ async function compileLines(context: MetricContext): Promise<TargetResult[]> {
 
 export const cacheContention: Metric = {
   name: NAME,
-  summary: `${value} processes filling one cache at once: no corruption, each entry computed once`,
   async run(context) {
     return [...(await dependencyLines(context)), ...(await compileLines(context))];
   },

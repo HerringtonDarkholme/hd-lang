@@ -128,7 +128,6 @@ export function diskLines(sizes: DiskSizes): TargetResult[] {
 
 export const disk: Metric = {
   name: NAME,
-  summary: "build artifacts of the small package per worktree; the toolchain's size apart",
   async run(context) {
     const { dir } = materialize("small", NAME);
     addExecutable(dir);

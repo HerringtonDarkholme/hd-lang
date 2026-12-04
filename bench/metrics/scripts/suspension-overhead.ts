@@ -54,7 +54,6 @@ const LOOPS = [
 
 export const suspensionOverhead: Metric = {
   name: NAME,
-  summary: "cost per await of a ready value, and all!/race! task throughput",
   async run(context) {
     const results: TargetResult[] = [];
     const targetOf = (tasks: boolean) =>

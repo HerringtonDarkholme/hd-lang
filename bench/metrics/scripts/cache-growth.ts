@@ -34,7 +34,6 @@ const ADDED = ", extra: i32 = 0)";
 
 export const cacheGrowth: Metric = {
   name: NAME,
-  summary: "compilation cache size after a scripted day of edits, against a configured cap",
   async run(context) {
     const cache = await findCompileCache(context.hd);
     if (cache === undefined) {
