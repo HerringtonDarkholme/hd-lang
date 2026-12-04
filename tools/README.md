@@ -373,8 +373,8 @@ are read-only. Local Git setup is shared with the diagnostic dependency check.
 
 `build-web-compiler` runs Cargo once for `hd_web` and once for `hd_wat`,
 retains the web profile, and publishes the compiler, std bundle and property
-engine into `website/playground/assets`. `CARGO_TARGET_DIR` selects Cargo and
+engine using the `build-web-compiler` task. `CARGO_TARGET_DIR` selects Cargo and
 optimizer output. `HD_WEB_SIZE_REPORT=DIR` adds linked-module attribution;
 `LLVM_CXXFILT` selects its demangler. HD owns orchestration, content keys,
 link-map parsing, attribution and reports. `host/web-build.ts` supplies
-Node package resolution, zlib gzip, WebAssembly loading and table rendering.
+Node package resolution, zlib gzip and WebAssembly loading. Table rendering lives in hd.
