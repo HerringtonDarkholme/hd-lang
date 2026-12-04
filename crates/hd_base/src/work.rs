@@ -10,7 +10,8 @@
 //! Cost: one relaxed load and a predicted branch per site while off; one
 //! relaxed add while on. Memory is the fixed table.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 macro_rules! counters {
     ($($variant:ident = $name:literal,)*) => {
@@ -103,6 +104,48 @@ pub fn uncounted<R>(f: impl FnOnce() -> R) -> R {
     }
     let _restore = Restore(ON.swap(false, Ordering::Relaxed));
     f()
+}
+
+/// A crate's own per-thread count, which a test takes over a scope with
+/// [`count`] and code feeds with [`tally`]: a `thread_local!` cell.
+pub type Local = std::thread::LocalKey<Cell<Option<u64>>>;
+
+/// The scoped counts being taken on any thread. While it is zero, as in
+/// every build but a counting test, [`tally`] returns after one relaxed
+/// load, not a thread-local lookup, which is a call on macOS: the
+/// counters sit in the backend's per-instruction loops.
+static TAKING: AtomicUsize = AtomicUsize::new(0);
+
+/// Runs `run` with `counter` counting on this thread, and its count. A
+/// count taken around this one includes it.
+pub fn count<R>(counter: &'static Local, run: impl FnOnce() -> R) -> (R, u64) {
+    struct Restore(&'static Local, Option<u64>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let work = self.0.get().unwrap_or(0);
+            self.0.set(self.1.map(|outer| outer + work));
+            TAKING.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+    TAKING.fetch_add(1, Ordering::Relaxed);
+    let restore = Restore(counter, counter.replace(Some(0)));
+    let result = run();
+    let work = counter.get().unwrap_or(0);
+    drop(restore);
+    (result, work)
+}
+
+/// Adds `n` to `counter`, when one is being taken.
+#[inline]
+pub fn tally(counter: &'static Local, n: usize) {
+    if TAKING.load(Ordering::Relaxed) == 0 {
+        return;
+    }
+    counter.with(|c| {
+        if let Some(w) = c.get() {
+            c.set(Some(w + n as u64));
+        }
+    });
 }
 
 /// Each counter's name and total so far, in [`Counter::ALL`] order.

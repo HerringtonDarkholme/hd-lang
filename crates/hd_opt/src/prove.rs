@@ -1171,22 +1171,12 @@ thread_local! {
 /// proofs list: each body's tree and stores once, and each loop's or run
 /// of statements' instructions they ask for.
 pub fn count_scans<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    let outer = SCANS.with(|w| w.replace(Some(0)));
-    let out = run();
-    let work = SCANS.with(|w| w.replace(outer)).unwrap_or(0);
-    if let Some(outer) = outer {
-        SCANS.with(|w| w.set(Some(outer + work)));
-    }
-    (out, work)
+    hd_base::work::count(&SCANS, run)
 }
 
 fn scans(n: usize) {
     hd_base::work::add(hd_base::work::Counter::LoopScans, n as u64);
-    SCANS.with(|w| {
-        if let Some(k) = w.get() {
-            w.set(Some(k + n as u64));
-        }
-    });
+    hd_base::work::tally(&SCANS, n);
 }
 
 #[cfg(test)]
