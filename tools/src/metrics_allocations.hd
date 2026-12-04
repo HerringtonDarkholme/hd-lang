@@ -97,7 +97,7 @@ fn loop!(
         { "n": 1000000.0 },
         .Some("alloc-$index-large"),
     )?
-    probe := root.join("host/metrics-heap.mjs")
+    probe := root.join("host/metrics-heap.ts")
     let mut costs: List[f64] = []
     for run in 0..3:
         before := allocated!(&small, label, "loop$index-small-$run", probe, dir, cache)?
