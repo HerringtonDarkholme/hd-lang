@@ -151,6 +151,26 @@ pub struct Span {
 
 const _: () = assert!(core::mem::size_of::<Span>() == 12);
 
+impl Span {
+    /// The empty span at the start of this one.
+    #[must_use]
+    pub fn before(self) -> Span {
+        Span {
+            hi: self.lo,
+            ..self
+        }
+    }
+
+    /// The empty span at the end of this one.
+    #[must_use]
+    pub fn after(self) -> Span {
+        Span {
+            lo: self.hi,
+            ..self
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Hash128(pub u128);
 

@@ -13846,7 +13846,7 @@ fn emit_finding(
                 d.add_fix(
                     "make the signature's private type public",
                     hd_diag::FixSafety::Suggestion,
-                    &[(Span { hi: at.lo, ..at }, "pub ")],
+                    &[(at.before(), "pub ")],
                 );
             } else {
                 d.add_fix(
@@ -13865,7 +13865,7 @@ fn emit_finding(
         .iter()
         .map(|&slot| {
             let at = span_of(slot);
-            (Span { hi: at.lo, ..at }, "*")
+            (at.before(), "*")
         })
         .collect();
     d.add_fix(

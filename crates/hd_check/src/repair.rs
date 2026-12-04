@@ -168,34 +168,16 @@ impl Ck<'_, '_> {
         let family = self.show(got);
         let result = self.show(want);
         let comparison = binary.kind() == SyntaxKind::ComparisonExpr;
-        let start = Span {
-            hi: left.lo,
-            ..left
-        };
-        let end = Span {
-            lo: left.hi,
-            ..left
-        };
+        let start = left.before();
+        let end = left.after();
         let mut edits = vec![(start, format!("{family}(")), (end, ")".into())];
         if !comparison {
             if left.lo == whole.lo {
                 edits[0].1 = format!("{result}({family}(");
             } else {
-                edits.push((
-                    Span {
-                        hi: whole.lo,
-                        ..whole
-                    },
-                    format!("{result}("),
-                ));
+                edits.push((whole.before(), format!("{result}(")));
             }
-            edits.push((
-                Span {
-                    lo: whole.hi,
-                    ..whole
-                },
-                ")".into(),
-            ));
+            edits.push((whole.after(), ")".into()));
         }
         self.guess_fix("calculate in the other integer family", &edits);
     }
@@ -302,14 +284,8 @@ impl Ck<'_, '_> {
             return;
         }
         let span = self.cx.src.span(n);
-        let start = Span {
-            hi: span.lo,
-            ..span
-        };
-        let end = Span {
-            lo: span.hi,
-            ..span
-        };
+        let start = span.before();
+        let end = span.after();
         self.guess_fix(
             "turn an error into an absent value",
             &[(start, "(".into()), (end, ").ok()".into())],
@@ -364,22 +340,13 @@ impl Ck<'_, '_> {
             .map(|index| src.parse.tree.node(index))
             .filter(|parent| parent.kind() == SyntaxKind::ExprStmt)
             .map(|parent| src.span(parent));
-        let prefix = Span {
-            hi: expression.lo,
-            ..expression
-        };
+        let prefix = expression.before();
         let mut edits = Vec::new();
         if let Some(statement) = statement {
             if statement.lo == expression.lo {
                 edits.push((prefix, "_ := (".into()));
             } else {
-                edits.push((
-                    Span {
-                        hi: statement.lo,
-                        ..statement
-                    },
-                    "_ := ".into(),
-                ));
+                edits.push((statement.before(), "_ := ".into()));
                 edits.push((prefix, "(".into()));
             }
         } else {
@@ -400,13 +367,7 @@ impl Ck<'_, '_> {
             self.guess_fix(
                 "explicitly discard the operation's result",
                 &[
-                    (
-                        Span {
-                            hi: statement.lo,
-                            ..statement
-                        },
-                        "_ := ".into(),
-                    ),
+                    (statement.before(), "_ := ".into()),
                     (question, String::new()),
                 ],
             );
@@ -496,22 +457,7 @@ impl Ck<'_, '_> {
         let span = src.span(value);
         self.guess_fix(
             "append a writable singleton list",
-            &[
-                (
-                    Span {
-                        hi: span.lo,
-                        ..span
-                    },
-                    "&mut [".into(),
-                ),
-                (
-                    Span {
-                        lo: span.hi,
-                        ..span
-                    },
-                    "]".into(),
-                ),
-            ],
+            &[(span.before(), "&mut [".into()), (span.after(), "]".into())],
         );
     }
 
@@ -632,22 +578,7 @@ impl Ck<'_, '_> {
         };
         self.guess_fix(
             "turn the Result into an optional before matching",
-            &[
-                (
-                    Span {
-                        hi: span.lo,
-                        ..span
-                    },
-                    "(".into(),
-                ),
-                (
-                    Span {
-                        lo: span.hi,
-                        ..span
-                    },
-                    suffix.into(),
-                ),
-            ],
+            &[(span.before(), "(".into()), (span.after(), suffix.into())],
         );
     }
 
@@ -677,20 +608,8 @@ impl Ck<'_, '_> {
             self.guess_fix(
                 "provide a separate writable copy",
                 &[
-                    (
-                        Span {
-                            hi: span.lo,
-                            ..span
-                        },
-                        "box(*(".into(),
-                    ),
-                    (
-                        Span {
-                            lo: span.hi,
-                            ..span
-                        },
-                        "))".into(),
-                    ),
+                    (span.before(), "box(*(".into()),
+                    (span.after(), "))".into()),
                 ],
             );
         }
@@ -729,10 +648,7 @@ impl Ck<'_, '_> {
             .direct_token(&src.parse.tokens, TokenKind::Star)
             .or_else(|| annotation.direct_token(&src.parse.tokens, TokenKind::Amp))?;
         let span = src.token_span(marker);
-        Some(Span {
-            lo: span.hi,
-            ..span
-        })
+        Some(span.after())
     }
 
     pub(crate) fn guess_fix(&mut self, title: &str, edits: &[(Span, String)]) {

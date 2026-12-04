@@ -211,14 +211,8 @@ impl Ck<'_, '_> {
             return;
         }
         let span = self.cx.src.span(boxed);
-        let lo = hd_base::Span {
-            hi: span.lo,
-            ..span
-        };
-        let hi = hd_base::Span {
-            lo: span.hi,
-            ..span
-        };
+        let lo = span.before();
+        let hi = span.after();
         self.diags.add_fix(
             "box the value at its declaration",
             FixSafety::Suggestion,
@@ -256,10 +250,7 @@ impl Ck<'_, '_> {
         }
         let mark = if mutable { "&mut " } else { "&" };
         let span = self.cx.src.span(value);
-        let at = hd_base::Span {
-            hi: span.lo,
-            ..span
-        };
+        let at = span.before();
         self.diags.add_fix(
             &format!("write `{}`", mark.trim_end()),
             FixSafety::Exact,

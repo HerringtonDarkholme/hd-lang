@@ -3049,22 +3049,7 @@ impl Ck<'_, '_> {
                     } else {
                         hd_diag::FixSafety::Exact
                     },
-                    &[
-                        (
-                            Span {
-                                hi: span.lo,
-                                ..span
-                            },
-                            &open,
-                        ),
-                        (
-                            Span {
-                                lo: span.hi,
-                                ..span
-                            },
-                            ")",
-                        ),
-                    ],
+                    &[(span.before(), &open), (span.after(), ")")],
                 );
                 if code == Code::MixedSignedness {
                     self.other_integer_family_fix(got, want, n);
@@ -3609,22 +3594,7 @@ impl Ck<'_, '_> {
         self.diags.add_fix(
             "format the collection with `debug`",
             hd_diag::FixSafety::Exact,
-            &[
-                (
-                    Span {
-                        hi: span.lo,
-                        ..span
-                    },
-                    "debug(",
-                ),
-                (
-                    Span {
-                        lo: span.hi,
-                        ..span
-                    },
-                    ")",
-                ),
-            ],
+            &[(span.before(), "debug("), (span.after(), ")")],
         );
     }
 
@@ -4898,13 +4868,7 @@ impl Ck<'_, '_> {
             "declare the reassigned name with `let`",
             hd_diag::FixSafety::Exact,
             &[
-                (
-                    Span {
-                        hi: span.lo,
-                        ..span
-                    },
-                    "let ",
-                ),
+                (span.before(), "let "),
                 (self.cx.src.token_span(operator), "="),
             ],
         );

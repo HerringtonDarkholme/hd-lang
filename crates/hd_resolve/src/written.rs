@@ -698,10 +698,7 @@ pub fn apply<'a, S: Scope<'a>>(
         HeadKind::Trait => {
             let msg = format!("`{name}` is a trait, not a type");
             s.diags().error(Code::TraitUsedAsType, span, &msg);
-            let at = Span {
-                hi: span.lo,
-                ..span
-            };
+            let at = span.before();
             let (title, prefix) = if referent {
                 ("insert `dyn` before the trait name", "dyn ")
             } else {

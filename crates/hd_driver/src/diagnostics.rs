@@ -289,10 +289,7 @@ pub fn from_output(out: &Output, as_written: Option<&str>) -> Vec<Diag> {
                     .map(|(span, message)| {
                         let file = file_of(*span);
                         let (_, line, column) = out.locate(*span);
-                        let (_, end_line, end_column) = out.locate(Span {
-                            lo: span.hi,
-                            ..*span
-                        });
+                        let (_, end_line, end_column) = out.locate(span.after());
                         Label {
                             message: out.user_text(message),
                             line: file.as_ref().map(|_| line),

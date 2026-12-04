@@ -69,10 +69,7 @@ pub fn bare_in_row_slot(
         ),
     );
     if n.kind() == SyntaxKind::NamedType {
-        let at = Span {
-            hi: span.lo,
-            ..span
-        };
+        let at = span.before();
         diags.add_fix(
             "write the row after `$`",
             hd_diag::FixSafety::Exact,
@@ -3402,10 +3399,7 @@ impl Lower<'_, '_, '_> {
         let span = self.src.span(c);
         let msg = format!("`{name}` is a type parameter used in a row: declare it as `${name}`");
         self.diags.error(Code::GenericKindMismatch, span, &msg);
-        let at = Span {
-            hi: decl.lo,
-            ..decl
-        };
+        let at = decl.before();
         self.diags.add_fix(
             &format!("declare `{name}` as a row parameter"),
             hd_diag::FixSafety::Exact,
