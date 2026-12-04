@@ -402,7 +402,7 @@ pub fn decide(cx: &(impl Context + Sync)) -> Decisions {
     };
     let bodies: Vec<(InstId, &Body)> = ids
         .iter()
-        .map(|id| (*id, cx.body(*id).expect("body")))
+        .filter_map(|id| Some((*id, cx.body(*id)?)))
         .collect();
     let mut lent: Vec<&Body> = Vec::new();
     let mut lent_at: HashMap<usize, usize> = HashMap::default();
@@ -472,6 +472,8 @@ fn kept_loans<'a>(
     effects: &dyn Fn() -> EffectIndex<'a>,
 ) -> Vec<(LoanSite, Ty, bool)> {
     let mut kept = Vec::new();
+    // ruled out: instruction ids are u32 (`Ref`), so a body has fewer than
+    // 2^32 instructions.
     let n = u32::try_from(b.tags.len()).expect("insts");
     let index = std::cell::OnceCell::new();
     let meets = |from, to, excluded: &[u32], ty, exclusive| {
