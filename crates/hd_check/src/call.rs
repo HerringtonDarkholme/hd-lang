@@ -2944,10 +2944,7 @@ impl Ck<'_, '_> {
                     {
                         r
                     } else {
-                        let referents = self.open_referents(w);
-                        let r = self.coerce(r, t, w, *e, what, ExpectPosition::General);
-                        self.reject_bare_dyn_solve(&referents, *e);
-                        r
+                        self.coerce_argument(r, t, w, *e, what)
                     }
                 }
                 None => r,
@@ -3076,8 +3073,7 @@ impl Ck<'_, '_> {
                 slots[i] = Some(r);
                 continue;
             }
-            let r = self.coerce(r, t, w, *e, what2, ExpectPosition::General);
-            slots[i] = Some(r);
+            slots[i] = Some(self.coerce_argument(r, t, w, *e, what2));
         }
         for (i, e) in read_only_named {
             if let Some(r) = slots[i] {

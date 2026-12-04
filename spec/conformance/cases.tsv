@@ -176,6 +176,11 @@ std/cli/typed-records/cli-command-payload-without-cli.hd	type	reject:member-not-
 std/cli/typed-records/cli-field-without-impl.hd	type	reject:member-not-derivable	std/cli.md#r-std-cli.typed.bounds
 std/cli/typed-records/cli-positional-without-cli.hd	type	reject:unsatisfied-trait-bound	std/cli.md#r-std-cli.positional.bound
 std/cli/typed-records/cli-short-without-cli.hd	type	reject:unsatisfied-trait-bound	std/cli.md#r-std-cli.short.bound
+lang/types/generics/local-fn-bounded-parameter-has-no-default-copy-bound.hd	runtime	accept	lang/13-values-and-references.md#r-ref.copy.generic.fn
+lang/types/generics/local-generic-bounds-with-one-binding-twice.hd	type	reject:duplicate-associated-binding	lang/09-traits.md#r-trait.binding.once.error
+lang/types/generics/local-generic-structure-bound-is-outside-a-template.hd	type	reject:structure-outside-template	lang/14-annotations.md#r-annot.structure.named-positions
+lang/types/generics/local-generic-bound-names-an-unknown-lifetime.hd	type	reject:unknown-lifetime	lang/04-type-system.md#r-types.lifetime.unknown
+lang/types/generics/local-too-many-generic-parameters.hd	type	reject:too-many-generic-parameters	lang/04-type-system.md#r-types.limit.generic-params.error
 lang/types/generics/generic-parameters-at-the-limit.hd	type	accept	lang/04-type-system.md#r-types.limit.generic-params
 lang/types/generics/too-many-generic-parameters.hd	type	reject:too-many-generic-parameters	lang/04-type-system.md#r-types.limit.generic-params.error
 lang/types/generics/too-many-lifetime-parameters.hd	type	reject:too-many-generic-parameters	lang/04-type-system.md#r-types.limit.generic-params.error
@@ -415,6 +420,7 @@ lang/types/generics/generic-representation/a-tuple-of-2048-references-is-too-lar
 lang/types/generics/generic-representation/a-value-of-2147483647-bytes-is-at-the-limit.hd	type	accept	lang/04-type-system.md#r-types.limit.value-size
 lang/expressions/primary-expressions/tuple-rest-a-tuple-expression-needs-the-fixed-elements-of-a-rest-type-spread-short.hd	type	reject:type-mismatch	lang/05-expressions.md#tuple-rest-elements
 lang/expressions/primary-expressions/tuple-rest-a-tuple-spread-takes-a-list-of-the-rest-items-spread-item.hd	type	reject:type-mismatch	lang/05-expressions.md#tuple-rest-elements
+lang/expressions/primary-expressions/tuple-selection-with-two-underscores-is-unknown.hd	type	reject:unknown-field	lang/05-expressions.md#r-expr.tuple.select-underscore
 lang/expressions/primary-expressions/tuple-rest-selection-past-the-tuple-is-unknown-fixed.hd	type	reject:unknown-field	lang/05-expressions.md#r-expr.tuple.select-underscore
 lang/expressions/primary-expressions/tuple-rest-selection-past-the-tuple-is-unknown-rest.hd	type	reject:unknown-field	lang/05-expressions.md#r-expr.tuple.select-underscore
 lang/expressions/expression-categories/shared-enum-data-is-not-assignable.hd	type	reject:invalid-assignment-target	lang/05-expressions.md#r-expr.place.enum-shared-field
@@ -2293,6 +2299,7 @@ lang/data/enum-declarations/generic-variant-constructor-argument.hd	runtime	acce
 lang/data/enum-declarations/generic-variant-constructor-argument-unsolved.hd	type	reject:cannot-infer-type	lang/08-data-and-enums.md#variant-constructors-as-function-values
 lang/annotations/typed-derivation/typed-derivation.hd	type	accept	lang/14-annotations.md#typed-derivation
 lang/annotations/typed-derivation/walk-describe-and-build/typed-derivation-walk.hd	runtime	accept	lang/14-annotations.md#walk-describe-and-build
+lang/annotations/typed-derivation/opting-in/derive-error-trait-after-literal-decorator.hd	type	reject:underivable-trait	lang/14-annotations.md#r-annot.derive.error-trait
 lang/annotations/typed-derivation/opting-in/derive-error-trait.hd	type	reject:underivable-trait	lang/14-annotations.md#r-annot.derive.error-trait
 lang/annotations/typed-derivation/opting-in/derive-and-block-overlap.hd	type	reject:overlapping-impl	lang/14-annotations.md#r-annot.derive.overlap
 lang/annotations/typed-derivation/the-structure-trait/structure-outside-template.hd	type	reject:structure-outside-template	lang/14-annotations.md#r-annot.structure.named-positions.error
@@ -6970,6 +6977,7 @@ lang/expressions/unary-and-binary-operators/operator-traits/list-plus-list-names
 lang/types/generics/inference-from-several-arguments/generic-inference-never-solves-a-bare-trait-descriptor.hd	type	reject:cannot-infer-type	lang/04-type-system.md#r-types.generic.infer.no-bare-dyn
 lang/types/generics/inference-from-several-arguments/generic-inference-never-solves-a-bare-trait-descriptor-pointer.hd	type	reject:cannot-infer-type	lang/04-type-system.md#r-types.generic.infer.no-bare-dyn
 lang/types/generics/inference-from-several-arguments/generic-inference-explicit-trait-value-reference-argument.hd	type	accept	lang/04-type-system.md#r-types.generic.infer.no-bare-dyn
+lang/types/generics/inference-from-several-arguments/generic-inference-never-solves-a-bare-trait-descriptor-named-argument.hd	type	reject:cannot-infer-type	lang/04-type-system.md#r-types.generic.infer.no-bare-dyn
 lang/types/least-common-type/least-common-type-weakens-a-reference-inside-a-tuple.hd	type	accept	lang/04-type-system.md#r-types.lct.tuple-elements
 lang/types/least-common-type/least-common-type-tuple-elements-keep-a-real-mismatch.hd	type	reject:no-common-type	lang/04-type-system.md#r-types.lct.tuple-elements
 lang/types/least-common-type/least-common-type-tuples-of-two-arities-have-no-common-type.hd	type	reject:no-common-type	lang/04-type-system.md#r-types.lct.tuple-elements

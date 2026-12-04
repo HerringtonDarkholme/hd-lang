@@ -1,0 +1,9 @@
+# test: a literal decorator before @derive does not hide underivable-trait
+# Spec 14 Annotations: annot.derive.error-trait. `@1` is a legal decorator and
+# changes nothing about the @derive list that follows it.
+use std.error.Error
+
+@1
+@derive(Error) # diagnostic: underivable-trait
+struct LoadError:
+    x: i32

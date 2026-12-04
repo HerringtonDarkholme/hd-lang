@@ -23,7 +23,7 @@ use hd_syntax::NodeRef;
 use hd_tir::ir::{Coercion, NONE, Ref, Slot, Tag};
 use hd_types::{Ty, TyData, VarKind};
 
-use crate::body::Ck;
+use crate::body::{Ck, ExpectPosition};
 
 /// The least-common-type sites of a body, by join variable. A site keeps
 /// the values joined so far, each reaching the site's type by one admitted
@@ -251,7 +251,7 @@ impl Ck<'_, '_> {
                     d.payload,
                     n,
                     "propagation value",
-                    crate::body::ExpectPosition::General,
+                    ExpectPosition::General,
                 );
                 let block = self.b.close_block(mark, Some(value), d.payload, n.index());
                 let cleanups = self.b.refs_record(&[]);
@@ -880,6 +880,22 @@ impl Ck<'_, '_> {
             stack.extend(children.iter().rev().copied().filter(|&c| walked(c)));
         }
         out
+    }
+
+    /// Coerces one call argument to its formal, then rejects a bare-`dyn`
+    /// solve; the positional and named argument loops share it.
+    pub(crate) fn coerce_argument(
+        &mut self,
+        r: Ref,
+        got: Ty,
+        formal: Ty,
+        n: NodeRef<'_>,
+        what: &str,
+    ) -> Ref {
+        let referents = self.open_referents(formal);
+        let r = self.coerce(r, got, formal, n, what, ExpectPosition::General);
+        self.reject_bare_dyn_solve(&referents, n);
+        r
     }
 
     /// Call inference never solves a type parameter to a bare `dyn Tr`

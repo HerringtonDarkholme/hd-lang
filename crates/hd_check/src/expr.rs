@@ -3001,7 +3001,7 @@ impl Ck<'_, '_> {
             return Ok((Ref(NONE), inner));
         }
         if let TyData::Adt(AdtId::Product { .. }, args) = pool.get(inner)
-            && let Ok(i) = name.trim_start_matches('_').parse::<usize>()
+            && let Some(i) = name.strip_prefix('_').and_then(|d| d.parse::<usize>().ok())
         {
             // `types.tuple.rest.value`: the rest list follows the fixed
             // elements and is selected like any other element.

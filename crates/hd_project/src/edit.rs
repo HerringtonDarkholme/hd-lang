@@ -45,17 +45,15 @@ fn entry_lines(
     Some(start..end)
 }
 
-/// A TOML basic string.
+/// A one-line TOML basic string, escaped by the writer the `toml` crate
+/// uses (every control character, as TOML requires).
 fn quoted(s: &str) -> String {
-    let mut out = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
+    use toml_writer::WriteTomlValue;
+    let mut out = String::new();
+    // Writing to a `String` cannot fail.
+    let _ = toml_writer::TomlStringBuilder::new(s)
+        .as_basic()
+        .write_toml_value(&mut out);
     out
 }
 
@@ -239,7 +237,17 @@ pub fn set_value(text: &str, table: &str, key: &str, written: &str) -> Option<St
 
 #[cfg(test)]
 mod tests {
-    use super::{add_member, add_to_workspace_list, remove_key, set_key};
+    use super::{add_member, add_to_workspace_list, quoted, remove_key, set_key};
+
+    #[test]
+    fn quoting_escapes_control_characters_and_reads_back() {
+        for s in ["a\nb", "x\u{1}y", "t\tr\rq", "q\"b\\s", "plain", "\u{7f}"] {
+            let text = format!("k = {}", quoted(s));
+            let parsed: toml::Table = text.parse().unwrap_or_else(|e| panic!("{text:?}: {e}"));
+            assert_eq!(parsed["k"].as_str(), Some(s), "{text:?}");
+            assert_eq!(text.lines().count(), 1, "{text:?}");
+        }
+    }
 
     #[test]
     fn members_grow_in_place() {
