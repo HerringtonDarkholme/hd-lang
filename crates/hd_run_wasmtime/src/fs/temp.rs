@@ -1,12 +1,11 @@
 //! Atomic temporary directories, using tempfile's name/collision algorithm
-//! with cap-std directory-relative creation and removal. The host retains a
-//! fallback owner until the guest explicitly removes the directory, covering
-//! cancellation before a created path reaches its `TempDir` guard.
+//! with cap-std directory-relative creation and removal. The host retains an
+//! owner only until the path is delivered to the guest. Failed delivery drops
+//! that owner; after successful delivery the guest owns cleanup or persistence.
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use hd_base::HashMap;
 use hd_run::Grants;
 
 use super::api::{self, Start};
@@ -27,20 +26,11 @@ impl Drop for Directory {
     }
 }
 
-#[derive(Default)]
-pub(crate) struct Directories(HashMap<PathBuf, Directory>);
-
-impl Directories {
-    pub fn insert(&mut self, directory: Directory) -> String {
-        let path = directory.path.to_string_lossy().into_owned();
-        self.0.insert(directory.path.clone(), directory);
-        path
-    }
-
-    pub fn forget(&mut self, path: &Path) {
-        if let Some(mut directory) = self.0.remove(path) {
-            directory.armed = false;
-        }
+impl Directory {
+    /// Transfer ownership after the encoded path reaches the guest. Like
+    /// `tempfile::TempDir::keep`, this only disarms local cleanup.
+    pub fn publish(mut self) {
+        self.armed = false;
     }
 }
 

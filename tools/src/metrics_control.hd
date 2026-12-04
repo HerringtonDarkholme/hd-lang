@@ -55,6 +55,8 @@ fn native!(
         || definition.task == .Some("metrics-test-latency")
         || definition.task == .Some("metrics-parallel-speedup")
         || definition.task == .Some("metrics-cold-check")
+        || definition.task == .Some("metrics-fetch-dedup")
+        || definition.task == .Some("metrics-edit-latency")
     ):
         return .Ok(
             tasks.results!(definition.task.expect("native task"), hd)?

@@ -316,6 +316,7 @@ library I/O types.
 
 1. r[std-console.provider.required-writers] Every custom `Console` implementation defines `stdout` and `stderr`; neither method has a default body.
 2. r[std-console.provider.writer-errors] Helpers return the provider's writer unchanged, so its write and flush errors propagate unchanged.
+3. r[std-console.println.error-category] When the covering provider's write fails, `println`'s panic is an ordinary `panic` call in `std`, so its category is `explicit-panic`. Panic: `explicit-panic`.
 
 A recording provider receives each printed line in one text write:
 

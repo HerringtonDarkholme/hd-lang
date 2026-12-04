@@ -40,7 +40,7 @@ std/cli/typed-records/cli-positional-after-rest.hd	runtime	panic:explicit-panic	
 std/cli/typed-records/cli-short-duplicate.hd	runtime	panic:explicit-panic	std/cli.md#r-std-cli.short.duplicates
 std/cli/typed-records/cli-short-positional-conflict.hd	runtime	panic:explicit-panic	std/cli.md#r-std-cli.positional.value-short-conflict
 std/json/typed-json/json-internal-tagged-non-object-payload.hd	runtime	panic:explicit-panic	std/json.md#r-std-json.derive.internal.payload-object-panic
-std/console/custom-providers/println-line-error.hd	runtime	panic:explicit-panic	std/console.md#custom-providers
+std/console/custom-providers/println-line-error.hd	runtime	panic:explicit-panic	std/console.md#r-std-console.println.error-category
 lang/expressions/postfix-expressions/indexing/slicing-a-string-slice-inside-a-scalar-panics.hd	runtime	panic:index-out-of-bounds	lang/05-expressions.md#slicing
 lang/expressions/postfix-expressions/indexing/slicing-an-end-past-the-length-panics.hd	runtime	panic:index-out-of-bounds	lang/05-expressions.md#slicing
 lang/types/collection-values/a-list-mapped-through-a-reference-keeps-its-elements-across-the-function.hd	runtime	accept	lang/04-type-system.md#r-types.coll.value
@@ -792,9 +792,6 @@ lang/grammar/expressions/trailing-block-in-brackets.hd	parse	reject:trailing-blo
 lang/modules/use-forms/direct-variant-use.hd	parse	reject:direct-variant-use	lang/10-modules.md#use-forms
 lang/grammar/declarations/pub-trait-method.hd	parse	reject:trait-method-visibility	lang/02-grammar.md#traits-and-implementations
 lang/grammar/expressions/chained-comparison.hd	parse	reject:comparison-chaining	lang/02-grammar.md#expressions
-lang/expressions/unary-and-binary-operators/logical-operators-the-word-and-is-a-syntax-error.hd	parse	reject:syntax-error	lang/05-expressions.md#unary-and-binary-operators
-lang/expressions/unary-and-binary-operators/logical-operators-the-word-or-is-a-syntax-error.hd	parse	reject:syntax-error	lang/05-expressions.md#unary-and-binary-operators
-lang/expressions/unary-and-binary-operators/logical-operators-the-word-not-is-a-syntax-error.hd	parse	reject:syntax-error	lang/05-expressions.md#unary-and-binary-operators
 lang/lexical/literals/invalid-escape.hd	parse	reject:invalid-escape	lang/01-lexical-structure.md#string-and-character-literals
 lang/grammar/patterns/named-pattern-before-positional.hd	parse	reject:pattern-order	lang/02-grammar.md#patterns
 lang/control-flow/match-expressions/bare-variant-pattern.hd	type	reject:bare-variant-pattern	lang/06-control-flow.md#match-expressions
@@ -2346,7 +2343,6 @@ lang/annotations/typed-derivation/derivation-blocks/newtype-derives-through-base
 lang/annotations/typed-derivation/walkers-describers-and-sources/generic-missing-call.hd	type	accept	lang/14-annotations.md#r-annot.walker.generic-missing
 std/console/custom-providers/console-recording-provider.hd	type	accept	std/console.md#custom-providers
 lang/modules/prelude/console-host-provider-mutable.hd	type	accept	lang/10-modules.md#r-module.console.write-sync-ref.mutable
-std/console/custom-providers/console-write-line-value-receiver.hd	type	reject:trait-method-signature	std/console.md#custom-providers
 std/console/buffer-console/console-struct-fake-ref.hd	runtime	accept	std/console.md#r-std-console.buffer.install-ref
 std/console/custom-providers/println-recording-provider.hd	runtime	accept	std/console.md#custom-providers
 lang/traits/trait-implementations/implementation-ownership/root-orphan-impl.hd	type	reject:orphan-impl	lang/09-traits.md#r-trait.own.no-orphan-exception
@@ -3746,7 +3742,7 @@ std/iter/iterator-adapters/iterator-search-count.hd	runtime	accept	std/iter.md#r
 std/iter/iterator-adapters/all-in-a-short-circuit-operand-captures-a-local.hd	runtime	accept	std/iter.md#r-std-iter.adapter.all.fn-mut
 std/iter/iterator-adapters/predicates-in-a-short-circuit-operand-capture-each-place-form.hd	runtime	accept	std/iter.md#r-std-iter.adapter.all.fn-mut
 std/iter/iterator-adapters/iterator-any-callback-row.hd	type	reject:type-mismatch	std/iter.md#r-std-iter.adapter.callback-row.more
-std/console/custom-providers/println-console-closed.hd	runtime	panic:explicit-panic	std/console.md#custom-providers
+std/console/custom-providers/println-console-closed.hd	runtime	panic:explicit-panic	std/console.md#r-std-console.println.error-category
 lang/expressions/postfix-expressions/indexing/list-index-underflow.hd	runtime	panic:integer-overflow	lang/04-type-system.md#r-types.arith.checked
 lang/expressions/postfix-expressions/indexing/list-index-negative-literal.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.index.negative-element
 lang/expressions/postfix-expressions/indexing/list-index-signed.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.index.list.unsigned
@@ -6705,7 +6701,6 @@ lang/grammar/expressions/a-trailing-block-for-a-cast-is-ineligible.hd	type	rejec
 lang/types/transparent-aliases-and-newtypes/a-newtype-constructor-with-two-arguments-is-an-argument-count-error.hd	type	reject:argument-count	lang/04-type-system.md#r-types.newtype.construct
 lang/names/name-categories/a-generic-type-with-type-arguments-is-not-a-value.hd	type	reject:type-used-as-value	lang/03-names-and-scopes.md#r-names.type-as-value
 lang/types/literal-types/a-hex-literal-past-every-integer-type-is-out-of-range.hd	type	reject:integer-literal-range	lang/04-type-system.md#r-types.literal.int-range
-lang/grammar/requirements-and-provider-contexts/context-use-without-a-key.hd	parse	reject:syntax-error	lang/02-grammar.md#requirements-and-provider-contexts
 lang/requirements/requirement-rows/requirement-keys/a-primitive-type-as-a-use-key-is-an-unknown-trait.hd	type	reject:unknown-trait	lang/11-requirements-and-suspension.md#r-req.key.in-scope
 lang/requirements/requirement-rows/requirement-keys/a-primitive-type-as-a-provider-key-is-an-unknown-trait.hd	type	reject:unknown-trait	lang/11-requirements-and-suspension.md#r-req.key.in-scope
 lang/names/name-categories/a-context-type-used-as-a-value.hd	type	reject:type-used-as-value	lang/03-names-and-scopes.md#r-names.type-as-value

@@ -1098,12 +1098,11 @@ pub enum ConsoleError:
 12. r[module.console.println-write-error.single] If the write returns `.Err(ConsoleError)`, `println` panics.
 13. r[module.console.println-std] `println` is an ordinary function of the standard library's prelude.
 14. r[module.console.println-panics] Its panics are ordinary panics that `std` raises, each with a message `std` defines. No panic category is specific to `println`.
-15. r[module.console.println-error.category] The `.Err` panic is an ordinary `panic` call in `std`, so its category is `explicit-panic`. Panic: `explicit-panic`.
 
-16. r[module.console.write-sync.raw] `write_sync` writes its text unchanged, without adding a line ending.
-17. r[module.console.write-sync.signature] `Console` declares `fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]`.
-18. r[module.console.write-error-sync.signature] `Console` declares `fn write_error_sync(&mut self, text: string) -> Result[void, ConsoleError]`.
-19. r[module.console.error.closed-meaning] `Closed` reports a closed console stream.
+15. r[module.console.write-sync.raw] `write_sync` writes its text unchanged, without adding a line ending.
+16. r[module.console.write-sync.signature] `Console` declares `fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]`.
+17. r[module.console.write-error-sync.signature] `Console` declares `fn write_error_sync(&mut self, text: string) -> Result[void, ConsoleError]`.
+18. r[module.console.error.closed-meaning] `Closed` reports a closed console stream.
 20. r[module.console.error.not-granted-stream] `ConsoleStream` is a public unit enum with `Stdout`, `Stderr`, and `Stdin`; `NotGranted(stream)` reports access to that stream was not granted.
 21. r[module.console.error.other-code] `Other(code)` reports another console failure by its signed host error code.
 

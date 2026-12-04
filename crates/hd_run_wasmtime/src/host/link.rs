@@ -122,7 +122,11 @@ fn define_with<'m>(
                         } else {
                             None
                         };
-                    let Ret { value, payload } = if replaying {
+                    let Ret {
+                        value,
+                        payload,
+                        directory,
+                    } = if replaying {
                         site.serve(&mut caller, params, args.as_deref())?
                     } else {
                         if site.record != Record::Skip {
@@ -146,6 +150,9 @@ fn define_with<'m>(
                     }
                     if let Some(bytes) = payload {
                         put_bytes(&mut caller, &bytes)?;
+                    }
+                    if let Some(directory) = directory {
+                        directory.publish();
                     }
                     Ok(())
                 },
@@ -233,6 +240,7 @@ impl Site {
                 journal::Value::Pair(status, v) => Value::Pair(status, v),
             },
             payload,
+            directory: None,
         };
         let served = match self.record {
             Record::Skip => {

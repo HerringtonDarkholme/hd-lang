@@ -62,18 +62,11 @@ struct Chapter:
     sections: Map[string, (usize, usize)]
 
 ## A reject or panic case that cites a heading must cite one whose section names
-## its code; heading-citations.tsv lists the cases no rule names a code for yet.
+## its code.
 pub fn check!(specification: Path) -> Result[List[string], ToolError] $ FsRead:
     directory := specification.join("conformance")
     patterns := Patterns::new()?
-    let mut allowed: Map[string, bool] = {}
-    let mut listed: List[string] = []
     let mut failures: List[string] = []
-    for row in tsv!(directory, "heading-citations.tsv", "path\treason")?:
-        if allowed.contains_key(row[0]):
-            failures.push("heading-citations.tsv: duplicate row for ${row[0]}")
-        allowed[row[0]] = false
-        listed.push(row[0])
     let mut chapters: Map[string, Chapter] = {}
     let mut named: Map[string, bool] = {}
     # cost: one section scan per cited chapter; each distinct (section, code)
@@ -98,18 +91,9 @@ pub fn check!(specification: Path) -> Result[List[string], ToolError] $ FsRead:
             else:
                 chapter.sections.get(fragment).unwrap_or((0, chapter.text.len()))
             named[key] = chapter.text.slice(start, end).contains(code)
-        if named[key]:
-            continue
-        if allowed.contains_key(path):
-            allowed[path] = true
-        else:
+        if !named[key]:
             failures.push(
-                "fixture $path cites ${row[3]}, whose section never names ${code}; cite the rule that states the code (pnpm run spec refs ID), or list the case in heading-citations.tsv with the reason no rule does",
-            )
-    for path in listed:
-        if !allowed[path]:
-            failures.push(
-                "heading-citations.tsv: $path is no reject or panic case citing a heading that misses its code; delete its row",
+                "fixture $path cites ${row[3]}, whose section never names ${code}; cite the rule that states the code (pnpm run spec refs ID)",
             )
     .Ok(failures)
 
@@ -134,7 +118,7 @@ tests:
         assert_equal(close, text.len())
         assert_equal(text.slice(last, close), "# Next\n")
 
-    it("heading citations must name the code or be listed, and listed rows must still apply"):
+    it("heading citations must name the code"):
         fs := MemoryFs::new()
         $.with(FsRead=fs, FsWrite=fs):
             assert(create_dir_all!(Path("/spec/conformance")).is_ok())
@@ -148,21 +132,13 @@ tests:
             assert(
                 write_text!(
                     Path("/spec/conformance/cases.tsv"),
-                    "path\tphase\texpectation\tspecification\nnamed.hd\ttype\treject:type-mismatch\tlang.md#named\nfenced.hd\ttype\treject:unknown-name\tlang.md#silent\nsilent.hd\ttype\treject:type-mismatch\tlang.md#silent\nlisted.hd\ttype\tpanic:explicit-panic\tlang.md#silent\nrule.hd\ttype\treject:type-mismatch\tlang.md#r-a.rule\naccept.hd\ttype\taccept\tlang.md#silent\nwhole.hd\ttype\treject:type-mismatch\tlang.md\n",
-                )
-                    .is_ok(),
-            )
-            assert(
-                write_text!(
-                    Path("/spec/conformance/heading-citations.tsv"),
-                    "path\treason\nlisted.hd\tno rule names it\nrule.hd\tstale\n",
+                    "path\tphase\texpectation\tspecification\nnamed.hd\ttype\treject:type-mismatch\tlang.md#named\nfenced.hd\ttype\treject:unknown-name\tlang.md#silent\nsilent.hd\ttype\treject:type-mismatch\tlang.md#silent\nrule.hd\ttype\treject:type-mismatch\tlang.md#r-a.rule\naccept.hd\ttype\taccept\tlang.md#silent\nwhole.hd\ttype\treject:type-mismatch\tlang.md\n",
                 )
                     .is_ok(),
             )
             assert_equal(
                 check!(Path("/spec")).expect("check"),
                 [
-                    "fixture silent.hd cites lang.md#silent, whose section never names type-mismatch; cite the rule that states the code (pnpm run spec refs ID), or list the case in heading-citations.tsv with the reason no rule does",
-                    "heading-citations.tsv: rule.hd is no reject or panic case citing a heading that misses its code; delete its row",
+                    "fixture silent.hd cites lang.md#silent, whose section never names type-mismatch; cite the rule that states the code (pnpm run spec refs ID)",
                 ],
             )
