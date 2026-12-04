@@ -1,0 +1,89 @@
+use std.encoding.json.{Json, encode, parse}
+use std.text.Parse
+use pkg.metrics_template.Engine
+use pkg.doc_files.ToolError
+
+# Adapt the standard shortest float digits to ECMAScript's decimal layout.
+# JSON.parse in the reference rounds every JSON number to binary64 first.
+# Layout: ECMA-262 Number::toString, decimal radix.
+pub fn number_text(value: f64) -> string:
+    if !value.is_finite():
+        return "null"
+    if value == 0.0:
+        return "0"
+    sign := if value < 0.0: "-" else: ""
+    text := "${value.abs()}".lower()
+    exponent_at := text.find("e").unwrap_or(text.len())
+    mantissa := text.slice(0, exponent_at)
+    exponent := if exponent_at < text.len():
+        text.slice(exponent_at + 1, text.len()).parse::[i32]().expect("float exponent")
+    else:
+        0
+    let point = i32(mantissa.find(".").unwrap_or(mantissa.len())) + exponent
+    raw := mantissa.replace(".", "")
+    let start: usize = 0
+    while start < raw.len() && raw[start] == 48:
+        start += 1
+        point -= 1
+    let end = raw.len()
+    while end > start && raw[end - 1] == 48:
+        end -= 1
+    digits := raw.slice(start, end)
+    length := i32(digits.len())
+    if point > 0 && point <= 21:
+        if length <= point:
+            return sign + digits + "0".repeat(usize(point - length))
+        return sign + digits.slice(0, usize(point)) + "." + digits.slice(usize(point), digits.len())
+    if point <= 0 && point > -6:
+        return sign + "0." + "0".repeat(usize(-point)) + digits
+    tail := if digits.len() > 1: "." + digits.slice(1, digits.len()) else: ""
+    power := point - 1
+    sign + digits.slice(0, 1) + tail + "e" + (if power >= 0: "+" else: "") + "$power"
+
+# One visit per parsed record node; string escaping reuses std.
+# Counting avoids constructing a second JSON document and keeps nesting off the call stack.
+pub fn bytes(value: Json) -> usize:
+    let mut todo = [value]
+    let total: usize = 0
+    while !todo.is_empty():
+        let .Some(next) = todo.pop() else:
+            break
+        match next:
+            .Null => total += 4
+            .Bool(value) =>
+                total += if value: 4 else: 5
+            .Text(value) => total += encode(value).len()
+            .Number(value) => total += number_text(value.as_f64().unwrap_or(0.0 / 0.0)).len()
+            .Array(items) =>
+                total += 2 + (if items.is_empty(): 0 else: items.len() - 1)
+                todo.extend(items)
+            .Object(fields) =>
+                total += 2 + (if fields.is_empty(): 0 else: fields.len() - 1)
+                for (key, item) in fields:
+                    total += encode(key).len() + 1
+                    todo.push(item)
+    total
+
+pub fn records(text: string) -> Result[List[Json], ToolError]:
+    engine := Engine::new()?
+    let mut found: List[Json] = []
+    for line in text.split("\n"):
+        trimmed := engine.trim(line)
+        if !trimmed.starts_with("{"):
+            continue
+        if (value := parse(trimmed).ok()).is_some():
+            item := value.expect("parsed")
+            match item:
+                .Object(_) => found.push(item)
+                _ => pass
+    .Ok(found)
+
+tests:
+    it("JSON byte budgets use JS binary64 number layout"):
+        assert_equal(number_text(1.0), "1")
+        assert_equal(number_text(-0.0), "0")
+        assert_equal(number_text(1e-6), "0.000001")
+        assert_equal(number_text(1e-7), "1e-7")
+        assert_equal(number_text(1e20), "100000000000000000000")
+        assert_equal(number_text(1e21), "1e+21")
+        assert_equal(bytes(parse("{\"x\":1.0,\"s\":\"雪😀\"}").expect("json")), 21)
