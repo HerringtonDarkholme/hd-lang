@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-# `scripts/publish-crates.ts` stages `std/` into the package (`build.rs`).
+# `tools/src/publish_crates.hd` stages `std/` into the package (`build.rs`).
 include = ["/src/**", "/build.rs", "/std/**"]
 description = "The one driver: the task graph of one compile run over the caller's sources, cache store, executor and clock (hd compiler internals, no stable API; install `hd-lang`)"
 # Passes a published build's std tree and manifest to `hd-lang`'s build script.

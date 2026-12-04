@@ -23,7 +23,7 @@ fn main() {
     );
     let manifest = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
     // A published package holds the host already stripped, as `host/`:
-    // `scripts/publish-crates.ts` stages it, so `cargo install hd-lang` needs
+    // `tools/src/publish_crates.hd` stages it, so `cargo install hd-lang` needs
     // no Node and reads nothing outside the package. A checkout never has
     // that directory, because the script stages outside the source tree.
     let staged = Path::new(&manifest).join("host");

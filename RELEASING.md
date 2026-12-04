@@ -69,7 +69,7 @@ the complete text is attached as `CHANGELOG-vX.Y.Z.md`, included in
 SHA256SUMS, and linked from the body. No entries are truncated.
 
 For a pushed tag, the registry job first runs the package dry run, then
-`scripts/publish-crates.ts --publish`. The **owner** provides the repository
+`bash scripts/hd-tools.sh publish-crates --publish`. The **owner** provides the repository
 secret `CARGO_REGISTRY_TOKEN`. Without it, the job emits a notice and skips
 both registry steps. Binary releases still work. No token is needed for a
 manual dry run.

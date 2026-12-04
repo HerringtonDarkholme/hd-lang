@@ -158,7 +158,11 @@ jobs:
         if: env.CARGO_REGISTRY_TOKEN == ''
         run: echo "::notice::CARGO_REGISTRY_TOKEN is absent; crates.io publishing skipped. The owner adds this repository secret."
       # --publish packages, installs and checks every crate before any upload.
+      - name: Set up hd tools for packaging
+        uses: HerringtonDarkholme/setup-hd@v1
+        with:
+          version: v0.0.8
       - name: Verify and publish packages, skipping existing versions
         if: env.CARGO_REGISTRY_TOKEN != ''
         timeout-minutes: 330
-        run: node scripts/publish-crates.ts --publish
+        run: bash scripts/hd-tools.sh publish-crates --publish

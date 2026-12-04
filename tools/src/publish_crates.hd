@@ -1,0 +1,469 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_capture.{Captured, run as capture}
+use pkg.metrics_process.HdCommand
+use pkg.metrics_temp.Directories
+use pkg.spec_rules.pattern
+use std.encoding.{Deserialize, Serialize}
+use std.encoding.json.{decode, encode}
+use std.fs.{
+    FsRead,
+    FsWrite,
+    read_text,
+    read_bytes,
+    write_text,
+    copy,
+    list_dir,
+    create_dir_all,
+    remove_dir_all,
+    stat,
+}
+use std.host.{Env, Sys, env}
+use std.path.Path
+use std.process.Process
+use std.time.{Clock, sleep}
+use std.console.{print, eprint}
+
+@derive(Deserialize)
+pub struct Dependency:
+    pub name: string
+    pub kind: string? = .None
+
+@derive(Deserialize)
+pub struct Crate:
+    pub name: string
+    pub version: string
+    pub publish: List[string]? = .None
+    pub dependencies: List[Dependency]
+
+@derive(Deserialize)
+struct Metadata:
+    packages: List[Crate]
+
+fn publishable(crate: &Crate) -> bool:
+    crate.publish.map(fn(registries): !registries.is_empty()).unwrap_or(true)
+
+# Iterative postorder DFS with adjacency computed once: O(crates + edges).
+pub fn order(packages: List[Crate]) -> Result[List[Crate], ToolError]:
+    let mut by_name: Map[string, Crate] = {}
+    for crate in packages:
+        by_name[crate.name] = crate
+    let mut edges: Map[string, List[string]] = {}
+    for crate in packages:
+        edges[crate.name] = [for dep in crate.dependencies if dep.kind != .Some(
+            "dev",
+        ) && by_name.contains_key(dep.name) => dep.name]
+    let mut state: Map[string, u8] = {}
+    let mut output: List[Crate] = []
+    for start in packages:
+        if !publishable(&start) || state.contains_key(start.name):
+            continue
+        let mut stack: List[(string, usize)] = [(start.name, 0)]
+        state[start.name] = 1
+        while !stack.is_empty():
+            at := stack.len() - 1
+            let (name, next) = stack[at]
+            children := edges[name]
+            if next == children.len():
+                state[name] = 2
+                output.push(by_name[name])
+                _ := stack.pop()
+                continue
+            stack[at] = (name, next + 1)
+            dependency := children[next]
+            if !publishable(&by_name[dependency]):
+                return .Err(.Host("$name depends on $dependency, which is not published"))
+            match state.get(dependency):
+                .Some(1) => return .Err(.Host("$name and $dependency depend on each other"))
+                .Some(2) => pass
+                _ =>
+                    state[dependency] = 1
+                    stack.push((dependency, 0))
+    .Ok(output)
+
+fn execute!(
+    cwd: Path,
+    argv: List[string],
+    environment: List[(string, string?)] = [],
+    seconds: i64 = 120,
+) -> Result[Captured, ToolError] $ Process + Clock:
+    capture!(&HdCommand { argv, display: argv.join(" ") }, [], cwd, environment, seconds)
+
+fn command!(
+    cwd: Path,
+    argv: List[string],
+    environment: List[(string, string?)] = [],
+    seconds: i64 = 120,
+    echo: bool = false,
+) -> Result[string, ToolError] $ Process + Clock + Console:
+    output := execute!(cwd, argv, environment, seconds)?
+    if echo:
+        print(output.stdout)
+        eprint(output.stderr)
+    if output.timed_out || output.status != .Some(0):
+        return .Err(.Host("${argv.join(" ")} failed: ${output.stderr}${output.stdout}"))
+    .Ok(output.stdout)
+
+fn files!(
+    root: Path,
+    paths: List[string],
+) -> Result[List[string], ToolError] $ Process + Clock + Console + FsRead:
+    listing := command!(
+        root,
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", paths...],
+    )?
+    let mut result: List[string] = []
+    for file in listing.split("\0"):
+        if (
+            !file.is_empty()
+            && stat!(root.join(file)).map_err(fn(error): ToolError.Host("$error"))?.is_some()
+        ):
+            result.push(file)
+    .Ok(result)
+
+fn copy_files!(
+    root: Path,
+    files: List[string],
+    destination: Path,
+    strip: string = "",
+) -> Result[void, ToolError] $ FsRead + FsWrite:
+    let mut made: Map[Path, bool] = {}
+    for file in files:
+        to := destination.join(file.strip_prefix(strip).unwrap_or(file))
+        parent := to.parent().ok_or(ToolError.Host("no destination parent"))?
+        if !made.contains_key(parent):
+            create_dir_all!(parent).map_err(fn(error): ToolError.Host("$error"))?
+            made[parent] = true
+        copy!(root.join(file), to).map_err(fn(error): ToolError.Host("$error"))?
+    .Ok(())
+
+pub fn index_path(name: string) -> string:
+    lower := name.lower()
+    if lower.len() == 1:
+        "1/$lower"
+    else if lower.len() == 2:
+        "2/$lower"
+    else if lower.len() == 3:
+        "3/${lower.slice(0, 1)}/$lower"
+    else:
+        "${lower.slice(0, 2)}/${lower.slice(2, 4)}/$lower"
+
+@derive(Deserialize)
+struct Version:
+    vers: string
+
+fn published!(root: Path, crate: &Crate) -> Result[bool, ToolError] $ Process + Clock + Console:
+    url := "https://index.crates.io/${index_path(crate.name)}"
+    output := command!(
+        root,
+        [
+            "curl",
+            "--silent",
+            "--show-error",
+            "--max-time",
+            "30",
+            "--write-out",
+            "\n%{http_code}",
+            url,
+        ],
+        seconds=35,
+    )?
+    lines := output.trim_end().split("\n").collect::[List[string]]()
+    code := lines[lines.len() - 1]
+    if code == "404":
+        return .Ok(false)
+    if code != "200":
+        return .Err(.Host("$url: HTTP $code"))
+    for line in lines.slice(0, lines.len() - 1):
+        if (
+            !line.is_empty()
+            && decode::[Version](line)
+                .map_err(fn(error): ToolError.Host("$error"))?
+                .vers == crate.version
+        ):
+            return .Ok(true)
+    .Ok(false)
+
+fn install!(
+    root: Path,
+    args: List[string],
+    environment: List[(string, string?)],
+) -> Result[void, ToolError] $ Process + Clock + Console:
+    _ := command!(root, ["cargo", args...], environment, seconds=1800, echo=true)?
+    .Ok(())
+
+fn smoke!(
+    root: Path,
+    work: Path,
+    tree_home: Path,
+    home: Path,
+    hd: Path,
+    install_args: List[string],
+    isolated: List[(string, string?)],
+    unpacked: Path,
+) -> Result[void, ToolError] $ Process + Clock + Console + FsRead + FsWrite:
+    if stat!(hd).map_err(fn(error): ToolError.Host("$error"))?.is_none():
+        return .Err(.Host("cargo install left no hd at $hd"))
+    trees := list_dir!(tree_home.join("std")).map_err(fn(error): ToolError.Host("$error"))?
+    if (
+        trees.len() != 1
+        || !pattern("^[0-9a-f]{32}\$")?.is_match(trees[0].path.file_name().unwrap_or(""))
+    ):
+        return .Err(.Host("HD_HOME/std must hold one tree named by its hash"))
+    tree := trees[0].path
+    for file in ["regex.hd", "hd-std.manifest", "regex/LICENSE-UNICODE.txt"]:
+        if stat!(tree.join(file)).map_err(fn(error): ToolError.Host("$error"))?.is_none():
+            return .Err(.Host("the installed std tree $tree has no $file"))
+    using! dirs = Directories::new(false)
+    elsewhere := dirs.create!("install")?
+    source := """use std.regex.Regex
+
+pub fn main() -> void \$ Console:
+    match Regex::new("[0-9]+"):
+        .Ok(pattern) => println(pattern.is_match("abc 42"))
+        .Err(_) => println("bad pattern")
+"""
+    write_text!(elsewhere.join("main.hd"), source).map_err(fn(error): ToolError.Host("$error"))?
+    let run_env: List[(string, string?)] = [
+        ("PATH", .Some("")),
+        ("HOME", .Some(string(home))),
+        ("HD_HOME", .Some(string(tree_home))),
+        ("HD_CACHE", .Some(string(work.join("cache")))),
+    ]
+    first := execute!(elsewhere, [string(hd), "main.hd"], run_env)?
+    if first.status != .Some(0) || first.stdout != "true\n":
+        return .Err(
+            .Host(
+                "the installed hd did not run its std.regex program: ${first.stderr}${first.stdout}",
+            ),
+        )
+    marker := "## Quote text for literal use in a regular expression."
+    if (
+        string::from_utf8_lossy(read_bytes!(hd).map_err(fn(error): ToolError.Host("$error"))?)
+            .contains(marker)
+    ):
+        return .Err(.Host("$hd embeds std's text: it holds $marker"))
+    remove_dir_all!(tree).map_err(fn(error): ToolError.Host("$error"))?
+    missing := execute!(elsewhere, [string(hd), "main.hd"], run_env)?
+    if (
+        missing.status == .Some(0)
+        || !missing.stderr.contains(string(tree))
+        || !missing.stderr.contains("cargo install --force hd-lang")
+    ):
+        return .Err(
+            .Host(
+                "without its std tree the installed hd must name $tree and the reinstall: ${missing.stderr}",
+            ),
+        )
+    install!(unpacked, install_args, isolated)?
+    restored := execute!(elsewhere, [string(hd), "main.hd"], run_env)?
+    if restored.status != .Some(0) || restored.stdout != "true\n":
+        return .Err(.Host("cargo install --force did not restore $tree: ${restored.stderr}"))
+    println("the installed hd ran std.regex from $tree without Node")
+    .Ok(())
+
+pub fn run!(
+    root: Path,
+    options: List[string],
+) -> Result[void, ToolError] $ Process + Clock + Console + FsRead + FsWrite + Env + Sys:
+    unknown := options.filter(fn(option): *option != "--publish")
+    if !unknown.is_empty():
+        return .Err(.Host("usage: publish-crates [--publish] (got ${unknown.join(" ")})"))
+    publish := options.contains(&"--publish")
+    if publish && !command!(root, ["git", "status", "--porcelain"])?.trim().is_empty():
+        return .Err(
+            .Host("--publish uploads what a commit holds: commit or stash the changes first"),
+        )
+    work := root.join("target/publish")
+    _ := remove_dir_all!(work)
+    stage := work.join("stage")
+    target := work.join("target")
+    manifest := stage.join("Cargo.toml")
+    copy_files!(
+        root,
+        files!(root, ["Cargo.toml", "Cargo.lock", "README.md", "rust-toolchain.toml", "crates"])?,
+        stage,
+    )?
+    std_files := files!(root, ["lib/std"])?
+    if !std_files.any(fn(file): file.ends_with(".hd")):
+        return .Err(.Host("lib/std holds no .hd files"))
+    copy_files!(root, std_files, stage.join("crates/hd_driver/std"), "lib/std/")?
+    host := stage.join("crates/hd_command/host")
+    listing := command!(
+        root,
+        [
+            env("HD_METRICS_NODE").unwrap_or("node"),
+            "--no-warnings",
+            string(root.join("scripts/ship-host.ts")),
+            string(host),
+        ],
+    )?
+    kept := [for line in listing.split("\n") if !line.is_empty() && !line.starts_with(
+        "src ",
+    ) => line]
+    write_text!(host.join("ship-host.txt"), kept.join("\n") + "\n")
+        .map_err(fn(error): ToolError.Host("$error"))?
+    metadata := decode::[Metadata](
+        command!(
+            root,
+            [
+                "cargo",
+                "metadata",
+                "--no-deps",
+                "--format-version",
+                "1",
+                "--manifest-path",
+                string(manifest),
+            ],
+        )?,
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    crates := order(metadata.packages)?
+    installed := crates.find(fn(crate): crate.name == "hd-lang")
+        .ok_or(ToolError.Host("hd-lang is not a publishable crate of the workspace"))?
+    println("${crates.len()} crates: ${crates.map(fn(crate): crate.name).join(" ")}")
+    home := work.join("home")
+    hd_home := work.join("hd-home")
+    cargo_home := work.join("cargo-home")
+    let isolated: List[(string, string?)] = [
+        ("CARGO_HOME", .Some(string(cargo_home))),
+        (
+            "RUSTUP_HOME",
+            .Some(
+                env("RUSTUP_HOME")
+                    .unwrap_or(string(Path(env("HOME").unwrap_or("")).join(".rustup"))),
+            ),
+        ),
+        ("HOME", .Some(string(home))),
+        ("HD_HOME", .Some(string(hd_home))),
+    ]
+    let mut selected: List[string] = []
+    for crate in crates:
+        selected.extend(["-p", crate.name])
+    install!(
+        stage,
+        [
+            "package",
+            "--no-verify",
+            "--manifest-path",
+            string(manifest),
+            "--target-dir",
+            string(target),
+            selected...,
+        ],
+        isolated,
+    )?
+    unpacked := work.join("unpacked")
+    create_dir_all!(unpacked).map_err(fn(error): ToolError.Host("$error"))?
+    for crate in crates:
+        _ := command!(
+            root,
+            [
+                "tar",
+                "-xzf",
+                string(target.join("package/${crate.name}-${crate.version}.crate")),
+                "-C",
+                string(unpacked),
+            ],
+        )?
+    top := unpacked.join("${installed.name}-${installed.version}/Cargo.toml")
+    write_text!(
+        top,
+        read_text!(top).map_err(fn(error): ToolError.Host("$error"))? + "\n[workspace]\n"
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    let mut patches: List[string] = []
+    for crate in crates:
+        if crate.name != installed.name:
+            patches.extend(
+                [
+                    "--config",
+                    "patch.crates-io.${crate.name}.path=${encode(string(unpacked.join("${crate.name}-${crate.version}")))}",
+                ],
+            )
+    create_dir_all!(home).map_err(fn(error): ToolError.Host("$error"))?
+    install_root := work.join("install")
+    install_args := [
+        "install",
+        "--force",
+        "-j",
+        "2",
+        "--path",
+        string(unpacked.join("${installed.name}-${installed.version}")),
+        "--root",
+        string(install_root),
+        "--target-dir",
+        string(target),
+        patches...,
+    ]
+    install!(unpacked, install_args, isolated)?
+    built := list_dir!(target.join("release/build")).map_err(fn(error): ToolError.Host("$error"))?
+    let mut compiled: Map[string, bool] = {}
+    for entry in built:
+        compiled[entry.path.file_name().unwrap_or("")] = true
+    missed := crates.filter(fn(crate): !compiled.contains_key(crate.name))
+        .map(fn(crate): crate.name)
+    if !missed.is_empty():
+        return .Err(.Host("hd-lang does not build ${missed.join(", ")}; verify it another way"))
+    windows := $.use(Sys).os().map_err(fn(error): ToolError.Host("$error"))? == "windows"
+    hd := install_root.join(if windows: "bin/hd.exe" else: "bin/hd")
+    smoke!(root, work, hd_home, home, hd, install_args, isolated, unpacked)?
+    dev_home := work.join("checkout-hd-home")
+    install!(
+        root,
+        ["check", "-j", "2", "--locked", "-p", "hd-lang"],
+        [("HD_HOME", .Some(string(dev_home)))],
+    )?
+    if stat!(dev_home).map_err(fn(error): ToolError.Host("$error"))?.is_some():
+        return .Err(.Host("a checkout build of hd-lang wrote $dev_home"))
+    if publish:
+        let waits = 0
+        limited := pattern("(?i)429|too many|try again after")?
+        for crate in crates:
+            while true:
+                if published!(root, &crate)?:
+                    println("${crate.name} ${crate.version} is on crates.io already")
+                    break
+                result := execute!(
+                    stage,
+                    [
+                        "cargo",
+                        "publish",
+                        "--no-verify",
+                        "--manifest-path",
+                        string(manifest),
+                        "-p",
+                        crate.name,
+                        "--target-dir",
+                        string(target),
+                    ],
+                    seconds=600,
+                )?
+                print(result.stdout)
+                eprint(result.stderr)
+                if result.status == .Some(0):
+                    break
+                waits += 1
+                if result.timed_out || !limited.is_match(result.stderr) || waits > 40:
+                    return .Err(
+                        .Host(
+                            "cargo publish -p ${crate.name} failed; run the script again to resume",
+                        ),
+                    )
+                println(
+                    "crates.io limited the upload of ${crate.name}; trying again in 10 minutes (help@crates.io can raise the limit)",
+                )
+                sleep!(600s)
+        println("published; install with: cargo install hd-lang")
+    else:
+        println("dry run passed; --publish uploads these crates")
+    .Ok(())
+
+tests:
+    it("publish graph walks dependencies before dependents and handles short index names"):
+        leaf := Crate { name: "leaf", version: "1", dependencies: [] }
+        top := Crate { name: "top", version: "1", dependencies: [Dependency { name: "leaf" }] }
+        assert_equal(order([top, leaf]).expect("order").map(fn(crate): crate.name), ["leaf", "top"])
+        assert_equal(index_path("A"), "1/a")
+        assert_equal(index_path("AB"), "2/ab")
+        assert_equal(index_path("ABC"), "3/a/abc")
+        assert_equal(index_path("HD-LANG"), "hd/-l/hd-lang")

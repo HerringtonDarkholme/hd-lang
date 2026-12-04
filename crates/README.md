@@ -140,7 +140,7 @@ temporary sibling and one rename. `hd` looks there after `HD_STD` and
 `lib/std` beside itself. A checkout's hd_driver passes no tree, so
 checkout builds and release archives never write there.
 
-`scripts/publish-crates.ts` stages packages under `target/publish/`.
+`tools/tasks/publish-crates.hd` stages packages under `target/publish/`.
 It copies `lib/std` into hd_driver and the stripped Node host into
 hd_command, because registry packages cannot read sibling directories.
 It packages every crate, `cargo install`s the hd-lang package against the
@@ -149,8 +149,8 @@ Node from an unrelated directory, and checks its errors once the std tree
 is gone. No source checkout is rewritten.
 
 ```sh
-node scripts/publish-crates.ts             # package and verify, without upload
-node scripts/publish-crates.ts --publish   # verify, then upload in dependency order
+bash scripts/hd-tools.sh publish-crates             # package and verify, without upload
+bash scripts/hd-tools.sh publish-crates --publish   # verify, then upload in dependency order
 ```
 
 Publishing requires crates.io authentication. Existing crate versions are
