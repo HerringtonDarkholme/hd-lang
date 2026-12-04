@@ -1,0 +1,19 @@
+# test: a named argument never solves a type parameter to a bare trait descriptor
+# Spec 04 Inference From Several Arguments: types.generic.infer.no-bare-dyn. The
+# rule does not depend on whether the argument is passed by position or by name.
+
+trait Named:
+    fn name(&self) -> string
+
+struct User:
+    id: i32
+
+impl Named for User:
+    fn name(&self) -> string:
+        "user"
+
+fn pair[T](r: &T, v: T) -> T:
+    v
+
+fn same(named: &dyn Named, user: User) -> void:
+    _ := pair(r=named, v=user) # diagnostic: cannot-infer-type
