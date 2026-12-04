@@ -32,4 +32,3 @@ spec/conformance/cli/fmt-width/want/* -whitespace
 spec/conformance/cli/fmt-width/inputs/comments.input -text
 
 # A lint fix-it in a CRLF file keeps the line ends: stored with CRLF bytes.
-spec/conformance/cli/lint-map-get-store-back/crlf.hd -text whitespace=cr-at-eol
