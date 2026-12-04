@@ -217,7 +217,6 @@ test("web primitives: one worker frames gzip replies and survives request errors
       { op: "sizes", paths: [file] },
       { op: "unknown" },
       { op: "sizes", paths: [file] },
-      { op: "table", rows: [{ crate: "core", bytes: 8, functions: 1 }] },
     ];
     const child = spawnSync(
       process.execPath,
@@ -242,8 +241,6 @@ test("web primitives: one worker frames gzip replies and survives request errors
     assert.deepEqual(replies[1], { ok: true, value: expected });
     assert.deepEqual(replies[2], { ok: false, error: "unknown web primitive: unknown" });
     assert.deepEqual(replies[3], { ok: true, value: expected });
-    assert.equal(replies[4].ok, true);
-    assert.match(replies[4].value, /core/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

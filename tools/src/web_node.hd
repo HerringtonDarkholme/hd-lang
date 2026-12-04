@@ -1,5 +1,4 @@
 use pkg.doc_files.ToolError
-use pkg.web_attribution.Crate
 use std.encoding.{Serialize, Deserialize}
 use std.encoding.json.{encode, decode}
 use std.io.BufReader
@@ -12,14 +11,12 @@ pub struct Request:
     pub compiler: string = ""
     pub std: string = ""
     pub output: string = ""
-    pub rows: List[Crate] = []
 
 @derive(Deserialize)
 pub struct Metadata:
     pub node: string
     pub optimizer: string
     pub binaryen: string
-    pub pid: u32
 
 @derive(Deserialize, Serialize)
 pub struct Size:
@@ -61,17 +58,14 @@ tests:
         process.reply_spawn(
             "adapter",
             ScriptedChild {
-                stdout: "{\"ok\":true,\"value\":{\"node\":\"node\",\"optimizer\":\"opt\",\"binaryen\":\"132\",\"pid\":42}}\n{\"ok\":true,\"value\":[{\"raw\":8,\"gzip\":20}]}\n",
+                stdout: "{\"ok\":true,\"value\":{\"node\":\"node\",\"optimizer\":\"opt\",\"binaryen\":\"132\"}}\n{\"ok\":true,\"value\":[{\"raw\":8,\"gzip\":20}]}\n",
             },
         )
         $.with(Process=process):
             let mut child = Command::new("adapter").input(.Piped).stdout(.Piped).spawn!().unwrap()
             let mut bridge = Bridge::new(child.take_stdin().unwrap(), child.take_stdout().unwrap())
             meta := bridge.ask!::[Metadata](Request { op: "meta" }).expect("metadata")
-            assert_equal(
-                (meta.node, meta.optimizer, meta.binaryen, meta.pid),
-                ("node", "opt", "132", 42u32),
-            )
+            assert_equal((meta.node, meta.optimizer, meta.binaryen), ("node", "opt", "132"))
             sizes := bridge.ask!::[List[Size]](Request { op: "sizes", paths: ["module"] })
                 .expect("sizes")
             assert_equal((sizes[0].raw, sizes[0].gzip), (8, 20))

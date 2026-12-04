@@ -1,0 +1,57 @@
+use pkg.web_attribution.Crate
+
+# Follow Node's internal/cli_table: two passes for column maxima and rows.
+# Crate labels are ASCII v0 identifiers/encoded names or ASCII ownership tags.
+# O(rendered bytes), O(rendered bytes) space, without a Node formatting request.
+fn row(cells: List[string], widths: List[usize]) -> string:
+    let mut padded: List[string] = []
+    for (index, cell) in cells.enumerate():
+        padded.push(cell + " ".repeat(widths[index] - cell.len()))
+    "│ " + padded.join(" │ ") + " │\n"
+
+pub fn table(crates: List[Crate]) -> string:
+    header := if crates.is_empty(): ["(index)"] else: ["(index)", "crate", "bytes", "functions"]
+    let mut widths = header.map(fn(cell): cell.len())
+    let mut rows: List[List[string]] = []
+    for (index, item) in crates.enumerate():
+        cells := ["$index", "'${item.crate}'", "${item.bytes}", "${item.functions}"]
+        for column in 0..cells.len():
+            if cells[column].len() > widths[column]:
+                widths[column] = cells[column].len()
+        rows.push(cells)
+    dividers := widths.map(fn(size): "─".repeat(*size + 2))
+    let mut result: List[string] = [
+        "┌" + dividers.join("┬") + "┐\n",
+        row(header, widths),
+        "├" + dividers.join("┼") + "┤\n",
+    ]
+    for cells in rows:
+        result.push(row(cells, widths))
+    result.push("└" + dividers.join("┴") + "┘\n")
+    result.join("")
+
+tests:
+    it("web table: Node console table bytes for populated and empty reports"):
+        assert_equal(
+            table(
+                [
+                    Crate { crate: "core", bytes: 8, functions: 1 },
+                    Crate { crate: "hd_web", bytes: 1024, functions: 20 },
+                ],
+            ),
+            """┌─────────┬──────────┬───────┬───────────┐
+│ (index) │ crate    │ bytes │ functions │
+├─────────┼──────────┼───────┼───────────┤
+│ 0       │ 'core'   │ 8     │ 1         │
+│ 1       │ 'hd_web' │ 1024  │ 20        │
+└─────────┴──────────┴───────┴───────────┘
+""",
+        )
+        assert_equal(
+            table([]),
+            """┌─────────┐
+│ (index) │
+├─────────┤
+└─────────┘
+""",
+        )

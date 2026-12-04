@@ -29,17 +29,6 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
-### Repository web-build tooling runs through hd (#2514)
-
-- **Breaks:** direct invocations or imports of the removed
-  `scripts/build-web-compiler.ts`.
-- **Before:** `node scripts/build-web-compiler.ts`.
-- **After:** `bash scripts/hd-tools.sh build-web-compiler`, using an existing
-  Wasmtime-enabled hd SDK (CI pins v0.0.8). `pnpm run build:web-compiler`
-  remains the package entry point.
-- **Migrate:** use the hd task for builds. Asset paths and gzip-size helpers
-  used by the browser tests are exported by `host/web-build.ts`.
-
 ### A const string is limited to 64 KiB (50042540f2)
 
 - **Breaks:** a constant whose string value is longer than 65,536 bytes

@@ -2,6 +2,7 @@ use pkg.doc_files.ToolError
 use pkg.std_assets.{resolved, build_output, write_browser}
 use pkg.web_attribution.{attribute, Section, Crate, Function}
 use pkg.web_node.{Bridge, Metadata, Request, Size}
+use pkg.web_table.table
 use pkg.json_decode.fixed_two
 use std.console.print
 use std.crypto.sha256.{Sha256, sha256}
@@ -121,8 +122,10 @@ fn optimize!(
         println("hd_web Binaryen: cache hit")
         return .Ok(())
     create_dir_all!(directory).map_err(fs_error)?
-    input := directory.join("$key-${meta.pid}.input.wasm")
-    optimized := directory.join("$key-${meta.pid}.output.wasm")
+    using! reserved = temp_dir!("hd-web-opt-").map_err(fs_error)?
+    token := reserved.path.file_name().ok_or(ToolError.Host("temporary reservation has no name"))?
+    input := directory.join("$key-$token.input.wasm")
+    optimized := directory.join("$key-$token.output.wasm")
     # The next using! registers this value by reference, keeping clean! writable.
     # lint-allow: unbound-disposable
     let mut cleanup = Cleanup { paths: [input, optimized], files: $.use(FsWrite) }
@@ -218,17 +221,18 @@ fn attribution!(
     }
     write_text!(directory.join("hd_web.json"), encode_pretty(persisted) + "\n").map_err(fs_error)?
     println("Link attribution (before Binaryen):")
-    print(bridge.ask!::[string](Request { op: "table", rows: result.crates })?)
+    print(table(result.crates))
     .Ok(())
 
 fn engine!(
     compiler: Path,
     std: Path,
     assets: Path,
-    meta: Metadata,
     bridge: &mut Bridge,
 ) -> Result[void, ToolError] $ Console + FsRead + FsWrite:
-    temporary := assets.join(".hd-engine-${meta.pid}.wasm")
+    using! reserved = temp_dir!("hd-web-engine-").map_err(fs_error)?
+    token := reserved.path.file_name().ok_or(ToolError.Host("temporary reservation has no name"))?
+    temporary := assets.join(".$token.wasm")
     # The next using! registers this value by reference, keeping clean! writable.
     # lint-allow: unbound-disposable
     let mut cleanup = Cleanup { paths: [temporary], files: $.use(FsWrite) }
@@ -311,7 +315,7 @@ fn build_crate!(
         asset := write_browser!(bundle, assets)?
         sizes := bridge.ask!::[List[Size]](Request { op: "sizes", paths: ["$asset"] })?
         report("browser std bundle", sizes[0])
-        engine!(output, asset, assets, meta, bridge)?
+        engine!(output, asset, assets, bridge)?
     match selection:
         .Some((directory, map)) =>
             attribution!(
@@ -453,7 +457,7 @@ tests:
         for width in [100, 1000]:
             fs := MemoryFs::new()
             bytes := [0u8, 97, 115, 109, 1, 0, 0, 0]
-            meta := Metadata { node: "node", optimizer: "must-not-run", binaryen: "132", pid: 42 }
+            meta := Metadata { node: "node", optimizer: "must-not-run", binaryen: "132" }
             key := Sha256::new()
                 .update(bytes)
                 .update(encode((meta.binaryen, FEATURES, PASSES)).to_utf8())
