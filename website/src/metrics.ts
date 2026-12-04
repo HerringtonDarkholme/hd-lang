@@ -6,7 +6,12 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { METRICS } from "../../bench/metrics/scripts/index.ts";
+// Read the same ordered catalogue as the hd runner; load no measurement engine.
+const METRICS = Object.entries(
+  JSON.parse(
+    readFileSync(new URL("../../bench/metrics/pillars.json", import.meta.url), "utf8"),
+  ) as Record<string, { pillar: number | "gate" }>,
+).map(([name, definition]) => ({ name, pillar: definition.pillar }));
 import { escapeHtml, type Heading } from "./markdown.ts";
 import { REPOSITORY_URL } from "./pages.ts";
 

@@ -365,7 +365,11 @@ jobs:
         env:
           HD_CACHE: ${{ github.workspace }}/target/tools-tests-cache
           HD_JOBS: 2
-        run: timeout 100 hd test --release --engine wasmtime
+        # Running the real Git fixture through hd_run! eagerly builds every
+        # package task. Run that unchanged fixture directly instead.
+        run: |
+          timeout 100 hd test --release --engine wasmtime
+          timeout 100 hd run check-change-fixtures --release --engine wasmtime
 
       - name: Check formatting
         if: ${{ !cancelled() }}
@@ -458,7 +462,7 @@ jobs:
         timeout-minutes: 1
         run: bash scripts/hd-tools.sh check-budget check:bench-packages -- bash scripts/hd-tools.sh check-bench-packages --hd target/tools/hd
 
-      # The generated scale check (#1880, bench/metrics/scripts/scale.ts): its
+      # The generated scale check (#1880, tools/src/metrics_scale.hd): its
       # own correct programs, holding every syntax node kind, at n and 4n,
       # judged by the compiler's deterministic work counters.
       # The `hd` comes from the test build, whose `--all-features` turns on
@@ -680,7 +684,7 @@ jobs:
 
       # No Rust cache: the script builds from nothing in its own cargo home,
       # because cargo would reuse an earlier run's packages of the same
-      # version (scripts/publish-crates.ts, `cargoHome`). sccache is safe
+      # version (tools/src/publish_crates.hd, `cargo_home`). sccache is safe
       # there: it keys each compile by its inputs' contents, and the cargo
       # home's path is the same every run.
       - name: Set up sccache
@@ -705,8 +709,12 @@ jobs:
             echo "::warning::sccache did not start; building without it"
           fi
 
+      - name: Set up hd tools for packaging
+        uses: HerringtonDarkholme/setup-hd@v1
+        with:
+          version: v0.0.8
       - name: Package and verify the crates
-        run: node scripts/publish-crates.ts
+        run: bash scripts/hd-tools.sh publish-crates
 
   # Whether this commit runs the Windows and macOS jobs. They run on host code here,
   # and on everything twice a day, so a compiler or std change that breaks only on

@@ -1,0 +1,152 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_model.Target
+use pkg.metrics_process.HdCommand
+use pkg.metrics_usage.{Timer, Measured, Usage}
+use pkg.metrics_files.Catalog
+use pkg.metrics_generate.{generate_package, executable}
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_temp.Directories
+use pkg.metrics_run.problem
+use pkg.metrics_bench.{failed, judge, format}
+use pkg.json_decode.fixed_two
+use std.fs.{FsRead, FsWrite}
+use std.host.Sys
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+
+CPU := "warm check, 10k lines: CPU time"
+RSS := "warm check, 10k lines: peak RSS"
+
+fn measured(label: string, value: Measured, seconds: i64) -> Target:
+    cpu := value.usage.map(fn(usage): "${fixed_two(usage.cpu_ms / 1000.0)} CPU-s").unwrap_or("?")
+    rss := value.usage.map(fn(usage): format(usage.rss_bytes, "MB")).unwrap_or("?")
+    Target {
+        metric: "resources",
+        name: label,
+        value: "$cpu, $rss",
+        target: "completes ≤ $seconds s",
+        status: "pass",
+        note: .Some("wall ${format(value.wall_ms, "ms")}"),
+    }
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Sys + Process + Clock:
+    timer := Timer::new(keep)?
+    if !timer.available!():
+        return .Ok(
+            [
+                Target {
+                    metric: "resources",
+                    name: CPU,
+                    value: "-",
+                    target: "≤ 200 ms",
+                    status: "n/a",
+                    note: .Some("not supported by this hd: no /usr/bin/time on this host"),
+                },
+                Target {
+                    metric: "resources",
+                    name: RSS,
+                    value: "-",
+                    target: "≤ 50.0 MB",
+                    status: "n/a",
+                    note: .Some("not supported by this hd: no /usr/bin/time on this host"),
+                },
+            ],
+        )
+    let mut catalog = Catalog::new(root)?
+    let mut rows: List[Target] = []
+    let mut blocked: Map[string, string] = {}
+    let warm_check: Usage? = .None
+    let warm_problem = "the 10k warm check did not run"
+    for (size, lines, seconds) in [
+        ("small", 1000, 30i64),
+        ("10k", 10000, 30i64),
+        ("50k", 50000, 150i64),
+    ]:
+        using! source_dirs = Directories::new(keep)
+        source := source_dirs.create!("resources-source")?
+        let mut files = generate_package!(&mut catalog, "resources", lines)?.files
+        files["src/main.hd"] = executable!(&mut catalog)?
+        write_tree!(source, files)?
+        for command in ["check", "test", "build"]:
+            target := "completes ≤ $seconds s"
+            let issue: string? = .None
+            let warm: Usage? = .None
+            blocker := blocked.get("check").or_else(fn(): blocked.get(command))
+            if blocker.is_some():
+                cause := if blocked.contains_key("check"): "check" else: command
+                reason := "skipped: hd $cause timed out at ${blocker.expect("blocker") }"
+                issue = .Some(reason)
+                rows.push(failed("resources", "$command, $size, cold", target, reason))
+                rows.push(failed("resources", "$command, $size, warm", target, reason))
+            else:
+                using! dirs = Directories::new(keep)
+                dir := dirs.copy!(source, "resources-$size")?
+                cache_dir := dirs.create!("cache")?
+                let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(cache_dir)))]
+                cold := timer.run!(hd, [command], dir, environment, seconds)?
+                cold_problem := problem(&cold.output, seconds, "cold hd $command")?
+                if (reason := cold_problem).is_some():
+                    if cold.output.timed_out:
+                        blocked[command] = size
+                    message := reason.expect("cold problem")
+                    rows.push(failed("resources", "$command, $size, cold", target, message))
+                    rows.push(
+                        failed(
+                            "resources",
+                            "$command, $size, warm",
+                            target,
+                            "skipped: the cold run failed",
+                        ),
+                    )
+                    issue = .Some("the cold run failed: $message")
+                else:
+                    rows.push(measured("$command, $size, cold", cold, seconds))
+                    result := timer.run!(hd, [command], dir, environment, seconds)?
+                    issue = problem(&result.output, seconds, "warm hd $command")?
+                    warm = result.usage
+                    if result.output.timed_out:
+                        blocked[command] = size
+                    rows.push(
+                        match issue:
+                            .Some(reason) =>
+                                failed("resources", "$command, $size, warm", target, reason)
+                            .None => measured("$command, $size, warm", result, seconds)
+                    )
+            if command == "check" && size == "10k":
+                match issue:
+                    .Some(reason) => warm_problem = reason
+                    .None => warm_check = warm
+    summary := match warm_check:
+        .Some(usage) =>
+            [
+                judge("resources", CPU, usage.cpu_ms, 200.0, "ms"),
+                judge("resources", RSS, usage.rss_bytes, 52428800.0, "MB"),
+            ]
+        .None =>
+            [
+                failed("resources", CPU, "≤ 200 ms", warm_problem),
+                failed("resources", RSS, "≤ 50.0 MB", warm_problem),
+            ]
+    .Ok([summary..., rows...])
+
+tests:
+    use pkg.metrics_capture.Captured
+    it("resource rows preserve CPU RSS and wall labels"):
+        row := measured(
+            "check, small, cold",
+            Measured {
+                output: Captured { stdout: "", stderr: "", status: .Some(0), timed_out: false },
+                wall_ms: 25.0,
+                usage: .Some(Usage { cpu_ms: 120.0, rss_bytes: 1048576.0 }),
+            },
+            30,
+        )
+        assert_equal(row.value, "0.12 CPU-s, 1.0 MB")
+        assert_equal(row.target, "completes ≤ 30 s")
+        assert_equal(row.note, .Some("wall 25 ms"))

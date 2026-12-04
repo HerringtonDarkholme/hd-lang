@@ -1,0 +1,160 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_model.Target
+use pkg.metrics_process.HdCommand
+use pkg.metrics_usage.{Timer, Measured}
+use pkg.metrics_files.Catalog
+use pkg.metrics_generate.generate_package
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_temp.Directories
+use pkg.metrics_bench.{failed, judge, format, percentile, exponent}
+use pkg.metrics_run.problem
+use std.fs.{FsRead, FsWrite}
+use std.host.{Sys, Env, env}
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+use std.task.map_join
+
+fn bound(n: usize, cores: usize) -> f64:
+    if n <= cores: 1.5 else: 1.5 * f64(n) / f64(cores)
+
+fn round!(
+    timer: &Timer,
+    hd: &HdCommand,
+    source: Path,
+    n: usize,
+    keep: bool,
+) -> Result[(List[Measured], string?), ToolError] $ FsRead + FsWrite + Process + Clock:
+    using! dirs = Directories::new(keep)
+    cache := dirs.create!("cache")?
+    let mut copies: List[Path] = []
+    for _ in 0..n:
+        copies.push(dirs.copy!(source, "concurrency")?)
+    owned := *hd
+    results := map_join!(
+        copies,
+        n,
+        fn!(cwd: Path) -> Result[Measured, ToolError] $ FsRead + FsWrite + Process + Clock:
+            timer.run!(&owned, ["check"], cwd, [("HD_CACHE", .Some(string(cache)))], 60)
+    )
+    let mut values: List[Measured] = []
+    let issue: string? = .None
+    for (index, result) in results.enumerate():
+        value := result?
+        found := problem(&value.output, 60, "check ${index + 1} of $n")?
+        if issue.is_none():
+            issue = found
+        values.push(value)
+    .Ok((values, issue))
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Env:
+    timer := Timer::new(keep)?
+    cores := usize($.use(Sys).cpu_count().map_err(fn(error): ToolError.Host("$error"))?)
+    counts := if env("HD_METRICS_MAX") == .Some("true"): [4, 16, 64] else: [4, 16]
+    using! dirs = Directories::new(keep)
+    source := dirs.create!("concurrency-source")?
+    let mut catalog = Catalog::new(root)?
+    write_tree!(source, generate_package!(&mut catalog, "concurrency", 1000)?.files)?
+    cpu_label := "total CPU growth exponent, N = 1 to ${counts[counts.len() - 1]}"
+    let mut solo: List[Measured] = []
+    for _ in 0..3:
+        let (values, issue) = round!(&timer, hd, source, 1, keep)?
+        if (reason := issue).is_some():
+            let mut failures = [for n in counts => failed(
+                "concurrency",
+                "p95 latency at N = $n vs N = 1",
+                "≤ ${format(bound(n, cores), "x")}",
+                reason.expect("problem"),
+            )]
+            failures.push(failed("concurrency", cpu_label, "< 1.00", reason.expect("problem")))
+            return .Ok(failures)
+        solo.extend(values)
+    solo_p95 := percentile(solo.map(fn(value): value.wall_ms), 95.0)
+    solo_cpu := percentile(
+        solo.map(fn(value):
+            value.usage.map(fn(usage): usage.cpu_ms).unwrap_or(0.0 / 0.0)
+        )
+    )
+    let mut rows: List[Target] = []
+    let last: (usize, f64)? = .None
+    let last_problem: string? = .None
+    for n in counts:
+        let (values, issue) = round!(&timer, hd, source, n, keep)?
+        if (reason := issue).is_some():
+            rows.push(
+                failed(
+                    "concurrency",
+                    "p95 latency at N = $n vs N = 1",
+                    "≤ ${format(bound(n, cores), "x")}",
+                    reason.expect("problem"),
+                ),
+            )
+            last_problem = reason
+            continue
+        ratio := percentile(values.map(fn(value): value.wall_ms), 95.0) / solo_p95
+        cpu := values.map(fn(value):
+            value.usage.map(fn(usage): usage.cpu_ms).unwrap_or(0.0 / 0.0)
+        )
+            .sum()
+        rows.push(
+            judge(
+                "concurrency",
+                "p95 latency at N = $n vs N = 1",
+                ratio,
+                bound(n, cores),
+                "x",
+                note=.Some(
+                    "p95 ${format(solo_p95, "ms")} at N = 1; $cores cores; total CPU ${format(cpu, "ms")}",
+                ),
+            ),
+        )
+        if n == counts[counts.len() - 1]:
+            last = .Some((n, cpu))
+    if !timer.available!():
+        rows.push(
+            Target {
+                metric: "concurrency",
+                name: cpu_label,
+                value: "-",
+                target: "< 1.00",
+                status: "n/a",
+                note: .Some("not supported by this hd: no /usr/bin/time on this host"),
+            },
+        )
+    else:
+        match last:
+            .None =>
+                rows.push(
+                    failed(
+                        "concurrency",
+                        cpu_label,
+                        "< 1.00",
+                        last_problem.unwrap_or("the largest N did not run"),
+                    ),
+                )
+            .Some((n, cpu)) =>
+                k := exponent(solo_cpu, cpu, 1.0, f64(n))
+                rows.push(
+                    Target {
+                        metric: "concurrency",
+                        name: cpu_label,
+                        value: format(k, "exponent"),
+                        target: "< 1.00 (sublinear)",
+                        status: if k.is_finite() && k < 1.0: "pass" else: "fail",
+                        note: .Some(
+                            "${format(solo_cpu, "ms")} at N = 1, ${format(cpu, "ms")} at N = $n",
+                        ),
+                    }
+                )
+    .Ok(rows)
+
+tests:
+    it("concurrency bound scales only beyond available cores"):
+        assert_equal(bound(4, 8), 1.5)
+        assert_equal(bound(8, 8), 1.5)
+        assert_equal(bound(16, 8), 3.0)

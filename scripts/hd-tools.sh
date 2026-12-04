@@ -45,8 +45,11 @@ if [[ "$tools_task" == build-web-compiler ]]; then
   tools_deadline="${HD_TOOLS_TIME_LIMIT:-40min}"
 fi
 # The full metrics run includes the existing ten-minute soak and suite checks.
-if [[ "$tools_task" == metrics || "$tools_task" == metrics-conformance ]]; then
+if [[ "$tools_task" == metrics || "$tools_task" == metrics-conformance || "$tools_task" == bench-* ]]; then
   tools_deadline="${HD_TOOLS_TIME_LIMIT:-90min}"
+fi
+if [[ "$tools_task" == publish-crates ]]; then
+  tools_deadline="${HD_TOOLS_TIME_LIMIT:-9h}"
 fi
 # Keep the existing fuzzer driver's checked arithmetic and long-run deadline.
 if [[ "$tools_task" == fuzz-programs ]]; then

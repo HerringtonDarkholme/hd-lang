@@ -1,0 +1,221 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_model.Target
+use pkg.metrics_process.{HdCommand, excerpt}
+use pkg.metrics_artifact.{Builder, Program, how_note}
+use pkg.metrics_usage.Timer
+use pkg.metrics_bench.{fixture, run_program, percentile, failed, judge, format}
+use pkg.metrics_files.Catalog
+use pkg.metrics_programs.{load_programs, micro_names, micro_package}
+use pkg.metrics_temp.Directories
+use pkg.metrics_run.problem
+use std.fs.{FsRead, FsWrite, read_text, write_text}
+use std.host.{Sys, Env, env}
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+
+NAME := "size-startup-heap"
+
+pub fn node_once(source: string) -> Result[string, ToolError]:
+    tail := source.find("const times = [];").ok_or(ToolError.Host("not a micro case program"))?
+    .Ok(source.slice(0, tail) + "main();\n")
+
+fn peak!(
+    timer: &Timer,
+    argv: List[string],
+    cwd: Path,
+    what: string,
+) -> Result[f64, ToolError] $ FsRead + FsWrite + Process + Clock:
+    let mut samples: List[f64] = []
+    for _ in 0..3:
+        result := timer.run!(&HdCommand { argv, display: what }, [], cwd, [], 60)?
+        if (reason := problem(&result.output, 60, what)?).is_some():
+            return .Err(.Host(reason.expect("problem")))
+        samples.push(
+            result.usage.ok_or(
+                ToolError.Host(
+                    "no peak RSS for $what: ${(result.output.stdout + result.output.stderr).trim()}",
+                ),
+            )?
+                .rss_bytes,
+        )
+    .Ok(percentile(samples))
+
+fn sizes!(
+    root: Path,
+    hd: &HdCommand,
+    tiny: &Program,
+    builder: &Builder,
+    catalog: &mut Catalog,
+) -> Result[Target, ToolError] $ FsRead + FsWrite + Process + Clock + Sys:
+    label := "tiny program, release Wasm size"
+    if tiny.how != "wasm" || tiny.bytes.is_none():
+        return .Ok(
+            Target {
+                metric: NAME,
+                name: label,
+                value: "-",
+                target: "≤ 2048 B",
+                status: "n/a",
+                note: .Some(
+                    "not supported by this hd: the build wrote no .wasm file (${how_note(tiny)})",
+                ),
+            },
+        )
+    let mut sizes: List[string] = []
+    for name in micro_names():
+        let built: Result[Program, ToolError] = match micro_package!(catalog, root, name, false):
+            .Err(error) => .Err(error)
+            .Ok(files) => builder.build!(hd, files, "size-$name")
+        sizes.push(
+            match built:
+                .Ok(program) =>
+                    "$name ${program.bytes.map(fn(bytes): "$bytes").unwrap_or("?")} B"
+                .Err(error) => "$name failed: ${excerpt("$error", 80)}"
+        )
+    .Ok(
+        judge(
+            NAME,
+            label,
+            f64(tiny.bytes.expect("wasm bytes")),
+            2048.0,
+            "bytes",
+            note=.Some(
+                (if tiny.release: "" else: "debug build (no --release); ")
+                + "benchmarks: ${sizes.join(", ")}"
+            )
+        )
+    )
+
+fn startup!(tiny: &Program, cache: Path) -> Result[Target, ToolError] $ Process + Clock:
+    let mut samples: List[f64] = []
+    for round in 0..11:
+        let (result, wall) = run_program!(tiny, "the tiny program", cache, seconds=60)?
+        if !result.stdout.contains("ready"):
+            return .Err(.Host("the tiny program printed ${debug(excerpt(result.stdout, 80))}"))
+        if round > 0:
+            samples.push(result.first_output_ms.unwrap_or(wall))
+    .Ok(
+        judge(
+            NAME,
+            "tiny program, start to first output",
+            percentile(samples),
+            5.0,
+            "ms",
+            note=.Some(how_note(tiny)),
+        ),
+    )
+
+fn heap!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    keep: bool,
+    builder: &Builder,
+    catalog: &mut Catalog,
+    dirs: &Directories,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Env:
+    timer := Timer::new(keep)?
+    names := ["map", "string-build"]
+    if !timer.available!():
+        return .Ok(
+            [for name in names => Target {
+                metric: NAME,
+                name: "peak heap, $name: hd / Node",
+                value: "-",
+                target: "≤ 2.00x",
+                status: "n/a",
+                note: .Some("not supported by this hd: no /usr/bin/time on this host"),
+            }],
+        )
+    node := env("HD_METRICS_NODE").unwrap_or("node")
+    node_dir := dirs.create!("node-heap")?
+    empty := node_dir.join("empty.mjs")
+    write_text!(empty, "\n").map_err(fn(error): ToolError.Host("$error"))?
+    programs := load_programs!(root)?
+    baseline := fixture!(
+        builder,
+        catalog,
+        &programs,
+        hd,
+        "runtime/baseline",
+        label=.Some("heap-baseline"),
+    )?
+    base_hd := peak!(&timer, baseline.argv, baseline.dir, "the baseline program")?
+    base_node := peak!(&timer, [node, string(empty)], node_dir, "node empty.mjs")?
+    let mut rows: List[Target] = []
+    for name in names:
+        let measured: Result[Target, ToolError] = .Err(.Host("heap program unavailable"))
+        built := builder.build!(hd, micro_package!(catalog, root, name, false)?, "heap-$name")
+        match built:
+            .Err(error) => measured = .Err(error)
+            .Ok(program) =>
+                result := peak!(&timer, program.argv, program.dir, name)
+                match result:
+                    .Err(error) => measured = .Err(error)
+                    .Ok(value) =>
+                        file := node_dir.join("$name.mjs")
+                        source := read_text!(root.join("bench/micro/$name.js"))
+                            .map_err(fn(error): ToolError.Host("$error"))?
+                        write_text!(file, node_once(source)?)
+                            .map_err(fn(error): ToolError.Host("$error"))?
+                        node_peak := peak!(&timer, [node, string(file)], node_dir, "node $name.mjs")
+                        measured = node_peak.map(fn(peak):
+                            judge(
+                                NAME,
+                                "peak heap, $name: hd / Node",
+                                (value - base_hd)
+                                / (if peak - base_node > 1048576.0:
+                                    peak - base_node
+                                else:
+                                    1048576.0),
+                                2.0,
+                                "x",
+                                note=.Some(
+                                    "hd +${format(value - base_hd, "MB")}, Node +${format(peak - base_node, "MB")} over an empty program",
+                                ),
+                            )
+                        )
+        rows.push(
+            match measured:
+                .Ok(row) => row
+                .Err(error) => failed(NAME, "peak heap, $name: hd / Node", "≤ 2.00x", "$error")
+        )
+    .Ok(rows)
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Env:
+    using! builder = Builder::new(cache, keep)
+    using! dirs = Directories::new(keep)
+    let mut catalog = Catalog::new(root)?
+    programs := load_programs!(root)?
+    tiny := match fixture!(&builder, &mut catalog, &programs, hd, "size-startup-heap/tiny"):
+        .Err(error) =>
+            return .Ok([failed(NAME, "tiny program, release Wasm size", "≤ 2048 B", "$error")])
+        .Ok(value) => value
+    size := sizes!(root, hd, &tiny, &builder, &mut catalog)?
+    start := match startup!(&tiny, cache):
+        .Ok(row) => row
+        .Err(error) => failed(NAME, "tiny program, start to first output", "≤ 5.0 ms", "$error")
+    heaps := match heap!(root, hd, cache, keep, &builder, &mut catalog, &dirs):
+        .Ok(rows) => rows
+        .Err(error) =>
+            [for name in ["map", "string-build"] => failed(
+                NAME,
+                "peak heap, $name: hd / Node",
+                "≤ 2.00x",
+                "$error",
+            )]
+    .Ok([size, start, heaps...])
+
+tests:
+    it("heap Node source keeps main and removes timing loops"):
+        assert_equal(
+            node_once("function main() {}\nconst times = [];\n").expect("source"),
+            "function main() {}\nmain();\n",
+        )
+        assert(node_once("console.log(1)").is_err())

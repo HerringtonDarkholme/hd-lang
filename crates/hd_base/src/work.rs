@@ -1,5 +1,5 @@
 //! The process-wide work signal of the generated scale check (#1880,
-//! `bench/metrics/scripts/scale.ts`): one table of named counters, off
+//! `tools/src/metrics_scale.hd`): one table of named counters, off
 //! unless [`start`] turns it on. Every opt-in `work::count_*` site of the
 //! compiler feeds its counter here as well as its own thread-local
 //! measurement, the table hasher counts each hash it starts, and `hd`'s

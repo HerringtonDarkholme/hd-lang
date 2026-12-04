@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-# `scripts/publish-crates.ts` stages `host/` into the package (`build.rs`).
+# `tools/src/publish_crates.hd` stages `host/` into the package (`build.rs`).
 include = ["/src/**", "/build.rs", "/host/**"]
 description = "The `hd` command as a library: commands, disk sources and cache, the Node engine and the REPL (hd compiler internals, no stable API; install `hd-lang`)"
 

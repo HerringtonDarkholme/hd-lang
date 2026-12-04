@@ -29,7 +29,7 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) -> Result<(),
 fn main() {
     let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
     // A published package cannot read outside its own directory, so
-    // `scripts/publish-crates.ts` copies `lib/std` into it as `std/`. That
+    // `tools/src/publish_crates.hd` copies `lib/std` into it as `std/`. That
     // copy is also what tells a package from a checkout: the script stages
     // outside the source tree, so a checkout never has one.
     let staged = Path::new(&manifest).join("std");

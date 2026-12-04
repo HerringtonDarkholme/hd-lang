@@ -1,0 +1,86 @@
+[
+  {
+    "name": "study_binary_trees",
+    "hd": "bench/study/binary_trees.hd"
+  },
+  {
+    "name": "study_closures",
+    "hd": "bench/study/closures.hd"
+  },
+  {
+    "name": "study_fannkuch_redux",
+    "hd": "bench/study/fannkuch_redux.hd"
+  },
+  {
+    "name": "study_json",
+    "hd": "bench/study/json.hd"
+  },
+  {
+    "name": "study_mandelbrot",
+    "hd": "bench/study/mandelbrot.hd"
+  },
+  {
+    "name": "study_map_count",
+    "hd": "bench/study/map_count.hd"
+  },
+  {
+    "name": "study_nbody",
+    "hd": "bench/study/nbody.hd"
+  },
+  {
+    "name": "study_points",
+    "hd": "bench/study/points.hd"
+  },
+  {
+    "name": "study_sieve",
+    "hd": "bench/study/sieve.hd"
+  },
+  {
+    "name": "study_spectral_norm",
+    "hd": "bench/study/spectral_norm.hd"
+  },
+  {
+    "name": "study_string_build",
+    "hd": "bench/study/string_build.hd"
+  },
+  {
+    "name": "progs_closures",
+    "hd": "bench/runtime/progs/closures.hd"
+  },
+  {
+    "name": "progs_int_loop",
+    "hd": "bench/runtime/progs/int-loop.hd"
+  },
+  {
+    "name": "progs_list_sort",
+    "hd": "bench/runtime/progs/list-sort.hd"
+  },
+  {
+    "name": "progs_map_count",
+    "hd": "bench/runtime/progs/map-count.hd"
+  },
+  {
+    "name": "progs_map_count_long",
+    "hd": "bench/runtime/progs/map-count-long.hd"
+  },
+  {
+    "name": "progs_nested_display",
+    "hd": "bench/runtime/progs/nested-display.hd"
+  },
+  {
+    "name": "progs_string_build",
+    "hd": "bench/runtime/progs/string-build.hd"
+  },
+  {
+    "name": "progs_string_builder",
+    "hd": "bench/runtime/progs/string-builder.hd"
+  },
+  {
+    "name": "progs_trait_dispatch",
+    "hd": "bench/runtime/progs/trait-dispatch.hd"
+  },
+  {
+    "name": "empty",
+    "hd": ""
+  }
+]

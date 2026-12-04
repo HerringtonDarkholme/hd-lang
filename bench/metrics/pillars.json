@@ -26,15 +26,18 @@
   },
   "determinism": {
     "pillar": 1,
-    "summary": "same inputs run 10 times give byte-identical output"
+    "summary": "same inputs run 10 times give byte-identical output",
+    "task": "metrics-determinism"
   },
   "pathological": {
     "pillar": 1,
-    "summary": "compile-time stress cases: time and memory budgets, near-linear growth"
+    "summary": "compile-time stress cases: time and memory budgets, near-linear growth",
+    "task": "metrics-pathological"
   },
   "scale": {
     "pillar": 1,
-    "summary": "every syntax node kind, repeated and nested, at n and 4n: no counter grows over 5x"
+    "summary": "every syntax node kind, repeated and nested, at n and 4n: no counter grows over 5x",
+    "task": "metrics-scale"
   },
   "recheck-precision": {
     "pillar": 1,
@@ -68,15 +71,18 @@
   },
   "dev-speed": {
     "pillar": 1,
-    "summary": "run time of the micro cases as tests, dev pipeline vs optimized pipeline"
+    "summary": "run time of the micro cases as tests, dev pipeline vs optimized pipeline",
+    "task": "metrics-dev-speed"
   },
   "resources": {
     "pillar": 2,
-    "summary": "CPU time and peak RSS of check, test and build on small, 10k and 50k lines, cold and warm"
+    "summary": "CPU time and peak RSS of check, test and build on small, 10k and 50k lines, cold and warm",
+    "task": "metrics-resources"
   },
   "long-session": {
     "pillar": 2,
-    "summary": "RSS across 1,000 REPL inputs on the session API (in-process, cargo test)"
+    "summary": "RSS across 1,000 REPL inputs on the session API (in-process, cargo test)",
+    "task": "metrics-long-session"
   },
   "startup": {
     "pillar": 2,
@@ -85,7 +91,8 @@
   },
   "concurrency": {
     "pillar": 2,
-    "summary": "N = 1, 4, 16 (64 with --max) concurrent hd check: p95 latency and total CPU"
+    "summary": "N = 1, 4, 16 (64 with --max) concurrent hd check: p95 latency and total CPU",
+    "task": "metrics-concurrency"
   },
   "disk": {
     "pillar": 2,
@@ -109,7 +116,8 @@
   },
   "io-per-check": {
     "pillar": 2,
-    "summary": "source files a warm check reads after a one-module edit"
+    "summary": "source files a warm check reads after a one-module edit",
+    "task": "metrics-io-per-check"
   },
   "fetch-dedup": {
     "pillar": 2,
@@ -118,43 +126,53 @@
   },
   "proptest-perf": {
     "pillar": 3,
-    "summary": "property-test cases per second with derived Arbitrary, and time to shrink a failure"
+    "summary": "property-test cases per second with derived Arbitrary, and time to shrink a failure",
+    "task": "metrics-proptest-perf"
   },
   "unit-test-perf": {
     "pillar": 3,
-    "summary": "hd test of 1,000 generated unit tests, warm, and the overhead per test"
+    "summary": "hd test of 1,000 generated unit tests, warm, and the overhead per test",
+    "task": "metrics-unit-test-perf"
   },
   "integration-test-perf": {
     "pillar": 3,
-    "summary": "setup cost per integration test program and per doc test; growth in programs"
+    "summary": "setup cost per integration test program and per doc test; growth in programs",
+    "task": "metrics-integration-test-perf"
   },
   "runtime": {
     "pillar": 3,
-    "summary": "microbenchmarks of user programs: median and spread, against Node"
+    "summary": "microbenchmarks of user programs: median and spread, against Node",
+    "task": "metrics-runtime"
   },
   "allocations": {
     "pillar": 3,
-    "summary": "bytes allocated per iteration of counted, list and map loops and an iterator chain (V8 heap stats)"
+    "summary": "bytes allocated per iteration of counted, list and map loops and an iterator chain (V8 heap stats)",
+    "task": "metrics-allocations"
   },
   "size-startup-heap": {
     "pillar": 3,
-    "summary": "release Wasm size, start to first output, and peak heap against Node"
+    "summary": "release Wasm size, start to first output, and peak heap against Node",
+    "task": "metrics-size-startup-heap"
   },
   "host-call-overhead": {
     "pillar": 3,
-    "summary": "cost per host call: Console, Fs read, a serde-boundary call; loop minus empty loop"
+    "summary": "cost per host call: Console, Fs read, a serde-boundary call; loop minus empty loop",
+    "task": "metrics-host-call-overhead"
   },
   "suspension-overhead": {
     "pillar": 3,
-    "summary": "cost per await of a ready value, and all!/race! task throughput"
+    "summary": "cost per await of a ready value, and all!/race! task throughput",
+    "task": "metrics-suspension-overhead"
   },
   "serde-throughput": {
     "pillar": 3,
-    "summary": "JSON encode and decode MB/s of derived types, against Node's JSON"
+    "summary": "JSON encode and decode MB/s of derived types, against Node's JSON",
+    "task": "metrics-serde-throughput"
   },
   "text-throughput": {
     "pillar": 3,
-    "summary": "string build, split and regex MB/s, against Node"
+    "summary": "string build, split and regex MB/s, against Node",
+    "task": "metrics-text-throughput"
   },
   "dead-code": {
     "pillar": 3,
@@ -163,7 +181,8 @@
   },
   "long-run-memory": {
     "pillar": 3,
-    "summary": "RSS of a simulated service over 60 s (10 min with --long): flat after warm-up"
+    "summary": "RSS of a simulated service over 60 s (10 min with --long): flat after warm-up",
+    "task": "metrics-long-run-memory"
   },
   "conformance": {
     "pillar": "gate",
@@ -172,6 +191,7 @@
   },
   "incremental-soundness": {
     "pillar": "gate",
-    "summary": "random edit scripts: the incremental check and test results equal a clean run"
+    "summary": "random edit scripts: the incremental check and test results equal a clean run",
+    "task": "metrics-incremental-soundness"
   }
 }

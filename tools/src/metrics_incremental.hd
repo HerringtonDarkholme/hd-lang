@@ -1,0 +1,261 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_model.Target
+use pkg.metrics_process.HdCommand
+use pkg.metrics_capture.run as capture
+use pkg.metrics_capability.compile_cache
+use pkg.metrics_files.Catalog
+use pkg.metrics_generate.{generate_package, break_test}
+use pkg.metrics_edit.Editors
+use pkg.metrics_random.Random
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_temp.Directories
+use pkg.metrics_bench.{failed, judge}
+use pkg.metrics_json.records
+use pkg.spec_rules.pattern
+use std.encoding.json.{Json, encode}
+use std.fs.{FsRead, FsWrite, read_text, write_text}
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+use std.text.r
+
+NAME := "incremental-soundness"
+LABEL := "incremental equals clean, after each edit"
+
+struct Edits:
+    signed: Map[usize, bool] = {}
+    broken: Map[usize, bool] = {}
+    broken_tests: Map[usize, bool] = {}
+    added: usize = 0
+
+fn replace(
+    text: string,
+    regex: string,
+    replacement: string,
+    what: string,
+) -> Result[string, ToolError]:
+    next := pattern(regex)?.replace(text, replacement)
+    if next == text: .Err(.Host("no $what")) else: .Ok(next)
+
+fn edit(
+    kind: string,
+    k: usize,
+    text: string,
+    state: &mut Edits,
+    editors: &Editors,
+) -> Result[string?, ToolError]:
+    match kind:
+        "body" => .Ok(.Some(editors.body(text)?))
+        "signature" =>
+            if state.signed.contains_key(k):
+                return .Ok(.None)
+            state.signed[k] = true
+            .Ok(.Some(editors.signature(text)?))
+        "break" =>
+            if state.broken.contains_key(k):
+                return .Ok(.None)
+            state.broken[k] = true
+            .Ok(
+                .Some(
+                    replace(text, r"(?m)^ {4}x \+ bump$", "    x + bump + true", "body to break")?,
+                ),
+            )
+        "repair" =>
+            if state.broken.remove(k).is_none():
+                return .Ok(.None)
+            .Ok(
+                .Some(
+                    replace(text, r"(?m)^ {4}x \+ bump \+ true$", "    x + bump", "broken body")?,
+                ),
+            )
+        "break-test" =>
+            if state.broken_tests.contains_key(k):
+                return .Ok(.None)
+            state.broken_tests[k] = true
+            .Ok(.Some(break_test(text)?))
+        "repair-test" =>
+            if state.broken_tests.remove(k).is_none():
+                return .Ok(.None)
+            .Ok(
+                .Some(
+                    replace(
+                        text,
+                        r"(assert_equal\(total\d+\(items\), )7,",
+                        "\${1}6,",
+                        "broken test expectation",
+                    )?,
+                ),
+            )
+        _ =>
+            state.added += 1
+            n := state.added
+            .Ok(
+                .Some(
+                    """${text.trim_end()}
+
+## An added function.
+pub fn added${k}_${n}(x: i32) -> i32:
+    x + $n
+""",
+                ),
+            )
+
+fn field(value: Json?) -> string:
+    match value:
+        .None => ""
+        .Some(.Null) => ""
+        .Some(.Text(text)) => text
+        .Some(other) => encode(other)
+
+pub fn outcome(status: i32?, stdout: string, dir: Path) -> Result[List[string], ToolError]:
+    let mut lines: List[string] = []
+    for record in records(stdout)?:
+        kind := field(record.get("kind"))
+        keys := if kind == "diagnostic":
+            ["kind", "code", "severity", "file", "line", "column", "message"]
+        else if kind == "test":
+            ["kind", "name", "outcome"]
+        else:
+            []
+        if !keys.is_empty():
+            lines.push(
+                keys.map(fn(key): field(record.get(*key)).replace(string(dir), "<pkg>")).join(" | ")
+            )
+    .Ok(["status ${status.map(fn(code): "$code").unwrap_or("null")}", lines.sorted()...])
+
+pub fn difference(left: List[string], right: List[string]) -> string?:
+    let mut l: Map[string, bool] = {}
+    let mut r: Map[string, bool] = {}
+    for value in left:
+        l[value] = true
+    for value in right:
+        r[value] = true
+    extra := left.find(fn(value): !r.contains_key(*value))
+    missing := right.find(fn(value): !l.contains_key(*value))
+    let mut parts: List[string] = []
+    if (value := extra).is_some():
+        parts.push("incremental only: ${value.expect("extra")}")
+    if (other := missing).is_some():
+        parts.push("clean only: ${other.expect("missing")}")
+    if parts.is_empty(): .None else: .Some(parts.join("; "))
+
+fn compare!(
+    hd: &HdCommand,
+    args: List[string],
+    working: Path,
+    cache: Path,
+    keep: bool,
+) -> Result[string?, ToolError] $ FsRead + FsWrite + Process + Clock:
+    using! dirs = Directories::new(keep)
+    fresh := dirs.copy!(working, "clean")?
+    clean_cache := dirs.create!("cache")?
+    a := capture!(hd, args, working, [("HD_CACHE", .Some(string(cache)))], seconds=120)?
+    b := capture!(hd, args, fresh, [("HD_CACHE", .Some(string(clean_cache)))], seconds=120)?
+    if a.timed_out || b.timed_out:
+        return .Ok(.Some("hd ${args.join(" ")} timed out"))
+    .Ok(difference(outcome(a.status, a.stdout, working)?, outcome(b.status, b.stdout, fresh)?))
+
+fn script!(
+    root: Path,
+    hd: &HdCommand,
+    keep: bool,
+    edits: usize,
+    incremental: bool,
+) -> Result[Target, ToolError] $ FsRead + FsWrite + Process + Clock:
+    using! dirs = Directories::new(keep)
+    dir := dirs.create!(NAME)?
+    cache := dirs.create!("cache")?
+    let mut catalog = Catalog::new(root)?
+    package := generate_package!(&mut catalog, NAME, 1000)?
+    write_tree!(dir, package.files)?
+    random := Random::new("incremental-soundness-script")
+    editors := Editors::new()?
+    let mut state = Edits {}
+    let matched = 0
+    let total = 0
+    let mismatch: string? = .None
+    _ := capture!(hd, ["check", "--tests"], dir, [("HD_CACHE", .Some(string(cache)))], seconds=120)?
+    kinds := ["body", "body", "signature", "break", "repair", "break-test", "repair-test", "add"]
+    for step in 1..edits + 1:
+        let applied: string? = .None
+        while applied.is_none():
+            kind := kinds[usize(random.next() * f64(kinds.len()))]
+            k := usize(random.next() * f64(package.modules.len()))
+            module := package.modules[k]
+            file := dir.join(module.file)
+            text := read_text!(file).map_err(fn(error): ToolError.Host("$error"))?
+            next := edit(kind, k, text, &mut state, &editors)?
+            if (value := next).is_some():
+                write_text!(file, value.expect("edit"))
+                    .map_err(fn(error): ToolError.Host("$error"))?
+                applied = .Some("$kind ${module.name}")
+        let mut runs = [["check", "--tests", "--format", "json"]]
+        if step % 4 == 0 || step == edits:
+            runs.push(["test", "--format", "json"])
+        for args in runs:
+            total += 1
+            reason := compare!(hd, args, dir, cache, keep)?
+            match reason:
+                .None => matched += 1
+                .Some(problem) =>
+                    if mismatch.is_none():
+                        mismatch = .Some(
+                            "edit $step (${applied.expect("applied")}), hd ${args[0]}: $problem",
+                        )
+    note := (
+        "$matched of $total runs matched over $edits edits"
+        + mismatch.map(fn(reason): "; first mismatch: $reason").unwrap_or("")
+    )
+    row := judge(NAME, LABEL, f64(matched) / f64(total), 1.0, "%", true, .Some(note))
+    .Ok(
+        if incremental || mismatch.is_some():
+            row
+        else:
+            Target {
+                ...row,
+                status: "n/a",
+                note: .Some("no incremental mode detected; the sample: $note"),
+            }
+    )
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
+    capability := compile_cache!(root, hd, cache, keep)?
+    if (error := capability.problem).is_some():
+        return .Ok([failed(NAME, LABEL, "≥ 100.0%", error.expect("capability"))])
+    incremental := !capability.paths.is_empty()
+    .Ok(
+        [
+            match script!(root, hd, keep, if incremental: 16 else: 4, incremental):
+                .Ok(row) => row
+                .Err(error) => failed(NAME, LABEL, "≥ 100.0%", "$error")
+        ]
+    )
+
+tests:
+    it("incremental comparison normalizes paths and compares outcome sets"):
+        rows := outcome(
+            .Some(1),
+            """{"kind":"diagnostic","code":"x","severity":"error","file":"/tmp/pkg/a.hd","line":1,"column":2,"message":"oops"}
+{"kind":"summary","status":1}
+""",
+            Path("/tmp/pkg"),
+        )
+            .expect("outcome")
+        assert_equal(rows, ["status 1", "diagnostic | x | error | <pkg>/a.hd | 1 | 2 | oops"])
+        assert_equal(difference(["a", "b"], ["b", "a"]), .None)
+        assert_equal(difference(["a"], ["b"]), .Some("incremental only: a; clean only: b"))
+    it("incremental edits preserve signature and repair state"):
+        let mut state = Edits {}
+        editors := Editors::new().expect("patterns")
+        source := "    x + bump\n"
+        broken := edit("break", 0, source, &mut state, &editors).expect("break").expect("applied")
+        assert(edit("break", 0, broken, &mut state, &editors).expect("duplicate").is_none())
+        assert_equal(
+            edit("repair", 0, broken, &mut state, &editors).expect("repair"),
+            .Some(source),
+        )

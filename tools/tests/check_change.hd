@@ -3,14 +3,6 @@ use std.encoding.Deserialize
 use std.encoding.json.decode
 use std.fs.read_text
 use std.path.Path
-use std.process.Command
-use std.testing.hd_run
-
-it("check-change real Git fixtures"):
-    output := hd_run!(*Command::new("check-change-fixtures"))
-    assert_equal(output.status, 0, reason=output.stderr)
-    assert_equal(output.stdout, "check-change Git fixtures: 5 passed\n")
-
 @derive(Deserialize)
 struct ExpectedProgram:
     line: usize

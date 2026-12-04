@@ -401,7 +401,7 @@ size^k` from scale 2 to scale 4, where start-up is the median check of a
 one-line program. k ≤ 1.3 counts as near-linear. When the work beyond
 start-up stays under 100 ms at scale 4, growth is within noise and passes.
 
-To print one program: `node --experimental-strip-types bench/metrics/lib/pathological.ts CASE SCALE`.
+To print one program: `bash scripts/hd-tools.sh metrics-source pathological CASE SCALE`.
 
 ## Scale Shapes
 
@@ -437,34 +437,33 @@ shape holds are reported with the misses listed. `Error` (only source
 that does not parse) is exempt.
 
 `HD_SCALE_SHAPES=A,B` measures only those shapes. To print one package:
-`node --experimental-strip-types bench/metrics/lib/scale.ts SHAPE K`. The
+`bash scripts/hd-tools.sh metrics-source scale SHAPE K`. The
 self-test builds `hd` with `--features plant-quadratic`, which hashes
 every pair of source lines while `HD_WORK` is set; a repeated shape then
 fails.
 
 ## Layout
 
-| Path                                                  | Holds                                                                                                                                                                   |
-| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `../../tools/tasks/metrics.hd`                                              | the runner                                                                                                                                                              |
-| `scripts/`                                            | one file per metric, and `index.ts`, the list the runner reads                                                                                                          |
-| `fixtures/`                                           | every hd program the metrics run: program fixtures, templates, the mistake corpus                                                                                       |
-| `check-metrics-fixtures`                              | the fixture check with one `hd`                                                                                                                                         |
-| `lib/fixtures.ts`                                     | reading fixtures: params, templates, manifests, the `PROGRAMS` packages, packages in temporary directories                                                              |
-| `lib/gen.ts`                                          | the seeded package generator (small, 10k and 50k lines), its edits and executables, the unit, integration and doc test packages                                         |
-| `lib/pathological.ts`                                 | the pathological cases                                                                                                                                                  |
-| `lib/scale.ts`                                        | the scale shapes                                                                                                                                                        |
-| `lib/hd.ts`                                           | running `hd`: command parsing, timeouts, CPU time and peak RSS, time to first output, timed series, JSON lines, paced sessions and long runs sampled with `ps`          |
-| `lib/artifact.ts`                                     | user programs: release builds, how a built program runs, the bench/micro cases, interleaved timings and their differences, self-timing Node programs, the V8 heap probe |
-| `lib/stats.ts`                                        | percentiles, growth exponents, token estimates                                                                                                                          |
-| `lib/tmp.ts`                                          | temporary directories, including read-only cache entries; tree sizes                                                                                                    |
-| `lib/metric.ts`                                       | the metric contract and target judging                                                                                                                                  |
-| `tools/src/metrics_corpus.hd`, `tools/src/metrics_mistake_run.hd`, `tools/src/metrics_fixit.hd` | the mistake corpus, its shared run, fix-it application                                                                                                                  |
-| `lib/capability.ts`                                   | probes of what this `hd` offers: help text, thread control, cache cap, compilation cache, REPL                                                                          |
-| `tools/src/metrics_remote.hd`, `tools/src/metrics_dependency.hd` | the local remote that counts fetches, and a dependent package                                                                                                           |
-| `lib/trace.ts`                                        | `strace` file-call tracing and its parser                                                                                                                               |
-| `metrics.test.ts`                                     | unit tests of the helpers, part of `pnpm test`: `node --test --experimental-strip-types bench/metrics/metrics.test.ts`. They start no process.                          |
-| `integration/`                                        | opt-in tests that start processes, outside the `pnpm test` glob: `node --test --experimental-strip-types 'bench/metrics/integration/*.test.ts'`                         |
+| Path | Holds |
+| --- | --- |
+| `../../tools/tasks/metrics.hd` | runner |
+| `../../tools/tasks/` | native metric tasks |
+| `../../tools/src/metrics_control.hd` | selection, progress and reports |
+| `../../tools/src/metrics_bench.hd` | shared timings, statistics and target judgments |
+| `../../tools/src/metrics_files.hd` | fixtures, templates and manifests |
+| `../../tools/src/metrics_generate.hd` | seeded package and test generators |
+| `../../tools/src/metrics_shapes.hd` | scale and pathological source generators |
+| `../../tools/src/metrics_capture.hd` | bounded capture, first output and RSS samples |
+| `../../tools/src/metrics_usage.hd` | CPU and peak RSS |
+| `../../tools/src/metrics_io.hd` | file tracing and parsing |
+| `../../tools/src/metrics_temp.hd` | temporary trees and cleanup |
+| `../../tools/src/metrics_capability.hd` | compiler capability probes |
+| `../../host/metrics-heap.mjs` | V8 heap-statistics capability |
+| `fixtures/` | measured programs and templates |
+| `programs.json` | program package definitions |
+| `pillars.json` | ordered task catalogue |
+
+Helper tests live beside their HD implementations and use scripted effects.
 
 CPU time and peak RSS come from `/usr/bin/time -l` on macOS and `-v` on
 Linux, written to a temporary file with `-o`. Each run starts in its own
@@ -491,22 +490,20 @@ A new metric is added the same way:
 1. Write the measurement in `tools/src/` and register its native route in
    `tools/src/metrics_control.hd`. Reuse the shared metric and process helpers.
 2. Put its hd programs under `fixtures/NAME/` and name their packages in
-   `PROGRAMS` of `lib/fixtures.ts`, or render a template from a generator
+   `programs.json`, or render a template from a generator
    that `check-metrics-fixtures` checks; run `check-metrics-fixtures`.
 3. Add its pillar, summary and native task to `pillars.json`, in the order
    of the Goal Metrics tables.
 4. Add a row to its pillar's table above, with its n/a condition.
 
-`runProcess` with `measure: true` gives CPU time and peak RSS, and
-`materialize("50k", seed)` the large package, for the resource metrics.
+`metrics_usage.Timer` gives CPU time and peak RSS. `metrics_generate.generate_package!` supplies generated packages.
 
 The dispatcher loads only selected measurement modules. `errors-per-run` runs
 directly in HD; the standalone `metrics-errors` task remains available. Its tool
 cache stays separate from the compiler measurement cache, and `--keep-temp`
 retains its fixture directory.
 
-The HD controller owns selection, progress, summary and JSON output. It starts
-one temporary Node worker for the remaining TypeScript measurements, preserving
-their shared caches. Native measurements run directly in HD. The worker will be
-removed with the last TypeScript measurement. CPU model metadata is read from
-`/proc/cpuinfo` on Linux or `sysctl` on macOS and omitted when unavailable.
+The HD controller owns selection, progress, summary and JSON output. Every
+measurement runs in HD, with shared capability probes and private compiler
+caches. CPU model metadata comes from `/proc/cpuinfo` on Linux or `sysctl` on
+macOS and is omitted when unavailable.

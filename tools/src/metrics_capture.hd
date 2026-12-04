@@ -3,18 +3,22 @@ use pkg.metrics_process.HdCommand
 use std.io.Read
 use std.path.Path
 use std.process.{Child, ChildOutput, Command, Process, ProcessOutput}
-use std.task.{TimedOut, apply, timeout, join}
-use std.time.{Clock, Duration}
+use std.task.{TimedOut, apply, timeout, join, race}
+use std.time.{Clock, Duration, Instant, monotonic, elapsed, sleep}
 
 pub struct Captured:
     pub stdout: string
     pub stderr: string
     pub status: i32?
     pub timed_out: bool
+    pub first_output_ms: f64? = .None
+    pub rss_samples: List[f64?] = []
 
 struct Buffers:
     stdout: List[u8] = []
     stderr: List[u8] = []
+    first_output_ms: f64? = .None
+    rss_samples: List[f64?] = []
 
 @error
 enum CaptureError:
@@ -33,10 +37,27 @@ fn drain!(source: &mut dyn ChildOutput, into: &mut List[u8]) -> Result[void, Too
             return .Ok(())
         into.extend(bytes)
 
+fn drain_stdout!(
+    source: &mut dyn ChildOutput,
+    buffers: *mut Buffers,
+    start: Instant,
+) -> Result[void, ToolError] $ Clock:
+    bytes := source.read!(8192).map_err(fn(error): ToolError.Host("$error"))?
+    if bytes.is_empty():
+        return .Ok(())
+    buffers.first_output_ms = .Some(f64(elapsed(start).as_milliseconds()))
+    buffers.stdout.extend(bytes)
+    drain!(source, &mut buffers.stdout)
+
 fn wait!(child: Child) -> Result[ProcessOutput, ToolError]:
     child.wait!().map_err(fn(error): ToolError.Host("$error"))
 
-fn capture!(command: Command, buffers: *mut Buffers) -> Result[ProcessOutput, ToolError] $ Process:
+fn capture!(
+    command: Command,
+    buffers: *mut Buffers,
+    start: Instant,
+    interval: i64,
+) -> Result[ProcessOutput, ToolError] $ Process + Clock:
     request := box(command)
     let mut child = request.input(.Null)
         .stdout(.Piped)
@@ -45,14 +66,62 @@ fn capture!(command: Command, buffers: *mut Buffers) -> Result[ProcessOutput, To
         .map_err(fn(error): ToolError.Host("$error"))?
     stdout := child.take_stdout().ok_or(ToolError.Host("captured process has no stdout pipe"))?
     stderr := child.take_stderr().ok_or(ToolError.Host("captured process has no stderr pipe"))?
+    if interval > 0:
+        pid := child.id()
+        race!(collect(child, stdout, stderr, buffers, start), sample(pid, buffers, interval))
+    else:
+        collect!(child, stdout, stderr, buffers, start)
+
+fn collect!(
+    child: Child,
+    stdout: *mut dyn ChildOutput,
+    stderr: *mut dyn ChildOutput,
+    buffers: *mut Buffers,
+    start: Instant,
+) -> Result[ProcessOutput, ToolError] $ Clock:
     let (output, read_out, read_err) = join!(
         wait(child),
-        drain(stdout, &mut buffers.stdout),
+        drain_stdout(stdout, buffers, start),
         drain(stderr, &mut buffers.stderr),
     )
     read_out?
     read_err?
     output
+
+pub fn ps_rss(text: string, pgid: u32) -> f64?:
+    let total: f64? = .None
+    for line in text.split("\n"):
+        fields := line.split_whitespace().collect::[List[string]]()
+        if fields.len() != 2 || fields[0].parse::[u32]().ok() != .Some(pgid):
+            continue
+        if (value := fields[1].parse::[f64]().ok()).is_some():
+            total = .Some(total.unwrap_or(0.0) + value.expect("RSS") * 1024.0)
+    total
+
+fn sample!(
+    pid: u32,
+    buffers: *mut Buffers,
+    interval: i64,
+) -> Result[ProcessOutput, ToolError] $ Process + Clock:
+    start := monotonic()
+    let next = interval
+    while true:
+        passed := elapsed(start).as_milliseconds()
+        if next > passed:
+            sleep!(Duration::milliseconds(next - passed))
+        output := run!(
+            &HdCommand { argv: ["ps", "-A", "-o", "pgid=,rss="], display: "ps" },
+            [],
+            Path("."),
+            seconds=10,
+        )
+        buffers.rss_samples.push(
+            match output:
+                .Ok(value) =>
+                    (if value.status == .Some(0): ps_rss(value.stdout, pid) else: .None)
+                .Err(_) => .None
+        )
+        next = (elapsed(start).as_milliseconds() / interval + 1) * interval
 
 # A single capture with partial buffers kept outside the cancellable future.
 # Tokio's native process capture uses the same concurrent pipe draining and 8KiB reads.
@@ -63,7 +132,9 @@ pub fn run!(
     cwd: Path,
     environment: List[(string, string?)] = [],
     seconds: i64 = 60,
+    sample_interval_ms: i64 = 0,
 ) -> Result[Captured, ToolError] $ Process + Clock:
+    start := monotonic()
     buffers := box(Buffers {})
     command := Command {
         program: hd.argv[0],
@@ -74,8 +145,9 @@ pub fn run!(
     result := apply!(timeout(Duration::seconds(seconds), cleanup=1s), fn!() -> Result[
         ProcessOutput,
         CaptureError,
-    ] $ Process:
-        capture!(command, buffers).map_err(fn(error): CaptureError.Operation(error))
+    ] $ Process + Clock:
+        capture!(command, buffers, start, sample_interval_ms)
+            .map_err(fn(error): CaptureError.Operation(error))
     )
     let timed_out = false
     let status: i32? = .None
@@ -91,6 +163,8 @@ pub fn run!(
             stderr: string::from_utf8_lossy(buffers.stderr),
             status,
             timed_out,
+            first_output_ms: buffers.first_output_ms,
+            rss_samples: buffers.rss_samples,
         },
     )
 
@@ -117,6 +191,7 @@ tests:
             assert_equal(found.stderr, "error")
             assert_equal(found.status, .Some(101))
             assert(!found.timed_out)
+            assert_equal(found.first_output_ms, .Some(0.0))
         record := process.spawned()[0]
         assert_equal(record.command.args, ["prefix", "check"])
         assert_equal(record.ended, ChildEnd.Waited)

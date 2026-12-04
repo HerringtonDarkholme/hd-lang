@@ -1,0 +1,38 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_files.Catalog
+use pkg.metrics_shapes.{scale_names, pathological_names, scale_package, pathological_program}
+use std.cli.{Args, args}
+use std.console.{print, eprintln}
+use std.fs.FsRead
+use std.host.{Env, Sys, env}
+use std.path.{Path, absolute}
+use std.process.ExitCode
+
+fn run!() -> Result[void, ToolError] $ Args + Env + Sys + FsRead + Console:
+    values := args()
+    if values.len() != 3:
+        return .Err(.Host("usage: metrics-source scale SHAPE K | pathological CASE SCALE"))
+    root := absolute(Path(env("HD_TOOLS_ROOT").unwrap_or("..")))
+        .map_err(fn(error): ToolError.Host("$error"))?
+    let mut catalog = Catalog::new(root)?
+    size := values[2].parse::[usize]().map_err(fn(error): ToolError.Host("$error"))?
+    name := values[1]
+    match values[0]:
+        "pathological" =>
+            if !pathological_names().contains(&name):
+                return .Err(.Host("unknown pathological case: $name"))
+            print(pathological_program!(&mut catalog, name, size)?)
+        "scale" =>
+            if !scale_names().contains(&name):
+                return .Err(.Host("unknown scale shape: $name"))
+            for (path, text) in scale_package!(&mut catalog, name, size)?:
+                print("== $path\n$text\n")
+        _ => return .Err(.Host("expected scale or pathological"))
+    .Ok(())
+
+pub fn main!() -> ExitCode $ Args + Env + Sys + FsRead + Console:
+    match run!():
+        .Ok(_) => ExitCode(0)
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(2)

@@ -1,0 +1,359 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_model.Target
+use pkg.metrics_process.{HdCommand, excerpt}
+use pkg.metrics_capture.run as capture
+use pkg.metrics_files.{Catalog, manifest}
+use pkg.metrics_shapes.scale_package
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_temp.Directories
+use pkg.metrics_bench.failed
+use pkg.metrics_template.Engine
+use pkg.spec_rules.{pattern, group}
+use pkg.json_decode.fixed_two
+use pkg.metrics_json.number_text
+use std.encoding.{Deserialize, Serialize}
+use std.encoding.json.{decode, from_json, parse}
+use std.fs.{FsRead, FsWrite, read_text, stat}
+use std.host.{Sys, Env, env}
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+use std.task.map_join
+use std.cmp.Ordering
+use std.text.r
+
+@derive(Deserialize)
+struct Shape:
+    name: string
+    form: string
+    n: usize
+    builds: bool
+
+struct Growth:
+    counter: string
+    small: f64
+    large: f64
+    ratio: f64
+    limit: f64
+    bad: bool
+
+pub fn judge_shape(
+    label: string,
+    zero: Map[string, f64],
+    small: Map[string, f64],
+    large: Map[string, f64],
+    bytes: f64 = 4.0,
+    known: string? = .None,
+    bounded: string? = .None,
+) -> Target:
+    let mut all: List[Growth] = []
+    for (key, value) in large:
+        counter := *key
+        base := zero.get(counter).unwrap_or(0.0)
+        d1 := small.get(counter).unwrap_or(0.0) - base
+        d4 := value - base
+        from := if d1 > 0.0: d1 else: 0.0
+        to := if d4 > 0.0: d4 else: 0.0
+        ratio := if from == 0.0: (if to == 0.0: 0.0 else: 1.0 / 0.0) else: to / from
+        limit := (if counter == "alloc_bytes": 10.0 else: 5.0) * bytes / 4.0
+        floor := if counter == "alloc_bytes": 1000000.0 else: 1000.0
+        all.push(
+            Growth {
+                counter,
+                small: from,
+                large: to,
+                ratio,
+                limit,
+                bad: to >= floor && ratio > limit,
+            },
+        )
+    all.sort_by(fn(a, b):
+        (if a.ratio / a.limit < b.ratio / b.limit:
+            Ordering.Greater
+        else if a.ratio / a.limit > b.ratio / b.limit:
+            .Less
+        else:
+            .Equal)
+    )
+    bad := all.filter(fn(value): value.bad)
+    counted := all.filter(fn(value):
+        value.large >= (if value.counter == "alloc_bytes": 1000000.0 else: 1000.0)
+    )
+    shown := bad.first().or_else(fn(): counted.first())
+    text := fn(value: Growth):
+        "${value.counter} ${number_text(value.small)} → ${number_text(value.large)} (${(if value.ratio.is_finite(): fixed_two(value.ratio) else: "∞")}x, limit ${fixed_two(value.limit)}x)"
+    note := if !bad.is_empty():
+        bad.map(fn(value): text(*value)).join("; ")
+    else:
+        shown.map(text).unwrap_or("no counter reached the floor")
+    let status = if bad.is_empty(): "pass" else: "fail"
+    let detail = note
+    if (accepted := bounded).is_some():
+        status = if bad.is_empty(): "fail" else: "pass"
+        detail = if bad.is_empty():
+            "now linear: remove the BOUNDED row; $note"
+        else:
+            "accepted superlinear, ${accepted.expect("bound")}: $note"
+    else if (issue := known).is_some():
+        status = if bad.is_empty(): "fail" else: "pass"
+        detail = if bad.is_empty():
+            "now linear: remove the KNOWN row (${issue.expect("issue")}); $note"
+        else:
+            "known superlinear, ${issue.expect("issue")}: $note"
+    limit := shown.map(fn(value): value.limit).unwrap_or(5.0 * bytes / 4.0)
+    rounded := fixed_two(limit).parse::[f64]().unwrap_or(limit)
+    Target {
+        metric: "scale",
+        name: label,
+        value: shown.filter(fn(value): value.ratio.is_finite())
+            .map(fn(value): "${fixed_two(value.ratio)}x")
+            .unwrap_or("-"),
+        target: "≤ ${number_text(rounded)}x",
+        status,
+        note: .Some(detail),
+    }
+
+pub fn syntax_kinds(green: string) -> Result[List[string], ToolError]:
+    start := green.find("pub enum SyntaxKind {").unwrap_or(0)
+    tail := green.slice(start, green.len())
+    end := tail.find("\n}").unwrap_or(tail.len())
+    parser := pattern(r"(?m)^\s+([A-Z]\w*),")?
+    .Ok([for found in parser.captures_all(tail.slice(0, end)) => group(found, 1)])
+
+pub fn tree_kinds(dump: string) -> Result[List[string], ToolError]:
+    let mut seen: Map[string, bool] = {}
+    for found in pattern(r"(?m)^\s*([A-Z]\w*) ")?.captures_all(dump):
+        seen[group(found, 1)] = true
+    .Ok(seen.keys().collect())
+
+fn first_lines(out: string, err: string) -> string:
+    text := Engine::new().expect("engine").trim(out + err)
+    excerpt([for line in text.split("\n").take(2) => line].join(" | "), 300)
+
+fn measure!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    shape: &Shape,
+    command: string,
+    k: usize,
+    keep: bool,
+) -> Result[(Map[string, f64], usize), ToolError] $ FsRead + FsWrite + Process + Clock:
+    using! dirs = Directories::new(keep)
+    dir := dirs.create!("scale")?
+    let mut catalog = Catalog::new(root)?
+    files := scale_package!(&mut catalog, shape.name, k)?
+    bytes := files.values().map(fn(text): text.len()).sum()
+    write_tree!(dir, files)?
+    run_cache := dirs.copy!(cache, "run-cache")?
+    work := dir.join("work.json")
+    args := if command == "fmt": ["fmt", "--check"] else: [command]
+    result := capture!(
+        hd,
+        args,
+        dir,
+        [
+            ("HD_JOBS", .Some("1")),
+            ("HD_CACHE", .Some(string(run_cache))),
+            ("HD_WORK", .Some(string(work))),
+        ],
+        seconds=120,
+    )?
+    expected := result.status == .Some(0) || (command == "fmt" && result.status == .Some(1))
+    if result.timed_out || !expected:
+        reason := if result.timed_out:
+            "timed out"
+        else:
+            "exit ${result.status.map(fn(code): "$code").unwrap_or("null")}"
+        return .Err(.Host("$reason: ${first_lines(result.stdout, result.stderr)}"))
+    counters := decode::[Map[string, f64]](
+        read_text!(work).map_err(fn(error): ToolError.Host("$error"))?
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    .Ok((counters, bytes))
+
+fn shape!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    shape: Shape,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
+    let mut rows: List[Target] = []
+    commands := if shape.builds: ["check", "fmt", "build"] else: ["check", "fmt"]
+    for command in commands:
+        let mut runs: List[(Map[string, f64], usize)] = []
+        let issue: string? = .None
+        for k in [0, shape.n, 4 * shape.n]:
+            match measure!(root, hd, cache, &shape, command, k, keep):
+                .Ok(value) => runs.push(value)
+                .Err(error) =>
+                    if issue.is_none():
+                        issue = .Some("k = $k: $error")
+        rows.push(
+            match issue:
+                .Some(reason) => failed("scale", "${shape.name} $command", "≤ 5x", reason)
+                .None =>
+                    judge_shape(
+                        "${shape.name} $command",
+                        runs[0]._0,
+                        runs[1]._0,
+                        runs[2]._0,
+                        (f64(runs[2]._1) - f64(runs[0]._1)) / (f64(runs[1]._1) - f64(runs[0]._1)),
+                    )
+        )
+    .Ok(rows)
+
+fn coverage!(
+    root: Path,
+    hd: &HdCommand,
+    shapes: List[Shape],
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Env:
+    all := syntax_kinds(
+        read_text!(root.join("crates/hd_syntax/src/green.rs"))
+            .map_err(fn(error): ToolError.Host("$error"))?
+    )?
+        .filter(fn(kind): *kind != "Error")
+    target := "${all.len()}/${all.len()}"
+    parser := env("HD_SCALE_PARSER")
+        .unwrap_or(string(root.join("target/release/examples/parse_check")))
+    if stat!(Path(parser)).map_err(fn(error): ToolError.Host("$error"))?.is_none():
+        return .Ok(
+            [
+                failed(
+                    "scale",
+                    "coverage: node kinds",
+                    target,
+                    "no $parser: cargo build --release -p hd_syntax --example parse_check",
+                ),
+            ],
+        )
+    let mut kinds: List[List[string]] = []
+    let mut catalog = Catalog::new(root)?
+    for item in shapes:
+        using! dirs = Directories::new(keep)
+        dir := dirs.create!("scale-kinds")?
+        write_tree!(dir, scale_package!(&mut catalog, item.name, 1)?)?
+        dump := capture!(
+            &HdCommand { argv: [parser], display: parser },
+            ["--tree", string(dir)],
+            dir,
+            seconds=120,
+        )?
+        kinds.push(tree_kinds(dump.stdout)?)
+    let mut rows: List[Target] = []
+    for form in ["any", "repeat", "nest"]:
+        let mut seen: Map[string, bool] = {}
+        for i in 0..shapes.len():
+            if form == "any" || shapes[i].form == form:
+                for kind in kinds[i]:
+                    seen[kind] = true
+        missing := all.filter(fn(kind): !seen.contains_key(*kind))
+        location := if form == "any": "shape" else: "$form shape"
+        suffix := if form == "any": "" else if form == "repeat": " repeated" else: " nested"
+        note := (
+            (if missing.is_empty(): "" else: "in no $location: ${missing.join(", ")}; ")
+            + "exempt: Error"
+        )
+        rows.push(
+            Target {
+                metric: "scale",
+                name: "coverage: node kinds$suffix",
+                value: "${all.len() - missing.len()}/${all.len()}",
+                target: if form == "any": target else: "reported",
+                status: if form == "any" && !missing.is_empty(): "fail" else: "pass",
+                note: .Some(note),
+            }
+        )
+    .Ok(rows)
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Env:
+    let mut catalog = Catalog::new(root)?
+    let shapes = decode::[List[Shape]](catalog.fixture!("scale/shapes.json")?)
+        .map_err(fn(error): ToolError.Host("$error"))?
+    if (names := env("HD_SCALE_SHAPES").filter(fn(value): !value.is_empty())).is_some():
+        let mut wanted: Map[string, bool] = {}
+        for name in names.expect("selection").split(","):
+            wanted[name] = true
+        shapes = shapes.filter(fn(shape): wanted.remove(shape.name).is_some())
+        if !wanted.is_empty():
+            let unknown: List[string] = wanted.keys().collect()
+            return .Err(.Host("HD_SCALE_SHAPES names no shape ${unknown.join(", ")}"))
+    using! dirs = Directories::new(keep)
+    warm_cache := dirs.create!("scale-cache")?
+    warm := dirs.create!("scale-warm")?
+    write_tree!(
+        warm,
+        {
+            "hd.toml": manifest("warm", ["Console"]),
+            "src/main.hd": """pub fn main() -> void \$ Console:
+    println("warm")
+""",
+        },
+    )?
+    for args in [["check"], ["build"]]:
+        result := capture!(
+            hd,
+            args,
+            warm,
+            [("HD_JOBS", .Some("1")), ("HD_CACHE", .Some(string(warm_cache)))],
+            seconds=120,
+        )?
+        if result.status != .Some(0):
+            return .Ok(
+                [
+                    failed(
+                        "scale",
+                        "warm std cache",
+                        "builds",
+                        first_lines(result.stdout, result.stderr),
+                    ),
+                ],
+            )
+    cores := usize($.use(Sys).cpu_count().map_err(fn(error): ToolError.Host("$error"))?)
+    width := if cores < 1: 1 else if cores > 4: 4 else: cores
+    owned := *hd
+    groups := map_join!(
+        shapes,
+        width,
+        fn!(item: Shape) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
+            shape!(root, &owned, warm_cache, item, keep)
+    )
+    let mut rows: List[Target] = []
+    for group in groups:
+        rows.extend(group?)
+    rows.extend(coverage!(root, hd, shapes, keep)?)
+    .Ok(rows)
+
+tests:
+    it("scale judgments subtract startup and honor byte growth floors"):
+        zero := { "work": 100.0 }
+        linear := judge_shape("linear", zero, { "work": 200.0 }, { "work": 500.0 })
+        assert_equal(linear.status, "pass")
+        bad := judge_shape("quadratic", zero, { "work": 200.0 }, { "work": 1700.0 })
+        assert_equal(bad.status, "fail")
+        assert_equal(bad.value, "16.00x")
+        assert_equal(
+            judge_shape("known", zero, { "work": 200.0 }, { "work": 1700.0 }, known=.Some("#1"))
+                .status,
+            "pass",
+        )
+        assert_equal(
+            judge_shape("fixed", zero, { "work": 200.0 }, { "work": 500.0 }, known=.Some("#1"))
+                .status,
+            "fail",
+        )
+        assert_equal(
+            syntax_kinds("pub enum SyntaxKind {\n    Name,\n    Error,\n}\n").expect("kinds"),
+            ["Name", "Error"],
+        )
+        assert_equal(
+            tree_kinds(" Root 0..1\n  Name 0..1\n").expect("tree").sorted(),
+            ["Name", "Root"],
+        )

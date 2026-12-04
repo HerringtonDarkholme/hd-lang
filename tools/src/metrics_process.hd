@@ -145,6 +145,22 @@ pub fn excerpt(text: string, units: usize) -> string:
         used += width
     output.build()
 
+# JS stderr.slice(-units), rendered as UTF-8. Reverse char indices keep the
+# cost O(min(text bytes, units)) and avoid collecting the whole error string.
+pub fn suffix(text: string, units: usize) -> string:
+    let start = text.len()
+    let used = 0
+    let replacement = ""
+    for (at, character) in text.char_indices().rev():
+        width := if character.to_u32() >= 0x10000: 2 else: 1
+        if used + width > units:
+            if used < units:
+                replacement = "�"
+            break
+        start = at
+        used += width
+    replacement + text.slice(start, text.len())
+
 tests:
     use std.process.ScriptedProcess
     use std.time.{ManualClock, Timestamp}
@@ -176,3 +192,10 @@ tests:
         assert_equal(command.args, ["--config", "x", "check"])
         assert_equal(command.current_dir, .Some(Path("work")))
         assert_equal(command.env, [("NO_COLOR", "1"), ("HD_CACHE", "private")])
+
+    it("metrics command suffix uses UTF16 units without slicing inside UTF8"):
+        assert_equal(suffix("abc", 2), "bc")
+        assert_equal(suffix("é😀x", 3), "😀x")
+        assert_equal(suffix("é😀x", 2), "�x")
+        assert_equal(suffix("é😀x", 0), "")
+        assert_equal(suffix("é😀x", 99), "é😀x")

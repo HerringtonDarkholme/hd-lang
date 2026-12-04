@@ -9,32 +9,13 @@ use pkg.metrics_native_task.Tasks
 use pkg.metrics_dead_code
 use pkg.metrics_artifact.Builder
 use pkg.metrics_machine.machine
-use pkg.metrics_worker.Worker
-use std.encoding.Serialize
-use std.encoding.json.{Json, encode, encode_pretty, to_json, from_json, decode}
+use std.encoding.json.{encode_pretty}
 use std.fs.{FsRead, FsWrite, temp_dir, write_text}
 use std.host.{Env, Sys, env}
 use std.path.Path
 use std.process.Process
 use std.console.{print, eprintln}
 use std.time.{Clock, monotonic, elapsed, now}
-
-@derive(Serialize)
-struct Init:
-    kind: string = "init"
-    root: string
-    hd: HdCommand
-    cache: string
-    capability: string
-    keep: bool
-    suite: bool
-    max: bool
-    long: bool
-
-@derive(Serialize)
-struct Request:
-    kind: string
-    name: string = ""
 
 fn native!(
     definition: &Definition,
@@ -59,43 +40,6 @@ fn native!(
         .Some(task) =>
             .Ok(tasks.results!(task, hd)?.filter(fn(row): row.metric == definition.name))
         .None => .Err(.Host("no registered native metric: ${definition.name}"))
-
-fn legacy!(
-    definition: &Definition,
-    root: Path,
-    hd: &HdCommand,
-    cache: Path,
-    capability: Path,
-    options: &Options,
-    worker: &mut Worker,
-) -> Result[List[Target], ToolError] $ Process + Env:
-    if !worker.is_started():
-        worker.start!(
-            root,
-            root.join("bench/metrics/worker.ts"),
-            env("HD_METRICS_NODE").unwrap_or("node"),
-        )?
-        initialized := worker.request!(
-            to_json(
-                Init {
-                    root: string(root),
-                    hd: *hd,
-                    cache: string(cache),
-                    capability: string(capability),
-                    keep: options.keep_temp,
-                    suite: options.suite,
-                    max: options.max,
-                    long: options.long_run,
-                },
-            ),
-        )?
-        if (error := initialized.get("error").and_then(fn(value): value.as_text())).is_some():
-            return .Err(.Host(error.expect("initialization error")))
-    reply := worker.request!(to_json(Request { kind: "run", name: definition.name }))?
-    if (error := reply.get("error").and_then(fn(value): value.as_text())).is_some():
-        return .Err(.Host(error.expect("measurement error")))
-    value := reply.get("result").ok_or(ToolError.Host("metric worker response has no result"))?
-    from_json::[List[Target]](value).map_err(fn(error): ToolError.Host("$error"))
 
 pub fn run!(
     root: Path,
@@ -123,25 +67,29 @@ pub fn run!(
     hd := parse_command!(requested, root)?
     println("hd under test: ${hd.display}")
     using! builder = Builder::new(cache.path, options.keep_temp)
-    tasks := Tasks::new(root, cache.path, options.keep_temp, .Some(capability.path))
-    using! worker = &mut Worker::new()
+    tasks := Tasks::new(
+        root,
+        cache.path,
+        options.keep_temp,
+        .Some(capability.path),
+        max=options.max,
+        long=options.long_run,
+        suite=options.suite,
+    )
     let mut results: List[Target] = []
     for definition in selected:
         started := monotonic()
         eprintln("running ${definition.name} (pillar ${definition.pillar})")
-        found := if definition.task.is_some():
-            native!(
-                &definition,
-                root,
-                &hd,
-                cache.path,
-                options.keep_temp,
-                options.suite,
-                &builder,
-                &tasks,
-            )
-        else:
-            legacy!(&definition, root, &hd, cache.path, capability.path, &options, worker)
+        found := native!(
+            &definition,
+            root,
+            &hd,
+            cache.path,
+            options.keep_temp,
+            options.suite,
+            &builder,
+            &tasks,
+        )
         current := match found:
             .Ok(values) => values
             .Err(error) =>
@@ -191,7 +139,6 @@ pub fn run!(
             encode_pretty(record) + "\n",
         )
             .map_err(fn(error): ToolError.Host("$error"))?
-    worker.stop!(to_json(Request { kind: "stop" }))?
     .Ok(if failed > 0: 1 else: 0)
 
 tests:
@@ -200,57 +147,6 @@ tests:
     use std.process.{ScriptedProcess, ScriptedChild}
     use std.console.MemoryConsole
     use std.time.{ManualClock, Timestamp}
-
-    it("native controller reuses one worker and one suite cache across legacy metrics"):
-        fs := MemoryFs::new()
-        process := ScriptedProcess::new()
-        responses := "{\"result\":null}\n{\"result\":[{\"metric\":\"one\",\"name\":\"target\",\"value\":\"1\",\"target\":\"1\",\"status\":\"pass\"}]}\n{\"result\":[{\"metric\":\"two\",\"name\":\"target\",\"value\":\"-\",\"target\":\"2\",\"status\":\"n/a\",\"note\":\"reason\"}]}\n{\"result\":null}\n"
-        process.reply_spawn("node", ScriptedChild { stdout: responses })
-        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
-        console := MemoryConsole::new()
-        environment := ScriptedEnv::new({})
-        system := ScriptedSys::new({})
-        $.with(
-            FsRead=fs,
-            FsWrite=fs,
-            Process=process,
-            Clock=clock,
-            Console=console,
-            Env=environment,
-            Sys=system,
-        ):
-            assert(create_dir_all!(Path("/repo/bench/metrics")).is_ok())
-            assert(
-                write_text!(
-                    Path("/repo/bench/metrics/pillars.json"),
-                    "{\"one\":{\"pillar\":1,\"summary\":\"first\"},\"two\":{\"pillar\":2,\"summary\":\"second\"}}",
-                )
-                    .is_ok(),
-            )
-            options := Options {
-                hd: .Some("compiler"),
-                json: .None,
-                only: [],
-                pillar: .None,
-                list: false,
-                keep_temp: false,
-                suite: false,
-                max: false,
-                long_run: false,
-            }
-            assert_equal(run!(Path("/repo"), options).expect("controller"), 0)
-            assert(console.output().join("").contains("1 passed, 0 failed, 1 n/a"))
-        spawned := process.spawned()
-        assert_equal(spawned.len(), 1)
-        assert_equal(spawned[0].command.args, ["/repo/bench/metrics/worker.ts"])
-        messages := [for line in spawned[0].stdin.trim_end().split("\n") => decode::[Json](line)
-            .expect("request")]
-        assert_equal(messages.len(), 4)
-        assert(messages[0].get("capability") != messages[0].get("cache"))
-        assert_equal(messages[0].get("kind").and_then(fn(value): value.as_text()), .Some("init"))
-        assert_equal(messages[1].get("name").and_then(fn(value): value.as_text()), .Some("one"))
-        assert_equal(messages[2].get("name").and_then(fn(value): value.as_text()), .Some("two"))
-        assert_equal(messages[3].get("kind").and_then(fn(value): value.as_text()), .Some("stop"))
 
     it("native controller routes registered task metadata without a second name list"):
         fs := MemoryFs::new()

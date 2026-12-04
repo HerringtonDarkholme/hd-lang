@@ -1,0 +1,36 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_native_task.Reply
+use pkg.metrics_process.HdCommand
+use pkg.metrics_scale.run as measure
+use std.cli.{Args, args}
+use std.encoding.json.encode
+use std.fs.{FsRead, FsWrite}
+use std.path.Path
+use std.process.{Process, ExitCode}
+use std.time.Clock
+use std.host.{Signals, Signal, Env, Sys}
+use std.task.race
+
+fn run!(
+) -> Result[void, ToolError] $ Args + Console + FsRead + FsWrite + Process + Clock + Env + Sys:
+    values := args()
+    if values.len() < 6:
+        return .Err(.Host("metrics-scale needs ROOT CACHE KEEP DISPLAY MEMO COMMAND [ARGS...]"))
+    hd := HdCommand { display: values[3], argv: values.slice(5, values.len()) }
+    reply := match measure!(Path(values[0]), &hd, Path(values[1]), values[2] == "true"):
+        .Err(error) => Reply { error: .Some("$error") }
+        .Ok(results) => Reply { result: results }
+    println(encode(reply))
+    .Ok(())
+
+fn interrupted!(kind: Signal) -> Result[void, ToolError] $ Signals:
+    $.use(Signals).wait!(kind)
+    .Err(.Host("metrics-scale interrupted"))
+
+pub fn main!(
+) -> ExitCode $ Args + Console + Signals + FsRead + FsWrite + Process + Clock + Env + Sys:
+    match race!(run(), interrupted(.Interrupt), interrupted(.Terminate)):
+        .Ok(_) => ExitCode(0)
+        .Err(error) =>
+            println(encode(Reply { error: .Some("$error") }))
+            ExitCode(0)

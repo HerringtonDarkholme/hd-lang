@@ -1,0 +1,80 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_model.Target
+use pkg.metrics_process.HdCommand
+use pkg.metrics_capture.{Captured, run as capture}
+use pkg.metrics_files.Catalog
+use pkg.metrics_generate.failing_package
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_temp.Directories
+use std.fs.{FsRead, FsWrite, write_text}
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+
+fn outcome(result: Captured) -> string:
+    if result.timed_out:
+        return "timeout"
+    status := result.status.map(fn(code): "$code").unwrap_or("null")
+    "$status\n${result.stdout}\n--\n${result.stderr}"
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
+    using! dirs = Directories::new(keep)
+    let mut catalog = Catalog::new(root)?
+    package := failing_package!(&mut catalog, "determinism")?
+    dir := dirs.create!("determinism-package")?
+    write_tree!(dir, package.files)?
+    programs := dirs.create!("determinism")?
+    let mut inputs: List[(string, List[string], Path)] = [
+        ("check", ["check"], dir),
+        ("check json", ["check", "--format", "json"], dir),
+        ("test", ["test"], dir),
+        ("test json", ["test", "--format", "json"], dir),
+    ]
+    for name in ["readonly-provider", "interpolate-optional", "tuple-short-binding"]:
+        write_text!(programs.join("$name.hd"), catalog.fixture!("mistakes/$name.hd")?)
+            .map_err(fn(e): ToolError.Host("$e"))?
+        inputs.push((name, ["check", "--tests", "--format", "json", "$name.hd"], programs))
+    let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(cache)))]
+    help := capture!(hd, ["help", "doc"], dir, environment)?
+    if !help.timed_out && help.status == .Some(0):
+        inputs.push(("doc", ["doc", "m001.Item1"], dir))
+    let mut differing: List[string] = []
+    for (label, args, cwd) in inputs:
+        _ := capture!(hd, args, cwd, environment)?
+        let mut outputs: Map[string, bool] = {}
+        for _ in 0..10:
+            outputs[outcome(capture!(hd, args, cwd, environment)?)] = true
+        if outputs.len() > 1:
+            differing.push("$label (${outputs.len()} variants)")
+    .Ok(
+        [
+            Target {
+                metric: "determinism",
+                name: "inputs with byte-identical output",
+                value: "${inputs.len() - differing.len()} of ${inputs.len()}",
+                target: "all identical",
+                status: if differing.is_empty(): "pass" else: "fail",
+                note: if differing.is_empty(): .None else: .Some("differ: ${differing.join(", ")}")
+            }
+        ]
+    )
+
+tests:
+    it("determinism frames exit status and streams without confusing timeout"):
+        assert_equal(
+            outcome(Captured { stdout: "a", stderr: "b", status: .Some(1), timed_out: false }),
+            "1\na\n--\nb",
+        )
+        assert_equal(
+            outcome(Captured { stdout: "", stderr: "", status: .None, timed_out: false }),
+            "null\n\n--\n",
+        )
+        assert_equal(
+            outcome(Captured { stdout: "partial", stderr: "", status: .None, timed_out: true }),
+            "timeout",
+        )

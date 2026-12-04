@@ -1,0 +1,183 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_model.Target
+use pkg.metrics_process.HdCommand
+use pkg.metrics_artifact.{Builder, Program, how_note}
+use pkg.metrics_bench.{fixture, run_program, percentile, failed, judge}
+use pkg.metrics_files.Catalog
+use pkg.metrics_programs.load_programs
+use pkg.metrics_temp.Directories
+use pkg.spec_rules.{pattern, group}
+use std.encoding.json.{parse, from_json}
+use std.fs.{FsRead, FsWrite, list_dir, read_text}
+use std.host.{Sys, Env, env}
+use std.url.encode_component
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+use std.text.{Parse, r}
+
+pub fn freed_bytes(text: string) -> Result[f64, ToolError]:
+    parser := pattern(r"start_object_size=(\d+)\b.*?\bend_object_size=(\d+)\b")?
+    let freed = 0.0
+    for found in parser.captures_all(text):
+        freed += (
+            f64::parse(group(found, 1)).unwrap_or(0.0)
+            - f64::parse(group(found, 2)).unwrap_or(0.0)
+        )
+    .Ok(freed)
+
+fn allocated!(
+    program: &Program,
+    label: string,
+    tag: string,
+    probe: Path,
+    directory: Path,
+    cache: Path,
+) -> Result[f64?, ToolError] $ Process + Clock + FsRead + Env:
+    path := string(probe).replace("\\", "/")
+    url := "file://" + (if path.starts_with("/"): "" else: "/") + encode_component(path, .Path)
+    options := (
+        env("NODE_OPTIONS")
+            .filter(fn(value): !value.is_empty())
+            .map(fn(value): "$value ")
+            .unwrap_or("")
+        + "--import=$url"
+    )
+    let (output, _) = run_program!(
+        program,
+        label,
+        cache,
+        seconds=60,
+        environment=[
+            ("NODE_OPTIONS", .Some(options)),
+            ("HD_METRICS_HEAP_FILE", .Some(string(directory.join(tag)))),
+        ],
+    )?
+    let used: f64? = .None
+    for entry in list_dir!(directory).map_err(fn(error): ToolError.Host("$error"))?:
+        if !entry.path.file_name().unwrap_or("").starts_with("$tag."):
+            continue
+        text := read_text!(entry.path).map_err(fn(error): ToolError.Host("$error"))?
+        stats := parse(text).map_err(fn(error): ToolError.Host("$error"))?
+        value := stats.get("used_heap_size")
+            .and_then(fn(value): from_json::[f64](value).ok())
+            .unwrap_or(0.0)
+        used = .Some(used.unwrap_or(0.0) + value)
+    .Ok(used.map(fn(value): value + freed_bytes(output.stdout).unwrap_or(0.0)))
+
+fn loop!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    builder: &Builder,
+    catalog: &mut Catalog,
+    dir: Path,
+    label: string,
+    name: string,
+    index: usize,
+    limit: f64,
+    target: string,
+) -> Result[Target, ToolError] $ Process + Clock + FsRead + FsWrite + Sys + Env:
+    programs := load_programs!(root)?
+    small := fixture!(
+        builder,
+        catalog,
+        &programs,
+        hd,
+        "allocations/$name",
+        { "n": 1000.0 },
+        .Some("alloc-$index-small"),
+    )?
+    large := fixture!(
+        builder,
+        catalog,
+        &programs,
+        hd,
+        "allocations/$name",
+        { "n": 1000000.0 },
+        .Some("alloc-$index-large"),
+    )?
+    probe := root.join("host/metrics-heap.ts")
+    let mut costs: List[f64] = []
+    for run in 0..3:
+        before := allocated!(&small, label, "loop$index-small-$run", probe, dir, cache)?
+        after := allocated!(&large, label, "loop$index-large-$run", probe, dir, cache)?
+        if before.is_none() || after.is_none():
+            return .Ok(
+                Target {
+                    metric: "allocations",
+                    name: label,
+                    value: "-",
+                    target,
+                    status: "n/a",
+                    note: .Some(
+                        "not supported by this hd: the program does not run on Node, so V8 heap statistics are out of reach, and no other allocation counter is known",
+                    ),
+                },
+            )
+        costs.push((after.expect("large bytes") - before.expect("small bytes")) / 999000.0)
+    value := percentile(costs)
+    .Ok(
+        Target {
+            ...judge(
+                "allocations",
+                label,
+                if value > 0.0: value else: 0.0,
+                limit,
+                "B/iter",
+                note=.Some(how_note(&large)),
+            ),
+            target,
+        }
+    )
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ Process + Clock + FsRead + FsWrite + Sys + Env:
+    using! builder = Builder::new(cache, keep)
+    using! dirs = Directories::new(keep)
+    directory := dirs.create!("heap-probe")?
+    let mut catalog = Catalog::new(root)?
+    let mut rows: List[Target] = []
+    for (index, (name, label)) in [
+        ("counted", "counted loop"),
+        ("list", "list loop"),
+        ("map", "map loop"),
+        ("chain", "iterator chain"),
+    ].enumerate():
+        title := "$label, bytes per iteration"
+        target := if name == "chain":
+            "≤ 1 allocation (≤ 32 B/iter)"
+        else:
+            "0 allocations (< 1 B/iter)"
+        rows.push(
+            match loop!(
+                root,
+                hd,
+                cache,
+                &builder,
+                &mut catalog,
+                directory,
+                title,
+                name,
+                index,
+                if name == "chain": 32.0 else: 0.99,
+                target,
+            ):
+                .Ok(row) => row
+                .Err(error) => failed("allocations", title, target, "$error")
+        )
+    .Ok(rows)
+
+tests:
+    it("V8 allocation accounting sums each collection's freed bytes"):
+        assert_equal(
+            freed_bytes(
+                "start_object_size=100 end_object_size=40\nstart_object_size=30 xx end_object_size=10",
+            )
+                .expect("GC"),
+            80.0,
+        )
