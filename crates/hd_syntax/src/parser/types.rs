@@ -480,14 +480,7 @@ impl Parser<'_> {
                     self.bump();
                 }
             }
-            if !self.eat(TokenKind::Comma) {
-                if !self.at(TokenKind::RBracket) {
-                    self.expected("',' or ']'");
-                    self.skip_to_list_end(TokenKind::RBracket);
-                    if self.eat(TokenKind::Comma) {
-                        continue;
-                    }
-                }
+            if !self.list_sep(TokenKind::RBracket, true, false) {
                 break;
             }
         }

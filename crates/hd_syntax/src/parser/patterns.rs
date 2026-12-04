@@ -267,11 +267,7 @@ impl Parser<'_> {
                     );
                 }
             }
-            if !self.eat(TokenKind::Comma) {
-                if !self.at(TokenKind::RParen) {
-                    self.expected("',' or ')'");
-                    self.skip_to_list_end(TokenKind::RParen);
-                }
+            if !self.list_sep(TokenKind::RParen, false, false) {
                 break;
             }
         }
@@ -304,11 +300,7 @@ impl Parser<'_> {
                 }
             }
             self.complete(field, SyntaxKind::DataPatternField);
-            if !self.eat(TokenKind::Comma) {
-                if !self.at(TokenKind::RBrace) {
-                    self.expected("',' or '}'");
-                    self.skip_to_list_end(TokenKind::RBrace);
-                }
+            if !self.list_sep(TokenKind::RBrace, false, false) {
                 break;
             }
         }
