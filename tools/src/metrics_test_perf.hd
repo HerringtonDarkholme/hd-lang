@@ -1,0 +1,272 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_bench.{
+    Timing,
+    command_times,
+    difference,
+    percentile,
+    exponent,
+    passed,
+    judge,
+    failed,
+    format,
+}
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_files.Catalog
+use pkg.metrics_generate.{unit_package, integration_package, doc_test_package}
+use pkg.metrics_programs.{load_programs, program_files}
+use pkg.metrics_temp.Directories
+use pkg.metrics_process.HdCommand
+use pkg.metrics_model.Target
+use pkg.metrics_capture.run as capture
+use std.fs.{FsRead, FsWrite}
+use std.host.Sys
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+
+fn suites!(
+    name: string,
+    sizes: List[usize],
+    root: Path,
+    directories: &Directories,
+) -> Result[List[Path], ToolError] $ FsRead + FsWrite:
+    let mut catalog = Catalog::new(root)?
+    programs := load_programs!(root)?
+    let mut dirs: List[Path] = []
+    for size in sizes:
+        source := match name:
+            "unit" => unit_package!(&mut catalog, size)?
+            "integration" => integration_package!(&mut catalog, size)?
+            "doc" => doc_test_package!(&mut catalog, size)?
+            _ =>
+                key := if name == "prop": "proptest-perf/suite" else: "proptest-perf/failing"
+                program := programs.programs[key]
+                program_files!(
+                    &mut catalog,
+                    program,
+                    { (if name == "prop": "cases" else: "shrink"): f64(size) },
+                    key,
+                )?
+        dir := directories.create!("$name-$size")?
+        write_tree!(dir, source)?
+        dirs.push(dir)
+    .Ok(dirs)
+
+fn units!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    dirs: &Directories,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
+    metric := "unit-test-perf"
+    timing := command_times!(
+        hd,
+        dirs,
+        suites!("unit", [1000, 100], root, dirs)?,
+        ["test"],
+        cache,
+        "the unit tests",
+    )?
+    large := timing.samples[0]
+    small := timing.samples[1]
+    .Ok(
+        [
+            judge(
+                metric,
+                "1,000 unit tests, warm",
+                percentile(large),
+                1000.0,
+                "ms",
+                note=.Some("the run reports ${passed(timing.outputs[0])} of 1000 passed"),
+            ),
+            judge(
+                metric,
+                "overhead per unit test",
+                (if difference(large, small) > 0.0: difference(large, small) / 900.0 else: 0.0),
+                1.0,
+                "ms",
+                note=.Some("100 tests: ${format(percentile(small), "ms")}"),
+            )
+        ]
+    )
+
+fn integration!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    dirs: &Directories,
+) -> List[Target] $ FsRead + FsWrite + Process + Clock:
+    name := "integration-test-perf"
+    let mut rows: List[Target] = []
+    timing := suites!("integration", [0, 2, 10], root, dirs)
+    match timing:
+        .Err(error) =>
+            rows.push(failed(name, "setup per integration test program", "≤ 20 ms", "$error"))
+            rows.push(
+                failed(name, "total time growth in programs", "exponent < 1 (sublinear)", "$error"),
+            )
+        .Ok(paths) =>
+            match command_times!(hd, dirs, paths, ["test"], cache, "the integration tests"):
+                .Err(error) =>
+                    rows.push(
+                        failed(name, "setup per integration test program", "≤ 20 ms", "$error"),
+                    )
+                    rows.push(
+                        failed(
+                            name,
+                            "total time growth in programs",
+                            "exponent < 1 (sublinear)",
+                            "$error",
+                        ),
+                    )
+                .Ok(t) =>
+                    none := t.samples[0]
+                    few := t.samples[1]
+                    many := t.samples[2]
+                    cost := difference(many, few, 8.0)
+                    a := difference(few, none)
+                    b := difference(many, none)
+                    k := exponent(a, b, 2.0, 10.0)
+                    rows.push(
+                        judge(
+                            name,
+                            "setup per integration test program",
+                            (if cost > 0.0: cost else: 0.0),
+                            20.0,
+                            "ms",
+                            note=.Some(
+                                "10 programs: ${format(percentile(many), "ms")} for 21 tests, ${format(percentile(many) / 21.0, "ms")} per test",
+                            ),
+                        )
+                    )
+                    rows.push(
+                        Target {
+                            metric: name,
+                            name: "total time growth in programs",
+                            target: "exponent < 1 (sublinear)",
+                            value: if k.is_nan(): "-" else: k.to_fixed(3),
+                            status: if k < 1.0: "pass" else: "fail",
+                            note: .Some(
+                                "beyond the 0-program run: ${format(a, "ms")} at 2, ${format(b, "ms")} at 10 programs",
+                            ),
+                        }
+                    )
+    docs := suites!("doc", [2, 10], root, dirs)
+    match docs:
+        .Err(error) => rows.push(failed(name, "cost per doc test", "≤ 20 ms", "$error"))
+        .Ok(paths) =>
+            match command_times!(hd, dirs, paths, ["test"], cache, "the doc tests"):
+                .Err(error) => rows.push(failed(name, "cost per doc test", "≤ 20 ms", "$error"))
+                .Ok(t) =>
+                    cost := difference(t.samples[1], t.samples[0], 8.0)
+                    rows.push(
+                        judge(
+                            name,
+                            "cost per doc test",
+                            (if cost > 0.0: cost else: 0.0),
+                            20.0,
+                            "ms",
+                            note=.Some(
+                                "10 doc tests: ${format(percentile(t.samples[1]), "ms")}; the run reports ${passed(t.outputs[1])} of 11 passed",
+                            ),
+                        )
+                    )
+    rows
+
+fn property!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    dirs: &Directories,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
+    probe := dirs.create!("seed-probe")?
+    help := capture!(hd, ["help", "test"], probe, [("HD_CACHE", .Some(string(cache)))], seconds=30)
+    args := match help:
+        .Ok(result) =>
+            if result.status == .Some(0) && result.stdout.contains("--seed"):
+                ["test", "--seed", "7"]
+            else:
+                ["test"]
+        .Err(_) => ["test"]
+    let mut rows: List[Target] = []
+    for (kind, sizes, label, target) in [
+        ("prop", [2100, 100], "property cases per second", "≥ 100k/s"),
+        ("shrink", [500, 0], "time to shrink a known failure", "≤ 1000 ms"),
+    ]:
+        let result: Result[Timing, ToolError] = match suites!(kind, sizes, root, dirs):
+            .Err(error) => .Err(error)
+            .Ok(paths) =>
+                command_times!(
+                    hd,
+                    dirs,
+                    paths,
+                    args,
+                    cache,
+                    if kind == "prop": "the property suite" else: "the failing property",
+                    failure=kind == "shrink",
+                    fresh=true,
+                )
+        match result:
+            .Err(error) => rows.push(failed("proptest-perf", label, target, "$error"))
+            .Ok(t) =>
+                ms := difference(t.samples[0], t.samples[1])
+                if kind == "prop":
+                    if ms <= 0.0:
+                        rows.push(
+                            failed(
+                                "proptest-perf",
+                                label,
+                                target,
+                                "no work measured between the two case counts",
+                            ),
+                        )
+                    else:
+                        rows.push(
+                            judge(
+                                "proptest-perf",
+                                label,
+                                6000000.0 / ms,
+                                100000.0,
+                                "per-s",
+                                true,
+                                .Some(
+                                    "6000 extra cases took ${format(ms, "ms")}; hd test, median of 3",
+                                ),
+                            ),
+                        )
+                else:
+                    rows.push(
+                        judge(
+                            "proptest-perf",
+                            label,
+                            (if ms > 0.0: ms else: 0.0),
+                            1000.0,
+                            "ms",
+                            note=.Some(
+                                "shrink=500 minus shrink=0, median of 3${(if t.outputs[0].contains("prices stay under 1000"): "" else: "; the failure did not name the property")}"
+                            )
+                        )
+                    )
+    .Ok(rows)
+
+pub fn run!(
+    name: string,
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Sys:
+    using! dirs = Directories::new(keep)
+    match name:
+        "unit-test-perf" =>
+            match units!(root, hd, cache, &dirs):
+                .Ok(rows) => .Ok(rows)
+                .Err(error) =>
+                    .Ok(
+                        [
+                            failed(name, "1,000 unit tests, warm", "≤ 1000 ms", "$error"),
+                            failed(name, "overhead per unit test", "≤ 1.0 ms", "$error"),
+                        ],
+                    )
+        "integration-test-perf" => .Ok(integration!(root, hd, cache, &dirs))
+        _ => property!(root, hd, cache, &dirs)

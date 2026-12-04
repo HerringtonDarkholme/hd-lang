@@ -1,0 +1,272 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_model.Target
+use pkg.metrics_artifact.{Builder, Program}
+use pkg.metrics_files.Catalog
+use pkg.metrics_programs.{Programs, load_programs, program_files}
+use pkg.metrics_process.HdCommand
+use pkg.metrics_capture.{Captured, run as capture}
+use pkg.metrics_run.problem
+use pkg.metrics_temp.Directories
+use pkg.json_decode.fixed_two
+use pkg.metrics_format.megabytes
+use pkg.metrics_json.number_text
+use pkg.numbers.number_label
+use pkg.spec_rules.{pattern, group}
+use std.fs.{FsRead, FsWrite}
+use std.host.Sys
+use std.path.Path
+use std.process.Process
+use std.time.{Clock, monotonic, elapsed}
+use std.cmp.Ordering
+use std.text.Parse
+
+pub fn percentile(values: List[f64], percent: f64 = 50.0) -> f64:
+    if values.is_empty():
+        return 0.0 / 0.0
+    let mut sorted = values
+    sorted.sort_by(fn(a, b):
+        (if a < b: Ordering.Less else if a > b: .Greater else: .Equal)
+    )
+    rank := usize((percent * f64(sorted.len()) / 100.0).ceil())
+    sorted[if rank == 0: 0 else: rank - 1]
+
+pub fn difference(large: List[f64], small: List[f64], units: f64 = 1.0) -> f64:
+    percentile([for i in 0..large.len() => (large[i] - small[i]) / units])
+
+pub fn exponent(a: f64, b: f64, x: f64, y: f64) -> f64:
+    if a <= 0.0 || b <= 0.0 || y <= x: 0.0 / 0.0 else: (b / a).ln() / (y / x).ln()
+
+pub fn format(value: f64, unit: string) -> string:
+    if !value.is_finite():
+        return number_label(value)
+    whole := number_text((value + 0.5).floor())
+    fine := if value.abs() < 10.0: value.to_fixed(if value.abs() < 1.0: 2 else: 1) else: whole
+    match unit:
+        "MB" => megabytes(value)
+        "x" => fixed_two(value) + "x"
+        "exponent" => fixed_two(value)
+        "ms" =>
+            (if value < 10.0: value.to_fixed(1) else: whole) + " ms"
+        "s" => value.to_fixed(1) + " s"
+        "%" => (value * 100.0).to_fixed(1) + "%"
+        "bytes" => whole + " B"
+        "tokens" => whole + " tokens"
+        "count" => whole
+        "us" => fine + " µs"
+        "ns" => fine + " ns"
+        "MB/s" => fine + " MB/s"
+        "B/iter" => fine + " B/iter"
+        "per-s" =>
+            if value >= 1000000.0:
+                (value / 1000000.0).to_fixed(1) + "M/s"
+            else if value >= 10000.0:
+                number_text((value / 1000.0 + 0.5).floor()) + "k/s"
+            else:
+                fine + "/s"
+        _ => whole
+
+pub fn failed(metric: string, label: string, target: string, reason: string) -> Target:
+    Target { metric, name: label, value: "-", target, status: "fail", note: .Some(reason) }
+
+pub fn judge(
+    metric: string,
+    label: string,
+    value: f64,
+    limit: f64,
+    unit: string,
+    least: bool = false,
+    note: string? = .None,
+) -> Target:
+    ok := value.is_finite() && (if least: value >= limit else: value <= limit)
+    Target {
+        metric,
+        name: label,
+        value: format(value, unit),
+        target: (if least: "≥ " else: "≤ ") + format(limit, unit),
+        status: if ok: "pass" else: "fail",
+        note,
+    }
+
+pub struct Timing:
+    pub samples: List[List[f64]]
+    pub outputs: List[string]
+
+pub fn run_program!(
+    program: &Program,
+    label: string,
+    cache: Path,
+    seconds: i64 = 120,
+    environment: List[(string, string?)] = [],
+) -> Result[(Captured, f64), ToolError] $ Process + Clock:
+    start := monotonic()
+    result := capture!(
+        &HdCommand { argv: program.argv, display: program.argv.join(" ") },
+        [],
+        program.dir,
+        [("HD_CACHE", .Some(string(cache))), environment...],
+        seconds,
+    )?
+    wall := f64(elapsed(start).as_milliseconds())
+    if (issue := problem(&result, seconds, label)?).is_some():
+        return .Err(.Host(issue.expect("problem")))
+    .Ok((result, wall))
+
+pub fn time_programs!(
+    programs: &List[Program],
+    runs: usize,
+    label: string,
+    cache: Path,
+    seconds: i64 = 120,
+) -> Result[Timing, ToolError] $ Process + Clock:
+    let mut samples: List[List[f64]] = [for _ in programs => []]
+    let mut outputs: List[string] = [for _ in programs => ""]
+    for round in 0..runs + 1:
+        for i in 0..programs.len():
+            let (ran, wall) = run_program!(
+                &programs[i],
+                "$label (program ${i + 1})",
+                cache,
+                seconds,
+            )?
+            if round > 0 && outputs[i] != ran.stdout:
+                return .Err(.Host("$label: program ${i + 1} printed different output between runs"))
+            outputs[i] = ran.stdout
+            if round > 0:
+                samples[i].push(wall)
+    .Ok(Timing { samples, outputs })
+
+pub fn fixture!(
+    builder: &Builder,
+    catalog: &mut Catalog,
+    programs: &Programs,
+    hd: &HdCommand,
+    name: string,
+    params: Map[string, f64] = {},
+    label: string? = .None,
+) -> Result[Program, ToolError] $ FsRead + FsWrite + Process + Clock + Sys:
+    let .Some(program) = programs.programs.get(name) else:
+        return .Err(.Host("unknown program fixture: $name"))
+    builder.build!(
+        hd,
+        program_files!(catalog, program, params, name)?,
+        label.unwrap_or(name.replace("/", "-")),
+    )
+
+pub struct Scaled:
+    pub ms: f64
+    pub program: Program
+    pub small: string
+    pub large: string
+
+pub fn scaled!(
+    builder: &Builder,
+    catalog: &mut Catalog,
+    programs: &Programs,
+    hd: &HdCommand,
+    cache: Path,
+    name: string,
+    param: string,
+    small: f64,
+    large: f64,
+    runs: usize = 5,
+    params: Map[string, f64] = {},
+) -> Result[Scaled, ToolError] $ FsRead + FsWrite + Process + Clock + Sys:
+    let mut small_params = params
+    small_params[param] = small
+    let mut large_params = params
+    large_params[param] = large
+    a := fixture!(
+        builder,
+        catalog,
+        programs,
+        hd,
+        name,
+        small_params,
+        .Some(name.replace("/", "-") + "-small"),
+    )?
+    b := fixture!(
+        builder,
+        catalog,
+        programs,
+        hd,
+        name,
+        large_params,
+        .Some(name.replace("/", "-") + "-large"),
+    )?
+    timing := time_programs!(&[b, a], runs, name, cache)?
+    .Ok(
+        Scaled {
+            ms: difference(timing.samples[0], timing.samples[1], large - small),
+            program: b,
+            small: timing.outputs[1],
+            large: timing.outputs[0],
+        },
+    )
+
+pub fn printed(text: string, key: string) -> Result[f64, ToolError]:
+    found := pattern("\\b$key=([0-9]+)\\b")?.captures(text)
+    match found:
+        .Some(value) => .Ok(f64::parse(group(value, 1)).unwrap_or(0.0 / 0.0))
+        .None =>
+            .Err(
+                .Host(
+                    "the program printed no $key=N: ${text.slice(0, if text.len() < 120: text.len() else: 120)}"
+                )
+            )
+
+pub fn command_times!(
+    hd: &HdCommand,
+    directories: &Directories,
+    dirs: List[Path],
+    args: List[string],
+    cache: Path,
+    label: string,
+    runs: usize = 3,
+    failure: bool = false,
+    fresh: bool = false,
+    seconds: i64 = 300,
+) -> Result[Timing, ToolError] $ Process + Clock:
+    let mut samples: List[List[f64]] = [for _ in dirs => []]
+    let mut outputs: List[string] = [for _ in dirs => ""]
+    for round in 0..runs + 1:
+        for i in 0..dirs.len():
+            cwd := if fresh: directories.copy!(dirs[i], "fresh")? else: dirs[i]
+            start := monotonic()
+            result := capture!(
+                hd,
+                args,
+                cwd,
+                [("HD_CACHE", .Some(string(cache)))],
+                seconds=seconds,
+            )?
+            wall := f64(elapsed(start).as_milliseconds())
+            what := "$label (package ${i + 1}, hd ${args.join(" ")})"
+            if result.timed_out:
+                return .Err(.Host("$what timed out after $seconds s"))
+            if (if failure:
+                result.status.is_none() || result.status == .Some(0)
+            else:
+                result.status != .Some(0)):
+                    code := result.status.map(fn(v): "$v").unwrap_or("null")
+                    return .Err(
+                        .Host(
+                            "$what exited $code${(if failure: ", not a test failure" else: "")}: ${result.stdout + result.stderr}"
+                        )
+                    )
+            outputs[i] = result.stdout + result.stderr
+            if round > 0:
+                samples[i].push(wall)
+    .Ok(Timing { samples, outputs })
+
+pub fn passed(text: string) -> usize:
+    parser := pattern("\\b([0-9]+) passed\\b").expect("fixed pattern")
+    let count: usize = 0
+    for found in parser.captures_all(text):
+        count += group(found, 1).parse::[usize]().unwrap_or(0)
+    count
+
+tests:
+    it("bench statistics retain nearest rank and paired differences"):
+        assert_equal(percentile([1.0, 3.0, 2.0, 4.0]), 2.0)
+        assert_equal(difference([10.0, 9.0], [4.0, 3.0], 2.0), 3.0)
+        assert_equal(passed("3 passed, 0 failed; 2 passed"), 5)

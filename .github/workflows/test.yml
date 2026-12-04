@@ -458,7 +458,7 @@ jobs:
         timeout-minutes: 1
         run: bash scripts/hd-tools.sh check-budget check:bench-packages -- bash scripts/hd-tools.sh check-bench-packages --hd target/tools/hd
 
-      # The generated scale check (#1880, bench/metrics/scripts/scale.ts): its
+      # The generated scale check (#1880, tools/src/metrics_scale.hd): its
       # own correct programs, holding every syntax node kind, at n and 4n,
       # judged by the compiler's deterministic work counters.
       # The `hd` comes from the test build, whose `--all-features` turns on

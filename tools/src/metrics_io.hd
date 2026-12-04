@@ -1,0 +1,165 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_model.Target
+use pkg.metrics_process.{HdCommand, excerpt}
+use pkg.metrics_capture.run as capture
+use pkg.metrics_capability.compile_cache
+use pkg.metrics_files.Catalog
+use pkg.metrics_generate.generate_package
+use pkg.metrics_edit.Editors
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_temp.{Directories, settle}
+use pkg.metrics_run.problem
+use pkg.metrics_bench.{failed, judge}
+use pkg.spec_rules.{pattern, group}
+use std.fs.{FsRead, FsWrite, read_text, write_text, canonicalize}
+use std.host.Sys
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+use std.text.r
+
+LABEL := "source files read, warm check after one edit"
+
+pub struct Access:
+    pub reads: List[string]
+    pub stats: List[string]
+
+pub fn parse_strace(text: string) -> Result[Access, ToolError]:
+    parser := pattern(
+        r"^(?:\[pid\s+\d+\]\s*|\d+\s+)?(\w+)\((?:AT_FDCWD|-?\d+)?(?:,\s*)?\"((?:[^\"\\]|\\.)*)\"(.*)$",
+    )?
+    failure := pattern(r"\)\s*=\s*-1\b")?
+    let mut reads: Map[string, bool] = {}
+    let mut stats: Map[string, bool] = {}
+    for line in text.split("\n"):
+        let .Some(found) = parser.captures(line) else:
+            continue
+        call := group(found, 1)
+        path := group(found, 2)
+        rest := group(found, 3)
+        if path.is_empty():
+            continue
+        if (
+            ["open", "openat", "openat2", "creat"].contains(&call)
+            && !rest.contains("O_WRONLY")
+            && call != "creat"
+            && !failure.is_match(rest)
+        ):
+            reads[path] = true
+        else:
+            stats[path] = true
+    .Ok(Access { reads: reads.keys().collect(), stats: stats.keys().collect() })
+
+pub fn under(paths: List[string], roots: List[Path], cwd: Path) -> List[string]:
+    let mut found: Map[string, bool] = {}
+    for path in paths:
+        full := string((if Path(path).is_absolute(): Path(path) else: cwd.join(path)).normalize())
+        for root in roots:
+            if full.starts_with(string(root) + "/"):
+                found[full] = true
+                break
+    let output: List[string] = found.keys().collect()
+    output.sorted()
+
+fn unavailable(reason: string) -> List[Target]:
+    [
+        Target {
+            metric: "io-per-check",
+            name: LABEL,
+            value: "-",
+            target: "≤ 1",
+            status: "n/a",
+            note: .Some(reason),
+        },
+    ]
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Sys:
+    os := $.use(Sys).os().map_err(fn(error): ToolError.Host("$error"))?
+    if os == "macos":
+        return .Ok(unavailable("fs_usage and dtruss need root on macOS"))
+    if os != "linux":
+        return .Ok(unavailable("no file tracer on ${(if os == "windows": "win32" else: os)}"))
+    tracer := ["strace", "-f", "-qq", "-e", "trace=%file", "-e", "signal=none", "-o"]
+    probe := capture!(
+        &HdCommand { argv: [tracer..., "/dev/null", "--", "true"], display: "strace" },
+        [],
+        root,
+    )
+    let result = match probe:
+        .Err(_) => return .Ok(unavailable("no strace on PATH"))
+        .Ok(output) => output
+    if result.status != .Some(0):
+        return .Ok(unavailable("strace cannot trace here: ${excerpt(result.stderr.trim(), 200)}"))
+    available := compile_cache!(root, hd, cache, keep)?
+    if (error := available.problem).is_some():
+        return .Ok([failed("io-per-check", LABEL, "≤ 1", error.expect("cache probe"))])
+    if available.paths.is_empty():
+        return .Ok(unavailable("hd check writes no compilation cache"))
+    using! dirs = Directories::new(keep)
+    dir := dirs.create!("io-per-check")?
+    let mut catalog = Catalog::new(root)?
+    package := generate_package!(&mut catalog, "io-per-check", 10000)?
+    write_tree!(dir, package.files)?
+    cache_dir := dirs.create!("cache")?
+    let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(cache_dir)))]
+    settle!([dir])?
+    warm := capture!(hd, ["check"], dir, environment)?
+    if (reason := problem(&warm, 60, "the warm-up check")?).is_some():
+        return .Ok([failed("io-per-check", LABEL, "≤ 1", reason.expect("warm problem"))])
+    module := package.modules[package.modules.len() / 2]
+    file := dir.join(module.file)
+    text := read_text!(file).map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(file, Editors::new()?.body(text)?).map_err(fn(error): ToolError.Host("$error"))?
+    log := dirs.create!("trace")?.join("trace.log")
+    command := HdCommand {
+        argv: [tracer..., string(log), "--", hd.argv...],
+        display: "traced check",
+    }
+    traced := capture!(&command, ["check"], dir, environment)?
+    if (trace_reason := problem(&traced, 60, "the traced check")?).is_some():
+        return .Ok([failed("io-per-check", LABEL, "≤ 1", trace_reason.expect("trace problem"))])
+    access := parse_strace(read_text!(log).map_err(fn(error): ToolError.Host("$error"))?)?
+    real := canonicalize!(dir).map_err(fn(error): ToolError.Host("$error"))?
+    roots := [dir.join("src"), real.join("src")]
+    reads := under(access.reads, roots, dir)
+    stats := under(access.stats, roots, dir)
+    sources := package.files.keys().filter(fn(path): path.starts_with("src/")).count()
+    .Ok(
+        [
+            judge(
+                "io-per-check",
+                LABEL,
+                f64(reads.len()),
+                1.0,
+                "count",
+                note=.Some("${stats.len()} stat'ed; $sources source files; edited ${module.file}"),
+            ),
+        ],
+    )
+
+tests:
+    it("file trace distinguishes successful reads from writes and failed accesses"):
+        access := parse_strace(
+            """[pid 42] openat(AT_FDCWD, "src/a.hd", O_RDONLY) = 3
+43 open("src/b.hd", O_WRONLY) = 4
+stat("src/c.hd", {}) = -1 ENOENT
+open("src/missing.hd", O_RDONLY) = -1 ENOENT
+newfstatat(3, "", {}, AT_EMPTY_PATH) = 0
+""",
+        )
+            .expect("parse")
+        assert_equal(access.reads, ["src/a.hd"])
+        assert_equal(access.stats.sorted(), ["src/b.hd", "src/c.hd", "src/missing.hd"])
+        assert_equal(
+            under(
+                ["src/a.hd", "/p/src/a.hd", "src/../other.hd", "src2/b.hd"],
+                [Path("/p/src")],
+                Path("/p"),
+            ),
+            ["/p/src/a.hd"],
+        )

@@ -20,6 +20,9 @@ struct State:
     cache: Path
     keep: bool
     memo: Path
+    max: bool
+    long: bool
+    suite: bool
     groups: Map[string, *mut AsyncMutex[Result[List[Target], ToolError]?]] = {}
 
 pub struct Tasks:
@@ -32,12 +35,18 @@ fn execute!(
     task: string,
     hd: HdCommand,
     memo: Path,
+    max: bool,
+    long: bool,
+    suite: bool,
 ) -> Result[List[Target], ToolError] $ Process + Clock + Sys + Console:
     binary := current_exe().map_err(fn(error): ToolError.Host("$error"))?
     # cost: one HD child per selected group, with the existing graceful worker guard.
     using! worker = &mut Worker::new()
     worker.start_command!(
         Command::new(string(binary))
+            .env("HD_METRICS_MAX", "$max")
+            .env("HD_METRICS_LONG", "$long")
+            .env("HD_METRICS_SUITE", "$suite")
             .input(.Null)
             .args(
                 [
@@ -68,8 +77,18 @@ fn execute!(
     .Ok(reply.result)
 
 impl Tasks:
-    pub fn new(root: Path, cache: Path, keep: bool, memo: Path? = .None) -> Tasks:
-        Tasks { state: box(State { root, cache, keep, memo: memo.unwrap_or(cache) }) }
+    pub fn new(
+        root: Path,
+        cache: Path,
+        keep: bool,
+        memo: Path? = .None,
+        max: bool = false,
+        long: bool = false,
+        suite: bool = false,
+    ) -> Tasks:
+        Tasks {
+            state: box(State { root, cache, keep, memo: memo.unwrap_or(cache), max, long, suite }),
+        }
 
     pub fn results!(
         &self,
@@ -87,6 +106,9 @@ impl Tasks:
         cache := self.state.cache
         keep := self.state.keep
         memo := self.state.memo
+        max := self.state.max
+        long := self.state.long
+        suite := self.state.suite
         owned := *hd
         cell.lock!(fn!(saved: &mut (Result[List[Target], ToolError]?)) -> Result[
             List[Target],
@@ -94,7 +116,7 @@ impl Tasks:
         ] $ Process + Clock + Sys + Console:
             if (previous := *saved).is_some():
                 return previous.expect("cached group")
-            result := execute!(root, cache, keep, task, owned, memo)
+            result := execute!(root, cache, keep, task, owned, memo, max, long, suite)
             *saved = .Some(result)
             result
         )

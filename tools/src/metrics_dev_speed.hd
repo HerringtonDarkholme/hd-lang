@@ -1,0 +1,154 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_model.Target
+use pkg.metrics_process.HdCommand
+use pkg.metrics_capture.run as capture
+use pkg.metrics_files.Catalog
+use pkg.metrics_programs.{micro_package, micro_names, load_programs, program_files}
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_temp.Directories
+use pkg.metrics_bench.{command_times, percentile, judge, failed}
+use pkg.json_decode.fixed_two
+use std.fs.{FsRead, FsWrite}
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+
+fn measure!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    dirs: &Directories,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
+    let mut catalog = Catalog::new(root)?
+    programs := load_programs!(root)?
+    empty := dirs.create!("dev-empty")?
+    write_tree!(
+        empty,
+        program_files!(
+            &mut catalog,
+            programs.programs["dev-speed/empty-test"],
+            {},
+            "dev-speed/empty-test",
+        )?,
+    )?
+    help := capture!(hd, ["help", "test"], empty)?
+    if help.status != .Some(0) || !(help.stdout + help.stderr).contains("--release"):
+        return .Ok(
+            [
+                Target {
+                    metric: "dev-speed",
+                    name: "geomean dev / optimized",
+                    value: "-",
+                    target: "≤ 4.00x",
+                    status: "n/a",
+                    note: .Some("hd test has no --release"),
+                },
+                Target {
+                    metric: "dev-speed",
+                    name: "worst case dev / optimized",
+                    value: "-",
+                    target: "≤ 10.00x",
+                    status: "n/a",
+                    note: .Some("hd test has no --release"),
+                },
+            ],
+        )
+    baseline_dev := percentile(
+        command_times!(hd, dirs, [empty], ["test"], cache, "hd test", seconds=120)?.samples[0],
+    )
+    baseline_opt := percentile(
+        command_times!(
+            hd,
+            dirs,
+            [empty],
+            ["test", "--release"],
+            cache,
+            "hd test --release",
+            seconds=120,
+        )?
+            .samples[0],
+    )
+    let mut ratios: List[(string, f64)] = []
+    let mut noisy: List[string] = []
+    for name in micro_names():
+        dir := dirs.create!("dev-$name")?
+        write_tree!(dir, micro_package!(&mut catalog, root, name, true)?)?
+        dev := (
+            percentile(
+                command_times!(hd, dirs, [dir], ["test"], cache, "hd test", seconds=120)?
+                    .samples[0],
+            )
+            - baseline_dev
+        )
+        optimized := (
+            percentile(
+                command_times!(
+                    hd,
+                    dirs,
+                    [dir],
+                    ["test", "--release"],
+                    cache,
+                    "hd test --release",
+                    seconds=120,
+                )?
+                    .samples[0],
+            )
+            - baseline_opt
+        )
+        if optimized < 50.0:
+            noisy.push("$name (${optimized.to_fixed(1)} ms)")
+        else:
+            ratios.push((name, dev / optimized))
+    if !noisy.is_empty():
+        reason := "optimized work is within noise: ${noisy.join(", ") }"
+        return .Ok(
+            [
+                failed("dev-speed", "geomean dev / optimized", "≤ 4.00x", reason),
+                failed("dev-speed", "worst case dev / optimized", "≤ 10.00x", reason),
+            ],
+        )
+    let worst = ratios[0]
+    let logs = 0.0
+    let mut labels: List[string] = []
+    for (name, ratio) in ratios:
+        logs += ratio.ln()
+        labels.push("$name ${fixed_two(ratio)}x")
+        if ratio > worst._1:
+            worst = (name, ratio)
+    .Ok(
+        [
+            judge(
+                "dev-speed",
+                "geomean dev / optimized",
+                (logs / f64(ratios.len())).exp(),
+                4.0,
+                "x",
+                note=.Some(labels.join(", ")),
+            ),
+            judge(
+                "dev-speed",
+                "worst case dev / optimized",
+                worst._1,
+                10.0,
+                "x",
+                note=.Some(worst._0),
+            ),
+        ],
+    )
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
+    using! dirs = Directories::new(keep)
+    .Ok(
+        match measure!(root, hd, cache, &dirs):
+            .Ok(rows) => rows
+            .Err(error) =>
+                [
+                    failed("dev-speed", "geomean dev / optimized", "≤ 4.00x", "$error"),
+                    failed("dev-speed", "worst case dev / optimized", "≤ 10.00x", "$error"),
+                ]
+    )

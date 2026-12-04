@@ -1,0 +1,269 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_bench.{
+    fixture,
+    scaled,
+    time_programs,
+    difference,
+    format,
+    judge,
+    failed,
+    printed,
+    percentile,
+}
+use pkg.metrics_artifact.{Builder, Program, how_note}
+use pkg.metrics_files.Catalog
+use pkg.metrics_programs.load_programs
+use pkg.metrics_model.Target
+use pkg.metrics_process.HdCommand
+use pkg.metrics_capture.run as capture
+use pkg.metrics_run.problem
+use pkg.metrics_temp.Directories
+use std.encoding.json.{Json, parse, from_json}
+use std.fs.{FsRead, FsWrite, read_text, write_text}
+use std.host.{Sys, Env, env}
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+
+pub fn node!(
+    root: Path,
+    directories: &Directories,
+    name: string,
+    body: string,
+) -> Result[Json, ToolError] $ FsRead + FsWrite + Process + Clock + Env:
+    prelude := """const WARMUP=3, RUNS=7;
+function measure(fn) {
+  for(let i=0;i<WARMUP;i++) fn();
+  const times=[];
+  for(let i=0;i<RUNS;i++) { const start=performance.now(); fn(); times.push(performance.now()-start); }
+  return times;
+}
+"""
+    dir := directories.create!("node-bench")?
+    file := dir.join("$name.mjs")
+    write_text!(file, prelude + body).map_err(fn(e): ToolError.Host("$e"))?
+    output := capture!(
+        &HdCommand {
+            argv: [env("HD_METRICS_NODE").unwrap_or("node"), string(file)],
+            display: "node $name.mjs",
+        },
+        [],
+        dir,
+        seconds=120,
+    )?
+    if (issue := problem(&output, 120, "node $name.mjs")?).is_some():
+        return .Err(.Host(issue.expect("problem")))
+    last := output.stdout.trim().split("\n").last().unwrap_or("")
+    parse(last)
+        .map_err(fn(_error): ToolError.Host("node $name.mjs printed no JSON: ${output.stdout}"))
+
+pub fn node_median(result: Json, key: string) -> Result[f64, ToolError]:
+    values := result.get(key).and_then(fn(value): from_json::[List[f64]](value).ok()).unwrap_or([])
+    if values.is_empty():
+        return .Err(.Host("the Node program printed no $key list"))
+    .Ok(percentile(values))
+
+fn throughput!(
+    name: string,
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Env:
+    using! directories = Directories::new(keep)
+    using! builder = Builder::new(cache, keep)
+    let mut catalog = Catalog::new(root)?
+    programs := load_programs!(root)?
+    body := read_text!(root.join("bench/metrics/fixtures/$name/node.mjs"))
+        .map_err(fn(e): ToolError.Host("$e"))?
+    reference := node!(root, &directories, name, body)
+    operations := if name == "serde-throughput":
+        ["encode", "decode"]
+    else:
+        ["build", "split", "regex"]
+    let mut rows: List[Target] = []
+    for op in operations:
+        label := if name == "serde-throughput":
+            "JSON $op, hd / Node MB/s"
+        else if op == "build":
+            "string build, hd / Node MB/s"
+        else if op == "split":
+            "split, hd / Node MB/s"
+        else:
+            "regex find_all, hd / Node MB/s"
+        let result: Result[Target, ToolError] = .Err(.Host("reference unavailable"))
+        match reference:
+            .Err(error) => result = .Err(error)
+            .Ok(js) =>
+                small := if name == "serde-throughput": 2.0 else: 1.0
+                large := if name == "serde-throughput": 32.0 else if op == "regex": 6.0 else: 11.0
+                measured := scaled!(
+                    &builder,
+                    &mut catalog,
+                    &programs,
+                    hd,
+                    cache,
+                    "$name/$op",
+                    "repeat",
+                    small,
+                    large,
+                    params=if name == "serde-throughput":
+                        { "orders": 200.0 }
+                    else:
+                        { "words": 100000.0 }
+                )
+                match measured:
+                    .Err(error) => result = .Err(error)
+                    .Ok(value) =>
+                        bytes := printed(value.large, "bytes")
+                        if value.ms <= 0.0:
+                            result = .Err(
+                                .Host(
+                                    if name == "serde-throughput":
+                                        "no work measured beyond start-up"
+                                    else:
+                                        "no work measured between the two case counts"
+                                )
+                            )
+                        else:
+                            match bytes:
+                                .Err(error) => result = .Err(error)
+                                .Ok(size) =>
+                                    node_ms := node_median(js, op)
+                                    match node_ms:
+                                        .Err(error) => result = .Err(error)
+                                        .Ok(js_ms) =>
+                                            js_size := js.get("bytes")
+                                                .and_then(fn(v): from_json::[f64](v).ok())
+                                                .unwrap_or(0.0 / 0.0)
+                                            if name == "text-throughput" && size != js_size:
+                                                result = .Err(
+                                                    .Host(
+                                                        "hd built $size bytes per text; Node built $js_size",
+                                                    ),
+                                                )
+                                            else if (
+                                                op == "build"
+                                                && (
+                                                    printed(value.small, "bytes")
+                                                        .unwrap_or(-1.0) != size
+                                                    || printed(value.small, "total")
+                                                        .unwrap_or(-1.0) != size * small
+                                                    || printed(value.large, "total")
+                                                        .unwrap_or(-1.0) != size * large
+                                                )
+                                            ):
+                                                result = .Err(
+                                                    .Host(
+                                                        "string builds did not repeat the same-sized text",
+                                                    ),
+                                                )
+                                            else:
+                                                rate := size / 1048576.0 / (value.ms / 1000.0)
+                                                node_rate := js_size / 1048576.0 / (js_ms / 1000.0)
+                                                detail := if name == "serde-throughput":
+                                                    "hd ${format(rate, "MB/s")} (${size} B document), Node ${format(node_rate, "MB/s")}; ${how_note(&value.program)}"
+                                                else:
+                                                    "hd ${format(rate, "MB/s")}, Node ${format(node_rate, "MB/s")}; 100000 words, $size bytes per text${(if op == "build": "; hd StringBuilder, Node Array.join" else: "")}; ${how_note(&value.program)}"
+                                                result = .Ok(
+                                                    judge(
+                                                        name,
+                                                        label,
+                                                        rate / node_rate,
+                                                        0.5,
+                                                        "x",
+                                                        true,
+                                                        .Some(detail),
+                                                    ),
+                                                )
+        rows.push(
+            match result:
+                .Ok(row) => row
+                .Err(error) => failed(name, label, "≥ 0.50x", "$error")
+        )
+    .Ok(rows)
+
+fn calls!(
+    name: string,
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Sys:
+    using! builder = Builder::new(cache, keep)
+    let mut catalog = Catalog::new(root)?
+    programs := load_programs!(root)?
+    let mut rows: List[Target] = []
+    loops := if name == "host-call-overhead":
+        [
+            ("Console println, per call", "println", "println-empty", 100000.0, 1.0, false),
+            ("Fs read_text!, per call", "read-text", "read-text-empty", 10000.0, 10.0, false),
+            (
+                "serde boundary (list_dir!), per call",
+                "list-dir",
+                "list-dir-empty",
+                10000.0,
+                5.0,
+                false,
+            ),
+        ]
+    else:
+        [
+            ("await of a ready value, per await", "await", "empty", 200000.0, 100.0, false),
+            ("all! of two ready tasks, throughput", "all", "empty", 200000.0, 1000000.0, true),
+            ("race! of two ready tasks, throughput", "race", "empty", 200000.0, 1000000.0, true),
+        ]
+    let shared_empty: Result[Program, ToolError]? = if name == "suspension-overhead":
+        .Some(fixture!(&builder, &mut catalog, &programs, hd, "$name/empty", { "count": 200000.0 }))
+    else:
+        .None
+    for (label, call, empty, count, limit, tasks) in loops:
+        unit := if tasks: "per-s" else if name == "host-call-overhead": "us" else: "ns"
+        target := (if tasks: "≥ " else: "≤ ") + format(limit, unit)
+        if (error := shared_empty.and_then(fn(value): value.err())).is_some():
+            rows.push(failed(name, label, target, "${error.expect("empty fixture error")}"))
+            continue
+        a := fixture!(&builder, &mut catalog, &programs, hd, "$name/$call", { "count": count })
+        b := match shared_empty:
+            .Some(value) => value
+            .None =>
+                fixture!(&builder, &mut catalog, &programs, hd, "$name/$empty", { "count": count })
+        let result: Result[Target, ToolError] = .Err(.Host("fixture unavailable"))
+        match (a, b):
+            (.Err(error), _) => result = .Err(error)
+            (_, .Err(error)) => result = .Err(error)
+            (.Ok(first), .Ok(second)) =>
+                match time_programs!(&[first, second], 5, label, cache):
+                    .Err(error) => result = .Err(error)
+                    .Ok(timing) =>
+                        cost := (
+                            difference(timing.samples[0], timing.samples[1], count)
+                            * (if name == "host-call-overhead": 1000.0 else: 1000000.0)
+                        )
+                        value := if tasks:
+                            2000000000.0 / (if cost > 0.01: cost else: 0.01)
+                        else:
+                            (if cost > 0.0: cost else: 0.0)
+                        note := if name == "host-call-overhead":
+                            "$count calls; ${how_note(&first)}"
+                        else:
+                            "${format(cost, "ns")} per iteration; ${how_note(&first)}"
+                        result = .Ok(judge(name, label, value, limit, unit, tasks, .Some(note)))
+        rows.push(
+            match result:
+                .Ok(row) => row
+                .Err(error) => failed(name, label, target, "$error")
+        )
+    .Ok(rows)
+
+pub fn run!(
+    name: string,
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Env:
+    if name == "host-call-overhead" || name == "suspension-overhead":
+        calls!(name, root, hd, cache, keep)
+    else:
+        throughput!(name, root, hd, cache, keep)

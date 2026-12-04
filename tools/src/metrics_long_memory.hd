@@ -1,0 +1,90 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_model.Target
+use pkg.metrics_process.{HdCommand, suffix}
+use pkg.metrics_capture.run as capture
+use pkg.metrics_artifact.{Builder, how_note}
+use pkg.metrics_bench.{fixture, percentile, failed, judge, format}
+use pkg.metrics_files.Catalog
+use pkg.metrics_programs.load_programs
+use pkg.spec_rules.{pattern, group}
+use std.fs.{FsRead, FsWrite}
+use std.host.{Sys, Env, env}
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+
+pub fn flat_growth(samples: List[f64?]) -> f64:
+    known := [for value in samples if value.is_some() => value.expect("known sample")]
+    start := known.len() / 4
+    if known.len() - start < 6:
+        return 0.0 / 0.0
+    (
+        percentile(known.slice(known.len() - 3, known.len()))
+        - percentile(known.slice(start, start + 3))
+    )
+
+fn measure!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    keep: bool,
+    seconds: i64,
+    label: string,
+) -> Result[Target, ToolError] $ FsRead + FsWrite + Process + Clock + Sys:
+    using! builder = Builder::new(cache, keep)
+    let mut catalog = Catalog::new(root)?
+    programs := load_programs!(root)?
+    program := fixture!(&builder, &mut catalog, &programs, hd, "long-run-memory/service")?
+    result := capture!(
+        &HdCommand { argv: program.argv, display: "service" },
+        [],
+        program.dir,
+        [("HD_CACHE", .Some(string(cache)))],
+        seconds=seconds,
+        sample_interval_ms=seconds * 1000 / 30,
+    )?
+    if !result.timed_out:
+        status := result.status.map(fn(value): "$value").unwrap_or("null")
+        return .Ok(
+            failed(
+                "long-run-memory",
+                label,
+                "≤ 10.0 MB",
+                "the service exited $status: ${suffix((result.stdout + result.stderr).trim(), 200)}",
+            ),
+        )
+    let served: string? = .None
+    for found in pattern("served=([0-9]+)")?.captures_all(result.stdout):
+        served = .Some(group(found, 1))
+    if served.is_none():
+        return .Ok(failed("long-run-memory", label, "≤ 10.0 MB", "the service reported no request"))
+    growth := flat_growth(result.rss_samples)
+    if growth.is_nan():
+        return .Ok(failed("long-run-memory", label, "≤ 10.0 MB", "ps reported too few RSS samples"))
+    known := [for value in result.rss_samples if value.is_some() => value.expect("known sample")]
+    note := "${served.expect("served")} requests; RSS ${format(known[known.len() / 4], "MB")} after warm-up, ${format(known[known.len() - 1], "MB")} at the end; ${how_note(&program)}"
+    .Ok(judge("long-run-memory", label, growth, 10485760.0, "MB", note=.Some(note)))
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Env:
+    seconds := if env("HD_METRICS_LONG") == .Some("true"): 600i64 else: 60i64
+    label := "RSS growth after warm-up, ${seconds / 60} min"
+    .Ok(
+        [
+            match measure!(root, hd, cache, keep, seconds, label):
+                .Ok(row) => row
+                .Err(error) => failed("long-run-memory", label, "≤ 10.0 MB", "$error")
+        ]
+    )
+
+tests:
+    use pkg.metrics_capture.ps_rss
+    it("memory growth uses known samples and ignores the warmup quarter"):
+        assert(flat_growth([.Some(1.0), .None]).is_nan())
+        assert_equal(flat_growth([for n in 0..12 => .Some(f64(n))]), 6.0)
+        assert_equal(ps_rss(" 42 100\n42 200\n43 900\n", 42), .Some(307200.0))
+        assert_equal(ps_rss("43 100", 42), .None)

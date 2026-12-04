@@ -1,0 +1,190 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_model.Target
+use pkg.metrics_process.HdCommand
+use pkg.metrics_capture.run as capture
+use pkg.metrics_artifact.{Builder, how_note}
+use pkg.metrics_bench.{run_program, percentile, failed, judge, format}
+use pkg.metrics_program_perf.{node, node_median}
+use pkg.metrics_files.manifest
+use pkg.metrics_programs.micro_names
+use pkg.metrics_temp.Directories
+use pkg.spec_rules.pattern
+use std.fs.{FsRead, FsWrite, read_text}
+use std.host.{Sys, Env}
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+use std.text.{Parse, r}
+
+fn milliseconds(value: f64) -> string:
+    if value < 10.0: value.to_fixed(1) else: format(value, "count")
+
+pub fn timed_source(source: string, runs: usize) -> Result[string, ToolError]:
+    main := pattern(r"(?m)^pub fn main\(\) -> void:$")?
+    if !main.is_match(source):
+        return .Err(.Host("a micro case needs `pub fn main() -> void:`"))
+    body := main.replace(source, "fn case_main() -> void:").trim_end()
+    .Ok(
+        """use std.time.{Clock, elapsed, monotonic}
+$body
+
+pub fn main() -> void \$ Console + Clock:
+    for _ in 0..3:
+        case_main()
+    let batch: i64 = 1
+    while true:
+        start := monotonic()
+        for _ in 0..batch:
+            case_main()
+        if elapsed(start).as_milliseconds() >= 50:
+            break
+        batch *= 2
+    for _ in 0..$runs:
+        start := monotonic()
+        for _ in 0..batch:
+            case_main()
+        println("\$batch \${elapsed(start).as_milliseconds()}")
+""",
+    )
+
+pub fn node_body(source: string, runs: usize) -> Result[string, ToolError]:
+    tail := source.find("const times = [];").ok_or(ToolError.Host("not a micro case program"))?
+    if !source.contains("function main("):
+        return .Err(.Host("not a micro case program"))
+    body := source.slice(0, tail).trim_end()
+    .Ok(
+        """$body
+
+for (let i = 0; i < 3; i++) main();
+let batch = 1;
+while (true) {
+  const start = performance.now();
+  for (let i = 0; i < batch; i++) main();
+  if (performance.now() - start >= 50) break;
+  batch *= 2;
+}
+const ms = [];
+for (let run = 0; run < $runs; run++) {
+  const start = performance.now();
+  for (let i = 0; i < batch; i++) main();
+  ms.push((performance.now() - start) / batch);
+}
+console.log(JSON.stringify({ ms }));
+""",
+    )
+
+pub fn batches(text: string) -> Result[List[f64], ToolError]:
+    let mut values: List[f64] = []
+    for line in text.trim().split("\n"):
+        parts := line.trim().split(" ").collect::[List[string]]()
+        calls := parts.get(0).and_then(fn(value): f64::parse(value).ok()).unwrap_or(0.0)
+        ms := parts.get(1).and_then(fn(value): f64::parse(value).ok()).unwrap_or(0.0 / 0.0)
+        if calls <= 0.0 || !ms.is_finite():
+            return .Err(.Host("not a timed batch: $line"))
+        values.push(ms / calls)
+    .Ok(values)
+
+fn case!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    name: string,
+    builder: &Builder,
+    dirs: &Directories,
+) -> Result[(Target, f64?), ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Env:
+    source := read_text!(root.join("bench/micro/${name.replace("-", "_")}.hd"))
+        .map_err(fn(error): ToolError.Host("$error"))?
+    program := builder.build!(
+        hd,
+        {
+            "hd.toml": manifest("bench", ["Console", "Clock"]),
+            "src/main.hd": timed_source(source, 7)?,
+        },
+        "runtime-$name",
+    )?
+    let (output, _) = run_program!(&program, name, cache, seconds=60)?
+    times := batches(output.stdout)?
+    p50 := percentile(times)
+    p10 := percentile(times, 10.0)
+    p90 := percentile(times, 90.0)
+    js := read_text!(root.join("bench/micro/$name.js"))
+        .map_err(fn(error): ToolError.Host("$error"))?
+    js_ms := node_median(node!(root, dirs, name, node_body(js, 7)?)?, "ms")?
+    python := capture!(
+        &HdCommand {
+            argv: ["python3", string(root.join("bench/micro/$name.py"))],
+            display: "python3 $name",
+        },
+        [],
+        dirs.create!("python")?,
+        seconds=60,
+    )
+    let python_note = ""
+    if (result := python.ok()).is_some():
+        ran := result.expect("python result")
+        value := f64::parse(ran.stdout.trim()).unwrap_or(0.0 / 0.0)
+        if ran.status == .Some(0) && value.is_finite():
+            python_note = ", Python ${format(value, "ms")}"
+    note := "hd ${format(p50, "ms")} (p10 ${milliseconds(p10)}, p90 ${milliseconds(p90)}), Node ${format(js_ms, "ms")}$python_note; ${how_note(&program)}"
+    if p50 <= 0.0:
+        return .Ok(
+            (
+                failed(
+                    "runtime",
+                    "$name: hd / Node",
+                    "≤ 3.00x",
+                    "the timed batches read 0 ms; $note",
+                ),
+                .None,
+            ),
+        )
+    ratio := p50 / (if js_ms > 0.01: js_ms else: 0.01)
+    .Ok((judge("runtime", "$name: hd / Node", ratio, 3.0, "x", note=.Some(note)), .Some(ratio)))
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Env:
+    using! dirs = Directories::new(keep)
+    using! builder = Builder::new(cache, keep)
+    let mut rows: List[Target] = []
+    let mut ratios: List[f64] = []
+    for name in micro_names():
+        match case!(root, hd, cache, name, &builder, &dirs):
+            .Err(error) => rows.push(failed("runtime", "$name: hd / Node", "≤ 3.00x", "$error"))
+            .Ok((row, ratio)) =>
+                rows.push(row)
+                if (value := ratio).is_some():
+                    ratios.push(value.expect("ratio"))
+    summary := if ratios.len() == micro_names().len():
+        judge(
+            "runtime",
+            "geomean hd / Node",
+            (ratios.map(fn(value): value.ln()).sum() / f64(ratios.len())).exp(),
+            1.5,
+            "x",
+            note=.Some("${ratios.len()} cases"),
+        )
+    else:
+        failed(
+            "runtime",
+            "geomean hd / Node",
+            "≤ 1.50x",
+            "${micro_names().len() - ratios.len()} of ${micro_names().len()} cases not measured",
+        )
+    .Ok([summary, rows...])
+
+tests:
+    it("runtime batches exclude startup and divide elapsed by call count"):
+        assert_equal(batches("2 100\n4 120\n").expect("batches"), [50.0, 30.0])
+        assert(batches("0 100").is_err())
+        generated := timed_source("pub fn main() -> void:\n    pass\n", 7).expect("source")
+        assert(generated.contains("println(\"\$batch \${elapsed(start).as_milliseconds()}\")"))
+        assert(generated.contains("for _ in 0..7:"))
+        assert(
+            node_body("function main() {}\nconst times = [];", 7)
+                .expect("node")
+                .contains("run < 7"),
+        )

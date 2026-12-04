@@ -1,0 +1,362 @@
+[
+  {
+    "name": "fn-items",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "bang-chain",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "struct-items",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "enum-items",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "trait-items",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "impl-methods",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "traits-of-one-struct",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "impls-of-one-trait",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "operator-impls",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "derive-items",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "dyn-values",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "consts",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "local-items",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "syntax-items",
+    "form": "repeat",
+    "n": 100,
+    "builds": true
+  },
+  {
+    "name": "struct-chain",
+    "form": "repeat",
+    "n": 500,
+    "builds": false
+  },
+  {
+    "name": "struct-chain-values",
+    "form": "repeat",
+    "n": 100,
+    "builds": true
+  },
+  {
+    "name": "modules",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "use-names",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "generic-fns",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "generic-params",
+    "form": "repeat",
+    "n": 100,
+    "builds": true
+  },
+  {
+    "name": "param-bounds",
+    "form": "repeat",
+    "n": 100,
+    "builds": true
+  },
+  {
+    "name": "type-defaults",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "alias-chain",
+    "form": "repeat",
+    "n": 200,
+    "builds": true
+  },
+  {
+    "name": "row-chain",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "row-traits",
+    "form": "repeat",
+    "n": 100,
+    "builds": true
+  },
+  {
+    "name": "closures",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "generic-local-fns",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "let-statements",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "matches",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "enum-arms",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "tuple-patterns",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "range-patterns",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "wide-struct",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "call-args",
+    "form": "repeat",
+    "n": 100,
+    "builds": true
+  },
+  {
+    "name": "binary-chain",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "interpolation",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "list-literal",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "method-chain",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "pipe-chain",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "question-chain",
+    "form": "repeat",
+    "n": 500,
+    "builds": true
+  },
+  {
+    "name": "if-nest",
+    "form": "nest",
+    "n": 16,
+    "builds": true
+  },
+  {
+    "name": "block-nest",
+    "form": "nest",
+    "n": 16,
+    "builds": true
+  },
+  {
+    "name": "for-nest",
+    "form": "nest",
+    "n": 16,
+    "builds": true
+  },
+  {
+    "name": "while-nest",
+    "form": "nest",
+    "n": 16,
+    "builds": true
+  },
+  {
+    "name": "match-nest",
+    "form": "nest",
+    "n": 16,
+    "builds": true
+  },
+  {
+    "name": "closure-nest",
+    "form": "nest",
+    "n": 10,
+    "builds": true
+  },
+  {
+    "name": "option-nest",
+    "form": "nest",
+    "n": 16,
+    "builds": true
+  },
+  {
+    "name": "list-type-nest",
+    "form": "nest",
+    "n": 16,
+    "builds": true
+  },
+  {
+    "name": "generic-nest",
+    "form": "nest",
+    "n": 7,
+    "builds": true
+  },
+  {
+    "name": "paren-nest",
+    "form": "nest",
+    "n": 16,
+    "builds": true
+  },
+  {
+    "name": "arith-nest",
+    "form": "nest",
+    "n": 8,
+    "builds": true
+  },
+  {
+    "name": "bool-nest",
+    "form": "nest",
+    "n": 8,
+    "builds": true
+  },
+  {
+    "name": "bit-nest",
+    "form": "nest",
+    "n": 16,
+    "builds": true
+  },
+  {
+    "name": "tuple-nest",
+    "form": "nest",
+    "n": 16,
+    "builds": true
+  },
+  {
+    "name": "tuple-nest-string",
+    "form": "nest",
+    "n": 16,
+    "builds": true
+  },
+  {
+    "name": "if-expr-nest",
+    "form": "nest",
+    "n": 8,
+    "builds": true
+  },
+  {
+    "name": "call-nest",
+    "form": "nest",
+    "n": 16,
+    "builds": true
+  },
+  {
+    "name": "index-nest",
+    "form": "nest",
+    "n": 16,
+    "builds": true
+  },
+  {
+    "name": "fn-nest",
+    "form": "nest",
+    "n": 16,
+    "builds": true
+  },
+  {
+    "name": "module-path-nest",
+    "form": "nest",
+    "n": 16,
+    "builds": true
+  }
+]

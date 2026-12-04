@@ -1,5 +1,5 @@
 //! `HD_WORK=FILE`: the work report of the generated scale check (#1880,
-//! `bench/metrics/scripts/scale.ts`). With the variable set, `hd` turns on
+//! `tools/src/metrics_scale.hd`). With the variable set, `hd` turns on
 //! `hd_base::work` before the command and writes one JSON object of each
 //! counter's total to FILE when the command ends. Without it, nothing is
 //! counted and nothing is written.
