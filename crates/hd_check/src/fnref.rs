@@ -1191,34 +1191,17 @@ impl Ck<'_, '_> {
         }
         let pool = self.pool();
         let (trait_, _, _) = m.owner.trait_parts()?;
-        if pool.has_opaque(m.sig.ret) {
-            let name = self
-                .cx
-                .lookup
-                .item(m.def)
-                .map_or("method", |item| self.cx.names.text(item.name));
-            self.err(Code::DynMemberUnavailable, n, &format!(
-                "`{name}` returns `impl Trait`, which is unavailable on a trait value; use a generic bound instead"
-            ));
-            return Ok(self.poison_value(n));
-        }
-        if m.sig.needs_static_call() {
-            let name = self
-                .cx
-                .lookup
-                .item(m.def)
-                .map_or("method", |item| self.cx.names.text(item.name));
-            let message = super::call::dyn_type_param_message(name, &m.sig);
+        let name = self
+            .cx
+            .lookup
+            .item(m.def)
+            .map_or("method", |item| self.cx.names.text(item.name));
+        if let Some(message) = super::call::dyn_unavailable(pool, name, &m.sig, m.sig.ret) {
             self.err(Code::DynMemberUnavailable, n, &message);
             return Ok(self.poison_value(n));
         }
         let changes = self.changes_receiver(&m.sig);
         if changes && !writable {
-            let name = self
-                .cx
-                .lookup
-                .item(m.def)
-                .map_or("method", |item| self.cx.names.text(item.name));
             let message = format!(
                 "`{name}` changes its receiver, but this method reference has a read-only `&dyn` receiver; use `&mut dyn`"
             );
