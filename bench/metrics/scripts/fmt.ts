@@ -6,7 +6,13 @@
 // n/a: both lines, when `hd help fmt` fails (no formatter).
 
 import { runHd, runProblem, supportsCommand } from "../lib/hd.ts";
-import { failed, judge, judgeBool, notApplicable, type Metric } from "../lib/metric.ts";
+import {
+  failed,
+  judge,
+  judgeBool,
+  notApplicable,
+  type MetricImplementation as Metric,
+} from "../lib/metric.ts";
 import { readTree } from "../lib/tmp.ts";
 import { materialize } from "../lib/gen.ts";
 
@@ -15,7 +21,6 @@ const TIMEOUT_MS = 30_000;
 
 export const fmt: Metric = {
   name: NAME,
-  pillar: 1,
   summary: "hd fmt time on a 10k-line package, and idempotence",
   async run(context) {
     const { dir } = materialize("10k", NAME);

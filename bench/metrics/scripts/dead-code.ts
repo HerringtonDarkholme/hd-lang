@@ -22,7 +22,14 @@ import { buildFixture, buildProgram, howNote, type Program } from "../lib/artifa
 import { PACKAGE } from "../lib/fixtures.ts";
 import { generatePackage, reachEveryModule, SIZES, type GeneratedPackage } from "../lib/gen.ts";
 import type { MetricContext, TargetResult } from "../lib/metric.ts";
-import { errorText, failed, formatValue, judge, judgeBool, type Metric } from "../lib/metric.ts";
+import {
+  errorText,
+  failed,
+  formatValue,
+  judge,
+  judgeBool,
+  type MetricImplementation as Metric,
+} from "../lib/metric.ts";
 
 const NAME = "dead-code";
 const LIMIT_PER_1000 = 10 * 1024;
@@ -151,7 +158,6 @@ async function unusedStd(context: MetricContext): Promise<TargetResult> {
 
 export const deadCode: Metric = {
   name: NAME,
-  pillar: 3,
   summary: "Wasm bytes per 1,000 generated lines; no unused std in a std-free program",
   async run(context) {
     context.log(`${NAME}: builds of the 1k and 10k packages, and a std-free program`);

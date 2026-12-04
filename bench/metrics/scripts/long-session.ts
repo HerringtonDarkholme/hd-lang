@@ -21,7 +21,13 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 import { runProcess } from "../lib/hd.ts";
-import { failed, formatValue, judge, notApplicable, type Metric } from "../lib/metric.ts";
+import {
+  failed,
+  formatValue,
+  judge,
+  notApplicable,
+  type MetricImplementation as Metric,
+} from "../lib/metric.ts";
 import { makeTempDir } from "../lib/tmp.ts";
 
 const NAME = "long-session";
@@ -100,7 +106,6 @@ async function pageSize(): Promise<number> {
 
 export const longSession: Metric = {
   name: NAME,
-  pillar: 2,
   summary: "RSS across 1,000 REPL inputs on the session API (in-process, cargo test)",
   async run(context) {
     const page = await pageSize();

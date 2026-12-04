@@ -16,7 +16,12 @@ import { isAbsolute, join, resolve } from "node:path";
 import { findCompileCache } from "../lib/capability.ts";
 import { editBody, editFile, materialize } from "../lib/gen.ts";
 import { freshCache, runHd, runProblem, runProcess } from "../lib/hd.ts";
-import { failed, judge, notApplicable, type Metric } from "../lib/metric.ts";
+import {
+  failed,
+  judge,
+  notApplicable,
+  type MetricImplementation as Metric,
+} from "../lib/metric.ts";
 import { makeTempDir, settle } from "../lib/tmp.ts";
 import { fileTracer, parseStrace } from "../lib/trace.ts";
 
@@ -39,7 +44,6 @@ export function under(paths: Iterable<string>, roots: readonly string[], cwd: st
 
 export const ioPerCheck: Metric = {
   name: NAME,
-  pillar: 2,
   summary: "source files a warm check reads after a one-module edit",
   async run(context) {
     const log = join(makeTempDir("trace"), "trace.log");

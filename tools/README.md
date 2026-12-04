@@ -312,3 +312,7 @@ hd test src/fuzz_generate.hd --engine wasmtime
 hd test src/fuzz_runner.hd --engine wasmtime
 hd fmt --check
 ```
+
+`metrics-store RUN.json DIRECTORY` writes daily goal-metric JSON, history and
+README files to the explicit data directory and prints the change summary.
+It shares `bench/metrics/pillars.json` with the measurement dispatcher.

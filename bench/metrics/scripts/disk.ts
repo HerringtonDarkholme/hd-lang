@@ -21,7 +21,13 @@ import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 
 import { freshCache, runHd, runProblem } from "../lib/hd.ts";
-import { failed, formatValue, judge, type Metric, type TargetResult } from "../lib/metric.ts";
+import {
+  failed,
+  formatValue,
+  judge,
+  type MetricImplementation as Metric,
+  type TargetResult,
+} from "../lib/metric.ts";
 import { listTree, treeBytes } from "../lib/tmp.ts";
 import { addExecutable, materialize } from "../lib/gen.ts";
 
@@ -122,7 +128,6 @@ export function diskLines(sizes: DiskSizes): TargetResult[] {
 
 export const disk: Metric = {
   name: NAME,
-  pillar: 2,
   summary: "build artifacts of the small package per worktree; the toolchain's size apart",
   async run(context) {
     const { dir } = materialize("small", NAME);

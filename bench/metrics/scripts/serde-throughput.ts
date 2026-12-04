@@ -14,7 +14,13 @@
 
 import { howNote, nodeMedian, printed, runNodeProgram, scaledCost } from "../lib/artifact.ts";
 import type { TargetResult } from "../lib/metric.ts";
-import { errorText, failed, formatValue, judge, type Metric } from "../lib/metric.ts";
+import {
+  errorText,
+  failed,
+  formatValue,
+  judge,
+  type MetricImplementation as Metric,
+} from "../lib/metric.ts";
 
 const NAME = "serde-throughput";
 const ORDERS = 200;
@@ -44,7 +50,6 @@ const mbPerSecond = (bytes: number, ms: number): number => bytes / MB / (ms / 10
 
 export const serdeThroughput: Metric = {
   name: NAME,
-  pillar: 3,
   summary: "JSON encode and decode MB/s of derived types, against Node's JSON",
   async run(context) {
     const target = `≥ ${LIMIT.toFixed(2)}x`;

@@ -17,7 +17,13 @@ import { join } from "node:path";
 import { fixture } from "../lib/fixtures.ts";
 import { failingPackage } from "../lib/gen.ts";
 import { diagnosticsOf, firstLines, jsonLines, runHd, supportsCommand } from "../lib/hd.ts";
-import { failed, judge, notApplicable, type Metric, type TargetResult } from "../lib/metric.ts";
+import {
+  failed,
+  judge,
+  notApplicable,
+  type MetricImplementation as Metric,
+  type TargetResult,
+} from "../lib/metric.ts";
 import { makeTempDir } from "../lib/tmp.ts";
 
 const NAME = "answer-size";
@@ -34,7 +40,6 @@ const bytes = (text: string): number => Buffer.byteLength(text, "utf8");
 
 export const answerSize: Metric = {
   name: NAME,
-  pillar: 1,
   summary: "bytes of hd doc ITEM, one failing hd test, and one --format json record",
   async run(context) {
     const results: TargetResult[] = [];

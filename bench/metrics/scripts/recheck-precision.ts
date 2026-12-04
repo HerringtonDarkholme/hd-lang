@@ -12,7 +12,12 @@
 
 import { dependentsOf, editBody, editFile, editSignature, materialize } from "../lib/gen.ts";
 import { freshCache, runHd, runProblem, summaryOf } from "../lib/hd.ts";
-import { failed, judge, notApplicable, type Metric } from "../lib/metric.ts";
+import {
+  failed,
+  judge,
+  notApplicable,
+  type MetricImplementation as Metric,
+} from "../lib/metric.ts";
 
 const NAME = "recheck-precision";
 const FIELD = "modules_checked";
@@ -20,7 +25,6 @@ const TIMEOUT_MS = 60_000;
 
 export const recheckPrecision: Metric = {
   name: NAME,
-  pillar: 1,
   summary: "modules rechecked after a private body edit, and after a public signature edit",
   async run(context) {
     const { dir, pkg } = materialize("small", NAME);

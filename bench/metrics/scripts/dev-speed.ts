@@ -28,7 +28,7 @@ import {
   failed,
   judge,
   notApplicable,
-  type Metric,
+  type MetricImplementation as Metric,
   type MetricContext,
   type TargetResult,
 } from "../lib/metric.ts";
@@ -65,7 +65,6 @@ export const casePackage = (context: MetricContext, name: string): Files =>
 
 export const devSpeed: Metric = {
   name: NAME,
-  pillar: 1,
   summary: "run time of the micro cases as tests, dev pipeline vs optimized pipeline",
   async run(context) {
     const empty = writeProgram("dev-speed/empty-test", {}, "dev-empty");

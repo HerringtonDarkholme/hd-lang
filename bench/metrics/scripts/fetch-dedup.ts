@@ -13,7 +13,12 @@
 
 import { prepareDependent } from "../lib/deps.ts";
 import { runHd, runProblem } from "../lib/hd.ts";
-import { failed, judgeBool, notApplicable, type Metric } from "../lib/metric.ts";
+import {
+  failed,
+  judgeBool,
+  notApplicable,
+  type MetricImplementation as Metric,
+} from "../lib/metric.ts";
 import { makeTempDir } from "../lib/tmp.ts";
 import { copyPackage } from "../lib/gen.ts";
 
@@ -25,7 +30,6 @@ const TARGET = "= the first worktree's";
 
 export const fetchDedup: Metric = {
   name: NAME,
-  pillar: 2,
   summary: `a dependency used by ${WORKTREES} worktrees with one shared cache is fetched once`,
   async run(context) {
     const setup = await prepareDependent(context.hd);

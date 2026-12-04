@@ -35,7 +35,7 @@ import {
   formatValue,
   judge,
   notApplicable,
-  type Metric,
+  type MetricImplementation as Metric,
 } from "../lib/metric.ts";
 import { p50 } from "../lib/stats.ts";
 import { makeTempDir } from "../lib/tmp.ts";
@@ -177,7 +177,6 @@ async function heapLines(context: MetricContext): Promise<TargetResult[]> {
 
 export const sizeStartupHeap: Metric = {
   name: NAME,
-  pillar: 3,
   summary: "release Wasm size, start to first output, and peak heap against Node",
   async run(context) {
     let tiny: Program;

@@ -17,7 +17,13 @@
 
 import { buildFixture, howNote, timeInterleaved, unitCost } from "../lib/artifact.ts";
 import type { TargetResult } from "../lib/metric.ts";
-import { errorText, failed, formatValue, judge, type Metric } from "../lib/metric.ts";
+import {
+  errorText,
+  failed,
+  formatValue,
+  judge,
+  type MetricImplementation as Metric,
+} from "../lib/metric.ts";
 
 const NAME = "suspension-overhead";
 const COUNT = 200_000;
@@ -48,7 +54,6 @@ const LOOPS = [
 
 export const suspensionOverhead: Metric = {
   name: NAME,
-  pillar: 3,
   summary: "cost per await of a ready value, and all!/race! task throughput",
   async run(context) {
     const results: TargetResult[] = [];

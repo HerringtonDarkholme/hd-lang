@@ -22,7 +22,13 @@
 import { buildFixture, heapProbe, howNote, runProgram, type Program } from "../lib/artifact.ts";
 import type { ProgramName } from "../lib/fixtures.ts";
 import type { TargetResult } from "../lib/metric.ts";
-import { errorText, failed, judge, notApplicable, type Metric } from "../lib/metric.ts";
+import {
+  errorText,
+  failed,
+  judge,
+  notApplicable,
+  type MetricImplementation as Metric,
+} from "../lib/metric.ts";
 import { p50 } from "../lib/stats.ts";
 
 const NAME = "allocations";
@@ -68,7 +74,6 @@ const LOOPS: readonly Loop[] = [
 
 export const allocations: Metric = {
   name: NAME,
-  pillar: 3,
   summary:
     "bytes allocated per iteration of counted, list and map loops and an iterator chain (V8 heap stats)",
   async run(context) {

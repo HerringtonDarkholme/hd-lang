@@ -1,0 +1,158 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_model.{Run, Target, counts, key, tsv_cell}
+use std.encoding.json.decode
+use std.cmp.min
+
+fn rows(text: string) -> List[List[string]]:
+    [for line in text.trim_end().split("\n") if !line.is_empty() => [for cell in line.split(
+        "\t",
+    ) => cell]]
+
+fn indexes(header: List[string]) -> Map[string, usize]:
+    let mut result: Map[string, usize] = {}
+    for at in 0..header.len():
+        if !result.contains_key(header[at]):
+            result[header[at]] = at
+    result
+
+fn cell(row: List[string], index: usize?) -> string:
+    index.and_then(fn(at): row.get(at)).unwrap_or("")
+
+struct Rebuilt:
+    text: string
+    cells: usize
+
+fn rebuild(history: string, run: &Run) -> Rebuilt:
+    old := rows(history)
+    old_header := old.get(0).unwrap_or([])
+    old_indexes := indexes(old_header)
+    totals := counts(run)
+    let mut values = [
+        ("date", run.finished.slice(0, min(10, run.finished.len()))),
+        ("commit", run.commit),
+        ("pass", "${totals[0]}"),
+        ("fail", "${totals[1]}"),
+        ("n/a", "${totals[2]}"),
+        ("finished", run.finished),
+        ("hd", run.hd),
+        ("runner", run.machine.runner),
+        ("cpus", "${run.machine.cpus}"),
+        ("cpu", run.machine.cpu),
+    ]
+    for target in run.results:
+        target_key := key(&target)
+        values.push(("value $target_key", target.value))
+        values.push(("status $target_key", target.status))
+    let mut header: List[string] = []
+    let mut seen: Map[string, bool] = {}
+    let mut current: Map[string, string] = {}
+    for name in old_header:
+        if !seen.contains_key(name):
+            header.push(name)
+            seen[name] = true
+    for (name, value) in values:
+        current[name] = value
+        if !seen.contains_key(name):
+            header.push(name)
+            seen[name] = true
+    # Like IndexMap: ordered slots plus a hash index, using ordinary std containers.
+    # https://github.com/indexmap-rs/indexmap/blob/master/README.md
+    # Index old columns once, then exactly one lookup/output per cell.
+    # Cost O(history input bytes + emitted table bytes + target name bytes).
+    # No indexOf scan inside a row/column loop as in the original TS helper.
+    positions := header.map(fn(name): old_indexes.get(*name))
+    finished := old_indexes.get("finished")
+    let mut lines = [header.map(fn(name): tsv_cell(*name)).join("\t")]
+    let cells = 0
+    for at in 1..old.len():
+        row := old[at]
+        if finished.is_some() && cell(row, finished) == run.finished:
+            continue
+        let mut output: List[string] = []
+        for position in positions:
+            output.push(tsv_cell(cell(row, position)))
+            cells += 1
+        lines.push(output.join("\t"))
+    lines.push(header.map(fn(name): tsv_cell(current.get(*name).unwrap_or(""))).join("\t"))
+    Rebuilt { text: lines.join("\n") + "\n", cells: cells + header.len() }
+
+pub fn append_history(history: string, run: &Run) -> string:
+    rebuild(history, run).text
+
+pub fn previous(history: string, run: &Run) -> Result[List[Target]?, ToolError]:
+    data := rows(history)
+    header := data.get(0).unwrap_or([])
+    indexes := indexes(header)
+    finished := indexes.get("finished")
+    let last: List[string]? = .None
+    for at in 1..data.len():
+        if finished.is_none() || cell(data[at], finished) != run.finished:
+            last = .Some(data[at])
+    let .Some(row) = last else:
+        return .Ok(.None)
+    let mut targets: List[Target] = []
+    for at in 0..header.len():
+        let .Some(encoded) = header[at].strip_prefix("value ") else:
+            continue
+        value := row.get(at).unwrap_or("")
+        if value.is_empty():
+            continue
+        names := decode::[List[string]](encoded).map_err(fn(error): ToolError.Host("$error"))?
+        if names.len() < 2:
+            return .Err(.Host("invalid metric target key: $encoded"))
+        status := cell(row, indexes.get("status $encoded"))
+        if !["pass", "fail", "n/a"].contains(&status):
+            continue
+        targets.push(
+            Target { metric: names[0], name: names[1], value, status, target: "", note: .None },
+        )
+    .Ok(.Some(targets))
+
+tests:
+    use pkg.metrics_model.Machine
+
+    fn run(finished: string = "2026-10-25T06:00:00.000Z", results: List[Target] = []) -> Run:
+        Run {
+            hd: "hd",
+            commit: "abc123",
+            finished,
+            machine: Machine { runner: "test", cpus: 4, cpu: "test CPU" },
+            results,
+        }
+
+    fn target(metric: string, value: string) -> Target:
+        Target { metric, name: "latency", value, target: "≤ 200 ms", status: "pass", note: .None }
+
+    it(
+        "daily history retains same day rows expands columns and replaces an identical finished row",
+    ):
+        first := run(results=[target("fmt", "100 ms")])
+        second := run("2026-10-25T07:00:00.000Z", [target("fmt", "120 ms"), target("new", "1 B")])
+        history := append_history(append_history("", &first), &second)
+        data := rows(history)
+        header := indexes(data[0])
+        assert_equal(cell(data[1], header.get("value [\"fmt\",\"latency\"]")), "100 ms")
+        assert_equal(cell(data[1], header.get("value [\"new\",\"latency\"]")), "")
+        assert_equal(cell(data[2], header.get("value [\"new\",\"latency\"]")), "1 B")
+        assert_equal(append_history(history, &second), history)
+        prior := previous(history, &run("2026-10-26T06:00:00.000Z"))
+            .expect("previous")
+            .expect("last row")
+        assert_equal(prior.len(), 2)
+        assert_equal(prior[0].value, "120 ms")
+        assert_equal(rows(append_history(history, &run("2026-10-26T06:00:00.000Z"))).len(), 4)
+
+    it("daily history emits exactly one cell per retained row and column at widths100 and1000"):
+        for width in [100, 1000]:
+            header := [for at in 0..width => "column$at"].join("\t")
+            row := [for _ in 0..width => "value"].join("\t")
+            history := header + "\n" + [for _ in 0..20 => row].join("\n") + "\n"
+            actual := rebuild(history, &run())
+            assert_equal(actual.cells, 21 * (width + 10))
+            assert_equal(rows(actual.text).len(), 22)
+
+    it("daily history keeps TSV cells on one line and JSON target keys unambiguous"):
+        value := target("fmt", "one\ttwo\r\nthree")
+        history := append_history("", &run(results=[value]))
+        assert_equal(rows(history).len(), 2)
+        assert(history.contains("one two  three"))

@@ -15,7 +15,13 @@ import { passedCount, timeCommand } from "../lib/artifact.ts";
 import type { TargetResult } from "../lib/metric.ts";
 import { writePackage } from "../lib/fixtures.ts";
 import { unitPackage } from "../lib/gen.ts";
-import { errorText, failed, formatValue, judge, type Metric } from "../lib/metric.ts";
+import {
+  errorText,
+  failed,
+  formatValue,
+  judge,
+  type MetricImplementation as Metric,
+} from "../lib/metric.ts";
 import { p50 } from "../lib/stats.ts";
 
 const NAME = "unit-test-perf";
@@ -28,7 +34,6 @@ const TOTAL_LIMIT_MS = 1_000;
 
 export const unitTestPerf: Metric = {
   name: NAME,
-  pillar: 3,
   summary: "hd test of 1,000 generated unit tests, warm, and the overhead per test",
   async run(context) {
     const labels = ["1,000 unit tests, warm", "overhead per unit test"] as const;

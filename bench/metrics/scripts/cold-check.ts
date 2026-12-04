@@ -6,7 +6,7 @@
 
 import { copyTree, makeTempDir } from "../lib/tmp.ts";
 import { freshCache, runHd, runProblem } from "../lib/hd.ts";
-import { failed, judge, type Metric } from "../lib/metric.ts";
+import { failed, judge, type MetricImplementation as Metric } from "../lib/metric.ts";
 import { p50 } from "../lib/stats.ts";
 import { materialize } from "../lib/gen.ts";
 
@@ -16,7 +16,6 @@ const TIMEOUT_MS = 30_000;
 
 export const coldCheck: Metric = {
   name: NAME,
-  pillar: 1,
   summary: "cold hd check of a 10k-line package, median of 3 fresh copies",
   async run(context) {
     const { dir: source, pkg } = materialize("10k", NAME);
