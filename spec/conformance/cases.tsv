@@ -4934,6 +4934,7 @@ std/time/duration/duration-parse-errors.hd	runtime	accept	std/time.md#r-std-time
 std/time/dates/time-iso8601-format.hd	runtime	accept	std/time.md#r-std-time.format.strftime
 std/time/dates/time-datetime-layouts.hd	runtime	accept	std/time.md#broken-down-time
 std/time/dates/time-datetime-conversions.hd	runtime	accept	std/time.md#broken-down-time
+std/time/dates/time-error-out-of-range-text.hd	runtime	accept	std/time.md#r-std-time.time-error.out-of-range-text
 std/time/dates/time-format-unknown.hd	runtime	panic:explicit-panic	std/time.md#r-std-time.format.invalid-directive
 std/time/dates/time-format-trailing.hd	runtime	panic:explicit-panic	std/time.md#r-std-time.format.invalid-directive
 std/time/dates/time-format-unicode.hd	runtime	panic:explicit-panic	std/time.md#r-std-time.format.invalid-directive
