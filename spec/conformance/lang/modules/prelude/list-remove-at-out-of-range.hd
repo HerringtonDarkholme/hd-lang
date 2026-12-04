@@ -1,5 +1,5 @@
 # test: list remove at len() panics with index-out-of-bounds
-# Spec lang/10 Built-In Methods: module.method.list-remove-indexed.range.
+# Spec std/collections Core List And Map Methods: std-collections.list.remove-indexed.range.
 
 fn shrink(values: &mut List[i32]) -> i32:
     values.remove(values.len()) # panic: index-out-of-bounds

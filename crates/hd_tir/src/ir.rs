@@ -516,10 +516,11 @@ pub fn simd_key(key: &str) -> bool {
     VecOp::from_key(key).is_some() || PrimOp::from_simd_key(key).is_some()
 }
 
-/// Language-tier built-in operations (the `Meta` word of an `Intrinsic`
-/// instruction): the built-in methods and indexing of `List`, `Map` and
-/// `string` (spec/lang/10-modules.md#built-in-methods), whose std bodies
-/// are written in terms of themselves. A list element is no intrinsic:
+/// Built-in operations (the `Meta` word of an `Intrinsic` instruction):
+/// the intrinsic methods of `List` and `Map` (`len`, `push`, `get`,
+/// `remove`; spec/std/collections.md#core-list-and-map-methods) and the
+/// indexing of `List`, `Map` and `string`, whose std bodies are written
+/// in terms of themselves. A list element is no intrinsic:
 /// it is read and written as a place, `[%xs [%i]]`
 /// ([`Body::element_read`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -603,6 +604,21 @@ impl IntrinsicOp {
     #[must_use]
     pub fn from_u32(v: u32) -> Option<Self> {
         Self::ALL.get(v as usize).copied()
+    }
+
+    /// The operation a `List` or `Map` method of `lib/std/collections`
+    /// with `@intrinsic(key)` is: checking lowers each call of one to this
+    /// one instruction, never a `Call`.
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        Some(match key {
+            "list_len" => Self::ListLen,
+            "list_push" => Self::ListPush,
+            "map_len" => Self::MapLen,
+            "map_get" => Self::MapGet,
+            "map_remove" => Self::MapRemove,
+            _ => return None,
+        })
     }
 }
 

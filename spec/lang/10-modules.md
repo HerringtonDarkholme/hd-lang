@@ -346,9 +346,9 @@ src/pkg.hd     # invalid: pkg names the package root module
 2. r[module.path.case-source] Case sensitivity of module paths is defined by the source language rather than the host filesystem, by the rules below.
 3. r[module.path.identifier] Every non-`mod.hd` path component used in a module identity must be an NFC Unicode identifier under the source identifier rules. Error: `invalid-module-path`.
 4. r[module.path.case-sensitive] Module identities are case-sensitive.
-5. r[module.path.case-collision] A package is rejected if two source paths collide after full Unicode case folding followed by NFC normalization of each module path component. This holds even when the host filesystem could otherwise distinguish them. Error: `duplicate-module-name`.
+5. r[module.path.case-collision] A package is rejected if two source paths collide after each module path component is converted to lowercase, then to uppercase, then to lowercase again, and then NFC normalized. This holds even when the host filesystem could otherwise distinguish them. Error: `duplicate-module-name`.
 6. r[module.path.suffix] The final `.hd` suffix and the special filename `mod.hd` are lowercase and case-sensitive.
-7. r[module.path.unicode-version] The compiler applies the declared Unicode data version from the lexical rules to path validation and collision checks.
+7. r[module.path.unicode-version] The compiler applies the declared Unicode data version from the lexical rules to path validation. The case conversion of the collision check uses the Unicode version of the toolchain the compiler is built with.
 
 > **Why.** Checking paths this way rejects ambiguous module names before
 > host filesystem case behavior can change the module graph.
@@ -1287,48 +1287,25 @@ The following built-in methods are normative:
 | Receiver | Methods |
 | --- | --- |
 | `string` | `len(&self) -> usize`; `chars(self) -> Chars`; `char_indices(self) -> CharIndices`; `bytes(self) -> Bytes`; `slice(self, start: usize, end: usize) -> string` |
-| `List[T]` | `len(self) -> usize`; `iter(self) -> ListIter[T]` |
-| `List[T]`, changing | `push(&mut self, value: T) -> void`; `pop(&mut self) -> T?`; `insert(&mut self, index: usize, value: T) -> void`; `remove(&mut self, index: usize) -> T`; `clear(&mut self) -> void` |
-| `Map[K, V]` | `len(self) -> usize`; `get(self, key: K) -> V?`; `iter(self) -> MapEntries[K, V]` |
-| `Map[K, V]`, changing | `remove(&mut self, key: K) -> V?` |
+| `List[T]` | `iter(self) -> ListIter[T]` |
+| `Map[K, V]` | `iter(self) -> MapEntries[K, V]` |
 | `Display` | `to_string(&self) -> string`; `write(&self, out: &mut StringBuilder) -> void`, whose default pushes `to_string()` |
 
 1. r[module.method.normative] The built-in methods in the table are normative.
-2. r[module.method.changing-ref] The methods of the changing rows take `&mut self` and change the collection. Calling one needs the list or map in a writable place, or a list element or a map value of one, as [Collection Values](04-type-system.md#collection-values) states. Error: `not-writable`.
-3. r[module.method.iter-cursor] A list's or a map's `iter` is its [`Iterable`](06-control-flow.md#iteration-protocols) method. Each call returns a new cursor value: a `std.iter.ListIter[T]` for a list and a `std.iter.MapEntries[K, V]` for a map.
-4. r[module.method.usize-sizes] Lengths, indices, and byte offsets use [`usize`](04-type-system.md#the-usize-type).
-5. r[module.method.no-set] No `set` type is part of the core prelude.
-6. r[module.method.list-pop] `pop` removes the last element of the list and returns it as `.Some`.
-7. r[module.method.list-pop.empty] `pop` on an empty list returns `.None` and leaves the list unchanged.
-8. r[module.method.list-insert] `insert(index, value)` puts `value` at `index` and moves each element from `index` on one place up.
-9. r[module.method.list-insert.end] `insert` at `len()` appends `value`, as `push` does.
-10. r[module.method.list-insert.range] An `insert` index greater than `len()` is a checked runtime panic. Panic: `index-out-of-bounds`.
-11. r[module.method.list-remove-indexed] `remove(index)` removes the element at `index`, moves each later element one place down, and returns the removed element.
-12. r[module.method.list-remove-indexed.range] A `remove` index that is not less than `len()` is a checked runtime panic. Panic: `index-out-of-bounds`.
-13. r[module.method.list-clear] `clear` removes every element, so `len()` is 0 after it.
+2. r[module.method.iter-cursor] A list's or a map's `iter` is its [`Iterable`](06-control-flow.md#iteration-protocols) method. Each call returns a new cursor value: a `std.iter.ListIter[T]` for a list and a `std.iter.MapEntries[K, V]` for a map.
+3. r[module.method.usize-sizes] Lengths, indices, and byte offsets use [`usize`](04-type-system.md#the-usize-type).
+4. r[module.method.no-set] No `set` type is part of the core prelude.
 
-| Call on `[1, 2, 3]` | List after |
-| --- | --- |
-| `insert(1, 9)` | `[1, 9, 2, 3]` |
-| `insert(3, 9)` | `[1, 2, 3, 9]` |
-| `remove(0)`, which returns `1` | `[2, 3]` |
-| `clear()` | `[]` |
-
-> **Why.** The name follows Rust's `Vec::remove`: indexed removal returns the removed element and preserves the remaining order.
-
-> **Note.** `push`, `insert`, `remove`, `pop` and `clear` change the
-> list, not an iterator taken from it before the change, which iterates
-> the list as `iter()` found it
-> ([`flow.for.cursor.snapshot`](06-control-flow.md#r-flow.for.cursor.snapshot)).
-
-See also: [Text](../std/text.md#string-methods) for the string methods above
-these, such as `trim` and `split`. [Iterators](../std/iter.md#list-and-optional-map)
-covers `map` on a list or an optional, and [Collections](../std/collections.md)
-covers the list method `view`.
+See also: [Collections](../std/collections.md#core-list-and-map-methods)
+for `len`, `push`, `pop`, `insert`, `remove` and `clear` of a list and
+`len`, `get` and `remove` of a map, and for the list method `view`.
+[Text](../std/text.md#string-methods) covers the string methods above
+these, such as `trim` and `split`, and [Iterators](../std/iter.md#list-and-optional-map)
+covers `map` on a list or an optional.
 
 ```hd
-fn demo(items: List[string]) -> usize:
-    items.len()
+fn demo(name: string) -> usize:
+    name.len()
 ```
 
 #### Map Complexity

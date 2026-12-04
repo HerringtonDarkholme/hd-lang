@@ -68,6 +68,17 @@ pub const MATCH_WORK: u32 = 1 << 22;
 /// is far below it.
 pub const FILE_SIZE: u32 = 16 << 20;
 
+/// Bytes in one const string value (`types.limit.const-string`): a
+/// string literal or a string `+` in a const generic argument, or in a
+/// named constant it reads. A named constant is read wherever it is
+/// used, so `A1 := A0 + A0`, `A2 := A1 + A1`, ... doubles the value per
+/// line, and 26 lines made a 512 MiB string. Const evaluation
+/// (`hd_resolve::const_eval`) checks the length before it builds a
+/// concatenation and reports a longer value as `const-evaluation-failed`
+/// (`types.limit.const-string.error`), so no const string it builds is
+/// longer than this. Owner decision 2026-12-04 (#2681).
+pub const CONST_STRING: usize = 64 << 10;
+
 /// Generic parameters one declaration has in scope
 /// (`types.limit.generic-params`): its own list's and those it takes
 /// from around it, a local item's enclosing lists and a trait's `Self`

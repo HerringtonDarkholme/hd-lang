@@ -8,15 +8,16 @@
 //! The address is a reference value (`crates/hd_wasm/DESIGN.md`
 //! §15.2, "References"), built by `refs.rs`.
 
-use hd_base::{DefId, LocalId, NodeIdx, StageResult};
+use hd_base::{DefId, NodeIdx, StageResult};
 use hd_diag::{Code, FixSafety};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
-use hd_tir::ir::{ChoiceKind, NONE, Ref, Tag, local_flags};
+use hd_tir::ir::{ChoiceKind, IntrinsicOp, NONE, Ref, Tag, local_flags};
 use hd_types::{Ty, TyData};
 
 use crate::body::Ck;
 use crate::call::Hit;
 use crate::refs::{Operand, Place, Root};
+use crate::writable::Use;
 
 impl Ck<'_, '_> {
     /// Whether the method `method` takes a reference receiver, as
@@ -130,6 +131,14 @@ impl Ck<'_, '_> {
         t: Ty,
         name: &str,
     ) -> StageResult<Option<(bool, bool)>> {
+        Ok(self
+            .receiver_method(t, name)?
+            .and_then(|method| self.ref_receiver_kind(method)))
+    }
+
+    /// The method a call of `name` on a receiver of type `t` resolves to,
+    /// when its declaration fixes how the receiver is passed.
+    fn receiver_method(&mut self, t: Ty, name: &str) -> StageResult<Option<DefId>> {
         let t = self.norm_ty(t);
         if matches!(self.resolved(t), Ty::NEVER | Ty::POISON) {
             return Ok(None);
@@ -144,9 +153,42 @@ impl Ck<'_, '_> {
                 | Hit::Trait { method, .. }
                 | Hit::Choice { method, .. }
                 | Hit::Pending { method, .. },
-            ) => self.ref_receiver_kind(method),
+            ) => Some(method),
             _ => None,
         })
+    }
+
+    /// The `Intrinsic` operation a call of `method` is, for the `List`
+    /// and `Map` methods of `lib/std/collections` with `@intrinsic(key)`
+    /// ([`IntrinsicOp::from_key`]).
+    pub(crate) fn coll_intrinsic(&self, method: DefId) -> Option<IntrinsicOp> {
+        let key = self
+            .cx
+            .lookup
+            .item(method)
+            .and_then(hd_resolve::Item::intrinsic)?;
+        IntrinsicOp::from_key(self.cx.names.text(key))
+    }
+
+    /// Whether `method` is a `List` or `Map` intrinsic that changes its
+    /// collection, `push` or a map's `remove`. A call of one reads the
+    /// receiver and changes the place it read, as a store to an element
+    /// does (`types.coll.writable.call`, [`Self::coll_change`]), so it
+    /// takes no address and the collection stays in its local; a method
+    /// reference to one takes `&mut self` (`fn.ref.bound.address`).
+    pub(crate) fn changes_in_place(&self, method: DefId) -> bool {
+        matches!(
+            self.coll_intrinsic(method),
+            Some(IntrinsicOp::ListPush | IntrinsicOp::MapRemove)
+        )
+    }
+
+    /// [`Self::changes_in_place`] for the method `name` on a receiver of
+    /// type `t`.
+    pub(crate) fn changes_in_place_named(&mut self, t: Ty, name: &str) -> StageResult<bool> {
+        Ok(self
+            .receiver_method(t, name)?
+            .is_some_and(|method| self.changes_in_place(method)))
     }
 
     /// Whether reference type `t` has a method `name` of its own that
@@ -180,7 +222,10 @@ impl Ck<'_, '_> {
     /// `&mut self` and `base` is place-shaped (`fn.method.auto-address`):
     /// the reference to the place, and the type of the value it refers
     /// to. A receiver that already is a reference is passed on. `None`
-    /// when the call takes its receiver some other way.
+    /// when the call takes its receiver some other way, as a `call` of a
+    /// method that changes a collection in place does
+    /// ([`Self::changes_in_place`]); a bound reference (`!call`) to one
+    /// takes the address.
     ///
     /// A `&self` or `&mut self` receiver's address is a local reference,
     /// for a call and a bound method reference alike
@@ -189,6 +234,7 @@ impl Ck<'_, '_> {
         &mut self,
         base: NodeRef<'_>,
         name: &str,
+        call: bool,
     ) -> StageResult<Option<(Ref, Ty)>> {
         let mut bt = self.peek_place_ty(base);
         let mut indexed = base;
@@ -240,10 +286,14 @@ impl Ck<'_, '_> {
             Some((inner, _)) => self.deref_ty(inner),
             None => bt,
         };
+        let method = self.receiver_method(vt, name)?;
+        if call && method.is_some_and(|m| self.changes_in_place(m)) {
+            return Ok(None);
+        }
         // A method promoted from an embedded struct takes the address of
         // that part of the place (`names.promoted.path`).
         let mut part = Vec::new();
-        let mut kind = self.ref_receiver_kind_named(vt, name)?;
+        let mut kind = method.and_then(|m| self.ref_receiver_kind(m));
         if kind.is_none()
             && self.is_struct_ty(vt)
             && let Some(path) = self.promoted_method_path(vt, name)
@@ -308,7 +358,7 @@ impl Ck<'_, '_> {
         };
         let place = match op {
             Operand::Place(p) => {
-                if mutable && !self.receiver_writable(&p, base, name) {
+                if mutable && !self.place_writable(&p, Use::Receiver(name), base) {
                     // The receiver is still read, so its binding is used.
                     self.read_place(&p, base);
                     return Ok(self.poison(base));
@@ -555,86 +605,6 @@ impl Ck<'_, '_> {
             "`{name}` takes `&mut self`, which changes the receiver in place, but this receiver is not a variable or a field of one; bind it with `let mut` first"
         );
         self.err(Code::NotWritable, n, &msg);
-    }
-
-    /// Whether a `&mut self` method may take the address of the place `p`
-    /// (`fn.method.auto-address.place-writable`); reports why not otherwise, with
-    /// a fix-it that makes the binding writable.
-    fn receiver_writable(&mut self, p: &Place, at: NodeRef<'_>, name: &str) -> bool {
-        match p.root {
-            Root::Local(l, _) => self.receiver_local_writable(l, at, name),
-            Root::Global(s, _, _) => {
-                let g = self.global_binding(s);
-                if g.is_some_and(|g| g.mutable) {
-                    true
-                } else {
-                    let binding = self.cx.names.text(s).to_owned();
-                    let msg = format!(
-                        "`{name}` takes `&mut self`, which changes `{binding}` in place, but `{binding}` is not `let mut`; bind it with `let mut`"
-                    );
-                    self.err(Code::NotWritable, at, &msg);
-                    false
-                }
-            }
-            Root::Deref(_, rt) => {
-                if self.ref_of(rt).is_some_and(|(_, m)| m) {
-                    true
-                } else {
-                    let msg = format!(
-                        "`{name}` takes `&mut self`, but the receiver is reached through a read-only reference {}; take it with `&mut`",
-                        self.show(rt)
-                    );
-                    self.err(Code::NotWritable, at, &msg);
-                    false
-                }
-            }
-            Root::Elem(list, _, lt) | Root::Slot(list, _, lt, _) => {
-                self.coll_change(list, lt, "this call", at)
-            }
-        }
-    }
-
-    /// Whether the local `l` is writable for a `&mut self` receiver: a
-    /// `let mut` binding or a `mut` parameter. Reports why not otherwise.
-    fn receiver_local_writable(&mut self, l: LocalId, at: NodeRef<'_>, name: &str) -> bool {
-        if self.mut_locals.contains(l) {
-            self.note_param_write(l, at.index());
-            return true;
-        }
-        let (sym, flags, syn) = {
-            let body = self.b.body_mut();
-            (
-                body.local_name[l.idx()],
-                body.local_flags[l.idx()],
-                body.local_syn[l.idx()],
-            )
-        };
-        let binding = self.cx.names.text(sym).to_owned();
-        let short = flags & local_flags::SHORT != 0;
-        let using = self.using_locals.contains(l);
-        let param = flags & local_flags::PARAM != 0;
-        let msg = if param && binding == "self" {
-            format!(
-                "`{name}` takes `&mut self`, but this method's `self` is its own read-only copy; take `&mut self` to change the caller's value"
-            )
-        } else if param {
-            format!(
-                "`{name}` takes `&mut self`, which changes `{binding}` in place, but parameter `{binding}` is the function's own copy, which never changes; write `mut {binding}`"
-            )
-        } else if short || using {
-            format!(
-                "`{name}` takes `&mut self`, which changes `{binding}` in place, but `{binding}` never changes; bind it with `let mut`"
-            )
-        } else {
-            format!(
-                "`{name}` takes `&mut self`, which changes `{binding}` in place, but `{binding}` is not `let mut`; bind it with `let mut`"
-            )
-        };
-        self.err(Code::NotWritable, at, &msg);
-        if !using {
-            self.writable_binding_fix(&binding, short, param, syn);
-        }
-        false
     }
 
     /// The fix-it that makes the binding declared at `decl` writable:

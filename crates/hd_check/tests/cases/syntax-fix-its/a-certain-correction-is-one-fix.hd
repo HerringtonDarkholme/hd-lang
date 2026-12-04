@@ -6,7 +6,6 @@ use std.fs.{read_text!, FsRead}
 
 const LIMIT: i32 = 10
 
-/// Public value.
 pub struct Value: pass
 
 enum Cell[T]:
@@ -33,7 +32,6 @@ fn append(xs: List[i32]) -> List[i32]: [...xs, 1]
 
 fn copied(xs: List[i32]) -> List[i32]: [...`xs`]
 
-/// Returns a value.
 fn value() -> i32: +1
 
 fn narrow(number: i32) -> u8: (number as u8)

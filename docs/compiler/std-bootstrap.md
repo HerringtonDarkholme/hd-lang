@@ -127,7 +127,8 @@ others are private to the one module that calls them.
 | `add`, `sub`, `mul`, `div`, `rem`, `neg`, `bit_and`, `bit_or`, `bit_xor`, `not`, `shl`, `shr` | `@intrinsic` methods of the numeric impls in `ops.hd`; `shl` and `shr` have one impl per unsigned count type | TIR `Prim` |
 | `eq`, `partial_cmp`, `cmp` | `@intrinsic` methods of the number, `char` and `bool` impls in `cmp.hd` | TIR `Prim` |
 | `Index.index` on `List`, `Map`, `string`; `IndexSet.index_set` on `List`, `Map` | `ops.hd`; each body is the built-in indexing (`self[key]`) | built-in indexing, with its panics |
-| `List.len`, `List.push`, `List.iter`, `Map.len`, `Map.get`, `Map.remove`, `Map.iter` | no declaration; `hd_check` `builtin_method` | `IntrinsicOp` |
+| `List.len`, `List.push`, `Map.len`, `Map.get`, `Map.remove` | `@intrinsic` methods in `collections/list.hd` and `collections/map.hd`; `hd_check` lowers each call and method reference (`IntrinsicOp::from_key`) | `IntrinsicOp` |
+| `List.iter`, `Map.iter` | the `Iterable` impls in `iter.hd` | hd |
 
 Every other `List` mutator is hd over `push`, `list_truncate` and
 `list_extend`; string

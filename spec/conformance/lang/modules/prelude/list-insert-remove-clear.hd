@@ -1,5 +1,5 @@
 # test: list insert moves later elements up and appends at len(), remove returns the element it removes, and clear empties the list
-# Spec lang/10 Built-In Methods: module.method.list-insert, module.method.list-insert.end, module.method.list-remove-indexed, and module.method.list-clear.
+# Spec std/collections Core List And Map Methods: std-collections.list.insert, std-collections.list.insert.end, std-collections.list.remove-indexed, and std-collections.list.clear.
 
 tests:
     use std.testing.assert_equal

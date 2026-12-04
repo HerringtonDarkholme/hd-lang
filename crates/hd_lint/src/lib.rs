@@ -3,7 +3,6 @@
 
 pub mod checked;
 mod derivation;
-pub mod map_store;
 mod modules;
 mod syntax;
 #[cfg(test)]
@@ -89,12 +88,6 @@ pub const RULES: &[Rule] = &[
         Level::Warn,
         Events::PARAMETER_WRITE,
         lost_write,
-    ),
-    Rule::new(
-        Code::MapGetStoreBack,
-        Level::Warn,
-        Events::MAP_STORE,
-        map_get_store_back,
     ),
     Rule::new(
         Code::MixedScriptIdentifier,
@@ -355,44 +348,6 @@ fn lost_write(event: &Event<'_>, cx: &Cx<'_>, out: &mut DiagBuf) {
         src.span(write.statement),
         &message,
         None,
-    );
-}
-
-/// A `Map` value copied out with `get`, changed and stored back: the copy
-/// shares the value with the map, so its first change copies the value.
-/// The fix changes the value in place through `get_or_insert`.
-fn map_get_store_back(event: &Event<'_>, cx: &Cx<'_>, out: &mut DiagBuf) {
-    let Event::MapStoreBack(found) = event else {
-        return;
-    };
-    let src = cx.src;
-    let call = format!(
-        "{}.get_or_insert({}, {})",
-        found.map, found.key, found.default
-    );
-    let text = |span: Span| &src.text[span.lo as usize..span.hi as usize];
-    let replacement = match found.changes {
-        map_store::Changes::Inline(rest) => format!("{call}{}", text(rest)),
-        map_store::Changes::Rebind(rest) => format!("{} := {call}{}", found.binding, text(rest)),
-    };
-    out.push(
-        Code::MapGetStoreBack,
-        Severity::Warning,
-        src.span(found.get),
-        &format!(
-            "`{}` copies a value that the map still holds, so changing `{}` copies the whole value before `{}[{}] = {}` stores it back; change it in place with `{call}`",
-            src.node_text(found.get),
-            found.binding,
-            found.map,
-            found.key,
-            found.binding
-        ),
-        None,
-    );
-    out.add_fix(
-        "change the value in place with `get_or_insert`",
-        FixSafety::Exact,
-        &[(found.whole, &replacement)],
     );
 }
 

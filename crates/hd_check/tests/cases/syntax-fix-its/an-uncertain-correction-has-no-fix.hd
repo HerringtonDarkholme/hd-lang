@@ -20,7 +20,7 @@ fn f(pair: P):
 fn f(pair: P):
     (low, (high)) := pair
 
-# A bang, a spread or a `///` comment that has no single place to move to.
+# A bang or a spread that has no single place to move to.
 fn f!(): value() !
 
 fn f(): [...]
@@ -34,17 +34,6 @@ fn f(): [...value +]
 fn f(): [...copy(value)]
 
 fn f(): [...value.]
-
-fn f():
-    /// Not declaration documentation.
-    pass
-
-/// Separated.
-
-fn f(): pass
-
-/// Before a binding.
-value := +1
 
 # A `const`, an `as` or variant type arguments in a form the legacy fixes do not cover.
 const LIMIT: i32

@@ -1405,50 +1405,7 @@ impl Parser<'_> {
             }
             _ => {
                 let marker = self.start();
-                if self.at(TokenKind::Slash)
-                    && self.nth_line_first(0)
-                    && self.nth(1) == Some(TokenKind::Slash)
-                    && self.nth(2) == Some(TokenKind::Slash)
-                    && self.nth_glued(1)
-                    && self.nth_glued(2)
-                {
-                    let error = self.errors.len();
-                    self.error(
-                        Code::SyntaxError,
-                        "documentation comments start with '##', not '///'",
-                    );
-                    let at = self.pos();
-                    let (lo, _) = self.token_span(at);
-                    let line = self.toks.line_of(lo);
-                    let next = self
-                        .toks
-                        .line_tok
-                        .get(line + 1)
-                        .and_then(|token| token.get())
-                        .map(hd_base::TokenIdx::idx);
-                    if self.toks.line_indent[line] == 0
-                        && self.toks.line_indent.get(line + 1) == Some(&0)
-                        && next.is_some_and(|next| {
-                            let next = next + usize::from(self.toks.kind[next] == TokenKind::KwPub);
-                            matches!(
-                                self.toks.kind.get(next),
-                                Some(
-                                    TokenKind::KwFn
-                                        | TokenKind::KwStruct
-                                        | TokenKind::KwEnum
-                                        | TokenKind::KwTrait
-                                )
-                            )
-                        })
-                    {
-                        let (_, end) = self.token_span(at + 2);
-                        self.fix_error(
-                            error,
-                            "start the documentation comment with `##`",
-                            &[(lo, end, "##")],
-                        );
-                    }
-                } else if self.at_layout(Layout::Newline) {
+                if self.at_layout(Layout::Newline) {
                     self.error(
                         Code::SyntaxError,
                         "a continued expression needs parentheses around the whole expression",
@@ -1631,7 +1588,6 @@ impl Parser<'_> {
         let mut comma = false;
         let mut spread_seen = false;
         while !self.at(TokenKind::RParen) && self.current().is_some() {
-            let before = self.pos();
             if spread_seen {
                 // grammar.primary.tuple-spread
                 self.error(
@@ -1644,10 +1600,6 @@ impl Parser<'_> {
             count += 1;
             if !self.eat(TokenKind::Comma) {
                 if !self.at(TokenKind::RParen) {
-                    if self.at(TokenKind::Colon) && count == 1 && !comma {
-                        let message = self.cast_message(before);
-                        self.error(Code::TrailingBlockPosition, &message);
-                    }
                     self.list_error(')');
                     self.skip_to_list_end(TokenKind::RParen);
                     if self.eat(TokenKind::Comma) {
@@ -1681,47 +1633,6 @@ impl Parser<'_> {
             SyntaxKind::TupleExpr
         };
         self.complete(marker, kind)
-    }
-
-    /// Suggest the written conversion for one short operand token or a
-    /// signed numeric literal. Larger expressions use a schematic hint.
-    fn cast_message(&mut self, operand: usize) -> String {
-        let fallback = "casts are calls: write 'Type(value)'";
-        let colon = self.pos();
-        let signed_number = colon == operand + 2
-            && matches!(self.toks.kind[operand], TokenKind::Plus | TokenKind::Minus)
-            && self.toks.kind[operand + 1] == TokenKind::Number;
-        if colon != operand + 1 && !signed_number {
-            return fallback.into();
-        }
-        let value = &self.src[self.toks.start[operand] as usize..self.toks.end[colon - 1] as usize];
-        if value.len() > 32 || value.contains(['\n', '\r']) {
-            return fallback.into();
-        }
-        let mut depth = 0_usize;
-        for end in colon + 1..self.toks.len() {
-            let kind = self.toks.kind[end];
-            if depth == 0 && kind == TokenKind::RParen {
-                let ty =
-                    self.src[self.toks.end[colon] as usize..self.toks.start[end] as usize].trim();
-                return if ty.is_empty() || ty.contains(['\n', '\r']) {
-                    fallback.into()
-                } else {
-                    format!("casts are calls: write '{ty}({value})'")
-                };
-            }
-            if kind.opens() {
-                depth += 1;
-            } else if kind.closes() {
-                let Some(outer) = depth.checked_sub(1) else {
-                    break;
-                };
-                depth = outer;
-            } else if depth == 0 && kind == TokenKind::Comma {
-                break;
-            }
-        }
-        fallback.into()
     }
 
     fn list(&mut self) -> Done {
