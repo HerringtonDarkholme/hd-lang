@@ -738,11 +738,7 @@ mod tests {
                 }
                 assert!(costs[1] <= 11 * costs[0], "shared-head widths: {costs:?}");
                 let row = pool.intern_ty(&TyData::Row(pool.row(&hd_types::RowData {
-                    keys: vec![pool.intern_ty(&TyData::TraitValue {
-                        def: DefId::from_raw(3),
-                        args: TyList::EMPTY,
-                        bindings: vec![],
-                    })],
+                    keys: vec![pool.bare_trait(DefId::from_raw(3))],
                     params: vec![],
                 })));
                 let row_param = pool.generic_param(oa, 0, true);

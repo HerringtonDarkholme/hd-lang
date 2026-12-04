@@ -69,10 +69,7 @@ pub fn bare_in_row_slot(
         ),
     );
     if n.kind() == SyntaxKind::NamedType {
-        let at = Span {
-            hi: span.lo,
-            ..span
-        };
+        let at = span.before();
         diags.add_fix(
             "write the row after `$`",
             hd_diag::FixSafety::Exact,
@@ -2963,6 +2960,45 @@ struct Lower<'a, 'r, 'x> {
     chains: Vec<(DefId, DefId)>,
 }
 
+impl<'a, 'r, 'x> Lower<'a, 'r, 'x> {
+    /// A lowerer for one module's headers; `at` is 0 until a local
+    /// declaration's header sets it.
+    fn new(
+        r: &'a Resolver<'r, 'x>,
+        src: Src<'a>,
+        module: &'a str,
+        scope: &'a ModuleScope,
+        kinds: &'a Kinds,
+        diags: &'a mut DiagBuf,
+        locals: &'a crate::Locals,
+    ) -> Self {
+        Self {
+            r,
+            names: r.cx.names,
+            src,
+            module,
+            scope,
+            kinds,
+            diags,
+            opaque_result: None,
+            result_paths: None,
+            kind_reported: HashSet::default(),
+            slots: None,
+            fn_written: Vec::new(),
+            held: None,
+            in_field: false,
+            locals,
+            at: 0,
+            outer: Outer::default(),
+            outer_lists: Vec::new(),
+            outer_self: None,
+            outer_trait: None,
+            outer_takes_self: false,
+            chains: Vec::new(),
+        }
+    }
+}
+
 impl Lower<'_, '_, '_> {
     /// Whether `name` is a parameter, or the `Self`, of a declaration
     /// around this local one ([`Outer`]): one hash probe per use, after one
@@ -3402,10 +3438,7 @@ impl Lower<'_, '_, '_> {
         let span = self.src.span(c);
         let msg = format!("`{name}` is a type parameter used in a row: declare it as `${name}`");
         self.diags.error(Code::GenericKindMismatch, span, &msg);
-        let at = Span {
-            hi: decl.lo,
-            ..decl
-        };
+        let at = decl.before();
         self.diags.add_fix(
             &format!("declare `{name}` as a row parameter"),
             hd_diag::FixSafety::Exact,
@@ -3833,7 +3866,7 @@ impl Lower<'_, '_, '_> {
         // children in order (all but `use` and error nodes), so a binary
         // search finds it in O(log items), not a walk over every item
         // before it, which made lowering a module quadratic in its items.
-        let at = &self.src.parse.items.at;
+        let at = &self.src.parse.items;
         let top = at
             .partition_point(|a| a.raw() <= x)
             .checked_sub(1)
@@ -4343,11 +4376,7 @@ impl Lower<'_, '_, '_> {
     /// The `Copy` bound a type parameter has by default
     /// (`ref.copy.generic.default`).
     fn copy_bound(&self) -> Ty {
-        self.names.pool.intern_ty(&TyData::TraitValue {
-            def: self.names.known.copy,
-            args: TyList::EMPTY,
-            bindings: vec![],
-        })
+        self.names.pool.bare_trait(self.names.known.copy)
     }
 
     /// The first token of each bound in `bl` written after a `?`.
@@ -4551,11 +4580,7 @@ impl Lower<'_, '_, '_> {
                         continue;
                     }
                     if self.src.text(t) == "'static" {
-                        bounds.push(self.names.pool.intern_ty(&TyData::TraitValue {
-                            def: self.names.known.static_bound,
-                            args: TyList::EMPTY,
-                            bindings: vec![],
-                        }));
+                        bounds.push(self.names.pool.bare_trait(self.names.known.static_bound));
                     } else if row || g.outlives != 0 {
                         if self.r.frozen.is_none() {
                             self.diags.error(
@@ -4876,11 +4901,7 @@ impl Lower<'_, '_, '_> {
         generic.anonymous = true;
         if let Some(token) = n.direct_token(&self.src.parse.tokens, TokenKind::Lifetime) {
             if self.src.text(token) == "'static" {
-                bounds.push(self.names.pool.intern_ty(&TyData::TraitValue {
-                    def: self.names.known.static_bound,
-                    args: TyList::EMPTY,
-                    bindings: vec![],
-                }));
+                bounds.push(self.names.pool.bare_trait(self.names.known.static_bound));
             } else {
                 generic.outlives = self.lifetime_of(token, gn);
             }
@@ -4949,11 +4970,7 @@ impl Lower<'_, '_, '_> {
                     // today's reference too.
                     let counted = p.direct_token(toks, TokenKind::Star).is_some();
                     let st = if p.direct_token(toks, TokenKind::Amp).is_some() || counted {
-                        pool.intern_ty(&TyData::Ref {
-                            inner: st,
-                            mutable,
-                            counted,
-                        })
+                        pool.reference(st, mutable, counted)
                     } else {
                         // `fn.method.mut-self-struct`: `mut self` is the
                         // method's own changeable copy, of type `Self`.
@@ -5902,21 +5919,13 @@ impl Lower<'_, '_, '_> {
             h.def,
             h.name,
             true,
-            ItemData::Impl {
-                trait_: DefId::NONE,
-                trait_args: TyList::EMPTY,
-                trait_lifetimes: vec![],
-                self_lifetimes: vec![],
-                trait_slots: vec![],
+            ItemData::impl_head(
+                DefId::NONE,
+                TyList::EMPTY,
                 self_ty,
-                methods: vec![],
-                assoc: vec![],
-                assoc_lifetimes: vec![],
-                by: None,
-                kind: ImplKind::Poison,
-                fills_defaults: false,
-                skips: vec![],
-            },
+                vec![],
+                ImplKind::Poison,
+            ),
         );
         item.generics = generics;
         out.push(item);
@@ -6568,21 +6577,13 @@ impl Lower<'_, '_, '_> {
                     def,
                     self.sym(&seg),
                     true,
-                    ItemData::Impl {
-                        trait_: tr,
-                        trait_args: self.r.fill_trait_args(tr, TyList::EMPTY, Some(self_ty)),
-                        trait_lifetimes: vec![],
-                        self_lifetimes: vec![],
-                        trait_slots: vec![],
+                    ItemData::impl_head(
+                        tr,
+                        self.r.fill_trait_args(tr, TyList::EMPTY, Some(self_ty)),
                         self_ty,
-                        methods: vec![],
-                        assoc: vec![],
-                        assoc_lifetimes: vec![],
-                        by: None,
-                        kind: ImplKind::Derived,
-                        fills_defaults: false,
-                        skips: vec![],
-                    },
+                        vec![],
+                        ImplKind::Derived,
+                    ),
                 );
                 it.generics = gs;
                 out.push(it);
@@ -6670,16 +6671,8 @@ impl Lower<'_, '_, '_> {
                 }
             })
             .collect();
-        let error_ty = pool.intern_ty(&TyData::TraitValue {
-            def: known.error,
-            args: TyList::EMPTY,
-            bindings: vec![],
-        });
-        let cause_ref = pool.intern_ty(&TyData::Ref {
-            inner: error_ty,
-            mutable: false,
-            counted: true,
-        });
+        let error_ty = pool.bare_trait(known.error);
+        let cause_ref = pool.reference(error_ty, false, true);
         let cause_ty = pool.applied(known.option, cause_ref);
         let mut heads = Vec::new();
         for g in shape.generated() {
@@ -6742,11 +6735,7 @@ impl Lower<'_, '_, '_> {
             let method = g.method();
             let mdef = self.names.member(def, PathKind::Member, method);
             // `Display.to_string` and `Error.source` take `&self`.
-            let self_ref = pool.intern_ty(&TyData::Ref {
-                inner: self_ty,
-                mutable: false,
-                counted: false,
-            });
+            let self_ref = pool.reference(self_ty, false, false);
             let sig = match (g, arg) {
                 (Generated::Display, _) => {
                     FnSig::simple(vec![], vec![(self.sym("self"), self_ref)], Ty::STRING)
@@ -6781,21 +6770,7 @@ impl Lower<'_, '_, '_> {
                 def,
                 self.sym(&seg),
                 true,
-                ItemData::Impl {
-                    trait_: tr,
-                    trait_args,
-                    trait_lifetimes: vec![],
-                    self_lifetimes: vec![],
-                    trait_slots: vec![],
-                    self_ty,
-                    methods,
-                    assoc: vec![],
-                    assoc_lifetimes: vec![],
-                    by: None,
-                    kind: ImplKind::Error,
-                    fills_defaults: false,
-                    skips: vec![],
-                },
+                ItemData::impl_head(tr, trait_args, self_ty, methods, ImplKind::Error),
             );
             it.generics = gs;
             out.push(it);
@@ -7544,30 +7519,16 @@ fn lower_aliases(
                 (Some(_), Some(tests)) => tests,
                 _ => &s.scope,
             };
-            let mut low = Lower {
+            let mut low = Lower::new(
                 r,
-                names: r.cx.names,
-                src: mods[mi].src,
-                module: &mods[mi].path,
+                mods[mi].src,
+                &mods[mi].path,
                 scope,
-                kinds: &s.kinds,
-                diags: &mut scratch,
-                opaque_result: None,
-                result_paths: None,
-                kind_reported: HashSet::default(),
-                slots: None,
-                fn_written: Vec::new(),
-                held: None,
-                in_field: false,
-                locals: &locals[mi],
-                at: mods[mi].src.span(h.node).lo,
-                outer: Outer::default(),
-                outer_lists: Vec::new(),
-                outer_self: None,
-                outer_trait: None,
-                outer_takes_self: false,
-                chains: Vec::new(),
-            };
+                &s.kinds,
+                &mut scratch,
+                &locals[mi],
+            );
+            low.at = mods[mi].src.span(h.node).lo;
             let gl = Src::child(h.node, SyntaxKind::GenericParameterList);
             let scans = match h.kind {
                 HeadKind::Alias => [Some(h.node), None],
@@ -7620,30 +7581,15 @@ fn lower_aliases(
             }
             let mut dropped = DiagBuf::default();
             let alias = h.kind == HeadKind::Alias;
-            let mut low = Lower {
+            let mut low = Lower::new(
                 r,
-                names: r.cx.names,
                 src,
-                module: &mods[mi].path,
+                &mods[mi].path,
                 scope,
-                kinds: &*kinds,
-                diags: if alias { diags } else { &mut dropped },
-                opaque_result: None,
-                result_paths: None,
-                kind_reported: HashSet::default(),
-                slots: None,
-                fn_written: Vec::new(),
-                held: None,
-                in_field: false,
-                locals: &locals[mi],
-                at: 0,
-                outer: Outer::default(),
-                outer_lists: Vec::new(),
-                outer_self: None,
-                outer_trait: None,
-                outer_takes_self: false,
-                chains: Vec::new(),
-            };
+                &*kinds,
+                if alias { diags } else { &mut dropped },
+                &locals[mi],
+            );
             match h.kind {
                 HeadKind::Alias => low.alias_item(h, cyclic, &mut out[mi]),
                 HeadKind::Trait => low.record_trait_header(h),
@@ -9196,30 +9142,7 @@ pub fn build_unit(
             ];
             for (scope, diags, test) in parts {
                 let Some(scope) = scope else { continue };
-                let mut low = Lower {
-                    r: &r,
-                    names: cx.names,
-                    src: m.src,
-                    module: &m.path,
-                    scope,
-                    kinds: &kinds,
-                    diags,
-                    opaque_result: None,
-                    result_paths: None,
-                    kind_reported: HashSet::default(),
-                    slots: None,
-                    fn_written: Vec::new(),
-                    held: None,
-                    in_field: false,
-                    locals: &locals,
-                    at: 0,
-                    outer: Outer::default(),
-                    outer_lists: Vec::new(),
-                    outer_self: None,
-                    outer_trait: None,
-                    outer_takes_self: false,
-                    chains: Vec::new(),
-                };
+                let mut low = Lower::new(&r, m.src, &m.path, scope, &kinds, diags, &locals);
                 // The aliases are lowered already (`lower_aliases`).
                 for h in hs
                     .iter()
@@ -9349,30 +9272,7 @@ pub fn build_unit(
             .collect();
         let no_locals = crate::Locals::default();
         for (m, o) in mods.iter().zip(&out.modules) {
-            let mut low = Lower {
-                r: &r,
-                names: cx.names,
-                src: m.src,
-                module: &m.path,
-                scope: &o.scope,
-                kinds: &o.kinds,
-                diags,
-                opaque_result: None,
-                result_paths: None,
-                kind_reported: HashSet::default(),
-                slots: None,
-                fn_written: Vec::new(),
-                held: None,
-                in_field: false,
-                locals: &no_locals,
-                at: 0,
-                outer: Outer::default(),
-                outer_lists: Vec::new(),
-                outer_self: None,
-                outer_trait: None,
-                outer_takes_self: false,
-                chains: Vec::new(),
-            };
+            let mut low = Lower::new(&r, m.src, &m.path, &o.scope, &o.kinds, diags, &no_locals);
             low.check_module_decorators(&items);
         }
     }

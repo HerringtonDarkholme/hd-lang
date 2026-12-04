@@ -566,21 +566,6 @@ impl Instance for WasmtimeInstance {
             self.trapped(&e);
         }
     }
-    fn call_test(&mut self, case: u32) -> Poll<Outcome> {
-        if let Some(outcome) = &self.done {
-            return Poll::Ready(outcome.clone());
-        }
-        let Some(instance) = self.instance else {
-            return Poll::Ready(Outcome::Internal("the instance has no live exports".into()));
-        };
-        // One dispatcher serves every case; a number past them traps.
-        let poll = match instance.get_typed_func::<(i32, i32), i32>(&mut self.store, "hd.test") {
-            Ok(poll) => poll,
-            Err(error) => return Poll::Ready(Outcome::Internal(format!("`hd.test`: {error}"))),
-        };
-        self.poll = Some(EntryPoll::Test(poll, case.cast_signed()));
-        self.step()
-    }
     /// Waits for at least one completion. The returned batch is delivered
     /// only by wake; no exchange-buffer preload is required or performed.
     fn completed(&mut self) -> Vec<u32> {

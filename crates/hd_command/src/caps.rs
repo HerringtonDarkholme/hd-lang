@@ -182,10 +182,7 @@ pub(crate) fn required(program: &crate::disk::Program, out: &hd_driver::Output) 
                 &format!("{who} requires `{}`{row}, but {tables}", need.selectors[0]),
             );
             let (file, line, column) = out.locate(need.span);
-            let (_, end_line, end_column) = out.locate(hd_base::Span {
-                lo: need.span.hi,
-                ..need.span
-            });
+            let (_, end_line, end_column) = out.locate(need.span.after());
             diag.file = Some(file);
             diag.line = Some(line);
             diag.column = Some(column);

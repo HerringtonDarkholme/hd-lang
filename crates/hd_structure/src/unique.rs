@@ -149,9 +149,5 @@ fn call(g: &mut Gen<'_, '_>, (module, name): (&str, &str), targs: &[Ty], r: Ref)
 }
 
 fn mut_ref(cx: &Cx<'_, '_>, inner: Ty) -> Ty {
-    cx.names.pool.intern_ty(&TyData::Ref {
-        inner,
-        mutable: true,
-        counted: false,
-    })
+    cx.names.pool.reference(inner, true, false)
 }

@@ -613,13 +613,7 @@ impl Ck<'_, '_> {
                         self.diags.add_fix(
                             "mark the parameter as a row parameter",
                             hd_diag::FixSafety::Exact,
-                            &[(
-                                Span {
-                                    hi: span.lo,
-                                    ..span
-                                },
-                                "$",
-                            )],
+                            &[(span.before(), "$")],
                         );
                     }
                 }
@@ -891,10 +885,7 @@ impl Ck<'_, '_> {
                 );
                 self.err(Code::GenericKindMismatch, n, &msg);
                 let span = self.cx.src.span(n);
-                let at = Span {
-                    hi: span.lo,
-                    ..span
-                };
+                let at = span.before();
                 self.diags.add_fix(
                     "insert `$` before the key",
                     hd_diag::FixSafety::Exact,

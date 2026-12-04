@@ -102,15 +102,7 @@ fn inst(pool: hd_types::Types<'_>, m: &Member, t: Ty) -> Ty {
         Owner::Trait {
             def, self_ty, args, ..
         } => {
-            let t = pool.subst(t, &|p: ParamRef| {
-                if p.owner != *def {
-                    None
-                } else if p.index == 0 {
-                    Some(*self_ty)
-                } else {
-                    args.get(p.index as usize - 1).copied()
-                }
-            });
+            let t = pool.subst_trait_params(t, *def, Some(*self_ty), args);
             with_assoc_args(pool, t, *def, pool.list(args))
         }
     }
@@ -748,10 +740,7 @@ impl Ck<'_, '_> {
             return;
         }
         for (a, b) in fp.into_iter().zip(wp).chain([(fr, wr)]) {
-            let snap = self.infer.snapshot();
-            if self.infer.unify(pool, a, b).is_err() {
-                self.infer.rollback(snap);
-            }
+            self.unify_now(a, b);
         }
     }
 
@@ -1092,11 +1081,7 @@ impl Ck<'_, '_> {
         let mutates = matches!(op, IntrinsicOp::ListPush | IntrinsicOp::MapRemove);
         let unbound_ref = mutates && bound.is_none();
         let first_ty = if unbound_ref {
-            pool.intern_ty(&TyData::Ref {
-                inner: self.resolved(self_ty),
-                mutable: true,
-                counted: false,
-            })
+            pool.reference(self.resolved(self_ty), true, false)
         } else {
             self_ty
         };
@@ -1191,34 +1176,17 @@ impl Ck<'_, '_> {
         }
         let pool = self.pool();
         let (trait_, _, _) = m.owner.trait_parts()?;
-        if pool.has_opaque(m.sig.ret) {
-            let name = self
-                .cx
-                .lookup
-                .item(m.def)
-                .map_or("method", |item| self.cx.names.text(item.name));
-            self.err(Code::DynMemberUnavailable, n, &format!(
-                "`{name}` returns `impl Trait`, which is unavailable on a trait value; use a generic bound instead"
-            ));
-            return Ok(self.poison_value(n));
-        }
-        if m.sig.needs_static_call() {
-            let name = self
-                .cx
-                .lookup
-                .item(m.def)
-                .map_or("method", |item| self.cx.names.text(item.name));
-            let message = super::call::dyn_type_param_message(name, &m.sig);
+        let name = self
+            .cx
+            .lookup
+            .item(m.def)
+            .map_or("method", |item| self.cx.names.text(item.name));
+        if let Some(message) = super::call::dyn_unavailable(pool, name, &m.sig, m.sig.ret) {
             self.err(Code::DynMemberUnavailable, n, &message);
             return Ok(self.poison_value(n));
         }
         let changes = self.changes_receiver(&m.sig);
         if changes && !writable {
-            let name = self
-                .cx
-                .lookup
-                .item(m.def)
-                .map_or("method", |item| self.cx.names.text(item.name));
             let message = format!(
                 "`{name}` changes its receiver, but this method reference has a read-only `&dyn` receiver; use `&mut dyn`"
             );

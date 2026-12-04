@@ -631,16 +631,8 @@ fn init_steps(
             .any(|s| s.kind() != SyntaxKind::FnDecl && crate::tests::has_try(*s));
     let ret = if script_try {
         let known = cx.names.known;
-        let dyn_error = pool.intern_ty(&hd_types::TyData::TraitValue {
-            def: known.error,
-            args: hd_types::TyList::EMPTY,
-            bindings: vec![],
-        });
-        let dyn_error = pool.intern_ty(&hd_types::TyData::Ref {
-            inner: dyn_error,
-            mutable: false,
-            counted: true,
-        });
+        let dyn_error = pool.bare_trait(known.error);
+        let dyn_error = pool.reference(dyn_error, false, true);
         pool.intern_ty(&hd_types::TyData::Adt(
             AdtId::Declared(known.result),
             pool.list(&[Ty::VOID, dyn_error]),

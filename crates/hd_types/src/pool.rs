@@ -1126,6 +1126,14 @@ impl InternPool {
         self.types().intern_ty(t)
     }
     #[must_use]
+    pub fn bare_trait(&self, def: DefId) -> Ty {
+        self.types().bare_trait(def)
+    }
+    #[must_use]
+    pub fn reference(&self, inner: Ty, mutable: bool, counted: bool) -> Ty {
+        self.types().reference(inner, mutable, counted)
+    }
+    #[must_use]
     pub fn get(&self, t: Ty) -> TyData {
         self.types().get(t)
     }
@@ -2533,6 +2541,42 @@ impl<'a> Types<'a> {
         })
     }
 
+    /// The reference type to `inner`, mutable or not, counted or local.
+    #[must_use]
+    pub fn reference(self, inner: Ty, mutable: bool, counted: bool) -> Ty {
+        self.intern_ty(&TyData::Ref {
+            inner,
+            mutable,
+            counted,
+        })
+    }
+
+    /// The trait value of `def` with no arguments and no bindings.
+    #[must_use]
+    pub fn bare_trait(self, def: DefId) -> Ty {
+        self.intern_ty(&TyData::TraitValue {
+            def,
+            args: TyList::EMPTY,
+            bindings: vec![],
+        })
+    }
+
+    /// [`Self::subst`] of `trait_`'s parameters: index 0 is `Self`, kept
+    /// when `self_ty` is `None`, and index k is `args[k - 1]`, kept past the
+    /// end; a parameter of another owner stays.
+    #[must_use]
+    pub fn subst_trait_params(self, t: Ty, trait_: DefId, self_ty: Option<Ty>, args: &[Ty]) -> Ty {
+        self.subst(t, &|p| {
+            if p.owner != trait_ {
+                None
+            } else if p.index == 0 {
+                self_ty
+            } else {
+                args.get(usize::from(p.index) - 1).copied()
+            }
+        })
+    }
+
     /// The function type from `params` to `result` with effect row `row`,
     /// to finish and intern ([`FnTy`]).
     pub fn fn_ty(self, params: TyList, result: Ty, row: RowId) -> FnTy<'a> {
@@ -3002,11 +3046,7 @@ mod tests {
         let chain = |n: u32| {
             let pool = InternPool::new();
             let before = pool.item_count();
-            let mut r = pool.intern_ty(&TyData::Ref {
-                inner: Ty::I32,
-                mutable: false,
-                counted: false,
-            });
+            let mut r = pool.reference(Ty::I32, false, false);
             let mut f = Ty::I32;
             for _ in 0..n {
                 r = pool.product(pool.list(&[r, r]), None);
@@ -3052,13 +3092,7 @@ mod tests {
         use super::{FnDeps, Inputs, InternPool, RowId, Ty, TyData};
         let pool = InternPool::new();
         let t = pool.types();
-        let r = |inner, counted| {
-            pool.intern_ty(&TyData::Ref {
-                inner,
-                mutable: true,
-                counted,
-            })
-        };
+        let r = |inner, counted| pool.reference(inner, true, counted);
         let local = r(Ty::I32, false);
         let counted = r(local, true);
         assert_eq!((t.ref_slots(local), t.ref_slots(counted)), (1, 1));
@@ -3221,11 +3255,7 @@ mod tests {
         for item in [Ty::I32, variable] {
             for mutable in [false, true] {
                 for counted in [false, true] {
-                    let reference = p.intern_ty(&TyData::Ref {
-                        inner: item,
-                        mutable,
-                        counted,
-                    });
+                    let reference = p.reference(item, mutable, counted);
                     assert_eq!(p.ref_inner(reference), item);
                     if !reference.is_local() {
                         assert_eq!(g.ref_inner(reference), item);
@@ -3386,11 +3416,11 @@ mod tests {
                     s.spawn(|| {
                         (0..2000u32)
                             .map(|n| {
-                                let o = p.intern_ty(&TyData::Ref {
-                                    inner: Ty::prim(Prim::ALL[(n % 14) as usize]),
-                                    mutable: false,
-                                    counted: false,
-                                });
+                                let o = p.reference(
+                                    Ty::prim(Prim::ALL[(n % 14) as usize]),
+                                    false,
+                                    false,
+                                );
                                 p.list(&[o, Ty::prim(Prim::ALL[(n / 14 % 14) as usize])])
                             })
                             .collect()
@@ -3678,11 +3708,7 @@ mod tests {
     fn an_open_map_gives_an_instance_result_the_written_inputs() {
         let pool = InternPool::new();
         let types = pool.types();
-        let r = pool.intern_ty(&TyData::Ref {
-            inner: Ty::I32,
-            mutable: false,
-            counted: false,
-        });
+        let r = pool.reference(Ty::I32, false, false);
         let t = pool.intern_ty(&TyData::Param(ParamRef {
             owner: DefId::from_raw(1),
             index: 0,
@@ -3723,11 +3749,7 @@ mod tests {
     fn an_instance_result_shares_the_lifetimes_of_its_parameters_inputs() {
         let pool = InternPool::new();
         let types = pool.types();
-        let r = pool.intern_ty(&TyData::Ref {
-            inner: Ty::I32,
-            mutable: false,
-            counted: false,
-        });
+        let r = pool.reference(Ty::I32, false, false);
         let param = |index| {
             pool.intern_ty(&TyData::Param(ParamRef {
                 owner: DefId::from_raw(1),
@@ -3769,13 +3791,7 @@ mod tests {
     fn an_instance_map_follows_each_shape_a_type_parameter_fills() {
         let pool = InternPool::new();
         let types = pool.types();
-        let rf = |inner, counted| {
-            pool.intern_ty(&TyData::Ref {
-                inner,
-                mutable: false,
-                counted,
-            })
-        };
+        let rf = |inner, counted| pool.reference(inner, false, counted);
         let r = rf(Ty::I32, false);
         let param = |index| {
             pool.intern_ty(&TyData::Param(ParamRef {
@@ -3866,11 +3882,7 @@ mod tests {
             .spawn(|| {
                 let pool = InternPool::new();
                 let types = pool.types();
-                let r = pool.intern_ty(&TyData::Ref {
-                    inner: Ty::I32,
-                    mutable: false,
-                    counted: false,
-                });
+                let r = pool.reference(Ty::I32, false, false);
                 let t = pool.intern_ty(&TyData::Param(ParamRef {
                     owner: DefId::from_raw(1),
                     index: 0,
@@ -4044,13 +4056,7 @@ mod tests {
             .spawn(|| {
                 let pool = InternPool::new();
                 let types = pool.types();
-                let reference = |counted| {
-                    pool.intern_ty(&TyData::Ref {
-                        inner: Ty::I32,
-                        mutable: true,
-                        counted,
-                    })
-                };
+                let reference = |counted| pool.reference(Ty::I32, true, counted);
                 let function = |r, deps| {
                     pool.intern_ty(&TyData::Fn {
                         params: pool.list(&[r]),
@@ -4099,13 +4105,7 @@ mod tests {
         let pool = InternPool::new();
         let kinds: Vec<Ty> = [(false, false), (true, false), (false, true), (true, true)]
             .into_iter()
-            .map(|(mutable, counted)| {
-                pool.intern_ty(&TyData::Ref {
-                    inner: Ty::I32,
-                    mutable,
-                    counted,
-                })
-            })
+            .map(|(mutable, counted)| pool.reference(Ty::I32, mutable, counted))
             .collect();
         let local = kinds[0];
         let types = pool.types();
@@ -4171,11 +4171,7 @@ mod tests {
         use crate::pool::FnDeps;
         let pool = InternPool::new();
         let types = pool.types();
-        let local = pool.intern_ty(&TyData::Ref {
-            inner: Ty::I32,
-            mutable: false,
-            counted: false,
-        });
+        let local = pool.reference(Ty::I32, false, false);
         let lending = |deps| {
             pool.intern_ty(&TyData::Fn {
                 params: pool.list(&[local]),

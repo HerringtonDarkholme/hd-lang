@@ -93,13 +93,7 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
                     lifetimes: vec![],
                 },
             );
-            let bound = |def| {
-                pool.intern_ty(&TyData::TraitValue {
-                    def,
-                    args: TyList::EMPTY,
-                    bindings: vec![],
-                })
-            };
+            let bound = |def| pool.bare_trait(def);
             // A collection's items copy (`ref.copy.collections`).
             let copy = bound(names.known.copy);
             let mut list_gens = gens(names, &["T"]);
@@ -160,11 +154,7 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
                 },
             );
             let any = names.item(module, "Any");
-            let any_tv = pool.intern_ty(&TyData::TraitValue {
-                def: any,
-                args: TyList::EMPTY,
-                bindings: vec![],
-            });
+            let any_tv = pool.bare_trait(any);
             item("Any", vec![], ItemData::Trait(TraitData::default()));
             for n in ["AnyVal", "AnyRef"] {
                 item(
@@ -197,11 +187,7 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
             // hold one (ref.box.local).
             let bx = names.item(module, "box");
             let t = param(names, bx, 0);
-            let boxed = pool.intern_ty(&TyData::Ref {
-                inner: t,
-                mutable: true,
-                counted: true,
-            });
+            let boxed = pool.reference(t, true, true);
             let sig = FnSig::simple(gens(names, &["T"]), vec![(sym(names, "value"), t)], boxed);
             out.push(Item::new(
                 bx,
@@ -263,11 +249,7 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
         }
         known::OPS_MODULE => {
             let tr = names.item(module, "Fn");
-            let tuple = pool.intern_ty(&TyData::TraitValue {
-                def: names.known.tuple,
-                args: TyList::EMPTY,
-                bindings: vec![],
-            });
+            let tuple = pool.bare_trait(names.known.tuple);
             let mut g = gens(names, &["I", "O", "R"]);
             g[0].bound = Some(names.known.tuple);
             g[0].bounds = vec![tuple];
@@ -287,14 +269,7 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
             let mut sig = FnSig::simple(
                 vec![],
                 vec![
-                    (
-                        sym(names, "self"),
-                        pool.intern_ty(&TyData::Ref {
-                            inner: self_ty,
-                            mutable: false,
-                            counted: false,
-                        }),
-                    ),
+                    (sym(names, "self"), pool.reference(self_ty, false, false)),
                     (sym(names, "args"), input),
                 ],
                 output,
@@ -385,26 +360,12 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
                 g[0].bounds = vec![bound];
                 let mut params = Vec::new();
                 if has_receiver {
-                    params.push((
-                        sym(names, "self"),
-                        pool.intern_ty(&TyData::Ref {
-                            inner: self_ty,
-                            mutable: false,
-                            counted: false,
-                        }),
-                    ));
+                    params.push((sym(names, "self"), pool.reference(self_ty, false, false)));
                 }
                 // The walker, describer or source sits behind `&mut`
                 // (annot.structure.protocol-ref): its methods take
                 // `&mut self`.
-                params.push((
-                    sym(names, "p"),
-                    pool.intern_ty(&TyData::Ref {
-                        inner: p,
-                        mutable: true,
-                        counted: false,
-                    }),
-                ));
+                params.push((sym(names, "p"), pool.reference(p, true, false)));
                 let ok = if ret_self { self_ty } else { Ty::VOID };
                 method(name, FnSig::simple(g, params, result(ok, err)));
             }

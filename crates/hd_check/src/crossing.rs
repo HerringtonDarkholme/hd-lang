@@ -146,7 +146,6 @@ fn global_holds(
             args: hd_types::TyList::EMPTY,
         },
         bindings: vec![],
-        mut_: false,
     };
     let mut fuel = hd_base::Fuel::new(hd_base::Fuel::BODY_DEFAULT);
     matches!(

@@ -14,11 +14,7 @@ fn dependency_queries_and_referent_queries_keep_their_domains() {
     assert_eq!(types.fn_ty_deps(tuple), None);
     for counted in [false, true] {
         for mutable in [false, true] {
-            let reference = types.intern_ty(&TyData::Ref {
-                inner: tuple,
-                mutable,
-                counted,
-            });
+            let reference = types.reference(tuple, mutable, counted);
             assert_eq!(types.ref_inner(reference), tuple);
             assert_eq!(types.fn_ty_deps(reference), None);
         }
@@ -46,13 +42,7 @@ impl TyMap for RowMap {
 fn child_mapping_treats_row_and_context_as_one_row_child() {
     let pool = InternPool::new();
     let types = pool.types();
-    let key = |raw| {
-        types.intern_ty(&TyData::TraitValue {
-            def: DefId::from_raw(raw),
-            args: TyList::EMPTY,
-            bindings: vec![],
-        })
-    };
+    let key = |raw| types.bare_trait(DefId::from_raw(raw));
     let row = types.row(&RowData {
         keys: vec![key(1)],
         params: vec![],

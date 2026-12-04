@@ -21,9 +21,7 @@ use hd_project::BODY_INDENT;
 use crate::snapshot_update::Site;
 
 use hd_project::SourceSet as _;
-use hd_run::tests_model::{
-    Case, CaseKey, CaseKind, CaseResult, ProgramKey, ReleaseCursor, TestPlan,
-};
+use hd_run::tests_model::{Case, CaseKey, CaseResult, ProgramKey, ReleaseCursor, TestPlan};
 
 use crate::affected;
 use crate::caps::CapFlag;
@@ -1551,7 +1549,6 @@ fn run(
                     row: 0,
                 },
                 name: c.name.clone(),
-                kind: CaseKind::It,
                 module: c.module.clone(),
                 export: c.run.map_or(u32::MAX, |r| r.0),
             })
@@ -2078,12 +2075,6 @@ impl Report {
                     }
                     let _ = writeln!(t, "    repro: {repro}");
                     ("failed", panic)
-                }
-                CaseResult::TimedOut => {
-                    self.failed += 1;
-                    self.failing.push(i);
-                    let _ = writeln!(t, "PANIC {at}: {name}\n    panic: time-limit");
-                    ("failed", "panic: time-limit".to_owned())
                 }
                 CaseResult::Ignored { reason } => {
                     self.ignored += 1;

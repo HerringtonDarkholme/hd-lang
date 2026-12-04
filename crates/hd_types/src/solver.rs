@@ -186,12 +186,10 @@ pub enum Goal {
     Implements {
         tref: TraitRef,
         bindings: Vec<(DefId, Ty)>,
-        mut_: bool,
     },
     Instantiations {
         self_ty: Ty,
         trait_: DefId,
-        mut_: bool,
     },
     /// The trait part of method lookup (§6.5): `traits` are the
     /// available traits that declare `name`, from the asking module's
@@ -215,7 +213,6 @@ pub enum GoalKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CanonGoal {
     pub kind: GoalKind,
-    pub mut_: bool,
     pub n_vars: u8,
     pub trait_: DefId,
     pub self_ty: Ty,
@@ -258,7 +255,6 @@ pub struct ParamEnv {
     clause_trait: Vec<DefId>,
     clause_args: Vec<TyList>,
     clause_bindings: Vec<Vec<(DefId, Ty)>>,
-    clause_mut: Vec<bool>,
     by_self: HashMap<Ty, Vec<u32>>,
     first_trait: HashMap<(Ty, DefId), u32>,
     present: HashMap<(Ty, DefId, TyList), u32>,
@@ -319,7 +315,6 @@ impl ParamEnv {
         trait_: DefId,
         args: TyList,
         bindings: Vec<(DefId, Ty)>,
-        mut_: bool,
     ) -> bool {
         let i = self.clause_self.len();
         let at = u32::try_from(i).unwrap_or(u32::MAX);
@@ -346,7 +341,6 @@ impl ParamEnv {
         self.clause_trait.push(trait_);
         self.clause_args.push(args);
         self.clause_bindings.push(bindings);
-        self.clause_mut.push(mut_);
         self.projection_walk.changed((self_ty, trait_, Some(args)));
         self.projection_walk.changed((self_ty, trait_, None));
         true
@@ -426,7 +420,6 @@ impl ParamEnv {
             }
         }
         self.clause_bindings.truncate(n);
-        self.clause_mut.truncate(n);
         self.keys.truncate(n);
         while let Some(&(p, end)) = self.elaborated.last()
             && end as usize > n
@@ -592,7 +585,6 @@ pub enum PlanStep {
         param: u8,
         trait_: DefId,
         args: TyList,
-        mut_: bool,
     },
     /// `P < Tr[A, Name = Q]` with `Q` a bare impl parameter: `Q` is the
     /// normal form of `<P as Tr[A]>::Name` (`trait.overlap.constrained-binding`).
@@ -1261,7 +1253,7 @@ pub struct MemoStats {
 /// An environment's last clause and the key of the clauses before it:
 /// what `EnvKey` interns. A clause's origin is its index, the length of
 /// the chain, so equal clause lists get equal keys.
-type EnvLink = (EnvKey, Ty, DefId, TyList, Vec<(DefId, Ty)>, bool);
+type EnvLink = (EnvKey, Ty, DefId, TyList, Vec<(DefId, Ty)>);
 
 /// The key of `env`'s clauses `0..=i`, given the key of those before.
 fn env_link(m: &mut HashMap<EnvLink, EnvKey>, parent: EnvKey, env: &ParamEnv, i: usize) -> EnvKey {
@@ -1271,7 +1263,6 @@ fn env_link(m: &mut HashMap<EnvLink, EnvKey>, parent: EnvKey, env: &ParamEnv, i:
         env.clause_trait[i],
         env.clause_args[i],
         env.clause_bindings[i].clone(),
-        env.clause_mut[i],
     );
     let next = EnvKey(crate::word(m.len() + 1));
     *m.entry(link).or_insert(next)
@@ -1846,7 +1837,6 @@ pub fn canonicalize(
     pool: Types<'_>,
     kind: GoalKind,
     tref: TraitRef,
-    mut_: bool,
     shared: Option<&mut CanonMemo>,
 ) -> (CanonGoal, CanonVars) {
     let mut vars = CanonVars::default();
@@ -1859,7 +1849,6 @@ pub fn canonicalize(
     drop(leaves);
     let goal = CanonGoal {
         kind,
-        mut_,
         n_vars: u8::try_from(vars.map.len()).unwrap_or(u8::MAX),
         trait_: tref.trait_,
         self_ty,
@@ -2679,12 +2668,12 @@ impl Reads {
     }
 }
 
-/// The goals the search memoizes, with their `mut_` flag.
+/// The goals the search memoizes.
 #[derive(Clone, Copy)]
 enum Ask {
-    Implements(TraitRef, bool),
+    Implements(TraitRef),
     /// The self type and the trait.
-    Instantiations(Ty, DefId, bool),
+    Instantiations(Ty, DefId),
 }
 
 /// A goal's outcome at one depth (§7.3).
@@ -2767,19 +2756,18 @@ impl<'s, 'a> Search<'s, 'a> {
     /// asks without a lookup or an entry.
     fn goal(&mut self, ask: Ask, depth: u32, root: bool, memo: bool) -> StageResult<Outcome> {
         let pool = self.cx.pool;
-        let (kind, tref, mut_) = match ask {
-            Ask::Implements(t, m) => (GoalKind::Implements, t, m),
-            Ask::Instantiations(s, tr, m) => (
+        let (kind, tref) = match ask {
+            Ask::Implements(t) => (GoalKind::Implements, t),
+            Ask::Instantiations(s, tr) => (
                 GoalKind::Instantiations,
                 TraitRef {
                     trait_: tr,
                     self_ty: s,
                     args: TyList::EMPTY,
                 },
-                m,
             ),
         };
-        let (cg, vars) = canonicalize(pool, kind, tref, mut_, Some(&mut self.cx.body_memo.canon));
+        let (cg, vars) = canonicalize(pool, kind, tref, Some(&mut self.cx.body_memo.canon));
         // More variables than placeholders: asked, never memoized (§7.5).
         let memo = memo && vars.map.len() < usize::from(u8::MAX);
         // §2.2's scopes: a goal with no placeholder is `Global`, or `Env`
@@ -2817,8 +2805,8 @@ impl<'s, 'a> Search<'s, 'a> {
         let (cstart, rstart, sstart) = (self.children.len(), self.reads.len(), self.scoped);
         self.stack.push(key);
         let r = match ask {
-            Ask::Implements(t, _) => self.implements(&key, cg, t, depth, root),
-            Ask::Instantiations(s, tr, _) => self.instantiations(&key, s, tr, depth, root),
+            Ask::Implements(t) => self.implements(&key, cg, t, depth, root),
+            Ask::Instantiations(s, tr) => self.instantiations(&key, s, tr, depth, root),
         };
         self.stack.pop();
         let (out, heads) = r?;
@@ -3402,7 +3390,7 @@ impl<'s, 'a> Search<'s, 'a> {
                 self_ty,
                 args: TyList::EMPTY,
             };
-            let o = self.goal(Ask::Implements(sub, false), depth + 1, false, true)?;
+            let o = self.goal(Ask::Implements(sub), depth + 1, false, true)?;
             height = height.max(above(o.height));
             match o.answer {
                 Answer::Holds { .. } => {}
@@ -3467,7 +3455,7 @@ impl<'s, 'a> Search<'s, 'a> {
         let mut k = 0;
         while let Some(&(step, sub)) = goals.get(k) {
             k += 1;
-            let o = self.goal(Ask::Implements(sub, false), depth + 1, false, true)?;
+            let o = self.goal(Ask::Implements(sub), depth + 1, false, true)?;
             height = height.max(above(o.height));
             // The default `Copy` bound on an argument still open waits for
             // the construction that fixes it, which checks it there
@@ -3843,7 +3831,7 @@ impl Search<'_, '_> {
                 let mut residual = Vec::new();
                 let mut dropped = false;
                 for (i, sub) in goals {
-                    let o = self.goal(Ask::Implements(sub, false), depth + 1, false, true)?;
+                    let o = self.goal(Ask::Implements(sub), depth + 1, false, true)?;
                     height = height.max(above(o.height));
                     match o.answer {
                         Answer::Holds { .. } => {}
@@ -3904,7 +3892,7 @@ impl Search<'_, '_> {
                 let Some(&(_, sub)) = goals.iter().find(|(k, _)| *k == i) else {
                     continue;
                 };
-                let o = self.goal(Ask::Implements(sub, false), depth + 1, false, true)?;
+                let o = self.goal(Ask::Implements(sub), depth + 1, false, true)?;
                 height = height.max(above(o.height));
                 match o.answer {
                     Answer::Holds { obligations, .. } => {
@@ -3970,7 +3958,7 @@ impl Search<'_, '_> {
                 self_ty,
                 args: TyList::EMPTY,
             };
-            let (leaf, _) = canonicalize(pool, GoalKind::Instantiations, tref, false, None);
+            let (leaf, _) = canonicalize(pool, GoalKind::Instantiations, tref, None);
             return done(Answer::Fails(Box::new(FailInfo {
                 leaf,
                 chain: vec![],
@@ -3991,7 +3979,7 @@ impl Search<'_, '_> {
         let mut all = Vec::new();
         for tr in traits {
             match self
-                .goal(Ask::Instantiations(s, *tr, false), 0, true, true)?
+                .goal(Ask::Instantiations(s, *tr), 0, true, true)?
                 .answer
             {
                 Answer::Candidates(c) => all.extend(c),
@@ -4032,19 +4020,11 @@ impl Solver for TableSolver {
         match goal {
             // Bindings do not reach the answer yet, so a goal that has
             // some is asked without the memo, whose key leaves them out.
-            Goal::Implements {
-                tref,
-                bindings,
-                mut_,
-            } => Ok(s
-                .goal(Ask::Implements(*tref, *mut_), 1, true, bindings.is_empty())?
+            Goal::Implements { tref, bindings } => Ok(s
+                .goal(Ask::Implements(*tref), 1, true, bindings.is_empty())?
                 .answer),
-            Goal::Instantiations {
-                self_ty,
-                trait_,
-                mut_,
-            } => {
-                let ask = Ask::Instantiations(*self_ty, *trait_, *mut_);
+            Goal::Instantiations { self_ty, trait_ } => {
+                let ask = Ask::Instantiations(*self_ty, *trait_);
                 Ok(s.goal(ask, 1, true, true)?.answer)
             }
             Goal::Methods {
@@ -4056,10 +4036,7 @@ impl Solver for TableSolver {
     fn select(&self, cx: &mut SolveCx<'_>, tref: ConcreteTraitRef) -> StageResult<Selection> {
         let mut fuel = Fuel::new(Fuel::BODY_DEFAULT);
         let mut s = Search::new(cx, &mut fuel);
-        match s
-            .goal(Ask::Implements(tref.0, false), 0, true, true)?
-            .answer
-        {
+        match s.goal(Ask::Implements(tref.0), 0, true, true)?.answer {
             Answer::Holds {
                 evidence: Evidence::Impl { row, args },
                 ..
@@ -4760,11 +4737,7 @@ mod tests {
                 assert_eq!(match_ty(p, owner, a, b, &mut binds), M::Yes);
                 assert_eq!(binds, [Some(Ty::I32)]);
                 // Rows match keys by trait, rather than their sorted type IDs.
-                let extra = p.intern_ty(&TyData::TraitValue {
-                    def: DefId::from_raw(4),
-                    args: TyList::EMPTY,
-                    bindings: Vec::new(),
-                });
+                let extra = p.bare_trait(DefId::from_raw(4));
                 let row = |keys| {
                     p.intern_ty(&TyData::Row(p.row(&RowData {
                         keys,
@@ -4993,8 +4966,8 @@ mod tests {
             self_ty: p.intern_ty(&TyData::Adt(AdtId::Declared(list), p.list(&[v]))),
             args: TyList::EMPTY,
         };
-        let (a, _) = canonicalize(p1, GoalKind::Implements, g(p1, v3), false, None);
-        let (b, vars) = canonicalize(p2, GoalKind::Implements, g(p2, v0), false, None);
+        let (a, _) = canonicalize(p1, GoalKind::Implements, g(p1, v3), None);
+        let (b, vars) = canonicalize(p2, GoalKind::Implements, g(p2, v0), None);
         assert!(!a.self_ty.is_local(), "canonical goals are global");
         assert_eq!(a, b);
         assert_eq!(vars.map.len(), 1);
@@ -5032,8 +5005,8 @@ mod tests {
         ];
         let mut memo = super::CanonMemo::default();
         for g in goals {
-            let plain = canonicalize(p, GoalKind::Implements, g, false, None);
-            let shared = canonicalize(p, GoalKind::Implements, g, false, Some(&mut memo));
+            let plain = canonicalize(p, GoalKind::Implements, g, None);
+            let shared = canonicalize(p, GoalKind::Implements, g, Some(&mut memo));
             assert_eq!(plain, shared, "{g:?}");
         }
         assert_eq!(memo.get(&inner).map(|(_, vs)| vs.len()), Some(2));
@@ -5082,14 +5055,13 @@ mod tests {
         let goal = Goal::Implements {
             tref,
             bindings: vec![],
-            mut_: false,
         };
         let a = TableSolver
             .solve(&mut cx, &goal, &mut Fuel::new(10))
             .expect("holds");
         assert!(matches!(a, super::Answer::Holds { .. }));
         assert!(TableSolver.select(&mut cx, ConcreteTraitRef(tref)).is_ok());
-        let (cg, _) = canonicalize(p, GoalKind::Implements, tref, false, None);
+        let (cg, _) = canonicalize(p, GoalKind::Implements, tref, None);
         let key = MemoKey {
             goal: cg,
             env: super::EnvKey::EMPTY,
@@ -5353,12 +5325,11 @@ mod tests {
             let goal = Goal::Implements {
                 tref,
                 bindings: vec![],
-                mut_: false,
             };
             let answer = TableSolver
                 .solve(&mut cx, &goal, &mut Fuel::new(100))
                 .expect("solves");
-            let (cg, _) = canonicalize(p, GoalKind::Implements, tref, false, None);
+            let (cg, _) = canonicalize(p, GoalKind::Implements, tref, None);
             (answer, MemoKey::new(p, cg, EnvKey::EMPTY, universe))
         };
         let a = || match ask(&[0, 1, 2]) {
@@ -5529,12 +5500,11 @@ mod tests {
             let goal = Goal::Implements {
                 tref,
                 bindings: vec![],
-                mut_: false,
             };
             let answer = TableSolver
                 .solve(&mut cx, &goal, &mut Fuel::new(100))
                 .expect("solves");
-            let (cg, _) = canonicalize(p, GoalKind::Implements, tref, false, None);
+            let (cg, _) = canonicalize(p, GoalKind::Implements, tref, None);
             (
                 answer,
                 MemoKey::new(p, cg, EnvKey::EMPTY, universe),
@@ -5694,7 +5664,6 @@ mod tests {
         let goal = Goal::Implements {
             tref,
             bindings: vec![],
-            mut_: false,
         };
         let err = TableSolver
             .solve(&mut cx, &goal, &mut Fuel::new(100))
@@ -5723,7 +5692,6 @@ mod tests {
         let goal = Goal::Implements {
             tref,
             bindings: vec![],
-            mut_: false,
         };
         TableSolver
             .solve(&mut cx, &goal, &mut Fuel::new(100))
@@ -5744,7 +5712,6 @@ mod tests {
             param,
             trait_,
             args: TyList::EMPTY,
-            mut_: false,
         }]
     }
 
@@ -5794,7 +5761,7 @@ mod tests {
         };
         assert_eq!(
             info.leaf,
-            canonicalize(p, GoalKind::Implements, leaf, false, None).0
+            canonicalize(p, GoalKind::Implements, leaf, None).0
         );
         assert_eq!(info.reason, FailReason::NoImpl);
         let at = ImplRef {
@@ -6127,7 +6094,6 @@ mod tests {
         let inst = |self_ty| Goal::Instantiations {
             self_ty,
             trait_: pick,
-            mut_: false,
         };
         let Answer::Candidates(c) = ask(p, &t, &inst(adt(p, family, &[]))) else {
             panic!("Family has two instantiations");
@@ -6205,7 +6171,6 @@ mod tests {
         Goal::Implements {
             tref,
             bindings: vec![],
-            mut_: false,
         }
     }
 
@@ -6419,7 +6384,7 @@ mod tests {
         let (t, [show, _, boxed, _]) = show_table(g);
         let tp = param(g, DefId::from_raw(40), 0);
         let mut bounded = ParamEnv::default();
-        bounded.push(tp, show, TyList::EMPTY, vec![], false);
+        bounded.push(tp, show, TyList::EMPTY, vec![]);
         let plain = ParamEnv::default();
         let show_of = |self_ty| TraitRef {
             trait_: show,
@@ -6446,7 +6411,7 @@ mod tests {
         assert_eq!(yes.1, no.1);
         let (universe, _) = ImplUniverses::default().intern(&[]);
         let key = |tref, env| {
-            let (cg, _) = canonicalize(g, GoalKind::Implements, tref, false, None);
+            let (cg, _) = canonicalize(g, GoalKind::Implements, tref, None);
             MemoKey::new(g, cg, env, universe)
         };
         for bounded_first in [true, false] {
@@ -6506,15 +6471,15 @@ mod tests {
         assert!(env.is_empty());
         let global = GlobalMemo::default();
         assert_eq!(global.env_key(&env), EnvKey::EMPTY);
-        assert!(env.push(tp, show, TyList::EMPTY, vec![], false));
-        assert!(env.push(outer, show, TyList::EMPTY, vec![], false));
+        assert!(env.push(tp, show, TyList::EMPTY, vec![]));
+        assert!(env.push(outer, show, TyList::EMPTY, vec![]));
         env.mark_elaborated(outer);
         let before = env.clone();
         let mark = env.len();
         // The trial: a clause on a self type the mark already has, and a
         // projection's bounds.
-        assert!(env.push(tp, pick, TyList::EMPTY, vec![], false));
-        assert!(env.push(inner, show, TyList::EMPTY, vec![], false));
+        assert!(env.push(tp, pick, TyList::EMPTY, vec![]));
+        assert!(env.push(inner, show, TyList::EMPTY, vec![]));
         env.mark_elaborated(inner);
         assert!(env.elaborated(inner));
         env.truncate(mark);
@@ -6528,7 +6493,7 @@ mod tests {
         assert!(!env.contains(inner, show, TyList::EMPTY));
         assert_eq!(global.env_key(&env), global.env_key(&before));
         // The next time the body names it, its bounds go in again.
-        assert!(env.push(inner, show, TyList::EMPTY, vec![], false));
+        assert!(env.push(inner, show, TyList::EMPTY, vec![]));
         env.mark_elaborated(inner);
         assert!(env.elaborated(inner));
         assert_eq!(env.clauses_of(inner), [2]);
@@ -6536,10 +6501,10 @@ mod tests {
         // its own (`trait.binding.meaning`): no second clause.
         let (out, other) = (DefId::from_raw(50), DefId::from_raw(51));
         let changes = env.changes();
-        assert!(env.push(tp, show, TyList::EMPTY, vec![(out, Ty::I32)], false));
-        assert!(!env.push(tp, show, TyList::EMPTY, vec![(out, Ty::BOOL)], false));
-        assert!(env.push(tp, show, TyList::EMPTY, vec![(other, Ty::STRING)], false));
-        assert!(!env.push(tp, show, TyList::EMPTY, vec![], false));
+        assert!(env.push(tp, show, TyList::EMPTY, vec![(out, Ty::I32)]));
+        assert!(!env.push(tp, show, TyList::EMPTY, vec![(out, Ty::BOOL)]));
+        assert!(env.push(tp, show, TyList::EMPTY, vec![(other, Ty::STRING)]));
+        assert!(!env.push(tp, show, TyList::EMPTY, vec![]));
         assert_eq!(env.changes(), changes + 2);
         assert_eq!(env.clauses_of(tp), [0]);
         assert_eq!(
@@ -6564,10 +6529,10 @@ mod tests {
         let global = GlobalMemo::default();
         let mut env = ParamEnv::default();
         assert_eq!(env.key(), Some(EnvKey::EMPTY));
-        assert!(env.push(a, show, TyList::EMPTY, vec![], false));
+        assert!(env.push(a, show, TyList::EMPTY, vec![]));
         assert_eq!(env.key(), None);
         let one = env.renew_key(&global);
-        assert!(env.push(b, pick, TyList::EMPTY, vec![], false));
+        assert!(env.push(b, pick, TyList::EMPTY, vec![]));
         let ((), linked) = crate::work::count_env_links(|| {
             env.renew_key(&global);
         });
@@ -6576,18 +6541,12 @@ mod tests {
         assert_eq!(two, global.env_key(&env));
         // An unchanged environment keeps its key without linking.
         let ((), linked) = crate::work::count_env_links(|| {
-            assert!(!env.push(b, pick, TyList::EMPTY, vec![], false));
+            assert!(!env.push(b, pick, TyList::EMPTY, vec![]));
             assert_eq!(env.renew_key(&global), two);
         });
         assert_eq!(linked, 0);
         // A binding merged into the first clause re-keys both.
-        assert!(env.push(
-            a,
-            show,
-            TyList::EMPTY,
-            vec![(DefId::from_raw(50), Ty::I32)],
-            false
-        ));
+        assert!(env.push(a, show, TyList::EMPTY, vec![(DefId::from_raw(50), Ty::I32)],));
         assert_eq!(env.key(), None);
         let merged = env.renew_key(&global);
         assert_ne!(merged, two);
@@ -6672,7 +6631,6 @@ mod tests {
             param: 1,
             trait_: pair,
             args: g.list(&[param(g, imp, 0)]),
-            mut_: false,
         };
         let mut t = ImplTable::default();
         let (target, args) = (param(g, imp, 0), g.list(&[param(g, imp, 1)]));
@@ -6696,7 +6654,7 @@ mod tests {
         );
         let (universe, _) = ImplUniverses::default().intern(&[]);
         for (s, x) in [(Ty::I32, Ty::BOOL), (Ty::BOOL, Ty::I32)] {
-            let (cg, _) = canonicalize(g, GoalKind::Implements, goal(s, x), false, None);
+            let (cg, _) = canonicalize(g, GoalKind::Implements, goal(s, x), None);
             let key = MemoKey::new(g, cg, EnvKey::EMPTY, universe);
             let e = global.get(&key).expect("memoized");
             assert_eq!((e.kind, e.height), (MemoKind::Overflow, u8::MAX));
@@ -6769,7 +6727,6 @@ mod tests {
             param,
             trait_: eq,
             args: TyList::EMPTY,
-            mut_: false,
         };
         // impl Eq for i32; impl[A < Eq, B < Eq] Eq for Pair[A, B]
         let mut t = ImplTable::default();
@@ -6923,11 +6880,7 @@ mod tests {
     fn sealed_decls(p: Types<'_>) -> TestDecls {
         let id = DefId::from_raw;
         let point = adt(p, id(20), &[]);
-        let fancy_super = p.intern_ty(&TyData::TraitValue {
-            def: id(30),
-            args: TyList::EMPTY,
-            bindings: vec![],
-        });
+        let fancy_super = p.bare_trait(id(30));
         TestDecls {
             sealed: super::SealedTraits {
                 any: id(1),
@@ -7019,11 +6972,7 @@ mod tests {
         let color = adt(p, id(21), &[]);
         let mile = adt(p, id(22), &[]);
         let owner = adt(p, id(23), &[]);
-        let dyn_show = p.intern_ty(&TyData::TraitValue {
-            def: id(30),
-            args: TyList::EMPTY,
-            bindings: vec![],
-        });
+        let dyn_show = p.bare_trait(id(30));
         for t in [Ty::I32, Ty::STRING, Ty::VOID, pair, color, mile] {
             assert_eq!(ask(2, t), Some(AnyVal), "{:?}", p.get(t));
             assert_eq!(ask(3, t), None, "{:?}", p.get(t));
@@ -7061,7 +7010,7 @@ mod tests {
         assert_eq!(builtin_of(&a), Some(super::BuiltinImpl::AnyVal));
         let (universe, _) = ImplUniverses::default().intern(&[]);
         let key = |t| {
-            let (cg, _) = canonicalize(p, GoalKind::Implements, on(2, t), false, None);
+            let (cg, _) = canonicalize(p, GoalKind::Implements, on(2, t), None);
             MemoKey::new(p, cg, super::EnvKey::EMPTY, universe)
         };
         for t in [mile, Ty::I32] {
@@ -7088,7 +7037,7 @@ mod tests {
         let global = GlobalMemo::default();
         let tp = param(p, DefId::from_raw(40), 0);
         let mut bounded = ParamEnv::default();
-        bounded.push(tp, DefId::from_raw(3), TyList::EMPTY, vec![], false);
+        bounded.push(tp, DefId::from_raw(3), TyList::EMPTY, vec![]);
         let plain = ParamEnv::default();
         let a = ask_row(p, &decls, &bounded, &global, on(3, tp));
         assert!(
@@ -7152,11 +7101,7 @@ mod tests {
         let global = GlobalMemo::default();
         let id = DefId::from_raw;
         let list = |t| adt(p, id(50), &[t]);
-        let dyn_show = p.intern_ty(&TyData::TraitValue {
-            def: id(30),
-            args: TyList::EMPTY,
-            bindings: vec![],
-        });
+        let dyn_show = p.bare_trait(id(30));
         let func = p.intern_ty(&TyData::Fn {
             params: TyList::EMPTY,
             result: Ty::I32,
@@ -7166,13 +7111,7 @@ mod tests {
             deps: crate::pool::FnDeps::NONE,
         });
         let tuple = |elems: &[Ty]| p.product(p.list(elems), None);
-        let reference = |inner, counted| {
-            p.intern_ty(&TyData::Ref {
-                inner,
-                mutable: false,
-                counted,
-            })
-        };
+        let reference = |inner, counted| p.reference(inner, false, counted);
         // A struct or enum's lifetime argument is a local reference slot.
         let lifetime = reference(Ty::VOID, false);
         let view = adt(p, id(51), &[Ty::I32, lifetime]);
@@ -7612,7 +7551,7 @@ mod tests {
             args: TyList::EMPTY,
         });
         let mut bounded = ParamEnv::default();
-        bounded.push(tp, hash, TyList::EMPTY, vec![], false);
+        bounded.push(tp, hash, TyList::EMPTY, vec![]);
         assert!(matches!(
             tuple_ask(p, &w, (true, true), &bounded, &goal),
             Answer::Holds { .. }
@@ -7639,7 +7578,6 @@ mod tests {
             let goal = Goal::Instantiations {
                 self_ty,
                 trait_: hash,
-                mut_: false,
             };
             match tuple_ask(p, &w, (true, plans), &env, &goal) {
                 Answer::Candidates(c) => c.len(),
@@ -7756,7 +7694,6 @@ mod tests {
         let goal = Goal::Instantiations {
             self_ty: adt(p, family, &[]),
             trait_: pick,
-            mut_: false,
         };
         let (global, env) = (GlobalMemo::default(), ParamEnv::default());
         let exhausted = solve_body(
@@ -7796,7 +7733,6 @@ mod tests {
                 &Goal::Instantiations {
                     self_ty: Ty::POISON,
                     trait_: pick,
-                    mut_: false
                 }
             ),
             expected
@@ -7828,7 +7764,6 @@ mod tests {
             &Goal::Instantiations {
                 self_ty: variable,
                 trait_: pick,
-                mut_: false,
             },
         );
         let methods = ask(
@@ -7860,11 +7795,7 @@ mod tests {
         let input = tuple(p, &[Ty::I32], None);
         let empty_row = p.intern_ty(&TyData::Row(crate::RowId::EMPTY));
         let wrong_row = p.intern_ty(&TyData::Row(p.row(&RowData {
-            keys: vec![p.intern_ty(&TyData::TraitValue {
-                def: DefId::from_raw(103),
-                args: TyList::EMPTY,
-                bindings: vec![],
-            })],
+            keys: vec![p.bare_trait(DefId::from_raw(103))],
             params: vec![],
         })));
         let decls = TestDecls {

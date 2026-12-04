@@ -112,11 +112,7 @@ fn normalization_at_depth_1000_fits_a_small_stack_and_shares_answers() {
                 let projected = projection(ck, base, None).0;
                 let mut deep = projected;
                 for _ in 0..1_000 {
-                    deep = p.intern_ty(&TyData::Ref {
-                        inner: deep,
-                        mutable: false,
-                        counted: true,
-                    });
+                    deep = p.reference(deep, false, true);
                 }
                 let opened = ck.open_result_projections(deep);
                 assert!(!p.has_assoc(opened));
@@ -149,8 +145,7 @@ fn a_thousand_rigid_projection_bases_normalize_on_a_small_stack() {
                     }));
                     for _ in 0..depth {
                         let (next, trait_, _) = projection(ck, root, None);
-                        ck.env()
-                            .push(root, trait_, TyList::EMPTY, Vec::new(), false);
+                        ck.env().push(root, trait_, TyList::EMPTY, Vec::new());
                         root = next;
                     }
                     let (found, work) =
@@ -195,20 +190,17 @@ fn bounds_scans_wake_only_for_the_missing_clause_and_survive_rollback() {
                     // unrelated trait/argument dependency.
                     for i in 0..1000 {
                         let unrelated = ck.cx().names.item("app.main", &format!("Other{i}"));
-                        ck.env()
-                            .push(base, unrelated, TyList::EMPTY, Vec::new(), false);
+                        ck.env().push(base, unrelated, TyList::EMPTY, Vec::new());
                         assert_eq!(query(ck), (false, 0));
                     }
                     // Exercise the facade entry as well as optimized inline callers.
                     let wrong = std::hint::black_box(Checker::env)(ck).len();
                     let wrong_index = u32::try_from(wrong).unwrap();
-                    ck.env()
-                        .push(base, trait_, p.list(&[Ty::I32]), Vec::new(), false);
+                    ck.env().push(base, trait_, p.list(&[Ty::I32]), Vec::new());
                     assert_eq!(ck.env().first_clause(base, trait_), Some(wrong_index));
                     assert_eq!(query(ck), (false, 0));
                     let before = ck.env().len();
-                    ck.env()
-                        .push(base, trait_, TyList::EMPTY, Vec::new(), false);
+                    ck.env().push(base, trait_, TyList::EMPTY, Vec::new());
                     assert_eq!(ck.env().first_clause(base, trait_), Some(wrong_index));
                     assert_eq!(query(ck), (false, depth + 1));
                     assert!(ck.env().elaborated(proj));
@@ -217,15 +209,13 @@ fn bounds_scans_wake_only_for_the_missing_clause_and_survive_rollback() {
                     assert_eq!(ck.env().first_clause(base, trait_), Some(wrong_index));
                     assert!(!ck.env().elaborated(proj));
                     assert_eq!(query(ck), (false, depth + 1));
-                    ck.env()
-                        .push(base, trait_, TyList::EMPTY, Vec::new(), false);
+                    ck.env().push(base, trait_, TyList::EMPTY, Vec::new());
                     assert_eq!(query(ck), (false, depth + 1));
                     assert!(ck.env().elaborated(proj));
                     ck.env().truncate(wrong);
                     assert_eq!(ck.env().first_clause(base, trait_), None);
                     assert_eq!(query(ck), (false, depth + 1));
-                    ck.env()
-                        .push(base, trait_, TyList::EMPTY, Vec::new(), false);
+                    ck.env().push(base, trait_, TyList::EMPTY, Vec::new());
                     assert_eq!(ck.env().first_clause(base, trait_), Some(wrong_index));
                     assert_eq!(query(ck), (false, depth + 1));
                 });

@@ -329,11 +329,7 @@ pub fn const_literal(names: &Names<'_>, v: ConstValue) -> String {
 /// signature's slot table names them ([`FnSig::lifetimes`]).
 #[must_use]
 pub fn lifetime_arg(pool: hd_types::Types<'_>) -> Ty {
-    pool.intern_ty(&TyData::Ref {
-        inner: Ty::VOID,
-        mutable: false,
-        counted: false,
-    })
+    pool.reference(Ty::VOID, false, false)
 }
 
 /// Whether `t` is [`lifetime_arg`].
@@ -834,6 +830,33 @@ pub enum ItemData {
     /// it from the header alone. Its storage is the global its module's
     /// init stores under the same path.
     Binding(Ty),
+}
+
+impl ItemData {
+    /// An impl with no lifetimes, associated types, `by`, defaults or skips.
+    pub(crate) fn impl_head(
+        trait_: DefId,
+        trait_args: TyList,
+        self_ty: Ty,
+        methods: Vec<(Symbol, DefId)>,
+        kind: ImplKind,
+    ) -> Self {
+        Self::Impl {
+            trait_,
+            trait_args,
+            trait_lifetimes: vec![],
+            self_lifetimes: vec![],
+            trait_slots: vec![],
+            self_ty,
+            methods,
+            assoc: vec![],
+            assoc_lifetimes: vec![],
+            by: None,
+            kind,
+            fills_defaults: false,
+            skips: vec![],
+        }
+    }
 }
 
 /// Attached documentation, keyed by the relative declaration path.
@@ -3039,68 +3062,14 @@ pub fn header_parts(pool: &InternPool, it: &Item, defs: &mut Vec<DefId>, tys: &m
 /// [`mentioned_defs`]'s walk.
 pub fn ty_parts(pool: &InternPool, t: Ty, defs: &mut Vec<DefId>, tys: &mut Vec<Ty>) {
     match pool.get(t) {
-        TyData::Adt(def, args) => {
-            defs.extend(def.get());
-            tys.extend(pool.list_items(args));
-        }
-        TyData::TraitValue {
-            def,
-            args,
-            bindings,
-        } => {
-            defs.push(def);
-            tys.extend(pool.list_items(args));
-            tys.extend(bindings.iter().map(|b| b.1));
-        }
-        TyData::Opaque { args, bound, .. } => {
-            tys.extend(pool.list_items(args));
-            tys.push(bound);
-        }
+        TyData::Adt(def, _) => defs.extend(def.get()),
+        TyData::TraitValue { def, .. } => defs.push(def),
         // The closure's item is its owner's, which names it.
-        TyData::Closure {
-            item,
-            args,
-            sig,
-            captures,
-            ..
-        } => {
-            defs.push(item);
-            tys.extend(pool.list_items(args));
-            tys.push(sig);
-            tys.extend(pool.list_items(captures));
-        }
-
-        TyData::Ref { inner: i, .. } => tys.push(i),
-        TyData::Fn {
-            params,
-            result,
-            row,
-            ..
-        } => {
-            tys.extend(pool.list_items(params));
-            tys.push(result);
-            tys.extend(pool.row_data(row).keys);
-        }
-        TyData::Row(row) | TyData::Context(row) => tys.extend(pool.row_data(row).keys),
-        TyData::Assoc {
-            trait_,
-            self_ty,
-            args,
-            ..
-        } => {
-            defs.push(trait_);
-            tys.push(self_ty);
-            tys.extend(pool.list_items(args));
-        }
-        // No declaration and no part.
-        TyData::Param(_)
-        | TyData::Prim(_)
-        | TyData::Never
-        | TyData::Poison
-        | TyData::Const(_)
-        | TyData::Infer(_)
-        | TyData::Canon(_) => {}
+        TyData::Closure { item, .. } => defs.push(item),
+        TyData::Assoc { trait_, .. } => defs.push(trait_),
+        _ => {}
     }
+    pool.types().children(t, tys);
 }
 
 /// A unit interface over items (already filtered), exports and their
@@ -3253,7 +3222,6 @@ pub fn impl_table(names: &Names<'_>, impls: &[&Item]) -> ImplTable {
                         param,
                         trait_: tr,
                         args,
-                        mut_: false,
                     });
                     let known = &names.known;
                     if tr == known.fn_trait || tr == known.fn_mut_trait {
@@ -3861,11 +3829,7 @@ mod tests {
         for width in [100, 1_000] {
             for depth in [0, 20] {
                 let pool = InternPool::new();
-                let reference = pool.intern_ty(&TyData::Ref {
-                    inner: Ty::I32,
-                    mutable: false,
-                    counted: false,
-                });
+                let reference = pool.reference(Ty::I32, false, false);
                 let mut input = pool.product(pool.list(&vec![reference; width]), None);
                 for _ in 0..depth {
                     input = pool.product(pool.list(&[input]), None);
@@ -4188,11 +4152,7 @@ mod tests {
             known: &known,
         };
         let def = names.item("app", "Borrowed");
-        let body = pool.intern_ty(&TyData::Ref {
-            inner: Ty::VOID,
-            mutable: false,
-            counted: false,
-        });
+        let body = pool.reference(Ty::VOID, false, false);
         let item = Item::new(
             def,
             syms.intern("Borrowed"),

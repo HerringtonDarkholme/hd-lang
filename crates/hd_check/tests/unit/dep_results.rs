@@ -67,11 +67,7 @@ mod line_up_tests {
             index: 0,
         };
         let param = pool.intern_ty(&TyData::Param(p));
-        let r = pool.intern_ty(&TyData::Ref {
-            inner: Ty::I32,
-            mutable: false,
-            counted: false,
-        });
+        let r = pool.reference(Ty::I32, false, false);
         let d = tuple(&pool, &[r, param]);
         let t = tuple(&pool, &[r, r]);
         let lifetimed = |_: DefId| false;
@@ -117,11 +113,7 @@ mod line_up_tests {
             .stack_size(96 << 10)
             .spawn(|| {
                 let pool = InternPool::new();
-                let r = pool.intern_ty(&TyData::Ref {
-                    inner: Ty::I32,
-                    mutable: false,
-                    counted: false,
-                });
+                let r = pool.reference(Ty::I32, false, false);
                 let p = ParamRef {
                     owner: DefId::from_raw(1),
                     index: 0,
@@ -316,11 +308,7 @@ mod implementation_slot_tests {
                 let implementation = ck.cx().names.item("app.main", "implementation");
                 let implementation_slots = std::hint::black_box(Checker::implementation_slots);
                 for mutable in [false, true] {
-                    let reference = pool.intern_ty(&TyData::Ref {
-                        inner: Ty::I32,
-                        mutable,
-                        counted: false,
-                    });
+                    let reference = pool.reference(Ty::I32, mutable, false);
                     assert_eq!(
                         implementation_slots(ck, &layouts, implementation, Ty::I32, &[reference]),
                         (vec![vec![], vec![None]], 0),
@@ -385,11 +373,7 @@ mod call_proof_cache_tests {
         use hd_types::{RowId, Ty, TyData};
         with_checker(|checker| {
             let pool = checker.pool();
-            let reference = pool.intern_ty(&TyData::Ref {
-                inner: Ty::I32,
-                mutable: false,
-                counted: false,
-            });
+            let reference = pool.reference(Ty::I32, false, false);
             let inputs = pool.product(pool.list(&[reference]), None);
             let row = pool.intern_ty(&TyData::Row(RowId::EMPTY));
             let bound = pool.intern_ty(&TyData::TraitValue {

@@ -614,11 +614,7 @@ pub(crate) fn case_result(cx: &BodyCx<'_>, tries: bool) -> Ty {
         args: TyList::EMPTY,
         bindings: vec![],
     });
-    let error = pool.intern_ty(&TyData::Ref {
-        inner: error,
-        mutable: false,
-        counted: true,
-    });
+    let error = pool.reference(error, false, true);
     pool.intern_ty(&TyData::Adt(
         AdtId::Declared(cx.names.item("std.core", "Result")),
         pool.list(&[Ty::VOID, error]),
@@ -673,11 +669,7 @@ pub(crate) fn timeout_ty(cx: &BodyCx<'_>) -> Ty {
 
 /// Adds the runner capability `runner` to a case's row.
 fn add_key(cx: &BodyCx<'_>, used: &mut RowData, runner: DefId) {
-    let key = cx.names.pool.intern_ty(&TyData::TraitValue {
-        def: runner,
-        args: TyList::EMPTY,
-        bindings: vec![],
-    });
+    let key = cx.names.pool.bare_trait(runner);
     if !used.keys.contains(&key) {
         used.keys.push(key);
     }

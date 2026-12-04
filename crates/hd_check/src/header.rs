@@ -79,6 +79,20 @@ pub struct Finding {
     pub visibility_fix: Vec<(DefId, bool)>,
 }
 
+impl Finding {
+    /// A finding with no fix-it.
+    pub(crate) fn new(item: DefId, slot: u32, code: Code, message: String) -> Self {
+        Self {
+            item,
+            slot,
+            code,
+            message,
+            ref_fix: Vec::new(),
+            visibility_fix: Vec::new(),
+        }
+    }
+}
+
 /// Stage B over a unit's interface items that `HeaderCheck(F)` covers
 /// ([`InterfaceCheck::checks`]), in item order: bounds of written header types
 /// (`trait.bound.no-implied`), the supertraits of each impl
@@ -325,11 +339,7 @@ pub fn entry_point(cx: &HeaderCx<'_>, it: &Item, host: &[DefId]) -> StageResult<
     }
     let mut findings = Vec::new();
     let mut hc = ItemCheck::new(cx, it, &mut findings);
-    let termination = pool.intern_ty(&TyData::TraitValue {
-        def: cx.names.known.termination,
-        args: TyList::EMPTY,
-        bindings: vec![],
-    });
+    let termination = pool.bare_trait(cx.names.known.termination);
     let fails = hc.fails(sig.ret, termination, 0)?;
     // A proof too deep is at the result, one out of fuel on the function.
     out.extend(findings.into_iter().map(|f| EntryFinding {
@@ -519,14 +529,7 @@ impl<'a> ItemCheck<'_, 'a> {
     }
 
     pub(crate) fn report(&mut self, slot: u32, code: Code, message: String) {
-        self.out.push(Finding {
-            item: self.item,
-            slot,
-            code,
-            message,
-            ref_fix: Vec::new(),
-            visibility_fix: Vec::new(),
-        });
+        self.out.push(Finding::new(self.item, slot, code, message));
     }
 
     /// `trait-resolution-depth` once per use, an item's slot: a type past
@@ -1175,15 +1178,7 @@ impl<'a> ItemCheck<'_, 'a> {
                 continue;
             };
             for (index, &pattern) in bounds.clone().iter().enumerate() {
-                let b = pool.subst(pattern, &|p: ParamRef| {
-                    (p.owner == *trait_).then(|| {
-                        if p.index == 0 {
-                            Some(*self_ty)
-                        } else {
-                            args.get(usize::from(p.index) - 1).copied()
-                        }
-                    })?
-                });
+                let b = pool.subst_trait_params(pattern, *trait_, Some(*self_ty), args);
                 if pool.has_poison(*bound_to) {
                     continue;
                 }
@@ -1600,28 +1595,12 @@ impl<'a> ItemCheck<'_, 'a> {
             return Vec::new();
         };
         let copy = self.cx.names.known.copy;
-        let implied = (trait_ != copy && it.requires_copy()).then(|| {
-            pool.intern_ty(&TyData::TraitValue {
-                def: copy,
-                args: TyList::EMPTY,
-                bindings: vec![],
-            })
-        });
+        let implied = (trait_ != copy && it.requires_copy()).then(|| pool.bare_trait(copy));
         let args = pool.list_items(args);
         t.supers
             .iter()
             .chain(&implied)
-            .map(|s| {
-                pool.subst(*s, &|p: ParamRef| {
-                    (p.owner == trait_).then(|| {
-                        if p.index == 0 {
-                            Some(self_ty)
-                        } else {
-                            args.get(usize::from(p.index) - 1).copied()
-                        }
-                    })?
-                })
-            })
+            .map(|s| pool.subst_trait_params(*s, trait_, Some(self_ty), args))
             .collect()
     }
 
@@ -1721,7 +1700,6 @@ impl<'a> ItemCheck<'_, 'a> {
         let goal = Goal::Implements {
             tref,
             bindings: vec![],
-            mut_: false,
         };
         let decls = self.cx.decls(&mut self.values.local);
         self.env.renew_key(self.cx.global);
@@ -1772,7 +1750,6 @@ impl<'a> ItemCheck<'_, 'a> {
                 args: pool.list(&[row]),
             },
             bindings: vec![],
-            mut_: false,
         };
         let decls = self.cx.decls(&mut self.values.local);
         self.env.renew_key(self.cx.global);
@@ -2413,14 +2390,12 @@ pub fn boundary(
     // The traits a host binds a provider or a handle for, each once.
     let generic = |def: DefId, what: &str, out: &mut Vec<Finding>| {
         if cx.lookup.item(def).is_some_and(|i| !i.generics.is_empty()) {
-            out.push(Finding {
-                item: def,
-                slot: 1,
-                code: Code::BoundaryNotSafe,
-                message: format!("a {what} trait declares no type parameters"),
-                ref_fix: Vec::new(),
-                visibility_fix: Vec::new(),
-            });
+            out.push(Finding::new(
+                def,
+                1,
+                Code::BoundaryNotSafe,
+                format!("a {what} trait declares no type parameters"),
+            ));
         }
     };
     // `module.host.package.no-assoc` and `module.host.package.one-instance`:
@@ -2441,17 +2416,10 @@ pub fn boundary(
         while let Some((d, args)) = todo.pop() {
             if let Some(&earlier) = seen.get(&d) {
                 if earlier != args {
-                    out.push(Finding {
-                        item: def,
-                        slot: 0,
-                        code: Code::BoundaryNotSafe,
-                        message: format!(
+                    out.push(Finding::new(def, 0, Code::BoundaryNotSafe, format!(
                             "a {what} trait reaches each trait at one argument list at most, but this one reaches `{}` at two",
                             cx.names.display_name(d)
-                        ),
-                        ref_fix: Vec::new(),
-            visibility_fix: Vec::new(),
-                    });
+                        )));
                     return;
                 }
                 continue;
@@ -2469,14 +2437,7 @@ pub fn boundary(
                         cx.names.display_name(d)
                     )
                 };
-                out.push(Finding {
-                    item: def,
-                    slot: 0,
-                    code: Code::BoundaryNotSafe,
-                    message,
-                    ref_fix: Vec::new(),
-                    visibility_fix: Vec::new(),
-                });
+                out.push(Finding::new(def, 0, Code::BoundaryNotSafe, message));
                 return;
             }
             let known = pool.list_items(args);
@@ -2492,18 +2453,7 @@ pub fn boundary(
                 let filled: Vec<Ty> = pool
                     .list_items(sa)
                     .iter()
-                    .map(|a| {
-                        pool.subst(*a, &|p: ParamRef| {
-                            if p.owner != d {
-                                return None;
-                            }
-                            if p.index == 0 {
-                                Some(self_ty)
-                            } else {
-                                known.get(usize::from(p.index) - 1).copied()
-                            }
-                        })
-                    })
+                    .map(|a| pool.subst_trait_params(*a, d, Some(self_ty), known))
                     .collect();
                 todo.push((sd, pool.list(&filled)));
             }
@@ -2554,14 +2504,7 @@ pub fn boundary(
         shape(def, what, &mut out);
         for (handle, method) in c_trait(cx, def, &mut out)? {
             let report = |out: &mut Vec<Finding>, message: String| {
-                out.push(Finding {
-                    item: method,
-                    slot: 0,
-                    code: Code::BoundaryNotSafe,
-                    message,
-                    ref_fix: Vec::new(),
-                    visibility_fix: Vec::new(),
-                });
+                out.push(Finding::new(method, 0, Code::BoundaryNotSafe, message));
             };
             // `cli.host.c.handle-library`: one library serves a handle trait.
             if let Some(other) = c_library.get(&handle) {
@@ -2720,14 +2663,7 @@ fn c_trait(
         ));
     };
     if !t.supers.is_empty() {
-        out.push(Finding {
-            item: def,
-            slot: 0,
-            code: Code::BoundaryNotSafe,
-            message: "a trait bound to a C provider has no supertraits: its function table holds its own methods, in source order".to_owned(),
-            ref_fix: Vec::new(),
-            visibility_fix: Vec::new(),
-        });
+        out.push(Finding::new(def, 0, Code::BoundaryNotSafe, "a trait bound to a C provider has no supertraits: its function table holds its own methods, in source order".to_owned()));
     }
     for &(_, m) in &t.methods {
         // ruled out: a trait's methods are its own method items, each
@@ -2761,17 +2697,15 @@ fn c_trait(
             } else {
                 "to"
             };
-            out.push(Finding {
-                item: m,
-                slot: 0,
-                code: Code::BoundaryNotSafe,
-                message: format!(
+            out.push(Finding::new(
+                m,
+                0,
+                Code::BoundaryNotSafe,
+                format!(
                     "{} cannot cross {way} a C provider here: {why}",
                     hd_resolve::show_ty(&cx.names, t)
                 ),
-                ref_fix: Vec::new(),
-                visibility_fix: Vec::new(),
-            });
+            ));
         }
     }
     Ok(handles)
@@ -3036,11 +2970,7 @@ impl ItemCheck<'_, '_> {
                         _ if def == known.list || def == known.map => type_items.to_vec(),
                         Some(ItemData::Struct(fields, _)) => {
                             if fields.iter().any(|f| !f.public && !f.embedded) {
-                                let bound = pool.intern_ty(&TyData::TraitValue {
-                                    def: tr,
-                                    args: TyList::EMPTY,
-                                    bindings: vec![],
-                                });
+                                let bound = pool.bare_trait(tr);
                                 if self.fails(t, bound, 0)? {
                                     return Ok(Some((t, Fault::Private)));
                                 }

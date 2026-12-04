@@ -470,22 +470,14 @@ impl Ck<'_, '_> {
                     }
                     // `T < 'static` (ref.generic.static).
                     if bl.direct_tokens().any(|t| self.cx.src.text(t) == "'static") {
-                        let t = pool.intern_ty(&TyData::TraitValue {
-                            def: self.cx.names.known.static_bound,
-                            args: hd_types::TyList::EMPTY,
-                            bindings: vec![],
-                        });
+                        let t = pool.bare_trait(self.cx.names.known.static_bound);
                         self.add_bound(p, t);
                         bs.push(t);
                     }
                 }
                 // The default `Copy` bound (`ref.copy.generic.default`).
                 if !lifted && !generic.row {
-                    let copy = pool.intern_ty(&TyData::TraitValue {
-                        def: self.cx.names.known.copy,
-                        args: hd_types::TyList::EMPTY,
-                        bindings: vec![],
-                    });
+                    let copy = pool.bare_trait(self.cx.names.known.copy);
                     self.add_bound(p, copy);
                     bs.push(copy);
                 }
@@ -575,11 +567,7 @@ impl Ck<'_, '_> {
         // (`ref.lifetime.not-yet.body`).
         if let Some(l) = n.direct_token(&self.cx.src.parse.tokens, TokenKind::Lifetime) {
             if self.cx.src.text(l) == "'static" {
-                bounds.push(pool.intern_ty(&TyData::TraitValue {
-                    def: self.cx.names.known.static_bound,
-                    args: hd_types::TyList::EMPTY,
-                    bindings: vec![],
-                }));
+                bounds.push(pool.bare_trait(self.cx.names.known.static_bound));
             } else {
                 self.err(
                     Code::ReferencesNotYetChecked,
@@ -588,11 +576,7 @@ impl Ck<'_, '_> {
                 );
             }
         }
-        bounds.push(pool.intern_ty(&TyData::TraitValue {
-            def: self.cx.names.known.copy,
-            args: hd_types::TyList::EMPTY,
-            bindings: vec![],
-        }));
+        bounds.push(pool.bare_trait(self.cx.names.known.copy));
         for &b in &bounds {
             self.add_bound(p, b);
         }

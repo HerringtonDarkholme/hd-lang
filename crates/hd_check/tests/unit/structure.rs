@@ -138,11 +138,7 @@ mod self_reference_walk_tests {
                                 hd_types::AdtId::Declared(def),
                                 p.list(&[list]),
                             ));
-                            let again = p.intern_ty(&TyData::Ref {
-                                inner: again,
-                                mutable: false,
-                                counted: true,
-                            });
+                            let again = p.reference(again, false, true);
                             let mut fields = vec![field(again)];
                             fields.extend(more.iter().copied().map(field));
                             let mut item = Item::new(
@@ -222,11 +218,7 @@ mod self_reference_walk_tests {
                         assert!(!refs.refers(negative));
                         for mutable in [false, true] {
                             for counted in [false, true] {
-                                assert!(refs.refers(p.intern_ty(&TyData::Ref {
-                                    inner: target,
-                                    mutable,
-                                    counted
-                                })));
+                                assert!(refs.refers(p.reference(target, mutable, counted)));
                             }
                         }
                         for data in [

@@ -92,11 +92,7 @@ impl Ck<'_, '_> {
             let held = self.b.local(t, self.b.body().local_name[l.idx()], 0, syn);
             self.b.set(held, v, syn);
             let at = self.b.place(&Place::local(held));
-            let r_ty = pool.intern_ty(&TyData::Ref {
-                inner: t,
-                mutable: true,
-                counted: false,
-            });
+            let r_ty = pool.reference(t, true, false);
             let r = self.b.emit(Tag::Ref, at, ref_word::MUT, r_ty, syn);
             let unique = self
                 .cx

@@ -81,11 +81,7 @@ pub(crate) fn supertrait_keys(
             for s in t.supers.iter().rev() {
                 crate::work::scan_work(1);
                 // `Self` stays the trait's own parameter: no key names it.
-                let s = pool.subst(*s, &|p: hd_types::ParamRef| {
-                    (p.owner == def && p.index > 0)
-                        .then(|| known.get(usize::from(p.index) - 1).copied())
-                        .flatten()
-                });
+                let s = pool.subst_trait_params(*s, def, None, known);
                 let TyData::TraitValue {
                     def: d,
                     args: a,
@@ -408,17 +404,13 @@ impl Ck<'_, '_> {
     }
 
     fn row_source(&mut self, v: Ty, origin: RowOrigin) {
-        let pool = self.pool();
         if let Some(&persistent) = self
             .row_banks
             .iter()
             .rev()
             .find_map(|bank| bank.get(&origin))
         {
-            let snap = self.infer.snapshot();
-            if self.infer.unify(pool, persistent, v).is_err() {
-                self.infer.rollback(snap);
-            }
+            self.unify_now(persistent, v);
         }
         self.row_sources.push((v, origin));
     }
@@ -441,12 +433,7 @@ impl Ck<'_, '_> {
         if !same_trait || !(pool.has_infer(have) || pool.has_infer(want)) {
             return false;
         }
-        let snap = self.infer.snapshot();
-        if self.infer.unify(pool, have, want).is_ok() {
-            return true;
-        }
-        self.infer.rollback(snap);
-        false
+        self.unify_now(have, want)
     }
 
     /// Whether matching the rows' keys has two distinct solutions

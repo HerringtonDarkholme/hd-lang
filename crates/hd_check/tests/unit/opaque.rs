@@ -30,11 +30,7 @@ fn strict_returns_at_depth_1000_fit_a_small_stack() {
                 }
                 let mut deep = strict;
                 for _ in 0..1_000 {
-                    deep = pool.intern_ty(&TyData::Ref {
-                        inner: deep,
-                        mutable: false,
-                        counted: true,
-                    });
+                    deep = pool.reference(deep, false, true);
                 }
                 assert!(ck.constrain_opaque_return(deep, deep));
                 let owner = ck.cx().names.item("app.main", "Shape");
@@ -48,11 +44,7 @@ fn strict_returns_at_depth_1000_fit_a_small_stack() {
                         pool.list(&[strict]),
                     )),
                     pool.product(hd_types::TyList::EMPTY, Some(strict)),
-                    pool.intern_ty(&TyData::Ref {
-                        inner: strict,
-                        mutable: false,
-                        counted: false,
-                    }),
+                    pool.reference(strict, false, false),
                     pool.intern_ty(&TyData::Fn {
                         params: hd_types::TyList::EMPTY,
                         result: Ty::I32,

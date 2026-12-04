@@ -89,9 +89,6 @@ pub trait Instance {
     fn init(&mut self) -> Outcome;
     fn poll(&mut self) -> Poll<Outcome>;
     fn wake(&mut self, handles: &[u32]);
-    /// Runs test case `case` through the test program's `hd.test(case,
-    /// ctx)` export, which dispatches by number.
-    fn call_test(&mut self, case: u32) -> Poll<Outcome>;
     /// Handles completed since the last call: the reactor's batch.
     fn completed(&mut self) -> Vec<u32>;
 }
@@ -172,9 +169,6 @@ mod tests {
         }
         fn wake(&mut self, h: &[u32]) {
             self.woke.extend_from_slice(h);
-        }
-        fn call_test(&mut self, _: u32) -> Poll<Outcome> {
-            Poll::Ready(Outcome::Exit(0))
         }
         fn completed(&mut self) -> Vec<u32> {
             vec![self.polls]

@@ -1243,14 +1243,7 @@ impl Parser<'_> {
                 self.element(Ctx::Expr);
                 self.complete(argument, SyntaxKind::Argument);
             }
-            if !self.eat(TokenKind::Comma) {
-                if !self.at(TokenKind::RParen) {
-                    self.list_error(')');
-                    self.skip_to_list_end(TokenKind::RParen);
-                    if self.eat(TokenKind::Comma) {
-                        continue;
-                    }
-                }
+            if !self.list_sep(TokenKind::RParen, true, true) {
                 break;
             }
         }
@@ -1300,6 +1293,31 @@ impl Parser<'_> {
     }
 
     /// A list element was not followed by `,` or the closer.
+    /// The end of a list element: a `,`, or else, unless at `close`, the
+    /// missing-separator error (`colon`: a trailing block gets its own),
+    /// a skip to the list end and, with `retry`, a `,` found there. False
+    /// stops the list loop.
+    pub(crate) fn list_sep(&mut self, close: TokenKind, retry: bool, colon: bool) -> bool {
+        if self.eat(TokenKind::Comma) {
+            return true;
+        }
+        if !self.at(close) {
+            let closer = match close {
+                TokenKind::RParen => ')',
+                TokenKind::RBracket => ']',
+                _ => '}',
+            };
+            if colon {
+                self.list_error(closer);
+            } else {
+                self.expected(&format!("',' or '{closer}'"));
+            }
+            self.skip_to_list_end(close);
+            return retry && self.eat(TokenKind::Comma);
+        }
+        false
+    }
+
     fn list_error(&mut self, closer: char) {
         if self.at(TokenKind::Colon) {
             // grammar.call.trailing-block.not-header: inside brackets.
@@ -1726,14 +1744,7 @@ impl Parser<'_> {
         }
         while !self.at(TokenKind::RBracket) && self.current().is_some() {
             self.element(Ctx::Expr);
-            if !self.eat(TokenKind::Comma) {
-                if !self.at(TokenKind::RBracket) {
-                    self.list_error(']');
-                    self.skip_to_list_end(TokenKind::RBracket);
-                    if self.eat(TokenKind::Comma) {
-                        continue;
-                    }
-                }
+            if !self.list_sep(TokenKind::RBracket, true, true) {
                 break;
             }
         }
@@ -1774,14 +1785,7 @@ impl Parser<'_> {
                 self.expr(Ctx::Expr);
             }
             self.complete(entry, SyntaxKind::MapEntry);
-            if !self.eat(TokenKind::Comma) {
-                if !self.at(TokenKind::RBrace) {
-                    self.expected("',' or '}'");
-                    self.skip_to_list_end(TokenKind::RBrace);
-                    if self.eat(TokenKind::Comma) {
-                        continue;
-                    }
-                }
+            if !self.list_sep(TokenKind::RBrace, true, false) {
                 break;
             }
         }
@@ -1857,14 +1861,7 @@ impl Parser<'_> {
                 self.complete(field, SyntaxKind::DataFieldInit);
             }
             first = false;
-            if !self.eat(TokenKind::Comma) {
-                if !self.at(TokenKind::RBrace) {
-                    self.expected("',' or '}'");
-                    self.skip_to_list_end(TokenKind::RBrace);
-                    if self.eat(TokenKind::Comma) {
-                        continue;
-                    }
-                }
+            if !self.list_sep(TokenKind::RBrace, true, false) {
                 break;
             }
         }

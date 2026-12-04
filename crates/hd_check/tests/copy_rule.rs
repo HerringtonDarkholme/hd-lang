@@ -30,11 +30,7 @@ fn an_ownership_reborrow_does_not_hide_a_later_resource_after_an_open_parameter(
         owner: generic.def,
         index: 0,
     }));
-    let reference = pool.intern_ty(&TyData::Ref {
-        inner: Ty::I32,
-        mutable: true,
-        counted: false,
-    });
+    let reference = pool.reference(Ty::I32, true, false);
     let resource_ty = pool.intern_ty(&TyData::Adt(AdtId::Declared(resource.def), TyList::EMPTY));
     let tuple = pool.product(pool.list(&[reference, parameter, resource_ty]), None);
     let answer = copy_answer(
@@ -59,11 +55,7 @@ fn an_ownership_reborrow_does_not_hide_a_later_resource_after_an_open_parameter(
 #[test]
 fn repeated_reborrow_members_cache_each_type_at_width_thousand_depth_twenty() {
     let pool = InternPool::new();
-    let reference = pool.intern_ty(&TyData::Ref {
-        inner: Ty::I32,
-        mutable: true,
-        counted: false,
-    });
+    let reference = pool.reference(Ty::I32, true, false);
     for width in [100, 1_000] {
         let mut ty = reference;
         for _ in 0..20 {

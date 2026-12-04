@@ -72,15 +72,7 @@ pub fn assoc_decls(
         }
         let known = pool.list_items(a);
         for s in view.supers(t).into_iter().rev() {
-            let s = pool.subst(s, &|p: ParamRef| {
-                if p.owner != t {
-                    None
-                } else if p.index == 0 {
-                    self_ty
-                } else {
-                    known.get(p.index as usize - 1).copied()
-                }
-            });
+            let s = pool.subst_trait_params(s, t, self_ty, known);
             if let TyData::TraitValue { def, args, .. } = pool.get(s) {
                 todo.push((def, args));
             }
@@ -191,15 +183,7 @@ fn super_fixed(
         }
         let known = pool.list_items(a);
         for s in view.supers(tr) {
-            let s = pool.subst(s, &|p: ParamRef| {
-                if p.owner != tr {
-                    None
-                } else if p.index == 0 {
-                    self_ty
-                } else {
-                    known.get(p.index as usize - 1).copied()
-                }
-            });
+            let s = pool.subst_trait_params(s, tr, self_ty, known);
             let TyData::TraitValue {
                 def: sd,
                 args: sa,

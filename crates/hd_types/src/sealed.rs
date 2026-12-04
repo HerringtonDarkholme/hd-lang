@@ -1264,11 +1264,7 @@ mod coverage_contracts {
         let owner = DefId::from_raw(1);
         let base = p.intern_ty(&TyData::Param(ParamRef { owner, index: 0 }));
         let argument = p.intern_ty(&TyData::Param(ParamRef { owner, index: 1 }));
-        let reference = p.intern_ty(&TyData::Ref {
-            inner: Ty::BOOL,
-            mutable: false,
-            counted: true,
-        });
+        let reference = p.reference(Ty::BOOL, false, true);
         let projection = |base, args: &[Ty]| {
             p.intern_ty(&TyData::Assoc {
                 assoc: DefId::from_raw(2),
@@ -1285,11 +1281,7 @@ mod coverage_contracts {
             static_row(p, projection(Ty::I32, &[Ty::BOOL])),
             Row::Holds(BuiltinImpl::Static, vec![]),
         );
-        let local = p.intern_ty(&TyData::Ref {
-            inner: Ty::I32,
-            mutable: false,
-            counted: false,
-        });
+        let local = p.reference(Ty::I32, false, false);
         assert_eq!(
             static_row(p, projection(Ty::I32, &[local])),
             Row::Holds(BuiltinImpl::Static, vec![local]),

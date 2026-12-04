@@ -15,13 +15,7 @@ fn walks_at_the_type_depth_fit_a_small_stack() {
         .spawn(|| {
             let pool = InternPool::new();
             let types = pool.types();
-            let rf = |inner, counted| {
-                pool.intern_ty(&TyData::Ref {
-                    inner,
-                    mutable: false,
-                    counted,
-                })
-            };
+            let rf = |inner, counted| pool.reference(inner, false, counted);
             let pair = |a, b| pool.product(pool.list(&[a, b]), None);
             let (mut counted, mut local, mut wrong) = (Ty::I32, Ty::I32, rf(Ty::I32, false));
             for _ in 1..hd_base::limits::TYPE_DEPTH {

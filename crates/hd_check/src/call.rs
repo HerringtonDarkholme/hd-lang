@@ -6118,11 +6118,7 @@ impl Ck<'_, '_> {
             crate::work::scan_work(1);
             return Ok(Ok(std::sync::Arc::clone(found)));
         }
-        let goal = Goal::Instantiations {
-            self_ty: t,
-            trait_,
-            mut_: false,
-        };
+        let goal = Goal::Instantiations { self_ty: t, trait_ };
         let cands = match self.solve_goal(&goal)? {
             Answer::Candidates(c) => c,
             other => return Ok(Err(other)),
@@ -6156,7 +6152,6 @@ impl Ck<'_, '_> {
             let goal = Goal::Instantiations {
                 self_ty: t,
                 trait_: tr,
-                mut_: false,
             };
             match self.solve_goal(&goal)? {
                 Answer::Fails(_) => {}
@@ -6494,17 +6489,9 @@ impl Ck<'_, '_> {
                     return Ok(self.poison_value(n));
                 };
                 let (ret, _) = self.result_row(method, sig.ret, sig.row);
-                if choice.0 == ChoiceKind::TraitValue && pool.has_opaque(ret) {
-                    for e in &args.positional {
-                        self.expr(*e, Some(Ty::POISON))?;
-                    }
-                    self.err(Code::DynMemberUnavailable, n, &format!(
-                        "`{name}` returns `impl Trait`, which is unavailable on a trait value; use a generic bound instead"
-                    ));
-                    return Ok((Ref(NONE), Ty::POISON));
-                }
-                if choice.0 == ChoiceKind::TraitValue && sig.needs_static_call() {
-                    let message = dyn_type_param_message(name, sig);
+                if choice.0 == ChoiceKind::TraitValue
+                    && let Some(message) = dyn_unavailable(pool, name, sig, ret)
+                {
                     for e in &args.positional {
                         self.expr(*e, Some(Ty::POISON))?;
                     }
@@ -6640,16 +6627,7 @@ impl Ck<'_, '_> {
         let tl = pool.list(&tv);
         let inst = |x: Ty| {
             let x = pool.subst_owner(x, method, &vars);
-            let x = pool.subst(x, &|p: ParamRef| {
-                if p.owner != trait_ {
-                    return None;
-                }
-                if p.index == 0 {
-                    Some(self_ty)
-                } else {
-                    tv.get(p.index as usize - 1).copied()
-                }
-            });
+            let x = pool.subst_trait_params(x, trait_, Some(self_ty), &tv);
             with_assoc_args(pool, x, trait_, tl)
         };
         let params: Vec<(Symbol, Ty)> = sig.params.iter().map(|(s, x)| (*s, inst(*x))).collect();
@@ -6709,26 +6687,11 @@ impl Ck<'_, '_> {
         owner_args.extend(&vars);
         self.default_owner = Some((method, pool.list(&owner_args), refs.clone()));
         refs.extend(self.check_args(&formals, skip, args, n, &method_name)?);
-        if pool.has_opaque(sig.ret) {
+        if let Some(message) = dyn_unavailable(pool, &method_name, &sig, sig.ret) {
             let self_ty = self.resolved(self.infer.resolve(pool, self_ty));
             let inner = self.ref_of(self_ty).map_or(self_ty, |(t, _)| t);
             if matches!(pool.get(inner), TyData::TraitValue { .. }) {
-                self.err(Code::DynMemberUnavailable, n, &format!(
-                    "`{method_name}` returns `impl Trait`, which is unavailable on a trait value; use a generic bound instead"
-                ));
-                self.note_call(method);
-                return Ok((Ref(NONE), Ty::POISON));
-            }
-        }
-        if sig.needs_static_call() {
-            let self_ty = self.resolved(self.infer.resolve(pool, self_ty));
-            let inner = self.ref_of(self_ty).map_or(self_ty, |(t, _)| t);
-            if matches!(pool.get(inner), TyData::TraitValue { .. }) {
-                self.err(
-                    Code::DynMemberUnavailable,
-                    n,
-                    &dyn_type_param_message(&method_name, &sig),
-                );
+                self.err(Code::DynMemberUnavailable, n, &message);
                 self.note_call(method);
                 return Ok((Ref(NONE), Ty::POISON));
             }
@@ -6852,16 +6815,7 @@ impl Ck<'_, '_> {
         let tv = targs;
         let tl = pool.list(&tv);
         let inst = |x: Ty| {
-            let x = pool.subst(x, &|p: ParamRef| {
-                if p.owner != trait_ {
-                    return None;
-                }
-                if p.index == 0 {
-                    Some(t)
-                } else {
-                    tv.get(p.index as usize - 1).copied()
-                }
-            });
+            let x = pool.subst_trait_params(x, trait_, Some(t), &tv);
             with_assoc_args(pool, x, trait_, tl)
         };
         let mut refs = vec![recv];
@@ -7274,7 +7228,6 @@ impl Ck<'_, '_> {
                 self.solve_goal(&hd_types::solver::Goal::Instantiations {
                     self_ty: st,
                     trait_,
-                    mut_: false,
                 })?
             && let [c] = &cands[..]
             && let Some(table) = self.cx.impl_table(c.row.module)
@@ -7656,6 +7609,26 @@ fn bang_callee(callee: NodeRef<'_>, bang: bool) -> (NodeRef<'_>, bool) {
         (inner, true)
     } else {
         (callee, bang)
+    }
+}
+
+/// Why a method is unavailable on a trait value when its result is
+/// `impl Trait` or it needs a static call (`trait.dyn.member.*`); the
+/// `Self` and receiver tests stay at the sites.
+pub(crate) fn dyn_unavailable(
+    pool: hd_types::Types<'_>,
+    name: &str,
+    sig: &FnSig,
+    ret: Ty,
+) -> Option<String> {
+    if pool.has_opaque(ret) {
+        Some(format!(
+            "`{name}` returns `impl Trait`, which is unavailable on a trait value; use a generic bound instead"
+        ))
+    } else if sig.needs_static_call() {
+        Some(dyn_type_param_message(name, sig))
+    } else {
+        None
     }
 }
 

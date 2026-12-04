@@ -117,7 +117,7 @@ mod map_loop_metadata_tests {
     use hd_base::Stage;
     use hd_check::testing::with_checker;
     use hd_tir::ir::IntrinsicOp;
-    use hd_types::{Ty, TyData};
+    use hd_types::Ty;
 
     #[test]
     fn map_pair_selects_the_existing_entry_operation() {
@@ -127,35 +127,19 @@ mod map_loop_metadata_tests {
                 for (field, expected) in [
                     (value, IntrinsicOp::MapSlotEntry),
                     (
-                        pool.intern_ty(&TyData::Ref {
-                            inner: value,
-                            mutable: false,
-                            counted: false,
-                        }),
+                        pool.reference(value, false, false),
                         IntrinsicOp::MapSlotEntry,
                     ),
                     (
-                        pool.intern_ty(&TyData::Ref {
-                            inner: value,
-                            mutable: true,
-                            counted: false,
-                        }),
+                        pool.reference(value, true, false),
                         IntrinsicOp::MapSlotEntryMut,
                     ),
                     (
-                        pool.intern_ty(&TyData::Ref {
-                            inner: value,
-                            mutable: false,
-                            counted: true,
-                        }),
+                        pool.reference(value, false, true),
                         IntrinsicOp::MapSlotEntry,
                     ),
                     (
-                        pool.intern_ty(&TyData::Ref {
-                            inner: value,
-                            mutable: true,
-                            counted: true,
-                        }),
+                        pool.reference(value, true, true),
                         IntrinsicOp::MapSlotEntryMut,
                     ),
                 ] {

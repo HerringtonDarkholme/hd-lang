@@ -130,11 +130,9 @@ impl Ck<'_, '_> {
             if self.strict_opaque_slot(want) {
                 let got = self.norm_ty(got);
                 let wanted = self.norm_ty(want);
-                let snapshot = self.infer.snapshot();
-                if self.infer.unify(pool, got, wanted).is_ok() {
+                if self.unify_now(got, wanted) {
                     return true;
                 }
-                self.infer.rollback(snapshot);
                 let (expected, found) = self.show_pair(wanted, got);
                 self.err(hd_diag::Code::TypeMismatch, node,
                 &format!("all returns of `impl Trait` need one concrete type: expected {expected}, found {found}"));

@@ -465,11 +465,7 @@ impl Parser<'_> {
             }
             if self.eat(TokenKind::Lifetime) {
                 self.complete(param, SyntaxKind::LifetimeParameter);
-                if !self.eat(TokenKind::Comma) {
-                    if !self.at(TokenKind::RBracket) {
-                        self.expected("',' or ']'");
-                        self.skip_to_list_end(TokenKind::RBracket);
-                    }
+                if !self.list_sep(TokenKind::RBracket, false, false) {
                     break;
                 }
                 continue;
@@ -544,11 +540,7 @@ impl Parser<'_> {
                     SyntaxKind::GenericParameter
                 },
             );
-            if !self.eat(TokenKind::Comma) {
-                if !self.at(TokenKind::RBracket) {
-                    self.expected("',' or ']'");
-                    self.skip_to_list_end(TokenKind::RBracket);
-                }
+            if !self.list_sep(TokenKind::RBracket, false, false) {
                 break;
             }
         }
@@ -618,14 +610,7 @@ impl Parser<'_> {
         let mut named_default = false;
         while !self.at(TokenKind::RParen) && self.current().is_some() {
             self.parameter(mode, &mut named_default);
-            if !self.eat(TokenKind::Comma) {
-                if !self.at(TokenKind::RParen) {
-                    self.expected("',' or ')'");
-                    self.skip_to_list_end(TokenKind::RParen);
-                    if self.eat(TokenKind::Comma) {
-                        continue;
-                    }
-                }
+            if !self.list_sep(TokenKind::RParen, true, false) {
                 break;
             }
         }

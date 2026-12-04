@@ -121,11 +121,7 @@ impl Ck<'_, '_> {
 
     /// The reference type to `inner` of the given access and kind.
     pub(crate) fn ref_ty(&self, inner: Ty, mutable: bool, counted: bool) -> Ty {
-        self.pool().intern_ty(&TyData::Ref {
-            inner,
-            mutable,
-            counted,
-        })
+        self.pool().reference(inner, mutable, counted)
     }
 
     /// A read through a reference has the referent's type, whatever the
@@ -1227,10 +1223,8 @@ impl Ck<'_, '_> {
             return Ok(self.b.emit(Tag::Poison, NONE, NONE, Ty::BOOL, syn));
         };
         let (ai, ci) = (self.resolved(ai), self.resolved(ci));
-        let snap = self.infer.snapshot();
         let (mut a, mut c) = (a, c);
-        if self.infer.unify(pool, ai, ci).is_err() {
-            self.infer.rollback(snap);
+        if !self.unify_now(ai, ci) {
             // `expr.is.compatible.trait-value`: a reference converts to a
             // trait value reference of a trait its referent implements, and
             // the conversion keeps its place (`expr.is.conversion`), so

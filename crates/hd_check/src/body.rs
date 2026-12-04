@@ -1171,15 +1171,7 @@ pub(crate) fn walk_supertraits<R>(
         for s in t.supers.iter().rev() {
             let s = match fill {
                 Fill::No => *s,
-                Fill::Args(self_ty) => pool.subst(*s, &|p: ParamRef| {
-                    if p.owner != def {
-                        None
-                    } else if p.index == 0 {
-                        self_ty
-                    } else {
-                        known.get(usize::from(p.index) - 1).copied()
-                    }
-                }),
+                Fill::Args(self_ty) => pool.subst_trait_params(*s, def, self_ty, known),
             };
             if let TyData::TraitValue {
                 def: d, args: a, ..
@@ -1273,13 +1265,7 @@ pub(crate) fn add_bound(
     // A bound that names no trait, already reported, is a clause on no
     // trait: the parameter satisfies every trait (`implements`).
     if bound == Ty::POISON {
-        if env.push(
-            self_ty,
-            DefId::NONE,
-            hd_types::TyList::EMPTY,
-            Vec::new(),
-            false,
-        ) {
+        if env.push(self_ty, DefId::NONE, hd_types::TyList::EMPTY, Vec::new()) {
             crate::work::env_clause();
         }
         return;
@@ -1298,23 +1284,14 @@ pub(crate) fn add_bound(
         Some(it) => hd_resolve::fill_trait_args(pool, def, &it.generics, args, Some(self_ty)),
         None => args,
     };
-    if !env.push(self_ty, def, args, bindings, false) {
+    if !env.push(self_ty, def, args, bindings) {
         return;
     }
     crate::work::env_clause();
     if let Some(ItemData::Trait(t)) = lookup.item(def).map(|i| &i.data) {
         let known = pool.list_items(args);
         for s in &t.supers {
-            let s = pool.subst(*s, &|p: ParamRef| {
-                if p.owner != def {
-                    return None;
-                }
-                if p.index == 0 {
-                    Some(self_ty)
-                } else {
-                    known.get(p.index as usize - 1).copied()
-                }
-            });
+            let s = pool.subst_trait_params(*s, def, Some(self_ty), known);
             add_bound(lookup, pool, env, (self_ty, s), copy);
         }
         if def != copy
@@ -1322,11 +1299,7 @@ pub(crate) fn add_bound(
                 .item(def)
                 .is_some_and(hd_resolve::Item::requires_copy)
         {
-            let c = pool.intern_ty(&TyData::TraitValue {
-                def: copy,
-                args: hd_types::TyList::EMPTY,
-                bindings: vec![],
-            });
+            let c = pool.bare_trait(copy);
             add_bound(lookup, pool, env, (self_ty, c), copy);
         }
     }
@@ -1428,16 +1401,7 @@ fn projection_bounds_one(
     if let Some(ItemData::AssocType { bounds, .. }) = lookup.item(assoc).map(|i| &i.data) {
         let known = pool.list_items(args);
         for b in bounds {
-            let b = pool.subst(*b, &|p: ParamRef| {
-                if p.owner != trait_ {
-                    return None;
-                }
-                if p.index == 0 {
-                    Some(self_ty)
-                } else {
-                    known.get(p.index as usize - 1).copied()
-                }
-            });
+            let b = pool.subst_trait_params(*b, trait_, Some(self_ty), known);
             add_bound(lookup, pool, env, (t, b), copy);
         }
     }
@@ -2745,11 +2709,7 @@ impl Ck<'_, '_> {
         {
             match (mutable, shared_target(w)) {
                 (true, Some(false)) => {
-                    let shared = pool.intern_ty(&TyData::Ref {
-                        inner,
-                        mutable: false,
-                        counted,
-                    });
+                    let shared = pool.reference(inner, false, counted);
                     let r = self.b.coerce(Coercion::Weaken, NONE, r, shared, n.index());
                     return self.coerce(r, shared, target, n, what, position);
                 }
@@ -3081,22 +3041,7 @@ impl Ck<'_, '_> {
                     } else {
                         hd_diag::FixSafety::Exact
                     },
-                    &[
-                        (
-                            Span {
-                                hi: span.lo,
-                                ..span
-                            },
-                            &open,
-                        ),
-                        (
-                            Span {
-                                lo: span.hi,
-                                ..span
-                            },
-                            ")",
-                        ),
-                    ],
+                    &[(span.before(), &open), (span.after(), ")")],
                 );
                 if code == Code::MixedSignedness {
                     self.other_integer_family_fix(got, want, n);
@@ -3641,22 +3586,7 @@ impl Ck<'_, '_> {
         self.diags.add_fix(
             "format the collection with `debug`",
             hd_diag::FixSafety::Exact,
-            &[
-                (
-                    Span {
-                        hi: span.lo,
-                        ..span
-                    },
-                    "debug(",
-                ),
-                (
-                    Span {
-                        lo: span.hi,
-                        ..span
-                    },
-                    ")",
-                ),
-            ],
+            &[(span.before(), "debug("), (span.after(), ")")],
         );
     }
 
@@ -3849,7 +3779,6 @@ impl Ck<'_, '_> {
         self.solve_goal(&Goal::Implements {
             tref,
             bindings: vec![],
-            mut_: false,
         })
     }
 
@@ -4305,7 +4234,6 @@ impl Ck<'_, '_> {
         let goal = Goal::Instantiations {
             self_ty,
             trait_: g.tref.trait_,
-            mut_: false,
         };
         let (shown, advice) = match self.solve_goal(&goal)? {
             Answer::Candidates(c) => {
@@ -4932,13 +4860,7 @@ impl Ck<'_, '_> {
             "declare the reassigned name with `let`",
             hd_diag::FixSafety::Exact,
             &[
-                (
-                    Span {
-                        hi: span.lo,
-                        ..span
-                    },
-                    "let ",
-                ),
+                (span.before(), "let "),
                 (self.cx.src.token_span(operator), "="),
             ],
         );

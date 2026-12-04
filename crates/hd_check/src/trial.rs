@@ -1208,7 +1208,6 @@ impl Ck<'_, '_> {
         let goal = Goal::Instantiations {
             self_ty: s,
             trait_: tr,
-            mut_: false,
         };
         match self.solve_goal(&goal)? {
             Answer::Candidates(cands) => {

@@ -5313,8 +5313,9 @@ impl Run<'_> {
                             .iter()
                             .map(|e| {
                                 let m = module_of(e.span.file)?;
-                                let src = self.src(unit.modules[m].idx());
-                                let (anchor, lo, hi) = edit_anchor(&src, e.span);
+                                let idx = unit.modules[m].idx();
+                                let (anchor, lo, hi) =
+                                    edit_anchor(self.span_index(idx), &self.src(idx), e.span);
                                 Some((m, anchor, lo, hi, diags.get_text(e.text).to_owned()))
                             })
                             .collect::<Option<Vec<_>>>()?;
@@ -11422,13 +11423,7 @@ impl Run<'_> {
         }
         let keys = defs
             .into_iter()
-            .map(|def| {
-                self.pool.intern_ty(&TyData::TraitValue {
-                    def,
-                    args: TyList::EMPTY,
-                    bindings: vec![],
-                })
-            })
+            .map(|def| self.pool.bare_trait(def))
             .collect();
         self.pool.row(&hd_types::RowData {
             keys,
@@ -13846,7 +13841,7 @@ fn emit_finding(
                 d.add_fix(
                     "make the signature's private type public",
                     hd_diag::FixSafety::Suggestion,
-                    &[(Span { hi: at.lo, ..at }, "pub ")],
+                    &[(at.before(), "pub ")],
                 );
             } else {
                 d.add_fix(
@@ -13865,7 +13860,7 @@ fn emit_finding(
         .iter()
         .map(|&slot| {
             let at = span_of(slot);
-            (Span { hi: at.lo, ..at }, "*")
+            (at.before(), "*")
         })
         .collect();
     d.add_fix(
@@ -13937,9 +13932,13 @@ fn decode_header_findings(b: &[u8], items: &Items) -> Option<Vec<hd_check::heade
 /// the token at its start, and its start and end as byte distances from
 /// that token's start ([`IfaceFix`]). An empty edit is anchored by the
 /// byte after it.
-fn edit_anchor(src: &Src<'_>, span: Span) -> (hd_resolve::anchor::Anchor, u32, u32) {
-    let anchor = hd_resolve::anchor::of_span(src, span.lo, span.hi.max(span.lo.saturating_add(1)));
-    let base = hd_resolve::anchor::resolve(src, &anchor).map_or(span.lo, |s| s.lo);
+fn edit_anchor(
+    index: &hd_resolve::anchor::SpanIndex,
+    src: &Src<'_>,
+    span: Span,
+) -> (hd_resolve::anchor::Anchor, u32, u32) {
+    let anchor = index.of_span(src, span.lo, span.hi.max(span.lo.saturating_add(1)));
+    let base = index.resolve(src, &anchor).map_or(span.lo, |s| s.lo);
     (
         anchor,
         span.lo.wrapping_sub(base),
@@ -14320,11 +14319,9 @@ impl LayoutEnv for Env<'_> {
                 fields.push(match mode {
                     // A frame cell (#1449) is a slot of the creator's frame,
                     // which outlives the value: its address counts nothing.
-                    Some(m) if m.shares() => pool.intern_ty(&TyData::Ref {
-                        inner: ty,
-                        mutable: true,
-                        counted: m != hd_tir::ir::CaptureMode::Frame,
-                    }),
+                    Some(m) if m.shares() => {
+                        pool.reference(ty, true, m != hd_tir::ir::CaptureMode::Frame)
+                    }
                     _ => ty,
                 });
             }
@@ -14599,11 +14596,7 @@ impl ProgramEnv for Env<'_> {
         let adapter = names.item(module, name);
         self.p.items.get(adapter)?;
         Some(hd_mono::HostBridge {
-            wire: self.run.pool.intern_ty(&TyData::TraitValue {
-                def: wire,
-                args: TyList::EMPTY,
-                bindings: vec![],
-            }),
+            wire: self.run.pool.bare_trait(wire),
             adapter,
         })
     }

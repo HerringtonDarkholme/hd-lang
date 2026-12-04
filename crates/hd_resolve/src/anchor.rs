@@ -427,51 +427,6 @@ fn error_impls(cx: &mut Ctx<'_, '_>, names: &Names<'_>, h: &Head<'_>) {
 /// For spans outside every declaration, such as a whole-file span.
 pub const RAW: u32 = u32::MAX;
 
-/// The anchor of a byte range inside one declaration (or one member of
-/// its block); a range that spans several declarations stays a raw range.
-#[must_use]
-pub fn of_span(src: &Src<'_>, lo: u32, hi: u32) -> Anchor {
-    let raw = Anchor {
-        decl: RAW,
-        member: 0,
-        tok: lo,
-        count: hi,
-    };
-    let toks = &src.parse.tokens;
-    let covers = |n: NodeRef<'_>| {
-        let (a, b) = (src.first(n), src.last(n));
-        src.tkind(a).is_some()
-            && src.tkind(b).is_some()
-            && toks.span(a).0 <= lo
-            && hi <= toks.span(b).1
-            && lo < hi
-    };
-    let Some((decl, node)) = src.root().children().enumerate().find(|(_, c)| covers(*c)) else {
-        return raw;
-    };
-    let (member, base) = Src::child(node, SyntaxKind::Block)
-        .and_then(|b| b.children().enumerate().find(|(_, c)| covers(*c)))
-        .map_or((0, node), |(i, c)| (i + 1, c));
-    let first = src.first(base).raw();
-    let last = src.last(base).raw();
-    let Some(t_lo) = (first..=last).find(|t| toks.span(hd_base::TokenIdx::from_raw(*t)).1 > lo)
-    else {
-        return raw;
-    };
-    let Some(t_hi) = (t_lo..=last)
-        .take_while(|t| toks.span(hd_base::TokenIdx::from_raw(*t)).0 < hi)
-        .last()
-    else {
-        return raw;
-    };
-    Anchor {
-        decl: u32::try_from(decl).unwrap_or(RAW),
-        member: u32::try_from(member).unwrap_or(0),
-        tok: t_lo - first,
-        count: t_hi - t_lo + 1,
-    }
-}
-
 /// Source-position lookup for many diagnostics in one parsed file. Declarations
 /// are indexed once; a declaration's members are indexed only on first use.
 /// Like rustc's `SourceMap`, ordered source endpoints use binary search.
@@ -722,7 +677,7 @@ mod tests {
     use super::{Anchor, decode, encode};
 
     #[test]
-    fn indexed_spans_agree_with_declaration_anchors() {
+    fn indexed_spans_resolve_to_the_span_they_anchor() {
         use crate::Src;
         use hd_base::FileId;
         for text in [
@@ -738,15 +693,20 @@ mod tests {
             };
             let index = super::SpanIndex::new(&src);
             // Every syntax node, including whole declarations, fields,
-            // method signatures and bodies, keeps the existing anchor.
+            // method signatures and bodies, resolves back to its own span.
             for node in src.root().descendants() {
                 if src.tkind(src.first(node)).is_none() || src.tkind(src.last(node)).is_none() {
                     continue;
                 }
                 let lo = parsed.tokens.span(src.first(node)).0;
                 let hi = parsed.tokens.span(src.last(node)).1;
-                let a = super::of_span(&src, lo, hi);
-                assert_eq!(index.of_span(&src, lo, hi), a, "{lo}..{hi}");
+                let a = index.of_span(&src, lo, hi);
+                let span = hd_base::Span {
+                    file: src.file,
+                    lo,
+                    hi,
+                };
+                assert_eq!(index.resolve(&src, &a), Some(span), "{lo}..{hi}");
                 assert_eq!(index.resolve(&src, &a), super::resolve(&src, &a));
             }
         }

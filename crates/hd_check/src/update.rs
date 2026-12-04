@@ -16,13 +16,10 @@ impl Ck<'_, '_> {
     /// `expr.update.exact-type`: the spread source has exactly the data
     /// type being constructed. Reports `type-mismatch` otherwise.
     pub(crate) fn copy_source_fits(&mut self, src: Ty, target: Ty, at: NodeRef<'_>) -> bool {
-        let pool = self.pool();
         let bare = self.resolved(src);
-        let snap = self.infer.snapshot();
-        if self.infer.unify(pool, bare, target).is_ok() {
+        if self.unify_now(bare, target) {
             return true;
         }
-        self.infer.rollback(snap);
         let msg = format!(
             "in copy-update source: expected {}, found {}",
             self.show(target),

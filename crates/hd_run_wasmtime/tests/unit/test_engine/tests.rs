@@ -1,6 +1,5 @@
 use hd_cache::MemoryStore;
-use hd_run::{Engine, Grants, HostSetup, Instance, Limits, Outcome};
-use hd_run_wasmtime::internals::host::HostIo;
+use hd_run::{Engine, Grants, HostSetup, Limits};
 use hd_run_wasmtime::internals::process::test_child;
 use hd_run_wasmtime::internals::runtime::reactor::{Reactor, Work};
 use hd_run_wasmtime::internals::test_engine::{
@@ -9,7 +8,6 @@ use hd_run_wasmtime::internals::test_engine::{
 use hd_run_wasmtime::internals::testing::{BodyRunner, State, TestCase};
 use hd_run_wasmtime::internals::{NativeBodyRunnerExt, TestModuleExt, WasmtimeInstanceExt};
 use hd_run_wasmtime::{EngineConfig, WasmtimeEngine};
-use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 use wasm_encoder::{
@@ -776,44 +774,4 @@ fn identical_bytes_share_one_compilation_per_engine() {
     assert!(!Arc::ptr_eq(first.code(), third.code()));
     assert!(other.prepare(&first, TestHostKind::Unit).is_err());
     assert!(other.prepare(&third, TestHostKind::Unit).is_ok());
-}
-
-#[test]
-fn ordinary_instance_call_test_selects_the_case_by_number_after_init() {
-    let engine = WasmtimeEngine::new(EngineConfig::default()).unwrap();
-    let module = engine
-        .load(&wasm(Body::Counter, true), &MemoryStore::default())
-        .unwrap();
-    let start = || {
-        let mut instance = engine
-            .instantiate_with(
-                &module,
-                &setup(),
-                HostIo {
-                    out: Box::new(io::sink()),
-                    err: Box::new(io::sink()),
-                    input: None,
-                },
-            )
-            .unwrap();
-        assert_eq!(instance.init(), Outcome::Exit(0));
-        instance
-    };
-    // `hd.test` has no arm for case 99: its default traps, a panic's
-    // status 3.
-    let mut stray = start();
-    assert_eq!(
-        stray.call_test(99),
-        std::task::Poll::Ready(Outcome::Exit(3))
-    );
-    assert!(stray.last_trapped());
-    let mut instance = start();
-    assert_eq!(
-        instance.call_test(9),
-        std::task::Poll::Ready(Outcome::Exit(7))
-    );
-    assert_eq!(
-        instance.call_test(9),
-        std::task::Poll::Ready(Outcome::Exit(7))
-    );
 }

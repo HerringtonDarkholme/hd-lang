@@ -904,11 +904,7 @@ impl<'a, 'n> Gen<'a, 'n> {
     /// type of a handle, key or member directory.
     fn record_ref(&self, def: DefId, args: &[Ty]) -> Ty {
         let record = self.adt(def, args);
-        self.names.pool.intern_ty(&TyData::Ref {
-            inner: record,
-            mutable: false,
-            counted: true,
-        })
+        self.names.pool.reference(record, false, true)
     }
 
     /// A member's handle type `Field[S, F]`: a shared reference to its
@@ -1115,11 +1111,7 @@ impl<'a, 'n> Gen<'a, 'n> {
         let pair_t = pool.list_items(args)[0];
         // ruled out: shared pairs erase values to *dyn Inspectable, as
         // annot.variant.shared-pairs declares; no field-dependent type remains.
-        let inner = pool.intern_ty(&TyData::TraitValue {
-            def: self.names.known.inspectable,
-            args: TyList::EMPTY,
-            bindings: vec![],
-        });
+        let inner = pool.bare_trait(self.names.known.inspectable);
         let mut pairs = Vec::new();
         for f in &v.shared {
             let name = self.str_(&f.name);
@@ -1173,11 +1165,7 @@ impl<'a, 'n> Gen<'a, 'n> {
             .b
             .local(src_ty, self.names.syms.intern("$reference"), 0, SYN);
         self.b.set(held, src, SYN);
-        let rt = pool.intern_ty(&TyData::Ref {
-            inner: tv,
-            mutable: false,
-            counted: true,
-        });
+        let rt = pool.reference(tv, false, true);
         let addr = self.b.open_block();
         let source = self.b.get(held, src_ty, SYN);
         let value = self
@@ -1190,11 +1178,7 @@ impl<'a, 'n> Gen<'a, 'n> {
     /// A copied value in a new object, erased as a shared trait reference.
     fn erase_value_reference(&mut self, value: Ref, ty: Ty, tv: Ty) -> Ref {
         let pool = self.names.pool;
-        let reference = pool.intern_ty(&TyData::Ref {
-            inner: ty,
-            mutable: true,
-            counted: true,
-        });
+        let reference = pool.reference(ty, true, true);
         let source = self.b.call(
             &Callee::Item {
                 def: self.names.known.host_provider,
@@ -1209,11 +1193,7 @@ impl<'a, 'n> Gen<'a, 'n> {
     }
 
     fn shared(&self, t: Ty) -> Ty {
-        self.names.pool.intern_ty(&TyData::Ref {
-            inner: t,
-            mutable: false,
-            counted: false,
-        })
+        self.names.pool.reference(t, false, false)
     }
 
     /// Lends the target for a tag test without acquiring its value.

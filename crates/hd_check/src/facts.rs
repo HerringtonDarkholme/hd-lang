@@ -227,11 +227,7 @@ fn fact_list_steps(
     let names = &cx.names;
     let pool = names.pool;
     let (facts_ty, items_ty) = facts_types(cx)?;
-    let trait_value = pool.intern_ty(&TyData::TraitValue {
-        def: names.known.inspectable,
-        args: TyList::EMPTY,
-        bindings: vec![],
-    });
+    let trait_value = pool.bare_trait(names.known.inspectable);
     let local = hd_types::LocalPool::new();
     let mut ck = new_ck(
         cx,
@@ -1384,7 +1380,7 @@ impl Ck<'_, '_> {
     }
 
     /// Unifies `a` with `b`, or leaves both as they were.
-    fn unify_now(&mut self, a: Ty, b: Ty) -> bool {
+    pub(crate) fn unify_now(&mut self, a: Ty, b: Ty) -> bool {
         let snap = self.infer.snapshot();
         let ok = self.infer.unify(self.pool(), a, b).is_ok();
         if !ok {

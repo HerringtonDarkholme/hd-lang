@@ -236,10 +236,7 @@ impl Ck<'_, '_> {
                 // operand. Later context may have fixed a different error
                 // type; that error still joins without From conversion.
                 if pool.has_infer(self.infer.resolve(pool, d.operand.1)) {
-                    let snap = self.infer.snapshot();
-                    if self.infer.unify(pool, d.operand.1, hint).is_err() {
-                        self.infer.rollback(snap);
-                    }
+                    self.unify_now(d.operand.1, hint);
                 }
                 let t = self.infer.resolve(pool, d.operand.1);
                 let ret = self.try_return(target, t, ret, n);
@@ -441,11 +438,9 @@ impl Ck<'_, '_> {
                 self.infer.alias(pool, site, got);
                 return true;
             }
-            let snap = self.infer.snapshot();
-            if self.infer.unify(pool, var, got).is_ok() {
+            if self.unify_now(var, got) {
                 return true;
             }
-            self.infer.rollback(snap);
             self.no_common_type(var, got, n, what);
             return false;
         }
@@ -643,11 +638,9 @@ impl Ck<'_, '_> {
                         mutable: ym,
                         counted: yc,
                     },
-                ) if self.resolved(x) == self.resolved(y) => Some(pool.intern_ty(&TyData::Ref {
-                    inner: x,
-                    mutable: xm && ym,
-                    counted: xc && yc,
-                })),
+                ) if self.resolved(x) == self.resolved(y) => {
+                    Some(pool.reference(x, xm && ym, xc && yc))
+                }
                 // A tuple element keeps its permission and converts as the
                 // whole tuple does, as assignment allows (`perm_fits`).
                 (

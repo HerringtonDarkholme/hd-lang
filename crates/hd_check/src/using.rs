@@ -151,11 +151,7 @@ impl Ck<'_, '_> {
                 ty: t,
             };
             let inner = self.resolved(t);
-            let rty = pool.intern_ty(&TyData::Ref {
-                inner,
-                mutable: true,
-                counted: false,
-            });
+            let rty = pool.reference(inner, true, false);
             // A `&mut self` receiver's address, which never outlives the
             // `dispose` call (`ref_word::LOCAL`).
             let r = self.make_ref(&place, true, rty, s);

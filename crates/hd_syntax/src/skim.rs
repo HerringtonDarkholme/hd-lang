@@ -99,12 +99,6 @@ pub fn skim(source: &[u8]) -> HeaderSkeleton {
     }
 }
 
-/// Reference body extraction over the materialized token and line columns.
-#[must_use]
-pub fn skeleton_from_layout(source: &str, tokens: &TokenBuf) -> Vec<BodyRange> {
-    body_ranges(source, tokens, &logical_lines(tokens))
-}
-
 /// The logical lines (`lex.line.logical`): each line whose first token is
 /// outside brackets, as (physical line, first token, last token), the
 /// lines inside brackets that it continues included.
@@ -612,17 +606,7 @@ fn head_kind(kinds: &[TokenKind]) -> TokenKind {
 
 #[cfg(test)]
 mod tests {
-    use crate::{lex, skeleton_from_layout, skim};
-
-    #[test]
-    fn skim_and_layout_reference_agree() {
-        let source = include_str!("skim/two_functions.hd");
-        let tokens = lex(source.as_bytes()).tokens;
-        assert_eq!(
-            skim(source.as_bytes()).bodies,
-            skeleton_from_layout(source, &tokens)
-        );
-    }
+    use crate::skim;
 
     /// The hashes that key cached diagnostics see the line-ending form
     /// (#1862): a fix-it holds the file's ending and byte offsets.

@@ -1,16 +1,11 @@
 //! Unification contracts for rest tuples and inferred data-row arguments.
 use hd_base::DefId;
 use hd_types::{
-    InferTable, InternPool, LocalPool, RowData, RowId, Ty, TyData, TyList, Types, UnifyError,
-    VarKind,
+    InferTable, InternPool, LocalPool, RowData, RowId, Ty, TyData, Types, UnifyError, VarKind,
 };
 
 fn reference(p: Types<'_>, inner: Ty, mutable: bool) -> Ty {
-    p.intern_ty(&TyData::Ref {
-        inner,
-        mutable,
-        counted: false,
-    })
+    p.reference(inner, mutable, false)
 }
 
 fn rest_tuple(p: Types<'_>, fixed: Ty, item: Ty) -> Ty {
@@ -19,11 +14,7 @@ fn rest_tuple(p: Types<'_>, fixed: Ty, item: Ty) -> Ty {
 }
 
 fn key(p: Types<'_>, raw: u32) -> Ty {
-    p.intern_ty(&TyData::TraitValue {
-        def: DefId::from_raw(raw),
-        args: TyList::EMPTY,
-        bindings: vec![],
-    })
+    p.bare_trait(DefId::from_raw(raw))
 }
 
 fn row(p: Types<'_>, keys: &[Ty]) -> RowId {

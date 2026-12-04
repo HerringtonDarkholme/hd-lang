@@ -630,11 +630,11 @@ impl Tables {
                     pool.intern_ty(&TyData::Const(value)).0
                 }
                 tag::REF | tag::REF_MUT | tag::CREF | tag::CREF_MUT => {
-                    pool.intern_ty(&TyData::Ref {
-                        inner: Ty(row(0)?),
-                        mutable: tg == tag::REF_MUT || tg == tag::CREF_MUT,
-                        counted: tg == tag::CREF || tg == tag::CREF_MUT,
-                    })
+                    pool.reference(
+                        Ty(row(0)?),
+                        tg == tag::REF_MUT || tg == tag::CREF_MUT,
+                        tg == tag::CREF || tg == tag::CREF_MUT,
+                    )
                     .0
                 }
                 tag::FN => {
@@ -963,11 +963,7 @@ mod tests {
         };
         let (zulu, alpha) = (member("Zulu"), member("Alpha"));
         let symbol = syms.intern("noteλ");
-        let optional = pool.intern_ty(&TyData::Ref {
-            inner: Ty::I32,
-            mutable: false,
-            counted: false,
-        });
+        let optional = pool.reference(Ty::I32, false, false);
         let adt = pool.intern_ty(&TyData::Adt(
             AdtId::Declared(point),
             pool.list(&[optional, Ty::BOOL]),
@@ -1265,11 +1261,7 @@ mod tests {
         let user = paths.item("app", "users", "User");
         let r = |p: &InternPool| {
             let adt = p.intern_ty(&TyData::Adt(AdtId::Declared(user), crate::TyList::EMPTY));
-            p.intern_ty(&TyData::Ref {
-                inner: adt,
-                mutable: false,
-                counted: false,
-            })
+            p.reference(adt, false, false)
         };
         let pick = |p: &InternPool, r: Ty| {
             // fn(&'a User, &User, &'a User) -> &'a User, renamed.
