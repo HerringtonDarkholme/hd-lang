@@ -2,7 +2,7 @@
 
 use hd_base::{DefId, HashMap, HashSet, NodeIdx};
 use hd_tir::ir::{Body, Tag};
-use hd_types::{InternPool, ParamRef, RowId, Ty, TyData, TyList};
+use hd_types::{InternPool, ParamRef, RowId, Ty, TyData, TyList, TyMap, Types};
 
 /// The declared argument templates and the concrete result of one body.
 pub type HiddenResult = (TyList, Ty);
@@ -38,8 +38,9 @@ pub fn reveal_with(
         stack: vec![],
         memo: HashMap::default(),
         depth: 0,
+        err: None,
     }
-    .ty(ty)
+    .reveal(ty)
 }
 
 /// A result descriptor and the corresponding raw sub-body result.
@@ -211,30 +212,13 @@ struct Reveal<'a> {
     stack: Vec<ActiveOpaque>,
     memo: HashMap<Ty, Ty>,
     depth: u32,
+    /// The first failure: the rebuild of every enclosing type then interns
+    /// nothing ([`TyMap::failed`]).
+    err: Option<Error>,
 }
 
 impl Reveal<'_> {
-    fn list(&mut self, args: TyList) -> Result<TyList, Error> {
-        let args = self
-            .pool
-            .list_items(args)
-            .iter()
-            .map(|&t| self.ty(t))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(self.pool.list(&args))
-    }
-
-    fn row(&mut self, row: RowId) -> Result<RowId, Error> {
-        let mut row = self.pool.row_data(row);
-        row.keys = row
-            .keys
-            .into_iter()
-            .map(|t| self.ty(t))
-            .collect::<Result<_, _>>()?;
-        Ok(self.pool.row(&row))
-    }
-
-    fn ty(&mut self, ty: Ty) -> Result<Ty, Error> {
+    fn reveal(&mut self, ty: Ty) -> Result<Ty, Error> {
         if !self.pool.has_opaque(ty) {
             return Ok(ty);
         }
@@ -257,135 +241,96 @@ impl Reveal<'_> {
 
     fn inner(&mut self, ty: Ty) -> Result<Ty, Error> {
         let pool = self.pool;
-        let data = match pool.get(ty) {
-            TyData::Opaque {
-                owner, site, args, ..
-            } => {
-                if let Some(start) = self.stack.iter().position(|frame| frame.key == ty) {
-                    let cycle = self.stack[start..]
-                        .iter()
-                        .map(|frame| (frame.owner, frame.site))
-                        .collect();
-                    return Err(Error::Recursive(cycle));
-                }
-                self.stack.push(ActiveOpaque {
-                    key: ty,
-                    owner,
-                    site,
-                });
-                // Selecting a trait implementation needs its concrete Self and
-                // trait arguments. Other arguments stay lazy: an unused method
-                // parameter must not create a recursive hidden representation.
-                let prefix = (self.selection_prefix)(owner, site);
-                let args = pool.list(
-                    &pool
-                        .list_items(args)
-                        .iter()
-                        .enumerate()
-                        .map(|(i, &t)| if i < prefix { self.ty(t) } else { Ok(t) })
-                        .collect::<Result<Vec<_>, _>>()?,
-                );
-                let Some((formal, result)) = (self.hidden)(owner, site, args) else {
-                    return Err(Error::Missing(owner));
-                };
-                let actual = pool.list_items(args);
-                let formal = pool.list_items(formal);
-                if formal.len() != actual.len() {
-                    return Err(Error::Missing(owner));
-                }
-                // Keep arguments lazy: an unused argument does not make the
-                // concrete result recursive merely by naming an opaque type.
-                let result = pool.subst(result, &|p: ParamRef| {
-                    formal.iter().zip(actual).find_map(|(&key, &value)| {
-                        let matches = match pool.get(key) {
-                            TyData::Param(k) => k == p,
-                            TyData::Row(r) => {
-                                let r = pool.row_data(r);
-                                r.keys.is_empty()
-                                    && r.params.len() == 1
-                                    && r.params[0].owner == p.owner
-                                    && r.params[0].index == p.index
-                            }
-                            _ => false,
-                        };
-                        matches.then_some(value)
-                    })
-                });
-                let result = self.ty(result);
-                self.stack.pop();
-                return result;
-            }
-            TyData::Adt(def, args) => TyData::Adt(def, self.list(args)?),
-
-            TyData::Ref {
-                inner,
-                mutable,
-                counted,
-            } => TyData::Ref {
-                inner: self.ty(inner)?,
-                mutable,
-                counted,
-            },
-            TyData::Fn {
-                params,
-                result,
-                row,
-                suspends,
-                inputs,
-                deps,
-            } => TyData::Fn {
-                params: self.list(params)?,
-                result: self.ty(result)?,
-                row: self.row(row)?,
-                suspends,
-                inputs,
-                deps,
-            },
-            TyData::TraitValue {
-                def,
-                args,
-                bindings,
-            } => TyData::TraitValue {
-                def,
-                args: self.list(args)?,
-                bindings: bindings
-                    .into_iter()
-                    .map(|(d, t)| Ok((d, self.ty(t)?)))
-                    .collect::<Result<_, Error>>()?,
-            },
-            TyData::Assoc {
-                assoc,
-                trait_,
-                self_ty,
-                args,
-            } => TyData::Assoc {
-                assoc,
-                trait_,
-                self_ty: self.ty(self_ty)?,
-                args: self.list(args)?,
-            },
-            // A closure's own type holds its body's arguments, signature
-            // and captures, any of which may name an opaque result.
-            TyData::Closure {
-                item,
-                sub,
-                args,
-                sig,
-                captures,
-                writes,
-            } => TyData::Closure {
-                item,
-                sub,
-                args: self.list(args)?,
-                sig: self.ty(sig)?,
-                captures: self.list(captures)?,
-                writes,
-            },
-            TyData::Row(r) => TyData::Row(self.row(r)?),
-            TyData::Context(r) => TyData::Context(self.row(r)?),
-            other => other,
+        let TyData::Opaque {
+            owner, site, args, ..
+        } = pool.get(ty)
+        else {
+            let rebuilt = Types::of(pool).map_children(ty, self);
+            return self.err.take().map_or(Ok(rebuilt), Err);
         };
-        Ok(pool.intern_ty(&data))
+        if let Some(start) = self.stack.iter().position(|frame| frame.key == ty) {
+            let cycle = self.stack[start..]
+                .iter()
+                .map(|frame| (frame.owner, frame.site))
+                .collect();
+            return Err(Error::Recursive(cycle));
+        }
+        self.stack.push(ActiveOpaque {
+            key: ty,
+            owner,
+            site,
+        });
+        // Selecting a trait implementation needs its concrete Self and
+        // trait arguments. Other arguments stay lazy: an unused method
+        // parameter must not create a recursive hidden representation.
+        let prefix = (self.selection_prefix)(owner, site);
+        let args = pool.list(
+            &pool
+                .list_items(args)
+                .iter()
+                .enumerate()
+                .map(|(i, &t)| if i < prefix { self.reveal(t) } else { Ok(t) })
+                .collect::<Result<Vec<_>, _>>()?,
+        );
+        let Some((formal, result)) = (self.hidden)(owner, site, args) else {
+            return Err(Error::Missing(owner));
+        };
+        let actual = pool.list_items(args);
+        let formal = pool.list_items(formal);
+        if formal.len() != actual.len() {
+            return Err(Error::Missing(owner));
+        }
+        // Keep arguments lazy: an unused argument does not make the
+        // concrete result recursive merely by naming an opaque type.
+        let result = pool.subst(result, &|p: ParamRef| {
+            formal.iter().zip(actual).find_map(|(&key, &value)| {
+                let matches = match pool.get(key) {
+                    TyData::Param(k) => k == p,
+                    TyData::Row(r) => {
+                        let r = pool.row_data(r);
+                        r.keys.is_empty()
+                            && r.params.len() == 1
+                            && r.params[0].owner == p.owner
+                            && r.params[0].index == p.index
+                    }
+                    _ => false,
+                };
+                matches.then_some(value)
+            })
+        });
+        let result = self.reveal(result);
+        self.stack.pop();
+        result
+    }
+}
+
+impl TyMap for Reveal<'_> {
+    fn ty(&mut self, t: Ty) -> Ty {
+        if self.err.is_some() {
+            return t;
+        }
+        self.reveal(t).unwrap_or_else(|e| {
+            self.err = Some(e);
+            t
+        })
+    }
+
+    fn row(&mut self, r: RowId) -> RowId {
+        let mut row = self.pool.row_data(r);
+        row.keys = row.keys.into_iter().map(|t| self.ty(t)).collect();
+        if self.err.is_some() {
+            r
+        } else {
+            self.pool.row(&row)
+        }
+    }
+
+    fn keeps_deps(&self) -> bool {
+        true
+    }
+
+    fn failed(&self) -> bool {
+        self.err.is_some()
     }
 }
 
