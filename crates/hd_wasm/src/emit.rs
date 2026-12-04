@@ -2089,6 +2089,25 @@ impl Em<'_, '_, '_> {
         self.ctl.push(c);
     }
 
+    /// Widens the `i32` on the stack to `i64`, as its signedness says.
+    fn extend(&mut self, signed: bool) {
+        self.f.op(if signed {
+            Instruction::I64ExtendI32S
+        } else {
+            Instruction::I64ExtendI32U
+        });
+    }
+
+    /// Traps when the divisor on the stack is zero, as an `i64` when `wide`.
+    fn zero_check(&mut self, wide: bool) {
+        self.f.op(if wide {
+            Instruction::I64Eqz
+        } else {
+            Instruction::I32Eqz
+        });
+        self.trap_if("integer-division-by-zero: division by zero");
+    }
+
     /// Opens an `if` over the condition on the stack.
     fn open_if(&mut self) {
         self.f.op(Instruction::If(BlockType::Empty));
@@ -3863,11 +3882,7 @@ impl Em<'_, '_, '_> {
                 let (bits, signed, _) = self.num(t);
                 self.push(args[0])?;
                 if bits < 64 {
-                    self.f.op(if signed {
-                        Instruction::I64ExtendI32S
-                    } else {
-                        Instruction::I64ExtendI32U
-                    });
+                    self.extend(signed);
                 }
                 self.push(args[1])?;
                 self.f.helper(Helper::FmtInt { signed });
@@ -4868,11 +4883,7 @@ impl Em<'_, '_, '_> {
         let (tbits, tsigned, tfloat) = self.num(ty);
         self.comp(op, 0)?;
         match (from, to) {
-            (Val::I32, Val::I64) => self.f.op(if signed {
-                I::I64ExtendI32S
-            } else {
-                I::I64ExtendI32U
-            }),
+            (Val::I32, Val::I64) => self.extend(signed),
             (Val::I64, Val::I32) => self.f.op(I::I32WrapI64),
             (Val::I32, Val::F32) => self.f.op(if signed {
                 I::F32ConvertI32S
@@ -5121,8 +5132,7 @@ impl Em<'_, '_, '_> {
             self.comp(ops[1], 0)?;
             self.f.set(y);
             self.f.get(y);
-            self.f.op(Instruction::I32Eqz);
-            self.trap_if("integer-division-by-zero: division by zero");
+            self.zero_check(false);
             self.f.get(y);
             self.f.op(if op == PrimOp::Div {
                 I::I32DivU
@@ -5150,12 +5160,7 @@ impl Em<'_, '_, '_> {
                 self.comp(ops[1], 0)?;
                 self.f.set(y);
                 self.f.get(y);
-                self.f.op(if wide {
-                    Instruction::I64Eqz
-                } else {
-                    Instruction::I32Eqz
-                });
-                self.trap_if("integer-division-by-zero: division by zero");
+                self.zero_check(wide);
                 self.f.get(y);
             }
             self.f.op(match (wide, signed) {
@@ -5189,11 +5194,7 @@ impl Em<'_, '_, '_> {
                 Some(v) => {
                     self.comp(v, 0)?;
                     if bits == 32 {
-                        self.f.op(if signed {
-                            Instruction::I64ExtendI32S
-                        } else {
-                            Instruction::I64ExtendI32U
-                        });
+                        self.extend(signed);
                     }
                 }
                 None => self.f.op(if in64 {
@@ -5206,12 +5207,7 @@ impl Em<'_, '_, '_> {
         }
         if matches!(op, PrimOp::Div | PrimOp::Rem) {
             self.f.get(y);
-            self.f.op(if in64 {
-                Instruction::I64Eqz
-            } else {
-                Instruction::I32Eqz
-            });
-            self.trap_if("integer-division-by-zero: division by zero");
+            self.zero_check(in64);
         }
         // `MIN / -1` overflows in every build (`types.arith.min-division`);
         // at 64 bits it is tested before `i64.div_s`, which would trap.
@@ -5403,11 +5399,7 @@ impl Em<'_, '_, '_> {
         let exponent = self.f.local(Val::I64);
         self.comp(ops[0], 0)?;
         if bits == 32 {
-            self.f.op(if signed {
-                I::I64ExtendI32S
-            } else {
-                I::I64ExtendI32U
-            });
+            self.extend(signed);
         }
         self.f.set(base);
         self.comp(ops[1], 0)?;
