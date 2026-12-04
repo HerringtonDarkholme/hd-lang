@@ -695,6 +695,9 @@ pub(crate) struct NodeSession {
     notice: bool,
     /// How long Node may take to exit after `close` before it is killed.
     close_bound: std::time::Duration,
+    /// The `try_wait` calls `exited_within` made.
+    #[cfg(test)]
+    exit_checks: usize,
 }
 
 /// A closed session's Node normally exits within milliseconds.
@@ -751,29 +754,26 @@ impl NodeSession {
             has_journal: true,
             notice: false,
             close_bound: CLOSE_BOUND,
+            #[cfg(test)]
+            exit_checks: 0,
         })
     }
 
-    /// Whether the child exited within `bound` after `close`.
+    /// Whether the child exited within `bound` after `close`: a thread
+    /// waits for the exit event and this one for its signal, at most
+    /// `bound`. cost: one thread per closed session, ended by the exit.
     fn exited_within(&mut self, bound: std::time::Duration) -> bool {
-        use std::time::{Duration, Instant};
-        // cost: one `try_wait` per pause, pauses doubling from 1 ms to
-        // 50 ms: a few calls for a normal exit, at most about 105 at the bound.
-        let start = Instant::now();
-        let mut pause = Duration::from_millis(1);
-        loop {
-            match self.child.try_wait() {
-                Ok(Some(_)) => return true,
-                Ok(None) => {}
-                Err(_) => return false,
-            }
-            let left = bound.saturating_sub(start.elapsed());
-            if left.is_zero() {
-                return false;
-            }
-            std::thread::sleep(pause.min(left));
-            pause = (pause * 2).min(Duration::from_millis(50));
+        let (exited, exit) = std::sync::mpsc::channel();
+        if on_exit(&self.child, self.replies.get_ref(), exited).is_err()
+            || exit.recv_timeout(bound).is_err()
+        {
+            return false;
         }
+        #[cfg(test)]
+        {
+            self.exit_checks += 1;
+        }
+        matches!(self.child.try_wait(), Ok(Some(_)))
     }
 
     fn send(&mut self, request: &str) -> Result<(), String> {
@@ -962,6 +962,48 @@ impl NodeSession {
     }
 }
 
+/// Signals `exited` once `child` has exited, from a thread blocked in
+/// `waitid`, which leaves the child for its owner to reap.
+#[cfg(unix)]
+fn on_exit(
+    child: &std::process::Child,
+    _: &std::process::ChildStdout,
+    exited: std::sync::mpsc::Sender<()>,
+) -> std::io::Result<()> {
+    use rustix::io::Errno;
+    use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
+    let pid = Pid::from_child(child);
+    let flags = WaitIdOptions::EXITED | WaitIdOptions::NOWAIT;
+    // cost: one thread per closed session, ended by the exit.
+    std::thread::Builder::new()
+        .name("hd-node-exit".into())
+        .spawn(move || {
+            while matches!(waitid(WaitId::Pid(pid), flags), Err(Errno::INTR)) {}
+            let _ = exited.send(());
+        })?;
+    Ok(())
+}
+
+/// Signals `exited` once Node's reply stream ends, which its teardown
+/// does just before it exits; a Node still running then is killed.
+#[cfg(windows)]
+fn on_exit(
+    _: &std::process::Child,
+    replies: &std::process::ChildStdout,
+    exited: std::sync::mpsc::Sender<()>,
+) -> std::io::Result<()> {
+    use std::os::windows::io::AsHandle;
+    let mut stream = std::fs::File::from(replies.as_handle().try_clone_to_owned()?);
+    // cost: one thread per closed session, ended by the stream's end.
+    std::thread::Builder::new()
+        .name("hd-node-exit".into())
+        .spawn(move || {
+            let _ = std::io::copy(&mut stream, &mut std::io::sink());
+            let _ = exited.send(());
+        })?;
+    Ok(())
+}
+
 impl Drop for NodeSession {
     /// Closes the session. Nothing reads Node's status after `close`, so a
     /// Node that has not exited within the bound is killed.
@@ -1039,6 +1081,34 @@ mod tests {
             took >= Duration::from_millis(100) && took < super::CLOSE_BOUND,
             "{took:?}"
         );
+    }
+
+    /// A session's process that exits after `close` ends the drop at its
+    /// exit: the close waits for the exit event and checks the status once.
+    #[cfg(unix)]
+    #[test]
+    fn a_session_close_waits_for_the_exit_once() {
+        use std::time::{Duration, Instant};
+        let scratch = crate::node::Scratch::new(&[]).unwrap();
+        // cost: one shell process for this test.
+        let mut command = std::process::Command::new("sh");
+        command.args(["-c", "head -n 1 > /dev/null; sleep 0.3"]);
+        let io = super::HostIo {
+            out: Box::new(std::io::sink()),
+            err: Box::new(std::io::sink()),
+            input: None,
+        };
+        // cost: one shell process for this test.
+        let mut session = super::NodeSession::spawn(command, scratch, io).unwrap();
+        session.send("{\"op\":\"close\"}").unwrap();
+        let start = Instant::now();
+        assert!(session.exited_within(super::CLOSE_BOUND));
+        let took = start.elapsed();
+        assert!(
+            took >= Duration::from_millis(300) && took < super::CLOSE_BOUND,
+            "{took:?}"
+        );
+        assert_eq!(session.exit_checks, 1);
     }
 
     #[cfg(all(feature = "dist", not(debug_assertions)))]
