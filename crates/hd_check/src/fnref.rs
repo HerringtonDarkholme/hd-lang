@@ -102,15 +102,7 @@ fn inst(pool: hd_types::Types<'_>, m: &Member, t: Ty) -> Ty {
         Owner::Trait {
             def, self_ty, args, ..
         } => {
-            let t = pool.subst(t, &|p: ParamRef| {
-                if p.owner != *def {
-                    None
-                } else if p.index == 0 {
-                    Some(*self_ty)
-                } else {
-                    args.get(p.index as usize - 1).copied()
-                }
-            });
+            let t = pool.subst_trait_params(t, *def, Some(*self_ty), args);
             with_assoc_args(pool, t, *def, pool.list(args))
         }
     }

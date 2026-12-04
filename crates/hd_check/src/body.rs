@@ -1171,15 +1171,7 @@ pub(crate) fn walk_supertraits<R>(
         for s in t.supers.iter().rev() {
             let s = match fill {
                 Fill::No => *s,
-                Fill::Args(self_ty) => pool.subst(*s, &|p: ParamRef| {
-                    if p.owner != def {
-                        None
-                    } else if p.index == 0 {
-                        self_ty
-                    } else {
-                        known.get(usize::from(p.index) - 1).copied()
-                    }
-                }),
+                Fill::Args(self_ty) => pool.subst_trait_params(*s, def, self_ty, known),
             };
             if let TyData::TraitValue {
                 def: d, args: a, ..
@@ -1299,16 +1291,7 @@ pub(crate) fn add_bound(
     if let Some(ItemData::Trait(t)) = lookup.item(def).map(|i| &i.data) {
         let known = pool.list_items(args);
         for s in &t.supers {
-            let s = pool.subst(*s, &|p: ParamRef| {
-                if p.owner != def {
-                    return None;
-                }
-                if p.index == 0 {
-                    Some(self_ty)
-                } else {
-                    known.get(p.index as usize - 1).copied()
-                }
-            });
+            let s = pool.subst_trait_params(*s, def, Some(self_ty), known);
             add_bound(lookup, pool, env, (self_ty, s), copy);
         }
         if def != copy
@@ -1422,16 +1405,7 @@ fn projection_bounds_one(
     if let Some(ItemData::AssocType { bounds, .. }) = lookup.item(assoc).map(|i| &i.data) {
         let known = pool.list_items(args);
         for b in bounds {
-            let b = pool.subst(*b, &|p: ParamRef| {
-                if p.owner != trait_ {
-                    return None;
-                }
-                if p.index == 0 {
-                    Some(self_ty)
-                } else {
-                    known.get(p.index as usize - 1).copied()
-                }
-            });
+            let b = pool.subst_trait_params(*b, trait_, Some(self_ty), known);
             add_bound(lookup, pool, env, (t, b), copy);
         }
     }

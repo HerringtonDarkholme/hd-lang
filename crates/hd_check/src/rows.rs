@@ -81,11 +81,7 @@ pub(crate) fn supertrait_keys(
             for s in t.supers.iter().rev() {
                 crate::work::scan_work(1);
                 // `Self` stays the trait's own parameter: no key names it.
-                let s = pool.subst(*s, &|p: hd_types::ParamRef| {
-                    (p.owner == def && p.index > 0)
-                        .then(|| known.get(usize::from(p.index) - 1).copied())
-                        .flatten()
-                });
+                let s = pool.subst_trait_params(*s, def, None, known);
                 let TyData::TraitValue {
                     def: d,
                     args: a,

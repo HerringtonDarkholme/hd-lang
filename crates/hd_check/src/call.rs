@@ -6627,16 +6627,7 @@ impl Ck<'_, '_> {
         let tl = pool.list(&tv);
         let inst = |x: Ty| {
             let x = pool.subst_owner(x, method, &vars);
-            let x = pool.subst(x, &|p: ParamRef| {
-                if p.owner != trait_ {
-                    return None;
-                }
-                if p.index == 0 {
-                    Some(self_ty)
-                } else {
-                    tv.get(p.index as usize - 1).copied()
-                }
-            });
+            let x = pool.subst_trait_params(x, trait_, Some(self_ty), &tv);
             with_assoc_args(pool, x, trait_, tl)
         };
         let params: Vec<(Symbol, Ty)> = sig.params.iter().map(|(s, x)| (*s, inst(*x))).collect();
@@ -6824,16 +6815,7 @@ impl Ck<'_, '_> {
         let tv = targs;
         let tl = pool.list(&tv);
         let inst = |x: Ty| {
-            let x = pool.subst(x, &|p: ParamRef| {
-                if p.owner != trait_ {
-                    return None;
-                }
-                if p.index == 0 {
-                    Some(t)
-                } else {
-                    tv.get(p.index as usize - 1).copied()
-                }
-            });
+            let x = pool.subst_trait_params(x, trait_, Some(t), &tv);
             with_assoc_args(pool, x, trait_, tl)
         };
         let mut refs = vec![recv];

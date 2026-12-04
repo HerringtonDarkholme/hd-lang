@@ -2533,6 +2533,22 @@ impl<'a> Types<'a> {
         })
     }
 
+    /// [`Self::subst`] of `trait_`'s parameters: index 0 is `Self`, kept
+    /// when `self_ty` is `None`, and index k is `args[k - 1]`, kept past the
+    /// end; a parameter of another owner stays.
+    #[must_use]
+    pub fn subst_trait_params(self, t: Ty, trait_: DefId, self_ty: Option<Ty>, args: &[Ty]) -> Ty {
+        self.subst(t, &|p| {
+            if p.owner != trait_ {
+                None
+            } else if p.index == 0 {
+                self_ty
+            } else {
+                args.get(usize::from(p.index) - 1).copied()
+            }
+        })
+    }
+
     /// The function type from `params` to `result` with effect row `row`,
     /// to finish and intern ([`FnTy`]).
     pub fn fn_ty(self, params: TyList, result: Ty, row: RowId) -> FnTy<'a> {

@@ -1182,15 +1182,7 @@ impl<'a> ItemCheck<'_, 'a> {
                 continue;
             };
             for (index, &pattern) in bounds.clone().iter().enumerate() {
-                let b = pool.subst(pattern, &|p: ParamRef| {
-                    (p.owner == *trait_).then(|| {
-                        if p.index == 0 {
-                            Some(*self_ty)
-                        } else {
-                            args.get(usize::from(p.index) - 1).copied()
-                        }
-                    })?
-                });
+                let b = pool.subst_trait_params(pattern, *trait_, Some(*self_ty), args);
                 if pool.has_poison(*bound_to) {
                     continue;
                 }
@@ -1618,17 +1610,7 @@ impl<'a> ItemCheck<'_, 'a> {
         t.supers
             .iter()
             .chain(&implied)
-            .map(|s| {
-                pool.subst(*s, &|p: ParamRef| {
-                    (p.owner == trait_).then(|| {
-                        if p.index == 0 {
-                            Some(self_ty)
-                        } else {
-                            args.get(usize::from(p.index) - 1).copied()
-                        }
-                    })?
-                })
-            })
+            .map(|s| pool.subst_trait_params(*s, trait_, Some(self_ty), args))
             .collect()
     }
 
@@ -2481,18 +2463,7 @@ pub fn boundary(
                 let filled: Vec<Ty> = pool
                     .list_items(sa)
                     .iter()
-                    .map(|a| {
-                        pool.subst(*a, &|p: ParamRef| {
-                            if p.owner != d {
-                                return None;
-                            }
-                            if p.index == 0 {
-                                Some(self_ty)
-                            } else {
-                                known.get(usize::from(p.index) - 1).copied()
-                            }
-                        })
-                    })
+                    .map(|a| pool.subst_trait_params(*a, d, Some(self_ty), known))
                     .collect();
                 todo.push((sd, pool.list(&filled)));
             }
