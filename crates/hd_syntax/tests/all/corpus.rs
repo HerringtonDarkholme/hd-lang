@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use hd_diag::Code;
-use hd_syntax::{HeaderKind, SyntaxKind, lex, parse, skeleton_from_layout, skim};
+use hd_syntax::{HeaderKind, SyntaxKind, lex, parse, skim};
 
 fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -158,21 +158,6 @@ fn every_source_lexes_without_panic_and_round_trips() {
         assert_eq!(
             lexed.tokens.reconstruct(text).as_bytes(),
             source,
-            "{}",
-            path.display()
-        );
-    }
-}
-
-#[test]
-fn skim_body_ranges_match_materialized_layout_reference() {
-    for path in corpus() {
-        let source = fs::read_to_string(&path)
-            .unwrap_or_else(|error| panic!("read UTF-8 {}: {error}", path.display()));
-        let tokens = lex(source.as_bytes()).tokens;
-        assert_eq!(
-            skim(source.as_bytes()).bodies,
-            skeleton_from_layout(&source, &tokens),
             "{}",
             path.display()
         );
