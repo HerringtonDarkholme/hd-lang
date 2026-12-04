@@ -1,4 +1,6 @@
-# Windows CI spends minutes optimizing the uncached test executables.
+# The Windows and macOS host jobs spend minutes optimizing the uncached test
+# executables: on Windows the release build took 273-542 s before this file
+# and 133-328 s after; macOS took 103-392 s without it (2026-12-04, #2559).
 # Keep compiler libraries and Wasmtime at release optimization, and keep
 # release paths/assertion behavior for CLI and native-host parity tests.
 [profile.release.package.hd_command]

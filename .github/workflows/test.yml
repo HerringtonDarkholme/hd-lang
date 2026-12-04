@@ -765,9 +765,11 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
 
-  # The wasmtime host and disk cache depend on OS behavior (process
-  # groups, Job objects, pipes and file locks), so their crates are also
-  # checked and tested on Windows and macOS. Linux is covered above.
+  # The wasmtime host, the disk and dependency caches and the runtime's
+  # process paths and signals depend on OS behavior (process groups, Job
+  # objects, pipes, file locks, permissions), so their crates are also
+  # checked and tested on Windows and macOS. Linux is covered above; the
+  # Test step says which tests a push runs here.
   #
   # One job per system, and one feature set, the shipped one (`dist`), so
   # every crate builds once. Run 45186991942 split Windows in two jobs and
@@ -782,13 +784,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest]
-        include:
-          - os: windows-latest
-            cargo-config: --config .github/cargo-windows-host.toml
-          - os: macos-latest
-            cargo-config: ""
     runs-on: ${{ matrix.os }}
-    # A green run takes 9 to 13 minutes with a warm cache. A hung test held
+    # A green push run took 8 to 16 minutes with a warm cache before the Test
+    # step ran only the OS-specific tests on a push (#2559). A hung test held
     # this job for its full 30 minutes (run 46247631554), so a hang stops at
     # 25. Only main writes sccache, so a branch that changes the toolchain or
     # dependencies builds cold (about 12 minutes, run 46992705909), and 20
@@ -854,16 +852,20 @@ jobs:
       - name: Lint host crates
         run: cargo clippy -p hd_run_wasmtime -p hd_command --features hd_command/dist --all-targets -- -D warnings
 
-      # The disk cache's file locks and rejected-query handoff, the wasmtime
-      # host (whose process parity tests run the release `hd` this builds),
-      # and the CLI with its conformance cases, in one cargo run.
+      # The disk cache's file locks and rejected-query handoff, the dependency
+      # cache, the runtime's process paths and signals, the wasmtime host
+      # (whose process parity tests run the release `hd` this builds), and
+      # the CLI with its conformance cases, in one cargo run.
       # --no-fail-fast: one run reports every failing test binary.
+      # .github/cargo-host-tests.toml builds the host crates at opt-level 1;
+      # the Test step must pass the same packages, features and config, or
+      # cargo builds again.
       - name: Build host test binaries and the matching std manifest
         env:
           HD: hd
         run: |
           node -e "require('node:fs').mkdirSync('target', {recursive: true})"
-          cargo ${{ matrix.cargo-config }} test --release --no-fail-fast --features hd_command/dist -p hd_cache -p hd_run_wasmtime -p hd_command --no-run --message-format=json-render-diagnostics > target/ci-host-build.json
+          cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast --features hd_command/dist -p hd_cache -p hd_deps -p hd_run -p hd_run_wasmtime -p hd_command --no-run --message-format=json-render-diagnostics > target/ci-host-build.json
           bash scripts/hd-tools.sh std-assets native target/ci-host-build.json target/release/lib/std
 
       # Reuse the native release producer: no extra Rust build. Unpacked smoke
@@ -873,11 +875,49 @@ jobs:
           HD: hd
         run: bash scripts/hd-tools.sh release-workflow smoke-native target/ci-host-build.json
 
+      # A push runs here only what can differ by OS, since the Rust tests job
+      # runs every test of these crates on Linux (#2559). The twice-daily
+      # schedule and a manual run still run everything here, so a shared test
+      # that fails only on one OS shows within about 12 hours, as for
+      # compiler and std changes. A push runs:
+      # - every test of hd_cache, hd_deps, hd_run and hd_run_wasmtime;
+      # - hd_command's tests except the modules in SHARED, which check
+      #   language and command logic through `hd` and take no OS branch.
+      #   A new module runs on every OS until it is listed here;
+      # - the CLI cases with an OS-dependent step: a program that uses a host
+      #   std module, a fetch from local git remotes into the read-only
+      #   dependency cache, or a command that writes outside the build or
+      #   reads a console. That was 160 of 447 cases on 2026-12-04.
+      # Before (medians of 14 Windows and 16 macOS jobs, 2026-12-04): this
+      # step took 384 s and 344 s, the CLI cases 156 s and 96 s of it.
       - name: Test
+        shell: bash
         env:
           HD: hd
           HD_STD: ${{ github.workspace }}/target/release/lib/std
-        run: cargo ${{ matrix.cargo-config }} test --release --no-fail-fast --features hd_command/dist -p hd_cache -p hd_run_wasmtime -p hd_command
+          FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+          SHARED: >-
+            repl:: fix:: fmt_cmd:: doc_cmd:: wat:: pipeline_tests:: snapshot_update:: test_cmd::
+            affected:: build_wat:: dbg:: doc_links:: doc_name:: doc_tests:: fixing::
+            panic_frames:: property_tests:: spread_position:: test_bodies:: tests_block_items::
+            work_report::
+        run: |
+          args=()
+          if [ "$FULL" != true ]; then
+            for module in $SHARED; do args+=(--skip "$module"); done
+            cases=$(cd spec/conformance/cli && {
+              grep -rlE '^[[:space:]]*use std\.(fs|path|process|net|http|console|io|thread|time|task|sync|random|host)([^a-z_]|$)' --include='*.hd' . || true
+              find . -mindepth 2 -maxdepth 2 -name remotes -type d
+              grep -lE '^run: hd (install|uninstall|new|clean|cache|--repl)( |$)' -- */expect.txt || true
+            } | sed 's#^\./##' | cut -d/ -f1 | sort -u)
+            if [ -z "$cases" ]; then
+              echo "::error::no OS-specific CLI case found; the selection is broken"
+              exit 1
+            fi
+            echo "CLI cases run here: $(echo "$cases" | wc -l | tr -d ' ') of $(ls spec/conformance/cli | wc -l | tr -d ' ')"
+            export HD_CONFORMANCE_ONLY="$(echo "$cases" | paste -sd, -)"
+          fi
+          cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast --features hd_command/dist -p hd_cache -p hd_deps -p hd_run -p hd_run_wasmtime -p hd_command -- ${args[@]+"${args[@]}"}
 
   # Split from the tests so the longest suite overlaps with the rest. Each
   # mode runs the Build job's conformance binary.
