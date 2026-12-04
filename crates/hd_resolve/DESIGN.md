@@ -111,7 +111,9 @@ graph comes from manifests, and `package-cycle` is found the same way.
 Resolution runs inside the `UnitIface` task for headers, and inside
 `ModulePrep` for the module's private signatures and bodies. What a use
 reports when it names nothing is reported by `HeaderCheck(F)`
-(`use_diags`, §4.10.1), which builds the same module scopes again.
+(§4.10.1), which takes it from the interface build of the same run, or
+builds the module scopes again (`use_diags`) when the interface was
+reused.
 
 **Module scope.** The prelude, the module's uses, and its own top-level
 declarations, with the shadowing and duplicate rules of
@@ -412,9 +414,12 @@ Every header rule runs in exactly one of three stages:
   `unknown-module`, `ambiguous-import`, `test-only-use` and
   `cyclic-test-dependency` at a `use` are no stage-A rule: they read every
   unit F's uses reach, and F's interface key holds only the units its
-  headers read. `HeaderCheck(F)` reports them (`use_diags`, `src/lower.rs`):
-  it builds F's module scopes as `build_unit` does and keeps those
-  codes, which `build_unit` leaves out. Its key adds F's own API text
+  headers read. `HeaderCheck(F)` reports them: `build_unit` without a
+  frozen interface returns them apart from its diagnostics
+  (`UnitOut::use_diags`), which the driver hands from the interface build
+  to the same run's `HeaderCheck`, so a cold build builds each module
+  scope once (#2626). A run that reuses the interface builds F's module
+  scopes again for them (`use_diags`, `src/lower.rs`). Its key adds F's own API text
   and use roots, so a body-only use edit still reports. A module's
   `ModulePrep` builds its scope too and notes whether a use reported an
   error, so its `Body` and `ModuleFinish` know the file has one without
