@@ -87,7 +87,8 @@ better outcome.
 
 ## Goal Metrics
 
-Each metric is a script under `bench/metrics/scripts/`
+Each metric is an hd task, `tools/tasks/metrics-*.hd`, or a TypeScript
+script under `bench/metrics/scripts/` until #2514 ports it
 ([bench/metrics/README.md](../../bench/metrics/README.md)). The owner's
 rules: every metric is checked by a script, with no AI and no agent run;
 a script only measures and reports, never writes to the repository or the
