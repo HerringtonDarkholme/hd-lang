@@ -6272,7 +6272,7 @@ fn call_cycle_rows_cost_linear_solve_work_in_width_and_fan() {
 }
 
 // Resolver: #2678, the embedding checks (`data.embed.depth`,
-// `data.embed.cycle`) enter each struct once and read each embedded field
+// `data.embed.depth.self`) enter each struct once and read each embedded field
 // once. Before, the depth check enumerated every path: x6 per four structs
 // when each `S{i}` embeds `S{i+1}` and `S{i+2}`, and a chain cost more
 // than a hundred times as much for four times the structs.

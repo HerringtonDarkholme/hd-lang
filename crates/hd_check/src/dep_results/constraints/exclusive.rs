@@ -1807,18 +1807,18 @@ impl SiteIndex {
             stab.query(at, &mut out);
         }
         let chain = order.chain(at);
+        // Only a loop or a `match` on the chain lists sites of its own.
         for &c in &chain {
-            match b.tags[c as usize] {
-                Tag::Loop => out.extend(self.loops.get(&c).into_iter().flatten()),
-                Tag::Match => {
-                    out.extend(self.arms.get(&c).into_iter().flatten());
-                    if let Some((first, sites)) = self.firsts.get(&c)
-                        && chain.contains(first)
-                    {
-                        out.extend(sites);
-                    }
+            let tag = b.tags[c as usize];
+            if tag == Tag::Loop {
+                out.extend(self.loops.get(&c).into_iter().flatten());
+            } else if tag == Tag::Match {
+                out.extend(self.arms.get(&c).into_iter().flatten());
+                if let Some((first, sites)) = self.firsts.get(&c)
+                    && chain.contains(first)
+                {
+                    out.extend(sites);
                 }
-                _ => {}
             }
         }
         out.sort_stable();
