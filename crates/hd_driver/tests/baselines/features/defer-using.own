@@ -63,7 +63,7 @@ fn with_defer(log: *mut List[string], s: string) -> usize:
 >   %29 = Call std/ops/Disposable.dispose for DeferGuard[closure fn() -> (), $()] [$()] via Impl (%28) : ()
 >   %30 = LoanEnd [%28] : ()
 >   %31 = Block - : ()
->   %32 = Scope %31 [] : ()
+>   %32 = Scope %31 - : ()
 >   %33 = Drop [$2] : ()
 >   %34 = Block %27 : usize
 >   %35 = Scope %34 [] : usize
@@ -109,7 +109,7 @@ fn with_using(log: *mut List[string], s: string) -> usize:
 >   %20 = Read borrow [$3] : *mut Res
 >   %21 = Call std/ops/Disposable.dispose for Res [$()] via Impl (%20) : ()
 >   %22 = Block - : ()
->   %23 = Scope %22 [] : ()
+>   %23 = Scope %22 - : ()
 >   %24 = Drop [$3] : ()
 >   %25 = Block %18 : usize
 >   %26 = Scope %25 [] : usize

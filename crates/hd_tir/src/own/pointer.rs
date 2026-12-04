@@ -755,7 +755,8 @@ fn roots_of(
                 .flat_map(|ci| super::closure_captures(b, ci, &recursive))
                 .filter_map(|(l, shared)| shared.then_some(l))
                 .chain(
-                    b.inlined_shared
+                    b.inlined
+                        .shared
                         .iter()
                         .map(|&(_, c)| b.cap_local[c as usize].idx()),
                 )

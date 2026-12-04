@@ -147,7 +147,7 @@ pub fn run(
     // checks (`ref.excl.alias.shared-variable`): a reference to it keeps
     // its loan, and nothing would split it.
     let mut shared = pinned.clone();
-    for &(_, c) in &b.inlined_shared {
+    for &(_, c) in &b.inlined.shared {
         shared[b.cap_local[c as usize].idx()] = true;
     }
     for i in 0..n {

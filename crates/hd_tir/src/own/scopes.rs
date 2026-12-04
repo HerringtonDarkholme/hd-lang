@@ -10,8 +10,8 @@
 //! suspension point gets its cancel block ([`Body::cancel`]): the suites
 //! around it, then a cancelled `Return`, as rustc's `Yield` names its
 //! `drop` target; a shielded point in a waiting suite's copy gets the
-//! scope's cancel exit (flow.using.async.cancel.shielded). Dispose copies
-//! are named in [`Body::suites`].
+//! scope's cancel exit (flow.using.async.cancel.shielded). A dispose
+//! copy's wrapper has a `NONE` suites word ([`Body::is_suite`]).
 //!
 //! Cost: one walk, O(instructions), plus the copies, O(exit sites +
 //! targets x suites + points x suites around them); one snapshot of a body
@@ -159,14 +159,16 @@ impl Copies<'_> {
         suite.side.copy(b, &mut Only(map))?;
         let blk = base + u32_of(suite.rows.binary_search(&s).unwrap_or_default());
         let wrap = base + len;
-        let empty = b.push_record(&[]);
+        // A dispose suite's suites word is `NONE` ([`Body::is_suite`]);
+        // an inlined closure's environment reads are no dispose suite.
+        let suites = if self.deferred.contains(&s) {
+            NONE
+        } else {
+            b.push_record(&[])
+        };
         b.tags[wrap as usize] = Tag::Scope;
-        b.data[wrap as usize] = [blk, empty];
+        b.data[wrap as usize] = [blk, suites];
         b.syn[wrap as usize] = src.syn[s as usize];
-        // A dispose suite; an inlined closure's environment reads are not.
-        if self.deferred.contains(&s) {
-            b.suites.push(wrap);
-        }
         self.spans.push((anchor, base, wrap + 1));
         Ok([blk, wrap])
     }

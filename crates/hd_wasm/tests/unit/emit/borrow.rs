@@ -58,7 +58,7 @@ mod capture_origin_tests {
     fn body(locals: usize, edges: &[(u32, u32)]) -> Body {
         let mut b = Body::new(DefId::from_raw(0), hd_tir::ir::BodyKind::Fn);
         b.local_ty = vec![Ty::VOID; locals];
-        b.inlined_capture_origins = edges
+        b.inlined.captures = edges
             .iter()
             .map(|&(s, c)| {
                 (

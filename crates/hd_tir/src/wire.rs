@@ -499,6 +499,7 @@ fn encode(
     // The inliner's frames name their callees: IDs, in the tables.
     let inlined: Vec<[u32; 4]> = b
         .inlined
+        .frames
         .iter()
         .map(|&[first, len, callee, call]| [first, len, t.def(DefId::from_raw(callee)), call])
         .collect();
@@ -577,18 +578,14 @@ fn owned(b: &Body) -> bool {
     !(b.exit_drops.is_empty()
         && b.storage.is_empty()
         && b.cancel.is_empty()
-        && b.suites.is_empty()
         && b.stable_lists.is_empty()
         && b.forwarded_reads.is_empty()
         && b.anchors.is_empty()
-        && b.inlined.is_empty()
-        && b.inlined_origins.is_empty()
-        && b.inlined_shared.is_empty()
-        && b.inlined_capture_origins.is_empty())
+        && b.inlined == crate::ir::Inlined::default())
 }
 
 /// The owned section, after the locations: the passes' columns
-/// (`Body::exit_drops` to `Body::inlined_capture_origins`), each a flat `u32`
+/// (`Body::exit_drops` to `Body::inlined`), each a flat `u32`
 /// column of its rows; `inlined` has its callees as table rows. Outside
 /// the hashed prefix: a cache of owned bodies keys one by its checked
 /// body, never by this encoding's hash.
@@ -619,7 +616,6 @@ fn write_owned(w: &mut Writer, b: &Body, inlined: &[[u32; 4]]) {
             .into_iter(),
     );
     pairs(w, &b.cancel);
-    u32s(w, b.suites.iter().copied());
     u32s(
         w,
         b.stable_lists
@@ -641,7 +637,8 @@ fn write_owned(w: &mut Writer, b: &Body, inlined: &[[u32; 4]]) {
     );
     u32s(
         w,
-        b.inlined_origins
+        b.inlined
+            .origins
             .iter()
             .flatten()
             .copied()
@@ -650,7 +647,8 @@ fn write_owned(w: &mut Writer, b: &Body, inlined: &[[u32; 4]]) {
     );
     u32s(
         w,
-        b.inlined_shared
+        b.inlined
+            .shared
             .iter()
             .flat_map(|&(s, row)| [s.raw(), row])
             .collect::<Vec<_>>()
@@ -658,7 +656,8 @@ fn write_owned(w: &mut Writer, b: &Body, inlined: &[[u32; 4]]) {
     );
     u32s(
         w,
-        b.inlined_capture_origins
+        b.inlined
+            .captures
             .iter()
             .flat_map(|&(s, a, c)| [s.raw(), a.raw(), c.raw()])
             .collect::<Vec<_>>()
@@ -691,7 +690,6 @@ fn read_owned(r: &mut Reader<'_>, b: &mut Body, t: &Tables) -> Option<()> {
         })
         .collect::<Option<_>>()?;
     b.cancel = pairs(col(r));
-    b.suites = col(r);
     b.stable_lists = col(r)
         .as_chunks::<5>()
         .0
@@ -699,25 +697,25 @@ fn read_owned(r: &mut Reader<'_>, b: &mut Body, t: &Tables) -> Option<()> {
         .map(|c| [c[0], c[1], c[2], c[3], c[4]])
         .collect();
     b.anchors = col(r);
-    b.inlined = col(r)
+    b.inlined.frames = col(r)
         .as_chunks::<4>()
         .0
         .iter()
         .map(|c| Some([c[0], c[1], t.def(c[2])?.raw(), c[3]]))
         .collect::<Option<_>>()?;
-    b.inlined_origins = col(r)
+    b.inlined.origins = col(r)
         .as_chunks::<2>()
         .0
         .iter()
         .map(|c| [c[0], c[1]])
         .collect();
-    b.inlined_shared = col(r)
+    b.inlined.shared = col(r)
         .as_chunks::<2>()
         .0
         .iter()
         .map(|c| (SubId::from_raw(c[0]), c[1]))
         .collect();
-    b.inlined_capture_origins = col(r)
+    b.inlined.captures = col(r)
         .as_chunks::<3>()
         .0
         .iter()
@@ -1038,7 +1036,7 @@ pub fn map_ids(
         }
     }
     b.item = def(b.item);
-    for frame in &mut b.inlined {
+    for frame in &mut b.inlined.frames {
         frame[2] = def(DefId::from_raw(frame[2])).raw();
     }
     for t in b.ty.iter_mut().chain(b.local_ty.iter_mut()) {
@@ -1310,10 +1308,10 @@ mod tests {
         body.stable_lists = vec![[2, crate::ir::place::BARE_LOCAL, 0, crate::ir::NONE, 1]];
         body.forwarded_reads = vec![(2, 0)];
         body.anchors = vec![0, crate::ir::NONE, 2];
-        body.inlined = vec![[3, 2, g.raw(), 1]];
-        body.inlined_origins = vec![[4, 1]];
-        body.inlined_shared = vec![(SubId::from_raw(0), 0)];
-        body.inlined_capture_origins = vec![(
+        body.inlined.frames = vec![[3, 2, g.raw(), 1]];
+        body.inlined.origins = vec![[4, 1]];
+        body.inlined.shared = vec![(SubId::from_raw(0), 0)];
+        body.inlined.captures = vec![(
             SubId::from_raw(0),
             LocalId::from_raw(1),
             LocalId::from_raw(0),
@@ -1332,19 +1330,19 @@ mod tests {
         paths2.item("zzz", "a", "b");
         let back = read_body(&bytes, &pool2, &paths2, &syms2).expect("read");
         assert_eq!(
-            back.inlined,
+            back.inlined.frames,
             vec![[3, 2, paths2.item("app", "main", "g").raw(), 1]]
         );
         let mut want = body.clone();
         want.item = back.item;
-        want.inlined = back.inlined.clone();
+        want.inlined.frames = back.inlined.frames.clone();
         want.local_name = back.local_name.clone();
         assert_eq!(back, want);
         let again = write_body(&back, &pool2, &paths2, &syms2).expect("wire");
         assert_eq!(bytes, again);
         // A checker's body reads back with no pass column.
         let plain = read_body(&checked, &pool2, &paths2, &syms2).expect("read");
-        assert!(plain.anchors.is_empty() && plain.inlined.is_empty());
+        assert!(plain.anchors.is_empty() && plain.inlined.frames.is_empty());
     }
 
     /// A record nothing reaches, such as an inlined call's callee record,

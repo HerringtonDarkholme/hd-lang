@@ -1364,7 +1364,8 @@ mod forwarding_cost_tests {
                     aliases.push(NONE);
                     for _ in 0..depth {
                         let child = block(&mut b, &[value]);
-                        value = node(&mut b, Tag::Scope, [child, NONE]);
+                        let none = b.push_record(&[]);
+                        value = node(&mut b, Tag::Scope, [child, none]);
                         aliases.push(u32_of(aliases.len()) - 1);
                     }
                     expected.push((source, read, base));

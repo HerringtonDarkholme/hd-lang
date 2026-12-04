@@ -153,7 +153,7 @@ fn guarded(log: *mut List[string], s: string, n: i32) -> usize:
 >   %21 = Call std/ops/Disposable.dispose for Res [$()] via Impl (%20) : ()
 >   %22 = LoanEnd [%20] : ()
 >   %23 = Block - : ()
->   %24 = Scope %23 [] : ()
+>   %24 = Scope %23 - : ()
 >   %25 = Drop [$3] : ()
 >   %26 = Block %19 : usize
 >   %27 = Scope %26 [] : usize

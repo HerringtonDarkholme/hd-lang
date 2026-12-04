@@ -140,7 +140,7 @@ pub(crate) fn share_counters(b: &mut Body, temporary: hd_base::Symbol) -> Result
     }
     // A snapshot's creator, through chains of inlined closures.
     let mut creator: Vec<u32> = (0..u32_of(b.local_ty.len())).collect();
-    for &(_, snapshot, made) in &b.inlined_capture_origins {
+    for &(_, snapshot, made) in &b.inlined.captures {
         creator[snapshot.idx()] = creator[made.idx()];
     }
     // A pointer's loans that its closures must see: one taken in a

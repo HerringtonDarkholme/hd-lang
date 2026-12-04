@@ -442,7 +442,7 @@ mod tests {
         // The third call is instruction 0 of a copy made at anchor 1.
         let third = b.tags.iter().rposition(|&t| t == Tag::Call).unwrap();
         b.anchors[third] = INLINED;
-        b.inlined = vec![[0, 1, 7, 1]];
+        b.inlined.frames = vec![[0, 1, 7, 1]];
         b
     }
 

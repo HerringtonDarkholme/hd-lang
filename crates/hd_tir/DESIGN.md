@@ -1310,7 +1310,7 @@ with its per-item interface hash), for code keys.
 | item, kind, phase | the item's path row, the body kind, and `Phase` (checked or instance), hashed so an instance body's hash differs from its item's checked body's |
 | columns | `tags`, `data`, `ty`, `extra`, the local, sub-body, label and capture columns, `consts`, `strings`, `label`; ID words of `extra` remapped by `id_words`, other words copied |
 | locations | `syn`, `local_syn`, `fallback`: after the hashed prefix |
-| owned section | an owned body's pass columns, `exit_drops` to `inlined_capture_origins`, `inlined` callees as path rows; written only when one is non-empty |
+| owned section | an owned body's pass columns, `exit_drops` to `inlined`, its frames' callees as path rows; written only when one is non-empty |
 
 - **Remap, not copy.** Pool indices, `DefId`s and `Symbol`s are run IDs
   and cannot be written. `id_words` knows the ID-carrying words of each

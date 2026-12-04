@@ -68,7 +68,7 @@ fn work(log: *mut List[string], label: string) -> void:
 >   %12 = Call std/ops/Disposable.dispose for Guard [$()] via Impl (%11) : ()
 >   %13 = LoanEnd [%11] : ()
 >   %14 = Block - : ()
->   %15 = Scope %14 [] : ()
+>   %15 = Scope %14 - : ()
 >   %16 = Drop [$2] : ()
 >   %17 = Block - : ()
 >   %18 = Scope %17 [] : ()

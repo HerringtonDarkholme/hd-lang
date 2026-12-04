@@ -143,14 +143,14 @@ impl CaptureOrigins {
                 lent[l as usize] = Some(hd_base::LocalId::from_raw(p));
             }
         }
-        if b.inlined_capture_origins.is_empty() && lent.is_empty() {
+        if b.inlined.captures.is_empty() && lent.is_empty() {
             return Self::default();
         }
         let lent_params = lent.iter().map(Option::is_some).collect();
         let mut roots = vec![None; b.local_ty.len()];
         #[cfg(feature = "testing")]
         let mut work = roots.len();
-        for &(_, snapshot_id, creator_id) in &b.inlined_capture_origins {
+        for &(_, snapshot_id, creator_id) in &b.inlined.captures {
             let (snapshot, creator) = (snapshot_id.idx(), creator_id.idx());
             // ruled out: the IR producer appends snapshots after creators;
             // the structural verifier checks bounds, order and uniqueness.
@@ -235,7 +235,7 @@ fn frames_of(b: &Body) -> Vec<u32> {
                 OWN
             } else {
                 let a = a & !hd_tir::ir::INLINED;
-                let k = b.inlined.partition_point(|e| e[0] <= a);
+                let k = b.inlined.frames.partition_point(|e| e[0] <= a);
                 u32::try_from(k).expect("inlined copies")
             };
         }
