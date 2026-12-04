@@ -123,11 +123,6 @@ pub struct Counters {
     pub iface_other_records: usize,
     /// Impl head pairs the coherence check unified (§4.12.3).
     pub overlap_pairs: usize,
-    /// The traits whose overlap check `Coherence` ran, by stable path:
-    /// the ones whose `coh_key` the package's coherence rows lack.
-    pub coherence_traits: Vec<String>,
-    /// How many traits `Coherence` read from the coherence rows instead.
-    pub coherence_traits_read: usize,
     pub emitted: usize,
     pub stage_ns: BTreeMap<&'static str, u64>,
     pub deep_hashes: BTreeMap<String, Hash128>,
@@ -137,9 +132,6 @@ pub struct Counters {
     /// Per stage: the `graph` parts (`Coherence`, `InitOrder`,
     /// `HeaderCheck`) this run computed instead of reading their entries.
     pub parts_computed: BTreeMap<&'static str, usize>,
-    /// How many body-unit pass runs collection's planner made
-    /// (`crates/hd_opt/DESIGN.md` (optimization pipelines) §2.2): 0 in a pipeline with no body pass.
-    pub body_passes: usize,
     /// Unit impl tables initialized for the shared checking/program views,
     /// once per built unit, whatever the number of bodies or solver probes.
     pub view_units: usize,
@@ -165,7 +157,6 @@ impl Counters {
         self.parsed.sort_stable();
         self.tir_decoded.sort_stable();
         self.tir_decoded.dedup();
-        self.coherence_traits.sort_stable();
         self.bodies_owned.sort_stable();
         self.instances_owned.sort_stable();
     }

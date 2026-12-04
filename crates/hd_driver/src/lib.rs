@@ -3358,7 +3358,6 @@ fn run_output(
     drop(records);
     let _span = phase("output");
     let mut counters = lock(&run.counters).clone();
-    counters.body_passes = run.planner.pass_runs();
     // The interface item records this run decoded from blobs (#213).
     counters.iface_records = run
         .iface
@@ -6651,7 +6650,7 @@ impl Run<'_> {
         }
         let part_of = |t: DefId| Some(parts.get(&t).cloned().unwrap_or_default());
         let (mut found, mut rows, mut ran) = (Vec::new(), Vec::new(), Vec::new());
-        let (mut tried, mut read) = (0, 0);
+        let mut tried = 0;
         for tr in u.traits() {
             let key = if cacheable {
                 u.coh_key(tr, &part_of)
@@ -6676,7 +6675,6 @@ impl Run<'_> {
                     .collect::<Option<Vec<_>>>()
             });
             let part: Vec<(DefId, DefId, String)> = if let Some(part) = reused {
-                read += 1;
                 part
             } else {
                 let (overlaps, n) = u.trait_overlaps(tr, &order);
@@ -6719,8 +6717,6 @@ impl Run<'_> {
         {
             let mut c = lock(&self.counters);
             c.overlap_pairs += tried;
-            c.coherence_traits.extend(ran);
-            c.coherence_traits_read += read;
         }
         lock(&self.report).ok(Stage::Coherence);
         let bytes = if found.is_empty() {
