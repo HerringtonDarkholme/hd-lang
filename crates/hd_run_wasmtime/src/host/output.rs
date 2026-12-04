@@ -106,23 +106,11 @@ impl Output {
                                 Stream::Out => &mut streams.0,
                                 Stream::Err => &mut streams.1,
                             };
-                            let mut rest = bytes.as_slice();
                             let mut result = Ok(());
-                            while !rest.is_empty() {
-                                match stream.write(&rest[..rest.len().min(CHUNK)]) {
-                                    Ok(0) => {
-                                        result = Err(OutputError::Other(0));
-                                        break;
-                                    }
-                                    Ok(n) => rest = &rest[n..],
-                                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                                        std::thread::sleep(std::time::Duration::from_millis(1));
-                                    }
-                                    Err(error) => {
-                                        result = Err(OutputError::from(&error));
-                                        break;
-                                    }
+                            for chunk in bytes.chunks(CHUNK) {
+                                if let Err(error) = stream.write_all(chunk) {
+                                    result = Err(OutputError::from(&error));
+                                    break;
                                 }
                             }
                             if result.is_ok()
@@ -204,33 +192,71 @@ impl Drop for Output {
 // A process pipe must not hold a blocking syscall after cancellation. Use
 // nonblocking writes even when stdout was inherited in blocking mode. Restore
 // its flags before returning, so the embedding keeps its descriptor settings.
+/// A process descriptor with a nonblocking probe and readiness-based completion.
 #[cfg(unix)]
-struct ProcessStream<T>(T);
+pub struct ProcessStream<T>(pub T);
 
 #[cfg(unix)]
 impl<T: std::os::fd::AsFd + Send> Write for ProcessStream<T> {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
-        use std::sync::{Mutex, PoisonError};
-        static FLAGS: Mutex<()> = Mutex::new(());
-        let _guard = FLAGS.lock().unwrap_or_else(PoisonError::into_inner);
-        let flags = fcntl_getfl(&self.0)?;
-        let changed = !flags.contains(OFlags::NONBLOCK);
-        if changed {
-            fcntl_setfl(&self.0, flags | OFlags::NONBLOCK)?;
+        write_nonblocking(&self.0, bytes)
+    }
+
+    fn write_all(&mut self, mut bytes: &[u8]) -> std::io::Result<()> {
+        use std::io::{Error, ErrorKind};
+        use tokio::io::{Interest, unix::AsyncFd};
+
+        // Register only after backpressure. Files and writes that fit take
+        // the syscall-only path, without starting the I/O runtime.
+        let mut readiness: Option<AsyncFd<std::os::fd::OwnedFd>> = None;
+        while !bytes.is_empty() {
+            let result = if let Some(fd) = &readiness {
+                let handle = crate::runtime::io::handle().map_err(Error::other)?;
+                handle.block_on(fd.async_io(Interest::WRITABLE, |fd| write_nonblocking(fd, bytes)))
+            } else {
+                write_nonblocking(&self.0, bytes)
+            };
+            match result {
+                Ok(0) => return Err(ErrorKind::WriteZero.into()),
+                Ok(n) => bytes = &bytes[n..],
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    let handle = crate::runtime::io::handle().map_err(Error::other)?;
+                    let _entered = handle.enter();
+                    // Each writer needs its own registration key even when
+                    // several embedded instances share stdout's descriptor.
+                    let fd = rustix::io::fcntl_dupfd_cloexec(&self.0, 0)?;
+                    readiness = Some(AsyncFd::with_interest(fd, Interest::WRITABLE)?);
+                }
+                Err(error) => return Err(error),
+            }
         }
-        let result = rustix::io::write(&self.0, bytes).map_err(Into::into);
-        if changed {
-            // Do not replace a successful short write with an error: retrying
-            // its bytes would duplicate them. The original descriptor is live.
-            let _ = fcntl_setfl(&self.0, flags);
-        }
-        result
+        Ok(())
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(()) // Writes go directly to the descriptor, without a stdio buffer.
     }
+}
+
+#[cfg(unix)]
+fn write_nonblocking(fd: &impl std::os::fd::AsFd, bytes: &[u8]) -> std::io::Result<usize> {
+    use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
+    use std::sync::{Mutex, PoisonError};
+    static FLAGS: Mutex<()> = Mutex::new(());
+    let _guard = FLAGS.lock().unwrap_or_else(PoisonError::into_inner);
+    let flags = fcntl_getfl(fd)?;
+    let changed = !flags.contains(OFlags::NONBLOCK);
+    if changed {
+        fcntl_setfl(fd, flags | OFlags::NONBLOCK)?;
+    }
+    let result = rustix::io::write(fd, bytes).map_err(Into::into);
+    if changed {
+        // Do not replace a successful short write with an error: retrying
+        // its bytes would duplicate them. The original descriptor is live.
+        let _ = fcntl_setfl(fd, flags);
+    }
+    result
 }
 
 pub(super) fn process_stdout() -> Box<dyn Write + Send> {
