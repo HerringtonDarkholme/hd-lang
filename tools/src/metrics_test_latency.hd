@@ -1,0 +1,132 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_edit.Editors
+use pkg.metrics_files.Catalog
+use pkg.metrics_generate.generate_package
+use pkg.metrics_json.records
+use pkg.metrics_model.Target
+use pkg.metrics_process.HdCommand
+use pkg.metrics_run.{run as capture, problem}
+use pkg.metrics_temp.Directories
+use std.fs.{FsRead, FsWrite, read_text, write_text}
+use std.path.Path
+use std.process.Process
+use std.time.{Clock, monotonic, elapsed}
+use std.console.eprintln
+
+NAME := "test-latency"
+
+fn row(status: string, value: string, note: string?) -> Target:
+    Target { metric: NAME, name: "median edit-then-test", target: "≤ 300 ms", status, value, note }
+
+fn judged(samples: List[i64]) -> Target:
+    # The reference records exactly five successful edits; nearest-rank p50 is index2.
+    milliseconds := samples.sorted()[2]
+    row(
+        if milliseconds <= 300: "pass" else: "fail",
+        if milliseconds < 10: "${f64(milliseconds).to_fixed(1)} ms" else: "$milliseconds ms",
+        .None,
+    )
+
+fn test_problem(text: string, filter: string) -> Result[string?, ToolError]:
+    results := records(text)?
+        .filter(fn(record):
+            record.get("kind").and_then(fn(value): value.as_text()) == .Some("test")
+        )
+    if (
+        results.len() == 1
+        && results[0].get("outcome").and_then(fn(value): value.as_text()) == .Some("passed")
+    ):
+        .Ok(.None)
+    else:
+        .Ok(.Some("--filter $filter ran ${results.len()} test cases, not one passing"))
+
+fn measure!(
+    root: Path,
+    hd: &HdCommand,
+    directories: &Directories,
+) -> Result[Target, ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+    let mut catalog = Catalog::new(root)?
+    package := generate_package!(&mut catalog, NAME, 10000)?
+    directory := directories.create!("pkg-10k")?
+    cache := directories.create!("cache")?
+    write_tree!(directory, package.files)?
+    let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(cache)))]
+    eprintln("  $NAME: ${package.lines} lines; warm-up test")
+    warm := capture!(
+        hd,
+        ["test", "--filter", package.modules[0].test_name],
+        directory,
+        environment,
+        seconds=60,
+    )?
+    if (reason := problem(&warm, 60, "the warm-up test")?).is_some():
+        return .Ok(row("fail", "-", reason))
+    editors := Editors::new()?
+    let mut samples: List[i64] = []
+    # cost: the original five body edits/checks; one selected file read/write
+    # per edit, one linear pass over each reply, and a fixed five-sample sort.
+    for index in 0..5:
+        module := package.modules[((2 * index + 1) * package.modules.len()) / 10]
+        path := directory.join(module.file)
+        original := read_text!(path).map_err(fn(error): ToolError.Host("$error"))?
+        write_text!(path, editors.body(original)?).map_err(fn(error): ToolError.Host("$error"))?
+        start := monotonic()
+        output := capture!(
+            hd,
+            ["test", "--filter", module.test_name, "--format", "json"],
+            directory,
+            environment,
+            seconds=10,
+        )?
+        milliseconds := elapsed(start).as_milliseconds()
+        if (failure := problem(&output, 10, "test after edit ${index + 1}")?).is_some():
+            return .Ok(row("fail", "-", failure))
+        if (invalid := test_problem(output.stdout, module.test_name)?).is_some():
+            return .Ok(row("fail", "-", invalid))
+        samples.push(milliseconds)
+    .Ok(judged(samples))
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    _suite: Path,
+    _memo: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+    using! directories = Directories::new(keep)
+    result := measure!(root, hd, &directories)
+    directories.close!()?
+    .Ok([result?])
+
+tests:
+    it("test latency requires exactly one passed test while ignoring other output"):
+        good := "{\"kind\":\"test\",\"outcome\":\"passed\"}"
+        assert(
+            test_problem("noise\n[]\n{bad\n{\"kind\":\"summary\"}\n  $good\r\n", "t000")
+                .expect("parsed")
+                .is_none(),
+        )
+        assert_equal(
+            test_problem("", "t000").expect("empty"),
+            .Some("--filter t000 ran 0 test cases, not one passing"),
+        )
+        assert_equal(
+            test_problem("$good\n$good", "t000").expect("duplicate"),
+            .Some("--filter t000 ran 2 test cases, not one passing"),
+        )
+        for output in [
+            "{\"kind\":\"test\",\"outcome\":\"failed\"}",
+            "{\"kind\":\"test\",\"outcome\":true}",
+            "{\"kind\":\"test\"}",
+        ]:
+            assert_equal(
+                test_problem(output, "t000").expect("bad outcome"),
+                .Some("--filter t000 ran 1 test cases, not one passing"),
+            )
+
+    it("test latency takes the middle of five samples and includes the target boundary"):
+        assert_equal(judged([9000, 300, 1, 700, 2]).value, "300 ms")
+        assert_equal(judged([9000, 300, 1, 700, 2]).status, "pass")
+        assert_equal(judged([9000, 301, 1, 700, 2]).status, "fail")
+        assert_equal(judged([7, 2, 9, 1, 10]).value, "7.0 ms")

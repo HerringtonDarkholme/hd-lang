@@ -9,7 +9,8 @@
   },
   "test-latency": {
     "pillar": 1,
-    "summary": "edit, then hd test --filter for one test case in a 10k-line package; median of 5"
+    "summary": "edit, then hd test --filter for one test case in a 10k-line package; median of 5",
+    "task": "metrics-test-latency"
   },
   "mistakes": {
     "pillar": 1,
