@@ -4152,6 +4152,8 @@ lang/traits/method-resolution/numeric-candidate-tie-break.hd	runtime	accept	lang
 lang/traits/method-resolution/numeric-candidate-no-fit.hd	type	reject:type-mismatch	lang/09-traits.md#r-trait.resolve.literal-arg.no-apply
 lang/traits/method-resolution/no-fit-candidate.hd	type	reject:type-mismatch	lang/09-traits.md#r-trait.resolve.no-apply
 lang/traits/method-resolution/lazy-result-candidate.hd	runtime	accept	lang/09-traits.md#r-trait.resolve.applies.expected
+lang/traits/method-resolution/closure-result-chooses-the-candidate.hd	runtime	accept	lang/09-traits.md#r-trait.resolve.applies.closure
+lang/traits/method-resolution/closure-body-needing-the-expected-type-is-ambiguous.hd	type	reject:ambiguous-method	lang/09-traits.md#r-trait.resolve.applies.closure
 lang/traits/trait-implementations/comparison-traits/ord-supertrait-dispatch.hd	runtime	accept	lang/09-traits.md#comparison-traits
 lang/traits/trait-implementations/generic-inherent-box.hd	runtime	accept	lang/09-traits.md#trait-implementations
 lang/types/numeric-conversions/i64-widening-checked.hd	runtime	accept	lang/04-type-system.md#numeric-conversions

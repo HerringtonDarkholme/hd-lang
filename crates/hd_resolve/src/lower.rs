@@ -1405,6 +1405,10 @@ pub struct UnitOut {
     /// For each REPL input ([`ModIn::session`]): the modules its `use`s
     /// bind, as (module path, local name, used module path), sorted.
     pub module_uses: Vec<(String, String, String)>,
+    /// Without a frozen interface: what the uses report when they name
+    /// nothing (`USE_CODES`), in module order, which `HeaderCheck` reports
+    /// (#248) and the interface leaves out. Empty with one.
+    pub use_diags: DiagBuf,
 }
 
 /// What one resolution needs from the run.
@@ -1862,6 +1866,7 @@ fn scope_of(
     // An interface build notes the names its lowering looks up, which
     // decide the uses whose reads key it (`reread_uses`).
     if r.frozen.is_none() {
+        crate::work::scope_build();
         scope.track();
     }
     bind_uses(r, &m.path, &mut scope, &mut kinds, uses, diags);
@@ -8754,7 +8759,9 @@ fn session_blocks(r: &Resolver<'_, '_>, module: &str) -> HashSet<DefId> {
 /// nothing (`USE_CODES`), in the order [`build_unit`] meets them:
 /// `HeaderCheck(F)` reports them (#248), so the interface entry, keyed
 /// by the units F's headers read, holds none. They depend on every
-/// unit F's uses reach, and on F's own uses.
+/// unit F's uses reach, and on F's own uses. A run that builds F's
+/// interface has them already ([`UnitOut::use_diags`]); this builds the
+/// module scopes again for a run that reused it.
 pub fn use_diags(cx: &Cx<'_>, mods: &[ModIn<'_>], diags: &mut DiagBuf) {
     let names = &cx.names;
     let all_heads: Vec<Vec<Head<'_>>> = mods
@@ -9088,17 +9095,21 @@ pub fn build_unit(
         loop_names: Vec::new(),
         broken_names: Vec::new(),
         module_uses: Vec::new(),
+        use_diags: DiagBuf::default(),
     };
+    let use_diags = &mut out.use_diags;
     let mut scopes: Vec<ModScopes> = mods
         .iter()
         .zip(&all_heads)
         .zip(&all_uses)
         .map(|((m, hs), us)| {
-            // An interface leaves the use diagnostics to `HeaderCheck`
-            // ([`use_diags`]).
+            // An interface leaves the use diagnostics to `HeaderCheck`,
+            // which reads them from `use_diags`.
             let mut scoping = DiagBuf::default();
             let (scope, mut kinds) = scope_of(&r, m, hs, us, &mut scoping);
-            diags.append_if(&scoping, &|c| r.frozen.is_some() || !is_use_code(c));
+            let unfrozen_use = |c| r.frozen.is_none() && is_use_code(c);
+            diags.append_if(&scoping, &|c| !unfrozen_use(c));
+            use_diags.append_if(&scoping, &unfrozen_use);
             let mut test_diags = DiagBuf::default();
             let tests = m.tests.then(|| {
                 let uses = test_use_decls(&m.src, &m.roots);

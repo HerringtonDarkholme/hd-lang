@@ -1,0 +1,25 @@
+# test: a closure checked once chooses the candidate its result type agrees with
+# Spec 09 Traits: trait.resolve.applies.closure (a candidate applies when its trait arguments agree with the closure's checked type).
+trait Make[T]:
+    fn make(self, run: fn(i32) -> T) -> T
+
+struct Maker:
+    value: i32
+
+impl Make[i64] for Maker:
+    fn make(self, run: fn(i32) -> i64) -> i64:
+        0
+
+impl Make[string] for Maker:
+    fn make(self, run: fn(i32) -> string) -> string:
+        run(self.value)
+
+fn main() -> string:
+    maker := Maker { value: 7 }
+    maker.make(fn(n): "made ${n}")
+
+tests:
+    use std.testing.assert_equal
+
+    it("the string candidate takes the closure"):
+        assert_equal(main(), "made 7", reason="the closure's result is a string")

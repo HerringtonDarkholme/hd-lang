@@ -326,3 +326,27 @@ pub(crate) fn embed_step() {
         }
     });
 }
+
+thread_local! {
+    static SCOPE_BUILDS: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// Count the module scopes built on this thread over a unit's own heads
+/// (`scope_of` without a frozen interface): one per module per cold
+/// build, shared by its interface and its `HeaderCheck` (#2626). Use the
+/// driver's serial executor to measure a whole build.
+pub fn count_scope_builds<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    let previous = SCOPE_BUILDS.with(|c| c.replace(Some(0)));
+    let result = run();
+    let n = SCOPE_BUILDS.with(|c| c.replace(previous)).unwrap_or(0);
+    (result, n)
+}
+
+/// One module scope built over its unit's heads.
+pub(crate) fn scope_build() {
+    SCOPE_BUILDS.with(|c| {
+        if let Some(n) = c.get() {
+            c.set(Some(n + 1));
+        }
+    });
+}

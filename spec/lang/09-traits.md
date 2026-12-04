@@ -1542,10 +1542,11 @@ each supply the method, as with `impl Add[i32] for Money` and
 2. r[trait.resolve.instantiation.candidate] Each instantiation is a candidate.
 3. r[trait.resolve.applies] A candidate applies when the call's arguments check against its method's parameter types, with that instantiation's trait arguments substituted.
 4. r[trait.resolve.applies.expected] When the call has an expected type, a candidate applies only if, in addition, the method's result type is assignable to it.
-5. r[trait.resolve.one-applies] Exactly one applicable candidate is selected, so `price.add(5)` calls the `Add[i32]` method.
-6. r[trait.resolve.literal-arg] Suppose two or more candidates apply only because an unsuffixed literal argument could take several widths. The literal then has its [default type](04-type-system.md#r-types.literal.local.default), by [`types.literal.local.instantiation`](04-type-system.md#r-types.literal.local.instantiation), and the candidate for that type is selected.
-7. r[trait.resolve.literal-arg.example] With `impl Add[i32] for Money` and `impl Add[i64] for Money`, `price.add(-5)` calls the `Add[i32]` method.
-8. r[trait.resolve.literal-arg.no-apply] With the same two implementations, `price.add(5)` is an error, because no candidate takes `usize`; write `+5`. Error: `type-mismatch`.
+5. r[trait.resolve.applies.closure] A closure argument is checked once, against its parameter type with the trait's arguments unknown, so its body does not choose a candidate. A candidate applies when its trait arguments agree with the closure's checked type.
+6. r[trait.resolve.one-applies] Exactly one applicable candidate is selected, so `price.add(5)` calls the `Add[i32]` method.
+7. r[trait.resolve.literal-arg] Suppose two or more candidates apply only because an unsuffixed literal argument could take several widths. The literal then has its [default type](04-type-system.md#r-types.literal.local.default), by [`types.literal.local.instantiation`](04-type-system.md#r-types.literal.local.instantiation), and the candidate for that type is selected.
+8. r[trait.resolve.literal-arg.example] With `impl Add[i32] for Money` and `impl Add[i64] for Money`, `price.add(-5)` calls the `Add[i32]` method.
+9. r[trait.resolve.literal-arg.no-apply] With the same two implementations, `price.add(5)` is an error, because no candidate takes `usize`; write `+5`. Error: `type-mismatch`.
 10. r[trait.resolve.many-apply] Otherwise two or more applicable candidates are an error, and a trait-qualified call such as `Add::[i64]::add(price, 5)` resolves it. Error: `ambiguous-method`.
 11. r[trait.resolve.no-apply] When no candidate applies, the call is an error whose message lists the available instantiations. Error: `type-mismatch`.
 12. r[trait.resolve.one-trait-only] This choice applies only among instantiations of one trait. Methods of two different traits stay ambiguous whatever the argument types. Error: `ambiguous-method`.

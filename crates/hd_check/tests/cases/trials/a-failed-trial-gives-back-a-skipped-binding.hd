@@ -2,26 +2,24 @@
 # A trial that reads a skipped binding takes it out of the
 # possibly-uninitialized set; rollback puts it back, so a later read
 # still reports `possibly-uninitialized-binding`
-# (`names.definite.reject`, `names.definite.skipped`).
-trait Apply[T]:
-    fn apply(self, run: fn(T) -> T) -> i32
+# (`names.definite.reject`, `names.definite.skipped`). The `if` argument
+# needs its expected type, so each candidate's trial checks it.
+trait Pick[T]:
+    fn pick(self, value: T) -> i32
 
 struct Item:
     value: i32
 
-impl Apply[bool] for Item:
-    fn apply(self, run: fn(bool) -> bool) -> i32:
-        if run(true): 1 else: 0
+impl Pick[bool] for Item:
+    fn pick(self, value: bool) -> i32:
+        if value: 1 else: 0
 
-impl Apply[i32] for Item:
-    fn apply(self, run: fn(i32) -> i32) -> i32:
-        run(self.value)
+impl Pick[string] for Item:
+    fn pick(self, value: string) -> i32:
+        self.value
 
 fn f(flag: bool, item: Item) -> i32:
     if flag && (n := 3) > 0:
         pass
-    a := item.apply(fn(v):
-        m := n
-        v + m
-    )
+    a := item.pick(if flag: n else: 0)
     a + n
