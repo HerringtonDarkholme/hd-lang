@@ -5902,21 +5902,13 @@ impl Lower<'_, '_, '_> {
             h.def,
             h.name,
             true,
-            ItemData::Impl {
-                trait_: DefId::NONE,
-                trait_args: TyList::EMPTY,
-                trait_lifetimes: vec![],
-                self_lifetimes: vec![],
-                trait_slots: vec![],
+            ItemData::impl_head(
+                DefId::NONE,
+                TyList::EMPTY,
                 self_ty,
-                methods: vec![],
-                assoc: vec![],
-                assoc_lifetimes: vec![],
-                by: None,
-                kind: ImplKind::Poison,
-                fills_defaults: false,
-                skips: vec![],
-            },
+                vec![],
+                ImplKind::Poison,
+            ),
         );
         item.generics = generics;
         out.push(item);
@@ -6568,21 +6560,13 @@ impl Lower<'_, '_, '_> {
                     def,
                     self.sym(&seg),
                     true,
-                    ItemData::Impl {
-                        trait_: tr,
-                        trait_args: self.r.fill_trait_args(tr, TyList::EMPTY, Some(self_ty)),
-                        trait_lifetimes: vec![],
-                        self_lifetimes: vec![],
-                        trait_slots: vec![],
+                    ItemData::impl_head(
+                        tr,
+                        self.r.fill_trait_args(tr, TyList::EMPTY, Some(self_ty)),
                         self_ty,
-                        methods: vec![],
-                        assoc: vec![],
-                        assoc_lifetimes: vec![],
-                        by: None,
-                        kind: ImplKind::Derived,
-                        fills_defaults: false,
-                        skips: vec![],
-                    },
+                        vec![],
+                        ImplKind::Derived,
+                    ),
                 );
                 it.generics = gs;
                 out.push(it);
@@ -6781,21 +6765,7 @@ impl Lower<'_, '_, '_> {
                 def,
                 self.sym(&seg),
                 true,
-                ItemData::Impl {
-                    trait_: tr,
-                    trait_args,
-                    trait_lifetimes: vec![],
-                    self_lifetimes: vec![],
-                    trait_slots: vec![],
-                    self_ty,
-                    methods,
-                    assoc: vec![],
-                    assoc_lifetimes: vec![],
-                    by: None,
-                    kind: ImplKind::Error,
-                    fills_defaults: false,
-                    skips: vec![],
-                },
+                ItemData::impl_head(tr, trait_args, self_ty, methods, ImplKind::Error),
             );
             it.generics = gs;
             out.push(it);

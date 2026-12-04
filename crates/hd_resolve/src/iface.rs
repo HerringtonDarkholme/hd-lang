@@ -836,6 +836,33 @@ pub enum ItemData {
     Binding(Ty),
 }
 
+impl ItemData {
+    /// An impl with no lifetimes, associated types, `by`, defaults or skips.
+    pub(crate) fn impl_head(
+        trait_: DefId,
+        trait_args: TyList,
+        self_ty: Ty,
+        methods: Vec<(Symbol, DefId)>,
+        kind: ImplKind,
+    ) -> Self {
+        Self::Impl {
+            trait_,
+            trait_args,
+            trait_lifetimes: vec![],
+            self_lifetimes: vec![],
+            trait_slots: vec![],
+            self_ty,
+            methods,
+            assoc: vec![],
+            assoc_lifetimes: vec![],
+            by: None,
+            kind,
+            fills_defaults: false,
+            skips: vec![],
+        }
+    }
+}
+
 /// Attached documentation, keyed by the relative declaration path.
 pub type ItemDocs = Vec<(Vec<String>, String)>;
 
