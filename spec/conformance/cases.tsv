@@ -176,7 +176,6 @@ std/cli/typed-records/cli-command-payload-without-cli.hd	type	reject:member-not-
 std/cli/typed-records/cli-field-without-impl.hd	type	reject:member-not-derivable	std/cli.md#r-std-cli.typed.bounds
 std/cli/typed-records/cli-positional-without-cli.hd	type	reject:unsatisfied-trait-bound	std/cli.md#r-std-cli.positional.bound
 std/cli/typed-records/cli-short-without-cli.hd	type	reject:unsatisfied-trait-bound	std/cli.md#r-std-cli.short.bound
-lang/types/generics/local-fn-bounded-parameter-has-no-default-copy-bound.hd	runtime	accept	lang/13-values-and-references.md#r-ref.copy.generic.fn
 lang/types/generics/local-generic-bounds-with-one-binding-twice.hd	type	reject:duplicate-associated-binding	lang/09-traits.md#r-trait.binding.once.error
 lang/types/generics/local-generic-structure-bound-is-outside-a-template.hd	type	reject:structure-outside-template	lang/14-annotations.md#r-annot.structure.named-positions
 lang/types/generics/local-generic-bound-names-an-unknown-lifetime.hd	type	reject:unknown-lifetime	lang/04-type-system.md#r-types.lifetime.unknown

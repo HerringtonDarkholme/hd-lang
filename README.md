@@ -143,45 +143,27 @@ track every target. The scripts are in [bench/metrics](bench/metrics/README.md).
 
 ## Install
 
-Every [release](https://github.com/HerringtonDarkholme/hd-lang/releases/latest)
-has a prebuilt `hd` for macOS (Apple silicon and Intel), Linux (arm64 and x86-64)
-and Windows (x86-64), with a `SHA256SUMS` file. Download the archive for your
-machine and keep the complete installation on your `PATH`:
-
 ```sh
-# macOS on Apple silicon; the others are hd-x86_64-apple-darwin.tar.gz,
-# hd-aarch64-unknown-linux-gnu.tar.gz, hd-x86_64-unknown-linux-gnu.tar.gz
-# and hd-x86_64-pc-windows-msvc.zip.
-curl -fsSLO https://github.com/HerringtonDarkholme/hd-lang/releases/latest/download/hd-aarch64-apple-darwin.tar.gz
-mkdir -p ~/.local/hd
-tar -xzf hd-aarch64-apple-darwin.tar.gz -C ~/.local/hd
-export PATH="$HOME/.local/hd:$PATH"
-hd --version
+curl -fsSL https://raw.githubusercontent.com/HerringtonDarkholme/hd-lang/main/install.sh | sh
 ```
 
-The archive includes `lib/std`, with readable source, documentation and tests,
-and a matching build manifest. Keep it beside `hd`; replace the whole
-installation when upgrading. `HD_STD` can select another matching std tree.
-There is no embedded std fallback.
+On Windows, in PowerShell:
 
-The binary runs programs on Wasmtime in process, so it needs no Node;
-`--engine node` selects Node, and packages with their own host traits select
-it before startup. `hd` uses git to fetch dependencies.
+```powershell
+irm https://raw.githubusercontent.com/HerringtonDarkholme/hd-lang/main/install.ps1 | iex
+```
 
-**On GitHub Actions,** [setup-hd](https://github.com/HerringtonDarkholme/setup-hd)
-downloads a release, checks it against `SHA256SUMS` and puts `hd` on `PATH`:
+This installs the latest [release](https://github.com/HerringtonDarkholme/hd-lang/releases/latest).
+Set `HD_VERSION=v0.0.8` to pin one.
+
+**On GitHub Actions:**
 
 ```yaml
 - uses: HerringtonDarkholme/setup-hd@v1
-  with:
-    version: latest   # or an exact release, such as v0.0.6
 - run: hd test
 ```
 
-**With Cargo,** `cargo install hd-lang` builds the same `hd` from
-[crates.io](https://crates.io/crates/hd-lang) into `~/.cargo/bin`. It needs Rust
-1.97 or newer ([rustup](https://rustup.rs)). The build writes std's readable
-source to `~/.hd/std/<hash>/`; set `HD_HOME` to put it elsewhere.
+**With Cargo:** `cargo install hd-lang` (Rust 1.97 or newer).
 
 **From a checkout,** you also need Node.js 26.13.1 (pinned in `.node-version`),
 which embeds the Node host during the build:
