@@ -6,15 +6,6 @@
 use hd_base::SliceSort as _;
 use std::collections::BTreeMap;
 
-/// Case kinds (§19.2).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum CaseKind {
-    It,
-    ItEach,
-    ItProp,
-    DocTest,
-}
-
 /// Which program a case belongs to: unit tests per package, or an
 /// integration test program (§19.1).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -35,7 +26,6 @@ pub struct CaseKey {
 pub struct Case {
     pub key: CaseKey,
     pub name: String,
-    pub kind: CaseKind,
     pub module: String,
     pub export: u32,
 }
@@ -45,14 +35,10 @@ pub struct Case {
 pub enum CaseResult {
     /// The body completed and `report()` gave `ExitCode(0)`, or it
     /// panicked with its `expect_panic` category.
-    Passed {
-        us: u64,
-    },
+    Passed { us: u64 },
     /// `report()` gave another code (an `.Err`'s report is the message),
     /// or an `expect_panic` case completed or panicked otherwise.
-    Failed {
-        message: String,
-    },
+    Failed { message: String },
     /// The body panicked (`module.testing.fail-cases`).
     Panicked {
         category: String,
@@ -64,15 +50,10 @@ pub enum CaseResult {
         /// (`cli.test.report.frame`).
         frames: Vec<String>,
     },
-    TimedOut,
     /// `ignore` (`module.testing.option.ignore`), with its reason.
-    Ignored {
-        reason: String,
-    },
+    Ignored { reason: String },
     /// A case this runner cannot run yet, and why.
-    Unsupported {
-        what: String,
-    },
+    Unsupported { what: String },
 }
 
 /// The test plan: cases in content order, after `--filter` (§19.2).
@@ -144,7 +125,7 @@ impl ReleaseCursor {
 
 #[cfg(test)]
 mod tests {
-    use super::{Case, CaseKey, CaseKind, CaseResult, ProgramKey, ReleaseCursor, TestPlan};
+    use super::{Case, CaseKey, CaseResult, ProgramKey, ReleaseCursor, TestPlan};
 
     fn case(reg: u32, name: &str) -> Case {
         Case {
@@ -156,7 +137,6 @@ mod tests {
                 row: 0,
             },
             name: name.into(),
-            kind: CaseKind::It,
             module: "p.m".into(),
             export: reg,
         }
@@ -210,9 +190,7 @@ mod tests {
 
     #[test]
     fn filters_select() {
-        let mut each = case(1, "rows");
-        each.kind = CaseKind::ItEach;
-        let plan = TestPlan::new(vec![each, case(2, "other")], Some("rows"));
+        let plan = TestPlan::new(vec![case(1, "rows"), case(2, "other")], Some("rows"));
         assert_eq!(
             plan.cases
                 .iter()
