@@ -12,6 +12,7 @@ pub use std.path_parts_internal.{Component, Components, Ancestors, GlobError}
 use std.host.{Sys, HostError}
 use std.format.DebugWriter
 use std.text.Parse
+use std.encoding.{Serialize, Deserialize, Serializer, Deserializer}
 
 ## An explicit lexical path dialect for deterministic filesystem providers.
 ## See [std-path.dialect.decl](../../spec/std/path.md#r-std-path.dialect.decl).
@@ -158,6 +159,21 @@ impl Parse for Path:
 
     fn parse(text: string) -> Result[Path, never]:
         .Ok(Path(text))
+
+# A `Path` is its text on the wire, unchanged, as a `Timestamp` is its
+# RFC 3339 text (r-std-path.serde.write, r-std-path.serde.read).
+# Keep handwritten Serialize: one text value instead of a newtype wrapper.
+impl Serialize for Path:
+    fn regular() -> bool:
+        true
+
+    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+        out.text(string(*self))
+
+# Keep handwritten Deserialize: one text value instead of a newtype wrapper.
+impl Deserialize for Path:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Path, R::Error]:
+        .Ok(Path(input.text("Path")?))
 
 # Keep handwritten Debug: keep the Path wrapper; a derived newtype Debug delegates to string.
 impl Debug for Path:

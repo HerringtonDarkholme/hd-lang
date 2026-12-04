@@ -1,0 +1,39 @@
+# test: a Path writes and reads its text unchanged, in a field, an optional field, and alone
+# Spec std/path Paths: std-path.serde.impls, std-path.serde.write, std-path.serde.read.
+use std.encoding.json.{encode, decode, JsonError}
+use std.encoding.{Serialize, Deserialize}
+use std.path.Path
+
+@derive(Serialize, Deserialize, Eq, Debug)
+struct Report:
+    path: Path
+    backup: Path?
+
+fn report() -> Report:
+    Report { path: Path("./notes/../日記 café.txt"), backup: .Some(Path("C:\\tmp\\a b")) }
+
+tests:
+    use std.testing.assert_equal
+
+    it("a path field writes its text as written"):
+        assert_equal(
+            encode(report()),
+            "{\"path\":\"./notes/../日記 café.txt\",\"backup\":\"C:\\\\tmp\\\\a b\"}",
+            reason="field and optional field",
+        )
+        assert_equal(
+            encode(Report { path: Path(""), backup: .None }),
+            "{\"path\":\"\",\"backup\":null}",
+            reason="empty path, no backup",
+        )
+
+    it("a path field reads back what it wrote"):
+        assert_equal(decode::[Report](encode(report())), .Ok(report()), reason="round trip")
+        assert_equal(
+            decode::[Path]("\"a//b/./c\""),
+            .Ok(Path("a//b/./c")),
+            reason="not normalized",
+        )
+
+    it("a value that is not text names Path"):
+        assert_equal(decode::[Path]("1"), .Err(JsonError.WrongType("$", "Path")), reason="number")

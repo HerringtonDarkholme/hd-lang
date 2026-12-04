@@ -26,7 +26,10 @@ fn notes() -> Path:
 3. r[std-path.traits] `Path` implements `Eq`, which compares the text, `Display`, which shows the text, and `Parse`, which wraps it.
 4. r[std-path.parse] `Path` implements `Parse` with `Error` set to `never`. `parse` returns `.Ok(Path(text))` for every text, so `"a/b".parse::[Path]()` is `.Ok(Path("a/b"))`.
 5. r[std-path.parse.text] The implementation neither checks nor normalizes the text, as `Path(text)` does, and adds no public name. So a `Path` is a typed command-line field, an `env_as::[Path]` read, or a regex group.
-6. r[std-path.dialect.decl] `std.path` declares `pub enum Dialect { Posix, Windows }` for explicitly selecting lexical path interpretation in deterministic providers.
+6. r[std-path.serde.impls] `Path` implements `std.encoding.Serialize` and `std.encoding.Deserialize`, so a derived record can hold a `Path` field.
+7. r[std-path.serde.write] A `Path` writes one text: its text as written, neither normalized, resolved, nor made absolute.
+8. r[std-path.serde.read] A `Path` reads one text with `"Path"` as `expected` and holds it unchanged, as `Path(text)` does. A value that is not text is a decode error naming `Path`.
+9. r[std-path.dialect.decl] `std.path` declares `pub enum Dialect { Posix, Windows }` for explicitly selecting lexical path interpretation in deterministic providers.
 
 
 > **Why.** Go's `path/filepath` works on plain strings. A newtype keeps
