@@ -6319,27 +6319,26 @@ fn struct_chain_with_lists(n: usize) -> String {
 
 #[test]
 fn the_release_mutation_scan_takes_no_stack_per_field_level() {
-    on_small_stack(|| {
-        let mut src = MemorySources::default();
-        src.insert("main.hd", &struct_chain_with_lists(20_000));
-        let store = crate::warm_store();
-        let host = hd_testkit::serial_host(&src, &store);
-        let packages = hd_driver::Packages {
-            level: hd_driver::OptLevel::Optimized,
-            build_profile: hd_driver::BuildProfile::Release,
-            ..hd_driver::Packages::default()
-        };
-        let out = hd_driver::build_packages(
-            &host,
-            "app",
-            &packages,
-            &Goal::Program {
-                entry: "main".into(),
-            },
-        );
-        assert!(!out.diags.has_errors(), "{}", out.render());
-        assert!(out.wasm.is_some(), "links");
-    });
+    // The default test-thread stack, at the issue's depth.
+    let mut src = MemorySources::default();
+    src.insert("main.hd", &struct_chain_with_lists(70_000));
+    let store = crate::warm_store();
+    let host = hd_testkit::serial_host(&src, &store);
+    let packages = hd_driver::Packages {
+        level: hd_driver::OptLevel::Optimized,
+        build_profile: hd_driver::BuildProfile::Release,
+        ..hd_driver::Packages::default()
+    };
+    let out = hd_driver::build_packages(
+        &host,
+        "app",
+        &packages,
+        &Goal::Program {
+            entry: "main".into(),
+        },
+    );
+    assert!(!out.diags.has_errors(), "{}", out.render());
+    assert!(out.wasm.is_some(), "links");
 }
 
 // Checker: #2679, an enum's shared data is checked with one name index of
