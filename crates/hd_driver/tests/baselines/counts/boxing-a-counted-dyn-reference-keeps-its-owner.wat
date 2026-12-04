@@ -149,7 +149,6 @@
     local.get $value.1
     i32.store $heap offset=4
     local.get $t0
-    i32.const 3
     ;; ...
     local.get $t0
     ;; ...
@@ -160,7 +159,6 @@
     local.get $value
     i32.store $heap
     local.get $t0
-    i32.const 4
     ;; ...
     local.get $t0
     ;; ...
@@ -178,7 +176,6 @@
     local.get $value.1
     i32.store $heap offset=4
     local.get $t0
-    i32.const 3
     ;; ...
     local.get $t0
     ;; ...
@@ -189,7 +186,6 @@
     local.get $value
     i32.store $heap
     local.get $t0
-    i32.const 4
     ;; ...
     local.get $t0
     ;; ...

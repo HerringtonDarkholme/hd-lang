@@ -139,7 +139,7 @@ TIR lives in `hd_tir`; there is no MIR crate.
 | --- | --- |
 | `hd_mono` | collection, substitution, instance keys (`layout`), the depth limit, row parameters (`rows`), the plan types (`plan`) |
 | `hd_layout` | target-independent layouts and the type facts the ownership passes and the backend read |
-| `hd_opt` | the pass manager and the body passes (crates/hd_opt/DESIGN.md) |
+| `hd_opt` | the pipelines and the body passes (crates/hd_opt/DESIGN.md) |
 | `hd_host_abi` | the host ABI description: traits, methods, codecs, wait flags, host primitive imports |
 | `hd_wasm` | linear-memory emission with `wasm-encoder`, runtime helpers, the linker |
 | `hd_run` | engine-independent runtime pieces: panic frames, import checks |

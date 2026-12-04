@@ -115,7 +115,7 @@ use live_set::{Set, Sets};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
-use crate::op::{LabelListId, Op as I};
+use crate::op::Op as I;
 use hd_base::Hash128;
 
 use crate::module::{Func, Global, Ins, Sym, SymId, Symbols};
@@ -4478,45 +4478,6 @@ pub fn ifs(b: &[Ins]) -> Vec<(usize, Option<usize>, usize)> {
     out
 }
 
-/// Instructions `r` moved into `by` more blocks, or out of `-by` blocks:
-/// each branch out of `r` names `by` labels more. `None` when `r`
-/// branches to a block it moves out of.
-fn shifted(r: &[Ins], by: i32, labels: &mut Vec<Vec<u32>>) -> Option<Vec<Ins>> {
-    let mut d = 0u32;
-    let mut out = Vec::with_capacity(r.len());
-    for i in r {
-        // A branch to a block the run moves out of has no target.
-        let moved = |l: u32| match l.checked_add_signed(by) {
-            _ if l < d => Some(l),
-            Some(t) if t >= d => Some(t),
-            _ => None,
-        };
-        out.push(match i {
-            Ins::Op(I::Block(_) | I::Loop(_) | I::If(_)) => {
-                d += 1;
-                *i
-            }
-            Ins::Op(I::End) => {
-                d = d.saturating_sub(1);
-                *i
-            }
-            Ins::Op(I::Br(l)) => Ins::Op(I::Br(moved(*l)?)),
-            Ins::Op(I::BrIf(l)) => Ins::Op(I::BrIf(moved(*l)?)),
-            Ins::Op(I::BrTable(ls, def)) => {
-                let targets = labels[ls.0 as usize]
-                    .iter()
-                    .map(|l| moved(*l))
-                    .collect::<Option<_>>()?;
-                let id = LabelListId(u32::try_from(labels.len()).expect("branch tables"));
-                labels.push(targets);
-                Ins::Op(I::BrTable(id, moved(*def)?))
-            }
-            other => *other,
-        });
-    }
-    Some(out)
-}
-
 /// Whether `i` may change what pure push `p` pushes.
 fn clobbers(p: &Ins, i: &Ins) -> bool {
     match (p, i) {
@@ -4951,123 +4912,6 @@ pub fn effect_free_calls(funcs: &mut [Option<Func>], symbols: &Symbols) -> Vec<b
         changed[k] = true;
     }
     changed
-}
-
-/// Folds code that a constant decides (#655): an `if` whose condition is
-/// an `i32` constant becomes the arm that runs (or goes, with no `else`
-/// and no result), and an `i32` local whose every write stores 0 is read
-/// as 0, so the flag of a branch folded away goes with it. An arm that
-/// branches to the `if` itself stays in a `block`, which keeps the
-/// label depth of the `if`; any other arm takes the `if`'s place, each
-/// branch past it naming one label fewer, so the straight-line runs the
-/// local rules work on continue through it. Gives whether anything
-/// changed.
-pub fn fold_constant_branches(f: &mut Func) -> bool {
-    use crate::module::Val;
-    use wasm_encoder::BlockType;
-    let mut changed = false;
-    loop {
-        let mut again = false;
-        // Constant conditions.
-        let mut i = 0;
-        while i + 1 < f.body.len() {
-            let (Ins::Op(I::I32Const(c)), Ins::Op(I::If(bt))) = (&f.body[i], &f.body[i + 1]) else {
-                i += 1;
-                continue;
-            };
-            let (c, bt) = (*c, *bt);
-            // The `if`'s `else` (if any) and `end`.
-            let (mut depth, mut els, mut end) = (0usize, None, None);
-            for (k, ins) in f.body.iter().enumerate().skip(i + 2) {
-                match ins {
-                    Ins::Op(I::Block(_) | I::Loop(_) | I::If(_)) => depth += 1,
-                    Ins::Op(I::Else) if depth == 0 => els = Some(k),
-                    Ins::Op(I::End) if depth == 0 => {
-                        end = Some(k);
-                        break;
-                    }
-                    Ins::Op(I::End) => depth -= 1,
-                    _ => {}
-                }
-            }
-            let Some(end) = end else {
-                i += 1;
-                continue;
-            };
-            let then = i + 2..els.unwrap_or(end);
-            let other = els.map_or(end..end, |e| e + 1..end);
-            let selected = if c != 0 { then } else { other };
-            let arm: Vec<Ins> = f.body[selected.clone()].to_vec();
-            let mut origins = Remap::new(f.origins.as_deref());
-            origins.copy(0..i);
-            let mut out: Vec<Ins> = Vec::new();
-            if let Some(moved) = shifted(&arm, -1, &mut f.labels) {
-                out = moved;
-                origins.copy(selected);
-            } else if !(arm.is_empty() && matches!(bt, BlockType::Empty)) {
-                out.push(Ins::Op(I::Block(bt)));
-                out.extend(arm);
-                out.push(Ins::Op(I::End));
-                origins.merged(i..i + 2, 1);
-                origins.copy(selected);
-                origins.copy(end..end + 1);
-            }
-            origins.copy(end + 1..f.body.len());
-            f.body.splice(i..=end, out);
-            origins.finish(f);
-            again = true;
-        }
-        // Locals that only ever hold 0.
-        let np = f.params.len();
-        let mut zero: Vec<bool> = f.locals.iter().map(|v| *v == Val::I32).collect();
-        for (k, ins) in f.body.iter().enumerate() {
-            if let Ins::Op(I::LocalSet(l) | I::LocalTee(l)) = ins
-                && let Some(at) = (*l as usize).checked_sub(np)
-                && !(k > 0 && matches!(f.body[k - 1], Ins::Op(I::I32Const(0))))
-            {
-                zero[at] = false;
-            }
-        }
-        let np32 = u32::try_from(np).expect("params");
-        if zero.iter().any(|z| *z)
-            && f.body.iter().any(|ins| {
-                matches!(ins, Ins::Op(I::LocalGet(l) | I::LocalSet(l) | I::LocalTee(l))
-                    if *l >= np32 && zero[(*l - np32) as usize])
-            })
-        {
-            let mut origins = Remap::new(f.origins.as_deref());
-            let body = std::mem::take(&mut f.body);
-            f.origins.as_mut().map(Vec::clear);
-            for (position, ins) in body.into_iter().enumerate() {
-                match ins {
-                    Ins::Op(I::LocalGet(l)) if l >= np32 && zero[(l - np32) as usize] => {
-                        f.op(I::I32Const(0));
-                        origins.copy(position..position + 1);
-                    }
-                    // Every write stores a constant 0 just pushed: a set
-                    // takes it back, and a tee leaves it.
-                    Ins::Op(I::LocalSet(l)) if l >= np32 && zero[(l - np32) as usize] => {
-                        f.body.pop();
-                        if let Some(spans) = &mut f.origins {
-                            spans.pop();
-                        }
-                        origins.pop();
-                    }
-                    Ins::Op(I::LocalTee(l)) if l >= np32 && zero[(l - np32) as usize] => {}
-                    other => {
-                        f.push(other);
-                        origins.copy(position..position + 1);
-                    }
-                }
-            }
-            origins.finish(f);
-            again = true;
-        }
-        if !again {
-            return changed;
-        }
-        changed = true;
-    }
 }
 
 /// Inlines the fast paths of the counts on known block starts

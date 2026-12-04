@@ -58,21 +58,15 @@
       local.get $t2
       return
     end
-    local.get $t2
+    i64.const 0
   )
   (func $seen (result i32) (local $bits i64) (local $t0 i32)
     ;; 28 |     FLAG.load(.Acquire)
     block
       block
-        local.get $t0
-        if (result i64)
-          i32.const 24 ;; &FLAG
-          i64.atomic.load $heap
-        else
-          i32.const 24 ;; &FLAG
-          i32.atomic.load $heap
-          i64.extend_i32_u
-        end
+        i32.const 24 ;; &FLAG
+        i32.atomic.load $heap
+        i64.extend_i32_u
         local.set $bits
         br 0
       end
@@ -119,21 +113,21 @@
       call $rt:release_ref'1
     end
   )
-  (func $init.init (local $t0 i64) (local $t1 i64) (local $t2 i64)
+  (func $init.init
     ;; 20 | HITS := Atomic::[u64]::new(0)
     i32.const 16 ;; &HITS
-    local.get $t0
+    i64.const 0
     i64.store $heap
     ;; 21 | FLAG := Atomic::[u32]::new(0)
     i32.const 24 ;; &FLAG
-    local.get $t1
+    i64.const 0
     i64.store $heap
     ;; 22 | TOTAL := Mutex::[u64]::new(0)
     i32.const 32 ;; &TOTAL
     i32.const 0
     i32.store $heap offset=8
     i32.const 32 ;; &TOTAL
-    local.get $t2
+    i64.const 0
     i64.store $heap
   )
   (func $add (param $n i64) (result i64) (local $body i32)

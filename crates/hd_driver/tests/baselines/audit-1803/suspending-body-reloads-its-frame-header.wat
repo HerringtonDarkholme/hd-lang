@@ -22,7 +22,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 12 funcref))
-  (func $step'1 (param $frame i32) (param $x i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t4 i32) (local $count i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $step'1 (param $frame i32) (param $x i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 11 |     sleep!(s(0))
     global.get $stack
     global.get $stack_limit
@@ -94,11 +94,9 @@
         local.get $t4
         i32.eqz
         if
-          local.get $count
-          call $"impl Duration.seconds"
-          local.set $count
           local.get $t1
-          local.get $count
+          i64.const 0
+          call $"impl Duration.seconds"
           i64.store $heap offset=16
         end
         block

@@ -99,7 +99,7 @@
             local.set $provider0
             local.get $frame
             local.get $t1
-            local.get $t5
+            i32.const 0
             i32.const 0
             call $rt:frame_ensure
             local.set $t5

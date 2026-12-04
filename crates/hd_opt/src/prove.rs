@@ -13,11 +13,12 @@
 //! - an element of a private local list that a call already received in
 //!   the same straight-line run, at the same index
 //!   ([`ElementChecks::repeats_bounds`]);
-//! - per loop, a rising index from 0 below an unchanged list's length
-//!   ([`Lists::rising`]), a falling index below an index an earlier
-//!   access checked ([`Lists::falling`]), and, in release, a masked
-//!   index `y & (xs.len() - 1)` behind a test that the length is above
-//!   zero ([`Lists::masked`]).
+//! - per loop, each element or `std.simd` access whose index the loop's
+//!   table of interval facts bounds ([`table`], #2730): a tested index
+//!   below an unchanged list's length, a falling index below an index an
+//!   earlier access checked, an offset load within a string, and, in
+//!   release, a masked index `y & (xs.len() - 1)` behind a test that the
+//!   length is above zero.
 //!
 //! In release, a loop that writes no memory then reads each load through
 //! a reference once before it, and loses each `if i >= n: panic` guard its
@@ -41,6 +42,7 @@ use hd_types::{Prim, Ty};
 mod load_reuse;
 mod loop_loads;
 mod places;
+mod table;
 mod vectors;
 
 /// The type and call facts the proofs read, which the backend's layout
@@ -83,7 +85,7 @@ pub trait Cx {
 }
 
 /// Clears the bounds check of each element access `b` proves in range.
-/// `release` enables the masked proof. A sub-body with an await point is
+/// `release` enables the masked index ([`table`]). A sub-body with an await point is
 /// left alone: a resume enters its blocks in the middle, where the
 /// dominance the proofs read does not hold. One with none runs straight
 /// through, even as a suspending function's (an entry `main!` that never
@@ -352,6 +354,9 @@ struct Sets {
     /// Each block's number of `Break`s to its label.
     breaks: Vec<u32>,
     index_reads: std::sync::OnceLock<(Vec<u32>, Vec<u32>)>,
+    /// The element and vector accesses, each with its preorder number,
+    /// sorted by it: a loop's are a slice per block it runs.
+    accesses: std::sync::OnceLock<Vec<(u32, u32)>>,
 }
 
 impl Sets {
@@ -391,6 +396,7 @@ impl Sets {
             referenced,
             breaks,
             index_reads: std::sync::OnceLock::new(),
+            accesses: std::sync::OnceLock::new(),
         }
     }
 
@@ -565,21 +571,6 @@ fn access_index(b: &Body, x: usize) -> Option<u32> {
 }
 
 impl Lists<'_> {
-    /// The loop's proven element accesses: the rising and falling proofs
-    /// for a canonical loop test, and in release the masked one.
-    fn proofs(&self, l: u32, release: bool) -> Vec<usize> {
-        let mut out = Vec::new();
-        if let Some((test, false)) = self.loop_guard(l) {
-            out.extend(self.rising(l, test));
-            out.extend(self.falling(l, test));
-            out.extend(self.vector_proofs(l, test));
-        }
-        if release {
-            out.extend(self.masked(l));
-        }
-        out.into_iter().map(|x| x as usize).collect()
-    }
-
     /// The lists loop `l` keeps whole (`Body::stable_lists` rows with the
     /// buffer bit) that the backend holds whole: a local's own list or
     /// its thin reference's referent, in no cell, whose elements hold no
@@ -655,6 +646,27 @@ impl Lists<'_> {
 
     fn loop_body(&self, l: u32) -> Vec<u32> {
         let out = self.nest.loop_body(l);
+        scans(out.len());
+        out
+    }
+
+    /// Loop `l`'s element and vector accesses, in index order: the
+    /// body's are listed once in preorder, and a loop's are a slice of
+    /// them, so a nest asks each loop only for its accesses, not every
+    /// instruction below it.
+    fn loop_accesses(&self, l: u32) -> Vec<u32> {
+        let (b, nest) = (self.b, self.nest);
+        let marked = self.sets.accesses.get_or_init(|| {
+            let mut marked: Vec<(u32, u32)> = (0..b.len())
+                .filter(|&x| b.tags[x] == Tag::Vector || access_index(b, x).is_some())
+                .map(|x| (nest.entry(hd_tir::ir::u32_of(x)), hd_tir::ir::u32_of(x)))
+                .filter(|&(e, _)| e != NONE)
+                .collect();
+            marked.sort_stable();
+            scans(b.len());
+            marked
+        });
+        let out = nest.loop_members(l, marked);
         scans(out.len());
         out
     }
@@ -920,39 +932,6 @@ impl Lists<'_> {
             && self.dominates(index, x)
     }
 
-    /// Exact `usize` induction from zero to an unchanged list's length,
-    /// `while i < n` or `while i < xs.len()`, with `i = i + 1` in the loop.
-    fn rising(&self, l: u32, test: u32) -> Vec<u32> {
-        let b = self.b;
-        let Some(ind) = self.induction(l, test) else {
-            return Vec::new();
-        };
-        let len = ind.len;
-        if !self.is_op(len, Tag::Intrinsic, IntrinsicOp::ListLen as u32) {
-            return Vec::new();
-        }
-        let Some(root) = b
-            .record(b.data[len as usize][1])
-            .first()
-            .and_then(|&list| self.list_root(list))
-        else {
-            return Vec::new();
-        };
-        if !self.keeps_length(&root, l, len) {
-            return Vec::new();
-        }
-        self.loop_body(l)
-            .into_iter()
-            .filter(|&x| {
-                // A read or a store: the same place at the same index.
-                let Some((list, index)) = self.elem_access(x as usize) else {
-                    return false;
-                };
-                list == root && self.induction_index(&ind, index, x)
-            })
-            .collect()
-    }
-
     /// Whether `usize` local `l` changes only by its own stores.
     fn plain_index_local(&self, l: usize) -> bool {
         !(self.cell)(l)
@@ -970,175 +949,6 @@ impl Lists<'_> {
             .first()
             .copied();
         self.dominates(test, x) || go_on.is_some_and(|arm| self.nest.child_above(arm, x).is_some())
-    }
-
-    /// Falling indices: in loop `l`, whose `test` goes on while `v > 0`
-    /// (or `v != 0`), a `usize` local `v` that the loop changes only by
-    /// one `v = v - 1` after the test, and that is set once before the
-    /// loop from a local `u` that a dominating access of list `xs` used as
-    /// its index, unchanged since, never grows past that index. While
-    /// `xs` keeps its length, from that access through the loop, `xs[v]`
-    /// anywhere in the loop and `xs[v - 1]` read after the test and before
-    /// the decrement are within bounds.
-    fn falling(&self, l: u32, test: u32) -> Vec<u32> {
-        let b = self.b;
-        let cond = b.data[test as usize][0];
-        if Ref(cond).as_inst().is_none()
-            || b.tags[cond as usize] != Tag::Prim
-            || ![PrimOp::Gt as u32, PrimOp::Ne as u32].contains(&b.data[cond as usize][0])
-        {
-            return Vec::new();
-        }
-        let [cur, zero] = *b.record(b.data[cond as usize][1]) else {
-            return Vec::new();
-        };
-        let Some(v) = read_local(b, cur) else {
-            return Vec::new();
-        };
-        if self.ty_of(cur) != usize_ty()
-            || self.const_usize(zero) != Some(0)
-            || !self.plain_index_local(v)
-        {
-            return Vec::new();
-        }
-        let Some([init, dec]) = init_and_step(&self.sets.stores[v], |x| self.in_loop(x, l)) else {
-            return Vec::new();
-        };
-        // The decrement runs once per iteration at most, after the test.
-        if self.in_loop(init.0, l)
-            || !self.dominates(init.0, l)
-            || self.topo.loop_of[dec.0 as usize] != l
-            || !self.is_op(dec.1, Tag::Prim, PrimOp::Sub as u32)
-        {
-            return Vec::new();
-        }
-        let [before, one] = *b.record(b.data[dec.1 as usize][1]) else {
-            return Vec::new();
-        };
-        if read_local(b, before) != Some(v)
-            || self.const_usize(one) != Some(1)
-            || self.topo.loop_of[before as usize] != l
-            || !self.after_test(test, before)
-        {
-            return Vec::new();
-        }
-        // The value `v` enters with: local `u`, read where it is set.
-        let Some(u) = read_local(b, init.1) else {
-            return Vec::new();
-        };
-        if self.ty_of(init.1) != usize_ty() || !self.plain_index_local(u) {
-            return Vec::new();
-        }
-        // The lists an access checked that value against: its index reads
-        // `u`, which no store changes between that read and `v`'s.
-        let (at, reads) = self.sets.index_reads.get_or_init(|| {
-            let mut edges = Vec::new();
-            for x in 0..b.len() {
-                if let Some(local) = access_index(b, x).and_then(|r| read_local(b, r)) {
-                    edges.push((hd_tir::ir::u32_of(local), hd_tir::ir::u32_of(x)));
-                }
-            }
-            scans(b.len());
-            hd_tir::ir::csr(b.local_ty.len(), edges.iter().copied())
-        });
-        let mut roots: Vec<ListRoot> = Vec::new();
-        for &x in &reads[at[u] as usize..at[u + 1] as usize] {
-            let Some((root, index)) = self.elem_access(x as usize) else {
-                continue;
-            };
-            if roots.contains(&root)
-                || read_local(b, index) != Some(u)
-                || !self.dominates(x, init.1)
-            {
-                continue;
-            }
-            // Every statement of the index read's block through the one
-            // that holds the store of `v`: a path leaving them reaches
-            // that store again only through the read.
-            let blk = self.topo.blk[index as usize];
-            let Some(holder) = self.nest.child_above(blk, init.0) else {
-                continue;
-            };
-            let from = self.topo.pos[index as usize] as usize;
-            let to = self.topo.pos[holder as usize] as usize;
-            let between = self.nest.statements(b, blk, from, to);
-            scans(between.len());
-            if between.iter().any(|&y| {
-                b.stored_local(y as usize)
-                    .is_some_and(|(s, _)| s.idx() == u)
-            }) {
-                continue;
-            }
-            if self.keeps_length(&root, l, x) {
-                roots.push(root);
-            }
-        }
-        if roots.is_empty() {
-            return Vec::new();
-        }
-        self.loop_body(l)
-            .into_iter()
-            .filter(|&y| {
-                let Some((root, index)) = self.elem_access(y as usize) else {
-                    return false;
-                };
-                if !roots.contains(&root) {
-                    return false;
-                }
-                // A read of `v` in the loop, which never exceeds its entry
-                // value.
-                let index = self.source(index);
-                if read_local(b, index) == Some(v) {
-                    return self.in_loop(index, l);
-                }
-                // `v - 1` where the test found `v` above 0.
-                if !self.is_op(index, Tag::Prim, PrimOp::Sub as u32) {
-                    return false;
-                }
-                let [r, one] = *b.record(b.data[index as usize][1]) else {
-                    return false;
-                };
-                read_local(b, r) == Some(v)
-                    && self.const_usize(one) == Some(1)
-                    && self.after_test(test, r)
-                    && self.dominates(r, dec.0)
-            })
-            .collect()
-    }
-
-    /// Masked indices (#1713): an access `xs[y & (n - 1)]` among loop
-    /// `l`'s own instructions, the `&`'s operands in either order, where
-    /// `n` is `xs.len()` and the `&` runs only once a test showed a length
-    /// of `xs` above zero ([`Lists::positive_operand`]). Unsigned,
-    /// `y & m <= m`, and with the length above zero `n - 1` does not wrap.
-    /// `xs` keeps its length from each of the two length reads through
-    /// the loop. Cost: the loop's own instructions, and a walk of the
-    /// enclosing blocks of each masked access.
-    fn masked(&self, l: u32) -> Vec<u32> {
-        let own = self.nest.own(l);
-        scans(own.len());
-        if !own
-            .iter()
-            .any(|&x| self.is_op(x, Tag::Prim, PrimOp::BitAnd as u32))
-        {
-            return Vec::new();
-        }
-        own.iter()
-            .copied()
-            .filter(|&x| {
-                let Some((root, index)) = self.elem_access(x as usize) else {
-                    return false;
-                };
-                let Some((n, and)) = self.masked_len(&root, index) else {
-                    return false;
-                };
-                let Some(t) = self.positive_len(&root, and) else {
-                    return false;
-                };
-                let keeps = |d: u32| self.dominates(d, x) && self.keeps_length(&root, l, d);
-                keeps(n) && keeps(t)
-            })
-            .collect()
     }
 
     /// The `xs.len()` read of list `root` that value `r` stands for.
@@ -1867,28 +1677,42 @@ mod tests {
         }
     }
 
+    /// `i < n` gives `i` a row `i + 1 <= xs.len()` that holds after the
+    /// test, before any change of `i` in the loop, whatever that change
+    /// is, and `n` one that it is above zero; a test that is not a
+    /// comparison, or a bound set on one path only, gives no bound.
     #[test]
-    fn rising_proofs_require_binary_steps_and_a_dominating_bound() {
+    fn a_tested_index_is_below_the_bound_until_it_changes() {
         let good = rising_loop(false);
         inspect(&good.body, &|_| false, |facts| {
             assert_eq!(facts.loop_guard(good.loop_id), Some((good.test, false)));
-            assert_eq!(facts.rising(good.loop_id, good.test), [good.access]);
+            let table = facts.table(good.loop_id, good.test, false);
+            let index = facts
+                .b
+                .local_read(good.current as usize)
+                .expect("index")
+                .idx();
+            let (list, _) = facts.elem_access(good.access as usize).expect("access");
+            assert!(table.facts.contains(&table::Fact {
+                local: index,
+                upper: Some((table::Upper::List(list), 1)),
+                low: 0,
+                valid: table::Valid::Test,
+            }));
+            assert_eq!(facts.proofs(good.loop_id, false), [good.access as usize]);
             assert!(facts.kept(good.loop_id)[0].unique.is_some());
         });
-        for instruction in [good.condition, good.step] {
+        // A unary step still changes `i` after the access.
+        for (instruction, proven) in [(good.condition, false), (good.step, true)] {
             let mut body = good.body.clone();
             body.data[instruction as usize][1] = body.push_record(&[good.before]);
             inspect(&body, &|_| false, |facts| {
-                assert!(facts.rising(good.loop_id, good.test).is_empty());
+                assert_eq!(!facts.proofs(good.loop_id, false).is_empty(), proven);
             });
         }
         let conditional = rising_loop(true);
         inspect(&conditional.body, &|_| false, |facts| {
-            assert!(
-                facts
-                    .rising(conditional.loop_id, conditional.test)
-                    .is_empty()
-            );
+            assert!(facts.proofs(conditional.loop_id, false).is_empty());
         });
         let mut extra = good.body.clone();
         let topology = Topology::new(&extra);
@@ -1907,11 +1731,11 @@ mod tests {
             }],
         )
         .expect("third induction store");
+        // A third store, after the access, leaves the row in force.
         inspect(&extra, &|_| false, |facts| {
-            assert!(
-                facts
-                    .rising(mapping[good.loop_id as usize], mapping[good.test as usize])
-                    .is_empty()
+            assert_eq!(
+                facts.proofs(mapping[good.loop_id as usize], false),
+                [mapping[good.access as usize] as usize]
             );
         });
         let mut body = good.body;
@@ -1999,8 +1823,8 @@ mod tests {
         inspect(&shape.body, &|_| false, |facts| {
             if !change_incoming && !detached_index {
                 assert_eq!(
-                    facts.falling(shape.loop_id, shape.test),
-                    [shape.access, previous.0]
+                    facts.proofs(shape.loop_id, false),
+                    [shape.access as usize, previous.0 as usize]
                 );
             }
         });
@@ -2014,22 +1838,22 @@ mod tests {
             let mut body = good.body.clone();
             body.data[instruction as usize][1] = body.push_record(&[good.current]);
             inspect(&body, &|_| false, |facts| {
-                assert!(facts.falling(good.loop_id, good.test).is_empty());
+                assert!(facts.proofs(good.loop_id, false).is_empty());
             });
         }
         let mut body = good.body.clone();
         body.data[good.before as usize][0] = good.incoming.raw() | place::BARE_LOCAL;
         inspect(&body, &|_| false, |facts| {
-            assert!(facts.falling(good.loop_id, good.test).is_empty());
+            assert!(facts.proofs(good.loop_id, false).is_empty());
         });
         let mut body = good.body;
         body.local_flags[good.incoming.idx()] |= local_flags::CAPTURED;
         inspect(&body, &|_| false, |facts| {
-            assert!(facts.falling(good.loop_id, good.test).is_empty());
+            assert!(facts.proofs(good.loop_id, false).is_empty());
         });
         for bad in [falling_loop(true, false), falling_loop(false, true)] {
             inspect(&bad.body, &|_| false, |facts| {
-                assert!(facts.falling(bad.loop_id, bad.test).is_empty());
+                assert!(facts.proofs(bad.loop_id, false).is_empty());
             });
         }
     }
@@ -2083,7 +1907,8 @@ mod tests {
                 assert_eq!(facts.masked_len(&list, index.0), Some((length.0, index.0)));
                 assert_eq!(facts.masked_len(&list, bad.0), None);
                 assert_eq!(facts.positive_len(&list, index.0), Some(length.0));
-                assert_eq!(facts.masked(lp.0), [access.0]);
+                assert_eq!(facts.proofs(lp.0, true), [access.0 as usize]);
+                assert!(facts.proofs(lp.0, false).is_empty());
             });
         }
     }
@@ -2297,6 +2122,56 @@ mod tests {
             }
         }
         // Twice the loops, at most twice the work: no loop rescans another.
+        assert!(work[1] <= 2 * work[0], "{work:?}");
+    }
+
+    /// `k` loops `i = 0; while i < 8: v.lane(i); i += 1` that all reuse
+    /// one local `i`, which so has `2k` stores.
+    fn reused_index_loops(k: usize) -> (Body, Vec<u32>) {
+        let mut b = build();
+        let root = b.open_block();
+        let v = local(&mut b, VECTOR);
+        let index = local(&mut b, usize_ty());
+        let zero = b.const_value(usize_ty(), 0);
+        let one = b.const_value(usize_ty(), 1);
+        let bound = b.const_value(usize_ty(), 8);
+        let mut lanes = Vec::new();
+        for _ in 0..k {
+            b.set(index, zero, AT);
+            let lp = b.open_loop();
+            let block = b.open_block();
+            let current = b.get(index, usize_ty(), AT);
+            let condition = b.prim(PrimOp::Lt as u32, &[current, bound], Ty::BOOL, AT);
+            test_branch(&mut b, lp.0.raw(), condition);
+            let vector = b.get(v, VECTOR, AT);
+            let at = b.get(index, usize_ty(), AT);
+            let args = b.refs_record(&[vector, at]);
+            lanes.push(b.emit(Tag::Vector, VecOp::Lane as u32, args, Ty::I32, AT).0);
+            let before = b.get(index, usize_ty(), AT);
+            let step = b.prim(PrimOp::Add as u32, &[before, one], usize_ty(), AT);
+            b.set(index, step, AT);
+            let block = b.close_block(block, None, Ty::VOID, AT);
+            b.close_loop(lp, block, Ty::VOID, AT);
+        }
+        let root = b.close_block(root, None, Ty::VOID, AT);
+        (finish(b, root), lanes)
+    }
+
+    /// A test row reads only its loop's stores of the local (#2730):
+    /// twice the loops over one reused index, at most twice the work.
+    #[test]
+    fn a_reused_index_costs_each_loop_only_its_own_stores() {
+        let mut work = Vec::new();
+        for k in [64, 128] {
+            let (mut body, lanes) = reused_index_loops(k);
+            let ((), scanned) = count_scans(|| run(&mut body, &Facts, true).expect("no splice"));
+            work.push(scanned);
+            assert!(
+                lanes
+                    .iter()
+                    .all(|&lane| VecOp::unchecked(body.data[lane as usize][0]))
+            );
+        }
         assert!(work[1] <= 2 * work[0], "{work:?}");
     }
 

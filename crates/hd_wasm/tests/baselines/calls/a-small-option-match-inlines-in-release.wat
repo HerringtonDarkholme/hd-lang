@@ -104,12 +104,14 @@
     i32.add
     global.set $stack
   )
-  (func $copied_sum (param $xs i32) (result f64) (local $total f64) (local $t1 i32) (local $t0 i32) (local $i i32) (local $value f64) (local $fallback f64)
+  (func $copied_sum (param $xs i32) (result f64) (local $total f64) (local $t0 i32) (local $t1 i32) (local $i i32) (local $value f64) (local $fallback f64)
     ;; 29 |     for i in 0..xs.len():
+    i32.const 0
     local.get $xs
     i32.load $heap
     i32.load $heap offset=4
     local.set $t0
+    local.set $t1
     block
       loop
         local.get $t1
@@ -302,7 +304,7 @@
     ;; 10 |     match value:
       return
     end
-    local.get $value.1
+    f64.const 0x0p+0
   )
   (func $user_sum (param $xs i32) (result f64) (local $total f64) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $index i32) (local $v f64) (local $fallback f64)
     ;; 16 |     for i in 0..xs.len():
@@ -371,7 +373,7 @@
     ;; 18 |     total
     local.get $total
   )
-  (func $map_value (param $values i32) (param $key i32) (result f64) (local $t0 i32) (local $value f64) (local $t1 f64)
+  (func $map_value (param $values i32) (param $key i32) (result f64) (local $t0 i32) (local $value f64)
     ;; 34 |     values.get(key).unwrap_or(0.0)
     local.get $values
     i32.load $heap
@@ -409,12 +411,10 @@
       local.get $value
       return
     end
-    local.get $t1
+    f64.const 0x0p+0
   )
-  (func $loan_value (param $value i32) (result i32) (local $message.0 i32)
+  (func $loan_value (param $value i32) (result i32)
     ;; 38 |     value.expect("value")
-    i32.const 65 ;; &"value"
-    local.set $message.0
     block
       block
         block
@@ -427,7 +427,7 @@
         local.get $value
         return
       end
-      local.get $message.0
+      i32.const 65 ;; &"value"
       i32.const 5
       i32.const 0
       call_indirect $table0 (param i32 i32)

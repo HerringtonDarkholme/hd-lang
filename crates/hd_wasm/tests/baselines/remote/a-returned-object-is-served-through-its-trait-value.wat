@@ -149,8 +149,6 @@
               call $"handle_call[Teller, string]"
               local.set $frame'2
               local.set $t3
-              i32.const 0
-              local.set $home
               local.get $t1
               i32.const 0
               i32.store $heap offset=28
@@ -248,10 +246,10 @@
             br 1
           end
           local.get $t1
-          local.get $home
+          i32.const 0
           i32.store $heap offset=24
           local.get $t1
-          local.get $home
+          i32.const 0
           i32.store $heap offset=20
           local.get $t1
           i32.load $heap offset=8
@@ -1038,19 +1036,15 @@
             end
             local.get $t3
             local.set $t10
-            i32.const 0
-            local.set $t3
           else
             call $serve_wrong_home
             local.set $t10
-            i32.const 0
-            local.set $t3
           end
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=4
           local.get $t1
           i32.load $heap offset=8
@@ -1072,31 +1066,31 @@
           i32.load $heap offset=44
           call $"release_value[std.remote.Served]"
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=8
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=12
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=16
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=20
           local.get $t1
           i64.const 0
           i64.store $heap offset=24
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=32
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=36
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=40
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=44
           local.get $t1
           i32.load $heap offset=8
@@ -1756,16 +1750,12 @@
             end
             local.get $t3
             local.set $t10
-            i32.const 0
-            local.set $t3
           else
             call $serve_wrong_home
             local.set $t10
-            i32.const 0
-            local.set $t3
           end
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap
           local.get $t1
           i32.load $heap offset=4
@@ -1787,31 +1777,31 @@
           i32.load $heap offset=44
           call $"release_value[std.remote.Served]"
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=4
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=8
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=12
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=16
           local.get $t1
           i64.const 0
           i64.store $heap offset=24
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=32
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=36
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=40
           local.get $t1
-          local.get $t3
+          i32.const 0
           i32.store $heap offset=44
           local.get $t1
           i32.load $heap offset=4

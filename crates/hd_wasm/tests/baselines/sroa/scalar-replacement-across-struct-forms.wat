@@ -199,7 +199,7 @@
     local.get $r.steps
     i64.add
   )
-  (func $tally (param $n i64) (result i64) (local $t0 i64) (local $u i64) (local $i i64)
+  (func $tally (param $n i64) (result i64) (local $u i64) (local $i i64)
     ;; 83 |     match shape:
     block
       block
@@ -238,6 +238,6 @@
       return
     end
     ;; 82 |     let shape = Shape.Tallied(Tally { sum: 0 })
-    local.get $t0
+    i64.const 0
   )
 )

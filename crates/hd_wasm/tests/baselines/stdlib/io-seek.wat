@@ -165,14 +165,22 @@
     i64.extend_i32_u
     i64.const 120259084288
     i64.or
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.set $t4
+    local.get $t4
+    local.get $t3
+    local.get $t2
+    local.get $t1
     i32.const 28
   )
-  (func $"impl Seek for Empty.seek" (param $t1 i32) (param $t2 i32) (param $t3 i64) (result i32 i32 i32 i64 i32) (local $t0 i64)
+  (func $"impl Seek for Empty.seek" (param $t0 i32) (param $t1 i32) (param $t2 i64) (result i32 i32 i32 i64 i32)
     ;; (no span)
     i32.const 0
     i32.const 0
     i32.const 0
-    local.get $t0
+    i64.const 0
     i32.const 0
   )
 )
@@ -342,14 +350,22 @@
     i64.extend_i32_u
     i64.const 120259084288
     i64.or
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.set $t4
+    local.get $t4
+    local.get $t3
+    local.get $t2
+    local.get $t1
     i32.const 28
   )
-  (func $"impl Seek for Empty.seek" (param $t1 i32) (param $t2 i32) (param $t3 i64) (result i32 i32 i32 i64 i32) (local $t0 i64)
+  (func $"impl Seek for Empty.seek" (param $t0 i32) (param $t1 i32) (param $t2 i64) (result i32 i32 i32 i64 i32)
     ;; (no span)
     i32.const 0
     i32.const 0
     i32.const 0
-    local.get $t0
+    i64.const 0
     i32.const 0
   )
 )

@@ -173,7 +173,7 @@
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 7 funcref))
-  (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $value i32) (local $t1 i32)
+  (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
     local.get $p
     i32.const 4
@@ -182,10 +182,6 @@
     i32.load $heap
     i32.const 2097152
     i32.and
-    local.get $value
-    i32.const 2097152
-    i32.and
-    i32.ne
     if
       call $rt:panic'1
       unreachable
@@ -207,10 +203,6 @@
       i32.add
       i32.store $heap
     end
-    local.get $value
-    i32.const 65536
-    i32.add
-    local.set $value
     local.get $p
     i32.load $heap
     i32.load $heap offset=4
@@ -221,7 +213,7 @@
       i32.load $heap
       i32.const 4128768
       i32.and
-      local.get $value
+      i32.const 65536
       i32.ne
       if
         call $rt:panic'2
@@ -249,13 +241,11 @@
     else
       i32.const 0
     end
-    i32.const 124 ;; &"slot"
     local.set $p
-    local.set $value
     block
       block
         block
-          local.get $value
+          local.get $p
           i32.eqz
           br_if 1
           br 0
@@ -263,21 +253,21 @@
         end
         br 1
       end
-      local.get $p
+      i32.const 124 ;; &"slot"
       i32.const 4
       i32.const 2
       call_indirect $table0 (param i32 i32)
       unreachable
     end
-    local.get $value
+    local.get $p
     call $read
     local.set $p
-    local.set $value
+    local.set $t1
     local.get $t0
     if
       local.get $t0
       i32.load $heap
-      local.tee $t1
+      local.tee $t2
       i32.const 2031616
       i32.and
       i32.const 2031616
@@ -287,7 +277,7 @@
         call $rt:loan_unshare
       else
         local.get $t0
-        local.get $t1
+        local.get $t2
         i32.const 65536
         i32.sub
         i32.store $heap
@@ -307,7 +297,7 @@
     local.get $alias
     call $"impl Slots.push"
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
-    local.get $value
+    local.get $t1
     local.get $p
   )
 )

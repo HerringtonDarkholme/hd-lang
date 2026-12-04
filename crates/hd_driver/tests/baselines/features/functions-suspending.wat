@@ -200,8 +200,6 @@
                 call $rt:release_ref'2
               end
             end
-            i32.const 0
-            local.set $t3
             local.get $t1
             i32.load $heap
             local.tee $key.1
@@ -210,7 +208,8 @@
               call $rt:release_ref'2
             end
             i32.const 0
-            local.set $key.1
+            local.tee $key.1
+            local.set $t3
             i32.const 1
             local.set $t4
             br 1
@@ -731,17 +730,16 @@
                 call $rt:release_ref'2
               end
             end
-            i32.const 0
-            local.set $t4
             local.get $t1
             i32.load $heap offset=8
-            local.tee $t1
+            local.tee $env
             if
-              local.get $t1
+              local.get $env
               call $rt:release_ref'2
             end
             i32.const 0
-            local.set $env
+            local.tee $env
+            local.set $t4
             i32.const 1
             local.set $t7
             br 1

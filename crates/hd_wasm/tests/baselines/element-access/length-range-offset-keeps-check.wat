@@ -2,34 +2,36 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $total (param $xs i32) (result i32) (local $sum i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32)
+  (func $total (param $xs i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 6 |     for i in 0..xs.len():
+    i32.const 0
     local.get $xs
     i32.load $heap
     i32.load $heap offset=4
     local.set $t0
+    local.set $t1
     local.get $xs
     i32.load $heap
     local.tee $xs
     i32.load $heap offset=4
-    local.set $t1
+    local.set $t2
     block
       loop
-        local.get $t2
+        local.get $t1
         local.get $t0
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t2
-        local.get $t2
+        local.get $t1
+        local.get $t1
         i32.const 1
         i32.add
-        local.set $t2
+        local.set $t1
     ;; 7 |         sum += xs[i + 1]
         i32.const 1
         i32.add
         local.tee $t3
-        local.get $t1
+        local.get $t2
         i32.ge_u
         if
           call $rt:panic

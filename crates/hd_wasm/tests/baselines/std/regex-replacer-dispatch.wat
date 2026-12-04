@@ -850,7 +850,7 @@
     i32.const 1
     call $"impl Regex.replace_all[string]"
   )
-  (func $callback#1 (param $env i32) (param $c i32) (param $ctx i32) (result i32 i32) (local $value.text.0 i32) (local $message.0 i32)
+  (func $callback#1 (param $env i32) (param $c i32) (param $ctx i32) (result i32 i32) (local $value.text.0 i32) (local $t0 i32)
     ;; 13 |     regex.replace_all(text, fn(c): c.get(0).expect("whole").text + "!")
     local.get $c
     i32.const 0
@@ -859,8 +859,6 @@
     drop
     local.set $ctx
     local.set $value.text.0
-    i32.const 685 ;; &"whole"
-    local.set $message.0
     block
       block
         block
@@ -872,7 +870,7 @@
         end
         br 1
       end
-      local.get $message.0
+      i32.const 685 ;; &"whole"
       i32.const 5
       i32.const 11
       call_indirect $table0 (param i32 i32)
@@ -884,11 +882,11 @@
     local.tee $env
     call $rt:str
     local.tee $c
-    local.tee $message.0
+    local.tee $t0
     local.get $value.text.0
     local.get $ctx
     call $rt:memory_copy/0/0
-    local.get $message.0
+    local.get $t0
     local.get $ctx
     i32.add
     i32.const 33

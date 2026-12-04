@@ -13,11 +13,9 @@
     ;; 31 |     make(s).label_len()
     local.get $s.1
   )
-  (func $place_receiver (param $s.0 i32) (param $s.1 i32) (result i64) (local $p.x i64)
+  (func $place_receiver (param $s.0 i32) (param $s.1 i32) (result i64)
     ;; 41 |     p.shift(2)
-    local.get $p.x
     i64.const 2
-    i64.add
   )
   (func $"impl Vec2.renamed" (param $self.name.0 i32) (param $self.name.1 i32) (param $self.x i64) (param $n.0 i32) (param $n.1 i32) (result i32 i32 i64)
     ;; 21 |         self.name = n
@@ -31,11 +29,11 @@
     ;; 22 |         self
     local.get $self.x
   )
-  (func $make (param $s.0 i32) (param $s.1 i32) (result i32 i32 i64) (local $t0 i64)
+  (func $make (param $s.0 i32) (param $s.1 i32) (result i32 i32 i64)
     ;; 28 |     Vec2 { name: s, x: 0 }
     local.get $s.0
     local.get $s.1
-    local.get $t0
+    i64.const 0
   )
   (func $counted (param $b i32) (result i32)
     ;; 49 |     b.keep().name.len()

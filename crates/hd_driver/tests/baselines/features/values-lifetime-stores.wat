@@ -163,8 +163,8 @@
     local.get $seen
     local.get $b
     call $remember
-    ;; 20 |     let mut by: Map[string, &User] = {}
     i32.const 0
+    ;; 20 |     let mut by: Map[string, &User] = {}
     call $rt:map_seed
     call $rt:map_table
     local.set $self.1'1

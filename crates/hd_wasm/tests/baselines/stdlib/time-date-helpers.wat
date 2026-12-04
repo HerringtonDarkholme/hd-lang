@@ -80,7 +80,7 @@
       call_indirect $table0 (param i32 i32)
       unreachable
     end
-    local.get $t3
+    i64.const 0
   )
   (func $"impl Date.iso_week" (param $t0 i32) (param $t2 i32) (param $t3 i32) (result i64 i32) (local $t1 i64) (local $t4 i64)
     ;; (no span)
@@ -207,7 +207,7 @@
       call_indirect $table0 (param i32 i32)
       unreachable
     end
-    local.get $t3
+    i64.const 0
   )
   (func $"impl Date.iso_week" (param $t0 i32) (param $t2 i32) (param $t3 i32) (result i64 i32) (local $t1 i64) (local $t4 i64)
     ;; (no span)

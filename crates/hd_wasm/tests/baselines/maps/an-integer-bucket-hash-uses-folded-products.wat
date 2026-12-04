@@ -16,11 +16,11 @@
     i64.const 4294967295
     i64.and
     local.tee $t1
-    i64.const 3380367581
     local.get $t0
     i64.const 32
     i64.shr_u
     local.set $t0
+    i64.const 3380367581
     i64.mul
     local.set $t2
     local.get $t1

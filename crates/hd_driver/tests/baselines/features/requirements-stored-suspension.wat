@@ -99,10 +99,10 @@
             local.get $t1
             i32.load $heap offset=4
             local.get $t1
-            local.get $pending
+            i32.const 0
             i32.store $heap
             local.get $t1
-            local.get $pending
+            i32.const 0
             i32.store $heap offset=4
             local.set $s.0
             local.set $s.1
@@ -716,8 +716,6 @@
                 call $rt:release_ref'2
               end
             end
-            i32.const 0
-            local.set $t3
             local.get $t1
             i32.load $heap
             local.tee $key.1
@@ -726,7 +724,8 @@
               call $rt:release_ref'2
             end
             i32.const 0
-            local.set $key.1
+            local.tee $key.1
+            local.set $t3
             i32.const 1
             local.set $t4
             br 1
@@ -1098,10 +1097,10 @@
             local.get $t1
             i32.load $heap offset=4
             local.get $t1
-            local.get $pending
+            i32.const 0
             i32.store $heap
             local.get $t1
-            local.get $pending
+            i32.const 0
             i32.store $heap offset=4
             call $fetch'2
             local.set $pending

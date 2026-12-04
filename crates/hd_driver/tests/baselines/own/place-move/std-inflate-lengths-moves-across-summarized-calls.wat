@@ -93,7 +93,7 @@
       call $"release_value[Result[List[u8], std.compress.CompressError]]"
     end
   )
-  (func $"impl Inflater.dynamic_tables" (param $t1 i32) (result i32 i32 i64) (local $t7 i32) (local $t6 i32) (local $t5 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t8 i32) (local $t9 i32) (local $t0 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i64) (local $t14 i32) (local $t15 i32) (local $t16 i32)
+  (func $"impl Inflater.dynamic_tables" (param $t1 i32) (result i32 i32 i64) (local $t7 i32) (local $t6 i32) (local $t5 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t8 i32) (local $t9 i32) (local $t0 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i64) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -456,7 +456,7 @@
           local.set $t13
           local.set $t11
           block
-            i32.const 0
+            local.get $t14
             local.set $t12
             br 0
             unreachable
@@ -499,14 +499,14 @@
               if
                 local.get $t8
                 i32.load $heap
-                local.tee $t11
+                local.tee $t14
                 if
-                  local.get $t11
+                  local.get $t14
                   i32.const 8
                   i32.sub
                   i32.load $heap
                   if
-                    local.get $t11
+                    local.get $t14
                     call $rt:release_ref
                   end
                 end
@@ -623,14 +623,14 @@
             if
               local.get $t8
               i32.load $heap
-              local.tee $t12
+              local.tee $t14
               if
-                local.get $t12
+                local.get $t14
                 i32.const 8
                 i32.sub
                 i32.load $heap
                 if
-                  local.get $t12
+                  local.get $t14
                   call $rt:release_ref
                 end
               end
@@ -657,28 +657,28 @@
               i32.store $heap
               local.get $t9
               i32.load $heap
-              local.tee $t14
-              i32.load $heap offset=4
               local.tee $t15
-              local.get $t14
+              i32.load $heap offset=4
+              local.tee $t16
+              local.get $t15
               i32.load $heap
               i32.eq
               if
-                local.get $t14
+                local.get $t15
                 i32.const 3
                 call_indirect $table0 (param i32) (result i32)
-                local.set $t14
+                local.set $t15
                 local.get $t9
-                local.get $t14
+                local.get $t15
                 i32.store $heap
               end
-              local.get $t14
               local.get $t15
+              local.get $t16
               i32.add
               local.get $t12
               i32.store8 $heap offset=16
-              local.get $t14
               local.get $t15
+              local.get $t16
               i32.const 1
               i32.add
               i32.store $heap offset=4
@@ -721,7 +721,7 @@
         local.get $t3
         global.get $std/compress.inflate/DISTANCES
         call $build
-        local.set $t16
+        local.set $t17
       end
       local.get $t9
       i32.load $heap
@@ -732,7 +732,7 @@
       local.get $t1
       local.get $t6
       i32.store $heap offset=68
-      local.get $t16
+      local.get $t17
       i32.eqz
       if
         local.get $t1

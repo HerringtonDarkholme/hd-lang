@@ -302,7 +302,9 @@
     i32.const 316 ;; &vtable[original#adapter]
     i32.store $heap offset=4
     local.get $callback
+    ;; 30 |     $.with(Named=box(S { n: 4 })):
     i32.const 4
+    ;; 29 |     let callback: fn() -> i32 $ Named = original
     i32.const 0
     call $rt:new/class-1'2
     local.tee $t0
@@ -322,9 +324,7 @@
     local.get $t1
     i32.store $heap offset=24
     local.get $t2
-    ;; 30 |     $.with(Named=box(S { n: 4 })):
     i32.const 304 ;; &vtable[]
-    ;; 31 |         println(invoke(callback))
     i32.store $heap offset=28
     local.get $t1
     if
@@ -371,9 +371,7 @@
     local.get $t1
     i32.store $heap offset=24
     local.get $t2
-    ;; 32 |     $.with(Named=box(S { n: 6 })):
     i32.const 304 ;; &vtable[]
-    ;; 33 |         println(invoke(callback))
     i32.store $heap offset=28
     local.get $t1
     if
@@ -437,7 +435,9 @@
     i32.const 656 ;; &vtable[original#adapter]
     i32.store $heap offset=4
     local.get $callback
+    ;; 30 |     $.with(Named=box(S { n: 4 })):
     i32.const 4
+    ;; 29 |     let callback: fn() -> i32 $ Named = original
     i32.const 0
     call $rt:new
     local.tee $t0
@@ -457,9 +457,7 @@
     local.get $t1
     i32.store $heap offset=24
     local.get $t2
-    ;; 30 |     $.with(Named=box(S { n: 4 })):
     i32.const 644 ;; &vtable[]
-    ;; 31 |         println(invoke(callback))
     i32.store $heap offset=28
     local.get $t1
     if
@@ -512,9 +510,7 @@
     local.get $t1
     i32.store $heap offset=24
     local.get $t2
-    ;; 32 |     $.with(Named=box(S { n: 6 })):
     i32.const 644 ;; &vtable[]
-    ;; 33 |         println(invoke(callback))
     i32.store $heap offset=28
     local.get $t1
     if

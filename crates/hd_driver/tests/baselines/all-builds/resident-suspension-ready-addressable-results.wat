@@ -5953,7 +5953,7 @@
               end
               local.get $frame
               local.get $t1
-              local.get $t4
+              i32.const 0
               i32.const 0
               call $rt:frame_ensure'1
               local.set $t4
@@ -8178,7 +8178,7 @@
               end
               local.get $frame
               local.get $t1
-              local.get $t4
+              i32.const 0
               i32.const 0
               call $rt:frame_ensure'1
               local.set $t4

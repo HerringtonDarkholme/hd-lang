@@ -68,7 +68,7 @@
   )
   (func $list_spread_two (param $xs i32) (param $ys i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 15 |     [xs..., ys...]
-    local.get $t0
+    i32.const 0
     local.get $xs
     i32.load $heap offset=4
     i32.add

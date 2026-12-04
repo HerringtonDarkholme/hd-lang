@@ -6,7 +6,9 @@
 //! keeps a value per dominator-tree scope: the write's frame is still open
 //! (structured control enters a frame only at its start), it is the
 //! local's last write in walk order, and no loop entered after it writes
-//! the local, whose back edge would reach the read.
+//! the local, whose back edge would reach the read. A declared local starts
+//! zero: its zero is a write before the body's first instruction, so a local
+//! that only ever holds 0 reads as 0, and a branch on it folds.
 
 use super::{I, Ins, branch_frame};
 use crate::module::Func;
@@ -22,6 +24,9 @@ struct Frame {
     targeted: bool,
     other: Option<usize>,
     selected: bool,
+    /// A selected `if` no branch names: its arm takes its place, with no
+    /// label of its own.
+    unwrapped: bool,
 }
 
 /// O(instructions + locals + branch-table entries), with heap control
@@ -96,7 +101,15 @@ pub fn run_with(f: &mut Func, words: &StaticWords<'_>, visit: &mut impl FnMut())
     // arm then: an `else` arm is not dominated by its `then` arm.
     let mut facts: Vec<Option<(Ins, usize, usize, u32)>> =
         vec![None; f.params.len() + f.locals.len()];
+    // A declared local's zero, written at entry in the body's own frame.
+    for (fact, &v) in facts[f.params.len()..].iter_mut().zip(&f.locals) {
+        let zero = Ins::Op(I::zero(v));
+        *fact = literal(&zero).then_some((zero, 0, 0, 0));
+    }
     let mut open = vec![0usize];
+    // Per open frame, how many frames up to it lost their label, so a
+    // branch out of an unwrapped arm names one label fewer per frame gone.
+    let mut gone = vec![0u32];
     let mut arm = vec![0u32; frames.len()];
     let mut origins = Remap::new(f.origins.as_deref());
     let mut out = Vec::with_capacity(f.body.len());
@@ -108,14 +121,29 @@ pub fn run_with(f: &mut Func, words: &StaticWords<'_>, visit: &mut impl FnMut())
     let mut at = 0;
     while at < f.body.len() {
         visit();
-        let ins = f.body[at];
+        let mut ins = f.body[at];
         if matches!(ins, Ins::Op(I::If(_) | I::Block(_) | I::Loop(_))) {
             open.push(ids[at]);
+            gone.push(gone[gone.len() - 1]);
         } else if matches!(ins, Ins::Op(I::End)) && open.len() > 1 && open.last() == Some(&ids[at])
         {
             open.pop();
+            gone.pop();
         } else if matches!(ins, Ins::Op(I::Else)) {
             arm[ids[at]] += 1;
+        }
+        // The labels gone between a branch and its target.
+        let top = gone[gone.len() - 1];
+        let past = |depth: u32| top - gone[gone.len() - 1 - depth as usize];
+        match ins {
+            Ins::Op(I::Br(depth)) => ins = Ins::Op(I::Br(depth - past(depth))),
+            Ins::Op(I::BrIf(depth)) => ins = Ins::Op(I::BrIf(depth - past(depth))),
+            Ins::Op(I::BrTable(table, default)) if top > 0 => {
+                let labels = f.label_list(table).iter().map(|&d| d - past(d)).collect();
+                let table = f.intern_labels(labels);
+                ins = Ins::Op(I::BrTable(table, default - past(default)));
+            }
+            _ => {}
         }
         match ins {
             Ins::Op(I::LocalGet(l))
@@ -163,10 +191,16 @@ pub fn run_with(f: &mut Func, words: &StaticWords<'_>, visit: &mut impl FnMut())
                     let take_then = *c != 0;
                     pop_exposed(&mut out, &mut exposed);
                     origins.pop();
-                    out.push(Ins::Op(I::Block(bt)));
+                    if frame.targeted {
+                        out.push(Ins::Op(I::Block(bt)));
+                        origins.copy(at..at + 1);
+                    } else {
+                        frame.unwrapped = true;
+                        let last = gone.len() - 1;
+                        gone[last] += 1;
+                    }
                     frame.selected = true;
                     changed = true;
-                    origins.copy(at..at + 1);
                     at = if take_then {
                         at + 1
                     } else {
@@ -175,6 +209,10 @@ pub fn run_with(f: &mut Func, words: &StaticWords<'_>, visit: &mut impl FnMut())
                     continue;
                 }
                 out.push(ins);
+            }
+            Ins::Op(I::End) if frames[ids[at]].unwrapped => {
+                at += 1;
+                continue;
             }
             Ins::Op(I::Else) if frames[ids[at]].selected => {
                 let frame = &frames[ids[at]];

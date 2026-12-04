@@ -89,16 +89,14 @@
     i32.const 0
     i32.const 0
   )
-  (func $"impl[I < ?Copy & DoubleEndedIterator[T] & ExactSizeIterator[T], T < ?Copy, U < ?Copy, J < ?Copy & Iterable[U, IntoIter = R], R < ?Copy & DoubleEndedIterator[U] & ExactSizeIterator[U],] DoubleEndedIterator[(T, U)] for Zip[I, T, U, J].next_back[Cursor, usize, usize, Cursor, Cursor]" (param $t2 i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32)
+  (func $"impl[I < ?Copy & DoubleEndedIterator[T] & ExactSizeIterator[T], T < ?Copy, U < ?Copy, J < ?Copy & Iterable[U, IntoIter = R], R < ?Copy & DoubleEndedIterator[U] & ExactSizeIterator[U],] DoubleEndedIterator[(T, U)] for Zip[I, T, U, J].next_back[Cursor, usize, usize, Cursor, Cursor]" (param $t1 i32) (result i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     block
       loop
     ;; (no span)
         local.get $t0
-        local.get $t1
-        i32.gt_u
         i32.eqz
         br_if 1
-        local.get $t2
+        local.get $t1
         call $"impl DoubleEndedIterator[usize] for Cursor.next_back"
         drop
         drop
@@ -111,33 +109,33 @@
     end
     block
       loop
-        local.get $t1
+        local.get $t2
         local.get $t0
         i32.gt_u
         i32.eqz
         br_if 1
-        local.get $t2
+        local.get $t1
         i32.const 4
         i32.add
         call $"impl DoubleEndedIterator[usize] for Cursor.next_back"
         drop
         drop
-        local.get $t1
+        local.get $t2
         i32.const 1
         i32.sub
-        local.set $t1
+        local.set $t2
         br 0
       end
     end
-    local.get $t2
+    local.get $t1
     call $"impl DoubleEndedIterator[usize] for Cursor.next_back"
-    local.get $t2
+    local.get $t1
     i32.const 4
     i32.add
     call $"impl DoubleEndedIterator[usize] for Cursor.next_back"
-    local.set $t2
-    local.set $t0
     local.set $t1
+    local.set $t0
+    local.set $t2
     local.set $t3
     block
       block
@@ -151,8 +149,8 @@
         unreachable
       end
       i32.const 1
-      local.get $t1
       local.get $t2
+      local.get $t1
       return
     end
     i32.const 0

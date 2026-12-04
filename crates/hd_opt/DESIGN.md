@@ -15,10 +15,10 @@ Every build knows its target engine.
 | Crate | Owns | Never |
 | --- | --- | --- |
 | `hd_mono` | Collection: the worklist, instance keys (`known_key` included), selection, vtables, witnesses, `Collected`. `hd_mono::plan` holds what collection reads: `BodyPlan`, `Source` and the `Planner` trait (§2.2). Applying a plan is generic | Deciding *whether* to specialize or devirtualize; pass names; size or depth policy beyond its own instantiation limits |
-| `hd_opt` | The pass manager (`passes.rs`: `PassSpec`, `FactId`, gates, `DEV`, `OPTIMIZED`, `pipeline`, `validate`), the body passes, `ValueFlow` (`value_flow.rs`), `PipelinePlanner` (`planner.rs`), which implements `Planner`, the inliner (`inline.rs`), which reads the program through `InlineEnv`, and the mutation scan (`whole.rs`), which reads the backend's layout through `ObjectLayout` | Creating instances, emitting Wasm, choosing layouts |
+| `hd_opt` | The pipelines (`passes.rs`: `Pipeline`, its `flags` and `Knobs`, `DEV`, `OPTIMIZED`, `pipeline`, `Pipeline::key`), `plan`, which runs the body passes and which `Pipeline` serves as `Planner`, `ValueFlow` (`value_flow.rs`), the inliner (`inline.rs`), which reads the program through `InlineEnv`, and the mutation scan (`whole.rs`), which reads the backend's layout through `ObjectLayout` | Creating instances, emitting Wasm, choosing layouts |
 | `hd_wasm` | Emission and link with shared scalar lowering (§4). It reads `Collected` targets (`KnownClosure` and the rest) | Reading pass names or the pipeline |
 | `hd_run_wasmtime` | Engine options per level: `EngineConfig::pipeline(level)` gives Cranelift `None` or `Speed` | Code keys |
-| `hd_driver` | Wiring: it picks (target, level), builds the planner, hashes pass content into the `pipeline` key part (`hd_driver::pipeline`), and passes the planner to collection | Policy |
+| `hd_driver` | Wiring: it picks (target, level), puts the pipeline's key into the `pipeline` key part, reads its flags, and passes it to collection as the planner | Policy |
 | `hd_base` | `EngineTarget { V8, Wasmtime, Browser }` and `OptLevel { Dev, Optimized }`, next to `BuildProfile` | Tables |
 
 `EngineTarget` is not the output format (scalar Wasm), which stays in the
@@ -67,8 +67,7 @@ place instances are made. `ValueFlow` reads only the body's own TIR, so it
 runs once per body, not once per instance.
 
 Planned, not built: instance-unit passes such as use counts, an inline
-plan and escape analysis; the pass table declares none of them until
-something runs it. Scalar replacement is built: `sroa` (`sroa.rs`, #2365,
+plan and escape analysis; no flag names them until something runs them. Scalar replacement is built: `sroa` (`sroa.rs`, #2365,
 #2366) runs on each instance body right after the inliner, before the
 ownership passes. It forwards a reference bound once to a local's field
 path to that path, spills such a local around a cold call that keeps its
@@ -80,42 +79,35 @@ constructor), so a `for` over a user iterator keeps no tag; and
 `prove::loop_loads` (`prove/loop_loads.rs`, #2368) hoists a load through
 a reference out of a loop that writes no memory (the loan rules
 `ref.excl.*` stand in for alias analysis) and drops a bounds guard a
-dominating `i < n` decides. `summaries` is declared, and the
-driver does that work: it owns bodies
-callees first, in `inline::bottom_up`'s order, and records their release
-summaries ([§9](#9-release-summaries)); the inliner
-(`inline.rs`) runs before the ownership passes, outside the pass table;
-`liveness` is declared, and suspension lowering does that work. No build
-runs an instance pass.
+dominating `i < n` decides. Under the `SUMMARIES` flag the driver owns
+bodies callees first, in `inline::bottom_up`'s order, and records their
+release summaries ([§9](#9-release-summaries)); the inliner (`inline.rs`)
+runs before the ownership passes. Suspension lowering does liveness in
+every pipeline, so no flag names it.
 
 ## 2. The Pass Interface
 
-### 2.1 Units and declarations
+### 2.1 The body passes
 
-`PassSpec` has `name`, `version`, `reads` and `writes` (facts),
-`gate` (summary bits),
-`required_by`, `run` and `params`. `run` is `Run::Body(fn(&BodyCx,
-&mut BodyFacts, &mut Fuel))` for a pass per generic body, before and
-during collection, or the `Run::Instance` declaration marker for work
-outside that planner. Only body passes carry callbacks. `BodyCx` holds the
-body, its `DefId`, `&dyn ProgramEnv` and the
-pass's knob values. `params` declares each knob with its inclusive range;
-the pipeline gives the values, and both are hashed (§3.3).
+`plan(def, body, env, knobs)` runs three passes over one generic body,
+before and during collection, in order, and writes their decisions
+straight into one `hd_mono::plan::BodyPlan`. A body that calls nothing
+skips them.
 
-| Fact | Written by | Read by | Content |
-| --- | --- | --- | --- |
-| `ValueFlow` | `value_flow` | the two below | where each value is made, which parameters each sub-body calls |
-| `KnownCallees` | `devirt_known` (A1) | collection | per `CallValue` whose callee is made in its own sub-body: `Source::Made(inst)` |
-| `ClosureSpec` | `closure_spec` (A2) | collection | per `Call` of an item: each argument's source; per `Closure`: the parameters its sub-body calls; per `CallValue` of a parameter: `Source::Param(p)`; as a callee: `spec_params`, the parameters it calls, or none when the body is over `max_insts`, an intrinsic, suspends, or calls no parameter |
+| Pass | Runs when | Decides |
+| --- | --- | --- |
+| `value_flow` | the body calls | where each value is made, which parameters each sub-body calls (`ValueFlow`), for the two below |
+| `devirt_known` (A1) | the body calls a value | per `CallValue` whose callee is made in its own sub-body: `Source::Made(inst)`, into `direct` |
+| `closure_spec` (A2) | the body calls | per `Call` of an item: each argument's source (`spec_args`); per `Closure`: the parameters its sub-body calls (`carry`); per `CallValue` of a parameter: `Source::Param(p)`, into `direct`; as a callee: `spec_params`, the parameters it calls, or none when the body is over `max_insts`, an intrinsic, suspends, or calls no parameter |
 
 ### 2.2 What collection consumes
 
 `hd_mono::plan` defines `Source { Made(u32), Param(u32) }` (an
 instruction, or an item parameter), `BodyPlan { direct, spec_args, carry,
 spec_params }`, and `Planner { plan(def, body, env) -> Option<Arc<BodyPlan>>,
-spec_depth() }`. `PipelinePlanner::plan` runs each body pass whose gate the
-body passes and merges `KnownCallees` and the `Param` calls into `direct`.
-A pass out of fuel leaves the body unplanned, which is plain code.
+spec_depth() }`. `Pipeline` is the `Planner`: when its `PLAN` flag is
+set it calls `plan`, which sorts `direct` by instruction. A pass out of
+fuel leaves the body unplanned, which is plain code.
 
 Collection applies a plan with rules that name no pass:
 
@@ -134,9 +126,9 @@ Collection applies a plan with rules that name no pass:
    entries whose parameter the plan lists for it, inside the own sub-body
    only.
 
-The dev pipeline has no body pass, so its planner returns `None` and
-collection does no plan work: the dev planner has no pass
-(`only_the_optimized_pipeline_has_body_passes` in `planner.rs`). A new body pass that decides the same kinds
+The dev pipeline does not plan, so it returns `None` and collection does
+no plan work (`only_the_optimized_pipelines_plan` in `passes.rs`). A new
+body pass that decides the same kinds
 of things reuses these rules; a new kind becomes a new generic rule in
 `hd_mono::plan`.
 
@@ -160,24 +152,25 @@ decision.
   not worth it until a body pass costs more than about 10% of collection.
 - **Per edit.** An edited body re-plans in microseconds. Callers re-emit
   only if a copy decision changed, because the copy's key moved.
-- **Versions.** A pass `version` bump or a knob change misses only the
-  pipelines that hold that pass.
+- **Versions.** A change to what the passes decide bumps
+  `passes::VERSION`, which misses every optimized pipeline; a knob or
+  flag change misses only the pipelines that hold it.
 
 ## 3. Pipelines Keyed By (Target, Level)
 
 ### 3.1 The table
 
-`hd_opt::passes::pipeline(target, level)` is a total `match`. V8 and the
-browser use the two rows below; wasmtime uses `DEV_WASMTIME` and
-`OPTIMIZED_WASMTIME`, the same rows with the link pass `inline_counts`
-added, which emits the count fast paths inline
-(`crates/hd_wasm/DESIGN.md` §23.30, #644). Each column is data in
-the crate that reads it.
+`hd_opt::passes::pipeline(target, level)` is a total `match`, so a new
+target or level does not compile without a row. V8 and the browser use
+the two rows below; wasmtime uses `DEV_WASMTIME` and
+`OPTIMIZED_WASMTIME`, the same rows with the `INLINE_COUNTS` flag, which
+emits the count fast paths inline (`crates/hd_wasm/DESIGN.md` §23.30,
+#644), and with no `sroa` spill around a cold call.
 
-| Level | Passes (`tir`) | Link passes | Knobs | Engine |
-| --- | --- | --- | --- | --- |
-| `DEV` | `liveness` | none (wasmtime: `inline_counts`) | none | V8 tiers by itself; Cranelift `None` |
-| `OPTIMIZED` | `value_flow`, `const_fold`, `sroa`, `devirt_known`, `closure_spec`, `summaries`, `arg_promote`, `liveness` | none (wasmtime: `inline_counts`) | `closure_spec`: `max_insts` 64, `max_depth` 2 (§8) | Cranelift `Speed` |
+| Level | Flags | Knobs | Engine |
+| --- | --- | --- | --- |
+| `DEV` | none (wasmtime: `INLINE_COUNTS`) | none | V8 tiers by itself; Cranelift `None` |
+| `OPTIMIZED` | `PLAN`, `CONST_FOLD`, `SROA`, `KNOWN_CTOR`, `SUMMARIES`, `ARG_PROMOTE` (wasmtime: and `INLINE_COUNTS`) | `max_insts` 64, `max_depth` 2 (§8), `cold_spill` (wasmtime: off) | Cranelift `Speed` |
 
 Code generation is shared by every target (§4), except that inlining:
 Cranelift does not inline the small count helpers, while V8 does and ran
@@ -186,26 +179,13 @@ target: specialization and devirtualization run in the optimized pipeline
 only (docs/compiler/tiering.md §3.1 and §7.1). A target whose measured best
 values differ would get its own `Pipeline` static.
 
-### 3.2 Validation
+### 3.2 The key
 
-The table is validated once per process (`hd_driver::pipeline`) and in
-unit tests:
-
-1. The table is total: the `match` has no wildcard, so a new target or
-   level does not compile without a row.
-2. `validate`: each fact is read only after a pass writes it, every
-   non-optional pass is present, a body pass reads only body facts, and
-   only body passes write them.
-3. `check_knobs`: every knob belongs to a pass present, lies within its
-   declared range, and every declared knob has exactly one value.
-4. `check_distinct`: two rows have equal keys exactly when their passes,
-   knobs are equal.
-
-### 3.3 Hashing
-
-`pipeline = H(pass hash)` (`hd_driver::pipeline::content_key`). The hash
-covers pass names, knobs and order, never the engine target name. It is
-part of the program's cache key.
+`Pipeline::key` hashes `passes::VERSION`, the flags and the knobs, never
+the name or the engine target, so rows of equal content share every
+cache entry (`equal_content_shares_a_key`). It is part of the program's
+cache key. There is nothing else to validate: the flags and knobs are
+typed fields, and `plan` runs its passes in one fixed order.
 
 ## 4. Shared Code Generation
 

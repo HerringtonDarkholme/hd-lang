@@ -12,7 +12,6 @@ mod own;
 mod own_metadata;
 mod own_place_types;
 mod package_result;
-mod pipeline;
 mod positions;
 #[cfg(not(target_arch = "wasm32"))]
 mod program_ir_tests;

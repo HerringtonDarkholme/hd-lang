@@ -218,19 +218,18 @@
                 call $rt:release_ref
               end
             end
-            i32.const 0
-            local.set $t4
             local.get $t1
             i32.load $heap
-            local.tee $t1
+            local.tee $prefix.0
             if
-              local.get $t1
+              local.get $prefix.0
               call $rt:release_ref
             end
             i32.const 0
             local.tee $prefix.0
             local.tee $provider0
-            local.set $prefix.1
+            local.tee $prefix.1
+            local.set $t4
             i32.const 1
             local.set $t7
             br 1

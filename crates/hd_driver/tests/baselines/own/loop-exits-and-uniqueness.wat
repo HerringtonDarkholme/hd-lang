@@ -136,9 +136,8 @@
         if
     ;; 33 |                 again = false
           i32.const 0
-          local.set $again
+          local.tee $again
     ;; 34 |                 i = 0
-          i32.const 0
           local.set $i
     ;; 35 |                 continue
           br 2
@@ -213,9 +212,8 @@
     end
   )
   (func $while_else (param $xs i32) (param $n i32) (result i32) (local $i i32) (local $t0 i32) (local $t1 i32)
-    ;; 6 |     let i: usize = 0
-    i32.const 0
     ;; 7 |     while i < n:
+    i32.const 0
     local.get $n
     i32.lt_u
     if

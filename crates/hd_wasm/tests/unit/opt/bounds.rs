@@ -151,6 +151,10 @@ console.log('ok');
 
     #[test]
     fn versions_preserve_early_exits_zero_trips_and_wraparound() {
+        let mut f = scan(3, false, false);
+        let (versioned, loops) = hd_wasm::work::count_loop_versions(|| run(&mut f));
+        assert!(versioned);
+        assert_eq!(loops, 1);
         compare(scan(3, false, false));
         compare(scan(4, false, false));
     }

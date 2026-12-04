@@ -1346,7 +1346,7 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $init.init (local $t0 i64)
+  (func $init.init
     ;; 17 | TOTAL := AsyncMutex::[u64]::new(0)
     i32.const 16 ;; &TOTAL
     i32.const 0
@@ -1361,7 +1361,7 @@
     i32.const 0
     i32.store $heap offset=12
     i32.const 16 ;; &TOTAL
-    local.get $t0
+    i64.const 0
     i64.store $heap offset=16
   )
   (func $add (param $frame i32) (param $n i64) (result i64 i32) (local $t4 i32) (local $t7 i32) (local $t5 i32) (local $t6 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
@@ -1471,8 +1471,6 @@
               call $"impl[T < ?Copy] AsyncMutex[T].lock[u64, u64, {open row}]"
               local.set $t4
               local.set $n
-              i32.const 0
-              local.set $t5
               local.get $t1
               i32.const 0
               i32.store $heap offset=12
@@ -1552,7 +1550,7 @@
             br 1
           end
           local.get $t1
-          local.get $t5
+          i32.const 0
           i32.store $heap offset=8
         end
         local.get $n

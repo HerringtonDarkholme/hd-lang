@@ -180,7 +180,7 @@
                   local.get $a
                   i32.store $heap offset=16
                 else
-                  local.get $t5
+                  i32.const 0
                   local.get $t4
                   i32.load $heap offset=12
                   i32.const 8
@@ -283,13 +283,11 @@
               end
               local.get $t1
               i32.load $heap offset=28
-              local.tee $a
+              local.tee $t4
               if
-                local.get $a
+                local.get $t4
                 call $rt:release_ref'1
               end
-              i32.const 0
-              local.set $a
               local.get $t1
               i32.const 0
               i32.store $heap offset=28
@@ -470,7 +468,7 @@
             end
           end
           local.get $t1
-          local.get $a
+          i32.const 0
           i32.store $heap offset=12
           local.get $t1
           i32.load $heap offset=8
@@ -488,7 +486,7 @@
             end
           end
           local.get $t1
-          local.get $a
+          i32.const 0
           i32.store $heap offset=8
           local.get $t1
           i32.load $heap

@@ -20,6 +20,8 @@ thread_local! {
     static ENTRY_ROOTS: Cell<Option<u64>> = const { Cell::new(None) };
     static MERGE: Cell<Option<u64>> = const { Cell::new(None) };
     static DROP_PARTS: Cell<Option<u64>> = const { Cell::new(None) };
+    static LOOP_VERSIONS: Cell<Option<u64>> = const { Cell::new(None) };
+    static EMPTY_LOOPS: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 /// Counts the members of a block that emitting a whole-value `Drop` after
@@ -32,6 +34,26 @@ pub fn count_drop_parts<R>(run: impl FnOnce() -> R) -> (R, u64) {
 
 pub(crate) fn drop_parts(n: usize) {
     add(&DROP_PARTS, n);
+}
+
+/// Counts the loops [`crate::opt::bounds`] versions on this thread, one
+/// per loop given a checked and a range-proven copy (#2733).
+pub fn count_loop_versions<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    count(&LOOP_VERSIONS, run)
+}
+
+pub(crate) fn loop_versions(n: usize) {
+    add(&LOOP_VERSIONS, n);
+}
+
+/// Counts the loops [`crate::opt::empty_loops`] deletes on this thread,
+/// one per finite loop whose counter nothing reads after it (#2733).
+pub fn count_empty_loops<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    count(&EMPTY_LOOPS, run)
+}
+
+pub(crate) fn empty_loops(n: usize) {
+    add(&EMPTY_LOOPS, n);
 }
 
 /// Counts the link's merge of its emitted units on this thread: one per

@@ -150,15 +150,15 @@
           end
           local.get $t3
           call $"impl ByteBuffer for UniqList[u8].take_text"
+          local.set $t2
           local.set $t4
-          local.set $t5
           local.get $t1
           if
             local.get $t1
             i32.load $heap
-            local.tee $t2
+            local.tee $t1
             if
-              local.get $t2
+              local.get $t1
               call $rt:release_ref
             end
           end
@@ -180,31 +180,16 @@
       if
         local.get $t1
         i32.load $heap
-        local.tee $t0
+        local.tee $t4
         if
-          local.get $t0
-          call $rt:release_ref
-        end
-      end
-      i32.const 0
-      local.get $t2
-      if
-        local.get $t2
-        call $rt:release_ref
-      end
-      if
-        i32.const 0
-        i32.load $heap
-        local.tee $t5
-        if
-          local.get $t5
+          local.get $t4
           call $rt:release_ref
         end
       end
       unreachable
     end
-    local.get $t5
     local.get $t4
+    local.get $t2
     local.get $t0
     i32.const 64
     i32.add
@@ -371,15 +356,15 @@
           end
           local.get $t3
           call $"impl ByteBuffer for UniqList[u8].take_text"
+          local.set $t2
           local.set $t4
-          local.set $t5
           local.get $t1
           if
             local.get $t1
             i32.load $heap
-            local.tee $t2
+            local.tee $t1
             if
-              local.get $t2
+              local.get $t1
               call $rt:release_ref
             else
               call $skipped_test
@@ -403,28 +388,9 @@
       if
         local.get $t1
         i32.load $heap
-        local.tee $t0
+        local.tee $t4
         if
-          local.get $t0
-          call $rt:release_ref
-        else
-          call $skipped_test
-        end
-      end
-      i32.const 0
-      local.get $t2
-      if
-        local.get $t2
-        call $rt:release_ref
-      else
-        call $skipped_test
-      end
-      if
-        i32.const 0
-        i32.load $heap
-        local.tee $t5
-        if
-          local.get $t5
+          local.get $t4
           call $rt:release_ref
         else
           call $skipped_test
@@ -432,8 +398,8 @@
       end
       unreachable
     end
-    local.get $t5
     local.get $t4
+    local.get $t2
     local.get $t0
     i32.const 64
     i32.add

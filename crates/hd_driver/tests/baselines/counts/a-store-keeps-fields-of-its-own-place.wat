@@ -93,7 +93,7 @@
     ;; 38 |     previous := items[i]
     local.get $t0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $items i32) (local $shared i32) (local $o.tag.0 i32) (local $o.item.depots i32) (local $t0 i32) (local $o.item.batches i32) (local $t1 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $items i32) (local $shared i32) (local $o.item.depots i32) (local $o.item.batches i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 50 |     let mut items = [Item { batches: [0], depots: { "a": 1 }, r: 0 }]
     global.get $stack
     global.get $stack_limit
@@ -126,16 +126,16 @@
     local.get $shared
     i64.load $heap offset=24
     call $rt:map_hash
-    local.set $o.tag.0
+    local.set $o.item.depots
     local.get $shared
-    local.get $o.tag.0
+    local.get $o.item.depots
     i32.const 65 ;; &"a"
     i32.const 1
     call $rt:map_find
-    local.set $o.item.depots
+    local.set $o.item.batches
     local.get $shared
-    local.get $o.tag.0
     local.get $o.item.depots
+    local.get $o.item.batches
     i32.const 65 ;; &"a"
     i32.const 1
     i64.const 1
@@ -143,16 +143,16 @@
     local.set $shared
     i32.const 1
     call $rt:list_buf'2
-    local.tee $o.tag.0
+    local.tee $o.item.depots
     i32.const 1
     i32.store $heap offset=4
-    local.get $o.tag.0
+    local.get $o.item.depots
     local.get $items
     i32.store $heap offset=16
-    local.get $o.tag.0
+    local.get $o.item.depots
     local.get $shared
     i32.store $heap offset=20
-    local.get $o.tag.0
+    local.get $o.item.depots
     i32.const 0
     i32.store $heap offset=24
     local.get $t0
@@ -162,7 +162,7 @@
     i32.const 8
     i32.add
     local.tee $items
-    local.get $o.tag.0
+    local.get $o.item.depots
     i32.store $heap
     ;; 51 |     shared := items
     local.get $items
@@ -181,54 +181,52 @@
     i32.store $heap
     local.get $items
     i32.load $heap
-    local.set $o.tag.0
+    local.set $o.item.depots
     i32.const 0
-    local.get $o.tag.0
+    local.get $o.item.depots
     i32.load $heap offset=4
     i32.ge_u
     if
       call $rt:panic'1
       unreachable
     end
-    local.get $o.tag.0
+    local.get $o.item.depots
     i32.const 16
     i32.add
     call $through_reference
     ;; 54 |     let mut o = Outer { item: Item { batches: [0], depots: { "a": 1 }, r: 0 }, tag: "t" }
     i32.const 1
     call $rt:list_buf'1
-    local.tee $o.tag.0
+    local.tee $o.item.depots
     i32.const 1
     i32.store $heap offset=4
-    local.get $o.tag.0
+    local.get $o.item.depots
     i64.const 0
     i64.store $heap offset=16
     i32.const 4
     call $rt:map_seed
     call $rt:map_table
-    local.set $o.item.depots
+    local.set $o.item.batches
     i32.const 65 ;; &"a"
     i32.const 1
-    local.get $o.item.depots
+    local.get $o.item.batches
     i64.load $heap offset=24
     call $rt:map_hash
-    local.set $o.item.batches
-    local.get $o.item.depots
-    local.get $o.item.batches
-    i32.const 65 ;; &"a"
-    i32.const 1
-    call $rt:map_find
     local.set $t1
-    local.get $o.tag.0
-    local.get $o.item.depots
     local.get $o.item.batches
     local.get $t1
     i32.const 65 ;; &"a"
     i32.const 1
+    call $rt:map_find
+    local.set $t2
+    local.get $o.item.depots
+    local.get $o.item.batches
+    local.get $t1
+    local.get $t2
+    i32.const 65 ;; &"a"
+    i32.const 1
     i64.const 1
     call $rt:map_put
-    i32.const 66 ;; &"t"
-    local.set $o.tag.0
     local.set $o.item.depots
     local.set $o.item.batches
     ;; 56 |     replaced(&mut items[0])
@@ -280,7 +278,7 @@
     local.get $o.item.batches
     local.get $o.item.depots
     i32.const 1
-    local.get $o.tag.0
+    i32.const 66 ;; &"t"
     i32.const 1
     call $"release_value[Outer]"
     local.get $t1
@@ -423,54 +421,55 @@
       end
     end
   )
-  (func $local_part (result i32) (local $o.item.depots i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $local_part (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 30 |     let mut o = Outer { item: Item { batches: [0], depots: { "a": 1 }, r: 0 }, tag: "t" }
     i32.const 1
     call $rt:list_buf'1
-    local.tee $o.item.depots
+    local.tee $t0
     i32.const 1
     i32.store $heap offset=4
-    local.get $o.item.depots
+    local.get $t0
     i64.const 0
     i64.store $heap offset=16
     i32.const 4
     call $rt:map_seed
     call $rt:map_table
-    local.set $t0
+    local.set $t1
     i32.const 65 ;; &"a"
     i32.const 1
-    local.get $t0
+    local.get $t1
     i64.load $heap offset=24
     call $rt:map_hash
-    local.set $t1
-    local.get $t0
-    local.get $t1
-    i32.const 65 ;; &"a"
-    i32.const 1
-    call $rt:map_find
     local.set $t2
-    local.get $o.item.depots
-    local.get $t0
     local.get $t1
     local.get $t2
     i32.const 65 ;; &"a"
     i32.const 1
+    call $rt:map_find
+    local.set $t3
+    local.get $t1
+    local.get $t2
+    local.get $t3
+    i32.const 65 ;; &"a"
+    i32.const 1
     i64.const 1
     call $rt:map_put
-    local.set $o.item.depots
+    local.set $t1
+    i32.const 1
+    local.get $t0
     ;; 32 |     o.item.r + o.item.batches.len()
-    local.tee $t0
     i32.const 0
-    local.get $o.item.depots
     ;; 30 |     let mut o = Outer { item: Item { batches: [0], depots: { "a": 1 }, r: 0 }, tag: "t" }
+    local.get $t1
     i32.const 1
     i32.const 66 ;; &"t"
-    i32.const 1
     ;; 32 |     o.item.r + o.item.batches.len()
+    i32.const 1
     call $"release_value[Outer]"
     i32.load $heap offset=4
-    local.set $o.item.depots
+    ;; 30 |     let mut o = Outer { item: Item { batches: [0], depots: { "a": 1 }, r: 0 }, tag: "t" }
     local.get $t0
+    ;; 32 |     o.item.r + o.item.batches.len()
     if
       local.get $t0
       i32.const 8
@@ -481,10 +480,6 @@
         call $rt:release_ref
       end
     end
-    ;; 30 |     let mut o = Outer { item: Item { batches: [0], depots: { "a": 1 }, r: 0 }, tag: "t" }
-    i32.const 1
-    ;; 32 |     o.item.r + o.item.batches.len()
-    local.get $o.item.depots
     i32.add
   )
   (func $grow (param $items i32) (param $i i32) (result i32) (local $t0 i32) (local $t1 i32)
