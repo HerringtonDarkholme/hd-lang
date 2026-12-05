@@ -1,0 +1,20 @@
+# test: returning a @must_use value or call result does not discard it
+# Spec 06 Must-Use Values: flow.must-use.handled.
+@must_use
+struct Node:
+    id: i32
+
+fn make() -> Node:
+    Node { id: 1 }
+
+@must_use
+fn checksum(value: i32) -> i32:
+    value * 31
+
+fn forward() -> Node:
+    make()
+
+fn early(flag: bool) -> i32:
+    if flag:
+        return checksum(1)
+    checksum(2)

@@ -281,6 +281,7 @@ fn builtin_records_round_trip_and_unknown_item_tags_are_memoized_cache_misses() 
         .expect("the real builtin List declaration");
     assert!(builtin.call_mut().is_none());
     assert!(builtin.type_attrs().is_none());
+    assert!(builtin.must_use().is_none());
     assert_eq!(builtin.type_decl(), hd_types::sealed::TypeDecl::Builtin);
     let mut bytes = encode_items(&names, &[builtin.clone()], &[]).expect("encode builtin");
     assert_eq!(
@@ -290,11 +291,12 @@ fn builtin_records_round_trip_and_unknown_item_tags_are_memoized_cache_misses() 
     let (good, _) = decode_lazy(&names, Arc::from(bytes.clone())).expect("valid index");
     assert_eq!(good.get(0), Some(&builtin));
 
-    // put_item's builtin discriminator is followed only by the empty export
-    // count. Check that boundary explicitly before corrupting its kind byte.
-    let tag = bytes.len() - size_of::<u32>() - 1;
+    // put_item's builtin discriminator is followed only by its empty
+    // attribute flags and the empty export count. Check that boundary
+    // explicitly before corrupting its kind byte.
+    let tag = bytes.len() - size_of::<u32>() - 2;
     assert_eq!(bytes[tag], 9);
-    assert_eq!(&bytes[tag + 1..], &[0; size_of::<u32>()]);
+    assert_eq!(&bytes[tag + 1..], &[0; 1 + size_of::<u32>()]);
     bytes[tag] = u8::MAX;
     assert!(decode_items(&names, &bytes).is_none());
     let (bad, _) =
@@ -304,6 +306,24 @@ fn builtin_records_round_trip_and_unknown_item_tags_are_memoized_cache_misses() 
     assert_eq!(bad.decoded(), 1);
     assert!(bad.get(0).is_none());
     assert_eq!(bad.decoded(), 1, "a cached failure is not decoded again");
+}
+
+/// std's `Suspend` is a builtin declared `@must_use` (`flow.must-use.discard`),
+/// and the mark survives the interface codec.
+#[test]
+fn must_use_builtin_round_trips() {
+    let run = Run::new();
+    let names = run.names();
+    let suspend = hd_resolve::seed::items(&names, "std.task")
+        .into_iter()
+        .find(|item| item.def == run.known.suspend)
+        .expect("the real builtin Suspend declaration");
+    assert_eq!(
+        suspend.must_use(),
+        Some(hd_resolve::MustUse { message: None })
+    );
+    let bytes = encode_items(&names, std::slice::from_ref(&suspend), &[]).expect("encode builtin");
+    assert_eq!(decode_items(&names, &bytes), Some((vec![suspend], vec![])));
 }
 
 #[test]

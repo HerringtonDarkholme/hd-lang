@@ -1,0 +1,13 @@
+# test: a value of an enum declared @must_use, discarded as a statement, is an error
+# Spec 06 Must-Use Values: flow.must-use.discard.
+@must_use
+enum Step:
+    Done
+    Retry(i32)
+
+fn next() -> Step:
+    .Done
+
+fn run() -> void:
+    next() # diagnostic: discarded-must-use-value
+    pass

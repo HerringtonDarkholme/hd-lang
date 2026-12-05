@@ -7120,6 +7120,7 @@ impl Lower<'_, '_, '_> {
                     track_caller: self.track_caller(n),
                     reads_site: false,
                     reads_args: false,
+                    must_use: self.must_use(n),
                 };
                 // `fn.caller.site-argument`: a body the compiler writes may read
                 // the record, as `debug_texts`'s does.
@@ -9257,7 +9258,7 @@ pub fn build_unit(
                     | ItemData::AssocType { .. }
                     | ItemData::Alias { .. }
                     | ItemData::Binding(_)
-                    | ItemData::Builtin => {}
+                    | ItemData::Builtin(_) => {}
                 }
             }
         }

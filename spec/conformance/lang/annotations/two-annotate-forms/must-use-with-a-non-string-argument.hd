@@ -1,0 +1,5 @@
+# test: the argument of @must_use is a string literal
+# Spec lang/14 Must-Use Declarations: annot.must-use.argument.
+@must_use(404) # diagnostic: decorator-target-kind
+struct Response:
+    status: i32

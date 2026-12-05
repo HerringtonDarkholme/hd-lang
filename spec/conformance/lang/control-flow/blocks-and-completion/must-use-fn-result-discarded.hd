@@ -1,0 +1,9 @@
+# test: the discarded result of a function declared @must_use is an error, whatever its type
+# Spec 06 Must-Use Values: flow.must-use.call.
+@must_use
+fn checksum(value: i32) -> i32:
+    value * 31
+
+fn run() -> void:
+    checksum(2) # diagnostic: discarded-must-use-value
+    pass

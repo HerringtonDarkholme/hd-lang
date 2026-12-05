@@ -1,0 +1,6 @@
+# test: @must_use before a local let is an error, as any decorator there is
+# Spec lang/14 Prefix Decorators: annot.decorator.no-locals.
+fn run() -> i32:
+    @must_use # diagnostic: decorator-not-top-level
+    let status = 404
+    status

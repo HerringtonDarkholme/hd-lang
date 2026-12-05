@@ -461,3 +461,4 @@ process-kill-timer	cli.test.process
 process-merge	cli.test.process,cli.host.default-profile.granted
 float-ord-total-cmp	cli.json.commands,cli.json.diagnostic,cli.file.run,cli.profile.release.hd-file
 test-after-ended-block	cli.json.commands,cli.json.diagnostic,cli.json.diagnostic.nonempty-fixes
+must-use-messages	cli.check.default,cli.exit.hd-failure,cli.json.diagnostic.fields

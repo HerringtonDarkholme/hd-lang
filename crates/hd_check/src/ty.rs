@@ -257,7 +257,7 @@ impl Ck<'_, '_> {
             ItemData::Struct(_, _)
             | ItemData::Enum { .. }
             | ItemData::Newtype(..)
-            | ItemData::Builtin => {
+            | ItemData::Builtin(_) => {
                 pool.intern_ty(&TyData::Adt(AdtId::Declared(def), pool.list(&args)))
             }
             _ => Ty::POISON,

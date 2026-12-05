@@ -205,7 +205,7 @@ impl MethodIndex {
                 | ItemData::Alias { .. }
                 | ItemData::Newtype(..)
                 | ItemData::Binding(_)
-                | ItemData::Builtin => {}
+                | ItemData::Builtin(_) => {}
             }
         }
     }
@@ -1634,7 +1634,7 @@ impl Ck<'_, '_> {
                             &item.data,
                             ItemData::Fn(_, _)
                                 | ItemData::Struct(_, _)
-                                | ItemData::Builtin
+                                | ItemData::Builtin(_)
                                 | ItemData::Enum { .. }
                                 | ItemData::Newtype(..)
                                 | ItemData::Alias { .. }
@@ -3767,7 +3767,7 @@ impl Ck<'_, '_> {
                 Ok((self.b.emit(Tag::NewStruct, NONE, rec, t, n.index()), t))
             }
             ItemData::Struct(_, _)
-            | ItemData::Builtin
+            | ItemData::Builtin(_)
             | ItemData::Enum { .. }
             | ItemData::Alias { .. } => {
                 let to = self.ctor(def, explicit, n);

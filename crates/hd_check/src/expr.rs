@@ -46,7 +46,9 @@ pub(crate) enum Indexed {
     Str,
 }
 
-pub(crate) use hd_resolve::literal::{Piece, decode_piece, normalize_line_endings, strip_piece};
+pub(crate) use hd_resolve::literal::{
+    Piece, decode_piece, literal_text, normalize_line_endings, strip_piece,
+};
 
 /// An interpolation being lowered: evaluated pieces for a value, or an
 /// existing streaming builder, and the text read since the last value.
@@ -179,32 +181,6 @@ fn chain_receiver(n: NodeRef<'_>) -> Option<NodeRef<'_>> {
     }
     let base = callee.children().next()?;
     (base.kind() == SyntaxKind::CallExpr).then_some(base)
-}
-
-/// The text of a plain string literal without interpolation, as a test
-/// name or option (`module.testing.it.name`); `None` for anything else.
-pub(crate) fn literal_text(src: &hd_resolve::Src<'_>, n: NodeRef<'_>) -> Option<String> {
-    if n.kind() != SyntaxKind::StringExpr {
-        return None;
-    }
-    let toks: Vec<_> = src.tokens(n).collect();
-    let [t] = toks.as_slice() else {
-        return None;
-    };
-    let text = src.text(*t);
-    if src.tkind(*t) != Some(TokenKind::String) || !text.starts_with('"') {
-        return None;
-    }
-    let mut pieces = Vec::new();
-    decode_piece(strip_piece(text, TokenKind::String), &mut pieces);
-    let mut out = String::new();
-    for p in pieces {
-        match p {
-            Piece::Text(s) => out.push_str(&s),
-            Piece::Name(_) => return None,
-        }
-    }
-    Some(out)
 }
 
 /// The approved builder owns one byte buffer, initialized through its constructor.

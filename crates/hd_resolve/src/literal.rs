@@ -2,7 +2,7 @@
 //! (`lex.int.forms`, `lex.suffix.form`, `lex.escape.*`): string pieces and
 //! their escapes, and the parts of a number token.
 
-use hd_syntax::TokenKind;
+use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 
 /// Decodes a string piece's text: escapes, and `$name` references.
 pub enum Piece {
@@ -118,6 +118,34 @@ pub fn strip_piece_offset(token: &str, kind: TokenKind) -> (&str, usize) {
             .unwrap_or(t),
     };
     (raw, offset)
+}
+
+/// The text of a plain string literal without interpolation or prefix, as
+/// a test name (`module.testing.it.name`) or a `@must_use` message
+/// (`annot.must-use.argument`); `None` for any other node.
+#[must_use]
+pub fn literal_text(src: &crate::view::Src<'_>, n: NodeRef<'_>) -> Option<String> {
+    if n.kind() != SyntaxKind::StringExpr {
+        return None;
+    }
+    let toks: Vec<_> = src.tokens(n).collect();
+    let [t] = toks.as_slice() else {
+        return None;
+    };
+    let text = src.text(*t);
+    if src.tkind(*t) != Some(TokenKind::String) || !text.starts_with('"') {
+        return None;
+    }
+    let mut pieces = Vec::new();
+    decode_piece(strip_piece(text, TokenKind::String), &mut pieces);
+    let mut out = String::new();
+    for p in pieces {
+        match p {
+            Piece::Text(s) => out.push_str(&s),
+            Piece::Name(_) => return None,
+        }
+    }
+    Some(out)
 }
 
 /// The radix and digits of a prefixed integer literal (`lex.int.forms`):

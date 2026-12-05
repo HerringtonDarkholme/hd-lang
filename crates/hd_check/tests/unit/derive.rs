@@ -30,7 +30,7 @@ fn absent_or_non_callable_headers_return_internal_errors() {
         DefId::from_raw(1),
         Symbol::from_raw(1),
         false,
-        ItemData::Builtin,
+        ItemData::Builtin(TypeAttrs::default()),
     );
     let data = Item::new(
         DefId::from_raw(2),

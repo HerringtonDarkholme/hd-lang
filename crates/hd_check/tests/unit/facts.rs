@@ -29,7 +29,7 @@ fn items_type_is_the_first_resolved_field() {
 
 #[test]
 fn absent_non_struct_and_empty_metadata_are_internal_errors() {
-    let wrong = item(ItemData::Builtin);
+    let wrong = item(ItemData::Builtin(TypeAttrs::default()));
     let empty = item(ItemData::Struct(Vec::new(), TypeAttrs::default()));
     let enum_item = item(ItemData::Enum {
         shared: Vec::new(),

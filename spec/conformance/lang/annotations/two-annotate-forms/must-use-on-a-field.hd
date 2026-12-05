@@ -1,0 +1,5 @@
+# test: @must_use before a struct field is an error
+# Spec lang/14 Must-Use Declarations: annot.must-use.target.
+struct Response:
+    @must_use # diagnostic: decorator-target-kind
+    status: i32

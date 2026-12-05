@@ -1,0 +1,12 @@
+# test: a value of a struct declared @must_use, discarded as a statement, is an error
+# Spec 06 Must-Use Values: flow.must-use.discard.
+@must_use
+struct Node:
+    id: i32
+
+fn make() -> Node:
+    Node { id: 1 }
+
+fn build() -> void:
+    make() # diagnostic: discarded-must-use-value
+    pass

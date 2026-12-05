@@ -475,7 +475,11 @@ After inferring both operands, the checker:
    (section 8.1). `let x: T = e`: check `e` against `T`.
 3. An expression statement whose value is discarded is checked for
    must-use types after its literal scope closes
-   ([`flow.must-use.discard`](../../spec/lang/06-control-flow.md#r-flow.must-use.discard)).
+   ([`flow.must-use.discard`](../../spec/lang/06-control-flow.md#r-flow.must-use.discard)),
+   and for a direct call of a `@must_use` function
+   ([`flow.must-use.call`](../../spec/lang/06-control-flow.md#r-flow.must-use.call)).
+   Both read the `@must_use` mark that lowering stored on the type's or
+   the callee's item, std's `Option`, `Result` and `Suspend` included.
 4. Every statement after an unconditional `return`, `break`, `continue`,
    or a `while true` loop with no targeting `break` is still checked
    ([`flow.unreachable.checked`](../../spec/lang/06-control-flow.md#r-flow.unreachable.checked)).

@@ -187,7 +187,7 @@ mod projection_lifetime_tests {
                                 holder,
                                 names.syms.intern("Holder"),
                                 true,
-                                ItemData::Builtin,
+                                ItemData::Builtin(hd_resolve::TypeAttrs::default()),
                             );
                             root.generics.push(t);
                             vec![tr, associated, root]

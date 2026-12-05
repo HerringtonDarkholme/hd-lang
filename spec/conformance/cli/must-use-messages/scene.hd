@@ -1,0 +1,20 @@
+@must_use("add it to the scene with add(...)")
+struct Node:
+    id: i32
+
+@must_use("compare it with the stored checksum")
+fn checksum(value: i32) -> i32:
+    value * 31
+
+@must_use("read the node it made")
+fn spawn() -> Node:
+    Node { id: 1 }
+
+fn make() -> Node:
+    Node { id: 1 }
+
+fn run() -> void:
+    make()
+    checksum(2)
+    spawn()
+    pass

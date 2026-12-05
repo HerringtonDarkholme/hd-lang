@@ -1,0 +1,5 @@
+# test: @must_use takes at most one argument
+# Spec lang/14 Must-Use Declarations: annot.must-use.argument.
+@must_use("send it", "or drop it") # diagnostic: decorator-target-kind
+struct Response:
+    status: i32

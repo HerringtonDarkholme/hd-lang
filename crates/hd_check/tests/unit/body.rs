@@ -87,7 +87,7 @@ mod source_function_tests {
             DefId::from_raw(1),
             Symbol::from_raw(1),
             false,
-            ItemData::Builtin,
+            ItemData::Builtin(hd_resolve::TypeAttrs::default()),
         );
         for header in [None, Some(&non_callable)] {
             let error = source_function(header, node)

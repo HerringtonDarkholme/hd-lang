@@ -140,6 +140,7 @@ fn marker_and_value_decorators_are_separated_in_source_order() -> Result<(), &'s
         ("source", true),
         ("auto_closing", true),
         ("track_caller", true),
+        ("must_use", true),
         ("cfg", false),
         ("custom", false),
     ] {

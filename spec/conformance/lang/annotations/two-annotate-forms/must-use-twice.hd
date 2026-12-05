@@ -1,0 +1,6 @@
+# test: a declaration has one @must_use line
+# Spec lang/14 Must-Use Declarations: annot.must-use.duplicate.
+@must_use
+@must_use # diagnostic: duplicate-fact
+fn area(width: i32, height: i32) -> i32:
+    width * height

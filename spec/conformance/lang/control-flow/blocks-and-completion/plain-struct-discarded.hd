@@ -1,0 +1,11 @@
+# test: a struct with no @must_use line may be discarded as a statement
+# Spec 06 Must-Use Values: flow.must-use.discard.
+struct Point:
+    x: i32
+
+fn origin() -> Point:
+    Point { x: 0 }
+
+fn run() -> void:
+    origin()
+    pass

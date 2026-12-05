@@ -1,0 +1,9 @@
+# test: @must_use before a method is an error; it precedes only a module-level function
+# Spec lang/14 Must-Use Declarations: annot.must-use.target.
+struct Response:
+    status: i32
+
+impl Response:
+    @must_use # diagnostic: decorator-target-kind
+    fn code(self) -> i32:
+        self.status

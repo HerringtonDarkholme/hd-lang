@@ -11,7 +11,8 @@ use hd_types::AdtId;
 use hd_types::{ParamRef, Prim, RowData, RowId, RowParamRef, Ty, TyData, TyList};
 
 use crate::iface::{
-    CallAttrs, Field, FnAttrs, FnSig, Generic, Item, ItemData, Names, TraitData, TypeAttrs, Variant,
+    CallAttrs, Field, FnAttrs, FnSig, Generic, Item, ItemData, MustUse, Names, TraitData,
+    TypeAttrs, Variant,
 };
 use crate::known;
 
@@ -41,6 +42,15 @@ fn field(names: &Names<'_>, name: &str, ty: Ty) -> Field {
 
 fn sym(names: &Names<'_>, s: &str) -> Symbol {
     names.syms.intern(s)
+}
+
+/// The attributes of a std type declared `@must_use`, with no message:
+/// `Option`, `Result` and `Suspend` (`flow.must-use.discard`).
+fn must_use() -> TypeAttrs {
+    TypeAttrs {
+        must_use: Some(MustUse { message: None }),
+        ..TypeAttrs::default()
+    }
 }
 
 /// The compiler-supplied items of `module` (empty for any other module).
@@ -98,7 +108,7 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
             let copy = bound(names.known.copy);
             let mut list_gens = gens(names, &["T"]);
             list_gens[0].bounds = vec![copy];
-            item("List", list_gens, ItemData::Builtin);
+            item("List", list_gens, ItemData::Builtin(TypeAttrs::default()));
             // `Map[K < Eq & Hash, V]` (types.map-key.declared-bound).
             let mut map_gens = gens(names, &["K", "V"]);
             map_gens[0].bound = Some(names.known.eq);
@@ -107,7 +117,7 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
                 .map(bound)
                 .collect();
             map_gens[1].bounds = vec![copy];
-            item("Map", map_gens, ItemData::Builtin);
+            item("Map", map_gens, ItemData::Builtin(TypeAttrs::default()));
             // `enum Option[T] { None, Some(T) }` (`types.option.decl`).
             let opt = names.known.option;
             let variants = vec![
@@ -128,7 +138,7 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
                 ItemData::Enum {
                     shared: vec![],
                     variants,
-                    attrs: TypeAttrs::default(),
+                    attrs: must_use(),
                 },
             );
             let res = names.item(module, "Result");
@@ -150,7 +160,7 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
                 ItemData::Enum {
                     shared: vec![],
                     variants,
-                    attrs: TypeAttrs::default(),
+                    attrs: must_use(),
                 },
             );
             let any = names.item(module, "Any");
@@ -197,7 +207,11 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
             ));
         }
         known::TASK_MODULE => {
-            item("Suspend", gens(names, &["T"]), ItemData::Builtin);
+            item(
+                "Suspend",
+                gens(names, &["T"]),
+                ItemData::Builtin(must_use()),
+            );
             let poll_def = names.item(module, "Poll");
             item(
                 "Poll",

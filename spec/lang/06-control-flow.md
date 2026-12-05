@@ -40,15 +40,18 @@ fn demo(flag: bool) -> i32:
 
 ### Must-Use Values
 
-1. r[flow.must-use.discard] An expression whose value is discarded and whose type is `Result[T, E]`, `T?`, or `Suspend[T]` is a compile-time error. Error: `discarded-must-use-value`.
-2. r[flow.must-use.statement] This includes a non-final expression statement.
-3. r[flow.must-use.discarded-suite] It also includes the final expression of any suite whose value is discarded:
+1. r[flow.must-use.discard] An expression whose value is discarded and whose type is declared [`@must_use`](14-annotations.md#must-use-declarations) is a compile-time error. The standard library declares `Result[T, E]`, `T?`, and `Suspend[T]` that way. Error: `discarded-must-use-value`.
+2. r[flow.must-use.call] So is a discarded direct call of a function declared `@must_use`, whatever its result type. Error: `discarded-must-use-value`.
+3. r[flow.must-use.message] The diagnostic ends with the message of each `@must_use("...")` line that makes the value must-use, the function's first.
+4. r[flow.must-use.statement] This includes a non-final expression statement.
+5. r[flow.must-use.discarded-suite] It also includes the final expression of any suite whose value is discarded:
    - a loop body;
    - an `if` without `else`;
    - a statement-position `match` arm;
    - a module's top-level script.
-4. r[flow.must-use.handled] Such a value must be propagated with `?`, inspected by `match`, returned, stored for later use, or explicitly discarded with `_ := expression` or `let _ = expression`.
-5. r[flow.must-use.underscore] The `_` spelling does not bind a local name.
+6. r[flow.must-use.handled] Such a value must be propagated with `?`, inspected by `match`, returned, stored for later use, or explicitly discarded with `_ := expression` or `let _ = expression`.
+7. r[flow.must-use.underscore] The `_` spelling does not bind a local name.
+8. r[flow.must-use.auto-closing] A statement call of an `@auto_closing` function registers its result by [`flow.auto-closing.statement`](#r-flow.auto-closing.statement), so it discards nothing.
 
 ```text
 struct SaveError:
@@ -70,7 +73,7 @@ fn save_all(values: List[i32]) -> void:
 
 1. r[flow.unused.lint] An ordinary local binding that is never read produces a lint finding. Warning: `unused-local-binding`.
 2. r[flow.unused.underscore] Names beginning with `_` suppress that warning.
-3. r[flow.unused.must-use] The exception is an unread binding of a suspension, which is an error. A suspension counts however it is bound, with `:=`, `let`, or `let mut`. Error: `discarded-must-use-value`. An unread `Result` or `T?` binding is the ordinary `unused-local-binding` warning, because binding a value to a name counts as using it.
+3. r[flow.unused.must-use] The exception is an unread binding of a suspension, which is an error. A suspension counts however it is bound, with `:=`, `let`, or `let mut`. Error: `discarded-must-use-value`. An unread binding of any other must-use value, such as a `Result` or a `T?`, is the ordinary `unused-local-binding` warning, because binding a value to a name counts as using it.
 4. r[flow.unused.discard-forms] The two discard forms, `_ := expression` and `let _ = expression`, each explicitly discard a must-use value without binding it. No other form discards one.
 
 ```hd

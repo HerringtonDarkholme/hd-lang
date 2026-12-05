@@ -18,7 +18,7 @@ use hd_base::{
     DefId, Fuel, InferVar, LocalId, ModuleId, NotImplemented, Span, Stage, StageResult, Symbol,
 };
 use hd_diag::{Code, DiagBuf};
-use hd_resolve::{FnSig, Item, ItemData, Lookup, ModuleScope, Names, Src};
+use hd_resolve::{FnSig, Item, ItemData, Lookup, ModuleScope, MustUse, Names, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::Body;
 use hd_tir::ir::{
@@ -1162,7 +1162,7 @@ pub(crate) fn new_ck<'a, 'c>(
             | ItemData::Alias { .. }
             | ItemData::Newtype(..)
             | ItemData::Binding(_)
-            | ItemData::Builtin => {}
+            | ItemData::Builtin(_) => {}
         }
     }
     let gs = match it.sig() {
@@ -2122,7 +2122,7 @@ impl Ck<'_, '_> {
             let read = flags & local_flags::READ != 0;
             let lt = self.b.local_ty(l);
             // flow.unused.must-use: binding a suspension does not lift the obligation.
-            if !read && self.must_use_in(lt) == Some(true) {
+            if !read && self.is_suspension(lt) {
                 let text = self.cx.names.text(name);
                 let span = self.cx.src.span(self.cx.src.parse.tree.node(at));
                 let msg = format!(
@@ -4190,24 +4190,54 @@ impl Ck<'_, '_> {
         })
     }
 
-    /// `flow.must-use.discard`: `Result[T, E]`, `T?` and `Suspend[T]`.
-    pub(crate) fn must_use(&self, t: Ty) -> bool {
-        self.must_use_in(t).is_some()
-    }
-
-    /// [`Self::must_use`] with the kind: `Some(true)` for a suspension.
-    fn must_use_in(&self, t: Ty) -> Option<bool> {
+    /// `flow.must-use.discard`: the `@must_use` line of the declaration of
+    /// `t`, such as std's `Result[T, E]`, `T?` and `Suspend[T]`. One lookup
+    /// of the type's item, whose attributes lowering read once.
+    fn must_use(&self, t: Ty) -> Option<MustUse> {
         let pool = self.pool();
-        let known = self.cx.names.known;
         match pool.get(self.infer.resolve(pool, t)) {
-            TyData::Adt(AdtId::Declared(def), _) if def == known.option || def == known.result => {
-                Some(false)
-            }
-            TyData::Adt(AdtId::Declared(def), _) if def == self.cx.names.known.suspend => {
-                Some(true)
+            TyData::Adt(AdtId::Declared(def), _) => {
+                self.cx.lookup.item(def).and_then(Item::must_use)
             }
             _ => None,
         }
+    }
+
+    /// `flow.unused.must-use`: whether `t` is a suspension, `Suspend[T]`.
+    fn is_suspension(&self, t: Ty) -> bool {
+        let pool = self.pool();
+        matches!(
+            pool.get(self.infer.resolve(pool, t)),
+            TyData::Adt(AdtId::Declared(def), _) if def == self.cx.names.known.suspend
+        )
+    }
+
+    /// The `discarded-must-use-value` message for a discarded value of
+    /// type `t` that `call` (a `@must_use` function) or `ty` (a `@must_use`
+    /// type) makes must-use: each declared message is appended, the
+    /// function's first (`flow.must-use.message`).
+    fn discarded_message(
+        &self,
+        t: Ty,
+        call: Option<(&Item, MustUse)>,
+        ty: Option<MustUse>,
+    ) -> String {
+        let mut msg = match call {
+            Some((item, _)) => format!(
+                "the result of `{}` is discarded; handle it or write `_ := ...`",
+                self.cx.names.text(item.name)
+            ),
+            None => format!(
+                "a {} value is discarded; handle it or write `_ := ...`",
+                self.show(t)
+            ),
+        };
+        let messages = call.and_then(|(_, m)| m.message).into_iter();
+        for text in messages.chain(ty.and_then(|m| m.message)) {
+            msg.push_str(": ");
+            msg.push_str(self.cx.names.text(text));
+        }
+        msg
     }
 
     /// One statement; its type is `never` when it cannot complete.
@@ -4731,10 +4761,21 @@ impl Ck<'_, '_> {
                 let (result, t) = checked?;
                 let t = self.infer.shallow(self.pool(), t);
                 let selected = self.selected_item_callee(*e, result);
-                let auto_closing = selected
+                let callee_attrs = selected
                     .and_then(|def| self.cx.lookup.item(def))
-                    .and_then(Item::fn_attrs)
-                    .is_some_and(|a| a.auto_closing);
+                    .and_then(|item| Some((item, item.fn_attrs()?)));
+                let auto_closing = callee_attrs.is_some_and(|(_, a)| a.auto_closing);
+                // `flow.must-use.discard`, `flow.must-use.call`: an
+                // `@auto_closing` call's result is registered, not discarded.
+                let (call_must_use, type_must_use) = if auto_closing {
+                    (None, None)
+                } else {
+                    (
+                        callee_attrs.and_then(|(item, a)| Some((item, a.must_use?))),
+                        self.must_use(t),
+                    )
+                };
+                let must_use = call_must_use.is_some() || type_must_use.is_some();
                 if auto_closing && !matches!(t, Ty::NEVER | Ty::POISON) {
                     self.register_auto_closing(result, t, *e)?;
                 }
@@ -4748,7 +4789,7 @@ impl Ck<'_, '_> {
                     && t != Ty::VOID
                     && t != Ty::NEVER
                     && !self.pool().has_poison(t)
-                    && !self.must_use(t)
+                    && !must_use
                     && !auto_closing;
                 let prelude_debug = selected == Some(self.cx.names.known.debug_fn);
                 if void_value && !prelude_debug {
@@ -4762,11 +4803,8 @@ impl Ck<'_, '_> {
                         self.err(Code::TypeMismatch, *e, &msg);
                     }
                 }
-                if self.must_use(t) && !auto_closing {
-                    let msg = format!(
-                        "a {} value is discarded; handle it or write `_ := ...`",
-                        self.show(t)
-                    );
+                if must_use && !matches!(t, Ty::NEVER | Ty::POISON) {
+                    let msg = self.discarded_message(t, call_must_use, type_must_use);
                     self.err(Code::DiscardedMustUseValue, *e, &msg);
                 }
                 if self.cx.source_facts.is_some() {

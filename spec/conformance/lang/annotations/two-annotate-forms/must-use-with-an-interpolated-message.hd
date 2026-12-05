@@ -1,0 +1,5 @@
+# test: the message of @must_use is a string literal without interpolation
+# Spec lang/14 Must-Use Declarations: annot.must-use.argument.
+@must_use("send $status") # diagnostic: decorator-target-kind
+struct Response:
+    status: i32

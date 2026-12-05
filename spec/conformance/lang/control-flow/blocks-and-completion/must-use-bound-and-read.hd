@@ -1,0 +1,17 @@
+# test: binding a @must_use value or call result and reading it is no discard
+# Spec 06 Must-Use Values: flow.must-use.handled.
+@must_use
+struct Node:
+    id: i32
+
+fn make() -> Node:
+    Node { id: 1 }
+
+@must_use
+fn checksum(value: i32) -> i32:
+    value * 31
+
+fn run() -> i32:
+    node := make()
+    sum := checksum(node.id)
+    sum + node.id

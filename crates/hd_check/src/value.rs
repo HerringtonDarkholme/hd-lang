@@ -173,7 +173,7 @@ impl<'a> ProjectionCycles<'a> {
                                 | hd_resolve::ItemData::AssocType { .. }
                                 | hd_resolve::ItemData::Alias { .. }
                                 | hd_resolve::ItemData::Binding(_)
-                                | hd_resolve::ItemData::Builtin => {}
+                                | hd_resolve::ItemData::Builtin(_) => {}
                             }
                         }
                     }
@@ -587,7 +587,7 @@ fn inline_tys(data: &hd_resolve::ItemData, out: &mut Vec<Ty>) {
                 .map(|f| f.ty),
         ),
         hd_resolve::ItemData::Newtype(base, _) => out.push(*base),
-        hd_resolve::ItemData::Builtin
+        hd_resolve::ItemData::Builtin(_)
         | hd_resolve::ItemData::Alias { .. }
         | hd_resolve::ItemData::Fn(..)
         | hd_resolve::ItemData::Trait(_)

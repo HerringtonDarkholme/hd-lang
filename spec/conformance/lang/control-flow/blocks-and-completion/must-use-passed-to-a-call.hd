@@ -1,0 +1,18 @@
+# test: passing a @must_use value or call result to a call does not discard it
+# Spec 06 Must-Use Values: flow.must-use.discard.
+@must_use
+struct Node:
+    id: i32
+
+fn make() -> Node:
+    Node { id: 1 }
+
+@must_use
+fn checksum(value: i32) -> i32:
+    value * 31
+
+fn add(node: Node, weight: i32) -> void:
+    pass
+
+fn run() -> void:
+    add(make(), checksum(2))

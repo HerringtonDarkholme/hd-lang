@@ -13,7 +13,7 @@ use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_types::{Ty, TyData};
 
 use super::Lower;
-use crate::iface::{Field, HeadKind, Item, ItemData, TypeAttrs};
+use crate::iface::{Field, HeadKind, Item, ItemData, MustUse, TypeAttrs};
 use crate::view::Src;
 use crate::{Binding, BindingKind};
 
@@ -148,13 +148,14 @@ impl Lower<'_, '_, '_> {
         nodes.into_iter().map(|t| self.ty(Some(t), gn)).collect()
     }
 
-    /// A struct's or enum's `@annotate` attributes; `not_copy` is set once
-    /// the module's `impl !Copy` lines are known.
+    /// A struct's or enum's `@annotate` and `@must_use` attributes;
+    /// `not_copy` is set once the module's `impl !Copy` lines are known.
     pub(super) fn type_attrs(&mut self, n: NodeRef<'_>, gn: &super::Gen) -> TypeAttrs {
         TypeAttrs {
             targets: self.annotate_mask(n),
             fact_pattern: self.annotate_pattern(n, gn),
             not_copy: false,
+            must_use: self.must_use(n),
         }
     }
 
@@ -280,8 +281,9 @@ impl Lower<'_, '_, '_> {
         self.diags.error(Code::InvalidErrorMarker, span, what);
     }
 
-    /// The one value in an `@error(...)` argument list, when it has one.
-    fn error_arg(args: Option<NodeRef<'_>>) -> Option<NodeRef<'_>> {
+    /// The one value in a decorator's argument list, such as `@error(...)`'s
+    /// or `@must_use(...)`'s, when it has one.
+    fn sole_arg(args: Option<NodeRef<'_>>) -> Option<NodeRef<'_>> {
         let mut all = args?.children();
         let (Some(one), None) = (all.next(), all.next()) else {
             return None;
@@ -299,7 +301,7 @@ impl Lower<'_, '_, '_> {
     /// Whether an `@error` line's arguments are one message or
     /// `transparent` (`annot.error.form.argument`).
     fn error_args_ok(&self, args: Option<NodeRef<'_>>) -> bool {
-        Self::error_arg(args).is_some_and(|value| match value.kind() {
+        Self::sole_arg(args).is_some_and(|value| match value.kind() {
             // A prefixed string runs a user function, so it is no message
             // (`annot.error.message.string`).
             SyntaxKind::StringExpr => self.src.text(self.src.first(value)).starts_with('"'),
@@ -313,7 +315,7 @@ impl Lower<'_, '_, '_> {
 
     /// Whether an `@error(...)` line names the `transparent` form.
     fn error_transparent(&self, args: Option<NodeRef<'_>>) -> bool {
-        Self::error_arg(args).is_some_and(|value| {
+        Self::sole_arg(args).is_some_and(|value| {
             value.kind() == SyntaxKind::NameExpr
                 && self
                     .src
@@ -331,6 +333,7 @@ impl Lower<'_, '_, '_> {
         items: &HashMap<DefId, &Item>,
     ) -> bool {
         let mut cause = false;
+        let mut must_use = false;
         for d in n.children().filter(|c| c.kind() == SyntaxKind::Decorator) {
             let span = self.src.span(d);
             let Some(deco) = self.deco(d) else {
@@ -391,6 +394,29 @@ impl Lower<'_, '_, '_> {
                         self.target_error(
                             span,
                             "write bare `@auto_closing`, without arguments or type arguments",
+                        );
+                    }
+                }
+                "must_use" => {
+                    if k & (kind::FN | kind::DATA | kind::ENUM) == 0 {
+                        self.target_error(
+                            span,
+                            "`@must_use` precedes only a module-level function, a struct or an enum",
+                        );
+                    } else if deco.typed
+                        || deco
+                            .args
+                            .is_some_and(|args| self.must_use_message(args).is_none())
+                    {
+                        self.target_error(
+                            span,
+                            "write bare `@must_use`, or `@must_use(\"...\")` with one string literal",
+                        );
+                    } else if std::mem::replace(&mut must_use, true) {
+                        self.diags.error(
+                            Code::DuplicateFact,
+                            span,
+                            "a declaration has one `@must_use` line",
                         );
                     }
                 }
@@ -624,6 +650,32 @@ impl Lower<'_, '_, '_> {
             .filter(|c| c.kind() == SyntaxKind::Decorator)
             .filter_map(|d| self.deco(d))
             .any(|deco| deco.name == "track_caller")
+    }
+
+    /// The `@must_use` line of a module-level function, a struct or an enum
+    /// (`annot.must-use.target`). As with `@auto_closing`, a malformed line
+    /// still marks its target, so its spelling error is the one mistake;
+    /// only a valid message argument is kept.
+    pub(super) fn must_use(&self, n: NodeRef<'_>) -> Option<MustUse> {
+        let deco = n
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::Decorator)
+            .filter_map(|d| self.deco(d))
+            .find(|deco| deco.name == "must_use")?;
+        let message = deco
+            .args
+            .filter(|_| !deco.typed)
+            .and_then(|args| self.must_use_message(args));
+        Some(MustUse {
+            message: message.map(|text| self.sym(&text)),
+        })
+    }
+
+    /// The message of a `@must_use(...)` line's argument list: its one
+    /// argument when that is a plain string literal
+    /// (`annot.must-use.argument`), and `None` for any other list.
+    fn must_use_message(&self, args: NodeRef<'_>) -> Option<String> {
+        crate::literal::literal_text(&self.src, Self::sole_arg(Some(args))?)
     }
 
     /// Checks that a function has at most one compiler-known

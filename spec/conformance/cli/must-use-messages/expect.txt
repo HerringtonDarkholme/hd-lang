@@ -1,0 +1,4 @@
+# A discarded @must_use value or call result is an error whose text ends with each declared message, the function's first.
+run: hd check --format json scene.hd
+exit: 101
+stdout-json: [{"kind":"diagnostic","code":"discarded-must-use-value","message":"a Node value is discarded; handle it or write `_ := ...`: add it to the scene with add(...)","line":17,"column":5,"file":"scene.hd"},{"kind":"diagnostic","code":"discarded-must-use-value","message":"the result of `checksum` is discarded; handle it or write `_ := ...`: compare it with the stored checksum","line":18,"column":5,"file":"scene.hd"},{"kind":"diagnostic","code":"discarded-must-use-value","message":"the result of `spawn` is discarded; handle it or write `_ := ...`: read the node it made: add it to the scene with add(...)","line":19,"column":5,"file":"scene.hd"},{"kind":"summary","errors":3,"warnings":0,"status":101}]

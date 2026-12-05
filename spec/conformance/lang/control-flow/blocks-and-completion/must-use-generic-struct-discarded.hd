@@ -1,0 +1,12 @@
+# test: an instance of a generic struct declared @must_use is must-use too
+# Spec 06 Must-Use Values: flow.must-use.discard.
+@must_use
+struct Handle[T]:
+    value: T
+
+fn open[T](value: T) -> Handle[T]:
+    Handle { value: value }
+
+fn run() -> void:
+    open("log") # diagnostic: discarded-must-use-value
+    pass

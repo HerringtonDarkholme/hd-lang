@@ -1,0 +1,23 @@
+# test: a statement call of an @auto_closing function registers its @must_use result, so it discards nothing
+# Spec 06 Must-Use Values: flow.must-use.auto-closing.
+use std.ops.{AutoClosing, Disposable}
+
+@must_use
+struct Guard:
+    id: i32
+
+impl Disposable for Guard:
+    fn dispose(&mut self) -> void:
+        pass
+
+impl AutoClosing for Guard:
+    pass
+
+@auto_closing
+@must_use
+fn guard(id: i32) -> Guard:
+    Guard { id: id }
+
+fn run() -> void:
+    guard(1)
+    pass

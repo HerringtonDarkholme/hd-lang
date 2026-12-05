@@ -64,7 +64,7 @@ mod structure_input_tests {
             DefId::from_raw(1),
             Symbol::from_raw(1),
             false,
-            ItemData::Builtin,
+            ItemData::Builtin(TypeAttrs::default()),
         );
         for selected in [None, Some(&item)] {
             internal_error(&structure_decl(selected).expect_err("invalid selection"));

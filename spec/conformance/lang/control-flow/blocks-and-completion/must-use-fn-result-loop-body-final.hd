@@ -1,0 +1,9 @@
+# test: the final expression of a loop body is discarded, so a @must_use call there is an error
+# Spec 06 Must-Use Values: flow.must-use.discarded-suite.
+@must_use
+fn checksum(value: i32) -> i32:
+    value * 31
+
+fn run(values: List[i32]) -> void:
+    for value in values:
+        checksum(value) # diagnostic: discarded-must-use-value

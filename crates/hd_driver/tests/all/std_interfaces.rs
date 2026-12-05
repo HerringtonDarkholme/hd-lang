@@ -150,7 +150,7 @@ fn std_interfaces_hold_no_poison_type() {
                     ItemData::Alias { body, .. }
                     | ItemData::Newtype(body, _)
                     | ItemData::Binding(body) => tys.push(*body),
-                    ItemData::Builtin => {}
+                    ItemData::Builtin(_) => {}
                 }
                 if tys.iter().any(|t| n.pool.has_poison(*t)) {
                     bad.push(format!("{} {:?}", n.path(it.def), it.data));

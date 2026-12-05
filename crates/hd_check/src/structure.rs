@@ -881,7 +881,7 @@ impl<'a, 'c> SelfRefs<'a, 'c> {
                         | ItemData::Alias { .. }
                         | ItemData::Newtype(..)
                         | ItemData::Binding(_)
-                        | ItemData::Builtin,
+                        | ItemData::Builtin(_),
                     )
                     | None => {}
                 },

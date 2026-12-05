@@ -654,6 +654,16 @@ pub struct CallAttrs {
     pub configured: bool,
 }
 
+/// A `@must_use` line (`annot.must-use.target`): discarding a value of the
+/// type, or the result of a call of the function, is an error
+/// (`flow.must-use.discard`, `flow.must-use.call`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct MustUse {
+    /// The string of `@must_use("...")`, which the discard diagnostic
+    /// ends with (`flow.must-use.message`); `None` for a bare line.
+    pub message: Option<Symbol>,
+}
+
 /// What a module-level function's decorators say beyond [`CallAttrs`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct FnAttrs {
@@ -682,6 +692,8 @@ pub struct FnAttrs {
     /// (`fn.caller.record.args`): its call sites' records hold the argument
     /// texts. It implies `reads_site`.
     pub reads_args: bool,
+    /// The compiler decorator `@must_use` (`flow.must-use.call`).
+    pub must_use: Option<MustUse>,
 }
 
 impl FnAttrs {
@@ -707,6 +719,9 @@ pub struct TypeAttrs {
     pub fact_pattern: Option<Ty>,
     /// Declared `impl !Copy` (`ref.copy.opt-out`): its values move.
     pub not_copy: bool,
+    /// The compiler decorator `@must_use` of a struct or enum, or of a
+    /// compiler-declared std type (`flow.must-use.discard`).
+    pub must_use: Option<MustUse>,
 }
 
 /// What an impl declaration is (`crates/hd_check/DESIGN.md` (trait solver) §3.10, annotations §Templates).
@@ -823,8 +838,9 @@ pub enum ItemData {
     Newtype(Ty, TypeAttrs),
     /// A std type the compiler declares, with rules of its own and no
     /// written declaration: `List` and `Map` (`types.coll.*`) and `Suspend`
-    /// (`types.suspend`). Not a struct.
-    Builtin,
+    /// (`types.suspend`), with what its declaration says beyond that: only
+    /// `must_use` applies. Not a struct.
+    Builtin(TypeAttrs),
     /// A public top-level binding, `pub let NAME: T = value`
     /// (`module.vis.pub.binding`), by its written type: an importer reads
     /// it from the header alone. Its storage is the global its module's
@@ -966,6 +982,19 @@ impl Item {
             _ => None,
         }
     }
+    /// The `@must_use` line of a module-level function, a struct, an enum
+    /// or a compiler-declared std type (`flow.must-use.discard`,
+    /// `flow.must-use.call`); `None` for any other item.
+    #[must_use]
+    pub fn must_use(&self) -> Option<MustUse> {
+        match &self.data {
+            ItemData::Fn(_, a) => a.must_use,
+            ItemData::Struct(_, a) | ItemData::Enum { attrs: a, .. } | ItemData::Builtin(a) => {
+                a.must_use
+            }
+            _ => None,
+        }
+    }
     /// Whether this is a trait whose `Self` is `Copy`, so that a bound
     /// on it implies `Copy` (`ref.copy.trait.default`): every trait but
     /// one declared `< ?Copy`.
@@ -1029,7 +1058,7 @@ impl Item {
         Some(match self.data {
             ItemData::Fn(_, _) => HeadKind::Fn,
             // A builtin type names a type constructor as a struct does.
-            ItemData::Struct(_, _) | ItemData::Builtin => HeadKind::Struct,
+            ItemData::Struct(_, _) | ItemData::Builtin(_) => HeadKind::Struct,
             ItemData::Enum { .. } => HeadKind::Enum,
             ItemData::Trait(_) => HeadKind::Trait,
             ItemData::Impl { .. } => HeadKind::Impl,
@@ -2128,9 +2157,13 @@ fn put_item(w: &mut Writer, t: &mut TableWriter<'_>, it: &Item) -> StageResult<(
                     | u8::from(a.has_facts) << 3
                     | u8::from(a.track_caller) << 4
                     | u8::from(a.reads_args) << 5
-                    | u8::from(a.reads_site) << 6,
+                    | u8::from(a.reads_site) << 6
+                    | u8::from(a.must_use.is_some()) << 7,
             );
             w.u8(a.literal_fn);
+            if let Some(m) = a.must_use {
+                put_must_use(w, t, m);
+            }
         }
         ItemData::Struct(fields, a) => {
             w.u8(1);
@@ -2240,7 +2273,10 @@ fn put_item(w: &mut Writer, t: &mut TableWriter<'_>, it: &Item) -> StageResult<(
             w.u32(t.ty(*x)?);
             put_type_attrs(w, t, a)?;
         }
-        ItemData::Builtin => w.u8(9),
+        ItemData::Builtin(a) => {
+            w.u8(9);
+            put_type_attrs(w, t, a)?;
+        }
         ItemData::Binding(ty) => {
             w.u8(10);
             w.u32(t.ty(*ty)?);
@@ -2278,6 +2314,11 @@ fn get_item(r: &mut Reader<'_>, t: &Tables) -> Option<Item> {
                     reads_args: flags & 32 != 0,
                     reads_site: flags & 64 != 0,
                     literal_fn: r.u8(),
+                    must_use: if flags & 128 != 0 {
+                        Some(get_must_use(r, t)?)
+                    } else {
+                        None
+                    },
                 },
             )
         }
@@ -2385,7 +2426,7 @@ fn get_item(r: &mut Reader<'_>, t: &Tables) -> Option<Item> {
             ItemData::Alias { body, lifetimes }
         }
         8 => ItemData::Newtype(t.ty(r.u32())?, get_type_attrs(r, t)?),
-        9 => ItemData::Builtin,
+        9 => ItemData::Builtin(get_type_attrs(r, t)?),
         10 => ItemData::Binding(t.ty(r.u32())?),
         _ => return None,
     };
@@ -2426,18 +2467,35 @@ fn get_call(r: &mut Reader<'_>, t: &Tables) -> Option<(CallAttrs, u8)> {
     Some((call, flags))
 }
 
-/// A struct's, enum's or newtype's attributes. The common case, none at all, is one
-/// byte; otherwise bit 1 adds `targets` and bit 2 `fact_pattern`.
+/// A `@must_use` line, whose presence a flag bit of its owner records:
+/// its message's symbol, or `u32::MAX` for a bare line.
+fn put_must_use(w: &mut Writer, t: &mut TableWriter<'_>, m: MustUse) {
+    w.u32(m.message.map_or(u32::MAX, |s| t.sym(s)));
+}
+
+fn get_must_use(r: &mut Reader<'_>, t: &Tables) -> Option<MustUse> {
+    let i = r.u32();
+    let message = if i == u32::MAX { None } else { Some(t.sym(i)?) };
+    Some(MustUse { message })
+}
+
+/// A struct's, enum's, newtype's or compiler-declared type's attributes.
+/// The common case, none at all, is one byte; otherwise bit 1 adds
+/// `targets`, bit 2 `fact_pattern` and bit 3 `must_use`.
 fn put_type_attrs(w: &mut Writer, t: &mut TableWriter<'_>, a: &TypeAttrs) -> StageResult<()> {
     let flags = u8::from(a.not_copy)
         | if a.targets.is_some() { 2 } else { 0 }
-        | if a.fact_pattern.is_some() { 4 } else { 0 };
+        | if a.fact_pattern.is_some() { 4 } else { 0 }
+        | if a.must_use.is_some() { 8 } else { 0 };
     w.u8(flags);
     if let Some(m) = a.targets {
         w.u32(u32::from(m));
     }
     if let Some(p) = a.fact_pattern {
         w.u32(t.ty(p)?);
+    }
+    if let Some(m) = a.must_use {
+        put_must_use(w, t, m);
     }
     Ok(())
 }
@@ -2454,10 +2512,16 @@ fn get_type_attrs(r: &mut Reader<'_>, t: &Tables) -> Option<TypeAttrs> {
     } else {
         None
     };
+    let must_use = if flags & 8 != 0 {
+        Some(get_must_use(r, t)?)
+    } else {
+        None
+    };
     Some(TypeAttrs {
         targets,
         fact_pattern,
         not_copy: flags & 1 != 0,
+        must_use,
     })
 }
 
@@ -3082,7 +3146,7 @@ pub fn header_parts(pool: &InternPool, it: &Item, defs: &mut Vec<DefId>, tys: &m
         ItemData::Alias { body, .. } | ItemData::Newtype(body, _) | ItemData::Binding(body) => {
             tys.push(*body);
         }
-        ItemData::Builtin => {}
+        ItemData::Builtin(_) => {}
     }
 }
 
@@ -3832,7 +3896,7 @@ impl<'s, 'n> Shower<'s, 'n> {
 mod tests {
     use super::{
         CallAttrs, Export, FnAttrs, FnSig, Generic, HeadKind, INLINE_NEVER, Item, ItemData,
-        LITERAL_SUFFIX, Names, TypeAttrs, decode_items, decode_lazy, encode_items,
+        LITERAL_SUFFIX, MustUse, Names, TypeAttrs, decode_items, decode_lazy, encode_items,
     };
     use hd_intern::{PathTable, ShardedInterner};
     use hd_types::{InternPool, ParamRef, Ty, TyData};
@@ -4132,6 +4196,9 @@ mod tests {
             track_caller: true,
             reads_site: true,
             reads_args: true,
+            must_use: Some(MustUse {
+                message: Some(syms.intern("keep the first")),
+            }),
         };
         let item = Item::new(f, syms.intern("first"), true, ItemData::Fn(sig, attrs));
         let items = vec![item];
@@ -4165,6 +4232,13 @@ mod tests {
         assert_eq!(back_attrs.literal_fn, LITERAL_SUFFIX);
         assert!(back_attrs.auto_closing && back_attrs.has_facts);
         assert!(back_attrs.track_caller && back_attrs.reads_site && back_attrs.reads_args);
+        assert_eq!(
+            back[0]
+                .must_use()
+                .and_then(|m| m.message)
+                .map(|k| n2.text(k)),
+            Some("keep the first")
+        );
         assert_eq!(back[0].intrinsic().map(|k| n2.text(k)), Some("first"));
         assert!(sig.generics[0].anonymous);
         assert_eq!(encode_items(&n2, &back, &ex).expect("again"), blob);

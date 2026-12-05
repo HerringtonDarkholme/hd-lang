@@ -408,7 +408,7 @@ fn environment(cx: &HeaderCx<'_>, it: &Item) -> ParamEnv {
         | ItemData::Impl { .. }
         | ItemData::Newtype(..)
         | ItemData::Binding(_)
-        | ItemData::Builtin => generics(it.def, &it.generics, 0, &mut env),
+        | ItemData::Builtin(_) => generics(it.def, &it.generics, 0, &mut env),
     }
     env
 }
@@ -575,7 +575,7 @@ impl<'a> ItemCheck<'_, 'a> {
             ItemData::Alias { body, .. } | ItemData::Newtype(body, _) | ItemData::Binding(body) => {
                 vec![*body]
             }
-            ItemData::Trait(_) | ItemData::AssocType { .. } | ItemData::Builtin => vec![],
+            ItemData::Trait(_) | ItemData::AssocType { .. } | ItemData::Builtin(_) => vec![],
         };
         // The positions that other modules can see: every position of a
         // function or enum, but of data only the `pub` fields and the
@@ -795,7 +795,7 @@ impl<'a> ItemCheck<'_, 'a> {
             | ItemData::Alias { .. }
             | ItemData::Newtype(..)
             | ItemData::Binding(_)
-            | ItemData::Builtin => {}
+            | ItemData::Builtin(_) => {}
         }
         let ItemData::Impl {
             trait_,
@@ -1062,7 +1062,7 @@ impl<'a> ItemCheck<'_, 'a> {
             | ItemData::Alias { .. }
             | ItemData::Newtype(..)
             | ItemData::Binding(_)
-            | ItemData::Builtin => {}
+            | ItemData::Builtin(_) => {}
         }
         match &it.data {
             ItemData::Trait(t) => tys.extend(t.supers.iter().copied()),
@@ -1077,7 +1077,7 @@ impl<'a> ItemCheck<'_, 'a> {
             | ItemData::Alias { .. }
             | ItemData::Newtype(..)
             | ItemData::Binding(_)
-            | ItemData::Builtin => {}
+            | ItemData::Builtin(_) => {}
         }
         for t in tys {
             self.leak(t, 0);

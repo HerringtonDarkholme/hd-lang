@@ -29,6 +29,15 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+### `@must_use` is a compiler decorator
+
+- **Breaks:** a `@must_use` line that called your own function named
+  `must_use` now means the compiler's `@must_use`
+  ([Must-Use Declarations](spec/lang/14-annotations.md#must-use-declarations)).
+  It attaches no fact, precedes only a module-level function, a struct or
+  an enum, and makes a discarded value or result an error.
+- **Migrate:** rename your function, and its decorator lines with it.
+
 ### `BodyError` has two new variants
 
 - **Breaks:** a `match` on `BodyError` that lists every variant, with

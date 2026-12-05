@@ -1,0 +1,11 @@
+# test: an unread binding of a @must_use struct is no error; only a suspension's is
+# Spec 06 Unused Bindings: flow.unused.must-use.
+@must_use
+struct Node:
+    id: i32
+
+fn make() -> Node:
+    Node { id: 1 }
+
+fn run() -> void:
+    _node := make()

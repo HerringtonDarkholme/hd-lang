@@ -33,7 +33,7 @@ mod interpolation_metadata_tests {
 
     #[test]
     fn missing_or_wrong_builder_shapes_are_internal_errors() {
-        let builtin = item(ItemData::Builtin);
+        let builtin = item(ItemData::Builtin(TypeAttrs::default()));
         let empty = item(ItemData::Struct(vec![], TypeAttrs::default()));
         let extra = item(ItemData::Struct(
             vec![field(Ty::I32), field(Ty::STRING)],

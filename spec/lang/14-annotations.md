@@ -296,6 +296,45 @@ fn count() -> i32:  # error: unsatisfied-trait-bound
 > **Why.** Matching `AutoClosing` and `@auto_closing` makes the registration
 > convention visible and searchable at both the result type and its producer.
 
+#### Must-Use Declarations
+
+`@must_use` marks a type whose values, or a function whose results, must
+not be discarded, optionally with a message for the diagnostic:
+
+```text
+@must_use("add it to the scene with add(...)")
+struct Node:
+    id: i32
+
+@must_use
+fn area(width: i32, height: i32) -> i32:
+    width * height
+
+fn demo() -> i32:
+    _ := Node { id: 1 }  # valid: an explicit discard
+    area(2, 3)
+```
+
+1. r[annot.must-use.compiler-decorator] `must_use` is a compiler-known prefix decorator. It is not a value, needs no import, and attaches no fact.
+2. r[annot.must-use.target] A `@must_use` line precedes only a module-level function, a struct, or an enum. Before any other item or member it is an error. Error: `decorator-target-kind`.
+3. r[annot.must-use.argument] A `@must_use` line is bare or has one argument, a string literal without interpolation: its message. Any other spelling is an error. Error: `decorator-target-kind`.
+4. r[annot.must-use.duplicate] A declaration has at most one `@must_use` line. Error: `duplicate-fact`.
+5. r[annot.must-use.meaning] Discarding a value of a `@must_use` type, or the result of a call of a `@must_use` function, is an error by [Must-Use Values](06-control-flow.md#must-use-values).
+
+```text
+@must_use  # error: decorator-target-kind
+trait Shape:
+    fn area(self) -> i32
+
+@must_use(404)  # error: decorator-target-kind
+struct Response:
+    status: i32
+```
+
+> **Why.** As in Rust, the type that must be used and the function whose
+> result must be used each declare it, so std's `Result` gets the rule from
+> its declaration like any user type.
+
 #### Build-Profile Bodies
 
 `@cfg(.Debug)` and `@cfg(.Release)` give one callable two checked bodies:
