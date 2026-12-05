@@ -2093,7 +2093,7 @@ Each kind of member is available or unavailable on a `dyn` value:
 7. r[trait.dyn.opaque-result.no-slot] An opaque-result method has no dynamic dispatch table slot.
 8. r[trait.dyn.opaque-result.hint] A diagnostic for calling an opaque-result method through a trait value reference suggests using a generic bound.
 9. r[trait.dyn.type-param.no-slot] A method with a method-level type or row parameter has no dynamic dispatch table slot.
-10. r[trait.dyn.type-param.hint] A diagnostic for calling such a method through a trait value names the two ways to write it: a generic bound on the caller, or a parameter typed `&dyn Tr` or `*dyn Tr`, which passes the value explicitly.
+10. r[trait.dyn.type-param.hint] A diagnostic for calling such a method through a trait value names two ways to write it. One uses a generic bound on the caller. The other uses a parameter typed `&dyn Tr` or `*dyn Tr`, which passes the value explicitly.
 
 A method with a type parameter of its own is unavailable, while the rest of
 the trait works, and a generic bound still reaches it:
