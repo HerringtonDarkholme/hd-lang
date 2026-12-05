@@ -780,7 +780,7 @@ function traitImports(
 // is written (module.console.write-sync.never-suspends): a captured sink
 // takes it at once, and a direct sink (output.ts) blocks until the
 // stream has taken every byte.
-function consoleProvider({
+export function consoleProvider({
   st,
   sink,
   flush,
@@ -855,7 +855,7 @@ function consoleProvider({
 }
 
 // `hd:Clock`: the time, and sleeps that complete when due.
-function clockProvider(): Record<string, ProviderFunction> {
+export function clockProvider(): Record<string, ProviderFunction> {
   return {
     now: () => BigInt(Date.now()),
     monotonic: () => BigInt(Math.floor(performance.now())),
