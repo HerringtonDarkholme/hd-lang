@@ -894,6 +894,9 @@ struct ProgramTables {
     /// The dev ownership walks' store probes (`own::Run::owned_bottom_up`):
     /// each node probed or walked, and the probes no walk has taken yet.
     probes: Mutex<own::Probes>,
+    /// Each stored owned form's content hash and names, by its body's
+    /// address (`own::keep_wire`), for the dev link's unit keys.
+    wires: Mutex<HashMap<usize, own::Wire>>,
 }
 
 /// The items collected for one program, each decoded on first use: a program reads
@@ -10300,6 +10303,7 @@ impl Run<'_> {
             closure_reprs: Mutex::new(HashMap::default()),
             drop_defs: OnceLock::new(),
             probes: Mutex::default(),
+            wires: Mutex::default(),
         });
         self.program.get()
     }
@@ -10420,15 +10424,21 @@ impl Run<'_> {
         let key = self
             .owned_std_key(def, b)
             .or_else(|| self.package_owned_key(def, b));
-        b.owned
+        let mut named = None;
+        let owned = b
+            .owned
             .get_or_init(|| {
                 let (owned, reads) = own::reading(|| self.own_body(p, raw.clone(), *hash));
                 if let (Some(key), Some(owned)) = (key, &owned) {
-                    self.store_owned(p, def, key, owned, reads);
+                    named = self.store_owned(p, def, key, owned, reads);
                 }
                 owned
             })
-            .as_ref()
+            .as_ref();
+        if let (Some((body, _)), Some(named)) = (owned, named) {
+            own::keep_wire(p, body, None, named);
+        }
+        owned
     }
 
     /// The `own` fixture view's text of body `def` when `Host::render_tir`
@@ -12782,12 +12792,28 @@ impl hd_wasm::UnitStore for DevUnits<'_, '_, '_> {
     fn fingerprint(&self) -> Hash128 {
         self.fingerprint
     }
+    /// An owned form's comes with the bytes the store holds or was given
+    /// (`own::Named`); a body the link changed or generated is encoded.
     fn body_hash(&self, id: hd_base::InstId) -> Option<(Hash128, Vec<DefId>)> {
         let r = self.run;
-        let (bytes, paths) =
-            hd_tir::wire::write_body_named((self.body)(id)?, &r.pool, &r.paths, &r.syms).ok()?;
-        let defs = paths.iter().map(|p| DefId::from_raw(p.raw())).collect();
-        Some((hd_tir::wire::content_hash(&bytes), defs))
+        let body = (self.body)(id)?;
+        let encoded = || {
+            let (bytes, paths) =
+                hd_tir::wire::write_body_named(body, &r.pool, &r.paths, &r.syms).ok()?;
+            let defs = paths.iter().map(|p| DefId::from_raw(p.raw())).collect();
+            Some((hd_tir::wire::content_hash(&bytes), defs))
+        };
+        let wired = lock(&self.p.wires)
+            .get(&std::ptr::from_ref(body).addr())
+            .map(|w| (w.named.0, w.named.1.to_vec()));
+        let Some(wired) = wired else {
+            return encoded();
+        };
+        debug_assert!(
+            encoded().as_ref() == Some(&wired),
+            "an owned form's stored hash is not its encoding's"
+        );
+        Some(wired)
     }
     fn decls(&self, defs: &[DefId], tys: &[Ty]) -> Option<Hash128> {
         let r = self.run;

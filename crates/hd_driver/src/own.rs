@@ -4378,18 +4378,14 @@ impl Run<'_> {
 
     /// The owned form stored under `key` ([`Run::owned_key`]), when every
     /// body its passes read still has the TIR hash they read.
-    pub(super) fn stored_owned(&self, p: &ProgramTables, key: Hash128) -> Option<(Body, Hash128)> {
+    pub(super) fn stored_owned(&self, p: &ProgramTables, key: Hash128) -> Option<Stored> {
         let sections = self.lookup(hd_cache::EntryKind::Owned, key)?;
         self.owned_from(p, &sections)
     }
 
     /// The owned form an `owned` entry's sections hold, while the bodies
     /// it read are unchanged.
-    fn owned_from(
-        &self,
-        p: &ProgramTables,
-        sections: &[super::CacheSection],
-    ) -> Option<(Body, Hash128)> {
+    fn owned_from(&self, p: &ProgramTables, sections: &[super::CacheSection]) -> Option<Stored> {
         let [hash, wire, reads] = sections else {
             return None;
         };
@@ -4401,13 +4397,15 @@ impl Run<'_> {
             }
         }
         let hash = Hash128(u128::from_le_bytes((**hash).try_into().ok()?));
-        let body = hd_tir::wire::read_body(wire, &self.pool, &self.paths, &self.syms)?;
-        Some((body, hash))
+        let (body, names) =
+            hd_tir::wire::read_body_named(wire, &self.pool, &self.paths, &self.syms)?;
+        Some((body, hash, named(wire, &names)))
     }
 
     /// Stores item `def`'s owned form under `key`, with the bodies its
     /// passes read (`reads`) other than std's, which the toolchain hash
     /// covers, and its own, which the key holds: none for a std body.
+    /// Gives the stored bytes' [`Named`], `None` when nothing is stored.
     pub(super) fn store_owned(
         &self,
         p: &ProgramTables,
@@ -4415,7 +4413,7 @@ impl Run<'_> {
         key: Hash128,
         (body, hash): &(Body, Hash128),
         mut reads: Vec<DefId>,
-    ) {
+    ) -> Option<Named> {
         let std = self.table.packages.len() - 1;
         reads.sort_stable_by_key(|d| d.raw());
         reads.dedup();
@@ -4446,13 +4444,14 @@ impl Run<'_> {
         // Ruled out: a refusal. The wire form maps every tag the passes
         // write, and `every_std_body_owned_form_round_trips` encodes each
         // std body's owned form.
-        if let Ok(wire) = hd_tir::wire::write_body(body, &self.pool, &self.paths, &self.syms) {
-            self.put(
-                hd_cache::EntryKind::Owned,
-                key,
-                &[&hash.0.to_le_bytes(), &wire, &rows],
-            );
-        }
+        let (wire, names) =
+            hd_tir::wire::write_body_named(body, &self.pool, &self.paths, &self.syms).ok()?;
+        self.put(
+            hd_cache::EntryKind::Owned,
+            key,
+            &[&hash.0.to_le_bytes(), &wire, &rows],
+        );
+        Some(named(&wire, &names))
     }
 
     /// Node `n`'s store probe for [`Run::owned_bottom_up`], or `None` when
@@ -4584,15 +4583,15 @@ impl Run<'_> {
                 let Some(key) = key else {
                     return false;
                 };
-                let Some((body, hash)) = stored else {
+                let Some(stored) = stored else {
                     keys.borrow_mut().insert(n, key);
                     return false;
                 };
                 if !nested {
-                    self.decode_callees(p, &body);
-                    self.probe_callees(p, &env.summarized_callees(&body));
+                    self.decode_callees(p, &stored.0);
+                    self.probe_callees(p, &env.summarized_callees(&stored.0));
                 }
-                self.take_stored(p, n, body, hash);
+                self.take_stored(p, n, stored);
                 true
             };
             let inlined = RefCell::new(Inlined::default());
@@ -4779,7 +4778,7 @@ impl Run<'_> {
                     let next = probe
                         .stored
                         .as_ref()
-                        .map(|(body, _)| env.summarized_callees(body));
+                        .map(|(body, ..)| env.summarized_callees(body));
                     Some((probe, next))
                 })
             });
@@ -4789,13 +4788,13 @@ impl Run<'_> {
                     Some((
                         OwnedProbe {
                             hit: Some(hit),
-                            stored: Some((body, hash)),
+                            stored: Some(stored),
                             ..
                         },
                         Some(callees),
                     )) => {
                         self.count_lookup(hd_cache::EntryKind::Owned, hit);
-                        self.take_stored(p, c, body, hash);
+                        self.take_stored(p, c, stored);
                         next.extend(callees);
                     }
                     Some((probe, _)) => {
@@ -4810,14 +4809,18 @@ impl Run<'_> {
 
     /// Keeps node `n`'s owned form, taken from the store: an instance's
     /// for collection, an item's own in its lazy body.
-    fn take_stored(&self, p: &ProgramTables, n: Node, body: Body, hash: Hash128) {
+    fn take_stored(&self, p: &ProgramTables, n: Node, (body, hash, named): Stored) {
         #[cfg(feature = "testing")]
         test_hooks::verify_stored(self, p, &body);
         if n.1 != TyList::EMPTY {
-            let body = Some(std::sync::Arc::new(body));
-            lock(&self.instances).insert(n, body);
-        } else if let Some(lazy) = self.lazy_body(p, n.0) {
-            let _ = lazy.owned.set(Some((body, hash)));
+            let body = std::sync::Arc::new(body);
+            keep_wire(p, &body, Some(&body), named);
+            lock(&self.instances).insert(n, Some(body));
+        } else if let Some(lazy) = self.lazy_body(p, n.0)
+            && lazy.owned.set(Some((body, hash))).is_ok()
+            && let Some(Some((body, _))) = lazy.owned.get()
+        {
+            keep_wire(p, body, None, named);
         }
     }
 
@@ -4836,23 +4839,29 @@ impl Run<'_> {
             ASSUME.set(borrows);
         }
         for &m in &members {
-            let owned = match bodies.remove(&m) {
+            let (owned, named) = match bodies.remove(&m) {
                 Some((body, hash, Some((key, mut read)))) => {
                     let (owned, passes) = reading(|| env.own_inlined(body, hash, m.1).ok());
-                    if let Some(owned) = &owned {
+                    let named = owned.as_ref().and_then(|owned| {
                         read.extend(passes);
-                        self.store_owned(p, m.0, key, owned, read);
-                    }
-                    owned
+                        self.store_owned(p, m.0, key, owned, read)
+                    });
+                    (owned, named)
                 }
-                Some((body, hash, None)) => env.own_inlined(body, hash, m.1).ok(),
-                None => None,
+                Some((body, hash, None)) => (env.own_inlined(body, hash, m.1).ok(), None),
+                None => (None, None),
             };
             if m.1 != TyList::EMPTY {
                 let owned = owned.map(|(body, _)| std::sync::Arc::new(body));
+                if let (Some(body), Some(named)) = (&owned, named) {
+                    keep_wire(p, body, Some(body), named);
+                }
                 lock(&self.instances).insert(m, owned);
-            } else if let (Some(lazy), Some(owned)) = (self.lazy_body(p, m.0), owned) {
-                let _ = lazy.owned.set(Some(owned));
+            } else if let (Some(lazy), Some(owned)) = (self.lazy_body(p, m.0), owned)
+                && lazy.owned.set(Some(owned)).is_ok()
+                && let (Some(Some((body, _))), Some(named)) = (lazy.owned.get(), named)
+            {
+                keep_wire(p, body, None, named);
             }
         }
         ASSUME.with_borrow_mut(HashMap::clear);
@@ -4880,7 +4889,46 @@ pub(super) struct Probes {
 struct OwnedProbe {
     key: Option<Hash128>,
     hit: Option<bool>,
-    stored: Option<(Body, Hash128)>,
+    stored: Option<Stored>,
+}
+
+/// A stored owned form: the body, its hash, and its bytes' [`Named`].
+pub(super) type Stored = (Body, Hash128, Named);
+
+/// An owned form's wire content hash (`hd_tir::wire::content_hash`) and
+/// the declarations its tables name, from the bytes the store holds or
+/// was just given: a dev link's unit key reads them ([`Wire`]) instead of
+/// encoding the body again.
+pub(super) type Named = (Hash128, Box<[DefId]>);
+
+/// [`Named`] of an owned form's bytes `wire`, whose tables name `paths`.
+fn named(wire: &[u8], paths: &[hd_base::PathId]) -> Named {
+    let defs = paths.iter().map(|p| DefId::from_raw(p.raw())).collect();
+    (hd_tir::wire::content_hash(wire), defs)
+}
+
+/// The [`Named`] of a body the run keeps, by its address
+/// (`ProgramTables::wires`). An instance's entry holds its body, so no
+/// later body takes the address; an item's lives in its lazy body, as
+/// long as the tables.
+pub(super) struct Wire {
+    pub(super) named: Named,
+    _keep: Option<std::sync::Arc<Body>>,
+}
+
+/// Keeps `named` for `body`, now placed where the run keeps it; `keep` is
+/// an instance's shared body.
+pub(super) fn keep_wire(
+    p: &ProgramTables,
+    body: &Body,
+    keep: Option<&std::sync::Arc<Body>>,
+    named: Named,
+) {
+    let wire = Wire {
+        named,
+        _keep: keep.cloned(),
+    };
+    lock(&p.wires).insert(std::ptr::from_ref(body).addr(), wire);
 }
 
 /// The nodes of `callees` no walk or probe has seen yet, now marked.

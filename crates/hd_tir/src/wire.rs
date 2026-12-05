@@ -1005,6 +1005,18 @@ pub fn read_body(
     paths: &PathTable,
     syms: &ShardedInterner,
 ) -> Option<Body> {
+    read_body_named(bytes, pool, paths, syms).map(|(b, _)| b)
+}
+
+/// [`read_body`], with the paths its tables name: the ones
+/// [`write_body_named`] gave for these bytes, in the same order.
+#[must_use]
+pub fn read_body_named(
+    bytes: &[u8],
+    pool: &InternPool,
+    paths: &PathTable,
+    syms: &ShardedInterner,
+) -> Option<(Body, Vec<PathId>)> {
     let mut r = Reader::new(bytes.get(4..)?);
     let t = Tables::read(&mut r, pool, paths, syms)?;
     let item = t.def(r.u32())?;
@@ -1021,7 +1033,7 @@ pub fn read_body(
             IdWord::List(at) => b.extra[at] = t.list(*b.extra.get(at)?)?.0,
         }
     }
-    Some(b)
+    Some((b, t.paths))
 }
 
 /// Rewrites every run ID of a body through `def` and `ty`: the item, the
