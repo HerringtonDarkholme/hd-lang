@@ -115,48 +115,17 @@ open same-line suites.
 
 ### 4.3 Skim Mode And The Header Pass
 
-The header pass is the parser's item-level code run with a body policy
-of `Skip`.
+`skim` (`src/skim.rs`) lexes the whole file into a `TokenBuf`, then
+scans logical lines for body ranges and use lines without building a tree.
+`skim_lexed` accepts tokens already retained by the caller, so the driver
+can reuse them for the full parse.
 
-```rust
-pub enum BodyPolicy { Parse, Skip }
-
-// In the item parser, where the grammar expects suite_body after a header:
-fn suite_body(p: &mut Parser) {
-    match p.policy {
-        BodyPolicy::Parse => parse_suite(p),
-        BodyPolicy::Skip => {
-            let range = p.lexer.skip_body(p.header_indent());  // skim mode
-            p.skipped_body(range);                             // one SKIPPED_BODY node
-        }
-    }
-}
-```
-
-- `skip_body` runs the lexer without storing tokens. It stops at the
-  first logical line, at bracket depth zero and outside any string, whose
-  indentation is at most the header's and which is not blank or
-  comment-only. A same-line body ends at its logical line end.
-- Kept: template bodies (`impl ... by Structure`), the token ranges of
-  parameter, field and shared-data defaults, and fact and decorator
-  expressions.
-- Skipped: function and method bodies, `tests:` blocks (their `use` lines
-  are kept and marked test-only), top-level statements.
-- With the direct-only `block_on` ban, nothing a dependent needs comes
-  from a body.
-- **Errors.** The header pass reports nothing. The file is fully parsed
-  when its module is checked, and that parse reports each error once.
-- A fully parsed file derives its skeleton from its tree, so no file is
-  read twice.
-
-Implementation differs: `skim` (`src/skim.rs:43`) lexes the whole file
-into a `TokenBuf`, then a line scanner finds each line whose last colon
-can open a suite. It returns a `HeaderSkeleton` (source hash, api text
-hash, `token_hash` over code lines only, code-line starts, body ranges,
-`use` line ranges, `broken`) and builds no tree. This is worse: it
-stores every body token it then skips, and it is a second, heuristic
-reading of the grammar. The test `skim_and_full_parse_agree_on_skeletons`
-checks it against the full parse on std, dogfood and example files.
+It returns a `HeaderSkeleton`: source, api-text, template-text and code-line
+hashes; code-line starts; body ranges; ordinary and test-only use ranges;
+and a `broken` flag for lexical diagnostics. The full parse reports syntax
+errors when the module is checked.
+`skim_and_full_parse_agree_on_skeletons` checks the scanner against full
+parsing on std, dogfood and example files.
 
 ### 4.4 Parser And Green Tree
 
@@ -255,10 +224,6 @@ pub struct NodeRef<'t> { tree: &'t GreenTree, index: NodeIdx }
   that inserts `dyn`.
 - **No GADT forms.** A variant has no result-type annotation.
 
-Planned, not built: views generated from one grammar file for Rust and
-JavaScript, so tools outside the checker (formatter, `hd doc`, the
-playground) read the tree through named views instead of raw columns.
-
 ### 4.5 Header Extraction And The API Text Hash
 
 Each skeleton carries an **api text hash**, a cache key input: the hash
@@ -279,17 +244,9 @@ can change its unit's interface:
 Left out: other function bodies, `tests:` blocks, top-level statements,
 comments, doc comments and whitespace.
 
-**Layout is hashed.** Indentation is syntax. Moving a kept template
-statement from inside an `if` to after it changes no token kind or text,
-yet it changes control flow. So the hash reads the green tree's token
-sequence for each kept range: the real tokens and the virtual layout
-tokens (`Newline`, `Indent`, `Dedent`), in parse order. Since
-`Indent` and `Dedent` are relative, shifting a whole declaration changes
-nothing. The test `api_hash_includes_kept_layout` checks two template
-bodies with equal tokens and different block structure.
+**Layout is hashed.** `api_hash` (`src/skim.rs`) walks the raw
+`TokenBuf` and logical lines.
 
-Implementation differs: `api_hash` (`src/skim.rs`) walks the raw
-`TokenBuf`, not the green tree.
 - **What it cuts.** It cuts function bodies, `tests:` blocks and
   top-level statements. A top-level statement is a column-0 logical line
   that starts no declaration, `use`, decorator or `tests:`.
@@ -319,26 +276,8 @@ private function recompiles every user
 
 ### 4.6 Item Index
 
-The item tree is an **index** over the syntax tree (for parsed modules)
-and the interface (for modules known only through their unit's blob).
-It copies nothing that the node or the record already holds.
-
-```rust
-pub struct ItemIndex {               // per module; ItemIdx = source order
-    pub at: Box<[ItemAt]>,           // u32: a header NodeIdx, or an interface record index (high bit set)
-    pub parent: Box<[ItemIdx]>,      // NONE at top level; methods, variants, fields
-    pub by_name: HashMap<Symbol, ItemIdx>,
-}
-```
-
-Kind, name, visibility, header and body range are read through the
-syntax tree's typed views or the interface reader. Derived impls
-(`@derive`) and error impls (`@error`, `@from`) appear as synthetic
-`Impl` items in the module of their declaration
-([`trait.own.module.generated`](../../spec/lang/09-traits.md#r-trait.own.module.generated)).
-
-Implementation differs: `parse` builds `Parse::items`
-(`src/parser/mod.rs`), the header nodes of the top-level items only, with
-no names, kinds, parents or interface records, and no synthetic impls.
-Resolution keeps its own item tables (`crates/hd_resolve/src/lower.rs`)
-and reads it for one binary search. Not judged.
+`parse` builds `Parse::items` (`src/parser/mod.rs`), the header nodes
+of top-level items, in source order. The list carries no names, kinds,
+parents, interface records or synthetic impls. Resolution keeps its own
+item tables (`crates/hd_resolve/src/lower.rs`) and reads `Parse::items`
+for a binary search.

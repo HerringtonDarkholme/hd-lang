@@ -16,11 +16,11 @@ file keeps the summary of body checking and the TIR definition.
 
 | Phase | Task | Serial or parallel | Work |
 | --- | --- | --- | --- |
-| M1 | `ModulePrep(m)` | serial within the module | full parse if needed; module scope; lower private headers; the module's local impl tables; infer the results and rows of private callables that omit them |
-| M2 | `Body(m)` | parallel across modules; inside a module, bodies run as one batched parallel iterator ([crates/hd_sched/DESIGN.md](../hd_sched/DESIGN.md#62-executors) granularity rule) | check each body against frozen tables |
+| M1 | `ModulePrep(m)` | serial within the module | full parse if needed; module scope; lower private headers; the module's local impl tables |
+| M2 | `Body(m)` | parallel across modules; inside a module, bodies run as one batched parallel iterator ([crates/hd_sched/DESIGN.md](../hd_sched/DESIGN.md#62-executors) granularity rule) | infer omitted private results and rows, then check each body against frozen tables |
 | M3 | `ModuleFinish(m)` | serial within the module | write the init summary, sort diagnostics, write the `check` entry |
 
-Implementation differs: result and row inference runs at the start of
+Result and row inference runs at the start of
 `Body(m)`, serially, and it checks every private callable that omits its
 result type or row. On a pool thread, `Body(m)` checks the other function
 bodies in batches (`bodies_in_parallel` in `crates/hd_driver/src/lib.rs`).
@@ -43,11 +43,6 @@ because unannotated top-level bindings get their types there
 **What a one-function edit costs.** An edit rechecks the whole edited
 module: M2 over every body dominates. Diagnostics print before any entry
 is published, and the TIR is written only for an error-free module.
-
-Planned, not built: per-body reuse inside the module's entry. A body
-whose token hash, module scope, private headers, inferred results and
-recorded reads are unchanged would take its TIR and diagnostics from the
-previous entry, so a one-function edit costs one body.
 
 **Omitted result types.** A private function or inherent method without
 `-> T` is registered (`hd_check::results`). Every read of a callee's
@@ -327,20 +322,14 @@ ranges, `Option` and tuples (`crates/hd_check/src/pat.rs`).
 #### 4.13.9 Derive Instances, Templates, Facts And Test Overlays
 
 - **Derive instances.** Each `@derive(X)` on a type whose trait has a
-  template is checked in the type's module. It instantiates `X`'s
-  template from the trait's blob for the target, then checks it with the
-  template's names taken from its resolution table and the target's
-  members known ([Templates](../../spec/lang/14-annotations.md#templates)).
-  The result is part of the target module's `check` entry. A template edit
-  changes the trait unit's deep hash, which rechecks exactly the modules
-  that derive from it.
-  Implementation differs: no interface carries template bodies. The
+  template is checked in the type's module. The result is part of that
+  module's `check` entry. No interface carries template bodies. The
   driver lowers each foreign template module from source once per run
   (`template_mods`) and checks it under a fresh body context built from
   its scope, the opt-in module's items, and both units' closures. An
   opt-in module's check key takes the template text hash of each
   non-std template module in its closure whose trait the module's text
-  names (`template_hashes`, `crates/hd_driver/src/lib.rs:4169`); a
+  names (`template_hashes`, `crates/hd_driver/src/lib.rs`); a
   module whose text names neither `derive` nor `Structure` takes none.
   The hash covers the module's API text, the template's method bodies,
   and every body whose signature a caller infers
@@ -375,9 +364,8 @@ ranges, `Option` and tuples (`crates/hd_check/src/pat.rs`).
   type). Anchor slots repeat the type's field positions (and a newtype's
   base slot) onto the derived implementation, so field errors point at
   the field even when the private type has no interface item of its own.
-  Not built yet: field anchors for derivation blocks
-  (`impl X for D by Structure`), so their member failures report at the
-  block header.
+  Member failures of derivation blocks (`impl X for D by Structure`)
+  report at the block header.
 - **No coinductive assumption.** The derived head is already in the
   target module's impl table, so a member goal such as `List[Tree[T]]:
   Eq` reaches it as an ordinary `Impl` and the search meets no cycle
@@ -601,9 +589,6 @@ in `src/ir.rs`, so every encoding goes through it.
   (below).
 - **Sizes.** 17 bytes per instruction plus its `extra` records; 13 per
   local.
-
-Planned, not built: an `origin` side table (generated code to its origin)
-and a `hole` side table (typed-hole candidates).
 
 ##### Instruction Catalog
 
@@ -1120,7 +1105,7 @@ The verifier checks each of these:
     item's arguments followed by its own; an instance body makes a bound
     one a plain sub-body and empties an open one, so it holds none.
 
-Implementation differs: `verify` checks invariants 1 to 6, 8 to 15
+`verify` checks invariants 1 to 6, 8 to 15
 and 20 to 22 (`CHECKED_INVARIANTS`), several in part, and `verify_owned` the
 same with 23 in place of 22, for a body after the ownership passes.
 On an instance body `verify_owned` checks 24 too, wherever it runs:

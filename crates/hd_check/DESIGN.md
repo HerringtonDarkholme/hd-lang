@@ -233,23 +233,11 @@ seen from the caller's side.
 builder could be swapped for a discarding one with no change in
 diagnostics.
 
-**Where a check drops TIR.** `hd check` emits TIR and writes it to the
-module's `check` entry at `ModuleFinish`, so a later build reuses it
-instead of rechecking. This design adds one mode:
-
-| Mode | Used by | TIR |
-| --- | --- | --- |
-| emit (default) | `hd check`, `hd build`, `hd run`, `hd test` | built per body; written at `ModuleFinish` |
-| no-emit | the playground's check-as-you-type, CLI `--fix` rounds, `hd doc` | never built; the checker is generic over the builder, and the discarding sink's methods are no-ops |
-
-The no-emit mode saves about 200 bytes per source line of transient
-memory and the emission time where no build follows. Its `check` entry
-has no TIR, so a later build rechecks that module.
-
-Implementation differs: the checker holds a concrete `TirBuilder`
-(`Ck::b`), so there is no no-emit mode; every check builds and verifies
-TIR, which costs the playground and CLI `--fix` rounds memory and time for nothing.
-The verifier runs on every body, not only in debug builds; not judged.
+**TIR storage.** The checker holds a concrete `TirBuilder` (`Ck::b`).
+Every check builds TIR, and the module's `check` entry stores it for
+later builds. Builder verification follows `BodyCx::verify_tir`: debug
+compilers, audit builds and explicit verification enable it; ordinary
+release compilers can skip it. There is no discarding builder mode.
 
 ### 1.6 The Trait Solver Interface
 
@@ -317,9 +305,8 @@ pub fn normalize_concrete(pool: Types<'_>, impls: Impls<'_>, t: Ty) -> Ty; // co
   through an environment binding, a trait value's through its binding,
   and a known self type by solving `Implements` and reading the
   committed impl's binding, else the trait's default.
-  Implementation differs from trait solver §4.3: normalization is not a
-  memoized goal, and a failed `Implements` leaves the projection rigid
-  instead of failing; not judged.
+  Normalization runs directly in the checker, rather than as a memoized
+  goal. A failed `Implements` leaves the projection rigid.
 
 **How the checker uses answers.**
 
@@ -361,13 +348,11 @@ pub fn normalize_concrete(pool: Types<'_>, impls: Impls<'_>, t: Ty) -> Ty; // co
 | M1 and M2 | `Body(m)`, one task per module | registers the private callables with an omitted result or row; checks the top-level statements; M1's sweep checks the registered bodies (section 9); then every other body in source order: functions and methods, impl members, derive instances, `@error` bodies, test bodies, defaults and facts |
 | M3 | `ModuleFinish(m)` | writes the inferred results and rows into the items, sorts and encodes diagnostics, writes TIR and the init summary |
 
-Different modules' `Body` tasks run in parallel; one module's bodies are
-checked in order inside one task.
-
-Implementation differs: the design ran a module's M2 bodies as one
-batched parallel iterator (crates/hd_sched/DESIGN.md granularity rule);
-the code checks them serially in `Body(m)`, so a package with one large
-module uses one thread.
+Modules run in parallel. Inside a module, omitted-result and row
+inference runs serially first. `Run::bodies_in_parallel` checks eligible
+remaining function bodies in batches using forked contexts, then folds
+results in source order. After the first error, checking continues in
+source order without parallel batches.
 
 **Rule TC-4. Each body is checked exactly once per run.** A body checked
 in M1 for its result type is not checked again: `Body(m)` takes its
@@ -523,21 +508,11 @@ For a call `f(args)` whose callee resolves to a generic declaration:
    parameter's default body, with the callee's type arguments and the
    values of the earlier parameters. A data literal fills an omitted
    field the same way, with no earlier fields.
-4. **Check arguments.** Each argument is checked against its parameter
-   type, which may hold variables. An argument that needs an expected
-   type to check (a closure with unannotated parameters, a contextual
-   variant, a collection holding one) is **postponed** when its parameter
-   type is still an unbound variable at the head, so
-   `map(xs, fn(x): x + 1)` works in either argument order. TIR keeps
-   source evaluation order.
-   Implementation differs: `check_args` postpones only a closure, and
-   only its expected type. When a closure argument's parameter type is a
-   variable or a function type with a variable input, a trial
-   (`solved_by_later`) checks the later arguments, the named ones
-   included and closures left out, and is rolled back. The closure is
-   then checked against the inputs the trial solved, and every argument
-   is checked and emitted in source order, so diagnostics keep their
-   order too. A contextual variant or a collection is not postponed.
+4. **Closure arguments.** `check_args` can obtain a closure's expected
+   input types from later positional or named arguments through the
+   rolled-back `solved_by_later` trial. It then checks and emits every
+   argument in source order. Contextual variants and collections are not
+   postponed by this path.
 5. **Join several arguments.** Arguments that solve one bare parameter
    may differ only in outer permission
    ([`types.generic.infer.join`](../../spec/lang/04-type-system.md#r-types.generic.infer.join)).
@@ -813,11 +788,8 @@ So `return 0` early in a closure whose last value is an `i64` gives `0`
 the type `i64`. A class whose root is an open result variable is skipped
 by statement defaulting, and a `break` statement closes no literal; the
 join binds them, and one still open after the join takes its default.
-The design also holds a class nested in the operand's type, as in
-`return [0]`
-([`types.literal.local.form.join-open`](../../spec/lang/04-type-system.md#r-types.literal.local.form.join-open)).
-Implementation differs: only a class that is the result variable itself
-is held; not judged whether nested classes reach the join.
+`close_literals_but` compares each open literal's shallow root with the
+return and loop result roots. It does not walk nested result types.
 
 **Where a literal meets a type without unifying.**
 
@@ -1197,8 +1169,6 @@ fuel. Past the budget the match is `match-too-complex`
 (`flow.match.limit.error`), neither check reports, and its decision tree
 is a poison value.
 
-Planned, not built: a witness deeper than the top-level constructor.
-
 ### 7.3 `let` Patterns And `let-else`
 
 - `let p = e` with a refutable `p` and no `else` is
@@ -1447,20 +1417,11 @@ Propagation rules:
 3. **Once per site.** A join site reports once; a default's
    `requirement-in-default` reports once.
 
-Planned, not built: a root key per diagnostic (the body plus a name, a
-local, a variable's root or a header item), so that ten uses of a
-mistyped `x` give one error; a blame span on each variable's root, so a
-mismatch names the unification that decided it.
-
 ### 10.4 Typed Holes
 
 `_` as an expression outside a pipe step is `placeholder-outside-pipe`
 ([`expr.pipe.placeholder-outside`](../../spec/lang/05-expressions.md#r-expr.pipe.placeholder-outside)),
 and the hole's type is poison.
-
-Planned, not built: a note with the expected type and up to five locals,
-parameters and functions in scope whose type fits, each found by a
-unification trial charged to fuel.
 
 ### 10.5 Fix-Its For Common Mistakes
 
@@ -1471,22 +1432,12 @@ frequent codes: `type-mismatch`, `mixed-signedness`,
 `not-writable`, `cannot-infer-type`, `mutable-upgrade` and
 `mut-on-primitive`.
 
-Built: the checker's one fix-it is `dyn` before a bare trait name in a
-type position (`ty.rs`); messages name both types, and `unknown-method`
-names an unavailable trait that has the method.
-
-Planned, not built:
-
-| Code | Message and fix-it |
-| --- | --- |
-| `type-mismatch` | "expected `i64` (from this argument), found `i32`"; a cast fix-it `i64(x)` for a numeric pair ([`types.num.no-implicit.fix`](../../spec/lang/04-type-system.md#r-types.num.no-implicit.fix)) |
-| `mixed-signedness` | when one side is a defaulted literal, point at the literal: "`index` is `usize` because `0` had no type; write `+0` for `i32`" ([`types.literal.local.hint`](../../spec/lang/04-type-system.md#r-types.literal.local.hint)) |
-| `unsatisfied-trait-bound` | names the bound and where it comes from |
-| `unknown-method`, `unknown-name` | did-you-mean by edit distance; a `use` fix-it |
-| `missing-requirement` | a fix-it adding the key to the caller's header row |
-| `not-writable` | the `let mut` fix-it on the local's declaration |
-| `cannot-infer-type` | an annotation fix-it: `let names: List[string] = []` |
-| `mut-on-primitive` | a fix-it removing `mut` |
+Fix-its carry explicit edits and safety in `DiagBuf`. Type checking
+inserts `$` for a trait key in a row slot (`ty.rs`); writable checks
+suggest `mut` on a local (`writable.rs`); call checking repairs an empty
+list used as a map and suggests available method names (`call.rs`).
+`repair.rs` probes ranked uncertain repairs without committing inference
+state or charging the original body's fuel.
 
 **Suggestions search only keyed inputs.** A did-you-mean or `use`
 fix-it may search only what the module's `check` key covers: its own
@@ -1557,8 +1508,8 @@ supertrait check runs out as part of its body.
 `BodyCx::fuel` is the budget, and `HeaderCx::fuel` the header's; a driver
 test sets a small one for both through `Packages::body_fuel`, which is
 part of the check key and the header-check key.
-Implementation differs: the generated bodies (`@error`, delegation
-forwarders) still stop with a structured "not implemented".
+Generated `@error` and delegation bodies use the same fuel-exhaustion
+diagnostic and poison-body path (`error.rs`, `delegate.rs`).
 
 Other limits:
 
@@ -1664,12 +1615,9 @@ Each spec section maps to one checker module:
 | determinism (`hd_testkit`, `generics_determinism`) | equal output across thread counts and orders |
 | TIR verifier | `TirBuilder::finish` verifies every body when verification is on: debug compilers, count-audit builds and `HD_VERIFY=1` (crates/hd_tir/DESIGN.md, invariants) |
 
-Planned, not built: a rollback verifier that hashes body state at each
-checkpoint and compares it at rollback (TC-5); an exactly-once counter
-per body (TC-4); `fuel_used` per body in test mode, compared across
-threads and memo states (TC-8); a pathological suite with each case of
-section 11.3, well-typed and ill-typed; a one-root-cause fuzzer; a crash
-fuzzer.
+Opt-in work counters (`work.rs`, `BodyChecks`) count actual body entries,
+fuel spent and maximum active depth, including speculative checks later
+rolled back. Normal checking does not allocate their measurement table.
 
 ## 15. Lifetimes: One Region Solver
 
@@ -1813,8 +1761,8 @@ of a few modules. Three consequences carry the whole design:
    already in the impl table, and uses never re-check members, so the
    search never meets that cycle. Every cycle it does meet is an overflow
    (rule TS-7).
-3. **Codegen never searches.** At a concrete instance, the one matching
-   head is the answer (rule TS-6).
+3. **Codegen selects at concrete types.** It uses the solver and caches
+   the concrete picks (rule TS-6).
 
 What remains is real work: associated types, inference variables, the
 instantiation choice of generic traits, budgets that do not depend on the
@@ -2250,10 +2198,9 @@ instantiations, where the spec says so
 [Instantiations Of One Generic Trait](../../spec/lang/09-traits.md#instantiations-of-one-generic-trait)).
 So adding an impl changes inference only where the spec's rules let it.
 
-Implementation differs: a bare variable among the goal's trait arguments
-is skipped in matching, and when one head matches, the goal commits and
-`learned` binds the variable to the head's argument (`learned_from`), so
-adding a second impl can change what an unrelated call infers; see #40.
+In `Search::implements`, a bare variable among trait arguments skips
+head matching. A unique matching head can bind it through `learned_from`;
+a further matching impl can therefore change that inference.
 
 ### 3.9 Compiler-Supplied Impls
 
@@ -2405,15 +2352,11 @@ A projection `<S as Tr[A]>::Name` is the pool's `Assoc` type (section
    order, substituting `P` for `Self` and the clause's arguments for the
    trait's parameters. A supertrait binding (`Num < Add[Out = Self]`)
    becomes a binding on the new clause (`P: Add[P, Out = P]`).
-3. **One clause per trait reference, with merged bindings.** A diamond
-   may reach `Supplier` once unbound and once with `Item = i32`. On a
-   second visit the walk should merge binding by binding: add a binding
-   not yet present, ignore an equal one, and treat a different one as a
-   conflict. The result then does not depend on the order in which paths
-   are met.
-   Implementation differs: a reference met again is skipped, so only the
-   first visit's bindings are kept; not judged whether a real diamond
-   loses a binding.
+3. **One clause per trait reference.** `ParamEnv::push` merges newly
+   reached associated bindings into an existing clause; an already
+   present binding wins. A changed binding list invalidates the cached
+   environment keys from that clause onward. An unchanged repeated
+   reference stops the supertrait walk.
 4. **A conflict is a header error.** Resolution reports two different
    bound types for one projection as `duplicate-associated-binding`, and
    two bounds declaring one name as `ambiguous-associated-type`
@@ -2453,11 +2396,9 @@ memoized. Codegen's `normalize_concrete` is a separate mode: at an
 instance the checker has already proven the goal, so it reads the binding
 after a head match.
 
-The design makes this a memoized `Project` goal that answers `Fails`,
-with the `Implements` goal's `FailInfo`, when the impl does not apply.
-Implementation differs: the checker normalizes directly (`Ck::normalize`)
-and leaves the projection rigid when `Implements` does not hold; not
-judged.
+The checker normalizes through `Ck::normalize` directly. When no impl
+answers the projection, it stays rigid; normalization is not a separate
+memoized `Project` goal.
 
 - **Rigid projections and equality.** Under `T < Supplier`, `T::Item` and
   `string` never unify. Under `I < Supplier[Item = T]`, `I::Item` and `T`
@@ -2531,43 +2472,16 @@ heads, so it runs before any body and caches with the interface.
 
 ### 5.2 The Overlap Check
 
-The design runs one `Coherence(trait)` task per trait with more than one
-impl in the program's graph
-([§4.12.3](../hd_resolve/DESIGN.md#4123-coherence)), with a near-linear
-algorithm:
+One `Coherence` task (`hd_driver::Run::coherence`) checks traits whose
+`coh_key` changed, reading other findings from the package's coherence
+rows (crates/hd_cache/DESIGN.md §5.3).
 
-1. **Collect** the trait's heads from every unit in the graph, in
-   content order, derived, generated and delegated heads and tuple
-   templates included (section 3.11).
-2. **Expand** numeric-family heads to one head per member type.
-3. **Ground heads** (no impl parameter) first: encode each head
-   canonically and insert it into a hash set, where a second equal head
-   is an overlap, and into a **ground trie** over the head's pre-order
-   walk.
-4. **Generic heads**, in content order: query the **generic trie** (a
-   discrimination tree in which an impl parameter is a wildcard) for
-   stored heads that may unify, and walk the wildcard positions through
-   the ground trie. A row parameter matches every row; `TupleAny`
-   matches every tuple head.
-5. **Confirm** each candidate pair with full unification after renaming
-   apart. Report a pair once, on the later impl in content order, with a
-   **witness**: the unifier's solution applied to the head, such as
-   "both apply to `Box[Plain]`".
-6. **Budget.** Stop after the first overlap reported per impl, so an
-   all-overlapping bucket costs one report per impl.
-
-Cost: linear in the total head size plus the candidate pairs the tries
-return.
-
-Implementation differs: one `Coherence` task covers every trait
-(`hd_driver` `Run::coherence`) and checks again only the traits whose
-`coh_key` changed (crates/hd_cache/DESIGN.md §5.3), and
-`hd_resolve::Universe::trait_overlaps` indexes earlier heads by the outer
-constructor of the target and first trait argument, then unifies compatible
-candidates. Its answers, witnesses and content-order blame match steps 1,
-2, 5 and 6, and a written tuple impl beside a tuple template is reported
-directly. Constructor-disjoint heads avoid pairwise unification; wildcard
-heads still compare against compatible candidates.
+`Universe::trait_overlaps` expands numeric-family heads, sorts them in
+content order and indexes earlier heads by the outer constructors of
+the target and first trait argument. It unifies compatible candidates,
+reports content-ordered witnesses, and detects written tuple impls beside
+a tuple template directly. Constructor-disjoint heads avoid pairwise
+unification; wildcard heads compare with compatible earlier heads.
 
 ### 5.3 Why No Global Index
 
@@ -2663,8 +2577,6 @@ has a placeholder, so it goes to the body memo only.
 
 Literal placeholders stall like any other, and the checker defaults the
 literals of a waiting goal before asking again at the end of the body.
-The design's literal-kind matching (a non-integer head rules out an
-integer-literal placeholder) is not built yet; see #40.
 
 ### 6.5 Ambiguity
 
@@ -2749,8 +2661,7 @@ checker, driven by one `Methods` goal:
    crates/hd_mono/DESIGN.md §13.2.
 
 The `Methods` goal itself is not memoized, since its answer depends on
-the module's trait availability; its `Instantiations` goals are. Keying
-`Methods` by an availability key is not built yet; see #40.
+the module's trait availability; its `Instantiations` goals are.
 
 ## 7. Memoization And Budgets
 
@@ -2941,42 +2852,17 @@ A tuple template instance is an `Impl` choice and needs none of its own.
 
 ### 8.3 What Codegen Does With It
 
-**Rule TS-6. Codegen selects through owner lookup.** At an instance,
-every type is concrete. The design's `select` is a head match plus the
-plan's `Bind` steps: no proof, no depth limit, no fuel, since the checker
-proved the goal generically.
+**Rule TS-6. Codegen selects at concrete types.**
+`TableSolver::select` solves a concrete `Implements` goal using the
+program's build context and shared memo, with its own
+`Fuel::BODY_DEFAULT` and the trait-depth limit. `apply_binds_in` resolves
+impl arguments during head matching. An unsuccessful selection is an
+internal error. Mono also caches picks by concrete trait reference for
+the build (crates/hd_mono/DESIGN.md §13.2).
 
-- **Selection, then reconstruction.** A head match fixes only the impl
-  parameters that occur in the head. In
-  `impl[T < Display, I < Store[Item = T]] Summary for Feed[I]`, matching
-  `Feed[ConcreteStore]` fixes `I` but not `T`, and the selected method's
-  body needs `T`. So after the head match, the plan's `Bind` steps run in
-  plan order with concrete normalization, each fixing its target
-  parameter. Every parameter is fixed by the head or by a `Bind` step, or
-  resolution has rejected the impl as `unconstrained-impl-parameter`. The
-  returned `Selection` holds every impl argument.
-- **No depth limit at instances.** The spec's 64 counts from a use in
-  source. An instance of generic code may need a deep concrete proof that
-  no source use asked for, and the representation of generic code is
-  free ([`trait.bound.representation`](../../spec/lang/09-traits.md#r-trait.bound.representation)),
-  so this is no language error. Polymorphic recursion is stopped by the
-  instantiation depth limit instead
-  ([§13.4](../hd_mono/DESIGN.md#134-the-instantiation-depth-limit)).
-- **A failed select is an internal error**, never a user diagnostic.
-- **Default methods.** A `TraitMethod` call resolved to an impl that does
-  not write the method instantiates the trait's default body, with `Self`
-  set to the impl's target.
-- **Vtables.** For each `(type, trait reference)` that a coercion needs,
-  codegen selects the impl of the trait and of each supertrait.
-
-Implementation differs: `select` solves the concrete reference as a full
-`Implements` goal (`TableSolver::select`), with its own body fuel of 2^24
-steps and the 64-level depth limit, through the program build's context
-and the run's shared memo; `Bind` steps run inside the head match
-(`apply_binds_in`). The extra proof is wasted work at every instance, and
-a deep concrete proof that generic code needs fails as an internal error
-instead of selecting; see #40. Mono also keeps a per-build table of picks
-keyed by concrete trait reference (crates/hd_mono/DESIGN.md §13.2).
+A default method uses its trait's body with `Self` set to the impl's
+target. Vtable construction selects the concrete impls of the trait
+and its supertraits.
 
 ## 9. Trait Values And Dyn Types
 
@@ -3009,16 +2895,9 @@ follow the same per-member rule.
 
 ### 9.2 Vtable Shapes
 
-A **vtable shape** is computed once per trait and stored in the trait
-record:
-
-```rust
-pub struct VtableShape {
-    slots: Box<[SlotRef]>,   // the trait's own methods, in declaration order
-    supers: Box<[DefId]>,    // direct supertraits, in declared order; each a pointer to its vtable
-    type_id: bool,           // the trait is Inspectable or extends it
-}
-```
+`hd_mono::Cx::vtable` builds the layout from trait declarations and
+associated bindings, sharing a node per concrete type and trait
+reference. No `VtableShape` is stored in the trait record.
 
 - **Supertraits by pointer, not by copying their slots.** A diamond such as
   `Error < Display & Inspectable` shares one vtable per supertrait.
@@ -3026,9 +2905,6 @@ pub struct VtableShape {
   ([`trait.dyn.widen`](../../spec/lang/09-traits.md#r-trait.dyn.widen)).
 - **Method-level type and row parameters.** A method with one has no slot
   and is unavailable on `dyn`; only a generic bound reaches it.
-
-Implementation differs: no `VtableShape` is stored in the trait record;
-`hd_mono` lays out vtables itself; not judged.
 
 ### 9.3 Trait Values As Self Types
 
@@ -3103,24 +2979,9 @@ app.hd:12:9: unsatisfied-trait-bound: `Box[Handle]` does not implement `Eq`, bec
 hint: add `@derive(Eq)` to `struct Handle` (app.hd:3)
 ```
 
-Planned, not built:
-
-- with `--verbose`, a note listing the chain;
-- a missing-derive fix-it that inserts `@derive(Tr)` with any missing law
-  partners, when the leaf's type is the user's own and `Tr` has a
-  template;
-- near-miss messages: the `use` fix-it of [`trait.avail.suggest`](../../spec/lang/09-traits.md#r-trait.avail.suggest);
-  "`Money`'s `Add` gives `Out = i64`, but `Summable` requires
-  `Out = Money`";
-- overflow messages that show the first three goals of the chain and the
-  last.
-
 ### 10.4 One Diagnostic Per Root Cause
 
-The design's root key for a solver failure is the body plus the leaf
-goal's canonical key: ten `==` uses on a `Point` without `Eq` in one body
-give one error at the first use, with a note "and 9 more uses in this
-body". Planned, not built: today each use reports.
+Each use of a failed solver goal reports its diagnostic.
 
 A stalled goal still open at the end of the body becomes
 `cannot-infer-type`.
@@ -3213,9 +3074,3 @@ and environments are frozen and read through `&`.
 | memo invariance (`crates/hd_driver/tests/all/impl_universe.rs`) | two modules asking one open goal with different closures get their own answers, whichever runs first and on any thread count |
 | driver tests (`crates/hd_driver/tests/all/header_goals.rs`, `trials.rs` and others) | header answers across executors and edits, the instantiation choice's TIR |
 | stage cases (`crates/*/tests/cases/<topic>/`: `header-goals`, `sealed-rows`, `trials` and others) | the diagnostics or run output of one source: header goals, compiler-supplied rows, the instantiation choice |
-
-Planned, not built: an impl-set fuzzer against a naive recursive solver;
-a coherence fuzzer that enumerates ground types; a select-soundness check
-that re-solves at every instance; the pathological suite of section 13 at
-sizes `n` and `2n`, failing above an observed exponent of 1.2; a
-one-root-cause fuzzer.

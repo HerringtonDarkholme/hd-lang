@@ -15,34 +15,6 @@ must write the same Wasm bytes. It runs over the `examples/` samples;
 `crates/hd_driver/tests/all/generics_determinism.rs` and
 `rows_determinism.rs` run the same comparison over cache entries.
 
-What a cell must match. The matrix compares Wasm bytes today; the rest
-is the target:
-
-- **Semantic output must be identical** in every cell: diagnostics,
-  fix-its, exit status, test outcomes, written `.wasm` files, and every
-  cache key.
-- **Entry bytes** must be identical for equal keys. A warm run writes
-  fewer entries, so only entries under the same key are compared.
-- **Operational fields** (`modules_checked`, hit and miss counts,
-  timings) are compared against the expectation for the cell's cache
-  state, not across states.
-- **`fuel_used` per body** is semantic in test mode: equal across
-  threads, serial orders and a cold or warm solver memo
-  (crates/hd_check/DESIGN.md (type checking) rule TC-8, (trait solver)
-  rule TS-5).
-
-Planned, not built: these further dimensions.
-
-| Dimension | Values | Catches |
-| --- | --- | --- |
-| hasher seed | 3 seeds for every in-memory map | hash-map order leaking into output |
-| ID shift | the interners pre-filled with 0, 1,000 or 50,000 junk entries | any interned ID that is printed, sorted or hashed |
-| checkout path | two paths of different lengths | paths in keys |
-| cache state | cold; warm; warm after an unrelated edit | hits that differ from recomputation |
-| TIR emission | emit; no-emit (crates/hd_check/DESIGN.md (type checking) §1.5) | checking that depends on what was emitted (rule TC-3) |
-| platform | Linux, macOS, the browser build | platform-dependent ordering or hashing |
-| cases | the conformance suite, std, generated packages of 1k, 10k and 50k lines | |
-
 **Impl universes in both orders.**
 `crates/hd_driver/tests/all/impl_universe.rs`: modules A and B both ask
 `Receiver: Pick[?]`, and only A's closure holds
@@ -52,43 +24,10 @@ B none, with the same diagnostics.
 
 ### 8.2 Incremental Soundness
 
-`crates/hd_command/tests/all/edit_script.rs` puts a package through one
-edit of most kinds the table below lists (33 steps, and a second checkout
-path), and after each one compares a warm `hd check` with a clean one over
-a cache that holds std alone (#1801 draft 79). It does not yet script a
-user derivation template, a dependency's version, or the init order;
-`same_size_edit.rs` covers one edit through `hd build`.
-
-Planned, not built: the edit-script fuzzer applies random edits to a
-generated or fixture package.
-After each edit it runs an incremental check and a clean check with an
-empty `HD_CACHE`, and compares their outputs and entries byte for byte.
-The edit vocabulary:
-
-| Edit | Expected recheck (for `recheck-precision`) |
-| --- | --- |
-| private function body | that module only |
-| private header (signature, new private item) | that module; its unit's interface is rebuilt with the same deep hash |
-| public signature | the unit's modules and every module whose key includes a changed deep hash |
-| field type of a type reached only through a used signature (`service.load_user().name`) | the reader of `.name`, through the deep hash |
-| add, remove or redirect a `pub use` in a chain | every module that uses the re-exported name |
-| add or remove an impl for a public type; a blanket impl | dependents, and that trait's coherence |
-| add or remove an impl for a private type | that module and the trait's coherence; no dependent |
-| add an argument-owned impl, `impl Pick[Product] for Receiver`, in a unit that module A reaches only through another unit's body uses | A, whose `Instantiations` answer gains the impl; not module B, whose closure lacks the unit |
-| swap two overlapping impls of one trait, so that the other one ranks later | that trait's coherence reruns, and its report names the new later impl, as a clean run does |
-| add or remove `@derive`, edit a template body in another package | the modules that derive the trait |
-| edit a body in a template's module that no template reads | that module only |
-| inside a kept template body, move a statement out of an `if` to after it | the trait's unit gets a new api text hash; every module that derives the trait rechecks and matches a clean run |
-| change a template body's indentation width throughout | that module only; layout tokens are relative, so the api text hash is unchanged |
-| edit a top-level statement read in a multi-module init group | that module and the unit's init order |
-| edit a doc comment or a comment | that module rechecks under its new source hash; no dependent rechecks |
-| delete a file, then restore it | the right modules both times |
-| insert blank lines before a declaration that has a header or overlap diagnostic | that module only; every printed line is the new one |
-| rename the package, or change a manifest field that selects executables | everything; a manifest error stops before any cache lookup |
-| update a dependency without editing local files, then `hd test --affected` | the tests of programs that reach the dependency |
-| move `x.hd` to `x/mod.hd` | the unit's and its dependents' modules |
-| change a dependency version in `hd.toml`; change the std version | dependents of that package; everything |
-| check from a second checkout path | nothing (all keys equal) |
+`crates/hd_command/tests/all/edit_script.rs` applies a fixed sequence of
+package edits and compares each warm `hd check` with a clean check over
+a cache containing std alone. It also checks a second checkout path.
+`same_size_edit.rs` covers an edit through `hd build`.
 
 ### 8.3 Differential And Conformance Testing
 
@@ -102,16 +41,14 @@ The edit vocabulary:
   `crates/hd_command/tests/cli_conformance.rs` against the built `hd` binary,
   under the same rule; their rows are `cli/NAME`. Each tier prints its
   pass, known, fail and unsupported counts.
-- **Header pass against full parse.** The `hd_syntax` unit test
-  `skim_and_layout_reference_agree` compares body ranges from both.
-  Planned, not built: the same comparison on every fixture and std file.
-- Planned, not built: a **pathological suite** with an ill-typed variant
-  of each case, each within its time budget and with its limit
-  diagnostic, including the nested trial cases of
-  [crates/hd_check/DESIGN.md (type checking) §2.5](../../crates/hd_check/DESIGN.md#25-methods-and-operators).
-- Planned, not built: **fuzzing** the lexer, layout and parser with
-  `cargo fuzz` for panics and round-trip failures, and program
-  generators as portable tools that take any `hd` binary.
+- **Header pass against full parse.**
+  `crates/hd_syntax/tests/all/corpus.rs` compares skimmed body ranges
+  with the full parse over std, dogfood and example files
+  (`skim_and_full_parse_agree_on_skeletons`).
+- **Parser fuzzing.** `crates/hd_syntax/tests/all/fuzz.rs` runs
+  `fixed_budget_parser_fuzz_has_no_panic` with a deterministic byte
+  generator. `tools/tasks/fuzz-programs.hd` runs generated programs
+  through a selected `hd` binary.
 
 ### 8.4 Stage Fixtures
 
@@ -231,22 +168,10 @@ tuned for its own engine target. There is **one** `KNOWN_FAILURES.tsv`.
 A case that passes on one engine and fails on the other is a bug with
 its own issue, and its row names that engine.
 
-Implementation differs: the design ran the runtime cases in a headless
-browser (Chromium with and without JSPI, and Firefox) beside wasmtime.
-CI runs Node and wasmtime only, so SpiderMonkey and the JSPI path that
-the playground uses are not tested.
+CI runs the runtime conformance cases on Node and Wasmtime. It does not
+run that suite in Firefox or a browser JSPI configuration.
 
 ### 21.4 Codegen-Cache Soundness
-
-Planned, not built:
-
-- The edit-script fuzzer (§8.2) also builds: after each edit, an
-  incremental `hd build` and a clean one must write identical bytes.
-- **Provider order:** a function needing two providers, run with the
-  interners ID-shifted so the keys' `Ty` order reverses. The bytes are
-  identical, and each provider is still called in its own slot.
-- A verify mode that recomputes `check` and `link` entries on
-  hits and compares them.
 
 `wasmparser` reads linked modules in the driver's tests
 (`crates/hd_driver/tests/all/map_seed_runtime.rs`). A stage case that

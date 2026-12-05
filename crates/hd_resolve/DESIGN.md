@@ -181,28 +181,12 @@ The same facts make trait lookup local (§4.12.1).
 
 ### 4.10 Unit Interface Construction
 
-```rust
-pub struct UnitIface {
-    pub unit: UnitId,
-    pub blob: Arc<[u8]>,                     // the canonical bytes; also the cache payload; mapped when read from disk
-    pub reader: IfaceReader,                 // typed views over the blob's sections (§4.11.1)
-    pub api_hash: Hash128,                   // shallow: the blob's api sections
-    pub deep_hash: Hash128,                  // §4.11.3
-    pub heads_hash: Hash128,                 // every impl head, private targets included
-}
-```
-
-The in-memory interface is its blob: the builder writes the sections as
-struct-of-arrays records, and every reader, the building run included,
-reads them in place. There is no second, decoded copy.
-
-Implementation differs: `UnitIface` (`src/iface.rs:652`) holds decoded
-`items` and `exports` vectors with hash-map indexes, the blob, `api_hash`,
-`deep_hash`, anchors (`spans`), `private_names`, `loop_names` and a REPL
-input's `module_uses`. A cache hit decodes every item
-(`decode_items`, `src/iface.rs:1146`). This is worse: a run that names a
-few items of a large std unit decodes all of them, and every interface
-exists twice in memory.
+`UnitIface` (`src/iface.rs`) holds the unit path, `Items`, exports,
+lookup indexes, the blob and its API, heads and deep hashes. It also
+keeps diagnostic anchors, private and looping names, and REPL module uses.
+`Items` holds decoded items for an interface built in the current run;
+on a cache hit, `decode_lazy_in` retains the blob and decodes each item
+into its `OnceLock` slot on first use.
 
 **Algorithm** for unit `F`, once the interfaces of the units it uses
 are frozen (`build_unit`, `src/lower.rs`):
@@ -247,11 +231,6 @@ are cheap to derive, so the interface does not store them.
 After step 6 the interface is usable: dependents may read it. The
 stage-B checks of §4.10.1 run next, in their own task, and no dependent
 reads their result.
-
-Planned, not built: validate on write. Every `DefId` the api sections
-mention is exported from its unit, or is a hidden item of this unit;
-a failure is an internal compiler error naming the item. Debug builds
-decode the written bytes and compare them with the in-memory interface.
 
 **Alias parameters are positional.** An alias item's body, generics'
 bounds and defaults name the alias's own parameters as
@@ -304,23 +283,14 @@ the module file's zero offset.
   so it needs only the parameter's type and the fact that a default
   exists.
 - **Facts carry their type only.** A check needs only a fact's type.
-  Values are computed once, at compile time, by the backend's evaluator.
-- **Hidden items and their closure.** A template body may name private
-  items of its trait's module. The interface holds each such item's
-  record in the `hidden` section, plus, transitively, every private type
-  its signature names, with that type's fields, variants and the methods
-  the template body names. All of it comes from headers and the
-  template's resolution table, never from a body, because every hidden
-  function has a written result type and its omitted `$` clause means
-  the empty row (§4.10.1). So a hidden helper's body edit changes no
-  interface byte. User code cannot name a hidden item.
+  Values are computed by runtime getter bodies.
 
-Implementation differs: interfaces carry no templates and no hidden
-items, and the template body is read from source. Keys stand in for
-the blob: a module's check key and `HeaderCheck` key take the template
+Interfaces carry no template bodies or their hidden-helper closure;
+template bodies are read from source. Keys cover those reads: a module's
+check key and `HeaderCheck` key take the template
 text hash of each user template module in the closure
-(`template_hashes`, `crates/hd_driver/src/lib.rs:4169`). That hash
-(`template_text_hash`, `crates/hd_syntax/src/skim.rs:347`) covers the
+(`template_hashes`, `crates/hd_driver/src/lib.rs`). That hash
+(`template_text_hash`, `crates/hd_syntax/src/skim.rs`) covers the
 module's API text and top-level statements, every method body of an
 implementation written with `by` (the template's own), and every body
 whose function a caller sees inferred parts of: an omitted result, or a
@@ -331,19 +301,17 @@ template's. The hidden-helper result rule is
 checked in the template module's body task (`Results::template_names`,
 `crates/hd_check/src/results.rs:140`), not in stage A. The row rule is
 not: a hidden helper's omitted row is inferred from its body, so the
-hash keeps such bodies. This is worse: a header edit anywhere in a
+hash keeps such bodies. A header edit anywhere in a
 template's module, or a body edit of a private helper that omits its
 row, rechecks every module that derives one of the module's templates.
 A body edit elsewhere in the module rechecks no other module.
 
-**Two hashes, two readers.** `api_hash` and `deep_hash` cover what a
-dependent's check can read: public items, and impl heads whose target
-and trait are both nameable outside their module. Impl heads for private
-types go only into `heads_hash`, which coherence reads (§4.12.3). A
-dependent cannot name a private type, and a private type cannot appear in
-a public signature
-([`module.vis.signature`](../../spec/lang/10-modules.md#r-module.vis.signature)).
-So adding `impl Display for PrivateThing` rechecks no dependent.
+**Two hashes, two readers.** The blob carries every impl.
+`heads_hash` hashes the whole blob; `api_hash` hashes it re-encoded
+without `private_impl_items`: impls whose trait or target head is a
+private declaration of the unit, and their members. Coherence and the
+unit's own header check read `heads_hash` too. A private type inside
+an impl argument still contributes to `api_hash`.
 
 The blob also carries each private type declaration that a kept item's
 header reaches, at any depth (`interface_items`): a dependent's solver
@@ -361,18 +329,6 @@ trait and target, whatever `Product`'s visibility, so its head is in
 its dependency closure, the same closure that filters the candidate
 directory (§4.12.1). So the deep hashes already cover every
 argument-owned impl a check can see.
-
-Implementation differs:
-- **The blob.** It still carries every impl (`interface_items`).
-- **The two hashes.** `heads_hash` is the hash of the whole blob.
-  `api_hash` is the hash of the blob re-encoded without
-  `private_impl_items`: the impls whose trait, or whose target's head
-  type, is a private declaration of the unit, with their members. The
-  driver stores that hash in the interface entry.
-- **The readers.** Coherence and the unit's own header check key on
-  `heads_hash` too.
-- **Conservative.** A private type in an impl's arguments, as in
-  `impl Show for List[Private]`, still counts toward `api_hash`.
 
 **Complexity.** Linear in the unit's header tokens plus the use worklist.
 A unit task cannot be split, so one very large unit bounds the wall
@@ -437,59 +393,22 @@ Every header rule runs in exactly one of three stages:
 
 #### 4.11.1 Layout
 
-```text
-header      magic "HDIF", format version, toolchain key, unit stable path,
-            flags, section count
-sections    (kind, offset, length, Hash128) per section
-strings     length-prefixed UTF-8, sorted, deduplicated
-paths       StablePath records over string offsets
-types       the InternPool's tag, data and extra columns, with blob-local operands
-items       ItemRecord, in (module path, source order)
-exports     (module, name) -> item, sorted by bytes, for binary search
-private_names (module, name), sorted; no signature
-impls       ImplRecord: head, bounds, owner module, by-clause, api or heads-only
-templates   template headers; bodies as token text plus a resolution table
-            (path node -> stable path in the trait's module)
-hidden      hidden items and their private type closure, in the item record shape
-item_hash   (item index, shallow Hash128, deep Hash128)
-mentions    (unit stable path, deep hash) of every other unit named
-anchors     declaration-relative anchors for items and diagnostics
-diags       stage-A header diagnostics, spans relative to their declaration (outside every api hash)
-```
+The driver stores nine interface sections (`Run::unit_iface`): the
+items blob, stage-A diagnostics, anchors, private names, loop names,
+REPL module uses, the API hash, mentioned-unit hashes and documentation.
+The items blob holds entry-local string, path and type tables, an item
+index and variable-length item records, followed by exports.
 
-- Every section's row layout is in
-  [docs/compiler/data-structures.md §3.16](../../docs/compiler/data-structures.md#316-the-unit-interface-in-memory-and-as-a-blob).
-- Records are fixed-width, little-endian and 8-byte aligned, with `u32`
-  offsets into the blob. A reader casts `&[u8]` to record slices after
-  checking bounds and alignment once per section.
-- `private_names` and `anchors` are outside `api_hash`, `deep_hash` and
-  `heads_hash`. They affect diagnostics only.
-- **Lazy decode.** `decode_lazy` reads a blob's tables, item index and
-  exports, and leaves each item record to decode on first use (`Items`). A run that names 5 items of a 200-item
-  std unit decodes 5 items.
-- **Canonical bytes.** Records are ordered by stable content: module path,
-  source order, sorted names. Never by run IDs or hash-map order. Two runs
-  on the same inputs write the same bytes.
-- **Templates.** A template body is checked again at each opt-in, in the
-  deriving module ([`annot.template.checked`](../../spec/lang/14-annotations.md#r-annot.template.checked)),
-  but its names resolve in the trait's module. So the blob stores the body
-  as token text plus the resolution table.
-
-Implementation differs: the interface entry is six sections
-(`crates/hd_driver/src/lib.rs`, `unit_iface`'s `record_iface`): the items
-blob (`encode_items`: entry-local string, path and type tables, then
-items and exports sorted by module and name), stage-A diagnostics,
-anchors, private names, loop names, and REPL module uses. Items are
-variable-length records decoded all at once. This is worse for the same
-reason as §4.10: no lazy decode. Canonical bytes hold.
-
-#### 4.11.2 Per-Item Hashes
-
-Planned, not built: each item has a shallow hash (its record and the
-type records it reaches) and a deep hash folded per SCC of the unit's
-item-mention graph, stored with the interface. Keys stay per unit; the
-stored hashes would let a later switch to keys per used item (Pyrefly,
-gopls typerefs) change keys, not the format.
+- **Lazy decode.** `decode_lazy_in` reads tables, item indexes and
+  exports; `Items::get` decodes each record once, on demand. An interface
+  built in the current run starts with its decoded items.
+- **Diagnostic data.** Private names, anchors and documentation stay
+  outside semantic hashes. REPL module uses affect later name resolution
+  and contribute to the API hash when present.
+- **Canonical bytes.** Records are ordered by stable content, never
+  by run IDs or hash-map iteration. Equal inputs produce equal bytes.
+- **Templates.** Bodies are loaded from source and checked again at
+  each opt-in in their defining scope (§4.10).
 
 #### 4.11.3 The Deep Hash
 
@@ -596,16 +515,8 @@ reported as `trait-resolution-depth`.
   key changed, reading the others' findings from the package's
   coherence rows (`Universe::trait_overlaps`, `Universe::coh_key`;
   [crates/hd_cache/DESIGN.md §5.3](../hd_cache/DESIGN.md#53-key-composition)).
-- **Near-linear, not pairwise.** Numeric-family heads expand to their
-  members first. All ground heads go into a hash set and a ground trie.
-  Then each generic head, in content order, queries the generic trie (a
-  discrimination tree with impl parameters as wildcards) and the ground
-  trie before it is inserted, so the result does not depend on source
-  order. Each candidate pair is confirmed by unification after renaming
-  apart ([crates/hd_check/DESIGN.md (trait solver) §5.2](../hd_check/DESIGN.md#52-the-overlap-check)).
-  Heads that differ at a constructor cost time linear in their total
-  size, not one check per pair.
-  Implementation differs: `Universe::trait_overlaps` keeps no tries.
+- **Candidate filtering.** `Universe::trait_overlaps` filters heads
+  by their outer constructors before unification (`src/header.rs`).
   - **Keys.** It sorts each trait's heads in content order and keys each
     head by the outer constructor of its target and of its first trait
     argument (`head_key`). A parameter, or a tuple with a rest, is a

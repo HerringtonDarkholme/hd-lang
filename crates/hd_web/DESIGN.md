@@ -44,6 +44,10 @@ rather than a build error. The size gate in
 `website/test/web-compiler-smoke.ts` has a floor as well as a ceiling to catch
 that shrink.
 
+The web build script builds both modules with the same web profile and
+relocation compression, and copies them beside the worker. The compiler
+has no normal dependency on `wasmprinter`; native tests use a dev dependency.
+
 ## 2. How Std Reaches the Compiler
 
 `hd_driver/build.rs` emits a separate browser source bundle. The asset
@@ -57,9 +61,6 @@ alive across compiles, so interfaces and checks for reached std units are
 reused. The bundle is independently cacheable and contains no native
 manifest's lexical metadata. Compiler-generated `rt/entry/mod.hd` glue is
 still supplied by the driver.
-
-Planned, not built: a prebuilt std pack of checked interface blobs
-([std bootstrap](../../docs/compiler/std-bootstrap.md)).
 
 ## 3. The JS API and the Host
 
@@ -257,19 +258,6 @@ browser must support the emitted multi-memory and multi-value features.
 - **Q1. Exports use `#[unsafe(no_mangle)]`.** Four hand-written exports
   in one `exports` module of `hd_web`, with `#[allow(unsafe_code)]` on
   that module only and no unsafe blocks. No wasm-bindgen.
-
-## 7. Later
-
-In rough order, none built:
-
-1. panic positions through a `locate(frames)` call on the session;
-2. IndexedDB persistence of store entries (crates/hd_cache/DESIGN.md §5.8);
-3. stepping slices with cancel on edit (crates/hd_sched/DESIGN.md §6.2);
-4. a threaded browser build (#189).
-
-The web build script builds both modules with the same web profile and
-relocation compression, and copies them beside the worker. The compiler
-has no normal dependency on `wasmprinter`; native tests use a dev dependency.
 
 ## Web Unicode Normalization
 

@@ -141,10 +141,9 @@ The design record in #182 is closed; no implementation ticket is open.
 
 ### 18.6 Measured Choices
 
-- The dev pipeline's Cranelift setting is chosen by spike T1
-  ([docs/compiler/tiering.md §7.2](tiering.md#72-spike-0c-additions)),
-  which has not run. Until then dev uses `None` with the backtracking
-  allocator.
+The dev pipeline uses Cranelift `OptLevel::None`; the optimized pipeline
+uses `OptLevel::Speed` (`hd_run_wasmtime::EngineConfig::pipeline`).
+Neither overrides Wasmtime's register allocator.
 
 ### 18.7 As Built: The wasmtime Host
 
@@ -375,9 +374,7 @@ both, the earlier wins.
 - **Order.** Results are printed in content order by the release cursor,
   whatever order workers finish in.
 
-Planned, not built: structured assert diffs, where a failed
-`assert_equal` lists only the differing paths (`.items[2].price: 3 != 4`).
-Today it shows both values as `debug` renders them
+A failed `assert_equal` shows both values as `debug` renders them
 ([`module.testing.assert-equal-debug`](../../spec/lang/10-modules.md#r-module.testing.assert-equal-debug)).
 
 Runtime `std.testing.skip` ends the execution instance with an ignored
@@ -391,10 +388,9 @@ The playground runs a program's tests in its compiler worker with the same
 case loop as `hd test` on Node (`host/cases.ts`). The JS host implements
 `TestRunner` and `TestExecution`, and runs the property engine module
 that the web build ships beside the std bundle
-(`tools/tasks/build-web-compiler.hd`). Implementation differs: every body
-run, property cases included, gets a fresh `WebAssembly.Instance`, where
-§19.4 keeps the instance after a pass. Not judged: results can differ
-only for a property whose cases leave state behind.
+(`tools/tasks/build-web-compiler.hd`). A property reuses the preceding
+instance after a successful run when the property engine permits it
+(`host/cases.ts`, `runPropertyCases`).
 
 ## 22. Resource Limits
 

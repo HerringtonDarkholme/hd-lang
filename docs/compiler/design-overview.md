@@ -1,8 +1,6 @@
 # New Compiler: Detailed Design
 
 Status: design record; may lag the code. The code and the spec win.
-Each "Implementation differs" note marks a place where the code is
-behind this design.
 
 Part of the [compiler design](ARCHITECTURE.md).
 
@@ -47,14 +45,14 @@ Part of the [compiler design](ARCHITECTURE.md).
 `═══►` marks a cache boundary. Every boundary is content-addressed through
 the `CacheStore` interface
 ([crates/hd_cache/DESIGN.md](../../crates/hd_cache/DESIGN.md)). Nothing
-crosses a boundary by an in-memory ID. `Body(m)` is one scheduled task per
-module; the individual bodies remain the logical units for determinism,
-fuel and TIR.
+crosses a boundary by an in-memory ID. On a miss, `ModulePrep(m)` checks
+the module's bodies and publishes its result before returning. Individual
+bodies remain the logical units for determinism, fuel and TIR.
 
 A warm run reads and hashes only the source files whose stamps changed
 (the stat manifest, [crates/hd_cache/DESIGN.md §5.5](../../crates/hd_cache/DESIGN.md#55-the-stat-manifest-and-change-detection)).
-Planned, not built: a `pkgres` entry that answers a warm run with no
-edit from one key.
+A warm `hd check` reads a stored package result from `depfiles` when its
+run-input key hits (`hd_driver/src/package_result.rs`).
 
 ### 1.2 Stages
 
@@ -68,26 +66,24 @@ edit from one key.
 | Module prep | module tree, interfaces of the unit's closure | module scope, inferred results | module | inside `check` | |
 | Body check | body tree, frozen tables | TIR, diagnostics, facts | module (all its bodies) | inside `check` | |
 | Module finish | the module's body results | the `check` entry | module | `check` | `check_key` |
-| Test overlay | `tests:` block and doc tests of a module | TIR, diagnostics | module | see below | |
-| Coherence | impl heads of the traits whose `coh_key` changed | `overlapping-impl` | one task per changed trait | `coh` part of `graph` | trait path plus sorted head hashes |
+| Test overlay | `tests:` block and doc tests of a module | TIR, diagnostics | module | `check`, role `test` | `check_key` |
+| Coherence | impl heads of the traits whose `coh_key` changed | `overlapping-impl` | one task over changed traits | `coh` part of `graph` | trait path plus sorted head hashes |
 | Init order | init summaries of a unit's modules | statement order, `top-level-read-before-initialization` | unit | `init` part of `graph` | `init_key` |
 | Package result | all of the above | sorted diagnostics, summary | package | no | |
 | Collect, Link | TIR, interfaces | Wasm | program | `link` per program; `owned` per std or package body and per generic instance in a dev build | `prog_key`; `owned_std_key`, `package_owned_key`, `instance_owned_key` |
 
-Implementation differs: one `Coherence` task, not one per trait
-(`crates/hd_driver/src/lib.rs`, `fn coherence`). It runs when any
+`Coherence` (`hd_driver::Run::coherence`) runs when any
 interface changes, and checks again only the traits whose `coh_key`
 changed, reading the rest from the package's coherence rows
 (`crates/hd_cache/DESIGN.md` §5.3).
 
-Implementation differs: under `hd test` and `hd check --tests` the
-package's modules are checked with their `tests:` blocks into `check`
-entries of role `test`; no `check-test` entry is written; not judged.
+Under `hd test` and `hd check --tests`, the package's modules are checked
+with their `tests:` blocks into `check` entries of role `test`.
 
 ### 1.3 The Task Graph
 
 ```text
-Skim(f) ──► UnitGraph ──► UnitIface(F) ──► ModulePrep(m) ──► Body(m) ──► ModuleFinish(m) ──┐
+Skim(f) ──► UnitGraph ──► UnitIface(F) ──► ModulePrep(m) ──────────────────────────────────┐
                 │              │    └──► HeaderCheck(F) ─────────────────────────────────────────┤
                 │              └──► Coherence ───────────────────────────────────────────────────┤
                 └── UnitIface(G) for each unit G that F uses                                 ▼
@@ -100,7 +96,7 @@ Skim(f) ──► UnitGraph ──► UnitIface(F) ──► ModulePrep(m) ─�
 - A `HeaderCheck(F)` task waits for the interfaces of F's closure. No
   check waits for it; `PackageResult` does.
 - A `ModulePrep(m)` task waits for the interfaces of its unit's
-  closure, then creates `Body(m)` and `ModuleFinish(m)`.
+  closure, then checks and publishes the module on a cache miss.
 - The driver interns one `ImplUniverseId` per solving context: the
   module's bodies, its test overlay, each `HeaderCheck(F)` and each
   derive instance ([crates/hd_sched/DESIGN.md §6.1](../../crates/hd_sched/DESIGN.md)).
@@ -157,8 +153,7 @@ crates, and the back half (`hd_mono`, `hd_opt`, `hd_wasm`) depends on
    (`crates/hd_diag/src/codes.rs`) is generated from the spec's code list
    by `tools/tasks/diagnostic-codes.hd`. `hd_driver`'s `build.rs` generates
    an external native std manifest and a separate browser source bundle.
-   Std sources are never embedded. A prebuilt interface pack remains
-   planned, not built ([std bootstrap](std-bootstrap.md)).
+   Std sources are never embedded.
 3. **The driver owns no host facilities.** `hd_driver` takes its sources,
    cache, executor and clock from the caller; it has no `std::fs`,
    `std::process` or `Instant`. Sources come through `SourceSet`, the
