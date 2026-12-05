@@ -682,7 +682,7 @@ impl ReplSession {
 /// One persistent Node session. Its protocol carries output and guest
 /// reads in order; the real standard input is never the control pipe.
 pub(crate) struct NodeSession {
-    child: std::process::Child,
+    child: crate::node_job::NodeChild,
     control: std::process::ChildStdin,
     replies: std::io::BufReader<std::process::ChildStdout>,
     scratch: crate::node::Scratch,
@@ -704,7 +704,8 @@ const CLOSE_BOUND: std::time::Duration = std::time::Duration::from_secs(5);
 impl NodeSession {
     fn new(io: HostIo, cwd: &std::path::Path) -> Result<Self, String> {
         let scratch = crate::node::Scratch::new(&[])?;
-        let mut command = crate::node::node_command();
+        let mut command =
+            crate::node::node_command().map_err(|error| format!("node supervisor: {error}"))?;
         // Node exits on its own once the session returns: `process.exit`
         // can deadlock Node v26 in its platform shutdown, a main thread
         // joining a Maglev compile thread that waits for its GC (#2486).
@@ -724,12 +725,12 @@ impl NodeSession {
         io: HostIo,
     ) -> Result<Self, String> {
         use std::process::Stdio;
-        let mut child = command
+        command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
+            .stderr(Stdio::inherit());
+        let mut child = crate::node_job::spawn(command, false)
             // cost: one Node process per session.
-            .spawn()
             .map_err(|error| format!("the Node session: {error}"))?;
         let control = child
             .stdin
@@ -1061,7 +1062,7 @@ mod tests {
     fn a_session_node_that_never_exits_after_close_is_killed() {
         use std::time::{Duration, Instant};
         let scratch = crate::node::Scratch::new(&[]).unwrap();
-        let mut command = crate::node::node_command();
+        let mut command = crate::node::node_command().unwrap();
         command.args(["--eval", "setInterval(() => {}, 1000);"]);
         let io = super::HostIo {
             out: Box::new(std::io::sink()),

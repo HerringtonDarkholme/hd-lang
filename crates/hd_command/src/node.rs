@@ -455,32 +455,26 @@ impl NodeInstance {
         }
         let _ = std::io::stdout().flush();
         // cost: one Node process per program run.
-        let status = node_command()
+        let mut command = match node_command() {
+            Ok(command) => command,
+            Err(error) => return Outcome::Internal(format!("node supervisor: {error}")),
+        };
+        command
             .arg(dir.0.join("run.js"))
             .arg(dir.0.join("main.wasm"))
             .arg(&config)
-            .args(&self.args)
-            .spawn()
-            .and_then(|mut child| {
-                #[cfg(unix)]
-                let _foreground = match hd_run::foreground::Foreground::give_to(child.id()) {
-                    Ok(guard) => guard,
-                    Err(error) => {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        return Err(error);
-                    }
-                };
-                #[cfg(unix)]
-                {
-                    relay.attach(&child)?;
-                    relay.wait(&mut child)
-                }
-                #[cfg(not(unix))]
-                {
-                    child.wait()
-                }
-            });
+            .args(&self.args);
+        let status = crate::node_job::spawn(command, true).and_then(|mut child| {
+            #[cfg(unix)]
+            {
+                relay.attach(&child)?;
+                relay.wait(&mut child)
+            }
+            #[cfg(not(unix))]
+            {
+                child.wait()
+            }
+        });
         if let Ok(text) = std::fs::read_to_string(&frames)
             && let Ok(raw) = serde_json::from_str(&text)
             && let Ok(mut trace) = self.trace.lock()
@@ -525,7 +519,7 @@ impl NodeInstance {
 
 /// SIGUSR2 only announces new bytes; the queue retains each original kind.
 #[cfg(unix)]
-const FORWARD: nix::sys::signal::Signal = nix::sys::signal::Signal::SIGUSR2;
+pub(crate) const FORWARD: nix::sys::signal::Signal = nix::sys::signal::Signal::SIGUSR2;
 
 #[cfg(unix)]
 struct SignalRelay {
@@ -601,7 +595,10 @@ impl SignalRelay {
         Ok(())
     }
     /// Waits for the [attached](Self::attach) `child` to end and reaps it.
-    fn wait(&self, child: &mut std::process::Child) -> std::io::Result<std::process::ExitStatus> {
+    fn wait(
+        &self,
+        child: &mut crate::node_job::NodeChild,
+    ) -> std::io::Result<std::process::ExitStatus> {
         use std::sync::PoisonError;
         // Keep the PID waitable until forwarding is disabled. This prevents a
         // late broker callback from signalling a reused PID after reaping.
@@ -715,8 +712,8 @@ impl TestHost {
     }
     /// Spawns `command` and attaches the relay to it.
     /// cost: one process per call; callers start one per test command or program.
-    fn spawn(&self, command: &mut Command) -> Result<std::process::Child, String> {
-        let child = command.spawn().map_err(|e| format!("node: {e}"))?;
+    fn spawn(&self, command: Command) -> Result<crate::node_job::NodeChild, String> {
+        let child = crate::node_job::spawn(command, false).map_err(|e| format!("node: {e}"))?;
         #[cfg(unix)]
         if let Err(error) = self.relay.attach(&child) {
             let mut child = child;
@@ -726,7 +723,10 @@ impl TestHost {
         }
         Ok(child)
     }
-    fn wait(&self, child: &mut std::process::Child) -> Result<std::process::ExitStatus, String> {
+    fn wait(
+        &self,
+        child: &mut crate::node_job::NodeChild,
+    ) -> Result<std::process::ExitStatus, String> {
         #[cfg(unix)]
         let status = self.relay.wait(child);
         #[cfg(not(unix))]
@@ -734,7 +734,7 @@ impl TestHost {
         status.map_err(|e| format!("node: {e}"))
     }
     /// Stops a host that broke its protocol.
-    fn kill(&self, child: &mut std::process::Child) {
+    fn kill(&self, child: &mut crate::node_job::NodeChild) {
         let _ = child.kill();
         let _ = self.wait(child);
     }
@@ -1146,8 +1146,25 @@ fn grants_json(g: &Grants) -> String {
 const NODE_STACK_KIB: u64 = 16 << 10;
 
 /// `node` with the program's stack ([`NODE_STACK_KIB`]).
-pub(crate) fn node_command() -> Command {
+#[cfg_attr(
+    any(test, not(any(unix, windows))),
+    expect(
+        clippy::unnecessary_wraps,
+        reason = "only the CLI supervisor needs current_exe; tests use Node directly"
+    )
+)]
+pub(crate) fn node_command() -> std::io::Result<Command> {
     // cost: one getrlimit and at most one setrlimit per `hd` process.
+    // The private supervisor is this CLI executable. Unit-test executables
+    // have the test harness's entry point; CLI integration tests cover the
+    // real helper, while these tests still use Node directly.
+    #[cfg(all(not(test), any(unix, windows)))]
+    let mut command = {
+        let mut command = Command::new(std::env::current_exe()?);
+        command.arg("--node-job").arg(node_program());
+        command
+    };
+    #[cfg(any(test, not(any(unix, windows))))]
     let mut command = Command::new(node_program());
     // A host must never inherit ownership of its caller's process group.
     #[cfg(unix)]
@@ -1158,7 +1175,7 @@ pub(crate) fn node_command() -> Command {
     if node_stack_raised() {
         command.arg(format!("--stack-size={NODE_STACK_KIB}"));
     }
-    command
+    Ok(command)
 }
 
 /// Whether this process's stack limit, which Node's main thread inherits,
@@ -1289,16 +1306,16 @@ pub(crate) fn run_batch(
         .map_err(|error| format!("{}: {error}", config.display()))?;
     // cost: one Node process per hd test command, shared by all programs;
     // compiled module storage is linear in the command's module bytes.
-    let mut child = host.spawn(
-        node_command()
-            .arg(dir.0.join("test.js"))
-            .arg("--batch")
-            .arg(config)
-            .current_dir(cwd)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped()),
-    )?;
+    let mut command = node_command().map_err(|error| format!("node supervisor: {error}"))?;
+    command
+        .arg(dir.0.join("test.js"))
+        .arg("--batch")
+        .arg(config)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = host.spawn(command)?;
     let stdout = child.stdout.take().ok_or("node: no standard output")?;
     let stderr = child.stderr.take().ok_or("node: no standard error")?;
     std::thread::scope(|scope| {
@@ -1404,7 +1421,7 @@ fn run_host(
     )
     .map_err(|e| format!("{}: {e}", config.display()))?;
     // cost: one Node process per test program, which runs its cases.
-    let mut command = node_command();
+    let mut command = node_command().map_err(|error| format!("node supervisor: {error}"))?;
     command
         .arg(dir.0.join("test.js"))
         .arg(dir.0.join("main.wasm"))
@@ -1413,12 +1430,11 @@ fn run_host(
         command.current_dir(cwd);
     }
     // cost: the one Node process of this test program.
-    let mut child = host.spawn(
-        command
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped()),
-    )?;
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = host.spawn(command)?;
     let stdout = child.stdout.take().ok_or("node: no standard output")?;
     let tests: Vec<u32> = cases.iter().map(|c| c.test).collect();
     let read = read_results(BufReader::new(stdout), &tests, done);
@@ -1539,7 +1555,7 @@ mod tests {
         use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
         const GUARD: &str = "HD_NODE_GROUP_TEST_GUARD";
         if std::env::var_os(GUARD).is_some() {
-            for mut node in [super::node_command(), hd_testkit::node::command()] {
+            for mut node in [super::node_command()?, hd_testkit::node::command()] {
                 let mut child = node
                     .args([
                         "-e",

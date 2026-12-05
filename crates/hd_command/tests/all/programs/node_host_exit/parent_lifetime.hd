@@ -1,0 +1,16 @@
+use std.cli.{Args, args}
+use std.process.{Process, id}
+use std.time.{Clock, sleep}
+
+fn busy(stop: i32) -> i32:
+    let total: i32 = 0
+    while total != stop:
+        total = (total + 1) % 1000
+    total
+
+pub fn main!() -> void $ Args + Console + Process + Clock:
+    println(id())
+    if args().contains(&"busy"):
+        println(busy(-1))
+    else if !args().contains(&"exit"):
+        sleep!(60s)
