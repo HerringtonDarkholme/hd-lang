@@ -1139,7 +1139,7 @@ pub fn run!() -> Result[void, ServerError] $ HttpServer:
 12. r[std-http.serve.cancelled] When `cancelled!(id)` completes before the handler returns, the handler is cancelled with the same cleanup bound, and `serve!` sends no response.
 13. r[std-http.serve.respond-error] A `respond!` error other than `Expired` ends the request `Failed`, ends its worker, and is returned by `serve!` as an `accept!` error is.
 14. r[std-http.serve.expired] A `respond!` error `Expired` is not an error of `serve!`: its worker accepts the next request.
-15. r[std-http.serve.request-end] The end passed to `finish` is `Failed` when the response was not sent whole, else `Abandoned` when a cleanup was cut short, else `Completed`.
+15. r[std-http.serve.request-end] The end passed to `finish` is `Failed` when a response began and was not sent whole, else `Abandoned` when a cleanup was cut short, else `Completed`.
 16. r[std-http.serve.clock] The deadline, cleanup and `after` bounds run on the clock `clock(id)` returns for the request.
 17. r[std-http.serve.provider-calls] `serve!` calls the provider through its installed `HttpServer`, so calls from several workers wait at once without a borrow conflict.
 
@@ -1241,6 +1241,89 @@ implements it is a provider too.
 | `Closed` | none | `the server is closed` |
 | `Expired` | none | `the request lease expired` |
 | `Other` | `message: string` | the message |
+
+### Wire Server Contract
+
+A host serves through `WireServer`, a public `@host` trait over wire
+messages, as `WireHttp` is for the client. A private hd adapter makes it an
+`HttpServer`, so every host runs the same `serve!`.
+
+```hd
+use std.console.{Console, MemoryConsole}
+use std.http.{
+    CancelReason,
+    Http,
+    RequestEnd,
+    RequestId,
+    ScriptedHttp,
+    ServerError,
+    ServerLimits,
+    WireIncoming,
+    WireResponse,
+    WireServer,
+}
+use std.time.{Clock, ManualClock, Timestamp}
+
+struct Closed:
+    clock: *mut ManualClock
+
+impl WireServer for Closed:
+    fn start!(&mut self, limits: ServerLimits) -> Result[ServerLimits, ServerError]:
+        .Ok(limits)
+    fn accept!(&mut self) -> Result[WireIncoming?, ServerError]:
+        .Ok(.None)
+    fn read!(&mut self, _id: RequestId, _max: usize) -> Result[List[u8], ServerError]:
+        .Ok([])
+    fn respond!(&mut self, _id: RequestId, _head: WireResponse, _more: bool) -> Result[void, ServerError]:
+        .Ok(())
+    fn write!(&mut self, _id: RequestId, _chunk: List[u8]) -> Result[void, ServerError]:
+        .Ok(())
+    fn cancelled!(&mut self, _id: RequestId) -> CancelReason:
+        .Stopping
+    fn finish(&mut self, _id: RequestId, _end: RequestEnd) -> void:
+        pass
+    fn client(&mut self, _id: RequestId) -> *mut dyn Http:
+        ScriptedHttp::new()
+    fn clock(&mut self, _id: RequestId) -> *mut dyn Clock:
+        self.clock
+    fn console(&mut self, _id: RequestId) -> *mut dyn Console:
+        MemoryConsole::new()
+```
+
+1. r[std-http.wire-server.trait] `std.http.WireServer` is a public `@host` trait with the methods in the following table.
+
+| Method | Result |
+| --- | --- |
+| `start!(&mut self, limits: ServerLimits)` | `Result[ServerLimits, ServerError]`, the limits in force, lowered by the platform |
+| `accept!(&mut self)` | `Result[WireIncoming?, ServerError]`, `.None` once a stop has begun |
+| `read!(&mut self, id: RequestId, max: usize)` | `Result[List[u8], ServerError]`, at most `max` further body bytes, empty at the end |
+| `respond!(&mut self, id: RequestId, head: WireResponse, more: bool)` | `Result[void, ServerError]`, the status, headers and first bytes |
+| `write!(&mut self, id: RequestId, chunk: List[u8])` | `Result[void, ServerError]`, once the host has room for `chunk` |
+| `cancelled!(&mut self, id: RequestId)` | `CancelReason`, when the request must stop |
+| `finish(&mut self, id: RequestId, end: RequestEnd)` | `void`, releasing the request |
+| `client(&mut self, id: RequestId)` | `*mut dyn Http` |
+| `clock(&mut self, id: RequestId)` | `*mut dyn Clock` |
+| `console(&mut self, id: RequestId)` | `*mut dyn Console` |
+
+2. r[std-http.wire-server.incoming] `WireIncoming` has the public fields `id: RequestId`, `request: WireRequest`, `more: bool = false`, `client_address: string = ""`, `budget: Duration` and `scoped: bool = false`.
+3. r[std-http.wire-server.more] When `more` is set, `request.body` holds the first `body` bytes of the limits in force, and `read!` returns the rest.
+4. r[std-http.wire-server.respond-more] `respond!` with `more` set promises further chunks through `write!`; the body ends at `finish`.
+5. r[std-http.wire-server.finish-failed] `finish` with `Failed` cuts a streamed body short, as an HTTP/1.1 connection close or an HTTP/2 reset does.
+6. r[std-http.wire-server.adapter] A host that provides `WireServer` provides `HttpServer` through the hd adapter, whose behaviour is the rules of this section.
+7. r[std-http.wire-server.adapter-start] The adapter's `start!` passes its limits to the host's `start!`, and keeps the limits the host returns.
+8. r[std-http.wire-server.adapter-incoming] The adapter converts each request with `request_from_wire`; an empty `client_address` is `.None`.
+9. r[std-http.wire-server.adapter-upload] A request with `more` set gets an upload body whose further bytes `reader()` reads through `read!`.
+10. r[std-http.wire-server.adapter-invalid] A request that `request_from_wire` refuses is answered 400 and finished `Completed`, and no handler runs.
+11. r[std-http.wire-server.adapter-host-headers] The adapter drops `Content-Length`, `Transfer-Encoding`, `Connection` and `Date` from a response: the host frames and dates it.
+12. r[std-http.wire-server.adapter-whole] A whole body, or a stream that has ended, is sent by one `respond!` with `more` unset.
+13. r[std-http.wire-server.adapter-stream] An open stream is sent by `respond!` with what it holds and `more` set, then one `write!` per chunk read.
+14. r[std-http.wire-server.adapter-clock] The adapter's `clock(id)` is the host's `clock(id)`.
+15. r[std-http.wire-server.adapter-scoped] The adapter's `providers(id)` returns the host's `client`, `clock` and `console` for a `scoped` request, and `.None` otherwise.
+16. r[std-http.wire-server.adapter-with-limits] The adapter's `with_limits` returns an adapter over the same host that starts it with other limits.
+
+> **Why.** hd-server-sdk's Vercel and Cloudflare adapters implement the same
+> trait, so the request loop, the limits and the pipes are hd code that
+> every host shares.
 
 ### Scripted Server
 

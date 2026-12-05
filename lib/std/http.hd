@@ -398,7 +398,8 @@ impl BodyStream:
     fn finished(&self) -> bool:
         self.closed && self.failure.is_none() && self.source.is_none()
 
-    # Removes and returns every unread byte of a finished stream.
+    # Removes and returns every unread byte the stream holds now; a waiting
+    # writer gets room.
     fn drain(&mut self) -> List[u8]:
         let mut out: List[u8] = []
         while true:
@@ -410,6 +411,7 @@ impl BodyStream:
                         out.extend(chunk.slice(self.at, chunk.len()))
                     self.at = 0
                 .None => break
+        wait_signal(self.writers)
         out
 
 impl Body:
@@ -2922,16 +2924,17 @@ fn request![$ R](
         .Cancelled => .Ok(())
         .Response(response) =>
             pipe := response.body.pipe_stream()
+            if state.works.is_empty():
+                # No `wait_until` work writes a pipe, so it ends at once,
+                # and one host call answers the request.
+                match pipe:
+                    .Some(stream) => stream.close()
+                    .None => pass
+                return answered($.use(HttpServer).respond!(id, response), outcome)
             match pipe:
                 .Some(stream) =>
                     stream.stall = .Some(Stall { clock: clock, limit: limits.deadline })
-                    if state.works.is_empty():
-                        # No work writes it, so the pipe ends at once.
-                        stream.close()
                 .None => pass
-            if state.works.is_empty():
-                # No `wait_until` work: one host call answers the request.
-                return answered($.use(HttpServer).respond!(id, response), outcome)
             let delivered: Delivery = $.with(Clock=clock):
                 race!(delivery_cancelled(id), deliver(id, response, state, limits, outcome, pipe))
             match delivered:
@@ -2980,6 +2983,208 @@ pub fn serve![$ R](
 @intrinsic("task_wait_frame")
 fn wait_frame(cell: *mut WaitCell) -> Suspend[void]:
     panic("intrinsic")
+
+# ---- The host contract: WireServer and its adapter ----
+
+## An admitted request in wire form. `request.body` holds the bytes read so far; `more` says further bytes wait behind `read!`.
+## See [std-http.wire-server.incoming](../../spec/std/http.md#r-std-http.wire-server.incoming).
+pub struct WireIncoming:
+    pub id: RequestId
+    pub request: WireRequest
+    pub more: bool = false
+    pub client_address: string = ""
+    pub budget: Duration
+    ## The host binds request-scoped `client`, `clock` and `console` handles.
+    pub scoped: bool = false
+
+## What a host implements so `serve!` runs on it. Node and Wasmtime implement it in hd's hosts; hd-server-sdk implements it for Vercel and Cloudflare.
+## See [std-http.wire-server.trait](../../spec/std/http.md#r-std-http.wire-server.trait).
+@host
+pub trait WireServer:
+    fn start!(&mut self, limits: ServerLimits) -> Result[ServerLimits, ServerError]
+    fn accept!(&mut self) -> Result[WireIncoming?, ServerError]
+    fn read!(&mut self, id: RequestId, max: usize) -> Result[List[u8], ServerError]
+    fn respond!(
+        &mut self,
+        id: RequestId,
+        head: WireResponse,
+        more: bool,
+    ) -> Result[void, ServerError]
+    fn write!(&mut self, id: RequestId, chunk: List[u8]) -> Result[void, ServerError]
+    fn cancelled!(&mut self, id: RequestId) -> CancelReason
+    fn finish(&mut self, id: RequestId, end: RequestEnd) -> void
+    fn client(&mut self, id: RequestId) -> *mut dyn Http
+    fn clock(&mut self, id: RequestId) -> *mut dyn Clock
+    fn console(&mut self, id: RequestId) -> *mut dyn Console
+
+# The adapter a host installs for `HttpServer` over its `WireServer`, as
+# `host_provider` is for `Http`. Workers call the wire at once, so every
+# call goes through `$.use(WireServer)`, which takes no pointer loan.
+fn server_provider[W < WireServer & 'static](wire: W) -> *mut dyn HttpServer:
+    # Both boxes escape: the provider retains its erased wire server.
+    box(HostServer { wire: box(wire), limits: ServerLimits {}, shared: HostShared::new() })
+
+# What one `serve!` over a host learns: the limits in force, and which
+# requests carry request-scoped handles.
+struct HostShared:
+    limits: ServerLimits = ServerLimits {}
+    scoped: Map[u64, RequestId] = {}
+
+impl HostShared:
+    fn new() -> *mut HostShared:
+        # Boxed because the provider and every call of `serve!` share it.
+        box(HostShared {})
+
+struct HostServer:
+    wire: *mut dyn WireServer
+    limits: ServerLimits
+    shared: *mut HostShared
+
+# The headers the host owns: it frames the body and dates the response.
+# `wire_name` is lowercase.
+fn host_owned(name: string) -> bool:
+    (
+        name == "content-length"
+        || name == "transfer-encoding"
+        || name == "connection"
+        || name == "date"
+    )
+
+fn server_body_error(error: BodyError) -> ServerError:
+    .Other("$error")
+
+fn server_io_error(error: IoError) -> ServerError:
+    .Other("$error")
+
+# The rest of an upload, read from the host one chunk per `read!`.
+struct WireBody:
+    wire: *mut dyn WireServer
+    id: RequestId
+
+impl Read for WireBody:
+    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
+        let chunk: Result[List[u8], ServerError] = $.with(WireServer=self.wire):
+            $.use(WireServer).read!(self.id, max)
+        chunk.map_err(fn(error): IoError.Other("$error"))
+
+impl HostServer:
+    # The request a handler sees, or the conversion error the host answers
+    # with 400.
+    fn incoming(&self, wire: WireIncoming) -> Result[Incoming, HttpError]:
+        let mut request = request_from_wire(wire.request)?
+        if wire.more:
+            let source: *mut dyn Read = box(WireBody { wire: self.wire, id: wire.id })
+            request = Request {
+                ...request,
+                body: Body::upload(wire.request.body, self.shared.limits.body, .Some(source)),
+            }
+        if wire.scoped:
+            self.shared.scoped[wire.id.sequence] = wire.id
+        .Ok(
+            Incoming {
+                id: wire.id,
+                request: request,
+                client_address: if wire.client_address.is_empty(): .None else: .Some(wire.client_address),
+                budget: wire.budget,
+            }
+        )
+
+impl HttpServer for HostServer:
+    fn start!(&mut self) -> Result[ServerLimits, ServerError]:
+        let started: Result[ServerLimits, ServerError] = $.with(WireServer=self.wire):
+            $.use(WireServer).start!(self.limits)
+        limits := started?
+        self.shared.limits = limits
+        .Ok(limits)
+
+    fn accept!(&mut self) -> Result[Incoming?, ServerError]:
+        wire := self.wire
+        while true:
+            let next: Result[WireIncoming?, ServerError] = $.with(WireServer=wire):
+                $.use(WireServer).accept!()
+            arrived := match next?:
+                .Some(arrived) => arrived
+                .None => return .Ok(.None)
+            id := arrived.id
+            match self.incoming(arrived):
+                .Ok(incoming) => return .Ok(.Some(incoming))
+                .Err(error) =>
+                    # A request no handler can read: the host answers it.
+                    head := WireResponse {
+                        status: 400,
+                        headers: [("content-type", "text/plain; charset=utf-8")],
+                        body: "bad request: $error".to_utf8(),
+                    }
+                    $.with(WireServer=wire):
+                        $.use(WireServer).respond!(id, head, false)?
+                        $.use(WireServer).finish(id, .Completed)
+        .Ok(.None)
+
+    fn respond!(&mut self, id: RequestId, response: Response) -> Result[void, ServerError]:
+        validate_headers(&response.headers).map_err(fn(error): ServerError.Other("$error"))?
+        headers := [for (name, value) in response.headers.entries() if !host_owned(
+            name.wire_name(),
+        ) => (name.wire_name(), value)]
+        let mut head = WireResponse { status: response.status.code(), headers: headers }
+        wire := self.wire
+        stream := match response.body.state.stream:
+            .None =>
+                head.body = response.body.bytes().map_err(server_body_error)?
+                return $.with(WireServer=wire):
+                    $.use(WireServer).respond!(id, head, false)
+            .Some(stream) => stream
+        # The head carries what the stream holds now, so a closed pipe is
+        # one host call; the rest follows one chunk per `write!`.
+        let mut reader = response.body.reader().map_err(server_body_error)?
+        head.body = stream.drain()
+        match stream.failure:
+            .Some(error) => return .Err(server_io_error(error))
+            .None => pass
+        more := !stream.finished()
+        $.with(WireServer=wire):
+            $.use(WireServer).respond!(id, head, more)?
+        if !more:
+            return .Ok(())
+        while true:
+            chunk := reader.read!(stream_chunk()).map_err(server_io_error)?
+            if chunk.is_empty():
+                break
+            $.with(WireServer=wire):
+                $.use(WireServer).write!(id, chunk)?
+        .Ok(())
+
+    fn cancelled!(&mut self, id: RequestId) -> CancelReason:
+        $.with(WireServer=self.wire):
+            $.use(WireServer).cancelled!(id)
+
+    fn finish(&mut self, id: RequestId, end: RequestEnd) -> void:
+        _ := self.shared.scoped.remove(id.sequence)
+        $.with(WireServer=self.wire):
+            $.use(WireServer).finish(id, end)
+
+    fn clock(&mut self, id: RequestId) -> *mut dyn Clock:
+        $.with(WireServer=self.wire):
+            $.use(WireServer).clock(id)
+
+    fn providers(&mut self, id: RequestId) -> RequestProviders?:
+        if !self.shared.scoped.contains_key(id.sequence):
+            return .None
+        $.with(WireServer=self.wire):
+            .Some(
+                RequestProviders {
+                    http: $.use(WireServer).client(id),
+                    clock: $.use(WireServer).clock(id),
+                    console: $.use(WireServer).console(id),
+                },
+            )
+
+    fn with_limits(&self, limits: ServerLimits) -> *mut dyn HttpServer:
+        # The derived provider shares the host's wire server, never the receiver's state.
+        box(HostServer { wire: self.wire, limits: limits, shared: HostShared::new() })
+
+# A chunk of a streamed response: a socket buffer's worth, as std.io reads.
+fn stream_chunk() -> usize:
+    65536
 
 # ---- The fake server ----
 
@@ -3145,8 +3350,11 @@ impl HttpServer for ScriptedServer:
     fn respond!(&mut self, id: RequestId, response: Response) -> Result[void, ServerError]:
         validate_headers(&response.headers).map_err(fn(error): ServerError.Other("$error"))?
         # The fake is a client that reads a streamed body as it is written.
-        let mut reader = response.body.reader().map_err(fn(error): ServerError.Other("$error"))?
-        bytes := reader.read_to_end!().map_err(fn(error): ServerError.Other("$error"))?
+        bytes := if response.body.state.stream.is_none():
+            response.bytes().map_err(server_body_error)?
+        else:
+            let mut reader = response.body.reader().map_err(server_body_error)?
+            reader.read_to_end!().map_err(server_io_error)?
         self.state.answers[usize(id.sequence)] = .Some(
             Response { ...response, body: Body::from_bytes(bytes) },
         )
@@ -3186,3 +3394,218 @@ impl HttpServer for ScriptedServer:
     fn with_limits(&self, limits: ServerLimits) -> *mut dyn HttpServer:
         # Boxed because the derived provider is installed and outlives this call.
         box(ScriptedServer { state: self.state, limits: limits })
+
+tests:
+    use std.console.MemoryConsole
+    use std.testing.{assert, assert_equal}
+
+    # A host that admits its scripted arrivals in order and records each call
+    # the adapter makes, as hd-server-sdk's adapter tests record theirs.
+    struct WireScript:
+        clock: *mut ManualClock
+        console: *mut MemoryConsole
+        arrivals: *mut Deque[WireIncoming]
+        rest: *mut Deque[List[u8]]
+        calls: *mut List[string]
+        disconnect_after: Duration? = .None
+
+    impl WireServer for WireScript:
+        fn start!(&mut self, limits: ServerLimits) -> Result[ServerLimits, ServerError]:
+            self.calls.push("start ${limits.body}")
+            .Ok(ServerLimits { ...limits, concurrency: 1 })
+
+        fn accept!(&mut self) -> Result[WireIncoming?, ServerError]:
+            next := self.arrivals.pop_front()
+            match next:
+                .Some(incoming) => self.calls.push("accept ${incoming.id.sequence}")
+                .None => self.calls.push("accept none")
+            .Ok(next)
+
+        fn read!(&mut self, id: RequestId, _max: usize) -> Result[List[u8], ServerError]:
+            chunk := self.rest.pop_front().unwrap_or([])
+            self.calls.push("read ${id.sequence} ${chunk.len()}")
+            .Ok(chunk)
+
+        fn respond!(
+            &mut self,
+            id: RequestId,
+            head: WireResponse,
+            more: bool,
+        ) -> Result[void, ServerError]:
+            text := string::from_utf8(head.body).unwrap_or("?")
+            self.calls.push(
+                "respond ${id.sequence} ${head.status} ${debug(head.headers)} '$text' more=$more",
+            )
+            .Ok(())
+
+        fn write!(&mut self, id: RequestId, chunk: List[u8]) -> Result[void, ServerError]:
+            self.calls.push("write ${id.sequence} '${string::from_utf8(chunk).unwrap_or("?")}'")
+            .Ok(())
+
+        fn cancelled!(&mut self, _id: RequestId) -> CancelReason:
+            wait := self.disconnect_after.unwrap_or(3600s)
+            $.with(Clock=self.clock):
+                sleep!(wait)
+            .Disconnected
+
+        fn finish(&mut self, id: RequestId, end: RequestEnd) -> void:
+            self.calls.push("finish ${id.sequence} ${debug(end)}")
+
+        fn client(&mut self, _id: RequestId) -> *mut dyn Http:
+            ScriptedHttp::new()
+
+        fn clock(&mut self, _id: RequestId) -> *mut dyn Clock:
+            self.clock
+
+        fn console(&mut self, _id: RequestId) -> *mut dyn Console:
+            self.console
+
+    fn arrival(sequence: u64, url: string, body: string) -> WireIncoming:
+        WireIncoming {
+            id: RequestId { generation: 1, sequence: sequence },
+            request: WireRequest { method: .Post, url: url, body: body.to_utf8() },
+            budget: 20s,
+        }
+
+    fn script(arrivals: List[WireIncoming]) -> WireScript:
+        let mut queue: Deque[WireIncoming] = Deque::new()
+        for incoming in arrivals:
+            queue.push_back(incoming)
+        WireScript {
+            clock: ManualClock::new(Timestamp::from_unix_milliseconds(0)),
+            console: MemoryConsole::new(),
+            arrivals: box(queue),
+            rest: box::[Deque[List[u8]]](Deque::new()),
+            calls: box::[List[string]]([]),
+        }
+
+    fn ticks!(sink: BodySink) -> void $ Clock:
+        let mut out = sink
+        _ := out.write!("a".to_utf8())
+        sleep!(1s)
+        _ := out.write!("b".to_utf8())
+        out.close()
+
+    it("serves a request through the host and drops the headers the host owns"):
+        host := script([arrival(1, "http://localhost/hello", "abc")])
+        $.with(HttpServer=server_provider(host), Clock=host.clock):
+            serve!(fn!(request: Request) -> Response:
+                length := request.body.bytes().map(fn(bytes): bytes.len()).unwrap_or(0)
+                Response::status(.Ok)
+                    .set_text("$length bytes")
+                    .set_header(.ContentLength, "99")
+                    .set_header(.Date, "yesterday")
+                    .set_header(.XRequestId, "r1")
+            )
+                .expect("the host stops")
+        assert_equal(
+            *host.calls,
+            [
+                "start 1048576",
+                "accept 1",
+                "respond 1 200 [(\"content-type\", \"text/plain; charset=utf-8\"), (\"x-request-id\", \"r1\")] '3 bytes' more=false",
+                "finish 1 RequestEnd.Completed",
+                "accept none",
+            ],
+            reason="one host call answers a whole body",
+        )
+
+    it("sends a pipe as a head, then one write per chunk"):
+        host := script([arrival(1, "http://localhost/events", "")])
+        $.with(HttpServer=server_provider(host), Clock=host.clock):
+            serve!(fn!(_request: Request) -> Response $ Clock + RequestInfo:
+                let (sink, body) = Body::pipe()
+                $.use(RequestInfo).wait_until(ticks(sink))
+                Response { status: .Ok, body: body }
+            )
+                .expect("the host stops")
+        assert_equal(
+            host.calls.slice(2, 5),
+            ["respond 1 200 [] '' more=true", "write 1 'a'", "write 1 'b'"],
+            reason="the head goes before the first chunk is written",
+        )
+        assert_equal(
+            host.calls[5],
+            "finish 1 RequestEnd.Completed",
+            reason="the body ends at finish",
+        )
+
+    it("an upload past `body` streams the rest through read!"):
+        let mut upload = arrival(1, "http://localhost/sum", "0123")
+        upload.more = true
+        host := script([upload])
+        host.rest.push_back("45".to_utf8())
+        host.rest.push_back("6789".to_utf8())
+        seen := box::[List[string]]([])
+        $.with(
+            HttpServer=server_provider(host).with_limits(ServerLimits { body: 4 }),
+            Clock=host.clock,
+        ):
+            serve!(fn!(request: Request) -> Response:
+                seen.push(debug(request.body.bytes()))
+                let mut reader = request.body.reader().expect("unclaimed")
+                Response::status(.Ok).set_bytes(reader.read_to_end!().expect("the host's bytes"))
+            )
+                .expect("the host stops")
+        assert_equal(
+            *seen,
+            ["Result.Err(BodyError.TooLarge(limit=4))"],
+            reason="whole-body readers refuse it",
+        )
+        assert_equal(
+            host.calls.slice(0, 6),
+            [
+                "start 4",
+                "accept 1",
+                "read 1 2",
+                "read 1 4",
+                "read 1 0",
+                "respond 1 200 [] '0123456789' more=false",
+            ],
+            reason="the head the host read, then each read! chunk",
+        )
+
+    it("binds the host's handles only for a scoped request"):
+        let mut scoped = arrival(1, "http://localhost/", "")
+        scoped.scoped = true
+        scoped.client_address = "198.51.100.1"
+        host := script([scoped, arrival(2, "http://localhost/", "")])
+        ambient := MemoryConsole::new()
+        $.with(HttpServer=server_provider(host), Clock=host.clock, Console=ambient):
+            serve!(fn!(_request: Request) -> Response $ Console + RequestInfo:
+                who := $.use(RequestInfo).client_address().unwrap_or("none")
+                println(who)
+                Response::status(.NoContent)
+            )
+                .expect("the host stops")
+        assert_equal(host.console.output(), ["198.51.100.1\n"], reason="the scoped console")
+        assert_equal(ambient.output(), ["none\n"], reason="an empty address is none")
+
+    it("answers 400 to a request it cannot convert, with no handler"):
+        host := script([arrival(1, "not a url", ""), arrival(2, "http://localhost/", "")])
+        handled := box::[List[string]]([])
+        $.with(HttpServer=server_provider(host), Clock=host.clock):
+            serve!(fn!(request: Request) -> Response:
+                handled.push(request.url.path)
+                Response::status(.NoContent)
+            )
+                .expect("the host stops")
+        assert_equal(*handled, ["/"], reason="only the second request ran")
+        assert(host.calls[2].starts_with("respond 1 400"), reason="the host answer")
+        assert_equal(host.calls[3], "finish 1 RequestEnd.Completed", reason="released at once")
+
+    it("a disconnect cancels the handler and releases the request once"):
+        let mut host = script([arrival(1, "http://localhost/slow", "")])
+        host.disconnect_after = .Some(10ms)
+        $.with(HttpServer=server_provider(host), Clock=host.clock):
+            serve!(fn!(_request: Request) -> Response $ Clock:
+                sleep!(60s)
+                Response::status(.Ok)
+            )
+                .expect("a disconnect is no server error")
+        assert_equal(
+            *host.calls,
+            ["start 1048576", "accept 1", "finish 1 RequestEnd.Completed", "accept none"],
+            reason="no response; finish once",
+        )
+        assert_equal(host.clock.now().unix_milliseconds(), 10, reason="cancelled at the disconnect")
