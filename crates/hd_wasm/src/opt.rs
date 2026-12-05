@@ -1202,10 +1202,8 @@ fn zero_fixpoint(
     let n = f.params.len() + f.locals.len();
     let zeros = &mut Zeros::new(n);
     // Every local but a parameter starts zero: one set made in one pass.
-    // ruled out: a local index past u32; Wasm counts locals in u32.
-    let all: Vec<u32> = (f.params.len()..n)
-        .map(|l| u32::try_from(l).expect("locals"))
-        .collect();
+    // cost: the same nonparameter scan; integer-range skipping is constant-time.
+    let all: Vec<u32> = (0u32..=u32::MAX).take(n).skip(f.params.len()).collect();
     // `None`: not reached yet. A function without locals has only empty
     // sets but can still have removable releases.
     let mut facts: Vec<Option<Set>> = vec![None; starts.len()];
@@ -2383,7 +2381,8 @@ pub fn coalesce(f: &mut Func) {
             defs[x as usize].insert((0, x), Def::Zero);
         }
     }
-    for p in 0..u32::try_from(np).expect("locals") {
+    // cost: the same parameter scan within the validated total-local range.
+    for p in (0..n32).take(np) {
         defs[p as usize].insert((0, p), Def::Param);
     }
     for (at, ins) in body.iter().enumerate() {

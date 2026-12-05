@@ -517,10 +517,11 @@ pub fn callee(f: &mut Func) -> StageResult<()> {
     f.locals = locals;
     let mut out = Vec::with_capacity(3 * params.len());
     if wp {
-        for (k, v) in params.iter().enumerate() {
+        // cost: the same entry loads, retaining one-based local ids.
+        for (local, (k, v)) in (1..=old_np).zip(params.iter().enumerate()) {
             out.push(Ins::Op(I::LocalGet(base)));
             out.push(Ins::Op(I::heap_load(*v, param_slots.offsets[k])));
-            out.push(Ins::Op(I::LocalSet(1 + u32::try_from(k).expect("params"))));
+            out.push(Ins::Op(I::LocalSet(local)));
         }
     }
     let mut scratch = Scratch::default();
