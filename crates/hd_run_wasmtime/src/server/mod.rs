@@ -5,7 +5,7 @@
 pub(crate) mod provider;
 
 use hd_base::{HashMap, HashSet};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::convert::Infallible;
 use std::future::{Future, poll_fn};
 use std::io;
@@ -311,6 +311,9 @@ struct State {
     sequence: u64,
     waiter: u64,
     waiters: BTreeMap<u64, oneshot::Sender<Result<WireIncoming, Error>>>,
+    /// Admitted requests no accept has taken yet, oldest first. They count
+    /// against `concurrency` as jobs, so at most that many wait here.
+    ready: VecDeque<(Arc<Job>, Result<WireIncoming, Error>)>,
     jobs: HashMap<u64, Arc<Job>>,
 }
 struct Shared {
@@ -360,6 +363,7 @@ impl Server {
                 sequence: 0,
                 waiter: 0,
                 waiters: BTreeMap::new(),
+                ready: VecDeque::new(),
                 jobs: HashMap::default(),
             }),
             stop: watch::channel(false).0,
@@ -404,6 +408,9 @@ impl Server {
             let mut state = lock(&self.0.state);
             if state.stopping {
                 return Ok(None);
+            }
+            if let Some((_, parked)) = state.ready.pop_front() {
+                return parked.map(Some);
             }
             state.waiter += 1;
             let key = state.waiter;
@@ -529,13 +536,19 @@ impl Server {
         finish(&job, end);
     }
     pub fn stop(&self) {
-        {
+        let parked = {
             let mut state = lock(&self.0.state);
             if state.stopping {
                 return;
             }
             state.stopping = true;
             state.waiters.clear();
+            std::mem::take(&mut state.ready)
+        };
+        // std-http.limits.stopping-answer: a request no handler took gets 503.
+        for (job, _) in parked {
+            cancel(&job, CancelReason::Stopping);
+            finish(&job, RequestEnd::Abandoned);
         }
         self.0.stop.send_replace(true);
         let shared = Arc::downgrade(&self.0);
@@ -626,8 +639,10 @@ async fn incoming(
     let (head, response) = oneshot::channel();
     let (sender, receiver) = mpsc::channel(1);
     let (parts, body) = request.into_parts();
-    let (waiter_key, waiter, job) = {
+    let job = {
         let mut state = lock(&shared.state);
+        // std-http.limits.admission: only `concurrency` unfinished requests
+        // refuse one. A free slot admits even when no accept is waiting yet.
         if state.stopping || state.jobs.len() >= shared.limits.concurrency {
             let mut response = generic(StatusCode::SERVICE_UNAVAILABLE);
             if !body.is_end_stream() {
@@ -638,16 +653,6 @@ async fn incoming(
             }
             return Ok(response);
         }
-        let Some((waiter_key, waiter)) = state.waiters.pop_first() else {
-            let mut response = generic(StatusCode::SERVICE_UNAVAILABLE);
-            if !body.is_end_stream() {
-                response.headers_mut().insert(
-                    hyper::header::CONNECTION,
-                    hyper::header::HeaderValue::from_static("close"),
-                );
-            }
-            return Ok(response);
-        };
         state.sequence += 1;
         let id = RequestId {
             generation: shared.generation,
@@ -676,24 +681,38 @@ async fn incoming(
             stage: watch::channel(Stage::default()).0,
         });
         state.jobs.insert(id.sequence, Arc::clone(&job));
-        (waiter_key, waiter, job)
+        job
     };
     lock(&connection.jobs).insert(job.id.sequence, Arc::downgrade(&job));
     arm(&job, shared.limits.deadline, CancelReason::Deadline, true);
-    let request = initial(&job, parts, peer, admitted).await;
-    if request.is_err() {
-        finish(&job, RequestEnd::Abandoned);
-        let mut state = lock(&shared.state);
-        if !state.stopping && !waiter.is_closed() {
-            state.waiters.insert(waiter_key, waiter);
-        }
-    } else if waiter.send(request).is_err() {
-        cancel(&job, CancelReason::Stopping);
-        finish(&job, RequestEnd::Abandoned);
+    match initial(&job, parts, peer, admitted).await {
+        Ok(request) => deliver(&shared, &job, Ok(request)),
+        // No guest received an id, so no lease can acknowledge this job.
+        Err(_) => finish(&job, RequestEnd::Abandoned),
     }
     Ok(response
         .await
         .unwrap_or_else(|_| generic(StatusCode::INTERNAL_SERVER_ERROR)))
+}
+/// Hands an admitted request to the longest-waiting accept, or parks it for
+/// the next one.
+// cost: tries each waiting accept at most once; the queue holds at most
+// concurrency requests.
+fn deliver(shared: &Shared, job: &Arc<Job>, mut request: Result<WireIncoming, Error>) {
+    let mut state = lock(&shared.state);
+    while let Some((_, waiter)) = state.waiters.pop_first() {
+        match waiter.send(request) {
+            Ok(()) => return,
+            Err(returned) => request = returned,
+        }
+    }
+    if !state.stopping {
+        state.ready.push_back((Arc::clone(job), request));
+        return;
+    }
+    drop(state);
+    cancel(job, CancelReason::Stopping);
+    finish(job, RequestEnd::Abandoned);
 }
 async fn initial(
     job: &Arc<Job>,

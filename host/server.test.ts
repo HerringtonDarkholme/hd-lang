@@ -184,6 +184,57 @@ test(
   },
 );
 
+async function admittedCount(provider: NodeWireServer, count: number): Promise<void> {
+  while (provider.active() < count) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+// std-http.limits.admission: a free slot admits a request that arrives before
+// any accept, and the next accepts take parked requests oldest first.
+test(
+  "a free slot admits before any accept and parks requests in order",
+  { timeout: 5000 },
+  async (text) => {
+    const provider = await server(text);
+    const first = request(provider, { path: "/first" });
+    first.request.end();
+    await admittedCount(provider, 1);
+    const second = request(provider, { path: "/second" });
+    second.request.end();
+    await admittedCount(provider, 2);
+    const extra = request(provider);
+    extra.request.end();
+    assert.equal((await extra.reply).status, 503);
+    for (const [path, call] of [
+      ["/first", first],
+      ["/second", second],
+    ] as const) {
+      const job = value(await provider.accept());
+      assert.ok(job);
+      assert.ok(job.request.url.endsWith(path), job.request.url);
+      value(await provider.respond(job.id, head(path), false));
+      provider.finish(job.id, "Completed");
+      assert.equal((await call.reply).body, path);
+    }
+    assert.equal(provider.active(), 0);
+  },
+);
+
+// std-http.limits.stopping-answer: a parked request no handler took gets 503
+// on stop, and its slot is released.
+test("stop answers parked requests with 503", { timeout: 5000 }, async (text) => {
+  const provider = await server(text);
+  const parked = request(provider);
+  parked.request.end();
+  await admittedCount(provider, 1);
+  const stopped = provider.stop();
+  assert.equal((await parked.reply).status, 503);
+  await stopped;
+  assert.equal(provider.active(), 0);
+  assert.equal(value(await provider.accept()), null);
+});
+
 test(
   "admission keeps slots until finish and rejects overflow with Retry-After",
   { timeout: 5000 },

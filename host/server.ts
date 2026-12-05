@@ -251,6 +251,9 @@ export class NodeWireServer {
   private limits: ServerLimits | null = null;
   private jobs = new Map<bigint, Job>();
   private waiting = new Set<Waiter<ServerResult<WireIncoming | null>>>();
+  // Admitted requests no accept has taken yet, oldest first. They count
+  // against `concurrency` like running jobs, so at most that many wait here.
+  private ready: Extract<ServerResult<WireIncoming>, { ok: true }>[] = [];
   private stopping = false;
   private stopped = Promise.withResolvers<void>();
   private transportClosed = false;
@@ -368,6 +371,10 @@ export class NodeWireServer {
     if (!this.server?.listening) {
       return closed();
     }
+    const parked = this.ready.shift();
+    if (parked) {
+      return parked;
+    }
     const pending = waiting<ServerResult<WireIncoming | null>>(signal);
     this.waiting.add(pending.waiter);
     try {
@@ -378,8 +385,9 @@ export class NodeWireServer {
   }
   private admit(request: IncomingMessage, response: ServerResponse): void {
     const limits = this.limits;
-    const waiter = this.waiting.values().next().value;
-    if (this.stopping || !limits || !waiter || this.jobs.size >= limits.concurrency) {
+    // std-http.limits.admission: only `concurrency` unfinished requests
+    // refuse one. A free slot admits even when no accept is waiting yet.
+    if (this.stopping || !limits || this.jobs.size >= limits.concurrency) {
       // A rejected upload has no lease or body reader. Close after its
       // response instead of draining a body the peer may never finish.
       const unread =
@@ -393,7 +401,6 @@ export class NodeWireServer {
       }
       return;
     }
-    this.waiting.delete(waiter);
     const job: Job = {
       id: { generation: this.generation, sequence: ++this.sequence },
       request,
@@ -425,19 +432,27 @@ export class NodeWireServer {
       if (!incoming.ok) {
         // No guest received an id, so no Lease can acknowledge this job.
         this.finish(job.id, "Failed");
-        // A bad upload belongs to that connection, not to the worker
-        // waiting for its next request. Keep the same live accept.
-        if (this.stopping) {
-          waiter.resolve(ok(null));
-        } else if (waiter.active()) {
-          this.waiting.add(waiter);
-        }
         return;
       }
-      if (!waiter.resolve(incoming)) {
-        this.discard(job.id);
-      }
+      this.deliver(incoming);
     });
+  }
+  // Hands an admitted request to the longest-waiting live accept, or parks
+  // it for the next accept.
+  // cost: tries each waiting accept at most once; the queue holds at most
+  // concurrency requests.
+  private deliver(incoming: Extract<ServerResult<WireIncoming>, { ok: true }>): void {
+    for (const waiter of this.waiting) {
+      this.waiting.delete(waiter);
+      if (waiter.resolve(incoming)) {
+        return;
+      }
+    }
+    if (this.stopping) {
+      this.discard(incoming.value.id);
+      return;
+    }
+    this.ready.push(incoming);
   }
   private async incoming(job: Job): Promise<ServerResult<WireIncoming>> {
     const chunks: Uint8Array[] = [];
@@ -719,6 +734,10 @@ export class NodeWireServer {
       waiter.resolve(ok(null));
     }
     this.waiting.clear();
+    // std-http.limits.stopping-answer: a request no handler took gets 503.
+    for (const parked of this.ready.splice(0)) {
+      this.discard(parked.value.id);
+    }
     if (!this.server) {
       this.stopped.resolve();
       return this.stopped.promise;

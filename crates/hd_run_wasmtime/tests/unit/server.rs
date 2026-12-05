@@ -368,6 +368,58 @@ fn disconnect_cancels_its_lease_and_allows_the_next_request() -> TestResult {
     Ok(())
 }
 
+/// Waits until the server has admitted `count` requests.
+fn wait_active(server: &Server, count: usize) -> TestResult {
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while server.active() < count {
+        if std::time::Instant::now() >= deadline {
+            return Err(format!("{} of {count} requests admitted", server.active()).into());
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    Ok(())
+}
+
+// std-http.limits.admission: a free slot admits a request that arrives before
+// any accept, and the next accepts take parked requests oldest first.
+#[test]
+fn a_free_slot_admits_before_any_accept_and_parks_in_order() -> TestResult {
+    let server = server(limits())?;
+    let mut first = client(&server)?;
+    get(&mut first, "/first")?;
+    wait_active(&server, 1)?;
+    let mut second = client(&server)?;
+    get(&mut second, "/second")?;
+    wait_active(&server, 2)?;
+    let mut extra = client(&server)?;
+    get(&mut extra, "/extra")?;
+    assert_eq!(reply(&mut extra, false)?.status, 503);
+    for (expected, client) in [("/first", &mut first), ("/second", &mut second)] {
+        let job = admitted(accepting(&server)?)?;
+        assert!(job.request.url.ends_with(expected), "{}", job.request.url);
+        run(server.respond(job.id, head(expected), false))??;
+        server.finish(job.id, RequestEnd::Completed);
+        assert_eq!(reply(client, false)?.body, expected.as_bytes());
+    }
+    assert_eq!(server.active(), 0);
+    Ok(())
+}
+
+// std-http.limits.stopping-answer: a parked request no handler took gets 503
+// on stop, and its slot is released.
+#[test]
+fn stop_answers_parked_requests_with_503() -> TestResult {
+    let server = server(limits())?;
+    let mut parked = client(&server)?;
+    get(&mut parked, "/")?;
+    wait_active(&server, 1)?;
+    server.stop();
+    assert_eq!(reply(&mut parked, false)?.status, 503);
+    assert_eq!(server.active(), 0);
+    assert!(run(server.accept())??.is_none());
+    Ok(())
+}
+
 #[test]
 fn graceful_stop_drains_and_timeout_cancels() -> TestResult {
     let mut bound = limits();
