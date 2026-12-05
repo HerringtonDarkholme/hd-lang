@@ -1,0 +1,45 @@
+# Proposed `std.http.Body` additions (docs/future-work/HTTP_SERVER.md): the
+# streaming form behind the same opaque type. In std these are `Body`'s own
+# methods and `BodySink` and `BodyReader` are `std.http` types; here an
+# extension trait stands in so the examples check. Bodies are stubs.
+use std.http.{Body, BodyError}
+use std.io.{IoError, Read, Write}
+
+## The writing end of a pipe body. Each `write!` waits while `capacity` chunks are unsent, so a slow client slows the writer.
+pub struct BodySink:
+    state: *mut PipeState
+
+struct PipeState:
+    chunks: List[List[u8]]
+    closed: bool = false
+
+impl BodySink:
+    ## Ends the body. A pipe body also ends when every `wait_until` work of its request has ended.
+    pub fn close(&mut self) -> void:
+        panic("todo")
+
+impl Write for BodySink:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        panic("todo")
+
+## A body read chunk by chunk: an upload, or a pipe body read by a test or a client.
+pub struct BodyReader:
+    state: *mut PipeState
+
+impl Read for BodyReader:
+    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
+        panic("todo")
+
+pub trait BodyStreams:
+    ## A body whose bytes are what the returned sink writes, sent as they are written.
+    fn pipe(capacity: usize = 16) -> (BodySink, Body)
+
+    ## Claims the body and reads it in chunks, with no size limit; any copy's later read returns `BodyError.Used`.
+    fn reader(&self) -> Result[BodyReader, BodyError]
+
+impl BodyStreams for Body:
+    fn pipe(capacity: usize) -> (BodySink, Body):
+        panic("todo")
+
+    fn reader(&self) -> Result[BodyReader, BodyError]:
+        panic("todo")

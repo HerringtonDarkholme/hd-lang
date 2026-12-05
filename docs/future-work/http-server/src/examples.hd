@@ -1,0 +1,310 @@
+# Usage of every proposed item, each a realistic task. `hd check --tests`
+# checks them; running needs the real std, since the items here are stubs.
+# In std the imports read `std.http.{serve, HttpServer, RequestInfo, ...}`,
+# and `main!` names `$ HttpServer` as it names `$ Http` today.
+use std.console.Console
+use std.crypto.sha256.Sha256
+use std.fs.{FsError, FsRead, open}
+use std.http.{Body, HeaderName, Method, Request, Response, WireRequest, WireResponse}
+use std.io.{IoError, Read, Write, copy}
+use std.path.Path
+use std.encoding.{Deserialize, Serialize}
+use std.task.{TimedOut, apply, timeout}
+use std.time.{Clock, monotonic, s, sleep}
+use std.url.Url
+use pkg.body.{BodySink, BodyStreams}
+use pkg.server.{
+    CancelReason,
+    HttpServer,
+    Incoming,
+    RequestEnd,
+    RequestId,
+    RequestInfo,
+    RequestProviders,
+    ScriptedServer,
+    ServerError,
+    ServerLimits,
+    WireIncoming,
+    WireServer,
+    serve,
+}
+
+# ---- Hello world ----
+
+fn hello!(_request: Request) -> Response:
+    Response::status(.Ok).set_text("hello")
+
+## The whole program is `pub fn main!() -> void $ HttpServer` with this body.
+pub fn run_hello!() -> void $ HttpServer:
+    serve!(hello).expect("server")
+
+## The same, telling a port clash apart from other failures.
+pub fn run_hello_verbose!() -> void $ HttpServer + Console:
+    match serve!(hello):
+        .Ok(()) => println("stopped")
+        .Err(.Listen(address, message)) => println("cannot listen on $address: $message")
+        .Err(error) => println("$error")
+
+# ---- A JSON API whose state is an effect ----
+
+@derive(Debug, Eq, Serialize, Deserialize)
+pub struct Todo:
+    pub id: string
+    pub title: string
+    pub done: bool = false
+
+@derive(Deserialize)
+struct NewTodo:
+    title: string
+
+## Where todos live: a map in memory locally, a KV store or database when deployed, a fake in tests.
+pub trait Store:
+    fn get!(&mut self, id: string) -> Todo?
+    fn put!(&mut self, todo: Todo) -> void
+    fn next_id!(&mut self) -> string
+
+pub struct MemoryStore:
+    todos: Map[string, Todo] = {}
+    count: u64 = 0
+
+impl Store for MemoryStore:
+    fn get!(&mut self, id: string) -> Todo?:
+        self.todos.get(id)
+
+    fn put!(&mut self, todo: Todo) -> void:
+        self.todos[todo.id] = todo
+
+    fn next_id!(&mut self) -> string:
+        self.count += 1
+        "${self.count}"
+
+# Routing is a `match` on the method and the path's segments.
+fn todos!(request: Request) -> Response $ Store + Console + RequestInfo:
+    let segments: List[string] = request.url.path.split("/").collect()
+    match (request.method, segments.get(1), segments.get(2)):
+        (.Get, .Some("todos"), .Some(id)) =>
+            match $.use(Store).get!(id):
+                .Some(todo) => Response::status(.Ok).set_json(todo)
+                .None => Response::status(.NotFound)
+        (.Post, .Some("todos"), .None) =>
+            input := match request.json::[NewTodo]():
+                .Ok(input) => input
+                .Err(_) => return Response::status(.BadRequest) # TooLarge would be 413
+            todo := Todo { id: $.use(Store).next_id!(), title: input.title }
+            $.use(Store).put!(todo)
+            who := $.use(RequestInfo).client_address().unwrap_or("unknown")
+            $.use(RequestInfo).wait_until(audit(who, todo.id)) # after the response
+            Response::status(.Created).set_json(todo)
+        _ => Response::status(.NotFound)
+
+fn audit!(who: string, id: string) -> void $ Console:
+    println("created $id for $who")
+
+## `main!` picks the real providers; each request reaches the same store.
+pub fn run_todos!() -> Result[void, ServerError] $ HttpServer + Console:
+    server := $.use(HttpServer).with_limits(ServerLimits { concurrency: 16 })
+    $.with(Store=box(MemoryStore {}), HttpServer=server):
+        serve!(todos)
+
+# ---- A streamed response: server-sent events ----
+
+fn ticks!(sink: BodySink, count: u32) -> void $ Clock:
+    let mut out = sink
+    for tick in 0..count:
+        if out.write!("event: tick\ndata: $tick\n\n".to_utf8()).is_err():
+            return # the client left
+        sleep!(s(1))
+    out.close()
+
+fn events!(request: Request) -> Response $ Clock + RequestInfo:
+    if request.url.path != "/events":
+        return Response::status(.NotFound)
+    let (sink, body) = Body::pipe(16)
+    $.use(RequestInfo).wait_until(ticks(sink, 60))
+    Response { status: .Ok, body: body }.set_header(.ContentType, "text/event-stream")
+
+pub fn run_events!() -> Result[void, ServerError] $ HttpServer + Clock:
+    serve!(events)
+
+# ---- Large bodies: an upload hashed as it arrives, a file streamed out ----
+
+fn checksum!(request: Request) -> Response:
+    let mut reader = match request.body.reader():
+        .Ok(reader) => reader
+        .Err(_) => return Response::status(.BadRequest)
+    hasher := Sha256::new()
+    let mut sink = hasher
+    match copy!(&mut reader, &mut sink):
+        .Ok(size) =>
+            Response::status(.Ok).set_text("$size bytes, sha256 ${hasher.finish().to_hex()}")
+        .Err(_) => Response::status(.BadRequest)
+
+fn send_file!(path: Path, sink: BodySink) -> void $ FsRead:
+    let mut out = sink
+    _ := copy_file!(path, &mut out)
+    out.close()
+
+fn copy_file!(path: Path, out: &mut BodySink) -> Result[void, IoError] $ FsRead:
+    using! file = open!(path).map_err(fn(error: FsError) -> IoError: .Other("$error"))?
+    while true:
+        chunk := file.read!(65536)?
+        if chunk.is_empty():
+            break
+        out.write!(chunk)? # waits while the client is slow
+    .Ok(())
+
+fn download!(request: Request) -> Response $ FsRead + RequestInfo:
+    let (sink, body) = Body::pipe(16)
+    $.use(RequestInfo).wait_until(send_file(Path("exports/report.csv"), sink))
+    Response { status: .Ok, body: body }.set_header(.ContentType, "text/csv")
+
+pub fn run_files!() -> Result[void, ServerError] $ HttpServer + FsRead:
+    serve!(fn!(request: Request) -> Response $ FsRead + RequestInfo:
+        if request.method == .Post: checksum!(request) else: download!(request)
+    )
+
+# ---- A slow upstream bounded by the request's own deadline ----
+
+fn quote!(request: Request) -> Response $ Clock + RequestInfo:
+    left := $.use(RequestInfo).deadline().since(monotonic())
+    result := apply!(
+        timeout(left),
+        work=fn!() -> Result[string, TimedOut] $ Clock: .Ok(slow_price!())
+    )
+    match result:
+        .Ok(price) => Response::status(.Ok).set_text(price)
+        .Err(_) => Response::status(.ServiceUnavailable)
+
+fn slow_price!() -> string $ Clock:
+    sleep!(s(2))
+    "42.00"
+
+pub fn run_quotes!() -> Result[void, ServerError] $ HttpServer + Clock:
+    serve!(quote)
+
+# ---- An access log around any server: the provider is ordinary hd ----
+
+pub struct Logged:
+    inner: *mut dyn HttpServer
+    lines: *mut List[string]
+
+impl HttpServer for Logged:
+    fn start!(&mut self) -> Result[ServerLimits, ServerError]:
+        limits := self.inner.start!()?
+        self.lines.push("start concurrency=${limits.concurrency}")
+        .Ok(limits)
+
+    fn accept!(&mut self) -> Result[Incoming?, ServerError]:
+        incoming := self.inner.accept!()?
+        match incoming:
+            .Some(next) => self.lines.push("${next.id.sequence} ${next.request.url}")
+            .None => self.lines.push("stopping")
+        .Ok(incoming)
+
+    fn respond!(&mut self, id: RequestId, response: Response) -> Result[void, ServerError]:
+        self.lines.push("${id.sequence} ${response.status.code()}")
+        self.inner.respond!(id, response)
+
+    fn cancelled!(&mut self, id: RequestId) -> CancelReason:
+        reason := self.inner.cancelled!(id)
+        self.lines.push("${id.sequence} cancelled ${debug(reason)}")
+        reason
+
+    fn finish(&mut self, id: RequestId, end: RequestEnd) -> void:
+        if end != .Completed:
+            self.lines.push("${id.sequence} ended ${debug(end)}")
+        self.inner.finish(id, end)
+
+    fn providers(&mut self, id: RequestId) -> RequestProviders?:
+        self.inner.providers(id)
+
+    fn with_limits(&self, limits: ServerLimits) -> *mut dyn HttpServer:
+        box(Logged { inner: self.inner.with_limits(limits), lines: self.lines })
+
+# ---- The host contract, as an adapter's own test drives it ----
+
+## One hello round trip against a `WireServer`, as hd-server-sdk's Vercel and Cloudflare adapter tests run it.
+pub fn check_host!(host: *mut dyn WireServer) -> Result[void, string]:
+    limits := host.start!(ServerLimits {}).map_err(fn(error): "start: $error")?
+    if limits.concurrency == 0:
+        return .Err("a host admits at least one request")
+    let .Some(incoming) = host.accept!().map_err(fn(error): "accept: $error")? else:
+        return .Err("no request")
+    let mut body = incoming.request.body
+    while incoming.more:
+        chunk := host.read!(incoming.id, 65536).map_err(fn(error): "read: $error")?
+        if chunk.is_empty():
+            break
+        body.extend(chunk)
+    if incoming.scoped:
+        _ := host.client(incoming.id)
+        _ := host.console(incoming.id)
+        _ := host.clock(incoming.id).monotonic()
+    head := WireResponse { status: 200, headers: [("content-type", "text/plain")] }
+    host.respond!(incoming.id, head, true).map_err(fn(error): "respond: $error")?
+    host.write!(incoming.id, "${body.len()} bytes".to_utf8()).map_err(fn(error): "write: $error")?
+    host.finish(incoming.id, .Completed)
+    .Ok(())
+
+## A client that leaves before the answer: the host reports it, and the request is released once.
+pub fn check_disconnect!(host: *mut dyn WireServer) -> Result[void, string]:
+    _ := host.start!(ServerLimits {}).map_err(fn(error): "start: $error")?
+    let .Some(incoming) = host.accept!().map_err(fn(error): "accept: $error")? else:
+        return .Err("no request")
+    match host.cancelled!(incoming.id):
+        .Disconnected => host.finish(incoming.id, .Abandoned)
+        reason => return .Err("expected a disconnect, got ${debug(reason)}")
+    match host.accept!():
+        .Err(.Closed) => .Ok(())
+        .Ok(.None) => .Ok(())
+        _ => .Err("the host must stop after its scripted client")
+
+tests:
+    use std.console.MemoryConsole
+    use std.testing.{assert, assert_equal}
+    use std.time.{ManualClock, Timestamp}
+
+    fn post(path: string, json: string) -> Request:
+        url := Url::parse("http://localhost$path").expect("fixture URL")
+        Request::post(url).set_header(.ContentType, "application/json").set_bytes(json.to_utf8())
+
+    it("creates a todo, then reads it back"):
+        server := ScriptedServer::new()
+        server.send(post("/todos", "{\"title\":\"milk\"}"), client_address=.Some("203.0.113.7"))
+        server.send(Request::get(Url::parse("http://localhost/todos/1").expect("fixture URL")))
+        console := MemoryConsole::new()
+        $.with(HttpServer=server, Store=box(MemoryStore {}), Console=console):
+            assert(serve!(todos).is_ok(), reason="the queue ends, so the server stops")
+        answers := server.responses()
+        assert_equal(answers[0].status.code(), 201, reason="created")
+        assert_equal(
+            answers[1].json::[Todo]().ok(),
+            .Some(Todo { id: "1", title: "milk" }),
+            reason="the same store served both requests",
+        )
+        assert_equal(
+            console.output(),
+            ["created 1 for 203.0.113.7\n"],
+            reason="the audit ran after the response",
+        )
+
+    it("streams every event before the body ends"):
+        server := ScriptedServer::new()
+        server.send(Request::get(Url::parse("http://localhost/events").expect("fixture URL")))
+        $.with(HttpServer=server, Clock=ManualClock::new(Timestamp::from_unix_milliseconds(0))):
+            _ := serve!(fn!(_request: Request) -> Response $ Clock + RequestInfo:
+                let (sink, body) = Body::pipe(4)
+                $.use(RequestInfo).wait_until(ticks(sink, 3))
+                Response { status: .Ok, body: body }
+            )
+        let mut reader = server.responses()[0].body.reader().expect("an unread pipe body")
+        text := reader.read_to_string!().expect("the pipe ended")
+        assert_equal(text.split("\n\n").count(), 4, reason="three events, then the end")
+
+    it("logs a request that was cancelled"):
+        lines := box::[List[string]]([])
+        server := ScriptedServer::new()
+        server.send(Request::get(Url::parse("http://localhost/").expect("fixture URL")))
+        $.with(HttpServer=box(Logged { inner: server, lines: lines })):
+            _ := serve!(hello)
+        assert_equal(lines.len(), 4, reason="start, accept, respond, and the stop")
