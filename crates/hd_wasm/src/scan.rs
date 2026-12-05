@@ -166,7 +166,7 @@ fn cover(set: &ByteSet) -> Option<Vec<Atom>> {
                 }
                 low = None;
             }
-            _ => {}
+            (true, Some(_)) | (false, None) => {}
         }
     }
     let mut left: Vec<u8> = bytes().collect();
