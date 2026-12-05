@@ -1636,7 +1636,10 @@ pub fn flat_of(variants: &[Vec<Mem>]) -> Result<Flat, TooLarge> {
     // rustc's `layout_of_struct_or_enum` (layout.rs:340): with no variant
     // present the enum is `never`, and with one it is that variant's
     // struct, with no discriminant.
-    let mut present = (0..variants.len()).filter(|&i| !absent(&variants[i]));
+    // cost: the same present-variant scan, retaining each u32 id.
+    let mut present = (0u32..)
+        .zip(variants)
+        .filter_map(|(k, fields)| (!absent(fields)).then_some(k));
     match (present.next(), present.next()) {
         (None, _) => return single(variants, None),
         (Some(k), None) => return single(variants, Some(k)),
@@ -1672,18 +1675,15 @@ fn absent(fields: &[Mem]) -> bool {
 /// (rustc's `Variants::Single`): that variant's struct, every absent one
 /// empty at offset 0, and no discriminant. With none present the enum is
 /// `never`: no bytes, and no value.
-fn single(variants: &[Vec<Mem>], only: Option<usize>) -> Result<Flat, TooLarge> {
+fn single(variants: &[Vec<Mem>], only: Option<u32>) -> Result<Flat, TooLarge> {
     let payloads = variants
         .iter()
         .map(|ms| univariant(ms, 0))
         .collect::<Result<Vec<_>, _>>()?;
     let (mem, k) = match only {
-        Some(k) => (payloads[k].0.clone(), k),
+        Some(k) => (payloads[k as usize].0.clone(), k),
         None => (Mem::NEVER, 0),
     };
-    // ruled out: more variants than u32 counts; an enum's variants are
-    // `u32` indices in TIR.
-    let k = u32::try_from(k).expect("a variant index fits u32");
     Ok(assemble(
         &payloads,
         mem.size,
