@@ -82,11 +82,18 @@ pub struct ProviderBridge {
     pub adapter: &'static str,
 }
 
-pub static PROVIDER_BRIDGES: &[ProviderBridge] = &[ProviderBridge {
-    public_path: "std.http.Http",
-    wire_path: "std.http.WireHttp",
-    adapter: "std.http.host_provider",
-}];
+pub static PROVIDER_BRIDGES: &[ProviderBridge] = &[
+    ProviderBridge {
+        public_path: "std.http.Http",
+        wire_path: "std.http.WireHttp",
+        adapter: "std.http.host_provider",
+    },
+    ProviderBridge {
+        public_path: "std.http.HttpServer",
+        wire_path: "std.http.WireServer",
+        adapter: "std.http.server_provider",
+    },
+];
 
 #[must_use]
 pub fn provider_bridge(public_path: &str) -> Option<&'static ProviderBridge> {
@@ -418,6 +425,70 @@ pub static TABLE: &[HostTrait] = &[
         )],
     },
     HostTrait {
+        key: "HttpServer",
+        std_path: "std.http.WireServer",
+        methods: &[
+            m(
+                "start",
+                &[B("ServerLimits")],
+                B("Result[ServerLimits, ServerError]"),
+                Wait::May,
+                None,
+            ),
+            m(
+                "accept",
+                &[],
+                B("Result[WireIncoming?, ServerError]"),
+                Wait::May,
+                None,
+            ),
+            m(
+                "read",
+                &[B("RequestId"), S(Scalar::I32)],
+                B("Result[List[u8], ServerError]"),
+                Wait::May,
+                None,
+            ),
+            m(
+                "respond",
+                &[B("RequestId"), B("WireResponse"), B("bool")],
+                B("Result[void, ServerError]"),
+                Wait::May,
+                None,
+            ),
+            m(
+                "write",
+                &[B("RequestId"), B("List[u8]")],
+                B("Result[void, ServerError]"),
+                Wait::May,
+                None,
+            ),
+            m(
+                "cancelled",
+                &[B("RequestId")],
+                B("CancelReason"),
+                Wait::May,
+                None,
+            ),
+            m(
+                "finish",
+                &[B("RequestId"), B("RequestEnd")],
+                V,
+                Wait::Never,
+                None,
+            ),
+            m("client", &[B("RequestId")], B("Http"), Wait::Never, None),
+            m("clock", &[B("RequestId")], B("Clock"), Wait::Never, None),
+            m(
+                "console",
+                &[B("RequestId")],
+                B("Console"),
+                Wait::Never,
+                None,
+            ),
+        ],
+    },
+    HostTrait {
         key: "Workers",
         std_path: "std.remote.Workers",
         methods: &[m(
@@ -654,6 +725,92 @@ pub static RUNNERS: &[HostTrait] = &[
 /// supertrait's methods are the handle trait's too, as `TcpStream.dispose`
 /// for `std.ops.AsyncDisposable`.
 pub static HANDLES: &[HostTrait] = &[
+    HostTrait {
+        key: "HttpServer",
+        std_path: "std.http.Http",
+        methods: &[m(
+            "Http.send",
+            &[S(Scalar::I32), B("WireRequest")],
+            B("Result[WireResponse, WireHttpError]"),
+            Wait::May,
+            Some(ResourceArg::Host),
+        )],
+    },
+    HostTrait {
+        key: "HttpServer",
+        std_path: "std.time.Clock",
+        methods: &[
+            m(
+                "Clock.now",
+                &[S(Scalar::I32)],
+                S(Scalar::I64),
+                Wait::Never,
+                None,
+            ),
+            m(
+                "Clock.monotonic",
+                &[S(Scalar::I32)],
+                S(Scalar::I64),
+                Wait::Never,
+                None,
+            ),
+            m(
+                "Clock.sleep",
+                &[S(Scalar::I32), S(Scalar::I64)],
+                V,
+                Wait::May,
+                None,
+            ),
+        ],
+    },
+    HostTrait {
+        key: "HttpServer",
+        std_path: "std.console.Console",
+        methods: &[
+            m(
+                "Console.write_sync",
+                &[S(Scalar::I32), B("string")],
+                B("Result[void, ConsoleError]"),
+                Wait::Never,
+                None,
+            ),
+            m(
+                "Console.write_error_sync",
+                &[S(Scalar::I32), B("string")],
+                B("Result[void, ConsoleError]"),
+                Wait::Never,
+                None,
+            ),
+            m(
+                "Console.stdout",
+                &[S(Scalar::I32)],
+                B("Write"),
+                Wait::Never,
+                None,
+            ),
+            m(
+                "Console.stderr",
+                &[S(Scalar::I32)],
+                B("Write"),
+                Wait::Never,
+                None,
+            ),
+            m(
+                "Console.is_terminal",
+                &[S(Scalar::I32), B("ConsoleStream")],
+                B("bool"),
+                Wait::Never,
+                None,
+            ),
+            m(
+                "Console.terminal_size",
+                &[S(Scalar::I32), B("ConsoleStream")],
+                B("Result[TerminalSize?, ConsoleError]"),
+                Wait::Never,
+                None,
+            ),
+        ],
+    },
     HostTrait {
         key: "Console",
         std_path: "std.io.Write",
@@ -1171,6 +1328,54 @@ mod tests {
         assert!(!is_known_import("hd:rt", "path_is_windows.start"));
         assert!(!is_known_import("hd:Clock", "now.start"));
         assert!(!is_known_import("env", "x"));
+    }
+
+    #[test]
+    fn server_bridge_returns_providers_with_their_root_wire_shapes() -> Result<(), String> {
+        let bridge = super::provider_bridge("std.http.HttpServer")
+            .ok_or("server provider bridge is registered")?;
+        assert_eq!(bridge.wire_path, "std.http.WireServer");
+        assert_eq!(bridge.adapter, "std.http.server_provider");
+        let server = TABLE
+            .iter()
+            .find(|t| t.key == "HttpServer")
+            .ok_or("server root is registered")?;
+        assert_eq!(super::public_provider_path(server), bridge.public_path);
+        assert_eq!(server.methods.len(), 10);
+        for (name, public, root) in [
+            ("client", "std.http.Http", "Http"),
+            ("clock", "std.time.Clock", "Clock"),
+            ("console", "std.console.Console", "Console"),
+        ] {
+            assert!(
+                server
+                    .methods
+                    .iter()
+                    .any(|m| m.name == name && m.result == super::B(root))
+            );
+            let handle = super::handle_trait(public)
+                .ok_or_else(|| format!("returned {public} has a handle ABI"))?;
+            assert_eq!(handle.key, "HttpServer");
+            let provider = TABLE
+                .iter()
+                .find(|t| t.key == root)
+                .ok_or_else(|| format!("root {root} is registered"))?;
+            assert_eq!(handle.methods.len(), provider.methods.len());
+            for (returned, ordinary) in handle.methods.iter().zip(provider.methods) {
+                assert_eq!(returned.name, format!("{root}.{}", ordinary.name));
+                assert_eq!(returned.params.first(), Some(&S(Scalar::I32)));
+                assert_eq!(&returned.params[1..], ordinary.params);
+                assert_eq!(returned.result, ordinary.result);
+                assert_eq!(returned.wait, ordinary.wait);
+                assert_eq!(returned.resource, ordinary.resource);
+                assert!(
+                    imports_of(handle, returned)
+                        .iter()
+                        .all(|i| i.module == "hd:HttpServer")
+                );
+            }
+        }
+        Ok(())
     }
 
     #[test]

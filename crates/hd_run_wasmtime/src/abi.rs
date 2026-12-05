@@ -27,6 +27,17 @@ wire_enum! {
         0 => Used,
         1 => Json { error: JsonError },
         2 => Form { error: FormError },
+        3 => TooLarge { limit: usize },
+        4 => Streamed,
+    }
+}
+
+wire_enum! {
+    /// `CancelReason` of `lib/std/http.hd`.
+    pub enum CancelReason {
+        0 => Disconnected,
+        1 => Deadline,
+        2 => Stopping,
     }
 }
 
@@ -66,6 +77,9 @@ pub type ChildProcess = Handle;
 /// `ChildStdin`, a host handle: its handle number.
 pub type ChildStdin = Handle;
 
+/// `Clock`, a host handle: its handle number.
+pub type Clock = Handle;
+
 wire_struct! {
     /// `Command` of `lib/std/process.hd`.
     pub struct Command {
@@ -81,6 +95,9 @@ wire_struct! {
         pub stdin_bytes: Option<Vec<u8>>,
     }
 }
+
+/// `Console`, a host handle: its handle number.
+pub type Console = Handle;
 
 wire_enum! {
     /// `ConsoleError` of `lib/std/console.hd`.
@@ -231,6 +248,9 @@ wire_enum! {
     }
 }
 
+/// `Http`, a host handle: its handle number.
+pub type Http = Handle;
+
 wire_enum! {
     /// `IoError` of `lib/std/io.hd`.
     pub enum IoError {
@@ -374,6 +394,23 @@ wire_struct! {
     }
 }
 
+wire_enum! {
+    /// `RequestEnd` of `lib/std/http.hd`.
+    pub enum RequestEnd {
+        0 => Completed,
+        1 => Failed,
+        2 => Abandoned,
+    }
+}
+
+wire_struct! {
+    /// `RequestId` of `lib/std/http.hd`.
+    pub struct RequestId {
+        pub generation: u64,
+        pub sequence: u64,
+    }
+}
+
 wire_struct! {
     /// `RunRequest` of `lib/std/testing/engine.hd`.
     pub struct RunRequest {
@@ -390,6 +427,29 @@ wire_enum! {
         0 => Start { position: u64 },
         1 => End { offset: i64 },
         2 => Current { offset: i64 },
+    }
+}
+
+wire_enum! {
+    /// `ServerError` of `lib/std/http.hd`.
+    pub enum ServerError {
+        0 => Listen { address: String, message: String },
+        1 => Closed,
+        2 => Expired,
+        3 => Other { message: String },
+    }
+}
+
+wire_struct! {
+    /// `ServerLimits` of `lib/std/http.hd`.
+    pub struct ServerLimits {
+        pub concurrency: usize,
+        pub deadline: Duration,
+        pub cleanup: Duration,
+        pub after: Duration,
+        pub drain: Duration,
+        pub body: usize,
+        pub headers: usize,
     }
 }
 
@@ -478,6 +538,18 @@ wire_struct! {
 }
 
 wire_struct! {
+    /// `WireIncoming` of `lib/std/http.hd`.
+    pub struct WireIncoming {
+        pub id: RequestId,
+        pub request: WireRequest,
+        pub more: bool,
+        pub client_address: String,
+        pub budget: Duration,
+        pub scoped: bool,
+    }
+}
+
+wire_struct! {
     /// `WireRequest` of `lib/std/http.hd`.
     pub struct WireRequest {
         pub method: Method,
@@ -554,6 +626,16 @@ pub enum Id {
     RandomNextU64,
     RandomFill,
     HttpSend,
+    HttpServerStart,
+    HttpServerAccept,
+    HttpServerRead,
+    HttpServerRespond,
+    HttpServerWrite,
+    HttpServerCancelled,
+    HttpServerFinish,
+    HttpServerClient,
+    HttpServerClock,
+    HttpServerConsole,
     WorkersSend,
     NetLookup,
     NetConnect,
@@ -590,6 +672,16 @@ pub enum Id {
     TestExecutionShow,
     TestEngineInput,
     TestEngineAnswer,
+    HttpServerHttpSend,
+    HttpServerClockNow,
+    HttpServerClockMonotonic,
+    HttpServerClockSleep,
+    HttpServerConsoleWriteSync,
+    HttpServerConsoleWriteErrorSync,
+    HttpServerConsoleStdout,
+    HttpServerConsoleStderr,
+    HttpServerConsoleIsTerminal,
+    HttpServerConsoleTerminalSize,
     ConsoleWriteWrite,
     ConsoleWriteFlush,
     FsReadFileHostHandle,
@@ -772,6 +864,26 @@ pub static METHODS: &[HostMethod] = &[
         &[Codec::Scalar(Scalar::I32)], Codec::Buffer("List[u8]")),
     HostMethod::new(Id::HttpSend, "hd:Http", "send", Wait::May, Some(ResourceArg::Host),
         &[Codec::Buffer("WireRequest")], Codec::Buffer("Result[WireResponse, WireHttpError]")),
+    HostMethod::new(Id::HttpServerStart, "hd:HttpServer", "start", Wait::May, None,
+        &[Codec::Buffer("ServerLimits")], Codec::Buffer("Result[ServerLimits, ServerError]")),
+    HostMethod::new(Id::HttpServerAccept, "hd:HttpServer", "accept", Wait::May, None,
+        &[], Codec::Buffer("Result[WireIncoming?, ServerError]")),
+    HostMethod::new(Id::HttpServerRead, "hd:HttpServer", "read", Wait::May, None,
+        &[Codec::Buffer("RequestId"), Codec::Scalar(Scalar::I32)], Codec::Buffer("Result[List[u8], ServerError]")),
+    HostMethod::new(Id::HttpServerRespond, "hd:HttpServer", "respond", Wait::May, None,
+        &[Codec::Buffer("RequestId"), Codec::Buffer("WireResponse"), Codec::Buffer("bool")], Codec::Buffer("Result[void, ServerError]")),
+    HostMethod::new(Id::HttpServerWrite, "hd:HttpServer", "write", Wait::May, None,
+        &[Codec::Buffer("RequestId"), Codec::Buffer("List[u8]")], Codec::Buffer("Result[void, ServerError]")),
+    HostMethod::new(Id::HttpServerCancelled, "hd:HttpServer", "cancelled", Wait::May, None,
+        &[Codec::Buffer("RequestId")], Codec::Buffer("CancelReason")),
+    HostMethod::new(Id::HttpServerFinish, "hd:HttpServer", "finish", Wait::Never, None,
+        &[Codec::Buffer("RequestId"), Codec::Buffer("RequestEnd")], Codec::Void),
+    HostMethod::new(Id::HttpServerClient, "hd:HttpServer", "client", Wait::Never, None,
+        &[Codec::Buffer("RequestId")], Codec::Buffer("Http")),
+    HostMethod::new(Id::HttpServerClock, "hd:HttpServer", "clock", Wait::Never, None,
+        &[Codec::Buffer("RequestId")], Codec::Buffer("Clock")),
+    HostMethod::new(Id::HttpServerConsole, "hd:HttpServer", "console", Wait::Never, None,
+        &[Codec::Buffer("RequestId")], Codec::Buffer("Console")),
     HostMethod::new(Id::WorkersSend, "hd:Workers", "send", Wait::May, None,
         &[Codec::Buffer("List[u8]")], Codec::Buffer("Result[List[u8], CrossError]")),
     HostMethod::new(Id::NetLookup, "hd:Net", "lookup", Wait::May, Some(ResourceArg::Host),
@@ -844,6 +956,26 @@ pub static METHODS: &[HostMethod] = &[
         &[], Codec::Buffer("EngineInput")),
     HostMethod::new(Id::TestEngineAnswer, "hd:TestEngine", "answer", Wait::Never, None,
         &[Codec::Buffer("EngineStep")], Codec::Void),
+    HostMethod::new(Id::HttpServerHttpSend, "hd:HttpServer", "Http.send", Wait::May, Some(ResourceArg::Host),
+        &[Codec::Scalar(Scalar::I32), Codec::Buffer("WireRequest")], Codec::Buffer("Result[WireResponse, WireHttpError]")),
+    HostMethod::new(Id::HttpServerClockNow, "hd:HttpServer", "Clock.now", Wait::Never, None,
+        &[Codec::Scalar(Scalar::I32)], Codec::Scalar(Scalar::I64)),
+    HostMethod::new(Id::HttpServerClockMonotonic, "hd:HttpServer", "Clock.monotonic", Wait::Never, None,
+        &[Codec::Scalar(Scalar::I32)], Codec::Scalar(Scalar::I64)),
+    HostMethod::new(Id::HttpServerClockSleep, "hd:HttpServer", "Clock.sleep", Wait::May, None,
+        &[Codec::Scalar(Scalar::I32), Codec::Scalar(Scalar::I64)], Codec::Void),
+    HostMethod::new(Id::HttpServerConsoleWriteSync, "hd:HttpServer", "Console.write_sync", Wait::Never, None,
+        &[Codec::Scalar(Scalar::I32), Codec::Buffer("string")], Codec::Buffer("Result[void, ConsoleError]")),
+    HostMethod::new(Id::HttpServerConsoleWriteErrorSync, "hd:HttpServer", "Console.write_error_sync", Wait::Never, None,
+        &[Codec::Scalar(Scalar::I32), Codec::Buffer("string")], Codec::Buffer("Result[void, ConsoleError]")),
+    HostMethod::new(Id::HttpServerConsoleStdout, "hd:HttpServer", "Console.stdout", Wait::Never, None,
+        &[Codec::Scalar(Scalar::I32)], Codec::Buffer("Write")),
+    HostMethod::new(Id::HttpServerConsoleStderr, "hd:HttpServer", "Console.stderr", Wait::Never, None,
+        &[Codec::Scalar(Scalar::I32)], Codec::Buffer("Write")),
+    HostMethod::new(Id::HttpServerConsoleIsTerminal, "hd:HttpServer", "Console.is_terminal", Wait::Never, None,
+        &[Codec::Scalar(Scalar::I32), Codec::Buffer("ConsoleStream")], Codec::Buffer("bool")),
+    HostMethod::new(Id::HttpServerConsoleTerminalSize, "hd:HttpServer", "Console.terminal_size", Wait::Never, None,
+        &[Codec::Scalar(Scalar::I32), Codec::Buffer("ConsoleStream")], Codec::Buffer("Result[TerminalSize?, ConsoleError]")),
     HostMethod::new(Id::ConsoleWriteWrite, "hd:Console", "Write.write", Wait::May, None,
         &[Codec::Scalar(Scalar::I32), Codec::Buffer("List[u8]")], Codec::Buffer("Result[void, IoError]")),
     HostMethod::new(Id::ConsoleWriteFlush, "hd:Console", "Write.flush", Wait::May, None,

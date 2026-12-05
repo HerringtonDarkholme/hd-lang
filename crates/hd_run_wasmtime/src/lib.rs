@@ -56,6 +56,7 @@ mod run;
 mod runtime;
 mod sampling;
 pub mod scenario;
+mod server;
 mod session;
 mod sys;
 mod test_engine;
