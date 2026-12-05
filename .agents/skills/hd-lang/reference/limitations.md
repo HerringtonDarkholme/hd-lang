@@ -28,14 +28,13 @@ in as a parameter.
 These come from the
 [Using hd guide](https://github.com/HerringtonDarkholme/hd-lang/blob/main/website/guide/USING_HD.md)
 and [Use Scenarios](https://github.com/HerringtonDarkholme/hd-lang/blob/main/docs/use-scenarios.md).
-Plugins, sandboxes, and calling C or JavaScript libraries through `@host` traits work today; the rows below do not.
+Plugins and sandboxes work today; the rows below do not.
 
 | You want | Today | Write instead | Tracked in |
 | --- | --- | --- | --- |
 | A durable workflow that resumes after a crash without repeating external calls | `!` functions give the pause points and replay rule; durable storage, retries and a resuming runner are not built | write the steps as `!` functions, and keep your own record of finished steps | the guide, "As a workflow"; [Use Scenarios](https://github.com/HerringtonDarkholme/hd-lang/blob/main/docs/use-scenarios.md#durable-workflows-and-recovery) |
 | A closure stored as a durable job that runs later (`$.use(Jobs).after!(delay, fn!() ...)`) | deferred; closures do cross to threads (`std.thread`, `+ Send`) and workers (`std.remote.Workers`) | store plain data (a struct or enum) and run a named function from it | [#2288](https://github.com/HerringtonDarkholme/hd-lang/issues/2288) |
 | A host calling any exported hd function directly | the host runs the module's entry point, and the plugin calls back through `@host` traits | define the host API as an `@host` trait ([capabilities](../design/capabilities.md)) | the guide, "As a plugin": not designed yet |
-| Compile an hd plugin itself to a native dynamic library | an hd module is always Wasm; native code reaches it as a provider | put the native code in a C provider of an `@host` trait, which `hd run` loads on Wasmtime ([host traits](../design/capabilities.md#host-traits-call-javascript-or-c)) | not planned |
 | Derive a tool adapter for a function (an agent tool, a service endpoint, a job) | undecided; a decorator attaches a plain value that an adapter reads with `facts_of` | register each tool by hand | [#833](https://github.com/HerringtonDarkholme/hd-lang/issues/833), "parked tool adapters" |
 | Deploy or synchronize code to a provider through generated adapters | the same registration model is planned for endpoints, jobs and workflows | register and deploy outside hd | [Use Scenarios](https://github.com/HerringtonDarkholme/hd-lang/blob/main/docs/use-scenarios.md) |
 
