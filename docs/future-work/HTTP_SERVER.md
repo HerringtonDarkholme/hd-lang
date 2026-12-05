@@ -1,7 +1,7 @@
 # The Built-In HTTP Server
 
-Status: proposal, 2026-12-05; domain: `std.http` (stdlib tier) and the
-`HttpServer` host capability (CLI tier); not accepted. It applies the
+Status: accepted, 2026-12-05; domain: `std.http` (stdlib tier) and the
+`HttpServer` host capability (CLI tier). It applies the
 owner's decisions of 2026-12-05. Under review: [spec/std/http.md](../../spec/std/http.md),
 [spec/std/net.md](../../spec/std/net.md), [package host capabilities](../compiler/package-host-capabilities.md)
 and hd-server-sdk's [design record](https://github.com/HerringtonDarkholme/hd-server-sdk/blob/main/docs/SERVER_APPLICATIONS.md).
@@ -30,16 +30,17 @@ build deploys through hd-server-sdk. Signatures and examples are the
 checked package [http-server/](http-server/): run `hd check --tests` and
 `hd fmt --check` there. Every block below is quoted from it.
 
-## Open Questions
+## Owner Decisions
 
-Each is argued, with options and an example, in
-[Questions For The Owner](#questions-for-the-owner) at the end.
+Owner, 2026-12-05:
 
-1. Wasmtime's HTTP: the `hyper` crate or a hand-written HTTP/1.1 server.
-   **Recommendation:** `hyper` with HTTP/1.1 only: 275 KB, 5 crates.
-2. TLS. **Recommendation:** none at first; a proxy terminates it.
-3. Routing in std. **Recommendation:** later; a `match` routes today.
-4. Handlers returning `Result[Response, E]`. **Recommendation:** no, `Response` only.
+1. Wasmtime's HTTP: `hyper` with HTTP/1.1 only. HTTP/2 comes with TLS,
+   as in Go, where it is negotiated during the TLS handshake.
+2. TLS: none at first; a proxy terminates it.
+3. Routing: later; a `match` routes today.
+4. Handlers return `Response` only.
+
+The handler row `$ R + RequestInfo` is accepted with the design.
 
 ## Problems It Solves
 
