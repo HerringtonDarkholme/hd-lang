@@ -249,13 +249,13 @@ fn devirt_known(
     fuel: &mut Fuel,
 ) -> StageResult<()> {
     charge_body(body, fuel)?;
-    for i in 0..body.len() {
-        if body.tags[i] != Tag::CallValue {
+    // cost: one existing instruction scan, retaining each u32 id.
+    for (at, &tag) in (0u32..).zip(&body.tags) {
+        let i = at as usize;
+        if tag != Tag::CallValue {
             continue;
         }
         if let Some(made) = flow.made(body, body.data[i][0], i) {
-            let at = u32::try_from(i).expect("insts");
-            let made = u32::try_from(made).expect("insts");
             plan.direct.push((at, Source::Made(made)));
         }
     }
@@ -291,19 +291,20 @@ fn closure_spec(
 ) -> StageResult<()> {
     charge_body(body, fuel)?;
     let n = flow.param_count();
-    let at = |i: usize| u32::try_from(i).expect("insts");
     if body.len() <= knobs.max_insts as usize && env.intrinsic(def).is_none() && !env.suspends(def)
     {
         // cost: the same parameter scan, retaining its u32 ordinals.
         let called: Vec<bool> = (0u32..).take(n).map(|p| flow.called_under(p, 0)).collect();
         plan.spec_params = called.contains(&true).then_some(called);
     }
-    for i in 0..body.len() {
+    // cost: one existing instruction scan, retaining each u32 id.
+    for (at, &tag) in (0u32..).zip(&body.tags) {
+        let i = at as usize;
         let [a, b] = body.data[i];
-        match body.tags[i] {
+        match tag {
             Tag::CallValue => {
                 if let Some(p) = flow.param(body, a) {
-                    plan.direct.push((at(i), Source::Param(p)));
+                    plan.direct.push((at, Source::Param(p)));
                 }
             }
             Tag::Call if matches!(body.callee(i), Some(Callee::Item { .. })) => {
@@ -311,12 +312,12 @@ fn closure_spec(
                 let sources: Vec<Option<Source>> = rec[..rec.len().saturating_sub(3)]
                     .iter()
                     .map(|&w| match flow.made(body, w, i) {
-                        Some(m) => Some(Source::Made(at(m))),
+                        Some(m) => Some(Source::Made(m)),
                         None => flow.param(body, w).map(Source::Param),
                     })
                     .collect();
                 if sources.iter().any(Option::is_some) {
-                    plan.spec_args.push((at(i), sources));
+                    plan.spec_args.push((at, sources));
                 }
             }
             Tag::Closure => {
@@ -326,7 +327,7 @@ fn closure_spec(
                     .filter(|&p| flow.called_under(p, a))
                     .collect();
                 if !listed.is_empty() {
-                    plan.carry.push((at(i), listed));
+                    plan.carry.push((at, listed));
                 }
             }
             _ => {}
