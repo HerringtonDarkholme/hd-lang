@@ -66,10 +66,6 @@ sections it needs.
   `InitOrder` instead about 8.4 µs. The earlier measurement, 7.1 µs
   cached against 1.0 µs, was of one entry per unit, gone since #249.
 
-Planned, not built: a `reads` section for early cutoff (§5.3.1), a
-`pkgres` entry for a warm fast path (§5.3), and a no-emit `check` entry without TIR (header flag
-`HAS_TIR` clear) that a later build replaces under the same key.
-
 ### 5.3 Key Composition
 
 Every key is `H(kind tag, fields...)` over canonical bytes, with
@@ -177,9 +173,7 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   contexts whose closure holds its unit.
 - **What the closure list costs.** Any public API edit in a unit misses
   the key of every module whose closure holds it, even modules that never
-  name the edited item. Early cutoff (§5.3.1) is the planned fix, and a
-  planned `recheck-precision` metric would count these misses
-  ([docs/compiler/testing-the-compiler.md §8.2](../../docs/compiler/testing-the-compiler.md#82-incremental-soundness)).
+  name the edited item.
 - **Coherence runs per changed trait.** `coh_key(T)` names one part of
   the `graph` entry, and `Coherence` runs as one task over the sorted list
   of traits whose `coh_key` changed. A head hash is `H(canonical head,
@@ -271,33 +265,15 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   the rest of §4.15), all compiled in, are covered without fields of
   their own. That is simpler than the design's separate hashes and
   equally complete while no flag sets a limit.
-- **The semantic project configuration.** The root package key is
-  `H("root", manifest_key)`, where `manifest_key` hashes what the
-  manifest changes about checking and building: the package name, the
-  resolved dependency bindings, the executables and their roles, the
-  required toolchain version and the manifest's diagnostics.
-  Implementation differs: the key holds the package name (and a runtime
-  profile's traits) only; not judged, since dependency units already
-  enter keys through their deep hashes.
+- **The semantic project configuration.** `root_package_key` hashes the
+  package name and non-default runtime-profile traits. When package host
+  providers are declared, the driver adds their host-contract hash to
+  the key. Dependency units enter through their deep hashes.
 
 A warm `hd check`, `hd lint`, `hd build`, `hd run`, `hd FILE` or
 `hd test`'s build with no edit reads one entry: its stored package
 result, or the CLI's stored report, artifact or build half (§5.5,
 #1510).
-
-#### 5.3.1 Early Cutoff By Recorded Reads
-
-Not built yet; see #49. The design: each `check` entry stores a read
-list (per-item interface hashes it used, name lookups into other units
-including ones that found nothing, the impl tables it probed). On a
-`check_key` miss with an unchanged source, toolchain, package and role,
-the run compares every read with the current interfaces and reuses the
-previous entry when all are equal. Verify mode (§5.6) would recheck
-every reuse.
-
-Interfaces already key on a coarser read list (§5.3, "Interface keys
-hold what the headers read"): per unit opened, not per item, and as
-part of the key, not as a check after a miss.
 
 ### 5.4 Entry Format And Atomic Publish
 
@@ -1103,12 +1079,6 @@ per disk set (its stamp table) and one more (the package result), hashes
 each listed path and content stamp once, and
 reads the files its replayed diagnostics are located in.
 
-### 5.6 Verify Mode
-
-Planned, not built: `HD_CACHE_VERIFY=1` turning every cache hit into a
-recompute and a byte comparison, with a mismatch an internal error that
-names the entry kind and key.
-
 ### 5.7 Eviction And The Size Cap
 
 The disk store caps `obj/` at 10 GiB by default, evicting
@@ -1240,11 +1210,6 @@ pub struct OverlayStore<'a> { inner: &'a dyn CacheStore, memory: MemoryStore }  
   keys it never wrote. A kind fits when a build writes its entry soon
   after the miss, so `depfiles`, written when the build ends, stays out.
 
-Planned, not built: IndexedDB persistence. The JS host would load the
-entries into the `MemoryStore` once when the worker starts, then drain
-the new ones (`MemoryStore::drain_new`) after each run and write them
-back in one transaction.
-
 ### 5.9 What Cache I/O Costs
 
 On macOS a publish costs about 340 µs and an open and read 60 to 120 µs
@@ -1252,11 +1217,4 @@ On macOS a publish costs about 340 µs and an open and read 60 to 120 µs
 one file per entry, a warm one-function edit opens one `check` entry per
 module, publishes the edited module's `check`, and on a build misses the
 program's `link` entry. The stat manifest (§5.5) keeps
-source reads to the changed files; the planned early cutoff (§5.3.1)
-exists to cut the entry counts to a few files per edit.
-
-The first release rechecks a whole module on a body edit
-(crates/hd_check/DESIGN.md (type checking) §1.7). Per-body reuse inside
-the module's entry
-([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-task-structure-per-module))
-is the next lever for a large module.
+source reads to the changed files.
