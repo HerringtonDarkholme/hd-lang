@@ -4921,10 +4921,13 @@ impl Em<'_, '_, '_> {
             self.trap_if("invalid-shift: shift count out of range");
             self.f.get(n);
         }
-        match (c64, wide) {
-            (false, true) => self.f.op(Instruction::I64ExtendI32U),
-            (true, false) => self.f.op(Instruction::I32WrapI64),
-            _ => {}
+        // Equal-width counts already have the required representation.
+        if c64 != wide {
+            self.f.op(if wide {
+                Instruction::I64ExtendI32U
+            } else {
+                Instruction::I32WrapI64
+            });
         }
         Ok(())
     }
@@ -5030,14 +5033,19 @@ impl Em<'_, '_, '_> {
     /// Brings an `i32` holding a `bits`-wide integer's low bits back to
     /// canonical form: sign-extended when `signed`, zero-extended otherwise.
     fn wrap_to(&mut self, bits: u8, signed: bool) {
-        match (bits, signed) {
-            (8, true) => self.f.op(Instruction::I32Extend8S),
-            (16, true) => self.f.op(Instruction::I32Extend16S),
-            (8 | 16, false) => {
-                self.f.i32(width_mask(bits));
-                self.f.op(Instruction::I32And);
-            }
-            _ => {}
+        // Only 8- and 16-bit targets need a repair in an i32.
+        if !matches!(bits, 8 | 16) {
+            return;
+        }
+        if signed {
+            self.f.op(if bits == 8 {
+                Instruction::I32Extend8S
+            } else {
+                Instruction::I32Extend16S
+            });
+        } else {
+            self.f.i32(width_mask(bits));
+            self.f.op(Instruction::I32And);
         }
     }
 
