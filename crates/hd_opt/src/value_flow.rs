@@ -35,9 +35,11 @@ impl ValueFlow {
                 }
             }
         }
-        let params = (0..body.local_flags.len())
-            .filter(|&l| body.local_flags[l] & PARAM != 0 && !in_sub[l])
-            .map(|l| u32::try_from(l).expect("locals"))
+        // cost: one existing local scan; retain the body's u32 ordinal
+        // before filtering sub-body parameters out of the item signature.
+        let params = (0u32..)
+            .zip(&body.local_flags)
+            .filter_map(|(l, &flags)| (flags & PARAM != 0 && !in_sub[l as usize]).then_some(l))
             .collect();
         let subs = body.inst_subs();
         // A sub's parent is the sub holding its defining closure, opened
@@ -134,10 +136,12 @@ impl ValueFlow {
         use hd_tir::ir::local_flags::{ASSIGNED, CAPTURED_ASSIGNED, MUTATED};
         let g = hd_tir::ir::Ref(word).as_inst()?.0 as usize;
         let l = body.local_read(g)?.raw();
-        let p = self.params.iter().position(|&x| x == l)?;
+        // cost: the same parameter lookup, carrying its u32 position.
+        let p = (0u32..)
+            .zip(&self.params)
+            .find_map(|(p, &x)| (x == l).then_some(p))?;
         let flags = body.local_flags[l as usize];
         let written = !self.sets[l as usize].is_empty();
-        (flags & (ASSIGNED | MUTATED | CAPTURED_ASSIGNED) == 0 && !written)
-            .then(|| u32::try_from(p).expect("params"))
+        (flags & (ASSIGNED | MUTATED | CAPTURED_ASSIGNED) == 0 && !written).then_some(p)
     }
 }
