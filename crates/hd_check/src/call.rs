@@ -2030,39 +2030,6 @@ impl Ck<'_, '_> {
                 return (r, own);
             }
         }
-        // The bound's result may be a type parameter the closure, or the
-        // trailing block, solves,
-        // as `R` of `F < Fn(T) -> R`: its reference slots, and so the map
-        // of what they depend on, are the closure's result's
-        // (`fn.closure.lifetime.return.scoped`).
-        let want = match (
-            pool.get(want),
-            pool.get(self.resolved(self.infer.resolve(pool, t))),
-        ) {
-            (
-                TyData::Fn {
-                    params,
-                    result,
-                    row,
-                    suspends,
-                    inputs,
-                    deps,
-                },
-                TyData::Fn { result: got, .. },
-            ) if matches!(e.kind(), SyntaxKind::ClosureExpr | SyntaxKind::Block) => {
-                let got = self.infer.resolve(pool, got);
-                match pool.fn_deps_expected(deps, pool.list_items(params), got) {
-                    Some(d) if d != deps => pool
-                        .fn_ty(params, result, row)
-                        .suspends(suspends)
-                        .inputs(inputs)
-                        .deps(d)
-                        .intern(),
-                    _ => want,
-                }
-            }
-            _ => want,
-        };
         let before = self.diags.len();
         let r = self.coerce(r, t, want, e, "argument", ExpectPosition::General);
         if self.diags.len() > before {

@@ -5871,21 +5871,6 @@ impl Ck<'_, '_> {
         {
             return want;
         }
-        // A scoped closure's expected type is its parameter's `Fn` bound,
-        // whose result a type parameter may leave open until the closure
-        // fills it in. That result depends on the inputs the bound writes
-        // a lifetime at, and on no other, so a result borrowing only
-        // captures has the source it needs
-        // (`fn.closure.lifetime.return.scoped`).
-        let tree = &self.cx.src.parse.tree;
-        if self.local_capture_argument == Some(n.index())
-            && tree
-                .parent(n.index())
-                .is_none_or(|p| tree.kind(p) != SyntaxKind::DataFieldInit)
-            && let Some(deps) = pool.fn_deps_expected(want, &params, ret)
-        {
-            return deps;
-        }
         let deps = pool.fn_deps_written(&params, ret, &[]);
         let sourceless = pool
             .deps_of(deps)

@@ -11,6 +11,7 @@ fn run() -> void:
     b := fn(x: &i32, y: &i32) -> &i32: x
     c := Nope { x: +1 }
     d := mod.Nope { x: +1 }
+> error: main.hd:248..265: local-reference-outlives-local: this value may point into a temporary, whose block has ended
 > error: main.hd:248..265: reference-result-without-source: a reference result needs a reference parameter to borrow from
 > error: main.hd:262..265: local-reference-escapes: the value refers to a temporary; a closure's reference result depends only on the closure's reference parameters of its lifetime
 > error: main.hd:275..306: ambiguous-reference-source: the closure's result may borrow from more than one reference parameter; give it an expected function type that writes a lifetime
