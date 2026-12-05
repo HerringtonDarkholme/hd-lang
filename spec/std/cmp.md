@@ -109,8 +109,8 @@ fn spread(a: i32, b: i32) -> i32:
 
 > **Why.** Established names keep their established behaviour: these are
 > Rust's `min` and `max`, ties included. One rule serves `min`, `max`,
-> `List.min`, `List.max`, `Iterator.min`, and `Iterator.max`: the
-> smallest is the first of equal values and the largest the last, so a
+> `List.min`, `List.max`, `Iterator.min`, and `Iterator.max`. The
+> smallest is the first of equal values and the largest the last. A
 > stable sort's first and last elements are the minimum and the maximum.
 
 ## Clamp
