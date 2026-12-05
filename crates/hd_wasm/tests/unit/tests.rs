@@ -1355,7 +1355,17 @@ fn constant_words_keep_their_modular_integer_value() {
         }
     }
     let mut values = vec![i128::MIN, i128::MIN + 1, i128::MAX - 1, i128::MAX];
-    for boundary in [0, 1i128 << 31, 1i128 << 32, 1i128 << 63, 1i128 << 64] {
+    for boundary in [
+        0,
+        1i128 << 7,
+        1i128 << 8,
+        1i128 << 15,
+        1i128 << 16,
+        1i128 << 31,
+        1i128 << 32,
+        1i128 << 63,
+        1i128 << 64,
+    ] {
         for offset in -1..=1 {
             values.push(boundary + offset);
             values.push(-boundary + offset);

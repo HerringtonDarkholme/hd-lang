@@ -5375,13 +5375,9 @@ impl Em<'_, '_, '_> {
             } else {
                 (0, (1i64 << bits) - 1)
             };
-            let bound = |em: &mut Self, v: i64| {
-                if in64 {
-                    em.f.op(I::I64Const(v));
-                } else {
-                    em.f.i32(i32::try_from(v).expect("a sub-word bound"));
-                }
-            };
+            // Sub-word bounds fit i32; 32-bit bounds use i64. Preserve their
+            // exact bits with the same typed constant emitter as other bounds.
+            let bound = |em: &mut Self, v: i64| em.f.op(integer_const(i128::from(v), in64));
             self.f.get(r);
             bound(self, hi);
             self.f.op(match (signed, in64) {
