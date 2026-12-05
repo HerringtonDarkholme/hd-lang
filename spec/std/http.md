@@ -12,8 +12,6 @@ over the language tier:
 - status checking, retained error responses, and the JSON calls;
 - which request URLs are valid;
 - `ScriptedHttp`, the deterministic provider of `Http`;
-- `serve!`, its capability `HttpServer`, the request context `RequestInfo`,
-  `ServerLimits`, and `ScriptedServer`, the deterministic server;
 - what the playground binds for `Http`, and how a `block_on` call waits
   there.
 
@@ -36,55 +34,8 @@ A `Body` is a value whose copies share private consumption state.
 10. r[std-http.body.json-error] A JSON decoding failure returns `BodyError.Json` containing the decoder's error.
 11. r[std-http.body.form] `form[T < Deserialize](&self) -> Result[T, BodyError]` decodes a URL-encoded form using [Typed Query And Form Values](#typed-query-and-form-values).
 12. r[std-http.body.form-error] A form decoding failure returns `BodyError.Form` containing its `FormError`.
-13. r[std-http.body.value-equality] `Body` implements `Eq` by comparing payload, read state and whether it streams, independently of allocation identity.
-14. r[std-http.body.debug-private] `Body` implements `Debug`, showing its length, or that it streams, and its read state without its bytes.
-
-## Streamed Bodies
-
-A body streams when a pipe writes it or when an upload is longer than the
-server's `body` limit. A handler streams a response by writing a pipe from
-`wait_until` work:
-
-```hd
-use std.http.{Body, BodySink, Request, RequestInfo, Response}
-use std.io.Write
-use std.time.{Clock, s, sleep}
-
-fn ticks!(sink: BodySink, count: usize) -> void $ Clock:
-    let mut out = sink
-    for index in 0..count:
-        if out.write!("data: $index\n\n".to_utf8()).is_err():
-            return
-        sleep!(s(1))
-    out.close()
-
-fn events!(_request: Request) -> Response $ Clock + RequestInfo:
-    let (sink, body) = Body::pipe(16)
-    $.use(RequestInfo).wait_until(ticks(sink, 60))
-    Response { status: .Ok, body: body }.set_header(.ContentType, "text/event-stream")
-```
-
-1. r[std-http.body.pipe] `Body::pipe(capacity: usize = 16) -> (BodySink, Body)` returns a sink and a fresh unread body whose bytes are what the sink writes.
-2. r[std-http.body.pipe-capacity] A pipe holds at most `capacity` unread chunks; a `capacity` of 0 acts as 1.
-3. r[std-http.body.sink] `BodySink` implements `Write`: `write!` adds its bytes as one chunk, after waiting while `capacity` chunks are unread.
-4. r[std-http.body.sink-close] `close(&mut self) -> void` ends the body; a later `write!` returns `.Err(IoError.Closed)`.
-5. r[std-http.body.reader] `reader(&self) -> Result[BodyReader, BodyError]` claims the body and returns a reader of all its bytes, with no size limit.
-6. r[std-http.body.reader-used] After `reader()`, any read through any copy returns `BodyError.Used`, and so does `reader()` on a claimed body.
-7. r[std-http.body.reader-read] `BodyReader` implements `Read`: `read!(max)` returns at most `max` bytes of one chunk, waiting while an open pipe is empty.
-8. r[std-http.body.reader-end] `read!` returns an empty list once a pipe is closed and read, and the failure of a failed pipe.
-9. r[std-http.body.streamed] `bytes`, `text`, `json` and `form` on a pipe not yet closed return `BodyError.Streamed` and leave the body unread.
-10. r[std-http.body.closed-pipe] On a closed pipe they claim the body and read every unread byte.
-11. r[std-http.body.too-large] `bytes`, `text`, `json` and `form` on a request body longer than `body` bytes return `BodyError.TooLarge(body)` and leave it unread.
-12. r[std-http.body.pipe-end] A response's pipe ends when its sink closes, or when every `wait_until` work of its request has ended.
-13. r[std-http.body.pipe-no-writer] A response's pipe with no `wait_until` work ends when the handler returns.
-14. r[std-http.body.write-stall] In a response, a `write!` that has waited `deadline` for room returns `.Err(IoError.TimedOut(message))`, and the pipe fails.
-15. r[std-http.body.write-stall-end] A failed pipe ends its request `Failed`, and is no error of `serve!`.
-16. r[std-http.body.cancelled-pipe] When a request is cancelled during its response, its pipe fails, and a `write!` returns `.Err(IoError.Closed)`.
-
-> **Why.** Go's `http.Flusher` and Node's `res.write` push bytes from the
-> handler; here a suspension binds its providers when it is made, so the
-> producer is `wait_until` work. A stalled write reuses `deadline`, so a
-> client that never reads cannot hold a request forever.
+13. r[std-http.body.value-equality] `Body` implements `Eq` by comparing payload and read state, independently of allocation identity.
+14. r[std-http.body.debug-private] `Body` implements `Debug`, showing its length and read state without its bytes.
 
 ## Typed Query And Form Values
 
@@ -268,18 +219,16 @@ Query pairs and URL-encoded bodies share one serde codec.
 
 ## Message Conversion Errors
 
-1. r[std-http.body-error.declaration] `BodyError` is an error enum with `Used`, `Json(error: JsonError)`, `Form(error: FormError)`, `TooLarge(limit: usize)` and `Streamed`.
+1. r[std-http.body-error.declaration] `BodyError` is an error enum with `Used`, `Json(error: JsonError)` and `Form(error: FormError)`.
 2. r[std-http.body-error.display-used] `BodyError.Used` displays `the body was already read`.
 3. r[std-http.body-error.display-json] `BodyError.Json(error)` displays `invalid JSON body: ERROR`, with the JSON error's Display text.
 4. r[std-http.body-error.display-form] `BodyError.Form(error)` displays `invalid form body: ERROR`, with the form error's Display text.
-5. r[std-http.body-error.display-too-large] `BodyError.TooLarge(limit)` displays `the body is longer than LIMIT bytes; read it with reader()`.
-6. r[std-http.body-error.display-streamed] `BodyError.Streamed` displays `the body is still streaming; read it with reader()`.
-7. r[std-http.body-error.traits] `BodyError` implements structural `Eq` and `Debug`.
-8. r[std-http.form-error.declaration] `FormError` is an error enum with `Unsupported(field: string)`, `Missing(field: string)` and `Invalid(field: string, text: string)`.
-9. r[std-http.form-error.display-unsupported] `FormError.Unsupported(field)` displays `field FIELD has no form encoding`.
-10. r[std-http.form-error.display-missing] `FormError.Missing(field)` displays `missing field FIELD`.
-11. r[std-http.form-error.display-invalid] `FormError.Invalid(field, text)` displays `field FIELD: cannot read TEXT`.
-12. r[std-http.form-error.traits] `FormError` implements structural `Eq` and `Debug`.
+5. r[std-http.body-error.traits] `BodyError` implements structural `Eq` and `Debug`.
+6. r[std-http.form-error.declaration] `FormError` is an error enum with `Unsupported(field: string)`, `Missing(field: string)` and `Invalid(field: string, text: string)`.
+7. r[std-http.form-error.display-unsupported] `FormError.Unsupported(field)` displays `field FIELD has no form encoding`.
+8. r[std-http.form-error.display-missing] `FormError.Missing(field)` displays `missing field FIELD`.
+9. r[std-http.form-error.display-invalid] `FormError.Invalid(field, text)` displays `field FIELD: cannot read TEXT`.
+10. r[std-http.form-error.traits] `FormError` implements structural `Eq` and `Debug`.
 15. r[std-http.url-error.into-http-encoding] `From[UrlError] for HttpError` maps every variant to `HttpError.InvalidUrl`, retaining its input text.
 
 ## Parsed URLs
@@ -638,7 +587,7 @@ fn latest_release!(repo: string) -> Result[string, HttpError] $ Http:
 7. r[std-http.send.cancel] Cancelling the suspension of `send!` aborts the request, by [`req.cancel.external-abort`](../lang/11-requirements-and-suspension.md#r-req.cancel.external-abort).
 8. r[std-http.send.cancel.close] Aborting a request closes its connection.
 9. r[std-http.send.mut-ref.reference-values] `send!` takes `&mut self`, so `Http` is a mutable requirement trait, `$.use(Http)` is a `&mut dyn Http` by [`req.ref.use.reference-values`](../lang/11-requirements-and-suspension.md#r-req.ref.use.reference-values), and a provider may record what it sends.
-10. r[std-http.bodies.read-once-buffer] A body holds a whole byte sequence or a stream behind read-once state; a sent request body is whole.
+10. r[std-http.bodies.read-once-buffer] A body buffers a whole byte sequence behind read-once state; `std.http` has no streaming transport body.
 11. r[std-http.helper.get.parsed-response] `get!(url: string) -> Result[Response, HttpError] $ Http` parses the URL, sends a GET, and checks `ok()`.
 12. r[std-http.helper.get-post] The free request helpers are `get!` and `post!`; free `send!`, `get_text!`, and `post_json!` are not exported.
 
@@ -1108,263 +1057,3 @@ The conversion functions are in `std.http`, with these signatures.
 > [hd-server-sdk](https://github.com/HerringtonDarkholme/hd-server-sdk), uses the
 > same module visibility rules as an application, so these values and
 > conversions are public APIs.
-
-## Serving
-
-`serve!` runs a handler for every request a server provider admits, until
-the provider stops. The handler is an ordinary function from `Request` to
-`Response`; shared state is an effect the caller provides.
-
-```hd
-use std.http.{HttpServer, Request, Response, ServerError, serve}
-
-fn hello!(_request: Request) -> Response:
-    Response::status(.Ok).set_text("hello")
-
-pub fn run!() -> Result[void, ServerError] $ HttpServer:
-    serve!(hello)
-```
-
-1. r[std-http.serve.decl] `std.http` declares `serve![$ R](handler: fn!(Request) -> Response $ R + RequestInfo) -> Result[void, ServerError] $ R + HttpServer`.
-2. r[std-http.serve.start] `serve!` calls the provider's `start!` once, before any other call; a `start!` error is returned and no request is accepted.
-3. r[std-http.serve.workers] `serve!` runs one worker loop per request of `concurrency` in the limits `start!` returns, and at least one.
-4. r[std-http.serve.worker-loop] A worker accepts a request, handles it, and calls `finish` for it before it accepts the next.
-5. r[std-http.serve.release-order] `finish` runs once per accepted request, after its response is sent and every cleanup of its handler and its `wait_until` work has ended.
-6. r[std-http.serve.stop] A worker ends when `accept!` returns `.None`; `serve!` returns `.Ok(())` once every worker has ended without an error.
-7. r[std-http.serve.accept-error] An `accept!` error ends its worker; after every worker has ended, `serve!` returns the error of the first worker that failed.
-8. r[std-http.serve.caller-providers] The handler call is made when the request is accepted, so it binds the providers of the `serve!` call, and `RequestInfo` for its request.
-9. r[std-http.serve.scoped-providers] When `providers(id)` returns `.Some`, its `Http`, `Clock` and `Console` replace the caller's for that handler call and its cleanup.
-10. r[std-http.serve.deadline] A handler that has not returned the request's `budget` after it was accepted is cancelled, and the response is 504 with the text body `request timed out`.
-11. r[std-http.serve.cleanup] A cancelled handler's cleanup that has not ended `cleanup` after the cancel is abandoned.
-12. r[std-http.serve.cancelled] When `cancelled!(id)` completes before the handler returns, the handler is cancelled with the same cleanup bound, and `serve!` sends no response.
-13. r[std-http.serve.respond-error] A `respond!` error other than `Expired` ends the request `Failed`, ends its worker, and is returned by `serve!` as an `accept!` error is.
-14. r[std-http.serve.expired] A `respond!` error `Expired` is not an error of `serve!`: its worker accepts the next request.
-15. r[std-http.serve.request-end] The end passed to `finish` is `Failed` when a response began and was not sent whole, else `Abandoned` when a cleanup was cut short, else `Completed`.
-16. r[std-http.serve.clock] The deadline, cleanup and `after` bounds run on the clock `clock(id)` returns for the request.
-17. r[std-http.serve.provider-calls] `serve!` calls the provider through its installed `HttpServer`, so calls from several workers wait at once without a borrow conflict.
-
-> **Why.** The request handling is hd-server-sdk's lease: the timeout owns
-> the handler, a race with `cancelled!` stops it early, and the lease
-> releases the request last. A provider answers a cancelled request
-> itself, since only it knows whether the client is still there.
-
-### Request Context
-
-`RequestInfo` is the context of the request being handled. `serve!`
-provides it to each handler call, so `main` provides only `R`.
-
-```hd
-use std.console.Console
-use std.http.{Request, RequestInfo, Response}
-
-fn audit!(who: string) -> void $ Console:
-    println("visit from $who")
-
-fn visit!(_request: Request) -> Response $ Console + RequestInfo:
-    who := $.use(RequestInfo).client_address().unwrap_or("unknown")
-    $.use(RequestInfo).wait_until(audit(who))
-    Response::status(.NoContent)
-```
-
-1. r[std-http.request-info.decl] `std.http` declares the trait `RequestInfo` with the methods in the following table.
-
-| Method | Result |
-| --- | --- |
-| `client_address(&self)` | `string?`, the peer's IP address, `.None` when the provider does not expose it |
-| `deadline(&self)` | `Instant`, when the handler is cancelled and the client gets 504 |
-| `wait_until(&mut self, work: Suspend[void])` | `void` |
-
-2. r[std-http.request-info.client-address] `client_address()` returns the `client_address` of the request's `Incoming`.
-3. r[std-http.request-info.deadline] `deadline()` returns the request clock's monotonic reading when the request was accepted, plus its `budget`.
-4. r[std-http.request-info.wait-until] `wait_until(work)` adds `work` to the request: it starts when the handler has returned and runs beside the response.
-5. r[std-http.request-info.added-work] Work that a running work adds starts at once, beside the work that added it.
-6. r[std-http.request-info.open] A request with `wait_until` work is released once every work has ended.
-7. r[std-http.request-info.after] Work still running `after` past the end of the response is cancelled; its cleanup has the `cleanup` bound.
-8. r[std-http.request-info.cancelled] When `cancelled!(id)` completes while the response or its work runs, both are cancelled with the `cleanup` bound.
-
-> **Why.** A suspension binds its providers when it is made, so work made
-> in the handler keeps the handler's providers. This is the Workers
-> idiom of `ctx.waitUntil`.
-
-### Server Limits
-
-`ServerLimits` holds the bounds a provider enforces before or around the
-handler. A provider's `with_limits` derives a provider with other limits.
-
-1. r[std-http.limits.decl] `std.http` declares `ServerLimits`, which derives `Debug` and `Eq`, with the public fields and defaults in the following table.
-
-| Field | Type | Default | When it bites |
-| --- | --- | --- | --- |
-| `concurrency` | `usize` | `64` | one more request gets 503 with `Retry-After: 1` |
-| `deadline` | `Duration` | `20s` | the handler is cancelled and the client gets 504 |
-| `cleanup` | `Duration` | `100ms` | a cancelled handler's cleanup is abandoned |
-| `after` | `Duration` | `30s` | `wait_until` work still running is cancelled |
-| `drain` | `Duration` | `10s` | a stop cancels admitted requests still running |
-| `body` | `usize` | `1048576` | whole-body readers return `TooLarge` |
-| `headers` | `usize` | `65536` | the client gets 431 before the handler |
-
-2. r[std-http.limits.admission] A request that arrives while `concurrency` admitted requests are unfinished gets 503 with `Retry-After: 1`, and no handler runs.
-3. r[std-http.limits.budget] A request's `budget` is what is left of `deadline` when it is accepted, measured from its arrival.
-4. r[std-http.limits.drain] Once a graceful stop begins, `accept!` returns `.None`; `cancelled!` returns `Stopping` for a request still unfinished `drain` later.
-5. r[std-http.limits.stopping-answer] A provider answers 503 to a request that `Stopping` cancelled before its response, and to a request that arrives during a stop.
-6. r[std-http.limits.headers] A request whose head is longer than `headers` bytes gets 431, and no handler runs.
-
-### The Server Capability
-
-`HttpServer` is the capability `serve!` drives. Node and Wasmtime provide
-it; `ScriptedServer` is its deterministic fake, and any hd value that
-implements it is a provider too.
-
-1. r[std-http.server.trait] `std.http` declares the trait `HttpServer` with the methods in the following table.
-
-| Method | Result |
-| --- | --- |
-| `start!(&mut self)` | `Result[ServerLimits, ServerError]`, the limits in force |
-| `accept!(&mut self)` | `Result[Incoming?, ServerError]`, `.None` once a stop has begun |
-| `respond!(&mut self, id: RequestId, response: Response)` | `Result[void, ServerError]`, once the whole response is sent |
-| `cancelled!(&mut self, id: RequestId)` | `CancelReason`, when the request must stop |
-| `finish(&mut self, id: RequestId, end: RequestEnd)` | `void` |
-| `clock(&mut self, id: RequestId)` | `*mut dyn Clock`, the request's clock |
-| `providers(&mut self, id: RequestId)` | `RequestProviders?`, request-scoped providers |
-| `with_limits(&self, limits: ServerLimits)` | `*mut dyn HttpServer` |
-
-2. r[std-http.server.request-id] `RequestId` has the public fields `generation: u64` and `sequence: u64`, and derives `Debug` and `Eq`.
-3. r[std-http.server.incoming] `Incoming` has the public fields `id: RequestId`, `request: Request`, `client_address: string?` with default `.None`, and `budget: Duration`.
-4. r[std-http.server.cancel-reason] `CancelReason` is an enum with the unit variants `Disconnected`, `Deadline` and `Stopping`, and derives `Debug` and `Eq`.
-5. r[std-http.server.request-end] `RequestEnd` is an enum with the unit variants `Completed`, `Failed` and `Abandoned`, and derives `Debug` and `Eq`.
-6. r[std-http.server.providers] `RequestProviders` has the public fields `http: *mut dyn Http`, `clock: *mut dyn Clock` and `console: *mut dyn Console`.
-7. r[std-http.server.error] `ServerError` is an `@error` enum with the variants in the following table, and derives `Debug` and `Eq`.
-
-| Variant | Payload | Message |
-| --- | --- | --- |
-| `Listen` | `address: string`, `message: string` | `cannot listen on ADDRESS: MESSAGE` |
-| `Closed` | none | `the server is closed` |
-| `Expired` | none | `the request lease expired` |
-| `Other` | `message: string` | the message |
-
-### Wire Server Contract
-
-A host serves through `WireServer`, a public `@host` trait over wire
-messages, as `WireHttp` is for the client. A private hd adapter makes it an
-`HttpServer`, so every host runs the same `serve!`.
-
-```hd
-use std.console.{Console, MemoryConsole}
-use std.http.{
-    CancelReason,
-    Http,
-    RequestEnd,
-    RequestId,
-    ScriptedHttp,
-    ServerError,
-    ServerLimits,
-    WireIncoming,
-    WireResponse,
-    WireServer,
-}
-use std.time.{Clock, ManualClock, Timestamp}
-
-struct Closed:
-    clock: *mut ManualClock
-
-impl WireServer for Closed:
-    fn start!(&mut self, limits: ServerLimits) -> Result[ServerLimits, ServerError]:
-        .Ok(limits)
-    fn accept!(&mut self) -> Result[WireIncoming?, ServerError]:
-        .Ok(.None)
-    fn read!(&mut self, _id: RequestId, _max: usize) -> Result[List[u8], ServerError]:
-        .Ok([])
-    fn respond!(&mut self, _id: RequestId, _head: WireResponse, _more: bool) -> Result[void, ServerError]:
-        .Ok(())
-    fn write!(&mut self, _id: RequestId, _chunk: List[u8]) -> Result[void, ServerError]:
-        .Ok(())
-    fn cancelled!(&mut self, _id: RequestId) -> CancelReason:
-        .Stopping
-    fn finish(&mut self, _id: RequestId, _end: RequestEnd) -> void:
-        pass
-    fn client(&mut self, _id: RequestId) -> *mut dyn Http:
-        ScriptedHttp::new()
-    fn clock(&mut self, _id: RequestId) -> *mut dyn Clock:
-        self.clock
-    fn console(&mut self, _id: RequestId) -> *mut dyn Console:
-        MemoryConsole::new()
-```
-
-1. r[std-http.wire-server.trait] `std.http.WireServer` is a public `@host` trait with the methods in the following table.
-
-| Method | Result |
-| --- | --- |
-| `start!(&mut self, limits: ServerLimits)` | `Result[ServerLimits, ServerError]`, the limits in force, lowered by the platform |
-| `accept!(&mut self)` | `Result[WireIncoming?, ServerError]`, `.None` once a stop has begun |
-| `read!(&mut self, id: RequestId, max: usize)` | `Result[List[u8], ServerError]`, at most `max` further body bytes, empty at the end |
-| `respond!(&mut self, id: RequestId, head: WireResponse, more: bool)` | `Result[void, ServerError]`, the status, headers and first bytes |
-| `write!(&mut self, id: RequestId, chunk: List[u8])` | `Result[void, ServerError]`, once the host has room for `chunk` |
-| `cancelled!(&mut self, id: RequestId)` | `CancelReason`, when the request must stop |
-| `finish(&mut self, id: RequestId, end: RequestEnd)` | `void`, releasing the request |
-| `client(&mut self, id: RequestId)` | `*mut dyn Http` |
-| `clock(&mut self, id: RequestId)` | `*mut dyn Clock` |
-| `console(&mut self, id: RequestId)` | `*mut dyn Console` |
-
-2. r[std-http.wire-server.incoming] `WireIncoming` has the public fields `id: RequestId`, `request: WireRequest`, `more: bool = false`, `client_address: string = ""`, `budget: Duration` and `scoped: bool = false`.
-3. r[std-http.wire-server.more] When `more` is set, `request.body` holds the first `body` bytes of the limits in force, and `read!` returns the rest.
-4. r[std-http.wire-server.respond-more] `respond!` with `more` set promises further chunks through `write!`; the body ends at `finish`.
-5. r[std-http.wire-server.finish-failed] `finish` with `Failed` cuts a streamed body short, as an HTTP/1.1 connection close or an HTTP/2 reset does.
-6. r[std-http.wire-server.adapter] A host that provides `WireServer` provides `HttpServer` through the hd adapter, whose behaviour is the rules of this section.
-7. r[std-http.wire-server.adapter-start] The adapter's `start!` passes its limits to the host's `start!`, and keeps the limits the host returns.
-8. r[std-http.wire-server.adapter-incoming] The adapter converts each request with `request_from_wire`; an empty `client_address` is `.None`.
-9. r[std-http.wire-server.adapter-upload] A request with `more` set gets an upload body whose further bytes `reader()` reads through `read!`.
-10. r[std-http.wire-server.adapter-invalid] A request that `request_from_wire` refuses is answered 400 and finished `Completed`, and no handler runs.
-11. r[std-http.wire-server.adapter-host-headers] The adapter drops `Content-Length`, `Transfer-Encoding`, `Connection` and `Date` from a response: the host frames and dates it.
-12. r[std-http.wire-server.adapter-whole] A whole body, or a stream that has ended, is sent by one `respond!` with `more` unset.
-13. r[std-http.wire-server.adapter-stream] An open stream is sent by `respond!` with what it holds and `more` set, then one `write!` per chunk read.
-14. r[std-http.wire-server.adapter-clock] The adapter's `clock(id)` is the host's `clock(id)`.
-15. r[std-http.wire-server.adapter-scoped] The adapter's `providers(id)` returns the host's `client`, `clock` and `console` for a `scoped` request, and `.None` otherwise.
-16. r[std-http.wire-server.adapter-with-limits] The adapter's `with_limits` returns an adapter over the same host that starts it with other limits.
-
-> **Why.** hd-server-sdk's Vercel and Cloudflare adapters implement the same
-> trait, so the request loop, the limits and the pipes are hd code that
-> every host shares.
-
-### Scripted Server
-
-`ScriptedServer` is the deterministic `HttpServer`. A test sends requests,
-runs `serve!`, and reads the responses:
-
-```hd
-use std.http.{Request, Response, ScriptedServer, serve}
-use std.url.Url
-
-fn hello!(_request: Request) -> Response:
-    Response::status(.Ok).set_text("hello")
-
-tests:
-    use std.testing.assert_equal
-
-    it("answers hello"):
-        server := ScriptedServer::new()
-        server.send(Request::get(Url::parse("http://localhost/").expect("fixture URL")))
-        $.with(HttpServer=server):
-            serve!(hello).expect("the queue ends, so the server stops")
-        assert_equal(server.responses()[0].text(), .Ok("hello"), reason="one answer")
-```
-
-1. r[std-http.scripted-server.decl] `std.http` declares `ScriptedServer`, which implements `HttpServer`, with private fields.
-2. r[std-http.scripted-server.new] `ScriptedServer::new() -> *mut ScriptedServer` runs its limits on a new `ManualClock` at the Unix epoch; `with_clock(clock: *mut dyn Clock)` runs them on `clock`.
-3. r[std-http.scripted-server.limits] Its limits are the `ServerLimits` defaults; `with_limits` returns a provider with other limits that shares its requests and responses.
-4. r[std-http.scripted-server.send] `send(&mut self, request: Request, client_address: string? = .None) -> void` queues a request, as if it came from `client_address`.
-5. r[std-http.scripted-server.send-serving] While `serve!` runs, a sent request gets 503 with `Retry-After: 1` when `concurrency` requests are queued or unfinished, or a stop has begun.
-6. r[std-http.scripted-server.accept] `accept!` admits queued requests in the order they were sent, each with `budget` equal to `deadline`.
-7. r[std-http.scripted-server.upload] `accept!` hands over a body longer than `body` bytes as an upload, which whole-body readers refuse with `TooLarge`.
-8. r[std-http.scripted-server.end] When no request is queued or unfinished, a graceful stop begins, so `serve!` returns.
-9. r[std-http.scripted-server.stop] `stop(&mut self) -> void` begins a graceful stop: every queued request gets 503 with `Retry-After: 1`.
-10. r[std-http.scripted-server.respond] `respond!` reads the response's body to its end through `reader()`; a read error returns `ServerError.Other` with its message, and records nothing.
-11. r[std-http.scripted-server.cancelled] `cancelled!` returns `Stopping` once a stop has lasted `drain`, and never returns `Disconnected` or `Deadline`.
-12. r[std-http.scripted-server.responses] `responses(&self) -> List[Response]` returns the recorded responses in the order their requests were sent, each with a fresh unread body.
-13. r[std-http.scripted-server.providers] `providers` returns `.None`, so handlers keep the caller's providers.
-
-> **Why.** A handler test shares one `ManualClock` with the fake through
-> `with_clock`, so a deadline and a handler's sleep run on one virtual
-> time line.
-
-See also: [Wire Messages And Conversion](#wire-messages-and-conversion),
-[Timeout](task.md#timeout), [Manual Clock](time.md#manual-clock).

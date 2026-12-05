@@ -29,15 +29,6 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
-### `BodyError` has two new variants
-
-- **Breaks:** a `match` on `BodyError` that lists every variant, with
-  no `_` arm, no longer compiles: it misses `TooLarge` and `Streamed`.
-- **After:** `TooLarge(limit)` is a request body longer than the
-  server's `body` limit; `Streamed` is a pipe body not yet closed. Both
-  leave the body unread, so `reader()` still reads it.
-- **Migrate:** add arms for the two variants, or a `_` arm.
-
 ### A const string is limited to 64 KiB (50042540f2)
 
 - **Breaks:** a constant whose string value is longer than 65,536 bytes
