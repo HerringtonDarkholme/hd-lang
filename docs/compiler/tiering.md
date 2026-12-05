@@ -112,9 +112,10 @@ kept ([`types.arith.checked`](../../spec/lang/04-type-system.md#r-types.arith.ch
 Winch is wasmtime's baseline compiler, about 7x faster to compile than
 Cranelift. It does not support `gc`, `function-references`,
 `exception-handling` or `tail-call` ([wasmtime proposals](https://docs.wasmtime.dev/stability-wasm-proposals.html)).
-hd's output needs none of them: it uses linear memory, and the engine
-turns GC and tail calls off (`wasm_gc(false)`, `wasm_tail_call(false)`,
-`hd_run_wasmtime/src/engine.rs`).
+hd's dev output needs none of them: it uses linear memory, and the engine
+turns GC off (`wasm_gc(false)`, `hd_run_wasmtime/src/engine.rs`). Release
+output lowers marked calls to `return_call` (#2422), so Winch could take
+dev modules only.
 
 Measured on 2026-11-12 (git history at 55dabb7a7, `docs/audit/review-2026-11-12.md`, A7): the
 wasmtime CLI compiled the 2.56 MB dev module of a generated 200k-line

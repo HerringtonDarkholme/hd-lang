@@ -24,7 +24,8 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
 | Setting | Dev pipeline | Optimized pipeline |
 | --- | --- | --- |
 | multi-value, bulk memory, extended-const | on | on |
-| `wasm_gc`, tail calls | off | off |
+| `wasm_gc` | off | off |
+| tail calls | on; dev output emits none | on; release output emits `return_call` (#2422) |
 | compiler | Cranelift `OptLevel::None`, backtracking allocator | Cranelift `OptLevel::Speed`, backtracking allocator |
 | memory | linear memory, reference counts and the cycle collector of crates/hd_wasm/DESIGN.md §23 | same |
 | `epoch_interruption` | on | on |
