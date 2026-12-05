@@ -431,12 +431,12 @@ pub(crate) fn lent_receiver_reads(
     let mut out = hd_base::HashSet::default();
     // Only a `Call` with a resolved target has an auto-ref receiver, and
     // each one has an entry here, so the walk visits the calls alone.
-    for (&i, target) in &input.collected.calls[id.idx()] {
-        let i = i as usize;
+    for (&instruction, target) in &input.collected.calls[id.idx()] {
+        let i = instruction as usize;
         let Some(Some(mutable)) = call_info(input, b, i, Some(target)) else {
             continue;
         };
-        let Some(&a) = call_args(b, i).first() else {
+        let Some(&a) = call_args(b, instruction).first() else {
             continue;
         };
         let Some(v) = b.direct_value(a).filter(|&v| b.tags[v] == Tag::Read) else {

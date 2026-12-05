@@ -157,16 +157,16 @@ impl Em<'_, '_, '_> {
     /// leave before the declaration fills it: a payload a release reads
     /// starts clear, flags and all, which the release skips.
     pub(super) fn box_statement(&mut self, i: u32) -> StageResult<()> {
-        let [l, w] = self.b.data[i as usize];
-        let l = l as usize;
+        let [local, w] = self.b.data[i as usize];
+        // cost: retain the id; the same column lookups use its widened index.
+        let l = local as usize;
         let Some(kind) = Storage::from_word(w) else {
             return Ok(());
         };
         if self.b.local_flags[l] & local_flags::PARAM != 0 {
             return Ok(());
         }
-        // ruled out: TIR numbers its locals in u32 (`Box`'s data word).
-        let c = self.local(u32::try_from(l).expect("locals"))?[0];
+        let c = self.local(local)?[0];
         let was = self.f.reason.replace(hd_tir::own::Reason::Overwritten);
         if self.store_releases(self.cells[&l]) {
             if kind == Storage::Slot {
