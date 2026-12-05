@@ -3,6 +3,15 @@
 //! tracker and our process-job helper, a supervisor observes EOF and cleans up.
 //! It inherits the program's stdio; the private connection carries only status.
 //! One helper per Node process, O(argument bytes) setup, O(1) idle work: no polls.
+//!
+//! The duplex control link deliberately uses loopback TCP on Unix and Windows.
+//! All three standard descriptors belong to guest/session I/O. An inherited
+//! Unix pipe would need separate descriptor mapping and close-on-exec handling
+//! (stable `Command` exposes no extra-descriptor mapping), alongside a Windows
+//! transport. One Tokio stream keeps startup, foreground, errors and EOF cleanup
+//! on the same path, preserves inherited stdio, and needs neither a `pre_exec`
+//! hook nor another descriptor-mapping dependency. The price is a loopback
+//! socket/listener rather than Unix pipes; it carries no program I/O.
 
 use std::io;
 use std::ops::{Deref, DerefMut};
