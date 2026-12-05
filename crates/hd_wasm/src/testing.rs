@@ -202,6 +202,13 @@ pub mod rt {
 pub mod static_data {
     pub use crate::static_data::{Chunk, active, bytes, mark, section};
 }
+pub mod tables {
+    use crate::module::Func;
+
+    pub fn lower(f: &mut Func, allocate: impl FnMut(&[u8], u32) -> u32) -> bool {
+        crate::tables::lower(f, allocate)
+    }
+}
 pub mod task {
     pub use crate::task::{
         BORROWED_DROP, CANCELLED, DONE, F_CANCEL, F_POLL, F_SAVED, HostArg, HostLeaf, HostRes,

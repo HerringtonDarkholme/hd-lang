@@ -86,10 +86,51 @@ fn links(body: &[Ins]) -> Vec<Option<(usize, usize)>> {
     result
 }
 
+/// Wasm32 layout facts validated before the original branch body is changed.
+/// As in `rustc_abi`'s `Size::checked_add`, arithmetic failure leaves the optional
+/// rewrite unapplied; the original scalar choice remains executable.
+struct Layout {
+    columns: Vec<(Val, Option<u32>, u32)>,
+    stride: u32,
+    align: u32,
+    bytes: usize,
+}
+
+impl Layout {
+    fn new(values: &[(Val, Option<u32>, u64)], rows: usize) -> Option<Self> {
+        let (mut stride, mut align) = (0u32, 4u32);
+        let mut columns = Vec::with_capacity(values.len());
+        // cost: the existing single column-layout walk; one stored offset per
+        // column, with no additional row traversal, retry or recursion.
+        for &(ty, local, _) in values {
+            let width = if matches!(ty, Val::I64 | Val::F64) {
+                8
+            } else {
+                4
+            };
+            align = align.max(width);
+            stride = stride.checked_next_multiple_of(width)?;
+            let offset = stride;
+            stride = stride.checked_add(width)?;
+            columns.push((ty, local, offset));
+        }
+        stride = stride.checked_next_multiple_of(align)?;
+        let bytes = usize::try_from(stride).ok()?.checked_mul(rows)?;
+        Some(Self {
+            columns,
+            stride,
+            align,
+            bytes,
+        })
+    }
+}
+
 struct Choice {
     end: usize,
     local: u32,
     rows: Vec<Row>,
+    last: u32,
+    layout: Layout,
 }
 
 fn choice(body: &[Ins], spans: &[Option<(usize, usize)>], start: usize) -> Option<Choice> {
@@ -109,7 +150,7 @@ fn choice(body: &[Ins], spans: &[Option<(usize, usize)>], start: usize) -> Optio
     let mut rows = Vec::new();
     let mut current = first;
     let mut suffix = Vec::new();
-    loop {
+    let last = loop {
         let (otherwise, close) = spans.get(current)?.as_ref().copied()?;
         rows.push(row(&body[current + 1..otherwise], &suffix, result)?);
         let next = otherwise + 1;
@@ -125,9 +166,11 @@ fn choice(body: &[Ins], spans: &[Option<(usize, usize)>], start: usize) -> Optio
             current = inner;
         } else {
             rows.push(row(&body[next..close], &suffix, result)?);
-            break;
+            // `case` is the checked index of this default row. Carry it
+            // through emission rather than converting the row count again.
+            break case;
         }
-    }
+    };
     // One binary choice is already a cheap native select. Tables represent
     // multiway selections, with at least two explicit cases and the else.
     if rows.len() < 3 {
@@ -154,7 +197,14 @@ fn choice(body: &[Ins], spans: &[Option<(usize, usize)>], start: usize) -> Optio
     }) {
         return None;
     }
-    Some(Choice { end, local, rows })
+    let layout = Layout::new(columns, rows.len())?;
+    Some(Choice {
+        end,
+        local,
+        rows,
+        last,
+        layout,
+    })
 }
 
 /// Rewrites pure constant decisions only. Calls, stores, arbitrary branches,
@@ -189,26 +239,15 @@ pub(crate) fn lower(f: &mut Func, mut allocate: impl FnMut(&[u8], u32) -> u32) -
             f.push(original[at]);
         }
         f.origin_at = origins.as_ref().and_then(|o| o[start]);
-        let mut stride = 0usize;
-        let mut align = 4usize;
-        let columns: Vec<_> = plan.rows[0]
-            .values
-            .iter()
-            .map(|&(ty, local, _)| {
-                let width = if matches!(ty, Val::I64 | Val::F64) {
-                    8
-                } else {
-                    4
-                };
-                align = align.max(width);
-                stride = stride.next_multiple_of(width);
-                let offset = stride;
-                stride += width;
-                (ty, local, offset)
-            })
-            .collect();
-        stride = stride.next_multiple_of(align);
-        let mut bytes = vec![0; stride * plan.rows.len()];
+        let Layout {
+            columns,
+            stride,
+            align,
+            bytes,
+        } = plan.layout;
+        let mut bytes = vec![0; bytes];
+        // The layout checked the host allocation size before body mutation.
+        let row_stride = stride as usize;
         for (row, values) in plan.rows.iter().enumerate() {
             for ((_, _, bits), (ty, _, offset)) in values.values.iter().zip(&columns) {
                 let width = if matches!(ty, Val::I64 | Val::F64) {
@@ -216,12 +255,13 @@ pub(crate) fn lower(f: &mut Func, mut allocate: impl FnMut(&[u8], u32) -> u32) -
                 } else {
                     4
                 };
-                bytes[row * stride + offset..row * stride + offset + width]
+                let offset = *offset as usize;
+                bytes[row * row_stride + offset..row * row_stride + offset + width]
                     .copy_from_slice(&bits.to_le_bytes()[..width]);
             }
         }
-        let address = allocate(&bytes, u32::try_from(align).expect("alignment"));
-        let last = u32::try_from(plan.rows.len() - 1).expect("table rows");
+        let address = allocate(&bytes, align);
+        let last = plan.last;
         let slot = f.local(Val::I32);
         f.get(plan.local);
         f.u32(last);
@@ -229,7 +269,7 @@ pub(crate) fn lower(f: &mut Func, mut allocate: impl FnMut(&[u8], u32) -> u32) -
         f.u32(last);
         f.op(I::I32LtU);
         f.op(I::Select);
-        f.u32(u32::try_from(stride).expect("table stride"));
+        f.u32(stride);
         f.op(I::I32Mul);
         f.static_addr(address);
         f.op(I::I32Add);
@@ -238,7 +278,7 @@ pub(crate) fn lower(f: &mut Func, mut allocate: impl FnMut(&[u8], u32) -> u32) -
             f.get(slot);
             let load = mem(
                 HEAP,
-                u64::try_from(offset).expect("column"),
+                u64::from(offset),
                 if matches!(ty, Val::I64 | Val::F64) {
                     3
                 } else {
