@@ -19,8 +19,12 @@ use std.url_internal.{
     url_ipv6,
 }
 use std.crypto.sha256.Sha256
-use std.task.TimedOut
-use std.time.{Clock, Duration, Timestamp}
+use std.task.{CleanupEnd, TimedOut, apply, join, map_join, race, timeout}
+use std.time.{Clock, Duration, Instant, ManualClock, Timestamp, sleep}
+use std.console.Console
+use std.collections.Deque
+use std.ops.AsyncDisposable
+use std.rt.{WaitCell, wait_cell, wait_signal}
 use std.text.{StringBuilder, Parse}
 use std.hash.Hasher
 use std.format.DebugWriter
@@ -2283,3 +2287,599 @@ pub enum WireHttpError:
 @host
 pub trait WireHttp:
     fn send!(&mut self, request: WireRequest) -> Result[WireResponse, WireHttpError]
+
+# ---- The server: serve!, its capability, and its fake (spec/std/http.md#serving) ----
+
+## Why `serve!` stopped, or why a provider could not answer.
+## See [std-http.server.error](../../spec/std/http.md#r-std-http.server.error).
+@error
+@derive(Debug, Eq)
+pub enum ServerError:
+    @error("cannot listen on $address: $message")
+    Listen(address: string, message: string)
+    @error("the server is closed")
+    Closed
+    @error("the request lease expired")
+    Expired
+    @error("$message")
+    Other(message: string)
+
+## The server's bounds. The provider enforces each before or around the handler; a deploy platform may lower them.
+## See [std-http.limits.decl](../../spec/std/http.md#r-std-http.limits.decl).
+@derive(Debug, Eq)
+pub struct ServerLimits:
+    ## Requests in progress at once; one more gets 503 with `Retry-After: 1`.
+    pub concurrency: usize = 64
+    ## From admission to the response head; past it the handler is cancelled and the client gets 504.
+    pub deadline: Duration = 20s
+    ## How long a cancelled handler's cleanup may run before it is abandoned.
+    pub cleanup: Duration = 100ms
+    ## How long `wait_until` work may run after the response ends.
+    pub after: Duration = 30s
+    ## How long a graceful stop waits for admitted requests before cancelling them.
+    pub drain: Duration = 10s
+    ## The largest body `bytes`, `text`, `json` and `form` read; a larger one is `BodyError.TooLarge`.
+    pub body: usize = 1048576
+    ## The largest request head; a larger one gets 431 before the handler.
+    pub headers: usize = 65536
+
+## One request's identity: the provider's generation and a sequence number, so a late answer never reaches a later request.
+## See [std-http.server.request-id](../../spec/std/http.md#r-std-http.server.request-id).
+@derive(Debug, Eq)
+pub struct RequestId:
+    pub generation: u64
+    pub sequence: u64
+
+## An admitted request. Its body holds what the provider has read, up to `limits.body`; the rest streams.
+## See [std-http.server.incoming](../../spec/std/http.md#r-std-http.server.incoming).
+pub struct Incoming:
+    pub id: RequestId
+    pub request: Request
+    pub client_address: string? = .None
+    ## The time left of the request's deadline when it is accepted.
+    pub budget: Duration
+
+## Why the provider asks a request to stop.
+## See [std-http.server.cancel-reason](../../spec/std/http.md#r-std-http.server.cancel-reason).
+@derive(Debug, Eq)
+pub enum CancelReason:
+    Disconnected
+    Deadline
+    Stopping
+
+## How a request ended: `Failed` tells the provider to cut a streamed body short, and `Abandoned` that a cleanup was cut short.
+## See [std-http.server.request-end](../../spec/std/http.md#r-std-http.server.request-end).
+@derive(Debug, Eq)
+pub enum RequestEnd:
+    Completed
+    Failed
+    Abandoned
+
+## The outgoing providers a host binds for one request.
+## See [std-http.server.providers](../../spec/std/http.md#r-std-http.server.providers).
+pub struct RequestProviders:
+    pub http: *mut dyn Http
+    pub clock: *mut dyn Clock
+    pub console: *mut dyn Console
+
+## The server capability that `serve!` drives. Node and Wasmtime provide it; `ScriptedServer` is the fake.
+## See [std-http.server.trait](../../spec/std/http.md#r-std-http.server.trait).
+pub trait HttpServer:
+    ## Starts listening and returns the limits in force.
+    fn start!(&mut self) -> Result[ServerLimits, ServerError]
+    ## The next admitted request, or `.None` once a graceful stop has begun.
+    fn accept!(&mut self) -> Result[Incoming?, ServerError]
+    ## Sends the response head, then its body; a pipe body is sent chunk by chunk as it is written.
+    fn respond!(&mut self, id: RequestId, response: Response) -> Result[void, ServerError]
+    ## Completes when the request must stop: the client left, the deadline passed, or the server is stopping.
+    fn cancelled!(&mut self, id: RequestId) -> CancelReason
+    ## Releases the request once its response and its cleanup have ended.
+    fn finish(&mut self, id: RequestId, end: RequestEnd) -> void
+    ## The clock that times the request's deadline, cleanup and `after` bounds.
+    fn clock(&mut self, id: RequestId) -> *mut dyn Clock
+    ## Request-scoped outgoing providers on a host that needs them (Cloudflare), else `.None`.
+    fn providers(&mut self, id: RequestId) -> RequestProviders?
+    ## A provider that starts with `limits` instead of the host's defaults.
+    fn with_limits(&self, limits: ServerLimits) -> *mut dyn HttpServer
+
+## The context of the request being handled, which `serve!` provides to each handler call.
+## See [std-http.request-info.decl](../../spec/std/http.md#r-std-http.request-info.decl).
+pub trait RequestInfo:
+    ## The peer's IP address as text, or `.None` when the host does not expose it.
+    fn client_address(&self) -> string?
+
+    ## When the provider answers 504 if the handler has not returned.
+    fn deadline(&self) -> Instant
+
+    ## Runs `work` beside the response; the request stays open until it ends, at most `limits.after` past the last byte sent (Cloudflare's `waitUntil`).
+    fn wait_until(&mut self, work: Suspend[void]) -> void
+
+# One request's context. `works` holds the `wait_until` work not yet
+# started and `running` counts the started work that has not ended.
+# `cell` exists once a request has work: it wakes the work driver when
+# work is added or ends, and the `after` bound when the response is sent.
+struct RequestState:
+    client_address: string?
+    deadline: Instant
+    works: List[Suspend[void]] = []
+    running: usize = 0
+    sent: bool = false
+    cell: *mut WaitCell? = .None
+
+impl RequestState:
+    fn wake(&mut self) -> void:
+        match self.cell:
+            .Some(cell) => wait_signal(cell)
+            .None => pass
+
+    # The cell a waiter waits on, made on first use.
+    fn cell(&mut self) -> *mut WaitCell:
+        match self.cell:
+            .Some(cell) => cell
+            .None =>
+                made := wait_cell()
+                self.cell = .Some(made)
+                made
+
+# Waits for the request's next `wake`. It holds no loan on the state while
+# it waits, so the other tasks of the request read and change it.
+fn next_wake!(state: *mut RequestState) -> void:
+    let woken: Suspend[void] = wait_frame(state.cell())
+    woken!()
+
+impl RequestInfo for RequestState:
+    fn client_address(&self) -> string?:
+        self.client_address
+
+    fn deadline(&self) -> Instant:
+        self.deadline
+
+    fn wait_until(&mut self, work: Suspend[void]) -> void:
+        self.works.push(work)
+        self.wake()
+
+# Runs every `wait_until` work, with work added while it runs, and returns
+# once none is left. Each batch of added work runs in one `join!` beside a
+# nested driver that waits for the next batch, so later work starts at
+# once, beside the work that added it, without a spawn primitive. A request
+# with no work never calls it.
+fn drive_works!(state: *mut RequestState) -> void:
+    while true:
+        if !state.works.is_empty():
+            batch := state.works
+            state.works = []
+            state.running += batch.len()
+            let mut children: List[Suspend[void]] = [for work in batch => run_work(state, work)]
+            children.push(drive_works(state))
+            _ := join!(children...)
+            return
+        if state.running == 0:
+            return
+        next_wake!(state)
+
+fn run_work!(state: *mut RequestState, work: Suspend[void]) -> void:
+    let mut job = work
+    job!()
+    state.running -= 1
+    state.wake()
+
+# Which child of the work phase's race completed first.
+enum WorksEnd:
+    Done
+    Expired
+
+fn works_run!(job: Suspend[void]) -> WorksEnd:
+    let mut work = job
+    work!()
+    .Done
+
+# Waits until the response has been sent, then for `after`.
+fn works_expire!(state: *mut RequestState, after: Duration) -> WorksEnd $ Clock:
+    while !state.sent:
+        next_wake!(state)
+    sleep!(after)
+    .Expired
+
+# The bound of a cancelled work phase, as `timeout!` bounds its work's
+# cleanup: it waits until the race cancels it, and its dispose waits for
+# the work's cleanup until `cleanup` has passed, then abandons the work.
+fn works_bound!(job: Suspend[void], cleanup: Duration) -> WorksEnd $ Clock:
+    using! bound = WorksBound { job: job, clock: $.use(Clock), cleanup: cleanup }
+    let forever: Suspend[void] = wait_frame(wait_cell())
+    forever!()
+    .Done
+
+struct WorksBound['a]:
+    job: Suspend[void, 'a]
+    clock: *mut dyn Clock
+    cleanup: Duration
+
+impl['a] AsyncDisposable for WorksBound['a]:
+    fn dispose!(&mut self) -> void:
+        $.with(Clock=self.clock):
+            _ := race!(self.job.cancel(), abandon_after(self.job, self.cleanup))
+
+fn abandon_after!(job: Suspend[void], cleanup: Duration) -> CleanupEnd $ Clock:
+    sleep!(cleanup)
+    job.abandon()
+    .Abandoned
+
+# Runs the request's `wait_until` work until it ends, or until `after` has
+# passed since the response was sent; then it is cancelled, its cleanup
+# bounded by `cleanup`. Returns whether a cleanup was cut short.
+fn works_phase!(state: *mut RequestState, limits: ServerLimits) -> bool $ Clock:
+    let job: Suspend[void] = drive_works(state)
+    end := race!(
+        works_bound(job, limits.cleanup),
+        works_run(job),
+        works_expire(state, limits.after),
+    )
+    match end:
+        .Done => false
+        .Expired => job.cancel!() == CleanupEnd.Abandoned
+
+# What a request's lease reports to `finish`.
+struct Outcome:
+    abandoned: bool = false
+    failed: bool = false
+
+# The timeout owns the handler and bounds its cleanup even when the request
+# is cancelled from outside. The lease outlives the race and releases the
+# request last, once every cleanup has ended (hd-server-sdk's `Lease`).
+struct Lease:
+    server: *mut dyn HttpServer
+    id: RequestId
+    job: Suspend[Result[Response, TimedOut]]
+    outcome: *mut Outcome
+
+impl AsyncDisposable for Lease:
+    fn dispose!(&mut self) -> void:
+        cut := self.job.cancel!() == CleanupEnd.Abandoned
+        end := if self.outcome.failed:
+            RequestEnd.Failed
+        else if self.outcome.abandoned || cut:
+            RequestEnd.Abandoned
+        else:
+            RequestEnd.Completed
+        $.with(HttpServer=self.server):
+            $.use(HttpServer).finish(self.id, end)
+
+# Every call on the server goes through `$.use(HttpServer)`: a provider
+# reference takes no pointer loan, so the workers' waiting calls on the
+# one provider never conflict (ref.excl.alias.untracked-path), as
+# `&mut self` calls through a shared `*mut` would.
+
+enum JobEnd:
+    Response(value: Response)
+    Cancelled
+
+fn cancellation!(id: RequestId) -> JobEnd $ HttpServer:
+    _ := $.use(HttpServer).cancelled!(id)
+    .Cancelled
+
+fn handler_response!(job: Suspend[Result[Response, TimedOut]], outcome: *mut Outcome) -> JobEnd:
+    match job!():
+        .Ok(value) => .Response(value)
+        .Err(error) =>
+            outcome.abandoned = error.cleanup == CleanupEnd.Abandoned
+            .Response(Response::status(.GatewayTimeout).set_text("request timed out"))
+
+# Sends the response, then tells the `after` bound the last byte is out.
+fn respond_sent!(
+    id: RequestId,
+    response: Response,
+    state: *mut RequestState,
+) -> Result[void, ServerError] $ HttpServer:
+    result := $.use(HttpServer).respond!(id, response)
+    state.sent = true
+    state.wake()
+    result
+
+# How a delivery with `wait_until` work ended.
+enum Delivery:
+    Ended(result: Result[void, ServerError])
+    Cancelled
+
+fn delivery_cancelled!(id: RequestId) -> Delivery $ HttpServer:
+    _ := $.use(HttpServer).cancelled!(id)
+    .Cancelled
+
+# The response and the request's `wait_until` work together.
+fn deliver!(
+    id: RequestId,
+    response: Response,
+    state: *mut RequestState,
+    limits: ServerLimits,
+    outcome: *mut Outcome,
+) -> Delivery $ HttpServer + Clock:
+    let (result, cut) = join!(respond_sent(id, response, state), works_phase(state, limits))
+    if cut:
+        outcome.abandoned = true
+    .Ended(result)
+
+# A response the provider refused fails its request; an expired lease is
+# not an error of the server (hd-server-sdk).
+fn answered(result: Result[void, ServerError], outcome: *mut Outcome) -> Result[void, ServerError]:
+    match result:
+        .Ok(()) => .Ok(())
+        .Err(.Expired) => .Ok(())
+        .Err(error) =>
+            outcome.failed = true
+            .Err(error)
+
+fn request![$ R](
+    limits: ServerLimits,
+    incoming: Incoming,
+    handler: fn!(Request) -> Response $ R + RequestInfo,
+) -> Result[void, ServerError] $ R + HttpServer:
+    let server: *mut dyn HttpServer = $.use(HttpServer)
+    id := incoming.id
+    clock := server.clock(id)
+    admitted := clock.monotonic()
+    state := box(
+        RequestState {
+            client_address: incoming.client_address,
+            deadline: admitted.checked_add(incoming.budget).unwrap_or(admitted),
+        },
+    )
+    request := incoming.request
+    # The handler binds the caller's providers, or the host's request-scoped
+    # ones, when it is made (req.bind.construction); the timeout alone runs
+    # on the request's clock.
+    let work: Suspend[Response] = match server.providers(id):
+        .Some(scoped) =>
+            $.with(Http=scoped.http, Clock=scoped.clock, Console=scoped.console, RequestInfo=state):
+                handler(request)
+        .None => $.with(RequestInfo=state): handler(request)
+    let job: Suspend[Result[Response, TimedOut]] = $.with(Clock=clock):
+        apply(timeout(incoming.budget, cleanup=limits.cleanup), work=fn!() -> Result[
+            Response,
+            TimedOut,
+        ]:
+            let mut handled = work
+            .Ok(handled!())
+        )
+    outcome := box(Outcome {})
+    using! lease = Lease { server: server, id: id, job: job, outcome: outcome }
+    match race!(cancellation(id), handler_response(job, outcome)):
+        .Cancelled => .Ok(())
+        .Response(response) =>
+            if state.works.is_empty():
+                # No `wait_until` work: one host call answers the request.
+                return answered($.use(HttpServer).respond!(id, response), outcome)
+            let delivered: Delivery = $.with(Clock=clock):
+                race!(delivery_cancelled(id), deliver(id, response, state, limits, outcome))
+            match delivered:
+                .Ended(result) => answered(result, outcome)
+                .Cancelled =>
+                    if !state.sent:
+                        outcome.failed = true
+                    .Ok(())
+
+fn worker![$ R](
+    limits: ServerLimits,
+    handler: fn!(Request) -> Response $ R + RequestInfo,
+) -> Result[void, ServerError] $ R + HttpServer:
+    while true:
+        incoming := match $.use(HttpServer).accept!()?:
+            .Some(incoming) => incoming
+            .None => return .Ok(())
+        request!(limits, incoming, handler)?
+    .Ok(())
+
+## Serves requests with `handler` until the provider stops: at most `limits.concurrency` at once, each with its own `RequestInfo`.
+## Returns `.Ok` after a graceful stop has drained every admitted request.
+## See [std-http.serve.decl](../../spec/std/http.md#r-std-http.serve.decl).
+pub fn serve![$ R](
+    handler: fn!(Request) -> Response $ R + RequestInfo,
+) -> Result[void, ServerError] $ R + HttpServer:
+    limits := $.use(HttpServer).start!()?
+    width := if limits.concurrency < 1: 1 else: limits.concurrency
+    let mut slots: List[usize] = []
+    for slot in 0..width:
+        slots.push(slot)
+    results := map_join!(
+        slots,
+        width,
+        fn!(_slot: usize) -> Result[void, ServerError] $ R + HttpServer: worker!(limits, handler)
+    )
+    for result in results:
+        result?
+    .Ok(())
+
+# A frame that completes once `cell` is signalled after the call
+# (std.rt.wait).
+@intrinsic("task_wait_frame")
+fn wait_frame(cell: *mut WaitCell) -> Suspend[void]:
+    panic("intrinsic")
+
+# ---- The fake server ----
+
+# The shared state of a `ScriptedServer` and every provider `with_limits`
+# derives from it. `answers` has one slot per sent request, by sequence;
+# `queued` holds the sequences not yet accepted. `accepting` holds one cell
+# per `accept!` that waits, so a send wakes one waiter, not every worker.
+struct ScriptedState:
+    clock: *mut dyn Clock
+    requests: List[(Request, string?)] = []
+    answers: List[Response?] = []
+    stopped: List[bool] = []
+    queued: Deque[usize]
+    accepting: Deque[*mut WaitCell]
+    stop_cell: *mut WaitCell
+    serving: bool = false
+    stopping: bool = false
+    stop_at: Instant? = .None
+    concurrency: usize = 64
+    in_progress: usize = 0
+
+impl ScriptedState:
+    # The 503 the host sends by itself: with `Retry-After: 1` to a request
+    # it refuses, without it to an admitted request a stop cancelled.
+    fn host_answer(&mut self, sequence: usize, retry: bool) -> void:
+        let mut answer = Response::status(.ServiceUnavailable)
+        if retry:
+            answer = answer.set_header(.RetryAfter, "1")
+        self.answers[sequence] = .Some(answer)
+
+    fn wake_one(&mut self) -> void:
+        match self.accepting.pop_front():
+            .Some(cell) => wait_signal(cell)
+            .None => pass
+
+    # Begins a graceful stop: no more admissions, and every queued request
+    # gets 503.
+    fn begin_stop(&mut self) -> void:
+        if self.stopping:
+            return
+        self.stopping = true
+        self.stop_at = .Some(self.clock.monotonic())
+        while true:
+            match self.queued.pop_front():
+                .Some(sequence) => self.host_answer(sequence, true)
+                .None => break
+        while !self.accepting.is_empty():
+            self.wake_one()
+        wait_signal(self.stop_cell)
+
+## The deterministic `HttpServer`: it admits the queued requests in order, records each response with its whole body, and stops when the queue is empty and no request is in progress.
+## See [std-http.scripted-server.decl](../../spec/std/http.md#r-std-http.scripted-server.decl).
+pub struct ScriptedServer:
+    state: *mut ScriptedState
+    limits: ServerLimits
+
+impl ScriptedServer:
+    ## A fake server whose limits run on a new `ManualClock` that starts at the Unix epoch.
+    ## See [std-http.scripted-server.new](../../spec/std/http.md#r-std-http.scripted-server.new).
+    pub fn new() -> *mut ScriptedServer:
+        ScriptedServer::with_clock(ManualClock::new(Timestamp::from_unix_milliseconds(0)))
+
+    ## A fake server whose limits run on `clock`; a test shares the clock it gives its handlers.
+    ## See [std-http.scripted-server.new](../../spec/std/http.md#r-std-http.scripted-server.new).
+    pub fn with_clock(clock: *mut dyn Clock) -> *mut ScriptedServer:
+        # Boxed because the state is shared by every derived provider and read after `serve!`.
+        state := box(
+            ScriptedState {
+                clock: clock,
+                queued: Deque::new(),
+                accepting: Deque::new(),
+                stop_cell: wait_cell(),
+            },
+        )
+        box(ScriptedServer { state: state, limits: ServerLimits {} })
+
+    ## Sends one request, as if it came from `client_address`. Before `serve!` it waits in the queue; while serving, it gets 503 with `Retry-After: 1` when `concurrency` requests are admitted and unfinished, or a stop has begun.
+    ## See [std-http.scripted-server.send](../../spec/std/http.md#r-std-http.scripted-server.send).
+    pub fn send(&mut self, request: Request, client_address: string? = .None) -> void:
+        state := self.state
+        sequence := state.answers.len()
+        state.requests.push((request, client_address))
+        state.answers.push(.None)
+        state.stopped.push(false)
+        if state.serving:
+            if state.stopping || state.in_progress + state.queued.len() >= state.concurrency:
+                state.host_answer(sequence, true)
+                return
+        state.queued.push_back(sequence)
+        state.wake_one()
+
+    ## Begins a graceful stop, as SIGTERM does: `accept!` returns `.None`, queued requests get 503, and requests still in progress after `limits.drain` are cancelled with `Stopping`.
+    ## See [std-http.scripted-server.stop](../../spec/std/http.md#r-std-http.scripted-server.stop).
+    pub fn stop(&mut self) -> void:
+        self.state.begin_stop()
+
+    ## The responses, in the order of the requests, each with a fresh body; a request with no response yet has none.
+    ## See [std-http.scripted-server.responses](../../spec/std/http.md#r-std-http.scripted-server.responses).
+    pub fn responses(&self) -> List[Response]:
+        let mut out: List[Response] = []
+        for answer in self.state.answers:
+            match answer:
+                .Some(response) =>
+                    out.push(
+                        Response { ...response, body: Body::prepared(response.body.state.payload) },
+                    )
+                .None => pass
+        out
+
+impl HttpServer for ScriptedServer:
+    fn start!(&mut self) -> Result[ServerLimits, ServerError]:
+        state := self.state
+        state.serving = true
+        state.stopping = false
+        state.stop_at = .None
+        state.stop_cell = wait_cell()
+        state.concurrency = if self.limits.concurrency < 1: 1 else: self.limits.concurrency
+        .Ok(self.limits)
+
+    fn accept!(&mut self) -> Result[Incoming?, ServerError]:
+        state := self.state
+        budget := self.limits.deadline
+        while true:
+            if state.stopping:
+                return .Ok(.None)
+            match state.queued.pop_front():
+                .Some(sequence) =>
+                    state.in_progress += 1
+                    let (request, address) = state.requests[sequence]
+                    return .Ok(
+                        .Some(
+                            Incoming {
+                                id: RequestId { generation: 1, sequence: u64(sequence) },
+                                request: request,
+                                client_address: address,
+                                budget: budget,
+                            },
+                        ),
+                    )
+                .None =>
+                    if state.in_progress == 0:
+                        state.begin_stop()
+                        return .Ok(.None)
+            cell := wait_cell()
+            state.accepting.push_back(cell)
+            let woken: Suspend[void] = wait_frame(cell)
+            woken!()
+        .Ok(.None)
+
+    fn respond!(&mut self, id: RequestId, response: Response) -> Result[void, ServerError]:
+        validate_headers(&response.headers).map_err(fn(error): ServerError.Other("$error"))?
+        bytes := response.bytes().map_err(fn(error): ServerError.Other("$error"))?
+        self.state.answers[usize(id.sequence)] = .Some(
+            Response { ...response, body: Body::from_bytes(bytes) },
+        )
+        .Ok(())
+
+    fn cancelled!(&mut self, id: RequestId) -> CancelReason:
+        state := self.state
+        drain := self.limits.drain
+        if !state.stopping:
+            let stop: Suspend[void] = wait_frame(state.stop_cell)
+            stop!()
+        match state.stop_at:
+            .Some(at) =>
+                spent := state.clock.monotonic().since(at)
+                if spent < drain:
+                    $.with(Clock=state.clock):
+                        sleep!(drain - spent)
+            .None => pass
+        state.stopped[usize(id.sequence)] = true
+        .Stopping
+
+    fn finish(&mut self, id: RequestId, _end: RequestEnd) -> void:
+        state := self.state
+        sequence := usize(id.sequence)
+        if state.answers[sequence].is_none() && state.stopped[sequence]:
+            state.host_answer(sequence, false)
+        state.in_progress -= 1
+        if state.in_progress == 0 && state.queued.is_empty():
+            state.begin_stop()
+
+    fn clock(&mut self, _id: RequestId) -> *mut dyn Clock:
+        self.state.clock
+
+    fn providers(&mut self, _id: RequestId) -> RequestProviders?:
+        .None
+
+    fn with_limits(&self, limits: ServerLimits) -> *mut dyn HttpServer:
+        # Boxed because the derived provider is installed and outlives this call.
+        box(ScriptedServer { state: self.state, limits: limits })

@@ -1187,6 +1187,9 @@ std/http.md	18	complete	std/http/scripted-http/http-scripted-unknown-url.hd
 std/http.md	19	complete	-
 std/http.md	20	complete	-
 std/http.md	21	complete	-
+std/http.md	22	complete	std/http/serving/scripted-server.hd
+std/http.md	23	complete	std/http/serving/request-info.hd
+std/http.md	24	complete	std/http/serving/scripted-server.hd
 std/iter.md	1	complete	lang/control-flow/for-loops/iterable-cursor-types.hd
 std/iter.md	2	complete	std/iter/iterator-adapters/iterator-adapters.hd
 std/iter.md	3	mixed	std/iter/iterator-adapters/iterator-filter-callback-row.hd|std/iter/iterator-adapters/iterator-owned-drain.hd|std/iter/iterator-adapters/adapter-callback-scope-key.hd

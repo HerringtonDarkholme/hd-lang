@@ -12,6 +12,8 @@ over the language tier:
 - status checking, retained error responses, and the JSON calls;
 - which request URLs are valid;
 - `ScriptedHttp`, the deterministic provider of `Http`;
+- `serve!`, its capability `HttpServer`, the request context `RequestInfo`,
+  `ServerLimits`, and `ScriptedServer`, the deterministic server;
 - what the playground binds for `Http`, and how a `block_on` call waits
   there.
 
@@ -1057,3 +1059,179 @@ The conversion functions are in `std.http`, with these signatures.
 > [hd-server-sdk](https://github.com/HerringtonDarkholme/hd-server-sdk), uses the
 > same module visibility rules as an application, so these values and
 > conversions are public APIs.
+
+## Serving
+
+`serve!` runs a handler for every request a server provider admits, until
+the provider stops. The handler is an ordinary function from `Request` to
+`Response`; shared state is an effect the caller provides.
+
+```hd
+use std.http.{HttpServer, Request, Response, ServerError, serve}
+
+fn hello!(_request: Request) -> Response:
+    Response::status(.Ok).set_text("hello")
+
+pub fn run!() -> Result[void, ServerError] $ HttpServer:
+    serve!(hello)
+```
+
+1. r[std-http.serve.decl] `std.http` declares `serve![$ R](handler: fn!(Request) -> Response $ R + RequestInfo) -> Result[void, ServerError] $ R + HttpServer`.
+2. r[std-http.serve.start] `serve!` calls the provider's `start!` once, before any other call; a `start!` error is returned and no request is accepted.
+3. r[std-http.serve.workers] `serve!` runs one worker loop per request of `concurrency` in the limits `start!` returns, and at least one.
+4. r[std-http.serve.worker-loop] A worker accepts a request, handles it, and calls `finish` for it before it accepts the next.
+5. r[std-http.serve.release-order] `finish` runs once per accepted request, after its response is sent and every cleanup of its handler and its `wait_until` work has ended.
+6. r[std-http.serve.stop] A worker ends when `accept!` returns `.None`; `serve!` returns `.Ok(())` once every worker has ended without an error.
+7. r[std-http.serve.accept-error] An `accept!` error ends its worker; after every worker has ended, `serve!` returns the error of the first worker that failed.
+8. r[std-http.serve.caller-providers] The handler call is made when the request is accepted, so it binds the providers of the `serve!` call, and `RequestInfo` for its request.
+9. r[std-http.serve.scoped-providers] When `providers(id)` returns `.Some`, its `Http`, `Clock` and `Console` replace the caller's for that handler call and its cleanup.
+10. r[std-http.serve.deadline] A handler that has not returned the request's `budget` after it was accepted is cancelled, and the response is 504 with the text body `request timed out`.
+11. r[std-http.serve.cleanup] A cancelled handler's cleanup that has not ended `cleanup` after the cancel is abandoned.
+12. r[std-http.serve.cancelled] When `cancelled!(id)` completes before the handler returns, the handler is cancelled with the same cleanup bound, and `serve!` sends no response.
+13. r[std-http.serve.respond-error] A `respond!` error other than `Expired` ends the request `Failed`, ends its worker, and is returned by `serve!` as an `accept!` error is.
+14. r[std-http.serve.expired] A `respond!` error `Expired` is not an error of `serve!`: its worker accepts the next request.
+15. r[std-http.serve.request-end] The end passed to `finish` is `Failed` when the response was not sent whole, else `Abandoned` when a cleanup was cut short, else `Completed`.
+16. r[std-http.serve.clock] The deadline, cleanup and `after` bounds run on the clock `clock(id)` returns for the request.
+17. r[std-http.serve.provider-calls] `serve!` calls the provider through its installed `HttpServer`, so calls from several workers wait at once without a borrow conflict.
+
+> **Why.** The request handling is hd-server-sdk's lease: the timeout owns
+> the handler, a race with `cancelled!` stops it early, and the lease
+> releases the request last. A provider answers a cancelled request
+> itself, since only it knows whether the client is still there.
+
+### Request Context
+
+`RequestInfo` is the context of the request being handled. `serve!`
+provides it to each handler call, so `main` provides only `R`.
+
+```hd
+use std.console.Console
+use std.http.{Request, RequestInfo, Response}
+
+fn audit!(who: string) -> void $ Console:
+    println("visit from $who")
+
+fn visit!(_request: Request) -> Response $ Console + RequestInfo:
+    who := $.use(RequestInfo).client_address().unwrap_or("unknown")
+    $.use(RequestInfo).wait_until(audit(who))
+    Response::status(.NoContent)
+```
+
+1. r[std-http.request-info.decl] `std.http` declares the trait `RequestInfo` with the methods in the following table.
+
+| Method | Result |
+| --- | --- |
+| `client_address(&self)` | `string?`, the peer's IP address, `.None` when the provider does not expose it |
+| `deadline(&self)` | `Instant`, when the handler is cancelled and the client gets 504 |
+| `wait_until(&mut self, work: Suspend[void])` | `void` |
+
+2. r[std-http.request-info.client-address] `client_address()` returns the `client_address` of the request's `Incoming`.
+3. r[std-http.request-info.deadline] `deadline()` returns the request clock's monotonic reading when the request was accepted, plus its `budget`.
+4. r[std-http.request-info.wait-until] `wait_until(work)` adds `work` to the request: it starts when the handler has returned and runs beside the response.
+5. r[std-http.request-info.added-work] Work that a running work adds starts at once, beside the work that added it.
+6. r[std-http.request-info.open] A request with `wait_until` work is released once every work has ended.
+7. r[std-http.request-info.after] Work still running `after` past the end of the response is cancelled; its cleanup has the `cleanup` bound.
+8. r[std-http.request-info.cancelled] When `cancelled!(id)` completes while the response or its work runs, both are cancelled with the `cleanup` bound.
+
+> **Why.** A suspension binds its providers when it is made, so work made
+> in the handler keeps the handler's providers. This is the Workers
+> idiom of `ctx.waitUntil`.
+
+### Server Limits
+
+`ServerLimits` holds the bounds a provider enforces before or around the
+handler. A provider's `with_limits` derives a provider with other limits.
+
+1. r[std-http.limits.decl] `std.http` declares `ServerLimits`, which derives `Debug` and `Eq`, with the public fields and defaults in the following table.
+
+| Field | Type | Default | When it bites |
+| --- | --- | --- | --- |
+| `concurrency` | `usize` | `64` | one more request gets 503 with `Retry-After: 1` |
+| `deadline` | `Duration` | `20s` | the handler is cancelled and the client gets 504 |
+| `cleanup` | `Duration` | `100ms` | a cancelled handler's cleanup is abandoned |
+| `after` | `Duration` | `30s` | `wait_until` work still running is cancelled |
+| `drain` | `Duration` | `10s` | a stop cancels admitted requests still running |
+| `body` | `usize` | `1048576` | whole-body readers return `TooLarge` |
+| `headers` | `usize` | `65536` | the client gets 431 before the handler |
+
+2. r[std-http.limits.admission] A request that arrives while `concurrency` admitted requests are unfinished gets 503 with `Retry-After: 1`, and no handler runs.
+3. r[std-http.limits.budget] A request's `budget` is what is left of `deadline` when it is accepted, measured from its arrival.
+4. r[std-http.limits.drain] Once a graceful stop begins, `accept!` returns `.None`; `cancelled!` returns `Stopping` for a request still unfinished `drain` later.
+5. r[std-http.limits.stopping-answer] A provider answers 503 to a request that `Stopping` cancelled before its response, and to a request that arrives during a stop.
+6. r[std-http.limits.headers] A request whose head is longer than `headers` bytes gets 431, and no handler runs.
+
+### The Server Capability
+
+`HttpServer` is the capability `serve!` drives. Node and Wasmtime provide
+it; `ScriptedServer` is its deterministic fake, and any hd value that
+implements it is a provider too.
+
+1. r[std-http.server.trait] `std.http` declares the trait `HttpServer` with the methods in the following table.
+
+| Method | Result |
+| --- | --- |
+| `start!(&mut self)` | `Result[ServerLimits, ServerError]`, the limits in force |
+| `accept!(&mut self)` | `Result[Incoming?, ServerError]`, `.None` once a stop has begun |
+| `respond!(&mut self, id: RequestId, response: Response)` | `Result[void, ServerError]`, once the whole response is sent |
+| `cancelled!(&mut self, id: RequestId)` | `CancelReason`, when the request must stop |
+| `finish(&mut self, id: RequestId, end: RequestEnd)` | `void` |
+| `clock(&mut self, id: RequestId)` | `*mut dyn Clock`, the request's clock |
+| `providers(&mut self, id: RequestId)` | `RequestProviders?`, request-scoped providers |
+| `with_limits(&self, limits: ServerLimits)` | `*mut dyn HttpServer` |
+
+2. r[std-http.server.request-id] `RequestId` has the public fields `generation: u64` and `sequence: u64`, and derives `Debug` and `Eq`.
+3. r[std-http.server.incoming] `Incoming` has the public fields `id: RequestId`, `request: Request`, `client_address: string?` with default `.None`, and `budget: Duration`.
+4. r[std-http.server.cancel-reason] `CancelReason` is an enum with the unit variants `Disconnected`, `Deadline` and `Stopping`, and derives `Debug` and `Eq`.
+5. r[std-http.server.request-end] `RequestEnd` is an enum with the unit variants `Completed`, `Failed` and `Abandoned`, and derives `Debug` and `Eq`.
+6. r[std-http.server.providers] `RequestProviders` has the public fields `http: *mut dyn Http`, `clock: *mut dyn Clock` and `console: *mut dyn Console`.
+7. r[std-http.server.error] `ServerError` is an `@error` enum with the variants in the following table, and derives `Debug` and `Eq`.
+
+| Variant | Payload | Message |
+| --- | --- | --- |
+| `Listen` | `address: string`, `message: string` | `cannot listen on ADDRESS: MESSAGE` |
+| `Closed` | none | `the server is closed` |
+| `Expired` | none | `the request lease expired` |
+| `Other` | `message: string` | the message |
+
+### Scripted Server
+
+`ScriptedServer` is the deterministic `HttpServer`. A test sends requests,
+runs `serve!`, and reads the responses:
+
+```hd
+use std.http.{Request, Response, ScriptedServer, serve}
+use std.url.Url
+
+fn hello!(_request: Request) -> Response:
+    Response::status(.Ok).set_text("hello")
+
+tests:
+    use std.testing.assert_equal
+
+    it("answers hello"):
+        server := ScriptedServer::new()
+        server.send(Request::get(Url::parse("http://localhost/").expect("fixture URL")))
+        $.with(HttpServer=server):
+            serve!(hello).expect("the queue ends, so the server stops")
+        assert_equal(server.responses()[0].text(), .Ok("hello"), reason="one answer")
+```
+
+1. r[std-http.scripted-server.decl] `std.http` declares `ScriptedServer`, which implements `HttpServer`, with private fields.
+2. r[std-http.scripted-server.new] `ScriptedServer::new() -> *mut ScriptedServer` runs its limits on a new `ManualClock` at the Unix epoch; `with_clock(clock: *mut dyn Clock)` runs them on `clock`.
+3. r[std-http.scripted-server.limits] Its limits are the `ServerLimits` defaults; `with_limits` returns a provider with other limits that shares its requests and responses.
+4. r[std-http.scripted-server.send] `send(&mut self, request: Request, client_address: string? = .None) -> void` queues a request, as if it came from `client_address`.
+5. r[std-http.scripted-server.send-serving] While `serve!` runs, a sent request gets 503 with `Retry-After: 1` when `concurrency` requests are queued or unfinished, or a stop has begun.
+6. r[std-http.scripted-server.accept] `accept!` admits queued requests in the order they were sent, each with `budget` equal to `deadline`.
+7. r[std-http.scripted-server.end] When no request is queued or unfinished, a graceful stop begins, so `serve!` returns.
+8. r[std-http.scripted-server.stop] `stop(&mut self) -> void` begins a graceful stop: every queued request gets 503 with `Retry-After: 1`.
+9. r[std-http.scripted-server.respond] `respond!` reads the response's whole body once; a body read error returns `ServerError.Other` with its message, and records nothing.
+10. r[std-http.scripted-server.cancelled] `cancelled!` returns `Stopping` once a stop has lasted `drain`, and never returns `Disconnected` or `Deadline`.
+11. r[std-http.scripted-server.responses] `responses(&self) -> List[Response]` returns the recorded responses in the order their requests were sent, each with a fresh unread body.
+12. r[std-http.scripted-server.providers] `providers` returns `.None`, so handlers keep the caller's providers.
+
+> **Why.** A handler test shares one `ManualClock` with the fake through
+> `with_clock`, so a deadline and a handler's sleep run on one virtual
+> time line.
+
+See also: [Wire Messages And Conversion](#wire-messages-and-conversion),
+[Timeout](task.md#timeout), [Manual Clock](time.md#manual-clock).
