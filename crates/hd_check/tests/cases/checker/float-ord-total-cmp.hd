@@ -1,0 +1,28 @@
+# @dump: diagnostics
+# expected: float Ord failures suggest total_cmp, for explicit and inferred
+# arguments; another trait or a non-float Ord failure gets no float hint.
+trait Separate:
+    fn action(self) -> void
+
+struct Record:
+    number: i32
+
+fn ordered[T < Ord](value: T) -> void:
+    ()
+
+fn separate[T < Separate](value: T) -> void:
+    ()
+
+pub fn explicit(x: f32, y: f64) -> void:
+    ordered::[f32](x)
+    ordered::[f64](y)
+
+pub fn inferred() -> void:
+    let mut xs: List[f32] = [3.0, 1.0, 2.0]
+    xs.sort_by_key(fn(x): -*x)
+    let mut ys: List[f64] = [3.0, 1.0, 2.0]
+    ys.sort_by_key(fn(x): -*x)
+
+pub fn controls(x: f64) -> void:
+    separate(x)
+    ordered(Record { number: 1 })

@@ -36,11 +36,11 @@ pub fn keys() -> List[f64]:
 
 pub fn fine() -> List[i32]:
     [2, 1].sorted()
-> error: main.hd:608..624: unsatisfied-trait-bound: f64 does not implement Ord
-> error: main.hd:685..697: unsatisfied-trait-bound: f64 does not implement Ord
-> error: main.hd:762..775: unsatisfied-trait-bound: f64 does not implement Ord
-> error: main.hd:820..831: unsatisfied-trait-bound: f64 does not implement Ord
-> error: main.hd:836..850: unsatisfied-trait-bound: f64 does not implement Ord
+> error: main.hd:608..624: unsatisfied-trait-bound: f64 does not implement Ord; NaN is unordered; use `total_cmp` for a total order, e.g. `sort_by(fn(a, b): a.total_cmp(*b))`
+> error: main.hd:685..697: unsatisfied-trait-bound: f64 does not implement Ord; NaN is unordered; use `total_cmp` for a total order, e.g. `sort_by(fn(a, b): a.total_cmp(*b))`
+> error: main.hd:762..775: unsatisfied-trait-bound: f64 does not implement Ord; NaN is unordered; use `total_cmp` for a total order, e.g. `sort_by(fn(a, b): a.total_cmp(*b))`
+> error: main.hd:820..831: unsatisfied-trait-bound: f64 does not implement Ord; NaN is unordered; use `total_cmp` for a total order, e.g. `sort_by(fn(a, b): a.total_cmp(*b))`
+> error: main.hd:836..850: unsatisfied-trait-bound: f64 does not implement Ord; NaN is unordered; use `total_cmp` for a total order, e.g. `sort_by(fn(a, b): a.total_cmp(*b))`
 > error: main.hd:889..899: unsatisfied-trait-bound: f64 does not implement Hash
 > error: main.hd:904..922: unsatisfied-trait-bound: f64 does not implement Hash
 > error: main.hd:968..970: unsatisfied-trait-bound: f64 does not implement Hash

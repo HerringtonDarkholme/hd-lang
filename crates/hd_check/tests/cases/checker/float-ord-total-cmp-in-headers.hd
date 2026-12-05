@@ -1,0 +1,32 @@
+# @dump: diagnostics
+# expected: the same float Ord hint covers written arguments, generic
+# defaults and associated-type bindings, in both float widths.
+struct Ordered[T < Ord]:
+    value: T
+
+fn consume32(value: Ordered[f32]) -> void:
+    ()
+
+fn consume64(value: Ordered[f64]) -> void:
+    ()
+
+struct Default32[T < Ord = f32]:
+    value: T
+
+struct Default64[T < Ord = f64]:
+    value: T
+
+trait Gives:
+    type Item < Ord
+
+struct Carrier32:
+    value: i32
+
+struct Carrier64:
+    value: i32
+
+impl Gives for Carrier32:
+    type Item = f32
+
+impl Gives for Carrier64:
+    type Item = f64

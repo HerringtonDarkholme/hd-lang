@@ -3567,6 +3567,12 @@ impl Ck<'_, '_> {
             self.show(ty),
             self.show(trait_ty)
         );
+        msg.push_str(crate::written_bounds::float_order_note(
+            pool,
+            self.cx.names.known.ord,
+            ty,
+            trait_ty,
+        ));
         msg.push_str(&self.marker_part(tref.trait_, ty));
         if self.integer_default_hint_helps(origin) {
             msg.push_str("; integer literals defaulted to `usize`");

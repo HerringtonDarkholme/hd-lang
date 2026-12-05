@@ -88,3 +88,16 @@ pub(crate) fn of_bounds(
         })
         .collect()
 }
+
+/// Explain a missing float Ord in both header and body diagnostics, following
+/// Rust's `total_cmp` sorting example. The bound is already known to fail.
+pub(crate) fn float_order_note(pool: Types<'_>, ord: DefId, ty: Ty, bound: Ty) -> &'static str {
+    // cost: two constant-time type reads on an error, without another proof.
+    if matches!(pool.get(bound), TyData::TraitValue { def, .. } if def == ord)
+        && matches!(pool.get(ty), TyData::Prim(p) if p.is_float())
+    {
+        "; NaN is unordered; use `total_cmp` for a total order, e.g. `sort_by(fn(a, b): a.total_cmp(*b))`"
+    } else {
+        ""
+    }
+}

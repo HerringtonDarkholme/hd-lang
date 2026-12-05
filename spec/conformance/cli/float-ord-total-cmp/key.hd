@@ -1,0 +1,4 @@
+pub fn main() -> void $ Console:
+    let mut xs: List[f64] = [3.0, 1.0, 2.0]
+    xs.sort_by_key(fn(x): -*x)
+    println(debug(xs))
