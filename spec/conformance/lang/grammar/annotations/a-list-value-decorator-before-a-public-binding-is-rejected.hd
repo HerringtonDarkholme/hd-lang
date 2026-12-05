@@ -1,0 +1,4 @@
+# test: a list-value decorator cannot precede a public binding
+# grammar.annot.item-targets: a binding is not a decorated declaration.
+@[1, 2]
+pub let x: i32 = 1 # diagnostic: syntax-error

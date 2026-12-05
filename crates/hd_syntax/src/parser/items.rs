@@ -196,7 +196,9 @@ impl Parser<'_> {
                 self.impl_decl(marker);
             }
             Some(TokenKind::KwType) => self.type_decl(marker, decorated),
-            Some(TokenKind::KwLet) if public => self.pub_let(marker),
+            // grammar.annot.item-targets: bindings take no decorator;
+            // use the same declaration recovery as a decorated plain let.
+            Some(TokenKind::KwLet) if public && !decorated => self.pub_let(marker),
             _ => {
                 self.expected("a declaration");
                 self.recover_line();
