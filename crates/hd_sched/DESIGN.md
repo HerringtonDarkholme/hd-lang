@@ -172,23 +172,12 @@ became ready; the driver reports a nonzero count as an internal error.
   scope tables. Determinism, fuel, cache keys and TIR stay per item;
   only scheduling coarsens.
 
-Planned, not built: a stepping executor, the serial one in slices, for
-browser stepping that returns to JavaScript about
-every 8 ms and cancels a stale run on an edit, with a step of one body
-rather than one task (a `Body` task keeps a cursor into its bodies), so
-the longest uninterruptible step is the largest body. Also planned:
-splitting a large module's `Body` task into a rayon parallel iterator
-ordered by body size.
-
 ### 6.3 Priority
 
-Priority only affects speed, never output. Tasks carry a `priority`
-and the serial `Priority` order honors it, but the driver creates every
-task at priority 0, so `Priority` runs tasks in creation order.
-
-Planned, not built: `UnitIface` tasks ordered by height in the unit
-DAG, `Body` tasks by body size (largest first), and tasks that unblock
-many others (`ModulePrep`, `UnitGraph`) first.
+Priority only affects speed, never output. `Run::unit_graph` adds tasks
+held, ranks them by critical path through `Spawn::rank` and
+`Run::task_cost`, then releases them. The pool and serial `Priority`
+order run the highest priority first, with creation order breaking ties.
 
 ### 6.4 Budgets, Cancellation And The Memory Cap
 
@@ -199,11 +188,6 @@ many others (`ModulePrep`, `UnitGraph`) first.
 - **The memory cap** is opt-in (§4.15). `hd_command` counts compiler heap
   bytes and exits the process with a report when the cap is crossed,
   cancelling no task.
-
-Planned, not built: a panic in a task caught at the task boundary and
-reported as an internal error naming the task's item, with the rest of
-the run going on; a cancel flag that the stepping executor and fuel
-check; Ctrl-C cancelling a build.
 
 ### 6.5 Deterministic Output Assembly
 
