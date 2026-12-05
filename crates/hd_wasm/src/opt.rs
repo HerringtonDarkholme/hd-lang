@@ -3246,20 +3246,6 @@ pub fn fold(f: &mut Func) -> bool {
         Some(Ins::Op(I::I32Const(c))) => Some(*c),
         _ => None,
     };
-    let push = |i: Option<&Ins>| {
-        matches!(
-            i,
-            Some(
-                Ins::Op(
-                    I::LocalGet(_)
-                        | I::I32Const(_)
-                        | I::I64Const(_)
-                        | I::F32Const(_)
-                        | I::F64Const(_)
-                ) | Ins::GlobalGet(_)
-            )
-        )
-    };
     while k < b.len() {
         let from = k;
         let output_start = out.len();
@@ -3329,8 +3315,19 @@ pub fn fold(f: &mut Func) -> bool {
                 k += 2;
                 changed = true;
             }
-            (Some(Ins::Op(I::I32Const(0))), v, Some(Ins::Op(I::I32Add)), _) if push(v) => {
-                out.push(*v.expect("a push"));
+            (Some(Ins::Op(I::I32Const(0))), Some(v), Some(Ins::Op(I::I32Add)), _)
+                if matches!(
+                    v,
+                    Ins::Op(
+                        I::LocalGet(_)
+                            | I::I32Const(_)
+                            | I::I64Const(_)
+                            | I::F32Const(_)
+                            | I::F64Const(_)
+                    ) | Ins::GlobalGet(_)
+                ) =>
+            {
+                out.push(*v);
                 k += 3;
                 changed = true;
             }

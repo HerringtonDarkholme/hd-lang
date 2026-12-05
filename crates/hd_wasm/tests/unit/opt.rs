@@ -1013,6 +1013,70 @@ mod origin_tests {
     }
 
     #[test]
+    fn zero_addition_keeps_the_push_operand_and_merged_origins() {
+        let symbols = Symbols::default();
+        let op = Ins::Op;
+        let global = symbols.intern_global(Global::HeapTop);
+        // These are instruction-pattern tests, including the non-i32 forms
+        // accepted by the existing rule; they do not introduce typed folds.
+        for value in [
+            op(I::LocalGet(0)),
+            op(I::LocalGet(1)),
+            Ins::GlobalGet(global),
+            op(I::I32Const(17)),
+            op(I::I64Const(23)),
+            op(I::F32Const(1.5.into())),
+            op(I::F64Const(2.5.into())),
+        ] {
+            for first_origin in [Some(10), None] {
+                let mut f = tracked(
+                    &symbols,
+                    2,
+                    0,
+                    vec![op(I::I32Const(0)), value, op(I::I32Add), op(I::Drop)],
+                );
+                f.origins.as_mut().unwrap()[0] = first_origin;
+                let mut f = run(f, |f| {
+                    assert!(fold(f));
+                });
+                assert_eq!(
+                    format!("{:?}", f.body),
+                    format!("{:?}", [value, op(I::Drop)])
+                );
+                assert_eq!(spans(&f), [first_origin.unwrap_or(11), 13]);
+                assert!(!fold(&mut f));
+            }
+        }
+    }
+
+    #[test]
+    fn zero_addition_leaves_incomplete_and_nonpush_windows_unchanged() {
+        let symbols = Symbols::default();
+        let op = Ins::Op;
+        for body in [
+            vec![],
+            vec![op(I::I32Const(0))],
+            vec![op(I::I32Const(0)), op(I::LocalGet(0))],
+            vec![op(I::I32Const(0)), op(I::LocalGet(0)), op(I::I32Sub)],
+            vec![op(I::I32Const(0)), op(I::Drop), op(I::I32Add)],
+            vec![op(I::I32Const(0)), op(I::LocalTee(0)), op(I::I32Add)],
+            vec![
+                op(I::I32Const(0)),
+                op(I::I32Load(mem(HEAP, 0, 2))),
+                op(I::I32Add),
+            ],
+        ] {
+            let f = tracked(&symbols, 1, 0, body.clone());
+            let expected_origins = spans(&f);
+            let f = run(f, |f| {
+                assert!(!fold(f));
+            });
+            assert_eq!(format!("{:?}", f.body), format!("{body:?}"));
+            assert_eq!(spans(&f), expected_origins);
+        }
+    }
+
+    #[test]
     fn unfoldable_load_offsets_keep_instructions_and_origins() {
         let symbols = Symbols::default();
         let op = Ins::Op;
