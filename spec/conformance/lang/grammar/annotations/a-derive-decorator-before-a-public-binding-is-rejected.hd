@@ -1,0 +1,4 @@
+# test: a derive decorator cannot precede a public binding
+# grammar.annot.item-targets: a binding is not a decorated declaration.
+@derive(Eq)
+pub let x: i32 = 1 # diagnostic: syntax-error

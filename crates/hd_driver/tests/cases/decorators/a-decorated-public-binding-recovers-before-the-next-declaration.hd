@@ -1,0 +1,15 @@
+# @dump: diagnostics
+# grammar.annot.item-targets: reject the binding before lowering its name.
+# Recovery must leave the following public binding and function intact.
+@auto_closing
+pub let broken: i32 = 1
+
+@"note"
+@must_use
+pub let other: i32 = 2
+
+pub let valid: i32 = 3
+
+@"still a valid function target"
+fn after() -> i32:
+    valid

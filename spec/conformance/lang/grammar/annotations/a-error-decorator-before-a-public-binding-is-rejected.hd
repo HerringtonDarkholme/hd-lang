@@ -1,0 +1,4 @@
+# test: a error decorator cannot precede a public binding
+# grammar.annot.item-targets: a binding is not a decorated declaration.
+@error
+pub let x: i32 = 1 # diagnostic: syntax-error

@@ -1,0 +1,4 @@
+# test: a cfg-release decorator cannot precede a public binding
+# grammar.annot.item-targets: a binding is not a decorated declaration.
+@cfg(.Release)
+pub let x: i32 = 1 # diagnostic: syntax-error
