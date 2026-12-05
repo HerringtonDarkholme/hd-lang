@@ -1,3 +1,4 @@
+import "./node-lifetime.ts";
 // The Node layer of the JS host: the providers that touch the machine
 // (`FsRead`, `FsWrite`, `Process`, `Net`, `Http`, `Env`, `Sys`,
 // `ConsoleInput`, the test runner's temp-directory hook, and the files of
@@ -97,31 +98,6 @@ const {
 } = process.getBuiltinModule("node:fs");
 const { MessageChannel, Worker, receiveMessageOnPort } =
   process.getBuiltinModule("node:worker_threads");
-// The native launcher appends this private footer after all guest arguments.
-// Consume it before run/test/session reads argv; the guest sees its exact args.
-// A worker can observe EOF even while the main thread runs non-yielding Wasm.
-const ownerFooter = process.argv.at(-1);
-if (process.platform === "darwin" && ownerFooter?.startsWith("--hd-node-owner-fd=")) {
-  process.argv.pop();
-  const fd = Number(ownerFooter.slice("--hd-node-owner-fd=".length));
-  if (!Number.isSafeInteger(fd) || fd < 3) {
-    throw new Error("invalid native owner fd");
-  }
-  const watcher = new Worker(
-    `const { Socket } = require("node:net");
-     const { workerData } = require("node:worker_threads");
-     const stop = () => process.kill(-process.pid, "SIGKILL");
-     new Socket({ fd: workerData, readable: true, writable: false })
-       .on("end", stop).on("error", stop).resume();`,
-    { eval: true, workerData: fd },
-  );
-  watcher.on("error", () => process.kill(-process.pid, "SIGKILL"));
-  // An async pipe wait lets worker termination interrupt normal shutdown;
-  // a blocking readSync would leave Node joining a worker stuck in a syscall.
-  // A live owner must not keep an otherwise completed Node process alive.
-  watcher.unref();
-}
-
 const { availableParallelism, platform, tmpdir } = process.getBuiltinModule("node:os");
 const { dirname, join, resolve, sep, isAbsolute } = process.getBuiltinModule("node:path");
 

@@ -38,6 +38,7 @@
 //
 // The CLI's signalFile retains original signal kinds; SIGUSR2 is only its
 // wake hint. Signals and cancellation share the source in signals.ts.
+import "./node-lifetime.ts";
 import { cancelSignals, configureSignalRelay, connectSignals, serveSignals } from "./signals.ts";
 import { createOutput } from "./output.ts";
 import { runHere } from "./run-here.ts";
