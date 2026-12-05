@@ -1,0 +1,9 @@
+[package]
+name = "c-only-tool"
+
+[host]
+"main.Probe" = { c = "hd_probe" }
+
+[capabilities]
+Console = true
+"pkg.main.Probe" = true

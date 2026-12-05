@@ -1082,7 +1082,7 @@ fn execute(
     table: &[(String, hd_project::Grant)],
     table_dir: Option<&Path>,
     flags: &[caps::CapFlag],
-    provider_program: Option<&disk::Program>,
+    providers: node::ProviderSource<'_>,
     args: &[OsString],
     run: (
         engine::Choice,
@@ -1098,7 +1098,7 @@ fn execute(
             built,
             program,
             (table, table_dir, flags),
-            provider_program,
+            providers,
             args,
             run,
             rep,
@@ -1120,7 +1120,7 @@ fn execute_with(
         Option<&Path>,
         &[caps::CapFlag],
     ),
-    provider_program: Option<&disk::Program>,
+    providers: node::ProviderSource<'_>,
     args: &[OsString],
     (choice, level, limits, sampling): (
         engine::Choice,
@@ -1177,21 +1177,14 @@ fn execute_with(
             .collect(),
         program: program.to_owned(),
     };
-    let selected = if engine == engine::EngineKind::Node {
-        node::manifest_providers(contract, provider_program, &host.grants)
-            .map(|providers| (providers, Vec::new()))
-    } else {
-        // The libraries of the C-bound root traits (`cli.host.c.file`).
-        node::manifest_c_libraries(contract, &c_tables, provider_program, &host.grants)
-            .map(|c| (Vec::new(), c))
-    };
-    let (providers, c_libraries) = match selected {
-        Ok(selected) => selected,
-        Err(refusal) => {
-            rep.diag(&refusal.diag());
-            return rep.finish(HD_FAILURE);
-        }
-    };
+    let (providers, c_libraries) =
+        match node::select(engine, contract, &c_tables, providers, &host.grants) {
+            Ok(selected) => selected,
+            Err(refusal) => {
+                rep.diag(&refusal.diag());
+                return rep.finish(HD_FAILURE);
+            }
+        };
     match engine::run(
         engine,
         level,
@@ -1315,7 +1308,7 @@ fn run_file_command(args: &[OsString]) -> ExitCode {
             &program.capabilities,
             program.package_dir.as_deref(),
             &w.caps,
-            Some(&program),
+            node::ProviderSource::Package(Some(&program)),
             &w.program_args,
             (w.engine, pipeline.level, w.limits, w.sampling.as_deref()),
             &mut rep,
@@ -1350,7 +1343,7 @@ fn run_stdin_command() -> ExitCode {
             &program.capabilities,
             program.package_dir.as_deref(),
             &[],
-            Some(&program),
+            node::ProviderSource::Package(Some(&program)),
             &[],
             (
                 engine,
@@ -1486,7 +1479,7 @@ fn run_wasm_command(args: &[OsString]) -> ExitCode {
                 .and_then(|p| p.package_dir.as_deref()),
             &w.caps,
         ),
-        provider_program.as_ref(),
+        node::ProviderSource::Package(provider_program.as_ref()),
         &w.program_args,
         (w.engine, level, w.limits, w.sampling.as_deref()),
         &mut rep,
@@ -1721,7 +1714,7 @@ fn run_in(cwd: &Path, args: &[OsString]) -> ExitCode {
         &program.execution_capabilities(),
         program.package_dir.as_deref(),
         &w.caps,
-        Some(&program),
+        node::ProviderSource::Package(Some(&program)),
         &w.program_args,
         (w.engine, pipeline.level, w.limits, w.sampling.as_deref()),
         &mut rep,

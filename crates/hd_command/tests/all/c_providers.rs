@@ -121,6 +121,77 @@ fn a_c_provider_binds_every_value_table_row_and_destroys_at_close() {
     assert!(stderr.contains("probe destroyed"), "{stderr}");
 }
 
+/// `hd install` copies the C library into the installation and records
+/// its SHA256 (`cli.install.c-providers`). The installed command binds the
+/// copy with no package directory left, from a portable and from a native
+/// artifact (`cli.install.no-checkout`), and a reinstall reclaims the
+/// replaced copy (`cli.uninstall.payload`). A tampered copy refuses before
+/// the guest starts, naming the reinstall command (`cli.install.hash`).
+#[test]
+fn an_installed_command_binds_its_copied_c_provider() {
+    let root = package("c-provider-install", include_str!("c_providers/main.hd"));
+    let dir = root.path();
+    build_library(dir, &hash(dir), 1, "hd_probe_Probe");
+    let want = text(&hd(dir, &["run"]).stdout);
+    let home = Scratch::new(env!("CARGO_TARGET_TMPDIR"), "c-provider-install-root");
+    let store = home.path().join("store");
+    let source = home.path().join("probe_app");
+    std::fs::rename(dir, &source).expect("move the package");
+    let store_arg = store.to_str().expect("path");
+    let source_arg = source.to_str().expect("path");
+    let mut copies = Vec::new();
+    for (extra, format) in [
+        (["--format", "wasm"], "wasm"),
+        (["--engine", "wasmtime"], "cwasm"),
+    ] {
+        let installed = hd(
+            home.path(),
+            &[&["install", source_arg, "--root", store_arg][..], &extra].concat(),
+        );
+        assert!(installed.status.success(), "{}", text(&installed.stderr));
+        let registry: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(store.join("installed/registry.json")).expect("registry"),
+        )
+        .expect("registry json");
+        let (name, record) = registry["commands"]
+            .as_object()
+            .and_then(|commands| commands.iter().next())
+            .expect("one command");
+        assert_eq!(record["format"], format);
+        let c = &record["c"][0];
+        assert_eq!(
+            (&c["library"], &c["package"]),
+            (&"hd_probe".into(), &"probe_app".into())
+        );
+        let copy = store
+            .join("installed")
+            .join(record["generation"].as_str().expect("generation"))
+            .join("native")
+            .join(c["sha256"].as_str().expect("sha256"))
+            .join(library(dir).file_name().expect("file"));
+        assert!(copy.is_file(), "{}", copy.display());
+        copies.push(copy);
+        // The package, its library included, is gone at invocation.
+        std::fs::rename(&source, home.path().join("away")).expect("hide the package");
+        let run = hd(home.path(), &["--installed", store_arg, name, "--"]);
+        assert!(run.status.success(), "{}", text(&run.stderr));
+        assert_eq!(text(&run.stdout), want);
+        assert_eq!(text(&run.stderr), "probe destroyed\n");
+        std::fs::rename(home.path().join("away"), &source).expect("restore the package");
+    }
+    assert!(!copies[0].exists(), "the replaced copy stays");
+    let mut bytes = std::fs::read(&copies[1]).expect("copy");
+    bytes.extend_from_slice(b"tampered");
+    std::fs::write(&copies[1], bytes).expect("tamper");
+    let run = hd(home.path(), &["--installed", store_arg, "probe_app", "--"]);
+    let stderr = text(&run.stderr);
+    assert_eq!(run.status.code(), Some(101), "{stderr}");
+    assert!(run.stdout.is_empty(), "the guest started: {stderr}");
+    for needle in ["`hd_probe` hash mismatch", "reinstall with hd install"] {
+        assert!(stderr.contains(needle), "{needle}: {stderr}");
+    }
+}
+
 /// Each library that cannot serve the trait refuses the run before the
 /// guest starts, naming the package, the target triple and the trait: a
 /// missing file for the triple (`cli.host.c.target-missing`), a missing

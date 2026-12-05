@@ -1130,19 +1130,21 @@ hd uninstall tool --root ./my-hd
 28. r[cli.install.show-grants] Installation and update display the package's capability table.
 29. r[cli.install.deny] Repeatable `--deny CAP` refuses that installation when the package table grants CAP.
 30. r[cli.install.deny-once] `--deny` is not stored and affects no later installation or invocation.
-31. r[cli.install.provider-unavailable] Installation of an executable using package-owned JavaScript providers is refused with a diagnostic naming the unsupported provider.
-32. r[cli.install.record-version] An installed loader validates its installation record format before guest initialization.
-33. r[cli.install.abi] It validates an explicit Wasm/runtime ABI revision before guest initialization.
-34. r[cli.install.hash] It validates the artifact's SHA256 before guest initialization.
-35. r[cli.install.incompatible] An incompatible ABI or artifact hash mismatch refuses execution and gives an explicit reinstall command.
-36. r[cli.install.no-implicit-rebuild] Invocation never fetches or rebuilds an incompatible installed program automatically.
-37. r[cli.uninstall.one] `hd uninstall NAME` removes one installed executable's managed launcher and record.
-38. r[cli.uninstall.payload] Removal reclaims payloads that no installed executable still references.
-39. r[cli.uninstall.root] `hd uninstall` takes the same root selection as `hd install`.
+31. r[cli.install.provider-unavailable] Installation of an executable whose package host trait has only a JavaScript provider is refused with a diagnostic naming that trait.
+32. r[cli.install.c-providers] Installation copies the [C library](#r-cli.host.c.file) of each other package host trait for the running target into `ROOT/installed`, with its SHA256 in the installation record. A missing library refuses the installation, as [`cli.host.c.target-missing`](#r-cli.host.c.target-missing) refuses a run.
+33. r[cli.install.record-version] An installed loader validates its installation record format before guest initialization.
+34. r[cli.install.abi] It validates an explicit Wasm/runtime ABI revision before guest initialization.
+35. r[cli.install.hash] It validates the SHA256 of the artifact and of each copied C library before guest initialization.
+36. r[cli.install.incompatible] An incompatible ABI or target, or a hash mismatch, refuses execution and gives an explicit reinstall command.
+37. r[cli.install.no-implicit-rebuild] Invocation never fetches or rebuilds an incompatible installed program automatically.
+38. r[cli.uninstall.one] `hd uninstall NAME` removes one installed executable's managed launcher and record.
+39. r[cli.uninstall.payload] Removal reclaims payloads, C libraries included, that no installed executable still references.
+40. r[cli.uninstall.root] `hd uninstall` takes the same root selection as `hd install`.
 
 > **Why.** A versioned record keeps compatibility checks separate from the
-> Wasm artifact. Package provider installation waits for a portable provider
-> graph; retaining an absolute checkout path would break independent installs.
+> Wasm artifact. A C library is one file per target, so installation copies
+> it. JavaScript provider installation waits for a portable provider graph;
+> retaining an absolute checkout path would break independent installs.
 
 ## Documentation
 

@@ -25,6 +25,7 @@ json-test-ignored	cli.json.test.result.fields,cli.json.summary.common-fields,cli
 json-file-location	cli.package.file,cli.json.diagnostic,cli.json.diagnostic.fields,cli.diagnostic.file
 install-cycle	cli.install.source,cli.install.executables,cli.install.no-executable,cli.install.update,cli.install.collision,cli.uninstall.one
 install-deny	cli.install.deny,cli.install.deny-once,cli.install.manifest-grants
+install-c-provider-missing	cli.install.c-providers
 install-provider-refused	cli.install.provider-unavailable
 install-remote-monorepo	cli.install.resolve,cli.install.executables
 install-remote-update	cli.install.resolve,cli.install.list,cli.install.list-fields,cli.install.owner,cli.install.update

@@ -1,0 +1,9 @@
+[package]
+name = "both-tool"
+
+[host]
+"main.Probe" = { c = "hd_probe", js = "provider.ts" }
+
+[capabilities]
+Console = true
+"pkg.main.Probe" = true

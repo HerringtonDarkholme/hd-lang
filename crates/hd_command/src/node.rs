@@ -295,6 +295,52 @@ pub(crate) fn manifest_providers(
     Ok(selected)
 }
 
+/// Where a run's package providers come from.
+#[derive(Clone, Copy)]
+pub(crate) enum ProviderSource<'a> {
+    /// The declaring packages of the program, after the root manifest's
+    /// consent (`cli.host.c.file`).
+    Package(Option<&'a crate::disk::Program>),
+    /// An installed command's C libraries, which its loader copied out of
+    /// the installation and validated (`cli.install.c-providers`).
+    Installed(&'a [CLibrary]),
+}
+
+/// The providers of a run on `engine`: JavaScript modules on Node, C
+/// libraries on Wasmtime. An installed command has C libraries only, so
+/// Node refuses its package host traits (`cli.host.c.engine`). Cost: the
+/// selection's, or one pass over the contract's interfaces.
+pub(crate) fn select(
+    engine: crate::engine::EngineKind,
+    contract: Option<&hd_host_abi::schema::Contract>,
+    tables: &[hd_host_abi::c::Table],
+    source: ProviderSource<'_>,
+    grants: &Grants,
+) -> Result<(Vec<HostProvider>, Vec<CLibrary>), Refusal> {
+    use crate::engine::EngineKind::{Node, Wasmtime};
+    match (engine, source) {
+        (Node, ProviderSource::Package(program)) => {
+            manifest_providers(contract, program, grants).map(|p| (p, Vec::new()))
+        }
+        (Wasmtime, ProviderSource::Package(program)) => {
+            manifest_c_libraries(contract, tables, program, grants).map(|c| (Vec::new(), c))
+        }
+        (Wasmtime, ProviderSource::Installed(c)) => Ok((Vec::new(), c.to_vec())),
+        (Node, ProviderSource::Installed(_)) => {
+            match contract.and_then(|c| c.interfaces.iter().find(|i| !i.handle)) {
+                None => Ok((Vec::new(), Vec::new())),
+                Some(interface) => Err(Refusal(
+                    Some(hd_diag::Code::NativeProviderMissing),
+                    format!(
+                        "the installed command binds {} through a C provider, which a JavaScript host cannot load",
+                        interface.identity
+                    ),
+                )),
+            }
+        }
+    }
+}
+
 pub struct NodeModule {
     wasm: Vec<u8>,
 }
@@ -1871,7 +1917,7 @@ mod tests {
                 &program.capabilities,
                 program.package_dir.as_deref(),
                 &[],
-                Some(&program),
+                crate::node::ProviderSource::Package(Some(&program)),
                 &[],
                 (
                     crate::engine::Choice::named(crate::engine::EngineKind::Node),

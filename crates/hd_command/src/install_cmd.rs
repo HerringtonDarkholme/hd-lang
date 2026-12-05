@@ -13,6 +13,7 @@ use hd_project::Grant;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
+use crate::node::{self, CLibrary};
 use crate::{Compiled, Pipeline, caps, disk, engine, fail, report::Reporter};
 
 const FORMAT: u32 = 1;
@@ -23,6 +24,19 @@ fn io(error: impl std::fmt::Display) -> String {
 
 fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
+}
+
+/// The SHA256 of the file at `path`, streamed through the digest.
+fn file_hash(path: &Path) -> std::io::Result<String> {
+    use std::io::Read as _;
+    let (mut file, mut digest) = (fs::File::open(path)?, Sha256::new());
+    let mut buffer = vec![0; 1 << 16];
+    loop {
+        match file.read(&mut buffer)? {
+            0 => return Ok(format!("{:x}", digest.finalize())),
+            n => digest.update(&buffer[..n]),
+        }
+    }
 }
 
 fn field<'a>(value: &'a Value, name: &str) -> Result<&'a str, String> {
@@ -449,23 +463,87 @@ fn payload(root: &Path, record: &Value) -> Result<PathBuf, String> {
         .join(format!("{name}.{}", artifact_format(record)?)))
 }
 
+/// Where an installation keeps a C library: in its generation, under the
+/// library's SHA256, so the executables of one installation share a copy.
+fn library_path(generation: &Path, sha256: &str, library: &str) -> PathBuf {
+    generation
+        .join("native")
+        .join(sha256)
+        .join(node::c_file(library))
+}
+
+/// The C libraries a record binds (`cli.install.c-providers`), each with
+/// its SHA256. A record written before C providers installed has none.
+fn libraries<'a>(root: &Path, record: &'a Value) -> Result<Vec<(CLibrary, &'a str)>, String> {
+    let Some(entries) = record.get("c") else {
+        return Ok(Vec::new());
+    };
+    let path = payload(root, record)?;
+    let generation = path.parent().ok_or("invalid installation payload path")?;
+    let entries = entries.as_array().ok_or("invalid installation record: c")?;
+    entries
+        .iter()
+        .map(|entry| {
+            let (library, sha256) = (field(entry, "library")?, field(entry, "sha256")?);
+            // Only checked names are ever joined; never follow a record's path.
+            if library.is_empty()
+                || !library
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                || sha256.len() != 64
+                || !sha256
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            {
+                return Err("invalid installed C provider path".into());
+            }
+            let library = CLibrary {
+                module: field(entry, "module")?.to_owned(),
+                path: library_path(generation, sha256, library),
+                name: library.to_owned(),
+                package: field(entry, "package")?.to_owned(),
+                triple: field(entry, "triple")?.to_owned(),
+            };
+            Ok((library, sha256))
+        })
+        .collect()
+}
+
+/// The files of a record: its artifact and its C libraries.
+fn files(root: &Path, record: &Value) -> Vec<PathBuf> {
+    let libraries = libraries(root, record).unwrap_or_default();
+    payload(root, record)
+        .into_iter()
+        .chain(libraries.into_iter().map(|(library, _)| library.path))
+        .collect()
+}
+
 fn collect_old(root: &Path, before: &Value, after: &Value) {
     let live: BTreeSet<PathBuf> = after["commands"]
         .as_object()
         .into_iter()
         .flatten()
-        .filter_map(|(_, record)| payload(root, record).ok())
+        .flat_map(|(_, record)| files(root, record))
         .collect();
+    let mut reclaimed = BTreeSet::new();
     for (_, record) in before["commands"].as_object().into_iter().flatten() {
-        if let Ok(path) = payload(root, record)
-            && !live.contains(&path)
-            && let Err(e) = fs::remove_file(&path)
-            && e.kind() != std::io::ErrorKind::NotFound
-        {
-            eprintln!(
-                "hd: cannot reclaim old installation payload {}: {e}",
-                path.display()
-            );
+        for path in files(root, record) {
+            if live.contains(&path) || !reclaimed.insert(path.clone()) {
+                continue;
+            }
+            if let Err(e) = fs::remove_file(&path)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                eprintln!(
+                    "hd: cannot reclaim old installation payload {}: {e}",
+                    path.display()
+                );
+            } else if let Some(folder) = path.parent()
+                && folder.parent().and_then(Path::file_name) == Some("native".as_ref())
+            {
+                // A library's folder, `native/SHA256`, holds that library alone.
+                let _ = fs::remove_dir(folder);
+            }
         }
     }
     let generations = |registry: &Value| -> BTreeSet<String> {
@@ -485,6 +563,36 @@ fn collect_old(root: &Path, before: &Value, after: &Value) {
             eprintln!("hd: cannot reclaim old installation payload {generation}: {e}");
         }
     }
+}
+
+/// The C libraries of `wasm`'s package host traits, selected for this
+/// target as `hd run` selects them, with their bytes
+/// (`cli.install.c-providers`). A trait with no C provider refuses the
+/// installation (`cli.install.provider-unavailable`). Nothing is loaded.
+/// Cost: one selection per package host trait, and one read per library.
+fn c_libraries(
+    wasm: &[u8],
+    program: &disk::Program,
+    directory: &Path,
+) -> Result<Vec<(CLibrary, Vec<u8>)>, node::Refusal> {
+    let contract = crate::host_contract(wasm)?;
+    let (tables, c) = crate::host_c_tables(wasm)?;
+    let roots = contract.iter().flat_map(|c| &c.interfaces);
+    if let Some(provider) = roots.filter(|i| !i.handle).find(|i| !c.contains(&i.module)) {
+        return Err(format!(
+            "installation of package-owned JavaScript providers is not supported: {}.{} has no C provider",
+            provider.identity.package, provider.identity.trait_path
+        )
+        .into());
+    }
+    let grants = caps::grants(&program.capabilities, directory, &[]);
+    node::manifest_c_libraries(contract.as_ref(), &tables, Some(program), &grants)?
+        .into_iter()
+        .map(|library| match fs::read(&library.path) {
+            Ok(bytes) => Ok((library, bytes)),
+            Err(e) => Err(format!("{}: {e}", library.path.display()).into()),
+        })
+        .collect()
 }
 
 fn do_install(options: Options, rep: &mut Reporter) -> Result<(), ExitCode> {
@@ -559,14 +667,10 @@ fn do_install(options: Options, rep: &mut Reporter) -> Result<(), ExitCode> {
             (hd_driver::BuildProfile::Release, Pipeline::of(kind, true)),
             rep,
         )?;
-        if let Some(artifacts) = hd_driver::host_artifacts(&wasm).map_err(|e| rep.fail(e))?
-            && let Some(provider) = artifacts.contract.interfaces.iter().find(|i| !i.handle)
-        {
-            return Err(rep.fail(&format!(
-                "installation of package providers is not supported yet: {}.{}",
-                provider.identity.package, provider.identity.trait_path
-            )));
-        }
+        let libraries = c_libraries(&wasm, &program, &selected.directory).map_err(|refusal| {
+            rep.diag(&refusal.diag());
+            rep.finish(crate::HD_FAILURE)
+        })?;
         let bytes = if native {
             engine::precompile(&wasm)
                 .and_then(|image| hd_run::artifact::encode(image, &wasm, hd_base::Hash128(0)))
@@ -578,6 +682,7 @@ fn do_install(options: Options, rep: &mut Reporter) -> Result<(), ExitCode> {
             executable.name,
             bytes,
             grants(&program.capabilities, &selected.directory),
+            libraries,
         ));
     }
     let _lock = lock(&root).map_err(|e| rep.fail(&e))?;
@@ -588,14 +693,14 @@ fn do_install(options: Options, rep: &mut Reporter) -> Result<(), ExitCode> {
     let removed: Vec<String> = commands
         .iter()
         .filter(|(name, r)| {
-            r["source"] == selected.owner && !built.iter().any(|(n, _, _)| n == *name)
+            r["source"] == selected.owner && !built.iter().any(|(n, ..)| n == *name)
         })
         .map(|(n, _)| n.clone())
         .collect();
     for name in &removed {
         check_launcher(&root, name, true).map_err(|e| rep.fail(&e))?;
     }
-    for (name, _, _) in &built {
+    for (name, ..) in &built {
         if commands.iter().any(|(n, r)| {
             n.eq_ignore_ascii_case(name) && (n != name || r["source"] != selected.owner)
         }) {
@@ -619,13 +724,23 @@ fn do_install(options: Options, rep: &mut Reporter) -> Result<(), ExitCode> {
     let mut created = Vec::new();
     let prepare = (|| -> Result<(), String> {
         let commands = next["commands"].as_object_mut().expect("checked registry");
-        for (name, wasm, capabilities) in &built {
+        for (name, wasm, capabilities, libraries) in &built {
             fs::write(directory.join(format!("{name}.{extension}")), wasm).map_err(io)?;
             if !bin(&root, name).exists() {
                 write_launcher(&root, name)?;
                 created.push(name.clone());
             }
-            commands.insert(name.clone(),json!({"name":name,"source":selected.owner,"reinstall":selected.reinstall,"revision":selected.revision,"generation":generation,"abi":hd_host_abi::RUNTIME_ABI_REVISION,"sha256":hash(wasm),"format":extension,"capabilities":capabilities}));
+            let mut c = Vec::new();
+            for (library, bytes) in libraries {
+                let sha256 = hash(bytes);
+                let path = library_path(&directory, &sha256, &library.name);
+                if !path.exists() {
+                    fs::create_dir_all(directory.join("native").join(&sha256)).map_err(io)?;
+                    fs::write(&path, bytes).map_err(io)?;
+                }
+                c.push(json!({"module":library.module,"library":library.name,"package":library.package,"triple":library.triple,"sha256":sha256}));
+            }
+            commands.insert(name.clone(),json!({"name":name,"source":selected.owner,"reinstall":selected.reinstall,"revision":selected.revision,"generation":generation,"abi":hd_host_abi::RUNTIME_ABI_REVISION,"sha256":hash(wasm),"format":extension,"capabilities":capabilities,"c":c}));
         }
         for name in &removed {
             commands.remove(name);
@@ -643,7 +758,7 @@ fn do_install(options: Options, rep: &mut Reporter) -> Result<(), ExitCode> {
         remove_launcher(&root, &name).map_err(|e| rep.fail(&e))?;
     }
     collect_old(&root, &before, &next);
-    for (name, _, capabilities) in built {
+    for (name, _, capabilities, _) in built {
         println!("installed {name}; capabilities {capabilities}");
     }
     eprintln!("hd: add {} to PATH", root.join("bin").display());
@@ -741,15 +856,36 @@ pub(crate) fn run(args: &[OsString]) -> ExitCode {
         let wasm = native
             .as_ref()
             .map_or(bytes, |native| native.metadata.clone());
-        if hd_driver::host_artifacts(&wasm)
-            .map_err(str::to_owned)?
-            .is_some()
-        {
-            return Err("installation of package providers is not supported yet".into());
+        // Each C library as installed, before the guest starts
+        // (`cli.install.hash`).
+        let libraries = libraries(root, record)?;
+        for (library, sha256) in &libraries {
+            if library.triple != node::TARGET_TRIPLE {
+                return Err(format!(
+                    "installed C provider `{}` targets {}, not {}; {reinstall}",
+                    library.name,
+                    library.triple,
+                    node::TARGET_TRIPLE
+                ));
+            }
+            if file_hash(&library.path).ok().as_deref() != Some(*sha256) {
+                return Err(format!(
+                    "installed C provider `{}` hash mismatch; {reinstall}",
+                    library.name
+                ));
+            }
         }
-        Ok((wasm, native, table(record)?, name.to_owned(), words))
+        let libraries: Vec<CLibrary> = libraries.into_iter().map(|(library, _)| library).collect();
+        Ok((
+            wasm,
+            native,
+            table(record)?,
+            name.to_owned(),
+            words,
+            libraries,
+        ))
     })();
-    let (wasm, native, table, name, words) = match result {
+    let (wasm, native, table, name, words, libraries) = match result {
         Ok(r) => r,
         Err(e) => return fail(&e),
     };
@@ -773,7 +909,7 @@ pub(crate) fn run(args: &[OsString]) -> ExitCode {
         &table,
         None,
         &[],
-        None,
+        node::ProviderSource::Installed(&libraries),
         words,
         (
             engine,
