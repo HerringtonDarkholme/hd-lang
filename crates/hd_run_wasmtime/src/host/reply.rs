@@ -139,6 +139,7 @@ pub(crate) struct Ret {
     /// An unpublished resource, cleaned if dispatch cannot deliver its reply.
     /// Boxed so ordinary scalar replies grow by only one pointer.
     pub(crate) directory: Option<Box<crate::fs::temp::Directory>>,
+    pub(crate) server: Option<Box<crate::server::provider::Publication>>,
 }
 
 pub(crate) enum Value {
@@ -154,6 +155,7 @@ impl Ret {
             value,
             payload: None,
             directory: None,
+            server: None,
         }
     }
     pub(crate) fn void() -> Self {
@@ -170,6 +172,7 @@ impl Ret {
             value: Value::Int(i64::try_from(bytes.len()).unwrap_or(i64::MAX)),
             payload: Some(bytes),
             directory: None,
+            server: None,
         }
     }
     pub(crate) fn encoded(encoded: Enc) -> Self {
@@ -186,6 +189,7 @@ impl Ret {
             value: Value::Pair(0, length),
             payload: Some(bytes),
             directory: None,
+            server: None,
         })
     }
     pub(crate) fn temporary(directory: crate::fs::temp::Directory) -> wasmtime::Result<Self> {
@@ -200,6 +204,7 @@ impl Ret {
             value: Value::Int(i64::from(count)),
             payload: (!handles.is_empty()).then_some(bytes),
             directory: None,
+            server: None,
         })
     }
 }

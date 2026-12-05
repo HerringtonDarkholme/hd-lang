@@ -126,6 +126,7 @@ fn define_with<'m>(
                         value,
                         payload,
                         directory,
+                        server,
                     } = if replaying {
                         site.serve(&mut caller, params, args.as_deref())?
                     } else {
@@ -150,6 +151,9 @@ fn define_with<'m>(
                     }
                     if let Some(bytes) = payload {
                         put_bytes(&mut caller, &bytes)?;
+                    }
+                    if let Some(server) = server {
+                        server.publish();
                     }
                     if let Some(directory) = directory {
                         directory.publish();
@@ -241,6 +245,7 @@ impl Site {
             },
             payload,
             directory: None,
+            server: None,
         };
         let served = match self.record {
             Record::Skip => {

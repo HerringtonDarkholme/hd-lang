@@ -50,6 +50,8 @@ pub enum Want {
 /// What an offloaded operation delivers, for its `.finish` to encode.
 /// Each capability that moves onto the `hd-io` runtime adds its variant.
 pub enum Done {
+    /// A `WireServer` reply owns an undelivered listener or admitted lease.
+    Server(crate::server::provider::Reply),
     /// Executable lookup's encoded optional path or error.
     ProcessLookup(crate::codec::Enc),
     /// A spawn's resolved request, before it owns any child.

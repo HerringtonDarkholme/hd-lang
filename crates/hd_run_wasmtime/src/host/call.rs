@@ -135,6 +135,28 @@ fn host(
         Id::WorkersSend | Id::WorkerPortNext | Id::WorkerPortReply => {
             workers::call(method, finish, caller, params)
         }
+        Id::HttpServerStart
+        | Id::HttpServerAccept
+        | Id::HttpServerRead
+        | Id::HttpServerRespond
+        | Id::HttpServerWrite
+        | Id::HttpServerCancelled
+        | Id::HttpServerFinish
+        | Id::HttpServerClient
+        | Id::HttpServerClock
+        | Id::HttpServerConsole
+        | Id::HttpServerHttpSend
+        | Id::HttpServerClockNow
+        | Id::HttpServerClockMonotonic
+        | Id::HttpServerClockSleep
+        | Id::HttpServerConsoleWriteSync
+        | Id::HttpServerConsoleWriteErrorSync
+        | Id::HttpServerConsoleStdout
+        | Id::HttpServerConsoleStderr
+        | Id::HttpServerConsoleIsTerminal
+        | Id::HttpServerConsoleTerminalSize => {
+            crate::server::provider::call(method, finish, caller, params)
+        }
         Id::HttpSend => http::call(method, finish, caller, params),
         Id::NetLookup
         | Id::NetConnect

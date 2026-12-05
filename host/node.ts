@@ -22,6 +22,8 @@ export type { Host, Session, Sink } from "./core.ts";
 export { exitPast } from "./run-support.ts";
 import {
   createCoreHost,
+  clockProvider,
+  consoleProvider,
   createGrant as createCoreGrant,
   Deadlock,
   EndCase,
@@ -38,6 +40,7 @@ import { NetError } from "./gen/abi.ts";
 import { fileOperation, resolvePath, temporaryRoot, validHost } from "./node-files.ts";
 import { Err, Ok, variant } from "./wire.ts";
 import { startThread, workersProvider } from "./workers.ts";
+import { serverProvider } from "./node-server.ts";
 import { fsProviders } from "./node-fs.ts";
 import { spawnProvider, waitForProcess } from "./node-spawn.ts";
 
@@ -1060,6 +1063,7 @@ const NODE_PROVIDER_MODULES = [
   "hd:ConsoleInput",
   "hd:Sys",
   "hd:Http",
+  "hd:HttpServer",
   "hd:Net",
   "hd:Env",
   "hd:FsRead",
@@ -1090,6 +1094,7 @@ export const nodeLayer = {
       const reactor = completion();
       const net = syncClient("./net.ts", null, reactor);
       const http = syncClient("./http.ts", null, reactor);
+      const server = syncClient("./server-worker.ts", "close", reactor);
       const child = syncClient("./process.ts", "close", reactor);
       const files = syncClient("./fs.ts", "close", reactor);
       const input = syncClient("./input.ts", "close", reactor);
@@ -1148,6 +1153,14 @@ export const nodeLayer = {
       );
       const grants = env.grants ?? {};
       const testRunner = testRunnerProvider({ env, st });
+      const httpDefaults = httpProvider((request) => httpSend(httpClient, { ...request, grants }));
+      const serverBinding = serverProvider({
+        client: client(server),
+        grant,
+        http: httpDefaults,
+        clock: clockProvider(),
+        console: { ...consoleProvider({ st, sink, flush, grant }), ...traits["hd:Console"] },
+      });
       return {
         traits: {
           "hd:ConsoleInput": consoleInputProvider({ env, flush, inputClient: client(input) }),
@@ -1171,7 +1184,8 @@ export const nodeLayer = {
               );
             },
           },
-          "hd:Http": httpProvider((request) => httpSend(httpClient, { ...request, grants })),
+          "hd:Http": httpDefaults,
+          "hd:HttpServer": serverBinding.provider,
           "hd:Net": netProvider({ grant, netClient }),
           "hd:Env": envProvider({ grant, sink, st, flush }),
           ...fsProviders({ grant, flush, fsClient: client(files), env, stdioSources }),
@@ -1190,6 +1204,7 @@ export const nodeLayer = {
         drainReady: () => {
           net.drainReady();
           http.drainReady();
+          server.drainReady();
           child.drainReady();
           files.drainReady();
           input.drainReady();
@@ -1217,6 +1232,8 @@ export const nodeLayer = {
           keeper = null;
           net.stop();
           http.stop();
+          serverBinding.close();
+          server.stop();
           child.stop();
           files.stop();
           input.stop();

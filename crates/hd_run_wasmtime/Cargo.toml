@@ -36,6 +36,10 @@ cap-std = "=4.0.3"
 flate2 = { version = "=1.1.10", default-features = false, features = ["rust_backend"] }
 getrandom = "0.4"
 socket2 = "0.6"
+# HTTP_SERVER.md phase 5: HTTP/1.1 only. TokioIo is hyper's safe adapter
+# to the existing hd-io runtime, with no client/pool/HTTP2 utility features.
+hyper = { version = "=1.13.0", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"] }
 ureq = { version = "=3.4.2", default-features = false, features = ["rustls"] }
 rustls = { version = "0.23", default-features = false, features = ["std"] }
 webpki-roots = "=1.0.9"

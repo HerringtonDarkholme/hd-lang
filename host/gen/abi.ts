@@ -68,10 +68,18 @@ export const BodyError = variants({
   Used: {},
   Json: { error: JsonError },
   Form: { error: FormError },
+  TooLarge: { limit: unsigned },
+  Streamed: {},
+});
+export const CancelReason = variants({
+  Disconnected: {},
+  Deadline: {},
+  Stopping: {},
 });
 export const ChildOutput = handle;
 export const ChildProcess = handle;
 export const ChildStdin = handle;
+export const Clock = handle;
 export const Path = newtype(str);
 export const StdioSource = data({
   kind: unsigned,
@@ -97,6 +105,7 @@ export const Command = data({
   env_cleared: boolean,
   stdin_bytes: option(bytes),
 });
+export const Console = handle;
 export const ConsoleStream = variants({
   Stdout: {},
   Stderr: {},
@@ -213,6 +222,7 @@ export const HostError = variants({
   InvalidValue: { name: str, reason: str },
   Missing: { name: str },
 });
+export const Http = handle;
 export const IoError = variants({
   Closed: {},
   NotGranted: { subject: str },
@@ -275,10 +285,34 @@ export const ProcessOutputBytes = data({
   signal: option(signed),
   program: str,
 });
+export const RequestEnd = variants({
+  Completed: {},
+  Failed: {},
+  Abandoned: {},
+});
+export const RequestId = data({
+  generation: unsigned64,
+  sequence: unsigned64,
+});
 export const SeekFrom = variants({
   Start: { position: unsigned64 },
   End: { offset: signed64 },
   Current: { offset: signed64 },
+});
+export const ServerError = variants({
+  Listen: { address: str, message: str },
+  Closed: {},
+  Expired: {},
+  Other: { message: str },
+});
+export const ServerLimits = data({
+  concurrency: unsigned,
+  deadline: Duration,
+  cleanup: Duration,
+  after: Duration,
+  drain: Duration,
+  body: unsigned,
+  headers: unsigned,
 });
 export const Signal = variants({
   Interrupt: {},
@@ -332,6 +366,14 @@ export const WireRequest = data({
   tls_handshake_timeout: option(Duration),
   response_header_timeout: option(Duration),
   body_read_timeout: option(Duration),
+});
+export const WireIncoming = data({
+  id: RequestId,
+  request: WireRequest,
+  more: boolean,
+  client_address: str,
+  budget: Duration,
+  scoped: boolean,
 });
 export const Write = handle;
 
@@ -421,6 +463,33 @@ export const METHODS = {
   },
   "hd:Http": {
     send: method("may", "host", [WireRequest], result(WireResponse, WireHttpError)),
+  },
+  "hd:HttpServer": {
+    start: method("may", null, [ServerLimits], result(ServerLimits, ServerError)),
+    accept: method("may", null, [], result(option(WireIncoming), ServerError)),
+    read: method("may", null, [RequestId, "i32"], result(bytes, ServerError)),
+    respond: method("may", null, [RequestId, WireResponse, boolean], result(unit, ServerError)),
+    write: method("may", null, [RequestId, bytes], result(unit, ServerError)),
+    cancelled: method("may", null, [RequestId], CancelReason),
+    finish: method("never", null, [RequestId, RequestEnd], "void"),
+    client: method("never", null, [RequestId], Http),
+    clock: method("never", null, [RequestId], Clock),
+    console: method("never", null, [RequestId], Console),
+    "Http.send": method("may", "host", ["i32", WireRequest], result(WireResponse, WireHttpError)),
+    "Clock.now": method("never", null, ["i32"], "i64"),
+    "Clock.monotonic": method("never", null, ["i32"], "i64"),
+    "Clock.sleep": method("may", null, ["i32", "i64"], "void"),
+    "Console.write_sync": method("never", null, ["i32", str], result(unit, ConsoleError)),
+    "Console.write_error_sync": method("never", null, ["i32", str], result(unit, ConsoleError)),
+    "Console.stdout": method("never", null, ["i32"], Write),
+    "Console.stderr": method("never", null, ["i32"], Write),
+    "Console.is_terminal": method("never", null, ["i32", ConsoleStream], boolean),
+    "Console.terminal_size": method(
+      "never",
+      null,
+      ["i32", ConsoleStream],
+      result(option(TerminalSize), ConsoleError),
+    ),
   },
   "hd:Workers": {
     send: method("may", null, [bytes], result(bytes, CrossError)),

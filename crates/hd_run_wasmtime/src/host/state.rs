@@ -74,6 +74,7 @@ pub struct Host {
     pub(crate) sandbox: crate::fs::Sandbox,
     pub(crate) noticed: HashSet<String>,
     pub(crate) net: net::Client,
+    pub(crate) server: crate::server::provider::State,
     deadline: Option<Instant>,
     pub(crate) fixture: crate::profiles::State,
     /// The embedder's native package providers, by contract interface
@@ -157,6 +158,7 @@ impl Host {
             sandbox: crate::fs::Sandbox::default(),
             noticed: HashSet::default(),
             net: net::Client::default(),
+            server: crate::server::provider::State::default(),
             deadline,
             fixture: crate::profiles::State::default(),
             natives: Vec::new(),
@@ -359,6 +361,7 @@ impl Host {
     /// Releases sockets even for a retained instance.
     fn close(&mut self) {
         self.net.stop();
+        self.server.close();
     }
 
     /// Writes the held standard output once it passes `HELD_OUTPUT_BOUND`, so
