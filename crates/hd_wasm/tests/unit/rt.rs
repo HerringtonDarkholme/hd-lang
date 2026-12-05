@@ -90,3 +90,144 @@ fn checked_poll_metadata_is_self_contained() -> Result<(), String> {
     }
     Ok(())
 }
+
+mod dynamic_receiver_counts {
+    use hd_base::Hash128;
+    use hd_wasm::testing::layout::Leaf;
+    use hd_wasm::testing::module::{Ins, Module, Sym, Val};
+    use hd_wasm::testing::op::Op;
+    use hd_wasm::testing::rt::{Counted, Helper, RefLayout, RefRead, helper};
+
+    fn counted() -> Counted {
+        Counted::Address {
+            index: 0,
+            known: true,
+        }
+    }
+
+    fn layout(counted: Counted) -> RefLayout {
+        RefLayout {
+            size: 4,
+            leaves: vec![Leaf {
+                offset: 0,
+                val: Val::I32,
+                bytes: 4,
+                signed: false,
+            }],
+            counted,
+        }
+    }
+
+    fn slot(
+        read: bool,
+        receiver: Counted,
+        params: Vec<Val>,
+        own: Vec<(u32, Counted)>,
+        given: Vec<(u32, RefLayout)>,
+    ) -> Helper {
+        if read {
+            Helper::DynRead {
+                target: Hash128(42),
+                retained_result: Counted::None,
+                read: RefRead {
+                    value: layout(counted()),
+                },
+                params,
+                results: vec![],
+                receiver,
+                own,
+                given,
+                ctx: None,
+            }
+        } else {
+            Helper::DynSlot {
+                target: Hash128(42),
+                body: false,
+                retained_result: Counted::None,
+                leaves: None,
+                table: None,
+                params,
+                results: vec![],
+                receiver,
+                own,
+                given,
+                ctx: None,
+            }
+        }
+    }
+
+    #[test]
+    fn zero_arguments_keep_receiver_ownership_in_both_slot_forms() {
+        for read in [false, true] {
+            for owns in [false, true] {
+                let receiver = if owns { counted() } else { Counted::None };
+                let mut module = Module::default();
+                let f = helper(&slot(read, receiver, vec![], vec![], vec![]), &mut module);
+                let calls: Vec<_> = f
+                    .body
+                    .iter()
+                    .filter_map(|ins| match ins {
+                        Ins::Call(id, _) => Some((*f.symbol(*id)).clone()),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(
+                    calls
+                        .iter()
+                        .filter(|s| **s == Sym::Inst(Hash128(42)))
+                        .count(),
+                    1
+                );
+                // A read acquires the receiver once. An owning target takes
+                // that count; a borrowing target leaves it for the slot to release.
+                assert_eq!(
+                    calls
+                        .iter()
+                        .filter(|s| **s == Sym::Helper(Helper::RetainKnown))
+                        .count(),
+                    usize::from(read || owns)
+                );
+                assert_eq!(
+                    calls
+                        .iter()
+                        .filter(|s| **s == Sym::Helper(Helper::ReleaseKnown))
+                        .count(),
+                    usize::from(read && !owns)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn handed_in_arguments_keep_their_local_offsets_after_a_wide_and_empty_argument() {
+        for read in [false, true] {
+            let mut module = Module::default();
+            let h = slot(
+                read,
+                counted(),
+                vec![Val::I32, Val::I64, Val::I32, Val::I32],
+                vec![
+                    (2, Counted::None),
+                    (1, Counted::None),
+                    (0, Counted::None),
+                    (1, Counted::None),
+                ],
+                vec![(1, layout(counted())), (3, layout(counted()))],
+            );
+            let f = helper(&h, &mut module);
+            let released: Vec<_> = f
+                .body
+                .windows(2)
+                .filter_map(|pair| match pair {
+                    [Ins::Op(Op::LocalGet(local)), Ins::Call(id, _)]
+                        if *f.symbol(*id) == Sym::Helper(Helper::ReleaseKnown) =>
+                    {
+                        Some(*local)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(released, [3, 4]);
+        }
+    }
+}

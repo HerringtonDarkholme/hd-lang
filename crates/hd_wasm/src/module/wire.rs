@@ -473,8 +473,8 @@ wire_enum!(Helper {
         59 => MapGrow { entry },
         60 => MapUnique { entry },
         61 => MapSlotNext,
-        62 => DynSlot { target, body, retained_result, leaves, table, params, results, own, given, ctx },
-        63 => DynRead { target, retained_result, read, params, results, own, given, ctx },
+        62 => DynSlot { target, body, retained_result, leaves, table, params, results, receiver, own, given, ctx },
+        63 => DynRead { target, retained_result, read, params, results, receiver, own, given, ctx },
         64 => MapStep { entry, item },
         65 => ListTruncate { elem },
         66 => ListReserve { elem },
@@ -1021,7 +1021,7 @@ fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 18;
+const VERSION: u32 = 19;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that is not stored: one the merge emits again in order, one whose

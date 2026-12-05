@@ -415,10 +415,11 @@ pub enum Helper {
     /// calls `target` with the payload, loaded from the box at `data` as
     /// `leaves`, or `data` itself without them, then the parameters.
     /// The dynamic call hands in open values and synchronous inline Drop
-    /// values, and lends the others. `own` has the walk of each lent
-    /// parameter, the receiver first, that `target` owns; the slot counts
-    /// a copy of each. `given` has each handed-in value, by its index in
-    /// `own`, that `target` only borrows, and its layout: the slot releases
+    /// values, and lends the others. `receiver` holds its ownership walk;
+    /// `own` holds each ordinary argument's width and ownership walk. The
+    /// slot counts a copy of each lent value that `target` owns. `given`
+    /// holds each handed-in argument, by its index in `own`, that `target`
+    /// only borrows, and its layout: the slot releases
     /// it after the call, including its Drop hooks. With `body`, it calls
     /// `target`'s body on its fresh path instead of its cold constructor,
     /// for a target that completes at once (#2419): `results` are then the
@@ -434,6 +435,7 @@ pub enum Helper {
         table: Option<usize>,
         params: Vec<Val>,
         results: Vec<Val>,
+        receiver: Counted,
         own: Vec<(u32, Counted)>,
         given: Vec<(u32, RefLayout)>,
         ctx: Option<SlotCtx>,
@@ -447,6 +449,7 @@ pub enum Helper {
         read: RefRead,
         params: Vec<Val>,
         results: Vec<Val>,
+        receiver: Counted,
         own: Vec<(u32, Counted)>,
         given: Vec<(u32, RefLayout)>,
         ctx: Option<SlotCtx>,
@@ -2372,6 +2375,7 @@ fn dyn_read(
     read: &RefRead,
     params: &[Val],
     results: &[Val],
+    receiver: &Counted,
     own: &[(u32, Counted)],
     given: &[(u32, RefLayout)],
     ctx: Option<&SlotCtx>,
@@ -2390,11 +2394,8 @@ fn dyn_read(
     // The read gave the receiver a count of its own: a target that owns
     // the receiver takes it over, and it is released after one that
     // borrows it. Other arguments follow the slot's handoff rules.
-    let mut owned = own.to_vec();
-    let recv_owned = owned
-        .first_mut()
-        .is_some_and(|r| std::mem::take(&mut r.1).counts());
-    own_lent(&mut f, m, &rvals, &recv, params, &owned);
+    let recv_owned = receiver.counts();
+    own_lent(&mut f, m, &rvals, &recv, params, &Counted::None, own);
     recv(&mut f);
     push_slot_params(&mut f, params.len() - usize::from(ctx.is_some()), ctx);
     f.call(Sym::Inst(target));
@@ -2989,6 +2990,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             table,
             params,
             results,
+            receiver,
             own,
             given,
             ctx,
@@ -3014,7 +3016,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
                 .as_ref()
                 .map_or(vec![Val::I32], |ls| ls.iter().map(|l| l.val).collect());
             rvals.extend(table.map(|_| Val::I32));
-            own_lent(&mut f, m, &rvals, &recv, params, own);
+            own_lent(&mut f, m, &rvals, &recv, params, receiver, own);
             recv(&mut f);
             push_slot_params(
                 &mut f,
@@ -3036,6 +3038,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             read,
             params,
             results,
+            receiver,
             own,
             given,
             ctx,
@@ -3045,6 +3048,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             read,
             params,
             results,
+            receiver,
             own,
             given,
             ctx.as_ref(),
@@ -3372,21 +3376,22 @@ fn host_prim(m: &Module, name: &str, result: Option<Val>) -> Func {
 /// A vtable slot's counts for its target (`crates/hd_wasm/DESIGN.md`
 /// §23.25): a dynamic call lends the receiver, pushed by `recv` with
 /// layout `rvals`, and the arguments, in the slot's parameters from 1 on,
-/// laid out as `params`. `own` has, for each of the target's parameters,
-/// the receiver first, how many values it has and its walk when the target
-/// owns it; each of those takes a count of its own here.
+/// laid out as `params`. `receiver` and `own` state the walks of the
+/// receiver and ordinary arguments the target owns; each takes a count
+/// of its own here. The receiver exists even with zero ordinary arguments.
 fn own_lent(
     f: &mut Func,
     m: &Module,
     rvals: &[Val],
     recv: &dyn Fn(&mut Func),
     params: &[Val],
+    receiver: &Counted,
     own: &[(u32, Counted)],
 ) {
-    let ((_, r), rest) = own.split_first().unwrap();
-    own_arg(f, m, rvals, r, recv);
+    own_arg(f, m, rvals, receiver, recv);
     let mut at = 1u32;
-    for (n, w) in rest {
+    // cost: one existing walk of arguments and their emitted count code.
+    for (n, w) in own {
         let first = at;
         let vals = &params[(first - 1) as usize..(first - 1 + n) as usize];
         own_arg(f, m, vals, w, &|f| {
@@ -3404,7 +3409,7 @@ fn own_lent(
 /// only borrowed. The target's results stay on the stack.
 fn release_given(f: &mut Func, m: &Module, own: &[(u32, Counted)], given: &[(u32, RefLayout)]) {
     for (k, value) in given {
-        let first: u32 = 1 + own[1..*k as usize].iter().map(|o| o.0).sum::<u32>();
+        let first: u32 = 1 + own[..*k as usize].iter().map(|o| o.0).sum::<u32>();
         let n = own[*k as usize].0;
         let locals: Vec<u32> = (first..first + n).collect();
         ref_count(f, m, &locals, value, false);

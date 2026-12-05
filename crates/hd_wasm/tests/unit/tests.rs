@@ -1450,8 +1450,8 @@ fn ungenerated_helper_shapes_match_their_constructed_functions() {
             table: None,
             params: vec![Val::I64, Val::F64],
             results: vec![Val::I32],
+            receiver: hd_wasm::testing::rt::Counted::None,
             own: vec![
-                (1, hd_wasm::testing::rt::Counted::None),
                 (1, hd_wasm::testing::rt::Counted::None),
                 (1, hd_wasm::testing::rt::Counted::None),
             ],
@@ -1473,10 +1473,8 @@ fn ungenerated_helper_shapes_match_their_constructed_functions() {
             },
             params: vec![Val::I64],
             results: vec![Val::I32],
-            own: vec![
-                (1, hd_wasm::testing::rt::Counted::None),
-                (1, hd_wasm::testing::rt::Counted::None),
-            ],
+            receiver: hd_wasm::testing::rt::Counted::None,
+            own: vec![(1, hd_wasm::testing::rt::Counted::None)],
             given: vec![],
             ctx: None,
         },

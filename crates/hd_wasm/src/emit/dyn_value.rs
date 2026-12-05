@@ -489,6 +489,7 @@ pub(crate) fn slot_call(
     // Counts the target needs from the slot's lent receiver
     // and borrowed arguments. Owned cold parameters and inline
     // Drop values arrive with their counts.
+    let mut receiver = None;
     let mut own = Vec::new();
     // Value arguments the call hands in but its target only
     // borrows, released once it has returned, with Drop hooks.
@@ -503,7 +504,7 @@ pub(crate) fn slot_call(
             // whose count the target may keep, as any value's.
             match kind(pool, env, pt) {
                 crate::layout::Kind::Ref { whole: false, .. } => {
-                    own.push((0, crate::rt::Counted::None));
+                    receiver = Some(crate::rt::Counted::None);
                     continue;
                 }
                 crate::layout::Kind::Ref { .. } => {}
@@ -531,7 +532,7 @@ pub(crate) fn slot_call(
             _ => crate::rt::Counted::None,
         };
         if k == 0 {
-            own.push((0, w));
+            receiver = Some(w);
             continue;
         }
         let vs = crate::layout::vals(pool, env, pt)?;
@@ -545,7 +546,10 @@ pub(crate) fn slot_call(
         {
             if !w.counts() {
                 // ruled out: as `n` above, the parameter index fits.
-                given.push((u32::try_from(k).expect("params"), ref_layout(input, m, pt)?));
+                given.push((
+                    u32::try_from(k - 1).expect("params"),
+                    ref_layout(input, m, pt)?,
+                ));
             }
             own.push((n, crate::rt::Counted::None));
         } else {
@@ -579,21 +583,29 @@ pub(crate) fn slot_call(
     } else {
         crate::rt::Counted::None
     };
-    Ok(if t.kind != TargetKind::Instance {
+    if t.kind != TargetKind::Instance {
         // A compiler-supplied method has no instance to call.
         let mut all = vec![Val::I32];
         all.extend(params);
-        Helper::DynTrap {
+        return Ok(Helper::DynTrap {
             params: all,
             results,
-        }
-    } else if let Some(read) = read {
+        });
+    }
+    let receiver = receiver.ok_or_else(|| {
+        hd_base::NotImplemented::bug(
+            hd_base::Stage::Emit,
+            "a dynamic slot target has no receiver parameter",
+        )
+    })?;
+    Ok(if let Some(read) = read {
         Helper::DynRead {
             target: t.key,
             retained_result,
             read,
             params,
             results,
+            receiver,
             own,
             given,
             ctx,
@@ -607,6 +619,7 @@ pub(crate) fn slot_call(
             table,
             params,
             results,
+            receiver,
             own,
             given,
             ctx,
