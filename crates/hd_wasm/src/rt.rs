@@ -3625,15 +3625,16 @@ pub(crate) fn glue_of(f: &mut Func) {
 }
 
 /// The allocator's twenty small classes, including the object's header.
-/// Zero/large objects keep the ordinary path.
+/// Requests beyond the final class keep the ordinary path.
 fn small_class(size: u32) -> Option<(u32, u32)> {
     const BYTES: [u32; 20] = [
         16, 32, 48, 64, 80, 96, 112, 128, 160, 208, 256, 320, 400, 512, 640, 800, 1024, 1280, 1600,
         2048,
     ];
-    BYTES.into_iter().enumerate().find_map(|(i, bytes)| {
-        (size <= bytes).then(|| (u32::try_from(i + 1).expect("size class"), bytes))
-    })
+    // cost: one pass over the existing twenty classes, with no allocation.
+    (1u32..)
+        .zip(BYTES)
+        .find_map(|(class, bytes)| (size <= bytes).then_some((class, bytes)))
 }
 
 /// The offset of each class's freed list in std's allocator metadata

@@ -8,6 +8,123 @@ mod checked_fixed_allocation_tests {
     use hd_wasm::testing::module::{Ins, Module, Sym};
 
     #[test]
+    fn fixed_class_boundaries_match_allocator_metadata() -> Result<(), Box<dyn std::error::Error>> {
+        use hd_wasm::testing::module::{HEADER, HEAP, Val, mem};
+        use std::io::Write;
+        use std::process::Stdio;
+
+        // Independent oracle: std/rt/alloc.hd's init_classes uses three
+        // geometric steps per doubling after the first eight linear classes.
+        let class_bytes = |class: u32| {
+            if class <= 8 {
+                return 16 * class;
+            }
+            let base = 128 << ((class - 9) / 3);
+            match (class - 9) % 3 {
+                0 => base * 5 / 4,
+                1 => (base * 25 / 16).div_ceil(16) * 16,
+                _ => base * 2,
+            }
+        };
+        let mut m = Module::default();
+        let mut cases = Vec::new();
+        for indexed in [false, true] {
+            let overhead = HEADER + if indexed { 4 } else { 0 };
+            let mut sizes = vec![(0, Some((1, 16)))];
+            for class in 1..=20 {
+                let bytes = class_bytes(class);
+                for delta in 0..=2 {
+                    let expected = if delta < 2 {
+                        Some((class, bytes))
+                    } else if class < 20 {
+                        Some((class + 1, class_bytes(class + 1)))
+                    } else {
+                        None
+                    };
+                    sizes.push((bytes - 1 + delta - overhead, expected));
+                }
+            }
+            for (size, expected) in sizes {
+                let h = if indexed {
+                    Helper::NewFixedCycle { size }
+                } else {
+                    Helper::NewFixed { size }
+                };
+                let f = helper(&h, &mut m);
+                let classes: Vec<_> = f
+                    .body
+                    .iter()
+                    .filter_map(|ins| {
+                        let Ins::Call(id, _) = ins else { return None };
+                        match &*f.symbol(*id) {
+                            Sym::Helper(Helper::AllocClass { class, bytes }) => {
+                                Some((*class, *bytes))
+                            }
+                            _ => None,
+                        }
+                    })
+                    .collect();
+                assert_eq!(
+                    classes,
+                    expected.into_iter().collect::<Vec<_>>(),
+                    "payload {size}, indexed {indexed}"
+                );
+                let name = format!("alloc_{}_{}", u8::from(indexed), size);
+                m.export(name.clone(), Sym::Helper(h));
+                cases.push(format!("[{name:?},{size},{}]", expected.map_or(0, |c| c.0)));
+            }
+        }
+        for (id, (name, offset)) in [("refs", 8), ("descriptor", 4)].into_iter().enumerate() {
+            let mut f = m.func(name, vec![Val::I32], vec![Val::I32]);
+            f.get(0);
+            f.i32(offset);
+            f.op(Instruction::I32Sub);
+            f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
+            let key = Sym::Inst(Hash128(u128::try_from(id)? + 1));
+            m.define(key.clone(), f);
+            m.export(name, key);
+        }
+        // The synthetic allocator returns candidate slots; the actual emitted
+        // helpers must write the matching class bits into the object header.
+        let wasm = m.finish()?;
+        wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all())
+            .validate_all(&wasm)?;
+        let cases = cases.join(",");
+        let script = format!(
+            r"
+import assert from 'node:assert/strict';
+const e = (await WebAssembly.instantiate(new Uint8Array({wasm:?}), {{'hd:rt': {{
+  panic() {{ throw new Error('unexpected allocator panic'); }}, stderr() {{}}
+}}}})).instance.exports;
+for (const [name,size,cls] of [{cases}]) {{
+  const pointer = e[name](size,0);
+  assert.equal(e.refs(pointer),1,name+' reference count');
+  assert.equal(e.descriptor(pointer)>>>25,cls,name+' class');
+}}
+"
+        );
+        // cost: one Node process covers the fixed twenty-class boundary matrix.
+        let mut child = hd_testkit::node::command()
+            .arg("--input-type=module")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        child
+            .stdin
+            .take()
+            .ok_or("missing child stdin")?
+            .write_all(script.as_bytes())?;
+        let output = child.wait_with_output()?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(())
+    }
+
+    #[test]
     fn fixed_requests_use_the_checked_allocator_without_class_bits() -> Result<(), String> {
         let keys: Vec<_> = hd_wasm::runtime_items(true, false)
             .iter()
