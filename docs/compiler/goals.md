@@ -34,11 +34,8 @@ checking.
 - Link merges byte-identical functions after monomorphization
   (crates/hd_mono/DESIGN.md §13.7).
 - The host ABI is hd's own core-Wasm imports, not the Component Model.
-- A browser `block_on` that waits on the host uses JSPI, else a
-  synchronous same-origin XHR for HTTP, else a `host-contract` panic.
-  Implementation differs: the browser host (`host/web.ts`) always sends
-  HTTP with a synchronous XHR from its worker and has no JSPI path; not
-  judged.
+- The browser host (`host/web.ts`) sends HTTP through a synchronous,
+  same-origin XHR from its worker. It has no JSPI path.
 - **Two pipelines** ([tiering.md](tiering.md)): a dev pipeline for
   `hd run`, `hd test` and the REPL, and an optimized pipeline for
   `--release`. Both instantiate each instance, run the structure folds
@@ -198,16 +195,11 @@ per item with poison types; no exponential algorithms, and hard limits
 diagnostics instead of hangs; deterministic output; compact diagnostics
 with details on request, JSON, and exact-edit fix-its.
 
-**v1:** std checked in advance and built into the binary (a std pack);
-the fast dev pipeline; one diagnostic per root cause; `hd check --fix` and
+**v1:** the fast dev pipeline; one diagnostic per root cause; `hd check --fix` and
 `hd lint --fix`; `hd fmt`;
 scoped `hd check FILE`; `hd test --affected`; `--max-errors` and
 `--summary`; quiet passing tests, a repro command and the seed on every
 failure; `hd doc`.
-
-Planned, not built: structured assert diffs that print only the differing
-fields; typed holes (`_` / `todo()` report the expected type and the names
-in scope that fit); a pathology fuzzer in CI that flags superlinear growth.
 
 **Later:**
 
@@ -295,12 +287,10 @@ For the open literal variables of
 - Streaming HTTP bodies: not built; `std.http` reads a whole `Body`
   ([spec/std/http.md](../../spec/std/http.md)). The HTTP server is the
   server SDK package (#266; [package host capabilities](package-host-capabilities.md)).
-- **A race-free path sandbox.** Granted directories are opened once as
-  directory handles, and every file operation resolves relative to them,
-  as the wasmtime host does (`hd_run_wasmtime/src/fs/sandbox.rs`).
-  Implementation differs: the Node host (`host/node-fs.ts`) checks
-  `coversPath`, then opens the path by name, since Node has no `openat`.
-  Worse: there, a symlink swapped between the check and the open escapes
-  the grant.
+- The Wasmtime host resolves file operations relative to granted directory
+  handles (`hd_run_wasmtime/src/fs/sandbox.rs`). The Node host
+  (`host/node-fs.ts`) checks `coversPath`, then opens the path by name;
+  Node has no `openat`. A symlink swapped between the check and open
+  can escape the grant.
 - Runtime code loading: not planned; it was one of the ideas removed with
   [#833](https://github.com/HerringtonDarkholme/hd-lang/issues/833), now closed.
