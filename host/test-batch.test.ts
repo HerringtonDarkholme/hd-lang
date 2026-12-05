@@ -74,9 +74,49 @@ if(threads.isMainThread){
 }
 `;
 
-function runBatch(context: TestContext, configs: Dynamic[], options: Dynamic = {}): Dynamic {
+// Freeze the worker and supervisor clocks. Deliver only the spinning case's
+// armed deadline callback: successful cases consume no simulated time,
+// even when the OS deschedules their workers.
+const timeoutClock = `
+Object.defineProperty(performance,"timeOrigin",{value:0});
+Object.defineProperty(performance,"now",{value:()=>0});
+if(threads.isMainThread){
+ const {mock}=await import("node:test");
+ mock.timers.enable({apis:["setTimeout"]});
+ const schedule=globalThis.setTimeout;
+ let armed;
+ globalThis.setTimeout=(callback,...args)=>{
+  armed=callback;
+  return schedule(callback,...args);
+ };
+ const post=threads.Worker.prototype.postMessage;
+ threads.Worker.prototype.postMessage=function(message,...args){
+  if(message.config) this.tests=message.config.cases;
+  return Reflect.apply(post,this,[message,...args]);
+ };
+ const emit=threads.Worker.prototype.emit;
+ threads.Worker.prototype.emit=function(event,...args){
+  const message=args[0];
+  if(event==="message" && message.type==="case") this.caseTest=this.tests[message.ci].test;
+  armed=null;
+  const result=Reflect.apply(emit,this,[event,...args]);
+  if(event==="message" && message.type==="limit" && this.caseTest===0){
+   if(!armed) throw new Error("the spinning case did not arm its deadline");
+   armed();
+  }
+  return result;
+ };
+}
+`;
+
+function runBatch(
+  context: TestContext,
+  configs: Dynamic[],
+  options: Dynamic = {},
+  clock = "",
+): Dynamic {
   const root = fixture(context, {
-    "counter.ts": counter,
+    "counter.ts": counter + clock,
     "normal.wasm": moduleBytes(),
     "spin.wasm": moduleBytes(true),
   });
@@ -153,25 +193,37 @@ for (const count of [10, 100]) {
   );
 }
 
-test(
-  "a timed-out batch case does not hide its successor or another program",
-  { timeout: 25000 },
-  (context) => {
-    const { records } = runBatch(context, [
-      { ...config(), spin: true, timeLimitMs: 10 },
-      config([1]),
-    ]);
-    assert.equal(records.length, 3);
-    const cut = records.find((record: Dynamic) => record.program === 0 && record.test === 0);
-    assert.equal(cut.status, 3);
-    assert.equal(cut.category, "time-limit");
-    assert.ok(
-      records
-        .filter((record: Dynamic) => record !== cut)
-        .every((record: Dynamic) => record.status === 0),
-    );
-  },
-);
+for (const jobs of [1, 2]) {
+  test(
+    `a timed-out batch case does not hide its successor or another program (${jobs} jobs)`,
+    { timeout: 25000 },
+    (context) => {
+      const { records, counts } = runBatch(
+        context,
+        [{ ...config(), spin: true, timeLimitMs: 10 }, config([1])],
+        { jobs },
+        timeoutClock,
+      );
+      assert.equal(records.length, 3, JSON.stringify(records));
+      const cut = records.find((record: Dynamic) => record.program === 0 && record.test === 0);
+      assert.equal(cut?.status, 3, JSON.stringify(records));
+      assert.equal(cut.category, "time-limit", JSON.stringify(records));
+      assert.deepEqual(
+        records
+          .filter((record: Dynamic) => record !== cut)
+          .map((record: Dynamic) => [record.program, record.test, record.status, record.trapped])
+          .sort(),
+        [
+          [0, 1, 0, false],
+          [1, 1, 0, false],
+        ],
+        JSON.stringify(records),
+      );
+      assert.equal(counts.active, 0);
+      assert.equal(counts.compiles, 2);
+    },
+  );
+}
 
 test("a batch refuses an old Node before compiling any program", (context) => {
   const result = runBatch(context, [config()], { node: "999.0.0" });
