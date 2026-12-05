@@ -24,21 +24,57 @@ ignores:
   - crates/*/src/**/test_*.rs
   - crates/*/src/**/tests/**
   - crates/hd_testkit/**
+# cost: one existing AST scan. Macro calls use their adjacent token siblings;
+# intervening comments are skipped only up to the next non-comment token.
 rule:
-  kind: call_expression
-  has:
-    field: function
-    regex: '\.expect$'
+  any:
+    - kind: call_expression
+      has:
+        field: function
+        kind: field_expression
+        has:
+          field: field
+          regex: '^(r#)?expect$'
+    - kind: identifier
+      regex: '^(r#)?expect$'
+      inside:
+        kind: token_tree
+      follows:
+        regex: '^\.$'
+        stopBy:
+          not:
+            any:
+              - kind: line_comment
+              - kind: block_comment
+      precedes:
+        kind: token_tree
+        regex: '^\('
+        stopBy:
+          not:
+            any:
+              - kind: line_comment
+              - kind: block_comment
   not:
     inside:
       stopBy: end
       matches: cfg-test-item
+
 utils:
   cfg-test-item:
     any:
       - kind: mod_item
       - kind: function_item
       - kind: impl_item
+      - kind: macro_definition
+      - kind: macro_invocation
+      - kind: const_item
+      - kind: static_item
+      - kind: trait_item
+      - kind: enum_item
+      - kind: struct_item
+      - kind: union_item
+      - kind: type_item
+      - kind: foreign_mod_item
     follows:
       stopBy:
         not:

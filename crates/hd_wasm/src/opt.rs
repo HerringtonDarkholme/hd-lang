@@ -4823,13 +4823,16 @@ pub fn effect_free_calls(funcs: &mut [Option<Func>], symbols: &Symbols) -> Vec<b
     let mut free: Vec<Option<usize>> = vec![None; funcs.len()];
     loop {
         let mut grew = false;
-        for (k, f) in funcs.iter().enumerate() {
+        // cost: reuse the existing per-round function scan; typed symbol
+        // ids add no traversal, and each slot belongs to that symbol arena.
+        for (id, f) in (0u32..).map(SymId).zip(funcs.iter()) {
+            let k = id.idx();
             let Some(f) = f else { continue };
             if free[k].is_some()
                 || f.raw.is_some()
                 || !f.results.is_empty()
                 || !matches!(
-                    &*symbols.get(SymId(u32::try_from(k).expect("symbols"))),
+                    &*symbols.get(id),
                     Sym::Helper(_) | Sym::Shim(..) | Sym::CellDrop(_)
                 )
             {
