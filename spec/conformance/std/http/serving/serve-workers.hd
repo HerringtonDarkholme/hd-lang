@@ -1,0 +1,165 @@
+# test: serve! runs `concurrency` worker loops (at least one) that share the caller's providers, returns a provider failure after its workers end, and releases each request before its worker accepts the next
+# expect: test
+use std.console.{Console, MemoryConsole}
+use std.http.{
+    CancelReason,
+    HttpServer,
+    Incoming,
+    Request,
+    RequestEnd,
+    RequestId,
+    RequestProviders,
+    Response,
+    ScriptedServer,
+    ServerError,
+    ServerLimits,
+    serve,
+}
+use std.time.{Clock, ManualClock, Timestamp, s, sleep}
+use std.url.Url
+
+pub trait Hits:
+    fn hit!(&mut self) -> usize
+
+struct Counter:
+    count: usize = 0
+
+impl Hits for Counter:
+    fn hit!(&mut self) -> usize:
+        self.count += 1
+        self.count
+
+fn handle!(request: Request) -> Response $ Hits:
+    count := $.use(Hits).hit!()
+    Response::status(.Ok).set_text("$count ${request.url}")
+
+fn get(path: string) -> Request:
+    Request::get(Url::parse("https://example.test$path").expect("fixture URL"))
+
+# A provider whose `accept!` fails at once.
+struct FailedSource:
+    clock: *mut dyn Clock
+
+impl HttpServer for FailedSource:
+    fn start!(&mut self) -> Result[ServerLimits, ServerError]:
+        .Ok(ServerLimits { concurrency: 3 })
+    fn accept!(&mut self) -> Result[Incoming?, ServerError]:
+        .Err(.Closed)
+    fn respond!(&mut self, _id: RequestId, _response: Response) -> Result[void, ServerError]:
+        .Err(.Closed)
+    fn cancelled!(&mut self, _id: RequestId) -> CancelReason:
+        .Stopping
+    fn finish(&mut self, _id: RequestId, _end: RequestEnd) -> void:
+        pass
+    fn clock(&mut self, _id: RequestId) -> *mut dyn Clock:
+        self.clock
+    fn providers(&mut self, _id: RequestId) -> RequestProviders?:
+        .None
+    fn with_limits(&self, _limits: ServerLimits) -> *mut dyn HttpServer:
+        box(FailedSource { clock: self.clock })
+
+# hd-server-sdk's release-order source: two requests, one event per call.
+struct Source:
+    clock: *mut dyn Clock
+    next: u64 = 1
+    events: *mut List[string]
+
+impl HttpServer for Source:
+    fn start!(&mut self) -> Result[ServerLimits, ServerError]:
+        .Ok(ServerLimits { concurrency: 1 })
+    fn accept!(&mut self) -> Result[Incoming?, ServerError]:
+        if self.next == 3:
+            return .Ok(.None)
+        id := RequestId { generation: 17, sequence: self.next }
+        self.next += 1
+        self.events.push("accept ${id.sequence}")
+        .Ok(.Some(Incoming { id: id, request: get("/"), budget: s(20) }))
+    fn respond!(&mut self, id: RequestId, response: Response) -> Result[void, ServerError]:
+        body := response.text().map_err(fn(error): ServerError.Other("$error"))?
+        self.events.push("respond ${id.sequence} $body")
+        .Ok(())
+    fn cancelled!(&mut self, _id: RequestId) -> CancelReason:
+        $.with(Clock=self.clock):
+            sleep!(s(60))
+        .Stopping
+    fn finish(&mut self, id: RequestId, end: RequestEnd) -> void:
+        self.events.push("finish ${id.sequence} ${debug(end)}")
+    fn clock(&mut self, _id: RequestId) -> *mut dyn Clock:
+        self.clock
+    fn providers(&mut self, _id: RequestId) -> RequestProviders?:
+        .None
+    fn with_limits(&self, _limits: ServerLimits) -> *mut dyn HttpServer:
+        box(Source { clock: self.clock, events: self.events })
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    fn clock() -> *mut ManualClock:
+        ManualClock::new(Timestamp::from_unix_milliseconds(0))
+
+    it("joined workers share one provider and answer every request"):
+        server := ScriptedServer::new()
+        for index in 1..4:
+            server.send(get("/$index"))
+        counter := box(Counter {})
+        $.with(HttpServer=server.with_limits(ServerLimits { concurrency: 4 }), Hits=counter):
+            assert(serve!(handle).is_ok(), reason="all workers finish when the queue ends")
+        assert_equal(counter.count, 3, reason="one shared provider saw every request")
+        answers := server.responses()
+        assert_equal(answers.len(), 3, reason="every request is answered")
+        for index in 1..4:
+            text := answers[index - 1].text().expect("a whole body")
+            assert(
+                text.ends_with("https://example.test/$index"),
+                reason="each answer keeps its request",
+            )
+
+    it("a concurrency of zero still runs one worker"):
+        server := ScriptedServer::new()
+        for index in 1..4:
+            server.send(get("/$index"))
+        counter := box(Counter {})
+        $.with(HttpServer=server.with_limits(ServerLimits { concurrency: 0 }), Hits=counter):
+            assert(serve!(handle).is_ok(), reason="the minimum width is one")
+        assert_equal(counter.count, 3, reason="no request is discarded")
+
+    it("a provider failure is returned after the workers end"):
+        counter := box(Counter {})
+        $.with(HttpServer=box(FailedSource { clock: clock() }), Hits=counter):
+            match serve!(handle):
+                .Err(.Closed) => pass
+                _ => panic("the provider's error must survive")
+        assert_equal(counter.count, 0, reason="a failed accept runs no handler")
+
+    it("a worker finishes each request before it accepts the next"):
+        events := box::[List[string]]([])
+        counter := box(Counter {})
+        $.with(HttpServer=box(Source { clock: clock(), events: events }), Hits=counter):
+            serve!(fn!(_request: Request) -> Response: Response::status(.Ok).set_text("reply"))
+                .expect("the source ends normally")
+        assert_equal(
+            *events,
+            [
+                "accept 1",
+                "respond 1 reply",
+                "finish 1 RequestEnd.Completed",
+                "accept 2",
+                "respond 2 reply",
+                "finish 2 RequestEnd.Completed",
+            ],
+            reason="the response is whole before release, and release before the next accept",
+        )
+
+    it("a response whose body cannot be read fails the server and still releases its lease"):
+        server := ScriptedServer::new()
+        server.send(get("/"))
+        $.with(HttpServer=server):
+            match serve!(fn!(_request: Request) -> Response:
+                response := Response::status(.Ok).set_text("already read")
+                _ := response.text()
+                response
+            ):
+                .Err(.Other(message)) =>
+                    assert_equal(message, "the body was already read", reason="the body error")
+                _ => panic("a used body must fail before the response")
+        assert_equal(server.responses().len(), 0, reason="no response reaches the client")

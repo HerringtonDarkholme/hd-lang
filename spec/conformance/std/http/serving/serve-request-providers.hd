@@ -1,0 +1,181 @@
+# test: a provider's request-scoped Http, Clock and Console replace the caller's for the handler and its cleanup; without them the handler keeps the caller's
+# expect: test
+use std.console.{Console, MemoryConsole}
+use std.http.{
+    CancelReason,
+    Http,
+    HttpServer,
+    Incoming,
+    Request,
+    RequestEnd,
+    RequestId,
+    RequestProviders,
+    Response,
+    ScriptedHttp,
+    ScriptedServer,
+    ServerError,
+    ServerLimits,
+    serve,
+}
+use std.ops.AsyncDisposable
+use std.time.{Clock, ManualClock, Timestamp, s, sleep}
+use std.url.Url
+
+fn get(path: string) -> Request:
+    Request::get(Url::parse("https://test$path").expect("fixture URL"))
+
+# hd-server-sdk's scoped source: one Http, Clock and Console per request.
+struct Scoped:
+    clock: *mut dyn Clock
+    http: *mut dyn Http
+    consoles: List[*mut MemoryConsole]
+    next: u64 = 1
+    replies: *mut List[string]
+    finished: *mut List[string]
+
+impl HttpServer for Scoped:
+    fn start!(&mut self) -> Result[ServerLimits, ServerError]:
+        .Ok(ServerLimits { concurrency: 1 })
+    fn accept!(&mut self) -> Result[Incoming?, ServerError]:
+        if self.next == 3:
+            return .Ok(.None)
+        sequence := self.next
+        self.next += 1
+        .Ok(
+            .Some(
+                Incoming {
+                    id: RequestId { generation: 31, sequence: sequence },
+                    request: get("/$sequence"),
+                    budget: s(20),
+                },
+            ),
+        )
+    fn respond!(&mut self, _id: RequestId, response: Response) -> Result[void, ServerError]:
+        self.replies.push(response.text().unwrap_or("?"))
+        .Ok(())
+    fn cancelled!(&mut self, _id: RequestId) -> CancelReason:
+        $.with(Clock=self.clock):
+            sleep!(s(60))
+        .Stopping
+    fn finish(&mut self, id: RequestId, end: RequestEnd) -> void:
+        log := self.consoles[usize(id.sequence) - 1]
+        self.finished.push("${debug(end)} ${log.error_output().len()}")
+    fn clock(&mut self, _id: RequestId) -> *mut dyn Clock:
+        self.clock
+    fn providers(&mut self, id: RequestId) -> RequestProviders?:
+        .Some(
+            RequestProviders {
+                http: self.http,
+                clock: self.clock,
+                console: self.consoles[usize(id.sequence) - 1],
+            },
+        )
+    fn with_limits(&self, _limits: ServerLimits) -> *mut dyn HttpServer:
+        panic("unused")
+
+struct Closing:
+    work: Suspend[void]
+
+impl AsyncDisposable for Closing:
+    fn dispose!(&mut self) -> void:
+        let mut work = self.work
+        work!()
+
+fn cleanup!(label: string) -> void $ Console:
+    _ := $.use(Console).write_error_sync("cleanup $label\n")
+
+fn logged!(request: Request) -> Response $ Console:
+    using! closing = Closing { work: cleanup(request.url.to_string()) }
+    println("handler ${request.url}")
+    Response::status(.Ok)
+
+fn clocked!(_request: Request) -> Response $ Clock:
+    Response::status(.Ok).set_text("${$.use(Clock).monotonic().as_milliseconds()}")
+
+fn upstream!(_request: Request) -> Response $ Http:
+    Request::get(Url::parse("https://upstream.test").expect("fixture URL"))
+        .send!()
+        .expect("the request client")
+
+tests:
+    use std.testing.assert_equal
+
+    fn scoped(
+        clock: *mut dyn Clock,
+        http: *mut dyn Http,
+        replies: *mut List[string],
+    ) -> *mut Scoped:
+        box(
+            Scoped {
+                clock: clock,
+                http: http,
+                consoles: [MemoryConsole::new(), MemoryConsole::new()],
+                replies: replies,
+                finished: box::[List[string]]([]),
+            },
+        )
+
+    it("the request console covers the handler and its cleanup instead of the caller's"):
+        ambient := MemoryConsole::new()
+        replies := box::[List[string]]([])
+        server := scoped(
+            ManualClock::new(Timestamp::from_unix_milliseconds(0)),
+            ScriptedHttp::new(),
+            replies,
+        )
+        $.with(Console=ambient, HttpServer=server):
+            serve!(logged).expect("source")
+        assert_equal(
+            server.consoles[0].output(),
+            ["handler https://test/1\n"],
+            reason="first request's own output",
+        )
+        assert_equal(
+            server.consoles[1].output(),
+            ["handler https://test/2\n"],
+            reason="second request's own output",
+        )
+        assert_equal(ambient.output(), [], reason="handler output uses the request console")
+        assert_equal(ambient.error_output(), [], reason="cleanup output uses the request console")
+        assert_equal(
+            server.consoles[1].error_output(),
+            ["cleanup https://test/2\n"],
+            reason="the request cleanup",
+        )
+        assert_equal(
+            *server.finished,
+            ["RequestEnd.Completed 1", "RequestEnd.Completed 1"],
+            reason="each cleanup logs before its release",
+        )
+
+    it("the handler uses the request clock instead of the caller's"):
+        replies := box::[List[string]]([])
+        server := scoped(
+            ManualClock::new(Timestamp::from_unix_milliseconds(1234)),
+            ScriptedHttp::new(),
+            replies,
+        )
+        $.with(Clock=ManualClock::new(Timestamp::from_unix_milliseconds(0)), HttpServer=server):
+            serve!(clocked).expect("source")
+        assert_equal(*replies, ["1234", "1234"], reason="the request clock replaces the caller's")
+
+    it("the handler uses the request client instead of the caller's"):
+        http := ScriptedHttp::new()
+        http.reply("https://upstream.test", .Ok(Response::status(.Ok).set_text("request client")))
+        replies := box::[List[string]]([])
+        server := scoped(ManualClock::new(Timestamp::from_unix_milliseconds(0)), http, replies)
+        $.with(Http=ScriptedHttp::new(), HttpServer=server):
+            serve!(upstream).expect("source")
+        assert_equal(
+            *replies,
+            ["request client", "request client"],
+            reason="the request client answers",
+        )
+
+    it("without request providers the handler keeps the caller's"):
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(77))
+        server := ScriptedServer::new()
+        server.send(get("/"))
+        $.with(Clock=clock, HttpServer=server):
+            serve!(clocked).expect("queue")
+        assert_equal(server.responses()[0].text(), .Ok("77"), reason="the caller's clock")

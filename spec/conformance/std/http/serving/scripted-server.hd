@@ -1,0 +1,183 @@
+# test: ScriptedServer admits queued requests in order, records whole responses in request order, answers 503 for admission and a graceful stop, and stops when its queue ends
+# expect: test
+use std.console.{Console, MemoryConsole}
+use std.encoding.{Deserialize, Serialize}
+use std.http.{HttpServer, Request, RequestInfo, Response, ScriptedServer, ServerLimits, serve}
+use std.time.{Clock, ManualClock, Timestamp, s, sleep}
+use std.url.Url
+
+@derive(Debug, Eq, Serialize, Deserialize)
+pub struct Todo:
+    pub id: string
+    pub title: string
+    pub done: bool = false
+
+@derive(Deserialize)
+struct NewTodo:
+    title: string
+
+pub trait Store:
+    fn get!(&mut self, id: string) -> Todo?
+    fn put!(&mut self, todo: Todo) -> void
+    fn next_id!(&mut self) -> string
+
+pub struct MemoryStore:
+    todos: Map[string, Todo] = {}
+    count: u64 = 0
+
+impl Store for MemoryStore:
+    fn get!(&mut self, id: string) -> Todo?:
+        self.todos.get(id)
+
+    fn put!(&mut self, todo: Todo) -> void:
+        self.todos[todo.id] = todo
+
+    fn next_id!(&mut self) -> string:
+        self.count += 1
+        "${self.count}"
+
+fn todos!(request: Request) -> Response $ Store + Console + RequestInfo:
+    let segments: List[string] = request.url.path.split("/").collect()
+    match (request.method, segments.get(1), segments.get(2)):
+        (.Get, .Some("todos"), .Some(id)) =>
+            match $.use(Store).get!(id):
+                .Some(todo) => Response::status(.Ok).set_json(todo)
+                .None => Response::status(.NotFound)
+        (.Post, .Some("todos"), .None) =>
+            input := match request.json::[NewTodo]():
+                .Ok(input) => input
+                .Err(_) => return Response::status(.BadRequest)
+            todo := Todo { id: $.use(Store).next_id!(), title: input.title }
+            $.use(Store).put!(todo)
+            who := $.use(RequestInfo).client_address().unwrap_or("unknown")
+            $.use(RequestInfo).wait_until(audit(who, todo.id))
+            Response::status(.Created).set_json(todo)
+        _ => Response::status(.NotFound)
+
+fn audit!(who: string, id: string) -> void $ Console:
+    println("created $id for $who")
+
+fn get(path: string) -> Request:
+    Request::get(Url::parse("http://localhost$path").expect("fixture URL"))
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    fn post(path: string, json: string) -> Request:
+        url := Url::parse("http://localhost$path").expect("fixture URL")
+        Request::post(url).set_header(.ContentType, "application/json").set_bytes(json.to_utf8())
+
+    it("creates a todo, then reads it back"):
+        server := ScriptedServer::new()
+        server.send(post("/todos", "{\"title\":\"milk\"}"), client_address=.Some("203.0.113.7"))
+        server.send(get("/todos/1"))
+        console := MemoryConsole::new()
+        $.with(HttpServer=server, Store=box(MemoryStore {}), Console=console):
+            assert(serve!(todos).is_ok(), reason="the queue ends, so the server stops")
+        answers := server.responses()
+        assert_equal(answers[0].status.code(), 201, reason="created")
+        assert_equal(
+            answers[1].json::[Todo]().ok(),
+            .Some(Todo { id: "1", title: "milk" }),
+            reason="the same store served both requests",
+        )
+        assert_equal(
+            console.output(),
+            ["created 1 for 203.0.113.7\n"],
+            reason="the audit ran after the response",
+        )
+
+    it("records responses in request order, each read with a fresh body"):
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        server := ScriptedServer::with_clock(clock)
+        server.send(get("/slow"))
+        server.send(get("/fast"))
+        $.with(HttpServer=server, Clock=clock):
+            serve!(fn!(request: Request) -> Response $ Clock:
+                if request.url.path == "/slow":
+                    sleep!(s(1))
+                Response::status(.Ok).set_text(request.url.path)
+            )
+                .expect("queue")
+        assert_equal(
+            server.responses()[0].text(),
+            .Ok("/slow"),
+            reason="request order, not answer order",
+        )
+        assert_equal(
+            server.responses()[0].text(),
+            .Ok("/slow"),
+            reason="each call gives a fresh body",
+        )
+        assert_equal(server.responses()[1].text(), .Ok("/fast"), reason="the second request")
+
+    it("a request that finds every slot busy gets 503 with Retry-After and runs no handler"):
+        server := ScriptedServer::new()
+        server.send(get("/first"))
+        seen := box::[List[string]]([])
+        $.with(HttpServer=server.with_limits(ServerLimits { concurrency: 1 })):
+            serve!(fn!(request: Request) -> Response:
+                seen.push(request.url.path)
+                if request.url.path == "/first":
+                    server.send(get("/second"))
+                Response::status(.Ok)
+            )
+                .expect("queue")
+        assert_equal(*seen, ["/first"], reason="no handler runs for a refused request")
+        answers := server.responses()
+        assert_equal(
+            answers[1].status.code(),
+            503,
+            reason="refused while one request is in progress",
+        )
+        assert_equal(answers[1].header(.RetryAfter), .Some("1"), reason="Retry-After: 1")
+
+    it("a graceful stop refuses queued requests and cancels the running one after the drain"):
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        server := ScriptedServer::with_clock(clock)
+        server.send(get("/a"))
+        server.send(get("/b"))
+        $.with(HttpServer=server.with_limits(ServerLimits { concurrency: 1 }), Clock=clock):
+            result := serve!(fn!(_request: Request) -> Response $ Clock:
+                server.stop()
+                sleep!(s(15))
+                Response::status(.Ok)
+            )
+            assert(result.is_ok(), reason="a graceful stop is a normal end")
+        answers := server.responses()
+        assert_equal(
+            answers[0].status.code(),
+            503,
+            reason="cancelled with Stopping after the drain",
+        )
+        assert_equal(
+            answers[0].header(.RetryAfter),
+            .None,
+            reason="an admitted request gets no Retry-After",
+        )
+        assert_equal(
+            answers[1].status.code(),
+            503,
+            reason="a queued request is refused at the stop",
+        )
+        assert_equal(
+            answers[1].header(.RetryAfter),
+            .Some("1"),
+            reason="a refused request gets Retry-After",
+        )
+        assert_equal(clock.now().unix_milliseconds(), 10000, reason="the drain is 10s")
+
+    it("a handler past its deadline gets 504 and the provider moves on"):
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        server := ScriptedServer::with_clock(clock)
+        server.send(get("/"))
+        $.with(HttpServer=server.with_limits(ServerLimits { deadline: s(2) }), Clock=clock):
+            serve!(fn!(_request: Request) -> Response $ Clock:
+                sleep!(s(60))
+                Response::status(.Ok)
+            )
+                .expect("queue")
+        answer := server.responses()[0]
+        assert_equal(answer.status.code(), 504, reason="deadline")
+        assert_equal(answer.text(), .Ok("request timed out"), reason="the stable timeout body")
+        assert_equal(clock.now().unix_milliseconds(), 2000, reason="the limit in force")
