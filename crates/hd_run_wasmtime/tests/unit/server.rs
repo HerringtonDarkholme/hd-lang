@@ -353,7 +353,8 @@ fn graceful_stop_drains_and_timeout_cancels() -> TestResult {
 #[test]
 fn client_that_never_reads_hits_the_write_deadline() -> TestResult {
     let mut bound = limits();
-    bound.deadline = Duration::from_millis(200);
+    let deadline = Duration::from_millis(200);
+    bound.deadline = deadline;
     let server = server(bound)?;
     let mut client = client(&server)?;
     socket2::SockRef::from(client.get_ref()).set_recv_buffer_size(1024)?;
@@ -361,7 +362,27 @@ fn client_that_never_reads_hits_the_write_deadline() -> TestResult {
     get(&mut client, "/")?;
     let job = admitted(accepted)?;
     run(server.respond(job.id, head(""), true))??;
-    assert!(run(server.write(job.id, vec![97; 16 * 1024 * 1024]))?.is_err());
+    // A write may fit in the platform's socket buffers even when the
+    // application never reads. Exercise that successful path first, then
+    // stream bounded chunks until real backpressure hits the write deadline.
+    run(server.write(job.id, vec![97]))??;
+    let (error, elapsed) = run(async {
+        let mut accepted = std::time::Instant::now();
+        loop {
+            if let Err(error) = server.write(job.id, vec![97; 65536]).await {
+                break (error, accepted.elapsed());
+            }
+            accepted = std::time::Instant::now();
+        }
+    })?;
+    assert!(
+        elapsed <= deadline * 3,
+        "write waited {elapsed:?} after its last accepted chunk"
+    );
+    assert!(matches!(
+        error,
+        hd_run_wasmtime::internals::server::Error::Expired
+    ));
     assert_eq!(run(server.cancelled(job.id))?, CancelReason::Deadline);
     server.finish(job.id, RequestEnd::Abandoned);
     assert_eq!(server.active(), 0);
