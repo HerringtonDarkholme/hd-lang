@@ -1,8 +1,6 @@
 # New Compiler Design: Core Data Structures
 
 Status: design record; may lag the code. The code and the spec win.
-Each "Implementation differs" note marks a place where the code is
-behind this design.
 
 Part of the [compiler design](ARCHITECTURE.md).
 
@@ -82,19 +80,11 @@ shards maps `(parent, kind, segment)` to the node; appends take one lock.
 from a tag string. Integers hash little-endian at their declared width;
 strings and lists hash their length first. No `usize` is hashed.
 
-**Hash tables in memory** are indexes, never the only storage of data.
-The design used fixed-seed tables and forbade iterating one outside
-`hd_base` (a clippy `disallowed_methods` entry), so no table order can
-reach output; the determinism matrix would vary the seed (§8.1).
-
-In-run tables are `hd_base::HashMap` and `HashSet`: `std`'s tables with
-a fixed seed (`hd_base/src/hash.rs`). `clippy.toml` bans `std`'s randomly
-seeded `HashMap`, `HashSet` and `RandomState` outside that module. The
-determinism tests (`hd_driver/tests/all/*_determinism.rs`) also build at
-two other seeds and compare the bytes. Implementation differs: iterating
-a fixed-seed table is not banned (about 35 `iter`, `keys`, `values` and
-`drain` calls, plus `for` loops), so a leak is found only when the second
-seed changes a tested output.
+**Hash tables in memory** are `hd_base::HashMap` and `HashSet`,
+`std` tables with a fixed-seed hasher (`hd_base/src/hash.rs`).
+`clippy.toml` bans randomly seeded `std` tables outside that module.
+Iteration is allowed; determinism tests vary the seed through
+`set_hash_seed` to detect table order leaking into output.
 
 **Wire form.** None: blobs and entries carry their own path rows of
 `(parent, kind, segment)`, written from the trie and re-interned on read
@@ -232,11 +222,6 @@ fresh. That is simpler, and the saved allocation was never measured.
   comments inside it, change no interface key and leave no stale
   position.
 
-Implementation differs: the design's anchor named the declaration by
-its path row and kept byte offsets inside the first and last token; the
-code names it by position among top-level nodes, with whole tokens; not
-judged.
-
 - Doc tests map their spans back to the `##` line that holds them
   ([`cli.test.doc.location`](../../spec/cli/command-line.md#r-cli.test.doc.location)).
 
@@ -300,14 +285,12 @@ tokens ─► syntax tree ─► interface (cached) ─► TIR, one per body ─
 | --- | --- | --- |
 | tokens | the parser, skim, the formatter | columns (§3.11) |
 | syntax tree | the checker, `hd fmt`, the `--fix` modes, `hd doc` | columns with typed views (§3.13) |
-| unit interface | resolution, the checker, `hd doc`, collection | its blob, read in place (§3.16) |
+| unit interface | resolution, the checker, `hd doc`, collection | decoded tables and lazy item records (§3.16) |
 | TIR | collection and emission | tag + 8-byte data + `extra` (§3.18) |
 
-Implementation differs: an interface blob's tables and item index are
-decoded when the entry is read, and each item record when first used
-(`decode_lazy`, `Items` in `crates/hd_resolve/src/iface.rs`). Entries
-are copied out of the store, and TIR is decoded in `Collect`. The design
-read all of them in place, with no decode step and no second copy.
+Interface tables and item indexes decode when an entry is read; item
+records decode on first use (`decode_lazy_in`, `Items`). Entries are
+copied out of the store, and `Collect` decodes TIR.
 
 #### 3.9.2 The InternPool
 
@@ -423,20 +406,14 @@ a release store; readers acquire `len` and read only slots below it.
   placeholder instruction (`reserve`, tag `Hole`) and the checker fills
   it later (`fill`), once. The TIR verifier rejects an unfilled slot.
 
-Implementation differs: the design filled a slot reserved before an open
-trial's checkpoint only after every trial closed, through a
-`deferred_fills` column, and let a slot become a `Splice` of several
-instructions. The code has neither; not judged.
-
-Implementation differs: the design patched pending provider records
-(`Providers::Pending`) in `ModuleFinish` once omitted rows were solved.
-The code has no such variant: `hd_tir`'s `Providers` is `None`, `Pairs`
-or `Context`. How such calls get their providers is in
-`hd_check/src/results.rs`; not judged.
+`Providers` has `None`, `Pairs` and `Context` variants. Omitted rows
+are solved through `hd_check::results`; there is no pending-provider
+variant to patch in `ModuleFinish`.
 
 #### 3.9.6 One Schema, Generated Accessors
 
-Planned, not built: see §3.25.
+TIR instructions are listed in the `macro_rules!` table in
+`hd_tir/src/ir.rs` (§3.25).
 
 #### 3.9.7 Byte Budgets And Linear Passes
 
@@ -453,9 +430,6 @@ events; TIR's final type sweep; collecting calls for init summaries (a
 scan of `tags`); TIR serialization (column copies plus a remap of ID
 words, §3.20.2). Emission walks block lists in order with a stack of
 open blocks.
-
-Planned, not built: CI measurement of these averages on std, failing on
-a regression past the budget.
 
 #### 3.9.8 What It Buys: Locality And Memory
 
@@ -481,17 +455,11 @@ its output.
 | tokens | token kinds and spans, line facts | decoded literal values, names, layout decisions |
 | syntax tree | full syntax, every layout token, every comment by position | names, types, desugaring |
 | item index | which syntax node each item is, its parent, its name lookup | anything the node already holds |
-| unit interface | every public signature as pool types; re-exports followed to the real declaration; impl heads; templates; hashes | bodies, private items (except hidden template items), fact values, doc text, layouts |
+| unit interface | public signatures as pool types; resolved re-exports; impl heads; reachable private type declarations; hashes | template and function bodies, fact values, layouts |
 | TIR | every name as a `DefId` or a local; every type; every callee (static, trait method with its choice, trait value, function value); every coercion as an instruction; operators on primitives as primitive instructions and all others as trait calls; indexing as calls; pipe, interpolation, string prefixes, literal suffixes, compound assignment, comprehensions and `?` desugared; evaluation order as instruction order; default and named arguments mapped to parameter slots; match decision trees; cleanup scopes with their `defer` suites; suspension points; providers per call; closure captures with their sharing mode; structured control flow | layouts; boxing; capture cells; vtables and dictionaries; frame layouts and state-machine dispatch; overflow and bounds check sequences (a profile choice); instantiation |
 
 Everything in TIR's right column is decided during emission, per
 instance and per tier. Nothing in it needs a second IR.
-
-#### 3.10.2 Lifetimes, Sizes And Peak Memory
-
-Planned, not built: per-IR size estimates checked against a measured
-peak. The design's estimates assumed layouts (§3.5, §3.16) that the code
-does not use.
 
 #### 3.10.3 Invariants And Verifiers
 
@@ -501,13 +469,9 @@ diagnostic.
 | IR | Verifier checks | Where |
 | --- | --- | --- |
 | tokens and tree | text round-trips byte for byte | `GreenTree::reconstruct`, `hd_syntax` tests |
-| TIR | operands precede users; every reserved slot is filled; the structural rules of §4.13.11 | `hd_tir::ir::verify`, on every `finish` |
+| TIR | operands precede users; every reserved slot is filled; the structural rules of §4.13.11 | `hd_tir::ir::verify_checked`, on verified builder finishes |
 | cache entries | magic, kind, length, checksum and section bounds on every read | `hd_cache::store::decode_entry` |
 | Wasm | `wasmparser` validation of the linked module | driver tests |
-
-Planned, not built: verifiers for the item index, the interface (beyond
-decode checks) and the pool, and a verify mode that recomputes cache
-entries on hits.
 
 ### 3.11 Tokens And Line Tables
 
@@ -569,23 +533,20 @@ token columns, and parse errors go to the diagnostics.
 ### 3.14 The Header Skeleton And The Item Index
 
 **The skeleton** is the header pass's output for one file,
-`HeaderSkeleton`: `source_hash`, `api_text_hash`, `token_hash` (the code
+`HeaderSkeleton`: `source_hash`, `api_text_hash`, `template_text_hash`, `token_hash` (the code
 lines without plain comments, so a comment edit keeps it), `code_lines`,
 `bodies` (byte ranges of each header and body, with the header's kind),
-`uses` (byte ranges of `use` lines) and `broken`.
+`uses` and `test_uses` (byte ranges of `use` lines) and `broken`.
 
 **The item index** comes from the full parse (`Parse::items`): the
 header node of each top-level item except `use` and error nodes, in
 source order. It is sorted by node index, so a binary search finds the
 item that holds a node.
 
-Implementation differs: the design's skeleton also carried a header-only
-tree and the item index, so `UnitIface` built a unit's interface
-without parsing bodies, and skim stored no tokens. The code fully parses
-every file of a unit whose interface misses
-(`crates/hd_driver/src/lib.rs:2523`), and skim lexes the whole file
-(`crates/hd_syntax/src/skim.rs:44`). An interface rebuild costs a full
-parse of the unit.
+An interface cache miss fully parses every file of the unit
+(`hd_driver::Run::unit_iface`). Skim lexes the whole file without
+building a tree; the driver retains that lexing for a later parse
+(`hd_syntax::skim_lexed`).
 
 That full parse is rarely wasted today (#214). The interface key holds
 the unit's API text and what its headers read: each read unit's
@@ -636,15 +597,15 @@ signatures, fields and variants by item; the solver reads impl heads
 through impl tables (§3.17); coherence reads all heads; `hd doc` reads
 items in order.
 
-**In memory.** `UnitIface` holds the decoded `items` (with a `by_def`
-index), `exports` (with an index by module and name), the `blob` bytes,
-`api_hash` and `deep_hash`, and, outside every hash, item anchors,
-private names, `pub use` loop names and a REPL input's module uses.
+**In memory.** `UnitIface` holds `Items`, indexes by definition and
+export name, blob bytes, API/heads/deep hashes and diagnostic metadata.
+`Items` retains decoded records for a newly built interface and lazy
+slots for an interface read from cache.
 
-**A unit's interface row** (its source set's record, `hd_driver::rows`) has six sections: the blob, header diagnostics,
-anchors, private names, loop names and module uses. The blob is the
-entry-local tables (§3.20.2), then the items, then the exports sorted by
-(module path, name).
+**A unit's interface row** (`hd_driver::rows`) has nine sections: the
+blob, header diagnostics, anchors, private names, loop names, REPL module
+uses, API hash, mentioned-unit hashes and documentation. The blob holds
+entry-local tables (§3.20.2), the item index and records, then exports.
 
 - `private_names` lets cross-unit lookup tell `private-import` from
   `unknown-import` without exposing a private item. Anchors keep
@@ -661,13 +622,9 @@ entry-local tables (§3.20.2), then the items, then the exports sorted by
 - `deep_hash(F) = H("deep", api_hash(F), sorted [(path(G), deep_hash(G))
   for G in mentions(F)])`.
 
-Implementation differs: the design kept the blob as the in-memory
-interface, decoded one record on first use through memo arrays, and
-memory-mapped it from the cache.
-- **What is built.** The blob carries an item index: each item's
-  definition, record offset and parameter names. Reading an entry
-  decodes its tables and that index. `Items` decodes a record on first
-  use and counts it (`Items::decoded`).
+Reading an entry decodes its tables and item index; `Items::get` decodes
+each record once, on first use (`Items::decoded`).
+
 - **Index scans.** The passes that used to scan every item read the
   index instead: each item's tag marks an impl (and its kind) or a
   trait, so coherence's `Universe`, the solver's impl tables, the
@@ -678,14 +635,11 @@ memory-mapped it from the cache.
 - **Cost.** A warm `println` check decodes std's impls, which the
   solver's tables hold whole, plus the three other records it names
   (`Counters::iface_other_records`, crates/hd_driver/tests/all/lazy_ifaces.rs).
-- **What is not built.** The blob is not memory-mapped, the tables still
-  intern every row up front, and an impl table is not built per trait on
-  demand.
+The blob is read into memory, not mapped. Its tables intern every row
+up front, and impl tables hold decoded impls.
 
-Planned, not built: a prebuilt std interface pack
-([std bootstrap](std-bootstrap.md)). Today std sources are external; native
-lexical facts come from a build manifest. Interfaces are built into the
-cache on first use.
+Std sources are external; native lexical facts come from a build
+manifest. Interfaces enter the ordinary cache on first use.
 
 ### 3.17 Impl Tables
 
@@ -899,13 +853,7 @@ Per-instance state is simpler, and the saving was never measured.
 
 ### 3.25 The Schema Language
 
-Planned, not built: one declarative schema per IR and wire form,
-checked in with its generator (`cargo xtask codegen`), producing tag
-enums, size asserts, typed views and builders, structural verifiers,
-printers, wire codecs with the ID remap, and the tree's JavaScript
-decoder. A checked-in generator was preferred over `build.rs` and proc
-macros because its output is readable, greppable and costs nothing per
-build; CI would regenerate and fail on a diff. Today TIR's tags and
+TIR's tags and
 operand kinds come from one `macro_rules!` table in
 `crates/hd_tir/src/ir.rs`, and the diagnostic codes from
 `tools/tasks/diagnostic-codes.hd`.
