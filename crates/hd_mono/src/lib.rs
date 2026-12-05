@@ -1676,11 +1676,13 @@ impl Cx<'_> {
             .map(|&t| self.depth_of(t))
             .max()
             .unwrap_or(0);
-        if depth > u32::from(MAX_DEPTH) || chain > MAX_CHAIN {
-            return Err(self.stop_too_deep(item, args, parent, depth, chain));
-        }
+        // cost: the same constant-time depth/chain checks; retain the
+        // validated depth in MAX_DEPTH's u8 domain without another proof.
+        let depth = match u8::try_from(depth) {
+            Ok(n) if n <= MAX_DEPTH && chain <= MAX_CHAIN => n,
+            _ => return Err(self.stop_too_deep(item, args, parent, depth, chain)),
+        };
         let key = defaults::key(self.key(item, sub, args), known, defaults);
-        let depth = u8::try_from(depth).expect("within MAX_DEPTH");
         let (id, _) = self
             .out
             .table

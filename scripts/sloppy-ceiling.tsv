@@ -13,7 +13,7 @@ sloppy-catchall-empty	hd_wasm	27
 sloppy-expect	hd_check	4
 sloppy-expect	hd_driver	3
 sloppy-expect	hd_layout	3
-sloppy-expect	hd_mono	3
+sloppy-expect	hd_mono	2
 sloppy-expect	hd_opt	2
 sloppy-expect	hd_resolve	10
 sloppy-expect	hd_syntax	5
