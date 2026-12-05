@@ -836,10 +836,33 @@ impl Ck<'_, '_> {
         self.cx.lookup.import_hint(name)
     }
 
-    /// `unknown-name` at `n` for `text`, with its import hint and the
-    /// fix-it that adds the `use` it names, else the value in scope it
-    /// misspells for `role`.
+    /// `unknown-name` at `n` for `text`. Misplaced test registrations name
+    /// the closed block first; other names keep their import hint and fix,
+    /// else the value in scope they misspell for `role`.
     pub(crate) fn unknown_name(&mut self, text: &str, n: NodeRef<'_>, role: NameUse) {
+        if matches!(text, "it" | "it_each" | "it_prop")
+            && self.b.body().kind == hd_tir::ir::BodyKind::Fn
+            && let Some(tests) = self.cx.tests
+        {
+            let at = self.cx.src.span(n).lo;
+            // cost: binary search existing block/token offsets, then use
+            // the parser's shared source-line index; no new source walk.
+            let before = tests.blocks.partition_point(|block| block.hi <= at);
+            let outside = tests.blocks.get(before).is_none_or(|block| at < block.lo);
+            if outside && let Some(block) = before.checked_sub(1).and_then(|i| tests.blocks.get(i))
+            {
+                // The span ends at the last test expression; the first
+                // following token is the module item that closes its scope.
+                let starts = &self.cx.src.parse.tokens.start;
+                let after = starts.partition_point(|&start| start < block.hi);
+                let end = starts.get(after).copied().unwrap_or(block.hi);
+                let (line, _) = self.cx.src.line_column(end);
+                self.err(Code::UnknownName, n, &format!(
+                    "`{text}` is not defined here; this line is outside the `tests:` block, which ended at line {line}"
+                ));
+                return;
+            }
+        }
         let hint = self.import_hint(text);
         let best = if hint.text.is_empty() {
             self.value_typo(text, role)

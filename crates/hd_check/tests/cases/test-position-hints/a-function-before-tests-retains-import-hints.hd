@@ -1,0 +1,11 @@
+# @dump: diagnostics
+# @build: tests
+# expected: a function before the block retains ordinary missing-import
+# advice for its unknown name.
+fn before() -> void:
+    it("before"):
+        ()
+
+tests:
+    it("inside"):
+        assert_equal(1, 1)

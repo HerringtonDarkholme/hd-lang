@@ -1,0 +1,12 @@
+# Exact JSON ensures the misplaced case has no import fix. Repeat warm.
+run: hd test --format json outside.hd
+exit: 101
+stdout: {"kind":"diagnostic","code":"unknown-name","severity":"error","message":"`it` is not defined here; this line is outside the `tests:` block, which ended at line 8","file":"outside.hd","line":11,"column":5}
+stdout: {"kind":"summary","errors":1,"warnings":0,"passed":0,"failed":0,"ignored":0,"status":101}
+run: hd test --format json outside.hd
+exit: 101
+stdout: {"kind":"diagnostic","code":"unknown-name","severity":"error","message":"`it` is not defined here; this line is outside the `tests:` block, which ended at line 8","file":"outside.hd","line":11,"column":5}
+stdout: {"kind":"summary","errors":1,"warnings":0,"passed":0,"failed":0,"ignored":0,"status":101}
+run: hd test --format json missing.hd
+exit: 101
+stdout-json: [{"kind":"diagnostic","code":"unknown-name","fixes":[{"message":"add `use std.time.sleep`"}]},{"kind":"summary","errors":1,"status":101}]

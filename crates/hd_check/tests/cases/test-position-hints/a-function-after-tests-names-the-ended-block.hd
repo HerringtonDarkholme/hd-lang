@@ -1,0 +1,18 @@
+# @dump: diagnostics
+# @build: tests
+# expected: all three unknown registration names after the tests block name
+# its ending line and carry no import fix.
+fn double(x: i64) -> i64:
+    x * 2
+
+tests:
+    it("doubles"):
+        assert_equal(double(2), 4)
+
+fn helper(x: i64) -> i64:
+    x + 1
+
+    it("adds"):
+        assert_equal(helper(1), 2)
+    it_each("rows")
+    it_prop("property")

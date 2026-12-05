@@ -1,0 +1,8 @@
+use std.time.{Clock, ms}
+
+tests:
+    it("inside"):
+        assert_equal(1, 1)
+
+pub fn main!() -> void $ Clock:
+    sleep!(1ms)
