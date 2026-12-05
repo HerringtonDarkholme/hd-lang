@@ -1,0 +1,12 @@
+use std.testing.assert_equal
+
+pub fn main() -> void $ Console:
+    let mut xs: List[f64] = [3.0, 1.0, 2.0]
+    xs.sort_by(fn(a, b): a.total_cmp(*b))
+    assert_equal(xs, [1.0, 2.0, 3.0])
+    xs.sort_by(fn(a, b): b.total_cmp(*a))
+    assert_equal(xs, [3.0, 2.0, 1.0])
+    let mut ys: List[f32] = [3.0, 1.0, 2.0]
+    ys.sort_by(fn(a, b): a.total_cmp(*b))
+    assert_equal(ys, [1.0, 2.0, 3.0])
+    println("sorted both floats")

@@ -1,0 +1,12 @@
+run: hd check --format json key.hd
+exit: 101
+stdout-json: [{"kind":"diagnostic","code":"unsatisfied-trait-bound","message":"f64 does not implement Ord; NaN is unordered; use `total_cmp` for a total order, e.g. `sort_by(fn(a, b): a.total_cmp(*b))`","file":"key.hd","line":3,"column":5},{"kind":"summary","errors":1,"warnings":0,"status":101}]
+run: hd check --format json key.hd
+exit: 101
+stdout-json: [{"kind":"diagnostic","code":"unsatisfied-trait-bound","message":"f64 does not implement Ord; NaN is unordered; use `total_cmp` for a total order, e.g. `sort_by(fn(a, b): a.total_cmp(*b))`","file":"key.hd","line":3,"column":5},{"kind":"summary","errors":1,"warnings":0,"status":101}]
+run: hd check --format json sorted.hd
+stdout-json: [{"kind":"summary","errors":0,"warnings":0,"status":0}]
+run: hd sorted.hd
+stdout: sorted both floats
+run: hd sorted.hd --release
+stdout: sorted both floats

@@ -737,7 +737,15 @@ impl<'a> ItemCheck<'_, 'a> {
                 } else {
                     self.show(*b)
                 };
-                let message = format!("the default {} {message} {bound}", self.show(d));
+                let mut message = format!("the default {} {message} {bound}", self.show(d));
+                if code == Code::UnsatisfiedTraitBound {
+                    message.push_str(crate::written_bounds::float_order_note(
+                        self.pool(),
+                        self.cx.names.known.ord,
+                        d,
+                        *b,
+                    ));
+                }
                 self.report(0, code, message);
                 break;
             }
@@ -1197,13 +1205,19 @@ impl<'a> ItemCheck<'_, 'a> {
                     self.assoc_bound_bindings(*self_ty, *a, *bound_to, b)?;
                     continue;
                 }
-                let message = format!(
+                let mut message = format!(
                     "{} binds `{}` to {}, which does not implement {}",
                     self.show(*self_ty),
                     self.cx.names.display_name(*a),
                     self.show(*bound_to),
                     self.show(b)
                 );
+                message.push_str(crate::written_bounds::float_order_note(
+                    self.pool(),
+                    self.cx.names.known.ord,
+                    *bound_to,
+                    b,
+                ));
                 self.report(0, Code::UnsatisfiedTraitBound, message);
             }
         }
@@ -1958,6 +1972,12 @@ impl<'a> ItemCheck<'_, 'a> {
                 self.cx.names.display_name(self.item)
             );
             let cx = self.cx;
+            message.push_str(crate::written_bounds::float_order_note(
+                pool,
+                cx.names.known.ord,
+                a,
+                b,
+            ));
             for (name, field) in
                 crate::marker_part::fields(&cx.names, cx.lookup, self.pool(), tref.trait_, a)
             {
