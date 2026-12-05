@@ -507,13 +507,16 @@ impl Em<'_, '_, '_> {
         if cfg!(target_arch = "wasm32") || !self.f.names_counts {
             return;
         }
+        let Some(reason) = self.f.reason else {
+            return;
+        };
         let at = self.emitting.last().copied();
-        let holds = match self.f.reason {
-            Some(Reason::Overwritten) => {
+        let holds = match reason {
+            Reason::Overwritten => {
                 at.is_some_and(|i| self.b.tags[i as usize] != Tag::Store || self.store_releases(i))
             }
-            Some(Reason::Cancelled) => self.susp.is_some(),
-            Some(Reason::ByDesign) => {
+            Reason::Cancelled => self.susp.is_some(),
+            Reason::ByDesign => {
                 self.cx().reference(t).is_some_and(|(_, fat)| fat) || self.susp.is_some()
             }
             _ => true,
@@ -521,8 +524,7 @@ impl Em<'_, '_, '_> {
         assert!(
             holds,
             "{}: a count named {} has no such fact at this site",
-            self.f.name,
-            self.f.reason.expect("a named reason"),
+            self.f.name, reason,
         );
     }
 
