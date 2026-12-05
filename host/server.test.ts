@@ -606,7 +606,10 @@ test(
 
 test(
   "SIGTERM drains the admitted request and exits without retained socket or timer",
-  { timeout: 10000 },
+  {
+    timeout: 10000,
+    skip: process.platform === "win32" ? "Windows has no catchable SIGTERM" : false,
+  },
   async (text) => {
     const script = `
     import { NodeWireServer } from ${JSON.stringify(new URL("./server.ts", import.meta.url).href)};
