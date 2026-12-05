@@ -57,6 +57,9 @@ calls back through host traits. A host calling arbitrary exported hd
 functions directly, and loading plugins as native dynamic libraries, are
 not designed yet.
 
+[Host Traits](HOST_TRAITS.md) walks through a JavaScript provider and a C
+provider for one trait, step by step.
+
 The rules are in [Native Package Providers](../../spec/cli/command-line.md#native-package-providers)
 and [package host traits](../../spec/lang/10-modules.md#package-host-traits).
 

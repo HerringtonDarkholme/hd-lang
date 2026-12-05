@@ -17,6 +17,8 @@ These documents introduce hd-lang from complementary perspectives:
 - To embed hd as a plugin, run untrusted code in its sandbox, or follow
   resumable workflows and serializable closures (both in progress), read
   [Using hd](USING_HD.md).
+- To call a JavaScript or C library from hd, read
+  [Host Traits](HOST_TRAITS.md).
 - Read [Use Scenarios](../../docs/use-scenarios.md) for the product needs and workflows
   that shape the design.
 
