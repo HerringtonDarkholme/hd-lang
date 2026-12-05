@@ -190,7 +190,7 @@ is at most `concurrency × body`, 64 MiB at the defaults.
 | a handler panics | the instance is gone; in-flight requests get 500 and `hd run` exits non-zero | **differs from Go**, which recovers per request; hd has no `catch_panic` ([`flow.panic.def`](../../spec/lang/06-control-flow.md#r-flow.panic.def)); a process manager restarts it |
 | a handler loops on the CPU | the Wasmtime provider sets an epoch deadline at `deadline`, which traps as a panic does | Node cannot preempt; Vercel's supervisor replaces the worker |
 | a read, a wait, a write of one counter | lost update, as with the SDK's `&mut S` (its `shared-state` control) | documented; a store offers an atomic update |
-| `Content-Length` and `Transfer-Encoding` together | 400 before the handler, RFC 9112 §6.3 | the host's parser rule |
+| `Content-Length` and `Transfer-Encoding` together | `Transfer-Encoding` frames the body and the connection closes after the response, RFC 9112 §6.3 (hyper's behaviour) | the host's parser rule |
 | HEAD, 204 or 304 with a body | the host drops the body | host rule, as the SDK maps it |
 | two `Set-Cookie` values | kept apart | [`std-http.headers.cookies-separate`](../../spec/std/http.md#r-std-http.headers.cookies-separate) |
 | SIGTERM with two requests running | admission closes, both finish within `drain` | kept from the SDK, now bounded |
