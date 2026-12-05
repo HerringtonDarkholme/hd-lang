@@ -270,7 +270,7 @@ ${explorer("std", "Standard library", stdItems)}
   // Uses: the README's "Use hd" bullets, one card each, in the README's order.
   const uses = labeledItems(section(sections, "Use hd"), /^-\s+/);
   const usesSection = `<section class="home-section uses" aria-labelledby="uses-title">
-${sectionHead("uses-title", "Use hd", "Plugins, sandboxes and workflows", "A module reaches the world only through the capabilities it is granted, so hd fits code you embed, code you don't trust, and code that waits.")}
+${sectionHead("uses-title", "Use hd", "Plugins, native libraries, sandboxes and workflows", "A module reaches the world only through the capabilities it is granted, so hd fits code you embed, code you don't trust, and code that waits.")}
 <div class="use-grid">
 ${uses
   .map(

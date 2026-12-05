@@ -20,8 +20,11 @@ The host implements that trait as a *provider*:
 - **On Node,** the provider is a JavaScript module the package names in its
   `hd.toml`. Generated glue handles the Wasm ABI, so the provider exports
   plain methods.
-- **On Wasmtime,** `hd build --engine wasmtime` writes the module and a
-  generated Rust companion beside it:
+- **On Wasmtime, with a C library,** the package ships the library and
+  `hd run` loads it: no embedding program needed.
+  [Host Traits](HOST_TRAITS.md) shows both providers step by step.
+- **On Wasmtime, inside your Rust application,** `hd build --engine wasmtime`
+  writes the module and a generated Rust companion beside it:
 
   ```sh
   hd build --engine wasmtime
@@ -54,8 +57,9 @@ application, which answers through `std.http` values.
 
 **Planned.** Today the host runs the module's entry point and the plugin
 calls back through host traits. A host calling arbitrary exported hd
-functions directly, and loading plugins as native dynamic libraries, are
-not designed yet.
+functions directly is not designed yet, and an hd module is always Wasm:
+compiling the plugin itself to a native dynamic library is not planned.
+Calling native code *from* hd works today, through a C provider.
 
 [Host Traits](HOST_TRAITS.md) walks through a JavaScript provider and a C
 provider for one trait, step by step.

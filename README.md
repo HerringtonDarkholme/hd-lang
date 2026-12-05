@@ -132,6 +132,10 @@ track every target. The scripts are in [bench/metrics](bench/metrics/README.md).
 - **As a plugin.** Your application runs an hd module and supplies the
   capabilities it may use, through generated Rust or JavaScript providers.
   [How](website/guide/USING_HD.md#as-a-plugin-your-application-runs-hd-code)
+- **With native libraries.** Call a C library or a JavaScript module from
+  hd through a `@host` trait. `hd run` loads the package's C library on
+  Wasmtime, or its JavaScript provider on Node.
+  [How](website/guide/HOST_TRAITS.md)
 - **As a sandbox.** Every effect is named in a signature, and a run stops
   before it starts unless the package grants each one.
   [How](website/guide/USING_HD.md#as-a-sandbox-run-code-you-didnt-write)
