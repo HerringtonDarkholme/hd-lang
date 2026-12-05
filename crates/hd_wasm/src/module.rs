@@ -934,6 +934,25 @@ macro_rules! const_operand {
     };
 }
 
+/// Looks up an opaque count token without borrowing the rest of a function.
+/// cost: O(1), indexing the existing note table by token offset.
+fn count_origin_in(
+    notes: &[crate::views::CountOrigin],
+    base: Option<u32>,
+    origin: u32,
+) -> Option<&crate::views::CountOrigin> {
+    notes.get(origin.checked_sub(base?)? as usize)
+}
+
+/// Resolves a count token, or preserves an ordinary source instruction.
+fn source_origin_in(
+    notes: &[crate::views::CountOrigin],
+    base: Option<u32>,
+    origin: Option<u32>,
+) -> Option<u32> {
+    origin.and_then(|o| count_origin_in(notes, base, o).map_or(Some(o), |n| n.origin))
+}
+
 impl Func {
     #[must_use]
     fn new(symbols: Symbols, name: impl Into<String>, params: Vec<Val>, results: Vec<Val>) -> Self {
@@ -1068,13 +1087,12 @@ impl Func {
 
     #[must_use]
     pub fn source_origin(&self, origin: Option<u32>) -> Option<u32> {
-        origin.and_then(|o| self.count_origin(o).map_or(Some(o), |n| n.origin))
+        source_origin_in(&self.count_origins, self.count_origin_base, origin)
     }
 
     #[must_use]
     pub fn count_origin(&self, origin: u32) -> Option<&crate::views::CountOrigin> {
-        self.count_origins
-            .get(origin.checked_sub(self.count_origin_base?)? as usize)
+        count_origin_in(&self.count_origins, self.count_origin_base, origin)
     }
 
     /// Annotates just emitted count code using opaque source-map tokens. A
@@ -1114,7 +1132,7 @@ impl Func {
             return;
         }
         let len = self.body.len();
-        self.origins.get_or_insert_with(|| vec![None; len]);
+        let origins = self.origins.get_or_insert_with(|| vec![None; len]);
         let base = *self
             .count_origin_base
             .get_or_insert(source_len.unwrap_or(0));
@@ -1126,8 +1144,7 @@ impl Func {
         let mut tokens = BTreeMap::new();
         for k in start..self.body.len() {
             let original = if source_len.is_some() {
-                // ruled out: the origins vector is initialized above in both modes.
-                let Some(original) = self.source_origin(self.origins.as_ref().expect("mapped")[k])
+                let Some(original) = source_origin_in(&self.count_origins, Some(base), origins[k])
                 else {
                     continue;
                 };
@@ -1152,7 +1169,7 @@ impl Func {
                 });
                 token
             });
-            self.origins.as_mut().expect("mapped")[k] = Some(token);
+            origins[k] = Some(token);
         }
     }
 
