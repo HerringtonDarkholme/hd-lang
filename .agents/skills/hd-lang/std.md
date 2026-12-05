@@ -361,8 +361,7 @@ and `MemoryConsole`. `is_terminal(ConsoleStream.Stdout)` asks the covering Conso
 `read_text!` gives `string`, `stat!` an entry or `.None` when missing, and a write gives `void`.
 `Path("reports").join("q4.txt")`, `parent()`, `file_name()`, `file_stem()`, `extension()` and
 `with_extension(ext)` build and split paths; `"$path"` gives the text. A write does not create the folder: call
-`create_dir_all!` first. Tests use `MemoryFs`. A complete program is in
-[scenarios/files-and-directories.md](scenarios/files-and-directories.md).
+`create_dir_all!` first. Tests use `MemoryFs`.
 
 ## Arguments and environment
 

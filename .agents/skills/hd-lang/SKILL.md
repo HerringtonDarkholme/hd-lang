@@ -117,7 +117,6 @@ pitfalls.
 | read standard input and transform it | [stdin-filter.md](scenarios/stdin-filter.md) |
 | parse a text or CSV file into typed records | [text-records.md](scenarios/text-records.md) |
 | load configuration from JSON and the environment, and validate it | [configuration.md](scenarios/configuration.md) |
-| list, read, write and move files | [files-and-directories.md](scenarios/files-and-directories.md) |
 | call an HTTP API and decode JSON | [http-api.md](scenarios/http-api.md) |
 | run another program and read its output | [run-commands.md](scenarios/run-commands.md) |
 | do several waits at once, with timeouts and retries | [concurrent-work.md](scenarios/concurrent-work.md) |
