@@ -425,8 +425,8 @@ impl Em<'_, '_, '_> {
         // Every part taken must be in the locals at this instance: one that
         // is not was read as a copy, and the whole release frees it.
         let mut rest = Vec::new();
-        for (f, _) in fields.iter().enumerate() {
-            let f = u32::try_from(f).expect("fields");
+        // cost: the same field scan, retaining ids before selection.
+        for (f, _) in (0u32..=u32::MAX).zip(&fields) {
             let Some(part) = place_part(self.pool(), self.env(), t, &step(f))? else {
                 return Ok(false);
             };
@@ -540,13 +540,14 @@ impl Em<'_, '_, '_> {
         self.put_at(&at, b);
         // A binding in Wasm globals takes its changed value back.
         if let (Some((h, ls)), At::Vals(x)) = (globals, &at) {
-            let k = ls.iter().position(|l| x.first() == Some(l)).unwrap_or(0);
+            // cost: the same first-match search and zero fallback.
+            let k = (0u32..=u32::MAX)
+                .zip(&ls)
+                .find_map(|(k, l)| (x.first() == Some(l)).then_some(k))
+                .unwrap_or(0);
             self.f.get(b);
-            self.f.global_set(crate::module::Global::Storage(
-                h,
-                u32::try_from(k).expect("k"),
-                Val::I32,
-            ));
+            self.f
+                .global_set(crate::module::Global::Storage(h, k, Val::I32));
         }
         Ok(())
     }
@@ -1345,9 +1346,8 @@ impl Em<'_, '_, '_> {
             }
             let h = self.def_hash(def);
             let mut ls = Vec::new();
-            for (k, v) in self.vals(t)?.into_iter().enumerate() {
-                // ruled out: the materialized value ABI uses u32 local/slot indices.
-                let k = u32::try_from(k).expect("k");
+            // cost: the same scalar materialization, retaining storage ids.
+            for (k, v) in (0u32..=u32::MAX).zip(self.vals(t)?) {
                 ls.push(self.f.local(v));
                 self.f.global_get(crate::module::Global::Storage(h, k, v));
                 self.f.set(ls[ls.len() - 1]);
