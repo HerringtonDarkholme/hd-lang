@@ -162,8 +162,8 @@ pub mod map {
 }
 pub mod module {
     pub use crate::module::{
-        Address, BUF, DescriptorKey, Func, Global, HEADER, HEAP, Import, Ins, Module, Numbers,
-        Reached, STATIC_BASE, Sym, SymId, Symbols, Val, WasmVal, descriptor_slot, mem,
+        Address, BUF, CYCLIC, DescriptorKey, Func, Global, HEADER, HEAP, Import, Ins, Module,
+        Numbers, Reached, STATIC_BASE, Sym, SymId, Symbols, Val, WasmVal, descriptor_slot, mem,
     };
 }
 pub mod op {
@@ -193,6 +193,8 @@ pub mod opt {
     }
 }
 pub mod rt {
+    #[cfg(feature = "checked-report")]
+    pub use crate::rt::checked_kind;
     pub use crate::rt::{
         Counted, Elem, Helper, HostCounts, LIST_ELEMS, LIST_LEN, RefLayout, RefRead, ShimSyms,
         arity, helper,
