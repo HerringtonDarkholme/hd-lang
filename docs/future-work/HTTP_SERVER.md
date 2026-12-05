@@ -1,11 +1,13 @@
 # The Built-In HTTP Server
 
-Status: built through phase 6, 2026-12-05; phase 7 (hd-server-sdk) is pending.
+Status: built through phase 7, 2026-12-05, including hd-server-sdk.
 The owner's decisions of 2026-12-05 are implemented in
 [`std.http`](../../lib/std/http.hd) and both hosts. The authoritative API,
 rules and checked examples are in [spec/std/http.md](../../spec/std/http.md);
 listen addresses and grants are in [Server Address](../../spec/cli/command-line.md#server-address).
-The SDK migration follows its [design record](https://github.com/HerringtonDarkholme/hd-server-sdk/blob/main/docs/SERVER_APPLICATIONS.md).
+The SDK migration is merged in [PR #2](https://github.com/HerringtonDarkholme/hd-server-sdk/pull/2)
+and [PR #3](https://github.com/HerringtonDarkholme/hd-server-sdk/pull/3), following its
+[design record](https://github.com/HerringtonDarkholme/hd-server-sdk/blob/main/docs/SERVER_APPLICATIONS.md).
 
 ## The Proposal
 
@@ -13,9 +15,9 @@ The SDK migration follows its [design record](https://github.com/HerringtonDarkh
 host stops. Node and Wasmtime provide the server, so `hd run` serves on
 either engine. Shared state is an effect provided in `main`. Request context
 is the `RequestInfo` effect, which `serve!` provides per request. A `Body` can
-be a pipe that the response streams. In pending phase 7, hd-server-sdk will
-keep its Vercel and Cloudflare adapters, implementing std's `WireServer`,
-and delete its duplicated server code.
+be a pipe that the response streams. hd-server-sdk keeps its Vercel and
+Cloudflare adapters, implementing std's `WireServer`; its duplicated
+server code is deleted.
 
 ```text
 use std.http.{HttpServer, Request, Response, serve}
@@ -28,7 +30,7 @@ pub fn main!() -> void $ HttpServer:
 ```
 
 With the default grant, `hd run` serves on `127.0.0.1:8080` until Ctrl-C
-or SIGTERM. The SDK adapters remain the phase 7 deployment work.
+or SIGTERM. The SDK supplies the Vercel and Cloudflare deployment adapters.
 Complete checked examples now live beside the rules in the
 [HTTP chapter](../../spec/std/http.md#serving), and the implementation is
 [`lib/std/http.hd`](../../lib/std/http.hd). The excerpts below link to those
@@ -144,8 +146,8 @@ private hd adapter makes it an `HttpServer`, as `host_provider` does for `Http`.
 | --- | --- |
 | Wasmtime (`hd run`) | [Rust provider](../../crates/hd_run_wasmtime/src/server/mod.rs), on the current-thread tokio runtime, with hyper HTTP/1.1 |
 | Node (`--engine node`) | [`node:http` binding](../../host/node-server.ts) over the [server engine](../../host/server.ts) |
-| Vercel (SDK, phase 7 pending) | the SDK's Node function and its supervisor: one request per worker |
-| Cloudflare (SDK, phase 7 pending) | the SDK's Fetch adapter: eight per isolate, `ctx.waitUntil`, `scoped` handles |
+| Vercel (SDK) | the SDK's Node function and its supervisor: one request per worker |
+| Cloudflare (SDK) | the SDK's Fetch adapter: eight per isolate, `ctx.waitUntil`, `scoped` handles |
 
 **Limits.** The host enforces each one, and each is a stdlib-tier rule:
 
@@ -311,18 +313,18 @@ on it; `BodySink.write!` waits for `drain`.
 
 ## Appendix D. Today In hd
 
-This comparison records the SDK before phases 1–6 and the remaining
-phase 7 migration.
+This comparison records the SDK before phases 1–7. The historical API
+below has been replaced by std and the migrated deployment adapters.
 
-- hd-server-sdk's `serve!(workers, state, handler)` runs `workers` loops
+- hd-server-sdk's `serve!(workers, state, handler)` ran `workers` loops
   with `map_join!` over its `@host HttpServer` (`accept!`, `respond!`,
-  `cancelled!`, `finish`, `client`, `clock`, `console`). It enforces 504 at
+  `cancelled!`, `finish`, `client`, `clock`, `console`). It enforced 504 at
   20 s, 100 ms cleanup, 413 over 1 MiB, 503 with `Retry-After` when busy,
   and a SIGTERM drain.
-- Its Node provider is `node:http` on `127.0.0.1:$HD_SERVER_PORT`. Wasmtime
+- Its Node provider was `node:http` on `127.0.0.1:$HD_SERVER_PORT`. Wasmtime
   refuses a package host trait with no C provider
   ([`cli.host.package.native-cli-choice`](../../spec/cli/command-line.md#r-cli.host.package.native-cli-choice)),
-  so SDK servers run only on Node.
+  so those SDK servers ran only on Node.
 - Before this work, `std.http` already had whole read-once bodies and
   public wire conversions for the SDK
   ([`std-http.wire.response-to`](../../spec/std/http.md#r-std-http.wire.response-to)).
@@ -334,10 +336,13 @@ phase 7 migration.
 pipes, `WireServer`, and the Node and Wasmtime providers. Their behavior is
 in the [HTTP chapter](../../spec/std/http.md#serving).
 
-**Phase 7, pending in the SDK:** keep the `Deployment` tasks and
-`packaging/`, the Fetch mapping, Cloudflare's lease dispatcher, and the
-Vercel function and supervisor. The adapters will implement `WireServer`,
-and the SDK's duplicated server code will be deleted.
+**Phase 7, built in the SDK:** `Deployment` tasks, `packaging/`, the Fetch
+mapping, Cloudflare's lease dispatcher, and the Vercel function and
+supervisor are retained. The adapters implement `WireServer`, and the
+SDK's duplicated server code is deleted. The combined migration passes
+193 JavaScript tests and five hd tests on each engine with released
+hd-lang v0.0.9; packaged platform tests do not establish hosted deployment
+acceptance.
 
 **Migration from the SDK API**, recorded in [BREAKING.md](../../BREAKING.md):
 `serve!` loses `workers` and `state`; `BodyError` gains `TooLarge` and
@@ -386,8 +391,8 @@ The host contract, `WireServer`, method by method:
   `ServerLimits` and `serve!` over the SDK's loop, with `ScriptedServer`;
   (2) pipes and readers, with backpressure tests; (3) `WireServer` and its hd
   adapter; (4) the Node provider moved from the SDK; (5) the Wasmtime
-  provider; (6) grants and `hd run`. **Phase 7 is pending:** the SDK adapters
-  move to `WireServer` and its server code is deleted.
+  provider; (6) grants and `hd run`. **Phase 7 is built:** the SDK adapters
+  implement `WireServer` and its duplicated server code is deleted.
 
 ## Questions For The Owner
 
