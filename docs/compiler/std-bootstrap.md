@@ -22,10 +22,6 @@ alongside the compiler and initializes its `StandardLibrary` before compiling.
 Both providers add the compiler's virtual `rt/entry/mod.hd` from
 `hd_driver::RT_SOURCE`; this compiler-generated glue remains embedded.
 
-Planned, not built: a prebuilt pack of std unit interface blobs. Such a pack
-would skip interface construction; the current manifest only skips lexical
-source scanning. Native installations retain the inspectable plain sources.
-
 ## Prelude
 
 `lib/std/prelude.hd` is the prelude as fixed `use` lines;
