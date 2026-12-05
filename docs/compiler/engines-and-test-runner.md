@@ -141,10 +141,9 @@ The design record in #182 is closed; no implementation ticket is open.
 
 ### 18.6 Measured Choices
 
-- The dev pipeline's Cranelift setting is chosen by spike T1
-  ([docs/compiler/tiering.md §7.2](tiering.md#72-spike-0c-additions)),
-  which has not run. Until then dev uses `None` with the backtracking
-  allocator.
+The dev pipeline uses Cranelift `OptLevel::None`; the optimized pipeline
+uses `OptLevel::Speed` (`hd_run_wasmtime::EngineConfig::pipeline`).
+Neither overrides Wasmtime's register allocator.
 
 ### 18.7 As Built: The wasmtime Host
 
