@@ -4894,21 +4894,28 @@ pub(crate) fn ref_store(
 /// Gives this allocation its checked descriptor kind. No instruction is
 /// added in unchecked builds; the linker aliases the same release glue.
 #[cfg(feature = "checked-report")]
-pub(crate) fn checked_kind(f: &mut Func, m: &Module, kind: u8) {
+pub fn checked_kind(f: &mut Func, m: &Module, kind: u8) {
     if m.runtime.report().is_none() || !m.allocation_kind_reporting {
         return;
     }
-    if let Some(i) = f.body.windows(3).rposition(|w| matches!(w, [Ins::Glue(_) | Ins::Descriptor(_, _), Ins::Op(Instruction::I32Const(c)), Ins::Op(Instruction::I32Add)] if c.cast_unsigned() == 1 || c.cast_unsigned() == CYCLIC + 1)) {
-        match f.body[i] {
-            Ins::Glue(s) => {
-                f.body[i] = Ins::Descriptor(s, DescriptorKey::checked(kind));
-            }
-            Ins::Descriptor(s, mut key) => {
-                key.kind = kind;
-                f.body[i] = Ins::Descriptor(s, key);
-            }
-            _ => unreachable!(),
+    // cost: one reverse scan, constant work per three-instruction window;
+    // carry the classified descriptor so its consumer needs no recheck.
+    let descriptor = f.body.windows(3).enumerate().rev().find_map(|(i, window)| {
+        if !matches!(window, [_, Ins::Op(Instruction::I32Const(c)), Ins::Op(Instruction::I32Add)] if c.cast_unsigned() == 1 || c.cast_unsigned() == CYCLIC + 1) {
+            return None;
         }
+        let (symbol, key) = match window[0] {
+            Ins::Glue(symbol) => (symbol, DescriptorKey::checked(kind)),
+            Ins::Descriptor(symbol, mut key) => {
+                key.kind = kind;
+                (symbol, key)
+            }
+            _ => return None,
+        };
+        Some((i, symbol, key))
+    });
+    if let Some((i, symbol, key)) = descriptor {
+        f.body[i] = Ins::Descriptor(symbol, key);
     }
 }
 
