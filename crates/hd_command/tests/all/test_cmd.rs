@@ -159,3 +159,98 @@ fn json_lists_test_objects_then_the_summary() {
         "{\"kind\":\"summary\",\"errors\":0,\"warnings\":0,\"passed\":6,\"failed\":5,\"ignored\":1,\"status\":1}"
     );
 }
+
+/// A package of 5,000 cases, 20 in each of 250 modules that each have five
+/// functions of their own, with a failing case in the first module and in
+/// the last (#2035's generator).
+fn split_suite() -> Vec<(String, String)> {
+    use std::fmt::Write as _;
+    (0..250)
+        .map(|m| {
+            let mut text = String::from("use std.testing.assert_equal\n\n");
+            for f in 0..5 {
+                writeln!(text, "fn f{f}(x: i32) -> i32: x * {} + {m}", f + 2).unwrap();
+            }
+            text.push_str("\ntests:\n");
+            for c in 0..20 {
+                let (f, want) = (c % 5, if c == 7 && m % 249 == 0 { 0 } else { c });
+                writeln!(
+                    text,
+                    "    it(\"m{m} case {c}\"):\n        assert_equal(f{f}(+{c}), +{want} * {} + {m})",
+                    f + 2
+                )
+                .unwrap();
+            }
+            (format!("m{m}/m.hd"), text)
+        })
+        .collect()
+}
+
+/// A suite large enough to split into chunks at the measured price
+/// (`docs/compiler/engines-and-test-runner.md` §19.1) reports as one
+/// program does: its cases in content order, each failure with its frames
+/// and `repro:` line, the same on each engine.
+#[test]
+fn a_suite_split_into_chunks_reports_as_one_program() {
+    let files = split_suite();
+    let mut sources = hd_project::MemorySources::default();
+    for (path, text) in &files {
+        sources.insert(path, text);
+    }
+    let packages = hd_driver::Packages {
+        test_chunks: Some(hd_driver::ChunkPrice::MEASURED),
+        ..hd_driver::Packages::default()
+    };
+    let goal = hd_driver::Goal::Tests {
+        module: None,
+        filter: None,
+    };
+    let store = hd_cache::MemoryStore::default();
+    let built = hd_driver::build_packages(
+        &hd_testkit::serial_host(&sources, &store),
+        "split",
+        &packages,
+        &goal,
+    );
+    assert!(built.chunks.len() > 1, "{}", built.render());
+    let root = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "hd-test-split");
+    std::fs::write(root.join("hd.toml"), "[package]\nname = \"split\"\n").expect("manifest");
+    for (path, text) in &files {
+        std::fs::create_dir_all(root.join(path).parent().expect("module dir")).expect("dir");
+        std::fs::write(root.join(path), text).expect("module");
+    }
+    let failure = |m: u32| {
+        format!(
+            "PANIC m{m}/m.hd:{line}: m{m} case 7\n    \
+             panic: assertion-failed: actual {actual}, expected {m}\n    \
+             <std>/testing.hd:LINE std.testing.check_equal\n    \
+             m{m}/m.hd:{body} test \"m{m} case 7\"\n    \
+             repro: hd test m{m}/m.hd --filter \"m{m} case 7\"\n",
+            line = 24,
+            body = 25,
+            actual = 7 * 4 + m,
+        )
+    };
+    let want = format!(
+        "{}{}test result: FAILED. 4998 passed; 2 failed; 0 ignored\n",
+        failure(0),
+        failure(249)
+    );
+    let cache = cache("hd-cache-test-split");
+    let engines: &[&str] = if cfg!(feature = "wasmtime") {
+        &["node", "wasmtime"]
+    } else {
+        &["node"]
+    };
+    for engine in engines {
+        let out = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
+            .env("HD_CACHE", crate::shared_objects(&cache))
+            .env_remove("HD_JOBS")
+            .current_dir(&root)
+            .args(["test", "--engine", engine])
+            .output()
+            .expect("run hd test");
+        assert_eq!(text(&out.stdout), want, "{engine}: {}", text(&out.stderr));
+        assert_eq!(out.status.code(), Some(1), "{engine}");
+    }
+}

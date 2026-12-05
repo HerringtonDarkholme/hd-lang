@@ -67,8 +67,8 @@ one module, std only, no manifest.
 3. Build the **test plan** (`hd_run::tests_model::TestPlan`): the list of
    test programs and their cases. One unit-test program per package,
    holding every module's `tests:` cases and every integration test
-   file's, with an init export per module (§19.1); one program per doc
-   test.
+   file's, with an init export per module (§19.1), built as chunks when
+   the suite is large enough (§19.1 Chunks); one program per doc test.
    Registration names are string literals
    ([Registration Calls](../../spec/lang/10-modules.md#registration-calls)),
    so the checker lists each program's cases without running anything.

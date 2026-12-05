@@ -62,15 +62,15 @@ const counter = `
 import {syncBuiltinESMExports} from "node:module";
 const threads=process.getBuiltinModule("node:worker_threads");
 if(threads.isMainThread){
- let compiles=0,active=0,peak=0;
+ let compiles=0,active=0,peak=0,started=0;
  const compile=WebAssembly.compile;
  WebAssembly.compile=(...args)=>{compiles++;return Reflect.apply(compile,WebAssembly,args)};
  const OriginalWorker=threads.Worker;
  threads.Worker=class extends OriginalWorker{
-  constructor(...args){super(...args);if(args[1]?.workerData?.hdTestRun){peak=Math.max(peak,++active);this.once("exit",()=>active--)}}
+  constructor(...args){super(...args);if(args[1]?.workerData?.hdTestRun){started++;peak=Math.max(peak,++active);this.once("exit",()=>active--)}}
  };
  syncBuiltinESMExports();
- process.on("exit",()=>console.error("BATCH_WORK "+JSON.stringify({compiles,peak,active})));
+ process.on("exit",()=>console.error("BATCH_WORK "+JSON.stringify({compiles,started,peak,active})));
 }
 `;
 
@@ -178,7 +178,8 @@ for (const count of [10, 100]) {
         context,
         Array.from({ length: count }, () => config()),
       );
-      assert.deepEqual(counts, { compiles: count, peak: 2, active: 0 });
+      // Each two-case program has one share of the two jobs: one worker.
+      assert.deepEqual(counts, { compiles: count, started: count, peak: 2, active: 0 });
       assert.equal(records.length, count * 2);
       const keys = new Set(records.map((record: Dynamic) => `${record.program}:${record.test}`));
       assert.equal(keys.size, count * 2);
@@ -192,6 +193,20 @@ for (const count of [10, 100]) {
     },
   );
 }
+
+// A test program split into chunks (docs/compiler/engines-and-test-runner.md
+// §19.1) is a batch of programs of unequal size. Each takes the share of the
+// job budget its cases have, and at least one worker: here 2 of 2 jobs for
+// 6 of 8 cases and 1 for the other 2, not 2 workers per program.
+test("a batch shares its jobs among programs by their cases", { timeout: 25000 }, (context) => {
+  const { records, counts } = runBatch(context, [config([0, 1, 0, 1, 0, 1]), config()]);
+  assert.deepEqual(counts, { compiles: 2, started: 3, peak: 2, active: 0 });
+  assert.deepEqual(
+    records.map((record: Dynamic) => record.program).sort(),
+    [0, 0, 0, 0, 0, 0, 1, 1],
+  );
+  assert.ok(records.every((record: Dynamic) => record.status === 0 && !record.trapped));
+});
 
 for (const jobs of [1, 2]) {
   test(

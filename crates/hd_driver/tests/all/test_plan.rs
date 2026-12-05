@@ -5,7 +5,7 @@
 
 use hd_base::SliceSort;
 use hd_cache::MemoryStore;
-use hd_driver::{Executor, Goal, Host, Output, build};
+use hd_driver::{ChunkPrice, Executor, Goal, Host, Output, build};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
 use std::fmt::Write;
@@ -270,4 +270,137 @@ fn a_test_program_exports_two_entries_and_a_function_per_case() {
     assert_eq!(at_large - at_small, 18_000 + parts(20_000) - parts(2_000));
     assert!(widest_small <= arms, "{widest_small} arms at 2,000 cases");
     assert!(widest_large <= arms, "{widest_large} arms at 20,000 cases");
+}
+
+/// A package of `modules` test modules of 20 cases each, every module with
+/// five functions of its own that its cases call (#2035's generator).
+fn generated(modules: usize) -> MemorySources {
+    let mut src = MemorySources::default();
+    for m in 0..modules {
+        let mut text = String::from("use std.testing.assert_equal\n\n");
+        for f in 0..5 {
+            writeln!(text, "fn f{f}(x: i32) -> i32: x * {} + {m}", f + 2).unwrap();
+        }
+        text.push_str("\ntests:\n");
+        for c in 0..20 {
+            let f = c % 5;
+            writeln!(
+                text,
+                "    it(\"m{m} case {c}\"):\n        assert_equal(f{f}(+{c}), +{c} * {} + {m})",
+                f + 2
+            )
+            .unwrap();
+        }
+        src.insert(&format!("m{m}/m.hd"), &text);
+    }
+    src
+}
+
+fn chunked(src: &MemorySources, store: &MemoryStore, price: Option<ChunkPrice>) -> Output {
+    let host = Host {
+        executor: SERIAL,
+        ..hd_testkit::serial_host(src, store)
+    };
+    let packages = hd_driver::Packages {
+        test_chunks: price,
+        ..hd_driver::Packages::default()
+    };
+    let goal = Goal::Tests {
+        module: None,
+        filter: None,
+    };
+    let out = hd_driver::build_packages(&host, "app", &packages, &goal);
+    assert!(out.diags.is_empty(), "{}", out.render());
+    out
+}
+
+/// Per running case, the defined functions of the program its fresh
+/// instance is made from: its chunk's, or the one program's. Each chunk
+/// is a valid module whose cases number from 0, as do its modules' inits.
+fn per_instance(out: &Output) -> Vec<u32> {
+    let programs: Vec<&[u8]> = match &out.wasm {
+        Some(wasm) => vec![wasm],
+        None => out.chunks.iter().map(Vec::as_slice).collect(),
+    };
+    let functions: Vec<u32> = programs
+        .iter()
+        .map(|wasm| {
+            wasmparser::validate(wasm).expect("a valid module");
+            let mut n = 0;
+            for payload in wasmparser::Parser::new(0).parse_all(wasm) {
+                if let wasmparser::Payload::FunctionSection(r) = payload.expect("payload") {
+                    n = r.count();
+                }
+            }
+            n
+        })
+        .collect();
+    let mut next = vec![(0u32, 0u32, String::new()); programs.len()];
+    let mut work = Vec::new();
+    for case in &out.tests {
+        let Some((test, init)) = case.run else {
+            continue;
+        };
+        let (case_at, module_at, module) = &mut next[case.chunk as usize];
+        assert_eq!(test, *case_at, "{}", case.name);
+        *case_at += 1;
+        if case.module != *module {
+            assert_eq!(init, *module_at, "{}", case.name);
+            *module_at += 1;
+            module.clone_from(&case.module);
+        }
+        work.push(functions[case.chunk as usize]);
+    }
+    work
+}
+
+/// The counted per-instance work of #2035: a case's fresh instance pays for
+/// its chunk's defined functions, which the price bounds, so at 10 times the
+/// cases the most any case pays is the same. One program of 10 times the
+/// cases defines about 10 times the functions, and its every case pays for
+/// all of them. The price here is small, so the smaller suite splits too.
+#[test]
+fn per_instance_work_is_the_same_at_ten_times_the_cases() {
+    let price = ChunkPrice {
+        page: 10_000,
+        relink: 0,
+    };
+    let small = chunked(&generated(10), &MemoryStore::default(), Some(price));
+    let large_src = generated(100);
+    let large = chunked(&large_src, &MemoryStore::default(), Some(price));
+    let (at_n, at_10n) = (per_instance(&small), per_instance(&large));
+    assert_eq!((at_n.len(), at_10n.len()), (200, 2_000));
+    let most = |work: &[u32]| work.iter().copied().max().unwrap_or(0);
+    assert!(small.chunks.len() > 1, "{} chunks", small.chunks.len());
+    assert!(large.chunks.len() > 5 * small.chunks.len());
+    assert_eq!(most(&at_10n), most(&at_n));
+    let one = per_instance(&chunked(&large_src, &MemoryStore::default(), None));
+    assert!(
+        most(&one) > 8 * most(&at_10n),
+        "{} {}",
+        most(&one),
+        most(&at_10n)
+    );
+}
+
+/// A suite too small to pay for a chunk is one program at the measured
+/// price, as without chunks (4b90a8ff66), and a split program's second
+/// build reads its chunks from the link entry without collecting.
+#[test]
+fn a_small_suite_is_one_program_and_chunks_are_warm() {
+    let src = generated(10);
+    let out = chunked(&src, &MemoryStore::default(), Some(ChunkPrice::MEASURED));
+    assert!(out.wasm.is_some() && out.chunks.is_empty());
+    assert!(out.tests.iter().all(|c| c.chunk == 0));
+    let price = ChunkPrice {
+        page: 10_000,
+        relink: 0,
+    };
+    let store = MemoryStore::default();
+    let cold = chunked(&src, &store, Some(price));
+    let warm = chunked(&src, &store, Some(price));
+    assert!(cold.chunks.len() > 1);
+    assert_eq!(warm.counters.miss("link"), 0);
+    assert_eq!(warm.chunks, cold.chunks);
+    assert_eq!(warm.tests, cold.tests);
 }

@@ -275,7 +275,7 @@ struct Built {
 /// sources' positions, and its line table, read on the program's first
 /// trap and shared by every case after it (`crates/hd_wasm/DESIGN.md` §15.9, Q2).
 pub(crate) struct Frames {
-    positions: hd_driver::Positions,
+    positions: std::sync::Arc<hd_driver::Positions>,
     table: std::sync::OnceLock<Option<hd_run::frames::LineTable>>,
     /// A doc test's program: its path, its source file, and the source
     /// line of each of its lines (`cli.test.doc.location`).
@@ -289,7 +289,7 @@ impl Frames {
     /// member's: `hd FILE` and `hd run` (`flow.panic.report`).
     pub(crate) fn new(positions: hd_driver::Positions) -> Self {
         Self {
-            positions,
+            positions: std::sync::Arc::new(positions),
             table: std::sync::OnceLock::new(),
             doc: None,
             member: None,
@@ -902,7 +902,7 @@ fn stored_build(
         ..program.packages()
     };
     let key = hd_driver::result_key(&host, &program.package, &packages, &Goal::CheckTests)?;
-    let mut client = hd_base::StableHasher::new("cli-test-build-v4");
+    let mut client = hd_base::StableHasher::new("cli-test-build-v5");
     // The stored diagnostics name a single file as written.
     for part in [
         file,
@@ -977,6 +977,7 @@ fn encode_prepared(prep: &Prepared) -> Option<Vec<u8>> {
             }
             None => w.u8(0),
         }
+        w.u32(c.chunk);
         match &s.fixed {
             None => w.u8(0),
             Some(CaseResult::Passed { us }) => {
@@ -1043,6 +1044,7 @@ fn decode_prepared(bytes: &[u8], root: &Path) -> Option<Prepared> {
         let line = r.u32();
         let (ignore, expect_panic, unsupported) = (opt(&mut r), opt(&mut r), opt(&mut r));
         let run = (r.u8() == 1).then(|| (r.u32(), r.u32()));
+        let chunk = r.u32();
         let fixed = match r.u8() {
             0 => None,
             1 => Some(CaseResult::Passed { us: r.u64() }),
@@ -1062,6 +1064,7 @@ fn decode_prepared(bytes: &[u8], root: &Path) -> Option<Prepared> {
                 expect_panic,
                 unsupported,
                 run,
+                chunk,
             },
             fixed,
             snapshots: r.str().to_owned(),
@@ -1152,9 +1155,11 @@ fn prepare(
         Executor::Pool(o.jobs)
     };
     let pipeline = crate::Pipeline::of(o.engine, o.release);
+    // Each case runs in its chunk's program (§19.1).
     let mut packages = hd_driver::Packages {
         target: pipeline.target,
         level: pipeline.level,
+        test_chunks: Some(hd_driver::ChunkPrice::MEASURED),
         ..program.packages()
     };
     // `[host]` resolves against the root's complete source tree, with the
@@ -1206,14 +1211,16 @@ fn prepare(
         let (doc_record, case_records) = {
             let read = affected::Build::new(&out, &sources);
             let mut extra = Vec::new();
-            if integration && out.wasm.as_deref().is_some_and(starts_programs) {
+            // The program, or every chunk of it.
+            let wasms = || out.wasm.iter().chain(&out.chunks).map(Vec::as_slice);
+            if integration && wasms().any(starts_programs) {
                 extra.push(Some(
                     *every_hash.get_or_insert_with(|| affected::all_sources(&every, stamps)),
                 ));
             }
             // A program that can read environment variables
             // (`std.host.Env`) depends on them, which the run hashes.
-            if integration && out.wasm.as_deref().is_some_and(|w| imports(w, "hd:Env")) {
+            if integration && wasms().any(|w| imports(w, "hd:Env")) {
                 extra.push(None);
             }
             if let Some(d) = doc {
@@ -1312,6 +1319,7 @@ fn prepare(
                     expect_panic: None,
                     unsupported: None,
                     run: None,
+                    chunk: 0,
                 },
                 fixed: Some(fixed),
                 snapshots: snapshot_module(&d.file),
@@ -1366,7 +1374,8 @@ fn prepare(
                 case.line = u32::try_from(d.line(case.line as usize)).unwrap_or(u32::MAX);
             }
             selected.push(Selected {
-                program: built.len(),
+                // A split program's case runs in its chunk's.
+                program: built.len() + case.chunk as usize,
                 snapshots: snapshot_module(&case.file),
                 case,
                 fixed: None,
@@ -1380,25 +1389,35 @@ fn prepare(
             (Some(p), None) => p.clone(),
             (None, _) => String::new(),
         };
-        let frames = Frames {
-            positions: out.positions(&mut positions),
-            table: std::sync::OnceLock::new(),
-            doc: doc.map(|d| (d.path.clone(), d.file.clone(), d.test.lines.clone())),
-            member: member.map(str::to_owned),
+        let positions = std::sync::Arc::new(out.positions(&mut positions));
+        // The program, or each of its chunks (§19.1), with the same sources
+        // and environment; each reads its own line table.
+        let programs: Vec<Option<Vec<u8>>> = if out.chunks.is_empty() {
+            vec![out.wasm]
+        } else {
+            out.chunks.into_iter().map(Some).collect()
         };
-        // Only a property case reads the classes, once per program.
-        let classes = match &out.wasm {
-            Some(wasm) if property => frames.classes(wasm).into(),
-            _ => std::sync::Arc::default(),
-        };
-        built.push(Built {
-            wasm: out.wasm,
-            cwd: integration.then(|| root.to_path_buf()),
-            program: program.sources.display(&shown),
-            needs,
-            frames: Some(frames),
-            classes,
-        });
+        for wasm in programs {
+            let frames = Frames {
+                positions: std::sync::Arc::clone(&positions),
+                table: std::sync::OnceLock::new(),
+                doc: doc.map(|d| (d.path.clone(), d.file.clone(), d.test.lines.clone())),
+                member: member.map(str::to_owned),
+            };
+            // Only a property case reads the classes, once per program.
+            let classes = match &wasm {
+                Some(wasm) if property => frames.classes(wasm).into(),
+                _ => std::sync::Arc::default(),
+            };
+            built.push(Built {
+                wasm,
+                cwd: integration.then(|| root.to_path_buf()),
+                program: program.sources.display(&shown),
+                needs: needs.clone(),
+                frames: Some(frames),
+                classes,
+            });
+        }
     }
     if let Some(m) = member {
         for d in &mut diags {
@@ -2567,6 +2586,7 @@ mod tests {
             expect_panic: None,
             unsupported: None,
             run: None,
+            chunk: 0,
         }
     }
 

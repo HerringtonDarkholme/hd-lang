@@ -459,6 +459,7 @@ impl Program {
             c_tables: self.c_tables,
             // `HD_WAT` names every function of the module's text.
             instruction_origins: crate::wat::requested(),
+            test_chunks: None,
             std_leaf: None,
             checked: false,
             report: false,

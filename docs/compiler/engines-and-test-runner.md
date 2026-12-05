@@ -203,7 +203,9 @@ Neither overrides Wasmtime's register allocator.
    - **Why one program.** Each program collects, links and compiles its
      own copy of the shared code: std's collections, formatting, `Debug`
      and the `std.testing` harness. With one program, shared code is
-     collected, linked and compiled once.
+     collected, linked and compiled once. A suite large enough that its
+     cases' instances cost more than another program is split into
+     chunks (below); a small suite stays one program.
    - **Integration test files join it (#2637).** One program per file
      collected, linked and compiled the shared code once per file: 1,200
      cases in 20 modules and 30 files took 1.45 s cold, 31 builds of about
@@ -231,17 +233,71 @@ Neither overrides Wasmtime's register allocator.
    `hd test` still reports it. `--affected` selects whole modules' cases
    the same way (crates/hd_command/DESIGN.md §7.4).
 
-The price of one program: every case's fresh instance pays for the
-whole program, not its own module. On Node, `WebAssembly.instantiate`
-allocates per-instance arrays sized by the program's defined function
-count: measured on Node 26.13.1 (Apple arm64), about 27 µs plus 5.2 ns
-per defined function per instance (#2035). A suite of K cases defines at
-least one function per case, so it pays K × functions, quadratic in the
-suite's size: about 104 µs per case at 20,000 cases. wasmtime's
-`InstancePre` instantiate has no per-function cost. Every instance also
-builds every immutable constant global of the program, so a case pays
-for constants its module never reads. The dispatch tree above (#2049)
-bounds each function's size, not the instance's cost.
+**Chunks (#2035).** Every case's fresh instance pays for its whole
+program. On Node, `WebAssembly.instantiate` allocates per-instance arrays
+sized by the program's defined function count, and the instance's garbage
+collection walks them. One program of K cases and F functions, with F
+growing with K, costs K × F: quadratic in the suite. wasmtime's
+`InstancePre` instantiate has no per-function cost. So `hd test` builds
+the package's test program as chunks: programs whose defined functions
+are close to what their own cases reach.
+
+- **The price** (measured on Node 26.13.1, Apple arm64, in the runner).
+  A case costs b × F, with b ≈ 4 ns per defined function per instance
+  (1.9 ns instantiate, 2.1 ns garbage collection). One more chunk costs
+  c ≈ 80 ms: about 25 ms to collect and link it cold, 50 ms for its
+  worker thread, 1 ms of V8 compile, since V8 compiles lazily. It links
+  its own copy of the code its cases share, from the run's cached `owned`
+  bodies, at ℓ ≈ 30 µs per shared function. A chunk of k cases that reach
+  F functions, of which its first case alone reaches S, costs each case
+  b × F + (c + ℓ × S) / k. `hd_driver::ChunkPrice::MEASURED` holds c / b
+  and ℓ / b in function-instances.
+- **The partition** (`hd_driver::chunks::partition`). The reach graph has
+  a node per collected instance, vtable, init unit, and module group (its
+  init units). Its edges are the collected call targets, vtable slots, unit
+  bodies and dependencies, in compressed rows. A case's roots are its body,
+  its report and its module's group. The cases are walked in content
+  order. Each walk marks the nodes it reaches with the chunk's stamp, so a
+  case costs only what its chunk had not reached. The chunk closes once
+  k × (F − S) ≥ c / b + (ℓ / b) × S, where the two per-case terms balance,
+  as a page size does. It ends before the closing case's module, so a
+  module's cases and its init stay in one chunk. A module that began the
+  chunk and is larger than one is split after the closing case. Each
+  chunk walks each node it reaches once and each case at most twice, so
+  the partition is linear in the chunks' reach sets. A program whose
+  cases × functions is below the price of one chunk is not partitioned:
+  a small suite is one program, as before.
+- **Building.** The whole-program ownership pass runs once over the full
+  collection. Each chunk is then collected from its cases' roots and
+  linked in parallel, numbering its cases and module inits from 0
+  (`TestCase::chunk`, `Output::chunks`). The link entry stores the chunks
+  behind a manifest of their case counts, so a warm run reads them
+  without collecting.
+- **Running.** `hd test` makes each chunk its own program, and each case
+  names its chunk. On Node, a batch's programs compile at once and each
+  takes the share of the `--jobs` budget its cases have, at least one
+  worker. wasmtime makes one `InstancePre` per chunk. Results go through
+  the one release cursor in content order. Output, case order and
+  `repro:` lines are those of one program.
+- **Measured.** A generated suite of 20,000 cases in 1,000 modules of
+  five functions each builds 5 chunks of about 5,000 functions; one
+  program has 25,183. Node, warm, one job: 6.6 s to 4.6 s; eight jobs:
+  4.3 s to 3.0 s. Wasmtime: unchanged, 1.8 s warm. Each instance's work
+  is pinned by count:
+  `per_instance_work_is_the_same_at_ten_times_the_cases`
+  (`hd_driver` tests, `test_plan.rs`). `tools/` (372 cases) and 2,000
+  generated cases stay one program.
+- **Prior art.** Bazel's `shard_count`, nextest's `--partition` and Jest's
+  workers all split one built test target. Bazel and nextest split by
+  index or hash across processes or machines. Jest splits by test file,
+  and each file gets its own module registry. hd differs in three ways.
+  A chunk changes what is built: it links only what its cases reach.
+  The count comes from the measured price, not a user setting. Chunks
+  are contiguous in content order and cut at modules, so reports need no
+  reordering and a module's init runs in one program. Every immutable
+  constant global of a chunk is still built per instance. The dispatch
+  tree above (#2049) bounds each function's size; chunks bound the
+  instance's.
 
 ### 19.2 Listing Cases
 
@@ -271,7 +327,7 @@ results: printed by the release cursor in content order
 On Node, one process supervises the command's test programs (`host/test.ts`).
 It compiles each module once and sends the `WebAssembly.Module` to fresh
 worker threads by structured clone. A single `--jobs` budget schedules
-case chunks across programs; each chunk keeps its property cases together.
+each program's cases in parts across workers; a part keeps its property cases together.
 Results carry their program index to the CLI's existing release cursor.
 The process runs in the package directory, while each case keeps its own
 grants, arguments, seed, snapshot paths and temporary directory.

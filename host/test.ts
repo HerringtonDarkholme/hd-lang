@@ -36,6 +36,8 @@ import { exitPast } from "./node.ts";
 import { configureSignalRelay } from "./signals.ts";
 import { configOf, prestart, supervise } from "./test-run.ts";
 
+type Dynamic = ReturnType<typeof JSON.parse>;
+
 // Writes all of `text` to standard output. A pipe takes a long line, such
 // as one with many frames, in several writes, and refuses a write while
 // it is full.
@@ -82,19 +84,31 @@ async function runBatch(batch: ReturnType<typeof JSON.parse>) {
     config: ReturnType<typeof JSON.parse>;
     program: number;
   }[] = [];
+  const configs = batch.programs.map((entry: Dynamic) => configOf(entry.config));
+  // The programs compile at once; V8 compiles each function lazily.
+  const modules = await Promise.all(
+    batch.programs.map((entry: Dynamic, program: number) =>
+      configs[program].cases.length === 0 ? null : WebAssembly.compile(readFileSync(entry.wasm)),
+    ),
+  );
+  // Each program's share of the job budget, by its share of the cases, and
+  // at least one: a worker thread per share, so a test program split into
+  // chunks (docs/compiler/engines-and-test-runner.md §19.1) starts about
+  // `jobs` workers, plus one per chunk, not `jobs` per chunk.
+  const total = configs.reduce((sum: number, config: Dynamic) => sum + config.cases.length, 0);
   for (let program = 0; program < batch.programs.length; program++) {
-    const entry = batch.programs[program];
-    const config = configOf(entry.config);
-    if (config.cases.length === 0) {
+    const config = configs[program];
+    const module = modules[program];
+    if (module === null) {
       continue;
     }
-    const module = await WebAssembly.compile(readFileSync(entry.wasm));
-    const workers = Math.min(batch.jobs, config.cases.length);
-    const chunks = Array.from({ length: workers }, () => [] as ReturnType<typeof JSON.parse>[]);
+    const share = Math.ceil((batch.jobs * config.cases.length) / total);
+    const workers = Math.min(share, config.cases.length);
+    const parts = Array.from({ length: workers }, () => [] as Dynamic[]);
     for (let index = 0; index < config.cases.length; index++) {
-      chunks[index % workers].push(config.cases[index]);
+      parts[index % workers].push(config.cases[index]);
     }
-    for (const cases of chunks) {
+    for (const cases of parts) {
       tasks.push({ module, config: { ...config, cases }, program });
     }
   }
