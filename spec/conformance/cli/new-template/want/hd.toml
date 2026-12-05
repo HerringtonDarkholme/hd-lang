@@ -1,0 +1,6 @@
+# The starter template.
+[package]
+name = "new-template" # hd new sets this name
+
+[capabilities]
+Console = true

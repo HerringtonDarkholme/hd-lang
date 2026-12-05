@@ -1,0 +1,84 @@
+# A git fast-import stream (spec/conformance/README.md, Local Remotes).
+# Fixed identities and dates make every commit hash the same on each run.
+commit refs/heads/main
+mark :1
+author Fixture <fixture@example.com> 1790000000 +0000
+committer Fixture <fixture@example.com> 1790000000 +0000
+data <<END
+templates: web 1.0.0 and api 0.1.0
+END
+M 644 inline README.md
+data <<END
+Templates, one per directory.
+END
+M 644 inline web/hd.toml
+data <<END
+[package]
+name = "web"
+
+[capabilities]
+Console = true
+END
+M 644 inline web/src/main.hd
+data <<END
+pub fn main() -> void $ Console:
+    println("web 1.0.0")
+END
+M 644 inline web/examples/demo/hd.toml
+data <<END
+[package]
+name = "demo"
+END
+M 644 inline web/examples/demo/src/lib.hd
+data <<END
+pub fn demo() -> i32:
+    1
+END
+M 644 inline api/hd.toml
+data <<END
+[package]
+name = "api"
+END
+M 644 inline api/src/lib.hd
+data <<END
+pub fn api() -> i32:
+    1
+END
+
+reset refs/tags/v9.0.0
+from :1
+
+reset refs/tags/web/v1.0.0
+from :1
+
+reset refs/tags/api/v0.1.0
+from :1
+
+commit refs/heads/main
+mark :2
+author Fixture <fixture@example.com> 1790003600 +0000
+committer Fixture <fixture@example.com> 1790003600 +0000
+data <<END
+web 1.1.0
+END
+M 644 inline web/src/main.hd
+data <<END
+pub fn main() -> void $ Console:
+    println("web 1.1.0")
+END
+
+reset refs/tags/web/v1.1.0
+from :2
+
+commit refs/heads/main
+mark :3
+author Fixture <fixture@example.com> 1790007200 +0000
+committer Fixture <fixture@example.com> 1790007200 +0000
+data <<END
+web after 1.1.0
+END
+M 644 inline web/src/main.hd
+data <<END
+pub fn main() -> void $ Console:
+    println("web head")
+END

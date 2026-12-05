@@ -1,0 +1,7 @@
+# The hd.toml of acme/workspace declares a workspace and no [package], so
+# hd new has no package name to set. Nothing is written.
+run: hd new -t github.com/acme/workspace app
+exit: 101
+stderr: hd: fetching github.com/acme/workspace@0.1.0
+stderr: error: the template github.com/acme/workspace@0.1.0 is no package: its hd.toml has no [package] section
+no-file: app

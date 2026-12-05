@@ -1,0 +1,12 @@
+# The template in the directory web/ of acme/templates takes the tags
+# web/vX.Y.Z, so its newest release is web/v1.1.0; v9.0.0 is the root's.
+# It copies web/ only: no README.md from the root, and no file of
+# web/examples/demo/, which holds its own hd.toml.
+run: hd new -t github.com/acme/templates/web app
+stderr: hd: fetching github.com/acme/templates/web@1.1.0
+same-text: app/hd.toml want/hd.toml
+same-text: app/src/main.hd want/main.hd
+no-file: app/README.md
+no-file: app/examples
+file: app/.git
+file: app/.gitignore

@@ -1,0 +1,15 @@
+# The root of acme/templates holds no hd.toml, so it is no template; the
+# message names the missing path and the packages below it. Nothing is
+# written.
+run: hd new -t github.com/acme/templates app
+exit: 101
+stderr: hd: fetching github.com/acme/templates@9.0.0
+stderr: error: github.com/acme/templates@9.0.0 is no package: the tag v9.0.0 has no hd.toml; found packages at api/, web/, web/examples/demo/; name one by its directory, as github.com/acme/templates/api
+no-file: app
+# The same for a directory with no hd.toml: docs/ has no tag, so its
+# version is the pseudo-version of main's head.
+run: hd new -t github.com/acme/templates/docs app
+exit: 101
+stderr: hd: fetching github.com/acme/templates/docs@0.0.0-20260921161320-ee35e7ea222e
+stderr: error: github.com/acme/templates/docs@0.0.0-20260921161320-ee35e7ea222e is no package: the commit ee35e7ea222e has no docs/hd.toml
+no-file: app

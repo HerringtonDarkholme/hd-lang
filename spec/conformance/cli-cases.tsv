@@ -36,6 +36,15 @@ new-path	cli.new.app,cli.new.lib,cli.new.test-name,cli.name.hyphen
 new-std	cli.name.std,cli.name.std.new,cli.exit.hd-failure
 new-vcs	cli.new.vcs,cli.new.vcs-none,cli.new.vcs.ignore
 new-existing	cli.new.lib,cli.new.existing,cli.exit.hd-failure
+new-template	cli.new.template,cli.new.template.target,cli.new.template.fetch,cli.new.template.latest,cli.new.template.files,cli.new.template.name,cli.new.template.gitignore,cli.new.template.rules,cli.new.here.dir,cli.new.vcs,cli.dep.query.latest,cli.dep.repo-url,cli.dep.git,cli.dep.tag
+new-template-version	cli.new.template,cli.new.template.fetch,cli.new.template.target,cli.dep.query.exact,cli.dep.tag,cli.new.vcs-none
+new-template-flags	cli.new.template,cli.new.template.name,cli.new.template.target,cli.new.template.only,cli.new.template.check-first,cli.new.vcs,cli.exit.hd-failure
+new-template-vcs-none	cli.new.template.rules,cli.new.template.gitignore,cli.new.vcs-none
+new-template-subdir	cli.new.template.fetch,cli.new.template.latest,cli.new.template.files,cli.new.template.name,cli.dep.tag,cli.dep.query.tags,cli.sum.tree,cli.new.vcs,cli.new.vcs.ignore
+new-template-untagged	cli.new.template.latest,cli.dep.query.latest.untagged,cli.new.template.name
+new-template-no-manifest	cli.new.template.no-manifest,cli.new.template.check-first,cli.dep.target.no-manifest,cli.exit.hd-failure
+new-template-no-package	cli.new.template.package,cli.new.template.check-first,cli.exit.hd-failure
+new-template-existing	cli.new.template.rules,cli.new.existing,cli.exit.hd-failure
 new-no-kind	cli.new.app,cli.new.kind.no-terminal,cli.exit.hd-failure
 doc-out	cli.doc.command,cli.doc.package,cli.doc.dir,cli.doc.files,cli.doc.root-page,cli.doc.llms,cli.doc.llms-full,cli.doc.markdown,cli.doc.relative,cli.doc.html,cli.doc.page,cli.doc.summary,cli.doc.item,cli.doc.anchor,cli.doc.signature,cli.doc.impls,cli.doc.concise,cli.doc.example,cli.doc.example.compile-fail
 doc-outside-package	cli.doc.package,cli.exit.hd-failure

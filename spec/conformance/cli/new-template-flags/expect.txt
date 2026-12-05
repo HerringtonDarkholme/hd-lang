@@ -1,0 +1,18 @@
+# -t is short for --template: both copy the same files, and each package
+# takes its own directory's name.
+run: hd new --template github.com/acme/starter long
+stderr: hd: fetching github.com/acme/starter@1.1.0
+run: hd new -t github.com/acme/starter short
+same-text: long/hd.toml want/long.toml
+same-text: short/hd.toml want/short.toml
+same-text: short/src/main.hd long/src/main.hd
+same-text: short/.gitignore long/.gitignore
+file: long/.git
+file: short/.git
+# A template takes no built-in kind, and is never a local path.
+run: hd new -t github.com/acme/starter --app app
+exit: 101
+no-file: app
+run: hd new -t ./long app
+exit: 101
+no-file: app

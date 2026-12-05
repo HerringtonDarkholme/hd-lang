@@ -344,7 +344,7 @@ impl<'a> Remote<'a> {
             } else {
                 let first = below[0].trim_end_matches('/');
                 format!(
-                    "; found packages at {}; add one by its directory, as {}/{first}",
+                    "; found packages at {}; name one by its directory, as {}/{first}",
                     below.join(", "),
                     host.path
                 )

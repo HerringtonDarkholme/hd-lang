@@ -1,0 +1,8 @@
+# src/main.hd exists already, and the template has one, so hd new writes
+# nothing: no hd.toml, no .gitignore, and no git repository.
+run: hd new -t github.com/acme/starter
+exit: 101
+no-file: hd.toml
+no-file: .gitignore
+no-file: .git
+same-text: src/main.hd want/main.hd

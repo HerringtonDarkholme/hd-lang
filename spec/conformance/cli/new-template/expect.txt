@@ -1,0 +1,12 @@
+# acme/starter has the releases v1.0.0 and v1.1.0, the pre-release
+# v2.0.0-rc.1, and a newer untagged commit on main. With no QUERY, hd new
+# copies v1.1.0, the newest release, into the working directory, names the
+# package after it, keeps the template's .gitignore, and runs git init.
+run: hd new --template github.com/acme/starter
+stderr: hd: fetching github.com/acme/starter@1.1.0
+same-text: hd.toml want/hd.toml
+same-text: .gitignore want/gitignore
+file: src/main.hd
+file: .git
+run: hd run
+stdout: starter 1.1.0

@@ -1,0 +1,6 @@
+# acme/plain has no version tag (release-1 is none), so hd new copies the
+# head of its default branch, main, at that commit's pseudo-version.
+run: hd new -t github.com/acme/plain --vcs none
+stderr: hd: fetching github.com/acme/plain@0.0.0-20260921151320-ecaddcc6ccbe
+run: hd run
+stdout: plain 2

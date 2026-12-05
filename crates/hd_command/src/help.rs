@@ -265,9 +265,11 @@ const COMMANDS: &[Command] = &[
     Command {
         name: "new",
         summary: "create a package in PATH, or in the current directory",
-        usage: "hd new [--app | --lib] [--pages] [--vcs none] [PATH]",
+        usage: "hd new [--app | --lib | -t TEMPLATE[@QUERY]] [--pages] [--vcs none] [PATH]",
         about: &[
             "Create an application or a library package in PATH, or in the current directory.",
+            "With --template, copy the files of the package TEMPLATE names instead, and name it after PATH.",
+            "TEMPLATE is OWNER/REPO[/DIR] on github.com, a host path, or a repository URL; QUERY is as in hd add, and none means the newest release.",
         ],
         flags: &[
             (
@@ -281,6 +283,10 @@ const COMMANDS: &[Command] = &[
             (
                 "--pages",
                 "also write a workflow that publishes the documentation to GitHub Pages",
+            ),
+            (
+                "-t, --template TEMPLATE[@QUERY]",
+                "copy a template package's files; its code never runs",
             ),
             ("--vcs none", "run no git init and write no .gitignore"),
         ],

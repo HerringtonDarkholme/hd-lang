@@ -1,0 +1,5 @@
+# @1.0.0 selects the tag v1.0.0, not the newest release v1.1.0.
+run: hd new --template github.com/acme/starter@1.0.0 --vcs none
+stderr: hd: fetching github.com/acme/starter@1.0.0
+run: hd run
+stdout: starter 1.0.0

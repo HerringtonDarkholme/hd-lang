@@ -1,0 +1,10 @@
+# --vcs none runs no git init and writes no .gitignore of its own.
+run: hd new -t github.com/acme/templates/web --vcs none web
+file: web/hd.toml
+no-file: web/.git
+no-file: web/.gitignore
+# A template's own .gitignore is one of its files, so it is copied.
+run: hd new -t github.com/acme/starter --vcs none starter
+file: starter/hd.toml
+file: starter/.gitignore
+no-file: starter/.git

@@ -13,7 +13,7 @@ use std::fmt::Write as _;
 
 use hd_deps::query::Query;
 use hd_deps::target::TargetForm;
-use hd_deps::{Cache, Edited, Mode, Remote, Source as _, Sum};
+use hd_deps::{Edited, Mode, Remote, Source as _, Sum};
 use hd_diag::{Code, Severity};
 use hd_project::{HostPath, Manifest, Requirement, Version};
 
@@ -305,9 +305,11 @@ fn commit(
 macro_rules! remote {
     ($remote:ident) => {
         let mut progress = |key: &str| eprintln!("hd: fetching {key}");
-        let mut $remote = Remote::new(Cache::new(crate::cache_root()), &mut progress);
+        let mut $remote =
+            hd_deps::Remote::new(hd_deps::Cache::new(crate::cache_root()), &mut progress);
     };
 }
+pub(crate) use remote;
 
 /// The error of a target, with its code, and the end of the command.
 fn target_fail(rep: &mut Reporter, code: Option<Code>, message: &str) -> ExitCode {
@@ -360,7 +362,11 @@ struct Plan {
 
 /// The `fetch-failed` message of a query other than an exact version,
 /// which also suggests one (`cli.dep.query.offline`).
-fn offline_hint((code, message): hd_deps::Failure, query: &Query, word: &str) -> hd_deps::Failure {
+pub(crate) fn offline_hint(
+    (code, message): hd_deps::Failure,
+    query: &Query,
+    word: &str,
+) -> hd_deps::Failure {
     if code == Some(Code::FetchFailed) && !matches!(query, Query::Exact(_)) {
         let (target, _) = hd_deps::target::split_target(word);
         let message = format!(

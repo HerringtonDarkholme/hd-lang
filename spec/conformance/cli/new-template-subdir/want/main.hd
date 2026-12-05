@@ -1,0 +1,2 @@
+pub fn main() -> void $ Console:
+    println("web 1.1.0")

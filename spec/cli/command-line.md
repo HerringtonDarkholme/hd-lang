@@ -39,7 +39,7 @@ says which program a command starts. Its diagnostic codes are in the
 | `hd check [--fix]`, `hd test [--release] [--engine NAME]` | work on the [package](#building-and-checking), or on one FILE; `hd check --fix` [applies safe checker fixes](#check-fixes); `hd test` is [always checked](#r-cli.profile.test) |
 | `hd lint [FILE] [--all] [--allow CODE] [--warn CODE] [--deny CODE] [--fix]` | [reports lint findings](#linting); `--fix` applies behavior-preserving lint fixes |
 | `hd doc [--private] [--out DIR] [--open]`, `hd doc NAME` | [writes the package's documentation](#documentation), or prints one item's |
-| `hd new [--app \| --lib] [--pages] [--vcs none] [PATH]` | [creates a package](#creating-a-package) |
+| `hd new [--app \| --lib \| -t TEMPLATE[@QUERY]] [--pages] [--vcs none] [PATH]` | [creates a package](#creating-a-package), or [one from a template](#templates) |
 | `hd add [--dev] [--name NAME] TARGET[@QUERY]...`, `hd update [NAME[@QUERY]]`, `hd remove NAME`, `hd fetch` | [change or fetch the package's dependencies](#dependency-commands) |
 | `hd install SOURCE`, `hd install --list`, `hd uninstall NAME` | [install, list or remove executable commands](#installing-executables) |
 | `hd clean`, `hd clean --cache` | [removes the package's build directory, or the dependency cache](#cleaning) |
@@ -1792,6 +1792,39 @@ jobs:
 
 > **Note.** [`cli.new.existing`](#r-cli.new.existing) covers the workflow
 > file too: when it exists already, `hd new` writes nothing.
+
+### Templates
+
+`hd new --template` creates a package from the files of a **template**, a
+package in a git repository:
+
+```sh
+hd new --template github.com/acme/hd-starter my-app   # its newest release
+hd new -t github.com/acme/hd-starter@2.4.0 my-app     # the tag v2.4.0
+hd new -t acme/templates/web my-app                   # the directory web/, at its newest web/vX.Y.Z tag
+hd new -t acme/templates my-app                       # error: no hd.toml at the root; found packages at web/
+```
+
+1. r[cli.new.template] `hd new --template TEMPLATE[@QUERY] [PATH]` creates the package in PATH from the files of the template that TEMPLATE names. `-t` is short for `--template`.
+2. r[cli.new.template.target] TEMPLATE is a fetched [target](#targets), by [`cli.dep.target.order`](#r-cli.dep.target.order), and QUERY is a [version query](#version-queries). A path target is an error.
+3. r[cli.new.template.fetch] `hd` fetches a template as it fetches a dependency, by [`cli.dep.repo-url`](#r-cli.dep.repo-url), [`cli.dep.git`](#r-cli.dep.git) and [`cli.dep.tag`](#r-cli.dep.tag). A version the cache holds needs no network.
+4. r[cli.new.template.latest] With no QUERY, the template's version is the one [`cli.dep.query.latest`](#r-cli.dep.query.latest) selects. Only a template with no version tag uses its default branch's head, by [`cli.dep.query.latest.untagged`](#r-cli.dep.query.latest.untagged).
+5. r[cli.new.template.files] The new package holds the files of the template's tree, by [`cli.sum.tree`](#r-cli.sum.tree), and no `.git` directory.
+6. r[cli.new.template.no-manifest] A template whose directory holds no `hd.toml` is an error that names that path, by [`cli.dep.target.no-manifest`](#r-cli.dep.target.no-manifest).
+7. r[cli.new.template.package] A template whose `hd.toml` has no `[package]` section is an error.
+8. r[cli.new.template.name] The copied `hd.toml` takes the new package's name as its `name` in `[package]`. Every other line and file is copied unchanged.
+9. r[cli.new.template.no-code] `hd new` runs no code from a template, as [`cli.dep.no-code`](#r-cli.dep.no-code) says of a dependency.
+10. r[cli.new.template.only] `--template` with `--app`, `--lib` or `--pages` is an error. With `--template`, `hd new` asks no question, so [`cli.new.kind.ask`](#r-cli.new.kind.ask) and [`cli.new.kind.no-terminal`](#r-cli.new.kind.no-terminal) do not apply.
+11. r[cli.new.template.rules] [`cli.new.here.dir`](#r-cli.new.here.dir), [`cli.new.existing`](#r-cli.new.existing), [`cli.new.workspace-member`](#r-cli.new.workspace-member), [`cli.new.vcs`](#r-cli.new.vcs) and [`cli.new.vcs-none`](#r-cli.new.vcs-none) apply to a template's files.
+12. r[cli.new.template.gitignore] A template's own `.gitignore` is copied as any other file, even with `--vcs none`. [`cli.new.vcs`](#r-cli.new.vcs) then writes no `.gitignore` of its own.
+13. r[cli.new.template.check-first] `hd new` fetches and checks the template before it writes any file, so a template error writes nothing.
+
+> **Why.** cargo-generate, degit and `pnpm create` start a project from a
+> repository's files. A template is named and versioned as a dependency
+> is, so one host path and tag scheme serves both. Unlike `npm init`, which
+> runs the package's code, `hd new` runs nothing: a template is untrusted
+> code. Renaming the package is the one edit, since other placeholders would
+> need a template language.
 
 ## REPL
 

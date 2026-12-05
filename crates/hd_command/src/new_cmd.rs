@@ -1,12 +1,16 @@
-//! `hd new [--app | --lib] [--pages] [--vcs none] [PATH]` (Creating A
-//! Package, `cli.new.*`): the files of a new application or library, with
-//! a passing integration test, a git repository unless asked not to, and
-//! membership in an enclosing workspace.
+//! `hd new [--app | --lib | -t TEMPLATE[@QUERY]] [--pages] [--vcs none]
+//! [PATH]` (Creating A Package, `cli.new.*`): the files of a new
+//! application or library, with a passing integration test, or the files of
+//! a template package (`cli.new.template.*`); then a git repository unless
+//! asked not to, and membership in an enclosing workspace.
 
 use std::ffi::OsString;
 use std::io::{BufRead as _, IsTerminal as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+
+use hd_deps::Source as _;
+use hd_deps::target::TargetForm;
 
 use crate::{disk, fail};
 
@@ -20,14 +24,20 @@ struct Options {
     kind: Option<Kind>,
     pages: bool,
     vcs: bool,
+    /// The `TEMPLATE[@QUERY]` word of `--template` (`cli.new.template`).
+    template: Option<String>,
     path: Option<PathBuf>,
 }
+
+/// The files of a new package, by path below its directory.
+type Files = Vec<(String, Vec<u8>)>;
 
 fn options(args: &[OsString]) -> Result<Options, String> {
     let mut o = Options {
         kind: None,
         pages: false,
         vcs: true,
+        template: None,
         path: None,
     };
     let mut words = args.iter();
@@ -45,6 +55,17 @@ fn options(args: &[OsString]) -> Result<Options, String> {
             o.kind = Some(k);
         } else if text == "--pages" {
             o.pages = true;
+        } else if text == "-t" || text == "--template" || text.starts_with("--template=") {
+            let value = match text.strip_prefix("--template=") {
+                Some(v) => v.to_owned(),
+                None => words
+                    .next()
+                    .map(|v| v.to_string_lossy().into_owned())
+                    .ok_or("`--template` needs a value: TEMPLATE[@QUERY]")?,
+            };
+            if o.template.replace(value).is_some() {
+                return Err("`hd new` takes at most one `--template`".to_owned());
+            }
         } else if text == "--vcs" || text.starts_with("--vcs=") {
             let value = match text.strip_prefix("--vcs=") {
                 Some(v) => v.to_owned(),
@@ -61,6 +82,19 @@ fn options(args: &[OsString]) -> Result<Options, String> {
             return Err(format!("`hd new` has no option `{text}`"));
         } else if o.path.replace(PathBuf::from(a)).is_some() {
             return Err("`hd new` takes at most one PATH".to_owned());
+        }
+    }
+    // `cli.new.template.only`.
+    if o.template.is_some() {
+        let flag = match o.kind {
+            Some(Kind::App) => Some("--app"),
+            Some(Kind::Lib) => Some("--lib"),
+            None => o.pages.then_some("--pages"),
+        };
+        if let Some(flag) = flag {
+            return Err(format!(
+                "`--template` takes the template's files as they are, so it takes no `{flag}`"
+            ));
         }
     }
     Ok(o)
@@ -101,7 +135,8 @@ fn valid_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
-/// The files of the new package, by path below its directory.
+/// The files of a new application or library, by path below its
+/// directory.
 fn files(kind: Kind, name: &str, pages: bool) -> Vec<(String, String)> {
     let ident = hd_project::package_ident(name);
     let mut out = vec![(
@@ -179,6 +214,62 @@ jobs:
     )
 }
 
+/// The files of the template that `word` names, with `name` as the name in
+/// its `hd.toml`, and the template's `HOST_PATH@VERSION`
+/// (`cli.new.template.*`). The template is a fetched target, resolved and
+/// fetched into the version cache as a dependency is, so a version the
+/// cache holds needs no network; `hd` reads its files and runs none of them.
+fn template(word: &str, name: &str) -> Result<(Files, String), String> {
+    let target = hd_deps::target::parse_target(word)?;
+    let TargetForm::Host(host) = target.form else {
+        return Err(format!(
+            "the template `{word}` is a local path; a template is a repository, named as OWNER/REPO[/DIR], a host path, or a repository URL"
+        ));
+    };
+    let query = hd_deps::query::parse_query(target.query.as_deref())?;
+    crate::dep_cmd::remote!(remote);
+    let hint = |f| crate::dep_cmd::offline_hint(f, &query, word).1;
+    let version = remote.resolve(&host, &query).map_err(hint)?.version;
+    let entry = remote.entry(&host, &version).map_err(hint)?;
+    let shown = format!("{}@{version}", host.path);
+    let read = |path: &str| {
+        let full = entry.dir.join(path);
+        std::fs::read(&full).map_err(|e| format!("{}: {e}", full.display()))
+    };
+    let paths = hd_deps::sum::tree_files(&entry.dir)
+        .map_err(|e| format!("{}: {e}", entry.dir.display()))?;
+    let mut files = Vec::with_capacity(paths.len());
+    for path in paths {
+        let mut content = read(&path)?;
+        if path == "hd.toml" {
+            content = named_manifest(content, name, &shown)?;
+        }
+        files.push((path, content));
+    }
+    Ok((files, shown))
+}
+
+/// A template's `hd.toml` with `name` as its package's name
+/// (`cli.new.template.name`), its other text as it is.
+fn named_manifest(content: Vec<u8>, name: &str, shown: &str) -> Result<Vec<u8>, String> {
+    let text = String::from_utf8(content)
+        .map_err(|_| format!("the template {shown} has an hd.toml that is not UTF-8"))?;
+    let manifest =
+        hd_project::parse_manifest(&text).map_err(|e| format!("{shown}: hd.toml: {e}"))?;
+    if !manifest.declares_package {
+        return Err(format!(
+            "the template {shown} is no package: its hd.toml has no [package] section"
+        ));
+    }
+    hd_project::edit::set_key(&text, "package", "name", name)
+        .map(String::into_bytes)
+        .ok_or_else(|| {
+            format!(
+                "the template {shown} writes its package's name in a form that `hd new` cannot set; write `name = \"...\"` under [package]"
+            )
+        })
+}
+
 /// Whether `dir` lies inside a git repository (`cli.new.vcs`).
 fn in_git_repository(dir: &Path) -> bool {
     dir.ancestors().any(|d| d.join(".git").exists())
@@ -189,7 +280,7 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
         Ok(o) => o,
         Err(e) => return fail(&e),
     };
-    if o.kind.is_none() {
+    if o.kind.is_none() && o.template.is_none() {
         // `cli.new.kind.no-terminal`: never a kind of its own choosing.
         if !std::io::stdin().is_terminal() {
             return fail(
@@ -226,7 +317,19 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
         // `cli.name.std.new`, before any write.
         return fail("no package is named `std`, the standard library's name; choose another name");
     }
-    let files = files(kind, &name, o.pages);
+    let (files, from): (Files, Option<String>) = match &o.template {
+        Some(word) => match template(word, &name) {
+            Ok((files, shown)) => (files, Some(shown)),
+            Err(e) => return fail(&e),
+        },
+        None => (
+            files(kind, &name, o.pages)
+                .into_iter()
+                .map(|(p, t)| (p, t.into_bytes()))
+                .collect(),
+            None,
+        ),
+    };
     // `cli.new.existing`: one existing file stops it before any write.
     if let Some((path, _)) = files.iter().find(|(p, _)| dir.join(p).exists()) {
         return fail(&format!(
@@ -235,7 +338,9 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
         ));
     }
     let vcs = o.vcs && !in_git_repository(&dir);
-    if vcs && dir.join(".gitignore").exists() {
+    // `cli.new.template.gitignore`: a template's own `.gitignore` stays.
+    let ignore = vcs && !files.iter().any(|(p, _)| p == ".gitignore");
+    if ignore && dir.join(".gitignore").exists() {
         return fail(&format!(
             "`{}` exists already, so `hd new` writes nothing",
             dir.join(".gitignore").display()
@@ -271,9 +376,9 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
                 dir.display()
             ));
         }
-        if let Err(e) = std::fs::write(dir.join(".gitignore"), "/build/\n") {
-            return fail(&format!("{}: {e}", dir.join(".gitignore").display()));
-        }
+    }
+    if ignore && let Err(e) = std::fs::write(dir.join(".gitignore"), "/build/\n") {
+        return fail(&format!("{}: {e}", dir.join(".gitignore").display()));
     }
     // `cli.new.workspace-member`.
     if let Some((manifest, text)) = workspace
@@ -281,11 +386,13 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
     {
         return fail(&format!("{}: {e}", manifest.display()));
     }
-    let what = match kind {
-        Kind::App => "application",
-        Kind::Lib => "library",
+    let what = match (&from, kind) {
+        (Some(_), _) => "package",
+        (None, Kind::App) => "application package",
+        (None, Kind::Lib) => "library package",
     };
-    println!("created {what} package `{name}` in {}", dir.display());
+    let from = from.map_or_else(String::new, |shown| format!(" from {shown}"));
+    println!("created {what} `{name}` in {}{from}", dir.display());
     ExitCode::SUCCESS
 }
 
@@ -316,4 +423,47 @@ fn workspace_of(dir: &Path) -> Result<Option<(PathBuf, String)>, String> {
         return Ok(None);
     }
     Ok(hd_project::edit::add_member(&text, &rel).map(|t| (manifest, t)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Kind, options};
+    use std::ffi::OsString;
+
+    fn args(words: &[&str]) -> Vec<OsString> {
+        words.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn template_flag_forms_agree() {
+        for words in [
+            &["-t", "acme/starter@1.0.0", "app"][..],
+            &["--template", "acme/starter@1.0.0", "app"],
+            &["--template=acme/starter@1.0.0", "app"],
+            &["app", "-t", "acme/starter@1.0.0"],
+        ] {
+            let o = options(&args(words)).unwrap_or_else(|e| panic!("{words:?}: {e}"));
+            assert_eq!(
+                o.template.as_deref(),
+                Some("acme/starter@1.0.0"),
+                "{words:?}"
+            );
+            assert_eq!(o.path.as_deref(), Some(std::path::Path::new("app")));
+            assert!(o.kind.is_none() && !o.pages && o.vcs);
+        }
+        let o = options(&args(&["-t", "acme/starter", "--vcs", "none"])).expect("vcs none");
+        assert!(!o.vcs);
+    }
+
+    #[test]
+    fn a_template_takes_no_builtin_kind_or_pages() {
+        for flag in ["--app", "--lib", "--pages"] {
+            let e = options(&args(&["-t", "acme/starter", flag])).err();
+            assert!(e.is_some_and(|e| e.contains(flag)), "{flag}");
+        }
+        assert!(options(&args(&["-t"])).is_err());
+        assert!(options(&args(&["-t", "a/b", "--template", "c/d"])).is_err());
+        let o = options(&args(&["--lib"])).expect("lib");
+        assert!(o.kind == Some(Kind::Lib) && o.template.is_none());
+    }
 }
