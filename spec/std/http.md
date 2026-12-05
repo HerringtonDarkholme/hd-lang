@@ -1331,7 +1331,7 @@ impl WireServer for Closed:
 runs `serve!`, and reads the responses:
 
 ```hd
-use std.http.{Request, Response, ScriptedServer, serve}
+use std.http.{HttpServer, Request, Response, ScriptedServer, serve}
 use std.url.Url
 
 fn hello!(_request: Request) -> Response:
