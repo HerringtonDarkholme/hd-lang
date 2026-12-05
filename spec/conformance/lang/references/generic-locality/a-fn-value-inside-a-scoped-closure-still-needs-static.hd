@@ -1,0 +1,13 @@
+# test: a fn value inside a scoped closure still needs 'static to capture a type parameter's value
+# Spec 13 Generic Locality: ref.generic.static.capture, ref.generic.static.capture.scoped.
+use std.ops.Fn
+
+fn run[F < Fn() -> bool](f: F) -> bool:
+    f()
+
+fn nested[T](value: T) -> bool:
+    run(fn() -> bool:
+        inner := fn() -> T: value # diagnostic: local-reference-escapes
+        _ := inner()
+        true
+    )

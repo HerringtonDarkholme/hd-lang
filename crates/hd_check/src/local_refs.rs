@@ -954,9 +954,10 @@ impl Ck<'_, '_> {
     }
 
     /// `ref.local.escape.fn-capture`: the closure `n` captures a local
-    /// that holds a local reference, `self` of a `&self` method included.
-    /// A closure written for a bare `F < Fn(..)` parameter is scoped and
-    /// carries those origins instead (`ref.generic.outlives.argument`).
+    /// that holds a local reference, `self` of a `&self` method included,
+    /// or a value of a type parameter not bounded by `'static`. A closure
+    /// written for a bare `F < Fn(..)` parameter is scoped and carries
+    /// those origins instead (`ref.generic.outlives.argument`).
     /// Each rejected local reports once, at the outermost closure that
     /// captures it, with the fix-its of `ref.local.escape.fn-capture.fix`.
     pub(crate) fn local_ref_captures(
@@ -981,7 +982,13 @@ impl Ck<'_, '_> {
                 self.fn_capture_fixes(n, l, t);
             } else if pool.has_param(t) && !self.meets_static(t) {
                 // `ref.generic.static.capture`: a capture of a type
-                // parameter's value needs the parameter's `'static`.
+                // parameter's value needs the parameter's `'static`,
+                // except in a scoped closure, which may capture what may
+                // hold a local reference as it may capture one
+                // (`ref.generic.static.capture.scoped`).
+                if scoped {
+                    continue;
+                }
                 self.ref_captured.insert(l);
                 self.log_undo(crate::trial::BodyUndo::RefCaptured(l));
                 let msg = format!(

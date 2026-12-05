@@ -1,0 +1,68 @@
+# test: a require block, a trailing block, a named argument and a FnMut argument capture a type parameter's values for the call
+# Spec 13 Generic Locality: ref.generic.static.capture, ref.generic.static.capture.scoped.
+use std.ops.{Fn, FnMut}
+
+trait Before:
+    fn before(&self, other: &Self) -> bool
+
+struct Key[T]:
+    at: i64
+    value: T
+
+struct Track[T]:
+    keys: List[Key[T]]
+
+## std.contract's require, declared here to keep the case in the language tier.
+fn require[F < Fn() -> bool](message: string, condition: F) -> void:
+    if !condition():
+        panic(message)
+
+fn in_order[T](keys: &List[Key[T]]) -> bool:
+    for i in 1..keys.len():
+        if keys[i].at < keys[i - 1].at:
+            return false
+    true
+
+fn check[F < Fn() -> bool](message: string, f: F) -> bool:
+    f()
+
+fn each[F < FnMut(i64) -> void](xs: List[i64], mut f: F) -> void:
+    for x in xs:
+        f(x)
+
+impl[T < Before] Track[T]:
+    fn new(keys: List[Key[T]]) -> Track[T]:
+        require("a track needs at least one key, in time order"):
+            !keys.is_empty() && in_order(&keys)
+        Track { keys }
+
+    fn push(&mut self, key: Key[T]) -> bool:
+        fits := check(
+            "in order",
+            f=fn() -> bool:
+                self.keys.is_empty() || self.keys[self.keys.len() - 1].value.before(&key.value)
+        )
+        if fits:
+            self.keys.push(key)
+        fits
+
+    fn shift(&mut self, by: List[i64], value: T) -> i64:
+        let mut moved = 0
+        each(by, fn(x):
+            _ := value.before(&value)
+            moved += x
+        )
+        moved
+
+struct Num:
+    n: i32
+
+impl Before for Num:
+    fn before(&self, other: &Num) -> bool:
+        self.n <= other.n
+
+let mut track = Track::new([Key { at: 0, value: Num { n: 1 } }])
+println(track.push(Key { at: 1, value: Num { n: 2 } }))
+println(track.push(Key { at: 2, value: Num { n: 0 } }))
+println(track.shift([1, 2], Num { n: 3 }))
+println(track.keys.len())

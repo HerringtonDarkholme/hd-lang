@@ -1397,9 +1397,10 @@ fn demo(u: User) -> string:
 2. r[ref.generic.static.no-local] A type meets `'static` when it holds no local reference other than a [static reference](#static-references), by [`ref.local.holding`](#r-ref.local.holding) and [`ref.local.holding.counted`](#r-ref.local.holding.counted), and each type parameter it names is bounded by `'static`. A function type always meets it, since a closure captures no local reference.
 3. r[ref.generic.static.error] At a call, a written or inferred type argument that does not meet `'static`, for a parameter bounded by it, is an error. Error: `local-reference-escapes`.
 4. r[ref.generic.static.impl] An implementation whose type parameter is bounded by `'static` applies only where that parameter's argument meets `'static`, as for any other bound.
-5. r[ref.generic.static.capture] A closure's capture whose type names a type parameter must meet `'static`. Error: `local-reference-escapes`.
-6. r[ref.generic.static.no-fix] Neither diagnostic has a fix-it.
-7. r[ref.generic.static.fn-conjunction] A generic callback that is kept past its call is bounded by both `'static` and `Fn(...)`. The bounds join with `&` in either order: `F < 'static & Fn(A) -> R` and `F < Fn(A) -> R & 'static` are equivalent.
+5. r[ref.generic.static.capture] A closure's capture whose type names a type parameter must meet `'static`, unless the closure may capture local references by [`ref.generic.outlives.argument`](#r-ref.generic.outlives.argument). Error: `local-reference-escapes`.
+6. r[ref.generic.static.capture.scoped] A closure that [`ref.generic.outlives.argument`](#r-ref.generic.outlives.argument) lets capture local references may capture a value of any type parameter, as a `require` block in a generic method reads the method's `T` arguments. The callee cannot keep such a closure past the call, so its captures reach no place that outlives the call.
+7. r[ref.generic.static.no-fix] Neither diagnostic has a fix-it.
+8. r[ref.generic.static.fn-conjunction] A generic callback that is kept past its call is bounded by both `'static` and `Fn(...)`. The bounds join with `&` in either order: `F < 'static & Fn(A) -> R` and `F < Fn(A) -> R & 'static` are equivalent.
 
 ```text
 struct User:

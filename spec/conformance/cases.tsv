@@ -6163,6 +6163,8 @@ lang/functions/function-types-and-values/lifetimes-in-function-types/type-mismat
 lang/functions/function-types-and-values/lifetimes-in-function-types/type-mismatch-a-static-input-function-passed-through-a-field.hd	type	reject:type-mismatch	lang/07-functions.md#r-fn.type.lifetime.input
 lang/references/generic-locality/static-bound-box-unbounded-parameter.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.generic.static.error
 lang/references/generic-locality/static-bound-capture-unbounded-parameter.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.generic.static.capture
+lang/references/generic-locality/scoped-closures-capture-type-parameter-values.hd	runtime	accept	lang/13-values-and-references.md#r-ref.generic.static.capture.scoped
+lang/references/generic-locality/a-fn-value-inside-a-scoped-closure-still-needs-static.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.generic.static.capture
 lang/references/generic-locality/static-bound-local-reference-argument.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.generic.static.error
 lang/references/generic-locality/an-index-assignment-stores-like-index-set.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.generic.store
 lang/references/generic-locality/an-index-assignment-of-a-caller-reference-runs-with-its-source.hd	runtime	accept	lang/13-values-and-references.md#r-ref.generic.store
