@@ -311,10 +311,6 @@ engine (the closure code field) has one place to live.
   cache entries. A `VERSION` bump misses every optimized pipeline; a
   flag or knob change misses only the pipelines that hold it. The
   profile stays a separate key part.
-- **Per-body passes read only what the code key covers.** A decision that
-  needs whole-program facts (for example, "this trait has one impl in the
-  program") cannot run per body, because code entries are shared across
-  programs. It would run at link, keyed by the link key.
 - **Deterministic output.** Passes iterate in instruction order, never
   over hash maps, and read no time, thread count or address.
 

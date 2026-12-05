@@ -74,12 +74,6 @@ edit from one key.
 | Package result | all of the above | sorted diagnostics, summary | package | no | |
 | Collect, Link | TIR, interfaces | Wasm | program | `link` per program; `owned` per std or package body and per generic instance in a dev build | `prog_key`; `owned_std_key`, `package_owned_key`, `instance_owned_key` |
 
-Planned, not built: per-instance code entries packed per unit group
-(`codepack`, `packhint`) and one `Emit` task per unit group with a miss
-(#49, point 4). Today `Link` emits and links every function of the
-program in one task on one thread (`hd_wasm::build`), and no code entry
-is written.
-
 Implementation differs: one `Coherence` task, not one per trait
 (`crates/hd_driver/src/lib.rs`, `fn coherence`). It runs when any
 interface changes, and checks again only the traits whose `coh_key`
@@ -137,7 +131,6 @@ Other necessary work is reported separately:
 - an edit to a top-level statement in a multi-module init group also
   reruns that unit's `InitOrder`;
 - any interface change reruns `Coherence` (§1.2);
-- `hd build` and `hd test` also re-emit the changed instances.
 
 The target holds for an edit that changes no exported semantic
 information. Work that correctness needs is never skipped to meet it.

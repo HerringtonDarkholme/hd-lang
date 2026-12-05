@@ -242,20 +242,10 @@ Planned, not built:
 
 - The edit-script fuzzer (§8.2) also builds: after each edit, an
   incremental `hd build` and a clean one must write identical bytes.
-- **Key completeness tests**, one per dependency kind of `code_key`: a
-  field added to a type in another module; a field added to a type that
-  reaches an unchanged generic body only as a type argument; an
-  associated-type binding changed in the selected impl; a callee's
-  signature changed; an inlined callee's body changed; a callee becoming
-  small enough to inline; an impl added that changes nothing; a tier
-  switch. Each must miss exactly the instances that touch it.
-- **A non-inlined callee's body edit:** the caller's code key hits, the
-  callee re-emits, and link resolves the caller's relocation to the new
-  callee entry.
 - **Provider order:** a function needing two providers, run with the
   interners ID-shifted so the keys' `Ty` order reverses. The bytes are
   identical, and each provider is still called in its own slot.
-- A verify mode that recomputes `check`, `code` and `link` entries on
+- A verify mode that recomputes `check` and `link` entries on
   hits and compares them.
 
 `wasmparser` reads linked modules in the driver's tests

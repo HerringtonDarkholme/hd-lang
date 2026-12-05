@@ -244,18 +244,6 @@ builds every immutable constant global of the program, so a case pays
 for constants its module never reads. The dispatch tree above (#2049)
 bounds each function's size, not the instance's cost.
 
-The decided fix (#2035, parked until a ticket for the per-instance code
-cache is filed) chunks the unit-test program into programs of
-bounded function count, still a fresh instance per case. Each extra
-chunk program costs about 35 ms to build, which prices a chunk at about
-2,048 to 4,096 cases: below that, one program stays cheaper, so suites
-of that size keep one program. Splitting needs shared code compiled once
-and linked into every chunk: relocatable per-instance code, with each instance's recorded reads
-([Lowered TIR](tir-v2.md#lowered-tir-what-a-backend-reads); its unit is
-the lowered body; no open issue tracks it). Without it, each chunk would
-collect and compile its own copy of std, which is what "Why one program"
-avoids, so chunking waits for that code cache.
-
 ### 19.2 Listing Cases
 
 - The `hd.runtime` section lists each case's export, name, kind (`it`,

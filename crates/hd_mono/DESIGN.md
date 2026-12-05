@@ -19,7 +19,7 @@ interfaces and does not reach around them:
 | types and rows | `hd_types` | the intern pool, stable paths for every `DefId`, and `StableHash` |
 | init order | `InitOrder` | statement order per module cycle |
 | test plan | `hd_driver` | test programs and their statically registered cases |
-| cache | `hd_cache` | `CacheStore`, the key rules of crates/hd_cache/DESIGN.md §5.3, entry framing, eviction; the back half writes `link` and, in a dev build, `owned` for std bodies, package bodies and generic instances (`code` entries are planned, #49) |
+| cache | `hd_cache` | `CacheStore`, the key rules of crates/hd_cache/DESIGN.md §5.3, entry framing, eviction; the back half writes `link` and, in a dev build, `owned` for std bodies, package bodies and generic instances |
 | scheduler | `hd_sched` | `TaskKind::Ext` tasks with dependencies on frontend tasks |
 | diagnostics | `hd_diag` | the `Diagnostic` record for the back half's own errors, such as instantiation depth |
 | determinism | | content order, local counters, no IDs in output or keys |
@@ -53,11 +53,8 @@ and every key follows crates/hd_cache/DESIGN.md §5.3's hygiene: no paths,
 no IDs, no thread counts. Link folds byte-identical functions (§13.7).
 `hd_run_wasmtime` compiles and runs outside the task graph.
 
-Implementation differs: there is no `Emit` task and no `code` entry.
 `Link` emits every instance of the program in one task, on one thread
-(`hd_wasm::build`), so every miss of the `link` entry emits the whole
-program again. The per-unit-group `Emit` and its code packs described
-below in §11.2, §11.3 and §13.8 are planned, not built (#49, point 4).
+(`hd_wasm::build`).
 
 ### 11.2 Stages
 
@@ -67,12 +64,6 @@ below in §11.2, §11.3 and §13.8 are planned, not built (#49, point 4).
 | Link | the instance set and its owned bodies | one Wasm module with its custom sections | program | one task: emission serial; the per-function cleanups of `Module::finish` on the task's threads (#2383) | `link` | §13.10 |
 | Compile (outside the task graph) | Wasm bytes, engine config | wasmtime's module | program and pipeline | no: one thread per module | Cranelift's code per function, in `clpack` entries (docs/compiler/engines-and-test-runner.md §18.2) | the module bytes and wasmtime's compatibility hash |
 | Instantiate and run | precompiled module, host | outcome, output | run or test case | test cases in parallel | no | none |
-
-Planned, not built (#49, point 4): an `Emit` stage per unit group (the
-unit of an instance's item) that writes each missed instance's Wasm
-body, relocations and line records into one `codepack` entry
-(crates/hd_cache/DESIGN.md §5.4), groups in parallel, and a `Link` that
-reads code entries.
 
 There is no MIR stage: the checker's TIR is the input of `Collect` and
 `Link`.
@@ -94,16 +85,12 @@ pub enum ExtTask {   // hd_sched
   from the manifest's use lists, so it is known before any check runs.
 - `Collect` looks up the program's `link` entry by the program fast key
   below. On a miss it collects the instance set and creates one `Link`.
-  Planned, not built (#49, point 4): code-entry lookups in `Collect` and
-  one `Emit` per unit group with a miss.
 - **The program fast key.** Before `Collect`, the driver computes
 
   ```text
   prog_key            = H("prog", toolchain_key, pipeline_hash, profile, root description,
                           sorted [(module path, tir_content_hash(m))] of the modules
                           reachable in the use graph)
-  tir_content_hash(m) = H(sorted [(item path, TIR hash, inline summary, dependency list)]
-                          of m's items, m's literal list (§13.8))
   ```
 
   Built: each module's content hash is its bodies' TIR hashes, its init
@@ -210,8 +197,7 @@ Panics run no suite: a panic is a trap
   during the fact's own evaluation panics at once, naming it
   ([`annot.fact.eval.reentrant`](../../spec/lang/14-annotations.md#r-annot.fact.eval.reentrant)). A fact that nothing reads is never collected, so it is never
   emitted. There is no compile-time evaluator, no evaluation budget, no
-  `fact` cache entry and no value-graph serialization; a changed fact
-  body changes only its own instance's code key.
+  `fact` cache entry and no value-graph serialization.
 - **Shared enum data initializes with its module.**
   Each variant's constructor and defaults are requirement-free bodies in
   the declaring module's group init function
@@ -253,8 +239,7 @@ Panics run no suite: a panic is a trap
   derivation block's line, in source order; a slot the block does not
   edit reuses the declaration's body. `VariantInfo.shared` reads the
   variant's shared-data globals. The bodies are in the module's TIR, so
-  a field edit changes the module's content hash, the program key and
-  the generated instances' code keys (`hd_driver/tests/all/structure_run.rs`).
+  a field edit changes the module's content hash and the program key (`hd_driver/tests/all/structure_run.rs`).
   Not carried yet, each a structured "not implemented" that stops a call
   at collection: a typed fact (`annot.typed-fact.check` needs the fact
   type's pattern), a member line whose list is not a list literal (a
@@ -353,7 +338,7 @@ separate from the profile:
   checks ([`cli.profile.test`](../../spec/cli/command-line.md#r-cli.profile.test)).
 - The driver takes the profile as a build input (`Packages::build_profile`,
   checked for every goal but a program), and the emitter reads it through
-  `ProgramEnv::build_profile`. `code_key` and `prog_key` hold it, so a
+  `ProgramEnv::build_profile`. `prog_key` holds it, so a
   debug and a release build never share code (#15).
 - The **pipeline** is not observable: dev or optimized. It decides which
   optimization passes run and the Cranelift setting. A program's output,
@@ -394,8 +379,7 @@ the baseline emission without any pass is defined there too.
 | debug-only checks: closed handles, deadlock reports with frame lists (§14.8) | by profile | by profile | planned, not built |
 
 Inlining walks the callee's generic TIR, mapped from its module's entry,
-under the composed substitution. The inlined items' TIR hashes join the
-instance's code key (§13.8). Escape facts and inlining decisions are
+under the composed substitution. Escape facts and inlining decisions are
 emission state, never written into TIR.
 
 **Implemented closure copies.** A2 specializes a higher-order callee on
@@ -446,9 +430,7 @@ starts. The walk asserts in compiler debug builds and CI:
 1. no `Param` type remains after substitution;
 2. every `TraitMethod` callee resolves to exactly one impl at the
    instance's types, by `select`'s head match and `Bind` steps (§13.2);
-3. every suspension point gets a resume case and a cancel case (§14.2);
-4. every relocation names a symbol in the program's instance, type, import
-   or global sets (§13.10).
+3. every suspension point gets a resume case and a cancel case (§14.2).
 
 A failure is an internal error naming the instance, with exit status 101.
 The linked module is then validated by `wasmparser`
@@ -570,16 +552,7 @@ A worklist walk, as rustc's collector does:
    column for calls, closures, coercions and host calls, substituting the
    instance's type arguments into each one's types.
 3. For each `Item` callee, push the callee with the substituted
-   arguments. Planned, not built: **in a pipeline that runs
-   `inline-trivial`, a callee that is always inlined is not pushed**
-   (the pipeline hash is in the code key): when its `inline_summary` says
-   it passes the trivial-inlining
-   test (§13.8), which reads only its own TIR, every caller inlines it, so
-   collection scans its body in place under the composed substitution and
-   pushes its callees instead. It is still pushed when it is used as a
-   value (a function reference, an adapter) or fills a vtable slot. This
-   removes 15 to 25 percent of emitted instances, mostly derive members,
-   `Option` helpers and getters.
+   arguments.
 4. For each `TraitMethod` callee, read its choice. An `Impl` choice
    names the impl; substitute its arguments. A `Bound` choice becomes a
    concrete trait reference under the substitution, and the solver's
@@ -707,14 +680,8 @@ A type argument that the item's representation summary marks move-only
 is keyed by its class (§13.2), so its instances share one key.
 
 The instance key is the instance's **symbol**: its logical name, which no
-body edit changes. Relocations name it, collection dedups by it, and
-folding and link order sort by it. The code entry key (§13.8) adds what
-the emitted bytes depend on, the item's own TIR hash included. At link,
-each symbol resolves to the code entry selected in this build.
-
-The body hash stays out of the symbol: with it, an edit to a callee's
-body would change the symbol its callers' cached code relocates to while
-their code keys still hit, and link would find a stale symbol.
+body edit changes. Collection dedups by it, and folding and link order
+sort by it.
 
 ### 13.4 The Instantiation Depth Limit
 
@@ -769,9 +736,7 @@ growing type) has no finite instance set.
   interface call names it: a table built before the first call of `m`
   leaves `m`'s slot pending, and that call (`Cx::note_dyn`) resolves
   every pending slot of `m` once. Cost: one visit per slot of a built
-  table, plus its target. Which slots a trait keeps depends on calls in
-  other instances, so a code key cannot read it from the instance's own
-  scan (`docs/compiler/tiering.md` §6.4). After the worklist drains,
+  table, plus its target. After the worklist drains,
   `Cx::fold_slot_facts` folds into each instance's `callee_reps` the
   kept slots of every trait whose table layout its code may read (a
   trait value type among its values, through references; its row keys;
@@ -894,9 +859,7 @@ There are no variadic generics. Tuples are ordinary types:
   Both a `Builtin` callee choice and `select`'s `Builtin` answer go
   through it; a `None` keeps emission's own lowering (`Inspectable`).
   `Collected::supplied` holds the bodies by `(method, tuple)`, and
-  emission reads them there. The code key's TIR hash is 0 for such an
-  instance: the instance key names the tuple, and the toolchain key covers
-  the generator and std. A rest member is read as the last element and
+  emission reads them there. A rest member is read as the last element and
   passed to `w.rest` (`annot.walk.rest`); std's default `rest` panics
   instead of calling `member` (`annot.walk.rest.default`), and the checker
   builds no rest tuple value yet.
@@ -950,64 +913,25 @@ Cost: one walk of every body and one map entry per function. On
 218,930 bytes to 515 functions and 198,344 bytes, and Link takes 1.5 ms
 more (57.0 to 58.5 ms); wall time is unchanged.
 
-### 13.8 Code Entries
-
-`Emit(inst)` lowers one instance to Wasm with `wasm-encoder` into a
-code entry, `hd_wasm::Code`, which its unit group's `codepack` stores
-(docs/compiler/data-structures.md §3.22):
-
-```rust
-pub struct Code {
-    pub params: Vec<VT>,
-    pub results: Vec<VT>,
-    pub body: Vec<u8>,              // locals and instructions; index immediates as 5-byte padded LEBs
-    pub relocs: Vec<(u32, Reloc)>,  // sorted by offset
-    pub lines: Vec<(u32, u32)>,     // offset of each call that starts a new anchor -> TIR instruction index
-    pub parts: Vec<(Part, Code)>,   // a suspending instance's f$body, f$poll, f$cancel
-}
-pub enum Reloc {
-    Func(Sym),     // an instance, an import, or a runtime helper (a literal's getter among them)
-    Type(WTy),     // a canonical Wasm type descriptor
-    Global(GSym),  // module storage, runtime globals and immutable constants (witnesses and their fields, closures)
-}
-```
-
-An anchor is the item, known from the function's name, and a TIR
-instruction index: no byte offset, no line. There is no site record: a
-panic's site is its stub caller's `lines` row (crates/hd_wasm/DESIGN.md
-§15.9).
+### 13.8 Layout Hashes And Positions
 
 **Recursive descriptors.** A type naming a recursion group
 ([crates/hd_wasm/DESIGN.md §15.3](../hd_wasm/DESIGN.md#153-recursive-types)) is
-the group and a member index. The entry's bytes start with its type
-table: each distinct descriptor and group the entry names, directly or inside another, once
-and after the ones it names. A row names the descriptors it holds, and a
-member's group, by their places; so do the signature, the `Type`
-relocations and the types inside symbols. No descriptor is written twice
-and no row nests another. Link decodes the table once per entry, and
-equal descriptors come back as one shared value (on one large `main`,
-1.88 MB of entry became 36 KB, and its decode 14 ms became 0.6 ms).
+the group and a member index.
 
 **Stable numbering.** An emitted body holds no
 program-wide dense number that changes when something is added
 elsewhere, apart from function indices in `call`, which wasmtime's
 per-function cache abstracts, and the measured exceptions of
 [docs/compiler/lowering-catalog.md](../../docs/compiler/lowering-catalog.md#numbering) (type immediates,
-direct constant globals, `ref.func`). So there is no
-`Site` relocation: a site is the code offset of its stub call
-(crates/hd_wasm/DESIGN.md §15.5). There is no `Data` relocation in a
-body: only the literal getters name the data segment, and a literal use
-is a call of its getter, keyed by the literal's bytes
-(crates/hd_wasm/DESIGN.md §15.4). So the relocation kinds are `Func`,
-`Type` and `Global`. Context key ids are content hashes written as
+direct constant globals, `ref.func`). Context key ids are content hashes written as
 constants. An index space that leaves fewer than 95 percent of functions
 hitting wasmtime's cache after one addition moves behind a getter.
 
-**Positions.** A code entry holds no source
-position. A site or a statement line is an **anchor**: the item's stable
+**Positions.** A site or a statement line is an **anchor**: the item's stable
 path and the index of a TIR instruction in its body. Instruction indices
 do not move when a comment or a blank line is added, so the TIR hash
-leaves the span columns out, and so do code keys, the fold key and
+leaves the span columns out, and so do the fold key and
 `prog_key`. A panic's reported location is still program output, so an
 anchor is resolved against the current sources whenever a location is
 printed:
@@ -1031,25 +955,6 @@ printed:
 So a comment edit above a panic changes the line it reports and nothing
 that is compiled or cached.
 
-```text
-code_key = H("code", toolchain_key, pipeline_hash, profile, instance_key, tir_hash(item),
-             sorted [(stable path, per-item interface hash)] of every item its TIR names,
-             sorted [layout_hash(T)] of every type the instance lays out,
-             sorted [(impl stable path, impl interface hash)] of every impl collection
-                    selected for it, for calls and for associated-type projections,
-             sorted [(callee instance_key after A1 classification, inline_summary(callee))]
-                    of every direct callee,
-             sorted [(stable path, tir_hash)] of every item inlined into it,
-             sorted [(literal hash, module-local number)] of every pooled literal it reads)
-
-layout_hash(T)       = H(canonical Wasm layout descriptor of T, and of every type
-                         reachable through its fields), memoized per type per run
-inline_summary(f)    = H("no-inline") when the trivial-inlining test (§12.6) fails on f's TIR,
-                       else H("inline", tir_hash(f)); stored per item in the `tir` entry
-pipeline_hash        = H(pipeline name, each pass's name, version and parameters,
-                         emit options, engine options)   (docs/compiler/tiering.md §6.4)
-```
-
 **`layout_hash` as built.** It hashes `canon(T)` and the
 declarations of every item `T` names and of every item their declared
 types name (fields, payloads, trait method signatures), however far, not
@@ -1063,57 +968,12 @@ declarations `T` reaches enter as one Merkle hash over `T`'s parts
 then each part's reach hash), memoized per type for the build, so each
 distinct type is hashed once however deep a nest of them is (#1915).
 
-Implementation differs: no per-instance code entry exists, and
-`hd_cache` has no `code_key`. The per-group code cache left with the Wasm
-GC backend (`dc358a56e`); `Link` emits the whole program on every miss of
-its `link` entry (`crates/hd_cache/DESIGN.md` §5.2).
-
-`pipeline_hash` replaces the earlier `tier` key part, and the profile is
-a separate part, since `hd test --release` pairs the test profile with
-the optimized pipeline. A pass version bump misses only the pipeline that
-holds the pass.
-
-**The dependency set is what collection and emission read, not what the
-generic TIR names.** Generic TIR does not name the concrete types,
-projected associated types and impls that appear under a substitution
-Collection already finds all of them for this
-instance before `Emit` runs, so the key is computed from collection's
-record of the instance:
-
-- **Type arguments and laid-out types.** `layout_hash` covers a field
-  added to `User` even when `User` reaches the instance only as a type
-  argument of an unchanged generic body.
-- **Selected impls.** A trait call or a projection resolved at the
-  concrete type names the selected impl. Its interface hash covers its
-  method signatures and associated-type bindings.
-- **Callees.** A call is a relocation to the callee's symbol, so a
-  callee's body does not reach the caller's bytes. Its signature does,
-  through its interface hash, and so does the decision whether to inline
-  it. `inline_summary` changes only when a callee's body changes and the
-  callee is or becomes small enough to inline. So a body edit to a large
-  callee re-emits no caller.
-- **Callee representation summaries.** The
-  callee's instance key in the list is the one after A1 classification
-  (§13.2): `first[REF]` or `first[Point]`. It picks the symbol the caller
-  relocates to and whether the caller casts the result. So a change to a
-  callee's summary, such as a new bound, re-emits its callers even when
-  their own TIR is unchanged.
-- **Runtime helpers** are generated by the compiler, so `toolchain_key`
-  covers them.
-
-Any new read that emission adds must join this list in the same change.
-
-- An edit to one private function re-emits its own instances, plus the
-  instances that inlined it, plus callers for which it became inlinable
-  or stopped being inlinable. Every other code entry is shared by `main`,
-  the tests and other worktrees.
-
 ### 13.9 What Instances Cost
 
 | Cost | Control |
 | --- | --- |
 | number of instances | reachability; folding; rows are not type arguments |
-| emission time | one walk of each instance's owned body; cached only as the program's `link` entry |
+| emission time | one walk of each instance's owned body |
 | type section size | structural canonicalization and dedup at link (§15.3) |
 | Cranelift time | wasmtime's per-function cache |
 
@@ -1128,15 +988,13 @@ largest source (27 percent of instances), then iterator chains (14
 percent), then `List` and `Map` methods (17 percent together). Skipping
 always-inlined callees (§13.2) and the compact `hd.names` section
 (about 120 KB at 10k lines) are the largest levers for bytes; stable
-numbering, packs and filtered test programs are the largest for latency.
+numbering and filtered test programs are the largest for latency.
 
 
 ### 13.10 The Link Step
 
 `Link(P)` emits every instance of the program in one task, on one
-thread (`hd_wasm::build`), and links them into one module. Code entries
-and code packs are planned, not built (#49), so every miss of the `link`
-entry emits the whole program again.
+thread (`hd_wasm::build`), and links them into one module.
 
 - **Order.** Instances, runtime helpers, imports and static data are
   numbered in content order, so the bytes do not depend on threads or
@@ -1242,7 +1100,7 @@ decrements `live`, and returns the old value as an `Option`
 when the table fills and adds one to `grown`, since the entries move.
 
 **Other key types.** The key bound is already checked
-(`Map[K < Eq & Hash, V]`, `types.map-key.declared-bound`): at Emit,
+(`Map[K < Eq & Hash, V]`, `types.map-key.declared-bound`): at emission,
 `MapGet`/`MapSet`/`MapRemove` hash with a monomorphized call of
 `std.rt.hash.hash_key` at the substituted key type, which feeds the
 key type's `Hash` implementation a foldhash 0.2 fast hasher with the
@@ -1382,7 +1240,7 @@ The checked/wrapping choice is selected by the build profile for the
 operator forms (`types.arith.checked` vs `types.arith.release`) and
 by the method name for the explicit `checked_*`/`wrapping_*`/
 `saturating_*` forms (identical in every build,
-`types.arith.always`). Code entries are per profile: debug-checked
+`types.arith.always`). Cache entries are per profile: debug-checked
 and release-wrapped sequences never share a cache entry.
 
 As built: the operators carry the widths. Casts, `<<` and `~`
@@ -1468,15 +1326,15 @@ test (always checked), and a separate, unobservable pipeline choice (dev
 or optimized). The driver takes the profile as a build input
 (`Packages::build_profile`) and the pipeline as a target and level
 (crates/hd_opt/DESIGN.md §5); `hd test --release` stays checked and only
-switches pipelines. The profile joins `code_key` and `prog_key`, and the
+switches pipelines. The profile joins `prog_key`, and the
 pipeline hash joins every key, so debug, release and test entries, and
 dev and optimized ones, never share cache entries. Keying is enough: a
 prebuilt module records nothing further, and a mismatch is a miss, never
 a miscompile.
 
-Per profile, at Emit: debug and test emit the checked arithmetic
+Per profile, at emission: debug and test emit the checked arithmetic
 sequences of §13.15; release emits the wrapping ones. `dbg` never
-reaches Emit in a release build: Check rejects it there
+reaches emission in a release build: Check rejects it there
 (`module.dbg.release`), while test builds, `hd test --release` included,
 accept it. A dependency `dbg` call is accepted with `dbg-in-dependency`
 (`module.dbg.dependency`); its call-site record's root-package bit is
@@ -1506,7 +1364,7 @@ the full key:
   instance keys carrying the type arguments. A type parameter named by
   a requirement key (the item's own row, a function type's row, a
   `$.with` key) is exact under A1 (§13.2), or the key would be erased.
-- **Emit**: the provider list keys by full key,
+- **Emission**: the provider list keys by full key,
   so `ProviderGet` for `Repo[User]` never matches `Repo[Post]`.
 - **Host**: host capabilities are never generic — a generic key
   cannot come from the host (`nonhost-entry-requirement`) — so the

@@ -41,9 +41,7 @@ owns what each task does.
   fixed order, so their output does not depend on the thread count:
   Collect's ownership walk probes the store for a body's callees at once,
   and Link settles, decides loans for and emits each instance there.
-  Planned, not built: one `Emit` task per unit group with a code-entry
-  miss, the `codepack` cache unit (crates/hd_cache/DESIGN.md §5.4, #49
-  point 4). An edge from a task that is already done counts as satisfied
+  An edge from a task that is already done counts as satisfied
   at once.
 - **The creation guard.** `add_held` creates a task with one extra wait
   count, dropped by `release`, so edges added after creation cannot race

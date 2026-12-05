@@ -36,9 +36,7 @@ says.
 | `clpack` | the Cranelift machine code of every function of one module, by Cranelift's key, keyed by the module's bytes and the engine's compilation settings; a private entry (mode 0600, read only when the reader owns it alone) | `hd_run_wasmtime::code_cache`, after a compile that compiled a function | the next compile of the same module on wasmtime |
 
 `EntryKind` names only the kinds above; a kind's discriminant is part of
-the entry layout. The per-group code cache left with the Wasm GC backend
-(`dc358a56e`); `Link` emits the whole program on every miss of its `link`
-entry. Planned, not built: code packs again (§5.4, #49 point 4).
+the entry layout.
 
 **Sections, not files.** A file costs hundreds of µs to publish and tens
 to over a hundred to open on macOS, more than the work inside most small
@@ -97,8 +95,6 @@ coh_key(T)    = H("coh", toolchain_key, stable path of T, sorted head hashes of 
 init_key(F)   = H("init", toolchain_key, unit path, [(module path, init summary hash)])
 depfiles_key  = H("depfiles", toolchain_key, "std")
 prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, content hash)])
-code_key      = H("code", pipeline, profile, instance key, item TIR hash,
-                  H(toolchain_key, the program's data layouts, callee representation summaries))
 ```
 
 - **A module's content hash.** `prog_key` holds, per module, a hash of
@@ -184,17 +180,6 @@ code_key      = H("code", pipeline, profile, instance key, item TIR hash,
   name the edited item. Early cutoff (§5.3.1) is the planned fix, and a
   planned `recheck-precision` metric would count these misses
   ([docs/compiler/testing-the-compiler.md §8.2](../../docs/compiler/testing-the-compiler.md#82-incremental-soundness)).
-- **Code keys hold the callees' representation summaries.** A callee's
-  summary picks the symbol its caller relocates to and whether the caller
-  casts the result
-  ([crates/hd_mono/DESIGN.md §13.8](../hd_mono/DESIGN.md#138-code-entries)).
-  A change to it re-emits the callers, even when their own TIR is
-  unchanged. Instance keys name types by path only, so the program's data
-  layouts are in every code key: two programs that declare one path with
-  different fields never share code. The design also put the interface,
-  selected-impl, inline-summary, inlined-body and literal dependencies in
-  the code key. Implementation differs: those have no field of their
-  own, only what the instance key and TIR hash carry; not judged.
 - **Coherence runs per changed trait.** `coh_key(T)` names one part of
   the `graph` entry, and `Coherence` runs as one task over the sorted list
   of traits whose `coh_key` changed. A head hash is `H(canonical head,
@@ -674,28 +659,6 @@ obj/
   index cannot name a Clpack entry. Ordinary loose records belong to the
   retired storage layout; GC retires them once `pack-v3` exists. Old
   binaries racing that cleanup still see ordinary cache misses.
-
-**Planned logical code packs (#49, point 4).** These are distinct from
-physical data packs. Current producers write `parse`, `check`, `iface`,
-`graph`, `depfiles`, `link`, `owned`, `unit` and `clpack`; the `codepack` and
-`packhint` design below is not built. In it, code is stored in one
-`codepack` per unit group, so a build reads and publishes tens of files
-instead of one per instance.
-- **The key** is the group's code keys in content order
-  (`codepack_key`). Two programs that use the same instances of a
-  unit share its pack.
-- **An edit** changes one group's key. `Collect` then reads the packs
-  the package's `packhint` lists for that unit, newest first, and
-  takes the code of every instance whose code key they hold. Only the
-  rest is emitted, and the group gets a new pack.
-- **The hint** is the one entry a later run rewrites with other bytes
-  (`packhint_key`: pipeline, profile, package). Each code key is checked
-  on read, so a stale or lost hint only costs emission. It keeps four
-  packs per unit, so an edit that is undone and made again still
-  finds the undone state's code.
-- **Cost.** A program whose instances of a unit differ from every
-  cached pack's, such as a new package's first build, emits that
-  unit's instances again: packs share whole groups only.
 
 Portable-Wasm execution caches machine code function by function, one
 `clpack` per module. Separately, Wasmtime release builds publish reusable
@@ -1288,8 +1251,7 @@ On macOS a publish costs about 340 µs and an open and read 60 to 120 µs
 (under load), and a Linux runner is likely 5 to 20 times cheaper. With
 one file per entry, a warm one-function edit opens one `check` entry per
 module, publishes the edited module's `check`, and on a build misses the
-program's `link` entry and emits the whole program again (code packs per
-unit group are planned, §5.4). The stat manifest (§5.5) keeps
+program's `link` entry. The stat manifest (§5.5) keeps
 source reads to the changed files; the planned early cutoff (§5.3.1)
 exists to cut the entry counts to a few files per edit.
 

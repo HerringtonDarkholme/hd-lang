@@ -108,9 +108,7 @@ records checked supertrait suppliers without changing row inference.
   items next to the inferred results. A row never enters a unit
   interface: only private callables infer, so no other module's
   `check_key` sees it, and a row changes only with the module's source,
-  which `check_key(m)` covers. `row_keys` feeds the callable's own code
-  key and each caller's, so an edit that changes an inferred row misses
-  the code entries of the callable and of its callers.
+  which `check_key(m)` covers.
 
 #### 4.13.2 The Inference Engine
 
@@ -1295,11 +1293,6 @@ Those test-only queries do not require a second checker-facing fact API.
   role (lent, consumed, a call argument, a block tail, a drop), and
   `own::consumers` each value's consumer by insertion's rule; the
   verifier and the backend read the same two.
-
-Planned, not built: per item, an **inline summary** (whether the item
-passes the trivial inlining test, crates/hd_mono/DESIGN.md §13.8) and a
-**dependency list** (the stable paths of the items its TIR names, each
-with its per-item interface hash), for code keys.
 
 **The wire form** (`write_body`, `src/wire.rs`): one blob per body.
 

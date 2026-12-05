@@ -17,7 +17,7 @@ Every build knows its target engine.
 | `hd_mono` | Collection: the worklist, instance keys (`known_key` included), selection, vtables, witnesses, `Collected`. `hd_mono::plan` holds what collection reads: `BodyPlan`, `Source` and the `Planner` trait (§2.2). Applying a plan is generic | Deciding *whether* to specialize or devirtualize; pass names; size or depth policy beyond its own instantiation limits |
 | `hd_opt` | The pipelines (`passes.rs`: `Pipeline`, its `flags` and `Knobs`, `DEV`, `OPTIMIZED`, `pipeline`, `Pipeline::key`), `plan`, which runs the body passes and which `Pipeline` serves as `Planner`, `ValueFlow` (`value_flow.rs`), the inliner (`inline.rs`), which reads the program through `InlineEnv`, and the mutation scan (`whole.rs`), which reads the backend's layout through `ObjectLayout` | Creating instances, emitting Wasm, choosing layouts |
 | `hd_wasm` | Emission and link with shared scalar lowering (§4). It reads `Collected` targets (`KnownClosure` and the rest) | Reading pass names or the pipeline |
-| `hd_run_wasmtime` | Engine options per level: `EngineConfig::pipeline(level)` gives Cranelift `None` or `Speed` | Code keys |
+| `hd_run_wasmtime` | Engine options per level: `EngineConfig::pipeline(level)` gives Cranelift `None` or `Speed` | |
 | `hd_driver` | Wiring: it picks (target, level), puts the pipeline's key into the `pipeline` key part, reads its flags, and passes it to collection as the planner | Policy |
 | `hd_base` | `EngineTarget { V8, Wasmtime, Browser }` and `OptLevel { Dev, Optimized }`, next to `BuildProfile` | Tables |
 
@@ -139,19 +139,17 @@ decision.
 ### 2.3 Caching and incremental cost
 
 - **The rule (docs/compiler/tiering.md §6.4).** A pass's output must
-  follow from what the code key covers, or its effect must be hashed into
+  follow from the body's TIR and arguments, or its effect must be hashed into
   `callee_reps`. A body plan reads the body's TIR (covered by the TIR
   hash) and the pass knobs (covered by the pipeline hash). The one
   cross-body read is the callee's `spec_params` at the caller; its effect
   is the copy's instance key (`known_key`), which `hash_target` hashes
   into the caller's `callee_reps`. A `KnownClosure` follows from the
-  instance's own TIR, arguments and known list, all in its code key.
+  instance's own TIR, arguments and known list.
 - **No cache entry.** Plans are memoized per run, not stored. The passes
   are linear in instructions and locals, an estimated 1 to 5 ms for a
   10k-line application, against about 640 ms of Cranelift. A disk entry is
   not worth it until a body pass costs more than about 10% of collection.
-- **Per edit.** An edited body re-plans in microseconds. Callers re-emit
-  only if a copy decision changed, because the copy's key moved.
 - **Versions.** A change to what the passes decide bumps
   `passes::VERSION`, which misses every optimized pipeline; a knob or
   flag change misses only the pipelines that hold it.
@@ -324,6 +322,3 @@ closure base, `call_ref`, or a target-specific code-field layout.
   recursion that wraps its own parameter (`fn f(g): f(fn(x): g(x) + 1)`).
   Past a bound the call uses the plain instance, never an error. A
   recursive call passing the parameter on unchanged has the same key.
-- **Caching.** A copy's code key covers the callee's TIR, the literal's
-  key and the layouts. An edit to a higher-order function re-emits each
-  of its copies: one per literal passed to it, fewer than inlining's.

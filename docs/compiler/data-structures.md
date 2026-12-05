@@ -31,7 +31,7 @@ contract. §3.11 to §3.23 describe each structure.
 | per-body checker state | §3.19 | `hd_check::body::Ck`, `hd_types::unify::InferTable` |
 | cache entries | §3.20 | `hd_cache::store` |
 | task graph | §3.21 | `hd_sched::TaskGraph` |
-| instance table, code entries | §3.22 | `hd_mono::layout::InstanceTable`, `hd_wasm::Code` |
+| instance table | §3.22 | `hd_mono::layout::InstanceTable` |
 | Wasm emission state | §3.23 | `hd_wasm::emit` |
 
 ### 3.1 IDs And Their Scopes
@@ -189,7 +189,7 @@ before an entry is written.
 | session | interners, path table, global pool, frozen interfaces, impl tables, solver memo, task result slots | the run (a REPL keeps its session) |
 | file | source text, `TokenBuf`, `GreenTree`, item index | the run, once parsed |
 | body | the local pool, the inference table, the checker state, the body's TIR columns | one body check; the TIR moves into the module's result |
-| build | the instance table, layouts, code entries | one program's build |
+| build | the instance table, layouts | one program's build |
 
 **Frozen versus per-task.** A task writes its result once into a
 `OnceLock` slot, read only by tasks that the graph orders after it. So
@@ -302,7 +302,6 @@ tokens ─► syntax tree ─► interface (cached) ─► TIR, one per body ─
 | syntax tree | the checker, `hd fmt`, the `--fix` modes, `hd doc` | columns with typed views (§3.13) |
 | unit interface | resolution, the checker, `hd doc`, collection | its blob, read in place (§3.16) |
 | TIR | collection and emission | tag + 8-byte data + `extra` (§3.18) |
-| Wasm code entries | the linker | bytes plus relocations (§3.22) |
 
 Implementation differs: an interface blob's tables and item index are
 decoded when the entry is read, and each item record when first used
@@ -484,7 +483,6 @@ its output.
 | item index | which syntax node each item is, its parent, its name lookup | anything the node already holds |
 | unit interface | every public signature as pool types; re-exports followed to the real declaration; impl heads; templates; hashes | bodies, private items (except hidden template items), fact values, doc text, layouts |
 | TIR | every name as a `DefId` or a local; every type; every callee (static, trait method with its choice, trait value, function value); every coercion as an instruction; operators on primitives as primitive instructions and all others as trait calls; indexing as calls; pipe, interpolation, string prefixes, literal suffixes, compound assignment, comprehensions and `?` desugared; evaluation order as instruction order; default and named arguments mapped to parameter slots; match decision trees; cleanup scopes with their `defer` suites; suspension points; providers per call; closure captures with their sharing mode; structured control flow | layouts; boxing; capture cells; vtables and dictionaries; frame layouts and state-machine dispatch; overflow and bounds check sequences (a profile choice); instantiation |
-| Wasm code entry | instructions, locals, symbolic relocations | indices, section layout |
 
 Everything in TIR's right column is decided during emission, per
 instance and per tier. Nothing in it needs a second IR.
@@ -871,11 +869,10 @@ hundred tasks, each far longer than the lock.
 serial executor picks FIFO, by priority then creation order, or by a
 seeded shuffle.
 
-### 3.22 Codegen: The Instance Table And Code Entries
+### 3.22 Codegen: The Instance Table
 
 Collection builds the instance set of one program; emission reads one
-instance at a time; link reads every code entry of the set in key
-order.
+instance at a time.
 
 **Instance table** (`hd_mono::layout::InstanceTable`), columns by
 `InstId`: `item`, `sub` (the item or a closure sub-body), `args` (the
@@ -886,24 +883,7 @@ key). An index maps `(item, sub, args, known)` to the instance.
 
 - **Dedup in run IDs, keys in content.** Collection dedups by run IDs
   and computes the 128-bit instance key once per new instance. The key
-  sorts the set (and would name the planned code entry).
-
-Not built, and no open issue tracks it (#49, point 4, closed): a code entry per instance and a
-`codepack` per unit group (crates/hd_cache/DESIGN.md §5.4). Today
-`Link` emits every instance of the program in one task, and nothing
-between collection and the linked module is cached.
-
-**Code entry**, as designed: parameter and result types, the body
-bytes (locals and instructions, index immediates as 5-byte padded LEBs),
-relocations sorted by offset, line anchors, and a suspending instance's
-other functions.
-
-**Code packs**, as designed: a unit group's code entries are one
-`codepack` entry, never files of their own. Its first section lists the
-code keys. Its second holds one type table, one table of relocation
-targets, then the entries. A relocation is 8 bytes, its offset and its
-target's index. So a target that several functions of the group call is
-written once.
+  sorts the set.
 
 ### 3.23 Wasm Emission Buffers
 
@@ -915,8 +895,7 @@ cleanup scopes and suspension state.
 The design reused per-worker buffers with direct-indexed value columns.
 Per-instance state is simpler, and the saving was never measured.
 
-**Determinism.** Wasm locals are numbered in TIR order; relocation order
-is offset order.
+**Determinism.** Wasm locals are numbered in TIR order.
 
 ### 3.25 The Schema Language
 
