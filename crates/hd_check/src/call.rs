@@ -2030,6 +2030,30 @@ impl Ck<'_, '_> {
                 return (r, own);
             }
         }
+        // The bound's result may be a type parameter the closure, or the
+        // trailing block, solves, as `R` of `F < Fn(T) -> R`: once it is
+        // the closure's result, the bound's map is the one the closure
+        // took from it (`fn.closure.lifetime.return.scoped`), so the two
+        // types are one and the argument stays the closure literal.
+        let want = match (
+            pool.get(want),
+            pool.get(self.resolved(self.infer.resolve(pool, t))),
+        ) {
+            (TyData::Fn { result, .. }, TyData::Fn { result: got, .. })
+                if matches!(e.kind(), SyntaxKind::ClosureExpr | SyntaxKind::Block)
+                    && !pool.has_ref(self.infer.resolve(pool, result))
+                    && pool.has_ref(self.infer.resolve(pool, got)) =>
+            {
+                let snap = self.infer.snapshot();
+                if self.infer.unify(pool, result, got).is_ok() {
+                    self.infer.resolve(pool, want)
+                } else {
+                    self.infer.rollback(snap);
+                    want
+                }
+            }
+            _ => want,
+        };
         let before = self.diags.len();
         let r = self.coerce(r, t, want, e, "argument", ExpectPosition::General);
         if self.diags.len() > before {

@@ -1,0 +1,17 @@
+# test: a generic call's result of `R` holds what its scoped closure returned, so it may not outlive the captured reference's referent
+# Spec 13 Lifetime Bounds: ref.generic.outlives.argument-result.param.
+use std.ops.Fn
+
+struct Options:
+    name: string
+
+fn apply[T, R, F < Fn(T) -> R](x: T, f: F) -> R:
+    f(x)
+
+fn label(outer: &Options, flag: bool) -> usize:
+    let mut found: &Options = outer
+    if flag:
+        local := Options { name: "local" }
+        p := &local
+        found = apply(0, fn(_n): p)
+    found.name.len() # diagnostic: local-reference-outlives-local

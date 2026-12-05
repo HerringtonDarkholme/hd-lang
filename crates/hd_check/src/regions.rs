@@ -111,6 +111,10 @@ pub enum Category {
     /// A value where a static reference is expected, into `'static`
     /// (`ref.static.source.error`).
     Static,
+    /// A scoped closure's returned value at a position of a type
+    /// parameter bounded by `'static`, into `'static`
+    /// (`fn.closure.lifetime.return.scoped`).
+    ScopedStatic,
     /// A captured function value passed for a type parameter with no
     /// position for captures, which may take only the parameters'.
     Forward,

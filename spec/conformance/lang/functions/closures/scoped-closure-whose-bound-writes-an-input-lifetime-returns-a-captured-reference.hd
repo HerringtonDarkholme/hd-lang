@@ -1,0 +1,20 @@
+# test: a closure for `F < FnMut(&mut Sc['s]) -> R`, whose bound writes a lifetime at an input, returns a captured reference at `R`
+# Spec 07 Closure Annotations: fn.closure.lifetime.return.scoped.
+use std.ops.FnMut
+
+struct Options:
+    name: string
+
+struct Sc['s]:
+    count: i32
+
+fn within['s, R, F < FnMut(&mut Sc['s]) -> R](mut code: F) -> R:
+    let mut sc = Sc { count: 0 }
+    code(&mut sc)
+
+fn label(options: &Options) -> usize:
+    found := within(fn(sc):
+        sc.count += 1
+        options
+    )
+    found.name.len()

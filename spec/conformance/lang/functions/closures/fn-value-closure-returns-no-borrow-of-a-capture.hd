@@ -1,0 +1,11 @@
+# test: a closure whose value is a fn(...) value captures no local reference, so it returns no borrow of one
+# Spec 07 Captures: fn.capture.fn-static.
+struct Options:
+    name: string
+
+fn call[T, R](x: T, f: fn(T) -> R) -> R:
+    f(x)
+
+fn label(options: &Options) -> usize:
+    name := call::[i32, &string](0, fn(_n): &options.name) # diagnostic: local-reference-escapes
+    name.len()

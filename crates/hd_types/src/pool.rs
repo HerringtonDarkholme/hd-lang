@@ -1381,6 +1381,38 @@ impl<'a> Types<'a> {
         FnDeps(self.intern(PoolTag::Deps, 0, (&words, &[]), 0, Slots::NONE))
     }
 
+    /// The map a closure with inputs `params` and result `result` takes
+    /// from its expected function type, of inputs `want_params`, result
+    /// `want_result` and map `want`, whose result a type hole (a type
+    /// parameter, an inference variable) leaves with no reference slot
+    /// until the closure fills it in: the map the expected type takes once
+    /// its holes are replaced ([`Self::instance_deps`]), and for a map
+    /// still open then, the instance interning gives it
+    /// ([`Self::fn_deps_instance`]), so the closure's type and the
+    /// expected type stay one type with no conversion between them
+    /// (`fn.type.lifetime.result.param`). `None` where `want` already
+    /// gives the result its slots, where the result has none, and where
+    /// the two do not line up.
+    #[must_use]
+    pub fn fn_deps_expected(
+        self,
+        (want_params, want_result, want): (&[Ty], Ty, FnDeps),
+        (params, result): (&[Ty], Ty),
+    ) -> Option<FnDeps> {
+        let n_out = self.ref_slots(result);
+        if self.deps_of(want).is_some_and(|(_, outs)| !outs.is_empty()) || n_out == 0 {
+            return None;
+        }
+        let d = self.instance_deps((want_params, want_result, want), (params, result));
+        match self.deps_of(d)? {
+            (ins, []) => {
+                let n_in = params.iter().map(|&t| self.ref_slots(t)).sum();
+                Some(self.fn_deps_instance(ins, n_in, n_out))
+            }
+            _ => Some(d),
+        }
+    }
+
     /// The map an instance of a function type with an open map, whose
     /// inputs `ins` mark the ones that write a lifetime, takes once its
     /// result has `n_out` reference slots and its inputs `n_in`
@@ -3738,6 +3770,52 @@ mod tests {
         assert_eq!(types.fn_ty_deps(f(&[r, r], r)), types.deps_of(at_first));
         let none = types.fn_deps(&[1, 2, 3], &[0]);
         assert_eq!(types.fn_ty_deps(f(&[r, r, r], r)), types.deps_of(none));
+    }
+
+    /// A closure for `F < Fn(&'a i32, &i32) -> R` takes the map its
+    /// expected type takes once `R` is the closure's result, and one for
+    /// `F < Fn(T) -> T` the map that ties the result to the input; a
+    /// result with no reference keeps the expected map, open or `NONE`,
+    /// so the closure and its expected type stay one type
+    /// (`fn.closure.lifetime.return.scoped`).
+    #[test]
+    fn a_closure_takes_the_map_its_expected_type_takes_at_its_result() {
+        let pool = InternPool::new();
+        let types = pool.types();
+        let r = pool.reference(Ty::I32, false, false);
+        let param = |index| {
+            pool.intern_ty(&TyData::Param(ParamRef {
+                owner: DefId::from_raw(1),
+                index,
+            }))
+        };
+        let (t, rp) = (param(0), param(1));
+        let open = types.fn_deps_written(&[r, r], rp, &[1, 0]);
+        let at_first = types.fn_deps(&[1, 2], &[1]);
+        assert_eq!(
+            types.fn_deps_expected((&[r, r], rp, open), (&[r, r], r)),
+            Some(at_first)
+        );
+        assert_eq!(
+            types.fn_deps_expected((&[r, r], rp, open), (&[r, r], Ty::I32)),
+            None,
+            "no result slot: the open map stays"
+        );
+        let unwritten = types.fn_deps(&[1], &[0]);
+        assert_eq!(
+            types.fn_deps_expected((&[r], rp, FnDeps::NONE), (&[r], r)),
+            Some(unwritten)
+        );
+        let tied = types.fn_deps(&[1], &[1]);
+        assert_eq!(
+            types.fn_deps_expected((&[t], t, FnDeps::NONE), (&[r], r)),
+            Some(tied)
+        );
+        assert_eq!(
+            types.fn_deps_expected((&[r, r], r, at_first), (&[r, r], r)),
+            None,
+            "a map with result slots stays"
+        );
     }
 
     /// `fn(T) -> T` and `fn(T, U) -> T` at references: a result slot a

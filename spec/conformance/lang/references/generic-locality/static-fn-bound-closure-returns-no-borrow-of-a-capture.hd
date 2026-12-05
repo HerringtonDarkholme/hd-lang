@@ -1,0 +1,13 @@
+# test: a closure for `F < Fn(T) -> R & 'static` captures no local reference, so it returns no borrow of one
+# Spec 13 Lifetime Bounds: ref.generic.outlives.argument.
+use std.ops.Fn
+
+struct Options:
+    name: string
+
+fn keep[T, R, F < Fn(T) -> R & 'static](x: T, f: F) -> R:
+    f(x)
+
+fn label(options: &Options) -> usize:
+    name := keep::[i32, &string, _](0, fn(_n): &options.name) # diagnostic: local-reference-escapes
+    name.len()

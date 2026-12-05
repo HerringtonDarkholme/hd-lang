@@ -974,9 +974,12 @@ doubled := apply_all(counts, fn(count): count * 2)
 6. r[fn.closure.recursive-result] A recursive local closure must always write its result type explicitly, even if an expected function type could supply it. Error: `recursive-function-needs-result-type`.
 7. r[fn.closure.lifetime] A closure's result position depends on the expected function type's input positions, or without one, on what its parameters' types elide as a [function type](#lifetimes-in-function-types) would.
 8. r[fn.closure.lifetime.return] Each value a closure returns may depend only on the closure's parameter positions of each result position's lifetime. Error: `local-reference-escapes`.
-9. r[fn.closure.lifetime.call] A closure literal written as a call's argument, for a parameter whose function type writes a lifetime of the callee at an input position, gives its parameter there the call's lifetime. What the closure stores there through a `&mut` may hold the references it captured, which outlive the call, but no place or temporary of its own body. Error: `local-reference-escapes`.
-10. r[fn.closure.lifetime.call.loan] A loan the closure stores there lasts until the call returns: for the rest of the closure's body, a write to its place is an error. Error: `conflicting-access`.
-11. r[fn.closure.lifetime.call.bound] A closure literal written for a bare type parameter takes the lifetimes that its `Fn` or `FnMut` bound writes at its inputs, as one for a function type does.
+9. r[fn.closure.lifetime.return.scoped] A closure that [`ref.generic.outlives.argument`](13-values-and-references.md#r-ref.generic.outlives.argument) lets capture local references is an exception. At a result position whose lifetime its bound does not write, it may also return what its captures hold.
+10. r[fn.closure.lifetime.return.scoped.own] A captured binding is not what it holds. Returning a reference to one, as `&local` for a captured `local`, is an error. Error: `local-reference-escapes`.
+11. r[fn.closure.lifetime.return.scoped.open] A position of a type parameter in its bound's result, as `R` of `F < Fn(T) -> R`, depends on the inputs [`fn.type.lifetime.result.param`](#r-fn.type.lifetime.result.param) names. The closure needs no reference parameter as its source.
+12. r[fn.closure.lifetime.call] A closure literal written as a call's argument, for a parameter whose function type writes a lifetime of the callee at an input position, gives its parameter there the call's lifetime. What the closure stores there through a `&mut` may hold the references it captured, which outlive the call, but no place or temporary of its own body. Error: `local-reference-escapes`.
+13. r[fn.closure.lifetime.call.loan] A loan the closure stores there lasts until the call returns: for the rest of the closure's body, a write to its place is an error. Error: `conflicting-access`.
+14. r[fn.closure.lifetime.call.bound] A closure literal written for a bare type parameter takes the lifetimes that its `Fn` or `FnMut` bound writes at its inputs, as one for a function type does.
 
 ```text
 struct User:

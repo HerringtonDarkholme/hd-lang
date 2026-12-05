@@ -5382,10 +5382,10 @@ impl Ck<'_, '_> {
         // its final value and `return` operands, and widens in place when
         // an optional one follows plain ones (`join_site`).
         if parts.ret.is_some() {
-            return self.closure_body(n, parts, (&wparams, poisoned, wdeps, wrow), None);
+            return self.closure_body(n, parts, (&wparams, wret, poisoned, wdeps, wrow), None);
         }
         self.join_site(wret, |this, ret| {
-            this.closure_body(n, parts, (&wparams, poisoned, wdeps, wrow), Some(ret))
+            this.closure_body(n, parts, (&wparams, wret, poisoned, wdeps, wrow), Some(ret))
         })
     }
 
@@ -5480,7 +5480,13 @@ impl Ck<'_, '_> {
         &mut self,
         n: NodeRef<'_>,
         parts: &ClosureParts<'_>,
-        (wparams, poisoned, wdeps, wrow): (&[Ty], bool, hd_types::FnDeps, Option<hd_types::RowId>),
+        (wparams, wret, poisoned, wdeps, wrow): (
+            &[Ty],
+            Option<Ty>,
+            bool,
+            hd_types::FnDeps,
+            Option<hd_types::RowId>,
+        ),
         ret: Option<Ty>,
     ) -> StageResult<(Ref, Ty, Option<hd_base::LocalId>)> {
         let pool = self.pool();
@@ -5617,7 +5623,7 @@ impl Ck<'_, '_> {
         };
         // The name's type before the body: the written row, or none yet.
         let mut own_row = written.unwrap_or(hd_types::RowId::EMPTY);
-        let deps = self.closure_deps(&ptys, public_ret, wdeps, n);
+        let deps = self.closure_deps(&ptys, public_ret, (wparams, wret, wdeps), n);
         let own = parts.name.map(|name| {
             let t = pool
                 .fn_ty(pool.list(&ptys), public_ret, own_row)
@@ -5729,7 +5735,7 @@ impl Ck<'_, '_> {
             }
             // An inferred result is known only now.
             let deps = if deps == hd_types::FnDeps::NONE {
-                self.closure_deps(&ptys, public_ret, wdeps, n)
+                self.closure_deps(&ptys, public_ret, (wparams, wret, wdeps), n)
             } else {
                 deps
             };
@@ -5830,7 +5836,7 @@ impl Ck<'_, '_> {
         &mut self,
         params: &[Ty],
         ret: Ty,
-        want: hd_types::FnDeps,
+        (wparams, wret, want): (&[Ty], Option<Ty>, hd_types::FnDeps),
         n: NodeRef<'_>,
     ) -> hd_types::FnDeps {
         let pool = self.pool();
@@ -5846,6 +5852,22 @@ impl Ck<'_, '_> {
             && outs.len() == n_out
         {
             return want;
+        }
+        // A scoped closure's expected type is its parameter's `Fn` bound,
+        // whose result a type parameter may leave open until the closure
+        // fills it in. The closure takes the map the bound takes once
+        // that parameter is its result, so a result borrowing only
+        // captures has the source it needs
+        // (`fn.closure.lifetime.return.scoped`).
+        let tree = &self.cx.src.parse.tree;
+        if self.local_capture_argument == Some(n.index())
+            && tree
+                .parent(n.index())
+                .is_none_or(|p| tree.kind(p) != SyntaxKind::DataFieldInit)
+            && let Some(wret) = wret
+            && let Some(deps) = pool.fn_deps_expected((wparams, wret, want), (&params, ret))
+        {
+            return deps;
         }
         let deps = pool.fn_deps_written(&params, ret, &[]);
         let sourceless = pool

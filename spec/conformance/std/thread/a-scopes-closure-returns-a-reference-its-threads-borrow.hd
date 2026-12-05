@@ -1,0 +1,19 @@
+# test: a scope's closure returns a reference it captured, beside a handle of a thread that borrows the same referent
+# Spec std/thread: std-thread.scope, with lang/07 fn.closure.lifetime.return.scoped.
+# expect-stdout: 7
+use std.thread.{Scope, scope}
+
+struct Point:
+    x: i32
+    y: i32
+
+fn pick(at: &Point) -> i32:
+    found := scope(fn(s: &mut Scope):
+        handle := s.spawn(fn() -> i32: at.x)
+        (at, handle)
+    )
+    found._0.y + found._1.join()
+
+pub fn main() -> void $ Console:
+    point := Point { x: 3, y: 4 }
+    println(pick(&point))

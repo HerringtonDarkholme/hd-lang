@@ -1,0 +1,17 @@
+# test: a closure for a generic method's bare `F < Fn(i32) -> R` returns a borrow of a captured reference
+# Spec 07 Closure Annotations: fn.closure.lifetime.return.scoped.
+use std.ops.Fn
+
+struct Options:
+    name: string
+
+struct Runner:
+    count: i32
+
+impl Runner:
+    fn run[R, F < Fn(i32) -> R](&self, f: F) -> R:
+        f(self.count)
+
+fn label(runner: &Runner, options: &Options) -> usize:
+    name := runner.run(fn(_k): &options.name)
+    name.len()
