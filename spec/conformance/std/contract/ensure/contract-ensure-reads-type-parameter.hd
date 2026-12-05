@@ -1,0 +1,21 @@
+# test: an ensure condition in a generic method may read the method's T arguments when the guard runs
+# expect: test
+# Spec Contract: std-contract.ensure.read-generic.
+use std.cmp.Ord
+use std.contract.ensure
+
+struct Sorted[T]:
+    items: List[T]
+
+impl[T < Ord] Sorted[T]:
+    fn insert(&mut self, value: T) -> void:
+        ensure("the value is the last item"):
+            self.items[self.items.len() - 1] == value
+        self.items.push(value)
+
+pub fn main() -> void:
+    let mut s: Sorted[i32] = Sorted { items: [] }
+    s.insert(1)
+    s.insert(2)
+    if s.items.len() != 2:
+        panic("insert did not add both items")

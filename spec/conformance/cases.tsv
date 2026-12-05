@@ -3390,7 +3390,9 @@ std/contract/require/contract-require-reads-self.hd	runtime	accept	std/contract.
 std/contract/ensure/contract-ensure-pass.hd	runtime	accept	std/contract.md#r-std-contract.ensure.result
 std/contract/ensure/contract-ensure-custom-message.hd	runtime	panic:explicit-panic	std/contract.md#r-std-contract.ensure.fail
 std/contract/ensure/contract-ensure-changes-capture.hd	type	reject:not-writable	std/contract.md#r-std-contract.ensure.read-only
+std/contract/ensure/contract-ensure-reads-type-parameter.hd	runtime	accept	std/contract.md#r-std-contract.ensure.read-generic
 std/contract/require/contract-require-changes-capture.hd	type	reject:not-writable	std/contract.md#r-std-contract.require.read-only
+std/contract/require/contract-require-reads-type-parameter.hd	runtime	accept	std/contract.md#r-std-contract.require.read-refs
 std/process/process-errors/process-error-display.hd	runtime	accept	std/process.md#r-std-process.error.display.other
 std/process/exit-data/process-exit-data-eq.hd	runtime	accept	std/process.md#r-std-process.output.eq-program
 std/process/scripted-process/scripted-process.hd	runtime	accept	std/process.md#r-std-process.scripted.answer-program
