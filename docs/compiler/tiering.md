@@ -107,17 +107,6 @@ kept ([`types.arith.checked`](../../spec/lang/04-type-system.md#r-types.arith.ch
 - The same layouts as release, so `is`, `TypeId` and output never depend
   on the pipeline.
 
-Planned, not built: the single-pass register allocator for dev, adopted
-only if spike T1 (§7.2) shows it saves at least 30% of Cranelift CPU and
-passes every runtime conformance case. It shipped in Wasmtime 28 and had
-bugs after ([wasmtime#10554](https://github.com/bytecodealliance/wasmtime/pull/10554),
-[#11544](https://github.com/bytecodealliance/wasmtime/issues/11544),
-[#12027](https://github.com/bytecodealliance/wasmtime/pull/12027)).
-
-Planned, not built: trivial inlining of undecorated user functions
-(callee of at most 8 instructions, no loop) in dev, if spike T4 shows it
-saves compile time.
-
 ### 2.3 Winch
 
 Winch is wasmtime's baseline compiler, about 7x faster to compile than
@@ -153,44 +142,25 @@ Built (optimized pipeline only):
 | `value_flow` | generic body | the body's data flow, which the next two read |
 | `devirt_known` | generic body | a `CallValue` whose closure is made in the same sub-body calls its code directly |
 | `closure_spec` | generic body | a small callee that calls a parameter gets one instance per closure literal passed for it, with those calls direct |
+| `CONST_FOLD` | instance body | folds branches decided by the instance's values after inlining |
+| `SROA` | instance body | forwards references to local fields and removes unused storage |
+| `KNOWN_CTOR` | instance body | sends known enum constructors to the match arms reading them |
+| `SUMMARIES` | call-graph component | records parameter borrowing, results and write effects |
+| `ARG_PROMOTE` | instance | passes small read-only referenced arguments by value |
 
-The design ran every pass per instance at emission. The code runs these
-as body-unit passes over each generic body, before and during collection,
-and collection applies their plans ([crates/hd_opt/DESIGN.md](../../crates/hd_opt/DESIGN.md) §2).
-This is better: a body is planned once whatever its instance count, an
-edit re-plans one body, and specialization makes instances instead of
-needing an instance IR.
-
-Planned, not built: escape analysis and scalar replacement, which the
-`allocations` target (0 per counted loop, at most
-1 per iterator chain) needs. The pass table declares a pass only once
-something runs it. Dead-function removal and LEB compaction at link: planned,
-not built. Link merges
-byte-identical functions (crates/hd_mono/DESIGN.md §13.7). The compact
-`hd.names` section replaces `name` in release builds; the emitter writes
-it, not a link pass.
+`hd_opt::passes` selects these transformations. Generic-body plans run
+before and during collection; instance transformations run after inlining
+and before ownership. The driver owns release bodies in call-graph order
+for summaries ([crates/hd_opt/DESIGN.md](../../crates/hd_opt/DESIGN.md)).
+Link merges byte-identical functions (crates/hd_mono/DESIGN.md §13.7).
+Release builds write `hd.names` instead of `name`.
 
 ### 3.2 Binaryen
 
-hd monomorphizes with exact types and
-direct calls, so the expected gain on top of hd's own passes is small
-(estimate: 0 to 15% speed, 10 to 25% size). Binaryen is not in the
-pipeline.
-
-If it is ever run, these rules hold:
-
-| Binaryen feature | Rule |
-| --- | --- |
-| `--traps-never-happen`, `--ignore-implicit-traps` | never: an hd panic is a trap, and panics are observable |
-| code motion | `hd.lines` maps panics and backtraces by code offset (crates/hd_wasm/DESIGN.md §15.9), so lines must travel through a source map, or the pass is dropped |
-| `--closed-world` | holds: the host ABI passes scalars and an exchange buffer in linear memory |
-| type merging | holds only while `is` and type ids never depend on Wasm type identity |
-| whole-module passes | release only; no per-function caching |
-
-Planned, not built: spike T2 (§7.2). Binaryen joins the release pipeline
-only if it buys at least 15% size or 10% runtime geomean over hd's own
-passes. If two or three passes give most of the gain, hd writes those
-over its own Wasm instead of embedding Binaryen.
+Binaryen is absent from the emitted-program pipeline. Separately, the
+web compiler asset build applies its pinned Binaryen passes
+(`tools/src/web_build.hd`); that changes the compiler download, not hd
+program compilation.
 
 ### 3.4 Cranelift In Release
 
@@ -237,14 +207,6 @@ with hd types in view.
   in their profile. `HD_CONFORMANCE_PIPELINE=optimized` builds the suite
   through the optimized pipeline; CI runs the driver tier once per
   pipeline, the optimized run on both Node and wasmtime.
-- **Differential testing.** The spec's fuzzer generates programs without
-  overflow, and the harness compares dev and release output byte for
-  byte. Planned, not built.
-- **Bisecting a miscompile.** A deterministic counter limits how many
-  optimization decisions are applied (`HD_OPT_BISECT=N`), like LLVM's
-  opt-bisect and Go's `GOSSAHASH`. It counts decisions in content order,
-  so N names the same decision on every run. Planned, not built.
-
 ## 5. Tests And Tiers
 
 ### 5.3 Recommendation
@@ -324,32 +286,17 @@ callees of at most 64 TIR instructions (`max_insts`), and a specialized
 instance requested inside a specialized instance is the last
 (`max_depth` 2).
 
-Planned, not built: `hd build --stats`, reporting per pass the bodies
-visited, skipped, decisions made and fuel exhaustions.
-
-## 7. Pipelines And Spike Experiments
+## 7. Pipelines
 
 ### 7.1 The Pipelines
 
 | | Dev (`hd run`, `hd test`, REPL) | Optimized (`--release`, including `hd test --release`) |
 | --- | --- | --- |
 | profile | debug or test: checks on | release (wrapping) or test (checks on) |
-| hd passes | none | `value_flow`, `devirt_known`, `closure_spec` |
+| hd passes | structure folds and std/`@inline` inlining | body plans, instance transforms and release summaries |
 | layouts | the same as release | the same as dev |
 | names | the `name` section | `hd.names` |
 | engine | Cranelift `None`, backtracking | Cranelift `Speed`, backtracking |
-
-### 7.2 Spike 0c Additions
-
-Planned, not built. None of these has run.
-
-| ID | Measures | Decision rule |
-| --- | --- | --- |
-| T1 | Cranelift CPU and run time at `Speed`, `None` with backtracking, `None` with the single-pass allocator, and `Speed` with wasmtime's inliner, over the runtime benchmarks and conformance cases | dev uses `None` with single-pass if it saves at least 30% of Cranelift CPU, passes every runtime case and stays within `dev-speed`; the engine inliner joins release only if it buys at least 5% after hd's own inlining |
-| T2 | `wasm-opt` at `-O1`, `-O2`, `-Oz` and dart2wasm's pipeline without `-tnh`, over hd release output | Binaryen joins release only at 15% size or 10% runtime geomean, at most 10 CPU-s for the 10k app |
-| T3 | the share of compiled functions a test run executes | if under 30% run and Cranelift is over half of cold `hd test`, raise split modules as an owner question |
-| T4 | no inlining, trivial inlining, and trivial inlining with never-standalone callees dropped | dev keeps trivial inlining if it cuts emission plus Cranelift CPU by at least 5% |
-| T5 | release passes run separately and fused | fuse only passes over 10% of emission time |
 
 ## Sources
 
