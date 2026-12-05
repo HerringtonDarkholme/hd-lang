@@ -22,13 +22,15 @@ pub(super) fn fields(steps: &[Proj]) -> Option<Vec<u32>> {
 }
 
 /// The values passed as arguments by call instruction `i`.
-pub(super) fn call_args(b: &Body, i: usize) -> Vec<u32> {
-    if b.tags[i] == Tag::CallValue {
-        return b.call_args(i).to_vec();
+pub(super) fn call_args(b: &Body, i: u32) -> Vec<u32> {
+    // cost: the same slot walk; widen only for body-column access.
+    let at = i as usize;
+    if b.tags[at] == Tag::CallValue {
+        return b.call_args(at).to_vec();
     }
     let mut args = Vec::new();
-    slots(b, i, |_, v, word| {
-        if matches!(word, Word::Value(_)) && v < u32::try_from(i).expect("insts") {
+    slots(b, at, |_, v, word| {
+        if matches!(word, Word::Value(_)) && v < i {
             args.push(v);
         }
     });
