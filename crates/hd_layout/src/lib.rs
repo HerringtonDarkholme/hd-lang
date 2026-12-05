@@ -1762,12 +1762,13 @@ fn niche_layout(variants: &[Vec<Mem>], payloads: &mut [(Mem, Vec<Part>)]) -> Opt
     ))
 }
 
-/// The tagged layout (rustc's `layout_of_enum` step 2, layout.rs:751): the
-/// tag is the smallest unsigned integer that counts the inhabited
-/// variants, widened to the smallest first-field alignment of the
-/// payloads (layout.rs:891); each payload is [`univariant`] behind it. A
-/// tag wider than 4 bytes keeps its value in its low 4, and the rest is
-/// padding. Its niche is the tag's values no inhabited variant takes.
+/// The tagged layout, following rustc's `finalize_tag_and_patch_variants`
+/// (`compiler/rustc_abi/src/layout/enum_layout.rs`): the tag is the smallest
+/// unsigned integer that counts the inhabited variants, widened to the
+/// smallest first-field alignment when it is at most eight bytes. Each
+/// payload is [`univariant`] behind the tag. A tag wider than four bytes
+/// keeps its value in its low four, and the rest is padding. Its niche is
+/// the tag's values no inhabited variant takes.
 fn tagged(variants: &[Vec<Mem>]) -> Result<Flat, TooLarge> {
     // The discriminants of the inhabited variants; with none, 0 alone.
     let mut live = (0u32..)
@@ -1776,11 +1777,12 @@ fn tagged(variants: &[Vec<Mem>]) -> Result<Flat, TooLarge> {
         .map(|(k, _)| k);
     let lo = live.next().unwrap_or(0);
     let hi = live.last().unwrap_or(lo);
-    let min: u32 = match hi {
+    let min_bytes: u8 = match hi {
         0..=0xff => 1,
         0x100..=0xffff => 2,
         _ => 4,
     };
+    let min = u32::from(min_bytes);
     let mut payloads = Vec::with_capacity(variants.len());
     let mut start_align = 256;
     for ms in variants {
@@ -1796,11 +1798,12 @@ fn tagged(variants: &[Vec<Mem>]) -> Result<Flat, TooLarge> {
         }
         payloads.push((m, parts));
     }
-    let ity = if start_align > min && start_align <= 8 {
-        start_align
-    } else {
-        min
-    };
+    // cost: retain byte width through the same constant-time alignment choice.
+    let cell_size = u8::try_from(start_align)
+        .ok()
+        .filter(|&a| a > min_bytes && a <= 8)
+        .unwrap_or(min_bytes);
+    let ity = u32::from(cell_size);
     let mut size = ity;
     let mut align = ity;
     for (m, parts) in &mut payloads {
@@ -1828,8 +1831,7 @@ fn tagged(variants: &[Vec<Mem>]) -> Result<Flat, TooLarge> {
     let niche = Niche {
         offset: 0,
         bytes,
-        // ruled out: a tag wider than 8 bytes; `ity` is at most 8.
-        size: u8::try_from(ity).expect("a tag of at most 8 bytes"),
+        size: cell_size,
         start: lo,
         end: hi,
     };
