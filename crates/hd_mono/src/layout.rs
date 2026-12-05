@@ -760,9 +760,8 @@ impl InstanceTable {
     /// Content order: by instance key (§6.5), never by id.
     #[must_use]
     pub fn content_order(&self) -> Vec<InstId> {
-        let mut ids: Vec<InstId> = (0..self.len())
-            .map(|i| InstId::from_raw(u32::try_from(i).expect("i")))
-            .collect();
+        // cost: the same table-length scan, retaining its u32 instance ids.
+        let mut ids: Vec<InstId> = (0u32..).take(self.len()).map(InstId::from_raw).collect();
         ids.sort_stable_by_key(|i| self.key[i.idx()]);
         ids
     }
