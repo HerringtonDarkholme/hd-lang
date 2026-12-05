@@ -1,5 +1,9 @@
 # test: a require block, a trailing block, a named argument and a FnMut argument capture a type parameter's values for the call
 # Spec 13 Generic Locality: ref.generic.static.capture, ref.generic.static.capture.scoped.
+# expect-stdout: true
+# expect-stdout: false
+# expect-stdout: 3
+# expect-stdout: 2
 use std.ops.{Fn, FnMut}
 
 trait Before:
