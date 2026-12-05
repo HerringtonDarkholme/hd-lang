@@ -108,12 +108,12 @@ impl ValueFlow {
     /// count: its key there may be under other type arguments than this
     /// instance's.
     #[must_use]
-    pub fn made(&self, body: &Body, word: u32, at: usize) -> Option<usize> {
+    pub fn made(&self, body: &Body, word: u32, at: usize) -> Option<u32> {
         use hd_tir::ir::local_flags::{CAPTURED_ASSIGNED, MUTATED, PARAM};
-        let inst = |word: u32| hd_tir::ir::Ref(word).as_inst().map(|x| x.0 as usize);
+        let inst = |word: u32| hd_tir::ir::Ref(word).as_inst().map(|x| x.0);
         let operand = inst(word)?;
         let mut made = operand;
-        if let Some(l) = body.local_read(made) {
+        if let Some(l) = body.local_read(made as usize) {
             let l = l.idx();
             let flags = body.local_flags.get(l).copied().unwrap_or(PARAM);
             let value = self.sets.unique(l)?;
@@ -122,9 +122,9 @@ impl ValueFlow {
             }
             made = inst(value)?;
         }
-        (matches!(body.tags[made], Tag::Closure | Tag::ItemRef)
-            && self.subs[made] == self.subs[at]
-            && body.ty[made] == body.ty[operand])
+        (matches!(body.tags[made as usize], Tag::Closure | Tag::ItemRef)
+            && self.subs[made as usize] == self.subs[at]
+            && body.ty[made as usize] == body.ty[operand as usize])
             .then_some(made)
     }
 
