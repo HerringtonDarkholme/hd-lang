@@ -62,12 +62,12 @@ rustyline = { version = "=18.0.1", default-features = false, optional = true }
 [target.'cfg(unix)'.dependencies]
 # `getloadavg`, which sizes the default pool (`cli.jobs.default`).
 libc = "=0.2.190"
-nix = { version = "=0.31.3", default-features = false, features = ["signal"] }
+nix = { version = "=0.31.3", default-features = false, features = ["signal", "fs"] }
 rustix = { version = "=1.1.5", default-features = false, features = ["process", "std"] }
 
 [target.'cfg(any(unix, windows))'.dependencies]
 # The Node process helper owns the child group or Job before it runs.
-process-wrap = { version = "=10.0.1", default-features = false, features = ["tokio1", "job-object", "process-group"] }
+process-wrap = { version = "=10.0.1", default-features = false, features = ["std", "tokio1", "job-object", "process-group"] }
 tokio = { version = "=1.53.2", default-features = false, features = ["io-util", "net", "process", "rt", "sync", "macros"] }
 
 [lints]
@@ -79,3 +79,5 @@ object = { version = "=0.40.0", default-features = false, features = ["read_core
 
 hd_testkit = { path = "../hd_testkit" }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }

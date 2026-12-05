@@ -23,6 +23,7 @@ mod install_cmd;
 mod lint_cmd;
 mod new_cmd;
 mod node;
+mod node_job;
 #[cfg(test)]
 mod pipeline_tests;
 #[cfg(test)]
@@ -155,11 +156,9 @@ fn command_main() -> ExitCode {
 
 fn dispatch_command() -> ExitCode {
     #[cfg(any(unix, windows))]
-    if std::env::args_os()
-        .nth(1)
-        .is_some_and(|arg| arg == "--process-job")
-    {
-        return process_job::run();
+    match std::env::args_os().nth(1).as_deref() {
+        Some(arg) if arg == "--process-job" => return process_job::run(),
+        _ => {}
     }
     let arguments = format_after_command(std::env::args_os().skip(1).collect());
     let Some(command) = arguments.first().and_then(|c| c.to_str()) else {

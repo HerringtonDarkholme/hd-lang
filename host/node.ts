@@ -1,3 +1,4 @@
+import "./node-lifetime.ts";
 // The Node layer of the JS host: the providers that touch the machine
 // (`FsRead`, `FsWrite`, `Process`, `Net`, `Http`, `Env`, `Sys`,
 // `ConsoleInput`, the test runner's temp-directory hook, and the files of

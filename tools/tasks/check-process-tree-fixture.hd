@@ -1,0 +1,30 @@
+# Called by the native parent-lifetime regression with two live process IDs.
+use pkg.metrics_capture.ps_rss
+use std.cli.{Args, args}
+use std.process.{Command, Process}
+use std.text.Parse
+use std.testing.{assert, assert_equal}
+
+pub fn main!() -> void $ Args + Console + Process:
+    values := args()
+    root := values[0].parse::[u32]().expect("launcher PID")
+    node := values[1].parse::[u32]().expect("Node PID")
+    snapshot := Command::new("ps")
+        .args(["-A", "-o", "pid=,ppid=,pgid=,rss="])
+        .run!()
+        .expect("ps starts")
+        .ok()
+        .expect("ps succeeds")
+        .stdout
+    let minimum = 0.0
+    let found = 0
+    for line in snapshot.split("\n"):
+        fields := line.split_whitespace().collect::[List[string]]()
+        if fields.len() == 4:
+            pid := fields[0].parse::[u32]().expect("process ID")
+            if pid == root || pid == node:
+                minimum += fields[3].parse::[f64]().expect("RSS") * 1024.0
+                found += 1
+    assert_equal(found, 2)
+    assert(ps_rss(snapshot, root).expect("sampled tree") >= minimum)
+    println("RSS includes launcher and separately grouped Node")

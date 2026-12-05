@@ -106,6 +106,148 @@ fn node_time_limit_interrupts_busy_init() {
     assert_eq!(output.stderr, TIME_PANIC);
 }
 
+/// Supervision must work while Wasm computes as well as while the host waits.
+/// Killing only the launcher cannot rely on a destructor or a guest callback.
+#[cfg(any(unix, windows))]
+#[test]
+fn node_does_not_outlive_its_cli_parent() {
+    #[cfg(unix)]
+    use nix::sys::signal::{Signal, kill, killpg};
+    #[cfg(unix)]
+    use nix::unistd::{Pid, getpgid};
+    use std::io::{BufRead as _, BufReader, Read as _};
+    #[cfg(unix)]
+    use std::os::unix::process::CommandExt as _;
+    use std::sync::mpsc;
+    let dir = Scratch::new(env!("CARGO_TARGET_TMPDIR"), "node-parent-lifetime");
+    std::fs::write(
+        dir.join("lifetime.hd"),
+        include_str!("programs/node_host_exit/parent_lifetime.hd"),
+    )
+    .unwrap();
+    let temporary = dir.join("tmp");
+    std::fs::create_dir_all(&temporary).unwrap();
+    #[cfg(unix)]
+    let modes = ["exit", "wait", "busy", "group", "stopped"].as_slice();
+    #[cfg(windows)]
+    let modes = ["exit", "wait", "busy"].as_slice();
+    for &mode in modes {
+        let mut command = hd(&dir);
+        command
+            .args(["--engine=node", "lifetime.hd", "--", mode])
+            .env("TMPDIR", &temporary)
+            .env("TMP", &temporary)
+            .env("TEMP", &temporary);
+        #[cfg(unix)]
+        command.process_group(0);
+        let mut child = spawn(command, Stdio::null());
+        // The liveness deadline below owns the pipe reads. Waiting for the
+        // launcher alone must not block on a surviving descendant's pipes.
+        let stderr = child.stderr.take().unwrap();
+        let diagnostics = std::thread::spawn(move || std::io::read_to_string(stderr));
+        let (said, heard) = mpsc::channel();
+        let stdout = child.stdout.take().unwrap();
+        let drain = std::thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            let mut first = String::new();
+            reader.read_line(&mut first).unwrap();
+            let _ = said.send(first);
+            let mut rest = String::new();
+            reader.read_to_string(&mut rest).unwrap();
+            let _ = said.send(rest);
+        });
+        let line = heard
+            .recv_timeout(Duration::from_secs(30))
+            .expect("Node started");
+        if line.is_empty() {
+            let status = child.wait().unwrap();
+            panic!(
+                "Node did not start: {status}: {:?}",
+                diagnostics.join().unwrap()
+            );
+        }
+        let node: u32 = line.trim().parse().expect("guest process id");
+        #[cfg(unix)]
+        let node = Pid::from_raw(i32::try_from(node).unwrap());
+        if mode != "exit" {
+            #[cfg(unix)]
+            {
+                let launcher = Pid::from_raw(i32::try_from(child.id()).unwrap());
+                assert_ne!(
+                    getpgid(Some(node)).unwrap(),
+                    launcher,
+                    "separate Node group"
+                );
+                assert_eq!(
+                    getpgid(Some(node)).unwrap(),
+                    node,
+                    "Node owns its terminal group"
+                );
+                let tools = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools");
+                let mut sample = crate::hd_cmd(&tools, &dir.join("rss-cache"));
+                sample
+                    .args([
+                        "run",
+                        "check-process-tree-fixture",
+                        "--engine=node",
+                        "--jobs=2",
+                        "--",
+                    ])
+                    .arg(launcher.to_string())
+                    .arg(node.to_string());
+                let sampled = finish(
+                    spawn(sample, Stdio::null()),
+                    Duration::from_secs(30),
+                    "RSS fixture",
+                );
+                if !sampled.status.success() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    panic!("RSS fixture: {sampled:?}");
+                }
+                assert_eq!(
+                    sampled.stdout,
+                    b"RSS includes launcher and separately grouped Node\n"
+                );
+                if mode == "stopped" {
+                    killpg(node, Signal::SIGSTOP).unwrap();
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                if mode == "group" {
+                    killpg(launcher, Signal::SIGKILL).unwrap();
+                } else {
+                    kill(launcher, Signal::SIGKILL).unwrap();
+                }
+            }
+            #[cfg(windows)]
+            child.kill().unwrap();
+        }
+        let output = finish(child, Duration::from_secs(10), "Node's CLI parent");
+        if mode == "exit" {
+            assert!(output.status.success(), "{output:?}");
+        }
+        let ended = heard.recv_timeout(Duration::from_secs(5)).is_ok();
+        #[cfg(unix)]
+        if !ended {
+            let _ = kill(node, Signal::SIGKILL);
+        }
+        assert!(
+            ended,
+            "Node {node} retained its output pipe after the launcher ended: {mode}"
+        );
+        drain.join().unwrap();
+        assert!(diagnostics.join().unwrap().unwrap().is_empty());
+        #[cfg(unix)]
+        {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while kill(node, None).is_ok() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(kill(node, None).is_err(), "Node survived: {mode}");
+        }
+    }
+}
+
 #[test]
 fn node_time_limit_cuts_a_socket_wait_after_flushing_output() {
     let dir = Scratch::new(env!("CARGO_TARGET_TMPDIR"), "node-accept-wait");

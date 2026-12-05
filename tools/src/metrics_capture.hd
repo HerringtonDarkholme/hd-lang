@@ -89,13 +89,41 @@ fn collect!(
     output
 
 pub fn ps_rss(text: string, pgid: u32) -> f64?:
-    let total: f64? = .None
+    let mut rss: Map[u32, f64] = {}
+    let mut children: Map[u32, *mut List[u32]] = {}
+    let mut pending: List[u32] = []
+    # Index parents once, then visit each descendant once. Include members of
+    # the original process group even if their direct parent already exited.
+    # O(process rows) time and space, independent of tree depth and row order.
     for line in text.split("\n"):
         fields := line.split_whitespace().collect::[List[string]]()
-        if fields.len() != 2 || fields[0].parse::[u32]().ok() != .Some(pgid):
+        if fields.len() != 4:
             continue
-        if (value := fields[1].parse::[f64]().ok()).is_some():
-            total = .Some(total.unwrap_or(0.0) + value.expect("RSS") * 1024.0)
+        let .Some(pid) = fields[0].parse::[u32]().ok() else:
+            continue
+        let .Some(parent) = fields[1].parse::[u32]().ok() else:
+            continue
+        let .Some(group) = fields[2].parse::[u32]().ok() else:
+            continue
+        let .Some(bytes) = fields[3].parse::[f64]().ok() else:
+            continue
+        rss[pid] = bytes * 1024.0
+        if !children.contains_key(parent):
+            children[parent] = box::[List[u32]]([])
+        children[parent].push(pid)
+        if pid == pgid || group == pgid:
+            pending.push(pid)
+    let mut seen: Map[u32, bool] = {}
+    let total: f64? = .None
+    while (next := pending.pop()).is_some():
+        pid := next.expect("pending process")
+        if seen.contains_key(pid):
+            continue
+        seen[pid] = true
+        if (value := rss.get(pid)).is_some():
+            total = .Some(total.unwrap_or(0.0) + value.expect("RSS"))
+        if (descendants := children.get(pid)).is_some():
+            pending.extend(*descendants.expect("indexed children"))
     total
 
 fn sample!(
@@ -110,7 +138,7 @@ fn sample!(
         if next > passed:
             sleep!(Duration::milliseconds(next - passed))
         output := run!(
-            &HdCommand { argv: ["ps", "-A", "-o", "pgid=,rss="], display: "ps" },
+            &HdCommand { argv: ["ps", "-A", "-o", "pid=,ppid=,pgid=,rss="], display: "ps" },
             [],
             Path("."),
             seconds=10,
@@ -171,6 +199,25 @@ pub fn run!(
 tests:
     use std.process.{ScriptedProcess, ScriptedChild, ChildEnd}
     use std.time.{ManualClock, Timestamp}
+
+    it("RSS includes descendants in separate groups without unrelated processes"):
+        snapshot := """103 102 103 30
+102 100 102 20
+100 1 100 10
+104 1 100 40
+105 104 105 50
+999 1 999 900
+bad row
+"""
+        assert_equal(ps_rss(snapshot, 100), .Some(150.0 * 1024.0))
+        assert_equal(ps_rss(snapshot, 999), .Some(900.0 * 1024.0))
+        assert_equal(ps_rss(snapshot, 500), .None)
+
+    it("RSS visits a process once across duplicate roots and parent cycles"):
+        snapshot := """100 101 100 10
+101 100 100 20
+"""
+        assert_equal(ps_rss(snapshot, 100), .Some(30.0 * 1024.0))
 
     it("captured processes drain both pipes preserving bytes and wait exactly once"):
         process := ScriptedProcess::new()

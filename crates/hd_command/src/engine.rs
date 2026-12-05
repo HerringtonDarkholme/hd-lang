@@ -682,7 +682,7 @@ impl ReplSession {
 /// One persistent Node session. Its protocol carries output and guest
 /// reads in order; the real standard input is never the control pipe.
 pub(crate) struct NodeSession {
-    child: std::process::Child,
+    child: crate::node_job::NodeChild,
     control: std::process::ChildStdin,
     replies: std::io::BufReader<std::process::ChildStdout>,
     scratch: crate::node::Scratch,
@@ -724,12 +724,13 @@ impl NodeSession {
         io: HostIo,
     ) -> Result<Self, String> {
         use std::process::Stdio;
-        let mut child = command
+        command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
+            .stderr(Stdio::inherit());
+        // cost: one Node process per persistent session, O(argv/config bytes) setup.
+        let mut child = crate::node_job::spawn(command, false)
             // cost: one Node process per session.
-            .spawn()
             .map_err(|error| format!("the Node session: {error}"))?;
         let control = child
             .stdin
@@ -1062,7 +1063,11 @@ mod tests {
         use std::time::{Duration, Instant};
         let scratch = crate::node::Scratch::new(&[]).unwrap();
         let mut command = crate::node::node_command();
-        command.args(["--eval", "setInterval(() => {}, 1000);"]);
+        command.args([
+            "--eval",
+            "process.stdout.write('ready\\n'); setInterval(() => {}, 1000);",
+            "--",
+        ]);
         let io = super::HostIo {
             out: Box::new(std::io::sink()),
             err: Box::new(std::io::sink()),
@@ -1070,6 +1075,11 @@ mod tests {
         };
         // cost: one Node process for this test.
         let mut session = super::NodeSession::spawn(command, scratch, io).unwrap();
+        // Prove the fake host is running. Slow Node startup must not mask an
+        // immediate CLI-option error and falsely satisfy the close bound.
+        let mut ready = String::new();
+        std::io::BufRead::read_line(&mut session.replies, &mut ready).unwrap();
+        assert_eq!(ready, "ready\n");
         session.close_bound = Duration::from_millis(100);
         let start = Instant::now();
         // The drop returns only once its wait sees the child end.
