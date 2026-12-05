@@ -344,14 +344,14 @@ separate from the profile:
   optimization passes run and the Cranelift setting. A program's output,
   panic categories and sites, effect order, `is` and type ids are the
   same in both (docs/compiler/tiering.md §4).
-- `hd run`, `hd test` and the REPL use the **dev pipeline**: no hd
-  body passes, then Cranelift `None`.
+- `hd run`, `hd test` and the REPL use the **dev pipeline**: structure
+  folds and std/`@inline` inlining, then Cranelift `None`.
 - `--release` selects the **optimized pipeline**: the hd passes of
   crates/hd_opt/DESIGN.md §3.1, then Cranelift `Speed`. On `hd build`, `hd run` and `hd FILE` it also
   selects the release profile; `hd test --release` keeps the test
   profile.
-- Bounded inlining, scalar replacement, closure specialization and
-  devirtualization run **in the optimized pipeline only**. The `runtime`
+- The optimized pipeline also inlines ordinary user functions and runs
+  scalar replacement, closure specialization and known-call planning. The `runtime`
   and `allocations` targets measure optimized artifacts.
 - What both pipelines share: the layouts (one per type), counted loops,
   `multi` layouts, the literal pool, stable numbering, folding during the
@@ -361,87 +361,33 @@ Each optimization in this table is a named pass with its inputs, outputs
 and cost in [docs/compiler/lowering-catalog.md](../../docs/compiler/lowering-catalog.md#optimization-passes);
 the baseline emission without any pass is defined there too.
 
-| Rule | Dev pipeline | Optimized pipeline | Built |
-| --- | --- | --- | --- |
-| counted loops (§12.5) | yes | yes | yes |
-| `multi` layouts: `Option`, `Result`, tuples and trait values as several Wasm values; one representation per type in every position, boxed over the bound | yes | yes | yes |
-| capture-free closures as constants | yes | yes | yes |
-| constant folding and dead branches during the walk (a fact's value is a run-time read, §12.3) | yes | yes | planned, not built |
-| constant hoisting: an enum or tuple box whose payloads are constants is an immutable global, so `.Err(ParseError.Empty)` never allocates | yes | yes | planned, not built |
-| trivial inlining: the walk descends into a callee of at most 8 instructions with no loop, no suspension point and no closure | yes | yes | planned, not built |
-| bounded inlining: callees up to a size budget, and closures passed to a known callee, such as iterator adapters (budgets in §12.8) | no | yes | planned, not built |
-| scalar replacement: a non-escaping closure, cell, box or data value after inlining becomes locals, mutable data included; an escape analysis in the analysis passes of §12.1, before emission | no | yes | planned, not built |
-| known-vtable devirtualization: a trait-value `Call` on a value whose vtable is a constant global becomes a direct call | no | yes | planned, not built (vtables are not globals) |
-| known closure calls: `devirt_known` (A1), `closure_spec` (A2; [details](../hd_opt/DESIGN.md#calling-known-closures-directly-53)) | no | yes | yes |
-| proposed iterator-chain schedule: inline, scalar-replace, devirtualize, repeated (below) | no | yes | unbuilt proposal, separate from A2 |
-| overflow and shift checks | by profile | by profile | yes |
-| hook points (§14.7) | dropped | dropped | yes; hook builds are planned |
-| debug-only checks: closed handles, deadlock reports with frame lists (§14.8) | by profile | by profile | planned, not built |
+| Rule | Dev pipeline | Optimized pipeline |
+| --- | --- | --- |
+| counted loops (§12.5) | yes | yes |
+| `multi` layouts for options, results, tuples and trait values | yes | yes |
+| capture-free closures as constants | yes | yes |
+| instance constant folding after inlining (`CONST_FOLD`) | no | yes |
+| bounded inlining (`hd_opt::inline`) | std and `@inline` callees | all eligible callees |
+| scalar replacement (`SROA`) and known-constructor matches (`KNOWN_CTOR`) | no | yes |
+| known closure calls (`devirt_known`, `closure_spec`) | no | yes |
+| overflow and shift checks | by profile | by profile |
+| hook points (§14.7) | dropped | dropped |
 
-Inlining walks the callee's generic TIR, mapped from its module's entry,
-under the composed substitution. Escape facts and inlining decisions are
-emission state, never written into TIR.
-
-**Implemented closure copies.** A2 specializes a higher-order callee on
-known closure arguments, making calls of those parameters direct.
-Its measured defaults are `max_insts=64` and `max_depth=2`
+Inlining copies instance TIR before the ownership passes.
+`closure_spec` specializes a higher-order callee on known closure
+arguments, making calls of those parameters direct. Its defaults are
+`max_insts=64` and `max_depth=2`
 ([optimizer budgets](../hd_opt/DESIGN.md#8-knob-measurements-job-e)).
-These bound callee instructions and specialized-instance nesting, not
-rounds of an iterator-chain schedule.
-
-**Closure specialization (proposed chain schedule).** The following
-unbuilt proposal is separate from A2. The closed
-[iterator-cost investigation #65](https://github.com/HerringtonDarkholme/hd-lang/issues/65)
-is not an implementation record for this schedule.
-
-An iterator adapter stores its closure in a field of a mutable `Iterator`
-struct. Inlining alone never reveals the `call_indirect` target.
-Specialization is a schedule of the
-named single passes of
-[docs/compiler/lowering-catalog.md](../../docs/compiler/lowering-catalog.md#optimization-passes), one round
-per stage of a chain:
-
-1. **`inline-bounded`** the adapter call (`map`): its body builds a
-   closure and an `Iterator`.
-2. **`escape`, then `scalar-replace`** the `Iterator`: it does not
-   escape, so its `step` field becomes a local holding a known closure
-   literal.
-3. **`devirt-closure`:** a `call_indirect` whose target is a known closure
-   literal becomes a direct call of that body, with the environment
-   fields as locals; **`devirt-vtable`** does the same for a trait-value `Call` on
-   a known vtable.
-4. **`inline-bounded`** that body, then `scalar-replace` its environment
-   and cells.
-
-In this proposal, rounds would repeat to a fixed point, at most 4 by
-default, and stop at the caller's size cap (§12.8). Without a closure
-literal or a known vtable the indirect call stays.
-`xs.iter().map(fn x: x + 1).sum()` then becomes a counted loop with no allocation.
-
-The budget is local to the caller:
-callee size, the caller's size so far and nesting depth. A program-wide
-budget would make one function's bytes depend on others.
+These bound callee instructions and specialized-instance nesting.
 
 ### 12.7 Emission-Time Checks
 
-The TIR verifier (crates/hd_tir/DESIGN.md §4.13.11) holds before emission
-starts. The walk asserts in compiler debug builds and CI:
-
-1. no `Param` type remains after substitution;
-2. every `TraitMethod` callee resolves to exactly one impl at the
-   instance's types, by `select`'s head match and `Bind` steps (§13.2);
-3. every suspension point gets a resume case and a cancel case (§14.2).
-
-A failure is an internal error naming the instance, with exit status 101.
-The linked module is then validated by `wasmparser`
-(crates/hd_wasm/DESIGN.md §15.7).
-
-Implementation differs: the emitter trusts verified TIR and runs none of
-these assertions; an unexpected shape in the emitter stops with a
-structured not-implemented (`unsupported`), and the layout of a
-non-concrete type stops as an internal error. Collection stops at every
-unexpected shape (a malformed callee record, a selection outside the impl
-tables) as an internal error (`NotImplemented::bug`). Not judged.
+Emission consumes instance TIR produced by the ownership pipeline.
+Configured TIR verification checks that form
+(crates/hd_tir/DESIGN.md §4.13.11); the emitter does not repeat those
+assertions. A non-concrete layout, malformed callee record or
+selection outside the impl tables is an internal error. Driver tests
+validate linked modules with `wasmparser` (crates/hd_wasm/DESIGN.md §15.7).
 
 ### 12.8 Size Versus Speed Policy
 
@@ -474,46 +420,11 @@ pipeline runs the passes (§12.6).
    pipeline. `dev-speed` (dev at most 4x optimized, geomean, no case over
    10x) guards how slow dev code may get.
 
-**Budgets.** The implemented `closure_spec` pass uses the measured
+**Budgets.** `hd_opt::inline` uses `INLINE_LIMIT=16` and
+`AUTO_INLINE_LIMIT=64`, with at most four copy rounds. Eligibility
+accepts the raw instruction bound or a lowering estimate that charges
+labelled blocks and call-boundary bindings. `closure_spec` uses the
 [optimizer defaults](../hd_opt/DESIGN.md#8-knob-measurements-job-e).
-The proposed iterator-chain budget below belongs to the separate schedule
-in §12.6; it does not configure A2.
-
-| Feature | Speed it buys | Size it costs | Budget, wherever the pass runs |
-| --- | --- | --- | --- |
-| trivial inlining | a call per small callee | none or negative | callee at most 8 TIR instructions, no loop |
-| bounded inlining | a call, plus later folding | callee size per site | callee at most 40 TIR instructions inside a loop, 15 outside; the caller grows at most 2x or 2 KB, whichever is smaller; an absolute caller cap set by S6 below the size where Cranelift's time per byte doubles |
-| A2 closure copies (implemented) | direct calls of known closure parameters | specialized callee instances | `max_insts=64` TIR instructions, sub-bodies included; `max_depth=2` specialized-instance levels |
-| iterator-chain schedule (proposed) | 1 to 5 `call_indirect`s per element on wasmtime | 50 to 150 bytes per stage | proposed: at most 4 rounds; at most 512 bytes of growth per chain site |
-| known-vtable devirtualization | one `call_indirect` | none; enables inlining | always |
-| scalar replacement | an allocation | usually smaller | always, when the value does not escape |
-| A1, erased reference storage | a cast per element read lost | negative: one instance per class | always, unless E1 rejects it |
-| parallel arrays for value-layout elements | an allocation per element | about 25 bytes per slot per list method | up to the bound (E2) |
-
-E8 keeps these budgets unless the next level up buys 5 percent speed on
-the runtime suite for under 10 percent size on the `dead-code` packages;
-a budget that buys less than 5 percent speed for more than 10 percent
-size is cut. "Size" there means Wasm bytes, Cranelift compile time at
-both levels, V8 Liftoff and TurboFan compile time, and instantiation
-time.
-
-**Size guards.**
-
-- The inliner's budgets above, including the caller cap.
-- Planned, not built: **`hd build --size-report`**, printing bytes per
-  section, the largest functions with their instance counts, folded
-  bytes, and code bytes per source module, read
-  from the linked module, so it costs nothing in a normal build.
-
-**What the policy buys** in a pipeline that runs every pass (estimates):
-
-| Target | Without these rules | With them |
-| --- | --- | --- |
-| `runtime` (geomean at most 1.5x Node, no case over 3x) | `map` above 3x on wasmtime from the hash protocol; chains slow from `call_indirect` | `map` near 2x on wasmtime; chains near 1x; the heap pathology removed |
-| `allocations` (0 per counted loop, at most 1 per chain) | 3 to 5 per map lookup | 0 for both |
-| `size-startup-heap` (tiny at most 2 KB) | short literals at 3 bytes per byte | the pool; hello world needs none |
-| `dead-code` | list code per reference type | folded by A1; the target is re-based after spike S7 |
-| `long-run-memory` | slices that pin sources; heap growth pathology | the heap is sized; a small string slice still pins its source (Go-style strings): a known risk this metric watches |
 
 ## 13. Monomorphization And Merging
 
@@ -642,17 +553,11 @@ models 12 percent fewer instances, 43 percent fewer Wasm types and 9
 percent less code. Erasing reference parameters of function types as
 well (A2) is not adopted: it puts a cast in every closure entry.
 
-**`select`.** At an instance every type is
-concrete, so `select` is a head match plus reconstruction, never a
-proof ([crates/hd_check/DESIGN.md (trait solver) §8.3](../hd_check/DESIGN.md#83-what-codegen-does-with-it),
-rule TS-6):
-
-| Step | What it does |
-| --- | --- |
-| 1. Head match | match the concrete trait reference against the heads in its owner modules. Every trait argument is known, so the candidate directory is not read. Overlap is head-only and the checker proved the bounds generically, so at most one head matches. No match is an internal error (§12.7), never a diagnostic |
-| 2. `Bind` steps | run the impl's bound plan's `Bind` steps in plan order, through `normalize_concrete`. Each reads an associated-type binding at concrete types and fixes one impl parameter that the head does not fix |
-| 3. Skip `Bound` steps | the checker proved them, so `select` proves no subgoal, has no depth limit and charges no fuel. Implementation differs: `select` is the solver's own search over the concrete goal and proves all of it, including a tuple template's member steps ([crates/hd_check/DESIGN.md (trait solver) §3.9](../hd_check/DESIGN.md#39-compiler-supplied-impls)); not judged |
-| 4. Return | the impl and every impl argument. In `impl[T < Display, I < Store[Item = T]] Summary for Feed[I]`, matching `Feed[ConcreteStore]` fixes `I`, and the `Bind` step fixes `T` |
+**`select`.** At an instance every type is concrete. General trait
+selection calls the solver on the concrete reference, including the
+impl's bounds and tuple-template member steps
+([crates/hd_check/DESIGN.md §3.9](../hd_check/DESIGN.md#39-compiler-supplied-impls)).
+The result names the impl and its concrete type arguments.
 
 `select` and `normalize_concrete` keep their answers in one **selection
 table** per run, keyed by the concrete trait reference, and shared
@@ -942,15 +847,10 @@ printed:
   entry: the instruction's span columns give byte offsets, and its `locs`
   section gives the line. That costs microseconds, only when a location
   is printed, as for a diagnostic's token anchor (crates/hd_cache/DESIGN.md §5.3).
-- `hd build` writes a file that must stand alone. When it copies the
-  `link` entry to `build/`, it resolves every anchor to a file, line and
-  column in the written sections: one pass over about 5,000 rows at 10k
-  lines, plus one map of each reachable module's `check` entry, a few ms
-  per build. The cached `link` entry stays anchored.
-  Implementation differs: the written rows stay anchored, and an
-  added `hd.positions` section holds each row's line and each
-  function's file and printed name, with no column
-  (crates/hd_wasm/DESIGN.md §15.9).
+- `hd build` keeps the written `hd.lines` rows anchored and adds an
+  `hd.positions` section with each row's line and each function's file
+  and printed name, without columns (`hd_run::frames::positions_section`).
+  The cached `link` entry stays anchored.
 
 So a comment edit above a panic changes the line it reports and nothing
 that is compiled or cached.
@@ -1014,8 +914,7 @@ thread (`hd_wasm::build`), and links them into one module.
   `InitOrder`'s order (docs/compiler/engines-and-test-runner.md §19.1).
 - **Custom sections**: `hd.lines`, then the compact `hd.names` in a
   release build, so release omits the standard `name` section, or `name`
-  otherwise (crates/hd_wasm/DESIGN.md §15.9). Planned, not built:
-  `hd.runtime`, and `hd.folds` (§13.7).
+  otherwise (crates/hd_wasm/DESIGN.md §15.9).
 
 The `link` entry is keyed by `prog_key` (§11.3). Link is serial per
 program and linear in output size.
@@ -1123,27 +1022,12 @@ identical steps.
 ### 13.13 Omitted Arguments, Default Bodies And Derived Facts
 
 Check emits one `DefaultCall` per omitted argument, carrying the default
-body's `DefId`, the call's type arguments and the earlier arguments'
-`Ref`s. Emission calls a per-function default body, not inlined
-expressions and not a wrapper.
-
-A call that omits arguments emits the explicit arguments, then one
-direct `call` of each omitted parameter's default-body instance in
-declaration order, feeding each result into the call's argument slots
-(`fn.default.eval`). The earlier arguments pass as values, so nothing
-evaluates twice; the forbidden-context bracket applies as §12.3
-describes. The alternatives lose: inlining every default at every
-call site duplicates code per site, and per-callee wrapper functions
-multiply by omission pattern (up to 2^D per generic instantiation).
-The thunk shares one default-body instance across all call sites at
-the same type arguments. Inlining of small defaults belongs to the
-inlining passes (§12.6), with no special case; none is built.
-
-Implementation differs: one case is inlined at collection. A default
-body that is one scalar constant, such as `times: i32 = 3`, becomes
-`Target::ConstDefault`. Its root block holds no instruction, and its
-value is a constant that is not a string. Emission pushes the constant
-at the call, so that default body has no instance (`scalar_constant`).
+body's `DefId`, type arguments and earlier argument values. Collection
+uses `Target::ConstDefault` for a body containing one non-string scalar
+constant, so emission pushes that value directly and creates no default
+instance (`scalar_constant`). Other defaults have shared body instances;
+the call feeds earlier arguments to them once, in declaration order
+(`fn.default.eval`).
 
 Footprint per function with D defaulted parameters, per distinct type
 tuple that reaches it: one instance per default body (the default
@@ -1315,8 +1199,6 @@ extended by the associated-type bindings the pair carries.
 Footprint per trait value stays two words. Per (type, trait) in the
 used hierarchies there is one vtable of own slots plus parent
 fields; method bodies are shared with the direct-call instances.
-Implementation differs: vtables are built per coercion, not once per
-pair (§13.5).
 
 
 ### 13.17 Build Profiles And Pipelines
