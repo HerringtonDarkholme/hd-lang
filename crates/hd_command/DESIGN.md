@@ -43,35 +43,19 @@ key is `hd_driver::result_key` over the target's listed paths and
 stamps, with the scope, the FILE, the lint policy and the manifest's
 text; one lookup, no doc-test skim, source-allow parse, rendered docs
 or build. A report holding an internal or command-line error is not
-stored. Planned, not built: keys taken from a last-run record without
-opening entries, and early cutoff (§5.3.1); publishing on an I/O
-thread after output (§5.4).
+stored.
 
 ### 7.2 `hd check FILE`
 
-1. As steps 1 to 4 above, but only for the units that FILE's module
-   deeply depends on, plus its own unit.
-2. Check FILE's module and every module it uses, deeply: FILE's module
-   "linked with the rest of the package" (`cli.package.file`). A module
-   FILE does not reach stays silent, so a sibling's error is not
-   reported (`cli/check-summary`), and a used module's is
-   (`cli/json-file-location`). FILE's test code is checked too when FILE
-   is test code.
-3. Coherence runs only for traits with an impl in FILE.
-4. Output: the diagnostics of those modules, in content order, plus one
-   note per used unit whose interface has errors ("src/shop has 2
-   errors; run hd check"). JSON output keeps its contract: each
-   diagnostic, then the summary.
-5. A FILE under no root is a single-file program
-   ([`cli.package.no-root`](../../spec/cli/command-line.md#r-cli.package.no-root)):
-   one module, std only, no manifest.
+The driver checks FILE's module, its doc tests and the modules they use,
+deeply (`Packages::check_roots`, `Run::check_scope`). It builds the
+interfaces of their closures' units, including all modules of each unit.
+Coherence runs over those interfaces. `check_cmd.rs` filters output to
+the reached modules and emits no per-unit notes.
 
-Implementation differs: the driver checks the bodies of FILE's module,
-its doc tests and the modules they use, deeply (`Packages::check_roots`,
-`Run::check_scope`), and builds the interfaces of their closures'
-units, all modules of each. Coherence runs over those interfaces, not
-only for the traits with an impl in FILE. `check_cmd.rs` still filters
-the output to the same modules, and there are no per-unit notes.
+A FILE under no root is a single-file program
+([`cli.package.no-root`](../../spec/cli/command-line.md#r-cli.package.no-root)):
+one module, std only, no manifest.
 
 ### 7.3 `hd test`
 
@@ -101,23 +85,16 @@ which every case of that group ran and passed. A case group is one
 module's unit cases and doc tests, or one integration test file. With
 one unit-test program per package (§19.1), a program-wide fingerprint
 would rerun every unit test after any edit, so the fingerprint is per
-group:
+group.
 
-```text
-group_fp(g) = H("affected", toolchain_key, pipeline_hash, profile, test options,
-                the TIR content hash of g's module (or g's file),
-                sorted [(module path, tir_content_hash)] of the modules g's
-                cases and init reach in the use graph)
-```
+`affected.rs` stores records in `build/test-records`, one file per
+program id. A fingerprint hashes the source text of reached files,
+plus the `hd` binary and engine, environment variables, manifests and
+dependency set, executables a test may start, and data files it may read
+(`cli.test.fingerprint`). A comment edit therefore reruns the affected
+tests.
 
-That is the `prog_key` (§11.3) that a program of g's cases alone would
-have. It covers, through the modules' content hashes (TIR, items, init
-summary and registrations; crates/hd_cache/DESIGN.md §5.3), every
-source change that can change what g's cases run. A comment edit
-changes no content hash, so it selects nothing.
-
-1. Check with test code as `hd test` does. This also computes every
-   module's TIR content hash.
+1. Check with test code as `hd test` does.
 2. Select each case group whose fingerprint differs from its record or
    has no record. A group that failed, or ran only partly under a filter,
    has no record, so it is selected until it passes in full.
@@ -129,15 +106,6 @@ changes no content hash, so it selects nothing.
 
 Removed modules need no old graph edges: the fingerprint of every group
 that reached them changes.
-
-Implementation differs (`affected.rs`): records live in
-`build/test-records`, one file per program id, and a fingerprint hashes
-the **source text** of the files the group reaches, not TIR content
-hashes. It also hashes inputs the design left out: the `hd` binary and
-engine, the environment variables, the manifests and dependency set, the
-executables a test may start, and the data files a case may read
-(`cli.test.fingerprint`). Not judged: those extra inputs make it sounder,
-while source text makes a comment edit rerun the group's tests.
 
 ### 7.5 `hd run`, `hd build`
 
@@ -172,9 +140,6 @@ accepted and ignored):
 
 No type checking and no cache entries. Idempotence is tested on every
 fixture (`fmt(fmt(x)) == fmt(x)`).
-
-Planned, not built: formatting files in parallel, and skipping a file
-whose source hash a manifest record marks as already formatted.
 
 **Fixing** (`fix.rs`, `cli.check.fix.*`, `cli.lint.fix.*`). `hd check
 --fix` and `hd lint --fix` are package mode only; they take
@@ -285,11 +250,6 @@ on wasmtime only.
    page's client hands that to `run-worker.ts`. A Stop or the run limit
    during a compile still restarts the compiler worker.
 
-Planned, not built: filling the `MemoryStore` from IndexedDB when the
-worker starts and draining new entries back after each run (§5.8);
-stepping-scheduler checks that a newer edit cancels between slices
-(§6.2).
-
 ### 7.10 Build Profiles: What Release Changes
 
 Every rule in `spec/` that differs by build mode already says what
@@ -377,9 +337,6 @@ Continuing §7.3 at step 4:
 2. The grant comes from `--cap` flags alone; refuse totally denied needs.
 3. Run as in §20.2.
 
-Planned, not built: also checking the `hd.runtime` section and the entry
-exports (crates/hd_run_wasmtime/DESIGN.md §16.4).
-
 ### 20.5 The REPL
 
 - A native session retains linked instances in one wasmtime `Store`;
@@ -410,6 +367,3 @@ Continuing §7.9:
    snapshot files in memory for one run. Every other platform trait is
    unbound, and a module that imports one is refused before it starts.
 3. A panic shows the category and message.
-
-Planned, not built: a backtrace mapped through `hd.lines`
-(crates/hd_web/DESIGN.md §5).
