@@ -81,6 +81,7 @@ echo 'println("héllo".len())' | hd       # prints 6: len() counts bytes
 | `hd build [--release]` | write `build/debug/NAME.wasm` (or `build/release/`) |
 | `hd doc NAME` | print the docs of one item or module |
 | `hd new PATH --app` / `--lib` | create a package; `--vcs none` skips `git init` |
+| `hd new PATH -t OWNER/REPO[@VERSION]` | create a package from a template repository ([packages](reference/packages.md#from-a-template)) |
 | `hd add TARGET` | add a dependency ([packages](reference/packages.md)) |
 | `hd` | an interactive session on a terminal; piped input runs as a program |
 

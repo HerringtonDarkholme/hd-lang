@@ -53,6 +53,7 @@ spec chapter or `hd doc` the std item instead of guessing again.
 | `hd build [--release] [FILE]`              | requires a package; build its executables, or one FILE in that package, into `build/debug/NAME.wasm` (or `build/release/`)                                          |
 | `hd fmt [--check] [FILE]`                  | apply the one canonical style (100 columns, four-space indentation, no settings); `--check` only lists files that would change                                      |
 | `hd new PATH --app` / `--lib`              | create an application or a library package                                                                                                                          |
+| `hd new PATH -t OWNER/REPO[@VERSION]`      | create a package from a template repository's files                                                                                                                 |
 | `hd add ../money`, `hd add OWNER/REPO@1.2` | require a dependency; `--dev` for test-only                                                                                                                         |
 | `hd doc NAME`                              | print one item's docs, as `hd doc std.text.split`; `hd doc std.text` prints a module. Run it inside a package (a folder with `hd.toml`); outside one it is an error |
 | `hd`                                       | the REPL on a terminal; piped stdin runs as a program                                                                                                               |

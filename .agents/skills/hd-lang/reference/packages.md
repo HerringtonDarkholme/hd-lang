@@ -23,6 +23,21 @@ money/tests/money.hd
 Run commands from inside the package folder: `hd run`, `hd test`,
 `hd check --tests`, `hd fmt`.
 
+### From a template
+
+`-t` (or `--template`) starts the package from a template repository's
+files instead. The template is named and versioned like a dependency:
+
+```sh
+hd new orders -t acme/hd-starter          # its newest release
+hd new orders -t acme/hd-starter@2.4.0    # one release
+hd new web -t acme/templates/web          # a template in a subfolder
+```
+
+`hd new` copies the files, sets `name` in the copied `hd.toml` to the new
+folder's name, and runs no code from the template. It does not combine
+with `--app`, `--lib` or `--pages`.
+
 ## `hd.toml`
 
 ```toml
