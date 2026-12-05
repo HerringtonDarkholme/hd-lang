@@ -961,6 +961,121 @@ mod origin_tests {
         }
     }
 
+    type Load = fn(wasm_encoder::MemArg) -> I;
+    const SCALAR_LOADS: [(Load, u32); 8] = [
+        (I::I32Load, 2),
+        (I::I64Load, 3),
+        (I::F32Load, 2),
+        (I::F64Load, 3),
+        (I::I32Load8S, 0),
+        (I::I32Load8U, 0),
+        (I::I32Load16S, 1),
+        (I::I32Load16U, 1),
+    ];
+
+    fn validate_load_fold_fixture(f: &Func) {
+        use wasm_encoder::{
+            CodeSection, Function, FunctionSection, MemorySection, MemoryType, Module, TypeSection,
+            ValType,
+        };
+        let mut types = TypeSection::new();
+        types.ty().function([ValType::I32], []);
+        let mut functions = FunctionSection::new();
+        functions.function(0);
+        let mut memories = MemorySection::new();
+        for _ in 0..=HEAP {
+            memories.memory(MemoryType {
+                minimum: 1,
+                maximum: None,
+                memory64: false,
+                shared: false,
+                page_size_log2: None,
+            });
+        }
+        let mut body = Function::new([]);
+        for ins in &f.body {
+            if let Ins::Op(op) = ins {
+                body.instruction(&op.to_wasm(&f.labels));
+            }
+        }
+        body.instruction(&wasm_encoder::Instruction::End);
+        let mut code = CodeSection::new();
+        code.function(&body);
+        let mut module = Module::new();
+        module
+            .section(&types)
+            .section(&functions)
+            .section(&memories)
+            .section(&code);
+        wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all())
+            .validate_all(&module.finish())
+            .expect("valid load-fold fixture");
+    }
+
+    #[test]
+    fn unfoldable_load_offsets_keep_instructions_and_origins() {
+        let symbols = Symbols::default();
+        let op = Ins::Op;
+        for (load, align) in SCALAR_LOADS {
+            for (offset, addend) in [(u64::from(u32::MAX), 1), (0xffff_fff0, 32), (0, -1)] {
+                let body = vec![
+                    op(I::LocalGet(0)),
+                    op(I::I32Const(addend)),
+                    op(I::I32Add),
+                    op(load(mem(HEAP, offset, align))),
+                    op(I::Drop),
+                ];
+                let f = tracked(&symbols, 1, 0, body.clone());
+                validate_load_fold_fixture(&f);
+                let f = run(f, |f| {
+                    assert!(!fold(f));
+                });
+                validate_load_fold_fixture(&f);
+                assert_eq!(format!("{:?}", f.body), format!("{body:?}"));
+                assert_eq!(spans(&f), [10, 11, 12, 13, 14]);
+            }
+        }
+    }
+
+    #[test]
+    fn fitting_load_offsets_fold_and_keep_merged_origins() {
+        let symbols = Symbols::default();
+        let op = Ins::Op;
+        for (load, align) in SCALAR_LOADS {
+            for (offset, addend, sum) in [
+                (0, 4, 4),
+                (0xffff_fff0, 8, 0xffff_fff8),
+                (u64::from(u32::MAX) - 32, 32, u64::from(u32::MAX)),
+            ] {
+                let f = tracked(
+                    &symbols,
+                    1,
+                    0,
+                    vec![
+                        op(I::LocalGet(0)),
+                        op(I::I32Const(addend)),
+                        op(I::I32Add),
+                        op(load(mem(HEAP, offset, align))),
+                        op(I::Drop),
+                    ],
+                );
+                validate_load_fold_fixture(&f);
+                let mut f = run(f, |f| {
+                    assert!(fold(f));
+                });
+                validate_load_fold_fixture(&f);
+                let want = vec![
+                    op(I::LocalGet(0)),
+                    op(load(mem(HEAP, sum, align))),
+                    op(I::Drop),
+                ];
+                assert_eq!(format!("{:?}", f.body), format!("{want:?}"));
+                assert_eq!(spans(&f), [10, 11, 14]);
+                assert!(!fold(&mut f));
+            }
+        }
+    }
+
     /// A constant address addend folds into a store's offset only while
     /// the offset fits 32 bits; past that the store keeps its `i32.add`.
     #[test]

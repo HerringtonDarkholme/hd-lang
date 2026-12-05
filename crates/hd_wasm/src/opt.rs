@@ -3390,13 +3390,18 @@ pub fn fold(f: &mut Func) -> bool {
                 changed = true;
             }
             (Some(Ins::Op(I::I32Const(c))), Some(Ins::Op(I::I32Add)), Some(Ins::Op(load)), _)
-                if *c >= 0 && with_offset(load, 0).is_some() && is_load(load) =>
+                if *c >= 0 && is_load(load) =>
             {
-                out.push(Ins::Op(
-                    with_offset(load, c.cast_unsigned()).expect("a load"),
-                ));
-                k += 3;
-                changed = true;
+                // cost: one checked offset calculation per candidate in the
+                // existing window walk; a failed rewrite advances unchanged.
+                if let Some(shifted) = with_offset(load, c.cast_unsigned()) {
+                    out.push(Ins::Op(shifted));
+                    k += 3;
+                    changed = true;
+                } else {
+                    out.push(b[k]);
+                    k += 1;
+                }
             }
             _ => {
                 out.push(b[k]);
