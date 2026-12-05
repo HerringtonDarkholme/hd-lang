@@ -10,7 +10,7 @@
     call $"pick[u32]"
     local.get $b
     i32.const 0
-    call $"pick[u32]"
+    return_call $"pick[u32]"
   )
   (func $"count[i32]" (param $n i32) (param $x i32) (result i32)
     ;; 19 |     if n == 0: 0 else: count(n - 1, x) + 1
@@ -56,7 +56,7 @@
     call $"count[i32]"
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[u32]"
+    return_call $"println[u32]"
   )
   (func $"pick[u32]" (param $a i32) (param $b i32) (param $c i32) (result i32)
     ;; 11 |     if c: a else: b

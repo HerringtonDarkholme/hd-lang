@@ -14,7 +14,7 @@
   (func $next_line (param $cursor i32) (result i32 i32)
     ;; 20 |     cursor.next()
     local.get $cursor
-    call $"impl Iterator[string] for Lines.next"
+    return_call $"impl Iterator[string] for Lines.next"
   )
   (func $"impl Iterator[string] for Lines.next" (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; (no span)
@@ -499,6 +499,6 @@
   (func $next_piece (param $cursor i32) (result i32 i32)
     ;; 17 |     cursor.next()
     local.get $cursor
-    call $"impl Iterator[string] for Split.next"
+    return_call $"impl Iterator[string] for Split.next"
   )
 )

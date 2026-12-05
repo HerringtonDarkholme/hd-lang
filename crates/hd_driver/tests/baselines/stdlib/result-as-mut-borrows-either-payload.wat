@@ -127,7 +127,7 @@
   (func $view (param $value i32) (result i32 i32)
     ;; 12 |     value.as_mut()
     local.get $value
-    call $"impl[T < ?Copy, E < ?Copy] Result[T, E].as_mut[Item, Item]"
+    return_call $"impl[T < ?Copy, E < ?Copy] Result[T, E].as_mut[Item, Item]"
   )
   (func $"impl[T < ?Copy, E < ?Copy] Result[T, E].as_mut[Item, Item]" (param $t0 i32) (result i32 i32) (local $t1 i32)
     block
@@ -167,7 +167,7 @@
   (func $view (param $value i32) (result i32 i32)
     ;; 12 |     value.as_mut()
     local.get $value
-    call $"impl[T < ?Copy, E < ?Copy] Result[T, E].as_mut[Item, Item]"
+    return_call $"impl[T < ?Copy, E < ?Copy] Result[T, E].as_mut[Item, Item]"
   )
   (func $"impl[T < ?Copy, E < ?Copy] Result[T, E].as_mut[Item, Item]" (param $t0 i32) (result i32 i32) (local $t1 i32)
     block

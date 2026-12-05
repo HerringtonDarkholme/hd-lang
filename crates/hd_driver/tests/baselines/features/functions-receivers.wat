@@ -102,7 +102,7 @@
     i32.const 16
     i32.add
     i64.const 1
-    call $"impl Vec2.shift"
+    return_call $"impl Vec2.shift"
   )
   (func $element_read (param $xs i32) (param $i i32) (result i32)
     ;; 37 |     xs[i].label_len()

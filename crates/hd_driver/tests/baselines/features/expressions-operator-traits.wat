@@ -30,7 +30,7 @@
     local.get $xs
     i32.const 16 ;; &"heap-exhausted"
     i32.const 0
-    call $"sum[string]"
+    return_call $"sum[string]"
   )
   (func $neg_tag (param $a.text.0 i32) (param $a.text.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 26 |     -a

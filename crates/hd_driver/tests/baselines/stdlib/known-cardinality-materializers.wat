@@ -1508,7 +1508,7 @@
     ;; 21 |     values.map(transform)
     local.get $values
     local.get $transform
-    call $"std/collections.list/impl[T] List[T].map[i32, i32, fn(&i32) -> i32]'1"
+    return_call $"std/collections.list/impl[T] List[T].map[i32, i32, fn(&i32) -> i32]'1"
   )
   (func $"impl[T] List[T].chunks[i32]" (param $t2 i32) (param $t0 i32) (result i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32)
     ;; (no span)
@@ -1634,7 +1634,7 @@
     ;; 21 |     values.map(transform)
     local.get $values
     local.get $transform
-    call $"std/collections.list/impl[T] List[T].map[i32, i32, fn(&i32) -> i32]'2"
+    return_call $"std/collections.list/impl[T] List[T].map[i32, i32, fn(&i32) -> i32]'2"
   )
   (func $"impl[T] List[T].zip[i32, i32]" (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
@@ -3271,7 +3271,7 @@
     ;; 21 |     values.map(transform)
     local.get $values
     local.get $transform
-    call $"std/collections.list/impl[T] List[T].map[i32, i32, fn(&i32) -> i32]'1"
+    return_call $"std/collections.list/impl[T] List[T].map[i32, i32, fn(&i32) -> i32]'1"
   )
   (func $"impl[T] List[T].chunks[i32]" (param $t2 i32) (param $t0 i32) (result i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32)
     ;; (no span)
@@ -3397,7 +3397,7 @@
     ;; 21 |     values.map(transform)
     local.get $values
     local.get $transform
-    call $"std/collections.list/impl[T] List[T].map[i32, i32, fn(&i32) -> i32]'2"
+    return_call $"std/collections.list/impl[T] List[T].map[i32, i32, fn(&i32) -> i32]'2"
   )
   (func $"impl[T] List[T].zip[i32, i32]" (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)

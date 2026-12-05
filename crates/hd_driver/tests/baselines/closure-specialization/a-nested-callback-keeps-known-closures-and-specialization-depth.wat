@@ -419,7 +419,7 @@
     call $outer'2
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
+    return_call $"println[i32]"
   )
   (func $outer'2 (param $callback i32) (result i32)
     ;; 21 |     callback() + middle(callback)
@@ -468,7 +468,7 @@
     i32.const 0
     local.get $callback
     i32.load $heap
-    call_indirect $table0 (param i32 i32) (result i32)
+    return_call_indirect $table0 (param i32 i32) (result i32)
   )
   (func $leaf (param $callback i32) (result i32)
     ;; 8 |     callback()
@@ -476,7 +476,7 @@
     i32.const 0
     local.get $callback
     i32.load $heap
-    call_indirect $table0 (param i32 i32) (result i32)
+    return_call_indirect $table0 (param i32 i32) (result i32)
   )
   (func $main#1 (param $env i32) (param $ctx i32) (result i32)
     ;; 24 |     println(outer(fn() -> i32: +7))
@@ -565,7 +565,7 @@
     call $outer'2
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
+    return_call $"println[i32]"
   )
   (func $outer'2 (param $callback i32) (result i32)
     ;; 21 |     callback() + middle(callback)
@@ -618,7 +618,7 @@
     i32.const 0
     local.get $callback
     i32.load $heap
-    call_indirect $table0 (param i32 i32) (result i32)
+    return_call_indirect $table0 (param i32 i32) (result i32)
   )
   (func $leaf (param $callback i32) (result i32)
     ;; 8 |     callback()
@@ -626,7 +626,7 @@
     i32.const 0
     local.get $callback
     i32.load $heap
-    call_indirect $table0 (param i32 i32) (result i32)
+    return_call_indirect $table0 (param i32 i32) (result i32)
   )
   (func $main#1 (param $env i32) (param $ctx i32) (result i32)
     ;; 24 |     println(outer(fn() -> i32: +7))

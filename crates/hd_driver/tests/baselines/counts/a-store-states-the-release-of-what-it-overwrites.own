@@ -100,7 +100,7 @@ fn eat(s: string) -> usize:
 > app/main/eat
 >   local $0 s: string [param read]
 >   %0 = Read borrow [$0] : string
->   %1 = Call std/core/bytes_len[] (%0) : usize
+>   %1 = Call std/core/bytes_len[] (%0) tail : usize
 >   %2 = Break L0 %1 : never
 >   %3 = Block - : usize
 >   %4 = Scope %3 [] : usize
@@ -171,7 +171,7 @@ fn field_over(r: &mut P, k: i32) -> void:
 fn fresh() -> UniqList[i32]:
     UniqList::[i32].new()
 > app/main/fresh
->   %0 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].with_capacity[i32] (0:usize) : UniqList[i32]
+>   %0 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].with_capacity[i32] (0:usize) tail : UniqList[i32]
 >   %1 = Break L0 %0 : never
 >   %2 = Block - : UniqList[i32]
 >   %3 = Scope %2 [] : UniqList[i32]

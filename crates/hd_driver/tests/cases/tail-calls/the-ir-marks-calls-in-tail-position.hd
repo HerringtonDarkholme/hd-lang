@@ -1,0 +1,38 @@
+# @dump: own
+# @build: dev | release
+# Release marks a call `tail` when its function returns its result with
+# nothing run after it (`hd_tir::own::tail`, #2422): `odd`'s and
+# `local_then`'s, where the drop of `m` runs nothing, but not `lend`'s,
+# where `xs`'s drop follows, nor `deferred`'s, whose `return` runs the
+# `defer` suite. Dev marks nothing.
+use std.meta.inline
+use std.ops.defer
+
+@inline(.Never)
+fn twice(n: i64) -> i64:
+    n * 2
+
+fn odd(n: i64) -> i64:
+    if n == 0:
+        return 1
+    twice(n - 1)
+
+fn local_then(n: i64) -> i64:
+    m := n * 3
+    twice(m)
+
+@inline(.Never)
+fn sum(xs: &List[i64]) -> i64:
+    i64(xs.len())
+
+fn lend(n: i64) -> i64:
+    xs := [n, n]
+    sum(&xs)
+
+fn deferred(n: i64) -> i64:
+    let mut k = 0
+    defer:
+        k = 1
+    if n > 0:
+        return twice(n)
+    k

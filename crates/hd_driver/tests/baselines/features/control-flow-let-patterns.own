@@ -125,7 +125,7 @@ fn present(o: string?) -> usize:
 >   %7 = Return 0:usize : never
     s.len()
 >   %18 = Read borrow [$1] : string
->   %19 = Call std/core/bytes_len[] (%18) : usize
+>   %19 = Call std/core/bytes_len[] (%18) tail : usize
 >   %20 = Break L0 %19 : never
 >   %21 = Block - : usize
 >   %22 = Scope %21 [] : usize

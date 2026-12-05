@@ -10,7 +10,7 @@
     call $read
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
+    return_call $"println[i32]"
   )
   (func $read (result i32) (local $point i32) (local $t0 i32)
     ;; 16 |     point := Point { x: +7 }

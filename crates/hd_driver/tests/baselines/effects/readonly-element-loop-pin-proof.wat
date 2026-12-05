@@ -22,7 +22,7 @@
     i32.const 16
     i32.add
     ;; 17 |     item.len()
-    call $"impl string.len"
+    return_call $"impl string.len"
   )
   (func $read_only (param $values i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $item i32)
     ;; 7 |     for item in &values:

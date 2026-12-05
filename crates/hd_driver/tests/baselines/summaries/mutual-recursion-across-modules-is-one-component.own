@@ -34,6 +34,6 @@ pub fn ping(c: Config, n: i64) -> i64:
 >   %11 = Read borrow [$0] : Config
 >   %12 = Read copy [$1] : i64
 >   %13 = Prim Sub [%12 1:i64] : i64
->   %14 = Call app/other/pong[] (%11, %13) : i64
+>   %14 = Call app/other/pong[] (%11, %13) tail : i64
 >   %15 = Retain %14 Operation operand 0 #0 : ()
 >   summary kept [] borrows [$0] recursive

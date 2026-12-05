@@ -8,6 +8,6 @@
     i32.const 8
     i32.add
     i32.const 0
-    call $read#adapter
+    return_call $read#adapter
   )
 )

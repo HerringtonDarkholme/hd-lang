@@ -690,6 +690,16 @@ fn body_func<'i>(
         em.close_park();
     }
     let Some(suspension) = em.susp.take() else {
+        // A frame area a call reads by address, which the IR does not see:
+        // a closure's image or a drive's buffer in the frame of slots, or
+        // a local kept in memory. No call leaves it (`crate::tail`).
+        if em.closure_spill.is_some() || em.drive_buffer.is_some() || em.stack_frame.is_some() {
+            for ins in &mut em.f.body {
+                if let Ins::Call(_, site) | Ins::CallIndirect(_, site) = ins {
+                    site.tail = false;
+                }
+            }
+        }
         if let Some((base, size)) = em.frame.filter(|f| f.0 != NONE) {
             crate::wide::locals_frame(&mut em.f, base, size);
         }
@@ -2665,7 +2675,11 @@ impl Em<'_, '_, '_> {
                     self.close();
                 }
             }
-            Tag::Call => self.call(i, a, bw)?,
+            Tag::Call => {
+                let start = self.f.body.len();
+                self.call(i, a, bw)?;
+                self.mark_tail(i, start);
+            }
             Tag::DefaultCall => self.default_call(i, bw)?,
             Tag::Coerce => {
                 let kind = self.rec(bw).first().copied().unwrap_or(NONE);
@@ -2948,8 +2962,10 @@ impl Em<'_, '_, '_> {
                 self.store(i)?;
             }
             Tag::CallValue => {
+                let start = self.f.body.len();
                 let args = self.b.call_args(i as usize).to_vec();
                 self.call_value(i, a, &args)?;
+                self.mark_tail(i, start);
             }
             Tag::Await | Tag::AwaitValue | Tag::AwaitAll => {
                 match susp::ready_callee(self.input, self.calls, self.b, i) {
@@ -3042,6 +3058,31 @@ impl Em<'_, '_, '_> {
             self.m.edit(Edit::StorageName(h, path, false));
         }
         h
+    }
+
+    /// Marks the code of call `i`, which began at `start`, a tail call
+    /// when the IR marked it (`Body::tail_calls`): its last call, of an
+    /// instance or through the table. A state machine's calls stay plain.
+    /// The link decides whether it jumps (`crate::tail`).
+    fn mark_tail(&mut self, i: u32, start: usize) {
+        if self.susp.is_some() || self.b.tail_calls.binary_search(&i).is_err() {
+            return;
+        }
+        let Some(k) = (start..self.f.body.len())
+            .rev()
+            .find(|&k| matches!(self.f.body[k], Ins::Call(..) | Ins::CallIndirect(..)))
+        else {
+            return;
+        };
+        let instance = match self.f.body[k] {
+            Ins::Call(id, _) => matches!(&*self.f.symbol(id), Sym::Inst(_)),
+            _ => true,
+        };
+        if let Ins::Call(_, site) | Ins::CallIndirect(_, site) = &mut self.f.body[k]
+            && instance
+        {
+            site.tail = true;
+        }
     }
 
     /// `$.with(K=v, ...):` (`req.with.*`): each pair's evaluated value is

@@ -1599,7 +1599,7 @@
     ;; 27 |     forward(callback)
     local.get $callback
     i32.const 0
-    call $"forward[{open row}]"
+    return_call $"forward[{open row}]"
   )
   (func $rt:frame_ensure'1 (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32)
     ;; 14 |     pause!()

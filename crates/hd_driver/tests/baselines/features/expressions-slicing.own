@@ -10,7 +10,7 @@ fn str_slice(s: string) -> string:
 > app/main/str_slice
 >   local $0 s: string [param read]
 >   %0 = Read borrow [$0] : string
->   %1 = Call std/text/impl string.slice[] (%0, 1:usize, 3:usize) : string
+>   %1 = Call std/text/impl string.slice[] (%0, 1:usize, 3:usize) tail : string
 >   %2 = Retain %1 Operation operand 0 #0 : ()
 >   %3 = Intrinsic ParamOwned [0:i32] : bool
 >   %4 = Drop [$0] : ()

@@ -1,0 +1,13 @@
+# @dump: wat
+# @build: release
+# The argument is a loan of the caller's local `x`, so the call stays a
+# `call` (#2422), though the backend passes `x`'s value.
+use std.meta.inline
+
+@inline(.Never)
+fn read(r: &i64) -> i64:
+    *r + 1
+
+fn lent(n: i64) -> i64:
+    x := n * 2
+    read(&x)

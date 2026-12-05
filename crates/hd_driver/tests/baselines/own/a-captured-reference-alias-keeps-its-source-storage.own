@@ -15,7 +15,7 @@ fn invoke[F < Fn() -> i32](callback: F) -> i32:
 > app/main/invoke
 >   local $0 callback: F [param read]
 >   %0 = Read borrow [$0] : F
->   %1 = CallValue %0 [] : i32
+>   %1 = CallValue %0 [] tail : i32
 >   %2 = Intrinsic ParamOwned [0:i32] : bool
 >   %3 = Drop [$0] : ()
 >   %4 = Block - : ()
@@ -58,6 +58,6 @@ pub fn main() -> void $ Console:
     println(read())
 > app/main/main
 >   %0 = Call app/main/read[] () : i32
->   %1 = Call std/console/println[i32] (%0) : ()
+>   %1 = Call std/console/println[i32] (%0) tail : ()
 >   %2 = Block - : ()
 >   summary kept [] writes

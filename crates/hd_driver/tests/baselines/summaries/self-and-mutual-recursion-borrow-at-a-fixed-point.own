@@ -71,7 +71,7 @@ fn ping(c: Config, n: i64) -> i64:
 >   %14 = Read borrow [$0] : Config
 >   %15 = Read copy [$1] : i64
 >   %16 = Prim Sub [%15 1:i64] : i64
->   %17 = Call app/main/pong[] (%14, %16) : i64
+>   %17 = Call app/main/pong[] (%14, %16) tail : i64
 >   %18 = Retain %17 Operation operand 0 #0 : ()
 >   summary kept [] borrows [$0] recursive
 
@@ -82,7 +82,7 @@ fn pong(c: Config, n: i64) -> i64:
 >   local $1 n: i64 [param read]
 >   %0 = Read borrow [$0] : Config
 >   %1 = Read copy [$1] : i64
->   %2 = Call app/main/ping[] (%0, %1) : i64
+>   %2 = Call app/main/ping[] (%0, %1) tail : i64
 >   %3 = Retain %2 Operation operand 0 #0 : ()
 >   %4 = Intrinsic ParamOwned [0:i32] : bool
 >   %5 = Drop [$0] : ()

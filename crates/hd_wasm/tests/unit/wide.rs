@@ -4,7 +4,7 @@ mod tests {
     use hd_wasm::testing::op::Op as I;
 
     use hd_wasm::testing::module::Module;
-    use hd_wasm::testing::module::{Global, Ins, Sym, Val};
+    use hd_wasm::testing::module::{Global, Ins, Site, Sym, Val};
     use wasm_encoder::BlockType;
 
     // SIMD128 i64x2.extract_lane; opcode constants are private to the backend.
@@ -54,7 +54,7 @@ mod tests {
         let target = Sym::Inst(hd_base::Hash128(7));
         let mut f = m.func("caller", vec![], vec![]);
         let target = f.intern(target);
-        f.body = vec![Ins::Call(target, None)];
+        f.body = vec![Ins::Call(target, Site::default())];
         f.origins = Some(vec![Some(17)]);
         let mut sig = vec![None; target.idx() + 1];
         sig[target.idx()] = Some((vec![Val::I32; WIDTH + 1], vec![]));
@@ -213,7 +213,7 @@ mod tests {
 
         let mut f = m.func("call_overflow", vec![], vec![]);
         let target = f.intern(Sym::Inst(Hash128(6460)));
-        f.body = vec![Ins::Call(target, None)];
+        f.body = vec![Ins::Call(target, Site::default())];
         let mut sig = vec![None; target.idx() + 1];
         sig[target.idx()] = Some((vectors, vec![]));
         calls(&mut f, &sig).unwrap();

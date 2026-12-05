@@ -141,6 +141,6 @@ pub fn main() -> void $ Console:
     println(parse("a:bb:ccc"))
 > app/main/main
 >   %0 = Call app/main/parse[] ("a:bb:ccc") : usize
->   %1 = Call std/console/println[usize] (%0) : ()
+>   %1 = Call std/console/println[usize] (%0) tail : ()
 >   %2 = Block - : ()
 >   summary kept [] writes

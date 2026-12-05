@@ -1,0 +1,22 @@
+# @dump: wat
+# @build: release
+# `x` lives in a shadow-stack frame, and no argument of the last call
+# points into it: the frame is given back before the `return_call`
+# (#2422), and the restore after it goes.
+use std.meta.inline
+
+@inline(.Never)
+fn bump(r: &mut i64) -> i64:
+    *r = *r + 1
+    *r
+
+@inline(.Never)
+fn twice(n: i64) -> i64:
+    n * 2
+
+fn scoped_frame(n: i64) -> i64:
+    let mut k = n
+    if n > 5:
+        let mut x = n
+        k = bump(&mut x)
+    twice(k)

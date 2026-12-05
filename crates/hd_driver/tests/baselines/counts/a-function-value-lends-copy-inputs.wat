@@ -28,7 +28,7 @@
     i32.const 0
     local.get $callback
     i32.load $heap
-    call_indirect $table0 (param i32 i32 i32 i32) (result i32)
+    return_call_indirect $table0 (param i32 i32 i32 i32) (result i32)
   )
   (func $reader (param $value.0 i32) (param $value.1 i32) (result i32)
     ;; 24 |     value.len()
@@ -57,7 +57,7 @@
     i32.const 0
     local.get $handler
     i32.load $heap
-    call_indirect $table0 (param i32 i32 i32 i32) (result i32)
+    return_call_indirect $table0 (param i32 i32 i32 i32) (result i32)
   )
   (func $retaining (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32)
     ;; 21 |     fn() -> string: value
@@ -83,7 +83,7 @@
     i32.const 0
     local.get $callback
     i32.load $heap
-    call_indirect $table0 (param i32 i32 i32 i32) (result i32 i32)
+    return_call_indirect $table0 (param i32 i32 i32 i32) (result i32 i32)
   )
   (func $reader_value (result i32)
     ;; 27 |     reader
@@ -99,6 +99,6 @@
     i32.const 0
     local.get $callback
     i32.load $heap
-    call_indirect $table0 (param i32 i32 i32 i32 i32 i32) (result i32 i32)
+    return_call_indirect $table0 (param i32 i32 i32 i32 i32 i32) (result i32 i32)
   )
 )

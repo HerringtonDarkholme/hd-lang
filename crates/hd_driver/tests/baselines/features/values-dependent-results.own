@@ -90,7 +90,7 @@ fn through_ptr(u: *User) -> usize:
 >   %7 = Block - : &string
 >   %8 = Scope %7 [] : &string
 >   %9 = LoanEnd [$1] : ()
->   %10 = Call std/text/impl string.len[] (%8) : usize
+>   %10 = Call std/text/impl string.len[] (%8) tail : usize
 >   %11 = LoanClose %1 : ()
 >   %12 = LoanEnd [%8] : ()
 >   %13 = Intrinsic ParamOwned [0:i32] : bool

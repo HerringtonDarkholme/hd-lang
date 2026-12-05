@@ -358,12 +358,11 @@
     local.get $saved
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
-    ;; 19 |     let mut items = { "a": +1 }
     local.get $t0
     i32.const 32
     i32.add
     global.set $stack
+    return_call $"println[i32]"
   )
   (func $scalar (param $items i32) (param $key i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 12 |     *items.get_or_insert(key, +0) += 1

@@ -37,7 +37,7 @@ impl PartialOrd for Observed:
 >   %4 = LoanBegin %3 #0 : ()
 >   %5 = Ref local [*$1 .value] : &i32
 >   %6 = LoanBegin %5 #0 : ()
->   %7 = Call std/cmp/PartialOrd.partial_cmp for i32 [] via Impl (%3, %5) : Ordering?
+>   %7 = Call std/cmp/PartialOrd.partial_cmp for i32 [] via Impl (%3, %5) tail : Ordering?
 >   %8 = LoanClose %4 : ()
 >   %9 = LoanClose %6 : ()
 >   %10 = LoanEnd [%5] : ()

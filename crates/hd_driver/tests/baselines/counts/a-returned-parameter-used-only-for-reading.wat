@@ -212,7 +212,7 @@
     call $write_unsigned_sized
     local.get $t2
     local.get $t1
-    call $ident
+    return_call $ident
   )
   (func $explicit (param $s.0 i32) (param $s.1 i32) (param $first i32) (result i32 i32)
     ;; 39 |     if first:

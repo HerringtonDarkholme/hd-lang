@@ -202,7 +202,7 @@ fn apply(f: impl Fn() -> usize) -> usize:
 > app/main/apply
 >   local $0 f: <impl:0> [param read]
 >   %0 = Read borrow [$0] : <impl:0>
->   %1 = CallValue %0 [] : usize
+>   %1 = CallValue %0 [] tail : usize
 >   %2 = Intrinsic ParamOwned [0:i32] : bool
 >   %3 = Drop [$0] : ()
 >   %4 = Block - : ()

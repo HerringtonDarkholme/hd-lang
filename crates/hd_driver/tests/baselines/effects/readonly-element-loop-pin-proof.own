@@ -105,7 +105,7 @@ fn not_a_loop(values: &List[string]) -> usize:
     item.len()
 >   %3 = Read move [$1] : &string
 >   %4 = Intrinsic Empty [] : ()
->   %5 = Call std/text/impl string.len[] (%3) : usize
+>   %5 = Call std/text/impl string.len[] (%3) tail : usize
 >   %6 = LoanClose %1 : ()
 >   %7 = LoanEnd [%3] : ()
 >   summary kept [] writes

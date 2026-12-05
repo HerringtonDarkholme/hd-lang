@@ -933,7 +933,7 @@
     i32.const 7
     local.get $ctx
     local.get $env
-    call $"println[string]"
+    return_call $"println[string]"
   )
   (func $rt:frame_ensure (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32)
     ;; 28 |     defer(fn() -> void: println("cleanup"))

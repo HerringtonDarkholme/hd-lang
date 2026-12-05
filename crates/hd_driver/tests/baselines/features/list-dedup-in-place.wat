@@ -7,7 +7,7 @@
   (func $compact (param $items i32)
     ;; 7 |     items.dedup()
     local.get $items
-    call $"impl[T < Eq] List[T].dedup[i32]"
+    return_call $"impl[T < Eq] List[T].dedup[i32]"
   )
   (func $"impl[T < Eq] List[T].dedup[i32]" (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     block
@@ -133,7 +133,7 @@
       if
         local.get $t0
         local.get $t2
-        call $"impl[T] List[T].truncate[i32]"
+        return_call $"impl[T] List[T].truncate[i32]"
       end
     end
   )

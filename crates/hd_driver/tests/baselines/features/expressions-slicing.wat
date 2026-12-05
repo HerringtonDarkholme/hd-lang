@@ -99,7 +99,7 @@
     local.get $s.1
     i32.const 1
     i32.const 3
-    call $"impl string.slice"
+    return_call $"impl string.slice"
   )
   (func $str_slice_len (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32)
     ;; 11 |     s.slice(0, n).len()

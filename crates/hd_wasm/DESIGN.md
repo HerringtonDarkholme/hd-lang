@@ -3016,3 +3016,42 @@ Where hd does worse than rustc: the unit is stored before `finish`, which
 still runs over the whole module, because `finish` makes whole-module
 choices (reachability, the acyclic runtime, cold calls, the function
 table and static layout).
+
+### 23.42 Tail Calls
+
+A release build lowers a call its function returns at once as
+`return_call` or `return_call_indirect` (#2422), so a mutually
+recursive pair, a dispatch loop or a chain of trait-object calls runs
+1,000,000 deep in one frame. It is an optimization, not a language
+guarantee, and it does not turn recursion into a loop. Dev keeps every
+frame, so a panic's backtrace stays whole.
+
+- **The IR marks** (`hd_tir::own::tail`, `Body::tail_calls`): a `Call`
+  or `CallValue` whose value is its sub-body's result with nothing run
+  after it, no argument of which may point into a frame slot or frame
+  cell, of its sub-body's result type, in a sub-body that never
+  suspends. This is LLVM's `tail` marker (`TailCallElim`: no alloca of
+  the caller escapes to the callee); a future LLVM backend would emit
+  `musttail` where the Wasm one emits `return_call`.
+- **Emission** flags the call's last `Ins::Call` or `Ins::CallIndirect`
+  (`Site::tail`), of an instance or through the table, and clears every
+  flag of a body whose frame holds a closure image, a drive buffer or
+  locals kept in memory, which a call may read by address; a wide call
+  (`wide.rs`), whose arguments or results are in the frame, loses its
+  flag. A trait-object slot's adapter (`Helper::DynSlot`) flags its call
+  of the method in an optimized build.
+- **The link's last step** (`tail.rs`, after the final `opt::blocks`)
+  decides, as LLVM's `isInTailCallPosition` and Cranelift's
+  `return_call` lowering do: a flagged call jumps where only `end`s, an
+  `else` to its `end`, `br` to a block's end, results kept in locals and
+  read back, restores of `Global::Stack`, `return` and the body's end
+  follow it, and the callee's results are the caller's. The restores move
+  before the jump; the code after it, which nothing reaches, goes. Every
+  other flag clears. Running last, every earlier pass sees a plain call;
+  Binaryen instead keeps `return_call` through its passes as a call that
+  ends its block. Cost: two linear passes per body with a flag.
+- **Engines**: V8 runs tail calls by default; Wasmtime enables
+  `wasm_tail_call`, which changes no machine code since Cranelift uses
+  its `tail` convention for every Wasm function anyway (A/B: identical
+  `.cwasm` sizes over every bench program and md-reader).
+

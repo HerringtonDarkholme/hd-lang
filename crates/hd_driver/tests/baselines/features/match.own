@@ -27,7 +27,7 @@ fn read_match(s: Shape) -> usize:
 >   %40 = Block %34 : usize
         .Named(n) => n.len()
 >   %1 = Read borrow [$1] : string
->   %2 = Call std/core/bytes_len[] (%1) : usize
+>   %2 = Call std/core/bytes_len[] (%1) tail : usize
 >   %3 = Break L2 %2 : never
 >   %4 = Block - : usize
 >   %5 = Scope %4 [] : usize
@@ -105,7 +105,7 @@ fn ref_match(s: &Shape) -> usize:
 >   %36 = Block %35 : usize
         .Named(n) => n.len()
 >   %1 = Read borrow [$1] : string
->   %2 = Call std/core/bytes_len[] (%1) : usize
+>   %2 = Call std/core/bytes_len[] (%1) tail : usize
 >   %3 = Break L2 %2 : never
 >   %4 = Block - : usize
 >   %5 = Scope %4 [] : usize

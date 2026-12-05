@@ -65,7 +65,7 @@
     local.get $self
     i32.load $heap offset=4
     i32.load $heap
-    call_indirect $table0 (param i32) (result i32 i64)
+    return_call_indirect $table0 (param i32) (result i32 i64)
   )
   (func $count (param $n i64) (result i64) (local $t0 i32)
     ;; 44 |     total(Erased { source: box(Counter { at: 0, end: n }) })
@@ -80,7 +80,7 @@
     i64.store $heap offset=8
     local.get $t0
     i32.const 268 ;; &vtable[rt:dyn_slot]
-    call $total
+    return_call $total
   )
   (func $total (param $items.source.0 i32) (param $items.source.1 i32) (result i64) (local $cursor i32) (local $t0 i32) (local $sum i64) (local $x i64)
     ;; 35 |     let mut cursor = items

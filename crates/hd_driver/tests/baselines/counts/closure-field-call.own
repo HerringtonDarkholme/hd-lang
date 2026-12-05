@@ -4,6 +4,6 @@ app/main/impl Mapper.apply
   local $1 x: i32 [param read]
   %0 = Read borrow [*$0 .transform] : fn(i32) -> i32
   %1 = Read copy [$1] : i32
-  %2 = CallValue %0 [%1] : i32
+  %2 = CallValue %0 [%1] tail : i32
   %3 = Block %2 : i32
   summary kept [] writes relies [$0]

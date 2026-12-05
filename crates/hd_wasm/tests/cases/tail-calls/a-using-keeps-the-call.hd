@@ -1,0 +1,20 @@
+# @dump: wat
+# @build: release
+# `r` is disposed after the call, so the call stays a `call` (#2422).
+use std.meta.inline
+use std.ops.Disposable
+
+struct Res:
+    log: *mut List[i64]
+
+impl Disposable for Res:
+    fn dispose(&mut self) -> void:
+        self.log.push(1)
+
+@inline(.Never)
+fn twice(n: i64) -> i64:
+    n * 2
+
+fn guarded(log: *mut List[i64], n: i64) -> i64:
+    using r = Res { log: log }
+    twice(n)

@@ -1,0 +1,16 @@
+# @dump: wat
+# @build: release
+# `hop` is copied into `start`, and its call in tail position stays one
+# there: `start` jumps to `even` (#2422).
+use std.meta.inline
+
+@inline(.Never)
+fn even(n: i64) -> bool:
+    n % 2 == 0
+
+@inline(.Always)
+fn hop(n: i64) -> bool:
+    even(n)
+
+fn start(n: i64) -> bool:
+    hop(n + 1)

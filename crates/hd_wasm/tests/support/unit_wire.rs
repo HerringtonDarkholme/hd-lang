@@ -180,6 +180,14 @@ impl Sample for crate::module::DescriptorKey {
         Self { kind: s(seed) }
     }
 }
+impl Sample for crate::module::Site {
+    fn sample(seed: u32) -> Self {
+        Self {
+            at: s(seed),
+            tail: s(seed + 1),
+        }
+    }
+}
 impl Sample for TestGraph {
     fn sample(seed: u32) -> Self {
         Self {
@@ -1165,6 +1173,7 @@ pub fn round_trip_records() {
     check(&s::<MemArg>(19));
     check(&s::<Import>(19));
     check(&s::<crate::module::DescriptorKey>(19));
+    check(&s::<crate::module::Site>(19));
     check(&s::<TestGraph>(19));
     check(&s::<TypeIdParts>(19));
     check(&s::<RefRead>(19));

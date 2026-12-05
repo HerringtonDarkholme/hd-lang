@@ -159,8 +159,7 @@
     ;; 32 |         return unexpected(at)
       local.get $at
       i32.const 1
-      call_indirect $table0 (param i32) (result i32 i32)
-      return
+      return_call_indirect $table0 (param i32) (result i32 i32)
     ;; 31 |     if at >= xs.len():
     end
     ;; 33 |     xs[at]

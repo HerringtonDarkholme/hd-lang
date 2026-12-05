@@ -272,7 +272,10 @@ pub fn wasmtime_config(config: EngineConfig) -> wasmtime::Config {
         .wasm_threads(true)
         .shared_memory(true)
         .wasm_extended_const(true)
-        .wasm_tail_call(false)
+        // Release builds lower marked calls to `return_call` (#2422).
+        // Wasmtime's Cranelift code uses its `tail` convention whether or
+        // not the proposal is on, so this changes no machine code.
+        .wasm_tail_call(true)
         .epoch_interruption(true)
         // Guest faults use signal handlers on macOS too, as on Linux. The
         // Mach-port handler thread aborts the process when any handled

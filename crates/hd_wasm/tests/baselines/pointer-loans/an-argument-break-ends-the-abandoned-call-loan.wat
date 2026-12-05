@@ -430,6 +430,6 @@
     local.get $alias
     i32.const 143 ;; &"after the loop"
     i32.const 14
-    call $"impl Slots.push"
+    return_call $"impl Slots.push"
   )
 )

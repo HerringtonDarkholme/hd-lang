@@ -41,7 +41,7 @@ app/main/spread
   local $1 arguments: Args [param read]
   %0 = Read borrow [$0] : Fn[Args, usize, $()]
   %1 = Read borrow [$1] : Args
-  %2 = CallValue %0 [%1] : usize
+  %2 = CallValue %0 [%1] tail : usize
   %3 = Intrinsic ParamOwned [0:i32] : bool
   %4 = Drop [$0] : ()
   %5 = Block - : ()

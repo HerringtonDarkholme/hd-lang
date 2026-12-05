@@ -8,7 +8,7 @@
   (func $values (param $items i32) (result i32 i32)
     ;; 13 |     items.values()
     local.get $items
-    call $"impl[K < Eq & Hash, V] Map[K, V].values[string, List[string]]"
+    return_call $"impl[K < Eq & Hash, V] Map[K, V].values[string, List[string]]"
   )
   (func $"impl[K < Eq & Hash, V] Map[K, V].keys[string, List[string]]" (param $t0 i32) (result i32 i32) (local $t1 i32)
     ;; (no span)
@@ -48,7 +48,7 @@
   (func $keys (param $items i32) (result i32 i32)
     ;; 10 |     items.keys()
     local.get $items
-    call $"impl[K < Eq & Hash, V] Map[K, V].keys[string, List[string]]"
+    return_call $"impl[K < Eq & Hash, V] Map[K, V].keys[string, List[string]]"
   )
   (func $"impl[K < Eq & Hash, V] Map[K, V].values[string, List[string]]" (param $t0 i32) (result i32 i32) (local $t1 i32)
     ;; (no span)

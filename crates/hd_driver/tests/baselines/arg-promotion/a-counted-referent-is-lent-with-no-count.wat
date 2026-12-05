@@ -12,7 +12,7 @@
     ;; 34 |     shown("abc")
     i32.const 65 ;; &"abc"
     i32.const 3
-    call $"shown[string]"
+    return_call $"shown[string]"
   )
   (func $label'1 (param $w i32) (result i32) (local $self.1 i32)
     ;; 23 |     (w.name.len() + 1) * (w.name.len() + 2) * (w.name.len() + 3) / (w.name.len() + 4)

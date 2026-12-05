@@ -15,7 +15,7 @@
     i32.const 0
     local.get $f
     i32.load $heap
-    call_indirect $table0 (param i32 i32)
+    return_call_indirect $table0 (param i32 i32)
   )
   (func $probe (result i32 i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $r i32) (local $t2 i32) (local $t3 i32)
     ;; 13 |     p := box(Cell { value: "a", other: "o" })

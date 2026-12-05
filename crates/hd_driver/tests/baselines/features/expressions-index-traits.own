@@ -144,7 +144,7 @@ fn generic_first(xs: List[string]) -> usize:
 >   %18 = Scope %17 [] : string
 >   %19 = Store [$1] %18 : ()
 >   %20 = Read borrow [$1] : string
->   %21 = Call std/core/bytes_len[] (%20) : usize
+>   %21 = Call std/core/bytes_len[] (%20) tail : usize
 >   %22 = Break L0 %21 : never
 >   %23 = Block - : usize
 >   %24 = Scope %23 [] : usize

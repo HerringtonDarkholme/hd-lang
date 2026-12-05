@@ -36,12 +36,12 @@
   (func $run (param $value i32) (result i32)
     ;; 25 |     Counter {}.echo(value)
     local.get $value
-    call $"Source.echo[Counter, u8]"
+    return_call $"Source.echo[Counter, u8]"
   )
   (func $"invoke[u8, echo#closure1]" (param $callback i32) (result i32)
     ;; 11 |     callback()
     local.get $callback
     i32.const 0
-    call $"Source.echo#1[Counter, u8]"
+    return_call $"Source.echo#1[Counter, u8]"
   )
 )

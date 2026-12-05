@@ -6,7 +6,7 @@
   (func $sine (param $value f64) (result f64)
     ;; 7 |     value.sin()
     local.get $value
-    call $libm_sin
+    return_call $libm_sin
   )
   (func $float_two_over_pi (param $t0 i32) (result f64) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; (no span)

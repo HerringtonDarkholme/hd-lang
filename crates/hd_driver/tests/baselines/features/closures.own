@@ -70,7 +70,7 @@ fn call_value(f: fn(string) -> usize, s: string) -> usize:
 >   local $1 s: string [param read]
 >   %0 = Read borrow [$0] : fn(string) -> usize
 >   %1 = Read borrow [$1] : string
->   %2 = CallValue %0 [%1] : usize
+>   %2 = CallValue %0 [%1] tail : usize
 >   %3 = Intrinsic ParamOwned [0:i32] : bool
 >   %4 = Drop [$0] : ()
 >   %5 = Block - : ()

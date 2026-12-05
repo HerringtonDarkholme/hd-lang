@@ -56,6 +56,6 @@
     i32.const 0
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[bool]"
+    return_call $"println[bool]"
   )
 )

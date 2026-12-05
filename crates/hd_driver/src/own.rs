@@ -2320,6 +2320,11 @@ impl Env<'_> {
             };
             hd_layout::simd_legalize::simd_legalize(&mut body, &target)?;
         }
+        // The calls a release build may lower as tail calls, last: every
+        // statement after a call is final (`hd_tir::own::tail`, #2422).
+        if self.run.level == hd_base::OptLevel::Optimized {
+            hd_tir::own::tail::mark(&mut body, self);
+        }
         Ok((body, summary, relies))
     }
 

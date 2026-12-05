@@ -117,6 +117,6 @@
     ;; 17 |     q := p
     local.get $p
     ;; 18 |     nudge(q)
-    call $nudge
+    return_call $nudge
   )
 )

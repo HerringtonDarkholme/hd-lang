@@ -2009,6 +2009,6 @@
   (func $through_bound (param $value i64) (result i32 i32)
     ;; 23 |     generic::[i64, i32](value)
     local.get $value
-    call $"generic[i64, i32]"
+    return_call $"generic[i64, i32]"
   )
 )

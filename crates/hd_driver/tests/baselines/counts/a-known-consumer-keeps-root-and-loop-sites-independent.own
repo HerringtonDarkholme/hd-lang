@@ -163,6 +163,6 @@ pub fn main() -> void $ Console:
 >   %1 = Call app/main/mixed[] (%0) : usize
 >   %2 = Retain %1 Operation operand 0 #0 : ()
 >   %3 = Drop [%0] : ()
->   %4 = Call std/console/println[usize] (%1) : ()
+>   %4 = Call std/console/println[usize] (%1) tail : ()
 >   %5 = Block - : ()
 >   summary kept [] writes

@@ -451,7 +451,7 @@
     ;; 28 |     callback()
     local.get $callback
     i32.const 0
-    call $"read#1[i32]"
+    return_call $"read#1[i32]"
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 39 |     println(read(+7))
@@ -485,7 +485,7 @@
     call $"impl[T < Number & 'static] Wrap[T].read[string]"
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
+    return_call $"println[i32]"
   )
   (func $"impl[T < Number & 'static] Wrap[T].read[i32]" (param $self i32) (result i32) (local $t0 i32)
     ;; 24 |         invoke(fn() -> i32: token.number())
@@ -632,7 +632,7 @@
     ;; 28 |     callback()
     local.get $callback
     i32.const 0
-    call $"impl[T < Number & 'static] Wrap[T].read#1[string]"
+    return_call $"impl[T < Number & 'static] Wrap[T].read#1[string]"
   )
   (func $"impl Number for i32.number" (param $self i32) (result i32)
     ;; 12 |         *self

@@ -269,7 +269,7 @@
   (func $uppercase (param $value i32) (result i32)
     ;; 8 |     value.is_uppercase()
     local.get $value
-    call $"impl char.is_uppercase"
+    return_call $"impl char.is_uppercase"
   )
   (func $uppercase_ranges (result i32 i32)
     ;; (no span)

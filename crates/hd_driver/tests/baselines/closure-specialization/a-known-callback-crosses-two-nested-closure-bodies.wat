@@ -414,7 +414,7 @@
     call $middle'1
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
+    return_call $"println[i32]"
   )
   (func $middle'2 (param $callback i32) (result i32) (local $t0 i32)
     ;; 15 |     invoke(work)
@@ -482,7 +482,7 @@
     i32.const 0
     local.get $callback
     i32.load $heap
-    call_indirect $table0 (param i32 i32) (result i32)
+    return_call_indirect $table0 (param i32 i32) (result i32)
   )
   (func $main#1 (param $env i32) (param $ctx i32) (result i32)
     ;; 18 |     println(middle(fn() -> i32: +7))
@@ -637,7 +637,7 @@
     call $middle'1
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
+    return_call $"println[i32]"
   )
   (func $middle'2 (param $callback i32) (result i32) (local $t0 i32)
     ;; 15 |     invoke(work)
@@ -709,7 +709,7 @@
     i32.const 0
     local.get $callback
     i32.load $heap
-    call_indirect $table0 (param i32 i32) (result i32)
+    return_call_indirect $table0 (param i32 i32) (result i32)
   )
   (func $main#1 (param $env i32) (param $ctx i32) (result i32)
     ;; 18 |     println(middle(fn() -> i32: +7))

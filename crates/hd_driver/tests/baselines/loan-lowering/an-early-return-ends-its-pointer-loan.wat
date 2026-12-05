@@ -721,7 +721,7 @@
     end
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[usize]"
+    return_call $"println[usize]"
   )
   (func $read (param $p i32) (param $alias i32) (param $early i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 23 |     value := p.first()

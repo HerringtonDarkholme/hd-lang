@@ -548,7 +548,7 @@
     end
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[usize]"
+    return_call $"println[usize]"
   )
   (func $"keep[Carrier[&string]]" (param $value i32) (result i32)
     ;; 26 |     value

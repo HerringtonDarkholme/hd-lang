@@ -8,7 +8,7 @@ mod origin_tests {
     use hd_wasm::testing::opt::*;
 
     use hd_base::Hash128;
-    use hd_wasm::testing::module::{Func, Global, Ins, Sym, SymId, Symbols};
+    use hd_wasm::testing::module::{Func, Global, Ins, Site, Sym, SymId, Symbols};
     use hd_wasm::testing::op::{LabelListId, Op as I};
 
     use hd_wasm::testing::module::{HEAP, Val, mem};
@@ -34,7 +34,7 @@ mod origin_tests {
                 descriptor,
                 hd_wasm::testing::module::DescriptorKey::default(),
             ),
-            Ins::Call(target, None),
+            Ins::Call(target, Site::default()),
             Ins::Op(I::Drop),
             Ins::Op(I::Br(0)),
             Ins::Op(I::End),
@@ -65,7 +65,7 @@ mod origin_tests {
     }
 
     fn call(symbols: &Symbols, symbol: Sym) -> Ins {
-        Ins::Call(symbols.intern(symbol), None)
+        Ins::Call(symbols.intern(symbol), Site::default())
     }
 
     fn tracked(symbols: &Symbols, params: usize, locals: usize, body: Vec<Ins>) -> Func {
@@ -116,8 +116,8 @@ mod origin_tests {
         f.helper(Helper::ReleaseRef);
         let mut plain = f.clone();
         for ins in &mut plain.body {
-            if let Ins::Call(_, anchor) | Ins::CallIndirect(_, anchor) = ins {
-                *anchor = None;
+            if let Ins::Call(_, site) | Ins::CallIndirect(_, site) = ins {
+                site.at = None;
             }
         }
         let arity = f.symbols.call_arities(&[]);
@@ -133,8 +133,8 @@ mod origin_tests {
         assert_eq!(f.body.len(), 2);
         assert!(f.body.iter().any(|ins| ins.call_anchor() == Some(99)));
         for ins in &mut f.body {
-            if let Ins::Call(_, anchor) | Ins::CallIndirect(_, anchor) = ins {
-                *anchor = None;
+            if let Ins::Call(_, site) | Ins::CallIndirect(_, site) = ins {
+                site.at = None;
             }
         }
         assert_eq!(format!("{:?}", f.body), format!("{:?}", plain.body));
@@ -154,7 +154,7 @@ mod origin_tests {
             .body
             .iter()
             .filter_map(|ins| match ins {
-                Ins::Call(_, anchor) | Ins::CallIndirect(_, anchor) => Some(*anchor),
+                Ins::Call(_, site) | Ins::CallIndirect(_, site) => Some(site.at),
                 _ => None,
             })
             .collect();
@@ -183,7 +183,7 @@ mod origin_tests {
             .body
             .iter()
             .filter_map(|ins| match ins {
-                Ins::Call(_, anchor) | Ins::CallIndirect(_, anchor) => Some(*anchor),
+                Ins::Call(_, site) | Ins::CallIndirect(_, site) => Some(site.at),
                 _ => None,
             })
             .collect();
@@ -1530,11 +1530,11 @@ mod origin_tests {
                     Ins::Op(I::I32Const(7)),
                     Ins::Op(I::LocalGet(0)),
                     Ins::Op(I::LocalTee(1)),
-                    Ins::Call(callee, None),
+                    Ins::Call(callee, Site::default()),
                 ],
                 [true, false],
             ),
-            (vec![Ins::Call(callee, None)], [false, false]),
+            (vec![Ins::Call(callee, Site::default())], [false, false]),
         ] {
             let f = tracked(&symbols, 1, 1, body);
             let facts = static_values(&[Some(target.clone()), Some(f)], [entry], &arity);
@@ -1554,7 +1554,7 @@ mod origin_tests {
             &symbols,
             0,
             0,
-            vec![Ins::Op(I::I32Const(1)), Ins::Call(callee, None)],
+            vec![Ins::Op(I::I32Const(1)), Ins::Call(callee, Site::default())],
         );
         let facts = static_values(
             &[Some(target.clone()), Some(constant_caller.clone())],
@@ -1574,7 +1574,10 @@ mod origin_tests {
             &symbols,
             0,
             0,
-            vec![Ins::Call(source, None), Ins::Call(callee, None)],
+            vec![
+                Ins::Call(source, Site::default()),
+                Ins::Call(callee, Site::default()),
+            ],
         );
         let facts = static_values(
             &[
@@ -1605,7 +1608,10 @@ mod origin_tests {
             &symbols,
             0,
             0,
-            vec![Ins::Call(branched, None), Ins::Call(callee, None)],
+            vec![
+                Ins::Call(branched, Site::default()),
+                Ins::Call(callee, Site::default()),
+            ],
         );
         let facts = static_values(
             &[
@@ -1623,7 +1629,7 @@ mod origin_tests {
             &symbols,
             1,
             0,
-            vec![Ins::Op(I::LocalGet(0)), Ins::Call(callee, None)],
+            vec![Ins::Op(I::LocalGet(0)), Ins::Call(callee, Site::default())],
         );
         let facts = static_values(
             &[
@@ -1659,11 +1665,14 @@ mod origin_tests {
                 &symbols,
                 0,
                 0,
-                vec![Ins::Op(I::I32Const(1)), Ins::Call(ids[1], None)],
+                vec![Ins::Op(I::I32Const(1)), Ins::Call(ids[1], Site::default())],
             ))];
             for k in 1..=n {
                 let body = if k < n {
-                    vec![Ins::Op(I::LocalGet(0)), Ins::Call(ids[k + 1], None)]
+                    vec![
+                        Ins::Op(I::LocalGet(0)),
+                        Ins::Call(ids[k + 1], Site::default()),
+                    ]
                 } else {
                     vec![]
                 };
@@ -3532,7 +3541,7 @@ mod origin_tests {
             v.extend([op(I::Else), op(I::I32Const(k)), op(I::End)]);
             v
         };
-        let two = Ins::Call(symbols.intern(Sym::Inst(Hash128(7))), None);
+        let two = Ins::Call(symbols.intern(Sym::Inst(Hash128(7))), Site::default());
         let arity = vec![Some((0, 2)); symbols.len()];
         let shaped = |params: usize, results: Vec<Val>, body: Vec<Ins>| {
             let mut f = tracked(&symbols, params, 0, body);

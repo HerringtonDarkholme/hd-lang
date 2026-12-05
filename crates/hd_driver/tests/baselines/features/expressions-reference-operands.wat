@@ -18,7 +18,7 @@
     ;; 21 |     a == b
     local.get $a
     local.get $b
-    call $"impl[T < Eq] Eq for List[T].eq[string]"
+    return_call $"impl[T < Eq] Eq for List[T].eq[string]"
   )
   (func $order_refs (param $a i32) (param $b i32) (result i32)
     ;; 18 |     a < b

@@ -1,0 +1,11 @@
+# @dump: wat
+# @build: release
+# An instance of a generic function jumps as any function does (#2422):
+# to itself, and from its caller.
+fn count[T](x: T, n: i64) -> i64:
+    if n == 0:
+        return 0
+    count(x, n - 1)
+
+fn count_ints(n: i64) -> i64:
+    count(1, n)

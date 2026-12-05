@@ -20,7 +20,7 @@
     i32.const 0
     local.get $y.0
     local.get $y.1
-    call $"check[Res[string]]"
+    return_call $"check[Res[string]]"
   )
   (func $"impl[T < Eq] Same for Res[T].same[string]'1" (param $self.0 i32) (param $self.1 i32) (param $self.2 i32) (param $other.0 i32) (param $other.1 i32) (param $other.2 i32) (result i32) (local $t1 i32) (local $t0 i32)
     ;; 19 |         match *self:

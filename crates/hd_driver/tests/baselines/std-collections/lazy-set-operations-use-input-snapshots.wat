@@ -197,13 +197,13 @@
     local.get $left
     local.get $right
     call $"impl[T < Eq & Hash] Set[T].union[i32]"
-    call $"Iterator.count[std.collections.set.Union[i32], i32]"
+    return_call $"Iterator.count[std.collections.set.Union[i32], i32]"
   )
   (func $shared_count (param $left i32) (param $right i32) (result i32)
     ;; 12 |     left.intersection(right).count()
     local.get $left
     local.get $right
     call $"impl[T < Eq & Hash] Set[T].intersection[i32]"
-    call $"Iterator.count[std.collections.set.Intersection[i32], i32]"
+    return_call $"Iterator.count[std.collections.set.Intersection[i32], i32]"
   )
 )

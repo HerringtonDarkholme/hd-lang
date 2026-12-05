@@ -310,12 +310,11 @@
     i32.add
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[usize]"
-    ;; 50 |     let mut items = [Item { batches: [0], depots: { "a": 1 }, r: 0 }]
     local.get $t0
     i32.const 16
     i32.add
     global.set $stack
+    return_call $"println[usize]"
   )
   (func $through_reference (param $p i32)
     ;; 24 |     *p = Item { ...*p, r: p.r + 1 }

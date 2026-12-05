@@ -206,7 +206,7 @@
     local.get $a
     local.get $b
     local.get $at
-    call $"impl[T < Lane, N < const usize] Simd[T, N].shuffle_dyn[u16, 8]"
+    return_call $"impl[T < Lane, N < const usize] Simd[T, N].shuffle_dyn[u16, 8]"
   )
   (func $zipped (param $a v128) (param $b v128) (param $c v128) (param $d v128) (result v128 v128 v128 v128)
     ;; 24 |     (a.interleave(b), c.interleave(d))

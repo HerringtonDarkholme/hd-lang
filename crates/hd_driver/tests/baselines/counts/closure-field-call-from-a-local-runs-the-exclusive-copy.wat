@@ -12,7 +12,7 @@
     i32.const 0
     local.get $self
     i32.load $heap
-    call_indirect $table0 (param i32 i32 i32) (result i32)
+    return_call_indirect $table0 (param i32 i32 i32) (result i32)
   )
   (func $"impl Mapper.apply'2" (param $self i32) (param $x i32) (result i32)
     ;; 19 |         (self.transform)(x)
@@ -21,7 +21,7 @@
     i32.const 0
     local.get $self
     i32.load $heap
-    call_indirect $table0 (param i32 i32 i32) (result i32)
+    return_call_indirect $table0 (param i32 i32 i32) (result i32)
   )
   (func $run (param $m i32) (param $x i32) (result i32)
     ;; 22 |     m.apply(x)
@@ -44,6 +44,6 @@
     ;; 25 |     m.apply(x)
     local.get $m
     local.get $x
-    call $"impl Mapper.apply'1"
+    return_call $"impl Mapper.apply'1"
   )
 )

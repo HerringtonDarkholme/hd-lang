@@ -11,7 +11,7 @@
     ;; 11 |     Date::from_ordinal(year, day)
     local.get $year
     local.get $day
-    call $"impl Date.from_ordinal"
+    return_call $"impl Date.from_ordinal"
   )
   (func $"impl Date.from_ordinal" (param $t0 i32) (param $t2 i32) (result i32 i32 i32 i32) (local $t1 i64)
     ;; (no span)
@@ -138,7 +138,7 @@
     ;; 11 |     Date::from_ordinal(year, day)
     local.get $year
     local.get $day
-    call $"impl Date.from_ordinal"
+    return_call $"impl Date.from_ordinal"
   )
   (func $"impl Date.from_ordinal" (param $t0 i32) (param $t2 i32) (result i32 i32 i32 i32) (local $t1 i64)
     ;; (no span)

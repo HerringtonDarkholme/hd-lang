@@ -9,7 +9,7 @@ app/main/scoped
   %1 = Retain %48 Materialize row #0 : ()
   %2 = Release %48 FrameDrop row #2 : ()
   %3 = Release %48 FrameDrop child #2 : ()
-  %4 = Call std/console/println[string] ("cleanup") : ()
+  %4 = Call std/console/println[string] ("cleanup") tail : ()
   %5 = Block - : ()
   %6 = Closure #1 : closure fn() -> ()
   %7 = Store [$4] %6 : ()

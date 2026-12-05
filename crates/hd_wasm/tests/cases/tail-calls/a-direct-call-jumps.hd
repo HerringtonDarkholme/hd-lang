@@ -1,0 +1,18 @@
+# @dump: wat
+# @build: dev | release
+# A call whose result its function returns, with nothing after it, is a
+# `return_call` in release (#2422), as a value or through `return`, and
+# in a unit function. Dev keeps every call, so a backtrace stays whole.
+fn even(n: i64) -> bool:
+    if n == 0:
+        return true
+    odd(n - 1)
+
+fn odd(n: i64) -> bool:
+    if n == 0:
+        return false
+    return even(n - 1)
+
+fn countdown(n: i64) -> void:
+    if n > 0:
+        countdown(n - 1)

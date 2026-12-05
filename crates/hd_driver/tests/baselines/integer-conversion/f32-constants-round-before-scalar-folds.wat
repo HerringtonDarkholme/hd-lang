@@ -172,7 +172,7 @@
     i64.const 2
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i64]"
+    return_call $"println[i64]"
   )
   (func $same (param $value f32) (result i32)
     ;; 11 |     value == 1.0
@@ -262,7 +262,7 @@
     i64.const 2
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i64]"
+    return_call $"println[i64]"
   )
   (func $same (param $value f32) (result i32)
     ;; 11 |     value == 1.0

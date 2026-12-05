@@ -42,7 +42,7 @@ fn plain(callback: fn() -> i32) -> i32:
 > app/main/plain
 >   local $0 callback: fn() -> i32 [param read]
 >   %0 = Read borrow [$0] : fn() -> i32
->   %1 = CallValue %0 [] : i32
+>   %1 = CallValue %0 [] tail : i32
 >   %2 = Intrinsic ParamOwned [0:i32] : bool
 >   %3 = Drop [$0] : ()
 >   %4 = Block - : ()
@@ -91,7 +91,7 @@ fn through_empty(callback: fn() -> i32) -> i32:
 > app/main/through_empty
 >   local $0 callback: fn() -> i32 [param read]
 >   %0 = Read borrow [$0] : fn() -> i32
->   %1 = CallValue %0 [] : i32
+>   %1 = CallValue %0 [] tail : i32
 >   %2 = Break L0 %1 : never
 >   %3 = Block - : i32
 >   %4 = Scope %3 [] : i32

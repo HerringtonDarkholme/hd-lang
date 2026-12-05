@@ -32,8 +32,7 @@
       i32.store $heap offset=4
     ;; 24 |             return self.expression()
       local.get $self
-      call $"impl Parser.expression"
-      return
+      return_call $"impl Parser.expression"
     ;; 22 |         if self.at < self.chars.len():
     end
     ;; 21 |         self.whitespace()

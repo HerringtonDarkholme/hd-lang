@@ -135,7 +135,7 @@
     ;; 35 |     total(+3, +4)
     i32.const 3
     i32.const 4
-    call $"total[i32]"
+    return_call $"total[i32]"
   )
   (func $norm'1 (param $p.x i32) (param $p.y i32) (result i32) (local $t0 i64)
     ;; 22 |     (p.x + 1) * (p.y + 2) * (p.x + 3) * (p.y + 4) * (p.x + 5) / (p.y + 6)

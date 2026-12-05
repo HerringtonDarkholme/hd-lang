@@ -135,7 +135,7 @@ fn size(xs: &List[usize], k: usize) -> usize:
 >   %7 = Read borrow [$0] : &List[usize]
 >   %8 = Read copy [$1] : usize
 >   %9 = Prim Sub [%8 1:usize] : usize
->   %10 = Call app/main/size[] (%7, %9) : usize
+>   %10 = Call app/main/size[] (%7, %9) tail : usize
 >   summary kept [] recursive
 
 fn addressed(n: usize) -> usize:
@@ -434,6 +434,6 @@ pub fn main() -> void $ Console:
 >   %37 = Call app/main/field[] (%36) : i32
 >   %38 = LoanEnd [%36] : ()
 >   %39 = Drop [$2] : ()
->   %40 = Call std/console/println[i32] (%37) : ()
+>   %40 = Call std/console/println[i32] (%37) tail : ()
 >   storage sub 0: $0 slot, $1 slot, $2 slot
 >   summary kept [] writes

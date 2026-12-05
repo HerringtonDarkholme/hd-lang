@@ -134,6 +134,6 @@ fn inspect_field() -> bool:
     Record { name: "name" }.has_facts()
 > app/main/inspect_field
 >   %0 = NewStruct ["name"] : Record
->   %1 = Call app/main/HasFacts.has_facts for Record [] via Impl (%0) : bool
+>   %1 = Call app/main/HasFacts.has_facts for Record [] via Impl (%0) tail : bool
 >   %2 = Block %1 : bool
 >   summary kept [] writes

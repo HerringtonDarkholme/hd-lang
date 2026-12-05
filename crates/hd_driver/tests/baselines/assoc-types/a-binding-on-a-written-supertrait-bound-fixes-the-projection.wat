@@ -110,12 +110,11 @@
     local.get $t1
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
-    ;; 24 |     let mut c = Cells { items: [1, 2] }
     local.get $t0
     i32.const 16
     i32.add
     global.set $stack
+    return_call $"println[i32]"
   )
   (func $"impl Index[usize] for Cells.index" (param $self i32) (param $key i32) (result i32)
     ;; 14 |         &self.items[key]

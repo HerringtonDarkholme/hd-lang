@@ -46,6 +46,7 @@ mod scan;
 mod static_data;
 pub mod suspension_work;
 mod tables;
+mod tail;
 mod task;
 #[cfg(feature = "testing")]
 pub mod testing;

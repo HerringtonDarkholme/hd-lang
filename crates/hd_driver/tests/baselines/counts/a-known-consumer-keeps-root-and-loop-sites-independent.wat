@@ -60,7 +60,7 @@
     end
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[usize]"
+    return_call $"println[usize]"
   )
   (func $mixed (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32)
     ;; 12 |     let total: usize = 0

@@ -8,14 +8,14 @@
     local.get $provider0
     local.get $provider0.vtable
     i32.load $heap
-    call_indirect $table0 (param i32) (result i32 i32 i32 i32 i32)
+    return_call_indirect $table0 (param i32) (result i32 i32 i32 i32 i32)
   )
   (func $launcher (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32)
     ;; 11 |     current_exe()
     local.get $provider0
     local.get $provider0.vtable
     i32.load $heap offset=4
-    call_indirect $table0 (param i32) (result i32 i32 i32 i32 i32)
+    return_call_indirect $table0 (param i32) (result i32 i32 i32 i32 i32)
   )
 )
 == @build: wasmtime release
@@ -27,13 +27,13 @@
     local.get $provider0
     local.get $provider0.vtable
     i32.load $heap
-    call_indirect $table0 (param i32) (result i32 i32 i32 i32 i32)
+    return_call_indirect $table0 (param i32) (result i32 i32 i32 i32 i32)
   )
   (func $launcher (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32)
     ;; 11 |     current_exe()
     local.get $provider0
     local.get $provider0.vtable
     i32.load $heap offset=4
-    call_indirect $table0 (param i32) (result i32 i32 i32 i32 i32)
+    return_call_indirect $table0 (param i32) (result i32 i32 i32 i32 i32)
   )
 )

@@ -140,8 +140,7 @@
       local.get $t0
       i32.const 4
       i32.add
-      call $"impl[T < Integer] Iterator[T] for RangeFromIter[T].next[u8]"
-      return
+      return_call $"impl[T < Integer] Iterator[T] for RangeFromIter[T].next[u8]"
     end
     local.get $t0
     local.get $t0

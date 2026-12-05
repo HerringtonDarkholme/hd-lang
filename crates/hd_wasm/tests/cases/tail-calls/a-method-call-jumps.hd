@@ -1,0 +1,11 @@
+# @dump: wat
+# @build: release
+# A method call in tail position is a `return_call` (#2422).
+struct Walker:
+    step: i64
+
+impl Walker:
+    fn walk(&self, n: i64) -> i64:
+        if n <= 0:
+            return n
+        self.walk(n - self.step)

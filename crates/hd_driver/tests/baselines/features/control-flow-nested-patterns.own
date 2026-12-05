@@ -31,7 +31,7 @@ fn read_nested(s: Shape) -> usize:
 >   %55 = Block %49 : usize
         .Dot(User { name, age: 0 }) => name.len()
 >   %1 = Read borrow [$1] : string
->   %2 = Call std/core/bytes_len[] (%1) : usize
+>   %2 = Call std/core/bytes_len[] (%1) tail : usize
 >   %3 = Break L3 %2 : never
 >   %4 = Block - : usize
 >   %5 = Scope %4 [] : usize

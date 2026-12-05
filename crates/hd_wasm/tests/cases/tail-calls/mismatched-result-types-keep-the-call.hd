@@ -1,0 +1,14 @@
+# @dump: wat
+# @build: release
+# `stop` returns nothing and `diverge` an `i64`, so the call stays a
+# `call` (#2422).
+use std.meta.inline
+
+@inline(.Never)
+fn stop(n: i64) -> never:
+    panic("stop {n}")
+
+fn diverge(n: i64) -> i64:
+    if n > 0:
+        return n
+    stop(n)

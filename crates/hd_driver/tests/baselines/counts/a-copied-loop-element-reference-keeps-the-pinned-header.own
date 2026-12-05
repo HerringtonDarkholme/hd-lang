@@ -221,7 +221,7 @@ pub fn main() -> void $ Console:
 >   %6 = Call app/main/total[] (%5) : usize
 >   %7 = LoanEnd [%5] : ()
 >   %8 = Drop [$0] : ()
->   %9 = Call std/console/println[usize] (%6) : ()
+>   %9 = Call std/console/println[usize] (%6) tail : ()
 >   summary kept [] writes
 == @build: release checked
 # @dump: own stdout
@@ -295,5 +295,5 @@ pub fn main() -> void $ Console:
 >   %6 = Call app/main/total[] (%5) : usize
 >   %7 = LoanEnd [%5] : ()
 >   %8 = Drop [$0] : ()
->   %9 = Call std/console/println[usize] (%6) : ()
+>   %9 = Call std/console/println[usize] (%6) tail : ()
 >   summary kept [] writes

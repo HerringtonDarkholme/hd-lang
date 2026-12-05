@@ -59,7 +59,7 @@ fn nested(c: bool, d: bool, a: string, b: string, e: string) -> usize:
 >   %33 = Block %17 : usize
     selected.len()
 >   %13 = Read borrow [$5] : string
->   %14 = Call std/core/bytes_len[] (%13) : usize
+>   %14 = Call std/core/bytes_len[] (%13) tail : usize
 >   %15 = Break L0 %14 : never
 >   %16 = Block - : usize
 >   %17 = Scope %16 [] : usize
@@ -107,7 +107,7 @@ fn matched(k: i64, a: string, b: string) -> usize:
 >   %7 = Block %6 : string
     selected.len()
 >   %22 = Read borrow [$3] : string
->   %23 = Call std/core/bytes_len[] (%22) : usize
+>   %23 = Call std/core/bytes_len[] (%22) tail : usize
 >   %24 = Break L0 %23 : never
 >   %25 = Block - : usize
 >   %26 = Scope %25 [] : usize
@@ -135,7 +135,7 @@ fn trapping(c: bool, a: string) -> usize:
 >   %18 = Block %12 : usize
     selected.len()
 >   %8 = Read borrow [$2] : string
->   %9 = Call std/core/bytes_len[] (%8) : usize
+>   %9 = Call std/core/bytes_len[] (%8) tail : usize
 >   %10 = Break L0 %9 : never
 >   %11 = Block - : usize
 >   %12 = Scope %11 [] : usize

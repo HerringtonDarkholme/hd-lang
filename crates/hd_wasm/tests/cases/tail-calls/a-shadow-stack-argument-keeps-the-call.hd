@@ -1,0 +1,14 @@
+# @dump: wat
+# @build: release
+# The argument points into the caller's shadow-stack frame, so the call
+# stays a `call` and the frame is given back after it (#2422).
+use std.meta.inline
+
+@inline(.Never)
+fn bump(r: &mut i64) -> i64:
+    *r = *r + 1
+    *r
+
+fn framed(n: i64) -> i64:
+    let mut x = n
+    bump(&mut x)

@@ -163,7 +163,8 @@ pub mod map {
 pub mod module {
     pub use crate::module::{
         Address, BUF, CYCLIC, DescriptorKey, Func, Global, HEADER, HEAP, Import, Ins, Module,
-        Numbers, Reached, STATIC_BASE, Sym, SymId, Symbols, Val, WasmVal, descriptor_slot, mem,
+        Numbers, Reached, STATIC_BASE, Site, Sym, SymId, Symbols, Val, WasmVal, descriptor_slot,
+        mem,
     };
 }
 pub mod op {
@@ -219,6 +220,9 @@ pub mod task {
         LEAF_ARGS, W_READY, W_SLOT, all_field, all_for, flags_or, guard_frame, host_cold,
         host_drive, leaf_drop, new_zeroed, pending_cold,
     };
+}
+pub mod tail {
+    pub use crate::tail::lower;
 }
 pub mod wide {
     pub use crate::wide::{MAX_LOCALS, WIDTH, callee, calls, storage};

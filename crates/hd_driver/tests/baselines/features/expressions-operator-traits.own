@@ -157,7 +157,7 @@ fn sum_strings(xs: List[string]) -> string:
 > app/main/sum_strings
 >   local $0 xs: List[string] [param read]
 >   %0 = Read borrow [$0] : List[string]
->   %1 = Call app/main/sum[string] (%0, "") : string
+>   %1 = Call app/main/sum[string] (%0, "") tail : string
 >   %2 = Retain %1 Operation operand 0 #0 : ()
 >   %3 = Intrinsic ParamOwned [0:i32] : bool
 >   %4 = Drop [$0] : ()

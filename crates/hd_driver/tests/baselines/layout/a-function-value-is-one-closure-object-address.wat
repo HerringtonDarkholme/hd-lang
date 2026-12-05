@@ -168,7 +168,7 @@
     i32.const 0
     local.get $h
     i32.load $heap
-    call_indirect $table0 (param i32 i32 i32) (result i32)
+    return_call_indirect $table0 (param i32 i32 i32) (result i32)
   )
   (func $capturing (param $k i32) (result i32 i32) (local $t0 i32)
     ;; 24 |     Handler { run: fn(x: i32) -> i32: x + k, maybe: .Some(double) }
@@ -198,7 +198,7 @@
     i32.const 0
     local.get $h.run
     i32.load $heap
-    call_indirect $table0 (param i32 i32 i32) (result i32)
+    return_call_indirect $table0 (param i32 i32 i32) (result i32)
   )
   (func $call_local (param $f i32) (param $x i32) (result i32)
     ;; 32 |     f(x)
@@ -207,6 +207,6 @@
     i32.const 0
     local.get $f
     i32.load $heap
-    call_indirect $table0 (param i32 i32 i32) (result i32)
+    return_call_indirect $table0 (param i32 i32 i32) (result i32)
   )
 )

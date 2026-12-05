@@ -217,6 +217,6 @@ pub fn main() -> void $ Console:
 >   %44 = Prim Add [%41 %42] : usize
 >   %45 = Call app/main/local_part[] () : usize
 >   %46 = Prim Add [%44 %45] : usize
->   %47 = Call std/console/println[usize] (%46) : ()
+>   %47 = Call std/console/println[usize] (%46) tail : ()
 >   storage sub 0: $0 slot
 >   summary kept [] writes

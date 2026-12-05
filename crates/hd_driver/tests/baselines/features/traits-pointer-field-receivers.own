@@ -133,7 +133,7 @@ pub fn count(n: i64) -> i64:
 >   %10 = Block %8 : Step
 >   %11 = RefDyn %10 : *mut dyn Step
 >   %12 = NewStruct [%11] : Erased
->   %13 = Call app/main/total[] (%12) : i64
+>   %13 = Call app/main/total[] (%12) tail : i64
 >   %14 = Block %13 : i64
 >   storage sub 0: $1 cell
 >   summary kept [] writes

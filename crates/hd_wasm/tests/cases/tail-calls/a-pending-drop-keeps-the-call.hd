@@ -1,0 +1,12 @@
+# @dump: wat
+# @build: release
+# `xs` is dropped after the call, so the call stays a `call` (#2422).
+use std.meta.inline
+
+@inline(.Never)
+fn sum(xs: &List[i64]) -> i64:
+    i64(xs.len())
+
+fn lend(n: i64) -> i64:
+    xs := [n, n]
+    sum(&xs)

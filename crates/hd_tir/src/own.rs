@@ -99,6 +99,7 @@ pub mod short;
 pub(crate) mod splice;
 pub use splice::{BatchInsert, edit_batch, insert_batch, reorder};
 mod storage;
+pub mod tail;
 mod temporaries;
 pub use storage::RecursiveBindings;
 pub use storage::captures as closure_captures;

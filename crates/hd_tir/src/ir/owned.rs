@@ -134,7 +134,8 @@ pub fn verify_owned(b: &Body, cx: &dyn OwnCx) -> Vec<VerifyError> {
 }
 
 /// A wrapper `Scope` a borrow goes through ([`Body::borrowed_alias`]) has
-/// that borrow's `Break` as its one way out, so its value is that borrow.
+/// that borrow's `Break` as its one way out, so its value is that borrow;
+/// the identity and tail-call rows name what they say.
 fn borrowed_wrappers(b: &Body, sources: &[u32], errs: &mut Vec<VerifyError>) {
     if !b.forwarded_reads.is_empty() {
         let roots = b.forwarding_reads(sources, || {});
@@ -150,6 +151,18 @@ fn borrowed_wrappers(b: &Body, sources: &[u32], errs: &mut Vec<VerifyError>) {
                     "an invalid or unsorted forwarded Read identity".into(),
                 );
             }
+        }
+    }
+    // The tail-call rows (`crate::own::tail`): sorted calls.
+    for (at, &c) in b.tail_calls.iter().enumerate() {
+        if !matches!(b.tags.get(c as usize), Some(Tag::Call | Tag::CallValue))
+            || (at > 0 && b.tail_calls[at - 1] >= c)
+        {
+            err(
+                errs,
+                c,
+                "a tail-call row that is no call, or unsorted".into(),
+            );
         }
     }
     // Per instruction: the `Break`s to the label it is, if any.

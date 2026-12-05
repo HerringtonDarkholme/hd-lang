@@ -379,7 +379,7 @@ fn method_slot(raw: string) -> usize:
 > app/main/method_slot
 >   local $0 raw: string [param read]
 >   %0 = Read borrow [$0] : string
->   %1 = Call std/core/bytes_len[] (%0) : usize
+>   %1 = Call std/core/bytes_len[] (%0) tail : usize
 >   %2 = Break L0 %1 : never
 >   %3 = Block - : usize
 >   %4 = Scope %3 [] : usize

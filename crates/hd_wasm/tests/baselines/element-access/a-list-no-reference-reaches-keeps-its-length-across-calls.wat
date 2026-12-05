@@ -266,12 +266,11 @@
     end
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i64]"
-    ;; 74 |     let mut b = Bag { items: [1i64, 2, 3, 4] }
     local.get $t0
     i32.const 16
     i32.add
     global.set $stack
+    return_call $"println[i64]"
   )
   (func $captured (param $xs i32) (result i64) (local $out i32) (local $t1 i32) (local $t0 i32) (local $i i32) (local $t2 i64) (local $t3 i32)
     ;; 67 |     n := xs.len()

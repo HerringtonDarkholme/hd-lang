@@ -470,6 +470,13 @@ pub fn render(names: &Names<'_>, b: &Body, fields: &FieldNames<'_>) -> String {
                 }
             }
         }
+        // A call a release build may lower as a tail call (`Body::tail_calls`).
+        if b.tail_calls
+            .binary_search(&u32::try_from(i).unwrap_or(NONE))
+            .is_ok()
+        {
+            ops.push("tail".into());
+        }
         let _ = writeln!(
             o,
             "  %{i} = {} {} : {}",

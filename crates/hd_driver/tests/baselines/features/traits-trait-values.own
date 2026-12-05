@@ -105,7 +105,7 @@ fn through_mut(g: &mut dyn Greet, n: string) -> usize:
     g.twice()
 >   %6 = Read borrow [$0] : &mut dyn Greet
 >   %7 = Coerce %6 [Weaken -] : &dyn Greet
->   %8 = Call app/main/impl dyn Greet.twice[] (%7) : usize
+>   %8 = Call app/main/impl dyn Greet.twice[] (%7) tail : usize
 >   summary kept [] borrows [$1] writes
 
 fn local_mut(u: User, n: string) -> usize:

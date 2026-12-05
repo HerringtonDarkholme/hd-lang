@@ -22,7 +22,7 @@
     i32.const 0
     local.get $call
     i32.load $heap
-    call_indirect $table0 (param i32 i32 i32) (result i32)
+    return_call_indirect $table0 (param i32 i32 i32) (result i32)
   )
   (func $read (param $value i32) (result i32)
     ;; 12 |     *value

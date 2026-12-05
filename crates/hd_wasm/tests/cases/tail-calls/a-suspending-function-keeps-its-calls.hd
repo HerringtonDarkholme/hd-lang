@@ -1,0 +1,8 @@
+# @dump: wat
+# @build: release
+# A suspending function's calls stay calls, in its state machine and in
+# its direct copy (#2422).
+fn walk!(n: i64) -> i64:
+    if n == 0:
+        return 0
+    walk!(n - 1)

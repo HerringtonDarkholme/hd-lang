@@ -12,7 +12,7 @@ fn call[Args < Tuple, O](f: Fn[Args, O, $()], args: Args) -> O:
 >   local $1 args: Args [param read]
 >   %0 = Read borrow [$0] : Fn[Args, O, $()]
 >   %1 = Read borrow [$1] : Args
->   %2 = CallValue %0 [%1] : O
+>   %2 = CallValue %0 [%1] tail : O
 >   %3 = Intrinsic ParamOwned [0:i32] : bool
 >   %4 = Drop [$0] : ()
 >   %5 = Block - : ()

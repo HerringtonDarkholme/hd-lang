@@ -146,7 +146,7 @@
     end
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[usize]"
+    return_call $"println[usize]"
   )
   (func $total'1 (param $xs i32) (result f64) (local $s f64) (local $t0 i32) (local $t1 i32) (local $i i32)
     ;; 9 |     for i in 0..xs.len():

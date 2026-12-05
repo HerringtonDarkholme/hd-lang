@@ -156,6 +156,6 @@ pub fn main() -> void $ Console:
     println(total(true))
 > app/main/main
 >   %0 = Call app/main/total[] (1:bool) : i64
->   %1 = Call std/console/println[i64] (%0) : ()
+>   %1 = Call std/console/println[i64] (%0) tail : ()
 >   %2 = Block - : ()
 >   summary kept [] writes

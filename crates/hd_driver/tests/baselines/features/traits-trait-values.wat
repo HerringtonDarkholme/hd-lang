@@ -20,7 +20,7 @@
     ;; 31 |     g.twice()
     local.get $g.0
     local.get $g.1
-    call $"impl dyn Greet.twice"
+    return_call $"impl dyn Greet.twice"
   )
   (func $"impl Greet for User.greet" (param $self i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 21 |         "hi " + self.name

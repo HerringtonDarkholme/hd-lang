@@ -1400,6 +1400,15 @@ pub struct Body {
     /// Sorted ownership-pass output. Single-hop scopes/coercions need no row;
     /// read modes remain authoritative for whether the identity is borrowed.
     pub forwarded_reads: Vec<(u32, u32)>,
+    /// The calls a release build may lower as tail calls
+    /// ([`crate::own::tail`]): each a `Call` or `CallValue` whose value its
+    /// sub-body returns with nothing run after it, none of whose arguments
+    /// may point into the caller's frame, in a sub-body that never
+    /// suspends. A backend lowers one only where its own exit adds
+    /// nothing (`crates/hd_wasm/DESIGN.md` §23.42). Sorted, each once.
+    /// A pass output of release builds: empty in the checker's TIR
+    /// (invariant 22) and in every dev body; the wire's owned section.
+    pub tail_calls: Vec<u32>,
     /// Per instruction of a body the ownership passes made, the checker's
     /// instruction it came from, which a call it writes names as its
     /// anchor in the line table (`crates/hd_wasm/DESIGN.md` §15.9),
@@ -3091,11 +3100,11 @@ fn no_ownership(b: &Body, errs: &mut Vec<VerifyError>) {
             what,
         });
     }
-    if !b.forwarded_reads.is_empty() {
+    if !b.forwarded_reads.is_empty() || !b.tail_calls.is_empty() {
         errs.push(VerifyError {
             invariant: 22,
             inst: NONE,
-            what: "forwarded reads before the ownership passes".into(),
+            what: "forwarded reads or tail calls before the ownership passes".into(),
         });
     }
     if !b.exit_drops.is_empty()

@@ -5,7 +5,7 @@
     ;; 9 |     hash_integer(value, seed)
     local.get $value
     local.get $seed
-    call $hash_integer
+    return_call $hash_integer
   )
   (func $hash_integer (param $t0 i64) (param $t1 i64) (result i32) (local $t2 i64)
     ;; (no span)

@@ -394,6 +394,11 @@ pub(crate) fn renumber(b: &mut Body, map: &mut Through<'_>) -> Result<(), String
     }
     b.forwarded_reads
         .retain(|&(value, read)| value != NONE && read != NONE);
+    // A renumbering keeps the instructions' order, so the rows stay sorted.
+    for x in &mut b.tail_calls {
+        *x = word(*x);
+    }
+    b.tail_calls.retain(|&x| x != NONE);
     // Both words name instructions no edit deletes (a suspension point and
     // its cancel block), and the splice keeps their order.
     for row in &mut b.cancel {

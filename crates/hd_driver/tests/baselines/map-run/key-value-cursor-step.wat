@@ -6,7 +6,7 @@
   (func $key (param $cursor i32) (result i32 i32)
     ;; 11 |     cursor.next()
     local.get $cursor
-    call $"impl[K < Eq & Hash, V] Iterator[K] for MapKeys[K, V].next[string, List[string]]"
+    return_call $"impl[K < Eq & Hash, V] Iterator[K] for MapKeys[K, V].next[string, List[string]]"
   )
   (func $"impl[K < Eq & Hash, V] Iterator[(K, V)] for MapEntries[K, V].next[string, List[string]]" (param $t0 i32) (result i32 i32 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32)
     ;; (no span)
@@ -74,7 +74,7 @@
   (func $value (param $cursor i32) (result i32)
     ;; 14 |     cursor.next()
     local.get $cursor
-    call $"impl[K < Eq & Hash, V] Iterator[V] for MapValues[K, V].next[string, List[string]]"
+    return_call $"impl[K < Eq & Hash, V] Iterator[V] for MapValues[K, V].next[string, List[string]]"
   )
   (func $"impl[K < Eq & Hash, V] Iterator[V] for MapValues[K, V].next[string, List[string]]" (param $t0 i32) (result i32) (local $t2 i32) (local $t1 i32)
     ;; (no span)

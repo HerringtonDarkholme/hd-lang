@@ -6,7 +6,7 @@
   (func $spread (param $xs i32) (result i32)
     ;; 18 |     total(xs...)
     local.get $xs
-    call $total
+    return_call $total
   )
   (func $three (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (param $c.0 i32) (param $c.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 15 |     total(a, b, c)

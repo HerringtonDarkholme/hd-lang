@@ -12,7 +12,7 @@ fn run_plain(f: fn() -> void) -> void:
 > app/main/run_plain
 >   local $0 f: fn() -> () [param read]
 >   %0 = Read borrow [$0] : fn() -> ()
->   %1 = CallValue %0 [] : ()
+>   %1 = CallValue %0 [] tail : ()
 >   %2 = Intrinsic ParamOwned [0:i32] : bool
 >   %3 = Drop [$0] : ()
 >   %4 = Block - : ()

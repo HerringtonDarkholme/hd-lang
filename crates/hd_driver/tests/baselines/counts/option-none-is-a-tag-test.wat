@@ -103,7 +103,7 @@
   (func $borrowed (param $value i32) (result i32)
     ;; 21 |     generic(value)
     local.get $value
-    call $"generic[string]"
+    return_call $"generic[string]"
   )
   (func $none_first (param $value.0 i32) (param $value.1 i32) (result i32)
     ;; 12 |     .None == value

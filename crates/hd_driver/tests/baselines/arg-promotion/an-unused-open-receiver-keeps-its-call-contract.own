@@ -19,6 +19,6 @@ fn caller[T](room: &Room[T]) -> usize:
 > app/main/caller
 >   local $0 room: &Room[T] [param read]
 >   %0 = Read borrow [$0] : &Room[T]
->   %1 = Call app/main/impl[T] Room[T].count[T] (%0) : usize
+>   %1 = Call app/main/impl[T] Room[T].count[T] (%0) tail : usize
 >   %2 = Block %1 : usize
 >   summary kept [] writes

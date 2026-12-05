@@ -29,7 +29,7 @@ fn text(values: &mut Map[string, string], key: string) -> string?:
 >   local $1 key: string [param read]
 >   %0 = Read borrow [$0] : &mut Map[string, string]
 >   %1 = Read borrow [$1] : string
->   %2 = Call app/main/remove_value[string] (%0, %1) : string?
+>   %2 = Call app/main/remove_value[string] (%0, %1) tail : string?
 >   %3 = Retain %2 Operation operand 1 #0 : ()
 >   %4 = Intrinsic ParamOwned [1:i32] : bool
 >   %5 = Drop [$1] : ()
@@ -46,7 +46,7 @@ fn lists(values: &mut Map[string, List[string]], key: string) -> List[string]?:
 >   local $1 key: string [param read]
 >   %0 = Read borrow [$0] : &mut Map[string, List[string]]
 >   %1 = Read borrow [$1] : string
->   %2 = Call app/main/remove_value[List[string]] (%0, %1) : List[string]?
+>   %2 = Call app/main/remove_value[List[string]] (%0, %1) tail : List[string]?
 >   %3 = Retain %2 Operation operand 1 #0 : ()
 >   %4 = Intrinsic ParamOwned [1:i32] : bool
 >   %5 = Drop [$1] : ()

@@ -163,7 +163,7 @@ fn apply(g: fn(Field) -> i64, f: Field) -> i64:
 >   local $1 f: Field [param read]
 >   %0 = Read borrow [$0] : fn(Field) -> i64
 >   %1 = Read borrow [$1] : Field
->   %2 = CallValue %0 [%1] : i64
+>   %2 = CallValue %0 [%1] tail : i64
 >   %3 = Intrinsic ParamOwned [0:i32] : bool
 >   %4 = Drop [$0] : ()
 >   %5 = Block - : ()
@@ -338,6 +338,6 @@ pub fn main() -> void $ Console:
 >   %101 = Break L0 %97 : never
 >   %102 = Block - : i64
 >   %103 = Scope %102 [] : i64
->   %104 = Call std/console/println[i64] (%103) : ()
+>   %104 = Call std/console/println[i64] (%103) tail : ()
 >   storage sub 0: $5 slot
 >   summary kept [] writes

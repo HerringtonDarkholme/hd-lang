@@ -183,6 +183,6 @@ pub fn main() -> void $ Console:
 >   %4 = Call app/main/choose[] (%3) : usize
 >   %5 = LoanEnd [%3] : ()
 >   %6 = Drop [$0] : ()
->   %7 = Call std/console/println[usize] (%4) : ()
+>   %7 = Call std/console/println[usize] (%4) tail : ()
 >   storage sub 0: $0 slot
 >   summary kept [] writes

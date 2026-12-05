@@ -861,6 +861,10 @@ statement is that an LLVM backend could lower it as written.
 - **Layout** is `hd_layout`, shared by the passes and every backend:
   scalar leaves with offsets, rustc's field order and enum tag or niche
   choice ([lib.rs](../../crates/hd_layout/src/lib.rs)).
+- **Tail calls** (`own::tail`, release only, #2422): `Body::tail_calls`
+  lists the calls whose value the sub-body returns with nothing run
+  after it and no argument into the frame; a backend lowers each as a
+  jump where its own frame allows (`crates/hd_wasm/DESIGN.md` §23.42).
 - **What stays in the backend** (owner, 2026-11-19): the frame prefix,
   entry points and materialization, and the `ReadMode` facts it lowers.
   Shared exit chains and step 7e are parked with perf work (owner,

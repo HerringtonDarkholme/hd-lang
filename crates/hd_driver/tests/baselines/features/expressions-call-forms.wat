@@ -17,7 +17,7 @@
     local.get $b.1
     local.get $a.0
     local.get $a.1
-    call $join2
+    return_call $join2
   )
   (func $count (param $values i32) (result i32)
     ;; 11 |     values.len()
@@ -58,7 +58,7 @@
     local.get $pair.0.1
     local.get $pair.1.0
     local.get $pair.1.1
-    call $join2
+    return_call $join2
   )
   (func $positional (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32)
     ;; 17 |     join2(b, a)
@@ -66,6 +66,6 @@
     local.get $b.1
     local.get $a.0
     local.get $a.1
-    call $join2
+    return_call $join2
   )
 )

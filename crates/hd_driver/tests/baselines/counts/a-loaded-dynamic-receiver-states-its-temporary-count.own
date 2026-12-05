@@ -20,7 +20,7 @@ fn direct(value: *dyn Error) -> string:
 >   local $0 value: *dyn Error [param read]
 >   %0 = Read borrow [*$0] : Error
 >   %1 = LoanBegin %0 #0 : ()
->   %2 = Call std/format/Display.to_string for Error [] via TraitValue (%0) : string
+>   %2 = Call std/format/Display.to_string for Error [] via TraitValue (%0) tail : string
 >   %3 = LoanClose %1 : ()
 >   %4 = Intrinsic ParamOwned [0:i32] : bool
 >   %5 = Drop [$0] : ()

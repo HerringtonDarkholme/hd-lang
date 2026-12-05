@@ -156,7 +156,7 @@
     local.get $values
     local.get $key.0
     local.get $key.1
-    call $"remove_value[List[string]]"
+    return_call $"remove_value[List[string]]"
   )
   (func $scalar (param $values i32) (param $key i32) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 14 |     values.remove(key)
@@ -224,7 +224,7 @@
     local.get $values
     local.get $key.0
     local.get $key.1
-    call $"remove_value[string]"
+    return_call $"remove_value[string]"
   )
   (func $"remove_value[string]" (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 5 |     values.remove(key)

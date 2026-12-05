@@ -263,7 +263,7 @@ fn takes_temporary() -> string:
 >   %47 = Break L0 - : never
 >   %48 = Block - : ()
 >   %49 = Scope %48 [] : ()
->   %50 = Call app/main/ident[] (%15) : string
+>   %50 = Call app/main/ident[] (%15) tail : string
 >   %51 = LoanEnd [%15] : ()
 >   %52 = Block %50 : string
 >   summary kept [] writes
@@ -304,7 +304,7 @@ fn reads_field(value: Named) -> usize:
 >   %1 = Call app/main/ident[] (%0) : string
 >   %2 = Store [$1] %1 : ()
 >   %3 = Read borrow [$1] : string
->   %4 = Call std/core/bytes_len[] (%3) : usize
+>   %4 = Call std/core/bytes_len[] (%3) tail : usize
 >   %5 = Break L0 %4 : never
 >   %6 = Block - : usize
 >   %7 = Scope %6 [] : usize
@@ -326,7 +326,7 @@ fn reads_heap_field(value: *Named) -> usize:
 >   %1 = Call app/main/ident[] (%0) : string
 >   %2 = Store [$1] %1 : ()
 >   %3 = Read borrow [$1] : string
->   %4 = Call std/core/bytes_len[] (%3) : usize
+>   %4 = Call std/core/bytes_len[] (%3) tail : usize
 >   %5 = Break L0 %4 : never
 >   %6 = Block - : usize
 >   %7 = Scope %6 [] : usize
@@ -383,7 +383,7 @@ fn reads_element(value: List[string], index: usize) -> usize:
 >   %2 = Call app/main/ident[] (%1) : string
 >   %3 = Store [$2] %2 : ()
 >   %4 = Read borrow [$2] : string
->   %5 = Call std/core/bytes_len[] (%4) : usize
+>   %5 = Call std/core/bytes_len[] (%4) tail : usize
 >   %6 = Break L0 %5 : never
 >   %7 = Block - : usize
 >   %8 = Scope %7 [] : usize

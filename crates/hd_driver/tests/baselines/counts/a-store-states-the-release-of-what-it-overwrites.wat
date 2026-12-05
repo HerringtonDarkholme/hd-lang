@@ -113,7 +113,7 @@
   (func $fresh (result i32 i32 i32)
     ;; 36 |     UniqList::[i32].new()
     i32.const 0
-    call $"impl[T < ?Copy] UniqList[T].with_capacity[i32]"
+    return_call $"impl[T < ?Copy] UniqList[T].with_capacity[i32]"
   )
   (func $make (param $n i32) (result i32 i32) (local $t0 i64) (local $value i64) (local $t1 i32) (local $t2 i32)
     ;; 16 |     "s$n"

@@ -14,6 +14,7 @@ mod opt;
 mod rt;
 mod static_data;
 mod tables;
+mod tail;
 mod task;
 mod tests;
 mod type_names;

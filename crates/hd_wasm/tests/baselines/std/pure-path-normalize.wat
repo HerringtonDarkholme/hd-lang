@@ -761,7 +761,7 @@
     ;; 15 |     windows.normalize(path)
     local.get $path.0
     local.get $path.1
-    call $std/path_windows_internal/normalize
+    return_call $std/path_windows_internal/normalize
   )
 )
 == @build: wasmtime release
@@ -1572,6 +1572,6 @@
     ;; 15 |     windows.normalize(path)
     local.get $path.0
     local.get $path.1
-    call $std/path_windows_internal/normalize
+    return_call $std/path_windows_internal/normalize
   )
 )

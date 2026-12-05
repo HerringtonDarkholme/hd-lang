@@ -35,7 +35,7 @@
     call $demo
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[u32]"
+    return_call $"println[u32]"
   )
   (func $demo#1 (param $env i32) (param $t0 i32) (param $t2 i32) (param $t1 i32) (param $ctx i32) (result i32 i32)
     ;; 22 |     small := run(fn() -> Image: Image { width: side, pixels: photo.pixels })

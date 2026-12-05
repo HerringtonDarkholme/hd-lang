@@ -9,7 +9,7 @@
   (func $through_ptr (param $u i32) (result i32)
     ;; 22 |     name_of(u).len()
     local.get $u
-    call $"impl string.len"
+    return_call $"impl string.len"
   )
   (func $name_of (param $u i32) (result i32)
     ;; 10 |     &u.name

@@ -265,7 +265,7 @@
     local.get $value.zone.0
     local.get $value.zone.1
     local.get $offset
-    call $"impl DateTime.to_offset"
+    return_call $"impl DateTime.to_offset"
   )
 )
 == @build: wasmtime release
@@ -534,6 +534,6 @@
     local.get $value.zone.0
     local.get $value.zone.1
     local.get $offset
-    call $"impl DateTime.to_offset"
+    return_call $"impl DateTime.to_offset"
   )
 )

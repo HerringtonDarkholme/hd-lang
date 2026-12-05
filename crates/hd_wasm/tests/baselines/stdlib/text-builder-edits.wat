@@ -158,7 +158,7 @@
     local.get $t0
     local.get $t1
     local.get $t2
-    call $"impl TextBuffer #2.insert"
+    return_call $"impl TextBuffer #2.insert"
   )
   (func $"impl TextBuffer #2.truncate" (param $t1 i32) (param $t0 i32)
     block
@@ -190,12 +190,12 @@
     ;; (no span)
     local.get $t0
     local.get $t1
-    call $"impl TextBuffer #2.truncate"
+    return_call $"impl TextBuffer #2.truncate"
   )
   (func $"impl StringBuilder.pop" (param $t0 i32) (result i32)
     ;; (no span)
     local.get $t0
-    call $"impl TextBuffer #2.pop"
+    return_call $"impl TextBuffer #2.pop"
   )
   (func $"impl TextBuffer #2.insert" (param $t0 i32) (param $t1 i32) (param $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; (no span)
@@ -278,12 +278,12 @@
     ;; 16 |     builder.truncate(length)
     local.get $builder
     local.get $length
-    call $"impl StringBuilder.truncate"
+    return_call $"impl StringBuilder.truncate"
   )
   (func $"impl StringBuilder.clear" (param $t0 i32)
     ;; (no span)
     local.get $t0
-    call $"impl TextBuffer #2.clear"
+    return_call $"impl TextBuffer #2.clear"
   )
   (func $"impl TextBuffer #2.clear" (param $t0 i32)
     ;; (no span)

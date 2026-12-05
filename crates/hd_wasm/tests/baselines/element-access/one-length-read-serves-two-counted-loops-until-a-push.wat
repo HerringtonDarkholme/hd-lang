@@ -81,12 +81,11 @@
     local.get $t2
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i64]"
-    ;; 20 |     let mut xs = [1i64, 2, 3, 4]
     local.get $t0
     i32.const 16
     i32.add
     global.set $stack
+    return_call $"println[i64]"
   )
   (func $total (param $xs i32) (result i64) (local $n i32) (local $s i64) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $i i32) (local $t3 i32) (local $t4 i32)
     ;; 8 |     n := xs.len()

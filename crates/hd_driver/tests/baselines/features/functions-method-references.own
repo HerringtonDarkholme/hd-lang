@@ -18,7 +18,7 @@ impl User:
 >   %0 = Read borrow [$0 .name] : string
 >   %1 = Store [$1] %0 : ()
 >   %2 = Read borrow [$1] : string
->   %3 = Call std/core/bytes_len[] (%2) : usize
+>   %3 = Call std/core/bytes_len[] (%2) tail : usize
 >   %4 = Break L0 %3 : never
 >   %5 = Block - : usize
 >   %6 = Scope %5 [] : usize
@@ -65,7 +65,7 @@ fn unbound(u: User) -> usize:
 >   %4 = Read borrow [$0 .name] : string
 >   %5 = Store [$3] %4 : ()
 >   %6 = Read borrow [$3] : string
->   %7 = Call std/core/bytes_len[] (%6) : usize
+>   %7 = Call std/core/bytes_len[] (%6) tail : usize
 >   %8 = Break L0 %7 : never
 >   %9 = Block - : usize
 >   %10 = Scope %9 [] : usize

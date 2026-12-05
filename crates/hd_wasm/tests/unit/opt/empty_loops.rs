@@ -1,5 +1,5 @@
 mod tests {
-    use hd_wasm::testing::module::{Func, Ins};
+    use hd_wasm::testing::module::{Func, Ins, Site};
     use hd_wasm::testing::op::Op as I;
     use hd_wasm::testing::opt::empty_loops::*;
 
@@ -92,7 +92,10 @@ mod tests {
             assert!(run(&mut f));
         }
         let mut body = finite(1);
-        body.insert(7, Ins::Call(hd_wasm::testing::module::SymId(0), None));
+        body.insert(
+            7,
+            Ins::Call(hd_wasm::testing::module::SymId(0), Site::default()),
+        );
         let mut f = function(body, 1);
         assert!(!run(&mut f));
     }

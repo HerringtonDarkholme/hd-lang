@@ -101,6 +101,6 @@
     ;; 9 |     items.contains(needle)
     local.get $items
     local.get $needle
-    call $"impl[T < Eq] List[T].contains[string]"
+    return_call $"impl[T < Eq] List[T].contains[string]"
   )
 )

@@ -126,13 +126,13 @@
     local.get $value
     f64.promote_f32
     i32.const 9
-    call $"impl f64 #3.to_precision"
+    return_call $"impl f64 #3.to_precision"
   )
   (func $three (param $value f64) (result i32 i32)
     ;; 9 |     value.to_precision(3)
     local.get $value
     i32.const 3
-    call $precision_text
+    return_call $precision_text
   )
   (func $precision_text (param $t0 f64) (param $t7 i32) (result i32 i32) (local $t1 i64) (local $t2 i64) (local $t3 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t8 i32) (local $t9 i64) (local $t10 i64) (local $t11 i32) (local $t12 i32) (local $t13 i64) (local $t15 i32) (local $t16 i32) (local $t14 i32)
     ;; (no span)
@@ -161,8 +161,7 @@
       i64.ne
       i64.const 0
       i32.const 999
-      call $display
-      return
+      return_call $display
     end
     local.get $t2
     i64.const 0

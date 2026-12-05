@@ -62,6 +62,6 @@
     i32.const 16
     i32.add
     ;; 14 |     a.len()
-    call $"impl string.len"
+    return_call $"impl string.len"
   )
 )

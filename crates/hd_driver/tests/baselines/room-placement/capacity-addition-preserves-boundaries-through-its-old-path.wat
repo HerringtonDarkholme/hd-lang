@@ -572,7 +572,7 @@
     i32.const 16 ;; &"heap-exhausted"
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[usize]"
+    return_call $"println[usize]"
   )
   (func $collection_capacity_sum (param $t1 i32) (param $t0 i32) (result i32)
     ;; (no span)

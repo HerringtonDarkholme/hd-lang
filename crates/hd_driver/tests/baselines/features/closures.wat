@@ -22,7 +22,7 @@
     i32.const 0
     local.get $f
     i32.load $heap
-    call_indirect $table0 (param i32 i32 i32 i32) (result i32)
+    return_call_indirect $table0 (param i32 i32 i32 i32) (result i32)
   )
   (func $escape (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
     ;; 12 |     fn() -> usize: s.len()

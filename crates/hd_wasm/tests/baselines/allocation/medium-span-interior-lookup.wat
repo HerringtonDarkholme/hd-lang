@@ -155,6 +155,6 @@
   (func $interior (param $address i32) (result i32)
     ;; 8 |     block_of(address)
     local.get $address
-    call $block_of
+    return_call $block_of
   )
 )

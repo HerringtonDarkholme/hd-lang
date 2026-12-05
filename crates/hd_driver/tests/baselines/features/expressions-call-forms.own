@@ -56,7 +56,7 @@ fn named(a: string, b: string) -> usize:
 >   local $1 b: string [param read]
 >   %0 = Read borrow [$0] : string
 >   %1 = Read borrow [$1] : string
->   %2 = Call app/main/join2[] (%1, %0) : usize
+>   %2 = Call app/main/join2[] (%1, %0) tail : usize
 >   %3 = Retain %2 Operation operand 0 #0 : ()
 >   %4 = Retain %2 Operation operand 1 #0 : ()
 >   %5 = Intrinsic ParamOwned [0:i32] : bool
@@ -79,7 +79,7 @@ fn positional(a: string, b: string) -> usize:
 >   local $1 b: string [param read]
 >   %0 = Read borrow [$1] : string
 >   %1 = Read borrow [$0] : string
->   %2 = Call app/main/join2[] (%0, %1) : usize
+>   %2 = Call app/main/join2[] (%0, %1) tail : usize
 >   %3 = Retain %2 Operation operand 0 #0 : ()
 >   %4 = Retain %2 Operation operand 1 #0 : ()
 >   %5 = Intrinsic ParamOwned [0:i32] : bool
@@ -101,7 +101,7 @@ fn spread_tuple(pair: (string, string)) -> usize:
 >   local $0 pair: (string, string) [param read]
 >   %0 = Read borrow [$0 .0] : string
 >   %1 = Read borrow [$0 .1] : string
->   %2 = Call app/main/join2[] (%0, %1) : usize
+>   %2 = Call app/main/join2[] (%0, %1) tail : usize
 >   %3 = Retain %2 Operation operand 0 #0 : ()
 >   %4 = Retain %2 Operation operand 1 #0 : ()
 >   %5 = Intrinsic ParamOwned [0:i32] : bool

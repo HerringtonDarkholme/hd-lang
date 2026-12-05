@@ -69,7 +69,7 @@ fn invoke[T](call: fn(T) -> i32, value: T) -> i32:
 >   local $1 value: T [param read]
 >   %0 = Read borrow [$0] : fn(T) -> i32
 >   %1 = Read borrow [$1] : T
->   %2 = CallValue %0 [%1] : i32
+>   %2 = CallValue %0 [%1] tail : i32
 >   %3 = Intrinsic ParamOwned [0:i32] : bool
 >   %4 = Drop [$0] : ()
 >   %5 = Block - : ()

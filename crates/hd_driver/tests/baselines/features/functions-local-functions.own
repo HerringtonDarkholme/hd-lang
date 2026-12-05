@@ -97,7 +97,7 @@ fn local_plain(xs: List[string]) -> usize:
 >   %3 = Read borrow [$0 [0:usize]] : string
 >   %4 = Store [$2] %3 : ()
 >   %5 = Read borrow [$2] : string
->   %6 = Call std/core/bytes_len[] (%5) : usize
+>   %6 = Call std/core/bytes_len[] (%5) tail : usize
 >   %7 = Break L1 %6 : never
 >   %8 = Block - : usize
 >   %9 = Scope %8 [] : usize

@@ -2,7 +2,7 @@ mod tests {
     use hd_base::Hash128;
     use hd_wasm::testing::count_tests::*;
     use hd_wasm::testing::module::Module;
-    use hd_wasm::testing::module::{Func, Ins, Sym, Val};
+    use hd_wasm::testing::module::{Func, Ins, Site, Sym, Val};
     use hd_wasm::testing::op::Op as I;
     use hd_wasm::testing::rt::Helper;
     use wasm_encoder::BlockType;
@@ -59,8 +59,12 @@ mod tests {
                     .count(),
                 usize::from(tee)
             );
-            assert!(f.body.iter().any(|i| matches!(i, Ins::Call(id, Some(17))
-                if matches!(&*f.symbol(*id), Sym::Helper(Helper::ReleaseKnown)))));
+            assert!(
+                f.body
+                    .iter()
+                    .any(|i| matches!(i, Ins::Call(id, Site { at: Some(17), .. })
+                if matches!(&*f.symbol(*id), Sym::Helper(Helper::ReleaseKnown))))
+            );
             assert!(
                 f.body
                     .iter()

@@ -50,7 +50,7 @@ fn prune_global(k: i64) -> i64:
 >   %4 = Prim Gt [%3 0:i64] : bool
 >   %5 = Read copy [$0] : i64
 >   %6 = Prim Sub [%5 1:i64] : i64
->   %7 = Call app/main/prune_global[] (%6) : i64
+>   %7 = Call app/main/prune_global[] (%6) tail : i64
 >   %8 = Block %7 : i64
 >   %9 = Block 0:i64 : i64
 >   %10 = If %4 [%8 %9] : i64
@@ -82,7 +82,7 @@ fn ping(node: *mut Node, k: i64) -> i64:
 >   %10 = Read borrow [$0] : *mut Node
 >   %11 = Read copy [$1] : i64
 >   %12 = Prim Sub [%11 1:i64] : i64
->   %13 = Call app/main/pong[] (%10, %12) : i64
+>   %13 = Call app/main/pong[] (%10, %12) tail : i64
 >   %14 = Retain %13 Operation operand 0 #0 : ()
 >   summary kept [] borrows [$0] writes recursive
 
@@ -102,7 +102,7 @@ fn pong(node: *mut Node, k: i64) -> i64:
     ping(node, k)
 >   %2 = Read borrow [$0] : *mut Node
 >   %3 = Read copy [$1] : i64
->   %4 = Call app/main/ping[] (%2, %3) : i64
+>   %4 = Call app/main/ping[] (%2, %3) tail : i64
 >   %5 = Retain %4 Operation operand 0 #0 : ()
 >   summary kept [] borrows [$0] writes recursive
 

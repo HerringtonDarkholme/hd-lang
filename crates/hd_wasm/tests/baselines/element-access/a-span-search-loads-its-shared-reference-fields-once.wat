@@ -10,7 +10,7 @@
     local.get $needle.items
     local.get $needle.start
     local.get $needle.end
-    call $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]"
+    return_call $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]"
   )
   (func $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]" (param $t0 i32) (param $t6 i32) (param $t4 i32) (param $t3 i32) (result i32 i32) (local $t1 i32) (local $t2 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32)
     block

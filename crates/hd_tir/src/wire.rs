@@ -618,6 +618,9 @@ impl<A: Row, B: Row, C: Row> Row for (A, B, C) {
 /// lists it.
 trait Field {
     type T: Default + PartialEq;
+    /// Whether the column may be left off the end of the owned section
+    /// ([`Trailing`]).
+    const TRAILING: bool = false;
     fn write(x: &Self::T, e: &mut Enc<'_, '_>, w: &mut Writer) -> StageResult<()>;
     fn read(r: &mut Reader<'_>, t: &Tables) -> Option<Self::T>;
 }
@@ -751,16 +754,15 @@ fn read_loan_slot(r: &mut Reader<'_>) -> Option<LoanSlot> {
     })
 }
 
-/// A last column written only when it is not empty, so a body without
-/// it encodes as before it existed.
+/// One of the last columns, written only when it or a later one is not
+/// empty ([`write_columns`]), so a body without them encodes as before
+/// they existed.
 struct Trailing<C>(std::marker::PhantomData<C>);
 
 impl<C: Field> Field for Trailing<C> {
     type T = C::T;
+    const TRAILING: bool = true;
     fn write(x: &C::T, e: &mut Enc<'_, '_>, w: &mut Writer) -> StageResult<()> {
-        if *x == C::T::default() {
-            return Ok(());
-        }
         C::write(x, e, w)
     }
     fn read(r: &mut Reader<'_>, t: &Tables) -> Option<C::T> {
@@ -812,8 +814,16 @@ macro_rules! columns {
             $(<$hc as Field>::write(&b.$h, e, w)?;)*
             let hashed = w.bytes.len();
             $(<$lc as Field>::write(&b.$l, e, w)?;)*
-            if $(b.$o != <<$oc as Field>::T as Default>::default())||* {
-                $(<$oc as Field>::write(&b.$o, e, w)?;)*
+            // Per owned column: whether it or a later one is not empty.
+            let mut later = [$(b.$o != <<$oc as Field>::T as Default>::default()),*];
+            for k in (1..later.len()).rev() {
+                later[k - 1] |= later[k];
+            }
+            if later[0] {
+                let mut later = later.into_iter();
+                $(if later.next() == Some(true) || !<$oc as Field>::TRAILING {
+                    <$oc as Field>::write(&b.$o, e, w)?;
+                })*
             }
             Ok(hashed)
         }
@@ -866,6 +876,7 @@ columns! {
         anchors: Col<u32>,
         inlined: InlinedRows,
         forwarded_reads: Trailing<Col<(u32, u32)>>,
+        tail_calls: Trailing<Col<u32>>,
     }
 }
 
@@ -1329,6 +1340,7 @@ mod tests {
         body.cancel = vec![(1, 2)];
         body.stable_lists = vec![[2, crate::ir::place::BARE_LOCAL, 0, crate::ir::NONE, 1]];
         body.forwarded_reads = vec![(2, 0)];
+        body.tail_calls = vec![2];
         body.anchors = vec![0, crate::ir::NONE, 2];
         body.inlined.frames = vec![[3, 2, g.raw(), 1]];
         body.inlined.origins = vec![[4, 1]];

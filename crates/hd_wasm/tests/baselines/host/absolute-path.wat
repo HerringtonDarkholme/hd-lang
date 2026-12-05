@@ -10,7 +10,7 @@
     local.get $path.1
     local.get $provider0.vtable
     i32.load $heap
-    call_indirect $table0 (param i32 i32 i32) (result i32 i32 i32 i32 i32)
+    return_call_indirect $table0 (param i32 i32 i32) (result i32 i32 i32 i32 i32)
   )
 )
 == @build: wasmtime release
@@ -24,6 +24,6 @@
     local.get $path.1
     local.get $provider0.vtable
     i32.load $heap
-    call_indirect $table0 (param i32 i32 i32) (result i32 i32 i32 i32 i32)
+    return_call_indirect $table0 (param i32 i32 i32) (result i32 i32 i32 i32 i32)
   )
 )

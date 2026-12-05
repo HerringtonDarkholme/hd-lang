@@ -13,7 +13,7 @@ fn width(s: string) -> usize:
 > app/main/width
 >   local $0 s: string [param read]
 >   %0 = Read borrow [$0] : string
->   %1 = Call std/core/bytes_len[] (%0) : usize
+>   %1 = Call std/core/bytes_len[] (%0) tail : usize
 >   %2 = Break L0 %1 : never
 >   %3 = Block - : usize
 >   %4 = Scope %3 [] : usize
@@ -32,7 +32,7 @@ fn invoke[F < Fn(string) -> usize](f: F, s: string) -> usize:
 >   local $1 s: string [param read]
 >   %0 = Read borrow [$0] : F
 >   %1 = Read borrow [$1] : string
->   %2 = CallValue %0 [%1] : usize
+>   %2 = CallValue %0 [%1] tail : usize
 >   %3 = Intrinsic ParamOwned [0:i32] : bool
 >   %4 = Drop [$0] : ()
 >   %5 = Block - : ()

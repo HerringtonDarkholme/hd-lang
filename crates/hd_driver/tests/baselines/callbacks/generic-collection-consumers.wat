@@ -402,6 +402,6 @@
   (func $sorted (param $values i32)
     ;; 14 |     values.sort()
     local.get $values
-    call $"impl[T < Ord] List[T].sort[i32]"
+    return_call $"impl[T < Ord] List[T].sort[i32]"
   )
 )

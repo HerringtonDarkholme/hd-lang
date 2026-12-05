@@ -124,6 +124,6 @@ pub fn main() -> void $ Console:
 >   %49 = Intrinsic MapEntry [%48 2:usize] : usize
 >   %50 = Read copy [$2 [%49]] : i32
 >   %51 = Drop [$2] : ()
->   %52 = Call std/console/println[i32] (%50) : ()
+>   %52 = Call std/console/println[i32] (%50) tail : ()
 >   storage sub 0: $0 slot, $2 slot
 >   summary kept [] writes

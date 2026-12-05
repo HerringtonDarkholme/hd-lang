@@ -1,0 +1,57 @@
+# @dump: stdout
+# @build: release | wasmtime release
+# Release builds make these calls tail calls (#2422), so each chain runs
+# 1,000,000 calls deep in one frame on Node and on Wasmtime. Dev keeps
+# every frame and runs out of stack.
+use std.meta.inline
+
+fn even(n: i64) -> bool:
+    if n == 0:
+        return true
+    odd(n - 1)
+
+fn odd(n: i64) -> bool:
+    if n == 0:
+        return false
+    even(n - 1)
+
+# A dispatch loop: each operation's handler goes back to the loop.
+fn dispatch(code: &List[i64], pc: usize, acc: i64, fuel: i64) -> i64:
+    if fuel == 0:
+        return acc
+    next := (pc + 1) % code.len()
+    match code[pc]:
+        0 => add(code, next, acc, fuel)
+        1 => double(code, next, acc, fuel)
+        _ => dispatch(code, next, acc, fuel - 1)
+
+fn add(code: &List[i64], pc: usize, acc: i64, fuel: i64) -> i64:
+    dispatch(code, pc, acc + 1, fuel - 1)
+
+fn double(code: &List[i64], pc: usize, acc: i64, fuel: i64) -> i64:
+    dispatch(code, pc, acc * 2 % 1000003, fuel - 1)
+
+# Dynamic dispatch through a trait object: `return_call_indirect`.
+trait Bounce:
+    fn go(&self, me: &dyn Bounce, n: i64) -> i64
+
+struct Ball:
+    height: i64
+
+impl Bounce for Ball:
+    fn go(&self, me: &dyn Bounce, n: i64) -> i64:
+        if n == 0:
+            return self.height
+        kick(me, n - 1)
+
+@inline(.Never)
+fn kick(b: &dyn Bounce, n: i64) -> i64:
+    b.go(b, n)
+
+pub fn main() -> void $ Console:
+    println(even(1000000))
+    println(odd(1000001))
+    code := [0, 1, 2, 0]
+    println(dispatch(&code, 0, 0, 1000000))
+    ball := Ball { height: 7 }
+    println(kick(&ball, 1000000))

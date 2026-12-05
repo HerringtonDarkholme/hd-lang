@@ -21,7 +21,7 @@ fn signed(value: i64, room: &mut Buffer[u8]) -> (usize, usize):
 >   %7 = Break L0 %6 : never
 >   %8 = Block - : Ptr[u8]
 >   %9 = Scope %8 [] : Ptr[u8]
->   %10 = Call std/rt.bytes/format_signed[] (%0, %9) : (usize, usize)
+>   %10 = Call std/rt.bytes/format_signed[] (%0, %9) tail : (usize, usize)
 >   %11 = Block %10 : (usize, usize)
 >   summary kept [] writes
 
@@ -41,6 +41,6 @@ fn unsigned(value: u64, room: &mut Buffer[u8]) -> (usize, usize):
 >   %7 = Break L0 %6 : never
 >   %8 = Block - : Ptr[u8]
 >   %9 = Scope %8 [] : Ptr[u8]
->   %10 = Call std/rt.bytes/format_unsigned[] (%0, %9) : (usize, usize)
+>   %10 = Call std/rt.bytes/format_unsigned[] (%0, %9) tail : (usize, usize)
 >   %11 = Block %10 : (usize, usize)
 >   summary kept [] writes

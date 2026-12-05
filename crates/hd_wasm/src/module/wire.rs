@@ -576,6 +576,7 @@ wire_struct!(Import {
     results
 });
 wire_struct!(super::DescriptorKey { kind });
+wire_struct!(super::Site { at, tail });
 wire_enum!(Global {
     0 => Forbid,
     1 => HeapTop,

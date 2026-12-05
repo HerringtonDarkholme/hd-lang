@@ -83,7 +83,7 @@
     call $"add[u32]"
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
+    return_call $"println[i32]"
   )
   (func $"add[u32]" (param $left i32) (param $right i32) (result i32)
     ;; 17 |     left.plus(right)
@@ -110,7 +110,7 @@
     call $"add[u32]"
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
+    return_call $"println[i32]"
   )
   (func $"add[u32]" (param $left i32) (param $right i32) (result i32)
     ;; 17 |     left.plus(right)

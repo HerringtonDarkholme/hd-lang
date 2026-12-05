@@ -69,7 +69,7 @@
     local.get $value
     ;; 30 |         Probes::same(borrowed, value)
     local.get $value
-    call $"impl Probes.same"
+    return_call $"impl Probes.same"
   )
   (func $"impl Probes.captured_copy" (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32)
     ;; 53 |         fn() -> usize:
@@ -162,6 +162,6 @@
     ;; 34 |         borrowed := &value.label
     local.get $value
     ;; 35 |         borrowed.len()
-    call $"impl string.len"
+    return_call $"impl string.len"
   )
 )

@@ -22,7 +22,7 @@
     local.get $pair
     i32.const 8
     i32.add
-    call $"impl[T < ?Copy] T?.unwrap_or[&User]"
+    return_call $"impl[T < ?Copy] T?.unwrap_or[&User]"
   )
   (func $"later#1[*User]" (param $env i32) (param $ctx i32) (result i32)
     ;; 30 |     fn() -> T: value

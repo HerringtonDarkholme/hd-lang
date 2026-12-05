@@ -109,9 +109,8 @@
       end
     ;; 29 |         .Some(s) => s.len()
       local.get $xs
-      call $"impl string.len"
+      return_call $"impl string.len"
     ;; 28 |     match xs.get_ref(i):
-      return
     end
     i32.const 0
   )

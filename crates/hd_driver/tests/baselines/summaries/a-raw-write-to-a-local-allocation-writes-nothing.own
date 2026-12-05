@@ -84,6 +84,6 @@ fn parameter_copy(address: usize, from: usize, n: usize) -> void:
 >   %0 = Read copy [$0] : usize
 >   %1 = Read copy [$1] : usize
 >   %2 = Read copy [$2] : usize
->   %3 = Call std/rt.memory/copy[] (%0, %1, %2) : ()
+>   %3 = Call std/rt.memory/copy[] (%0, %1, %2) tail : ()
 >   %4 = Block - : ()
 >   summary kept [] writes

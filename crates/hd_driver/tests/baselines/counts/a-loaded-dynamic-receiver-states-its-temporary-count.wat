@@ -10,7 +10,7 @@
     local.get $value.1
     i32.load $heap
     i32.load $heap
-    call_indirect $table0 (param i32) (result i32 i32)
+    return_call_indirect $table0 (param i32) (result i32 i32)
   )
   (func $loaded (param $value i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 6 |     value.to_string()

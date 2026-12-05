@@ -154,7 +154,7 @@
   (func $next_capture (param $matches i32) (result i32 i32 i32 i32)
     ;; 14 |     matches.next()
     local.get $matches
-    call $"impl Iterator[Captures] for CaptureMatches.next"
+    return_call $"impl Iterator[Captures] for CaptureMatches.next"
   )
   (func $"impl Iterator[Captures] for CaptureMatches.next" (param $t0 i32) (result i32 i32 i32 i32) (local $t1 i32)
     ;; (no span)
@@ -199,7 +199,7 @@
   (func $next_match (param $matches i32) (result i32 i32 i32 i32)
     ;; 11 |     matches.next()
     local.get $matches
-    call $"impl Iterator[Match] for Matches.next"
+    return_call $"impl Iterator[Match] for Matches.next"
   )
   (func $"impl Iterator[Match] for Matches.next" (param $t0 i32) (result i32 i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; (no span)

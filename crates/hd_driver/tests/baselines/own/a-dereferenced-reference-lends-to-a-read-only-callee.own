@@ -2,7 +2,7 @@
 app/main/through
   local $0 r: &string [param read]
   %0 = Read borrow [*$0] : string
-  %1 = Call app/main/count[] (%0) : usize
+  %1 = Call app/main/count[] (%0) tail : usize
   %2 = Retain %1 Operation operand 0 #0 : ()
   %3 = Block %1 : usize
   summary kept []

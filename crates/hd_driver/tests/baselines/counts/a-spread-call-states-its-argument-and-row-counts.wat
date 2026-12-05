@@ -15,7 +15,7 @@
     i32.const 0
     local.get $f
     i32.load $heap
-    call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32)
+    return_call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32)
   )
   (func $spread (param $f i32) (param $values.0.0 i32) (param $values.0.1 i32) (param $values.1 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
     ;; 13 |     call(f, values)

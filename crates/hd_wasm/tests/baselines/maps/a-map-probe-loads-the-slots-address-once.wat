@@ -212,6 +212,6 @@
     ;; 13 |     m.contains_key(k)
     local.get $m
     local.get $k
-    call $"impl[K < Eq & Hash, V < ?Copy] UniqMap[K, V].contains_key[u32, u32]"
+    return_call $"impl[K < Eq & Hash, V < ?Copy] UniqMap[K, V].contains_key[u32, u32]"
   )
 )

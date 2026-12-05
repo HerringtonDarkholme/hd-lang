@@ -17,7 +17,7 @@
     local.get $stream
     local.get $provider0.vtable
     i32.load $heap offset=4
-    call_indirect $table0 (param i32 i32) (result i32 i32 i32 i32 i32 i32)
+    return_call_indirect $table0 (param i32 i32) (result i32 i32 i32 i32 i32 i32)
   )
   (func $progress (param $text.0 i32) (param $text.1 i32) (param $provider0 i32) (param $provider0.vtable i32)
     ;; 11 |     eprint(text)
@@ -159,7 +159,7 @@
     local.get $stream
     local.get $provider0.vtable
     i32.load $heap offset=4
-    call_indirect $table0 (param i32 i32) (result i32 i32 i32 i32 i32 i32)
+    return_call_indirect $table0 (param i32 i32) (result i32 i32 i32 i32 i32 i32)
   )
   (func $progress (param $text.0 i32) (param $text.1 i32) (param $provider0 i32) (param $provider0.vtable i32)
     ;; 11 |     eprint(text)

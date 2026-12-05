@@ -492,7 +492,7 @@
     i32.const 4
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[string]"
+    return_call $"println[string]"
   )
   (func $rt:frame_ensure (param $t0 i32) (param $t1 i32) (param $t7 i32) (param $t8 i32) (result i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64) (local $t6 i64)
     ;; 11 |     sleep!(s(0))

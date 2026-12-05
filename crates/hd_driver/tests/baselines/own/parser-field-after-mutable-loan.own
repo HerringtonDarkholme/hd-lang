@@ -133,7 +133,7 @@ impl Parser:
 >   %14 = Block - : never
             return self.expression()
 >   %11 = Read borrow [$0] : &mut Parser
->   %12 = Call app/main/impl Parser.expression[] (%11) : Result[*i32, string]
+>   %12 = Call app/main/impl Parser.expression[] (%11) tail : Result[*i32, string]
 >   %13 = Return %12 : never
         .Ok(box(+1))
 >   %17 = Store [$1] 1:i32 : ()

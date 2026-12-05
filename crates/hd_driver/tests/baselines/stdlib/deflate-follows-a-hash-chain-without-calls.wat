@@ -242,12 +242,11 @@
     end
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[usize]"
-    ;; 13 |     let text: List[u8] = "abcabcabcabd abcabcabcabd".bytes().collect()
     local.get $t0
     i32.const 360
     i32.add
     global.set $stack
+    return_call $"println[usize]"
   )
   (func $"impl Deflater.longest_match" (param $t1 i32) (param $t15 i32) (param $t6 i32) (result i32 i32) (local $t9 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32) (local $t10 i32) (local $t11 i32) (local $t0 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t20 i64)
     ;; (no span)

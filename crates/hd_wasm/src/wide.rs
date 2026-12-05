@@ -117,7 +117,10 @@ fn exhausted(f: &mut Func) -> Vec<Ins> {
     let panic = f.intern(Sym::Helper(crate::rt::Helper::Panic(
         "stack-exhausted: the call stack ran out; check for recursion that never ends".into(),
     )));
-    vec![Ins::Call(panic, f.at), Ins::Op(I::Unreachable)]
+    vec![
+        Ins::Call(panic, crate::module::Site::at(f.at)),
+        Ins::Op(I::Unreachable),
+    ]
 }
 
 fn exhausted_body(f: &mut Func) {
@@ -405,7 +408,7 @@ fn enter(f: &mut Func, base: u32, size: &[Ins]) -> Vec<Ins> {
     out.extend([
         Ins::Op(I::I32LtU),
         Ins::Op(I::If(BlockType::Empty)),
-        Ins::Call(panic, f.at),
+        Ins::Call(panic, crate::module::Site::at(f.at)),
         Ins::Op(I::Unreachable),
         Ins::Op(I::End),
         Ins::GlobalGet(top),
@@ -619,10 +622,15 @@ pub fn calls(f: &mut Func, sig: &[Option<(Vec<Val>, Vec<Val>)>]) -> StageResult<
                 let (p, r) = lowered(&params, &results);
                 out.push(Ins::CallIndirect(
                     f.symbols.intern_signature(p, r),
-                    i.call_anchor(),
+                    crate::module::Site::at(i.call_anchor()),
                 ));
             }
-            None => out.push(i),
+            // Its arguments or results live in this caller's frame on the
+            // shadow stack: no tail call (`crate::tail`).
+            None => out.push(match i {
+                Ins::Call(id, at) => Ins::Call(id, crate::module::Site::at(at.at)),
+                other => other,
+            }),
         }
         if results.len() > WIDTH {
             for (k, v) in results.iter().enumerate() {

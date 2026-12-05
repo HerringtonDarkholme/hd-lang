@@ -148,7 +148,7 @@ fn first_len(xs: &List[string]) -> usize:
 >   %7 = LoanBegin %6 #0 : ()
 >   %8 = Store [$1] %6 : ()
 >   %9 = Read borrow [$1] : string
->   %10 = Call std/core/bytes_len[] (%9) : usize
+>   %10 = Call std/core/bytes_len[] (%9) tail : usize
 >   %11 = Break L0 %10 : never
 >   %12 = Block - : usize
 >   %13 = Scope %12 [] : usize
@@ -209,7 +209,7 @@ fn check(xs: List[string], at: usize) -> string:
 >   %22 = Block %15 : string
         return unexpected(at)
 >   %4 = Read copy [$1] : usize
->   %5 = Call app/main/unexpected[] (%4) : string
+>   %5 = Call app/main/unexpected[] (%4) tail : string
 >   %6 = Intrinsic ParamOwned [0:i32] : bool
 >   %7 = Drop [$0] : ()
 >   %8 = Block - : ()

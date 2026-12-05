@@ -133,6 +133,6 @@ fn borrowed(value: &(string?)) -> bool:
 >   local $0 value: &(string?) [param read]
 >   %0 = Read borrow [$0] : &(string?)
 >   %1 = Coerce %0 [Weaken -] : &(string?)
->   %2 = Call app/main/generic[string] (%1) : bool
+>   %2 = Call app/main/generic[string] (%1) tail : bool
 >   %3 = Block %2 : bool
 >   summary kept []

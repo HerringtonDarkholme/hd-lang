@@ -30,7 +30,7 @@ impl Bag:
 >   local $0 self: &Bag [param read]
 >   %0 = Ref local [*$0 .items] : &List[i32]
 >   %1 = LoanBegin %0 #0 : ()
->   %2 = Call app/main/first[] (%0) : usize
+>   %2 = Call app/main/first[] (%0) tail : usize
 >   %3 = LoanClose %1 : ()
 >   %4 = LoanEnd [%0] : ()
 >   %5 = Block %2 : usize

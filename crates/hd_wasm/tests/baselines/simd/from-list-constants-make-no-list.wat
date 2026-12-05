@@ -56,7 +56,7 @@
   (func $dynamic (param $values i32) (result v128)
     ;; 22 |     Simd::[u8, 16]::from_list(values)
     local.get $values
-    call $"impl[T < Lane, N < const usize] Simd[T, N].from_list[u8, 16]"
+    return_call $"impl[T < Lane, N < const usize] Simd[T, N].from_list[u8, 16]"
   )
   (func $wide (result v128 v128)
     ;; 19 |     Simd::[u16, 16]::from_list([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 65535])

@@ -824,8 +824,8 @@ pub enum Ins {
     /// An explicit address in this module's static segment. Session linking
     /// relocates this operand without interpreting unrelated integer constants.
     Static(u32),
-    /// Target and panic-frame source location; optimization ignores the location.
-    Call(SymId, Option<u32>),
+    /// Target and site; optimization ignores the site.
+    Call(SymId, Site),
     GlobalGet(GlobalId),
     GlobalSet(GlobalId),
     /// `i32.const` of the function's slot in the function table.
@@ -840,8 +840,8 @@ pub enum Ins {
     /// A descriptor alias: a distinct slot with the same release glue, keyed
     /// by checked-report allocation kind.
     Descriptor(SymId, DescriptorKey),
-    /// `call_indirect` through the function table, with its source location.
-    CallIndirect(SigId, Option<u32>),
+    /// `call_indirect` through the function table, with its site.
+    CallIndirect(SigId, Site),
     /// `i32.const` of a static vtable's address ([`Module::vtable`]).
     VTable(usize),
     /// The frame loads for the current suspension state (or initial
@@ -857,9 +857,29 @@ impl Ins {
     #[must_use]
     pub fn call_anchor(self) -> Option<u32> {
         match self {
-            Self::Call(_, anchor) | Self::CallIndirect(_, anchor) => anchor,
+            Self::Call(_, site) | Self::CallIndirect(_, site) => site.at,
             _ => None,
         }
+    }
+}
+
+/// Where a call stands: its panic-frame source location, and whether the
+/// IR marked it a tail call (`hd_tir::ir::Body::tail_calls`). Every pass
+/// before the link's last step treats a marked call as any other; that
+/// step makes one a `return_call` where nothing follows it and clears
+/// every other mark ([`crate::tail`]), as LLVM's instruction selection
+/// does with a `tail` call.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Site {
+    pub at: Option<u32>,
+    pub tail: bool,
+}
+
+impl Site {
+    /// An unmarked call at `at`.
+    #[must_use]
+    pub const fn at(at: Option<u32>) -> Self {
+        Self { at, tail: false }
     }
 }
 
@@ -1316,13 +1336,13 @@ impl Func {
 
     pub fn call(&mut self, s: Sym) {
         let id = self.intern(s);
-        self.push(Ins::Call(id, self.at));
+        self.push(Ins::Call(id, Site::at(self.at)));
     }
 
     /// `call_indirect` through the function table, at this signature.
     pub fn call_indirect(&mut self, params: Vec<Val>, results: Vec<Val>) {
         let id = self.symbols.intern_signature(params, results);
-        self.push(Ins::CallIndirect(id, self.at));
+        self.push(Ins::CallIndirect(id, Site::at(self.at)));
     }
 
     /// A call of runtime count function `s`, labeled as [`Func::push`]
@@ -3532,6 +3552,31 @@ impl Module {
                 }
             });
         }
+        // The calls the IR marked become tail calls where nothing follows
+        // them, after the last pass that edits code (`crate::tail`).
+        if self.funcs.iter().flatten().any(|f| {
+            f.body
+                .iter()
+                .any(|i| matches!(i, Ins::Call(_, s) | Ins::CallIndirect(_, s) if s.tail))
+        }) {
+            let results: Vec<Option<Vec<Val>>> = (self.funcs.iter())
+                .map(|f| f.as_ref().map(|f| f.results.clone()))
+                .collect();
+            let symbols = &self.symbols;
+            let results = |ins: &Ins| match *ins {
+                Ins::Call(id, _) => match &*symbols.get(id) {
+                    Sym::Import(im) => Some(im.results.clone()),
+                    _ => results.get(id.idx()).cloned().flatten(),
+                },
+                Ins::CallIndirect(sig, _) => Some(symbols.signature(sig).1.clone()),
+                _ => None,
+            };
+            hd_sched::par_each_mut(&mut self.funcs, |_, f| {
+                if let Some(f) = f {
+                    crate::tail::lower(f, &results);
+                }
+            });
+        }
         // Wide lowering rebuilds each body's callees from its final code.
         // Calls removed by local/count optimization no longer keep helpers.
         self.reach();
@@ -4035,9 +4080,14 @@ impl Module {
                             body.instruction(&WasmInstruction::I32Const(at.cast_signed()))
                         }
                     }
-                    Ins::Call(c, _) => body.instruction(&WasmInstruction::Call(
-                        *index.get(*c).ok_or_else(|| undefined(c))?,
-                    )),
+                    Ins::Call(c, site) => {
+                        let callee = *index.get(*c).ok_or_else(|| undefined(c))?;
+                        body.instruction(&if site.tail {
+                            WasmInstruction::ReturnCall(callee)
+                        } else {
+                            WasmInstruction::Call(callee)
+                        })
+                    }
                     Ins::GlobalGet(g) => body.instruction(&WasmInstruction::GlobalGet(
                         gindex[&self.symbols.global(*g)],
                     )),
@@ -4081,11 +4131,19 @@ impl Module {
                         ))
                     }
                     Ins::DrainGlue(_) => &mut body,
-                    Ins::CallIndirect(id, _) => {
+                    Ins::CallIndirect(id, site) => {
                         let signature = self.symbols.signature(*id);
-                        body.instruction(&WasmInstruction::CallIndirect {
-                            type_index: ty(&signature.0, &signature.1, &mut types),
-                            table_index: 0,
+                        let type_index = ty(&signature.0, &signature.1, &mut types);
+                        body.instruction(&if site.tail {
+                            WasmInstruction::ReturnCallIndirect {
+                                type_index,
+                                table_index: 0,
+                            }
+                        } else {
+                            WasmInstruction::CallIndirect {
+                                type_index,
+                                table_index: 0,
+                            }
                         })
                     }
                     Ins::VTable(k) => {

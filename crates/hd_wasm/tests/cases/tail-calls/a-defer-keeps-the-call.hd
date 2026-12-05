@@ -1,0 +1,18 @@
+# @dump: wat
+# @build: release
+# The `return` runs the `defer` suite after the call, so the call stays
+# a `call` (#2422).
+use std.meta.inline
+use std.ops.defer
+
+@inline(.Never)
+fn twice(n: i64) -> i64:
+    n * 2
+
+fn deferred(n: i64) -> i64:
+    let mut k = 0
+    defer:
+        k = 1
+    if n > 0:
+        return twice(n)
+    k

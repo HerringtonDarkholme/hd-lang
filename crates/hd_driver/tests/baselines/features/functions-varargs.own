@@ -90,7 +90,7 @@ fn spread(xs: List[string]) -> usize:
 > app/main/spread
 >   local $0 xs: List[string] [param read]
 >   %0 = Read borrow [$0] : List[string]
->   %1 = Call app/main/total[] (%0) : usize
+>   %1 = Call app/main/total[] (%0) tail : usize
 >   %2 = Retain %1 Operation operand 0 #0 : ()
 >   %3 = Intrinsic ParamOwned [0:i32] : bool
 >   %4 = Drop [$0] : ()

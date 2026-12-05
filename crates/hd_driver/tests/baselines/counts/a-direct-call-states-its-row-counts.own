@@ -124,7 +124,7 @@ fn empty(callback: fn() -> i32) -> i32:
 > app/main/empty
 >   local $0 callback: fn() -> i32 [param read]
 >   %0 = Read borrow [$0] : fn() -> i32
->   %1 = Call app/main/forward[$()] (%0) : i32
+>   %1 = Call app/main/forward[$()] (%0) tail : i32
 >   %2 = Retain %1 Operation operand 0 #0 : ()
 >   %3 = Intrinsic ParamOwned [0:i32] : bool
 >   %4 = Drop [$0] : ()

@@ -3028,6 +3028,11 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             } else {
                 f.call(Sym::Inst(*target));
             }
+            // A dynamic call the IR marked reaches its target in one frame
+            // where the slot counts nothing after it (`crate::tail`).
+            if m.optimized {
+                crate::tail::mark_last(&mut f);
+            }
             retain_slot_result(&mut f, m, results, retained_result);
             release_given(&mut f, m, own, given);
             f

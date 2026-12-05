@@ -15,7 +15,7 @@
   (func $relay (param $p i32) (result i32)
     ;; 15 |     norm(p)
     local.get $p
-    call $norm
+    return_call $norm
   )
   (func $use_all (result i32) (local $p i32) (local $t0 i32)
     ;; 21 |     let p = Point { x: +1, y: +2 }

@@ -44,7 +44,7 @@ fn temp_ref(s: string) -> usize:
 >   %7 = LoanBegin %6 #0 : ()
 >   %8 = Store [$3] %6 : ()
 >   %9 = Read borrow [$3] : string
->   %10 = Call std/core/bytes_len[] (%9) : usize
+>   %10 = Call std/core/bytes_len[] (%9) tail : usize
 >   %11 = Break L0 %10 : never
 >   %12 = Block - : usize
 >   %13 = Scope %12 [] : usize

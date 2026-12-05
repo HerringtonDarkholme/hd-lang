@@ -80,6 +80,6 @@
     ;; 38 |     Record { name: "name" }.has_facts()
     i32.const 185 ;; &"name"
     i32.const 4
-    call $"impl HasFacts for Record by Structure.has_facts"
+    return_call $"impl HasFacts for Record by Structure.has_facts"
   )
 )
