@@ -294,9 +294,8 @@ fn closure_spec(
     let at = |i: usize| u32::try_from(i).expect("insts");
     if body.len() <= knobs.max_insts as usize && env.intrinsic(def).is_none() && !env.suspends(def)
     {
-        let called: Vec<bool> = (0..n)
-            .map(|p| flow.called_under(u32::try_from(p).expect("params"), 0))
-            .collect();
+        // cost: the same parameter scan, retaining its u32 ordinals.
+        let called: Vec<bool> = (0u32..).take(n).map(|p| flow.called_under(p, 0)).collect();
         plan.spec_params = called.contains(&true).then_some(called);
     }
     for i in 0..body.len() {
@@ -321,8 +320,9 @@ fn closure_spec(
                 }
             }
             Tag::Closure => {
-                let listed: Vec<u32> = (0..n)
-                    .map(|p| u32::try_from(p).expect("params"))
+                // cost: keep the existing per-closure parameter scan and bound.
+                let listed: Vec<u32> = (0u32..)
+                    .take(n)
                     .filter(|&p| flow.called_under(p, a))
                     .collect();
                 if !listed.is_empty() {
