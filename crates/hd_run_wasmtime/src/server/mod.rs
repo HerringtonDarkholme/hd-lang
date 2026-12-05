@@ -151,6 +151,18 @@ struct StreamBody {
     previous: Option<oneshot::Sender<()>>,
     job: Weak<Job>,
     ended: bool,
+    /// The bytes still to come of a body sent whole (`more` unset), so
+    /// hyper frames it with `Content-Length`, as an HTTP/1.0 keep-alive
+    /// client needs; a streamed body has none and is chunked.
+    length: Option<u64>,
+}
+impl StreamBody {
+    fn end(&mut self) {
+        self.ended = true;
+        if let Some(job) = self.job.upgrade() {
+            lock(&job.state).response_ended = true;
+        }
+    }
 }
 impl HttpBody for StreamBody {
     type Data = Bytes;
@@ -165,14 +177,21 @@ impl HttpBody for StreamBody {
         }
         match body.receiver.poll_recv(cx) {
             Poll::Ready(Some(chunk)) => {
+                if let Some(left) = &mut body.length {
+                    *left = left.saturating_sub(chunk.data.len() as u64);
+                    if *left == 0 {
+                        // hyper polls no more once the length is reached, so
+                        // the last chunk is delivered as it is handed over.
+                        let _ = chunk.sent.send(());
+                        body.end();
+                        return Poll::Ready(Some(Ok(Frame::data(chunk.data))));
+                    }
+                }
                 body.previous = Some(chunk.sent);
                 Poll::Ready(Some(Ok(Frame::data(chunk.data))))
             }
             Poll::Ready(None) => {
-                body.ended = true;
-                if let Some(job) = body.job.upgrade() {
-                    lock(&job.state).response_ended = true;
-                }
+                body.end();
                 Poll::Ready(None)
             }
             Poll::Pending => Poll::Pending,
@@ -182,7 +201,8 @@ impl HttpBody for StreamBody {
         self.ended
     }
     fn size_hint(&self) -> SizeHint {
-        SizeHint::default()
+        self.length
+            .map_or_else(SizeHint::default, SizeHint::with_exact)
     }
 }
 // Generic transport errors have no guest-owned lease/body channel.
@@ -209,6 +229,15 @@ impl HttpBody for Body {
             Self::Empty => true,
             Self::Bytes(bytes) => bytes.is_none(),
             Self::Stream(body) => body.is_end_stream(),
+        }
+    }
+    fn size_hint(&self) -> SizeHint {
+        match self {
+            Self::Empty => SizeHint::with_exact(0),
+            Self::Bytes(bytes) => {
+                SizeHint::with_exact(bytes.as_ref().map_or(0, |b| b.len() as u64))
+            }
+            Self::Stream(body) => body.size_hint(),
         }
     }
 }
@@ -453,13 +482,16 @@ impl Server {
                 return Err(Error::Other("duplicate response".into()));
             }
             state.no_body |= [204, 205, 304].contains(&head.status);
-            state.response_ended |= state.no_body;
+            let length = (!more && !state.no_body).then_some(head.body.len() as u64);
+            // An empty whole body is never polled: it ends with its head.
+            state.response_ended |= state.no_body || length == Some(0);
             let receiver = state.receiver.take().ok_or(Error::Expired)?;
             *response.body_mut() = Body::Stream(StreamBody {
                 receiver,
                 previous: None,
                 job: Arc::downgrade(&job),
                 ended: false,
+                length,
             });
             state.responded = true;
             state.streaming = more;

@@ -1322,6 +1322,7 @@ impl WireServer for Closed:
 14. r[std-http.wire-server.adapter-clock] The adapter's `clock(id)` is the host's `clock(id)`.
 15. r[std-http.wire-server.adapter-scoped] The adapter's `providers(id)` returns the host's `client`, `clock` and `console` for a `scoped` request, and `.None` otherwise.
 16. r[std-http.wire-server.adapter-with-limits] The adapter's `with_limits` returns an adapter over the same host that starts it with other limits.
+17. r[std-http.wire-server.whole-length] Node and Wasmtime send a response that `respond!` gives with `more` unset with a `Content-Length` of its body, except where HTTP forbids a body. So an HTTP/1.0 keep-alive client keeps its connection.
 
 > **Why.** hd-server-sdk's Vercel and Cloudflare adapters implement the same
 > trait, so the request loop, the limits and the pipes are hd code that

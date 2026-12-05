@@ -192,6 +192,43 @@ fn hello_keeps_connection_alive_and_retains_repeated_headers() -> TestResult {
     Ok(())
 }
 
+// std-http.wire-server.whole-length: a whole body is framed by its length.
+// An HTTP/1.0 keep-alive client (`ab -k`) needs it to reuse the
+// connection, and HTTP/1.1 needs no chunks.
+#[test]
+fn whole_bodies_carry_their_length_and_keep_http10_connections_alive() -> TestResult {
+    let server = server(limits())?;
+    let mut client = client(&server)?;
+    for version in ["1.0", "1.0", "1.1"] {
+        let accepted = accepting(&server)?;
+        let connection = if version == "1.0" {
+            "Connection: keep-alive\r\n"
+        } else {
+            ""
+        };
+        write!(
+            client.get_mut(),
+            "GET / HTTP/{version}\r\nHost: localhost\r\n{connection}\r\n"
+        )?;
+        let job = admitted(accepted)?;
+        run(server.respond(job.id, head("hello"), false))??;
+        let response = reply(&mut client, false)?;
+        server.finish(job.id, RequestEnd::Completed);
+        assert_eq!(response.body, b"hello", "HTTP/{version}");
+        let header = |wanted: &str| {
+            response
+                .headers
+                .iter()
+                .find(|(name, _)| name == wanted)
+                .map(|(_, value)| value.as_str())
+        };
+        assert_eq!(header("content-length"), Some("5"), "HTTP/{version}");
+        assert_eq!(header("transfer-encoding"), None, "HTTP/{version}");
+        assert_ne!(header("connection"), Some("close"), "HTTP/{version}");
+    }
+    Ok(())
+}
+
 #[test]
 fn admission_rejects_overflow_until_lease_finish() -> TestResult {
     let mut bound = limits();

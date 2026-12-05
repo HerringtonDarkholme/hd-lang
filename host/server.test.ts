@@ -143,7 +143,8 @@ test(
     assert.deepEqual(reply.headers["set-cookie"], ["a=1", "b=2"]);
     assert.notEqual(reply.headers.date, "fake");
     assert.equal(reply.headers["x-private"], undefined);
-    assert.notEqual(reply.headers["content-length"], "999");
+    assert.equal(reply.headers["content-length"], "5");
+    assert.equal(reply.headers["transfer-encoding"], undefined);
     assert.equal((await provider.respond(job.id, response, false)).ok, false);
     provider.finish({ ...job.id, generation: job.id.generation + 1n }, "Abandoned");
     assert.equal(provider.active(), 1);
@@ -151,6 +152,35 @@ test(
     provider.finish(job.id, "Completed");
     assert.equal(provider.active(), 0);
     assert.equal((await provider.read(job.id, 1)).ok, false);
+  },
+);
+
+// std-http.wire-server.whole-length
+test(
+  "a whole body keeps an HTTP/1.0 keep-alive connection open",
+  { timeout: 5000 },
+  async (text) => {
+    const provider = await server(text);
+    const socket = net.connect({ host: "127.0.0.1", port: provider.address()!.port });
+    text.after(() => socket.destroy());
+    let received = "";
+    socket.on("data", (chunk: Buffer) => {
+      received += chunk.toString();
+    });
+    for (const round of [1, 2]) {
+      const accepted = provider.accept();
+      socket.write("GET / HTTP/1.0\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
+      const job = value(await accepted);
+      assert.ok(job);
+      value(await provider.respond(job.id, head(), false));
+      provider.finish(job.id, "Completed");
+      while (!received.endsWith("\r\n\r\nhello")) {
+        await new Promise((resolve) => socket.once("data", resolve));
+      }
+      assert.match(received, /content-length: 5\r\n/i, `round ${round}`);
+      assert.match(received, /connection: keep-alive\r\n/i, `round ${round}`);
+      received = "";
+    }
   },
 );
 

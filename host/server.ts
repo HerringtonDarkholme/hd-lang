@@ -543,6 +543,11 @@ export class NodeWireServer {
       job.head = true;
       job.more = more;
       job.clearDeadline();
+      // A whole body is framed by its length, so an HTTP/1.0 keep-alive
+      // client (`ab -k`) keeps its connection and HTTP/1.1 sends no chunks.
+      if (!more && !job.noBody) {
+        job.response.setHeader("Content-Length", head.body.byteLength);
+      }
       job.response.writeHead(head.status);
       if (more) {
         job.response.flushHeaders();
