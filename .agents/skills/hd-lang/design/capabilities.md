@@ -13,7 +13,7 @@ plugins.
 | forbid a capability, or allow some variables | `Process = false`, `Env = ["APP_*"]` |
 | give tests or tasks more than the program has | `[dev-capabilities]` |
 | change a grant for one run | `hd run --cap Http=localhost:8080` |
-| let a host supply an API | a `@host` trait ([plugins](#plugins)) |
+| call a JavaScript or C library | a `@host` trait with a provider ([host traits](#host-traits-call-javascript-or-c)) |
 
 A single file outside a package needs no table.
 
@@ -156,48 +156,123 @@ with scoped entries. `hd check` reports what it needs but lacks as
 `missing-capability`, before it runs. Use `false` for what it must never
 touch.
 
-## Plugins
+## Host traits: call JavaScript or C
 
-A host application can supply an API to hd code. Declare it as a trait
-marked `@host`. The plugin calls it like any trait, and the host
-implements it. The
-[hd-lang guide](https://github.com/HerringtonDarkholme/hd-lang/blob/main/website/guide/USING_HD.md)
-has the details.
+When hd code must call a library written in another language, declare
+the interface as a public trait marked `@host`. A *provider* outside hd
+implements it: a JavaScript file on Node, a C library on Wasmtime, or
+both. hd code uses it like any capability, and tests swap in a fake.
+The [Host Traits guide](https://github.com/HerringtonDarkholme/hd-lang/blob/main/website/guide/HOST_TRAITS.md)
+walks through a full package.
 
 ```text
 # hd.toml
+[package]
+name = "greeter"
+
 [host]
-"ui.Surface" = "providers/ui.mjs"
+"clock.Ticks" = { c = "hd_ticks", js = "providers/ticks.mjs" }   # or just "providers/ticks.mjs"
+
 [capabilities]
 Console = true
-"pkg.ui.Surface" = true
+"pkg.clock.Ticks" = true          # the grant: without it the program does not start
 
-# src/ui.hd
+# src/clock.hd
 @host
-pub trait Surface:
-    fn render(&mut self, line: string) -> void
+pub trait Ticks:
+    fn tick(&mut self, by: i32) -> i64
+    fn later!(&mut self, value: i32) -> i32     # may answer later
 
 # src/main.hd
-use pkg.ui.Surface
-pub fn main() -> void $ Surface:
-    $.use(Surface).render("hello")
+use pkg.clock.Ticks
 
-# providers/ui.mjs
+fn report() -> string $ Ticks:
+    ticks := $.use(Ticks)
+    _ := ticks.tick(2)
+    "ticks: ${ticks.tick(3)}"
+
+pub fn main() -> void $ Console + Ticks:
+    println(report())
+
+tests:
+    struct FakeTicks:
+        count: i64
+
+    impl Ticks for FakeTicks:
+        fn tick(&mut self, by: i32) -> i64:
+            self.count += i64(by)
+            self.count
+
+        fn later!(&mut self, value: i32) -> i32:
+            value
+
+    it("adds up the ticks"):
+        $.with(Ticks=box(FakeTicks { count: 10 })):
+            assert_equal(report(), "ticks: 15")
+```
+
+**A JavaScript provider** default-exports a plain object, one function
+per method. Values cross as JavaScript values: a 64-bit integer is a
+`BigInt`, a narrower one a `Number`. A `!` method may return a Promise.
+
+```js
+// providers/ticks.mjs
+let count = 0n;
 export default {
-    render(line) { console.log("host drew: " + line); },
+    tick(by) { count += BigInt(by); return count; },
+    later(value) { return new Promise((resolve) => setTimeout(() => resolve(value * 2), 10)); },
 };
 ```
 
-On Node, `hd run` prints `host drew: hello`.
+**A C provider** is a shared library the package ships:
 
-- `[host]` maps each `@host` trait to a provider file that default-exports
-  a plain object of methods.
-- The manifest must also grant it, as `"pkg.MODULE.Trait"`, `true` or
-  `false`.
-- On Wasmtime, `hd build --engine wasmtime` also writes `main.host.rs`,
-  one Rust trait per host interface, for the embedding application to
-  implement. `hd` itself registers none, so it refuses such a module on
-  Wasmtime. Not run here.
+1. `hd build` writes `native/include/<package>.h`: one function table per
+   trait (`hd_Ticks`), its entry symbol (`hd_ticks_Ticks`, library name
+   then trait name) and its contract hash.
+2. Write the library against it. The entry function returns a static
+   table with `abi_version = HD_HOST_ABI_VERSION`,
+   `contract_hash = HD_CONTRACT_HASH_hd_ticks_Ticks`, `create` (its result
+   is every method's `self`), `destroy`, and one slot per method.
+3. Build it into `native/<target-triple>/` as `libNAME.dylib`,
+   `libNAME.so` or `NAME.dll`:
+   `cc -shared -fPIC -Inative/include native/src/ticks.c -o native/aarch64-apple-darwin/libhd_ticks.dylib`
+   (`rustc -vV` prints the triple as `host:`).
+
+```c
+#include <stdlib.h>
+#include "greeter.h"
+
+static void *create(void) { return calloc(1, sizeof(int64_t)); }
+static void destroy(void *self) { free(self); }
+static int64_t tick(void *self, int32_t by) { int64_t *n = self; *n += by; return *n; }
+static void later(void *self, hd_token token, int32_t value) { hd_complete_i32(token, value * 2); }
+static void later_abort(void *self, hd_token token, bool completed) {}
+static const hd_Ticks TABLE = {
+    .abi_version = HD_HOST_ABI_VERSION, .contract_hash = HD_CONTRACT_HASH_hd_ticks_Ticks,
+    .create = create, .destroy = destroy, .tick = tick, .later = later, .later_abort = later_abort,
+};
+const hd_Ticks *hd_ticks_Ticks(void) { return &TABLE; }
+```
+
+- **Only C-shaped types cross**: `bool`, integers, floats, `&`/`&mut` to a
+  number or a `List` of numbers (pointer, then a `size_t` length),
+  `string` (UTF-8 pointer and length, no NUL), and a returned
+  `*mut dyn Trait` handle (`void *`). Anything else, a struct included, is
+  `boundary-not-safe` at `hd check`: pass fields instead.
+- **A `!` method** takes numbers and `bool` and gets a `hd_token`: return
+  at once, then complete it once, from any thread, with
+  `hd_complete_i32`/`_i64`/`_f64`/`_bytes`/`_error`. Its `_abort` slot
+  runs if the call is cancelled.
+- **A changed trait needs a rebuilt library.** The host checks the
+  contract hash and refuses a stale library, naming the trait.
+
+**Which engine runs it.** `hd run` picks Wasmtime when every host trait
+the program needs has a C provider, and Node otherwise. `--engine node`
+or `--engine wasmtime` forces one, and an engine with no provider for the
+trait refuses to start: it never falls back. To embed the module in your
+own Rust program instead, `hd build --engine wasmtime` also writes
+`NAME.host.rs`, one Rust trait per host trait, for the program to
+implement and register.
 
 The exact `"temp"` entry for `FsRead` or `FsWrite` grants the host OS temporary
 directory, independent of the package or working directory. Use `"./temp"`

@@ -80,6 +80,7 @@ loop or `if` another language would need.
 | a call has rules the caller must keep, or a result has a guarantee | `require` / `ensure` ([contracts](design/contracts.md)) |
 | something round-trips or holds for every input (encode then decode, sort, a cache against a model) | a property test with `it_prop`, beside the example tests ([testing](design/testing.md)) |
 | several examples share one assertion | one `it_each` table |
+| code must call a JavaScript or C library | a `@host` trait, with a JS file or a C library as its provider ([host traits](design/capabilities.md#host-traits-call-javascript-or-c)) |
 | a package needs the outside world | only the capabilities it uses, scoped where it can be (`FsRead = ["data/"]`) ([capabilities](design/capabilities.md)) |
 | an API lists a struct's fields | `pub` on each field: fields are private even in a `pub struct` |
 
@@ -99,7 +100,7 @@ loop or `if` another language would need.
 | Page | Covers |
 | --- | --- |
 | [effects.md](design/effects.md) | rows after `$`, your own effect traits, `$.use`, `$.with` providers, `$ R` callbacks |
-| [capabilities.md](design/capabilities.md) | `[capabilities]` grants and scopes, `--cap`, sandboxing code, `@host` plugins |
+| [capabilities.md](design/capabilities.md) | `[capabilities]` grants and scopes, `--cap`, sandboxing code, `@host` traits with JavaScript and C providers |
 | [derive.md](design/derive.md) | built-in derives and field facts; writing your own derive template |
 | [contracts.md](design/contracts.md) | `require` and `ensure` |
 | [errors.md](design/errors.md) | `T?`, `Result`, `@error` enums, `@from`, context, exit codes, panics |
