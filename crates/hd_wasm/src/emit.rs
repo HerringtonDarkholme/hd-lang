@@ -961,12 +961,12 @@ fn call_func(
     });
     // Collection built this body, one `Call` of `target`.
     let b = (input.body)(id).expect("collection built the adapter's call body");
-    let call = b
-        .tags
-        .iter()
-        .position(|&t| t == Tag::Call)
+    // cost: the same first-match scan, retaining instruction ids.
+    let call = (0u32..=u32::MAX)
+        .zip(&b.tags)
+        .find_map(|(i, &t)| (t == Tag::Call).then_some(i))
         .expect("one call");
-    let calls = HashMap::from_iter([(u32::try_from(call).expect("insts"), target)]);
+    let calls = HashMap::from_iter([(call, target)]);
     let mut k = hd_base::StableHasher::new("linear-adapter-call");
     k.hash(key);
     let own = Own {
@@ -3042,9 +3042,9 @@ impl Em<'_, '_, '_> {
             return self.slot_get(i, at);
         }
         let h = self.def_hash(def);
-        for (k, v) in self.vals(self.ty(i))?.into_iter().enumerate() {
-            self.f
-                .global_get(Global::Storage(h, u32::try_from(k).expect("k"), v));
+        // cost: the same scalar load sequence, retaining storage ids.
+        for (k, v) in (0u32..=u32::MAX).zip(self.vals(self.ty(i))?) {
+            self.f.global_get(Global::Storage(h, k, v));
         }
         self.store(i)
     }
