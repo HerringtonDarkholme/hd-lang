@@ -1505,11 +1505,21 @@ fn mark(body: &Body) -> Vec<bool> {
         {
             match op {
                 Op::Value => work.push(word),
-                Op::Block if body.tags.get(word as usize) == Some(&Tag::Block) => {
-                    work.push(word);
+                Op::Block => {
+                    if body.tags.get(word as usize) == Some(&Tag::Block) {
+                        work.push(word);
+                    }
                 }
                 Op::Blocks => work.extend_from_slice(body.record(word)),
-                _ => {}
+                // value_operands handles outlined value lists, records and
+                // places above. Identity/metadata roles add no edges here.
+                Op::None
+                | Op::Inst
+                | Op::Label
+                | Op::Meta
+                | Op::Values
+                | Op::Record
+                | Op::Place => {}
             }
         }
     }
