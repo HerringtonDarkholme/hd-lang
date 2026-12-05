@@ -57,6 +57,7 @@ impl DerefMut for NodeChild {
     }
 }
 
+// cost: one Node process; O(argument bytes) setup and fixed owner resources.
 pub(crate) fn spawn(command: Command, foreground: bool) -> io::Result<NodeChild> {
     #[cfg(not(windows))]
     let mut command = command;
@@ -67,6 +68,7 @@ pub(crate) fn spawn(command: Command, foreground: bool) -> io::Result<NodeChild>
     #[cfg(not(windows))]
     let child = command.spawn()?;
     #[cfg(windows)]
+    // cost: one spawn; the existing Windows resume scan is O(system threads).
     let (child, job) = windows::spawn(command)?;
     #[cfg(not(windows))]
     drop(command); // closes the parent's read end, leaving only Node's reader
@@ -251,6 +253,7 @@ mod windows {
         }
     }
 
+    // cost: fixed owner Job plus existing O(system threads) resume scan.
     pub(super) fn spawn(
         command: Command,
     ) -> io::Result<(Box<dyn process_wrap::std::ChildWrapper>, OwnerJob)> {
@@ -262,6 +265,7 @@ mod windows {
         let mut wrapped = process_wrap::std::CommandWrap::from(command);
         wrapped.wrap(process_wrap::std::JobObject);
         let child = wrapped.spawn_with(|command| {
+            // cost: exactly one suspended Node process, with its argv/environment.
             let mut child = command.spawn()?;
             if let Err(error) = job.assign(&child) {
                 let _ = child.kill();
