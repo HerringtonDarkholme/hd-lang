@@ -3,6 +3,8 @@
 //! 16 and the helper's `[16, 32)` class above; dynamic sizes share a helper
 //! per memory pair (Wasm memory indices are instruction immediates).
 
+use std::num::NonZeroU32;
+
 use wasm_encoder::BlockType;
 
 use crate::module::{Func, Ins, Module, Val, mem};
@@ -55,19 +57,22 @@ pub fn lower<'a>(f: &mut Func, static_bytes: impl Fn(u32, u32) -> Option<&'a [u8
             && (0..=SMALL).contains(&n)
         {
             f.remove(f.body.len() - 1);
-            let bytes = if copying && source == crate::module::HEAP && n > 0 {
+            let bytes = if copying
+                && source == crate::module::HEAP
+                && let Some(size) = NonZeroU32::new(n.cast_unsigned())
+            {
                 match f.body.last() {
                     Some(Ins::Op(I::I32Const(at))) => {
-                        static_bytes(at.cast_unsigned(), n.cast_unsigned())
+                        static_bytes(at.cast_unsigned(), size.get()).map(|bytes| (bytes, size))
                     }
                     _ => None,
                 }
             } else {
                 None
             };
-            if let Some(bytes) = bytes {
+            if let Some((bytes, size)) = bytes {
                 f.remove(f.body.len() - 1);
-                constant_copy(f, &mut scratch, bytes, n.cast_unsigned(), dest);
+                constant_copy(f, &mut scratch, bytes, size, dest);
             } else {
                 inline(f, &mut scratch, n.cast_unsigned(), source, dest, copying);
             }
@@ -133,14 +138,44 @@ impl Width {
     }
 }
 
-/// `n` bytes from 17 to 31 as the helper's class `[16, 32)`: the first 16
-/// and the last 16, each two `i64`s, overlapping by `32 - n` bytes. Four
-/// pieces in place of up to eight exact widths; every load still precedes
-/// every store, and the piece ending at `n` is stored first.
-fn halves(n: u32) -> Vec<(u32, Width)> {
-    [0, 8, n - 16, n - 8]
-        .map(|offset| (offset, Width::W8))
-        .to_vec()
+/// A positive short range, with its final chunk carried explicitly.
+/// Zero-length ranges are validated before planning, as `NonZeroU32`
+/// excludes zero without an assertion (Rust core's nonzero representation).
+struct Chunks {
+    prefix: Vec<(u32, Width)>,
+    last: (u32, Width),
+}
+
+impl Chunks {
+    fn new(size: NonZeroU32) -> Self {
+        let n = size.get();
+        // cost: at most four chunks in the existing short-copy classes;
+        // one prefix allocation, no second walk or extra emitted operations.
+        if n > 16 {
+            // The first and last 16 bytes overlap by 32 - n. Every load
+            // still precedes every store, with the piece ending at n first.
+            Self {
+                prefix: [0, 8, n - 16].map(|offset| (offset, Width::W8)).to_vec(),
+                last: (n - 8, Width::W8),
+            }
+        } else {
+            let width = match n.trailing_zeros() {
+                0 => Width::W1,
+                1 => Width::W2,
+                2 => Width::W4,
+                _ => Width::W8,
+            };
+            let offset = n - width.bytes();
+            Self {
+                prefix: widths(offset),
+                last: (offset, width),
+            }
+        }
+    }
+
+    fn iter(&self) -> impl DoubleEndedIterator<Item = &(u32, Width)> {
+        self.prefix.iter().chain(std::iter::once(&self.last))
+    }
 }
 
 /// `n` bytes as scalar chunks, widest first, with their offsets.
@@ -220,14 +255,14 @@ fn literal_pattern(f: &mut Func, byte: u8, width: u32) {
 
 // Immutable source bytes need no runtime loads. Write the highest chunk first,
 // preserving the short-copy lowering's destination trap atomicity.
-fn constant_copy(f: &mut Func, scratch: &mut Scratch, bytes: &[u8], n: u32, dest: u32) {
-    let chunks = if n > 16 { halves(n) } else { widths(n) };
-    let to = (chunks.len() > 1).then(|| {
+fn constant_copy(f: &mut Func, scratch: &mut Scratch, bytes: &[u8], n: NonZeroU32, dest: u32) {
+    let chunks = Chunks::new(n);
+    let to = (!chunks.prefix.is_empty()).then(|| {
         let to = scratch.local(f, 4, 1);
         f.op(I::LocalTee(to));
         to
     });
-    for (k, (offset, width)) in chunks.into_iter().rev().enumerate() {
+    for (k, &(offset, width)) in chunks.iter().rev().enumerate() {
         if k != 0
             && let Some(to) = to
         {
@@ -263,7 +298,7 @@ fn inline(f: &mut Func, scratch: &mut Scratch, n: u32, source: u32, dest: u32, c
     } else {
         None
     };
-    if n == 0 {
+    let Some(size) = NonZeroU32::new(n) else {
         if copying {
             zero_on_stack(f, source);
         } else if byte.is_none() {
@@ -271,7 +306,7 @@ fn inline(f: &mut Func, scratch: &mut Scratch, n: u32, source: u32, dest: u32, c
         }
         zero_on_stack(f, dest);
         return;
-    }
+    };
     if let Some(width) = Width::of(n) {
         if copying {
             load(f, source, 0, width);
@@ -283,11 +318,7 @@ fn inline(f: &mut Func, scratch: &mut Scratch, n: u32, source: u32, dest: u32, c
         store(f, dest, 0, width);
         return;
     }
-    let chunks = if n > 1 << (CLASSES - 1) {
-        halves(n)
-    } else {
-        widths(n)
-    };
+    let chunks = Chunks::new(size);
     let to = scratch.local(f, 4, 1);
     if copying {
         let from = scratch.local(f, 4, 0);
@@ -295,7 +326,7 @@ fn inline(f: &mut Func, scratch: &mut Scratch, n: u32, source: u32, dest: u32, c
         f.op(I::LocalTee(to));
         let mut parts = Vec::new();
         let (mut word, mut long) = (2, 0);
-        for &(offset, width) in &chunks[..chunks.len() - 1] {
+        for &(offset, width) in &chunks.prefix {
             let slot = if width == Width::W8 {
                 &mut long
             } else {
@@ -308,11 +339,11 @@ fn inline(f: &mut Func, scratch: &mut Scratch, n: u32, source: u32, dest: u32, c
             f.set(value);
             parts.push(value);
         }
-        let &(offset, width) = chunks.last().expect("nonempty copy");
+        let (offset, width) = chunks.last;
         f.get(from);
         load(f, source, offset, width);
         store(f, dest, offset, width);
-        for (&(offset, width), value) in chunks[..chunks.len() - 1].iter().zip(parts).rev() {
+        for (&(offset, width), value) in chunks.prefix.iter().zip(parts).rev() {
             f.get(to);
             f.get(value);
             store(f, dest, offset, width);
