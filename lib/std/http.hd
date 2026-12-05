@@ -22,6 +22,7 @@ use std.crypto.sha256.Sha256
 use std.task.{CleanupEnd, TimedOut, apply, join, map_join, race, timeout}
 use std.time.{Clock, Duration, Instant, ManualClock, Timestamp, sleep}
 use std.console.Console
+use std.io.{IoError, Read, Write}
 use std.collections.Deque
 use std.ops.AsyncDisposable
 use std.rt.{WaitCell, wait_cell, wait_signal}
@@ -323,13 +324,93 @@ pub enum HeaderError:
     @error("invalid value for header ${name}")
     InvalidValue(name: string)
 
-## A shared read-once message body. Copying the value shares consumption.
+## A shared read-once message body: whole bytes, or a stream read in chunks. Copying the value shares consumption.
 pub struct Body:
     state: *mut BodyState
 
+# A whole body holds its bytes in `payload`. A streamed body, a pipe or an
+# upload longer than the body limit, holds them in `stream`.
 struct BodyState:
     payload: Result[List[u8], FormError]
     used: bool = false
+    stream: *mut BodyStream? = .None
+
+# A streamed body's chunks: those written and not yet read, the first read
+# from `at`. A pipe has a capacity its writers wait on; an upload has the
+# limit its whole-body readers refuse, and the source of its further
+# bytes. `ended` wakes whoever waits for the stream to close or fail.
+struct BodyStream:
+    chunks: Deque[List[u8]]
+    at: usize = 0
+    capacity: usize
+    closed: bool = false
+    failure: IoError? = .None
+    limit: usize? = .None
+    source: *mut dyn Read? = .None
+    stall: Stall? = .None
+    readers: *mut WaitCell
+    writers: *mut WaitCell
+    ended: *mut WaitCell
+
+# How long a write may wait for room before the pipe fails, on which clock;
+# `serve!` sets it on a response's pipe.
+struct Stall:
+    clock: *mut dyn Clock
+    limit: Duration
+
+impl BodyStream:
+    fn new(capacity: usize) -> *mut BodyStream:
+        # Boxed because the sink, the body and every reader share the stream.
+        box(
+            BodyStream {
+                chunks: Deque::new(),
+                capacity: if capacity == 0: 1 else: capacity,
+                readers: wait_cell(),
+                writers: wait_cell(),
+                ended: wait_cell(),
+            }
+        )
+
+    # A finished stream holding `bytes`, the reader of a whole body.
+    fn whole(bytes: List[u8]) -> *mut BodyStream:
+        stream := BodyStream::new(1)
+        if !bytes.is_empty():
+            stream.chunks.push_back(bytes)
+        stream.closed = true
+        stream
+
+    fn close(&mut self) -> void:
+        if !self.closed:
+            self.closed = true
+            wait_signal(self.readers)
+            wait_signal(self.writers)
+            wait_signal(self.ended)
+
+    fn fail(&mut self, error: IoError) -> void:
+        if self.failure.is_none():
+            self.failure = .Some(error)
+            wait_signal(self.readers)
+            wait_signal(self.writers)
+            wait_signal(self.ended)
+
+    # Whether every byte is in `chunks`: closed without a failure, and no
+    # source left to read.
+    fn finished(&self) -> bool:
+        self.closed && self.failure.is_none() && self.source.is_none()
+
+    # Removes and returns every unread byte of a finished stream.
+    fn drain(&mut self) -> List[u8]:
+        let mut out: List[u8] = []
+        while true:
+            match self.chunks.pop_front():
+                .Some(chunk) =>
+                    if self.at == 0:
+                        out.extend(chunk)
+                    else:
+                        out.extend(chunk.slice(self.at, chunk.len()))
+                    self.at = 0
+                .None => break
+        out
 
 impl Body:
     fn empty() -> Body:
@@ -343,11 +424,53 @@ impl Body:
         # Boxed because the returned Body stores shared one-shot state past this constructor.
         Body { state: box(BodyState { payload: payload }) }
 
+    # A body over `stream`.
+    fn streamed(stream: *mut BodyStream) -> Body:
+        # Boxed because the returned Body stores shared one-shot state past this constructor.
+        Body { state: box(BodyState { payload: .Ok([]), stream: .Some(stream) }) }
+
+    # An upload longer than `limit`: `head` is its first bytes, and `source`
+    # reads the rest when the host has not read it yet.
+    fn upload(head: List[u8], limit: usize, source: *mut dyn Read?) -> Body:
+        stream := BodyStream::whole(head)
+        stream.limit = .Some(limit)
+        stream.source = source
+        Body::streamed(stream)
+
+    ## A body whose bytes are what the returned sink writes, sent as they are written; each `write!` waits while `capacity` chunks are unread.
+    ## See [std-http.body.pipe](../../spec/std/http.md#r-std-http.body.pipe).
+    pub fn pipe(capacity: usize = 16) -> (BodySink, Body):
+        stream := BodyStream::new(capacity)
+        (BodySink { stream: stream }, Body::streamed(stream))
+
+    ## Claims the body and reads it in chunks, with no size limit; any copy's later read returns `BodyError.Used`.
+    ## See [std-http.body.reader](../../spec/std/http.md#r-std-http.body.reader).
+    pub fn reader(&self) -> Result[BodyReader, BodyError]:
+        if self.state.used:
+            return .Err(.Used)
+        stream := match self.state.stream:
+            .Some(stream) => stream
+            .None =>
+                bytes := self.state.payload.map_err(fn(error): BodyError.Form(error))?
+                BodyStream::whole(bytes)
+        self.state.used = true
+        .Ok(BodyReader { stream: stream })
+
     pub fn bytes(&self) -> Result[List[u8], BodyError]:
         if self.state.used:
             return .Err(.Used)
-        self.state.used = true
-        self.state.payload.map_err(fn(error): BodyError.Form(error))
+        match self.state.stream:
+            .Some(stream) =>
+                match stream.limit:
+                    .Some(limit) => return .Err(.TooLarge(limit))
+                    .None => pass
+                if !stream.finished():
+                    return .Err(.Streamed)
+                self.state.used = true
+                .Ok(stream.drain())
+            .None =>
+                self.state.used = true
+                self.state.payload.map_err(fn(error): BodyError.Form(error))
 
     pub fn text(&self) -> Result[string, BodyError]:
         bytes := self.bytes()?
@@ -369,14 +492,118 @@ impl Body:
         pairs := message_form_parse(&text).map_err(fn(error): BodyError.Form(error))?
         message_form_decode::[T](&pairs).map_err(fn(error): BodyError.Form(error))
 
+    # The pipe `serve!` sends, if this body is one.
+    fn pipe_stream(&self) -> *mut BodyStream?:
+        match self.state.stream:
+            .Some(stream) =>
+                if stream.source.is_none() && !stream.closed: .Some(stream) else: .None
+            .None => .None
+
 impl Eq for Body:
     fn eq(&self, other: &Body) -> bool:
-        self.state.used == other.state.used && self.state.payload == other.state.payload
+        (
+            self.state.used == other.state.used
+            && self.state.payload == other.state.payload
+            && self.state.stream.is_some() == other.state.stream.is_some()
+        )
 
 impl Debug for Body:
     fn debug(&self, out: *mut DebugWriter) -> void:
+        if self.state.stream.is_some():
+            out.write("Body { streamed, used: ${self.state.used} }")
+            return
         length := self.state.payload.map(fn(bytes): bytes.len()).unwrap_or(0)
         out.write("Body { len: $length, used: ${self.state.used} }")
+
+## The writing end of a pipe body. Each `write!` waits while `capacity` chunks are unread, so a slow client slows the writer.
+## See [std-http.body.sink](../../spec/std/http.md#r-std-http.body.sink).
+pub struct BodySink:
+    stream: *mut BodyStream
+
+impl BodySink:
+    ## Ends the body. A pipe body in a response also ends when every `wait_until` work of its request has ended.
+    ## See [std-http.body.sink-close](../../spec/std/http.md#r-std-http.body.sink-close).
+    pub fn close(&mut self) -> void:
+        self.stream.close()
+
+# Which of a waiting write's children completed first.
+enum Room:
+    Woken
+    Stalled
+
+fn room_woken!(cell: *mut WaitCell) -> Room:
+    let woken: Suspend[void] = wait_frame(cell)
+    woken!()
+    .Woken
+
+fn room_stalled!(limit: Duration) -> Room $ Clock:
+    sleep!(limit)
+    .Stalled
+
+impl Write for BodySink:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        stream := self.stream
+        while stream.failure.is_none() && !stream.closed && stream.chunks.len() >= stream.capacity:
+            cell := stream.writers
+            match stream.stall:
+                .None => _ := room_woken!(cell)
+                .Some(stall) =>
+                    let room: Room = $.with(Clock=stall.clock):
+                        race!(room_woken(cell), room_stalled(stall.limit))
+                    match room:
+                        .Stalled =>
+                            stream.fail(.TimedOut("the client read nothing for ${stall.limit}"))
+                        .Woken => pass
+        match stream.failure:
+            .Some(error) => return .Err(error)
+            .None => pass
+        if stream.closed:
+            return .Err(.Closed)
+        if !bytes.is_empty():
+            stream.chunks.push_back(bytes)
+            wait_signal(stream.readers)
+        .Ok(())
+
+## A body read chunk by chunk: an upload, or a pipe body read by a test or a client.
+## See [std-http.body.reader](../../spec/std/http.md#r-std-http.body.reader).
+pub struct BodyReader:
+    stream: *mut BodyStream
+
+impl Read for BodyReader:
+    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
+        stream := self.stream
+        if max == 0:
+            return .Ok([])
+        while true:
+            match stream.chunks.pop_front():
+                .Some(chunk) =>
+                    left := chunk.len() - stream.at
+                    if left <= max:
+                        out := if stream.at == 0: chunk else: chunk.slice(stream.at, chunk.len())
+                        stream.at = 0
+                        wait_signal(stream.writers)
+                        return .Ok(out)
+                    out := chunk.slice(stream.at, stream.at + max)
+                    stream.at += max
+                    stream.chunks.push_front(chunk)
+                    return .Ok(out)
+                .None => pass
+            match stream.failure:
+                .Some(error) => return .Err(error)
+                .None => pass
+            match stream.source:
+                .Some(source) =>
+                    bytes := source.read!(max)?
+                    if bytes.is_empty():
+                        stream.source = .None
+                        stream.close()
+                    return .Ok(bytes)
+                .None => pass
+            if stream.closed:
+                return .Ok([])
+            let woken: Suspend[void] = wait_frame(stream.readers)
+            woken!()
+        .Ok([])
 
 ## A typed message-body read failure.
 @error
@@ -388,6 +615,10 @@ pub enum BodyError:
     Json(error: JsonError)
     @error("invalid form body: $error")
     Form(error: FormError)
+    @error("the body is longer than $limit bytes; read it with reader()")
+    TooLarge(limit: usize)
+    @error("the body is still streaming; read it with reader()")
+    Streamed
 
 impl From[UrlError] for HttpError:
     fn from(error: UrlError) -> HttpError:
@@ -2136,6 +2367,9 @@ impl Http for ScriptedHttp:
 fn scripted_response(response: &Response, registration: bool) -> Response:
     if registration && response.body.state.used:
         panic("ScriptedHttp.reply: the response body was already read")
+    if response.body.state.stream.is_some():
+        # A streamed body cannot be replayed: every reply shares its one read.
+        return *response
     Response { ...*response, body: Body::prepared(response.body.state.payload) }
 
 fn scripted_result(
@@ -2404,6 +2638,7 @@ struct RequestState:
     works: List[Suspend[void]] = []
     running: usize = 0
     sent: bool = false
+    failed: bool = false
     cell: *mut WaitCell? = .None
 
 impl RequestState:
@@ -2564,16 +2799,52 @@ fn handler_response!(job: Suspend[Result[Response, TimedOut]], outcome: *mut Out
             outcome.abandoned = error.cleanup == CleanupEnd.Abandoned
             .Response(Response::status(.GatewayTimeout).set_text("request timed out"))
 
-# Sends the response, then tells the `after` bound the last byte is out.
+fn respond_call!(id: RequestId, response: Response) -> Result[void, ServerError] $ HttpServer:
+    $.use(HttpServer).respond!(id, response)
+
+# Completes once the pipe has failed: a write waited longer than its stall
+# bound, so the client is not reading.
+fn pipe_failed!(pipe: *mut BodyStream) -> Result[void, ServerError]:
+    while pipe.failure.is_none():
+        let ended: Suspend[void] = wait_frame(pipe.ended)
+        ended!()
+    .Ok(())
+
+# Sends the response, then tells the `after` bound the last byte is out. A
+# pipe that fails ends the request `Failed` without an error of the server.
 fn respond_sent!(
     id: RequestId,
     response: Response,
     state: *mut RequestState,
+    pipe: *mut BodyStream?,
 ) -> Result[void, ServerError] $ HttpServer:
-    result := $.use(HttpServer).respond!(id, response)
+    let mut result = match pipe:
+        .None => respond_call!(id, response)
+        .Some(stream) => race!(respond_call(id, response), pipe_failed(stream))
+    match pipe:
+        .Some(stream) =>
+            if stream.failure.is_some():
+                # A client that stopped reading is no error of the server,
+                # whatever the provider's read of the failed pipe returned.
+                state.failed = true
+                result = .Ok(())
+        .None => pass
     state.sent = true
     state.wake()
     result
+
+# The work phase, then the end of the response's pipe: a pipe ends when
+# every `wait_until` work has ended, even one its writer forgot to close.
+fn works_then_close!(
+    state: *mut RequestState,
+    limits: ServerLimits,
+    pipe: *mut BodyStream?,
+) -> bool $ Clock:
+    cut := works_phase!(state, limits)
+    match pipe:
+        .Some(stream) => stream.close()
+        .None => pass
+    cut
 
 # How a delivery with `wait_until` work ended.
 enum Delivery:
@@ -2591,10 +2862,16 @@ fn deliver!(
     state: *mut RequestState,
     limits: ServerLimits,
     outcome: *mut Outcome,
+    pipe: *mut BodyStream?,
 ) -> Delivery $ HttpServer + Clock:
-    let (result, cut) = join!(respond_sent(id, response, state), works_phase(state, limits))
+    let (result, cut) = join!(
+        respond_sent(id, response, state, pipe),
+        works_then_close(state, limits, pipe),
+    )
     if cut:
         outcome.abandoned = true
+    if state.failed:
+        outcome.failed = true
     .Ended(result)
 
 # A response the provider refused fails its request; an expired lease is
@@ -2644,16 +2921,27 @@ fn request![$ R](
     match race!(cancellation(id), handler_response(job, outcome)):
         .Cancelled => .Ok(())
         .Response(response) =>
+            pipe := response.body.pipe_stream()
+            match pipe:
+                .Some(stream) =>
+                    stream.stall = .Some(Stall { clock: clock, limit: limits.deadline })
+                    if state.works.is_empty():
+                        # No work writes it, so the pipe ends at once.
+                        stream.close()
+                .None => pass
             if state.works.is_empty():
                 # No `wait_until` work: one host call answers the request.
                 return answered($.use(HttpServer).respond!(id, response), outcome)
             let delivered: Delivery = $.with(Clock=clock):
-                race!(delivery_cancelled(id), deliver(id, response, state, limits, outcome))
+                race!(delivery_cancelled(id), deliver(id, response, state, limits, outcome, pipe))
             match delivered:
                 .Ended(result) => answered(result, outcome)
                 .Cancelled =>
                     if !state.sent:
                         outcome.failed = true
+                    match pipe:
+                        .Some(stream) => stream.fail(.Closed)
+                        .None => pass
                     .Ok(())
 
 fn worker![$ R](
@@ -2742,6 +3030,18 @@ impl ScriptedState:
             self.wake_one()
         wait_signal(self.stop_cell)
 
+# The request as a host hands it over: a body longer than `limit` is an
+# upload that whole-body readers refuse.
+fn limit_body(request: Request, limit: usize) -> Request:
+    if request.body.state.used || request.body.state.stream.is_some():
+        return request
+    match request.body.state.payload:
+        .Ok(bytes) =>
+            if bytes.len() > limit:
+                return Request { ...request, body: Body::upload(bytes, limit, .None) }
+        .Err(_) => pass
+    request
+
 ## The deterministic `HttpServer`: it admits the queued requests in order, records each response with its whole body, and stops when the queue is empty and no request is in progress.
 ## See [std-http.scripted-server.decl](../../spec/std/http.md#r-std-http.scripted-server.decl).
 pub struct ScriptedServer:
@@ -2820,7 +3120,8 @@ impl HttpServer for ScriptedServer:
             match state.queued.pop_front():
                 .Some(sequence) =>
                     state.in_progress += 1
-                    let (request, address) = state.requests[sequence]
+                    let (sent, address) = state.requests[sequence]
+                    request := limit_body(sent, self.limits.body)
                     return .Ok(
                         .Some(
                             Incoming {
@@ -2843,7 +3144,9 @@ impl HttpServer for ScriptedServer:
 
     fn respond!(&mut self, id: RequestId, response: Response) -> Result[void, ServerError]:
         validate_headers(&response.headers).map_err(fn(error): ServerError.Other("$error"))?
-        bytes := response.bytes().map_err(fn(error): ServerError.Other("$error"))?
+        # The fake is a client that reads a streamed body as it is written.
+        let mut reader = response.body.reader().map_err(fn(error): ServerError.Other("$error"))?
+        bytes := reader.read_to_end!().map_err(fn(error): ServerError.Other("$error"))?
         self.state.answers[usize(id.sequence)] = .Some(
             Response { ...response, body: Body::from_bytes(bytes) },
         )

@@ -1,0 +1,176 @@
+# test: serve! sends a pipe written by wait_until work, ends it when the work ends, fails a write the client leaves unread for `deadline`, and hands an upload over `body` to reader()
+# expect: test
+use std.crypto.sha256.Sha256
+use std.http.{
+    Body,
+    BodyError,
+    BodySink,
+    CancelReason,
+    HttpServer,
+    Incoming,
+    Request,
+    RequestEnd,
+    RequestId,
+    RequestInfo,
+    RequestProviders,
+    Response,
+    ScriptedServer,
+    ServerError,
+    ServerLimits,
+    serve,
+}
+use std.io.{IoError, Read, Write, copy}
+use std.time.{Clock, ManualClock, Timestamp, ms, s, sleep}
+use std.url.Url
+
+fn get(path: string) -> Request:
+    Request::get(Url::parse("http://localhost$path").expect("fixture URL"))
+
+fn ticks!(sink: BodySink, count: usize, close: bool) -> void $ Clock:
+    let mut out = sink
+    for index in 0..count:
+        out.write!("tick $index\n".to_utf8()).expect("a reading client")
+        sleep!(s(1))
+    if close:
+        out.close()
+
+fn events!(request: Request) -> Response $ Clock + RequestInfo:
+    let (sink, body) = Body::pipe(16)
+    $.use(RequestInfo).wait_until(ticks(sink, 3, request.url.path == "/closed"))
+    Response { status: .Ok, body: body }.set_header(.ContentType, "text/event-stream")
+
+fn checksum!(request: Request) -> Response:
+    let mut reader = match request.body.reader():
+        .Ok(reader) => reader
+        .Err(_) => return Response::status(.BadRequest)
+    let mut hash = Sha256::new()
+    match copy!(&mut reader, &mut hash):
+        .Ok(_) => Response::status(.Ok).set_text(hash.finish().to_hex())
+        .Err(_) => Response::status(.BadRequest)
+
+# A client that reads the first chunk of a streamed body, then nothing.
+struct Stalled:
+    clock: *mut dyn Clock
+    next: u64 = 1
+    finished: *mut List[(u64, RequestEnd)]
+
+impl HttpServer for Stalled:
+    fn start!(&mut self) -> Result[ServerLimits, ServerError]:
+        .Ok(ServerLimits { concurrency: 1, deadline: s(5) })
+    fn accept!(&mut self) -> Result[Incoming?, ServerError]:
+        if self.next > 2:
+            return .Ok(.None)
+        id := RequestId { generation: 1, sequence: self.next }
+        self.next += 1
+        .Ok(.Some(Incoming { id: id, request: get("/${id.sequence}"), budget: s(5) }))
+    fn respond!(&mut self, _id: RequestId, response: Response) -> Result[void, ServerError]:
+        let mut reader = response.body.reader().map_err(fn(error): ServerError.Other("$error"))?
+        _ := reader.read!(64)
+        $.with(Clock=self.clock):
+            sleep!(s(3600))
+        .Ok(())
+    fn cancelled!(&mut self, _id: RequestId) -> CancelReason:
+        $.with(Clock=self.clock):
+            sleep!(s(7200))
+        .Disconnected
+    fn finish(&mut self, id: RequestId, end: RequestEnd) -> void:
+        self.finished.push((id.sequence, end))
+    fn clock(&mut self, _id: RequestId) -> *mut dyn Clock:
+        self.clock
+    fn providers(&mut self, _id: RequestId) -> RequestProviders?:
+        .None
+    fn with_limits(&self, _limits: ServerLimits) -> *mut dyn HttpServer:
+        box(Stalled { clock: self.clock, next: self.next, finished: self.finished })
+
+fn flood!(sink: BodySink, log: *mut List[string]) -> void $ Clock:
+    let mut out = sink
+    for index in 0..100:
+        match out.write!([u8(index)]):
+            .Ok(()) => pass
+            .Err(error) =>
+                log.push("write $index at ${$.use(Clock).monotonic().as_milliseconds()}: $error")
+                return
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    fn manual() -> *mut ManualClock:
+        ManualClock::new(Timestamp::from_unix_milliseconds(0))
+
+    it("sends what wait_until work writes to a pipe, closed or not"):
+        clock := manual()
+        server := ScriptedServer::with_clock(clock)
+        server.send(get("/closed"))
+        server.send(get("/forgotten"))
+        $.with(HttpServer=server, Clock=clock):
+            assert(serve!(events).is_ok(), reason="both pipes ended")
+        answers := server.responses()
+        assert_equal(
+            answers[0].text(),
+            .Ok("tick 0\ntick 1\ntick 2\n"),
+            reason="closed by its writer",
+        )
+        assert_equal(
+            answers[1].text(),
+            .Ok("tick 0\ntick 1\ntick 2\n"),
+            reason="ended with its work",
+        )
+        assert_equal(answers[1].header(.ContentType), .Some("text/event-stream"), reason="head")
+
+    it("a pipe with no writer ends at once"):
+        server := ScriptedServer::new()
+        server.send(get("/"))
+        $.with(HttpServer=server):
+            serve!(fn!(_request: Request) -> Response:
+                let (_sink, body) = Body::pipe()
+                Response { status: .Ok, body: body }
+            )
+                .expect("no hang")
+        assert_equal(server.responses()[0].bytes(), .Ok([]), reason="an empty body")
+
+    it("a write the client leaves unread for `deadline` fails, and the request ends Failed"):
+        clock := manual()
+        finished := box::[List[(u64, RequestEnd)]]([])
+        log := box::[List[string]]([])
+        $.with(HttpServer=box(Stalled { clock: clock, finished: finished }), Clock=clock):
+            result := serve!(fn!(_request: Request) -> Response $ Clock + RequestInfo:
+                let (sink, body) = Body::pipe(1)
+                $.use(RequestInfo).wait_until(flood(sink, log))
+                Response { status: .Ok, body: body }
+            )
+            assert(result.is_ok(), reason="a client that stopped reading is no server error")
+        assert_equal(
+            *log,
+            [
+                "write 2 at 5000: the client read nothing for 5s",
+                "write 2 at 10000: the client read nothing for 5s",
+            ],
+            reason="one chunk read, one waiting, the next write fails after the deadline",
+        )
+        assert_equal(
+            *finished,
+            [(1, RequestEnd.Failed), (2, RequestEnd.Failed)],
+            reason="the worker moved on to the next request",
+        )
+
+    it("an upload over `body` is TooLarge to whole-body readers and whole to reader()"):
+        server := ScriptedServer::new()
+        url := Url::parse("http://localhost/sum").expect("fixture URL")
+        server.send(Request::post(url).set_bytes("0123456789".to_utf8()))
+        server.send(Request::post(url).set_bytes("0123".to_utf8()))
+        seen := box::[List[Result[List[u8], BodyError]]]([])
+        $.with(HttpServer=server.with_limits(ServerLimits { body: 4 })):
+            serve!(fn!(request: Request) -> Response:
+                seen.push(request.body.bytes())
+                checksum!(request)
+            )
+                .expect("queue")
+        assert_equal(seen[0], .Err(BodyError.TooLarge(4)), reason="longer than the limit")
+        assert_equal(seen[1], .Ok("0123".to_utf8()), reason="at the limit")
+        whole := Sha256::new().update("0123456789".to_utf8()).finish().to_hex()
+        assert_equal(server.responses()[0].text(), .Ok(whole), reason="TooLarge did not claim it")
+        assert_equal(
+            server.responses()[1].status.code(),
+            400,
+            reason="bytes() claimed the short one",
+        )

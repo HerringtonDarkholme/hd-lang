@@ -7428,6 +7428,8 @@ std/http/serving/serve-leases.hd	runtime	accept	std/http.md#r-std-http.serve.cle
 std/http/serving/serve-request-providers.hd	runtime	accept	std/http.md#r-std-http.serve.scoped-providers
 std/http/serving/scripted-server.hd	runtime	accept	std/http.md#r-std-http.scripted-server.decl
 std/http/serving/request-info.hd	runtime	accept	std/http.md#r-std-http.request-info.wait-until
+std/http/streamed-bodies/body-pipe.hd	runtime	accept	std/http.md#r-std-http.body.sink
+std/http/streamed-bodies/serve-streams.hd	runtime	accept	std/http.md#r-std-http.body.write-stall
 std/text/string-methods/case-conversion-ascii-boundaries.hd	runtime	accept	std/text.md#r-std-text.string.lower
 std/text/string-methods/case-conversion-unicode-context.hd	runtime	accept	std/text.md#r-std-text.string.lower
 std/remote/workers/a-crossing-runs-on-a-worker-and-returns-its-result.hd	runtime	accept	std/remote.md#r-std-remote.workers.run

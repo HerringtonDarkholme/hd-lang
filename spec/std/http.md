@@ -36,8 +36,55 @@ A `Body` is a value whose copies share private consumption state.
 10. r[std-http.body.json-error] A JSON decoding failure returns `BodyError.Json` containing the decoder's error.
 11. r[std-http.body.form] `form[T < Deserialize](&self) -> Result[T, BodyError]` decodes a URL-encoded form using [Typed Query And Form Values](#typed-query-and-form-values).
 12. r[std-http.body.form-error] A form decoding failure returns `BodyError.Form` containing its `FormError`.
-13. r[std-http.body.value-equality] `Body` implements `Eq` by comparing payload and read state, independently of allocation identity.
-14. r[std-http.body.debug-private] `Body` implements `Debug`, showing its length and read state without its bytes.
+13. r[std-http.body.value-equality] `Body` implements `Eq` by comparing payload, read state and whether it streams, independently of allocation identity.
+14. r[std-http.body.debug-private] `Body` implements `Debug`, showing its length, or that it streams, and its read state without its bytes.
+
+## Streamed Bodies
+
+A body streams when a pipe writes it or when an upload is longer than the
+server's `body` limit. A handler streams a response by writing a pipe from
+`wait_until` work:
+
+```hd
+use std.http.{Body, BodySink, Request, RequestInfo, Response}
+use std.io.Write
+use std.time.{Clock, s, sleep}
+
+fn ticks!(sink: BodySink, count: usize) -> void $ Clock:
+    let mut out = sink
+    for index in 0..count:
+        if out.write!("data: $index\n\n".to_utf8()).is_err():
+            return
+        sleep!(s(1))
+    out.close()
+
+fn events!(_request: Request) -> Response $ Clock + RequestInfo:
+    let (sink, body) = Body::pipe(16)
+    $.use(RequestInfo).wait_until(ticks(sink, 60))
+    Response { status: .Ok, body: body }.set_header(.ContentType, "text/event-stream")
+```
+
+1. r[std-http.body.pipe] `Body::pipe(capacity: usize = 16) -> (BodySink, Body)` returns a sink and a fresh unread body whose bytes are what the sink writes.
+2. r[std-http.body.pipe-capacity] A pipe holds at most `capacity` unread chunks; a `capacity` of 0 acts as 1.
+3. r[std-http.body.sink] `BodySink` implements `Write`: `write!` adds its bytes as one chunk, after waiting while `capacity` chunks are unread.
+4. r[std-http.body.sink-close] `close(&mut self) -> void` ends the body; a later `write!` returns `.Err(IoError.Closed)`.
+5. r[std-http.body.reader] `reader(&self) -> Result[BodyReader, BodyError]` claims the body and returns a reader of all its bytes, with no size limit.
+6. r[std-http.body.reader-used] After `reader()`, any read through any copy returns `BodyError.Used`, and so does `reader()` on a claimed body.
+7. r[std-http.body.reader-read] `BodyReader` implements `Read`: `read!(max)` returns at most `max` bytes of one chunk, waiting while an open pipe is empty.
+8. r[std-http.body.reader-end] `read!` returns an empty list once a pipe is closed and read, and the failure of a failed pipe.
+9. r[std-http.body.streamed] `bytes`, `text`, `json` and `form` on a pipe not yet closed return `BodyError.Streamed` and leave the body unread.
+10. r[std-http.body.closed-pipe] On a closed pipe they claim the body and read every unread byte.
+11. r[std-http.body.too-large] `bytes`, `text`, `json` and `form` on a request body longer than `body` bytes return `BodyError.TooLarge(body)` and leave it unread.
+12. r[std-http.body.pipe-end] A response's pipe ends when its sink closes, or when every `wait_until` work of its request has ended.
+13. r[std-http.body.pipe-no-writer] A response's pipe with no `wait_until` work ends when the handler returns.
+14. r[std-http.body.write-stall] In a response, a `write!` that has waited `deadline` for room returns `.Err(IoError.TimedOut(message))`, and the pipe fails.
+15. r[std-http.body.write-stall-end] A failed pipe ends its request `Failed`, and is no error of `serve!`.
+16. r[std-http.body.cancelled-pipe] When a request is cancelled during its response, its pipe fails, and a `write!` returns `.Err(IoError.Closed)`.
+
+> **Why.** Go's `http.Flusher` and Node's `res.write` push bytes from the
+> handler; here a suspension binds its providers when it is made, so the
+> producer is `wait_until` work. A stalled write reuses `deadline`, so a
+> client that never reads cannot hold a request forever.
 
 ## Typed Query And Form Values
 
@@ -221,16 +268,18 @@ Query pairs and URL-encoded bodies share one serde codec.
 
 ## Message Conversion Errors
 
-1. r[std-http.body-error.declaration] `BodyError` is an error enum with `Used`, `Json(error: JsonError)` and `Form(error: FormError)`.
+1. r[std-http.body-error.declaration] `BodyError` is an error enum with `Used`, `Json(error: JsonError)`, `Form(error: FormError)`, `TooLarge(limit: usize)` and `Streamed`.
 2. r[std-http.body-error.display-used] `BodyError.Used` displays `the body was already read`.
 3. r[std-http.body-error.display-json] `BodyError.Json(error)` displays `invalid JSON body: ERROR`, with the JSON error's Display text.
 4. r[std-http.body-error.display-form] `BodyError.Form(error)` displays `invalid form body: ERROR`, with the form error's Display text.
-5. r[std-http.body-error.traits] `BodyError` implements structural `Eq` and `Debug`.
-6. r[std-http.form-error.declaration] `FormError` is an error enum with `Unsupported(field: string)`, `Missing(field: string)` and `Invalid(field: string, text: string)`.
-7. r[std-http.form-error.display-unsupported] `FormError.Unsupported(field)` displays `field FIELD has no form encoding`.
-8. r[std-http.form-error.display-missing] `FormError.Missing(field)` displays `missing field FIELD`.
-9. r[std-http.form-error.display-invalid] `FormError.Invalid(field, text)` displays `field FIELD: cannot read TEXT`.
-10. r[std-http.form-error.traits] `FormError` implements structural `Eq` and `Debug`.
+5. r[std-http.body-error.display-too-large] `BodyError.TooLarge(limit)` displays `the body is longer than LIMIT bytes; read it with reader()`.
+6. r[std-http.body-error.display-streamed] `BodyError.Streamed` displays `the body is still streaming; read it with reader()`.
+7. r[std-http.body-error.traits] `BodyError` implements structural `Eq` and `Debug`.
+8. r[std-http.form-error.declaration] `FormError` is an error enum with `Unsupported(field: string)`, `Missing(field: string)` and `Invalid(field: string, text: string)`.
+9. r[std-http.form-error.display-unsupported] `FormError.Unsupported(field)` displays `field FIELD has no form encoding`.
+10. r[std-http.form-error.display-missing] `FormError.Missing(field)` displays `missing field FIELD`.
+11. r[std-http.form-error.display-invalid] `FormError.Invalid(field, text)` displays `field FIELD: cannot read TEXT`.
+12. r[std-http.form-error.traits] `FormError` implements structural `Eq` and `Debug`.
 15. r[std-http.url-error.into-http-encoding] `From[UrlError] for HttpError` maps every variant to `HttpError.InvalidUrl`, retaining its input text.
 
 ## Parsed URLs
@@ -589,7 +638,7 @@ fn latest_release!(repo: string) -> Result[string, HttpError] $ Http:
 7. r[std-http.send.cancel] Cancelling the suspension of `send!` aborts the request, by [`req.cancel.external-abort`](../lang/11-requirements-and-suspension.md#r-req.cancel.external-abort).
 8. r[std-http.send.cancel.close] Aborting a request closes its connection.
 9. r[std-http.send.mut-ref.reference-values] `send!` takes `&mut self`, so `Http` is a mutable requirement trait, `$.use(Http)` is a `&mut dyn Http` by [`req.ref.use.reference-values`](../lang/11-requirements-and-suspension.md#r-req.ref.use.reference-values), and a provider may record what it sends.
-10. r[std-http.bodies.read-once-buffer] A body buffers a whole byte sequence behind read-once state; `std.http` has no streaming transport body.
+10. r[std-http.bodies.read-once-buffer] A body holds a whole byte sequence or a stream behind read-once state; a sent request body is whole.
 11. r[std-http.helper.get.parsed-response] `get!(url: string) -> Result[Response, HttpError] $ Http` parses the URL, sends a GET, and checks `ok()`.
 12. r[std-http.helper.get-post] The free request helpers are `get!` and `post!`; free `send!`, `get_text!`, and `post_json!` are not exported.
 
@@ -1222,12 +1271,13 @@ tests:
 4. r[std-http.scripted-server.send] `send(&mut self, request: Request, client_address: string? = .None) -> void` queues a request, as if it came from `client_address`.
 5. r[std-http.scripted-server.send-serving] While `serve!` runs, a sent request gets 503 with `Retry-After: 1` when `concurrency` requests are queued or unfinished, or a stop has begun.
 6. r[std-http.scripted-server.accept] `accept!` admits queued requests in the order they were sent, each with `budget` equal to `deadline`.
-7. r[std-http.scripted-server.end] When no request is queued or unfinished, a graceful stop begins, so `serve!` returns.
-8. r[std-http.scripted-server.stop] `stop(&mut self) -> void` begins a graceful stop: every queued request gets 503 with `Retry-After: 1`.
-9. r[std-http.scripted-server.respond] `respond!` reads the response's whole body once; a body read error returns `ServerError.Other` with its message, and records nothing.
-10. r[std-http.scripted-server.cancelled] `cancelled!` returns `Stopping` once a stop has lasted `drain`, and never returns `Disconnected` or `Deadline`.
-11. r[std-http.scripted-server.responses] `responses(&self) -> List[Response]` returns the recorded responses in the order their requests were sent, each with a fresh unread body.
-12. r[std-http.scripted-server.providers] `providers` returns `.None`, so handlers keep the caller's providers.
+7. r[std-http.scripted-server.upload] `accept!` hands over a body longer than `body` bytes as an upload, which whole-body readers refuse with `TooLarge`.
+8. r[std-http.scripted-server.end] When no request is queued or unfinished, a graceful stop begins, so `serve!` returns.
+9. r[std-http.scripted-server.stop] `stop(&mut self) -> void` begins a graceful stop: every queued request gets 503 with `Retry-After: 1`.
+10. r[std-http.scripted-server.respond] `respond!` reads the response's body to its end through `reader()`; a read error returns `ServerError.Other` with its message, and records nothing.
+11. r[std-http.scripted-server.cancelled] `cancelled!` returns `Stopping` once a stop has lasted `drain`, and never returns `Disconnected` or `Deadline`.
+12. r[std-http.scripted-server.responses] `responses(&self) -> List[Response]` returns the recorded responses in the order their requests were sent, each with a fresh unread body.
+13. r[std-http.scripted-server.providers] `providers` returns `.None`, so handlers keep the caller's providers.
 
 > **Why.** A handler test shares one `ManualClock` with the fake through
 > `with_clock`, so a deadline and a handler's sleep run on one virtual

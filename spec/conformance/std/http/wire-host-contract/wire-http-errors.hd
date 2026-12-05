@@ -18,6 +18,8 @@ fn payload(error: WireHttpError) -> string:
                 .Used => "body:used"
                 .Json(_) => "body:json"
                 .Form(_) => "body:form"
+                .TooLarge(limit) => "body:large:$limit"
+                .Streamed => "body:streamed"
         .InvalidContentEncoding(encoding) => "encoding:$encoding"
         .OutputTooLarge => "large"
         .UnsupportedSetting(name) => "setting:$name"
@@ -38,6 +40,8 @@ tests:
             (WireHttpError.Status(WireResponse { status: 503, body: [1, 2] }), "status:503:2"),
             (WireHttpError.InvalidHeader("name"), "header:name"),
             (WireHttpError.Body(.Used), "body:used"),
+            (WireHttpError.Body(.TooLarge(4)), "body:large:4"),
+            (WireHttpError.Body(.Streamed), "body:streamed"),
             (WireHttpError.InvalidContentEncoding("encoding"), "encoding:encoding"),
             (WireHttpError.OutputTooLarge, "large"),
             (WireHttpError.UnsupportedSetting("name"), "setting:name"),
