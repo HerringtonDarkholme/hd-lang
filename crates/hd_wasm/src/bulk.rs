@@ -246,6 +246,13 @@ fn constant_copy(f: &mut Func, scratch: &mut Scratch, bytes: &[u8], n: u32, dest
     }
 }
 
+/// An inline fill's literal byte or repeated pattern already saved in a local.
+#[derive(Clone, Copy)]
+enum FillOperand {
+    Literal(u8),
+    Local(u32),
+}
+
 // The stack holds destination, then source/byte. Consume those operands
 // directly for a scalar width. Multiword copies keep the first destination
 // under all source loads, then write the highest chunk before the rest.
@@ -312,24 +319,27 @@ fn inline(f: &mut Func, scratch: &mut Scratch, n: u32, source: u32, dest: u32, c
         }
     } else {
         let wide = n >= 8;
-        let value = byte.is_none().then(|| {
+        let pattern = if let Some(byte) = byte {
+            FillOperand::Literal(byte)
+        } else {
             let width = if wide { 8 } else { 4 };
             byte_pattern(f, width);
             let value = scratch.local(f, width, 0);
             f.set(value);
-            value
-        });
+            FillOperand::Local(value)
+        };
         f.op(I::LocalTee(to));
         for (k, &(offset, width)) in chunks.iter().rev().enumerate() {
             if k != 0 {
                 f.get(to);
             }
-            if let Some(byte) = byte {
-                literal_pattern(f, byte, width.bytes());
-            } else {
-                f.get(value.expect("fill pattern"));
-                if wide && width != Width::W8 {
-                    f.op(I::I32WrapI64);
+            match pattern {
+                FillOperand::Literal(byte) => literal_pattern(f, byte, width.bytes()),
+                FillOperand::Local(value) => {
+                    f.get(value);
+                    if wide && width != Width::W8 {
+                        f.op(I::I32WrapI64);
+                    }
                 }
             }
             store(f, dest, offset, width);

@@ -94,6 +94,24 @@ mod tests {
                 next += 1;
                 m.define(symbol.clone(), f);
                 m.export(name, symbol);
+                if !copying
+                    && let Some(n) = count
+                    && n <= 31
+                {
+                    // cost: five literal bytes at each existing short width, in the same module/process.
+                    for (index, byte) in [0, 1, 255, 0x1234_5678, -1].into_iter().enumerate() {
+                        let name = format!("fill_literal_{n}_{index}");
+                        let mut literal = m.func(&name, vec![Val::I32], vec![]);
+                        literal.get(0);
+                        literal.i32(byte);
+                        literal.i32(n);
+                        literal.push(fill(BUF));
+                        let symbol = Sym::Inst(Hash128(next));
+                        next += 1;
+                        m.define(symbol.clone(), literal);
+                        m.export(name, symbol);
+                    }
+                }
             }
         }
         let bytes = m.finish().expect("link bulk fixture");
@@ -123,6 +141,22 @@ mod tests {
                         const want=seed.slice();want.fill(value,to,to+n);
                         fill(to,value,n);
                         assert.deepEqual(bytes.subarray(0,1024),want);
+                    }
+                    if(n<=31) for(const [index,value] of [0,1,255,0x12345678,-1].entries()) {
+                        const literal=e['fill_literal_'+n+'_'+index];
+                        assert.equal(typeof literal,'function');
+                        for(let to=24;to<32;to++) {
+                            bytes.set(seed);
+                            const want=seed.slice();want.fill(value,to,to+n);
+                            literal(to);
+                            assert.deepEqual(bytes.subarray(0,1024),want);
+                        }
+                        if(n===0) literal(end);
+                        for(const to of [end-n+1,0xffffffff]) {
+                            bytes.fill(37); const before=bytes.slice();
+                            assert.throws(()=>literal(to),WebAssembly.RuntimeError);
+                            assert.deepEqual(bytes,before,'a failed literal fill writes no bytes');
+                        }
                     }
                     for(const copy of copies) {
                         if(n===0) {
@@ -159,6 +193,18 @@ mod tests {
                 const top=2**32, all=new Uint8Array(memory.buffer);
                 const windows=()=>[all.slice(0,512),all.slice(top-512)];
                 for(let n=1;n<=128;n++) {
+                    if(n<=31) for(const [index,value] of [0,1,255,0x12345678,-1].entries()) {
+                        const literal=e['fill_literal_'+n+'_'+index];
+                        assert.equal(typeof literal,'function');
+                        for(let past=1;past<Math.min(n,18);past++) {
+                            all.fill(37,0,512); all.fill(93,top-512);
+                            const before=windows();
+                            assert.throws(()=>literal(top-n+past),WebAssembly.RuntimeError);
+                            assert.deepEqual(windows(),before,'failed literal fill is atomic at 4GiB');
+                        }
+                        literal(top-n);
+                        assert.deepEqual(all.slice(top-n),new Uint8Array(n).fill(value));
+                    }
                     for(const copy of [e.copydynamic,e['copy'+n]]) {
                         for(let past=1;past<Math.min(n,18);past++) {
                             for(const [to,from] of [[128,top-n+past],[top-n+past,128]]) {
