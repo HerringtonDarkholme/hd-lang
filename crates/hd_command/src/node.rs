@@ -455,10 +455,7 @@ impl NodeInstance {
         }
         let _ = std::io::stdout().flush();
         // cost: one Node process per program run.
-        let mut command = match node_command() {
-            Ok(command) => command,
-            Err(error) => return Outcome::Internal(format!("node supervisor: {error}")),
-        };
+        let mut command = node_command();
         command
             .arg(dir.0.join("run.js"))
             .arg(dir.0.join("main.wasm"))
@@ -1146,25 +1143,8 @@ fn grants_json(g: &Grants) -> String {
 const NODE_STACK_KIB: u64 = 16 << 10;
 
 /// `node` with the program's stack ([`NODE_STACK_KIB`]).
-#[cfg_attr(
-    any(test, not(any(unix, windows))),
-    expect(
-        clippy::unnecessary_wraps,
-        reason = "only the CLI supervisor needs current_exe; tests use Node directly"
-    )
-)]
-pub(crate) fn node_command() -> std::io::Result<Command> {
+pub(crate) fn node_command() -> Command {
     // cost: one getrlimit and at most one setrlimit per `hd` process.
-    // The private supervisor is this CLI executable. Unit-test executables
-    // have the test harness's entry point; CLI integration tests cover the
-    // real helper, while these tests still use Node directly.
-    #[cfg(all(not(test), any(unix, windows)))]
-    let mut command = {
-        let mut command = Command::new(std::env::current_exe()?);
-        command.arg("--node-job").arg(node_program());
-        command
-    };
-    #[cfg(any(test, not(any(unix, windows))))]
     let mut command = Command::new(node_program());
     // A host must never inherit ownership of its caller's process group.
     #[cfg(unix)]
@@ -1175,7 +1155,7 @@ pub(crate) fn node_command() -> std::io::Result<Command> {
     if node_stack_raised() {
         command.arg(format!("--stack-size={NODE_STACK_KIB}"));
     }
-    Ok(command)
+    command
 }
 
 /// Whether this process's stack limit, which Node's main thread inherits,
@@ -1306,7 +1286,7 @@ pub(crate) fn run_batch(
         .map_err(|error| format!("{}: {error}", config.display()))?;
     // cost: one Node process per hd test command, shared by all programs;
     // compiled module storage is linear in the command's module bytes.
-    let mut command = node_command().map_err(|error| format!("node supervisor: {error}"))?;
+    let mut command = node_command();
     command
         .arg(dir.0.join("test.js"))
         .arg("--batch")
@@ -1421,7 +1401,7 @@ fn run_host(
     )
     .map_err(|e| format!("{}: {e}", config.display()))?;
     // cost: one Node process per test program, which runs its cases.
-    let mut command = node_command().map_err(|error| format!("node supervisor: {error}"))?;
+    let mut command = node_command();
     command
         .arg(dir.0.join("test.js"))
         .arg(dir.0.join("main.wasm"))
@@ -1555,7 +1535,7 @@ mod tests {
         use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
         const GUARD: &str = "HD_NODE_GROUP_TEST_GUARD";
         if std::env::var_os(GUARD).is_some() {
-            for mut node in [super::node_command()?, hd_testkit::node::command()] {
+            for mut node in [super::node_command(), hd_testkit::node::command()] {
                 let mut child = node
                     .args([
                         "-e",

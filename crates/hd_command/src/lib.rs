@@ -157,7 +157,6 @@ fn command_main() -> ExitCode {
 fn dispatch_command() -> ExitCode {
     #[cfg(any(unix, windows))]
     match std::env::args_os().nth(1).as_deref() {
-        Some(arg) if arg == "--node-job" => return node_job::run(),
         Some(arg) if arg == "--process-job" => return process_job::run(),
         _ => {}
     }

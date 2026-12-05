@@ -704,8 +704,7 @@ const CLOSE_BOUND: std::time::Duration = std::time::Duration::from_secs(5);
 impl NodeSession {
     fn new(io: HostIo, cwd: &std::path::Path) -> Result<Self, String> {
         let scratch = crate::node::Scratch::new(&[])?;
-        let mut command =
-            crate::node::node_command().map_err(|error| format!("node supervisor: {error}"))?;
+        let mut command = crate::node::node_command();
         // Node exits on its own once the session returns: `process.exit`
         // can deadlock Node v26 in its platform shutdown, a main thread
         // joining a Maglev compile thread that waits for its GC (#2486).
@@ -1062,7 +1061,7 @@ mod tests {
     fn a_session_node_that_never_exits_after_close_is_killed() {
         use std::time::{Duration, Instant};
         let scratch = crate::node::Scratch::new(&[]).unwrap();
-        let mut command = crate::node::node_command().unwrap();
+        let mut command = crate::node::node_command();
         command.args(["--eval", "setInterval(() => {}, 1000);"]);
         let io = super::HostIo {
             out: Box::new(std::io::sink()),
