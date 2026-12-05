@@ -419,7 +419,7 @@ wire_enum!(Helper {
         3 => CancellationRoot,
         4 => EntryInit { inits },
         5 => EntryPoll { main, providers, results, report, then, bang },
-        6 => CheckedPoll { poll },
+        6 => CheckedPoll { poll, audit },
         7 => CollectPoll { poll },
         8 => TestPoll { polls, reinit },
         9 => TestInit { inits },
@@ -1021,7 +1021,7 @@ fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 17;
+const VERSION: u32 = 18;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that is not stored: one the merge emits again in order, one whose

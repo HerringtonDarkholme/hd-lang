@@ -784,7 +784,10 @@ pub fn round_trip_records() {
         then: s(15),
         bang: s(16),
     });
-    check(&Helper::CheckedPoll { poll: s(11) });
+    check(&Helper::CheckedPoll {
+        poll: s(11),
+        audit: s(12),
+    });
     check(&Helper::CollectPoll { poll: s(11) });
     check(&Helper::TestPoll {
         polls: s(11),

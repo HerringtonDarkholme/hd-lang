@@ -151,9 +151,11 @@ pub enum Helper {
     /// `(ctx) -> status`: checked mode's entry poll (§23.24), `poll`'s
     /// answer. Once that is not Pending, it frees the wake table, releases
     /// every top-level binding ([`Helper::Teardown`]) and audits that no
-    /// block is left.
+    /// block is left. The audit identity travels with the helper, including
+    /// through the emitted-unit cache, rather than depending on module mode.
     CheckedPoll {
         poll: Box<Helper>,
+        audit: Hash128,
     },
     /// `(ctx) -> status`: `poll`'s answer, after a cycle collection
     /// (§23.28): the entry is idle when the answer is Pending, and done
@@ -1653,9 +1655,10 @@ fn poll(
 /// ([`Helper::CheckedPoll`]); else `poll` behind a cycle collection
 /// ([`Helper::CollectPoll`]).
 fn checked(m: &Module, poll: Helper) -> Helper {
-    if m.runtime.checked.is_some() {
+    if let Some(checked) = m.runtime.checked {
         Helper::CheckedPoll {
             poll: Box::new(poll),
+            audit: checked.audit,
         }
     } else {
         collecting(poll)
@@ -1921,8 +1924,8 @@ fn test_poll(m: &Module, polls: &[Helper], reinit: Option<&[Hash128]>) -> Func {
     dispatch_end(&mut f);
     f.op(Instruction::End);
     if let Some(reinit) = reinit {
-        if m.runtime.checked.is_some() {
-            checked_end(&mut f, m, status, reinit);
+        if let Some(checked) = m.runtime.checked {
+            checked_end(&mut f, m, checked.audit, status, reinit);
         } else if !m.acyclic {
             f.helper(Helper::Collect);
         }
@@ -1980,13 +1983,13 @@ fn entry_poll(
 }
 
 /// [`Helper::CheckedPoll`].
-fn checked_poll(poll: &Helper, m: &Module) -> Func {
+fn checked_poll(poll: &Helper, audit: Hash128, m: &Module) -> Func {
     let mut f = m.func("rt:checked_poll", vec![Val::I32], vec![Val::I32]);
     let status = f.local(Val::I32);
     f.get(0);
     f.helper(poll.clone());
     f.set(status);
-    checked_end(&mut f, m, status, &[]);
+    checked_end(&mut f, m, audit, status, &[]);
     f.get(status);
     f
 }
@@ -1994,9 +1997,7 @@ fn checked_poll(poll: &Helper, m: &Module) -> Func {
 /// [`Helper::CheckedPoll`]'s end, after the poll's answer is in local
 /// `status`: once the root is not Pending, the teardown, the audit and
 /// `reinit` ([`Helper::TestPoll`]'s); else a collection.
-fn checked_end(f: &mut Func, m: &Module, status: u32, reinit: &[Hash128]) {
-    let r = m.runtime;
-    let c = r.checked.unwrap();
+fn checked_end(f: &mut Func, m: &Module, audit: Hash128, status: u32, reinit: &[Hash128]) {
     f.get(status);
     f.i32(-1);
     f.op(Instruction::I32Ne);
@@ -2011,7 +2012,7 @@ fn checked_end(f: &mut Func, m: &Module, status: u32, reinit: &[Hash128]) {
     // dropped frame leaves the wake table, so both stay until then.
     free_tables(f, m);
     f.i32(0);
-    f.call(Sym::Inst(c.audit));
+    f.call(Sym::Inst(audit));
     for k in reinit.iter().filter(|k| !m.quiet_inits.contains(k)) {
         call_init(f, *k, true);
     }
@@ -2771,7 +2772,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             entry_poll(&mut f, m, *main, providers, *results, *report, then);
             f
         }
-        Helper::CheckedPoll { poll } => checked_poll(poll, m),
+        Helper::CheckedPoll { poll, audit } => checked_poll(poll, *audit, m),
         Helper::TestPoll { polls, reinit } => test_poll(m, polls, Some(reinit)),
         Helper::TestPollPart { polls } => test_poll(m, polls, None),
         Helper::TestInit { inits } => test_init(m, "rt:test_init", inits),

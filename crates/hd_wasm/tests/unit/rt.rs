@@ -40,3 +40,53 @@ mod checked_fixed_allocation_tests {
         Ok(())
     }
 }
+
+#[test]
+fn checked_poll_metadata_is_self_contained() -> Result<(), String> {
+    use hd_base::Hash128;
+    use hd_wasm::testing::module::{Ins, Module, Sym};
+    use hd_wasm::testing::rt::{Helper, helper};
+
+    let audit = Hash128(123);
+    let poll = Helper::CheckedPoll {
+        audit,
+        poll: Box::new(Helper::EntryPoll {
+            main: Hash128(42),
+            providers: vec![],
+            results: 0,
+            report: None,
+            then: vec![],
+            bang: None,
+        }),
+    };
+    let keys: Vec<_> = hd_wasm::runtime_items(true, false)
+        .iter()
+        .enumerate()
+        .map(|(i, _)| u128::try_from(i).map(|n| Some(Hash128(n + 1))))
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())?;
+    let runtime = hd_wasm::Runtime::from_keys(&keys).ok_or("missing checked runtime key")?;
+    let other_audit = runtime.checked.ok_or("missing checked audit")?.audit;
+    assert_ne!(audit, other_audit);
+    for mut module in [Module::default(), Module::new(&runtime)] {
+        let f = helper(&poll, &mut module);
+        let calls: Vec<_> = f
+            .body
+            .iter()
+            .filter_map(|ins| match ins {
+                Ins::Call(id, _) => Some((*f.symbol(*id)).clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|symbol| **symbol == Sym::Inst(audit))
+                .count(),
+            1
+        );
+        assert!(!calls.contains(&Sym::Inst(other_audit)));
+        assert!(calls.contains(&Sym::Helper(Helper::Teardown)));
+    }
+    Ok(())
+}

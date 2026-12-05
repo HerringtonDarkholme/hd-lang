@@ -27,4 +27,4 @@ sloppy-unreachable	hd_check	1
 sloppy-unreachable	hd_tir	1
 sloppy-unreachable	hd_types	2
 sloppy-unreachable	hd_wasm	16
-sloppy-unwrap	hd_wasm	2
+sloppy-unwrap	hd_wasm	1

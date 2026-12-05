@@ -2961,7 +2961,7 @@ impl Module {
                     _ => None,
                 };
                 let inner = match &h {
-                    Helper::CollectPoll { poll } | Helper::CheckedPoll { poll } => {
+                    Helper::CollectPoll { poll } | Helper::CheckedPoll { poll, .. } => {
                         Some((**poll).clone())
                     }
                     _ => None,
