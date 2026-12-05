@@ -110,21 +110,32 @@ jobs:
           node-version-file: package.json
           package-manager-cache: false
 
+      # The Rust cache holds third-party build output only, so its key names
+      # only what that output depends on: the pinned toolchain, the profiles
+      # and Cargo.lock's third-party packages (the blocks with a `source`).
+      # Hashing every manifest and the whole lockfile started a new entry on
+      # any workspace dependency edit, 32 times from 2026-11-27 to 12-04
+      # (this key: 5), and the next run of each job built wasmtime and
+      # cranelift again (Windows build 410-538 s, runs 47463987936 and
+      # 47450067011). A feature edit rebuilds only the crates it changes.
+      - name: Name the dependency build
+        id: deps
+        shell: bash
+        run: echo "key=$({ cat rust-toolchain.toml; sed -n '/^\[profile/,$p' Cargo.toml | grep -v '^ *#'; tr -d '\r' < Cargo.lock | awk -v RS= '/\nsource = /'; } | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
+
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2.9.2
         # Only main saves; a branch restores main's entry. Branch copies
         # pushed the repository past its 10 GB cache limit (10.37 GB,
         # 4.8 GB of it branch and tag copies, 2026-11-28), which evicted
         # main's sccache objects: Windows hit 8 of 30 (#2437).
-        # The key names the pinned toolchain, not the runner image's own Rust
-        # versions: those differ between images, and 12 of 62 host jobs found
-        # no cache for that alone (2026-12-02, #2559). Without that hash the
-        # action leaves the lockfile out too, so the key names both: a new
-        # toolchain or dependency set starts a new entry.
+        # The key leaves out the runner image's own Rust versions: those
+        # differ between images, and 12 of 62 host jobs found no cache for
+        # that alone (2026-12-02, #2559).
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           add-rust-environment-hash-key: false
-          key: ${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
+          key: ${{ steps.deps.outputs.key }}
 
       # sccache caches each workspace crate's compiled output, so a run
       # rebuilds only the crates a change touches (and those above them).
@@ -132,6 +143,12 @@ jobs:
       # out of it, so every job rebuilt all of them (7.5 min, 2026-11-23).
       - name: Set up sccache
         uses: mozilla-actions/sccache-action@v0.0.9
+        # Pinned: the action installs sccache's newest release otherwise, and
+        # a new release reads none of the old objects. v0.21.0 came out at
+        # 23:40 on 2026-12-04; run 47450067011 then hit 0 of 446 on Windows
+        # and macOS and 2 of 226 in Build.
+        with:
+          version: v0.21.0
 
       # Use it only once its server is up: on Windows it once timed out
       # starting, and then every compile failed (run 45182764260).
@@ -250,26 +267,27 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The key as in Build: toolchain, profiles, third-party packages.
+      - name: Name the dependency build
+        id: deps
+        shell: bash
+        run: echo "key=$({ cat rust-toolchain.toml; sed -n '/^\[profile/,$p' Cargo.toml | grep -v '^ *#'; tr -d '\r' < Cargo.lock | awk -v RS= '/\nsource = /'; } | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
+
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2.9.2
-        # Only main saves; a branch restores main's entry. Branch copies
-        # pushed the repository past its 10 GB cache limit (10.37 GB,
-        # 4.8 GB of it branch and tag copies, 2026-11-28), which evicted
-        # main's sccache objects: Windows hit 8 of 30 (#2437).
-        # The key names the pinned toolchain, not the runner image's own Rust
-        # versions: those differ between images, and 12 of 62 host jobs found
-        # no cache for that alone (2026-12-02, #2559). Without that hash the
-        # action leaves the lockfile out too, so the key names both: a new
-        # toolchain or dependency set starts a new entry.
+        # Only main saves, as in Build.
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           add-rust-environment-hash-key: false
-          key: ${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
+          key: ${{ steps.deps.outputs.key }}
 
       # sccache caches each workspace crate's compiled output, so a run
       # rebuilds only the crates a change touches (and those above them).
       - name: Set up sccache
         uses: mozilla-actions/sccache-action@v0.0.9
+        # Pinned, as in Build.
+        with:
+          version: v0.21.0
 
       # Use it only once its server is up: on Windows it once timed out
       # starting, and then every compile failed (run 45182764260).
@@ -689,6 +707,9 @@ jobs:
       # home's path is the same every run.
       - name: Set up sccache
         uses: mozilla-actions/sccache-action@v0.0.9
+        # Pinned, as in Build.
+        with:
+          version: v0.21.0
 
       # Use it only once its server is up: on Windows it once timed out
       # starting, and then every compile failed (run 45182764260).
@@ -816,27 +837,28 @@ jobs:
         with:
           version: v0.0.8
 
+      # The key as in Build: toolchain, profiles, third-party packages.
+      - name: Name the dependency build
+        id: deps
+        shell: bash
+        run: echo "key=$({ cat rust-toolchain.toml; sed -n '/^\[profile/,$p' Cargo.toml | grep -v '^ *#'; tr -d '\r' < Cargo.lock | awk -v RS= '/\nsource = /'; } | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
+
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2.9.2
-        # Only main saves; a branch restores main's entry. Branch copies
-        # pushed the repository past its 10 GB cache limit (10.37 GB,
-        # 4.8 GB of it branch and tag copies, 2026-11-28), which evicted
-        # main's sccache objects: Windows hit 8 of 30 (#2437).
-        # The key names the pinned toolchain, not the runner image's own Rust
-        # versions: those differ between images, and 12 of 62 host jobs found
-        # no cache for that alone (2026-12-02, #2559). Without that hash the
-        # action leaves the lockfile out too, so the key names both: a new
-        # toolchain or dependency set starts a new entry.
+        # Only main saves, as in Build.
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           add-rust-environment-hash-key: false
-          key: ${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
+          key: ${{ steps.deps.outputs.key }}
 
       # sccache caches each workspace crate's compiled output, so a run
       # rebuilds only the crates a change touches (and those above them).
       # Its post step prints cache hits, misses and non-cacheable calls.
       - name: Set up sccache
         uses: mozilla-actions/sccache-action@v0.0.9
+        # Pinned, as in Build.
+        with:
+          version: v0.21.0
 
       # Use it only once its server is up: on Windows it once timed out
       # starting, and then every compile failed (run 45182764260).
