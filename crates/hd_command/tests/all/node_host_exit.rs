@@ -226,11 +226,15 @@ fn node_does_not_outlive_its_cli_parent() {
         if mode == "exit" {
             assert!(output.status.success(), "{output:?}");
         }
-        if heard.recv_timeout(Duration::from_secs(5)).is_err() {
-            #[cfg(unix)]
+        let ended = heard.recv_timeout(Duration::from_secs(5)).is_ok();
+        #[cfg(unix)]
+        if !ended {
             let _ = kill(node, Signal::SIGKILL);
-            panic!("Node {node} retained its output pipe after the launcher ended: {mode}");
         }
+        assert!(
+            ended,
+            "Node {node} retained its output pipe after the launcher ended: {mode}"
+        );
         drain.join().unwrap();
         assert!(diagnostics.join().unwrap().unwrap().is_empty());
         #[cfg(unix)]

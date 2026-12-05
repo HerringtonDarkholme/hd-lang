@@ -66,6 +66,7 @@ pub(crate) fn spawn(command: Command, foreground: bool) -> io::Result<NodeChild>
     #[cfg(target_os = "macos")]
     let owner = inherit_owner(&mut command)?;
     #[cfg(not(windows))]
+    // cost: one native Node process with O(argv/environment bytes) spawn setup.
     let child = command.spawn()?;
     #[cfg(windows)]
     // cost: one spawn; the existing Windows resume scan is O(system threads).
@@ -97,7 +98,7 @@ pub(crate) fn spawn(command: Command, foreground: bool) -> io::Result<NodeChild>
 }
 
 /// Linux owns this lifetime in the kernel, without another process or thread.
-/// Like systemd's PR_SET_PDEATHSIG setup, install the signal before checking
+/// Like systemd's `PR_SET_PDEATHSIG` setup, install the signal before checking
 /// the captured parent: death before installation must refuse exec as well.
 /// The child hook performs only async-signal-safe syscalls; no heap or locks.
 #[cfg(target_os = "linux")]

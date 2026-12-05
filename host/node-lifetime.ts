@@ -19,7 +19,9 @@ if (process.platform === "darwin" && ownerFooter?.startsWith("--hd-node-owner-fd
      const stop = () => process.kill(-process.pid, "SIGKILL");
      new Socket({ fd: workerData, readable: true, writable: false })
        .on("end", stop).on("error", stop).resume();`,
-    { eval: true, workerData: fd },
+    // Session launchers use --input-type=module; this tiny CJS worker must
+    // not inherit that flag (or user preloads) from the guest entry point.
+    { eval: true, execArgv: [], workerData: fd },
   );
   watcher.on("error", () => process.kill(-process.pid, "SIGKILL"));
   // An async pipe wait lets worker termination interrupt normal shutdown;

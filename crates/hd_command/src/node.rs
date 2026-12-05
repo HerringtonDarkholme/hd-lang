@@ -461,6 +461,7 @@ impl NodeInstance {
             .arg(dir.0.join("main.wasm"))
             .arg(&config)
             .args(&self.args);
+        // cost: one Node process per program run, O(argv/config bytes) setup.
         let status = crate::node_job::spawn(command, true).and_then(|mut child| {
             #[cfg(unix)]
             {
@@ -1295,6 +1296,7 @@ pub(crate) fn run_batch(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // cost: one Node process for this run/batch, O(argv/config bytes) setup.
     let mut child = host.spawn(command)?;
     let stdout = child.stdout.take().ok_or("node: no standard output")?;
     let stderr = child.stderr.take().ok_or("node: no standard error")?;
@@ -1414,6 +1416,7 @@ fn run_host(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // cost: one Node process for this run/batch, O(argv/config bytes) setup.
     let mut child = host.spawn(command)?;
     let stdout = child.stdout.take().ok_or("node: no standard output")?;
     let tests: Vec<u32> = cases.iter().map(|c| c.test).collect();
