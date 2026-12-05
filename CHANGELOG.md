@@ -1,5 +1,681 @@
 # Changelog
 
+## v0.0.9 — 2026-12-05
+
+Changes since v0.0.8.
+
+### Breaking
+
+- Retired `module.console.println-error.category` (lang/10-modules.md).
+- Retired `module.method.changing-ref` (lang/10-modules.md).
+- Retired `module.method.list-pop` (lang/10-modules.md).
+- Retired `module.method.list-pop.empty` (lang/10-modules.md).
+- Retired `module.method.list-insert` (lang/10-modules.md).
+- Retired `module.method.list-insert.end` (lang/10-modules.md).
+- Retired `module.method.list-insert.range` (lang/10-modules.md).
+- Retired `module.method.list-remove-indexed` (lang/10-modules.md).
+- Retired `module.method.list-remove-indexed.range` (lang/10-modules.md).
+- Retired `module.method.list-clear` (lang/10-modules.md).
+- Retired `std-fs.write.open-options-methods` (std/fs.md).
+- Retired `std-fs.temp-dir.cleanup-on-exit` (std/fs.md).
+- Retired `cli.lint.map-get-store-back` (cli/command-line.md).
+- Retired `cli.lint.map-get-store-back.scope` (cli/command-line.md).
+
+### [#2614](https://github.com/HerringtonDarkholme/hd-lang/issues/2614) Reading a taken child pipe past its end differs between Node and Wasmtime
+
+- fix: supply the native executable to Node conformance hosts (`7943098c4`).
+
+### [#2741](https://github.com/HerringtonDarkholme/hd-lang/issues/2741) SDK packaging can delete source files through an output alias
+
+- tools: package native SDKs with std recursive copy (`a90461cae`).
+
+### [#2761](https://github.com/HerringtonDarkholme/hd-lang/issues/2761) TempDir silently leaves read-only temporary subtrees behind
+
+- fix(std): restore permissions when closing owned temp trees (`e501d8b7c`).
+- fix(host): restore owned directory permissions on Linux handles (`c63d2f7f9`).
+
+### [#2762](https://github.com/HerringtonDarkholme/hd-lang/issues/2762) TempDir.keep trees are deleted when the host exits
+
+- fix(host): release temp-directory ownership at reply delivery (`a961d91f1`).
+
+### [#2514](https://github.com/HerringtonDarkholme/hd-lang/issues/2514) Port the remaining TS tooling to hd (wave 4) and move the spec checkers out of spec/
+
+- Port the parallel-speedup metric to a native hd task (`a18154cb1`).
+- Port the cold-check metric to a native hd task (`7dd51b365`).
+- Port test-latency and reuse the normal metrics launcher (`e315bb2db`).
+
+### [#2746](https://github.com/HerringtonDarkholme/hd-lang/issues/2746) Diagnostics: suggest the std import for an unknown name, type, trait or method
+
+- Diagnostics: name the std home of a missing import or trait method (#2746) (`70d7b4d9b`).
+
+### [#2748](https://github.com/HerringtonDarkholme/hd-lang/issues/2748) Diagnostics: point Type::new / T::from / .into() at hd's constructor and conversion forms
+
+- Diagnostics: point Type::new, T::from and .into() at hd's call form (#2748) (`af2ff2088`).
+
+### [#2749](https://github.com/HerringtonDarkholme/hd-lang/issues/2749) Diagnostics: suggest :: for type arguments in a call, and name the operand that needs a type
+
+- Diagnostics: suggest :: for bracketed type arguments, name an untyped right operand (#2749) (`ab1e267ee`).
+
+### [#2750](https://github.com/HerringtonDarkholme/hd-lang/issues/2750) Diagnostics: hint how to continue a multi-line if/match header
+
+- Parser: hint how to continue a multi-line if/match header (#2750) (`3c09d9cc5`).
+
+### [#2751](https://github.com/HerringtonDarkholme/hd-lang/issues/2751) missing-result-type: show the inferred result type as the fix-it
+
+- missing-result-type: show the inferred result type as the fix-it (#2751) (`ab7edaa98`).
+
+### [#2759](https://github.com/HerringtonDarkholme/hd-lang/issues/2759) Should Path implement Serialize as its string representation?
+
+- std.path: Path serializes and deserializes as its unchanged text (#2759) (`ddc92d2b0`).
+
+### [#2743](https://github.com/HerringtonDarkholme/hd-lang/issues/2743) Add Error: CODE to the spec rules that reject fixtures cite by heading
+
+- spec: every heading citation names its code; delete heading-citations.tsv (#2743) (`5f71e9a47`).
+
+### [#2632](https://github.com/HerringtonDarkholme/hd-lang/issues/2632) Warm builds gain 1.2x from 8 threads: cache reads share one lock
+
+- Cache reads: shard the snapshot lock and read packs with pread (#2632) (`9a9df6dde`).
+
+### [#2625](https://github.com/HerringtonDarkholme/hd-lang/issues/2625) A user file is lexed twice on a cold run
+
+- Lex a file once per run: the skim's tokens feed the parse (#2625) (`f4352bcdc`).
+
+### [#2627](https://github.com/HerringtonDarkholme/hd-lang/issues/2627) Cold build runs one task for its first 40 ms: the std.cmp unit
+
+- Parse a unit's modules in their own tasks before its interface (#2627) (`7c03035ac`).
+
+### [#2631](https://github.com/HerringtonDarkholme/hd-lang/issues/2631) Ready tasks run first-in-first-out, so std.fs ends the cold build
+
+- Schedule ready tasks by critical path, not readiness order (#2631) (`45c83b574`).
+
+### [#2763](https://github.com/HerringtonDarkholme/hd-lang/issues/2763) Tool JSON readers: finite range or JS overflow compatibility?
+
+- tools: port recheck precision and reject malformed JSON records (`8d58443d5`).
+
+### [#2740](https://github.com/HerringtonDarkholme/hd-lang/issues/2740) Wasmtime console pipe writes sleep 1 ms between retries
+
+- runtime: wait for console pipe readiness without polling (`aaf5cda8e`).
+
+### [#2628](https://github.com/HerringtonDarkholme/hd-lang/issues/2628) Cold build CPU grows 35% from 1 to 8 threads, wall stops at 4
+
+- Scheduler and interners: keep a run's busy threads at its job count (`c368ffee6`).
+
+### [#2633](https://github.com/HerringtonDarkholme/hd-lang/issues/2633) `hd test` deals cases to workers round-robin, not from a queue
+
+- hd test: a program's workers share its cases as one queue (`ce2bde146`).
+
+### [#2634](https://github.com/HerringtonDarkholme/hd-lang/issues/2634) `hd test` runs a package's test programs one after another
+
+- hd test: run every test program's cases from one queue (`6751c02a6`).
+
+### [#2621](https://github.com/HerringtonDarkholme/hd-lang/issues/2621) Every expression check collects its children into a new Vec
+
+- Checker: match a node's children without collecting them into a Vec (`2b371b274`).
+
+### [#2636](https://github.com/HerringtonDarkholme/hd-lang/issues/2636) Prelude binding allocates a String per name per module
+
+- Export lookups: no String per lookup, and one unit probed, not all (`a74cf5baf`).
+
+### [#2629](https://github.com/HerringtonDarkholme/hd-lang/issues/2629) A cold run publishes its cache entries before the program starts
+
+- hd run: publish the build's cache entries while the program runs (`da9bbfe49`).
+
+### [#2630](https://github.com/HerringtonDarkholme/hd-lang/issues/2630) A cache entry's bytes are copied about seven times before the pack
+
+- Cache entries: copy each section once into the entry, and the check sections not at all (`624924c1d`).
+
+### [#2619](https://github.com/HerringtonDarkholme/hd-lang/issues/2619) Link keeps byte-identical function bodies as separate functions
+
+- Link: fold functions whose bodies are the same bytes (`21c7ef114`).
+
+### [#2765](https://github.com/HerringtonDarkholme/hd-lang/issues/2765) count_audit example silently emits no report
+
+- count_audit example: ask for the count report, and test it on one program (`939975d39`).
+
+### [#2766](https://github.com/HerringtonDarkholme/hd-lang/issues/2766) Service memory sampling misses separately grouped Node children
+
+- cli: end the Node job when its CLI owner dies (`20c6810fc`).
+- cli: own Node lifetime without a supervisor process (`5daefd3ac`).
+
+### [#2768](https://github.com/HerringtonDarkholme/hd-lang/issues/2768) Docs: delete the declined code-entry design
+
+- Docs: delete the code-entry proposal (`3cf7c3b9c`).
+
+### [#2769](https://github.com/HerringtonDarkholme/hd-lang/issues/2769) Design docs: replace 134 'implementation differs' and 'planned' notes with what is built
+
+- Docs: describe the implemented checker and solver (`5bd4f9acc`).
+
+### [#2770](https://github.com/HerringtonDarkholme/hd-lang/issues/2770) Flaky: test-batch's timed-out case test fails once under load
+
+- Make batch timeout isolation tests independent of wall time (`c32b25821`).
+
+### [#2774](https://github.com/HerringtonDarkholme/hd-lang/issues/2774) Spec: clear check-spec's 53 style warnings
+
+- Split long prose in the Grammar specification (`b6a3ae44f`).
+- Split long prose in the Type System specification (`01fb61771`).
+- Split long prose in the Functions specification (`058712d71`).
+- Split long prose in the Traits specification (`fe70f1c5f`).
+- Split long prose in the Modules specification (`8a56cb29b`).
+- Split long prose in the Values and References specification (`8ce4d8e96`).
+- Split long prose in the Comparison specification (`733ec7b1c`).
+- Split long prose in the Compression specification (`3011b73d3`).
+- Split long prose in the I/O specification (`6fcae3596`).
+- Split long prose in the JSON specification (`010a9b3e8`).
+- Split long prose in the Remote specification (`299430df7`).
+- Split long prose in the Synchronization specification (`9c80089c1`).
+- Split long prose in the Testing specification (`20f25ecd6`).
+- Split long prose in the CLI specification (`99d92978f`).
+
+### [#2775](https://github.com/HerringtonDarkholme/hd-lang/issues/2775) A 10,000-arm literal match overflows the stack (pathological test, macOS)
+
+- Fix ownership forward-walk stack exhaustion (`60e31d2d5`).
+
+### [#2778](https://github.com/HerringtonDarkholme/hd-lang/issues/2778) Carry the audit handle in the checked Wasm poll helper
+
+- Carry the checked poll audit identity through emission (`ffca6d43f`).
+
+### [#2779](https://github.com/HerringtonDarkholme/hd-lang/issues/2779) Make dynamic slot receiver ownership explicit
+
+- Make dynamic slot receiver ownership explicit (`89088ccf4`).
+
+### [#2780](https://github.com/HerringtonDarkholme/hd-lang/issues/2780) Keep the initialized count origin map borrowed during annotation
+
+- Keep the initialized count origin map borrowed (`04d2e5be9`).
+
+### [#2781](https://github.com/HerringtonDarkholme/hd-lang/issues/2781) Represent inline fill operands as literal bytes or saved locals
+
+- Represent inline fill operands as literal bytes or saved locals (`2bceb3b87`).
+
+### [#2777](https://github.com/HerringtonDarkholme/hd-lang/issues/2777) HTTP server phase 5: the Wasmtime WireServer provider over hyper (HTTP/1.1)
+
+- http: bind WireServer to the native HTTP/1.1 host (`c066076e9`).
+- test(http): wait for actual socket backpressure (`1595cd706`).
+
+### [#2776](https://github.com/HerringtonDarkholme/hd-lang/issues/2776) HTTP server phase 4: the Node WireServer provider
+
+- http: bind the Node WireServer transport to std serving (`dcbbecb45`).
+- test(http): run OS SIGTERM delivery only on POSIX (`1c91e93ff`).
+
+### [#2782](https://github.com/HerringtonDarkholme/hd-lang/issues/2782) hd_wasm: carry the final chunk in short-copy plans
+
+- refactor(wasm): carry the final short-copy chunk (`abf15cbd0`).
+
+### [#2783](https://github.com/HerringtonDarkholme/hd-lang/issues/2783) hd_wasm: carry checked dense-table layout into emission
+
+- refactor(wasm): carry checked dense-table layout (`69ac2d484`).
+
+### [#2784](https://github.com/HerringtonDarkholme/hd-lang/issues/2784) hd_wasm: generate allocator class IDs in their u32 domain
+
+- refactor(wasm): generate typed allocator class IDs (`28ca1d586`).
+
+### [#2785](https://github.com/HerringtonDarkholme/hd-lang/issues/2785) Load-offset folding panics when the shifted offset exceeds wasm32
+
+- fix(wasm): retain loads when shifted offsets do not fit (`6921fae65`).
+
+### [#2786](https://github.com/HerringtonDarkholme/hd-lang/issues/2786) Delete the built HTTP server design's example package; point HTTP_SERVER.md at std
+
+- docs(http): retire the built design package (`0034140dc`).
+
+### [#2787](https://github.com/HerringtonDarkholme/hd-lang/issues/2787) hd_wasm: bind the present operand in zero-addition folds
+
+- refactor(wasm): bind the zero-addition push operand (`bcbeb41c2`).
+
+### [#2788](https://github.com/HerringtonDarkholme/hd-lang/issues/2788) hd_wasm: carry masked constant bits in fixed-size bytes
+
+- refactor(wasm): extract constant words with typed bytes (`ee1782131`).
+
+### [#2789](https://github.com/HerringtonDarkholme/hd-lang/issues/2789) hd_wasm: carry the matched checked descriptor through its search
+
+- refactor(wasm): carry the checked descriptor search result (`fa264dcb0`).
+
+### [#2790](https://github.com/HerringtonDarkholme/hd-lang/issues/2790) hd_wasm: reuse typed constants for sub-word overflow bounds
+
+- refactor(wasm): reuse typed integer overflow bounds (`0fbc19f49`).
+
+### [#2791](https://github.com/HerringtonDarkholme/hd-lang/issues/2791) hd_wasm: bind the reason before checking count facts
+
+- refactor(wasm): bind the reason before checking count facts (`ac00e2abb`).
+
+### [#2792](https://github.com/HerringtonDarkholme/hd-lang/issues/2792) Sloppy-code checks miss calls inside Rust macro arguments
+
+- fix(lint): scan sloppy calls in Rust macro arguments (`52d563fcf`).
+
+### [#2793](https://github.com/HerringtonDarkholme/hd-lang/issues/2793) hd_wasm: retain typed symbol ids in initializer scans
+
+- refactor(wasm): retain typed ids in initializer scans (`48a195817`).
+
+### [#2795](https://github.com/HerringtonDarkholme/hd-lang/issues/2795) hd_opt: retain ordinals in value-flow parameter scans
+
+- refactor(opt): retain value-flow parameter ordinals (`53eb7d948`).
+
+### [#2796](https://github.com/HerringtonDarkholme/hd-lang/issues/2796) hd_opt: retain parameter ids in closure-specialization scans
+
+- refactor(opt): retain closure parameter ordinals (`65e4868a2`).
+
+### [#2798](https://github.com/HerringtonDarkholme/hd-lang/issues/2798) hd_opt: retain instruction ids through known-value planning
+
+- refactor(opt): retain known-value instruction ids (`b5d70ef82`).
+
+### [#2797](https://github.com/HerringtonDarkholme/hd-lang/issues/2797) hd new --template: start a package from a template repository
+
+- hd new --template: start a package from a template repository (`ef2ab8f5e`).
+
+### [#2799](https://github.com/HerringtonDarkholme/hd-lang/issues/2799) hd_layout: retain variant ids through single-variant selection
+
+- refactor(layout): retain single-variant ids (`6b51755b3`).
+
+### [#2801](https://github.com/HerringtonDarkholme/hd-lang/issues/2801) sort_by_key on an f64 key: error doesn't suggest total_cmp
+
+- Suggest total_cmp for missing float Ord bounds (`1d7b75b51`).
+
+### [#2802](https://github.com/HerringtonDarkholme/hd-lang/issues/2802) it(...) after a function that ends tests: suggests importing it, not the real cause
+
+- Explain test cases placed after an ended tests block (`7c833755c`).
+
+### [#2800](https://github.com/HerringtonDarkholme/hd-lang/issues/2800) map_join! work can't borrow from the caller: local-reference-escapes
+
+- Let scoped closures return borrows of what they captured (`475097e70`).
+
+### [#2804](https://github.com/HerringtonDarkholme/hd-lang/issues/2804) hd_mono: retain instance ids through content-order collection
+
+- refactor(mono): retain content-order instance ids (`515eeb0ca`).
+
+### [#2805](https://github.com/HerringtonDarkholme/hd-lang/issues/2805) hd_mono: retain validated instance depth without an assertion
+
+- refactor(mono): retain validated instance depth (`f4c77ce99`).
+
+### [#2806](https://github.com/HerringtonDarkholme/hd-lang/issues/2806) hd_wasm: retain ordinals through suspension-emitter scans
+
+- refactor(wasm): retain suspension scan ordinals (`b6cc74def`).
+
+### [#2803](https://github.com/HerringtonDarkholme/hd-lang/issues/2803) Allow user types to be must-use (@must_use), for builder APIs with trailing blocks
+
+- Add @must_use on structs, enums and functions (`1f9d93517`).
+
+### [#2807](https://github.com/HerringtonDarkholme/hd-lang/issues/2807) hd_wasm: retain field and global-storage ordinals in references
+
+- refactor(wasm): retain reference field and storage ordinals (`9c3c2f7cd`).
+
+### [#2808](https://github.com/HerringtonDarkholme/hd-lang/issues/2808) A decorator before a top-level pub let crashes the compiler
+
+- fix(syntax): reject decorators before public bindings (`06b9aa5c4`).
+
+### [#2810](https://github.com/HerringtonDarkholme/hd-lang/issues/2810) hd_wasm: retain global and adapter-call ordinals
+
+- refactor(wasm): retain emitter scan ordinals (`a174a6dc8`).
+
+### Other changes
+
+- tools: port rebar CSV reporting to hd (`5b1475059`).
+- Merge commit '5b1475059240accc2f1ae9bc14c56a08e150d33e' (`7bf3303b5`).
+- tests: keep the browser compiler smoke test with the website (`5c6b964df`).
+- Merge commit '6af8256d039ec7a770594438c64900f03f231227' (`ddbe8bc3c`).
+- tests: use the kept Node host as the toolchain fixture (`8c98d9c97`).
+- Merge current main before the browser smoke correction delivery (`4a9379b4b`).
+- Delete the Node native addon; the Node host uses public Node APIs only (`78b8698a8`).
+- Merge commit '78b8698a8d456aeed5ebbfc0edcf7b8a27e02d51' (`35c4437e3`).
+- tools: port native release workflow to hd on stage0 v0.0.8 (`de40e1244`).
+- std.regex: run greedy one-character loops in one go, and capture anchored lines without a DFA pass (`671cf9e38`).
+- Merge remote-tracking branch 'origin/main' into codex/2514-conservative-sites-v008-20261203 (`64f745876`).
+- Merge commit 'de40e12446eb46b8dd7217b3230d187f626470c9' (`9fbf8b1f8`).
+- Merge commit '671cf9e387c5ada641109ca82d8b48e1287f92a9' (`474052fb5`).
+- Merge remote-tracking branch 'origin/main' into codex/2514-conservative-sites-v008-20261203 (`cef8bcefa`).
+- tools: port the conservative-site gate to hd (`c96539a8e`).
+- Merge commit '7943098c450739a03323565f991c83d5c8bdea53' (`ec932a14c`).
+- std: f64.to_precision and f32.to_precision, JavaScript's toPrecision (`272e226f2`).
+- Merge commit 'c96539a8e9a93b9279a02d3759ed180d373438ce' (`1a629495c`).
+- Merge commit '272e226f2406c27b51879d7685c156513a72ec2b' (`3962deb26`).
+- tools: use stage0 iterators without temporary split lists (`7e63f7b6d`).
+- hd_types: drop the solver goal's never-set mut_ flag (`01e44d3ba`).
+- hd_check: add Finding::new for findings without a fix-it (`bc409a861`).
+- hd_check: one dyn_unavailable test for impl-Trait and static-call members (`9ef60a1c2`).
+- hd_resolve: add ItemData::impl_head for the three default impl literals (`7d182bbf4`).
+- hd_check: call unify_now at 11 hand-written unify-or-undo sites (`c48fb912d`).
+- hd_types: add Types::subst_trait_params for 12 Self-and-args closures (`d0e79b633`).
+- hd_syntax: remove skeleton_from_layout and its two comparisons (`f1314742e`).
+- hd_lint: call DiagBuf::append_row instead of a local copy (`b58897e3f`).
+- hd_lint: drop the pinned 17-row rule table from the unit test (`a06591277`).
+- hd_syntax: drop Parse.symbols, Interner and the unread item columns (`964c6110d`).
+- hd_syntax: one list_sep helper for the comma-list recovery tail (`368249a76`).
+- hd_base: add Span::before and Span::after for 33 empty-span literals (`05dce1680`).
+- hd_run: remove CaseKind and CaseResult::TimedOut, which nothing builds (`784d4ec4b`).
+- hd_run: remove Instance::call_test; cases run through run_cases (`d39ad21c5`).
+- hd_resolve: anchor fix-it edits through SpanIndex; drop free of_span (`13c86bad4`).
+- hd_resolve: add Lower::new for the four 24-line struct literals (`950abb574`).
+- hd_types: add bare_trait for the argument-free trait value (`52d936f5b`).
+- hd_types: add Types::reference for 75 hand-built TyData::Ref interns (`244aae51c`).
+- hd_types: ty_parts, variance walk and occurs list children via Types::children (`454fa3836`).
+- Merge commit '454fa3836d' (`2842f0ee8`).
+- hd_tir: delete sub_parent, Tag::Hook/AwaitRace and PlaceRoot::Frame (`8eed2bff4`).
+- hd_tir: drop never-read ownership items and duplicate scans (`95732b038`).
+- hd_tir: delete ir::print and gate Place::from_str to tests (`2ff030ec3`).
+- hd_tir: add Body::value_ty and use it for the hand-written lookups (`760a7dc1f`).
+- hd_tir: drop the frame-root test cases left from #2690 (`b6ae3c726`).
+- hd_opt: replace the pinned pipeline hash literals with differs checks (`c0802ec0f`).
+- hd_mono: use Types::children and map_children for the type walks (`ad42bb5a0`).
+- hd_tir: share one csr builder and Body::push_record across crates (`d6652c2de`).
+- hd_opt: one arg_mask helper and is_await guard for the call arg masks (`f68da2e35`).
+- hd_driver: use hd_base::scc for the unit_decls deep hashes (`e80fcb48d`).
+- hd_driver: delete the counters nothing reads (`660ae3b51`).
+- hd_driver: call body_failure and one note_bodies in body() (`baf05cb54`).
+- hd_wasm: merge duplicate emitter helpers (`c0dd3d277`).
+- hd_wasm: delete the constant-false stub and unread fields (`6ed6f08f0`).
+- hd_wasm: add Func::locals and use it for runs of local declarations (`c32165423`).
+- hd_wasm: share the integer extend and zero-check lowering (`59a744abe`).
+- Merge lane/2739-back: back-end mechanical cuts from #2739 (`719de80b5`).
+- Merge commit '7e63f7b6d4744a029976ccf94a47fd11433a2c0c' (`3da7f7b6d`).
+- hd_check: share one coerce-and-reject step across call argument loops (`0ce939169`).
+- hd_check: accept exactly one underscore in tuple read selection (`45aad3838`).
+- hd_resolve: skip a nameless decorator in derive_span (`b65cc050a`).
+- hd_check: skip the default Copy bound on a local Fn-bounded parameter (`65f4bbfb5`).
+- hd_check: give local generic lists the checks item generics get (`c1648596d`).
+- hd_project: escape control characters in manifest string edits (`7da22f2aa`).
+- Merge commit 'a90461caec106e52bfc0c057e8471f8577bf3a6e' (`90a97ea59`).
+- Writing log: consolidate 1,796 rows into one row per diagnostic (`c1fc008e2`).
+- Merge lane/2739-bugs-check: checker bug fixes #2639-#2644 (`214e6a250`).
+- Add platform-aware install scripts (`14d33bc23`).
+- Port Wasm size reports to the hd tools package (`986be5d91`).
+- check-change: "fix-it" in a subject is not a bug fix (`6bd259ccc`).
+- Apply canonical formatting to the writing log (`0610e52dc`).
+- Recommend the install script on the website and in the hd-lang skill (`db47ae124`).
+- check-change test: expect the fifth fixture case (`baa6088b5`).
+- Merge claude/install-script: platform-aware install scripts (`0fc13c086`).
+- Install docs: just the commands (`3e5bbe8d1`).
+- Port daily metrics persistence and rendering to hd (`36c293e7c`).
+- Revert "hd_check: skip the default Copy bound on a local Fn-bounded parameter" (`147281c34`).
+- hd_driver: keep the local generic header scale test under the limit (`56ad149ec`).
+- hd_check: answer per-local set questions in O(1) (`c43907392`).
+- hd_tir: list a body's breaks and stores once for retain planning (`d0150a59a`).
+- hd_tir: read a borrow's users, not the whole body, per repeated check (`02dc50946`).
+- hd_check: solve a call cycle's inferred row by a worklist (`d872b628d`).
+- hd_resolve: make the embedding checks linear and iterative (`e948d4726`).
+- hd_opt: scan field types with a worklist, not recursion (`811347057`).
+- hd_check: look up an enum's variant records by name index (`b389c73ca`).
+- hd_tir: index per-local uses for forwarding and short-loan roots (`eb74c7e91`).
+- hd_driver: run the #2688 scale test at the issue's depth and stack (`9c9ecdb95`).
+- hd_resolve: drop an unreachable arm from the embedding depth walk (`e4b1682be`).
+- Merge main into claude/check-change-fixit (`6edc661e7`).
+- Merge remote-tracking branch 'origin/main' into codex/2514-metrics-errors-v008-20261204 (`be384d3e8`).
+- Merge remote-tracking branch 'origin/main' into codex/2514-wasm-size-v008-20261204 (`95b382e89`).
+- Merge remote-tracking branch 'origin/main' into codex/2514-metrics-daily-v008-20261204 (`ea81ca552`).
+- Merge commit '95b382e892e2e3b53dc16cf2d3b30bf3aa1681d3' (`1809bb2bc`).
+- Merge lane/2739-integrate: compile-time cost fixes with scale tests (`ba792e754`).
+- hd_check: keep a blocked row's witness across settles (`b81a3d3fe`).
+- hd_wasm: key a unit by the dyn lists its body reads (`0b7fa491b`).
+- Merge lane/2739-bugs-cost3: callee-first cycle solve and dyn unit keys (`53b8e098c`).
+- Merge main and retain both delivered tool entries (`d92f8b1a4`).
+- hd_driver: make the run's ownership answers in the ownership view (`23b938b29`).
+- Port errors-per-run and load metric implementations on demand (`f85d9fde5`).
+- Merge the resolved daily-port dependency (`efb1f869f`).
+- hd_project: parse a manifest once and look up key lines by binary search (`c13ed648f`).
+- hd_check: index loan-conflict sites instead of scanning them per access (`2070d778d`).
+- hd_check: memoize each local part's input set in written_inputs (`b1169d3b2`).
+- hd_wasm: index moved parts per block for a whole-value Drop (`120c3cc12`).
+- Scale tests read their programs from .hd files; no expect in new code (`1167327e7`).
+- hd_check: skip the default Copy bound on a local Fn-bounded parameter (`7c5dd058c`).
+- Merge lane/2641-emit-determinism: one ownership view for run answers; reland #2641 (`dbbd4840e`).
+- Merge lane/2739-bugs-cost2: manifest, loan-conflict, input-set and drop costs (`ca2b05061`).
+- hd_check, hd_tir: cite data.embed.depth.self; list scanned tags (`dd4fd3af8`).
+- WIP: move metrics controller to HD with shared legacy worker (`47e28045c`).
+- Merge remote-tracking branch 'origin/main' into codex/2514-metrics-runner-v008-20261204 (`26dd43612`).
+- hd_resolve: count embedding depth exactly through a cycle (`2d98915db`).
+- Move the goal-metrics controller to HD and remove run.ts (`4f1148e5d`).
+- Merge remote-tracking branch 'origin/main' into codex/2514-metrics-daily-v008-20261204 (`1c389e94e`).
+- Merge remote-tracking branch 'origin/main' into codex/2514-metrics-errors-v008-20261204 (`4cc5de6a4`).
+- Merge lane/2678-embed-depth-exact: exact embedding depth through a cycle (`fcff3e358`).
+- WIP: port the conformance metric and delete the TS bridge (`ba980f390`).
+- Merge remote-tracking branch 'origin/main' into codex/2514-metrics-conformance-v008-20261204 (`4f0f2d2bc`).
+- hd_check, hd_wasm: build for wasm32 again (`3771e881b`).
+- Port the conformance metric to HD and delete its TS implementation (`398b05aaf`).
+- Merge remote-tracking branch 'origin/main' into codex/2514-metrics-daily-v008-20261204 (`1a5e3e7b3`).
+- Merge remote-tracking branch 'origin/main' into codex/2514-metrics-errors-v008-20261204 (`7af4bd8f2`).
+- Merge remote-tracking branch 'origin/main' into codex/2514-metrics-runner-v008-20261204 (`8b7d5eb0e`).
+- Merge remote-tracking branch 'origin/main' into codex/2514-metrics-conformance-v008-20261204 (`fe621389c`).
+- Cleanup: drop removed TIR and runner names from the docs (`101eabb4c`).
+- hd_wasm: fold constant branches in constant::run alone (`835a1450b`).
+- hd_wasm: count loop versions and empty-loop deletions (`aaafb6bba`).
+- hd_wasm: delete the map lookup's small-table scan (`a2ee72baf`).
+- hd_wasm: decode every host-result string in full (`5e7b25796`).
+- hd_command: parse cli_conformance JSON with serde_json (`1c3613d84`).
+- hd_command: read the Node host result lines with serde_json (`cd8780a94`).
+- hd_run_wasmtime: one RunOptions entry point for run_wasm and run_native (`659d89dc6`).
+- hd_mono: one instance_target and one work-list drain (`f643faed8`).
+- hd_layout: keep the memo maps in one scoped struct (`27f5d5060`).
+- hd_tir: drop the suites column; one Inlined record for inlined rows (`ec29becf0`).
+- hd_tir: one last-use mechanism; captures move in own::moves (`16470dbe9`).
+- hd_cache: drop the loose-store ledger; a loose write asks for GC (`8afe5a93c`).
+- hd_tir: list Body columns once in columns!; generate wire and new (`c01dd630c`).
+- Merge commit '1a5e3e7b3af9850344393f432763fcb01933b093' (`96fd5a5bc`).
+- Merge lane/2739-del-mid: hd_tir and cache deletions (`5eb69b7b2`).
+- WIP: native answer-size metric with partial capture and matching JSON budgets (`1eed9c110`).
+- Merge remote-tracking branch 'origin/main' into codex/2514-metrics-answer-size-v008-20261204 (`1977d8e48`).
+- hd_opt: prove loop accesses from one interval-fact table (`feb70a4cf`).
+- hd_opt: replace the pass manager with one plan function (`17ad92672`).
+- Preserve JSON budget and deadline semantics in the native answer-size port (`5479488ad`).
+- hd_resolve: limit a const string to 64 KiB (`50042540f`).
+- hd_check: explain an unwritable place in one why_unwritable (`bdeea977d`).
+- hd_syntax: drop the `///` and `(x: T)` cast typo hints (`8bd75e7c6`).
+- hd_lint: remove the map-get-store-back lint (`b855741d3`).
+- hd_project: fold module paths with std case conversion (`d54e05c5b`).
+- spec: split the engine-choice sentence in cli.host.package.native-cli-choice (`4f28d1022`).
+- Merge lane/2739-cuts-tail: serde_json readers, RunOptions, layout scope (`47d2bf54d`).
+- Merge commit '7af4bd8f2a530202e095b6e6488349235b59a8ee' (`864dc9124`).
+- Merge commit '8b7d5eb0eae732e205eef29e6bd29f222aa95580' (`2cd8c92fe`).
+- Merge commit 'fe621389c2f251232f18ea847a12253429384f43' (`cb4c33d97`).
+- Merge commit '5479488ad5e2ad124147f0cb0024cc94965b5f6d' (`dfb08bcb1`).
+- hd_check: declare List and Map len/push/get/remove in std (`7ada4ccc6`).
+- Merge lane/2739-del-back: hd_opt plan, interval facts, hd_wasm deletions (`27c3ca621`).
+- hd_check: check a closure argument once before trying candidates (`fd866ca63`).
+- hd_driver: build each module scope once per cold build (`6c4147b18`).
+- Merge lane/2739-del-front: const string limit, std collection methods, lint and hint deletions (`c83d10439`).
+- Port dead-code metric and shared artifact builder to hd (WIP) (`d70ac8477`).
+- Merge remote-tracking branch 'origin/main' into codex/2514-metrics-dead-code-v008-20261204 (`05dd859bf`).
+- hd_check: list unwritable_fix's no-fix cases; regenerate std pages (`3ec15904c`).
+- Merge lane/2739-del-tir2: closure body checked once, fewer scope builds (`2fe9fef56`).
+- Finish and verify native dead-code metric port (`10db8e81e`).
+- hd_mono: one target tail and one memoized Merkle walk (`37b321aee`).
+- hd_wasm: run test inits by a descending sweep, not a DFS and heapsort (`c89a4c1f4`).
+- Merge lane/2739-del-topo: test-init sweep, hd_mono target and hash merges (`a8b70a78d`).
+- Merge remote-tracking branch 'origin/main' into codex/2514-metrics-dead-code-v008-20261204 (`acf4270a6`).
+- hd_check: a binding expression receiver borrows its binding's place (`c2e3fd61e`).
+- hd_resolve: name a missing one-segment module, and a file outside src/ (`561451546`).
+- hd_run_wasmtime: copy files in chunks up to 1 MiB off Linux (`41cd23ca0`).
+- Merge lane/2739-bugs-crash: condition-binding receiver, module names, chunked copies (`b8122a19a`).
+- hd_tir: one Read-chain root table for four walkers (`f968e2a21`).
+- hd_opt: one per-local store index for five passes (`fed555a47`).
+- hd_tir: one use-row builder for insert, hoist and lent (`73e6c48f9`).
+- Merge lane/2739-cuts-own: one Read-chain root table, shared use rows and local stores (`ab64f9189`).
+- hd_wasm: move the shared-loan spill to std.rt.loan (`8ed0f1ce1`).
+- hd_driver: keep unit interfaces in rows records only (`3179c00c7`).
+- Port shared diagnostic corpus metrics to native hd tasks (`97305c01f`).
+- Merge commit '97305c01f302631d0746a1f58da2ad0e733a790a' (`cd51d07ec`).
+- hd_wasm: mark branch-targeted ifs in the one ifs walk of shapes (`ed6fa184d`).
+- hd_wasm: one relabel for the opt rewriters' branch-depth maps (`20f074d73`).
+- hd_wasm: one Func::rewrite and Func::replay for body rebuilds (`1c3f25422`).
+- hd_base: one scoped work count and tally for the backend crates (`19f50e31a`).
+- Port disk footprint metric to a native hd task (`f8bf6ea68`).
+- Port formatter metric to a native hd task (`f05c3df43`).
+- Port cache-growth metric to hd with shared capability probes (`d5e2bc7f1`).
+- Port cache-contention metric to a native hd task (`0ca65ced9`).
+- Merge lane/2739-del-rt: shared-loan spill in std, interfaces in rows only (`5545ee16f`).
+- Merge lane/2739-cuts-wopt: hd_wasm opt shared walks, relabel, rewrite/replay, work counts (`dce827053`).
+- Merge commit 'c63d2f7f93cc74bd3e9ac6fc509a261fbe0f4322' (`23d7ff724`).
+- hd_tir: share one walk among five count producers (`1a2c89312`).
+- hd_tir: count ownership-pass work through flow::charge alone (`def426eaa`).
+- hd_opt: build prove's per-run body facts in one BodyFacts (`d9a1e345a`).
+- Revert "Merge lane/2739-del-rt: shared-loan spill in std, interfaces in rows only" (`fe75cde74`).
+- Merge lane/2739-cuts-tir3: shared count walk, one work charge, prove body facts (`33d825665`).
+- hd_driver: one codec for the diagnostic-row layout (`fee1f32cf`).
+- front end: scoped work counters on hd_base::work::count and tally (`57eb5929e`).
+- Merge lane/2739-cuts-front2: one diagnostic-row codec, front-end work counters on hd_base (`2aca955d4`).
+- hd_command: relay signals to hd test's Node host as hd run does (`55ad1656b`).
+- hd_deps: name both hd versions and the fix on a std mismatch (`85e31592b`).
+- std/time: give TimeError.OutOfRange one general message (`0e1d582ce`).
+- Reapply "Merge lane/2739-del-rt: shared-loan spill in std, interfaces in rows only" (`0a958a9b7`).
+- Merge lane/2739-bugs-cli: hd test signal relay, std version message, TimeError text (`7cb7edf8e`).
+- hd_driver: runs building the same unit rows compute them once (`b4def282a`).
+- bench: lint-clean shared-loans.js (`06e5bf881`).
+- Merge remote-tracking branch 'origin/main' into lane/2739-del-rt3 (`b3f51c4ac`).
+- hd_command: expect TestHost's unused relay arguments off Unix (`cda3ff84c`).
+- Merge remote-tracking branch 'origin/main' into lane/2739-del-rt3 (`55eae944a`).
+- Merge commit '7dd51b365e512fcb5a7709385f7633efaf4bf0f6' (`4093137de`).
+- Merge verified green main into the parallel-speedup port (`a8af81858`).
+- hd_driver: name the tests that cover the unit-rows claim (`50ba3d12e`).
+- Merge main and retain both native metric registrations (`0f2282dd0`).
+- Merge main and retain cold-check and parallel-speedup (`dd23fc38c`).
+- Merge commit '50ba3d12ebb0a3bb9c6701c8464812a2355fd318' (`a192c0b2d`).
+- Spec: name the code in 9 rules and cite them from 14 heading-cited fixtures (#2743) (`0762455df`).
+- Merge remote-tracking branch 'origin/main' into lane/batch-small-1 (`84427f456`).
+- Merge commit '0f2282dd0b7fc5b9d2f78ad82586f6bc74618ebc' (`7d1716613`).
+- tools: port fetch-dedup metric to hd (`1cec7a9d2`).
+- Merge remote-tracking branch 'origin/codex/2514-metrics-parallel-speedup-v008-20261204' (`b743ae298`).
+- Merge remote-tracking branch 'origin/main' into codex/2762-temp-dir-ownership-20261204 (`ba0cd0d61`).
+- Conformance: format path-serde.hd and keep the generated pointer-loan rows last (#2759) (`74f7b28c1`).
+- Merge remote-tracking branch 'origin/main' into lane/batch-small-1 (`216b56796`).
+- Merge remote-tracking branch 'origin/codex/2514-metrics-fetch-dedup-single-v008-20261204' (`94297e8c8`).
+- tools: port edit-latency metric to hd (`358abd39b`).
+- tools: port check-cost metric to hd (`7e0d68233`).
+- hd_syntax: header-colon scan without an empty catch-all (`307975107`).
+- Merge codex/2514-metrics-edit-latency-v008-20261204 (358abd39b): its only CI failure was main's hd_syntax ceiling, fixed in 3079751074 (`6a23b1576`).
+- Merge commit 'ba0cd0d6114679ec508b9e253dbb8b271fd187cf' (`fd116fe3d`).
+- Merge remote-tracking branch 'origin/main' into worktree-agent-aa0d6ce56409a31d7 (`b55d41cf5`).
+- tools: port startup metric and share process usage reports (`ffcd54c14`).
+- Cleanup: 11:00 sweep, goals.md metrics line, a stale diagnostic-notes row (`fe4f95a43`).
+- Merge codex/2514-metrics-check-cost-v008-20261204 (7e0d68233): both sides of two append-only conflicts kept; its only CI failure was main's hd_syntax ceiling, fixed in 3079751074 (`60d9ff1e6`).
+- Merge codex/2514-metrics-startup-v008-20261204 (ffcd54c14): both sides of two append-only conflicts kept; its only CI failure was main's hd_syntax ceiling, fixed in 3079751074 (`c00f1da64`).
+- CI: a push runs only the OS-specific host tests on Windows and macOS (#2559) (`d64be2405`).
+- Merge remote-tracking branch 'origin/main' into worktree-agent-a7e0b6c7c79d8c52d (`9b8e083c8`).
+- Merge codex/2514-metrics-recheck-precision-v008-20261204 (8d58443d5): CI green; both sides of the append-only writing-log conflict kept (`fd1bae8cf`).
+- Merge remote-tracking branch 'origin/main' into lane/2559-host-os-tests (`9d0c55456`).
+- hd_deps: gate the Unix-only run_bounded tests as one module (`4408f08ed`).
+- Collect and Link: map their per-item work on the task's threads (`ec69220fa`).
+- pointer::decide: look each instance's body up once (`6f152f2b4`).
+- pointer::decide: pair instances with their bodies without an expect (`6fe8351e7`).
+- Node session close: wait for the exit event, not poll (`926cc6487`).
+- Thread watch cancel: block until the waiter leaves, not spin (`1b6a85e8b`).
+- hd test: one program for the unit tests and every integration test file (`4b90a8ff6`).
+- Dev ownership walk: probe a stored body's callees when it is taken (`dd0844983`).
+- std::regex: reuse capture result buffers (`732b87496`).
+- Add BREAKING.md: a maintained log of hd breaking changes (`7c786aac3`).
+- Website and README: link the hd-lang Discord server (`c3045d308`).
+- Website: version style.css and site.js by content hash (`113818616`).
+- Website link checker: ignore a URL's query (`6305908c5`).
+- std::regex: remove buffer-owner counts and refresh WAT (`e5f43f17d`).
+- Website test: expect the versioned stylesheet URL (`10d7b3ebd`).
+- Merge commit 'e5f43f17d9c824eae8e8f87eab47279b6a4e3d0b' (`8c3457cbc`).
+- tools: port web compiler build orchestration to hd (`e50979227`).
+- tools: write link-map fixtures as multiline strings (`4361bf401`).
+- tools: address web-build port review (`0791d7458`).
+- Dev ownership: a callee's kind is no read, and a stored hit's callees are taken in parallel (`08ff3e76a`).
+- docs: repair web-build migration path checks (`76cbed664`).
+- Revert "Dev ownership: a callee's kind is no read, and a stored hit's callees are taken in parallel" (`b88b9cd98`).
+- Merge commit '76cbed664ea528059d210d9c27eb60f68d32d647' (`a7cbbb03d`).
+- Dev ownership: a callee's kind is no read, stored hits' callees are taken in parallel, one depth memo per program (`95567063f`).
+- tools: finish native metrics migration (`3dc53a87a`).
+- tools: port microbenchmark driver to hd (`f8ce13558`).
+- tools: retire TypeScript operation cost drivers (`c7ddbce46`).
+- tools: port runtime comparison driver to hd (`dd3bc32c6`).
+- tools: port MoonBit comparison driver to hd (`7cc02333e`).
+- tools: port crate publication to hd (`596db26df`).
+- tools: port study driver and validation to hd (`22ebcbd7a`).
+- tools: register and lint metric runtime fixtures (`b9a1bacfe`).
+- tools: restore metric schedules and output parity (`451052996`).
+- tools: keep the V8 heap adapter in a plain TypeScript source (`15b41b65f`).
+- Dev link: a unit shares its called function's locals as it emits it, and the store keeps them shared (`b2f80aeb9`).
+- tools: avoid eager builds of every task in the unit-test gate (`5d89a6c20`).
+- Collect: whether an item has a body is read from its entry, not from a decode (`9926ddbe9`).
+- Collect: a declared item's return type is read with no decode of its body (`74280f4e7`).
+- Merge commit '5d89a6c20287cd3c81a5c31292fb556ee3188172' (`f28f616d5`).
+- Dev link: a unit's key takes its owned body's hash from the stored bytes, not from a fresh encoding (`ce99dfccf`).
+- Skill: drop the file-system scenario page (`33cc6573f`).
+- Skills index: hd-lang's copy of the hd-lang skill is the one edited; hd-skill gets it (`c637c3557`).
+- cargo install works from a checkout: hd-lang installs std from lib/std too (`c4be5f3f0`).
+- Guide: Host Traits, calling JavaScript and C from hd (`9b215269e`).
+- Website: the spec moves into one Spec section, closed by default (`04958c529`).
+- cli: explain the shared Node lifetime transport (`635f088d8`).
+- Skill: how to add a host trait, with a JavaScript and a C provider (`d9d29d73c`).
+- Docs: hd calls C and JavaScript libraries through @host traits today (`a092845df`).
+- Docs: drop the README item; only delete the native-not-supported claims (`cc5d5d8d5`).
+- cli: put Node lifetime cost bounds beside spawn sites (`7b5755a8b`).
+- cli: strip the owner footer before Node snapshots guest arguments (`4e4d69e67`).
+- Cleanup: drop the finished perf lane's worktree and 19 stale branches (`8a767eff7`).
+- Conformance: the wasmtime-refused fixture's note no longer says hd registers no native provider (`99a226217`).
+- cli: pin the existing Windows Job API dependency exactly (`b58431fa4`).
+- cli: repair Node session ownership and platform CI checks (`69449bf8b`).
+- Install: copy and validate C providers so installed commands bind them (#2767) (`f8a33eb4e`).
+- Merge commit '69449bf8b6dc69d37f94e160be4f4d937220b8bd' (`f2cbf29f7`).
+- CI: key the Rust cache on third-party packages; pin sccache (`6ca561dc8`).
+- Docs: remove untracked web compiler plans (`452a053ed`).
+- Docs: keep std bootstrap focused on shipped sources (`876e2b2ef`).
+- Docs: describe current scheduler priority and execution (`570240c60`).
+- Docs: describe current test failure and property execution (`3da2da995`).
+- Docs: align optimizer boundaries with current build inputs (`d370a7862`).
+- Docs: describe the implemented skim and item index (`f4151a847`).
+- Docs: state current browser and filesystem host behavior (`d4150d8df`).
+- Docs: align the pipeline overview with the driver (`fbe6750ad`).
+- Docs: describe current CLI scopes and affected-test records (`40e7d8a13`).
+- Docs: describe current TIR inference and verification (`6cf0d8f90`).
+- Docs: align cache keys with the current store (`c3b8e952f`).
+- Docs: describe the compiler tests that actually run (`291223b37`).
+- Docs: describe the built runtime and host boundaries (`597440a62`).
+- Docs: describe current interface storage and lookup (`ffed85c51`).
+- Docs: replace the deferred engine experiment reference (`8319bd5bf`).
+- Docs: describe built pipelines and remove untracked spikes (`0488fe1c4`).
+- Docs: describe built compiler data structures (`90c9e25c7`).
+- Cleanup: drop finished branches and scratch; park #2475 (`a8b5ab856`).
+- Docs: describe current monomorphization and lowering (`79de131a7`).
+- Merge commit '5bd4f9accd9bedbc367cbb9c9ab4242dd9441f38' (`575b0d5e5`).
+- Merge commit 'c32b2582166a2c9dc4c48c11a77e2825f1b7dedd' (`e03ed7d50`).
+- Design: the built-in HTTP server, serve! in std.http (`1058a35ab`).
+- Design: record the owner's decisions on the built-in HTTP server (`9c429f285`).
+- Build a large test suite as chunks priced by instance cost (#2035) (`6cf087739`).
+- Design: name the Node server file without a path that doesn't exist yet (`4c0ac8062`).
+- Merge commit '99d92978fbddbc59a99c31b0b68054cb822383fa' (`1ad42827a`).
+- Design: a request with Content-Length and Transfer-Encoding follows RFC 9112 §6.3 as hyper does (`6b4996bdd`).
+- Merge commit '60e31d2d519139473cf282ee86441769ce2d65a9' (`2ee8e1761`).
+- Merge commit '04d2e5be94747e929a23260949e7e8c1edfa0884' (`a41796fa8`).
+- std.http: serve!, RequestInfo, ServerLimits and ScriptedServer (`1b30e3ee5`).
+- std.http: pipe bodies, readers, TooLarge and the stalled-write bound (`5765352f6`).
+- std.http: WireServer, the host trait, and its hd adapter (`2cec76a63`).
+- Merge commit '2bceb3b87e23c7d7848970524e928ce24325f878' (`0f952528d`).
+- Regenerate the std.http API reference for serve! and WireServer (`1d431821b`).
+- Revert the std.http serving phases (2cec76a632 and its parents) until the host ABI registration lands with them (`a5e366c8b`).
+- Revert "Revert the std.http serving phases (2cec76a632 and its parents) until the host ABI registration lands with them" (`a43f99c56`).
+- std.http: format the adapter's address binding; import HttpServer in the ScriptedServer example (`8865aa8e3`).
+- std.http: use string for the incoming client address (`35de87889`).
+- unbound-disposable: a binding a using registration owns is no new owner (#2773) (`0f4220810`).
+- Merge commit '1595cd706f56252f87ce746f96241404db495b0d' (`93d40957e`).
+- Merge commit 'abf15cbd0c556e221510f81c0afd1b44d8fa36eb' (`833d197f5`).
+- http: HttpServer grants pick the listen address on both hosts (`b6040a8db`).
+- http: frame whole server responses by Content-Length on both hosts (`2ec749826`).
+- Merge commit '69ac2d484c5319f9678c146d93e0726bfbcfdc2e' (`0ffad3a69`).
+- Merge commit '0034140dc19e3524aa640c85acfc6ea08957952d' (`a56b8f665`).
+- Merge commit 'ee178213100b6f9ed7e67454bcf6139432222910' (`21b9e8196`).
+- Merge commit 'fa264dcb00d8be65a800e1669b912aad6365ee7f' (`c0436ad85`).
+- Merge commit '0fbc19f49063f574fcdfaf04a50214a80ea36a5e' (`f7d8821f9`).
+- Merge commit 'ac00e2abba5bda2f525379762e93bd6944ea8a02' (`238d07a77`).
+- Release builds emit Wasm tail calls (#2422) (`1baf33bd4`).
+- Merge commit '52d563fcf49f3e1789f586726bed7ae9e2cc1e71' (`53c87748d`).
+- Merge commit '48a195817eb9287dd2b4acb71b4ebf9273ee8ade' (`a5de206af`).
+- http: a free slot admits a request before any accept (`a2ad251a6`).
+- Cleanup: tail calls are on in the engine docs; 24 finished chat branches removed (`b66c808ad`).
+- A scoped closure may capture a type parameter's value (`eefbcebb5`).
+- std.contract: require and ensure blocks may read a generic method's T values (`ae1086bda`).
+- Conformance: the scoped-capture case states its output (`70e57c9bf`).
+- Conformance: the scoped-capture case uses a plain comment (`563fec7ca`).
+- Cleanup: HTTP_SERVER.md states the fixed admission rule; 26 GB freed (`f5c20e0fc`).
+- Skills: hd new -t starts a package from a template (`68d29c7d5`).
+- Merge commit 'b5d70ef82b4e9908fb3eac9d1f346dcfe16b6baa' (`c0726f098`).
+- Merge commit '6b51755b3acf7d6fe2363c513e3a790a72a99f32' (`76a9a3b35`).
+- Merge commit '1d7b75b51e4eccae0dc3c931667987ed9ad5a787' (`1ef05fceb`).
+- Merge commit '515eeb0ca4e6f0f6abadf0824fa3d02b4b65a305' (`a1d7ed903`).
+- Merge commit 'f4c77ce9947c6d008b09408f268da8a5c0345772' (`6827da21b`).
+- Merge commit 'b6cc74def6d4f73d4bf0df009640a2c09a41b278' (`05ac27354`).
+- Merge commit '9c3c2f7cd537578c11e306ca12bdb428088bee48' (`532b4fe70`).
+- Merge commit '06b9aa5c42d4c7a7b61e08acc2c160df26f88ec9' (`47e549ab3`).
+- Merge commit 'a174a6dc82da3842a4dbdaaf7afea6c2c42ec4d7' (`6eb2c7a09`).
+- BREAKING.md: date the unreleased entries as v0.0.9 (`727e3e7b5`).
+
 ## v0.0.8 — 2026-12-03
 
 Changes since v0.0.7.
