@@ -106,7 +106,6 @@ const PRIMARY: readonly [label: string, output: string, current: (output: string
   ["Learn", "guide/learn-in-10-minutes.html", (output) => output.startsWith("guide/")],
   ["Tour", "tour/index.html", (output) => output.startsWith("tour/")],
   ["Playground", PLAYGROUND_PAGE, (output) => output === PLAYGROUND_PAGE],
-  ["Spec", "spec/index.html", (output) => output.startsWith("spec/")],
 ];
 
 function primaryLinks(input: LayoutInput): string {
@@ -119,6 +118,9 @@ function primaryLinks(input: LayoutInput): string {
 /** Sections with more pages than this start closed unless they hold the current page. */
 const OPEN_SECTION_LIMIT = 20;
 
+/** Sections that start closed unless they hold the current page. */
+const CLOSED_SECTIONS: ReadonlySet<string> = new Set(["Spec"]);
+
 /** Pages the top bar links to, left out of the sidebar's sections. */
 const TOP_BAR_ONLY: ReadonlySet<string> = new Set(["index.html"]);
 
@@ -130,13 +132,32 @@ function sidebar(input: LayoutInput): string {
     : navSections().map((section) => {
         const pages = section.pages.filter((entry) => !TOP_BAR_ONLY.has(entry.output));
         const current = pages.some((entry) => entry.output === input.output);
-        const open = current || pages.length <= OPEN_SECTION_LIMIT;
-        const items = pages
-          .map((entry) =>
-            item(link(input.base, entry.output), entry.navTitle, entry.output === input.output),
-          )
-          .join("");
-        return `<details class="nav-section"${open ? " open" : ""}><summary>${escapeHtml(section.title)}</summary><ul>${items}</ul></details>`;
+        const open =
+          current || (!CLOSED_SECTIONS.has(section.title) && pages.length <= OPEN_SECTION_LIMIT);
+        const entryItem = (entry: PageSource): string =>
+          item(link(input.base, entry.output), entry.navTitle, entry.output === input.output);
+        // Consecutive pages of one group nest in their own closed list,
+        // opened when it holds the current page.
+        const items: string[] = [];
+        for (let i = 0; i < pages.length;) {
+          const group = pages[i]?.group;
+          if (group === undefined) {
+            items.push(entryItem(pages[i] as PageSource));
+            i += 1;
+            continue;
+          }
+          let end = i;
+          while (end < pages.length && pages[end]?.group === group) {
+            end += 1;
+          }
+          const members = pages.slice(i, end);
+          const here = members.some((entry) => entry.output === input.output);
+          items.push(
+            `<li><details class="nav-group"${here ? " open" : ""}><summary>${escapeHtml(group)}</summary><ul>${members.map(entryItem).join("")}</ul></details></li>`,
+          );
+          i = end;
+        }
+        return `<details class="nav-section"${open ? " open" : ""}><summary>${escapeHtml(section.title)}</summary><ul>${items.join("")}</ul></details>`;
       });
   return `<nav class="sidebar" id="sidebar" aria-label="Site">
 <div class="sidebar-primary">${primaryLinks(input)}<a href="${REPOSITORY_URL}">GitHub</a><a href="${DISCORD_URL}">Discord</a></div>

@@ -181,7 +181,7 @@ export function renderHome(input: HomeInput): string {
 <a class="button button-primary" href="${pageUrl("tour/index.html")}">Take the tour</a>
 <a class="button" href="${pageUrl("playground.html")}">Open the playground</a>
 </div>
-<p class="hero-links"><a href="${pageUrl("guide/learn-in-10-minutes.html")}">Learn in 10 minutes</a><a href="${pageUrl("spec/index.html")}">Read the spec</a></p>
+<p class="hero-links"><a href="${pageUrl("guide/learn-in-10-minutes.html")}">Learn in 10 minutes</a><a href="${pageUrl("guide/index.html")}">Read the guide</a></p>
 </div>
 <div class="hero-art">
 ${logoSvg({ id: "hero-logo", variant: "full", className: "hero-logo" })}

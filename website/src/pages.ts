@@ -14,6 +14,8 @@ export interface PageSource {
   readonly navTitle: string;
   /** Sidebar section. */
   readonly section: string;
+  /** A collapsible group inside the section, such as the spec's "Language". */
+  readonly group?: string;
   /**
    * Set for a page that no Markdown file holds: the build generates its
    * Markdown, and renders it as if it were `source`.
@@ -99,6 +101,8 @@ const page = (source: string, output: string, navTitle: string, section: string)
   section,
 });
 
+const grouped = (entry: PageSource, group: string): PageSource => ({ ...entry, group });
+
 /** Every rendered page, in reading order. */
 export const PAGES: readonly PageSource[] = [
   page("README.md", "index.html", "Home", "Start"),
@@ -125,32 +129,42 @@ export const PAGES: readonly PageSource[] = [
   ),
   page("website/guide/USING_HD.md", "guide/using-hd.html", "Using hd", "Guide"),
   page("website/guide/HOST_TRAITS.md", "guide/host-traits.html", "Host Traits", "Guide"),
-  page("spec/README.md", "spec/index.html", "Specification", "Reference"),
-  // The number comes from the file name, so a removed chapter (13, GADTs)
-  // renumbers nothing and every URL stays.
-  ...SPEC_CHAPTERS.map(([file, title]) =>
-    page(
-      `spec/lang/${file}.md`,
-      `spec/${file}.html`,
-      `${Number(file.slice(0, 2))}. ${title}`,
-      "Reference",
-    ),
-  ),
-  {
-    ...page("spec/GLOSSARY.md", "spec/glossary.html", "Glossary", "Reference"),
-    generated: "glossary",
-  },
-  page("spec/STYLE.md", "spec/style.html", "Specification Style Guide", "Reference"),
-  page("spec/std/README.md", "spec/std/index.html", "Standard Library", "Standard Library"),
-  ...STD_CHAPTERS.map(([module, title]) =>
-    page(`spec/std/${module}.md`, `spec/std/${module}.html`, title, "Standard Library"),
-  ),
-  page("spec/cli/README.md", "spec/cli/index.html", "Command Line", "Command Line"),
-  page("spec/cli/command-line.md", "spec/cli.html", "Commands", "Command Line"),
   {
     ...page("bench/metrics/README.md", "metrics.html", "Daily Metrics", "Project"),
     generated: "metrics",
   },
+  // The specification is reference material: one section, closed by default.
+  page("spec/README.md", "spec/index.html", "Overview", "Spec"),
+  // The number comes from the file name, so a removed chapter (13, GADTs)
+  // renumbers nothing and every URL stays.
+  ...SPEC_CHAPTERS.map(([file, title]) =>
+    grouped(
+      page(
+        `spec/lang/${file}.md`,
+        `spec/${file}.html`,
+        `${Number(file.slice(0, 2))}. ${title}`,
+        "Spec",
+      ),
+      "Language",
+    ),
+  ),
+  grouped(page("spec/cli/README.md", "spec/cli/index.html", "Overview", "Spec"), "Command Line"),
+  grouped(page("spec/cli/command-line.md", "spec/cli.html", "Commands", "Spec"), "Command Line"),
+  grouped(
+    page("spec/std/README.md", "spec/std/index.html", "Overview", "Spec"),
+    "Standard Library",
+  ),
+  ...STD_CHAPTERS.map(([module, title]) =>
+    grouped(
+      page(`spec/std/${module}.md`, `spec/std/${module}.html`, title, "Spec"),
+      "Standard Library",
+    ),
+  ),
+  {
+    ...page("spec/GLOSSARY.md", "spec/glossary.html", "Glossary", "Spec"),
+    generated: "glossary",
+  },
+  page("spec/STYLE.md", "spec/style.html", "Style Guide", "Spec"),
 ];
 
 /** The playground wrapper page, generated rather than rendered from Markdown. */

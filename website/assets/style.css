@@ -521,6 +521,50 @@ pre {
   border-left: 2px solid var(--accent);
 }
 
+/* A group inside a section (the spec's Language, Command Line, Standard
+   Library): a quieter summary on the same rule as the items, its pages
+   indented one step. */
+.nav-group summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-left: 8px;
+  padding: 3px 8px 3px 12px;
+  color: var(--text-soft);
+  font-size: 14px;
+  line-height: 1.5;
+  border-left: 1px solid var(--border);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.nav-group summary::-webkit-details-marker {
+  display: none;
+}
+
+.nav-group summary::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid var(--text-soft);
+  border-bottom: 1.5px solid var(--text-soft);
+  transform: rotate(-45deg);
+  transition: transform 0.15s;
+}
+
+.nav-group[open] summary::after {
+  transform: rotate(45deg);
+}
+
+.nav-group summary:hover {
+  color: var(--text);
+}
+
+.nav-group ul {
+  margin-left: 12px;
+}
+
 .sidebar code {
   font-size: 0.92em;
 }
