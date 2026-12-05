@@ -29,6 +29,8 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+## v0.0.9 — 2026-12-05
+
 ### `@must_use` is a compiler decorator
 
 - **Breaks:** a `@must_use` line that called your own function named
