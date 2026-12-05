@@ -43,7 +43,9 @@ top_level_statement = suite_statement
 6. r[grammar.suite.methods] Methods occur inside trait and implementation declarations through their dedicated grammar productions.
 7. r[grammar.limit.nesting] An implementation may limit how deeply brackets, suites, closures, and string interpolations nest within one another. The limit is implementation-defined.
 8. r[grammar.limit.nesting.error] Source that nests deeper than that limit is an error, reported on the first construct past it. Error: `nesting-too-deep`.
-9. r[grammar.limit.chain] An implementation may limit how many binary operators, prefix operators and postfix operations lie on one path from an expression down to an operand, brackets included. A prefix operator such as `*`, `-` or `&mut` is one link, and so is `**`, a binary operator. A call of a member or a path is one operation with its name. The same limit applies to the `?` marks after one type. The limit is implementation-defined: `hd` allows 10,000, and the browser build of the compiler allows 500, because its engine's stack is fixed.
+9. r[grammar.limit.chain] An implementation may limit how many binary operators, prefix operators and postfix operations lie on one path from an expression down to an operand, brackets included. A prefix operator such as `*`, `-` or `&mut` is one link, and so is `**`, a binary operator. A call of a member or a path is one operation with its name.
+
+   The same limit applies to the `?` marks after one type. The limit is implementation-defined: `hd` allows 10,000, and the browser build of the compiler allows 500, because its engine's stack is fixed.
 10. r[grammar.limit.chain.error] An expression or a type suffix past that limit is an error, reported on the first operator, postfix operation or `?` past it, the 10,001st in `hd` and the 501st in the browser build. Error: `nesting-too-deep`.
 
 ### Error Recovery
@@ -67,7 +69,7 @@ fn checked() -> string:
 
 1. r[grammar.recovery.statement] After the first parsing error in a statement, an implementation must suppress further parsing errors rooted in that statement.
 2. r[grammar.recovery.unclosed] After an `unclosed-delimiter` error, an implementation must suppress parsing errors on later lines within that delimiter.
-3. r[grammar.recovery.item] A top-level item whose source holds a parsing error is not checked, and a use of a name it declares or binds reports nothing more. Every other top-level item of the file is checked. An item's source runs from its first token to the next top-level item, and an error found while parsing an item is its own wherever it is reported: in `enum impl`, the missing name reported at `impl` is the enum's.
+3. r[grammar.recovery.item] A top-level item whose source holds a parsing error is not checked, and a use of a name it declares or binds reports nothing more. Every other top-level item of the file is checked. An item's source runs from its first token to the next top-level item. An error found while parsing an item belongs to that item wherever it is reported. In `enum impl`, the missing name reported at `impl` is the enum's.
 
 > **Why.** One diagnostic identifies the root cause without presenting its
 > syntactic fallout as independent mistakes. Checking the other items
@@ -1596,7 +1598,7 @@ See also: [Prefixed Strings](01-lexical-structure.md#prefixed-strings).
 
 1. r[grammar.primary.resolution] Name resolution distinguishes a data expression from a map expression and an enum variant selection from ordinary field access.
 2. r[grammar.primary.function-type-argument] Each function type argument is a type or the inference placeholder `_`.
-3. r[grammar.primary.placeholder] Inside a body, the placeholder may also be a type argument at any depth of a `let` annotation or of a function type argument, as in `let names: List[_] = ...` and `collect::[Map[_, _]]()`; anywhere else it is a syntax error ([`types.generic.placeholder.local`](04-type-system.md#r-types.generic.placeholder.local)).
+3. r[grammar.primary.placeholder] Inside a body, the placeholder may also be a type argument at any depth of a `let` annotation or of a function type argument, as in `let names: List[_] = ...` and `collect::[Map[_, _]]()`. Anywhere else it is a syntax error ([`types.generic.placeholder.local`](04-type-system.md#r-types.generic.placeholder.local)).
 4. r[grammar.primary.qualified-type-arguments] In a qualified call such as `Type::name::[T](...)`, `Trait::name::[T](...)`, or `Type::name!::[T](...)`, type arguments of the qualifying type or trait stay before the member's `::`. One example is `Add::[Money]::add`.
 5. r[grammar.primary.member-type-arguments] Method-level type arguments follow the member name, as in the dot call `parser.parse::[User](text)`.
 6. r[grammar.primary.member-type-arguments.rules] That list is valid only when the selected member is generic, and it follows the explicit-list rules of [Generic Functions](07-functions.md#generic-functions).

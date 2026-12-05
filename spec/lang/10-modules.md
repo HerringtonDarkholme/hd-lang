@@ -682,7 +682,7 @@ the same siblings.
 
 ### Module Graph
 
-1. r[module.cycle.edge] The **module graph** of a package has an edge from module `M` to a different module `N` when a use in `M` names `N`: the module of a grouped use, the module a single use names, or the module that holds the declaration a single use names. The edge goes to `N` even when `N` only re-exports the name with `pub use`. So `use std.collections.UniqList` is an edge to `std.collections`.
+1. r[module.cycle.edge] The **module graph** of a package has an edge from module `M` to a different module `N` when a use in `M` names `N`. Here `N` is the module of a grouped use, the module a single use names, or the module that holds the declaration a single use names. The edge goes to `N` even when `N` only re-exports the name with `pub use`. So `use std.collections.UniqList` is an edge to `std.collections`.
 2. r[module.cycle.edge.no-pub-use] A `pub use` line makes no edge.
 3. r[module.cycle.edge.namespace] A use that names a module itself, such as `use pkg.shop`, makes an edge to that module.
 4. r[module.cycle.same-package] Only uses of the package's own modules make edges. Uses of `std` and of dependencies make none.
@@ -770,7 +770,7 @@ decides which loops are allowed.
 ### Cycle Diagnostic
 
 1. r[module.cycle.diagnostic.report] The `module-cycle` diagnostic is reported once for each strongly connected group of the module graph that no sibling group holds.
-2. r[module.cycle.diagnostic.entry] Its modules `u` and `v` are the group's first module in path order that is no sibling of some module of the group, and the first module in path order that is no sibling of `u`. Its edge is the last edge of a shortest path from `v` to `u`, and it is reported at that edge's `use` line.
+2. r[module.cycle.diagnostic.entry] Its module `u` is the group's first module in path order that is no sibling of some module of the group. Its module `v` is the first module in path order that is no sibling of `u`. Its edge is the last edge of a shortest path from `v` to `u`, and it is reported at that edge's `use` line.
 3. r[module.cycle.diagnostic.shortest-loop] It must show a shortest path from `u` to `v` and then the path from `v` back to `u`, each edge with its `use` line.
 4. r[module.cycle.diagnostic.group] It must show the number of modules in the group.
 5. r[module.cycle.diagnostic.help] Its help must name the declarations that one shown edge between two modules that are no siblings names, to move into a module both sides use. That edge is the one whose `use` line names the fewest declarations; on a tie, the edge the diagnostic is reported at, then the first one shown.
@@ -1870,7 +1870,9 @@ pub fn held_locks_add(delta: i32) -> void
 ```
 
 1. r[module.rt.thread.heap] A program that may start a thread has one heap, which every thread reads and writes. Each thread runs its own program instance. Its top-level bindings are on that heap, so every thread sees the values the first thread's inits gave them. The storage of the runtime modules is each instance's own, as [`fn.crossing.global.runtime`](07-functions.md#r-fn.crossing.global.runtime) states. A program whose reachable code never starts a thread keeps a heap of its own, and its build is the same as without this rule.
-2. r[module.rt.thread.spawn] `new_block[T]()` returns a thread's block, with two owners, its caller and its thread, for work that returns a `T`. `std.thread` moves a `Send` closure into it and asks the host for a thread whose instance runs `run[T](block)`. That instance's runtime modules run their inits first, then the closure, which gives its value to the block. Then the thread ends, in one step that also ends its owner, and its heap retires. Its frames take a region of 1 MiB of the heap. When the host starts no threads, `run_here[T](block)` runs the closure on the calling thread, which then is a thread that ended.
+2. r[module.rt.thread.spawn] `new_block[T]()` returns a thread's block, with two owners, its caller and its thread, for work that returns a `T`. `std.thread` moves a `Send` closure into it and asks the host for a thread whose instance runs `run[T](block)`. That instance's runtime modules run their inits first, then the closure, which gives its value to the block.
+
+   Then the thread ends, in one step that also ends its owner, and its heap retires. Its frames take a region of 1 MiB of the heap. When the host starts no threads, `run_here[T](block)` runs the closure on the calling thread, which then is a thread that ended.
 3. r[module.rt.thread.wait] `wait(thread)` waits until the thread of `thread` ends. It returns `true` when its closure returned, and `false` when the thread's instance stopped first, by a panic or any other stop. After `true`, `take[T](thread)` gives the closure's value, once.
 4. r[module.rt.thread.running] `running(thread)` returns the block's state word while the thread of `thread` runs, and 0 once it ended. `std.thread` waits for the word to change without blocking its thread: a host operation completes when it no longer holds what `running` returned, or a notify there wakes it. `std.sync`'s `AsyncMutex` waits on a waiter's word by the same operation. On Node it is `Atomics.waitAsync`; on wasmtime, one waiter thread per waiting task that wakes the instance's reactor. Cancelling the wait ends that operation at once.
 5. r[module.rt.thread.abandon] `abandon[T](thread)` gives up the closure's value unless `take` took it: the caller drops it when the closure already returned, and else the thread drops it when the closure returns.
@@ -1890,16 +1892,18 @@ pub fn held_locks_add(delta: i32) -> void
 > value half written. Rust poisons the lock, so each later locker gets an
 > error and, as a rule, panics in turn: one failure becomes many, the
 > outcome Armin Ronacher's "Abolish Lock Poisoning" (2026) calls the
-> worst. Rule 8 is what Rust gives when a guard's `Drop` calls
+> worst.
+>
+> Rule 8 is what Rust gives when a guard's `Drop` calls
 > `process::abort()` while `thread::panicking()`: no waiter hangs, and none
 > reads the half-written value. Its cost is one add and one subtract per
 > lock, and one read of the count when an instance stops.
 
 ### Typed Memory
 
-`std.rt.memory` also declares a pointer type, whose intrinsics read,
-write and lend a value of any type `T` in the heap, a raw buffer with room
-for such values, and two views of a string's bytes:
+`std.rt.memory` also declares a pointer type whose intrinsics read,
+write and lend a value of any type `T` in the heap. It also declares a raw
+buffer with room for such values and two views of a string's bytes:
 
 ```text
 pub struct Ptr[T < ?Copy]:
@@ -1955,7 +1959,7 @@ pub fn new_string(len: usize) -> string
 19. r[module.rt.buffer.borrowed-access] `capacity` and `at` take `&self`, and `grow` takes `&mut self`, so a call borrows the buffer, and only a writable buffer moves its room.
 20. r[module.rt.buffer.new] `Buffer::new(capacity)` returns a buffer with room for `capacity` values of `T`, none of which holds a value. A capacity whose bytes do not fit the heap panics. Panic: `heap-exhausted`.
 21. r[module.rt.buffer.at] `b.at(index)` returns the `Ptr[T]` of value `index` of the buffer's room: `b.at(0).offset(index)`. It checks no bound; reads and writes through it follow [`module.rt.ptr.holds`](#r-module.rt.ptr.holds).
-22. r[module.rt.buffer.grow] `b.grow(capacity)`, for a `capacity` above `b.capacity()`, moves the bytes of the room to a new room for `capacity` values and frees the old one, so each value moves to the same index of the new room. A smaller `capacity` has no effect. A capacity whose bytes do not fit the heap panics. Panic: `heap-exhausted`.
+22. r[module.rt.buffer.grow] `b.grow(capacity)`, for a `capacity` above `b.capacity()`, moves the bytes of the room to a new room for `capacity` values and frees the old one. Each value moves to the same index of the new room. A smaller `capacity` has no effect. A capacity whose bytes do not fit the heap panics. Panic: `heap-exhausted`.
 23. r[module.rt.buffer.drop] `Buffer[T]` implements [`Drop`](#r-module.rt.drop.decl): dropping a buffer frees its room and drops none of the values in it. `grow` frees the old room the same way. The std type that holds a buffer drops those values first.
 24. r[module.rt.string.bytes] `string_bytes(text)` returns the `Ptr[u8]` of the first of the `text.len()` bytes of `text`'s UTF-8 encoding. The bytes stay at that address while `text` or a copy of it lives.
 25. r[module.rt.string.new] `new_string(len)` returns a new string of `len` bytes, whose values are unspecified until written. `new_string(0)` returns the empty string.
@@ -1964,9 +1968,9 @@ pub fn new_string(len: usize) -> string
 > **Note.** A read and a write of the same value back move it out, and a
 > read whose result is discarded drops the value in place.
 
-> **Why.** These are Rust's `ptr::read`, `ptr::write` and `&*ptr`: one
-> count per value held, moved by a read and taken by a write, so std's
-> collections place, move, lend and drop their elements with no other
+> **Why.** These are Rust's `ptr::read`, `ptr::write` and `&*ptr`. One
+> count per value held is moved by a read and taken by a write. This lets
+> std's collections place, move, lend and drop their elements with no other
 > intrinsic. A buffer is Rust's `RawVec`: it owns memory and nothing in
 > it, so the collection over it owns its length and its elements.
 > The two string views are Go's `rawstring` and `unsafe.StringData`, so
@@ -2727,7 +2731,9 @@ pub trait Vault:  # a host capability of the selected runtime profile
 6. r[module.boundary.public] A struct type whose fields are all `pub` crosses in either direction without either trait. An enum's payloads have no visibility, so they need neither trait.
 7. r[module.boundary.direction] A registered function's arguments cross into hd, and its result crosses out. A host capability method's arguments cross out of hd, and its result crosses in.
 8. r[module.boundary.error] A boundary signature whose type, or a type inside it, would cross without the trait its direction needs is an error, reported at that signature. Error: `boundary-private-field`.
-9. r[module.boundary.not-safe.error] A host capability method signature whose type, or a type inside it, is not boundary-safe is an error, reported at that signature. Such types are a function or closure type, a suspension, a provider context `$.Context[$ Row]` (its requirement bindings are no data, by [`module.boundary.rows`](#r-module.boundary.rows)), `never` anywhere but the method's whole result, and a local reference `&T` to anything but a host handle. A union is not boundary-safe when one of its members is not. So is any trait value an argument passes to the host, and a returned trait value of a std trait that is not a host handle trait. Error: `boundary-not-safe`.
+9. r[module.boundary.not-safe.error] A host capability method signature whose type, or a type inside it, is not boundary-safe is an error, reported at that signature.
+
+   Such types are a function or closure type, a suspension, and a provider context `$.Context[$ Row]` (its requirement bindings are no data, by [`module.boundary.rows`](#r-module.boundary.rows)). They also include `never` anywhere but the method's whole result, and a local reference `&T` to anything but a host handle. A union is not boundary-safe when one of its members is not. So is any trait value an argument passes to the host, and a returned trait value of a std trait that is not a host handle trait. Error: `boundary-not-safe`.
 
 > **Why.** A host is one more format. A type's `serialize` decides what
 > leaves hd, and only its `deserialize` can rebuild private state on the

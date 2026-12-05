@@ -72,7 +72,7 @@ fn messages(parts: List[List[u8]]) -> List[List[u8]]:
 5. r[std-compress.compress.cost] `compress` takes time linear in its input for each level. It holds a 96 KiB window, the match tables and the output.
 6. r[std-compress.compressor] `Compressor` is a struct with private fields. It is not `Copy`. `Compressor::new(format: Format, level: Level = Level::default()) -> Compressor` returns an encoder that has seen no input.
 7. r[std-compress.compressor.compress] `compress(&mut self, input: List[u8]) -> List[u8]` adds `input` and returns the stream bytes that are ready, often none.
-8. r[std-compress.compressor.flush] `flush(&mut self) -> List[u8]` returns every stream byte owed for the input so far, ending with an empty stored block on a byte boundary, zlib's `Z_SYNC_FLUSH`: a decoder given every byte returned so far decodes all the input so far.
+8. r[std-compress.compressor.flush] `flush(&mut self) -> List[u8]` returns every stream byte owed for the input so far, ending with an empty stored block on a byte boundary, zlib's `Z_SYNC_FLUSH`. A decoder given every byte returned so far decodes all the input so far.
 9. r[std-compress.compressor.finish] `finish(&mut self) -> List[u8]` ends the stream with its final block and returns the last bytes. A call of `compress`, `flush` or `finish` after `finish` panics. Panic: `explicit-panic`.
 10. r[std-compress.compressor.pieces] The bytes all calls return, in order, form one stream that decodes to all the input in order, however the input is split.
 
@@ -86,7 +86,14 @@ fn messages(parts: List[List[u8]]) -> List[List[u8]]:
 1. r[std-compress.decompress] `decompress(bytes: List[u8], format: Format, max_size: usize) -> Result[List[u8], CompressError]` returns the bytes that the one stream in `bytes` encodes.
 2. r[std-compress.decompress.bound] When the stream encodes more than `max_size` bytes, `decompress` returns `.Err(.TooLarge(max_size))`. It decodes at most `max_size + 1` bytes first, so its time and memory follow the bound, not the stream's claim.
 3. r[std-compress.decompress.end] When `bytes` ends before the stream's end, its trailer included, `decompress` returns `.Err(.UnexpectedEnd)`. When bytes follow the end of a raw or zlib stream, it returns `.Err(.Corrupt(offset))` with the offset of the first of them; after a gzip member they are the next member.
-4. r[std-compress.decompress.corrupt] Data that breaks a rule of RFC 1951 is `.Err(.Corrupt(offset))`, where `offset` is the number of input bytes the decoder had read. These are corrupt: block type 3; a stored block whose length and its complement disagree; more than 286 literal or 30 distance codes; an over-subscribed or incomplete code; a repeat with no previous length, or past the last length; a code the block does not define; a distance past the start of the output.
+4. r[std-compress.decompress.corrupt] Data that breaks a rule of RFC 1951 is `.Err(.Corrupt(offset))`, where `offset` is the number of input bytes the decoder had read. These are corrupt:
+   - Block type 3.
+   - A stored block whose length and its complement disagree.
+   - More than 286 literal or 30 distance codes.
+   - An over-subscribed or incomplete code.
+   - A repeat with no previous length, or past the last length.
+   - A code the block does not define.
+   - A distance past the start of the output.
 5. r[std-compress.decompress.degenerate] As in zlib and Go, a code with one symbol of length 1 is complete. A distance code with no symbols is valid until a match uses it.
 6. r[std-compress.inflate.codes] Literal, length and distance codes are decoded by table lookup, whose tables the decoder builds once per block. A match's bytes are copied inside the decoder's window, and a match that does not overlap its source is one `memory.copy`.
 7. r[std-compress.decompress.cost] `decompress` takes time linear in its input and output. It holds one copy of the input, a 96 KiB window, and the output.

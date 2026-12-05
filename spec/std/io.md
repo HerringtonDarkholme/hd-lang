@@ -58,7 +58,7 @@ fn count_bytes![R < Read](source: &mut R) -> Result[usize, IoError]:
 8. r[std-io.read.pending-dropped] Bytes that reach the file after its dispose are dropped, so no `read!` returns them.
 
 > **Why.** Go's `io.Reader` and Rust's `Read` fill a caller's buffer and
-> report a count. hd has no borrowed byte buffers at the host boundary,
+> report a count. The hd host boundary has no borrowed byte buffers,
 > so the chunk is the result, as Deno's `read` and Python's `read(n)`
 > return it.
 

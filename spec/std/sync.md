@@ -120,9 +120,9 @@ fn publish(ready: &Atomic[bool], seen: &Atomic[u32]) -> u32:
 2. r[std-sync.ordering.invalid] An ordering that its operation's enum lacks, such as a `.Release` load or an `.Acquire` store, is an error. Error: `unknown-variant`.
 3. r[std-sync.ordering.strongest] Each ordering is at least as strong as it says: every step is sequentially consistent ([`module.rt.memory.atomic`](../lang/10-modules.md#r-module.rt.memory.atomic)).
 
-> **Why.** Rust's names, and its rule that a load cannot release and a
-> store cannot acquire, which Rust checks at run time and hd at compile
-> time, by a separate enum per operation, as Swift's
+> **Why.** The names and rules follow Rust: a load cannot release and a
+> store cannot acquire. Rust checks this at run time. A separate enum per
+> operation lets hd check it at compile time, as Swift's
 > `AtomicLoadOrdering`, `AtomicStoreOrdering` and `AtomicUpdateOrdering`
 > do. Wasm runs every atomic as sequentially consistent, as Rust's
 > `wasm32` atomics do for every ordering. The argument stays for a
@@ -171,15 +171,16 @@ fn keep(seen: &Mutex[UniqList[u32]], page: u32) -> usize:
 11. r[std-sync.mutex.send] `Mutex[T]` is `Send` and `Sync`, by explicit implementations, and never `Wire`. So threads may lend one, and a crossing closure may reach a top-level one.
 
 > **Why.** Rust's `Mutex` hands out a guard and a `Result` that a
-> panicking holder poisons. hd's lock is a closure, as Swift's
+> panicking holder poisons. The hd lock is a closure, as Swift's
 > `Mutex.withLock` is, so no `&mut T` outlives the lock and no lock is
 > held across a `!`. The value holds no counted buffer because counts
 > are never atomic ([`module.marker.send.counts`](../lang/10-modules.md#r-module.marker.send.counts)):
 > a copy of a counted value out of the lock would change a count that
-> another thread changes at once. The lock word is Drepper's three
-> states, as Rust's `futex` mutex on Linux and `wasm32`: one
-> compare-exchange to lock and one swap to unlock, uncontended; a waiter
-> reads the word 100 times, then waits on it.
+> another thread changes at once.
+>
+> The lock word is Drepper's three states, as Rust's `futex` mutex on
+> Linux and `wasm32`. An uncontended lock uses one compare-exchange to lock
+> and one swap to unlock. A waiter reads the word 100 times, then waits on it.
 
 ## AsyncMutex
 
@@ -222,7 +223,9 @@ fn send!(frame: u32) -> u32 $ Clock:
 > first-out line, as tokio's and Kotlin's `Mutex` are: a holder that finds
 > one hands it the lock and never frees it, so no newcomer passes a
 > waiter. Cancelling a waiter is Kotlin's prompt cancellation and
-> tokio's dropped `Acquire`. An uncontended `lock!` adds one
+> tokio's dropped `Acquire`.
+>
+> An uncontended `lock!` adds one
 > compare-exchange in and one out to the call of `body`, and no
 > allocation. A waiter costs one
 > 16-byte node and one wait on its word: `Atomics.waitAsync` on Node and

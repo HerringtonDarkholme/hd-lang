@@ -728,7 +728,9 @@ JSON reads the form that it writes for a derived `Serialize`:
 8. r[std-json.derive.from-json.enum] An enum reads a `Text`, or an `Object` with exactly one key. The text or the key is the variant's name. Any other value is a `WrongType`.
 9. r[std-json.derive.from-json.name-only] A `Text` reads as an `Object` whose one key is that text and whose value is an empty `Object`.
 10. r[std-json.derive.from-json.unknown-variant] A name that is not a variant of the enum is an `UnknownVariant` at the enum value's path.
-11. r[std-json.derive.from-json.included-payload-form] A variant payload has the form selected by the members included in its serde view. A variant with no included positional member and no named member reads the name-only form. One included positional member and no named member reads its direct value. Several included positional members and no named member read an `Array` of exactly that included length. A named or mixed variant reads an `Object`. A wrong payload shape or tuple length is a `WrongType` at the variant-name path segment. Object members read as a struct's do under that segment.
+11. r[std-json.derive.from-json.included-payload-form] A variant payload has the form selected by the members included in its serde view. A variant with no included positional member and no named member reads the name-only form. One included positional member and no named member reads its direct value. Several included positional members and no named member read an `Array` of exactly that included length.
+
+    A named or mixed variant reads an `Object`. A wrong payload shape or tuple length is a `WrongType` at the variant-name path segment. Object members read as a struct's do under that segment.
 
 ```text
 use std.encoding.json.{decode, JsonError}
