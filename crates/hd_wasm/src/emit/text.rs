@@ -36,7 +36,7 @@ impl Em<'_, '_, '_> {
                 self.push(*one)?;
                 return self.store(i);
             }
-            _ => {}
+            [_, _, ..] => {}
         }
         if let [left, right] = parts {
             if let Some(args) = self.appended_place(i, *left, *right)? {
