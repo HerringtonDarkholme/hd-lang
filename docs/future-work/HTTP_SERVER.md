@@ -1,22 +1,24 @@
 # The Built-In HTTP Server
 
-Status: accepted, 2026-12-05; domain: `std.http` (stdlib tier) and the
-`HttpServer` host capability (CLI tier). It applies the
-owner's decisions of 2026-12-05. Under review: [spec/std/http.md](../../spec/std/http.md),
-[spec/std/net.md](../../spec/std/net.md), [package host capabilities](../compiler/package-host-capabilities.md)
-and hd-server-sdk's [design record](https://github.com/HerringtonDarkholme/hd-server-sdk/blob/main/docs/SERVER_APPLICATIONS.md).
+Status: built through phase 6, 2026-12-05; phase 7 (hd-server-sdk) is pending.
+The owner's decisions of 2026-12-05 are implemented in
+[`std.http`](../../lib/std/http.hd) and both hosts. The authoritative API,
+rules and checked examples are in [spec/std/http.md](../../spec/std/http.md);
+listen addresses and grants are in [Server Address](../../spec/cli/command-line.md#server-address).
+The SDK migration follows its [design record](https://github.com/HerringtonDarkholme/hd-server-sdk/blob/main/docs/SERVER_APPLICATIONS.md).
 
 ## The Proposal
 
-`std.http` gains `serve!`, which runs a handler for every request until the
+`std.http` provides `serve!`, which runs a handler for every request until the
 host stops. Node and Wasmtime provide the server, so `hd run` serves on
 either engine. Shared state is an effect provided in `main`. Request context
 is the `RequestInfo` effect, which `serve!` provides per request. A `Body` can
-be a pipe that the response streams. hd-server-sdk keeps only its Vercel and
-Cloudflare adapters, which implement std's host trait `WireServer`.
+be a pipe that the response streams. In pending phase 7, hd-server-sdk will
+keep its Vercel and Cloudflare adapters, implementing std's `WireServer`,
+and delete its duplicated server code.
 
 ```text
-use std.http.{HttpServer, Request, Response, serve}   # checked in the package as pkg.server
+use std.http.{HttpServer, Request, Response, serve}
 
 fn hello!(_request: Request) -> Response:
     Response::status(.Ok).set_text("hello")
@@ -25,10 +27,12 @@ pub fn main!() -> void $ HttpServer:
     serve!(hello).expect("server")
 ```
 
-`hd run` serves on `127.0.0.1:8080` until Ctrl-C or SIGTERM, and the same
-build deploys through hd-server-sdk. Signatures and examples are the
-checked package [http-server/](http-server/): run `hd check --tests` and
-`hd fmt --check` there. Every block below is quoted from it.
+With the default grant, `hd run` serves on `127.0.0.1:8080` until Ctrl-C
+or SIGTERM. The SDK adapters remain the phase 7 deployment work.
+Complete checked examples now live beside the rules in the
+[HTTP chapter](../../spec/std/http.md#serving), and the implementation is
+[`lib/std/http.hd`](../../lib/std/http.hd). The excerpts below link to those
+complete examples.
 
 ## Owner Decisions
 
@@ -44,7 +48,7 @@ The handler row `$ R + RequestInfo` is accepted with the design.
 
 ## Problems It Solves
 
-| Program | Today | With the proposal |
+| Program | Before the std server | Built std server |
 | --- | --- | --- |
 | a JSON API run with `hd run` | needs hd-server-sdk, its host trait grant and Node: Wasmtime refuses a package host trait with no C provider | `serve!(todos)` on either engine (`run_todos!`) |
 | state shared by requests | `serve!(4, box(state), handle)` with `&mut S`; the deployed copy has another state that the type hides | `$ Store`: memory locally, KV when deployed, a fake in tests (`MemoryStore`) |
@@ -63,10 +67,12 @@ The handler row `$ R + RequestInfo` is accepted with the design.
 | `Body::pipe`, `BodySink`, `Body.reader()`, `BodyReader` | streamed bodies, out and in |
 
 **The handler row.** `serve!` provides `RequestInfo` around each call, so
-`main` provides only `R`. This adds `RequestInfo` to the decided signature;
-a handler with a smaller row still matches (probed on the current build).
+`main` provides only `R`. A handler with a smaller row still matches the
+[declared handler type](../../spec/std/http.md#r-std-http.serve.decl).
 
-**State is an effect.** The JSON API names `$ Store`; `main` installs one:
+**State is an effect.** The JSON API names `$ Store`; `main` installs one.
+The [complete example](../../spec/std/http.md#state-as-an-effect) includes
+both routes, the memory provider and its test:
 
 ```text
 fn todos!(request: Request) -> Response $ Store + Console + RequestInfo:
@@ -76,7 +82,7 @@ fn todos!(request: Request) -> Response $ Store + Console + RequestInfo:
             match $.use(Store).get!(id):
                 .Some(todo) => Response::status(.Ok).set_json(todo)
                 .None => Response::status(.NotFound)
-        _ => Response::status(.NotFound)   # POST /todos: in the package
+        _ => Response::status(.NotFound)   # POST /todos: see the complete example
 
 pub fn run_todos!() -> Result[void, ServerError] $ HttpServer + Console:
     server := $.use(HttpServer).with_limits(ServerLimits { concurrency: 16 })
@@ -90,7 +96,9 @@ instance; a read, a wait and a write are not.
 **Streaming out.** A suspension binds its providers when it is made
 ([`req.bind.construction`](../../spec/lang/11-requirements-and-suspension.md#r-req.bind.construction)),
 so the handler makes the producer and hands it to `wait_until`. This is the
-Workers idiom of a `TransformStream` written under `ctx.waitUntil`:
+Workers idiom of a `TransformStream` written under `ctx.waitUntil`.
+The [streaming example](../../spec/std/http.md#streamed-bodies) includes the
+producer and a test of the finished body:
 
 ```text
 fn events!(request: Request) -> Response $ Clock + RequestInfo:
@@ -105,10 +113,13 @@ chunks are unsent. `bytes()` on an unfinished pipe is `BodyError.Streamed`.
 
 **Streaming in.** The host reads up to `limits.body` (1 MiB) before the
 handler. Past that, `bytes`, `text`, `json` and `form` return the new
-`BodyError.TooLarge(limit)`, and `reader()` streams the whole upload.
+`BodyError.TooLarge(limit)`, and `reader()` streams the whole upload. The
+[upload and download example](../../spec/std/http.md#streamed-bodies) hashes
+an upload and feeds a download from a file.
 
 **Testing.** `ScriptedServer` admits queued requests in order and stops
-when the queue is empty, so `serve!` returns:
+when the queue is empty, so `serve!` returns. This excerpt is from the
+[state-and-test example](../../spec/std/http.md#state-as-an-effect):
 
 ```text
 it("creates a todo, then reads it back"):
@@ -131,10 +142,10 @@ private hd adapter makes it an `HttpServer`, as `host_provider` does for `Http`.
 
 | Host | Provides `WireServer` with |
 | --- | --- |
-| Wasmtime (`hd run`) | Rust in `hd_run_wasmtime/src/server/`, on the existing current-thread tokio runtime (Question 1) |
-| Node (`--engine node`) | `node:http` in a new `server.ts` in the Node host, moved from the SDK's `providers/node.ts` |
-| Vercel (SDK) | the SDK's Node function and its supervisor: one request per worker |
-| Cloudflare (SDK) | the SDK's Fetch adapter: eight per isolate, `ctx.waitUntil`, `scoped` handles |
+| Wasmtime (`hd run`) | [Rust provider](../../crates/hd_run_wasmtime/src/server/mod.rs), on the current-thread tokio runtime, with hyper HTTP/1.1 |
+| Node (`--engine node`) | [`node:http` binding](../../host/node-server.ts) over the [server engine](../../host/server.ts) |
+| Vercel (SDK, phase 7 pending) | the SDK's Node function and its supervisor: one request per worker |
+| Cloudflare (SDK, phase 7 pending) | the SDK's Fetch adapter: eight per isolate, `ctx.waitUntil`, `scoped` handles |
 
 **Limits.** The host enforces each one, and each is a stdlib-tier rule:
 
@@ -148,13 +159,15 @@ private hd adapter makes it an `HttpServer`, as `host_provider` does for `Http`.
 | `body` | 1 MiB | whole-body readers return `TooLarge` |
 | `headers` | 64 KiB | the client gets 431 before the handler |
 
-Rules take this shape:
-
-1. r[std-http.serve.admission] A request that arrives while `concurrency` requests are in progress gets 503 with `Retry-After: 1`, and no handler runs.
-2. r[std-http.serve.deadline] A handler that has not returned `deadline` after its request was admitted is cancelled, and the client gets 504.
-3. r[std-http.body.too-large] `bytes`, `text`, `json` and `form` on a body longer than `body` bytes return `BodyError.TooLarge(body)`.
+The built rules are [admission](../../spec/std/http.md#r-std-http.limits.admission),
+[request deadlines](../../spec/std/http.md#r-std-http.serve.deadline), and
+[whole-body limits](../../spec/std/http.md#r-std-http.body.too-large). Other
+checked examples show [remaining request time](../../spec/std/http.md#a-request-deadline)
+and [a provider that adds an access log](../../spec/std/http.md#wrapping-a-provider).
 
 ## Cost
+
+These are the design-time probes and estimates from 2026-12-05.
 
 Apple M3 Max, load about 5, three runs each. Sizes: a scratch probe in
 hd's `dist` profile over the same tokio. Throughput: `ab -k -c 16`, hello.
@@ -298,6 +311,9 @@ on it; `BodySink.write!` waits for `drain`.
 
 ## Appendix D. Today In hd
 
+This comparison records the SDK before phases 1–6 and the remaining
+phase 7 migration.
+
 - hd-server-sdk's `serve!(workers, state, handler)` runs `workers` loops
   with `map_join!` over its `@host HttpServer` (`accept!`, `respond!`,
   `cancelled!`, `finish`, `client`, `clock`, `console`). It enforces 504 at
@@ -307,22 +323,23 @@ on it; `BodySink.write!` waits for `drain`.
   refuses a package host trait with no C provider
   ([`cli.host.package.native-cli-choice`](../../spec/cli/command-line.md#r-cli.host.package.native-cli-choice)),
   so SDK servers run only on Node.
-- `std.http` has whole read-once bodies and public wire conversions, kept
-  public for the SDK
+- Before this work, `std.http` already had whole read-once bodies and
+  public wire conversions for the SDK
   ([`std-http.wire.response-to`](../../spec/std/http.md#r-std-http.wire.response-to)).
 - `std.net` listens and accepts on both hosts; the probe in Cost runs on it.
 - #806 decided an application is an ordinary `main!` with no handler entry;
   #266 built the Vercel and Cloudflare adapters on it.
 
-**Moves into std and hd's hosts:** `serve!` and its lease and timeout logic
-(`src/server.hd`); the host trait, as `WireServer`; the Node provider
-(`providers/node.ts`) and its request console.
+**Built in std and hd's hosts:** `serve!`, the lease and timeout logic,
+pipes, `WireServer`, and the Node and Wasmtime providers. Their behavior is
+in the [HTTP chapter](../../spec/std/http.md#serving).
 
-**Stays in the SDK:** the `Deployment` tasks and `packaging/`; the Fetch
-mapping (`adapters/fetch.ts`), the lease dispatcher Cloudflare needs, the
-Vercel function and its supervisor. They implement `WireServer`.
+**Phase 7, pending in the SDK:** keep the `Deployment` tasks and
+`packaging/`, the Fetch mapping, Cloudflare's lease dispatcher, and the
+Vercel function and supervisor. The adapters will implement `WireServer`,
+and the SDK's duplicated server code will be deleted.
 
-**Changes from today**, each listed for BREAKING.md when built:
+**Migration from the SDK API**, recorded in [BREAKING.md](../../BREAKING.md):
 `serve!` loses `workers` and `state`; `BodyError` gains `TooLarge` and
 `Streamed`; a long body reaches the handler instead of 413; `finish` takes
 `RequestEnd` instead of `abandoned: bool`; the drain gets a bound.
@@ -341,8 +358,10 @@ The host contract, `WireServer`, method by method:
 | `finish(id, end)` | releases the lease; `Failed` cuts a streamed body short |
 | `client`, `clock`, `console` `(id)` | request-scoped providers, when `scoped` is set (Cloudflare) |
 
-- **Host ABI parity:** both providers pass one conformance set over
-  `WireServer`: the two host checks in the package, plus the stress cases.
+- **Host ABI parity:** both providers use the
+  [HTTP conformance cases](../../spec/conformance/std/http/). The
+  [wire contract example](../../spec/std/http.md#wire-server-contract) includes
+  the adapter round-trip and disconnect checks.
 - **Suspension and cancellation:** the SDK's race and `Lease` disposable
   move unchanged; `finish` runs once, after cleanup or abandonment.
 - **Hop-by-hop headers and framing:** the host owns `Content-Length`,
@@ -359,18 +378,21 @@ The host contract, `WireServer`, method by method:
   `Deno.upgradeWebSocket` and hyper's upgrade do. The handler signature
   stays.
 - **Client streaming, later:** `Http.send!` may return a pipe body too.
-- **Parse log:** every `text` block here parses with
-  `scripts/hd-conformance.sh parse`; the package checks with
-  `hd check --tests` and `hd fmt --check`. Blocks in the questions use
-  proposed items marked `# hypothetical API`.
-- **Phases**, each about an hour, each with its test: (1) `RequestInfo`,
+- **Checked examples:** the [HTTP chapter](../../spec/std/http.md) contains
+  the complete examples, checked against real std and indexed in
+  [examples.tsv](../../spec/conformance/examples.tsv). The excerpts in this
+  record are explanatory; historical alternatives are marked hypothetical.
+- **Phases 1–6 are built:** (1) `RequestInfo`,
   `ServerLimits` and `serve!` over the SDK's loop, with `ScriptedServer`;
   (2) pipes and readers, with backpressure tests; (3) `WireServer` and its hd
   adapter; (4) the Node provider moved from the SDK; (5) the Wasmtime
-  provider; (6) grants and `hd run`; (7) the SDK adapters move to
-  `WireServer` and its server code is deleted.
+  provider; (6) grants and `hd run`. **Phase 7 is pending:** the SDK adapters
+  move to `WireServer` and its server code is deleted.
 
 ## Questions For The Owner
+
+All four questions were decided on 2026-12-05 in Owner Decisions above.
+The alternatives remain as design context.
 
 ### 1. Wasmtime's HTTP: `hyper` or hand-written
 
