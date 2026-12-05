@@ -140,8 +140,14 @@ pub fn constants(
     // the pass costs the keys named plus the functions, not their product.
     let mut keys: hd_base::HashSet<Hash128> = inits.iter().copied().collect();
     let mut named = inits.len();
-    for (id, _) in funcs.iter().enumerate().filter(|(_, f)| f.is_some()) {
-        match &*symbols.get(SymId(u32::try_from(id).expect("symbols"))) {
+    // cost: retain typed ids in the existing scan of the symbol arena;
+    // zip before filtering so absent function slots keep their ordinals.
+    for (id, _) in (0u32..)
+        .map(SymId)
+        .zip(funcs.iter())
+        .filter(|(_, f)| f.is_some())
+    {
+        match &*symbols.get(id) {
             Sym::Helper(Helper::EntryInit { inits: ks }) => {
                 named += ks.len();
                 keys.extend(ks.iter().map(|k| k.0));
@@ -165,23 +171,23 @@ pub fn constants(
     // A value held across the old storage's release reaches its global
     // through a temporary. Expose those constants before looking for the
     // single initializing write, rather than only cleaning locals afterward.
-    for (id, f) in funcs
-        .iter_mut()
-        .enumerate()
+    // cost: the same per-function preparation; carry the arena id to lookup.
+    for (id, f) in (0u32..)
+        .map(SymId)
+        .zip(funcs.iter_mut())
         .filter_map(|(id, f)| Some((id, f.as_mut()?)))
     {
-        // An index past u32 names no symbol, so it is no init.
-        if u32::try_from(id).is_ok_and(|id| init_of(SymId(id))) {
+        if init_of(id) {
             locals(f, arity);
         }
     }
     let mut sets: BTreeMap<Global, (u32, Option<Write>)> = BTreeMap::new();
-    for (id, f) in funcs
-        .iter()
-        .enumerate()
-        .filter_map(|(i, f)| Some((i, f.as_ref()?)))
+    // cost: reuse the existing write scan with typed function ids.
+    for (id, f) in (0u32..)
+        .map(SymId)
+        .zip(funcs.iter())
+        .filter_map(|(id, f)| Some((id, f.as_ref()?)))
     {
-        let id = SymId(u32::try_from(id).expect("symbols"));
         if matches!(&*symbols.get(id), Sym::Helper(Helper::Teardown)) {
             continue;
         }
