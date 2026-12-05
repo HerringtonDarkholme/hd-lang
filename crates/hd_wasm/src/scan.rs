@@ -573,18 +573,22 @@ pub fn mismatch_code() -> Vec<u8> {
     // Zero to three bytes, unrolled so a short comparison has no byte loop.
     s.local_get(n).i32_eqz().if_(BlockType::Empty);
     s.local_get(n).return_().end();
-    for offset in 0..3 {
+    for offset in 0..3u8 {
         s.local_get(left)
-            .i32_load8_u(MemArg { offset, ..LOAD })
+            .i32_load8_u(MemArg {
+                offset: u64::from(offset),
+                ..LOAD
+            })
             .local_get(right)
-            .i32_load8_u(MemArg { offset, ..LOAD })
+            .i32_load8_u(MemArg {
+                offset: u64::from(offset),
+                ..LOAD
+            })
             .i32_ne()
             .if_(BlockType::Empty);
-        s.i32_const(i32::try_from(offset).expect("byte offset"))
-            .return_()
-            .end();
+        s.i32_const(i32::from(offset)).return_().end();
         s.local_get(n)
-            .i32_const(i32::try_from(offset + 1).expect("byte length"))
+            .i32_const(i32::from(offset + 1))
             .i32_eq()
             .if_(BlockType::Empty);
         s.local_get(n).return_().end();
