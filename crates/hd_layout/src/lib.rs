@@ -481,10 +481,11 @@ pub fn vals(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> StageResult<Vec<V
 #[must_use]
 pub fn value_paths(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> Vec<String> {
     let n = mem(pool, env, t).map_or(1, |m| m.leaves.len());
-    match n {
-        0 => return Vec::new(),
-        1 => return vec![String::new()],
-        _ => {}
+    if n == 0 {
+        return Vec::new();
+    }
+    if n == 1 {
+        return vec![String::new()];
     }
     let t = strip_newtype(pool, env, t);
     let fields: Option<(Vec<String>, Vec<Ty>)> = match pool.get(t) {
