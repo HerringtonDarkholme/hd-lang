@@ -37,14 +37,9 @@ hd_driver -> hd_opt, hd_wasm, hd_mono
 
 `hd_opt` depends on `hd_mono`, not the reverse: collection defines the
 interface it consumes, and the driver hands it a `&dyn Planner`. `hd_wasm`
-and `hd_opt` never depend on each other. Module-level (link) passes work
-on `hd_wasm`'s module form, so their bodies stay in `hd_wasm` as link
-options, and the pipeline table only selects them.
-
-Implementation differs: `hd_wasm::build` takes a `release` bool from the
-build profile (`hd_driver` passes `build_profile == Release`), and the
-pipeline's link pass names are only hashed; not judged, since
-crates/hd_mono/DESIGN.md §13.10 ties the `hd.names` section to the profile.
+and `hd_opt` never depend on each other. The driver passes the profile's
+`release` bit, the pipeline's `optimized` bit and selected link options
+through `hd_wasm::Input`; module-level rewrites stay in `hd_wasm`.
 
 ### 1.3 How instances flow
 
@@ -66,8 +61,7 @@ a decision must be known while collection runs, and collection is the only
 place instances are made. `ValueFlow` reads only the body's own TIR, so it
 runs once per body, not once per instance.
 
-Planned, not built: instance-unit passes such as use counts, an inline
-plan and escape analysis; no flag names them until something runs them. Scalar replacement is built: `sroa` (`sroa.rs`, #2365,
+Scalar replacement is built: `sroa` (`sroa.rs`, #2365,
 #2366) runs on each instance body right after the inliner, before the
 ownership passes. It forwards a reference bound once to a local's field
 path to that path, spills such a local around a cold call that keeps its
@@ -131,10 +125,6 @@ no plan work (`only_the_optimized_pipelines_plan` in `passes.rs`). A new
 body pass that decides the same kinds
 of things reuses these rules; a new kind becomes a new generic rule in
 `hd_mono::plan`.
-
-Planned, not built: one counter where rules 1 to 3 apply, giving
-docs/compiler/tiering.md §4.3's `HD_OPT_BISECT` for every body-unit
-decision.
 
 ### 2.3 Caching and incremental cost
 
