@@ -3080,7 +3080,7 @@ impl HostServer:
             }
         if wire.scoped:
             self.shared.scoped[wire.id.sequence] = wire.id
-        let address: String? = if wire.client_address.is_empty():
+        let address: string? = if wire.client_address.is_empty():
             .None
         else:
             .Some(wire.client_address)
