@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use hd_driver::{Goal, Output, build};
+use hd_driver::{Goal, Output, Packages, build, build_packages};
 use hd_project::MemorySources;
 
 // Checker: #1529, lexical depth must not multiply omitted-row body checks.
@@ -37,11 +37,15 @@ fn wide(width: usize) -> String {
 }
 
 fn compile(source: &str, goal: &Goal) -> Output {
+    compile_with(source, goal, &Packages::default())
+}
+
+fn compile_with(source: &str, goal: &Goal, packages: &Packages<'_>) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", source);
     let store = crate::warm_store();
     let host = hd_testkit::serial_host(&src, &store);
-    build(&host, "app", goal)
+    build_packages(&host, "app", packages, goal)
 }
 
 fn check_local_row_work(source: &str, bodies: usize) {
@@ -2091,11 +2095,23 @@ fn emitted_literal_decisions(generate: fn(usize) -> String, strings: bool) {
             let goal = Goal::Program {
                 entry: "main".into(),
             };
-            let initial = compile(&program(1), &goal);
+            // CI builds the compiler with --release. Force the verifier
+            // there too: its recursive Balance walk was the #2775 cause.
+            let packages = Packages {
+                verify_own: true,
+                ..Packages::default()
+            };
+            let compile = |source: &str| compile_with(source, &goal, &packages);
+            let initial = compile(&program(1));
             assert!(!initial.diags.has_errors(), "{}", initial.render());
             let mut base = 0;
-            for n in [1000, 10_000] {
-                let (out, work) = hd_wasm::work::count_control(|| compile(&program(n), &goal));
+            let sizes: &[usize] = if strings {
+                &[1000, 10_000]
+            } else {
+                &[1000, 10_000, 100_000]
+            };
+            for &n in sizes {
+                let (out, work) = hd_wasm::work::count_control(|| compile(&program(n)));
                 assert!(!out.diags.has_errors(), "size {n}: {}", out.render());
                 let wasm = out.wasm.as_deref().expect("the program links");
                 let ran = crate::release_profile_run::run_wasm(
