@@ -151,7 +151,7 @@ private hd adapter makes it an `HttpServer`, as `host_provider` does for `Http`.
 
 | Limit | Default | When it bites |
 | --- | --- | --- |
-| `concurrency` | 64 (Cloudflare 8, Vercel 1 per worker) | the next request gets 503 with `Retry-After: 1` |
+| `concurrency` | 64 (Cloudflare 8, Vercel 1 per worker) | a request arriving while this many are unfinished gets 503 with `Retry-After: 1`; one under the limit waits for `accept!` |
 | `deadline` | 20 s | the handler is cancelled and the client gets 504; a body `write!` stalled this long fails |
 | `cleanup` | 100 ms | a cancelled handler's cleanup is abandoned |
 | `after` | 30 s | `wait_until` work still running this long after the last byte is cancelled |
