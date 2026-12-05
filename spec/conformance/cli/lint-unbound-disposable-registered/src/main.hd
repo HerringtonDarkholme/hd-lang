@@ -1,0 +1,191 @@
+# A binding whose value a `using` or `using!` registration owns is no new
+# owner. Each binding marked `# warns` is one.
+use std.ops.{AsyncDisposable, Disposable}
+
+struct Guard:
+    id: i32
+
+impl Disposable for Guard:
+    fn dispose(&mut self) -> void:
+        pass
+
+struct AsyncGuard:
+    id: i32
+
+impl AsyncDisposable for AsyncGuard:
+    fn dispose!(&mut self) -> void:
+        pass
+
+fn open() -> Result[Guard, i32]:
+    .Ok(Guard { id: +1 })
+
+fn open_async!() -> Result[AsyncGuard, i32]:
+    .Ok(AsyncGuard { id: +2 })
+
+fn hand_back(guard: Guard) -> Guard:
+    guard
+
+fn hand_back_async(guard: AsyncGuard) -> AsyncGuard:
+    guard
+
+# Taken from a registered binding.
+fn rebind() -> Result[void, i32]:
+    using managed = open()?
+    let mut rebound = managed
+    rebound.id += +1
+    .Ok(())
+
+fn rebind_async!() -> Result[void, i32]:
+    using! managed = open_async!()?
+    let mut rebound = managed
+    rebound.id += +1
+    .Ok(())
+
+fn alias_of_alias() -> Result[void, i32]:
+    using managed = open()?
+    first := managed
+    second := first
+    _ := second.id
+    .Ok(())
+
+fn alias_of_alias_async!() -> Result[void, i32]:
+    using! managed = open_async!()?
+    first := managed
+    second := first
+    _ := second.id
+    .Ok(())
+
+fn loop_rebind() -> Result[void, i32]:
+    using managed = open()?
+    let mut current = managed
+    for _ in 0..3:
+        current = managed
+        current.id += +1
+    .Ok(())
+
+fn loop_rebind_async!() -> Result[void, i32]:
+    using! managed = open_async!()?
+    let mut current = managed
+    for _ in 0..3:
+        current = managed
+        current.id += +1
+    .Ok(())
+
+# Passed on to a registration's initializer.
+fn match_cleanup() -> Result[void, i32]:
+    using managed = match open():
+        .Ok(value) => value
+        .Err(error) => return .Err(error)
+    _ := managed.id
+    .Ok(())
+
+fn match_async_cleanup!() -> Result[void, i32]:
+    using! managed = match open_async!():
+        .Ok(value) => value
+        .Err(error) => return .Err(error)
+    _ := managed.id
+    .Ok(())
+
+fn if_cleanup(left: bool) -> Result[void, i32]:
+    first := open()?
+    second := open()?
+    using managed = if left:
+        first
+    else:
+        second
+    _ := managed.id
+    .Ok(())
+
+fn if_async_cleanup!(left: bool) -> Result[void, i32]:
+    first := open_async!()?
+    second := open_async!()?
+    using! managed = if left:
+        first
+    else:
+        second
+    _ := managed.id
+    .Ok(())
+
+fn break_cleanup(picks: List[i32]) -> Result[void, i32]:
+    first := open()?
+    second := open()?
+    using managed = for pick in picks:
+        if pick > 0:
+            break first
+    else:
+        second
+    _ := managed.id
+    .Ok(())
+
+fn break_async_cleanup!(picks: List[i32]) -> Result[void, i32]:
+    first := open_async!()?
+    second := open_async!()?
+    using! managed = for pick in picks:
+        if pick > 0:
+            break first
+    else:
+        second
+    _ := managed.id
+    .Ok(())
+
+# New owners.
+fn unbound() -> Result[void, i32]:
+    fresh := open()? # warns
+    _ := fresh.id
+    .Ok(())
+
+fn unbound_async!() -> Result[void, i32]:
+    fresh := open_async!()? # warns
+    _ := fresh.id
+    .Ok(())
+
+fn stray_in_arm() -> Result[void, i32]:
+    using managed = match open():
+        .Ok(value) =>
+            stray := open()? # warns
+            _ := stray.id
+            value
+        .Err(error) => return .Err(error)
+    _ := managed.id
+    .Ok(())
+
+fn stray_in_arm_async!() -> Result[void, i32]:
+    using! managed = match open_async!():
+        .Ok(value) =>
+            stray := open_async!()? # warns
+            _ := stray.id
+            value
+        .Err(error) => return .Err(error)
+    _ := managed.id
+    .Ok(())
+
+fn through_call() -> Result[void, i32]:
+    using managed = open()?
+    back := hand_back(managed) # warns
+    _ := back.id
+    .Ok(())
+
+fn through_call_async!() -> Result[void, i32]:
+    using! managed = open_async!()?
+    back := hand_back_async(managed) # warns
+    _ := back.id
+    .Ok(())
+
+fn loop_rebind_fresh() -> Result[void, i32]:
+    using managed = open()?
+    let mut current = managed # warns
+    for _ in 0..3:
+        current = open()?
+        current.id += +1
+    .Ok(())
+
+fn loop_rebind_fresh_async!() -> Result[void, i32]:
+    using! managed = open_async!()?
+    let mut current = managed # warns
+    for _ in 0..3:
+        current = open_async!()?
+        current.id += +1
+    .Ok(())
+
+pub fn main() -> void:
+    pass

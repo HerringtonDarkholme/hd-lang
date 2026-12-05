@@ -26,7 +26,9 @@ pub struct Binding {
     pub name: NodeIdx,
     pub read: bool,
     /// The binding used ordinary `:=` or `let` for a value that implements a
-    /// disposal protocol.
+    /// disposal protocol, and no `using` or `using!` registration owns the
+    /// value: the binding takes it from a registered local, or passes it on
+    /// to a registration (`crate::moves::cleanup`).
     pub unbound_disposable: bool,
     pub mutability: Option<Mutability>,
 }

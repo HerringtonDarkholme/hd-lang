@@ -330,6 +330,11 @@ impl LocalSet {
         self.list.len()
     }
 
+    /// The members, in insertion order.
+    pub fn iter(&self) -> impl Iterator<Item = LocalId> + '_ {
+        self.list.iter().copied()
+    }
+
     pub fn truncate(&mut self, len: usize) {
         crate::work::local_probes(self.list.len().saturating_sub(len));
         while self.list.len() > len {
@@ -2153,6 +2158,28 @@ impl Ck<'_, '_> {
             }
         }
         Ok(())
+    }
+
+    /// `cli.lint.unbound-disposable`: a binding of a disposable value
+    /// that a `using` or `using!` registration owns is no new owner
+    /// (`crate::moves::cleanup`). Only a body with such a binding pays
+    /// for the provenance.
+    fn settle_unbound_disposables(&mut self, cx: &mut crate::moves::Uses) {
+        if self.cx.source_facts.is_none()
+            || !self
+                .tool_facts
+                .bindings
+                .iter()
+                .any(|f| f.unbound_disposable)
+        {
+            return;
+        }
+        let registered = self.registered_locals(cx);
+        for fact in &mut self.tool_facts.bindings {
+            if registered.get(fact.local.idx()).copied().unwrap_or(false) {
+                fact.unbound_disposable = false;
+            }
+        }
     }
 
     /// `expr.arith.unary-minus`: `-` on an operand whose type turned out
@@ -6131,6 +6158,7 @@ impl Ck<'_, '_> {
             move_facts = self.check_moves(root, &mut cx);
             self.check_moves_out_of_place(&mut cx);
             self.check_guard_views(&mut cx);
+            self.settle_unbound_disposables(&mut cx);
         }
         if !self.too_many_slots && !slots.over(pool, ret) {
             self.check_dependent_results(root, ret, fun, &move_facts)?;

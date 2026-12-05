@@ -152,6 +152,22 @@ pub(crate) fn fn_input_trace() {
 }
 
 thread_local! {
+    static CLEANUP_PROVENANCE: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// Count the nodes and edges the cleanup provenance of disposable
+/// bindings visits on this thread (`crate::moves::cleanup`). Use the
+/// driver's serial executor, with lint facts requested, to measure a build.
+pub fn count_cleanup_provenance<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    hd_base::work::count(&CLEANUP_PROVENANCE, run)
+}
+
+/// `n` nodes or edges visited.
+pub(crate) fn cleanup_provenance(n: usize) {
+    hd_base::work::tally(&CLEANUP_PROVENANCE, n);
+}
+
+thread_local! {
     static JOINS: Cell<Option<u64>> = const { Cell::new(None) };
 }
 

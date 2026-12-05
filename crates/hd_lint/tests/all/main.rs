@@ -5,6 +5,7 @@ mod binding_patterns;
 mod bindings;
 mod comparisons;
 mod derivation_facts;
+mod disposables;
 mod flow;
 mod modules;
 mod registry;

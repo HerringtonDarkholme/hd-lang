@@ -26,6 +26,7 @@ use hd_types::{CopyDecl, ParamRef, Ty, TyData, Types};
 
 use crate::body::Ck;
 
+mod cleanup;
 mod out_of_place;
 
 /// What [`Ck::check_moves`] finds for the exclusivity rules.

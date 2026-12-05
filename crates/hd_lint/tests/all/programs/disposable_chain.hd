@@ -1,0 +1,24 @@
+# The cost probe of cleanup provenance: the test repeats the link, each
+# time with the next number, so the aliases chain back to `managed`.
+use std.ops.Disposable
+
+struct Guard:
+    id: i32
+
+impl Disposable for Guard:
+    fn dispose(&mut self) -> void:
+        pass
+
+fn open() -> Result[Guard, i32]:
+    .Ok(Guard { id: +1 })
+
+fn chain() -> Result[void, i32]:
+    using managed = open()?
+    alias_0 := managed
+    # link
+    alias_next := alias_0
+    fresh_next := open()?
+    _ := fresh_next.id
+    # end
+    _ := alias_next.id
+    .Ok(())
