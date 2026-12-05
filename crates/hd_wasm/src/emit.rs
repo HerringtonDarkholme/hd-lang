@@ -1945,8 +1945,7 @@ impl Em<'_, '_, '_> {
             return None;
         }
         let (ty, bits) = self.b.consts[(r & !Ref::CONST_BIT) as usize];
-        matches!(self.vals(ty).ok()?.as_slice(), [Val::I32])
-            .then(|| u32::try_from(bits & 0xffff_ffff).expect("low bits"))
+        matches!(self.vals(ty).ok()?.as_slice(), [Val::I32]).then(|| low_u32(bits))
     }
 
     /// Constant `r`'s values, each as the instructions that push it: a
@@ -1981,7 +1980,7 @@ impl Em<'_, '_, '_> {
     /// the instructions that push each of its values. Every such constant
     /// is a literal or a count: a primitive scalar, or `void`.
     fn scalar_ops(&self, ty: Ty, bits: u64) -> StageResult<Vec<Vec<I>>> {
-        let low = u32::try_from(bits & 0xffff_ffff).expect("low bits");
+        let low = low_u32(bits);
         Ok(match self.vals(ty)?.first() {
             None => vec![],
             Some(Val::I32) => vec![vec![I::I32Const(low.cast_signed())]],
@@ -5300,14 +5299,7 @@ impl Em<'_, '_, '_> {
         self.f.set(v);
         let (min, max) = int_range(bits, signed);
         let (lo, hi) = operand_range(op, c, c_left, (min, max));
-        let konst = |em: &mut Self, n: i128| {
-            if wide {
-                let n = u64::try_from(n & i128::from(u64::MAX)).expect("masked");
-                em.f.op(I::I64Const(n.cast_signed()));
-            } else {
-                em.f.u32(u32::try_from(n & 0xffff_ffff).expect("masked"));
-            }
-        };
+        let konst = |em: &mut Self, n: i128| em.f.op(integer_const(n, wide));
         if (lo, hi) != (min, max) {
             self.f.get(v);
             if lo == min {
@@ -5567,6 +5559,24 @@ impl Em<'_, '_, '_> {
             // before the division.
             _ => self.f.i32(0),
         }
+    }
+}
+
+/// The low Wasm32 word of a constant's stored bits.
+#[must_use]
+pub fn low_u32(bits: u64) -> u32 {
+    let [a, b, c, d, ..] = bits.to_le_bytes();
+    u32::from_le_bytes([a, b, c, d])
+}
+
+/// An integer constant, retaining the target word's two's-complement bits.
+#[must_use]
+pub fn integer_const(value: i128, wide: bool) -> I {
+    let [a, b, c, d, e, f, g, h, ..] = value.to_le_bytes();
+    if wide {
+        I::I64Const(i64::from_le_bytes([a, b, c, d, e, f, g, h]))
+    } else {
+        I::I32Const(i32::from_le_bytes([a, b, c, d]))
     }
 }
 
