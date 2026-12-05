@@ -19,8 +19,8 @@ build.
 | Piece | Where | Notes |
 | --- | --- | --- |
 | `Set`, `Deque`, `Heap`, `ListView`, string operations, formatting, `Debug`, `Display`, JSON, iterators | hd in `lib/std` | over `Array[T]` and string intrinsics; `Deque` and `Heap` store `T?` in `List` slots, laid out as in crates/hd_wasm/DESIGN.md §15.2 |
-| `Map` | hd in `lib/std`: a compact insertion-ordered table | Implementation differs: `Map`'s table is runtime helpers the emitter writes (`hd_wasm/src/map.rs`), which is worse: library code in the compiler. It stays in Rust for now (#180 closed 2026-10-26) |
-| `Choices`, shrink-free generators, structured assert diffs | hd in `lib/std` (`std.testing`) | the runner shrinks on the host side |
+| `Map` | runtime helpers the emitter writes (`hd_wasm/src/map.rs`) | insertion-ordered table |
+| `Choices`, shrink-free generators | hd in `lib/std` (`std.testing`) | the runner shrinks on the host side |
 | `block_on`, `join!`, `race!`'s frame, `Waker` | compiler intrinsics | the spec names them so ([Standard Combinators](../../spec/lang/11-requirements-and-suspension.md#standard-combinators)); `race!` itself is hd in `std.task` |
 | the default profile's providers of std's capability traits (`Console`, `Args`, ...) | provider stubs `hd_wasm` generates from the ABI table (§17.1) | each method is a host import; the trait is plain hd in `lib/std` |
 | frames, `join!` and `race!` frames, vtables, closure environments, entry wrappers, init sequencing, panic stubs, check sequences | generated | §12 to §15 |
@@ -29,9 +29,8 @@ build.
 | float text, float parsing, case mapping | host primitives (`hd:prim`, §17.2) | the spec makes them host work |
 | capability methods, `hd:rt` (block, abort, stderr, stdout, panic), `TestRunner`, `TestExecution`, `TestEngine` | host | §17 |
 
-Planned, not built: `Hasher` with `write_u8` to `write_u64` and
-`write_str` default methods (a std and spec change), so an integer or
-string key hashes with no allocation.
+`Hasher` supplies typed `write_u8` through `write_u64`, `write_usize`,
+signed-integer and `write_str` methods in `lib/std/core/mod.hd`.
 
 ### 16.2 Panics And Exit Codes
 
@@ -44,12 +43,10 @@ string key hashes with no allocation.
   renders `e` and its cause chain in Wasm and writes them through the
   `hd:rt` stderr import. That import is not a capability, so a program
   whose row lacks `Console` can still report its error.
-- wasmtime reports two traps that Node cannot as panics: a stack
-  overflow is `stack-exhausted` and a refused heap allocation is
-  `heap-exhausted`; a passed wall deadline is `time-limit`.
-- An internal error (a trap with no category) exits with status 101, as
-  `hd`'s own failures do. Implementation differs: both hosts print
-  `internal error: ...` and exit with the panic status; not judged.
+- A stack overflow is `stack-exhausted`, a refused heap allocation is
+  `heap-exhausted`, and a passed wall deadline is `time-limit`.
+- For an unreported trap, both hosts print `internal error: ...` and
+  exit with the panic status.
 - A test case's panic fails the case, or passes it under a matching
   `expect_panic` (§19.4).
 
@@ -59,10 +56,6 @@ string key hashes with no allocation.
   cycle collection (`crates/hd_wasm/DESIGN.md` §23).
 - The exchange buffer (§17.3) shares linear memory with the RC heap;
   boundary encoders and decoders copy values through that buffer.
-
-Planned, not built: a `Hook(Alloc)` at each runtime allocation
-site, emitted as a counter in a stats build, so the
-`allocations` metric has a count on wasmtime.
 
 ### 16.4 Metadata And The Import List
 
@@ -76,11 +69,6 @@ module `hd:<Key>`, with `Key` as in the grant table (`hd:Console`,
 `hd FILE.wasm` treats a module with an import outside the ABI table
 (`hd_host_abi::is_known_import`) as not built by `hd`
 ([`cli.wasm.not-hd.detect`](../../spec/cli/command-line.md#r-cli.wasm.not-hd.detect)).
-
-Planned, not built: an `hd.runtime` custom section (format, compiler
-build id, entry kind, the test list, the exchange export), with a module
-lacking it also treated as not built by `hd`. No code defines or writes
-it.
 
 ## 17. Host Interface And Embedding
 
@@ -103,21 +91,10 @@ pub static HANDLES: &[HostTrait];       // Net's TcpStream, TcpListener, UdpSock
 pub const PRIMITIVES: &[&str];          // the hd:prim imports
 ```
 
-Four things are generated from it:
-
-1. the hd-side bodies of std's provider methods (each intrinsic body
-   becomes an import call with the encoders it needs);
-2. wasmtime host stubs that decode arguments, check the grant, call the
-   provider and encode results;
-3. the JS glue's import object, codecs and grant checks (§17.10);
-4. the list of known import names for `hd FILE.wasm`'s checks.
-
-Std's capability traits are still declared in `lib/std` in hd. The table
-mirrors them, and a test fails when the two disagree.
-
-Implementation differs: items 1 and 4 come from the table (`hd_wasm`
-generates the hd-side stubs; `is_known_import` reads it), and the codecs
-and method descriptors of items 2 and 3 from the ABI model (#251). The
+`hd_wasm` generates the hd-side provider stubs from the table, and
+`is_known_import` reads the table's import names. Std's capability traits
+remain declared in `lib/std`; tests check the table against them.
+Wasmtime and JS codecs and method descriptors come from the ABI
 model, `host/gen/abi.json`, lists every method of the three tables with
 the std types its values cross as, and each struct, enum and newtype
 those types reach, read from `lib/std`'s declarations. From it:
@@ -237,10 +214,6 @@ spec asks (`ß` gives `SS`, a final sigma by context), and
   never its source's. Host to Wasm builds one exact-size array, viewed
   from start 0. The host reads the bytes in one slice. The loop reads
   and writes 8 bytes per step, then the tail one byte at a time.
-
-Planned, not built: a string literal passed straight to a host call
-copied from the module's data segment into the buffer with
-`memory.init`, with no GC array (crates/hd_wasm/DESIGN.md §15.4).
 
 ### 17.4 Encoding Structured Values
 
@@ -408,32 +381,11 @@ the variant index and the path.
 
 ### 17.6 Host Calls In The Browser
 
-- **Start and poll.** The JS host starts a Promise (fetch, a timer), keeps
-  it in a handle table, and returns the handle. On settle it queues the
-  handle in one completion queue. While the glue is Idle, a non-empty
-  queue schedules one task that calls `hd.wake(n)` and then
-  `hd.poll()`, so wakes coalesce per task turn.
-- **One entry at a time.** The glue keeps an entry state: Idle, Running,
-  or Suspended (JSPI, inside `hd:rt/block`). Only Idle starts an export.
-  While Suspended, a completion resolves the Promise that the suspended
-  `block` import waits on, and nothing else; `block` then writes the
-  queued handles and returns. While Running or Suspended, completions
-  only queue. So no export re-enters a Wasm stack that JSPI suspended.
-- **Cancellation** calls `AbortController.abort()` for fetches and
-  `clearTimeout` for timers.
-- **`block_on`**: with JSPI, `hd:rt/block` is a suspending import and
-  the exports are wrapped with `WebAssembly.promising`. Without JSPI, a
-  module that imports `hd:rt/block` runs in a restricted profile where a
-  `.start` inside `block_on` must finish synchronously (a same-origin
-  synchronous `XMLHttpRequest`), and any other pending operation panics
-  `host-contract` naming JSPI.
-
-Implementation differs: `host/web.ts` runs the program in a dedicated
-worker and answers every host call synchronously: `Http.send` is a
-synchronous `XMLHttpRequest` that finishes inside `.start`, and only
-`Clock.sleep` completes later. Not judged: it
-is far simpler and needs no JSPI, but an HTTP request cannot be
-cancelled and holds the worker until it ends.
+`host/web.ts` runs the program in a dedicated worker. `Http.send` uses
+a synchronous, same-origin `XMLHttpRequest` that finishes inside `.start`;
+`Clock.sleep` completes later. HTTP holds the worker until the request
+ends and cannot be cancelled from that worker. The browser path needs no
+JSPI or `WebAssembly.promising` wrappers.
 
 ### 17.7 Capability Grants
 
@@ -522,9 +474,11 @@ pub enum Outcome { Exit(u8), Panic(PanicReport), Internal(String) }
 - `hd run` builds a `HostSetup` from the package's grant. `hd test`
   builds one per test kind (§19.3).
 - The wasmtime engine binds its native providers directly in its linker
-  (`hd_run_wasmtime/src/host/`). Planned, not built: an embedder supplying
-  its own providers for its own capability traits, with their ABI
-  descriptions at run time instead of from the static table (#51).
+  (`hd_run_wasmtime/src/host/`). For package host traits, a Rust embedder
+  registers `native::Bindings` through
+  `WasmtimeEngine::instantiate_with_bindings`; the generated `.host.rs`
+  companion supplies typed provider traits and dispatch. Registration
+  and the application grant are both required (`native.rs`, `host/package.rs`).
 - Portable-Wasm compiled modules are cached in process, keyed by their
   bytes (`cache.rs`); their machine code persists function by function in
   `clpack` entries (`code_cache.rs`). Wasmtime release builds separately
@@ -535,20 +489,7 @@ pub enum Outcome { Exit(u8), Panic(PanicReport), Internal(String) }
 
 ### 17.10 The Generated JS Glue
 
-One ES module, generated from `hd_host_abi` and checked in:
-
-- `makeImports(module, providers, grants)` returns the import object for
-  exactly the module's imports;
-- the codecs of §17.4, reading and writing the exchange buffer through a
-  `DataView`, and strings through `TextDecoder` and `TextEncoder`;
-- the poll and wake loop of §17.6;
-- panic decoding: reads the panic globals and the buffer, maps
-  `wasm-function[i]:0xOFF` frames through `hd.lines`;
-- a provider interface; the playground supplies browser providers.
-
-It uses only web platform APIs, so it also runs under Node.
-
-Implementation differs: only the codecs and method descriptors are
+Only codecs and method descriptors are
 generated. `host/gen/abi.ts`, generated from the ABI model (§17.1), holds
 each std type's codec, built on `host/wire.ts`'s encoding, and `METHODS`:
 each method by import module and name, with its wait flag, its resource
