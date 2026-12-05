@@ -1854,7 +1854,7 @@ impl<'a> Types<'a> {
             } => {
                 let mut b = bindings.clone();
                 b.sort_stable_by_key(|(d, _)| d.raw());
-                let mut w = vec![def.raw(), args.0, u32::try_from(b.len()).expect("bindings")];
+                let mut w = vec![def.raw(), args.0, crate::word(b.len())];
                 for (d, t) in b {
                     w.push(d.raw());
                     w.push(t.0);

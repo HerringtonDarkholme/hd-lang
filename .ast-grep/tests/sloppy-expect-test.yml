@@ -1,0 +1,89 @@
+id: sloppy-expect
+valid:
+  - |
+    fn sample() { let text = "value.expect(reason)"; format!("value.expect(reason)"); }
+  - |
+    fn sample() { /* value.expect(reason) */ let field = value.expect; }
+  - |
+    fn sample() { custom!(value.expect, expect("reason")); }
+  - |
+    #[test]
+    fn sample() { let _ = value.expect("reason"); assert!(false, "{}", value.expect("reason")); }
+  - |
+    #[cfg(test)]
+    mod tests { fn sample() { nested!(outer!(value.expect("reason"))); } }
+  - |
+    #[cfg(test)]
+    impl Sample { fn sample() { format!("{}", value.expect("reason")); } }
+  - |
+    #[allow(dead_code)]
+    // retained attribute scope
+    #[cfg(test)]
+    fn sample() { format!("{}", value.expect("reason")); }
+  - |
+    fn sample() { custom!(value.expect_more("reason")); }
+  - |
+    #[cfg(test)]
+    macro_rules! test_body { () => { value.expect("reason") }; }
+  - |
+    #[cfg(test)]
+    test_body! { value.expect("reason") }
+  - |
+    #[cfg(test)]
+    const VALUE: u32 = identity!(value.expect("reason"));
+  - |
+    #[cfg(test)]
+    trait Fake { fn sample() { identity!(value.expect("reason")); } }
+  - |
+    #[cfg(test)]
+    static VALUE: u32 = identity!(value.expect("reason"));
+  - |
+    #[cfg(test)]
+    enum Fake { Value = identity!(value.expect("reason")) }
+  - |
+    #[cfg(test)]
+    struct Fake { value: [u8; identity!(value.expect("reason"))] }
+  - |
+    #[cfg(test)]
+    union Fake { value: [u8; identity!(value.expect("reason"))] }
+  - |
+    #[cfg(test)]
+    type Fake = [u8; identity!(value.expect("reason"))];
+  - |
+    #[cfg(test)]
+    extern "C" { fn fake(value: [u8; identity!(value.expect("reason"))]); }
+  - |
+    fn sample() { custom!(r###"value.expect("reason")"###); }
+  - |
+    fn sample() { custom!(b"value.expect(reason)"); }
+  - |
+    macro_rules! selector { (value.expect($arg:expr)) => { 0 }; }
+invalid:
+  - |
+    fn sample() { let _ = value.expect("reason"); }
+  - |
+    fn sample() { assert!(false, "{}", value.expect("reason")); }
+  - |
+    fn sample() { format!("{}", nested!(value.expect("reason"))); }
+  - |
+    fn sample() { let _ = vec![first.expect("reason"), second.expect("reason")]; }
+  - |
+    fn sample() { custom!({ value.expect("reason") }); }
+  - |
+    fn sample() { custom!(value /* receiver */ . /* dot */ expect /* method */ ("reason")); }
+  - |
+    fn sample() { custom!(value.// dot
+    expect// method
+    ("reason")); }
+  - |
+    fn sample() { custom!(value.r#expect("reason")); }
+  - |
+    fn sample() { let _ = value.r#expect("reason"); }
+  - |
+    #[test]
+    fn sample() {}
+    fn production() { custom!(value.expect("reason")); }
+  - |
+    fn sample() { let _ = value /* receiver */ . /* dot */ expect /* method */ ("reason"); }
+  - |
+    macro_rules! production { () => { value.expect("reason") }; }

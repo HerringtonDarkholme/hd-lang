@@ -170,7 +170,7 @@ fn raw_cold_call(input: &Input<'_>, id: InstId, body: &Body, i: usize) -> bool {
 pub fn collect(input: &Input<'_>, m: &mut Module) {
     struct BodyFacts {
         topo: std::sync::OnceLock<Topology>,
-        raw: Vec<Vec<usize>>,
+        raw: Vec<Vec<u32>>,
     }
     // Bodies remain borrowed by Input for this preparation. Cache only
     // immutable topology and original-order raw calls, never call targets.
@@ -193,9 +193,11 @@ pub fn collect(input: &Input<'_>, m: &mut Module) {
                 .any(|tag| matches!(tag, Tag::CallValue | Tag::AwaitValue))
             {
                 let topology = topo.get_or_init(|| Topology::new(b));
-                for (i, tag) in b.tags.iter().enumerate() {
+                // cost: keep the existing per-body tag scan; retain TIR's
+                // u32 instruction ids rather than narrowing at each use.
+                for (i, tag) in (0u32..).zip(&b.tags) {
                     if matches!(tag, Tag::CallValue | Tag::AwaitValue) {
-                        raw[topology.sub[i] as usize].push(i);
+                        raw[topology.sub[i as usize] as usize].push(i);
                     }
                 }
             }
@@ -205,14 +207,11 @@ pub fn collect(input: &Input<'_>, m: &mut Module) {
         if let Sub::Body(sub) = input.collected.table.sub[id.idx()] {
             unknown |= facts.raw[usize::from(sub)]
                 .iter()
-                .any(|&i| match b.tags[i] {
+                .any(|&i| match b.tags[i as usize] {
                     Tag::AwaitValue => true,
                     Tag::CallValue => {
-                        // ruled out: verified TIR instruction indices fit u32.
-                        !matches!(
-                            calls.get(&u32::try_from(i).expect("instructions")),
-                            Some(Target::KnownClosure(_))
-                        ) && raw_cold_call(input, *id, b, i)
+                        !matches!(calls.get(&i), Some(Target::KnownClosure(_)))
+                            && raw_cold_call(input, *id, b, i as usize)
                     }
                     _ => false, // ruled out: only the two raw call tags are indexed.
                 });

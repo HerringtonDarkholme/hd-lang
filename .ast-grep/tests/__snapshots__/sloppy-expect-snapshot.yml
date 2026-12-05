@@ -1,0 +1,209 @@
+id: sloppy-expect
+snapshots:
+  "#[test]\nfn sample() {}\nfn production() { custom!(value.expect(\"reason\")); }\n":
+    labels:
+    - source: expect
+      style: primary
+      start: 55
+      end: 61
+    - source: (value.expect("reason"))
+      style: secondary
+      start: 48
+      end: 72
+    - source: ("reason")
+      style: secondary
+      start: 61
+      end: 71
+    - source: '.'
+      style: secondary
+      start: 54
+      end: 55
+  "fn sample() { assert!(false, \"{}\", value.expect(\"reason\")); }\n":
+    labels:
+    - source: expect
+      style: primary
+      start: 41
+      end: 47
+    - source: (false, "{}", value.expect("reason"))
+      style: secondary
+      start: 21
+      end: 58
+    - source: ("reason")
+      style: secondary
+      start: 47
+      end: 57
+    - source: '.'
+      style: secondary
+      start: 40
+      end: 41
+  "fn sample() { custom!(value /* receiver */ . /* dot */ expect /* method */ (\"reason\")); }\n":
+    labels:
+    - source: expect
+      style: primary
+      start: 55
+      end: 61
+    - source: (value /* receiver */ . /* dot */ expect /* method */ ("reason"))
+      style: secondary
+      start: 21
+      end: 86
+    - source: ("reason")
+      style: secondary
+      start: 75
+      end: 85
+    - source: '.'
+      style: secondary
+      start: 43
+      end: 44
+  "fn sample() { custom!(value.// dot\nexpect// method\n(\"reason\")); }\n":
+    labels:
+    - source: expect
+      style: primary
+      start: 35
+      end: 41
+    - source: |-
+        (value.// dot
+        expect// method
+        ("reason"))
+      style: secondary
+      start: 21
+      end: 62
+    - source: ("reason")
+      style: secondary
+      start: 51
+      end: 61
+    - source: '.'
+      style: secondary
+      start: 27
+      end: 28
+  "fn sample() { custom!(value.r#expect(\"reason\")); }\n":
+    labels:
+    - source: r#expect
+      style: primary
+      start: 28
+      end: 36
+    - source: (value.r#expect("reason"))
+      style: secondary
+      start: 21
+      end: 47
+    - source: ("reason")
+      style: secondary
+      start: 36
+      end: 46
+    - source: '.'
+      style: secondary
+      start: 27
+      end: 28
+  "fn sample() { custom!({ value.expect(\"reason\") }); }\n":
+    labels:
+    - source: expect
+      style: primary
+      start: 30
+      end: 36
+    - source: "{ value.expect(\"reason\") }"
+      style: secondary
+      start: 22
+      end: 48
+    - source: ("reason")
+      style: secondary
+      start: 36
+      end: 46
+    - source: '.'
+      style: secondary
+      start: 29
+      end: 30
+  "fn sample() { format!(\"{}\", nested!(value.expect(\"reason\"))); }\n":
+    labels:
+    - source: expect
+      style: primary
+      start: 42
+      end: 48
+    - source: (value.expect("reason"))
+      style: secondary
+      start: 35
+      end: 59
+    - source: ("reason")
+      style: secondary
+      start: 48
+      end: 58
+    - source: '.'
+      style: secondary
+      start: 41
+      end: 42
+  "fn sample() { let _ = value /* receiver */ . /* dot */ expect /* method */ (\"reason\"); }\n":
+    labels:
+    - source: value /* receiver */ . /* dot */ expect /* method */ ("reason")
+      style: primary
+      start: 22
+      end: 85
+    - source: expect
+      style: secondary
+      start: 55
+      end: 61
+    - source: value /* receiver */ . /* dot */ expect
+      style: secondary
+      start: 22
+      end: 61
+  "fn sample() { let _ = value.expect(\"reason\"); }\n":
+    labels:
+    - source: value.expect("reason")
+      style: primary
+      start: 22
+      end: 44
+    - source: expect
+      style: secondary
+      start: 28
+      end: 34
+    - source: value.expect
+      style: secondary
+      start: 22
+      end: 34
+  "fn sample() { let _ = value.r#expect(\"reason\"); }\n":
+    labels:
+    - source: value.r#expect("reason")
+      style: primary
+      start: 22
+      end: 46
+    - source: r#expect
+      style: secondary
+      start: 28
+      end: 36
+    - source: value.r#expect
+      style: secondary
+      start: 22
+      end: 36
+  "fn sample() { let _ = vec![first.expect(\"reason\"), second.expect(\"reason\")]; }\n":
+    labels:
+    - source: expect
+      style: primary
+      start: 33
+      end: 39
+    - source: "[first.expect(\"reason\"), second.expect(\"reason\")]"
+      style: secondary
+      start: 26
+      end: 75
+    - source: ("reason")
+      style: secondary
+      start: 39
+      end: 49
+    - source: '.'
+      style: secondary
+      start: 32
+      end: 33
+  "macro_rules! production { () => { value.expect(\"reason\") }; }\n":
+    labels:
+    - source: expect
+      style: primary
+      start: 40
+      end: 46
+    - source: "{ value.expect(\"reason\") }"
+      style: secondary
+      start: 32
+      end: 58
+    - source: ("reason")
+      style: secondary
+      start: 46
+      end: 56
+    - source: '.'
+      style: secondary
+      start: 39
+      end: 40

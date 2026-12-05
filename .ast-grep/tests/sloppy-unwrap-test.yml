@@ -1,0 +1,89 @@
+id: sloppy-unwrap
+valid:
+  - |
+    fn sample() { let text = "value.unwrap(reason)"; format!("value.unwrap(reason)"); }
+  - |
+    fn sample() { /* value.unwrap(reason) */ let field = value.unwrap; }
+  - |
+    fn sample() { custom!(value.unwrap, unwrap()); }
+  - |
+    #[test]
+    fn sample() { let _ = value.unwrap(); assert!(false, "{}", value.unwrap()); }
+  - |
+    #[cfg(test)]
+    mod tests { fn sample() { nested!(outer!(value.unwrap())); } }
+  - |
+    #[cfg(test)]
+    impl Sample { fn sample() { format!("{}", value.unwrap()); } }
+  - |
+    #[allow(dead_code)]
+    // retained attribute scope
+    #[cfg(test)]
+    fn sample() { format!("{}", value.unwrap()); }
+  - |
+    fn sample() { custom!(value.unwrap_more()); }
+  - |
+    #[cfg(test)]
+    macro_rules! test_body { () => { value.unwrap() }; }
+  - |
+    #[cfg(test)]
+    test_body! { value.unwrap() }
+  - |
+    #[cfg(test)]
+    const VALUE: u32 = identity!(value.unwrap());
+  - |
+    #[cfg(test)]
+    trait Fake { fn sample() { identity!(value.unwrap()); } }
+  - |
+    #[cfg(test)]
+    static VALUE: u32 = identity!(value.unwrap());
+  - |
+    #[cfg(test)]
+    enum Fake { Value = identity!(value.unwrap()) }
+  - |
+    #[cfg(test)]
+    struct Fake { value: [u8; identity!(value.unwrap())] }
+  - |
+    #[cfg(test)]
+    union Fake { value: [u8; identity!(value.unwrap())] }
+  - |
+    #[cfg(test)]
+    type Fake = [u8; identity!(value.unwrap())];
+  - |
+    #[cfg(test)]
+    extern "C" { fn fake(value: [u8; identity!(value.unwrap())]); }
+  - |
+    fn sample() { custom!(r###"value.unwrap()"###); }
+  - |
+    fn sample() { custom!(b"value.unwrap(reason)"); }
+  - |
+    macro_rules! selector { (value.unwrap($arg:expr)) => { 0 }; }
+invalid:
+  - |
+    fn sample() { let _ = value.unwrap(); }
+  - |
+    fn sample() { assert!(false, "{}", value.unwrap()); }
+  - |
+    fn sample() { format!("{}", nested!(value.unwrap())); }
+  - |
+    fn sample() { let _ = vec![first.unwrap(), second.unwrap()]; }
+  - |
+    fn sample() { custom!({ value.unwrap() }); }
+  - |
+    fn sample() { custom!(value /* receiver */ . /* dot */ unwrap /* method */ ()); }
+  - |
+    fn sample() { custom!(value.// dot
+    unwrap// method
+    ()); }
+  - |
+    fn sample() { custom!(value.r#unwrap()); }
+  - |
+    fn sample() { let _ = value.r#unwrap(); }
+  - |
+    #[test]
+    fn sample() {}
+    fn production() { custom!(value.unwrap()); }
+  - |
+    fn sample() { let _ = value /* receiver */ . /* dot */ unwrap /* method */ (); }
+  - |
+    macro_rules! production { () => { value.unwrap() }; }
