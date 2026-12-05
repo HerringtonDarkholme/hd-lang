@@ -1,0 +1,31 @@
+# test: a scoped closure's result borrows a captured reference, and the caller reads the referent through it
+# Spec 07 Closure Annotations: fn.closure.lifetime.return.scoped.
+# expect-stdout: job
+# expect-stdout: job 3
+# expect-stdout: job
+use std.ops.{Fn, FnMut}
+
+struct Options:
+    name: string
+
+fn apply[T, R, F < Fn(T) -> R](x: T, f: F) -> R:
+    f(x)
+
+fn apply_mut[T, R, F < FnMut(T) -> R](x: T, mut f: F) -> R:
+    f(x)
+
+fn with_it[R, F < Fn() -> R](f: F) -> R:
+    f()
+
+fn name_of(options: &Options) -> &string:
+    apply(0, fn(_n): &options.name)
+
+pub fn main() -> void $ Console:
+    options := Options { name: "job" }
+    o := &options
+    println(name_of(o))
+    found := apply_mut(3, fn(n): (o, n))
+    println("${found._0.name} ${found._1}")
+    name := with_it:
+        &o.name
+    println(name)

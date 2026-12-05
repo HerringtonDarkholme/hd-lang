@@ -1381,6 +1381,24 @@ impl<'a> Types<'a> {
         FnDeps(self.intern(PoolTag::Deps, 0, (&words, &[]), 0, Slots::NONE))
     }
 
+    /// The map a closure with inputs `params` and result `result` takes
+    /// from an expected function type whose map `want` gives the result
+    /// no reference slot yet, as a type parameter's result has none
+    /// before inference fills it in: each result slot depends on the
+    /// inputs that write a lifetime, or on none
+    /// (`fn.type.lifetime.result.param`). `None` where `want` gives the
+    /// result its slots.
+    #[must_use]
+    pub fn fn_deps_expected(self, want: FnDeps, params: &[Ty], result: Ty) -> Option<FnDeps> {
+        let ins = match self.deps_of(want) {
+            None => &[][..],
+            Some((ins, [])) => ins,
+            Some(_) => return None,
+        };
+        let n_in = params.iter().map(|&t| self.ref_slots(t)).sum();
+        Some(self.fn_deps_instance(ins, n_in, self.ref_slots(result)))
+    }
+
     /// The map an instance of a function type with an open map, whose
     /// inputs `ins` mark the ones that write a lifetime, takes once its
     /// result has `n_out` reference slots and its inputs `n_in`

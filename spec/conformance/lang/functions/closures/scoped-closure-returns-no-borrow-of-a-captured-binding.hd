@@ -1,0 +1,14 @@
+# test: a scoped closure may not return a borrow of a binding it captured, which is its own copy
+# Spec 07 Closure Annotations: fn.closure.lifetime.return.scoped.own.
+use std.ops.Fn
+
+struct Options:
+    name: string
+
+fn apply[T, R, F < Fn(T) -> R](x: T, f: F) -> R:
+    f(x)
+
+fn label() -> usize:
+    local := Options { name: "local" }
+    name := apply(0, fn(_n): &local.name) # diagnostic: local-reference-escapes
+    name.len()

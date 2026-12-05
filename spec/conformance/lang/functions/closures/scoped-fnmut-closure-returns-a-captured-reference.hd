@@ -1,0 +1,17 @@
+# test: a closure for a bare `F < FnMut(T) -> R` returns a captured reference, used while the referent lives
+# Spec 07 Closure Annotations: fn.closure.lifetime.return.scoped.
+use std.ops.FnMut
+
+struct Options:
+    name: string
+
+fn apply_mut[T, R, F < FnMut(T) -> R](x: T, mut f: F) -> R:
+    f(x)
+
+fn label(options: &Options) -> usize:
+    let mut calls = 0
+    found := apply_mut(0, fn(_n):
+        calls += 1
+        options
+    )
+    found.name.len() + calls

@@ -11,9 +11,9 @@ use hd_types::{Ty, TyData};
 
 use super::{
     ANON, ANY, BOX_MSG, CallSig, DepSig, ELEM_MSG, FIELD_MSG, FN_PARAM_MSG, HELD_MSG, Inputs,
-    LITERAL, Layout, Layouts, NO_SOURCE, Origin, PATH, PROOF_MSG, PROVIDER_MSG, RunLoans, STATIC,
-    STATIC_MSG, STORE_FN_MSG, Set, Var, Verdicts, call_arg_ty, closure_allows, intrinsic_ops,
-    local_ref, referent, returned, scoped_uses, site, source_arg, w,
+    LITERAL, Layout, Layouts, NO_SOURCE, Origin, PATH, PROOF_MSG, PROVIDER_MSG, RunLoans,
+    SCOPED_STATIC_MSG, STATIC, STATIC_MSG, STORE_FN_MSG, Set, Var, Verdicts, call_arg_ty,
+    closure_allows, intrinsic_ops, local_ref, referent, returned, scoped_uses, site, source_arg, w,
 };
 use crate::local_refs::{capturing_field, holds_local_ref};
 use crate::regions::{Category, Constraints, Edge, Loan, Region, RegionTable, Solution};
@@ -79,6 +79,14 @@ struct Gen<'s, 'a> {
     /// Each closure parameter slot a call gives one of its lifetimes, and
     /// the closure literal's node range (`fn.closure.lifetime.call`).
     bound: Vec<(u32, usize, (u32, u32))>,
+    /// By scoped closure literal, the region of what its captures hold,
+    /// which its returned value may borrow
+    /// (`fn.closure.lifetime.return.scoped`).
+    captured: HashMap<u32, Region>,
+    /// By closure sub-body, the region of what its reported captures hold
+    /// (`ref.generic.outlives.argument`, `fn.capture.fn-static`): its
+    /// returned value is not reported again for them.
+    unkept: HashMap<usize, Region>,
 }
 
 /// What the result checks need: the function's map with what each
@@ -88,6 +96,9 @@ pub(super) struct Returns<'x> {
     pub(super) own: Option<(&'x DepSig, &'x [Option<Vec<u32>>])>,
     pub(super) root: u32,
     pub(super) closures: &'x [(usize, DepSig)],
+    /// Each scoped closure's sub-body and its literal
+    /// (`fn.closure.lifetime.return.scoped`).
+    pub(super) scoped: &'x HashMap<usize, (u32, &'x [bool])>,
     pub(super) skip: &'x HashSet<u32>,
 }
 
@@ -105,7 +116,7 @@ pub(super) fn is_mut(pool: hd_types::Types<'_>, t: Ty) -> bool {
 }
 
 /// Whether slot `k` of `l` lies behind a `&mut`, and so is invariant.
-fn under_mut(pool: hd_types::Types<'_>, l: &Layout, k: usize) -> bool {
+pub(super) fn under_mut(pool: hd_types::Types<'_>, l: &Layout, k: usize) -> bool {
     l.slots.get(k).is_some_and(|s| s.shared_mut)
         || (0..k.min(l.slots.len())).any(|j| l.slots[j].end > k && is_mut(pool, l.slots[j].ty))
 }
@@ -843,6 +854,10 @@ impl Gen<'_, '_> {
             let (x, y) = (var(&mut self.t, x), var(&mut self.t, y));
             self.c.equal(x, y, self.at);
         }
+        for &(x, y) in &sig.flows {
+            let (x, y) = (var(&mut self.t, x), var(&mut self.t, y));
+            self.c.outlives(x, y, self.at, Category::Flow);
+        }
         // A closure literal's parameter slot that the callee's function
         // type gives one of its lifetimes is at the call's lifetime: what
         // the closure stores there flows into it (`fn.closure.lifetime.call`).
@@ -976,9 +991,20 @@ impl Gen<'_, '_> {
         if !sig.result {
             return;
         }
+        // A call through a function value: a result slot with no source
+        // holds what the value captured, which a scoped closure's
+        // returned value may borrow (`fn.closure.lifetime.return.scoped`).
+        let captured: Vec<Region> = match b.tags[iu] {
+            Tag::CallValue => (self.val(b.data[iu][0]).into_iter())
+                .flat_map(|v| self.fun_tops(&v, Category::Flow, false))
+                .map(|x| x.0)
+                .collect(),
+            _ => Vec::new(),
+        };
         if ls.of(me.1).tops.is_empty() {
             let rs: Vec<Region> = (sig.bare.iter()).map(|&v| var(&mut self.t, v)).collect();
             self.each_into(&rs, &me.0);
+            self.each_into(&captured, &me.0);
             return;
         }
         // A result slot behind a `&mut` is the place the callee lent, so a
@@ -987,6 +1013,11 @@ impl Gen<'_, '_> {
         let lay = ls.of(me.1);
         for (k, &to) in me.0.iter().enumerate() {
             let lent = under_mut(pool, &lay, k);
+            if sig.outs.get(k).is_none_or(Vec::is_empty) {
+                for &c in &captured {
+                    self.flow(c, to);
+                }
+            }
             for &v in sig.outs.get(k).into_iter().flatten() {
                 let r = var(&mut self.t, v);
                 if lent {
@@ -1282,7 +1313,18 @@ impl Gen<'_, '_> {
 
     /// Returned value `v`'s top slots ⊑ the universal region of the
     /// lifetimes of each result slot, checked (`ref.dep.return`).
-    fn returns(&mut self, v: u32, sub: Option<usize>, slots: &[Option<Vec<u32>>]) {
+    /// Value `v`, returned by the body or by closure `sub`, into the
+    /// universal regions of `slots`. A scoped closure's top slot that no
+    /// lifetime names flows into its capture regions, or into `'static` at
+    /// a position of a type parameter bounded by it
+    /// (`fn.closure.lifetime.return.scoped`).
+    fn returns(
+        &mut self,
+        v: u32,
+        sub: Option<usize>,
+        slots: &[Option<Vec<u32>>],
+        scoped: Option<(&[Region], &[bool])>,
+    ) {
         let Some(view) = self.val(v) else { return };
         let mut from = self.split(&view).0;
         if from.len() != slots.len() {
@@ -1292,8 +1334,25 @@ impl Gen<'_, '_> {
             }
             from = vec![h; slots.len()];
         }
-        for (&f, ids) in from.iter().zip(slots) {
+        for (k, (&f, ids)) in from.iter().zip(slots).enumerate() {
             let Some(ids) = ids else { continue };
+            if let Some((into, statics)) = scoped.filter(|_| ids.is_empty()) {
+                if statics.get(k) == Some(&true) {
+                    self.c.outlives(f, self.stat, v, Category::ScopedStatic);
+                    let at = self
+                        .s
+                        .b
+                        .syn
+                        .get(v as usize)
+                        .copied()
+                        .unwrap_or(NodeIdx::NONE);
+                    self.sites.insert((f, self.stat, v), at);
+                } else {
+                    for &c in into {
+                        self.c.outlives(f, c, v, Category::Flow);
+                    }
+                }
+            }
             let t = &mut self.t;
             let u = *(self.universal.entry((sub, ids.clone()))).or_insert_with(|| t.fresh(1).start);
             self.c.outlives(f, u, v, Category::Result);
@@ -1553,9 +1612,17 @@ impl Gen<'_, '_> {
                         let Some(&l) = b.cap_local.get(c as usize) else {
                             continue;
                         };
-                        if !self.s.reported.contains(&l) {
-                            let held = self.split(&self.local(l.raw())).0;
+                        let held = self.split(&self.local(l.raw())).0;
+                        if self.s.reported.contains(&l) {
+                            let t = &mut self.t;
+                            let h = *(self.unkept.entry(a as usize))
+                                .or_insert_with(|| t.fresh(1).start);
+                            self.each_into(&held, &[h]);
+                        } else {
                             self.each_into(&held, &me.0);
+                            if let Some(&h) = self.captured.get(&i) {
+                                self.each_into(&held, &[h]);
+                            }
                         }
                     }
                 }
@@ -1641,6 +1708,8 @@ pub(super) fn solve(s: &Inputs<'_>, r: &Returns<'_>) -> Verdicts {
         fresh: HashSet::default(),
         receivers: HashMap::default(),
         bound: Vec::new(),
+        captured: HashMap::default(),
+        unkept: HashMap::default(),
     };
     let widths: Vec<u32> = (b.local_ty.iter().map(|&t| g.width(t)))
         .chain((0..b.tags.len()).map(|i| g.width(b.ty[i]).max(u32::from(b.tags[i] == Tag::Ref))))
@@ -1649,6 +1718,10 @@ pub(super) fn solve(s: &Inputs<'_>, r: &Returns<'_>) -> Verdicts {
         g.t.push(n);
     }
     g.stat = g.t.fresh(1).start;
+    for &(c, _) in r.scoped.values() {
+        let h = g.t.fresh(1).start;
+        g.captured.insert(c, h);
+    }
     // The lifetimes of a call that a later call of the function value it
     // returned passes at, before the walk reaches either call.
     let mut at: Vec<(u32, u32)> = (s.calls.values())
@@ -1690,13 +1763,26 @@ pub(super) fn solve(s: &Inputs<'_>, r: &Returns<'_>) -> Verdicts {
     g.call_loans();
     if let Some((_, slots)) = r.own {
         for v in returned(b, r.root) {
-            g.returns(v, None, slots);
+            g.returns(v, None, slots, None);
         }
     }
     for (sub, dep) in r.closures {
         let slots: Vec<_> = (dep.result_ids(s.ls, dep.ret).into_iter().map(Some)).collect();
+        // A scoped closure's value holds what its returned value borrows
+        // at a position its lifetimes do not name, so the call's result
+        // holds it where it holds the closure's captures
+        // (`fn.closure.lifetime.return.scoped`).
+        let scoped = r.scoped.get(sub).map(|&(c, statics)| {
+            let into = g.val(c).map_or_else(Vec::new, |v| g.split(&v).0);
+            (into, statics)
+        });
         for v in returned(b, b.sub_root[*sub]) {
-            g.returns(v, Some(*sub), &slots);
+            g.returns(
+                v,
+                Some(*sub),
+                &slots,
+                scoped.as_ref().map(|(c, s)| (&c[..], *s)),
+            );
         }
     }
     let sol = g.c.solve(g.t.len());
@@ -2134,12 +2220,22 @@ impl Gen<'_, '_> {
                     e.cat != Category::Result || !results[&e.to].1.contains(&(PATH + k))
                 }
                 Category::Flow => true,
-                Category::Static | Category::StaticParam | Category::StaticProof => statik(o),
+                Category::Static
+                | Category::StaticParam
+                | Category::StaticProof
+                | Category::ScopedStatic => statik(o),
                 Category::Result => match (results[&e.to], r.own) {
                     ((None, ids), _) if ids.contains(&STATIC) => statik(o),
                     ((None, ids), Some((own, _))) => ids.iter().any(|&id| own.allows(ls, o, id)),
-                    ((Some(sub), ids), _) => (r.closures.iter().find(|c| c.0 == *sub))
-                        .is_some_and(|(_, dep)| closure_allows(ls, b, *sub, dep, o, ids)),
+                    ((Some(sub), ids), _) => {
+                        (r.closures.iter().find(|c| c.0 == *sub))
+                            .is_some_and(|(_, dep)| closure_allows(ls, b, *sub, dep, o, ids))
+                            || ids.is_empty()
+                                && (r.scoped.get(sub))
+                                    .and_then(|(c, _)| self.captured.get(c))
+                                    .is_some_and(|&h| sol.holds(h, l))
+                            || self.unkept.get(sub).is_some_and(|&h| sol.holds(h, l))
+                    }
                     _ => true,
                 },
                 Category::CallerPlace if e.to == self.stat => global,
@@ -2239,11 +2335,25 @@ impl Gen<'_, '_> {
             let value = self.s.calls.get(&e.inst).is_some_and(|c| c.by_value);
             v.bounds.push((at, o, l, value));
         }
+        // A closure's returned value that may not depend on an origin is
+        // reported there, and not again where a scoped closure's call
+        // result holding it is returned or stored
+        // (`fn.closure.lifetime.return.scoped`).
+        let closure_result = |e: &Edge| {
+            e.cat == Category::Result && results.get(&e.to).is_some_and(|x| x.0.is_some())
+        };
+        let mut returned_bad: HashSet<Origin> = HashSet::default();
+        for x in violations.iter().filter(|x| closure_result(&x.edge)) {
+            let e = x.edge;
+            let bad = sol.loans(e.from).filter(|&l| !allowed(&e, l));
+            returned_bad.extend(bad.map(|l| self.loans[l as usize]));
+        }
         for x in violations.iter().filter(|x| x.edge.cat != Category::Bound) {
             let e = x.edge;
             let bad = sol.loans(e.from).filter(|&l| !allowed(&e, l));
             let reported = |o: &Origin| {
-                matches!(e.cat, Category::Result | Category::CallerPlace) && passed.contains(o)
+                matches!(e.cat, Category::Result | Category::CallerPlace)
+                    && (passed.contains(o) || !closure_result(&e) && returned_bad.contains(o))
             };
             let bad = bad.map(|l| self.loans[l as usize]).filter(|o| !reported(o));
             let Some(o) = bad.min() else {
@@ -2256,7 +2366,7 @@ impl Gen<'_, '_> {
                     match results[&e.to] {
                         (None, ids) if ids.contains(&STATIC) => v.statics.push((at, o)),
                         (None, ids) => v.results.push((at, o, *ids.first().unwrap_or(&NO_SOURCE))),
-                        (Some(_), _) => v.closures.push((at, o)),
+                        (Some(sub), _) => v.closures.push((at, o, r.scoped.contains_key(sub))),
                     }
                 }
                 Category::Result => {}
@@ -2267,7 +2377,12 @@ impl Gen<'_, '_> {
                     .extend(at.map(|at| (at, o, message(cat, b.tags[e.inst as usize])))),
             }
         }
-        v.scope = scoped_uses(b, self.s.cx, r.skip, &|i| self.uses(sol, i));
+        // Nor where the scope check meets it in what such a call returned.
+        v.scope = scoped_uses(b, self.s.cx, r.skip, &|i| {
+            let mut uses = self.uses(sol, i);
+            uses.retain(|(_, o)| !returned_bad.contains(o));
+            uses
+        });
         v.conflicts = self.conflicts(sol);
         v.run_loans = self.run_loans(sol);
         let calls = self.call_conflicts(sol, &v.conflicts);
@@ -2284,6 +2399,7 @@ fn message(cat: Category, tag: Tag) -> &'static str {
         (Category::Box, _) => BOX_MSG,
         (Category::Provider, _) => PROVIDER_MSG,
         (Category::StaticParam, _) => STATIC_MSG,
+        (Category::ScopedStatic, _) => SCOPED_STATIC_MSG,
         (Category::StaticProof, _) => PROOF_MSG,
         (Category::FieldCapture, Tag::Store) => STORE_FN_MSG,
         (Category::FieldCapture, Tag::Intrinsic) => ELEM_MSG,

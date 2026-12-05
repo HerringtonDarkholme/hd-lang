@@ -5702,6 +5702,7 @@ lang/functions/function-types-and-values/function-value-named-argument.hd	type	r
 lang/annotations/typed-derivation/derivation-blocks/derivation-block-hash.hd	type	reject:underivable-trait	lang/14-annotations.md#r-annot.block.template
 std/task/join-list/task-all-list-private.hd	type	reject:private-import	std/task.md#r-std-task.map-all.private-engine
 std/task/map-join/task-map-all-keeps-input-order-and-cancels-every-pending-call-at-scale.hd	runtime	accept	std/task.md#r-std-task.map-all.like-all
+std/task/map-join/map-join-work-borrows-from-the-caller.hd	runtime	accept	std/task.md#r-std-task.map-all.generic
 std/task/channels/channel-producer-consumer.hd	runtime	accept	std/task.md#r-std-task.channel.recv
 std/task/channels/channel-close-drain.hd	runtime	accept	std/task.md#r-std-task.channel.close
 std/task/channels/channel-full-blocks-sender.hd	runtime	accept	std/task.md#r-std-task.channel.send
@@ -6077,6 +6078,14 @@ lang/functions/closures/lifetime-closure-other-source.hd	type	reject:local-refer
 lang/functions/closures/lifetime-closure-call-stores-a-capture.hd	type	accept	lang/07-functions.md#r-fn.closure.lifetime.call
 lang/functions/closures/lifetime-closure-call-stores-no-own-local.hd	type	reject:local-reference-escapes	lang/07-functions.md#r-fn.closure.lifetime.call
 lang/functions/closures/lifetime-closure-call-loan-lasts-the-call.hd	type	reject:conflicting-access	lang/07-functions.md#r-fn.closure.lifetime.call.loan
+lang/functions/closures/scoped-closure-returns-a-borrow-of-a-captured-reference.hd	type	accept	lang/07-functions.md#r-fn.closure.lifetime.return.scoped
+lang/functions/closures/scoped-fnmut-closure-returns-a-captured-reference.hd	type	accept	lang/07-functions.md#r-fn.closure.lifetime.return.scoped
+lang/functions/closures/scoped-trailing-block-returns-a-borrow-of-a-captured-reference.hd	type	accept	lang/07-functions.md#r-fn.closure.lifetime.return.scoped
+lang/functions/closures/scoped-closure-by-named-argument-returns-a-captured-reference.hd	type	accept	lang/07-functions.md#r-fn.closure.lifetime.return.scoped
+lang/functions/closures/scoped-closure-for-a-generic-method-returns-a-borrow-of-a-captured-reference.hd	type	accept	lang/07-functions.md#r-fn.closure.lifetime.return.scoped
+lang/functions/closures/scoped-closure-results-read-the-callers-data-at-run-time.hd	runtime	accept	lang/07-functions.md#r-fn.closure.lifetime.return.scoped
+lang/functions/closures/scoped-closure-returns-no-borrow-of-a-captured-binding.hd	type	reject:local-reference-escapes	lang/07-functions.md#r-fn.closure.lifetime.return.scoped.own
+lang/functions/closures/fn-value-closure-returns-no-borrow-of-a-capture.hd	type	reject:local-reference-escapes	lang/07-functions.md#r-fn.capture.fn-static
 lang/traits/trait-implementations/implementation-declarations/lifetime-trait-method-renamed.hd	type	accept	lang/09-traits.md#r-trait.impl.lifetime.subtype
 lang/traits/trait-implementations/implementation-declarations/lifetime-trait-impl-more-general.hd	type	accept	lang/09-traits.md#r-trait.impl.lifetime.subtype
 lang/traits/trait-implementations/implementation-declarations/lifetime-trait-impl-sharing.hd	type	reject:trait-method-signature	lang/09-traits.md#r-trait.impl.lifetime.subtype.error
@@ -6217,6 +6226,11 @@ lang/references/generic-locality/fn-bound-nested-written.hd	type	reject:local-re
 lang/references/generic-locality/function-value-read-through-a-reference-from-a-written-field-type.hd	type	accept	lang/13-values-and-references.md#r-ref.generic.outlives.written
 lang/references/generic-locality/local-reference-escapes-function-value-read-from-a-type-argument-field.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.generic.outlives.written
 lang/references/generic-locality/fn-bound-argument-static.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.generic.outlives.argument
+lang/references/generic-locality/scoped-closure-result-outlives-its-referent.hd	type	reject:local-reference-outlives-local	lang/13-values-and-references.md#r-ref.generic.outlives.argument-result.param
+lang/references/generic-locality/scoped-closure-result-for-a-static-type-parameter.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.generic.outlives.argument-result.static
+lang/references/generic-locality/static-fn-bound-closure-returns-no-borrow-of-a-capture.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.generic.outlives.argument
+lang/references/generic-locality/scoped-closure-suspension-result-outlives-its-referent.hd	type	reject:local-reference-outlives-local	lang/13-values-and-references.md#r-ref.generic.outlives.argument-result.own
+lang/references/generic-locality/scoped-closure-called-later-outlives-its-referent.hd	type	reject:local-reference-outlives-local	lang/13-values-and-references.md#r-ref.generic.outlives.argument-result.call
 lang/references/generic-locality/a-boxed-function-parameter-takes-no-capturing-closure.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.local.escape.fn-capture
 lang/references/generic-locality/a-function-parameter-meets-a-static-bound.hd	type	accept	lang/13-values-and-references.md#r-ref.local.fn-static
 lang/references/generic-locality/static-fn-bound-conjunction-order.hd	type	accept	lang/13-values-and-references.md#r-ref.generic.static.fn-conjunction

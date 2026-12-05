@@ -45,7 +45,9 @@ use hd_types::solver::{Impls, PlanStep, RegionObligations, TraitRef};
 use hd_types::{ParamRef, Ty, TyData, Types};
 
 use crate::body::{BodyCx, Ck, RegionSource};
-use crate::local_refs::{holds_local_ref, outlives_field, scoped_param, static_bounded};
+use crate::local_refs::{
+    holds_local_ref, outlives_field, scoped_fn_generic, scoped_param, static_bounded,
+};
 use crate::regions::Category;
 
 mod constraints;
@@ -1600,6 +1602,7 @@ fn is_dyn(pool: Types<'_>, t: Ty) -> bool {
 const BOX_MSG: &str = "a local reference captured by this function value never escapes to a box";
 const STORE_FN_MSG: &str = "a local reference captured by this function value never escapes to a field, a top-level binding, or a place the caller owns";
 const PROOF_MSG: &str = "a reference does not outlive the lifetime required by its trait bound";
+const SCOPED_STATIC_MSG: &str = "the closure's result borrows what it captured, and a type parameter bounded by `'static` holds no local reference";
 const STATIC_MSG: &str = "a local reference captured by this function value never escapes to a type parameter bounded by `'static`";
 const FN_PARAM_MSG: &str = "a local reference captured by this function value may be passed only for a bare type parameter, as `f: F` with `F < Fn(...)`";
 const FIELD_MSG: &str = "a local reference captured by this function value never escapes to a field or collection element";
@@ -1741,6 +1744,17 @@ struct CallSig {
     /// writes some of the callee's lifetimes at its inputs, and the
     /// lifetime of each input slot, 0 where none (`fn.closure.lifetime.call`).
     closures: Vec<(u32, Vec<u16>)>,
+    /// Each closure literal argument for a bare type parameter that
+    /// `ref.generic.outlives.argument` lets capture local references: its
+    /// returned value may borrow what it captured
+    /// (`fn.closure.lifetime.return.scoped`). With it, whether each top
+    /// slot of its result lies at a position of a type parameter bounded
+    /// by `'static`.
+    scoped: Vec<(u32, Vec<bool>)>,
+    /// Variables whose origins flow into others: what a scoped closure's
+    /// argument took into the argument positions of a type parameter its
+    /// bound's result names (`ref.generic.outlives.argument-result`).
+    flows: Vec<(Var, Var)>,
 }
 
 fn canonical_impl_head(pool: Types<'_>, t: Ty, declaration: &hd_resolve::Item) -> Ty {
@@ -3267,10 +3281,123 @@ impl Ck<'_, '_> {
                 }
             }
         }
-        let held_by = |q: ParamRef| {
-            (fn_held.iter())
-                .filter(move |x| x.0 == q)
+        // A type parameter in the result of a scoped `F`'s `Fn` or `FnMut`
+        // bound may hold what the closure for `F` captured, which its
+        // returned value may borrow, so a result of that parameter takes
+        // what `F`'s argument took: `apply(0, fn(_): o)` with
+        // `apply[T, R, F < Fn(T) -> R](x: T, f: F) -> R` returns what `o`
+        // holds (`ref.generic.outlives.argument-result`).
+        let mut scoped: Vec<(u32, Vec<bool>)> = Vec::new();
+        let mut fn_results: Vec<(ParamRef, ParamRef)> = Vec::new();
+        // Each such `F` whose bound's result has positions of its own, no
+        // type parameter's, as the suspension of `Suspend[U]`: whether a
+        // reference or a suspension is among them.
+        let mut fn_own: Vec<(ParamRef, [bool; 2])> = Vec::new();
+        if let (Some(def), Some(sig)) = (def, &sig) {
+            for (p, &(_, pt)) in sig.params.iter().enumerate() {
+                let TyData::Param(f) = pool.get(pt) else {
+                    continue;
+                };
+                if f.owner != def
+                    || sig.crossing.iter().any(|c| usize::from(c.param) == p)
+                    || !scoped_fn_generic(pool, static_bound, def, sig, usize::from(f.index))
+                {
+                    continue;
+                }
+                let Some(output) = bound_output(pool, names.known, sig, f.index) else {
+                    continue;
+                };
+                for q in bare_parts(pool, output).0 {
+                    if !fn_results.contains(&(q, f)) {
+                        fn_results.push((q, f));
+                    }
+                }
+                let mut kinds = [false; 2];
+                for s in &ls.of(output).slots {
+                    if let Some(suspension) = own_kind(s) {
+                        kinds[usize::from(suspension)] = true;
+                    }
+                }
+                if kinds.contains(&true) && !fn_own.iter().any(|x| x.0 == f) {
+                    fn_own.push((f, kinds));
+                }
+                let Some(a) = source_arg(b, i, p).filter(|&a| {
+                    b.tags[a as usize] == Tag::Closure && !b.is_instantiation(a as usize)
+                }) else {
+                    continue;
+                };
+                // A returned top slot at a position of a type parameter
+                // bounded by `'static` holds no local reference.
+                let statics = match pool.get(pool.fn_view(b.ty[a as usize])) {
+                    TyData::Fn { result, .. } => {
+                        let keys = line_up_call(ls, output, result).unwrap_or_default();
+                        (ls.of(result).tops.iter())
+                            .map(|&k| match keys.get(k) {
+                                Some(Key::Param(q, _)) => dest(*q) == Some(Category::StaticParam),
+                                _ => false,
+                            })
+                            .collect()
+                    }
+                    _ => Vec::new(),
+                };
+                scoped.push((a, statics));
+            }
+        }
+        // And an argument position of such a parameter, as the place
+        // behind `out: &mut R`, may take what the closure returned.
+        let mut flows: Vec<(Var, Var)> = Vec::new();
+        for &(q, f) in &fn_results {
+            let into = from(&|x| matches!(x, Key::Param(p, _) if p == q));
+            for v in from(&|x| matches!(x, Key::Param(p, _) if p == f)) {
+                flows.extend(into.iter().map(|&r| (v, r)));
+            }
+        }
+        // A value at a position of the bound's own may land in any place
+        // behind a `&mut` argument with a slot of its kind.
+        let own_vars: Vec<([bool; 2], Vec<Var>)> = (fn_own.iter())
+            .map(|&(f, kinds)| (kinds, from(&|x| matches!(x, Key::Param(p, _) if p == f))))
+            .collect();
+        let own_into = |s: &Slot| -> Vec<Var> {
+            let Some(suspension) = own_kind(s) else {
+                return Vec::new();
+            };
+            let mut vs: Vec<Var> = Vec::new();
+            for (kinds, from) in &own_vars {
+                if kinds[usize::from(suspension)] {
+                    vs.extend(
+                        from.iter()
+                            .filter(|v| !vs.contains(v))
+                            .copied()
+                            .collect::<Vec<_>>(),
+                    );
+                }
+            }
+            vs
+        };
+        for (t, slots) in &params {
+            let lay = ls.of(*t);
+            if slots.len() != lay.slots.len() {
+                continue;
+            }
+            for (k, s) in lay.slots.iter().enumerate() {
+                if constraints::under_mut(pool, &lay, k) {
+                    flows.extend(own_into(s).into_iter().map(|v| (v, slots[k].0)));
+                }
+            }
+        }
+        let held_by = |q: ParamRef| -> Vec<Var> {
+            let mut vs: Vec<Var> = (fn_held.iter())
+                .filter(|x| x.0 == q)
                 .map(|x| Var::Life(x.1))
+                .collect();
+            for &(_, f) in fn_results.iter().filter(|x| x.0 == q) {
+                for v in from(&|x| matches!(x, Key::Param(p, _) if p == f)) {
+                    if !vs.contains(&v) {
+                        vs.push(v);
+                    }
+                }
+            }
+            vs
         };
         let out = |k: Key| match k {
             Key::Decl(j) => (dep.outs.get(j).copied().flatten())
@@ -3289,7 +3416,11 @@ impl Ck<'_, '_> {
                     }
                     None => from(&|x| x == k),
                 };
-                vs.extend(held_by(q).filter(|v| !vs.contains(v)).collect::<Vec<_>>());
+                for v in held_by(q) {
+                    if !vs.contains(&v) {
+                        vs.push(v);
+                    }
+                }
                 vs
             }
             Key::AllOf(_, proj) => {
@@ -3309,10 +3440,21 @@ impl Ck<'_, '_> {
         };
         let lined = (line_up_call(ls, dep.ret, b.ty[i]).map(|keys| (None, keys)))
             .or_else(|| Some((Some(vec![Var::Held]), line_up_call(ls, dep.ret, output?)?)));
-        let outs: Vec<Vec<Var>> = match lined {
+        let direct = matches!(lined, Some((None, _)));
+        let mut outs: Vec<Vec<Var>> = match lined {
             Some((held, keys)) => keys.into_iter().map(out).chain(held).collect(),
             None => vec![vec![Var::Held]; ls.of(b.ty[i]).slots.len()],
         };
+        // Or in any slot of its kind of the call's result.
+        if direct && !own_vars.is_empty() {
+            for (o, s) in outs.iter_mut().zip(&ls.of(b.ty[i]).slots) {
+                for v in own_into(s) {
+                    if !o.contains(&v) {
+                        o.push(v);
+                    }
+                }
+            }
+        }
         let lifetime = |e: Elided| match e {
             Elided::Lifetime(l) => Some(Var::Life(l)),
             _ => None,
@@ -3486,6 +3628,8 @@ impl Ck<'_, '_> {
                 links,
                 by_value,
                 closures,
+                scoped,
+                flows,
                 paths,
                 store: tag.is_call() && held && writes && shared,
                 result: ls.holds(b.ty[i]) && (tag == Tag::CallValue || depends),
@@ -5140,10 +5284,17 @@ impl Ck<'_, '_> {
             skip.extend(returned(body, body.sub_root[*sub]));
         }
         skip.insert(root.0);
+        // Each scoped closure's sub-body and its literal
+        // (`fn.closure.lifetime.return.scoped`).
+        let scoped: HashMap<usize, (u32, &[bool])> = (calls.values())
+            .flat_map(|c| &c.scoped)
+            .map(|(a, statics)| (body.data[*a as usize][0] as usize, (*a, &statics[..])))
+            .collect();
         let returns = constraints::Returns {
             own: own.as_ref().zip(slots.as_deref()),
             root: root.0,
             closures: &closures,
+            scoped: &scoped,
             skip: &skip,
         };
         let mut verdicts = constraints::solve(&s, &returns);
@@ -5457,8 +5608,8 @@ impl Ck<'_, '_> {
                 });
             }
         }
-        for (at, o) in v.closures {
-            push(at, &|| closure_message(body, self.cx, o));
+        for (at, o, scoped) in v.closures {
+            push(at, &|| closure_message(body, self.cx, o, scoped));
         }
         for (at, o) in v.statics {
             if at != NodeIdx::NONE && seen.insert(at) {
@@ -5733,8 +5884,8 @@ impl Ck<'_, '_> {
 }
 
 /// `fn.closure.lifetime`: the message for a closure's returned value that
-/// depends on `o`.
-fn closure_message(b: &Body, cx: &BodyCx<'_>, o: Origin) -> String {
+/// depends on `o`, of a scoped closure with `scoped`.
+fn closure_message(b: &Body, cx: &BodyCx<'_>, o: Origin, scoped: bool) -> String {
     let name = |l: u32| cx.names.text(b.local_name[l as usize]).to_owned();
     let what = match o {
         Origin::Param(p, _) | Origin::Local(p)
@@ -5748,6 +5899,11 @@ fn closure_message(b: &Body, cx: &BodyCx<'_>, o: Origin) -> String {
         }
         _ => "the value refers to a temporary".to_owned(),
     };
+    if scoped {
+        return format!(
+            "{what}; a closure's reference result depends only on its reference parameters of its lifetime and on what its captured references point to"
+        );
+    }
     format!(
         "{what}; a closure's reference result depends only on the closure's reference parameters of its lifetime"
     )
@@ -5772,8 +5928,9 @@ struct Verdicts {
     /// outlive it, the lifetime, and whether the call is of a function
     /// value (`ref.lifetime.trait.bound-argument`, `fn.type.lifetime.call.written`).
     bounds: Vec<(NodeIdx, Origin, u32, bool)>,
-    /// Closures' returned values and the origin.
-    closures: Vec<(NodeIdx, Origin)>,
+    /// Closures' returned values, the origin, and whether the closure is
+    /// scoped (`fn.closure.lifetime.return.scoped`).
+    closures: Vec<(NodeIdx, Origin, bool)>,
     /// Values where a static reference is expected, and the origin that
     /// is no static source (`ref.static.source.error`).
     statics: Vec<(NodeIdx, Origin)>,
@@ -5940,6 +6097,35 @@ pub(crate) fn bound_inputs<'s>(
             lts.get(..pool.ref_slots(*pool.list_items(args).first()?))
         })
         .unwrap_or(&[])
+}
+
+/// A slot that a value at a position of a bound's own result may fill,
+/// ([`Ck::call_sig`]): `Some(true)` for a suspension's, `Some(false)` for
+/// a reference's or a borrowing opaque type's; `None` for a function
+/// type's, which holds no captured origins (`ref.generic.outlives.written`),
+/// and a whole referent's.
+fn own_kind(s: &Slot) -> Option<bool> {
+    match (s.hold, s.fun || s.whole) {
+        (true, _) => Some(true),
+        (false, true) => None,
+        (false, false) => Some(false),
+    }
+}
+
+/// The output type of generic `index`'s `Fn` or `FnMut` bound, as `R` of
+/// `F < Fn(T) -> R` (`ref.generic.outlives.argument-result`).
+fn bound_output(
+    pool: Types<'_>,
+    known: &hd_resolve::KnownItems,
+    sig: &hd_resolve::FnSig,
+    index: u16,
+) -> Option<Ty> {
+    let g = sig.generics.get(usize::from(index))?;
+    g.bounds.iter().find_map(|&b| {
+        let (tr, args) = pool.trait_value(b)?;
+        known.fn_trait_name(tr)?;
+        pool.list_items(args).get(1).copied()
+    })
 }
 
 fn own_inputs<'r>(pool: Types<'_>, t: Ty, rec: &'r [u16]) -> &'r [u16] {

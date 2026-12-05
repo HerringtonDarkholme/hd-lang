@@ -1,0 +1,18 @@
+# test: calling a scoped closure the callee hands back gives a result that borrows the closure's captures
+# Spec 13 Lifetime Bounds: ref.generic.outlives.argument-result.call.
+use std.ops.Fn
+
+struct Options:
+    name: string
+
+fn same[R, F < Fn() -> R](f: F) -> F:
+    f
+
+fn label(outer: &Options, flag: bool) -> usize:
+    let mut found: &Options = outer
+    if flag:
+        local := Options { name: "local" }
+        p := &local
+        g := same(fn(): p)
+        found = g()
+    found.name.len() # diagnostic: local-reference-outlives-local
