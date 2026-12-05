@@ -84,6 +84,8 @@ mod edit_script;
 mod fifo;
 mod fixing;
 mod host_traits;
+#[cfg(unix)]
+mod http_server;
 mod install;
 mod instance_cache_edit;
 #[cfg(unix)]

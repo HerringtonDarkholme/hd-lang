@@ -346,6 +346,7 @@ profile**, which binds these traits:
 | `FsRead`, `FsWrite` | `std.fs` | the file system, with relative paths from the program's [working directory](#working-directory) |
 | `Process` | `std.process` | starts a host program, which the operating system finds by its name, in the program's working directory |
 | `Http` | `std.http` | sends each request from the host |
+| `HttpServer` | `std.http` | serves HTTP/1.1 from the host, on the address of [Server Address](#server-address) |
 | `Net` | `std.net` | the host's DNS resolver, and its TCP and UDP sockets |
 | `Sys` | `std.host` | system facts, working directory, and native launcher path |
 | `Signals` | `std.host` | operating-system notifications awaited by the program |
@@ -412,6 +413,7 @@ hd run --cap Http=localhost:8080  # this run calls localhost:8080 instead
 | --- | --- | --- |
 | `FsRead`, `FsWrite` | `std.fs.FsRead`, `std.fs.FsWrite` | paths |
 | `Http` | `std.http.Http` | hosts, each with an optional `:port` |
+| `HttpServer` | `std.http.HttpServer` | listen addresses: an IP address, with an optional `:port` |
 | `Net` | `std.net.Net` | `host:port` addresses, or hosts for every port |
 | `Env` | `std.host.Env` | variable names, or a prefix followed by `*` |
 | `Process` | `std.process.Process` | program names |
@@ -515,6 +517,7 @@ Each scope entry names resources of one trait:
 FsRead = ["data/", "config.toml"]
 FsWrite = ["out/"]
 Http = ["api.github.com", "*.example.com", "localhost:8080"]
+HttpServer = ["0.0.0.0:8080"]
 Net = ["db.internal:5432"]
 Env = ["HOME", "APP_*"]
 Process = ["git"]
@@ -551,6 +554,33 @@ FsWrite = ["temp"]
 2. r[cli.cap.scope.path.temp-base] This reserved entry is independent of the package directory and command working directory, including in `--cap` flags.
 3. r[cli.cap.scope.path.temp-literal] `"./temp"` remains an ordinary relative path to a directory named `temp`.
 4. r[cli.cap.scope.path.temp-other] Other capability traits treat `"temp"` as an ordinary scope entry.
+
+##### Server Address
+
+The `HttpServer` grant says where `serve!` listens, since no `std.http`
+call names an address. The environment variable `HD_SERVER_PORT` may name
+the port:
+
+```sh
+hd run                                    # HttpServer = true: 127.0.0.1:8080
+HD_SERVER_PORT=3000 hd run                # 127.0.0.1:3000
+hd run --cap HttpServer=0.0.0.0:8080      # every interface, at 8080
+HD_SERVER_PORT=3000 hd run --cap HttpServer=0.0.0.0:8080   # NotGranted(0.0.0.0:3000)
+```
+
+1. r[cli.cap.scope.server.default] When `HttpServer` has no limit, a server listens on `127.0.0.1`, at the port that `HD_SERVER_PORT` names, or at 8080 when the variable is unset.
+2. r[cli.cap.scope.server.entry] Under a list, a server listens on the first entry's address when `HD_SERVER_PORT` is unset, at the entry's port, or at 8080 when the entry gives none.
+3. r[cli.cap.scope.server.port] Under a list, when `HD_SERVER_PORT` is set, a server listens at that port on the first entry that covers it. An entry without a port covers every port.
+4. r[cli.cap.scope.server.refuse] When no entry covers the port, as under an empty list, `start!` returns `.Err(ServerError.NotGranted(address))` and listens nowhere. `address` is the first entry's host, or `127.0.0.1`, at the port.
+5. r[cli.cap.scope.server.ip] An entry's host is an IPv4 address or a bracketed IPv6 address. When the chosen entry's host is not, `start!` returns `.Err(ServerError.Listen(address, message))`.
+6. r[cli.cap.scope.server.port-text] `HD_SERVER_PORT` is decimal digits that name a port from 0 to 65535, where 0 lets the operating system pick a free port. Other text makes `start!` return `.Err(ServerError.Listen(address, message))`.
+7. r[cli.cap.scope.server.address-text] An `address` in these errors is `HOST:PORT`, with an IPv6 host in brackets, as `[::1]:8080`.
+
+> **Why.** A program names no address, so one deployment setting decides
+> it, as `PORT` does on most platforms. The grant keeps that setting
+> inside what the package allows: a variable can move the port, never the
+> interface. Deploy adapters ignore the grant, since their platform owns
+> ingress.
 
 #### Total Deny
 
@@ -598,6 +628,7 @@ pub fn main!() -> void $ Console + FsRead:
 | `FsRead`, `FsWrite` | `.Err(FsError.NotGranted(path))` |
 | `Http` | `.Err(HttpError.NotGranted(host))` |
 | `Net` | `.Err(NetError.NotGranted(address))` |
+| `HttpServer` | `.Err(ServerError.NotGranted(address))` from `start!`, by [Server Address](#server-address) |
 | `Process` | `.Err(ProcessError.NotGranted)` |
 | `Sys` | `.Err(HostError.NotGranted(name))` |
 | `Env` | `.None` from `get`, by [Environment Grant](#environment-grant) |

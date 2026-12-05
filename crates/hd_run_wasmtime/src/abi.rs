@@ -434,9 +434,10 @@ wire_enum! {
     /// `ServerError` of `lib/std/http.hd`.
     pub enum ServerError {
         0 => Listen { address: String, message: String },
-        1 => Closed,
-        2 => Expired,
-        3 => Other { message: String },
+        1 => NotGranted { address: String },
+        2 => Closed,
+        3 => Expired,
+        4 => Other { message: String },
     }
 }
 

@@ -90,3 +90,44 @@ test("environment names and prefixes follow the host dialect without changing ot
     assert.equal(grant.coversName("Sys", "OS"), false);
   }
 });
+
+// cli.cap.scope.server.*: the same table as hd_run's
+// `server_listen_address_follows_the_grant_and_the_port_variable`.
+test("listenAddress follows the HttpServer grant and HD_SERVER_PORT as the Rust host does", () => {
+  const at = (scope: boolean | string[] | null, port?: string) => {
+    const result = createGrant(scope === null ? {} : { HttpServer: scope }).listenAddress(port);
+    if (!result.ok) {
+      return result.error;
+    }
+    return result.host.includes(":")
+      ? `[${result.host}]:${result.port}`
+      : `${result.host}:${result.port}`;
+  };
+  const refused = (address: string) => ({ tag: "NotGranted", address });
+  assert.equal(at(null), "127.0.0.1:8080");
+  assert.equal(at(true), "127.0.0.1:8080");
+  assert.equal(at(null, "0"), "127.0.0.1:0");
+  assert.equal(at(["0.0.0.0:9000"]), "0.0.0.0:9000");
+  assert.equal(at(["0.0.0.0:9000"], "9000"), "0.0.0.0:9000");
+  assert.deepEqual(at(["0.0.0.0:9000"], "9001"), refused("0.0.0.0:9001"));
+  assert.equal(at(["[::1]"]), "[::1]:8080");
+  assert.equal(at(["[::1]"], "3000"), "[::1]:3000");
+  const two = ["127.0.0.1:8080", "0.0.0.0:9000", "10.0.0.1"];
+  assert.equal(at(two), "127.0.0.1:8080");
+  assert.equal(at(two, "9000"), "0.0.0.0:9000");
+  assert.equal(at(two, "7"), "10.0.0.1:7");
+  assert.deepEqual(at([]), refused("127.0.0.1:8080"));
+  assert.deepEqual(at([], "80"), refused("127.0.0.1:80"));
+  assert.deepEqual(at(false), refused("127.0.0.1:8080"));
+  for (const text of ["", "+80", "65536", "8080 ", "http"]) {
+    assert.deepEqual(at(null, text), {
+      tag: "Listen",
+      address: `127.0.0.1:${text}`,
+      message: "HD_SERVER_PORT is no port number",
+    });
+  }
+  for (const entry of ["localhost:8080", "127.0.0.01:8080", "[fe80::1%en0]:8080"]) {
+    const result = createGrant({ HttpServer: [entry] }).listenAddress();
+    assert.equal(!result.ok && result.error.tag, "Listen", entry);
+  }
+});

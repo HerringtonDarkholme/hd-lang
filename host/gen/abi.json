@@ -381,6 +381,7 @@
     ] },
     "ServerError": { "kind": "enum", "module": "lib/std/http.hd", "generics": [], "variants": [
       { "name": "Listen", "fields": [{ "name": "address", "type": "string" }, { "name": "message", "type": "string" }] },
+      { "name": "NotGranted", "fields": [{ "name": "address", "type": "string" }] },
       { "name": "Closed", "fields": [] },
       { "name": "Expired", "fields": [] },
       { "name": "Other", "fields": [{ "name": "message", "type": "string" }] }

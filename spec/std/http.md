@@ -1213,7 +1213,8 @@ handler. A provider's `with_limits` derives a provider with other limits.
 
 `HttpServer` is the capability `serve!` drives. Node and Wasmtime provide
 it; `ScriptedServer` is its deterministic fake, and any hd value that
-implements it is a provider too.
+implements it is a provider too. Where Node and Wasmtime listen, and when
+they refuse, is CLI tier ([Server Address](../cli/command-line.md#server-address)).
 
 1. r[std-http.server.trait] `std.http` declares the trait `HttpServer` with the methods in the following table.
 
@@ -1238,6 +1239,7 @@ implements it is a provider too.
 | Variant | Payload | Message |
 | --- | --- | --- |
 | `Listen` | `address: string`, `message: string` | `cannot listen on ADDRESS: MESSAGE` |
+| `NotGranted` | `address: string` | `listening on ADDRESS is not granted` |
 | `Closed` | none | `the server is closed` |
 | `Expired` | none | `the request lease expired` |
 | `Other` | `message: string` | the message |

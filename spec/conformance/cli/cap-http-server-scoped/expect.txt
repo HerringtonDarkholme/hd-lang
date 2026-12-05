@@ -1,0 +1,9 @@
+# An empty HttpServer list covers no address, so serve! returns NotGranted
+# for the default address and listens nowhere. A --cap flag replaces the
+# table's value: its one entry is the listen address, and 192.0.2.1
+# (TEST-NET-1) is no address of this machine, so the listen itself fails
+# there, which shows where the grant sent it.
+run: hd run
+stdout: listening on 127.0.0.1:8080 is not granted
+run: hd run --cap HttpServer=192.0.2.1:8080
+stdout: cannot listen on 192.0.2.1:8080

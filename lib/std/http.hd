@@ -2533,6 +2533,8 @@ pub trait WireHttp:
 pub enum ServerError:
     @error("cannot listen on $address: $message")
     Listen(address: string, message: string)
+    @error("listening on $address is not granted")
+    NotGranted(address: string)
     @error("the server is closed")
     Closed
     @error("the request lease expired")

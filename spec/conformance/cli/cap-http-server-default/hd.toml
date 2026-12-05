@@ -1,0 +1,7 @@
+[package]
+name = "serve-default"
+
+[capabilities]
+Console = true
+HttpServer = true
+Net = ["127.0.0.1:8080"]

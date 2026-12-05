@@ -156,8 +156,20 @@ export interface CoreEnv extends DynamicRecord {
   heap?: WebAssembly.Memory;
 }
 
+// Where a server provider listens, or the `ServerError` that refuses it
+// (cli.cap.scope.server.*).
+export type ListenAddress =
+  | { ok: true; host: string; port: number }
+  | {
+      ok: false;
+      error:
+        | { tag: "Listen"; address: string; message: string }
+        | { tag: "NotGranted"; address: string };
+    };
+
 export interface Grant {
   allows(key: string): boolean;
+  listenAddress(port?: string | null): ListenAddress;
   limited(key: string): boolean;
   coversPath(key: string, path: string, cwd?: string): boolean;
   coversHost(key: string, host: string, port?: number | null): boolean;
@@ -319,6 +331,105 @@ export const writtenHost = (text: string): string => {
   return (v6 ? v6[1]! : hostport.replace(/:[^:]*$/, "")).toLowerCase();
 };
 
+// An entry's host and port: `host`, `host:port`, `[v6]` or `[v6]:port`,
+// as hd_run's `split_host` reads it. A port that is no u16 is absent.
+function splitHost(entry: string): [string, number | null] {
+  const port = (text: string | undefined): number | null =>
+    text === undefined ? null : portNumber(text);
+  if (entry.startsWith("[")) {
+    const close = entry.indexOf("]");
+    if (close < 0) {
+      return [entry.slice(1), null];
+    }
+    const after = entry.slice(close + 1);
+    return [entry.slice(1, close), after.startsWith(":") ? port(after.slice(1)) : null];
+  }
+  const at = entry.lastIndexOf(":");
+  if (at >= 0 && !entry.slice(0, at).includes(":")) {
+    return [entry.slice(0, at), port(entry.slice(at + 1))];
+  }
+  return [entry, null];
+}
+
+// `host:port`, with an IPv6 host in brackets, as Rust's `SocketAddr` prints it.
+const joinAddress = (host: string, port: number | string): string =>
+  host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`;
+
+// Whether `host` is an IPv4 address in dotted decimal with no leading
+// zeros, or an IPv6 address, as Rust's `IpAddr` parses them. The URL
+// parser checks IPv6 in any JS host, with no `node:net`.
+const IPV4_PART = "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)";
+const IPV4 = new RegExp(`^${IPV4_PART}(\\.${IPV4_PART}){3}$`);
+function isIpAddress(host: string): boolean {
+  if (IPV4.test(host)) {
+    return true;
+  }
+  if (!host.includes(":") || host.includes("%") || host.includes("]")) {
+    return false;
+  }
+  try {
+    new URL(`http://[${host}]/`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// The default listen address of a server with no `HttpServer` limit.
+const SERVER_HOST = "127.0.0.1";
+const SERVER_PORT = 8080;
+
+// A decimal port number from 0 to 65535, digits only.
+const portNumber = (text: string): number | null =>
+  /^\d+$/.test(text) && Number(text) <= 65535 ? Number(text) : null;
+
+const listenRefusal = (host: string, port: number | string, message: string): ListenAddress => ({
+  ok: false,
+  error: { tag: "Listen", address: joinAddress(host, port), message },
+});
+
+// The entry that a server listens on, at its port: with no limit
+// (`entries` null), loopback; with `wanted` unset, the first entry at its
+// port or 8080; else the first entry that covers `wanted`.
+function chosenEntry(entries: string[] | null, wanted: number | null): [string, number] | null {
+  if (entries === null) {
+    return [SERVER_HOST, wanted ?? SERVER_PORT];
+  }
+  if (wanted === null) {
+    const first = entries[0];
+    return first === undefined ? null : [splitHost(first)[0], splitHost(first)[1] ?? SERVER_PORT];
+  }
+  const covering = entries.map(splitHost).find(([, at]) => at === null || at === wanted);
+  return covering === undefined ? null : [covering[0], wanted];
+}
+
+// cli.cap.scope.server.*, the twin of hd_run's `Grants::listen_address`:
+// where a server listens under the `HttpServer` limit `scope`, given
+// `port`, the text of HD_SERVER_PORT when it is set. Cost: one pass over
+// the entries.
+function listenAddress(scope: boolean | string[] | null, port: string | null): ListenAddress {
+  let entries: string[] | null = null;
+  if (scope === false) {
+    entries = [];
+  } else if (Array.isArray(scope)) {
+    entries = scope;
+  }
+  const fallback = entries?.[0] === undefined ? SERVER_HOST : splitHost(entries[0])[0];
+  const wanted = port === null ? null : portNumber(port);
+  if (port !== null && wanted === null) {
+    return listenRefusal(fallback, port, "HD_SERVER_PORT is no port number");
+  }
+  const chosen = chosenEntry(entries, wanted);
+  if (chosen === null) {
+    const address = joinAddress(fallback, wanted ?? SERVER_PORT);
+    return { ok: false, error: { tag: "NotGranted", address } };
+  }
+  const [host, at] = chosen;
+  return isIpAddress(host)
+    ? { ok: true, host, port: at }
+    : listenRefusal(host, at, "a server listens only on an IP address");
+}
+
 // A program's capability grant as `hd` resolved it (Grant Precedence):
 // each trait maps to `true`, unrestricted, `false`, a total deny, or its
 // scope entries, whose paths are absolute and resolved; a trait it leaves
@@ -357,6 +468,7 @@ export function createGrant(
   };
   return {
     allows: (key: string) => limit(key) !== false,
+    listenAddress: (port?: string | null) => listenAddress(limit("HttpServer"), port ?? null),
     limited: (key: string) => limit(key) !== null && limit(key) !== true,
     // An entry covers the file it names or every path under the directory
     // it names (cli.cap.scope.path); a relative path is from `cwd`. Only a

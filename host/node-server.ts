@@ -1,6 +1,7 @@
 // The normal host-trait binding of the socket worker. Std owns each
 // request lease; native operations remain abortable until checked delivery.
 import { HostContract, OwnedReply, pendingOperation } from "./core.ts";
+import type { Grant } from "./core.ts";
 import { METHODS } from "./gen/abi.ts";
 import { signalSource } from "./signals.ts";
 import type { ServerCall, ServerControl } from "./server-worker.ts";
@@ -21,7 +22,7 @@ export function serverProvider({
   console: output,
 }: {
   client: Client;
-  grant: { allows(capability: string): boolean };
+  grant: Pick<Grant, "allows" | "listenAddress">;
   http: Provider;
   clock: Provider;
   console: Provider;
@@ -93,7 +94,21 @@ export function serverProvider({
     );
   };
   const provider: Provider = {
-    start: (limits: ServerLimits) => invoke({ method: "start", limits }),
+    start: (limits: ServerLimits) => {
+      if (!grant.allows("HttpServer")) {
+        throw new HostContract("capability not granted: HttpServer");
+      }
+      // cli.cap.scope.server.*: the grant and HD_SERVER_PORT pick the address.
+      const address = grant.listenAddress(process.env.HD_SERVER_PORT);
+      if (!address.ok) {
+        return { ok: false, error: address.error };
+      }
+      return invoke({
+        method: "start",
+        limits,
+        address: { host: address.host, port: address.port },
+      });
+    },
     accept: () => invoke({ method: "accept" }),
     read: (id: RequestId, max: number) => invoke({ method: "read", id, max: max >>> 0 }),
     respond: (id: RequestId, head: WireHead, more: boolean) =>

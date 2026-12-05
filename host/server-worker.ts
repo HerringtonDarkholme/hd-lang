@@ -23,7 +23,7 @@ interface ServerWorkerData {
   options?: Pick<ServerOptions, "host" | "port">;
 }
 export type ServerCall =
-  | { method: "start"; limits: ServerLimits }
+  | { method: "start"; limits: ServerLimits; address?: { host: string; port: number } }
   | { method: "accept" }
   | { method: "read"; id: RequestId; max: number }
   | { method: "respond"; id: RequestId; head: WireHead; more: boolean }
@@ -48,7 +48,7 @@ let nextOperation = 0;
 function invoke(call: ServerCall, signal: AbortSignal): Promise<unknown> {
   switch (call.method) {
     case "start":
-      return provider.start(call.limits);
+      return provider.start(call.limits, call.address);
     case "accept":
       return provider.accept(signal);
     case "read":

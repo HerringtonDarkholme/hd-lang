@@ -1,0 +1,9 @@
+# HttpServer = true listens on 127.0.0.1 at port 8080 when HD_SERVER_PORT
+# is unset. The program holds that address first, so serve! fails to
+# listen there and names it instead of serving. A false grant refuses the
+# program before it starts.
+run: hd run
+stdout: cannot listen on 127.0.0.1:8080
+run: hd run --cap HttpServer=false
+exit: 101
+stderr: error: denied-capability: the program needs HttpServer, which `--cap HttpServer=false` denies, so it does not start

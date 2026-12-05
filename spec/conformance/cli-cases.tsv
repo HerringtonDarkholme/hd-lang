@@ -130,6 +130,8 @@ cap-flag-overrides-table	cli.cap.order.flag,cli.cap.order.table,cli.cap.flag,cli
 cap-partial-deny	cli.cap.value.list,cli.cap.partial.refuse,cli.cap.scope.path,cli.cap.order.default,cli.cap.table,cli.cap.table.keys.with-package-host,cli.cap.value.unscoped,cli.cap.no-prompt,cli.cap.source.hd-run.entry,cli.cap.scope.write-not-read,cli.cap.partial.not-os
 cap-open-partial-deny	cli.cap.partial.refuse,cli.cap.scope.path,cli.cap.table,cli.cap.value.list
 cap-env-notice	cli.cap.env.get,cli.cap.env.notice,cli.cap.env.notice.text,cli.cap.source.flags-only,cli.cap.order.default,cli.host.default-profile,cli.host.default-profile.other.with-package-host,cli.host.default-profile.granted,cli.cap.flag.value,cli.cap.flag.commands,cli.cap.no-prompt,cli.cap.scope.env,cli.cap.env.names
+cap-http-server-default	cli.cap.scope.server.default,cli.cap.value.true,cli.cap.value.false,cli.cap.flag,cli.cap.total.refuse,cli.cap.total.message,cli.cap.total.status,cli.cap.order.deny,cli.host.default-profile
+cap-http-server-scoped	cli.cap.scope.server.entry,cli.cap.scope.server.refuse,cli.cap.scope.server.address-text,cli.cap.value.empty,cli.cap.order.flag,cli.cap.flag.value,cli.cap.partial.refuse
 wasm-run-built	cli.wasm.run,cli.wasm.mode,cli.wasm.host,cli.wasm.host.imports,cli.wasm.args,cli.wasm.status,cli.build.output.artifact,cli.run.file,cli.args.separator,cli.args.pass,cli.args.extra-word
 wasm-cap-flags-only	cli.wasm.grant.builtin-only,cli.wasm.total-deny,cli.cap.total.needs,cli.cap.total.refuse,cli.cap.total.status,cli.cap.total.any-module
 toolchain-too-old	cli.manifest.toolchain-keys,cli.diagnostic.file

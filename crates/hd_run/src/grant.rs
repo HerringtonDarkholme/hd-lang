@@ -5,6 +5,7 @@
 //! asks before it touches a resource.
 
 use std::collections::BTreeMap;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Component, Path, PathBuf};
 
 use hd_base::path::canonicalize;
@@ -498,6 +499,102 @@ impl Grants {
     }
 }
 
+/// Why a server provider has no address to listen on
+/// (`cli.cap.scope.server.*`); each is the `ServerError` of the same name
+/// that `start!` returns.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ListenRefusal {
+    /// `ServerError.Listen(address, message)`: `HD_SERVER_PORT` is no port
+    /// number, or the address is no IP address.
+    Listen {
+        address: String,
+        message: &'static str,
+    },
+    /// `ServerError.NotGranted(address)`: no `HttpServer` entry covers it.
+    NotGranted(String),
+}
+
+/// The host a server listens on under an `HttpServer` grant with no limit
+/// (`cli.cap.scope.server.default`).
+pub const SERVER_HOST: &str = "127.0.0.1";
+/// The port a server listens on when neither `HD_SERVER_PORT` nor the
+/// chosen `HttpServer` entry names one (`cli.cap.scope.server.default`).
+pub const SERVER_PORT: u16 = 8080;
+
+impl Grants {
+    /// The address a server provider listens on, from the `HttpServer`
+    /// grant and `port`, the text of `HD_SERVER_PORT` when it is set
+    /// (`cli.cap.scope.server.*`). With no limit it is `127.0.0.1` at
+    /// `port` or 8080. Under a list, `port` picks the first entry that
+    /// covers it; with no `port` the first entry is the address, at its
+    /// port or 8080. Every host asks this one function, or its Node twin
+    /// `listenAddress` in `host/core.ts`, so both pick the same address.
+    ///
+    /// Cost: one pass over the entries, no allocation unless refused.
+    ///
+    /// # Errors
+    ///
+    /// `Listen` when `port` is no port number or the chosen host is no IP
+    /// address; `NotGranted` when no entry covers the port.
+    pub fn listen_address(&self, port: Option<&str>) -> Result<SocketAddr, ListenRefusal> {
+        let entries: Option<&[String]> = match self.limit("HttpServer") {
+            None => None,
+            // A total deny never reaches a provider call; it covers nothing.
+            Some(Limit::Deny) => Some(&[]),
+            Some(Limit::Entries(list)) => Some(list),
+        };
+        let first = entries.and_then(<[String]>::first).map(|e| split_host(e));
+        let fallback = first.map_or(SERVER_HOST, |(host, _)| host);
+        let wanted = match port {
+            None => None,
+            Some(text) => Some(port_number(text).ok_or_else(|| ListenRefusal::Listen {
+                address: join_address(fallback, text),
+                message: "HD_SERVER_PORT is no port number",
+            })?),
+        };
+        let (host, port) = match entries {
+            None => (SERVER_HOST, wanted.unwrap_or(SERVER_PORT)),
+            Some(list) => {
+                let chosen = match wanted {
+                    Some(port) => list
+                        .iter()
+                        .map(|e| split_host(e))
+                        .find(|(_, at)| at.is_none_or(|at| at == port))
+                        .map(|(host, _)| (host, port)),
+                    None => first.map(|(host, at)| (host, at.unwrap_or(SERVER_PORT))),
+                };
+                chosen.ok_or_else(|| {
+                    ListenRefusal::NotGranted(join_address(fallback, wanted.unwrap_or(SERVER_PORT)))
+                })?
+            }
+        };
+        match host.parse::<IpAddr>() {
+            Ok(ip) => Ok(SocketAddr::new(ip, port)),
+            Err(_) => Err(ListenRefusal::Listen {
+                address: join_address(host, port),
+                message: "a server listens only on an IP address",
+            }),
+        }
+    }
+}
+
+/// A decimal port number from 0 to 65535, digits only.
+fn port_number(text: &str) -> Option<u16> {
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
+}
+
+/// `host:port`, with an IPv6 host in brackets, as `SocketAddr` prints it.
+fn join_address(host: &str, port: impl std::fmt::Display) -> String {
+    if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
 /// An entry's host and port: `host`, `host:port`, `[v6]` or `[v6]:port`.
 fn split_host(entry: &str) -> (&str, Option<u16>) {
     if let Some(rest) = entry.strip_prefix('[') {
@@ -524,7 +621,7 @@ mod tests {
 
     use hd_host_abi::schema::{Identity, Interface};
 
-    use super::{Consent, GrantValue, Grants, Limit, PackageRefusal, env_notice};
+    use super::{Consent, GrantValue, Grants, Limit, ListenRefusal, PackageRefusal, env_notice};
     use crate::resolve_path;
 
     fn kv(key: &str, v: GrantValue) -> (String, GrantValue) {
@@ -842,6 +939,59 @@ mod tests {
         assert_eq!(
             env_notice("PATH"),
             "hd: env PATH is set but not granted; run with --cap Env=PATH"
+        );
+    }
+
+    #[test]
+    fn server_listen_address_follows_the_grant_and_the_port_variable() {
+        let at = |limit: Option<&[&str]>, port: Option<&str>| {
+            let limits = limit.map(|list| {
+                (
+                    "HttpServer".to_owned(),
+                    Limit::Entries(list.iter().map(|e| (*e).to_owned()).collect()),
+                )
+            });
+            Grants::with_limits(limits)
+                .listen_address(port)
+                .map(|a| a.to_string())
+        };
+        let refused = |address: &str| Err(ListenRefusal::NotGranted(address.to_owned()));
+        // No limit: loopback, at the variable's port or 8080.
+        assert_eq!(at(None, None), Ok("127.0.0.1:8080".to_owned()));
+        assert_eq!(at(None, Some("0")), Ok("127.0.0.1:0".to_owned()));
+        // One entry is the address; the variable overrides only a port the entry covers.
+        let one: &[&str] = &["0.0.0.0:9000"];
+        assert_eq!(at(Some(one), None), Ok("0.0.0.0:9000".to_owned()));
+        assert_eq!(at(Some(one), Some("9000")), Ok("0.0.0.0:9000".to_owned()));
+        assert_eq!(at(Some(one), Some("9001")), refused("0.0.0.0:9001"));
+        // An entry without a port covers every port and defaults to 8080.
+        let any: &[&str] = &["[::1]"];
+        assert_eq!(at(Some(any), None), Ok("[::1]:8080".to_owned()));
+        assert_eq!(at(Some(any), Some("3000")), Ok("[::1]:3000".to_owned()));
+        // The variable picks the first entry that covers its port.
+        let two: &[&str] = &["127.0.0.1:8080", "0.0.0.0:9000", "10.0.0.1"];
+        assert_eq!(at(Some(two), None), Ok("127.0.0.1:8080".to_owned()));
+        assert_eq!(at(Some(two), Some("9000")), Ok("0.0.0.0:9000".to_owned()));
+        assert_eq!(at(Some(two), Some("7")), Ok("10.0.0.1:7".to_owned()));
+        // An empty list covers nothing.
+        assert_eq!(at(Some(&[]), None), refused("127.0.0.1:8080"));
+        assert_eq!(at(Some(&[]), Some("80")), refused("127.0.0.1:80"));
+        // The variable is digits only; a chosen host must be an IP address.
+        for text in ["", "+80", "65536", "8080 ", "http"] {
+            assert_eq!(
+                at(None, Some(text)),
+                Err(ListenRefusal::Listen {
+                    address: format!("127.0.0.1:{text}"),
+                    message: "HD_SERVER_PORT is no port number",
+                })
+            );
+        }
+        assert_eq!(
+            at(Some(&["localhost:8080"]), None),
+            Err(ListenRefusal::Listen {
+                address: "localhost:8080".to_owned(),
+                message: "a server listens only on an IP address",
+            })
         );
     }
 

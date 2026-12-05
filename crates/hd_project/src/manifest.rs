@@ -200,6 +200,7 @@ pub const CAPABILITY_KEYS: &[(&str, bool)] = &[
     ("FsWrite", true),
     ("Process", true),
     ("Http", true),
+    ("HttpServer", true),
     ("Net", true),
     ("Sys", true),
     ("Signals", false),

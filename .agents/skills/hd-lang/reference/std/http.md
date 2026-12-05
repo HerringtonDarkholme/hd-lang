@@ -1210,6 +1210,7 @@ See [std-http.wire.host](spec/std/http.md#r-std-http.wire.host).
 ```hd
 pub enum ServerError:
     Listen(address: string, message: string)
+    NotGranted(address: string)
     Closed
     Expired
     Other(message: string)

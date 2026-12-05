@@ -268,7 +268,22 @@ export class NodeWireServer {
   active(): number {
     return this.jobs.size;
   }
-  async start(limits: ServerLimits): Promise<ServerResult<ServerLimits>> {
+  // `address` is where the grant says to listen (cli.cap.scope.server.*);
+  // without it, the options' host and port, else 127.0.0.1:8080. `where`
+  // prints it as Rust's `SocketAddr` does, so both hosts name it alike.
+  private target(address?: { host: string; port: number }): {
+    host: string;
+    port: number;
+    where: string;
+  } {
+    const host = address?.host ?? this.options.host ?? "127.0.0.1";
+    const port = address?.port ?? this.options.port ?? 8080;
+    return { host, port, where: host.includes(":") ? `[${host}]:${port}` : `${host}:${port}` };
+  }
+  async start(
+    limits: ServerLimits,
+    address?: { host: string; port: number },
+  ): Promise<ServerResult<ServerLimits>> {
     if (this.server || this.stopping) {
       return other("server already started or closed");
     }
@@ -283,16 +298,13 @@ export class NodeWireServer {
     ) {
       return other("invalid server limits");
     }
-    const port = this.options.port ?? Number(process.env.HD_SERVER_PORT ?? 8080);
+    const { host, port, where } = this.target(address);
     if (!Number.isInteger(port) || port < 0 || port > 65535) {
       return {
         ok: false,
         error: {
           tag: "Listen",
-          fields: {
-            address: `${this.options.host ?? "127.0.0.1"}:${port}`,
-            message: "port must be an integer from 0 to 65535",
-          },
+          fields: { address: where, message: "port must be an integer from 0 to 65535" },
         },
       };
     }
@@ -322,16 +334,13 @@ export class NodeWireServer {
           ok: false,
           error: {
             tag: "Listen",
-            fields: {
-              address: `${this.options.host ?? "127.0.0.1"}:${port}`,
-              message: error.message,
-            },
+            fields: { address: where, message: error.message },
           },
         });
       };
       server.once("error", failed);
       server.once("close", closedBeforeStart);
-      server.listen(port, this.options.host ?? "127.0.0.1", () => {
+      server.listen(port, host, () => {
         server.off("error", failed);
         server.off("close", closedBeforeStart);
         server.on("error", () => {

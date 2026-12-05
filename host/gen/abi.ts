@@ -301,6 +301,7 @@ export const SeekFrom = variants({
 });
 export const ServerError = variants({
   Listen: { address: str, message: str },
+  NotGranted: { address: str },
   Closed: {},
   Expired: {},
   Other: { message: str },

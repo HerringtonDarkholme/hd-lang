@@ -1,0 +1,19 @@
+use std.http.{HttpServer, Request, Response, serve}
+use std.net.{Net, listen}
+
+fn hello!(_request: Request) -> Response:
+    Response::status(.Ok).set_text("hello")
+
+fn report!() -> string $ HttpServer:
+    match serve!(hello):
+        .Ok(()) => "stopped"
+        .Err(.Listen(address, _)) => "cannot listen on ${address}"
+        .Err(error) => "${error}"
+
+pub fn main!() -> void $ Console + HttpServer + Net:
+    # Holding the default address makes serve! name it instead of serving.
+    match listen!("127.0.0.1", 8080):
+        .Ok(listener) =>
+            using! held = listener
+            println(report!())
+        .Err(_) => println(report!())   # another program holds it

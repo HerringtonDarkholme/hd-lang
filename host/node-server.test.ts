@@ -1,9 +1,26 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { serverProvider } from "./node-server.ts";
-import { clockProvider, consoleProvider, httpProvider, OwnedReply, HostContract } from "./core.ts";
+import {
+  clockProvider,
+  consoleProvider,
+  createGrant,
+  httpProvider,
+  OwnedReply,
+  HostContract,
+} from "./core.ts";
 import { METHODS, ServerError, WireIncoming } from "./gen/abi.ts";
 import { Enc } from "./wire.ts";
+
+const LIMITS = {
+  concurrency: 1,
+  deadline: { millis: 1000n },
+  cleanup: { millis: 100n },
+  after: { millis: 1000n },
+  drain: { millis: 1000n },
+  body: 1024,
+  headers: 1024,
+};
 
 function defaults() {
   return {
@@ -12,7 +29,7 @@ function defaults() {
       st: { out: [] },
       sink: { out: () => {}, err: () => {} },
       flush: () => {},
-      grant: { allows: () => true },
+      grant: createGrant(),
     }),
     http: httpProvider(() => ({ ok: true, value: null })),
   };
@@ -20,7 +37,7 @@ function defaults() {
 
 test("server binding exposes exactly the registered ABI and ordinary default handles", () => {
   const clock = clockProvider();
-  const grant = { allows: () => true };
+  const grant = createGrant();
   const output = consoleProvider({
     st: { out: [] },
     sink: { out: () => {}, err: () => {} },
@@ -64,10 +81,57 @@ test("server binding refuses native I/O without its grant", () => {
       cancel: () => {},
       subscribe: () => () => {},
     },
-    grant: { allows: () => false },
+    grant: createGrant({ HttpServer: false }),
     ...defaults(),
   });
   assert.throws(() => binding.provider.accept(), HostContract);
+  assert.throws(() => binding.provider.start(LIMITS), HostContract);
+});
+
+// cli.cap.scope.server.*: the grant picks the address the worker listens
+// on, and an address outside it is refused before any native I/O.
+test("server binding listens where the HttpServer grant says and refuses the rest", () => {
+  const saved = process.env.HD_SERVER_PORT;
+  const starts: unknown[] = [];
+  const bind = (scope: boolean | string[]) =>
+    serverProvider({
+      client: {
+        call: (request) => {
+          if (request.op === "wait_start" && request.call.method === "start") {
+            starts.push(request.call.address);
+            return { ok: 1 };
+          }
+          return { ok: true, value: LIMITS };
+        },
+        cancel: () => {},
+        subscribe: () => () => {},
+      },
+      grant: createGrant({ HttpServer: scope }),
+      ...defaults(),
+    }).provider;
+  try {
+    delete process.env.HD_SERVER_PORT;
+    assert.equal(bind(true).start(LIMITS).ok, true);
+    assert.equal(bind(["0.0.0.0:9000"]).start(LIMITS).ok, true);
+    assert.deepEqual(starts, [
+      { host: "127.0.0.1", port: 8080 },
+      { host: "0.0.0.0", port: 9000 },
+    ]);
+    process.env.HD_SERVER_PORT = "9001";
+    const refused = bind(["0.0.0.0:9000"]).start(LIMITS);
+    assert.deepEqual(refused, { ok: false, error: { tag: "NotGranted", address: "0.0.0.0:9001" } });
+    ServerError.enc(new Enc(), refused.error);
+    const named = bind(["localhost"]).start(LIMITS);
+    assert.equal(named.error.tag, "Listen");
+    ServerError.enc(new Enc(), named.error);
+    assert.equal(starts.length, 2, "a refused start reaches no worker");
+  } finally {
+    if (saved === undefined) {
+      delete process.env.HD_SERVER_PORT;
+    } else {
+      process.env.HD_SERVER_PORT = saved;
+    }
+  }
 });
 
 test("server binding encodes Expired and preserves checked-delivery ownership", () => {
@@ -84,7 +148,7 @@ test("server binding encodes Expired and preserves checked-delivery ownership", 
       },
       subscribe: () => () => {},
     },
-    grant: { allows: () => true },
+    grant: createGrant(),
     ...defaults(),
   });
   const reply = binding.provider.read({ generation: 1n, sequence: 1n }, 10);

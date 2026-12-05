@@ -1,0 +1,6 @@
+[package]
+name = "serve-scoped"
+
+[capabilities]
+Console = true
+HttpServer = []

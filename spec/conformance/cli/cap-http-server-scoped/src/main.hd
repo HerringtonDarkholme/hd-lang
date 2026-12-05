@@ -1,0 +1,10 @@
+use std.http.{HttpServer, Request, Response, serve}
+
+fn hello!(_request: Request) -> Response:
+    Response::status(.Ok).set_text("hello")
+
+pub fn main!() -> void $ Console + HttpServer:
+    match serve!(hello):
+        .Ok(()) => println("stopped")
+        .Err(.Listen(address, _)) => println("cannot listen on ${address}")   # the OS's message varies
+        .Err(error) => println("${error}")

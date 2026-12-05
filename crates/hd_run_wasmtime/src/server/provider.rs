@@ -250,13 +250,23 @@ pub(crate) fn call(
                 message: "invalid server limits".into(),
             })));
         }
-        let address = caller.data().env_overlay.get("HD_SERVER_PORT");
-        let port = address.as_deref().unwrap_or("8080").parse::<u16>();
-        let Ok(port) = port else {
-            return Ret::ready(encode(&Err::<(), _>(abi::ServerError::Listen {
-                address: "127.0.0.1".into(),
-                message: "invalid HD_SERVER_PORT".into(),
-            })));
+        // cli.cap.scope.server.*: the grant and HD_SERVER_PORT pick the address.
+        let port = caller.data().env_overlay.get("HD_SERVER_PORT");
+        let address = match caller.data().grants.listen_address(port.as_deref()) {
+            Ok(address) => address,
+            Err(refusal) => {
+                return Ret::ready(encode(&Err::<(), _>(match refusal {
+                    hd_run::ListenRefusal::Listen { address, message } => {
+                        abi::ServerError::Listen {
+                            address,
+                            message: message.into(),
+                        }
+                    }
+                    hd_run::ListenRefusal::NotGranted(address) => {
+                        abi::ServerError::NotGranted { address }
+                    }
+                })));
+            }
         };
         let job = async move {
             let native = Limits {
@@ -268,7 +278,7 @@ pub(crate) fn call(
                 body: limits.body,
                 headers: limits.headers,
             };
-            let reply = match Server::start(([127, 0, 0, 1], port).into(), native) {
+            let reply = match Server::start(address, native) {
                 Ok(server) => {
                     let mut effective = limits;
                     effective.concurrency = effective.concurrency.max(1);
