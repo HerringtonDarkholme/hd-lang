@@ -16,7 +16,7 @@ struct Key[T]:
 struct Track[T]:
     keys: List[Key[T]]
 
-## std.contract's require, declared here to keep the case in the language tier.
+# std.contract's require, declared here to keep the case in the language tier.
 fn require[F < Fn() -> bool](message: string, condition: F) -> void:
     if !condition():
         panic(message)
