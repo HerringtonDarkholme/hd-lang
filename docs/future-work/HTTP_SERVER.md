@@ -132,7 +132,7 @@ private hd adapter makes it an `HttpServer`, as `host_provider` does for `Http`.
 | Host | Provides `WireServer` with |
 | --- | --- |
 | Wasmtime (`hd run`) | Rust in `hd_run_wasmtime/src/server/`, on the existing current-thread tokio runtime (Question 1) |
-| Node (`--engine node`) | `node:http` in `host/server.ts`, moved from the SDK's `providers/node.ts` |
+| Node (`--engine node`) | `node:http` in a new `server.ts` in the Node host, moved from the SDK's `providers/node.ts` |
 | Vercel (SDK) | the SDK's Node function and its supervisor: one request per worker |
 | Cloudflare (SDK) | the SDK's Fetch adapter: eight per isolate, `ctx.waitUntil`, `scoped` handles |
 
