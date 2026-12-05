@@ -368,12 +368,11 @@ impl Em<'_, '_, '_> {
         if self.range(i).is_none() {
             return;
         }
-        for (k, arm) in arms.iter().enumerate() {
+        // cost: the same arm scan, retaining ranks before range filtering.
+        for (k, arm) in (0u32..=u32::MAX).zip(arms) {
             if let Some((lo, hi)) = self.range(*arm) {
                 self.in_range(lo, hi);
-                // ruled out: the arm count is bounded by this body's
-                // u32 instruction identities, as each arm names a block.
-                let d = self.depth(Ctl::Arm(i, u32::try_from(k).expect("arms")));
+                let d = self.depth(Ctl::Arm(i, k));
                 self.f.op(I::BrIf(d));
             }
         }
@@ -1419,8 +1418,8 @@ pub fn save_area(vals: &[Val], skip: &[u32], start: u32) -> (Vec<(u32, u32, Val)
     let mut at = start;
     let mut out = Vec::new();
     let skip: hd_base::HashSet<u32> = skip.iter().copied().collect();
-    for (l, v) in vals.iter().enumerate() {
-        let l = u32::try_from(l).expect("locals");
+    // cost: the same local scan, retaining ids before skip filtering.
+    for (l, v) in (0u32..=u32::MAX).zip(vals) {
         if skip.contains(&l) {
             continue;
         }
@@ -1841,9 +1840,8 @@ pub(super) fn finish(
                 em.because(reason, |em| em.retain_locals(&ls, t))?;
             }
         }
-        for j in 0..cold_params.len() {
-            // ruled out: a Wasm function's parameter count fits u32.
-            let l = u32::try_from(j + 1).expect("params");
+        // cost: the same bounded parameter scan, with one-based frame slots.
+        for l in (1u32..=u32::MAX).take(cold_params.len()) {
             if let Some((at, v)) = at_of(l) {
                 em.f.get(fr);
                 em.f.get(l - 1);
@@ -2198,8 +2196,9 @@ pub(super) fn finish(
             b.get(FRAME);
             b.op(I::I32Eqz);
             b.op(I::If(BlockType::Empty));
-            for j in 1..params.len() {
-                b.get(u32::try_from(j).expect("params"));
+            // cost: the same parameter forwarding, excluding frame slot zero.
+            for j in (0u32..=u32::MAX).take(params.len()).skip(1) {
+                b.get(j);
             }
             b.call(Sym::Inst(key));
             b.set(fr);
