@@ -143,12 +143,12 @@ fn main() {
         eprintln!("cannot write std identities: {error}");
         std::process::exit(1);
     });
+    // crates/hd-lang/build.rs reads these as `DEP_HD_STD_*` and installs the
+    // tree for `cargo install`, from a published package or a checkout alike.
+    println!("cargo::metadata=root={}", root.display());
+    println!("cargo::metadata=manifest={}", native_path.display());
+    println!("cargo::metadata=hash={:032x}", native_hash.0);
     let id = if published {
-        // Only a published build installs std (crates/hd-lang/build.rs reads
-        // these as `DEP_HD_STD_*`); a checkout's builds never write outside it.
-        println!("cargo::metadata=root={}", root.display());
-        println!("cargo::metadata=manifest={}", native_path.display());
-        println!("cargo::metadata=hash={:032x}", native_hash.0);
         published_build_id()
     } else {
         build_id(&manifest)

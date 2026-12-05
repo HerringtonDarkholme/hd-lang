@@ -3,9 +3,11 @@
 //! path for `hd` as `HD_INSTALLED_STD` (owner, 2026-12-01). `<hash>` is the
 //! manifest's std hash, so versions sit side by side.
 //!
-//! `hd_driver` passes `DEP_HD_STD_*` only when it builds from its package's
-//! `std/`: a checkout's builds, and the release archives built from them,
-//! leave this script a no-op that writes nothing.
+//! `hd_driver` passes `DEP_HD_STD_*` from a published package's `std/` and
+//! from a checkout's `lib/std` alike, so `cargo install hd-lang`,
+//! `cargo install --git` and `cargo install --path crates/hd-lang` all work.
+//! Only a release build installs (`cargo install`'s default): the
+//! workspace's debug builds and tests of this crate write nothing.
 //!
 //! cost: one byte comparison of the F std files (B bytes, now 92 and 2.3 MB)
 //! against an installed tree; on a difference one copy, O(F + B), and one
@@ -19,6 +21,9 @@ const MANIFEST: &str = "hd-std.manifest";
 fn main() {
     println!("cargo::rerun-if-env-changed=HD_HOME");
     println!("cargo::rerun-if-env-changed=HOME");
+    if std::env::var("PROFILE").as_deref() != Ok("release") {
+        return;
+    }
     let dep = |key: &str| std::env::var_os(format!("DEP_HD_STD_{key}")).map(PathBuf::from);
     let (Some(root), Some(manifest), Some(hash)) = (dep("ROOT"), dep("MANIFEST"), dep("HASH"))
     else {
