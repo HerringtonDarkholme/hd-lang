@@ -29,6 +29,7 @@ pub use std.encoding.serde.{
     member_name,
     Serialize,
     Deserialize,
+    read_parsed,
     MapKeyValue,
     MapKey,
     Serializer,
