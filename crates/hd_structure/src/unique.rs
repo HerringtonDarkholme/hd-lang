@@ -103,8 +103,7 @@ pub fn unique_body(cx: &Cx<'_, '_>, item: DefId, ty: Ty) -> StageResult<Body> {
             }
         }
         _ => {
-            let mut vars: Vec<Var> =
-                (super::dbg::target(cx, ty).map(|t| t.vars)).unwrap_or_default();
+            let mut vars: Vec<Var> = super::dbg::target(cx, ty).map_or_default(|t| t.vars);
             for v in &mut vars {
                 v.members.retain(|m| holds(m.ty));
             }

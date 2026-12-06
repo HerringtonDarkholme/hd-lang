@@ -513,10 +513,7 @@ pub(crate) fn all_sources(sources: &disk::DiskSources, stamps: &mut Stamps) -> H
     for e in sources.list() {
         h.str(&e.path);
         h.hash(stamps.hash(&sources.display(&e.path), e.stamp, || {
-            sources
-                .read(&e.path)
-                .map(|b| b.to_vec())
-                .unwrap_or_default()
+            sources.read(&e.path).map_or_default(|b| b.to_vec())
         }));
     }
     h.finish()

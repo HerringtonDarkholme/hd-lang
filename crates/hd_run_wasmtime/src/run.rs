@@ -37,8 +37,7 @@ impl Shared {
     pub fn take(&self) -> Vec<u8> {
         self.0
             .lock()
-            .map(|mut v| std::mem::take(&mut *v))
-            .unwrap_or_default()
+            .map_or_default(|mut v| std::mem::take(&mut *v))
     }
 }
 

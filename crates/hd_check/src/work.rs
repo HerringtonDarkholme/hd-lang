@@ -54,8 +54,7 @@ fn count<R>(kind: Kind, run: impl FnOnce() -> R) -> (R, Vec<BodyChecks>) {
     let result = run();
     let counts = CHECKS.with(|sink| {
         sink.take()
-            .map(|m| m.counts.into_values().collect())
-            .unwrap_or_default()
+            .map_or_default(|m| m.counts.into_values().collect())
     });
     drop(restore);
     (result, counts)

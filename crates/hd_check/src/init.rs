@@ -551,7 +551,7 @@ fn poison_bindings(cx: &BodyCx<'_>, module: &str, stmts: &[NodeRef<'_>]) {
             let mut kids = n.children();
             let (pat, rhs) = (kids.next(), kids.last());
             node = rhs.filter(|r| r.kind() == SyntaxKind::BindingExpr);
-            for name in pat.map(|p| pattern_names(cx, p)).unwrap_or_default() {
+            for name in pat.map_or_default(|p| pattern_names(cx, p)) {
                 let def = cx.names.item(module, cx.names.text(name));
                 init.globals.entry(name).or_insert_with(|| Global {
                     def,
@@ -822,7 +822,7 @@ impl Ck<'_, '_> {
             }
             _ => None,
         };
-        pat.map(|p| pattern_names(self.cx, p)).unwrap_or_default()
+        pat.map_or_default(|p| pattern_names(self.cx, p))
     }
 
     /// Declares statement `i`'s binding ahead of its statement when it is
@@ -1211,7 +1211,7 @@ impl Ck<'_, '_> {
         let defaults: Vec<Option<NodeRef<'_>>> = decl
             .children()
             .find(|c| c.kind() == SyntaxKind::ParameterList)
-            .map(|pl| {
+            .map_or_default(|pl| {
                 pl.children()
                     .map(|p| {
                         p.children()
@@ -1219,8 +1219,7 @@ impl Ck<'_, '_> {
                             .and_then(|dv| dv.children().next())
                     })
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         let mut out = Vec::new();
         for (i, s) in slots.into_iter().enumerate() {
             if let Some(r) = s {

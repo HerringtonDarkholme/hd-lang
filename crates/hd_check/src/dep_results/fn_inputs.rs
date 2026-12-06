@@ -518,7 +518,7 @@ impl Ck<'_, '_> {
         allows: Allows,
         fun: Option<NodeRef<'_>>,
     ) -> String {
-        let lifetimes = fun.map(|f| self.lifetime_names(f)).unwrap_or_default();
+        let lifetimes = fun.map_or_default(|f| self.lifetime_names(f));
         let name = |l: u32| match l {
             STATIC => "`'static`".to_owned(),
             l => (lifetimes.get((l as usize).wrapping_sub(1)))

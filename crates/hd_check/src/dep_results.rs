@@ -3800,7 +3800,7 @@ impl Ck<'_, '_> {
                 }
             }
         }
-        let out = frames.pop().map(|f| f.out).unwrap_or_default();
+        let out = frames.pop().map_or_default(|f| f.out);
         if let Some(k) = local {
             values.inputs.borrow_mut().insert(k, out.clone());
         }
@@ -5741,7 +5741,7 @@ impl Ck<'_, '_> {
         (o, l, value): (Origin, u32, bool),
         fun: Option<NodeRef<'_>>,
     ) -> String {
-        let lifetimes = fun.map(|f| self.lifetime_names(f)).unwrap_or_default();
+        let lifetimes = fun.map_or_default(|f| self.lifetime_names(f));
         let what = self.origin_what(own, o, l, fun, &lifetimes);
         let at = (l < ANON).then(|| lifetimes.get((l as usize).wrapping_sub(1)));
         let at = at
@@ -5762,7 +5762,7 @@ impl Ck<'_, '_> {
     fn origin_message(&self, own: &DepSig, o: Origin, id: u32, fun: Option<NodeRef<'_>>) -> String {
         let body = self.b.body();
         let name = |l: u32| self.cx.names.text(body.local_name[l as usize]).to_owned();
-        let lifetimes = fun.map(|f| self.lifetime_names(f)).unwrap_or_default();
+        let lifetimes = fun.map_or_default(|f| self.lifetime_names(f));
         let lifetime = |l: u32| {
             (l < ANON)
                 .then(|| lifetimes.get(l as usize - 1).cloned())

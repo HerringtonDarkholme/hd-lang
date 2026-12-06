@@ -499,11 +499,7 @@ impl Em<'_, '_, '_> {
     /// Copies provider data and the open context in this physical row ABI.
     /// A cold constructor omits the body's frame parameter (shift 1).
     fn retain_row(&mut self, at: CountAt, shift: u32) {
-        let row = self
-            .susp
-            .as_ref()
-            .map(|s| s.provs.clone())
-            .unwrap_or_default();
+        let row = self.susp.as_ref().map_or_default(|s| s.provs.clone());
         if row.is_empty() {
             return;
         }

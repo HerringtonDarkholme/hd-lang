@@ -270,8 +270,7 @@ impl Ck<'_, '_> {
                 .cx
                 .lookup
                 .item(def)
-                .map(|i| self.cx.names.text(i.name).to_owned())
-                .unwrap_or_default();
+                .map_or_default(|i| self.cx.names.text(i.name).to_owned());
             let msg = format!("`{name}` is called only as a test registration in test position");
             self.err(Code::MisplacedTestCase, n, &msg);
             return Ok((Ref(NONE), Ty::POISON));

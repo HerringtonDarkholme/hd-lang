@@ -110,7 +110,7 @@ pub fn child(program: impl AsRef<std::ffi::OsStr>) -> Command {
 
 /// PATH with `node`'s directory first.
 fn path_before(node: &Path) -> OsString {
-    let dir = node.parent().map(Path::to_path_buf).unwrap_or_default();
+    let dir = node.parent().map_or_default(Path::to_path_buf);
     let rest = std::env::var_os("PATH").unwrap_or_default();
     std::env::join_paths(std::iter::once(dir).chain(std::env::split_paths(&rest))).unwrap_or(rest)
 }

@@ -44,8 +44,7 @@ impl Names {
     /// Replaces the names of `src/lib.hd` with those declared by `text`.
     pub(crate) fn set_package(&self, text: Option<&str>) {
         self.sets().package = text
-            .map(hd_syntax::top_level_names)
-            .unwrap_or_default()
+            .map_or_default(hd_syntax::top_level_names)
             .into_iter()
             .collect();
     }

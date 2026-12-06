@@ -236,7 +236,7 @@ fn resolve_following(path: &Path, links: u32) -> PathBuf {
         }
         match found {
             Some(real) => (real, start),
-            None => real(&prefix(0)).map(|real| (real, 0)).unwrap_or_default(),
+            None => real(&prefix(0)).map_or_default(|real| (real, 0)),
         }
     };
     // How many names at the end of `out` do not exist.

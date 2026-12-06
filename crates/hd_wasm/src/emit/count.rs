@@ -327,7 +327,7 @@ impl Em<'_, '_, '_> {
                 .map(|&arg| {
                     let t = self.ty_of(arg);
                     let lent = hd_layout::shims::input_portions(self.pool(), self.env(), t).0;
-                    (arg, lent.map(|p| vec![(0, t, p)]).unwrap_or_default())
+                    (arg, lent.map_or_default(|p| vec![(0, t, p)]))
                 })
                 .collect());
         }
@@ -902,11 +902,7 @@ impl Em<'_, '_, '_> {
                 }
             });
         }
-        let nodes = self
-            .susp
-            .as_ref()
-            .map(super::susp::Susp::wakers)
-            .unwrap_or_default();
+        let nodes = self.susp.as_ref().map_or_default(super::susp::Susp::wakers);
         for (node, i) in nodes {
             self.count_point_ref(i, Part::Waker, node, false);
         }

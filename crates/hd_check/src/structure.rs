@@ -235,7 +235,7 @@ pub fn declaration_facts<'t>(
     };
     (out.variant_labels, out.member_labels) = place_labels(cx, item, &out.type_label);
     for (variant, members) in member_sites(item, decl) {
-        out.variants.push(variant.map(values).unwrap_or_default());
+        out.variants.push(variant.map_or_default(values));
         out.member_tys
             .push(members.iter().map(|(_, t)| *t).collect());
         out.members

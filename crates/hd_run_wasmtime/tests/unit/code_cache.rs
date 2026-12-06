@@ -265,9 +265,8 @@ mod tests {
         assert!(decode(&encode(key, Hash128(1), &functions), Hash128(8)).is_none());
     }
 
-    /// `callee` returns `k`; `caller` returns `callee() + 1`, small enough
-    /// that release inlines it; `other` returns `o`. `caller` and `other`
-    /// are exported.
+    /// `callee` returns `k`; `caller` returns `callee() + 1`; `other`
+    /// returns `o`. `caller` and `other` are exported.
     fn calls(k: i32, o: i32) -> Vec<u8> {
         use wasm_encoder::{
             CodeSection, ExportKind, ExportSection, Function, FunctionSection, Instruction, Module,
@@ -306,10 +305,11 @@ mod tests {
     }
 
     /// A release image over the pack of artifact `a` (#2826): an edit
-    /// recompiles the functions whose CLIF it changed, the inlined
-    /// callee's caller among them, and the image is a cold compile's.
+    /// recompiles the functions whose CLIF it changed, and the image is a
+    /// cold compile's. Release does not inline (#2839), so a callee's edit
+    /// leaves its caller's CLIF alone.
     #[test]
-    fn a_release_rebuild_recompiles_only_the_changed_functions_and_their_inliners() {
+    fn a_release_rebuild_recompiles_only_the_changed_functions() {
         use hd_run_wasmtime::internals::code_cache::precompile_with;
         use hd_run_wasmtime::internals::precompiled::engine;
         let packs = MemoryStore::default();
@@ -326,10 +326,10 @@ mod tests {
         let cold = build(&calls(10, 5));
         assert!(cold >= 3, "every function compiles cold: {cold}");
         assert_eq!(build(&calls(10, 5)), 0, "nothing changed");
-        // A stale caller would keep the old callee inlined, and its image
-        // would differ from the cold compile's, which `build` refuses.
+        // A stale function's code would differ from the cold compile's,
+        // which `build` refuses.
         let compiled = build(&calls(20, 5));
-        assert_eq!(compiled, 2, "the callee and the caller it is inlined into");
+        assert_eq!(compiled, 1, "the callee alone");
         assert_eq!(build(&calls(20, 6)), 1, "one function changed");
         assert_eq!(packs.len(), 1, "one pack for the artifact");
     }

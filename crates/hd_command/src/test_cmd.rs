@@ -1848,9 +1848,9 @@ fn run(
             }
         }
         let frames = match (&prog.wasm, c.trapped) {
-            (Some(wasm), true) => frames_of()
-                .map(|f| f.lines(wasm, &c.frames, env.sources))
-                .unwrap_or_default(),
+            (Some(wasm), true) => {
+                frames_of().map_or_default(|f| f.lines(wasm, &c.frames, env.sources))
+            }
             _ => Vec::new(),
         };
         let mut r = judge(&cases[i], &c, frames);

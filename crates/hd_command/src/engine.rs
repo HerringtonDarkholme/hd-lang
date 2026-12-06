@@ -418,7 +418,7 @@ pub(crate) fn run(
                 ..crate::node::NodeEngine::default()
             };
             let outcome = run_program(&node, wasm, &store, host).map_err(|e| e.to_string())?;
-            let frames = node.trace.lock().map(|t| t.clone()).unwrap_or_default();
+            let frames = node.trace.lock().map_or_default(|t| t.clone());
             Ok((outcome, frames))
         }
         EngineKind::Wasmtime => {

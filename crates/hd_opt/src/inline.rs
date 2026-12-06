@@ -791,7 +791,7 @@ impl dyn InlineEnv + '_ {
                 by_ref,
             };
             lifted_sites |= lifted.is_some();
-            sites.push((site, lifted.map(|l| l.1).unwrap_or_default()));
+            sites.push((site, lifted.map_or_default(|l| l.1)));
             hashes.push((callee_hash, writer_refs.is_some()));
         }
         // All of the body's copies in one rebuild; a lifted function's
@@ -3100,7 +3100,7 @@ mod tests {
         let edges: Vec<(u32, u32)> = (0..200_000).map(|n| (n, n + 1)).collect();
         let order = RefCell::new(Vec::new());
         let mut scc = |members: &mut Vec<u32>, _: bool| order.borrow_mut().extend(&*members);
-        let callees = |n: u32| edges.get(n as usize).map(|e| vec![e.1]).unwrap_or_default();
+        let callees = |n: u32| edges.get(n as usize).map_or_default(|e| vec![e.1]);
         bottom_up(0, &|_| false, &mut |n| callees(n), &mut scc);
         let order = order.into_inner();
         assert_eq!(

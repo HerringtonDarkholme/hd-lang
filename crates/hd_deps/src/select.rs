@@ -661,8 +661,7 @@ fn select_graph(
                 let key = node
                     .fetched
                     .as_ref()
-                    .map(|(h, v, _)| tree_key(&h.path, v))
-                    .unwrap_or_default();
+                    .map_or_default(|(h, v, _)| tree_key(&h.path, v));
                 problem(
                     &mut sel,
                     Some(Code::InvalidRequirement),

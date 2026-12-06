@@ -5833,8 +5833,7 @@ impl Ck<'_, '_> {
             self.cx
                 .lookup
                 .item(d)
-                .map(|i| i.generics.iter().map(|g| g.variance).collect())
-                .unwrap_or_default()
+                .map_or_default(|i| i.generics.iter().map(|g| g.variance).collect())
         };
         let mut seen = vec![hd_resolve::variance::Seen::default(); generics.len()];
         for (a, v) in global.list_items(args).iter().copied().zip(&declared) {

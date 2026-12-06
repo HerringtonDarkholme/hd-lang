@@ -405,13 +405,11 @@ fn grants(
 
 /// The strings of a list, or `None` when it is not a list of strings.
 fn strings(v: Option<&toml::Value>) -> Vec<String> {
-    v.and_then(toml::Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|s| s.as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default()
+    v.and_then(toml::Value::as_array).map_or_default(|a| {
+        a.iter()
+            .filter_map(|s| s.as_str().map(str::to_owned))
+            .collect()
+    })
 }
 
 /// A TOML syntax error in `hd.toml`, with the 1-based line and column it

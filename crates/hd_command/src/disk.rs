@@ -312,8 +312,7 @@ fn walk_below(
     for (p, kind) in paths {
         let name = p
             .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+            .map_or_default(|n| n.to_string_lossy().into_owned());
         if name.starts_with('.') || name == "build" {
             continue;
         }
@@ -1289,18 +1288,14 @@ pub fn manifest_syntax_problem(root: &Path) -> Option<Diag> {
 /// `manifest_problems` reports the others.
 fn capabilities(root: &Path) -> Result<Vec<(String, Grant)>, String> {
     Ok(valid_grants(
-        manifest_of(root)?
-            .map(|m| m.capabilities)
-            .unwrap_or_default(),
+        manifest_of(root)?.map_or_default(|m| m.capabilities),
     ))
 }
 
 /// Root-only additional grants; dependency manifests never supply these.
 fn dev_capabilities(root: &Path) -> Result<Vec<(String, Grant)>, String> {
     Ok(valid_grants(
-        manifest_of(root)?
-            .map(|m| m.dev_capabilities)
-            .unwrap_or_default(),
+        manifest_of(root)?.map_or_default(|m| m.dev_capabilities),
     ))
 }
 
@@ -1528,8 +1523,7 @@ pub fn executables(root: &Path, package: &str) -> Vec<Runnable> {
     let tables = manifest_of(root)
         .ok()
         .flatten()
-        .map(|m| m.executables)
-        .unwrap_or_default();
+        .map_or_default(|m| m.executables);
     if !tables.is_empty() {
         return tables
             .into_iter()

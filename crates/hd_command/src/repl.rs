@@ -164,10 +164,7 @@ impl Lines for Editor {
     }
 
     fn names(&self) -> complete::Names {
-        self.0
-            .helper()
-            .map(highlight::Helper::names)
-            .unwrap_or_default()
+        self.0.helper().map_or_default(highlight::Helper::names)
     }
 }
 

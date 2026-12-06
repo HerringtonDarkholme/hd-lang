@@ -65,7 +65,7 @@ rustyline = { version = "=18.0.1", default-features = false, optional = true }
 # `getloadavg`, which sizes the default pool (`cli.jobs.default`).
 libc = "=0.2.190"
 nix = { version = "=0.31.3", default-features = false, features = ["signal", "fs"] }
-rustix = { version = "=1.1.5", default-features = false, features = ["process", "std"] }
+rustix = { version = "=1.1.6", default-features = false, features = ["process", "std"] }
 
 [target.'cfg(any(unix, windows))'.dependencies]
 # The Node process helper owns the child group or Job before it runs.

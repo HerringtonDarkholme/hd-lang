@@ -1337,13 +1337,12 @@ impl Ck<'_, '_> {
                 break;
             }
         }
-        let params: Vec<NodeRef<'_>> = Src::child(node, SyntaxKind::ParameterList)
-            .map(|pl| {
+        let params: Vec<NodeRef<'_>> =
+            Src::child(node, SyntaxKind::ParameterList).map_or_default(|pl| {
                 pl.children()
                     .filter(|c| c.kind() == SyntaxKind::Parameter)
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         for (i, p) in patterns.iter().enumerate() {
             if p.iter().filter(|r| !fixed.contains(r)).count() >= 2 {
                 let at = params.get(i).copied().unwrap_or(node);

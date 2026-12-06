@@ -368,12 +368,8 @@ fn a_release_rebuild_compiles_only_the_edited_function() -> Result<(), Box<dyn s
     let ((cold, _), _) = build(&cache, "cold")?;
     std::fs::write(dir.join("src/main.hd"), source.replace("x * 7", "x * 9"))?;
     let ((compiled, reused), image) = build(&cache, "edited")?;
-    // One Wasm body changes; Cranelift inlines it into its caller, and
-    // that caller into its own.
-    assert_eq!(
-        compiled, 3,
-        "the edited body and the bodies it is inlined into"
-    );
+    // One Wasm body changes, and release does not inline it (#2839).
+    assert_eq!(compiled, 1, "the edited body alone");
     assert!(compiled + reused >= cold, "{compiled} + {reused} < {cold}");
     let fresh = Scratch::unmade(env!("CARGO_TARGET_TMPDIR"), "release-rebuild-fresh");
     std::fs::remove_dir_all(dir.join("build"))?;

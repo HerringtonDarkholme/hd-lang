@@ -2352,7 +2352,7 @@ impl Env<'_> {
             let what = s.capture.map_or_else(
                 || {
                     let place = body.decode_place(body.data[s.inst as usize][0]);
-                    let place = place.map(|p| p.to_string()).unwrap_or_default();
+                    let place = place.map_or_default(|p| p.to_string());
                     format!("Read copy {place}")
                 },
                 |k| format!("capture copy ${}", body.cap_local[k as usize].raw()),
@@ -2644,8 +2644,7 @@ impl InlineEnv for Env<'_> {
         }
         hd_layout::cached_for_run(self.run.layout_key, || {
             hd_layout::layout(&self.run.pool, self, t)
-                .map(|l| (l.by_address(), l.contains_memory))
-                .unwrap_or_default()
+                .map_or_default(|l| (l.by_address(), l.contains_memory))
         })
     }
 

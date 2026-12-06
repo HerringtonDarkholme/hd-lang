@@ -2706,8 +2706,7 @@ impl Ck<'_, '_> {
                 ItemData::Newtype(inner, _) => vec![*inner],
                 ItemData::Enum { variants, .. } => variant
                     .and_then(|index| variants.get(index as usize))
-                    .map(|v| v.fields.iter().map(|f| f.ty).collect())
-                    .unwrap_or_default(),
+                    .map_or_default(|v| v.fields.iter().map(|f| f.ty).collect()),
                 _ => Vec::new(),
             };
             let type_args = pool.list_items(targs);
@@ -3838,9 +3837,9 @@ impl Ck<'_, '_> {
     /// When a cold suspension is expected, show the actual call with
     /// only its callee's bang removed, retaining bangs in its arguments.
     pub(crate) fn cold_call_hint(&self, want: Ty, n: NodeRef<'_>) -> String {
-        self.cold_call(want, n)
-            .map(|cold| format!("; pass the cold call `{cold}` without awaiting it first"))
-            .unwrap_or_default()
+        self.cold_call(want, n).map_or_default(|cold| {
+            format!("; pass the cold call `{cold}` without awaiting it first")
+        })
     }
 
     /// The text of bang call `n` with its callee's bang removed, when `want`
@@ -4786,16 +4785,12 @@ impl Ck<'_, '_> {
             return vec![];
         };
         let sym = self.cx.names.syms.intern(name);
-        variants
-            .iter()
-            .find(|v| v.name == sym)
-            .map(|v| {
-                v.fields
-                    .iter()
-                    .map(|f| self.cx.names.text(f.name).to_owned())
-                    .collect()
-            })
-            .unwrap_or_default()
+        variants.iter().find(|v| v.name == sym).map_or_default(|v| {
+            v.fields
+                .iter()
+                .map(|f| self.cx.names.text(f.name).to_owned())
+                .collect()
+        })
     }
 
     /// `base.name(args)` and `Base::name(args)`.

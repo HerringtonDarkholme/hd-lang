@@ -124,8 +124,7 @@ fn indented(text: &str) -> String {
 fn members(node: NodeRef<'_>) -> Vec<NodeRef<'_>> {
     Decl::cast(node)
         .and_then(Decl::body)
-        .map(|b| b.children().collect())
-        .unwrap_or_default()
+        .map_or_default(|b| b.children().collect())
 }
 
 /// The items of a module source, in source order, with the members of

@@ -752,8 +752,7 @@ impl<'c> Ck<'_, 'c> {
             .cx
             .lookup
             .item(opt.impl_)
-            .map(|i| i.generics.clone())
-            .unwrap_or_default();
+            .map_or_default(|i| i.generics.clone());
         for (i, g) in gs.iter().enumerate() {
             if g.row {
                 continue;

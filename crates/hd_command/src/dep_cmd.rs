@@ -683,7 +683,7 @@ pub(crate) fn add(args: &[OsString]) -> ExitCode {
     }
     let new_lines: Vec<u32> = hd_project::parse_manifest(&edited)
         .ok()
-        .map(|m| {
+        .map_or_default(|m| {
             let reqs = if dev {
                 m.dev_dependencies
             } else {
@@ -693,8 +693,7 @@ pub(crate) fn add(args: &[OsString]) -> ExitCode {
                 .filter(|r| target.find(&r.key).is_none())
                 .map(|r| r.line)
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     if let Err(code) = commit(&mut rep, &target, &edited, &new_lines, &mut remote) {
         return code;
     }

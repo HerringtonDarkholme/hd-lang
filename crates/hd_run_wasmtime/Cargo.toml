@@ -64,7 +64,7 @@ tokio = { version = "=1.53.2", default-features = false, features = [
 # model, no async, no WASI). Pooling is selected only by the test engine.
 # `incremental-cache` keeps compiled functions across runs (`code_cache.rs`).
 # `threads` validates the atomic instructions of `std.rt.memory` (`module.rt.memory.atomic`).
-wasmtime = { version = "=49.0.2", default-features = false, features = [
+wasmtime = { version = "=52.0.0-rc.1", default-features = false, features = [
     "cranelift",
     "incremental-cache",
     "parallel-compilation",
@@ -76,14 +76,14 @@ wasmtime = { version = "=49.0.2", default-features = false, features = [
 ] }
 # C provider trampolines (#2388 step 6, `native/c_trampoline.rs`): one
 # native function per distinct C signature, compiled at run time with the
-# Cranelift that Wasmtime already builds (the same 0.136.2 release), so
+# Cranelift that Wasmtime already builds (the same 0.139.0-rc.1 release), so
 # no second code generator enters the build. `cranelift-jit` and
 # `cranelift-module` add only its executable-memory and icache handling.
-cranelift-codegen = { version = "=0.136.2", default-features = false, features = ["std", "host-arch"] }
-cranelift-frontend = { version = "=0.136.2", default-features = false, features = ["std"] }
-cranelift-native = "=0.136.2"
-cranelift-jit = "=0.136.2"
-cranelift-module = "=0.136.2"
+cranelift-codegen = { version = "=0.139.0-rc.1", default-features = false, features = ["std", "host-arch"] }
+cranelift-frontend = { version = "=0.139.0-rc.1", default-features = false, features = ["std"] }
+cranelift-native = "=0.139.0-rc.1"
+cranelift-jit = "=0.139.0-rc.1"
+cranelift-module = "=0.139.0-rc.1"
 
 [lints]
 workspace = true
@@ -132,7 +132,7 @@ hostname = "0.4"
 # `process` kills a child's process group (`process/native.rs`); `system`
 # reads the host name for `Sys.hostname` (`sys/platform.rs`); `fs` makes FIFOs
 # and reads descriptor flags in tests.
-rustix = { version = "=1.1.5", default-features = false, features = ["fs", "process", "std", "system", "termios"] }
+rustix = { version = "=1.1.6", default-features = false, features = ["fs", "process", "std", "system", "termios"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 # Only `tests/child_signals.rs`: rustix has no thread signal mask.

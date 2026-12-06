@@ -53,7 +53,10 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
   modules for the life of the process: a 128-entry LRU per engine, keyed
   by the module bytes, for dev and test execution.
 - **Native release artifacts.** Wasmtime builds and installs emit `.cwasm`
-  through `Engine::precompile_module`, with speed optimization and inlining.
+  through `Engine::precompile_module`, with speed optimization and without
+  Wasmtime's inliner (#2839): the inliner holds every function's CLIF and
+  compiler context until the module links, 3.6 GB for a 6 MB module, and
+  without it a precompile holds the output and one function per thread.
   Dev, Node, and explicit `--format wasm` builds retain portable Wasm.
   Native execution maps the open image through `Module::deserialize_open_file`,
   the open-handle form of `deserialize_file`, without translating Wasm.
@@ -63,9 +66,8 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
   host registration use their existing readers. Writers publish a new file
   atomically, preserving already mapped images. The Rust loader's unsafe
   contract is confined to the explicit native-artifact boundary.
-  As recorded in #2385, Cranelift inlining can omit inlined frames from
-  backtraces. Source positions retained in the artifact symbolize the
-  frames Wasmtime supplies, including non-inlined recursive bodies.
+  Source positions retained in the artifact symbolize the frames Wasmtime
+  supplies; with no inlining, each Wasm function keeps its own frame.
   Source/manifest/toolchain and Wasmtime compatibility keys determine reuse;
   no accumulated cache-directory scan or native-image hash is needed for a
   direct run. Installed commands retain their existing artifact hash check.
@@ -85,10 +87,9 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
   module still compile once).
 - **One pack per release artifact** (#2826). `hd build --release` compiles
   its `.cwasm` through a pack keyed by the output path instead, so a
-  rebuild after an edit compiles only the functions whose CLIF changed.
-  Release inlines, and wasmtime's inliner rewrites a caller's CLIF before
-  Cranelift keys it, so a callee's edit recompiles each caller it is
-  inlined into. The image is byte-identical to a cold compile's.
+  rebuild after an edit compiles only the functions whose CLIF changed;
+  with no inlining, a callee's edit leaves its callers' keys alone. The
+  image is byte-identical to a cold compile's.
   `hd install` still compiles whole.
 - **Wasm is still translated.** Only Cranelift's code generation is
   skipped; parsing, validation and the CLIF translation run every time.
@@ -100,12 +101,14 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
   letting another trustee write, append, delete or change the ACL, in a
   `clpack` directory made and checked the same way; a store that fails
   is not used (`code_cache/windows.rs`, #2569).
-- **The inlining pipeline, inlining nothing.** Cranelift 0.136's key also
-  covers an exception table that a reused compiler context keeps from an
-  earlier trampoline, and a compile clears it while a cache hit does not.
-  So with wasmtime's default pipeline, which translates and compiles one
-  function after another in one context, a warm compile looks up other
-  keys than the cold compile wrote. With the cache on, the engines use
+- **The inlining pipeline, inlining nothing.** Before Cranelift 0.139
+  (wasmtime#15398), a key also covered an exception table that a reused
+  compiler context kept from an earlier trampoline, and a compile cleared
+  it while a cache hit did not. So with wasmtime's default pipeline, which
+  translates and compiles one function after another in one context, a
+  warm compile looked up other keys than the cold compile wrote. Release
+  now uses that pipeline, and its keys are stable on any number of
+  threads. With the cache on, the dev and test engines still use
   `Inlining::Intrinsics` (no Wasm function is inlined, so code and
   backtraces stay the same), whose pipeline translates every function
   before it compiles any. Compiles running at once on one engine still

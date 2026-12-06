@@ -108,7 +108,7 @@ pub fn parse(text: &str) -> Result<Vec<KnownFailure>, String> {
         let (name, traits) = engine
             .split_once('@')
             .map_or((engine, None), |(e, t)| (e, Some(t)));
-        let traits: Vec<&str> = traits.map(|t| t.split('+').collect()).unwrap_or_default();
+        let traits: Vec<&str> = traits.map_or_default(|t| t.split('+').collect());
         let unique: BTreeSet<&str> = traits.iter().copied().collect();
         if (!name.is_empty() && !ENGINES.contains(&name))
             || traits.iter().any(|t| !TRAITS.contains(t))

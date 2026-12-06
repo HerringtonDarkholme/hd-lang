@@ -28,7 +28,8 @@ mod tests {
         use std::sync::atomic::Ordering::SeqCst;
         let engine = wasmtime::Engine::new(&wasmtime_config(EngineConfig::default())).unwrap();
         let heap =
-            wasmtime::SharedMemory::new(&engine, wasmtime::MemoryType::shared(1, 1)).unwrap();
+            wasmtime::SharedMemory::new(&engine, wasmtime::MemoryType::shared(1, 1).unwrap())
+                .unwrap();
         let call = watch(heap, 0, 0).unwrap();
         // The waiter is asleep in its wait well before this.
         std::thread::sleep(std::time::Duration::from_millis(50));

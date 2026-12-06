@@ -527,7 +527,7 @@ impl Gen<'_, '_> {
             return self.dyn_arg(a, &v.0, at);
         }
         let (_, p) = self.place(a, self.s.b.data[a as usize][0], usize::MAX, (true, false));
-        let behind = p.map(|p| p.0).unwrap_or_default();
+        let behind = p.map_or_default(|p| p.0);
         (([&v.0[..1], &behind].concat(), at), false)
     }
 
@@ -1055,7 +1055,7 @@ impl Gen<'_, '_> {
         }
         let r = self.t.fresh(1).start;
         self.owns.push((l, r));
-        let params = self.s.own.map(|own| &own.params[..]).unwrap_or_default();
+        let params = self.s.own.map_or_default(|own| &own.params[..]);
         for (p, (_, ids)) in params.iter().enumerate() {
             for (k, _) in ids.iter().enumerate().filter(|x| *x.1 == l) {
                 self.seed(r, Origin::Param(w(p), w(k)));
@@ -1226,8 +1226,7 @@ impl Gen<'_, '_> {
         }
         for (v, cat, held) in kept {
             let at = self.node(v);
-            for (r, cat) in (self.val(v).map(|v| self.fun_tops(&v, cat, held))).unwrap_or_default()
-            {
+            for (r, cat) in self.val(v).map_or_default(|v| self.fun_tops(&v, cat, held)) {
                 self.checked(r, self.stat, cat, at);
             }
         }
@@ -1848,10 +1847,7 @@ impl Gen<'_, '_> {
         }
         let storage = match self.lies(i, word) {
             Some(Ok(o)) => vec![o],
-            Some(Err(v)) => self
-                .val(v)
-                .map(|v| self.origins(sol, &v))
-                .unwrap_or_default(),
+            Some(Err(v)) => self.val(v).map_or_default(|v| self.origins(sol, &v)),
             None => vec![],
         };
         for st in storage {
@@ -1860,7 +1856,7 @@ impl Gen<'_, '_> {
                 Origin::Hidden(h) => self.hidden.get(&h).cloned(),
                 _ => None,
             };
-            let held = held.map(|v| self.origins(sol, &v)).unwrap_or_default();
+            let held = held.map_or_default(|v| self.origins(sol, &v));
             out.extend(held.into_iter().map(|o| (Some(st), o)));
         }
         out

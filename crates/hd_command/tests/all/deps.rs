@@ -216,8 +216,7 @@ fn manifest_line(key: &str, files: &[(&str, &str)]) -> String {
     sum_lines(key, files)
         .lines()
         .nth(1)
-        .map(|l| format!("{l}\n"))
-        .unwrap_or_default()
+        .map_or_default(|l| format!("{l}\n"))
 }
 
 const TEXT_V1: &[(&str, &str)] = &[

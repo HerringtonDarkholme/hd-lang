@@ -1141,7 +1141,7 @@ impl Gen<'_, '_> {
         slot: &[Slot],
         (by_comp, lists): (&mut HashMap<u32, u32>, &mut Vec<Held>),
     ) -> Vec<u32> {
-        let mut out: Vec<u32> = (self.val(u).map(|x| x.0).unwrap_or_default().into_iter())
+        let mut out: Vec<u32> = (self.val(u).map_or_default(|x| x.0).into_iter())
             .map(|g| {
                 *by_comp.entry(sol.component(g)).or_insert_with(|| {
                     let mut h = Held::default();

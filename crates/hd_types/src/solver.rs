@@ -3821,13 +3821,12 @@ impl Search<'_, '_> {
                 let first = u16::try_from(t.plan[r].len()).unwrap_or(u16::MAX);
                 let goals = impls
                     .tuple_plan(t.def[r])
-                    .map(|steps| match t.origin[r] {
+                    .map_or_default(|steps| match t.origin[r] {
                         ImplOrigin::TupleTemplate | ImplOrigin::UnionTemplate => {
                             positional_goals(pool, t.def[r], &steps, self_ty, first)
                         }
                         _ => Vec::new(),
-                    })
-                    .unwrap_or_default();
+                    });
                 let mut residual = Vec::new();
                 let mut dropped = false;
                 for (i, sub) in goals {

@@ -915,8 +915,7 @@ impl Ck<'_, '_> {
                 .filter(|c| c.kind() == SyntaxKind::DataPatternField)
                 .collect(),
             _ => Src::child(p, SyntaxKind::PatternArgumentList)
-                .map(|al| al.children().collect())
-                .unwrap_or_default(),
+                .map_or_default(|al| al.children().collect()),
         };
         for f in fields {
             self.declare_poisoned_field(f, binds)?;
@@ -1011,8 +1010,7 @@ impl Ck<'_, '_> {
                     Some(TokenKind::Ident | TokenKind::RawIdent)
                 )
             })
-            .map(|t| self.cx.src.text(t).to_owned())
-            .unwrap_or_default()
+            .map_or_default(|t| self.cx.src.text(t).to_owned())
     }
 
     fn variant_pattern_name(&self, p: NodeRef<'_>) -> String {
@@ -1024,8 +1022,7 @@ impl Ck<'_, '_> {
                 )
             })
             .last()
-            .map(|t| self.cx.src.text(t).to_owned())
-            .unwrap_or_default()
+            .map_or_default(|t| self.cx.src.text(t).to_owned())
     }
 
     /// The sub-patterns of a variant pattern, by field position (`None`
@@ -3067,10 +3064,7 @@ impl Ck<'_, '_> {
             SyntaxKind::VariantPattern => {
                 let t = self.strip(t);
                 let name = self.variant_pattern_name(p);
-                let fields = self
-                    .variant_fields(t, &name)
-                    .map(|f| f.1)
-                    .unwrap_or_default();
+                let fields = self.variant_fields(t, &name).map_or_default(|f| f.1);
                 let subs = self.variant_subpatterns(p, t, &name).0;
                 let args = (0..fields.len())
                     .map(|k| self.to_p(subs.get(k).copied().flatten(), fields[k]))

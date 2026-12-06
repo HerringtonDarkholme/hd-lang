@@ -164,7 +164,7 @@ Set `HD_VERSION=v0.0.9` to pin one.
 - run: hd test
 ```
 
-**With Cargo:** `cargo install hd-lang` (Rust 1.97 or newer).
+**With Cargo:** `cargo install hd-lang` (Rust 1.98 or newer).
 
 **From a checkout,** you also need Node.js 26.13.1 (pinned in `.node-version`),
 which embeds the Node host during the build:

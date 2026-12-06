@@ -158,7 +158,7 @@ impl Updates {
         }
         for (file, sites) in by_file {
             let text = read(file);
-            let starts = text.as_deref().map(line_starts).unwrap_or_default();
+            let starts = text.as_deref().map_or_default(line_starts);
             // The edit of each site: (start, end, new text, line, runs).
             let mut edits: Vec<(usize, usize, String, u32, usize)> = Vec::new();
             for want in sites {

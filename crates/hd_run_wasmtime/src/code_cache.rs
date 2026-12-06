@@ -21,19 +21,17 @@
 //! - **A release artifact's pack** ([`precompile_with`], #2826) is keyed
 //!   by the artifact instead, its output path, so an edit's rebuild finds
 //!   the pack of the build before and compiles only the functions whose
-//!   CLIF changed. Release inlines (`Inlining::Yes`), and wasmtime's
-//!   inliner rewrites a caller's CLIF before Cranelift computes its key
-//!   (`compile_with_inlining`, then `compile_maybe_cached`), so a caller's
-//!   key covers every callee body inlined into it. What the key leaves
-//!   out, callee indices and names and the base source location, is in
+//!   CLIF changed. Release does not inline (`Inlining::No`, #2839), so a
+//!   key covers one function's own body. What the key leaves out, callee
+//!   indices and names and the base source location, is in
 //!   `FunctionParameters`, which a hit applies afresh.
 //! - **The open pack.** Scoped compiler workers inherit one shared session
 //!   for the module being compiled. Separate compiles keep separate
 //!   sessions, including when they share an engine. A mutex protects only
 //!   a function lookup or insertion, never translation or compilation.
-//! - **Stable keys.** Cranelift's key also covers state that a reused
-//!   compiler context keeps from the function before; see
-//!   [`configure_with`] for how the engines keep it out.
+//! - **Stable keys.** Cranelift before 0.139 let a reused compiler
+//!   context carry an earlier trampoline's exception table into the next
+//!   function's key; see [`configure_with`] for how the engines kept it out.
 //! - **Native code.** A pack holds machine code that wasmtime runs, so it
 //!   is a private entry: written owner-only and read only when the reader
 //!   owns it alone (`DiskStore::get_private`). The pack's header repeats
@@ -237,11 +235,12 @@ pub(crate) fn configure(config: &mut wasmtime::Config) -> bool {
 
 /// Turns Cranelift's function cache on in `config`.
 ///
-/// Cranelift's key covers state that a pooled compiler context keeps from
-/// earlier work: Cranelift 0.136 keeps the exception table of the last
-/// trampoline the context compiled, and a compile clears it while a cache
-/// hit does not. Two measures keep the keys of a warm compile the cold
-/// compile's:
+/// Cranelift's key covered state that a pooled compiler context kept from
+/// earlier work: before 0.139 (wasmtime#15398), `DataFlowGraph::clear`
+/// left the exception table of the last trampoline the context compiled,
+/// and a compile cleared it while a cache hit did not. These engines keep
+/// the two measures that held the keys of a warm compile to the cold
+/// compile's then; release ([`configure_release`]) needs neither:
 ///
 /// - **The inlining pipeline, inlining nothing.** `Inlining::Intrinsics`
 ///   inlines only wasmtime's own intrinsics, which core modules do not
@@ -267,10 +266,11 @@ pub fn configure_with(config: &mut wasmtime::Config) -> wasmtime::Result<()> {
 }
 
 /// Turns Cranelift's function cache on in a release `config`, which
-/// keeps its own inlining (`precompiled::engine`). Release compiles one
-/// module per engine and translates every function before it compiles
-/// any, so the trampoline state [`configure_with`] describes leaves each
-/// function one key.
+/// keeps its own pipeline (`precompiled::engine`, no inlining). That
+/// pipeline translates and compiles one function after another in a
+/// pooled context; Cranelift 0.139 clears the exception tables
+/// [`configure_with`] describes, so each function has one key on any
+/// number of threads.
 pub fn configure_release(config: &mut wasmtime::Config) -> wasmtime::Result<()> {
     config.enable_incremental_compilation(Arc::new(Functions))?;
     Ok(())

@@ -21,7 +21,8 @@ fn shared_heap() -> (wasmtime::Store<()>, wasmtime::Extern) {
     let mut wasm = Module::new();
     wasm.section(&imports).section(&data);
     let module = wasmtime::Module::new(&engine, wasm.finish()).unwrap();
-    let heap = wasmtime::SharedMemory::new(&engine, wasmtime::MemoryType::shared(1, 1)).unwrap();
+    let heap =
+        wasmtime::SharedMemory::new(&engine, wasmtime::MemoryType::shared(1, 1).unwrap()).unwrap();
     let mut store = wasmtime::Store::new(&engine, ());
     store.set_epoch_deadline(1);
     wasmtime::Instance::new(&mut store, &module, &[heap.clone().into()]).unwrap();

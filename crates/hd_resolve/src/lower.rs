@@ -4002,12 +4002,11 @@ impl Lower<'_, '_, '_> {
     ) -> Vec<u16> {
         let toks = &self.src.parse.tokens;
         let written: Vec<hd_base::TokenIdx> = Src::child(n, SyntaxKind::TypeArgumentList)
-            .map(|l| {
+            .map_or_default(|l| {
                 l.direct_tokens()
                     .filter(|&t| toks.kind(t) == TokenKind::Lifetime)
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         let typed = matches!(
             kind,
             HeadKind::Struct | HeadKind::Enum | HeadKind::Trait | HeadKind::Alias
@@ -5139,7 +5138,7 @@ impl Lower<'_, '_, '_> {
         self.fn_written.clear();
         let ret = self.ty_in_slot(param_slot(params.len()), Src::type_child(f), gn);
         fn_lifetimes.push(self.take_fn_written(ret));
-        let mut paths = self.result_paths.take().map(|p| p.2).unwrap_or_default();
+        let mut paths = self.result_paths.take().map_or_default(|p| p.2);
         let written_paths = paths.len();
         paths.retain(|p| p.param != u16::MAX);
         self.opaque_result = before;
@@ -5544,8 +5543,7 @@ impl Lower<'_, '_, '_> {
             _ => self
                 .r
                 .item(def)
-                .map(|i| i.generics.iter().map(|g| g.variance).collect())
-                .unwrap_or_default(),
+                .map_or_default(|i| i.generics.iter().map(|g| g.variance).collect()),
         }
     }
 

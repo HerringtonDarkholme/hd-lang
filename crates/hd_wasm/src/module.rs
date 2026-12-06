@@ -3310,8 +3310,7 @@ impl Module {
             f.origins_before_opt = f
                 .origins
                 .as_ref()
-                .map(|os| os.iter().map(|o| f.source_origin(*o)).collect())
-                .unwrap_or_default();
+                .map_or_default(|os| os.iter().map(|o| f.source_origin(*o)).collect());
         });
         let mut seen = self.reached();
         self.cancellable = session

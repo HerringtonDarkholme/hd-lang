@@ -2143,8 +2143,7 @@ fn check_host_declarations(
         let package = packages.get(&module.package).copied();
         let listed = package
             .and_then(|p| p.declarations.as_ref())
-            .map(|d| d.trait_paths().collect::<Vec<_>>())
-            .unwrap_or_default();
+            .map_or_default(|d| d.trait_paths().collect::<Vec<_>>());
         let root = &table.roots[usize::from(module.package)];
         let relative = module
             .path
@@ -4063,8 +4062,7 @@ fn read_text(sources: &dyn SourceSet, path: &str) -> Arc<str> {
     Arc::from(
         sources
             .read(path)
-            .map(|b| String::from_utf8_lossy(&b).into_owned())
-            .unwrap_or_default(),
+            .map_or_default(|b| String::from_utf8_lossy(&b).into_owned()),
     )
 }
 
@@ -8459,8 +8457,7 @@ impl Run<'_> {
         let names = self.names();
         let mut out = self
             .session_scope(m)
-            .map(|s| s.declared_by.clone())
-            .unwrap_or_default();
+            .map_or_default(|s| s.declared_by.clone());
         for b in self
             .session_lib(m)
             .and_then(|l| self.input_bindings[l].get())
@@ -8836,9 +8833,7 @@ impl Run<'_> {
                 continue;
             };
             let block = hx.first(it.def).map(|h| h.node);
-            let omitted = block
-                .map(|b| hd_check::derive::omitted_members(&cx.src, b))
-                .unwrap_or_default();
+            let omitted = block.map_or_default(|b| hd_check::derive::omitted_members(&cx.src, b));
             if let Some(b) = block {
                 hd_check::derive::check_omitted_defaults(
                     &names,
@@ -8851,9 +8846,7 @@ impl Run<'_> {
             if let Some(mut opt) =
                 hd_check::derive::OptIn::new(&names, cx.lookup, it, template, &omitted)
             {
-                let lines = block
-                    .map(|b| hd_check::derive::member_lines(&cx.src, b))
-                    .unwrap_or_default();
+                let lines = block.map_or_default(|b| hd_check::derive::member_lines(&cx.src, b));
                 // REPL inputs keep the facts visible when their derivation
                 // was built. A later input's traitless block must not reuse
                 // an earlier derivation's declaration Structure owner.
@@ -9755,8 +9748,7 @@ impl Run<'_> {
         lock(&self.diags).append(&buf);
         let regs = sections
             .get(4)
-            .map(|b| decode_regs(&mut Reader::new(b.as_ref()), &lines))
-            .unwrap_or_default();
+            .map_or_default(|b| decode_regs(&mut Reader::new(b.as_ref()), &lines));
         let _ = self.regs[m].set(regs);
         let mut dbg = Vec::new();
         if let Some(b) = sections.get(6) {

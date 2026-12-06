@@ -940,8 +940,7 @@ mod tests {
             .map(|e| {
                 g.edges
                     .get(e)
-                    .map(|to| to.iter().filter_map(|d| index.get(d).copied()).collect())
-                    .unwrap_or_default()
+                    .map_or_default(|to| to.iter().filter_map(|d| index.get(d).copied()).collect())
             })
             .collect();
         let comp = super::sccs(&succ);
@@ -1321,7 +1320,7 @@ mod tests {
         fn enum_variants(&self, def: DefId, args: TyList) -> Option<Vec<Vec<Ty>>> {
             self.expanded.set(self.expanded.get() + 1);
             let found = self.payloads.iter().find(|(k, _)| *k == (def.raw(), args));
-            Some(vec![found.map(|(_, v)| v.clone()).unwrap_or_default()])
+            Some(vec![found.map_or_default(|(_, v)| v.clone())])
         }
         fn enum_declared(&self, def: DefId) -> Option<Vec<Vec<Ty>>> {
             self.boxing

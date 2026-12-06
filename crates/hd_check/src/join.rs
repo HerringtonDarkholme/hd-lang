@@ -841,8 +841,7 @@ impl Ck<'_, '_> {
         self.cx
             .lookup
             .item(def)
-            .map(|i| i.generics.iter().map(|g| g.variance).collect())
-            .unwrap_or_default()
+            .map_or_default(|i| i.generics.iter().map(|g| g.variance).collect())
     }
 
     /// The open variables of a call's formal type that stand directly

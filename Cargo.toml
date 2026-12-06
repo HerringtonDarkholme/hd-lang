@@ -13,7 +13,7 @@ resolver = "2"
 version = "0.0.9"
 edition = "2024"
 license = "MIT"
-rust-version = "1.97"
+rust-version = "1.98"
 repository = "https://github.com/HerringtonDarkholme/hd-lang"
 homepage = "https://herringtondarkholme.github.io/hd-lang/"
 # A published crate carries what its build reads and nothing else: no tests,

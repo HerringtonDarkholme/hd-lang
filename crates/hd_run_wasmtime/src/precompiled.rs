@@ -16,11 +16,16 @@ pub(crate) fn engine(jobs: usize) -> Result<WasmtimeEngine, String> {
 
 /// The release engine; `reuse` turns Cranelift's function cache on, which
 /// leaves its compatibility hash, and so the image, unchanged.
+///
+/// Without Wasmtime's inliner (#2839), which holds every function's CLIF
+/// and compiler context until the module is linked: 3.6 GB for a 6 MB
+/// module. Wasmtime then compiles each function as it translates it, so a
+/// precompile holds the module's output and one function per thread.
 pub(crate) fn engine_with(jobs: usize, reuse: bool) -> Result<WasmtimeEngine, String> {
     let mut config = EngineConfig::pipeline(hd_base::OptLevel::Optimized);
     config.compilation_jobs = jobs;
     let mut options = crate::engine::wasmtime_config(config);
-    options.compiler_inlining(wasmtime::Inlining::Yes);
+    options.compiler_inlining(wasmtime::Inlining::No);
     if reuse {
         crate::code_cache::configure_release(&mut options).map_err(|e| format!("{e:#}"))?;
     }
