@@ -3004,10 +3004,18 @@ object files.
   `Module::inst`, which records it. A stored unit keeps each read
   instance's content and is reused only while each is unchanged, as
   `try_mark_green` checks a work product's dependencies.
-- Only a dev link has a store: its emission reads no summary of another
-  body (`lent_mask` is 0 and the return-loan shapes are none without
-  summaries), so every input is in the key or the reads. Under the TIR
-  verifier's policy each reused unit is emitted again and compared.
+- Summary reads (#2826): a release unit's emission reads its callees'
+  release summaries through the environment (`lent_mask`, the
+  return-loan layouts, `call_writes`, `param_fields`) and some checked
+  bodies. The store records each such query with its answer, as
+  `hd_driver/src/own/reuse.rs` records an owned component's
+  (`UnitStore::record`), and reuses a unit only while each answer is the
+  same. Facts made before emission or shared by the units of one body
+  (the settled boundary, `BodyFacts`) record their own reads, which each
+  unit that uses them takes in (`UnitStore::absorb`). The link thread
+  sees the closed-world mutation targets, which no key holds, so a unit
+  it emits alone is not stored. Under the TIR verifier's policy each
+  reused unit is emitted again and compared.
 - A count shim of a type with a `Drop` hook names the type by its `canon`
   digest, not its number in the run's pool, so a stored unit's shim keys
   hold in a later build.

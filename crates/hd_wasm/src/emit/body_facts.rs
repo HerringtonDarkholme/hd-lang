@@ -10,7 +10,7 @@ use crate::{Input, module::Module};
 /// closure sub-bodies. A module owns these cells only for this link; bodies
 /// cannot be spliced while Input is borrowed by emission. The instance
 /// table releases its cell references as emission consumes them.
-pub(crate) type BodyFactCell = Arc<OnceLock<BodyFacts>>;
+pub(crate) type BodyFactCell = Arc<OnceLock<(BodyFacts, crate::SummaryReads)>>;
 
 pub(crate) struct BodyFacts {
     pub(super) topo: Arc<Topology>,

@@ -60,7 +60,7 @@ mod list;
 mod loan;
 mod map;
 mod promote;
-pub use promote::{Settled, settled};
+pub use promote::{Settle, Settled, settled};
 pub(crate) mod refs;
 mod row;
 pub(crate) mod shape;
@@ -224,25 +224,36 @@ fn body_func<'i>(
     let body_cell = inst
         .and_then(|id| m.body_facts.remove(&id))
         .unwrap_or_default();
-    let boundary = inst.and_then(|id| (input.boundary)(id)).unwrap_or_else(|| {
-        let inputs =
-            promote::boundary_inputs(input, b, targets, item, own.cold.is_some(), own.lends);
-        let topo = hd_tir::ir::Topology::new(b);
-        let work = &mut crate::work::loan_queries;
-        let mut boundary = hd_tir::own::boundary::plan(b, &topo, input.own_cx, &inputs, work);
-        promote::short_loans(input, b, &topo, &mut boundary);
-        std::sync::Arc::new(boundary)
+    let settled = inst.and_then(|id| (input.boundary)(id));
+    if let Some(settle) = &settled {
+        crate::absorb(input, &settle.reads);
+    }
+    let boundary = settled.map_or_else(
+        || {
+            let inputs =
+                promote::boundary_inputs(input, b, targets, item, own.cold.is_some(), own.lends);
+            let topo = hd_tir::ir::Topology::new(b);
+            let work = &mut crate::work::loan_queries;
+            let mut boundary = hd_tir::own::boundary::plan(b, &topo, input.own_cx, &inputs, work);
+            promote::short_loans(input, b, &topo, &mut boundary);
+            std::sync::Arc::new(boundary)
+        },
+        |s| s.boundary,
+    );
+    // Sibling sub-bodies share these facts, made by the first that asks.
+    let (facts, reads) = body_cell.get_or_init(|| {
+        crate::recorded(input, || {
+            body_facts::BodyFacts::new(
+                b,
+                input.own_cx,
+                m.track_origins,
+                input.runtime.checked.is_some(),
+                &boundary,
+                |def| input.env.intrinsic(def).as_deref() == Some("threads_reachable"),
+            )
+        })
     });
-    let facts = body_cell.get_or_init(|| {
-        body_facts::BodyFacts::new(
-            b,
-            input.own_cx,
-            m.track_origins,
-            input.runtime.checked.is_some(),
-            &boundary,
-            |def| input.env.intrinsic(def).as_deref() == Some("threads_reachable"),
-        )
-    });
+    crate::absorb(input, reads);
 
     // A suspending body is a state machine over a frame (`susp.rs`), but
     // a root that only the entry calls and that never suspends runs as a

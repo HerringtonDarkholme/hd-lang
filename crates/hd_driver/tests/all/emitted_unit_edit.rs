@@ -1,7 +1,7 @@
-//! A dev link takes each instance's emitted unit from the store while
-//! the unit's key and the instances its emission read are unchanged
-//! (#2423): a rebuild emits only the instances an edit reaches, and
-//! merges the rest. Each warm module is a cold build's of the same
+//! A link takes each instance's emitted unit from the store while the
+//! unit's key, the instances its emission read and, in release, the
+//! callee summaries it read are unchanged (#2423, #2826): a rebuild emits
+//! only the instances an edit reaches, and merges the rest. Each warm module is a cold build's of the same
 //! source, byte for byte. A debug compiler emits every reused unit again
 //! and compares it (`UnitStore::verify`), so these runs check the keys
 //! too.
@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use hd_base::Hash128;
 use hd_cache::{CacheStore, EntryKind, MemoryStore};
-use hd_driver::{Goal, Output, Packages, build_packages};
+use hd_driver::{Goal, OptLevel, Output, Packages, build_packages};
 use hd_project::MemorySources;
 
 /// `n` functions `step0` .. in `fs`, each calling `util.bump`, whose body is
@@ -43,6 +43,10 @@ fn program(n: usize, note: &str, bump: &str) -> Vec<(String, String)> {
 }
 
 fn build(store: &dyn CacheStore, files: &[(String, String)]) -> Output {
+    build_at(store, files, OptLevel::default())
+}
+
+fn build_at(store: &dyn CacheStore, files: &[(String, String)], level: OptLevel) -> Output {
     let mut src = MemorySources::default();
     for (path, text) in files {
         src.insert(path, text);
@@ -51,7 +55,11 @@ fn build(store: &dyn CacheStore, files: &[(String, String)]) -> Output {
     let goal = Goal::Program {
         entry: "main".into(),
     };
-    let out = build_packages(&host, "own", &Packages::default(), &goal);
+    let packages = Packages {
+        level,
+        ..Packages::default()
+    };
+    let out = build_packages(&host, "own", &packages, &goal);
     assert!(out.wasm.is_some(), "{}", out.render());
     out
 }
@@ -103,6 +111,52 @@ fn edits_emit_only_their_readers(n: usize) {
         "{emitted:?}"
     );
     assert_eq!(warm.wasm, build(&MemoryStore::default(), &bumped).wasm);
+}
+
+/// `n` functions `step0` .. and `note`, whose body is `note`, none of them
+/// inlined, and a `main` that calls each.
+fn release_program(n: usize, note: &str) -> Vec<(String, String)> {
+    let mut main = String::from("use std.meta.inline\n");
+    for i in 0..n {
+        let _ = write!(
+            main,
+            "\n@inline(.Never)\nfn step{i}(x: i64) -> List[i64]:\n    [x + {i}, x]\n"
+        );
+    }
+    let _ = write!(
+        main,
+        "\n@inline(.Never)\nfn note() -> string:\n    {note}\n\npub fn main() -> void $ Console:\n    let s: usize = 0\n"
+    );
+    for i in 0..n {
+        let _ = writeln!(main, "    s = s + step{i}({i}).len()");
+    }
+    main += "    println(\"$s ${note()}\")\n";
+    main_file(&main)
+}
+
+/// A release link reads its callees' summaries too, recorded with their
+/// answers: an edit to `note`'s body emits `note` and `main`, which reads
+/// it, of the program's units, and each warm module is a cold build's.
+#[test]
+fn release_unit_edits_emit_only_their_readers_at_50_functions() {
+    let n = 50;
+    let level = OptLevel::Optimized;
+    let store = MemoryStore::default();
+    let cold = build_at(&store, &release_program(n, "\"a\""), level);
+    assert!(
+        own_emitted(&cold).len() >= n + 2,
+        "{:?}",
+        own_emitted(&cold)
+    );
+    let noted = release_program(n, "\"b\"");
+    let warm = build_at(&store, &noted, level);
+    assert_eq!(own_emitted(&warm), ["own/main/main", "own/main/note"]);
+    assert_eq!(
+        warm.counters.units_reused + warm.counters.units_emitted.len(),
+        cold.counters.units_emitted.len()
+    );
+    let fresh = build_at(&MemoryStore::default(), &noted, level);
+    assert_eq!(warm.wasm, fresh.wasm);
 }
 
 #[test]

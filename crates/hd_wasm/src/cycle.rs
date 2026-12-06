@@ -104,6 +104,11 @@ pub(crate) fn mutation_targets(targets: Option<HashSet<Ty>>) -> impl Drop {
     )
 }
 
+/// Whether this thread's analysis sees a closed-world mutation fact.
+pub(crate) fn targets_visible() -> bool {
+    MUTATION_TARGETS.with_borrow(Option::is_some)
+}
+
 fn writable(pool: &InternPool, env: &dyn ProgramEnv, target: Ty) -> bool {
     let target = strip_newtype(pool, env, target);
     MUTATION_TARGETS.with(|targets| {

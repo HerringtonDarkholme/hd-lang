@@ -63,7 +63,7 @@ use hd_types::{InternPool, Ty};
 pub use boundary::package_module;
 #[cfg(feature = "checked-report")]
 pub use count_audit::resolve as resolve_count_audit;
-pub use emit::{Settled, settled};
+pub use emit::{Settle, Settled, settled};
 pub use module::{Session, Sym};
 pub use origins::{FunctionOrigins, InstructionOrigin, MappedModule, StaticData};
 pub use rt::{DISPATCH_ARMS, Helper};
@@ -237,8 +237,9 @@ pub struct Input<'a> {
     /// Each instance's TIR body, by instance: its instance body (a
     /// default argument's or a plan's), its supplied body, or its item's.
     pub body: &'a (dyn Fn(InstId) -> Option<&'a Body> + Sync),
-    pub boundary:
-        &'a (dyn Fn(InstId) -> Option<std::sync::Arc<hd_tir::own::boundary::Boundary>> + Sync),
+    /// Each instance's settled boundary ([`settled`]), with what settling
+    /// it read.
+    pub boundary: &'a (dyn Fn(InstId) -> Option<Settle> + Sync),
     /// The private `std.num` implementations of floating power and
     /// remainder, which Wasm has no native instructions for.
     pub float_ops: FloatOps,
@@ -288,10 +289,11 @@ pub struct Input<'a> {
 }
 
 /// The store of emitted units (#2423): what one instance's emission made,
-/// kept between links, as rustc keeps a codegen unit's work product. The
-/// driver offers it only to a dev link, whose emission reads no summary
-/// of another body: every input of a unit's emission is then in its key
-/// or in the reads it records (`crates/hd_wasm/DESIGN.md` §23.41).
+/// kept between links, as rustc keeps a codegen unit's work product. Every
+/// input of a unit's emission is in its key, in the instances it reads,
+/// or in what it reads of other bodies' summaries and checked bodies,
+/// which the store records ([`UnitStore::record`]) and checks again
+/// (`crates/hd_wasm/DESIGN.md` §23.41).
 pub trait UnitStore: Sync {
     /// What every unit's key holds of the run: the toolchain, the
     /// pipeline and profile, and the root's settings. Not the program's
@@ -312,6 +314,16 @@ pub trait UnitStore: Sync {
     /// its bytes.
     fn get(&self, key: Hash128) -> Option<StoredUnit>;
     fn put(&self, key: Hash128, unit: &StoredUnit);
+    /// Runs `f`, recording what it reads of other bodies through the
+    /// environment (a release summary, a checked body), each with its
+    /// answer; `None` when it cannot be stored.
+    fn record(&self, f: &mut dyn FnMut()) -> SummaryReads;
+    /// Adds `reads`, which [`UnitStore::record`] gave on this link, to the
+    /// recording running on this thread: a fact shared between units, made
+    /// by the first that asks, is read by each.
+    fn absorb(&self, reads: Option<&[u8]>);
+    /// Whether every read in `reads` still has its recorded answer.
+    fn unchanged(&self, reads: &[u8]) -> bool;
     /// Whether each reused unit is emitted again and compared, as the
     /// TIR verifier's policy says (rustc's `-Z incremental-verify-ich`).
     fn verify(&self) -> bool;
@@ -327,6 +339,31 @@ pub struct StoredUnit {
     pub reads: Vec<(Hash128, Hash128)>,
     pub tys: Vec<Ty>,
     pub bytes: Vec<u8>,
+    /// What its emission read of other bodies ([`UnitStore::record`]).
+    pub summaries: Vec<u8>,
+}
+
+/// What a step of the link read of other bodies ([`UnitStore::record`]),
+/// encoded by the store; `None` where it may not be stored.
+pub type SummaryReads = Option<std::sync::Arc<[u8]>>;
+
+/// Runs `f`, recording its reads when the link has a unit store.
+pub(crate) fn recorded<T>(input: &Input<'_>, f: impl FnOnce() -> T) -> (T, SummaryReads) {
+    let Some(store) = input.units else {
+        return (f(), None);
+    };
+    let mut f = Some(f);
+    let mut out = None;
+    let reads = store.record(&mut || out = f.take().map(|f| f()));
+    // ruled out: `record` runs its argument once.
+    (out.expect("a recorded step ran"), reads)
+}
+
+/// [`UnitStore::absorb`] of `reads`, when the link has a unit store.
+pub(crate) fn absorb(input: &Input<'_>, reads: &SummaryReads) {
+    if let Some(store) = input.units {
+        store.absorb(reads.as_deref());
+    }
 }
 
 /// The std module whose functions emitted code calls by key, and their
@@ -908,12 +945,16 @@ fn link_prepared(
                 })
             })
         };
-        let Some((keys, key)) = keys.as_ref().and_then(|k| Some((k, k.key(*id)?))) else {
+        // A thread that sees the link's mutation targets (the link's own,
+        // emitting alone) emits with them, which no key holds.
+        let keyed = keys.as_ref().filter(|_| !cycle::targets_visible());
+        let Some((keys, key)) = keyed.and_then(|k| Some((k, k.key(*id)?))) else {
             *out = Some(emit());
             return;
         };
         if let Some(stored) = keys.store.get(key)
             && keys.fresh(&facts, &stored.reads)
+            && keys.store.unchanged(&stored.summaries)
             && let Some(unit) = module::wire::decode(&stored.bytes, &stored.tys)
         {
             if keys.store.verify() {
@@ -928,11 +969,23 @@ fn link_prepared(
             *out = Some(unit);
             return;
         }
-        let emitted = emit();
-        if let Some((bytes, tys)) = module::wire::encode(&emitted) {
+        let mut emitted = None;
+        let summaries = keys.store.record(&mut || emitted = Some(emit()));
+        // ruled out: `record` runs its argument once.
+        let emitted = emit::required(emitted, "a recorded unit");
+        if let Some(summaries) = summaries
+            && let Some((bytes, tys)) = module::wire::encode(&emitted)
+        {
             let own = input.collected.table.key[id.idx()];
             if let Some(reads) = keys.reads(&facts, own, emitted.take_reads()) {
-                keys.store.put(key, &StoredUnit { reads, tys, bytes });
+                let summaries = summaries.to_vec();
+                let unit = StoredUnit {
+                    reads,
+                    tys,
+                    bytes,
+                    summaries,
+                };
+                keys.store.put(key, &unit);
             }
         }
         *out = Some(emitted);

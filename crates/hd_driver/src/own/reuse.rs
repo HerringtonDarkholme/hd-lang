@@ -37,7 +37,7 @@ use hd_tir::own::memory_effects::Writes;
 use hd_tir::own::{ParamFields, Summary};
 use hd_types::TyList;
 
-use super::super::{CacheSection, ProgramTables, Run, lock};
+use super::super::{CacheSection, LazyBody, ProgramTables, Run, lock};
 use super::{Env, Inlined, Node, Summaries, keep_wire, named};
 
 /// What a recorded summary query asked: one map's entry of a node, by
@@ -60,10 +60,13 @@ pub(super) enum Kind {
     /// `return_loan_layout`'s answer, a function of the declarations and
     /// the callee's checked body, read once per run behind its memos.
     ReturnLoan,
+    /// A non-std checked body a link step read, by path hash, answered by
+    /// its TIR hash ([`Run::record_link`]).
+    Body,
 }
 
 impl Kind {
-    const ALL: [Kind; 7] = [
+    const ALL: [Kind; 8] = [
         Kind::Memory,
         Kind::Fields,
         Kind::Exclusive,
@@ -71,6 +74,7 @@ impl Kind {
         Kind::Read,
         Kind::Lends,
         Kind::ReturnLoan,
+        Kind::Body,
     ];
 
     /// Whether the passes over a component write this entry of a member:
@@ -127,6 +131,71 @@ fn record(kind: Kind, node: Node, id: Hash128, k: u32, answer: impl FnOnce() -> 
         let first = *log.asks.entry(Ask { kind, id, k }).or_insert(answer);
         log.unstable |= first != answer;
     });
+}
+
+/// Adds `reads`, which [`Run::record_link`] gave, to the innermost
+/// recording running on this thread, as if its own work had asked them;
+/// `None`, reads that could not be recorded, keeps it from being stored.
+pub(crate) fn absorb(reads: Option<&[u8]>) {
+    LOGS.with_borrow_mut(|logs| {
+        let Some(log) = logs.last_mut() else {
+            return;
+        };
+        let Some(asks) = reads.and_then(|r| read_asks(&mut Reader::new(r))) else {
+            log.unstable = true;
+            return;
+        };
+        for (ask, answer) in asks {
+            let first = *log.asks.entry(ask).or_insert(answer);
+            log.unstable |= first != answer;
+        }
+    });
+}
+
+fn write_asks(w: &mut Writer, asks: &[(Ask, Hash128)]) {
+    w.len_of(asks);
+    for (ask, answer) in asks {
+        w.u8(ask.kind as u8);
+        w.hash(ask.id);
+        w.u32(ask.k);
+        w.hash(*answer);
+    }
+}
+
+fn read_asks(r: &mut Reader<'_>) -> Option<Vec<(Ask, Hash128)>> {
+    let asks = (0..r.count())
+        .map(|_| {
+            let kind = *Kind::ALL.get(usize::from(r.u8()))?;
+            let ask = Ask {
+                kind,
+                id: r.hash(),
+                k: r.u32(),
+            };
+            Some((ask, r.hash()))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    r.ok().then_some(asks)
+}
+
+/// Whether query `ask` still has answer `then`: a summary's, a
+/// return-loan layout's, or a checked body's TIR hash.
+fn unchanged(
+    p: &ProgramTables,
+    env: &Env<'_>,
+    all: Option<&Summaries>,
+    ask: Ask,
+    then: Hash128,
+) -> bool {
+    let now = match ask.kind {
+        Kind::Body => p.bodies.all.get(&ask.id).and_then(LazyBody::tir_hash),
+        // The node is a walked callee, named before its summaries.
+        Kind::ReturnLoan => all.and_then(|all| {
+            let n = lock(&all.nodes).get(&ask.id).copied()?;
+            Some(loan_answer(env.return_loan_layout(n.0, n.1)))
+        }),
+        kind => all.map(|all| all.answer(kind, None, ask.id, ask.k)),
+    };
+    now == Some(then)
 }
 
 /// A `return_loan_layout` answer.
@@ -221,8 +290,8 @@ impl Summaries {
                     read.unwrap_or_else(|| lent().is_some_and(|m| lends(m, k))),
                 )))
             }
-            // Asked of the environment ([`Run::fresh_component`]).
-            Kind::ReturnLoan => Hash128::default(),
+            // Asked of the environment and the program ([`unchanged`]).
+            Kind::ReturnLoan | Kind::Body => Hash128::default(),
         }
     }
 }
@@ -445,28 +514,11 @@ impl Run<'_> {
                 return None;
             }
         }
-        let mut asks = Vec::new();
-        for _ in 0..r.count() {
-            let kind = *Kind::ALL.get(usize::from(r.u8()))?;
-            let ask = Ask {
-                kind,
-                id: r.hash(),
-                k: r.u32(),
-            };
-            let then = r.hash();
-            let now = if kind == Kind::ReturnLoan {
-                // The node is a walked callee, named before its summaries.
-                let n = lock(&all.nodes).get(&ask.id).copied()?;
-                loan_answer(env.return_loan_layout(n.0, n.1))
-            } else {
-                all.answer(kind, None, ask.id, ask.k)
-            };
-            if !r.ok() || now != then {
-                return None;
-            }
-            asks.push((ask, then));
-        }
-        if !r.ok() || !r.at_end() {
+        let asks = read_asks(&mut r)?;
+        if !r.ok()
+            || !r.at_end()
+            || !(asks.iter()).all(|&(ask, then)| unchanged(p, env, Some(all), ask, then))
+        {
             return None;
         }
         let mut wires = wires.iter();
@@ -488,6 +540,40 @@ impl Run<'_> {
             wrote,
             bodies,
             asks,
+        })
+    }
+
+    /// Runs `f`, a step of the link, recording what it read of other
+    /// bodies (#2826): each summary query with its answer, as a
+    /// component's passes record theirs, and each non-std checked body by
+    /// its TIR hash. Encoded for [`Run::unchanged_link`]; `None` when a
+    /// query was answered two ways.
+    pub(crate) fn record_link(&self, p: &ProgramTables, f: &mut dyn FnMut()) -> Option<Vec<u8>> {
+        let (((), defs), asks) = recording(Some(&[]), || super::reading(f));
+        let mut asks = asks?;
+        let bodies = self.recorded_reads(p, &[], defs).into_iter();
+        asks.extend(bodies.map(|(id, then)| {
+            let ask = Ask {
+                kind: Kind::Body,
+                id,
+                k: 0,
+            };
+            (ask, then)
+        }));
+        asks.sort_stable_by_key(|&(ask, _)| (ask.kind, ask.id.0, ask.k));
+        asks.dedup_by_key(|&mut (ask, _)| ask);
+        let mut w = Writer::default();
+        write_asks(&mut w, &asks);
+        Some(w.bytes)
+    }
+
+    /// Whether every read [`Run::record_link`] encoded in `reads` still
+    /// has its answer.
+    pub(crate) fn unchanged_link(&self, p: &ProgramTables, env: &Env<'_>, reads: &[u8]) -> bool {
+        let mut r = Reader::new(reads);
+        let all = self.summaries.as_ref();
+        read_asks(&mut r).is_some_and(|asks| {
+            r.at_end() && (asks.into_iter()).all(|(ask, then)| unchanged(p, env, all, ask, then))
         })
     }
 
@@ -576,13 +662,7 @@ impl Run<'_> {
             meta.hash(path);
             meta.hash(then);
         }
-        meta.len_of(&asks);
-        for (ask, answer) in &asks {
-            meta.u8(ask.kind as u8);
-            meta.hash(ask.id);
-            meta.u32(ask.k);
-            meta.hash(*answer);
-        }
+        write_asks(&mut meta, &asks);
         let mut all_sections: Vec<&[u8]> = vec![&meta.bytes];
         all_sections.extend(sections.iter().map(Vec::as_slice));
         self.put(hd_cache::EntryKind::Owned, key, &all_sections);

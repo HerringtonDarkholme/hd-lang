@@ -12739,12 +12739,7 @@ impl Run<'_> {
                     .and_then(|s| s.bodies.get(&id).map(AsRef::as_ref))
                     .or_else(|| collected(id))
             };
-            let boundary = |id| {
-                settled
-                    .get()
-                    .and_then(|s| s.boundaries.get(&id))
-                    .map(Arc::clone)
-            };
+            let boundary = |id| settled.get().and_then(|s| s.boundaries.get(&id)).cloned();
             let inits = &c.collected.inits;
             let entry = match &c.roots {
                 #[cfg(feature = "fixtures")]
@@ -12947,7 +12942,7 @@ impl Run<'_> {
             let package_selectors = |d| self.package_host_selectors(d);
             let c_tables = self.c_link_tables(env);
             let package_c = |d| c_tables.get(&d).cloned();
-            let dev_units = self.dev_units(p, &body);
+            let link_units = self.link_units(p, env, &body);
             let instances = hd_opt::whole::Instances {
                 table: &c.collected.table,
                 order: &c.order,
@@ -13057,7 +13052,7 @@ impl Run<'_> {
                 coinductive_flags: &coinductive_flags,
                 ready: &ready.instances,
                 ready_slots: &ready.slots,
-                units: dev_units.as_ref().map(|u| u as &dyn hd_wasm::UnitStore),
+                units: link_units.as_ref().map(|u| u as &dyn hd_wasm::UnitStore),
             };
             // The `own` view shows an item's plain instance's final rows.
             let t = &c.collected.table;
@@ -13104,12 +13099,14 @@ impl Run<'_> {
     }
 }
 
-/// The dev store of emitted units (#2423, `crates/hd_wasm/DESIGN.md`
-/// §23.41), over this run's store: entry kind `unit`, sections the reads,
-/// the types (`hd_types::wire` tables, as a TIR body's) and the unit.
-struct DevUnits<'r, 'a, 'b> {
+/// The store of emitted units (#2423, `crates/hd_wasm/DESIGN.md` §23.41),
+/// over this run's store: entry kind `unit`, sections the reads, the
+/// types (`hd_types::wire` tables, as a TIR body's), the unit and what it
+/// read of other bodies (`own::reuse`).
+struct LinkUnits<'r, 'a, 'b> {
     run: &'r Run<'a>,
     p: &'r ProgramTables,
+    env: &'r Env<'r>,
     body: &'b (dyn Fn(hd_base::InstId) -> Option<&'b hd_tir::ir::Body> + Sync),
     fingerprint: Hash128,
     /// The program's non-std declarations' deep hashes, made on first use.
@@ -13117,31 +13114,29 @@ struct DevUnits<'r, 'a, 'b> {
 }
 
 impl<'a> Run<'a> {
-    /// The unit store a link of this run reads and fills: a dev build's,
-    /// whose emission reads no body's summary (`Run::summaries` is
-    /// `None`, so `lent_mask` and the return-loan shapes answer from
-    /// declarations alone), as the owned forms' keys rely on (#2106).
-    /// None for a release or promoting build, a REPL session, a fixture,
-    /// and a build of std itself, whose std is not the toolchain's.
-    fn dev_units<'r, 'b>(
+    /// The unit store a link of this run reads and fills. A release
+    /// unit's emission reads callee summaries (`lent_mask`, the
+    /// return-loan layouts, `call_writes`), which it records with their
+    /// answers (#2826). None for a REPL session, a fixture, and a build of
+    /// std itself, whose std is not the toolchain's.
+    fn link_units<'r, 'b>(
         &'r self,
         p: &'r ProgramTables,
+        env: &'r Env<'r>,
         body: &'b (dyn Fn(hd_base::InstId) -> Option<&'b hd_tir::ir::Body> + Sync),
-    ) -> Option<DevUnits<'r, 'a, 'b>> {
-        if self.summaries.is_some()
-            || self.promote_args
-            || self.level == OptLevel::Optimized
-            || self.session.is_some()
+    ) -> Option<LinkUnits<'r, 'a, 'b>> {
+        if self.session.is_some()
             || self.package == "std"
             || matches!(self.goal, Goal::Fixture { .. })
         {
             return None;
         }
-        let mut k = hd_base::StableHasher::new("emit-unit-run-v2");
+        let mut k = hd_base::StableHasher::new("emit-unit-run-v3");
         self.hash_run_settings(&mut k);
-        Some(DevUnits {
+        Some(LinkUnits {
             run: self,
             p,
+            env,
             body,
             fingerprint: k.finish(),
             decls: OnceLock::new(),
@@ -13149,7 +13144,7 @@ impl<'a> Run<'a> {
     }
 }
 
-impl hd_wasm::UnitStore for DevUnits<'_, '_, '_> {
+impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
     fn fingerprint(&self) -> Hash128 {
         self.fingerprint
     }
@@ -13189,7 +13184,7 @@ impl hd_wasm::UnitStore for DevUnits<'_, '_, '_> {
     fn get(&self, key: Hash128) -> Option<hd_wasm::StoredUnit> {
         let r = self.run;
         let sections = r.lookup(EntryKind::Unit, key)?;
-        let [reads, tys, bytes] = &sections[..] else {
+        let [reads, tys, bytes, summaries] = &sections[..] else {
             return None;
         };
         let reads = reads
@@ -13212,6 +13207,7 @@ impl hd_wasm::UnitStore for DevUnits<'_, '_, '_> {
             reads,
             tys,
             bytes: bytes.to_vec(),
+            summaries: summaries.to_vec(),
         })
     }
     fn put(&self, key: Hash128, unit: &hd_wasm::StoredUnit) {
@@ -13239,7 +13235,17 @@ impl hd_wasm::UnitStore for DevUnits<'_, '_, '_> {
             .flat_map(|(k, c)| [k.0.to_le_bytes(), c.0.to_le_bytes()])
             .flatten()
             .collect();
-        r.put(EntryKind::Unit, key, &[&reads, &w.bytes, &unit.bytes]);
+        let sections: [&[u8]; 4] = [&reads, &w.bytes, &unit.bytes, &unit.summaries];
+        r.put(EntryKind::Unit, key, &sections);
+    }
+    fn record(&self, f: &mut dyn FnMut()) -> hd_wasm::SummaryReads {
+        self.run.record_link(self.p, f).map(Into::into)
+    }
+    fn absorb(&self, reads: Option<&[u8]>) {
+        own::reuse::absorb(reads);
+    }
+    fn unchanged(&self, reads: &[u8]) -> bool {
+        self.run.unchanged_link(self.p, self.env, reads)
     }
     fn verify(&self) -> bool {
         self.run.verifies_own()

@@ -129,7 +129,7 @@ impl Env<'_> {
 mod effects;
 pub(crate) mod place_types;
 mod program;
-mod reuse;
+pub(crate) mod reuse;
 
 thread_local! {
     /// What a checked count report names the program being built by: a

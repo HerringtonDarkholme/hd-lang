@@ -17,7 +17,15 @@ use crate::module::Module;
 #[derive(Default)]
 pub struct Settled {
     pub bodies: HashMap<InstId, std::sync::Arc<Body>>,
-    pub boundaries: HashMap<InstId, std::sync::Arc<hd_tir::own::boundary::Boundary>>,
+    pub boundaries: HashMap<InstId, Settle>,
+}
+
+/// One instance's boundary, and what settling its group read of other
+/// bodies (`crate::recorded`): each of its units reads that too.
+#[derive(Clone)]
+pub struct Settle {
+    pub boundary: std::sync::Arc<hd_tir::own::boundary::Boundary>,
+    pub reads: crate::SummaryReads,
 }
 
 /// Collection facts selecting the TIR boundary pass, shared with generated
@@ -109,12 +117,16 @@ pub fn settled(input: &Input<'_>) -> Settled {
     // results go in, in group order (rustc's per-codegen-unit map, then a
     // deterministic reduce): the output is the same at any thread count.
     let settled = hd_sched::par_map(&groups, |&(b, item, ref insts)| {
-        settle_group(input, &masks, b, item, insts)
+        crate::recorded(input, || settle_group(input, &masks, b, item, insts))
     });
     let mut out = Settled::default();
-    for ((_, _, insts), (changed, boundary)) in groups.into_iter().zip(settled) {
+    for ((_, _, insts), ((changed, boundary), reads)) in groups.into_iter().zip(settled) {
         for id in insts.into_iter().flatten() {
-            out.boundaries.insert(id, std::sync::Arc::clone(&boundary));
+            let settle = Settle {
+                boundary: std::sync::Arc::clone(&boundary),
+                reads: reads.clone(),
+            };
+            out.boundaries.insert(id, settle);
             if let Some(body) = &changed {
                 out.bodies.insert(id, std::sync::Arc::clone(body));
             }
