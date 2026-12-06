@@ -677,8 +677,10 @@ impl Lists<'_> {
         self.nest.in_loop(i, l)
     }
 
-    fn loop_body(&self, l: u32) -> Vec<u32> {
-        let out = self.nest.loop_body(l);
+    /// The instructions of `marked` in loop `l`'s body, in index order
+    /// ([`Nest::loop_members`]).
+    fn loop_members(&self, l: u32, marked: &[(u32, u32)]) -> Vec<u32> {
+        let out = self.nest.loop_members(l, marked);
         scans(out.len());
         out
     }
@@ -699,9 +701,7 @@ impl Lists<'_> {
             scans(b.len());
             marked
         });
-        let out = nest.loop_members(l, marked);
-        scans(out.len());
-        out
+        self.loop_members(l, marked)
     }
 
     fn ty_of(&self, r: u32) -> Ty {
@@ -2087,6 +2087,50 @@ mod tests {
         // Twice the loops, at most twice the work: no loop rescans another.
         assert!(work[1] <= 2 * work[0], "{work:?}");
     }
+    /// `k` loops `while i < 1: <the next loop>; i += 1`, each inside the
+    /// last, writing only their own counters.
+    fn counter_nest(k: usize) -> Body {
+        let mut b = build();
+        let root = b.open_block();
+        let zero = b.const_value(usize_ty(), 0);
+        let one = b.const_value(usize_ty(), 1);
+        let mut open = Vec::new();
+        for _ in 0..k {
+            let index = local(&mut b, usize_ty());
+            b.set(index, zero, AT);
+            let lp = b.open_loop();
+            let block = b.open_block();
+            let current = b.get(index, usize_ty(), AT);
+            let condition = b.prim(PrimOp::Lt as u32, &[current, one], Ty::BOOL, AT);
+            test_branch(&mut b, lp.0.raw(), condition);
+            open.push((index, lp, block));
+        }
+        while let Some((index, lp, block)) = open.pop() {
+            let before = b.get(index, usize_ty(), AT);
+            let step = b.prim(PrimOp::Add as u32, &[before, one], usize_ty(), AT);
+            b.set(index, step, AT);
+            let block = b.close_block(block, None, Ty::VOID, AT);
+            b.close_loop(lp, block, Ty::VOID, AT);
+        }
+        let root = b.close_block(root, None, Ty::VOID, AT);
+        finish(b, root)
+    }
+
+    /// A read-only loop walks the loads and guards marked in its body, not
+    /// every instruction: the loops of a nest share one census, so a nest
+    /// twice as deep costs about twice the work, where a walk of each
+    /// loop's body cost four times (#2826 exposed it).
+    #[test]
+    fn a_read_only_nest_costs_linear_work() {
+        let mut work = Vec::new();
+        for k in [16, 32] {
+            let mut body = counter_nest(k);
+            let ((), scanned) = count_scans(|| run(&mut body, &Facts, true).expect("no splice"));
+            work.push(scanned);
+        }
+        assert!(work[1] <= 2 * work[0] + 64, "{work:?}");
+    }
+
     /// `k` loops `i = 0; while i < bound: v.lane(i); i += 1`, one after
     /// another over one vector of 8 lanes, with a bound of 8 for the
     /// first half and 9 for the rest.

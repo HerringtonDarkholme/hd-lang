@@ -46,13 +46,18 @@
 //! backend folds as any literal condition. `i <= m` and any other test keep
 //! the guard.
 //!
-//! Cost: one census of the body's instructions, then per loop one walk of
-//! its body, which nesting repeats per enclosing loop: O(n × depth). Each
-//! definition a key follows is computed once ([`super::places`]).
+//! Cost: one census of the body's instructions marks, by preorder number,
+//! the ones that may write memory, the loads through a reference and the
+//! guards of a panicking bounds test. A loop is read-only when no writer
+//! falls in its body's interval, a binary search per block it runs, and
+//! it walks only its marked loads, and its marked guards when its test
+//! is an induction's, as `Lists::loop_accesses` does: O(n + Σ marked
+//! members per loop), not every instruction of a nest per enclosing loop.
+//! Each definition a key follows is computed once ([`super::places`]).
 
 use super::places::{Def, Defs, Key};
 use super::{Induction, Lists, Topology};
-use hd_base::LocalId;
+use hd_base::{LocalId, SliceSort as _};
 use hd_tir::ir::{
     Body, IntrinsicOp, NONE, PlaceRoot, Proj, ReadMode, Ref, Tag, local_flags, place, u32_of,
 };
@@ -123,9 +128,29 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
             let cell = |local: usize| stored(sub, local);
             !f.lists(b, cx, &cell).writes_memory(i)
         };
+        // Each pairs an instruction with its preorder number, sorted.
+        let (mut writers, mut loads, mut guards) = (Vec::new(), Vec::new(), Vec::new());
         for i in 0..b.len() {
-            kills[i + 1] = kills[i] + u32::from(!plain(i));
+            let kill = !plain(i);
+            kills[i + 1] = kills[i] + u32::from(kill);
+            let (x, e) = (u32_of(i), f.nest.entry(u32_of(i)));
+            if e == NONE {
+                continue;
+            }
+            let cell = |local: usize| stored(f.topo.sub[i], local);
+            let lists = f.lists(b, cx, &cell);
+            let in_loop = f.topo.loop_of[i] != NONE;
+            if kill {
+                writers.push((e, x));
+            } else if in_loop && load_through_ref(&lists, &defs, x) {
+                loads.push((e, x));
+            } else if in_loop && guard_shape(&lists, x).is_some() {
+                guards.push((e, x));
+            }
         }
+        writers.sort_stable();
+        loads.sort_stable();
+        guards.sort_stable();
         let mut claimed = vec![false; b.len()];
         // Outer loops first (a loop follows its body), so a load leaves
         // the outermost read-only loop it is invariant in.
@@ -136,14 +161,13 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
             }
             let cell = |local: usize| stored(sub, local);
             let lists = f.lists(b, cx, &cell);
-            let body = lists.loop_body(u32_of(l));
-            let Some(&first) = body.first() else { continue };
-            if body
-                .iter()
-                .any(|&x| kills[x as usize + 1] != kills[x as usize])
-            {
+            let Some(first) = f.nest.loop_first(u32_of(l)) else {
+                continue;
+            };
+            if f.nest.loop_holds(u32_of(l), &writers) {
                 continue;
             }
+            let body = lists.loop_members(u32_of(l), &loads);
             let facts = LoopFacts {
                 lists: &lists,
                 defs: &defs,
@@ -151,7 +175,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
                 l: u32_of(l),
                 first,
             };
-            decided.extend(facts.guards(&body));
+            decided.extend(facts.guards(&guards));
             // The loop's waiting checks run between its hoisted reads and
             // it, and one may replace its place's buffer: a load moves
             // above them only where its place is apart from theirs.
@@ -221,6 +245,42 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
         }
     }
     hd_tir::own::insert_batch(b, &f.topo, &inserts).map(|_| ())
+}
+
+/// The operands `[i, n]` of `If` `x` when it is `if i >= n: panic(..)`,
+/// whatever loop holds it.
+fn guard_shape(lists: &Lists<'_>, x: u32) -> Option<[u32; 2]> {
+    let b = lists.b;
+    if b.tags[x as usize] != Tag::If {
+        return None;
+    }
+    let [cond, arms] = b.data[x as usize];
+    let [then, NONE] = *b.record(arms) else {
+        return None;
+    };
+    if !lists.is_op(cond, Tag::Prim, hd_tir::ir::PrimOp::Ge as u32) {
+        return None;
+    }
+    let [i, n] = *b.record(b.data[cond as usize][1]) else {
+        return None;
+    };
+    let then = b.record(b.data[then as usize][0]);
+    then.iter().any(|&s| lists.calls_panic(s)).then_some([i, n])
+}
+
+/// Whether `x` is a copy load or a borrow of a place whose definition
+/// goes through a reference: [`LoopFacts::load_key`] apart from where
+/// the place's locals hold, which is per loop.
+fn load_through_ref(lists: &Lists<'_>, defs: &Defs<'_>, x: u32) -> bool {
+    let b = lists.b;
+    let i = x as usize;
+    let copy = b.data[i][1] == ReadMode::Copy as u32 && !lists.cx.tracked(b.ty[i]);
+    b.tags[i] == Tag::Read
+        && b.data[i][0] & place::BARE_LOCAL == 0
+        && (copy || b.data[i][1] == ReadMode::Borrow as u32)
+        && b.decode_place(b.data[i][0])
+            .and_then(|p| defs.place(&p, x))
+            .is_some_and(|d| defs.derefs(d.key) != 0)
 }
 
 /// The first instruction of the outermost loop around `at` that loop
@@ -388,8 +448,8 @@ impl LoopFacts<'_, '_> {
 
     /// The loop's guards `if i >= n: panic` that its test `i < m` decides,
     /// `n` and `m` the same value or loads of one unchanged place: each
-    /// guard's `If`.
-    fn guards(&self, body: &[u32]) -> Vec<u32> {
+    /// guard's `If`, of the body's `marked` ones ([`guard_shape`]).
+    fn guards(&self, marked: &[(u32, u32)]) -> Vec<u32> {
         let lists = self.lists;
         let Some((test, false)) = lists.loop_guard(self.l) else {
             return Vec::new();
@@ -405,8 +465,7 @@ impl LoopFacts<'_, '_> {
                 .then(|| self.load_key(ind.len, lo))
                 .flatten()
         });
-        body.iter()
-            .copied()
+        (lists.loop_members(self.l, marked).into_iter())
             .filter(|&x| lists.after_test(test, x) && self.decides(&ind, bound.as_ref(), x))
             .collect()
     }
@@ -415,25 +474,10 @@ impl LoopFacts<'_, '_> {
     /// bound's key decide.
     fn decides(&self, ind: &Induction, bound: Option<&Key>, x: u32) -> bool {
         let lists = self.lists;
-        let b = lists.b;
-        if b.tags[x as usize] != Tag::If {
-            return false;
-        }
-        let [cond, arms] = b.data[x as usize];
-        let [then, NONE] = *b.record(arms) else {
+        let Some([i, n]) = guard_shape(lists, x) else {
             return false;
         };
-        if !lists.is_op(cond, Tag::Prim, hd_tir::ir::PrimOp::Ge as u32) {
-            return false;
-        }
-        let [i, n] = *b.record(b.data[cond as usize][1]) else {
-            return false;
-        };
-        let panics = b
-            .record(b.data[then as usize][0])
-            .iter()
-            .any(|&s| lists.calls_panic(s));
-        if !panics || !lists.induction_index(ind, i, x) {
+        if !lists.induction_index(ind, i, x) {
             return false;
         }
         let n = lists.source(n);

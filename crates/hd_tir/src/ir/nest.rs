@@ -16,6 +16,8 @@ pub struct Nest {
     entry: Vec<u32>,
     /// The last preorder number in each instruction's subtree.
     exit: Vec<u32>,
+    /// The lowest instruction strictly below each one, `NONE` for none.
+    low: Vec<u32>,
     /// The instructions in preorder.
     order: Vec<u32>,
     /// Each instruction's children, `kids[at[i]..at[i + 1]]`, in the
@@ -56,12 +58,15 @@ impl Nest {
                 stack.extend(kids[at[x] as usize..at[x + 1] as usize].iter().rev());
             }
         }
-        // Subtree sizes, children before parents in reverse preorder.
+        // Subtree sizes and lowest members, children before parents in
+        // reverse preorder.
         let mut size = vec![1u32; n];
+        let mut low = vec![NONE; n];
         for &x in order.iter().rev() {
             let p = parent(x as usize) as usize;
             if p < n {
                 size[p] += size[x as usize];
+                low[p] = low[p].min(x).min(low[x as usize]);
             }
         }
         // `NONE` saturates, so an unnumbered instruction stays `NONE`.
@@ -72,6 +77,7 @@ impl Nest {
         Self {
             entry,
             exit,
+            low,
             order,
             at,
             kids,
@@ -155,6 +161,30 @@ impl Nest {
         }
         out.sort_stable();
         out
+    }
+
+    /// The lowest instruction of loop `l`'s body ([`Nest::loop_body`]),
+    /// `None` when it has none. O(its blocks).
+    #[must_use]
+    pub fn loop_first(&self, l: u32) -> Option<u32> {
+        let low = self
+            .children(l)
+            .iter()
+            .map(|&blk| self.low[blk as usize])
+            .min();
+        low.filter(|&x| x != NONE)
+    }
+
+    /// Whether loop `l`'s body holds an instruction of `marked`, which
+    /// pairs each with its preorder number, sorted by it
+    /// ([`Nest::loop_members`]). A binary search per block the loop runs.
+    #[must_use]
+    pub fn loop_holds(&self, l: u32, marked: &[(u32, u32)]) -> bool {
+        self.children(l).iter().any(|&blk| {
+            let (lo, hi) = (self.entry[blk as usize], self.exit[blk as usize]);
+            let from = marked.partition_point(|&(e, _)| e <= lo);
+            marked.get(from).is_some_and(|&(e, _)| e <= hi)
+        })
     }
 
     /// The instructions of `marked` in loop `l`'s body, in index order:
