@@ -1336,3 +1336,108 @@ fn a_package_reached_twice_is_one_package() {
     let (stdout, _) = ok(&world.hd(&dir, &["run"]));
     assert_eq!(stdout, "5\n");
 }
+
+/// `cli.new.template.links.cache-upgrade`: dependencies ignore legacy entries'
+/// missing link metadata; only templates refetch, once, then work offline.
+#[test]
+fn templates_upgrade_legacy_link_records_once_and_dependencies_keep_their_hash()
+-> Result<(), String> {
+    let world = World::new("template-link-upgrade");
+    let remote = world.remote(
+        "starter",
+        &[(
+            "",
+            &[
+                ("hd.toml", "[package]\nname = \"starter\"\n"),
+                (".agents/skills/X/SKILL.md", "A skill.\n"),
+                ("src/lib.hd", "# Library template.\n"),
+            ],
+        )],
+    );
+    std::os::unix::fs::symlink(".agents/skills/X", remote.join("alias"))
+        .map_err(|e| e.to_string())?;
+    world.git(&remote, &["add", "alias"]);
+    world.git(&remote, &["commit", "--quiet", "-m", "link"]);
+    world.git(&remote, &["tag", "v1.0.0"]);
+    let package = world.package("consumer", &[("hd.toml", "[package]\nname = \"consumer\"\n\n[dependencies]\nstarter = \"github.com/acme/starter@1.0.0\"\n")]);
+    let fetched = world.hd(&package, &["fetch"]);
+    assert!(
+        fetched.status.success(),
+        "{}",
+        String::from_utf8_lossy(&fetched.stderr)
+    );
+    let pins = std::fs::read(package.join("hd.sum")).map_err(|e| e.to_string())?;
+    let record = world.cache().join("links/github.com/acme/starter@1.0.0");
+    assert!(record.is_file());
+    std::fs::remove_file(&record).map_err(|e| e.to_string())?;
+    let offline = remote.with_extension("offline");
+    std::fs::rename(&remote, &offline).map_err(|e| e.to_string())?;
+    let fetched = world.hd(&package, &["fetch"]);
+    assert!(
+        fetched.status.success(),
+        "{}",
+        String::from_utf8_lossy(&fetched.stderr)
+    );
+    assert!(!record.exists());
+    assert_eq!(
+        std::fs::read(package.join("hd.sum")).map_err(|e| e.to_string())?,
+        pins
+    );
+    std::fs::rename(&offline, &remote).map_err(|e| e.to_string())?;
+    let first = world.hd(
+        &package,
+        &["new", "-t", "acme/starter@1.0.0", "--vcs", "none", "first"],
+    );
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&first.stderr)
+            .matches("hd: fetching")
+            .count(),
+        1
+    );
+    assert!(record.is_file());
+    assert_eq!(
+        std::fs::read(package.join("first/alias/SKILL.md")).map_err(|e| e.to_string())?,
+        b"A skill.\n"
+    );
+    std::fs::rename(&remote, &offline).map_err(|e| e.to_string())?;
+    let second = world.hd(
+        &package,
+        &["new", "-t", "acme/starter@1.0.0", "--vcs", "none", "second"],
+    );
+    assert!(
+        second.status.success(),
+        "{}",
+        String::from_utf8_lossy(&second.stderr)
+    );
+    assert!(!String::from_utf8_lossy(&second.stderr).contains("hd: fetching"));
+    assert_eq!(
+        std::fs::read(package.join("second/alias/SKILL.md")).map_err(|e| e.to_string())?,
+        b"A skill.\n"
+    );
+    assert_eq!(
+        std::fs::read(package.join("hd.sum")).map_err(|e| e.to_string())?,
+        pins
+    );
+    let cleaned = world.hd(&package, &["clean", "--cache"]);
+    assert!(
+        cleaned.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cleaned.stderr)
+    );
+    assert!(!record.exists());
+    assert!(!world.cache().join("links").exists());
+    assert_eq!(
+        std::fs::read(package.join("second/alias/SKILL.md")).map_err(|e| e.to_string())?,
+        b"A skill.\n"
+    );
+    assert_eq!(
+        std::fs::read(package.join("hd.sum")).map_err(|e| e.to_string())?,
+        pins
+    );
+    Ok(())
+}

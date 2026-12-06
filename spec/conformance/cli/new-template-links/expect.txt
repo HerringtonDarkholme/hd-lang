@@ -1,0 +1,5 @@
+run: hd new -t acme/starter --vcs none app
+file: app/.claude/skills/X/SKILL.md
+file: app/alias/SKILL.md
+same-text: app/skill.md app/.agents/skills/X/SKILL.md
+no-file: app/.git

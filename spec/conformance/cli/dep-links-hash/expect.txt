@@ -1,0 +1,3 @@
+run: hd fetch --format json
+stdout-json: [{"kind":"summary","errors":0,"status":0}]
+same-text: hd.sum want/hd.sum

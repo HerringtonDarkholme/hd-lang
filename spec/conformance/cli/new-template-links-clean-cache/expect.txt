@@ -1,0 +1,4 @@
+run: hd new -t acme/starter@1.0.0 --vcs none app
+file: app/.claude/skills/X/SKILL.md
+run: hd clean --cache
+file: app/.claude/skills/X/SKILL.md

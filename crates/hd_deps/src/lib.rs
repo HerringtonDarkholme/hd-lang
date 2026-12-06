@@ -10,6 +10,7 @@ pub mod cache;
 mod change;
 mod fetch;
 pub mod git;
+pub mod links;
 pub mod query;
 mod select;
 pub mod stdlib;

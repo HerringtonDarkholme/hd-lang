@@ -105,6 +105,27 @@ impl<'a> Remote<'a> {
         }
     }
 
+    /// A template upgrades old cache entries once, without changing dependency reads.
+    pub fn template_entry(
+        &mut self,
+        host: &HostPath,
+        version: &Version,
+    ) -> Result<(Entry, crate::links::TemplateLinks), Failure> {
+        let key = tree_key(&host.path, version);
+        let entry = self.entry(host, version)?;
+        if let Some(links) = self
+            .cache
+            .template_links(&key, &entry.hash)
+            .map_err(|e| (None, e))?
+        {
+            return Ok((entry, links));
+        }
+        let entry = self.fetch(host, version, &key)?;
+        let links = self.cache.template_links(&key, &entry.hash).map_err(|e| (None, e))?
+            .ok_or_else(|| (None, format!("cannot recover template links for {key}: fetched tree differs from the cached tree")))?;
+        Ok((entry, links))
+    }
+
     /// Runs `run` with the URL of `repository`: `https://` first, then
     /// `ssh://git@` when that fails for any reason, in the other order for
     /// a host that answered over SSH earlier in this run. A repository
@@ -320,7 +341,7 @@ impl<'a> Remote<'a> {
             (repo, "FETCH_HEAD".to_owned())
         };
         let tree = scratch.path.join("tree");
-        let found = self
+        let (found, links) = self
             .git
             .export_tree(&repo, &rev, &host.subdirectory, &tree)
             .map_err(local)?;
@@ -354,7 +375,9 @@ impl<'a> Remote<'a> {
                 format!("{key} is no package: {at} has no {manifest}{found}"),
             ));
         }
-        self.cache.store(key, &tree).map_err(|e| (None, e))
+        self.cache
+            .store_with_links(key, &tree, &links)
+            .map_err(|e| (None, e))
     }
 
     /// The commit of a pseudo-version, checked against its time and base

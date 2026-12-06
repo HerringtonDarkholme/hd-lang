@@ -9,8 +9,8 @@ use std::process::ExitCode;
 
 use crate::{cache_root, disk, fail};
 
-/// The entries of a cache directory that `hd` owns (`cli.clean.cache.native-entries`).
-const ENTRIES: &[&str] = &["pkg", "hash", "obj", "native", "tmp"];
+/// The entries of a cache directory that `hd` owns (`cli.clean.cache.link-entries`).
+const ENTRIES: &[&str] = &["pkg", "hash", "links", "obj", "native", "tmp"];
 
 pub(crate) fn command(args: &[OsString]) -> ExitCode {
     let cache = match args {
@@ -70,7 +70,8 @@ fn clean_build() -> Result<Vec<String>, String> {
 }
 
 /// `cli.clean.cache.*`: the fetched versions under `pkg`, and `hash`,
-/// `obj` and `tmp`, after the layout check of `cli.clean.cache.foreign-entry`.
+/// `links`, `obj`, `native` and `tmp`, after the layout check of
+/// `cli.clean.cache.foreign-entry-with-links`.
 fn clean_cache() -> Result<Vec<String>, String> {
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     let dir = cwd.join(cache_root());

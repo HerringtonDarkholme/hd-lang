@@ -29,6 +29,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `hd new -t` now recreates safe relative template links and rejects absolute,
+  escaping, dangling, or nested-package targets instead of ignoring them.
+  Cached templates fetched before link records need one refetch. Replace
+  rejected links with targets inside the template package. Use the updated
+  `hd` to clean this cache; older versions reject its new `links` record. (#2851)
+
 - Native release `sum-mismatch` diagnostics now show both the downloaded and
   expected hashes as `sha256:<hex>`. A pinned library fetch no longer reads
   `SHA256SUMS`; it verifies the library directly against `hd.sum`. (#2849)
