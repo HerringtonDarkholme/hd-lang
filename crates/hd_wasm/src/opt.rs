@@ -314,6 +314,7 @@ pub type Arity = Vec<Option<(usize, usize)>>;
 /// Closed-world parameters proved to receive only constants at every direct
 /// call, and results proved constant under those parameter facts, over the
 /// functions' bodies ([`values`], then [`solve_values`]).
+#[cfg(feature = "testing")]
 pub fn static_values(
     funcs: &[Option<Func>],
     open: impl IntoIterator<Item = SymId>,
@@ -353,6 +354,60 @@ pub(crate) struct Values {
     pub(crate) writes: Writes,
     /// The functions whose table slot or glue it takes: an unknown caller.
     pub(crate) open: Vec<SymId>,
+}
+
+impl Values {
+    /// These facts with each symbol renumbered by `sym`; `None` when it
+    /// has no number for one.
+    pub(crate) fn map_syms(&self, sym: &mut dyn FnMut(SymId) -> Option<SymId>) -> Option<Self> {
+        let mut atom = |a: Atom| match a {
+            Atom::Result(s, r) => Some(Atom::Result(sym(s)?, r)),
+            a => Some(a),
+        };
+        let mut produced = |p: &Produced| {
+            Some(Produced {
+                atom: atom(p.atom)?,
+                proved: false,
+            })
+        };
+        let sites = (self.sites.iter())
+            .map(|s| {
+                let args = s.args.iter().map(&mut produced).collect::<Option<_>>()?;
+                Some((s.callee, args))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let ends = self.ends.iter().map(&mut produced).collect::<Option<_>>()?;
+        let sources = (self.writes.sources.iter())
+            .map(|a| match *a {
+                Atom::Result(s, r) => Some(Atom::Result(sym(s)?, r)),
+                a => Some(a),
+            })
+            .collect::<Option<_>>()?;
+        let mut writes_read: Vec<SymId> = self
+            .writes_read
+            .iter()
+            .map(|s| sym(*s))
+            .collect::<Option<_>>()?;
+        writes_read.sort_stable();
+        Some(Self {
+            sites: (sites.into_iter())
+                .map(|(callee, args)| {
+                    Some(Site {
+                        callee: sym(callee)?,
+                        args,
+                    })
+                })
+                .collect::<Option<_>>()?,
+            ends,
+            writes_read,
+            writes: Writes {
+                writes: self.writes.writes.clone(),
+                sources,
+            },
+            open: self.open.iter().map(|s| sym(*s)).collect::<Option<_>>()?,
+            ..*self
+        })
+    }
 }
 
 /// [`static_values`]'s summary of `f` ([`Values`]).
@@ -4898,6 +4953,17 @@ pub(crate) struct Quiet {
     pub(crate) params: usize,
     pub(crate) local_only: bool,
     pub(crate) calls: Vec<SymId>,
+}
+
+impl Quiet {
+    /// This summary with each callee renumbered by `sym`; `None` when it
+    /// has no number for one.
+    pub(crate) fn map_syms(&self, sym: &mut dyn FnMut(SymId) -> Option<SymId>) -> Option<Self> {
+        Some(Self {
+            calls: self.calls.iter().map(|s| sym(*s)).collect::<Option<_>>()?,
+            ..*self
+        })
+    }
 }
 
 /// [`quiet_functions`]'s summary of `f`, whose symbol is `sym`.

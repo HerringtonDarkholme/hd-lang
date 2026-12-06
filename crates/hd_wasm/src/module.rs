@@ -2910,24 +2910,36 @@ impl Module {
 
     /// Builds the reachable helpers, numbers every function and encodes
     /// the module.
+    #[cfg(feature = "testing")]
     pub fn finish(self) -> StageResult<Vec<u8>> {
         self.finish_with_origins().map(|mapped| mapped.wasm)
     }
 
+    #[cfg(feature = "testing")]
     pub fn finish_with_origins(self) -> StageResult<crate::MappedModule> {
-        self.finish_session(false).map(|(mapped, _)| mapped)
+        self.finish_stored(None)
+    }
+
+    /// [`Module::finish_with_origins`], reusing each function's finish
+    /// from `store` while what it read is unchanged ([`memo`]).
+    pub(crate) fn finish_stored(
+        self,
+        store: Option<&dyn crate::UnitStore>,
+    ) -> StageResult<crate::MappedModule> {
+        self.finish_link(false, None, store)
+            .map(|(mapped, _)| mapped)
     }
 
     /// Exposes the base's shared storage and the exact linked symbol ABI.
     pub fn finish_session(self, session: bool) -> StageResult<(crate::MappedModule, Session)> {
-        self.finish_link(session, None)
+        self.finish_link(session, None, None)
     }
 
     pub fn finish_extension(
         self,
         previous: &Session,
     ) -> StageResult<(crate::MappedModule, Session)> {
-        self.finish_link(true, Some(previous))
+        self.finish_link(true, Some(previous), None)
     }
 
     /// Replaces earlier definitions only after wide lowering, when the
@@ -3196,7 +3208,13 @@ impl Module {
     /// The optimized pipeline's module-level rewrites after
     /// [`Self::fold_init_constants`], which `folded` reports: the local
     /// rules, count tests, block and loop cleanup, lookup tables.
-    fn optimize(&mut self, session: bool, folded: bool, arity: &crate::opt::Arity) {
+    fn optimize(
+        &mut self,
+        session: bool,
+        folded: bool,
+        arity: &crate::opt::Arity,
+        store: Option<&dyn crate::UnitStore>,
+    ) {
         if !session && !self.open_world {
             // A std init's release of its binding's old value reads the
             // constant the fold just gave it. Dropping a release of a
@@ -3227,7 +3245,12 @@ impl Module {
         }
         self.symbols.freeze();
         // The per-function work runs in segments between the
-        // whole-program steps ([`memo`]).
+        // whole-program steps, and a release link reuses a function's
+        // segments from the store while what they read is unchanged
+        // ([`memo`], #2826). Each segment reads only its function, the
+        // arities, the symbols and the answers of the steps before it, so
+        // the functions run on the task's threads (#2383).
+        let closed = !session && !self.open_world;
         let r = self.runtime;
         // Checked mode keeps every count a call, so its runtime audits them.
         let inline = self.inline_counts && r.checked.is_none();
@@ -3244,7 +3267,8 @@ impl Module {
             free: Vec::new(),
             any_inlined: false,
         };
-        memo::run(self, &p, memo::Seg::Locals);
+        let mut memo = memo::Memo::start(self, &p, store.filter(|_| closed));
+        memo.run(self, &p, memo::Seg::Locals);
         // Retained fixture roots are entered by the harness, and a suspending
         // body can resume with frame-loaded arguments that no direct call site
         // supplies. Neither is closed-world input to the static-value proof.
@@ -3268,29 +3292,30 @@ impl Module {
                     .copied(),
             )
             .collect();
-        p.params = crate::opt::static_values(&self.funcs, roots, arity);
-        memo::run(self, &p, memo::Seg::Counts);
+        let mut values = memo.values(self, arity);
+        p.params = crate::opt::solve_values(&mut values, roots);
+        drop(values);
+        memo.run(self, &p, memo::Seg::Counts);
         // A helper the folds above emptied leaves calls that do nothing.
-        p.free = crate::opt::quiet_functions(&memo::quiet(self));
-        p.any_inlined = memo::run(self, &p, memo::Seg::Quiet);
+        p.free = crate::opt::quiet_functions(&memo.quiet(self));
+        p.any_inlined = memo.run(self, &p, memo::Seg::Quiet);
         if p.any_inlined {
             for f in self.funcs.iter_mut().flatten() {
                 f.rebuild_callees();
             }
             self.reach();
         }
-        memo::run(self, &p, memo::Seg::Tests);
+        memo.run(self, &p, memo::Seg::Tests);
         self.reach();
-        memo::run(self, &p, memo::Seg::Rules);
-        if !session && !self.open_world {
-            memo::tables(self, arity);
-        }
+        memo.run(self, &p, memo::Seg::Rules);
+        memo.finish(self, &p, closed);
     }
 
     fn finish_link(
         mut self,
         session: bool,
         previous: Option<&Session>,
+        store: Option<&dyn crate::UnitStore>,
     ) -> StageResult<(crate::MappedModule, Session)> {
         if self.threads && session {
             // gap: #2288. A REPL session's inputs share one unshared heap.
@@ -3486,7 +3511,7 @@ impl Module {
         // binding; one no code pushes now gets no static data.
         self.place_literals(false);
         if self.optimized {
-            self.optimize(session, folded, &arity);
+            self.optimize(session, folded, &arity, store);
         } else {
             // An init the fold emptied is never called, in dev as in
             // release: a module that holds only constants costs a program

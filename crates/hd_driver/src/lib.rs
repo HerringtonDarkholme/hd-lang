@@ -13264,6 +13264,9 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
     fn verify(&self) -> bool {
         self.run.verifies_own()
     }
+    fn put_finished(&self, key: Hash128, bytes: &[u8]) {
+        self.run.put(EntryKind::Finish, key, &[bytes]);
+    }
     fn report(&self, emitted: Vec<String>, reused: usize) {
         // A split test program's chunks each report theirs.
         let mut c = lock(&self.run.counters);

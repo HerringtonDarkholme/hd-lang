@@ -23,10 +23,12 @@ pub enum EntryKind {
     Owned,
     /// One instance's emitted unit, before the link's finish (#2423).
     Unit,
+    /// One function's optimization in a release link's finish (#2826).
+    Finish,
 }
 
 impl EntryKind {
-    pub const ALL: [EntryKind; 10] = [
+    pub const ALL: [EntryKind; 11] = [
         EntryKind::Iface,
         EntryKind::Check,
         EntryKind::Graph,
@@ -37,6 +39,7 @@ impl EntryKind {
         EntryKind::Lint,
         EntryKind::Owned,
         EntryKind::Unit,
+        EntryKind::Finish,
     ];
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -51,6 +54,7 @@ impl EntryKind {
             EntryKind::Lint => "lint",
             EntryKind::Owned => "owned",
             EntryKind::Unit => "unit",
+            EntryKind::Finish => "finish",
         }
     }
 }

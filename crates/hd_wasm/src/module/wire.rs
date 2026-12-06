@@ -22,8 +22,8 @@ use hd_types::Ty;
 use wasm_encoder::{BlockType, Ieee32, Ieee64, MemArg, ValType};
 
 use super::{
-    Edit, Emitted, Func, Global, GlobalId, Import, Ins, Part, SigId, Static, Stored, Sym, SymId,
-    Symbols, Unit,
+    Edge, Edit, Emitted, Func, Global, GlobalId, Import, Ins, Part, SigId, Static, Stored, Sym,
+    SymId, Symbols, Unit,
 };
 use crate::op::LabelListId;
 use crate::rt::Helper;
@@ -31,11 +31,11 @@ use crate::rt::Helper;
 /// The writer of a unit: its bytes, and the types they name by index.
 #[derive(Default)]
 pub(crate) struct Out {
-    w: Writer,
-    tys: Vec<Ty>,
+    pub(super) w: Writer,
+    pub(super) tys: Vec<Ty>,
     ty_at: hd_base::HashMap<Ty, u32>,
     /// The unit names something the module numbers: it is not stored.
-    unstorable: bool,
+    pub(super) unstorable: bool,
 }
 
 impl Out {
@@ -48,8 +48,8 @@ impl Out {
 
 /// The reader of a unit: its bytes and its types, decoded by the caller.
 pub(crate) struct In<'a> {
-    r: Reader<'a>,
-    tys: &'a [Ty],
+    pub(super) r: Reader<'a>,
+    pub(super) tys: &'a [Ty],
 }
 
 /// A value's stored form.
@@ -923,9 +923,62 @@ impl Wire for Edit {
     }
 }
 
+// A function's finish summaries (`super::memo`).
+impl Wire for std::ops::Range<usize> {
+    fn put(&self, o: &mut Out) {
+        (self.start, self.end).put(o);
+    }
+    fn get(i: &mut In<'_>) -> Option<Self> {
+        let (start, end) = Wire::get(i)?;
+        Some(start..end)
+    }
+}
+wire_enum!(crate::opt::Atom {
+    0 => Never,
+    1 => Always,
+    2 => Local(a),
+    3 => Result(a, b),
+});
+wire_struct!(crate::opt::Produced { atom, proved });
+wire_struct!(crate::opt::Site { callee, args });
+wire_struct!(crate::opt::Writes { writes, sources });
+wire_struct!(crate::opt::Values {
+    params,
+    locals,
+    results,
+    len,
+    sites,
+    ends,
+    writes_read,
+    writes,
+    open
+});
+wire_struct!(crate::opt::Quiet {
+    eligible,
+    params,
+    local_only,
+    calls
+});
+wire_enum!(Edge {
+    0 => Function(a),
+    1 => VTable(a),
+});
+wire_struct!(super::memo::Summary {
+    values,
+    params,
+    quiet,
+    free,
+    inlined,
+    body,
+    any_inlined,
+    callees,
+    records,
+    added
+});
+
 /// A function's stored fields: all but its symbol tables, which are the
 /// unit's, and its callees, which its body gives again.
-fn put_func(f: &Func, o: &mut Out) {
+pub(super) fn put_func(f: &Func, o: &mut Out) {
     let Func {
         symbols: _,
         labels,
@@ -989,7 +1042,7 @@ fn put_func(f: &Func, o: &mut Out) {
     coalesced.put(o);
 }
 
-fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
+pub(super) fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
     let mut f = Func {
         symbols: symbols.clone(),
         labels: Wire::get(i)?,

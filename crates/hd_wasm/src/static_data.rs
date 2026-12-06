@@ -12,7 +12,7 @@
 //! <https://github.com/WebAssembly/binaryen/blob/main/src/passes/MemoryPacking.cpp>
 
 use crate::module::{DataAddr, DataId, HEAP, PENDING, STATIC_BASE};
-use hd_base::SliceSort as _;
+use hd_base::{Hash128, SliceSort as _};
 use std::ops::Range;
 use wasm_encoder::{ConstExpr, DataSection, Encode};
 
@@ -75,6 +75,26 @@ impl Datum {
             (self.rank, self.seq) = (rank, seq);
         }
     }
+}
+
+/// What the optimizer can read of data symbol `d` ([`read`]): its bytes
+/// and its address words, each target by `ident`, or, for a slot, its
+/// size. The link's finish memo names data by this
+/// (`crate::module::memo`), as a symbol's content, not its number.
+pub(crate) fn content(d: &Datum, ident: impl Fn(DataAddr) -> (Hash128, u32)) -> Hash128 {
+    let mut h = hd_base::StableHasher::new("datum");
+    h.u32(d.align);
+    h.u32(d.slot.unwrap_or(u32::MAX));
+    if d.slot.is_none() {
+        h.bytes(&d.bytes);
+        for &(offset, target) in &d.pointers {
+            let (to, at) = ident(target);
+            h.u32(offset);
+            h.hash(to);
+            h.u32(at);
+        }
+    }
+    h.finish()
 }
 
 /// Where [`lay_out`] put the data: its bytes from [`STATIC_BASE`], each

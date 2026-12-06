@@ -334,6 +334,9 @@ pub trait UnitStore: Sync {
     /// What the link did: the item paths of the units it emitted, in
     /// emission order, and how many it took from the store.
     fn report(&self, emitted: Vec<String>, reused: usize);
+    /// Stores a function's finish under `key` (`module::memo`): its
+    /// segments' summaries and answers, and the finished function.
+    fn put_finished(&self, key: Hash128, bytes: &[u8]);
 }
 
 /// One stored unit ([`UnitStore`]).
@@ -1078,14 +1081,17 @@ fn link_prepared(
     }
     drop(span);
     let _span = hd_base::trace::span("phase", || "link: finish".to_owned());
-    if track_origins {
-        m.finish_with_origins()
-    } else {
-        m.finish().map(|wasm| MappedModule {
-            wasm,
-            functions: Vec::new(),
-        })
-    }
+    let store = input.units.filter(|_| previous.is_none());
+    m.finish_stored(store).map(|mapped| {
+        if track_origins {
+            mapped
+        } else {
+            MappedModule {
+                wasm: mapped.wasm,
+                functions: Vec::new(),
+            }
+        }
+    })
 }
 
 /// Attach the requesting item's position when layout has no finer source
