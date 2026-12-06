@@ -1,0 +1,21 @@
+use std.meta.inline
+use pkg.m1.scale
+
+@inline(.Never)
+fn a(xs: List[i64]) -> i64:
+    let s: i64 = 0
+    for x in xs:
+        s = s + scale(x)
+    s
+
+@inline(.Never)
+fn b(x: i64) -> i64:
+    scale(x) - scale(x + 1)
+
+@inline(.Never)
+fn c(x: i64) -> i64:
+    x + 7
+
+pub fn main() -> void $ Console:
+    xs := [4, 5, 6]
+    println("${a(xs)} ${b(2)} ${c(3)}")

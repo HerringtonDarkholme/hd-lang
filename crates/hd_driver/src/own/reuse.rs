@@ -27,11 +27,21 @@
 //! Equal answers give an equal summary state at each component, by
 //! induction over the walk's order, which no hit changes. So a warm build
 //! writes what a cold build of the same program writes.
+//!
+//! The walk's inlined bodies are stored the same way ([`Run::inline_recorded`]):
+//! a node's entry holds its inlined body and what inlining it read, the
+//! checked bodies and summaries. The inliner's memo answers a copy, a
+//! cycle or a flag once per run, for whichever body asks first, so each
+//! answer keeps what making it read and every body that takes it reads
+//! that too (`hd_opt::inline::Memo`), as a link unit takes in a shared
+//! fact's reads. A memo answer is a function of what it read, as the
+//! concurrent walks of a cold build already need, so a hit, which leaves
+//! the memo without its copies, changes no later body's inlining.
 
 use std::cell::RefCell;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{Hash128, HashMap, HashSet, SliceSort as _, StableHasher};
+use hd_base::{Hash128, HashMap, HashSet, SliceSort as _, StableHasher, StageResult};
 use hd_tir::ir::Body;
 use hd_tir::own::memory_effects::Writes;
 use hd_tir::own::{ParamFields, Summary};
@@ -150,6 +160,22 @@ pub(crate) fn absorb(reads: Option<&[u8]>) {
             log.unstable |= first != answer;
         }
     });
+}
+
+/// Opens a frame of what a step reads ([`Run::close_frame`]), within the
+/// frame open on this thread, whose members it keeps.
+pub(crate) fn open_frame() {
+    LOGS.with_borrow_mut(|logs| {
+        let members = logs
+            .last()
+            .map_or_else(HashSet::default, |l| l.members.clone());
+        logs.push(Log {
+            members,
+            asks: HashMap::default(),
+            unstable: false,
+        });
+    });
+    super::open_reading();
 }
 
 fn write_asks(w: &mut Writer, asks: &[(Ask, Hash128)]) {
@@ -544,27 +570,97 @@ impl Run<'_> {
     }
 
     /// Runs `f`, a step of the link, recording what it read of other
-    /// bodies (#2826): each summary query with its answer, as a
-    /// component's passes record theirs, and each non-std checked body by
-    /// its TIR hash. Encoded for [`Run::unchanged_link`]; `None` when a
-    /// query was answered two ways.
+    /// bodies (#2826): [`Run::close_frame`]'s reads of a frame around it.
     pub(crate) fn record_link(&self, p: &ProgramTables, f: &mut dyn FnMut()) -> Option<Vec<u8>> {
-        let (((), defs), asks) = recording(Some(&[]), || super::reading(f));
-        let mut asks = asks?;
-        let bodies = self.recorded_reads(p, &[], defs).into_iter();
-        asks.extend(bodies.map(|(id, then)| {
-            let ask = Ask {
-                kind: Kind::Body,
-                id,
-                k: 0,
-            };
-            (ask, then)
-        }));
-        asks.sort_stable_by_key(|&(ask, _)| (ask.kind, ask.id.0, ask.k));
-        asks.dedup_by_key(|&mut (ask, _)| ask);
-        let mut w = Writer::default();
-        write_asks(&mut w, &asks);
-        Some(w.bytes)
+        open_frame();
+        f();
+        self.close_frame(p)
+    }
+
+    /// Closes the innermost frame [`open_frame`] opened: what was read in
+    /// it, each summary query with its answer, as a component's passes
+    /// record theirs, and each non-std checked body by its TIR hash,
+    /// encoded for [`Run::unchanged_link`]; `None` when a query was
+    /// answered two ways. The enclosing frame, if any, reads all of it.
+    pub(crate) fn close_frame(&self, p: &ProgramTables) -> Option<Vec<u8>> {
+        let defs = super::close_reading();
+        let log = LOGS.with_borrow_mut(Vec::pop).filter(|l| !l.unstable);
+        super::note_reads(&defs);
+        let encoded = log.map(|log| {
+            let mut asks: Vec<_> = log.asks.into_iter().collect();
+            let bodies = self.recorded_reads(p, &[], defs).into_iter();
+            asks.extend(bodies.map(|(id, then)| {
+                let ask = Ask {
+                    kind: Kind::Body,
+                    id,
+                    k: 0,
+                };
+                (ask, then)
+            }));
+            asks.sort_stable_by_key(|&(ask, _)| (ask.kind, ask.id.0, ask.k));
+            asks.dedup_by_key(|&mut (ask, _)| ask);
+            let mut w = Writer::default();
+            write_asks(&mut w, &asks);
+            w.bytes
+        });
+        absorb(encoded.as_deref());
+        encoded
+    }
+
+    /// The store key of release node `n`'s inlined body: its identity and
+    /// its key apart from the build's sharing ([`Run::unit_key`]: the
+    /// settings, the declarations and its own body). `None` in dev, or
+    /// when `n` has no key.
+    pub(super) fn inline_key(&self, env: &Env<'_>, n: Node) -> Option<Hash128> {
+        self.summaries.as_ref()?;
+        let mut k = StableHasher::new("inlined-release-v1");
+        k.hash(self.stable_id(n));
+        k.hash(self.unit_key(env, n)?);
+        Some(k.finish())
+    }
+
+    /// Node `n`'s inlined body and hash in a release build: the stored
+    /// one under `key` while everything its inlining read is unchanged
+    /// (the checked bodies and summaries it and the memo's copies it took
+    /// read, `hd_opt::inline::Memo`), else `inline`'s, stored with those
+    /// reads. A hit runs no inliner, so the memo holds none of `n`'s
+    /// copies: a later caller makes its own, as a concurrent walk's would.
+    pub(super) fn inline_recorded(
+        &self,
+        p: &ProgramTables,
+        env: &Env<'_>,
+        n: Node,
+        inline: impl FnOnce() -> StageResult<Option<(Body, Hash128)>>,
+    ) -> StageResult<Option<(Body, Hash128)>> {
+        let Some(key) = self.inline_key(env, n) else {
+            return inline();
+        };
+        if let Some(stored) = self.lookup(hd_cache::EntryKind::Owned, key)
+            && let [hash, reads, wire] = &stored[..]
+            && self.unchanged_link(p, env, reads)
+            && let Ok(hash) = <[u8; 16]>::try_from(&hash[..])
+            && let Some((body, _)) =
+                hd_tir::wire::read_body_named(wire, &self.pool, &self.paths, &self.syms)
+        {
+            return Ok(Some((body, Hash128(u128::from_le_bytes(hash)))));
+        }
+        open_frame();
+        let made = inline();
+        let reads = self.close_frame(p);
+        // A body with none to inline (an intrinsic's) costs nothing.
+        if let Ok(Some(_)) = &made {
+            lock(&self.counters)
+                .bodies_inlined
+                .push(self.names().path(n.0));
+        }
+        if let (Some(reads), Ok(Some((body, hash)))) = (reads, &made)
+            && let Ok((wire, _)) =
+                hd_tir::wire::write_body_named(body, &self.pool, &self.paths, &self.syms)
+        {
+            let hash = hash.0.to_le_bytes();
+            self.put(hd_cache::EntryKind::Owned, key, &[&hash, &reads, &wire]);
+        }
+        made
     }
 
     /// Whether every read [`Run::record_link`] encoded in `reads` still

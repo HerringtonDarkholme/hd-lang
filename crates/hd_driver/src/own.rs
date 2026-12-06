@@ -2638,6 +2638,22 @@ impl InlineEnv for Env<'_> {
         self.run.summaries.as_ref().map(|all| &all.inline)
     }
 
+    fn reads_open(&self) {
+        reuse::open_frame();
+    }
+
+    fn reads_close(&self) -> hd_opt::inline::CopyReads {
+        self.run.close_frame(self.p).map(Into::into)
+    }
+
+    fn reads_note(&self, reads: &hd_opt::inline::CopyReads) {
+        reuse::absorb(reads.as_deref());
+    }
+
+    fn reads_bodies(&self, defs: &[DefId]) {
+        note_reads(defs);
+    }
+
     fn memory_value(&self, t: Ty) -> (bool, bool) {
         if self.is_open(t) {
             return (false, false);
@@ -4105,15 +4121,24 @@ fn note_reads(defs: &[DefId]) {
     });
 }
 
+/// Opens a [`reading`] frame, which [`close_reading`] closes.
+fn open_reading() {
+    READS.with(|r| r.borrow_mut().push(Vec::new()));
+}
+
+/// Closes the innermost [`open_reading`] frame: the bodies read in it.
+fn close_reading() -> Vec<DefId> {
+    READS.with(|r| r.borrow_mut().pop().unwrap_or_default())
+}
+
 /// Runs `f`, and returns the bodies it read through [`Run::lazy_body`].
 /// A body's owned form read under another's reading would hold its reads
 /// there; no dev build does, since only collection and release argument
 /// promotion read one (`ProgramEnv::body`).
 pub(super) fn reading<T>(f: impl FnOnce() -> T) -> (T, Vec<DefId>) {
-    READS.with(|r| r.borrow_mut().push(Vec::new()));
+    open_reading();
     let out = f();
-    let reads = READS.with(|r| r.borrow_mut().pop().unwrap_or_default());
-    (out, reads)
+    (out, close_reading())
 }
 
 impl hd_types::lookup::UnitContext for Run<'_> {
@@ -4734,9 +4759,11 @@ impl Run<'_> {
             let mut callees = |n: Node| {
                 let key = keys.borrow().get(&n).copied();
                 // A refused body stays unowned: `owned_instance` reports it.
-                let (inlined_instance, read) = match key {
-                    Some(_) => reading(|| env.inlined_instance(n)),
-                    None => (env.inlined_instance(n), Vec::new()),
+                let (inlined_instance, read) = if key.is_some() {
+                    reading(|| env.inlined_instance(n))
+                } else {
+                    let inline = || env.inlined_instance(n);
+                    (self.inline_recorded(p, env, n, inline), Vec::new())
                 };
                 let out = if let Ok(Some((body, hash))) = inlined_instance {
                     if !nested {

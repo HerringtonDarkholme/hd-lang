@@ -68,6 +68,21 @@ pub trait InlineEnv: ProgramEnv {
     /// The run's [`Memo`] in a release build; `None` in a dev build,
     /// which copies only std callees and remembers no copy.
     fn memo(&self) -> Option<&Memo>;
+    /// Release reuse of inlined bodies (#2826): opens a frame of what the
+    /// inliner reads of the program (checked bodies, summaries) until the
+    /// matching [`InlineEnv::reads_close`]. Frames nest as the trampoline's
+    /// copies do: a copy's preparation is one.
+    fn reads_open(&self) {}
+    /// Closes the innermost frame, which the enclosing one takes in too:
+    /// its reads, encoded; `None` where they cannot be stored.
+    fn reads_close(&self) -> CopyReads {
+        None
+    }
+    /// Notes `reads`, those of a copy or a solve the memo answers from, in
+    /// the innermost frame: a caller of a remembered copy read them too.
+    fn reads_note(&self, _reads: &CopyReads) {}
+    /// Notes reads of the checked bodies of `defs` in the innermost frame.
+    fn reads_bodies(&self, _defs: &[DefId]) {}
     /// The path of the module that declares `def`.
     fn module_text(&self, def: DefId) -> Cow<'_, str>;
     /// The declaration's inlining choice (`annot.inline.*`).
@@ -152,8 +167,16 @@ pub trait InlineEnv: ProgramEnv {
     fn lifted_body(&self, def: DefId, at: TyList) -> Option<(Body, Hash128)>;
 }
 
+/// What preparing one copy read ([`InlineEnv::reads_close`]).
+pub type CopyReads = Option<std::sync::Arc<[u8]>>;
+
+/// The items of a cycle of calls the inliner found ([`Memo`]).
+type Cycle = std::sync::Arc<[DefId]>;
+
 /// A release build's inliner state for one run. Only looked up, never
-/// iterated, so output stays deterministic.
+/// iterated, so output stays deterministic. Each answer keeps what making
+/// it read, which a caller that takes the answer reads too
+/// ([`InlineEnv::reads_note`]).
 #[derive(Default)]
 pub struct Memo {
     /// Per callee and type arguments, the copy a call of it inlines, its
@@ -169,9 +192,38 @@ pub struct Memo {
     /// written stays; a thread that solved the same component meanwhile
     /// found the same values, and drops them.
     flags: Mutex<HashMap<(DefId, TyList), Solved>>,
+    /// Per `inlined` entry and solved flag, what making it read.
+    reads: Mutex<HashMap<(DefId, TyList), CopyReads>>,
+    /// Per `recursive` entry, the items of the cycle it was found on,
+    /// whose bodies keep it one.
+    cycles: Mutex<HashMap<(DefId, TyList), Cycle>>,
 }
 
 impl Memo {
+    /// Notes in `env`'s innermost frame what the answers this memo gives
+    /// for `key` read: its copy's or solve's reads, and its cycle's
+    /// bodies. One that has none yet (another thread's copy, whose frame
+    /// has not closed) cannot be stored.
+    fn note(&self, env: &dyn InlineEnv, key: (DefId, TyList)) {
+        if let Some(cycle) = lock(&self.cycles).get(&key).cloned() {
+            env.reads_bodies(&cycle);
+        }
+        if lock(&self.inlined).contains_key(&key) || lock(&self.flags).contains_key(&key) {
+            env.reads_note(&lock(&self.reads).get(&key).cloned().flatten());
+        }
+    }
+
+    /// Marks each of `keys` recursive, found on a cycle through the items
+    /// `cycle`.
+    fn mark(&self, keys: impl IntoIterator<Item = (DefId, TyList)>, cycle: &Cycle) {
+        let mut recursive = lock(&self.recursive);
+        let mut cycles = lock(&self.cycles);
+        for key in keys {
+            recursive.insert(key);
+            cycles.entry(key).or_insert_with(|| cycle.clone());
+        }
+    }
+
     /// A completed preparation wins; otherwise a cycle published by another
     /// worker keeps the call before that worker finishes its preparation.
     /// `Continue` means neither worker has settled this instance yet.
@@ -301,16 +353,21 @@ type CopyTask<'a> = (Pin<Box<dyn Future<Output = Option<Inlined>> + 'a>>, Reply)
 /// another flag solve, so that nesting is bounded by two, not call depth.
 fn run_inline(env: &dyn InlineEnv, body: &mut Body, hash: Hash128, stack: &Stack) -> Hash128 {
     let mut root = std::pin::pin!(env.inline_into(body, hash, stack));
-    let mut work: Vec<CopyTask<'_>> = Vec::new();
+    let mut work: Vec<(CopyTask<'_>, Key)> = Vec::new();
+    let memo = env.memo();
     let mut cx = Context::from_waker(Waker::noop());
     loop {
         let mut counts = stack.work.get();
         counts.polls += 1;
         stack.work.set(counts);
-        if let Some((task, reply)) = work.last_mut() {
+        if let Some(((task, reply), _)) = work.last_mut() {
             if let Poll::Ready(made) = task.as_mut().poll(&mut cx) {
                 *reply.borrow_mut() = Some(made);
-                work.pop();
+                if let (Some(memo), Some((_, key))) = (memo, work.pop()) {
+                    let reads = env.reads_close();
+                    let key = (key.def, key.args);
+                    lock(&memo.reads).entry(key).or_insert(reads);
+                }
                 continue;
             }
         } else if let Poll::Ready(hash) = root.as_mut().poll(&mut cx) {
@@ -325,7 +382,10 @@ fn run_inline(env: &dyn InlineEnv, body: &mut Body, hash: Hash128, stack: &Stack
             "inliner suspended without a callee request"
         );
         if let Some(CopyRequest { key, reply }) = pending {
-            work.push((Box::pin(env.prepare_callee(key, stack)), reply));
+            if memo.is_some() {
+                env.reads_open();
+            }
+            work.push(((Box::pin(env.prepare_callee(key, stack)), reply), key));
             let mut counts = stack.work.get();
             counts.preparations += 1;
             counts.depth = counts.depth.max(work.len());
@@ -817,12 +877,14 @@ impl dyn InlineEnv + '_ {
 
     fn found_stack_cycle(&self, stack: &Stack, at: usize) {
         if let Some(memo) = self.memo() {
-            let mut recursive = lock(&memo.recursive);
+            let mut marked = Vec::new();
             stack.mark_cycle(at, |(def, args)| {
                 if let Some(args) = args {
-                    recursive.insert((def, args));
+                    marked.push((def, args));
                 }
             });
+            let cycle: Cycle = stack.frames.borrow()[at..].iter().map(|f| f.0).collect();
+            memo.mark(marked, &cycle);
         }
     }
 
@@ -842,7 +904,8 @@ impl dyn InlineEnv + '_ {
                 .filter(|f| self.inline_hint(f.0) != InlineHint::Always)
                 .collect();
             let breaks = if breaks.is_empty() { members } else { &breaks };
-            lock(&memo.recursive).extend(breaks.iter().filter_map(known));
+            let cycle: Cycle = members.iter().map(|f| f.0).collect();
+            memo.mark(breaks.iter().filter_map(known), &cycle);
         }
     }
 
@@ -886,10 +949,10 @@ impl dyn InlineEnv + '_ {
     /// decorated user functions; release builds also consider ordinary user
     /// functions.
     async fn callee_copy(&self, key: Key, stack: &Stack) -> Option<Inlined> {
-        if let Some(ControlFlow::Break(made)) = self
-            .memo()
-            .map(|memo| memo.cached_copy((key.def, key.args)))
+        if let Some(memo) = self.memo()
+            && let ControlFlow::Break(made) = memo.cached_copy((key.def, key.args))
         {
+            memo.note(self, (key.def, key.args));
             return made;
         }
         CopyWait {
@@ -904,11 +967,10 @@ impl dyn InlineEnv + '_ {
         let (def, targs, hint) = (key.def, key.args, self.hint(key));
         let memo = self.memo();
         if let Some(memo) = memo {
-            if let Some(made) = lock(&memo.inlined).get(&(def, targs)) {
-                return made.clone();
-            }
-            if lock(&memo.recursive).contains(&(def, targs)) {
-                return None;
+            let made = lock(&memo.inlined).get(&(def, targs)).cloned();
+            if made.is_some() || lock(&memo.recursive).contains(&(def, targs)) {
+                memo.note(self, (def, targs));
+                return made.flatten();
             }
         }
         if !key.lifted
@@ -942,7 +1004,10 @@ impl dyn InlineEnv + '_ {
             None
         };
         let made = instance.and_then(|(copy, hash, fits)| {
-            if memo.is_some_and(|memo| lock(&memo.recursive).contains(&(def, targs))) {
+            if let Some(memo) = memo
+                && lock(&memo.recursive).contains(&(def, targs))
+            {
+                memo.note(self, (def, targs));
                 return None;
             }
             // Memory constants keep their ABI boundary unless explicitly Always.
@@ -1058,12 +1123,21 @@ impl dyn InlineEnv + '_ {
             })
         };
         if let Some(site) = solved() {
+            memo.note(self, (def, targs));
             return site;
         }
         if solving {
             return FlagSite::Kept;
         }
-        self.solve_flags_from((def, targs), memo);
+        // The solve's reads, which a caller of any flag it solved reads.
+        self.reads_open();
+        let solved_now = self.solve_flags_from((def, targs), memo);
+        let reads = self.reads_close();
+        let mut all = lock(&memo.reads);
+        for key in solved_now {
+            all.entry(key).or_insert_with(|| reads.clone());
+        }
+        drop(all);
         solved().unwrap_or(FlagSite::Plain)
     }
 
@@ -1078,7 +1152,7 @@ impl dyn InlineEnv + '_ {
     /// (`HD_JOBS`, at most 8) times one solve, and once in the common
     /// case. One solve costs one copy and one scan per flag, then
     /// [`crate::whole::solve_flags`]'s bound.
-    fn solve_flags_from(&self, root: (DefId, TyList), memo: &Memo) {
+    fn solve_flags_from(&self, root: (DefId, TyList), memo: &Memo) -> Vec<(DefId, TyList)> {
         let mut index: HashMap<(DefId, TyList), u32> = HashMap::default();
         index.insert(root, 0);
         let mut nodes = vec![root];
@@ -1184,6 +1258,7 @@ impl dyn InlineEnv + '_ {
                 }
             }
         }
+        nodes
     }
 
     /// The callee's body at the call's types, with its hash, and whether

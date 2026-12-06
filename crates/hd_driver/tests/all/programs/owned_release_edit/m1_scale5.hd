@@ -1,0 +1,2 @@
+pub fn scale(x: i64) -> i64:
+    x * 5 + 1

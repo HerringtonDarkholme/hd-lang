@@ -117,3 +117,47 @@ fn a_callee_that_starts_keeping_owns_its_caller_again() {
         assert_eq!(warm.counters.bodies_owned, owned, "{body}");
     }
 }
+
+/// `a` and `b` each inline `m1.scale`; the walk inlines `a` first, and
+/// `b` takes the inliner's remembered copy, whose reads it records as its
+/// own. After an edit to `scale`'s body alone, a warm build inlines
+/// again exactly the bodies that copied it, and takes every other body's
+/// inlined form from the store; each module is a cold build's, so a
+/// stale copy in `a` or `b` shows in its bytes. Before #2826 every body
+/// was inlined in every build.
+#[test]
+fn a_callee_edit_inlines_again_only_the_bodies_that_copied_it() {
+    let files = |factor: u32| {
+        let m1 = if factor == 3 {
+            include_str!("programs/owned_release_edit/m1_scale3.hd")
+        } else {
+            include_str!("programs/owned_release_edit/m1_scale5.hd")
+        };
+        vec![
+            ("m1.hd".to_owned(), m1.to_owned()),
+            (
+                "main.hd".to_owned(),
+                include_str!("programs/owned_release_edit/copies.hd").to_owned(),
+            ),
+        ]
+    };
+    let store = MemoryStore::default();
+    let cold = build(&store, &files(3));
+    assert!(
+        cold.counters.bodies_inlined.len() > 20,
+        "{:?}",
+        cold.counters.bodies_inlined
+    );
+    let again = build(&store, &files(3));
+    assert_eq!(again.counters.bodies_inlined, Vec::<String>::new());
+    // The edit back finds the first build's forms throughout.
+    for (factor, inlined) in [
+        (5, ["own/main/a", "own/main/b"].as_slice()),
+        (3, [].as_slice()),
+    ] {
+        let warm = build(&store, &files(factor));
+        let fresh = build(&MemoryStore::default(), &files(factor));
+        assert_eq!(warm.wasm, fresh.wasm, "{factor}");
+        assert_eq!(warm.counters.bodies_inlined, inlined, "{factor}");
+    }
+}

@@ -101,6 +101,9 @@ pub struct Counters {
     /// The generic instances the ownership passes ran on, by item path,
     /// sorted, rather than reading their owned form from the store (#2106).
     pub instances_owned: Vec<String>,
+    /// The bodies a release walk inlined, by item path, sorted, rather
+    /// than reading their inlined form from the store (#2826).
+    pub bodies_inlined: Vec<String>,
     /// The instances whose units a dev link emitted, by item path,
     /// sorted, rather than taking them from the store (#2423).
     pub units_emitted: Vec<String>,
@@ -159,5 +162,6 @@ impl Counters {
         self.tir_decoded.dedup();
         self.bodies_owned.sort_stable();
         self.instances_owned.sort_stable();
+        self.bodies_inlined.sort_stable();
     }
 }
