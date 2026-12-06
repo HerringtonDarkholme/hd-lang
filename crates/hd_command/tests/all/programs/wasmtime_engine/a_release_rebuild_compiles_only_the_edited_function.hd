@@ -1,0 +1,6 @@
+fn scaled(x: i64) -> i64:
+    x * 7
+
+pub fn main() -> void $ Console:
+    for i in 0..3:
+        println("${scaled(i)}")

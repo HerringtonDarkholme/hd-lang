@@ -1870,7 +1870,10 @@ fn build_artifact(
             .or_else(input_key)
             .filter(|_| (rep.errors, rep.warnings) == reported)
             .unwrap_or(hd_base::Hash128(0));
-        let bytes = engine::precompile(&built.wasm)
+        // The pack of this output's last build, wherever it was run from.
+        let artifact = hd_run::canonicalize(&dir)
+            .map_or_else(|_| out.clone(), |dir| dir.join(format!("{stem}.cwasm")));
+        let bytes = engine::precompile_reusing(&built.wasm, &artifact)
             .and_then(|bytes| hd_run::artifact::encode(bytes, &built.wasm, key))
             .map_err(|e| rep.fail(&e))?;
         publish(&out, &bytes).map_err(|e| rep.fail(&e))?;

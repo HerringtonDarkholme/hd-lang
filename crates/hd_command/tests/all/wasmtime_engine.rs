@@ -324,6 +324,70 @@ fn native_artifacts_load_without_translation_and_reuse_the_build()
     Ok(())
 }
 
+/// A release rebuild after a one-function edit compiles only what the
+/// edit changed to machine code (#2826): every other function's code
+/// comes from the last build of the same output, and the image is the
+/// one a cold cache builds.
+#[test]
+fn a_release_rebuild_compiles_only_the_edited_function() -> Result<(), Box<dyn std::error::Error>> {
+    type Built = ((u64, u64), Vec<u8>);
+    let source = include_str!(
+        "programs/wasmtime_engine/a_release_rebuild_compiles_only_the_edited_function.hd"
+    );
+    let dir = work("release-rebuild");
+    std::fs::create_dir_all(dir.join("src"))?;
+    std::fs::write(
+        dir.join("hd.toml"),
+        "[package]\nname = \"rebuild\"\n\n[capabilities]\nConsole = true\n",
+    )?;
+    std::fs::write(dir.join("src/main.hd"), source)?;
+    let cache = Scratch::unmade(env!("CARGO_TARGET_TMPDIR"), "release-rebuild-cache");
+    let build = |cache: &Path, label: &str| -> Result<Built, Box<dyn std::error::Error>> {
+        let trace = dir.join(format!("{label}.json"));
+        let mut c = hd(&dir);
+        c.env("HD_CACHE", cache)
+            .env("HD_TRACE", &trace)
+            .env("HD_JOBS", "2")
+            .env("HD_ENGINE", "wasmtime");
+        let out = run(c, &["build", "--release"], "");
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        let trace: serde_json::Value = serde_json::from_slice(&std::fs::read(trace)?)?;
+        let counts = trace["traceEvents"]
+            .as_array()
+            .ok_or("events")?
+            .iter()
+            .filter_map(|event| event["name"].as_str())
+            .find_map(|name| name.strip_prefix("wasmtime precompile: compiled "))
+            .and_then(|rest| rest.split_once(", reused "))
+            .ok_or("no precompile counts")?;
+        let compiled: u64 = counts.0.parse()?;
+        let reused: u64 = counts.1.parse()?;
+        let image = std::fs::read(dir.join("build/release/rebuild.cwasm"))?;
+        Ok(((compiled, reused), image))
+    };
+    let ((cold, _), _) = build(&cache, "cold")?;
+    std::fs::write(dir.join("src/main.hd"), source.replace("x * 7", "x * 9"))?;
+    let ((compiled, reused), image) = build(&cache, "edited")?;
+    // One Wasm body changes; Cranelift inlines it into its caller, and
+    // that caller into its own.
+    assert_eq!(
+        compiled, 3,
+        "the edited body and the bodies it is inlined into"
+    );
+    assert!(compiled + reused >= cold, "{compiled} + {reused} < {cold}");
+    let fresh = Scratch::unmade(env!("CARGO_TARGET_TMPDIR"), "release-rebuild-fresh");
+    std::fs::remove_dir_all(dir.join("build"))?;
+    assert!(
+        build(&fresh, "fresh")?.1 == image,
+        "a cold cache builds the same image"
+    );
+    let mut c = hd(&dir);
+    c.env("HD_ENGINE", "wasmtime");
+    let out = run(c, &["build/release/rebuild.cwasm"], "");
+    assert_eq!(text(&out.stdout), "0\n9\n18\n", "{}", text(&out.stderr));
+    Ok(())
+}
+
 #[test]
 fn samples_agree() {
     for sample in [

@@ -1020,6 +1020,10 @@ pub(crate) fn native_key() -> Result<hd_base::Hash128, String> {
 pub(crate) fn precompile(wasm: &[u8]) -> Result<Vec<u8>, String> {
     wasmtime::precompile(wasm)
 }
+/// [`precompile`] reusing the machine code of the last build of `out`.
+pub(crate) fn precompile_reusing(wasm: &[u8], out: &std::path::Path) -> Result<Vec<u8>, String> {
+    wasmtime::precompile_reusing(wasm, out)
+}
 
 #[cfg(test)]
 mod tests {

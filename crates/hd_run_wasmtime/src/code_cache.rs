@@ -18,6 +18,15 @@
 //!   flags, the tunables, the Wasm features and wasmtime's version).
 //!   Inside a pack, Cranelift's key finds each function: a hash of its
 //!   CLIF with the target and flags. A module that changed misses whole.
+//! - **A release artifact's pack** ([`precompile_with`], #2826) is keyed
+//!   by the artifact instead, its output path, so an edit's rebuild finds
+//!   the pack of the build before and compiles only the functions whose
+//!   CLIF changed. Release inlines (`Inlining::Yes`), and wasmtime's
+//!   inliner rewrites a caller's CLIF before Cranelift computes its key
+//!   (`compile_with_inlining`, then `compile_maybe_cached`), so a caller's
+//!   key covers every callee body inlined into it. What the key leaves
+//!   out, callee indices and names and the base source location, is in
+//!   `FunctionParameters`, which a hit applies afresh.
 //! - **The open pack.** Scoped compiler workers inherit one shared session
 //!   for the module being compiled. Separate compiles keep separate
 //!   sessions, including when they share an engine. A mutex protects only
@@ -194,7 +203,7 @@ fn install(packs: Arc<dyn Packs>) -> CodeCache {
     CodeCache(())
 }
 
-fn installed() -> Option<Arc<dyn Packs>> {
+pub(crate) fn installed() -> Option<Arc<dyn Packs>> {
     INSTALLED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -253,6 +262,16 @@ pub(crate) fn configure(config: &mut wasmtime::Config) -> bool {
 ///   once misses less on each run.
 pub fn configure_with(config: &mut wasmtime::Config) -> wasmtime::Result<()> {
     config.compiler_inlining(wasmtime::Inlining::Intrinsics);
+    config.enable_incremental_compilation(Arc::new(Functions))?;
+    Ok(())
+}
+
+/// Turns Cranelift's function cache on in a release `config`, which
+/// keeps its own inlining (`precompiled::engine`). Release compiles one
+/// module per engine and translates every function before it compiles
+/// any, so the trampoline state [`configure_with`] describes leaves each
+/// function one key.
+pub fn configure_release(config: &mut wasmtime::Config) -> wasmtime::Result<()> {
     config.enable_incremental_compilation(Arc::new(Functions))?;
     Ok(())
 }
@@ -317,6 +336,36 @@ pub fn compile_with_jobs(
     jobs: usize,
 ) -> (wasmtime::Result<wasmtime::Module>, CodeCacheStats) {
     let key = pack_key("clpack", salt, wasm);
+    with_pack(packs, key, salt, || compile_module(engine, wasm, jobs))
+}
+
+/// The release image of `wasm` (`Engine::precompile_module`) on `engine`,
+/// an engine [`configure_release`] turned the cache on for, over the pack
+/// of `artifact`, with this compile's counts. The image is the one a
+/// compile without packs makes: a hit is the machine code Cranelift
+/// emitted for the same key.
+pub fn precompile_with(
+    packs: &dyn Packs,
+    engine: &wasmtime::Engine,
+    salt: Hash128,
+    artifact: &[u8],
+    wasm: &[u8],
+    jobs: usize,
+) -> (wasmtime::Result<Vec<u8>>, CodeCacheStats) {
+    let key = pack_key("release", salt, artifact);
+    with_pack(packs, key, salt, || {
+        with_compiler_pool(jobs, || engine.precompile_module(wasm))
+    })
+}
+
+/// Runs `compile` with pack `key` open, then writes the pack again if
+/// Cranelift compiled any function and `compile` succeeded.
+fn with_pack<T>(
+    packs: &dyn Packs,
+    key: Hash128,
+    salt: Hash128,
+    compile: impl FnOnce() -> wasmtime::Result<T>,
+) -> (wasmtime::Result<T>, CodeCacheStats) {
     let functions = packs
         .read(&key)
         .and_then(|bytes| decode(&bytes, key))
@@ -327,7 +376,7 @@ pub fn compile_with_jobs(
         stats: CodeCacheStats::default(),
     }));
     let _scope = SessionScope::enter(Some(Arc::clone(&session)));
-    let compiled = compile_module(engine, wasm, jobs);
+    let compiled = compile();
     let session = session.lock().unwrap_or_else(PoisonError::into_inner);
     HITS.fetch_add(session.stats.hits, Ordering::Relaxed);
     COMPILED.fetch_add(session.stats.compiled, Ordering::Relaxed);

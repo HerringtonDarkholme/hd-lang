@@ -265,6 +265,75 @@ mod tests {
         assert!(decode(&encode(key, Hash128(1), &functions), Hash128(8)).is_none());
     }
 
+    /// `callee` returns `k`; `caller` returns `callee() + 1`, small enough
+    /// that release inlines it; `other` returns `o`. `caller` and `other`
+    /// are exported.
+    fn calls(k: i32, o: i32) -> Vec<u8> {
+        use wasm_encoder::{
+            CodeSection, ExportKind, ExportSection, Function, FunctionSection, Instruction, Module,
+            TypeSection, ValType,
+        };
+        let mut types = TypeSection::new();
+        types.ty().function([], [ValType::I32]);
+        let mut functions = FunctionSection::new();
+        let mut code = CodeSection::new();
+        let bodies: [&[Instruction<'_>]; 3] = [
+            &[Instruction::I32Const(k)],
+            &[
+                Instruction::Call(0),
+                Instruction::I32Const(1),
+                Instruction::I32Add,
+            ],
+            &[Instruction::I32Const(o)],
+        ];
+        for body in bodies {
+            functions.function(0);
+            let mut f = Function::new([]);
+            for ins in body {
+                f.instruction(ins);
+            }
+            code.function(f.instruction(&Instruction::End));
+        }
+        let mut exports = ExportSection::new();
+        exports.export("caller", ExportKind::Func, 1);
+        exports.export("other", ExportKind::Func, 2);
+        let mut m = Module::new();
+        m.section(&types)
+            .section(&functions)
+            .section(&exports)
+            .section(&code);
+        m.finish()
+    }
+
+    /// A release image over the pack of artifact `a` (#2826): an edit
+    /// recompiles the functions whose CLIF it changed, the inlined
+    /// callee's caller among them, and the image is a cold compile's.
+    #[test]
+    fn a_release_rebuild_recompiles_only_the_changed_functions_and_their_inliners() {
+        use hd_run_wasmtime::internals::code_cache::precompile_with;
+        use hd_run_wasmtime::internals::precompiled::engine;
+        let packs = MemoryStore::default();
+        let build = |wasm: &[u8]| {
+            let e = engine(1, true).expect("release engine");
+            let (image, stats) = precompile_with(&packs, &e, salt(&e), b"a", wasm, 1);
+            let cold = hd_run_wasmtime::precompile(wasm, 1).expect("cold precompile");
+            assert!(
+                image.expect("precompile") == cold,
+                "a reused image is a cold compile's"
+            );
+            stats.compiled
+        };
+        let cold = build(&calls(10, 5));
+        assert!(cold >= 3, "every function compiles cold: {cold}");
+        assert_eq!(build(&calls(10, 5)), 0, "nothing changed");
+        // A stale caller would keep the old callee inlined, and its image
+        // would differ from the cold compile's, which `build` refuses.
+        let compiled = build(&calls(20, 5));
+        assert_eq!(compiled, 2, "the callee and the caller it is inlined into");
+        assert_eq!(build(&calls(20, 6)), 1, "one function changed");
+        assert_eq!(packs.len(), 1, "one pack for the artifact");
+    }
+
     #[test]
     fn another_engine_configuration_keeps_its_own_pack() {
         let packs = MemoryStore::default();

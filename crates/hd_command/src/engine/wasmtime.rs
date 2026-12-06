@@ -325,6 +325,14 @@ pub(crate) fn native_key() -> Result<hd_base::Hash128, String> {
 pub(crate) fn precompile(wasm: &[u8]) -> Result<Vec<u8>, String> {
     hd_run_wasmtime::precompile(wasm, crate::default_jobs())
 }
+/// A build's release image (#2826): each function whose CLIF the last
+/// build of `out` compiled too takes that build's machine code from the
+/// code cache, so an edit recompiles only the functions it changed.
+pub(crate) fn precompile_reusing(wasm: &[u8], out: &std::path::Path) -> Result<Vec<u8>, String> {
+    let _code = code_cache();
+    let artifact = out.as_os_str().as_encoded_bytes();
+    hd_run_wasmtime::precompile_reusing(wasm, crate::default_jobs(), artifact)
+}
 
 /// The stack a test worker thread needs to host a guest.
 pub(crate) fn worker_stack(level: hd_driver::OptLevel) -> usize {
