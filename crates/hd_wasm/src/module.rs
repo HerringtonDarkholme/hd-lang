@@ -3858,12 +3858,7 @@ impl Module {
             .chain(globals.iter().filter(|g| !imported_global(g)))
             .copied()
             .collect();
-        let gindex = hd_base::btree_map(
-            ordered_globals
-                .iter()
-                .enumerate()
-                .map(|(k, g)| (*g, u32::try_from(k).expect("globals"))),
-        );
+        let gindex = hd_base::btree_map((0..=u32::MAX).zip(&ordered_globals).map(|(k, g)| (*g, k)));
 
         let mut mapped_functions = Vec::new();
         let mut types = TypeSection::new();
@@ -4539,8 +4534,9 @@ fn function_origin(
         )
     };
     let names = f.local_names.as_ref();
-    let locals = (0..f.params.len() + f.locals.len())
-        .map(|l| names.and_then(|n| n.get(&u32::try_from(l).expect("locals")).cloned()))
+    let locals = (0..=u32::MAX)
+        .take(f.params.len() + f.locals.len())
+        .map(|l| names.and_then(|n| n.get(&l).cloned()))
         .collect();
     let mut statics: BTreeMap<u32, crate::StaticData> = BTreeMap::new();
     for at in f.statics.iter().flatten() {
