@@ -2866,7 +2866,8 @@ impl Cx<'_> {
     ///
     /// Cost: one visit per table, per trait of a recorded supertrait DAG
     /// (memoized; an explicit stack, as `reach_hash`), and per record, so
-    /// linear in the program's tables, traits and scanned types.
+    /// linear in the program's tables, traits and scanned types, plus a
+    /// sort of each instance's own records.
     fn fold_slot_facts(&mut self) {
         let env = self.env;
         let mut finals: Vec<Hash128> = Vec::with_capacity(self.out.vtables.len());
@@ -2891,25 +2892,33 @@ impl Cx<'_> {
             node.digest = h.finish();
             finals.push(node.digest);
         }
+        // Each instance's facts are a set, hashed sorted, as rustc hashes
+        // an unordered collection: the scan records a row's keys in type
+        // number order, which a warm build that decodes the row's module
+        // numbers differently, and an order-dependent hash missed its
+        // stored units (#2826).
         let mut layouts: HashMap<DefId, Hash128> = HashMap::default();
-        let mut folds: HashMap<InstId, StableHasher> = HashMap::default();
+        let mut folds: HashMap<InstId, [Vec<Hash128>; 2]> = HashMap::default();
         for &(id, def) in &std::mem::take(&mut self.slot_users) {
             work::dyn_fold(1);
             let layout = self.slot_layout(def, &mut layouts);
-            folds
-                .entry(id)
-                .or_insert_with(|| StableHasher::new("slot-facts"))
-                .hash(layout);
+            folds.entry(id).or_default()[0].push(layout);
         }
         for &(id, vt) in &std::mem::take(&mut self.table_users) {
             work::dyn_fold(1);
-            folds
-                .entry(id)
-                .or_insert_with(|| StableHasher::new("slot-facts"))
-                .hash(finals[vt.0]);
+            folds.entry(id).or_default()[1].push(finals[vt.0]);
         }
         self.out.slot_facts = vec![Hash128(0); self.out.callee_reps.len()];
-        for (id, fold) in folds {
+        for (id, sets) in folds {
+            let mut fold = StableHasher::new("slot-facts-v2");
+            for mut set in sets {
+                set.sort_stable();
+                set.dedup();
+                fold.len(set.len());
+                for h in set {
+                    fold.hash(h);
+                }
+            }
             // ruled out: an absent instance; collect extends callee_reps to
             // table.len() immediately before folding these recorded users.
             let reps = &mut self.out.callee_reps[id.idx()];

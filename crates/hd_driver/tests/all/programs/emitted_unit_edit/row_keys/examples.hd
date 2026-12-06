@@ -1,0 +1,13 @@
+use std.meta.inline
+use pkg.video.{Project, Zeta, Alpha, Prep}
+
+fn one() -> i64 $ Prep:
+    println("one")
+    $.use(Zeta).z() + $.use(Alpha).a()
+
+fn two() -> i64 $ Prep:
+    $.use(Alpha).a() * $.use(Zeta).z()
+
+@inline(.Never)
+pub fn projects() -> List[Project]:
+    [Project { name: "one", build: one }, Project { name: "two", build: two }]

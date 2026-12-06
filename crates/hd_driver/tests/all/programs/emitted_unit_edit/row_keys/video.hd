@@ -1,0 +1,11 @@
+pub trait Zeta:
+    fn z(self) -> i64
+
+pub trait Alpha:
+    fn a(self) -> i64
+
+pub type Prep = $ Console + Alpha + Zeta
+
+pub struct Project:
+    pub name: string
+    pub build: fn() -> i64 $ Prep

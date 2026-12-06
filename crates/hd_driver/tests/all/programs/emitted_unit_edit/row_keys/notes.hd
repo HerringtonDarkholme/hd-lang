@@ -1,0 +1,5 @@
+use std.meta.inline
+
+@inline(.Never)
+pub fn note() -> string:
+    "a"

@@ -1,0 +1,24 @@
+use std.meta.inline
+use pkg.video.{Project, Zeta, Alpha}
+
+struct Z:
+    v: i64
+
+impl Zeta for Z:
+    fn z(self) -> i64:
+        self.v
+
+struct A:
+    v: i64
+
+impl Alpha for A:
+    fn a(self) -> i64:
+        self.v
+
+@inline(.Never)
+pub fn command_line(projects: List[Project]) -> i64 $ Console:
+    let s: i64 = 0
+    $.with(Zeta=Z { v: 2 }, Alpha=A { v: 3 }):
+        for p in projects:
+            s = s + (p.build)()
+    s

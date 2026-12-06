@@ -1,0 +1,7 @@
+use pkg.notes.note
+use pkg.examples.projects
+use pkg.cli.command_line
+
+pub fn main() -> void $ Console:
+    s := command_line(projects())
+    println("$s ${note()}")
