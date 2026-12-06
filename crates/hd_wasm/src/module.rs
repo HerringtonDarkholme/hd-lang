@@ -29,6 +29,7 @@ use crate::rt::Helper;
 pub(crate) mod wire;
 
 mod fold;
+mod memo;
 
 /// The exchange buffer `hd.x`, the host contract's memory
 /// (`crates/hd_run_wasmtime/DESIGN.md` §17.3).
@@ -3224,15 +3225,26 @@ impl Module {
             }
             self.skip_quiet_inits();
         }
-        // Each function's cleanup reads only itself, the arities and the
-        // symbols, so the functions run on the task's threads (#2383).
         self.symbols.freeze();
-        hd_sched::par_each_mut(&mut self.funcs, |_, f| {
-            if let Some(f) = f {
-                crate::opt::fold_local_constants(f, &|_, _| None);
-                crate::opt::locals(f, arity);
-            }
-        });
+        // The per-function work runs in segments between the
+        // whole-program steps ([`memo`]).
+        let r = self.runtime;
+        // Checked mode keeps every count a call, so its runtime audits them.
+        let inline = self.inline_counts && r.checked.is_none();
+        let mut p = memo::Pipeline {
+            arity,
+            counts: crate::count_tests::Counts {
+                retain: r.retain,
+                acyclic: self.acyclic,
+                known_inlined: inline,
+                skipped: r.checked.map(|c| c.skipped_test),
+            },
+            inline,
+            params: Vec::new(),
+            free: Vec::new(),
+            any_inlined: false,
+        };
+        memo::run(self, &p, memo::Seg::Locals);
         // Retained fixture roots are entered by the harness, and a suspending
         // body can resume with frame-loaded arguments that no direct call site
         // supplies. Neither is closed-world input to the static-value proof.
@@ -3243,130 +3255,35 @@ impl Module {
                 function.as_ref()?;
                 matches!(&*self.symbols.get(id), Sym::Part(_, Part::Body)).then_some(id)
             });
-        let static_params = crate::opt::static_values(
-            &self.funcs,
-            self.exports
-                .iter()
-                .map(|(_, id)| *id)
-                .chain(self.retained.iter().copied())
-                .chain(body_roots)
-                .chain(
-                    self.vtables
-                        .iter()
-                        .flat_map(|(slots, _, drives)| slots.iter().chain(drives))
-                        .copied(),
-                ),
-            arity,
-        );
-        let retain = self.runtime.retain;
-        hd_sched::par_each_mut(&mut self.funcs, |id, f| {
-            if let Some(f) = f
-                && crate::opt::static_counts(f, retain, arity, &static_params[id])
-            {
-                crate::opt::locals(f, arity);
-            }
-        });
+        let roots: Vec<SymId> = self
+            .exports
+            .iter()
+            .map(|(_, id)| *id)
+            .chain(self.retained.iter().copied())
+            .chain(body_roots)
+            .chain(
+                self.vtables
+                    .iter()
+                    .flat_map(|(slots, _, drives)| slots.iter().chain(drives))
+                    .copied(),
+            )
+            .collect();
+        p.params = crate::opt::static_values(&self.funcs, roots, arity);
+        memo::run(self, &p, memo::Seg::Counts);
         // A helper the folds above emptied leaves calls that do nothing.
-        let quiet = crate::opt::effect_free_calls(&mut self.funcs, &self.symbols);
-        for (f, changed) in self.funcs.iter_mut().zip(quiet) {
-            if let Some(f) = f.as_mut().filter(|_| changed) {
-                crate::opt::locals(f, arity);
-            }
-        }
-        // Checked mode keeps every count a call, so its runtime audits them.
-        if self.inline_counts && self.runtime.checked.is_none() {
-            let mut inlined = false;
+        p.free = crate::opt::quiet_functions(&memo::quiet(self));
+        p.any_inlined = memo::run(self, &p, memo::Seg::Quiet);
+        if p.any_inlined {
             for f in self.funcs.iter_mut().flatten() {
-                if crate::opt::inline_counts(f, self.acyclic) {
-                    crate::opt::locals(f, arity);
-                    inlined = true;
-                }
-            }
-            if inlined {
-                for f in self.funcs.iter_mut().flatten() {
-                    f.rebuild_callees();
-                }
-                self.reach();
-            }
-        }
-        {
-            let r = self.runtime;
-            let counts = crate::count_tests::Counts {
-                retain: r.retain,
-                acyclic: self.acyclic,
-                known_inlined: self.inline_counts && r.checked.is_none(),
-                skipped: r.checked.map(|c| c.skipped_test),
-            };
-            // Glue, a helper, a count shim or a cell's release glue, keeps
-            // its counts plain calls: the runtime's count functions test
-            // null and static data, and a collection's trace hands each
-            // release to `visit` there. Each function reads only itself
-            // and the symbols, so they run on the task's threads (#2383).
-            // A lowering interns at most one new symbol (the checked
-            // build's `skipped`) and one new global (`Global::Tracing`),
-            // so each table's ids end the same at any thread count.
-            let symbols = &self.symbols;
-            hd_sched::par_each_mut(&mut self.funcs, |k, slot| {
-                let Some(f) = slot.as_mut() else { return };
-                // ruled out: every function was registered under a u32 SymId.
-                let id = SymId(crate::emit::required(
-                    u32::try_from(k).ok(),
-                    "function symbol fits u32",
-                ));
-                if !matches!(
-                    &*symbols.get(id),
-                    Sym::Helper(_) | Sym::Shim(..) | Sym::CellDrop(_)
-                ) && crate::count_tests::lower(f, counts)
-                {
-                    crate::opt::locals(f, arity);
-                    f.rebuild_callees();
-                }
-            });
-            self.reach();
-        }
-        let vtables = &self.vtables;
-        let words = |k: usize, offset: u64| static_word(vtables.get(k)?, offset);
-        hd_sched::par_each_mut(&mut self.funcs, |_, f| {
-            let Some(f) = f else { return };
-            // Branches and labels that only fall through split the
-            // straight-line runs the local rules read.
-            if crate::opt::blocks(f, arity) {
-                crate::opt::locals(f, arity);
-            }
-            if crate::opt::fold_local_constants(f, &words) {
-                crate::opt::locals(f, arity);
-                crate::opt::blocks(f, arity);
                 f.rebuild_callees();
             }
-            if crate::opt::delete_empty_loops(f) {
-                crate::opt::locals(f, arity);
-                crate::opt::blocks(f, arity);
-            }
-            crate::opt::coalesce(f);
-            if crate::opt::version_loop_bounds(f) {
-                crate::opt::locals(f, arity);
-                crate::opt::coalesce(f);
-            }
-            if crate::opt::drops(f) {
-                crate::opt::locals(f, arity);
-            }
-        });
+            self.reach();
+        }
+        memo::run(self, &p, memo::Seg::Tests);
+        self.reach();
+        memo::run(self, &p, memo::Seg::Rules);
         if !session && !self.open_world {
-            for id in 0..self.funcs.len() {
-                let Some(mut f) = self.funcs[id].take() else {
-                    continue;
-                };
-                self.data_rank = f.data_rank;
-                let lowered = crate::tables::lower(&mut f, |bytes, align, pointers| {
-                    self.static_record(bytes, align, pointers)
-                });
-                self.data_rank = DataRank::Toolchain;
-                if lowered {
-                    crate::opt::locals(&mut f, arity);
-                    crate::opt::coalesce(&mut f);
-                }
-                self.funcs[id] = Some(f);
-            }
+            memo::tables(self, arity);
         }
     }
 

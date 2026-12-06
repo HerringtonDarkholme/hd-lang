@@ -94,7 +94,7 @@ kept ([`types.arith.checked`](../../spec/lang/04-type-system.md#r-types.arith.ch
   report's count audit reads them before the allocator's init runs. So
   does `coalesce`, because frame size bounds stack depth. The rest of the
   module-level cleanup (`Module::optimize`: `constants`, branch folds,
-  `static_values`, `effect_free_calls`, `count_tests::lower`, the
+  `static_values`, `quiet_functions`, `count_tests::lower`, the
   `locals` fixpoints, `tables::lower`) runs only in optimized builds.
   On md-reader this took a cold dev build from about 1.78 to 1.36 s of
   CPU at one job, for a dev `.wasm` about 40% larger and slower.

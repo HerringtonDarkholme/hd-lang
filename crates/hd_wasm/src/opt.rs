@@ -312,68 +312,165 @@ type Write = (SymId, usize, usize, Ins);
 pub type Arity = Vec<Option<(usize, usize)>>;
 
 /// Closed-world parameters proved to receive only constants at every direct
-/// call, and results proved constant under those parameter facts. A function
-/// with an open-world entry, or called nowhere, has no parameter facts: an
-/// unknown caller may supply any value. The least fixed point deliberately
-/// leaves recursive-only evidence unproved.
-///
-/// Driven by what was proved, not by rounds over the module: every fact
-/// only turns from unproved to proved, and a function's facts read only
-/// its own parameter facts and its callees' result facts. Each call
-/// argument's and each result's producer is found once, as the body is.
-/// A function is looked at whole (its fixed locals, then each unproved
-/// argument and result) first, and again when a parameter of it is
-/// proved or a callee whose result a local write reads proves one. A
-/// parameter is proved when the last call site that had not proved its
-/// argument does (a count per callee and parameter). A callee's proved
-/// result otherwise re-reads only the arguments and results it produces.
-/// So a chain of `n` calls that proves one level per step reads each
-/// function a constant number of times, not `n` rounds of every function
-/// (#1912). Cost: each body once per look, plus one check per argument or
-/// result a proved result produces.
+/// call, and results proved constant under those parameter facts, over the
+/// functions' bodies ([`values`], then [`solve_values`]).
 pub fn static_values(
     funcs: &[Option<Func>],
     open: impl IntoIterator<Item = SymId>,
     arity: &Arity,
 ) -> Vec<Vec<bool>> {
-    let mut unknown = vec![false; funcs.len()];
+    // A function's facts read only its body and the arities, so they are
+    // built on the task's threads (#2392).
+    let mut facts: Vec<Option<Values>> =
+        hd_sched::par_map(funcs, |f| f.as_ref().map(|f| values(f, arity)));
+    solve_values(&mut facts, open)
+}
+
+/// What [`solve_values`] reads of one function, without its body, as
+/// `ThinLTO`'s thin link reads a module's summary: its direct call sites,
+/// the producers of its results and of its local writes, each as the fact
+/// it holds on ([`Atom`]), and the functions it takes the table slot or
+/// glue of. A function the link reuses (`crate::module::memo`) brings its
+/// stored copy. Cost: one walk of the body, as the facts' build was.
+#[derive(Clone, Default)]
+pub(crate) struct Values {
+    pub(crate) params: usize,
+    pub(crate) locals: usize,
+    pub(crate) results: usize,
+    /// The body's length, which a look counts ([`crate::work::static_looks`]).
+    pub(crate) len: usize,
+    pub(crate) sites: Vec<Site>,
+    /// The producer of each result at the body's end, when the body is
+    /// one straight run: a branch, loop, `if` or early return may answer a
+    /// different value, so those results stay unproved until this analysis
+    /// carries facts over every control-flow edge.
+    pub(crate) ends: Vec<Produced>,
+    /// The callees whose results a local write may read: those that
+    /// produce a write's value, or every callee when a write may read an
+    /// `if`'s arms. A proved result of one looks at the function whole.
+    pub(crate) writes_read: Vec<SymId>,
+    /// The local writes' producers, which every look reads.
+    pub(crate) writes: Writes,
+    /// The functions whose table slot or glue it takes: an unknown caller.
+    pub(crate) open: Vec<SymId>,
+}
+
+/// [`static_values`]'s summary of `f` ([`Values`]).
+pub(crate) fn values(f: &Func, arity: &Arity) -> Values {
+    let joins = constant_joins(&f.body);
+    let produced = |at: usize, depth: usize| Produced {
+        atom: producer(&f.body, at, depth, arity, &f.symbols)
+            .map_or(Atom::Never, |(p, result)| Atom::of(&f.body[p], result)),
+        proved: false,
+    };
+    let mut facts = Values {
+        params: f.params.len(),
+        locals: f.locals.len(),
+        results: f.results.len(),
+        len: f.body.len(),
+        writes: Writes::new(f, arity, &joins),
+        ..Values::default()
+    };
+    let mut writes_read = BTreeSet::new();
+    for (at, ins) in f.body.iter().enumerate() {
+        match ins {
+            Ins::Op(I::LocalSet(_) | I::LocalTee(_)) => {
+                writes_read.extend(produced(at, 0).from());
+                continue;
+            }
+            Ins::TableSlot(id) | Ins::Glue(id) => facts.open.push(*id),
+            _ => {}
+        }
+        let Ins::Call(id, _) = ins else { continue };
+        if !joins.is_empty() {
+            writes_read.insert(*id);
+        }
+        let Some((n, _)) = arity.get(id.idx()).copied().flatten() else {
+            continue;
+        };
+        let args: Vec<Produced> = (0..n).map(|k| produced(at, n - 1 - k)).collect();
+        facts.sites.push(Site { callee: *id, args });
+    }
+    facts.writes_read = writes_read.into_iter().collect();
+    let straight = !f.body.iter().any(|ins| {
+        matches!(
+            ins,
+            Ins::Op(
+                I::Loop(_)
+                    | I::If(_)
+                    | I::Else
+                    | I::Br(_)
+                    | I::BrIf(_)
+                    | I::BrTable(..)
+                    | I::Return
+                    | I::Unreachable
+            )
+        )
+    });
+    if straight {
+        let n = f.results.len();
+        facts.ends = (0..n).map(|k| produced(f.body.len(), n - 1 - k)).collect();
+    }
+    facts
+}
+
+/// Closed-world parameters proved to receive only constants at every direct
+/// call, and results proved constant under those parameter facts, by
+/// function, from each function's [`Values`]. A function with an
+/// open-world entry, or called nowhere, has no parameter facts: an unknown
+/// caller may supply any value. The least fixed point deliberately leaves
+/// recursive-only evidence unproved.
+///
+/// Driven by what was proved, not by rounds over the module: every fact
+/// only turns from unproved to proved, and a function's facts read only
+/// its own parameter facts and its callees' result facts. Each call
+/// argument's and each result's producer is found once, as the summary
+/// is built. A function is looked at whole (its fixed locals, then each
+/// unproved argument and result) first, and again when a parameter of it
+/// is proved or a callee whose result a local write reads proves one. A
+/// parameter is proved when the last call site that had not proved its
+/// argument does (a count per callee and parameter). A callee's proved
+/// result otherwise re-reads only the arguments and results it produces.
+/// So a chain of `n` calls that proves one level per step reads each
+/// function a constant number of times, not `n` rounds of every function
+/// (#1912). Cost: each summary once per look, plus one check per argument
+/// or result a proved result produces.
+pub(crate) fn solve_values(
+    facts: &mut [Option<Values>],
+    open: impl IntoIterator<Item = SymId>,
+) -> Vec<Vec<bool>> {
+    let n = facts.len();
+    let mut unknown = vec![false; n];
     for id in open {
         unknown[id.idx()] = true;
     }
-    for f in funcs.iter().flatten() {
-        for ins in &f.body {
-            if let Ins::TableSlot(id) | Ins::Glue(id) = ins {
-                unknown[id.idx()] = true;
-            }
+    for f in facts.iter().flatten() {
+        for id in &f.open {
+            unknown[id.idx()] = true;
         }
     }
-    let mut params: Vec<Vec<bool>> = funcs
-        .iter()
-        .map(|f| {
-            f.as_ref()
-                .map_or_else(Vec::new, |f| vec![false; f.params.len()])
-        })
+    let mut params: Vec<Vec<bool>> = (facts.iter())
+        .map(|f| f.as_ref().map_or_else(Vec::new, |f| vec![false; f.params]))
         .collect();
-    let mut results: Vec<Vec<bool>> = funcs
-        .iter()
-        .map(|f| {
-            f.as_ref()
-                .map_or_else(Vec::new, |f| vec![false; f.results.len()])
-        })
+    let mut results: Vec<Vec<bool>> = (facts.iter())
+        .map(|f| f.as_ref().map_or_else(Vec::new, |f| vec![false; f.results]))
         .collect();
-    // A function's facts read only its body and the arities, so they are
-    // built on the task's threads (#2392).
-    let mut facts: Vec<Facts> = hd_sched::par_map(funcs, |f| {
-        f.as_ref().map_or_else(Facts::default, |f| {
-            Facts::new(f, arity, &constant_joins(&f.body))
-        })
-    });
+    let mut fixed: Vec<Vec<bool>> = vec![Vec::new(); n];
+    // Each argument a callee's result produces, as (site, argument).
+    let mut produced_by: Vec<hd_base::HashMap<usize, Vec<(usize, usize)>>> =
+        vec![hd_base::HashMap::default(); n];
     let mut waiting: Vec<Vec<usize>> = params.iter().map(|p| vec![0; p.len()]).collect();
-    let mut callers: Vec<Vec<usize>> = vec![Vec::new(); funcs.len()];
-    let mut called = vec![false; funcs.len()];
+    let mut callers: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut called = vec![false; n];
     for (c, cf) in facts.iter_mut().enumerate() {
-        for site in &mut cf.sites {
-            let g = site.callee;
+        let Some(cf) = cf else { continue };
+        for (s, site) in cf.sites.iter_mut().enumerate() {
+            let g = site.callee.idx();
+            for (k, arg) in site.args.iter().enumerate() {
+                if let Some(from) = arg.from() {
+                    produced_by[c].entry(from.idx()).or_default().push((s, k));
+                }
+            }
             called[g] = true;
             if callers[g].last() != Some(&c) {
                 callers[g].push(c);
@@ -385,7 +482,7 @@ pub fn static_values(
         }
     }
     // A parameter no call site supplies is proved by every site at once.
-    for g in 0..funcs.len() {
+    for g in 0..n {
         if unknown[g] || !called[g] {
             continue;
         }
@@ -395,10 +492,10 @@ pub fn static_values(
     }
     let mut looks = Queue {
         order: std::collections::VecDeque::new(),
-        queued: vec![false; funcs.len()],
+        queued: vec![false; n],
     };
     let mut grown: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
-    for c in 0..funcs.len() {
+    for c in 0..n {
         looks.push(c);
     }
     loop {
@@ -406,40 +503,43 @@ pub fn static_values(
         // parameter, and the functions a result of which grew.
         let mut proved: Vec<(usize, usize)> = Vec::new();
         if let Some(c) = looks.pop() {
-            let Some(f) = &funcs[c] else { continue };
-            crate::work::static_looks(f.body.len());
-            let cf = &mut facts[c];
-            cf.fixed = fixed_locals(f, &params[c], &results, &cf.writes);
+            let Some(cf) = &mut facts[c] else { continue };
+            crate::work::static_looks(cf.len);
+            fixed[c] = fixed_locals(cf.params, cf.locals, &params[c], &results, &cf.writes);
             for site in &mut cf.sites {
                 for (k, arg) in site.args.iter_mut().enumerate() {
-                    if !arg.proved && arg.holds(f, &cf.fixed, &results) {
+                    if !arg.proved && arg.atom.holds(&fixed[c], &results) {
                         arg.proved = true;
-                        proved.push((site.callee, k));
+                        proved.push((site.callee.idx(), k));
                     }
                 }
             }
-            if prove_ends(f, cf, c, None, &mut results) {
+            if prove_ends(cf, &fixed[c], c, None, &mut results) {
                 grown.push_back(c);
             }
         } else if let Some(g) = grown.pop_front() {
             for &c in &callers[g] {
-                let (Some(f), cf) = (&funcs[c], &mut facts[c]) else {
-                    continue;
-                };
-                if cf.writes_read.contains(&g) {
+                let Some(cf) = &mut facts[c] else { continue };
+                if cf
+                    .writes_read
+                    .binary_search(&SymId(u32::try_from(g).unwrap_or(u32::MAX)))
+                    .is_ok()
+                {
                     looks.push(c);
                     continue;
                 }
                 crate::work::static_looks(1);
-                for &(s, k) in cf.produced_by.get(&g).map_or(&[][..], Vec::as_slice) {
+                for &(s, k) in produced_by[c].get(&g).map_or(&[][..], Vec::as_slice) {
                     let site = &mut cf.sites[s];
-                    let arg = &mut site.args[k];
-                    if !arg.proved && arg.holds(f, &cf.fixed, &results) {
+                    let Some(arg) = site.args.get_mut(k) else {
+                        continue;
+                    };
+                    if !arg.proved && arg.atom.holds(&fixed[c], &results) {
                         arg.proved = true;
-                        proved.push((site.callee, k));
+                        proved.push((site.callee.idx(), k));
                     }
                 }
-                if prove_ends(f, cf, c, Some(g), &mut results) {
+                if prove_ends(cf, &fixed[c], c, Some(g), &mut results) {
                     grown.push_back(c);
                 }
             }
@@ -460,8 +560,8 @@ pub fn static_values(
 /// Proves each unproved result of function `c` whose producer holds, or
 /// only those `from` produces when given; gives whether one was.
 fn prove_ends(
-    f: &Func,
-    cf: &Facts,
+    cf: &mut Values,
+    fixed: &[bool],
     c: usize,
     from: Option<usize>,
     results: &mut [Vec<bool>],
@@ -472,8 +572,8 @@ fn prove_ends(
         .enumerate()
         .filter(|&(k, end)| {
             !results[c][k]
-                && from.is_none_or(|g| end.from == Some(g))
-                && end.holds(f, &cf.fixed, results)
+                && from.is_none_or(|g| end.from().map(SymId::idx) == Some(g))
+                && end.atom.holds(fixed, results)
         })
         .map(|(k, _)| k)
         .collect();
@@ -483,112 +583,75 @@ fn prove_ends(
     !ends.is_empty()
 }
 
-/// One function's facts for [`static_values`]: its direct call sites,
-/// the producers of its results, which callees a local write may read,
-/// and its fixed locals as of its last look.
-#[derive(Default)]
-struct Facts {
-    sites: Vec<Site>,
-    /// The producer of each result at the body's end, when the body is
-    /// one straight run: a branch, loop, `if` or early return may answer a
-    /// different value, so those results stay unproved until this analysis
-    /// carries facts over every control-flow edge.
-    ends: Vec<Produced>,
-    /// The callees whose results a local write may read: those that
-    /// produce a write's value, or every callee when a write may read an
-    /// `if`'s arms. A proved result of one looks at the function whole.
-    writes_read: hd_base::HashSet<usize>,
-    /// Each argument a callee's result produces, as (site, argument).
-    produced_by: hd_base::HashMap<usize, Vec<(usize, usize)>>,
-    /// The local writes' producers, which every look reads.
-    writes: Writes,
-    fixed: Vec<bool>,
-}
-
-impl Facts {
-    fn new(f: &Func, arity: &Arity, joins: &[Option<usize>]) -> Self {
-        let produced = |at: usize, depth: usize| {
-            let at = producer(&f.body, at, depth, arity, &f.symbols);
-            let from = at.and_then(|(p, _)| match f.body[p] {
-                Ins::Call(id, _) => Some(id.idx()),
-                _ => None,
-            });
-            Produced {
-                at,
-                from,
-                proved: false,
-            }
-        };
-        let mut facts = Facts {
-            writes: Writes::new(f, arity, joins),
-            ..Facts::default()
-        };
-        for (at, ins) in f.body.iter().enumerate() {
-            if let Ins::Op(I::LocalSet(_) | I::LocalTee(_)) = ins {
-                facts.writes_read.extend(produced(at, 0).from);
-                continue;
-            }
-            let Ins::Call(id, _) = ins else { continue };
-            if !joins.is_empty() {
-                facts.writes_read.insert(id.idx());
-            }
-            let Some((n, _)) = arity.get(id.idx()).copied().flatten() else {
-                continue;
-            };
-            let s = facts.sites.len();
-            let args: Vec<Produced> = (0..n).map(|k| produced(at, n - 1 - k)).collect();
-            for (k, arg) in args.iter().enumerate() {
-                if let Some(g) = arg.from {
-                    facts.produced_by.entry(g).or_default().push((s, k));
-                }
-            }
-            facts.sites.push(Site {
-                callee: id.idx(),
-                args,
-            });
-        }
-        let straight = !f.body.iter().any(|ins| {
-            matches!(
-                ins,
-                Ins::Op(
-                    I::Loop(_)
-                        | I::If(_)
-                        | I::Else
-                        | I::Br(_)
-                        | I::BrIf(_)
-                        | I::BrTable(..)
-                        | I::Return
-                        | I::Unreachable
-                )
-            )
-        });
-        if straight {
-            let n = f.results.len();
-            facts.ends = (0..n).map(|k| produced(f.body.len(), n - 1 - k)).collect();
-        }
-        facts
-    }
-}
-
 /// A direct call site of [`static_values`]: the callee, and each
 /// argument the callee has a parameter for.
-struct Site {
-    callee: usize,
-    args: Vec<Produced>,
+#[derive(Clone)]
+pub(crate) struct Site {
+    pub(crate) callee: SymId,
+    pub(crate) args: Vec<Produced>,
 }
 
-/// A value [`static_values`] proves: its producer and the result of it,
-/// the callee when a call produces it, and whether it is proved.
-struct Produced {
-    at: Option<(usize, usize)>,
-    from: Option<usize>,
-    proved: bool,
+/// A value [`static_values`] proves: the fact its producer holds on, and
+/// whether it is proved.
+#[derive(Clone)]
+pub(crate) struct Produced {
+    pub(crate) atom: Atom,
+    pub(crate) proved: bool,
 }
 
 impl Produced {
-    fn holds(&self, f: &Func, fixed: &[bool], results: &[Vec<bool>]) -> bool {
-        self.at
-            .is_some_and(|(p, result)| constant_at(&f.body[p], result, fixed, results))
+    /// The callee whose result produces it.
+    fn from(&self) -> Option<SymId> {
+        match self.atom {
+            Atom::Result(g, _) => Some(g),
+            _ => None,
+        }
+    }
+}
+
+/// What a value's producer is constant on: never, always (a constant, a
+/// static address, a table slot), a local's being fixed, or a callee's
+/// result's being proved. It is all [`static_values`] reads of the
+/// producing instruction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Atom {
+    Never,
+    Always,
+    Local(u32),
+    Result(SymId, u32),
+}
+
+impl Atom {
+    /// The fact result `result` of `ins` is constant on.
+    fn of(ins: &Ins, result: usize) -> Self {
+        match ins {
+            Ins::Op(I::I32Const(_) | I::I64Const(_) | I::F32Const(_) | I::F64Const(_))
+            | Ins::Static(_)
+            | Ins::Static64(_)
+            | Ins::TableSlot(_)
+            | Ins::Glue(_)
+            | Ins::VTable(_)
+                if result == 0 =>
+            {
+                Self::Always
+            }
+            Ins::Op(I::LocalGet(l)) if result == 0 => Self::Local(*l),
+            // ruled out: a call gives fewer than 2^32 results.
+            Ins::Call(id, _) => Self::Result(*id, u32::try_from(result).unwrap_or(u32::MAX)),
+            _ => Self::Never,
+        }
+    }
+    fn holds(self, fixed: &[bool], results: &[Vec<bool>]) -> bool {
+        match self {
+            Self::Never => false,
+            Self::Always => true,
+            Self::Local(l) => fixed[l as usize],
+            Self::Result(id, r) => results
+                .get(id.idx())
+                .and_then(|rs| rs.get(r as usize))
+                .copied()
+                .unwrap_or(false),
+        }
     }
 }
 
@@ -4609,7 +4672,8 @@ pub fn static_counts(f: &mut Func, retain: Hash128, arity: &Arity, static_params
         return false;
     }
     let joins = constant_joins(&f.body);
-    let fixed = fixed_locals(f, static_params, &[], &Writes::new(f, arity, &joins));
+    let writes = Writes::new(f, arity, &joins);
+    let fixed = fixed_locals(f.params.len(), f.locals.len(), static_params, &[], &writes);
     let mut found = Vec::new();
     let gone: Vec<(usize, usize)> = f
         .body
@@ -4621,7 +4685,9 @@ pub fn static_counts(f: &mut Func, retain: Hash128, arity: &Arity, static_params
                 .all(|d| {
                     found.clear();
                     sources(f, (k, d), arity, &joins, &mut found)
-                        && all_constant(f, &found, &fixed, &[])
+                        && found
+                            .iter()
+                            .all(|&(p, r)| Atom::of(&f.body[p], r).holds(&fixed, &[]))
                 })
                 .then_some((k, drops))
         })
@@ -4680,24 +4746,6 @@ fn producer_with(
         }
     }
     None
-}
-
-fn constant_at(ins: &Ins, result: usize, fixed: &[bool], results: &[Vec<bool>]) -> bool {
-    match ins {
-        Ins::Op(I::I32Const(_) | I::I64Const(_) | I::F32Const(_) | I::F64Const(_))
-        | Ins::Static(_)
-        | Ins::Static64(_)
-        | Ins::TableSlot(_)
-        | Ins::Glue(_)
-        | Ins::VTable(_) => result == 0,
-        Ins::Op(I::LocalGet(l)) => result == 0 && fixed[*l as usize],
-        Ins::Call(id, _) => results
-            .get(id.idx())
-            .and_then(|r| r.get(result))
-            .copied()
-            .unwrap_or(false),
-        _ => false,
-    }
 }
 
 // A scalar if with an else and no branch/return into or out of its arms
@@ -4775,31 +4823,24 @@ fn sources(
     true
 }
 
-/// Whether every producer in `sources` gives a constant.
-fn all_constant(
-    f: &Func,
-    sources: &[(usize, usize)],
-    fixed: &[bool],
-    results: &[Vec<bool>],
-) -> bool {
-    (sources.iter()).all(|&(p, result)| constant_at(&f.body[p], result, fixed, results))
-}
-
 /// Each local write's local and the range of [`Writes::sources`] its
 /// value comes from, `None` where unknown ([`sources`]).
-#[derive(Default)]
-struct Writes {
-    writes: Vec<(usize, Option<std::ops::Range<usize>>)>,
-    sources: Vec<(usize, usize)>,
+#[derive(Clone, Default)]
+pub(crate) struct Writes {
+    pub(crate) writes: Vec<(usize, Option<std::ops::Range<usize>>)>,
+    pub(crate) sources: Vec<Atom>,
 }
 
 impl Writes {
     fn new(f: &Func, arity: &Arity, joins: &[Option<usize>]) -> Self {
         let mut me = Self::default();
+        let mut found = Vec::new();
         for (k, ins) in f.body.iter().enumerate() {
             if let Ins::Op(I::LocalSet(l) | I::LocalTee(l)) = ins {
+                found.clear();
                 let start = me.sources.len();
-                let known = sources(f, (k, 0), arity, joins, &mut me.sources);
+                let known = sources(f, (k, 0), arity, joins, &mut found);
+                (me.sources).extend(found.iter().map(|&(p, r)| Atom::of(&f.body[p], r)));
                 me.writes
                     .push((*l as usize, known.then_some(start..me.sources.len())));
             }
@@ -4808,9 +4849,16 @@ impl Writes {
     }
 }
 
-fn fixed_locals(f: &Func, params: &[bool], results: &[Vec<bool>], writes: &Writes) -> Vec<bool> {
-    let np = f.params.len();
-    let mut fixed = vec![false; np + f.locals.len()];
+/// Which of a function's `np` parameters and `nl` locals hold only
+/// constants, given its proved `params` and the proved `results`.
+fn fixed_locals(
+    np: usize,
+    nl: usize,
+    params: &[bool],
+    results: &[Vec<bool>],
+    writes: &Writes,
+) -> Vec<bool> {
+    let mut fixed = vec![false; np + nl];
     fixed[..np].copy_from_slice(&params[..np]);
     let mut grew = true;
     while grew {
@@ -4818,7 +4866,7 @@ fn fixed_locals(f: &Func, params: &[bool], results: &[Vec<bool>], writes: &Write
         for (l, from) in &writes.writes {
             let constant = from
                 .clone()
-                .is_some_and(|r| all_constant(f, &writes.sources[r], &fixed, results));
+                .is_some_and(|r| writes.sources[r].iter().all(|a| a.holds(&fixed, results)));
             if !constant {
                 open[*l] = false;
             }
@@ -4839,38 +4887,59 @@ fn fixed_locals(f: &Func, params: &[bool], results: &[Vec<bool>], writes: &Write
     fixed
 }
 
-/// Makes each direct call of a runtime helper or count shim with no effect
-/// and no result the `drop` of its arguments. Such a function is one whose
-/// body only reads and writes its locals and branches forward, or calls
-/// another such function. A release helper or shim whose counted part
-/// folded away is one. A body with a loop, a store, a
-/// trap or any other call keeps its calls. Gives, per function, whether
-/// any of its calls went.
-pub fn effect_free_calls(funcs: &mut [Option<Func>], symbols: &Symbols) -> Vec<bool> {
-    let mut free: Vec<Option<usize>> = vec![None; funcs.len()];
+/// What [`quiet_functions`] reads of one function, without its body:
+/// whether it may be quiet at all (a runtime helper, a count shim or a
+/// cell's drop glue, with no result and a body of its own), its parameter
+/// count, whether every instruction but its calls is [`local_only`], and
+/// the functions it calls.
+#[derive(Clone, Default)]
+pub(crate) struct Quiet {
+    pub(crate) eligible: bool,
+    pub(crate) params: usize,
+    pub(crate) local_only: bool,
+    pub(crate) calls: Vec<SymId>,
+}
+
+/// [`quiet_functions`]'s summary of `f`, whose symbol is `sym`.
+pub(crate) fn quiet(sym: &Sym, f: &Func) -> Quiet {
+    let mut calls = BTreeSet::new();
+    let mut only = true;
+    for ins in &f.body {
+        match ins {
+            Ins::Call(id, _) => {
+                calls.insert(*id);
+            }
+            ins => only &= local_only(ins),
+        }
+    }
+    Quiet {
+        eligible: f.raw.is_none()
+            && f.results.is_empty()
+            && matches!(sym, Sym::Helper(_) | Sym::Shim(..) | Sym::CellDrop(_)),
+        params: f.params.len(),
+        local_only: only,
+        calls: calls.into_iter().collect(),
+    }
+}
+
+/// The parameter count of each function whose call does nothing, by
+/// function, so [`drop_quiet_calls`] makes each direct call of it the
+/// `drop` of its arguments. Such a function is a runtime helper, count
+/// shim or drop glue with no result whose body only reads and writes its
+/// locals and branches forward, or calls another such function, to a
+/// fixed point. A release helper or shim whose counted part folded away
+/// is one. A body with a loop, a store, a trap or any other call is not.
+pub(crate) fn quiet_functions(facts: &[Option<Quiet>]) -> Vec<Option<usize>> {
+    let mut free: Vec<Option<usize>> = vec![None; facts.len()];
     loop {
         let mut grew = false;
-        // cost: reuse the existing per-round function scan; typed symbol
-        // ids add no traversal, and each slot belongs to that symbol arena.
-        for (id, f) in (0u32..).map(SymId).zip(funcs.iter()) {
-            let k = id.idx();
+        for (k, f) in facts.iter().enumerate() {
             let Some(f) = f else { continue };
-            if free[k].is_some()
-                || f.raw.is_some()
-                || !f.results.is_empty()
-                || !matches!(
-                    &*symbols.get(id),
-                    Sym::Helper(_) | Sym::Shim(..) | Sym::CellDrop(_)
-                )
-            {
+            if free[k].is_some() || !f.eligible || !f.local_only {
                 continue;
             }
-            let quiet = f.body.iter().all(|ins| match ins {
-                Ins::Call(id, _) => free.get(id.idx()).is_some_and(Option::is_some),
-                ins => local_only(ins),
-            });
-            if quiet {
-                free[k] = Some(f.params.len());
+            if (f.calls.iter()).all(|id| free.get(id.idx()).is_some_and(Option::is_some)) {
+                free[k] = Some(f.params);
                 grew = true;
             }
         }
@@ -4878,27 +4947,25 @@ pub fn effect_free_calls(funcs: &mut [Option<Func>], symbols: &Symbols) -> Vec<b
             break;
         }
     }
-    let mut changed = vec![false; funcs.len()];
-    if free.iter().all(Option::is_none) {
-        return changed;
+    free
+}
+
+/// Makes each call of `f` whose callee `free` gives a parameter count the
+/// `drop` of its arguments; gives whether one went.
+pub(crate) fn drop_quiet_calls(f: &mut Func, free: &dyn Fn(SymId) -> Option<usize>) -> bool {
+    let gone = |ins: &Ins| match ins {
+        Ins::Call(id, _) => free(*id),
+        _ => None,
+    };
+    if f.raw.is_some() || !f.body.iter().any(|ins| gone(ins).is_some()) {
+        return false;
     }
-    for (k, f) in funcs.iter_mut().enumerate() {
-        let Some(f) = f else { continue };
-        let gone = |ins: &Ins| match ins {
-            Ins::Call(id, _) => free.get(id.idx()).copied().flatten(),
-            _ => None,
-        };
-        if f.raw.is_some() || !f.body.iter().any(|ins| gone(ins).is_some()) {
-            continue;
-        }
-        f.rewrite(Vec::new(), |_, _, ins, out| match gone(&ins) {
-            Some(params) => out.extend(std::iter::repeat_n(Ins::Op(I::Drop), params)),
-            None => out.push(ins),
-        });
-        f.rebuild_callees();
-        changed[k] = true;
-    }
-    changed
+    f.rewrite(Vec::new(), |_, _, ins, out| match gone(&ins) {
+        Some(params) => out.extend(std::iter::repeat_n(Ins::Op(I::Drop), params)),
+        None => out.push(ins),
+    });
+    f.rebuild_callees();
+    true
 }
 
 /// Inlines the fast paths of the counts on known block starts

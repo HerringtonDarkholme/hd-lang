@@ -2362,7 +2362,7 @@ references, and open values.
   mark; any other address, null. The runtime's own helpers keep plain calls:
   their fields mostly hold real counts, and the test there made binary_trees
   10% slower. It runs after `static_counts` and
-  `effect_free_calls`, which see the plain calls, and before `coalesce`. A
+  `quiet_functions`, which see the plain calls, and before `coalesce`. A
   checked build reports what it skips (`hd.skipped`).
 - **Inline fast paths** (`opt::inline_counts`), for the
   wasmtime target only: its pipelines carry the link pass
