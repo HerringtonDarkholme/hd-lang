@@ -2880,7 +2880,14 @@ impl Module {
                         rewrite(id);
                     }
                     Ins::Descriptor(id, _) => rewrite(id),
-                    _ => {}
+                    Ins::Op(_)
+                    | Ins::Static(_)
+                    | Ins::GlobalGet(_)
+                    | Ins::GlobalSet(_)
+                    | Ins::CallIndirect(..)
+                    | Ins::VTable(_)
+                    | Ins::LoadAll
+                    | Ins::SpillBase => {}
                 }
             }
             f.rebuild_callees();
@@ -3603,7 +3610,12 @@ impl Module {
                     Ins::GlobalGet(g) | Ins::GlobalSet(g) => {
                         globals.insert(self.symbols.global(*g));
                     }
-                    _ => {}
+                    Ins::Op(_)
+                    | Ins::Static(_)
+                    | Ins::CallIndirect(..)
+                    | Ins::VTable(_)
+                    | Ins::LoadAll
+                    | Ins::SpillBase => {}
                 }
             }
         }
@@ -4565,7 +4577,16 @@ fn function_origin(
                     global_name(&module.symbols.global(*g), &module.storage_names),
                 );
             }
-            _ => {}
+            Ins::Op(_)
+            | Ins::Static(_)
+            | Ins::Call(..)
+            | Ins::TableSlot(_)
+            | Ins::Glue(_)
+            | Ins::DrainGlue(_)
+            | Ins::Descriptor(..)
+            | Ins::CallIndirect(..)
+            | Ins::LoadAll
+            | Ins::SpillBase => {}
         }
     }
     out.locals = locals;
