@@ -28,7 +28,11 @@ pub(crate) fn client_config(settings: &Settings) -> Result<Option<Arc<ClientConf
         return Ok(None);
     }
     let failed = |message: String| HttpError::Tls { message };
-    // ureq's own choice: the process default provider, else ring.
+    // ureq's own choice: the process default provider, else ring
+    // (ureq 3.4.2 `tls/rustls.rs`). rustls 0.23.48 deprecates ring's
+    // provider, which has no post-quantum key exchange; a client with its
+    // own roots still uses the provider every other request does.
+    #[expect(deprecated, reason = "the provider ureq picks for every other request")]
     let provider = rustls::crypto::CryptoProvider::get_default()
         .cloned()
         .unwrap_or_else(|| Arc::new(rustls::crypto::ring::default_provider()));
