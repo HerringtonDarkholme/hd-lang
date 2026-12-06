@@ -1,0 +1,30 @@
+# test: read_parsed reuses a Parse leaf and the reader's error type
+use std.encoding.{Deserialize, Deserializer, Serialize, Serializer, read_parsed}
+use std.encoding.json.{decode, encode}
+use std.num.ParseNumberError
+use std.text.Parse
+use std.testing.{assert, assert_equal}
+
+struct Port:
+    value: u16
+
+impl Parse for Port:
+    type Error = ParseNumberError
+
+    fn parse(text: string) -> Result[Port, ParseNumberError]:
+        .Ok(Port { value: u16::parse(text)? })
+
+impl Deserialize for Port:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Port, R::Error]:
+        read_parsed(input, "Port")
+
+impl Serialize for Port:
+    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+        out.text("${self.value}")
+
+pub fn main() -> void:
+    port := decode::[Port]("\"8080\"").expect("a parsed text leaf")
+    assert_equal(port.value, 8080, reason="the Parse value is returned unchanged")
+    assert_equal(encode(port), "\"8080\"", reason="the leaf round-trips through its serializer")
+    assert(decode::[Port]("\"bad\"").is_err(), reason="parse failure uses the reader error")
+    assert(decode::[Port]("8080").is_err(), reason="the wire value must be text")

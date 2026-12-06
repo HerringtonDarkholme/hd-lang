@@ -9556,3 +9556,6 @@ lang/references/pointer-loans/same-root/pointer-loan-same-root-dependent-call.hd
 lang/references/pointer-loans/same-root/pointer-loan-same-root-dependent-method.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.dep.call.pointer
 lang/references/pointer-loans/same-root/pointer-loan-same-root-observer-notify.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.excl.place
 lang/references/pointer-loans/same-root/pointer-loan-same-root-dependent-outlives-root.hd	type	reject:local-reference-outlives-local	lang/13-values-and-references.md#r-ref.dep.call.pointer
+std/serde/parsed-text-leaves/read-parsed.hd	runtime	accept	std/serde.md#r-std-serde.read-parsed.decl
+std/json/checked-readers/checked-json.hd	runtime	accept	std/json.md#r-std-json.checked.decode
+std/cli/checked-readers/checked-cli.hd	runtime	accept	std/cli.md#r-std-cli.checked.parse

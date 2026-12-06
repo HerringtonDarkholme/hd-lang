@@ -1,0 +1,36 @@
+# test: checked CLI reads map member paths to options and retain opaque remainders
+use std.cli.{Arg, ArgParser, Cli, CliError, Parsed, parse_checked}
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{Validate, range}
+
+struct Options:
+    port: i32
+impl Cli for Options by Structure
+impl Validate for Options by Structure:
+    port = [range(+1, +10)]
+
+struct Address:
+    port: i32
+impl Cli for Address:
+    fn declare(parser: *mut ArgParser, arg: Arg) -> void:
+        string::declare(parser, arg)
+    fn read(parsed: Parsed, arg: Arg) -> Result[Address, CliError]:
+        _ := string::read(parsed, arg)?
+        .Ok(Address { port: +20 })
+impl Validate for Address by Structure:
+    port = [range(+1, +10)]
+struct Custom:
+    addr: Address
+impl Cli for Custom by Structure
+impl Validate for Custom by Structure
+
+pub fn main() -> void:
+    plain := Options::parse(["--port", "20"]).expect("plain read")
+    assert_equal(plain.port, +20, reason="plain read stays unchecked")
+    error := parse_checked::[Options](["--port", "20"]).err().expect("invalid")
+    assert(error.to_string().starts_with("--port:"), reason="actual CLI spelling")
+    opaque := parse_checked::[Custom](["--addr", "x"]).err().expect("invalid opaque value")
+    assert(opaque.to_string().starts_with("--addr: port:"), reason="opaque model remainder is retained")
+    valid := parse_checked::[Options](["--port", "2"]).expect("valid")
+    assert_equal(valid.port, +2, reason="the original value is returned")

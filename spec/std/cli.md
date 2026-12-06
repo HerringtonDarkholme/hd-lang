@@ -564,3 +564,13 @@ pub trait Args:
 
 See also: [Map Providers](host.md#map-providers),
 [Splitting And Padding](text.md#splitting-and-padding).
+
+## Checked Parsing
+
+1. r[std-cli.checked.parse] `parse_checked[T < Cli & Validate](arguments: List[string], max_errors: usize = 64) -> Result[T, CliError | ValidationError]` parses and validates in one call.
+2. r[std-cli.checked.parse-args] `parse_args_checked[T < Cli & Validate](max_errors: usize = 64) -> Result[T, CliError | ValidationError] $ Args` reads host arguments and performs the same checked parse.
+3. r[std-cli.checked.names] Validation failures retain their model member path and name the corresponding long option or positional argument. A custom scalar's remaining model path follows the input name, as in `--addr: port: message`, by [Reader Names](validate.md#reader-names).
+4. r[std-cli.checked.errors] A parsing or help result retains its existing `CliError`. Validation runs only after a successful parse and completed typed read, and preserves the original typed value on success.
+
+> **Why.** A caller chooses a checked boundary without imposing validation
+> bounds on plain CLI parsing or changing its parsing errors.

@@ -1,0 +1,146 @@
+## Checked reader adapters retain model paths and actual input locations.
+use std.encoding.{Deserialize, Deserializer, ValueKind, MapKeyValue, EnumTagging, member_name}
+use std.encoding.json.{Json, JsonError, decode, from_json}
+use std.validate.{Validate, ValidationError}
+use std.input_names.InputNames
+use std.meta.{Member, Facts, VariantInfo}
+
+struct Located[T]:
+    value: T
+    names: InputNames
+
+impl[T < Deserialize] Deserialize for Located[T]:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Located[T], R::Error]:
+        let mut reader = Tracked { inner: *input, names: InputNames::new("\$") }
+        result := T::deserialize(&mut reader)
+        *input = reader.inner
+        .Ok(Located { value: result?, names: reader.names })
+
+## Reads and validates JSON text, retaining the reader's errors and member names.
+pub fn decode_checked[T < Deserialize & Validate](text: string, max_errors: usize = 64) -> Result[T, JsonError | ValidationError]:
+    located := decode::[Located[T]](text).map_err(Union._0)?
+    match located.value.validated(max_errors):
+        .Ok(value) => .Ok(value)
+        .Err(error) => .Err(Union._1(located.names.apply(error)))
+
+## Reads and validates a JSON value with the same naming rules as decode_checked.
+pub fn from_json_checked[T < Deserialize & Validate](value: Json, max_errors: usize = 64) -> Result[T, JsonError | ValidationError]:
+    located := from_json::[Located[T]](value).map_err(Union._0)?
+    match located.value.validated(max_errors):
+        .Ok(value) => .Ok(value)
+        .Err(error) => .Err(Union._1(located.names.apply(error)))
+
+struct Tracked[R]:
+    inner: R
+    names: InputNames
+
+impl[R < Deserializer] Deserializer for Tracked[R]:
+    type Error = R::Error
+
+    fn enter_member(&mut self, member: &Member, facts: Facts, index: usize?, named: bool) -> void:
+        segment := match index:
+            .Some(at) => "[$at]"
+            .None => if named: ".${member_name(member, facts)}" else: ""
+        self.names.field(member, segment, named || index.is_some())
+
+    fn enter_index(&mut self, index: usize) -> void:
+        self.names.index(index)
+
+    fn enter_key(&mut self, key: MapKeyValue) -> void:
+        text := match key:
+            .Bool(value) => "$value"
+            .Int(value) => "$value"
+            .Uint(value) => "$value"
+            .Text(value) => value
+        self.names.key(text)
+
+    fn leave_value(&mut self) -> void:
+        self.names.leave()
+
+    fn peek(&mut self) -> Result[ValueKind, Self::Error]:
+        self.inner.peek()
+
+    fn is_null(&mut self) -> Result[bool, Self::Error]:
+        self.inner.is_null()
+
+    fn bool(&mut self, expected: string) -> Result[bool, Self::Error]:
+        self.inner.bool(expected)
+
+    fn int(&mut self, expected: string) -> Result[i64, Self::Error]:
+        self.inner.int(expected)
+
+    fn uint(&mut self, expected: string) -> Result[u64, Self::Error]:
+        self.inner.uint(expected)
+
+    fn float(&mut self, expected: string) -> Result[f64, Self::Error]:
+        self.inner.float(expected)
+
+    fn text(&mut self, expected: string) -> Result[string, Self::Error]:
+        self.inner.text(expected)
+
+    fn begin_list(&mut self) -> Result[void, Self::Error]:
+        self.inner.begin_list()
+
+    fn next_item(&mut self) -> Result[bool, Self::Error]:
+        self.inner.next_item()
+
+    fn begin_map(&mut self) -> Result[void, Self::Error]:
+        self.inner.begin_map()
+
+    fn next_key(&mut self) -> Result[string?, Self::Error]:
+        self.inner.next_key()
+
+    fn next_map_key(&mut self) -> Result[MapKeyValue?, Self::Error]:
+        self.inner.next_map_key()
+
+    fn begin_data( &mut self, facts: Facts, choices: List[VariantInfo], ) -> Result[usize, Self::Error]:
+        self.inner.begin_data(facts, choices)
+
+    fn begin_variant( &mut self, facts: Facts, choices: List[VariantInfo], ) -> Result[usize, Self::Error]:
+        index := self.inner.begin_variant(facts, choices)?
+        suffix := match facts.find::[EnumTagging]():
+            .Some(.Internal(_)) => ""
+            .Some(.Untagged) => ""
+            .Some(.Adjacent(_, content)) => "[\"$content\"]"
+            .None =>
+                choice := choices[index]
+                if choice.named == 0 && choice.included_positional == 0: "" else: "[\"${choice.name}\"]"
+        self.names.append(suffix)
+        .Ok(index)
+
+    fn begin_newtype_variant(&mut self) -> Result[void, Self::Error]:
+        self.inner.begin_newtype_variant()
+
+    fn begin_tuple_variant(&mut self, len: usize) -> Result[void, Self::Error]:
+        self.inner.begin_tuple_variant(len)
+
+    fn member(&mut self, m: &Member) -> Result[void, Self::Error]:
+        self.inner.member(m)
+
+    fn end_data(&mut self) -> Result[void, Self::Error]:
+        self.inner.end_data()
+
+    fn end_variant(&mut self) -> Result[void, Self::Error]:
+        self.inner.end_variant()
+
+    fn invalid(&mut self, expected: string) -> Self::Error:
+        self.inner.invalid(expected)
+
+    fn is_absent(&mut self) -> bool:
+        self.inner.is_absent()
+
+    fn keyed(&self) -> bool:
+        self.inner.keyed()
+
+    fn next_field( &mut self, members: &List[Member], id: usize, facts: Facts, guess: usize, ) -> Result[usize?, Self::Error]:
+        self.inner.next_field(members, id, facts, guess)
+
+    fn absent_field(&mut self, m: &Member, facts: Facts) -> void:
+        self.inner.absent_field(m, facts)
+
+    fn duplicate_field(&mut self) -> Self::Error:
+        self.inner.duplicate_field()
+
+    fn skip(&mut self) -> Result[void, Self::Error]:
+        self.inner.skip()
+

@@ -3,6 +3,8 @@
 # std.encoding.json: the untyped JSON value, its parser, and its writers, and
 # typed JSON over the `std.encoding` opt-in: `to_json`, `from_json`,
 # `encode`, `encode_pretty`, and `decode` (spec/std/json.md).
+pub use std.validation_readers.{decode_checked, from_json_checked}
+
 use std.format.DebugWriter
 use std.iter.ListIter
 use std.error.Error

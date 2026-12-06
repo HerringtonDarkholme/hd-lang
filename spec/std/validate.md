@@ -13,12 +13,13 @@ environment callers can choose their own field spellings.
 | --- | --- | --- |
 | r[std-validate.problem.decl] `Problem` | `pub struct Problem { pub code: string, pub message: string }` | one stable code and explanation |
 | r[std-validate.path.decl] `PathStep` | `Field(member: Member)`, `Index(value: usize)`, `Key(name: string)` | one structural path step |
-| r[std-validate.violation.decl] `Violation` | `pub struct Violation { pub path: List[PathStep], pub problem: Problem }` | one problem at one path |
+| r[std-validate.violation.input-location] `Violation` | `pub struct Violation { pub path: List[PathStep], pub problem: Problem, pub input: InputLocation? = .None }` | one problem at one model path, optionally located in reader input |
+| r[std-validate.input-location.decl] `InputLocation` | `pub struct InputLocation { pub name: string, pub member_depth: usize }` | a reader location and the model-path prefix it names |
 | r[std-validate.error.decl] `ValidationError` | `Invalid(issues: List[Violation], truncated: bool)`, `Definition(path: List[PathStep], reason: string)` | invalid data or an invalid rule definition |
 
 1. r[std-validate.violation.display-with] `Violation.display_with(name: fn(&PathStep) -> string)` begins with `$` and appends `name(step)` for each path step in order. A `Field` snapshots the original `Member` metadata, including its facts. The function borrows each step so a reader can render an external field name without consuming the stored path.
 2. r[std-validate.error.issues] `ValidationError.issues(self) -> List[Violation]` consumes the error and returns the issues of `Invalid`, in visit order, or an empty list for `Definition`. A caller that inspects the result more than once binds that returned list once.
-3. r[std-validate.error.display] `Invalid` displays one source-named `path: message` per line and, when `truncated` is true, a final limit line. `Definition` displays `invalid validation rule: ` followed by its reason.
+3. r[std-validate.error.display-located] `Invalid` displays one `path: message` per line, using the reader location when present and source names otherwise and, when `truncated` is true, a final limit line. `Definition` displays `invalid validation rule: ` followed by its reason.
 
 ## Validate
 
@@ -85,5 +86,13 @@ logic.
 
 ## Reader Names
 
-1. r[std-validate.reader.names] Validation stores source `Member` identities, not JSON, CLI, form, query, or environment spellings. A caller renders those spellings with `Violation.display_with`; opaque callers use the source-name display of `ValidationError`.
-2. r[std-validate.reader.boundary] Readers retain their existing decoding and parse errors. Applications call `.validated()` after a successful JSON, HTTP body, CLI, environment, form, or query read; validation errors are not decoding errors.
+1. r[std-validate.reader.model-and-input] Validation stores source `Member` identities, not JSON, CLI, form, query, or environment spellings. A checked reader additionally records `Violation.input`, without replacing the model path or its metadata. `member_depth` counts the model-path prefix that the input location names.
+2. r[std-validate.reader.checked-and-plain] Readers retain their existing decoding and parse errors. Plain readers return their existing unchecked typed values. Checked readers validate the completed value before returning it; a failure retains `ValidationError`, distinct from the reader's original error.
+
+3. r[std-validate.reader.opaque-remainder] A reader names only input that it can associate with the model path. A custom scalar reader is opaque: its input location names the whole scalar, and model members inside that scalar remain in the path.
+4. r[std-validate.reader.render-remainder] A located violation displays its input location, then any remaining source-named model path, then its message, separated by `: `. Thus an opaque JSON string read into an invalid `port` member reports `$: port: message`; a CLI scalar reports `--addr: port: message`.
+5. r[std-validate.reader.completed-value] Checked readers run the same `Validate.validated` checks, positive cap and completed-record callbacks as explicit validation. They return the original completed value on success and perform no normalization.
+
+> **Why.** The model path remains stable when readers rename fields. An
+> opaque scalar has no input member for an internal model field; showing
+> the scalar's location and the remaining model path preserves both facts.

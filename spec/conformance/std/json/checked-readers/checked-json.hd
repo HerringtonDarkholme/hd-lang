@@ -1,0 +1,38 @@
+# test: checked JSON retains input names and opaque model remainders
+use std.encoding.{Deserialize, Deserializer, rename}
+use std.encoding.json.{decode, decode_checked, from_json_checked, parse}
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{Validate, range}
+
+struct Leaf:
+    port: i32
+impl Deserialize for Leaf by Structure:
+    port = [rename("wire_port")]
+impl Validate for Leaf by Structure:
+    port = [range(+1, +10)]
+
+struct Root:
+    a: Leaf
+impl Deserialize for Root by Structure
+impl Validate for Root by Structure
+
+struct Opaque:
+    port: i32
+impl Deserialize for Opaque:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Opaque, R::Error]:
+        _ := input.text("address")?
+        .Ok(Opaque { port: +20 })
+impl Validate for Opaque by Structure:
+    port = [range(+1, +10)]
+
+pub fn main() -> void:
+    text := "{\"a\":{\"wire_port\":20}}"
+    assert(decode::[Root](text).is_ok(), reason="plain reads remain unchecked")
+    failure := decode_checked::[Root](text).err().expect("invalid nested value")
+    assert(failure.to_string().starts_with("\$.a.wire_port:"), reason="Deserialize-local names map model members")
+    opaque := decode_checked::[Opaque]("\"address\"").err().expect("invalid custom value")
+    assert(opaque.to_string().starts_with("\$: port:"), reason="opaque input retains its remaining model path")
+    value := decode_checked::[Root]("{\"a\":{\"wire_port\":2}}").expect("valid")
+    assert_equal(value.a.port, +2, reason="checked success preserves the typed value")
+    assert(from_json_checked::[Root](parse(text).expect("JSON")).is_err(), reason="tree reads validate too")

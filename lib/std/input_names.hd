@@ -1,0 +1,102 @@
+## Input locations associated with validation's stable model member paths.
+
+use std.validate.{InputLocation, PathStep, ValidationError, Violation}
+use std.meta.Member
+
+struct InputNode:
+    parent: usize
+    segment: string
+    absolute: bool
+    mapped: bool
+    depth: usize
+    children: Map[string, usize]
+
+## A directory built by a reader's existing typed traversal.
+pub struct InputNames:
+    nodes: List[InputNode]
+    stack: List[usize]
+
+impl InputNames:
+    pub fn new(root: string) -> InputNames:
+        InputNames {
+            nodes: [InputNode {
+                parent: 0, segment: root, absolute: true, mapped: true,
+                depth: 0, children: {},
+            }],
+            stack: [0],
+        }
+
+    # cost: one expected-O(1) directory operation per existing read event.
+    # Parent indices retain prefixes without copying a whole path per value.
+    fn enter(&mut self, key: string, segment: string, mapped: bool, absolute: bool) -> void:
+        parent := self.stack[self.stack.len() - 1]
+        match self.nodes[parent].children.get(key):
+            .Some(index) => self.stack.push(index)
+            .None =>
+                index := self.nodes.len()
+                depth := self.nodes[parent].depth + 1
+                self.nodes.push(InputNode {
+                    parent: parent, segment: segment, absolute: absolute,
+                    mapped: mapped, depth: depth, children: {},
+                })
+                self.nodes[parent].children[key] = index
+                self.stack.push(index)
+
+    pub fn field(
+        &mut self, member: &Member, segment: string,
+        mapped: bool = true, absolute: bool = false,
+    ) -> void:
+        self.enter("f${member.position}", segment, mapped, absolute)
+
+    pub fn index(&mut self, value: usize) -> void:
+        self.enter("i$value", "[$value]", true, false)
+
+    pub fn key(&mut self, value: string) -> void:
+        escaped := value.replace("\"", "\\\"")
+        self.enter("k$value", "[\"$escaped\"]", true, false)
+
+    pub fn leave(&mut self) -> void:
+        if self.stack.len() > 1:
+            _ := self.stack.pop()
+
+    pub fn append(&mut self, suffix: string) -> void:
+        index := self.stack[self.stack.len() - 1]
+        self.nodes[index].segment = "${self.nodes[index].segment}$suffix"
+
+    fn locate(&self, path: &List[PathStep]) -> InputLocation:
+        let index: usize = 0
+        let mapped: usize = 0
+        # cost: walk this violation's path once, then its retained parents
+        # once; no scan of the decoded value or of other input paths.
+        for step in path:
+            key := match step:
+                .Field(member) => "f${member.position}"
+                .Index(value) => "i$value"
+                .Key(name) => "k$name"
+            match self.nodes[index].children.get(key):
+                .Some(child) =>
+                    index = child
+                    if self.nodes[index].mapped:
+                        mapped = index
+                .None => break
+        depth := self.nodes[mapped].depth
+        let mut segments: List[string] = []
+        index = mapped
+        while true:
+            node := &self.nodes[index]
+            segments.push(node.segment)
+            if node.absolute:
+                break
+            index = node.parent
+        segments.reverse()
+        InputLocation { name: segments.join(""), member_depth: depth }
+
+    pub fn apply(&self, error: ValidationError) -> ValidationError:
+        match error:
+            .Definition(_, _) => error
+            .Invalid(issues, truncated) =>
+                let mut located: List[Violation] = []
+                for issue in issues:
+                    location := self.locate(&issue.path)
+                    located.push(Violation { ...issue, input: .Some(location) })
+                ValidationError.Invalid(located, truncated)

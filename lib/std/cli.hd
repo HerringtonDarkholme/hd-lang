@@ -3,6 +3,8 @@
 # std.cli: the command line: the host capability `Args` with its helper and
 # deterministic provider (spec/std/cli.md#program-arguments), and a mutable
 # declaration builder with private parsed results.
+use std.input_names.InputNames
+use std.validate.{Validate, ValidationError}
 use std.cmp.max
 use std.format.DebugWriter
 use std.error.Error
@@ -485,6 +487,10 @@ pub trait Cli:
     fn declare(parser: *mut ArgParser, arg: Arg) -> void
     fn read(parsed: Parsed, arg: Arg) -> Result[Self, CliError]
 
+    ## Reads with a shared name directory; custom scalar readers are opaque by default.
+    fn read_named(parsed: Parsed, arg: Arg, names: &mut InputNames) -> Result[Self, CliError]:
+        Self::read(parsed, arg)
+
     fn parser() -> *mut ArgParser:
         parser := ArgParser::new("")
         Self::declare(parser, Arg { name: "", required: true })
@@ -596,6 +602,12 @@ impl[T] Cli for T by Structure:
         let mut source = CliSource::[T] { parsed: parsed, arg: arg, at: 0, command_payload: false }
         T::build(&mut source)
 
+    fn read_named(parsed: Parsed, arg: Arg, names: &mut InputNames) -> Result[T, CliError]:
+        let mut source = CliSource::[T] {
+            parsed: parsed, arg: arg, at: 0, command_payload: false, names: .Some(names),
+        }
+        T::build(&mut source)
+
 struct CliDescriber[S]:
     pub parser: *mut ArgParser
     pub arg: Arg
@@ -673,13 +685,14 @@ impl[S] Describer[S] for CliDescriber[S]:
                 self.valid_shape = false
         .Ok(())
 
-struct CliSource[S]:
+struct CliSource[S, 'a]:
     pub parsed: Parsed
     pub arg: Arg
     pub at: usize
     pub command_payload: bool
+    pub names: (&'a mut InputNames)? = .None
 
-impl[S] Source[S] for CliSource[S]:
+impl['a, S] Source[S] for CliSource[S, 'a]:
     type Error = CliError
 
     fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], CliError]:
@@ -715,12 +728,19 @@ impl[S] Source[S] for CliSource[S]:
         .Ok(members.at(info.position))
 
     fn member[F < Cli](&mut self, field: Field[S, F], previous: F?) -> Result[F, CliError]:
-        if self.command_payload:
-            return F::read(self.parsed, Arg { name: "", required: true })
-        arg := cli_arg(field)
-        if field.has_default() && !self.parsed.has(arg.name):
-            return .Ok(field.default().expect("a declared default"))
-        F::read(self.parsed, arg)
+        arg := if self.command_payload: Arg { name: "", required: true } else: cli_arg(field)
+        if !self.command_payload && field.has_default() && !self.parsed.has(arg.name):
+            match field.default():
+                .Some(value) => return .Ok(value)
+                .None => pass
+        match &mut self.names:
+            .Some(names) =>
+                present := self.parsed.has(arg.name)
+                names.field(&field.info, argument_name(arg), present, true)
+                result := F::read_named(self.parsed, arg, &mut *(*names))
+                names.leave()
+                result
+            .None => F::read(self.parsed, arg)
 
     fn missing[F](&mut self, field: Field[S, F]) -> Result[F, CliError]:
         panic("std.cli: the source names every member")
@@ -791,6 +811,11 @@ impl[T < Cli] Cli for T?:
             return .Ok(.None)
         .Ok(.Some(T::read(parsed, arg)?))
 
+    fn read_named(parsed: Parsed, arg: Arg, names: &mut InputNames) -> Result[T?, CliError]:
+        if !parsed.has(scalar_arg(arg).name):
+            return .Ok(.None)
+        .Ok(.Some(T::read_named(parsed, arg, names)?))
+
 impl[T < Cli] Cli for List[T]:
     fn declare(parser: *mut ArgParser, arg: Arg) -> void:
         T::declare(parser, Arg { ...arg, repeated: true, required: false })
@@ -800,6 +825,16 @@ impl[T < Cli] Cli for List[T]:
         let mut values: List[T] = []
         for index in 0..parsed.count(name):
             values.push(T::read(parsed.nth(name, index), arg)?)
+        .Ok(values)
+
+    fn read_named(parsed: Parsed, arg: Arg, names: &mut InputNames) -> Result[List[T], CliError]:
+        name := scalar_arg(arg).name
+        let mut values: List[T] = []
+        for index in 0..parsed.count(name):
+            names.index(index)
+            result := T::read_named(parsed.nth(name, index), arg, names)
+            names.leave()
+            values.push(result?)
         .Ok(values)
 
 impl Cli for string:
@@ -941,3 +976,25 @@ impl Args for ScriptedArgs:
 
     fn list(self) -> List[string]:
         self.values
+
+## Parses and validates arguments in one call, retaining CLI spellings on validation issues.
+pub fn parse_checked[T < Cli & Validate](arguments: List[string], max_errors: usize = 64) -> Result[T, CliError | ValidationError]:
+    parser := T::parser()
+    parsed := parser.parse(arguments).map_err(Union._0)?
+    let mut names = InputNames::new("arguments")
+    value := T::read_named(parsed, Arg { name: "", required: true }, &mut names).map_err(Union._0)?
+    match value.validated(max_errors):
+        .Ok(valid) => .Ok(valid)
+        .Err(error) => .Err(Union._1(names.apply(error)))
+
+## Reads host arguments and validates them with the same rules as parse_checked.
+pub fn parse_args_checked[T < Cli & Validate](max_errors: usize = 64) -> Result[T, CliError | ValidationError] $ Args:
+    host := $.use(Args)
+    parser := T::parser()
+    parser.set_program(host.program())
+    parsed := parser.parse(host.list()).map_err(Union._0)?
+    let mut names = InputNames::new("arguments")
+    value := T::read_named(parsed, Arg { name: "", required: true }, &mut names).map_err(Union._0)?
+    match value.validated(max_errors):
+        .Ok(valid) => .Ok(valid)
+        .Err(error) => .Err(Union._1(names.apply(error)))

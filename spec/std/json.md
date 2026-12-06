@@ -835,3 +835,14 @@ pub fn decode_stream[R < Read](source: R) -> JsonStream[R]
 > serde_json's rule, since the stream's position is lost.
 
 See also: [Encoding](encoding.md#decode-errors), [Io](io.md), [Num](num.md#integer-parsing), [Collections](collections.md#map-methods), [Numeric Display](../lang/04-type-system.md#numeric-display), [Map Lookup And Order](../lang/04-type-system.md#lookup-and-order), [Serialization](../lang/14-annotations.md#serialization), [Serde](serde.md), [Derived Hashing](hash.md#derived-hashing).
+
+## Checked Reads
+
+1. r[std-json.checked.decode] `decode_checked[T < Deserialize & Validate](text: string, max_errors: usize = 64) -> Result[T, JsonError | ValidationError]` decodes and validates a value in one call.
+2. r[std-json.checked.from-json] `from_json_checked[T < Deserialize & Validate](value: Json, max_errors: usize = 64) -> Result[T, JsonError | ValidationError]` does the same from an existing JSON value.
+3. r[std-json.checked.names] A checked read maps model members through that read's `Deserialize` facts, including member `rename` and container `rename_all`, and retains list indices and map keys. It records only actual input names; custom scalar readers retain the remaining model path by [Reader Names](validate.md#reader-names).
+4. r[std-json.checked.errors] Existing JSON syntax and decoding errors retain their types and precedence. Validation begins only after decoding and JSON syntax validation succeed.
+
+> **Why.** A typed reader can reject an invalid nested value at the same
+> boundary that constructs it. Deserialize-local names belong to the
+> reader, while validation keeps the model's own member identities.

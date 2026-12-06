@@ -27,10 +27,16 @@ pub struct Problem:
     pub code: string
     pub message: string
 
+## A reader location and the model-path prefix associated with it.
+pub struct InputLocation:
+    pub name: string
+    pub member_depth: usize
+
 ## One validation problem at a structural path.
 pub struct Violation:
     pub path: List[PathStep]
     pub problem: Problem
+    pub input: InputLocation? = .None
 
 impl Violation:
     ## Renders this issue with names chosen by the reader that produced the value.
@@ -66,9 +72,21 @@ fn format_issues(issues: &List[Violation], truncated: bool) -> string:
     let mut lines: List[string] = []
     let index: usize = 0
     while index < issues.len():
-        lines.push(
-            "${(&issues[index]).display_with(source_step)}: ${issues[index].problem.message}",
-        )
+        issue := &issues[index]
+        path := match issue.input:
+            .None => issue.display_with(source_step)
+            .Some(location) =>
+                let mut parts: List[string] = []
+                let at = location.member_depth
+                while at < issue.path.len():
+                    parts.push(source_step(&issue.path[at]))
+                    at += 1
+                remaining := parts.join("")
+                if remaining.is_empty():
+                    location.name
+                else:
+                    "${location.name}: ${remaining.strip_prefix(".").unwrap_or(remaining)}"
+        lines.push("$path: ${issue.problem.message}")
         index = index + 1
     if truncated:
         lines.push("validation stopped after the issue limit")
