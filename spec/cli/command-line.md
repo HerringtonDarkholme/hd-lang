@@ -2642,10 +2642,10 @@ The release's `SHA256SUMS` authenticates the first download; the consumer's
 5. r[cli.host.c.asset.target] Dependency fetching downloads only libraries for the running target, and only for C-bound traits the root grants.
 6. r[cli.host.c.asset.engine] A build of `hd` without Wasmtime support never downloads provider libraries.
 7. r[cli.host.c.asset.url] The URL is `https://github.com/OWNER/REPO/releases/download/TAG/ASSET`, using the dependency's repository, [prefixed version tag](../lang/10-modules.md#r-module.version.tag-prefix), and asset name above.
-8. r[cli.host.c.asset.hash-file] The release supplies `SHA256SUMS`, containing `SHA256`, a space, a space or `*`, and the asset filename per line.
+8. r[cli.host.c.asset.unpinned-hash-file] Unpinned downloads require release `SHA256SUMS`, whose lines contain SHA256, a space, a space or `*`, and the asset filename.
 9. r[cli.host.c.asset.hash-format] Each SHA256 is 64 hexadecimal digits describing the asset's bytes.
 10. r[cli.host.c.asset.integrity] The first download records an [asset line](../lang/10-modules.md#r-module.sum.asset-first); later downloads must match it, regardless of changes to `SHA256SUMS`.
-11. r[cli.host.c.asset.hash-missing] A missing `SHA256SUMS` or target-asset line refuses fetching, naming the checksum and asset URLs. Error: `native-provider-missing`.
+11. r[cli.host.c.asset.unpinned-hash-missing] Without an asset pin, a missing `SHA256SUMS` or target-asset line refuses fetching, naming the checksum and asset URLs. Error: `native-provider-missing`.
 12. r[cli.host.c.asset.missing] An unavailable asset refuses fetching, naming the URL tried. Error: `native-provider-missing`.
 13. r[cli.host.c.asset.mismatch] Downloaded bytes whose SHA256 differs from `SHA256SUMS` or the consumer's asset pin are refused, naming the asset. Error: `sum-mismatch`.
 14. r[cli.host.c.asset.cache] Only verified bytes enter the library cache, keyed by their SHA256, separately from the immutable dependency tree.
@@ -2654,6 +2654,8 @@ The release's `SHA256SUMS` authenticates the first download; the consumer's
 17. r[cli.host.c.asset.no-execution] Downloading a library does not load it or execute dependency code.
 18. r[cli.host.c.asset.test-hook] In test-enabled builds, `HD_TEST_NATIVE_RELEASE_BASE` redirects release requests to a local fake server; shipped builds ignore it.
 19. r[cli.host.c.asset.tag-encoding] TAG is encoded as one URL path segment, so a subdirectory prefix's `/` is `%2F`.
+20. r[cli.host.c.asset.pin-authoritative] A consumer asset pin supplies the expected hash without reading the release's `SHA256SUMS`.
+21. r[cli.host.c.asset.mismatch-hashes] An asset hash mismatch diagnostic shows the downloaded and expected hashes in `sha256:<hex>` form.
 
 > **Why.** The first release download is trusted, like the first source
 > fetch. Afterwards, `hd.sum` prevents a changed release from replacing the

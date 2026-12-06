@@ -944,9 +944,10 @@ The runner may use any local toolchain which emits this C ABI.
 | --- | --- |
 | `repository`, `tag` | The repository host path and complete release tag, including any subdirectory prefix |
 | `library`, `trait`, `method`, `value` | The probe library and interface names and its integer return value |
-| `response` | `ok` serves the probe bytes; `mismatch` corrupts them; `missing` omits them; `hash-missing` omits their checksum; `changed` changes bytes and checksum after the first download |
+| `response` | `ok` serves the probe bytes; `mismatch` corrupts them; `missing` omits them; `hash-missing` omits their checksum; `changed` changes bytes and checksum after the first download; `no-checksums` serves the probe but omits `SHA256SUMS` |
 | `requests` | Cumulative HTTP request counts expected after each `run:` step |
 | `error_url`, `error_asset` | A failing step must name the canonical asset URL or asset filename in a diagnostic; its surrounding message wording is unconstrained |
+| `error_hashes` | A failing step must show the actual and expected hashes in `sha256:<hex>` form |
 | `committed_path` | An optional local package directory where the runner places the probe as its committed target library |
 | `pin_source` | Seed only source-tree and manifest pins from the local remote before commands, leaving the native asset unpinned |
 | `pins` | Whether the consumer must hold the original asset hash after each step |

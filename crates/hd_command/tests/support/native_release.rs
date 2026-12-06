@@ -16,6 +16,7 @@ pub struct Fixture {
     config: Value,
     bytes: Arc<[u8]>,
     checksum: String,
+    changed_checksum: String,
     file: String,
     asset: String,
     url: String,
@@ -163,7 +164,8 @@ impl Fixture {
         if let Some(byte) = changed.first_mut() {
             *byte ^= 1;
         }
-        let changed_sums = format!("{:x}  {asset}\n", Sha256::digest(&changed));
+        let changed_checksum = format!("{:x}", Sha256::digest(&changed));
+        let changed_sums = format!("{changed_checksum}  {asset}\n");
         // cost: one case-owned server; each request reads its headers and writes
         // one response. Shutdown wakes accept; socket operations have deadlines.
         let thread = std::thread::spawn(move || {
@@ -191,7 +193,7 @@ impl Fixture {
                 }
                 drop(reader);
                 let changed_release = response == "changed" && request >= 2;
-                let (status, payload) = if path == sums_route {
+                let (status, payload) = if path == sums_route && response != "no-checksums" {
                     (
                         "200 OK",
                         if changed_release {
@@ -225,6 +227,7 @@ impl Fixture {
             config,
             bytes,
             checksum,
+            changed_checksum,
             file,
             asset,
             url,
@@ -419,6 +422,13 @@ impl Fixture {
             }
             if self.config["error_asset"] == true && !text.contains(&self.asset) {
                 return Err(format!("diagnostic omitted {}", self.asset));
+            }
+            if self.config["error_hashes"] == true {
+                for hash in [&self.checksum, &self.changed_checksum] {
+                    if !text.contains(&format!("sha256:{hash}")) {
+                        return Err(format!("diagnostic omitted sha256:{hash}"));
+                    }
+                }
             }
         }
         Ok(())

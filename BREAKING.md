@@ -29,6 +29,10 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Native release `sum-mismatch` diagnostics now show both the downloaded and
+  expected hashes as `sha256:<hex>`. A pinned library fetch no longer reads
+  `SHA256SUMS`; it verifies the library directly against `hd.sum`. (#2849)
+
 ## v0.0.10 — 2026-12-06
 
 - Dependency fetching on Wasmtime now prepares granted C providers from GitHub
