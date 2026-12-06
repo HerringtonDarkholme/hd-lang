@@ -75,10 +75,12 @@ Every I/O module follows one shape:
 
 ## Decided, Not Yet In std
 
-**One data model per concern** (#2835, #2836, #2837). `Deserialize` and `Serialize` serve the
+**One data model per concern** (#2835, #2836). `Deserialize` and `Serialize` serve the
 document formats (JSON, YAML, TOML, HTTP payloads, SQL rows, binary
-formats); the command line and the environment keep their own derives,
-`Cli` and `EnvConfig`; `Validate` is its own derive. Each concern is
+formats); the command line keeps its own derive, `Cli`; the environment
+reads through `env_decode` and `Deserialize`, with no env derive (owner,
+2026-12-06: "do we have env derive now? if not, don't add"; #2837);
+`Validate` is its own derive. Each concern is
 configured in its own derivation block, `impl Cli for T by Structure:
 field = [facts]`.
 - `read_parsed`, a std helper for the `impl Deserialize` of a `Parse`
@@ -88,9 +90,9 @@ field = [facts]`.
   path in error is needed"; #2844).
 - Validating while reading (checked readers) is not decided: #2835
   measures it first.
-- `flatten` and `rest` facts.
+- `flatten` and `rest` facts. Writing a `rest` key equal to a named
+  member's is an error (owner, 2026-12-06, chose "Report an error"; #2836).
 - A bytes kind in `Serializer`/`Deserializer`; JSON writes base64.
 - Scalar-form facts in a format's block (such as unix seconds), newtypes
   otherwise.
-- The `EnvConfig` derive for typed environment configuration.
 
