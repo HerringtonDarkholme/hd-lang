@@ -1,0 +1,6 @@
+# test: scope.not-copy
+use std.thread.Handle
+
+fn duplicate(value: Handle[i32]) -> void:
+    moved := value
+    again := value # diagnostic: use-of-moved-value

@@ -1,0 +1,23 @@
+# test: unjoined handles release their returned owned values before the scope returns
+use std.sync.Arc
+use std.thread.{Scope, scope}
+use std.testing.assert_equal
+
+fn start(s: &mut Scope, shared: &Arc[i32]) -> void:
+    owned := shared.clone()
+    _ := s.spawn(fn() -> Arc[i32]: owned.clone())
+
+fn run(shared: &Arc[i32]) -> void:
+    scope(fn(s: &mut Scope) -> void:
+        start(s, shared)
+        start(s, shared)
+    )
+
+pub fn main() -> void:
+    shared := Arc::new(+42)
+    run(&shared)
+    assert_equal(
+        Arc::strong_count(&shared),
+        1,
+        reason="unjoined results and closure captures are released before scope returns",
+    )

@@ -1,0 +1,9 @@
+# test: background.here
+use std.thread.background
+use std.testing.assert_equal
+
+pub fn main!() -> void:
+    values := [3, 1, 2]
+    answer := background!(fn() -> usize: values[0] + values[1] + values[2])
+    assert_equal(answer, 6, reason="background returns the same result on an inline host")
+    assert_equal(values, [3, 1, 2], reason="caller retains its independent buffer")

@@ -1,0 +1,13 @@
+# test: spawn
+use std.thread.{Scope, scope}
+use std.testing.assert_equal
+
+pub fn main() -> void:
+    result := scope(fn(s: &mut Scope) -> (i32, string):
+        number := +21
+        text := "owned capture"
+        first := s.spawn(fn() -> i32: number * 2)
+        second := s.spawn(fn() -> string: text + " returned")
+        (first.join(), second.join())
+    )
+    assert_equal(result, (+42, "owned capture returned"), reason="Send captures and typed results")
