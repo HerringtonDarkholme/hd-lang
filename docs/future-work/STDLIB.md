@@ -75,13 +75,6 @@ Every I/O module follows one shape:
 
 ## Decided, Not Yet In std
 
-**Non-success outcomes and exit status** (#2834).
-- `Error` gains `exit_code()` with default 1, and `Termination` reads it.
-  `CliError` already maps `Help` to 0 and every other variant to 2.
-- An error may choose exit status 0, with the test-runner guard: a test
-  whose result holds `.Err` fails.
-- std adds `impl Error for string`.
-
 **One data model per concern** (#2835, #2836, #2837). `Deserialize` and `Serialize` serve the
 document formats (JSON, YAML, TOML, HTTP payloads, SQL rows, binary
 formats); the command line and the environment keep their own derives,
