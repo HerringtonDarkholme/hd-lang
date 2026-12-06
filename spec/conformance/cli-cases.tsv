@@ -492,3 +492,4 @@ new-template-links-nested-package	cli.new.template.links.nested-package,cli.new.
 new-template-links-cycle	cli.new.template.links.dangling,cli.new.template.check-first,cli.exit.hd-failure
 dep-links-hash	cli.sum.tree,cli.sum.hash,cli.sum.keep,cli.dep.verify
 new-template-links-existing	cli.new.existing,cli.new.template.rules
+new-template-links-clean-cache	cli.clean.cache,cli.clean.cache.link-entries,cli.clean.cache.foreign-entry-with-links,cli.clean.cache.refetch

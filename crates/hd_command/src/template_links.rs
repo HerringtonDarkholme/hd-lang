@@ -6,7 +6,9 @@ use hd_base::HashMap;
 #[cfg(any(windows, test))]
 use hd_base::HashSet;
 use hd_deps::links::TemplateLinks;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(any(windows, test))]
+use std::path::PathBuf;
 
 type Files = [(String, Vec<u8>)];
 
@@ -177,7 +179,7 @@ impl Plan {
                     Kind::Package => {
                         return Err(plan.error(
                             frame.link,
-                            &format!("points into nested package `{}`", plan.path(next).display()),
+                            &format!("points into nested package `{}`", plan.path(next)),
                         ));
                     }
                     Kind::Link(link) => match states[link] {
@@ -236,13 +238,14 @@ impl Plan {
         Ok(node)
     }
 
-    fn path(&self, mut node: usize) -> PathBuf {
+    fn path(&self, mut node: usize) -> String {
         let mut parts = Vec::new();
         while let Some(parent) = self.nodes[node].parent {
-            parts.push(&self.nodes[node].name);
+            parts.push(self.nodes[node].name.as_str());
             node = parent;
         }
-        parts.into_iter().rev().collect()
+        parts.reverse();
+        parts.join("/")
     }
 
     fn error(&self, link: usize, why: &str) -> String {
@@ -398,7 +401,7 @@ mod tests {
         ];
         let metadata = links(&[("alias", "real/sub"), ("file", "alias/../other")]);
         let plan = Plan::new(&files, &metadata)?;
-        assert_eq!(plan.path(plan.resolved[1]).to_string_lossy(), "real/other");
+        assert_eq!(plan.path(plan.resolved[1]), "real/other");
         for (target, reason) in [
             ("/outside", "absolute"),
             ("../outside", "escapes"),
@@ -411,12 +414,12 @@ mod tests {
             assert!(error.contains("`bad`"), "{error}");
             assert!(error.contains(reason), "{error}");
         }
-        let mut nested = links(&[("bad", "nested/file")]);
-        nested.nested_packages.push("nested".into());
+        let mut nested = links(&[("bad", "outer/nested/file")]);
+        nested.nested_packages.push("outer/nested".into());
         let error = Plan::new(&files, &nested)
             .err()
             .ok_or("accepted nested package link")?;
-        assert!(error.contains("`bad`") && error.contains("nested package `nested`"));
+        assert!(error.contains("`bad`") && error.contains("nested package `outer/nested`"));
         Ok(())
     }
 

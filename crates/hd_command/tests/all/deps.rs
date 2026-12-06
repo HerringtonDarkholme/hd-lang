@@ -1423,5 +1423,21 @@ fn templates_upgrade_legacy_link_records_once_and_dependencies_keep_their_hash()
         std::fs::read(package.join("hd.sum")).map_err(|e| e.to_string())?,
         pins
     );
+    let cleaned = world.hd(&package, &["clean", "--cache"]);
+    assert!(
+        cleaned.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cleaned.stderr)
+    );
+    assert!(!record.exists());
+    assert!(!world.cache().join("links").exists());
+    assert_eq!(
+        std::fs::read(package.join("second/alias/SKILL.md")).map_err(|e| e.to_string())?,
+        b"A skill.\n"
+    );
+    assert_eq!(
+        std::fs::read(package.join("hd.sum")).map_err(|e| e.to_string())?,
+        pins
+    );
     Ok(())
 }
