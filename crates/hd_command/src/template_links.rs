@@ -259,9 +259,7 @@ impl Plan {
         self.links.iter().map(|link| link.path.as_str())
     }
 
-    pub(super) fn write(&self, root: &Path, files: &Files) -> Result<(), String> {
-        #[cfg(not(windows))]
-        let _ = files;
+    fn prepare(&self, root: &Path) -> Result<(), String> {
         // Parents whose only Git entries are links still have to exist.
         // Cost: input path bytes once; ordinary file parents already exist.
         for link in &self.links {
@@ -289,26 +287,63 @@ impl Plan {
                 }
             }
         }
-        for (index, link) in self.links.iter().enumerate() {
-            let destination = root.join(&link.path);
-            if let Some(parent) = destination.parent() {
-                std::fs::create_dir_all(parent).map_err(|e| self.error(index, &e.to_string()))?;
+        Ok(())
+    }
+
+    pub(super) fn write(&self, root: &Path, files: &Files) -> Result<(), String> {
+        self.prepare(root)?;
+        #[cfg(windows)]
+        {
+            self.write_or_copy(root, files, create_link)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = files;
+            for (index, link) in self.links.iter().enumerate() {
+                let directory = self.nodes[self.resolved[index]].kind == Kind::Directory;
+                create_link(Path::new(&link.target), &root.join(&link.path), directory)
+                    .map_err(|error| self.error(index, &error.to_string()))?;
             }
-            let directory = self.nodes[self.resolved[index]].kind == Kind::Directory;
-            if let Err(error) = create_link(Path::new(&link.target), &destination, directory) {
-                #[cfg(windows)]
-                {
-                    self.copy(index, &destination, files).map_err(|e| {
-                        self.error(
-                            index,
-                            &format!(
-                                "cannot copy its target after link creation failed ({error}): {e}"
-                            ),
-                        )
+            Ok(())
+        }
+    }
+
+    #[cfg(any(windows, test))]
+    fn write_or_copy(
+        &self,
+        root: &Path,
+        files: &Files,
+        create: impl Fn(&Path, &Path, bool) -> std::io::Result<()>,
+    ) -> Result<(), String> {
+        // cost: two passes over links and one resolution stat per created
+        // point. Create all points before checking so forward chains resolve.
+        let created: Vec<_> = self
+            .links
+            .iter()
+            .enumerate()
+            .map(|(index, link)| {
+                let directory = self.nodes[self.resolved[index]].kind == Kind::Directory;
+                create(Path::new(&link.target), &root.join(&link.path), directory)
+            })
+            .collect();
+        for (index, result) in created.into_iter().enumerate() {
+            let destination = root.join(&self.links[index].path);
+            let made = result.is_ok();
+            let result = result.and_then(|()| std::fs::metadata(&destination).map(|_| ()));
+            if let Err(error) = result {
+                if made {
+                    remove_created_link(&destination).map_err(|e| {
+                        self.error(index, &format!("cannot remove the non-resolving link: {e}"))
                     })?;
+                } else if destination.symlink_metadata().is_ok() {
+                    return Err(self.error(
+                        index,
+                        &format!(
+                            "cannot create the link without replacing an existing entry: {error}"
+                        ),
+                    ));
                 }
-                #[cfg(not(windows))]
-                return Err(self.error(index, &error.to_string()));
+                self.copy(index, &destination, files).map_err(|e| self.error(index, &format!("cannot copy its target after link creation or resolution failed ({error}): {e}")))?;
             }
         }
         Ok(())
@@ -356,16 +391,42 @@ impl Plan {
     }
 }
 
+#[cfg(any(windows, test))]
+fn remove_created_link(path: &Path) -> std::io::Result<()> {
+    let metadata = match std::fs::symlink_metadata(path) {
+        Ok(value) => value,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    if !metadata.file_type().is_symlink() {
+        return Err(std::io::Error::other(
+            "the created link was replaced by another entry",
+        ));
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileTypeExt as _;
+        if metadata.file_type().is_symlink_dir() {
+            return std::fs::remove_dir(path);
+        }
+    }
+    std::fs::remove_file(path)
+}
+
 #[cfg(unix)]
 fn create_link(target: &Path, destination: &Path, _directory: bool) -> std::io::Result<()> {
     std::os::unix::fs::symlink(target, destination)
 }
 #[cfg(windows)]
 fn create_link(target: &Path, destination: &Path, directory: bool) -> std::io::Result<()> {
+    // Rust forwards target UTF-16 to CreateSymbolicLinkW unchanged. Build
+    // native components so relative reparse targets contain backslashes.
+    // cost: one pass over the target's components, O(target bytes).
+    let target: PathBuf = target.components().collect();
     if directory {
-        std::os::windows::fs::symlink_dir(target, destination)
+        std::os::windows::fs::symlink_dir(&target, destination)
     } else {
-        std::os::windows::fs::symlink_file(target, destination)
+        std::os::windows::fs::symlink_file(&target, destination)
     }
 }
 #[cfg(not(any(unix, windows)))]
@@ -503,6 +564,155 @@ mod tests {
         assert!(!root.join("directory/excluded").exists());
         let cycle = Plan::new(&files, &links(&[("real/self", "."), ("directory", "real")]))?;
         assert!(cycle.copy(1, &root.join("cycle"), &files).is_err());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod resolution_tests {
+    use super::{Plan, create_link};
+    use hd_deps::links::{TemplateLink, TemplateLinks};
+    use std::path::Path;
+
+    #[test]
+    fn a_created_but_non_resolving_directory_or_file_link_is_replaced_by_its_contents()
+    -> Result<(), String> {
+        let root = hd_testkit::Scratch::unmade(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
+            "template-nonresolving",
+        );
+        std::fs::create_dir_all(root.join("real/sub")).map_err(|e| e.to_string())?;
+        std::fs::write(root.join("real/sub/file"), b"skill").map_err(|e| e.to_string())?;
+        let files = vec![("real/sub/file".into(), b"skill".to_vec())];
+        let metadata = TemplateLinks {
+            links: vec![
+                TemplateLink {
+                    path: "directory".into(),
+                    target: b"real/sub".to_vec(),
+                },
+                TemplateLink {
+                    path: "file".into(),
+                    target: b"real/sub/file".to_vec(),
+                },
+            ],
+            nested_packages: vec![],
+        };
+        let plan = Plan::new(&files, &metadata)?;
+        plan.prepare(&root)?;
+        plan.write_or_copy(&root, &files, |_target, destination, directory| {
+            create_link(Path::new("missing-target"), destination, directory)
+        })?;
+        assert_eq!(
+            std::fs::read(root.join("directory/file")).map_err(|e| e.to_string())?,
+            b"skill"
+        );
+        assert_eq!(
+            std::fs::read(root.join("file")).map_err(|e| e.to_string())?,
+            b"skill"
+        );
+        for name in ["directory", "file"] {
+            assert!(
+                !std::fs::symlink_metadata(root.join(name))
+                    .map_err(|e| e.to_string())?
+                    .file_type()
+                    .is_symlink()
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn all_points_are_created_before_forward_link_chains_are_checked() -> Result<(), String> {
+        let root = hd_testkit::Scratch::unmade(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
+            "template-forward-links",
+        );
+        std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+        std::fs::write(root.join("real"), b"skill").map_err(|e| e.to_string())?;
+        let files = vec![("real".into(), b"skill".to_vec())];
+        let metadata = TemplateLinks {
+            links: vec![
+                TemplateLink {
+                    path: "a".into(),
+                    target: b"z".to_vec(),
+                },
+                TemplateLink {
+                    path: "z".into(),
+                    target: b"real".to_vec(),
+                },
+            ],
+            nested_packages: vec![],
+        };
+        let plan = Plan::new(&files, &metadata)?;
+        plan.prepare(&root)?;
+        let made = std::cell::Cell::new(0);
+        plan.write_or_copy(&root, &files, |target, destination, directory| {
+            let result = create_link(target, destination, directory);
+            if result.is_ok() {
+                made.set(made.get() + 1);
+            }
+            result
+        })?;
+        assert_eq!(
+            std::fs::read(root.join("a")).map_err(|e| e.to_string())?,
+            b"skill"
+        );
+        if made.get() == 2 {
+            assert!(
+                std::fs::symlink_metadata(root.join("a"))
+                    .map_err(|e| e.to_string())?
+                    .file_type()
+                    .is_symlink()
+            );
+        }
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_relative_reparse_targets_are_native_and_resolve() -> Result<(), String> {
+        use std::io::Write as _;
+        let root = hd_testkit::Scratch::unmade(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
+            "template-native-target",
+        );
+        std::fs::create_dir_all(root.join(".agents/skills/X")).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(root.join(".claude/skills")).map_err(|e| e.to_string())?;
+        std::fs::write(root.join(".agents/skills/X/SKILL.md"), b"skill")
+            .map_err(|e| e.to_string())?;
+        let target = Path::new("../../.agents/skills/X");
+        let raw = root.join(".claude/skills/raw");
+        match std::os::windows::fs::symlink_dir(target, &raw) {
+            Ok(()) => {}
+            Err(error)
+                if error
+                    .raw_os_error()
+                    .and_then(|code| u32::try_from(code).ok())
+                    == Some(windows_sys::Win32::Foundation::ERROR_PRIVILEGE_NOT_HELD) =>
+            {
+                return Ok(());
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+        let raw_target = std::fs::read_link(&raw).map_err(|e| e.to_string())?;
+        let raw_resolves = std::fs::metadata(&raw).is_ok();
+        super::remove_created_link(&raw).map_err(|e| e.to_string())?;
+        let native = root.join(".claude/skills/X");
+        create_link(target, &native, true).map_err(|e| e.to_string())?;
+        let native_target = std::fs::read_link(&native).map_err(|e| e.to_string())?;
+        let native_resolves = std::fs::metadata(&native).is_ok();
+        let evidence = format!(
+            "Windows relative reparse probe: raw_target={raw_target:?}, raw_resolves={raw_resolves}; native_target={native_target:?}, native_resolves={native_resolves}\n"
+        );
+        std::io::stderr()
+            .write_all(evidence.as_bytes())
+            .map_err(|e| e.to_string())?;
+        assert!(!native_target.to_string_lossy().contains('/'));
+        assert!(native_resolves);
+        assert_eq!(
+            std::fs::read(native.join("SKILL.md")).map_err(|e| e.to_string())?,
+            b"skill"
+        );
         Ok(())
     }
 }
