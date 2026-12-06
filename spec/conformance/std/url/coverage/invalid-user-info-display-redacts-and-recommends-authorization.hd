@@ -1,0 +1,10 @@
+# test: url-error.display-user-info
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    for input in ["https://accountABC:s3cr3t@example.test/", "//accountABC:s3cr3t@example.test/"]:
+        shown := UrlError.Invalid(input).to_string()
+        assert(!shown.contains("accountABC"), reason="username omitted")
+        assert(!shown.contains("s3cr3t"), reason="password omitted")
+        assert(shown.contains("Authorization"), reason="suggest authentication header")

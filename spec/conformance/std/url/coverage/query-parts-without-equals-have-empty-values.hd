@@ -1,0 +1,11 @@
+# test: parsed-url.query-empty-value
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    value := Url::parse("?flag&empty=&again").expect("query")
+    assert_equal(
+        value.query,
+        [("flag", ""), ("empty", ""), ("again", "")],
+        reason="missing and explicit empty values decode alike",
+    )

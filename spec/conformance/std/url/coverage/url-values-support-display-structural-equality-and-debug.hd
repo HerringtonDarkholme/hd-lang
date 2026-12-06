@@ -1,0 +1,12 @@
+# test: parsed-url.traits
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    first := Url::parse("https://example.test/a?x=1").expect("URL")
+    equal := Url::parse("https://example.test/a?x=1").expect("same URL")
+    other := Url::parse("https://example.test/a?x=2").expect("different query")
+    assert_equal(first, equal, reason="structural equality")
+    assert(first != other, reason="query participates in equality")
+    assert_equal(first.to_string(), "https://example.test/a?x=1", reason="Display")
+    assert(debug(first).contains("example.test"), reason="Debug renders URL fields")

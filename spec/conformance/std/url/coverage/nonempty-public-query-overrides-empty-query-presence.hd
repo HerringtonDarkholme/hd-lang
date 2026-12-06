@@ -1,0 +1,12 @@
+# test: parsed-url.nonempty-query
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    let mut value = Url::parse("path?").expect("empty query")
+    value.query = [("key", "value")]
+    assert_equal(
+        value.to_string(),
+        "path?key=value",
+        reason="public pairs override the empty-query bit",
+    )

@@ -1,0 +1,24 @@
+# test: form-codec.query-write-empty
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+use std.encoding.{Serialize, Deserialize}
+
+@derive(Serialize, Deserialize, Eq, Debug)
+struct Query:
+    name: string
+    ids: List[i32]
+@derive(Serialize)
+struct Nested:
+    values: List[List[i32]]
+
+@derive(Serialize)
+struct Empty: pass
+
+pub fn main() -> void:
+    let mut value = Url::parse("path?").expect("URL")
+    value.set_query_as(Empty {})
+    assert_equal(value.to_string(), "path", reason="successful empty write clears question mark")
+    let mut failed = Url::parse("path?").expect("URL")
+    failed.set_query_as(Nested { values: [[+1]] })
+    failed.query = []
+    assert_equal(failed.to_string(), "path", reason="failed write also clears the empty-query bit")

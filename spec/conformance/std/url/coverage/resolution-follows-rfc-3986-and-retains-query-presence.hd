@@ -1,0 +1,28 @@
+# test: parsed-url.resolve
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    base := Url::parse("http://a/b/c/d;p?q").expect("RFC base")
+    for (reference, expected) in [
+        ("g", "http://a/b/c/g"),
+        ("./g", "http://a/b/c/g"),
+        ("../g", "http://a/b/g"),
+        ("/g", "http://a/g"),
+        ("//g", "http://g"),
+        ("?y", "http://a/b/c/d;p?y="),
+        ("#s", "http://a/b/c/d;p?q=#s"),
+        ("", "http://a/b/c/d;p?q="),
+        ("?", "http://a/b/c/d;p?"),
+    ]:
+        assert_equal(
+            base.resolve(reference).expect("reference").to_string(),
+            expected,
+            reason="RFC reference: $reference",
+        )
+    encoded := Url::parse("http://a/a%2Fb/c").expect("encoded base")
+    assert_equal(
+        encoded.resolve("../x%2Fy").expect("encoded reference").to_string(),
+        "http://a/x%2Fy",
+        reason="encoded slash is not navigation",
+    )

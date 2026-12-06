@@ -1,0 +1,16 @@
+# test: parsed-url.fragment
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    assert_equal(Url::parse("path").expect("none").fragment, .None, reason="absent fragment")
+    assert_equal(
+        Url::parse("path#").expect("empty").fragment,
+        .Some(""),
+        reason="explicit empty fragment",
+    )
+    assert_equal(
+        Url::parse("path#%C3%A9%2F").expect("UTF-8").fragment,
+        .Some("é/"),
+        reason="decoded fragment",
+    )

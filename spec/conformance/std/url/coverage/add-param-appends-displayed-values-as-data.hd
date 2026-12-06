@@ -1,0 +1,18 @@
+# test: parsed-url.add-param
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    let mut value = Url::parse("?a=first").expect("query")
+    value.add_param("a", +42)
+    value.add_param("x&y", true)
+    assert_equal(
+        value.query,
+        [("a", "first"), ("a", "42"), ("x&y", "true")],
+        reason="Display values append decoded pairs",
+    )
+    assert_equal(
+        value.to_string(),
+        "?a=first&a=42&x%26y=true",
+        reason="name is data, not query syntax",
+    )

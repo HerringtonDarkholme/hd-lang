@@ -1,0 +1,9 @@
+# test: parsed-url.param
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    value := Url::parse("?a=first&a=second&empty").expect("query")
+    assert_equal(value.param("a"), .Some("first"), reason="first repeated value")
+    assert_equal(value.param("empty"), .Some(""), reason="present empty value")
+    assert_equal(value.param("absent"), .None, reason="missing name")

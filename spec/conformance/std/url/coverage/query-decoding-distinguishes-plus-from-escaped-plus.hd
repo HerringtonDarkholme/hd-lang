@@ -1,0 +1,11 @@
+# test: parsed-url.query-decode
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    value := Url::parse("?a+b=%C3%A9+%2B&%E7%95%8C=%26%3D").expect("query")
+    assert_equal(
+        value.query,
+        [("a b", "é +"), ("界", "&=")],
+        reason="UTF-8 percent decode and form plus rule",
+    )

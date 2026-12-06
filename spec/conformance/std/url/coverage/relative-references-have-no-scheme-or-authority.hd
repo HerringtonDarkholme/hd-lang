@@ -1,0 +1,10 @@
+# test: parsed-url.relative
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    for text in ["", "a/b", "../up?x=1", "?x=1", "#part"]:
+        value := Url::parse(text).expect("relative reference")
+        assert_equal(value.scheme, .None, reason="no relative scheme")
+        assert_equal(value.host, .None, reason="no relative authority")
+        assert_equal(value.port, .None, reason="no authority port")

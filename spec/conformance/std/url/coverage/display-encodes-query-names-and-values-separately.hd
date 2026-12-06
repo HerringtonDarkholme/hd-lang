@@ -1,0 +1,12 @@
+# test: parsed-url.display-query
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    let mut value = Url::parse("path").expect("path")
+    value.query = [("a b", "x&y=z"), ("a b", "é+")]
+    assert_equal(
+        value.to_string(),
+        "path?a%20b=x%26y%3Dz&a%20b=%C3%A9%2B",
+        reason="query order and component boundaries retained",
+    )

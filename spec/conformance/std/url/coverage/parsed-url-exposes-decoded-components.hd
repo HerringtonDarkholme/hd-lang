@@ -1,0 +1,13 @@
+# test: parsed-url.declaration
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    value := Url::parse("HTTPS://EXAMPLE.TEST:8443/a%20b?x=y#part").expect("URL")
+    assert_equal(value.scheme, .Some("https"), reason="scheme field")
+    assert_equal(value.host, .Some("example.test"), reason="host field")
+    assert_equal(value.port, .Some(8443u16), reason="explicit port field")
+    assert_equal(value.path, "/a b", reason="decoded path field")
+    assert_equal(value.raw_path, "/a%20b", reason="encoded path field")
+    assert_equal(value.query, [("x", "y")], reason="ordered decoded query")
+    assert_equal(value.fragment, .Some("part"), reason="decoded fragment")

@@ -1,0 +1,13 @@
+# test: parsed-url.add-param-empty-query
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    let mut value = Url::parse("path?").expect("empty query")
+    value.add_param("key", "value")
+    value.query = []
+    assert_equal(
+        value.to_string(),
+        "path",
+        reason="after removing appended pair, the old question mark is gone",
+    )

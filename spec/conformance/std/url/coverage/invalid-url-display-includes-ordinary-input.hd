@@ -1,0 +1,10 @@
+# test: url-error.display-invalid-text
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    assert_equal(
+        UrlError.Invalid("a b").to_string(),
+        "invalid URL: a b",
+        reason="ordinary invalid input is named",
+    )

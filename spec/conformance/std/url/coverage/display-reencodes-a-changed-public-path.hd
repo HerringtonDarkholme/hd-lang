@@ -1,0 +1,19 @@
+# test: parsed-url.changed-path
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    let mut value = Url::parse("https://example.test/old").expect("URL")
+    value.path = "/é?%/x"
+    assert_equal(
+        value.to_string(),
+        "https://example.test/%C3%A9%3F%25/x",
+        reason="stale raw path is replaced with encoded public path",
+    )
+    value.raw_path = "/%"
+    value.path = "/good"
+    assert_equal(
+        value.to_string(),
+        "https://example.test/good",
+        reason="invalid raw path also falls back",
+    )

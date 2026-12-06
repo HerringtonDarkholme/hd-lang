@@ -1,0 +1,23 @@
+# test: form-codec.query-write-error
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+use std.encoding.{Serialize, Deserialize}
+
+@derive(Serialize, Deserialize, Eq, Debug)
+struct Query:
+    name: string
+    ids: List[i32]
+@derive(Serialize)
+struct Nested:
+    values: List[List[i32]]
+
+pub fn main() -> void:
+    let mut value = Url::parse("path").expect("URL")
+    value.set_query_as(Nested { values: [[+1]] })
+    first := value.query_as::[Query]()
+    assert(first.is_err(), reason="nested form write fails")
+    assert_equal(
+        value.query_as::[Query](),
+        first,
+        reason="later readers receive the same preparation error",
+    )

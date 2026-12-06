@@ -1,0 +1,9 @@
+# test: parsed-url.no-default-scheme
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    value := Url::parse("www.example.test/a").expect("relative path")
+    assert_equal(value.scheme, .None, reason="no implicit HTTP scheme")
+    assert_equal(value.host, .None, reason="no implicit authority")
+    assert_equal(value.path, "www.example.test/a", reason="host-looking input remains a path")
