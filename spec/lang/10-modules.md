@@ -2799,7 +2799,7 @@ pub trait Surface:
 3. r[module.host.package.bare] Arguments and type arguments on `@host` are errors. Error: `decorator-target-kind`.
 4. r[module.host.package.fact] `@host` is a compiler marker and attaches no fact value.
 5. r[module.host.package.identity] A fetched host trait's nominal identity includes its canonical package host path, exact selected version, and package-relative trait path.
-6. r[module.host.package.local-identity] A local host trait's nominal package identity hashes its canonical directory, so moving that directory requires rebinding.
+6. r[module.host.package.local-identity] A local host trait's nominal package identity hashes its package's directory relative to the root package's directory. The same source gives the same identity in any directory, and moving the package relative to the root requires rebinding.
 7. r[module.host.package.fake] A package host trait uses ordinary requirement rows, `$.use`, and `$.with` replacement.
 8. r[module.host.package.js-values] JavaScript package providers receive and return JavaScript values rather than serialized text.
 9. r[module.host.package.js-integers] A structural 64-bit integer crosses as `BigInt`, and a narrower structural integer crosses as `Number`.

@@ -532,6 +532,22 @@ pub fn read_sum(dir: &Path) -> Result<hd_deps::Sum, (u32, String)> {
     }
 }
 
+/// A local package's host identity (`module.host.package.local-identity`):
+/// its directory relative to the root package's, `/`-separated, `.` for
+/// the root itself. The module a build writes names the package by its
+/// hash, so the same source gives the same bytes in any directory, as
+/// rustc's `--remap-path-prefix` and Go's `-trimpath` keep the build
+/// directory out of what they write. Unlike them it needs no flag: the
+/// path from the root is all a provider lookup needs, since a build and
+/// its run select from the same root. Only a package on another volume
+/// than the root keeps its absolute directory. O(path components).
+fn local_host_identity(root: &Path, dir: &Path) -> String {
+    match shown_from(root, dir) {
+        shown if shown.is_empty() => ".".to_owned(),
+        shown => shown,
+    }
+}
+
 /// `path` as shown from the directory `from`: relative to it when both
 /// are below one directory, else as it is.
 pub fn shown_from(from: &Path, path: &Path) -> String {
@@ -672,7 +688,10 @@ fn selected_dependencies(
             let p = &sel.packages[i];
             hd_driver::HostPackage {
                 package: index[&i],
-                identity: p.identity.clone(),
+                identity: match p.fetched {
+                    Some(_) => p.identity.clone(),
+                    None => local_host_identity(&first.dir, &p.dir),
+                },
                 versioned_source: p.fetched.clone(),
                 declarations: p.manifest.host.clone(),
                 manifest: shown_from(canonical, &p.dir.join("hd.toml")),
@@ -1616,16 +1635,13 @@ mod host_declaration_tests {
         let hosts = packages.host_packages;
         assert_eq!(hosts.len(), 3);
         assert!(hosts[0].declarations.is_none());
+        assert_eq!(hosts[0].identity, ".");
         assert_ne!(hosts[1].identity, hosts[2].identity);
         for (i, name) in [(1, "left"), (2, "right")] {
             assert_eq!(hosts[i].package, u16::try_from(i).unwrap());
-            assert_eq!(
-                hosts[i].identity,
-                hd_run::canonicalize(root.join(name))
-                    .unwrap()
-                    .display()
-                    .to_string()
-            );
+            // From the root package, not the build's directory
+            // (`module.host.package.local-identity`).
+            assert_eq!(hosts[i].identity, format!("../{name}"));
             assert!(hosts[i].versioned_source.is_none());
             assert!(
                 hosts[i].manifest.ends_with(&format!("{name}/hd.toml"))

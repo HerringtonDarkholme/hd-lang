@@ -99,6 +99,7 @@ mod native_parity;
 mod node_host_exit;
 mod panic_frames;
 mod property_tests;
+mod reproducible_build;
 mod resource_limits;
 mod run;
 mod same_size_edit;

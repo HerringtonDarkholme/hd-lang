@@ -2010,7 +2010,9 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 pub struct HostPackage {
     /// The root is 0; dependency i is i + 1, as in `Packages::requires`.
     pub package: u16,
-    /// Existing language package identity; local directories are canonical.
+    /// A fetched package's language identity (`module.dep.identity`), or
+    /// a local package's directory relative to the root package's, which
+    /// no build directory changes (`module.host.package.local-identity`).
     pub identity: String,
     /// Exact `HOST_PATH@VERSION` from dependency selection, not its compatibility line.
     pub versioned_source: Option<String>,
