@@ -260,7 +260,10 @@ fn fold_handle_accessors(env: &dyn StructureEnv, body: &mut Body) {
                 body.tags[call] = Tag::Coerce;
                 body.data[call] = [value, identity];
             }
-            _ => {}
+            // Other handle kinds and every arity except two stay calls.
+            (StructureAccessor::Get, GeneratedHandle::Variant { .. }, _)
+            | (StructureAccessor::Holds, GeneratedHandle::Field { .. }, _)
+            | (_, _, [] | [_] | [_, _, _, ..]) => {}
         }
     }
 }
