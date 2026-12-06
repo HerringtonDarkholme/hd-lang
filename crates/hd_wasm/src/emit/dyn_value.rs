@@ -495,7 +495,8 @@ pub(crate) fn slot_call(
     // borrows, released once it has returned, with Drop hooks.
     let mut given = Vec::new();
     let tys = super::callee_params(input, m, t.key, t.item, t.args);
-    for (k, mut pt) in tys.into_iter().enumerate() {
+    // cost: retain u32 ordinals in the existing slot parameter walk.
+    for (k, mut pt) in (0..=u32::MAX).zip(tys) {
         if k == 0 {
             // The receiver: a reference, or the value the slot
             // passes, the payload or what its reference reads. A
@@ -517,7 +518,8 @@ pub(crate) fn slot_call(
             }
         }
         let cold = env.cold_transfers(t.item, pt);
-        let mode = (env.parameter_mode(pt, false)).with_lends(env.lends(t.item, t.args), k);
+        let mode =
+            (env.parameter_mode(pt, false)).with_lends(env.lends(t.item, t.args), k as usize);
         let target_pass = if cold {
             crate::layout::pass(pool, env, true, pt)
         } else {
@@ -545,11 +547,7 @@ pub(crate) fn slot_call(
         ) && (env.cold_transfers(method, pt) || crate::layout::holds_drop(pool, env, pt))
         {
             if !w.counts() {
-                // ruled out: as `n` above, the parameter index fits.
-                given.push((
-                    u32::try_from(k - 1).expect("params"),
-                    ref_layout(input, m, pt)?,
-                ));
+                given.push((k - 1, ref_layout(input, m, pt)?));
             }
             own.push((n, crate::rt::Counted::None));
         } else {

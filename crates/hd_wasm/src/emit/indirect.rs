@@ -592,29 +592,30 @@ impl Em<'_, '_, '_> {
             reserve(&mut self.f, base, size.cast_signed());
             (base, size.cast_signed())
         });
-        for (k, (&r, w)) in args.iter().zip(ws).enumerate() {
+        // cost: retain u32 argument IDs in the existing worker emission walk.
+        for (k, (&r, w)) in (0..=u32::MAX).zip(args.iter().zip(ws)) {
             // An argument that spills has a nonempty block: a struct of
             // more than 16 values has a nonzero size.
             match (w, self.mem_vals.get(&r).copied(), block) {
                 // The copy's count is its stated `Retain` (`Em::own_retain`).
-                (Some(mem), Some((at, off)), Some((base, _))) if copies[k] => {
-                    self.copy_in(base, offs[k], at, off, mem.size);
-                    address(&mut self.f, base, offs[k]);
+                (Some(mem), Some((at, off)), Some((base, _))) if copies[k as usize] => {
+                    self.copy_in(base, offs[k as usize], at, off, mem.size);
+                    address(&mut self.f, base, offs[k as usize]);
                 }
                 (Some(_), Some((at, off)), _) => address(&mut self.f, at, off),
                 (Some(mem), None, Some((base, _))) => {
                     // An owned counted argument moves in or takes counts
                     // of its own, as a leaf argument does (`Em::push_arg`).
-                    let src = if self.cx().tracked(params[k]) {
-                        self.arg_src(i, k, r, params[k], Some(lends))?
+                    let src = if self.cx().tracked(params[k as usize]) {
+                        self.arg_src(i, k, r, params[k as usize], Some(lends))?
                     } else {
                         None
                     };
                     let src = src.unwrap_or(super::value::Src::Ref(r));
-                    self.store_src(HEAP, base, offs[k], &mem.leaves, &src)?;
-                    address(&mut self.f, base, offs[k]);
+                    self.store_src(HEAP, base, offs[k as usize], &mem.leaves, &src)?;
+                    address(&mut self.f, base, offs[k as usize]);
                 }
-                _ => self.push_arg(i, k, r, params[k], Some(lends))?,
+                _ => self.push_arg(i, k, r, params[k as usize], Some(lends))?,
             }
         }
         Ok(block)

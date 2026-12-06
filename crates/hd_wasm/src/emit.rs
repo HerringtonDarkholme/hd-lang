@@ -3276,7 +3276,7 @@ impl Em<'_, '_, '_> {
     pub(super) fn push_arg(
         &mut self,
         i: u32,
-        k: usize,
+        k: u32,
         r: u32,
         t: Ty,
         lends: Option<u64>,
@@ -3293,20 +3293,15 @@ impl Em<'_, '_, '_> {
     pub(super) fn arg_src(
         &mut self,
         i: u32,
-        k: usize,
+        k: u32,
         r: u32,
         t: Ty,
         lends: Option<u64>,
     ) -> StageResult<Option<value::Src>> {
-        if !matches!(self.argument_pass(lends, k, t), Pass::Owned) {
+        if !matches!(self.argument_pass(lends, k as usize, t), Pass::Owned) {
             return Ok(None);
         }
-        let s = if let Some(reason) = self.operation_count(
-            i,
-            Tag::Retain,
-            // ruled out: a call's arguments fit Wasm's u32 parameter indices.
-            CountPart::Operand(u32::try_from(k).expect("arguments")),
-        ) {
+        let s = if let Some(reason) = self.operation_count(i, Tag::Retain, CountPart::Operand(k)) {
             // A stated borrowed read has no count to move;
             // this owned ABI parameter takes its copy.
             self.because(reason, |em| em.retain_ref(r))?
@@ -3326,14 +3321,14 @@ impl Em<'_, '_, '_> {
         lends: Option<u64>,
         first: Option<u64>,
     ) -> StageResult<()> {
-        let offset = usize::from(first.is_some());
+        let offset = u32::from(first.is_some());
         if let Some(bits) = first {
             self.f.op(Instruction::I64Const(bits.cast_signed()));
         }
         // ruled out: only CrossingNumber supplies `first`; its declared
         // leading u64 is one scalar argument and one scalar parameter.
-        let args = &args[offset..];
-        let params = params.map(|params| &params[offset..]);
+        let args = &args[offset as usize..];
+        let params = params.map(|params| &params[offset as usize..]);
         let Some(params) = params else {
             for r in args {
                 if crate::layout::holds_drop(self.pool(), self.env(), self.ty_of(*r)) {
@@ -3346,8 +3341,9 @@ impl Em<'_, '_, '_> {
             return Ok(());
         };
         if params.len() == args.len() {
-            for (k, (r, t)) in args.iter().zip(params).enumerate() {
-                self.push_arg(i, k + offset, *r, *t, lends)?;
+            // cost: retain original u32 ordinals in the existing argument walk.
+            for (k, (r, t)) in (offset..=u32::MAX).zip(args.iter().zip(params)) {
+                self.push_arg(i, k, *r, *t, lends)?;
             }
             return Ok(());
         }
