@@ -1,0 +1,18 @@
+use std.meta.inline
+
+@inline(.Never)
+fn twice[$ R](body: fn() -> void $ R) -> void $ R:
+    body()
+    body()
+
+@inline(.Never)
+fn greet() -> void $ Console:
+    twice(fn(): println("hi"))
+
+@inline(.Never)
+fn note() -> string:
+    "a"
+
+pub fn main() -> void $ Console:
+    greet()
+    println(note())

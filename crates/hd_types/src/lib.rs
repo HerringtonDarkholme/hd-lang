@@ -42,8 +42,8 @@ pub(crate) fn low16(w: u32) -> u16 {
 }
 
 pub use pool::{
-    ANON_SUM, AdtId, ConstValue, FnDeps, FnTy, Inputs, InternPool, LocalPool, ParamRef, Prim,
-    RowData, RowId, RowParamRef, Ty, TyData, TyList, TyMap, Types, with_assoc_args,
+    ANON_SUM, AdtId, CANON_MARKERS, ConstValue, FnDeps, FnTy, Inputs, InternPool, LocalPool,
+    ParamRef, Prim, RowData, RowId, RowParamRef, Ty, TyData, TyList, TyMap, Types, with_assoc_args,
 };
 pub use sealed::CopyDecl;
 pub use unify::{InferTable, UnifyError, VarKind, holds};

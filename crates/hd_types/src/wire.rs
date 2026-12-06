@@ -118,6 +118,8 @@ mod tag {
     pub const CREF_MUT: u8 = 25;
     pub const CONST: u8 = 26;
     pub const CLOSURE: u8 = 30;
+    /// A monomorphization marker, `[index]` (`crate::CANON_MARKERS`).
+    pub const MARKER: u8 = 31;
     // 27 was a union; anonymous sums now use ADT with no declaration.
     /// A type by its content hash, in a fingerprint only
     /// ([`super::TableWriter::hashing`]); a cache entry never holds one.
@@ -488,9 +490,11 @@ impl<'a> TableWriter<'a> {
                 let row = self.row_id(r)?;
                 self.row(tag::CONTEXT, &[row])
             }
+            // A monomorphized body's marker argument: a finished type.
+            TyData::Canon(i) if i >= crate::CANON_MARKERS => self.row(tag::MARKER, &[u32::from(i)]),
             // A cache entry holds finished types: inference variables are
-            // solved before a body's facts are written, and canonical
-            // variables live only in the solver's memo keys.
+            // solved before a body's facts are written, and the solver's
+            // canonical variables live only in its memo keys.
             other @ (TyData::Infer(_) | TyData::Canon(_)) => {
                 return Err(NotImplemented::bug(
                     Stage::ModuleFinish,
@@ -706,6 +710,11 @@ impl Tables {
                 tag::LIST => {
                     let items: Option<Vec<Ty>> = (0..words.len()).map(|i| row(i).map(Ty)).collect();
                     pool.list(&items?).0
+                }
+                tag::MARKER => {
+                    let i = u8::try_from(*words.first()?).ok();
+                    let i = i.filter(|&i| i >= crate::CANON_MARKERS)?;
+                    pool.intern_ty(&TyData::Canon(i)).0
                 }
                 tag::ROW_TY => pool.intern_ty(&TyData::Row(RowId(row(0)?))).0,
                 tag::CONTEXT => pool.intern_ty(&TyData::Context(RowId(row(0)?))).0,

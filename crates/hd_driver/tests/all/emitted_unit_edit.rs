@@ -210,6 +210,34 @@ fn a_unit_naming_a_static_closure_object_is_reused() {
     );
 }
 
+/// A row-polymorphic instance is compiled once over the open row
+/// (`hd_mono::rows`), a reserved placeholder its body's types hold: its
+/// unit is stored, and so is each unit that reads it, so an edit of
+/// `note` emits only `note` and `main`, in dev and in release.
+#[test]
+fn a_row_polymorphic_instance_and_its_callers_are_reused() {
+    let source = include_str!("programs/emitted_unit_edit/open_row.hd");
+    let edited = source.replacen("    \"a\"", "    \"b\"", 1);
+    assert_ne!(source, edited, "the edit applies");
+    for level in [OptLevel::default(), OptLevel::Optimized] {
+        let store = MemoryStore::default();
+        let cold = build_at(&store, &main_file(source), level);
+        assert!(
+            own_emitted(&cold).contains(&"own/main/twice"),
+            "{:?}",
+            own_emitted(&cold)
+        );
+        let warm = build_at(&store, &main_file(&edited), level);
+        assert_eq!(
+            own_emitted(&warm),
+            ["own/main/main", "own/main/note"],
+            "{level:?}"
+        );
+        let fresh = build_at(&MemoryStore::default(), &main_file(&edited), level);
+        assert_eq!(warm.wasm, fresh.wasm, "{level:?}");
+    }
+}
+
 /// A local function takes its closure argument as a function input; how
 /// is the run's answer for the closure's type, which the ownership passes
 /// see as its signature's function value and a link as its tuple of

@@ -312,15 +312,18 @@ pub trait ProgramEnv: LayoutEnv {
 }
 
 /// The A1 class `REF` as a type argument: a reserved canonical
-/// placeholder, which never occurs in a concrete instance otherwise.
+/// placeholder (`hd_types::CANON_MARKERS`), which never occurs in a
+/// concrete instance otherwise.
+const CLASS_REF: u8 = hd_types::CANON_MARKERS;
+
 #[must_use]
 pub fn class_ref(pool: &InternPool) -> Ty {
-    pool.intern_ty(&TyData::Canon(0xF0))
+    pool.intern_ty(&TyData::Canon(CLASS_REF))
 }
 
 #[must_use]
 pub fn is_class_ref(pool: &InternPool, t: Ty) -> bool {
-    pool.get(t) == TyData::Canon(0xF0)
+    pool.get(t) == TyData::Canon(CLASS_REF)
 }
 
 /// Whether `t` is a trait value, readonly or `mut`.

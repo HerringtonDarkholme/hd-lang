@@ -21,6 +21,14 @@ pub struct Ty(pub u32);
 /// Its typed identity carries no declaration ID or allocated declaration.
 pub const ANON_SUM: AdtId = AdtId::Sum;
 
+/// The first canonical placeholder that is a marker type rather than a
+/// solver variable: monomorphization reserves `Canon(CANON_MARKERS)` and up
+/// for type arguments no source type spells (`hd_mono`'s `REF` class and
+/// open row), so a program's instance bodies hold them as ordinary types
+/// and a cache entry stores them (`wire`). The solver's placeholders, which
+/// only its memo keys hold, number from 0.
+pub const CANON_MARKERS: u8 = 0xF0;
+
 /// A declared type, or an anonymous shape with no declaration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AdtId {
@@ -414,7 +422,8 @@ pub enum TyData {
     /// has not solved yet; the solver substitutes its answer.
     Infer(InferVar),
     /// Internal, no spec form: a canonical placeholder of the solver
-    /// (`crates/hd_check/DESIGN.md` (trait solver) §2.2).
+    /// (`crates/hd_check/DESIGN.md` (trait solver) §2.2), or, from
+    /// [`CANON_MARKERS`] up, a monomorphization marker.
     Canon(u8),
     /// A requirement row in a row parameter's argument slot
     /// (`req.row.parameter`, `req.row.definition`): an explicit
