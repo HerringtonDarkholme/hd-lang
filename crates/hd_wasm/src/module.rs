@@ -2400,8 +2400,9 @@ impl Module {
     }
     pub fn retain_instances(&mut self, keys: &[Hash128]) {
         let keys = hd_base::btree_set(keys.iter().copied());
-        for (k, f) in self.funcs.iter().enumerate() {
-            let id = SymId(u32::try_from(k).expect("symbols"));
+        // `place` indexes this table by interned SymId; retain that domain
+        // while walking its rows, including holes. Cost: the same one scan.
+        for (id, f) in (0..=u32::MAX).map(SymId).zip(&self.funcs) {
             if f.is_some()
                 && matches!(&*self.symbols.get(id), Sym::Inst(h) | Sym::Part(h, _) if keys.contains(h))
             {
@@ -2413,8 +2414,7 @@ impl Module {
         self.retained.dedup();
     }
     fn keep(&mut self, mut wanted: impl FnMut(SymId, &Sym) -> bool) {
-        for (k, f) in self.funcs.iter_mut().enumerate() {
-            let id = SymId(u32::try_from(k).expect("symbols"));
+        for (id, f) in (0..=u32::MAX).map(SymId).zip(&mut self.funcs) {
             if f.is_some() && !wanted(id, &self.symbols.get(id)) {
                 *f = None;
             }
@@ -3144,18 +3144,20 @@ impl Module {
         // Retained fixture roots are entered by the harness, and a suspending
         // body can resume with frame-loaded arguments that no direct call site
         // supplies. Neither is closed-world input to the static-value proof.
+        let body_roots = (0..=u32::MAX)
+            .map(SymId)
+            .zip(&self.funcs)
+            .filter_map(|(id, function)| {
+                function.as_ref()?;
+                matches!(&*self.symbols.get(id), Sym::Part(_, Part::Body)).then_some(id)
+            });
         let static_params = crate::opt::static_values(
             &self.funcs,
             self.exports
                 .iter()
                 .map(|(_, id)| *id)
                 .chain(self.retained.iter().copied())
-                .chain(self.funcs.iter().enumerate().filter_map(|(id, function)| {
-                    function.as_ref()?;
-                    // ruled out: these positions index interned u32 symbols.
-                    let id = SymId(u32::try_from(id).expect("symbols"));
-                    matches!(&*self.symbols.get(id), Sym::Part(_, Part::Body)).then_some(id)
-                }))
+                .chain(body_roots)
                 .chain(
                     self.vtables
                         .iter()
@@ -3326,10 +3328,9 @@ impl Module {
         // and cancellation after this base has already been initialized.
         // Closed-world absence facts are valid only for ordinary programs.
         let cyclic = session
-            || self.funcs.iter().enumerate().any(|(k, f)| {
-                f.as_ref().is_some_and(|f| {
-                    seen.contains(SymId(u32::try_from(k).expect("symbols"))) && cyclic_desc(f)
-                })
+            || (0..=u32::MAX).map(SymId).zip(&self.funcs).any(|(id, f)| {
+                f.as_ref()
+                    .is_some_and(|f| seen.contains(id) && cyclic_desc(f))
             });
         // Read the linked helper feature from the reached helpers rather
         // than from mutable state left by emission.
@@ -3358,9 +3359,9 @@ impl Module {
                 )
             });
         let mut glues = Vec::new();
-        for (k, f) in self.funcs.iter().enumerate() {
+        for (id, f) in (0..=u32::MAX).map(SymId).zip(&self.funcs) {
             if let Some(f) = f
-                && seen.contains(SymId(u32::try_from(k).expect("symbols")))
+                && seen.contains(id)
             {
                 recursive_glues(f, &mut glues);
             }
@@ -3406,13 +3407,11 @@ impl Module {
         // A direct call of a `@cold` function goes through the function
         // table, at the callee's own signature (`annot.inline.cold`), for
         // the reason [`Func::cold_helper`] gives.
-        let cold: hd_base::HashMap<SymId, SigId> = self
-            .funcs
-            .iter()
-            .enumerate()
-            .filter_map(|(k, f)| {
+        let cold: hd_base::HashMap<SymId, SigId> = (0..=u32::MAX)
+            .map(SymId)
+            .zip(&self.funcs)
+            .filter_map(|(id, f)| {
                 let f = f.as_ref()?;
-                let id = SymId(u32::try_from(k).expect("symbols"));
                 let Sym::Inst(key) = *self.symbols.get(id) else {
                     return None;
                 };
@@ -3464,13 +3463,11 @@ impl Module {
                 f.resolve_statics(base);
             }
         });
-        for (id, f) in self.funcs.iter().enumerate() {
+        for (id, f) in (0..=u32::MAX).map(SymId).zip(&self.funcs) {
             let Some(f) = f else { continue };
             // Constant storage can forward an init's address to another
             // function and delete the init. Keep its literal dependencies.
-            // ruled out: every function was registered under a u32 SymId.
-            let id = crate::emit::required(u32::try_from(id).ok(), "function symbol fits u32");
-            if matches!(&*self.symbols.get(SymId(id)), Sym::Inst(key) if init_keys.contains(key)) {
+            if matches!(&*self.symbols.get(id), Sym::Inst(key) if init_keys.contains(key)) {
                 self.data_roots.extend_from_slice(&f.data_refs);
             }
         }
@@ -3653,14 +3650,11 @@ impl Module {
                     .ok_or_else(|| undefined(&id))
             })
             .collect::<StageResult<_>>()?;
-        let mut helpers: Vec<_> = self
-            .funcs
-            .iter()
-            .enumerate()
-            .filter_map(|(k, f)| {
+        let mut helpers: Vec<_> = (0..=u32::MAX)
+            .map(SymId)
+            .zip(&self.funcs)
+            .filter_map(|(id, f)| {
                 let f = f.as_ref()?;
-                // ruled out: these positions index interned u32 symbols.
-                let id = SymId(u32::try_from(k).expect("symbols"));
                 matches!(&*self.symbols.get(id), Sym::Helper(_)).then_some((id, f))
             })
             .collect();
