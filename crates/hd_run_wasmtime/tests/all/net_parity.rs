@@ -6,7 +6,7 @@ use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::support::*;
 use hd_run::{Engine, Grants, HostSetup, Instance, Limit, Limits, Outcome};
@@ -56,6 +56,84 @@ fn handle(p: &mut Program, method: &str, args: &[i32], payload: Option<&[u8]>, e
         ),
         expected,
     );
+}
+
+/// Sends the live listener's local-address reply as a length-prefixed
+/// packet on a control stream. The loopback reply occupies at most 14 bytes
+/// (status, host length, nine host bytes, and a three-byte u16 port), so both
+/// the packet length and TCP bytes-argument length fit one wire byte.
+fn report_listener_address(p: &mut Program, listener: i32, control: i32) {
+    let address = p.import(
+        "hd:Net",
+        "TcpListener.local_address",
+        &[ValType::I32],
+        &[ValType::I32],
+    );
+    let write = p.import(
+        "hd:Net",
+        "TcpStream.write.start",
+        &[ValType::I32, ValType::I32],
+        &[ValType::I32, ValType::I32],
+    );
+    let block = p.import("hd:rt", "block", &[], &[ValType::I32]);
+    let finish = p.import(
+        "hd:Net",
+        "TcpStream.write.finish",
+        &[ValType::I32],
+        &[ValType::I32],
+    );
+    p.instructions(&[
+        I::I32Const(listener),
+        I::Call(address),
+        I::LocalSet(0),
+        I::I32Const(2),
+        I::I32Const(0),
+        I::LocalGet(0),
+        I::MemoryCopy {
+            src_mem: 0,
+            dst_mem: 0,
+        },
+        I::I32Const(1),
+        I::LocalGet(0),
+        I::I32Store8(MEM),
+        I::I32Const(0),
+        I::LocalGet(0),
+        I::I32Const(1),
+        I::I32Add,
+        I::I32Store8(MEM),
+        I::I32Const(control),
+        I::LocalGet(0),
+        I::I32Const(2),
+        I::I32Add,
+        I::Call(write),
+        I::LocalSet(0),
+        I::LocalSet(1),
+        I::LocalGet(1),
+        I::If(wasm_encoder::BlockType::Empty),
+        I::Call(block),
+        I::Drop,
+        I::LocalGet(0),
+        I::Call(finish),
+        I::LocalSet(0),
+        I::End,
+    ]);
+    p.dump();
+    p.expected.push(vec![0]);
+}
+
+fn reported_listener_address(control: &mut TcpStream) -> SocketAddr {
+    use hd_run_wasmtime::internals::codec::Dec;
+    let mut length = [0];
+    control.read_exact(&mut length).unwrap();
+    let mut bytes = vec![0; usize::from(length[0])];
+    control.read_exact(&mut bytes).unwrap();
+    let mut d = Dec::new(&bytes);
+    assert_eq!(d.leb().unwrap(), 0);
+    let host = d.str().unwrap();
+    assert_eq!(host, "127.0.0.1");
+    let port = u16::try_from(d.leb().unwrap()).unwrap();
+    assert_ne!(port, 0);
+    SocketAddr::new(host.parse().unwrap(), port)
 }
 
 /// A `Duration?` of `millis` milliseconds, or `.None`.
@@ -181,71 +259,41 @@ fn tcp_binary_write_read_zero_partial_reads_eof_and_disposal() {
 #[test]
 fn tcp_listener_accept_write_close_and_disposed_accept() {
     let scratch = scratch();
-    // The ABI exposes no listener local_addr, so the peer needs a selected
-    // port before the guest binds it. This setup still requires a lease
-    // handoff; cleanup tests below never rebind a released guest port.
-    let address = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
+    let control = TcpFixture::new(|mut control| {
+        let address = reported_listener_address(&mut control);
+        let mut peer = TcpStream::connect_timeout(&address, Duration::from_secs(10)).unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        peer.write_all(b"x").unwrap();
+        let mut bytes = Vec::new();
+        peer.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, b"ack");
+    });
     let mut p = Program::new();
-    open(&mut p, "listen", "127.0.0.1", address.port(), vec![0, 1]);
-    handle(&mut p, "TcpListener.accept", &[1], None, vec![0, 2]);
-    handle(&mut p, "TcpStream.read", &[2, 1], None, vec![0, 1, b'x']);
+    open(&mut p, "listen", "127.0.0.1", 0, vec![0, 1]);
+    open(
+        &mut p,
+        "connect",
+        "127.0.0.1",
+        control.address.port(),
+        vec![0, 2],
+    );
+    report_listener_address(&mut p, 1, 2);
+    handle(&mut p, "TcpListener.accept", &[1], None, vec![0, 3]);
+    handle(&mut p, "TcpStream.read", &[3, 1], None, vec![0, 1, b'x']);
     handle(
         &mut p,
         "TcpStream.write",
-        &[2],
+        &[3],
         Some(&Enc::default().bytes(b"ack").0),
         vec![0],
     );
-    handle(&mut p, "TcpStream.close", &[2], None, vec![0]);
+    handle(&mut p, "TcpStream.close", &[3], None, vec![0]);
     handle(&mut p, "TcpListener.close", &[1], None, vec![0]);
     handle(&mut p, "TcpListener.accept", &[1], None, vec![1, CLOSED]);
     handle(&mut p, "TcpListener.close", &[1], None, vec![1, CLOSED]);
-    let clients = Mutex::new(Vec::new());
-    assert_program(&scratch, p, vec![], || {
-        clients.lock().unwrap().push(std::thread::spawn(move || {
-            // Generous start bound: under load (e.g. conformance running
-            // alongside) the guest engine can take many seconds to compile
-            // and bind. The test proves accept/write/close framing, not fast
-            // startup; the peer polls until the listener appears.
-            //
-            // The second engine's peer may first reach the first engine's
-            // closed listener: an unrelated test's child can hold it
-            // between its fork and its exec (see `CHILD_SPAWN`). That
-            // listener never accepts, and resets the connection once the
-            // child execs; the peer then connects again.
-            let deadline = Instant::now() + Duration::from_secs(20);
-            let bytes = loop {
-                assert!(
-                    Instant::now() < deadline,
-                    "listener fixture starts before its deadline"
-                );
-                let Ok(mut peer) = TcpStream::connect_timeout(&address, Duration::from_millis(50))
-                else {
-                    std::thread::sleep(Duration::from_millis(5));
-                    continue;
-                };
-                peer.set_read_timeout(Some(Duration::from_secs(10)))
-                    .unwrap();
-                let mut bytes = Vec::new();
-                match peer
-                    .write_all(b"x")
-                    .and_then(|()| peer.read_to_end(&mut bytes))
-                {
-                    Ok(_) => break bytes,
-                    Err(error)
-                        if bytes.is_empty() && error.kind() != std::io::ErrorKind::WouldBlock => {}
-                    Err(error) => panic!("the peer's exchange failed: {error}"),
-                }
-            };
-            assert_eq!(bytes, b"ack");
-        }));
-    });
-    for client in clients.into_inner().unwrap() {
-        client.join().unwrap();
-    }
+    handle(&mut p, "TcpStream.close", &[2], None, vec![0]);
+    assert_program(&scratch, p, vec![], || {});
 }
 
 #[test]
@@ -1158,17 +1206,10 @@ fn zero_bound_udp_receive_returns_peer_datagram_queued_before_the_probe() {
 #[test]
 fn zero_bound_accept_returns_peer_connection_queued_before_the_probe() {
     let scratch = scratch();
-    let address = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
-    // The old guest-only 50 ms sleep did not establish that the peer
-    // thread had connected. A separate control stream acknowledges an
-    // actual completed connect before the guest probes its listener.
+    // A live control stream reports the actual bound address and acknowledges
+    // a completed connect before the guest probes its listener.
     let control = TcpFixture::new(move |mut control| {
-        let mut go = [0; 2];
-        control.read_exact(&mut go).unwrap();
-        assert_eq!(&go, b"go");
+        let address = reported_listener_address(&mut control);
         let _queued = TcpStream::connect_timeout(&address, Duration::from_secs(10)).unwrap();
         control.write_all(b"q").unwrap();
         // Keep the queued peer alive until the guest closes its accepted
@@ -1178,7 +1219,7 @@ fn zero_bound_accept_returns_peer_connection_queued_before_the_probe() {
         assert!(rest.is_empty());
     });
     let mut p = Program::new();
-    open(&mut p, "listen", "127.0.0.1", address.port(), vec![0, 1]);
+    open(&mut p, "listen", "127.0.0.1", 0, vec![0, 1]);
     set_timeout(&mut p, "TcpListener", 1, Some(0));
     open(
         &mut p,
@@ -1187,13 +1228,7 @@ fn zero_bound_accept_returns_peer_connection_queued_before_the_probe() {
         control.address.port(),
         vec![0, 2],
     );
-    handle(
-        &mut p,
-        "TcpStream.write",
-        &[2],
-        Some(&Enc::default().bytes(b"go").0),
-        vec![0],
-    );
+    report_listener_address(&mut p, 1, 2);
     handle(
         &mut p,
         "TcpStream.read",

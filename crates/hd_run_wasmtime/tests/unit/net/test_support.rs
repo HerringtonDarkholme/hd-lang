@@ -146,6 +146,24 @@ impl Net {
         i64::try_from(d.leb().unwrap()).unwrap()
     }
 
+    /// The port of a live listener, obtained through the host's public ABI.
+    pub(crate) fn listener_port(&mut self, handle: i64) -> u16 {
+        let reply = self
+            .call(
+                "TcpListener.local_address",
+                &[handle],
+                &[],
+                &Grants::default(),
+            )
+            .unwrap();
+        let mut d = Dec::new(reply.done());
+        assert_eq!(d.leb().unwrap(), 0);
+        assert_eq!(d.str().unwrap(), "127.0.0.1");
+        let port = u16::try_from(d.leb().unwrap()).unwrap();
+        assert_ne!(port, 0);
+        port
+    }
+
     /// Reads exactly `count` bytes from `handle`, `max` at a time: TCP
     /// returns at most `max` bytes, not an application message.
     pub(crate) fn read_n(&mut self, handle: i64, count: usize, max: i64) -> Vec<u8> {

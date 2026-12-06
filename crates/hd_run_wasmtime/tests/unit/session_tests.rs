@@ -1322,10 +1322,6 @@ fn a_rebuilt_session_runs_no_child_again() {
 #[test]
 fn a_stop_during_accept_cancels_the_input() {
     use std::time::{Duration, Instant};
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|l| l.local_addr())
-        .expect("a free port")
-        .port();
     let inputs = [
         "use std.net.{Net, NetError}\n".to_owned(),
         include_str!("programs/repl/a_stop_during_accept_cancels_the_input.hd").to_owned(),
@@ -1336,7 +1332,7 @@ fn a_stop_during_accept_cancels_the_input() {
         for input in &inputs {
             assert_eq!(repl.input(input), Outcome::Exit(0), "{}", text(&io.err));
         }
-        let built = repl.build(&format!("x := accept_one!({port})\n"));
+        let built = repl.build("x := accept_one!(0)\n");
         let stopping = {
             let stopper = stopper.clone();
             std::thread::spawn(move || {
