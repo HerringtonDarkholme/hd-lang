@@ -349,7 +349,7 @@ fn prepare_graph(
                 &provider.library,
                 sum,
             )
-            .map_err(|e| vec![e.diag()])?;
+            .map_err(|e| vec![e.for_trait(&provider.trait_path).diag()])?;
         }
     }
     Ok(())

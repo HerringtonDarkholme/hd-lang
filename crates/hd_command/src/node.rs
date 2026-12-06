@@ -105,6 +105,10 @@ impl Refusal {
         Self(code, message.into())
     }
 
+    pub(crate) fn for_trait(self, name: &str) -> Self {
+        Self(self.0, format!("{}; trait `{name}`", self.1))
+    }
+
     /// The refusal as the diagnostic `hd` reports.
     pub(crate) fn diag(&self) -> crate::report::Diag {
         crate::report::Diag::error(self.0, &self.1)
@@ -203,7 +207,8 @@ pub(crate) fn manifest_c_libraries(
             &program
                 .ok_or_else(|| "no consumer package for native asset pin".to_owned())?
                 .dependency_sums,
-        )?;
+        )
+        .map_err(|error| error.for_trait(&name))?;
         selected.push(CLibrary {
             module: interface.module.clone(),
             path,

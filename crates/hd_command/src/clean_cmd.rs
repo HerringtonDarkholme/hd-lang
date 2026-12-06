@@ -153,6 +153,15 @@ fn remove(path: &Path) -> Result<(), String> {
     let meta = path
         .symlink_metadata()
         .map_err(|e| format!("{}: {e}", path.display()))?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileTypeExt as _;
+        // Windows directory links require RemoveDirectory, unlike file links.
+        // Inspect the link itself; neither operation visits its target.
+        if meta.file_type().is_symlink_dir() {
+            return std::fs::remove_dir(path).map_err(|e| format!("{}: {e}", path.display()));
+        }
+    }
     if meta.is_dir() {
         make_writable(path);
         std::fs::remove_dir_all(path).map_err(|e| format!("{}: {e}", path.display()))
@@ -184,5 +193,28 @@ fn make_writable(dir: &Path) {
                 make_writable(&entry.path());
             }
         }
+    }
+}
+
+#[cfg(all(test, any(unix, windows)))]
+mod tests {
+    #[test]
+    fn cleaning_a_directory_link_preserves_its_target() -> Result<(), String> {
+        let scratch = hd_deps::Cache::new(crate::cache_root()).scratch()?;
+        let target = scratch.path.join("target");
+        let link = scratch.path.join("obj");
+        std::fs::create_dir(&target).map_err(|e| e.to_string())?;
+        std::fs::write(target.join("keep"), b"retained").map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&target, &link).map_err(|e| e.to_string())?;
+        #[cfg(windows)]
+        std::os::windows::fs::symlink_dir(&target, &link).map_err(|e| e.to_string())?;
+        super::remove(&link)?;
+        assert!(link.symlink_metadata().is_err());
+        assert_eq!(
+            std::fs::read(target.join("keep")).map_err(|e| e.to_string())?,
+            b"retained"
+        );
+        Ok(())
     }
 }
