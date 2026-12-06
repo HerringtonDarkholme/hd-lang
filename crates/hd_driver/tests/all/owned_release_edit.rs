@@ -199,3 +199,30 @@ fn a_warm_release_walk_decodes_only_the_inlined_bodies_whose_passes_run() {
     );
     assert_eq!(warm.counters.inlined_decoded, ["own/main/main"]);
 }
+
+/// A release build keys each component's owned form, never a node's, so
+/// its ownership walks probe the store for no node, cold or warm
+/// (#2826); a dev build, which keys each node's, probes for them.
+#[test]
+fn a_release_walk_probes_the_store_for_no_owned_node() {
+    let store = MemoryStore::default();
+    let cold = build(&store, &program(3, 1));
+    assert_eq!(cold.counters.owned_probes, 0);
+    let warm = build(&store, &program(3, 2));
+    assert_eq!(warm.counters.owned_probes, 0);
+    let mut src = MemorySources::default();
+    for (path, text) in &program(3, 1) {
+        src.insert(path, text);
+    }
+    let dev_store = MemoryStore::default();
+    let host = hd_testkit::serial_host(&src, &dev_store);
+    let goal = Goal::Program {
+        entry: "main".into(),
+    };
+    let dev = build_packages(&host, "own", &Packages::default(), &goal);
+    assert!(
+        dev.counters.owned_probes > 100,
+        "{}",
+        dev.counters.owned_probes
+    );
+}

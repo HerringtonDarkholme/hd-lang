@@ -4271,6 +4271,13 @@ impl Run<'_> {
     /// `None` where a build may not share it: an item's own body's
     /// ([`Run::owned_std_key`], [`Run::package_owned_key`]), or a generic
     /// instance's ([`Run::instance_owned_key`]).
+    /// Whether a node's owned form may have a key ([`Run::owned_key`]):
+    /// release keys a component's instead (`reuse`), so its walk probes
+    /// the store for none.
+    fn keys_owned(&self) -> bool {
+        self.summaries.is_none()
+    }
+
     fn owned_key(&self, env: &Env<'_>, n: Node) -> Option<Hash128> {
         if n.1 != TyList::EMPTY {
             let supplied = env.supplied_member(n).map(|(family, at)| (family.hash, at));
@@ -4627,6 +4634,7 @@ impl Run<'_> {
     /// independent of the walk's order: the key and the entry are
     /// functions of the node and the unchanged bodies.
     fn probe_owned(&self, env: &Env<'_>, n: Node) -> Option<OwnedProbe> {
+        lock(&self.counters).owned_probes += 1;
         let owned = if n.1 == TyList::EMPTY {
             self.lazy_body(env.p, n.0)
                 .is_none_or(|b| b.owned.get().is_some())
@@ -4741,8 +4749,12 @@ impl Run<'_> {
                     }
                     (key, stored)
                 } else {
+                    if !self.keys_owned() {
+                        return false;
+                    }
                     #[cfg(feature = "testing")]
                     test_hooks::serial_probe();
+                    lock(&self.counters).owned_probes += 1;
                     let key = self.owned_key(env, n);
                     (key, key.and_then(|key| self.stored_owned(p, key)))
                 };
@@ -4960,6 +4972,9 @@ impl Run<'_> {
     /// cost: one probe per fresh callee, on the task's threads, and one
     /// store of each hit's owned form on this thread.
     fn probe_callees(&self, p: &ProgramTables, callees: &[Node]) {
+        if !self.keys_owned() {
+            return;
+        }
         let mut fresh = fresh_callees(p, callees);
         while fresh.len() >= PROBE_BATCH {
             let got = hd_sched::par_map(&fresh, |&c| {
