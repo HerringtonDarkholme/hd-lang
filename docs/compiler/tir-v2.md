@@ -486,10 +486,14 @@ hash; a later dev build takes it while each still hashes the same
 stored the same way, keyed by its instance key and its generic body's
 TIR hash (a compiler-supplied member's by its family's hash), with the
 bodies its instance's folded and inlined form read
-(`Run::instance_owned_key`, #2106). A release build stores none, since
-its passes read callees' summaries. After a body edit, the passes run on
-the edited bodies, the bodies that read them, and the instances of
-either.
+(`Run::instance_owned_key`, #2106). A release build stores each
+component of the walk instead, keyed by its members' identities, keys
+and inlined hashes, with the callee-summary queries its passes made and
+their answers, as rustc's dep graph records a query's reads; a later
+release build takes it while every answer is the same and replays what
+the passes wrote (`own/reuse.rs`, #2826). After a body edit, the passes
+run on the edited bodies, the bodies that read them or their summaries,
+and the instances of either.
 
 Dev and release run the passes from one driver, `Run::owned_bottom_up`:
 the first time collection asks for a body, the walk owns it and what it

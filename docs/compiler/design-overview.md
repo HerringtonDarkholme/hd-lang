@@ -70,7 +70,7 @@ run-input key hits (`hd_driver/src/package_result.rs`).
 | Coherence | impl heads of the traits whose `coh_key` changed | `overlapping-impl` | one task over changed traits | `coh` part of `graph` | trait path plus sorted head hashes |
 | Init order | init summaries of a unit's modules | statement order, `top-level-read-before-initialization` | unit | `init` part of `graph` | `init_key` |
 | Package result | all of the above | sorted diagnostics, summary | package | no | |
-| Collect, Link | TIR, interfaces | Wasm | program | `link` per program; `owned` per std or package body and per generic instance in a dev build | `prog_key`; `owned_std_key`, `package_owned_key`, `instance_owned_key` |
+| Collect, Link | TIR, interfaces | Wasm | program | `link` per program; `owned` per std or package body and per generic instance in a dev build, per walk component with its recorded summary reads in a release build | `prog_key`; `owned_std_key`, `package_owned_key`, `instance_owned_key` |
 
 `Coherence` (`hd_driver::Run::coherence`) runs when any
 interface changes, and checks again only the traits whose `coh_key`
