@@ -175,14 +175,14 @@ fn compute_params(input: &Input<'_>, b: &hd_tir::ir::Body) -> Option<Arc<[Option
     let mut found: HashMap<usize, Mem> = HashMap::default();
     let mut counted: HashMap<usize, hd_types::Ty> = HashMap::default();
     for &l in &locals {
-        let ty = b.local_ty[l];
+        let ty = b.local_ty[l.idx()];
         if matches!(by_address(pool, env, ty), Ok(true))
             && let Ok(m) = crate::layout::mem(pool, env, ty)
         {
             if crate::layout::tracked(pool, env, ty) || crate::layout::holds_drop(pool, env, ty) {
-                counted.insert(l, ty);
+                counted.insert(l.idx(), ty);
             }
-            found.insert(l, m);
+            found.insert(l.idx(), m);
         }
     }
     if found.is_empty() {
@@ -234,7 +234,7 @@ fn compute_params(input: &Input<'_>, b: &hd_tir::ir::Body) -> Option<Arc<[Option
     if found.is_empty() {
         return None;
     }
-    Some(locals.iter().map(|l| found.remove(l)).collect())
+    Some(locals.iter().map(|l| found.remove(&l.idx())).collect())
 }
 
 /// Whether each proper prefix of field path `proj` into a value of `ty`

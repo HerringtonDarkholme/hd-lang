@@ -1138,7 +1138,7 @@ impl Em<'_, '_, '_> {
                 continue;
             }
             let o = match (k, root_obj, slot, &read) {
-                (ROOT, Some((PlaceRoot::Local(l), _)), _, _) => self.cell_of(l.idx())?,
+                (ROOT, Some((PlaceRoot::Local(l), _)), _, _) => self.cell_of(l)?,
                 (ROOT, _, Some(at), _) => {
                     let o = self.f.local(Val::I32);
                     self.f.address(at);

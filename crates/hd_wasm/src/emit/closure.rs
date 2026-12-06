@@ -13,7 +13,7 @@
 
 use crate::op::Op as I;
 use hd_base::SliceSort as _;
-use hd_base::StageResult;
+use hd_base::{LocalId, StageResult};
 use hd_mono::Target;
 use hd_tir::ir::{Body, CaptureMode, NONE, Storage, Tag, box_word, local_flags};
 use hd_types::{Ty, TyData};
@@ -43,8 +43,8 @@ pub(super) fn closure_of(input: &crate::Input<'_>, b: &Body, ci: usize) -> (usiz
 /// The immutable name introduced by this closure itself. Its declaration
 /// and closure share a syntax node; other captures do not. Address-taking
 /// keeps the independently addressable cell and its existing ownership.
-pub(super) fn self_local(recursive: &hd_tir::own::RecursiveBindings, ci: usize) -> Option<usize> {
-    recursive.self_local(ci).map(hd_base::LocalId::idx)
+pub(super) fn self_local(recursive: &hd_tir::own::RecursiveBindings, ci: usize) -> Option<LocalId> {
+    recursive.self_local(ci)
 }
 
 /// The captures of closure instruction `ci`: each local, and whether it
@@ -53,7 +53,7 @@ pub(super) fn captures(
     b: &Body,
     ci: usize,
     recursive: &hd_tir::own::RecursiveBindings,
-) -> Vec<(usize, bool)> {
+) -> Vec<(LocalId, bool)> {
     hd_tir::own::closure_captures(b, ci, recursive).collect()
 }
 
@@ -73,7 +73,7 @@ fn moved_captures(b: &Body, ci: usize, recursive: &hd_tir::own::RecursiveBinding
     let (start, n) = (rec[0] as usize, rec[1] as usize);
     let own = self_local(recursive, ci);
     (start..start + n)
-        .filter(|&c| Some(b.cap_local[c].idx()) != own)
+        .filter(|&c| Some(b.cap_local[c]) != own)
         .map(|c| b.cap_mode.get(c) == Some(&CaptureMode::Move))
         .collect()
 }
@@ -104,7 +104,7 @@ impl Em<'_, '_, '_> {
     pub(super) fn env_layout(
         &self,
         ci: usize,
-        caps: &[(usize, bool)],
+        caps: &[(LocalId, bool)],
     ) -> StageResult<(Mem, Vec<Part>)> {
         // A closure's own type (`fn.closure.own-type`): its code reads the
         // environment its value's image is copied to.
@@ -113,7 +113,7 @@ impl Em<'_, '_, '_> {
         }
         let fields: Vec<(Ty, bool)> = caps
             .iter()
-            .map(|(l, shared)| (self.b.local_ty[*l], *shared))
+            .map(|(l, shared)| (self.b.local_ty[l.idx()], *shared))
             .collect();
         env_mem(self.pool(), self.env(), &fields)
     }
@@ -135,10 +135,10 @@ impl Em<'_, '_, '_> {
     /// A new cell for local `l`, holding the values `src` pushes, which
     /// the cell's count of them already covers: a local holding its
     /// address.
-    pub(super) fn new_cell(&mut self, l: usize, src: &Src) -> StageResult<u32> {
-        let kind = if self.slots.contains_key(&l) {
+    pub(super) fn new_cell(&mut self, l: LocalId, src: &Src) -> StageResult<u32> {
+        let kind = if self.slots.contains_key(&l.idx()) {
             Storage::Slot
-        } else if self.static_cells.contains(&l) {
+        } else if self.static_cells.contains(&l.idx()) {
             Storage::Static
         } else {
             Storage::Cell
@@ -177,12 +177,12 @@ impl Em<'_, '_, '_> {
             }
         }
         self.f.reason = was;
-        let at = self.make_cell(l, kind)?;
+        let at = self.make_cell(LocalId::from_raw(local), kind)?;
         // A payload nothing releases needs no clearing.
         if w & box_word::ZERO != 0 && self.needs_drop(self.b.local_ty[l]) {
             ledger!("cell/made-at-entry-unused");
             let zero = self.zero_src(l)?;
-            self.fill_cell(l, at, &zero, Some(false))?;
+            self.fill_cell(LocalId::from_raw(local), at, &zero, Some(false))?;
         }
         self.f.get(at);
         self.f.set(c);
@@ -198,9 +198,8 @@ impl Em<'_, '_, '_> {
     }
 
     /// The local holding local `l`'s cell, which its `Box` made.
-    pub(super) fn cell_of(&mut self, l: usize) -> StageResult<u32> {
-        // ruled out: TIR numbers its locals in u32.
-        Ok(self.local(u32::try_from(l).expect("locals"))?[0])
+    pub(super) fn cell_of(&mut self, l: LocalId) -> StageResult<u32> {
+        Ok(self.local(l.raw())?[0])
     }
 
     /// Gives each local of `slots` (its `Storage::Slot` rows) a slot in the function's
@@ -287,10 +286,10 @@ impl Em<'_, '_, '_> {
 
     /// A new cell of kind `kind` for local `l`, in a fresh local: a heap
     /// cell, its frame slot, or its static data. Its payload is unwritten.
-    fn make_cell(&mut self, l: usize, kind: Storage) -> StageResult<u32> {
+    fn make_cell(&mut self, l: LocalId, kind: Storage) -> StageResult<u32> {
         let at = self.f.local(Val::I32);
         if kind == Storage::Slot
-            && let Some(&off) = self.slots.get(&l)
+            && let Some(&off) = self.slots.get(&l.idx())
             && let Some(base) = self.frame_base()
         {
             ledger!(if self.susp_slots != 0 => "cell-made/susp-frame-slot" else "cell-made/stack-slot");
@@ -315,14 +314,14 @@ impl Em<'_, '_, '_> {
             return Ok(at);
         }
         ledger!("cell-made/heap");
-        let m = self.cell_mem(l)?;
-        let ty = self.b.local_ty[l];
+        let m = self.cell_mem(l.idx())?;
+        let ty = self.b.local_ty[l.idx()];
         let cyclic = self.cyclic_holding(&[ty]);
         let recursive = self.recursive_object(ty);
         let glue = self.cell_glue(ty, &m)?;
         let obj = self.new_object(m.size, glue, cyclic, recursive);
         #[cfg(feature = "checked-report")]
-        if self.input.runtime.report().is_some() && self.cells.contains_key(&l) {
+        if self.input.runtime.report().is_some() && self.cells.contains_key(&l.idx()) {
             crate::rt::checked_kind(&mut self.f, self.m, 2);
         }
         self.f.get(obj);
@@ -333,15 +332,15 @@ impl Em<'_, '_, '_> {
     /// Stores `src`, in local `l`'s cell layout, into the cell at `at`; its
     /// flag slots start `init`, or are left to the `FlagSet` that follows
     /// a store.
-    fn fill_cell(&mut self, l: usize, at: u32, src: &Src, init: Option<bool>) -> StageResult<()> {
-        let m = self.cell_mem(l)?;
+    fn fill_cell(&mut self, l: LocalId, at: u32, src: &Src, init: Option<bool>) -> StageResult<()> {
+        let m = self.cell_mem(l.idx())?;
         let part = Part {
             first: 0,
             count: m.leaves.len(),
             offset: 0,
         };
         self.store_part(at, &m, part, src)?;
-        self.init_cell_drop(at, self.b.local_ty[l], init);
+        self.init_cell_drop(at, self.b.local_ty[l.idx()], init);
         Ok(())
     }
 
@@ -350,14 +349,14 @@ impl Em<'_, '_, '_> {
     /// as the program, so no count changes it and every reference to it is
     /// one address no count reaches (`annot.handle.constants`). A checked
     /// run's teardown releases the value, as the once-cell's.
-    fn static_cell(&mut self, l: usize, at: u32) -> StageResult<()> {
-        let m = self.cell_mem(l)?;
+    fn static_cell(&mut self, l: LocalId, at: u32) -> StageResult<()> {
+        let m = self.cell_mem(l.idx())?;
         let header = crate::module::HEADER;
         let base = self.m.static_slot(header + m.size, 8);
         let addr = base + header;
         let mut bytes = self.key.0.to_le_bytes().to_vec();
-        bytes.extend_from_slice(&u32::try_from(l).expect("locals").to_le_bytes());
-        let t = self.b.local_ty[l];
+        bytes.extend_from_slice(&l.raw().to_le_bytes());
+        let t = self.b.local_ty[l.idx()];
         self.note_stored(
             hd_base::hash128(&bytes),
             t,
@@ -370,15 +369,15 @@ impl Em<'_, '_, '_> {
 
     /// Fresh locals holding local `l`'s value, read from its cell with no
     /// count of its own: a view that lives as long as the cell's value.
-    pub(super) fn cell_read(&mut self, l: usize) -> StageResult<Vec<u32>> {
-        let m = self.cell_mem(l)?;
+    pub(super) fn cell_read(&mut self, l: LocalId) -> StageResult<Vec<u32>> {
+        let m = self.cell_mem(l.idx())?;
         let c = self.cell_of(l)?;
         let ls = self.f.load_locals(c, &m.leaves);
         Ok(ls)
     }
 
     /// A plain read of a cell's local, `Read [$l]`: its values, a copy with its own count.
-    pub(super) fn cell_get(&mut self, i: u32, l: usize) -> StageResult<()> {
+    pub(super) fn cell_get(&mut self, i: u32, l: LocalId) -> StageResult<()> {
         for x in self.cell_read(l)? {
             self.f.get(x);
         }
@@ -389,19 +388,19 @@ impl Em<'_, '_, '_> {
     /// the cell its `Box` made; any other store writes the cell, counting
     /// the new value before it releases the old. `NONE` stores zeros: a recursive local function's
     /// name, declared before its closure exists.
-    pub(super) fn cell_set(&mut self, i: u32, l: usize, v: u32) -> StageResult<()> {
+    pub(super) fn cell_set(&mut self, i: u32, l: LocalId, v: u32) -> StageResult<()> {
         // The one-use initializer plan already wrote this destination;
         // its Box still controls the slot's lifetime.
         if self.placed.contains_key(&v) && self.written.contains(&v) {
             let at = self.cell_of(l)?;
-            let init = (!self.flagged(l)).then_some(true);
-            self.init_cell_drop(at, self.b.local_ty[l], init);
+            let init = (!self.flagged(l.idx())).then_some(true);
+            self.init_cell_drop(at, self.b.local_ty[l.idx()], init);
             return Ok(());
         }
         // The value in the cell's layout, with the count the cell takes.
         let src = if v == NONE {
-            self.zero_src(l)?
-        } else if self.loan_locals.contains_key(&l) {
+            self.zero_src(l.idx())?
+        } else if self.loan_locals.contains_key(&l.idx()) {
             // An immutable frame binding stores a borrowed descriptor;
             // the ownership proof keeps its source live through every use.
             Src::Ref(v)
@@ -409,10 +408,10 @@ impl Em<'_, '_, '_> {
             self.consumed(v)?
         };
         // The declaration fills the cell its `Box` made.
-        if self.cells.get(&l) == Some(&i) {
-            let c = self.local(u32::try_from(l).expect("locals"))?[0];
+        if self.cells.get(&l.idx()) == Some(&i) {
+            let c = self.local(l.raw())?[0];
             // A store the TIR flags track sets the slots after it.
-            let flagged = self.flagged(l);
+            let flagged = self.flagged(l.idx());
             return self.fill_cell(l, c, &src, (v == NONE || !flagged).then_some(v != NONE));
         }
         self.cell_put(l, &src)
@@ -421,12 +420,12 @@ impl Em<'_, '_, '_> {
     /// Replaces the value in local `l`'s cell with the values `src`
     /// pushes, in the cell's layout and with the count the cell takes,
     /// then releases the old one.
-    pub(super) fn cell_put(&mut self, l: usize, src: &Src) -> StageResult<()> {
+    pub(super) fn cell_put(&mut self, l: LocalId, src: &Src) -> StageResult<()> {
         let at = self.cell_of(l)?;
-        let m = self.cell_mem(l)?;
+        let m = self.cell_mem(l.idx())?;
         let d = Dst::Mem(at, 0, &m.leaves);
         let old = self.old_locals(d);
-        self.replace_late(d, self.b.local_ty[l], src, &old)
+        self.replace_late(d, self.b.local_ty[l.idx()], src, &old)
     }
 
     /// One count less on the cell address on the stack.
@@ -436,16 +435,16 @@ impl Em<'_, '_, '_> {
 
     /// Moves parameter `l`, whose values are in `ls`, into a new cell, or
     /// its slot (`slot_locals`): the local's locals become its address.
-    pub(super) fn param_cell(&mut self, l: usize, ls: &[u32]) -> StageResult<()> {
+    pub(super) fn param_cell(&mut self, l: LocalId, ls: &[u32]) -> StageResult<()> {
         // A parameter kept by address is copied from where it is.
-        let t = self.b.local_ty[l];
+        let t = self.b.local_ty[l.idx()];
         let src = match ls {
             &[at] if crate::layout::by_address(self.pool(), self.env(), t)? => Src::Ref(at),
             _ => Src::Locals(ls.to_vec()),
         };
         let at = self.new_cell(l, &src)?;
-        self.locals.insert(l, vec![at]);
-        self.param_vals.insert(l, ls.to_vec());
+        self.locals.insert(l.idx(), vec![at]);
+        self.param_vals.insert(l.idx(), ls.to_vec());
         Ok(())
     }
 
@@ -463,7 +462,7 @@ impl Em<'_, '_, '_> {
         let moved: Vec<bool> = moved_captures(self.b, i as usize, &self.recursive_bindings)
             .into_iter()
             .zip(&caps)
-            .map(|(mv, (l, _))| mv && !self.borrowed.contains(l))
+            .map(|(mv, (l, _))| mv && !self.borrowed.contains(&l.idx()))
             .collect();
         if let Some(repr) = self.closure_value_type(i as usize) {
             return self.closure_value(i, key, repr, &caps, &moved);
@@ -476,10 +475,10 @@ impl Em<'_, '_, '_> {
         let (m, parts) = self.env_layout(i as usize, &caps)?;
         let mut srcs = Vec::new();
         for (l, shared) in &caps {
-            let l32 = u32::try_from(*l).expect("locals");
+            let l32 = l.raw();
             srcs.push(Src::Locals(if *shared {
                 vec![self.cell_of(*l)?]
-            } else if self.is_cell(*l) {
+            } else if self.is_cell(l.idx()) {
                 // A copy of a local that lives in a cell only because a
                 // reference refers to it.
                 self.local_value(l32)?
@@ -487,7 +486,7 @@ impl Em<'_, '_, '_> {
                 self.local(l32)?
             }));
         }
-        let tys: Vec<Ty> = caps.iter().map(|(l, _)| self.b.local_ty[*l]).collect();
+        let tys: Vec<Ty> = caps.iter().map(|(l, _)| self.b.local_ty[l.idx()]).collect();
         // The literal knows whether it captures a shared cell. Its
         // value type alone cannot describe that mutable reference edge.
         let cyclic = caps.iter().any(|(_, shared)| *shared) || self.cyclic_holding(&tys);
@@ -536,7 +535,7 @@ impl Em<'_, '_, '_> {
             .map(|((c, t), _)| (c.0, *t))
         {
             if self.needs_drop(t) {
-                for x in self.local(u32::try_from(l).expect("locals"))? {
+                for x in self.local(l.raw())? {
                     self.f.zero(x);
                 }
             }
@@ -595,7 +594,7 @@ impl Em<'_, '_, '_> {
         i: u32,
         key: hd_base::Hash128,
         repr: Ty,
-        caps: &[(usize, bool)],
+        caps: &[(LocalId, bool)],
         moved: &[bool],
     ) -> StageResult<()> {
         let fields = crate::layout::members(self.pool(), self.env(), repr)?.tys[1..].to_vec();
@@ -607,10 +606,10 @@ impl Em<'_, '_, '_> {
         }
         let mut srcs = Vec::with_capacity(caps.len());
         for (l, shared) in caps {
-            let l32 = hd_tir::ir::u32_of(*l);
+            let l32 = l.raw();
             srcs.push(if *shared {
                 vec![self.cell_of(*l)?]
-            } else if self.is_cell(*l) {
+            } else if self.is_cell(l.idx()) {
                 self.local_value(l32)?
             } else {
                 self.local(l32)?
@@ -640,7 +639,7 @@ impl Em<'_, '_, '_> {
         // donate counted Copy captures (own::moves, rule 5);
         // non-Copy captures use cells and crossing closures use Fn values.
         for ((l, _), _) in caps.iter().zip(moved).filter(|(_, mv)| **mv) {
-            for x in self.local(hd_tir::ir::u32_of(*l))? {
+            for x in self.local(l.raw())? {
                 self.f.zero(x);
             }
         }
@@ -652,12 +651,12 @@ impl Em<'_, '_, '_> {
     /// a cell's address.
     pub(super) fn load_captures(&mut self, ci: usize, env: u32) -> StageResult<()> {
         if let Some(l) = self_local(&self.recursive_bindings, ci) {
-            let ls = self.local(u32::try_from(l).expect("locals"))?;
+            let ls = self.local(l.raw())?;
             self.f.get(env);
             self.f.set(ls[0]);
             if env == 0 {
                 // The caller holds this environment throughout the call.
-                self.borrowed.insert(l);
+                self.borrowed.insert(l.idx());
             }
         }
         let caps = captures(self.b, ci, &self.recursive_bindings);
@@ -670,16 +669,16 @@ impl Em<'_, '_, '_> {
             // reference to a copy points into it (a suspending code's
             // environment is read once, into its frame).
             if !shared && env == 0 {
-                self.env_caps.insert(*l, (env, p.offset));
+                self.env_caps.insert(l.idx(), (env, p.offset));
             }
-            let ls = self.local(u32::try_from(*l).expect("locals"))?;
+            let ls = self.local(l.raw())?;
             self.f
                 .load_into(env, &m.leaves[p.first..p.first + p.count], &ls);
             if *shared && env == 0 {
                 // A shared capture holds its cell's address. The
                 // environment owns the cell; writes still replace only
                 // its contents. Escaping references count themselves.
-                self.borrowed.insert(*l);
+                self.borrowed.insert(l.idx());
             }
         }
         if env == 0 && takes_captures(self.b, ci) {

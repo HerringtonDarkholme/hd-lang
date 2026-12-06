@@ -295,7 +295,7 @@ impl Em<'_, '_, '_> {
                     let from = read.map(|r| self.b.data[r as usize][0]);
                     let held = from
                         .filter(|from| from & place::BARE_LOCAL != 0)
-                        .and_then(|from| self.loan_locals.get(&bare_local(self.b, from)))
+                        .and_then(|from| self.loan_locals.get(&bare_local(self.b, from).idx()))
                         .copied();
                     self.loan_locals.insert(l, held.unwrap_or(w));
                 }
@@ -940,9 +940,8 @@ impl Em<'_, '_, '_> {
             let l = bare_local(self.b, word);
             // What a store overwrites in a cell is the value there, not
             // the cell (`hd_tir::own::elaborate`).
-            if reason == hd_tir::own::OVERWRITTEN && self.is_cell(l) {
-                let local = hd_base::LocalId::from_raw(word & !hd_tir::ir::place::BARE_LOCAL);
-                let root = hd_tir::ir::PlaceRoot::Local(local);
+            if reason == hd_tir::own::OVERWRITTEN && self.is_cell(l.idx()) {
+                let root = hd_tir::ir::PlaceRoot::Local(l);
                 return self.drop_part(&hd_tir::ir::Place {
                     root,
                     proj: Vec::new(),
@@ -951,9 +950,9 @@ impl Em<'_, '_, '_> {
             // Nothing reads the local after an exit's drop, and a store
             // writes it after an overwrite's.
             if reason == hd_tir::own::EXIT_DROP || reason == hd_tir::own::OVERWRITTEN {
-                return self.release_exit(l);
+                return self.release_exit(l.idx());
             }
-            return self.release_local(l);
+            return self.release_local(l.idx());
         }
         // A part of a local or a value (`hd_tir::own::elaborate`).
         if let Some(p) = self.b.decode_place(word).filter(|p| !p.proj.is_empty()) {
@@ -977,22 +976,23 @@ impl Em<'_, '_, '_> {
         use crate::layout::{Disc, Is, LeafOps as _};
         use hd_tir::ir::{PlaceRoot, Proj};
         let root = match p.root {
-            PlaceRoot::Local(l) => Some(l.idx()),
+            PlaceRoot::Local(l) => Some(l),
             _ => None,
         };
         // A borrowed local's value is its lender's; what it refers to is
         // not, nor what a cell it shares holds (a capture's), which each
         // sharer that overwrites it releases.
         let deref = p.proj.first() == Some(&Proj::Deref);
-        let lent = |l: usize| {
-            (self.borrowed.contains(&l) || self.loan_locals.contains_key(&l)) && !self.is_cell(l)
+        let lent = |l: hd_base::LocalId| {
+            (self.borrowed.contains(&l.idx()) || self.loan_locals.contains_key(&l.idx()))
+                && !self.is_cell(l.idx())
         };
         if !deref && root.is_some_and(lent) {
             return Ok(());
         }
         let (t, proj, base, ls) = match root {
             Some(l) if deref => {
-                let TyData::Ref { inner, .. } = self.pool().get(self.b.local_ty[l]) else {
+                let TyData::Ref { inner, .. } = self.pool().get(self.b.local_ty[l.idx()]) else {
                     return Err(hd_base::NotImplemented::bug(
                         hd_base::Stage::Emit,
                         "a cell's release through no reference",
@@ -1006,17 +1006,17 @@ impl Em<'_, '_, '_> {
                     None,
                 )
             }
-            Some(l) if self.is_cell(l) => (
-                self.b.local_ty[l],
+            Some(l) if self.is_cell(l.idx()) => (
+                self.b.local_ty[l.idx()],
                 &p.proj[..],
                 Some(self.cell_of(l)?),
                 None,
             ),
-            Some(l) if let Some(&(at, off, _)) = self.mem_locals.get(&l) => {
+            Some(l) if let Some(&(at, off, _)) = self.mem_locals.get(&l.idx()) => {
                 let base = self.f.local(Val::I32);
                 super::indirect::address(&mut self.f, at, off);
                 self.f.set(base);
-                (self.b.local_ty[l], &p.proj[..], Some(base), None)
+                (self.b.local_ty[l.idx()], &p.proj[..], Some(base), None)
             }
             _ => match self.root_locals(p)? {
                 Some((t, ls)) => (t, &p.proj[..], None, Some(ls)),
@@ -1294,26 +1294,26 @@ impl Em<'_, '_, '_> {
     /// borrow takes none and is no place's to release. The passes decide
     /// every read's mode (`verify_owned`, "decided"), so a read that is
     /// neither a move nor a borrow is a copy.
-    pub(super) fn own_local_read(&mut self, i: u32, l: usize) -> StageResult<()> {
+    pub(super) fn own_local_read(&mut self, i: u32, l: hd_base::LocalId) -> StageResult<()> {
         use hd_tir::ir::ReadMode;
         let mode = ReadMode::from_u32(self.b.data[i as usize][1]);
         // A move forwards an owned local view's count, whether its storage
         // is a Wasm local or a cell. lower_body_refs can retag the read as
         // a local reference while keeping its storage type counted.
         if mode == Some(ReadMode::Move)
-            && (self.owned_locals.contains(&l)
+            && (self.owned_locals.contains(&l.idx())
                 || ((self.local_ref(self.ty(i)) || self.fat_local_ref(self.ty(i)))
-                    && self.counted(self.b.local_ty[l])))
+                    && self.counted(self.b.local_ty[l.idx()])))
         {
             self.owned_refs.insert(i);
         }
-        if self.is_cell(l) {
+        if self.is_cell(l.idx()) {
             // A last whole-value read moves the payload out and ends the
             // cell, and a last reference takes the cell's count
             // (`docs/compiler/tir-v2.md`, "Move" rule 4): the same loads.
             return self.cell_get(i, l);
         }
-        let ls = self.local(u32::try_from(l).expect("locals"))?;
+        let ls = self.local(l.raw())?;
         // A borrow read only by parts (`drop_flags::part_read_only`) is
         // the local's own locals: its place stays while it lives, and
         // nothing zeroes it, so each part read names the local's words

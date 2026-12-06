@@ -171,7 +171,7 @@ impl Em<'_, '_, '_> {
             return Ok(None);
         }
         let reference = match (p.root, p.proj.as_slice()) {
-            (PlaceRoot::Local(l), []) if self.is_cell(l.idx()) => self.cell_of(l.idx())?,
+            (PlaceRoot::Local(l), []) if self.is_cell(l.idx()) => self.cell_of(l)?,
             (PlaceRoot::Local(l), [Proj::Deref]) => self.local_value(l.raw())?[0],
             (PlaceRoot::Value(r), [Proj::Deref]) => {
                 let at = self.f.local(Val::I32);
@@ -218,11 +218,10 @@ impl Em<'_, '_, '_> {
         let Some((target, value)) = super::shape::local_store(self.b, store as usize) else {
             return Ok(None);
         };
-        if target != local || value != i || self.is_cell(local) {
+        if target != local || value != i || self.is_cell(local.idx()) {
             return Ok(None);
         }
-        self.local(u32::try_from(local).expect("local index"))
-            .map(Some)
+        self.local(local.raw()).map(Some)
     }
 
     /// The total length the constant parts of `parts` guarantee: every

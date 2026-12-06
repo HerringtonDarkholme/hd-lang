@@ -123,19 +123,18 @@ pub fn captures<'a>(
     b: &'a Body,
     ci: usize,
     recursive: &'a RecursiveBindings,
-) -> impl Iterator<Item = (usize, bool)> + 'a {
+) -> impl Iterator<Item = (LocalId, bool)> + 'a {
     let rec = b.record(b.data[ci][1]);
     let (start, n) = (rec[0] as usize, rec[1] as usize);
-    let own = recursive.self_local(ci).map(LocalId::idx);
+    let own = recursive.self_local(ci);
     (start..start + n)
-        .map(|c| (c, b.cap_local[c].idx()))
+        .map(|c| (c, b.cap_local[c]))
         .filter(move |&(_, l)| Some(l) != own)
         .map(|(c, l)| {
-            let shares = b.cap_mode.get(c).is_some_and(|&m| {
-                recursive
-                    .capture_mode(LocalId::from_raw(crate::ir::u32_of(l)), m)
-                    .shares()
-            });
+            let shares = b
+                .cap_mode
+                .get(c)
+                .is_some_and(|&m| recursive.capture_mode(l, m).shares());
             (l, shares)
         })
 }
@@ -260,9 +259,9 @@ fn census(
     let mut copies = hd_base::HashSet::<(u32, usize)>::default();
     for i in (0..b.len()).filter(|&i| b.tags[i] == Tag::Closure) {
         for (l, s) in captures(b, i, recursive) {
-            shared[l] |= s;
+            shared[l.idx()] |= s;
             if !s {
-                copies.insert((b.data[i][0], l));
+                copies.insert((b.data[i][0], l.idx()));
             }
         }
     }
@@ -333,9 +332,9 @@ pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, framed: bool) {
             let child = b.data[i][0];
             for (l, shared) in captures(b, i, &recursive) {
                 super::flow::charge(1);
-                uses[l].extend([sub, child]);
+                uses[l.idx()].extend([sub, child]);
                 if !shared {
-                    copies.insert((child, l));
+                    copies.insert((child, l.idx()));
                 }
             }
         }
@@ -650,8 +649,14 @@ mod tests {
             CaptureMode::Move
         );
         assert_eq!(captures(&b, 0, &index).count(), 0);
-        assert_eq!(captures(&b, 1, &index).collect::<Vec<_>>(), [(1, true)]);
-        assert_eq!(captures(&b, 2, &index).collect::<Vec<_>>(), [(2, true)]);
+        assert_eq!(
+            captures(&b, 1, &index).collect::<Vec<_>>(),
+            [(LocalId::from_raw(1), true)]
+        );
+        assert_eq!(
+            captures(&b, 2, &index).collect::<Vec<_>>(),
+            [(LocalId::from_raw(2), true)]
+        );
         // An eliminated closure's retained cell is still addressable even
         // after its executable Ref has vanished.
         b.inlined.shared.push((SubId::from_raw(0), 3));

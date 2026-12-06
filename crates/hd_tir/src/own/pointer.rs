@@ -798,7 +798,7 @@ fn prepare(
     let shared = (0..b.len())
         .filter(|&ci| b.tags[ci] == Tag::Closure)
         .flat_map(|ci| super::closure_captures(b, ci, &recursive))
-        .filter_map(|(l, shared)| shared.then_some(l))
+        .filter_map(|(l, shared)| shared.then_some(l.idx()))
         .chain(
             b.inlined
                 .shared

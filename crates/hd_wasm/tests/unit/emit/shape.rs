@@ -57,7 +57,10 @@ mod tests {
     #[test]
     fn places_name_their_locals() {
         let new = reference_body();
-        assert_eq!(local_store(&new, 1), Some((0, 0)));
+        assert_eq!(
+            local_store(&new, 1),
+            Some((hd_base::LocalId::from_raw(0), 0))
+        );
         assert_eq!(ref_local(&new, 2), Some(0));
         assert_eq!(local_store(&new, 4), None);
     }

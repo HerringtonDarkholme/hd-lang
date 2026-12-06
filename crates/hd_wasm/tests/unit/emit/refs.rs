@@ -75,7 +75,7 @@ mod tests {
         let mut builder = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
         for local in [0, 7, 1024] {
             let word = builder.place(&Place::local(LocalId::from_raw(local)));
-            assert_eq!(bare_local(builder.body(), word), local as usize);
+            assert_eq!(bare_local(builder.body(), word), LocalId::from_raw(local));
         }
     }
 
