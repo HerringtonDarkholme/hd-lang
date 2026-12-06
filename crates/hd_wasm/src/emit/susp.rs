@@ -1599,7 +1599,11 @@ pub(super) fn finish(
     // runs, and a started frame is never freed (pinned below).
     // and the flags its drop before the first poll tests.
     let (cold_flags, owned) = em.cold_reads();
-    for v in cold_flags.iter().filter_map(|f| em.locals.get(f)).flatten() {
+    for v in cold_flags
+        .iter()
+        .filter_map(|f| em.locals.get(&f.idx()))
+        .flatten()
+    {
         selected[*v as usize] = true;
     }
     for local in em
@@ -1667,7 +1671,8 @@ pub(super) fn finish(
         em.f.op(I::End);
     }
     let mut places: Vec<(usize, Vec<u32>)> = Vec::new();
-    for l in owned.into_iter().chain(cold_flags.iter().copied()) {
+    for local in owned.into_iter().chain(cold_flags.iter().copied()) {
+        let l = local.idx();
         if !em.loan_locals.contains_key(&l)
             && !em.borrowed.contains(&l)
             && let Some(ls) = em.locals.get(&l)
@@ -1721,10 +1726,7 @@ pub(super) fn finish(
         let reason = em.required_stated_count(
             Tag::Release,
             CountAt::FrameDrop,
-            CountPart::Referent(super::required(
-                u32::try_from(saved.local).ok(),
-                "TIR parameter IDs fit u32",
-            )),
+            CountPart::Referent(saved.local.raw()),
         );
         em.because(reason, |em| {
             for (conditional, held) in saved.conditional.iter().copied().zip(loaded) {
@@ -1873,7 +1875,7 @@ pub(super) fn finish(
             em.frame_refs.clone()
         };
         for saved in counted {
-            let values = arrived(em, saved.local);
+            let values = arrived(em, saved.local.idx());
             let mut active = Vec::with_capacity(saved.plan.guards.len());
             // Each shared predicate is evaluated once. Nested tests stay
             // under their parent's test; raw inactive payloads are never read.
@@ -1904,10 +1906,7 @@ pub(super) fn finish(
             let reason = em.required_stated_count(
                 Tag::Retain,
                 CountAt::Cold,
-                CountPart::Referent(super::required(
-                    u32::try_from(saved.local).ok(),
-                    "TIR parameter IDs fit u32",
-                )),
+                CountPart::Referent(saved.local.raw()),
             );
             for (conditional, held) in saved.conditional.iter().copied().zip(&saved.held) {
                 if conditional {
@@ -1940,7 +1939,11 @@ pub(super) fn finish(
             }
         }
         // A cold frame's owners are whole: the flags its drop tests start set.
-        for &v in cold_flags.iter().filter_map(|f| em.locals.get(f)).flatten() {
+        for &v in cold_flags
+            .iter()
+            .filter_map(|f| em.locals.get(&f.idx()))
+            .flatten()
+        {
             if let Some((at, val)) = at_of(v) {
                 em.f.get(fr);
                 em.f.i32(1);
@@ -2375,7 +2378,7 @@ fn ready_poll(
         let reason = em.required_stated_count(
             Tag::Release,
             CountAt::Exit,
-            CountPart::Referent(hd_tir::ir::u32_of(saved.local)),
+            CountPart::Referent(saved.local.raw()),
         );
         for (conditional, held) in saved.conditional.iter().copied().zip(saved.held) {
             let (offset, value) = super::required(

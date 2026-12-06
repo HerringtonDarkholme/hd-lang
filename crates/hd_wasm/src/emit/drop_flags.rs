@@ -11,7 +11,7 @@
 use std::rc::Rc;
 
 use hd_base::SliceSort as _;
-use hd_base::StageResult;
+use hd_base::{LocalId, StageResult};
 use hd_tir::ir::{Place, PlaceRoot, Proj, Ref, Tag};
 use hd_types::Ty;
 
@@ -334,7 +334,7 @@ impl Em<'_, '_, '_> {
     /// The locals a frame's drop before its first poll reads, its root's
     /// cancel block (`hd_tir::own::elaborate`): the flag locals it tests,
     /// then the owners it releases. One walk of the block.
-    pub(super) fn cold_reads(&self) -> (Vec<usize>, Vec<usize>) {
+    pub(super) fn cold_reads(&self) -> (Vec<LocalId>, Vec<LocalId>) {
         let (mut flags, mut owners) = (Vec::new(), Vec::new());
         let root = self.b.sub_root[usize::from(self.sub_id)];
         let mut stack: Vec<u32> = self.b.cancel_block(root).into_iter().collect();
@@ -342,7 +342,7 @@ impl Em<'_, '_, '_> {
             for &m in self.b.record(self.b.data[blk as usize][0]) {
                 let [a, w] = self.b.data[m as usize];
                 let local = |p: Option<Place>| match p.map(|p| p.root) {
-                    Some(PlaceRoot::Local(l)) => Some(l.idx()),
+                    Some(PlaceRoot::Local(l)) => Some(l),
                     _ => None,
                 };
                 let tag = self.b.tags[m as usize];
@@ -356,18 +356,9 @@ impl Em<'_, '_, '_> {
             }
         }
         for v in [&mut flags, &mut owners] {
-            v.sort_stable();
+            v.sort_stable_by_key(|l| l.raw());
             v.dedup();
         }
         (flags, owners)
-    }
-
-    pub(super) fn local_place(local: usize) -> Place {
-        Place {
-            root: PlaceRoot::Local(hd_base::LocalId::from_raw(
-                u32::try_from(local).expect("local"),
-            )),
-            proj: Vec::new(),
-        }
     }
 }

@@ -42,7 +42,7 @@ mod frame_ref_tests {
                 .collect(),
         };
         let mut f = Func::default();
-        let saved = FrameRefs::new(0, plan, &mut f);
+        let saved = FrameRefs::new(hd_base::LocalId::from_raw(0), plan, &mut f);
         assert_eq!(saved.plan.refs.len(), 1_000);
         assert_eq!(saved.held.len(), 1);
         assert_eq!(f.locals, [Val::I32]);
@@ -66,7 +66,7 @@ mod frame_ref_tests {
             ],
         };
         let mut f = Func::default();
-        let saved = FrameRefs::new(0, plan, &mut f);
+        let saved = FrameRefs::new(hd_base::LocalId::from_raw(0), plan, &mut f);
         assert_eq!(saved.held.len(), 2);
         assert_eq!(saved.slots, [0, 1]);
         assert_eq!(saved.conditional, [false, false]);

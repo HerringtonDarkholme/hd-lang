@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::op::Op as Instruction;
 use crate::op::Op as I;
-use hd_base::{DefId, Hash128, HashMap, InstId, StageResult};
+use hd_base::{DefId, Hash128, HashMap, InstId, LocalId, StageResult};
 use hd_mono::{ProgramEnv, Sub, Target, TargetKind, subst};
 use hd_tir::ir::count::{At as CountAt, Info as CountInfo, Part as CountPart};
 use hd_tir::ir::{
@@ -615,7 +615,7 @@ fn body_func<'i>(
                 }
                 let plan = crate::frame_referents::for_type(em.pool(), em.env(), t);
                 if !plan.refs.is_empty() {
-                    em.frame_refs.push(FrameRefs::new(l.idx(), plan, &mut em.f));
+                    em.frame_refs.push(FrameRefs::new(l, plan, &mut em.f));
                 }
             }
         }
@@ -1192,7 +1192,7 @@ struct MapProbe {
 
 #[derive(Clone)]
 pub struct FrameRefs {
-    local: usize,
+    local: LocalId,
     pub plan: crate::frame_referents::Plan,
     /// One saved pointer per physical reference slot; zero means it was inactive
     /// when constructed, independent of later parameter-tag mutations.
@@ -1206,7 +1206,7 @@ pub struct FrameRefs {
 }
 
 impl FrameRefs {
-    pub fn new(local: usize, plan: crate::frame_referents::Plan, f: &mut Func) -> Self {
+    pub fn new(local: LocalId, plan: crate::frame_referents::Plan, f: &mut Func) -> Self {
         let mut index = HashMap::default();
         let mut held = Vec::new();
         let mut conditional = Vec::new();
