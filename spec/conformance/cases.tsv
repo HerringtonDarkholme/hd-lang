@@ -8062,6 +8062,15 @@ std/url/coverage/invalid-url-display-includes-ordinary-input.hd	runtime	accept	s
 std/url/coverage/missing-base-display-includes-the-reference.hd	runtime	accept	std/url.md#r-std-url.url-error.display-relative
 std/url/coverage/url-errors-support-structural-equality-and-debug.hd	runtime	accept	std/url.md#r-std-url.url-error.traits
 std/url/coverage/invalid-user-info-display-redacts-and-recommends-authorization.hd	runtime	accept	std/url.md#r-std-url.url-error.display-user-info
+std/thread/coverage/spawn-runs-a-send-closure-and-returns-a-typed-handle.hd	runtime	accept	std/thread.md#r-std-thread.spawn
+std/thread/coverage/spawn-result-is-preserved-by-the-inline-fallback.hd	runtime	accept	std/thread.md#r-std-thread.spawn.here
+std/thread/coverage/a-scope-is-not-copy.hd	type	reject:use-of-moved-value	std/thread.md#r-std-thread.scope.not-copy
+std/thread/coverage/a-handle-is-not-copy.hd	type	reject:use-of-moved-value	std/thread.md#r-std-thread.scope.not-copy
+std/thread/coverage/only-scope-can-construct-a-scope.hd	type	reject:private-member	std/thread.md#r-std-thread.scope.not-copy
+std/thread/coverage/unjoined-handles-drop-their-values-before-the-scope-returns.hd	runtime	accept	std/thread.md#r-std-thread.handle.drop
+std/thread/coverage/a-handle-joins-after-its-scope-has-ended.hd	runtime	accept	std/thread.md#r-std-thread.handle.outlives
+std/thread/coverage/background-result-is-preserved-by-the-inline-fallback.hd	runtime	accept	std/thread.md#r-std-thread.background.here
+std/thread/coverage/cancelling-background-does-not-wait-for-a-blocked-thread.hd	runtime	accept	std/thread.md#r-std-thread.background.cancel
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

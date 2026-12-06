@@ -1,0 +1,5 @@
+# test: only scope constructs a Scope
+use std.thread.Scope
+
+fn forge() -> void:
+    _ := Scope { threads: [] } # diagnostic: private-member

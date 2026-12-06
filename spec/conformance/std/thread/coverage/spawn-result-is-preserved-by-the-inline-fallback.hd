@@ -1,0 +1,12 @@
+# test: spawn.here
+use std.thread.{Scope, scope}
+use std.testing.assert_equal
+
+pub fn main() -> void:
+    value := [3, 1, 2]
+    total := scope(fn(s: &mut Scope) -> usize:
+        handle := s.spawn(fn() -> usize: value[0] + value[1] + value[2])
+        handle.join()
+    )
+    assert_equal(total, 6, reason="the closure result is identical when the host runs it inline")
+    assert_equal(value, [3, 1, 2], reason="crossing owns its buffer without changing the caller")

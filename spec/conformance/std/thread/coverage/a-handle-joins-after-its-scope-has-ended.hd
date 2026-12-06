@@ -1,0 +1,14 @@
+# test: handle.outlives
+use std.thread.{Handle, Scope, scope}
+use std.testing.assert_equal
+
+pub fn main() -> void:
+    handle := scope(fn(s: &mut Scope) -> Handle[string]:
+        text := "kept result"
+        s.spawn(fn() -> string: text)
+    )
+    assert_equal(
+        handle.join(),
+        "kept result",
+        reason="ended thread keeps its result for the surviving handle",
+    )

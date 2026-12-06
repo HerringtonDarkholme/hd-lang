@@ -1,0 +1,6 @@
+# test: scope.not-copy
+use std.thread.Scope
+
+fn duplicate(value: Scope) -> void:
+    moved := value
+    again := value # diagnostic: use-of-moved-value

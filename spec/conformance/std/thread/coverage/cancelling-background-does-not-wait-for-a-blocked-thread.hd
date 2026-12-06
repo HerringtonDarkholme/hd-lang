@@ -1,0 +1,32 @@
+# test: cancelling background returns while its thread is blocked behind a mutex gate
+use std.sync.{Atomic, Mutex}
+use std.task.{block_on, race}
+use std.thread.background
+use std.testing.{assert, assert_equal}
+
+GATE := Mutex::new(false)
+ENDED := Atomic::new(false)
+CANCELLED := Atomic::new(false)
+
+fn cancel!(job: Suspend[i32]) -> i32:
+    assert_equal(
+        job.cancel!(),
+        .Finished,
+        reason="cancellation does not wait for the background thread",
+    )
+    assert(!ENDED.load(.SeqCst), reason="thread remains blocked when cancellation returns")
+    CANCELLED.store(true, .SeqCst)
+    +0
+
+pub fn main() -> void:
+    job := background(fn() -> i32:
+        GATE.lock(fn(value: &mut bool) -> i32:
+            ENDED.store(true, .SeqCst)
+            +42
+        )
+    )
+    GATE.lock(fn(value: &mut bool) -> void:
+        _ := block_on(race(job, cancel(job)))
+        assert(CANCELLED.load(.SeqCst), reason="cancel returned before releasing the gate")
+        assert(!ENDED.load(.SeqCst), reason="background is still held behind the gate")
+    )
