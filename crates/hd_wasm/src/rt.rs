@@ -1338,7 +1338,7 @@ impl Elem {
 /// A list buffer's payload: the capacity in elements, the length, four
 /// bytes no code reads or writes, which keep the elements 8-aligned, then
 /// the elements inline from [`LIST_ELEMS`].
-pub const LIST_LEN: u64 = 4;
+pub const LIST_LEN: u32 = 4;
 pub const LIST_ELEMS: u32 = 16;
 
 /// A context (`crates/hd_mono/DESIGN.md` §12.4, `emit/ctx.rs`): a list
@@ -4151,7 +4151,7 @@ fn list_buf(m: &Module, elem: &Elem) -> Func {
     f.op(Instruction::I32Store(mem(HEAP, 0, 2)));
     f.get(b);
     f.i32(0);
-    f.op(Instruction::I32Store(mem(HEAP, LIST_LEN, 2)));
+    f.op(Instruction::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
     f.get(b);
     f
 }
@@ -4166,7 +4166,7 @@ fn ctx_find(m: &Module) -> Func {
     f.op(Instruction::Unreachable);
     f.op(Instruction::End);
     f.get(0);
-    f.op(Instruction::I32Load(mem(HEAP, LIST_LEN, 2)));
+    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
     f.u32(CTX_ENTRY);
     f.op(Instruction::I32Mul);
     f.get(0);
@@ -4203,7 +4203,7 @@ fn ctx_new(m: &Module) -> Func {
     f.get(1);
     f.op(Instruction::If(BlockType::Empty));
     f.get(1);
-    f.op(Instruction::I32Load(mem(HEAP, LIST_LEN, 2)));
+    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
     f.set(len);
     f.op(Instruction::End);
     f.get(0);
@@ -4215,7 +4215,7 @@ fn ctx_new(m: &Module) -> Func {
     f.get(0);
     f.get(len);
     f.op(Instruction::I32Add);
-    f.op(Instruction::I32Store(mem(HEAP, LIST_LEN, 2)));
+    f.op(Instruction::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
     f.get(len);
     f.op(Instruction::If(BlockType::Empty));
     f.get(c);
@@ -4307,7 +4307,7 @@ fn list_truncate(m: &Module, elem: &Elem) -> Func {
     f.set(b);
     if elem.counted.counts() {
         f.get(b);
-        f.op(Instruction::I32Load(mem(HEAP, LIST_LEN, 2)));
+        f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
         f.get(1);
         f.op(Instruction::I32Sub);
         f.set(n);
@@ -4325,7 +4325,7 @@ fn list_truncate(m: &Module, elem: &Elem) -> Func {
     }
     f.get(b);
     f.get(1);
-    f.op(Instruction::I32Store(mem(HEAP, LIST_LEN, 2)));
+    f.op(Instruction::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
     f.get(b);
     f
 }
@@ -4335,7 +4335,7 @@ fn drop_elems(m: &Module, elem: &Elem) -> Func {
     let mut f = m.func("rt:drop_elems", vec![Val::I32], vec![]);
     let [at, n] = f.locals([Val::I32, Val::I32]);
     f.get(0);
-    f.op(Instruction::I32Load(mem(HEAP, LIST_LEN, 2)));
+    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
     f.set(n);
     f.get(0);
     f.u32(LIST_ELEMS);
@@ -4417,7 +4417,7 @@ fn new_buffer_copy(f: &mut Func, elem: &Elem, b: u32, n: u32, nb: u32) {
     f.set(nb);
     f.get(nb);
     f.get(n);
-    f.op(Instruction::I32Store(mem(HEAP, LIST_LEN, 2)));
+    f.op(Instruction::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
     f.get(nb);
     f.u32(LIST_ELEMS);
     f.op(Instruction::I32Add);
@@ -4436,7 +4436,7 @@ fn list_copy(elem: &Elem, m: &Module) -> Func {
     let mut f = m.func("rt:list_copy", vec![Val::I32], vec![Val::I32]);
     let (b, n, nb) = (0, f.local(Val::I32), f.local(Val::I32));
     f.get(b);
-    f.op(Instruction::I32Load(mem(HEAP, LIST_LEN, 2)));
+    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
     f.set(n);
     f.get(n);
     new_buffer_copy(&mut f, elem, b, n, nb);
@@ -4461,7 +4461,7 @@ fn list_grow(elem: &Elem, m: &Module) -> Func {
     let mut f = m.func("rt:list_grow", vec![Val::I32], vec![Val::I32]);
     let (b, n, nb) = (0, f.local(Val::I32), f.local(Val::I32));
     f.get(b);
-    f.op(Instruction::I32Load(mem(HEAP, LIST_LEN, 2)));
+    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
     f.set(n);
     f.get(n);
     f.get(b);
@@ -4494,7 +4494,7 @@ fn list_grow(elem: &Elem, m: &Module) -> Func {
     new_buffer_copy(&mut f, elem, b, n, nb);
     f.get(b);
     f.i32(0);
-    f.op(Instruction::I32Store(mem(HEAP, LIST_LEN, 2)));
+    f.op(Instruction::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
     f.get(b);
     f.helper(Helper::ReleaseKnown);
     f.get(nb);
@@ -4529,7 +4529,7 @@ fn list_reserve(elem: &Elem, m: &Module) -> Func {
     let (b, extra) = (0, 1);
     let [n, need, own, nb] = f.locals([Val::I32, Val::I32, Val::I32, Val::I32]);
     f.get(b);
-    f.op(Instruction::I32Load(mem(HEAP, LIST_LEN, 2)));
+    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
     f.set(n);
     f.get(n);
     f.get(extra);
@@ -4570,7 +4570,7 @@ fn list_reserve(elem: &Elem, m: &Module) -> Func {
     // freed.
     f.get(b);
     f.i32(0);
-    f.op(Instruction::I32Store(mem(HEAP, LIST_LEN, 2)));
+    f.op(Instruction::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
     if elem.counts() {
         f.op(Instruction::Else);
         // A shared buffer keeps its elements: the copies take counts.
@@ -4598,7 +4598,7 @@ fn list_extend(elem: &Elem, m: &Module) -> Func {
     let (b, src) = (0, 1);
     let [count, alias, n, at] = f.locals([Val::I32, Val::I32, Val::I32, Val::I32]);
     f.get(src);
-    f.op(Instruction::I32Load(mem(HEAP, LIST_LEN, 2)));
+    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
     f.op(Instruction::LocalTee(count));
     f.op(Instruction::If(BlockType::Empty));
     // A buffer that is the list's own and also `other` moves or stays
@@ -4616,7 +4616,7 @@ fn list_extend(elem: &Elem, m: &Module) -> Func {
     f.set(src);
     f.op(Instruction::End);
     f.get(b);
-    f.op(Instruction::I32Load(mem(HEAP, LIST_LEN, 2)));
+    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
     f.set(n);
     f.get(b);
     f.u32(LIST_ELEMS);
@@ -4643,7 +4643,7 @@ fn list_extend(elem: &Elem, m: &Module) -> Func {
     f.get(n);
     f.get(count);
     f.op(Instruction::I32Add);
-    f.op(Instruction::I32Store(mem(HEAP, LIST_LEN, 2)));
+    f.op(Instruction::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
     f.op(Instruction::End);
     f.get(b);
     f
@@ -4660,7 +4660,7 @@ fn reserve_room(f: &mut Func, elem: &Elem, b: u32, extra: u32, m: &Module) {
     f.i32(1);
     f.op(Instruction::I32Ne);
     f.get(b);
-    f.op(Instruction::I32Load(mem(HEAP, LIST_LEN, 2)));
+    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
     f.get(extra);
     f.op(Instruction::I32Add);
     f.get(b);
@@ -4683,7 +4683,7 @@ fn str_from_bytes(m: &Module) -> Func {
     let mut f = m.func("rt:str_from_bytes", vec![Val::I32], vec![Val::I32; 2]);
     let (b, n, s) = (0, f.local(Val::I32), f.local(Val::I32));
     f.get(b);
-    f.op(Instruction::I32Load(mem(HEAP, LIST_LEN, 2)));
+    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
     f.set(n);
     f.get(n);
     f.op(Instruction::If(BlockType::Empty));
@@ -4732,7 +4732,7 @@ fn str_to_bytes(m: &Module, elem: &Elem) -> Func {
     f.set(b);
     f.get(b);
     f.get(1);
-    f.op(Instruction::I32Store(mem(HEAP, LIST_LEN, 2)));
+    f.op(Instruction::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
     f.get(b);
     f.u32(LIST_ELEMS);
     f.op(Instruction::I32Add);

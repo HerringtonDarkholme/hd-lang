@@ -422,7 +422,11 @@ assert.deepEqual(finished, [h1, h3, h1 + 0x100000, h2 + 0x200000]);
         f.set(buffer);
         f.get(buffer);
         f.get(0);
-        f.op(I::I32Store(mem(HEAP, hd_wasm::testing::rt::LIST_LEN, 2)));
+        f.op(I::I32Store(mem(
+            HEAP,
+            u64::from(hd_wasm::testing::rt::LIST_LEN),
+            2,
+        )));
         hd_wasm::testing::task::all_for(&mut f, 0, |f, index| {
             let child = hd_wasm::testing::task::new_zeroed(
                 f,

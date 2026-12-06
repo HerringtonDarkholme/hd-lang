@@ -648,7 +648,7 @@ impl Em<'_, '_, '_> {
                     // An element of no bytes lies at no address of its own;
                     // the length word keeps the address inside the buffer.
                     if e.size == 0 {
-                        self.f.u32(u32::try_from(LIST_LEN).expect("offset"));
+                        self.f.u32(LIST_LEN);
                     } else {
                         self.f.get(ix);
                         self.f.u32(e.size);

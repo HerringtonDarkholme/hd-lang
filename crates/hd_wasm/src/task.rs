@@ -2249,7 +2249,11 @@ fn all_cold(m: &Module, elem: &Elem) -> Func {
         Val::I32,
     ]);
     f.get(0);
-    f.op(Instruction::I32Load(mem(HEAP, crate::rt::LIST_LEN, 2)));
+    f.op(Instruction::I32Load(mem(
+        HEAP,
+        u64::from(crate::rt::LIST_LEN),
+        2,
+    )));
     f.set(n);
     // No overflowing n+30: quotient plus a nonzero remainder.
     f.get(n);
@@ -2742,7 +2746,11 @@ fn all_poll(m: &Module, elem: &Elem) -> Func {
     f.set(buffer);
     f.get(buffer);
     all_field(&mut f, 0, ALL_LEN);
-    f.op(Instruction::I32Store(mem(HEAP, crate::rt::LIST_LEN, 2)));
+    f.op(Instruction::I32Store(mem(
+        HEAP,
+        u64::from(crate::rt::LIST_LEN),
+        2,
+    )));
     f.get(0);
     f.i32(0);
     f.op(Instruction::I32Store(mem(HEAP, ALL_RESULTS, 2)));
@@ -2968,7 +2976,11 @@ fn race_task(f: &mut Func, i: u32) {
 fn race_len(f: &mut Func) {
     f.get(0);
     f.op(Instruction::I32Load(mem(HEAP, u64::from(RACE_LIST), 2)));
-    f.op(Instruction::I32Load(mem(HEAP, crate::rt::LIST_LEN, 2)));
+    f.op(Instruction::I32Load(mem(
+        HEAP,
+        u64::from(crate::rt::LIST_LEN),
+        2,
+    )));
 }
 
 /// Cancels every task of the race frame in local 0 in list order, but the
