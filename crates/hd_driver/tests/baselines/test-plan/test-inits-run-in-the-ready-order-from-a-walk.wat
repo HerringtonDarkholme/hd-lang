@@ -15,7 +15,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $init.init
     ;; 14 | record("main")
-    i32.const 1024 ;; &"main"
+    i32.const 1036 ;; &"main"
     i32.const 4
     call $app/log/record
   )
@@ -35,7 +35,7 @@
       local.get $expected
       local.set $reason.1
       local.get $reason.1
-      i32.const 1028 ;; &"a"
+      i32.const 1040 ;; &"a"
       i32.store $heap offset=16
       local.get $reason.1
       i32.const 1
@@ -45,7 +45,7 @@
       i32.add
       local.set $reason.1
       local.get $reason.1
-      i32.const 1030 ;; &"b"
+      i32.const 1042 ;; &"b"
       i32.store $heap offset=16
       local.get $reason.1
       i32.const 1
@@ -55,7 +55,7 @@
       i32.add
       local.set $reason.1
       local.get $reason.1
-      i32.const 1029 ;; &"c"
+      i32.const 1041 ;; &"c"
       i32.store $heap offset=16
       local.get $reason.1
       i32.const 1
@@ -65,7 +65,7 @@
       i32.add
       local.set $reason.1
       local.get $reason.1
-      i32.const 1024 ;; &"main"
+      i32.const 1036 ;; &"main"
       i32.store $heap offset=16
       local.get $reason.1
       i32.const 4
@@ -74,7 +74,7 @@
       i32.const 8
       i32.add
       local.set $reason.1
-      i32.const 1031 ;; &"identity order among ready cycles"
+      i32.const 1043 ;; &"identity order among ready cycles"
       i32.const 33
       local.set $reason.1
       local.set $reason.0
@@ -234,11 +234,11 @@
       local.set $value.0
       i32.const 0
       local.set $reason.0
-      i32.const 1064 ;; &"bca"
+      i32.const 1076 ;; &"bca"
       i32.const 3
       local.set $actual
       local.set $reason.1
-      i32.const 1067 ;; &"every module is in use"
+      i32.const 1079 ;; &"every module is in use"
       i32.const 22
       local.set $expected
       local.set $reason.0
@@ -314,13 +314,13 @@
         i32.add
         i32.load $heap
         local.set $t3
-        i32.const 268
+        i32.const 280
         local.get $t3
         i32.add
         i32.load8_u $heap
         i32.eqz
         if
-          i32.const 268
+          i32.const 280
           local.get $t3
           i32.add
           i32.const 1
@@ -333,7 +333,7 @@
         br 0
       end
     end
-    i32.const 15
+    i32.const 16
     local.set $t3
     block
       loop
@@ -344,7 +344,7 @@
         i32.const -1
         i32.add
         local.set $t3
-        i32.const 268
+        i32.const 280
         local.get $t3
         i32.add
         i32.load8_u $heap
@@ -386,13 +386,13 @@
               i32.add
               i32.load $heap
               local.set $t0
-              i32.const 268
+              i32.const 280
               local.get $t0
               i32.add
               i32.load8_u $heap
               i32.eqz
               if
-                i32.const 268
+                i32.const 280
                 local.get $t0
                 i32.add
                 i32.const 1
@@ -409,7 +409,7 @@
         br 0
       end
     end
-    i32.const 15
+    i32.const 16
     local.set $t2
     block
       loop
@@ -417,14 +417,14 @@
         local.get $t2
         i32.ge_u
         br_if 1
-        i32.const 268
+        i32.const 280
         local.get $t3
         i32.add
         i32.load8_u $heap
         i32.const 1
         i32.eq
         if
-          i32.const 268
+          i32.const 280
           local.get $t3
           i32.add
           i32.const 2

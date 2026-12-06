@@ -2271,6 +2271,10 @@ const STD_RT_TESTS: &[(&str, &str)] = &[
         include_str!("../../../lib/std/encoding/base64.hd"),
     ),
     (
+        "encoding/json.hd",
+        include_str!("../../../lib/std/encoding/json.hd"),
+    ),
+    (
         "rt_tests/memory_tests.hd",
         include_str!("std_rt/memory_tests.hd"),
     ),

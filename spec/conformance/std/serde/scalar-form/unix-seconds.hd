@@ -1,0 +1,103 @@
+# test: a timestamp field selects Unix seconds in each serde derivation
+# Spec: std-serde.scalar.unix-seconds, std-serde.scalar.write, std-serde.scalar.read, std-serde.scalar.read-error, std-serde.scalar.optional, std-serde.scalar.local, std-serde.scalar.write-hook, std-serde.scalar.read-hook, std-time.serde.text-form.default, std-time.serde.text-read.default.
+use std.encoding.{Serialize, Deserialize, unix_seconds}
+use std.encoding.json.{encode, decode, from_json, to_json, JsonError}
+use std.meta.Structure
+use std.time.Timestamp
+use std.testing.assert_equal
+
+@derive(Eq, Debug)
+struct Event:
+    timestamp: Timestamp
+    optional: Timestamp?
+
+impl Serialize for Event by Structure:
+    timestamp = [unix_seconds()]
+    optional = [unix_seconds()]
+
+impl Deserialize for Event by Structure:
+    timestamp = [unix_seconds()]
+    optional = [unix_seconds()]
+
+@derive(Serialize, Deserialize, Eq, Debug)
+enum Choice:
+    Direct(
+        @unix_seconds()
+        Timestamp,
+    )
+    Named(
+        @unix_seconds()
+        at: Timestamp,
+    )
+    Pair(
+        @unix_seconds()
+        Timestamp,
+        i32,
+    )
+
+pub fn main() -> void:
+    for seconds in [-1000i64, -1, 0, 1, 1000]:
+        stamp := Timestamp::from_unix_milliseconds(seconds * 1000)
+        value := Event { timestamp: stamp, optional: .Some(stamp) }
+        assert_equal(
+            encode(value),
+            "{\"timestamp\":$seconds,\"optional\":$seconds}",
+            reason="integer scalar",
+        )
+        assert_equal(decode::[Event](encode(value)), .Ok(value), reason="stream round trip")
+        assert_equal(from_json::[Event](to_json(value)), .Ok(value), reason="tree round trip")
+    stamp := Timestamp::from_unix_milliseconds(2000)
+    for value in [Choice.Direct(stamp), .Named(at=stamp), .Pair(stamp, 3)]:
+        assert_equal(decode::[Choice](encode(value)), .Ok(value), reason="all enum payload forms")
+        assert_equal(
+            from_json::[Choice](to_json(value)),
+            .Ok(value),
+            reason="tree enum payload forms",
+        )
+    assert_equal(
+        encode(Choice.Direct(stamp)),
+        "{\"Direct\":2}",
+        reason="a direct payload uses seconds",
+    )
+    assert_equal(
+        encode(Choice.Named(at=stamp)),
+        "{\"Named\":{\"at\":2}}",
+        reason="a named payload uses seconds",
+    )
+    assert_equal(
+        encode(Choice.Pair(stamp, 3)),
+        "{\"Pair\":[2,3]}",
+        reason="a tuple payload uses seconds",
+    )
+    epoch := Timestamp::from_unix_milliseconds(0)
+    value := Event { timestamp: epoch, optional: .None }
+    assert_equal(encode(value), "{\"timestamp\":0,\"optional\":null}", reason="optional absence")
+    assert_equal(decode::[Event](encode(value)), .Ok(value), reason="optional round trip")
+    assert_equal(
+        encode(epoch),
+        "\"1970-01-01T00:00:00Z\"",
+        reason="the fact does not change Timestamp globally",
+    )
+    for (millis, seconds) in [
+        (499i64, 0i64),
+        (500, 1),
+        (1499, 1),
+        (-499, 0),
+        (-500, -1),
+        (-1499, -1),
+    ]:
+        value := Event { timestamp: Timestamp::from_unix_milliseconds(millis), optional: .None }
+        assert_equal(
+            encode(value),
+            "{\"timestamp\":$seconds,\"optional\":null}",
+            reason="nearest seconds, ties away from zero",
+        )
+    for text in [
+        "{\"timestamp\":9223372036854776,\"optional\":null}",
+        "{\"timestamp\":-9223372036854776,\"optional\":null}",
+    ]:
+        assert_equal(
+            decode::[Event](text),
+            .Err(JsonError.WrongType("\$.timestamp", "Unix seconds")),
+            reason="overflow is a reader error",
+        )

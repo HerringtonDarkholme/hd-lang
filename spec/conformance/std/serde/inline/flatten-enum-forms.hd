@@ -1,0 +1,66 @@
+# test: flatten preserves every enum wire form through both JSON readers
+# Spec: std-serde.flatten.fact, std-serde.flatten.enum-forms, std-serde.flatten.enum-unit.
+use std.encoding.{Serialize, Deserialize, flatten, tag, untagged}
+use std.encoding.json.{encode, decode, from_json, to_json}
+use std.testing.assert_equal
+
+@derive(Serialize, Deserialize, Eq, Debug)
+struct Payload:
+    value: i32
+
+@derive(Serialize, Deserialize, Eq, Debug)
+enum External:
+    Empty
+    Single(i32)
+    Pair(i32, string)
+    Named(value: i32)
+
+@derive(Serialize, Deserialize, Eq, Debug)
+@tag("kind")
+enum Internal:
+    Empty
+    Single(Payload)
+    Named(value: i32)
+
+@derive(Serialize, Deserialize, Eq, Debug)
+@tag("kind", content="content")
+enum Adjacent:
+    Empty
+    Single(i32)
+    Pair(i32, string)
+    Named(value: i32)
+
+@derive(Serialize, Deserialize, Eq, Debug)
+@untagged()
+enum Untagged:
+    First(value: i32, missing: i32)
+    Second(value: i32)
+
+@derive(Serialize, Deserialize, Eq, Debug)
+struct Envelope[T]:
+    id: i32
+    @flatten()
+    payload: T
+
+fn round_trip[T < Serialize & Deserialize & Eq & Debug](payload: T) -> void:
+    value := Envelope { id: 1, payload }
+    assert_equal(decode::[Envelope[T]](encode(value)), .Ok(value), reason="stream enum round trip")
+    assert_equal(
+        from_json::[Envelope[T]](to_json(value)),
+        .Ok(value),
+        reason="tree enum round trip",
+    )
+
+pub fn main() -> void:
+    assert_equal(
+        encode(Envelope { id: 1, payload: External.Empty }),
+        "{\"id\":1,\"Empty\":null}",
+        reason="an external unit is an inline entry",
+    )
+    for value in [External.Empty, .Single(3), .Pair(4, "hi"), .Named(value=5)]:
+        round_trip(value)
+    for value in [Internal.Empty, .Single(Payload { value: 6 }), .Named(value=7)]:
+        round_trip(value)
+    for value in [Adjacent.Empty, .Single(8), .Pair(9, "bye"), .Named(value=10)]:
+        round_trip(value)
+    round_trip(Untagged.Second(value=11))

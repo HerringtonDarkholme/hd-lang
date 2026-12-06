@@ -3616,7 +3616,7 @@ std/json/parsing/json-suite.hd	runtime	accept	std/json.md#r-std-json.parse.gramm
 std/json/parsing/json-float-text.hd	runtime	accept	std/json.md#r-std-json.parse.number.float-via-parse
 std/json/parsing/json-number-grammar.hd	runtime	accept	std/json.md#r-std-json.parse.number.grammar
 std/json/typed-json/json-map-key-errors.hd	runtime	accept	std/json.md#r-std-json.std.map-key-wrong-type
-std/json/typed-json/json-typed-round-trip.hd	runtime	accept	std/json.md#r-std-json.derive.to-json.data-included-members
+std/json/typed-json/json-typed-round-trip.hd	runtime	accept	std/json.md#r-std-json.derive.to-json.data-included-members.inline
 lang/requirements/requirement-rows/requirement-keys/key-assoc-function-a-dyn-value-of-a-trait-with-an-associated-function-calls-its-other-members.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.key.binding
 lang/requirements/requirement-rows/requirement-keys/key-assoc-function-a-key-trait-of-associated-functions-only-has-an-empty-vtable.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.key.binding
 lang/requirements/requirement-rows/requirement-keys/key-assoc-function-a-key-trait-with-an-associated-function-provides-its-other-members.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.key.binding
@@ -3665,8 +3665,8 @@ std/json/typed-json/json-serde-private-round-trip.hd	runtime	accept	std/json.md#
 std/serde/derived-implementations/serde-rename-all.hd	runtime	accept	std/serde.md#member-names
 std/serde/derived-implementations/serde-rename.hd	runtime	accept	std/serde.md#member-names
 std/serde/map-keys/serde-map-key-round-trip.hd	runtime	accept	std/serde.md#map-keys
-std/serde/derived-implementations/serde-derive-call-order.hd	runtime	accept	std/serde.md#r-std-serde.derive.serialize.data-and-enum-forms
-std/time/serialization/time-serde-forms.hd	runtime	accept	std/time.md#r-std-time.serde.text-form
+std/serde/derived-implementations/serde-derive-call-order.hd	runtime	accept	std/serde.md#r-std-serde.derive.serialize.data-and-enum-forms.inline
+std/time/serialization/time-serde-forms.hd	runtime	accept	std/time.md#r-std-time.serde.text-form.default
 lang/modules/wasm-boundary/boundary-derived-round-trip.hd	runtime	accept	lang/10-modules.md#r-module.boundary.in
 lang/modules/wasm-boundary/boundary-private-field-no-traits.hd	type	reject:boundary-private-field	lang/10-modules.md#r-module.boundary.error
 lang/expressions/postfix-expressions/calls/the-callee-is-evaluated-once-and-before-the-value.hd	runtime	accept	lang/05-expressions.md#callable-values
@@ -4275,8 +4275,8 @@ std/serde/data-model/serde-std-reads.hd	runtime	accept	std/serde.md#r-std-serde.
 std/serde/data-model/deserializer-skip.hd	runtime	accept	std/serde.md#r-std-serde.read.skip
 std/serde/standard-implementations/serde-set-tuple.hd	runtime	accept	std/serde.md#r-std-serde.std.tuple
 std/serde/standard-implementations/serde-result-json.hd	runtime	accept	std/serde.md#r-std-serde.std.result
-std/serde/derived-implementations/serde-derive-read-order.hd	runtime	accept	std/serde.md#r-std-serde.derive.deserialize.data-and-enum-forms
-std/serde/derived-implementations/serde-derive-read-keyed.hd	runtime	accept	std/serde.md#r-std-serde.derive.deserialize.keyed-order
+std/serde/derived-implementations/serde-derive-read-order.hd	runtime	accept	std/serde.md#r-std-serde.derive.deserialize.data-and-enum-forms.inline
+std/serde/derived-implementations/serde-derive-read-keyed.hd	runtime	accept	std/serde.md#r-std-serde.derive.deserialize.keyed-order.inline
 std/serde/derived-implementations/serde-derive-empty-record.hd	runtime	accept	std/serde.md#r-std-serde.derive.deserialize.template
 std/serde/data-model/serde-variant-member-facts.hd	runtime	accept	std/serde.md#r-std-serde.model.variant-args.local-ref
 std/serde/data-model/serde-writer-first-error.hd	runtime	accept	std/serde.md#r-std-serde.model.errors
@@ -4285,7 +4285,7 @@ std/serde/data-model/deserializer-metadata-must-be-reference.hd	type	reject:trai
 std/serde/data-model/serializer-metadata-must-be-references.hd	type	reject:trait-method-signature	std/serde.md#r-std-serde.model.member-args.local-ref
 std/serde/data-model/serializer-mut-self-receiver.hd	type	reject:trait-method-signature	std/serde.md#r-std-serde.model.ref-receivers
 std/serde/data-model/serializer-variant-metadata-must-be-reference.hd	type	reject:trait-method-signature	std/serde.md#r-std-serde.model.variant-args.local-ref
-std/json/typed-json/json-typed-members.hd	runtime	accept	std/json.md#r-std-json.derive.to-json.embedded-wire-name
+std/json/typed-json/json-typed-members.hd	runtime	accept	std/json.md#r-std-json.derive.to-json.embedded-wire-name.default
 std/json/typed-json/json-typed-missing-key-uses-default.hd	runtime	accept	std/json.md#r-std-json.derive.from-json.default
 std/json/json-values/json-pointer.hd	runtime	accept	std/json.md#r-std-json.pointer
 std/json/json-values/json-number-accessors.hd	runtime	accept	std/json.md#r-std-json.value.accessors.i64
@@ -6607,7 +6607,6 @@ lang/references/dependent-results/conflicts-through-aliases/top-level-binding-wr
 lang/references/dependent-results/conflicts-through-aliases/top-level-list-grown-under-an-element-loop-panics.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.global
 lang/references/dependent-results/conflicts-through-aliases/top-level-binding-own-field-write-under-a-reference.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.global
 std/text/joining-and-building/string-builder-owned-byte-room.hd	runtime	accept	std/text.md#r-std-text.builder.build-local
-std/json/typed-json/json-writer-copy-isolation.hd	runtime	accept	std/json.md#r-std-json.encode
 std/json/writing/integer-text-byte-room.hd	runtime	accept	std/json.md#r-std-json.display.compact
 std/json/decoding-a-stream/decode-stream-values.hd	runtime	accept	std/json.md#r-std-json.stream.next
 std/json/decoding-a-stream/decode-stream-errors.hd	runtime	accept	std/json.md#r-std-json.stream.position
@@ -8095,6 +8094,14 @@ std/thread/coverage/unjoined-handles-drop-their-values-before-the-scope-returns.
 std/thread/coverage/a-handle-joins-after-its-scope-has-ended.hd	runtime	accept	std/thread.md#r-std-thread.handle.outlives
 std/thread/coverage/background-result-is-preserved-by-the-inline-fallback.hd	runtime	accept	std/thread.md#r-std-thread.background.here
 std/thread/coverage/cancelling-background-does-not-wait-for-a-blocked-thread.hd	runtime	accept	std/thread.md#r-std-thread.background.cancel
+std/serde/bytes/json-byte-string-round-trip.hd	runtime	accept	std/serde.md#r-std-serde.model.bytes
+std/serde/scalar-form/unix-seconds.hd	runtime	accept	std/serde.md#r-std-serde.scalar.unix-seconds
+std/serde/inline/flatten-rest-round-trip.hd	runtime	accept	std/serde.md#r-std-serde.flatten.fact
+std/serde/inline/flatten-enum-forms.hd	runtime	accept	std/serde.md#r-std-serde.flatten.enum-forms
+std/serde/bytes/default-byte-hooks.hd	runtime	accept	std/serde.md#r-std-serde.model.bytes-default
+std/serde/inline/flatten-neighbours.hd	runtime	accept	std/serde.md#r-std-serde.flatten.read
+std/serde/inline/flatten-output-work.hd	runtime	accept	std/serde.md#r-std-serde.model.inline-output-borrow
+std/serde/scalar-form/empty-facts-use-direct-hooks.hd	runtime	accept	std/serde.md#r-std-serde.scalar.read-hook
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

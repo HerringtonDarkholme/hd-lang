@@ -1250,6 +1250,7 @@ fn kind_name(kind: ValueKind) -> string:
         .Text => "text"
         .List => "list"
         .Map => "map"
+        .Bytes => "bytes"
 
 fn scalars[R < Deserializer](input: &mut R, state: &mut ProbeState) -> Result[void, R::Error]:
     match input.bool("b"):

@@ -34,7 +34,7 @@ impl Drop for Payload:
         self.counter.drops += 1
 
 impl Serialize for Payload:
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         self.values.serialize(out)
 
 pub trait Child:
@@ -47,7 +47,7 @@ fn payload(counter: *mut Counter, values: List[string]) -> Payload:
         counter: counter,
         marker: .Some(Marker { counter: counter }),
         single: .Held(Marker { counter: counter }),
-        tuple: (Marker { counter: counter },)
+        tuple: (Marker { counter: counter },),
     }
 
 fn abandoned(child: &dyn Child, counter: *mut Counter) -> void:
@@ -80,7 +80,7 @@ pub fn main!() -> void $ Child:
                 counter: counter,
                 marker: .None,
                 single: .Held(Marker { counter: counter }),
-                tuple: (Marker { counter: counter },)
+                tuple: (Marker { counter: counter },),
             },
         )
         != 7

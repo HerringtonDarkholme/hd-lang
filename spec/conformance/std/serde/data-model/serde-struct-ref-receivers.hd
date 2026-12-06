@@ -1,5 +1,5 @@
 # test: a struct Serializer and a struct Deserializer with &mut self methods serve derived Serialize and Deserialize through &mut, and their fields hold the calls afterwards
-# Spec std/serde Data Model, Derived Implementations: std-serde.model.ref-receivers, std-serde.derive.serialize.data-and-enum-forms, std-serde.derive.deserialize.data-and-enum-forms.
+# Spec std/serde Data Model, Derived Implementations: std-serde.model.ref-receivers, std-serde.derive.serialize.data-and-enum-forms.inline, std-serde.derive.deserialize.data-and-enum-forms.inline.
 # expect-stdout: 6 variant:Point member:x int:3 member:y int:-4 end-variant
 # expect-stdout: 10 list:2 int:1 text:a end-list
 # expect-stdout: 9 -9 x y 2
@@ -18,7 +18,7 @@ struct Pair:
     label: string
 
 impl Serialize for Pair:
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.begin_list(2)?
         self.count.serialize(out)?
         self.label.serialize(out)?

@@ -1,6 +1,6 @@
 # Module `std.encoding.serde`
 
-The format-neutral serialization opt-in: the rename, skip and tagging facts.
+Format-neutral serialization: data kinds, field facts, and derive templates.
 
 - [`Rename`](#Rename): A member's or variant's document name, independent of its hd source name.
 - [`rename`](#rename): Names a member or variant on the document wire.
@@ -8,6 +8,12 @@ The format-neutral serialization opt-in: the rename, skip and tagging facts.
 - [`skip_none`](#skip_none): Marks an optional member for omission when absent.
 - [`Skip`](#Skip): Omits a member from serialization and restores its declared default.
 - [`skip`](#skip): Marks a member as skipped in this serde derivation.
+- [`Flatten`](#Flatten): Inlines a member's object entries in its containing record.
+- [`flatten`](#flatten): Marks a field whose object entries are written in its containing record.
+- [`Rest`](#Rest): Collects the containing record's remaining keys in a map member.
+- [`rest`](#rest): Marks a map field that receives keys not claimed by named members.
+- [`UnixSeconds`](#UnixSeconds): Selects signed whole Unix seconds for a timestamp field.
+- [`unix_seconds`](#unix_seconds): A timestamp's scalar representation, scoped to one serde derivation.
 - [`RenameCase`](#RenameCase): The eight document member-name styles.
 - [`RenameAll`](#RenameAll): The default naming style for a record's members or an enum's variants and members.
 - [`rename_all`](#rename_all): Configures the default document member-name style.
@@ -22,6 +28,8 @@ The format-neutral serialization opt-in: the rename, skip and tagging facts.
 - [`Serializer`](#Serializer): The format side of writing: it receives a value's parts, or fails with an error of its own type.
 - [`ValueKind`](#ValueKind): The kind of a single value a `Deserializer` offers.
 - [`Deserializer`](#Deserializer): The format side of reading: it offers a value's parts, or fails with an error of its own type.
+- [`inline_kind`](#inline_kind)
+- [`has_inline`](#has_inline)
 
 <a id="Rename"></a>
 ## `Rename`
@@ -83,6 +91,62 @@ pub fn skip() -> Skip
 
 Marks a member as skipped in this serde derivation.
 See [std-serde.skip.constructor](../../../spec/std/serde.md#r-std-serde.skip.constructor).
+
+<a id="Flatten"></a>
+## `Flatten`
+
+```hd
+pub struct Flatten
+```
+
+Inlines a member's object entries in its containing record.
+
+<a id="flatten"></a>
+## `flatten`
+
+```hd
+pub fn flatten() -> Flatten
+```
+
+Marks a field whose object entries are written in its containing record.
+See [std-serde.flatten.fact](../../../spec/std/serde.md#r-std-serde.flatten.fact).
+
+<a id="Rest"></a>
+## `Rest`
+
+```hd
+pub struct Rest
+```
+
+Collects the containing record's remaining keys in a map member.
+
+<a id="rest"></a>
+## `rest`
+
+```hd
+pub fn rest() -> Rest
+```
+
+Marks a map field that receives keys not claimed by named members.
+See [std-serde.rest.fact](../../../spec/std/serde.md#r-std-serde.rest.fact).
+
+<a id="UnixSeconds"></a>
+## `UnixSeconds`
+
+```hd
+pub struct UnixSeconds
+```
+
+Selects signed whole Unix seconds for a timestamp field.
+
+<a id="unix_seconds"></a>
+## `unix_seconds`
+
+```hd
+pub fn unix_seconds() -> UnixSeconds
+```
+
+A timestamp's scalar representation, scoped to one serde derivation.
 
 <a id="RenameCase"></a>
 ## `RenameCase`
@@ -171,13 +235,18 @@ See [std-serde.member-name.precedence](../../../spec/std/serde.md#r-std-serde.me
 
 ```hd
 pub trait Serialize < ?Copy:
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]
+    fn serialize_field[W < ?Copy & Serializer](
+        &self,
+        out: &mut W,
+        facts: Facts,
+    ) -> Result[void, W::Error]
     fn is_absent(&self) -> bool
     fn regular() -> bool
 ```
 
 A type that can write itself to a `Serializer`; the compiler knows it for the boundary rule.
-See [annot.serde.module.v2](../../../spec/lang/14-annotations.md#r-annot.serde.module.v2).
+See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.module.v3).
 
 <a id="Serialize.regular"></a>
 ### `Serialize.regular`
@@ -195,10 +264,12 @@ See [std-serde.regular](../../../spec/std/serde.md#r-std-serde.regular).
 ```hd
 pub trait Deserialize:
     fn deserialize[R < Deserializer](input: &mut R) -> Result[Self, R::Error]
+    fn deserialize_inline[R < Deserializer](input: &mut R) -> Result[Self, R::Error]
+    fn deserialize_field[R < Deserializer](input: &mut R, facts: Facts) -> Result[Self, R::Error]
 ```
 
 A type that can read itself from a `Deserializer`; the compiler knows it for the boundary rule.
-See [annot.serde.module.v2](../../../spec/lang/14-annotations.md#r-annot.serde.module.v2).
+See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.module.v3).
 
 <a id="MapKeyValue"></a>
 ## `MapKeyValue`
@@ -241,7 +312,9 @@ See [std-serde.regular](../../../spec/std/serde.md#r-std-serde.regular).
 ## `Serializer`
 
 ```hd
-pub trait Serializer:
+pub trait Serializer < ?Copy:
+    fn invalid(&mut self, expected: string) -> Self::Error
+    fn inline_output(&mut self) -> &mut dyn Serializer[Error = Self::Error]
     type Error
     fn null(&mut self) -> Result[void, Self::Error]
     fn bool(&mut self, value: bool) -> Result[void, Self::Error]
@@ -249,6 +322,7 @@ pub trait Serializer:
     fn uint(&mut self, value: u64) -> Result[void, Self::Error]
     fn float(&mut self, value: f64) -> Result[void, Self::Error]
     fn text(&mut self, value: string) -> Result[void, Self::Error]
+    fn bytes(&mut self, value: List[u8]) -> Result[void, Self::Error]
     fn begin_list(&mut self, len: usize) -> Result[void, Self::Error]
     fn end_list(&mut self) -> Result[void, Self::Error]
     fn begin_map(&mut self, len: usize) -> Result[void, Self::Error]
@@ -270,7 +344,7 @@ pub trait Serializer:
 ```
 
 The format side of writing: it receives a value's parts, or fails with an error of its own type.
-See [annot.serde.module.v2](../../../spec/lang/14-annotations.md#r-annot.serde.module.v2).
+See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.module.v3).
 
 <a id="ValueKind"></a>
 ## `ValueKind`
@@ -285,10 +359,11 @@ pub enum ValueKind:
     Text
     List
     Map
+    Bytes
 ```
 
 The kind of a single value a `Deserializer` offers.
-See [annot.serde.module.v2](../../../spec/lang/14-annotations.md#r-annot.serde.module.v2).
+See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.module.v3).
 
 <a id="Deserializer"></a>
 ## `Deserializer`
@@ -303,6 +378,7 @@ pub trait Deserializer:
     fn uint(&mut self, expected: string) -> Result[u64, Self::Error]
     fn float(&mut self, expected: string) -> Result[f64, Self::Error]
     fn text(&mut self, expected: string) -> Result[string, Self::Error]
+    fn bytes(&mut self, expected: string) -> Result[List[u8], Self::Error]
     fn begin_list(&mut self) -> Result[void, Self::Error]
     fn next_item(&mut self) -> Result[bool, Self::Error]
     fn begin_map(&mut self) -> Result[void, Self::Error]
@@ -324,6 +400,8 @@ pub trait Deserializer:
     fn end_data(&mut self) -> Result[void, Self::Error]
     fn end_variant(&mut self) -> Result[void, Self::Error]
     fn invalid(&mut self, expected: string) -> Self::Error
+    fn prepare_fields(&mut self, members: &List[Member], facts: Facts) -> Result[void, Self::Error]
+    fn inline_field[F < Deserialize](&mut self, rest: bool) -> Result[F, Self::Error]
     fn is_absent(&mut self) -> bool
     fn keyed(&self) -> bool
     fn next_field(
@@ -339,6 +417,20 @@ pub trait Deserializer:
 ```
 
 The format side of reading: it offers a value's parts, or fails with an error of its own type.
-See [annot.serde.module.v2](../../../spec/lang/14-annotations.md#r-annot.serde.module.v2).
+See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.module.v3).
+
+<a id="inline_kind"></a>
+## `inline_kind`
+
+```hd
+pub fn inline_kind(m: &Member) -> u8
+```
+
+<a id="has_inline"></a>
+## `has_inline`
+
+```hd
+pub fn has_inline(members: &List[Member]) -> bool
+```
 
 Reference: [std.encoding.serde](spec/std/serde.md)

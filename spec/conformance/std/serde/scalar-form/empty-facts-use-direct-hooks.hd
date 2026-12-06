@@ -1,0 +1,49 @@
+# test: undecorated fields bypass fact hooks while decorated fields receive their facts
+# Spec: std-serde.scalar.write-hook, std-serde.scalar.read-hook.
+use std.encoding.{Serialize, Deserialize, Serializer, Deserializer, rename}
+use std.encoding.json.{encode, decode}
+use std.meta.{Facts, Structure}
+use std.testing.assert_equal
+
+@derive(Debug, Eq)
+struct Leaf:
+    value: i32
+
+impl Serialize for Leaf:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+        out.int(i64(self.value))
+
+    fn serialize_field[W < ?Copy & Serializer](
+        &self,
+        out: &mut W,
+        facts: Facts,
+    ) -> Result[void, W::Error]:
+        assert_equal(facts.items.is_empty(), false, reason="only decorated fields enter this hook")
+        self.serialize(out)
+
+impl Deserialize for Leaf:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Leaf, R::Error]:
+        .Ok(Leaf { value: i32::deserialize(input)? })
+
+    fn deserialize_field[R < Deserializer](input: &mut R, facts: Facts) -> Result[Leaf, R::Error]:
+        assert_equal(facts.items.is_empty(), false, reason="only decorated fields enter this hook")
+        Self::deserialize(input)
+
+@derive(Serialize, Deserialize, Debug, Eq)
+struct Record:
+    plain: Leaf
+    @rename("wire")
+    decorated: Leaf
+
+pub fn main() -> void:
+    value := Record { plain: Leaf { value: 7 }, decorated: Leaf { value: 9 } }
+    text := "{\"plain\":7,\"wire\":9}"
+    assert_equal(encode(value), text, reason="plain and decorated fields keep the same wire values")
+    assert_equal(decode::[Record](text), .Ok(value), reason="direct and field-aware readers agree")
+    pair := (Leaf { value: 7 }, Leaf { value: 9 })
+    assert_equal(encode(pair), "[7,9]", reason="plain tuple fields also bypass fact hooks")
+    assert_equal(
+        decode::[(Leaf, Leaf)]("[7,9]"),
+        .Ok(pair),
+        reason="plain tuple fields use direct readers",
+    )

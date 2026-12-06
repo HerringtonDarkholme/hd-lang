@@ -29,6 +29,13 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Handwritten `Serialize.serialize` implementations accept
+  `W < ?Copy & Serializer`; writer adapters may now borrow an existing
+  output. Write through `out` instead of copying `*out` (#2836).
+
+- `std.encoding.ValueKind` adds `Bytes`; exhaustive matches must handle it.
+  Ordinary `List[u8]` keeps its array representation. (#2836)
+
 - Remote object references expire at exactly ten minutes after their last call,
   as specified, rather than surviving until the next millisecond (#2853).
 

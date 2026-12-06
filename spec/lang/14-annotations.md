@@ -2083,14 +2083,14 @@ variant-form, keyed-reading and `skip` hooks it leaves out.
 
 ```text
 pub trait Serialize < ?Copy:
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]
     fn is_absent(&self) -> bool:
         false
 
 pub trait Deserialize:
     fn deserialize[R < Deserializer](input: &mut R) -> Result[Self, R::Error]
 
-pub trait Serializer:
+pub trait Serializer < ?Copy:
     type Error
     fn null(&mut self) -> Result[void, Self::Error]
     fn bool(&mut self, value: bool) -> Result[void, Self::Error]
@@ -2116,6 +2116,7 @@ pub enum ValueKind:
     Text
     List
     Map
+    Bytes
 
 pub trait Deserializer:
     type Error
@@ -2138,7 +2139,7 @@ pub trait Deserializer:
         false
 ```
 
-1. r[annot.serde.module.v2] The standard module `std.encoding` declares `Serialize`, `Deserialize`, `Serializer`, `Deserializer`, and `ValueKind`, as above. `Facts`, `VariantInfo`, and `Member` are those of [`std.meta`](#the-stdmeta-module).
+1. r[annot.serde.module.v3] The standard module `std.encoding` declares `Serialize`, `Deserialize`, `Serializer`, `Deserializer`, and `ValueKind`, as above. `Facts`, `VariantInfo`, and `Member` are those of [`std.meta`](#the-stdmeta-module).
 2. r[annot.serde.known] The compiler knows `Serialize` and `Deserialize` by name, for the boundary rule [`module.boundary.out`](10-modules.md#r-module.boundary.out). It knows no other part of `std.encoding`.
 3. r[annot.serde.not-sealed] None of the five items is sealed. Any package may implement the four traits.
 
