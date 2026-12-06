@@ -1,0 +1,48 @@
+# test: default validation paths keep hd member names after reader-local renames
+use std.cli.Cli
+use std.encoding.{Deserialize, rename}
+use std.encoding.json.decode
+use std.meta.Structure
+use std.testing.assert_equal
+use std.validate.{Validate, range}
+
+struct Inner:
+    b: i32
+
+impl Deserialize for Inner by Structure:
+    b = [rename("wireB")]
+
+impl Validate for Inner by Structure:
+    b = [range(+1, +9)]
+
+struct Outer:
+    a: Inner
+
+impl Deserialize for Outer by Structure:
+    a = [rename("wireA")]
+
+impl Validate for Outer by Structure
+
+@derive(Cli)
+struct Options:
+    port: u16
+
+impl Validate for Options by Structure:
+    port = [range(u16(1), u16(65535))]
+
+pub fn main() -> void:
+    value := decode::[Outer]("{\"wireA\":{\"wireB\":0}}").expect("renamed JSON")
+    error := value.validated().err().expect("invalid nested value")
+    assert_equal(
+        error.to_string().starts_with("$.a.b:"),
+        true,
+        reason="a reader-local rename does not change the source-member error path",
+    )
+    assert_equal(error.issues().len(), 1, reason="the first invalid member has one issue")
+    options := Options::parse(["--port", "0"]).expect("a parsed command line")
+    cli_error := options.validated().err().expect("invalid port")
+    assert_equal(
+        cli_error.to_string().starts_with("$.port:"),
+        true,
+        reason="validated reports the hd member path after CLI parsing too",
+    )

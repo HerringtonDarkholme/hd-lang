@@ -270,6 +270,18 @@ pub trait Serialize < ?Copy:
 pub trait Deserialize:
     fn deserialize[R < Deserializer](input: &mut R) -> Result[Self, R::Error]
 
+## Reads one text value through an existing Parse implementation.
+## See [std-serde.read-parsed.decl](../../../spec/std/serde.md#r-std-serde.read-parsed.decl).
+pub fn read_parsed[T < Parse, R < Deserializer](
+    input: &mut R,
+    expected: string,
+) -> Result[T, R::Error]:
+    # cost: one text read and one Parse call, with no extra traversal or copy.
+    text := input.text(expected)?
+    match T::parse(text):
+        .Ok(value) => .Ok(value)
+        .Err(_) => .Err(input.invalid(expected))
+
 ## The scalar kinds a serialization format may preserve for a map key.
 ## See [std-serde.map-key.value](../../../spec/std/serde.md#r-std-serde.map-key.value).
 pub enum MapKeyValue:

@@ -17,6 +17,7 @@ The format-neutral serialization opt-in: the rename, skip and tagging facts.
 - [`member_name`](#member_name): Resolves a wire name: member rename, then container rename_all, then source name.
 - [`Serialize`](#Serialize): A type that can write itself to a `Serializer`; the compiler knows it for the boundary rule.
 - [`Deserialize`](#Deserialize): A type that can read itself from a `Deserializer`; the compiler knows it for the boundary rule.
+- [`read_parsed`](#read_parsed): Reads one text value through an existing Parse implementation.
 - [`MapKeyValue`](#MapKeyValue): The scalar kinds a serialization format may preserve for a map key.
 - [`MapKey`](#MapKey): A value that a serialization format may use as a map key.
 - [`Serializer`](#Serializer): The format side of writing: it receives a value's parts, or fails with an error of its own type.
@@ -199,6 +200,19 @@ pub trait Deserialize:
 
 A type that can read itself from a `Deserializer`; the compiler knows it for the boundary rule.
 See [annot.serde.module.v2](../../../spec/lang/14-annotations.md#r-annot.serde.module.v2).
+
+<a id="read_parsed"></a>
+## `read_parsed`
+
+```hd
+pub fn read_parsed[T < Parse, R < Deserializer](
+    input: &mut R,
+    expected: string,
+) -> Result[T, R::Error]
+```
+
+Reads one text value through an existing Parse implementation.
+See [std-serde.read-parsed.decl](../../../spec/std/serde.md#r-std-serde.read-parsed.decl).
 
 <a id="MapKeyValue"></a>
 ## `MapKeyValue`

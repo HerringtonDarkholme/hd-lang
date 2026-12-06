@@ -325,6 +325,21 @@ encode(Point { x: 1, y: 2 })   # Point::regular() is true: TextWriter alone writ
 > implementation can write anything. Both answer `false`, so a format keeps
 > its general path for them.
 
+## Parsed Text Leaves
+
+`read_parsed` implements a text-shaped `Deserialize` leaf using its existing
+`Parse` implementation, as a visitor using Serde's `FromStr` pattern does.
+A handwritten leaf calls `read_parsed(input, "Port")` from `deserialize`.
+
+1. r[std-serde.read-parsed.decl] `std.encoding` exports `read_parsed[T < Parse, R < Deserializer](input: &mut R, expected: string) -> Result[T, R::Error]`.
+2. r[std-serde.read-parsed.text] It reads exactly one text value through `input.text(expected)` and calls `T::parse` once on that text.
+3. r[std-serde.read-parsed.success] A successful parse returns its value unchanged.
+4. r[std-serde.read-parsed.failure] A failed parse returns `input.invalid(expected)`; a failed text read propagates its original reader error.
+5. r[std-serde.read-parsed.format] The helper introduces no numeric or other scalar representation; the caller retains an independent `Serialize` implementation.
+
+> **Why.** Text leaves need no extra derivation or format-specific parser.
+> The existing deserializer retains its error type and input position.
+
 ## Standard Implementations
 
 `std.encoding` implements both traits for these types:

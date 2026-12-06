@@ -73,6 +73,10 @@ Every I/O module follows one shape:
   buffer a whole body only where a streaming terminal can later sit beside
   it unchanged (the streaming proposal: git history at d86c6e1ae, `docs/future-work/STREAMING_DESIGN.md`).
 
+`read_parsed` is applied in [Parsed Text Leaves](../../spec/std/serde.md#parsed-text-leaves).
+`validated()` reports [source-member paths](../../spec/std/validate.md#r-std-validate.reader.names);
+renamed members show their hd name in those paths (#2844).
+
 ## Decided, Not Yet In std
 
 **One data model per concern** (#2835, #2836, #2837). `Deserialize` and `Serialize` serve the
@@ -81,11 +85,6 @@ formats); the command line and the environment keep their own derives,
 `Cli` and `EnvConfig`; `Validate` is its own derive. Each concern is
 configured in its own derivation block, `impl Cli for T by Structure:
 field = [facts]`.
-- `read_parsed`, a std helper for the `impl Deserialize` of a `Parse`
-  leaf (owner, 2026-12-06: "let's add a read_parsed helper func"; #2844).
-- `ValidationError` carries a member path that each reader maps to its own
-  name (`$.port`, `--port`, `APP_PORT`) (owner, 2026-12-06: "first member
-  path in error is needed"; #2844).
 - Validating while reading (checked readers) is not decided: #2835
   measures it first.
 - `flatten` and `rest` facts.

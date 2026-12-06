@@ -18,6 +18,7 @@ Data formats: JSON, hex and base64, and the format-neutral serialization opt-in.
 - [`member_name`](spec/std/serde.md#r-std-serde.member-name.precedence): re-export of `std.encoding.serde.member_name`
 - [`Serialize`](spec/std/serde.md): re-export of `std.encoding.serde.Serialize`
 - [`Deserialize`](spec/std/serde.md): re-export of `std.encoding.serde.Deserialize`
+- [`read_parsed`](spec/std/serde.md#r-std-serde.read-parsed.decl): re-export of `std.encoding.serde.read_parsed`
 - [`MapKeyValue`](spec/std/serde.md#r-std-serde.map-key.value): re-export of `std.encoding.serde.MapKeyValue`
 - [`MapKey`](spec/std/serde.md#r-std-serde.map-key.trait): re-export of `std.encoding.serde.MapKey`
 - [`Serializer`](spec/std/serde.md): re-export of `std.encoding.serde.Serializer`

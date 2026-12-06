@@ -1,0 +1,38 @@
+# test: read_parsed reuses a Parse leaf and the reader's error type
+use std.encoding.{Deserialize, Deserializer, Serialize, Serializer, read_parsed}
+use std.encoding.json.{decode, encode}
+use std.text.Parse
+use std.testing.assert_equal
+
+struct ParseFailure: pass
+
+struct Port:
+    value: u16
+
+impl Parse for Port:
+    type Error = ParseFailure
+
+    fn parse(text: string) -> Result[Port, ParseFailure]:
+        .Ok(Port { value: u16::parse(text).map_err(fn(_error): ParseFailure {})? })
+
+impl Deserialize for Port:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Port, R::Error]:
+        read_parsed(input, "Port")
+
+impl Serialize for Port:
+    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+        out.text("${self.value}")
+
+pub fn main() -> void:
+    port := decode::[Port]("\"8080\"").expect("a parsed text leaf")
+    assert_equal(port.value, 8080, reason="the Parse value is returned unchanged")
+    assert_equal(encode(port), "\"8080\"", reason="the leaf round-trips through its serializer")
+    for document in ["\"bad\"", "8080"]:
+        match decode::[Port](document):
+            .Err(.WrongType(path, expected)) =>
+                assert_equal(path, "$", reason="the reader retains its input path")
+                assert_equal(expected, "Port", reason="both failures name the expected type")
+            _ => panic("bad input must use the reader's expected-type error")
+    match decode::[Port]("\"unfinished"):
+        .Err(.UnexpectedEnd(_)) => ()
+        _ => panic("the original JSON read error propagates")

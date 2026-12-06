@@ -19,7 +19,7 @@ use std.hash.Hasher
 use std.error.Error
 use std.text.{Parse, StringBuilder}
 use std.ops.{Add, Sub, Mul, Div, num_suffix}
-use std.encoding.{Serialize, Deserialize, Serializer, Deserializer}
+use std.encoding.{Serialize, Deserialize, Serializer, Deserializer, read_parsed}
 use std.collections.Heap
 use std.ops.defer
 use std.rt.{WaitCell, wait_cell, wait_signal, idle_hook}
@@ -1970,11 +1970,7 @@ impl Serialize for Duration:
 impl Deserialize for Duration:
     fn deserialize[R < Deserializer](input: &mut R) -> Result[Duration, R::Error]:
         match input.peek()?:
-            .Text =>
-                text := input.text("Duration")?
-                match Duration::parse(text):
-                    .Ok(duration) => .Ok(duration)
-                    .Err(_) => .Err(input.invalid("Duration"))
+            .Text => read_parsed(input, "Duration")
             _ =>
                 millis := input.int("Duration")?
                 if millis < 0:
@@ -1992,10 +1988,7 @@ impl Serialize for Timestamp:
 # Keep handwritten Deserialize: keep the canonical text wire format instead of a field object.
 impl Deserialize for Timestamp:
     fn deserialize[R < Deserializer](input: &mut R) -> Result[Timestamp, R::Error]:
-        text := input.text("Timestamp")?
-        match Timestamp::parse(text):
-            .Ok(stamp) => .Ok(stamp)
-            .Err(_) => .Err(input.invalid("Timestamp"))
+        read_parsed(input, "Timestamp")
 
 # Keep handwritten Serialize: keep the millisecond scalar wire format instead of a field object.
 impl Serialize for Instant:
