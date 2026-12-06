@@ -1,5 +1,163 @@
 # Changelog
 
+## v0.0.10 — 2026-12-06
+
+Changes since v0.0.9.
+
+### Breaking
+
+- Dependency fetching on Wasmtime prepares granted C providers from their GitHub releases, and pins each asset in `hd.sum` (#2830; see BREAKING.md). The spec rules for fetching, `hd.sum`, `hd clean --cache` and C providers were rewritten for it. `cli.dep.fetch`, `cli.dep.tidy`, `cli.dep.no-sum-write`, `cli.sum.entry`, `cli.sum.order`, `module.sum.file`, `cli.install.c-providers`, `cli.clean.cache.entries`, `cli.clean.cache.foreign`, `cli.host.c.target-missing` and `cli.host.package.native-library-scope` are replaced by `cli.dep.fetch-assets`, `cli.dep.tidy-assets`, `cli.sum.record-*`, `module.sum.records`, `module.sum.asset-*`, `cli.host.c.asset.*`, `cli.host.c.library-missing`, `cli.install.c-provider-copy`, `cli.clean.cache.native-entries`, `cli.clean.cache.foreign-entry` and `cli.host.package.native-library-or-cache`.
+
+### [#2811](https://github.com/HerringtonDarkholme/hd-lang/issues/2811) hd_wasm: make integer-width identity cases explicit
+
+- refactor(wasm): make integer-width identity cases explicit (`5afb282b4`).
+
+### [#2812](https://github.com/HerringtonDarkholme/hd-lang/issues/2812) hd_wasm: retain local ids through entry initialization
+
+- refactor(wasm): retain local initialization ids (`f11129edc`).
+
+### [#2813](https://github.com/HerringtonDarkholme/hd-lang/issues/2813) hd_wasm: retain loan-call and box-statement ids
+
+- refactor(wasm): retain loan-call and box-statement ids (`8ea56bcf5`).
+
+### [#2814](https://github.com/HerringtonDarkholme/hd-lang/issues/2814) hd_layout: retain the selected tag cell byte width
+
+- refactor(layout): retain the selected tag cell byte width (`d9c9b7509`).
+
+### [#2815](https://github.com/HerringtonDarkholme/hd-lang/issues/2815) hd_layout: make scalar path early returns explicit
+
+- refactor(layout): make scalar path early returns explicit (`fda284134`).
+
+### [#2816](https://github.com/HerringtonDarkholme/hd-lang/issues/2816) hd_mono: make default liveness operand roles exhaustive
+
+- refactor(mono): enumerate default liveness operand roles (`3dbbfa393`).
+
+### [#2794](https://github.com/HerringtonDarkholme/hd-lang/issues/2794) hd-server-sdk: move onto the built-in server (HTTP phase 7), as PRs on the SDK repo
+
+- docs: record the merged server SDK phase as built (`7d3065f9b`).
+
+### [#2817](https://github.com/HerringtonDarkholme/hd-lang/issues/2817) hd_wasm: retain byte-sized comparison tail offsets
+
+- refactor(wasm): retain byte-sized mismatch tail offsets (`bdb772557`).
+
+### [#2818](https://github.com/HerringtonDarkholme/hd-lang/issues/2818) hd_wasm: enumerate byte-set cover span states
+
+- refactor(wasm): enumerate byte-set cover span states (`992dd4b6e`).
+
+### [#2819](https://github.com/HerringtonDarkholme/hd-lang/issues/2819) hd_wasm: name the multi-part string concatenation path
+
+- refactor(wasm): name the multi-part concat path (`1a6934d6a`).
+
+### [#2821](https://github.com/HerringtonDarkholme/hd-lang/issues/2821) hd_wasm: retain typed locals through capture and cell emission
+
+- refactor(wasm): retain typed locals in captures and cells (`4a8c6618e`).
+
+### [#2822](https://github.com/HerringtonDarkholme/hd-lang/issues/2822) hd_wasm: retain symbol ordinals in function-table scans
+
+- refactor(wasm): retain symbol ids in function-table scans (`6ec5b2485`).
+
+### [#2823](https://github.com/HerringtonDarkholme/hd-lang/issues/2823) hd_opt: make inactive optimizer match cases exhaustive
+
+- refactor(opt): make inactive match states exhaustive (`f179901be`).
+
+### [#2824](https://github.com/HerringtonDarkholme/hd-lang/issues/2824) hd_wasm: retain instruction IDs through loan emission
+
+- refactor(wasm): retain instruction ids through loan emission (`c0927a74b`).
+
+### [#2825](https://github.com/HerringtonDarkholme/hd-lang/issues/2825) hd_wasm: retain local IDs through ownership release
+
+- refactor(wasm): retain local ids through ownership release (`9c7fbfe4a`).
+
+### [#2827](https://github.com/HerringtonDarkholme/hd-lang/issues/2827) hd_wasm: retain storage ordinals through teardown
+
+- refactor(wasm): retain storage ordinals through teardown (`bc0aee823`).
+
+### [#2828](https://github.com/HerringtonDarkholme/hd-lang/issues/2828) hd_wasm: retain parameter ordinals in runtime wrappers
+
+- refactor(wasm): retain parameter ids in runtime wrappers (`197ac092f`).
+
+### [#2829](https://github.com/HerringtonDarkholme/hd-lang/issues/2829) hd_wasm: retain module global and local ordinals
+
+- refactor(wasm): retain module global and local ordinals (`bbbae4a26`).
+
+### [#2831](https://github.com/HerringtonDarkholme/hd-lang/issues/2831) hd_wasm: name inactive module instruction cases
+
+- refactor(wasm): name inactive module instruction cases (`55f67bd2a`).
+
+### [#2832](https://github.com/HerringtonDarkholme/hd-lang/issues/2832) hd_wasm: retain the memory32 list length offset
+
+- refactor(wasm): retain the memory32 list length offset (`719fb62a9`).
+
+### [#2820](https://github.com/HerringtonDarkholme/hd-lang/issues/2820) A waiting function's code grows faster than its waits; release builds need GBs
+
+- Ways out share the exit set's code through exit chains (`717baefdc`).
+- Exit chains skip what is known empty at each way in (`90704a0a2`).
+
+### [#2830](https://github.com/HerringtonDarkholme/hd-lang/issues/2830) Fetch a dependency's C provider library from its GitHub release
+
+- Fetch granted native providers from GitHub releases (`0999d6632`).
+- Fix native metadata test fixture placement (`9740cb4d8`).
+- Fix provider diagnostics and Windows cache cleanup (`3d4887ee7`).
+
+### [#2839](https://github.com/HerringtonDarkholme/hd-lang/issues/2839) Release precompile: Wasmtime holds about 3 GB to compile nippo's 6 MB module
+
+- Release precompiles without Wasmtime's inliner, on Wasmtime 52 (`303536333`).
+
+### [#2840](https://github.com/HerringtonDarkholme/hd-lang/issues/2840) Update Wasmtime to 51.0.1 and refresh other dependencies; check for regressions
+
+- Refresh the semver-compatible dependencies (`ac510b60d`).
+
+### [#2843](https://github.com/HerringtonDarkholme/hd-lang/issues/2843) Metrics: five scripts stopped reporting, and three swing 3x between the two daily runs
+
+- fix(metrics): restore results and pair repeated comparisons (`5f58cb58a`).
+
+### [#2833](https://github.com/HerringtonDarkholme/hd-lang/issues/2833) hd_wasm: retain call argument ordinals
+
+- refactor(wasm): retain call argument ordinals (`8d4434d64`).
+
+### [#2826](https://github.com/HerringtonDarkholme/hd-lang/issues/2826) Rebuild after a one-line edit recompiles every dependency (in part)
+
+- Release precompile reuses per-function machine code (`531c0b3ea`).
+- Docs: release builds key their machine-code pack by output path (`fd81683c0`).
+- Release builds reuse owned bodies with recorded summary reads (`793201b0d`).
+- Cleanup: release builds now store owned bodies; the compiler docs say so (`1a12ac803`).
+- Release links reuse emitted units with recorded summary reads (`d72ff511b`).
+- Release walks reuse inlined bodies with recorded reads (`b35b44bb0`).
+- hd_wasm: recorded() runs an unrecorded step instead of expecting the store ran it (`9e6381102`).
+- Row-polymorphic instances store their bodies and units (`029ba0fcb`).
+- Slot facts hash each instance's records as a set (`f143a3711`).
+
+### Other changes
+
+- Merge commit '5afb282b48a23fe0d71cb63e1f6cb2ad3c3ffc3b' (`c28ea97dd`).
+- Merge commit 'f11129edc9c21d9e53bfc7759035015a7c4a2114' (`31a8e1c71`).
+- Merge commit '8ea56bcf50396890cc39ed8c257f7bc93ad933f3' (`98f620932`).
+- Merge commit '3dbbfa393bee3ff61d25d0194169cfe9f7f3b0f4' (`4690dada4`).
+- Docs: pin example names v0.0.9, the latest release (`3dd82c61f`).
+- Merge commit '4a8c6618e65d8d1298ace1c29cab7c9240ee1b56' (`06ce93714`).
+- Merge commit '6ec5b2485e80a44e8167b44404180d8ba7700756' (`ecfab375f`).
+- Merge commit 'f179901be141bc11df8dbfcace090ba78bd1424a' (`585b44021`).
+- Merge commit 'c0927a74b3311b203b49f31cd738295d5e3898b7' (`33948ea5b`).
+- Merge commit '9c7fbfe4a2fecb9e352fff0731fc700f19eb6525' (`addd0d31f`).
+- Merge commit 'bc0aee823cd4f903e11c27ff96a34dfaebad564a' (`316036a62`).
+- Merge commit '197ac092fab1340c2cad6b8d36826b46070befdc' (`0d3da4cec`).
+- Merge commit 'bbbae4a269db1c81a175d97621dc7acb8e206478' (`d7d185956`).
+- Merge commit '55f67bd2aa4a80764bde61f89065c246d87eed1a' (`c0b48b302`).
+- CI: every action on Node 24 (`c5b9ae655`).
+- Merge commit '719fb62a908cdad5fa53bcae264b3bd4d56a1066' (`621fca38f`).
+- Cleanup: delete the built HTTP server design; date release and std decisions (`46e9eef35`).
+- hd_opt: a read-only loop walks its marked loads and guards, not its body (`a12802433`).
+- STDLIB.md: status checks belong to the function-style shortcuts, not the builders (`a4c67349c`).
+- Revert "Ways out share the exit set's code through exit chains" (`18d8cf8ee`).
+- STDLIB.md: drop the status-check bullet; std already does it (`d7939c95e`).
+- Record the cost of the #2820 revert for the per-program totals gate (`ebe202f15`).
+- Merge commit '3d4887ee7a29df70a8ab3eaa98c237c01f9caf51' (`3f300aa21`).
+- Remove the stale error exit-code record from STDLIB.md (`1f4850346`).
+- Merge commit '5f58cb58a85295a3948d59f6983bcb1cd6526bd8' (`2a4ff8995`).
+- STDLIB.md: checked readers are under investigation, not decided (`89dad63f3`).
+- Merge commit '8d4434d6417c56603e8606ef75faf25c0f9be9ec' (`1a417f453`).
+- BREAKING.md: date the unreleased entries as v0.0.10 (`f4fc253c5`).
+
 ## v0.0.9 — 2026-12-05
 
 Changes since v0.0.8.
