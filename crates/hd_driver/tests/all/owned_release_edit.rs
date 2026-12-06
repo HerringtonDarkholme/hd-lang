@@ -161,3 +161,41 @@ fn a_callee_edit_inlines_again_only_the_bodies_that_copied_it() {
         assert_eq!(warm.counters.bodies_inlined, inlined, "{factor}");
     }
 }
+
+/// A warm walk reads each stored inlined body's callees and memory
+/// equation from the store beside it, and decodes the body only when its
+/// component's passes run (#2826). After an edit to `m0.run`, no body of
+/// the program is decoded. After `m1.touch` starts keeping its list,
+/// `main`'s recorded answer changes, so its passes run again on its stored
+/// inlined body: the one decoded. Each module is a cold build's.
+#[test]
+fn a_warm_release_walk_decodes_only_the_inlined_bodies_whose_passes_run() {
+    let store = MemoryStore::default();
+    build(&store, &program(25, 1));
+    let edited = program(25, 2);
+    let warm = build(&store, &edited);
+    assert_eq!(warm.wasm, build(&MemoryStore::default(), &edited).wasm);
+    assert_eq!(warm.counters.inlined_decoded, Vec::<String>::new());
+    let files = |m1: &str| {
+        vec![
+            ("m1.hd".to_owned(), m1.to_owned()),
+            (
+                "main.hd".to_owned(),
+                include_str!("programs/owned_release_edit/main.hd").to_owned(),
+            ),
+        ]
+    };
+    let store = MemoryStore::default();
+    build(
+        &store,
+        &files(include_str!("programs/owned_release_edit/m1_reads.hd")),
+    );
+    let keeps = files(include_str!("programs/owned_release_edit/m1_keeps.hd"));
+    let warm = build(&store, &keeps);
+    assert_eq!(warm.wasm, build(&MemoryStore::default(), &keeps).wasm);
+    assert_eq!(
+        warm.counters.bodies_owned,
+        ["own/m1/touch", "own/main/main"]
+    );
+    assert_eq!(warm.counters.inlined_decoded, ["own/main/main"]);
+}

@@ -109,6 +109,11 @@ pub struct Counters {
     pub units_emitted: Vec<String>,
     /// How many units a dev link took from the store (#2423).
     pub units_reused: usize,
+    /// The bodies a release walk decoded from their stored inlined form
+    /// because their component's passes ran, by item path, sorted
+    /// (#2826): the walk reads a stored body's callees and memory
+    /// equation from the store beside it.
+    pub inlined_decoded: Vec<String>,
     /// The functions whose per-function work a link's finish ran, by
     /// name, sorted, rather than taking it from the store (#2826): a
     /// release link's optimization, a dev link's sharing of locals,
@@ -170,5 +175,6 @@ impl Counters {
         self.bodies_owned.sort_stable();
         self.instances_owned.sort_stable();
         self.bodies_inlined.sort_stable();
+        self.inlined_decoded.sort_stable();
     }
 }

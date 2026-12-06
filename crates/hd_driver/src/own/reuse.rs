@@ -48,7 +48,7 @@ use hd_tir::own::{ParamFields, Summary};
 use hd_types::TyList;
 
 use super::super::{CacheSection, LazyBody, ProgramTables, Run, lock};
-use super::{Env, Inlined, Node, Summaries, keep_wire, named};
+use super::{Env, Inlined, Node, Summaries, keep_wire, named, walk};
 
 /// What a recorded summary query asked: one map's entry of a node, by
 /// [`Run::stable_id`], and a parameter where the answer is per parameter.
@@ -613,7 +613,7 @@ impl Run<'_> {
     /// when `n` has no key.
     pub(super) fn inline_key(&self, env: &Env<'_>, n: Node) -> Option<Hash128> {
         self.summaries.as_ref()?;
-        let mut k = StableHasher::new("inlined-release-v1");
+        let mut k = StableHasher::new("inlined-release-v2");
         k.hash(self.stable_id(n));
         k.hash(self.unit_key(env, n)?);
         Some(k.finish())
@@ -631,18 +631,28 @@ impl Run<'_> {
         env: &Env<'_>,
         n: Node,
         inline: impl FnOnce() -> StageResult<Option<(Body, Hash128)>>,
-    ) -> StageResult<Option<(Body, Hash128)>> {
-        let Some(key) = self.inline_key(env, n) else {
-            return inline();
+        facts_of: impl FnOnce(&Body) -> walk::Facts,
+    ) -> StageResult<Option<(walk::Form, Hash128, walk::Facts)>> {
+        let walked = |made: StageResult<Option<(Body, Hash128)>>| {
+            made.map(|made| {
+                made.map(|(body, hash)| {
+                    let facts = facts_of(&body);
+                    (walk::Form::Body(Box::new(body)), hash, facts)
+                })
+            })
         };
+        let Some(key) = self.inline_key(env, n) else {
+            return walked(inline());
+        };
+        // The body stays in its stored bytes: the walk reads its facts.
         if let Some(stored) = self.lookup(hd_cache::EntryKind::Owned, key)
-            && let [hash, reads, wire] = &stored[..]
+            && let [hash, reads, wire, facts] = &stored[..]
             && self.unchanged_link(p, env, reads)
             && let Ok(hash) = <[u8; 16]>::try_from(&hash[..])
-            && let Some((body, _)) =
-                hd_tir::wire::read_body_named(wire, &self.pool, &self.paths, &self.syms)
+            && let Some(facts) = self.read_facts(facts)
         {
-            return Ok(Some((body, Hash128(u128::from_le_bytes(hash)))));
+            let hash = Hash128(u128::from_le_bytes(hash));
+            return Ok(Some((walk::Form::Stored(wire.clone()), hash, facts)));
         }
         open_frame();
         let made = inline();
@@ -653,12 +663,18 @@ impl Run<'_> {
                 .bodies_inlined
                 .push(self.names().path(n.0));
         }
-        if let (Some(reads), Ok(Some((body, hash)))) = (reads, &made)
+        let made = walked(made);
+        if let (Some(reads), Ok(Some((walk::Form::Body(body), hash, facts)))) = (reads, &made)
             && let Ok((wire, _)) =
                 hd_tir::wire::write_body_named(body, &self.pool, &self.paths, &self.syms)
+            && let Some(facts) = self.write_facts(facts)
         {
             let hash = hash.0.to_le_bytes();
-            self.put(hd_cache::EntryKind::Owned, key, &[&hash, &reads, &wire]);
+            self.put(
+                hd_cache::EntryKind::Owned,
+                key,
+                &[&hash, &reads, &wire, &facts],
+            );
         }
         made
     }

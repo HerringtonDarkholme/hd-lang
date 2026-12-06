@@ -130,6 +130,7 @@ mod effects;
 pub(crate) mod place_types;
 mod program;
 pub(crate) mod reuse;
+mod walk;
 
 thread_local! {
     /// What a checked count report names the program being built by: a
@@ -3724,7 +3725,7 @@ impl Env<'_> {
     pub(super) fn component_borrows(
         &self,
         members: &[Node],
-        bodies: &Inlined,
+        bodies: &Decoded,
     ) -> HashMap<Node, u64> {
         let mut assume: HashMap<Node, u64> = HashMap::default();
         let Some(all) = &self.run.summaries else {
@@ -4095,7 +4096,10 @@ type Component = std::sync::Mutex<Option<(Vec<Node>, bool, Inlined)>>;
 
 /// Each walked node's inlined body and its hash, and in dev its store key
 /// and the bodies its inlining read ([`Run::owned_bottom_up`]).
-type Inlined = HashMap<Node, (Body, Hash128, Option<(Hash128, Vec<DefId>)>)>;
+type Inlined = HashMap<Node, (walk::Form, Hash128, Option<(Hash128, Vec<DefId>)>)>;
+
+/// [`Inlined`] with each body decoded, for the component's passes.
+type Decoded = HashMap<Node, (Body, Hash128, Option<(Hash128, Vec<DefId>)>)>;
 
 /// Type `t`'s facts, when this thread has read them in run `run`.
 fn known_facts(run: u64, t: Ty) -> Option<TypeFacts> {
@@ -4225,7 +4229,7 @@ impl Run<'_> {
             // Release: a component of its own (`reuse`).
             let n = (body.item, TyList::EMPTY);
             let mut bodies = Inlined::default();
-            bodies.insert(n, (body, hash, None));
+            bodies.insert(n, (walk::Form::Body(Box::new(body)), hash, None));
             let key = self.component_key(env, &[n], false, &bodies);
             if let Some(key) = key
                 && let Some(mut stored) = self.reuse_component(p, env, key, &[n])
@@ -4233,12 +4237,15 @@ impl Run<'_> {
             {
                 return Ok((body, hash));
             }
-            let (body, hash, _) = bodies.remove(&n).ok_or_else(|| {
-                NotImplemented::bug(Stage::Collect, "an inlined body left its table")
-            })?;
+            let Some((walk::Form::Body(body), hash, _)) = bodies.remove(&n) else {
+                return Err(NotImplemented::bug(
+                    Stage::Collect,
+                    "an inlined body left its table",
+                ));
+            };
             let mut owned = None;
             self.own_recorded(p, key, &[n], |keep| {
-                let made = env.own_inlined(body, hash, TyList::EMPTY);
+                let made = env.own_inlined(*body, hash, TyList::EMPTY);
                 if let Ok((body, hash)) = &made {
                     keep(n, body, *hash);
                 }
@@ -4756,23 +4763,45 @@ impl Run<'_> {
             let inlined = RefCell::new(Inlined::default());
             // Each entered node's callees, for its component's level.
             let edges = RefCell::new(HashMap::<Node, Vec<Node>>::default());
+            // Each inlined node's memory equation, for its component.
+            let equations =
+                RefCell::new(HashMap::<Node, hd_tir::own::memory_effects::BodyEffects>::default());
             let mut callees = |n: Node| {
                 let key = keys.borrow().get(&n).copied();
+                let facts_of = |body: &Body| {
+                    if !nested {
+                        self.decode_callees(p, body);
+                    }
+                    walk::Facts {
+                        callees: env.summarized_callees(body),
+                        equation: (self.summaries.is_some())
+                            .then(|| env.conditional_equation(body)),
+                    }
+                };
                 // A refused body stays unowned: `owned_instance` reports it.
-                let (inlined_instance, read) = if key.is_some() {
-                    reading(|| env.inlined_instance(n))
+                let (walked, read) = if key.is_some() {
+                    let (made, read) = reading(|| env.inlined_instance(n));
+                    let walked = made.map(|made| {
+                        made.map(|(body, hash)| {
+                            let facts = facts_of(&body);
+                            (walk::Form::Body(Box::new(body)), hash, facts)
+                        })
+                    });
+                    (walked, read)
                 } else {
                     let inline = || env.inlined_instance(n);
-                    (self.inline_recorded(p, env, n, inline), Vec::new())
+                    (
+                        self.inline_recorded(p, env, n, inline, facts_of),
+                        Vec::new(),
+                    )
                 };
-                let out = if let Ok(Some((body, hash))) = inlined_instance {
-                    if !nested {
-                        self.decode_callees(p, &body);
-                    }
-                    let out = env.summarized_callees(&body);
+                let out = if let Ok(Some((form, hash, facts))) = walked {
                     let store = key.map(|key| (key, read));
-                    inlined.borrow_mut().insert(n, (body, hash, store));
-                    out
+                    inlined.borrow_mut().insert(n, (form, hash, store));
+                    if let Some(equation) = facts.equation {
+                        equations.borrow_mut().insert(n, equation);
+                    }
+                    facts.callees
                 } else {
                     env.borrowed_effect_callees(n)
                 };
@@ -4816,12 +4845,12 @@ impl Run<'_> {
                     // bits/external once per call, rather than rechecking
                     // every body after every callee change.
                     use hd_tir::own::memory_effects::{Call, Equation, Writes};
-                    let bodies = inlined.borrow();
+                    let mut made = equations.borrow_mut();
                     let equations: Vec<_> = members
                         .iter()
                         .map(|member| {
-                            let effects = if let Some((body, ..)) = bodies.get(member) {
-                                env.conditional_equation(body)
+                            let effects = if let Some(effects) = made.remove(member) {
+                                effects
                             } else {
                                 env.borrowed_equation(*member).unwrap_or_else(|| {
                                     hd_tir::own::memory_effects::BodyEffects {
@@ -4991,7 +5020,7 @@ impl Run<'_> {
     /// passes over each member in path order; in dev each owned member is
     /// stored with the bodies its inlining and its passes read.
     fn own_component(&self, p: &ProgramTables, env: &Env<'_>, c: &Component) {
-        let Some((members, recursive, mut bodies)) = lock(c).take() else {
+        let Some((members, recursive, bodies)) = lock(c).take() else {
             return;
         };
         let outer = OWNING.replace(true);
@@ -5009,6 +5038,19 @@ impl Run<'_> {
             OWNING.set(outer);
             return;
         }
+        // The passes run: each stored inlined body is decoded now.
+        let mut bodies: Decoded = bodies
+            .into_iter()
+            .filter_map(|(m, (form, hash, store))| {
+                let body = match form {
+                    walk::Form::Body(body) => *body,
+                    walk::Form::Stored(wire) => self
+                        .decoded(m, &wire)
+                        .or_else(|| env.inlined_instance(m).ok().flatten().map(|(body, _)| body))?,
+                };
+                Some((m, (body, hash, store)))
+            })
+            .collect();
         self.own_recorded(p, key, &members, |keep| {
             if recursive {
                 let borrows = env.component_borrows(&members, &bodies);
