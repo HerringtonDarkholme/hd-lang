@@ -84,6 +84,25 @@ first run, then commits and pushes there. A concurrent push is rebased and
 retried once, regenerating history from the newly fetched branch so no
 concurrent row disappears. Nothing commits daily measurements to main.
 
+For a focused investigation, dispatch the workflow with `only` set to the
+comma-separated metric groups. Focused runs upload evidence when
+`verify-repeatability` is enabled and do not append partial rows to daily
+history. The repeatability mode runs the same built compiler twice on one
+runner, then applies `metrics-verify FIRST.json SECOND.json`: every restored
+allocation, size, dead-code and memory row must have a value, and the three
+targets named in #2843 (check-cost, `list_dir!` and JSON decode) must agree
+within 15%. Other paired timing changes remain visible in the report.
+A target may exceed its unchanged goal and still be a valid measurement.
+
+Timing comparisons use a warm-up followed by seven interleaved repeats,
+reversing their order on alternate rounds. Check-cost and throughput take
+the median of ratios computed within each repeat, so the comparison uses
+the same runner and local system state. This follows [Google Benchmark's
+interleaving guidance](https://google.github.io/benchmark/user_guide.html#random-interleaving).
+The machine record retains the CPU model; `ubuntu-latest` alone does not
+identify a CPU. Repeatability comparisons require matching compiler,
+commit, CPU model and CPU count.
+
 ## Status Of A Target
 
 | Status | Meaning                                                                               |
@@ -261,7 +280,11 @@ Notes on the choices:
 - **Heap.** No portable heap counter exists, so `size-startup-heap` and
   `long-run-memory` use RSS, from `/usr/bin/time` or `ps`. A Node growth
   under 1 MB counts as 1 MB.
-- **Allocations** come from V8. A module preloaded through `NODE_OPTIONS`
+- **Artifacts** use the compiler's native `.cwasm` output for execution.
+  Portable Wasm size and dead-code measurements explicitly build with
+  `--format wasm`; native image bytes are never reported as Wasm bytes.
+- **Allocations** explicitly select Node for the measured fixture, regardless
+  of the compiler's default engine. They come from V8. A module preloaded through `NODE_OPTIONS`
   turns on `--trace-gc-nvp` and writes `v8.getHeapStatistics()` at exit;
   the bytes a run allocated are the heap in use at exit plus what every
   collection freed. A count needs an object size, so the bounds are bytes.
@@ -458,7 +481,7 @@ fails.
 | `../../tools/src/metrics_io.hd` | file tracing and parsing |
 | `../../tools/src/metrics_temp.hd` | temporary trees and cleanup |
 | `../../tools/src/metrics_capability.hd` | compiler capability probes |
-| `../../host/metrics-heap.mjs` | V8 heap-statistics capability |
+| `../../host/metrics-heap.ts` | V8 heap-statistics capability |
 | `fixtures/` | measured programs and templates |
 | `programs.json` | program package definitions |
 | `pillars.json` | ordered task catalogue |

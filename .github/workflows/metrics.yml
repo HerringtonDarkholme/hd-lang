@@ -5,6 +5,15 @@ on:
     - cron: "0 0 * * *"
     - cron: "0 12 * * *"
   workflow_dispatch:
+    inputs:
+      only:
+        description: Comma-separated metrics (empty runs the full suite)
+        type: string
+        default: ""
+      verify-repeatability:
+        description: Repeat the selected metrics and require agreement within 15 percent
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -61,10 +70,37 @@ jobs:
         env:
           HD: hd
           HD_METRICS_RUNNER: ubuntu-latest
-        run: pnpm run metrics -- --hd target/dist/hd --suite --json metrics.json
+          METRICS_ONLY: ${{ inputs.only }}
+        run: |
+          flags=(--hd target/dist/hd --json metrics.json)
+          if [[ -n "$METRICS_ONLY" ]]; then flags+=(--only "$METRICS_ONLY"); else flags+=(--suite); fi
+          pnpm run metrics -- "${flags[@]}"
+
+      - name: Verify repeatability on the same compiler and runner
+        if: ${{ !cancelled() && inputs['verify-repeatability'] }}
+        env:
+          HD: hd
+          HD_METRICS_RUNNER: ubuntu-latest
+          METRICS_ONLY: ${{ inputs.only }}
+        run: |
+          flags=(--hd target/dist/hd --json metrics-repeat.json)
+          if [[ -n "$METRICS_ONLY" ]]; then flags+=(--only "$METRICS_ONLY"); else flags+=(--suite); fi
+          status=0
+          pnpm run metrics -- "${flags[@]}" || status=$?
+          test "$status" -le 1
+          HD=hd bash scripts/hd-tools.sh metrics-verify metrics.json metrics-repeat.json
+
+      - name: Upload repeatability evidence
+        if: ${{ !cancelled() && inputs['verify-repeatability'] }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: metric-repeatability
+          path: |
+            metrics.json
+            metrics-repeat.json
 
       - name: Store daily results
-        if: ${{ !cancelled() && steps.metrics.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.metrics.outcome != 'skipped' && inputs.only == '' }}
         shell: bash
         run: |
           set -euo pipefail

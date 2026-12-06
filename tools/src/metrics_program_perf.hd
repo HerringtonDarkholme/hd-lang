@@ -1,7 +1,6 @@
 use pkg.doc_files.ToolError
 use pkg.metrics_bench.{
     fixture,
-    scaled,
     time_programs,
     difference,
     format,
@@ -9,10 +8,11 @@ use pkg.metrics_bench.{
     failed,
     printed,
     percentile,
+    run_program,
 }
 use pkg.metrics_artifact.{Builder, Program, how_note}
 use pkg.metrics_files.Catalog
-use pkg.metrics_programs.load_programs
+use pkg.metrics_programs.{Programs, load_programs}
 use pkg.metrics_model.Target
 use pkg.metrics_process.HdCommand
 use pkg.metrics_capture.run as capture
@@ -64,6 +64,92 @@ pub fn node_median(result: Json, key: string) -> Result[f64, ToolError]:
         return .Err(.Host("the Node program printed no $key list"))
     .Ok(percentile(values))
 
+fn throughput_one!(
+    name: string,
+    op: string,
+    label: string,
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    builder: &Builder,
+    catalog: &mut Catalog,
+    programs: &Programs,
+    directories: &Directories,
+    body: string,
+) -> Result[Target, ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Env:
+    small := if name == "serde-throughput": 2.0 else: 1.0
+    large := if name == "serde-throughput": 32.0 else if op == "regex": 6.0 else: 11.0
+    params := if name == "serde-throughput": { "orders": 200.0 } else: { "words": 100000.0 }
+    let mut lo = params
+    let mut hi = params
+    lo["repeat"] = small
+    hi["repeat"] = large
+    a := fixture!(builder, catalog, programs, hd, "$name/$op", lo, .Some("$name-$op-small"))?
+    b := fixture!(builder, catalog, programs, hd, "$name/$op", hi, .Some("$name-$op-large"))?
+    let mut ratios: List[f64] = []
+    let mut hd_rates: List[f64] = []
+    let mut node_rates: List[f64] = []
+    let bytes = 0.0
+    # cost: one warm-up and seven fixed, serial triples; compile each hd
+    # fixture once. Normalize each pair on its own CPU before the median.
+    for round in 0..8:
+        let reference: Json = .Null
+        if round % 2 == 0:
+            reference = node!(root, directories, name, body)?
+        first := if round % 2 == 0: b else: a
+        second := if round % 2 == 0: a else: b
+        let (out_first, time_first) = run_program!(&first, label, cache)?
+        let (out_second, time_second) = run_program!(&second, label, cache)?
+        if round % 2 != 0:
+            reference = node!(root, directories, name, body)?
+        big := if round % 2 == 0: out_first else: out_second
+        little := if round % 2 == 0: out_second else: out_first
+        milliseconds := (
+            (if round % 2 == 0: time_first - time_second else: time_second - time_first)
+            / (large - small)
+        )
+        bytes = printed(big.stdout, "bytes")?
+        js_bytes := reference.get("bytes")
+            .and_then(fn(value): from_json::[f64](value).ok())
+            .ok_or(ToolError.Host("the Node program printed no document size"))?
+        js_ms := node_median(reference, op)?
+        if milliseconds <= 0.0 || js_ms <= 0.0:
+            return .Err(.Host("no work measured beyond start-up"))
+        if name == "text-throughput" && bytes != js_bytes:
+            return .Err(
+                .Host(
+                    "hd built ${number_text(bytes)} bytes per text; Node built ${number_text(js_bytes)}",
+                ),
+            )
+        if (
+            op == "build"
+            && (
+                printed(little.stdout, "bytes")? != bytes
+                || printed(little.stdout, "total")? != bytes * small
+                || printed(big.stdout, "total")? != bytes * large
+            )
+        ):
+            return .Err(.Host("string builds did not repeat the same-sized text"))
+        if round > 0:
+            hd_rate := bytes / 1048576.0 / (milliseconds / 1000.0)
+            js_rate := js_bytes / 1048576.0 / (js_ms / 1000.0)
+            hd_rates.push(hd_rate)
+            node_rates.push(js_rate)
+            ratios.push(hd_rate / js_rate)
+    .Ok(
+        judge(
+            name,
+            label,
+            percentile(ratios),
+            0.5,
+            "x",
+            true,
+            .Some(
+                "median of 7 interleaved paired ratios; hd ${format(percentile(hd_rates), "MB/s")} (${number_text(bytes)} B document), Node ${format(percentile(node_rates), "MB/s")}; ${how_note(&b)}",
+            ),
+        ),
+    )
+
 fn throughput!(
     name: string,
     root: Path,
@@ -76,8 +162,7 @@ fn throughput!(
     let mut catalog = Catalog::new(root)?
     programs := load_programs!(root)?
     body := read_text!(root.join("bench/metrics/fixtures/$name/node.ts"))
-        .map_err(fn(e): ToolError.Host("$e"))?
-    reference := node!(root, &directories, name, body)
+        .map_err(fn(error): ToolError.Host("$error"))?
     operations := if name == "serde-throughput":
         ["encode", "decode"]
     else:
@@ -92,93 +177,20 @@ fn throughput!(
             "split, hd / Node MB/s"
         else:
             "regex find_all, hd / Node MB/s"
-        let result: Result[Target, ToolError] = .Err(.Host("reference unavailable"))
-        match reference:
-            .Err(error) => result = .Err(error)
-            .Ok(js) =>
-                small := if name == "serde-throughput": 2.0 else: 1.0
-                large := if name == "serde-throughput": 32.0 else if op == "regex": 6.0 else: 11.0
-                measured := scaled!(
-                    &builder,
-                    &mut catalog,
-                    &programs,
-                    hd,
-                    cache,
-                    "$name/$op",
-                    "repeat",
-                    small,
-                    large,
-                    params=if name == "serde-throughput":
-                        { "orders": 200.0 }
-                    else:
-                        { "words": 100000.0 }
-                )
-                match measured:
-                    .Err(error) => result = .Err(error)
-                    .Ok(value) =>
-                        bytes := printed(value.large, "bytes")
-                        if value.ms <= 0.0:
-                            result = .Err(
-                                .Host(
-                                    if name == "serde-throughput":
-                                        "no work measured beyond start-up"
-                                    else:
-                                        "no work measured between the two case counts"
-                                )
-                            )
-                        else:
-                            match bytes:
-                                .Err(error) => result = .Err(error)
-                                .Ok(size) =>
-                                    node_ms := node_median(js, op)
-                                    match node_ms:
-                                        .Err(error) => result = .Err(error)
-                                        .Ok(js_ms) =>
-                                            js_size := js.get("bytes")
-                                                .and_then(fn(v): from_json::[f64](v).ok())
-                                                .unwrap_or(0.0 / 0.0)
-                                            if name == "text-throughput" && size != js_size:
-                                                result = .Err(
-                                                    .Host(
-                                                        "hd built ${number_text(size)} bytes per text; Node built ${number_text(js_size)}",
-                                                    ),
-                                                )
-                                            else if (
-                                                op == "build"
-                                                && (
-                                                    printed(value.small, "bytes")
-                                                        .unwrap_or(-1.0) != size
-                                                    || printed(value.small, "total")
-                                                        .unwrap_or(-1.0) != size * small
-                                                    || printed(value.large, "total")
-                                                        .unwrap_or(-1.0) != size * large
-                                                )
-                                            ):
-                                                result = .Err(
-                                                    .Host(
-                                                        "string builds did not repeat the same-sized text",
-                                                    ),
-                                                )
-                                            else:
-                                                rate := size / 1048576.0 / (value.ms / 1000.0)
-                                                node_rate := js_size / 1048576.0 / (js_ms / 1000.0)
-                                                detail := if name == "serde-throughput":
-                                                    "hd ${format(rate, "MB/s")} (${number_text(size)} B document), Node ${format(node_rate, "MB/s")}; ${how_note(&value.program)}"
-                                                else:
-                                                    "hd ${format(rate, "MB/s")}, Node ${format(node_rate, "MB/s")}; 100000 words, ${number_text(size)} bytes per text${(if op == "build": "; hd StringBuilder, Node Array.join" else: "")}; ${how_note(&value.program)}"
-                                                result = .Ok(
-                                                    judge(
-                                                        name,
-                                                        label,
-                                                        rate / node_rate,
-                                                        0.5,
-                                                        "x",
-                                                        true,
-                                                        .Some(detail),
-                                                    ),
-                                                )
         rows.push(
-            match result:
+            match throughput_one!(
+                name,
+                op,
+                label,
+                root,
+                hd,
+                cache,
+                &builder,
+                &mut catalog,
+                &programs,
+                &directories,
+                body,
+            ):
                 .Ok(row) => row
                 .Err(error) => failed(name, label, "≥ 0.50x", "$error")
         )
@@ -234,7 +246,7 @@ fn calls!(
             (.Err(error), _) => result = .Err(error)
             (_, .Err(error)) => result = .Err(error)
             (.Ok(first), .Ok(second)) =>
-                match time_programs!(&[first, second], 5, label, cache):
+                match time_programs!(&[first, second], 7, label, cache):
                     .Err(error) => result = .Err(error)
                     .Ok(timing) =>
                         cost := (

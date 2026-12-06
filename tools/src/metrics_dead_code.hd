@@ -73,7 +73,7 @@ fn size_growth!(
     for (label, lines) in [("small", 1000), ("10k", 10000)]:
         let mut package = generate_package!(&mut catalog, "dead-code", lines, "bench")?
         package.files["src/main.hd"] = reach_every_module!(&mut catalog, &package)?
-        program := builder.build!(hd, package.files, "dead-$label", seconds=300)?
+        program := builder.build!(hd, package.files, "dead-$label", seconds=300, portable=true)?
         sizes.push((program, package.lines))
     small := sizes[0]
     large := sizes[1]
@@ -106,7 +106,7 @@ fn unused_std!(
     let mut built: List[Program] = []
     for name in ["dead-code/std-free", "dead-code/unused-uses"]:
         files := program_files!(&mut catalog, programs.programs[name])?
-        built.push(builder.build!(hd, files, name.replace("/", "-"))?)
+        built.push(builder.build!(hd, files, name.replace("/", "-"), portable=true)?)
     bare := built[0]
     with_uses := built[1]
     if bare.bytes.is_none() || with_uses.bytes.is_none():

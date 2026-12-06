@@ -44,10 +44,11 @@ fn peak!(
 fn sizes!(
     root: Path,
     hd: &HdCommand,
-    tiny: &Program,
     builder: &Builder,
     catalog: &mut Catalog,
 ) -> Result[Target, ToolError] $ FsRead + FsWrite + Process + Clock + Sys:
+    programs := load_programs!(root)?
+    tiny := fixture!(builder, catalog, &programs, hd, "size-startup-heap/tiny", portable=true)?
     label := "tiny program, release Wasm size"
     if tiny.how != "wasm" || tiny.bytes.is_none():
         return .Ok(
@@ -58,7 +59,7 @@ fn sizes!(
                 target: "≤ 2048 B",
                 status: "n/a",
                 note: .Some(
-                    "not supported by this hd: the build wrote no .wasm file (${how_note(tiny)})",
+                    "not supported by this hd: the build wrote no .wasm file (${how_note(&tiny)})",
                 ),
             },
         )
@@ -66,7 +67,7 @@ fn sizes!(
     for name in micro_names():
         let built: Result[Program, ToolError] = match micro_package!(catalog, root, name, false):
             .Err(error) => .Err(error)
-            .Ok(files) => builder.build!(hd, files, "size-$name")
+            .Ok(files) => builder.build!(hd, files, "size-$name", portable=true)
         sizes.push(
             match built:
                 .Ok(program) =>
@@ -197,7 +198,7 @@ pub fn run!(
         .Err(error) =>
             return .Ok([failed(NAME, "tiny program, release Wasm size", "≤ 2048 B", "$error")])
         .Ok(value) => value
-    size := sizes!(root, hd, &tiny, &builder, &mut catalog)?
+    size := sizes!(root, hd, &builder, &mut catalog)?
     start := match startup!(&tiny, cache):
         .Ok(row) => row
         .Err(error) => failed(NAME, "tiny program, start to first output", "≤ 5.0 ms", "$error")

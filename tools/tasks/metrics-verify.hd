@@ -1,0 +1,34 @@
+use pkg.doc_files.invocation_directory
+use pkg.metrics_model.Run
+use pkg.metrics_verify.verify
+use std.cli.{Args, args}
+use std.console.eprintln
+use std.encoding.json.decode
+use std.fs.{FsRead, read_text}
+use std.host.Env
+use std.process.ExitCode
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead + Env:
+    values := args()
+    if values.len() != 2:
+        eprintln("usage: metrics-verify FIRST.json SECOND.json")
+        return ExitCode(2)
+    let mut runs: List[Run] = []
+    for file in values:
+        text := match read_text!(invocation_directory().join(file)):
+            .Ok(text) => text
+            .Err(error) =>
+                eprintln("$error")
+                return ExitCode(1)
+        match decode::[Run](text):
+            .Ok(run) => runs.push(run)
+            .Err(error) =>
+                eprintln("$error")
+                return ExitCode(1)
+    match verify(runs[0], runs[1]):
+        .Ok(lines) =>
+            println(lines.join("\n"))
+            ExitCode(0)
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)

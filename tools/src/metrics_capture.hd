@@ -14,11 +14,13 @@ pub struct Captured:
     pub first_output_ms: f64? = .None
     pub rss_samples: List[f64?] = []
 
+# Concurrent tasks own distinct cells. A pipe's mutable borrow may span
+# suspension without borrowing the parent record that RSS sampling reads.
 struct Buffers:
-    stdout: List[u8] = []
-    stderr: List[u8] = []
-    first_output_ms: f64? = .None
-    rss_samples: List[f64?] = []
+    stdout: *mut List[u8] = box([])
+    stderr: *mut List[u8] = box([])
+    first_output_ms: *mut (f64?) = box(.None)
+    rss_samples: *mut List[f64?] = box([])
 
 @error
 enum CaptureError:
@@ -45,9 +47,9 @@ fn drain_stdout!(
     bytes := source.read!(8192).map_err(fn(error): ToolError.Host("$error"))?
     if bytes.is_empty():
         return .Ok(())
-    buffers.first_output_ms = .Some(f64(elapsed(start).as_milliseconds()))
+    *buffers.first_output_ms = .Some(f64(elapsed(start).as_milliseconds()))
     buffers.stdout.extend(bytes)
-    drain!(source, &mut buffers.stdout)
+    drain!(source, &mut *buffers.stdout)
 
 fn wait!(child: Child) -> Result[ProcessOutput, ToolError]:
     child.wait!().map_err(fn(error): ToolError.Host("$error"))
@@ -82,7 +84,7 @@ fn collect!(
     let (output, read_out, read_err) = join!(
         wait(child),
         drain_stdout(stdout, buffers, start),
-        drain(stderr, &mut buffers.stderr),
+        drain(stderr, &mut *buffers.stderr),
     )
     read_out?
     read_err?
@@ -187,12 +189,12 @@ pub fn run!(
         .Err(.Operation(error)) => return .Err(error)
     .Ok(
         Captured {
-            stdout: string::from_utf8_lossy(buffers.stdout),
-            stderr: string::from_utf8_lossy(buffers.stderr),
+            stdout: string::from_utf8_lossy(*buffers.stdout),
+            stderr: string::from_utf8_lossy(*buffers.stderr),
             status,
             timed_out,
-            first_output_ms: buffers.first_output_ms,
-            rss_samples: buffers.rss_samples,
+            first_output_ms: *buffers.first_output_ms,
+            rss_samples: *buffers.rss_samples,
         },
     )
 

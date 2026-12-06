@@ -26,6 +26,7 @@ struct State:
     release_flags: Map[string, *mut AsyncMutex[Result[bool, ToolError]?]] = {}
     cache: Path
     keep: bool
+    engine: string?
     closed: bool = false
 
 pub struct Builder:
@@ -76,6 +77,7 @@ pub fn ranked(paths: List[string], release: bool) -> List[string]:
 pub fn how_note(program: &Program) -> string:
     command := match program.how:
         "wasm" => "hd FILE.wasm"
+        "cwasm" => "hd FILE.cwasm"
         "native" => "a native executable"
         _ => "hd run"
     "${(if program.release: "release" else: "debug (no --release)")} build, run as $command"
@@ -85,8 +87,8 @@ fn first_lines(output: &Captured) -> Result[string, ToolError]:
     .Ok(excerpt([for line in text.split("\n").take(2) => line].join(" | "), 300))
 
 impl Builder:
-    pub fn new(cache: Path, keep: bool) -> Builder:
-        Builder { state: box(State { cache, keep, directories: box([]) }) }
+    pub fn new(cache: Path, keep: bool, engine: string? = .None) -> Builder:
+        Builder { state: box(State { cache, keep, engine, directories: box([]) }) }
 
     pub fn release!(&self, hd: &HdCommand) -> Result[bool, ToolError] $ FsWrite + Process + Clock:
         if self.state.closed:
@@ -119,13 +121,20 @@ impl Builder:
         source: Map[string, string],
         label: string,
         seconds: i64 = 120,
+        portable: bool = false,
     ) -> Result[Program, ToolError] $ FsRead + FsWrite + Process + Clock + Sys:
         if self.state.closed:
             return .Err(.Host("artifact builder is closed"))
         dir := directory!(self.state.directories, self.state.keep, label)?
         write_tree!(dir, source)?
         release := self.release!(hd)?
-        args := if release: ["build", "--release"] else: ["build"]
+        engine_flags := self.state.engine.map(fn(engine): ["--engine", engine]).unwrap_or([])
+        args := [
+            "build",
+            (if release: ["--release"] else: [])...,
+            (if portable: ["--format", "wasm"] else: [])...,
+            engine_flags...,
+        ]
         output := capture!(hd, args, dir, [("HD_CACHE", .Some(string(self.state.cache)))], seconds)?
         what := "hd ${args.join(" ")} ($label)"
         if output.timed_out:
@@ -140,8 +149,18 @@ impl Builder:
             [for path in listed => string(path.strip_prefix(build_dir).unwrap_or(path))],
             release,
         )
-        let selected: string? = paths.find(fn(path): path.ends_with(".wasm"))
-        let how = "wasm"
+        # Both are hd modules; .cwasm is not an OS executable. Prefer the
+        # shipped native image unless the caller measures portable Wasm bytes.
+        let selected: string? = if portable:
+            paths.find(fn(path): path.ends_with(".wasm"))
+        else:
+            paths.find(fn(path): path.ends_with(".cwasm"))
+        if selected.is_none():
+            selected = paths.find(fn(path): path.ends_with(".wasm"))
+        let how = if selected.map(fn(path): path.ends_with(".cwasm")).unwrap_or(false):
+            "cwasm"
+        else:
+            "wasm"
         if selected.is_none():
             how = "native"
             windows := $.use(Sys).os().unwrap_or("") == "windows"
@@ -158,20 +177,24 @@ impl Builder:
             entry := stat!(artifact)
                 .map_err(fn(error): ToolError.Host("$error"))?
                 .ok_or(ToolError.Host("build artifact disappeared: $artifact"))?
+            argv := if how == "wasm" || how == "cwasm":
+                [hd.argv..., string(artifact), engine_flags...]
+            else:
+                [string(artifact)]
             return .Ok(
                 Program {
                     dir,
-                    argv: if how == "wasm": [hd.argv..., string(artifact)] else: [string(artifact)],
+                    argv,
                     how,
                     artifact: .Some(artifact),
                     bytes: .Some(entry.size),
                     release,
-                }
+                },
             )
         .Ok(
             Program {
                 dir,
-                argv: [hd.argv..., "run", (if release: ["--release"] else: [])...],
+                argv: [hd.argv..., "run", (if release: ["--release"] else: [])..., engine_flags...],
                 how: "hd run",
                 artifact: .None,
                 bytes: .None,

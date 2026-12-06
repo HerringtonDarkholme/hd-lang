@@ -137,7 +137,7 @@ pub fn run!(
     cache: Path,
     keep: bool,
 ) -> Result[List[Target], ToolError] $ Process + Clock + FsRead + FsWrite + Sys + Env:
-    using! builder = Builder::new(cache, keep)
+    using! builder = Builder::new(cache, keep, engine=.Some("node"))
     using! dirs = Directories::new(keep)
     directory := dirs.create!("heap-probe")?
     let mut catalog = Catalog::new(root)?

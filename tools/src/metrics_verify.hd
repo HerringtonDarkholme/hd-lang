@@ -1,0 +1,139 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_model.{Run, Target, Patterns, key}
+
+pub fn verify(before: Run, after: Run) -> Result[List[string], ToolError]:
+    if before.commit != after.commit:
+        return .Err(.Host("repeatability needs two runs of the same commit"))
+    if before.hd != after.hd:
+        return .Err(.Host("repeatability needs the same measured compiler"))
+    if before.machine.cpu != after.machine.cpu || before.machine.cpus != after.machine.cpus:
+        return .Err(
+            .Host(
+                "repeatability needs the same CPU model and CPU count; compare paired ratios within each runner",
+            ),
+        )
+    patterns := Patterns::new()?
+    let mut replies: List[string] = []
+    # cost: index each run once, then constant required groups and one
+    # lookup per compared target; no scan per metric or history walk.
+    let mut previous: Map[string, Target] = {}
+    for row in before.results:
+        previous[key(&row)] = row
+    for run in [before, after]:
+        let mut counts: Map[string, usize] = {}
+        for row in run.results:
+            if ["allocations", "size-startup-heap", "dead-code", "long-run-memory"].contains(
+                &row.metric,
+            ):
+                if row.value.is_empty() || row.value == "-" || row.status == "n/a":
+                    return .Err(
+                        .Host(
+                            "${row.metric}: ${row.name} has no measured value: ${row.note.unwrap_or("")}",
+                        ),
+                    )
+                counts[row.metric] = counts.get(row.metric).unwrap_or(0) + 1
+        for (metric, required) in [
+            ("allocations", 4),
+            ("size-startup-heap", 4),
+            ("dead-code", 2),
+            ("long-run-memory", 1),
+        ]:
+            if counts.get(metric).unwrap_or(0) != required:
+                return .Err(.Host("$metric must report $required values in each run"))
+    let compared: usize = 0
+    for row in after.results:
+        if !["check-cost", "host-call-overhead", "serde-throughput"].contains(&row.metric):
+            continue
+        old := previous.get(key(&row))
+            .ok_or(ToolError.Host("missing previous ${row.metric}: ${row.name}"))?
+        change := patterns.relative_change(old.value, row.value)
+            .ok_or(ToolError.Host("incomparable ${row.metric}: ${old.value}, ${row.value}"))?
+        required := (
+            row.metric == "check-cost"
+            || (
+                row.metric == "host-call-overhead"
+                && row.name == "serde boundary (list_dir!), per call"
+            )
+            || (row.metric == "serde-throughput" && row.name == "JSON decode, hd / Node MB/s")
+        )
+        if required && change > 0.15 + 2.220446049250313e-16:
+            return .Err(
+                .Host(
+                    "${row.metric}: ${row.name} moved ${(change * 100.0).to_fixed(1)}% (${old.value} -> ${row.value}); limit 15%",
+                ),
+            )
+        replies.push(
+            "${row.metric}: ${row.name}: ${old.value} -> ${row.value} (${(change * 100.0).to_fixed(1)}%)",
+        )
+        if required:
+            compared += 1
+    if compared != 3:
+        return .Err(.Host("repeatability must compare check-cost, list_dir! and JSON decode"))
+    .Ok(replies)
+
+tests:
+    use pkg.metrics_model.Machine
+
+    fn sample() -> Run:
+        let mut results: List[Target] = []
+        for metric in ["check-cost", "host-call-overhead", "serde-throughput"]:
+            count := if metric == "check-cost": 1 else if metric == "host-call-overhead": 3 else: 2
+            for index in 0..count:
+                name := if metric == "check-cost":
+                    "checked run time / unchecked run time"
+                else if metric == "host-call-overhead" && index == 2:
+                    "serde boundary (list_dir!), per call"
+                else if metric == "serde-throughput" && index == 1:
+                    "JSON decode, hd / Node MB/s"
+                else:
+                    "$index"
+                results.push(
+                    Target {
+                        metric,
+                        name,
+                        value: "1.00x",
+                        target: "unchanged",
+                        status: "fail",
+                        note: .None,
+                    },
+                )
+        for (metric, count) in [
+            ("allocations", 4),
+            ("size-startup-heap", 4),
+            ("dead-code", 2),
+            ("long-run-memory", 1),
+        ]:
+            for index in 0..count:
+                results.push(
+                    Target {
+                        metric,
+                        name: "$index",
+                        value: "0",
+                        target: "unchanged",
+                        status: "pass",
+                        note: .None,
+                    },
+                )
+        Run {
+            hd: "compiler",
+            commit: "same",
+            finished: "now",
+            results,
+            machine: Machine { runner: "test", cpus: 2, cpu: .Some("same CPU") },
+        }
+
+    it(
+        "repeatability allows target failures but requires values and the three reported noisy targets within fifteen percent",
+    ):
+        before := sample()
+        let mut after = sample()
+        after.results[0].value = "1.15x"
+        assert(verify(before, after).is_ok())
+        after.results[0].value = "1.16x"
+        assert(verify(before, after).is_err())
+        after = sample()
+        after.results[6].value = "-"
+        assert(verify(before, after).is_err())
+        after = sample()
+        after.machine.cpu = .Some("different CPU")
+        assert(verify(before, after).is_err())
