@@ -83,6 +83,13 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
   compiles no function; a module that changed misses whole, so an edit
   recompiles every function of its module (functions identical within a
   module still compile once).
+- **One pack per release artifact** (#2826). `hd build --release` compiles
+  its `.cwasm` through a pack keyed by the output path instead, so a
+  rebuild after an edit compiles only the functions whose CLIF changed.
+  Release inlines, and wasmtime's inliner rewrites a caller's CLIF before
+  Cranelift keys it, so a callee's edit recompiles each caller it is
+  inlined into. The image is byte-identical to a cold compile's.
+  `hd install` still compiles whole.
 - **Wasm is still translated.** Only Cranelift's code generation is
   skipped; parsing, validation and the CLIF translation run every time.
 - **Private entries.** A pack is machine code wasmtime runs, so it is
