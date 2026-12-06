@@ -115,7 +115,7 @@ pub fn instance(input: &Input<'_>, m: &mut Module, id: InstId) -> StageResult<Fu
     let worker = body_func(input, m, &own, sub, &input.collected.calls[id.idx()], b)?;
     let leaves = param_locals(b)
         .into_iter()
-        .map(|l| vals(input.pool, input.env, b.local_ty[l]))
+        .map(|l| vals(input.pool, input.env, b.local_ty[l.idx()]))
         .collect::<StageResult<Vec<_>>>()?;
     let results = vals(
         input.pool,
@@ -326,22 +326,23 @@ fn body_func<'i>(
     em.parameter_positions = plocals
         .iter()
         .enumerate()
-        .map(|(k, &local)| (local, k))
+        .map(|(k, &local)| (local.idx(), k))
         .collect();
     // Plain functions use `layout::Pass` (§23.25). Cold and fresh
     // suspending entries use the selected cold argument convention.
     for (k, &l) in plocals.iter().enumerate() {
         if let Some(Some(mem)) = own.indirect.as_ref().map(|abi| abi.params[k].clone()) {
             let at = hd_tir::ir::u32_of(params.len());
-            em.mem_locals.insert(l, (at, 0, std::rc::Rc::new(mem)));
+            em.mem_locals
+                .insert(l.idx(), (at, 0, std::rc::Rc::new(mem)));
             params.push(Val::I32);
             continue;
         }
-        let ty = b.local_ty[l];
+        let ty = b.local_ty[l.idx()];
         let vs = em.vals(ty)?;
         let at = u32::try_from(params.len()).expect("params");
         em.locals.insert(
-            l,
+            l.idx(),
             (at..at + u32::try_from(vs.len()).expect("params")).collect(),
         );
         params.extend(vs);
@@ -502,9 +503,9 @@ fn body_func<'i>(
     // count nothing (for example Option[&i32]). It still needs its normal
     // counting exit so completion releases those saved owners.
     let frame_counts = suspending
-        && plocals
-            .iter()
-            .any(|&local| crate::layout::holds_local_ref(em.pool(), em.env(), b.local_ty[local]));
+        && plocals.iter().any(|&local| {
+            crate::layout::holds_local_ref(em.pool(), em.env(), b.local_ty[local.idx()])
+        });
     em.counting = em.counts_anything() || frame_counts || once.is_some() || reentry.is_some();
     let mut held: Vec<(usize, Vec<u32>)> = em.locals.iter().map(|(k, v)| (*k, v.clone())).collect();
     held.sort_stable();
@@ -591,7 +592,7 @@ fn body_func<'i>(
             && Storage::from_word(w).is_some()
         {
             let ls = em.locals[&(l as usize)].clone();
-            em.param_cell(l as usize, &ls)?;
+            em.param_cell(hd_base::LocalId::from_raw(l), &ls)?;
         }
     }
     if suspending {
@@ -605,20 +606,16 @@ fn body_func<'i>(
         // and the frame counts each one's object the same way.
         if em.counting {
             for &l in &plocals {
-                let t = b.local_ty[l];
+                let t = b.local_ty[l.idx()];
                 if em
-                    .stated_count(
-                        Tag::Retain,
-                        CountAt::Cold,
-                        CountPart::Referent(u32::try_from(l).expect("local")),
-                    )
+                    .stated_count(Tag::Retain, CountAt::Cold, CountPart::Referent(l.raw()))
                     .is_none()
                 {
                     continue;
                 }
                 let plan = crate::frame_referents::for_type(em.pool(), em.env(), t);
                 if !plan.refs.is_empty() {
-                    em.frame_refs.push(FrameRefs::new(l, plan, &mut em.f));
+                    em.frame_refs.push(FrameRefs::new(l.idx(), plan, &mut em.f));
                 }
             }
         }
@@ -892,10 +889,10 @@ impl OnceCell<'_> {
 }
 
 /// The parameter locals of closure body `sub`, in order.
-fn sub_param_locals(b: &Body, sub: u16) -> Vec<usize> {
+fn sub_param_locals(b: &Body, sub: u16) -> Vec<hd_base::LocalId> {
     b.sub_param_locals(sub as usize)
         .iter()
-        .map(|&l| l as usize)
+        .map(|&l| hd_base::LocalId::from_raw(l))
         .collect()
 }
 
@@ -1116,7 +1113,10 @@ pub(crate) fn params_of(
         && t.sub[id.idx()] == Sub::Body(0)
         && let Some(b) = (input.body)(id)
     {
-        return param_locals(b).into_iter().map(|l| b.local_ty[l]).collect();
+        return param_locals(b)
+            .into_iter()
+            .map(|l| b.local_ty[l.idx()])
+            .collect();
     }
     env.params(item)
         .unwrap_or_default()
@@ -1127,7 +1127,7 @@ pub(crate) fn params_of(
 
 /// The parameter locals of the body's own function, in order: those
 /// flagged as parameters that belong to no closure.
-pub(super) fn param_locals(b: &Body) -> Vec<usize> {
+pub(super) fn param_local_ids(b: &Body) -> impl Iterator<Item = hd_base::LocalId> + '_ {
     let mut in_sub = vec![false; b.local_ty.len()];
     for sub in 1..b.sub_params.len() {
         for &l in b.sub_param_locals(sub) {
@@ -1136,9 +1136,16 @@ pub(super) fn param_locals(b: &Body) -> Vec<usize> {
             }
         }
     }
-    (0..b.local_ty.len())
-        .filter(|&l| b.local_flags[l] & local_flags::PARAM != 0 && !in_sub[l])
-        .collect()
+    // cost: retain IDs in the existing linear local-column scan.
+    // TIR already numbers every local in this u32 domain.
+    (0..=u32::MAX)
+        .map(hd_base::LocalId::from_raw)
+        .take(b.local_ty.len())
+        .filter(move |l| b.local_flags[l.idx()] & local_flags::PARAM != 0 && !in_sub[l.idx()])
+}
+
+pub(super) fn param_locals(b: &Body) -> Vec<hd_base::LocalId> {
+    param_local_ids(b).collect()
 }
 
 /// An open Wasm block, for branch depths.
@@ -2561,7 +2568,7 @@ impl Em<'_, '_, '_> {
             }
             // A plain local read, `Read [$l]`.
             Tag::Read if let Some(l) = self.b.local_read(i as usize) => {
-                self.local_read(i, l.idx())?;
+                self.local_read(i, l)?;
             }
             // A move of a whole value, `Read move [%v]`: its count, and
             // zeros left in its locals.
@@ -3014,7 +3021,7 @@ impl Em<'_, '_, '_> {
 
     /// `Read [$l]` `i`: local `l`'s values, from its cell or its Wasm
     /// locals, as the read's mode says ([`Em::own_local_read`]).
-    fn local_read(&mut self, i: u32, l: usize) -> StageResult<()> {
+    fn local_read(&mut self, i: u32, l: hd_base::LocalId) -> StageResult<()> {
         // A whole read of a local kept in memory (`indirect.rs`).
         if self.mem_read(i)? {
             return Ok(());

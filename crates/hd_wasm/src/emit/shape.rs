@@ -4,15 +4,20 @@
 //! the ownership passes did (`docs/compiler/tir-v2.md`, "The ownership
 //! passes").
 
-use hd_tir::ir::{Body, PlaceRoot, Proj, Tag};
+use hd_base::LocalId;
+use hd_tir::ir::{Body, PlaceRoot, Proj, Ref, Tag};
 
-pub(super) use hd_opt::prove::read_local;
+/// A plain local read, retaining the TIR's local identity.
+pub(super) fn read_local(b: &Body, r: u32) -> Option<LocalId> {
+    let i = Ref(r).as_inst()?.0 as usize;
+    (i < b.len()).then(|| b.local_read(i)).flatten()
+}
 
 /// A `Store` `i` into a whole local: the local and the value it takes.
 #[must_use]
-pub fn local_store(b: &Body, i: usize) -> Option<(usize, u32)> {
+pub fn local_store(b: &Body, i: usize) -> Option<(LocalId, u32)> {
     match b.stored_local(i)? {
-        (l, true) => Some((l.idx(), b.data[i][1])),
+        (l, true) => Some((l, b.data[i][1])),
         (_, false) => None,
     }
 }

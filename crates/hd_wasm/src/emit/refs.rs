@@ -96,7 +96,7 @@ type Referent = (Ty, bool);
 /// The local index of the builder's canonical whole-local place word.
 #[inline]
 #[must_use]
-pub fn bare_local(b: &hd_tir::ir::Body, word: u32) -> usize {
+pub fn bare_local(b: &hd_tir::ir::Body, word: u32) -> hd_base::LocalId {
     use hd_tir::ir::place::BARE_LOCAL;
     // ruled out: callers require a whole local; the builder sets BARE_LOCAL.
     debug_assert!(
@@ -106,7 +106,7 @@ pub fn bare_local(b: &hd_tir::ir::Body, word: u32) -> usize {
         }),
         "expected a canonical BARE_LOCAL whole-local place"
     );
-    (word & !BARE_LOCAL) as usize
+    hd_base::LocalId::from_raw(word & !BARE_LOCAL)
 }
 
 /// Pushes a reference to a memory-backed representation. A fat reference
@@ -169,7 +169,7 @@ impl Em<'_, '_, '_> {
         if !self.is_cell(l as usize) {
             return self.local(l);
         }
-        self.cell_read(l as usize)
+        self.cell_read(hd_base::LocalId::from_raw(l))
     }
 
     /// A local holding the address in local `at` plus `off`.
@@ -298,7 +298,7 @@ impl Em<'_, '_, '_> {
         if let (PlaceRoot::Local(id), true) = (p.root, p.proj.is_empty()) {
             let (l, t) = (id.idx(), self.b.local_ty[id.idx()]);
             if self.is_cell(l) && self.counted(t) {
-                let (m, c) = (self.cell_mem(l)?, self.cell_of(l)?);
+                let (m, c) = (self.cell_mem(l)?, self.cell_of(id)?);
                 let all = Part {
                     first: 0,
                     count: m.leaves.len(),
@@ -576,9 +576,9 @@ impl Em<'_, '_, '_> {
             let x = bare_local(self.b, self.b.data[i as usize][0]);
             // ruled out: moves excludes frame locals; storage::slots requires
             // local frame references, whose local count cannot be taken.
-            debug_assert!(!self.slots.contains_key(&x));
+            debug_assert!(!self.slots.contains_key(&x.idx()));
             let fat = self.cx().reference(self.ty(i)).is_some_and(|(_, f)| f);
-            if self.is_cell(x) && !fat {
+            if self.is_cell(x.idx()) && !fat {
                 let at = self.cell_of(x)?;
                 self.f.get(at);
                 self.store(i)?;
@@ -586,7 +586,7 @@ impl Em<'_, '_, '_> {
                 return Ok(());
             }
             self.counted_ref(i)?;
-            return self.release_local(x);
+            return self.release_local(x.idx());
         }
         self.counted_ref(i)
     }
@@ -1013,18 +1013,17 @@ impl Em<'_, '_, '_> {
         let PlaceRoot::Local(l) = p.root else {
             return Ok(false);
         };
-        let l = l.idx();
         let Some(path) = fields(&p.proj) else {
             return Ok(false);
         };
         if self.b.data[i as usize][1] != hd_tir::ir::ReadMode::Move as u32
             || path.is_empty()
-            || !self.is_cell(l)
+            || !self.is_cell(l.idx())
         {
             return Ok(false);
         }
-        let m = self.cell_mem(l)?;
-        let (pt, part) = self.fold_path(self.b.local_ty[l], &path)?;
+        let m = self.cell_mem(l.idx())?;
+        let (pt, part) = self.fold_path(self.b.local_ty[l.idx()], &path)?;
         ledger!("partial-move/out-of-cell-zeroed");
         let leaves = m.leaves[part.first..part.first + part.count].to_vec();
         let c = self.cell_of(l)?;
@@ -1073,25 +1072,25 @@ impl Em<'_, '_, '_> {
         // stores.
         let local = match p.root {
             PlaceRoot::Local(l) if whole && !self.is_cell(l.idx()) => {
-                Some((l.idx(), self.local(l.raw())?))
+                Some((l, self.local(l.raw())?))
             }
-            PlaceRoot::Local(l) if whole => Some((l.idx(), Vec::new())),
+            PlaceRoot::Local(l) if whole => Some((l, Vec::new())),
             _ => None,
         };
         // A local reference that owns its object moves it into the local,
         // whose release then releases the object.
         if let Some((l, _)) = &local
-            && !self.is_cell(*l)
+            && !self.is_cell(l.idx())
             && v != NONE
             && self.owned_refs.contains(&v)
         {
-            self.owned_locals.insert(*l);
+            self.owned_locals.insert(l.idx());
         }
         match &local {
-            Some((l, _)) if self.is_cell(*l) && (v == NONE || !self.diverges(v)) => {
+            Some((l, _)) if self.is_cell(l.idx()) && (v == NONE || !self.diverges(v)) => {
                 return self.cell_set(i, *l, v);
             }
-            Some((l, ls)) if !self.is_cell(*l) && self.loan_locals.contains_key(l) => {
+            Some((l, ls)) if !self.is_cell(l.idx()) && self.loan_locals.contains_key(&l.idx()) => {
                 // Bind the borrowed address directly. Any object ownership
                 // recorded on its value moves with this binding until the
                 // local's last use.
@@ -1200,7 +1199,7 @@ impl Em<'_, '_, '_> {
             (_, Some(_)) if tag != Tag::Store => return Ok(None),
             (_, None) if tag == Tag::Read => return Ok(None),
             (PlaceRoot::Local(l), None) if !self.is_cell(l.idx()) => At::Vals(self.local(l.raw())?),
-            (PlaceRoot::Local(l), None) => At::Mem(self.cell_of(l.idx())?, 0),
+            (PlaceRoot::Local(l), None) => At::Mem(self.cell_of(l)?, 0),
             (PlaceRoot::Global(def, _), None) if tag == Tag::Store => {
                 let h = self.def_hash(def);
                 let Some(slot) = self.def_slot(def) else {

@@ -168,7 +168,11 @@ impl Context for Facts<'_, '_> {
     }
 
     fn param_locals(&self, id: InstId) -> Vec<usize> {
-        self.body(id).map_or_else(Vec::new, super::param_locals)
+        self.body(id).map_or_else(Vec::new, |b| {
+            super::param_local_ids(b)
+                .map(hd_base::LocalId::idx)
+                .collect()
+        })
     }
 
     /// On the link task's threads, each keeping this link's layouts.

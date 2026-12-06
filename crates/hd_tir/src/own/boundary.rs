@@ -346,6 +346,7 @@ pub fn plan(
             && let Some(ci) = input.closure
         {
             for (l, shared) in super::closure_captures(b, ci, &recursive) {
+                let l = l.idx();
                 if shared || cells.contains(&(sub, l)) || cx.copies_collection(b.local_ty[l]) {
                     continue;
                 }

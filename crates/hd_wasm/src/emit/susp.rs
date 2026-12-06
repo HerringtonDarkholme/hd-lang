@@ -1526,7 +1526,7 @@ pub(super) fn finish(
     mut em: Em<'_, '_, '_>,
     suspension: Susp,
     key: Hash128,
-    plocals: &[usize],
+    plocals: &[hd_base::LocalId],
     params: &[Val],
     ret: hd_types::Ty,
     closure: Option<usize>,
@@ -1602,7 +1602,12 @@ pub(super) fn finish(
     for v in cold_flags.iter().filter_map(|f| em.locals.get(f)).flatten() {
         selected[*v as usize] = true;
     }
-    for &local in em.exit_owners().iter().chain(plocals) {
+    for local in em
+        .exit_owners()
+        .iter()
+        .copied()
+        .chain(plocals.iter().map(|l| l.idx()))
+    {
         if (em.parameter_positions.contains_key(&local) || em.captured_local(local))
             && let Some(values) = em.locals.get(&local)
         {
@@ -1740,8 +1745,8 @@ pub(super) fn finish(
         em.f.op(I::If(BlockType::Empty));
     }
     for &l in plocals {
-        if em.borrowed.contains(&l)
-            && let Some(ls) = em.locals.get(&l).cloned()
+        if em.borrowed.contains(&l.idx())
+            && let Some(ls) = em.locals.get(&l.idx()).cloned()
             && let Some(slots) = ls.iter().map(|x| at_of(*x)).collect::<Option<Vec<_>>>()
         {
             let mut loaded = Vec::new();
@@ -1752,7 +1757,7 @@ pub(super) fn finish(
                 em.f.set(x);
                 loaded.push(x);
             }
-            let t = em.b.local_ty[l];
+            let t = em.b.local_ty[l.idx()];
             em.because(Reason::ByDesign, |em| em.release_locals(&loaded, t))?;
         }
     }
@@ -1811,15 +1816,10 @@ pub(super) fn finish(
             _ => em.cx().input_transfers(em.b.local_ty[l]),
         };
         for &l in plocals {
-            let ls = arrived(em, l);
-            let t = em.b.local_ty[l];
-            let local = u32::try_from(l).map_err(|_| {
-                hd_base::NotImplemented::bug(
-                    hd_base::Stage::Emit,
-                    "cold entry local index exceeds u32",
-                )
-            })?;
-            if em.sub_id != 0 && transferred(em, l) {
+            let ls = arrived(em, l.idx());
+            let t = em.b.local_ty[l.idx()];
+            let local = l.raw();
+            if em.sub_id != 0 && transferred(em, l.idx()) {
                 if let Some(portion) = hd_layout::shims::input_portions(em.pool(), em.env(), t).0 {
                     let reason = em.required_stated_count(
                         Tag::Retain,
@@ -1834,7 +1834,7 @@ pub(super) fn finish(
             }
             if let Some(reason) =
                 em.stated_count(Tag::Retain, CountAt::Cold, CountPart::Local(local))
-                && !transferred(em, l)
+                && !transferred(em, l.idx())
                 && !crate::layout::holds_drop(em.pool(), em.env(), t)
             {
                 em.because(reason, |em| em.retain_locals(&ls, t))?;
@@ -1852,10 +1852,10 @@ pub(super) fn finish(
         // from the start, so the release glue of a frame that never ran finds
         // it where it does later.
         for &l in plocals {
-            if em.param_vals.contains_key(&l) {
-                let ls = arrived(em, l);
+            if em.param_vals.contains_key(&l.idx()) {
+                let ls = arrived(em, l.idx());
                 let cell = em.new_cell(l, &super::value::Src::Locals(ls))?;
-                if let Some((at, v)) = at_of(em.locals[&l][0]) {
+                if let Some((at, v)) = at_of(em.locals[&l.idx()][0]) {
                     em.f.get(fr);
                     em.f.get(cell);
                     em.f.op(I::heap_store(v, at));
@@ -1956,7 +1956,7 @@ pub(super) fn finish(
                 // The executing closure's value is not an environment field.
                 // Save it directly in the fresh frame, with the same ownership
                 // as a capture loaded from that environment.
-                let ls = em.locals[&l].clone();
+                let ls = em.locals[&l.idx()].clone();
                 for x in &ls {
                     if let Some((at, v)) = at_of(*x) {
                         em.f.get(fr);
@@ -1973,12 +1973,12 @@ pub(super) fn finish(
             if !caps.is_empty() {
                 let (m, parts) = em.env_layout(ci, &caps)?;
                 for ((l, _), p) in caps.iter().zip(&parts) {
-                    let Some(ls) = em.locals.get(l).cloned() else {
+                    let Some(ls) = em.locals.get(&l.idx()).cloned() else {
                         continue;
                     };
                     let loaded = em.f.load_locals(0, &m.leaves[p.first..p.first + p.count]);
                     if let Some(reason) = copy {
-                        em.because(reason, |em| em.count_local(*l, &loaded, true))?;
+                        em.because(reason, |em| em.count_local(l.idx(), &loaded, true))?;
                     }
                     for (x, y) in ls.iter().zip(&loaded) {
                         if let Some((at, v)) = at_of(*x) {
@@ -2270,7 +2270,7 @@ fn ready_poll(
     em: &mut Em<'_, '_, '_>,
     key: Hash128,
     name: &str,
-    plocals: &[usize],
+    plocals: &[hd_base::LocalId],
     params: &[Val],
     positions: &[Option<(u32, Val)>],
 ) -> StageResult<crate::module::Func> {
@@ -2295,10 +2295,10 @@ fn ready_poll(
     // A cold constructor already materialized an addressed parameter's cell.
     // Its ordinary argument is the value (or its address), not that cell's slot.
     for &l in plocals {
-        let Some(arrival) = em.param_vals.get(&l).cloned() else {
+        let Some(arrival) = em.param_vals.get(&l.idx()).cloned() else {
             continue;
         };
-        let source = em.locals[&l][0];
+        let source = em.locals[&l.idx()][0];
         let (offset, value) = super::required(
             positions[source as usize],
             "cold parameter cells have saved positions",
@@ -2310,12 +2310,12 @@ fn ready_poll(
         // ruled out: an indirect arrival. indirect::compute excludes
         // bang functions and non-root sub-bodies, so every cold parameter
         // arrives as all its scalar leaves, even for a wide memory layout.
-        let mem = em.cell_mem(l)?;
+        let mem = em.cell_mem(l.idx())?;
         let values = em.f.load_locals(cell, &mem.leaves);
         for (param, value) in arrival.into_iter().zip(values) {
             args[param as usize] = Some(value);
         }
-        cells.insert(l, cell);
+        cells.insert(l.idx(), cell);
     }
     for (j, &value) in params.iter().enumerate().skip(1) {
         if args[j].is_none() {
@@ -2342,28 +2342,24 @@ fn ready_poll(
             || crate::layout::holds_drop(em.pool(), em.env(), em.b.local_ty[l])
     };
     for &l in plocals {
-        let ty = em.b.local_ty[l];
-        if let Some(&cell) = cells.get(&l) {
-            let old = em.locals.insert(l, vec![cell]);
-            if transferred(em, l) {
+        let ty = em.b.local_ty[l.idx()];
+        if let Some(&cell) = cells.get(&l.idx()) {
+            let old = em.locals.insert(l.idx(), vec![cell]);
+            if transferred(em, l.idx()) {
                 // The fresh body took the value; its old cell keeps no count.
-                em.empty_place(hd_tir::ir::place::BARE_LOCAL | hd_tir::ir::u32_of(l))?;
+                em.empty_place(hd_tir::ir::place::BARE_LOCAL | l.raw())?;
                 em.init_cell_drop(cell, ty, Some(false));
             }
-            em.because(Reason::ByDesign, |em| em.release_cell_of(l, cell))?;
+            em.because(Reason::ByDesign, |em| em.release_cell_of(l.idx(), cell))?;
             if let Some(old) = old {
-                em.locals.insert(l, old);
+                em.locals.insert(l.idx(), old);
             }
-        } else if !transferred(em, l)
+        } else if !transferred(em, l.idx())
             && em
-                .stated_count(
-                    Tag::Retain,
-                    CountAt::Cold,
-                    CountPart::Local(hd_tir::ir::u32_of(l)),
-                )
+                .stated_count(Tag::Retain, CountAt::Cold, CountPart::Local(l.raw()))
                 .is_some()
         {
-            let values: Vec<u32> = em.locals[&l]
+            let values: Vec<u32> = em.locals[&l.idx()]
                 .iter()
                 .map(|&v| {
                     super::required(args[v as usize], "the parameter's arrival value was loaded")
