@@ -1,0 +1,26 @@
+# test: http.transport.unreachable
+use std.http.{Http, HttpError, HttpStatus, Request, Response}
+use std.remote.{CrossError, Transport, http_transport}
+use std.testing.{assert, assert_equal}
+use std.url.Url
+
+struct Failure:
+    error: HttpError
+impl Http for Failure:
+    fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError]:
+        .Err(self.error)
+
+pub fn main!() -> void:
+    let errors: List[HttpError] = [
+        .NotGranted("home.test"),
+        .InvalidUrl("bad"),
+        .Dns("home.test"),
+        .Connect("refused"),
+        .Tls("certificate"),
+        .InvalidHeader("bad"),
+        .UnsupportedSetting("proxy"),
+    ]
+    for error in errors:
+        let mut transport = $.with(Http=box(Failure { error })):
+            http_transport(Url::parse("https://home.test/rpc").expect("URL"))
+        assert_equal(transport.call!([]), .Err(CrossError.Unreachable), reason="no request left")

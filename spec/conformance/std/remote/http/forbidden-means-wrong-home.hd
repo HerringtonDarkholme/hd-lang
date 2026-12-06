@@ -1,0 +1,16 @@
+# test: http.transport.forbidden
+use std.http.{Http, HttpError, HttpStatus, Request, Response}
+use std.remote.{CrossError, Transport, http_transport}
+use std.testing.{assert, assert_equal}
+use std.url.Url
+
+struct Forbidden:
+    pass
+impl Http for Forbidden:
+    fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError]:
+        .Ok(Response::status(.Forbidden).set_bytes([7]))
+
+pub fn main!() -> void:
+    let mut transport = $.with(Http=box(Forbidden {})):
+        http_transport(Url::parse("https://home.test/rpc").expect("URL"))
+    assert_equal(transport.call!([]), .Err(CrossError.WrongHome), reason="403 means caller refusal")

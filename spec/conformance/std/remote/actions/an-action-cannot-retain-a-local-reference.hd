@@ -1,0 +1,7 @@
+# test: action.static
+use std.remote.{Call, action}
+
+fn make() -> *mut dyn Call[i32, i32, string]:
+    let value = +3
+    borrowed := &value
+    action(fn!(arg: i32) -> Result[i32, string]: .Ok(arg + *borrowed)) # diagnostic: local-reference-escapes

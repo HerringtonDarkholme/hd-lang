@@ -1,0 +1,22 @@
+# test: workers.trait
+use std.remote.{CrossError, Reply, Workers, WorkerPort, worker_answer}
+use std.testing.{assert, assert_equal}
+
+struct Echo:
+    sends: usize
+impl Workers for Echo:
+    fn send!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]:
+        self.sends += 1
+        assert(!frame.is_empty(), reason="one encoded crossing frame")
+        .Ok(worker_answer(frame))
+
+pub fn main!() -> void:
+    echo := box(Echo { sends: 0 })
+    let mut workers: *mut dyn Workers = echo
+    value := 21i32
+    assert_equal(
+        workers.run!(fn() -> i32: value * 2),
+        .Ok(+42),
+        reason="provider returns encoded reply",
+    )
+    assert_equal(echo.sends, 1, reason="one crossing calls send once")

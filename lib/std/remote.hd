@@ -417,7 +417,7 @@ impl Objects:
     # RMI's default lease (`java.rmi.dgc.leaseValue`); a call in progress
     # holds it.
     fn expired(&self, object: *mut Object, now: i64) -> bool:
-        object.calls == 0 && now - object.used > 600000
+        object.calls == 0 && now - object.used >= 600000
 
     fn drop_slot(&mut self, k: usize) -> void:
         self.slots[k] = .None

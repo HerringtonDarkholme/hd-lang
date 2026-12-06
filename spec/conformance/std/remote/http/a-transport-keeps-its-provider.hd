@@ -1,0 +1,18 @@
+# test: http.transport
+use std.http.{Http, HttpError, HttpStatus, Request, Response}
+use std.remote.{CrossError, Transport, http_transport}
+use std.testing.{assert, assert_equal}
+use std.url.Url
+
+struct Provider:
+    label: string
+impl Http for Provider:
+    fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError]:
+        .Ok(Response::status(.Ok).set_bytes(self.label.to_utf8()))
+
+pub fn main!() -> void:
+    let mut transport = $.with(Http=box(Provider { label: "kept" })):
+        http_transport(Url::parse("https://home.test/rpc").expect("URL"))
+    let reply = $.with(Http=box(Provider { label: "replacement" })):
+        transport.call!([1, 2])
+    assert_equal(reply, .Ok("kept".to_utf8()), reason="the construction provider is retained")

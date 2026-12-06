@@ -1,0 +1,57 @@
+# test: http.transport.unknown
+use std.http.{Http, HttpError, HttpStatus, Request, Response}
+use std.remote.{CrossError, Transport, http_transport}
+use std.testing.{assert, assert_equal}
+use std.url.Url
+
+struct Failure:
+    error: HttpError
+impl Http for Failure:
+    fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError]:
+        .Err(self.error)
+
+struct BadReply:
+    status: HttpStatus
+    consumed: bool
+impl Http for BadReply:
+    fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError]:
+        response := Response::status(self.status).set_bytes([7])
+        if self.consumed:
+            _ := response.bytes()
+        .Ok(response)
+
+pub fn main!() -> void:
+    let errors: List[HttpError] = [
+        .Body(.Used),
+        .Timeout,
+        .TooManyRedirects("https://home.test"),
+        .Other("lost"),
+        .InvalidContentEncoding("bad"),
+        .OutputTooLarge,
+        .Status(Response::status(.Forbidden)),
+    ]
+    for error in errors:
+        let mut transport = $.with(Http=box(Failure { error })):
+            http_transport(Url::parse("https://home.test/rpc").expect("URL"))
+        assert_equal(
+            transport.call!([]),
+            .Err(CrossError.Unknown),
+            reason="an HTTP error after sending may have run",
+        )
+    for code in [300u16, 400, 404, 500]:
+        let mut transport = $.with(
+            Http=box(BadReply { status: HttpStatus::from_code(code), consumed: false }),
+        ):
+            http_transport(Url::parse("https://home.test/rpc").expect("URL"))
+        assert_equal(
+            transport.call!([]),
+            .Err(CrossError.Unknown),
+            reason="other failure statuses are unknown",
+        )
+    let mut transport = $.with(Http=box(BadReply { status: .Ok, consumed: true })):
+        http_transport(Url::parse("https://home.test/rpc").expect("URL"))
+    assert_equal(
+        transport.call!([]),
+        .Err(CrossError.Unknown),
+        reason="an unreadable response is unknown",
+    )

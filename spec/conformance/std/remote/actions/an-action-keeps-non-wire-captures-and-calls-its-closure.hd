@@ -1,0 +1,13 @@
+# test: action.closure
+use std.remote.{Call, action}
+use std.testing.assert_equal
+
+pub fn main!() -> void:
+    shared := box(5i32)
+    let mut callable = action(fn!(arg: i32) -> Result[i32, string]:
+        *shared += arg
+        .Ok(*shared)
+    )
+    assert_equal(callable.call!(+2), .Ok(+7), reason="closure reads a boxed capture")
+    assert_equal(callable.call!(+3), .Ok(+10), reason="closure retains shared state")
+    assert_equal(*shared, +10, reason="captures need not be Wire")

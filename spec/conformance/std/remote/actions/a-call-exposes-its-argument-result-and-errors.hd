@@ -1,0 +1,14 @@
+# test: action.call
+use std.remote.{Call, action}
+use std.testing.assert_equal
+
+pub fn main!() -> void:
+    let mut callable: *mut dyn Call[i32, i32, string] = action(fn!(arg: i32) -> Result[i32, string]:
+        if arg < 0: .Err("negative") else: .Ok(arg * 2)
+    )
+    assert_equal(callable.call!(+21), .Ok(+42), reason="typed argument and result")
+    assert_equal(
+        callable.call!(-1),
+        .Err(._0("negative")),
+        reason="application error remains the first union case",
+    )
