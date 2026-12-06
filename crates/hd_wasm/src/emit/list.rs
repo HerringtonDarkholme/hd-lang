@@ -206,7 +206,7 @@ impl Em<'_, '_, '_> {
             self.f.get(len);
         } else {
             self.f.get(b);
-            self.f.op(I::I32Load(mem(HEAP, LIST_LEN, 2)));
+            self.f.op(I::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
         }
         if wide {
             self.f.op(I::I64ExtendI32U);
@@ -286,7 +286,7 @@ impl Em<'_, '_, '_> {
                 let sb = self.buffer(*r)?;
                 self.f.get(n);
                 self.f.get(sb);
-                self.f.op(I::I32Load(mem(HEAP, LIST_LEN, 2)));
+                self.f.op(I::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
                 self.f.op(I::I32Add);
                 self.f.set(n);
                 sources.push(sb);
@@ -297,7 +297,7 @@ impl Em<'_, '_, '_> {
             self.f.set(b);
             self.f.get(b);
             self.f.get(n);
-            self.f.op(I::I32Store(mem(HEAP, LIST_LEN, 2)));
+            self.f.op(I::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
             // `at` walks the elements, `LIST_ELEMS` before each.
             let at = self.f.local(Val::I32);
             self.f.get(b);
@@ -308,7 +308,7 @@ impl Em<'_, '_, '_> {
                     let sb = next.next().expect("one buffer per spread");
                     let bytes = self.f.local(Val::I32);
                     self.f.get(sb);
-                    self.f.op(I::I32Load(mem(HEAP, LIST_LEN, 2)));
+                    self.f.op(I::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
                     self.f.u32(e.size);
                     self.f.op(I::I32Mul);
                     self.f.set(bytes);
@@ -325,7 +325,7 @@ impl Em<'_, '_, '_> {
                         self.f.u32(LIST_ELEMS);
                         self.f.op(I::I32Add);
                         self.f.get(sb);
-                        self.f.op(I::I32Load(mem(HEAP, LIST_LEN, 2)));
+                        self.f.op(I::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
                         self.f.helper(Helper::CopyElems { elem: e.clone() });
                     }
                     self.f.get(at);
@@ -351,7 +351,7 @@ impl Em<'_, '_, '_> {
         self.elem(self.ty_of(list))?;
         let b = self.buffer(list)?;
         self.f.get(b);
-        self.f.op(I::I32Load(mem(HEAP, LIST_LEN, 2)));
+        self.f.op(I::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
         self.store(i)
     }
 
@@ -386,7 +386,7 @@ impl Em<'_, '_, '_> {
         let b = self.buffer(args[0])?;
         let n = self.f.local(Val::I32);
         self.f.get(b);
-        self.f.op(I::I32Load(mem(HEAP, LIST_LEN, 2)));
+        self.f.op(I::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
         self.f.set(n);
         self.f.get(n);
         self.f.get(b);
@@ -409,7 +409,7 @@ impl Em<'_, '_, '_> {
         self.f.get(n);
         self.f.i32(1);
         self.f.op(I::I32Add);
-        self.f.op(I::I32Store(mem(HEAP, LIST_LEN, 2)));
+        self.f.op(I::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
         Ok(())
     }
 

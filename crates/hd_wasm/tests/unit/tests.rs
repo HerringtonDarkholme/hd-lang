@@ -2005,7 +2005,11 @@ fn lists_use_the_allocators_room_before_reallocating() -> Result<(), Box<dyn std
     push.get(0);
     push.helper(Helper::ListGrow { elem: elem(4) });
     push.op(I::LocalTee(block));
-    push.op(I::I32Load(mem(HEAP, hd_wasm::testing::rt::LIST_LEN, 2)));
+    push.op(I::I32Load(mem(
+        HEAP,
+        u64::from(hd_wasm::testing::rt::LIST_LEN),
+        2,
+    )));
     push.set(len);
     push.get(block);
     push.get(len);
@@ -2022,14 +2026,18 @@ fn lists_use_the_allocators_room_before_reallocating() -> Result<(), Box<dyn std
     push.get(len);
     push.i32(1);
     push.op(I::I32Add);
-    push.op(I::I32Store(mem(HEAP, hd_wasm::testing::rt::LIST_LEN, 2)));
+    push.op(I::I32Store(mem(
+        HEAP,
+        u64::from(hd_wasm::testing::rt::LIST_LEN),
+        2,
+    )));
     push.get(block);
     m.define(Sym::Inst(Hash128(99101)), push);
     m.export("push", Sym::Inst(Hash128(99101)));
     for (name, offset) in [("capacity", 0), ("length", hd_wasm::testing::rt::LIST_LEN)] {
         let mut f = m.func(name, vec![Val::I32], vec![Val::I32]);
         f.get(0);
-        f.op(I::I32Load(mem(HEAP, offset, 2)));
+        f.op(I::I32Load(mem(HEAP, u64::from(offset), 2)));
         let sym = Sym::Inst(Hash128(99102 + u128::from(offset)));
         m.define(sym.clone(), f);
         m.export(name, sym);
@@ -2051,7 +2059,7 @@ fn lists_use_the_allocators_room_before_reallocating() -> Result<(), Box<dyn std
     for offset in [0, hd_wasm::testing::rt::LIST_LEN] {
         full.get(0);
         full.get(1);
-        full.op(I::I32Store(mem(HEAP, offset, 2)));
+        full.op(I::I32Store(mem(HEAP, u64::from(offset), 2)));
     }
     m.define(Sym::Inst(Hash128(99111)), full);
     m.export("set_full", Sym::Inst(Hash128(99111)));

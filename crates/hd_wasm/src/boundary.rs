@@ -1685,7 +1685,7 @@ pub fn push_args(f: &mut Func, args: &[HostArg], get: &dyn Fn(&mut Func, u32)) -
                 f.u32(LIST_ELEMS);
                 f.op(I::I32Add);
                 f.get(b);
-                f.op(I::I32Load(mem(HEAP, LIST_LEN, 2)));
+                f.op(I::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
                 params.extend([Val::I32, Val::I32]);
             }
         }
@@ -2038,7 +2038,7 @@ fn enc_body(f: &mut Func, b: &LTy, m: &Module) {
         LTy::Bytes => {
             let (buf, n) = (1, f.local(Val::I32));
             f.get(buf);
-            f.op(I::I32Load(mem(HEAP, LIST_LEN, 2)));
+            f.op(I::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
             f.set(n);
             put(f, 0, |f| {
                 f.get(n);
@@ -2055,7 +2055,7 @@ fn enc_body(f: &mut Func, b: &LTy, m: &Module) {
             f.get(1);
             f.set(at);
             f.get(at);
-            f.op(I::I32Load(mem(HEAP, LIST_LEN, 2)));
+            f.op(I::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
             f.set(n);
             put(f, 0, |f| {
                 f.get(n);
@@ -2347,7 +2347,7 @@ fn dec_body(f: &mut Func, b: &LTy, m: &mut Module) {
             f.set(buf);
             f.get(buf);
             f.get(n);
-            f.op(I::I32Store(mem(HEAP, LIST_LEN, 2)));
+            f.op(I::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
             copy(f, 0, n, false, |f| {
                 f.get(buf);
                 f.u32(LIST_ELEMS);
@@ -2383,7 +2383,7 @@ fn dec_body(f: &mut Func, b: &LTy, m: &mut Module) {
             f.get(buf);
             f.bump(i, 1);
             f.get(i);
-            f.op(I::I32Store(mem(HEAP, LIST_LEN, 2)));
+            f.op(I::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
             f.get(at);
             f.u32(l.elem.size);
             f.op(I::I32Add);

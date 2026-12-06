@@ -59,7 +59,7 @@ pub fn build(m: &Module, row: &RowAdapter) -> Func {
         f.get(incoming);
         f.op(I::If(BlockType::Empty));
         f.get(incoming);
-        f.op(I::I32Load(mem(HEAP, LIST_LEN, 2)));
+        f.op(I::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
         f.set(tail);
         f.op(I::End);
     }
@@ -72,7 +72,7 @@ pub fn build(m: &Module, row: &RowAdapter) -> Func {
     f.u32(q);
     f.get(tail);
     f.op(I::I32Add);
-    f.op(I::I32Store(mem(HEAP, LIST_LEN, 2)));
+    f.op(I::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
     f.get(out);
     f.u32(q);
     f.get(tail);
@@ -115,7 +115,7 @@ pub fn build(m: &Module, row: &RowAdapter) -> Func {
     f.set(at);
     f.get(incoming);
     f.get(incoming);
-    f.op(I::I32Load(mem(HEAP, LIST_LEN, 2)));
+    f.op(I::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
     f.u32(CTX_ENTRY);
     f.op(I::I32Mul);
     f.op(I::I32Add);
