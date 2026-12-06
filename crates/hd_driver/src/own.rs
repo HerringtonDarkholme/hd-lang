@@ -129,6 +129,7 @@ impl Env<'_> {
 mod effects;
 pub(crate) mod place_types;
 mod program;
+mod reuse;
 
 thread_local! {
     /// What a checked count report names the program being built by: a
@@ -177,10 +178,12 @@ pub(super) struct Summaries {
     /// member's are its fixed point. After collection, what each receives
     /// lent ([`Env::own_program`]).
     lent: std::sync::Mutex<HashMap<Node, u64>>,
-    /// Per instance and parameter, the answer the passes first read
-    /// ([`Env::summary_lends`]), which stays: a body and its emission read
-    /// the same one, and a bit read as kept before the record stays kept.
-    read: std::sync::Mutex<HashMap<(Node, u32), bool>>,
+    /// Per instance, by its [`Env::stable_id`], and parameter, the answer
+    /// the passes first read ([`Env::summary_lends`]), which stays: a body
+    /// and its emission read the same one, and a bit read as kept before
+    /// the record stays kept. Keyed by identity across runs, so a stored
+    /// component replays its readers' inserts (`reuse`).
+    read: std::sync::Mutex<HashMap<(Hash128, u32), bool>>,
     /// The inliner's copies and the functions it found recursive.
     inline: hd_opt::inline::Memo,
     /// Per instance whose passes would borrow through a `&T` or `&mut T`
@@ -192,6 +195,13 @@ pub(super) struct Summaries {
     /// Per item, type arguments and whether of the exclusive copy, its
     /// promoted copy (#1151, [`Env::promoted_copy`]), once asked.
     promoted: std::sync::Mutex<HashMap<PromotedKey, Option<Exclusive>>>,
+    /// Each instance's [`Env::stable_id`], once made.
+    ids: std::sync::Mutex<HashMap<Node, Hash128>>,
+    /// The instances `memory`, `fields`, `exclusive`, `by_item` and `lent`
+    /// hold an entry of, by [`Env::stable_id`]: a stored component's
+    /// recorded read names its callee so (`reuse`). One missing here has
+    /// no entry in any of them.
+    nodes: std::sync::Mutex<HashMap<Hash128, Node>>,
 }
 
 /// An instance the summaries describe: an item and its type arguments as
@@ -1263,9 +1273,11 @@ impl OwnCx for Env<'_> {
         if let Some(all) = &self.run.summaries
             && let Some(node) = node
             && self.intrinsic(node.0).is_none()
-            && let Some(&effects) = lock(&all.memory).get(&node)
         {
-            return effects;
+            reuse::note(all, reuse::Kind::Memory, node, self.run.stable_id(node), 0);
+            if let Some(&effects) = lock(&all.memory).get(&node) {
+                return effects;
+            }
         }
         if self.keeps_unique(callee) {
             // A reserve changes only the list it is lent (its buffer, and
@@ -1307,6 +1319,9 @@ impl OwnCx for Env<'_> {
         out.clear();
         let fields = self.run.summaries.as_ref().and_then(|all| {
             let node = self.callee_node(callee)?;
+            let k = hd_tir::ir::u32_of(k);
+            reuse::note(all, reuse::Kind::Fields, node, self.run.stable_id(node), k);
+            let k = k as usize;
             let rows = lock(&all.fields);
             let row = rows.get(&node)?.iter().find(|r| r.0 as usize == k)?;
             row.1.clone()
@@ -3453,7 +3468,16 @@ impl Env<'_> {
             let Some(mask) = body
                 .callee(i)
                 .and_then(|c| self.callee_node(&c))
-                .and_then(|node| all.exclusive(node))
+                .and_then(|node| {
+                    reuse::note(
+                        all,
+                        reuse::Kind::Exclusive,
+                        node,
+                        self.run.stable_id(node),
+                        0,
+                    );
+                    all.exclusive(node)
+                })
                 .map(|e| e.0)
             else {
                 continue;
@@ -3542,6 +3566,7 @@ impl Env<'_> {
     ) -> StageResult<(Body, Hash128)> {
         let _span = super::phase("collect: own passes");
         let node = (body.item, args);
+        self.run.register(node);
         let path = self.run.names().path(body.item);
         let mut counters = lock(&self.run.counters);
         let owned = if args == TyList::EMPTY {
@@ -3581,6 +3606,7 @@ impl Env<'_> {
             }
         }
         if let (Some(all), Some(mut s)) = (&self.run.summaries, summary) {
+            reuse::note(all, reuse::Kind::Memory, node, self.run.stable_id(node), 0);
             s.writes = lock(&all.memory)
                 .get(&node)
                 .is_none_or(|effects| effects.any());
@@ -3603,6 +3629,10 @@ impl Env<'_> {
             let item = body.item;
             let glue = self.called_by_glue(item);
             let n = hd_tir::own::params(&body).len().min(64);
+            let id = self.run.stable_id(node);
+            for k in 0..hd_tir::ir::u32_of(n) {
+                reuse::note(all, reuse::Kind::Read, node, id, k);
+            }
             let read = lock(&all.read);
             let mut lent = !s.kept
                 & u64::MAX
@@ -3621,7 +3651,7 @@ impl Env<'_> {
                 lent = fixed;
             }
             for k in 0..hd_tir::ir::u32_of(n) {
-                if read.get(&(node, k)) == Some(&false) {
+                if read.get(&(id, k)) == Some(&false) {
                     lent &= !(1 << k);
                 }
             }
@@ -3649,11 +3679,13 @@ impl Env<'_> {
         if let Some(m) = assumed(node) {
             return lends(m);
         }
-        let key = (node, hd_tir::ir::u32_of(k));
-        let mut read = lock(&all.read);
-        *read
-            .entry(key)
-            .or_insert_with(|| lock(&all.lent).get(&node).copied().is_some_and(lends))
+        let id = self.run.stable_id(node);
+        let k = hd_tir::ir::u32_of(k);
+        let answer = *lock(&all.read)
+            .entry((id, k))
+            .or_insert_with(|| lock(&all.lent).get(&node).copied().is_some_and(lends));
+        reuse::note(all, reuse::Kind::Lends, node, id, k);
+        answer
     }
 
     /// Whether emitted glue calls `item` with owned arguments, so it lends
@@ -3689,10 +3721,14 @@ impl Env<'_> {
                 && !self.called_by_glue(m.0)
                 && !ProgramEnv::suspends(self, m.0)
             {
-                let read = lock(&all.read);
                 let params = hd_tir::own::params(b);
+                let id = self.run.stable_id(m);
+                for k in 0..params.len().min(64) {
+                    reuse::note(all, reuse::Kind::Read, m, id, hd_tir::ir::u32_of(k));
+                }
+                let read = lock(&all.read);
                 for (k, &l) in params.iter().enumerate().take(64) {
-                    let kept_before = read.get(&(m, hd_tir::ir::u32_of(k)));
+                    let kept_before = read.get(&(id, hd_tir::ir::u32_of(k)));
                     if self.counted(b.local_ty[l as usize])
                         && self.received(m.0, k, params.len()) == Pass::Owned
                         && kept_before != Some(&false)
@@ -3770,6 +3806,27 @@ impl Env<'_> {
     /// signature, decides Copy/Drop eligibility.
     pub(super) fn return_loan_layout(&self, item: DefId, args: TyList) -> Option<u8> {
         let node = self.node(item, args);
+        // The memos below read `item`'s checked body once per run, for
+        // whichever body asks first, so a recording reads the answer of a
+        // summarized node, which a later build can ask again, and the body
+        // of any other (`reuse`).
+        let (answer, _) = reading(|| self.memo_return_loan(node, args));
+        if let Some(all) = &self.run.summaries {
+            let id = self.run.stable_id(node);
+            if lock(&all.nodes).contains_key(&id) {
+                let answer = reuse::loan_answer(answer);
+                reuse::note_answer(reuse::Kind::ReturnLoan, node, id, answer);
+            } else {
+                note_reads(&[item]);
+            }
+        }
+        answer
+    }
+
+    /// [`Env::return_loan_layout`] of `node`, at its type arguments
+    /// `args`, once per run.
+    fn memo_return_loan(&self, node: Node, args: TyList) -> Option<u8> {
+        let item = node.0;
         let run = self.run.layout_key;
         if let Some(known) = thread_facts(run, |f| f.return_layouts.get(&node).copied()) {
             return known;
@@ -3805,7 +3862,10 @@ impl Env<'_> {
             .map_or(0, |p| 1u64 << p);
         returned
             | (self.run.summaries.as_ref())
-                .and_then(|all| lock(&all.lent).get(&node).copied())
+                .and_then(|all| {
+                    reuse::note(all, reuse::Kind::Lent, node, self.run.stable_id(node), 0);
+                    lock(&all.lent).get(&node).copied()
+                })
                 .unwrap_or(0)
     }
 
@@ -4135,7 +4195,37 @@ impl Run<'_> {
                 let _span = super::phase("collect: inline");
                 env.fold_and_inline(&mut body, TyList::EMPTY, hash)
             })?;
-            env.own_inlined(body, hash, TyList::EMPTY)
+            if self.summaries.is_none() {
+                return env.own_inlined(body, hash, TyList::EMPTY);
+            }
+            // Release: a component of its own (`reuse`).
+            let n = (body.item, TyList::EMPTY);
+            let mut bodies = Inlined::default();
+            bodies.insert(n, (body, hash, None));
+            let key = self.component_key(env, &[n], false, &bodies);
+            if let Some(key) = key
+                && let Some(mut stored) = self.reuse_component(p, env, key, &[n])
+                && let Some((_, body, hash, _)) = stored.pop()
+            {
+                return Ok((body, hash));
+            }
+            let (body, hash, _) = bodies.remove(&n).ok_or_else(|| {
+                NotImplemented::bug(Stage::Collect, "an inlined body left its table")
+            })?;
+            let mut owned = None;
+            self.own_recorded(p, key, &[n], |keep| {
+                let made = env.own_inlined(body, hash, TyList::EMPTY);
+                if let Ok((body, hash)) = &made {
+                    keep(n, body, *hash);
+                }
+                owned = Some(made);
+            });
+            owned.unwrap_or_else(|| {
+                Err(NotImplemented::bug(
+                    Stage::Collect,
+                    "the passes did not run",
+                ))
+            })
         });
         match owned {
             Ok(owned) => Some(owned),
@@ -4158,6 +4248,20 @@ impl Run<'_> {
         let b = self.lazy_body(env.p, n.0)?;
         self.owned_std_key(n.0, b)
             .or_else(|| self.package_owned_key(n.0, b))
+    }
+
+    /// The store key of instance `n`'s owned form apart from whether the
+    /// build may share it in dev: a std body's, a package body's or a
+    /// generic instance's key ([`Run::owned_key`]). Release adds the
+    /// inlined body's hash and the summaries the passes read (`reuse`).
+    pub(super) fn unit_key(&self, env: &Env<'_>, n: Node) -> Option<Hash128> {
+        if n.1 != TyList::EMPTY {
+            let supplied = env.supplied_member(n).map(|(family, at)| (family.hash, at));
+            return self.instance_key_any(env.p, n, supplied);
+        }
+        let b = self.lazy_body(env.p, n.0)?;
+        self.std_key_any(n.0, b)
+            .or_else(|| self.package_key_any(n.0, b))
     }
 
     /// The store key of std body `b`'s owned form (#1423), item `def`'s,
@@ -4187,16 +4291,22 @@ impl Run<'_> {
     ///   (`OwnCx::entry_root`, the program's `main` or test cases). std is
     ///   never a fetched package (`Run::fetched`) or a host package.
     pub(super) fn owned_std_key(&self, def: DefId, b: &LazyBody) -> Option<Hash128> {
+        if self.summaries.is_some() {
+            return None;
+        }
+        self.std_key_any(def, b)
+    }
+
+    /// [`Run::owned_std_key`] in any build: release keys the inlined body
+    /// and the summaries read besides (`reuse`).
+    fn std_key_any(&self, def: DefId, b: &LazyBody) -> Option<Hash128> {
         let (m, ..) = b.wire.as_ref()?;
         let std = self.table.packages.len() - 1;
         let entry_root = self
             .entry_roots
             .get()
             .is_some_and(|roots| roots.contains(&def));
-        if self.summaries.is_some()
-            || self.package == "std"
-            || usize::from(self.table.modules[*m].package) != std
-            || entry_root
+        if self.package == "std" || usize::from(self.table.modules[*m].package) != std || entry_root
         {
             return None;
         }
@@ -4231,10 +4341,17 @@ impl Run<'_> {
     /// callees' summaries, and a build that promotes arguments, which
     /// reads callees' owned bodies.
     pub(super) fn package_owned_key(&self, def: DefId, b: &LazyBody) -> Option<Hash128> {
+        if self.summaries.is_some() || self.promote_args {
+            return None;
+        }
+        self.package_key_any(def, b)
+    }
+
+    /// [`Run::package_owned_key`] in any build ([`Run::std_key_any`]).
+    fn package_key_any(&self, def: DefId, b: &LazyBody) -> Option<Hash128> {
         let (m, ..) = b.wire.as_ref()?;
         let package = usize::from(self.table.modules[*m].package);
-        if self.summaries.is_some() || self.promote_args || package == self.table.packages.len() - 1
-        {
+        if package == self.table.packages.len() - 1 {
             return None;
         }
         let entry_root = self
@@ -4303,7 +4420,20 @@ impl Run<'_> {
         (def, args): Node,
         supplied: Option<(Hash128, usize)>,
     ) -> Option<Hash128> {
-        if self.summaries.is_some() || self.promote_args || args == TyList::EMPTY {
+        if self.summaries.is_some() || self.promote_args {
+            return None;
+        }
+        self.instance_key_any(p, (def, args), supplied)
+    }
+
+    /// [`Run::instance_owned_key`] in any build ([`Run::std_key_any`]).
+    fn instance_key_any(
+        &self,
+        p: &ProgramTables,
+        (def, args): Node,
+        supplied: Option<(Hash128, usize)>,
+    ) -> Option<Hash128> {
+        if args == TyList::EMPTY {
             return None;
         }
         let mut k = StableHasher::new("owned-instance-v1");
@@ -4700,6 +4830,7 @@ impl Run<'_> {
                         .collect();
                     let effects = hd_tir::own::memory_effects::solve(&equations);
                     for (&member, effects) in members.iter().zip(effects) {
+                        self.register(member);
                         lock(&all.memory).insert(member, effects);
                     }
                     if recursive {
@@ -4839,37 +4970,55 @@ impl Run<'_> {
         };
         let outer = OWNING.replace(true);
         let _work = OwnWork::enter();
-        if recursive {
-            let borrows = env.component_borrows(&members, &bodies);
-            ASSUME.set(borrows);
-        }
-        for &m in &members {
-            let (owned, named) = match bodies.remove(&m) {
-                Some((body, hash, Some((key, mut read)))) => {
-                    let (owned, passes) = reading(|| env.own_inlined(body, hash, m.1).ok());
-                    let named = owned.as_ref().and_then(|owned| {
-                        read.extend(passes);
-                        self.store_owned(p, m.0, key, owned, read)
-                    });
-                    (owned, named)
-                }
-                Some((body, hash, None)) => (env.own_inlined(body, hash, m.1).ok(), None),
-                None => (None, None),
-            };
-            if m.1 != TyList::EMPTY {
-                let owned = owned.map(|(body, _)| std::sync::Arc::new(body));
-                if let (Some(body), Some(named)) = (&owned, named) {
-                    keep_wire(p, body, Some(body), named);
-                }
-                lock(&self.instances).insert(m, owned);
-            } else if let (Some(lazy), Some(owned)) = (self.lazy_body(p, m.0), owned)
-                && lazy.owned.set(Some(owned)).is_ok()
-                && let (Some(Some((body, _))), Some(named)) = (lazy.owned.get(), named)
-            {
-                keep_wire(p, body, None, named);
+        // Release: the component from the store while every summary its
+        // passes read answers the same (`reuse`).
+        let key = (self.summaries.as_ref())
+            .and_then(|_| self.component_key(env, &members, recursive, &bodies));
+        if let Some(key) = key
+            && let Some(stored) = self.reuse_component(p, env, key, &members)
+        {
+            for (m, body, hash, named) in stored {
+                self.keep_owned(p, m, body, hash, named);
             }
+            OWNING.set(outer);
+            return;
         }
-        ASSUME.with_borrow_mut(HashMap::clear);
+        self.own_recorded(p, key, &members, |keep| {
+            if recursive {
+                let borrows = env.component_borrows(&members, &bodies);
+                ASSUME.set(borrows);
+            }
+            for &m in &members {
+                let (owned, named) = match bodies.remove(&m) {
+                    Some((body, hash, Some((key, mut read)))) => {
+                        let (owned, passes) = reading(|| env.own_inlined(body, hash, m.1).ok());
+                        let named = owned.as_ref().and_then(|owned| {
+                            read.extend(passes);
+                            self.store_owned(p, m.0, key, owned, read)
+                        });
+                        (owned, named)
+                    }
+                    Some((body, hash, None)) => (env.own_inlined(body, hash, m.1).ok(), None),
+                    None => (None, None),
+                };
+                if let Some((body, hash)) = &owned {
+                    keep(m, body, *hash);
+                }
+                if m.1 != TyList::EMPTY {
+                    let owned = owned.map(|(body, _)| std::sync::Arc::new(body));
+                    if let (Some(body), Some(named)) = (&owned, named) {
+                        keep_wire(p, body, Some(body), named);
+                    }
+                    lock(&self.instances).insert(m, owned);
+                } else if let (Some(lazy), Some(owned)) = (self.lazy_body(p, m.0), owned)
+                    && lazy.owned.set(Some(owned)).is_ok()
+                    && let (Some(Some((body, _))), Some(named)) = (lazy.owned.get(), named)
+                {
+                    keep_wire(p, body, None, named);
+                }
+            }
+            ASSUME.with_borrow_mut(HashMap::clear);
+        });
         OWNING.set(outer);
     }
 }

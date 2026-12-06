@@ -14860,9 +14860,10 @@ impl ProgramEnv for Env<'_> {
         self.run.body_of(self.p, def).map(|b| &b.0)
     }
     fn has_body(&self, def: DefId) -> bool {
-        self.run
-            .lazy_body(self.p, def)
-            .is_some_and(LazyBody::present)
+        // Whether `def` has a body is a fact of the declarations, which
+        // every owned key holds: no read of the body's content is noted.
+        let path = self.run.paths.hash(hd_base::PathId::from_raw(def.raw()));
+        self.p.body_entry(path, def).is_some_and(LazyBody::present)
     }
     fn shape_body(&self, def: DefId) -> Option<&Body> {
         let generic = self.parent(def).is_some_and(|(_, n)| n > 0)

@@ -1,0 +1,624 @@
+//! Release reuse of owned bodies across builds (#2826): rustc's red-green
+//! marking with recorded reads, over the release summaries.
+//!
+//! The unit is a strongly connected component of [`Run::owned_bottom_up`]
+//! (almost always one body). Its passes read its members' inlined bodies,
+//! the program's declarations and some checked bodies, as a dev body's do
+//! (`Run::package_owned_key`), and besides those, the summaries of the
+//! bodies it calls (`Summaries`). A stored component is keyed by the first
+//! group, each member's inlined hash among them, which covers every body
+//! the folds and the inliner copied in. It records the checked bodies the
+//! passes read, by TIR hash, and each summary query they made, with its
+//! answer ([`Ask`]); and what the passes wrote of each member. A later
+//! build takes it while every recorded answer is the same, and replays the
+//! writes. An entry the passes write of a member is the component's own
+//! work, a function of the key, so a query of it is not recorded; the
+//! entries other components or the walk write of a member are: its `read`
+//! entries, and its `memory` entry, which the walk solves before the
+//! passes run and its own passes read.
+//!
+//! Where rustc differs: its queries record reads of other queries' results
+//! and mark them green bottom-up before reading. Here the walk still runs
+//! bottom-up in every build, inlining each body to find its callees, and
+//! every callee's summary is final before its callers' components run, so
+//! each recorded answer is compared with the live one: no forcing, and the
+//! early cutoff is per answer, as rustc's on a query's result hash.
+//!
+//! Equal answers give an equal summary state at each component, by
+//! induction over the walk's order, which no hit changes. So a warm build
+//! writes what a cold build of the same program writes.
+
+use std::cell::RefCell;
+
+use hd_base::wire::{Reader, Writer};
+use hd_base::{Hash128, HashMap, HashSet, SliceSort as _, StableHasher};
+use hd_tir::ir::Body;
+use hd_tir::own::memory_effects::Writes;
+use hd_tir::own::{ParamFields, Summary};
+use hd_types::TyList;
+
+use super::super::{CacheSection, ProgramTables, Run, lock};
+use super::{Env, Inlined, Node, Summaries, keep_wire, named};
+
+/// What a recorded summary query asked: one map's entry of a node, by
+/// [`Run::stable_id`], and a parameter where the answer is per parameter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(super) enum Kind {
+    /// `call_writes`'s `memory` entry.
+    Memory,
+    /// `param_fields`'s row of parameter `k`.
+    Fields,
+    /// `forwarded_relies`'s exclusive-copy mask.
+    Exclusive,
+    /// `lent_mask`'s `lent` entry.
+    Lent,
+    /// A `read` entry, as `own_inlined` and `component_borrows` look one up.
+    Read,
+    /// `summary_lends`: the `read` entry, else the `lent` bit, which the
+    /// ask then inserts.
+    Lends,
+    /// `return_loan_layout`'s answer, a function of the declarations and
+    /// the callee's checked body, read once per run behind its memos.
+    ReturnLoan,
+}
+
+impl Kind {
+    const ALL: [Kind; 7] = [
+        Kind::Memory,
+        Kind::Fields,
+        Kind::Exclusive,
+        Kind::Lent,
+        Kind::Read,
+        Kind::Lends,
+        Kind::ReturnLoan,
+    ];
+
+    /// Whether the passes over a component write this entry of a member:
+    /// then a query of a member is the component's own work.
+    fn written_by_members(self) -> bool {
+        matches!(
+            self,
+            Kind::Fields | Kind::Exclusive | Kind::Lent | Kind::ReturnLoan
+        )
+    }
+}
+
+/// One recorded query.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+struct Ask {
+    kind: Kind,
+    id: Hash128,
+    k: u32,
+}
+
+/// The queries one component's passes made, each with its first answer.
+struct Log {
+    members: HashSet<Node>,
+    asks: HashMap<Ask, Hash128>,
+    /// A query answered two ways: the component is not stored.
+    unstable: bool,
+}
+
+thread_local! {
+    /// The logs of the components this thread is owning, innermost last.
+    static LOGS: RefCell<Vec<Log>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Records query `kind` of `node` (`id`) and parameter `k` for the
+/// innermost component being recorded, with its answer now.
+pub(super) fn note(all: &Summaries, kind: Kind, node: Node, id: Hash128, k: u32) {
+    record(kind, node, id, k, || all.answer(kind, Some(node), id, k));
+}
+
+/// [`note`] of a query the summaries do not hold, with its `answer`.
+pub(super) fn note_answer(kind: Kind, node: Node, id: Hash128, answer: Hash128) {
+    record(kind, node, id, 0, || answer);
+}
+
+fn record(kind: Kind, node: Node, id: Hash128, k: u32, answer: impl FnOnce() -> Hash128) {
+    LOGS.with_borrow_mut(|logs| {
+        let Some(log) = logs.last_mut() else {
+            return;
+        };
+        if kind.written_by_members() && log.members.contains(&node) {
+            return;
+        }
+        let answer = answer();
+        let first = *log.asks.entry(Ask { kind, id, k }).or_insert(answer);
+        log.unstable |= first != answer;
+    });
+}
+
+/// A `return_loan_layout` answer.
+pub(super) fn loan_answer(p: Option<u8>) -> Hash128 {
+    optional(p.map(u64::from))
+}
+
+/// Runs `f`, recording the summary queries it makes when `members` is
+/// given; the log, sorted, unless a query was answered two ways.
+fn recording<T>(
+    members: Option<&[Node]>,
+    f: impl FnOnce() -> T,
+) -> (T, Option<Vec<(Ask, Hash128)>>) {
+    let Some(members) = members else {
+        return (f(), None);
+    };
+    LOGS.with_borrow_mut(|logs| {
+        logs.push(Log {
+            members: members.iter().copied().collect(),
+            asks: HashMap::default(),
+            unstable: false,
+        });
+    });
+    let out = f();
+    let log = LOGS.with_borrow_mut(Vec::pop);
+    let asks = log.filter(|l| !l.unstable).map(|l| {
+        let mut asks: Vec<_> = l.asks.into_iter().collect();
+        asks.sort_stable_by_key(|&(ask, _)| (ask.kind, ask.id.0, ask.k));
+        asks
+    });
+    (out, asks)
+}
+
+/// `Some(v)` and `None` as distinct answers.
+fn optional(v: Option<u64>) -> Hash128 {
+    Hash128(v.map_or(0, |v| 1 << 64 | u128::from(v)))
+}
+
+fn memory_answer(w: Option<Writes>) -> Hash128 {
+    let Some(w) = w else {
+        return Hash128::default();
+    };
+    let mut h = StableHasher::new("summary-memory");
+    h.u8(u8::from(w.external));
+    h.u64(w.parameters);
+    h.u64(w.handles);
+    h.finish()
+}
+
+/// Whether mask `m` lends parameter `k`, as `Env::summary_lends` reads it.
+fn lends(m: u64, k: u32) -> bool {
+    hd_tir::own::ParameterMode::Owned.with_lends(m, k as usize) == hd_tir::own::ParameterMode::Lent
+}
+
+impl Summaries {
+    /// The answer of query `kind` of the node `id` names, `node` when
+    /// known, and parameter `k`, as the maps hold it now, inserting nothing.
+    fn answer(&self, kind: Kind, node: Option<Node>, id: Hash128, k: u32) -> Hash128 {
+        // A node no map holds an entry of answers as absent.
+        let node = node.or_else(|| lock(&self.nodes).get(&id).copied());
+        match kind {
+            Kind::Memory => memory_answer(node.and_then(|n| lock(&self.memory).get(&n).copied())),
+            Kind::Fields => {
+                let row = node.and_then(|n| {
+                    let rows = lock(&self.fields);
+                    let row = rows.get(&n)?.iter().find(|r| r.0 == k)?;
+                    Some(row.1.clone())
+                });
+                let mut h = StableHasher::new("summary-fields");
+                match row {
+                    None => h.u8(0),
+                    Some(None) => h.u8(1),
+                    Some(Some(fields)) => {
+                        h.u8(2);
+                        h.len(fields.len());
+                        for &f in &fields {
+                            h.u32(f);
+                        }
+                    }
+                }
+                h.finish()
+            }
+            Kind::Exclusive => {
+                optional(node.and_then(|n| lock(&self.exclusive).get(&n).map(|e| e.0)))
+            }
+            Kind::Lent => optional(node.and_then(|n| lock(&self.lent).get(&n).copied())),
+            Kind::Read => optional(lock(&self.read).get(&(id, k)).map(|&b| u64::from(b))),
+            Kind::Lends => {
+                let read = lock(&self.read).get(&(id, k)).copied();
+                let lent = || node.and_then(|n| lock(&self.lent).get(&n).copied());
+                optional(Some(u64::from(
+                    read.unwrap_or_else(|| lent().is_some_and(|m| lends(m, k))),
+                )))
+            }
+            // Asked of the environment ([`Run::fresh_component`]).
+            Kind::ReturnLoan => Hash128::default(),
+        }
+    }
+}
+
+/// A stored component whose recorded reads are unchanged
+/// ([`Run::fresh_component`]): each member's writes, its owned form and its
+/// exclusive copy, and the recorded asks, whose `read` inserts a hit
+/// replays.
+struct Fresh {
+    wrote: Vec<Wrote>,
+    bodies: Vec<((Body, Named), Option<Body>)>,
+    asks: Vec<(Ask, Hash128)>,
+}
+
+/// What the passes over a component wrote of one member, besides its
+/// owned body: the entries a hit replays.
+struct Wrote {
+    hash: Hash128,
+    summary: Option<Summary>,
+    fields: Option<ParamFields>,
+    /// The exclusive copy's relied-on parameters; its body is a section.
+    exclusive: Option<u64>,
+    lent: Option<u64>,
+}
+
+fn write_opt_u64(w: &mut Writer, v: Option<u64>) {
+    w.u8(u8::from(v.is_some()));
+    w.u64(v.unwrap_or(0));
+}
+
+fn read_opt_u64(r: &mut Reader<'_>) -> Option<u64> {
+    let some = r.u8() != 0;
+    let v = r.u64();
+    some.then_some(v)
+}
+
+impl Wrote {
+    fn write(&self, w: &mut Writer) {
+        w.hash(self.hash);
+        w.u8(u8::from(self.summary.is_some()));
+        let s = self.summary.unwrap_or(Summary {
+            kept: 0,
+            borrows: 0,
+            returns: None,
+            writes: false,
+        });
+        w.u64(s.kept);
+        w.u64(s.borrows);
+        w.u8(s.returns.map_or(0, |r| r.saturating_add(1)));
+        w.u8(u8::from(s.writes));
+        w.u8(u8::from(self.fields.is_some()));
+        let rows = self.fields.as_deref().unwrap_or_default();
+        w.len_of(rows);
+        for (k, fields) in rows {
+            w.u32(*k);
+            w.u8(u8::from(fields.is_some()));
+            let fields = fields.as_deref().unwrap_or_default();
+            w.len_of(fields);
+            for &f in fields {
+                w.u32(f);
+            }
+        }
+        write_opt_u64(w, self.exclusive);
+        write_opt_u64(w, self.lent);
+    }
+
+    fn read(r: &mut Reader<'_>) -> Self {
+        let hash = r.hash();
+        let has_summary = r.u8() != 0;
+        let s = Summary {
+            kept: r.u64(),
+            borrows: r.u64(),
+            returns: r.u8().checked_sub(1),
+            writes: r.u8() != 0,
+        };
+        let has_fields = r.u8() != 0;
+        let rows = (0..r.count())
+            .map(|_| {
+                let k = r.u32();
+                let some = r.u8() != 0;
+                let fields: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
+                (k, some.then_some(fields))
+            })
+            .collect();
+        Self {
+            hash,
+            summary: has_summary.then_some(s),
+            fields: has_fields.then_some(rows),
+            exclusive: read_opt_u64(r),
+            lent: read_opt_u64(r),
+        }
+    }
+}
+
+impl Run<'_> {
+    /// Node `n`'s identity across builds: its item's path and its type
+    /// arguments' canonical digests (`hd_mono::layout::instance_key`), as
+    /// the link keys its instance. Once per node and run.
+    pub(super) fn stable_id(&self, n: Node) -> Hash128 {
+        let Some(all) = &self.summaries else {
+            return Hash128::default();
+        };
+        if let Some(&id) = lock(&all.ids).get(&n) {
+            return id;
+        }
+        let names = self.names();
+        let args: Vec<_> = (self.pool.list_items(n.1).iter())
+            .map(|&t| hd_mono::layout::KeyArg::Canon(t))
+            .collect();
+        let id = hd_mono::layout::instance_key(
+            &self.pool,
+            &|d| names.path_hash(d),
+            &mut lock(&self.own_canons),
+            n.0,
+            hd_mono::layout::Sub::Body(0),
+            &args,
+        );
+        lock(&all.ids).insert(n, id);
+        id
+    }
+
+    /// Names node `n` by its [`Run::stable_id`] before a summary map
+    /// holds an entry of it.
+    pub(super) fn register(&self, n: Node) {
+        if let Some(all) = &self.summaries {
+            let id = self.stable_id(n);
+            lock(&all.nodes).insert(id, n);
+        }
+    }
+
+    /// The store key of release component `members`, recursive or not,
+    /// whose inlined bodies are `bodies`: each member's identity, its
+    /// key apart from the build's sharing ([`Run::unit_key`]) and its
+    /// inlined hash. `None` when a member has no inlined body or no key.
+    pub(super) fn component_key(
+        &self,
+        env: &Env<'_>,
+        members: &[Node],
+        recursive: bool,
+        bodies: &Inlined,
+    ) -> Option<Hash128> {
+        let mut k = StableHasher::new("owned-release-component-v1");
+        k.u8(u8::from(recursive));
+        k.len(members.len());
+        for &m in members {
+            let (_, inlined, _) = bodies.get(&m)?;
+            k.hash(self.stable_id(m));
+            k.hash(self.unit_key(env, m)?);
+            k.hash(*inlined);
+        }
+        Some(k.finish())
+    }
+
+    /// Release component `members` from the store when its entry's
+    /// recorded reads and answers are unchanged: each member's summary
+    /// entries and its readers' `read` inserts are replayed, and each
+    /// member's owned form and hash given back for the caller to keep.
+    pub(super) fn reuse_component(
+        &self,
+        p: &ProgramTables,
+        env: &Env<'_>,
+        key: Hash128,
+        members: &[Node],
+    ) -> Option<Vec<(Node, Body, Hash128, Named)>> {
+        let all = self.summaries.as_ref()?;
+        let sections = self.lookup(hd_cache::EntryKind::Owned, key)?;
+        let Fresh {
+            wrote,
+            bodies,
+            asks,
+        } = self.fresh_component(p, env, all, &sections, members)?;
+        let mut out = Vec::with_capacity(members.len());
+        for ((&m, wrote), (body, exclusive)) in members.iter().zip(wrote).zip(bodies) {
+            self.register(m);
+            if let Some(s) = wrote.summary {
+                lock(&all.by_item).insert(m, s);
+            }
+            if let Some(fields) = wrote.fields {
+                lock(&all.fields).insert(m, fields);
+            }
+            if let (Some(relies), Some(copy)) = (wrote.exclusive, exclusive) {
+                lock(&all.exclusive).insert(m, (relies, std::sync::Arc::new(copy)));
+            }
+            if let Some(lent) = wrote.lent {
+                lock(&all.lent).insert(m, lent);
+            }
+            let (body, named) = body;
+            out.push((m, body, wrote.hash, named));
+        }
+        // The readers' first answers, as the passes inserted them.
+        let mut read = lock(&all.read);
+        for (ask, answer) in asks {
+            if ask.kind == Kind::Lends {
+                read.entry((ask.id, ask.k)).or_insert(answer.0 & 1 != 0);
+            }
+        }
+        Some(out)
+    }
+
+    /// Component `members`' entry `sections`, while every read it
+    /// recorded is unchanged: each checked body's TIR hash and each
+    /// summary query's answer.
+    fn fresh_component(
+        &self,
+        p: &ProgramTables,
+        env: &Env<'_>,
+        all: &Summaries,
+        sections: &[CacheSection],
+        members: &[Node],
+    ) -> Option<Fresh> {
+        let (meta, wires) = sections.split_first()?;
+        let mut r = Reader::new(meta);
+        if r.count() != members.len() {
+            return None;
+        }
+        let wrote: Vec<Wrote> = members.iter().map(|_| Wrote::read(&mut r)).collect();
+        for _ in 0..r.count() {
+            let (path, then) = (r.hash(), r.hash());
+            if p.bodies.all.get(&path)?.tir_hash()? != then {
+                return None;
+            }
+        }
+        let mut asks = Vec::new();
+        for _ in 0..r.count() {
+            let kind = *Kind::ALL.get(usize::from(r.u8()))?;
+            let ask = Ask {
+                kind,
+                id: r.hash(),
+                k: r.u32(),
+            };
+            let then = r.hash();
+            let now = if kind == Kind::ReturnLoan {
+                // The node is a walked callee, named before its summaries.
+                let n = lock(&all.nodes).get(&ask.id).copied()?;
+                loan_answer(env.return_loan_layout(n.0, n.1))
+            } else {
+                all.answer(kind, None, ask.id, ask.k)
+            };
+            if !r.ok() || now != then {
+                return None;
+            }
+            asks.push((ask, then));
+        }
+        if !r.ok() || !r.at_end() {
+            return None;
+        }
+        let mut wires = wires.iter();
+        let decode = |wire: &CacheSection| {
+            let (body, names) =
+                hd_tir::wire::read_body_named(wire, &self.pool, &self.paths, &self.syms)?;
+            Some((body, named(wire, &names)))
+        };
+        let mut bodies = Vec::with_capacity(members.len());
+        for w in &wrote {
+            let owned = decode(wires.next()?)?;
+            let exclusive = match w.exclusive {
+                Some(_) => Some(decode(wires.next()?)?.0),
+                None => None,
+            };
+            bodies.push((owned, exclusive));
+        }
+        Some(Fresh {
+            wrote,
+            bodies,
+            asks,
+        })
+    }
+
+    /// Keeps member `n`'s owned form: an instance's for collection, an
+    /// item's own in its lazy body ([`Run::take_stored`]).
+    pub(super) fn keep_owned(
+        &self,
+        p: &ProgramTables,
+        n: Node,
+        body: Body,
+        hash: Hash128,
+        named: Named,
+    ) {
+        if n.1 != TyList::EMPTY {
+            let body = std::sync::Arc::new(body);
+            keep_wire(p, &body, Some(&body), named);
+            lock(&self.instances).insert(n, Some(body));
+        } else if let Some(lazy) = self.lazy_body(p, n.0)
+            && lazy.owned.set(Some((body, hash))).is_ok()
+            && let Some(Some((body, _))) = lazy.owned.get()
+        {
+            keep_wire(p, body, None, named);
+        }
+    }
+
+    /// Owns release component `members` with the passes, `own` running
+    /// them and giving each member's owned body and hash; stores the
+    /// component under `key`, with the checked bodies and summaries the
+    /// passes read, when it has one.
+    pub(super) fn own_recorded(
+        &self,
+        p: &ProgramTables,
+        key: Option<Hash128>,
+        members: &[Node],
+        own: impl FnOnce(&mut dyn FnMut(Node, &Body, Hash128)),
+    ) {
+        let Some(all) = self.summaries.as_ref().filter(|_| key.is_some()) else {
+            own(&mut |_, _, _| {});
+            return;
+        };
+        let mut wires: HashMap<Node, (Hash128, Vec<u8>)> = HashMap::default();
+        let mut keep = |m: Node, body: &Body, hash: Hash128| {
+            // A body the wire form refuses (an instance whose types hold
+            // a variable) is not stored: its component runs the passes in
+            // every build.
+            if let Ok((wire, _)) =
+                hd_tir::wire::write_body_named(body, &self.pool, &self.paths, &self.syms)
+            {
+                wires.insert(m, (hash, wire));
+            }
+        };
+        let (((), reads), asks) = recording(Some(members), || super::reading(|| own(&mut keep)));
+        let (Some(key), Some(asks)) = (key, asks) else {
+            return;
+        };
+        let mut meta = Writer::default();
+        meta.len_of(members);
+        let mut sections: Vec<Vec<u8>> = Vec::new();
+        for m in members {
+            // A member the passes refused is owned again by its readers.
+            let Some((hash, wire)) = wires.remove(m) else {
+                return;
+            };
+            let exclusive = lock(&all.exclusive).get(m).cloned();
+            let wrote = Wrote {
+                hash,
+                summary: lock(&all.by_item).get(m).copied(),
+                fields: lock(&all.fields).get(m).cloned(),
+                exclusive: exclusive.as_ref().map(|e| e.0),
+                lent: lock(&all.lent).get(m).copied(),
+            };
+            wrote.write(&mut meta);
+            sections.push(wire);
+            if let Some((_, copy)) = exclusive {
+                let Ok((wire, _)) =
+                    hd_tir::wire::write_body_named(&copy, &self.pool, &self.paths, &self.syms)
+                else {
+                    return;
+                };
+                sections.push(wire);
+            }
+        }
+        let reads = self.recorded_reads(p, members, reads);
+        meta.len_of(&reads);
+        for (path, then) in reads {
+            meta.hash(path);
+            meta.hash(then);
+        }
+        meta.len_of(&asks);
+        for (ask, answer) in &asks {
+            meta.u8(ask.kind as u8);
+            meta.hash(ask.id);
+            meta.u32(ask.k);
+            meta.hash(*answer);
+        }
+        let mut all_sections: Vec<&[u8]> = vec![&meta.bytes];
+        all_sections.extend(sections.iter().map(Vec::as_slice));
+        self.put(hd_cache::EntryKind::Owned, key, &all_sections);
+    }
+
+    /// The checked bodies `reads` names, by path and TIR hash, in path
+    /// order, other than std's, which the toolchain hash covers, and the
+    /// members' own, which the key holds ([`Run::store_owned`]).
+    fn recorded_reads(
+        &self,
+        p: &ProgramTables,
+        members: &[Node],
+        mut reads: Vec<hd_base::DefId>,
+    ) -> Vec<(Hash128, Hash128)> {
+        let std = self.table.packages.len() - 1;
+        reads.sort_stable_by_key(|d| d.raw());
+        reads.dedup();
+        let mut out = Vec::with_capacity(reads.len());
+        for read in reads {
+            let Some(lazy) =
+                p.body_entry(self.paths.hash(hd_base::PathId::from_raw(read.raw())), read)
+            else {
+                continue;
+            };
+            let wire = lazy.wire.as_ref();
+            if members.iter().any(|m| m.0 == read && m.1 == TyList::EMPTY)
+                || wire.is_some_and(|(m, ..)| usize::from(self.table.modules[*m].package) == std)
+            {
+                continue;
+            }
+            let then = lazy.tir_hash().unwrap_or_default();
+            out.push((self.paths.hash(hd_base::PathId::from_raw(read.raw())), then));
+        }
+        out.sort_stable_by_key(|&(path, _)| path.0);
+        out
+    }
+}
+
+use super::Named;

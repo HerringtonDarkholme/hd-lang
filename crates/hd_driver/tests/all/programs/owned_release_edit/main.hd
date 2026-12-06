@@ -1,0 +1,9 @@
+use pkg.m1.Counter
+use pkg.m1.touch
+
+pub fn main() -> void $ Console:
+    let mut c = Counter { n: 1, seen: [] }
+    xs := [4, 5, 6]
+    a := touch(&mut c, xs)
+    b := touch(&mut c, xs)
+    println("${a + b + c.n} ${c.seen.len()} ${xs.len()}")

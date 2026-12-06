@@ -1,0 +1,9 @@
+use std.meta.inline
+
+pub struct Counter:
+    pub n: i64
+    pub seen: List[i64]
+
+@inline(.Never)
+pub fn touch(c: &mut Counter, xs: List[i64]) -> i64:
+    c.n + i64(xs.len())
