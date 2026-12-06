@@ -2991,10 +2991,11 @@ object files.
   (`UnitStore::record`), and reuses a unit only while each answer is the
   same. Facts made before emission or shared by the units of one body
   (the settled boundary, `BodyFacts`) record their own reads, which each
-  unit that uses them takes in (`UnitStore::absorb`). The link thread
-  sees the closed-world mutation targets, which no key holds, so a unit
-  it emits alone is not stored. Under the TIR verifier's policy each
-  reused unit is emitted again and compared.
+  unit that uses them takes in (`UnitStore::absorb`). Each unit emits
+  under the link's closed-world mutation targets on whichever thread
+  runs it, and the link's key holds them, so an edit that changes which
+  types the program writes emits every unit again. Under the TIR
+  verifier's policy each reused unit is emitted again and compared.
 - A count shim of a type with a `Drop` hook names the type by its `canon`
   digest, not its number in the run's pool, so a stored unit's shim keys
   hold in a later build.

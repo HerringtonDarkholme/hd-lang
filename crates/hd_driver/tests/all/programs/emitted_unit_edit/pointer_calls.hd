@@ -1,0 +1,37 @@
+# A read-only recursive type in a closed world: `Node` is never written
+# after it is made, so a release link proves it acyclic (#935).
+pub struct Node:
+    pub value: i64
+    pub children: List[*Node]
+
+trait Sink:
+    fn emit(&mut self, value: i64) -> void
+
+fn walk(node: &Node, sink: &mut dyn Sink) -> void:
+    sink.emit(node.value)
+    for child in &node.children:
+        walk(*child, sink)
+
+struct Total:
+    sum: i64
+
+impl Sink for Total:
+    fn emit(&mut self, value: i64) -> void:
+        self.sum += value
+
+pub struct Keeper:
+    pub saved: List[*Node]
+
+fn keep(n: *Node, k: &mut Keeper) -> void:
+    k.saved.push(n)
+
+fn save(node: &Node, k: &mut Keeper) -> void:
+    for e in &node.children:
+        keep(*e, k)
+
+pub fn run(root: *Node) -> i64:
+    let mut total = Total { sum: 0 }
+    walk(root, &mut total)
+    let mut keeper = Keeper { saved: [] }
+    save(root, &mut keeper)
+    total.sum + i64(keeper.saved.len())

@@ -730,3 +730,127 @@ fn another_compiler_build_misses_every_entry_and_writes_the_same_module() {
     );
     assert_eq!(again.wasm, first.wasm);
 }
+
+/// `goal` of `own`, which requires package `shape` of `shape` when it is
+/// given, built for `hd build --release` (the release profile, optimized)
+/// on a pool of `threads`, or serially for `None`, as `hd` builds with one
+/// job.
+fn build_release(
+    store: &dyn CacheStore,
+    (own, goal): (&MemorySources, &Goal),
+    shape: Option<&MemorySources>,
+    threads: Option<usize>,
+) -> Output {
+    let serial = hd_testkit::serial_host(own, store);
+    let host = hd_driver::Host {
+        executor: threads.map_or(serial.executor, hd_driver::Executor::Pool),
+        ..serial
+    };
+    let mut packages = Packages {
+        build_profile: hd_driver::BuildProfile::Release,
+        level: OptLevel::Optimized,
+        ..Packages::default()
+    };
+    if let Some(sources) = shape {
+        packages.requires = vec![("shape".to_owned(), 1)];
+        packages.deps = vec![hd_driver::Dependency {
+            name: "shape".to_owned(),
+            identity: "/w/shape".to_owned(),
+            sources,
+            requires: Vec::new(),
+            fetched: false,
+        }];
+    }
+    let out = build_packages(&host, "own", &packages, goal);
+    assert!(out.wasm.is_some(), "{}", out.render());
+    out
+}
+
+/// Package `own`'s `main`, which calls `n` non-inlined functions of
+/// package `shape` and its own `note`, whose body is `note`, built as
+/// [`build_release`] builds.
+fn build_dependent(store: &dyn CacheStore, n: usize, note: &str, threads: Option<usize>) -> Output {
+    let mut shape = String::from("use std.meta.inline\n");
+    for i in 0..n {
+        let _ = write!(
+            shape,
+            "\n@inline(.Never)\npub fn step{i}(x: i64) -> List[i64]:\n    [x + {i}, x]\n"
+        );
+    }
+    let mut dep = MemorySources::default();
+    dep.insert("src/lib.hd", &shape);
+    let names: Vec<String> = (0..n).map(|i| format!("step{i}")).collect();
+    let mut main = format!(
+        "use std.meta.inline\nuse dep.shape.{{{}}}\n",
+        names.join(", ")
+    );
+    let _ = write!(
+        main,
+        "\n@inline(.Never)\nfn note() -> string:\n    {note}\n\npub fn main() -> void $ Console:\n    let s: usize = 0\n"
+    );
+    for i in 0..n {
+        let _ = writeln!(main, "    s = s + step{i}({i}).len()");
+    }
+    main += "    println(\"$s ${note()}\")\n";
+    let mut src = MemorySources::default();
+    src.insert("main.hd", &main);
+    let goal = Goal::Program {
+        entry: "main".into(),
+    };
+    build_release(store, (&src, &goal), Some(&dep), threads)
+}
+
+/// A release link with one job emits each unit on its own thread, which
+/// holds the closed-world mutation targets, and stored none of them. Now
+/// each unit emits under the targets on any thread and the link's key
+/// holds them: after an edit to `note`, a dependent package's link emits
+/// `note` and `main`, which reads it, and takes every other unit, its
+/// dependency's and std's, from the store, at one job and on a pool.
+#[test]
+fn a_one_job_release_edit_in_a_dependent_package_emits_only_its_readers() {
+    let n = 20;
+    for threads in [None, Some(4)] {
+        let store = MemoryStore::default();
+        let cold = build_dependent(&store, n, "\"a\"", threads);
+        assert_eq!(cold.counters.units_reused, 0, "{threads:?}");
+        assert!(
+            cold.counters.units_emitted.len() > n + 2,
+            "{threads:?}: {:?}",
+            cold.counters.units_emitted
+        );
+        let warm = build_dependent(&store, n, "\"b\"", threads);
+        assert_eq!(
+            warm.counters.units_emitted,
+            ["own/main/main", "own/main/note"],
+            "{threads:?}"
+        );
+        assert_eq!(
+            warm.counters.units_reused,
+            cold.counters.units_emitted.len() - 2,
+            "{threads:?}"
+        );
+        let fresh = build_dependent(&MemoryStore::default(), n, "\"b\"", threads);
+        assert_eq!(warm.wasm, fresh.wasm, "{threads:?}");
+    }
+}
+
+/// A unit emitted on a pool thread proves a read-only recursive type
+/// acyclic, as one emitted on the link's own thread does (#935): the
+/// release module of `pointer_calls.hd`'s functions is the same at one
+/// job and on pools of 2 and 4.
+#[test]
+fn a_release_module_is_the_same_at_any_thread_count() {
+    let mut src = MemorySources::default();
+    src.insert(
+        "main.hd",
+        include_str!("programs/emitted_unit_edit/pointer_calls.hd"),
+    );
+    let goal = Goal::Fixture {
+        module: "main".into(),
+    };
+    let build = |threads| build_release(&MemoryStore::default(), (&src, &goal), None, threads);
+    let serial = build(None);
+    for threads in [2, 4] {
+        assert_eq!(serial.wasm, build(Some(threads)).wasm, "{threads} threads");
+    }
+}

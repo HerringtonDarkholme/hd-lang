@@ -31,6 +31,8 @@
 //! field remains open and capable: no callee/capture summary is inferred.
 
 use crate::cycle_graph::{Facts, Graph, Ranks, Shape};
+use std::sync::Arc;
+
 use hd_base::HashSet;
 use hd_mono::ProgramEnv;
 use hd_mono::layout::StdKind;
@@ -42,7 +44,7 @@ use crate::layout::{Kind, kind, strip_newtype, value_parts};
 thread_local! {
     /// The link's closed-world set of types whose existing objects may be
     /// written. `None` keeps every reference edge conservatively capable.
-    static MUTATION_TARGETS: std::cell::RefCell<Option<HashSet<Ty>>> =
+    static MUTATION_TARGETS: std::cell::RefCell<Option<Arc<HashSet<Ty>>>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -90,8 +92,8 @@ fn facts(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> Facts {
 }
 
 /// Sets the closed-world mutation fact until the returned guard drops.
-pub(crate) fn mutation_targets(targets: Option<HashSet<Ty>>) -> impl Drop {
-    struct Reset(Option<HashSet<Ty>>, Option<Analysis>);
+pub(crate) fn mutation_targets(targets: Option<Arc<HashSet<Ty>>>) -> impl Drop {
+    struct Reset(Option<Arc<HashSet<Ty>>>, Option<Analysis>);
     impl Drop for Reset {
         fn drop(&mut self) {
             MUTATION_TARGETS.set(self.0.take());
@@ -102,11 +104,6 @@ pub(crate) fn mutation_targets(targets: Option<HashSet<Ty>>) -> impl Drop {
         MUTATION_TARGETS.replace(targets),
         ANALYSIS.replace(Some(Analysis::default())),
     )
-}
-
-/// Whether this thread's analysis sees a closed-world mutation fact.
-pub(crate) fn targets_visible() -> bool {
-    MUTATION_TARGETS.with_borrow(Option::is_some)
 }
 
 fn writable(pool: &InternPool, env: &dyn ProgramEnv, target: Ty) -> bool {

@@ -54,9 +54,16 @@ pub(crate) struct Keys<'i, 'a> {
 }
 
 impl<'i, 'a> Keys<'i, 'a> {
-    /// The keys of a link whose prepared facts are `facts`.
+    /// The keys of a link whose prepared facts are `facts`, and whose
+    /// units emit under the closed-world mutation `targets`
+    /// (`cycle::mutation_targets`).
     /// Cost: one pass over the program-wide facts and the loan facts.
-    pub(crate) fn new(input: &'i Input<'a>, store: &'a dyn UnitStore, facts: &Facts) -> Self {
+    pub(crate) fn new(
+        input: &'i Input<'a>,
+        store: &'a dyn UnitStore,
+        facts: &Facts,
+        targets: Option<&hd_base::HashSet<Ty>>,
+    ) -> Self {
         // No `..`: adding a link fact must audit its effect on stored units.
         let Facts {
             track_origins,
@@ -149,6 +156,10 @@ impl<'i, 'a> Keys<'i, 'a> {
             lent.iter()
                 .map(|(&t, &excl)| pair(canon(&mut memo, t), Hash128(u128::from(excl)))),
         );
+        h.u8(u8::from(targets.is_some()));
+        if let Some(targets) = targets {
+            sorted(&mut h, targets.iter().map(|&t| canon(&mut memo, t)));
+        }
         sorted(&mut h, input.coinductive_flags.iter().copied());
         sorted(&mut h, input.ready.iter().copied());
         sorted(&mut h, input.ready_slots.iter().map(|&d| env.path_hash(d)));

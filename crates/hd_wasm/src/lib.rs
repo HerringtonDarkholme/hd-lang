@@ -912,11 +912,11 @@ fn link_prepared(
             facts.cold_insts.insert(key);
         }
     }
-    let _acyclic = cycle::mutation_targets(
-        (input.release && input.optimized && !m.open_world)
-            .then(|| (input.mutation_targets)())
-            .flatten(),
-    );
+    let targets = (input.release && input.optimized && !m.open_world)
+        .then(|| (input.mutation_targets)())
+        .flatten()
+        .map(std::sync::Arc::new);
+    let _acyclic = cycle::mutation_targets(targets.clone());
     // A pool thread keeps one layout cache for this link's maps, as the
     // link's own thread has its own (`hd_layout::cached_for_run`).
     let layouts = {
@@ -946,24 +946,26 @@ fn link_prepared(
     let keys = input
         .units
         .filter(|_| session.is_none() && previous.is_none())
-        .map(|store| units::Keys::new(input, store, &facts));
+        .map(|store| units::Keys::new(input, store, &facts, targets.as_deref()));
     // The link's init constants fold rewrites an init's locals first
     // (`opt::constants`), so an init's unit leaves them to the link.
     let inits: hd_base::HashSet<_> = facts.init_insts.iter().copied().collect();
     hd_sched::par_each_mut(&mut units, |_, (id, cell, out, reused)| {
         let mut cell = cell.take().map(|cell| (*id, cell));
         let share = !inits.contains(&input.collected.table.key[id.idx()]);
+        // Each unit emits under the link's closed-world mutation targets,
+        // which the link's key holds, on whichever thread runs it: a pool
+        // thread has its own, so the bytes do not depend on the thread
+        // count.
         let mut emit = || {
+            let _acyclic = cycle::mutation_targets(targets.clone());
             hd_layout::cached_for_run(layouts, || {
                 module::Module::emit_unit(&facts, cell.take(), share, |m| {
                     emit::instance(input, m, *id)
                 })
             })
         };
-        // A thread that sees the link's mutation targets (the link's own,
-        // emitting alone) emits with them, which no key holds.
-        let keyed = keys.as_ref().filter(|_| !cycle::targets_visible());
-        let Some((keys, key)) = keyed.and_then(|k| Some((k, k.key(*id)?))) else {
+        let Some((keys, key)) = keys.as_ref().and_then(|k| Some((k, k.key(*id)?))) else {
             *out = Some(emit());
             return;
         };
