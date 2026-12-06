@@ -1313,6 +1313,44 @@ pub enum LoanField {
     Variant(u32),
 }
 
+/// Where a syntax node of a body stands, for a diagnostic: node `node` of
+/// the parse of the module that holds the body's source. That is the
+/// module of the body's item, but for a derive instance, whose body is
+/// its template method's, checked at the opt-in
+/// (`annot.template.instance`): its nodes are the template's, in the
+/// module that declares the template (`annot.template.module`).
+/// `NodeIdx::NONE` asks for the item's declaration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SourceAt {
+    pub item: DefId,
+    /// Whether the body is a derive instance: its nodes are its
+    /// template method's.
+    pub derived: bool,
+    pub node: NodeIdx,
+}
+
+impl SourceAt {
+    /// Instruction `i` of `b`, a body of `item`.
+    #[must_use]
+    pub fn of(item: DefId, b: &Body, i: usize) -> Self {
+        Self {
+            item,
+            derived: b.kind == BodyKind::DeriveInstance,
+            node: b.syn[i],
+        }
+    }
+
+    /// The declaration of `item`.
+    #[must_use]
+    pub fn decl(item: DefId) -> Self {
+        Self {
+            item,
+            derived: false,
+            node: NodeIdx::NONE,
+        }
+    }
+}
+
 /// One body: the columns of §4.13.11 "Encoding".
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Body {

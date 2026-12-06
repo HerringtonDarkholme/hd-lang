@@ -1030,9 +1030,9 @@ fn link_prepared(
             .merge(emitted, rank, |m| emit::instance(input, m, id))
             .map_err(|error| {
                 locate_layout_error(error, || {
-                    input
-                        .env
-                        .source_span(input.collected.table.item[id.idx()], hd_base::NodeIdx::NONE)
+                    input.env.source_span(hd_tir::ir::SourceAt::decl(
+                        input.collected.table.item[id.idx()],
+                    ))
                 })
             })?;
         m.define(Sym::Inst(input.collected.table.key[id.idx()]), f);
@@ -1132,13 +1132,15 @@ fn global_source_span(input: &Input<'_>, global: DefId) -> Option<hd_base::Span>
             if body.tags[i] == hd_tir::ir::Tag::Store
                 && matches!(body.view(body.data[i][0]).root, hd_tir::ir::Root::Global(def, _) if def == global)
                 && body.syn[i] != hd_base::NodeIdx::NONE
-                && let Some(span) = input.env.source_span(body.item, body.syn[i])
+                && let Some(span) = input
+                    .env
+                    .source_span(hd_tir::ir::SourceAt::of(body.item, body, i))
             {
                 return Some(span);
             }
         }
     }
-    input.env.source_span(global, hd_base::NodeIdx::NONE)
+    input.env.source_span(hd_tir::ir::SourceAt::decl(global))
 }
 
 /// Gives each top-level binding that some reference refers to a static

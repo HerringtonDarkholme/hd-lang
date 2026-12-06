@@ -1,0 +1,7 @@
+use pkg.grow.Grow
+
+@derive(Grow)
+struct Item: pass
+
+pub fn main() -> void:
+    Item {}.run::[i32]()

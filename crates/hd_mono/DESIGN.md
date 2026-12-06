@@ -608,6 +608,8 @@ growing type) has no finite instance set.
   either limit is the same on every run.
 - The diagnostic `instantiation-too-deep` points at the generic call that grows the type, and shows the first
   three and the last instance of the chain, with types printed in full.
+  A derive instance's body is its template method's, so its call stands
+  in the template's module (`hd_tir::ir::SourceAt`), not the deriving one's.
 - This is a build error, reported by `hd build`, `hd run` and `hd test`,
   with no boxed fallback. `hd check` does not report it, since it does
   not collect. Two checks report the same code earlier: a private row

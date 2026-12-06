@@ -29,7 +29,7 @@ use std::sync::Arc;
 use hd_base::{
     BuildProfile, DefId, Hash128, InstId, NodeIdx, NotImplemented, StableHasher, Stage, StageResult,
 };
-use hd_tir::ir::{Body, Callee, ChoiceKind, Coercion, IntrinsicOp, Tag};
+use hd_tir::ir::{Body, Callee, ChoiceKind, Coercion, IntrinsicOp, SourceAt, Tag};
 use hd_types::solver::{
     BodyMemo, ConcreteTraitRef, Declarations, GlobalMemo, ImplRef, ImplUniverseId, Impls, ParamEnv,
     Selection, SolveCx, Solver, TraitRef,
@@ -229,9 +229,11 @@ pub trait ProgramEnv: LayoutEnv {
     fn printed_name(&self, def: DefId) -> String;
     /// The item's stable path, for diagnostics.
     fn describe(&self, def: DefId) -> String;
-    /// The source position of a checked body's instruction. `NodeIdx::NONE`
-    /// asks for the item's declaration anchor, when one is available.
-    fn source_span(&self, item: DefId, node: NodeIdx) -> Option<hd_base::Span>;
+    /// The source position of a checked body's instruction, in the
+    /// module that holds the body's source ([`SourceAt`]). A node of
+    /// `NodeIdx::NONE` asks for the item's declaration anchor, when one
+    /// is available.
+    fn source_span(&self, at: SourceAt) -> Option<hd_base::Span>;
     /// The text of a string const argument (`hd_types::ConstValue::Str`).
     fn const_text(&self, p: hd_base::PathId) -> String;
     /// Where selection reads impls: owner lookup over the whole program's
@@ -1428,9 +1430,9 @@ struct Cx<'a> {
     /// Nesting depth per type, so a type shared by its parts is walked
     /// once however large its tree (`crates/hd_mono/DESIGN.md` §13.4).
     depths: HashMap<Ty, u32>,
-    /// The instruction being scanned: its item and syntax node, where an
-    /// instance request over a limit is reported.
-    at: Option<(DefId, NodeIdx)>,
+    /// The instruction being scanned: its syntax node, where an instance
+    /// request over a limit is reported.
+    at: Option<SourceAt>,
     /// Set when collection stops at a limit.
     too_deep: Option<TooDeep>,
     out: Collected,
@@ -1537,9 +1539,9 @@ enum Specialize {
 /// `instantiation-too-deep`, at the call that would exceed it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TooDeep {
-    /// The item whose body holds that call, and the call's syntax node;
+    /// The call's syntax node, in the source of the body that holds it;
     /// `None` when the request has no instruction (a root, an adapter).
-    pub at: Option<(DefId, NodeIdx)>,
+    pub at: Option<SourceAt>,
     pub message: String,
 }
 
@@ -3413,11 +3415,8 @@ impl Cx<'_> {
             note_data(pool, env, ty, &mut self.out.data);
             self.note_drop(ty, id)?;
             // A generated body's nodes are in no source file.
-            self.at = body
-                .syn
-                .get(i)
-                .filter(|n| supplied.is_none() && **n != NodeIdx::NONE)
-                .map(|&n| (item, n));
+            self.at = Some(SourceAt::of(item, body, i))
+                .filter(|at| supplied.is_none() && at.node != NodeIdx::NONE);
             let ix = hd_tir::ir::u32_of(i);
             let [a, b] = body.data[i];
             match body.tags[i] {
@@ -4166,9 +4165,7 @@ fn collect_roots(
     if let Err(e) = cx.run(root, inits, extra) {
         return match cx.too_deep.take() {
             Some(t) => Ok(Err(t)),
-            None => Err(locate_stop(e, cx.at, |item, node| {
-                env.source_span(item, node)
-            })),
+            None => Err(locate_stop(e, cx.at, |at| env.source_span(at))),
         };
     }
     cx.out.callee_reps.resize(cx.out.table.len(), Hash128(0));
@@ -4187,13 +4184,13 @@ fn collect_roots(
 
 fn locate_stop(
     error: NotImplemented,
-    site: Option<(DefId, NodeIdx)>,
-    resolve: impl FnOnce(DefId, NodeIdx) -> Option<hd_base::Span>,
+    site: Option<SourceAt>,
+    resolve: impl FnOnce(SourceAt) -> Option<hd_base::Span>,
 ) -> NotImplemented {
     if error.span.is_some() {
         return error;
     }
-    match site.and_then(|(item, node)| resolve(item, node)) {
+    match site.and_then(resolve) {
         Some(span) => error.at(span),
         None => error,
     }
@@ -4372,21 +4369,25 @@ mod selection_diagnostics_tests {
             lo: 30,
             hi: 40,
         };
-        let site = (DefId::from_raw(7), NodeIdx::from_raw(9));
+        let site = SourceAt {
+            item: DefId::from_raw(7),
+            derived: true,
+            node: NodeIdx::from_raw(9),
+        };
         let error = || NotImplemented::bug(Stage::Collect, "checked trait selection failed");
-        let located = locate_stop(error(), Some(site), |item, node| {
-            assert_eq!((item, node), site);
+        let located = locate_stop(error(), Some(site), |at| {
+            assert_eq!(at, site);
             Some(source)
         });
         assert_eq!(located.span, Some(source));
         assert!(located.bug);
-        let preserved = locate_stop(error().at(inner), Some(site), |_, _| {
+        let preserved = locate_stop(error().at(inner), Some(site), |_| {
             std::panic!("an inner span needs no lookup")
         });
         assert_eq!(preserved.span, Some(inner));
-        assert_eq!(locate_stop(error(), Some(site), |_, _| None).span, None);
+        assert_eq!(locate_stop(error(), Some(site), |_| None).span, None);
         assert_eq!(
-            locate_stop(error(), None, |_, _| {
+            locate_stop(error(), None, |_| {
                 std::panic!("a generated body has no call-site lookup")
             })
             .span,

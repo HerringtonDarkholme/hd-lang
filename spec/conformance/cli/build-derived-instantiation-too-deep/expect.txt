@@ -1,0 +1,7 @@
+# A derived implementation's method is its template's body, so the
+# instantiation limit's error stands at the template's call, in the
+# template's file, not in the file that derives.
+run: hd build --format json
+exit: 101
+stdout-json: [{"kind":"diagnostic","code":"instantiation-too-deep","file":"src/grow.hd","line":20},{"kind":"summary","errors":1,"status":101}]
+no-file: build/debug/grow.wasm

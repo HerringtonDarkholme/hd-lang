@@ -352,3 +352,112 @@ fn the_ownership_walk_stops_at_the_depth_limit_in_each_profile() {
         assert_eq!(codes(&out), ["instantiation-too-deep"], "{}", out.render());
     }
 }
+
+/// A derivation template whose method calls itself at a growing type,
+/// in another file than the derivation (#2856). The derive instance's
+/// body is the template's (`annot.template.instance`), so the depth
+/// limit's error stands at the template's call.
+const TEMPLATE_GROW: &str = "\
+use std.meta.{Structure, Describer, Variant, Field}
+
+pub trait Grow:
+    fn run[W](&self) -> void
+
+pub struct Wrap[T]: pass
+
+struct Probe: pass
+
+impl[S] Describer[S] for Probe:
+    type Error = void
+    fn variant(&mut self, v: Variant[S]) -> Result[void, void]: .Ok(())
+    fn member[F](&mut self, h: Field[S, F]) -> Result[void, void]: .Ok(())
+
+impl[T] Grow for T by Structure:
+    fn run[W](&self) -> void:
+        let mut probe = Probe {}
+        _ := T::describe(&mut probe)
+        self.run::[Wrap[W]]()
+";
+
+const DERIVED_MAIN: &str = "\
+use pkg.grow.Grow
+
+@derive(Grow)
+struct Item: pass
+
+pub fn main() -> void:
+    Item {}.run::[i32]()
+";
+
+/// The neighbour with no derivation: a written method that grows its
+/// type argument through a bound, so only collection's limit stops it.
+const PLAIN_GROW: &str = "\
+pub trait Grow:
+    fn run[W](&self) -> void
+
+pub struct Wrap[T]: pass
+
+pub struct Plain: pass
+
+impl Grow for Plain:
+    fn run[W](&self) -> void:
+        spin::[Plain, W](self)
+
+fn spin[G < Grow, W](g: &G) -> void:
+    g.run::[Wrap[W]]()
+";
+
+const PLAIN_MAIN: &str = "\
+use pkg.grow.{Grow, Plain}
+
+pub fn main() -> void:
+    Plain {}.run::[i32]()
+";
+
+fn build_two_files(store: &MemoryStore, (grow, main): (&str, &str), order: SerialOrder) -> Output {
+    let mut src = MemorySources::default();
+    src.insert("main.hd", main);
+    src.insert("grow.hd", grow);
+    let host = Host {
+        executor: Executor::Serial(order),
+        ..hd_testkit::serial_host(&src, store)
+    };
+    build(&host, "app", &whole_program())
+}
+
+/// `instantiation-too-deep`, the one error, at `call` in `grow.hd`.
+fn too_deep_in_grow(out: &Output, grow: &str, call: &str) {
+    assert_eq!(codes(out), ["instantiation-too-deep"], "{}", out.render());
+    let span = out.diags.primary[0];
+    let at = grow.find(call).expect("the growing call");
+    assert_eq!(
+        (out.files[span.file.idx()].as_str(), span.lo as usize),
+        ("grow.hd", at),
+        "{}",
+        out.render()
+    );
+    assert!(
+        out.render().contains("past the limit of 32"),
+        "{}",
+        out.render()
+    );
+}
+
+#[test]
+fn a_derived_growing_call_reports_at_the_template_in_cold_and_warm_builds() {
+    for (files, call) in [
+        ((TEMPLATE_GROW, DERIVED_MAIN), "self.run::[Wrap[W]]()"),
+        ((PLAIN_GROW, PLAIN_MAIN), "g.run::[Wrap[W]]()"),
+    ] {
+        let store = MemoryStore::default();
+        let cold = build_two_files(&store, files, SerialOrder::Priority);
+        too_deep_in_grow(&cold, files.0, call);
+        let warm = build_two_files(&store, files, SerialOrder::Shuffled(13));
+        too_deep_in_grow(&warm, files.0, call);
+        assert!(
+            warm.counters.modules_checked.is_empty(),
+            "{}",
+            warm.render()
+        );
+    }
+}

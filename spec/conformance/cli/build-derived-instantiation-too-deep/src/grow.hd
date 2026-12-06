@@ -1,0 +1,20 @@
+use std.meta.{Structure, Describer, Variant, Field}
+
+pub trait Grow:
+    fn run[W](&self) -> void
+
+pub struct Wrap[T]: pass
+
+struct Probe: pass
+
+impl[S] Describer[S] for Probe:
+    type Error = void
+    fn variant(&mut self, v: Variant[S]) -> Result[void, void]: .Ok(())
+    fn member[F](&mut self, h: Field[S, F]) -> Result[void, void]: .Ok(())
+
+# The template's call passes a type one `Wrap` deeper on each round.
+impl[T] Grow for T by Structure:
+    fn run[W](&self) -> void:
+        let mut probe = Probe {}
+        _ := T::describe(&mut probe)
+        self.run::[Wrap[W]]()

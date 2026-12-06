@@ -152,10 +152,16 @@ impl Lz<'_> {
                     hd_base::Limit::BitcastSize,
                     "a `bitcast` keeps the vector's size, but this one changes it",
                 );
-                Err(match self.t.env.source_span(b.item, b.syn[i]) {
-                    Some(span) => e.at(span),
-                    None => e,
-                })
+                Err(
+                    match self
+                        .t
+                        .env
+                        .source_span(hd_tir::ir::SourceAt::of(b.item, b, i))
+                    {
+                        Some(span) => e.at(span),
+                        None => e,
+                    },
+                )
             }
             VecOp::SwizzleDyn => self.swizzle(b, i, arg(0)?, arg(1)?),
             VecOp::Reverse if !self.single(at)? => {

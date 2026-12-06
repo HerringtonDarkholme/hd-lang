@@ -4315,20 +4315,14 @@ impl Run<'_> {
 
     /// Reports collection's stop at an instantiation limit
     /// (`types.generic.instantiation-depth.error`) on the call that would
-    /// exceed it, in the module that declares the calling item.
-    fn too_deep(&self, deep: &hd_mono::TooDeep) {
-        let span = deep
-            .at
-            .and_then(|(item, node)| {
-                let m = self.item_module(item)?.idx();
-                let src = self.src(m);
-                Some(src.span(src.parse.tree.node(node)))
-            })
-            .unwrap_or(Span {
-                file: FileId::from_raw(u32::MAX),
-                lo: 0,
-                hi: 0,
-            });
+    /// exceed it, in the module that holds the calling body's source: a
+    /// derive instance's is its template's ([`ProgramEnv::source_span`]).
+    fn too_deep(&self, env: &Env<'_>, deep: &hd_mono::TooDeep) {
+        let span = deep.at.and_then(|at| env.source_span(at)).unwrap_or(Span {
+            file: FileId::from_raw(u32::MAX),
+            lo: 0,
+            hi: 0,
+        });
         lock(&self.diags).error(Code::InstantiationTooDeep, span, &deep.message);
     }
 
@@ -11140,7 +11134,7 @@ impl Run<'_> {
         let collected = match collected {
             Ok(c) => c,
             Err(deep) => {
-                self.too_deep(&deep);
+                self.too_deep(env, &deep);
                 return None;
             }
         };
@@ -11476,7 +11470,7 @@ impl Run<'_> {
             let collected = match result {
                 Ok(c) => c,
                 Err(deep) => {
-                    self.too_deep(&deep);
+                    self.too_deep(env, &deep);
                     return;
                 }
             };
@@ -14756,6 +14750,35 @@ impl Env<'_> {
         self.p.items.get(def)?.sig()
     }
 
+    /// The template method whose body the derive instance `instance`
+    /// copies (`annot.template.instance`): the method of the same name of
+    /// the one template (`annot.template.unique`) of the trait its
+    /// derived implementation implements. `None` for a body that
+    /// instantiates no template (a `Structure` method), whose nodes are
+    /// `NodeIdx::NONE`. Cost: one pass over the program's template
+    /// records; only a diagnostic in a derive instance asks it.
+    fn template_method(&self, instance: DefId) -> Option<DefId> {
+        let items = &self.p.items;
+        let item = items.get(instance)?;
+        let ItemData::Method { owner, .. } = item.data else {
+            return None;
+        };
+        let ItemData::Impl { trait_, .. } = items.get(owner)?.data else {
+            return None;
+        };
+        items
+            .impls(|kind, _| kind == hd_resolve::ImplKind::Template)
+            .find_map(|template| match &template.data {
+                ItemData::Impl {
+                    trait_: t, methods, ..
+                } if *t == trait_ => Some(methods),
+                _ => None,
+            })?
+            .iter()
+            .find(|(name, _)| *name == item.name)
+            .map(|&(_, method)| method)
+    }
+
     /// A declared type as the backend reads it: with no function type's
     /// dependency map (`hd_types::Types::erase_fn_deps`).
     fn low(&self, t: Ty) -> Ty {
@@ -14946,13 +14969,19 @@ impl ProgramEnv for Env<'_> {
         Some(self.run.names().item(hd_wasm::FLOAT_MODULE, name))
     }
 
-    fn source_span(&self, item: DefId, node: hd_base::NodeIdx) -> Option<Span> {
-        let module = self.run.item_module(item)?.idx();
-        if node == hd_base::NodeIdx::NONE {
-            return Some(self.run.item_span(item, 0));
+    fn source_span(&self, at: hd_tir::ir::SourceAt) -> Option<Span> {
+        let module = self.run.item_module(at.item)?;
+        if at.node == hd_base::NodeIdx::NONE {
+            return Some(self.run.item_span(at.item, 0));
         }
-        let source = self.run.src(module);
-        Some(source.span(source.parse.tree.node(node)))
+        // A derive instance's nodes are its template method's.
+        let module = if at.derived {
+            self.run.item_module(self.template_method(at.item)?)?
+        } else {
+            module
+        };
+        let source = self.run.src(module.idx());
+        Some(source.span(source.parse.tree.node(at.node)))
     }
     fn local_ref_receiver(&self, def: DefId) -> Option<bool> {
         let item = self.p.items.get(def)?;
