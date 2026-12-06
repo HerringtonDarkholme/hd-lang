@@ -17,7 +17,7 @@ irm https://raw.githubusercontent.com/HerringtonDarkholme/hd-lang/main/install.p
 ```
 
 This installs the latest [release](https://github.com/HerringtonDarkholme/hd-lang/releases/latest).
-Set `HD_VERSION=v0.0.8` to pin one. On GitHub Actions, use
+Set `HD_VERSION=v0.0.9` to pin one. On GitHub Actions, use
 `HerringtonDarkholme/setup-hd@v1`. With Rust 1.97 or newer, `cargo install hd-lang`
 also works.
 
