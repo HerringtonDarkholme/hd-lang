@@ -76,11 +76,6 @@ Every I/O module follows one shape:
 ## Decided, Not Yet In std
 
 **Non-success outcomes and exit status** (#2834).
-- Status checks (owner, 2026-12-06): function-style shortcuts
-  (`http.get!`, `http.post!`, `process.run!(command)`) fail on 400 to 599
-  or a non-zero exit, carrying the whole response or output; builder
-  style (`send!`, `Command.run!`) returns `.Ok` for any status. Already in
-  std; no expected-status setter.
 - `Error` gains `exit_code()` with default 1, and `Termination` reads it.
   `CliError` already maps `Help` to 0 and every other variant to 2.
 - An error may choose exit status 0, with the test-runner guard: a test
