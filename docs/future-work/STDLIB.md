@@ -75,7 +75,7 @@ Every I/O module follows one shape:
 
 ## Decided, Not Yet In std
 
-**Non-success outcomes and exit status.**
+**Non-success outcomes and exit status** (#2834).
 - `send!` fails for status 400 to 599 and `run!` for any non-zero exit;
   the error carries the whole response or output; a builder setter
   (placeholder name `ok_status`) accepts an expected status.
@@ -85,7 +85,7 @@ Every I/O module follows one shape:
   whose result holds `.Err` fails.
 - std adds `impl Error for string`.
 
-**One data model per concern.** `Deserialize` and `Serialize` serve the
+**One data model per concern** (#2835, #2836, #2837). `Deserialize` and `Serialize` serve the
 document formats (JSON, YAML, TOML, HTTP payloads, SQL rows, binary
 formats); the command line and the environment keep their own derives,
 `Cli` and `EnvConfig`; `Validate` is its own derive. Each concern is

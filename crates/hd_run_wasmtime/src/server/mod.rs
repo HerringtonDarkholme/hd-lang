@@ -1,4 +1,4 @@
-//! `HTTP_SERVER.md`, Appendix E: HTTP/1.1 on the existing hd-io runtime.
+//! The `WireServer` provider (spec/std/http.md#wire-host-contract): HTTP/1.1 on the existing hd-io runtime.
 //! Follows hyper's server guide (`service_fn` + `TokioIo`) and hd-server-sdk
 //! a5edc9132cdd's admitted request identities and Lease acknowledgement.
 //! Std owns the retained worker loops; this engine owns sockets and bytes.

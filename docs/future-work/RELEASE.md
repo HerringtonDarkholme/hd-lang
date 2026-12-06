@@ -7,7 +7,9 @@ This revises [#28](https://github.com/HerringtonDarkholme/hd-lang/issues/28)
 under its [owner review](https://github.com/HerringtonDarkholme/hd-lang/issues/28#issuecomment-6372612840).
 It proposes tooling over [package versions](../../spec/lang/10-modules.md#versions)
 and [public interfaces](../../spec/lang/10-modules.md#public-signatures).
-No command, compatibility policy, or new specification rule is accepted here.
+The owner decided one piece on 2026-12-05 (#2830): `hd release X.Y.Z` only
+creates the version tag, with its subdirectory prefix. Nothing else here is
+accepted: no compatibility policy and no further rule.
 
 ## Contents
 
