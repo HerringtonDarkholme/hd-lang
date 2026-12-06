@@ -243,13 +243,9 @@ fn a_cancelled_receive_leaves_its_datagram_for_the_next_receive() {
 /// both complete.
 #[test]
 fn an_accept_and_a_connect_to_it_complete_together() {
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
     let mut net = Net::new();
-    let listener = net.opened("listen", port);
+    let listener = net.opened("listen", 0);
+    let port = net.listener_port(listener);
     let accept = pending(
         net.start("TcpListener.accept", &[listener], &[], &Grants::default())
             .unwrap(),
@@ -279,13 +275,9 @@ fn an_accept_and_a_connect_to_it_complete_together() {
 /// once, and the socket goes on working.
 #[test]
 fn an_abort_ends_a_waiting_accept_receive_or_write_at_once() {
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
     let mut net = Net::new();
-    let listener = net.opened("listen", port);
+    let listener = net.opened("listen", 0);
+    let port = net.listener_port(listener);
     let udp = net.opened("bind_udp", 0);
     let accept = pending(
         net.start("TcpListener.accept", &[listener], &[], &Grants::default())
@@ -413,13 +405,9 @@ fn close_disposes_every_operation_not_yet_finished() {
 /// its port, so a new `listen!` on it succeeds.
 #[test]
 fn close_ends_a_waiting_accept_and_frees_the_port() {
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
     let mut net = Net::new();
-    let listener = net.opened("listen", port);
+    let listener = net.opened("listen", 0);
+    let port = net.listener_port(listener);
     let accept = pending(
         net.start("TcpListener.accept", &[listener], &[], &Grants::default())
             .unwrap(),
