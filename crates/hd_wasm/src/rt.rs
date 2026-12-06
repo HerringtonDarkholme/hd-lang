@@ -81,25 +81,27 @@ pub struct SlotCtx {
     pub forward: bool,
 }
 
-/// Pushes slot parameters `1..=n` of `f`, then, for a slot that takes a
-/// context as parameter `n + 1`, the providers of `ctx.ids` from it and
-/// the context itself when the target takes it.
-fn push_slot_params(f: &mut Func, n: usize, ctx: Option<&SlotCtx>) {
-    for k in 1..=n {
-        f.get(u32::try_from(k).expect("params"));
-    }
-    if let Some(sc) = ctx {
-        let c = u32::try_from(n + 1).expect("params");
-        let mut provs = Vec::new();
-        for id in &sc.ids {
-            provs.push(crate::emit::ctx_lookup(f, c, *id));
-        }
-        for [d, v] in provs {
-            f.get(d);
-            f.get(v);
-        }
-        if sc.forward {
-            f.get(c);
+/// Pushes slot parameters after the receiver, then the providers of
+/// `ctx.ids` and the context itself when the target takes it. When `ctx`
+/// is present, the signature's final parameter is that context.
+fn push_slot_params(f: &mut Func, params: &[Val], ctx: Option<&SlotCtx>) {
+    // Cost: the same signature walk and provider queries. Retain parameter
+    // IDs; the existing final-context role supplies its own ordinal.
+    for (k, _) in (1..=u32::MAX).zip(params) {
+        if let Some(sc) = ctx.filter(|_| k as usize == params.len()) {
+            let mut provs = Vec::new();
+            for id in &sc.ids {
+                provs.push(crate::emit::ctx_lookup(f, k, *id));
+            }
+            for [d, v] in provs {
+                f.get(d);
+                f.get(v);
+            }
+            if sc.forward {
+                f.get(k);
+            }
+        } else {
+            f.get(k);
         }
     }
 }
@@ -2398,7 +2400,7 @@ fn dyn_read(
     let recv_owned = receiver.counts();
     own_lent(&mut f, m, &rvals, &recv, params, &Counted::None, own);
     recv(&mut f);
-    push_slot_params(&mut f, params.len() - usize::from(ctx.is_some()), ctx);
+    push_slot_params(&mut f, params, ctx);
     f.call(Sym::Inst(target));
     retain_slot_result(&mut f, m, results, retained_result);
     if !recv_owned {
@@ -3019,11 +3021,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             rvals.extend(table.map(|_| Val::I32));
             own_lent(&mut f, m, &rvals, &recv, params, receiver, own);
             recv(&mut f);
-            push_slot_params(
-                &mut f,
-                params.len() - usize::from(ctx.is_some()),
-                ctx.as_ref(),
-            );
+            push_slot_params(&mut f, params, ctx.as_ref());
             if *body {
                 f.call(Sym::Part(*target, crate::module::Part::Body));
             } else {

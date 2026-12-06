@@ -1748,8 +1748,9 @@ pub fn handle_slot(m: &Module, inner: &Helper, params: &[Val], ctx: bool, result
     f.get(0);
     f.get(0);
     f.op(I::I32Load(mem(HEAP, 0, 2)));
-    for k in 1..=params.len() {
-        f.get(u32::try_from(k).expect("params"));
+    // Cost: the same argument forwarding, retaining one-based IDs.
+    for k in (1..=u32::MAX).take(params.len()) {
+        f.get(k);
     }
     f.helper(inner.clone());
     f
