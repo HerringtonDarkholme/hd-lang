@@ -566,8 +566,10 @@ impl Em<'_, '_, '_> {
         // The place sites, for their pointer keys below, and the
         // `LoanBegin` of each whose loan elision keeps.
         let (mut kept_begin, mut sites) = (HashMap::default(), Vec::new());
-        for i in 0..self.b.tags.len() {
-            if self.b.tags[i] != Tag::LoanBegin || self.topo.sub[i] != sub {
+        // Cost: the same loan-site scan, retaining instruction ordinals.
+        for (inst, &tag) in (0..=u32::MAX).zip(&self.b.tags) {
+            let i = inst as usize;
+            if tag != Tag::LoanBegin || self.topo.sub[i] != sub {
                 continue;
             }
             let [site, word] = self.b.data[i];
@@ -575,7 +577,7 @@ impl Em<'_, '_, '_> {
                 st.active.insert(site, 0);
                 continue;
             }
-            st.site_begin.insert(site, u32::try_from(i).expect("insts"));
+            st.site_begin.insert(site, inst);
             // A site that keeps no loan takes its access check only: its
             // `LoanBegin` and closes lower to nothing.
             let kept = self.m.kept_sites.contains(&(self.inst, site));
@@ -584,8 +586,7 @@ impl Em<'_, '_, '_> {
             if !matches!(self.b.tags[site as usize], Tag::Ref | Tag::Read) {
                 st.valued.insert(site);
                 if kept {
-                    st.begins
-                        .insert(u32::try_from(i).expect("insts"), vec![(0, None)]);
+                    st.begins.insert(inst, vec![(0, None)]);
                 }
                 continue;
             }
@@ -604,7 +605,7 @@ impl Em<'_, '_, '_> {
             }
             st.refs.insert(site, Vec::new());
             if kept {
-                kept_begin.insert(site, u32::try_from(i).expect("insts"));
+                kept_begin.insert(site, inst);
             }
             sites.push(site);
         }

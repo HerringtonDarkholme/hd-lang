@@ -55,7 +55,7 @@ pub trait Context {
     /// Only a `Call` or `CallValue` has call-loan arguments. Its access
     /// row contains only callee effects, never a direct place access.
     #[allow(clippy::option_option)]
-    fn receiver(&self, id: InstId, instruction: usize) -> Option<Option<bool>>;
+    fn receiver(&self, id: InstId, instruction: u32) -> Option<Option<bool>>;
     fn params(&self, id: InstId, instruction: u32) -> Vec<Ty>;
     fn dyn_receiver(&self, id: InstId, value: usize) -> Option<DefId>;
     fn param_locals(&self, id: InstId) -> Vec<usize>;
@@ -277,7 +277,7 @@ fn accesses(
             }
         }
         // A pointer lent to a local-reference parameter is accessed at its read.
-        if let Some(receiver) = cx.receiver(id, i) {
+        if let Some(receiver) = cx.receiver(id, iu) {
             let params = cx.params(id, iu);
             for (k, a) in call_args(b, i).into_iter().enumerate() {
                 let Some(v) = b.direct_value(a) else {

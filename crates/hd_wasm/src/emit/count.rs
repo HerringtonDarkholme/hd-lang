@@ -260,9 +260,9 @@ impl Em<'_, '_, '_> {
         self.string_slice_comparisons
             .extend(rows.slices.iter().copied());
         self.loans.extend(rows.loans.iter().copied());
-        for i in std::sync::Arc::clone(&self.rows).iter().copied() {
+        for x in std::sync::Arc::clone(&self.rows).iter().copied() {
+            let i = x as usize;
             let [a, w] = self.b.data[i];
-            let x = u32::try_from(i).expect("insts");
             if self.b.tags[i] == Tag::CallValue
                 && self
                     .operation_count(x, Tag::Release, Part::Arguments)
@@ -869,7 +869,9 @@ impl Em<'_, '_, '_> {
         self.borrow_needs_exit()
             || !self.cells.is_empty()
             || (0..b.local_ty.len()).any(|l| self.needs_drop(b.local_ty[l]))
-            || (0..b.ty.len()).any(|i| self.needs_drop(self.ty(u32::try_from(i).expect("insts"))))
+            || (0..=u32::MAX)
+                .take(b.ty.len())
+                .any(|i| self.needs_drop(self.ty(i)))
     }
 
     /// Releases what the function owns at its one exit: its sub-body's

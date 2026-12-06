@@ -27,7 +27,7 @@ pub(crate) struct BodyFacts {
     pub(super) has_guards: bool,
     /// Each local some closure of the body captures.
     pub(super) captured: Arc<hd_base::HashSet<usize>>,
-    pub(super) rows: Vec<Arc<[usize]>>,
+    pub(super) rows: Vec<Arc<[u32]>>,
     pub(super) break_counts: Arc<[u32]>,
     pub(super) storage: Vec<Vec<(hd_base::LocalId, hd_tir::ir::Storage)>>,
     pub(super) cell_stores: Arc<[u32]>,
@@ -61,8 +61,11 @@ impl BodyFacts {
         let mut closures = vec![None; b.sub_root.len()];
         let mut break_counts = vec![0; b.label_inst.len()];
         let mut has_guards = false;
-        for i in 0..b.len() {
-            rows[topo.sub[i] as usize].push(i);
+        // Cost: the same census, retaining TIR's existing u32 ordinals.
+        // The inclusive range covers the full ID domain, without overflow.
+        for id in (0..=u32::MAX).take(b.len()) {
+            let i = id as usize;
+            rows[topo.sub[i] as usize].push(id);
             // Cost: detect build guards in this existing census, once per
             // final body. Scan closure sub-bodies too: the first emitting
             // instance's call-target map may contain only its own sub-body.

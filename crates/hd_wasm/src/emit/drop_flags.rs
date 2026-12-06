@@ -95,8 +95,8 @@ impl Em<'_, '_, '_> {
         let flagged = self.flagged.get_or_insert_with(|| {
             (rows
                 .iter()
-                .filter(|&&i| matches!(b.tags[i], Tag::FlagSet | Tag::FlagClear)))
-            .filter_map(|&i| match b.view(b.data[i][0]).root {
+                .filter(|&&i| matches!(b.tags[i as usize], Tag::FlagSet | Tag::FlagClear)))
+            .filter_map(|&i| match b.view(b.data[i as usize][0]).root {
                 hd_tir::ir::Root::Local(l) => Some(l as usize),
                 _ => None,
             })

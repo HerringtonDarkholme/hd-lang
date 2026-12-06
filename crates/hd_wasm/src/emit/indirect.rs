@@ -444,8 +444,8 @@ impl Em<'_, '_, '_> {
         candidates.extend(passed.into_iter().filter(|&r| self.mem_field(r).is_some()));
         if self.sret.is_some() {
             candidates.extend(self.rows.iter().filter_map(|&i| {
-                let r = self.b.data[i][0];
-                (self.b.tags[i] == Tag::Return && self.mem_field(r).is_some()).then_some(r)
+                let r = self.b.data[i as usize][0];
+                (self.b.tags[i as usize] == Tag::Return && self.mem_field(r).is_some()).then_some(r)
             }));
         }
         if candidates.is_empty() {
@@ -468,7 +468,6 @@ impl Em<'_, '_, '_> {
         let b = self.b;
         let mut out = Vec::new();
         for &i in self.rows.clone().iter() {
-            let i = u32_of(i);
             if b.tags[i as usize] != Tag::Call {
                 continue;
             }
@@ -966,7 +965,6 @@ impl Em<'_, '_, '_> {
         let b = self.b;
         let mut kept = HashSet::default();
         for &blk in self.rows.clone().iter() {
-            let blk = u32_of(blk);
             if b.tags[blk as usize] != Tag::Block {
                 continue;
             }
@@ -1066,14 +1064,14 @@ impl Em<'_, '_, '_> {
         let mut whole_reads: Vec<(usize, u32)> = Vec::new();
         let mut dropped: HashSet<usize> = HashSet::default();
         for &i in self.rows.clone().iter() {
-            let tag = b.tags[i];
+            let tag = b.tags[i as usize];
             if !matches!(
                 tag,
                 Tag::Read | Tag::Store | Tag::Ref | Tag::Drop | Tag::IsUnique | Tag::LoanEnd
             ) {
                 continue;
             }
-            let Some(p) = b.decode_place(b.data[i][0]) else {
+            let Some(p) = b.decode_place(b.data[i as usize][0]) else {
                 continue;
             };
             let PlaceRoot::Local(l) = p.root else {
@@ -1087,21 +1085,21 @@ impl Em<'_, '_, '_> {
             match tag {
                 Tag::Read if fields => {
                     if p.proj.is_empty() {
-                        whole_reads.push((l.idx(), u32_of(i)));
-                    } else if b.data[i][1] == ReadMode::Move as u32 {
-                        moves.push((l.idx(), u32_of(i)));
+                        whole_reads.push((l.idx(), i));
+                    } else if b.data[i as usize][1] == ReadMode::Move as u32 {
+                        moves.push((l.idx(), i));
                     }
-                    if b.data[i][1] == ReadMode::Move as u32 {
+                    if b.data[i as usize][1] == ReadMode::Move as u32 {
                         moved_from.insert(l.idx());
                     }
                 }
-                Tag::Store if p.proj.is_empty() && b.data[i][1] != NONE => {
+                Tag::Store if p.proj.is_empty() && b.data[i as usize][1] != NONE => {
                     *stores += 1;
-                    *value = b.data[i][1];
+                    *value = b.data[i as usize][1];
                     if let Some(&off) = self.slots.get(&l.idx())
-                        && self.cells.get(&l.idx()) == Some(&u32_of(i))
+                        && self.cells.get(&l.idx()) == Some(&i)
                         && uses.get(value) == Some(&1)
-                        && !self.store_releases(u32_of(i))
+                        && !self.store_releases(i)
                         && !self.loan_locals.contains_key(&l.idx())
                         && Ref(*value).as_inst().is_some()
                         && matches!(
