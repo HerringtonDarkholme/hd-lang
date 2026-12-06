@@ -1434,7 +1434,6 @@ mod std_runtime_boundary_tests {
 
 mod native_release_metadata_tests {
     use super::*;
-    use std::fmt::Write as _;
 
     #[test]
     fn metadata_query_checks_no_bodies_as_program_size_grows() {
@@ -1444,7 +1443,10 @@ mod native_release_metadata_tests {
             )
             .to_owned();
             for number in 0..count {
-                let _ = write!(text, "\nfn body_{number}() -> i32:\n    {number}\n");
+                text.push_str(
+                    &include_str!("programs/lib/native_metadata_body.hd")
+                        .replace("INDEX", &number.to_string()),
+                );
             }
             let mut files = MemorySources::default();
             files.insert("src/lib.hd", &text);
