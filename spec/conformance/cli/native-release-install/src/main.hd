@@ -1,0 +1,4 @@
+use dep.probe.Probe
+
+pub fn main() -> void $ Console + Probe:
+    println($.use(Probe).read())

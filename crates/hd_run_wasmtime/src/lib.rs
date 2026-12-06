@@ -52,6 +52,7 @@ mod net;
 mod precompiled;
 mod process;
 mod profiles;
+pub mod release_asset;
 mod run;
 mod runtime;
 mod sampling;

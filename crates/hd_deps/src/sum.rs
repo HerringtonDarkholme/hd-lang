@@ -28,26 +28,54 @@ pub fn manifest_key(host: &str, version: &Version) -> String {
     format!("{host}@{version}{MANIFEST_SUFFIX}")
 }
 
-/// A key's host path, version, and whether it is a manifest line's; `None`
-/// when it is no key.
-fn split_key(key: &str) -> Option<(&str, Version, bool)> {
-    let (bare, manifest) = match key.strip_suffix(MANIFEST_SUFFIX) {
-        Some(bare) => (bare, true),
-        None => (key, false),
-    };
-    let (host, version) = bare.rsplit_once('@')?;
-    host_path(host).ok()?;
-    Some((host, Version::parse(version)?, manifest))
+/// The key of a release asset pin (`module.sum.asset-line`).
+#[must_use]
+pub fn asset_key(source: &str, asset: &str) -> String {
+    format!("{source}/native/{asset}")
 }
 
-/// The order of `hd.sum`'s keys (`cli.sum.order`): by host path, then by
-/// version order, a version's tree line before its manifest line.
+/// The selected source version to which an asset pin belongs.
+#[must_use]
+pub fn asset_source(key: &str) -> Option<&str> {
+    let (source, _) = key.rsplit_once("/native/")?;
+    matches!(split_key(key)?.2, Kind::Asset(_)).then_some(source)
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Kind<'a> {
+    Tree,
+    Manifest,
+    Asset(&'a str),
+}
+
+fn split_key(key: &str) -> Option<(&str, Version, Kind<'_>)> {
+    let (host, tail) = key.rsplit_once('@')?;
+    host_path(host).ok()?;
+    let (version, kind) = if let Some((version, asset)) = tail.split_once("/native/") {
+        if asset.is_empty()
+            || matches!(asset, "." | "..")
+            || !asset
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        {
+            return None;
+        }
+        (version, Kind::Asset(asset))
+    } else if let Some(version) = tail.strip_suffix(MANIFEST_SUFFIX) {
+        (version, Kind::Manifest)
+    } else {
+        (tail, Kind::Tree)
+    };
+    Some((host, Version::parse(version)?, kind))
+}
+
+/// `cli.sum.record-order`: host, version, then tree, manifest, asset filename.
 fn key_order(a: &str, b: &str) -> Ordering {
     match (split_key(a), split_key(b)) {
-        (Some((ha, va, ma)), Some((hb, vb, mb))) => ha
+        (Some((ha, va, ka)), Some((hb, vb, kb))) => ha
             .cmp(hb)
             .then_with(|| va.cmp(&vb))
-            .then_with(|| ma.cmp(&mb)),
+            .then_with(|| ka.cmp(&kb)),
         _ => a.cmp(b),
     }
 }
@@ -59,15 +87,15 @@ pub struct SumError {
     pub message: String,
 }
 
-/// The entries of `hd.sum`, by key (`cli.sum.entry`).
+/// The entries of `hd.sum`, by key (`cli.sum.record-kinds`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Sum {
     pub entries: BTreeMap<String, String>,
 }
 
 impl Sum {
-    /// Reads `hd.sum`. A line that is no tree line or manifest line, a line
-    /// out of `cli.sum.order`, a repeated key, or a last line without a
+    /// Reads `hd.sum`. A line that is no tree, manifest, or asset line, a line
+    /// out of `cli.sum.record-order`, a repeated key, or a last line without a
     /// newline is an error, since no command writes one. A line may end
     /// with CRLF as well as LF, as source and `hd.toml` lines may, so a
     /// Windows checkout that converts line endings still reads.
@@ -95,10 +123,21 @@ impl Sum {
             let line = line.strip_suffix('\r').unwrap_or(line);
             let parsed = line
                 .split_once(' ')
-                .filter(|(key, hash)| split_key(key).is_some() && is_hash(hash));
+                .filter(|(key, hash)| match split_key(key) {
+                    Some((_, _, Kind::Asset(_))) => {
+                        hash.strip_prefix("sha256:").is_some_and(|hash| {
+                            hash.len() == 64
+                                && hash
+                                    .bytes()
+                                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                        })
+                    }
+                    Some(_) => is_hash(hash),
+                    None => false,
+                });
             let Some((key, hash)) = parsed else {
                 return err(format!(
-                    "hd.sum line {number} is not `HOST_PATH@VERSION h1:HASH` or `HOST_PATH@VERSION/hd.toml h1:HASH`; {REPAIR}"
+                    "hd.sum line {number} is not a source entry (`HOST_PATH@VERSION[/hd.toml] h1:HASH`) or asset entry (`HOST_PATH@VERSION/native/ASSET sha256:HASH`); {REPAIR}"
                 ));
             };
             if entries.contains_key(key) {
@@ -119,7 +158,7 @@ impl Sum {
         Ok(Sum { entries })
     }
 
-    /// The text of `hd.sum`, in `cli.sum.order`, each line ending with a
+    /// The text of `hd.sum`, in `cli.sum.record-order`, each line ending with a
     /// newline.
     #[must_use]
     pub fn text(&self) -> String {
@@ -303,6 +342,46 @@ mod tests {
             1
         );
         assert_eq!(Sum::parse("").expect("empty").entries.len(), 0);
+    }
+
+    #[test]
+    fn asset_pins_round_trip_after_source_pins() -> Result<(), String> {
+        let text = format!(
+            "github.com/acme/json@2.1.0 {TREE}\ngithub.com/acme/json@2.1.0/hd.toml {MANIFEST}\ngithub.com/acme/json@2.1.0/native/a-libjson.so sha256:{}\ngithub.com/acme/json@2.1.0/native/z-json.dll sha256:{}\ngithub.com/acme/json@10.0.0 {TREE}\n",
+            "a".repeat(64),
+            "b".repeat(64),
+        );
+        let sum = Sum::parse(&text).map_err(|e| e.message)?;
+        assert_eq!(sum.text(), text);
+        assert_eq!(
+            super::asset_source("github.com/acme/json@2.1.0/native/a-libjson.so"),
+            Some("github.com/acme/json@2.1.0")
+        );
+        assert_eq!(
+            super::asset_source("github.com/acme/json@2.1.0/hd.toml"),
+            None
+        );
+        for name in ["", ".", "..", "../x", "x/y", "x y", "x\\y"] {
+            let line = format!(
+                "github.com/acme/json@2.1.0/native/{name} sha256:{}\n",
+                "a".repeat(64)
+            );
+            assert!(Sum::parse(&line).is_err(), "accepted {name:?}");
+        }
+        for hash in [
+            TREE.to_owned(),
+            format!("sha256:{}", "A".repeat(64)),
+            format!("sha256:{}", "a".repeat(63)),
+        ] {
+            assert!(
+                Sum::parse(&format!("github.com/acme/json@2.1.0/native/a.so {hash}\n")).is_err()
+            );
+        }
+        let nested = text.replace("github.com/acme/json", "github.com/acme/json/native/nested");
+        assert_eq!(Sum::parse(&nested).map_err(|e| e.message)?.text(), nested);
+        let reversed = text.replace("a-libjson.so", "zz-libjson.so");
+        assert!(Sum::parse(&reversed).is_err());
+        Ok(())
     }
 
     /// A checkout that converts line endings to CRLF, as Git on Windows

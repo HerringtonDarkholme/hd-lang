@@ -1,0 +1,6 @@
+[package]
+name = "native_app"
+
+[capabilities]
+Console = true
+"dep.probe.Probe" = true

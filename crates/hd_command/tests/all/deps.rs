@@ -333,7 +333,7 @@ fn fetch_records_hashes_and_run_works_offline() {
         .output()
         .expect("hd");
     ok(&check);
-    // A build never writes hd.sum (`cli.dep.no-sum-write`).
+    // A build never writes hd.sum (`cli.dep.build-records`).
     assert_eq!(
         std::fs::read_to_string(dir.join("hd.sum")).expect("hd.sum"),
         sum
@@ -636,7 +636,7 @@ fn read(dir: &Path, file: &str) -> String {
 /// the key's line; a lower version of the same host path lowers it, says
 /// so, and tidies the older version's lines away (`cli.dep.add.target`,
 /// `cli.dep.add.report`, `cli.dep.add.lower`, `cli.dep.select`,
-/// `cli.dep.tidy`, `cli.dep.edit`).
+/// `cli.dep.tidy-assets`, `cli.dep.edit`).
 #[test]
 fn add_records_then_lowers() {
     let world = World::new("add");
@@ -929,7 +929,7 @@ fn update_needs_the_network() {
 /// `hd remove` tidies `hd.sum`: the removed requirement's lines go, the
 /// others stay; at a member it tidies the workspace's `hd.sum`, where
 /// another member's requirement keeps a version
-/// (`cli.dep.remove`, `cli.dep.tidy`, `module.workspace.sum`).
+/// (`cli.dep.remove`, `cli.dep.tidy-assets`, `module.workspace.sum`).
 #[test]
 fn remove_tidies_hd_sum() {
     let world = World::new("remove");

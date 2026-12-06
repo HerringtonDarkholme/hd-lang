@@ -1431,3 +1431,67 @@ mod std_runtime_boundary_tests {
         assert!(found.is_empty(), "uses past std.rt:\n{}", found.join("\n"));
     }
 }
+
+mod native_release_metadata_tests {
+    use super::*;
+
+    #[test]
+    fn metadata_query_checks_no_bodies_as_program_size_grows() {
+        for count in [10, 100] {
+            let mut text = include_str!(
+                "../../../../spec/conformance/cli/native-release-path/provider/src/lib.hd"
+            )
+            .to_owned();
+            for number in 0..count {
+                text.push_str(
+                    &include_str!("programs/lib/native_metadata_body.hd")
+                        .replace("INDEX", &number.to_string()),
+                );
+            }
+            let mut files = MemorySources::default();
+            files.insert("src/lib.hd", &text);
+            let store = MemoryStore::default();
+            let host = hd_testkit::serial_host(&files, &store);
+            let packages = Packages {
+                host_packages: vec![HostPackage {
+                    package: 0,
+                    identity: "/local/native-metadata".to_owned(),
+                    versioned_source: None,
+                    declarations: Some(hd_project::HostDeclarations {
+                        providers: Some(vec![hd_project::HostProvider {
+                            trait_path: "Probe".to_owned(),
+                            path: None,
+                            c: Some("hd_probe".to_owned()),
+                            malformed: None,
+                            line: 1,
+                        }]),
+                        line: 1,
+                    }),
+                    manifest: "hd.toml".to_owned(),
+                }],
+                host_declaration_sources: vec![&files],
+                ..Packages::default()
+            };
+            let consent =
+                hd_run::Consent::new(&[("pkg.Probe".to_owned(), hd_run::GrantValue::All)], &[]);
+            for _ in 0..2 {
+                let (out, granted) = granted_c_providers(&host, "app", &packages, &|selectors| {
+                    consent.package_selectors(selectors).is_ok()
+                });
+                assert!(!out.diags.has_errors(), "{}", out.render());
+                assert_eq!(granted.len(), 1);
+                assert_eq!(granted[0].library, "hd_probe");
+                assert!(out.counters.modules_checked.is_empty());
+                assert_eq!(out.counters.bodies_decoded, 0);
+                assert_eq!(out.counters.emitted, 0);
+                assert!(out.wasm.is_none());
+            }
+            let checked = build_packages(&host, "app", &packages, &Goal::Analyze);
+            assert!(!checked.diags.has_errors(), "{}", checked.render());
+            assert!(
+                !checked.counters.modules_checked.is_empty(),
+                "metadata must not publish a completed body-check result"
+            );
+        }
+    }
+}

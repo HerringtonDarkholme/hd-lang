@@ -1,0 +1,7 @@
+run: hd add --format json acme/probe@1.0.0
+exit: 0
+stdout-json: [{"kind":"summary","errors":0,"status":0}]
+file: hd.sum
+run: hd run --engine wasmtime
+exit: 0
+stdout: 37

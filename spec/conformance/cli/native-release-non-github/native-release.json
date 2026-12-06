@@ -1,0 +1,19 @@
+{
+  "repository": "git.example.com/acme/probe.git",
+  "tag": "v1.0.0",
+  "library": "hd_probe",
+  "trait": "Probe",
+  "method": "read",
+  "value": 37,
+  "response": "missing",
+  "requests": [
+    0,
+    0
+  ],
+  "error_url": false,
+  "error_asset": false,
+  "pins": [
+    false,
+    false
+  ]
+}

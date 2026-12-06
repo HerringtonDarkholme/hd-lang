@@ -1,0 +1,3 @@
+
+fn body_INDEX() -> i32:
+    INDEX

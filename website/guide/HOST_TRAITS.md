@@ -235,6 +235,41 @@ program needs has a C provider, and Node otherwise. `--engine` forces one;
 an engine with no provider for the trait refuses to start. It never falls
 back to the other.
 
+**Publish prebuilt libraries on GitHub.** A tagged GitHub dependency can
+ship the library as a release asset instead of committing binaries.
+Use the running target triple before the usual library filename:
+
+| Platform | Release asset for `c = "hd_ticks"` |
+| --- | --- |
+| macOS | `aarch64-apple-darwin-libhd_ticks.dylib` |
+| Linux | `x86_64-unknown-linux-gnu-libhd_ticks.so` |
+| Windows | `x86_64-pc-windows-msvc-hd_ticks.dll` |
+
+The release also carries `SHA256SUMS`, generated with `sha256sum` over the
+asset files. During dependency fetching, hd downloads only the current
+target's library, and only when the root grants its C-bound trait. It
+checks the release checksum, then records the first download's hash in the
+consumer's `hd.sum`. Commit that file: later downloads must match the pin,
+even if the release and its `SHA256SUMS` change. Warm runs use the verified
+cache without network access; `hd install` copies the same library.
+
+A committed `native/<target-triple>/` library takes precedence. Local and
+path packages, pseudo-versions, and repositories outside GitHub use only
+committed libraries. A build of hd without Wasmtime never downloads them.
+
+`hd release VERSION` creates only a local tag at HEAD. For a package in a
+subdirectory, it includes that directory's tag prefix. Push the tag to
+trigger your native build workflow; the command does not build or upload.
+
+Use [nippo's Renderer workflow](https://github.com/HerringtonDarkholme/nippo/blob/main/.github/workflows/renderer.yml)
+as the template. Its matrix builds each platform on tag push, tests the
+library with hd, and names the artifacts with the target triple first.
+Its publication job collects them, writes `SHA256SUMS`, and attaches both
+to the release. Adapt its library paths, hd version, and build/test steps
+to your package; for a subdirectory package, also match its prefixed tags.
+See the [published nippo release](https://github.com/HerringtonDarkholme/nippo/releases/tag/v0.1.0)
+for the resulting asset layout.
+
 **What the host does with the table:**
 
 - It calls `create` once before the program starts. Every method then gets

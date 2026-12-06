@@ -101,6 +101,14 @@ impl<'a> Providers<'a> {
 pub(crate) struct Refusal(Option<hd_diag::Code>, String);
 
 impl Refusal {
+    pub(crate) fn new(code: Option<hd_diag::Code>, message: impl Into<String>) -> Self {
+        Self(code, message.into())
+    }
+
+    pub(crate) fn for_trait(self, name: &str) -> Self {
+        Self(self.0, format!("{}; trait `{name}`", self.1))
+    }
+
     /// The refusal as the diagnostic `hd` reports.
     pub(crate) fn diag(&self) -> crate::report::Diag {
         crate::report::Diag::error(self.0, &self.1)
@@ -147,7 +155,7 @@ pub(crate) fn c_file(name: &str) -> String {
 /// root manifest's consent, from each declaring package's
 /// `native/<target-triple>/` folder (`cli.host.c.file`). A missing file
 /// refuses the run before the guest starts, naming the package, the triple
-/// and the trait (`cli.host.c.target-missing`). Nothing is loaded here.
+/// and the trait (`cli.host.c.library-missing`). Nothing is loaded here.
 /// Cost: as [`manifest_providers`], one lookup per C-bound root.
 pub(crate) fn manifest_c_libraries(
     contract: Option<&hd_host_abi::schema::Contract>,
@@ -191,23 +199,16 @@ pub(crate) fn manifest_c_libraries(
             .into());
         };
         let package_name = crate::disk::package_name(root).unwrap_or_default();
-        let root = hd_run::canonicalize(root).map_err(|e| format!("{}: {e}", root.display()))?;
-        let file = root
-            .join("native")
-            .join(TARGET_TRIPLE)
-            .join(c_file(library));
-        let path = hd_run::canonicalize(&file)
-            .ok()
-            .filter(|path| path.starts_with(&root) && path.is_file())
-            .ok_or_else(|| {
-                Refusal(
-                    Some(hd_diag::Code::NativeProviderMissing),
-                    format!(
-                        "package `{package_name}` has no C provider `{library}` for target `{TARGET_TRIPLE}`: {name} needs the file native/{TARGET_TRIPLE}/{} inside the package",
-                        c_file(library)
-                    ),
-                )
-            })?;
+        let path = crate::native_assets::library(
+            root,
+            package.versioned_source.as_deref(),
+            &package_name,
+            library,
+            &program
+                .ok_or_else(|| "no consumer package for native asset pin".to_owned())?
+                .dependency_sums,
+        )
+        .map_err(|error| error.for_trait(&name))?;
         selected.push(CLibrary {
             module: interface.module.clone(),
             path,
@@ -302,7 +303,7 @@ pub(crate) enum ProviderSource<'a> {
     /// consent (`cli.host.c.file`).
     Package(Option<&'a crate::disk::Program>),
     /// An installed command's C libraries, which its loader copied out of
-    /// the installation and validated (`cli.install.c-providers`).
+    /// the installation and validated (`cli.install.c-provider-copy`).
     Installed(&'a [CLibrary]),
 }
 

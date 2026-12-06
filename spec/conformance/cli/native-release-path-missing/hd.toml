@@ -1,0 +1,9 @@
+[package]
+name = "native_app"
+
+[dependencies]
+probe = { path = "provider" }
+
+[capabilities]
+Console = true
+"dep.probe.Probe" = true

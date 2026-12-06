@@ -1,0 +1,3 @@
+run: hd fetch
+exit: 0
+file: hd.sum

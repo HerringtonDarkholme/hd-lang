@@ -1,0 +1,8 @@
+run: hd fetch
+exit: 0
+file: hd.sum
+run: hd install . --engine wasmtime --root ./store
+exit: 0
+run: hd --installed ./store native_app --
+exit: 0
+stdout: 37

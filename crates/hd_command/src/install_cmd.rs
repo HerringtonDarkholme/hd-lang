@@ -472,7 +472,7 @@ fn library_path(generation: &Path, sha256: &str, library: &str) -> PathBuf {
         .join(node::c_file(library))
 }
 
-/// The C libraries a record binds (`cli.install.c-providers`), each with
+/// The C libraries a record binds (`cli.install.c-provider-copy`), each with
 /// its SHA256. A record written before C providers installed has none.
 fn libraries<'a>(root: &Path, record: &'a Value) -> Result<Vec<(CLibrary, &'a str)>, String> {
     let Some(entries) = record.get("c") else {
@@ -567,7 +567,7 @@ fn collect_old(root: &Path, before: &Value, after: &Value) {
 
 /// The C libraries of `wasm`'s package host traits, selected for this
 /// target as `hd run` selects them, with their bytes
-/// (`cli.install.c-providers`). A trait with no C provider refuses the
+/// (`cli.install.c-provider-copy`). A trait with no C provider refuses the
 /// installation (`cli.install.provider-unavailable`). Nothing is loaded.
 /// Cost: one selection per package host trait, and one read per library.
 fn c_libraries(

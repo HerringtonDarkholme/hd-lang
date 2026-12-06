@@ -1,0 +1,6 @@
+run: hd run --engine wasmtime
+exit: 0
+stdout: 37
+run: hd run --engine wasmtime
+exit: 0
+stdout: 37

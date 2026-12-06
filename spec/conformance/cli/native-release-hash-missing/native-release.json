@@ -1,0 +1,17 @@
+{
+  "repository": "github.com/acme/probe",
+  "tag": "v1.0.0",
+  "library": "hd_probe",
+  "trait": "Probe",
+  "method": "read",
+  "value": 37,
+  "response": "hash-missing",
+  "requests": [
+    1
+  ],
+  "error_url": true,
+  "error_asset": false,
+  "pins": [
+    false
+  ]
+}

@@ -268,6 +268,42 @@ impl Git {
         }
     }
 
+    /// Tags HEAD for a package in this worktree (`cli.release.tag`).
+    /// No remote, signing process, or build is involved.
+    pub fn tag_package(
+        &self,
+        package: &Path,
+        version: &hd_project::Version,
+    ) -> Result<String, GitError> {
+        let mut command = git_command();
+        command
+            .stdin(Stdio::null())
+            .current_dir(package)
+            .args(["rev-parse", "--show-prefix"]);
+        // cost: two bounded local git processes per explicit release command.
+        let out = run_bounded(command, "rev-parse", LOCAL_LIMIT, None)?;
+        if !out.status.success() {
+            return Err(complaint(&out));
+        }
+        let prefix = String::from_utf8(out.stdout)
+            .map_err(|e| GitError(format!("the package directory is not UTF-8: {e}")))?;
+        let tag =
+            crate::version::tag_for_directory(prefix.trim_end().trim_end_matches('/'), version);
+        let mut command = git_command();
+        command.stdin(Stdio::null()).current_dir(package).args([
+            "tag",
+            "--no-sign",
+            "--",
+            &tag,
+            "HEAD",
+        ]);
+        let out = run_bounded(command, "tag", LOCAL_LIMIT, None)?;
+        if !out.status.success() {
+            return Err(complaint(&out));
+        }
+        Ok(tag)
+    }
+
     /// Makes a new bare repository at `repo` to fetch into.
     pub fn init(&self, repo: &Path) -> Result<(), GitError> {
         self.must(

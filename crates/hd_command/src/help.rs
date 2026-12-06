@@ -331,6 +331,16 @@ const COMMANDS: &[Command] = &[
         flags: &[FORMAT],
     },
     Command {
+        name: "release",
+        summary: "tag the package version locally, without building or publishing",
+        usage: "hd release VERSION",
+        about: &[
+            "Create the package's version tag at HEAD, prefixed by its repository subdirectory.",
+            "No native checksum check, build, download, upload or push is performed.",
+        ],
+        flags: &[FORMAT],
+    },
+    Command {
         name: "install",
         summary: "install a package's executables as commands on PATH",
         usage: "hd install [--root DIR] [--engine NAME] [--format wasm] [--deny CAP]... SOURCE | hd install [--root DIR] --list",

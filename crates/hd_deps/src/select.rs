@@ -45,7 +45,7 @@ pub enum Mode {
     /// An error (`cli.dep.missing-sum`, `cli.dep.missing-sum.manifest`),
     /// as in `hd check`, `hd build`, `hd run` and `hd test`.
     Verify,
-    /// A line to add, as in `hd fetch` (`cli.dep.fetch`).
+    /// A line to add, as in `hd fetch` (`cli.dep.fetch-assets`).
     Record,
 }
 
@@ -605,6 +605,16 @@ fn select_graph(
             }
         }
     }
+    // cost: one pass over the consumer's sum entries per dependency selection;
+    // membership uses the already-built selected source map, without cache walks.
+    // Keep every target's asset pins for selected versions (`cli.dep.tidy-assets`).
+    for (key, hash) in &sum.entries {
+        if let Some(source) = crate::sum::asset_source(key)
+            && sel.sums.contains_key(source)
+        {
+            sel.sums.insert(key.clone(), hash.clone());
+        }
+    }
     // The order of the packages: the locals, then the selected versions.
     let mut order: Vec<usize> = (0..locals).collect();
     if sel.problems.is_empty() {
@@ -888,6 +898,16 @@ mod tests {
         let again = select(&members, &sum, Mode::Verify, &mut fake, "9.9.9");
         assert_eq!(codes(&again), []);
         assert_eq!(selected(&again), selected(&sel));
+        let mut pinned = sum;
+        let retained = "github.com/acme/json@2.3.0/native/other-target-libjson.so";
+        let removed = "github.com/acme/json@2.1.0/native/old-target-libjson.so";
+        let hash = format!("sha256:{}", "a".repeat(64));
+        pinned.entries.insert(retained.to_owned(), hash.clone());
+        pinned.entries.insert(removed.to_owned(), hash.clone());
+        let tidy = select(&members, &pinned, Mode::Record, &mut fake, "9.9.9");
+        assert_eq!(codes(&tidy), []);
+        assert_eq!(tidy.sums.get(retained), Some(&hash));
+        assert!(!tidy.sums.contains_key(removed));
     }
 
     #[test]

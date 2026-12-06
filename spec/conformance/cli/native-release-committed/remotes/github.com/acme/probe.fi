@@ -1,0 +1,28 @@
+commit refs/heads/main
+mark :1
+author Fixture <fixture@example.com> 1790000000 +0000
+committer Fixture <fixture@example.com> 1790000000 +0000
+data <<END
+native provider fixture
+END
+M 644 inline hd.toml
+data <<END
+[package]
+name = "probe"
+
+[host]
+"Probe" = { c = "hd_probe" }
+END
+M 644 inline src/lib.hd
+data <<END
+@host
+pub trait Probe:
+    fn read(&self) -> i32
+END
+M 644 inline native/@TARGET_TRIPLE@/@C_LIBRARY@
+data <<END
+@NATIVE_LIBRARY@
+END
+
+reset refs/tags/v1.0.0
+from :1

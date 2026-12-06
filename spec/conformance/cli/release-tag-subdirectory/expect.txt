@@ -1,0 +1,7 @@
+run: hd release 1.2.3
+exit: 0
+file: .git/refs/tags/tools/lint/v1.2.3
+no-file: build
+run: hd release 1.2.3
+exit: 101
+file: .git/refs/tags/tools/lint/v1.2.3

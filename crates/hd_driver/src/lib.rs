@@ -1739,6 +1739,9 @@ struct Run<'a> {
     /// ([`Packages::single_file`]).
     single_file: bool,
     goal: Goal,
+    /// Resolve package interfaces only, for native release consent.
+    metadata_only: bool,
+    host_selectors: OnceLock<HashMap<DefId, Vec<String>>>,
     /// The host capability traits of the run's runtime profile, by item
     /// path ([`Packages::profile`]).
     profile: Vec<String>,
@@ -2714,7 +2717,7 @@ pub fn build_packages(
     packages: &Packages<'_>,
     goal: &Goal,
 ) -> Output {
-    build_packages_inner(host, package, packages, goal, None)
+    build_packages_inner(host, package, packages, goal, None, None).0
 }
 
 /// `build_packages`, with one optional post-verification analysis consumer.
@@ -2728,7 +2731,30 @@ pub fn build_packages_with_analysis(
     goal: &Goal,
     analysis: Option<&dyn analysis::AnalysisSink>,
 ) -> Output {
-    build_packages_inner(host, package, packages, goal, analysis)
+    build_packages_inner(host, package, packages, goal, analysis, None).0
+}
+
+type HostConsent<'a> = dyn Fn(&[String]) -> bool + 'a;
+
+/// A C provider whose resolved public source paths the root grants.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GrantedCProvider {
+    pub package: u16,
+    pub trait_path: String,
+    pub library: String,
+}
+
+/// Resolves the selected graph's interfaces without checking bodies or emitting.
+/// `consent` is the caller's runtime consent preflight over the same selectors.
+/// Existing interface records are reused by the subsequent check/build.
+#[must_use]
+pub fn granted_c_providers(
+    host: &Host<'_>,
+    package: &str,
+    packages: &Packages<'_>,
+    consent: &HostConsent<'_>,
+) -> (Output, Vec<GrantedCProvider>) {
+    build_packages_inner(host, package, packages, &Goal::Analyze, None, Some(consent))
 }
 
 /// The packages a run lists: the root, its dependencies and std, last.
@@ -2901,7 +2927,8 @@ fn build_packages_inner(
     packages: &Packages<'_>,
     goal: &Goal,
     analysis: Option<analysis::Sink<'_>>,
-) -> Output {
+    consent: Option<&HostConsent<'_>>,
+) -> (Output, Vec<GrantedCProvider>) {
     // The host-supplied std, or the root package itself when it is std.
     let supplied_std = (package != "std").then_some(host.std);
     let root_std;
@@ -2945,17 +2972,21 @@ fn build_packages_inner(
     // stored package result: no record decode and no per-module lookup
     // (#1510).
     let stored = phase("package result");
-    let result_key = package_result::key(
-        false,
-        goal,
-        package,
-        packages,
-        host,
-        analysis.as_ref(),
-        &ins,
-        &table,
-        toolchain,
-    );
+    let result_key = if consent.is_some() {
+        None
+    } else {
+        package_result::key(
+            false,
+            goal,
+            package,
+            packages,
+            host,
+            analysis.as_ref(),
+            &ins,
+            &table,
+            toolchain,
+        )
+    };
     if let Some(key) = result_key
         && let Some(stored) = package_result::read(
             host.store,
@@ -2965,7 +2996,10 @@ fn build_packages_inner(
             analysis.as_ref(),
         )
     {
-        return stored_output(&table, &lazy, stored, package, packages, toolchain);
+        return (
+            stored_output(&table, &lazy, stored, package, packages, toolchain),
+            Vec::new(),
+        );
     }
     drop(stored);
     let setup = phase("run setup");
@@ -3128,6 +3162,8 @@ fn build_packages_inner(
         package: package.to_owned(),
         single_file: packages.single_file,
         goal: goal.clone(),
+        metadata_only: consent.is_some(),
+        host_selectors: OnceLock::new(),
         texts,
         span_indexes: (0..n).map(|_| OnceLock::new()).collect(),
         pool,
@@ -3340,7 +3376,11 @@ fn build_packages_inner(
             );
         }
     }
-    run_output(run, host, packages, result_key, toolchain)
+    let granted = consent.map_or_else(Vec::new, |consent| run.granted_c_providers(consent));
+    (
+        run_output(run, host, packages, result_key, toolchain),
+        granted,
+    )
 }
 
 /// The output of a finished run, in a frame of its own: its temporaries
@@ -4628,6 +4668,16 @@ impl Run<'_> {
             deps.extend(modules.iter().filter_map(|m| parse_task[m.idx()]));
             let t = add(TaskKind::UnitIface(f.raw()), &deps);
             iface_task[f.idx()] = Some(t);
+        }
+        if self.metadata_only {
+            // cost: the existing selected-interface tasks only; no body,
+            // coherence, collection, emission or extra source traversal.
+            let held = held.into_inner();
+            sp.rank(&held, &|kind| self.task_cost(kind));
+            for task in held {
+                sp.release(task);
+            }
+            return;
         }
         let language_deps = tasks_of(self.language_units(), &iface_task);
         for &f in g.order.iter().filter(|f| built[f.idx()]) {
@@ -10113,6 +10163,9 @@ impl Run<'_> {
     #[inline(never)]
     fn package_result(&self, sp: &dyn Spawn) {
         self.report_lock().ok(Stage::PackageResult);
+        if self.metadata_only {
+            return;
+        }
         self.check_inline_always();
         self.check_opaque_cycles();
         // Recompute the unit graph from current module summaries, including
@@ -12493,49 +12546,100 @@ impl Run<'_> {
         out
     }
 
-    fn package_host_selectors(&self, def: DefId) -> Vec<String> {
+    fn granted_c_providers(&self, consent: &HostConsent<'_>) -> Vec<GrantedCProvider> {
         let names = self.names();
-        let mut selectors = BTreeSet::new();
-        // Entry modules deliberately have no public import index. Their
-        // owned public host traits still have the manifest's canonical path.
-        if let Some((0, identity)) = self.package_trait_identity(def) {
-            selectors.insert(format!("pkg.{}", identity.trait_path));
-        }
-        for unit in &self.table.units {
-            let mut prefixes = Vec::new();
-            if unit.package == 0 {
-                prefixes.push("pkg".to_owned());
-            } else {
-                for (alias, package) in &self.table.requires[0] {
-                    if *package == unit.package {
-                        prefixes.push(format!("dep.{}", hd_project::package_ident(alias)));
-                    }
-                }
-            }
-            if prefixes.is_empty() {
-                continue;
-            }
-            let Some(iface) = self.iface_of(unit.id) else {
-                continue;
-            };
-            for export in iface.exports.iter().filter(|e| e.def == def) {
-                let root = &self.table.roots[usize::from(unit.package)];
-                let relative = export
-                    .module
-                    .strip_prefix(root)
-                    .unwrap_or("")
-                    .trim_start_matches('.');
-                for prefix in &prefixes {
-                    let name = names.text(export.name);
-                    selectors.insert(if relative.is_empty() {
-                        format!("{prefix}.{name}")
-                    } else {
-                        format!("{prefix}.{relative}.{name}")
+        let mut out = Vec::new();
+        // cost: one pass over selected host entries and the memoized export
+        // index. Match with the caller's runtime consent, never grant strings.
+        for package in &self.host_packages {
+            let root = &self.table.roots[usize::from(package.package)];
+            for entry in package
+                .declarations
+                .iter()
+                .flat_map(|d| d.providers.iter().flatten())
+            {
+                let Some(library) = &entry.c else { continue };
+                let (module, name) = entry.trait_path.rsplit_once('.').map_or_else(
+                    || (root.clone(), entry.trait_path.as_str()),
+                    |(module, name)| (format!("{root}.{module}"), name),
+                );
+                let def = names.item(&module, name);
+                if consent(&self.package_host_selectors(def)) {
+                    out.push(GrantedCProvider {
+                        package: package.package,
+                        trait_path: entry.trait_path.clone(),
+                        library: library.clone(),
                     });
                 }
             }
         }
-        selectors.into_iter().collect()
+        out
+    }
+
+    fn package_host_selectors(&self, def: DefId) -> Vec<String> {
+        let index = self.host_selectors.get_or_init(|| {
+            let names = self.names();
+            let mut prefixes = vec![Vec::new(); self.table.packages.len()];
+            prefixes[0].push("pkg".to_owned());
+            for (alias, package) in &self.table.requires[0] {
+                prefixes[usize::from(*package)]
+                    .push(format!("dep.{}", hd_project::package_ident(alias)));
+            }
+            let mut index: HashMap<DefId, BTreeSet<String>> = HashMap::default();
+            // Entry modules have no public import index. Add their declared
+            // root host traits' canonical selectors in the same index once.
+            if let Some(root) = self.host_packages.iter().find(|p| p.package == 0) {
+                for path in root
+                    .declarations
+                    .iter()
+                    .flat_map(hd_project::HostDeclarations::trait_paths)
+                {
+                    let base = &self.table.roots[0];
+                    let (module, name) = path.rsplit_once('.').map_or_else(
+                        || (base.clone(), path),
+                        |(module, name)| (format!("{base}.{module}"), name),
+                    );
+                    index
+                        .entry(names.item(&module, name))
+                        .or_default()
+                        .insert(format!("pkg.{path}"));
+                }
+            }
+            // cost: one pass over selected interfaces and public exports;
+            // materialize each exposed alias once, shared with runtime preflight.
+            // As rustc queries do, memoize resolved metadata, not a second parser.
+            for unit in &self.table.units {
+                let prefixes = &prefixes[usize::from(unit.package)];
+                if prefixes.is_empty() {
+                    continue;
+                }
+                let Some(iface) = self.iface_of(unit.id) else {
+                    continue;
+                };
+                let root = &self.table.roots[usize::from(unit.package)];
+                for export in &iface.exports {
+                    let relative = export
+                        .module
+                        .strip_prefix(root)
+                        .unwrap_or("")
+                        .trim_start_matches('.');
+                    for prefix in prefixes {
+                        let name = names.text(export.name);
+                        let path = if relative.is_empty() {
+                            format!("{prefix}.{name}")
+                        } else {
+                            format!("{prefix}.{relative}.{name}")
+                        };
+                        index.entry(export.def).or_default().insert(path);
+                    }
+                }
+            }
+            index
+                .into_iter()
+                .map(|(def, paths)| (def, paths.into_iter().collect()))
+                .collect()
+        });
+        index.get(&def).cloned().unwrap_or_default()
     }
 
     /// `link`: one linear-memory module

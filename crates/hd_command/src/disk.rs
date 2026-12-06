@@ -352,6 +352,7 @@ pub type Requires = Vec<(String, u16)>;
 pub struct Program {
     pub std: &'static hd_driver::StandardLibrary,
     pub host_packages: Vec<hd_driver::HostPackage>,
+    pub dependency_sums: hd_deps::Sum,
     /// Whether its build gives the C tables of the root's C-bound host
     /// traits (`Output::c_tables`), for the header `hd build` writes
     /// (`cli.host.c.header`).
@@ -397,6 +398,7 @@ impl Program {
         Program {
             std,
             host_packages: Vec::new(),
+            dependency_sums: hd_deps::Sum::default(),
             c_tables: false,
             sources: DiskSources::default(),
             package: String::new(),
@@ -509,7 +511,7 @@ fn manifest_of(dir: &Path) -> Result<Option<Manifest>, String> {
 /// Where selection starts for the package at `root`, and the directory of
 /// its `hd.sum`: the package and the other members of its workspace, with
 /// the workspace root (`module.workspace.selection`,
-/// `module.workspace.sum`), or the package alone (`module.sum.file`).
+/// `module.workspace.sum`), or the package alone (`module.sum.records`).
 pub fn selection_start(root: &Path) -> (PathBuf, Vec<PathBuf>) {
     let Some((ws, members)) = enclosing_workspace(root) else {
         return (root.to_path_buf(), vec![root.to_path_buf()]);
@@ -562,8 +564,8 @@ pub fn problem_diag(from: &Path, p: &hd_deps::Problem) -> Diag {
 /// the selection at their lines. Only the root's `[dev-dependencies]` are
 /// linked (`module.select.dev-dependencies`). One directory or version is
 /// one package, so a cycle stays finite, and the build reports it
-/// (`module.cycle.package`). It never writes `hd.sum`
-/// (`cli.dep.no-sum-write`).
+/// (`module.cycle.package`). Native fetching may append asset pins, but
+/// never source pins (`cli.dep.build-records`).
 fn dependencies(root: &Path) -> Result<Dependencies, String> {
     if manifest_of(root)?.is_none() {
         return Ok(Dependencies::default());
@@ -588,6 +590,33 @@ fn dependencies(root: &Path) -> Result<Dependencies, String> {
         &mut remote,
         TOOLCHAIN,
     );
+    #[cfg(feature = "wasmtime")]
+    let mut sel = sel;
+    #[cfg(feature = "wasmtime")]
+    if problems.is_empty() && sel.problems.is_empty() {
+        match crate::native_assets::prepare_selected(&mut sel, &members) {
+            Ok(changed) => {
+                if changed {
+                    // Source pins are already verified. Only first-download asset
+                    // pins may be appended by an implicit fetch (`cli.dep.build-records`).
+                    let mut updated = sum;
+                    let before = updated.entries.len();
+                    for (key, hash) in &sel.sums {
+                        if hd_deps::sum::asset_source(key).is_some() {
+                            updated
+                                .entries
+                                .entry(key.clone())
+                                .or_insert_with(|| hash.clone());
+                        }
+                    }
+                    if updated.entries.len() != before {
+                        crate::dep_cmd::write_files(&[(sum_dir.join("hd.sum"), updated.text())])?;
+                    }
+                }
+            }
+            Err(diags) => problems.extend(diags.into_iter().map(|diag| (None, diag))),
+        }
+    }
     for p in &sel.problems {
         let line = (p.place.dir == canonical).then_some(p.place.line);
         problems.push((line, problem_diag(&canonical, p)));
@@ -652,6 +681,21 @@ fn selected_dependencies(
         })
         .collect();
     Ok(Dependencies {
+        // cost: one ordered range per selected package, copying only its
+        // existing asset pins; no second hd.sum read or source-pin clone.
+        dependency_sums: hd_deps::Sum {
+            entries: order
+                .iter()
+                .filter_map(|&i| sel.packages[i].fetched.as_deref())
+                .flat_map(|source| {
+                    let prefix = format!("{source}/native/");
+                    sel.sums
+                        .range(prefix.clone()..)
+                        .take_while(move |(key, _)| key.starts_with(&prefix))
+                        .map(|(key, hash)| (key.clone(), hash.clone()))
+                })
+                .collect(),
+        },
         host_packages,
         requires: edges(&first.requires),
         dev_requires: edges(&first.dev_requires),
@@ -663,6 +707,7 @@ fn selected_dependencies(
 /// What `dependencies` finds for a package.
 #[derive(Default)]
 struct Dependencies {
+    dependency_sums: hd_deps::Sum,
     host_packages: Vec<hd_driver::HostPackage>,
     requires: Requires,
     dev_requires: Requires,
@@ -1190,6 +1235,7 @@ fn loaded_package(
     local_paths: bool,
 ) -> Result<Program, String> {
     let Dependencies {
+        dependency_sums,
         host_packages,
         requires,
         dev_requires,
@@ -1207,6 +1253,7 @@ fn loaded_package(
         sources,
         package,
         host_packages,
+        dependency_sums,
         entry: module_below(entry),
         requires,
         dev_requires,

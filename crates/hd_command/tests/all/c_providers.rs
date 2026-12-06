@@ -122,7 +122,7 @@ fn a_c_provider_binds_every_value_table_row_and_destroys_at_close() {
 }
 
 /// `hd install` copies the C library into the installation and records
-/// its SHA256 (`cli.install.c-providers`). The installed command binds the
+/// its SHA256 (`cli.install.c-provider-copy`). The installed command binds the
 /// copy with no package directory left, from a portable and from a native
 /// artifact (`cli.install.no-checkout`), and a reinstall reclaims the
 /// replaced copy (`cli.uninstall.payload`). A tampered copy refuses before
@@ -194,7 +194,7 @@ fn an_installed_command_binds_its_copied_c_provider() {
 
 /// Each library that cannot serve the trait refuses the run before the
 /// guest starts, naming the package, the target triple and the trait: a
-/// missing file for the triple (`cli.host.c.target-missing`), a missing
+/// missing file for the triple (`cli.host.c.library-missing`), a missing
 /// entry symbol (`cli.host.c.entry`), another ABI version and another
 /// contract hash (`cli.host.c.check`).
 #[test]

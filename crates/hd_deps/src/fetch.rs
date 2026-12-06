@@ -1,5 +1,5 @@
 //! The versions a selection reads, from the cache or fetched into it
-//! (`cli.dep.implicit-fetch`, `cli.dep.fetch`). A version the cache holds
+//! (`cli.dep.implicit-fetch`, `cli.dep.fetch-assets`). A version the cache holds
 //! needs no git and no network (`cli.dep.offline`).
 
 use hd_base::SliceSort as _;
