@@ -345,7 +345,7 @@ impl Lists<'_> {
                     cap = Some(cap.map_or(c, |k| k.min(c)));
                 }
                 Some((u, s)) if u == want => mine = mine.max(Some(*s)),
-                _ => {}
+                Some(_) | None => {}
             }
         }
         (low, mine, cap)
