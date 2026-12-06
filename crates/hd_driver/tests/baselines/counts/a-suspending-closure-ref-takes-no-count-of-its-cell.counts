@@ -35,6 +35,7 @@ fn local!() -> i64:
     run := fn!() -> i64:
 > app/main/local
 >   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/local
 >   release counted reference (last use)
 >   release counted reference (last use)

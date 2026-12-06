@@ -683,7 +683,6 @@ The full encoding, instruction catalog and builder are in
 | `consts`, `strings` | `(Ty, u64)`; literal text | emission; indexed by a constant `Ref` |
 | `fallback` | | panic reports for defaulted literals |
 | `exit_drops` | `(SubId, LocalId)` | emission after the ownership passes, which write it; carried by the wire's owned section |
-| `exit_tree`, `exits`, `end_empty` | `[u32; 3]`, `(u32, u32)`, `(SubId, LocalId)` | the exit chains and their ways in, which drop elaboration writes from known-null's `end_empty`; emission; carried by the wire's owned section |
 | `regions` | `(u32, u32)` | tier 2 only (reserved): empty |
 
 **Identity.** Instruction, local, sub-body, capture and label indices are

@@ -1409,26 +1409,6 @@ pub struct Body {
     /// A pass output of release builds: empty in the checker's TIR
     /// (invariant 22) and in every dev body; the wire's owned section.
     pub tail_calls: Vec<u32>,
-    /// The exit chains (`own::elaborate`), rustc's `DropTree` for the
-    /// exit set (`rustc_mir_build/src/builder/scope.rs`): per node, its
-    /// sub-body, a `Block` no list holds that releases one member of the
-    /// sub-body's exit set, and the node that runs next, an earlier node
-    /// of the same sub-body, or `NONE` for the way out. Grouped by
-    /// sub-body. A pass output: empty in the checker's TIR (invariant 22);
-    /// the wire's owned section.
-    pub exit_tree: Vec<[u32; 3]>,
-    /// Each `Return` that leaves through an exit chain, and the node it
-    /// enters ([`Body::exit_tree`]); one with no row has no exit set left
-    /// to release. Sorted, each once. A pass output: empty in the
-    /// checker's TIR (invariant 22); the wire's owned section.
-    pub exits: Vec<(u32, u32)>,
-    /// The exit-set rows ([`Body::exit_drops`]) whose local known-null
-    /// finds empty where its sub-body's root ends (`own::known`, rule 3),
-    /// which that end does not release. Sorted.
-    /// An ownership pass's note to `own::elaborate`, which empties it:
-    /// empty in the checker's TIR (invariant 22) and in an elaborated body;
-    /// the wire's owned section.
-    pub end_empty: Vec<(SubId, LocalId)>,
     /// Per instruction of a body the ownership passes made, the checker's
     /// instruction it came from, which a call it writes names as its
     /// anchor in the line table (`crates/hd_wasm/DESIGN.md` §15.9),
@@ -1975,18 +1955,6 @@ impl Body {
     pub fn cancel_block(&self, at: u32) -> Option<u32> {
         let k = self.cancel.binary_search_by_key(&at, |r| r.0).ok()?;
         Some(self.cancel[k].1)
-    }
-
-    /// The exit chain `Return` `at` runs before it leaves
-    /// ([`Body::exits`]): each node's block, in the order they run. One
-    /// probe, then one step per node; a malformed chain ends at its first
-    /// node out of range (`verify_owned` reports it).
-    pub fn exit_chain(&self, at: u32) -> impl Iterator<Item = u32> + '_ {
-        let k = self.exits.binary_search_by_key(&at, |r| r.0).ok();
-        let first = k.and_then(|k| self.exit_tree.get(self.exits[k].1 as usize));
-        std::iter::successors(first, |n| self.exit_tree.get(n[2] as usize))
-            .take(self.exit_tree.len())
-            .map(|n| n[1])
     }
 
     /// What cancelling at each point releases, as (point, value): the
@@ -3132,18 +3100,11 @@ fn no_ownership(b: &Body, errs: &mut Vec<VerifyError>) {
             what,
         });
     }
-    if !b.forwarded_reads.is_empty()
-        || !b.tail_calls.is_empty()
-        || !b.exit_tree.is_empty()
-        || !b.exits.is_empty()
-        || !b.end_empty.is_empty()
-    {
+    if !b.forwarded_reads.is_empty() || !b.tail_calls.is_empty() {
         errs.push(VerifyError {
             invariant: 22,
             inst: NONE,
-            what:
-                "forwarded reads, tail calls, exit chains or end notes before the ownership passes"
-                    .into(),
+            what: "forwarded reads or tail calls before the ownership passes".into(),
         });
     }
     if !b.exit_drops.is_empty()

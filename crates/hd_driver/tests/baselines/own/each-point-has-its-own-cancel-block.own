@@ -5,10 +5,10 @@ app/main/scoped
   local $2 $ref: DeferGuard[closure fn() -> (), $ Console] [:= read assigned captured captured-assigned]
   local $3 a: usize [:= read assigned]
   local $4 action: closure fn() -> () [read]
-  %0 = Retain %47 Cold row #0 : ()
-  %1 = Retain %47 Materialize row #0 : ()
-  %2 = Release %47 FrameDrop row #2 : ()
-  %3 = Release %47 FrameDrop child #2 : ()
+  %0 = Retain %48 Cold row #0 : ()
+  %1 = Retain %48 Materialize row #0 : ()
+  %2 = Release %48 FrameDrop row #2 : ()
+  %3 = Release %48 FrameDrop child #2 : ()
   %4 = Call std/console/println[string] ("cleanup") tail : ()
   %5 = Block - : ()
   %6 = Closure #1 : closure fn() -> ()
@@ -52,13 +52,19 @@ app/main/scoped
   %44 = Drop [$2] : ()
   %45 = Block %36 : usize
   %46 = Scope %45 [] : usize
-  %47 = Block %46 : usize
+  %47 = Drop [$2] : ()
+  %48 = Block %46 : usize
+  %61 = Ref mut local [$2] : &mut DeferGuard[closure fn() -> (), $ Console]
+  %62 = Call std/ops/Disposable.dispose for DeferGuard[closure fn() -> (), $ Console] [$ Console] via Impl (%61) : ()
+  %63 = Retain %62 Operation row #0 : ()
+  %64 = Release %62 Operation row #2 : ()
+  %65 = LoanEnd [%61] : ()
+  %66 = Block - : ()
+  %67 = Scope %66 - : ()
   %68 = Drop [$2] : ()
-  %69 = Block - : ()
+  %69 = Return - #2 : never
   exit sub 0 drops [$2]
-  exit sub 0 nodes: %69 -> out
-  exit sub 0 entries: %56 -> %69, %66 -> %69
   storage sub 0: $2 cell
   summary none
-  cancel %18 releases [%16 %460 %54 %4294967295]
-  cancel %29 releases [%27 %466 %64 %4294967295]
+  cancel %18 releases [%16 %460 %55 %2147483650 %4294967295]
+  cancel %29 releases [%27 %466 %66 %2147483650 %4294967295]

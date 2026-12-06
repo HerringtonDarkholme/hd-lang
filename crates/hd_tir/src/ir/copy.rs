@@ -15,7 +15,7 @@
 //! mark per word), so linear in the copied words. The tables are the call
 //! site's O(1) lookups.
 
-use hd_base::{HashMap, LocalId, SliceSort as _};
+use hd_base::{HashMap, LocalId};
 use hd_types::{Ty, TyList};
 
 use super::{
@@ -404,16 +404,6 @@ pub(crate) fn renumber(b: &mut Body, map: &mut Through<'_>) -> Result<(), String
     for row in &mut b.cancel {
         *row = (word(row.0), word(row.1));
     }
-    // An exit chain's node blocks are never deleted; a deleted `Return`
-    // leaves no way out to enter one. The ways in stay sorted.
-    for row in &mut b.exit_tree {
-        row[1] = word(row[1]);
-    }
-    for row in &mut b.exits {
-        row.0 = word(row.0);
-    }
-    b.exits.retain(|&(at, _)| at != NONE);
-    b.exits.sort_stable();
     // A loop is never deleted; the place is rooted at a local. A region
     // bound the edits delete closes the region at the loop.
     for row in &mut b.stable_lists {

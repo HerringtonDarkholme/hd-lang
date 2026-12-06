@@ -172,11 +172,9 @@ fn sequential!(a: string, b: string) -> (string, string):
 >   %25 = Drop [%21] : ()
 >   %26 = Drop [%18] : ()
 >   exit sub 0 drops [$0 $1]
->   exit sub 0 nodes: %39 -> out, %41 -> %39
->   exit sub 0 entries: %32 -> %41, %36 -> %41
 >   summary none
->   cancel %10 releases [%6 %9 %4294967295]
->   cancel %22 releases [%18 %21 %4294967295]
+>   cancel %10 releases [%6 %9 %2147483648 %2147483649 %4294967295]
+>   cancel %22 releases [%18 %21 %2147483648 %2147483649 %4294967295]
 >   cancel %29 releases [%16 %42 %16 %46]
 
 # Keep the frame path live: the stored closure can wait.

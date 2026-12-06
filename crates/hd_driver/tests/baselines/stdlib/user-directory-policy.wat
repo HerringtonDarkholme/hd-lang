@@ -81,543 +81,574 @@
     local.tee $t0
     global.set $stack
     block
+      local.get $provider0
+      local.get $provider0.vtable
+      local.set $t1
+      local.set $t2
+      i32.const 0
+      local.set $provider0
+      i32.const 0
+      local.set $provider0.vtable
+      local.get $t2
+      local.get $t1
+      i32.load $heap
+      call_indirect $table0 (param i32) (result i32 i32 i32 i32 i32)
+      local.set $provider0
+      local.set $provider0.vtable
+      local.set $t1
+      local.set $t2
+      local.set $t3
+      local.get $t3
+      i32.const 5
+      i32.eq
+      if
+      else
+        br 1
+      end
+      local.get $t2
+      local.get $t1
+      local.set $t4
+      local.set $t5
+      local.get $t5
+      local.get $t4
+      i32.const 65 ;; &"windows"
+      i32.const 7
+      call $rt:str_eq
+      local.set $t3
+      local.get $t3
+      if
+        i32.const 72 ;; &"USERPROFILE"
+        i32.const 11
+        local.set $t6
+        local.set $t7
+        local.get $t7
+        call $retain
+      else
+        i32.const 83 ;; &"HOME"
+        i32.const 4
+        local.set $t6
+        local.set $t7
+      end
       block
         block
           block
             block
-              local.get $provider0
-              local.get $provider0.vtable
-              local.set $t1
-              local.set $t2
-              i32.const 0
-              local.set $provider0
-              i32.const 0
-              local.set $provider0.vtable
-              local.get $t2
-              local.get $t1
-              i32.load $heap
-              call_indirect $table0 (param i32) (result i32 i32 i32 i32 i32)
-              local.set $provider0
-              local.set $provider0.vtable
-              local.set $t1
-              local.set $t2
-              local.set $t3
-              local.get $t3
-              i32.const 5
-              i32.eq
-              if
-              else
-                br 3
-              end
-              local.get $t2
-              local.get $t1
-              local.set $t4
-              local.set $t5
+              local.get $t8
+              br_table 0 1 2
+              unreachable
+            end
+            local.get $t7
+            local.get $t6
+            local.set $provider0
+            local.set $provider0.vtable
+            i32.const 0
+            local.set $t7
+            i32.const 0
+            local.set $t6
+            local.get $provider0.vtable
+            local.get $provider0
+            local.get $t3
+            local.get $provider1
+            local.get $provider1.vtable
+            call $user_directory_root
+            local.set $provider0
+            local.set $provider0.vtable
+            local.set $t1
+            local.set $t2
+            local.set $t3
+            br 2
+          end
+          local.get $t3
+          if
+            i32.const 87 ;; &"APPDATA"
+            i32.const 7
+            i32.const 1
+            local.get $provider1
+            local.get $provider1.vtable
+            call $user_directory_root
+            local.set $provider0
+            local.set $provider0.vtable
+            local.set $t1
+            local.set $t2
+            local.set $t3
+            local.get $t5
+            call $rt:release_ref
+            local.get $t7
+            call $rt:release_ref
+            br 3
+          end
+          local.get $t5
+          local.get $t4
+          i32.const 94 ;; &"macos"
+          i32.const 5
+          call $rt:str_eq
+          local.set $provider0
+          local.get $provider0
+          i32.eqz
+          local.set $provider0
+          local.get $provider0
+          if
+            i32.const 99 ;; &"XDG_CONFIG_HOME"
+            i32.const 15
+            i32.const 0
+            local.get $provider1
+            local.get $provider1.vtable
+            call $user_directory_root
+            local.set $provider0
+            local.set $provider0.vtable
+            local.set $t1
+            local.set $t2
+            local.set $t3
+            local.get $t3
+            i32.const 5
+            i32.eq
+            if
+            else
               local.get $t5
-              local.get $t4
-              i32.const 65 ;; &"windows"
-              i32.const 7
-              call $rt:str_eq
-              local.set $t3
-              local.get $t3
-              if
-                i32.const 72 ;; &"USERPROFILE"
-                i32.const 11
-                local.set $t6
-                local.set $t7
-                local.get $t7
-                call $retain
-              else
-                i32.const 83 ;; &"HOME"
-                i32.const 4
-                local.set $t6
-                local.set $t7
-              end
+              call $rt:release_ref
+              local.get $t7
+              call $rt:release_ref
+              br 4
+            end
+            block
               block
                 block
                   block
                     block
-                      local.get $t8
-                      br_table 0 1 2
+                      local.get $t2
+                      br_if 0
+                      br 1
                       unreachable
                     end
-                    local.get $t7
-                    local.get $t6
-                    local.set $provider0
-                    local.set $provider0.vtable
-                    i32.const 0
-                    local.set $t7
-                    i32.const 0
-                    local.set $t6
-                    local.get $provider0.vtable
-                    local.get $provider0
-                    local.get $t3
-                    local.get $provider1
-                    local.get $provider1.vtable
-                    call $user_directory_root
-                    local.set $provider0
-                    local.set $provider0.vtable
-                    local.set $t1
-                    local.set $t2
-                    local.set $t3
-                    br 2
-                  end
-                  local.get $t3
-                  if
-                    i32.const 87 ;; &"APPDATA"
-                    i32.const 7
                     i32.const 1
-                    local.get $provider1
-                    local.get $provider1.vtable
-                    call $user_directory_root
                     local.set $provider0
-                    local.set $provider0.vtable
-                    local.set $t1
-                    local.set $t2
-                    local.set $t3
-                    br 3
+                    br 1
                   end
-                  local.get $t5
-                  local.get $t4
-                  i32.const 94 ;; &"macos"
-                  i32.const 5
-                  call $rt:str_eq
-                  local.set $provider0
-                  local.get $provider0
-                  i32.eqz
-                  local.set $provider0
-                  local.get $provider0
-                  if
-                    i32.const 99 ;; &"XDG_CONFIG_HOME"
-                    i32.const 15
-                    i32.const 0
-                    local.get $provider1
-                    local.get $provider1.vtable
-                    call $user_directory_root
-                    local.set $provider0
-                    local.set $provider0.vtable
-                    local.set $t1
-                    local.set $t2
-                    local.set $t3
-                    local.get $t3
-                    i32.const 5
-                    i32.eq
-                    if
-                    else
-                      br 4
-                    end
-                    block
-                      block
-                        block
-                          block
-                            block
-                              local.get $t2
-                              br_if 0
-                              br 1
-                              unreachable
-                            end
-                            i32.const 1
-                            local.set $provider0
-                            br 1
-                          end
-                          i32.const 0
-                          local.set $provider0
-                          br 0
-                        end
-                        br 0
-                      end
-                    end
-                    local.get $provider0
-                    if
-                      local.get $t2
-                      local.get $t1
-                      local.set $provider0
-                      local.set $provider0.vtable
-                      i32.const 0
-                      local.set $t2
-                      i32.const 0
-                      local.set $t1
-                      i32.const 5
-                      local.get $provider0.vtable
-                      local.get $provider0
-                      i32.const 0
-                      i32.const 0
-                      local.set $provider0
-                      local.set $provider0.vtable
-                      local.set $t1
-                      local.set $t2
-                      local.set $t3
-                      br 4
-                    end
-                    local.get $t2
-                    call $rt:release_ref
-                    i32.const 0
-                    local.set $t2
-                    i32.const 0
-                    local.set $t1
-                  end
-                  local.get $t5
-                  local.get $t4
-                  i32.const 94 ;; &"macos"
-                  i32.const 5
-                  call $rt:str_eq
-                  local.set $t9
-                  local.get $t9
-                  if
-                    i32.const 114 ;; &"Library/Application Support"
-                    i32.const 27
-                    local.set $t4
-                    local.set $t9
-                    local.get $t9
-                    call $retain
-                  else
-                    i32.const 141 ;; &".config"
-                    i32.const 7
-                    local.set $t4
-                    local.set $t9
-                  end
-                  local.get $t7
-                  local.get $t6
-                  local.set $provider0
-                  local.set $provider0.vtable
-                  i32.const 0
-                  local.set $t7
-                  i32.const 0
-                  local.set $t6
-                  local.get $provider0.vtable
-                  local.get $provider0
-                  i32.const 0
-                  local.get $provider1
-                  local.get $provider1.vtable
-                  call $user_directory_root
-                  local.set $provider0
-                  local.set $provider0.vtable
-                  local.set $t1
-                  local.set $t2
-                  local.set $t3
-                  local.get $t3
-                  i32.const 5
-                  i32.eq
-                  if
-                  else
-                    br 3
-                  end
-                  i32.const 6
-                  local.get $t9
-                  local.get $t4
-                  i32.const 0
-                  local.set $t9
-                  i32.const 0
-                  local.set $t4
-                  local.set $provider0
-                  local.set $provider0.vtable
-                  local.set $t3
-                  block
-                    block
-                      block
-                        block
-                          block
-                            local.get $t2
-                            if
-                              br 1
-                            else
-                              br 2
-                            end
-                            unreachable
-                          end
-                          local.get $t0
-                          i32.const 8
-                          i32.add
-                          local.set $t3
-                          local.get $t3
-                          local.get $provider0.vtable
-                          i32.store $heap offset=4
-                          local.get $t3
-                          local.get $provider0
-                          i32.store $heap offset=8
-                          local.get $t3
-                          local.get $t2
-                          local.get $t1
-                          i32.const 0
-                          call $user_directory#1
-                          local.set $provider1
-                          local.set $provider1.vtable
-                          br 1
-                        end
-                        i32.const 0
-                        i32.const 0
-                        local.set $provider1
-                        local.set $provider1.vtable
-                        br 0
-                      end
-                      br 0
-                    end
-                  end
-                  local.get $provider0.vtable
-                  call $rt:release_ref
-                  i32.const 0
-                  local.set $t3
-                  i32.const 0
-                  local.set $provider0.vtable
                   i32.const 0
                   local.set $provider0
-                  local.get $t2
-                  call $rt:release_ref
-                  i32.const 0
-                  local.set $t2
-                  i32.const 0
-                  local.set $t1
-                  i32.const 5
-                  local.get $provider1.vtable
-                  local.get $provider1
-                  i32.const 0
-                  i32.const 0
-                  local.set $provider0
-                  local.set $provider0.vtable
-                  local.set $t1
-                  local.set $t2
-                  local.set $t3
-                  br 1
+                  br 0
                 end
-                local.get $t3
-                if
-                  i32.const 148 ;; &"LOCALAPPDATA"
-                  i32.const 12
-                  i32.const 1
-                  local.get $provider1
-                  local.get $provider1.vtable
-                  call $user_directory_root
-                  local.set $provider0
-                  local.set $provider0.vtable
-                  local.set $t1
-                  local.set $t2
-                  local.set $t3
-                  br 2
-                end
-                local.get $t5
-                local.get $t4
-                i32.const 94 ;; &"macos"
-                i32.const 5
-                call $rt:str_eq
-                local.set $provider0
-                local.get $provider0
-                i32.eqz
-                local.set $provider0
-                local.get $provider0
-                if
-                  i32.const 160 ;; &"XDG_CACHE_HOME"
-                  i32.const 14
-                  i32.const 0
-                  local.get $provider1
-                  local.get $provider1.vtable
-                  call $user_directory_root
-                  local.set $provider0
-                  local.set $provider0.vtable
-                  local.set $t1
-                  local.set $t2
-                  local.set $t3
-                  local.get $t3
-                  i32.const 5
-                  i32.eq
-                  if
-                  else
-                    br 3
-                  end
-                  block
-                    block
-                      block
-                        block
-                          block
-                            local.get $t2
-                            br_if 0
-                            br 1
-                            unreachable
-                          end
-                          i32.const 1
-                          local.set $provider0
-                          br 1
-                        end
-                        i32.const 0
-                        local.set $provider0
-                        br 0
-                      end
-                      br 0
-                    end
-                  end
-                  local.get $provider0
-                  if
-                    local.get $t2
-                    local.get $t1
-                    local.set $provider0
-                    local.set $provider0.vtable
-                    i32.const 0
-                    local.set $t2
-                    i32.const 0
-                    local.set $t1
-                    i32.const 5
-                    local.get $provider0.vtable
-                    local.get $provider0
-                    i32.const 0
-                    i32.const 0
-                    local.set $provider0
-                    local.set $provider0.vtable
-                    local.set $t1
-                    local.set $t2
-                    local.set $t3
-                    br 3
-                  end
-                  local.get $t2
-                  call $rt:release_ref
-                  i32.const 0
-                  local.set $t2
-                  i32.const 0
-                  local.set $t1
-                end
-                local.get $t5
-                local.get $t4
-                i32.const 94 ;; &"macos"
-                i32.const 5
-                call $rt:str_eq
-                local.set $t10
-                local.get $t10
-                if
-                  i32.const 174 ;; &"Library/Caches"
-                  i32.const 14
-                  local.set $t4
-                  local.set $t10
-                  local.get $t10
-                  call $retain
-                else
-                  i32.const 188 ;; &".cache"
-                  i32.const 6
-                  local.set $t4
-                  local.set $t10
-                end
-                local.get $t7
-                local.get $t6
-                local.set $provider0
-                local.set $provider0.vtable
-                i32.const 0
-                local.set $t7
-                i32.const 0
-                local.set $t6
-                local.get $provider0.vtable
-                local.get $provider0
-                i32.const 0
-                local.get $provider1
-                local.get $provider1.vtable
-                call $user_directory_root
-                local.set $provider0
-                local.set $provider0.vtable
-                local.set $t1
-                local.set $t2
-                local.set $t3
-                local.get $t3
-                i32.const 5
-                i32.eq
-                if
-                else
-                  br 2
-                end
-                i32.const 7
-                local.get $t10
-                local.get $t4
-                i32.const 0
-                local.set $t10
-                i32.const 0
-                local.set $t4
-                local.set $provider0
-                local.set $provider0.vtable
-                local.set $t3
-                block
-                  block
-                    block
-                      block
-                        block
-                          local.get $t2
-                          if
-                            br 1
-                          else
-                            br 2
-                          end
-                          unreachable
-                        end
-                        local.get $t0
-                        i32.const 8
-                        i32.add
-                        local.set $t3
-                        local.get $t3
-                        local.get $provider0.vtable
-                        i32.store $heap offset=4
-                        local.get $t3
-                        local.get $provider0
-                        i32.store $heap offset=8
-                        local.get $t3
-                        local.get $t2
-                        local.get $t1
-                        i32.const 0
-                        call $user_directory#2
-                        local.set $t4
-                        local.set $t7
-                        br 1
-                      end
-                      i32.const 0
-                      i32.const 0
-                      local.set $t4
-                      local.set $t7
-                      br 0
-                    end
-                    br 0
-                  end
-                end
-                local.get $provider0.vtable
-                call $rt:release_ref
-                i32.const 0
-                local.set $t3
-                i32.const 0
-                local.set $provider0.vtable
-                i32.const 0
-                local.set $provider0
-                local.get $t2
-                call $rt:release_ref
-                i32.const 0
-                local.set $t2
-                i32.const 0
-                local.set $t1
-                i32.const 5
-                local.get $t7
-                local.get $t4
-                i32.const 0
-                i32.const 0
-                local.set $provider0
-                local.set $provider0.vtable
-                local.set $t1
-                local.set $t2
-                local.set $t3
                 br 0
               end
+            end
+            local.get $provider0
+            if
+              local.get $t2
+              local.get $t1
+              local.set $provider0
+              local.set $provider0.vtable
+              i32.const 0
+              local.set $t2
+              i32.const 0
+              local.set $t1
+              i32.const 5
+              local.get $provider0.vtable
+              local.get $provider0
+              i32.const 0
+              i32.const 0
+              local.set $provider0
+              local.set $provider0.vtable
+              local.set $t1
+              local.set $t2
+              local.set $t3
               local.get $t5
               call $rt:release_ref
-              i32.const 0
-              local.set $t5
-              i32.const 0
-              local.set $t4
-              local.get $t9
-              call $rt:release_ref
-              local.get $t10
+              local.get $t7
               call $rt:release_ref
               br 4
             end
-            local.get $t7
+            local.get $t2
             call $rt:release_ref
+            i32.const 0
+            local.set $t2
+            i32.const 0
+            local.set $t1
           end
           local.get $t5
+          local.get $t4
+          i32.const 94 ;; &"macos"
+          i32.const 5
+          call $rt:str_eq
+          local.set $t9
+          local.get $t9
+          if
+            i32.const 114 ;; &"Library/Application Support"
+            i32.const 27
+            local.set $t4
+            local.set $t9
+            local.get $t9
+            call $retain
+          else
+            i32.const 141 ;; &".config"
+            i32.const 7
+            local.set $t4
+            local.set $t9
+          end
+          local.get $t7
+          local.get $t6
+          local.set $provider0
+          local.set $provider0.vtable
+          i32.const 0
+          local.set $t7
+          i32.const 0
+          local.set $t6
+          local.get $provider0.vtable
+          local.get $provider0
+          i32.const 0
+          local.get $provider1
+          local.get $provider1.vtable
+          call $user_directory_root
+          local.set $provider0
+          local.set $provider0.vtable
+          local.set $t1
+          local.set $t2
+          local.set $t3
+          local.get $t3
+          i32.const 5
+          i32.eq
+          if
+          else
+            local.get $t5
+            call $rt:release_ref
+            local.get $t7
+            call $rt:release_ref
+            local.get $t9
+            call $rt:release_ref
+            br 3
+          end
+          i32.const 6
+          local.get $t9
+          local.get $t4
+          i32.const 0
+          local.set $t9
+          i32.const 0
+          local.set $t4
+          local.set $provider0
+          local.set $provider0.vtable
+          local.set $t3
+          block
+            block
+              block
+                block
+                  block
+                    local.get $t2
+                    if
+                      br 1
+                    else
+                      br 2
+                    end
+                    unreachable
+                  end
+                  local.get $t0
+                  i32.const 8
+                  i32.add
+                  local.set $t3
+                  local.get $t3
+                  local.get $provider0.vtable
+                  i32.store $heap offset=4
+                  local.get $t3
+                  local.get $provider0
+                  i32.store $heap offset=8
+                  local.get $t3
+                  local.get $t2
+                  local.get $t1
+                  i32.const 0
+                  call $user_directory#1
+                  local.set $provider1
+                  local.set $provider1.vtable
+                  br 1
+                end
+                i32.const 0
+                i32.const 0
+                local.set $provider1
+                local.set $provider1.vtable
+                br 0
+              end
+              br 0
+            end
+          end
+          local.get $provider0.vtable
           call $rt:release_ref
+          i32.const 0
+          local.set $t3
+          i32.const 0
+          local.set $provider0.vtable
+          i32.const 0
+          local.set $provider0
+          local.get $t2
+          call $rt:release_ref
+          i32.const 0
+          local.set $t2
+          i32.const 0
+          local.set $t1
+          i32.const 5
+          local.get $provider1.vtable
+          local.get $provider1
+          i32.const 0
+          i32.const 0
+          local.set $provider0
+          local.set $provider0.vtable
+          local.set $t1
+          local.set $t2
+          local.set $t3
+          br 1
         end
+        local.get $t3
+        if
+          i32.const 148 ;; &"LOCALAPPDATA"
+          i32.const 12
+          i32.const 1
+          local.get $provider1
+          local.get $provider1.vtable
+          call $user_directory_root
+          local.set $provider0
+          local.set $provider0.vtable
+          local.set $t1
+          local.set $t2
+          local.set $t3
+          local.get $t5
+          call $rt:release_ref
+          local.get $t7
+          call $rt:release_ref
+          local.get $t9
+          call $rt:release_ref
+          br 2
+        end
+        local.get $t5
+        local.get $t4
+        i32.const 94 ;; &"macos"
+        i32.const 5
+        call $rt:str_eq
+        local.set $provider0
+        local.get $provider0
+        i32.eqz
+        local.set $provider0
+        local.get $provider0
+        if
+          i32.const 160 ;; &"XDG_CACHE_HOME"
+          i32.const 14
+          i32.const 0
+          local.get $provider1
+          local.get $provider1.vtable
+          call $user_directory_root
+          local.set $provider0
+          local.set $provider0.vtable
+          local.set $t1
+          local.set $t2
+          local.set $t3
+          local.get $t3
+          i32.const 5
+          i32.eq
+          if
+          else
+            local.get $t5
+            call $rt:release_ref
+            local.get $t7
+            call $rt:release_ref
+            local.get $t9
+            call $rt:release_ref
+            br 3
+          end
+          block
+            block
+              block
+                block
+                  block
+                    local.get $t2
+                    br_if 0
+                    br 1
+                    unreachable
+                  end
+                  i32.const 1
+                  local.set $provider0
+                  br 1
+                end
+                i32.const 0
+                local.set $provider0
+                br 0
+              end
+              br 0
+            end
+          end
+          local.get $provider0
+          if
+            local.get $t2
+            local.get $t1
+            local.set $provider0
+            local.set $provider0.vtable
+            i32.const 0
+            local.set $t2
+            i32.const 0
+            local.set $t1
+            i32.const 5
+            local.get $provider0.vtable
+            local.get $provider0
+            i32.const 0
+            i32.const 0
+            local.set $provider0
+            local.set $provider0.vtable
+            local.set $t1
+            local.set $t2
+            local.set $t3
+            local.get $t5
+            call $rt:release_ref
+            local.get $t7
+            call $rt:release_ref
+            local.get $t9
+            call $rt:release_ref
+            br 3
+          end
+          local.get $t2
+          call $rt:release_ref
+          i32.const 0
+          local.set $t2
+          i32.const 0
+          local.set $t1
+        end
+        local.get $t5
+        local.get $t4
+        i32.const 94 ;; &"macos"
+        i32.const 5
+        call $rt:str_eq
+        local.set $t10
         local.get $t10
+        if
+          i32.const 174 ;; &"Library/Caches"
+          i32.const 14
+          local.set $t4
+          local.set $t10
+          local.get $t10
+          call $retain
+        else
+          i32.const 188 ;; &".cache"
+          i32.const 6
+          local.set $t4
+          local.set $t10
+        end
+        local.get $t7
+        local.get $t6
+        local.set $provider0
+        local.set $provider0.vtable
+        i32.const 0
+        local.set $t7
+        i32.const 0
+        local.set $t6
+        local.get $provider0.vtable
+        local.get $provider0
+        i32.const 0
+        local.get $provider1
+        local.get $provider1.vtable
+        call $user_directory_root
+        local.set $provider0
+        local.set $provider0.vtable
+        local.set $t1
+        local.set $t2
+        local.set $t3
+        local.get $t3
+        i32.const 5
+        i32.eq
+        if
+        else
+          local.get $t5
+          call $rt:release_ref
+          local.get $t7
+          call $rt:release_ref
+          local.get $t9
+          call $rt:release_ref
+          local.get $t10
+          call $rt:release_ref
+          br 2
+        end
+        i32.const 7
+        local.get $t10
+        local.get $t4
+        i32.const 0
+        local.set $t10
+        i32.const 0
+        local.set $t4
+        local.set $provider0
+        local.set $provider0.vtable
+        local.set $t3
+        block
+          block
+            block
+              block
+                block
+                  local.get $t2
+                  if
+                    br 1
+                  else
+                    br 2
+                  end
+                  unreachable
+                end
+                local.get $t0
+                i32.const 8
+                i32.add
+                local.set $t3
+                local.get $t3
+                local.get $provider0.vtable
+                i32.store $heap offset=4
+                local.get $t3
+                local.get $provider0
+                i32.store $heap offset=8
+                local.get $t3
+                local.get $t2
+                local.get $t1
+                i32.const 0
+                call $user_directory#2
+                local.set $t4
+                local.set $t8
+                br 1
+              end
+              i32.const 0
+              i32.const 0
+              local.set $t4
+              local.set $t8
+              br 0
+            end
+            br 0
+          end
+        end
+        local.get $provider0.vtable
         call $rt:release_ref
+        i32.const 0
+        local.set $t3
+        i32.const 0
+        local.set $provider0.vtable
+        i32.const 0
+        local.set $provider0
+        local.get $t2
+        call $rt:release_ref
+        i32.const 0
+        local.set $t2
+        i32.const 0
+        local.set $t1
+        i32.const 5
+        local.get $t8
+        local.get $t4
+        i32.const 0
+        i32.const 0
+        local.set $provider0
+        local.set $provider0.vtable
+        local.set $t1
+        local.set $t2
+        local.set $t3
+        br 0
       end
+      local.get $t5
+      call $rt:release_ref
+      i32.const 0
+      local.set $t5
+      i32.const 0
+      local.set $t4
+      local.get $t5
+      call $rt:release_ref
+      local.get $t7
+      call $rt:release_ref
       local.get $t9
+      call $rt:release_ref
+      local.get $t10
       call $rt:release_ref
     end
     local.get $t3
@@ -1312,341 +1343,73 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 8 funcref))
-  (func $user_directory (param $t3 i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32 i32 i32 i32 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t12 i32) (local $t13 i32) (local $t11 i32) (local $t15 i32) (local $t14 i32)
+  (func $user_directory (param $t3 i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32 i32 i32 i32 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t11 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32)
+    ;; (no span)
+    local.get $provider0
+    local.get $provider0.vtable
+    i32.load $heap
+    call_indirect $table0 (param i32) (result i32 i32 i32 i32 i32)
+    local.set $provider0
+    local.set $provider0.vtable
+    local.set $t0
+    local.set $t1
+    local.tee $t2
+    i32.const 5
+    i32.eq
+    if
+    else
+      local.get $t2
+      local.get $t1
+      local.get $t0
+      local.get $provider0.vtable
+      local.get $provider0
+      return
+    end
+    local.get $t1
+    local.get $t0
+    i32.const 65 ;; &"windows"
+    i32.const 7
+    call $rt:str_eq
+    local.tee $provider0
+    if (result i32)
+      i32.const 72 ;; &"USERPROFILE"
+      i32.const 11
+      local.set $provider0.vtable
+    else
+      i32.const 83 ;; &"HOME"
+      i32.const 4
+      local.set $provider0.vtable
+    end
+    local.set $t2
     block
       block
         block
-    ;; (no span)
-          local.get $provider0
-          local.get $provider0.vtable
-          i32.load $heap
-          call_indirect $table0 (param i32) (result i32 i32 i32 i32 i32)
-          local.set $provider0
-          local.set $provider0.vtable
-          local.set $t0
-          local.set $t1
-          local.tee $t2
-          i32.const 5
-          i32.eq
-          if
-          else
-            local.get $t2
-            local.get $t1
-            local.get $t0
-            local.get $provider0.vtable
-            local.get $provider0
-            return
-          end
-          local.get $t1
-          local.get $t0
-          i32.const 65 ;; &"windows"
-          i32.const 7
-          call $rt:str_eq
-          local.tee $provider0
-          if (result i32)
-            i32.const 72 ;; &"USERPROFILE"
-            i32.const 11
-            local.set $provider0.vtable
-          else
-            i32.const 83 ;; &"HOME"
-            i32.const 4
-            local.set $provider0.vtable
-          end
-          local.set $t2
           block
-            block
-              block
-                block
-                  local.get $t3
-                  br_table 0 1 2
-                  unreachable
-                end
-                local.get $t2
-                local.get $provider0.vtable
-                local.get $provider0
-                local.get $provider1
-                local.get $provider1.vtable
-                call $user_directory_root
-                local.set $t4
-                local.set $t5
-                local.set $t3
-                local.set $t6
-                local.set $t7
-                br 2
-              end
-              local.get $provider0
-              if
-                i32.const 87 ;; &"APPDATA"
-                i32.const 7
-                i32.const 1
-                local.get $provider1
-                local.get $provider1.vtable
-                call $user_directory_root
-                local.set $t8
-                local.set $t9
-                local.set $t7
-                local.set $provider0
-                local.set $t10
-                br 5
-              end
-              local.get $t1
-              local.get $t0
-              i32.const 94 ;; &"macos"
-              i32.const 5
-              call $rt:str_eq
-              i32.eqz
-              if
-                i32.const 99 ;; &"XDG_CONFIG_HOME"
-                i32.const 15
-                i32.const 0
-                local.get $provider1
-                local.get $provider1.vtable
-                call $user_directory_root
-                local.set $t3
-                local.set $t11
-                local.set $t7
-                local.set $provider0
-                local.tee $t10
-                i32.const 5
-                i32.eq
-                if
-                else
-                  local.get $t11
-                  local.get $t3
-                  local.set $t8
-                  local.set $t9
-                  br 6
-                end
-                local.get $provider0
-                local.set $t10
-                block
-                  block
-                    block
-                      local.get $t10
-                      br_if 0
-                      br 1
-                      unreachable
-                    end
-                    i32.const 1
-                    local.set $t12
-                    br 1
-                  end
-                end
-                local.get $t12
-                if
-                  i32.const 5
-                  local.set $t10
-                  br 6
-                end
-                local.get $provider0
-                if
-                  local.get $provider0
-                  call $rt:release_ref
-                else
-                  call $skipped_test
-                end
-              end
-              local.get $t1
-              local.get $t0
-              i32.const 94 ;; &"macos"
-              i32.const 5
-              call $rt:str_eq
-              if (result i32)
-                i32.const 114 ;; &"Library/Application Support"
-                i32.const 27
-                local.set $t3
-              else
-                i32.const 141 ;; &".config"
-                i32.const 7
-                local.set $t3
-              end
-              local.set $t11
-              local.get $t2
-              local.get $provider0.vtable
-              i32.const 0
-              local.get $provider1
-              local.get $provider1.vtable
-              call $user_directory_root
-              local.set $t8
-              local.set $t9
-              local.set $t7
-              local.set $provider0
-              local.tee $t10
-              i32.const 5
-              i32.eq
-              if
-              else
-                br 4
-              end
-              block
-                block
-                  block
-                    local.get $provider0
-                    i32.eqz
-                    br_if 1
-                    br 0
-                    unreachable
-                  end
-                  local.get $provider0
-                  local.get $t7
-                  local.get $t11
-                  local.get $t3
-                  call $join
-                  local.set $t13
-                  local.set $t6
-                  br 1
-                end
-              end
-              local.get $t13
-              local.set $t3
-              local.get $provider0
-              if
-                local.get $provider0
-                call $rt:release_ref
-              else
-                call $skipped_test
-              end
-              i32.const 5
-              local.set $t7
-              br 1
-            end
-            local.get $provider0
-            if
-              i32.const 148 ;; &"LOCALAPPDATA"
-              i32.const 12
-              i32.const 1
-              local.get $provider1
-              local.get $provider1.vtable
-              call $user_directory_root
-              local.set $t8
-              local.set $t9
-              local.set $t7
-              local.set $provider0
-              local.set $t10
-              br 3
-            end
-            local.get $t1
-            local.get $t0
-            i32.const 94 ;; &"macos"
-            i32.const 5
-            call $rt:str_eq
-            i32.eqz
-            if
-              i32.const 160 ;; &"XDG_CACHE_HOME"
-              i32.const 14
-              i32.const 0
-              local.get $provider1
-              local.get $provider1.vtable
-              call $user_directory_root
-              local.set $t3
-              local.set $t6
-              local.set $t7
-              local.set $provider0
-              local.tee $t10
-              i32.const 5
-              i32.eq
-              if
-              else
-                local.get $t6
-                local.get $t3
-                local.set $t8
-                local.set $t9
-                br 4
-              end
-              local.get $provider0
-              local.set $t10
-              block
-                block
-                  block
-                    local.get $t10
-                    br_if 0
-                    br 1
-                    unreachable
-                  end
-                  i32.const 1
-                  local.set $t11
-                  br 1
-                end
-              end
-              local.get $t11
-              if
-                i32.const 5
-                local.set $t10
-                br 4
-              end
-              local.get $provider0
-              if
-                local.get $provider0
-                call $rt:release_ref
-              else
-                call $skipped_test
-              end
-            end
-            local.get $t1
-            local.get $t0
-            i32.const 94 ;; &"macos"
-            i32.const 5
-            call $rt:str_eq
-            if (result i32)
-              i32.const 174 ;; &"Library/Caches"
-              i32.const 14
-              local.set $t3
-            else
-              i32.const 188 ;; &".cache"
-              i32.const 6
-              local.set $t3
-            end
-            local.set $t6
-            local.get $t2
-            local.get $provider0.vtable
-            i32.const 0
-            local.get $provider1
-            local.get $provider1.vtable
-            call $user_directory_root
-            local.set $t8
-            local.set $t9
-            local.set $t7
-            local.set $provider0
-            local.tee $t10
-            i32.const 5
-            i32.eq
-            if
-            else
-              br 2
-            end
-            block
-              block
-                block
-                  local.get $provider0
-                  i32.eqz
-                  br_if 1
-                  br 0
-                  unreachable
-                end
-                local.get $provider0
-                local.get $t7
-                local.get $t6
-                local.get $t3
-                call $join
-                local.set $t14
-                local.set $t15
-                br 1
-              end
-            end
-            local.get $t15
-            local.get $t14
-            local.set $t3
-            local.set $t6
-            local.get $provider0
-            if
-              local.get $provider0
-              call $rt:release_ref
-            else
-              call $skipped_test
-            end
-            i32.const 5
-            local.set $t7
+            local.get $t3
+            br_table 0 1 2
+            unreachable
           end
+          local.get $t2
+          local.get $provider0.vtable
+          local.get $provider0
+          local.get $provider1
+          local.get $provider1.vtable
+          call $user_directory_root
+          local.set $t4
+          local.set $t5
+          local.set $t6
+          local.set $t7
+          local.set $t3
+          br 2
+        end
+        local.get $provider0
+        if
+          i32.const 87 ;; &"APPDATA"
+          i32.const 7
+          i32.const 1
+          local.get $provider1
+          local.get $provider1.vtable
+          call $user_directory_root
           local.get $t1
           if
             local.get $t1
@@ -1654,14 +1417,325 @@
           else
             call $skipped_test
           end
-          local.get $t7
-          local.get $t6
-          local.get $t3
-          local.get $t5
-          local.get $t4
           return
         end
+        local.get $t1
+        local.get $t0
+        i32.const 94 ;; &"macos"
+        i32.const 5
+        call $rt:str_eq
+        i32.eqz
+        if
+          i32.const 99 ;; &"XDG_CONFIG_HOME"
+          i32.const 15
+          i32.const 0
+          local.get $provider1
+          local.get $provider1.vtable
+          call $user_directory_root
+          local.set $t8
+          local.set $t9
+          local.set $t10
+          local.set $t3
+          local.tee $provider0
+          i32.const 5
+          i32.eq
+          if
+          else
+            local.get $t1
+            if
+              local.get $t1
+              call $rt:release_ref
+            else
+              call $skipped_test
+            end
+            local.get $provider0
+            local.get $t3
+            local.get $t10
+            local.get $t9
+            local.get $t8
+            return
+          end
+          local.get $t3
+          local.set $t8
+          block
+            block
+              block
+                local.get $t8
+                br_if 0
+                br 1
+                unreachable
+              end
+              i32.const 1
+              local.set $t11
+              br 1
+            end
+          end
+          local.get $t11
+          if
+            local.get $t1
+            if
+              local.get $t1
+              call $rt:release_ref
+            else
+              call $skipped_test
+            end
+            i32.const 5
+            local.get $t3
+            local.get $t10
+            i32.const 0
+            i32.const 0
+            return
+          end
+          local.get $t3
+          if
+            local.get $t3
+            call $rt:release_ref
+          else
+            call $skipped_test
+          end
+        end
+        local.get $t1
+        local.get $t0
+        i32.const 94 ;; &"macos"
+        i32.const 5
+        call $rt:str_eq
+        if (result i32)
+          i32.const 114 ;; &"Library/Application Support"
+          i32.const 27
+          local.set $t8
+        else
+          i32.const 141 ;; &".config"
+          i32.const 7
+          local.set $t8
+        end
+        local.set $t9
+        local.get $t2
+        local.get $provider0.vtable
+        i32.const 0
+        local.get $provider1
+        local.get $provider1.vtable
+        call $user_directory_root
+        local.set $t10
+        local.set $provider0.vtable
+        local.set $t3
+        local.set $provider0
+        local.tee $provider1
+        i32.const 5
+        i32.eq
+        if
+        else
+          local.get $t1
+          if
+            local.get $t1
+            call $rt:release_ref
+          else
+            call $skipped_test
+          end
+          local.get $provider1
+          local.get $provider0
+          local.get $t3
+          local.get $provider0.vtable
+          local.get $t10
+          return
+        end
+        block
+          block
+            block
+              local.get $provider0
+              i32.eqz
+              br_if 1
+              br 0
+              unreachable
+            end
+            local.get $provider0
+            local.get $t3
+            local.get $t9
+            local.get $t8
+            call $join
+            local.set $t6
+            local.set $t7
+            br 1
+          end
+        end
+        local.get $provider0
+        if
+          local.get $provider0
+          call $rt:release_ref
+        else
+          call $skipped_test
+        end
+        i32.const 5
+        local.set $t3
+        br 1
       end
+      local.get $provider0
+      if
+        i32.const 148 ;; &"LOCALAPPDATA"
+        i32.const 12
+        i32.const 1
+        local.get $provider1
+        local.get $provider1.vtable
+        call $user_directory_root
+        local.get $t1
+        if
+          local.get $t1
+          call $rt:release_ref
+        else
+          call $skipped_test
+        end
+        return
+      end
+      local.get $t1
+      local.get $t0
+      i32.const 94 ;; &"macos"
+      i32.const 5
+      call $rt:str_eq
+      i32.eqz
+      if
+        i32.const 160 ;; &"XDG_CACHE_HOME"
+        i32.const 14
+        i32.const 0
+        local.get $provider1
+        local.get $provider1.vtable
+        call $user_directory_root
+        local.set $t6
+        local.set $t7
+        local.set $t3
+        local.set $provider0
+        local.tee $t11
+        i32.const 5
+        i32.eq
+        if
+        else
+          local.get $t1
+          if
+            local.get $t1
+            call $rt:release_ref
+          else
+            call $skipped_test
+          end
+          local.get $t11
+          local.get $provider0
+          local.get $t3
+          local.get $t7
+          local.get $t6
+          return
+        end
+        local.get $provider0
+        local.set $t6
+        block
+          block
+            block
+              local.get $t6
+              br_if 0
+              br 1
+              unreachable
+            end
+            i32.const 1
+            local.set $t8
+            br 1
+          end
+        end
+        local.get $t8
+        if
+          local.get $t1
+          if
+            local.get $t1
+            call $rt:release_ref
+          else
+            call $skipped_test
+          end
+          i32.const 5
+          local.get $provider0
+          local.get $t3
+          i32.const 0
+          i32.const 0
+          return
+        end
+        local.get $provider0
+        if
+          local.get $provider0
+          call $rt:release_ref
+        else
+          call $skipped_test
+        end
+      end
+      local.get $t1
+      local.get $t0
+      i32.const 94 ;; &"macos"
+      i32.const 5
+      call $rt:str_eq
+      if (result i32)
+        i32.const 174 ;; &"Library/Caches"
+        i32.const 14
+        local.set $t6
+      else
+        i32.const 188 ;; &".cache"
+        i32.const 6
+        local.set $t6
+      end
+      local.set $t7
+      local.get $t2
+      local.get $provider0.vtable
+      i32.const 0
+      local.get $provider1
+      local.get $provider1.vtable
+      call $user_directory_root
+      local.set $t3
+      local.set $provider0
+      local.set $provider0.vtable
+      local.set $provider1
+      local.tee $provider1.vtable
+      i32.const 5
+      i32.eq
+      if
+      else
+        local.get $t1
+        if
+          local.get $t1
+          call $rt:release_ref
+        else
+          call $skipped_test
+        end
+        local.get $provider1.vtable
+        local.get $provider1
+        local.get $provider0.vtable
+        local.get $provider0
+        local.get $t3
+        return
+      end
+      block
+        block
+          block
+            local.get $provider1
+            i32.eqz
+            br_if 1
+            br 0
+            unreachable
+          end
+          local.get $provider1
+          local.get $provider0.vtable
+          local.get $t7
+          local.get $t6
+          call $join
+          local.set $t10
+          local.set $t9
+          br 1
+        end
+      end
+      local.get $t9
+      local.get $t10
+      local.set $t6
+      local.set $t7
+      local.get $provider1
+      if
+        local.get $provider1
+        call $rt:release_ref
+      else
+        call $skipped_test
+      end
+      i32.const 5
+      local.set $t3
     end
     local.get $t1
     if
@@ -1670,11 +1744,11 @@
     else
       call $skipped_test
     end
-    local.get $t10
-    local.get $provider0
+    local.get $t3
     local.get $t7
-    local.get $t9
-    local.get $t8
+    local.get $t6
+    local.get $t5
+    local.get $t4
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $value.0 i32) (local $value.1 i32)
     ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):

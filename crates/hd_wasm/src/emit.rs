@@ -628,12 +628,9 @@ fn body_func<'i>(
         }
         em.open_base = em.providers.len();
     }
-    let chains = if em.counting {
+    if em.counting {
         em.open(Ctl::Exit);
-        em.open_exit_tree()
-    } else {
-        0..0
-    };
+    }
     em.prepare_own_loans()?;
     em.prepare_short_loans(em.boundary.subs[usize::from(sub)].short.clone());
     let root = b.sub_root[sub as usize];
@@ -670,7 +667,6 @@ fn body_func<'i>(
         }
     }
     if em.counting {
-        em.close_exit_tree(chains)?;
         em.close();
         em.release_all();
         for l in em.ret.clone() {
@@ -1164,9 +1160,6 @@ pub enum Ctl {
     Arm(u32, u32),
     /// The body of a function that counts: its end is the one exit.
     Exit,
-    /// Inside [`Ctl::Exit`]: exit chain node `k`
-    /// ([`hd_tir::ir::Body::exit_tree`]), whose code follows its end.
-    ExitNode(u32),
     /// The body of a suspending function with points: its end is the one
     /// Pending exit (`susp::park`).
     Park,
@@ -1460,9 +1453,6 @@ struct Em<'i, 'a, 'm> {
     /// One reusable caller-local host leaf, after ordinary addressable locals.
     drive_buffer: Option<(u32, u32)>,
     sub_id: u16,
-    /// Each branch into an exit chain node: its position in the code and
-    /// the node ([`Em::close_exit_tree`]).
-    exit_entries: Vec<(usize, usize)>,
     /// One immutable final-body census shared across emitted closures.
     uses: std::sync::Arc<body_facts::UseFacts>,
     /// The body's value-operand use counts, shared by its emitters
@@ -1659,7 +1649,6 @@ impl<'i, 'a, 'm> Em<'i, 'a, 'm> {
             susp_slots: 0,
             drive_buffer: None,
             sub_id: sub,
-            exit_entries: Vec::new(),
             boundary,
             uses: std::sync::Arc::clone(&facts.uses),
             slot_uses: std::sync::Arc::clone(&facts.slot_uses),
@@ -2796,13 +2785,13 @@ impl Em<'_, '_, '_> {
                     self.f.op(Instruction::Br(d));
                 }
             }
-            Tag::Return if bw == hd_tir::ir::return_word::CANCELLED => self.leave_cancelled(i),
+            Tag::Return if bw == hd_tir::ir::return_word::CANCELLED => self.leave_cancelled(),
             Tag::Return => {
                 if a != NONE && self.diverges(a) {
                     self.f.op(Instruction::Unreachable);
                     return Ok(());
                 }
-                self.ret_value(i, a, bw == hd_tir::ir::return_word::BORROWED)?;
+                self.ret_value(a, bw == hd_tir::ir::return_word::BORROWED)?;
             }
             Tag::Unreachable => self.f.op(Instruction::Unreachable),
             Tag::Scope => {
@@ -3828,17 +3817,17 @@ impl Em<'_, '_, '_> {
         self.f.global_set(Global::Forbid);
     }
 
-    /// `return a` (`Return` `i`): its value, with a count for the caller
-    /// when the function counts, in the result locals, then out by the
-    /// function's one exit, through its exit chain ([`Em::exit_depth`]).
-    fn ret_value(&mut self, i: u32, a: u32, borrowed: bool) -> StageResult<()> {
+    /// `return a`: its value, with a count for the caller when the
+    /// function counts, in the result locals, then out by the function's
+    /// one exit.
+    fn ret_value(&mut self, a: u32, borrowed: bool) -> StageResult<()> {
         // A worker that writes its result stores it in its caller's block
         // and returns nothing (`indirect.rs`).
         if let Some((base, mem)) = self.sret.clone()
             && a != NONE
         {
             self.store_result(a, base, &mem, Some(borrowed))?;
-            return self.ret_value(i, NONE, borrowed);
+            return self.ret_value(NONE, borrowed);
         }
         if !self.counting {
             if a != NONE {
@@ -3863,98 +3852,8 @@ impl Em<'_, '_, '_> {
                 self.settle_value(a);
             }
         }
-        self.exit_branch(i);
-        Ok(())
-    }
-
-    /// The branch of way out `i` of a body that counts: to the node of the
-    /// exit chain it enters, noted, else to the one exit.
-    pub(super) fn exit_branch(&mut self, i: u32) {
-        let k = self.b.exits.binary_search_by_key(&i, |r| r.0);
-        let node = k.ok().map(|k| self.b.exits[k].1);
-        let d = self.depth(node.map_or(Ctl::Exit, Ctl::ExitNode));
-        if let Some(node) = node {
-            self.exit_entries.push((self.f.body.len(), node as usize));
-        }
-        self.f.op(Instruction::Br(d));
-    }
-
-    /// Opens a block per node of the sub-body's exit chains
-    /// ([`hd_tir::ir::Body::exit_tree`]) inside its one exit, the oldest
-    /// outermost, so a way out branches to its node's end. Returns them.
-    fn open_exit_tree(&mut self) -> std::ops::Range<usize> {
-        let tree = &self.b.exit_tree;
-        let sub = u32::from(self.sub_id);
-        let start = tree.partition_point(|n| n[0] < sub);
-        let nodes = start..start + tree[start..].partition_point(|n| n[0] == sub);
-        for k in nodes.clone() {
-            self.open(Ctl::ExitNode(hd_tir::ir::u32_of(k)));
-        }
-        nodes
-    }
-
-    /// The end of the body inside the chain blocks `nodes`: past them to
-    /// the one exit, then each node's code after its block's end, the
-    /// youngest first, falling through to the node it runs next or
-    /// branching there. A way in whose node writes nothing (a lent
-    /// parameter's release) branches on to the first that does, or to the
-    /// one exit, past blocks then nothing branches to; with every node
-    /// empty the normal path falls through their ends. O(the nodes' code
-    /// and ways in).
-    fn close_exit_tree(&mut self, nodes: std::ops::Range<usize>) -> StageResult<()> {
-        if nodes.is_empty() {
-            return Ok(());
-        }
-        let skip = self.f.body.len();
         let d = self.depth(Ctl::Exit);
         self.f.op(Instruction::Br(d));
-        let mut empty = vec![false; nodes.end];
-        for k in nodes.clone().rev() {
-            self.close();
-            let [_, blk, next] = self.b.exit_tree[k];
-            let from = self.f.body.len();
-            self.block_into(blk, None)?;
-            empty[k] = self.f.body.len() == from;
-            let falls = if k == nodes.start {
-                next == NONE
-            } else {
-                next as usize == k - 1
-            };
-            if !falls {
-                let to = if next == NONE {
-                    Ctl::Exit
-                } else {
-                    Ctl::ExitNode(next)
-                };
-                let d = self.depth(to);
-                self.f.op(Instruction::Br(d));
-            }
-        }
-        // Per node, how many blocks out the first node on its way that
-        // writes code ends: past the oldest node, the one exit.
-        let mut out = vec![0; nodes.end];
-        for k in nodes.clone() {
-            out[k] = if !empty[k] {
-                0
-            } else if k == nodes.start {
-                1
-            } else {
-                out[k - 1] + 1
-            };
-        }
-        for &(at, k) in &self.exit_entries {
-            if let Ins::Op(Instruction::Br(d)) = &mut self.f.body[at] {
-                *d += out[k];
-            }
-        }
-        self.exit_entries.clear();
-        if empty[nodes.clone()].iter().all(|&e| e) {
-            for k in (skip..self.f.body.len()).rev() {
-                if matches!(self.f.body[k], Ins::Op(Instruction::Br(_))) {
-                    self.f.remove(k);
-                }
-            }
-        }
         Ok(())
     }
 

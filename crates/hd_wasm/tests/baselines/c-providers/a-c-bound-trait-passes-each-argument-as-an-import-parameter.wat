@@ -1387,6 +1387,18 @@
           local.get $t1
           local.get $provider1
           i32.store $heap offset=16
+          local.get $t1
+          i32.load $heap offset=16
+          call $rt:release_ref'1
+          local.get $t1
+          i32.load $heap offset=20
+          call $rt:release_ref'1
+          local.get $t1
+          i32.load $heap offset=24
+          call $rt:release_ref'1
+          local.get $t1
+          i32.load $heap offset=28
+          call $rt:release_ref'1
         end
         local.get $frame
         if

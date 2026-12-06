@@ -772,7 +772,7 @@ impl Em<'_, '_, '_> {
         }
         match blk {
             Some(blk) => self.block_into(blk, None)?,
-            None => self.leave_cancelled(i),
+            None => self.leave_cancelled(),
         }
         self.close();
         Ok(())
@@ -1481,10 +1481,10 @@ impl Em<'_, '_, '_> {
         self.f.i32(0);
     }
 
-    /// A cancellation's final step, at way out `i`: with the function's
-    /// one exit, noted for [`Self::exit_frame`] and taken through its exit
-    /// chain; without, the zero results and the frame returned.
-    pub(super) fn leave_cancelled(&mut self, i: u32) {
+    /// A cancellation's final step: with the function's one exit,
+    /// noted for [`Self::exit_frame`] and taken; without, the zero
+    /// results and the frame returned.
+    pub(super) fn leave_cancelled(&mut self) {
         // ruled out: only a point's cancellation leaves this way;
         // emit::instance installs Susp for its ABI.
         let cancelled = self.susp.as_ref().map(|s| s.cancelled);
@@ -1503,7 +1503,8 @@ impl Em<'_, '_, '_> {
             }
             self.f.i32(1);
             self.f.set(cancelled);
-            self.exit_branch(i);
+            let d = self.depth(Ctl::Exit);
+            self.f.op(I::Br(d));
             return;
         }
         // One exit per body, as for Pending (`close_park`).

@@ -56,6 +56,7 @@ pub fn main!() -> void $ Console + Clock:
 > app/main/main
 >   retain *mut app.main.Slots (stored)
 >   release counted reference (last use)
+>   release *mut app.main.Slots (last use)
 > app/main/main
 >   release counted reference (last use)
 >   release counted reference (last use)

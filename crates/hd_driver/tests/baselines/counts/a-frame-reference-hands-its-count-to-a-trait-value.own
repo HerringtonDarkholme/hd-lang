@@ -36,10 +36,10 @@ pub fn main!() -> void $ Console + Clock:
 >   local $8 value: i64 [read]
 >   local $9 value: i64 [read]
 >   local $10 count: i64 [read]
->   %0 = Retain %91 Cold row #0 : ()
->   %1 = Retain %91 Materialize row #0 : ()
->   %2 = Release %91 FrameDrop row #2 : ()
->   %3 = Release %91 FrameDrop child #2 : ()
+>   %0 = Retain %92 Cold row #0 : ()
+>   %1 = Retain %92 Materialize row #0 : ()
+>   %2 = Release %92 FrameDrop row #2 : ()
+>   %3 = Release %92 FrameDrop child #2 : ()
 >   %4 = NewStruct [0:i32] : Counter
 >   %5 = Box #0 #1 : ()
 >   %6 = Store [$0] %4 : ()
@@ -47,7 +47,8 @@ pub fn main!() -> void $ Console + Clock:
 >   %8 = Retain %7 Value #0 : ()
 >   %9 = Drop [$0] : ()
 >   %10 = Store [$1] %7 : ()
->   %91 = Block - : ()
+>   %91 = Drop [$1] : ()
+>   %92 = Block - : ()
     $.with(Meter=counter):
 >   %11 = Read copy [$1] : *mut Counter
 >   %12 = Retain %11 Value #0 : ()
@@ -72,8 +73,8 @@ pub fn main!() -> void $ Console + Clock:
 >   %28 = Await std/time/sleep[] (%27) : ()
 >   %29 = Release %28 Operation child #2 : ()
 >   %38 = Block - : ()
->   %93 = Drop [$1] : ()
->   %94 = Return - #2 : never
+>   %94 = Drop [$1] : ()
+>   %95 = Return - #2 : never
         $.use(Meter).record()
 >   %30 = ProviderGet #29 : Meter
 >   %31 = Coerce %30 [ProviderAsRef -] : &mut dyn Meter

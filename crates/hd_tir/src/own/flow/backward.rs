@@ -214,26 +214,6 @@ impl Graph {
                                 }
                             }
                         }
-                        // A `Return` that leaves through its exit chain
-                        // runs the chain's nodes first (`Body::exit_tree`),
-                        // each linked once: a node already in the graph
-                        // has its way on.
-                        Tag::Return if b.exits.binary_search_by_key(&x, |r| r.0).is_ok() => {
-                            graph.next[node + 1].clear();
-                            let mut from = node + 1;
-                            for blk in b.exit_chain(x) {
-                                let known = graph.index.contains_key(&blk);
-                                let to = graph.node(b, blk);
-                                if !graph.next[from].contains(&to) {
-                                    graph.next[from].push(to);
-                                }
-                                if known {
-                                    break;
-                                }
-                                tasks.push(Task::Block(blk, arms));
-                                from = to + 1;
-                            }
-                        }
                         _ if halts(b, x) => graph.next[node + 1].clear(),
                         _ => {}
                     }

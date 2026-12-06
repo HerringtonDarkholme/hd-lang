@@ -8,17 +8,17 @@
   (import "fixture" "locate" (func $locate (param i32 i32) (result i32)))
   (import "fixture" "advance" (func $advance (param i32) (result i32)))
   (import "fixture" "impl Regex.give" (func $"impl Regex.give" (param i32 i32)))
+  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "impl TextBuffer.new" (func $"impl TextBuffer.new" (result i32 i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl Vm.start" (func $"impl Vm.start" (param i32) (result i32)))
   (import "fixture" "impl string.slice" (func $"impl string.slice" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "impl Regex.groups_of" (func $"impl Regex.groups_of" (param i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "release_value[std.regex.Captures]" (func $"release_value[std.regex.Captures]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[F < ?Copy & FnMut(&Captures) -> string] Replacer for F.replace_append[std.rt_tests.stage_case.callback#closure1]" (func $"impl[F < ?Copy & FnMut(&Captures) -> string] Replacer for F.replace_append[std.rt_tests.stage_case.callback#closure1]" (param i32 i32 i32)))
   (import "fixture" "impl Vm.end" (func $"impl Vm.end" (param i32) (result i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
   (import "fixture" "impl Replacer for string.no_expansion" (func $"impl Replacer for string.no_expansion" (param i32) (result i32 i32)))
   (import "fixture" "impl Replacer for string.replace_append" (func $"impl Replacer for string.replace_append" (param i32 i32 i32)))
@@ -32,7 +32,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 21 funcref))
-  (func $"impl Regex.replacing[std.rt_tests.stage_case.callback#closure1]" (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t2 i32) (param $t10 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t6 i64) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32)
+  (func $"impl Regex.replacing[std.rt_tests.stage_case.callback#closure1]" (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t2 i32) (param $t10 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t6 i64) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t13 i32) (local $t12 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t11 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -58,323 +58,78 @@
     local.get $t2
     i32.store $heap
     block
+      local.get $t3
+      local.get $t4
+      local.get $t5
+      call $"impl Regex.first_literal"
+      local.tee $t6
+      i64.const 0
+      i64.lt_s
+      if
+        br 1
+      end
+      local.get $t1
+      call $"Replacer.no_expansion[std.rt_tests.stage_case.callback#closure1]"
+      local.set $t2
+      local.tee $t7
+      local.set $t8
       block
         block
-          local.get $t3
-          local.get $t4
-          local.get $t5
-          call $"impl Regex.first_literal"
-          local.tee $t6
-          i64.const 0
-          i64.lt_s
-          if
-            br 2
-          end
-          local.get $t1
-          call $"Replacer.no_expansion[std.rt_tests.stage_case.callback#closure1]"
-          local.set $t2
-          local.tee $t7
-          local.set $t8
           block
-            block
-              block
-                local.get $t8
-                br_if 0
-                br 1
-                unreachable
-              end
-              i32.const 1
-              local.set $t9
-              br 1
-            end
-          end
-          local.get $t9
-          if
-            i32.const 2
-            local.set $t9
-          else
-            i32.const 2
-            local.get $t3
-            i32.load $heap offset=48
-            i32.load $heap offset=4
-            i32.mul
-            local.set $t9
-          end
-          local.get $t4
-          if
-            local.get $t4
-            call $retain
-          end
-          local.get $t3
-          local.get $t4
-          local.get $t5
-          local.get $t9
-          local.get $t6
-          call $"impl Regex.take"
-          local.set $t9
-          local.get $t10
-          if (result i32)
-            local.get $t9
-            i32.const 0
-            call $locate
-          else
-            local.get $t9
-            call $advance
-          end
-          local.tee $t8
-          i32.eqz
-          if
-            local.get $t3
-            local.get $t9
-            call $"impl Regex.give"
+            local.get $t8
+            br_if 0
             br 1
+            unreachable
           end
-          call $"impl TextBuffer.new"
-          local.set $t11
-          local.set $t12
-          local.set $t13
-          i32.const 36
           i32.const 1
-          call $rt:new/class-3
-          local.tee $t14
-          local.get $t13
-          i32.store $heap
-          local.get $t14
-          local.get $t12
-          i32.store $heap offset=4
-          local.get $t14
-          local.get $t11
-          i32.store $heap offset=8
-          local.get $t14
-          i32.const 1
-          i32.store $heap offset=12
-          local.get $t14
-          i32.const 1
-          i32.store $heap offset=16
-          local.get $t14
-          i32.const 1
-          i32.store $heap offset=20
-          local.get $t14
-          i32.const 1
-          i32.store $heap offset=24
-          local.get $t14
-          i32.const 1
-          i32.store $heap offset=28
-          local.get $t14
-          i32.const 1
-          i32.store $heap offset=32
-          block
-            loop
-              local.get $t8
-              i32.eqz
-              br_if 1
-              local.get $t9
-              call $"impl Vm.start"
-              local.set $t8
-              local.get $t4
-              local.get $t5
-              local.get $t15
-              local.get $t8
-              call $"impl string.slice"
-              local.set $t15
-              local.set $t8
-              local.get $t14
-              local.get $t8
-              local.get $t15
-              call $"impl StringBuilder.push"
-              local.get $t8
-              if
-                local.get $t8
-                call $rt:release_ref'1
-              end
-              block
-                block
-                  block
-                    local.get $t7
-                    i32.eqz
-                    br_if 1
-                    br 0
-                    unreachable
-                  end
-                  local.get $t14
-                  local.get $t7
-                  local.get $t2
-                  call $"impl StringBuilder.push"
-                  br 1
-                end
-                local.get $t3
-                local.get $t9
-                call $"impl Regex.groups_of"
-                local.set $t15
-                local.set $t8
-                local.set $t11
-                local.set $t12
-                local.get $t16
-                if
-                  local.get $t16
-                  i32.load $heap
-                  local.get $t16
-                  i32.load $heap offset=4
-                  local.get $t16
-                  i32.load $heap offset=8
-                  local.get $t16
-                  i32.load $heap offset=12
-                  call $"release_value[std.regex.Captures]"
-                end
-                local.get $t0
-                i64.const 0
-                i64.store $heap offset=16
-                local.get $t0
-                i32.const 24
-                i32.add
-                local.tee $t16
-                local.get $t12
-                i32.store $heap
-                local.get $t16
-                local.get $t11
-                i32.store $heap offset=4
-                local.get $t16
-                local.get $t8
-                i32.store $heap offset=8
-                local.get $t16
-                local.get $t15
-                i32.store $heap offset=12
-                local.get $t1
-                local.get $t16
-                local.get $t14
-                call $"impl[F < ?Copy & FnMut(&Captures) -> string] Replacer for F.replace_append[std.rt_tests.stage_case.callback#closure1]"
-              end
-              local.get $t9
-              call $"impl Vm.end"
-              local.set $t15
-              local.get $t10
-              br_if 1
-              local.get $t9
-              call $advance
-              local.set $t8
-              br 0
-            end
-          end
+          local.set $t9
+          br 1
+        end
+      end
+      local.get $t9
+      if
+        i32.const 2
+        local.set $t9
+      else
+        i32.const 2
+        local.get $t3
+        i32.load $heap offset=48
+        i32.load $heap offset=4
+        i32.mul
+        local.set $t9
+      end
+      local.get $t4
+      if
+        local.get $t4
+        call $retain
+      end
+      local.get $t3
+      local.get $t4
+      local.get $t5
+      local.get $t9
+      local.get $t6
+      call $"impl Regex.take"
+      local.set $t9
+      local.get $t10
+      if (result i32)
+        local.get $t9
+        i32.const 0
+        call $locate
+      else
+        local.get $t9
+        call $advance
+      end
+      local.tee $t8
+      i32.eqz
+      if
+        local.get $t3
+        local.get $t9
+        call $"impl Regex.give"
+        local.get $t4
+        local.get $t7
+        if
           local.get $t7
-          if
-            local.get $t7
-            call $rt:release_ref'1
-          end
-          local.get $t16
-          if
-            local.get $t16
-            i32.load $heap
-            local.get $t16
-            i32.load $heap offset=4
-            local.get $t16
-            i32.load $heap offset=8
-            local.get $t16
-            i32.load $heap offset=12
-            call $"release_value[std.regex.Captures]"
-          end
-          local.get $t3
-          local.get $t9
-          call $"impl Regex.give"
-          block
-            local.get $t9
-            i32.eqz
-            br_if 0
-            local.get $t9
-            i32.const 8
-            i32.sub
-            local.tee $t3
-            i32.load $heap
-            local.tee $t2
-            i32.const 1
-            i32.gt_u
-            global.get $tracing
-            i32.eqz
-            i32.and
-            local.get $t3
-            i32.load $heap offset=4
-            i32.const 0
-            i32.ge_s
-            i32.and
-            if
-              local.get $t3
-              local.get $t2
-              i32.const 1
-              i32.sub
-              i32.store $heap
-            else
-              local.get $t2
-              global.get $tracing
-              i32.or
-              if
-                local.get $t9
-                call $rt:release_ref'2
-              end
-            end
-          end
-          local.get $t4
-          local.get $t5
-          local.get $t15
-          local.get $t5
-          call $"impl string.slice"
-          local.set $t9
-          local.set $t3
-          local.get $t4
-          if
-            local.get $t4
-            call $rt:release_ref'1
-          end
-          local.get $t14
-          local.get $t3
-          local.get $t9
-          call $"impl StringBuilder.push"
-          local.get $t3
-          if
-            local.get $t3
-            call $rt:release_ref'1
-          end
-          local.get $t14
-          call $"impl StringBuilder.build"
-          local.get $t14
-          local.set $t9
-          block
-            local.get $t9
-            i32.eqz
-            br_if 0
-            local.get $t9
-            i32.const 8
-            i32.sub
-            local.tee $t3
-            i32.load $heap
-            local.tee $t2
-            i32.const 1
-            i32.gt_u
-            global.get $tracing
-            i32.eqz
-            i32.and
-            local.get $t3
-            i32.load $heap offset=4
-            i32.const 0
-            i32.ge_s
-            i32.and
-            if
-              local.get $t3
-              local.get $t2
-              i32.const 1
-              i32.sub
-              i32.store $heap
-            else
-              local.get $t2
-              global.get $tracing
-              i32.or
-              if
-                local.get $t9
-                call $rt:release_ref'2
-              end
-            end
-          end
-          local.set $t5
-          local.set $t4
-          br 2
+          call $rt:release_ref'1
         end
         block
           local.get $t9
@@ -385,7 +140,7 @@
           i32.sub
           local.tee $t3
           i32.load $heap
-          local.tee $t2
+          local.tee $t11
           i32.const 1
           i32.gt_u
           global.get $tracing
@@ -398,12 +153,12 @@
           i32.and
           if
             local.get $t3
-            local.get $t2
+            local.get $t11
             i32.const 1
             i32.sub
             i32.store $heap
           else
-            local.get $t2
+            local.get $t11
             global.get $tracing
             i32.or
             if
@@ -412,12 +167,254 @@
             end
           end
         end
-        local.get $t7
-        if
-          local.get $t7
-          call $rt:release_ref'1
+        local.set $t4
+        br 1
+      end
+      call $"impl TextBuffer.new"
+      local.set $t11
+      local.set $t12
+      local.set $t13
+      i32.const 36
+      i32.const 1
+      call $rt:new/class-3
+      local.tee $t14
+      local.get $t13
+      i32.store $heap
+      local.get $t14
+      local.get $t12
+      i32.store $heap offset=4
+      local.get $t14
+      local.get $t11
+      i32.store $heap offset=8
+      local.get $t14
+      i32.const 1
+      i32.store $heap offset=12
+      local.get $t14
+      i32.const 1
+      i32.store $heap offset=16
+      local.get $t14
+      i32.const 1
+      i32.store $heap offset=20
+      local.get $t14
+      i32.const 1
+      i32.store $heap offset=24
+      local.get $t14
+      i32.const 1
+      i32.store $heap offset=28
+      local.get $t14
+      i32.const 1
+      i32.store $heap offset=32
+      block
+        loop
+          local.get $t8
+          i32.eqz
+          br_if 1
+          local.get $t9
+          call $"impl Vm.start"
+          local.set $t8
+          local.get $t4
+          local.get $t5
+          local.get $t15
+          local.get $t8
+          call $"impl string.slice"
+          local.set $t15
+          local.set $t8
+          local.get $t14
+          local.get $t8
+          local.get $t15
+          call $"impl StringBuilder.push"
+          local.get $t8
+          if
+            local.get $t8
+            call $rt:release_ref'1
+          end
+          block
+            block
+              block
+                local.get $t7
+                i32.eqz
+                br_if 1
+                br 0
+                unreachable
+              end
+              local.get $t14
+              local.get $t7
+              local.get $t2
+              call $"impl StringBuilder.push"
+              br 1
+            end
+            local.get $t3
+            local.get $t9
+            call $"impl Regex.groups_of"
+            local.set $t15
+            local.set $t8
+            local.set $t11
+            local.set $t12
+            local.get $t16
+            if
+              local.get $t16
+              i32.load $heap
+              local.get $t16
+              i32.load $heap offset=4
+              local.get $t16
+              i32.load $heap offset=8
+              local.get $t16
+              i32.load $heap offset=12
+              call $"release_value[std.regex.Captures]"
+            end
+            local.get $t0
+            i64.const 0
+            i64.store $heap offset=16
+            local.get $t0
+            i32.const 24
+            i32.add
+            local.tee $t16
+            local.get $t12
+            i32.store $heap
+            local.get $t16
+            local.get $t11
+            i32.store $heap offset=4
+            local.get $t16
+            local.get $t8
+            i32.store $heap offset=8
+            local.get $t16
+            local.get $t15
+            i32.store $heap offset=12
+            local.get $t1
+            local.get $t16
+            local.get $t14
+            call $"impl[F < ?Copy & FnMut(&Captures) -> string] Replacer for F.replace_append[std.rt_tests.stage_case.callback#closure1]"
+          end
+          local.get $t9
+          call $"impl Vm.end"
+          local.set $t15
+          local.get $t10
+          br_if 1
+          local.get $t9
+          call $advance
+          local.set $t8
+          br 0
         end
       end
+      local.get $t7
+      if
+        local.get $t7
+        call $rt:release_ref'1
+      end
+      local.get $t16
+      if
+        local.get $t16
+        i32.load $heap
+        local.get $t16
+        i32.load $heap offset=4
+        local.get $t16
+        i32.load $heap offset=8
+        local.get $t16
+        i32.load $heap offset=12
+        call $"release_value[std.regex.Captures]"
+      end
+      local.get $t3
+      local.get $t9
+      call $"impl Regex.give"
+      block
+        local.get $t9
+        i32.eqz
+        br_if 0
+        local.get $t9
+        i32.const 8
+        i32.sub
+        local.tee $t3
+        i32.load $heap
+        local.tee $t11
+        i32.const 1
+        i32.gt_u
+        global.get $tracing
+        i32.eqz
+        i32.and
+        local.get $t3
+        i32.load $heap offset=4
+        i32.const 0
+        i32.ge_s
+        i32.and
+        if
+          local.get $t3
+          local.get $t11
+          i32.const 1
+          i32.sub
+          i32.store $heap
+        else
+          local.get $t11
+          global.get $tracing
+          i32.or
+          if
+            local.get $t9
+            call $rt:release_ref'2
+          end
+        end
+      end
+      local.get $t4
+      local.get $t5
+      local.get $t15
+      local.get $t5
+      call $"impl string.slice"
+      local.set $t9
+      local.set $t3
+      local.get $t4
+      if
+        local.get $t4
+        call $rt:release_ref'1
+      end
+      local.get $t14
+      local.get $t3
+      local.get $t9
+      call $"impl StringBuilder.push"
+      local.get $t3
+      if
+        local.get $t3
+        call $rt:release_ref'1
+      end
+      local.get $t14
+      call $"impl StringBuilder.build"
+      local.get $t14
+      local.set $t9
+      block
+        local.get $t9
+        i32.eqz
+        br_if 0
+        local.get $t9
+        i32.const 8
+        i32.sub
+        local.tee $t3
+        i32.load $heap
+        local.tee $t11
+        i32.const 1
+        i32.gt_u
+        global.get $tracing
+        i32.eqz
+        i32.and
+        local.get $t3
+        i32.load $heap offset=4
+        i32.const 0
+        i32.ge_s
+        i32.and
+        if
+          local.get $t3
+          local.get $t11
+          i32.const 1
+          i32.sub
+          i32.store $heap
+        else
+          local.get $t11
+          global.get $tracing
+          i32.or
+          if
+            local.get $t9
+            call $rt:release_ref'2
+          end
+        end
+      end
+      local.set $t5
+      local.set $t4
     end
     local.get $t4
     local.get $t5
@@ -426,7 +423,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Regex.replacing[string]" (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t2 i32) (param $t3 i32) (param $t10 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t7 i64) (local $t8 i32) (local $t9 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t14 i32) (local $t15 i32)
+  (func $"impl Regex.replacing[string]" (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t2 i32) (param $t3 i32) (param $t10 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t7 i64) (local $t8 i32) (local $t9 i32) (local $t14 i32) (local $t13 i32) (local $t12 i32) (local $t15 i32) (local $t11 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -455,321 +452,97 @@
     local.get $t3
     i32.store $heap offset=4
     block
-      block
-        block
-          local.get $t4
-          local.get $t5
-          local.get $t6
-          call $"impl Regex.first_literal"
-          local.tee $t7
-          i64.const 0
-          i64.lt_s
-          if
-            br 2
-          end
+      local.get $t4
+      local.get $t5
+      local.get $t6
+      call $"impl Regex.first_literal"
+      local.tee $t7
+      i64.const 0
+      i64.lt_s
+      if
+        local.get $t1
+        if
           local.get $t1
-          call $"impl Replacer for string.no_expansion"
-          local.set $t2
-          local.tee $t3
-          local.set $t8
-          block
-            block
-              block
-                local.get $t8
-                br_if 0
-                br 1
-                unreachable
-              end
-              i32.const 1
-              local.set $t9
-              br 1
-            end
-          end
-          local.get $t9
-          if
-            i32.const 2
-            local.set $t9
-          else
-            i32.const 2
-            local.get $t4
-            i32.load $heap offset=48
-            i32.load $heap offset=4
-            i32.mul
-            local.set $t9
-          end
-          local.get $t5
-          if
-            local.get $t5
-            call $retain
-          end
-          local.get $t4
-          local.get $t5
-          local.get $t6
-          local.get $t9
-          local.get $t7
-          call $"impl Regex.take"
-          local.set $t9
-          local.get $t10
-          if (result i32)
-            local.get $t9
-            i32.const 0
-            call $locate
-          else
-            local.get $t9
-            call $advance
-          end
-          local.tee $t8
-          i32.eqz
-          if
-            local.get $t4
-            local.get $t9
-            call $"impl Regex.give"
-            br 1
-          end
-          call $"impl TextBuffer.new"
-          local.set $t11
-          local.set $t12
-          local.set $t13
-          i32.const 36
-          i32.const 1
-          call $rt:new/class-3
-          local.tee $t14
-          local.get $t13
-          i32.store $heap
-          local.get $t14
-          local.get $t12
-          i32.store $heap offset=4
-          local.get $t14
-          local.get $t11
-          i32.store $heap offset=8
-          local.get $t14
-          i32.const 1
-          i32.store $heap offset=12
-          local.get $t14
-          i32.const 1
-          i32.store $heap offset=16
-          local.get $t14
-          i32.const 1
-          i32.store $heap offset=20
-          local.get $t14
-          i32.const 1
-          i32.store $heap offset=24
-          local.get $t14
-          i32.const 1
-          i32.store $heap offset=28
-          local.get $t14
-          i32.const 1
-          i32.store $heap offset=32
-          block
-            loop
-              local.get $t8
-              i32.eqz
-              br_if 1
-              local.get $t9
-              call $"impl Vm.start"
-              local.set $t8
-              local.get $t5
-              local.get $t6
-              local.get $t15
-              local.get $t8
-              call $"impl string.slice"
-              local.set $t15
-              local.set $t8
-              local.get $t14
-              local.get $t8
-              local.get $t15
-              call $"impl StringBuilder.push"
-              local.get $t8
-              if
-                local.get $t8
-                call $rt:release_ref'1
-              end
-              block
-                block
-                  block
-                    local.get $t3
-                    i32.eqz
-                    br_if 1
-                    br 0
-                    unreachable
-                  end
-                  local.get $t14
-                  local.get $t3
-                  local.get $t2
-                  call $"impl StringBuilder.push"
-                  br 1
-                end
-                local.get $t4
-                local.get $t9
-                call $"impl Regex.groups_of"
-                local.set $t15
-                local.set $t8
-                local.set $t11
-                local.set $t12
-                local.get $t0
-                i64.const 0
-                i64.store $heap offset=16
-                local.get $t0
-                i32.const 24
-                i32.add
-                local.tee $t13
-                local.get $t12
-                i32.store $heap
-                local.get $t13
-                local.get $t11
-                i32.store $heap offset=4
-                local.get $t13
-                local.get $t8
-                i32.store $heap offset=8
-                local.get $t13
-                local.get $t15
-                i32.store $heap offset=12
-                local.get $t1
-                local.get $t13
-                local.get $t14
-                call $"impl Replacer for string.replace_append"
-                local.get $t13
-                if
-                  local.get $t13
-                  i32.load $heap
-                  local.get $t13
-                  i32.load $heap offset=4
-                  local.get $t13
-                  i32.load $heap offset=8
-                  local.get $t13
-                  i32.load $heap offset=12
-                  call $"release_value[std.regex.Captures]"
-                end
-              end
-              local.get $t9
-              call $"impl Vm.end"
-              local.set $t15
-              local.get $t10
-              br_if 1
-              local.get $t9
-              call $advance
-              local.set $t8
-              br 0
-            end
-          end
-          local.get $t3
-          if
-            local.get $t3
-            call $rt:release_ref'1
-          end
-          local.get $t1
+          i32.load $heap
+          local.tee $t1
           if
             local.get $t1
-            i32.load $heap
-            local.tee $t3
-            if
-              local.get $t3
-              call $rt:release_ref'1
-            end
-          end
-          local.get $t4
-          local.get $t9
-          call $"impl Regex.give"
-          block
-            local.get $t9
-            i32.eqz
-            br_if 0
-            local.get $t9
-            i32.const 8
-            i32.sub
-            local.tee $t4
-            i32.load $heap
-            local.tee $t2
-            i32.const 1
-            i32.gt_u
-            global.get $tracing
-            i32.eqz
-            i32.and
-            local.get $t4
-            i32.load $heap offset=4
-            i32.const 0
-            i32.ge_s
-            i32.and
-            if
-              local.get $t4
-              local.get $t2
-              i32.const 1
-              i32.sub
-              i32.store $heap
-            else
-              local.get $t2
-              global.get $tracing
-              i32.or
-              if
-                local.get $t9
-                call $rt:release_ref'2
-              end
-            end
-          end
-          local.get $t5
-          local.get $t6
-          local.get $t15
-          local.get $t6
-          call $"impl string.slice"
-          local.set $t9
-          local.set $t4
-          local.get $t5
-          if
-            local.get $t5
             call $rt:release_ref'1
           end
-          local.get $t14
-          local.get $t4
-          local.get $t9
-          call $"impl StringBuilder.push"
-          local.get $t4
+        end
+        br 1
+      end
+      local.get $t1
+      call $"impl Replacer for string.no_expansion"
+      local.set $t2
+      local.tee $t3
+      local.set $t8
+      block
+        block
+          block
+            local.get $t8
+            br_if 0
+            br 1
+            unreachable
+          end
+          i32.const 1
+          local.set $t9
+          br 1
+        end
+      end
+      local.get $t9
+      if
+        i32.const 2
+        local.set $t9
+      else
+        i32.const 2
+        local.get $t4
+        i32.load $heap offset=48
+        i32.load $heap offset=4
+        i32.mul
+        local.set $t9
+      end
+      local.get $t5
+      if
+        local.get $t5
+        call $retain
+      end
+      local.get $t4
+      local.get $t5
+      local.get $t6
+      local.get $t9
+      local.get $t7
+      call $"impl Regex.take"
+      local.set $t9
+      local.get $t10
+      if (result i32)
+        local.get $t9
+        i32.const 0
+        call $locate
+      else
+        local.get $t9
+        call $advance
+      end
+      local.tee $t8
+      i32.eqz
+      if
+        local.get $t4
+        local.get $t9
+        call $"impl Regex.give"
+        local.get $t1
+        if
+          local.get $t1
+          i32.load $heap
+          local.tee $t11
           if
-            local.get $t4
+            local.get $t11
             call $rt:release_ref'1
           end
-          local.get $t14
-          call $"impl StringBuilder.build"
-          local.get $t14
-          local.set $t9
-          block
-            local.get $t9
-            i32.eqz
-            br_if 0
-            local.get $t9
-            i32.const 8
-            i32.sub
-            local.tee $t4
-            i32.load $heap
-            local.tee $t2
-            i32.const 1
-            i32.gt_u
-            global.get $tracing
-            i32.eqz
-            i32.and
-            local.get $t4
-            i32.load $heap offset=4
-            i32.const 0
-            i32.ge_s
-            i32.and
-            if
-              local.get $t4
-              local.get $t2
-              i32.const 1
-              i32.sub
-              i32.store $heap
-            else
-              local.get $t2
-              global.get $tracing
-              i32.or
-              if
-                local.get $t9
-                call $rt:release_ref'2
-              end
-            end
-          end
-          local.set $t6
-          local.set $t5
-          br 2
+        end
+        local.get $t3
+        if
+          local.get $t3
+          call $rt:release_ref'1
         end
         block
           local.get $t9
@@ -778,27 +551,27 @@
           local.get $t9
           i32.const 8
           i32.sub
-          local.tee $t4
+          local.tee $t10
           i32.load $heap
-          local.tee $t2
+          local.tee $t4
           i32.const 1
           i32.gt_u
           global.get $tracing
           i32.eqz
           i32.and
-          local.get $t4
+          local.get $t10
           i32.load $heap offset=4
           i32.const 0
           i32.ge_s
           i32.and
           if
+            local.get $t10
             local.get $t4
-            local.get $t2
             i32.const 1
             i32.sub
             i32.store $heap
           else
-            local.get $t2
+            local.get $t4
             global.get $tracing
             i32.or
             if
@@ -807,22 +580,251 @@
             end
           end
         end
-        local.get $t3
-        if
-          local.get $t3
-          call $rt:release_ref'1
+        br 1
+      end
+      call $"impl TextBuffer.new"
+      local.set $t12
+      local.set $t13
+      local.set $t14
+      i32.const 36
+      i32.const 1
+      call $rt:new/class-3
+      local.tee $t15
+      local.get $t14
+      i32.store $heap
+      local.get $t15
+      local.get $t13
+      i32.store $heap offset=4
+      local.get $t15
+      local.get $t12
+      i32.store $heap offset=8
+      local.get $t15
+      i32.const 1
+      i32.store $heap offset=12
+      local.get $t15
+      i32.const 1
+      i32.store $heap offset=16
+      local.get $t15
+      i32.const 1
+      i32.store $heap offset=20
+      local.get $t15
+      i32.const 1
+      i32.store $heap offset=24
+      local.get $t15
+      i32.const 1
+      i32.store $heap offset=28
+      local.get $t15
+      i32.const 1
+      i32.store $heap offset=32
+      block
+        loop
+          local.get $t8
+          i32.eqz
+          br_if 1
+          local.get $t9
+          call $"impl Vm.start"
+          local.set $t8
+          local.get $t5
+          local.get $t6
+          local.get $t11
+          local.get $t8
+          call $"impl string.slice"
+          local.set $t11
+          local.set $t8
+          local.get $t15
+          local.get $t8
+          local.get $t11
+          call $"impl StringBuilder.push"
+          local.get $t8
+          if
+            local.get $t8
+            call $rt:release_ref'1
+          end
+          block
+            block
+              block
+                local.get $t3
+                i32.eqz
+                br_if 1
+                br 0
+                unreachable
+              end
+              local.get $t15
+              local.get $t3
+              local.get $t2
+              call $"impl StringBuilder.push"
+              br 1
+            end
+            local.get $t4
+            local.get $t9
+            call $"impl Regex.groups_of"
+            local.set $t11
+            local.set $t8
+            local.set $t12
+            local.set $t13
+            local.get $t0
+            i64.const 0
+            i64.store $heap offset=16
+            local.get $t0
+            i32.const 24
+            i32.add
+            local.tee $t14
+            local.get $t13
+            i32.store $heap
+            local.get $t14
+            local.get $t12
+            i32.store $heap offset=4
+            local.get $t14
+            local.get $t8
+            i32.store $heap offset=8
+            local.get $t14
+            local.get $t11
+            i32.store $heap offset=12
+            local.get $t1
+            local.get $t14
+            local.get $t15
+            call $"impl Replacer for string.replace_append"
+            local.get $t14
+            if
+              local.get $t14
+              i32.load $heap
+              local.get $t14
+              i32.load $heap offset=4
+              local.get $t14
+              i32.load $heap offset=8
+              local.get $t14
+              i32.load $heap offset=12
+              call $"release_value[std.regex.Captures]"
+            end
+          end
+          local.get $t9
+          call $"impl Vm.end"
+          local.set $t11
+          local.get $t10
+          br_if 1
+          local.get $t9
+          call $advance
+          local.set $t8
+          br 0
         end
+      end
+      local.get $t3
+      if
+        local.get $t3
+        call $rt:release_ref'1
       end
       local.get $t1
       if
         local.get $t1
         i32.load $heap
-        local.tee $t4
+        local.tee $t10
         if
-          local.get $t4
+          local.get $t10
           call $rt:release_ref'1
         end
       end
+      local.get $t4
+      local.get $t9
+      call $"impl Regex.give"
+      block
+        local.get $t9
+        i32.eqz
+        br_if 0
+        local.get $t9
+        i32.const 8
+        i32.sub
+        local.tee $t10
+        i32.load $heap
+        local.tee $t4
+        i32.const 1
+        i32.gt_u
+        global.get $tracing
+        i32.eqz
+        i32.and
+        local.get $t10
+        i32.load $heap offset=4
+        i32.const 0
+        i32.ge_s
+        i32.and
+        if
+          local.get $t10
+          local.get $t4
+          i32.const 1
+          i32.sub
+          i32.store $heap
+        else
+          local.get $t4
+          global.get $tracing
+          i32.or
+          if
+            local.get $t9
+            call $rt:release_ref'2
+          end
+        end
+      end
+      local.get $t5
+      local.get $t6
+      local.get $t11
+      local.get $t6
+      call $"impl string.slice"
+      local.set $t9
+      local.set $t10
+      local.get $t5
+      if
+        local.get $t5
+        call $rt:release_ref'1
+      end
+      local.get $t15
+      local.get $t10
+      local.get $t9
+      call $"impl StringBuilder.push"
+      local.get $t10
+      if
+        local.get $t10
+        call $rt:release_ref'1
+      end
+      local.get $t15
+      call $"impl StringBuilder.build"
+      local.get $t15
+      local.set $t9
+      block
+        local.get $t9
+        i32.eqz
+        br_if 0
+        local.get $t9
+        i32.const 8
+        i32.sub
+        local.tee $t10
+        i32.load $heap
+        local.tee $t4
+        i32.const 1
+        i32.gt_u
+        global.get $tracing
+        i32.eqz
+        i32.and
+        local.get $t10
+        i32.load $heap offset=4
+        i32.const 0
+        i32.ge_s
+        i32.and
+        if
+          local.get $t10
+          local.get $t4
+          i32.const 1
+          i32.sub
+          i32.store $heap
+        else
+          local.get $t4
+          global.get $tracing
+          i32.or
+          if
+            local.get $t9
+            call $rt:release_ref'2
+          end
+        end
+      end
+      local.set $t6
+      local.set $t5
     end
     local.get $t5
     local.get $t6

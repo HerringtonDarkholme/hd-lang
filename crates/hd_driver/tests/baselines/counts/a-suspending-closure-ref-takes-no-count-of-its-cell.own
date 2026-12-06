@@ -66,16 +66,17 @@ fn local!() -> i64:
 > app/main/local
 >   local $0 run: closure fn!() -> i64 [:= read assigned]
 >   local $1 tally: Tally [read assigned captured captured-assigned]
->   %0 = Retain %14 Cold row #0 : ()
->   %1 = Retain %14 Materialize row #0 : ()
->   %2 = Release %14 FrameDrop row #2 : ()
->   %3 = Release %25 FrameDrop child #2 : ()
->   %4 = Release %14 FrameDrop child #2 : ()
+>   %0 = Retain %15 Cold row #0 : ()
+>   %1 = Retain %15 Materialize row #0 : ()
+>   %2 = Release %15 FrameDrop row #2 : ()
+>   %3 = Release %26 FrameDrop child #2 : ()
+>   %4 = Release %15 FrameDrop child #2 : ()
 >   %6 = Box #1 #1 : ()
->   %14 = Block %12 : i64
->   %15 = Closure #1 : closure fn!() -> i64
->   %16 = Store [$0] %15 : ()
->   %25 = Block %20 : i64
+>   %14 = Drop [$1] : ()
+>   %15 = Block %12 : i64
+>   %16 = Closure #1 : closure fn!() -> i64
+>   %17 = Store [$0] %16 : ()
+>   %26 = Block %21 : i64
         let mut tally = Tally { n: 0 }
 >   %5 = NewStruct [0:i64] : Tally
 >   %7 = Store [$1] %5 : ()
@@ -84,25 +85,25 @@ fn local!() -> i64:
 >   %9 = Await app/main/bump[] (%8) : ()
 >   %10 = Release %9 Operation child #2 : ()
 >   %11 = LoanEnd [%8] : ()
->   %31 = Drop [$1] : ()
->   %32 = Return - #2 : never
+>   %32 = Drop [$1] : ()
+>   %33 = Return - #2 : never
         tally.n
 >   %12 = Read copy [$1 .n] : i64
 >   %13 = Drop [$1] : ()
     run!()
->   %17 = Read move [$0] : closure fn!() -> i64
->   %18 = Intrinsic Empty [] : ()
->   %19 = CallValue %17 [] : Suspend[i64]
->   %20 = AwaitValue %19 : i64
->   %21 = Release %20 Operation child #2 : ()
->   %22 = Retain %20 Operation child #0 : ()
->   %23 = Drop [%19] : ()
->   %24 = Drop [%17] : ()
+>   %18 = Read move [$0] : closure fn!() -> i64
+>   %19 = Intrinsic Empty [] : ()
+>   %20 = CallValue %18 [] : Suspend[i64]
+>   %21 = AwaitValue %20 : i64
+>   %22 = Release %21 Operation child #2 : ()
+>   %23 = Retain %21 Operation child #0 : ()
+>   %24 = Drop [%20] : ()
+>   %25 = Drop [%18] : ()
 >   exit sub 1 drops [$1]
 >   storage sub 1: $1 cell
 >   summary none
 >   cancel %9 releases [%8 %2147483649 %4294967295]
->   cancel %20 releases [%17 %19 %4294967295]
+>   cancel %21 releases [%18 %20 %4294967295]
 
 fn shared!() -> i64:
     let mut tally = Tally { n: 0 }

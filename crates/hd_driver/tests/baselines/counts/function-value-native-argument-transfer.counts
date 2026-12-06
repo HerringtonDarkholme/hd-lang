@@ -264,6 +264,8 @@ pub fn main!() -> void $ Clock:
     plain_controls()
 > std/rt_tests.stage_case/main
 >   release *mut i32 (last use)
+>   release *mut i32 (last use)
+>   release List[bool] (last use)
 > std/rt_tests.stage_case/main
 >   release counted reference (last use)
 >   release counted reference (last use)

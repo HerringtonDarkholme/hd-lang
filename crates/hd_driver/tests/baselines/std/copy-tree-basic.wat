@@ -5,53 +5,50 @@
   (import "fixture" "impl[T, E < Display] Result[T, E].expect[(), std.fs.CopyTreeError]" (func $"impl[T, E < Display] Result[T, E].expect[(), std.fs.CopyTreeError]" (param i32 i32 i32 i32 i32 i32 i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t4 i32) (local $t2 i32) (local $t0 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     block
+      ;; ...
       block
-        ;; ...
-        block
     ;; 14 |         copy_dir_all!(Path("source"), Path("destination")).expect("copy tree")
-          i32.const 968 ;; &"source"
-          i32.const 6
-          local.set $t0
-          local.set $t0
-          i32.const 974 ;; &"destination"
-          i32.const 11
-          local.set $t1
-          local.set $t1
-          local.get $t0
-          i32.const 6
-          local.get $t1
-          i32.const 11
-          local.get $t2
-          i32.const 2996 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive, rt:drive]
-          local.get $t3
-          i32.const 3028 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive]
-          call $copy_dir_all
-          local.set $t4
-          local.set $t5
-          local.set $t6
-          local.set $t7
-          local.set $t8
-          i32.const 0
-          local.tee $t0
-          local.tee $t0
-          local.tee $t1
-          local.set $t1
-          local.get $t8
-          local.get $t7
-          local.get $t6
-          local.get $t5
-          local.get $t4
-          i32.const 985 ;; &"copy tree"
-          i32.const 9
-          call $"impl[T, E < Display] Result[T, E].expect[(), std.fs.CopyTreeError]"
-          i32.const 0
-          local.tee $t8
-          local.tee $t7
-          local.tee $t6
-          local.tee $t5
-          local.set $t4
-        end
-        ;; ...
+        i32.const 968 ;; &"source"
+        i32.const 6
+        local.set $t0
+        local.set $t0
+        i32.const 974 ;; &"destination"
+        i32.const 11
+        local.set $t1
+        local.set $t1
+        local.get $t0
+        i32.const 6
+        local.get $t1
+        i32.const 11
+        local.get $t2
+        i32.const 2996 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive, rt:drive]
+        local.get $t3
+        i32.const 3028 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive]
+        call $copy_dir_all
+        local.set $t4
+        local.set $t5
+        local.set $t6
+        local.set $t7
+        local.set $t8
+        i32.const 0
+        local.tee $t0
+        local.tee $t0
+        local.tee $t1
+        local.set $t1
+        local.get $t8
+        local.get $t7
+        local.get $t6
+        local.get $t5
+        local.get $t4
+        i32.const 985 ;; &"copy tree"
+        i32.const 9
+        call $"impl[T, E < Display] Result[T, E].expect[(), std.fs.CopyTreeError]"
+        i32.const 0
+        local.tee $t8
+        local.tee $t7
+        local.tee $t6
+        local.tee $t5
+        local.set $t4
       end
       ;; ...
     end
@@ -63,53 +60,50 @@
   (import "fixture" "impl[T, E < Display] Result[T, E].expect[(), std.fs.CopyTreeError]" (func $"impl[T, E < Display] Result[T, E].expect[(), std.fs.CopyTreeError]" (param i32 i32 i32 i32 i32 i32 i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t4 i32) (local $t2 i32) (local $t0 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     block
+      ;; ...
       block
-        ;; ...
-        block
     ;; 14 |         copy_dir_all!(Path("source"), Path("destination")).expect("copy tree")
-          i32.const 974 ;; &"source"
-          i32.const 6
-          local.set $t0
-          local.set $t0
-          i32.const 980 ;; &"destination"
-          i32.const 11
-          local.set $t1
-          local.set $t1
-          local.get $t0
-          i32.const 6
-          local.get $t1
-          i32.const 11
-          local.get $t2
-          i32.const 3348 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive, rt:drive]
-          local.get $t3
-          i32.const 3380 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive]
-          call $copy_dir_all
-          local.set $t4
-          local.set $t5
-          local.set $t6
-          local.set $t7
-          local.set $t8
-          i32.const 0
-          local.tee $t0
-          local.tee $t0
-          local.tee $t1
-          local.set $t1
-          local.get $t8
-          local.get $t7
-          local.get $t6
-          local.get $t5
-          local.get $t4
-          i32.const 991 ;; &"copy tree"
-          i32.const 9
-          call $"impl[T, E < Display] Result[T, E].expect[(), std.fs.CopyTreeError]"
-          i32.const 0
-          local.tee $t8
-          local.tee $t7
-          local.tee $t6
-          local.tee $t5
-          local.set $t4
-        end
-        ;; ...
+        i32.const 974 ;; &"source"
+        i32.const 6
+        local.set $t0
+        local.set $t0
+        i32.const 980 ;; &"destination"
+        i32.const 11
+        local.set $t1
+        local.set $t1
+        local.get $t0
+        i32.const 6
+        local.get $t1
+        i32.const 11
+        local.get $t2
+        i32.const 3348 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive, rt:drive]
+        local.get $t3
+        i32.const 3380 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive]
+        call $copy_dir_all
+        local.set $t4
+        local.set $t5
+        local.set $t6
+        local.set $t7
+        local.set $t8
+        i32.const 0
+        local.tee $t0
+        local.tee $t0
+        local.tee $t1
+        local.set $t1
+        local.get $t8
+        local.get $t7
+        local.get $t6
+        local.get $t5
+        local.get $t4
+        i32.const 991 ;; &"copy tree"
+        i32.const 9
+        call $"impl[T, E < Display] Result[T, E].expect[(), std.fs.CopyTreeError]"
+        i32.const 0
+        local.tee $t8
+        local.tee $t7
+        local.tee $t6
+        local.tee $t5
+        local.set $t4
       end
       ;; ...
     end
@@ -120,31 +114,29 @@
   (import "fixture" "copy_dir_all" (func $copy_dir_all (param i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "impl[T, E < Display] Result[T, E].expect[(), std.fs.CopyTreeError]" (func $"impl[T, E < Display] Result[T, E].expect[(), std.fs.CopyTreeError]" (param i32 i32 i32 i32 i32 i32 i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t4 i32) (local $t1 i32) (local $t2 i32) (local $t0 i32)
-    block
-      ;; ...
+    ;; ...
     ;; 14 |         copy_dir_all!(Path("source"), Path("destination")).expect("copy tree")
-      i32.const 1087 ;; &"source"
-      i32.const 6
-      i32.const 1093 ;; &"destination"
-      i32.const 11
-      ;; ...
-      i32.const 2964 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive, rt:drive]
-      ;; ...
-      i32.const 2996 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive]
-      call $copy_dir_all
-      local.set $t0
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      local.tee $t4
-      local.get $t3
-      local.get $t2
-      local.get $t1
-      local.get $t0
-      i32.const 1104 ;; &"copy tree"
-      i32.const 9
-      call $"impl[T, E < Display] Result[T, E].expect[(), std.fs.CopyTreeError]"
-      ;; ...
-    end
+    i32.const 1087 ;; &"source"
+    i32.const 6
+    i32.const 1093 ;; &"destination"
+    i32.const 11
+    ;; ...
+    i32.const 2964 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive, rt:drive]
+    ;; ...
+    i32.const 2996 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive]
+    call $copy_dir_all
+    local.set $t0
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.tee $t4
+    local.get $t3
+    local.get $t2
+    local.get $t1
+    local.get $t0
+    i32.const 1104 ;; &"copy tree"
+    i32.const 9
+    call $"impl[T, E < Display] Result[T, E].expect[(), std.fs.CopyTreeError]"
+    ;; ...
   )
 )

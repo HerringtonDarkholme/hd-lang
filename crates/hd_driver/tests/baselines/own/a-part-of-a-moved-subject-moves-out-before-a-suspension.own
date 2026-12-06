@@ -58,33 +58,34 @@ impl C:
 >   local $3 update: *mut Query [read assigned]
 >   local $4 extract: *mut Query? [read assigned]
 >   local $5 x: *mut Query [read assigned]
->   %0 = Retain %84 Cold local $0 #0 : ()
->   %1 = Retain %84 Entry local $0 #0 : ()
->   %2 = Retain %84 Cold local $1 #0 : ()
->   %3 = Retain %84 Entry local $1 #0 : ()
->   %4 = Retain %84 Cold referent $0 #8 : ()
->   %5 = Release %84 FrameDrop referent $0 #2 : ()
->   %6 = Release %84 Exit referent $0 #8 : ()
+>   %0 = Retain %94 Cold local $0 #0 : ()
+>   %1 = Retain %94 Entry local $0 #0 : ()
+>   %2 = Retain %94 Cold local $1 #0 : ()
+>   %3 = Retain %94 Entry local $1 #0 : ()
+>   %4 = Retain %94 Cold referent $0 #8 : ()
+>   %5 = Release %94 FrameDrop referent $0 #2 : ()
+>   %6 = Release %94 Exit referent $0 #8 : ()
         match body:
->   %7 = Release %84 FrameDrop child #2 : ()
+>   %7 = Release %94 FrameDrop child #2 : ()
 >   %8 = Read move [$1] : Body
 >   %9 = Intrinsic Empty [] : ()
->   %62 = Drop [$4] : ()
->   %78 = Block - : never
->   %79 = Match %8 [%78 %23 %63] : ()
->   %80 = Drop [$0] : ()
->   %82 = Drop [$0] : ()
->   %83 = Drop [$1] : ()
->   %84 = Block %81 : Result[(), string]
->   %97 = Intrinsic ParamOwned [0:i32] : bool
->   %98 = Drop [$0] : ()
->   %99 = Block - : ()
->   %100 = If %97 [%99 -] : ()
->   %101 = Intrinsic ParamOwned [1:i32] : bool
->   %102 = Drop [$1] : ()
->   %103 = Block - : ()
->   %104 = If %101 [%103 -] : ()
->   %105 = Block - : ()
+>   %71 = Drop [$4] : ()
+>   %87 = Block - : never
+>   %88 = Match %8 [%87 %26 %72] : ()
+>   %89 = Drop [$0] : ()
+>   %91 = Drop [$0] : ()
+>   %92 = Drop [$1] : ()
+>   %93 = Drop [$4] : ()
+>   %94 = Block %90 : Result[(), string]
+>   %110 = Intrinsic ParamOwned [0:i32] : bool
+>   %111 = Drop [$0] : ()
+>   %112 = Block - : ()
+>   %113 = If %110 [%112 -] : ()
+>   %114 = Intrinsic ParamOwned [1:i32] : bool
+>   %115 = Drop [$1] : ()
+>   %116 = Block - : ()
+>   %117 = If %114 [%116 -] : ()
+>   %118 = Block - : ()
             .Bind(r) => self.add!(r)?
 >   %10 = Read borrow [$0] : &mut C
 >   %11 = Read move [$2] : *mut Query
@@ -96,68 +97,75 @@ impl C:
 >   %17 = Read move [%13 as #1 .0] : string
 >   %18 = Intrinsic Empty [] : ()
 >   %19 = NewVariant #1 [%17] : Result[(), string]
->   %20 = Return %19 : never
->   %21 = Block - : never
->   %22 = SwitchTag %13 [#0 %16 %21] : ()
->   %23 = Block - : ()
->   %64 = Read move [%8 as #0 .0] : *mut Query
->   %65 = Intrinsic Empty [] : ()
->   %66 = Store [$2] %64 : ()
->   %68 = Block - : never
->   %77 = SwitchTag %8 [#0 %68 %76] : never
+>   %20 = Drop [$0] : ()
+>   %21 = Drop [$1] : ()
+>   %22 = Drop [$4] : ()
+>   %23 = Return %19 : never
+>   %24 = Block - : never
+>   %25 = SwitchTag %13 [#0 %16 %24] : ()
+>   %26 = Block - : ()
+>   %73 = Read move [%8 as #0 .0] : *mut Query
+>   %74 = Intrinsic Empty [] : ()
+>   %75 = Store [$2] %73 : ()
+>   %77 = Block - : never
+>   %86 = SwitchTag %8 [#0 %77 %85] : never
             .Each(update, extract) =>
->   %69 = Read move [%8 as #1 .0] : *mut Query
->   %70 = Intrinsic Empty [] : ()
->   %71 = Store [$3] %69 : ()
->   %72 = Read move [%8 as #1 .1] : *mut Query?
->   %73 = Intrinsic Empty [] : ()
->   %74 = Store [$4] %72 : ()
+>   %78 = Read move [%8 as #1 .0] : *mut Query
+>   %79 = Intrinsic Empty [] : ()
+>   %80 = Store [$3] %78 : ()
+>   %81 = Read move [%8 as #1 .1] : *mut Query?
+>   %82 = Intrinsic Empty [] : ()
+>   %83 = Store [$4] %81 : ()
                 self.add!(update)?
->   %24 = Read borrow [$0] : &mut C
->   %25 = Read move [$3] : *mut Query
->   %26 = Intrinsic Empty [] : ()
->   %27 = Await app/main/impl C.add[] (%24, %25) : Result[(), string]
->   %28 = Release %27 Operation child #2 : ()
->   %29 = Read copy [%27 as #0 .0] : ()
->   %30 = Block %29 : ()
->   %31 = Read move [%27 as #1 .0] : string
->   %32 = Intrinsic Empty [] : ()
->   %33 = NewVariant #1 [%31] : Result[(), string]
->   %34 = Return %33 : never
->   %35 = Block - : never
->   %36 = SwitchTag %27 [#0 %30 %35] : ()
->   %63 = Block - : ()
+>   %27 = Read borrow [$0] : &mut C
+>   %28 = Read move [$3] : *mut Query
+>   %29 = Intrinsic Empty [] : ()
+>   %30 = Await app/main/impl C.add[] (%27, %28) : Result[(), string]
+>   %31 = Release %30 Operation child #2 : ()
+>   %32 = Read copy [%30 as #0 .0] : ()
+>   %33 = Block %32 : ()
+>   %34 = Read move [%30 as #1 .0] : string
+>   %35 = Intrinsic Empty [] : ()
+>   %36 = NewVariant #1 [%34] : Result[(), string]
+>   %37 = Drop [$0] : ()
+>   %38 = Drop [$1] : ()
+>   %39 = Drop [$4] : ()
+>   %40 = Return %36 : never
+>   %41 = Block - : never
+>   %42 = SwitchTag %30 [#0 %33 %41] : ()
+>   %72 = Block - : ()
                 match extract:
->   %37 = Read borrow [$4] : *mut Query?
->   %60 = Block - : never
->   %61 = Match %37 [%60 %51 %52] : ()
+>   %43 = Read borrow [$4] : *mut Query?
+>   %69 = Block - : never
+>   %70 = Match %43 [%69 %60 %61] : ()
                     .Some(x) => self.add!(x)?
->   %38 = Read borrow [$0] : &mut C
->   %39 = Read copy [$5] : *mut Query
->   %40 = Retain %39 Value #0 : ()
->   %41 = Await app/main/impl C.add[] (%38, %39) : Result[(), string]
->   %42 = Release %41 Operation child #2 : ()
->   %43 = Read copy [%41 as #0 .0] : ()
->   %44 = Block %43 : ()
->   %45 = Read move [%41 as #1 .0] : string
->   %46 = Intrinsic Empty [] : ()
->   %47 = NewVariant #1 [%45] : Result[(), string]
->   %48 = Return %47 : never
->   %49 = Block - : never
->   %50 = SwitchTag %41 [#0 %44 %49] : ()
->   %51 = Block - : ()
->   %53 = Read borrow [%37 as #1 .0] : *mut Query
->   %54 = Store [$5] %53 : ()
->   %56 = Block - : never
->   %59 = SwitchTag %37 [#1 %56 %58] : never
+>   %44 = Read borrow [$0] : &mut C
+>   %45 = Read copy [$5] : *mut Query
+>   %46 = Retain %45 Value #0 : ()
+>   %47 = Await app/main/impl C.add[] (%44, %45) : Result[(), string]
+>   %48 = Release %47 Operation child #2 : ()
+>   %49 = Read copy [%47 as #0 .0] : ()
+>   %50 = Block %49 : ()
+>   %51 = Read move [%47 as #1 .0] : string
+>   %52 = Intrinsic Empty [] : ()
+>   %53 = NewVariant #1 [%51] : Result[(), string]
+>   %54 = Drop [$0] : ()
+>   %55 = Drop [$1] : ()
+>   %56 = Drop [$4] : ()
+>   %57 = Return %53 : never
+>   %58 = Block - : never
+>   %59 = SwitchTag %47 [#0 %50 %58] : ()
+>   %60 = Block - : ()
+>   %62 = Read borrow [%43 as #1 .0] : *mut Query
+>   %63 = Store [$5] %62 : ()
+>   %65 = Block - : never
+>   %68 = SwitchTag %43 [#1 %65 %67] : never
                     .None => pass
->   %52 = Block - : ()
+>   %61 = Block - : ()
         .Ok(())
->   %81 = NewVariant #0 [-] : Result[(), string]
+>   %90 = NewVariant #0 [-] : Result[(), string]
 >   exit sub 0 drops [$0 $1 $4]
->   exit sub 0 nodes: %92 -> out, %94 -> %92, %96 -> %94
->   exit sub 0 entries: %20 -> %96, %34 -> %96, %48 -> %96, %85 -> %96, %87 -> %96, %89 -> %96
->   cancel %13 releases [%4294967295]
->   cancel %27 releases [%4294967295]
->   cancel %41 releases [%4294967295]
->   cancel %84 releases [%16 %97 %16 %101]
+>   cancel %13 releases [%2147483648 %2147483649 %2147483652 %4294967295]
+>   cancel %30 releases [%2147483648 %2147483649 %2147483652 %4294967295]
+>   cancel %47 releases [%2147483648 %2147483649 %2147483652 %4294967295]
+>   cancel %94 releases [%16 %110 %16 %114]

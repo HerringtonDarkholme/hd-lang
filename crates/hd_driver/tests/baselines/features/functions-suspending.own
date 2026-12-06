@@ -97,12 +97,10 @@ fn run_twice!(body: fn!() -> string) -> usize:
 >   %44 = If %41 [%43 -] : ()
 >   %45 = Block - : ()
 >   exit sub 0 drops [$0]
->   exit sub 0 nodes: %40 -> out
->   exit sub 0 entries: %33 -> %40, %37 -> %40
 >   storage sub 0: $1 cell, $2 cell
 >   summary none
->   cancel %5 releases [%4 %4294967295]
->   cancel %18 releases [%15 %17 %4294967295]
+>   cancel %5 releases [%4 %2147483648 %4294967295]
+>   cancel %18 releases [%15 %17 %2147483648 %4294967295]
 >   cancel %31 releases [%16 %41]
 
 fn closure_bang!(key: string) -> usize:

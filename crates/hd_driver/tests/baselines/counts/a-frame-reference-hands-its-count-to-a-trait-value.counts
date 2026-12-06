@@ -21,6 +21,7 @@ pub fn main!() -> void $ Console + Clock:
 >   retain *mut app.main.Counter (stored)
 >   release counted reference (last use)
 >   release string (last use)
+>   release *mut app.main.Counter (last use)
 > app/main/main
 >   release counted reference (last use)
 >   release counted reference (last use)
