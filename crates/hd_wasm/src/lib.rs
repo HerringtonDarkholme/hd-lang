@@ -347,16 +347,19 @@ pub struct StoredUnit {
 /// encoded by the store; `None` where it may not be stored.
 pub type SummaryReads = Option<std::sync::Arc<[u8]>>;
 
-/// Runs `f`, recording its reads when the link has a unit store.
-pub(crate) fn recorded<T>(input: &Input<'_>, f: impl FnOnce() -> T) -> (T, SummaryReads) {
+/// Runs `f`, recording its reads when the link has a unit store. A store
+/// that does not run `f` leaves it unrecorded, so its result is never
+/// stored.
+pub(crate) fn recorded<T>(input: &Input<'_>, mut f: impl FnMut() -> T) -> (T, SummaryReads) {
     let Some(store) = input.units else {
         return (f(), None);
     };
-    let mut f = Some(f);
     let mut out = None;
-    let reads = store.record(&mut || out = f.take().map(|f| f()));
-    // ruled out: `record` runs its argument once.
-    (out.expect("a recorded step ran"), reads)
+    let reads = store.record(&mut || out = Some(f()));
+    match out {
+        Some(value) => (value, reads),
+        None => (f(), None),
+    }
 }
 
 /// [`UnitStore::absorb`] of `reads`, when the link has a unit store.
