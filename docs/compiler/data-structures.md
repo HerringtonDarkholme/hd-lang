@@ -1,7 +1,5 @@
 # New Compiler Design: Core Data Structures
 
-Status: design record; may lag the code. The code and the spec win.
-
 Part of the [compiler design](ARCHITECTURE.md).
 
 ## 3. Core Data Structures
@@ -322,7 +320,7 @@ and trait values, from counts inside it.
   the one append lock. Zig differs: it keeps one item list per thread
   (`locals: []Local`), puts the thread id in the top bits of each
   `Index`, and shards and locks only the dedup maps. hd's one lock has
-  not shown as a cost in serial runs (compile-time audit 2026-11-14, C9).
+  not shown as a cost in serial runs.
 - **Constants are not in the pool**, except an evaluated const generic
   argument (`Const`: its scalar type and value), which is part of a
   type's identity. TIR keeps each body's constants as
@@ -625,8 +623,7 @@ entry-local tables (§3.20.2), the item index and records, then exports.
 Reading an entry decodes its tables and item index; `Items::get` decodes
 each record once, on first use (`Items::decoded`).
 
-- **Index scans.** The passes that used to scan every item read the
-  index instead: each item's tag marks an impl (and its kind) or a
+- **Index scans.** The passes read the index rather than every item: each item's tag marks an impl (and its kind) or a
   trait, so coherence's `Universe`, the solver's impl tables, the
   conflict checks, template lookup and the method index decode only
   those records.

@@ -1,8 +1,7 @@
 # New Compiler: Type Checking
 
-Status: design record; may lag the code. The code and the spec win.
-Checked against the code at 3209d690: notes marked "Implementation
-differs" say where the code does less than this design.
+Notes marked "Implementation differs" say where the code does less than
+this design.
 
 This document details the body checker of the new compiler. It refines
 these sections of [COMPILER_DESIGN.md](../../docs/compiler/design-overview.md):
@@ -605,7 +604,7 @@ checks.
 **The per-site trial memo.** Nested calls multiply trials, so each call
 site would keep its trial outcomes keyed by the call's node, the
 candidate's index and the canonical expected and argument types. Not
-built yet, and parked with perf work (owner, 2026-11-21). Until then nested instantiation choices whose outer
+built yet, and parked with perf work (owner). Until then nested instantiation choices whose outer
 candidates repeat the inner context cost sites × candidates per level,
 and fuel ends the worst cases.
 
@@ -663,10 +662,9 @@ it (`sub_flags::GENERIC`).
 the node it arose at and what it decides (`Waiting::Bound`, `Call` or
 `Project`). The goals a statement created are settled at the end of that
 statement (`settle_waiting`); bounds and whatever still waits are settled
-at the end of the body, in passes until no pass settles a goal. This
-replaces the design's per-variable watch lists: retrying at fixed points
-needs no wake queue, and each goal is retried a bounded number of times,
-so it is simpler at no extra cost.
+at the end of the body, in passes until no pass settles a goal. Not
+per-variable watch lists: retrying at fixed points needs no wake queue,
+and each goal is retried a bounded number of times.
 
 ### 2.8 Empty Collections
 
@@ -1022,9 +1020,8 @@ is the reference. In short:
 5. Codegen picks providers from the callee's signature row, so no TIR
    is patched afterwards.
 
-This is better than the earlier design's pending rows and provider
-patching: no type or call is rewritten after its body is checked, and
-the solve still never rechecks a body (TC-4). Its one gap: a closure or
+No type or call is rewritten after its body is checked, and the solve
+never rechecks a body (TC-4). Its one gap: a closure or
 function value of a group member still being checked is a structured
 "not implemented".
 
@@ -1637,13 +1634,6 @@ values before the checks read them (`src/regions.rs`, generators in
 region variables live in a side table parallel to each type's reference
 slots. The type pool and the interface cache are untouched.
 
-The design and its staging were accepted on 2026-10-29 and 2026-10-30;
-the studies are in git history at 7ccbb4ea8, `docs/future-work/LIFETIME_SOLVER.md` (solver slices S1 to S12, with the
-check-time measurements of tier 2) and
-at 7ccbb4ea8 `docs/future-work/RETURNED_REFERENCES_PATH.md` (stages 1 to 9).
-The parked remainder (view types, phantom markers) is in git history at
-e0d2b88607, `docs/future-work/RETURNED_REFERENCES_PATH.md`.
-
 ### 15.1 Regions
 
 **Region slots.** A type's slots are each local `&` and `&mut` outside a
@@ -1724,9 +1714,8 @@ no table.
 
 # New Compiler: The Trait Solver
 
-Status: design record; may lag the code. The code and the spec win.
-Checked against the code at 3209d690: notes marked "Implementation
-differs" say where the code does less than this design.
+Notes marked "Implementation differs" say where the code does less than
+this design.
 
 This document details the trait solver of the new compiler. It implements
 the interface that [crates/hd_check/DESIGN.md (type checking) §1.6](#16-the-trait-solver-interface)

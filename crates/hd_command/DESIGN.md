@@ -1,7 +1,5 @@
 # New Compiler Design: Command Flows
 
-Status: design record; may lag the code. The code and the spec win.
-
 Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 
 ## 7. Command Flows

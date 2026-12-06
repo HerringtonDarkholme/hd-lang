@@ -1,7 +1,5 @@
 # New Compiler Design: Cache
 
-Status: design record; may lag the code. The code and the spec win.
-
 Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 
 ## 5. Cache
@@ -25,7 +23,7 @@ says.
 
 | Kind | Content | Written by | Read by |
 | --- | --- | --- | --- |
-| `iface` | nothing since #2723: a unit's interface is its row of its source set's `depfiles` record. The kind stays so that a disk index an earlier hd wrote still reads as valid | none | none |
+| `iface` | nothing: a unit's interface is its row of its source set's `depfiles` record. The kind keeps old disk indexes valid | none | none |
 | `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), test registrations, the init summary, `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text, #2423); a REPL input adds its bindings | `ModuleFinish` | output, `InitOrder`, D2, `hd check --tests`, `hd test` |
 | `parse` | empty: its presence says a file's bytes parse with no diagnostic | `ModulePrep` | `ModulePrep`, before trusting a `check` hit |
 | `graph` | one entry per package run for the overlap findings and every unit's init order, keyed by their part keys; one entry per package for the coherence rows (§5.3); empty, per source set and unit-row content (`rows_claim_key`): its presence says a run published those unit rows | the last of `Coherence` and the `InitOrder`s to finish; `Coherence` for the rows; a set's last `UnitIface` or `HeaderCheck` | output, `PackageResult`, D2; `Coherence`; `UnitGraph` |
@@ -59,12 +57,9 @@ sections it needs.
   `Coherence` then checks again only the traits whose `coh_key` changed
   (§5.3). `Coherence` runs after `PackageResult`, so the key can hold
   both kinds of part.
-- **Init order stays a part.** Measured on 2026-10-16 (#177; a generated
-  package of 24 units with a two-module init cycle each, 28 init
-  parts, dev build, median of 20 warm runs): computing the parts' keys
-  and reading the runs costs about 4.5 µs per unit, and running
-  `InitOrder` instead about 8.4 µs. The earlier measurement, 7.1 µs
-  cached against 1.0 µs, was of one entry per unit, gone since #249.
+- **Init order stays a part.** Computing the parts' keys and reading the
+  runs costs about 4.5 µs per unit, and running `InitOrder` instead about
+  8.4 µs (#177).
 
 ### 5.3 Key Composition
 
@@ -158,7 +153,7 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   dependency names.
 - **A REPL input keeps its closure.** Its session scope reads the
   earlier inputs outside the `World`, so its `iface_key` lists every
-  other unit of its closure with its deep hash, as before #248, and its
+  other unit of its closure with its deep hash, and its
   row's read list is not consulted.
 - **What a recorded read costs.** A warm `UnitIface` reads its row of
   the set's record, which a run reads once; the record is written only
@@ -642,281 +637,6 @@ Portable-Wasm execution caches machine code function by function, one
 keys. Their loader confines unsafe deserialization to the native-artifact
 boundary; it maps the open file without translating Wasm. See
 [compile caches](../../docs/compiler/engines-and-test-runner.md#182-compile-caches).
-
-#### 5.4.1 Historical Packing Experiment (#751, 2026-10-22)
-
-**Historical outcome.** Recommended immutable per-run packs with a shared
-index (A) for the production follow-up measured in §5.4.2. The experiment
-beat the loose-file control in store time on both workloads. That design-only
-commit kept the production loose-file store; the temporary prototype
-established useful headroom, not a production-ready format or a large-cache
-result. The owner ruled out per-module packs (B):
-`CacheStore` has no module provenance, and Iface/Graph/Link do not describe
-module records. Loose files (C) are the control A must beat. This follows the
-[measurement-first decision](https://github.com/HerringtonDarkholme/hd-lang/issues/751#issuecomment-6349274346).
-
-**Method.** Base `f64b9a814da07e32ca8fa39a1e663c4be5d3e911`, macOS arm64,
-release compiler, `hd build --release --jobs 1 --engine node`, separately on
-`bench/study/json.hd` and `nbody.hd` copied into fixed scratch packages. Cold
-means an empty `HD_CACHE`, including std; edit appends one unused function;
-no-edit reuses that cache and leaves the edited file untouched. Each cohort
-has 15 samples per program, state and binary, alternating program and binary
-order. Child process wall and CPU use `monotonic_ns` and `wait4`. The first
-cohort pairs unmodified and instrumented loose stores; the second pairs an
-instrumented loose control and the instrumented packed prototype. All
-instrumentation and prototype Rust changes were restored byte for byte and
-are absent from this commit.
-
-Timers aggregate call counts and elapsed wall time in memory and print once
-at CLI exit. Store time sums the non-overlapping deferred get, deferred put,
-deferred touch, deferred flush and disk settlement scopes. Nested disk
-get/put, index load/merge and GC timings explain that total; they are not
-added again. With one job this measures synchronous store work, including
-queued-byte copies, flush and eviction before process exit. It is **not** a
-syscall-only percentage or CPU attribution. Observer output and process
-startup are outside those scopes. The old 7.6%/14.5% syscall shares from
-`b4c5768e3` are not the current measurement.
-
-**Current loose-store attribution.** Medians in ms; share is the median of
-per-build store-wall/process-wall ratios, not a ratio of the two medians.
-
-| Program/state | Plain process wall | Instrumented process wall | Store wall | Store share |
-| --- | ---: | ---: | ---: | ---: |
-| JSON cold | 425.510 | 414.889 | 37.148 | 8.66% |
-| JSON edit | 229.395 | 235.818 | 6.374 | 2.85% |
-| JSON no-edit | 58.110 | 56.959 | 4.947 | 8.16% |
-| nbody cold | 254.523 | 234.333 | 35.417 | 15.13% |
-| nbody edit | 55.333 | 53.870 | 6.514 | 11.85% |
-| nbody no-edit | 30.684 | 30.188 | 4.742 | 16.03% |
-
-Both programs have the following exact counts in all 15 samples. Each state
-flushes once and settles once; neither calls touch. Deferred gets can hit
-waiting entries, so disk get counts differ.
-
-| State | Deferred get | Deferred put | Disk get | Disk put |
-| --- | ---: | ---: | ---: | ---: |
-| Cold | 138 | 103 | 98 | 103 |
-| Edit | 141 | 6 | 140 | 6 |
-| No-edit | 142 | 0 | 142 | 0 |
-
-Cold JSON flush/settlement medians are 29.726/7.214 ms; nbody
-27.989/6.977 ms. No-edit disk reads take 4.585/4.519 ms respectively.
-These counts find no duplicate queued puts in these workloads. Moving writes
-after diagnostics is already what `DeferredStore` does. JSON edit is below
-the owner's roughly 5% threshold, but its no-edit state and both nbody warm
-states exceed it, so the owner-authorized A experiment applies.
-
-**Measured A.** One immutable pack contains the pending complete HDCE frames.
-A shared sorted index maps `(kind,key)` to `(pack,offset,length,last-use)`;
-it is loaded once for lookups. Each process caches opened pack handles and
-reads individual frame ranges into the existing entry-sized `Arc<[u8]>`.
-Flush materializes the deferred batch in both A and the loose control;
-only A publishes it as one pack. Pack writes finish before the stable
-index-writer lock is taken. Under that lock, publication reloads the latest
-index, replaces same-key locations, writes a temporary index and renames it.
-Readers take no publication lock. A cache race or missing pack remains a
-miss. Native private Clpack entries keep their existing separate storage.
-
-GC tracks recency per entry, never by pack age. The prototype scans physical
-packs on settlement, merges hour-old use marks, evicts by entry age under a
-small cap, and compacts live records when a pack is over 25% dead or the cap
-requires reclamation. Compaction preserves the original entry ages. Its
-index merge, directory scans and automatic GC all run inside the measured
-process; none is moved to an untimed worker. Empty warm flushes write no
-pack or index. Normal study builds do not reach the compaction threshold.
-
-| Program/state | Loose CPU | A CPU | Loose process wall | A process wall | Loose store wall | A store wall |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| JSON cold | 384.233 | 359.753 | 404.912 | 375.550 | 31.396 | 2.853 |
-| JSON edit | 212.840 | 210.997 | 218.616 | 216.673 | 6.052 | 2.206 |
-| JSON no-edit | 51.634 | 50.203 | 54.725 | 54.455 | 4.330 | 1.548 |
-| nbody cold | 221.047 | 192.513 | 239.834 | 202.737 | 31.352 | 3.692 |
-| nbody edit | 49.435 | 45.218 | 56.078 | 51.148 | 6.130 | 2.086 |
-| nbody no-edit | 25.446 | 22.523 | 30.071 | 25.858 | 4.327 | 1.435 |
-
-A's nested index and maintenance wall totals per build, medians in ms:
-
-| Program/state | Index load | Index merge | GC/settlement |
-| --- | ---: | ---: | ---: |
-| JSON cold | 0.130 | 0.238 | 0.229 |
-| JSON edit | 0.108 | 0.311 | 0.124 |
-| JSON no-edit | 0.071 | 0 | 0.169 |
-| nbody cold | 0.056 | 0.237 | 0.155 |
-| nbody edit | 0.104 | 0.312 | 0.131 |
-| nbody no-edit | 0.077 | 0 | 0.168 |
-
-There are three index loads per cold/edit build (lookup, publication merge,
-GC), two per no-edit build, one publication merge per cold/edit build and
-none per no-edit build. Index-load time includes missing-index probes.
-Merge time includes lock acquisition, the nested reload and index writing;
-GC time also includes its nested reload. These columns overlap.
-
-**Files and bytes.** Both programs have 103 logical objects cold and 109
-after the edit; the no-edit build adds nothing. Loose storage has 104/110
-regular files including its 2,064-byte stats ledger. A has 3/4: one/two
-packs, the index and the stable lock file. JSON cold uses 6,405,407 loose
-bytes versus 6,409,325 packed bytes; edit 6,621,505 versus 6,625,771. nbody
-uses 6,228,603 versus 6,232,521 cold and 6,268,001 versus 6,272,267 after
-edit. These are file lengths, not allocated disk blocks. Packing reduces
-file operations, not payload size: the index adds bytes.
-
-**Validation and limits.** All 180 outputs in each cohort match their paired
-binary byte for byte (360 builds total). Extracting A's indexed frame ranges
-and validating with the actual `hd_cache::decode_entry` finds all 103 cold
-and 109 edited entry bodies and all 425/447 section payloads literally
-identical to the loose control, for both programs. HDCE layout remains 19;
-header keys/toolchain hashes differ normally because compiler source affects
-the build ID. There is no payload normalization. Two focused scratch tests
-also pass: same-key Graph replacement, concurrent independent publishers,
-truncated-pack misses, entry-level LRU, age-preserving compaction and a
-5,000-byte physical cap. No production code or fixture changed; full suites
-were not run for this design note.
-
-Shared-machine scheduling is visible: cohort-two JSON cold wall spans
-370–1,083 ms for loose and 353–1,295 ms for A. The small JSON edit/no-edit
-whole-process differences are not a robust speed claim. Store attribution
-and the cold/nbody results justify investigating A, not extrapolating a
-universal percentage. Initial load was about 22 for attribution and 29 for
-A/control, falling to about 20; no own builds/tests overlapped timing.
-
-Before production adoption, measure index growth and many historical packs,
-contention and crash recovery, age updates and compaction under pressure,
-and Windows open-handle/deletion behavior. The prototype serializes GC and
-compaction with index publication, which can lengthen writer lock holds.
-Unindexed orphan packs younger than an hour are retained so GC cannot delete
-an active writer's unpublished pack; a production lease/recovery protocol
-must make explicit GC and cap accounting sound in that case. Index
-validation, bounded memory, corruption recovery and write-failure warnings
-also need production hardening. A separate storage namespace is required;
-packing alone does not justify changing semantic keys or HDCE framing.
-
-Raw evidence, under the isolated worktree's `target/`:
-`muse-751-store-1792697209532455000/` (attribution) and
-`muse-751-pack-compare-1792697543256597000/` (A/control, samples, summaries,
-first-trial immutable cache snapshots, extracted frames and decoder reports).
-Temporary observers and prototype builders are
-`/private/tmp/muse-751-build-{instrumented,prototype}.py`; they restore the
-three source files in `finally`. The production loose-store source is
-unchanged. This note supersedes the issue's historical syscall estimate as
-current evidence; it does not authorize a production layout switch.
-
-#### 5.4.2 Production Packs (#792, 2026-10-22)
-
-**Outcome.** The owner-approved A layout is now the ordinary disk store,
-with the lease, validation, bounded reads and shared-cap protocols above.
-The preceding experiment is historical; its one-hour orphan heuristic is
-not the production recovery rule. Logical framing and keys are unchanged.
-
-**Method.** Base `84db1696aabf783406e8dbdc4d03ad79caee92ce`, macOS arm64.
-Frozen release compilers build the same fixed JSON and nbody packages with
-`hd build --release --jobs 1 --engine node`. Each of two cohorts has 15
-samples per program, state and binary, alternating program and binary
-order. Cold includes std in an empty scratch cache; edit appends one unused
-function; no-edit preserves the edited file and cache. One cohort uses
-plain compilers for whole-process results; the other instruments both
-versions for store attribution with the same non-overlapping scopes as
-§5.4.1. The before compiler is the base's loose store, not the prototype.
-All observer changes were restored byte for byte before validation.
-
-Plain compiler medians, ms:
-
-| Program/state | Loose CPU | Packed CPU | Loose process wall | Packed process wall |
-| --- | ---: | ---: | ---: | ---: |
-| JSON cold | 362.293 | 341.333 | 370.316 | 348.510 |
-| JSON edit | 202.652 | 197.643 | 209.221 | 204.001 |
-| JSON no-edit | 50.606 | 46.912 | 54.356 | 50.388 |
-| nbody cold | 209.499 | 185.604 | 219.263 | 196.144 |
-| nbody edit | 46.539 | 42.317 | 51.420 | 47.389 |
-| nbody no-edit | 24.175 | 21.224 | 27.379 | 24.262 |
-
-Instrumented store medians, ms; shares are medians of per-build
-store-wall/process-wall ratios. These are synchronous wall scopes, not CPU
-or syscall-only attribution. Nested timers are not added to store totals.
-
-| Program/state | Loose store | Packed store | Loose share | Packed share | Packed index load | Packed merge | Packed GC |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| JSON cold | 31.042 | 2.959 | 8.06% | 0.83% | 0.056 | 0.361 | 0.184 |
-| JSON edit | 5.573 | 2.119 | 2.65% | 1.04% | 0.113 | 0.433 | 0.165 |
-| JSON no-edit | 4.174 | 1.464 | 7.05% | 2.74% | 0.083 | 0 | 0.215 |
-| nbody cold | 29.347 | 3.074 | 13.45% | 1.42% | 0.060 | 0.369 | 0.186 |
-| nbody edit | 5.441 | 2.083 | 10.45% | 4.20% | 0.113 | 0.396 | 0.159 |
-| nbody no-edit | 3.890 | 1.385 | 13.58% | 5.38% | 0.079 | 0 | 0.187 |
-
-In every sample, deferred get/put counts are 138/103 cold, 141/6 edit,
-and 142/0 no-edit; disk get counts are 98, 140 and 142. Flush and settlement
-each run once, with no explicit touch calls. Packed cold/edit flushes write
-one batch and merge once; an empty no-edit batch writes no pack or index.
-Index loads total three cold/edit (lookup, publication, GC), two no-edit;
-GC runs once and normal study builds perform no compaction. Merge includes
-lock acquisition, its nested index load and atomic save. GC includes its
-own nested load, scans and recency work before process exit.
-
-Shared-machine scheduling remains visible: plain JSON cold wall ranges
-366.719–650.954 ms loose and 339.950–631.486 ms packed; instrumented ranges
-are 361.902–1,207.429 and 349.750–1,032.942 ms. No own builds/tests overlap
-timing; another lane's single-thread measurement was active, with load
-falling from about 11.5 to 9.2. Small whole-process differences are not a
-universal speed guarantee. RSS medians/ranges are retained in the raw data;
-this change does not establish a memory reduction. Plain JSON cold system
-CPU falls 37.857→16.348 ms, nbody cold 31.214→9.926 ms.
-
-**Files and bytes.** Both programs retain 103 logical frames cold, 109 after
-edit. Loose storage has 104/110 regular files including its stats ledger;
-packed storage has 3/4 (one/two packs, index, zero-length stable lock).
-No-edit adds no files. File lengths, not allocated blocks:
-
-| Program/state | Loose bytes | Packed bytes |
-| --- | ---: | ---: |
-| JSON cold | 6,404,992 | 6,408,934 |
-| JSON edit | 6,620,675 | 6,624,965 |
-| nbody cold | 6,228,603 | 6,232,545 |
-| nbody edit | 6,268,001 | 6,272,291 |
-
-The index adds bytes; packing removes per-entry file operations.
-
-**Growth and pressure.** A release probe creates 1,000 historical packs and
-1,000 index rows through the real store. Fifteen alternating first-load and
-same-key replacement probes measure median index load 0.079 ms
-(0.070–0.107), publication merge 0.391 ms (0.313–0.523). Merge includes
-locking, reload and save; bulk pack writing is outside it. Explicit GC to
-16,384 bytes leaves 14,726 from 65,036 bytes in 56.463 ms; these single-entry
-packs need deletion rather than compaction. A second probe retains those
-1,000 historical entries, adds 100 entries in a shared pack and replaces
-half. GC compacts 130,832→110,832 bytes under a 114,688-byte cap without
-evicting any of the 1,100 live entries. One streaming compaction takes
-0.786 ms inside 12.477 ms total GC, including index work and directory
-scans. These growth/GC measurements are single-cache experiments, not a
-claim about arbitrary large-cache contention.
-
-**Validation.** All 360 paired measurement outputs and 45 existing Wasm
-probe outputs match byte for byte, with no baseline failures or regressions.
-The actual decoder validates extracted frame ranges in both cohorts: for
-both programs, every cold/edit comparison matches 103/109 complete bodies
-and 425/447 section metadata/payloads literally. HDCE layout remains 19;
-only normal build-ID-derived header key/toolchain fields differ. No payload
-normalization or fixture blessing is used.
-
-Focused checks pass: 25 disk tests (plus the ignored subprocess helper
-actually invoked by its parent crash test), five store tests, seven CLI GC
-tests, 20 driver cache/interface/session tests, all 65 unchanged stage cases,
-five native private-code-cache tests, and web compiler build/smoke. The 40
-selected conformance cases pass on both engines in dev and optimized
-pipelines: 26 runtime cases each, zero output/status differences; 61/61 dev
-and 55/55 optimized test outcome matches. Rust formatting, default and
-native host/CLI clippy, and Windows-MSVC `hd_cache` cross-clippy pass with
-warnings denied. The open-handle regression has a Windows branch that
-withholds delete sharing and verifies later reclamation; its Windows
-runtime execution belongs to normal CI, not a claimed local Windows pass.
-No full suites were run.
-
-Raw evidence under the isolated worktree's `target/`:
-`muse-792-plain-1792702188140307000/` and
-`muse-792-timed-1792702217003936000/` (samples, summaries, immutable snapshots,
-extracted frames and eight decoder comparisons), and
-`muse-792-output-compare/` (45 existing probes). Growth/compaction logs are
-`/private/tmp/muse-792-release-{growth,compaction}.log`; focused gate logs
-are `/private/tmp/muse-792-*.log`. Temporary observers and measurement
-scripts are `/private/tmp/muse-792-{build-timed,measure}.py`.
 
 ### 5.5 The Stat Manifest And Change Detection
 

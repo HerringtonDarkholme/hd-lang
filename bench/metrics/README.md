@@ -6,7 +6,7 @@ Goal Metrics section of
 Each metric is one script, judged against its target with no AI and no
 agent run.
 
-The owner's rules (2026-10-06) shape every script:
+The owner's rules shape every script:
 
 - **Scripts only.** A metric measures and reports pass or fail.
 - **Read-only.** A script never writes to the repository or to the program
@@ -151,8 +151,7 @@ Notes on the choices:
   agent needs to read: a 60-token diagnostic is about 240 bytes of text,
   and a JSON object about 2.5x its text. The owner may change them. A JSON
   object is measured as `JSON.stringify` writes it, compact.
-- **`check-cost` and `dev-speed`** replace `release-check-cost` (owner,
-  2026-10-07; [docs/compiler/tiering.md](../../docs/compiler/tiering.md)). The
+- **`check-cost` and `dev-speed`** replace `release-check-cost` (owner; [docs/compiler/tiering.md](../../docs/compiler/tiering.md)). The
   profile (checked or wrapping) is observable; the pipeline (dev or
   optimized) is not, and `hd test --release` pairs the test profile with
   the optimized pipeline
@@ -186,7 +185,7 @@ Notes on the choices:
 | Script             | Measures                                                                                                                                                                                                                                         | Target                                                                                                              | n/a when                                                                                   |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `resources`        | CPU time and peak RSS of `hd check`, `hd test` and `hd build` on the small, 10k and 50k packages, each cold (fresh copy, empty `HD_CACHE`) then warm; one line per run                                                                           | warm check of 10k lines ≤ 0.2 CPU-s and ≤ 50 MB; every other run completes within its timeout                       | no `/usr/bin/time`                                                                         |
-| `long-session`     | RSS of one REPL session over 1,000 inputs, sampled with `ps` every 50 inputs, driven in process by `cargo test -p hd_command --features wasmtime long_session_plain -- --ignored` (the session API the REPL uses; the `--hd` command is not run) | growth from input 100 to 1,000 under 100 KiB per input on 16 KiB pages, scaled by the page size (owner, 2026-10-13) | no cargo                                                                                   |
+| `long-session`     | RSS of one REPL session over 1,000 inputs, sampled with `ps` every 50 inputs, driven in process by `cargo test -p hd_command --features wasmtime long_session_plain -- --ignored` (the session API the REPL uses; the `--hd` command is not run) | growth from input 100 to 1,000 under 100 KiB per input on 16 KiB pages, scaled by the page size (owner) | no cargo                                                                                   |
 | `startup`          | wall time, CPU time and peak RSS of `hd --version` (or `hd version`, else `hd help`) and of `hd check empty.hd` just written and settled, median of 5                                                                                            | ≤ 20 ms; ≤ 10 MB                                                                                                    | CPU and RSS lines: no `/usr/bin/time`                                                      |
 | `concurrency`      | N = 1, 4, 16 (and 64 with `--max`) `hd check` processes at once, each in its own copy of the small package, one shared empty `HD_CACHE`                                                                                                          | p95 ≤ 1.5x of N = 1 up to N = cores; total CPU sublinear in N                                                       | CPU line: no `/usr/bin/time`                                                               |
 | `disk`             | files `hd check`, `hd test` and `hd build` add to the small package; the toolchain's size is a second line with no target                                                                                                                        | ≤ 10 MB                                                                                                             | never                                                                                      |
@@ -212,13 +211,13 @@ Notes on the choices:
   (`cli.repl.value`). It takes cargo, the `wasmtime` feature and minutes
   (since #17's C12 an input's build time stays nearly flat, `f1c55020:future-work/compiler/repl-plan.md` §4),
   and prints the per-input build and run time and the journal size with
-  each RSS sample. The bound is 100 KiB per kept input (owner, 2026-10-13), on 16
+  each RSS sample. The bound is 100 KiB per kept input (owner), on 16
   KiB pages and scaled by `getconf PAGESIZE`; the Linux figure is
   unmeasured. `long_session_mixed` adds declarations and later reads.
 - **Settled files.** hd trusts a file's stamp only once its mtime and
   ctime are 2 s old (`SETTLE`, git's racy-clean rule), and reads a newer
   file on every run. `edit-latency`, `io-per-check` and `cache-contention`
-  wait until their generated packages settle (`settle` in `lib/tmp.ts`), as
+  wait until their generated packages settle (`settle` in `tools/src/metrics_temp.hd`), as
   an agent's tree does a few seconds after a checkout; `startup` reports
   `hd check empty.hd` both just written and settled.
 - **Toolchain.** When a script that the `--hd` program runs (a file named in
@@ -267,7 +266,7 @@ Notes on the choices:
 
 Notes on the choices:
 
-- **Programs.** [`lib/artifact.ts`](lib/artifact.ts) writes each program
+- **Programs.** [`metrics_artifact.hd`](../../tools/src/metrics_artifact.hd) writes each program
   (a [fixture](#fixtures) package, or a bench/micro case as `src/main.hd`)
   as a package named `bench` and builds it with `hd build --release`
   (plain `hd build` without `--release`). A `.wasm` file the build wrote
@@ -331,7 +330,7 @@ Notes on the choices:
 
 Every hd program a metric runs or generates is a file under
 [`fixtures/`](fixtures), one directory per metric, never a string in a
-script. [`lib/fixtures.ts`](lib/fixtures.ts) reads them:
+script. [`metrics_files.hd`](../../tools/src/metrics_files.hd) reads them:
 
 - A **program fixture** is a `.hd` file that checks as it stands. A line
   ending in `# param: NAME` holds one integer literal outside its strings,
@@ -343,7 +342,7 @@ script. [`lib/fixtures.ts`](lib/fixtures.ts) reads them:
 - A **template**, `.hd.tmpl`, is the hd text of a generator: `{{name}}`,
   `{{name ARG...}}` for a function, the line blocks `{{#each name}}`,
   `{{#if name}}` and `{{#unless name}}`, and `{{! comment }}` lines. The
-  package generator ([`lib/gen.ts`](lib/gen.ts)), the test packages of
+  package generator ([`metrics_generate.hd`](../../tools/src/metrics_generate.hd)), the test packages of
   `unit-test-perf` and `integration-test-perf`, the `dev-speed` test
   wrapper and the [pathological cases](#pathological-cases) are templates.
 - The **mistake corpus** ([`fixtures/mistakes/`](fixtures/mistakes)) and the
@@ -406,7 +405,7 @@ fn negate(ready: bool) -> bool:
 
 ## Pathological Cases
 
-[`lib/pathological.ts`](lib/pathological.ts) renders each case from its
+[`metrics_pathological.hd`](../../tools/src/metrics_pathological.hd) renders each case from its
 template in [`fixtures/pathological/`](fixtures/pathological) at a scale
 of 1, 2 or 4; the budget applies at 4. Every program must type-check, so
 the nesting cases stay below 160 levels at scale 4: the spec lets an
@@ -436,9 +435,8 @@ To print one program: `bash scripts/hd-tools.sh metrics-source pathological CASE
 
 ## Scale Shapes
 
-The `scale` metric scales correct programs generated for it alone (owner,
-2026-11-14: "don't optimize diagnostic for now, optimize correct code").
-[`lib/scale.ts`](lib/scale.ts) renders each shape from its template in
+The `scale` metric scales correct programs generated for it alone (owner: "don't optimize diagnostic for now, optimize correct code").
+[`metrics_scale.hd`](../../tools/src/metrics_scale.hd) renders each shape from its template in
 [`fixtures/scale/`](fixtures/scale): items, generics, rows, `use` and
 modules, statements, expressions, patterns and types repeated k times
 (n = 500, fewer where one line holds them all), and nests k levels deep
@@ -455,8 +453,8 @@ over k = 0 that grows more than 5x per 4x of the program's bytes is
 superlinear (an indentation nest's bytes grow faster than 4x), with one
 doubling more for allocated bytes, whose buffers round up. Counters
 under 1,000 units at 4n (1 MB for allocated bytes) are not judged. A
-failing line names the counter and its two counts. `KNOWN` in
-`scripts/scale.ts` lists the lines already filed as issues; such a line
+failing line names the counter and its two counts. The `known` rows in
+`tools/src/metrics_scale.hd` list the lines already filed as issues; such a line
 passes until it turns linear, then fails until its row is removed. The
 counters do not see work that neither allocates nor hashes, such as a
 linear scan per lookup.

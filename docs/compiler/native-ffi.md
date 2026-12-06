@@ -1,14 +1,12 @@
 # Native FFI: C Providers For Host Traits
 
 A package's `@host` trait may be provided by a C library as well as by a
-JavaScript file. This is the built design (#2388). The rules are in
+JavaScript file. The rules are in
 [Package Host Traits](../../spec/lang/10-modules.md#package-host-traits),
 the [C value table](../../spec/lang/10-modules.md#c-value-table) and
 [C Providers](../../spec/cli/command-line.md#c-providers); the specification
 is the source of truth. Package host traits in general are
-[package-host-capabilities.md](package-host-capabilities.md). The proposal,
-its stress test, prior art and the terminal package it was drafted for are
-in git history at 0238d30bf, `docs/future-work/FFI.md`.
+[package-host-capabilities.md](package-host-capabilities.md).
 
 ## Contents
 

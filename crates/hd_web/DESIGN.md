@@ -1,7 +1,5 @@
 # New Compiler: The Playground on Wasm
 
-Status: design record; may lag the code. The code and the spec win.
-
 Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 
 How the website playground compiles and runs hd with the Rust compiler
@@ -205,13 +203,9 @@ browser must support the emitted multi-memory and multi-value features.
 
 - **Size.** The compiler wasm is gated by
   `website/test/web-compiler-smoke.ts` (a gzip ceiling and a raw floor);
-  that script records each raise and its cause. The owner selected all-z
-  with fat LTO plus pinned Binaryen 132.0.0 `-O1 --duplicate-function-elimination`
-  on 2026-11-30. Before std extraction, the combination reduced gzip
-  2,907,278 -> 2,706,284 bytes versus the mixed profile plus the same passes.
-  Interleaved JSON cold/warm medians changed from 818.57/10.71 ms to
-  1,063.23/12.42 ms; the owner accepts the slower compilation for the download.
-  These measurements exclude the separate, content-addressed std bundle. On main
+  that script records each raise and its cause. The build is all-z with fat LTO
+  plus pinned Binaryen 132.0.0 `-O1 --duplicate-function-elimination`; the
+  owner accepts the slower compilation for the smaller download. On main
   with the std extracted (run 46440926670) the compiler is 2,440,872 bytes gzip
   and the std bundle 271,629. The owner treats 2 MB as good to have, not a
   blocker, and no size change may slow or grow the native compiler.

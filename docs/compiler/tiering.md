@@ -1,7 +1,5 @@
 # Tiered Compilation And The Pass Architecture
 
-Status: design record; may lag the code. The code and the spec win.
-
 Part of the [compiler design](ARCHITECTURE.md). The pipelines are
 built in `crates/hd_opt` ([crates/hd_opt/DESIGN.md](../../crates/hd_opt/DESIGN.md));
 this file gives the model behind it and the two pipelines. Numbers marked
@@ -117,10 +115,9 @@ turns GC off (`wasm_gc(false)`, `hd_run_wasmtime/src/engine.rs`). Release
 output lowers marked calls to `return_call` (#2422), so Winch could take
 dev modules only.
 
-Measured on 2026-11-12 (git history at 55dabb7a7, `docs/audit/review-2026-11-12.md`, A7): the
-wasmtime CLI compiled the 2.56 MB dev module of a generated 200k-line
+The wasmtime CLI compiles the 2.56 MB dev module of a generated 200k-line
 package in 0.83 s CPU with Cranelift at opt level 0 (5.1 MB of code),
-1.00 s at opt level 2 (4.7 MB), and 0.23 s with Winch (8.2 MB). So Winch
+1.00 s at opt level 2 (4.7 MB), and 0.23 s with Winch (8.2 MB), so Winch
 compiles hd's output. It has not been run end to end: the CLI lacks hd's
 host imports, and `hd_run_wasmtime` has no Winch setting. Whether Winch
 becomes the dev tier is open.

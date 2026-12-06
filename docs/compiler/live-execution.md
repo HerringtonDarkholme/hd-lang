@@ -2,12 +2,10 @@
 
 Part of the [compiler design](ARCHITECTURE.md).
 
-Status: built (#17); design record, may lag the code. Sections 2, 4, 5,
-7, 8 and 9 describe the shipped design, and the code cites them by
-number. Journal checkpoints (#646, owner 2026-10-25: an
-initialized base module with extension modules, using a memory snapshot
-inside it) are built (`hd_run_wasmtime/src/session.rs`, `Checkpoint`).
-Durable resume and hot reload have closed design records (#18 and #182).
+The code cites sections 2, 4, 5, 7, 8 and 9 by number. Journal
+checkpoints, an initialized base module with extension modules using a
+memory snapshot inside it, are `Checkpoint` in
+`hd_run_wasmtime/src/session.rs`.
 
 ## Summary
 
@@ -272,7 +270,7 @@ dropped inputs stay in the history for the user to enter again. Unlike
 GHCi's `:reload`, bindings whose inputs still check and replay survive.
 Same-code rebuilds recompile nothing. The CLI also rebuilds past 1000
 inputs, holding each run of joined inputs in one module to bound memory
-([REPL Decisions](#repl-decisions-2026-10-12-and-2026-10-13)).
+([REPL Decisions](#repl-decisions)).
 
 ## 7. Panics, Cancellation And Stops In The REPL
 
@@ -343,7 +341,7 @@ inputs rebuild in about 0.5 s, against 3.4 s with one module per input.
 Replay costs only the program's CPU; a row append costs tens of
 nanoseconds.
 
-## REPL Decisions (2026-10-12 And 2026-10-13)
+## REPL Decisions
 
 The owner's decisions on the REPL step plan of #17.
 

@@ -1,7 +1,6 @@
 # New Compiler: Lowering Catalog
 
-Status: implementation index for the linear-memory backend. The code and
-specification win when this index lags them.
+An index of how the linear-memory backend lowers each construct.
 
 Part of the [compiler design](ARCHITECTURE.md). The compiler emits scalar
 Wasm over linear memory with reference counting. Node, browsers and
@@ -252,9 +251,6 @@ name. Producing it allocates nothing. See
 [inspect.hd](../../lib/std/meta.hd).
 
 ### `Simd[T, N]` And `Mask[T, N]`
-
-The SIMD design (owner, 2026-11-30) is built; its record, probes and
-prior art are in git history at d07db5771, `docs/future-work/SIMD.md`.
 
 - **Memory form,** the same on every target: lane `i` at byte
   `i * size_of(T)`, little-endian; size `N * size_of(T)`, alignment the

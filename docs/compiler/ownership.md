@@ -1,16 +1,7 @@
 # Ownership: Counts, Loans And Storage
 
-Status: design record; may lag the code. The code and the spec win.
-Part of the [compiler design](ARCHITECTURE.md). It merges four records
-that were accepted and built: Ownership Per Instance (accepted
-2026-11-04, migration #1399 closed 2026-11-08), Pointer Loans (model A,
-accepted 2026-11-03, built under #1336), Raw Buffers (accepted
-2026-11-03) and the Refcount Runtime study (#426, #626, #627). Their full
-texts, with the illustrative problems, stress tests, prior art,
-alternatives, cost estimates and migration plans, are in git history at
-7ccbb4ea8 `docs/future-work/OWNERSHIP_ARCHITECTURE.md`,
-7ccbb4ea8 `docs/future-work/POINTER_LOANS.md`, 7ccbb4ea8 `docs/future-work/RAW_BUFFER.md` and
-7ccbb4ea8 `docs/future-work/REFCOUNT_RUNTIME.md`.
+Part of the [compiler design](ARCHITECTURE.md): ownership per instance,
+pointer loans (model A), raw buffers and the refcount runtime.
 
 The layouts, the runtime (allocator, release, cycle collector) and the
 emission of counts and loans are
@@ -23,26 +14,23 @@ and `crates/hd_tir/src/own/`. The language rules are spec chapter 13.
 - **Counting is the only backend.** Objects live in linear memory, freed
   by reference counting with a cycle collector for cycle-capable types
   (#626, #627; the Wasm GC backend is deleted).
-- **Every count is decided per instance** (owner, 2026-11-04: "we still
+- **Every count is decided per instance** (owner: "we still
   need a solid foundation, this is the one we need to do"). This lifted
   the earlier fixed constraint "work is done once per generic body where
   possible, not per instance". Per-instance work measured 1.03 times the
   per-body instructions in release, 1.04 in dev, on 25 programs. The
-  owner allowed whole-program and cross-function analysis on 2026-11-12
-  (git history at 55dabb7a7, `docs/audit/review-2026-11-12.md` §13, "Owner Answers").
-- **Aliasing through `*T` is model A, loans** (owner, 2026-11-03): a
+  owner allows whole-program and cross-function analysis.
+- **Aliasing through `*T` is model A, loans** (owner): a
   garbage-collected language iterates `for a in arr`, a copy, so the
   friction cases are written as value loops over copy-on-write lists and
   take no loan. Rejected: Go-style keep-alive (model B); a unique
   `*mut T` with Rust's `Box`/`Rc`/`RefCell` split ("definitely a no go");
   call-scoped references only.
-- **Raw buffers** (owner, 2026-11-03): `Buffer` is `!Copy`, owns its
+- **Raw buffers** (owner): `Buffer` is `!Copy`, owns its
   memory and frees it when dropped, as Rust's `RawVec`; a list drops its
   elements through `std.rt.Drop`, which only std implements; no value of
   a non-copyable type is ever copied, and a verifier checks it in every
-  build. The counted `List` and `Map` stay compiler built-ins (owner,
-  2026-11-12; #1219 and #1220 closed). Moving them into std over one
-  counted block was tried and parked (#2369, 2026-11-26).
+  build. The counted `List` and `Map` are compiler built-ins (owner).
 
 ## Ownership Per Instance
 
@@ -66,12 +54,10 @@ path (`hd_tir/src/own/loans.rs`, a backward liveness walk over holders).
 Inlining, mono and the passes copy them; the inliner moves a callee's
 closes of the loans its result carries to where the caller closes them.
 A whole-program link pass (`hd_tir/src/own/pointer.rs`) keeps the loans an
-access in their statement range may meet. One exception, owner
-2026-11-19: a `Suspend` value holds no run-time loan, so a suspending
+access in their statement range may meet. One exception (owner): a `Suspend` value holds no run-time loan, so a suspending
 call's argument loans end with the call that makes the task
 (`Gen::run_loans`, `task`). An awaited call's argument loans last the
-whole call, against every task (`ref.excl.alias.await`, owner
-2026-11-21, #2197): tasks share mutable state through a `*mut T`.
+whole call, against every task (`ref.excl.alias.await`, owner): tasks share mutable state through a `*mut T`.
 Access checks are decided in the same link pass, per instance and access
 instruction: the objects the place crosses (its root object, a shared
 variable's cell or a top-level binding that is an object; a `*T`-only
@@ -245,8 +231,7 @@ for a baseline; the verifier makes them checked.
   pass (`hd_tir/src/own/pointer.rs`) keeps only the loans that an access
   in range may meet. Same-root conflicts stay compile errors in the
   checker.
-- **Views.** None remain: #1448 deleted representation views on
-  2026-11-08. A local reference is a plain address that keeps nothing
+- **Views.** There are none. A local reference is a plain address that keeps nothing
   alive (`ref.count.local`); a counted reference keeps its object alive
   (`ref.box.lifetime`).
 - **`Drop`, `Disposable` and `using`.** `std.rt.Drop` runs inside release
@@ -417,7 +402,7 @@ fn total(p: *Shape) -> f64:
 `p.area()` lends `&*p` with a shared call loan for the call, and
 elision removes it because `area` writes nothing through a pointer.
 
-### The Mechanism In Detail (formerly E.2)
+### The Mechanism In Detail
 
 - **Header.** Descriptor bits 16 to 21: bit 21 exclusive, bits 16 to 20
   the shared count. The release glue's slot narrows to bits 0 to 15; the
@@ -458,9 +443,6 @@ elision removes it because `area` writes nothing through a pointer.
   erased body or a vtable method takes loans and checks with no witness.
   A loan is taken where the reference crosses the pointer, usually the
   concrete caller; a `*mut dyn` receiver takes a call loan.
-- **Views (historical).** A representation view stood for an open
-  reference argument inside the caller's call loan; #1320 gave it an
-  explicit owner. #1448 removed those objects on 2026-11-08.
 - **Cycles.** A borrowed object is reachable from the live root of its
   loan, so the collector never frees it; trace glue reads fields without
   checks.
@@ -470,7 +452,7 @@ elision removes it because `area` writes nothing through a pointer.
   through a `*T` reaches a `T`. Erased bodies count against every type
   they are instantiated at.
 
-### References Count Nothing (formerly phase 10)
+### References Count Nothing
 
 Every local reference is a plain address that counts nothing, and the
 ownership passes keep its root alive until its last use
@@ -504,7 +486,7 @@ check. What changes is the storage under them:
   through `at(i)`, gives element references, and drops its first `len`
   elements before its buffer frees the memory. `UniqMap` is the same over
   a buffer of slots. `List[T]` and `Map` stay compiler built-ins with
-  their own counted storage (owner, 2026-11-12).
+  their own counted storage (owner).
 - One invariant holds in every build: **no value of a non-copyable type
   is ever copied**. The ownership pass never chooses a copy for one, and
   a verifier checks it after the pass.

@@ -1,7 +1,5 @@
 # New Compiler Design: Testing The Compiler
 
-Status: design record; may lag the code. The code and the spec win.
-
 Part of the [compiler design](ARCHITECTURE.md).
 
 ## 8. Determinism And Soundness Tests

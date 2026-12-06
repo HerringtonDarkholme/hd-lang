@@ -1,7 +1,5 @@
 # New Compiler Design: Back Half, Codegen
 
-Status: design record; may lag the code. The code and the spec win.
-
 Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 
 ## Part D2: The Back Half
@@ -380,7 +378,7 @@ Inlining copies instance TIR before the ownership passes.
 `closure_spec` specializes a higher-order callee on known closure
 arguments, making calls of those parameters direct. Its defaults are
 `max_insts=64` and `max_depth=2`
-([optimizer budgets](../hd_opt/DESIGN.md#8-knob-measurements-job-e)).
+([optimizer budgets](../hd_opt/DESIGN.md#8-inline-budget)).
 These bound callee instructions and specialized-instance nesting.
 
 ### 12.7 Emission-Time Checks
@@ -427,7 +425,7 @@ pipeline runs the passes (§12.6).
 `AUTO_INLINE_LIMIT=64`, with at most four copy rounds. Eligibility
 accepts the raw instruction bound or a lowering estimate that charges
 labelled blocks and call-boundary bindings. `closure_spec` uses the
-[optimizer defaults](../hd_opt/DESIGN.md#8-knob-measurements-job-e).
+[optimizer defaults](../hd_opt/DESIGN.md#8-inline-budget).
 
 ## 13. Monomorphization And Merging
 

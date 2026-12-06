@@ -1,7 +1,6 @@
 # Package Host Capabilities
 
-Status: built (#51, closed 2026-10-24); design record, may lag the code.
-The code and the spec win: [package host traits](../../spec/lang/10-modules.md#package-host-traits)
+The rules are [package host traits](../../spec/lang/10-modules.md#package-host-traits)
 and [package host bindings](../../spec/cli/command-line.md#package-host-bindings).
 Part of the [compiler design](ARCHITECTURE.md).
 
@@ -13,8 +12,7 @@ handles the Wasm ABI. The decided surface is the
 
 General exported-function embedding is deferred with no design. Loading
 a package's C provider library is the [native FFI](native-ffi.md)
-design (#2388). Native provider registration on Wasmtime is the built native host bindings design (git history at 10e74b76a,
-`NATIVE_PACKAGE_HOST_BINDINGS.md`),
+design (#2388). Native provider registration on Wasmtime is the built native host bindings design,
 specified in [Native Package Providers](../../spec/cli/command-line.md#native-package-providers).
 `hd build --engine wasmtime` writes its Rust companion `NAME.host.rs`, and
 `hd_run_wasmtime::native` is the embedder surface it registers through.
@@ -34,8 +32,6 @@ the instance's handle registry, which checks each call's and release's
 number, trait and generation, and the last release drops it with no
 provider call (#2082). The host-binding cases run on Wasmtime with native
 providers and match Node (#2083).
-The earlier embedding survey is in git history:
-`docs/future-work/HOST_EMBEDDING.md` at 7ccbb4ea8.
 An SDK owns an ordinary `@host` trait and maps it to a JavaScript provider in its package.
 The app's root manifest grants consent to load that provider.
 The provider default-exports plain methods; generated app glue handles the Wasm ABI.

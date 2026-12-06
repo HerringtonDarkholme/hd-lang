@@ -1,7 +1,5 @@
 # New Compiler Design: Runtime And Host Interface
 
-Status: design record; may lag the code. The code and the spec win.
-
 Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 
 The ABI table is `hd_host_abi`; the engine-neutral embedding API, grants

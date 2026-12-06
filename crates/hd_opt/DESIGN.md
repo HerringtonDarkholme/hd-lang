@@ -1,7 +1,5 @@
 # Optimization Pipelines By Target And Level (#162)
 
-Status: one linear-memory code generator; the code and the spec win.
-
 Optimizations run as passes in a pipeline chosen by (target, level), not
 as branches inside collection. `hd_opt` holds the passes; `hd_mono`
 collects instances and applies plans by generic rules. Scalar code generation
@@ -214,37 +212,22 @@ refactor can prove its output byte-identical.
 4. A knob or pass list may differ per target when the E8 rule says so
    (crates/hd_mono/DESIGN.md §12.8); today it does not.
 
-## 8. Knob Measurements (Job e)
+## 8. Inline Budget
 
-Measured on the runtime suite (`bench/runtime/progs`, six programs) with
-`hd build --release`; V8 through `node host/run.ts`, and wasmtime. Only `closures` changes with the knobs; the other five emit
-byte-identical Wasm in every variant.
-
-| Variant, `closures` | V8 release | Wasmtime release | Closures Wasm (V8 / wasmtime) |
-| --- | ---: | ---: | ---: |
-| A2 off | 323 ms | 1152 ms | 7774 / 7776 B |
-| 32/1 | 331 ms | 1020 ms | 7781 / 7776 B |
-| 64/2 | 292 ms | 781 ms | 7786 / 7767 B |
-| 128/2 | 289 ms | 781 ms | same Wasm as 64/2 |
-
-The E8 rule (crates/hd_mono/DESIGN.md §12.8) keeps a budget only if it
-buys at least 5% speed per 10% size. A2 at 64/2 buys -9.6% on V8 for
-+12 B and -32% on wasmtime, so it stays on both. 128/2 emits the same
-suite Wasm, so the larger budget buys nothing. 32/1 loses most of A2's
-gain. So every target keeps `max_insts` 64 and `max_depth` 2, and the
-table keeps one shared `OPTIMIZED` row. A test in `hd_driver::pipeline`
+Every target uses `max_insts` 64 and `max_depth` 2, in one shared
+`OPTIMIZED` row. On `closures`, the only runtime program the knobs change,
+64/2 passes the E8 rule (crates/hd_mono/DESIGN.md §12.8: at least 5% speed
+per 10% size): -9.6% on V8 and -32% on wasmtime for +12 B. 128/2 emits the
+same Wasm; 32/1 loses most of the gain. A test in `hd_driver::pipeline`
 retunes one row and checks that only that row's key moves.
 
 ## 9. Release Summaries
 
-Interprocedural facts are release only (owner, 2026-10-24, #702: "plan
+Interprocedural facts are release only (owner, #702: "plan
 interproc optimization, but it will be only enabled in release
-pipeline"). Built 2026-10-25: per-instance summaries over the call
-graph's SCCs, which tell a caller which arguments it may lend
-(binary_trees 133 to 88 ms then). Further slices (trait-method meets,
-escape facts for frame slots) measured no gain and were not merged
-(#681 closed; numbers on #165). The design record is in
-git history at 7ccbb4ea8, `docs/future-work/RELEASE_INTERPROC.md`.
+pipeline"). Per-instance summaries over the call graph's SCCs tell a
+caller which arguments it may lend. Trait-method meets and escape facts
+for frame slots measured no gain (#165).
 
 - **What a summary says** (`hd_tir::own::Summary`): facts of a body's
   code, never of its signature, which type checking never reads. `kept`

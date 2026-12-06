@@ -1,15 +1,8 @@
 # TIR: Places And Explicit Ownership
 
-Status: design record of TIR's places, read modes and ownership
-statements, the ownership passes and the inliner, as built. The code and
-the spec win. The design came from issue #667 (2026-10-21) and was built
-in three stages; its migration plans, commit logs and measurements are
-in git history (this file at 21fc0e06f). The owner chose Direction 3 of
-the TIR v2 alternatives record (git history at 7ccbb4ea8).
-The backend-neutral TIR design (owner, 2026-11-18) that moved the
-backend's decisions into TIR is built; its contract is
-[Lowered TIR](#lowered-tir-what-a-backend-reads), and the design record is
-in git history at 1586da9d4, `docs/future-work/BACKEND_NEUTRAL_TIR.md`.
+TIR's places, read modes and ownership statements, the ownership passes
+and the inliner. What a backend reads is
+[Lowered TIR](#lowered-tir-what-a-backend-reads).
 
 TIR itself, its columns, catalog and invariants are
 [crates/hd_tir/DESIGN.md](../../crates/hd_tir/DESIGN.md) §4.13.11
@@ -82,9 +75,8 @@ instance, after the folds and the inliner.
   groups, exclusive copies of bodies with reference parameters and
   argument promotion ([crates/hd_opt/DESIGN.md §9](../../crates/hd_opt/DESIGN.md#9-release-summaries)).
   Pointer-loan decisions are a whole-program link pass in every build
-  (`hd_tir/src/own/pointer.rs`). The owner allowed whole-program and
-  cross-function analysis on 2026-11-12 (git history at 55dabb7a7, `docs/audit/review-2026-11-12.md`
-  §13, "Owner Answers").
+  (`hd_tir/src/own/pointer.rs`). The owner allows whole-program and
+  cross-function analysis.
 - **Boundary ownership is recorded in TIR.** The driver's type-indexed
   `ParameterMode` query supplies the declaration and function-value
   conventions. After collection, `hd_tir::own::boundary::plan` records
@@ -106,7 +98,7 @@ object (#912), so a `*T`'s counts read the header (crates/hd_wasm/DESIGN.md
 Compile time, memory, compiler size and cognitive load count as much as
 run time.
 
-**Decided by the owner (2026-10-21): the checker does not do reference
+**Decided by the owner: the checker does not do reference
 counting.** It emits places, plain reads, stores and references. All
 count work (copies, drops, uniqueness checks, borrows, moves and
 known-null) is done by passes over the same TIR in `hd_tir`. There is no
@@ -310,7 +302,7 @@ The checker type-checks and emits TIR in one walk, as Zig's Sema does,
 rather than building a typed tree that a later pass lowers (Rust's THIR,
 Swift's SILGen). That keeps one walk and one IR. The cost of fusing is
 that representation decisions leak into the type checker, so the rule
-is (owner, 2026-10-21):
+is (owner):
 
 **The checker lowers only what needs type information.** Method and
 trait resolution, coercions, match decision trees, and sugar whose
@@ -853,7 +845,7 @@ changing the list then (`ref.elem.access.*`).
 
 ## Lowered TIR: what a backend reads
 
-Owner direction, 2026-11-18: "push TIR to the end, this is what swift is
+Owner direction: "push TIR to the end, this is what swift is
 doing". A backend lowers TIR knowing no hd rule; the test for each
 statement is that an LLVM backend could lower it as written.
 
@@ -877,10 +869,10 @@ statement is that an LLVM backend could lower it as written.
   lists the calls whose value the sub-body returns with nothing run
   after it and no argument into the frame; a backend lowers each as a
   jump where its own frame allows (`crates/hd_wasm/DESIGN.md` §23.42).
-- **What stays in the backend** (owner, 2026-11-19): the frame prefix,
+- **What stays in the backend** (owner): the frame prefix,
   entry points and materialization, and the `ReadMode` facts it lowers.
   Exits share cleanup through exit chains (#2820); step 7e is parked with
-  perf work (owner, 2026-11-21).
+  perf work (owner).
 
 ## The inliner
 
@@ -945,9 +937,9 @@ apply. Explicit hints keep
 their specified copy limits. This follows the
 same structural integration used by [rustc's MIR inliner](https://doc.rust-lang.org/nightly/nightly-rustc/rustc_mir_transform/inline/index.html).
 
-One selection rule covers std, `std.rt` included (2026-11-02, #1228: no
+One selection rule covers std, `std.rt` included (#1228: no
 runtime exception, and no inline hints in `lib/std/rt/`), and user callees
-(2026-10-26, #856): a
+(#856): a
 non-recursive callee fitting the size budget of 16 (`INLINE_LIMIT`). A body
 fits by its raw row count or by a lowering estimate (#1358). The estimate
 charges executable rows, labelled blocks and the inlined root's return
@@ -1011,7 +1003,7 @@ bench/runtime/progs against JavaScript, on three V8 tiers (default,
 compile time. Limits of 8, 12, 16 and 20, each with reference
 parameters refused or allowed and with leaves required or not:
 
-- **Reference parameters** (2026-11-06, #1399 28c, on all 32 programs and
+- **Reference parameters** (#1399 28c, on all 32 programs and
   the #1291 workloads, V8 and wasmtime). The rule above took setter-shaped
   matmul from 41 to 28 ms and sieve from 73 to 51 ms on wasmtime, for 0.5%
   more Wasm. Each limit costs something when dropped: everywhere rather than
@@ -1043,7 +1035,7 @@ without), the geomean of hd over JS goes from 1.212 to 1.182 on the
 default tier, 1.128 to 1.105 with `--no-liftoff` and 1.616 to 1.566
 with `--liftoff-only`; hello's Wasm does not change.
 
-A release build inlines bottom-up (2026-10-26): before a call's callee
+A release build inlines bottom-up: before a call's callee
 is measured, its own calls are copied into it as far as their callees
 allow, at the call's types, and the limit applies to the result. A
 function that only wraps a call of a leaf is then a leaf too and is
@@ -1059,21 +1051,20 @@ once per run. A copy inside a copy keeps its frame: its `Body::inlined`
 row is called at an anchor in the outer copy's row, so a panic reports
 each inlined frame.
 
-An explicit hint is measured on the declaration as written (2026-11-02,
-#1235). Once that declaration qualifies, explicit hints inside its copy
+An explicit hint is measured on the declaration as written (#1235). Once that declaration qualifies, explicit hints inside its copy
 are honored even when their copies grow the outer copy past `@inline`'s
 automatic limit. `@inline(.Always)` remains unlimited.
 
 A copy's parameter bound from a binding local borrows it the way any
 binding local does, and does not stop that local from borrowing in turn
-(2026-10-24, #667): in `for part in parts: n += part.len()`, the copied
+(#667): in `for part in parts: n += part.len()`, the copied
 `len`'s `self` borrows `part` and `part` borrows the element, with no
 count per element. It is the borrow pass's local rule for a binding local
 read into another; the copy is not treated differently.
 
 The copy's `Store`s and its root's `Break`s join the caller's values to
 the callee's, so both sides must agree on types where a call lets them
-differ (2026-10-26, #851). A call of a function returning `impl Trait`
+differ (#851). A call of a function returning `impl Trait`
 has the opaque result type, while the copy, substituted by the call's
 type arguments, has the hidden one; so once a copy goes in, the caller
 opens its own opaque results too (`hd_mono::reveal`), as an instance
@@ -1090,5 +1081,4 @@ types do not open, stays a call.
   stored owned body records the bodies the folds and the inliner read,
   each by TIR hash ([where and when the passes run](#where-and-when-the-passes-run)).
 - **Rule.** Inlining reads another body. It is cross-function work,
-  which the owner allowed on 2026-11-12 (git history at 55dabb7a7, `docs/audit/review-2026-11-12.md`
-  §13, "Owner Answers").
+  which the owner allows.

@@ -251,7 +251,7 @@ runtime can change its representation without breaking a program.
   does nothing.
 - **Pages** are Wasm's 64 KiB pages. The heap grows with `memory.grow`
   on memory 0 and never shrinks: a program's footprint is its high-water
-  mark (git history at 7ccbb4ea8, REFCOUNT_RUNTIME.md §6).
+  mark.
 
 ### 23.3 Values
 
@@ -316,8 +316,8 @@ the slot's start:
 
 | Offset | Size | Field |
 | --- | --- | --- |
-| 0 | 4 | the count: 32-bit, non-atomic, with no overflow check on wasm32 (git history at 7ccbb4ea8, REFCOUNT_RUNTIME.md §4.4) |
-| 4 | 4 | the descriptor word: bits 0 to 15 the release glue's function-table slot plus one (0 for none), bits 16 to 21 the borrow state (bits 16 to 20 the shared loan count, bit 21 an exclusive loan; [docs/compiler/ownership.md](../../docs/compiler/ownership.md#the-mechanism-in-detail-formerly-e2)), bits 22 and 23 the collector's color (§23.28) and bit 24 its frame flag (git history at 7ccbb4ea8, REFCOUNT_RUNTIME.md §7.2), bits 25 to 29 the allocator class; bit 30 set while the object is a cycle candidate, bit 31 when its type is cycle-capable (§23.28) |
+| 0 | 4 | the count: 32-bit, non-atomic, with no overflow check on wasm32 |
+| 4 | 4 | the descriptor word: bits 0 to 15 the release glue's function-table slot plus one (0 for none), bits 16 to 21 the borrow state (bits 16 to 20 the shared loan count, bit 21 an exclusive loan; [docs/compiler/ownership.md](../../docs/compiler/ownership.md#the-mechanism-in-detail)), bits 22 and 23 the collector's color (§23.28) and bit 24 its frame flag, bits 25 to 29 the allocator class; bit 30 set while the object is a cycle candidate, bit 31 when its type is cycle-capable (§23.28) |
 | 8 | the payload's size | the payload: the fields, or a buffer's header and elements |
 
 - A reference to a whole object is the payload's address, slot + 8, so
@@ -344,13 +344,12 @@ the slot's start:
   ever changes it and it is never freed. As its count is never 1, a write
   that needs the only reference copies it first.
 - **Release glue** is one function per type layout, shared by types with
-  the same layout, iterative for a recursive type (git history at 7ccbb4ea8, REFCOUNT_RUNTIME.md
-  §4.5); trace glue exists only for cycle-capable types.
+  the same layout, iterative for a recursive type; trace glue exists only for cycle-capable types.
 
 ### 23.5 Interior Addresses And The Page Table
 
 A reference is one `i32` address, which may point at a field or an
-element (the thin form of REFCOUNT_RUNTIME.md §5, git history at 7ccbb4ea8). Reading through it
+element. Reading through it
 needs only the address; a count update finds the object's slot through
 the page table:
 
@@ -381,7 +380,7 @@ page rounding, and geometric growth slack.
 
 ### 23.6 The Allocator's Geometry
 
-The allocator is hd in `std.rt.alloc`, the refcount study's §6 (git history at 7ccbb4ea8, REFCOUNT_RUNTIME.md)
+The allocator is hd in `std.rt.alloc`, the refcount study's §6
 `sc` grown into a real allocator:
 
 - **Size classes**, 32 of them, sizes in bytes including the header: 16
@@ -428,7 +427,7 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6 (git history at 
   anything reads it, and only the collector scans, and only initialized
   objects.
 - **Reachable code only.** A program links only the allocator functions
-  its code reaches (git history at 7ccbb4ea8, REFCOUNT_RUNTIME.md §10.1). When none of them writes
+  its code reaches. When none of them writes
   the allocator's bindings, its init does nothing, and `hd.init` leaves
   it out (§15.4).
 
@@ -437,7 +436,7 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6 (git history at 
 - **Strings** are views `(address, length)` of valid UTF-8 inside a
   counted byte buffer, or inside static data for a literal. A slice is a
   new view with no allocation; it counts the buffer through the page
-  table only when stored (git history at 7ccbb4ea8, REFCOUNT_RUNTIME.md §5). **Every empty string
+  table only when stored. **Every empty string
   is one static value**: its address is one fixed static location and its
   length 0, never counted, so a view one past a buffer's end can never
   reach the next object's count. Slicing to length zero yields it.
@@ -445,7 +444,7 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6 (git history at 
   capacity, the length, a reserved word and then the elements inline at
   their layout's size. The buffer's count is its holder count, for
   copy-on-write: a change first checks it is 1 and copies the buffer
-  otherwise (git history at 7ccbb4ea8, REFCOUNT_RUNTIME.md §9.1). An element reference counts
+  otherwise. An element reference counts
   nothing and sets nothing in the buffer (§23.20, "Element references").
 - **A map** is the address of its table, one counted block that holds
   the entries in the order they were added and a probing index over them
@@ -620,8 +619,8 @@ issue-backed exceptions; there is no per-backend rollout pass list.
   become free, so neighbors coalesce with no merge step. The scan costs
   time proportional to the pages before the first fit; a free-run index is
   a later speed-up.
-- **Division.** Issue #643 replaces the class-size division with the
-  reciprocal table of §23.5; see §23.30.
+- **Division.** The class-size division is the reciprocal table of
+  §23.5; see §23.30.
 - **Tests.** `crates/hd_driver/tests/std_rt/alloc_tests.hd` exercises
   allocation, free, reuse, interior lookup, large-run coalescing, and
   pages another part of the program grew, on both engines.
@@ -640,7 +639,7 @@ lowers their instructions.
   source's values and the replacements. The checker writes a struct's
   field as a copy-update of the place (§15.2), so nothing stores into a
   struct value.
-- **Enum layout decisions** (owner, 2026-11-08, #1422: "how rust is
+- **Enum layout decisions** (owner, #1422: "how rust is
   doing this, do no worse"; "i32?? should be 8, not 12. this is
   general"). hd lays an enum out as rustc's `layout_of_enum` does on
   wasm32. (1) Struct and payload fields are ordered as `univariant`
@@ -651,15 +650,13 @@ lowers their instructions.
   `bool` exception. Sizes match rustc; some niche values differ (`char?`'s
   `None` is `0x110000`, where rustc 1.97 uses -1). (4) Locals hold one
   value per leaf, the rule below. (5) Order of the work: payload as a
-  struct, then the views' deletion (#1448), then niches. The design
-  record, with rustc's algorithm and walkthroughs of `i32??`, is in
-  git history at 7ccbb4ea8, `docs/future-work/ENUM-LAYOUT.md`.
+  struct, then the views' deletion (#1448), then niches.
 - **Enums** (#1422). In memory, the
   tag, then each variant's payload as one struct at one offset
   (`layout::Flat`), as rustc lays out a tagged enum: a `&` or `&mut` to a
   payload field is the enum's address plus the field's offset. In locals,
   one Wasm value per distinct leaf of every variant, never two leaves in
-  one value (owner, 2026-11-08): a `u8?` is two values, as Rust's scalar
+  one value (owner): a `u8?` is two values, as Rust's scalar
   pair. Variants share a value where they have the same leaf at the same
   offset. A value the taken variant does not use holds the bytes that
   variant puts there, as a load from memory gives it
@@ -1258,7 +1255,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   `std.rt.alloc.allocated` reports, which `ref_tests.hd` reads to see
   that a loop writing through `&mut` to a local allocates nothing.
 - **References count nothing** (model A,
-  [docs/compiler/ownership.md](../../docs/compiler/ownership.md#references-count-nothing-formerly-phase-10), spec
+  [docs/compiler/ownership.md](../../docs/compiler/ownership.md#references-count-nothing), spec
   `ref.count.pointer`, `ref.count.local`, `ref.count.new-object`). A
   thin local reference is a plain address, which counts nothing: every
   enum payload sits at one offset, so a
@@ -1507,8 +1504,6 @@ counted frames in memory 0 (`emit/susp.rs`, `task.rs`).
   This cleanup uses the existing range/sweep algorithm (§23.22), not a
   new interference matrix. Its work is included in the combined width/depth
   regression alongside planning, slot accesses and dispatch construction.
-  The former TIR per-point `live` rows are no longer produced; their wire
-  column remains readable for old artifacts and diagnostics.
 - **The parts.** The instance's own function
   is the cold constructor and the body, poll and cancel are its parts
   (`Part`). The frame's release glue is a fourth part. Until the body has
@@ -1641,9 +1636,7 @@ counted frames in memory 0 (`emit/susp.rs`, `task.rs`).
 
 ### 23.22 Code Size: The Local Cleanup And The Allocator
 
-Issue #581 brings the allocator toward §10.1's size budget of
-the refcount study (`opt.rs`, `lib/std/rt/alloc.hd`; the study is
-`docs/future-work/REFCOUNT_RUNTIME.md` in git history at 7ccbb4ea8).
+The allocator is `lib/std/rt/alloc.hd`, with its size budget in `opt.rs`.
 
 - **The local cleanup.** Emission gives every TIR value a fresh local, and
   checks every integer operation. Before encoding, `opt::locals` rewrites
@@ -2040,9 +2033,7 @@ whose row changes and `$.Context` values on the linear backend
 ### 23.28 The Cycle Collector
 
 The backend reclaims reference cycles by synchronous trial deletion
-(Bacon and Rajan, ECOOP 2001), as
-the refcount study §7 planned
-(`docs/future-work/REFCOUNT_RUNTIME.md` in git history at 7ccbb4ea8). The collector is hd in
+(Bacon and Rajan, ECOOP 2001). The collector is hd in
 `std.rt.cycle` (`lib/std/rt/cycle.hd`); the backend adds what only it can
 build (`rt.rs`'s `Helper::Collect`, `CycleTrace`, `CycleRelease`,
 `CycleFree` and `Opaque`, and `cycle.rs`'s per-type analysis).
@@ -2078,11 +2069,7 @@ build (`rt.rs`'s `Helper::Collect`, `CycleTrace`, `CycleRelease`,
   count of 0, and the next collection frees it before it marks anything
   (Bacon and Rajan's release of a buffered object). The buffer is
   therefore a plain list of addresses that only a collection removes
-  from, and no object records its place in it. Before #670 the last
-  release found the entry through the collector word and cleared it,
-  reading the block's size from the page table twice on the way in and
-  twice on the way out; binary-trees makes each node a candidate and then
-  frees it, so this was a sixth of its run. `free` takes counted objects
+  from, and no object records its place in it. `free` takes counted objects
   only (`BUFFERED` is a header bit); the wake table, a raw block, goes
   to the free without the collector test.
 - **Buffers are part of their holder** (#1298). A `std.rt.memory.Buffer`
@@ -2131,8 +2118,7 @@ build (`rt.rs`'s `Helper::Collect`, `CycleTrace`, `CycleRelease`,
 - **When.** `rt:new` collects first when std's `due` says the buffer holds
   at least the threshold's live candidates (those with a count): 10,000 at first, halved back
   toward 10,000 after a collection that frees at least half of what it
-  marked gray, doubled after one that frees less (git history at 7ccbb4ea8, REFCOUNT_RUNTIME.md
-  §7.4). An allocation is never reached from release glue, so a
+  marked gray, doubled after one that frees less. An allocation is never reached from release glue, so a
   collection never interrupts one. The entry's poll collects whenever it
   answers (`Helper::CollectPoll`): at idle when the answer is Pending, and
   at the end. Checked mode's poll collects after the teardown releases the
@@ -2175,7 +2161,7 @@ build (`rt.rs`'s `Helper::Collect`, `CycleTrace`, `CycleRelease`,
   `std_rt/cycle_tests.hd` drops 400,000 argument/capture frame cycles and
   checks reuse in the normal allocator; checked mode quarantines freed
   blocks and checks their counts instead.
-- **Cycle capability** (issue #642; git history at 7ccbb4ea8, REFCOUNT_RUNTIME.md §7.1).
+- **Cycle capability** (issue #642).
   An object can be on a cycle only if what it holds reaches, through
   counted references, a value that can hold the object again.
   `cycle::object` (a list's header and buffers, a map's table, a data
@@ -2452,9 +2438,7 @@ Issue #655 makes `bodies[i].vx = e`, on a list of value structs, one
 store.
 
 - **One field store.** A write into a field path of a list element
-  (`xs[i].p.x = v`) is one `Store [%xs [%i] .p .x] v` (TIR v2 stage 1;
-  #655 first made it an intrinsic). It used to read the element out,
-  rebuild each struct on the path and store the whole element back. The emitter (`place_store`) checks the index, after the
+  (`xs[i].p.x = v`) is one `Store [%xs [%i] .p .x] v` . The emitter (`place_store`) checks the index, after the
   passes' `IsUnique` made the buffer unique, and stores only the field's
   values at their offsets. A field with counted references releases its
   old value after the new one is counted. Reads already load only the
@@ -2705,9 +2689,7 @@ of zero wraps `n - 1` to all ones and the check stays.
 ### 23.38 Locals In The Frame
 
 Issue #702. A local that a reference refers to lives in memory, since
-the reference is its address (§23.20). It used to be a counted cell
-(`rt:new`), so an iterator consumer's `let mut cursor = self` allocated
-once per call. A local reference never outlives its use: the checker
+the reference is its address (§23.20). A local reference never outlives its use: the checker
 keeps every `&T` and `&mut T` from escaping
 (spec/lang/13-values-and-references.md#local-references). So a local
 that only local references lend lives in a slot of its function's
@@ -2833,9 +2815,9 @@ in one (`drive.rs`).
   host slot still links the leaf frame for a pending call, so the module
   does not shrink.
 - **Hosts.** A host answers a may-wait call ready at its `.start` when
-  it completed there. Console output no longer waits at all: since
-  #936 `Console.write_sync` is one import that may block, so `println`
-  makes no frame.
+  it completed there. Console output never waits:
+  `Console.write_sync` is one import that may block, so `println` makes
+  no frame.
 - **Yielding.** A ready drive continues at once, as a bang call of an
   hd provider that never waits does. Yielding when a sibling could run
   is not built: the guest has no run queue to read, and due timers are

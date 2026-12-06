@@ -1,7 +1,5 @@
 # Standard-Library Bootstrap
 
-Status: describes external std sources; the code and the spec win.
-
 `hd_driver::Host` receives an explicit `StandardLibrary` source provider.
 No compiler binary embeds `lib/std`. Native distributions ship the original
 plain source tree, documentation and tests beside `hd`, plus a matching

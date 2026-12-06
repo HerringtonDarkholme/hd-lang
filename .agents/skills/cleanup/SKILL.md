@@ -86,10 +86,14 @@ Check every doc against step 0's list. The docs are:
 
 For each doc:
 - **Stale references:** grep for every issue closed or parked today
-  (`#N\b`), each removed feature, and each renamed API. A historical
-  citation ("measured on #667") can stay. A status claim must match
-  reality, for example "decided after stage 2", "waits on #N", "approved
-  API", a status line, or an index entry.
+  (`#N\b`), each removed feature, and each renamed API.
+- **History and status:** a doc states the chosen design as it is now,
+  and what not to implement. Delete status lines ("built", "accepted",
+  "applied"), dates, "git history at" pointers, "used to", "formerly",
+  "was removed", old measurement runs and alternatives sections. A
+  discarded design keeps one short sentence saying why (owner,
+  2026-12-06: "remove all history, used to, alternative designs. just
+  keep what was chosen, and what not to implement").
 - **Finished reports and resolved log rows:** delete them. Git history is
   the archive.
 - **Overlap:** two docs on one topic become one, and the other's links are
@@ -98,8 +102,8 @@ For each doc:
   dropped or removed, and cut its mentions elsewhere.
 - **Old proposals:** delete a proposal or design doc that no lane or chat
   is building now: parked, not accepted, or built. A parked item keeps
-  its `parked` issue and cites git history (owner, 2026-12-06: "remove
-  old fucking proposals from docs. remove").
+  its `parked` issue (owner, 2026-12-06: "remove old fucking proposals
+  from docs. remove").
 - **Links:** every relative link in an index resolves.
 
 ## 4b. Removed language forms (do not skip)
@@ -130,16 +134,15 @@ find docs/future-work -mindepth 1 -type d
 Design work keeps only the doc plus, for stdlib, its signature-and-example
 package in the open design PR. Delete every prototype, experiment, control
 script or exploration folder that isn't part of an open design PR. Where a
-kept doc cited one, replace the link with "git history at <last commit>,
-<path>". A folder an open PR rewrites stays for that PR.
+kept doc cited one, delete the citation. A folder an open PR rewrites stays for that PR.
 
 ## 6. Measurements
 
 For each measurement, check the date and commit it was taken at.
 - `docs/compiler/goals.md` links the twice-daily metrics; refresh any
   pillar numbers written in the text.
-- Delete other stale measurements, unless a kept proposal cites them as
-  its source and says they predate later changes.
+- Delete every other dated measurement run. A chosen value keeps one
+  sentence with the numbers that chose it.
 
 ## 7. KNOWN_FAILURES
 

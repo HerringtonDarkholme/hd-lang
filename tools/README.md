@@ -133,8 +133,7 @@ workspace dependencies with an explicit stack. Execution stops at the first
 failed status or literal failure marker and records both streams in each step's
 log. `GATE_RANGE` and `GATE_STAGES_DONE` retain their existing meanings.
 
-`check-spec` replaces the former shell check and five specification checker
-entry points. It preserves their order and diagnostics, reuses fixture text
+`check-spec` runs the specification checks in order. It reuses fixture text
 between inventory, header and tier checks, and shares the directory walker.
 The pointer-matrix generator and rule-reference checks run directly in hd.
 The existing fixture formatter retains its original position.

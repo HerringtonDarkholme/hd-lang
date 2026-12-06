@@ -164,7 +164,7 @@ with the values it captured. Three uses motivate it:
 - **As a worker script.** Ship a closure to a worker, such as a browser Web
   Worker or an edge function, as its program.
 
-**Status.** Built (#2288). A closure written for a crossing parameter,
+A closure written for a crossing parameter,
 `fn!() -> T + Wire` or `+ Send`, copies or moves what it captures
 ([Crossing Closures](../../spec/lang/07-functions.md#crossing-closures)).
 `std.thread` runs one on another thread ([spec](../../spec/std/thread.md)),

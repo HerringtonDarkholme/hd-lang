@@ -20,7 +20,7 @@ The compiler's build, test and gate commands are in
 
 ## Every Commit: Performant, Well Thought, State Of The Art
 
-Owner, 2026-11-08: "each commit should be performant, well-thought,
+Owner: "each commit should be performant, well-thought,
 reflecting compiler software's SOTA". Before committing compiler or tool
 code, the author checks each of these and says so in the report:
 
@@ -41,15 +41,14 @@ code, the author checks each of these and says so in the report:
   reference, the commit says so and why.
   Before designing a pass or a data structure, read how a production
   implementation solves the same problem, in its source or design notes
-  (owner, 2026-11-15: "feel free to check how other SOTA impls are doing
+  (owner: "feel free to check how other SOTA impls are doing
   it"). Fetching them read-only is fine. Examples: Binaryen's
   `CoalesceLocals` for wasm locals, regalloc2 for live ranges, Cranelift
   for code generation, rustc's query system for incremental work. The
   commit's design paragraph names the one followed and where hd differs.
 - **Breaking changes are logged.** A commit that can break existing hd
   code, an `hd.toml`, a command line or program output adds its entry to
-  [BREAKING.md](BREAKING.md) under `Unreleased` in the same commit (owner,
-  2026-12-04). A commit that retires a spec rule without breaking
+  [BREAKING.md](BREAKING.md) under `Unreleased` in the same commit (owner). A commit that retires a spec rule without breaking
   anything says `Breaking: none (<reason>)`. Rust crate APIs do not count.
 
 ## Design Cost Order
@@ -65,7 +64,7 @@ The list below runs from least favored to most favored:
 Brainstorms and stress tests rank their options by this order. For each
 option, list which kinds of change it needs, and prefer the one whose
 costliest change is highest on this list (closest to 4). Break ties by
-counting changes. Owner direction, 2026-09-28.
+counting changes.
 
 ## Performance Work: General Causes, Not Cases
 
@@ -110,10 +109,7 @@ Know what the change touches, and test that first.
 5. Every command an agent runs has a timeout: a script, a test run, a
    benchmark, a loop over processes, or a wait. Use the tool's own timeout,
    or `timeout N` around the command. A command that can't finish within
-   its timeout is a bug to report, not one to wait out. Owner, 2026-11-14:
-   "each command must have a timeout". On that day a cache benchmark's
-   `hd check` processes deadlocked and sat at 0% CPU for over 30 minutes
-   while the agent waited on them.
+   its timeout is a bug to report, not one to wait out.
 6. A check that puts hd source in and expects diagnostics or output is a
    stage case (the `diagnostics` or `stdout` view), a conformance case is
    for a spec rule, and a Rust test is for internals or cost.
@@ -165,8 +161,6 @@ A stdlib chapter may cite any language rule. A language chapter links to
 language-tier fixture or example uses only language-tier std items.
 Undecided std items appear in no spec example.
 
-Owner direction, 2026-09-28 and 2026-09-30.
-
 ## Spec Text Tools
 
 Batch agents take rule counts from `pnpm run spec counts`, not from a
@@ -188,13 +182,6 @@ for:
   copes with the language, and above all whether the compiler's error
   messages lead it to the fix. Its code is evidence, not a deliverable.
 
-Evidence: in the property-test writing trials of 2026-09-29, checked only
-for syntax, Sonnet wrote `not x`, `const`, a top-level
-`NAME := ...`, and `(dt, key) := case`, which was a `syntax-error` then.
-Haiku wrote `mut` before a parameter name, `{ ... }` blocks in match arms,
-and bool-returning property bodies. Both kinds of mistake are worth
-logging.
-
 Every such agent, on either model, logs each mistake it made in
 [docs/audit/hd-writing-log.md](docs/audit/hd-writing-log.md): one row per syntax
 error, type error, API misuse, or semantic misunderstanding. Record:
@@ -210,4 +197,4 @@ This rule does **not** apply to:
 - specification text and conformance fixtures;
 - the compiler itself (the Rust crates in `crates/`).
 
-Those tasks use the normal model. Owner direction, 2026-09-29.
+Those tasks use the normal model.

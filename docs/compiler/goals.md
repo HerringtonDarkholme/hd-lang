@@ -1,7 +1,5 @@
 # New Compiler: Goals, Metrics And Feature Triage
 
-Status: design record; may lag the code. The code and the spec win.
-
 The owner's direction for the new compiler and CLI. The
 [specification](../../spec/README.md) stays authoritative: nothing here is
 spec, and language decisions live there. Detailed design:
@@ -54,8 +52,7 @@ checking.
 - Resources use `using` with `Disposable`, `using!` with
   `AsyncDisposable`, and `@auto_closing` calls whose `AutoClosing`
   result is registered for cleanup (`flow.using.*`,
-  `flow.auto-closing.*`), not ownership. The local `^` mode was removed
-  (#163). `defer(action)` is the std auto-closing call `std.ops.defer` (`std-ops.defer.*`), and
+  `flow.auto-closing.*`), not ownership. `defer(action)` is the std auto-closing call `std.ops.defer` (`std-ops.defer.*`), and
   its action is a `FnMut() -> void`, which cannot make a bang call.
 - No serializable closures in the first release; see #166.
 - Suspension lowering reserves no-op observability and replay hook points
@@ -154,7 +151,7 @@ The artifact is the program built from the user's code.
 | `long-run-memory` | a simulated service for 10 minutes: heap over time, GC pauses, p99 latency of its request loop | flat after warm-up; pause and p99 reported |
 
 Rules that shape runtime work, from the performance roadmap of
-2026-10 (git history at 7ccbb4ea8, `docs/future-work/PERFORMANCE_ROADMAP.md`):
+2026-10:
 
 - An API that forces a cost no implementation can remove is a design
   bug, not a tuning task.

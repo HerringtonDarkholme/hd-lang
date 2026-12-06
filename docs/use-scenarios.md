@@ -12,8 +12,7 @@ GitHub issues; parked work is labelled `parked`.
 
 Each need is stated as an outcome a developer, reviewer, or operator can
 observe. *Mechanism* notes are non-normative: they trace an outcome to the
-current design so that alternative designs can be compared against the same
-outcome.
+design.
 
 ## Scenario 1: Interactive Scripts And AI-Agent Tool Calls
 

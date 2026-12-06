@@ -1,8 +1,7 @@
 # Standard Library: The Bar And The Convention
 
-Status: the redesign of `lib/std` against the #350 bar is applied. The
-spec under `spec/std/` and `lib/std` are the record of what std does. Std
-API choices are the orchestrator's to make (owner, 2026-10-20);
+The spec under `spec/std/` and `lib/std` are the record of what std does. Std
+API choices are the orchestrator's to make (owner);
 language-tier changes, intrinsics and host hooks still go to the owner.
 Open std work is on its issues (#2835, #2836, #2844).
 
@@ -70,4 +69,4 @@ Every I/O module follows one shape:
   accessor copies the payload at most once, and only to convert it.
   Strings are immutable UTF-8, built with `StringBuilder`. A design may
   buffer a whole body only where a streaming terminal can later sit beside
-  it unchanged (the streaming proposal: git history at d86c6e1ae, `docs/future-work/STREAMING_DESIGN.md`).
+  it unchanged.

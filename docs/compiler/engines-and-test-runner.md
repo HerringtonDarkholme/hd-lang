@@ -1,7 +1,5 @@
 # New Compiler Design: Engines And Test Runner
 
-Status: design record; may lag the code. The code and the spec win.
-
 Part of the [compiler design](ARCHITECTURE.md). The runtime and host
 interface are in [crates/hd_run_wasmtime/DESIGN.md](../../crates/hd_run_wasmtime/DESIGN.md).
 
@@ -11,7 +9,7 @@ Two engines run a built program: V8 through Node (`hd_command::node`, the
 default) and wasmtime in-process (`hd_run_wasmtime`). `--engine NAME`, or
 else `HD_ENGINE`, picks one. wasmtime is the `wasmtime` cargo feature of
 `hd_command`, off by default; the REPL runs on wasmtime only. Node stays the
-default (owner, 2026-10-22, #19).
+default (owner, #19).
 
 ### 18.1 wasmtime Configuration
 

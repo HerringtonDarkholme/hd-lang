@@ -1,7 +1,5 @@
 # New Compiler Design: Scheduler And Task Graph
 
-Status: design record; may lag the code. The code and the spec win.
-
 Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 
 ## 6. Scheduler And Task Graph

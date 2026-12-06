@@ -41,7 +41,7 @@ git push origin v0.0.4
 
 Do not create a release tag on a different commit: the workflow checks that
 the tag names the manifest's version and a commit on main. Main's Test state
-at that commit is reported as a notice, not a gate (owner, 2026-11-27): main
+at that commit is reported as a notice, not a gate (owner): main
 is often red for reasons the shipped binary doesn't show. The release's own
 five native builds and archive smoke tests are what gate it.
 Packaging uses pinned stage0 hd to prepare the std tree before the new

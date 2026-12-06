@@ -1,8 +1,7 @@
 # New Compiler Design: Resolution And Interfaces
 
-Status: design record, checked against the code at 3209d690. "Implementation
-differs" notes mark where the code falls short of the design. The code and
-the spec win.
+"Implementation differs" notes mark where the code does less than this
+design.
 
 Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 

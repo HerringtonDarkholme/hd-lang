@@ -1,8 +1,7 @@
 # New Compiler Design: Body Checking And The TIR
 
-Status: design record, checked against the code at 3209d690. "Implementation
-differs" notes mark where the code falls short of the design. The code and
-the spec win.
+"Implementation differs" notes mark where the code does less than this
+design.
 
 Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 
@@ -835,7 +834,6 @@ count there. `stable_lists`, which
 the hoisting pass writes, holds rows of a loop and a place of a list
 whose header and buffer nothing in the loop replaces, sorted; the
 backend keeps the buffer's address and length in locals for that loop.
-The unused `live` and reserved `regions` columns were removed (#2141).
 
 **Providers**
 
@@ -1048,7 +1046,7 @@ The verifier checks each of these:
    failing `?` leaf is inside a cleanup suite. A suspension point is
    only where a `using!` binding's `dispose!` put it; a `defer` action is
    an `FnMut() -> void`, so it cannot suspend.
-7. (Reserved; the unused suspension side records were removed.)
+7. (Reserved.)
 8. Every projected call key has checked borrowed provider evidence.
    Identity entries use exact-key lookup; open tails use the invocation
    context, never a trait search in the emitter.
@@ -1094,13 +1092,12 @@ The verifier checks each of these:
     projection and no unopened opaque result in its instruction, local and constant columns or in a
     record's type words, has no generic local function's sub-body, and
     has no trait call chosen through a bound (`Bound`) at a receiver that
-    is not a trait value (instance TIR's verifier; git history at
-    1586da9d4, `docs/future-work/BACKEND_NEUTRAL_TIR.md` Appendix D):
+    is not a trait value (instance TIR's verifier):
     `hd_mono::instantiate` chooses each one at a concrete receiver as an
     `Impl` or `Builtin` call. The driver marks each body it owns for an
     instance before the ownership passes, and `verify_owned` checks the
     passes' output.
-    Since #2180 a generic local function is lifted as Swift lifts it
+    A generic local function is lifted as Swift lifts it
     (`ir/lift.rs`): its code is collection's closure instance at the
     item's arguments followed by its own; an instance body makes a bound
     one a plain sub-body and empties an open one, so it holds none.

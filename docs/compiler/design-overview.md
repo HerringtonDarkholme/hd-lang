@@ -1,7 +1,5 @@
 # New Compiler: Detailed Design
 
-Status: design record; may lag the code. The code and the spec win.
-
 Part of the [compiler design](ARCHITECTURE.md).
 
 ## Terms

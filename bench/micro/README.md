@@ -19,8 +19,6 @@ each in its own process. A missing `python3` or `node` skips that column.
 A case's hd file spells `-` as `_` (`string-build` → `string_build.hd`),
 since hd module paths are identifiers.
 
-The latest measurements are in the
-baseline report (deleted 2026-10-15; `git show 44890c30:audit/compiler/baseline-2026-10-06.md`, section 6.2).
 
 ## String and collection cost audit
 
@@ -33,9 +31,8 @@ bash scripts/hd-tools.sh bench-costs
 HD_MICRO_RUNS=1 bash scripts/hd-tools.sh bench-costs string-trim list-get-string
 ```
 
-Each hd source marks its target expression for the compiler's release `counts` view. The
-results and method of the 2026-11-02 run are in git history at 472b51fe1,
-`docs/audit/string-collection-costs.md`; rerun the script for current numbers.
+Each hd source marks its target expression for the compiler's release `counts` view.
+Run the script for the numbers.
 The companion census reports fixed string-literal lengths in the shipped benchmark
 and example programs. Run it from the repository root:
 
