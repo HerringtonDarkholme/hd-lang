@@ -1331,9 +1331,10 @@ fn init_host_leaf(f: &mut Func, m: &Module, fr: u32, leaf: &HostLeaf<'_>, blocki
     f.get(fr);
     f.i32(-1);
     f.op(Instruction::I32Store(mem(HEAP, u64::from(F_SAVED), 2)));
-    for (k, l) in area.leaves.iter().enumerate() {
+    // Cost: the same leaf saves, retaining one-based parameter IDs.
+    for (k, l) in (1..=u32::MAX).zip(&area.leaves) {
         f.get(fr);
-        f.get(u32::try_from(k + 1).expect("params"));
+        f.get(k);
         f.op(l.store(LEAF_ARGS));
     }
     // An owned leaf keeps borrowed references past its caller by retaining
@@ -1608,7 +1609,8 @@ fn drive(m: &Module, blocking: bool, cold: &Helper, params: &[Val], results: &[V
     if ready {
         f.i32(0);
     }
-    for k in 0..u32::try_from(params.len()).expect("params") {
+    // Cost: the same forwarding sequence, retaining zero-based IDs.
+    for k in (0..=u32::MAX).take(params.len()) {
         f.get(k);
     }
     f.helper(cold.clone());
