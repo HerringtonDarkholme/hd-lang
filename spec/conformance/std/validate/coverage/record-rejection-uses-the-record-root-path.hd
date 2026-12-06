@@ -1,0 +1,25 @@
+# test: context.reject
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+
+struct Pair:
+    low: i32
+    high: i32
+impl Validate for Pair by Structure:
+    fn record(&self, context: &mut ValidationContext) -> void:
+        if self.low > self.high:
+            context.reject("order", "low exceeds high")
+struct Bag:
+    pairs: List[Pair]
+impl Validate for Bag by Structure
+
+pub fn main() -> void:
+    error := Bag { pairs: [Pair { low: 9, high: 1 }] }.validated().err().expect("invalid")
+    issues := error.issues()
+    assert_equal(issues[0].problem.code, "order", reason="custom stable code")
+    assert_equal(
+        error.to_string(),
+        "$.pairs[0]: low exceeds high",
+        reason="record callback runs at its root, not the last member",
+    )

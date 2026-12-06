@@ -1,0 +1,21 @@
+# test: uuid.syntax
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+use std.validate.uuid
+
+struct Value:
+    text: string
+impl Validate for Value by Structure:
+    text = [uuid()]
+pub fn main() -> void:
+    for text in ["00000000-0000-0000-0000-000000000000", "ABCDEF12-ABCD-FFFF-0000-ABCDEFABCDEF"]:
+        assert(Value { text }.validated().is_ok(), reason="accepted grammar example: $text")
+    for text in [
+        "1234567-1234-1234-1234-123456789abc",
+        "12345678-1234-1234-1234-123456789abg",
+        "12345678123412341234123456789abc",
+        "{12345678-1234-1234-1234-123456789abc}",
+    ]:
+        issues := Value { text }.validated().err().expect("invalid grammar: $text").issues()
+        assert_equal(issues[0].problem.code, "uuid", reason="rejected grammar example: $text")

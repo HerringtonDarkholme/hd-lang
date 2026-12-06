@@ -1,0 +1,17 @@
+# test: rule.max
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+use std.validate.max
+
+struct Value:
+    value: i32
+impl Validate for Value by Structure:
+    value = [max(+3, message="ceiling")]
+
+pub fn main() -> void:
+    for value in [+2, +3]:
+        assert(Value { value }.validated().is_ok(), reason="inclusive accepted boundary")
+    issues := Value { value: +4 }.validated().err().expect("invalid").issues()
+    assert_equal(issues[0].problem.code, "max", reason="named message does not change code")
+    assert_equal(issues[0].problem.message, "ceiling", reason="named message replaces default")

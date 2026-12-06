@@ -1,0 +1,22 @@
+# test: rule.byte-length
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+use std.validate.byte_length
+
+struct Value:
+    value: string
+impl Validate for Value by Structure:
+    value = [byte_length(2, 3, message="bytes")]
+
+pub fn main() -> void:
+    for value in ["é", "界"]:
+        assert(Value { value }.validated().is_ok(), reason="inclusive accepted boundary")
+    for value in ["a", "éé"]:
+        issues := Value { value }.validated().err().expect("invalid").issues()
+        assert_equal(
+            issues[0].problem.code,
+            "byte-length",
+            reason="named message does not change code",
+        )
+        assert_equal(issues[0].problem.message, "bytes", reason="named message replaces default")

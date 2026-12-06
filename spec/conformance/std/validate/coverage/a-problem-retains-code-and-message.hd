@@ -1,0 +1,9 @@
+# test: problem.decl
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+
+pub fn main() -> void:
+    problem := Problem { code: "stable-code", message: "human explanation" }
+    assert_equal(problem.code, "stable-code", reason="code is independent of message")
+    assert_equal(problem.message, "human explanation", reason="message is retained verbatim")

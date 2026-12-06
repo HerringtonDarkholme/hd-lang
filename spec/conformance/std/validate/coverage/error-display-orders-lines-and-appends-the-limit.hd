@@ -1,0 +1,25 @@
+# test: error.display
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+
+pub fn main() -> void:
+    first := Violation { path: [.Index(2)], problem: Problem { code: "first", message: "one" } }
+    second := Violation {
+        path: [.Key("name")],
+        problem: Problem { code: "second", message: "two" },
+    }
+    let invalid: ValidationError = .Invalid([first, second], true)
+    assert_equal(
+        invalid.to_string(),
+        "$[2]: one\n$[\"name\"]: two\nvalidation stopped after the issue limit",
+        reason="one path-message line per issue, followed by limit",
+    )
+    let complete: ValidationError = .Invalid([first], false)
+    assert_equal(complete.to_string(), "$[2]: one", reason="no limit line unless truncated")
+    let definition: ValidationError = .Definition([], "bad bounds")
+    assert_equal(
+        definition.to_string(),
+        "invalid validation rule: bad bounds",
+        reason="definition error display",
+    )

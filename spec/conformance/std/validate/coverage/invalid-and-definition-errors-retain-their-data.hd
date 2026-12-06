@@ -1,0 +1,19 @@
+# test: error.decl
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+
+pub fn main() -> void:
+    issue := Violation { path: [], problem: Problem { code: "bad", message: "bad value" } }
+    let invalid: ValidationError = .Invalid([issue], true)
+    match invalid:
+        .Invalid(issues, truncated) =>
+            assert_equal(issues.len(), 1, reason="invalid data retains issues")
+            assert(truncated, reason="truncation is independent data")
+        _ => panic("invalid variant")
+    let definition: ValidationError = .Definition([.Index(4)], "reversed range")
+    match definition:
+        .Definition(path, reason) =>
+            assert_equal(path.len(), 1, reason="definition retains its path")
+            assert_equal(reason, "reversed range", reason="definition retains its reason")
+        _ => panic("definition variant")

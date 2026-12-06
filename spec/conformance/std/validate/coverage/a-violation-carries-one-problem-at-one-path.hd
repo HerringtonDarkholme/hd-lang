@@ -1,0 +1,13 @@
+# test: violation.decl
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+
+pub fn main() -> void:
+    issue := Violation {
+        path: [.Key("account"), .Index(3)],
+        problem: Problem { code: "range", message: "outside bounds" },
+    }
+    assert_equal(issue.path.len(), 2, reason="one ordered path")
+    assert_equal(issue.problem.code, "range", reason="one problem code")
+    assert_equal(issue.problem.message, "outside bounds", reason="one explanation")

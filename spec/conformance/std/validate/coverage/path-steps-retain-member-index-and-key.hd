@@ -1,0 +1,29 @@
+# test: path.decl
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+use std.meta.{Facts, Member}
+
+pub fn main() -> void:
+    member := Member {
+        name: "value",
+        position: 2,
+        facts: Facts { items: [] },
+        doc: .Some("documentation"),
+        embedded: false,
+        positional: false,
+        self_ref: .Absent,
+    }
+    let steps: List[PathStep] = [.Field(member), .Index(7), .Key("source key")]
+    match steps[0]:
+        .Field(field) =>
+            assert_equal(field.name, "value", reason="original member identity")
+            assert_equal(field.position, 2, reason="original member position")
+            assert_equal(field.doc, .Some("documentation"), reason="member metadata")
+        _ => panic("field step")
+    match steps[1]:
+        .Index(index) => assert_equal(index, 7, reason="index step")
+        _ => panic("index step")
+    match steps[2]:
+        .Key(key) => assert_equal(key, "source key", reason="key step")
+        _ => panic("key step")

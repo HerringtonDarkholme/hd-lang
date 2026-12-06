@@ -1,0 +1,32 @@
+# test: rule.optional
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+use std.validate.{check, length, range}
+
+fn not_reserved(value: &string) -> Result[void, Problem]:
+    if *value == "root": .Err(Problem { code: "reserved", message: "reserved" }) else: .Ok(())
+struct Value:
+    number: i32?
+    text: string?
+impl Validate for Value by Structure:
+    number = [range(+1, +2)]
+    text = [length(2, 5), check(not_reserved)]
+pub fn main() -> void:
+    assert(
+        Value { number: .None, text: .None }.validated().is_ok(),
+        reason="None skips built-in and Check facts",
+    )
+    assert(
+        Value { number: .Some(1), text: .Some("ok") }.validated().is_ok(),
+        reason="Some validates as its payload",
+    )
+    issues := Value { number: .Some(9), text: .Some("root") }.validated()
+        .err()
+        .expect("invalid")
+        .issues()
+    assert_equal(
+        [for issue in issues => issue.problem.code],
+        ["range", "reserved"],
+        reason="rules retain payload fact types",
+    )

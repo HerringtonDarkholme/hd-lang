@@ -1,0 +1,23 @@
+# test: length.bytes
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+use std.validate.{length, byte_length}
+
+struct Value:
+    scalar: string
+    bytes: string
+impl Validate for Value by Structure:
+    scalar = [length(2, 2)]
+    bytes = [byte_length(2, 2)]
+pub fn main() -> void:
+    assert(
+        Value { scalar: "é界", bytes: "é" }.validated().is_ok(),
+        reason="two scalars versus two bytes",
+    )
+    issues := Value { scalar: "é", bytes: "é界" }.validated().err().expect("invalid").issues()
+    assert_equal(
+        [for issue in issues => issue.problem.code],
+        ["length", "byte-length"],
+        reason="independent length units",
+    )

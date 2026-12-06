@@ -1,0 +1,23 @@
+# test: trait.dispatch
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+
+struct Empty:
+    pass
+impl Validate for Empty:
+    fn collect(&self, context: &mut ValidationContext) -> void:
+        pass
+
+pub fn main() -> void:
+    value := Empty {}
+    assert(value.length_of().is_none(), reason="default length unavailable")
+    assert(value.text_of().is_none(), reason="default text unavailable")
+    assert(value.partial_cmp_of(&value).is_err(), reason="default comparison unavailable")
+    assert(value.equal_to(&value).is_none(), reason="default equality unavailable")
+    assert(value.unique_items().is_none(), reason="default uniqueness unavailable")
+    assert(value.path_name().is_none(), reason="default key text unavailable")
+    assert_equal("é".length_of(), .Some(1), reason="string overrides scalar length")
+    assert_equal("é".text_of(), .Some("é"), reason="string overrides text")
+    number := +3i32
+    assert_equal(number.equal_to(&number), .Some(true), reason="numeric leaf overrides equality")

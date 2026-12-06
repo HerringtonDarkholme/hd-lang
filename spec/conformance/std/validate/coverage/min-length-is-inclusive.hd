@@ -1,0 +1,17 @@
+# test: rule.min-length
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+use std.validate.min_length
+
+struct Value:
+    value: string
+impl Validate for Value by Structure:
+    value = [min_length(2, message="minimum")]
+
+pub fn main() -> void:
+    for value in ["é界", "abc"]:
+        assert(Value { value }.validated().is_ok(), reason="inclusive accepted boundary")
+    issues := Value { value: "é" }.validated().err().expect("invalid").issues()
+    assert_equal(issues[0].problem.code, "min-length", reason="named message does not change code")
+    assert_equal(issues[0].problem.message, "minimum", reason="named message replaces default")

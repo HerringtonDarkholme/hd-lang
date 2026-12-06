@@ -1,0 +1,41 @@
+# test: rule.definition
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+use std.validate.{HasLength, length, range, pattern}
+
+struct ReversedRange:
+    value: i32
+impl Validate for ReversedRange by Structure:
+    value = [range(+5, +1)]
+struct ReversedLength:
+    value: string
+impl Validate for ReversedLength by Structure:
+    value = [length(5, 1)]
+struct InvalidPattern:
+    value: string
+impl Validate for InvalidPattern by Structure:
+    value = [pattern("[")]
+struct LengthOnly: pass
+impl HasLength for LengthOnly:
+    fn length(&self) -> usize:
+        1
+impl Validate for LengthOnly:
+    fn collect(&self, context: &mut ValidationContext) -> void:
+        pass
+struct MissingQuery:
+    value: LengthOnly
+impl Validate for MissingQuery by Structure:
+    value = [length(1, 2)]
+
+fn definition[T < Validate](value: T) -> void:
+    match value.validated():
+        .Err(.Definition(path, reason)) =>
+            assert_equal(path.len(), 1, reason="definition retains current member path")
+            assert(!reason.is_empty(), reason="definition names its cause")
+        _ => panic("invalid rule definition must not reject the value")
+pub fn main() -> void:
+    definition(ReversedRange { value: 3 })
+    definition(ReversedLength { value: "abc" })
+    definition(InvalidPattern { value: "abc" })
+    definition(MissingQuery { value: LengthOnly {} })

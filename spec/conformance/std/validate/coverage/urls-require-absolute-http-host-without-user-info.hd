@@ -1,0 +1,24 @@
+# test: url.absolute
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+use std.validate.url
+
+struct Value:
+    text: string
+impl Validate for Value by Structure:
+    text = [url()]
+pub fn main() -> void:
+    for text in ["http://example.test", "https://example.test/a?q=1"]:
+        assert(Value { text }.validated().is_ok(), reason="accepted grammar example: $text")
+    for text in [
+        "/relative",
+        "//example.test/a",
+        "ftp://example.test/a",
+        "https:///",
+        "https://user@example.test",
+        "https://user:pass@example.test",
+        "https://@example.test",
+    ]:
+        issues := Value { text }.validated().err().expect("invalid grammar: $text").issues()
+        assert_equal(issues[0].problem.code, "url", reason="rejected grammar example: $text")

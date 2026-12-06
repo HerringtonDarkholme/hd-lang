@@ -1,0 +1,17 @@
+# test: rule.max-length
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+use std.validate.max_length
+
+struct Value:
+    value: string
+impl Validate for Value by Structure:
+    value = [max_length(2, message="maximum")]
+
+pub fn main() -> void:
+    for value in ["é", "é界"]:
+        assert(Value { value }.validated().is_ok(), reason="inclusive accepted boundary")
+    issues := Value { value: "abc" }.validated().err().expect("invalid").issues()
+    assert_equal(issues[0].problem.code, "max-length", reason="named message does not change code")
+    assert_equal(issues[0].problem.message, "maximum", reason="named message replaces default")

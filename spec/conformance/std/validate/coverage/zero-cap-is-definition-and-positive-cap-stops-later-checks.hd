@@ -1,0 +1,22 @@
+# test: validated.positive-cap
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+
+struct Counted:
+    visits: *mut usize
+impl Validate for Counted:
+    fn collect(&self, context: &mut ValidationContext) -> void:
+        *self.visits += 1
+        context.reject("bad", "bad value")
+
+pub fn main() -> void:
+    visits := box(0usize)
+    values := [Counted { visits }, Counted { visits }]
+    match values.validated(max_errors=0):
+        .Err(.Definition(_, _)) => pass
+        _ => panic("zero cap is a definition error")
+    assert_equal(*visits, 0, reason="zero never starts validation")
+    issues := values.validated(max_errors=1).err().expect("invalid").issues()
+    assert_equal(issues.len(), 1, reason="positive cap bounds retained issues")
+    assert_equal(*visits, 1, reason="later element is never started")

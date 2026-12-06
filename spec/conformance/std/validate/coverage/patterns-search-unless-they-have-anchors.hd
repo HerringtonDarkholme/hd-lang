@@ -1,0 +1,22 @@
+# test: pattern.search
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+use std.validate.pattern
+
+struct Search:
+    text: string
+impl Validate for Search by Structure:
+    text = [pattern("cat")]
+struct Whole:
+    text: string
+impl Validate for Whole by Structure:
+    text = [pattern("^cat$")]
+pub fn main() -> void:
+    assert(Search { text: "a cat naps" }.validated().is_ok(), reason="unanchored regex searches")
+    assert(Whole { text: "cat" }.validated().is_ok(), reason="anchors permit whole match")
+    assert(
+        Whole { text: "a cat naps" }.validated().is_err(),
+        reason="anchors reject surrounding text",
+    )
+    assert(Search { text: "dog" }.validated().is_err(), reason="no match rejects")

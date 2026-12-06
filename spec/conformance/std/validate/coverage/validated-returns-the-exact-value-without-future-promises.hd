@@ -1,0 +1,19 @@
+# test: validated.same-value
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+use std.validate.range
+
+@derive(Eq, Debug)
+struct Record:
+    name: string
+    count: i32
+impl Validate for Record by Structure:
+    count = [range(+1, +5)]
+
+pub fn main() -> void:
+    original := Record { name: "  MiXeD é  ", count: 3 }
+    let mut accepted = original.validated().expect("valid")
+    assert_equal(accepted, original, reason="no normalization or coercion")
+    accepted.count = 9
+    assert(accepted.validated().is_err(), reason="later mutation is not promised valid")

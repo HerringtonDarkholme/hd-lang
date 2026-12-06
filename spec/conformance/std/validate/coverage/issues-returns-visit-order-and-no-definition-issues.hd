@@ -1,0 +1,18 @@
+# test: error.issues
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+
+pub fn main() -> void:
+    first := Violation { path: [], problem: Problem { code: "first", message: "one" } }
+    second := Violation { path: [], problem: Problem { code: "second", message: "two" } }
+    let invalid: ValidationError = .Invalid([first, second], false)
+    issues := invalid.issues()
+    assert_equal(
+        [for issue in issues => issue.problem.code],
+        ["first", "second"],
+        reason="visit order is retained",
+    )
+    assert_equal(issues.len(), 2, reason="caller binds the returned list once")
+    let definition: ValidationError = .Definition([], "bad rule")
+    assert(definition.issues().is_empty(), reason="definition errors are not value violations")

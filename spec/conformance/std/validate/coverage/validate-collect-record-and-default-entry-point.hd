@@ -1,0 +1,23 @@
+# test: trait.decl
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+
+struct Custom:
+    pass
+impl Validate for Custom:
+    fn collect(&self, context: &mut ValidationContext) -> void:
+        context.reject("collect", "first")
+    fn record(&self, context: &mut ValidationContext) -> void:
+        context.reject("record", "second")
+
+pub fn main() -> void:
+    issues := Custom {}.validated().err().expect("invalid").issues()
+    assert_equal(
+        [for issue in issues => issue.problem.code],
+        ["collect", "record"],
+        reason="default validated runs collect then completed record",
+    )
+    many := [for index in 0..35 => Custom {}]
+    limited := many.validated().err().expect("default limit")
+    assert_equal(limited.issues().len(), 64, reason="default issue cap is exactly 64")

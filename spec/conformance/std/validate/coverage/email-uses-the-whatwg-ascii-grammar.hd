@@ -1,0 +1,24 @@
+# test: email.whatwg
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+use std.validate.email
+
+struct Value:
+    text: string
+impl Validate for Value by Structure:
+    text = [email()]
+pub fn main() -> void:
+    for text in ["a+b@localhost", "a.b!tag@example.test", "x@a-b.test"]:
+        assert(Value { text }.validated().is_ok(), reason="accepted grammar example: $text")
+    for text in [
+        "a b@example.test",
+        "\"quoted\"@example.test",
+        "a@[127.0.0.1]",
+        "a@é.test",
+        "@example.test",
+        "a@-bad.test",
+        "a@example.test.",
+    ]:
+        issues := Value { text }.validated().err().expect("invalid grammar: $text").issues()
+        assert_equal(issues[0].problem.code, "email", reason="rejected grammar example: $text")

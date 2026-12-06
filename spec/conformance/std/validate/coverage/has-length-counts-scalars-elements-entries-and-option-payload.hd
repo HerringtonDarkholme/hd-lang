@@ -1,0 +1,15 @@
+# test: length.trait
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+use std.validate.HasLength
+
+pub fn main() -> void:
+    assert_equal("é界".length(), 2, reason="string counts Unicode scalars")
+    assert_equal([1, 2, 3].length(), 3, reason="list counts elements")
+    let entries: Map[string, i32] = { "a": 1, "b": 2 }
+    assert_equal(entries.length(), 2, reason="map counts entries")
+    let absent: string? = .None
+    let present: string? = .Some("é界")
+    assert_equal(absent.length(), 0, reason="None has zero length")
+    assert_equal(present.length(), 2, reason="Some delegates to payload")

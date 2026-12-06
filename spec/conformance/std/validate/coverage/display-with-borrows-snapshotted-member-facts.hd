@@ -1,0 +1,36 @@
+# test: violation.display-with
+use std.meta.Structure
+use std.testing.{assert, assert_equal}
+use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
+use std.meta.annotate
+use std.validate.range
+
+@annotate(.Field)
+struct External:
+    name: string
+fn external(name: string) -> External:
+    External { name }
+struct Record:
+    @external("wireValue")
+    value: i32
+impl Validate for Record by Structure:
+    value += [range(+1, +2)]
+
+fn external_step(step: &PathStep) -> string:
+    match step:
+        .Field(member) => ".${member.facts.find::[External]().expect("retained fact").name}"
+        .Index(index) => "[$index]"
+        .Key(key) => "[$key]"
+
+pub fn main() -> void:
+    issues := Record { value: 9 }.validated().err().expect("invalid").issues()
+    assert_equal(
+        (&issues[0]).display_with(external_step),
+        "$.wireValue",
+        reason="reader reads the original member fact",
+    )
+    assert_equal(
+        (&issues[0]).display_with(external_step),
+        "$.wireValue",
+        reason="rendering borrows the stored path",
+    )
