@@ -2,8 +2,8 @@
 app/main/impl Probes.captured_copy
   local $0 value: string [param read captured]
   local $1 borrowed: &string [:= read assigned]
-  %0 = Retain %12 Entry captures #0 : ()
-  %1 = Retain %17 Entry local $0 #0 : ()
+  %0 = Retain %11 Entry captures #0 : ()
+  %1 = Retain %16 Entry local $0 #0 : ()
   %2 = Ref local [$0] : &string
   %3 = LoanBegin %2 #0 : ()
   %4 = Store [$1] %2 : ()
@@ -13,13 +13,12 @@ app/main/impl Probes.captured_copy
   %8 = LoanClose %3 : ()
   %9 = Drop [%5] : ()
   %10 = Drop [$0] : ()
-  %11 = Drop [$0] : ()
-  %12 = Block %7 : usize
-  %13 = Closure #1 : fn() -> usize
-  %14 = Retain %13 Operation captures #0 : ()
+  %11 = Block %7 : usize
+  %12 = Closure #1 : fn() -> usize
+  %13 = Retain %12 Operation captures #0 : ()
+  %14 = Drop [$0] : ()
   %15 = Drop [$0] : ()
-  %16 = Drop [$0] : ()
-  %17 = Block %13 : fn() -> usize
+  %16 = Block %12 : fn() -> usize
   exit sub 0 drops [$0]
   exit sub 1 drops [$0]
   summary kept [$0]

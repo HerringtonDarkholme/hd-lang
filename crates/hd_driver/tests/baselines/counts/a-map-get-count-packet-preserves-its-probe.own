@@ -8,20 +8,19 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   local $1 key: string [param read]
 >   local $2 value: string [param read]
 >   local $3 previous: string? [:= read assigned]
->   %0 = Retain %21 Entry local $2 #0 : ()
+>   %0 = Retain %20 Entry local $2 #0 : ()
     previous := values.get(key)
 >   %1 = Read borrow [*$0] : Map[string, string]
 >   %2 = Read borrow [$1] : string
 >   %3 = Intrinsic MapGet [%1 %2] : string?
 >   %4 = Retain %3 Operation operand 0 #0 : ()
 >   %5 = Store [$3] %3 : ()
->   %15 = Drop [$2] : ()
->   %16 = Intrinsic ParamOwned [1:i32] : bool
->   %17 = Drop [$1] : ()
->   %18 = Block - : ()
->   %19 = If %16 [%18 -] : ()
->   %20 = Release %21 Exit local $1 #2 : ()
->   %21 = Block %13 : string?
+>   %15 = Intrinsic ParamOwned [1:i32] : bool
+>   %16 = Drop [$1] : ()
+>   %17 = Block - : ()
+>   %18 = If %15 [%17 -] : ()
+>   %19 = Release %20 Exit local $1 #2 : ()
+>   %20 = Block %13 : string?
     values[key] = value
 >   %6 = Read borrow [$1] : string
 >   %7 = Read move [$2] : string

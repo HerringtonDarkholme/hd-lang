@@ -1169,11 +1169,6 @@
       i32.add
       local.set $x
     ;; 56 |     let a = mk(x)
-      local.get $t1
-      if
-        local.get $t0
-        call $rt:drop
-      end
     end
     local.get $x
     local.get $t0
@@ -1815,11 +1810,11 @@
       end
       local.get $t2
       i32.wrap_i64
-      local.set $b.f14
+      local.set $t1
       local.get $b.name.0
       local.get $b.name.1
-      local.set $b.f13
-      local.set $b.f12
+      local.set $t0
+      local.set $b.f14
       i32.const 0
       local.set $b.name.0
       i32.const 0
@@ -1828,18 +1823,18 @@
       local.set $b.f15
       block
         block
-          local.get $b.f13
+          local.get $t0
           local.set $b.name.1
           br 0
         end
       end
-      local.get $b.f12
+      local.get $b.f14
       call $rt:release_ref'1
       i32.const 0
-      local.set $b.f12
+      local.set $b.f14
       i32.const 0
-      local.set $b.f13
-      local.get $b.f14
+      local.set $t0
+      local.get $t1
       i64.extend_i32_s
       local.set $t2
       local.get $b.name.1
@@ -1862,15 +1857,10 @@
       end
       local.get $t2
       i32.wrap_i64
-      local.set $b.name.1
+      local.set $t1
     ;; 68 |     let b = o.inner
-      local.get $t0
-      if
-        local.get $t1
-        call $rt:drop
-      end
     end
-    local.get $b.name.1
+    local.get $t1
   )
   (func $moved (param $x i32) (result i32) (local $t0 i32) (local $t1 i32) (local $self.0 i32) (local $self.1 i32) (local $t2 i32)
     ;; 51 |     let a = mk(x)

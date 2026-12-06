@@ -4,6 +4,6 @@
   (func $entry (param $n i32) (result i32 i32)
     ;; 16 |     if Node::regular(): encode(n) else: to_json(n).pretty()
     local.get $n
-    call $"encode[Node]"
+    return_call $"encode[Node]"
   )
 )

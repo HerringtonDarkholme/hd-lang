@@ -214,7 +214,7 @@
     call $retain
     local.get $t0
   )
-  (func $"impl MemoryFs.missing_parent" (param $t5 i32) (param $t0 i32) (param $t1 i32) (param $t6 i32) (param $t7 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32)
+  (func $"impl MemoryFs.missing_parent" (param $t4 i32) (param $t0 i32) (param $t1 i32) (param $t5 i32) (param $t6 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32)
     block
     ;; (no span)
       local.get $t0
@@ -228,91 +228,83 @@
       local.get $t3
       local.get $t2
       call $parent
+      local.set $t0
       local.set $t1
-      local.set $t2
       block
         block
           block
-            local.get $t2
+            local.get $t1
             if
-              local.get $t2
               local.get $t1
-              local.set $t3
-              local.set $t4
-              i32.const 0
+              local.get $t0
               local.set $t2
+              local.set $t3
               i32.const 0
               local.set $t1
+              i32.const 0
+              local.set $t0
               i32.const 24
-              local.set $t2
+              local.set $t1
               br 1
             else
               br 2
             end
             unreachable
           end
-          local.get $t4
           local.get $t3
+          local.get $t2
+          local.set $t0
           local.set $t1
-          local.set $t2
-          i32.const 0
-          local.set $t4
           i32.const 0
           local.set $t3
-          local.get $t2
-          local.get $t1
-          call $memory_key
-          local.set $t1
+          i32.const 0
           local.set $t2
-          local.get $t5
-          local.get $t2
           local.get $t1
+          local.get $t0
+          call $memory_key
+          local.set $t0
+          local.set $t1
+          local.get $t4
+          local.get $t1
+          local.get $t0
           call $"impl MemoryFs.dir_at"
-          local.set $t5
-          local.get $t5
+          local.set $t4
+          local.get $t4
           i32.eqz
-          local.set $t5
-          local.get $t5
+          local.set $t4
+          local.get $t4
           if
+            local.get $t5
             local.get $t6
-            local.get $t7
+            local.set $t4
+            local.set $t0
+            i32.const 0
             local.set $t5
-            local.set $t1
             i32.const 0
             local.set $t6
             i32.const 0
-            local.set $t7
-            i32.const 0
-            local.set $t2
-            local.get $t0
-            call $rt:release_ref'2
-            local.get $t6
-            call $rt:release_ref'2
+            local.set $t1
             br 3
           end
           br 1
         end
         br 0
       end
-      local.get $t6
+      local.get $t5
       call $rt:release_ref'2
       i32.const 0
-      local.set $t6
+      local.set $t5
       i32.const 0
-      local.set $t7
+      local.set $t6
       i32.const 8
       i32.const 0
       i32.const 0
-      local.set $t5
+      local.set $t4
+      local.set $t0
       local.set $t1
-      local.set $t2
-      local.get $t0
-      call $rt:release_ref'2
-      local.get $t6
-      call $rt:release_ref'2
     end
-    local.get $t2
     local.get $t1
-    local.get $t5
+    local.get $t0
+    local.get $t4
   )
 )

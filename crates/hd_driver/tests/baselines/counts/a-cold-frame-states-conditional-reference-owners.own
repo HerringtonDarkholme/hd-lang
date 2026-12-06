@@ -10,22 +10,21 @@ fn optional!(value: (&i32)?) -> i32:
 > app/main/optional
 >   local $0 value: &i32? [param read]
 >   local $1 item: &i32 [read assigned]
->   %0 = Retain %24 Cold local $0 #0 : ()
->   %1 = Retain %24 Entry local $0 #0 : ()
->   %2 = Retain %24 Cold referent $0 #8 : ()
->   %3 = Release %24 FrameDrop referent $0 #2 : ()
->   %4 = Release %24 Exit referent $0 #8 : ()
+>   %0 = Retain %23 Cold local $0 #0 : ()
+>   %1 = Retain %23 Entry local $0 #0 : ()
+>   %2 = Retain %23 Cold referent $0 #8 : ()
+>   %3 = Release %23 FrameDrop referent $0 #2 : ()
+>   %4 = Release %23 Exit referent $0 #8 : ()
     pause!()
->   %5 = Release %24 FrameDrop child #2 : ()
+>   %5 = Release %23 FrameDrop child #2 : ()
 >   %6 = Await app/main/pause[] () : ()
 >   %7 = Release %6 Operation child #2 : ()
->   %23 = Drop [$0] : ()
->   %24 = Block %21 : i32
->   %28 = Intrinsic ParamOwned [0:i32] : bool
->   %29 = Drop [$0] : ()
->   %30 = Block - : ()
->   %31 = If %28 [%30 -] : ()
->   %32 = Block - : ()
+>   %23 = Block %21 : i32
+>   %27 = Intrinsic ParamOwned [0:i32] : bool
+>   %28 = Drop [$0] : ()
+>   %29 = Block - : ()
+>   %30 = If %27 [%29 -] : ()
+>   %31 = Block - : ()
     match value:
 >   %8 = Read move [$0] : &i32?
 >   %9 = Intrinsic Empty [] : ()
@@ -44,30 +43,29 @@ fn optional!(value: (&i32)?) -> i32:
 >   exit sub 0 drops [$0]
 >   summary none
 >   cancel %6 releases [%2147483648 %4294967295]
->   cancel %24 releases [%16 %28]
+>   cancel %23 releases [%16 %27]
 
 fn tagged!(value: Input[(&i32, i32)]) -> i32:
 > app/main/tagged
 >   local $0 value: Input[(&i32, i32)] [param read]
 >   local $1 pair: (&i32, i32) [read assigned]
 >   local $2 text: string [read assigned captured]
->   %0 = Retain %35 Cold local $0 #0 : ()
->   %1 = Retain %35 Entry local $0 #0 : ()
->   %2 = Retain %35 Cold referent $0 #8 : ()
->   %3 = Release %35 FrameDrop referent $0 #2 : ()
->   %4 = Release %35 Exit referent $0 #8 : ()
+>   %0 = Retain %34 Cold local $0 #0 : ()
+>   %1 = Retain %34 Entry local $0 #0 : ()
+>   %2 = Retain %34 Cold referent $0 #8 : ()
+>   %3 = Release %34 FrameDrop referent $0 #2 : ()
+>   %4 = Release %34 Exit referent $0 #8 : ()
     pause!()
->   %5 = Release %35 FrameDrop child #2 : ()
+>   %5 = Release %34 FrameDrop child #2 : ()
 >   %6 = Await app/main/pause[] () : ()
 >   %7 = Release %6 Operation child #2 : ()
 >   %9 = Box #2 #257 : ()
->   %34 = Drop [$0] : ()
->   %35 = Block %31 : i32
->   %39 = Intrinsic ParamOwned [0:i32] : bool
->   %40 = Drop [$0] : ()
->   %41 = Block - : ()
->   %42 = If %39 [%41 -] : ()
->   %43 = Block - : ()
+>   %34 = Block %31 : i32
+>   %38 = Intrinsic ParamOwned [0:i32] : bool
+>   %39 = Drop [$0] : ()
+>   %40 = Block - : ()
+>   %41 = If %38 [%40 -] : ()
+>   %42 = Block - : ()
     match value:
 >   %8 = Read move [$0] : Input[(&i32, i32)]
 >   %10 = Intrinsic Empty [] : ()
@@ -97,7 +95,7 @@ fn tagged!(value: Input[(&i32, i32)]) -> i32:
 >   storage sub 0: $2 cell
 >   summary none
 >   cancel %6 releases [%2147483648 %4294967295]
->   cancel %35 releases [%16 %39]
+>   cancel %34 releases [%16 %38]
 
 # Keep the frame path live: the stored closure can wait.
 fn pause!() -> void:

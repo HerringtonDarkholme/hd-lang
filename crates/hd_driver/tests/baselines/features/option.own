@@ -38,23 +38,21 @@ fn unwrap(o: string?) -> usize:
 fn question(o: string?) -> string?:
 > app/main/question
 >   local $0 o: string? [param read]
->   %0 = Retain %14 Entry local $0 #0 : ()
+>   %0 = Retain %12 Entry local $0 #0 : ()
     s := o?
 >   %1 = Read move [$0] : string?
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Read move [%1 as #1 .0] : string
 >   %4 = Block %3 : string
 >   %5 = NewVariant #0 [] : string?
->   %6 = Drop [$0] : ()
->   %7 = Return %5 : never
->   %8 = Block - : never
->   %9 = SwitchTag %1 [#1 %4 %8] : string
->   %13 = Drop [$0] : ()
->   %14 = Block %12 : string?
+>   %6 = Return %5 : never
+>   %7 = Block - : never
+>   %8 = SwitchTag %1 [#1 %4 %7] : string
+>   %12 = Block %11 : string?
     .Some(s + "!")
->   %10 = Intrinsic StrConcat [%9 "!"] : string
->   %11 = Drop [%9] : ()
->   %12 = NewVariant #1 [%10] : string?
+>   %9 = Intrinsic StrConcat [%8 "!"] : string
+>   %10 = Drop [%8] : ()
+>   %11 = NewVariant #1 [%9] : string?
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 

@@ -22,6 +22,10 @@
 //!   block, and each suspension point, whose cancel block ends in a
 //!   cancelled `Return`. A parameter and a capture keep
 //!   their rows: the backend reads one outside the exit set as unowned.
+//!   One that stays but is empty at a way out, and that the walk stored
+//!   before it, is noted for that way out ([`Body::exit_empty`]), which
+//!   then neither releases nor tests it, as each way out's own copy of
+//!   the exit set did once the backend saw its local zeroed.
 //! - **Boxes.** A local in a heap cell (`Storage::Cell`) holds a box
 //!   whose life is not its value's, as Swift's `alloc_box` and
 //!   `destroy_value` around `load [take]`: a `move` of all of its value
@@ -72,7 +76,7 @@ use crate::ir::count::{At, Info, Part};
 use crate::ir::{
     Body, NONE, ReadMode, Ref, Root, Storage, Tag, Topology, local_flags, ref_word, u32_of,
 };
-use hd_base::NodeIdx;
+use hd_base::{LocalId, NodeIdx};
 use hd_types::Ty;
 
 /// A whole-local drop after a branch and the normal arm that may need it.
@@ -144,6 +148,17 @@ pub(crate) struct Tables {
     points: Vec<u32>,
     /// Per exit row: whether it stays.
     keep: Vec<bool>,
+    /// The local bits a store has filled so far in the walk's order, and
+    /// the sub-body walked.
+    named: Vec<u64>,
+    sub: u32,
+    /// Per instruction: its way-out row's offset in `outs`, or `NONE`;
+    /// a row is the local words of `named` at it, then of its states,
+    /// each joined over every visit. The ways out reached, with their
+    /// sub-bodies (rule 3).
+    out_at: Vec<u32>,
+    outs: Vec<u64>,
+    ways: Vec<(u32, u32)>,
     ops: Vec<Operand>,
     empty_variants: std::cell::OnceCell<super::parts::EmptyVariants>,
     /// Whole-local stores reached only with an empty, unboxed, unaliased place.
@@ -179,6 +194,9 @@ pub(crate) fn run(
     fill(&mut t.seen, n, false);
     fill(&mut t.needed, n, false);
     fill(&mut t.keep, b.exit_drops.len(), true);
+    fill(&mut t.out_at, n, NONE);
+    t.outs.clear();
+    t.ways.clear();
     let mut flow = std::mem::take(&mut t.flow);
     flow.arena.free(0);
     let mut walk = Walk {
@@ -200,6 +218,8 @@ pub(crate) fn run(
         }
         let (t, arena) = (&mut *walk.t, &mut flow.arena);
         t.exit = arena.alloc(None);
+        t.sub = u32_of(s);
+        fill(&mut t.named, (t.nl as usize).div_ceil(64), 0);
         let st = arena.alloc(None);
         for l in 0..b.local_ty.len() {
             if t.entry[l] && t.lbit[l] != NONE {
@@ -209,12 +229,13 @@ pub(crate) fn run(
         if forward(b, topo, &mut flow, &mut walk, root, st) {
             walk.tail(b, root, &mut flow.arena, st);
             flow.arena.union(walk.t.exit, st);
+            walk.t.way_out(root, &flow.arena, st);
         }
         let (t, arena) = (&mut *walk.t, &mut flow.arena);
         for (k, &(sub, l)) in b.exit_drops.iter().enumerate() {
             let bit = t.lbit[l.idx()];
-            if sub.idx() == s && bit != NONE && !t.entry[l.idx()] && !arena.get(t.exit, bit) {
-                t.keep[k] = false;
+            if sub.idx() == s && bit != NONE && !t.entry[l.idx()] {
+                t.keep[k] = arena.get(t.exit, bit);
             }
         }
         arena.free(t.exit);
@@ -249,7 +270,9 @@ pub(crate) fn run(
             }
         }
     }
-    // Rule 3: the exit rows of locals empty at every way out.
+    // Rule 3: the exit rows of locals empty at every way out; and those
+    // that stay but are empty at one, which it skips (`Body::exit_empty`).
+    t.exit_empty(b);
     let mut k = 0;
     let keep = &t.keep;
     b.exit_drops.retain(|_| {
@@ -612,13 +635,74 @@ impl Tables {
     }
 
     /// The root with `bit` holds all of its value again: every part may
-    /// hold its count.
-    fn refill(&self, bit: u32, s: &mut BitArena, st: usize) {
+    /// hold its count. A local's is named from here on in the walk.
+    fn refill(&mut self, bit: u32, s: &mut BitArena, st: usize) {
         let first = self.nl + self.nv;
         for k in self.slots.of_key(bit) {
             s.set(st, first + k, true);
         }
         s.set(st, bit, true);
+        if bit < self.nl {
+            super::flow::set_bit(&mut self.named, bit as usize, true);
+        }
+    }
+
+    /// Way out `x` of the sub-body walked, from `st`: joins what is named
+    /// and what may hold a count there into its row. O(local words).
+    fn way_out(&mut self, x: u32, s: &BitArena, st: usize) {
+        let words = self.named.len();
+        if words == 0 {
+            return;
+        }
+        let mut at = self.out_at[x as usize];
+        if at == NONE {
+            at = u32_of(self.outs.len());
+            self.outs.resize(self.outs.len() + 2 * words, 0);
+            self.out_at[x as usize] = at;
+            self.ways.push((x, self.sub));
+        }
+        let row = &mut self.outs[at as usize..at as usize + 2 * words];
+        let (named, full) = row.split_at_mut(words);
+        for ((n, f), (&m, &w)) in named
+            .iter_mut()
+            .zip(full)
+            .zip(self.named.iter().zip(s.row(st)))
+        {
+            *n |= m;
+            *f |= w;
+        }
+    }
+
+    /// [`Body::exit_empty`]: per way out reached, each local of a staying
+    /// exit row of its sub-body that the walk named before it and that is
+    /// empty there on every visit. A local named only later is bound in a
+    /// scope that way out has not entered, which its exit chain leaves out
+    /// anyway (`own::elaborate`). O(ways out x local words + the rows).
+    fn exit_empty(&self, b: &mut Body) {
+        let mut row_sub = vec![NONE; self.nl as usize];
+        for (&(sub, l), &keep) in b.exit_drops.iter().zip(&self.keep) {
+            let bit = self.lbit[l.idx()];
+            if keep && bit != NONE {
+                row_sub[bit as usize] = sub.raw();
+            }
+        }
+        let words = (self.nl as usize).div_ceil(64);
+        b.exit_empty.clear();
+        for &(x, sub) in &self.ways {
+            let at = self.out_at[x as usize] as usize;
+            let (named, full) = self.outs[at..at + 2 * words].split_at(words);
+            for (w, (&n, &f)) in named.iter().zip(full).enumerate() {
+                let mut empty = n & !f;
+                while empty != 0 {
+                    let bit = w * 64 + empty.trailing_zeros() as usize;
+                    empty &= empty - 1;
+                    if row_sub.get(bit) == Some(&sub) {
+                        b.exit_empty.push((x, LocalId::from_raw(self.locs[bit])));
+                    }
+                }
+            }
+        }
+        b.exit_empty.sort_stable_by_key(|r| (r.0, r.1.raw()));
     }
 
     /// The uses of statement `x`'s operands, its effect on the locals, and
@@ -723,7 +807,7 @@ impl Tables {
     }
 
     /// Instruction `x`'s own value: all of it, no part taken.
-    fn defined(&self, x: u32, s: &mut BitArena, st: usize) {
+    fn defined(&mut self, x: u32, s: &mut BitArena, st: usize) {
         let bit = self.vbit[x as usize];
         if bit != NONE {
             self.refill(bit, s, st);
@@ -819,8 +903,9 @@ impl Forward for Walk<'_> {
         }
     }
 
-    fn exit(&mut self, _: &Body, _: u32, s: &mut BitArena, st: usize) {
+    fn exit(&mut self, _: &Body, x: u32, s: &mut BitArena, st: usize) {
         s.union(self.t.exit, st);
+        self.t.way_out(x, s, st);
     }
 
     fn skip(&self, x: u32) -> bool {

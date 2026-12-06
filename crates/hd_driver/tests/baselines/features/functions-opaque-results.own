@@ -31,12 +31,11 @@ fn count_long(xs: List[string]) -> usize:
 >   local $2 $ref: ListIter[string] [read assigned captured captured-assigned]
 >   local $3 $iter: &mut ListIter[string] [assigned]
 >   local $4 x: string [read assigned]
->   %0 = Retain %46 Entry local $0 #0 : ()
+>   %0 = Retain %45 Entry local $0 #0 : ()
     let n: usize = 0
 >   %1 = Store [$1] 0:usize : ()
 >   %13 = Box #2 #0 : ()
->   %45 = Drop [$0] : ()
->   %46 = Block %44 : usize
+>   %45 = Block %44 : usize
     for x in names(&xs):
 >   %2 = Read borrow [$0] : List[string]
 >   %3 = Intrinsic ListLen [%2] : usize

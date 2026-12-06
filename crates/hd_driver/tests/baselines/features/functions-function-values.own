@@ -80,12 +80,11 @@ fn named_value(s: string) -> usize:
 fn ident[T](x: T) -> T:
 > app/main/ident
 >   local $0 x: T [param read]
->   %0 = Retain %4 Entry local $0 #0 : ()
+>   %0 = Retain %3 Entry local $0 #0 : ()
     x
 >   %1 = Read move [$0] : T
 >   %2 = Intrinsic Empty [] : ()
->   %3 = Drop [$0] : ()
->   %4 = Block %1 : T
+>   %3 = Block %1 : T
 >   exit sub 0 drops [$0]
 >   summary kept [$0] returns $0
 
@@ -114,7 +113,7 @@ fn generic_value(s: string) -> string:
 > app/main/generic_value
 >   local $0 s: string [param read]
 >   local $2 f: fn(string) -> string [read]
->   %0 = Retain %14 Entry local $0 #0 : ()
+>   %0 = Retain %13 Entry local $0 #0 : ()
     map_one(s, ident)
 >   %1 = ItemRef #0 [..] : fn(string) -> string
 >   %2 = Store [$2] %1 : ()
@@ -128,15 +127,14 @@ fn generic_value(s: string) -> string:
 >   %10 = Block - : string
 >   %11 = Scope %10 [] : string
 >   %12 = Drop [$2] : ()
->   %13 = Drop [$0] : ()
->   %14 = Block %11 : string
+>   %13 = Block %11 : string
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 
 fn variant_value(s: string) -> Event:
 > app/main/variant_value
 >   local $0 s: string [param read]
->   %0 = Retain %11 Entry local $0 #0 : ()
+>   %0 = Retain %10 Entry local $0 #0 : ()
     map_one(s, Event.Named)
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
@@ -147,8 +145,7 @@ fn variant_value(s: string) -> Event:
 >   %7 = Break L1 %6 : never
 >   %8 = Block - : Event
 >   %9 = Scope %8 [] : Event
->   %10 = Drop [$0] : ()
->   %11 = Block %9 : Event
+>   %10 = Block %9 : Event
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 

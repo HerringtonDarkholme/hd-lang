@@ -54,8 +54,6 @@
       call $rt:release_ref
       i32.const 0
       local.set $ctx
-      local.get $ctx
-      call $rt:release_ref
     end
     local.get $t2
     local.get $env
@@ -170,8 +168,6 @@
       call $rt:release_ref
       i32.const 0
       local.set $ctx
-      local.get $ctx
-      call $rt:release_ref
     end
     local.get $t2
     local.get $env

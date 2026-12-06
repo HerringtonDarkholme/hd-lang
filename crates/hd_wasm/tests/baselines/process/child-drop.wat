@@ -131,9 +131,9 @@
             call $Command.stderr
             local.set $t18
             local.set $t19
-            local.set $t20
             local.set $program.1
             local.set $program.0
+            local.set $t20
             call $Command.stdin_bytes
             local.set $t21
             local.set $t22
@@ -197,13 +197,13 @@
             local.get $t13
             i32.store $heap offset=40
             local.get $provider0
-            local.get $program.0
+            local.get $t20
             i32.store $heap offset=48
             local.get $provider0
-            local.get $program.1
+            local.get $program.0
             i32.store $heap offset=52
             local.get $provider0
-            local.get $t20
+            local.get $program.1
             i32.store $heap offset=56
             local.get $provider0
             local.get $t19
@@ -638,23 +638,16 @@
                 call $rt:release_ref'2
               end
             end
-            local.get $t1
-            i32.load $heap
-            local.tee $t1
-            if
-              local.get $t1
-              call $rt:release_ref'2
-            end
             i32.const 0
             local.tee $program.1
             local.tee $provider0
+            local.tee $t1
             local.tee $program.0
             local.tee $t3
             local.tee $t15
             local.tee $t16
             local.tee $t17
-            local.tee $t18
-            local.set $t20
+            local.set $t18
             i32.const 1
             local.set $t25
             br 1
@@ -663,20 +656,15 @@
           i32.const 8
           i32.eq
           if
+            local.get $t12
             local.get $t11
             local.get $t10
             local.set $program.1
             local.set $program.0
+            local.set $t20
           else
             local.get $t13
             local.get $t12
-            local.get $t1
-            i32.load $heap
-            local.tee $t20
-            if
-              local.get $t20
-              call $rt:release_ref'2
-            end
             local.get $t11
             local.get $t8
             local.get $t7
@@ -684,13 +672,13 @@
             local.get $t5
             local.get $t4
             local.get $provider0.vtable
-            local.set $t20
             local.set $t18
             local.set $t17
             local.set $t16
             local.set $t15
             local.set $t3
             local.set $program.0
+            local.set $t1
             local.set $provider0
             local.set $program.1
             br 1
@@ -698,51 +686,43 @@
           i32.const 24
           i32.const -2147483646
           call $rt:new/class-2
-          local.tee $t20
-          local.get $t12
-          i32.store $heap
+          local.tee $t18
           local.get $t20
+          i32.store $heap
+          local.get $t18
           local.get $program.0
           i32.store $heap offset=4
-          local.get $t20
+          local.get $t18
           local.get $program.1
           i32.store8 $heap offset=8
-          local.get $t20
+          local.get $t18
           i32.const 1
           i32.store $heap offset=12
-          local.get $t20
+          local.get $t18
           i32.const 1
           i32.store $heap offset=16
-          local.get $t20
+          local.get $t18
           i32.const 1
           i32.store $heap offset=20
     ;; 9 |     _ := child.id()
-          local.get $t20
+          local.get $t18
           call $"impl Child.id"
           drop
-          local.get $t20
+          local.get $t18
           if
-            local.get $t20
+            local.get $t18
             i32.const 8
             i32.sub
             i32.load $heap
             global.get $tracing
             i32.or
             if
-              local.get $t20
+              local.get $t18
               call $rt:release_ref'1
             end
           end
           i32.const 0
-          local.set $t20
-    ;; 8 |     child := Command::new(program).spawn!()?
-          local.get $t1
-          i32.load $heap
-          local.tee $t18
-          if
-            local.get $t18
-            call $rt:release_ref'2
-          end
+          local.set $t18
     ;; 10 |     .Ok(())
           i32.const 8
           i32.const 0
@@ -753,24 +733,24 @@
           i32.const 0
           i32.const 0
     ;; 8 |     child := Command::new(program).spawn!()?
-          local.set $t18
           local.set $t17
           local.set $t16
           local.set $t15
           local.set $t3
           local.set $program.0
+          local.set $t1
           local.set $provider0
           local.set $program.1
         end
         local.get $program.1
         local.get $provider0
+        local.get $t1
         local.get $program.0
         local.get $t3
         local.get $t15
         local.get $t16
         local.get $t17
         local.get $t18
-        local.get $t20
         local.get $frame
         if
           local.get $frame

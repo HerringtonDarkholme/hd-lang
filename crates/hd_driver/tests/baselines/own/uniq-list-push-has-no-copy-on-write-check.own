@@ -39,6 +39,5 @@ std/rt_tests.stage_case/add
   %33 = Break L0 - : never
   %34 = Block - : ()
   %35 = Scope %34 [] : ()
-  %36 = Drop [$1] : ()
-  %37 = Block - : ()
+  %36 = Block - : ()
   exit sub 0 drops [$1]

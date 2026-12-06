@@ -10,15 +10,37 @@
 //! ([`IntrinsicOp::ParamOwned`]), which its flag starts as otherwise. The
 //! releases: a `Drop`, a cancel block's `Release` of a value, what a
 //! `Store` overwrites, and the exit set ([`Body::exit_drops`], then the
-//! parameters' exit counts) before each `return`, each cancel exit and at
-//! a root's end; a value a `return` does not consume takes the caller's
-//! count first, a stated `Retain`. Each way out takes its own copy:
-//! [`super::scopes::lower`]'s chains wrap a body in blocks (bench +1.8%).
+//! parameters' exit counts) at a root's end, inline, and for each
+//! `return` and cancel exit in the sub-body's exit chain
+//! ([`Body::exit_tree`]); a value a `return` does not consume takes the
+//! caller's count first, a stated `Retain`, where it stands.
+//!
+//! The exit chain is rustc's `DropTree` (`rustc_mir_build/src/builder/
+//! scope.rs`: nodes of (drop, next), each made once, and entry points
+//! that branch in) for the exit set. A node releases one member; the
+//! members run youngest first, by where the body first names each in the
+//! order a backend emits it (a point's cancel block at the point; a
+//! parameter or capture from the start). A way out enters at the youngest
+//! member named before it, and falls through the older ones: a member
+//! named only after it is bound in a scope its path has not entered, or
+//! re-entered after its drop, so it holds nothing there (names.definite),
+//! and no way out reads a local it could not have written. A member
+//! known-null finds empty at a way out ([`Body::exit_empty`]) is not on
+//! its path at all, neither released nor tested: as rustc's drop
+//! elaboration, a drop dead on a path gets its own way in past it, and
+//! nodes are keyed by (member, next) as rustc's `DropNodeKey`, so ways in
+//! that skip the same members share them. So the exit set's code is
+//! O(distinct paths' nodes) per sub-body, O(members) for straight-line
+//! code, not O(ways out x members), and the root's end, the normal path,
+//! keeps its copy where it stands, less what is empty there. A sub-body
+//! with one way out that releases anything shares nothing: that way out
+//! writes the exit set where it stands, less what is empty there.
 //! A cell keeps its flags in its layout.
 //!
 //! Cost: one walk and a consumer census, O(N), then per release O(the
 //! flags at and under its place and the fields on their paths), the
-//! output's size; one renumbering.
+//! output's size; the chains O(ways in + known-empty rows + nodes)
+//! (`Chains::enter`); one renumbering.
 
 use hd_base::{HashMap, NodeIdx, SliceSort as _};
 use hd_types::Ty;
@@ -27,7 +49,7 @@ use super::OwnCx;
 use super::drop_flags::{Key, cells, key_of, read, step_words, word_of};
 use super::reason::{CANCELLED, EXIT_DROP, OVERWRITTEN};
 use crate::ir::count::{At, Info, Part};
-use crate::ir::{Body, IntrinsicOp, NONE, PrimOp, ReadMode, Ref, Tag, Topology};
+use crate::ir::{Body, IntrinsicOp, NONE, Op, PrimOp, ReadMode, Ref, Tag, Topology, for_blocks};
 use crate::ir::{local_flags, place, return_word, u32_of};
 
 /// A root's flagged paths, as step words and flag local, sorted so the
@@ -229,6 +251,18 @@ impl Elab<'_> {
         Ok(())
     }
 
+    /// The release of exit-set member `(word, count)`: the place under its
+    /// flags, then a parameter's exit count.
+    fn member(&mut self, (word, count): (u32, u32)) -> Result<(), String> {
+        self.release(word, EXIT_DROP, count != NONE)?;
+        if count != NONE {
+            let data = self.b.data[count as usize];
+            let count = self.row(Tag::Release, data, Ty::VOID);
+            self.out.push(count);
+        }
+        Ok(())
+    }
+
     /// The open drop of the place at `steps`, of type `ty`, in a cell or
     /// in the memory a `Deref` at its start reaches, whose drop slots say,
     /// per node, whether it and all under it are whole
@@ -264,6 +298,231 @@ impl Elab<'_> {
         let steps = step_words(self.b, word);
         paths.is_some_and(|p| p.iter().any(|q| q.0.starts_with(steps)))
     }
+}
+
+/// Each sub-body's exit chain (module doc), made as its ways out ask.
+struct Chains {
+    /// The body's rows before elaboration.
+    n: usize,
+    /// Per row, its place in the order a backend emits it, from 1;
+    /// `NONE` for a row no sub-body's root reaches.
+    ord: Vec<u32>,
+    /// Per sub-body, its exit-set members the body names, as (where it
+    /// first names one, its index in the exit set), sorted: oldest first.
+    members: Vec<Vec<(u32, u32)>>,
+    /// Per local, its member's place in its sub-body's `members`: the
+    /// release of its place, not a parameter's exit count.
+    slot: Vec<u32>,
+    /// Per sub-body, each node made so far: its block and the node it
+    /// runs next, an earlier one, or `NONE` for the way out.
+    nodes: Vec<Vec<(u32, u32)>>,
+    /// Each run made so far, keyed by (sub-body, the node it runs after
+    /// its oldest member, that member): the nodes of consecutive members
+    /// from that one up, oldest first.
+    runs: HashMap<(u32, u32, u32), Vec<u32>>,
+    /// Per sub-body, whether two of its ways out release a member, so
+    /// share a node; a lone one writes the exit set in place.
+    shared: Vec<bool>,
+    /// Each way out that enters a chain: (`Return`, sub-body, node).
+    exits: Vec<(u32, u32, u32)>,
+}
+
+impl Chains {
+    /// One walk of each sub-body in emission order: a block's statements
+    /// in order, then each one's blocks and, after a point, its cancel
+    /// block. A parameter or a capture is named from the start. O(N +
+    /// the known-empty rows).
+    fn new(b: &Body, exit: &[Vec<(u32, u32)>]) -> Self {
+        let n = b.len();
+        let (mut ord, mut first) = (vec![NONE; n], vec![NONE; b.local_ty.len()]);
+        for &l in &b.cap_local {
+            first[l.idx()] = 0;
+        }
+        for (l, f) in first.iter_mut().enumerate() {
+            if b.local_flags[l] & local_flags::PARAM != 0 {
+                *f = 0;
+            }
+        }
+        let (mut at, mut stack, mut returns) = (0, Vec::new(), Vec::new());
+        for (s, &root) in b
+            .sub_root
+            .iter()
+            .enumerate()
+            .filter(|r| (*r.1 as usize) < n)
+        {
+            stack.push(root);
+            while let Some(x) = stack.pop() {
+                let i = x as usize;
+                if b.tags[i] == Tag::Block {
+                    let list = b.record(b.data[i][0]).iter().rev();
+                    stack.extend(list.filter(|&&m| b.tags[m as usize] != Tag::Block));
+                    continue;
+                }
+                at += 1;
+                ord[i] = at;
+                if b.tags[i] == Tag::Return {
+                    returns.push((s, x));
+                }
+                // What may put a count in a local names it: a place
+                // rooted at it (a store, or a reference a call writes
+                // through), or the box of its cell.
+                let ((p, q), [a, w]) = (b.tags[i].operands(), b.data[i]);
+                let places = [(p, a), (q, w)].into_iter().filter(|o| o.0 == Op::Place);
+                let boxed = (b.tags[i] == Tag::Box).then_some(a);
+                for l in places.filter_map(|o| b.view(o.1).local()).chain(boxed) {
+                    if let Some(f) = first.get_mut(l as usize).filter(|f| **f == NONE) {
+                        *f = at;
+                    }
+                }
+                stack.extend(b.cancel_block(x));
+                let from = stack.len();
+                for_blocks(b, i, |blk| stack.push(blk));
+                stack[from..].reverse();
+            }
+        }
+        let members: Vec<Vec<(u32, u32)>> = (exit.iter())
+            .map(|set| {
+                let mut named: Vec<(u32, u32)> = (0u32..)
+                    .zip(set)
+                    .map(|(k, &(word, _))| (first[(word & !place::BARE_LOCAL) as usize], k))
+                    .filter(|m| m.0 != NONE)
+                    .collect();
+                named.sort_stable();
+                named
+            })
+            .collect();
+        let mut slot = vec![NONE; b.local_ty.len()];
+        for (set, named) in exit.iter().zip(&members) {
+            for (pos, &(_, k)) in (0u32..).zip(named) {
+                if let (word, NONE) = set[k as usize] {
+                    slot[(word & !place::BARE_LOCAL) as usize] = pos;
+                }
+            }
+        }
+        let mut chains = Self {
+            n,
+            ord,
+            members,
+            slot,
+            nodes: vec![Vec::new(); exit.len()],
+            runs: HashMap::default(),
+            shared: vec![false; exit.len()],
+            exits: Vec::new(),
+        };
+        // Its ways out that release a member, up to two.
+        let mut uses = vec![0u8; exit.len()];
+        let mut skip = Vec::new();
+        for &(s, x) in &returns {
+            let k = chains.prefix(b, s, x, &mut skip);
+            if k > skip.len() {
+                uses[s] = uses[s].saturating_add(1);
+            }
+        }
+        chains.shared = uses.iter().map(|&u| u > 1).collect();
+        chains
+    }
+
+    /// How many of sub-body `s`'s members way out `x` may hold: those
+    /// named before it. `skip` gets those of them known-null finds empty
+    /// there ([`Body::exit_empty`]), ascending. O(log rows + its rows).
+    fn prefix(&self, b: &Body, s: usize, x: u32, skip: &mut Vec<u32>) -> usize {
+        let at = self.ord[x as usize];
+        let k = self.members[s].partition_point(|m| m.0 < at);
+        skip.clear();
+        skip.extend(
+            empty_at(b, x)
+                .iter()
+                .map(|r| self.slot[r.1.idx()])
+                .filter(|&m| (m as usize) < k),
+        );
+        skip.sort_stable();
+        skip.dedup();
+        k
+    }
+
+    /// Enters way out `x` of sub-body `s`: past the members named after
+    /// it, and past each one known empty there, a way in of its own
+    /// rather than a test (rustc's drop elaboration: a drop dead on a path
+    /// is not on it). The members it releases are runs of consecutive
+    /// ones between those it skips; each run, keyed by the node under it
+    /// and its oldest member, is made once and grows as a younger way in
+    /// asks, so its nodes are shared by every way in that holds the same
+    /// members under it. False for a sub-body with no shared node, whose
+    /// way out writes the exit set itself.
+    ///
+    /// cost: O(1 + the members it skips + the nodes it makes), so all ways
+    /// in cost O(ways in + known-empty rows + nodes).
+    fn enter(
+        &mut self,
+        e: &mut Elab<'_>,
+        exit: &[Vec<(u32, u32)>],
+        spans: &mut Vec<(u32, u32, u32)>,
+        (s, x): (usize, u32),
+        skip: &mut Vec<u32>,
+    ) -> Result<bool, String> {
+        if !self.shared[s] {
+            return Ok(false);
+        }
+        let k = u32_of(self.prefix(e.b, s, x, skip));
+        let root = e.b.sub_root[s] as usize;
+        e.syn = e.b.syn.get(root).copied().unwrap_or(NodeIdx::NONE);
+        e.sub = u32_of(s);
+        let mut under = NONE;
+        let mut from = 0;
+        for &to in skip.iter().chain(Some(&k)) {
+            if to > from {
+                let mut run = self
+                    .runs
+                    .remove(&(u32_of(s), under, from))
+                    .unwrap_or_default();
+                while u32_of(run.len()) < to - from {
+                    let m = self.members[s][from as usize + run.len()].1;
+                    let first = spans.last().map_or(u32_of(self.n), |s| s.2);
+                    e.member(exit[s][m as usize])?;
+                    let list = std::mem::take(&mut e.out);
+                    let list = e.b.push_record(&list);
+                    let blk = e.row(Tag::Block, [list, NONE], Ty::VOID);
+                    spans.push((NONE, first, u32_of(e.b.len())));
+                    let next = run.last().copied().unwrap_or(under);
+                    run.push(u32_of(self.nodes[s].len()));
+                    self.nodes[s].push((blk, next));
+                }
+                let top = run[(to - from) as usize - 1];
+                self.runs.insert((u32_of(s), under, from), run);
+                under = top;
+            }
+            from = to + 1;
+        }
+        if under != NONE {
+            self.exits.push((x, u32_of(s), under));
+        }
+        Ok(true)
+    }
+
+    /// Writes the chains to [`Body::exit_tree`] and [`Body::exits`],
+    /// grouped by sub-body.
+    fn finish(self, b: &mut Body) {
+        let mut base = Vec::with_capacity(self.nodes.len());
+        b.exit_tree.clear();
+        for (s, nodes) in self.nodes.iter().enumerate() {
+            let start = u32_of(b.exit_tree.len());
+            base.push(start);
+            for &(blk, next) in nodes {
+                let next = if next == NONE { NONE } else { start + next };
+                b.exit_tree.push([u32_of(s), blk, next]);
+            }
+        }
+        b.exits = (self.exits.iter())
+            .map(|&(x, s, k)| (x, base[s as usize] + k))
+            .collect();
+    }
+}
+
+/// The rows of [`Body::exit_empty`] for way out `x`: one binary search.
+fn empty_at(b: &Body, x: u32) -> &[(u32, hd_base::LocalId)] {
+    let rows = &b.exit_empty;
+    let from = rows.partition_point(|r| r.0 < x);
+    &rows[from..from + rows[from..].partition_point(|r| r.0 == x)]
 }
 
 /// Writes `b`'s exit set and elaborates its releases (module doc).
@@ -382,6 +641,7 @@ pub fn elaborate(b: &mut Body, cx: &dyn OwnCx) -> Result<(), String> {
         param_of,
         sub: 0,
     };
+    let (mut chains, mut skip) = (Chains::new(e.b, &exit), Vec::new());
     let old = Some(Info::new(At::Operation, Part::Result, OVERWRITTEN));
     for x in 0..n {
         let ([a, w], blk, b) = (e.b.data[x], topo.blk[x], &*e.b);
@@ -412,6 +672,10 @@ pub fn elaborate(b: &mut Body, cx: &dyn OwnCx) -> Result<(), String> {
             Tag::Block if topo.is_root[x] && ends(list(u32_of(x)).last()) => ((NONE, NONE), true),
             _ => continue,
         };
+        // A way out's chain nodes first: they stand in no list.
+        let alone = site.0 == NONE
+            && !end
+            && !chains.enter(&mut e, &exit, &mut spans, (sub[x], u32_of(x)), &mut skip)?;
         (e.syn, e.sub) = (e.b.syn[x], u32_of(sub[x]));
         if site.0 == NONE {
             let returned =
@@ -424,12 +688,15 @@ pub fn elaborate(b: &mut Body, cx: &dyn OwnCx) -> Result<(), String> {
                 let retain = e.row(Tag::Retain, data, Ty::VOID);
                 e.out.push(retain);
             }
-            for &(word, count) in &exit[sub[x]] {
-                e.release(word, EXIT_DROP, count != NONE)?;
-                if count != NONE {
-                    let data = e.b.data[count as usize];
-                    let count = e.row(Tag::Release, data, Ty::VOID);
-                    e.out.push(count);
+            if end || alone {
+                // In place, less what known-null finds empty there
+                // (`Body::exit_empty`).
+                for &(word, count) in &exit[sub[x]] {
+                    let l = word & !place::BARE_LOCAL;
+                    let empty = empty_at(e.b, u32_of(x)).binary_search_by_key(&l, |r| r.1.raw());
+                    if count != NONE || empty.is_err() {
+                        e.member((word, count))?;
+                    }
                 }
             }
         } else {
@@ -472,6 +739,8 @@ pub fn elaborate(b: &mut Body, cx: &dyn OwnCx) -> Result<(), String> {
         }
     }
     let b = e.b;
+    chains.finish(b);
+    b.exit_empty.clear();
     b.cancel.extend(cold);
     blocks.sort_stable();
     blocks.dedup();

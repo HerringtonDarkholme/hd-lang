@@ -10,7 +10,6 @@ fn fetch!(key: string) -> string:
 >   release counted reference (last use)
 >   release string (last use)
 >   release string (last use)
->   release string (last use)
 > app/main/fetch
 >   release string (cancelled)
 > app/main/fetch
@@ -24,8 +23,6 @@ fn stored!(key: string, keys: List[string]) -> usize:
 >   release Suspend[usize] (last use)
 >   release List[string] (last use)
 >   release string (last use)
->   release string (last use)
->   release List[string] (last use)
 > app/main/stored
 >   release string (cancelled)
 >   release List[string] (cancelled)
@@ -35,11 +32,8 @@ fn stored!(key: string, keys: List[string]) -> usize:
 >   retain List[string] (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release string (last use)
 >   release List[string] (last use)
 >   release counted reference (last use)
->   release List[string] (last use)
->   release string (last use)
 >   release List[string] (last use)
 > app/main/stored
 >   retain string (stored)
@@ -54,8 +48,6 @@ fn stored!(key: string, keys: List[string]) -> usize:
 >   release string (cancelled)
 >   release List[string] (cancelled)
 >   release Suspend[usize] (cancelled)
->   release string (last use)
->   release List[string] (last use)
 
 fn cancel(key: string, keys: List[string]) -> void:
     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
@@ -64,11 +56,8 @@ fn cancel(key: string, keys: List[string]) -> void:
 >   retain List[string] (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release string (last use)
 >   release List[string] (last use)
 >   release counted reference (last use)
->   release List[string] (last use)
->   release string (last use)
 >   release List[string] (last use)
 > app/main/cancel
 >   release string (cancelled)
@@ -92,19 +81,13 @@ fn live!(key: string, keys: List[string]) -> usize:
 >   retain List[string] (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release string (last use)
 >   release List[string] (last use)
 >   release counted reference (last use)
->   release List[string] (last use)
->   release string (last use)
 >   release List[string] (last use)
 > app/main/live
 >   retain string (stored)
 >   retain List[string] (stored)
 >   retain counted reference (stored)
-> app/main/live
->   release counted reference (last use)
->   release List[string] (last use)
 > app/main/live
 >   release counted reference (cancelled)
 >   release List[string] (cancelled)
@@ -112,6 +95,7 @@ fn live!(key: string, keys: List[string]) -> usize:
 > app/main/live
 >   retain counted reference (stored)
     size := loader!(key, keys)
+> app/main/live
 >   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)

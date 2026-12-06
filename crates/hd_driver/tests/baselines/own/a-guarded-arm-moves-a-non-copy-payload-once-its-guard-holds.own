@@ -4,7 +4,7 @@ app/main/guarded
   local $1 photo: Photo [read assigned]
   local $2 photo: Photo [read assigned view]
   local $3 photo: Photo [read assigned]
-  %0 = Retain %36 Entry local $0 #0 : ()
+  %0 = Retain %35 Entry local $0 #0 : ()
   %1 = Read move [$0] : Photo?
   %2 = Intrinsic Empty [] : ()
   %3 = Read borrow [%1 as #1 .0] : Photo
@@ -32,7 +32,6 @@ app/main/guarded
   %32 = SwitchTag %1 [#1 %29 %31] : never
   %33 = Block - : never
   %34 = Match %1 [%33 %13 %16 %17] : u32
-  %35 = Drop [$0] : ()
-  %36 = Block %34 : u32
+  %35 = Block %34 : u32
   exit sub 0 drops [$0]
   summary kept [$0]

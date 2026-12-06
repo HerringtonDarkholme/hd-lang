@@ -137,91 +137,9 @@
       end
       local.get $t5
       i32.wrap_i64
-      local.set $t3
-      local.get $t1
-      if
-        local.get $t0
-        if
-          local.get $t2
-          call $rt:drop'1
-        else
-          local.get $t0
-          if
-            local.get $t2
-            i32.load $heap offset=8
-            local.set $t0
-            local.get $t2
-            i32.load $heap offset=12
-            local.set $t0
-            local.get $t2
-            i32.load $heap offset=16
-            local.set $t0
-            local.get $t2
-            i32.load $heap offset=20
-            local.set $t0
-            local.get $t2
-            i32.load $heap offset=24
-            local.set $t0
-            local.get $t2
-            i32.load $heap offset=28
-            local.set $t0
-            local.get $t2
-            i32.load $heap offset=32
-            local.set $t0
-            local.get $t2
-            i32.load $heap offset=36
-            local.set $t0
-            local.get $t2
-            i32.load $heap offset=40
-            local.set $t0
-            local.get $t2
-            i32.load $heap offset=44
-            local.set $t0
-            local.get $t2
-            i32.load $heap offset=48
-            local.set $t0
-            local.get $t2
-            i32.load $heap offset=52
-            local.set $t0
-            local.get $t2
-            i32.load $heap offset=56
-            local.set $t0
-            local.get $t2
-            i32.load $heap offset=60
-            local.set $t0
-            local.get $t2
-            i32.load $heap offset=64
-            local.set $t0
-            local.get $t2
-            i32.load $heap offset=68
-            local.set $t0
-            local.get $t2
-            i32.load $heap offset=72
-            local.set $t0
-            local.get $t2
-            i32.load $heap
-            local.set $t0
-            local.get $t2
-            i32.load $heap offset=4
-            local.set $t1
-            local.get $t0
-            call $rt:release_ref
-          end
-          local.get $t2
-          i32.load $heap offset=84
-          local.set $t0
-          local.get $t2
-          i32.load $heap offset=76
-          local.set $t0
-          local.get $t2
-          i32.load $heap offset=80
-          local.set $t2
-          local.get $t0
-          call $rt:release_ref
-        end
-      end
+      local.set $t2
     end
-    local.get $t3
+    local.get $t2
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $width i32) (local $t14 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $offset i32) (local $result.0 i32) (local $size i32) (local $t17 i32) (local $t16 i32) (local $t15 i32) (local $t18 i32) (local $value i64) (local $t19 i64) (local $t20 i64)
     ;; 43 |     println("${outer(Outer { inner: mk(+1), v: +100, w: "w" })}")

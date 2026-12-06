@@ -14,18 +14,17 @@ fn change!(n: *mut Note) -> usize:
 > std/rt_tests.stage_case/change
 >   local $0 n: *mut Note [param read]
 >   local $1 self: string [read]
->   %0 = Retain %15 Cold local $0 #0 : ()
->   %1 = Retain %15 Entry local $0 #0 : ()
+>   %0 = Retain %14 Cold local $0 #0 : ()
+>   %1 = Retain %14 Entry local $0 #0 : ()
     n.text = "m"
 >   %2 = Store [*$0 .text] "m" : ()
 >   %3 = Release %2 Operation #3 : ()
->   %14 = Drop [$0] : ()
->   %15 = Block %11 : usize
->   %16 = Intrinsic ParamOwned [0:i32] : bool
->   %17 = Drop [$0] : ()
->   %18 = Block - : ()
->   %19 = If %16 [%18 -] : ()
->   %20 = Block - : ()
+>   %14 = Block %11 : usize
+>   %15 = Intrinsic ParamOwned [0:i32] : bool
+>   %16 = Drop [$0] : ()
+>   %17 = Block - : ()
+>   %18 = If %15 [%17 -] : ()
+>   %19 = Block - : ()
     n.text.len()
 >   %4 = Read borrow [*$0 .text] : string
 >   %5 = LoanBegin %4 #0 : ()
@@ -38,7 +37,7 @@ fn change!(n: *mut Note) -> usize:
 >   %12 = LoanClose %5 : ()
 >   %13 = Drop [$0] : ()
 >   exit sub 0 drops [$0]
->   cancel %15 releases [%16 %16]
+>   cancel %14 releases [%16 %15]
 
 fn other!() -> usize:
     1

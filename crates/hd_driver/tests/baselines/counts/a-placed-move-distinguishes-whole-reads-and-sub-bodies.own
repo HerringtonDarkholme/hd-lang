@@ -23,19 +23,18 @@ fn same[T](a: &T, b: &T) -> bool:
 @cold
 > std/rt_tests.stage_case/keep
 >   local $0 value: string [param read]
->   %0 = Retain %4 Entry local $0 #0 : ()
+>   %0 = Retain %3 Entry local $0 #0 : ()
 fn keep(value: string) -> string:
     value
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
->   %3 = Drop [$0] : ()
->   %4 = Block %1 : string
+>   %3 = Block %1 : string
 >   exit sub 0 drops [$0]
 
 @cold
 > std/rt_tests.stage_case/copied
 >   local $0 value: string [param read captured]
->   %0 = Retain %15 Entry local $0 #0 : ()
+>   %0 = Retain %14 Entry local $0 #0 : ()
 fn copied(value: string) -> (string, string):
     _ := same(&value, &value)
 >   %1 = Box #0 #0 : ()
@@ -45,8 +44,7 @@ fn copied(value: string) -> (string, string):
 >   %5 = Call std/rt_tests.stage_case/same[string] (%3, %4) : bool
 >   %6 = LoanEnd [%4] : ()
 >   %7 = LoanEnd [%3] : ()
->   %14 = Drop [$0] : ()
->   %15 = Block %13 : (string, string)
+>   %14 = Block %13 : (string, string)
     first := keep(value)
 >   %8 = Read copy [$0] : string
 >   %9 = Retain %8 Value #0 : ()
@@ -61,7 +59,7 @@ fn copied(value: string) -> (string, string):
 @cold
 > std/rt_tests.stage_case/projected
 >   local $0 value: Item [param read captured]
->   %0 = Retain %11 Entry local $0 #0 : ()
+>   %0 = Retain %10 Entry local $0 #0 : ()
 fn projected(value: Item) -> string:
     _ := same(&value, &value)
 >   %1 = Box #0 #0 : ()
@@ -71,8 +69,7 @@ fn projected(value: Item) -> string:
 >   %5 = Call std/rt_tests.stage_case/same[Item] (%3, %4) : bool
 >   %6 = LoanEnd [%4] : ()
 >   %7 = LoanEnd [%3] : ()
->   %10 = Drop [$0] : ()
->   %11 = Block %8 : string
+>   %10 = Block %8 : string
     value.text
 >   %8 = Read move [$0 .text] : string
 >   %9 = Intrinsic Empty [] : ()
@@ -83,12 +80,11 @@ fn nested() -> (fn(string) -> string):
     fn(value: string) -> string:
 > std/rt_tests.stage_case/nested
 >   local $0 value: string [param read captured]
->   %0 = Retain %12 Entry local $0 #0 : ()
+>   %0 = Retain %11 Entry local $0 #0 : ()
 >   %1 = Box #0 #1 : ()
->   %11 = Drop [$0] : ()
->   %12 = Block %8 : string
->   %13 = Closure #1 : fn(string) -> string
->   %14 = Block %13 : fn(string) -> string
+>   %11 = Block %8 : string
+>   %12 = Closure #1 : fn(string) -> string
+>   %13 = Block %12 : fn(string) -> string
         _ := same(&value, &value)
 >   %2 = Ref local [$0] : &string
 >   %3 = Coerce %2 [Weaken -] : &string

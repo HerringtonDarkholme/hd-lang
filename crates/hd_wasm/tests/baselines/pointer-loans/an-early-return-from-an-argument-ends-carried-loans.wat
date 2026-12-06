@@ -79,9 +79,9 @@
       local.get $t1
       local.get $fail
       call $later_maybe
+      local.set $alias
       local.set $fail
-      local.set $t1
-      local.get $t1
+      local.get $fail
       i32.eqz
       if
       else
@@ -113,20 +113,18 @@
           local.set $t2
         end
         i32.const 1
-        local.set $t3
+        local.set $t1
         i32.const 0
         local.set $t0
-        local.get $alias
-        call $rt:release_ref
         local.get $p
         call $rt:release_ref
         br 1
       end
       local.get $t0
-      local.get $fail
+      local.get $alias
       call $observe
+      local.set $alias
       local.set $fail
-      local.set $t1
       local.get $t2
       if
         local.get $t2
@@ -157,15 +155,13 @@
       i32.const 0
       local.set $t0
       i32.const 0
-      local.set $t3
-      local.get $alias
-      call $rt:release_ref
+      local.set $t1
       local.get $p
       call $rt:release_ref
     end
-    local.get $t3
     local.get $t1
     local.get $fail
+    local.get $alias
   )
 )
 == @build: release

@@ -60,7 +60,7 @@
     end
     local.get $t0
   )
-  (func $plain#1 (param $env i32) (param $value.0 i32) (param $value.1 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $plain#1 (param $env i32) (param $value.0 i32) (param $value.1 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 6 |     fn(value: string) -> (string, string): (captured, value)
     local.get $env
     i32.load $heap offset=4
@@ -84,22 +84,18 @@
       local.get $value.0
       local.get $value.1
       local.set $env
-      local.set $t2
+      local.set $ctx
       i32.const 0
       local.set $value.0
       i32.const 0
       local.set $value.1
-      local.get $ctx
-      call $rt:release_ref
-      local.get $value.0
-      call $rt:release_ref
     end
     local.get $t1
     local.get $t0
-    local.get $t2
+    local.get $ctx
     local.get $env
   )
-  (func $cold_capture#1'1 (param $frame i32) (param $env i32) (param $value.0 i32) (param $value.1 i32) (param $ctx i32) (result i32 i32 i32 i32 i32) (local $t5 i32) (local $captured.0 i32) (local $captured.1 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t0 i32)
+  (func $cold_capture#1'1 (param $frame i32) (param $env i32) (param $value.0 i32) (param $value.1 i32) (param $ctx i32) (result i32 i32 i32 i32 i32) (local $t3 i32) (local $captured.0 i32) (local $captured.1 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 9 |     fn!(value: string) -> (string, string): (captured, value)
     local.get $frame
     if
@@ -165,52 +161,48 @@
       local.set $captured.1
       local.get $value.0
       local.get $value.1
+      local.set $captured.0
       local.set $captured.1
-      local.set $t1
       i32.const 0
       local.set $value.0
       i32.const 0
       local.set $value.1
       local.get $ctx
       local.get $env
-      local.get $t1
       local.get $captured.1
+      local.get $captured.0
+      local.set $value.0
       local.set $value.1
+      local.set $t1
       local.set $t2
-      local.set $t3
-      local.set $t4
       i32.const 0
       local.set $ctx
       i32.const 0
       local.set $env
+      i32.const 0
+      local.set $captured.1
+      i32.const 0
+      local.set $captured.0
+      local.get $t2
+      local.get $t1
+      local.get $value.1
+      local.get $value.0
+      local.set $env
+      local.set $ctx
+      local.set $captured.0
+      local.set $captured.1
+      i32.const 0
+      local.set $t2
       i32.const 0
       local.set $t1
       i32.const 0
-      local.set $captured.1
-      local.get $captured.0
-      call $rt:release_ref
-      local.get $value.0
-      call $rt:release_ref
-      local.get $t4
-      local.get $t3
-      local.get $t2
-      local.get $value.1
-      local.set $env
-      local.set $value.0
-      local.set $ctx
-      local.set $captured.0
-      i32.const 0
-      local.set $t4
-      i32.const 0
-      local.set $t3
-      i32.const 0
-      local.set $t2
-      i32.const 0
       local.set $value.1
+      i32.const 0
+      local.set $value.0
     end
+    local.get $captured.1
     local.get $captured.0
     local.get $ctx
-    local.get $value.0
     local.get $env
     local.get $frame
     if
@@ -221,7 +213,7 @@
       i32.or
       i32.store $heap offset=12
     end
-    local.get $t5
+    local.get $t3
     if (result i32)
       local.get $frame
       local.get $frame

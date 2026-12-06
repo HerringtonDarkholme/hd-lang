@@ -201,7 +201,7 @@
     local.get $text.1
     i32.const 0
     local.get $text.1
-    call $"impl FromIterator[char] for string.from_iter[std.text.Chars]"
+    return_call $"impl FromIterator[char] for string.from_iter[std.text.Chars]"
   )
 )
 == @build: checked release
@@ -411,6 +411,6 @@
     local.get $text.1
     i32.const 0
     local.get $text.1
-    call $"impl FromIterator[char] for string.from_iter[std.text.Chars]"
+    return_call $"impl FromIterator[char] for string.from_iter[std.text.Chars]"
   )
 )

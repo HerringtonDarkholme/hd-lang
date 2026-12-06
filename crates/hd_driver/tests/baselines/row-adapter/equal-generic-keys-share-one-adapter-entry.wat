@@ -2,9 +2,8 @@
 == @build: dev
 (module
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"adapt[i32, i32]" (param $callback i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $"adapt[i32, i32]" (param $callback i32) (result i32) (local $t0 i32)
     ;; 32 |     callback
     block
       local.get $callback
@@ -14,25 +13,22 @@
       i32.const 8
       i32.const -2147483647
       call $rt:new/class-1
-      local.set $t1
-      local.get $t1
+      local.set $callback
+      local.get $callback
       i32.const 8
       i32.store $heap
-      local.get $t1
+      local.get $callback
       local.get $t0
       i32.store $heap offset=4
-      local.get $callback
-      call $rt:release_ref
     end
-    local.get $t1
+    local.get $callback
   )
 )
 == @build: checked
 (module
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"adapt[i32, i32]" (param $callback i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $"adapt[i32, i32]" (param $callback i32) (result i32) (local $t0 i32)
     ;; 32 |     callback
     block
       local.get $callback
@@ -42,17 +38,15 @@
       i32.const 8
       i32.const -2147483647
       call $rt:new
-      local.set $t1
-      local.get $t1
+      local.set $callback
+      local.get $callback
       i32.const 8
       i32.store $heap
-      local.get $t1
+      local.get $callback
       local.get $t0
       i32.store $heap offset=4
-      local.get $callback
-      call $rt:release_ref
     end
-    local.get $t1
+    local.get $callback
   )
 )
 == @build: release

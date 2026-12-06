@@ -12,26 +12,25 @@ fn bump!(t: &mut Tally) -> void:
 > app/main/bump
 >   local $0 t: &mut Tally [param read]
 >   local $1 step: closure fn!() -> i64 [:= read assigned]
->   %0 = Retain %25 Cold local $0 #0 : ()
->   %1 = Retain %25 Entry local $0 #0 : ()
->   %5 = Retain %25 Cold referent $0 #8 : ()
->   %6 = Release %25 FrameDrop referent $0 #2 : ()
->   %7 = Release %25 Exit referent $0 #8 : ()
+>   %0 = Retain %24 Cold local $0 #0 : ()
+>   %1 = Retain %24 Entry local $0 #0 : ()
+>   %5 = Retain %24 Cold referent $0 #8 : ()
+>   %6 = Release %24 FrameDrop referent $0 #2 : ()
+>   %7 = Release %24 Exit referent $0 #8 : ()
     step := fn!() -> i64: 1
 >   %2 = Retain %9 Cold row #0 : ()
 >   %3 = Retain %9 Materialize row #0 : ()
 >   %4 = Release %9 FrameDrop row #2 : ()
->   %8 = Release %25 FrameDrop child #2 : ()
+>   %8 = Release %24 FrameDrop child #2 : ()
 >   %9 = Block 1:i64 : i64
 >   %10 = Closure #1 : closure fn!() -> i64
 >   %11 = Store [$1] %10 : ()
->   %24 = Drop [$0] : ()
->   %25 = Block - : ()
->   %31 = Intrinsic ParamOwned [0:i32] : bool
->   %32 = Drop [$0] : ()
->   %33 = Block - : ()
->   %34 = If %31 [%33 -] : ()
->   %35 = Block - : ()
+>   %24 = Block - : ()
+>   %30 = Intrinsic ParamOwned [0:i32] : bool
+>   %31 = Drop [$0] : ()
+>   %32 = Block - : ()
+>   %33 = If %30 [%32 -] : ()
+>   %34 = Block - : ()
     t.n += step!()
 >   %12 = Read copy [*$0 .n] : i64
 >   %13 = Read move [$1] : closure fn!() -> i64
@@ -48,25 +47,24 @@ fn bump!(t: &mut Tally) -> void:
 >   exit sub 0 drops [$0]
 >   summary none
 >   cancel %16 releases [%13 %15 %2147483648 %4294967295]
->   cancel %25 releases [%16 %31]
+>   cancel %24 releases [%16 %30]
 
 fn direct!() -> i64:
     let mut tally = Tally { n: 0 }
 > app/main/direct
 >   local $0 tally: Tally [read assigned captured captured-assigned]
->   %0 = Release %11 FrameDrop child #2 : ()
+>   %0 = Release %10 FrameDrop child #2 : ()
 >   %1 = NewStruct [0:i64] : Tally
 >   %2 = Box #0 #0 : ()
 >   %3 = Store [$0] %1 : ()
->   %10 = Drop [$0] : ()
->   %11 = Block %8 : i64
+>   %10 = Block %8 : i64
     bump!(&mut tally)
 >   %4 = Ref mut local [$0] : &mut Tally
 >   %5 = Await app/main/bump[] (%4) : ()
 >   %6 = Release %5 Operation child #2 : ()
 >   %7 = LoanEnd [%4] : ()
->   %13 = Drop [$0] : ()
->   %14 = Return - #2 : never
+>   %12 = Drop [$0] : ()
+>   %13 = Return - #2 : never
     tally.n
 >   %8 = Read copy [$0 .n] : i64
 >   %9 = Drop [$0] : ()

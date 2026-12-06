@@ -46,10 +46,9 @@ fn bind_kept(xs: List[string], all: &mut List[List[string]]) -> void:
 > app/main/bind_kept
 >   local $0 xs: List[string] [param read]
 >   local $1 all: &mut List[List[string]] [param read]
->   %0 = Retain %7 Entry local $0 #0 : ()
+>   %0 = Retain %6 Entry local $0 #0 : ()
     ys := xs
->   %6 = Drop [$0] : ()
->   %7 = Block - : ()
+>   %6 = Block - : ()
     all.push(ys)
 >   %1 = Read move [$0] : List[string]
 >   %2 = Intrinsic Empty [] : ()

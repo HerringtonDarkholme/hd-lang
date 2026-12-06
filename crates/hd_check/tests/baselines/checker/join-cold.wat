@@ -351,9 +351,6 @@
             local.get $t1
             local.get $env
             i32.store $heap offset=12
-            local.get $t1
-            i32.load $heap offset=4
-            call $rt:release_ref'1
             i32.const 0
             local.set $t5
             i32.const 1
@@ -368,9 +365,6 @@
           local.get $t1
           local.get $env
           i32.store $heap offset=12
-          local.get $t1
-          i32.load $heap offset=4
-          call $rt:release_ref'1
         end
         local.get $t1
         i32.load $heap offset=24

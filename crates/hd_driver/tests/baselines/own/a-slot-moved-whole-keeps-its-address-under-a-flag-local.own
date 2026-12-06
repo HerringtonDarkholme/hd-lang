@@ -298,31 +298,23 @@ fn parameter(mut held: Held, early: bool) -> usize:
 >   %2 = Ref mut local frame [$0] : &mut Held
 >   %3 = Call std/rt_tests.stage_case/bump[] (%2) : ()
 >   %4 = LoanEnd [%2] : ()
->   %22 = Read copy [$2] : bool
->   %23 = Drop [$0] : ()
->   %24 = Block - : ()
->   %25 = If %22 [%24 -] : ()
->   %26 = Block %17 : usize
+>   %18 = Block %13 : usize
     if early:
 >   %5 = Read copy [$1] : bool
->   %16 = If %5 [%15 -] : ()
+>   %12 = If %5 [%11 -] : ()
         return consume(held)
 >   %6 = FlagClear [$0] #2 : ()
 >   %7 = Read move [$0] : Held
 >   %8 = Intrinsic Empty [] : ()
 >   %9 = Call std/rt_tests.stage_case/consume[] (%7) : usize
->   %10 = Read copy [$2] : bool
->   %11 = Drop [$0] : ()
->   %12 = Block - : ()
->   %13 = If %10 [%12 -] : ()
->   %14 = Return %9 : never
->   %15 = Block - : never
+>   %10 = Return %9 : never
+>   %11 = Block - : never
     held.id
->   %17 = Read copy [$0 .id] : usize
->   %18 = Read copy [$2] : bool
->   %19 = Drop [$0] : ()
->   %20 = Block - : ()
->   %21 = If %18 [%20 -] : ()
+>   %13 = Read copy [$0 .id] : usize
+>   %14 = Read copy [$2] : bool
+>   %15 = Drop [$0] : ()
+>   %16 = Block - : ()
+>   %17 = If %14 [%16 -] : ()
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 slot
 

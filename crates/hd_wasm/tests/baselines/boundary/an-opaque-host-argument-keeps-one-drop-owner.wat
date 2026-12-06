@@ -19,7 +19,7 @@
     local.get $value.owner.len
     local.get $sink.1
     i32.load $heap
-    call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32)
+    return_call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32)
   )
   (func $rt:enc'1 (param $t0 i32) (param $t2 i32) (param $t1 i32) (result i32)
     ;; (no span)

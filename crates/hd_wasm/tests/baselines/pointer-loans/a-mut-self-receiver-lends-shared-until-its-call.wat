@@ -79,8 +79,6 @@
       local.get $t0
       local.get $t1
       call $"impl Counter.add"
-      local.get $other
-      call $rt:release_ref
       local.get $p
       call $rt:release_ref
     end

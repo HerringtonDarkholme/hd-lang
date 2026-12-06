@@ -88,14 +88,13 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 >   local $0 p: Record [param read]
 >   local $1 root: usize [param read]
 >   local $2 s: Record [read assigned mutated captured captured-assigned]
->   %0 = Retain %20 Entry local $0 #0 : ()
+>   %0 = Retain %19 Entry local $0 #0 : ()
     let mut s = p
 >   %1 = Read move [$0] : Record
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Box #2 #0 : ()
 >   %4 = Store [$2] %1 : ()
->   %19 = Drop [$0] : ()
->   %20 = Block %18 : Owner
+>   %19 = Block %18 : Owner
     s.at = 0
 >   %5 = Store [$2 .at] 0:usize : ()
     s.mutate()
@@ -131,7 +130,7 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 fn make_owner(text: string) -> Owner:
 > std/rt_tests.stage_case/make_owner
 >   local $0 text: string [param read]
->   %0 = Retain %13 Entry local $0 #0 : ()
+>   %0 = Retain %12 Entry local $0 #0 : ()
     p := Record { text: text, size: text.len(), at: 0, index: [], pending: [], held: 0 }
 >   %1 = Read borrow [$0] : string
 >   %2 = Call std/core/bytes_len[] (%1) : usize
@@ -143,8 +142,7 @@ fn make_owner(text: string) -> Owner:
 >   %8 = Read move [$0] : string
 >   %9 = Intrinsic Empty [] : ()
 >   %10 = NewStruct [%8 %5 0:usize %6 %7 0:usize] : Record
->   %12 = Drop [$0] : ()
->   %13 = Block %11 : Owner
+>   %12 = Block %11 : Owner
     own_after_mutation(p, 0)
 >   %11 = Call std/rt_tests.stage_case/own_after_mutation[] (%10, 0:usize) : Owner
 >   exit sub 0 drops [$0]
@@ -237,14 +235,13 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 >   local $0 p: Record [param read]
 >   local $1 root: usize [param read]
 >   local $2 s: Record [read assigned mutated captured captured-assigned]
->   %0 = Retain %20 Entry local $0 #0 : ()
+>   %0 = Retain %19 Entry local $0 #0 : ()
     let mut s = p
 >   %1 = Read move [$0] : Record
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Box #2 #0 : ()
 >   %4 = Store [$2] %1 : ()
->   %19 = Drop [$0] : ()
->   %20 = Block %18 : Owner
+>   %19 = Block %18 : Owner
     s.at = 0
 >   %5 = Store [$2 .at] 0:usize : ()
     s.mutate()
@@ -280,7 +277,7 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 fn make_owner(text: string) -> Owner:
 > std/rt_tests.stage_case/make_owner
 >   local $0 text: string [param read]
->   %0 = Retain %13 Entry local $0 #0 : ()
+>   %0 = Retain %12 Entry local $0 #0 : ()
     p := Record { text: text, size: text.len(), at: 0, index: [], pending: [], held: 0 }
 >   %1 = Read borrow [$0] : string
 >   %2 = Call std/core/bytes_len[] (%1) : usize
@@ -292,8 +289,7 @@ fn make_owner(text: string) -> Owner:
 >   %8 = Read move [$0] : string
 >   %9 = Intrinsic Empty [] : ()
 >   %10 = NewStruct [%8 %5 0:usize %6 %7 0:usize] : Record
->   %12 = Drop [$0] : ()
->   %13 = Block %11 : Owner
+>   %12 = Block %11 : Owner
     own_after_mutation(p, 0)
 >   %11 = Call std/rt_tests.stage_case/own_after_mutation[] (%10, 0:usize) : Owner
 >   exit sub 0 drops [$0]
@@ -393,13 +389,12 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 >   local $5 size: usize [:= read assigned]
 >   local $6 index: usize [read assigned mutated]
 >   local $7 byte: u8 [:= read assigned]
->   %0 = Retain %58 Entry local $0 #0 : ()
+>   %0 = Retain %57 Entry local $0 #0 : ()
     let mut s = p
 >   %1 = Read move [$0] : Record
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [$2] %1 : ()
->   %57 = Drop [$0] : ()
->   %58 = Block %56 : Owner
+>   %57 = Block %56 : Owner
     s.at = 0
 >   %4 = Store [$2 .at] 0:usize : ()
     s.mutate()
@@ -474,7 +469,7 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 fn make_owner(text: string) -> Owner:
 > std/rt_tests.stage_case/make_owner
 >   local $0 text: string [param read]
->   %0 = Retain %13 Entry local $0 #0 : ()
+>   %0 = Retain %12 Entry local $0 #0 : ()
     p := Record { text: text, size: text.len(), at: 0, index: [], pending: [], held: 0 }
 >   %1 = Read borrow [$0] : string
 >   %2 = Call std/core/bytes_len[] (%1) : usize
@@ -486,9 +481,8 @@ fn make_owner(text: string) -> Owner:
 >   %8 = Read move [$0] : string
 >   %9 = Intrinsic Empty [] : ()
 >   %10 = NewStruct [%8 %5 0:usize %6 %7 0:usize] : Record
->   %12 = Drop [$0] : ()
->   %13 = Block %11 : Owner
+>   %12 = Block %11 : Owner
     own_after_mutation(p, 0)
->   %11 = Call std/rt_tests.stage_case/own_after_mutation[] (%10, 0:usize) : Owner
+>   %11 = Call std/rt_tests.stage_case/own_after_mutation[] (%10, 0:usize) tail : Owner
 >   exit sub 0 drops [$0]
 >   summary kept [$0]

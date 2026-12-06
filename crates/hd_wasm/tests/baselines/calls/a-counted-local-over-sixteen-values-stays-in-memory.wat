@@ -495,8 +495,6 @@
       local.set $s.0
       i32.const 0
       local.set $s.1
-      local.get $s.0
-      call $rt:release_ref
     end
     local.get $t1
     local.get $t0

@@ -97,7 +97,7 @@
     ;; 18 |     log := box::[List[string]]([])
     end
   )
-  (func $join.second (param $log i32) (param $first.0 i32) (param $first.1 i32) (result i32 i32) (local $t0 i32)
+  (func $join.second (param $log i32) (param $first.0 i32) (param $first.1 i32) (result i32 i32)
     ;; 12 |     second: string = note(log, "second"),
     block
       local.get $log
@@ -108,15 +108,13 @@
       i32.const 157 ;; &"second"
       i32.const 6
       call $note
+      local.set $log
       local.set $first.1
-      local.set $t0
-      local.get $log
-      call $rt:release_ref'2
       local.get $first.0
       call $rt:release_ref'1
     end
-    local.get $t0
     local.get $first.1
+    local.get $log
   )
   (func $join.limit (param $log i32) (param $first.0 i32) (param $first.1 i32) (param $second.0 i32) (param $second.1 i32) (result i32)
     ;; 13 |     limit: usize = 64,
@@ -189,8 +187,6 @@
       local.set $text.0
       i32.const 0
       local.set $text.1
-      local.get $text.0
-      call $rt:release_ref'1
       local.get $log
       call $rt:release_ref'2
     end

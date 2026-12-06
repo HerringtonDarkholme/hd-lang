@@ -18,7 +18,7 @@
     ;; 41 |     grow(d, t)
     local.get $t.0
     local.get $t.1
-    call $grow
+    return_call $grow
   )
   (func $into_field (param $photo.width i32) (param $photo.tags i32) (result i32 i32)
     ;; 28 |     Album { cover: photo }

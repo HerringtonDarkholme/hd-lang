@@ -729,23 +729,13 @@
         local.set $t1
         local.get $held
         i32.load $heap
-        local.set $early
+        local.set $t1
         local.get $held
         local.get $t3
         i32.store $heap
-        local.get $early
+        local.get $t1
         call $consume
         local.set $early
-    ;; 68 |     if early:
-        local.get $t1
-        if
-          local.get $held
-          if
-            local.get $held
-            call $"std/rt.alloc/release_value[std.rt_tests.stage_case.Held]'1"
-          end
-        end
-    ;; 69 |         return consume(held)
         br 1
     ;; 68 |     if early:
       end
@@ -763,14 +753,6 @@
         end
         i32.const 0
         local.set $held
-      end
-      local.get $t1
-      if
-        local.get $held
-        if
-          local.get $held
-          call $"std/rt.alloc/release_value[std.rt_tests.stage_case.Held]'1"
-        end
       end
     end
     local.get $early

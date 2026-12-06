@@ -32,23 +32,22 @@ fn read() -> i32:
 >   %0 = NewStruct [7:i32] : Point
 >   %1 = Box #0 #0 : ()
 >   %2 = Store [$0] %0 : ()
->   %16 = Drop [$1] : ()
->   %17 = Block %12 : i32
+>   %15 = Drop [$1] : ()
+>   %16 = Block %11 : i32
     reference := &point
 >   %3 = Ref local frame [$0] : &Point
 >   %4 = Store [$1] %3 : ()
     invoke(fn(): reference.x)
->   %5 = Retain %9 Entry captures #0 : ()
+>   %5 = Retain %8 Entry captures #0 : ()
 >   %6 = Read copy [*$1 .x] : i32
 >   %7 = Drop [$1] : ()
->   %8 = Drop [$1] : ()
->   %9 = Block %6 : i32
->   %10 = Closure #1 : closure fn() -> i32
->   %11 = Retain %10 Operation captures #0 : ()
->   %12 = Call app/main/invoke[closure fn() -> i32] (%10) : i32
->   %13 = Retain %12 Operation operand 0 #0 : ()
->   %14 = Drop [%10] : ()
->   %15 = Drop [$0] : ()
+>   %8 = Block %6 : i32
+>   %9 = Closure #1 : closure fn() -> i32
+>   %10 = Retain %9 Operation captures #0 : ()
+>   %11 = Call app/main/invoke[closure fn() -> i32] (%9) : i32
+>   %12 = Retain %11 Operation operand 0 #0 : ()
+>   %13 = Drop [%9] : ()
+>   %14 = Drop [$0] : ()
 >   exit sub 0 drops [$1]
 >   exit sub 1 drops [$1]
 >   storage sub 0: $0 slot

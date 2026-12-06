@@ -492,25 +492,6 @@
           local.get $t1
           i32.const 0
           i32.store $heap offset=44
-          local.get $t1
-          i32.load $heap offset=4
-          local.get $t1
-          i32.load $heap offset=8
-          local.get $t1
-          i32.load $heap offset=12
-          local.get $t1
-          i32.load $heap offset=16
-          local.get $t1
-          i64.load $heap offset=24
-          local.get $t1
-          i32.load $heap offset=32
-          local.get $t1
-          i32.load $heap offset=36
-          local.get $t1
-          i32.load $heap offset=40
-          local.get $t1
-          i32.load $heap offset=44
-          call $"release_value[std.remote.Served]"
           local.get $t10
           local.set $t4
         end
@@ -895,13 +876,6 @@
             local.get $t0
             i32.const 0
             i32.store $heap offset=16
-            local.get $t0
-            i32.load $heap
-            local.tee $transport.1
-            if
-              local.get $transport.1
-              call $rt:release_ref
-            end
             local.get $t0
             i32.load $heap offset=8
             local.tee $t0

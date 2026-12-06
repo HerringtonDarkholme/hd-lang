@@ -29,7 +29,6 @@ fn optional(input: string, expected: string?) -> bool:
     expected == .Some(input)
 > app/main/optional
 >   release string? (last use)
->   release string? (last use)
 >   release string (last use)
 
 fn replace(source: &mut Names) -> usize:
@@ -45,7 +44,6 @@ fn during_arguments(input: Names) -> usize $ Console:
     let mut source = input
 > app/main/during_arguments
 >   release app.main.Wrapped [values.first.0, values.second.0] (last use)
->   release app.main.Names [first.0, second.0] (last use)
     observe(&Wrapped { values: source, n: 1 }, replace(&mut source))
 >   retain app.main.Names [first.0, second.0] (stored)
 >   release app.main.Names [first.0, second.0] (last use)
@@ -66,8 +64,6 @@ fn through_alias(source: *mut Names, alias: *mut Names) -> usize $ Console:
 >   retain app.main.Names [first.0, second.0] (stored)
 >   release *mut app.main.Names (last use)
 >   release app.main.Wrapped [values.first.0, values.second.0] (last use)
->   release *mut app.main.Names (last use)
->   release *mut app.main.Names (last use)
 
 pub fn main() -> void $ Console:
     original := Names { first: "alpha" + "one", second: "b" + "eta" }
@@ -115,7 +111,6 @@ fn optional(input: string, expected: string?) -> bool:
     expected == .Some(input)
 > app/main/optional
 >   release string? (last use)
->   release string? (last use)
 >   release string (last use)
 
 fn replace(source: &mut Names) -> usize:
@@ -131,7 +126,6 @@ fn during_arguments(input: Names) -> usize $ Console:
     let mut source = input
 > app/main/during_arguments
 >   release app.main.Wrapped [values.first.0, values.second.0] (last use)
->   release app.main.Names [first.0, second.0] (last use)
     observe(&Wrapped { values: source, n: 1 }, replace(&mut source))
 >   retain app.main.Names [first.0, second.0] (stored)
 >   release app.main.Names [first.0, second.0] (last use)
@@ -152,8 +146,6 @@ fn through_alias(source: *mut Names, alias: *mut Names) -> usize $ Console:
 >   retain app.main.Names [first.0, second.0] (stored)
 >   release *mut app.main.Names (last use)
 >   release app.main.Wrapped [values.first.0, values.second.0] (last use)
->   release *mut app.main.Names (last use)
->   release *mut app.main.Names (last use)
 
 pub fn main() -> void $ Console:
     original := Names { first: "alpha" + "one", second: "b" + "eta" }

@@ -57,10 +57,6 @@ fn apply_default(callback: fn() -> i32 $ Named = original) -> i32 $ Named:
 
 fn generic_factory[T](callback: fn(T) -> i32 $ Base) -> (fn(T) -> i32 $ Named):
     callback
-> app/main/generic_factory
->   release fn(i32) -> i32 $ app.main.Base (last use)
-> app/main/generic_factory
->   release fn(string) -> i32 $ app.main.Base (last use)
 
 fn number(n: i32) -> i32 $ Base:
     original() + n
@@ -124,7 +120,6 @@ pub fn main() -> void $ Console:
 >   release string (last use)
 > app/main/main
 >   retain string (stored)
->   release string (last use)
 >   release string (last use)
     let converted: fn() -> i32 $ Named = closure
 >   retain app.main.main#closure4 [1.0] (stored)
@@ -286,10 +281,6 @@ fn apply_default(callback: fn() -> i32 $ Named = original) -> i32 $ Named:
 
 fn generic_factory[T](callback: fn(T) -> i32 $ Base) -> (fn(T) -> i32 $ Named):
     callback
-> app/main/generic_factory
->   release fn(i32) -> i32 $ app.main.Base (last use)
-> app/main/generic_factory
->   release fn(string) -> i32 $ app.main.Base (last use)
 
 fn number(n: i32) -> i32 $ Base:
     original() + n
@@ -353,7 +344,6 @@ pub fn main() -> void $ Console:
 >   release string (last use)
 > app/main/main
 >   retain string (stored)
->   release string (last use)
 >   release string (last use)
     let converted: fn() -> i32 $ Named = closure
 >   retain app.main.main#closure4 [1.0] (stored)

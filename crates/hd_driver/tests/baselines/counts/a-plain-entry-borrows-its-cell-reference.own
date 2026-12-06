@@ -12,14 +12,13 @@ impl Update[string] for Sink:
 > app/main/impl Update[string] for Sink.update
 >   local $0 self: &mut Sink [param read]
 >   local $1 value: string [param read]
->   %0 = Retain %6 Entry local $1 #0 : ()
+>   %0 = Retain %5 Entry local $1 #0 : ()
         self.text = value
 >   %1 = Read move [$1] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [*$0 .text] %1 : ()
 >   %4 = Release %3 Operation #3 : ()
->   %5 = Drop [$1] : ()
->   %6 = Block - : ()
+>   %5 = Block - : ()
 >   exit sub 0 drops [$1]
 
 fn helper!() -> string:

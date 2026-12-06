@@ -4,6 +4,5 @@ app/main/show
   %1 = Read move [$0] : T
   %2 = Intrinsic Empty [] : ()
   %3 = Call app/main/keep[T] (%1) : List[T]
-  %4 = Drop [$0] : ()
-  %5 = Block %3 : List[T]
+  %4 = Block %3 : List[T]
   exit sub 0 drops [$0]

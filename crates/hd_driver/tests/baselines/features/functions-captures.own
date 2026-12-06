@@ -43,14 +43,13 @@ fn shared_list(s: string) -> usize:
 >   local $0 s: string [param read]
 >   local $1 xs: List[string] [read assigned captured]
 >     frame cell [$1]
->   %0 = Retain %36 Entry local $0 #0 : ()
+>   %0 = Retain %35 Entry local $0 #0 : ()
     let mut xs: List[string] = []
 >   %1 = NewList - [] : List[string]
 >   %2 = Box #1 #0 : ()
 >   %3 = Store [$1] %1 : ()
->   %34 = Drop [$0] : ()
->   %35 = Drop [$1] : ()
->   %36 = Block %32 : usize
+>   %34 = Drop [$1] : ()
+>   %35 = Block %32 : usize
     let mut add = fn() -> void: xs.push(s)
     add()
 >   %4 = Read copy [$0] : string
@@ -151,24 +150,22 @@ fn through_ptr(items: *mut List[string], s: string) -> fn() -> void:
 > app/main/through_ptr
 >   local $0 items: *mut List[string] [param read captured]
 >   local $1 s: string [param read captured]
->   %1 = Retain %16 Entry local $0 #0 : ()
->   %2 = Retain %16 Entry local $1 #0 : ()
+>   %1 = Retain %14 Entry local $0 #0 : ()
+>   %2 = Retain %14 Entry local $1 #0 : ()
     fn() -> void: items.push(s)
->   %0 = Retain %11 Entry captures #0 : ()
+>   %0 = Retain %9 Entry captures #0 : ()
 >   %3 = Read move [$1] : string
 >   %4 = Intrinsic Empty [] : ()
 >   %5 = IsUnique [*$0] : ()
 >   %6 = Read borrow [*$0] : List[string]
 >   %7 = Intrinsic ListPush [%6 %3] : ()
 >   %8 = Drop [$0] : ()
->   %9 = Drop [$0] : ()
->   %10 = Drop [$1] : ()
->   %11 = Block - : ()
->   %12 = Closure #1 : fn() -> ()
->   %13 = Retain %12 Operation captures #0 : ()
->   %14 = Drop [$0] : ()
->   %15 = Drop [$1] : ()
->   %16 = Block %12 : fn() -> ()
+>   %9 = Block - : ()
+>   %10 = Closure #1 : fn() -> ()
+>   %11 = Retain %10 Operation captures #0 : ()
+>   %12 = Drop [$0] : ()
+>   %13 = Drop [$1] : ()
+>   %14 = Block %10 : fn() -> ()
 >   exit sub 0 drops [$0 $1]
 >   exit sub 1 drops [$0 $1]
 >   summary kept [$0 $1] writes

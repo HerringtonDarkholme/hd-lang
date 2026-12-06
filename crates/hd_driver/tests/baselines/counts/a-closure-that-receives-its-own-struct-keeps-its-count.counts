@@ -28,7 +28,6 @@ pub fn main() -> void $ Console:
     m.transform = fn(s, x):
 > app/main/main
 >   retain string (stored)
->   release string (last use)
 >   retain counted reference (stored)
 >   release string (last use)
 >   release fn(&mut app.main.Mapper, i32) -> i32 (overwritten)
@@ -69,7 +68,6 @@ pub fn main() -> void $ Console:
     m.transform = fn(s, x):
 > app/main/main
 >   retain string (stored)
->   release string (last use)
 >   retain counted reference (stored)
 >   release string (last use)
 >   release fn(&mut app.main.Mapper, i32) -> i32 (overwritten)

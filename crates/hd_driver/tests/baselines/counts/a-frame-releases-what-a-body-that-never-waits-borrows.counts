@@ -16,7 +16,6 @@ fn change!(n: *mut Note) -> usize:
 >   retain counted reference (conservative: source call)
 >   release counted reference (overwritten)
 >   release *mut std.rt_tests.stage_case.Note (last use)
->   release *mut std.rt_tests.stage_case.Note (last use)
 > std/rt_tests.stage_case/change
 >   release *mut std.rt_tests.stage_case.Note (cancelled)
     n.text.len()

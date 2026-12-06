@@ -14,8 +14,8 @@ fn push_front(head: *Chain?, name: string) -> *Chain:
 >   local $0 head: *Chain? [param read]
 >   local $1 name: string [param read]
 >   local $2 $ref: Chain [read assigned captured captured-assigned]
->   %0 = Retain %13 Entry local $0 #0 : ()
->   %1 = Retain %13 Entry local $1 #0 : ()
+>   %0 = Retain %11 Entry local $0 #0 : ()
+>   %1 = Retain %11 Entry local $1 #0 : ()
     box(Chain { name: name, next: head })
 >   %2 = Read move [$1] : string
 >   %3 = Intrinsic Empty [] : ()
@@ -26,9 +26,7 @@ fn push_front(head: *Chain?, name: string) -> *Chain:
 >   %8 = Store [$2] %6 : ()
 >   %9 = Ref take mut [$2] : *mut Chain
 >   %10 = Coerce %9 [Weaken -] : *Chain
->   %11 = Drop [$0] : ()
->   %12 = Drop [$1] : ()
->   %13 = Block %10 : *Chain
+>   %11 = Block %10 : *Chain
 >   exit sub 0 drops [$0 $1]
 >   storage sub 0: $2 cell
 >   summary kept [$0 $1]
@@ -40,11 +38,10 @@ fn total(head: *Chain?) -> usize:
 >   local $2 cur: *Chain? [read assigned mutated]
 >   local $3 c: *Chain [read assigned]
 >   local $4 self: string [read]
->   %0 = Retain %43 Entry local $0 #0 : ()
+>   %0 = Retain %42 Entry local $0 #0 : ()
     let n: usize = 0
 >   %1 = Store [$1] 0:usize : ()
->   %42 = Drop [$0] : ()
->   %43 = Block %41 : usize
+>   %42 = Block %41 : usize
     let cur = head
 >   %2 = Read move [$0] : *Chain?
 >   %3 = Intrinsic Empty [] : ()

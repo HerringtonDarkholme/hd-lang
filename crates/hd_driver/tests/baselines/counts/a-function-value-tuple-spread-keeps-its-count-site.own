@@ -32,8 +32,8 @@ fn through(f: fn(string, List[i32]) -> usize, text: string, values: List[i32]) -
 >   local $1 text: string [param read]
 >   local $2 values: List[i32] [param read]
 >   local $4 args: (string, List[i32]) [read]
->   %0 = Retain %24 Entry local $1 #0 : ()
->   %1 = Retain %24 Entry local $2 #0 : ()
+>   %0 = Retain %22 Entry local $1 #0 : ()
+>   %1 = Retain %22 Entry local $2 #0 : ()
     call(f, (text, values))
 >   %2 = Read move [$1] : string
 >   %3 = Intrinsic Empty [] : ()
@@ -50,13 +50,11 @@ fn through(f: fn(string, List[i32]) -> usize, text: string, values: List[i32]) -
 >   %14 = Break L0 %11 : never
 >   %15 = Block - : usize
 >   %16 = Scope %15 [] : usize
->   %17 = Drop [$1] : ()
->   %18 = Drop [$2] : ()
->   %19 = Intrinsic ParamOwned [0:i32] : bool
->   %20 = Drop [$0] : ()
->   %21 = Block - : ()
->   %22 = If %19 [%21 -] : ()
->   %23 = Release %24 Exit local $0 #2 : ()
->   %24 = Block %16 : usize
+>   %17 = Intrinsic ParamOwned [0:i32] : bool
+>   %18 = Drop [$0] : ()
+>   %19 = Block - : ()
+>   %20 = If %17 [%19 -] : ()
+>   %21 = Release %22 Exit local $0 #2 : ()
+>   %22 = Block %16 : usize
 >   exit sub 0 drops [$1 $2]
 >   summary kept [$1 $2] borrows [$0] writes

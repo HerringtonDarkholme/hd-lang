@@ -14,17 +14,15 @@ fn bumped(mut t: Tagged, s: string) -> Tagged:
 > app/main/bumped
 >   local $0 t: Tagged [param read]
 >   local $1 s: string [param read]
->   %0 = Retain %11 Entry local $0 #0 : ()
->   %1 = Retain %11 Entry local $1 #0 : ()
+>   %0 = Retain %9 Entry local $0 #0 : ()
+>   %1 = Retain %9 Entry local $1 #0 : ()
     t.tags.push(s)
 >   %2 = Read move [$1] : string
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = IsUnique [$0 .tags] : ()
 >   %5 = Read borrow [$0 .tags] : List[string]
 >   %6 = Intrinsic ListPush [%5 %2] : ()
->   %9 = Drop [$0] : ()
->   %10 = Drop [$1] : ()
->   %11 = Block %7 : Tagged
+>   %9 = Block %7 : Tagged
     t
 >   %7 = Read move [$0] : Tagged
 >   %8 = Intrinsic Empty [] : ()
@@ -35,17 +33,15 @@ fn bump_only(mut t: Tagged, s: string) -> usize:
 > app/main/bump_only
 >   local $0 t: Tagged [param read]
 >   local $1 s: string [param read]
->   %0 = Retain %14 Entry local $0 #0 : ()
->   %1 = Retain %14 Entry local $1 #0 : ()
+>   %0 = Retain %12 Entry local $0 #0 : ()
+>   %1 = Retain %12 Entry local $1 #0 : ()
     t.tags.push(s)
 >   %2 = Read move [$1] : string
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = IsUnique [$0 .tags] : ()
 >   %5 = Read borrow [$0 .tags] : List[string]
 >   %6 = Intrinsic ListPush [%5 %2] : ()
->   %12 = Drop [$0] : ()
->   %13 = Drop [$1] : ()
->   %14 = Block %10 : usize
+>   %12 = Block %10 : usize
     t.tags.len()
 >   %7 = Read move [$0 .tags] : List[string]
 >   %8 = Intrinsic Empty [] : ()
@@ -60,8 +56,8 @@ fn last_use(t: Tagged, s: string) -> Tagged:
 >   local $0 t: Tagged [param read]
 >   local $1 s: string [param read]
 >   local $2 t: Tagged [read]
->   %0 = Retain %17 Entry local $0 #0 : ()
->   %1 = Retain %17 Entry local $1 #0 : ()
+>   %0 = Retain %15 Entry local $0 #0 : ()
+>   %1 = Retain %15 Entry local $1 #0 : ()
     bumped(t, s)
 >   %2 = Read move [$0] : Tagged
 >   %3 = Intrinsic Empty [] : ()
@@ -76,9 +72,7 @@ fn last_use(t: Tagged, s: string) -> Tagged:
 >   %12 = Break L0 %10 : never
 >   %13 = Block - : Tagged
 >   %14 = Scope %13 [] : Tagged
->   %15 = Drop [$0] : ()
->   %16 = Drop [$1] : ()
->   %17 = Block %14 : Tagged
+>   %15 = Block %14 : Tagged
 >   exit sub 0 drops [$0 $1]
 >   summary kept [$0 $1]
 
@@ -88,8 +82,8 @@ fn kept_after(t: Tagged, s: string) -> usize:
 >   local $1 s: string [param read]
 >   local $2 u: Tagged [:= read assigned]
 >   local $3 t: Tagged [read]
->   %0 = Retain %29 Entry local $0 #0 : ()
->   %1 = Retain %29 Entry local $1 #0 : ()
+>   %0 = Retain %27 Entry local $0 #0 : ()
+>   %1 = Retain %27 Entry local $1 #0 : ()
     u := bumped(t, s)
 >   %2 = Read copy [$0] : Tagged
 >   %3 = Retain %2 Value #0 : ()
@@ -105,9 +99,7 @@ fn kept_after(t: Tagged, s: string) -> usize:
 >   %13 = Block - : Tagged
 >   %14 = Scope %13 [] : Tagged
 >   %15 = Store [$2] %14 : ()
->   %27 = Drop [$0] : ()
->   %28 = Drop [$1] : ()
->   %29 = Block %26 : usize
+>   %27 = Block %26 : usize
     u.tags.len() + t.tags.len()
 >   %16 = Read move [$2 .tags] : List[string]
 >   %17 = Intrinsic Empty [] : ()

@@ -122,7 +122,7 @@
       i32.store $heap offset=4
     end
   )
-  (func $rounds#1 (param $env i32) (param $x i32) (param $ctx i32) (result i32 i32) (local $value.1 i32) (local $capacity i32) (local $text.0 i32) (local $text.1 i32) (local $t0 i32) (local $offset i32) (local $t1 i64) (local $t2 i64)
+  (func $rounds#1 (param $env i32) (param $x i32) (param $ctx i32) (result i32 i32) (local $value.1 i32) (local $capacity i32) (local $text.0 i32) (local $text.1 i32) (local $t0 i32) (local $t1 i64) (local $t2 i64)
     ;; 14 |         xs = xs.map(fn(x): "$x$tag")
     local.get $env
     i32.load $heap offset=4
@@ -242,18 +242,18 @@
       local.get $text.0
       local.get $text.1
       local.set $env
-      local.set $t0
+      local.set $ctx
       block
         block
           local.get $env
-          local.set $offset
+          local.set $t0
           br 0
         end
       end
-      local.get $t0
+      local.get $ctx
       call $rt:release_ref'1
       i32.const 0
-      local.set $t0
+      local.set $ctx
       i32.const 0
       local.set $env
       i32.const 0
@@ -263,7 +263,7 @@
       local.get $env
       i64.extend_i32_u
       local.set $t1
-      local.get $offset
+      local.get $t0
       i64.extend_i32_u
       local.set $t2
       local.get $t1
@@ -283,24 +283,24 @@
       block
         block
           i32.const 16
-          local.set $t0
+          local.set $ctx
           local.get $x
           if
             local.get $x
             call $rt:str
-            local.set $t0
+            local.set $ctx
           end
           br 0
         end
       end
       i32.const 0
-      local.set $offset
+      local.set $t0
       block
         block
-          local.get $t0
+          local.get $ctx
           i64.extend_i32_u
           local.set $t1
-          local.get $offset
+          local.get $t0
           i64.extend_i32_u
           local.set $t2
           local.get $t1
@@ -316,8 +316,8 @@
           end
           local.get $t1
           i32.wrap_i64
-          local.set $offset
-          local.get $offset
+          local.set $t0
+          local.get $t0
           local.get $capacity
           local.get $value.1
           call $rt:memory_copy/0/0
@@ -332,7 +332,7 @@
       local.set $value.1
       block
         block
-          local.get $t0
+          local.get $ctx
           i64.extend_i32_u
           local.set $t1
           local.get $env
@@ -365,10 +365,8 @@
       local.set $text.0
       i32.const 0
       local.set $text.1
-      local.get $ctx
-      call $rt:release_ref'1
     end
-    local.get $t0
+    local.get $ctx
     local.get $x
   )
   (func $rounds (param $n i32) (result i32) (local $xs i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $offset'1 i32) (local $value i64) (local $t3 i64) (local $t4 i64) (local $size i32) (local $result.0 i32) (local $offset'2 i32) (local $text.0 i32) (local $text.1 i32) (local $tag.0 i32) (local $t5 i32)

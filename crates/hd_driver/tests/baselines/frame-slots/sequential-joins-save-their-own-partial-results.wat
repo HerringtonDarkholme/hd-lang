@@ -197,13 +197,6 @@
           local.get $t1
           i32.const 0
           i32.store $heap offset=4
-          local.get $t1
-          i32.load $heap
-          local.tee $t3
-          if
-            local.get $t3
-            call $rt:release_ref'1
-          end
           local.set $t3
           local.set $value.1
         end
@@ -1522,20 +1515,6 @@
               local.get $t1
               i32.const 0
               i32.store $heap offset=20
-              local.get $t1
-              i32.load $heap
-              local.tee $d.0
-              if
-                local.get $d.0
-                call $rt:release_ref'1
-              end
-              local.get $t1
-              i32.load $heap offset=8
-              local.tee $t3
-              if
-                local.get $t3
-                call $rt:release_ref'1
-              end
               i32.const 0
               local.tee $left.1
               local.set $left.0
@@ -1983,20 +1962,6 @@
             i32.const 0
             i32.store $heap offset=64
             local.get $t1
-            i32.load $heap
-            local.tee $d.0
-            if
-              local.get $d.0
-              call $rt:release_ref'1
-            end
-            local.get $t1
-            i32.load $heap offset=8
-            local.tee $d.0
-            if
-              local.get $d.0
-              call $rt:release_ref'1
-            end
-            local.get $t1
             i32.load $heap offset=52
             local.tee $d.0
             if
@@ -2138,27 +2103,6 @@
           local.get $c.0
           if
             local.get $c.0
-            call $rt:release_ref'1
-          end
-          local.get $t1
-          i32.load $heap
-          local.tee $left.0
-          if
-            local.get $left.0
-            call $rt:release_ref'1
-          end
-          local.get $t1
-          i32.load $heap offset=8
-          local.tee $left.0
-          if
-            local.get $left.0
-            call $rt:release_ref'1
-          end
-          local.get $t1
-          i32.load $heap offset=52
-          local.tee $left.0
-          if
-            local.get $left.0
             call $rt:release_ref'1
           end
           local.get $d.0

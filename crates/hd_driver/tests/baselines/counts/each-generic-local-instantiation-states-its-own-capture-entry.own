@@ -13,21 +13,19 @@ fn generic(captured: string) -> (fn(i32) -> (string, i32), fn(string) -> (string
     fn pair[T](value: T) -> (string, T):
 >   %6 = Drop [$0] : ()
 >   %7 = Block %5 : (fn(i32) -> (string, i32), fn(string) -> (string, string))
->   %8 = Retain %11 Entry captures #0 : ()
+>   %8 = Retain %10 Entry captures #0 : ()
 >   %9 = Drop [$0] : ()
->   %10 = Drop [$0] : ()
->   %11 = Block - : ()
+>   %10 = Block - : ()
 > app/main/generic#1
 >   local $0 captured: string [read captured]
 >   local $1 value: i32 [param read]
->   %0 = Retain %6 Entry captures #0 : ()
->   %5 = Drop [$0] : ()
->   %6 = Block %4 : (string, i32)
->   %7 = Closure #1 : fn(i32) -> (string, i32)
->   %8 = Retain %7 Operation captures #0 : ()
->   %9 = Drop [%7] : ()
->   %10 = Drop [$0] : ()
->   %11 = Block - : ()
+>   %0 = Retain %5 Entry captures #0 : ()
+>   %5 = Block %4 : (string, i32)
+>   %6 = Closure #1 : fn(i32) -> (string, i32)
+>   %7 = Retain %6 Operation captures #0 : ()
+>   %8 = Drop [%6] : ()
+>   %9 = Drop [$0] : ()
+>   %10 = Block - : ()
         (captured, value)
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()

@@ -506,21 +506,6 @@
               local.get $t1
               i32.const 0
               i32.store $heap offset=24
-              local.get $t1
-              i32.load $heap offset=8
-              local.tee $t4
-              if
-                local.get $t4
-                i32.const 8
-                i32.sub
-                i32.load $heap
-                global.get $tracing
-                i32.or
-                if
-                  local.get $t4
-                  call $rt:release_ref'2
-                end
-              end
               i32.const 0
               local.tee $t4
               local.set $t5
@@ -777,21 +762,6 @@
               local.get $t1
               i32.const 0
               i32.store $heap offset=36
-              local.get $t1
-              i32.load $heap offset=8
-              local.tee $t4
-              if
-                local.get $t4
-                i32.const 8
-                i32.sub
-                i32.load $heap
-                global.get $tracing
-                i32.or
-                if
-                  local.get $t4
-                  call $rt:release_ref'2
-                end
-              end
               i32.const 0
               local.tee $t4
               local.set $t5
@@ -833,21 +803,6 @@
           local.get $t1
           i32.const 0
           i32.store $heap offset=32
-          local.get $t1
-          i32.load $heap offset=8
-          local.tee $t1
-          if
-            local.get $t1
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $t1
-              call $rt:release_ref'2
-            end
-          end
         end
         local.get $t4
         local.get $t5

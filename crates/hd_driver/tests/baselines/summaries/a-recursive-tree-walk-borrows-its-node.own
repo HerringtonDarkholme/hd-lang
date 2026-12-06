@@ -50,19 +50,18 @@ fn leftmost(n: *Node?, last: *Node) -> *Node:
 >   local $0 n: *Node? [param read]
 >   local $1 last: *Node [param read]
 >   local $2 node: *Node [read assigned]
->   %0 = Retain %27 Entry local $1 #0 : ()
+>   %0 = Retain %26 Entry local $1 #0 : ()
     match n:
 >   %1 = Read borrow [$0] : *Node?
 >   %10 = Drop [$1] : ()
 >   %19 = Block - : never
 >   %20 = Match %1 [%19 %4 %11] : *Node
->   %21 = Drop [$1] : ()
->   %22 = Intrinsic ParamOwned [0:i32] : bool
->   %23 = Drop [$0] : ()
->   %24 = Block - : ()
->   %25 = If %22 [%24 -] : ()
->   %26 = Release %27 Exit local $0 #2 : ()
->   %27 = Block %20 : *Node
+>   %21 = Intrinsic ParamOwned [0:i32] : bool
+>   %22 = Drop [$0] : ()
+>   %23 = Block - : ()
+>   %24 = If %21 [%23 -] : ()
+>   %25 = Release %26 Exit local $0 #2 : ()
+>   %26 = Block %20 : *Node
         .None => last
 >   %2 = Read move [$1] : *Node
 >   %3 = Intrinsic Empty [] : ()

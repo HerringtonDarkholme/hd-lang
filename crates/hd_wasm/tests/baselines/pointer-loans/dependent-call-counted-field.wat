@@ -85,8 +85,8 @@
       local.get $alias
       i32.const 4
       i32.sub
-      local.set $t2
-      local.get $t2
+      local.set $next
+      local.get $next
       i32.load $heap
       i32.const 4128768
       i32.and
@@ -96,20 +96,20 @@
       end
       local.get $alias
       i32.load $heap
-      local.set $t2
+      local.set $next
       local.get $alias
       local.get $t0
       i32.store $heap
-      local.get $t2
+      local.get $next
       call $rt:release_ref
     ;; 15 |     *d
       local.get $d
       i32.load $heap
-      local.set $t0
+      local.set $next
       local.get $d
       i32.load $heap offset=4
-      local.set $t2
-      local.get $t0
+      local.set $t0
+      local.get $next
       call $retain
       local.get $t4
       if
@@ -168,15 +168,13 @@
     ;; 13 |     d := name_of(h.p)
       i32.const 0
       local.set $d
-      local.get $next
-      call $rt:release_ref
       local.get $h
       call $rt:release_ref
       local.get $alias
       call $rt:release_ref
     end
+    local.get $next
     local.get $t0
-    local.get $t2
   )
   (func $replace_mut (param $h i32) (param $alias i32) (param $next i32) (result i32 i32) (local $t4 i32) (local $t1 i32) (local $d i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32)
     ;; 24 |     d := name_mut(h.p)
@@ -250,8 +248,8 @@
       local.get $alias
       i32.const 4
       i32.sub
-      local.set $t2
-      local.get $t2
+      local.set $next
+      local.get $next
       i32.load $heap
       i32.const 4128768
       i32.and
@@ -261,20 +259,20 @@
       end
       local.get $alias
       i32.load $heap
-      local.set $t2
+      local.set $next
       local.get $alias
       local.get $t0
       i32.store $heap
-      local.get $t2
+      local.get $next
       call $rt:release_ref
     ;; 26 |     *d
       local.get $d
       i32.load $heap
-      local.set $t0
+      local.set $next
       local.get $d
       i32.load $heap offset=4
-      local.set $t2
-      local.get $t0
+      local.set $t0
+      local.get $next
       call $retain
       local.get $t4
       if
@@ -321,14 +319,12 @@
     ;; 24 |     d := name_mut(h.p)
       i32.const 0
       local.set $d
-      local.get $next
-      call $rt:release_ref
       local.get $h
       call $rt:release_ref
       local.get $alias
       call $rt:release_ref
     end
+    local.get $next
     local.get $t0
-    local.get $t2
   )
 )

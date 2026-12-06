@@ -17,15 +17,14 @@ fn width(photo: Photo?) -> u32:
 > app/main/width
 >   local $0 photo: Photo? [param read]
 >   local $1 p: Photo [read assigned]
->   %0 = Retain %18 Entry local $0 #0 : ()
+>   %0 = Retain %17 Entry local $0 #0 : ()
     match photo:
 >   %1 = Read move [$0] : Photo?
 >   %2 = Intrinsic Empty [] : ()
 >   %4 = Drop [$1] : ()
 >   %15 = Block - : never
 >   %16 = Match %1 [%15 %5 %6] : u32
->   %17 = Drop [$0] : ()
->   %18 = Block %16 : u32
+>   %17 = Block %16 : u32
         .Some(p) => p.width
 >   %3 = Read copy [$1 .width] : u32
 >   %5 = Block %3 : u32
@@ -59,7 +58,7 @@ fn other_bind(small: Photo?, n: i32) -> u32:
 >   local $4 other: (Photo?, i32) [read assigned]
 >   local $5 photo: Photo? [read]
 >   local $6 p: Photo [read assigned]
->   %0 = Retain %57 Entry local $0 #0 : ()
+>   %0 = Retain %56 Entry local $0 #0 : ()
     match (small, n):
 >   %1 = Read move [$0] : Photo?
 >   %2 = Intrinsic Empty [] : ()
@@ -68,8 +67,7 @@ fn other_bind(small: Photo?, n: i32) -> u32:
 >   %8 = Drop [$3] : ()
 >   %54 = Block - : never
 >   %55 = Match %6 [%54 %9 %32] : u32
->   %56 = Drop [$0] : ()
->   %57 = Block %55 : u32
+>   %56 = Block %55 : u32
         (.Some(p), 1) => p.width
 >   %7 = Read copy [$3 .width] : u32
 >   %9 = Block %7 : u32
@@ -124,14 +122,13 @@ fn guarded(small: Photo?) -> u32:
 >   local $3 other: Photo? [read assigned]
 >   local $4 photo: Photo? [read]
 >   local $5 p: Photo [read assigned]
->   %0 = Retain %55 Entry local $0 #0 : ()
+>   %0 = Retain %54 Entry local $0 #0 : ()
     match small:
 >   %1 = Read borrow [$0] : Photo?
 >   %8 = Drop [$1] : ()
 >   %52 = Block - : never
 >   %53 = Match %1 [%52 %9 %33] : u32
->   %54 = Drop [$0] : ()
->   %55 = Block %53 : u32
+>   %54 = Block %53 : u32
         .Some(p) if p.width > 3 => p.width
 >   %2 = Read borrow [$0 as #1 .0] : Photo
 >   %3 = Store [$2] %2 : ()

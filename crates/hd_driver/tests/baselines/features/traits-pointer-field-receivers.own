@@ -71,14 +71,13 @@ fn total(items: Erased) -> i64:
 >   local $1 cursor: Erased [read assigned captured captured-assigned]
 >   local $2 sum: i64 [read assigned mutated]
 >   local $3 x: i64 [read assigned]
->   %0 = Retain %34 Entry local $0 #0 : ()
+>   %0 = Retain %33 Entry local $0 #0 : ()
     let mut cursor = items
 >   %1 = Read move [$0] : Erased
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Box #1 #0 : ()
 >   %4 = Store [$1] %1 : ()
->   %33 = Drop [$0] : ()
->   %34 = Block %32 : i64
+>   %33 = Block %32 : i64
     let sum: i64 = 0
 >   %5 = Store [$2] 0:i64 : ()
     while true:

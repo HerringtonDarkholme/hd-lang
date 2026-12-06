@@ -114,20 +114,19 @@ fn forever(s: string) -> string:
 >   local $0 s: string [param read]
 >   local $1 out: string [read assigned mutated]
 >   local $2 self: string [read]
->   %0 = Retain %30 Entry local $0 #0 : ()
+>   %0 = Retain %28 Entry local $0 #0 : ()
     let out = s
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [$1] %1 : ()
->   %29 = Drop [$0] : ()
->   %30 = Block - : string
+>   %28 = Block - : string
     while true:
->   %23 = Break L0 - : never
->   %24 = Block - : ()
->   %25 = If 1:bool [%22 %24] : ()
->   %26 = Block - : ()
->   %27 = Loop %26 - : never
->   %28 = Drop [$1] : ()
+>   %22 = Break L0 - : never
+>   %23 = Block - : ()
+>   %24 = If 1:bool [%21 %23] : ()
+>   %25 = Block - : ()
+>   %26 = Loop %25 - : never
+>   %27 = Drop [$1] : ()
         if out.len() > 8:
 >   %4 = Read borrow [$1] : string
 >   %5 = Store [$2] %4 : ()
@@ -137,18 +136,17 @@ fn forever(s: string) -> string:
 >   %9 = Block - : usize
 >   %10 = Scope %9 [] : usize
 >   %11 = Prim Gt [%10 8:usize] : bool
->   %17 = If %11 [%16 -] : ()
->   %22 = Block - : ()
+>   %16 = If %11 [%15 -] : ()
+>   %21 = Block - : ()
             return out
 >   %12 = Read move [$1] : string
 >   %13 = Intrinsic Empty [] : ()
->   %14 = Drop [$0] : ()
->   %15 = Return %12 : never
->   %16 = Block - : never
+>   %14 = Return %12 : never
+>   %15 = Block - : never
         out += "!"
->   %18 = Read borrow [$1] : string
->   %19 = Intrinsic StrConcat [%18 "!"] : string
->   %20 = Store [$1] %19 : ()
->   %21 = Release %20 Operation #3 : ()
+>   %17 = Read borrow [$1] : string
+>   %18 = Intrinsic StrConcat [%17 "!"] : string
+>   %19 = Store [$1] %18 : ()
+>   %20 = Release %19 Operation #3 : ()
 >   exit sub 0 drops [$0]
 >   summary kept [$0]

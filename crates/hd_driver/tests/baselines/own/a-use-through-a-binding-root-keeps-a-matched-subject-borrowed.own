@@ -25,15 +25,13 @@ fn choose(p: Value) -> (Value, Value)?:
 >   local $4 $pos: usize [assigned]
 >   local $5 $end: usize [assigned]
 >   local $6 q: Value [read assigned]
->   %0 = Retain %67 Entry local $0 #0 : ()
+>   %0 = Retain %65 Entry local $0 #0 : ()
     match p:
 >   %1 = Read borrow [$0] : Value
 >   %61 = Block - : never
 >   %62 = Match %1 [%61 %52 %53] : ()
 >   %63 = Drop [$0] : ()
->   %65 = Drop [$0] : ()
->   %66 = Drop [$2] : ()
->   %67 = Block %64 : (Value, Value)?
+>   %65 = Block %64 : (Value, Value)?
         .Arr(pa) =>
 >   %54 = Read borrow [%1 as #1 .0] : *mut List[Value]
 >   %55 = Store [$1] %54 : ()

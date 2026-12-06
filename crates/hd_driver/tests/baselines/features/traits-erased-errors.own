@@ -34,7 +34,7 @@ impl Error for FsError
 fn read_config(path: string) -> Result[string, FsError]:
 > app/main/read_config
 >   local $0 path: string [param read]
->   %0 = Retain %19 Entry local $0 #0 : ()
+>   %0 = Retain %18 Entry local $0 #0 : ()
     if path.len() > 0: .Ok(path + "!") else: .Err(FsError.NotFound(path))
 >   %1 = Read borrow [$0] : string
 >   %2 = Call std/core/bytes_len[] (%1) : usize
@@ -53,8 +53,7 @@ fn read_config(path: string) -> Result[string, FsError]:
 >   %15 = NewVariant #1 [%14] : Result[string, FsError]
 >   %16 = Block %15 : Result[string, FsError]
 >   %17 = If %6 [%11 %16] : Result[string, FsError]
->   %18 = Drop [$0] : ()
->   %19 = Block %17 : Result[string, FsError]
+>   %18 = Block %17 : Result[string, FsError]
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 
@@ -64,7 +63,7 @@ fn load(path: string) -> Result[string, *dyn Error]:
 >   local $1 $ref: FsError [read assigned captured captured-assigned]
 >   local $2 $ref: *FsError [read assigned captured]
 >   local $4 path: string [read captured]
->   %0 = Retain %43 Entry local $0 #0 : ()
+>   %0 = Retain %41 Entry local $0 #0 : ()
     text := read_config(path)?
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
@@ -102,14 +101,12 @@ fn load(path: string) -> Result[string, *dyn Error]:
 >   %34 = Block %32 : Error
 >   %35 = RefDyn %34 : *dyn Error
 >   %36 = NewVariant #1 [%35] : Result[string, *dyn Error]
->   %37 = Drop [$0] : ()
->   %38 = Return %36 : never
->   %39 = Block - : never
->   %40 = SwitchTag %21 [#0 %24 %39] : string
->   %42 = Drop [$0] : ()
->   %43 = Block %41 : Result[string, *dyn Error]
+>   %37 = Return %36 : never
+>   %38 = Block - : never
+>   %39 = SwitchTag %21 [#0 %24 %38] : string
+>   %41 = Block %40 : Result[string, *dyn Error]
     .Ok(text)
->   %41 = NewVariant #0 [%40] : Result[string, *dyn Error]
+>   %40 = NewVariant #0 [%39] : Result[string, *dyn Error]
 >   exit sub 0 drops [$0]
 >   storage sub 0: $1 cell
 >   summary kept [$0]

@@ -44,15 +44,14 @@ impl Sink for Keep:
 > app/main/impl Sink for Keep.put
 >   local $0 self: &mut Keep [param read]
 >   local $1 m: Member [param read]
->   %0 = Retain %7 Entry local $1 #0 : ()
+>   %0 = Retain %6 Entry local $1 #0 : ()
         self.all.push(m)
 >   %1 = Read move [$1] : Member
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = IsUnique [*$0 .all] : ()
 >   %4 = Read borrow [*$0 .all] : List[Member]
 >   %5 = Intrinsic ListPush [%4 %1] : ()
->   %6 = Drop [$1] : ()
->   %7 = Block - : ()
+>   %6 = Block - : ()
 >   exit sub 0 drops [$1]
 >   summary kept [$1] writes
 

@@ -190,9 +190,6 @@
             local.get $t0
             local.get $text.0
             i32.store $heap offset=20
-            local.get $t0
-            i32.load $heap
-            call $rt:release_ref
             i32.const 0
             local.set $provider0.vtable
             i32.const 1

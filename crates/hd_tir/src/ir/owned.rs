@@ -631,7 +631,8 @@ fn instance(b: &Body, cx: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
 /// backend reading none (`own::drop_flags`; a cell's are its slots); and
 /// every move of a local's or a value's place is followed, past its counts,
 /// by its `Empty`, the backend moving nothing, but a move out of a value
-/// read only by parts (`drop_flags::part_read_only`). O(instructions).
+/// read only by parts (`drop_flags::part_read_only`); and the exit chains
+/// are well formed ([`Body::exit_tree`]). O(instructions + chain rows).
 fn lowered(b: &Body, topo: &Topology, errs: &mut Vec<VerifyError>) {
     let mut bad = |inst: u32, what: String| {
         errs.push(VerifyError {
@@ -670,6 +671,29 @@ fn lowered(b: &Body, topo: &Topology, errs: &mut Vec<VerifyError>) {
             continue;
         };
         bad(u32_of(i), what.into());
+    }
+    // The exit chains (`own::elaborate`): grouped by sub-body, each node a
+    // `Block` that runs an earlier node of its sub-body next; each way in a
+    // `Return` of its node's sub-body, sorted.
+    for (k, &[s, blk, next]) in b.exit_tree.iter().enumerate() {
+        let next_ok = next == NONE || (next as usize) < k && b.exit_tree[next as usize][0] == s;
+        if (s as usize) >= b.sub_root.len()
+            || b.tags.get(blk as usize) != Some(&Tag::Block)
+            || k > 0 && b.exit_tree[k - 1][0] > s
+            || !next_ok
+        {
+            bad(blk, "a malformed exit chain node".into());
+        }
+    }
+    for (at, &(x, node)) in b.exits.iter().enumerate() {
+        let sub = b.exit_tree.get(node as usize).map(|n| n[0]);
+        if b.tags.get(x as usize) != Some(&Tag::Return)
+            || at > 0 && b.exits[at - 1].0 >= x
+            || sub.is_none()
+            || sub != topo.sub.get(x as usize).copied()
+        {
+            bad(x, "a malformed exit chain entry".into());
+        }
     }
 }
 

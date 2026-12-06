@@ -70,13 +70,13 @@ std/rt.alloc/take#0
 std/rt.cycle/init.init#0
 std/format/impl Display for bool.to_string#0
 std/rt.loan/loan_share#0
-std/rt.alloc/release_value#0 [std.net.ScriptedConnection]
-std/rt.alloc/retain_value#0 [std.net.ScriptedConnection]
+std/rt.alloc/release_value#0 [Result[List[u8], std.net.NetError]]
 std/rt.alloc/release_value#0 [Result[(), std.net.NetError]]
 std/rt.alloc/release_value#0 [std.net.ScriptedStream]
 std/rt.alloc/release_value#0 [std.net.NetError]
 std/rt.alloc/retain_value#0 [std.net.NetError]
 std/rt.alloc/release_value#0 [std.net.ScriptedConnection?]
+std/rt.alloc/retain_value#0 [std.net.ScriptedConnection]
 std/rt.alloc/retain_value#0 [std.net.ScriptedConnection?]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
@@ -255,14 +255,14 @@ std/rt.alloc/take#0
 std/rt.cycle/init.init#0
 std/format/impl Display for bool.to_string#0
 std/rt.loan/loan_share#0
-std/rt.alloc/release_value#0 [std.net.ScriptedConnection]
-std/rt.alloc/retain_value#0 [std.net.ScriptedConnection]
 std/rt.alloc/release_value#0 [Result[List[u8], std.net.NetError]]
 std/rt.alloc/release_value#0 [Result[(), std.net.NetError]]
 std/rt.alloc/release_value#0 [std.net.ScriptedStream]
 std/rt.alloc/release_value#0 [std.net.NetError]
 std/rt.alloc/retain_value#0 [std.net.NetError]
 std/rt.alloc/release_value#0 [std.net.ScriptedConnection?]
+std/rt.alloc/release_value#0 [std.net.ScriptedConnection]
+std/rt.alloc/retain_value#0 [std.net.ScriptedConnection]
 std/rt.alloc/retain_value#0 [std.net.ScriptedConnection?]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
@@ -415,13 +415,13 @@ std/rt.alloc/take#0
 std/rt.cycle/init.init#0
 std/format/impl Display for bool.to_string#0
 std/rt.loan/loan_share#0
-std/rt.alloc/release_value#0 [std.net.ScriptedConnection]
-std/rt.alloc/retain_value#0 [std.net.ScriptedConnection]
+std/rt.alloc/release_value#0 [Result[List[u8], std.net.NetError]]
 std/rt.alloc/release_value#0 [Result[(), std.net.NetError]]
 std/rt.alloc/release_value#0 [std.net.ScriptedStream]
 std/rt.alloc/release_value#0 [std.net.NetError]
 std/rt.alloc/retain_value#0 [std.net.NetError]
 std/rt.alloc/release_value#0 [std.net.ScriptedConnection?]
+std/rt.alloc/retain_value#0 [std.net.ScriptedConnection]
 std/rt.alloc/retain_value#0 [std.net.ScriptedConnection?]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
@@ -594,13 +594,13 @@ std/rt.alloc/take#0
 std/rt.cycle/init.init#0
 std/format/impl Display for bool.to_string#0
 std/rt.loan/loan_share#0
-std/rt.alloc/release_value#0 [std.net.ScriptedConnection]
-std/rt.alloc/retain_value#0 [std.net.ScriptedConnection]
+std/rt.alloc/release_value#0 [Result[List[u8], std.net.NetError]]
 std/rt.alloc/release_value#0 [Result[(), std.net.NetError]]
 std/rt.alloc/release_value#0 [std.net.ScriptedStream]
 std/rt.alloc/release_value#0 [std.net.NetError]
 std/rt.alloc/retain_value#0 [std.net.NetError]
 std/rt.alloc/release_value#0 [std.net.ScriptedConnection?]
+std/rt.alloc/retain_value#0 [std.net.ScriptedConnection]
 std/rt.alloc/retain_value#0 [std.net.ScriptedConnection?]
 rt:memory_copy/0/0
 rt:memory_copy/0/1

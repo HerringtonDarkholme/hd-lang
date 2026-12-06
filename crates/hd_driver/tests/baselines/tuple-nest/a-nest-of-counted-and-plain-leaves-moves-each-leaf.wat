@@ -2,7 +2,7 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "release_value[(string, (i32, (string, i32)))]" (func $"release_value[(string, (i32, (string, i32)))]" (param i32 i32 i32 i32 i32 i32)))
-  (func $mixed (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32 i32 i32 i32) (local $n1 i32) (local $n3 i32) (local $x.1.1.0.0 i32) (local $x.1.1.0.1 i32) (local $x.1.1.1 i32) (local $x.1.0 i32) (local $x.0.0 i32) (local $x.0.1 i32) (local $a0.0 i32) (local $a2.0 i32) (local $a2.1 i32)
+  (func $mixed (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32 i32 i32 i32) (local $n1 i32) (local $n3 i32) (local $x.1.1.0.0 i32) (local $x.1.1.0.1 i32) (local $x.1.1.1 i32) (local $x.1.0 i32) (local $x.0.0 i32) (local $x.0.1 i32) (local $a2.0 i32) (local $a2.1 i32)
     block
       ;; ...
     ;; 6 |     let (a0, (n1, (a2, n3))) = x
@@ -10,8 +10,8 @@
         block
           local.get $x.0.0
           local.get $x.0.1
+          local.set $s.0
           local.set $s.1
-          local.set $a0.0
           i32.const 0
           local.set $x.0.0
           i32.const 0

@@ -7,6 +7,5 @@ app/main/impl Log.add
   %3 = IsUnique [*$0 .lines] : ()
   %4 = Read borrow [*$0 .lines] : List[string]
   %5 = Intrinsic ListPush [%4 %1] : ()
-  %6 = Drop [$1] : ()
-  %7 = Block - : ()
+  %6 = Block - : ()
   exit sub 0 drops [$1]

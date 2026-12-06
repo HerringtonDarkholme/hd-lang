@@ -12,14 +12,13 @@ fn label(value: Parcel?) -> string:
 > app/main/label
 >   local $0 value: Parcel? [param read]
 >   local $1 parcel: Parcel [read assigned]
->   %0 = Retain %18 Entry local $0 #0 : ()
+>   %0 = Retain %17 Entry local $0 #0 : ()
     match value:
 >   %1 = Read move [$0] : Parcel?
 >   %2 = Intrinsic Empty [] : ()
 >   %15 = Block - : never
 >   %16 = Match %1 [%15 %5 %6] : string
->   %17 = Drop [$0] : ()
->   %18 = Block %16 : string
+>   %17 = Block %16 : string
         .Some(parcel) => parcel.label
 >   %3 = Read move [$1 .label] : string
 >   %4 = Intrinsic Empty [] : ()

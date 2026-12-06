@@ -13,10 +13,10 @@ struct Cell:
 fn run!(f: fn!() -> void) -> void:
 > app/main/run
 >   local $0 f: fn!() -> () [param read]
->   %0 = Retain %12 Cold local $0 #0 : ()
->   %1 = Retain %12 Entry local $0 #0 : ()
+>   %0 = Retain %11 Cold local $0 #0 : ()
+>   %1 = Retain %11 Entry local $0 #0 : ()
     f!()
->   %2 = Release %12 FrameDrop child #2 : ()
+>   %2 = Release %11 FrameDrop child #2 : ()
 >   %3 = Read move [$0] : fn!() -> ()
 >   %4 = Intrinsic Empty [] : ()
 >   %5 = CallValue %3 [] : Suspend[()]
@@ -25,16 +25,15 @@ fn run!(f: fn!() -> void) -> void:
 >   %8 = Retain %6 Operation child #0 : ()
 >   %9 = Drop [%5] : ()
 >   %10 = Drop [%3] : ()
->   %11 = Drop [$0] : ()
->   %12 = Block - : ()
->   %18 = Intrinsic ParamOwned [0:i32] : bool
->   %19 = Drop [$0] : ()
+>   %11 = Block - : ()
+>   %16 = Intrinsic ParamOwned [0:i32] : bool
+>   %17 = Drop [$0] : ()
+>   %18 = Block - : ()
+>   %19 = If %16 [%18 -] : ()
 >   %20 = Block - : ()
->   %21 = If %18 [%20 -] : ()
->   %22 = Block - : ()
 >   exit sub 0 drops [$0]
->   cancel %6 releases [%3 %5 %2147483648 %4294967295]
->   cancel %12 releases [%16 %18]
+>   cancel %6 releases [%3 %5 %4294967295]
+>   cancel %11 releases [%16 %16]
 
 fn run_plain(f: fn() -> void) -> void:
     f()
@@ -56,10 +55,10 @@ pub fn main!() -> void $ Console:
 >   local $1 p: *mut Cell [:= read assigned captured]
 >   local $2 r: &string [:= read assigned]
 >   local $3 $temporary_owner: i64 [read assigned captured captured-assigned]
->   %0 = Retain %70 Cold row #0 : ()
->   %1 = Retain %70 Materialize row #0 : ()
->   %2 = Release %70 FrameDrop row #2 : ()
->   %3 = Release %70 FrameDrop child #2 : ()
+>   %0 = Retain %68 Cold row #0 : ()
+>   %1 = Retain %68 Materialize row #0 : ()
+>   %2 = Release %68 FrameDrop row #2 : ()
+>   %3 = Release %68 FrameDrop child #2 : ()
 >   %4 = Box #3 #1 : ()
 >   %5 = Store [$3] 0:i64 : ()
 >   %6 = NewStruct ["a" "o"] : Cell
@@ -69,10 +68,9 @@ pub fn main!() -> void $ Console:
 >   %10 = Retain %9 Value #0 : ()
 >   %11 = Drop [$0] : ()
 >   %12 = Store [$1] %9 : ()
->   %67 = Drop [$1] : ()
->   %68 = Drop [$2] : ()
->   %69 = Drop [$3] : ()
->   %70 = Block - : ()
+>   %66 = Drop [$1] : ()
+>   %67 = Drop [$3] : ()
+>   %68 = Block - : ()
     r := &p.other
 >   %13 = Ref local [*$1 .other] : &string
 >   %14 = OwnLoans [$3] : ()
@@ -94,27 +92,26 @@ pub fn main!() -> void $ Console:
 >   %29 = Call app/main/run_plain[] (%27) : ()
 >   %29 keeps %27
     run!(fn!() -> void:
->   %30 = Retain %42 Cold row #0 : ()
->   %31 = Retain %42 Materialize row #0 : ()
->   %32 = Release %42 FrameDrop row #2 : ()
->   %33 = Retain %42 Cold captures #0 : ()
->   %34 = Retain %42 Entry captures #0 : ()
->   %40 = Drop [$1] : ()
->   %41 = Drop [$3] : ()
->   %42 = Block - : ()
->   %43 = Closure #2 : fn!() -> ()
->   %44 = Retain %43 Operation captures #0 : ()
->   %45 = Await app/main/run[] (%43) : ()
->   %46 = Release %45 Operation child #2 : ()
->   %85 = Intrinsic ParamOwned [1:i32] : bool
->   %86 = Drop [$1] : ()
->   %87 = Block - : ()
->   %88 = If %85 [%87 -] : ()
->   %89 = Intrinsic ParamOwned [3:i32] : bool
->   %90 = Drop [$3] : ()
+>   %30 = Retain %41 Cold row #0 : ()
+>   %31 = Retain %41 Materialize row #0 : ()
+>   %32 = Release %41 FrameDrop row #2 : ()
+>   %33 = Retain %41 Cold captures #0 : ()
+>   %34 = Retain %41 Entry captures #0 : ()
+>   %40 = Drop [$3] : ()
+>   %41 = Block - : ()
+>   %42 = Closure #2 : fn!() -> ()
+>   %43 = Retain %42 Operation captures #0 : ()
+>   %44 = Await app/main/run[] (%42) : ()
+>   %45 = Release %44 Operation child #2 : ()
+>   %83 = Intrinsic ParamOwned [1:i32] : bool
+>   %84 = Drop [$1] : ()
+>   %85 = Block - : ()
+>   %86 = If %83 [%85 -] : ()
+>   %87 = Intrinsic ParamOwned [3:i32] : bool
+>   %88 = Drop [$3] : ()
+>   %89 = Block - : ()
+>   %90 = If %87 [%89 -] : ()
 >   %91 = Block - : ()
->   %92 = If %89 [%91 -] : ()
->   %93 = Block - : ()
         p.value = "c"
 >   %35 = Store [*$1 .value] "c" : ()
 >   %36 = Release %35 Operation #3 : ()
@@ -123,37 +120,37 @@ pub fn main!() -> void $ Console:
 >   %39 = Drop [$3] : ()
     )
     if *r != "o" || p.value != "c":
->   %47 = Read copy [*$2] : string
->   %48 = Retain %47 Value #0 : ()
->   %49 = LoanClose %15 : ()
->   %50 = OwnLoans [$3] : ()
->   %51 = Drop [$2] : ()
->   %52 = Intrinsic StrEq [%47 "o"] : bool
->   %53 = Drop [%47] : ()
->   %54 = Prim Not [%52] : bool
->   %55 = Read borrow [*$1 .value] : string
->   %56 = OwnLoans [$3] : ()
->   %57 = Intrinsic StrEq [%55 "c"] : bool
->   %58 = Prim Not [%57] : bool
->   %59 = Block %58 : bool
->   %60 = Or %54 %59 : bool
->   %61 = Drop [$1] : ()
->   %62 = Drop [$3] : ()
->   %65 = If %60 [%64 -] : ()
+>   %46 = Read copy [*$2] : string
+>   %47 = Retain %46 Value #0 : ()
+>   %48 = LoanClose %15 : ()
+>   %49 = OwnLoans [$3] : ()
+>   %50 = Drop [$2] : ()
+>   %51 = Intrinsic StrEq [%46 "o"] : bool
+>   %52 = Drop [%46] : ()
+>   %53 = Prim Not [%51] : bool
+>   %54 = Read borrow [*$1 .value] : string
+>   %55 = OwnLoans [$3] : ()
+>   %56 = Intrinsic StrEq [%54 "c"] : bool
+>   %57 = Prim Not [%56] : bool
+>   %58 = Block %57 : bool
+>   %59 = Or %53 %58 : bool
+>   %60 = Drop [$1] : ()
+>   %61 = Drop [$3] : ()
+>   %64 = If %59 [%63 -] : ()
         panic("the writes disagree")
->   %63 = Call std/core/panic[] ("the writes disagree") : never
->   %64 = Block - : never
+>   %62 = Call std/core/panic[] ("the writes disagree") : never
+>   %63 = Block - : never
     println("ok")
->   %66 = Call std/console/println[string] ("ok") : ()
+>   %65 = Call std/console/println[string] ("ok") : ()
 >   exit sub 0 drops [$1 $2 $3]
 >   exit sub 1 drops [$1 $3]
 >   exit sub 2 drops [$1 $3]
 >   storage sub 0: $0 cell, $3 cell
 >   storage sub 1: $3 cell
 >   storage sub 2: $3 cell
->   cancel %42 releases [%16 %85 %16 %89]
->   cancel %45 releases [%2147483649 %2147483650 %2147483651 %4294967295]
->   cancel %70 releases [%16 %76 %16 %80]
+>   cancel %41 releases [%16 %83 %16 %87]
+>   cancel %44 releases [%2147483649 %2147483650 %2147483651 %4294967295]
+>   cancel %68 releases [%16 %74 %16 %78]
 == @build: release
 # @dump: stdout own
 # @build: dev | release
@@ -168,10 +165,10 @@ struct Cell:
 fn run!(f: fn!() -> void) -> void:
 > app/main/run
 >   local $0 f: fn!() -> () [param read]
->   %0 = Retain %12 Cold local $0 #0 : ()
->   %1 = Retain %12 Entry local $0 #0 : ()
+>   %0 = Retain %11 Cold local $0 #0 : ()
+>   %1 = Retain %11 Entry local $0 #0 : ()
     f!()
->   %2 = Release %12 FrameDrop child #2 : ()
+>   %2 = Release %11 FrameDrop child #2 : ()
 >   %3 = Read move [$0] : fn!() -> ()
 >   %4 = Intrinsic Empty [] : ()
 >   %5 = CallValue %3 [] : Suspend[()]
@@ -180,17 +177,16 @@ fn run!(f: fn!() -> void) -> void:
 >   %8 = Retain %6 Operation child #0 : ()
 >   %9 = Drop [%5] : ()
 >   %10 = Drop [%3] : ()
->   %11 = Drop [$0] : ()
->   %12 = Block - : ()
->   %18 = Intrinsic ParamOwned [0:i32] : bool
->   %19 = Drop [$0] : ()
+>   %11 = Block - : ()
+>   %16 = Intrinsic ParamOwned [0:i32] : bool
+>   %17 = Drop [$0] : ()
+>   %18 = Block - : ()
+>   %19 = If %16 [%18 -] : ()
 >   %20 = Block - : ()
->   %21 = If %18 [%20 -] : ()
->   %22 = Block - : ()
 >   exit sub 0 drops [$0]
 >   summary none
->   cancel %6 releases [%3 %5 %2147483648 %4294967295]
->   cancel %12 releases [%16 %18]
+>   cancel %6 releases [%3 %5 %4294967295]
+>   cancel %11 releases [%16 %16]
 
 fn run_plain(f: fn() -> void) -> void:
     f()
@@ -214,10 +210,10 @@ pub fn main!() -> void $ Console:
 >   local $2 r: &string [:= read assigned]
 >   local $4 p: *mut Cell [read assigned]
 >   local $6 $temporary_owner: i64 [read assigned captured captured-assigned]
->   %0 = Retain %74 Cold row #0 : ()
->   %1 = Retain %74 Materialize row #0 : ()
->   %2 = Release %74 FrameDrop row #2 : ()
->   %3 = Release %74 FrameDrop child #2 : ()
+>   %0 = Retain %72 Cold row #0 : ()
+>   %1 = Retain %72 Materialize row #0 : ()
+>   %2 = Release %72 FrameDrop row #2 : ()
+>   %3 = Release %72 FrameDrop child #2 : ()
 >   %4 = Box #6 #1 : ()
 >   %5 = Store [$6] 0:i64 : ()
 >   %6 = NewStruct ["a" "o"] : Cell
@@ -227,10 +223,9 @@ pub fn main!() -> void $ Console:
 >   %10 = Retain %9 Value #0 : ()
 >   %11 = Drop [$0] : ()
 >   %12 = Store [$1] %9 : ()
->   %71 = Drop [$1] : ()
->   %72 = Drop [$2] : ()
->   %73 = Drop [$6] : ()
->   %74 = Block - : ()
+>   %70 = Drop [$1] : ()
+>   %71 = Drop [$6] : ()
+>   %72 = Block - : ()
     r := &p.other
 >   %13 = Ref local [*$1 .other] : &string
 >   %14 = OwnLoans [$6] : ()
@@ -255,27 +250,26 @@ pub fn main!() -> void $ Console:
 >   %32 = Block - : ()
 >   %33 = Scope %32 [] : ()
     run!(fn!() -> void:
->   %34 = Retain %46 Cold row #0 : ()
->   %35 = Retain %46 Materialize row #0 : ()
->   %36 = Release %46 FrameDrop row #2 : ()
->   %37 = Retain %46 Cold captures #0 : ()
->   %38 = Retain %46 Entry captures #0 : ()
->   %44 = Drop [$1] : ()
->   %45 = Drop [$6] : ()
->   %46 = Block - : ()
->   %47 = Closure #2 : fn!() -> ()
->   %48 = Retain %47 Operation captures #0 : ()
->   %49 = Await app/main/run[] (%47) : ()
->   %50 = Release %49 Operation child #2 : ()
->   %89 = Intrinsic ParamOwned [1:i32] : bool
->   %90 = Drop [$1] : ()
->   %91 = Block - : ()
->   %92 = If %89 [%91 -] : ()
->   %93 = Intrinsic ParamOwned [6:i32] : bool
->   %94 = Drop [$6] : ()
+>   %34 = Retain %45 Cold row #0 : ()
+>   %35 = Retain %45 Materialize row #0 : ()
+>   %36 = Release %45 FrameDrop row #2 : ()
+>   %37 = Retain %45 Cold captures #0 : ()
+>   %38 = Retain %45 Entry captures #0 : ()
+>   %44 = Drop [$6] : ()
+>   %45 = Block - : ()
+>   %46 = Closure #2 : fn!() -> ()
+>   %47 = Retain %46 Operation captures #0 : ()
+>   %48 = Await app/main/run[] (%46) : ()
+>   %49 = Release %48 Operation child #2 : ()
+>   %87 = Intrinsic ParamOwned [1:i32] : bool
+>   %88 = Drop [$1] : ()
+>   %89 = Block - : ()
+>   %90 = If %87 [%89 -] : ()
+>   %91 = Intrinsic ParamOwned [6:i32] : bool
+>   %92 = Drop [$6] : ()
+>   %93 = Block - : ()
+>   %94 = If %91 [%93 -] : ()
 >   %95 = Block - : ()
->   %96 = If %93 [%95 -] : ()
->   %97 = Block - : ()
         p.value = "c"
 >   %39 = Store [*$1 .value] "c" : ()
 >   %40 = Release %39 Operation #3 : ()
@@ -284,33 +278,33 @@ pub fn main!() -> void $ Console:
 >   %43 = Drop [$6] : ()
     )
     if *r != "o" || p.value != "c":
->   %51 = Read copy [*$2] : string
->   %52 = Retain %51 Value #0 : ()
->   %53 = LoanClose %15 : ()
->   %54 = OwnLoans [$6] : ()
->   %55 = Drop [$2] : ()
->   %56 = Intrinsic StrEq [%51 "o"] : bool
->   %57 = Drop [%51] : ()
->   %58 = Prim Not [%56] : bool
->   %59 = Read borrow [*$1 .value] : string
->   %60 = OwnLoans [$6] : ()
->   %61 = Intrinsic StrEq [%59 "c"] : bool
->   %62 = Prim Not [%61] : bool
->   %63 = Block %62 : bool
->   %64 = Or %58 %63 : bool
->   %65 = Drop [$1] : ()
->   %66 = Drop [$6] : ()
->   %69 = If %64 [%68 -] : ()
+>   %50 = Read copy [*$2] : string
+>   %51 = Retain %50 Value #0 : ()
+>   %52 = LoanClose %15 : ()
+>   %53 = OwnLoans [$6] : ()
+>   %54 = Drop [$2] : ()
+>   %55 = Intrinsic StrEq [%50 "o"] : bool
+>   %56 = Drop [%50] : ()
+>   %57 = Prim Not [%55] : bool
+>   %58 = Read borrow [*$1 .value] : string
+>   %59 = OwnLoans [$6] : ()
+>   %60 = Intrinsic StrEq [%58 "c"] : bool
+>   %61 = Prim Not [%60] : bool
+>   %62 = Block %61 : bool
+>   %63 = Or %57 %62 : bool
+>   %64 = Drop [$1] : ()
+>   %65 = Drop [$6] : ()
+>   %68 = If %63 [%67 -] : ()
         panic("the writes disagree")
->   %67 = Call std/core/panic[] ("the writes disagree") : never
->   %68 = Block - : never
+>   %66 = Call std/core/panic[] ("the writes disagree") : never
+>   %67 = Block - : never
     println("ok")
->   %70 = Call std/console/println[string] ("ok") : ()
+>   %69 = Call std/console/println[string] ("ok") : ()
 >   exit sub 0 drops [$1 $2 $6]
 >   exit sub 2 drops [$1 $6]
 >   storage sub 0: $0 cell, $6 cell
 >   storage sub 2: $6 cell
 >   summary none
->   cancel %46 releases [%16 %89 %16 %93]
->   cancel %49 releases [%2147483649 %2147483650 %2147483654 %4294967295]
->   cancel %74 releases [%16 %80 %16 %84]
+>   cancel %45 releases [%16 %87 %16 %91]
+>   cancel %48 releases [%2147483649 %2147483650 %2147483654 %4294967295]
+>   cancel %72 releases [%16 %78 %16 %82]

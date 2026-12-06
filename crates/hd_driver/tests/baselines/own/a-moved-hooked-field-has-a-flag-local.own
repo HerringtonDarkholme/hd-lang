@@ -34,18 +34,5 @@ std/rt_tests.stage_case/split
   %26 = If %14 [%25 -] : ()
   %27 = FlagClear [$0] #3 : ()
   %28 = FlagClear [$0 .left] #4 : ()
-  %29 = Read copy [$3] : bool
-  %30 = Drop [$0] : ()
-  %31 = Read copy [$4] : bool
-  %32 = Read copy [$4] : bool
-  %33 = Drop [$0 .left] : ()
-  %34 = Block - : ()
-  %35 = If %32 [%34 -] : ()
-  %36 = Drop [$0 .right] : ()
-  %37 = Block - : ()
-  %38 = Block - : ()
-  %39 = If %31 [%37 %38] : ()
-  %40 = Block - : ()
-  %41 = If %29 [%40 -] : ()
-  %42 = Block - : ()
+  %29 = Block - : ()
   exit sub 0 drops [$0]

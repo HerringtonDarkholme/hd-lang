@@ -877,6 +877,9 @@ columns! {
         inlined: InlinedRows,
         forwarded_reads: Trailing<Col<(u32, u32)>>,
         tail_calls: Trailing<Col<u32>>,
+        exit_tree: Trailing<Col<[u32; 3]>>,
+        exits: Trailing<Col<(u32, u32)>>,
+        exit_empty: Trailing<Col<(u32, LocalId)>>,
     }
 }
 
@@ -1341,6 +1344,9 @@ mod tests {
         body.stable_lists = vec![[2, crate::ir::place::BARE_LOCAL, 0, crate::ir::NONE, 1]];
         body.forwarded_reads = vec![(2, 0)];
         body.tail_calls = vec![2];
+        body.exit_tree = vec![[0, 2, crate::ir::NONE]];
+        body.exits = vec![(1, 0)];
+        body.exit_empty = vec![(1, LocalId::from_raw(0))];
         body.anchors = vec![0, crate::ir::NONE, 2];
         body.inlined.frames = vec![[3, 2, g.raw(), 1]];
         body.inlined.origins = vec![[4, 1]];

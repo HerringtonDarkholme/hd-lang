@@ -18,8 +18,6 @@
       i32.const 140 ;; &"1\u{1f}8\u{1f}48\u{1f}main.hd"
       i32.const 14
       call $"dbg[(List[string]...)]"
-      local.get $t0
-      call $rt:release_ref
     end
   )
   (func $direct (param $values i32) (local $t0 i32)
@@ -33,8 +31,6 @@
       i32.const 154 ;; &"1\u{1f}5\u{1f}5\u{1f}main.hd"
       i32.const 13
       call $"dbg[(List[string]...)]"
-      local.get $values
-      call $rt:release_ref
     end
   )
   (func $function_value (param $values i32) (local $show i32) (local $t0 i32)

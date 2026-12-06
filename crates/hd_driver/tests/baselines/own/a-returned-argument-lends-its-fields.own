@@ -3,7 +3,7 @@
 app/main/length
   local $0 value: *Item [param read]
   local $1 $ref: string [read assigned captured captured-assigned]
-  %0 = Retain %15 Entry local $0 #0 : ()
+  %0 = Retain %14 Entry local $0 #0 : ()
   %1 = Read move [$0] : *Item
   %2 = Intrinsic Empty [] : ()
   %3 = Call app/main/announce[] (%1) : *Item
@@ -17,14 +17,13 @@ app/main/length
   %11 = Block - : usize
   %12 = Scope %11 [] : usize
   %13 = Drop [$1] : ()
-  %14 = Drop [$0] : ()
-  %15 = Block %12 : usize
+  %14 = Block %12 : usize
   exit sub 0 drops [$0]
 == @build: checked
 app/main/length
   local $0 value: *Item [param read]
   local $1 $ref: string [read assigned captured captured-assigned]
-  %0 = Retain %15 Entry local $0 #0 : ()
+  %0 = Retain %14 Entry local $0 #0 : ()
   %1 = Read move [$0] : *Item
   %2 = Intrinsic Empty [] : ()
   %3 = Call app/main/announce[] (%1) : *Item
@@ -38,8 +37,7 @@ app/main/length
   %11 = Block - : usize
   %12 = Scope %11 [] : usize
   %13 = Drop [$1] : ()
-  %14 = Drop [$0] : ()
-  %15 = Block %12 : usize
+  %14 = Block %12 : usize
   exit sub 0 drops [$0]
 == @build: release
 app/main/length

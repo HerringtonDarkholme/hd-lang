@@ -16,13 +16,12 @@ fn bump(b: Big) -> Big:
 > app/main/bump
 >   local $0 b: Big [param read]
 >   local $1 r: Big [read assigned mutated]
->   %0 = Retain %10 Entry local $0 #0 : ()
+>   %0 = Retain %9 Entry local $0 #0 : ()
     let mut r = b
 >   %1 = Read move [$0] : Big
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [$1] %1 : ()
->   %9 = Drop [$0] : ()
->   %10 = Block %7 : Big
+>   %9 = Block %7 : Big
     r.a += 1
 >   %4 = Read copy [$1 .a] : i64
 >   %5 = Prim Add [%4 1:i64] : i64
@@ -37,14 +36,13 @@ fn bump(b: Big) -> Big:
 > app/main/bump_out_of_line
 >   local $0 b: Big [param read]
 >   local $1 r: Big [read assigned mutated]
->   %0 = Retain %10 Entry local $0 #0 : ()
+>   %0 = Retain %9 Entry local $0 #0 : ()
 fn bump_out_of_line(b: Big) -> Big:
     let mut r = b
 >   %1 = Read move [$0] : Big
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [$1] %1 : ()
->   %9 = Drop [$0] : ()
->   %10 = Block %7 : Big
+>   %9 = Block %7 : Big
     r.a += 1
 >   %4 = Read copy [$1 .a] : i64
 >   %5 = Prim Add [%4 1:i64] : i64

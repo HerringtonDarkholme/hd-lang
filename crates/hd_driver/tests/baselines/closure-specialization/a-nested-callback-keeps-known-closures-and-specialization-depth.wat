@@ -2,9 +2,9 @@
 == @build: dev
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 11 funcref))
@@ -23,11 +23,11 @@
       local.set $callback
       local.get $t1
       call $middle
-      local.set $t1
+      local.set $callback
       local.get $t0
       i64.extend_i32_s
       local.set $t2
-      local.get $t1
+      local.get $callback
       i64.extend_i32_s
       local.set $t3
       local.get $t2
@@ -47,11 +47,9 @@
       end
       local.get $t2
       i32.wrap_i64
-      local.set $t0
-      local.get $callback
-      call $rt:release_ref
+      local.set $callback
     end
-    local.get $t0
+    local.get $callback
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
     ;; 24 |     println(outer(fn() -> i32: +7))
@@ -160,11 +158,11 @@
       local.set $env
       local.get $t0
       call $leaf
-      local.set $t0
+      local.set $env
       local.get $ctx
       i64.extend_i32_s
       local.set $t1
-      local.get $t0
+      local.get $env
       i64.extend_i32_s
       local.set $t2
       local.get $t1
@@ -184,19 +182,17 @@
       end
       local.get $t1
       i32.wrap_i64
-      local.set $ctx
-      local.get $env
-      call $rt:release_ref
+      local.set $env
     end
-    local.get $ctx
+    local.get $env
   )
 )
 == @build: checked
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 11 funcref))
@@ -215,11 +211,11 @@
       local.set $callback
       local.get $t1
       call $middle
-      local.set $t1
+      local.set $callback
       local.get $t0
       i64.extend_i32_s
       local.set $t2
-      local.get $t1
+      local.get $callback
       i64.extend_i32_s
       local.set $t3
       local.get $t2
@@ -239,11 +235,9 @@
       end
       local.get $t2
       i32.wrap_i64
-      local.set $t0
-      local.get $callback
-      call $rt:release_ref
+      local.set $callback
     end
-    local.get $t0
+    local.get $callback
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
     ;; 24 |     println(outer(fn() -> i32: +7))
@@ -352,11 +346,11 @@
       local.set $env
       local.get $t0
       call $leaf
-      local.set $t0
+      local.set $env
       local.get $ctx
       i64.extend_i32_s
       local.set $t1
-      local.get $t0
+      local.get $env
       i64.extend_i32_s
       local.set $t2
       local.get $t1
@@ -376,11 +370,9 @@
       end
       local.get $t1
       i32.wrap_i64
-      local.set $ctx
-      local.get $env
-      call $rt:release_ref
+      local.set $env
     end
-    local.get $ctx
+    local.get $env
   )
 )
 == @build: release

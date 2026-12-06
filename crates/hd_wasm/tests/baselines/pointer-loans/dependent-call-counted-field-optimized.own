@@ -25,7 +25,7 @@ fn replace(h: *mut H, alias: *mut H, next: *P) -> string:
 >   local $2 next: *P [param read]
 >   local $3 d: &string [:= read assigned]
 >   local $4 p: &P [read]
->   %0 = Retain %31 Entry local $2 #0 : ()
+>   %0 = Retain %30 Entry local $2 #0 : ()
     d := name_of(h.p)
 >   %1 = Ref local [*$0 .p *] : &P
 >   %2 = LoanBegin %1 #0 : ()
@@ -38,18 +38,17 @@ fn replace(h: *mut H, alias: *mut H, next: *P) -> string:
 >   %9 = Scope %8 [] : &string
 >   %10 = LoanEnd [$4] : ()
 >   %11 = Store [$3] %9 : ()
->   %20 = Drop [$2] : ()
->   %21 = Intrinsic ParamOwned [0:i32] : bool
->   %22 = Drop [$0] : ()
->   %23 = Block - : ()
->   %24 = If %21 [%23 -] : ()
->   %25 = Release %31 Exit local $0 #2 : ()
->   %26 = Intrinsic ParamOwned [1:i32] : bool
->   %27 = Drop [$1] : ()
->   %28 = Block - : ()
->   %29 = If %26 [%28 -] : ()
->   %30 = Release %31 Exit local $1 #2 : ()
->   %31 = Block %16 : string
+>   %20 = Intrinsic ParamOwned [0:i32] : bool
+>   %21 = Drop [$0] : ()
+>   %22 = Block - : ()
+>   %23 = If %20 [%22 -] : ()
+>   %24 = Release %30 Exit local $0 #2 : ()
+>   %25 = Intrinsic ParamOwned [1:i32] : bool
+>   %26 = Drop [$1] : ()
+>   %27 = Block - : ()
+>   %28 = If %25 [%27 -] : ()
+>   %29 = Release %30 Exit local $1 #2 : ()
+>   %30 = Block %16 : string
     alias.p = next
 >   %12 = Read move [$2] : *P
 >   %13 = Intrinsic Empty [] : ()
@@ -83,7 +82,7 @@ fn replace_mut(h: *mut M, alias: *mut M, next: *mut P) -> string:
 >   local $2 next: *mut P [param read]
 >   local $3 d: &mut string [:= read assigned]
 >   local $4 p: &mut P [read]
->   %0 = Retain %31 Entry local $2 #0 : ()
+>   %0 = Retain %30 Entry local $2 #0 : ()
     d := name_mut(h.p)
 >   %1 = Ref mut local [*$0 .p *] : &mut P
 >   %2 = LoanBegin %1 #1 : ()
@@ -96,18 +95,17 @@ fn replace_mut(h: *mut M, alias: *mut M, next: *mut P) -> string:
 >   %9 = Scope %8 [] : &mut string
 >   %10 = LoanEnd [$4] : ()
 >   %11 = Store [$3] %9 : ()
->   %20 = Drop [$2] : ()
->   %21 = Intrinsic ParamOwned [0:i32] : bool
->   %22 = Drop [$0] : ()
->   %23 = Block - : ()
->   %24 = If %21 [%23 -] : ()
->   %25 = Release %31 Exit local $0 #2 : ()
->   %26 = Intrinsic ParamOwned [1:i32] : bool
->   %27 = Drop [$1] : ()
->   %28 = Block - : ()
->   %29 = If %26 [%28 -] : ()
->   %30 = Release %31 Exit local $1 #2 : ()
->   %31 = Block %16 : string
+>   %20 = Intrinsic ParamOwned [0:i32] : bool
+>   %21 = Drop [$0] : ()
+>   %22 = Block - : ()
+>   %23 = If %20 [%22 -] : ()
+>   %24 = Release %30 Exit local $0 #2 : ()
+>   %25 = Intrinsic ParamOwned [1:i32] : bool
+>   %26 = Drop [$1] : ()
+>   %27 = Block - : ()
+>   %28 = If %25 [%27 -] : ()
+>   %29 = Release %30 Exit local $1 #2 : ()
+>   %30 = Block %16 : string
     alias.p = next
 >   %12 = Read move [$2] : *mut P
 >   %13 = Intrinsic Empty [] : ()

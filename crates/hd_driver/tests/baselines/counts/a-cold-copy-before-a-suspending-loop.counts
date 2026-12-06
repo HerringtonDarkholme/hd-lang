@@ -7,7 +7,6 @@ app/main/run
   release counted reference (last use)
   release app.main.Wait (last use)
   release counted reference (last use)
-  release counted reference (last use)
 app/main/run
   release counted reference (cancelled)
   release counted reference (last use)

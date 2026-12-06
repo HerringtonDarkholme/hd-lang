@@ -13,11 +13,8 @@ fn generic(captured: string) -> (fn(i32) -> (string, i32), fn(string) -> (string
 > app/main/generic
 >   retain string (stored)
 >   retain string (stored)
->   release string (last use)
->   release string (last use)
 > app/main/generic
 >   retain string (stored)
->   release string (last use)
         (captured, value)
     (pair::[i32], pair::[string])
 >   retain counted reference (stored)

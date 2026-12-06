@@ -28,15 +28,13 @@ fn rewarded(players: List[Player], best: usize, s: string) -> List[Player]:
 >   local $1 best: usize [param read]
 >   local $2 s: string [param read]
 >   local $3 out: List[Player] [read assigned]
->   %0 = Retain %25 Entry local $0 #0 : ()
->   %1 = Retain %25 Entry local $2 #0 : ()
+>   %0 = Retain %23 Entry local $0 #0 : ()
+>   %1 = Retain %23 Entry local $2 #0 : ()
     let mut out = players
 >   %2 = Read move [$0] : List[Player]
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = Store [$3] %2 : ()
->   %23 = Drop [$0] : ()
->   %24 = Drop [$2] : ()
->   %25 = Block %21 : List[Player]
+>   %23 = Block %21 : List[Player]
     reward(&mut out[best], 10)
 >   %5 = Read copy [$1] : usize
 >   %6 = IsUnique [$3] : ()
@@ -67,18 +65,17 @@ fn by_key(m: Map[string, Player], k: string) -> Map[string, Player]:
 >   local $0 m: Map[string, Player] [param read]
 >   local $1 k: string [param read]
 >   local $2 out: Map[string, Player] [read assigned]
->   %0 = Retain %19 Entry local $0 #0 : ()
+>   %0 = Retain %18 Entry local $0 #0 : ()
     let mut out = m
 >   %1 = Read move [$0] : Map[string, Player]
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [$2] %1 : ()
->   %13 = Drop [$0] : ()
->   %14 = Intrinsic ParamOwned [1:i32] : bool
->   %15 = Drop [$1] : ()
->   %16 = Block - : ()
->   %17 = If %14 [%16 -] : ()
->   %18 = Release %19 Exit local $1 #2 : ()
->   %19 = Block %11 : Map[string, Player]
+>   %13 = Intrinsic ParamOwned [1:i32] : bool
+>   %14 = Drop [$1] : ()
+>   %15 = Block - : ()
+>   %16 = If %13 [%15 -] : ()
+>   %17 = Release %18 Exit local $1 #2 : ()
+>   %18 = Block %11 : Map[string, Player]
     reward(&mut out[k], 10)
 >   %4 = Read borrow [$2] : Map[string, Player]
 >   %5 = Read borrow [$1] : string

@@ -21,7 +21,6 @@ impl Gate:
         item := Link { gate: other }
 > app/main/impl Gate.admit
 >   release app.main.Link (last use)
->   release *mut app.main.Gate (last use)
         (self.keep)(&item)
 
 pub fn main() -> void $ Console:
@@ -35,7 +34,6 @@ pub fn main() -> void $ Console:
     g.keep = fn(l):
 > app/main/main
 >   retain string (stored)
->   release string (last use)
 >   retain counted reference (stored)
 >   release string (last use)
 >   release counted reference (overwritten)

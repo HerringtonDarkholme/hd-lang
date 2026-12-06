@@ -110,365 +110,236 @@
     local.tee $t0
     global.set $stack
     block
-      local.get $t1
-      i64.const 14
-      call $"impl Inflater.need"
-      i32.eqz
-      br_if 0
-      local.get $t1
-      i64.const 5
-      call $"impl Inflater.bits_of"
-      i32.const 257
-      i32.add
-      local.set $t2
-      local.get $t1
-      i64.const 5
-      call $"impl Inflater.bits_of"
-      i32.const 1
-      i32.add
-      local.set $t3
-      local.get $t1
-      i64.const 4
-      call $"impl Inflater.bits_of"
-      i32.const 4
-      i32.add
-      local.set $t4
       block
-        local.get $t2
-        i32.const 286
-        i32.gt_u
+        local.get $t1
+        i64.const 14
+        call $"impl Inflater.need"
         i32.eqz
-        if
-          local.get $t3
-          i32.const 30
+        br_if 1
+        local.get $t1
+        i64.const 5
+        call $"impl Inflater.bits_of"
+        i32.const 257
+        i32.add
+        local.set $t2
+        local.get $t1
+        i64.const 5
+        call $"impl Inflater.bits_of"
+        i32.const 1
+        i32.add
+        local.set $t3
+        local.get $t1
+        i64.const 4
+        call $"impl Inflater.bits_of"
+        i32.const 4
+        i32.add
+        local.set $t4
+        block
+          local.get $t2
+          i32.const 286
           i32.gt_u
           i32.eqz
-          br_if 1
-        end
-        local.get $t1
-        i64.load $heap offset=8
-        local.get $t1
-        i32.load $heap offset=44
-        i64.extend_i32_u
-        i64.add
-        local.get $t1
-        i64.load $heap offset=24
-        i64.const 3
-        i64.shr_u
-        i64.sub
-        local.set $t5
-        i32.const 1
-        i32.const 0
-        local.set $t6
-        local.set $t7
-        br 1
-      end
-      local.get $t1
-      i32.load $heap offset=68
-      local.set $t8
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $t9
-      local.get $t8
-      i32.store $heap
-      local.get $t9
-      local.get $t9
-      i32.load $heap
-      i32.const 0
-      call $rt:list_truncate
-      i32.store $heap
-      local.get $t9
-      i32.const 19
-      i32.const 0
-      call $"impl[T] List[T].resize[u8]"
-      block
-        loop
-          local.get $t10
-          local.get $t4
-          i32.lt_u
-          i32.eqz
-          br_if 1
-          local.get $t10
-          local.set $t8
-          local.get $t10
+          if
+            local.get $t3
+            i32.const 30
+            i32.gt_u
+            i32.eqz
+            br_if 1
+          end
+          local.get $t1
+          i64.load $heap offset=8
+          local.get $t1
+          i32.load $heap offset=44
+          i64.extend_i32_u
+          i64.add
+          local.get $t1
+          i64.load $heap offset=24
+          i64.const 3
+          i64.shr_u
+          i64.sub
+          local.set $t5
           i32.const 1
-          i32.add
-          local.set $t10
-          local.get $t1
-          i64.const 3
-          call $"impl Inflater.need"
-          i32.eqz
-          if
-            local.get $t9
-            i32.load $heap
-            local.set $t10
-            local.get $t9
-            i32.const 0
-            i32.store $heap
-            local.get $t1
-            local.get $t10
-            i32.store $heap offset=68
-            br 3
-          end
-          local.get $t8
-          call $code_order
-          local.get $t1
-          i64.const 3
-          call $"impl Inflater.bits_of"
-          i32.const 255
-          i32.and
-          local.set $t8
-          local.get $t9
-          i32.load $heap
-          call $rt:list_unique
-          local.set $t11
-          local.get $t9
-          local.get $t11
-          i32.store $heap
-          local.tee $t12
-          local.get $t11
-          i32.load $heap offset=4
-          i32.ge_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $t11
-          local.get $t12
-          i32.add
-          local.get $t8
-          i32.store8 $heap offset=16
-          br 0
+          i32.const 0
+          local.set $t6
+          local.set $t7
+          br 2
         end
-      end
-      local.get $t1
-      i32.const 60
-      i32.add
-      local.get $t9
-      i32.const 0
-      i32.const 19
-      global.get $std/compress.inflate/CODE_LENGTHS
-      call $build
-      i32.eqz
-      if
+        local.get $t1
+        i32.load $heap offset=68
+        local.set $t8
+        local.get $t0
+        i64.const 0
+        i64.store $heap
+        local.get $t0
+        i32.const 8
+        i32.add
+        local.tee $t9
+        local.get $t8
+        i32.store $heap
+        local.get $t9
         local.get $t9
         i32.load $heap
-        local.set $t6
-        local.get $t9
         i32.const 0
+        call $rt:list_truncate
         i32.store $heap
-        local.get $t1
-        local.get $t6
-        i32.store $heap offset=68
-        local.get $t1
-        i64.load $heap offset=8
-        local.get $t1
-        i32.load $heap offset=44
-        i64.extend_i32_u
-        i64.add
-        local.get $t1
-        i64.load $heap offset=24
-        i64.const 3
-        i64.shr_u
-        i64.sub
-        local.set $t5
-        i32.const 1
+        local.get $t9
+        i32.const 19
         i32.const 0
-        local.set $t6
-        local.set $t7
-        br 1
-      end
-      local.get $t9
-      local.get $t9
-      i32.load $heap
-      i32.const 0
-      call $rt:list_truncate
-      i32.store $heap
-      local.get $t2
-      local.get $t3
-      i32.add
-      local.set $t10
-      local.get $t1
-      i32.load $heap offset=60
-      local.tee $t4
-      call $rt:retain_known
-      local.get $t0
-      i64.const 0
-      i64.store $heap offset=16
-      local.get $t0
-      i32.const 24
-      i32.add
-      local.tee $t8
-      local.get $t4
-      i32.store $heap
-      block
-        loop
-          local.get $t9
-          i32.load $heap
-          i32.load $heap offset=4
-          local.get $t10
-          i32.lt_u
-          i32.eqz
-          br_if 1
-          local.get $t1
-          local.get $t8
-          call $"impl Inflater.symbol"
-          local.tee $t4
-          global.get $std/compress.inflate/NEED_INPUT
-          i32.eq
-          if
-            local.get $t9
-            i32.load $heap
-            local.set $t10
-            local.get $t9
-            i32.const 0
-            i32.store $heap
-            local.get $t1
+        call $"impl[T] List[T].resize[u8]"
+        block
+          loop
             local.get $t10
-            i32.store $heap offset=68
-            local.get $t8
-            if
-              local.get $t8
-              i32.load $heap
-              local.tee $t1
-              if
-                local.get $t1
-                i32.const 8
-                i32.sub
-                i32.load $heap
-                if
-                  local.get $t1
-                  call $rt:release_ref
-                end
-              end
-            end
-            br 3
-          end
-          local.get $t4
-          i32.const 4
-          i32.shr_u
-          i32.const 15
-          i32.and
-          global.get $std/compress.inflate/INVALID
-          i32.eq
-          if
-            local.get $t9
-            i32.load $heap
-            local.set $t6
-            local.get $t9
-            i32.const 0
-            i32.store $heap
-            local.get $t1
-            local.get $t6
-            i32.store $heap offset=68
-            local.get $t1
-            i64.load $heap offset=8
-            local.get $t1
-            i32.load $heap offset=44
-            i64.extend_i32_u
-            i64.add
-            local.get $t1
-            i64.load $heap offset=24
-            i64.const 3
-            i64.shr_u
-            i64.sub
-            local.set $t5
-            i32.const 1
-            i32.const 0
-            local.set $t6
-            local.set $t7
-            local.get $t8
-            if
-              local.get $t8
-              i32.load $heap
-              local.tee $t4
-              if
-                local.get $t4
-                i32.const 8
-                i32.sub
-                i32.load $heap
-                if
-                  local.get $t4
-                  call $rt:release_ref
-                end
-              end
-            end
-            br 3
-          end
-          local.get $t1
-          local.get $t4
-          i32.const 15
-          i32.and
-          i64.extend_i32_u
-          call $"impl Inflater.bits_of"
-          drop
-          local.get $t4
-          i32.const 16
-          i32.shr_u
-          local.tee $t4
-          i32.const 16
-          i32.lt_u
-          if
             local.get $t4
+            i32.lt_u
+            i32.eqz
+            br_if 1
+            local.get $t10
+            local.set $t8
+            local.get $t10
+            i32.const 1
+            i32.add
+            local.set $t10
+            local.get $t1
+            i64.const 3
+            call $"impl Inflater.need"
+            i32.eqz
+            if
+              local.get $t9
+              i32.load $heap
+              local.set $t10
+              local.get $t9
+              i32.const 0
+              i32.store $heap
+              local.get $t1
+              local.get $t10
+              i32.store $heap offset=68
+              br 4
+            end
+            local.get $t8
+            call $code_order
+            local.get $t1
+            i64.const 3
+            call $"impl Inflater.bits_of"
             i32.const 255
             i32.and
-            local.set $t4
-            local.get $t9
+            local.set $t8
             local.get $t9
             i32.load $heap
             call $rt:list_unique
-            i32.store $heap
+            local.set $t11
             local.get $t9
-            i32.load $heap
-            local.tee $t11
-            i32.load $heap offset=4
+            local.get $t11
+            i32.store $heap
             local.tee $t12
             local.get $t11
-            i32.load $heap
-            i32.eq
+            i32.load $heap offset=4
+            i32.ge_u
             if
-              local.get $t11
-              i32.const 3
-              call_indirect $table0 (param i32) (result i32)
-              local.set $t11
-              local.get $t9
-              local.get $t11
-              i32.store $heap
+              call $rt:panic'2
+              unreachable
             end
             local.get $t11
             local.get $t12
             i32.add
-            local.get $t4
+            local.get $t8
             i32.store8 $heap offset=16
-            local.get $t11
-            local.get $t12
-            i32.const 1
-            i32.add
-            i32.store $heap offset=4
-            br 1
-          end
-          i32.const 3
-          i64.const 2
-          local.set $t13
-          local.set $t11
-          block
-            local.get $t14
-            local.set $t12
             br 0
-            unreachable
           end
-          local.get $t4
-          i32.const 16
-          i32.eq
-          if
+        end
+        local.get $t1
+        i32.const 60
+        i32.add
+        local.get $t9
+        i32.const 0
+        i32.const 19
+        global.get $std/compress.inflate/CODE_LENGTHS
+        call $build
+        i32.eqz
+        if
+          local.get $t9
+          i32.load $heap
+          local.set $t6
+          local.get $t9
+          i32.const 0
+          i32.store $heap
+          local.get $t1
+          local.get $t6
+          i32.store $heap offset=68
+          local.get $t1
+          i64.load $heap offset=8
+          local.get $t1
+          i32.load $heap offset=44
+          i64.extend_i32_u
+          i64.add
+          local.get $t1
+          i64.load $heap offset=24
+          i64.const 3
+          i64.shr_u
+          i64.sub
+          local.set $t5
+          i32.const 1
+          i32.const 0
+          local.set $t6
+          local.set $t7
+          br 2
+        end
+        local.get $t9
+        local.get $t9
+        i32.load $heap
+        i32.const 0
+        call $rt:list_truncate
+        i32.store $heap
+        local.get $t2
+        local.get $t3
+        i32.add
+        local.set $t10
+        local.get $t1
+        i32.load $heap offset=60
+        local.tee $t4
+        call $rt:retain_known
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=16
+        local.get $t0
+        i32.const 24
+        i32.add
+        local.tee $t8
+        local.get $t4
+        i32.store $heap
+        block
+          loop
             local.get $t9
             i32.load $heap
             i32.load $heap offset=4
+            local.get $t10
+            i32.lt_u
             i32.eqz
+            br_if 1
+            local.get $t1
+            local.get $t8
+            call $"impl Inflater.symbol"
+            local.tee $t4
+            global.get $std/compress.inflate/NEED_INPUT
+            i32.eq
+            if
+              local.get $t9
+              i32.load $heap
+              local.set $t10
+              local.get $t9
+              i32.const 0
+              i32.store $heap
+              local.get $t1
+              local.get $t10
+              i32.store $heap offset=68
+              br 3
+            end
+            local.get $t4
+            i32.const 4
+            i32.shr_u
+            i32.const 15
+            i32.and
+            global.get $std/compress.inflate/INVALID
+            i32.eq
             if
               local.get $t9
               i32.load $heap
@@ -495,161 +366,26 @@
               i32.const 0
               local.set $t6
               local.set $t7
-              local.get $t8
-              if
-                local.get $t8
-                i32.load $heap
-                local.tee $t14
-                if
-                  local.get $t14
-                  i32.const 8
-                  i32.sub
-                  i32.load $heap
-                  if
-                    local.get $t14
-                    call $rt:release_ref
-                  end
-                end
-              end
-              br 4
+              br 3
             end
-            local.get $t9
-            i32.load $heap
-            i32.load $heap offset=4
-            i32.const 1
-            i32.sub
-            local.get $t9
-            i32.load $heap
-            local.set $t12
-            local.tee $t4
-            local.get $t12
-            i32.load $heap offset=4
-            i32.ge_u
-            if
-              call $rt:panic'2
-              unreachable
-            end
-            local.get $t12
+            local.get $t1
             local.get $t4
-            i32.add
-            i32.load8_u $heap offset=16
-            local.set $t12
-          else
-            local.get $t4
-            i32.const 17
-            i32.eq
-            if
-              i64.const 3
-              local.set $t13
-            else
-              i32.const 11
-              local.set $t11
-              i64.const 7
-              local.set $t13
-            end
-          end
-          local.get $t1
-          local.get $t13
-          call $"impl Inflater.need"
-          i32.eqz
-          if
-            local.get $t9
-            i32.load $heap
-            local.set $t10
-            local.get $t9
-            i32.const 0
-            i32.store $heap
-            local.get $t1
-            local.get $t10
-            i32.store $heap offset=68
-            local.get $t8
-            if
-              local.get $t8
-              i32.load $heap
-              local.tee $t1
-              if
-                local.get $t1
-                i32.const 8
-                i32.sub
-                i32.load $heap
-                if
-                  local.get $t1
-                  call $rt:release_ref
-                end
-              end
-            end
-            br 3
-          end
-          local.get $t11
-          local.get $t1
-          local.get $t13
-          call $"impl Inflater.bits_of"
-          i32.add
-          local.set $t4
-          local.get $t9
-          i32.load $heap
-          i32.load $heap offset=4
-          local.get $t4
-          i32.add
-          local.get $t10
-          i32.gt_u
-          if
-            local.get $t9
-            i32.load $heap
-            local.set $t6
-            local.get $t9
-            i32.const 0
-            i32.store $heap
-            local.get $t1
-            local.get $t6
-            i32.store $heap offset=68
-            local.get $t1
-            i64.load $heap offset=8
-            local.get $t1
-            i32.load $heap offset=44
+            i32.const 15
+            i32.and
             i64.extend_i32_u
-            i64.add
-            local.get $t1
-            i64.load $heap offset=24
-            i64.const 3
-            i64.shr_u
-            i64.sub
-            local.set $t5
-            i32.const 1
-            i32.const 0
-            local.set $t6
-            local.set $t7
-            local.get $t8
+            call $"impl Inflater.bits_of"
+            drop
+            local.get $t4
+            i32.const 16
+            i32.shr_u
+            local.tee $t4
+            i32.const 16
+            i32.lt_u
             if
-              local.get $t8
-              i32.load $heap
-              local.tee $t14
-              if
-                local.get $t14
-                i32.const 8
-                i32.sub
-                i32.load $heap
-                if
-                  local.get $t14
-                  call $rt:release_ref
-                end
-              end
-            end
-            br 3
-          end
-          i32.const 0
-          local.set $t11
-          block
-            loop
-              local.get $t11
               local.get $t4
-              i32.lt_u
-              i32.eqz
-              br_if 1
-              local.get $t11
-              i32.const 1
-              i32.add
-              local.set $t11
+              i32.const 255
+              i32.and
+              local.set $t4
               local.get $t9
               local.get $t9
               i32.load $heap
@@ -657,106 +393,309 @@
               i32.store $heap
               local.get $t9
               i32.load $heap
-              local.tee $t15
+              local.tee $t11
               i32.load $heap offset=4
-              local.tee $t16
-              local.get $t15
+              local.tee $t12
+              local.get $t11
               i32.load $heap
               i32.eq
               if
-                local.get $t15
+                local.get $t11
                 i32.const 3
                 call_indirect $table0 (param i32) (result i32)
-                local.set $t15
+                local.set $t11
                 local.get $t9
-                local.get $t15
+                local.get $t11
                 i32.store $heap
               end
-              local.get $t15
-              local.get $t16
-              i32.add
+              local.get $t11
               local.get $t12
+              i32.add
+              local.get $t4
               i32.store8 $heap offset=16
-              local.get $t15
-              local.get $t16
+              local.get $t11
+              local.get $t12
               i32.const 1
               i32.add
               i32.store $heap offset=4
+              br 1
+            end
+            i32.const 3
+            i64.const 2
+            local.set $t13
+            local.set $t11
+            block
+              local.get $t14
+              local.set $t12
               br 0
+              unreachable
+            end
+            local.get $t4
+            i32.const 16
+            i32.eq
+            if
+              local.get $t9
+              i32.load $heap
+              i32.load $heap offset=4
+              i32.eqz
+              if
+                local.get $t9
+                i32.load $heap
+                local.set $t6
+                local.get $t9
+                i32.const 0
+                i32.store $heap
+                local.get $t1
+                local.get $t6
+                i32.store $heap offset=68
+                local.get $t1
+                i64.load $heap offset=8
+                local.get $t1
+                i32.load $heap offset=44
+                i64.extend_i32_u
+                i64.add
+                local.get $t1
+                i64.load $heap offset=24
+                i64.const 3
+                i64.shr_u
+                i64.sub
+                local.set $t5
+                i32.const 1
+                i32.const 0
+                local.set $t6
+                local.set $t7
+                br 4
+              end
+              local.get $t9
+              i32.load $heap
+              i32.load $heap offset=4
+              i32.const 1
+              i32.sub
+              local.get $t9
+              i32.load $heap
+              local.set $t12
+              local.tee $t4
+              local.get $t12
+              i32.load $heap offset=4
+              i32.ge_u
+              if
+                call $rt:panic'2
+                unreachable
+              end
+              local.get $t12
+              local.get $t4
+              i32.add
+              i32.load8_u $heap offset=16
+              local.set $t12
+            else
+              local.get $t4
+              i32.const 17
+              i32.eq
+              if
+                i64.const 3
+                local.set $t13
+              else
+                i32.const 11
+                local.set $t11
+                i64.const 7
+                local.set $t13
+              end
+            end
+            local.get $t1
+            local.get $t13
+            call $"impl Inflater.need"
+            i32.eqz
+            if
+              local.get $t9
+              i32.load $heap
+              local.set $t10
+              local.get $t9
+              i32.const 0
+              i32.store $heap
+              local.get $t1
+              local.get $t10
+              i32.store $heap offset=68
+              br 3
+            end
+            local.get $t11
+            local.get $t1
+            local.get $t13
+            call $"impl Inflater.bits_of"
+            i32.add
+            local.set $t4
+            local.get $t9
+            i32.load $heap
+            i32.load $heap offset=4
+            local.get $t4
+            i32.add
+            local.get $t10
+            i32.gt_u
+            if
+              local.get $t9
+              i32.load $heap
+              local.set $t6
+              local.get $t9
+              i32.const 0
+              i32.store $heap
+              local.get $t1
+              local.get $t6
+              i32.store $heap offset=68
+              local.get $t1
+              i64.load $heap offset=8
+              local.get $t1
+              i32.load $heap offset=44
+              i64.extend_i32_u
+              i64.add
+              local.get $t1
+              i64.load $heap offset=24
+              i64.const 3
+              i64.shr_u
+              i64.sub
+              local.set $t5
+              i32.const 1
+              i32.const 0
+              local.set $t6
+              local.set $t7
+              br 3
+            end
+            i32.const 0
+            local.set $t11
+            block
+              loop
+                local.get $t11
+                local.get $t4
+                i32.lt_u
+                i32.eqz
+                br_if 1
+                local.get $t11
+                i32.const 1
+                i32.add
+                local.set $t11
+                local.get $t9
+                local.get $t9
+                i32.load $heap
+                call $rt:list_unique
+                i32.store $heap
+                local.get $t9
+                i32.load $heap
+                local.tee $t15
+                i32.load $heap offset=4
+                local.tee $t16
+                local.get $t15
+                i32.load $heap
+                i32.eq
+                if
+                  local.get $t15
+                  i32.const 3
+                  call_indirect $table0 (param i32) (result i32)
+                  local.set $t15
+                  local.get $t9
+                  local.get $t15
+                  i32.store $heap
+                end
+                local.get $t15
+                local.get $t16
+                i32.add
+                local.get $t12
+                i32.store8 $heap offset=16
+                local.get $t15
+                local.get $t16
+                i32.const 1
+                i32.add
+                i32.store $heap offset=4
+                br 0
+              end
+            end
+            br 0
+          end
+        end
+        local.get $t8
+        if
+          local.get $t8
+          i32.load $heap
+          local.tee $t6
+          if
+            local.get $t6
+            i32.const 8
+            i32.sub
+            i32.load $heap
+            if
+              local.get $t6
+              call $rt:release_ref
             end
           end
-          br 0
         end
+        local.get $t1
+        i32.const 60
+        i32.add
+        local.get $t9
+        i32.const 0
+        local.get $t2
+        global.get $std/compress.inflate/LITERALS
+        call $build
+        if
+          local.get $t1
+          i32.const 64
+          i32.add
+          local.get $t9
+          local.get $t2
+          local.get $t3
+          global.get $std/compress.inflate/DISTANCES
+          call $build
+          local.set $t17
+        end
+        local.get $t9
+        i32.load $heap
+        local.set $t6
+        local.get $t9
+        i32.const 0
+        i32.store $heap
+        local.get $t1
+        local.get $t6
+        i32.store $heap offset=68
+        local.get $t17
+        i32.eqz
+        if
+          local.get $t1
+          i64.load $heap offset=8
+          local.get $t1
+          i32.load $heap offset=44
+          i64.extend_i32_u
+          i64.add
+          local.get $t1
+          i64.load $heap offset=24
+          i64.const 3
+          i64.shr_u
+          i64.sub
+          local.set $t5
+          i32.const 1
+          i32.const 0
+          local.set $t6
+          local.set $t7
+          br 2
+        end
+        i32.const 0
+        i32.const 1
+        local.set $t6
+        local.set $t7
+        br 1
       end
       local.get $t8
       if
         local.get $t8
         i32.load $heap
-        local.tee $t6
+        local.tee $t1
         if
-          local.get $t6
+          local.get $t1
           i32.const 8
           i32.sub
           i32.load $heap
           if
-            local.get $t6
+            local.get $t1
             call $rt:release_ref
           end
         end
       end
-      local.get $t1
-      i32.const 60
-      i32.add
-      local.get $t9
-      i32.const 0
-      local.get $t2
-      global.get $std/compress.inflate/LITERALS
-      call $build
-      if
-        local.get $t1
-        i32.const 64
-        i32.add
-        local.get $t9
-        local.get $t2
-        local.get $t3
-        global.get $std/compress.inflate/DISTANCES
-        call $build
-        local.set $t17
-      end
-      local.get $t9
-      i32.load $heap
-      local.set $t6
-      local.get $t9
-      i32.const 0
-      i32.store $heap
-      local.get $t1
-      local.get $t6
-      i32.store $heap offset=68
-      local.get $t17
-      i32.eqz
-      if
-        local.get $t1
-        i64.load $heap offset=8
-        local.get $t1
-        i32.load $heap offset=44
-        i64.extend_i32_u
-        i64.add
-        local.get $t1
-        i64.load $heap offset=24
-        i64.const 3
-        i64.shr_u
-        i64.sub
-        local.set $t5
-        i32.const 1
-        i32.const 0
-        local.set $t6
-        local.set $t7
-        br 1
-      end
-      i32.const 0
-      i32.const 1
-      local.set $t6
-      local.set $t7
     end
     local.get $t7
     local.get $t6

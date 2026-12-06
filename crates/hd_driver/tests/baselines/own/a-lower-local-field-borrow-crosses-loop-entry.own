@@ -14,18 +14,17 @@ fn fill(mut bag: Bag, other: Bag, n: usize) -> usize:
 >   local $3 $cur: usize [assigned]
 >   local $4 $end: usize [assigned]
 >   local $5 $incl: bool [assigned]
->   %0 = Retain %58 Entry local $0 #0 : ()
+>   %0 = Retain %57 Entry local $0 #0 : ()
     match other.label:
 >   %1 = Read borrow [$1 .label] : string
 >   %10 = Block - : never
 >   %11 = Match %1 [%10 %2 %3] : ()
->   %52 = Drop [$0] : ()
->   %53 = Intrinsic ParamOwned [1:i32] : bool
->   %54 = Drop [$1] : ()
->   %55 = Block - : ()
->   %56 = If %53 [%55 -] : ()
->   %57 = Release %58 Exit local $1 #2 : ()
->   %58 = Block %50 : usize
+>   %52 = Intrinsic ParamOwned [1:i32] : bool
+>   %53 = Drop [$1] : ()
+>   %54 = Block - : ()
+>   %55 = If %52 [%54 -] : ()
+>   %56 = Release %57 Exit local $1 #2 : ()
+>   %57 = Block %50 : usize
         "first" => pass
 >   %2 = Block - : ()
 >   %4 = Intrinsic StrEq [%1 "first"] : bool

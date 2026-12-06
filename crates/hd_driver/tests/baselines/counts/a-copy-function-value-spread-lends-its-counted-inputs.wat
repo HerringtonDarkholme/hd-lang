@@ -22,19 +22,17 @@
       local.get $callback
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32 i32) (result i32)
-      local.set $arguments.1
+      local.set $arguments.0
       local.get $t1
       call $rt:release_ref
       i32.const 0
       local.set $t1
       i32.const 0
       local.set $t0
-      local.get $arguments.0
-      call $rt:release_ref
       local.get $callback
       call $rt:release_ref
     end
-    local.get $arguments.1
+    local.get $arguments.0
   )
 )
 == @build: wasmtime checked
@@ -60,19 +58,17 @@
       local.get $callback
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32 i32) (result i32)
-      local.set $arguments.1
+      local.set $arguments.0
       local.get $t1
       call $rt:release_ref
       i32.const 0
       local.set $t1
       i32.const 0
       local.set $t0
-      local.get $arguments.0
-      call $rt:release_ref
       local.get $callback
       call $rt:release_ref
     end
-    local.get $arguments.1
+    local.get $arguments.0
   )
 )
 == @build: wasmtime release

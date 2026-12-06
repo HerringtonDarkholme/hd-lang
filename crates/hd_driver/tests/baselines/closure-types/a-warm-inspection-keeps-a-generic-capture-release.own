@@ -35,17 +35,16 @@ impl[T < Number & 'static] Wrap[T]:
 > app/main/impl[T < Number & 'static] Wrap[T].read
 >   local $0 self: Wrap[T] [param read]
 >   local $1 token: T [:= read assigned captured]
->   %0 = Retain %22 Entry local $0 #0 : ()
+>   %0 = Retain %20 Entry local $0 #0 : ()
         token := self.value
 >   %1 = Read move [$0 .value] : T
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Drop [$0] : ()
 >   %4 = Store [$1] %1 : ()
->   %20 = Drop [$0] : ()
->   %21 = Drop [$1] : ()
->   %22 = Block %19 : i32
+>   %19 = Drop [$1] : ()
+>   %20 = Block %18 : i32
         invoke(fn() -> i32: token.number())
->   %5 = Retain %15 Entry captures #0 : ()
+>   %5 = Retain %14 Entry captures #0 : ()
 >   %6 = Ref local [$1] : &T
 >   %7 = LoanBegin %6 #0 : ()
 >   %8 = Call app/main/Number.number for T [] via Bound (%6) : i32
@@ -54,12 +53,11 @@ impl[T < Number & 'static] Wrap[T]:
 >   %11 = LoanClose %7 : ()
 >   %12 = Drop [%6] : ()
 >   %13 = Drop [$1] : ()
->   %14 = Drop [$1] : ()
->   %15 = Block %8 : i32
->   %16 = Closure #1 : closure fn() -> i32
->   %17 = Retain %16 Operation captures #0 : ()
->   %18 = Drop [$1] : ()
->   %19 = Call app/main/invoke[closure fn() -> i32] (%16) : i32
+>   %14 = Block %8 : i32
+>   %15 = Closure #1 : closure fn() -> i32
+>   %16 = Retain %15 Operation captures #0 : ()
+>   %17 = Drop [$1] : ()
+>   %18 = Call app/main/invoke[closure fn() -> i32] (%15) : i32
 >   exit sub 0 drops [$0 $1]
 >   exit sub 1 drops [$1]
 
@@ -81,16 +79,15 @@ fn read[T < Number & 'static](seed: T) -> i32:
 > app/main/read
 >   local $0 seed: T [param read]
 >   local $1 token: T [:= read assigned captured]
->   %0 = Retain %21 Entry local $0 #0 : ()
+>   %0 = Retain %19 Entry local $0 #0 : ()
     token := seed
 >   %1 = Read move [$0] : T
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [$1] %1 : ()
->   %19 = Drop [$0] : ()
->   %20 = Drop [$1] : ()
->   %21 = Block %18 : i32
+>   %18 = Drop [$1] : ()
+>   %19 = Block %17 : i32
     invoke(fn() -> i32: token.number())
->   %4 = Retain %14 Entry captures #0 : ()
+>   %4 = Retain %13 Entry captures #0 : ()
 >   %5 = Ref local [$1] : &T
 >   %6 = LoanBegin %5 #0 : ()
 >   %7 = Call app/main/Number.number for T [] via Bound (%5) : i32
@@ -99,12 +96,11 @@ fn read[T < Number & 'static](seed: T) -> i32:
 >   %10 = LoanClose %6 : ()
 >   %11 = Drop [%5] : ()
 >   %12 = Drop [$1] : ()
->   %13 = Drop [$1] : ()
->   %14 = Block %7 : i32
->   %15 = Closure #1 : closure fn() -> i32
->   %16 = Retain %15 Operation captures #0 : ()
->   %17 = Drop [$1] : ()
->   %18 = Call app/main/invoke[closure fn() -> i32] (%15) : i32
+>   %13 = Block %7 : i32
+>   %14 = Closure #1 : closure fn() -> i32
+>   %15 = Retain %14 Operation captures #0 : ()
+>   %16 = Drop [$1] : ()
+>   %17 = Call app/main/invoke[closure fn() -> i32] (%14) : i32
 >   exit sub 0 drops [$0 $1]
 >   exit sub 1 drops [$1]
 
@@ -116,8 +112,8 @@ fn fixed(seed: i32) -> i32:
 >   %0 = Read copy [$0] : i32
 >   %1 = Prim Add [%0 1:i32] : i32
 >   %2 = Store [$1] %1 : ()
->   %14 = Drop [$1] : ()
->   %15 = Block %13 : i32
+>   %13 = Drop [$1] : ()
+>   %14 = Block %12 : i32
     invoke(fn() -> i32: token.number())
 >   %3 = Ref local [$1] : &i32
 >   %4 = LoanBegin %3 #0 : ()
@@ -125,11 +121,10 @@ fn fixed(seed: i32) -> i32:
 >   %6 = LoanClose %4 : ()
 >   %7 = Drop [%3] : ()
 >   %8 = Drop [$1] : ()
->   %9 = Drop [$1] : ()
->   %10 = Block %5 : i32
->   %11 = Closure #1 : closure fn() -> i32
->   %12 = Drop [$1] : ()
->   %13 = Call app/main/invoke[closure fn() -> i32] (%11) : i32
+>   %9 = Block %5 : i32
+>   %10 = Closure #1 : closure fn() -> i32
+>   %11 = Drop [$1] : ()
+>   %12 = Call app/main/invoke[closure fn() -> i32] (%10) : i32
 >   exit sub 0 drops [$1]
 >   exit sub 1 drops [$1]
 
@@ -195,17 +190,16 @@ impl[T < Number & 'static] Wrap[T]:
 > app/main/impl[T < Number & 'static] Wrap[T].read
 >   local $0 self: Wrap[T] [param read]
 >   local $1 token: T [:= read assigned captured]
->   %0 = Retain %22 Entry local $0 #0 : ()
+>   %0 = Retain %20 Entry local $0 #0 : ()
         token := self.value
 >   %1 = Read move [$0 .value] : T
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Drop [$0] : ()
 >   %4 = Store [$1] %1 : ()
->   %20 = Drop [$0] : ()
->   %21 = Drop [$1] : ()
->   %22 = Block %19 : i32
+>   %19 = Drop [$1] : ()
+>   %20 = Block %18 : i32
         invoke(fn() -> i32: token.number())
->   %5 = Retain %15 Entry captures #0 : ()
+>   %5 = Retain %14 Entry captures #0 : ()
 >   %6 = Ref local [$1] : &T
 >   %7 = LoanBegin %6 #0 : ()
 >   %8 = Call app/main/Number.number for T [] via Bound (%6) : i32
@@ -214,12 +208,11 @@ impl[T < Number & 'static] Wrap[T]:
 >   %11 = LoanClose %7 : ()
 >   %12 = Drop [%6] : ()
 >   %13 = Drop [$1] : ()
->   %14 = Drop [$1] : ()
->   %15 = Block %8 : i32
->   %16 = Closure #1 : closure fn() -> i32
->   %17 = Retain %16 Operation captures #0 : ()
->   %18 = Drop [$1] : ()
->   %19 = Call app/main/invoke[closure fn() -> i32] (%16) : i32
+>   %14 = Block %8 : i32
+>   %15 = Closure #1 : closure fn() -> i32
+>   %16 = Retain %15 Operation captures #0 : ()
+>   %17 = Drop [$1] : ()
+>   %18 = Call app/main/invoke[closure fn() -> i32] (%15) : i32
 >   exit sub 0 drops [$0 $1]
 >   exit sub 1 drops [$1]
 >   summary kept [$0] writes
@@ -243,16 +236,15 @@ fn read[T < Number & 'static](seed: T) -> i32:
 > app/main/read
 >   local $0 seed: T [param read]
 >   local $1 token: T [:= read assigned captured]
->   %0 = Retain %21 Entry local $0 #0 : ()
+>   %0 = Retain %19 Entry local $0 #0 : ()
     token := seed
 >   %1 = Read move [$0] : T
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [$1] %1 : ()
->   %19 = Drop [$0] : ()
->   %20 = Drop [$1] : ()
->   %21 = Block %18 : i32
+>   %18 = Drop [$1] : ()
+>   %19 = Block %17 : i32
     invoke(fn() -> i32: token.number())
->   %4 = Retain %14 Entry captures #0 : ()
+>   %4 = Retain %13 Entry captures #0 : ()
 >   %5 = Ref local [$1] : &T
 >   %6 = LoanBegin %5 #0 : ()
 >   %7 = Call app/main/Number.number for T [] via Bound (%5) : i32
@@ -261,12 +253,11 @@ fn read[T < Number & 'static](seed: T) -> i32:
 >   %10 = LoanClose %6 : ()
 >   %11 = Drop [%5] : ()
 >   %12 = Drop [$1] : ()
->   %13 = Drop [$1] : ()
->   %14 = Block %7 : i32
->   %15 = Closure #1 : closure fn() -> i32
->   %16 = Retain %15 Operation captures #0 : ()
->   %17 = Drop [$1] : ()
->   %18 = Call app/main/invoke[closure fn() -> i32] (%15) : i32
+>   %13 = Block %7 : i32
+>   %14 = Closure #1 : closure fn() -> i32
+>   %15 = Retain %14 Operation captures #0 : ()
+>   %16 = Drop [$1] : ()
+>   %17 = Call app/main/invoke[closure fn() -> i32] (%14) : i32
 >   exit sub 0 drops [$0 $1]
 >   exit sub 1 drops [$1]
 >   summary kept [$0] writes

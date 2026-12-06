@@ -2,7 +2,6 @@
 == @build: dev
 app/main/consume
   release app.main.Holder[app.main.main#closure1] [keep.1.a.0, keep.1.b.0, keep.1.c.0, keep.1.d] (last use)
-  release counted reference (last use)
 == @build: release
 app/main/consume
   release app.main.Holder[app.main.main#closure1] [keep.1.a.0, keep.1.b.0, keep.1.c.0, keep.1.d] (last use)

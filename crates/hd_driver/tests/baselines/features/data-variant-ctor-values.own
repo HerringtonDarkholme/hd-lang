@@ -140,36 +140,34 @@ fn as_value(errors: List[FsError]) -> List[SyncError]:
 >   local $0 errors: List[FsError] [param read]
 >   local $1 $0: FsError [param]
 >   %0 = Read borrow [$0] : List[FsError]
->   %1 = Retain %6 Entry local $1 #0 : ()
+>   %1 = Retain %5 Entry local $1 #0 : ()
 >   %2 = Read move [$1] : FsError
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = NewVariant #0 [%2] : SyncError
->   %5 = Drop [$1] : ()
->   %6 = Block %4 : SyncError
->   %7 = Closure #1 : fn(FsError) -> SyncError
->   %8 = Call app/main/wrap_with[] (%0, %7) : List[SyncError]
->   %9 = Retain %8 Operation operand 0 #0 : ()
->   %10 = Retain %8 Operation operand 1 #0 : ()
->   %11 = Drop [%7] : ()
->   %12 = Intrinsic ParamOwned [0:i32] : bool
->   %13 = Drop [$0] : ()
->   %14 = Block - : ()
->   %15 = If %12 [%14 -] : ()
->   %16 = Release %17 Exit local $0 #2 : ()
->   %17 = Block %8 : List[SyncError]
+>   %5 = Block %4 : SyncError
+>   %6 = Closure #1 : fn(FsError) -> SyncError
+>   %7 = Call app/main/wrap_with[] (%0, %6) : List[SyncError]
+>   %8 = Retain %7 Operation operand 0 #0 : ()
+>   %9 = Retain %7 Operation operand 1 #0 : ()
+>   %10 = Drop [%6] : ()
+>   %11 = Intrinsic ParamOwned [0:i32] : bool
+>   %12 = Drop [$0] : ()
+>   %13 = Block - : ()
+>   %14 = If %11 [%13 -] : ()
+>   %15 = Release %16 Exit local $0 #2 : ()
+>   %16 = Block %7 : List[SyncError]
 >   exit sub 1 drops [$1]
 >   summary kept [] borrows [$0] writes
 
 fn named(p: string) -> SyncError:
 > app/main/named
 >   local $0 p: string [param read]
->   %0 = Retain %6 Entry local $0 #0 : ()
+>   %0 = Retain %5 Entry local $0 #0 : ()
     SyncError.Retry(error=FsError.NotFound(p), attempt=1)
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = NewVariant #0 [%1] : FsError
 >   %4 = NewVariant #1 [1:i32 %3] : SyncError
->   %5 = Drop [$0] : ()
->   %6 = Block %4 : SyncError
+>   %5 = Block %4 : SyncError
 >   exit sub 0 drops [$0]
 >   summary kept [$0]

@@ -12,15 +12,14 @@ fn width(photo: Photo?) -> u32:
 > app/main/width
 >   local $0 photo: Photo? [param read]
 >   local $1 p: Photo [read assigned]
->   %0 = Retain %18 Entry local $0 #0 : ()
+>   %0 = Retain %17 Entry local $0 #0 : ()
     match photo:
 >   %1 = Read move [$0] : Photo?
 >   %2 = Intrinsic Empty [] : ()
 >   %4 = Drop [$1] : ()
 >   %15 = Block - : never
 >   %16 = Match %1 [%15 %5 %6] : u32
->   %17 = Drop [$0] : ()
->   %18 = Block %16 : u32
+>   %17 = Block %16 : u32
         .Some(p) => p.width
 >   %3 = Read copy [$1 .width] : u32
 >   %5 = Block %3 : u32
@@ -42,7 +41,7 @@ fn part_bind(small: Photo?, n: i32) -> u32:
 >   local $3 x: Photo? [read assigned]
 >   local $4 photo: Photo? [read]
 >   local $5 p: Photo [read assigned]
->   %0 = Retain %56 Entry local $0 #0 : ()
+>   %0 = Retain %55 Entry local $0 #0 : ()
     match (small, n):
 >   %1 = Read move [$0] : Photo?
 >   %2 = Intrinsic Empty [] : ()
@@ -51,8 +50,7 @@ fn part_bind(small: Photo?, n: i32) -> u32:
 >   %6 = Drop [$2] : ()
 >   %53 = Block - : never
 >   %54 = Match %4 [%53 %7 %30] : u32
->   %55 = Drop [$0] : ()
->   %56 = Block %54 : u32
+>   %55 = Block %54 : u32
         (.Some(p), 1) => p.width
 >   %5 = Read copy [$2 .width] : u32
 >   %7 = Block %5 : u32

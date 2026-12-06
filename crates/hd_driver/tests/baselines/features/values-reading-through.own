@@ -43,15 +43,14 @@ fn reset(r: &mut User, s: string) -> void:
 > app/main/reset
 >   local $0 r: &mut User [param read]
 >   local $1 s: string [param read]
->   %0 = Retain %10 Entry local $1 #0 : ()
+>   %0 = Retain %9 Entry local $1 #0 : ()
     *r = User { name: s, n: 0 }
 >   %1 = Read move [$1] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = NewStruct [%1 0:i32] : User
 >   %4 = Store [*$0] %3 : ()
 >   %5 = Release %4 Operation #3 : ()
->   %9 = Drop [$1] : ()
->   %10 = Block - : ()
+>   %9 = Block - : ()
     r.n += 1
 >   %6 = Read copy [*$0 .n] : i32
 >   %7 = Prim Add [%6 1:i32] : i32

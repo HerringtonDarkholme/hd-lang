@@ -35,27 +35,22 @@ fn first_len(items: List[string]) -> usize:
     first(items).len()
 > app/main/first_len
 >   release string (last use)
->   release List[string] (last use)
 
 type Wide = (string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)
 
 fn make_wide(text: string) -> Wide:
     (text, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-> app/main/make_wide
->   release string (last use)
 
 fn wide_len(items: List[Wide]) -> usize:
     first(items)._0.len()
 > app/main/wide_len
 >   release string (last use)
->   release List[(string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)] (last use)
 
 @cold
 fn after_alias(source: *mut Names, alias: *mut Names) -> usize $ Console:
     seen := view(&Wrapped { values: *source, n: 1 })
 > app/main/after_alias
 >   retain app.main.Names [first.0, second.0] (stored)
->   release *mut app.main.Names (last use)
 >   release *mut app.main.Names (last use)
 >   release *mut app.main.Names (last use)
     alias.second = "fresh"
@@ -109,27 +104,22 @@ fn first_len(items: List[string]) -> usize:
     first(items).len()
 > app/main/first_len
 >   release string (last use)
->   release List[string] (last use)
 
 type Wide = (string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)
 
 fn make_wide(text: string) -> Wide:
     (text, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-> app/main/make_wide
->   release string (last use)
 
 fn wide_len(items: List[Wide]) -> usize:
     first(items)._0.len()
 > app/main/wide_len
 >   release string (last use)
->   release List[(string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)] (last use)
 
 @cold
 fn after_alias(source: *mut Names, alias: *mut Names) -> usize $ Console:
     seen := view(&Wrapped { values: *source, n: 1 })
 > app/main/after_alias
 >   retain app.main.Names [first.0, second.0] (stored)
->   release *mut app.main.Names (last use)
 >   release *mut app.main.Names (last use)
 >   release *mut app.main.Names (last use)
     alias.second = "fresh"

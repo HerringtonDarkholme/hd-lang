@@ -243,7 +243,7 @@
     end
     local.get $self
   )
-  (func $carried (param $p i32) (param $alias i32) (result i32 i32) (local $t1 i32) (local $t3 i32) (local $held i32) (local $t0 i32) (local $t2 i32)
+  (func $carried (param $p i32) (param $alias i32) (result i32 i32) (local $t1 i32) (local $held i32) (local $t0 i32) (local $t2 i32)
     ;; 30 |     held := keep(Carrier { value: p.first() })
     block
       local.get $p
@@ -328,11 +328,11 @@
     ;; 32 |     *held.value
       local.get $held
       i32.load $heap
-      local.set $t2
+      local.set $alias
       local.get $held
       i32.load $heap offset=4
-      local.set $t3
-      local.get $t2
+      local.set $t2
+      local.get $alias
       call $retain
       local.get $t1
       if
@@ -364,13 +364,11 @@
     ;; 30 |     held := keep(Carrier { value: p.first() })
       i32.const 0
       local.set $held
-      local.get $alias
-      call $rt:release_ref
       local.get $p
       call $rt:release_ref
     end
+    local.get $alias
     local.get $t2
-    local.get $t3
   )
 )
 == @build: release

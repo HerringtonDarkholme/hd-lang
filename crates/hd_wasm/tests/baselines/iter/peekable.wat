@@ -9,7 +9,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $next_non_space (param $text.0 i32) (param $text.1 i32) (result i32) (local $self.text.0 i32) (local $self.text.1 i32) (local $self.end i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $next_non_space (param $text.0 i32) (param $text.1 i32) (result i32) (local $self.text.0 i32) (local $self.text.1 i32) (local $self.end i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 10 |     let mut cursor = text.chars().peekable()
     global.get $stack
     global.get $stack_limit
@@ -39,7 +39,7 @@
           i32.const 0
           local.set $text.1
           i32.const 0
-          local.set $text.1
+          local.set $text.0
           br 0
         end
       end
@@ -47,22 +47,22 @@
         block
           local.get $self.text.0
           local.get $self.text.1
-          local.get $text.1
+          local.get $text.0
           local.get $self.end
+          local.set $text.1
           local.set $t1
           local.set $t2
           local.set $t3
-          local.set $t4
           i32.const 0
           local.set $self.text.0
           i32.const 0
           local.set $self.text.1
           i32.const 0
-          local.set $text.1
+          local.set $text.0
           i32.const 0
           local.set $self.end
           i32.const 1114113
-          local.set $text.1
+          local.set $text.0
           br 0
         end
       end
@@ -74,64 +74,62 @@
       i32.add
       local.set $self.end
       local.get $self.end
-      local.get $t4
+      local.get $t3
       i32.store $heap offset=4
       local.get $self.end
-      local.get $t3
+      local.get $t2
       i32.store $heap offset=8
       local.get $self.end
-      local.get $t2
+      local.get $t1
       i32.store $heap offset=12
       local.get $self.end
-      local.get $t1
+      local.get $text.1
       i32.store $heap offset=16
       local.get $self.end
-      local.get $text.1
+      local.get $text.0
       i32.store $heap
     ;; 11 |     cursor.next_if(fn(character): character != ' ')
       local.get $self.end
-      local.set $text.1
+      local.set $text.0
       i32.const 0
-      local.set $self.text.1
+      local.set $text.1
+      local.get $text.0
       local.get $text.1
-      local.get $self.text.1
       call $"impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]"
-      local.set $self.text.1
+      local.set $text.1
     ;; 10 |     let mut cursor = text.chars().peekable()
       i32.const 0
-      local.set $text.1
+      local.set $text.0
       local.get $self.end
       if
         local.get $self.end
         i32.load $heap offset=4
-        local.set $text.1
+        local.set $text.0
         local.get $self.end
         i32.load $heap offset=8
-        local.set $self.text.0
+        local.set $self.text.1
         local.get $self.end
         i32.load $heap offset=12
-        local.set $self.text.0
+        local.set $self.text.1
         local.get $self.end
         i32.load $heap offset=16
-        local.set $self.text.0
+        local.set $self.text.1
         local.get $self.end
         i32.load $heap
         local.set $self.end
-        local.get $text.1
+        local.get $text.0
         call $rt:release_ref
       end
       i32.const 0
       local.set $self.end
-      local.get $text.0
-      call $rt:release_ref
     end
-    local.get $self.text.1
+    local.get $text.1
     local.get $t0
     i32.const 32
     i32.add
     global.set $stack
   )
-  (func $peek_then_next (param $text.0 i32) (param $text.1 i32) (result i32) (local $self.text.0 i32) (local $self.text.1 i32) (local $self.end i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $peek_then_next (param $text.0 i32) (param $text.1 i32) (result i32) (local $self.text.0 i32) (local $self.text.1 i32) (local $self.end i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 5 |     let mut cursor = text.chars().peekable()
     global.get $stack
     global.get $stack_limit
@@ -161,7 +159,7 @@
           i32.const 0
           local.set $text.1
           i32.const 0
-          local.set $text.1
+          local.set $text.0
           br 0
         end
       end
@@ -169,22 +167,22 @@
         block
           local.get $self.text.0
           local.get $self.text.1
-          local.get $text.1
+          local.get $text.0
           local.get $self.end
+          local.set $text.1
           local.set $t1
           local.set $t2
           local.set $t3
-          local.set $t4
           i32.const 0
           local.set $self.text.0
           i32.const 0
           local.set $self.text.1
           i32.const 0
-          local.set $text.1
+          local.set $text.0
           i32.const 0
           local.set $self.end
           i32.const 1114113
-          local.set $text.1
+          local.set $text.0
           br 0
         end
       end
@@ -196,65 +194,63 @@
       i32.add
       local.set $self.end
       local.get $self.end
-      local.get $t4
+      local.get $t3
       i32.store $heap offset=4
       local.get $self.end
-      local.get $t3
+      local.get $t2
       i32.store $heap offset=8
       local.get $self.end
-      local.get $t2
+      local.get $t1
       i32.store $heap offset=12
       local.get $self.end
-      local.get $t1
+      local.get $text.1
       i32.store $heap offset=16
       local.get $self.end
-      local.get $text.1
+      local.get $text.0
       i32.store $heap
     ;; 6 |     _ := cursor.peek()
       local.get $self.end
-      local.set $text.1
-      local.get $text.1
+      local.set $text.0
+      local.get $text.0
       call $"impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].peek[std.text.Chars, char]"
-      local.set $text.1
+      local.set $text.0
       i32.const 0
-      local.set $text.1
+      local.set $text.0
       i32.const 0
-      local.set $text.1
+      local.set $text.0
     ;; 7 |     cursor.next()
       local.get $self.end
-      local.set $text.1
-      local.get $text.1
+      local.set $text.0
+      local.get $text.0
       call $"impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for Peekable[I, T].next[std.text.Chars, char]"
-      local.set $self.text.1
+      local.set $text.1
     ;; 5 |     let mut cursor = text.chars().peekable()
       i32.const 0
-      local.set $text.1
+      local.set $text.0
       local.get $self.end
       if
         local.get $self.end
         i32.load $heap offset=4
-        local.set $text.1
+        local.set $text.0
         local.get $self.end
         i32.load $heap offset=8
-        local.set $self.text.0
+        local.set $self.text.1
         local.get $self.end
         i32.load $heap offset=12
-        local.set $self.text.0
+        local.set $self.text.1
         local.get $self.end
         i32.load $heap offset=16
-        local.set $self.text.0
+        local.set $self.text.1
         local.get $self.end
         i32.load $heap
         local.set $self.end
-        local.get $text.1
+        local.get $text.0
         call $rt:release_ref
       end
       i32.const 0
       local.set $self.end
-      local.get $text.0
-      call $rt:release_ref
     end
-    local.get $self.text.1
+    local.get $text.1
     local.get $t0
     i32.const 32
     i32.add

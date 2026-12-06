@@ -87,28 +87,6 @@
       end
       i32.const 0
       local.set $right
-      local.get $left
-      if
-        local.get $left
-        i32.load $heap
-        local.set $t1
-        local.get $left
-        i32.load $heap offset=4
-        local.set $t2
-        local.get $t1
-        call $rt:release_ref
-      end
-      local.get $right
-      if
-        local.get $right
-        i32.load $heap
-        local.set $t1
-        local.get $right
-        i32.load $heap offset=4
-        local.set $right
-        local.get $t1
-        call $rt:release_ref
-      end
     end
     local.get $t3
     local.get $t0

@@ -38,16 +38,16 @@ fn cold(work: &dyn Work) -> Suspend[i32] $ Tag:
 fn awaited!(work: &dyn Work) -> i32 $ Tag:
 > app/main/awaited
 >   local $0 work: &dyn Work [param read]
->   %0 = Retain %18 Cold local $0 #0 : ()
->   %1 = Retain %18 Entry local $0 #0 : ()
->   %5 = Retain %18 Cold referent $0 #8 : ()
->   %6 = Release %18 FrameDrop referent $0 #2 : ()
->   %7 = Release %18 Exit referent $0 #8 : ()
+>   %0 = Retain %17 Cold local $0 #0 : ()
+>   %1 = Retain %17 Entry local $0 #0 : ()
+>   %5 = Retain %17 Cold referent $0 #8 : ()
+>   %6 = Release %17 FrameDrop referent $0 #2 : ()
+>   %7 = Release %17 Exit referent $0 #8 : ()
     work.later!()
->   %2 = Retain %18 Cold row #0 : ()
->   %3 = Retain %18 Materialize row #0 : ()
->   %4 = Release %18 FrameDrop row #2 : ()
->   %8 = Release %18 FrameDrop child #2 : ()
+>   %2 = Retain %17 Cold row #0 : ()
+>   %3 = Retain %17 Materialize row #0 : ()
+>   %4 = Release %17 FrameDrop row #2 : ()
+>   %8 = Release %17 FrameDrop child #2 : ()
 >   %9 = Read borrow [*$0] : Work
 >   %10 = LoanBegin %9 #0 : ()
 >   %11 = Await app/main/Work.later for Work [] via TraitValue (%9) : i32
@@ -56,14 +56,13 @@ fn awaited!(work: &dyn Work) -> i32 $ Tag:
 >   %14 = Release %11 Operation child #2 : ()
 >   %15 = LoanClose %10 : ()
 >   %16 = Drop [$0] : ()
->   %17 = Drop [$0] : ()
->   %18 = Block %11 : i32
->   %22 = Intrinsic ParamOwned [0:i32] : bool
->   %23 = Drop [$0] : ()
->   %24 = Block - : ()
->   %25 = If %22 [%24 -] : ()
->   %26 = Block - : ()
+>   %17 = Block %11 : i32
+>   %21 = Intrinsic ParamOwned [0:i32] : bool
+>   %22 = Drop [$0] : ()
+>   %23 = Block - : ()
+>   %24 = If %21 [%23 -] : ()
+>   %25 = Block - : ()
 >   exit sub 0 drops [$0]
 >   summary none
 >   cancel %11 releases [%2147483648 %4294967295]
->   cancel %18 releases [%16 %22]
+>   cancel %17 releases [%16 %21]

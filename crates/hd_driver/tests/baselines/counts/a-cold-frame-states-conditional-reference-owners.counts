@@ -29,7 +29,6 @@ fn tagged!(value: Input[(&i32, i32)]) -> i32:
 >   release app.main.Input[(&i32, i32)] (last use)
 >   release counted reference (last use)
 >   release app.main.Input[(&i32, i32)] (last use)
->   release app.main.Input[(&i32, i32)] (last use)
 >   release counted reference (by design)
 > app/main/tagged
 >   release app.main.Input[(&i32, i32)] (cancelled)

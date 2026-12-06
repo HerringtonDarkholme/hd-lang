@@ -218,42 +218,28 @@
                 call $rt:release_ref
               end
             end
-            local.get $t1
-            i32.load $heap
-            local.tee $prefix.0
-            if
-              local.get $prefix.0
-              call $rt:release_ref
-            end
             i32.const 0
             local.tee $prefix.0
             local.tee $provider0
-            local.tee $prefix.1
-            local.set $t4
+            local.tee $t1
+            local.set $prefix.1
             i32.const 1
             local.set $t7
             br 1
-          end
-          local.get $t1
-          i32.load $heap
-          local.tee $prefix.1
-          if
-            local.get $prefix.1
-            call $rt:release_ref
           end
           local.get $t6
           local.get $t5
           local.get $t4
           local.get $provider0.vtable
-          local.set $t4
           local.set $prefix.1
+          local.set $t1
           local.set $provider0
           local.set $prefix.0
         end
         local.get $prefix.0
         local.get $provider0
+        local.get $t1
         local.get $prefix.1
-        local.get $t4
         local.get $frame
         if
           local.get $frame

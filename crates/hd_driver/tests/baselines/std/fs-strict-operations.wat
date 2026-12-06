@@ -230,26 +230,20 @@
             end
             i32.const 0
             local.set $t4
-            local.get $t1
-            i32.load $heap
-            call $rt:release_ref
             i32.const 0
             local.set $path.0
             i32.const 0
             local.set $provider0
             i32.const 0
-            local.set $path.1
+            local.set $t1
             i32.const 1
             local.set $t7
             br 1
           end
-          local.get $t1
-          i32.load $heap
-          call $rt:release_ref
           local.get $t6
           local.get $t5
           local.get $provider0.vtable
-          local.set $path.1
+          local.set $t1
           local.set $provider0
           local.set $path.0
           i32.const 0
@@ -261,7 +255,7 @@
         end
         local.get $path.0
         local.get $provider0
-        local.get $path.1
+        local.get $t1
         local.get $frame
         if
           local.get $frame

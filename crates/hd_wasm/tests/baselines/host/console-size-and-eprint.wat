@@ -25,7 +25,7 @@
     local.get $text.1
     local.get $provider0
     local.get $provider0.vtable
-    call $"eprint[string]"
+    return_call $"eprint[string]"
   )
   (func $"eprint[string]" (param $t3 i32) (param $t4 i32) (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t5 i32)
     ;; (no span)
@@ -167,7 +167,7 @@
     local.get $text.1
     local.get $provider0
     local.get $provider0.vtable
-    call $"eprint[string]"
+    return_call $"eprint[string]"
   )
   (func $"eprint[string]" (param $t3 i32) (param $t4 i32) (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t5 i32)
     ;; (no span)

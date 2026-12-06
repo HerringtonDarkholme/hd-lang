@@ -62,7 +62,7 @@
     local.get $i
     local.get $s.0
     local.get $s.1
-    call $"impl IndexSet[usize, string] for Names.index_set"
+    return_call $"impl IndexSet[usize, string] for Names.index_set"
   )
   (func $"impl Index[usize] for Names.index" (param $self i32) (param $key i32) (result i32)
     ;; 14 |         &self.items[key]

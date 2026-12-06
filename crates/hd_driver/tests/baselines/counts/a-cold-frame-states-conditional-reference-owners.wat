@@ -295,19 +295,6 @@
             local.get $value.2
             call $"release_value[Input[(&i32, i32)]]"
           end
-          local.get $t1
-          i32.load $heap
-          i32.const 1
-          i32.lt_u
-          if
-            local.get $t1
-            i32.load $heap
-            local.get $t1
-            i32.load $heap offset=4
-            local.get $t1
-            i32.load $heap offset=8
-            call $"release_value[Input[(&i32, i32)]]"
-          end
         end
         local.get $t1
         i32.load $heap offset=12

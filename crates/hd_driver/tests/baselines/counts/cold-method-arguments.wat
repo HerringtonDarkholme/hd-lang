@@ -5,11 +5,11 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "rt:list_buf" (func $rt:list_buf (param i32) (result i32)))
   (import "fixture" "rt:forbid_check" (func $rt:forbid_check))
@@ -267,21 +267,6 @@
               local.get $values
               call $rt:release_ref'1
             end
-            local.get $t1
-            i32.load $heap offset=8
-            local.tee $values
-            if
-              local.get $values
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $values
-                call $rt:release_ref'2
-              end
-            end
             i32.const 0
             local.set $values
             i32.const 1
@@ -301,28 +286,6 @@
           local.get $t1
           i32.const 0
           i32.store $heap offset=4
-          local.get $t1
-          i32.load $heap
-          local.tee $reader.1
-          if
-            local.get $reader.1
-            call $rt:release_ref'1
-          end
-          local.get $t1
-          i32.load $heap offset=8
-          local.tee $t1
-          if
-            local.get $t1
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $t1
-              call $rt:release_ref'2
-            end
-          end
         end
         local.get $values
         local.get $frame
@@ -994,21 +957,6 @@
               call $rt:release_ref'2
             end
           end
-          local.get $t1
-          i32.load $heap offset=4
-          local.tee $provider0
-          if
-            local.get $provider0
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $provider0
-              call $rt:release_ref'2
-            end
-          end
         end
         local.get $t1
         i32.load $heap offset=16
@@ -1515,21 +1463,6 @@
             local.get $t1
             i32.const 0
             i32.store $heap offset=20
-            local.get $t1
-            i32.load $heap offset=4
-            local.tee $provider0.vtable
-            if
-              local.get $provider0.vtable
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $provider0.vtable
-                call $rt:release_ref'2
-              end
-            end
             i32.const 0
             local.set $provider0.vtable
             i32.const 1
@@ -1539,21 +1472,6 @@
           local.get $t1
           i32.const 0
           i32.store $heap offset=20
-          local.get $t1
-          i32.load $heap offset=4
-          local.tee $reader
-          if
-            local.get $reader
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $reader
-              call $rt:release_ref'2
-            end
-          end
         end
         local.get $t1
         i32.load $heap offset=16

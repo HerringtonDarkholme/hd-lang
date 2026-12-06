@@ -112,6 +112,6 @@
     i32.const 0
     i64.const 0
     i32.const 0
-    call $"impl Command.stderr"
+    return_call $"impl Command.stderr"
   )
 )

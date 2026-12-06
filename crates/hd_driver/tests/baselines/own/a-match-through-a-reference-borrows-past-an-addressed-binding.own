@@ -26,7 +26,6 @@ app/main/holds
   %24 = Drop [$2] : ()
   %25 = Drop [%4] : ()
   %26 = Drop [$1] : ()
-  %27 = Drop [$1] : ()
-  %28 = Block %23 : bool
+  %27 = Block %23 : bool
   exit sub 0 drops [$1]
   storage sub 0: $1 slot, $2 slot

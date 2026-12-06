@@ -17,13 +17,12 @@ impl[T < ?Copy] !Copy for Outer[T]
 fn label[T < ?Copy](value: Outer[T]) -> string:
 > app/main/label
 >   local $0 value: Outer[T] [param read]
->   %0 = Retain %5 Entry local $0 #0 : ()
+>   %0 = Retain %4 Entry local $0 #0 : ()
     value.inner.label
 >   %1 = Read copy [$0 .inner .label] : string
 >   %2 = Retain %1 Value #0 : ()
 >   %3 = Drop [$0] : ()
->   %4 = Drop [$0] : ()
->   %5 = Block %1 : string
+>   %4 = Block %1 : string
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 

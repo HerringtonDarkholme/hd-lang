@@ -8,19 +8,18 @@
 fn ident[T](x: T) -> T:
 > app/main/ident
 >   local $0 x: T [param read]
->   %0 = Retain %4 Entry local $0 #0 : ()
+>   %0 = Retain %3 Entry local $0 #0 : ()
     x
 >   %1 = Read move [$0] : T
 >   %2 = Intrinsic Empty [] : ()
->   %3 = Drop [$0] : ()
->   %4 = Block %1 : T
+>   %3 = Block %1 : T
 >   exit sub 0 drops [$0]
 >   summary kept [$0] returns $0
 
 fn first[T](xs: List[T]) -> T?:
 > app/main/first
 >   local $0 xs: List[T] [param read]
->   %0 = Retain %13 Entry local $0 #0 : ()
+>   %0 = Retain %12 Entry local $0 #0 : ()
     if xs.len() > 0: .Some(xs[0]) else: .None
 >   %1 = Read borrow [$0] : List[T]
 >   %2 = Intrinsic ListLen [%1] : usize
@@ -33,8 +32,7 @@ fn first[T](xs: List[T]) -> T?:
 >   %9 = Block %8 : T?
 >   %10 = If %3 [%7 %9] : T?
 >   %11 = Drop [$0] : ()
->   %12 = Drop [$0] : ()
->   %13 = Block %10 : T?
+>   %12 = Block %10 : T?
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 
@@ -51,12 +49,11 @@ fn keep[T](x: T) -> List[T]:
 > app/main/keep
 >   local $0 x: T [param read]
 >   local $1 out: List[T] [read assigned]
->   %0 = Retain %11 Entry local $0 #0 : ()
+>   %0 = Retain %10 Entry local $0 #0 : ()
     let mut out: List[T] = []
 >   %1 = NewList - [] : List[T]
 >   %2 = Store [$1] %1 : ()
->   %10 = Drop [$0] : ()
->   %11 = Block %8 : List[T]
+>   %10 = Block %8 : List[T]
     out.push(x)
 >   %3 = Read move [$0] : T
 >   %4 = Intrinsic Empty [] : ()
@@ -78,8 +75,8 @@ fn use_generic(s: string, xs: List[string]) -> usize:
 >   local $5 out: List[string] [read assigned]
 >   local $8 fallback: string [read]
 >   local $9 value: string [read assigned]
->   %0 = Retain %78 Entry local $0 #0 : ()
->   %1 = Retain %78 Entry local $1 #0 : ()
+>   %0 = Retain %76 Entry local $0 #0 : ()
+>   %1 = Retain %76 Entry local $1 #0 : ()
     ident(s).len() + size(&xs) + first(xs).unwrap_or("").len() + keep(s).len()
 >   %2 = Read borrow [$0] : string
 >   %3 = Break L6 %2 : never
@@ -152,8 +149,6 @@ fn use_generic(s: string, xs: List[string]) -> usize:
 >   %73 = Intrinsic ListLen [%72] : usize
 >   %74 = Drop [%72] : ()
 >   %75 = Prim Add [%60 %73] : usize
->   %76 = Drop [$0] : ()
->   %77 = Drop [$1] : ()
->   %78 = Block %75 : usize
+>   %76 = Block %75 : usize
 >   exit sub 0 drops [$0 $1]
 >   summary kept [$0 $1]

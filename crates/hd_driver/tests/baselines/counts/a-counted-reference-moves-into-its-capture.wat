@@ -50,7 +50,7 @@
     ;; 48 |     later(value)
     local.get $value
     i32.const 7
-    call_indirect $table0 (param i32) (result i32)
+    return_call_indirect $table0 (param i32) (result i32)
   )
   (func $local_view (param $value i32) (result i32)
     ;; 45 |     loan(View(value))
@@ -91,7 +91,7 @@
     i32.store $heap offset=8
     local.get $t0
     i32.const 9
-    call_indirect $table0 (param i32) (result i32)
+    return_call_indirect $table0 (param i32) (result i32)
   )
   (func $capture (param $value i32) (result i32) (local $t0 i32)
     ;; 18 |     fn() -> i32:

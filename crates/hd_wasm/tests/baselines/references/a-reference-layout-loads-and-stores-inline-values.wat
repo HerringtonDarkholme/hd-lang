@@ -3,7 +3,7 @@
   (import "fixture" "release_value[Record]" (func $"release_value[Record]" (param i32 i32 i32 i64 f64)))
   (import "fixture" "retain_value[Record]" (func $"retain_value[Record]" (param i32 i32 i32 i64 f64)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $store (param $target i32) (param $replacement.label.0 i32) (param $replacement.label.1 i32) (param $replacement.tags i32) (param $replacement.id i64) (param $replacement.weight f64) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 f64) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i64) (local $t9 f64)
+  (func $store (param $target i32) (param $replacement.label.0 i32) (param $replacement.label.1 i32) (param $replacement.tags i32) (param $replacement.id i64) (param $replacement.weight f64) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 f64)
     ;; 13 |     *target = replacement
     block
       local.get $replacement.label.0
@@ -28,19 +28,19 @@
       local.set $replacement.weight
       local.get $target
       i32.load $heap
-      local.set $t5
+      local.set $replacement.label.0
       local.get $target
       i32.load $heap offset=4
-      local.set $t6
+      local.set $replacement.label.1
       local.get $target
       i32.load $heap offset=24
-      local.set $t7
+      local.set $replacement.tags
       local.get $target
       i64.load $heap offset=8
-      local.set $t8
+      local.set $replacement.id
       local.get $target
       f64.load $heap offset=16
-      local.set $t9
+      local.set $replacement.weight
       local.get $target
       local.get $t4
       i32.store $heap
@@ -56,12 +56,6 @@
       local.get $target
       local.get $t0
       f64.store $heap offset=16
-      local.get $t5
-      local.get $t6
-      local.get $t7
-      local.get $t8
-      local.get $t9
-      call $"release_value[Record]"
       local.get $replacement.label.0
       local.get $replacement.label.1
       local.get $replacement.tags

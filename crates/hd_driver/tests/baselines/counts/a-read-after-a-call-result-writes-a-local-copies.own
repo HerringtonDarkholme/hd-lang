@@ -33,7 +33,7 @@ fn change_then_read(name: string) -> usize:
 >   local $2 kept: string [:= read assigned]
 >   local $4 self: &mut Bag [read]
 >   local $5 i: usize [read]
->   %0 = Retain %37 Entry local $0 #0 : ()
+>   %0 = Retain %36 Entry local $0 #0 : ()
     let mut b = Bag { label: name, items: [Item { qty: +1 }] }
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
@@ -42,8 +42,7 @@ fn change_then_read(name: string) -> usize:
 >   %5 = NewStruct [%1 %4] : Bag
 >   %6 = Box #1 #0 : ()
 >   %7 = Store [$1] %5 : ()
->   %36 = Drop [$0] : ()
->   %37 = Block %35 : usize
+>   %36 = Block %35 : usize
     b.item_mut(0).qty = +7
 >   %8 = Ref mut local frame [$1] : &mut Bag
 >   %9 = Store [$4] %8 : ()

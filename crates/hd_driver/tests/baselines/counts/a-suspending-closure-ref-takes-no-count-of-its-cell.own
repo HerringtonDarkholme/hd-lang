@@ -8,22 +8,21 @@ struct Tally:
 fn bump!(t: &mut Tally) -> void:
 > app/main/bump
 >   local $0 t: &mut Tally [param read]
->   %0 = Retain %13 Cold local $0 #0 : ()
->   %1 = Retain %13 Entry local $0 #0 : ()
->   %2 = Retain %13 Cold referent $0 #8 : ()
->   %3 = Release %13 FrameDrop referent $0 #2 : ()
->   %4 = Release %13 Exit referent $0 #8 : ()
+>   %0 = Retain %12 Cold local $0 #0 : ()
+>   %1 = Retain %12 Entry local $0 #0 : ()
+>   %2 = Retain %12 Cold referent $0 #8 : ()
+>   %3 = Release %12 FrameDrop referent $0 #2 : ()
+>   %4 = Release %12 Exit referent $0 #8 : ()
     pause!()
->   %5 = Release %13 FrameDrop child #2 : ()
+>   %5 = Release %12 FrameDrop child #2 : ()
 >   %6 = Await app/main/pause[] () : ()
 >   %7 = Release %6 Operation child #2 : ()
->   %12 = Drop [$0] : ()
->   %13 = Block - : ()
->   %17 = Intrinsic ParamOwned [0:i32] : bool
->   %18 = Drop [$0] : ()
->   %19 = Block - : ()
->   %20 = If %17 [%19 -] : ()
->   %21 = Block - : ()
+>   %12 = Block - : ()
+>   %16 = Intrinsic ParamOwned [0:i32] : bool
+>   %17 = Drop [$0] : ()
+>   %18 = Block - : ()
+>   %19 = If %16 [%18 -] : ()
+>   %20 = Block - : ()
     t.n += 1
 >   %8 = Read copy [*$0 .n] : i64
 >   %9 = Prim Add [%8 1:i64] : i64
@@ -32,51 +31,49 @@ fn bump!(t: &mut Tally) -> void:
 >   exit sub 0 drops [$0]
 >   summary none
 >   cancel %6 releases [%2147483648 %4294967295]
->   cancel %13 releases [%16 %17]
+>   cancel %12 releases [%16 %16]
 
 fn read!(t: &Tally) -> i64:
 > app/main/read
 >   local $0 t: &Tally [param read]
->   %0 = Retain %11 Cold local $0 #0 : ()
->   %1 = Retain %11 Entry local $0 #0 : ()
->   %2 = Retain %11 Cold referent $0 #8 : ()
->   %3 = Release %11 FrameDrop referent $0 #2 : ()
->   %4 = Release %11 Exit referent $0 #8 : ()
+>   %0 = Retain %10 Cold local $0 #0 : ()
+>   %1 = Retain %10 Entry local $0 #0 : ()
+>   %2 = Retain %10 Cold referent $0 #8 : ()
+>   %3 = Release %10 FrameDrop referent $0 #2 : ()
+>   %4 = Release %10 Exit referent $0 #8 : ()
     pause!()
->   %5 = Release %11 FrameDrop child #2 : ()
+>   %5 = Release %10 FrameDrop child #2 : ()
 >   %6 = Await app/main/pause[] () : ()
 >   %7 = Release %6 Operation child #2 : ()
->   %10 = Drop [$0] : ()
->   %11 = Block %8 : i64
->   %15 = Intrinsic ParamOwned [0:i32] : bool
->   %16 = Drop [$0] : ()
->   %17 = Block - : ()
->   %18 = If %15 [%17 -] : ()
->   %19 = Block - : ()
+>   %10 = Block %8 : i64
+>   %14 = Intrinsic ParamOwned [0:i32] : bool
+>   %15 = Drop [$0] : ()
+>   %16 = Block - : ()
+>   %17 = If %14 [%16 -] : ()
+>   %18 = Block - : ()
     t.n
 >   %8 = Read copy [*$0 .n] : i64
 >   %9 = Drop [$0] : ()
 >   exit sub 0 drops [$0]
 >   summary none
 >   cancel %6 releases [%2147483648 %4294967295]
->   cancel %11 releases [%16 %15]
+>   cancel %10 releases [%16 %14]
 
 fn local!() -> i64:
     run := fn!() -> i64:
 > app/main/local
 >   local $0 run: closure fn!() -> i64 [:= read assigned]
 >   local $1 tally: Tally [read assigned captured captured-assigned]
->   %0 = Retain %15 Cold row #0 : ()
->   %1 = Retain %15 Materialize row #0 : ()
->   %2 = Release %15 FrameDrop row #2 : ()
->   %3 = Release %26 FrameDrop child #2 : ()
->   %4 = Release %15 FrameDrop child #2 : ()
+>   %0 = Retain %14 Cold row #0 : ()
+>   %1 = Retain %14 Materialize row #0 : ()
+>   %2 = Release %14 FrameDrop row #2 : ()
+>   %3 = Release %25 FrameDrop child #2 : ()
+>   %4 = Release %14 FrameDrop child #2 : ()
 >   %6 = Box #1 #1 : ()
->   %14 = Drop [$1] : ()
->   %15 = Block %12 : i64
->   %16 = Closure #1 : closure fn!() -> i64
->   %17 = Store [$0] %16 : ()
->   %26 = Block %21 : i64
+>   %14 = Block %12 : i64
+>   %15 = Closure #1 : closure fn!() -> i64
+>   %16 = Store [$0] %15 : ()
+>   %25 = Block %20 : i64
         let mut tally = Tally { n: 0 }
 >   %5 = NewStruct [0:i64] : Tally
 >   %7 = Store [$1] %5 : ()
@@ -85,25 +82,25 @@ fn local!() -> i64:
 >   %9 = Await app/main/bump[] (%8) : ()
 >   %10 = Release %9 Operation child #2 : ()
 >   %11 = LoanEnd [%8] : ()
->   %32 = Drop [$1] : ()
->   %33 = Return - #2 : never
+>   %31 = Drop [$1] : ()
+>   %32 = Return - #2 : never
         tally.n
 >   %12 = Read copy [$1 .n] : i64
 >   %13 = Drop [$1] : ()
     run!()
->   %18 = Read move [$0] : closure fn!() -> i64
->   %19 = Intrinsic Empty [] : ()
->   %20 = CallValue %18 [] : Suspend[i64]
->   %21 = AwaitValue %20 : i64
->   %22 = Release %21 Operation child #2 : ()
->   %23 = Retain %21 Operation child #0 : ()
->   %24 = Drop [%20] : ()
->   %25 = Drop [%18] : ()
+>   %17 = Read move [$0] : closure fn!() -> i64
+>   %18 = Intrinsic Empty [] : ()
+>   %19 = CallValue %17 [] : Suspend[i64]
+>   %20 = AwaitValue %19 : i64
+>   %21 = Release %20 Operation child #2 : ()
+>   %22 = Retain %20 Operation child #0 : ()
+>   %23 = Drop [%19] : ()
+>   %24 = Drop [%17] : ()
 >   exit sub 1 drops [$1]
 >   storage sub 1: $1 cell
 >   summary none
 >   cancel %9 releases [%8 %2147483649 %4294967295]
->   cancel %21 releases [%18 %20 %4294967295]
+>   cancel %20 releases [%17 %19 %4294967295]
 
 fn shared!() -> i64:
     let mut tally = Tally { n: 0 }
@@ -167,16 +164,16 @@ fn copied!() -> i64:
 > app/main/copied
 >   local $0 tally: Tally [:= read assigned captured]
 >   local $1 run: closure fn!() -> i64 [:= read assigned]
->   %0 = Release %28 FrameDrop child #2 : ()
+>   %0 = Release %27 FrameDrop child #2 : ()
 >   %1 = NewStruct [0:i64] : Tally
 >   %2 = Store [$0] %1 : ()
->   %27 = Drop [$0] : ()
->   %28 = Block %22 : i64
+>   %26 = Drop [$0] : ()
+>   %27 = Block %21 : i64
     run := fn!() -> i64: read!(&tally)
->   %3 = Retain %15 Cold row #0 : ()
->   %4 = Retain %15 Materialize row #0 : ()
->   %5 = Release %15 FrameDrop row #2 : ()
->   %6 = Release %15 FrameDrop child #2 : ()
+>   %3 = Retain %14 Cold row #0 : ()
+>   %4 = Retain %14 Materialize row #0 : ()
+>   %5 = Release %14 FrameDrop row #2 : ()
+>   %6 = Release %14 FrameDrop child #2 : ()
 >   %7 = Ref local [$0] : &Tally
 >   %8 = LoanBegin %7 #0 : ()
 >   %9 = Await app/main/read[] (%7) : i64
@@ -184,32 +181,31 @@ fn copied!() -> i64:
 >   %11 = LoanClose %8 : ()
 >   %12 = Drop [%7] : ()
 >   %13 = Drop [$0] : ()
->   %14 = Drop [$0] : ()
->   %15 = Block %9 : i64
->   %16 = Closure #1 : closure fn!() -> i64
->   %17 = Drop [$0] : ()
->   %18 = Store [$1] %16 : ()
->   %43 = Intrinsic ParamOwned [0:i32] : bool
->   %44 = Drop [$0] : ()
->   %45 = Block - : ()
->   %46 = If %43 [%45 -] : ()
->   %47 = Block - : ()
+>   %14 = Block %9 : i64
+>   %15 = Closure #1 : closure fn!() -> i64
+>   %16 = Drop [$0] : ()
+>   %17 = Store [$1] %15 : ()
+>   %42 = Intrinsic ParamOwned [0:i32] : bool
+>   %43 = Drop [$0] : ()
+>   %44 = Block - : ()
+>   %45 = If %42 [%44 -] : ()
+>   %46 = Block - : ()
     run!()
->   %19 = Read move [$1] : closure fn!() -> i64
->   %20 = Intrinsic Empty [] : ()
->   %21 = CallValue %19 [] : Suspend[i64]
->   %22 = AwaitValue %21 : i64
->   %23 = Release %22 Operation child #2 : ()
->   %24 = Retain %22 Operation child #0 : ()
->   %25 = Drop [%21] : ()
->   %26 = Drop [%19] : ()
+>   %18 = Read move [$1] : closure fn!() -> i64
+>   %19 = Intrinsic Empty [] : ()
+>   %20 = CallValue %18 [] : Suspend[i64]
+>   %21 = AwaitValue %20 : i64
+>   %22 = Release %21 Operation child #2 : ()
+>   %23 = Retain %21 Operation child #0 : ()
+>   %24 = Drop [%20] : ()
+>   %25 = Drop [%18] : ()
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$0]
 >   summary none
 >   cancel %9 releases [%7 %2147483648 %4294967295]
->   cancel %15 releases [%16 %43]
->   cancel %22 releases [%19 %21 %2147483648 %4294967295]
->   cancel %28 releases [%16 %38]
+>   cancel %14 releases [%16 %42]
+>   cancel %21 releases [%18 %20 %2147483648 %4294967295]
+>   cancel %27 releases [%16 %37]
 
 # A suspension point: awaiting a suspending closure, so a caller of
 # `pause!` keeps its frame and child (#2419).

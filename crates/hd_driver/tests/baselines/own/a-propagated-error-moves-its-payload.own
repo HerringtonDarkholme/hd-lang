@@ -9,9 +9,8 @@ app/main/twice
   %5 = Block %4 : string
   %6 = Read move [%3 as #1 .0] : string
   %7 = NewVariant #1 [%6] : Result[string, string]
-  %8 = Drop [$0] : ()
-  %9 = Return %7 : never
-  %10 = Block - : never
-  %11 = SwitchTag %3 [#0 %5 %10] : string
-  %12 = Store [$1] %11 : ()
+  %8 = Return %7 : never
+  %9 = Block - : never
+  %10 = SwitchTag %3 [#0 %5 %9] : string
+  %11 = Store [$1] %10 : ()
   exit sub 0 drops [$0]

@@ -61,8 +61,8 @@ fn rounds(n: usize) -> usize:
 >   %0 = NewList - ["a"] : List[string]
 >   %1 = Box #1 #0 : ()
 >   %2 = Store [$1] %0 : ()
->   %232 = Drop [$6] : ()
->   %233 = Block %231 : usize
+>   %230 = Drop [$6] : ()
+>   %231 = Block %229 : usize
     for i in 0..n:
 >   %3 = Read copy [$0] : usize
 >   %4 = NewStruct [0:usize %3 0:bool] : Range[usize]
@@ -81,12 +81,12 @@ fn rounds(n: usize) -> usize:
 >   %17 = Read copy [$2] : usize
 >   %18 = Prim Add [%17 1:usize] : usize
 >   %19 = Store [$2] %18 : ()
+>   %188 = Block - : ()
+>   %189 = Break L0 - : never
 >   %190 = Block - : ()
->   %191 = Break L0 - : never
+>   %191 = If %13 [%188 %190] : ()
 >   %192 = Block - : ()
->   %193 = If %13 [%190 %192] : ()
->   %194 = Block - : ()
->   %195 = Loop %194 - : ()
+>   %193 = Loop %192 - : ()
         tag := "r$i"
 >   %20 = Ref local frame [$5] : &usize
 >   %21 = Read copy [*%20] : usize
@@ -147,8 +147,8 @@ fn rounds(n: usize) -> usize:
 >   %76 = Release %75 Operation #3 : ()
         xs = xs.map(fn(x): "$x$tag")
 >   %77 = Ref local frame [$1] : &List[string]
->   %78 = Retain %183 Entry captures #0 : ()
->   %79 = Retain %183 Entry local $7 #0 : ()
+>   %78 = Retain %181 Entry captures #0 : ()
+>   %79 = Retain %181 Entry local $7 #0 : ()
 >   %80 = Read move [$7] : &string
 >   %81 = Intrinsic Empty [] : ()
 >   %82 = Box #8 #1 : ()
@@ -250,59 +250,57 @@ fn rounds(n: usize) -> usize:
 >   %178 = Read move [%136] : string
 >   %179 = Intrinsic Empty [] : ()
 >   %180 = Drop [$18] : ()
->   %181 = Drop [$6] : ()
->   %182 = Drop [$7] : ()
->   %183 = Block %178 : string
->   %184 = Closure #1 : closure fn(&string) -> string
->   %185 = Retain %184 Operation captures #0 : ()
->   %186 = Call std/collections.list/impl[T] List[T].map[string, string, closure fn(&string) -> string] (%77, %184) : List[string]
->   %187 = LoanEnd [%77] : ()
->   %188 = Store [$1] %186 : ()
->   %189 = Release %188 Operation #3 : ()
+>   %181 = Block %178 : string
+>   %182 = Closure #1 : closure fn(&string) -> string
+>   %183 = Retain %182 Operation captures #0 : ()
+>   %184 = Call std/collections.list/impl[T] List[T].map[string, string, closure fn(&string) -> string] (%77, %182) : List[string]
+>   %185 = LoanEnd [%77] : ()
+>   %186 = Store [$1] %184 : ()
+>   %187 = Release %186 Operation #3 : ()
     let mut total = 0
->   %196 = Store [$10] 0:usize : ()
+>   %194 = Store [$10] 0:usize : ()
     for x in xs:
->   %197 = Read move [$1] : List[string]
->   %198 = Intrinsic Empty [] : ()
->   %199 = Store [$11] %197 : ()
->   %200 = Read borrow [$11] : List[string]
->   %201 = Intrinsic ListLen [%200] : usize
->   %202 = Store [$14] %201 : ()
->   %203 = Store [$13] 0:usize : ()
->   %204 = Read copy [$13] : usize
->   %205 = Read copy [$14] : usize
->   %206 = Prim Lt [%204 %205] : bool
+>   %195 = Read move [$1] : List[string]
+>   %196 = Intrinsic Empty [] : ()
+>   %197 = Store [$11] %195 : ()
+>   %198 = Read borrow [$11] : List[string]
+>   %199 = Intrinsic ListLen [%198] : usize
+>   %200 = Store [$14] %199 : ()
+>   %201 = Store [$13] 0:usize : ()
+>   %202 = Read copy [$13] : usize
+>   %203 = Read copy [$14] : usize
+>   %204 = Prim Lt [%202 %203] : bool
+>   %205 = Read copy [$13] : usize
+>   %206 = Read borrow [$11 [%205]] : string
 >   %207 = Read copy [$13] : usize
->   %208 = Read borrow [$11 [%207]] : string
->   %209 = Read copy [$13] : usize
->   %210 = Prim Add [%209 1:usize] : usize
->   %211 = Store [$13] %210 : ()
->   %218 = Block - : ()
->   %219 = Read borrow [%208] : string
->   %220 = Store [$15] %219 : ()
->   %222 = Block - : never
->   %223 = Match %208 [%222 %218] : ()
+>   %208 = Prim Add [%207 1:usize] : usize
+>   %209 = Store [$13] %208 : ()
+>   %216 = Block - : ()
+>   %217 = Read borrow [%206] : string
+>   %218 = Store [$15] %217 : ()
+>   %220 = Block - : never
+>   %221 = Match %206 [%220 %216] : ()
+>   %222 = Block - : ()
+>   %223 = Break L1 - : never
 >   %224 = Block - : ()
->   %225 = Break L1 - : never
+>   %225 = If %204 [%222 %224] : ()
 >   %226 = Block - : ()
->   %227 = If %206 [%224 %226] : ()
->   %228 = Block - : ()
->   %229 = Loop %228 - : ()
->   %230 = Drop [$11] : ()
+>   %227 = Loop %226 - : ()
+>   %228 = Drop [$11] : ()
         total = total + eat(x)
->   %212 = Read copy [$10] : usize
->   %213 = Read copy [$15] : string
->   %214 = Retain %213 Value #0 : ()
->   %215 = Call app/main/eat[] (%213) : usize
->   %216 = Prim Add [%212 %215] : usize
->   %217 = Store [$10] %216 : ()
+>   %210 = Read copy [$10] : usize
+>   %211 = Read copy [$15] : string
+>   %212 = Retain %211 Value #0 : ()
+>   %213 = Call app/main/eat[] (%211) : usize
+>   %214 = Prim Add [%210 %213] : usize
+>   %215 = Store [$10] %214 : ()
     total
->   %231 = Read copy [$10] : usize
+>   %229 = Read copy [$10] : usize
 >   exit sub 0 drops [$6]
 >   exit sub 1 drops [$6 $7]
 >   storage sub 0: $1 slot, $5 slot
 >   storage sub 1: $8 cell, $9 cell
->   loop %229 keeps len [$11] (%199..%230)
+>   loop %227 keeps len [$11] (%197..%228)
 
 fn rounds_cell(n: usize) -> usize:
     let mut xs: List[string] = ["a"]

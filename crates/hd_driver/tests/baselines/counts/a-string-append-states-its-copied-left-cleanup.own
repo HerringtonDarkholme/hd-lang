@@ -8,20 +8,19 @@ fn captured(text: string, suffix: string) -> string:
 >   local $1 suffix: string [param read]
 >   local $2 current: string [read assigned captured captured-assigned]
 >     frame cell [$2]
->   %0 = Retain %30 Entry local $0 #0 : ()
+>   %0 = Retain %29 Entry local $0 #0 : ()
     let current = text
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Box #2 #0 : ()
 >   %4 = Store [$2] %1 : ()
->   %23 = Drop [$0] : ()
->   %24 = Drop [$2] : ()
->   %25 = Intrinsic ParamOwned [1:i32] : bool
->   %26 = Drop [$1] : ()
->   %27 = Block - : ()
->   %28 = If %25 [%27 -] : ()
->   %29 = Release %30 Exit local $1 #2 : ()
->   %30 = Block %20 : string
+>   %23 = Drop [$2] : ()
+>   %24 = Intrinsic ParamOwned [1:i32] : bool
+>   %25 = Drop [$1] : ()
+>   %26 = Block - : ()
+>   %27 = If %24 [%26 -] : ()
+>   %28 = Release %29 Exit local $1 #2 : ()
+>   %29 = Block %20 : string
     let mut append = fn() -> void: current += suffix
     append()
 >   %5 = Read copy [$2] : string
@@ -53,20 +52,19 @@ fn dynamic(text: string, suffix: string) -> string:
 >   local $1 suffix: string [param read]
 >   local $2 current: string [read assigned captured captured-assigned]
 >     frame cell [$2]
->   %0 = Retain %29 Entry local $0 #0 : ()
+>   %0 = Retain %28 Entry local $0 #0 : ()
     let current = text
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Box #2 #0 : ()
 >   %4 = Store [$2] %1 : ()
->   %22 = Drop [$0] : ()
->   %23 = Drop [$2] : ()
->   %24 = Intrinsic ParamOwned [1:i32] : bool
->   %25 = Drop [$1] : ()
->   %26 = Block - : ()
->   %27 = If %24 [%26 -] : ()
->   %28 = Release %29 Exit local $1 #2 : ()
->   %29 = Block %19 : string
+>   %22 = Drop [$2] : ()
+>   %23 = Intrinsic ParamOwned [1:i32] : bool
+>   %24 = Drop [$1] : ()
+>   %25 = Block - : ()
+>   %26 = If %23 [%25 -] : ()
+>   %27 = Release %28 Exit local $1 #2 : ()
+>   %28 = Block %19 : string
     let mut append = fn(suffix: string) -> void: current += suffix
     append(suffix)
 >   %5 = Read copy [$2] : string

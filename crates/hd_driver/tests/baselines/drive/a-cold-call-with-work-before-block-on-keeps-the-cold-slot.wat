@@ -4,8 +4,7 @@
   (import "fixture" "rt:forbid_check" (func $rt:forbid_check))
   (import "fixture" "rt:idle_block" (func $rt:idle_block (result i32)))
   (import "fixture" "rt:wake_mark" (func $rt:wake_mark (param i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 5 funcref))
@@ -39,8 +38,8 @@
       i32.store $heap
       local.get $s.1
       i32.load $heap offset=4
-      local.set $text.1
-      local.get $text.1
+      local.set $text.0
+      local.get $text.0
       local.get $s.1
       i32.load $heap
       i32.eq
@@ -54,19 +53,19 @@
         i32.store $heap
       end
       local.get $s.1
-      local.get $text.1
+      local.get $text.0
       i32.const 8
       i32.mul
       i32.add
-      local.set $log
-      local.get $log
+      local.set $text.1
+      local.get $text.1
       i32.const 65 ;; &"started"
       i32.store $heap offset=16
-      local.get $log
+      local.get $text.1
       i32.const 7
       i32.store $heap offset=20
       local.get $s.1
-      local.get $text.1
+      local.get $text.0
       i32.const 1
       i32.add
       i32.store $heap offset=4
@@ -84,9 +83,9 @@
           local.get $s.1
           i32.load $heap
           call_indirect $table0 (param i32) (result i32 i32)
+          local.set $text.0
           local.set $text.1
-          local.set $log
-          local.get $log
+          local.get $text.1
           br_if 1
           i32.const 0
           if
@@ -121,7 +120,7 @@
       global.set $rewake
       i32.const 0
       if
-        local.get $log
+        local.get $text.1
         if
           i32.const 0
           local.set $s.0
@@ -132,12 +131,12 @@
           if
             i32.const 2
             i32.const 0
-            local.set $text.1
+            local.set $text.0
             local.set $s.0
           else
             i32.const 1
             i32.const 0
-            local.set $text.1
+            local.set $text.0
             local.set $s.0
           end
         end
@@ -146,7 +145,7 @@
         local.set $s.0
       end
       local.get $s.1
-      call $rt:release_ref'1
+      call $rt:release_ref
       i32.const 0
       local.set $s.1
       block
@@ -167,17 +166,15 @@
             br 2
           end
           i32.const 0
-          local.set $text.1
+          local.set $text.0
           br 1
         end
         i32.const 0
-        local.set $text.1
+        local.set $text.0
         br 0
       end
     ;; 10 |     let call: Suspend[i32] = s.put(text)
-      local.get $text.0
-      call $rt:release_ref'2
     end
-    local.get $text.1
+    local.get $text.0
   )
 )

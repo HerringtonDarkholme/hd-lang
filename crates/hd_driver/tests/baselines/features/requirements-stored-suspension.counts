@@ -27,7 +27,6 @@ fn fetch!(key: string) -> string:
 >   release counted reference (last use)
 >   release string (last use)
 >   release string (last use)
->   release string (last use)
 > app/main/fetch
 >   release string (cancelled)
     key + "?"
@@ -51,13 +50,11 @@ fn later!(key: string) -> usize:
     let mut pending = fetch(key)
 > app/main/later
 >   release counted reference (last use)
->   release string (last use)
     pending!().len()
 >   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release Suspend[string] (cancelled)
->   release string (last use)
 >   release Suspend[string] (last use)
 
 fn blocking(key: string) -> usize:
@@ -81,7 +78,6 @@ fn bound!(s: string) -> usize:
 >   release counted reference (last use)
 >   release app.main.Tag (last use)
 >   release Suspend[usize] (last use)
->   release string (last use)
 > app/main/bound
 >   release string (cancelled)
 >   release counted reference (last use)
@@ -91,7 +87,6 @@ fn bound!(s: string) -> usize:
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release Suspend[usize] (cancelled)
->   release string (last use)
 
 # Keep the frame path live: the stored closure can wait.
 fn pause!() -> void:

@@ -4,10 +4,10 @@
   (import "fixture" "handle_call[Teller, string]" (func $"handle_call[Teller, string]" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -224,21 +224,6 @@
             local.get $t1
             i32.const 0
             i32.store $heap offset=24
-            local.get $t1
-            i32.load $heap offset=8
-            local.tee $frame'2
-            if
-              local.get $frame'2
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $frame'2
-                call $rt:release_ref'2
-              end
-            end
             i32.const 0
             local.set $frame'2
             i32.const 1
@@ -251,21 +236,6 @@
           local.get $t1
           i32.const 0
           i32.store $heap offset=20
-          local.get $t1
-          i32.load $heap offset=8
-          local.tee $frame'2
-          if
-            local.get $frame'2
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $frame'2
-              call $rt:release_ref'2
-            end
-          end
           local.get $t3
           local.set $frame'2
         end
@@ -1092,25 +1062,6 @@
           local.get $t1
           i32.const 0
           i32.store $heap offset=44
-          local.get $t1
-          i32.load $heap offset=8
-          local.get $t1
-          i32.load $heap offset=12
-          local.get $t1
-          i32.load $heap offset=16
-          local.get $t1
-          i32.load $heap offset=20
-          local.get $t1
-          i64.load $heap offset=24
-          local.get $t1
-          i32.load $heap offset=32
-          local.get $t1
-          i32.load $heap offset=36
-          local.get $t1
-          i32.load $heap offset=40
-          local.get $t1
-          i32.load $heap offset=44
-          call $"release_value[std.remote.Served]"
           local.get $t10
           local.set $t4
         end
@@ -1803,25 +1754,6 @@
           local.get $t1
           i32.const 0
           i32.store $heap offset=44
-          local.get $t1
-          i32.load $heap offset=4
-          local.get $t1
-          i32.load $heap offset=8
-          local.get $t1
-          i32.load $heap offset=12
-          local.get $t1
-          i32.load $heap offset=16
-          local.get $t1
-          i64.load $heap offset=24
-          local.get $t1
-          i32.load $heap offset=32
-          local.get $t1
-          i32.load $heap offset=36
-          local.get $t1
-          i32.load $heap offset=40
-          local.get $t1
-          i32.load $heap offset=44
-          call $"release_value[std.remote.Served]"
           local.get $t10
           local.set $t4
         end

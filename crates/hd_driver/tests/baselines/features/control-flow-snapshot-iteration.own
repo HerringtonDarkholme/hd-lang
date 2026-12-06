@@ -14,13 +14,12 @@ fn doubled(values: List[string]) -> List[string]:
 >   local $4 $pos: usize [assigned]
 >   local $5 $end: usize [assigned]
 >   local $6 v: string [read assigned]
->   %0 = Retain %40 Entry local $0 #0 : ()
+>   %0 = Retain %39 Entry local $0 #0 : ()
     let mut out = values
 >   %1 = Read move [$0] : List[string]
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [$1] %1 : ()
->   %39 = Drop [$0] : ()
->   %40 = Block %37 : List[string]
+>   %39 = Block %37 : List[string]
     for v in out:
 >   %4 = Read copy [$1] : List[string]
 >   %5 = Retain %4 Value #0 : ()
@@ -70,16 +69,14 @@ fn cursor_then_push(values: List[string], s: string) -> usize:
 >   local $3 cursor: ListIter[string] [read assigned captured captured-assigned]
 >   local $4 first: string [read assigned]
 >   local $6 self: List[string] [read]
->   %0 = Retain %52 Entry local $0 #0 : ()
->   %1 = Retain %52 Entry local $1 #0 : ()
+>   %0 = Retain %50 Entry local $0 #0 : ()
+>   %1 = Retain %50 Entry local $1 #0 : ()
     let mut items = values
 >   %2 = Read move [$0] : List[string]
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = Store [$2] %2 : ()
 >   %16 = Box #3 #0 : ()
->   %50 = Drop [$0] : ()
->   %51 = Drop [$1] : ()
->   %52 = Block %47 : usize
+>   %50 = Block %47 : usize
     let mut cursor = items.iter()
 >   %5 = Read copy [$2] : List[string]
 >   %6 = Retain %5 Value #0 : ()

@@ -111,13 +111,12 @@ fn shouted(prices: List[string]) -> List[string]:
 >   local $2 $len: usize [assigned]
 >   local $3 $pos: usize [assigned]
 >   local $4 p: &mut string [read assigned]
->   %0 = Retain %38 Entry local $0 #0 : ()
+>   %0 = Retain %37 Entry local $0 #0 : ()
     let mut out = prices
 >   %1 = Read move [$0] : List[string]
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [$1] %1 : ()
->   %37 = Drop [$0] : ()
->   %38 = Block %35 : List[string]
+>   %37 = Block %35 : List[string]
     for p in &mut out:
 >   %4 = Read borrow [$1] : List[string]
 >   %5 = Intrinsic ListLen [%4] : usize

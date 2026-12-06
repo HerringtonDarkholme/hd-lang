@@ -20,16 +20,16 @@ fn take![T < 'static](value: T) -> T $ Clock:
 > std/rt_tests.stage_case/take
 >   local $0 value: T [param read captured]
 >   local $1 count: i64 [read]
->   %0 = Retain %29 Cold local $0 #0 : ()
->   %1 = Retain %29 Entry local $0 #0 : ()
->   %5 = Retain %29 Cold referent $0 #8 : ()
->   %6 = Release %29 FrameDrop referent $0 #2 : ()
->   %7 = Release %29 Exit referent $0 #8 : ()
+>   %0 = Retain %28 Cold local $0 #0 : ()
+>   %1 = Retain %28 Entry local $0 #0 : ()
+>   %5 = Retain %28 Cold referent $0 #8 : ()
+>   %6 = Release %28 FrameDrop referent $0 #2 : ()
+>   %7 = Release %28 Exit referent $0 #8 : ()
     _ := same(&value, &value)
->   %2 = Retain %29 Cold row #0 : ()
->   %3 = Retain %29 Materialize row #0 : ()
->   %4 = Release %29 FrameDrop row #2 : ()
->   %8 = Release %29 FrameDrop child #2 : ()
+>   %2 = Retain %28 Cold row #0 : ()
+>   %3 = Retain %28 Materialize row #0 : ()
+>   %4 = Release %28 FrameDrop row #2 : ()
+>   %8 = Release %28 FrameDrop child #2 : ()
 >   %9 = Box #0 #1 : ()
 >   %10 = Ref local [$0] : &T
 >   %11 = Coerce %10 [Weaken -] : &T
@@ -37,13 +37,12 @@ fn take![T < 'static](value: T) -> T $ Clock:
 >   %13 = Call std/rt_tests.stage_case/same[T] (%11, %12) : bool
 >   %14 = Drop [%12] : ()
 >   %15 = Drop [%11] : ()
->   %28 = Drop [$0] : ()
->   %29 = Block %25 : T
->   %33 = Intrinsic ParamOwned [0:i32] : bool
->   %34 = Drop [$0] : ()
->   %35 = Block - : ()
->   %36 = If %33 [%35 -] : ()
->   %37 = Block - : ()
+>   %28 = Block %25 : T
+>   %32 = Intrinsic ParamOwned [0:i32] : bool
+>   %33 = Drop [$0] : ()
+>   %34 = Block - : ()
+>   %35 = If %32 [%34 -] : ()
+>   %36 = Block - : ()
     sleep!(ms(1))
 >   %16 = Store [$1] 1:i64 : ()
 >   %17 = Read copy [$1] : i64
@@ -61,13 +60,12 @@ fn take![T < 'static](value: T) -> T $ Clock:
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 cell
 >   cancel %22 releases [%2147483648 %4294967295]
->   cancel %29 releases [%16 %33]
+>   cancel %28 releases [%16 %32]
 
 @cold
 > std/rt_tests.stage_case/stack
 >   local $0 value: T [param read captured]
->   local $1 $temporary_owner: bool [read assigned]
->   %1 = Retain %16 Entry local $0 #0 : ()
+>   %1 = Retain %12 Entry local $0 #0 : ()
 fn stack[T](value: T) -> T:
     _ := same(&value, &value)
 >   %0 = FlagSet [$0] #1 : ()
@@ -78,11 +76,7 @@ fn stack[T](value: T) -> T:
 >   %6 = Call std/rt_tests.stage_case/same[T] (%4, %5) : bool
 >   %7 = Drop [%5] : ()
 >   %8 = Drop [%4] : ()
->   %12 = Read copy [$1] : bool
->   %13 = Drop [$0] : ()
->   %14 = Block - : ()
->   %15 = If %12 [%14 -] : ()
->   %16 = Block %10 : T
+>   %12 = Block %10 : T
     value
 >   %9 = FlagClear [$0] #1 : ()
 >   %10 = Read move [$0] : T
@@ -93,13 +87,12 @@ fn stack[T](value: T) -> T:
 @cold
 > std/rt_tests.stage_case/direct
 >   local $0 value: T [param read]
->   %0 = Retain %4 Entry local $0 #0 : ()
+>   %0 = Retain %3 Entry local $0 #0 : ()
 fn direct[T](value: T) -> T:
     value
 >   %1 = Read move [$0] : T
 >   %2 = Intrinsic Empty [] : ()
->   %3 = Drop [$0] : ()
->   %4 = Block %1 : T
+>   %3 = Block %1 : T
 >   exit sub 0 drops [$0]
 
 pub fn main!() -> void $ Console + Clock:

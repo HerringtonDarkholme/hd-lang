@@ -100,7 +100,7 @@ fn lbl(n: i64) -> Label:
 @str_prefix
 > app/main/sql
 >   local $0 t: Template[i64] [param read]
->   %0 = Retain %7 Entry local $0 #0 : ()
+>   %0 = Retain %6 Entry local $0 #0 : ()
 fn sql(t: Template[i64]) -> Query:
     Query { text: t.raw_parts, params: t.values }
 >   %1 = Read move [$0 .raw_parts] : List[string]
@@ -108,8 +108,7 @@ fn sql(t: Template[i64]) -> Query:
 >   %3 = Read move [$0 .values] : List[i64]
 >   %4 = Intrinsic Empty [] : ()
 >   %5 = NewStruct [%1 %3] : Query
->   %6 = Drop [$0] : ()
->   %7 = Block %5 : Query
+>   %6 = Block %5 : Query
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 
@@ -180,7 +179,7 @@ fn tagged(s: string) -> usize:
 > app/main/tagged
 >   local $0 s: string [param read]
 >   local $1 t: Template[string] [read]
->   %0 = Retain %17 Entry local $0 #0 : ()
+>   %0 = Retain %16 Entry local $0 #0 : ()
     tag"<$s>"
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
@@ -197,7 +196,6 @@ fn tagged(s: string) -> usize:
 >   %13 = Block - : usize
 >   %14 = Scope %13 [] : usize
 >   %15 = Drop [$1] : ()
->   %16 = Drop [$0] : ()
->   %17 = Block %14 : usize
+>   %16 = Block %14 : usize
 >   exit sub 0 drops [$0]
 >   summary kept [$0]

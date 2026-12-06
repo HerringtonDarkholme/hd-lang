@@ -15,7 +15,6 @@ fn fetch!(key: string) -> string:
 >   release counted reference (last use)
 >   release string (last use)
 >   release string (last use)
->   release string (last use)
 > app/main/fetch
 >   release string (cancelled)
 > app/main/fetch
@@ -28,11 +27,9 @@ fn all!(keys: List[string]) -> usize:
 > app/main/all
 >   retain string (stored)
 >   release List[string] (last use)
->   release List[string] (last use)
     results := join!(tasks...)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release List[string] (last use)
     let mut n = 0
     for r in &results:
 >   release List[string] (last use)

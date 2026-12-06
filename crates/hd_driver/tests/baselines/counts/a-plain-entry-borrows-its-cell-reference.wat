@@ -15,7 +15,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 17 funcref))
-  (func $"impl Update[string] for Sink.update" (param $self i32) (param $value.0 i32) (param $value.1 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $"impl Update[string] for Sink.update" (param $self i32) (param $value.0 i32) (param $value.1 i32) (local $t1 i32) (local $t0 i32)
     ;; 11 |         self.text = value
     block
       local.get $value.0
@@ -28,18 +28,16 @@
       local.set $value.1
       local.get $self
       i32.load $heap
-      local.set $value.1
+      local.set $value.0
       local.get $self
       i32.load $heap offset=4
-      local.set $t2
+      local.set $value.1
       local.get $self
       local.get $t1
       i32.store $heap
       local.get $self
       local.get $t0
       i32.store $heap offset=4
-      local.get $value.1
-      call $rt:release_ref'1
       local.get $value.0
       call $rt:release_ref'1
     end

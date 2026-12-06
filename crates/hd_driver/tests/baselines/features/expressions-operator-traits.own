@@ -102,18 +102,17 @@ fn sum[T < Add[Out = T]](items: List[T], zero: T) -> T:
 >   local $5 $pos: usize [assigned]
 >   local $6 $end: usize [assigned]
 >   local $7 item: T [read assigned]
->   %0 = Retain %42 Entry local $1 #0 : ()
+>   %0 = Retain %41 Entry local $1 #0 : ()
     let total = zero
 >   %1 = Read move [$1] : T
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [$2] %1 : ()
->   %36 = Drop [$1] : ()
->   %37 = Intrinsic ParamOwned [0:i32] : bool
->   %38 = Drop [$0] : ()
->   %39 = Block - : ()
->   %40 = If %37 [%39 -] : ()
->   %41 = Release %42 Exit local $0 #2 : ()
->   %42 = Block %34 : T
+>   %36 = Intrinsic ParamOwned [0:i32] : bool
+>   %37 = Drop [$0] : ()
+>   %38 = Block - : ()
+>   %39 = If %36 [%38 -] : ()
+>   %40 = Release %41 Exit local $0 #2 : ()
+>   %41 = Block %34 : T
     for item in items:
 >   %4 = Read borrow [$0] : List[T]
 >   %5 = Intrinsic ListLen [%4] : usize

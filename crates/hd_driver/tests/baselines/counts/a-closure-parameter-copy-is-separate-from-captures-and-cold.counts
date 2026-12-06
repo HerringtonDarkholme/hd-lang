@@ -10,8 +10,6 @@ fn plain(captured: string) -> (fn(string) -> (string, string)):
 > app/main/plain
 >   retain string (stored)
 >   retain string (stored)
->   release string (last use)
->   release string (last use)
 
 fn cold_capture(captured: string) -> (fn!(string) -> (string, string)):
     fn!(value: string) -> (string, string): (captured, value)
@@ -20,8 +18,6 @@ fn cold_capture(captured: string) -> (fn!(string) -> (string, string)):
 > app/main/cold_capture
 >   retain string (stored)
 >   retain string (stored)
->   release string (last use)
->   release string (last use)
 > app/main/cold_capture
 >   release (string, string) [0.0, 1.0] (cancelled)
 > app/main/cold_capture

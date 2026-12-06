@@ -2,7 +2,6 @@
 == @build: dev
 (module
   (import "fixture" "impl[T < Lane, N < const usize] Simd[T, N].from_list[u8, 16]" (func $"impl[T < Lane, N < const usize] Simd[T, N].from_list[u8, 16]" (param i32) (result v128)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (func $bytes (result v128) (local $t0 v128)
     ;; 10 |     Simd::[u8, 16]::from_list([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 255])
     v128.const i32x4 0x03020100 0x07060504 0x0b0a0908 0xff0e0d0c
@@ -19,8 +18,6 @@
       local.get $t0
       call $"impl[T < Lane, N < const usize] Simd[T, N].from_list[u8, 16]"
       local.set $t1
-      local.get $values
-      call $rt:release_ref
     end
     local.get $t1
   )

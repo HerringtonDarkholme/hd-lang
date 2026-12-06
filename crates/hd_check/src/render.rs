@@ -497,6 +497,32 @@ pub fn render(names: &Names<'_>, b: &Body, fields: &FieldNames<'_>) -> String {
             let _ = writeln!(o, "  exit sub {s} drops [{}]", locals.join(" "));
         }
     }
+    // The exit chains, per sub-body: each node's block and the one it runs
+    // next, then each way in and its node (`Body::exit_tree`).
+    for s in 0..b.sub_root.len() {
+        let block = |k: u32| {
+            (b.exit_tree.get(k as usize))
+                .map_or_else(|| "out".to_string(), |n| format!("%{}", n[1]))
+        };
+        let nodes: Vec<String> = (0u32..)
+            .zip(&b.exit_tree)
+            .filter(|(_, n)| n[0] as usize == s)
+            .map(|(k, n)| format!("{} -> {}", block(k), block(n[2])))
+            .collect();
+        if nodes.is_empty() {
+            continue;
+        }
+        let _ = writeln!(o, "  exit sub {s} nodes: {}", nodes.join(", "));
+        let entries: Vec<String> = (b.exits.iter())
+            .filter(|e| {
+                b.exit_tree
+                    .get(e.1 as usize)
+                    .is_some_and(|n| n[0] as usize == s)
+            })
+            .map(|&(x, k)| format!("%{x} -> {}", block(k)))
+            .collect();
+        let _ = writeln!(o, "  exit sub {s} entries: {}", entries.join(", "));
+    }
     // Where each local lives, per sub-body (`Body::storage`).
     for s in 0..b.sub_root.len() {
         let locals: Vec<String> = b

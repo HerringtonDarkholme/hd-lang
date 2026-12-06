@@ -34,7 +34,7 @@ fn moved(x: S1) -> S0:
 >   local $0 x: ((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string)) [param read]
 >   local $1 $temporary_owner: bool [read assigned]
 >   local $2 $temporary_owner: bool [read assigned]
->   %3 = Retain %36 Entry local $0 #0 : ()
+>   %3 = Retain %23 Entry local $0 #0 : ()
     return x._0
 >   %0 = FlagSet [$0 .0] #2 : ()
 >   %1 = Intrinsic ParamOwned [0:i32] : bool
@@ -57,21 +57,8 @@ fn moved(x: S1) -> S0:
 >   %19 = If %7 [%18 -] : ()
 >   %20 = FlagClear [$0] #1 : ()
 >   %21 = FlagClear [$0 .0] #2 : ()
->   %22 = Read copy [$1] : bool
->   %23 = Drop [$0] : ()
->   %24 = Read copy [$2] : bool
->   %25 = Read copy [$2] : bool
->   %26 = Drop [$0 .0] : ()
->   %27 = Block - : ()
->   %28 = If %25 [%27 -] : ()
->   %29 = Drop [$0 .1] : ()
->   %30 = Block - : ()
->   %31 = Block - : ()
->   %32 = If %24 [%30 %31] : ()
->   %33 = Block - : ()
->   %34 = If %22 [%33 -] : ()
->   %35 = Return %4 : never
->   %36 = Block - : (string, string, string, string, string, string, string, string, string)
+>   %22 = Return %4 : never
+>   %23 = Block - : (string, string, string, string, string, string, string, string, string)
 >   exit sub 0 drops [$0]
 
 fn copied(x: &S1) -> S0:
@@ -104,7 +91,7 @@ fn borrowed['a](x: B2['a]) -> B1['a]:
 >   local $0 x: (((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string)), ((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string))) [param read]
 >   local $1 $temporary_owner: bool [read assigned]
 >   local $2 $temporary_owner: bool [read assigned]
->   %3 = Retain %36 Entry local $0 #0 : ()
+>   %3 = Retain %23 Entry local $0 #0 : ()
     return x._0
 >   %0 = FlagSet [$0 .0] #2 : ()
 >   %1 = Intrinsic ParamOwned [0:i32] : bool
@@ -127,21 +114,8 @@ fn borrowed['a](x: B2['a]) -> B1['a]:
 >   %19 = If %7 [%18 -] : ()
 >   %20 = FlagClear [$0] #1 : ()
 >   %21 = FlagClear [$0 .0] #2 : ()
->   %22 = Read copy [$1] : bool
->   %23 = Drop [$0] : ()
->   %24 = Read copy [$2] : bool
->   %25 = Read copy [$2] : bool
->   %26 = Drop [$0 .0] : ()
->   %27 = Block - : ()
->   %28 = If %25 [%27 -] : ()
->   %29 = Drop [$0 .1] : ()
->   %30 = Block - : ()
->   %31 = Block - : ()
->   %32 = If %24 [%30 %31] : ()
->   %33 = Block - : ()
->   %34 = If %22 [%33 -] : ()
->   %35 = Return %4 : never
->   %36 = Block - : ((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string))
+>   %22 = Return %4 : never
+>   %23 = Block - : ((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string))
 >   exit sub 0 drops [$0]
 == @build: checked
 # @dump: wat counts own
@@ -178,7 +152,7 @@ fn moved(x: S1) -> S0:
 >   local $0 x: ((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string)) [param read]
 >   local $1 $temporary_owner: bool [read assigned]
 >   local $2 $temporary_owner: bool [read assigned]
->   %3 = Retain %36 Entry local $0 #0 : ()
+>   %3 = Retain %23 Entry local $0 #0 : ()
     return x._0
 >   %0 = FlagSet [$0 .0] #2 : ()
 >   %1 = Intrinsic ParamOwned [0:i32] : bool
@@ -201,21 +175,8 @@ fn moved(x: S1) -> S0:
 >   %19 = If %7 [%18 -] : ()
 >   %20 = FlagClear [$0] #1 : ()
 >   %21 = FlagClear [$0 .0] #2 : ()
->   %22 = Read copy [$1] : bool
->   %23 = Drop [$0] : ()
->   %24 = Read copy [$2] : bool
->   %25 = Read copy [$2] : bool
->   %26 = Drop [$0 .0] : ()
->   %27 = Block - : ()
->   %28 = If %25 [%27 -] : ()
->   %29 = Drop [$0 .1] : ()
->   %30 = Block - : ()
->   %31 = Block - : ()
->   %32 = If %24 [%30 %31] : ()
->   %33 = Block - : ()
->   %34 = If %22 [%33 -] : ()
->   %35 = Return %4 : never
->   %36 = Block - : (string, string, string, string, string, string, string, string, string)
+>   %22 = Return %4 : never
+>   %23 = Block - : (string, string, string, string, string, string, string, string, string)
 >   exit sub 0 drops [$0]
 
 fn copied(x: &S1) -> S0:
@@ -248,7 +209,7 @@ fn borrowed['a](x: B2['a]) -> B1['a]:
 >   local $0 x: (((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string)), ((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string))) [param read]
 >   local $1 $temporary_owner: bool [read assigned]
 >   local $2 $temporary_owner: bool [read assigned]
->   %3 = Retain %36 Entry local $0 #0 : ()
+>   %3 = Retain %23 Entry local $0 #0 : ()
     return x._0
 >   %0 = FlagSet [$0 .0] #2 : ()
 >   %1 = Intrinsic ParamOwned [0:i32] : bool
@@ -271,21 +232,8 @@ fn borrowed['a](x: B2['a]) -> B1['a]:
 >   %19 = If %7 [%18 -] : ()
 >   %20 = FlagClear [$0] #1 : ()
 >   %21 = FlagClear [$0 .0] #2 : ()
->   %22 = Read copy [$1] : bool
->   %23 = Drop [$0] : ()
->   %24 = Read copy [$2] : bool
->   %25 = Read copy [$2] : bool
->   %26 = Drop [$0 .0] : ()
->   %27 = Block - : ()
->   %28 = If %25 [%27 -] : ()
->   %29 = Drop [$0 .1] : ()
->   %30 = Block - : ()
->   %31 = Block - : ()
->   %32 = If %24 [%30 %31] : ()
->   %33 = Block - : ()
->   %34 = If %22 [%33 -] : ()
->   %35 = Return %4 : never
->   %36 = Block - : ((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string))
+>   %22 = Return %4 : never
+>   %23 = Block - : ((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string))
 >   exit sub 0 drops [$0]
 == @build: release
 # @dump: wat counts own
@@ -324,7 +272,7 @@ fn moved(x: S1) -> S0:
 >   local $0 x: ((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string)) [param read]
 >   local $1 $temporary_owner: bool [read assigned]
 >   local $2 $temporary_owner: bool [read assigned]
->   %3 = Retain %36 Entry local $0 #0 : ()
+>   %3 = Retain %23 Entry local $0 #0 : ()
     return x._0
 >   %0 = FlagSet [$0 .0] #2 : ()
 >   %1 = Intrinsic ParamOwned [0:i32] : bool
@@ -347,21 +295,8 @@ fn moved(x: S1) -> S0:
 >   %19 = If %7 [%18 -] : ()
 >   %20 = FlagClear [$0] #1 : ()
 >   %21 = FlagClear [$0 .0] #2 : ()
->   %22 = Read copy [$1] : bool
->   %23 = Drop [$0] : ()
->   %24 = Read copy [$2] : bool
->   %25 = Read copy [$2] : bool
->   %26 = Drop [$0 .0] : ()
->   %27 = Block - : ()
->   %28 = If %25 [%27 -] : ()
->   %29 = Drop [$0 .1] : ()
->   %30 = Block - : ()
->   %31 = Block - : ()
->   %32 = If %24 [%30 %31] : ()
->   %33 = Block - : ()
->   %34 = If %22 [%33 -] : ()
->   %35 = Return %4 : never
->   %36 = Block - : (string, string, string, string, string, string, string, string, string)
+>   %22 = Return %4 : never
+>   %23 = Block - : (string, string, string, string, string, string, string, string, string)
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 
@@ -396,7 +331,7 @@ fn borrowed['a](x: B2['a]) -> B1['a]:
 >   local $0 x: (((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string)), ((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string))) [param read]
 >   local $1 $temporary_owner: bool [read assigned]
 >   local $2 $temporary_owner: bool [read assigned]
->   %3 = Retain %36 Entry local $0 #0 : ()
+>   %3 = Retain %23 Entry local $0 #0 : ()
     return x._0
 >   %0 = FlagSet [$0 .0] #2 : ()
 >   %1 = Intrinsic ParamOwned [0:i32] : bool
@@ -419,21 +354,8 @@ fn borrowed['a](x: B2['a]) -> B1['a]:
 >   %19 = If %7 [%18 -] : ()
 >   %20 = FlagClear [$0] #1 : ()
 >   %21 = FlagClear [$0 .0] #2 : ()
->   %22 = Read copy [$1] : bool
->   %23 = Drop [$0] : ()
->   %24 = Read copy [$2] : bool
->   %25 = Read copy [$2] : bool
->   %26 = Drop [$0 .0] : ()
->   %27 = Block - : ()
->   %28 = If %25 [%27 -] : ()
->   %29 = Drop [$0 .1] : ()
->   %30 = Block - : ()
->   %31 = Block - : ()
->   %32 = If %24 [%30 %31] : ()
->   %33 = Block - : ()
->   %34 = If %22 [%33 -] : ()
->   %35 = Return %4 : never
->   %36 = Block - : ((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string))
+>   %22 = Return %4 : never
+>   %23 = Block - : ((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string))
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 == @build: release checked
@@ -473,7 +395,7 @@ fn moved(x: S1) -> S0:
 >   local $0 x: ((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string)) [param read]
 >   local $1 $temporary_owner: bool [read assigned]
 >   local $2 $temporary_owner: bool [read assigned]
->   %3 = Retain %36 Entry local $0 #0 : ()
+>   %3 = Retain %23 Entry local $0 #0 : ()
     return x._0
 >   %0 = FlagSet [$0 .0] #2 : ()
 >   %1 = Intrinsic ParamOwned [0:i32] : bool
@@ -496,21 +418,8 @@ fn moved(x: S1) -> S0:
 >   %19 = If %7 [%18 -] : ()
 >   %20 = FlagClear [$0] #1 : ()
 >   %21 = FlagClear [$0 .0] #2 : ()
->   %22 = Read copy [$1] : bool
->   %23 = Drop [$0] : ()
->   %24 = Read copy [$2] : bool
->   %25 = Read copy [$2] : bool
->   %26 = Drop [$0 .0] : ()
->   %27 = Block - : ()
->   %28 = If %25 [%27 -] : ()
->   %29 = Drop [$0 .1] : ()
->   %30 = Block - : ()
->   %31 = Block - : ()
->   %32 = If %24 [%30 %31] : ()
->   %33 = Block - : ()
->   %34 = If %22 [%33 -] : ()
->   %35 = Return %4 : never
->   %36 = Block - : (string, string, string, string, string, string, string, string, string)
+>   %22 = Return %4 : never
+>   %23 = Block - : (string, string, string, string, string, string, string, string, string)
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 
@@ -545,7 +454,7 @@ fn borrowed['a](x: B2['a]) -> B1['a]:
 >   local $0 x: (((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string)), ((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string))) [param read]
 >   local $1 $temporary_owner: bool [read assigned]
 >   local $2 $temporary_owner: bool [read assigned]
->   %3 = Retain %36 Entry local $0 #0 : ()
+>   %3 = Retain %23 Entry local $0 #0 : ()
     return x._0
 >   %0 = FlagSet [$0 .0] #2 : ()
 >   %1 = Intrinsic ParamOwned [0:i32] : bool
@@ -568,20 +477,7 @@ fn borrowed['a](x: B2['a]) -> B1['a]:
 >   %19 = If %7 [%18 -] : ()
 >   %20 = FlagClear [$0] #1 : ()
 >   %21 = FlagClear [$0 .0] #2 : ()
->   %22 = Read copy [$1] : bool
->   %23 = Drop [$0] : ()
->   %24 = Read copy [$2] : bool
->   %25 = Read copy [$2] : bool
->   %26 = Drop [$0 .0] : ()
->   %27 = Block - : ()
->   %28 = If %25 [%27 -] : ()
->   %29 = Drop [$0 .1] : ()
->   %30 = Block - : ()
->   %31 = Block - : ()
->   %32 = If %24 [%30 %31] : ()
->   %33 = Block - : ()
->   %34 = If %22 [%33 -] : ()
->   %35 = Return %4 : never
->   %36 = Block - : ((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string))
+>   %22 = Return %4 : never
+>   %23 = Block - : ((&string, &string, &string, &string, &string, &string, &string, &string, &string), (&string, &string, &string, &string, &string, &string, &string, &string, &string))
 >   exit sub 0 drops [$0]
 >   summary kept [$0]

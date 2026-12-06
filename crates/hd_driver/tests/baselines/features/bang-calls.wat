@@ -216,13 +216,6 @@
                 call $rt:release_ref'1
               end
             end
-            local.get $t1
-            i32.load $heap
-            local.tee $t1
-            if
-              local.get $t1
-              call $rt:release_ref'1
-            end
             i32.const 0
             local.set $s.0
             i32.const 1
@@ -253,13 +246,6 @@
               local.get $t4
               call $rt:release_ref'2
             end
-          end
-          local.get $t1
-          i32.load $heap
-          local.tee $t1
-          if
-            local.get $t1
-            call $rt:release_ref'1
           end
         end
         local.get $s.0
@@ -714,20 +700,6 @@
                 call $rt:release_ref'1
               end
             end
-            local.get $t1
-            i32.load $heap
-            local.tee $a.1
-            if
-              local.get $a.1
-              call $rt:release_ref'1
-            end
-            local.get $t1
-            i32.load $heap offset=8
-            local.tee $t1
-            if
-              local.get $t1
-              call $rt:release_ref'1
-            end
             i32.const 0
             local.set $a.1
             i32.const 1
@@ -758,20 +730,6 @@
               local.get $b.0
               call $rt:release_ref'2
             end
-          end
-          local.get $t1
-          i32.load $heap
-          local.tee $b.0
-          if
-            local.get $b.0
-            call $rt:release_ref'1
-          end
-          local.get $t1
-          i32.load $heap offset=8
-          local.tee $t1
-          if
-            local.get $t1
-            call $rt:release_ref'1
           end
         end
         local.get $a.1
@@ -1472,36 +1430,22 @@
             i32.store $heap offset=16
             local.get $t1
             i32.load $heap offset=20
-            local.tee $t4
+            local.tee $t5
             if
-              local.get $t4
+              local.get $t5
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $t4
+                local.get $t5
                 call $rt:release_ref'2
               end
             end
             local.get $t1
             i32.const 0
             i32.store $heap offset=20
-            local.get $t1
-            i32.load $heap
-            local.tee $t4
-            if
-              local.get $t4
-              call $rt:release_ref'1
-            end
-            local.get $t1
-            i32.load $heap offset=8
-            local.tee $t3
-            if
-              local.get $t3
-              call $rt:release_ref'1
-            end
             i32.const 1
             local.set $t6
             br 1
@@ -1614,20 +1558,6 @@
           i32.add
           local.set $a.0
     ;; 16 |     let (x, y) = join!(label(a), label(b))
-          local.get $t1
-          i32.load $heap
-          local.tee $a.1
-          if
-            local.get $a.1
-            call $rt:release_ref'1
-          end
-          local.get $t1
-          i32.load $heap offset=8
-          local.tee $a.1
-          if
-            local.get $a.1
-            call $rt:release_ref'1
-          end
         end
         local.get $t1
         i32.load $heap offset=44
@@ -2021,7 +1951,7 @@
     end
     local.get $t0
   )
-  (func $label'1 (param $frame i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $label'1 (param $frame i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 9 |     pause!()
     global.get $stack
     global.get $stack_limit
@@ -2198,14 +2128,14 @@
           local.get $t3
           i32.const 1
           i32.add
-          local.tee $s.0
+          local.tee $t1
           call $rt:str
+          local.tee $s.0
           local.tee $t5
-          local.tee $t6
           local.get $s.1
           local.get $t3
           call $rt:memory_copy/0/0
-          local.get $t6
+          local.get $t5
           local.get $t3
           i32.add
           i32.const 33
@@ -2216,15 +2146,8 @@
             local.get $s.1
             call $rt:release_ref'1
           end
-          local.get $t1
-          i32.load $heap
-          local.tee $t3
-          if
-            local.get $t3
-            call $rt:release_ref'1
-          end
-          local.get $t5
           local.get $s.0
+          local.get $t1
           local.set $t3
           local.set $s.1
         end

@@ -16,12 +16,12 @@ std/rt_tests.stage_case/wait
   local $14 $temporary_owner: bool [read assigned]
   %0 = Intrinsic ParamOwned [0:i32] : bool
   %1 = Store [$14] %0 : ()
-  %2 = Retain %132 Cold local $1 #0 : ()
-  %3 = Retain %132 Entry local $1 #0 : ()
-  %4 = Retain %132 Cold row #0 : ()
-  %5 = Retain %132 Materialize row #0 : ()
-  %6 = Release %132 FrameDrop row #2 : ()
-  %7 = Release %132 FrameDrop child #2 : ()
+  %2 = Retain %127 Cold local $1 #0 : ()
+  %3 = Retain %127 Entry local $1 #0 : ()
+  %4 = Retain %127 Cold row #0 : ()
+  %5 = Retain %127 Materialize row #0 : ()
+  %6 = Release %127 FrameDrop row #2 : ()
+  %7 = Release %127 FrameDrop child #2 : ()
   %8 = Read copy [$2] : bool
   %9 = NewStruct ["x"] : Item
   %10 = Store [$4] %9 : ()
@@ -141,24 +141,19 @@ std/rt_tests.stage_case/wait
   %124 = If %121 [%123 -] : ()
   %125 = FlagClear [$0] #14 : ()
   %126 = Drop [$1] : ()
-  %127 = Read copy [$14] : bool
-  %128 = Drop [$0] : ()
-  %129 = Block - : ()
-  %130 = If %127 [%129 -] : ()
-  %131 = Drop [$1] : ()
-  %132 = Block - : ()
-  %140 = Intrinsic ParamOwned [0:i32] : bool
-  %141 = Read copy [$14] : bool
-  %142 = Drop [$0] : ()
-  %143 = Block - : ()
-  %144 = If %141 [%143 -] : ()
-  %145 = Block - : ()
-  %146 = If %140 [%145 -] : ()
-  %147 = Intrinsic ParamOwned [1:i32] : bool
-  %148 = Drop [$1] : ()
-  %149 = Block - : ()
-  %150 = If %147 [%149 -] : ()
-  %151 = Block - : ()
+  %127 = Block - : ()
+  %135 = Intrinsic ParamOwned [0:i32] : bool
+  %136 = Read copy [$14] : bool
+  %137 = Drop [$0] : ()
+  %138 = Block - : ()
+  %139 = If %136 [%138 -] : ()
+  %140 = Block - : ()
+  %141 = If %135 [%140 -] : ()
+  %142 = Intrinsic ParamOwned [1:i32] : bool
+  %143 = Drop [$1] : ()
+  %144 = Block - : ()
+  %145 = If %142 [%144 -] : ()
+  %146 = Block - : ()
   exit sub 0 drops [$0 $1]
-  cancel %72 releases [%2147483662 %133 %2147483649 %4294967295]
-  cancel %132 releases [%16 %140 %16 %147]
+  cancel %72 releases [%2147483662 %128 %2147483649 %4294967295]
+  cancel %127 releases [%16 %135 %16 %142]

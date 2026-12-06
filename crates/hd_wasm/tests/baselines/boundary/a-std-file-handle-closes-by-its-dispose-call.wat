@@ -304,9 +304,6 @@
           local.get $t1
           local.get $file.0
           i32.store $heap offset=4
-          local.get $t1
-          i32.load $heap
-          call $rt:release_ref
         end
         local.get $frame
         if

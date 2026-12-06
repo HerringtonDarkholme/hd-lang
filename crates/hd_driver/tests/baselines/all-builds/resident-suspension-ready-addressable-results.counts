@@ -52,8 +52,6 @@ pub fn main!() -> void $ Console:
 > app/main/main
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release counted reference (last use)
->   release string (last use)
 > app/main/main
 >   release counted reference (last use)
 >   release counted reference (last use)
@@ -131,8 +129,6 @@ pub fn main!() -> void $ Console:
 > app/main/main
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release counted reference (last use)
->   release string (last use)
 > app/main/main
 >   release counted reference (last use)
 >   release counted reference (last use)
@@ -211,7 +207,6 @@ pub fn main!() -> void $ Console:
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release string (last use)
->   release string (last use)
 > app/main/main
 >   release counted reference (last use)
 >   release counted reference (last use)
@@ -286,7 +281,6 @@ pub fn main!() -> void $ Console:
 > app/main/main
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release string (last use)
 >   release string (last use)
 > app/main/main
 >   release counted reference (last use)

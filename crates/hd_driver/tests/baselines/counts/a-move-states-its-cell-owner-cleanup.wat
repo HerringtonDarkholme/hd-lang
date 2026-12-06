@@ -647,8 +647,6 @@
       local.set $value.0
       i32.const 0
       local.set $value.1
-      local.get $value.0
-      call $rt:release_ref'1
     end
     local.get $t1
     local.get $t0
@@ -908,9 +906,6 @@
           local.get $t1
           local.get $provider0
           i32.store $heap offset=8
-          local.get $t1
-          i32.load $heap offset=8
-          call $rt:release_ref'2
           local.get $provider0.vtable
           local.get $t3
           local.set $t5
@@ -1250,17 +1245,6 @@
       local.get $value
       local.get $t4
       i32.store $heap offset=4
-      local.get $value
-      if
-        local.get $value
-        i32.load $heap
-        local.set $t3
-        local.get $value
-        i32.load $heap offset=4
-        local.set $t4
-        local.get $t3
-        call $rt:release_ref'1
-      end
     end
     local.get $t1
     local.get $t2
@@ -1513,9 +1497,6 @@
           local.get $t1
           local.get $provider0
           i32.store $heap offset=8
-          local.get $t1
-          i32.load $heap offset=8
-          call $rt:release_ref'2
         end
         local.get $t5
         local.get $frame

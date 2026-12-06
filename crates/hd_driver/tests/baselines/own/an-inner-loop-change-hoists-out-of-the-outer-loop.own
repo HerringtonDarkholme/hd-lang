@@ -14,13 +14,12 @@ fn flips(perm: List[usize]) -> i64:
 >   local $5 j: usize [read assigned mutated]
 >   local $6 t: usize [:= read assigned]
 >   local $7 $len: usize [read assigned]
->   %0 = Retain %55 Entry local $0 #0 : ()
+>   %0 = Retain %54 Entry local $0 #0 : ()
     let mut perm = perm
 >   %1 = Read move [$0] : List[usize]
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [$1] %1 : ()
->   %54 = Drop [$0] : ()
->   %55 = Block %53 : i64
+>   %54 = Block %53 : i64
     let flips: i64 = 0
 >   %4 = Store [$2] 0:i64 : ()
     let k = perm[0]

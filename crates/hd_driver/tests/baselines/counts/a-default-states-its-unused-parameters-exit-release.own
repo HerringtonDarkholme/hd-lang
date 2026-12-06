@@ -7,20 +7,19 @@ fn note(log: *mut List[string], text: string) -> string:
 > app/main/note
 >   local $0 log: *mut List[string] [param read]
 >   local $1 text: string [param read]
->   %0 = Retain %14 Entry local $1 #0 : ()
+>   %0 = Retain %13 Entry local $1 #0 : ()
     log.push(text)
 >   %1 = Read copy [$1] : string
 >   %2 = Retain %1 Value #0 : ()
 >   %3 = IsUnique [*$0] : ()
 >   %4 = Read borrow [*$0] : List[string]
 >   %5 = Intrinsic ListPush [%4 %1] : ()
->   %8 = Drop [$1] : ()
->   %9 = Intrinsic ParamOwned [0:i32] : bool
->   %10 = Drop [$0] : ()
->   %11 = Block - : ()
->   %12 = If %9 [%11 -] : ()
->   %13 = Release %14 Exit local $0 #2 : ()
->   %14 = Block %6 : string
+>   %8 = Intrinsic ParamOwned [0:i32] : bool
+>   %9 = Drop [$0] : ()
+>   %10 = Block - : ()
+>   %11 = If %8 [%10 -] : ()
+>   %12 = Release %13 Exit local $0 #2 : ()
+>   %13 = Block %6 : string
     text
 >   %6 = Read move [$1] : string
 >   %7 = Intrinsic Empty [] : ()
@@ -33,17 +32,16 @@ fn join(
 > app/main/join.second
 >   local $0 log: *mut List[string] [param read]
 >   local $1 first: string [param]
->   %0 = Retain %10 Entry local $0 #0 : ()
+>   %0 = Retain %9 Entry local $0 #0 : ()
 >   %1 = Read move [$0] : *mut List[string]
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Call app/main/note[] (%1, "second") : string
->   %4 = Drop [$0] : ()
->   %5 = Intrinsic ParamOwned [1:i32] : bool
->   %6 = Drop [$1] : ()
->   %7 = Block - : ()
->   %8 = If %5 [%7 -] : ()
->   %9 = Release %10 Exit local $1 #2 : ()
->   %10 = Block %3 : string
+>   %4 = Intrinsic ParamOwned [1:i32] : bool
+>   %5 = Drop [$1] : ()
+>   %6 = Block - : ()
+>   %7 = If %4 [%6 -] : ()
+>   %8 = Release %9 Exit local $1 #2 : ()
+>   %9 = Block %3 : string
 >   exit sub 0 drops [$0]
     limit: usize = 64,
 > app/main/join.limit
@@ -225,23 +223,22 @@ fn join(
 >   %129 = Scope %128 [] : ()
 >   %130 = Read move [%38] : string
 >   %131 = Intrinsic Empty [] : ()
->   %132 = Drop [$3] : ()
->   %133 = Intrinsic ParamOwned [0:i32] : bool
->   %134 = Drop [$0] : ()
->   %135 = Block - : ()
->   %136 = If %133 [%135 -] : ()
->   %137 = Release %148 Exit local $0 #2 : ()
->   %138 = Intrinsic ParamOwned [1:i32] : bool
->   %139 = Drop [$1] : ()
->   %140 = Block - : ()
->   %141 = If %138 [%140 -] : ()
->   %142 = Release %148 Exit local $1 #2 : ()
->   %143 = Intrinsic ParamOwned [2:i32] : bool
->   %144 = Drop [$2] : ()
->   %145 = Block - : ()
->   %146 = If %143 [%145 -] : ()
->   %147 = Release %148 Exit local $2 #2 : ()
->   %148 = Block %130 : string
+>   %132 = Intrinsic ParamOwned [0:i32] : bool
+>   %133 = Drop [$0] : ()
+>   %134 = Block - : ()
+>   %135 = If %132 [%134 -] : ()
+>   %136 = Release %147 Exit local $0 #2 : ()
+>   %137 = Intrinsic ParamOwned [1:i32] : bool
+>   %138 = Drop [$1] : ()
+>   %139 = Block - : ()
+>   %140 = If %137 [%139 -] : ()
+>   %141 = Release %147 Exit local $1 #2 : ()
+>   %142 = Intrinsic ParamOwned [2:i32] : bool
+>   %143 = Drop [$2] : ()
+>   %144 = Block - : ()
+>   %145 = If %142 [%144 -] : ()
+>   %146 = Release %147 Exit local $2 #2 : ()
+>   %147 = Block %130 : string
 >   exit sub 0 drops [$3]
 >   storage sub 0: $3 slot
 

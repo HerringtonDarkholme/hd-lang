@@ -523,9 +523,6 @@
             local.get $t1
             local.get $f
             i32.store $heap offset=16
-            local.get $t1
-            i32.load $heap
-            call $rt:release_ref'1
             i32.const 1
             local.set $t11
             br 1
@@ -555,9 +552,6 @@
           local.get $t1
           local.get $f
           i32.store $heap offset=8
-          local.get $t1
-          i32.load $heap
-          call $rt:release_ref'1
         end
         local.get $frame
         if
@@ -1053,8 +1047,8 @@
                 if
                   local.get $key.0
                   local.get $t6
+                  local.set $t1
                   local.set $values
-                  local.set $t4
                   i32.const 0
                   local.set $key.0
                   i32.const 0
@@ -1062,15 +1056,15 @@
                   i32.const 88
                   local.set $key.0
                   local.get $key.1
-                  local.get $t4
+                  local.get $values
                   i32.store $heap
                   local.get $key.1
-                  local.get $values
+                  local.get $t1
                   i32.store $heap offset=4
                   i32.const 0
-                  local.set $t4
-                  i32.const 0
                   local.set $values
+                  i32.const 0
+                  local.set $t1
                   br 1
                 else
                   br 2
@@ -1080,13 +1074,13 @@
               end
     ;; 13 |         .Some(value) => value.len()
               local.get $key.1
-              local.set $values
-              local.get $values
+              local.set $t1
+              local.get $t1
               call $"impl string.len"
               local.set $key.0
     ;; 12 |     match values.get(key):
               i32.const 0
-              local.set $values
+              local.set $t1
               br 1
             end
             i32.const 0
@@ -1098,12 +1092,6 @@
           call $rt:release_ref'1
           i32.const 0
           local.set $key.1
-          local.get $t1
-          i32.load $heap
-          call $rt:release_ref'1
-          local.get $t1
-          i32.load $heap offset=4
-          call $rt:release_ref'2
         end
         local.get $key.0
         local.get $frame
@@ -1967,7 +1955,7 @@
     local.set $t0
     local.get $t0
   )
-  (func $lookup_viewed'1 (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $lookup_viewed'1 (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 19 |     match values.get(key):
     block
       local.get $values
@@ -1976,24 +1964,20 @@
       local.set $values
       local.get $key.0
       local.get $key.1
+      local.set $values
       local.set $t1
-      local.set $t2
       i32.const 0
       local.set $key.0
       i32.const 0
       local.set $key.1
       local.get $t0
-      local.get $t2
       local.get $t1
+      local.get $values
       i32.const 16
       call_indirect $table0 (param i32 i32 i32) (result i32)
-      local.set $key.1
-      local.get $values
-      call $rt:release_ref'1
-      local.get $key.0
-      call $rt:release_ref'2
+      local.set $values
     end
-    local.get $key.1
+    local.get $values
   )
   (func $lookup_viewed'2 (param $frame i32) (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 18 |     pause!()
@@ -2273,8 +2257,8 @@
                 if
                   local.get $key.0
                   local.get $t6
+                  local.set $t1
                   local.set $values
-                  local.set $t4
                   i32.const 0
                   local.set $key.0
                   i32.const 0
@@ -2282,15 +2266,15 @@
                   i32.const 88
                   local.set $key.0
                   local.get $key.1
-                  local.get $t4
+                  local.get $values
                   i32.store $heap
                   local.get $key.1
-                  local.get $values
+                  local.get $t1
                   i32.store $heap offset=4
                   i32.const 0
-                  local.set $t4
-                  i32.const 0
                   local.set $values
+                  i32.const 0
+                  local.set $t1
                   br 1
                 else
                   br 2
@@ -2300,13 +2284,13 @@
               end
     ;; 20 |         .Some(value) => value.len()
               local.get $key.1
-              local.set $values
-              local.get $values
+              local.set $t1
+              local.get $t1
               call $"impl string.len"
               local.set $key.0
     ;; 19 |     match values.get(key):
               i32.const 0
-              local.set $values
+              local.set $t1
               br 1
             end
             i32.const 0
@@ -2318,12 +2302,6 @@
           call $rt:release_ref'1
           i32.const 0
           local.set $key.1
-          local.get $t1
-          i32.load $heap
-          call $rt:release_ref'1
-          local.get $t1
-          i32.load $heap offset=4
-          call $rt:release_ref'2
         end
         local.get $key.0
         local.get $frame

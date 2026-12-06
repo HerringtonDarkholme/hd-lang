@@ -15,12 +15,11 @@ impl Apply for Cell:
     fn apply(self) -> string:
 > app/main/impl Apply for Cell.apply
 >   local $0 self: Cell [param read]
->   %0 = Retain %4 Entry local $0 #0 : ()
+>   %0 = Retain %3 Entry local $0 #0 : ()
         self.value
 >   %1 = Read move [$0 .value] : string
 >   %2 = Intrinsic Empty [] : ()
->   %3 = Drop [$0] : ()
->   %4 = Block %1 : string
+>   %3 = Block %1 : string
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 
@@ -29,14 +28,13 @@ impl Update[string] for Cell:
 > app/main/impl Update[string] for Cell.update
 >   local $0 self: &mut Cell [param read]
 >   local $1 value: string [param read]
->   %0 = Retain %6 Entry local $1 #0 : ()
+>   %0 = Retain %5 Entry local $1 #0 : ()
         self.value = value
 >   %1 = Read move [$1] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [*$0 .value] %1 : ()
 >   %4 = Release %3 Operation #3 : ()
->   %5 = Drop [$1] : ()
->   %6 = Block - : ()
+>   %5 = Block - : ()
 >   exit sub 0 drops [$1]
 >   summary kept [$1] writes
 
@@ -70,7 +68,7 @@ fn store_cell(c: &mut Cell, s: string) -> void:
 > app/main/store_cell
 >   local $0 c: &mut Cell [param read]
 >   local $1 s: string [param read]
->   %0 = Retain %10 Entry local $1 #0 : ()
+>   %0 = Retain %9 Entry local $1 #0 : ()
     c() = s
 >   %1 = Read borrow [$0] : &mut Cell
 >   %2 = Read move [$1] : string
@@ -80,8 +78,7 @@ fn store_cell(c: &mut Cell, s: string) -> void:
 >   %6 = Break L0 - : never
 >   %7 = Block - : ()
 >   %8 = Scope %7 [] : ()
->   %9 = Drop [$1] : ()
->   %10 = Block - : ()
+>   %9 = Block - : ()
 >   exit sub 0 drops [$1]
 >   summary kept [$1] writes
 

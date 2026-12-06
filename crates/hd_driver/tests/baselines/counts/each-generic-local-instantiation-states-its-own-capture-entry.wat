@@ -293,7 +293,7 @@
     local.get $t0
     local.get $t1
   )
-  (func $"generic#1[string]" (param $env i32) (param $value.0 i32) (param $value.1 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $"generic#1[string]" (param $env i32) (param $value.0 i32) (param $value.1 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 9 |     fn pair[T](value: T) -> (string, T):
     local.get $env
     i32.load $heap offset=4
@@ -318,20 +318,16 @@
       local.get $value.0
       local.get $value.1
       local.set $env
-      local.set $t2
+      local.set $ctx
       i32.const 0
       local.set $value.0
       i32.const 0
       local.set $value.1
     ;; 9 |     fn pair[T](value: T) -> (string, T):
-      local.get $ctx
-      call $rt:release_ref'2
-      local.get $value.0
-      call $rt:release_ref'2
     end
     local.get $t1
     local.get $t0
-    local.get $t2
+    local.get $ctx
     local.get $env
   )
   (func $counter (result i32) (local $t0 i32) (local $count i32)
@@ -482,8 +478,6 @@
       i32.const 0
       local.set $env
     ;; 9 |     fn pair[T](value: T) -> (string, T):
-      local.get $ctx
-      call $rt:release_ref'2
     end
     local.get $t1
     local.get $t0

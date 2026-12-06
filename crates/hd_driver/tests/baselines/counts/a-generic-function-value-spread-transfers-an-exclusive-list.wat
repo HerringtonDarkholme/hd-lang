@@ -5,7 +5,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 13 funcref))
-  (func $"spread[(std.collections.uniq_list.UniqList[i32], usize)]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32) (local $t6 i32) (local $t5 i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
+  (func $"spread[(std.collections.uniq_list.UniqList[i32], usize)]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; 16 |     callback(arguments...)
     block
       i32.const 1
@@ -19,7 +19,7 @@
       local.set $t3
       local.set $t4
       i32.const 0
-      local.set $t5
+      local.set $t0
       i32.const 0
       local.set $arguments.0.buffer.ptr
       i32.const 0
@@ -39,10 +39,10 @@
       local.get $callback
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32 i32 i32 i32) (result i32)
-      local.set $t6
+      local.set $arguments.0.buffer.ptr
       i32.const 1
-      local.set $t5
-      local.get $t5
+      local.set $t0
+      local.get $t0
       if
       else
         local.get $t4
@@ -52,7 +52,7 @@
         call $rt:release_spilled
       end
       i32.const 0
-      local.set $t5
+      local.set $t0
       i32.const 0
       local.set $t4
       i32.const 0
@@ -61,18 +61,10 @@
       local.set $t2
       i32.const 0
       local.set $t1
-      local.get $t0
-      if
-        local.get $arguments.0.buffer.ptr
-        local.get $arguments.0.buffer.capacity
-        local.get $arguments.0.len
-        local.get $arguments.1
-        call $rt:release_spilled
-      end
       local.get $callback
       call $rt:release_ref
     end
-    local.get $t6
+    local.get $arguments.0.buffer.ptr
   )
 )
 == @build: wasmtime checked
@@ -81,7 +73,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 13 funcref))
-  (func $"spread[(std.collections.uniq_list.UniqList[i32], usize)]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32) (local $t6 i32) (local $t5 i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
+  (func $"spread[(std.collections.uniq_list.UniqList[i32], usize)]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; 16 |     callback(arguments...)
     block
       i32.const 1
@@ -95,7 +87,7 @@
       local.set $t3
       local.set $t4
       i32.const 0
-      local.set $t5
+      local.set $t0
       i32.const 0
       local.set $arguments.0.buffer.ptr
       i32.const 0
@@ -115,10 +107,10 @@
       local.get $callback
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32 i32 i32 i32) (result i32)
-      local.set $t6
+      local.set $arguments.0.buffer.ptr
       i32.const 1
-      local.set $t5
-      local.get $t5
+      local.set $t0
+      local.get $t0
       if
       else
         local.get $t4
@@ -128,7 +120,7 @@
         call $rt:release_spilled
       end
       i32.const 0
-      local.set $t5
+      local.set $t0
       i32.const 0
       local.set $t4
       i32.const 0
@@ -137,18 +129,10 @@
       local.set $t2
       i32.const 0
       local.set $t1
-      local.get $t0
-      if
-        local.get $arguments.0.buffer.ptr
-        local.get $arguments.0.buffer.capacity
-        local.get $arguments.0.len
-        local.get $arguments.1
-        call $rt:release_spilled
-      end
       local.get $callback
       call $rt:release_ref
     end
-    local.get $t6
+    local.get $arguments.0.buffer.ptr
   )
 )
 == @build: wasmtime release

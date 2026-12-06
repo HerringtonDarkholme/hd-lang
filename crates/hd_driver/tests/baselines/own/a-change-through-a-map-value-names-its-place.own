@@ -21,7 +21,7 @@ fn add(mut m: Map[string, List[i64]], n: i64) -> Map[string, List[i64]]:
 > app/main/add
 >   local $0 m: Map[string, List[i64]] [param read]
 >   local $1 n: i64 [param read]
->   %0 = Retain %25 Entry local $0 #0 : ()
+>   %0 = Retain %24 Entry local $0 #0 : ()
     m["a"].push(n)
 >   %1 = Read borrow [$0] : Map[string, List[i64]]
 >   %2 = Intrinsic MapEntry [%1 "a"] : usize
@@ -33,8 +33,7 @@ fn add(mut m: Map[string, List[i64]], n: i64) -> Map[string, List[i64]]:
 >   %8 = IsUnique [$0 [%7]] : ()
 >   %9 = Read borrow [$0 [%7]] : List[i64]
 >   %10 = Intrinsic ListPush [%9 %4] : ()
->   %24 = Drop [$0] : ()
->   %25 = Block %22 : Map[string, List[i64]]
+>   %24 = Block %22 : Map[string, List[i64]]
     m["a"].push(twice(n))
 >   %11 = Read borrow [$0] : Map[string, List[i64]]
 >   %12 = Intrinsic MapEntry [%11 "a"] : usize
@@ -65,8 +64,8 @@ fn add_at(mut m: Map[string, List[i64]], mut k: string) -> Map[string, List[i64]
 > app/main/add_at
 >   local $0 m: Map[string, List[i64]] [param read]
 >   local $1 k: string [param read assigned captured captured-assigned]
->   %0 = Retain %23 Entry local $0 #0 : ()
->   %1 = Retain %23 Entry local $1 #0 : ()
+>   %0 = Retain %21 Entry local $0 #0 : ()
+>   %1 = Retain %21 Entry local $1 #0 : ()
     m[k].push(next(&mut k))
 >   %2 = Box #1 #0 : ()
 >   %3 = Read borrow [$0] : Map[string, List[i64]]
@@ -85,9 +84,7 @@ fn add_at(mut m: Map[string, List[i64]], mut k: string) -> Map[string, List[i64]
 >   %16 = Read borrow [$0 [%14]] : List[i64]
 >   %17 = Intrinsic ListPush [%16 %9] : ()
 >   %18 = Drop [%4] : ()
->   %21 = Drop [$0] : ()
->   %22 = Drop [$1] : ()
->   %23 = Block %19 : Map[string, List[i64]]
+>   %21 = Block %19 : Map[string, List[i64]]
     m
 >   %19 = Read move [$0] : Map[string, List[i64]]
 >   %20 = Intrinsic Empty [] : ()

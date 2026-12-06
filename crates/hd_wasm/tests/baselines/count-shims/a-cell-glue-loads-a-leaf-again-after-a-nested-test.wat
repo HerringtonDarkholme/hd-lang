@@ -2,8 +2,8 @@
 (module
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "release_value[Outer]" (func $"release_value[Outer]" (param i32 i32 i32 i32)))
@@ -61,8 +61,7 @@
       local.get $value
       call $rt:release_ref'1
       i32.const 0
-      local.tee $value
-      call $rt:release_ref'2
+      local.set $value
     end
     local.get $name.1
   )
@@ -218,8 +217,7 @@
       local.set $t3
       i32.const 0
       local.tee $t1
-      local.tee $t0
-      call $rt:release_ref'2
+      local.set $t0
       local.get $t3
       local.get $t2
       local.get $name.1

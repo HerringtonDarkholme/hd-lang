@@ -22,7 +22,7 @@ fn restock(mut shelves: Map[string, Stock], name: string) -> Map[string, Stock]:
 > app/main/restock
 >   local $0 shelves: Map[string, Stock] [param read]
 >   local $1 name: string [param read]
->   %0 = Retain %21 Entry local $0 #0 : ()
+>   %0 = Retain %20 Entry local $0 #0 : ()
     add(&mut shelves[name], 1)
 >   %1 = Read borrow [$0] : Map[string, Stock]
 >   %2 = Read borrow [$1] : string
@@ -31,13 +31,12 @@ fn restock(mut shelves: Map[string, Stock], name: string) -> Map[string, Stock]:
 >   %5 = Ref mut local [$0 [%3]] : &mut Stock
 >   %6 = Call app/main/add[] (%5, 1:i32) : ()
 >   %7 = LoanEnd [%5] : ()
->   %15 = Drop [$0] : ()
->   %16 = Intrinsic ParamOwned [1:i32] : bool
->   %17 = Drop [$1] : ()
->   %18 = Block - : ()
->   %19 = If %16 [%18 -] : ()
->   %20 = Release %21 Exit local $1 #2 : ()
->   %21 = Block %13 : Map[string, Stock]
+>   %15 = Intrinsic ParamOwned [1:i32] : bool
+>   %16 = Drop [$1] : ()
+>   %17 = Block - : ()
+>   %18 = If %15 [%17 -] : ()
+>   %19 = Release %20 Exit local $1 #2 : ()
+>   %20 = Block %13 : Map[string, Stock]
     shelves[name].count = 5
 >   %8 = Read borrow [$0] : Map[string, Stock]
 >   %9 = Read borrow [$1] : string

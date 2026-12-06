@@ -102,7 +102,7 @@
     local.get $s.0
     local.get $s.1
     local.get $out
-    call $collect
+    return_call $collect
   )
   (func $collect (param $item.0 i32) (param $item.1 i32) (param $into i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 9 |     into.push(item)

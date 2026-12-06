@@ -53,12 +53,11 @@ fn taken_then_write(mut strings: List[string]) -> void:
 > std/rt_tests.stage_case/taken_then_write
 >   local $0 strings: List[string] [param read]
 >   local $1 result: string [:= read assigned]
->   %0 = Retain %15 Entry local $0 #0 : ()
+>   %0 = Retain %14 Entry local $0 #0 : ()
     result := new_string(1)
 >   %1 = Call std/rt.memory/new_string[] (1:usize) : string
 >   %2 = Store [$1] %1 : ()
->   %14 = Drop [$0] : ()
->   %15 = Block - : ()
+>   %14 = Block - : ()
     strings.push(result)
 >   %3 = Read copy [$1] : string
 >   %4 = Retain %3 Value #0 : ()

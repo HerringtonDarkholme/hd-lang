@@ -81,13 +81,13 @@ fn count_later!(n: i64, wait: Suspend[void]) -> void $ Meter:
 >   local $3 $end: i64 [assigned]
 >   local $4 $incl: bool [assigned]
 >   local $5 i: i64 [read assigned]
->   %0 = Retain %45 Cold local $1 #0 : ()
->   %1 = Retain %45 Entry local $1 #0 : ()
+>   %0 = Retain %44 Cold local $1 #0 : ()
+>   %1 = Retain %44 Entry local $1 #0 : ()
     for i in 0..n:
->   %2 = Retain %45 Cold row #0 : ()
->   %3 = Retain %45 Materialize row #0 : ()
->   %4 = Release %45 FrameDrop row #2 : ()
->   %5 = Release %45 FrameDrop child #2 : ()
+>   %2 = Retain %44 Cold row #0 : ()
+>   %3 = Retain %44 Materialize row #0 : ()
+>   %4 = Release %44 FrameDrop row #2 : ()
+>   %5 = Release %44 FrameDrop child #2 : ()
 >   %6 = Read copy [$0] : i64
 >   %7 = NewStruct [0:i64 %6 0:bool] : Range[i64]
 >   %8 = Read copy [%7 .start] : i64
@@ -111,13 +111,12 @@ fn count_later!(n: i64, wait: Suspend[void]) -> void $ Meter:
 >   %41 = Block - : ()
 >   %42 = Loop %41 - : ()
 >   %43 = Drop [$1] : ()
->   %44 = Drop [$1] : ()
->   %45 = Block - : ()
->   %50 = Intrinsic ParamOwned [1:i32] : bool
->   %51 = Drop [$1] : ()
->   %52 = Block - : ()
->   %53 = If %50 [%52 -] : ()
->   %54 = Block - : ()
+>   %44 = Block - : ()
+>   %49 = Intrinsic ParamOwned [1:i32] : bool
+>   %50 = Drop [$1] : ()
+>   %51 = Block - : ()
+>   %52 = If %49 [%51 -] : ()
+>   %53 = Block - : ()
         $.use(Meter).record(i)
 >   %22 = ProviderGet #22 : Meter
 >   %23 = Coerce %22 [ProviderAsRef -] : &mut dyn Meter
@@ -138,7 +137,7 @@ fn count_later!(n: i64, wait: Suspend[void]) -> void $ Meter:
 >   exit sub 0 drops [$1]
 >   summary none
 >   cancel %33 releases [%31 %2147483649 %4294967295]
->   cancel %45 releases [%16 %50]
+>   cancel %44 releases [%16 %49]
 
 pub fn run(n: i64) -> i64:
     counters := box(Counters { calls: 0, total: 0 })

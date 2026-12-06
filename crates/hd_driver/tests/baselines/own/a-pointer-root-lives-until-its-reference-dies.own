@@ -32,11 +32,7 @@ fn probe(items: UniqList[string]) -> string:
 >   %7 = Store [$1] %5 : ()
 >   %8 = Ref take mut [$1] : *mut Outer
 >   %9 = Store [$2] %8 : ()
->   %70 = Read copy [$10] : bool
->   %71 = Drop [$0] : ()
->   %72 = Block - : ()
->   %73 = If %70 [%72 -] : ()
->   %74 = Block %65 : string
+>   %70 = Block %65 : string
     r := p.items.get_ref(0).expect("slot")
 >   %10 = Ref local [*$2 .items] : &UniqList[string]
 >   %11 = LoanBegin %10 #0 : ()

@@ -751,15 +751,15 @@ fn param(p: string) -> string:
 >   local $9 size: usize [read]
 >   local $10 value: string [read]
 >   local $11 value: string [read]
->   %0 = Retain %99 Entry local $0 #0 : ()
+>   %0 = Retain %98 Entry local $0 #0 : ()
     let mut q = p
 >   %1 = Read copy [$0] : string
 >   %2 = Retain %1 Value #0 : ()
 >   %3 = Box #1 #1 : ()
 >   %4 = Store [$1] %1 : ()
->   %97 = Drop [$0] : ()
->   %98 = Drop [$1] : ()
->   %99 = Block %95 : string
+>   %96 = Drop [$0] : ()
+>   %97 = Drop [$1] : ()
+>   %98 = Block %94 : string
     bang(&mut q)
 >   %5 = Ref mut local [$1] : &mut string
 >   %6 = LoanBegin %5 #1 : ()
@@ -767,7 +767,7 @@ fn param(p: string) -> string:
 >   %8 = LoanClose %6 : ()
 >   %9 = Drop [%5] : ()
     add := fn() -> string: "${p}${q}"
->   %10 = Retain %88 Entry captures #0 : ()
+>   %10 = Retain %87 Entry captures #0 : ()
 >   %11 = Read move [$0] : string
 >   %12 = Intrinsic Empty [] : ()
 >   %13 = Read copy [%11] : string
@@ -843,18 +843,17 @@ fn param(p: string) -> string:
 >   %83 = Read move [%41] : string
 >   %84 = Intrinsic Empty [] : ()
 >   %85 = Drop [$5] : ()
->   %86 = Drop [$0] : ()
->   %87 = Drop [$1] : ()
->   %88 = Block %83 : string
->   %89 = Closure #1 : closure fn() -> string
->   %90 = Retain %89 Operation captures #0 : ()
->   %91 = Drop [$1] : ()
->   %92 = Store [$2] %89 : ()
+>   %86 = Drop [$1] : ()
+>   %87 = Block %83 : string
+>   %88 = Closure #1 : closure fn() -> string
+>   %89 = Retain %88 Operation captures #0 : ()
+>   %90 = Drop [$1] : ()
+>   %91 = Store [$2] %88 : ()
     add()
->   %93 = Read move [$2] : closure fn() -> string
->   %94 = Intrinsic Empty [] : ()
->   %95 = CallValue %93 [] : string
->   %96 = Drop [%93] : ()
+>   %92 = Read move [$2] : closure fn() -> string
+>   %93 = Intrinsic Empty [] : ()
+>   %94 = CallValue %92 [] : string
+>   %95 = Drop [%92] : ()
 >   exit sub 0 drops [$0 $1]
 >   exit sub 1 drops [$0 $1]
 >   storage sub 0: $1 cell

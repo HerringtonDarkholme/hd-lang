@@ -21,17 +21,15 @@ fn copy_box(s: string, t: string) -> usize:
 >   local $4 copy: *mut Point [:= read assigned]
 >   local $5 self: string [read]
 >   local $6 self: string [read]
->   %0 = Retain %38 Entry local $0 #0 : ()
->   %1 = Retain %38 Entry local $1 #0 : ()
+>   %0 = Retain %36 Entry local $0 #0 : ()
+>   %1 = Retain %36 Entry local $1 #0 : ()
     let mut p = Point { name: s }
 >   %2 = Read move [$0] : string
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = NewStruct [%2] : Point
 >   %5 = Store [$2] %4 : ()
 >   %8 = Box #3 #1 : ()
->   %36 = Drop [$0] : ()
->   %37 = Drop [$1] : ()
->   %38 = Block %35 : usize
+>   %36 = Block %35 : usize
     copy := box(p)
 >   %6 = Read copy [$2] : Point
 >   %7 = Retain %6 Value #0 : ()
@@ -72,14 +70,13 @@ fn move_box(s: string) -> *mut Point:
 > app/main/move_box
 >   local $0 s: string [param read]
 >   local $2 $ref: Point [read assigned captured captured-assigned]
->   %0 = Retain %8 Entry local $0 #0 : ()
+>   %0 = Retain %7 Entry local $0 #0 : ()
     p := Point { name: s }
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = NewStruct [%1] : Point
 >   %4 = Box #2 #1 : ()
->   %7 = Drop [$0] : ()
->   %8 = Block %6 : *mut Point
+>   %7 = Block %6 : *mut Point
     box(p)
 >   %5 = Store [$2] %3 : ()
 >   %6 = Ref take mut [$2] : *mut Point
@@ -95,8 +92,8 @@ fn shared(s: string, t: string) -> usize:
 >   local $3 b: *mut Point [:= read assigned]
 >   local $4 h: Holder [:= read assigned]
 >   local $5 self: string [read]
->   %0 = Retain %30 Entry local $0 #0 : ()
->   %1 = Retain %30 Entry local $1 #0 : ()
+>   %0 = Retain %28 Entry local $0 #0 : ()
+>   %1 = Retain %28 Entry local $1 #0 : ()
     b := box(Point { name: s })
 >   %2 = Read move [$0] : string
 >   %3 = Intrinsic Empty [] : ()
@@ -105,9 +102,7 @@ fn shared(s: string, t: string) -> usize:
 >   %6 = Store [$2] %4 : ()
 >   %7 = Ref take mut [$2] : *mut Point
 >   %8 = Store [$3] %7 : ()
->   %28 = Drop [$0] : ()
->   %29 = Drop [$1] : ()
->   %30 = Block %25 : usize
+>   %28 = Block %25 : usize
     h := Holder { point: b }
 >   %9 = Read copy [$3] : *mut Point
 >   %10 = Retain %9 Value #0 : ()

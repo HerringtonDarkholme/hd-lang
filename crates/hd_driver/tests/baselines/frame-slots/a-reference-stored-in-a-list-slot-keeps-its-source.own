@@ -131,7 +131,6 @@ app/main/replaced
   %111 = Scope %110 [] : usize
   %112 = Drop [$5] : ()
   %113 = Prim Add [%106 %111] : usize
-  %114 = Drop [$0] : ()
-  %115 = Block %113 : usize
+  %114 = Block %113 : usize
   exit sub 0 drops [$0]
   storage sub 0: $0 slot, $1 slot, $2 slot

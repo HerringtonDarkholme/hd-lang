@@ -14,7 +14,7 @@ fn widened(dog: *dyn Dog) -> *dyn Animal:
 >   local $1 $ref: *dyn Dog [read assigned captured captured-assigned]
 >   local $2 nested: *mut (*dyn Dog) [:= read assigned]
 >   local $3 $ref: *(*dyn Dog) [read assigned captured]
->   %0 = Retain %19 Entry local $0 #0 : ()
+>   %0 = Retain %18 Entry local $0 #0 : ()
     nested := box(dog)
 >   %1 = Read move [$0] : *dyn Dog
 >   %2 = Intrinsic Empty [] : ()
@@ -22,8 +22,7 @@ fn widened(dog: *dyn Dog) -> *dyn Animal:
 >   %4 = Store [$1] %1 : ()
 >   %5 = Ref take mut [$1] : *mut (*dyn Dog)
 >   %6 = Store [$2] %5 : ()
->   %18 = Drop [$0] : ()
->   %19 = Block %17 : *dyn Animal
+>   %18 = Block %17 : *dyn Animal
     nested
 >   %7 = Read move [$2] : *mut (*dyn Dog)
 >   %8 = Intrinsic Empty [] : ()

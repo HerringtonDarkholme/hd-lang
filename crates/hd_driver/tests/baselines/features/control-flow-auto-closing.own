@@ -30,8 +30,8 @@ impl AutoClosing for Guard:
 > app/main/guard
 >   local $0 log: *mut List[string] [param read]
 >   local $1 label: string [param read]
->   %0 = Retain %9 Entry local $0 #0 : ()
->   %1 = Retain %9 Entry local $1 #0 : ()
+>   %0 = Retain %7 Entry local $0 #0 : ()
+>   %1 = Retain %7 Entry local $1 #0 : ()
 fn guard(log: *mut List[string], label: string) -> Guard:
     Guard { log: log, label: label }
 >   %2 = Read move [$0] : *mut List[string]
@@ -39,9 +39,7 @@ fn guard(log: *mut List[string], label: string) -> Guard:
 >   %4 = Read move [$1] : string
 >   %5 = Intrinsic Empty [] : ()
 >   %6 = NewStruct [%2 %4] : Guard
->   %7 = Drop [$0] : ()
->   %8 = Drop [$1] : ()
->   %9 = Block %6 : Guard
+>   %7 = Block %6 : Guard
 >   exit sub 0 drops [$0 $1]
 >   summary kept [$0 $1]
 
@@ -50,7 +48,7 @@ fn work(log: *mut List[string], label: string) -> void:
 >   local $0 log: *mut List[string] [param read]
 >   local $1 label: string [param read]
 >   local $2 $ref: Guard [:= read assigned captured captured-assigned]
->   %0 = Retain %25 Entry local $1 #0 : ()
+>   %0 = Retain %24 Entry local $1 #0 : ()
     guard(log, label)
 >   %1 = Read copy [$0] : *mut List[string]
 >   %2 = Retain %1 Value #0 : ()
@@ -67,13 +65,12 @@ fn work(log: *mut List[string], label: string) -> void:
 >   %16 = Drop [$2] : ()
 >   %17 = Block - : ()
 >   %18 = Scope %17 [] : ()
->   %19 = Drop [$1] : ()
->   %20 = Intrinsic ParamOwned [0:i32] : bool
->   %21 = Drop [$0] : ()
->   %22 = Block - : ()
->   %23 = If %20 [%22 -] : ()
->   %24 = Release %25 Exit local $0 #2 : ()
->   %25 = Block - : ()
+>   %19 = Intrinsic ParamOwned [0:i32] : bool
+>   %20 = Drop [$0] : ()
+>   %21 = Block - : ()
+>   %22 = If %19 [%21 -] : ()
+>   %23 = Release %24 Exit local $0 #2 : ()
+>   %24 = Block - : ()
     log.push("work")
 >   %8 = IsUnique [*$0] : ()
 >   %9 = Read borrow [*$0] : List[string]

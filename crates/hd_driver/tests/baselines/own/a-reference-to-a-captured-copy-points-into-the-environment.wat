@@ -47,7 +47,7 @@
     end
     local.get $t0
   )
-  (func $make#1 (param $env i32) (param $ctx i32) (result i32 i32) (local $p.name.1 i32) (local $result.0 i32) (local $width i32) (local $value i64) (local $t0 i64) (local $t1 i64) (local $value.0 i32) (local $offset'1 i32) (local $offset'2 i32) (local $offset'3 i32)
+  (func $make#1 (param $env i32) (param $ctx i32) (result i32 i32) (local $p.name.1 i32) (local $result.0 i32) (local $width i32) (local $value i64) (local $t0 i64) (local $t1 i64) (local $value.0 i32) (local $offset'1 i32) (local $offset'2 i32)
     ;; 18 |     fn() -> string: "${peek(&p)} ${first(&p.name)}"
     local.get $env
     i32.load $heap offset=12
@@ -142,29 +142,29 @@
       block
         block
           local.get $env
-          local.set $p.name.1
+          local.set $ctx
           br 0
         end
       end
       i32.const 0
       local.get $width
       i32.add
-      local.set $offset'1
-      local.get $offset'1
+      local.set $p.name.1
+      local.get $p.name.1
       i32.const -2
       i32.gt_u
       if
         call $rt:panic
         unreachable
       end
-      local.get $offset'1
+      local.get $p.name.1
       i32.const 1
       i32.add
-      local.set $offset'2
-      local.get $offset'2
+      local.set $offset'1
+      local.get $offset'1
       i64.extend_i32_u
       local.set $t0
-      local.get $p.name.1
+      local.get $ctx
       i64.extend_i32_u
       local.set $t1
       local.get $t0
@@ -180,14 +180,14 @@
       end
       local.get $t0
       i32.wrap_i64
-      local.set $p.name.1
+      local.set $ctx
       block
         block
           i32.const 16
           local.set $result.0
-          local.get $p.name.1
+          local.get $ctx
           if
-            local.get $p.name.1
+            local.get $ctx
             call $rt:str
             local.set $result.0
           end
@@ -195,17 +195,17 @@
         end
       end
       i32.const 0
-      local.set $offset'3
+      local.set $offset'2
       block
         block
           local.get $result.0
-          local.get $offset'3
+          local.get $offset'2
           i32.const 1
           i32.mul
           i32.add
-          local.set $offset'3
+          local.set $offset'2
           local.get $value
-          local.get $offset'3
+          local.get $offset'2
           local.get $width
           call $write_signed_sized
           br 0
@@ -214,13 +214,13 @@
       i32.const 66 ;; &" "
       i32.const 1
       local.set $width
-      local.set $offset'3
+      local.set $offset'2
       block
         block
           local.get $result.0
           i64.extend_i32_u
           local.set $value
-          local.get $offset'1
+          local.get $p.name.1
           i64.extend_i32_u
           local.set $t0
           local.get $value
@@ -236,18 +236,18 @@
           end
           local.get $value
           i32.wrap_i64
-          local.set $offset'1
-          local.get $offset'1
-          local.get $offset'3
+          local.set $p.name.1
+          local.get $p.name.1
+          local.get $offset'2
           local.get $width
           call $rt:memory_copy/0/0
           br 0
         end
       end
-      local.get $offset'3
+      local.get $offset'2
       call $rt:release_ref
       i32.const 0
-      local.set $offset'3
+      local.set $offset'2
       i32.const 0
       local.set $width
       block
@@ -255,7 +255,7 @@
           local.get $result.0
           i64.extend_i32_u
           local.set $value
-          local.get $offset'2
+          local.get $offset'1
           i64.extend_i32_u
           local.set $t0
           local.get $value
@@ -271,8 +271,8 @@
           end
           local.get $value
           i32.wrap_i64
-          local.set $width
-          local.get $width
+          local.set $p.name.1
+          local.get $p.name.1
           local.get $value.0
           local.get $env
           call $rt:memory_copy/0/0
@@ -285,10 +285,8 @@
       local.set $value.0
       i32.const 0
       local.set $env
-      local.get $ctx
-      call $rt:release_ref
     end
     local.get $result.0
-    local.get $p.name.1
+    local.get $ctx
   )
 )

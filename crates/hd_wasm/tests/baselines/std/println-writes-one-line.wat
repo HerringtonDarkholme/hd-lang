@@ -191,8 +191,6 @@
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"
-      local.get $text.0
-      call $rt:release_ref
     end
   )
 )

@@ -10,22 +10,21 @@ fn make() -> (fn!(string) -> usize $ Clock):
 > app/main/make
 >   local $0 text: string [param read captured]
 >   local $1 count: i64 [read]
->   %0 = Retain %20 Cold local $0 #0 : ()
->   %1 = Retain %20 Entry local $0 #0 : ()
->   %2 = Retain %20 Cold row #0 : ()
->   %3 = Retain %20 Materialize row #0 : ()
->   %4 = Release %20 FrameDrop row #2 : ()
->   %5 = Release %20 FrameDrop child #2 : ()
+>   %0 = Retain %19 Cold local $0 #0 : ()
+>   %1 = Retain %19 Entry local $0 #0 : ()
+>   %2 = Retain %19 Cold row #0 : ()
+>   %3 = Retain %19 Materialize row #0 : ()
+>   %4 = Release %19 FrameDrop row #2 : ()
+>   %5 = Release %19 FrameDrop child #2 : ()
 >   %6 = Box #0 #1 : ()
->   %19 = Drop [$0] : ()
->   %20 = Block %16 : usize
->   %21 = Closure #1 : fn!(string) -> usize
->   %22 = Block %21 : fn!(string) -> usize
->   %26 = Intrinsic ParamOwned [0:i32] : bool
->   %27 = Drop [$0] : ()
->   %28 = Block - : ()
->   %29 = If %26 [%28 -] : ()
->   %30 = Block - : ()
+>   %19 = Block %16 : usize
+>   %20 = Closure #1 : fn!(string) -> usize
+>   %21 = Block %20 : fn!(string) -> usize
+>   %25 = Intrinsic ParamOwned [0:i32] : bool
+>   %26 = Drop [$0] : ()
+>   %27 = Block - : ()
+>   %28 = If %25 [%27 -] : ()
+>   %29 = Block - : ()
         sleep!(ms(1))
 >   %7 = Store [$1] 1:i64 : ()
 >   %8 = Read copy [$1] : i64
@@ -44,4 +43,4 @@ fn make() -> (fn!(string) -> usize $ Clock):
 >   storage sub 1: $0 cell
 >   summary kept [] writes
 >   cancel %13 releases [%2147483648 %4294967295]
->   cancel %20 releases [%16 %26]
+>   cancel %19 releases [%16 %25]

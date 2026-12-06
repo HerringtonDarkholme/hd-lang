@@ -30,8 +30,6 @@ fn held!(p: *mut Slots, alias: *mut Slots) -> string $ Clock:
     value := p.first()
 > app/main/held
 >   release *app.main.Slots (last use)
->   release *mut app.main.Slots (last use)
->   release *mut app.main.Slots (last use)
 > app/main/held
 >   release string (cancelled)
 > app/main/held
@@ -47,8 +45,6 @@ fn held!(p: *mut Slots, alias: *mut Slots) -> string $ Clock:
     sleep!(Duration::milliseconds(500))
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release *mut app.main.Slots (last use)
->   release *mut app.main.Slots (last use)
     *value
 >   retain string (stored)
 
@@ -73,7 +69,6 @@ pub fn main!() -> void $ Console + Clock:
 > app/main/main
 >   retain *mut app.main.Slots (stored)
 >   release counted reference (last use)
->   release *mut app.main.Slots (last use)
 > app/main/main
 >   release counted reference (last use)
 >   release counted reference (last use)
@@ -124,8 +119,6 @@ fn held!(p: *mut Slots, alias: *mut Slots) -> string $ Clock:
     value := p.first()
 > app/main/held
 >   release *app.main.Slots (last use)
->   release *mut app.main.Slots (last use)
->   release *mut app.main.Slots (last use)
 > app/main/held
 >   release string (cancelled)
 > app/main/held
@@ -142,8 +135,6 @@ fn held!(p: *mut Slots, alias: *mut Slots) -> string $ Clock:
     sleep!(Duration::milliseconds(500))
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release *mut app.main.Slots (last use)
->   release *mut app.main.Slots (last use)
     *value
 >   retain string (stored)
 
@@ -168,7 +159,6 @@ pub fn main!() -> void $ Console + Clock:
 > app/main/main
 >   retain *mut app.main.Slots (stored)
 >   release counted reference (last use)
->   release *mut app.main.Slots (last use)
 > app/main/main
 >   release counted reference (last use)
 >   release counted reference (last use)

@@ -23,7 +23,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 26 funcref))
-  (func $fetch'1 (param $frame i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $fetch'1 (param $frame i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 10 |     pause!()
     global.get $stack
     global.get $stack_limit
@@ -200,14 +200,14 @@
           local.get $t3
           i32.const 1
           i32.add
-          local.tee $key.0
+          local.tee $t1
           call $rt:str
+          local.tee $key.0
           local.tee $t5
-          local.tee $t6
           local.get $key.1
           local.get $t3
           call $rt:memory_copy/0/0
-          local.get $t6
+          local.get $t5
           local.get $t3
           i32.add
           i32.const 63
@@ -218,15 +218,8 @@
             local.get $key.1
             call $rt:release_ref'1
           end
-          local.get $t1
-          i32.load $heap
-          local.tee $t3
-          if
-            local.get $t3
-            call $rt:release_ref'1
-          end
-          local.get $t5
           local.get $key.0
+          local.get $t1
           local.set $t3
           local.set $key.1
         end
@@ -1290,13 +1283,6 @@
                 call $rt:release_ref'1
               end
             end
-            local.get $t1
-            i32.load $heap
-            local.tee $key.1
-            if
-              local.get $key.1
-              call $rt:release_ref'1
-            end
             i32.const 0
             local.set $key.1
             i32.const 1
@@ -1322,13 +1308,6 @@
             local.set $key.1
           end
     ;; 14 |     let mut job = fetch(key)
-          local.get $t1
-          i32.load $heap
-          local.tee $t1
-          if
-            local.get $t1
-            call $rt:release_ref'1
-          end
         end
         local.get $key.1
         local.get $frame

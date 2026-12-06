@@ -12,12 +12,11 @@ impl Tag for Named:
     fn name(self) -> string:
 > app/main/impl Tag for Named.name
 >   local $0 self: Named [param read]
->   %0 = Retain %4 Entry local $0 #0 : ()
+>   %0 = Retain %3 Entry local $0 #0 : ()
         self.label
 >   %1 = Read move [$0 .label] : string
 >   %2 = Intrinsic Empty [] : ()
->   %3 = Drop [$0] : ()
->   %4 = Block %1 : string
+>   %3 = Block %1 : string
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 
@@ -26,7 +25,7 @@ fn make(label: string) -> $.Context[$ Tag]:
 >   local $0 label: string [param read]
 >   local $1 provider: Named [read]
 >   local $2 $ref: Named [read assigned captured captured-assigned]
->   %0 = Retain %23 Entry local $0 #0 : ()
+>   %0 = Retain %22 Entry local $0 #0 : ()
     $.context(Tag=Named { label: label })
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
@@ -49,8 +48,7 @@ fn make(label: string) -> $.Context[$ Tag]:
 >   %19 = ContextNew [Tag %17] : $.Context[$ Tag]
 >   %20 = Retain %19 Operation row #0 : ()
 >   %21 = Release %19 Operation operand 0 #2 : ()
->   %22 = Drop [$0] : ()
->   %23 = Block %19 : $.Context[$ Tag]
+>   %22 = Block %19 : $.Context[$ Tag]
 >   exit sub 0 drops [$0]
 >   storage sub 0: $2 cell
 >   summary kept [$0] writes
@@ -76,7 +74,7 @@ fn shadow(ctx: $.Context[$ Tag], label: string) -> $.Context[$ Tag]:
 >   local $1 label: string [param read]
 >   local $2 provider: Named [read]
 >   local $3 $ref: Named [read assigned captured captured-assigned]
->   %0 = Retain %29 Entry local $1 #0 : ()
+>   %0 = Retain %28 Entry local $1 #0 : ()
     $.context(ctx..., Tag=Named { label: label })
 >   %1 = Read borrow [$0] : $.Context[$ Tag]
 >   %2 = Read move [$1] : string
@@ -100,13 +98,12 @@ fn shadow(ctx: $.Context[$ Tag], label: string) -> $.Context[$ Tag]:
 >   %20 = ContextNew [$.Context[$ Tag] %1 Tag %18] : $.Context[$ Tag]
 >   %21 = Retain %20 Operation row #0 : ()
 >   %22 = Release %20 Operation operand 1 #2 : ()
->   %23 = Drop [$1] : ()
->   %24 = Intrinsic ParamOwned [0:i32] : bool
->   %25 = Drop [$0] : ()
->   %26 = Block - : ()
->   %27 = If %24 [%26 -] : ()
->   %28 = Release %29 Exit local $0 #2 : ()
->   %29 = Block %20 : $.Context[$ Tag]
+>   %23 = Intrinsic ParamOwned [0:i32] : bool
+>   %24 = Drop [$0] : ()
+>   %25 = Block - : ()
+>   %26 = If %23 [%25 -] : ()
+>   %27 = Release %28 Exit local $0 #2 : ()
+>   %28 = Block %20 : $.Context[$ Tag]
 >   exit sub 0 drops [$1]
 >   storage sub 0: $3 cell
 >   summary kept [$1] borrows [$0] writes
@@ -124,7 +121,7 @@ fn before_spread(ctx: $.Context[$ Tag], label: string) -> $.Context[$ Tag]:
 >   local $1 label: string [param read]
 >   local $2 provider: Named [read]
 >   local $3 $ref: Named [read assigned captured captured-assigned]
->   %0 = Retain %29 Entry local $1 #0 : ()
+>   %0 = Retain %28 Entry local $1 #0 : ()
     $.context(Tag=Named { label: label }, ctx...)
 >   %1 = Read move [$1] : string
 >   %2 = Intrinsic Empty [] : ()
@@ -148,13 +145,12 @@ fn before_spread(ctx: $.Context[$ Tag], label: string) -> $.Context[$ Tag]:
 >   %20 = ContextNew [Tag %17 $.Context[$ Tag] %19] : $.Context[$ Tag]
 >   %21 = Retain %20 Operation row #0 : ()
 >   %22 = Release %20 Operation operand 0 #2 : ()
->   %23 = Drop [$1] : ()
->   %24 = Intrinsic ParamOwned [0:i32] : bool
->   %25 = Drop [$0] : ()
->   %26 = Block - : ()
->   %27 = If %24 [%26 -] : ()
->   %28 = Release %29 Exit local $0 #2 : ()
->   %29 = Block %20 : $.Context[$ Tag]
+>   %23 = Intrinsic ParamOwned [0:i32] : bool
+>   %24 = Drop [$0] : ()
+>   %25 = Block - : ()
+>   %26 = If %23 [%25 -] : ()
+>   %27 = Release %28 Exit local $0 #2 : ()
+>   %28 = Block %20 : $.Context[$ Tag]
 >   exit sub 0 drops [$1]
 >   storage sub 0: $3 cell
 >   summary kept [$1] borrows [$0] writes
@@ -167,8 +163,8 @@ fn replace(first: string, last: string) -> $.Context[$ Tag]:
 >   local $3 $ref: Named [read assigned captured captured-assigned]
 >   local $4 provider: Named [read]
 >   local $5 $ref: Named [read assigned captured captured-assigned]
->   %0 = Retain %44 Entry local $0 #0 : ()
->   %1 = Retain %44 Entry local $1 #0 : ()
+>   %0 = Retain %42 Entry local $0 #0 : ()
+>   %1 = Retain %42 Entry local $1 #0 : ()
     $.context(Tag=Named { label: first }, Tag=Named { label: last })
 >   %2 = Read move [$0] : string
 >   %3 = Intrinsic Empty [] : ()
@@ -210,9 +206,7 @@ fn replace(first: string, last: string) -> $.Context[$ Tag]:
 >   %39 = Retain %38 Operation row #0 : ()
 >   %40 = Release %38 Operation operand 0 #2 : ()
 >   %41 = Release %38 Operation operand 1 #2 : ()
->   %42 = Drop [$0] : ()
->   %43 = Drop [$1] : ()
->   %44 = Block %38 : $.Context[$ Tag]
+>   %42 = Block %38 : $.Context[$ Tag]
 >   exit sub 0 drops [$0 $1]
 >   storage sub 0: $3 cell, $5 cell
 >   summary kept [$0 $1] writes

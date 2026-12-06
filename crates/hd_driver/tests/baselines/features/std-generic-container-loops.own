@@ -22,15 +22,14 @@ impl[T < Ord] Queue[T]:
 > app/main/impl[T < Ord] Queue[T].add
 >   local $0 self: &mut Queue[T] [param read]
 >   local $1 value: T [param read]
->   %0 = Retain %7 Entry local $1 #0 : ()
+>   %0 = Retain %6 Entry local $1 #0 : ()
         self.items.push(value)
 >   %1 = Read move [$1] : T
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = IsUnique [*$0 .items] : ()
 >   %4 = Read borrow [*$0 .items] : List[T]
 >   %5 = Intrinsic ListPush [%4 %1] : ()
->   %6 = Drop [$1] : ()
->   %7 = Block - : ()
+>   %6 = Block - : ()
 >   exit sub 0 drops [$1]
 >   summary kept [$1] writes
 
@@ -43,19 +42,14 @@ impl[T < Ord] Queue[T]:
 >   local $4 parent: usize [read assigned mutated]
 >   local $5 left: usize [:= read assigned]
 >   local $6 larger: usize [read assigned mutated]
->   local $7 $temporary_owner: bool [read assigned]
->   %1 = Retain %95 Entry local $2 #0 : ()
+>   %1 = Retain %91 Entry local $2 #0 : ()
         size := self.items.len()
 >   %0 = FlagSet [$2] #7 : ()
 >   %2 = Box #2 #0 : ()
 >   %3 = Read borrow [*$0 .items] : List[T]
 >   %4 = Intrinsic ListLen [%3] : usize
 >   %5 = Store [$3] %4 : ()
->   %91 = Read copy [$7] : bool
->   %92 = Drop [$2] : ()
->   %93 = Block - : ()
->   %94 = If %91 [%93 -] : ()
->   %95 = Block - : ()
+>   %91 = Block - : ()
         let parent = start
 >   %6 = Read copy [$1] : usize
 >   %7 = Store [$4] %6 : ()
@@ -210,8 +204,8 @@ pub fn names(a: string, b: string) -> usize:
 >   local $3 saved: Queue[string] [:= read assigned]
 >   local $4 self: string [read]
 >   local $5 self: string [read]
->   %0 = Retain %48 Entry local $0 #0 : ()
->   %1 = Retain %48 Entry local $1 #0 : ()
+>   %0 = Retain %46 Entry local $0 #0 : ()
+>   %1 = Retain %46 Entry local $1 #0 : ()
     let mut q = Queue::[string].new()
 >   %2 = NewList - [] : List[string]
 >   %3 = NewStruct [%2] : Queue[string]
@@ -220,9 +214,7 @@ pub fn names(a: string, b: string) -> usize:
 >   %6 = Scope %5 [] : Queue[string]
 >   %7 = Box #2 #0 : ()
 >   %8 = Store [$2] %6 : ()
->   %46 = Drop [$0] : ()
->   %47 = Drop [$1] : ()
->   %48 = Block %45 : usize
+>   %46 = Block %45 : usize
     q.add(a)
 >   %9 = Ref mut local frame [$2] : &mut Queue[string]
 >   %10 = Read move [$0] : string

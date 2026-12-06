@@ -17,36 +17,34 @@
       local.get $provider0
       local.get $provider0.vtable
       call $announce
-      local.set $provider0
-      local.get $provider0
+      local.set $value
+      local.get $value
       i32.load $heap
-      local.get $provider0
+      local.get $value
       i32.load $heap offset=4
+      local.set $provider0
       local.set $provider0.vtable
-      local.set $t0
-      local.get $t0
+      local.get $provider0.vtable
       call $retain
-      local.get $provider0
+      local.get $value
       call $rt:release_ref'1
       i32.const 0
-      local.set $provider0
+      local.set $value
       block
         block
-          local.get $provider0.vtable
-          local.set $provider0
+          local.get $provider0
+          local.set $value
           br 0
         end
       end
-      local.get $t0
+      local.get $provider0.vtable
       call $rt:release_ref'2
       i32.const 0
-      local.set $t0
-      i32.const 0
       local.set $provider0.vtable
-      local.get $value
-      call $rt:release_ref'1
+      i32.const 0
+      local.set $provider0
     end
-    local.get $provider0
+    local.get $value
   )
 )
 == @build: checked
@@ -67,36 +65,34 @@
       local.get $provider0
       local.get $provider0.vtable
       call $announce
-      local.set $provider0
-      local.get $provider0
+      local.set $value
+      local.get $value
       i32.load $heap
-      local.get $provider0
+      local.get $value
       i32.load $heap offset=4
+      local.set $provider0
       local.set $provider0.vtable
-      local.set $t0
-      local.get $t0
+      local.get $provider0.vtable
       call $retain
-      local.get $provider0
+      local.get $value
       call $rt:release_ref'1
       i32.const 0
-      local.set $provider0
+      local.set $value
       block
         block
-          local.get $provider0.vtable
-          local.set $provider0
+          local.get $provider0
+          local.set $value
           br 0
         end
       end
-      local.get $t0
+      local.get $provider0.vtable
       call $rt:release_ref'2
       i32.const 0
-      local.set $t0
-      i32.const 0
       local.set $provider0.vtable
-      local.get $value
-      call $rt:release_ref'1
+      i32.const 0
+      local.set $provider0
     end
-    local.get $provider0
+    local.get $value
   )
 )
 == @build: release

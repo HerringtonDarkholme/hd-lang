@@ -1555,7 +1555,7 @@
     i32.add
     global.set $stack
   )
-  (func $"generic#1[string]" (param $env i32) (param $value.0 i32) (param $value.1 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $"generic#1[string]" (param $env i32) (param $value.0 i32) (param $value.1 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 10 |     fn pair[T](value: T) -> (string, T):
     local.get $env
     i32.load $heap offset=4
@@ -1580,20 +1580,16 @@
       local.get $value.0
       local.get $value.1
       local.set $env
-      local.set $t2
+      local.set $ctx
       i32.const 0
       local.set $value.0
       i32.const 0
       local.set $value.1
     ;; 10 |     fn pair[T](value: T) -> (string, T):
-      local.get $ctx
-      call $rt:release_ref'2
-      local.get $value.0
-      call $rt:release_ref'2
     end
     local.get $t1
     local.get $t0
-    local.get $t2
+    local.get $ctx
     local.get $env
   )
   (func $bounded (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
@@ -1643,8 +1639,6 @@
       i32.const 0
       local.set $s.1
     ;; 54 |         fn twice[S](s: S) -> (S, S):
-      local.get $s.0
-      call $rt:release_ref'2
     end
     local.get $t1
     local.get $t0
@@ -1758,8 +1752,6 @@
       i32.const 0
       local.set $t.1
     ;; 18 |     fn wrap[U](u: U, t: T) -> (T, U):
-      local.get $t.0
-      call $rt:release_ref'2
     end
     local.get $ctx
     local.get $env
@@ -2090,8 +2082,6 @@
       i32.const 0
       local.set $env
     ;; 10 |     fn pair[T](value: T) -> (string, T):
-      local.get $ctx
-      call $rt:release_ref'2
     end
     local.get $t1
     local.get $t0

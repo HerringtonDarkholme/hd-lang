@@ -18,7 +18,7 @@
     ;; 14 |         .map(fn(s: string) -> string: s + "!")
     i32.const 2
     ;; 12 |     xs.iter()
-    call $"impl[T] FromIterator[T] for List[T].from_iter[string, std.iter.MapIter[std.iter.Filter[std.iter.ListIter[string], string, loud#closure1], string, string, loud#closure2]]"
+    return_call $"impl[T] FromIterator[T] for List[T].from_iter[string, std.iter.MapIter[std.iter.Filter[std.iter.ListIter[string], string, loud#closure1], string, string, loud#closure2]]"
   )
   (func $lens (param $xs i32) (result i32) (local $t0 i32)
     ;; 9 |     xs.iter().map(fn(s: string) -> usize: s.len()).collect()
@@ -29,7 +29,7 @@
     i32.const 0
     local.get $t0
     i32.const 5
-    call $"impl[T] FromIterator[T] for List[T].from_iter[usize, std.iter.MapIter[std.iter.ListIter[string], string, usize, lens#closure1]]"
+    return_call $"impl[T] FromIterator[T] for List[T].from_iter[usize, std.iter.MapIter[std.iter.ListIter[string], string, usize, lens#closure1]]"
   )
   (func $loud#2 (param $env i32) (param $s.0 i32) (param $s.1 i32) (param $ctx i32) (result i32 i32) (local $t0 i32)
     ;; 14 |         .map(fn(s: string) -> string: s + "!")

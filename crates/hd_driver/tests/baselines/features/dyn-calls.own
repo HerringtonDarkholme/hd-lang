@@ -43,7 +43,7 @@ fn make_dyn(d: Dog) -> usize:
 > app/main/make_dyn
 >   local $0 d: Dog [param read captured]
 >   local $1 $ref: &Dog [read assigned captured]
->   %0 = Retain %15 Entry local $0 #0 : ()
+>   %0 = Retain %14 Entry local $0 #0 : ()
     call_dyn(&d)
 >   %1 = Box #0 #0 : ()
 >   %2 = Ref local frame [$0] : &Dog
@@ -58,8 +58,7 @@ fn make_dyn(d: Dog) -> usize:
 >   %11 = Drop [%9] : ()
 >   %12 = LoanEnd [$1] : ()
 >   %13 = Drop [$0] : ()
->   %14 = Drop [$0] : ()
->   %15 = Block %10 : usize
+>   %14 = Block %10 : usize
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 slot
 >   summary kept [$0] writes

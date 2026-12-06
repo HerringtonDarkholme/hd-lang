@@ -62,14 +62,13 @@ fn target(a: string, b: string) -> usize:
 >   local $0 a: string [param read]
 >   local $1 t: string [read assigned mutated]
 >   local $2 self: string [read]
->   %0 = Retain %18 Entry local $0 #0 : ()
+>   %0 = Retain %17 Entry local $0 #0 : ()
 fn only_copy(a: string) -> usize:
     let t = a
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [$1] %1 : ()
->   %17 = Drop [$0] : ()
->   %18 = Block %15 : usize
+>   %17 = Block %15 : usize
     t += "x"
 >   %4 = Read borrow [$1] : string
 >   %5 = Intrinsic StrConcat [%4 "x"] : string
@@ -123,14 +122,13 @@ fn list_copy(a: List[usize]) -> usize:
 >   local $1 t: string [read assigned mutated]
 >   local $2 n: usize [:= read assigned]
 >   local $3 self: string [read]
->   %0 = Retain %27 Entry local $0 #0 : ()
+>   %0 = Retain %26 Entry local $0 #0 : ()
 fn early_copy(a: string) -> usize:
     let t = a
 >   %1 = Read copy [$0] : string
 >   %2 = Retain %1 Value #0 : ()
 >   %3 = Store [$1] %1 : ()
->   %26 = Drop [$0] : ()
->   %27 = Block %25 : usize
+>   %26 = Block %25 : usize
     n := a.len()
 >   %4 = Read borrow [$0] : string
 >   %5 = Call std/core/bytes_len[] (%4) : usize
@@ -164,14 +162,13 @@ fn early_copy(a: string) -> usize:
 >   local $0 a: List[usize] [param read]
 >   local $1 t: List[usize] [read assigned]
 >   local $2 n: usize [:= read assigned]
->   %0 = Retain %19 Entry local $0 #0 : ()
+>   %0 = Retain %18 Entry local $0 #0 : ()
 fn early_list_copy(a: List[usize]) -> usize:
     let mut t = a
 >   %1 = Read copy [$0] : List[usize]
 >   %2 = Retain %1 Value #0 : ()
 >   %3 = Store [$1] %1 : ()
->   %18 = Drop [$0] : ()
->   %19 = Block %17 : usize
+>   %18 = Block %17 : usize
     n := a.len()
 >   %4 = Read move [$0] : List[usize]
 >   %5 = Intrinsic Empty [] : ()

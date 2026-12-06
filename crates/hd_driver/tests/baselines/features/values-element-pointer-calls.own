@@ -91,15 +91,14 @@ fn keep(n: *Node, k: &mut Keeper) -> void:
 > app/main/keep
 >   local $0 n: *Node [param read]
 >   local $1 k: &mut Keeper [param read]
->   %0 = Retain %7 Entry local $0 #0 : ()
+>   %0 = Retain %6 Entry local $0 #0 : ()
     k.saved.push(n)
 >   %1 = Read move [$0] : *Node
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = IsUnique [*$1 .saved] : ()
 >   %4 = Read borrow [*$1 .saved] : List[*Node]
 >   %5 = Intrinsic ListPush [%4 %1] : ()
->   %6 = Drop [$0] : ()
->   %7 = Block - : ()
+>   %6 = Block - : ()
 >   exit sub 0 drops [$0]
 >   summary kept [$0] writes
 

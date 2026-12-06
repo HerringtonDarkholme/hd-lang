@@ -45,16 +45,14 @@ impl Vec2:
 > app/main/impl Vec2.renamed
 >   local $0 self: Vec2 [param read assigned mutated]
 >   local $1 n: string [param read]
->   %0 = Retain %10 Entry local $0 #0 : ()
->   %1 = Retain %10 Entry local $1 #0 : ()
+>   %0 = Retain %8 Entry local $0 #0 : ()
+>   %1 = Retain %8 Entry local $1 #0 : ()
         self.name = n
 >   %2 = Read move [$1] : string
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = Store [$0 .name] %2 : ()
 >   %5 = Release %4 Operation #3 : ()
->   %8 = Drop [$0] : ()
->   %9 = Drop [$1] : ()
->   %10 = Block %6 : Vec2
+>   %8 = Block %6 : Vec2
         self
 >   %6 = Read move [$0] : Vec2
 >   %7 = Intrinsic Empty [] : ()
@@ -77,13 +75,12 @@ impl Vec2:
 fn make(s: string) -> Vec2:
 > app/main/make
 >   local $0 s: string [param read]
->   %0 = Retain %5 Entry local $0 #0 : ()
+>   %0 = Retain %4 Entry local $0 #0 : ()
     Vec2 { name: s, x: 0 }
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = NewStruct [%1 0:i64] : Vec2
->   %4 = Drop [$0] : ()
->   %5 = Block %3 : Vec2
+>   %4 = Block %3 : Vec2
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 
@@ -204,8 +201,8 @@ fn mut_self(v: Vec2, n: string) -> usize:
 >   local $3 self: string [read]
 >   local $4 self: string [read]
 >   local $5 self: Vec2 [read assigned mutated]
->   %0 = Retain %36 Entry local $0 #0 : ()
->   %1 = Retain %36 Entry local $1 #0 : ()
+>   %0 = Retain %34 Entry local $0 #0 : ()
+>   %1 = Retain %34 Entry local $1 #0 : ()
     w := v.renamed(n)
 >   %2 = Read copy [$0] : Vec2
 >   %3 = Retain %2 Value #0 : ()
@@ -220,9 +217,7 @@ fn mut_self(v: Vec2, n: string) -> usize:
 >   %12 = Block - : Vec2
 >   %13 = Scope %12 [] : Vec2
 >   %14 = Store [$2] %13 : ()
->   %34 = Drop [$0] : ()
->   %35 = Drop [$1] : ()
->   %36 = Block %33 : usize
+>   %34 = Block %33 : usize
     w.name.len() + v.name.len()
 >   %15 = Read move [$2 .name] : string
 >   %16 = Intrinsic Empty [] : ()

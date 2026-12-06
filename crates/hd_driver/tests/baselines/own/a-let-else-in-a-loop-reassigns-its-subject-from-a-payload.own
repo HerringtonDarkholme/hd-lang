@@ -13,13 +13,12 @@ fn parse(raw: string) -> usize:
 >   local $2 key: string [assigned]
 >   local $3 after: string [read assigned]
 >   local $4 self: string [read]
->   %0 = Retain %45 Entry local $0 #0 : ()
+>   %0 = Retain %44 Entry local $0 #0 : ()
     let rest = raw
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [$1] %1 : ()
->   %44 = Drop [$0] : ()
->   %45 = Block 0:usize : usize
+>   %44 = Block 0:usize : usize
     while !rest.is_empty():
 >   %4 = Read borrow [$1] : string
 >   %5 = Store [$4] %4 : ()
@@ -84,13 +83,12 @@ fn parse(raw: string) -> usize:
 >   local $2 key: string [assigned]
 >   local $3 after: string [read assigned]
 >   local $4 self: string [read]
->   %0 = Retain %46 Entry local $0 #0 : ()
+>   %0 = Retain %45 Entry local $0 #0 : ()
     let rest = raw
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [$1] %1 : ()
->   %45 = Drop [$0] : ()
->   %46 = Block 0:usize : usize
+>   %45 = Block 0:usize : usize
     while !rest.is_empty():
 >   %4 = Read borrow [$1] : string
 >   %5 = Store [$4] %4 : ()

@@ -13,8 +13,8 @@ fn put(m: &mut UniqMap[string, string], k: string, v: string) -> void:
 >   local $0 m: &mut UniqMap[string, string] [param read]
 >   local $1 k: string [param read]
 >   local $2 v: string [param read]
->   %0 = Retain %11 Entry local $1 #0 : ()
->   %1 = Retain %11 Entry local $2 #0 : ()
+>   %0 = Retain %9 Entry local $1 #0 : ()
+>   %1 = Retain %9 Entry local $2 #0 : ()
     _ := m.insert(k, v)
 >   %2 = Read borrow [$0] : &mut UniqMap[string, string]
 >   %3 = Read move [$1] : string
@@ -23,9 +23,7 @@ fn put(m: &mut UniqMap[string, string], k: string, v: string) -> void:
 >   %6 = Intrinsic Empty [] : ()
 >   %7 = Call std/collections.uniq_map/impl[K < Eq & Hash, V < ?Copy] UniqMap[K, V].insert[string, string] (%2, %3, %5) : string?
 >   %8 = Drop [%7] : ()
->   %9 = Drop [$1] : ()
->   %10 = Drop [$2] : ()
->   %11 = Block - : ()
+>   %9 = Block - : ()
 >   exit sub 0 drops [$1 $2]
 >   summary kept [$1 $2] writes
 
@@ -34,7 +32,7 @@ fn lookup(m: &UniqMap[string, string], k: string) -> usize:
 >   local $0 m: &UniqMap[string, string] [param read]
 >   local $1 k: string [param read]
 >   local $2 v: &string [read assigned]
->   %0 = Retain %20 Entry local $1 #0 : ()
+>   %0 = Retain %19 Entry local $1 #0 : ()
     match m.get_ref(k):
 >   %1 = Read borrow [$0] : &UniqMap[string, string]
 >   %2 = Read move [$1] : string
@@ -43,8 +41,7 @@ fn lookup(m: &UniqMap[string, string], k: string) -> usize:
 >   %16 = Block - : never
 >   %17 = Match %4 [%16 %7 %8] : usize
 >   %18 = Drop [%4] : ()
->   %19 = Drop [$1] : ()
->   %20 = Block %17 : usize
+>   %19 = Block %17 : usize
         .Some(v) => v.len()
 >   %5 = Read borrow [$2] : &string
 >   %6 = Call std/text/impl string.len[] (%5) : usize
@@ -66,8 +63,8 @@ fn group(m: &mut UniqMap[string, UniqList[string]], k: string, v: string) -> voi
 >   local $3 self: &mut UniqList[string] [read]
 >   local $5 size: usize [:= read assigned]
 >   local $7 index: usize [read]
->   %0 = Retain %59 Entry local $1 #0 : ()
->   %1 = Retain %59 Entry local $2 #0 : ()
+>   %0 = Retain %57 Entry local $1 #0 : ()
+>   %1 = Retain %57 Entry local $2 #0 : ()
     m.get_or_insert(k, UniqList::new()).push(v)
 >   %2 = Read borrow [$0] : &mut UniqMap[string, UniqList[string]]
 >   %3 = Read move [$1] : string
@@ -124,8 +121,6 @@ fn group(m: &mut UniqMap[string, UniqList[string]], k: string, v: string) -> voi
 >   %54 = Block - : ()
 >   %55 = Scope %54 [] : ()
 >   %56 = Drop [$3] : ()
->   %57 = Drop [$1] : ()
->   %58 = Drop [$2] : ()
->   %59 = Block - : ()
+>   %57 = Block - : ()
 >   exit sub 0 drops [$1 $2]
 >   summary kept [$1 $2] writes

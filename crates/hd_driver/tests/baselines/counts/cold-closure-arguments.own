@@ -6,19 +6,18 @@
 fn fetch!(key: string) -> string:
 > app/main/fetch
 >   local $0 key: string [param read]
->   %0 = Retain %10 Cold local $0 #0 : ()
->   %1 = Retain %10 Entry local $0 #0 : ()
+>   %0 = Retain %9 Cold local $0 #0 : ()
+>   %1 = Retain %9 Entry local $0 #0 : ()
     pause!()
->   %2 = Release %10 FrameDrop child #2 : ()
+>   %2 = Release %9 FrameDrop child #2 : ()
 >   %3 = Await app/main/pause[] () : ()
 >   %4 = Release %3 Operation child #2 : ()
->   %9 = Drop [$0] : ()
->   %10 = Block %7 : string
->   %14 = Intrinsic ParamOwned [0:i32] : bool
->   %15 = Drop [$0] : ()
->   %16 = Block - : ()
->   %17 = If %14 [%16 -] : ()
->   %18 = Block - : ()
+>   %9 = Block %7 : string
+>   %13 = Intrinsic ParamOwned [0:i32] : bool
+>   %14 = Drop [$0] : ()
+>   %15 = Block - : ()
+>   %16 = If %13 [%15 -] : ()
+>   %17 = Block - : ()
     key + "?"
 >   %5 = Read move [$0] : string
 >   %6 = Intrinsic Empty [] : ()
@@ -27,7 +26,7 @@ fn fetch!(key: string) -> string:
 >   exit sub 0 drops [$0]
 >   summary none
 >   cancel %3 releases [%2147483648 %4294967295]
->   cancel %10 releases [%16 %14]
+>   cancel %9 releases [%16 %13]
 
 fn stored!(key: string, keys: List[string]) -> usize:
 > app/main/stored
@@ -37,20 +36,20 @@ fn stored!(key: string, keys: List[string]) -> usize:
 >   local $3 words: List[string] [param read]
 >   local $4 loader: closure fn!(string, List[string]) -> usize [:= read assigned]
 >   local $5 $ref: string [read assigned captured captured-assigned]
->   %0 = Retain %49 Cold local $0 #0 : ()
->   %1 = Retain %49 Entry local $0 #0 : ()
->   %2 = Retain %49 Cold local $1 #0 : ()
->   %3 = Retain %49 Entry local $1 #0 : ()
+>   %0 = Retain %45 Cold local $0 #0 : ()
+>   %1 = Retain %45 Entry local $0 #0 : ()
+>   %2 = Retain %45 Cold local $1 #0 : ()
+>   %3 = Retain %45 Entry local $1 #0 : ()
     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
->   %4 = Retain %30 Cold local $2 #0 : ()
->   %5 = Retain %30 Entry local $2 #0 : ()
->   %6 = Retain %30 Cold local $3 #0 : ()
->   %7 = Retain %30 Entry local $3 #0 : ()
->   %8 = Retain %30 Cold row #0 : ()
->   %9 = Retain %30 Materialize row #0 : ()
->   %10 = Release %30 FrameDrop row #2 : ()
->   %11 = Release %49 FrameDrop child #2 : ()
->   %12 = Release %30 FrameDrop child #2 : ()
+>   %4 = Retain %28 Cold local $2 #0 : ()
+>   %5 = Retain %28 Entry local $2 #0 : ()
+>   %6 = Retain %28 Cold local $3 #0 : ()
+>   %7 = Retain %28 Entry local $3 #0 : ()
+>   %8 = Retain %28 Cold row #0 : ()
+>   %9 = Retain %28 Materialize row #0 : ()
+>   %10 = Release %28 FrameDrop row #2 : ()
+>   %11 = Release %45 FrameDrop child #2 : ()
+>   %12 = Release %28 FrameDrop child #2 : ()
 >   %13 = Read move [$2] : string
 >   %14 = Intrinsic Empty [] : ()
 >   %15 = Await app/main/fetch[] (%13) : string
@@ -66,46 +65,42 @@ fn stored!(key: string, keys: List[string]) -> usize:
 >   %25 = Intrinsic ListLen [%23] : usize
 >   %26 = Drop [%23] : ()
 >   %27 = Prim Add [%20 %25] : usize
->   %28 = Drop [$2] : ()
->   %29 = Drop [$3] : ()
->   %30 = Block %27 : usize
->   %31 = Closure #1 : closure fn!(string, List[string]) -> usize
->   %32 = Store [$4] %31 : ()
->   %47 = Drop [$0] : ()
->   %48 = Drop [$1] : ()
->   %49 = Block %40 : usize
->   %71 = Intrinsic ParamOwned [2:i32] : bool
->   %72 = Drop [$2] : ()
->   %73 = Block - : ()
->   %74 = If %71 [%73 -] : ()
->   %75 = Intrinsic ParamOwned [3:i32] : bool
->   %76 = Drop [$3] : ()
->   %77 = Block - : ()
->   %78 = If %75 [%77 -] : ()
->   %79 = Block - : ()
+>   %28 = Block %27 : usize
+>   %29 = Closure #1 : closure fn!(string, List[string]) -> usize
+>   %30 = Store [$4] %29 : ()
+>   %45 = Block %38 : usize
+>   %64 = Intrinsic ParamOwned [2:i32] : bool
+>   %65 = Drop [$2] : ()
+>   %66 = Block - : ()
+>   %67 = If %64 [%66 -] : ()
+>   %68 = Intrinsic ParamOwned [3:i32] : bool
+>   %69 = Drop [$3] : ()
+>   %70 = Block - : ()
+>   %71 = If %68 [%70 -] : ()
+>   %72 = Block - : ()
     loader!(key, keys)
->   %33 = Read move [$4] : closure fn!(string, List[string]) -> usize
+>   %31 = Read move [$4] : closure fn!(string, List[string]) -> usize
+>   %32 = Intrinsic Empty [] : ()
+>   %33 = Read move [$0] : string
 >   %34 = Intrinsic Empty [] : ()
->   %35 = Read move [$0] : string
+>   %35 = Read move [$1] : List[string]
 >   %36 = Intrinsic Empty [] : ()
->   %37 = Read move [$1] : List[string]
->   %38 = Intrinsic Empty [] : ()
->   %39 = CallValue %33 [%35 %37] : Suspend[usize]
->   %40 = AwaitValue %39 : usize
->   %41 = Release %40 Operation child #2 : ()
->   %42 = Retain %40 Operation child #0 : ()
->   %43 = Drop [%39] : ()
->   %44 = Drop [%37] : ()
->   %45 = Drop [%35] : ()
->   %46 = Drop [%33] : ()
+>   %37 = CallValue %31 [%33 %35] : Suspend[usize]
+>   %38 = AwaitValue %37 : usize
+>   %39 = Release %38 Operation child #2 : ()
+>   %40 = Retain %38 Operation child #0 : ()
+>   %41 = Drop [%37] : ()
+>   %42 = Drop [%35] : ()
+>   %43 = Drop [%33] : ()
+>   %44 = Drop [%31] : ()
 >   exit sub 0 drops [$0 $1]
 >   exit sub 1 drops [$2 $3]
 >   storage sub 1: $5 cell
 >   summary none
->   cancel %15 releases [%2147483650 %2147483651 %4294967295]
->   cancel %30 releases [%16 %71 %16 %75]
->   cancel %40 releases [%33 %35 %37 %39 %2147483648 %2147483649 %4294967295]
->   cancel %49 releases [%16 %62 %16 %66]
+>   cancel %15 releases [%2147483651 %4294967295]
+>   cancel %28 releases [%16 %64 %16 %68]
+>   cancel %38 releases [%31 %33 %35 %37 %4294967295]
+>   cancel %45 releases [%16 %55 %16 %59]
 
 fn cancel(key: string, keys: List[string]) -> void:
     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
@@ -116,14 +111,14 @@ fn cancel(key: string, keys: List[string]) -> void:
 >   local $3 words: List[string] [param read]
 >   local $4 loader: closure fn!(string, List[string]) -> usize [:= read assigned]
 >   local $5 $ref: string [read assigned captured captured-assigned]
->   %0 = Retain %25 Cold local $2 #0 : ()
->   %1 = Retain %25 Entry local $2 #0 : ()
->   %2 = Retain %25 Cold local $3 #0 : ()
->   %3 = Retain %25 Entry local $3 #0 : ()
->   %4 = Retain %25 Cold row #0 : ()
->   %5 = Retain %25 Materialize row #0 : ()
->   %6 = Release %25 FrameDrop row #2 : ()
->   %7 = Release %25 FrameDrop child #2 : ()
+>   %0 = Retain %23 Cold local $2 #0 : ()
+>   %1 = Retain %23 Entry local $2 #0 : ()
+>   %2 = Retain %23 Cold local $3 #0 : ()
+>   %3 = Retain %23 Entry local $3 #0 : ()
+>   %4 = Retain %23 Cold row #0 : ()
+>   %5 = Retain %23 Materialize row #0 : ()
+>   %6 = Release %23 FrameDrop row #2 : ()
+>   %7 = Release %23 FrameDrop child #2 : ()
 >   %8 = Read move [$2] : string
 >   %9 = Intrinsic Empty [] : ()
 >   %10 = Await app/main/fetch[] (%8) : string
@@ -139,44 +134,42 @@ fn cancel(key: string, keys: List[string]) -> void:
 >   %20 = Intrinsic ListLen [%18] : usize
 >   %21 = Drop [%18] : ()
 >   %22 = Prim Add [%15 %20] : usize
->   %23 = Drop [$2] : ()
->   %24 = Drop [$3] : ()
->   %25 = Block %22 : usize
->   %26 = Closure #1 : closure fn!(string, List[string]) -> usize
->   %27 = Store [$4] %26 : ()
->   %35 = Intrinsic ParamOwned [0:i32] : bool
->   %36 = Drop [$0] : ()
->   %37 = Block - : ()
->   %38 = If %35 [%37 -] : ()
->   %39 = Release %45 Exit local $0 #2 : ()
->   %40 = Intrinsic ParamOwned [1:i32] : bool
->   %41 = Drop [$1] : ()
->   %42 = Block - : ()
->   %43 = If %40 [%42 -] : ()
->   %44 = Release %45 Exit local $1 #2 : ()
->   %45 = Block - : ()
->   %50 = Intrinsic ParamOwned [2:i32] : bool
->   %51 = Drop [$2] : ()
->   %52 = Block - : ()
->   %53 = If %50 [%52 -] : ()
->   %54 = Intrinsic ParamOwned [3:i32] : bool
->   %55 = Drop [$3] : ()
->   %56 = Block - : ()
->   %57 = If %54 [%56 -] : ()
->   %58 = Block - : ()
+>   %23 = Block %22 : usize
+>   %24 = Closure #1 : closure fn!(string, List[string]) -> usize
+>   %25 = Store [$4] %24 : ()
+>   %33 = Intrinsic ParamOwned [0:i32] : bool
+>   %34 = Drop [$0] : ()
+>   %35 = Block - : ()
+>   %36 = If %33 [%35 -] : ()
+>   %37 = Release %43 Exit local $0 #2 : ()
+>   %38 = Intrinsic ParamOwned [1:i32] : bool
+>   %39 = Drop [$1] : ()
+>   %40 = Block - : ()
+>   %41 = If %38 [%40 -] : ()
+>   %42 = Release %43 Exit local $1 #2 : ()
+>   %43 = Block - : ()
+>   %47 = Intrinsic ParamOwned [2:i32] : bool
+>   %48 = Drop [$2] : ()
+>   %49 = Block - : ()
+>   %50 = If %47 [%49 -] : ()
+>   %51 = Intrinsic ParamOwned [3:i32] : bool
+>   %52 = Drop [$3] : ()
+>   %53 = Block - : ()
+>   %54 = If %51 [%53 -] : ()
+>   %55 = Block - : ()
     _ := loader(key, keys)
->   %28 = Read move [$4] : closure fn!(string, List[string]) -> usize
->   %29 = Intrinsic Empty [] : ()
->   %30 = Read borrow [$0] : string
->   %31 = Read borrow [$1] : List[string]
->   %32 = CallValue %28 [%30 %31] : Suspend[usize]
->   %33 = Drop [%32] : ()
->   %34 = Drop [%28] : ()
+>   %26 = Read move [$4] : closure fn!(string, List[string]) -> usize
+>   %27 = Intrinsic Empty [] : ()
+>   %28 = Read borrow [$0] : string
+>   %29 = Read borrow [$1] : List[string]
+>   %30 = CallValue %26 [%28 %29] : Suspend[usize]
+>   %31 = Drop [%30] : ()
+>   %32 = Drop [%26] : ()
 >   exit sub 1 drops [$2 $3]
 >   storage sub 1: $5 cell
 >   summary kept [] borrows [$0 $1] writes
->   cancel %10 releases [%2147483650 %2147483651 %4294967295]
->   cancel %25 releases [%16 %50 %16 %54]
+>   cancel %10 releases [%2147483651 %4294967295]
+>   cancel %23 releases [%16 %47 %16 %51]
 
 fn live!(key: string, keys: List[string]) -> usize:
 > app/main/live
@@ -187,21 +180,21 @@ fn live!(key: string, keys: List[string]) -> usize:
 >   local $4 loader: closure fn!(string, List[string]) -> usize [:= read assigned]
 >   local $5 $ref: string [read assigned captured captured-assigned]
 >   local $6 size: usize [:= read assigned]
->   %0 = Retain %58 Cold local $0 #0 : ()
->   %1 = Retain %58 Entry local $0 #0 : ()
->   %2 = Retain %58 Cold local $1 #0 : ()
->   %3 = Retain %58 Entry local $1 #0 : ()
+>   %0 = Retain %54 Cold local $0 #0 : ()
+>   %1 = Retain %54 Entry local $0 #0 : ()
+>   %2 = Retain %54 Cold local $1 #0 : ()
+>   %3 = Retain %54 Entry local $1 #0 : ()
     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
->   %4 = Release %58 FrameDrop child #2 : ()
+>   %4 = Release %54 FrameDrop child #2 : ()
 >   %5 = Box #0 #1 : ()
->   %6 = Retain %31 Cold local $2 #0 : ()
->   %7 = Retain %31 Entry local $2 #0 : ()
->   %8 = Retain %31 Cold local $3 #0 : ()
->   %9 = Retain %31 Entry local $3 #0 : ()
->   %10 = Retain %31 Cold row #0 : ()
->   %11 = Retain %31 Materialize row #0 : ()
->   %12 = Release %31 FrameDrop row #2 : ()
->   %13 = Release %31 FrameDrop child #2 : ()
+>   %6 = Retain %29 Cold local $2 #0 : ()
+>   %7 = Retain %29 Entry local $2 #0 : ()
+>   %8 = Retain %29 Cold local $3 #0 : ()
+>   %9 = Retain %29 Entry local $3 #0 : ()
+>   %10 = Retain %29 Cold row #0 : ()
+>   %11 = Retain %29 Materialize row #0 : ()
+>   %12 = Release %29 FrameDrop row #2 : ()
+>   %13 = Release %29 FrameDrop child #2 : ()
 >   %14 = Read move [$2] : string
 >   %15 = Intrinsic Empty [] : ()
 >   %16 = Await app/main/fetch[] (%14) : string
@@ -217,56 +210,52 @@ fn live!(key: string, keys: List[string]) -> usize:
 >   %26 = Intrinsic ListLen [%24] : usize
 >   %27 = Drop [%24] : ()
 >   %28 = Prim Add [%21 %26] : usize
->   %29 = Drop [$2] : ()
->   %30 = Drop [$3] : ()
->   %31 = Block %28 : usize
->   %32 = Closure #1 : closure fn!(string, List[string]) -> usize
->   %33 = Store [$4] %32 : ()
->   %56 = Drop [$0] : ()
->   %57 = Drop [$1] : ()
->   %58 = Block %55 : usize
->   %78 = Intrinsic ParamOwned [2:i32] : bool
->   %79 = Drop [$2] : ()
->   %80 = Block - : ()
->   %81 = If %78 [%80 -] : ()
->   %82 = Intrinsic ParamOwned [3:i32] : bool
->   %83 = Drop [$3] : ()
->   %84 = Block - : ()
->   %85 = If %82 [%84 -] : ()
->   %86 = Block - : ()
+>   %29 = Block %28 : usize
+>   %30 = Closure #1 : closure fn!(string, List[string]) -> usize
+>   %31 = Store [$4] %30 : ()
+>   %54 = Block %53 : usize
+>   %73 = Intrinsic ParamOwned [2:i32] : bool
+>   %74 = Drop [$2] : ()
+>   %75 = Block - : ()
+>   %76 = If %73 [%75 -] : ()
+>   %77 = Intrinsic ParamOwned [3:i32] : bool
+>   %78 = Drop [$3] : ()
+>   %79 = Block - : ()
+>   %80 = If %77 [%79 -] : ()
+>   %81 = Block - : ()
     size := loader!(key, keys)
->   %34 = Read move [$4] : closure fn!(string, List[string]) -> usize
->   %35 = Intrinsic Empty [] : ()
->   %36 = Read borrow [$0] : string
->   %37 = Read borrow [$1] : List[string]
->   %38 = CallValue %34 [%36 %37] : Suspend[usize]
->   %39 = AwaitValue %38 : usize
->   %40 = Release %39 Operation child #2 : ()
->   %41 = Retain %39 Operation child #0 : ()
->   %42 = Drop [%38] : ()
->   %43 = Drop [%34] : ()
->   %44 = Store [$6] %39 : ()
+>   %32 = Read move [$4] : closure fn!(string, List[string]) -> usize
+>   %33 = Intrinsic Empty [] : ()
+>   %34 = Read borrow [$0] : string
+>   %35 = Read borrow [$1] : List[string]
+>   %36 = CallValue %32 [%34 %35] : Suspend[usize]
+>   %37 = AwaitValue %36 : usize
+>   %38 = Release %37 Operation child #2 : ()
+>   %39 = Retain %37 Operation child #0 : ()
+>   %40 = Drop [%36] : ()
+>   %41 = Drop [%32] : ()
+>   %42 = Store [$6] %37 : ()
     size + key.len() + keys.len()
->   %45 = Read copy [$6] : usize
->   %46 = Ref local [$0] : &string
->   %47 = Call std/text/impl string.len[] (%46) : usize
->   %48 = LoanEnd [%46] : ()
->   %49 = Drop [$0] : ()
->   %50 = Prim Add [%45 %47] : usize
->   %51 = Read move [$1] : List[string]
->   %52 = Intrinsic Empty [] : ()
->   %53 = Intrinsic ListLen [%51] : usize
->   %54 = Drop [%51] : ()
->   %55 = Prim Add [%50 %53] : usize
+>   %43 = Read copy [$6] : usize
+>   %44 = Ref local [$0] : &string
+>   %45 = Call std/text/impl string.len[] (%44) : usize
+>   %46 = LoanEnd [%44] : ()
+>   %47 = Drop [$0] : ()
+>   %48 = Prim Add [%43 %45] : usize
+>   %49 = Read move [$1] : List[string]
+>   %50 = Intrinsic Empty [] : ()
+>   %51 = Intrinsic ListLen [%49] : usize
+>   %52 = Drop [%49] : ()
+>   %53 = Prim Add [%48 %51] : usize
 >   exit sub 0 drops [$0 $1]
 >   exit sub 1 drops [$2 $3]
 >   storage sub 0: $0 cell
 >   storage sub 1: $5 cell
 >   summary none
->   cancel %16 releases [%2147483650 %2147483651 %4294967295]
->   cancel %31 releases [%16 %78 %16 %82]
->   cancel %39 releases [%34 %38 %2147483648 %2147483649 %4294967295]
->   cancel %58 releases [%16 %69 %16 %73]
+>   cancel %16 releases [%2147483651 %4294967295]
+>   cancel %29 releases [%16 %73 %16 %77]
+>   cancel %37 releases [%32 %36 %2147483648 %2147483649 %4294967295]
+>   cancel %54 releases [%16 %64 %16 %68]
 
 # A suspension point: awaiting a suspending closure, so a caller of
 # `pause!` keeps its frame and child (#2419).

@@ -17,7 +17,7 @@
     local.get $values
     i32.const 0
     local.get $t0
-    call $"Iterator.last[std.iter.ListIter[i32], i32]"
+    return_call $"Iterator.last[std.iter.ListIter[i32], i32]"
   )
   (func $sum_positive#1 (param $env i32) (param $value i32) (param $ctx i32) (result i32 i32) (local $t0 i32)
     ;; 12 |             if value > 0: .Some(value) else: .None
@@ -185,7 +185,7 @@
     local.get $values
     i32.const 0
     local.get $t0
-    call $"Iterator.last[std.iter.ListIter[i32], i32]"
+    return_call $"Iterator.last[std.iter.ListIter[i32], i32]"
   )
   (func $sum_positive#1 (param $env i32) (param $value i32) (param $ctx i32) (result i32 i32) (local $t0 i32)
     ;; 12 |             if value > 0: .Some(value) else: .None

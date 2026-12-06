@@ -22,6 +22,5 @@ app/main/describe
   %20 = SwitchTag %3 [#0 %14 %19] : never
   %21 = Block - : never
   %22 = Match %3 [%21 %6 %9] : string
-  %23 = Drop [$0] : ()
-  %24 = Block %22 : string
+  %23 = Block %22 : string
   exit sub 0 drops [$0]

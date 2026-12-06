@@ -5,20 +5,19 @@
 fn length!(text: string) -> usize:
 > app/main/length
 >   local $0 text: string [param read captured]
->   %0 = Retain %11 Cold local $0 #0 : ()
->   %1 = Retain %11 Entry local $0 #0 : ()
+>   %0 = Retain %10 Cold local $0 #0 : ()
+>   %1 = Retain %10 Entry local $0 #0 : ()
     pause!()
->   %2 = Release %11 FrameDrop child #2 : ()
+>   %2 = Release %10 FrameDrop child #2 : ()
 >   %3 = Box #0 #1 : ()
 >   %4 = Await app/main/pause[] () : ()
 >   %5 = Release %4 Operation child #2 : ()
->   %10 = Drop [$0] : ()
->   %11 = Block %7 : usize
->   %15 = Intrinsic ParamOwned [0:i32] : bool
->   %16 = Drop [$0] : ()
->   %17 = Block - : ()
->   %18 = If %15 [%17 -] : ()
->   %19 = Block - : ()
+>   %10 = Block %7 : usize
+>   %14 = Intrinsic ParamOwned [0:i32] : bool
+>   %15 = Drop [$0] : ()
+>   %16 = Block - : ()
+>   %17 = If %14 [%16 -] : ()
+>   %18 = Block - : ()
     text.len()
 >   %6 = Ref local [$0] : &string
 >   %7 = Call std/text/impl string.len[] (%6) : usize
@@ -28,7 +27,7 @@ fn length!(text: string) -> usize:
 >   storage sub 0: $0 cell
 >   summary none
 >   cancel %4 releases [%2147483648 %4294967295]
->   cancel %11 releases [%16 %15]
+>   cancel %10 releases [%16 %14]
 
 # Keep the frame path live: the stored closure can wait.
 fn pause!() -> void:

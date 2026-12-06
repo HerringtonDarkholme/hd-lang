@@ -44,8 +44,8 @@ fn check_equal[T < Eq & Debug](actual: T, expected: T, reason: string) -> void:
 >   local $31 value: string [read]
 >   local $32 $temporary_owner: bool [read assigned]
 >   local $33 $temporary_owner: bool [read assigned]
->   %2 = Retain %245 Entry local $0 #0 : ()
->   %3 = Retain %245 Entry local $1 #0 : ()
+>   %2 = Retain %237 Entry local $0 #0 : ()
+>   %3 = Retain %237 Entry local $1 #0 : ()
     if actual != expected:
 >   %0 = FlagSet [$0] #32 : ()
 >   %1 = FlagSet [$1] #33 : ()
@@ -66,20 +66,12 @@ fn check_equal[T < Eq & Debug](actual: T, expected: T, reason: string) -> void:
 >   %229 = Drop [$1] : ()
 >   %230 = Block - : ()
 >   %231 = If %228 [%230 -] : ()
->   %232 = Read copy [$32] : bool
->   %233 = Drop [$0] : ()
+>   %232 = Intrinsic ParamOwned [2:i32] : bool
+>   %233 = Drop [$2] : ()
 >   %234 = Block - : ()
 >   %235 = If %232 [%234 -] : ()
->   %236 = Read copy [$33] : bool
->   %237 = Drop [$1] : ()
->   %238 = Block - : ()
->   %239 = If %236 [%238 -] : ()
->   %240 = Intrinsic ParamOwned [2:i32] : bool
->   %241 = Drop [$2] : ()
->   %242 = Block - : ()
->   %243 = If %240 [%242 -] : ()
->   %244 = Release %245 Exit local $2 #2 : ()
->   %245 = Block - : ()
+>   %236 = Release %237 Exit local $2 #2 : ()
+>   %237 = Block - : ()
         details := "actual ${debug(actual)}, expected ${debug(expected)}"
 >   %12 = FlagClear [$0] #32 : ()
 >   %13 = Read move [$0] : T

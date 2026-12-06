@@ -36,7 +36,7 @@
     end
     local.get $n
   )
-  (func $"impl Named.set" (param $self i32) (param $name.0 i32) (param $name.1 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $"impl Named.set" (param $self i32) (param $name.0 i32) (param $name.1 i32) (local $t1 i32) (local $t0 i32)
     ;; 10 |         self.name = name
     block
       local.get $name.0
@@ -49,18 +49,16 @@
       local.set $name.1
       local.get $self
       i32.load $heap
-      local.set $name.1
+      local.set $name.0
       local.get $self
       i32.load $heap offset=4
-      local.set $t2
+      local.set $name.1
       local.get $self
       local.get $t1
       i32.store $heap
       local.get $self
       local.get $t0
       i32.store $heap offset=4
-      local.get $name.1
-      call $rt:release_ref'2
       local.get $name.0
       call $rt:release_ref'2
     end

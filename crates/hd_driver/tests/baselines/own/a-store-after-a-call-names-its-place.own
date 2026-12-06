@@ -55,7 +55,7 @@ fn put[T](xs: &mut List[T], k: usize, v: T) -> void:
 >   local $0 xs: &mut List[T] [param read]
 >   local $1 k: usize [param read]
 >   local $2 v: T [param read]
->   %0 = Retain %13 Entry local $2 #0 : ()
+>   %0 = Retain %12 Entry local $2 #0 : ()
     xs[k] = v
 >   %1 = Read copy [$1] : usize
 >   %2 = Read copy [$2] : T
@@ -63,8 +63,7 @@ fn put[T](xs: &mut List[T], k: usize, v: T) -> void:
 >   %4 = IsUnique [*$0] : ()
 >   %5 = Store [*$0 [%1]] %2 : ()
 >   %6 = Release %5 Operation #3 : ()
->   %12 = Drop [$2] : ()
->   %13 = Block - : ()
+>   %12 = Block - : ()
     xs.push(v)
 >   %7 = Read move [$2] : T
 >   %8 = Intrinsic Empty [] : ()

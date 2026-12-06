@@ -75,17 +75,16 @@ fn returning(callback: fn(string) -> string, value: string) -> string:
 fn retaining(value: string) -> fn() -> string:
 > app/main/retaining
 >   local $0 value: string [param read captured]
->   %1 = Retain %9 Entry local $0 #0 : ()
+>   %1 = Retain %8 Entry local $0 #0 : ()
     fn() -> string: value
->   %0 = Retain %5 Entry captures #0 : ()
+>   %0 = Retain %4 Entry captures #0 : ()
 >   %2 = Read move [$0] : string
 >   %3 = Intrinsic Empty [] : ()
->   %4 = Drop [$0] : ()
->   %5 = Block %2 : string
->   %6 = Closure #1 : fn() -> string
->   %7 = Retain %6 Operation captures #0 : ()
->   %8 = Drop [$0] : ()
->   %9 = Block %6 : fn() -> string
+>   %4 = Block %2 : string
+>   %5 = Closure #1 : fn() -> string
+>   %6 = Retain %5 Operation captures #0 : ()
+>   %7 = Drop [$0] : ()
+>   %8 = Block %5 : fn() -> string
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$0]
 >   summary kept [$0]
@@ -158,16 +157,12 @@ fn moving(
 >   %3 = Read move [$1] : UniqList[usize]
 >   %4 = Intrinsic Empty [] : ()
 >   %5 = FlagClear [$1] #2 : ()
->   %6 = CallValue %2 [%3] : UniqList[usize]
->   %7 = Read copy [$2] : bool
->   %8 = Drop [$1] : ()
+>   %6 = CallValue %2 [%3] tail : UniqList[usize]
+>   %7 = Intrinsic ParamOwned [0:i32] : bool
+>   %8 = Drop [$0] : ()
 >   %9 = Block - : ()
 >   %10 = If %7 [%9 -] : ()
->   %11 = Intrinsic ParamOwned [0:i32] : bool
->   %12 = Drop [$0] : ()
->   %13 = Block - : ()
->   %14 = If %11 [%13 -] : ()
->   %15 = Release %16 Exit local $0 #2 : ()
->   %16 = Block %6 : UniqList[usize]
+>   %11 = Release %12 Exit local $0 #2 : ()
+>   %12 = Block %6 : UniqList[usize]
 >   exit sub 0 drops [$1]
 >   summary kept [$1] borrows [$0] writes

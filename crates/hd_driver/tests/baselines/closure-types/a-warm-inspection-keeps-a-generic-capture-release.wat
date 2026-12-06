@@ -102,17 +102,17 @@
       i32.const 12
       i32.const 1
       call $rt:new
-      local.set $self.value.1
-      local.get $self.value.1
+      local.set $self.value.0
+      local.get $self.value.0
       i32.const 3
       i32.store $heap
-      local.get $self.value.1
+      local.get $self.value.0
       local.get $token.0
       i32.store $heap offset=4
-      local.get $self.value.1
+      local.get $self.value.0
       local.get $token.1
       i32.store $heap offset=8
-      local.get $self.value.1
+      local.get $self.value.0
       call $rt:retain_fields
       local.get $token.0
       call $rt:release_ref'1
@@ -120,16 +120,14 @@
       local.set $token.0
       i32.const 0
       local.set $token.1
-      local.get $self.value.1
-      call $"invoke[read#closure1]'2"
-      local.set $self.value.1
-    ;; 23 |         token := self.value
       local.get $self.value.0
-      call $rt:release_ref'1
+      call $"invoke[read#closure1]'2"
+      local.set $self.value.0
+    ;; 23 |         token := self.value
       local.get $token.0
       call $rt:release_ref'1
     end
-    local.get $self.value.1
+    local.get $self.value.0
   )
   (func $"read[string]" (param $seed.0 i32) (param $seed.1 i32) (result i32) (local $token.0 i32) (local $token.1 i32)
     ;; 31 |     token := seed
@@ -146,17 +144,17 @@
       i32.const 12
       i32.const 1
       call $rt:new
-      local.set $seed.1
-      local.get $seed.1
+      local.set $seed.0
+      local.get $seed.0
       i32.const 4
       i32.store $heap
-      local.get $seed.1
+      local.get $seed.0
       local.get $token.0
       i32.store $heap offset=4
-      local.get $seed.1
+      local.get $seed.0
       local.get $token.1
       i32.store $heap offset=8
-      local.get $seed.1
+      local.get $seed.0
       call $rt:retain_fields
       local.get $token.0
       call $rt:release_ref'1
@@ -164,16 +162,14 @@
       local.set $token.0
       i32.const 0
       local.set $token.1
-      local.get $seed.1
-      call $"invoke[read#closure1]'3"
-      local.set $seed.1
-    ;; 31 |     token := seed
       local.get $seed.0
-      call $rt:release_ref'1
+      call $"invoke[read#closure1]'3"
+      local.set $seed.0
+    ;; 31 |     token := seed
       local.get $token.0
       call $rt:release_ref'1
     end
-    local.get $seed.1
+    local.get $seed.0
   )
   (func $"read#1[i32]" (param $env i32) (param $ctx i32) (result i32)
     ;; 32 |     invoke(fn() -> i32: token.number())
@@ -294,8 +290,6 @@
       local.set $ctx
       i32.const 0
       local.set $token.1
-      local.get $ctx
-      call $rt:release_ref'1
     end
     local.get $env
   )
@@ -325,8 +319,6 @@
       local.set $ctx
       i32.const 0
       local.set $token.1
-      local.get $ctx
-      call $rt:release_ref'1
     end
     local.get $env
   )

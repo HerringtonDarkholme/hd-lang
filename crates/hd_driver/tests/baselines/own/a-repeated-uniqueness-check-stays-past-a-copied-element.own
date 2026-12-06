@@ -18,14 +18,13 @@ fn code(op: Op, v: string) -> Code:
 > app/main/code
 >   local $0 op: Op [param read]
 >   local $1 v: string [param read]
->   %0 = Retain %6 Entry local $1 #0 : ()
+>   %0 = Retain %5 Entry local $1 #0 : ()
     Code { op: op, v: v }
 >   %1 = Read copy [$0] : Op
 >   %2 = Read move [$1] : string
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = NewStruct [%1 %2] : Code
->   %5 = Drop [$1] : ()
->   %6 = Block %4 : Code
+>   %5 = Block %4 : Code
 >   exit sub 0 drops [$1]
 
 impl C:
@@ -34,14 +33,13 @@ impl C:
 >   local $0 self: &mut C [param read]
 >   local $1 v: string [param read]
 >   local $2 j: usize [:= read assigned]
->   %0 = Retain %31 Entry local $1 #0 : ()
+>   %0 = Retain %30 Entry local $1 #0 : ()
         j := self.codes.len() - 4
 >   %1 = Read borrow [*$0 .codes] : List[Code]
 >   %2 = Intrinsic ListLen [%1] : usize
 >   %3 = Prim Sub [%2 4:usize] : usize
 >   %4 = Store [$2] %3 : ()
->   %30 = Drop [$1] : ()
->   %31 = Block - : ()
+>   %30 = Block - : ()
         self.codes[j] = code(.Load, v)
 >   %5 = Read copy [$2] : usize
 >   %6 = NewVariant #0 [] : Op

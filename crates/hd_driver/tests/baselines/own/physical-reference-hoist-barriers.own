@@ -111,13 +111,12 @@ app/main/impl Probes.header_copy
 app/main/impl Probes.replace
   local $0 target: &mut List[usize] [param read]
   local $1 source: List[usize] [param read]
-  %0 = Retain %6 Entry local $1 #0 : ()
+  %0 = Retain %5 Entry local $1 #0 : ()
   %1 = Read move [$1] : List[usize]
   %2 = Intrinsic Empty [] : ()
   %3 = Store [*$0] %1 : ()
   %4 = Release %3 Operation #3 : ()
-  %5 = Drop [$1] : ()
-  %6 = Block - : ()
+  %5 = Block - : ()
   exit sub 0 drops [$1]
   summary kept [$1] writes
 app/main/impl Probes.step

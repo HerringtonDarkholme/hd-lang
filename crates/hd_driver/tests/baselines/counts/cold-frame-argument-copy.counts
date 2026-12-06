@@ -9,7 +9,6 @@ fn length!(text: string) -> usize:
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release counted reference (last use)
 > app/main/length
 >   release counted reference (cancelled)
 >   release counted reference (last use)

@@ -21,7 +21,7 @@
     local.get $values
     i32.const 0
     local.get $t0
-    call $"impl FromIterator[char] for string.from_iter[std.iter.ListIter[char]]"
+    return_call $"impl FromIterator[char] for string.from_iter[std.iter.ListIter[char]]"
   )
   (func $"impl FromIterator[char] for string.from_iter[std.iter.ListIter[char]]" (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t5 i32)
     ;; (no span)
@@ -326,7 +326,7 @@
     local.get $values
     i32.const 0
     local.get $t0
-    call $"impl FromIterator[char] for string.from_iter[std.iter.ListIter[char]]"
+    return_call $"impl FromIterator[char] for string.from_iter[std.iter.ListIter[char]]"
   )
   (func $"impl FromIterator[char] for string.from_iter[std.iter.ListIter[char]]" (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t5 i32)
     ;; (no span)

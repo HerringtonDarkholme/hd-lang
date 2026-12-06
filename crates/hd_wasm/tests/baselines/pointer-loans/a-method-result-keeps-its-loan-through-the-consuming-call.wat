@@ -78,8 +78,8 @@
       local.get $t0
       local.get $t1
       call $observe
+      local.set $alias
       local.set $t1
-      local.set $t3
       local.get $t2
       if
         local.get $t2
@@ -109,13 +109,11 @@
       end
       i32.const 0
       local.set $t0
-      local.get $alias
-      call $rt:release_ref
       local.get $p
       call $rt:release_ref
     end
-    local.get $t3
     local.get $t1
+    local.get $alias
   )
 )
 == @build: release

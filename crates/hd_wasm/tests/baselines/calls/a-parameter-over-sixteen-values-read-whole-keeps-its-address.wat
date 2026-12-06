@@ -594,13 +594,6 @@
         local.get $t1
         call $hold
         local.set $go
-    ;; 63 |     if go:
-        local.get $t0
-        if
-          local.get $t1
-          call $rt:drop'2
-        end
-    ;; 64 |         return hold(l)
         br 1
     ;; 63 |     if go:
       end
@@ -616,11 +609,6 @@
       end
       i32.const 0
       local.set $t0
-      local.get $t0
-      if
-        local.get $t1
-        call $rt:drop'2
-      end
     end
     local.get $go
   )
@@ -661,13 +649,6 @@
         local.get $t1
         call $take
         local.set $go
-    ;; 55 |     if go:
-        local.get $t0
-        if
-          local.get $t1
-          call $rt:drop'1
-        end
-    ;; 56 |         return take(n)
         br 1
     ;; 55 |     if go:
       end
@@ -683,11 +664,6 @@
       end
       i32.const 0
       local.set $t0
-      local.get $t0
-      if
-        local.get $t1
-        call $rt:drop'1
-      end
     end
     local.get $go
   )

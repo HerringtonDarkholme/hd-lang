@@ -80,8 +80,6 @@
       local.set $ctx
       i32.const 0
       local.set $value.1
-      local.get $ctx
-      call $rt:release_ref
     end
     local.get $env
   )
@@ -167,8 +165,6 @@
       local.set $ctx
       i32.const 0
       local.set $value.1
-      local.get $ctx
-      call $rt:release_ref
     end
     local.get $env
   )

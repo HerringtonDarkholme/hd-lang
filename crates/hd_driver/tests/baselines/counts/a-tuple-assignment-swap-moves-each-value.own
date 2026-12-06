@@ -15,15 +15,13 @@ fn swap_locals(a: string, b: string) -> string:
 >   local $0 a: string [param read]
 >   local $1 b: string [param read]
 >   local $2 x: string [read assigned mutated]
->   %0 = Retain %17 Entry local $0 #0 : ()
->   %1 = Retain %17 Entry local $1 #0 : ()
+>   %0 = Retain %15 Entry local $0 #0 : ()
+>   %1 = Retain %15 Entry local $1 #0 : ()
     let mut x = a
 >   %2 = Read move [$0] : string
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = Store [$2] %2 : ()
->   %15 = Drop [$0] : ()
->   %16 = Drop [$1] : ()
->   %17 = Block %12 : string
+>   %15 = Block %12 : string
     let mut y = b
 >   %5 = Read move [$1] : string
 >   %6 = Intrinsic Empty [] : ()
@@ -84,15 +82,13 @@ fn swap_locals(a: string, b: string) -> string:
 >   local $0 a: string [param read]
 >   local $1 b: string [param read]
 >   local $2 x: string [read assigned mutated]
->   %0 = Retain %17 Entry local $0 #0 : ()
->   %1 = Retain %17 Entry local $1 #0 : ()
+>   %0 = Retain %15 Entry local $0 #0 : ()
+>   %1 = Retain %15 Entry local $1 #0 : ()
     let mut x = a
 >   %2 = Read move [$0] : string
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = Store [$2] %2 : ()
->   %15 = Drop [$0] : ()
->   %16 = Drop [$1] : ()
->   %17 = Block %12 : string
+>   %15 = Block %12 : string
     let mut y = b
 >   %5 = Read move [$1] : string
 >   %6 = Intrinsic Empty [] : ()

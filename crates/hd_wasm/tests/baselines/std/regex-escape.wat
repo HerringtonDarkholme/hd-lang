@@ -279,7 +279,7 @@
     end
     local.get $t0
   )
-  (func $escape (param $t6 i32) (param $t5 i32) (result i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t7 i32) (local $t0 i32)
+  (func $escape (param $t6 i32) (param $t5 i32) (result i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -363,7 +363,7 @@
           i32.const 0
           local.set $t5
           i32.const 0
-          local.set $t5
+          local.set $t6
           br 0
         end
       end
@@ -373,24 +373,24 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t7
-      local.get $t7
+      local.set $t5
+      local.get $t5
       local.get $t4
       i32.store $heap
-      local.get $t7
+      local.get $t5
       local.get $t3
       i32.store $heap offset=4
-      local.get $t7
       local.get $t5
+      local.get $t6
       i32.store $heap offset=8
-      local.get $t7
+      local.get $t5
       local.get $t2
       i32.store $heap offset=12
-      local.get $t7
-      local.set $t5
+      local.get $t5
+      local.set $t6
       block
         loop
-          local.get $t5
+          local.get $t6
           call $"impl Iterator[char] for Chars.next"
           local.set $t2
           block
@@ -428,43 +428,41 @@
         end
       end
       i32.const 0
-      local.set $t5
-      local.get $t7
+      local.set $t6
+      local.get $t5
       if
-        local.get $t7
+        local.get $t5
         i32.load $heap
-        local.set $t5
-        local.get $t7
+        local.set $t6
+        local.get $t5
         i32.load $heap offset=4
         local.set $t2
-        local.get $t7
+        local.get $t5
         i32.load $heap offset=8
         local.set $t2
-        local.get $t7
-        i32.load $heap offset=12
-        local.set $t7
         local.get $t5
+        i32.load $heap offset=12
+        local.set $t5
+        local.get $t6
         call $rt:release_ref'1
       end
       i32.const 0
-      local.set $t7
-      local.get $t1
       local.set $t5
+      local.get $t1
+      local.set $t6
       i32.const 0
       local.set $t1
-      local.get $t5
+      local.get $t6
       call $"impl StringBuilder.build"
+      local.set $t5
       local.set $t1
-      local.set $t2
-      local.get $t5
+      local.get $t6
       call $rt:release_ref'2
       i32.const 0
-      local.set $t5
-      local.get $t6
-      call $rt:release_ref'1
+      local.set $t6
     end
-    local.get $t2
     local.get $t1
+    local.get $t5
     local.get $t0
     i32.const 24
     i32.add
@@ -484,13 +482,11 @@
       local.get $t1
       local.get $t0
       call $escape
+      local.set $text.0
       local.set $text.1
-      local.set $t0
-      local.get $text.0
-      call $rt:release_ref'1
     end
-    local.get $t0
     local.get $text.1
+    local.get $text.0
   )
 )
 == @build: release
@@ -802,6 +798,6 @@
     ;; 7 |     escape(text)
     local.get $text.0
     local.get $text.1
-    call $escape
+    return_call $escape
   )
 )

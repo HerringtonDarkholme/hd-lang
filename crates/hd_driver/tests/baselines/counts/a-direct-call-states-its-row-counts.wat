@@ -389,21 +389,6 @@
               call $rt:release_ref'2
             end
           end
-          local.get $t1
-          i32.load $heap
-          local.tee $t1
-          if
-            local.get $t1
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $t1
-              call $rt:release_ref'2
-            end
-          end
         end
         local.get $ctx
         local.get $frame
@@ -1309,41 +1294,11 @@
                 call $rt:release_ref'1
               end
             end
-            local.get $t1
-            i32.load $heap
-            local.tee $t5
-            if
-              local.get $t5
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $t5
-                call $rt:release_ref'2
-              end
-            end
             i32.const 0
             local.set $t5
             i32.const 1
             local.set $t6
             br 1
-          end
-          local.get $t1
-          i32.load $heap
-          local.tee $t1
-          if
-            local.get $t1
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $t1
-              call $rt:release_ref'2
-            end
           end
         end
         local.get $t5

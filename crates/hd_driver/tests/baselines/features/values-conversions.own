@@ -97,15 +97,14 @@ fn local(s: string) -> usize:
 >   local $2 r: &mut Point [read assigned]
 >   local $3 p: Point [read]
 >   local $4 self: string [read]
->   %0 = Retain %35 Entry local $0 #0 : ()
+>   %0 = Retain %34 Entry local $0 #0 : ()
     let mut origin = Point { name: s, n: 0 }
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = NewStruct [%1 0:i32] : Point
 >   %4 = Box #1 #0 : ()
 >   %5 = Store [$1] %3 : ()
->   %34 = Drop [$0] : ()
->   %35 = Block %32 : usize
+>   %34 = Block %32 : usize
     nudge(&mut origin)
 >   %6 = Read copy [$1 .n] : i32
 >   %7 = Prim Add [%6 1:i32] : i32

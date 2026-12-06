@@ -94,15 +94,14 @@ impl Slots:
 > app/main/impl Slots.push
 >   local $0 self: &mut Slots [param read]
 >   local $1 value: string [param read]
->   %0 = Retain %7 Entry local $1 #0 : ()
+>   %0 = Retain %6 Entry local $1 #0 : ()
         self.items.push(value)
 >   %1 = Read move [$1] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = IsUnique [*$0 .items] : ()
 >   %4 = Read borrow [*$0 .items] : List[string]
 >   %5 = Intrinsic ListPush [%4 %1] : ()
->   %6 = Drop [$1] : ()
->   %7 = Block - : ()
+>   %6 = Block - : ()
 >   exit sub 0 drops [$1]
 
     fn remove(&mut self, index: usize) -> string:
@@ -167,14 +166,13 @@ fn set(slot: &mut string, value: string) -> void:
 > app/main/set
 >   local $0 slot: &mut string [param read]
 >   local $1 value: string [param read]
->   %0 = Retain %6 Entry local $1 #0 : ()
+>   %0 = Retain %5 Entry local $1 #0 : ()
     *slot = value
 >   %1 = Read move [$1] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [*$0] %1 : ()
 >   %4 = Release %3 Operation #3 : ()
->   %5 = Drop [$1] : ()
->   %6 = Block - : ()
+>   %5 = Block - : ()
 >   exit sub 0 drops [$1]
 
 # Allocates blocks the size of a freed string, so a read of freed memory
@@ -227,8 +225,8 @@ fn slots(first: string, last: string) -> Slots:
 > app/main/slots
 >   local $0 first: string [param read]
 >   local $1 last: string [param read]
->   %0 = Retain %10 Entry local $0 #0 : ()
->   %1 = Retain %10 Entry local $1 #0 : ()
+>   %0 = Retain %8 Entry local $0 #0 : ()
+>   %1 = Retain %8 Entry local $1 #0 : ()
     Slots { items: [first, last] }
 >   %2 = Read move [$0] : string
 >   %3 = Intrinsic Empty [] : ()
@@ -236,9 +234,7 @@ fn slots(first: string, last: string) -> Slots:
 >   %5 = Intrinsic Empty [] : ()
 >   %6 = NewList - [%2 %4] : List[string]
 >   %7 = NewStruct [%6] : Slots
->   %8 = Drop [$0] : ()
->   %9 = Drop [$1] : ()
->   %10 = Block %7 : Slots
+>   %8 = Block %7 : Slots
 >   exit sub 0 drops [$0 $1]
 
 fn make() -> *mut Outer:

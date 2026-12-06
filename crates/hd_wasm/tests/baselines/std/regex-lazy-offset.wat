@@ -111,6 +111,6 @@
     local.get $text.0
     local.get $text.1
     local.get $start
-    call $"impl Regex.find_at"
+    return_call $"impl Regex.find_at"
   )
 )

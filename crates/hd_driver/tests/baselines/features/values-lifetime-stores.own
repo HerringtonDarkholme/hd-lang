@@ -46,8 +46,8 @@ fn total(a: User, b: User) -> usize:
 >   local $3 by: Map[string, &User] [read assigned captured captured-assigned]
 >   local $4 self: string [read]
 >   local $5 self: string [read]
->   %0 = Retain %54 Entry local $0 #0 : ()
->   %1 = Retain %54 Entry local $1 #0 : ()
+>   %0 = Retain %52 Entry local $0 #0 : ()
+>   %1 = Retain %52 Entry local $1 #0 : ()
     let mut seen: List[&User] = []
 >   %2 = Box #0 #0 : ()
 >   %3 = Box #1 #0 : ()
@@ -55,9 +55,7 @@ fn total(a: User, b: User) -> usize:
 >   %5 = Box #2 #0 : ()
 >   %6 = Store [$2] %4 : ()
 >   %18 = Box #3 #0 : ()
->   %52 = Drop [$0] : ()
->   %53 = Drop [$1] : ()
->   %54 = Block %51 : usize
+>   %52 = Block %51 : usize
     remember(&mut seen, &a)
 >   %7 = Ref mut local frame [$2] : &mut List[&User]
 >   %8 = Ref local frame [$0] : &User

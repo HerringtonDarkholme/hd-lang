@@ -361,11 +361,11 @@
     ;; 26 |         return *value
         local.get $value
         i32.load $heap
-        local.set $early
+        local.set $alias
         local.get $value
         i32.load $heap offset=4
-        local.set $t2
-        local.get $early
+        local.set $early
+        local.get $alias
         call $retain
         local.get $t1
         if
@@ -395,8 +395,6 @@
           local.set $t1
         end
     ;; 25 |     if early:
-        local.get $alias
-        call $rt:release_ref
         local.get $p
         call $rt:release_ref
     ;; 26 |         return *value
@@ -406,11 +404,11 @@
     ;; 27 |     *value
       local.get $value
       i32.load $heap
-      local.set $early
+      local.set $alias
       local.get $value
       i32.load $heap offset=4
-      local.set $t2
-      local.get $early
+      local.set $early
+      local.get $alias
       call $retain
       local.get $t1
       if
@@ -442,13 +440,11 @@
     ;; 23 |     value := p.first()
       i32.const 0
       local.set $value
-      local.get $alias
-      call $rt:release_ref
       local.get $p
       call $rt:release_ref
     end
+    local.get $alias
     local.get $early
-    local.get $t2
   )
   (func $"impl Slots.first" (param $self i32) (result i32) (local $t0 i32)
     ;; 11 |         &self.items[0]

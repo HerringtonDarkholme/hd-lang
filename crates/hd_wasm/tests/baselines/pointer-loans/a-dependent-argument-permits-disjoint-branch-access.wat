@@ -275,8 +275,6 @@
       call $rt:release_ref'2
       i32.const 0
       local.set $p
-      local.get $p
-      call $rt:release_ref'2
       local.get $other
       call $rt:release_ref'2
     end

@@ -24,11 +24,7 @@ fn drain(parcels: UniqMap[string, Parcel]) -> usize:
 >   %1 = Store [$9] %0 : ()
 >   %2 = Store [$1] 0:usize : ()
 >   %10 = Box #2 #0 : ()
->   %55 = Read copy [$9] : bool
->   %56 = Drop [$0] : ()
->   %57 = Block - : ()
->   %58 = If %55 [%57 -] : ()
->   %59 = Block %54 : usize
+>   %55 = Block %54 : usize
     for (key, parcel) in parcels:
 >   %3 = Read move [$0] : UniqMap[string, Parcel]
 >   %4 = Intrinsic Empty [] : ()

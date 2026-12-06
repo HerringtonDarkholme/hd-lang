@@ -13,20 +13,19 @@ impl From[string] for Name:
     fn from(value: string) -> Name:
 > app/main/impl From[string] for Name.from
 >   local $0 value: string [param read]
->   %0 = Retain %5 Entry local $0 #0 : ()
+>   %0 = Retain %4 Entry local $0 #0 : ()
         Name { text: value }
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = NewStruct [%1] : Name
->   %4 = Drop [$0] : ()
->   %5 = Block %3 : Name
+>   %4 = Block %3 : Name
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 
 fn convert(s: string) -> Name:
 > app/main/convert
 >   local $0 s: string [param read]
->   %0 = Retain %8 Entry local $0 #0 : ()
+>   %0 = Retain %7 Entry local $0 #0 : ()
     Name::from(s)
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
@@ -34,8 +33,7 @@ fn convert(s: string) -> Name:
 >   %4 = Break L0 %3 : never
 >   %5 = Block - : Name
 >   %6 = Scope %5 [] : Name
->   %7 = Drop [$0] : ()
->   %8 = Block %6 : Name
+>   %7 = Block %6 : Name
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 

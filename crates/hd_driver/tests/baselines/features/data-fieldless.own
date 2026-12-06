@@ -20,7 +20,7 @@ fn make() -> Unit:
 fn wrap(name: string) -> Tagged:
 > app/main/wrap
 >   local $0 name: string [param read]
->   %0 = Retain %9 Entry local $0 #0 : ()
+>   %0 = Retain %8 Entry local $0 #0 : ()
     Tagged { unit: make(), name: name }
 >   %1 = NewStruct [] : Unit
 >   %2 = Break L0 %1 : never
@@ -29,7 +29,6 @@ fn wrap(name: string) -> Tagged:
 >   %5 = Read move [$0] : string
 >   %6 = Intrinsic Empty [] : ()
 >   %7 = NewStruct [%4 %5] : Tagged
->   %8 = Drop [$0] : ()
->   %9 = Block %7 : Tagged
+>   %8 = Block %7 : Tagged
 >   exit sub 0 drops [$0]
 >   summary kept [$0]

@@ -868,8 +868,7 @@
       local.get $n
       call $rt:release_ref'1
       i32.const 0
-      local.tee $n
-      call $rt:release_ref'1
+      local.set $n
     end
     local.get $self.0
   )

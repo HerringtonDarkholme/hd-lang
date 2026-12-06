@@ -29,10 +29,9 @@ fn read_again(m: Member) -> usize:
 > app/main/read_again
 >   local $0 m: Member [param read]
 >   local $2 self: string [read]
->   %0 = Retain %16 Entry local $0 #0 : ()
+>   %0 = Retain %15 Entry local $0 #0 : ()
     x := m
->   %15 = Drop [$0] : ()
->   %16 = Block %14 : usize
+>   %15 = Block %14 : usize
     count(x.facts) + m.name.len()
 >   %1 = Read move [$0 .facts] : Facts
 >   %2 = Intrinsic Empty [] : ()
@@ -54,10 +53,9 @@ fn last_read(m: Member) -> usize:
 > app/main/last_read
 >   local $0 m: Member [param read]
 >   local $2 self: string [read]
->   %0 = Retain %16 Entry local $0 #0 : ()
+>   %0 = Retain %15 Entry local $0 #0 : ()
     x := m
->   %15 = Drop [$0] : ()
->   %16 = Block %14 : usize
+>   %15 = Block %14 : usize
     count(x.facts) + x.doc.len()
 >   %1 = Read move [$0 .facts] : Facts
 >   %2 = Intrinsic Empty [] : ()

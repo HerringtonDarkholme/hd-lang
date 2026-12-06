@@ -213,11 +213,6 @@
       local.set $p.b.0
       i32.const 0
       local.set $p.b.1
-      local.get $p.a.0
-      local.get $p.a.1
-      local.get $p.b.0
-      local.get $p.b.1
-      call $"release_value[Pair]"
     end
     local.get $t1
     local.get $t0

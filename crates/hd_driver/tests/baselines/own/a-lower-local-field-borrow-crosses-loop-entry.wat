@@ -139,21 +139,17 @@
       local.set $bag.items
       local.get $n
       i32.load $heap offset=4
-      local.set $t0
+      local.set $bag.label.0
     ;; 9 |     match other.label:
       local.get $n
       call $rt:release_ref
       i32.const 0
       local.set $n
-      local.get $bag.label.0
-      local.get $bag.label.1
-      local.get $bag.items
-      call $"release_value[Bag]"
       local.get $other.label.0
       local.get $other.label.1
       local.get $other.items
       call $"release_value[Bag]"
     end
-    local.get $t0
+    local.get $bag.label.0
   )
 )

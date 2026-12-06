@@ -300,7 +300,7 @@
     local.get $xs
     i32.const 0
     local.get $t0
-    call $"Iterator.max[std.iter.ListIter[i64], i64]"
+    return_call $"Iterator.max[std.iter.ListIter[i64], i64]"
   )
   (func $smallest (param $xs i32) (result i32 i64) (local $t0 i32)
     ;; 15 |     xs.iter().min()
@@ -310,7 +310,7 @@
     local.get $xs
     i32.const 0
     local.get $t0
-    call $"Iterator.min[std.iter.ListIter[i64], i64]"
+    return_call $"Iterator.min[std.iter.ListIter[i64], i64]"
   )
   (func $"Iterator.min[std.iter.ListIter[i64], i64]" (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32 i64) (local $t7 i32) (local $t6 i64) (local $t1 i32) (local $t0 i32) (local $t5 i64)
     ;; (no span)
@@ -459,6 +459,6 @@
     i32.const 0
     local.get $t0
     i32.const 0
-    call $"Iterator.max[std.iter.MapIter[std.iter.ListIter[i64], i64, i64, largest_square#closure1], i64]"
+    return_call $"Iterator.max[std.iter.MapIter[std.iter.ListIter[i64], i64, i64, largest_square#closure1], i64]"
   )
 )

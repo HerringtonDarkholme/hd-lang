@@ -48,14 +48,13 @@ impl Greet for User:
 > app/main/impl Greet for User.rename
 >   local $0 self: &mut User [param read]
 >   local $1 n: string [param read]
->   %0 = Retain %6 Entry local $1 #0 : ()
+>   %0 = Retain %5 Entry local $1 #0 : ()
         self.name = n
 >   %1 = Read move [$1] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [*$0 .name] %1 : ()
 >   %4 = Release %3 Operation #3 : ()
->   %5 = Drop [$1] : ()
->   %6 = Block - : ()
+>   %5 = Block - : ()
 >   exit sub 0 drops [$1]
 >   summary kept [$1] writes
 
@@ -64,7 +63,7 @@ fn boxed(u: User) -> *dyn Greet:
 >   local $0 u: User [param read]
 >   local $1 $ref: User [read assigned captured captured-assigned]
 >   local $2 $ref: *User [read assigned captured]
->   %0 = Retain %15 Entry local $0 #0 : ()
+>   %0 = Retain %14 Entry local $0 #0 : ()
     box(u)
 >   %1 = Read move [$0] : User
 >   %2 = Intrinsic Empty [] : ()
@@ -79,8 +78,7 @@ fn boxed(u: User) -> *dyn Greet:
 >   %11 = LoanEnd [%8] : ()
 >   %12 = Block %10 : Greet
 >   %13 = RefDyn %12 : *dyn Greet
->   %14 = Drop [$0] : ()
->   %15 = Block %13 : *dyn Greet
+>   %14 = Block %13 : *dyn Greet
 >   exit sub 0 drops [$0]
 >   storage sub 0: $1 cell
 >   summary kept [$0]
@@ -114,19 +112,18 @@ fn local_mut(u: User, n: string) -> usize:
 >   local $1 n: string [param read]
 >   local $2 v: User [read assigned captured captured-assigned]
 >   local $3 $ref: &mut User [read assigned captured]
->   %0 = Retain %25 Entry local $0 #0 : ()
+>   %0 = Retain %24 Entry local $0 #0 : ()
     let mut v = u
 >   %1 = Read move [$0] : User
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Box #2 #0 : ()
 >   %4 = Store [$2] %1 : ()
->   %19 = Drop [$0] : ()
->   %20 = Intrinsic ParamOwned [1:i32] : bool
->   %21 = Drop [$1] : ()
->   %22 = Block - : ()
->   %23 = If %20 [%22 -] : ()
->   %24 = Release %25 Exit local $1 #2 : ()
->   %25 = Block %14 : usize
+>   %19 = Intrinsic ParamOwned [1:i32] : bool
+>   %20 = Drop [$1] : ()
+>   %21 = Block - : ()
+>   %22 = If %19 [%21 -] : ()
+>   %23 = Release %24 Exit local $1 #2 : ()
+>   %24 = Block %14 : usize
     through_mut(&mut v, n)
 >   %5 = Ref mut local frame [$2] : &mut User
 >   %6 = Store [$3] %5 : ()

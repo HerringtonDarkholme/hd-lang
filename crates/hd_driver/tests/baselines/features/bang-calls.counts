@@ -13,7 +13,6 @@ fn label!(s: string) -> string:
 >   release counted reference (last use)
 >   release string (last use)
 >   release string (last use)
->   release string (last use)
 > app/main/label
 >   release string (cancelled)
     s + "!"
@@ -23,9 +22,7 @@ fn one!(s: string) -> usize:
 > app/main/one
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release string (last use)
 >   release counted reference (last use)
->   release string (last use)
 > app/main/one
 >   release string (cancelled)
 >   release counted reference (last use)
@@ -39,12 +36,8 @@ fn both!(a: string, b: string) -> usize:
 >   release counted reference (last use)
 >   release Suspend[string] (cancelled)
 >   release Suspend[string] (cancelled)
->   release string (last use)
->   release string (last use)
 >   release Suspend[string] (last use)
 >   release Suspend[string] (last use)
->   release string (last use)
->   release string (last use)
 >   release counted reference (last use)
 > app/main/both
 >   release string (cancelled)
@@ -58,11 +51,7 @@ fn either!(a: string, b: string) -> usize:
 > app/main/either
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release string (last use)
->   release string (last use)
 >   release counted reference (last use)
->   release string (last use)
->   release string (last use)
 > app/main/either
 >   release string (cancelled)
 >   release string (cancelled)

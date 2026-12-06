@@ -11,13 +11,12 @@ struct Named:
 fn make(s: string) -> Named:
 > app/main/make
 >   local $0 s: string [param read]
->   %0 = Retain %5 Entry local $0 #0 : ()
+>   %0 = Retain %4 Entry local $0 #0 : ()
     Named { name: s }
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = NewStruct [%1] : Named
->   %4 = Drop [$0] : ()
->   %5 = Block %3 : Named
+>   %4 = Block %3 : Named
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 
@@ -57,16 +56,14 @@ fn new_mut(s: string, t: string) -> usize:
 >   local $1 t: string [param read]
 >   local $2 $ref: Named [read assigned captured captured-assigned]
 >   local $4 self: string [read]
->   %0 = Retain %23 Entry local $0 #0 : ()
->   %1 = Retain %23 Entry local $1 #0 : ()
+>   %0 = Retain %21 Entry local $0 #0 : ()
+>   %1 = Retain %21 Entry local $1 #0 : ()
     m := &mut Named { name: s }
 >   %2 = Read move [$0] : string
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = NewStruct [%2] : Named
 >   %5 = Store [$2] %4 : ()
->   %21 = Drop [$0] : ()
->   %22 = Drop [$1] : ()
->   %23 = Block %18 : usize
+>   %21 = Block %18 : usize
     m.name = t
 >   %6 = Read move [$1] : string
 >   %7 = Intrinsic Empty [] : ()
@@ -93,16 +90,14 @@ fn field_ref(s: string, t: string) -> usize:
 >   local $1 t: string [param read]
 >   local $2 p: Named [read assigned captured captured-assigned]
 >   local $4 self: string [read]
->   %0 = Retain %21 Entry local $0 #0 : ()
->   %1 = Retain %21 Entry local $1 #0 : ()
+>   %0 = Retain %19 Entry local $0 #0 : ()
+>   %1 = Retain %19 Entry local $1 #0 : ()
     let mut p = Named { name: s }
 >   %2 = Read move [$0] : string
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = NewStruct [%2] : Named
 >   %5 = Store [$2] %4 : ()
->   %19 = Drop [$0] : ()
->   %20 = Drop [$1] : ()
->   %21 = Block %17 : usize
+>   %19 = Block %17 : usize
     q := &mut p.name
     *q = t
 >   %6 = Read move [$1] : string

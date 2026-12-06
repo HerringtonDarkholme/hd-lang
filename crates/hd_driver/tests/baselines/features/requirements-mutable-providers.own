@@ -18,15 +18,14 @@ impl Recorder for Log:
 > app/main/impl Recorder for Log.note
 >   local $0 self: &mut Log [param read]
 >   local $1 s: string [param read]
->   %0 = Retain %7 Entry local $1 #0 : ()
+>   %0 = Retain %6 Entry local $1 #0 : ()
         self.lines.push(s)
 >   %1 = Read move [$1] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = IsUnique [*$0 .lines] : ()
 >   %4 = Read borrow [*$0 .lines] : List[string]
 >   %5 = Intrinsic ListPush [%4 %1] : ()
->   %6 = Drop [$1] : ()
->   %7 = Block - : ()
+>   %6 = Block - : ()
 >   exit sub 0 drops [$1]
 >   summary kept [$1] writes
 

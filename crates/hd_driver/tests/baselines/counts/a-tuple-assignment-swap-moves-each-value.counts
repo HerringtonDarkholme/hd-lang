@@ -15,8 +15,6 @@ fn swap_locals(a: string, b: string) -> string:
 > app/main/swap_locals
 >   release string (last use)
 >   release string (last use)
->   release string (last use)
->   release string (last use)
     let mut y = b
     (x, y) = (y, x)
     x + y

@@ -31,7 +31,7 @@ fn greeting(input: string) -> string:
 >   local $24 value: string [read]
 >   local $25 self: Split [read]
 >   local $27 separator: string [read]
->   %0 = Retain %176 Entry local $0 #0 : ()
+>   %0 = Retain %175 Entry local $0 #0 : ()
     args := input.split(",").collect::[List[string]]()
 >   %1 = Store [$27] "," : ()
 >   %2 = Read move [$0] : string
@@ -53,8 +53,7 @@ fn greeting(input: string) -> string:
 >   %18 = Store [$1] %17 : ()
 >   %173 = Read move [%117] : string
 >   %174 = Intrinsic Empty [] : ()
->   %175 = Drop [$0] : ()
->   %176 = Block %173 : string
+>   %175 = Block %173 : string
     msg := if args.len() < 2 || (name := args[1]) == "": "usage" else: "hello $name"
 >   %19 = Read borrow [$1] : List[string]
 >   %20 = Intrinsic ListLen [%19] : usize

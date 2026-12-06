@@ -2,11 +2,9 @@
 == @build: wasmtime dev
 app/main/spread
   release (std.collections.uniq_list.UniqList[i32], usize) (last use)
-  release (std.collections.uniq_list.UniqList[i32], usize) (last use)
   release fn(std.collections.uniq_list.UniqList[i32], usize) -> usize (last use)
 == @build: wasmtime checked
 app/main/spread
-  release (std.collections.uniq_list.UniqList[i32], usize) (last use)
   release (std.collections.uniq_list.UniqList[i32], usize) (last use)
   release fn(std.collections.uniq_list.UniqList[i32], usize) -> usize (last use)
 == @build: wasmtime release

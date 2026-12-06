@@ -11,29 +11,28 @@ use std.task.block_on
 fn fetch!(key: string) -> string:
 > app/main/fetch
 >   local $0 key: string [param read]
->   %0 = Retain %7 Cold local $0 #0 : ()
->   %1 = Retain %7 Entry local $0 #0 : ()
+>   %0 = Retain %6 Cold local $0 #0 : ()
+>   %1 = Retain %6 Entry local $0 #0 : ()
     key + "?"
 >   %2 = Read move [$0] : string
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = Intrinsic StrConcat [%2 "?"] : string
 >   %5 = Drop [%2] : ()
->   %6 = Drop [$0] : ()
->   %7 = Block %4 : string
->   %8 = Intrinsic ParamOwned [0:i32] : bool
->   %9 = Drop [$0] : ()
->   %10 = Block - : ()
->   %11 = If %8 [%10 -] : ()
->   %12 = Block - : ()
+>   %6 = Block %4 : string
+>   %7 = Intrinsic ParamOwned [0:i32] : bool
+>   %8 = Drop [$0] : ()
+>   %9 = Block - : ()
+>   %10 = If %7 [%9 -] : ()
+>   %11 = Block - : ()
 >   exit sub 0 drops [$0]
 >   summary none
->   cancel %7 releases [%16 %8]
+>   cancel %6 releases [%16 %7]
 
 fn direct(key: string) -> usize:
 > app/main/direct
 >   local $0 key: string [param read]
 >   local $1 value: string [read assigned]
->   %0 = Retain %24 Entry local $0 #0 : ()
+>   %0 = Retain %23 Entry local $0 #0 : ()
     match block_on(fetch(key)):
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
@@ -43,8 +42,7 @@ fn direct(key: string) -> usize:
 >   %20 = Block - : never
 >   %21 = Match %4 [%20 %11 %12] : usize
 >   %22 = Drop [%4] : ()
->   %23 = Drop [$0] : ()
->   %24 = Block %21 : usize
+>   %23 = Block %21 : usize
         .Completed(value) => value.len()
 >   %6 = Read borrow [$1] : string
 >   %7 = Call std/core/bytes_len[] (%6) : usize
@@ -65,13 +63,12 @@ fn stored(key: string) -> usize:
 > app/main/stored
 >   local $0 key: string [param read]
 >   local $2 value: string [read assigned]
->   %0 = Retain %24 Entry local $0 #0 : ()
+>   %0 = Retain %23 Entry local $0 #0 : ()
     let pending: Suspend[string] = fetch(key)
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Call app/main/fetch[] (%1) : Suspend[string]
->   %23 = Drop [$0] : ()
->   %24 = Block %21 : usize
+>   %23 = Block %21 : usize
     match block_on(pending):
 >   %4 = Call std/task/block_on[string] (%3) : BlockOn[string]
 >   %5 = Drop [%3] : ()
@@ -100,14 +97,13 @@ fn deferred(key: string, log: &mut List[string]) -> usize:
 >   local $1 log: &mut List[string] [param read]
 >   local $2 pending: Suspend[string] [read assigned]
 >   local $3 value: string [read assigned]
->   %0 = Retain %30 Entry local $0 #0 : ()
+>   %0 = Retain %29 Entry local $0 #0 : ()
     let pending: Suspend[string] = fetch(key)
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Call app/main/fetch[] (%1) : Suspend[string]
 >   %4 = Store [$2] %3 : ()
->   %29 = Drop [$0] : ()
->   %30 = Block %27 : usize
+>   %29 = Block %27 : usize
     log.push("constructed")
 >   %5 = IsUnique [*$1] : ()
 >   %6 = Read borrow [*$1] : List[string]

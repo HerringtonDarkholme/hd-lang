@@ -11,19 +11,18 @@ use std.task.join
 fn fetch!(key: string) -> string:
 > app/main/fetch
 >   local $0 key: string [param read]
->   %0 = Retain %10 Cold local $0 #0 : ()
->   %1 = Retain %10 Entry local $0 #0 : ()
+>   %0 = Retain %9 Cold local $0 #0 : ()
+>   %1 = Retain %9 Entry local $0 #0 : ()
     pause!()
->   %2 = Release %10 FrameDrop child #2 : ()
+>   %2 = Release %9 FrameDrop child #2 : ()
 >   %3 = Await app/main/pause[] () : ()
 >   %4 = Release %3 Operation child #2 : ()
->   %9 = Drop [$0] : ()
->   %10 = Block %7 : string
->   %14 = Intrinsic ParamOwned [0:i32] : bool
->   %15 = Drop [$0] : ()
->   %16 = Block - : ()
->   %17 = If %14 [%16 -] : ()
->   %18 = Block - : ()
+>   %9 = Block %7 : string
+>   %13 = Intrinsic ParamOwned [0:i32] : bool
+>   %14 = Drop [$0] : ()
+>   %15 = Block - : ()
+>   %16 = If %13 [%15 -] : ()
+>   %17 = Block - : ()
     key + "?"
 >   %5 = Read move [$0] : string
 >   %6 = Intrinsic Empty [] : ()
@@ -32,7 +31,7 @@ fn fetch!(key: string) -> string:
 >   exit sub 0 drops [$0]
 >   summary none
 >   cancel %3 releases [%2147483648 %4294967295]
->   cancel %10 releases [%16 %14]
+>   cancel %9 releases [%16 %13]
 
 fn all!(keys: List[string]) -> usize:
 > app/main/all
@@ -49,10 +48,10 @@ fn all!(keys: List[string]) -> usize:
 >   local $10 $len: usize [assigned]
 >   local $11 $pos: usize [assigned]
 >   local $12 r: &string [read assigned]
->   %0 = Retain %87 Cold local $0 #0 : ()
->   %1 = Retain %87 Entry local $0 #0 : ()
+>   %0 = Retain %86 Cold local $0 #0 : ()
+>   %1 = Retain %86 Entry local $0 #0 : ()
     let tasks: List[Suspend[string]] = [for k in keys => fetch(k)]
->   %2 = Release %87 FrameDrop child #2 : ()
+>   %2 = Release %86 FrameDrop child #2 : ()
 >   %3 = NewList - [] : List[Suspend[string]]
 >   %4 = Store [$1] %3 : ()
 >   %5 = Read move [$0] : List[string]
@@ -97,13 +96,12 @@ fn all!(keys: List[string]) -> usize:
 >   %45 = Read move [$1] : List[Suspend[string]]
 >   %46 = Intrinsic Empty [] : ()
 >   %47 = Store [$7] %45 : ()
->   %86 = Drop [$0] : ()
->   %87 = Block %85 : usize
->   %91 = Intrinsic ParamOwned [0:i32] : bool
->   %92 = Drop [$0] : ()
+>   %86 = Block %85 : usize
+>   %89 = Intrinsic ParamOwned [0:i32] : bool
+>   %90 = Drop [$0] : ()
+>   %91 = Block - : ()
+>   %92 = If %89 [%91 -] : ()
 >   %93 = Block - : ()
->   %94 = If %91 [%93 -] : ()
->   %95 = Block - : ()
     results := join!(tasks...)
 >   %48 = Read move [$7] : List[Suspend[string]]
 >   %49 = Intrinsic Empty [] : ()
@@ -148,8 +146,8 @@ fn all!(keys: List[string]) -> usize:
 >   %85 = Read copy [$9] : usize
 >   exit sub 0 drops [$0]
 >   summary none
->   cancel %50 releases [%2147483648 %4294967295]
->   cancel %87 releases [%16 %91]
+>   cancel %50 releases [%4294967295]
+>   cancel %86 releases [%16 %89]
 >   loop %43 keeps [$2] (%7..%44)
 
 # Keep the frame path live: the stored closure can wait.

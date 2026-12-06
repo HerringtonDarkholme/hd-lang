@@ -8,14 +8,13 @@ use std.meta.inline
 @inline(.Never)
 > app/main/keep
 >   local $0 s: string [param read]
->   %0 = Retain %5 Entry local $0 #0 : ()
+>   %0 = Retain %4 Entry local $0 #0 : ()
 fn keep(s: string) -> List[string]:
     [s]
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = NewList - [%1] : List[string]
->   %4 = Drop [$0] : ()
->   %5 = Block %3 : List[string]
+>   %4 = Block %3 : List[string]
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 
@@ -151,9 +150,9 @@ fn connected(c: bool, a: string, b: string, d: string) -> usize:
 >   local $5 y: string [:= read assigned]
 >   local $6 kept: List[string] [:= read assigned]
 >   local $7 self: string [read]
->   %0 = Retain %56 Entry local $1 #0 : ()
->   %1 = Retain %56 Entry local $2 #0 : ()
->   %2 = Retain %56 Entry local $3 #0 : ()
+>   %0 = Retain %53 Entry local $1 #0 : ()
+>   %1 = Retain %53 Entry local $2 #0 : ()
+>   %2 = Retain %53 Entry local $3 #0 : ()
     x := if c: a else: b
 >   %3 = Read copy [$0] : bool
 >   %4 = Read move [$1] : string
@@ -166,10 +165,7 @@ fn connected(c: bool, a: string, b: string, d: string) -> usize:
 >   %11 = Block %8 : string
 >   %12 = If %3 [%7 %11] : string
 >   %13 = Store [$4] %12 : ()
->   %53 = Drop [$1] : ()
->   %54 = Drop [$2] : ()
->   %55 = Drop [$3] : ()
->   %56 = Block %52 : usize
+>   %53 = Block %52 : usize
     y := if c: b else: d
 >   %14 = Read copy [$0] : bool
 >   %15 = Read move [$2] : string
@@ -220,8 +216,8 @@ fn returned(c: bool, a: string, b: string) -> string:
 >   local $0 c: bool [param read]
 >   local $1 a: string [param read]
 >   local $2 b: string [param read]
->   %0 = Retain %15 Entry local $1 #0 : ()
->   %1 = Retain %15 Entry local $2 #0 : ()
+>   %0 = Retain %13 Entry local $1 #0 : ()
+>   %1 = Retain %13 Entry local $2 #0 : ()
     selected := if c: a else: b
 >   %2 = Read copy [$0] : bool
 >   %3 = Read move [$1] : string
@@ -234,9 +230,7 @@ fn returned(c: bool, a: string, b: string) -> string:
 >   %10 = Drop [$1] : ()
 >   %11 = Block %8 : string
 >   %12 = If %2 [%7 %11] : string
->   %13 = Drop [$1] : ()
->   %14 = Drop [$2] : ()
->   %15 = Block %12 : string
+>   %13 = Block %12 : string
 >   exit sub 0 drops [$1 $2]
 >   summary kept [$1 $2]
     selected
@@ -249,13 +243,11 @@ fn closure() -> fn(bool, string, string) -> usize:
 >   local $1 a: string [param read]
 >   local $2 b: string [param read]
 >   local $3 selected: string [:= read assigned]
->   %0 = Retain %22 Entry local $1 #0 : ()
->   %1 = Retain %22 Entry local $2 #0 : ()
->   %20 = Drop [$1] : ()
->   %21 = Drop [$2] : ()
->   %22 = Block %18 : usize
->   %23 = Closure #1 : fn(bool, string, string) -> usize
->   %24 = Block %23 : fn(bool, string, string) -> usize
+>   %0 = Retain %20 Entry local $1 #0 : ()
+>   %1 = Retain %20 Entry local $2 #0 : ()
+>   %20 = Block %18 : usize
+>   %21 = Closure #1 : fn(bool, string, string) -> usize
+>   %22 = Block %21 : fn(bool, string, string) -> usize
         selected := if c: a else: b
 >   %2 = Read copy [$0] : bool
 >   %3 = Read move [$1] : string

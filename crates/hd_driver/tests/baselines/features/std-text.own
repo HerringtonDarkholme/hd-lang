@@ -90,12 +90,11 @@ fn fields(line: string) -> usize:
 >   local $3 $iter: &mut Split [assigned]
 >   local $4 f: string [read assigned]
 >   local $7 separator: string [read]
->   %0 = Retain %45 Entry local $0 #0 : ()
+>   %0 = Retain %44 Entry local $0 #0 : ()
     let mut n = 0
 >   %1 = Store [$1] 0:usize : ()
 >   %12 = Box #2 #0 : ()
->   %44 = Drop [$0] : ()
->   %45 = Block %43 : usize
+>   %44 = Block %43 : usize
     for f in line.split(","):
 >   %2 = Store [$7] "," : ()
 >   %3 = Read move [$0] : string

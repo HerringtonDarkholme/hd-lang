@@ -15,12 +15,11 @@ impl Tag for Named:
     fn name(self) -> string:
 > app/main/impl Tag for Named.name
 >   local $0 self: Named [param read]
->   %0 = Retain %4 Entry local $0 #0 : ()
+>   %0 = Retain %3 Entry local $0 #0 : ()
         self.label
 >   %1 = Read move [$0 .label] : string
 >   %2 = Intrinsic Empty [] : ()
->   %3 = Drop [$0] : ()
->   %4 = Block %1 : string
+>   %3 = Block %1 : string
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 
@@ -48,7 +47,7 @@ fn make(s: string) -> $.Context[$ Tag]:
 >   local $0 s: string [param read]
 >   local $1 provider: Named [read]
 >   local $2 $ref: Named [read assigned captured captured-assigned]
->   %0 = Retain %23 Entry local $0 #0 : ()
+>   %0 = Retain %22 Entry local $0 #0 : ()
     $.context(Tag=Named { label: s })
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
@@ -71,8 +70,7 @@ fn make(s: string) -> $.Context[$ Tag]:
 >   %19 = ContextNew [Tag %17] : $.Context[$ Tag]
 >   %20 = Retain %19 Operation row #0 : ()
 >   %21 = Release %19 Operation operand 0 #2 : ()
->   %22 = Drop [$0] : ()
->   %23 = Block %19 : $.Context[$ Tag]
+>   %22 = Block %19 : $.Context[$ Tag]
 >   exit sub 0 drops [$0]
 >   storage sub 0: $2 cell
 >   summary kept [$0] writes

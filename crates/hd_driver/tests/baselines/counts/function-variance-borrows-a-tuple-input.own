@@ -25,23 +25,22 @@ fn read(value: (&i32, i32)) -> i32:
 @cold
 > app/main/read_cold
 >   local $0 value: (&i32, i32) [param read]
->   %0 = Retain %13 Cold local $0 #0 : ()
->   %1 = Retain %13 Entry local $0 #0 : ()
->   %2 = Retain %13 Cold referent $0 #8 : ()
->   %3 = Release %13 FrameDrop referent $0 #2 : ()
->   %4 = Release %13 Exit referent $0 #8 : ()
+>   %0 = Retain %12 Cold local $0 #0 : ()
+>   %1 = Retain %12 Entry local $0 #0 : ()
+>   %2 = Retain %12 Cold referent $0 #8 : ()
+>   %3 = Release %12 FrameDrop referent $0 #2 : ()
+>   %4 = Release %12 Exit referent $0 #8 : ()
 fn read_cold!(value: (&i32, i32)) -> i32:
     pause!()
->   %5 = Release %13 FrameDrop child #2 : ()
+>   %5 = Release %12 FrameDrop child #2 : ()
 >   %6 = Await app/main/pause[] () : ()
 >   %7 = Release %6 Operation child #2 : ()
->   %12 = Drop [$0] : ()
->   %13 = Block %10 : i32
->   %17 = Intrinsic ParamOwned [0:i32] : bool
->   %18 = Drop [$0] : ()
->   %19 = Block - : ()
->   %20 = If %17 [%19 -] : ()
->   %21 = Block - : ()
+>   %12 = Block %10 : i32
+>   %16 = Intrinsic ParamOwned [0:i32] : bool
+>   %17 = Drop [$0] : ()
+>   %18 = Block - : ()
+>   %19 = If %16 [%18 -] : ()
+>   %20 = Block - : ()
     *value._0 + value._1
 >   %8 = Read copy [$0 .0 *] : i32
 >   %9 = Read copy [$0 .1] : i32
@@ -49,13 +48,13 @@ fn read_cold!(value: (&i32, i32)) -> i32:
 >   %11 = Drop [$0] : ()
 >   exit sub 0 drops [$0]
 >   cancel %6 releases [%2147483648 %4294967295]
->   cancel %13 releases [%16 %17]
+>   cancel %12 releases [%16 %16]
 
 @cold
 > app/main/invoke
 >   local $0 call: fn((*i32, i32)) -> i32 [param read]
 >   local $1 value: *i32 [param read]
->   %0 = Retain %13 Entry local $1 #0 : ()
+>   %0 = Retain %12 Entry local $1 #0 : ()
 fn invoke(call: fn((*i32, i32)) -> i32, value: *i32) -> i32:
     call((value, +3))
 >   %1 = Read borrow [$0] : fn((*i32, i32)) -> i32
@@ -64,13 +63,12 @@ fn invoke(call: fn((*i32, i32)) -> i32, value: *i32) -> i32:
 >   %4 = NewTuple - [%2 3:i32] : (*i32, i32)
 >   %5 = CallValue %1 [%4] : i32
 >   %6 = Drop [%4] : ()
->   %7 = Drop [$1] : ()
->   %8 = Intrinsic ParamOwned [0:i32] : bool
->   %9 = Drop [$0] : ()
->   %10 = Block - : ()
->   %11 = If %8 [%10 -] : ()
->   %12 = Release %13 Exit local $0 #2 : ()
->   %13 = Block %5 : i32
+>   %7 = Intrinsic ParamOwned [0:i32] : bool
+>   %8 = Drop [$0] : ()
+>   %9 = Block - : ()
+>   %10 = If %7 [%9 -] : ()
+>   %11 = Release %12 Exit local $0 #2 : ()
+>   %12 = Block %5 : i32
 >   exit sub 0 drops [$1]
 
 fn escaped(value: *i32) -> Suspend[i32]:
@@ -78,13 +76,12 @@ fn escaped(value: *i32) -> Suspend[i32]:
 >   local $0 value: *i32 [param read]
 >   local $1 adapted: fn!((*i32, i32)) -> i32 [read assigned]
 >   local $2 call: fn((*i32, i32)) -> Suspend[i32] [read assigned]
->   %0 = Retain %17 Entry local $0 #0 : ()
+>   %0 = Retain %16 Entry local $0 #0 : ()
     let adapted: fn!((*i32, i32)) -> i32 = read_cold
 >   %1 = ItemRef #0 [..] : fn!((&i32, i32)) -> i32
 >   %2 = Coerce %1 [Weaken -] : fn!((*i32, i32)) -> i32
 >   %3 = Store [$1] %2 : ()
->   %16 = Drop [$0] : ()
->   %17 = Block %13 : Suspend[i32]
+>   %16 = Block %13 : Suspend[i32]
     let call: fn((*i32, i32)) -> Suspend[i32] = adapted
 >   %4 = Read move [$1] : fn!((*i32, i32)) -> i32
 >   %5 = Intrinsic Empty [] : ()

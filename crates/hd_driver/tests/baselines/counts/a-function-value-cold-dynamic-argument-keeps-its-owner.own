@@ -17,35 +17,33 @@ impl[T] Echo[T] for Echoer:
 > app/main/impl[T] Echo[T] for Echoer.echo
 >   local $0 self: &Echoer [param]
 >   local $1 value: T [param read]
->   %0 = Retain %15 Cold local $0 #0 : ()
->   %1 = Retain %15 Entry local $0 #0 : ()
->   %2 = Retain %15 Cold local $1 #0 : ()
->   %3 = Retain %15 Entry local $1 #0 : ()
->   %4 = Retain %15 Cold referent $0 #8 : ()
->   %5 = Release %15 FrameDrop referent $0 #2 : ()
->   %6 = Release %15 Exit referent $0 #8 : ()
->   %7 = Retain %15 Cold referent $1 #8 : ()
->   %8 = Release %15 FrameDrop referent $1 #2 : ()
->   %9 = Release %15 Exit referent $1 #8 : ()
+>   %0 = Retain %13 Cold local $0 #0 : ()
+>   %1 = Retain %13 Entry local $0 #0 : ()
+>   %2 = Retain %13 Cold local $1 #0 : ()
+>   %3 = Retain %13 Entry local $1 #0 : ()
+>   %4 = Retain %13 Cold referent $0 #8 : ()
+>   %5 = Release %13 FrameDrop referent $0 #2 : ()
+>   %6 = Release %13 Exit referent $0 #8 : ()
+>   %7 = Retain %13 Cold referent $1 #8 : ()
+>   %8 = Release %13 FrameDrop referent $1 #2 : ()
+>   %9 = Release %13 Exit referent $1 #8 : ()
         value
 >   %10 = Drop [$0] : ()
 >   %11 = Read move [$1] : T
 >   %12 = Intrinsic Empty [] : ()
->   %13 = Drop [$0] : ()
->   %14 = Drop [$1] : ()
->   %15 = Block %11 : T
->   %16 = Intrinsic ParamOwned [0:i32] : bool
->   %17 = Drop [$0] : ()
->   %18 = Block - : ()
->   %19 = If %16 [%18 -] : ()
->   %20 = Intrinsic ParamOwned [1:i32] : bool
->   %21 = Drop [$1] : ()
+>   %13 = Block %11 : T
+>   %14 = Intrinsic ParamOwned [0:i32] : bool
+>   %15 = Drop [$0] : ()
+>   %16 = Block - : ()
+>   %17 = If %14 [%16 -] : ()
+>   %18 = Intrinsic ParamOwned [1:i32] : bool
+>   %19 = Drop [$1] : ()
+>   %20 = Block - : ()
+>   %21 = If %18 [%20 -] : ()
 >   %22 = Block - : ()
->   %23 = If %20 [%22 -] : ()
->   %24 = Block - : ()
 >   exit sub 0 drops [$0 $1]
 >   summary none
->   cancel %15 releases [%16 %16 %16 %20]
+>   cancel %13 releases [%16 %14 %16 %18]
 
     fn read(&self, value: List[string]) -> usize:
         value.len()
@@ -65,10 +63,10 @@ fn cold_adapter(dynamic: *dyn Echo[List[string]]) -> (fn(List[string]) -> Suspen
 > app/main/cold_adapter
 >   local $0 dynamic: *dyn Echo[List[string]] [param read captured]
 >   local $1 value: List[string] [param read]
->   %1 = Retain %16 Entry local $0 #0 : ()
+>   %1 = Retain %14 Entry local $0 #0 : ()
     fn(value: List[string]) -> Suspend[List[string]]: dynamic.echo(value)
->   %0 = Retain %12 Entry captures #0 : ()
->   %2 = Retain %12 Entry local $1 #0 : ()
+>   %0 = Retain %10 Entry captures #0 : ()
+>   %2 = Retain %10 Entry local $1 #0 : ()
 >   %3 = Read borrow [*$0] : Echo[List[string]]
 >   %4 = LoanBegin %3 #0 : ()
 >   %5 = Read move [$1] : List[string]
@@ -76,13 +74,11 @@ fn cold_adapter(dynamic: *dyn Echo[List[string]]) -> (fn(List[string]) -> Suspen
 >   %7 = Call app/main/Echo.echo for Echo[List[string]] [List[string]] via TraitValue (%3, %5) : Suspend[List[string]]
 >   %8 = LoanClose %4 : ()
 >   %9 = Drop [$0] : ()
->   %10 = Drop [$0] : ()
->   %11 = Drop [$1] : ()
->   %12 = Block %7 : Suspend[List[string]]
->   %13 = Closure #1 : fn(List[string]) -> Suspend[List[string]]
->   %14 = Retain %13 Operation captures #0 : ()
->   %15 = Drop [$0] : ()
->   %16 = Block %13 : fn(List[string]) -> Suspend[List[string]]
+>   %10 = Block %7 : Suspend[List[string]]
+>   %11 = Closure #1 : fn(List[string]) -> Suspend[List[string]]
+>   %12 = Retain %11 Operation captures #0 : ()
+>   %13 = Drop [$0] : ()
+>   %14 = Block %11 : fn(List[string]) -> Suspend[List[string]]
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$0 $1]
 >   summary kept [$0] writes
@@ -91,10 +87,10 @@ fn reader_adapter(dynamic: *dyn Echo[List[string]]) -> (fn(List[string]) -> usiz
 > app/main/reader_adapter
 >   local $0 dynamic: *dyn Echo[List[string]] [param read captured]
 >   local $1 value: List[string] [param read]
->   %1 = Retain %17 Entry local $0 #0 : ()
+>   %1 = Retain %15 Entry local $0 #0 : ()
     fn(value: List[string]) -> usize: dynamic.read(value)
->   %0 = Retain %13 Entry captures #0 : ()
->   %2 = Retain %13 Entry local $1 #0 : ()
+>   %0 = Retain %11 Entry captures #0 : ()
+>   %2 = Retain %11 Entry local $1 #0 : ()
 >   %3 = Read borrow [*$0] : Echo[List[string]]
 >   %4 = LoanBegin %3 #0 : ()
 >   %5 = Read move [$1] : List[string]
@@ -103,13 +99,11 @@ fn reader_adapter(dynamic: *dyn Echo[List[string]]) -> (fn(List[string]) -> usiz
 >   %8 = LoanClose %4 : ()
 >   %9 = Drop [%5] : ()
 >   %10 = Drop [$0] : ()
->   %11 = Drop [$0] : ()
->   %12 = Drop [$1] : ()
->   %13 = Block %7 : usize
->   %14 = Closure #1 : fn(List[string]) -> usize
->   %15 = Retain %14 Operation captures #0 : ()
->   %16 = Drop [$0] : ()
->   %17 = Block %14 : fn(List[string]) -> usize
+>   %11 = Block %7 : usize
+>   %12 = Closure #1 : fn(List[string]) -> usize
+>   %13 = Retain %12 Operation captures #0 : ()
+>   %14 = Drop [$0] : ()
+>   %15 = Block %12 : fn(List[string]) -> usize
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$0 $1]
 >   summary kept [$0] writes

@@ -69,27 +69,6 @@
       local.set $t1
       i32.const 0
       local.set $t0
-      local.get $t1
-      if
-        local.get $t0
-        if
-          local.get $pair.left.name.0
-          local.get $pair.left.name.1
-          local.get $pair.right.name.0
-          local.get $pair.right.name.1
-          call $rt:release_spilled'2
-        else
-          local.get $t0
-          if
-            local.get $pair.left.name.0
-            local.get $pair.left.name.1
-            call $rt:release_spilled'1
-          end
-          local.get $pair.right.name.0
-          local.get $pair.right.name.1
-          call $rt:release_spilled'1
-        end
-      end
     end
   )
 )

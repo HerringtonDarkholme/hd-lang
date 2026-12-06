@@ -39,13 +39,12 @@ fn compound(a: string) -> string:
 > app/main/compound
 >   local $0 a: string [param read]
 >   local $1 s: string [read assigned mutated]
->   %0 = Retain %11 Entry local $0 #0 : ()
+>   %0 = Retain %10 Entry local $0 #0 : ()
     let s = a
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [$1] %1 : ()
->   %10 = Drop [$0] : ()
->   %11 = Block %8 : string
+>   %10 = Block %8 : string
     s += "x"
 >   %4 = Read borrow [$1] : string
 >   %5 = Intrinsic StrConcat [%4 "x"] : string

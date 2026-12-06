@@ -1483,20 +1483,6 @@
           local.get $t1
           local.get $kept.name.0
           i32.store $heap offset=8
-          local.get $t1
-          i32.load $heap offset=44
-          local.set $kept.name.1
-          local.get $kept.name.1
-          if
-            local.get $t1
-            i32.load $heap
-            local.get $t1
-            i32.load $heap offset=4
-            call $rt:release_spilled
-          end
-          local.get $t1
-          i32.load $heap offset=8
-          call $rt:release_ref'2
         end
         local.get $frame
         if

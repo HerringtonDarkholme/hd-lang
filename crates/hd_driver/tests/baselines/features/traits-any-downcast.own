@@ -61,7 +61,7 @@ fn erase(u: User) -> *dyn Inspectable:
 >   local $0 u: User [param read]
 >   local $1 $ref: User [read assigned captured captured-assigned]
 >   local $2 $ref: *User [read assigned captured]
->   %0 = Retain %15 Entry local $0 #0 : ()
+>   %0 = Retain %14 Entry local $0 #0 : ()
     box(u)
 >   %1 = Read move [$0] : User
 >   %2 = Intrinsic Empty [] : ()
@@ -76,8 +76,7 @@ fn erase(u: User) -> *dyn Inspectable:
 >   %11 = LoanEnd [%8] : ()
 >   %12 = Block %10 : Inspectable
 >   %13 = RefDyn %12 : *dyn Inspectable
->   %14 = Drop [$0] : ()
->   %15 = Block %13 : *dyn Inspectable
+>   %14 = Block %13 : *dyn Inspectable
 >   exit sub 0 drops [$0]
 >   storage sub 0: $1 cell
 >   summary kept [$0]

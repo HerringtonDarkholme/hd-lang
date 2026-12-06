@@ -54,6 +54,7 @@ std/url/impl Url.parse#4
 std/url_internal/url_component_byte#0
 std/text/impl string.split_once#0
 std/rt.scan/utf8_vector_start#2
+std/url/impl Url.parse#1
 std/url_internal/url_unreserved#0
 std/format/impl Display for string.write#0
 std/rt.checked/unique_checks#0

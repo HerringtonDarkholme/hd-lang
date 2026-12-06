@@ -218,12 +218,11 @@ enum FsError:
 >   summary kept []
 > app/main/error From 2.0 for LoadError.from
 >   local $0 value: FsError [param]
->   %0 = Retain %5 Entry local $0 #0 : ()
+>   %0 = Retain %4 Entry local $0 #0 : ()
 >   %1 = Read move [$0] : FsError
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = NewVariant #2 [%1] : LoadError
->   %4 = Drop [$0] : ()
->   %5 = Block %3 : LoadError
+>   %4 = Block %3 : LoadError
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 enum LoadError:

@@ -6,6 +6,5 @@ app/main/both
   %3 = Read move [$0 .right] : string
   %4 = Intrinsic Empty [] : ()
   %5 = NewList - [%1 %3] : List[string]
-  %6 = Drop [$0] : ()
-  %7 = Block %5 : List[string]
+  %6 = Block %5 : List[string]
   exit sub 0 drops [$0]

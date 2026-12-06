@@ -1032,9 +1032,6 @@
           local.get $t1
           local.get $provider0
           i32.store $heap offset=8
-          local.get $t1
-          i32.load $heap offset=8
-          call $rt:release_ref'1
         end
         local.get $t5
         local.get $frame

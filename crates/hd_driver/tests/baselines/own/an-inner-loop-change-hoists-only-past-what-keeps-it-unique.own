@@ -18,13 +18,12 @@ fn branch(items: List[usize], n: usize) -> List[usize]:
 >   local $9 $incl: bool [assigned]
 >   local $10 i: usize [read assigned]
 >   local $11 $len: usize [read assigned]
->   %0 = Retain %64 Entry local $0 #0 : ()
+>   %0 = Retain %63 Entry local $0 #0 : ()
     let mut items = items
 >   %1 = Read move [$0] : List[usize]
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [$2] %1 : ()
->   %63 = Drop [$0] : ()
->   %64 = Block %61 : List[usize]
+>   %63 = Block %61 : List[usize]
     for r in 0..n:
 >   %4 = Read copy [$1] : usize
 >   %5 = NewStruct [0:usize %4 0:bool] : Range[usize]
@@ -107,13 +106,12 @@ fn copy(items: List[usize], n: usize) -> List[List[usize]]:
 >   local $9 $end: usize [assigned]
 >   local $10 $incl: bool [assigned]
 >   local $11 i: usize [read assigned]
->   %0 = Retain %64 Entry local $0 #0 : ()
+>   %0 = Retain %63 Entry local $0 #0 : ()
     let mut items = items
 >   %1 = Read move [$0] : List[usize]
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [$2] %1 : ()
->   %63 = Drop [$0] : ()
->   %64 = Block %61 : List[List[usize]]
+>   %63 = Block %61 : List[List[usize]]
     let mut saved: List[List[usize]] = []
 >   %4 = NewList - [] : List[List[usize]]
 >   %5 = Store [$3] %4 : ()

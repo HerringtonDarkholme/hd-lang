@@ -18,7 +18,6 @@ fn later![$ R](callback: fn() -> i32 $ R) -> i32 $ R:
 >   release counted reference (last use)
 >   release fn() -> i32 $ {open row} (last use)
 >   release fn() -> i32 $ {open row} (last use)
->   release fn() -> i32 $ {open row} (last use)
 > app/main/later
 >   release fn() -> i32 $ {open row} (cancelled)
 >   release counted reference (last use)
@@ -48,8 +47,6 @@ fn awaited!(callback: fn() -> i32 $ Tag) -> i32 $ Tag:
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release fn() -> i32 $ app.main.Tag (last use)
->   release fn() -> i32 $ app.main.Tag (last use)
 > app/main/awaited
 >   retain counted reference (stored)
 > app/main/awaited

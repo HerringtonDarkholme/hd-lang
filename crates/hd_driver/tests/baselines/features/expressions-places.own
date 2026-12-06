@@ -14,9 +14,9 @@ fn tuple_slot(a: string, b: string, s: string) -> (string, string):
 >   local $1 b: string [param read]
 >   local $2 s: string [param read]
 >   local $3 p: (string, string) [read assigned mutated]
->   %0 = Retain %18 Entry local $0 #0 : ()
->   %1 = Retain %18 Entry local $1 #0 : ()
->   %2 = Retain %18 Entry local $2 #0 : ()
+>   %0 = Retain %15 Entry local $0 #0 : ()
+>   %1 = Retain %15 Entry local $1 #0 : ()
+>   %2 = Retain %15 Entry local $2 #0 : ()
     let mut p = (a, b)
 >   %3 = Read move [$0] : string
 >   %4 = Intrinsic Empty [] : ()
@@ -24,10 +24,7 @@ fn tuple_slot(a: string, b: string, s: string) -> (string, string):
 >   %6 = Intrinsic Empty [] : ()
 >   %7 = NewTuple - [%3 %5] : (string, string)
 >   %8 = Store [$3] %7 : ()
->   %15 = Drop [$0] : ()
->   %16 = Drop [$1] : ()
->   %17 = Drop [$2] : ()
->   %18 = Block %13 : (string, string)
+>   %15 = Block %13 : (string, string)
     p._0 = s
 >   %9 = Read move [$2] : string
 >   %10 = Intrinsic Empty [] : ()
@@ -61,7 +58,7 @@ fn call_receiver(xs: List[*mut Node], s: string) -> void:
 >   local $1 s: string [param read]
 >   local $2 xs: List[*mut Node] [read]
 >   local $3 i: usize [read]
->   %0 = Retain %21 Entry local $1 #0 : ()
+>   %0 = Retain %20 Entry local $1 #0 : ()
     pick(xs, 0).name = s
 >   %1 = Read borrow [$0] : List[*mut Node]
 >   %2 = Store [$2] %1 : ()
@@ -77,13 +74,12 @@ fn call_receiver(xs: List[*mut Node], s: string) -> void:
 >   %12 = Store [*%9 .name] %10 : ()
 >   %13 = Release %12 Operation #3 : ()
 >   %14 = Drop [%9] : ()
->   %15 = Drop [$1] : ()
->   %16 = Intrinsic ParamOwned [0:i32] : bool
->   %17 = Drop [$0] : ()
->   %18 = Block - : ()
->   %19 = If %16 [%18 -] : ()
->   %20 = Release %21 Exit local $0 #2 : ()
->   %21 = Block - : ()
+>   %15 = Intrinsic ParamOwned [0:i32] : bool
+>   %16 = Drop [$0] : ()
+>   %17 = Block - : ()
+>   %18 = If %15 [%17 -] : ()
+>   %19 = Release %20 Exit local $0 #2 : ()
+>   %20 = Block - : ()
 >   exit sub 0 drops [$1]
 >   summary kept [$1] borrows [$0] writes
 
@@ -91,13 +87,12 @@ fn deref_store(r: &mut string, s: string) -> void:
 > app/main/deref_store
 >   local $0 r: &mut string [param read]
 >   local $1 s: string [param read]
->   %0 = Retain %6 Entry local $1 #0 : ()
+>   %0 = Retain %5 Entry local $1 #0 : ()
     *r = s
 >   %1 = Read move [$1] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [*$0] %1 : ()
 >   %4 = Release %3 Operation #3 : ()
->   %5 = Drop [$1] : ()
->   %6 = Block - : ()
+>   %5 = Block - : ()
 >   exit sub 0 drops [$1]
 >   summary kept [$1] writes
