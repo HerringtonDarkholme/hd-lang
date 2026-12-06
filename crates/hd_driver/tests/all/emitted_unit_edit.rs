@@ -590,3 +590,25 @@ fn a_release_finish_runs_only_the_edited_functions_and_those_an_answer_changed_f
     let back = warm(&finish_program(n, "\"a\"", "s = s + 1"));
     assert_eq!(finish_ran(&back), Vec::<&str>::new());
 }
+
+/// A dev unit shares its functions' locals as it emits them, a
+/// suspending instance's body, poll, cancel and drop too, so the store
+/// keeps them shared (#2826): a dev link shares the locals of only the
+/// helpers and shims it builds, and an edit of `note` shares none of the
+/// program's functions. The warm module is a cold build's.
+#[test]
+fn a_dev_link_shares_the_locals_of_none_of_the_programs_functions() {
+    let source = include_str!("programs/emitted_unit_edit/suspending_parts.hd");
+    let edited = source.replacen("    \"a\"", "    \"b\"", 1);
+    assert_ne!(source, edited, "the edit applies");
+    let store = MemoryStore::default();
+    let cold = build(&store, &main_file(source));
+    assert!(cold.counters.finish_reused > 0);
+    let warm = build(&store, &main_file(&edited));
+    assert_eq!(own_emitted(&warm), ["own/main/main", "own/main/note"]);
+    assert_eq!(finish_ran(&warm), Vec::<&str>::new());
+    assert_eq!(
+        warm.wasm,
+        build(&MemoryStore::default(), &main_file(&edited)).wasm
+    );
+}

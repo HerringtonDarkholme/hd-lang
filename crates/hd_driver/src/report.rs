@@ -109,10 +109,12 @@ pub struct Counters {
     pub units_emitted: Vec<String>,
     /// How many units a dev link took from the store (#2423).
     pub units_reused: usize,
-    /// The functions whose optimization a release link's finish ran, by
-    /// name, sorted, rather than taking it from the store (#2826).
+    /// The functions whose per-function work a link's finish ran, by
+    /// name, sorted, rather than taking it from the store (#2826): a
+    /// release link's optimization, a dev link's sharing of locals,
+    /// which a dev unit does as it is emitted.
     pub finish_ran: Vec<String>,
-    /// How many functions' optimization the finish took from the store.
+    /// How many functions' finish work the link took from the store.
     pub finish_reused: usize,
     /// The type rows a dev link's declaration graph wrote to fingerprint
     /// the program's declarations, each distinct type once (#2423).

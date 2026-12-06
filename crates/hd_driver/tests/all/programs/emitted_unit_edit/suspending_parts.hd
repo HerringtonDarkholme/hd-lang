@@ -1,0 +1,10 @@
+fn ready!(x: i32) -> i32:
+    value := fn!() -> i32: x + 1
+    value!()
+
+fn note() -> string:
+    "a"
+
+pub fn main!() -> void $ Console:
+    value := ready!(41)
+    println("$value ${note()}")

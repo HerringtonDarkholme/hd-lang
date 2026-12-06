@@ -2286,19 +2286,23 @@ impl Module {
         // link's later rewrites (statics, cold calls, constant reads)
         // replace instructions, never a local's reads or writes. A serial
         // unit is emitted again at the merge, and the link shares that.
-        // Only the function direct calls reach is shared here: the
-        // instance's worker when it has one, as the link drops the
-        // leaf-ABI wrapper that only tables call (`emit/indirect.rs`), and
-        // sharing every wrapper cost struct-chain-values quadratic work.
+        // Only the functions direct calls reach are shared here: a
+        // suspending instance's parts (its body, poll, cancel, drop and
+        // lent constructor), and the instance's worker when it has one, as
+        // the link drops the leaf-ABI wrapper that only tables call
+        // (`emit/indirect.rs`), and sharing every wrapper cost
+        // struct-chain-values quadratic work.
         if share_locals && !facts.optimized && !unit.unit.serial {
             let symbols = &unit.symbols;
-            let worker = (unit.unit.defines.iter_mut())
-                .find(|(id, _)| matches!(&*symbols.get(*id), Sym::Part(_, Part::Indirect)));
-            let direct = match worker {
-                Some((_, g)) => Some(g),
-                None => f.as_mut().ok(),
-            };
-            if let Some(g) = direct {
+            let mut worker = false;
+            for (id, g) in &mut unit.unit.defines {
+                if let Sym::Part(_, part) = &*symbols.get(*id) {
+                    worker |= *part == Part::Indirect;
+                    crate::opt::coalesce(g);
+                    g.coalesced = true;
+                }
+            }
+            if let Some(g) = f.as_mut().ok().filter(|_| !worker) {
                 crate::opt::coalesce(g);
                 g.coalesced = true;
             }
@@ -3531,6 +3535,12 @@ impl Module {
             if !session && !self.open_world {
                 self.skip_quiet_inits();
             }
+            // The link shares the locals of what its units did not bring
+            // shared: the helpers and shims it builds, and serial units.
+            let ran: Vec<String> = (self.funcs.iter().flatten())
+                .filter(|f| !f.coalesced)
+                .map(|f| f.name.clone())
+                .collect();
             hd_sched::par_each_mut(&mut self.funcs, |_, f| {
                 if let Some(f) = f
                     && !f.coalesced
@@ -3538,6 +3548,13 @@ impl Module {
                     crate::opt::coalesce(f);
                 }
             });
+            if let Some(store) = store.filter(|_| !session) {
+                let reused = self.funcs.iter().flatten().count() - ran.len();
+                drop(hd_base::trace::span("phase", || {
+                    format!("link: finish ran {}, reused {reused}", ran.len())
+                }));
+                store.report_finished(ran, reused);
+            }
         }
         let data = &self.data;
         let static_bytes = |at, len| {
