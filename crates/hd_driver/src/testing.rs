@@ -15,7 +15,8 @@ pub use crate::own::place_types::substitute;
 #[cfg(not(target_arch = "wasm32"))]
 pub use crate::own::test_hooks::metadata::{arm_metadata_checks, metadata_checks};
 pub use crate::own::test_hooks::{
-    count_serial_probes, serial_probes, stored_bodies_verified, verify_stored_bodies,
+    count_serial_probes, count_verified_elaborated, serial_probes, stored_bodies_verified,
+    verified_elaborated_bodies, verify_stored_bodies,
 };
 pub use crate::own::{RefFacts, TypeFacts, TypeTable, read_only_factories, ref_facts};
 pub use crate::package_result::{read_diags, write_diags};

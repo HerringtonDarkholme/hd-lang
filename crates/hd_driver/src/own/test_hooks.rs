@@ -4,6 +4,8 @@
 //!
 //! - `verify_stored`: a body taken from the store passes the owned
 //!   verifier ([`verify_stored_bodies`]).
+//! - `verified_elaborated`: a cold build verified a body's elaborated
+//!   form ([`count_verified_elaborated`]).
 //! - `serial_probe`: a walk probed the store for a node no earlier
 //!   prefetch probed ([`count_serial_probes`]).
 //! - `metadata::verify_checked_variants` and `metadata::verify_fresh`:
@@ -22,6 +24,28 @@ thread_local! {
     static VERIFIED: Cell<Option<usize>> = const { Cell::new(None) };
     /// While set, how many nodes a build's walks probed one at a time.
     static SERIAL: Cell<Option<usize>> = const { Cell::new(None) };
+    /// While set, how many elaborated bodies a cold build verified.
+    static ELABORATED: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+/// Counts a body whose elaborated form a cold build verified
+/// (`Env::own_passes`), while [`count_verified_elaborated`] asks.
+pub(crate) fn verified_elaborated() {
+    if let Some(n) = ELABORATED.get() {
+        ELABORATED.set(Some(n + 1));
+    }
+}
+
+/// Starts counting the elaborated bodies this thread's builds verify.
+pub fn count_verified_elaborated() {
+    ELABORATED.set(Some(0));
+}
+
+/// How many elaborated bodies builds verified since
+/// [`count_verified_elaborated`]; stops counting.
+#[must_use]
+pub fn verified_elaborated_bodies() -> Option<usize> {
+    ELABORATED.take()
 }
 
 /// Counts a probe a walk made itself (`Run::owned_bottom_up`), while
