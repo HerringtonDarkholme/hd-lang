@@ -150,12 +150,12 @@ impl Context for Facts<'_, '_> {
         })
     }
 
-    fn receiver(&self, id: InstId, instruction: usize) -> Option<Option<bool>> {
+    fn receiver(&self, id: InstId, instruction: u32) -> Option<Option<bool>> {
         excl::call_info(
             self.input,
             self.body(id)?,
-            instruction,
-            self.target(id, u32::try_from(instruction).expect("insts")),
+            instruction as usize,
+            self.target(id, instruction),
         )
     }
 

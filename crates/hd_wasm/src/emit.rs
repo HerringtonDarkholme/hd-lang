@@ -1299,7 +1299,7 @@ struct Em<'i, 'a, 'm> {
     provider_owners: HashMap<[u32; 2], (u32, u32)>,
     /// Exact tail call for each verified scoped provider candidate.
     provider_transfer_calls: std::sync::Arc<HashMap<(u32, u32), u32>>,
-    rows: std::sync::Arc<[usize]>,
+    rows: std::sync::Arc<[u32]>,
     borrow_facts: std::sync::Arc<std::sync::OnceLock<borrow::BorrowFacts>>,
     /// Original scope drops replaced by a selected context entry's owner.
     transferred_providers: hd_base::HashSet<u32>,
