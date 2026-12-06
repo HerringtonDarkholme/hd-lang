@@ -1,0 +1,24 @@
+# test: form-codec.query-resolve-inherit
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+use std.encoding.{Serialize, Deserialize}
+
+@derive(Serialize, Deserialize, Eq, Debug)
+struct Query:
+    name: string
+    ids: List[i32]
+@derive(Serialize)
+struct Nested:
+    values: List[List[i32]]
+
+pub fn main() -> void:
+    let mut value = Url::parse("https://example.test/path").expect("URL")
+    value.set_query_as(Nested { values: [[+1]] })
+    expected := value.query_as::[Query]()
+    assert(expected.is_err(), reason="base has preparation error")
+    for reference in ["", "#part", "#"]:
+        assert_equal(
+            value.resolve(reference).expect("reference").query_as::[Query](),
+            expected,
+            reason="inherited query inherits error",
+        )

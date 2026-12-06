@@ -1,0 +1,14 @@
+# test: parsed-url.controls
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    for control in 0..=32:
+        text := "a${string::from_utf8([u8(control)]).expect("ASCII control")}b"
+        assert_equal(
+            Url::parse(text),
+            .Err(UrlError.Invalid(text)),
+            reason="literal control or space",
+        )
+    text := "a${string::from_utf8([127u8]).expect("DEL")}b"
+    assert_equal(Url::parse(text), .Err(UrlError.Invalid(text)), reason="literal DEL")

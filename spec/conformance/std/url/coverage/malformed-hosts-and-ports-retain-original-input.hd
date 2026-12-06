@@ -1,0 +1,16 @@
+# test: parsed-url.invalid
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    for text in [
+        "http://é.test/",
+        "http://example.test:65536/",
+        "http://example.test:no/",
+        "http://[broken/",
+    ]:
+        assert_equal(
+            Url::parse(text),
+            .Err(UrlError.Invalid(text)),
+            reason="invalid syntax retains original text",
+        )

@@ -1,0 +1,18 @@
+# test: url-error.traits
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    assert_equal(UrlError.Invalid("bad"), UrlError.Invalid("bad"), reason="same invalid input")
+    assert(
+        UrlError.Invalid("one") != UrlError.Invalid("two"),
+        reason="input participates in equality",
+    )
+    assert(
+        UrlError.InvalidEncoding("%", 0) != UrlError.InvalidEncoding("%", 1),
+        reason="offset participates in equality",
+    )
+    assert(
+        debug(UrlError.RelativeWithoutBase("path")).contains("RelativeWithoutBase"),
+        reason="Debug names variant",
+    )

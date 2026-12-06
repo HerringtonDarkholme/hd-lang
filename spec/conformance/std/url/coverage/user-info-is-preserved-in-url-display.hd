@@ -1,0 +1,8 @@
+# test: parsed-url.user-info
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    text := "https://user:secret@example.test:8443/a"
+    value := Url::parse(text).expect("URL reference permits user-info")
+    assert_equal(value.to_string(), text, reason="Display preserves parsed user-info")

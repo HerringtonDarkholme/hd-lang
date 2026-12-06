@@ -1,0 +1,13 @@
+# test: parsed-url.path
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    value := Url::parse("a%2Fb%3Fc?key=value").expect("encoded path")
+    assert_equal(value.path, "a/b?c", reason="UTF-8 decoding includes encoded delimiters")
+    assert_equal(value.raw_path, "a%2Fb%3Fc", reason="encoded separator identity retained")
+    assert_equal(
+        value.query,
+        [("key", "value")],
+        reason="encoded question mark did not split query",
+    )

@@ -1,0 +1,25 @@
+# test: form-codec.query-replacement
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+use std.encoding.{Serialize, Deserialize}
+
+@derive(Serialize, Deserialize, Eq, Debug)
+struct Query:
+    name: string
+    ids: List[i32]
+@derive(Serialize)
+struct Nested:
+    values: List[List[i32]]
+
+pub fn main() -> void:
+    let mut value = Url::parse("path?old=1").expect("URL")
+    value.set_query_as(Nested { values: [[+1]] })
+    assert(value.query_as::[Query]().is_err(), reason="failed preparation")
+    expected := Query { name: "fixed", ids: [+2] }
+    value.set_query_as(expected)
+    assert_equal(
+        value.query_as::[Query](),
+        .Ok(expected),
+        reason="successful replacement clears pending error",
+    )
+    assert_equal(value.query, [("name", "fixed"), ("ids", "2")], reason="old pairs are replaced")

@@ -1,0 +1,9 @@
+# test: parsed-url.scheme-host-case
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    value := Url::parse("HtTpS://ExAmPlE.TeSt/Case").expect("URL")
+    assert_equal(value.scheme, .Some("https"), reason="scheme normalized")
+    assert_equal(value.host, .Some("example.test"), reason="host normalized")
+    assert_equal(value.path, "/Case", reason="path case is data")

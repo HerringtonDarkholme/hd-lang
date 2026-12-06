@@ -1,0 +1,11 @@
+# test: parsed-url.query
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    value := Url::parse("?a=1&&a=2&flag&eq=x=y&").expect("query")
+    assert_equal(
+        value.query,
+        [("a", "1"), ("a", "2"), ("flag", ""), ("eq", "x=y")],
+        reason="skip empty parts, preserve repeated names and first equals split",
+    )

@@ -1,0 +1,25 @@
+# test: parsed-url.port
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    let cases: List[(string, u16?)] = [
+        ("//example.test", .None),
+        ("//example.test:", .None),
+        ("//example.test:0", .Some(0u16)),
+        ("//example.test:65535", .Some(65535u16)),
+        ("//example.test:00080", .Some(80u16)),
+    ]
+    for (text, expected) in cases:
+        assert_equal(
+            Url::parse(text).expect("valid port").port,
+            expected,
+            reason="decimal u16 port",
+        )
+    for text in [
+        "//example.test:-1",
+        "//example.test:+80",
+        "//example.test:65536",
+        "//example.test:8x",
+    ]:
+        assert_equal(Url::parse(text), .Err(UrlError.Invalid(text)), reason="invalid decimal port")

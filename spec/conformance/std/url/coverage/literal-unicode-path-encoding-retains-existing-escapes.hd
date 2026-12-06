@@ -1,0 +1,12 @@
+# test: parsed-url.raw-path-unicode
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    value := Url::parse("é%2f界").expect("path")
+    assert_equal(value.path, "é/界", reason="decoded Unicode and separator")
+    assert_equal(
+        value.to_string(),
+        "%C3%A9%2f%E7%95%8C",
+        reason="encode literal bytes without rewriting valid escapes",
+    )

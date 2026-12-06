@@ -1,0 +1,31 @@
+# test: form-codec.query-resolve-replace
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+use std.encoding.{Serialize, Deserialize}
+
+@derive(Serialize, Deserialize, Eq, Debug)
+struct Query:
+    name: string
+    ids: List[i32]
+@derive(Serialize)
+struct Nested:
+    values: List[List[i32]]
+
+pub fn main() -> void:
+    let mut value = Url::parse("https://example.test/path").expect("URL")
+    value.set_query_as(Nested { values: [[+1]] })
+    for reference in [
+        "?name=ok&ids=3",
+        "?",
+        "other",
+        "/other",
+        "//elsewhere.test/",
+        "https://elsewhere.test/",
+    ]:
+        resolved := value.resolve(reference).expect("reference")
+        let mut clean = Url::parse(resolved.to_string()).expect("clean equivalent")
+        assert_equal(
+            resolved.query_as::[Query](),
+            clean.query_as::[Query](),
+            reason="replacement removes pending preparation error",
+        )

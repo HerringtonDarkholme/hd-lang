@@ -1,0 +1,17 @@
+# test: parsed-url.display-reference
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    for (text, expected) in [
+        ("scheme:path", "scheme:path"),
+        ("//example.test/path", "//example.test/path"),
+        ("path", "path"),
+        ("/path?x=1#f", "/path?x=1#f"),
+        ("https://example.test/path", "https://example.test/path"),
+    ]:
+        assert_equal(
+            Url::parse(text).expect("reference").to_string(),
+            expected,
+            reason="reference components: $text",
+        )

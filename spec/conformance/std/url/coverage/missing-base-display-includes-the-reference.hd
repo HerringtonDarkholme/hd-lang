@@ -1,0 +1,10 @@
+# test: url-error.display-relative
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    assert_equal(
+        UrlError.RelativeWithoutBase("../relative").to_string(),
+        "relative URL without a base: ../relative",
+        reason="missing-base message",
+    )

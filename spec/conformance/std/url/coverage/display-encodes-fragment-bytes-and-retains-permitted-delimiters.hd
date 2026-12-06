@@ -1,0 +1,10 @@
+# test: parsed-url.display-fragment
+use std.url.{Url, UrlError}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void:
+    let mut value = Url::parse("path").expect("path")
+    value.fragment = .Some("é /?@%")
+    assert_equal(value.to_string(), "path#%C3%A9%20/?@%25", reason="fragment UTF-8 and delimiters")
+    value.fragment = .Some("")
+    assert_equal(value.to_string(), "path#", reason="present empty fragment still displays marker")
