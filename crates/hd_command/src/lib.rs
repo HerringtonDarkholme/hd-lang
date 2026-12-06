@@ -21,6 +21,7 @@ mod fmt_cmd;
 mod help;
 mod install_cmd;
 mod lint_cmd;
+mod native_assets;
 mod new_cmd;
 mod node;
 mod node_job;
@@ -47,6 +48,7 @@ mod jobs_tests {
 }
 #[cfg(any(unix, windows))]
 mod process_job;
+mod release_cmd;
 mod repl;
 mod report;
 mod snapshot_update;
@@ -211,6 +213,7 @@ fn dispatch_command() -> ExitCode {
         ("update", rest) => dep_cmd::update(rest),
         ("remove", rest) => dep_cmd::remove(rest),
         ("fetch", rest) => dep_cmd::fetch(rest),
+        ("release", rest) => release_cmd::command(rest),
         ("install", rest) => install_cmd::install(rest),
         ("uninstall", rest) => install_cmd::uninstall(rest),
         ("--installed", rest) => install_cmd::run(rest),
@@ -298,7 +301,7 @@ fn compiles(command: &str, arguments: &[OsString]) -> bool {
         "install" => !arguments.iter().any(|a| a == "--list"),
         "uninstall" | "--installed" => false,
         "help" | "--help" | "--version" | "new" | "clean" | "add" | "update" | "remove"
-        | "fetch" | "fmt" | "cache" | "--repl" => false,
+        | "fetch" | "release" | "fmt" | "cache" | "--repl" => false,
         _ => arguments
             .iter()
             .take_while(|a| *a != "--")
@@ -329,6 +332,7 @@ fn format_after_command(mut args: Vec<OsString>) -> Vec<OsString> {
                 | "update"
                 | "remove"
                 | "fetch"
+                | "release"
                 | "clean"
                 | "fmt"
                 | "cache"

@@ -14,6 +14,8 @@ name = "hd"
 path = "src/main.rs"
 
 [features]
+# Local release-server hook; enabled by this crate's test-only self dependency.
+testing = []
 # The in-process wasmtime engine (`--engine wasmtime`). Off by default:
 # wasmtime is most of a cold build. The REPL runs on wasmtime only, so its parser check, line editor and Ctrl-C
 # handler come with it.
@@ -74,6 +76,7 @@ tokio = { version = "=1.53.2", default-features = false, features = ["io-util", 
 workspace = true
 
 [dev-dependencies]
+hd_command = { path = ".", features = ["testing"] }
 # Inspect only the engine-version section in the native compatibility test.
 object = { version = "=0.40.0", default-features = false, features = ["read_core", "elf", "std"] }
 

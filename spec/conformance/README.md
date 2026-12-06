@@ -931,6 +931,58 @@ exit: 101
 stdout-json: [{"kind":"diagnostic","code":"type-mismatch","message":null,"file":"src/cart.hd","line":3},{"kind":"summary","errors":1,"status":101}]
 ```
 
+### Native Release Fixtures
+
+A CLI case may hold `native-release.json` to test release delivery without
+committed binaries or external network access. The runner builds one
+small native C-ABI provider locally: trait `Probe` has the method
+`fn read(&self) -> i32`. Its table uses the declared library name, current
+ABI version and contract hash; `read` returns the configured value.
+The runner may use any local toolchain which emits this C ABI.
+
+| Key | Meaning |
+| --- | --- |
+| `repository`, `tag` | The repository host path and complete release tag, including any subdirectory prefix |
+| `library`, `trait`, `method`, `value` | The probe library and interface names and its integer return value |
+| `response` | `ok` serves the probe bytes; `mismatch` corrupts them; `missing` omits them; `hash-missing` omits their checksum; `changed` changes bytes and checksum after the first download |
+| `requests` | Cumulative HTTP request counts expected after each `run:` step |
+| `error_url`, `error_asset` | A failing step must name the canonical asset URL or asset filename in a diagnostic; its surrounding message wording is unconstrained |
+| `committed_path` | An optional local package directory where the runner places the probe as its committed target library |
+| `pin_source` | Seed only source-tree and manifest pins from the local remote before commands, leaving the native asset unpinned |
+| `pins` | Whether the consumer must hold the original asset hash after each step |
+| `without_wasmtime` | The case applies to a build without Wasmtime support, and is excluded from a Wasmtime-enabled run |
+
+The runner starts a loopback HTTP server for that case and redirects only
+that test command's release requests through
+[`cli.host.c.asset.test-hook`](../cli/command-line.md#r-cli.host.c.asset.test-hook).
+The server accepts the configured repository/tag routes for the asset and
+`SHA256SUMS`. Checksums use `sha256sum` format and include an unrelated
+target, which must not cause another download. The `changed` response
+serves different bytes and their matching checksum after two requests. It
+counts every request, including wrong routes, so offline and consent
+cases fail if they attempt a download.
+
+Before importing that case's local remotes, the runner expands these
+placeholders in `.fi` data and paths:
+
+| Placeholder | Value |
+| --- | --- |
+| `@TARGET_TRIPLE@` | The target triple of the tested implementation |
+| `@C_LIBRARY@` | The committed library filename for that target |
+| `@NATIVE_SHA256@` | The SHA256 of the correct probe bytes |
+| `@NATIVE_LIBRARY@` | The correct probe bytes, when it is the entire blob data |
+
+Expansion also applies to copied case text files. Binary blobs use git
+fast-import's counted `data N` form. Release checksums are served over
+HTTP, never placed in the dependency tree. The `.fi` files contain no
+machine-specific library bytes.
+
+A case may also hold `repository.fi`, a local repository imported into
+the case directory and checked out at `main`, for testing tag creation.
+`working-directory.txt` may name a relative subdirectory for every
+command; file expectations remain relative to the case directory.
+Neither setup file is part of the tested package.
+
 ### Session Cases
 
 A session case judges one REPL session. Its directory holds the inputs of the

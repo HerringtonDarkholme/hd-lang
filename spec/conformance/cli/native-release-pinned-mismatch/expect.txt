@@ -1,0 +1,8 @@
+run: hd fetch
+exit: 0
+file: hd.sum
+run: hd clean --cache
+exit: 0
+run: hd fetch --format json
+exit: 101
+stdout-json: [{"kind":"diagnostic","code":"sum-mismatch","message":null},{"kind":"summary","errors":1,"status":101}]

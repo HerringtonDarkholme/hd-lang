@@ -447,7 +447,7 @@ fn clean_cache_empties_only_an_hd_cache() {
 const H: &str = "h1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
 /// `cli.dep.remove`, `cli.dep.edit`, `cli.dep.edit.empty-table`,
-/// `cli.dep.tidy`: `hd remove` deletes the key's line and an emptied
+/// `cli.dep.tidy-assets`: `hd remove` deletes the key's line and an emptied
 /// table's header, keeps the other lines, and tidies `hd.sum` to the
 /// selection; a NAME of neither table is an error.
 #[test]
@@ -490,7 +490,7 @@ fn remove_deletes_a_requirement_line_by_line() {
     assert!(r.err.contains("`json` is no key"), "{}", r.err);
 }
 
-/// `cli.dep.fetch`, `cli.dep.path`: with path requirements only there is
+/// `cli.dep.fetch-assets`, `cli.dep.path`: with path requirements only there is
 /// nothing to fetch and no `hd.sum` line to add; a dependency requirement
 /// needs a fetch, which is not built yet, and is an error.
 #[test]

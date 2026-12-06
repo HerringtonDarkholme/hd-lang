@@ -1,0 +1,10 @@
+[package]
+name = "native_app"
+
+[dependencies]
+probe = "github.com/acme/probe@1.0.0"
+
+[capabilities]
+Console = true
+"dep.probe.Alias" = true
+"dep.probe.inner.Probe" = false

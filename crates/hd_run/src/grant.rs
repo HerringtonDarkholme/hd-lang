@@ -102,8 +102,16 @@ impl Consent {
     /// provider for `interface`: none of its paths denied, and one with an
     /// explicit table `true`. O(s log k) for its s source paths.
     pub fn package<'a>(&self, interface: &'a Interface) -> Result<&'a str, PackageRefusal<'a>> {
+        self.package_selectors(&interface.selectors)
+    }
+
+    /// The same consent check for metadata-only dependency fetching.
+    pub fn package_selectors<'a>(
+        &self,
+        selectors: &'a [String],
+    ) -> Result<&'a str, PackageRefusal<'a>> {
         let mut consented = None;
-        for path in &interface.selectors {
+        for path in selectors {
             match self.0.get(path.as_str()) {
                 Some(false) => return Err(PackageRefusal::Denied(path)),
                 Some(true) if consented.is_none() => consented = Some(path.as_str()),
@@ -111,7 +119,7 @@ impl Consent {
             }
         }
         consented.ok_or(PackageRefusal::Absent(
-            interface.selectors.first().map(String::as_str),
+            selectors.first().map(String::as_str),
         ))
     }
 }

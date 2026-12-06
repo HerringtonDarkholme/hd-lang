@@ -1,0 +1,5 @@
+[package]
+name = "probe"
+
+[host]
+"Probe" = { c = "hd_probe" }

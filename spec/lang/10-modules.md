@@ -181,11 +181,18 @@ json = "github.com/acme/json@2.1.0"   # a minimum: 2.3.0 may be selected
 
 A committed `hd.sum` file is what makes a fetched dependency trusted.
 
-1. r[module.sum.file] A root package or workspace has an `hd.sum` file beside its manifest. It records a hash of the source tree of each selected version.
+1. r[module.sum.records] A root package or workspace has an `hd.sum` file beside its manifest, recording selected source trees, manifests, and downloaded release assets.
 2. r[module.sum.committed] `hd.sum` is kept under version control with the manifest.
 3. r[module.sum.mismatch] A fetched tree whose hash differs from its `hd.sum` entry is an error. It is never only a warning. Error: `sum-mismatch`.
 4. r[module.sum.only] `hd.sum` is the only integrity source. A build must not require a checksum log, a proxy, or any service besides the repository hosts.
 5. r[module.sum.path] `hd.sum` holds no line for a package that a path requirement reaches, neither for its tree nor for its manifest. Its files are local and are never fetched.
+
+6. r[module.sum.asset-line] An asset line is `HOST_PATH@VERSION/native/ASSET sha256:HASH`, where HASH is the asset's SHA-256 as 64 lowercase hexadecimal digits.
+7. r[module.sum.asset-name] ASSET is one nonempty filename of ASCII letters, digits, `.`, `_`, and `-`, excluding `.` and `..`.
+8. r[module.sum.asset-first] The first release download trusts its `SHA256SUMS` entry and records the verified asset hash in the consumer's `hd.sum`.
+9. r[module.sum.asset-pinned] Every later download must match that asset's existing `hd.sum` entry. Error: `sum-mismatch`.
+10. r[module.sum.asset-diagnostic] An asset hash mismatch names the asset in its diagnostic.
+11. r[module.sum.asset-order] Within a package version, asset lines follow its tree and manifest lines, ordered lexicographically by asset filename.
 
 > **Why.** hd runs no paid servers. A checksum log or a caching proxy may
 > be added later only if it needs no infrastructure, or reuses free public

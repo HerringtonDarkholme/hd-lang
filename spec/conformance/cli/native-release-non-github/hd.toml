@@ -1,0 +1,9 @@
+[package]
+name = "native_app"
+
+[dependencies]
+probe = "git.example.com/acme/probe.git@1.0.0"
+
+[capabilities]
+Console = true
+"dep.probe.Probe" = true

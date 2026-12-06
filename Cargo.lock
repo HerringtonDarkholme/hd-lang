@@ -770,6 +770,7 @@ dependencies = [
  "hd_base",
  "hd_cache",
  "hd_check",
+ "hd_command",
  "hd_deps",
  "hd_diag",
  "hd_doc",

@@ -34,6 +34,8 @@ use std::time::{Duration, Instant};
 
 use hd_testkit::known_failures::{self, Build, Outcome};
 
+#[path = "support/native_release.rs"]
+mod native_release;
 #[path = "support/std_lines.rs"]
 mod std_lines;
 use std_lines::normalize_std_lines;
@@ -534,7 +536,11 @@ fn runner_git(args: &[&str]) -> Command {
 /// Turns each `remotes/REPOSITORY.fi` of the case at `source` into a bare
 /// repository `into/REPOSITORY`, by `git fast-import`, whose `HEAD` names
 /// `refs/heads/main`.
-fn build_remotes(source: &Path, into: &Path) -> Result<(), String> {
+fn build_remotes(
+    source: &Path,
+    into: &Path,
+    native: Option<&native_release::Fixture>,
+) -> Result<(), String> {
     let dir = source.join(REMOTES);
     if !dir.is_dir() {
         return Ok(());
@@ -560,11 +566,22 @@ fn build_remotes(source: &Path, into: &Path) -> Result<(), String> {
                 String::from_utf8_lossy(&init.stderr)
             ));
         }
-        let input = std::fs::File::open(&stream).map_err(|e| format!("{repository}.fi: {e}"))?;
+        let input_path = if let Some(native) = native {
+            let input = repo.join("native-fi");
+            std::fs::write(&input, native.stream(&stream)?).map_err(|e| e.to_string())?;
+            input
+        } else {
+            stream
+        };
+        let input =
+            std::fs::File::open(&input_path).map_err(|e| format!("{repository}.fi: {e}"))?;
         let imported = runner_git(&[&format!("--git-dir={repo_arg}"), "fast-import", "--quiet"])
             .stdin(input)
             .output()
             .map_err(|e| format!("git fast-import: {e}"))?;
+        if native.is_some() {
+            let _ = std::fs::remove_file(&input_path);
+        }
         if !imported.status.success() {
             return Err(format!(
                 "git fast-import {repository}.fi: {}",
@@ -620,9 +637,14 @@ fn run_hd(
     cache: &Path,
     remotes: &Path,
     (words, engine): (&[String], Option<&str>),
+    release_base: Option<&str>,
 ) -> std::io::Result<Ran> {
     let mut command = Command::new(env!("CARGO_BIN_EXE_hd"));
     offline_git(&mut command, remotes);
+    command.env_remove("HD_TEST_NATIVE_RELEASE_BASE");
+    if let Some(base) = release_base {
+        command.env("HD_TEST_NATIVE_RELEASE_BASE", base);
+    }
     if let Some(Some(path)) = NODE_PATH.get() {
         command.env("PATH", path);
     }
@@ -847,6 +869,53 @@ impl ComparisonStats {
     }
 }
 
+/// A local history for release-tag cases. Inputs and all writes stay in this case.
+fn build_case_repository(source: &Path, dir: &Path) -> Result<(), String> {
+    let stream = source.join("repository.fi");
+    if !stream.is_file() {
+        return Ok(());
+    }
+    let path = dir.to_string_lossy();
+    // cost: three local git commands once per explicit repository fixture.
+    let init = runner_git(&["-C", &path, "init", "--quiet", "--initial-branch=main"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !init.status.success() {
+        return Err(String::from_utf8_lossy(&init.stderr).into_owned());
+    }
+    let input = std::fs::File::open(stream).map_err(|e| e.to_string())?;
+    let import = runner_git(&["-C", &path, "fast-import", "--quiet"])
+        .stdin(input)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !import.status.success() {
+        return Err(String::from_utf8_lossy(&import.stderr).into_owned());
+    }
+    let checkout = runner_git(&["-C", &path, "reset", "--hard", "--quiet", "main"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !checkout.status.success() {
+        return Err(String::from_utf8_lossy(&checkout.stderr).into_owned());
+    }
+    Ok(())
+}
+
+fn case_working_directory(source: &Path, dir: &Path) -> Result<PathBuf, String> {
+    let relative = match std::fs::read_to_string(source.join("working-directory.txt")) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(dir.to_owned()),
+        Err(e) => return Err(e.to_string()),
+    };
+    let relative = Path::new(relative.trim());
+    if relative
+        .components()
+        .any(|c| !matches!(c, std::path::Component::Normal(_)))
+    {
+        return Err("working-directory.txt must name a relative subdirectory".to_owned());
+    }
+    Ok(dir.join(relative))
+}
+
 fn run_case(
     name: &str,
     root: &Path,
@@ -864,6 +933,20 @@ fn run_case(
         Ok(steps) => steps,
         Err(e) => return Verdict::Fail(e),
     };
+    let native_config = match native_release::config(&source) {
+        Ok(config) => config,
+        Err(error) => return Verdict::Fail(error),
+    };
+    if let Some(config) = &native_config {
+        let without = config["without_wasmtime"] == true;
+        if without == cfg!(feature = "wasmtime") {
+            return Verdict::UnsupportedOptionalEngine(if without {
+                "this case checks a build without Wasmtime".to_owned()
+            } else {
+                "native release delivery needs a Wasmtime-enabled build".to_owned()
+            });
+        }
+    }
     if unavailable_wasmtime(&steps, cfg!(feature = "wasmtime")) {
         return Verdict::UnsupportedOptionalEngine(
             "explicit --engine wasmtime needs an hd built with --features wasmtime".to_owned(),
@@ -912,11 +995,33 @@ fn run_case(
     if let Err(e) = copy_case(&source, &dir) {
         return Verdict::Fail(format!("copy case: {e}"));
     }
-    if let Err(e) = build_remotes(&source, &remotes) {
+    let native = match native_config {
+        Some(config) => match native_release::Fixture::new(config, &dir) {
+            Ok(fixture) => Some(fixture),
+            Err(error) => return Verdict::Fail(error),
+        },
+        None => None,
+    };
+    if let Err(e) = build_remotes(&source, &remotes, native.as_ref()) {
         let _ = std::fs::remove_dir_all(&remotes);
         return Verdict::Fail(e);
     }
-    // `expect.txt` is not part of the case input.
+    if let Some(native) = &native
+        && let Err(error) = native.seed_source(&remotes, &dir)
+    {
+        return Verdict::Fail(format!("source pins: {error}"));
+    }
+    if let Err(error) = build_case_repository(&source, &dir) {
+        return Verdict::Fail(format!("local repository: {error}"));
+    }
+    let cwd = match case_working_directory(&source, &dir) {
+        Ok(path) => path,
+        Err(error) => return Verdict::Fail(error),
+    };
+    // Setup files are not part of the case input.
+    let _ = std::fs::remove_file(dir.join("repository.fi"));
+    let _ = std::fs::remove_file(dir.join("native-release.json"));
+    let _ = std::fs::remove_file(dir.join("working-directory.txt"));
     let _ = std::fs::remove_file(dir.join("expect.txt"));
     let timings = std::env::var_os("HD_TEST_TIMINGS").is_some();
     let mut verdict = Verdict::Pass;
@@ -925,7 +1030,13 @@ fn run_case(
         let (words, route, engine) = select_engine(&step.words, mode, fallback);
         stats.record(name, route);
         let start = Instant::now();
-        let ran = run_hd(&dir, &cache, &remotes, (&words, engine));
+        let ran = run_hd(
+            &cwd,
+            &cache,
+            &remotes,
+            (&words, engine),
+            native.as_ref().map(native_release::Fixture::base),
+        );
         stats.record_time(route, start.elapsed());
         if timings {
             eprintln!(
@@ -936,7 +1047,18 @@ fn run_case(
         let result = ran
             .map_err(|e| format!("spawn failed: {e}"))
             .and_then(|ran| {
-                let result = judge_step(&dir, step, &ran);
+                let result = judge_step(&dir, step, &ran).and_then(|()| {
+                    if let Some(native) = &native {
+                        native.judge(
+                            index,
+                            &dir,
+                            ran.status.success(),
+                            &ran.stdout,
+                            &ran.stderr,
+                        )?;
+                    }
+                    Ok(())
+                });
                 if route != RuntimeRoute::None
                     && let Some(observations) = observations.as_mut()
                 {

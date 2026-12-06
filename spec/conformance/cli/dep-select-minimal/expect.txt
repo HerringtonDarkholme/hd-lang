@@ -10,7 +10,7 @@
 # - module.version.order: 2.10.0 is greater than 2.9.0 by SemVer precedence,
 #   not by text.
 # - module.select.one-per-line: the root and billing use the one json 2.10.0.
-# - module.sum.file: hd fetch writes hd.sum beside hd.toml.
+# - module.sum.records: hd fetch writes hd.sum beside hd.toml.
 # - module.sum.only: the fetch reaches only the repository hosts.
 run: hd fetch --format json
 stdout-json: [{"kind":"summary","errors":0,"status":0}]

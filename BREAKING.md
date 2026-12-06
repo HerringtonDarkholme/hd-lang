@@ -29,6 +29,13 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Dependency fetching on Wasmtime now prepares granted C providers from GitHub
+  releases when their committed target library is absent. A missing target
+  `SHA256SUMS` entry or asset fails fetching with `native-provider-missing`; mismatched
+  bytes fail with `sum-mismatch`. The first download adds an asset pin to
+  the consumer's `hd.sum`; later downloads must match it. Previously a missing library was refused only
+  when the program ran. Committed libraries keep precedence. (#2830)
+
 ## v0.0.9 — 2026-12-05
 
 ### `@must_use` is a compiler decorator

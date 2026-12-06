@@ -136,7 +136,7 @@ fn sum_to_write(old: Option<&str>, sum: &Sum) -> Option<String> {
 
 /// Writes every file, each through a temporary file beside it, so a file
 /// is never half written and a failure to stage one changes none.
-fn write_files(files: &[(PathBuf, String)]) -> Result<(), String> {
+pub(crate) fn write_files(files: &[(PathBuf, String)]) -> Result<(), String> {
     let mut staged: Vec<(PathBuf, &Path)> = Vec::new();
     for (path, text) in files {
         let name = path
@@ -238,7 +238,7 @@ fn unplace(diags: &mut [Diag], file: &str, line: u32) {
 }
 
 /// The part of a command after it has changed the manifest
-/// (`cli.dep.select`, `cli.dep.tidy`): selects for the package with
+/// (`cli.dep.select`, `cli.dep.tidy-assets`): selects for the package with
 /// `edited` as its `hd.toml`, fetches each version the cache lacks, then
 /// writes the manifest and an `hd.sum` that holds one line for each
 /// selected version, one for each manifest selection read, and no other
@@ -285,6 +285,13 @@ fn commit(
         for &line in new_lines {
             unplace(&mut diags, &own, line);
         }
+        rep.diags(&diags);
+        return Err(rep.finish(HD_FAILURE));
+    }
+    #[cfg(feature = "wasmtime")]
+    let mut sel = sel;
+    #[cfg(feature = "wasmtime")]
+    if let Err(diags) = crate::native_assets::prepare_selected(&mut sel, &target.members) {
         rep.diags(&diags);
         return Err(rep.finish(HD_FAILURE));
     }
@@ -863,7 +870,7 @@ pub(crate) fn update(args: &[OsString]) -> ExitCode {
 }
 
 /// `hd remove NAME` (`cli.dep.remove`, `cli.dep.edit`,
-/// `cli.dep.edit.empty-table`, `cli.dep.tidy`,
+/// `cli.dep.edit.empty-table`, `cli.dep.tidy-assets`,
 /// `cli.dep.unchanged-on-error`).
 pub(crate) fn remove(args: &[OsString]) -> ExitCode {
     let (json, words) = match words(args) {
@@ -895,7 +902,7 @@ pub(crate) fn remove(args: &[OsString]) -> ExitCode {
     }
 }
 
-/// `hd fetch` (`cli.dep.fetch`, `cli.dep.workspace-fetch`): selects for the
+/// `hd fetch` (`cli.dep.fetch-assets`, `cli.dep.workspace-fetch`): selects for the
 /// package, or for every member of its workspace, fetches each version
 /// the cache lacks, and adds each `hd.sum` line the selection needs and
 /// the file lacks. It changes no entry (`cli.sum.keep`), and on an error
@@ -944,6 +951,13 @@ pub(crate) fn fetch(args: &[OsString]) -> ExitCode {
         for p in &sel.problems {
             rep.diag(&disk::problem_diag(&shown, p));
         }
+        return rep.finish(HD_FAILURE);
+    }
+    #[cfg(feature = "wasmtime")]
+    let mut sel = sel;
+    #[cfg(feature = "wasmtime")]
+    if let Err(diags) = crate::native_assets::prepare_selected(&mut sel, &members) {
+        rep.diags(&diags);
         return rep.finish(HD_FAILURE);
     }
     let mut added = sum.clone();

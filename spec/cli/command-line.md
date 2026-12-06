@@ -13,6 +13,7 @@ command finds a package and what each command runs:
 - `hd add`, `hd update`, `hd remove`, and `hd fetch`, which manage and fetch
   dependencies;
 - `hd install` and `hd uninstall`, which manage installed executables;
+- `hd release`, which tags a package version;
 - `hd clean`, which removes the build directory or the dependency cache;
 - `hd fmt`, and the `--fix` modes of `hd check` and `hd lint`, which rewrite source files;
 - the compiled cache and `hd cache gc`;
@@ -41,6 +42,7 @@ says which program a command starts. Its diagnostic codes are in the
 | `hd doc [--private] [--out DIR] [--open]`, `hd doc NAME` | [writes the package's documentation](#documentation), or prints one item's |
 | `hd new [--app \| --lib \| -t TEMPLATE[@QUERY]] [--pages] [--vcs none] [PATH]` | [creates a package](#creating-a-package), or [one from a template](#templates) |
 | `hd add [--dev] [--name NAME] TARGET[@QUERY]...`, `hd update [NAME[@QUERY]]`, `hd remove NAME`, `hd fetch` | [change or fetch the package's dependencies](#dependency-commands) |
+| `hd release X.Y.Z` | [tags the package version](#releasing-a-package) without building or uploading artifacts |
 | `hd install SOURCE`, `hd install --list`, `hd uninstall NAME` | [install, list or remove executable commands](#installing-executables) |
 | `hd clean`, `hd clean --cache` | [removes the package's build directory, or the dependency cache](#cleaning) |
 | `hd fmt [--check] [FILE]` | [formats the package's source files](#formatting), or one FILE |
@@ -1163,7 +1165,7 @@ hd uninstall tool --root ./my-hd
 29. r[cli.install.deny] Repeatable `--deny CAP` refuses that installation when the package table grants CAP.
 30. r[cli.install.deny-once] `--deny` is not stored and affects no later installation or invocation.
 31. r[cli.install.provider-unavailable] Installation of an executable whose package host trait has only a JavaScript provider is refused with a diagnostic naming that trait.
-32. r[cli.install.c-providers] Installation copies the [C library](#r-cli.host.c.file) of each other package host trait for the running target into `ROOT/installed`, with its SHA256 in the installation record. A missing library refuses the installation, as [`cli.host.c.target-missing`](#r-cli.host.c.target-missing) refuses a run.
+32. r[cli.install.c-provider-copy] Installation copies each required package trait's committed or [verified downloaded C library](#release-assets) into `ROOT/installed`, recording its SHA256. A missing library refuses installation by [`cli.host.c.library-missing`](#r-cli.host.c.library-missing).
 33. r[cli.install.record-version] An installed loader validates its installation record format before guest initialization.
 34. r[cli.install.abi] It validates an explicit Wasm/runtime ABI revision before guest initialization.
 35. r[cli.install.hash] It validates the SHA256 of the artifact and of each copied C library before guest initialization.
@@ -2007,7 +2009,7 @@ hd check    # works offline from now on
 2. r[cli.dep.reached] A command needs every version that a requirement reaches, since selection reads its manifest, by [`module.select.reach`](../lang/10-modules.md#r-module.select.reach).
 3. r[cli.dep.offline] A command that finds every version it needs in the cache uses no network.
 4. r[cli.dep.missing-sum] In those commands, a selected version that has no `hd.sum` entry is an error at its requirement in `hd.toml`. The message names `hd add` and `hd fetch`. Error: `missing-sum-entry`.
-5. r[cli.dep.no-sum-write] `hd check`, `hd build`, `hd run`, and `hd test` never write `hd.sum` or `hd.toml`.
+5. r[cli.dep.build-records] `hd check`, `hd build`, `hd run`, and `hd test` write only newly downloaded [asset pins](../lang/10-modules.md#r-module.sum.asset-first), never source pins or `hd.toml`.
 6. r[cli.dep.verify] A selected version whose tree hash differs from its `hd.sum` entry is an error, by [`module.sum.mismatch`](../lang/10-modules.md#r-module.sum.mismatch). Error: `sum-mismatch`.
 7. r[cli.dep.path] A path requirement names the package in its directory, by [`module.path-dep.form`](../lang/10-modules.md#r-module.path-dep.form). It is never fetched, and it has no `hd.sum` entry.
 8. r[cli.dep.invalid] A dependency key or requirement that breaks a rule of [Dependency Requirements](../lang/10-modules.md#dependency-requirements), [Host Paths](../lang/10-modules.md#host-paths), or [Versions](../lang/10-modules.md#versions) is an error at its line of `hd.toml`. A requirement that the command is adding has no line yet, so its error has no file or line. Error: `invalid-requirement`.
@@ -2107,7 +2109,7 @@ Here `lint@2.3.0` requires `json@2.0.0`, and the root requires `json@2.1.0`.
 Selection reads the manifest of `json@2.0.0` but selects `2.1.0`.
 
 1. r[cli.sum.line] Each **tree line** of `hd.sum` is a host path, `@`, a version, one space, and the tree hash of that version.
-2. r[cli.sum.order] The lines are sorted by host path, then by [version order](../lang/10-modules.md#r-module.version.order). A version's tree line comes before its manifest line. Each line, the last included, ends with a newline.
+2. r[cli.sum.record-order] The lines are sorted by host path, then by [version order](../lang/10-modules.md#r-module.version.order). A version's tree line precedes its manifest line, then its [asset lines](../lang/10-modules.md#r-module.sum.asset-order). Each line, the last included, ends with a newline.
 3. r[cli.sum.tree] A version's tree is every regular file in its package directory at its tag, by [`cli.dep.tag`](#r-cli.dep.tag), or in a pseudo-version's commit, by [`cli.dep.pseudo`](#r-cli.dep.pseudo). A subdirectory that holds its own `hd.toml` is another package, and its files are not part of the tree.
 4. r[cli.sum.summary] The tree's summary has one line per file, sorted by path. A line is the file's SHA-256 in lowercase hexadecimal, two spaces, the file's path, and a newline.
 5. r[cli.sum.summary.path] That path is relative to the package directory, with `/` between its segments.
@@ -2115,7 +2117,7 @@ Selection reads the manifest of `json@2.0.0` but selects `2.1.0`.
 7. r[cli.sum.keep] No command replaces an entry with a different hash. A tree whose hash differs from its entry is always the error of [`cli.dep.verify`](#r-cli.dep.verify).
 8. r[cli.sum.manifest-line] A **manifest line** is a host path, `@`, a version, `/hd.toml`, one space, and the manifest hash of that version. `hd.sum` holds one for each version that selection reads, by [`module.select.reach`](../lang/10-modules.md#r-module.select.reach).
 9. r[cli.sum.manifest-hash] A version's **manifest hash** is the tree hash, by [`cli.sum.hash`](#r-cli.sum.hash), of a tree that holds only the version's `hd.toml`.
-10. r[cli.sum.entry] Both kinds of line are entries of `hd.sum`. [`cli.sum.keep`](#r-cli.sum.keep) holds for a manifest line too, whose mismatch is the error of [`cli.dep.verify.manifest`](#r-cli.dep.verify.manifest).
+10. r[cli.sum.record-kinds] Tree, manifest, and [asset lines](../lang/10-modules.md#r-module.sum.asset-line) are entries of `hd.sum`. [`cli.sum.keep`](#r-cli.sum.keep) holds for a manifest line too, whose mismatch is the error of [`cli.dep.verify.manifest`](#r-cli.dep.verify.manifest).
 
 > **Note.** The tree hash has the form of Go's `h1:` hash, whose paths
 > start with the module path. In a tree hash they start at the package
@@ -2157,7 +2159,7 @@ hd remove json                           # json's line and its hd.sum entry go
 9. r[cli.dep.add.report.pseudo] For a pseudo-version, the line ends with a comment that names the commit and says it has no version tag, as `# commit 3f2c9e1a7b6d has no version tag`.
 10. r[cli.dep.add.report.order] The line of [`cli.dep.add.lower`](#r-cli.dep.add.lower) follows its target's line. With `--format json`, `hd add` prints none of these lines, by [`cli.json.lines.build`](#r-cli.json.lines.build).
 11. r[cli.dep.select] After it changes the manifest, `hd add`, `hd update`, or `hd remove` selects versions again and fetches each version it needs that the cache lacks.
-12. r[cli.dep.tidy] It then writes `hd.sum` with one tree line for each selected version, one manifest line for each version selection read, and no other entry. A version's existing entry is kept, by [`cli.sum.keep`](#r-cli.sum.keep).
+12. r[cli.dep.tidy-assets] It writes `hd.sum` with selected tree lines, reached manifest lines, and existing asset lines for selected versions, including other targets. A version's existing entry is kept, by [`cli.sum.keep`](#r-cli.sum.keep).
 13. r[cli.dep.update] `hd update` moves each dependency requirement of the manifest to the newest release tag on its [compatibility line](../lang/10-modules.md#r-module.version.line). `hd update NAME` moves only NAME's requirement.
 14. r[cli.dep.update.release] The newest release is the greatest tagged version without a pre-release suffix. A requirement already at or above it keeps its version.
 15. r[cli.dep.update.network] `hd update` lists the tags of each repository it moves, so it uses the network even when the cache holds every version.
@@ -2165,14 +2167,14 @@ hd remove json                           # json's line and its hd.sum entry go
 17. r[cli.dep.update.query] `hd update NAME@QUERY` sets NAME's requirement to the version that QUERY selects on its host path, by [Version Queries](#version-queries). It may raise or lower the requirement, as `hd add` does by [`cli.dep.add.lower`](#r-cli.dep.add.lower).
 18. r[cli.dep.update.query.path] `hd update NAME@QUERY` is an error when NAME holds a path requirement. Error: `invalid-requirement`.
 19. r[cli.dep.remove] `hd remove NAME` deletes the key NAME from `[dependencies]` or `[dev-dependencies]`. A NAME that is no key of either table is an error.
-20. r[cli.dep.fetch] `hd fetch` fetches every version that selection needs and the cache lacks. It adds each tree line and manifest line that [`cli.dep.tidy`](#r-cli.dep.tidy) would write and `hd.sum` lacks, and changes no other entry.
+20. r[cli.dep.fetch-assets] `hd fetch` fetches every version that selection needs and the cache lacks. It adds missing source and manifest lines, prepares granted native assets, and records their first-download pins without replacing existing entries.
 21. r[cli.dep.edit.empty-table] When an edit deletes a dependency table's last key, it deletes that `[dependencies]` or `[dev-dependencies]` header line too.
 22. r[cli.dep.unchanged-on-error] When a dependency command reports an error, it writes neither `hd.toml` nor `hd.sum`.
 23. r[cli.dep.edit] A dependency command edits `hd.toml` line by line, so its comments and its other lines stay as they are.
 24. r[cli.dep.package-only] The dependency commands work on the package of [package mode](#package-mode). Outside any package, each is an error whose message suggests `hd new`.
 25. r[cli.dep.no-question] No dependency command asks a question.
 26. r[cli.dep.no-code] No dependency command runs code from a dependency. It reads only git's data and the files of the trees it fetches, such as their `hd.toml`.
-27. r[cli.dep.workspace-fetch] In [workspace mode](#workspace-mode), `hd fetch` works on the whole workspace. It fetches what the workspace's selection needs, and adds the missing lines to its `hd.sum`, by [`cli.dep.fetch`](#r-cli.dep.fetch).
+27. r[cli.dep.workspace-fetch] In [workspace mode](#workspace-mode), `hd fetch` works on the whole workspace. It fetches what the workspace's selection needs, and adds the missing lines to its `hd.sum`, by [`cli.dep.fetch-assets`](#r-cli.dep.fetch-assets).
 28. r[cli.dep.workspace-member-only] In workspace mode, `hd add`, `hd update`, and `hd remove` are errors whose message suggests running them in a member's directory.
 29. r[cli.dep.dev-selected] Selection reads the package's dev dependencies in every command, by [`module.select.dev-dependencies`](../lang/10-modules.md#r-module.select.dev-dependencies). So `hd build`, `hd check`, and `hd run` fetch them and need their `hd.sum` entries, although only test code and tasks may use them.
 30. r[cli.dep.dev-use.remove-first] Code that is not test code and uses a dev dependency is an error, by [`module.test.non-test-use.dev-dependency`](../lang/10-modules.md#r-module.test.non-test-use.dev-dependency). Its message says to run `hd remove NAME` first, then `hd add --name NAME TARGET`, to put the key in `[dependencies]`. Error: `test-only-use`.
@@ -2337,8 +2339,8 @@ hd clean --cache   # removes every cached dependency version and compiled entry,
 4. r[cli.clean.build.package-only] Outside any package, `hd clean` without `--cache` is an error whose message suggests `hd new` and `hd clean --cache`.
 5. r[cli.clean.cache] `hd clean --cache` removes the fetched versions from the cache directory of [`cli.cache.directory`](#r-cli.cache.directory), and touches no build directory. It works inside a package, in a workspace, and outside any package, and it reads no manifest.
 6. r[cli.clean.cache.writable] The entries are read-only, by [`cli.cache.read-only`](#r-cli.cache.read-only), so `hd clean --cache` makes each directory writable before it removes it.
-7. r[cli.clean.cache.entries] `hd clean --cache` removes only the entries `pkg`, `hash`, `obj`, and `tmp` of the cache directory, and the cache directory itself stays. It never follows a symbolic link out of the cache directory.
-8. r[cli.clean.cache.foreign] `hd clean --cache` removes nothing and is an error when the resolved cache directory is the file system root, the user's home directory, or not a directory. It is the same error when the directory holds any entry other than `pkg`, `hash`, `obj`, and `tmp`, since that is no `hd` cache. A relative `HD_CACHE` resolves against the working directory.
+7. r[cli.clean.cache.native-entries] `hd clean --cache` removes only the entries `pkg`, `hash`, `obj`, `native`, and `tmp` of the cache directory, and the cache directory itself stays. It never follows a symbolic link out of the cache directory.
+8. r[cli.clean.cache.foreign-entry] `hd clean --cache` removes nothing and is an error when the resolved cache directory is the file system root, the user's home directory, or not a directory. It is the same error when the directory holds any entry other than `pkg`, `hash`, `obj`, `native`, and `tmp`, since that is no `hd` cache. A relative `HD_CACHE` resolves against the working directory.
 9. r[cli.clean.cache.compiled] `hd clean --cache` also removes every entry of the [compiled cache](#compiled-cache), whatever its size.
 10. r[cli.clean.cache.output] `hd clean --cache` prints `removed HOST_PATH@VERSION` for each version it removes, then `removed N versions from DIR`. A missing or empty cache directory prints `the cache DIR is empty` and succeeds.
 11. r[cli.clean.cache.refetch] `hd clean --cache` changes no `hd.toml` or `hd.sum`. The next command that needs a removed version fetches it again, by [`cli.dep.implicit-fetch`](#r-cli.dep.implicit-fetch).
@@ -2536,7 +2538,7 @@ hd build --engine wasmtime
 3. r[cli.host.package.native-deterministic] Building the same module twice writes byte-identical Rust companion text.
 4. r[cli.host.package.native-portable-identity] Writing the Rust companion does not alter the portable Wasm module.
 5. r[cli.host.package.native-registration] An embedder passes its native providers, by value, in one registry when it instantiates the module.
-6. r[cli.host.package.native-library-scope] An implementation loads a dynamic library only for a C provider that a package's `[host]` table names, from that package's `native/<target-triple>/` folder.
+6. r[cli.host.package.native-library-or-cache] An implementation loads only declared C providers, from their package's committed target library or its [verified release-asset cache](#release-assets).
 7. r[cli.host.package.native-cli-binds-c] On Wasmtime, `hd` binds C providers, and refuses a required trait that has neither a C provider nor an embedder's registration, by [`cli.host.package.native-provider-missing`](#r-cli.host.package.native-provider-missing). Its message says that another native provider needs a Rust program that embeds the Wasmtime host.
 8. r[cli.host.package.native-cli-choice] Without an `--engine` flag, `hd run` and `hd FILE.wasm` run a module requiring a package host trait on Wasmtime when every required package host trait has a C provider, and on Node otherwise. `HD_ENGINE` and the default engine do not change this choice.
 9. r[cli.host.package.native-cli-startup] That choice is made from the module's package host contract before the module loads, and the run never changes engine afterwards, by [`cli.host.package.no-fallback`](#r-cli.host.package.no-fallback).
@@ -2585,7 +2587,7 @@ the `c` key of the trait's `[host]` entry:
 1. r[cli.host.c.name] A `c` library name is a C identifier: an ASCII letter or `_`, then ASCII letters, digits or `_`. Error: `invalid-manifest`.
 2. r[cli.host.c.engine] A trait with only a C provider is refused on JavaScript hosts before the guest starts. Error: `native-provider-missing`.
 3. r[cli.host.c.file] `c = "NAME"` names the file `libNAME.so`, `libNAME.dylib` or `NAME.dll` in the package's `native/<target-triple>/` folder.
-4. r[cli.host.c.target-missing] A missing file for the running target refuses the run before the guest starts, naming the package and the triple. Error: `native-provider-missing`.
+4. r[cli.host.c.library-missing] A required library absent from committed files and verified cached assets refuses the run before initialization, naming the package and target triple. Error: `native-provider-missing`.
 5. r[cli.host.c.entry] The library exports one function per trait, named `NAME_TRAIT`, that returns the trait's table.
 6. r[cli.host.c.check] A table whose `abi_version` or `contract_hash` differs from the module's contract refuses the run, naming the trait.
 7. r[cli.host.c.create] The host calls `create` once for each reachable C-bound trait before the guest starts, and `destroy` once when the instance closes, whether or not it trapped.
@@ -2620,6 +2622,62 @@ the `c` key of the trait's `[host]` entry:
 > the hash, and a stale library is refused.
 
 See also: [C Value Table](../lang/10-modules.md#c-value-table), [Native Package Providers](#native-package-providers).
+
+##### Release Assets
+
+A tagged GitHub dependency can supply a C provider as a release asset.
+The release's `SHA256SUMS` authenticates the first download; the consumer's
+`hd.sum` pins its hash for later downloads.
+
+| Target platform | Asset for `c = "NAME"` |
+| --- | --- |
+| macOS | `<target-triple>-libNAME.dylib` |
+| Linux and other Unix targets | `<target-triple>-libNAME.so` |
+| Windows | `<target-triple>-NAME.dll` |
+
+1. r[cli.host.c.asset.committed-first] A committed [target library](#r-cli.host.c.file) takes precedence over a release asset.
+2. r[cli.host.c.asset.github] Only a fetched dependency whose repository host is `github.com` may download a release asset.
+3. r[cli.host.c.asset.tagged] A pseudo-version uses only committed libraries, because it names no release.
+4. r[cli.host.c.asset.local] Local packages and path dependencies never download libraries.
+5. r[cli.host.c.asset.target] Dependency fetching downloads only libraries for the running target, and only for C-bound traits the root grants.
+6. r[cli.host.c.asset.engine] A build of `hd` without Wasmtime support never downloads provider libraries.
+7. r[cli.host.c.asset.url] The URL is `https://github.com/OWNER/REPO/releases/download/TAG/ASSET`, using the dependency's repository, [prefixed version tag](../lang/10-modules.md#r-module.version.tag-prefix), and asset name above.
+8. r[cli.host.c.asset.hash-file] The release supplies `SHA256SUMS`, containing `SHA256`, a space, a space or `*`, and the asset filename per line.
+9. r[cli.host.c.asset.hash-format] Each SHA256 is 64 hexadecimal digits describing the asset's bytes.
+10. r[cli.host.c.asset.integrity] The first download records an [asset line](../lang/10-modules.md#r-module.sum.asset-first); later downloads must match it, regardless of changes to `SHA256SUMS`.
+11. r[cli.host.c.asset.hash-missing] A missing `SHA256SUMS` or target-asset line refuses fetching, naming the checksum and asset URLs. Error: `native-provider-missing`.
+12. r[cli.host.c.asset.missing] An unavailable asset refuses fetching, naming the URL tried. Error: `native-provider-missing`.
+13. r[cli.host.c.asset.mismatch] Downloaded bytes whose SHA256 differs from `SHA256SUMS` or the consumer's asset pin are refused, naming the asset. Error: `sum-mismatch`.
+14. r[cli.host.c.asset.cache] Only verified bytes enter the library cache, keyed by their SHA256, separately from the immutable dependency tree.
+15. r[cli.host.c.asset.fetch] `hd add`, explicit dependency fetching, and a build's implicit dependency fetching prepare missing granted release assets.
+16. r[cli.host.c.asset.offline] A cached library needs no network; library loading and installed-command invocation never download.
+17. r[cli.host.c.asset.no-execution] Downloading a library does not load it or execute dependency code.
+18. r[cli.host.c.asset.test-hook] In test-enabled builds, `HD_TEST_NATIVE_RELEASE_BASE` redirects release requests to a local fake server; shipped builds ignore it.
+19. r[cli.host.c.asset.tag-encoding] TAG is encoded as one URL path segment, so a subdirectory prefix's `/` is `%2F`.
+
+> **Why.** The first release download is trusted, like the first source
+> fetch. Afterwards, `hd.sum` prevents a changed release from replacing the
+> accepted bytes. Native downloads never alter the source tree.
+
+## Releasing A Package
+
+`hd release X.Y.Z` creates the version tag of the nearest package.
+
+```sh
+hd release 1.2.3
+# A package in a subdirectory uses that directory as its tag prefix.
+```
+
+1. r[cli.release.package] `hd release VERSION` operates on one package in a Git repository, using the nearest package manifest.
+2. r[cli.release.version] VERSION is a SemVer version, without the tag's leading `v` or package prefix.
+3. r[cli.release.tag] The command creates a local tag at HEAD, named by [`module.version.tag`](../lang/10-modules.md#r-module.version.tag) and [`module.version.tag-prefix`](../lang/10-modules.md#r-module.version.tag-prefix).
+4. r[cli.release.no-push] The command neither pushes the tag nor publishes a GitHub release.
+5. r[cli.release.no-build] The command does not build packages or native libraries, fetch dependencies, or upload artifacts.
+6. r[cli.release.no-native-check] The command does not require or check native libraries or `SHA256SUMS`.
+7. r[cli.release.tag-error] A failure to create the tag, including an existing tag, fails the command without replacing that tag.
+
+> **Note.** A package author supplies a GitHub Action which builds target
+> libraries on tag push and uploads them with `SHA256SUMS` to that release.
 
 ## Synchronous Host Driver
 

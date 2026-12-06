@@ -8,10 +8,16 @@ use hd_project::{HostPath, Version};
 /// package's directory (`module.version.tag`, `module.version.tag-prefix`).
 #[must_use]
 pub fn tag_name(host: &HostPath, version: &Version) -> String {
-    if host.subdirectory.is_empty() {
+    tag_for_directory(&host.subdirectory, version)
+}
+
+/// The package directory's version tag, shared by fetching and `hd release`.
+#[must_use]
+pub fn tag_for_directory(directory: &str, version: &Version) -> String {
+    if directory.is_empty() {
         format!("v{version}")
     } else {
-        format!("{}/v{version}", host.subdirectory)
+        format!("{directory}/v{version}")
     }
 }
 

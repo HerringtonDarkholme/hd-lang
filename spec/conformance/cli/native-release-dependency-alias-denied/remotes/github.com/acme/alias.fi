@@ -1,0 +1,22 @@
+commit refs/heads/main
+mark :1
+author Fixture <fixture@example.com> 1790000000 +0000
+committer Fixture <fixture@example.com> 1790000000 +0000
+data <<END
+public provider re-export
+END
+M 644 inline hd.toml
+data <<END
+[package]
+name = "alias"
+
+[dependencies]
+probe = "github.com/acme/probe@1.0.0"
+END
+M 644 inline src/lib.hd
+data <<END
+pub use dep.probe.{Probe as Alias}
+END
+
+reset refs/tags/v1.0.0
+from :1

@@ -1,0 +1,4 @@
+use dep.probe.Alias
+
+pub fn main() -> void $ Console + Alias:
+    println($.use(Alias).read())
