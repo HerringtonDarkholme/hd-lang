@@ -81,12 +81,13 @@ formats); the command line and the environment keep their own derives,
 `Cli` and `EnvConfig`; `Validate` is its own derive. Each concern is
 configured in its own derivation block, `impl Cli for T by Structure:
 field = [facts]`.
-- Checked readers: an entry that requires `T < Deserialize & Validate`
-  and validates while reading.
-- `read_parsed`, a std helper for the three-line `impl Deserialize` of a
-  `Parse` leaf.
+- `read_parsed`, a std helper for the `impl Deserialize` of a `Parse`
+  leaf (owner, 2026-12-06: "let's add a read_parsed helper func"; #2844).
 - `ValidationError` carries a member path that each reader maps to its own
-  name (`$.port`, `--port`, `APP_PORT`).
+  name (`$.port`, `--port`, `APP_PORT`) (owner, 2026-12-06: "first member
+  path in error is needed"; #2844).
+- Validating while reading (checked readers) is not decided: #2835
+  measures it first.
 - `flatten` and `rest` facts.
 - A bytes kind in `Serializer`/`Deserializer`; JSON writes base64.
 - Scalar-form facts in a format's block (such as unix seconds), newtypes
