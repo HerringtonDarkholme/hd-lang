@@ -428,13 +428,12 @@ pub(crate) fn values(f: &Func, arity: &Arity) -> Values {
     };
     let mut writes_read = BTreeSet::new();
     for (at, ins) in f.body.iter().enumerate() {
-        match ins {
-            Ins::Op(I::LocalSet(_) | I::LocalTee(_)) => {
-                writes_read.extend(produced(at, 0).from());
-                continue;
-            }
-            Ins::TableSlot(id) | Ins::Glue(id) => facts.open.push(*id),
-            _ => {}
+        if let Ins::Op(I::LocalSet(_) | I::LocalTee(_)) = ins {
+            writes_read.extend(produced(at, 0).from());
+            continue;
+        }
+        if let Ins::TableSlot(id) | Ins::Glue(id) = ins {
+            facts.open.push(*id);
         }
         let Ins::Call(id, _) = ins else { continue };
         if !joins.is_empty() {
