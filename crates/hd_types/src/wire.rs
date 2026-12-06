@@ -25,6 +25,8 @@ pub struct TableWriter<'a> {
     syms: &'a ShardedInterner,
     path_rows: Vec<(u32, PathId)>,
     path_index: HashMap<PathId, u32>,
+    /// Unwritten ancestors, collected leaf first and emitted parent first.
+    path_walk: Vec<PathId>,
     ty_rows: Vec<(u8, std::ops::Range<usize>)>,
     ty_words: Vec<u32>,
     ty_index: HashMap<u32, u32>,
@@ -135,6 +137,7 @@ impl<'a> TableWriter<'a> {
             syms,
             path_rows: Vec::new(),
             path_index: HashMap::default(),
+            path_walk: Vec::new(),
             ty_rows: Vec::new(),
             ty_words: Vec::new(),
             ty_index: HashMap::default(),
@@ -177,18 +180,31 @@ impl<'a> TableWriter<'a> {
         self.ty_rows.len()
     }
 
-    pub fn path(&mut self, p: PathId) -> u32 {
-        if p.get().is_none() {
-            return NONE;
+    pub fn path(&mut self, mut p: PathId) -> u32 {
+        let mut parent = NONE;
+        // cost: each new ancestor is collected and inserted once per blob;
+        // memoized paths stop the walk. O(new segments + calls) total work,
+        // O(blob paths) space, independent of unrelated interned paths.
+        // Like rustc's DefPath::make, walk parents iteratively and reverse.
+        while p.get().is_some() {
+            if let Some(&row) = self.path_index.get(&p) {
+                parent = row;
+                break;
+            }
+            self.path_walk.push(p);
+            p = self.paths.parent(p);
         }
-        if let Some(&r) = self.path_index.get(&p) {
-            return r;
+        // Reserve the input chain, not the whole compiler's path table. A
+        // deep first path then hashes each inserted segment only once.
+        self.path_index.reserve(self.path_walk.len());
+        self.path_rows.reserve(self.path_walk.len());
+        while let Some(path) = self.path_walk.pop() {
+            let row = crate::word(self.path_rows.len());
+            self.path_rows.push((parent, path));
+            self.path_index.insert(path, row);
+            parent = row;
         }
-        let parent = self.path(self.paths.parent(p));
-        let row = crate::word(self.path_rows.len());
-        self.path_rows.push((parent, p));
-        self.path_index.insert(p, row);
-        row
+        parent
     }
 
     pub fn def(&mut self, d: DefId) -> u32 {
@@ -748,6 +764,32 @@ impl Tables {
 #[cfg(test)]
 mod tests {
     use crate::AdtId;
+    #[test]
+    fn path_storage_ignores_unrelated_interned_state() {
+        let pool = InternPool::new();
+        let paths = PathTable::new();
+        let syms = ShardedInterner::default();
+        let root = paths.intern(PathId::NONE, PathKind::Package, "app");
+        let mut capacity = None;
+        for total in [1_000, 10_000] {
+            for n in 0..total {
+                paths.intern(PathId::NONE, PathKind::Package, &format!("other{n}"));
+            }
+            let mut writer = TableWriter::new(&pool, &paths, &syms);
+            assert_eq!(writer.path(root), 0);
+            let actual = (
+                writer.path_index.capacity(),
+                writer.path_rows.capacity(),
+                writer.path_walk.capacity(),
+            );
+            if let Some(previous) = capacity {
+                assert_eq!(actual, previous);
+            }
+            capacity = Some(actual);
+            assert_eq!(writer.path(PathId::NONE), super::NONE);
+        }
+    }
+
     #[test]
     fn opaque_cache_rows_reintern_declaration_and_arguments() {
         let (pool, paths, syms) = (
