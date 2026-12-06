@@ -29,6 +29,8 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+## v0.0.10 — 2026-12-06
+
 - Dependency fetching on Wasmtime now prepares granted C providers from GitHub
   releases when their committed target library is absent. A missing target
   `SHA256SUMS` entry or asset fails fetching with `native-provider-missing`; mismatched
