@@ -1,5 +1,5 @@
 //! Exclusivity (`ref.excl`, stages 7a to 7d2 of
-//! `docs/future-work/RETURNED_REFERENCES_PATH.md`). Each written `Ref` of
+//! `docs/future-work/RETURNED_REFERENCES_PATH.md`, git history at e0d2b88607). Each written `Ref` of
 //! a place a local's path reaches is a loan of its own, [`Origin::Site`],
 //! which the solver carries with the local's: shared for `&`, exclusive
 //! for `&mut`. So is each reference a call takes for a receiver or an

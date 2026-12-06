@@ -17,17 +17,8 @@ action at a distance.
 Parked work is labelled `parked` on its own GitHub issue; the old index #833
 is closed.
 
-### Language and library
-
-- [Compile-Time Values](CONST_VALUES.md): typed const parameters and explicit `const fn`. Stage 1 (const generics) is built; stages 2 and 3 are parked (#875; owner, 2026-12-01: `const fn` is later) and reopen with the native backend.
-- [Decimal](DECIMAL.md): parked by the owner on 2026-11-11 (#840); it reopens after the ticket push and the reference-counting work. The fixed 128-bit package proposal is kept as a dated record.
 - [Hegel Port](HEGEL_PORT.md): accepted 2026-12-02 (PR #2544): Hegel's property engine in `std.testing`, in hd. Stages 1 to 3 are built (#2551, #2557, #2563), with #2554, #2561 and #2565; stage 4 (in-instance panic recovery) waits on benchmarks; stage 5 (the database) is not started.
-- [The Path To Returned Local References](RETURNED_REFERENCES_PATH.md): stages 1 to 9 are built (the checker's region solver is [crates/hd_check/DESIGN.md §15](../../crates/hd_check/DESIGN.md#15-lifetimes-one-region-solver)); view types for `&mut` parameters and phantom markers are parked (#1357 closed).
 - [Standard Library](STDLIB.md): the #350 bar, the shared module convention, and the std decisions not yet in `lib/std`.
-
-### Tooling
-
-- [Releasing a package](RELEASE.md): a parked proposal (owner, 2026-11-13; #28 and #1820 closed): API comparison, SemVer advice and explicit local tagging. `hd release X.Y.Z`, tag only, is decided in #2830 (2026-12-05); the rest stays parked.
 
 No native backend is planned (#188 closed), and no direct TLS streams are planned.
 The owner's 2026-11-18 direction names LLVM as a later need; lowered TIR
