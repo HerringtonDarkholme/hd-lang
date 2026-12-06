@@ -612,3 +612,121 @@ fn a_dev_link_shares_the_locals_of_none_of_the_programs_functions() {
         build(&MemoryStore::default(), &main_file(&edited)).wasm
     );
 }
+
+/// A package of two programs, `first` and `second`, which both call
+/// `describe`, whose three strings the finish lowers to a lookup table of
+/// their addresses (`tables::lower`), and `note`, whose body is `note`.
+fn table_package(note: &str) -> Vec<(String, String)> {
+    let table = "use std.meta.inline\n\n@inline(.Never)\npub fn describe(kind: usize, name: string) -> string:\n    kind_name := if kind == 0: \"each\" else if kind == 1: \"if\" else: \"unless\"\n    \"<$kind_name> $name\"\n";
+    let notes =
+        format!("use std.meta.inline\n\n@inline(.Never)\npub fn note() -> string:\n    {note}\n");
+    let program = |tag: &str| {
+        format!(
+            "use pkg.table.describe\nuse pkg.notes.note\n\npub fn main() -> void $ Console:\n    for i in 0..3:\n        println(\"{tag} ${{describe(i, note())}}\")\n"
+        )
+    };
+    vec![
+        ("table.hd".into(), table.into()),
+        ("notes.hd".into(), notes),
+        ("first.hd".into(), program("first")),
+        ("second.hd".into(), program("second")),
+    ]
+}
+
+/// Program `entry` of `files`, optimized, on a pool of `threads`, or
+/// serially for `None`.
+fn build_entry(
+    store: &dyn CacheStore,
+    files: &[(String, String)],
+    entry: &str,
+    threads: Option<usize>,
+) -> Output {
+    let mut src = MemorySources::default();
+    for (path, text) in files {
+        src.insert(path, text);
+    }
+    let serial = hd_testkit::serial_host(&src, store);
+    let host = hd_driver::Host {
+        executor: threads.map_or(serial.executor, hd_driver::Executor::Pool),
+        ..serial
+    };
+    let goal = Goal::Program {
+        entry: entry.into(),
+    };
+    let packages = Packages {
+        level: OptLevel::Optimized,
+        ..Packages::default()
+    };
+    let out = build_packages(&host, "own", &packages, &goal);
+    assert!(out.wasm.is_some(), "{}", out.render());
+    out
+}
+
+/// A reused function's lookup table names the strings it holds by the
+/// entry's own numbers; the link requests the table again with the link's
+/// symbols for them (#2859). An edit of `note` runs only `note`'s finish,
+/// reuses `describe`'s and its table, and the warm module is a cold build's.
+#[test]
+fn a_reused_lookup_table_of_addresses_names_the_links_data() {
+    let store = MemoryStore::default();
+    let cold = build_entry(&store, &table_package("\"a\""), "first", None);
+    assert_eq!(cold.counters.finish_reused, 0);
+    let edited = table_package("\"a longer note\"");
+    let warm = build_entry(&store, &edited, "first", None);
+    assert_eq!(finish_ran(&warm), ["own/notes/note#0"]);
+    assert!(warm.counters.finish_reused > 0);
+    let fresh = build_entry(&MemoryStore::default(), &edited, "first", None);
+    assert_eq!(warm.wasm, fresh.wasm);
+}
+
+/// A fresh store, a parallel build of `first`, then one of `second`,
+/// which takes `describe`'s finish and table from `first`'s, as the
+/// metrics runner builds its tasks (#2859), round after round: no round
+/// stops, each reuses `describe`, and each `second` is the cold build's.
+#[test]
+fn parallel_builds_on_a_fresh_store_reuse_each_others_tables() {
+    let files = table_package("\"a\"");
+    let alone = build_entry(&MemoryStore::default(), &files, "second", Some(8));
+    for round in 0..4 {
+        let store = MemoryStore::default();
+        build_entry(&store, &files, "first", Some(8));
+        let second = build_entry(&store, &files, "second", Some(8));
+        assert!(
+            !finish_ran(&second).contains(&"own/table/describe#0"),
+            "round {round}: {:?}",
+            finish_ran(&second)
+        );
+        assert!(second.counters.finish_reused > 0, "round {round}");
+        assert_eq!(second.wasm, alone.wasm, "round {round}");
+    }
+}
+
+/// The store keys every entry by the compiler build (`toolchain_key`): a
+/// build keyed as another compiler finds none of the first one's entries,
+/// so it hits and misses each kind as often as a build on an empty store,
+/// reuses no unit and no finish, and writes the same module; the first
+/// compiler then misses nothing.
+#[test]
+fn another_compiler_build_misses_every_entry_and_writes_the_same_module() {
+    let files = table_package("\"a\"");
+    let build = |identity: &str, store: &dyn CacheStore| {
+        hd_driver::testing::as_compiler(identity, || build_entry(store, &files, "first", None))
+    };
+    let store = MemoryStore::default();
+    let first = build("hd test-a", &store);
+    let other = build("hd test-b", &store);
+    let empty = build("hd test-b", &MemoryStore::default());
+    assert_ne!(other.toolchain, first.toolchain);
+    assert_eq!(other.counters.hits, empty.counters.hits);
+    assert_eq!(other.counters.misses, empty.counters.misses);
+    assert_eq!(other.counters.units_reused, 0);
+    assert_eq!(other.counters.finish_reused, 0);
+    assert_eq!(other.wasm, first.wasm);
+    let again = build("hd test-a", &store);
+    assert!(
+        again.counters.misses.is_empty(),
+        "{:?}",
+        again.counters.misses
+    );
+    assert_eq!(again.wasm, first.wasm);
+}

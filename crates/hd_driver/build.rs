@@ -167,16 +167,29 @@ fn fnv(h: &mut u64, bytes: impl IntoIterator<Item = u8>) {
 const FNV_START: u64 = 0xcbf2_9ce4_8422_2325;
 
 /// The compiler build id of `crates/hd_cache/DESIGN.md` §5.3's `toolchain_key`: a hash of every
-/// compiler crate's Rust sources and manifests, so an entry written by one
-/// compiler build never decodes under another.
+/// compiler crate's Rust sources and manifests, the workspace's manifest and
+/// lockfile, which fix every dependency's version and the profiles, and the
+/// build's configuration ([`configuration`]), so an entry written by one
+/// compiler build never decodes under another that may write other bytes.
 fn build_id(manifest: &str) -> u64 {
     let crates = Path::new(manifest).join("..");
     let crates = crates.canonicalize().unwrap_or(crates);
     println!("cargo::rerun-if-changed={}", crates.display());
+    let mut h = FNV_START;
+    let workspace = crates.join("..");
+    for name in ["Cargo.toml", "Cargo.lock"] {
+        let path = workspace.join(name);
+        println!("cargo::rerun-if-changed={}", path.display());
+        fnv(
+            &mut h,
+            name.bytes()
+                .chain([0])
+                .chain(std::fs::read(&path).unwrap_or_default()),
+        );
+    }
     let mut files = Vec::new();
     sources(&crates, &mut files);
     files.sort_stable();
-    let mut h = FNV_START;
     for path in &files {
         let rel = path
             .strip_prefix(&crates)
@@ -193,14 +206,44 @@ fn build_id(manifest: &str) -> u64 {
     // Entry glue is compiler code now held in an included HD source file.
     // Its changes must invalidate checked/link entries just as Rust changes do.
     fnv(&mut h, include_bytes!("src/rt_entry.hd").iter().copied());
+    configuration(&mut h);
     h
 }
 
-/// A published package's build id: its version. The sibling directories of a
-/// package in cargo's registry are every other crate on the machine, so the
-/// source hash of [`build_id`] has nothing to read there. The version names
-/// the same thing, because the compiler crates require each other by exact
-/// version (the root manifest's `[workspace.dependencies]`) and a published
+/// What decides a compiler's bytes besides its sources, as rustc's
+/// tracked options do: the features this crate is built with, which pick
+/// code the backend emits (`checked-report`, `ledger`) and what tests
+/// reach; whether debug assertions run, which add verifier passes; the
+/// target the compiler runs on; and the rustc that compiled it. A build
+/// that differs in any of them misses the other's entries.
+/// Cost: one `rustc -vV` per run of this script.
+fn configuration(h: &mut u64) {
+    let mut features: Vec<String> = std::env::vars()
+        .map(|(name, _)| name)
+        .filter(|name| name.starts_with("CARGO_FEATURE_"))
+        .collect();
+    features.sort_stable();
+    for name in &features {
+        fnv(h, name.bytes().chain([0]));
+    }
+    let debug = std::env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some();
+    fnv(h, [u8::from(debug)]);
+    let target = std::env::var("TARGET").unwrap_or_default();
+    fnv(h, target.bytes().chain([0]));
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let version = std::process::Command::new(rustc)
+        .arg("-vV")
+        .output()
+        .map_or_else(|_| Vec::new(), |out| out.stdout);
+    fnv(h, version);
+}
+
+/// A published package's build id: its version and the build's
+/// configuration. The sibling directories of a package in cargo's registry
+/// are every other crate on the machine, so the source hash of
+/// [`build_id`] has nothing to read there. The version names the same
+/// thing, because the compiler crates require each other by exact version
+/// (the root manifest's `[workspace.dependencies]`) and a published
 /// version's sources never change. rustc keys its incremental cache the same
 /// way, by the compiler's version string.
 fn published_build_id() -> u64 {
@@ -209,6 +252,7 @@ fn published_build_id() -> u64 {
     fnv(&mut h, b"published ".iter().copied().chain(version.bytes()));
     // Entry glue is compiler code, as in `build_id`.
     fnv(&mut h, include_bytes!("src/rt_entry.hd").iter().copied());
+    configuration(&mut h);
     h
 }
 

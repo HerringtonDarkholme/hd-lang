@@ -257,7 +257,11 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   profile table and the semantic limits (body fuel, resolution depth and
   the rest of §4.15), all compiled in, are covered without fields of
   their own. No separate hashes are needed while no flag sets a
-  limit.
+  limit. The build id hashes the compiler crates' sources, the
+  workspace's `Cargo.toml` and `Cargo.lock`, the crate's enabled
+  features, whether debug assertions run, the host target and the
+  `rustc -vV` that built it, as rustc's tracked options do: two builds
+  that differ in any of them never read each other's entries.
 - **The semantic project configuration.** `root_package_key` hashes the
   package name and non-default runtime-profile traits. When package host
   providers are declared, the driver adds their host-contract hash to

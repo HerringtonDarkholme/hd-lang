@@ -92,6 +92,26 @@ pub fn report_stop(
     crate::diagnostics::report_stop(diags, stage, e);
 }
 
+thread_local! {
+    /// While set, the compiler identity this thread's runs key the store by.
+    static COMPILER: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` as the compiler build `identity` would: each run `f` starts on
+/// this thread keys the store by `identity` in place of this build's
+/// (`crate::toolchain`), as another `hd` binary sharing the cache does.
+pub fn as_compiler<R>(identity: &str, f: impl FnOnce() -> R) -> R {
+    let before = COMPILER.replace(Some(identity.to_owned()));
+    let out = f();
+    COMPILER.set(before);
+    out
+}
+
+/// The identity [`as_compiler`] set, if any.
+pub(crate) fn compiler() -> Option<String> {
+    COMPILER.with_borrow(Clone::clone)
+}
+
 /// The cache layout version an entry's header carries.
 pub const LAYOUT: u16 = crate::LAYOUT;
 

@@ -195,9 +195,20 @@ pub use hd_base::Stage;
 pub use positions::{PositionPool, Positions};
 pub use report::{Counters, PipelineReport, Tally};
 
-/// The compiler build id: `build.rs` hashes the compiler crates' sources.
+/// The compiler build id: `build.rs` hashes the compiler crates' sources,
+/// the workspace's lockfile and the build's configuration.
 const COMPILER: &str = concat!("hd 0 ", env!("HD_BUILD_ID"));
 const TARGET: &str = "wasm32";
+
+/// The toolchain key of a run with `options` (`hd_cache::toolchain_key`):
+/// this compiler's, or, in a test, the one [`testing::as_compiler`] names.
+fn toolchain(options: &str) -> Hash128 {
+    #[cfg(feature = "testing")]
+    if let Some(compiler) = testing::compiler() {
+        return toolchain_key(&compiler, TARGET, options);
+    }
+    toolchain_key(COMPILER, TARGET, options)
+}
 const ROLE: &str = "lib";
 const LAYOUT: u16 = hd_cache::LAYOUT_VERSION;
 
@@ -2680,11 +2691,7 @@ pub fn build(host: &Host<'_>, package: &str, goal: &Goal) -> Output {
 /// `host.store` under that key, so a later run reads it back. A failed
 /// build is an error that names its diagnostics.
 pub fn engine_wasm(host: &Host<'_>) -> Result<Arc<[u8]>, String> {
-    let key = toolchain_key(
-        COMPILER,
-        TARGET,
-        &format!("engine;std={:032x}", host.std.hash.0),
-    );
+    let key = toolchain(&format!("engine;std={:032x}", host.std.hash.0));
     if let Some(wasm) = host.store.get(EntryKind::Link, &key) {
         return Ok(wasm);
     }
@@ -2817,11 +2824,7 @@ pub fn result_key(
     let e = host.std;
     let ins = package_ins(host, package, packages, e);
     let mut table = ModuleTable::discover_all(&ins);
-    let toolchain = toolchain_key(
-        COMPILER,
-        TARGET,
-        &format!("a1=bounded;std={:032x}", e.hash.0),
-    );
+    let toolchain = toolchain(&format!("a1=bounded;std={:032x}", e.hash.0));
     let sets: Vec<&dyn SourceSet> = ins.iter().map(|p| p.sources).collect();
     let texts = Texts::lazy(&table.sources, &sets);
     stamps::resolve(
@@ -2952,11 +2955,7 @@ fn build_packages_inner(
     let lazy = Texts::lazy(&table.sources, &sets).with_read(read);
     let mut text = |m: usize| -> Arc<str> { Arc::clone(&lazy[m]) };
     let std_hash = supplied_std.map_or_else(|| sources_hash(std, packages.std_leaf), |e| e.hash);
-    let toolchain = toolchain_key(
-        COMPILER,
-        TARGET,
-        &format!("a1=bounded;std={:032x}", std_hash.0),
-    );
+    let toolchain = toolchain(&format!("a1=bounded;std={:032x}", std_hash.0));
     if !stamped {
         let _span = phase("stamps");
         stamps::resolve(
@@ -4046,7 +4045,7 @@ fn package_skims<'a>(
     table: &ModuleTable,
 ) -> skims::FileSkims<'a> {
     let std = STD_HASH;
-    let toolchain = toolchain_key(COMPILER, TARGET, &format!("a1=bounded;std={:032x}", std.0));
+    let toolchain = toolchain(&format!("a1=bounded;std={:032x}", std.0));
     skims::FileSkims::new(
         store,
         toolchain,

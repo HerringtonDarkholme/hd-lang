@@ -47,8 +47,8 @@ use hd_layout::Val;
 
 use super::wire::{In, Out, Wire, get_func, put_func};
 use super::{
-    DataAddr, DataId, Edge, Func, Global, GlobalId, Ins, LOCAL, Module, Remap, SigId, Sym, SymId,
-    Symbols,
+    DataAddr, DataId, Edge, Func, Global, GlobalId, Ins, LOCAL, Module, PENDING, Remap, SigId, Sym,
+    SymId, Symbols,
 };
 use crate::opt::{Arity, Quiet, Values};
 use crate::static_data::DataRank;
@@ -457,7 +457,7 @@ impl Idents {
         l.tables(symbols, self, &mut o)?;
         let mut h = StableHasher::new("finish-key");
         h.bytes(&o.w.bytes);
-        (!o.unstorable && o.tys.is_empty()).then(|| h.finish())
+        (!o.unstorable && !l.unstorable && o.tys.is_empty()).then(|| h.finish())
     }
 }
 
@@ -474,6 +474,9 @@ struct Local {
     data_at: HashMap<DataId, u32>,
     vtables: Vec<usize>,
     vtable_at: HashMap<usize, u32>,
+    /// It names a binding literal not yet placed, which only this link
+    /// numbers ([`PENDING`]), so the function has no entry.
+    unstorable: bool,
 }
 
 fn local_of<T: Copy + Eq + std::hash::Hash>(
@@ -494,8 +497,14 @@ impl Local {
     fn vtable(&mut self, k: usize) -> usize {
         local_of(&mut self.vtables, &mut self.vtable_at, k) as usize
     }
+    /// Address `at` in local numbers. The absolute symbol is every
+    /// link's; a binding literal not yet placed is this link's alone.
     fn addr(&mut self, at: DataAddr) -> DataAddr {
-        if at.data.0 >= DataId::ABS.0 {
+        if at.data == DataId::ABS {
+            return at;
+        }
+        if at.data.0 & PENDING != 0 {
+            self.unstorable = true;
             return at;
         }
         DataAddr {
@@ -958,7 +967,7 @@ impl Run {
             .collect();
         arities.put(&mut t);
         l.tables(symbols, idents, &mut t)?;
-        if o.unstorable || t.unstorable || !o.tys.is_empty() || !t.tys.is_empty() {
+        if l.unstorable || o.unstorable || t.unstorable || !o.tys.is_empty() || !t.tys.is_empty() {
             return None;
         }
         let mut bytes = t.w.bytes;
@@ -1048,9 +1057,11 @@ impl Entry {
         }
     }
 
-    /// Local address `at` in the link's data.
+    /// Address `at`, in the entry's numbers, in the link's data: an
+    /// entry's own symbol ([`LOCAL`] set) by its content, the absolute
+    /// symbol as it is.
     fn addr(&self, at: DataAddr, idents: &Idents) -> Option<DataAddr> {
-        if at.data.0 >= DataId::ABS.0 {
+        if at.data.0 & LOCAL == 0 {
             return Some(at);
         }
         let h = self.data.get(local(at.data.0))?;
