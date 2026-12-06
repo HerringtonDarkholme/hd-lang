@@ -65,8 +65,13 @@ it. In a run, code compares `DefId`s and never builds a path.
 segment is one node of `PathTable`. Equal paths are the same node, so
 path equality is one compare. Columns are `AppendVec`s: `parent`, `seg`
 (the segment text), `kind` (`Package | Module | Item | Member | Variant
-| Impl | Hidden`), `hash` and `def_module`. A dedup index of 16 locked
-shards maps `(parent, kind, segment)` to the node; appends take one lock.
+| Impl | Hidden`), `hash` and `def_module`. Each package has its own
+dedup index of 64 locked shards, mapping `(parent, kind, segment)` to
+the node, as rustc keeps one `DefPathTable` per crate; appends take one
+lock. A key's shard and read-through slot come from its content (the
+parent's stable hash, the kind, the segment's text hash), never from run
+IDs, so one package's index work is the same whatever other packages
+the run holds (#2852).
 
 - **The path hash is incremental.** `hash(node) = H("path", hash(parent),
   kind, segment)`, computed once at intern time, so every `DefId` has its
@@ -116,8 +121,9 @@ columns with owner bits in the ID, a compiled table of pre-seeded names
 and a read-through table are not used: interning is off the hottest
 path, and their saving was never measured.
 
-An ID's value depends on which thread interned first. That is harmless
-because no ID is printed, sorted or hashed.
+An ID's value depends on which thread interned first, and on what else
+the run interned first. That is harmless because no ID is printed,
+sorted or hashed, and no string or path ID picks a shard or a slot.
 
 ### 3.4 Types
 

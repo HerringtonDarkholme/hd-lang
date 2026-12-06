@@ -114,6 +114,14 @@ type PathIndex = Shard<(PathId, PathKind, Symbol), PathId>;
 
 /// The trie. Columns are append-only, so a reader indexes without a lock;
 /// the shards guard only the dedup index.
+///
+/// The dedup index is one per package, as rustc's `DefPathTable` is one
+/// per crate: a package's nodes are keyed in its own shards, picked by
+/// the node's content (its parent's stable hash, its kind and its
+/// segment's text), never by run IDs. So the work one package's paths
+/// do in the index, its hashes and its shards' growth, is the same
+/// whatever other packages the run holds and in whatever order their
+/// paths were numbered (#2852).
 pub struct PathTable {
     parent: AppendVec<PathId>,
     seg: AppendVec<Symbol>,
@@ -127,9 +135,19 @@ pub struct PathTable {
     /// The names declared type and row parameters are written with, by
     /// owner and position, for messages (the trie holds no parameter nodes).
     param_names: Mutex<HashMap<(u32, u16), Box<str>>>,
-    /// On the heap: 64 shards of 128 bytes inline made a table 8 KiB, and
-    /// building one on a small thread stack overflowed it.
-    index: Box<[PathIndex]>,
+    /// Each node's package: the index in `index` of the shards that key
+    /// its children. A package root's is its own; another root's
+    /// (a text) is the roots', 0.
+    package: AppendVec<u32>,
+    /// By package, its dedup shards; 0 keys the roots. On the heap: 64
+    /// shards of 128 bytes inline made a table 8 KiB, and building one on
+    /// a small thread stack overflowed it.
+    index: AppendVec<Box<[PathIndex]>>,
+}
+
+/// One package's dedup shards.
+fn shards() -> Box<[PathIndex]> {
+    (0..SHARDS).map(|_| Shard::default()).collect()
 }
 
 impl Default for PathTable {
@@ -144,7 +162,12 @@ impl Default for PathTable {
             append: Mutex::new(()),
             uid: NEXT_TABLE.fetch_add(1, Ordering::Relaxed),
             param_names: Mutex::new(HashMap::default()),
-            index: (0..SHARDS).map(|_| Shard::default()).collect(),
+            package: AppendVec::new(),
+            index: {
+                let index = AppendVec::new();
+                index.push(shards());
+                index
+            },
         }
     }
 }
@@ -155,25 +178,31 @@ impl PathTable {
         Self::default()
     }
 
-    /// The shard depends only on the compact key, not the path's stable hash.
-    fn shard(parent: PathId, kind: PathKind, symbol: Symbol) -> usize {
-        (parent.raw() as usize)
-            .wrapping_mul(31)
-            .wrapping_add((kind as usize).wrapping_mul(17))
-            .wrapping_add(symbol.raw() as usize)
-            % SHARDS
-    }
-
-    /// A node key's read-through hash.
-    fn key_hash(parent: PathId, kind: PathKind, symbol: Symbol) -> u64 {
-        (u64::from(parent.raw()) << 32 | u64::from(symbol.raw()))
+    /// A node key's content hash, from its parent's stable hash, its kind
+    /// and its segment's text hash (`ShardedInterner::hash`): it picks
+    /// the shard and the read-through slot, so neither depends on the
+    /// order the run numbered paths and symbols in.
+    fn key_hash(&self, parent: PathId, kind: PathKind, seg: u64) -> u64 {
+        let parent = parent.get().map_or(0, |p| {
+            let [a, b, c, d, e, f, g, h, ..] = self.hash[p.raw()].0.to_le_bytes();
+            u64::from_le_bytes([a, b, c, d, e, f, g, h])
+        });
+        (parent ^ seg.rotate_left(29))
             .wrapping_add(kind as u64)
             .wrapping_mul(0xf135_7aea_2e62_a9c5)
     }
 
+    /// The shard of the key whose content hash is `hash`, in the index of
+    /// `parent`'s package.
+    fn shard(&self, parent: PathId, hash: u64) -> &PathIndex {
+        let package = parent.get().map_or(0, |p| self.package[p.raw()]);
+        // The top six bits: the read-through slot takes the next twelve.
+        &self.index[package][usize::from(hash.to_be_bytes()[0] >> 2) % SHARDS]
+    }
+
     /// The node `(parent, kind, symbol)` this thread found before, if any.
-    fn read_through(&self, parent: PathId, kind: PathKind, symbol: Symbol) -> Option<PathId> {
-        let hash = Self::key_hash(parent, kind, symbol);
+    fn read_through(&self, key: (PathId, PathKind, Symbol), hash: u64) -> Option<PathId> {
+        let (parent, kind, symbol) = key;
         read_through(self.uid, hash, |id| {
             self.parent[id] == parent && self.kind[id] == kind && self.seg[id] == symbol
         })
@@ -183,33 +212,35 @@ impl PathTable {
     /// Finds an existing node without adding a path or a segment symbol.
     #[must_use]
     pub fn find(&self, parent: PathId, kind: PathKind, seg: &str) -> Option<PathId> {
-        let symbol = self.symbols.find(seg)?;
-        if let Some(id) = self.read_through(parent, kind, symbol) {
+        let (symbol, seg_hash) = self.symbols.find_hashed(seg)?;
+        let key = (parent, kind, symbol);
+        let hash = self.key_hash(parent, kind, seg_hash);
+        if let Some(id) = self.read_through(key, hash) {
             return Some(id);
         }
-        let id = self.index[Self::shard(parent, kind, symbol)]
+        let id = self
+            .shard(parent, hash)
             .lock()
             .expect("path shard")
-            .get(&(parent, kind, symbol))
+            .get(&key)
             .copied()?;
-        remember(self.uid, Self::key_hash(parent, kind, symbol), id.raw());
+        remember(self.uid, hash, id.raw());
         Some(id)
     }
 
     /// Interns one node under `parent` (`PathId::NONE` for a package root).
     pub fn intern(&self, parent: PathId, kind: PathKind, seg: &str) -> PathId {
         // No symbol lock remains held when acquiring a path shard.
-        let symbol = self.symbols.intern(seg);
-        if let Some(id) = self.read_through(parent, kind, symbol) {
+        let (symbol, seg_hash) = self.symbols.intern_hashed(seg);
+        let key = (parent, kind, symbol);
+        let key_hash = self.key_hash(parent, kind, seg_hash);
+        if let Some(id) = self.read_through(key, key_hash) {
             return id;
         }
-        let key = (parent, kind, symbol);
-        let mut idx = self.index[Self::shard(parent, kind, symbol)]
-            .lock()
-            .expect("path shard");
+        let mut idx = self.shard(parent, key_hash).lock().expect("path shard");
         if let Some(&id) = idx.get(&key) {
             drop(idx);
-            remember(self.uid, Self::key_hash(parent, kind, symbol), id.raw());
+            remember(self.uid, key_hash, id.raw());
             return id;
         }
         let mut h = StableHasher::new("path");
@@ -229,9 +260,14 @@ impl PathTable {
             } else {
                 self.def_module(parent)
             });
+        self.package.push(match parent.get() {
+            Some(p) => self.package[p.raw()],
+            None if kind == PathKind::Package => self.index.push(shards()),
+            None => 0,
+        });
         idx.insert(key, id);
         drop(idx);
-        remember(self.uid, Self::key_hash(parent, kind, symbol), id.raw());
+        remember(self.uid, key_hash, id.raw());
         id
     }
 
@@ -375,22 +411,32 @@ impl ShardedInterner {
     /// Finds an existing symbol without inserting text on a miss.
     #[must_use]
     pub fn find(&self, s: &str) -> Option<Symbol> {
+        self.find_hashed(s).map(|(symbol, _)| symbol)
+    }
+
+    /// [`Self::find`], with the text's hash ([`Self::hash`]).
+    fn find_hashed(&self, s: &str) -> Option<(Symbol, u64)> {
         let hash = Self::hash(s);
         if let Some(id) = self.read_through(s, hash) {
-            return Some(Symbol::from_raw(id));
+            return Some((Symbol::from_raw(id), hash));
         }
         let id = *self.index[Self::shard(hash)]
             .lock()
             .expect("symbol shard")
             .get(s)?;
         remember(self.uid, hash, id);
-        Some(Symbol::from_raw(id))
+        Some((Symbol::from_raw(id), hash))
     }
 
     pub fn intern(&self, s: &str) -> hd_base::Symbol {
+        self.intern_hashed(s).0
+    }
+
+    /// [`Self::intern`], with the text's hash ([`Self::hash`]).
+    fn intern_hashed(&self, s: &str) -> (Symbol, u64) {
         let hash = Self::hash(s);
         if let Some(id) = self.read_through(s, hash) {
-            return Symbol::from_raw(id);
+            return (Symbol::from_raw(id), hash);
         }
         let mut idx = self.index[Self::shard(hash)].lock().expect("symbol shard");
         let id = if let Some(&id) = idx.get(s) {
@@ -403,7 +449,7 @@ impl ShardedInterner {
         };
         drop(idx);
         remember(self.uid, hash, id);
-        Symbol::from_raw(id)
+        (Symbol::from_raw(id), hash)
     }
     #[must_use]
     pub fn resolve(&self, s: hd_base::Symbol) -> &str {
