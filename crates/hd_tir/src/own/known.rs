@@ -22,6 +22,8 @@
 //!   block, and each suspension point, whose cancel block ends in a
 //!   cancelled `Return`. A parameter and a capture keep
 //!   their rows: the backend reads one outside the exit set as unowned.
+//!   One that stays but is empty where its root ends, the normal way
+//!   out, is noted ([`Body::end_empty`]): that end does not release it.
 //! - **Boxes.** A local in a heap cell (`Storage::Cell`) holds a box
 //!   whose life is not its value's, as Swift's `alloc_box` and
 //!   `destroy_value` around `load [take]`: a `move` of all of its value
@@ -142,8 +144,10 @@ pub(crate) struct Tables {
     susp_at: Vec<u32>,
     susp: Vec<u64>,
     points: Vec<u32>,
-    /// Per exit row: whether it stays.
+    /// Per exit row: whether it stays, and whether its local is empty
+    /// where its sub-body's root ends.
     keep: Vec<bool>,
+    end_empty: Vec<bool>,
     ops: Vec<Operand>,
     empty_variants: std::cell::OnceCell<super::parts::EmptyVariants>,
     /// Whole-local stores reached only with an empty, unboxed, unaliased place.
@@ -179,6 +183,7 @@ pub(crate) fn run(
     fill(&mut t.seen, n, false);
     fill(&mut t.needed, n, false);
     fill(&mut t.keep, b.exit_drops.len(), true);
+    fill(&mut t.end_empty, b.exit_drops.len(), false);
     let mut flow = std::mem::take(&mut t.flow);
     flow.arena.free(0);
     let mut walk = Walk {
@@ -206,15 +211,17 @@ pub(crate) fn run(
                 t.refill(t.lbit[l], arena, st);
             }
         }
-        if forward(b, topo, &mut flow, &mut walk, root, st) {
+        let ends = forward(b, topo, &mut flow, &mut walk, root, st);
+        if ends {
             walk.tail(b, root, &mut flow.arena, st);
             flow.arena.union(walk.t.exit, st);
         }
         let (t, arena) = (&mut *walk.t, &mut flow.arena);
         for (k, &(sub, l)) in b.exit_drops.iter().enumerate() {
             let bit = t.lbit[l.idx()];
-            if sub.idx() == s && bit != NONE && !t.entry[l.idx()] && !arena.get(t.exit, bit) {
-                t.keep[k] = false;
+            if sub.idx() == s && bit != NONE && !t.entry[l.idx()] {
+                t.keep[k] = arena.get(t.exit, bit);
+                t.end_empty[k] = !(ends && arena.get(st, bit));
             }
         }
         arena.free(t.exit);
@@ -249,7 +256,13 @@ pub(crate) fn run(
             }
         }
     }
-    // Rule 3: the exit rows of locals empty at every way out.
+    // Rule 3: the exit rows of locals empty at every way out; and those
+    // that stay but are empty where the root ends, which its end skips
+    // (`Body::end_empty`).
+    b.end_empty = (b.exit_drops.iter().zip(t.keep.iter().zip(&t.end_empty)))
+        .filter(|&(_, (&keep, &empty))| keep && empty)
+        .map(|(&row, _)| row)
+        .collect();
     let mut k = 0;
     let keep = &t.keep;
     b.exit_drops.retain(|_| {

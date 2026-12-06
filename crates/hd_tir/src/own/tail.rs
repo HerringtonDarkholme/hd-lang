@@ -12,7 +12,8 @@
 //!    It reaches the exit through block values only: the tail of a block
 //!    whose owner's value is returned (an `If` or `Match` arm, a `Scope`
 //!    with no suites, a `SwitchTag` or `SwitchInt` case), a `Break` to a
-//!    target in tail position, or a plain `Return`. Every statement on
+//!    target in tail position, or a plain `Return`, whose exit chain
+//!    ([`Body::exit_tree`]) runs nothing. Every statement on
 //!    the way is one that runs nothing there ([`quiet`]): a count record
 //!    lowered at its own target, and the exit drop of a parameter, which
 //!    runs only when the link gives the body its count
@@ -85,6 +86,14 @@ pub fn mark(b: &mut Body, cx: &dyn OwnCx) {
         .map(|(&ty, &celled)| !celled && !cx.counted(ty) && cx.holds_drop(ty) == Tri::No)
         .collect();
     let quiet = |i: usize| quiet(b, &inert, i);
+    // Per exit chain node, whether it and the nodes after it run nothing;
+    // a node runs only earlier ones next.
+    let mut chain_quiet = vec![false; b.exit_tree.len()];
+    for (k, &[_, blk, next]) in b.exit_tree.iter().enumerate() {
+        let rows = b.record(b.data[blk as usize][0]);
+        chain_quiet[k] = rows.iter().all(|&x| quiet(x as usize))
+            && (next == NONE || chain_quiet.get(next as usize) == Some(&true));
+    }
     // Per listed instruction, the next one in its list that runs code.
     let mut next = vec![NONE; n];
     for blk in 0..n {
@@ -117,6 +126,7 @@ pub fn mark(b: &mut Body, cx: &dyn OwnCx) {
         topo: &topo,
         next: &next,
         roots: &roots,
+        chain_quiet: &chain_quiet,
         memo: vec![Tail::Unknown; n],
     };
     let mut marked = Vec::new();
@@ -279,6 +289,7 @@ struct Walk<'a> {
     topo: &'a Topology,
     next: &'a [u32],
     roots: &'a [bool],
+    chain_quiet: &'a [bool],
     memo: Vec<Tail>,
 }
 
@@ -316,7 +327,12 @@ fn value_step(w: &Walk<'_>, x: u32) -> Step {
     let [a, word] = b.data[after as usize];
     match b.tags[after as usize] {
         Tag::Return
-            if a == x && word != return_word::BORROWED && word != return_word::CANCELLED =>
+            if a == x
+                && word != return_word::BORROWED
+                && word != return_word::CANCELLED
+                && (b.exits.binary_search_by_key(&after, |r| r.0)).map_or(true, |k| {
+                    w.chain_quiet.get(b.exits[k].1 as usize) == Some(&true)
+                }) =>
         {
             Step::Exit
         }

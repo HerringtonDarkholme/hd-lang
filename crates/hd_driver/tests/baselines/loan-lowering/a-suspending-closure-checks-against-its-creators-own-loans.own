@@ -56,10 +56,10 @@ pub fn main!() -> void $ Console:
 >   local $1 p: *mut Cell [:= read assigned captured]
 >   local $2 r: &string [:= read assigned]
 >   local $3 $temporary_owner: i64 [read assigned captured captured-assigned]
->   %0 = Retain %70 Cold row #0 : ()
->   %1 = Retain %70 Materialize row #0 : ()
->   %2 = Release %70 FrameDrop row #2 : ()
->   %3 = Release %70 FrameDrop child #2 : ()
+>   %0 = Retain %69 Cold row #0 : ()
+>   %1 = Retain %69 Materialize row #0 : ()
+>   %2 = Release %69 FrameDrop row #2 : ()
+>   %3 = Release %69 FrameDrop child #2 : ()
 >   %4 = Box #3 #1 : ()
 >   %5 = Store [$3] 0:i64 : ()
 >   %6 = NewStruct ["a" "o"] : Cell
@@ -70,9 +70,8 @@ pub fn main!() -> void $ Console:
 >   %11 = Drop [$0] : ()
 >   %12 = Store [$1] %9 : ()
 >   %67 = Drop [$1] : ()
->   %68 = Drop [$2] : ()
->   %69 = Drop [$3] : ()
->   %70 = Block - : ()
+>   %68 = Drop [$3] : ()
+>   %69 = Block - : ()
     r := &p.other
 >   %13 = Ref local [*$1 .other] : &string
 >   %14 = OwnLoans [$3] : ()
@@ -106,15 +105,15 @@ pub fn main!() -> void $ Console:
 >   %44 = Retain %43 Operation captures #0 : ()
 >   %45 = Await app/main/run[] (%43) : ()
 >   %46 = Release %45 Operation child #2 : ()
->   %85 = Intrinsic ParamOwned [1:i32] : bool
->   %86 = Drop [$1] : ()
->   %87 = Block - : ()
->   %88 = If %85 [%87 -] : ()
->   %89 = Intrinsic ParamOwned [3:i32] : bool
->   %90 = Drop [$3] : ()
->   %91 = Block - : ()
->   %92 = If %89 [%91 -] : ()
->   %93 = Block - : ()
+>   %84 = Intrinsic ParamOwned [1:i32] : bool
+>   %85 = Drop [$1] : ()
+>   %86 = Block - : ()
+>   %87 = If %84 [%86 -] : ()
+>   %88 = Intrinsic ParamOwned [3:i32] : bool
+>   %89 = Drop [$3] : ()
+>   %90 = Block - : ()
+>   %91 = If %88 [%90 -] : ()
+>   %92 = Block - : ()
         p.value = "c"
 >   %35 = Store [*$1 .value] "c" : ()
 >   %36 = Release %35 Operation #3 : ()
@@ -151,9 +150,9 @@ pub fn main!() -> void $ Console:
 >   storage sub 0: $0 cell, $3 cell
 >   storage sub 1: $3 cell
 >   storage sub 2: $3 cell
->   cancel %42 releases [%16 %85 %16 %89]
+>   cancel %42 releases [%16 %84 %16 %88]
 >   cancel %45 releases [%2147483649 %2147483650 %2147483651 %4294967295]
->   cancel %70 releases [%16 %76 %16 %80]
+>   cancel %69 releases [%16 %75 %16 %79]
 == @build: release
 # @dump: stdout own
 # @build: dev | release
@@ -214,10 +213,10 @@ pub fn main!() -> void $ Console:
 >   local $2 r: &string [:= read assigned]
 >   local $4 p: *mut Cell [read assigned]
 >   local $6 $temporary_owner: i64 [read assigned captured captured-assigned]
->   %0 = Retain %74 Cold row #0 : ()
->   %1 = Retain %74 Materialize row #0 : ()
->   %2 = Release %74 FrameDrop row #2 : ()
->   %3 = Release %74 FrameDrop child #2 : ()
+>   %0 = Retain %73 Cold row #0 : ()
+>   %1 = Retain %73 Materialize row #0 : ()
+>   %2 = Release %73 FrameDrop row #2 : ()
+>   %3 = Release %73 FrameDrop child #2 : ()
 >   %4 = Box #6 #1 : ()
 >   %5 = Store [$6] 0:i64 : ()
 >   %6 = NewStruct ["a" "o"] : Cell
@@ -228,9 +227,8 @@ pub fn main!() -> void $ Console:
 >   %11 = Drop [$0] : ()
 >   %12 = Store [$1] %9 : ()
 >   %71 = Drop [$1] : ()
->   %72 = Drop [$2] : ()
->   %73 = Drop [$6] : ()
->   %74 = Block - : ()
+>   %72 = Drop [$6] : ()
+>   %73 = Block - : ()
     r := &p.other
 >   %13 = Ref local [*$1 .other] : &string
 >   %14 = OwnLoans [$6] : ()
@@ -267,15 +265,15 @@ pub fn main!() -> void $ Console:
 >   %48 = Retain %47 Operation captures #0 : ()
 >   %49 = Await app/main/run[] (%47) : ()
 >   %50 = Release %49 Operation child #2 : ()
->   %89 = Intrinsic ParamOwned [1:i32] : bool
->   %90 = Drop [$1] : ()
->   %91 = Block - : ()
->   %92 = If %89 [%91 -] : ()
->   %93 = Intrinsic ParamOwned [6:i32] : bool
->   %94 = Drop [$6] : ()
->   %95 = Block - : ()
->   %96 = If %93 [%95 -] : ()
->   %97 = Block - : ()
+>   %88 = Intrinsic ParamOwned [1:i32] : bool
+>   %89 = Drop [$1] : ()
+>   %90 = Block - : ()
+>   %91 = If %88 [%90 -] : ()
+>   %92 = Intrinsic ParamOwned [6:i32] : bool
+>   %93 = Drop [$6] : ()
+>   %94 = Block - : ()
+>   %95 = If %92 [%94 -] : ()
+>   %96 = Block - : ()
         p.value = "c"
 >   %39 = Store [*$1 .value] "c" : ()
 >   %40 = Release %39 Operation #3 : ()
@@ -311,6 +309,6 @@ pub fn main!() -> void $ Console:
 >   storage sub 0: $0 cell, $6 cell
 >   storage sub 2: $6 cell
 >   summary none
->   cancel %46 releases [%16 %89 %16 %93]
+>   cancel %46 releases [%16 %88 %16 %92]
 >   cancel %49 releases [%2147483649 %2147483650 %2147483654 %4294967295]
->   cancel %74 releases [%16 %80 %16 %84]
+>   cancel %73 releases [%16 %79 %16 %83]

@@ -94,597 +94,652 @@
           local.set $t3
         end
         block
-          local.get $t3
-          i32.eqz
-          if
-            local.get $t1
-            i32.load $heap
-            local.get $t1
-            i32.load $heap offset=4
-            local.get $t1
-            i32.const 0
-            i32.store $heap
-            local.get $t1
-            i32.const 0
-            i32.store $heap offset=4
-            call $Command.args
-            call $Command.args
-            local.set $provider0.vtable
-            call $Command.current_dir
-            local.set $t4
-            local.set $t5
-            call $Command.stdin
-            local.set $t6
-            local.set $t7
-            call $Command.stderr
-            local.set $t8
-            local.set $t9
-            local.set $t10
-            local.set $t11
-            local.set $t12
-            call $Command.stderr
-            local.set $t13
-            local.set $t14
-            local.set $t15
-            local.set $t16
-            local.set $t17
-            call $Command.stderr
-            local.set $t18
-            local.set $t19
-            local.set $t20
-            local.set $program.1
-            local.set $program.0
-            call $Command.stdin_bytes
-            local.set $t21
-            local.set $t22
-            local.set $t23
-            local.set $t24
-            i32.const 112
-            i32.const 1
-            call $rt:new/class-8
-            local.tee $provider0
-            local.get $t24
-            i32.store $heap offset=72
-            local.get $provider0
-            local.get $t23
-            i32.store $heap offset=76
-            local.get $provider0
-            local.get $t22
-            i32.store $heap offset=96
-            local.get $provider0
-            local.get $provider0.vtable
-            i32.store $heap offset=100
-            local.get $provider0
-            local.get $t5
-            i32.store $heap offset=88
-            local.get $provider0
-            local.get $t4
-            i32.store $heap offset=92
-            local.get $provider0
-            local.get $t7
-            i32.store $heap offset=80
-            local.get $provider0
-            local.get $t6
-            i32.store $heap offset=84
-            local.get $provider0
-            local.get $t12
-            i32.store $heap
-            local.get $provider0
-            local.get $t11
-            i32.store $heap offset=4
-            local.get $provider0
-            local.get $t10
-            i32.store $heap offset=8
-            local.get $provider0
-            local.get $t9
-            i64.store $heap offset=8
-            local.get $provider0
-            local.get $t8
-            i32.store $heap offset=16
-            local.get $provider0
-            local.get $t17
-            i32.store $heap offset=24
-            local.get $provider0
-            local.get $t16
-            i32.store $heap offset=28
-            local.get $provider0
-            local.get $t15
-            i32.store $heap offset=32
-            local.get $provider0
-            local.get $t14
-            i64.store $heap offset=32
-            local.get $provider0
-            local.get $t13
-            i32.store $heap offset=40
-            local.get $provider0
-            local.get $program.0
-            i32.store $heap offset=48
-            local.get $provider0
-            local.get $program.1
-            i32.store $heap offset=52
-            local.get $provider0
-            local.get $t20
-            i32.store $heap offset=56
-            local.get $provider0
-            local.get $t19
-            i64.store $heap offset=56
-            local.get $provider0
-            local.get $t18
-            i32.store $heap offset=64
-            local.get $provider0
-            i32.const 0
-            i32.store8 $heap offset=108
-            local.get $provider0
-            local.get $t21
-            i32.store $heap offset=104
-            local.get $provider0
-            if
-              local.get $provider0
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              if
-                local.get $provider0
-                call $rt:retain_known
-              end
-            end
-            local.get $provider0
-            if
-              local.get $provider0
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $provider0
-                call $rt:release_ref'1
-              end
-            end
-            local.get $provider0
-            local.tee $program.0
-            i32.load $heap offset=72
-            local.get $program.0
-            i32.load $heap offset=76
-            local.get $program.0
-            i32.load $heap offset=96
-            local.get $program.0
-            i32.load $heap offset=100
-            local.get $program.0
-            i32.load $heap offset=88
-            local.get $program.0
-            i32.load $heap offset=92
-            local.get $program.0
-            i32.load $heap offset=80
-            local.get $program.0
-            i32.load $heap offset=84
-            local.get $program.0
-            i32.load $heap
-            local.get $program.0
-            i32.load $heap offset=4
-            local.get $program.0
-            i32.load $heap offset=8
-            local.get $program.0
-            i64.load $heap offset=8
-            local.get $program.0
-            i32.load $heap offset=16
-            local.get $program.0
-            i32.load $heap offset=24
-            local.get $program.0
-            i32.load $heap offset=28
-            local.get $program.0
-            i32.load $heap offset=32
-            local.get $program.0
-            i64.load $heap offset=32
-            local.get $program.0
-            i32.load $heap offset=40
-            local.get $program.0
-            i32.load $heap offset=48
-            local.get $program.0
-            i32.load $heap offset=52
-            local.get $program.0
-            i32.load $heap offset=56
-            local.get $program.0
-            i64.load $heap offset=56
-            local.get $program.0
-            i32.load $heap offset=64
-            local.get $program.0
-            i32.load8_u $heap offset=108
-            local.get $program.0
-            i32.load $heap offset=104
-            local.set $provider0
-            local.get $t1
-            local.get $provider0
-            i32.store $heap offset=128
-            local.set $provider0
-            local.get $t1
-            local.get $provider0
-            i32.store $heap offset=124
-            local.set $provider0
-            local.get $t1
-            local.get $provider0
-            i32.store $heap offset=120
-            local.set $t9
-            local.get $t1
-            local.get $t9
-            i64.store $heap offset=112
-            local.set $provider0
-            local.get $t1
-            local.get $provider0
-            i32.store $heap offset=108
-            local.set $provider0
-            local.get $t1
-            local.get $provider0
-            i32.store $heap offset=104
-            local.set $provider0
-            local.get $t1
-            local.get $provider0
-            i32.store $heap offset=100
-            local.set $provider0
-            local.get $t1
-            local.get $provider0
-            i32.store $heap offset=96
-            local.set $t9
-            local.get $t1
-            local.get $t9
-            i64.store $heap offset=88
-            local.set $provider0
-            local.get $t1
-            local.get $provider0
-            i32.store $heap offset=84
-            local.set $provider0
-            local.get $t1
-            local.get $provider0
-            i32.store $heap offset=80
-            local.set $provider0
-            local.get $t1
-            local.get $provider0
-            i32.store $heap offset=76
-            local.set $provider0
-            local.get $t1
-            local.get $provider0
-            i32.store $heap offset=72
-            local.set $t9
-            local.get $t1
-            local.get $t9
-            i64.store $heap offset=64
-            local.set $provider0
-            local.get $t1
-            local.get $provider0
-            i32.store $heap offset=56
-            local.set $provider0
-            local.get $t1
-            local.get $provider0
-            i32.store $heap offset=52
-            local.set $provider0
-            local.get $t1
-            local.get $provider0
-            i32.store $heap offset=48
-            local.set $provider0
-            local.get $t1
-            local.get $provider0
-            i32.store $heap offset=44
-            local.set $provider0
-            local.get $t1
-            local.get $provider0
-            i32.store $heap offset=40
-            local.set $provider0
-            local.get $t1
-            local.get $provider0
-            i32.store $heap offset=36
-            local.set $provider0
-            local.get $t1
-            local.get $provider0
-            i32.store $heap offset=32
-            local.set $provider0
-            local.get $t1
-            local.get $provider0
-            i32.store $heap offset=28
-            local.set $provider0
-            local.get $t1
-            local.get $provider0
-            i32.store $heap offset=24
-            local.set $provider0
-            local.get $t1
-            local.get $provider0
-            i32.store $heap offset=20
-            local.set $provider0
-            local.get $t1
-            local.get $provider0
-            i32.store $heap offset=16
-            local.get $program.0
-            call $"retain_value[std.process.Command]"
-            local.get $program.0
-            if
-              local.get $program.0
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $program.0
-                call $rt:release_ref'1
-              end
-            end
-          end
           block
-            block
-              local.get $t3
-              i32.const 1
-              i32.eq
-              if
-                local.get $frame
-                i32.load $heap offset=12
-                i32.const 8
-                i32.and
-                br_if 1
-              end
+            local.get $t3
+            i32.eqz
+            if
+              local.get $t1
+              i32.load $heap
+              local.get $t1
+              i32.load $heap offset=4
+              local.get $t1
               i32.const 0
-              local.set $program.0
-              local.get $t3
-              i32.const 1
-              i32.eq
-              if
-                local.get $frame
-                i32.load $heap offset=16
-                local.set $program.0
-              end
-              local.get $program.0
+              i32.store $heap
               local.get $t1
-              i32.load $heap offset=16
-              local.get $t1
-              i32.load $heap offset=20
-              local.get $t1
-              i32.load $heap offset=24
-              local.get $t1
-              i32.load $heap offset=28
-              local.get $t1
-              i32.load $heap offset=32
-              local.get $t1
-              i32.load $heap offset=36
-              local.get $t1
-              i32.load $heap offset=40
-              local.get $t1
-              i32.load $heap offset=44
-              local.get $t1
-              i32.load $heap offset=48
-              local.get $t1
-              i32.load $heap offset=52
-              local.get $t1
-              i32.load $heap offset=56
-              local.get $t1
-              i64.load $heap offset=64
-              local.get $t1
-              i32.load $heap offset=72
-              local.get $t1
-              i32.load $heap offset=76
-              local.get $t1
-              i32.load $heap offset=80
-              local.get $t1
-              i32.load $heap offset=84
-              local.get $t1
-              i64.load $heap offset=88
-              local.get $t1
-              i32.load $heap offset=96
-              local.get $t1
-              i32.load $heap offset=100
-              local.get $t1
-              i32.load $heap offset=104
-              local.get $t1
-              i32.load $heap offset=108
-              local.get $t1
-              i64.load $heap offset=112
-              local.get $t1
-              i32.load $heap offset=120
-              local.get $t1
-              i32.load $heap offset=124
-              local.get $t1
-              i32.load $heap offset=128
-              local.get $t1
-              i32.load $heap offset=8
-              local.get $t1
-              i32.load $heap offset=12
-              call $"impl Command.spawn"
-              local.set $program.1
+              i32.const 0
+              i32.store $heap offset=4
+              call $Command.args
+              call $Command.args
               local.set $provider0.vtable
+              call $Command.current_dir
               local.set $t4
               local.set $t5
+              call $Command.stdin
               local.set $t6
               local.set $t7
+              call $Command.stderr
               local.set $t8
+              local.set $t9
               local.set $t10
               local.set $t11
               local.set $t12
+              call $Command.stderr
               local.set $t13
-              local.get $t1
-              i32.const 0
-              i32.store $heap offset=16
-              local.get $t1
-              i32.const 0
-              i32.store $heap offset=20
-              local.get $t1
-              i32.const 0
-              i32.store $heap offset=24
-              local.get $t1
-              i32.const 0
-              i32.store $heap offset=28
-              local.get $t1
-              i32.const 0
-              i32.store $heap offset=32
-              local.get $t1
-              i32.const 0
-              i32.store $heap offset=36
-              local.get $t1
-              i32.const 0
-              i32.store $heap offset=40
-              local.get $t1
-              i32.const 0
-              i32.store $heap offset=44
-              local.get $t1
-              i32.const 0
-              i32.store $heap offset=48
-              local.get $t1
-              i32.const 0
-              i32.store $heap offset=52
-              local.get $t1
-              i32.const 0
-              i32.store $heap offset=56
-              local.get $t1
-              i64.const 0
-              i64.store $heap offset=64
-              local.get $t1
-              i32.const 0
+              local.set $t14
+              local.set $t15
+              local.set $t16
+              local.set $t17
+              call $Command.stderr
+              local.set $t18
+              local.set $t19
+              local.set $t20
+              local.set $program.1
+              local.set $program.0
+              call $Command.stdin_bytes
+              local.set $t21
+              local.set $t22
+              local.set $t23
+              local.set $t24
+              i32.const 112
+              i32.const 1
+              call $rt:new/class-8
+              local.tee $provider0
+              local.get $t24
               i32.store $heap offset=72
-              local.get $t1
-              i32.const 0
+              local.get $provider0
+              local.get $t23
               i32.store $heap offset=76
-              local.get $t1
-              i32.const 0
-              i32.store $heap offset=80
-              local.get $t1
-              i32.const 0
-              i32.store $heap offset=84
-              local.get $t1
-              i64.const 0
-              i64.store $heap offset=88
-              local.get $t1
-              i32.const 0
+              local.get $provider0
+              local.get $t22
               i32.store $heap offset=96
-              local.get $t1
-              i32.const 0
+              local.get $provider0
+              local.get $provider0.vtable
               i32.store $heap offset=100
-              local.get $t1
-              i32.const 0
-              i32.store $heap offset=104
-              local.get $t1
-              i32.const 0
-              i32.store $heap offset=108
-              local.get $t1
-              i64.const 0
-              i64.store $heap offset=112
-              local.get $t1
-              i32.const 0
-              i32.store $heap offset=120
-              local.get $t1
-              i32.const 0
-              i32.store $heap offset=124
-              local.get $t1
-              i32.const 0
-              i32.store $heap offset=128
+              local.get $provider0
+              local.get $t5
+              i32.store $heap offset=88
+              local.get $provider0
+              local.get $t4
+              i32.store $heap offset=92
+              local.get $provider0
+              local.get $t7
+              i32.store $heap offset=80
+              local.get $provider0
+              local.get $t6
+              i32.store $heap offset=84
+              local.get $provider0
+              local.get $t12
+              i32.store $heap
+              local.get $provider0
+              local.get $t11
+              i32.store $heap offset=4
+              local.get $provider0
+              local.get $t10
+              i32.store $heap offset=8
+              local.get $provider0
+              local.get $t9
+              i64.store $heap offset=8
+              local.get $provider0
+              local.get $t8
+              i32.store $heap offset=16
+              local.get $provider0
+              local.get $t17
+              i32.store $heap offset=24
+              local.get $provider0
+              local.get $t16
+              i32.store $heap offset=28
+              local.get $provider0
+              local.get $t15
+              i32.store $heap offset=32
+              local.get $provider0
+              local.get $t14
+              i64.store $heap offset=32
+              local.get $provider0
+              local.get $t13
+              i32.store $heap offset=40
+              local.get $provider0
+              local.get $program.0
+              i32.store $heap offset=48
+              local.get $provider0
               local.get $program.1
+              i32.store $heap offset=52
+              local.get $provider0
+              local.get $t20
+              i32.store $heap offset=56
+              local.get $provider0
+              local.get $t19
+              i64.store $heap offset=56
+              local.get $provider0
+              local.get $t18
+              i32.store $heap offset=64
+              local.get $provider0
+              i32.const 0
+              i32.store8 $heap offset=108
+              local.get $provider0
+              local.get $t21
+              i32.store $heap offset=104
+              local.get $provider0
               if
-                local.get $program.1
-                i32.load $heap offset=12
+                local.get $provider0
                 i32.const 8
-                i32.and
+                i32.sub
+                i32.load $heap
+                if
+                  local.get $provider0
+                  call $rt:retain_known
+                end
+              end
+              local.get $provider0
+              if
+                local.get $provider0
+                i32.const 8
+                i32.sub
+                i32.load $heap
+                global.get $tracing
+                i32.or
+                if
+                  local.get $provider0
+                  call $rt:release_ref'1
+                end
+              end
+              local.get $provider0
+              local.tee $program.0
+              i32.load $heap offset=72
+              local.get $program.0
+              i32.load $heap offset=76
+              local.get $program.0
+              i32.load $heap offset=96
+              local.get $program.0
+              i32.load $heap offset=100
+              local.get $program.0
+              i32.load $heap offset=88
+              local.get $program.0
+              i32.load $heap offset=92
+              local.get $program.0
+              i32.load $heap offset=80
+              local.get $program.0
+              i32.load $heap offset=84
+              local.get $program.0
+              i32.load $heap
+              local.get $program.0
+              i32.load $heap offset=4
+              local.get $program.0
+              i32.load $heap offset=8
+              local.get $program.0
+              i64.load $heap offset=8
+              local.get $program.0
+              i32.load $heap offset=16
+              local.get $program.0
+              i32.load $heap offset=24
+              local.get $program.0
+              i32.load $heap offset=28
+              local.get $program.0
+              i32.load $heap offset=32
+              local.get $program.0
+              i64.load $heap offset=32
+              local.get $program.0
+              i32.load $heap offset=40
+              local.get $program.0
+              i32.load $heap offset=48
+              local.get $program.0
+              i32.load $heap offset=52
+              local.get $program.0
+              i32.load $heap offset=56
+              local.get $program.0
+              i64.load $heap offset=56
+              local.get $program.0
+              i32.load $heap offset=64
+              local.get $program.0
+              i32.load8_u $heap offset=108
+              local.get $program.0
+              i32.load $heap offset=104
+              local.set $provider0
+              local.get $t1
+              local.get $provider0
+              i32.store $heap offset=128
+              local.set $provider0
+              local.get $t1
+              local.get $provider0
+              i32.store $heap offset=124
+              local.set $provider0
+              local.get $t1
+              local.get $provider0
+              i32.store $heap offset=120
+              local.set $t9
+              local.get $t1
+              local.get $t9
+              i64.store $heap offset=112
+              local.set $provider0
+              local.get $t1
+              local.get $provider0
+              i32.store $heap offset=108
+              local.set $provider0
+              local.get $t1
+              local.get $provider0
+              i32.store $heap offset=104
+              local.set $provider0
+              local.get $t1
+              local.get $provider0
+              i32.store $heap offset=100
+              local.set $provider0
+              local.get $t1
+              local.get $provider0
+              i32.store $heap offset=96
+              local.set $t9
+              local.get $t1
+              local.get $t9
+              i64.store $heap offset=88
+              local.set $provider0
+              local.get $t1
+              local.get $provider0
+              i32.store $heap offset=84
+              local.set $provider0
+              local.get $t1
+              local.get $provider0
+              i32.store $heap offset=80
+              local.set $provider0
+              local.get $t1
+              local.get $provider0
+              i32.store $heap offset=76
+              local.set $provider0
+              local.get $t1
+              local.get $provider0
+              i32.store $heap offset=72
+              local.set $t9
+              local.get $t1
+              local.get $t9
+              i64.store $heap offset=64
+              local.set $provider0
+              local.get $t1
+              local.get $provider0
+              i32.store $heap offset=56
+              local.set $provider0
+              local.get $t1
+              local.get $provider0
+              i32.store $heap offset=52
+              local.set $provider0
+              local.get $t1
+              local.get $provider0
+              i32.store $heap offset=48
+              local.set $provider0
+              local.get $t1
+              local.get $provider0
+              i32.store $heap offset=44
+              local.set $provider0
+              local.get $t1
+              local.get $provider0
+              i32.store $heap offset=40
+              local.set $provider0
+              local.get $t1
+              local.get $provider0
+              i32.store $heap offset=36
+              local.set $provider0
+              local.get $t1
+              local.get $provider0
+              i32.store $heap offset=32
+              local.set $provider0
+              local.get $t1
+              local.get $provider0
+              i32.store $heap offset=28
+              local.set $provider0
+              local.get $t1
+              local.get $provider0
+              i32.store $heap offset=24
+              local.set $provider0
+              local.get $t1
+              local.get $provider0
+              i32.store $heap offset=20
+              local.set $provider0
+              local.get $t1
+              local.get $provider0
+              i32.store $heap offset=16
+              local.get $program.0
+              call $"retain_value[std.process.Command]"
+              local.get $program.0
+              if
+                local.get $program.0
+                i32.const 8
+                i32.sub
+                i32.load $heap
+                global.get $tracing
+                i32.or
+                if
+                  local.get $program.0
+                  call $rt:release_ref'1
+                end
+              end
+            end
+            block
+              block
+                local.get $t3
+                i32.const 1
+                i32.eq
                 if
                   local.get $frame
-                  local.get $t1
-                  i32.const 0
-                  i32.const 1
-                  call $rt:frame_ensure
-                  drop
-                  local.tee $frame
-                  i32.const 24
-                  i32.add
-                  local.set $t1
-                  local.get $frame
-                  local.get $program.1
-                  i32.store $heap offset=16
-                  local.get $frame
-                  local.get $frame
                   i32.load $heap offset=12
-                  i32.const 24
-                  i32.or
-                  i32.store $heap offset=12
-                  br 2
+                  i32.const 8
+                  i32.and
+                  br_if 1
                 end
+                i32.const 0
+                local.set $program.0
+                local.get $t3
+                i32.const 1
+                i32.eq
+                if
+                  local.get $frame
+                  i32.load $heap offset=16
+                  local.set $program.0
+                end
+                local.get $program.0
+                local.get $t1
+                i32.load $heap offset=16
+                local.get $t1
+                i32.load $heap offset=20
+                local.get $t1
+                i32.load $heap offset=24
+                local.get $t1
+                i32.load $heap offset=28
+                local.get $t1
+                i32.load $heap offset=32
+                local.get $t1
+                i32.load $heap offset=36
+                local.get $t1
+                i32.load $heap offset=40
+                local.get $t1
+                i32.load $heap offset=44
+                local.get $t1
+                i32.load $heap offset=48
+                local.get $t1
+                i32.load $heap offset=52
+                local.get $t1
+                i32.load $heap offset=56
+                local.get $t1
+                i64.load $heap offset=64
+                local.get $t1
+                i32.load $heap offset=72
+                local.get $t1
+                i32.load $heap offset=76
+                local.get $t1
+                i32.load $heap offset=80
+                local.get $t1
+                i32.load $heap offset=84
+                local.get $t1
+                i64.load $heap offset=88
+                local.get $t1
+                i32.load $heap offset=96
+                local.get $t1
+                i32.load $heap offset=100
+                local.get $t1
+                i32.load $heap offset=104
+                local.get $t1
+                i32.load $heap offset=108
+                local.get $t1
+                i64.load $heap offset=112
+                local.get $t1
+                i32.load $heap offset=120
+                local.get $t1
+                i32.load $heap offset=124
+                local.get $t1
+                i32.load $heap offset=128
+                local.get $t1
+                i32.load $heap offset=8
+                local.get $t1
+                i32.load $heap offset=12
+                call $"impl Command.spawn"
+                local.set $program.1
+                local.set $provider0.vtable
+                local.set $t4
+                local.set $t5
+                local.set $t6
+                local.set $t7
+                local.set $t8
+                local.set $t10
+                local.set $t11
+                local.set $t12
+                local.set $t13
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=16
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=20
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=24
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=28
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=32
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=36
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=40
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=44
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=48
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=52
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=56
+                local.get $t1
+                i64.const 0
+                i64.store $heap offset=64
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=72
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=76
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=80
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=84
+                local.get $t1
+                i64.const 0
+                i64.store $heap offset=88
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=96
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=100
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=104
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=108
+                local.get $t1
+                i64.const 0
+                i64.store $heap offset=112
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=120
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=124
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=128
+                local.get $program.1
+                if
+                  local.get $program.1
+                  i32.load $heap offset=12
+                  i32.const 8
+                  i32.and
+                  if
+                    local.get $frame
+                    local.get $t1
+                    i32.const 0
+                    i32.const 1
+                    call $rt:frame_ensure
+                    drop
+                    local.tee $frame
+                    i32.const 24
+                    i32.add
+                    local.set $t1
+                    local.get $frame
+                    local.get $program.1
+                    i32.store $heap offset=16
+                    local.get $frame
+                    local.get $frame
+                    i32.load $heap offset=12
+                    i32.const 24
+                    i32.or
+                    i32.store $heap offset=12
+                    br 2
+                  end
+                  i32.const 1
+                  local.set $provider0
+                  br 6
+                end
+                local.get $program.0
+                if
+                  local.get $frame
+                  i32.const 0
+                  i32.store $heap offset=16
+                  local.get $program.0
+                  if
+                    local.get $program.0
+                    call $rt:release_ref'2
+                  end
+                end
+                br 1
+              end
+              local.get $frame
+              call $rt:cancel_child
+              local.get $frame
+              i32.load $heap offset=16
+              local.set $program.1
+              if
                 i32.const 1
                 local.set $provider0
                 br 5
               end
-              local.get $program.0
+              local.get $program.1
               if
                 local.get $frame
                 i32.const 0
                 i32.store $heap offset=16
-                local.get $program.0
+                local.get $program.1
                 if
-                  local.get $program.0
+                  local.get $program.1
                   call $rt:release_ref'2
                 end
               end
+              i32.const 0
+              local.tee $program.1
+              local.tee $provider0
+              local.tee $program.0
+              local.tee $t3
+              local.tee $t15
+              local.tee $t16
+              local.tee $t17
+              local.tee $t18
+              local.set $t20
+              i32.const 1
+              local.set $t25
               br 1
             end
-            local.get $frame
-            call $rt:cancel_child
-            local.get $frame
-            i32.load $heap offset=16
-            local.set $program.1
-            if
-              i32.const 1
-              local.set $provider0
-              br 4
-            end
-            local.get $program.1
-            if
-              local.get $frame
-              i32.const 0
-              i32.store $heap offset=16
-              local.get $program.1
-              if
-                local.get $program.1
-                call $rt:release_ref'2
-              end
-            end
-            local.get $t1
-            i32.load $heap
-            local.tee $t1
-            if
-              local.get $t1
-              call $rt:release_ref'2
-            end
-            i32.const 0
-            local.tee $program.1
-            local.tee $provider0
-            local.tee $program.0
-            local.tee $t3
-            local.tee $t15
-            local.tee $t16
-            local.tee $t17
-            local.tee $t18
-            local.set $t20
-            i32.const 1
-            local.set $t25
-            br 1
-          end
-          local.get $t13
-          i32.const 8
-          i32.eq
-          if
-            local.get $t11
-            local.get $t10
-            local.set $program.1
-            local.set $program.0
-          else
             local.get $t13
-            local.get $t12
-            local.get $t1
-            i32.load $heap
+            i32.const 8
+            i32.eq
+            if
+              local.get $t11
+              local.get $t10
+              local.set $program.1
+              local.set $program.0
+            else
+              local.get $t13
+              local.get $t12
+              local.get $t11
+              local.get $t8
+              local.get $t7
+              local.get $t6
+              local.get $t5
+              local.get $t4
+              local.get $provider0.vtable
+              local.set $t20
+              local.set $t18
+              local.set $t17
+              local.set $t16
+              local.set $t15
+              local.set $t3
+              local.set $program.0
+              local.set $provider0
+              local.set $program.1
+              br 1
+            end
+            i32.const 24
+            i32.const -2147483646
+            call $rt:new/class-2
             local.tee $t20
+            local.get $t12
+            i32.store $heap
+            local.get $t20
+            local.get $program.0
+            i32.store $heap offset=4
+            local.get $t20
+            local.get $program.1
+            i32.store8 $heap offset=8
+            local.get $t20
+            i32.const 1
+            i32.store $heap offset=12
+            local.get $t20
+            i32.const 1
+            i32.store $heap offset=16
+            local.get $t20
+            i32.const 1
+            i32.store $heap offset=20
+    ;; 9 |     _ := child.id()
+            local.get $t20
+            call $"impl Child.id"
+            drop
+            local.get $t20
             if
               local.get $t20
+              i32.const 8
+              i32.sub
+              i32.load $heap
+              global.get $tracing
+              i32.or
+              if
+                local.get $t20
+                call $rt:release_ref'1
+              end
+            end
+            i32.const 0
+            local.set $t20
+    ;; 8 |     child := Command::new(program).spawn!()?
+            local.get $t1
+            i32.load $heap
+            local.tee $t18
+            if
+              local.get $t18
               call $rt:release_ref'2
             end
-            local.get $t11
-            local.get $t8
-            local.get $t7
-            local.get $t6
-            local.get $t5
-            local.get $t4
-            local.get $provider0.vtable
-            local.set $t20
+    ;; 10 |     .Ok(())
+            i32.const 8
+            i32.const 0
+            i32.const 0
+            i32.const 0
+            i32.const 0
+            i32.const 0
+            i32.const 0
+            i32.const 0
+    ;; 8 |     child := Command::new(program).spawn!()?
             local.set $t18
             local.set $t17
             local.set $t16
@@ -695,72 +750,13 @@
             local.set $program.1
             br 1
           end
-          i32.const 24
-          i32.const -2147483646
-          call $rt:new/class-2
-          local.tee $t20
-          local.get $t12
-          i32.store $heap
-          local.get $t20
-          local.get $program.0
-          i32.store $heap offset=4
-          local.get $t20
-          local.get $program.1
-          i32.store8 $heap offset=8
-          local.get $t20
-          i32.const 1
-          i32.store $heap offset=12
-          local.get $t20
-          i32.const 1
-          i32.store $heap offset=16
-          local.get $t20
-          i32.const 1
-          i32.store $heap offset=20
-    ;; 9 |     _ := child.id()
-          local.get $t20
-          call $"impl Child.id"
-          drop
-          local.get $t20
-          if
-            local.get $t20
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $t20
-              call $rt:release_ref'1
-            end
-          end
-          i32.const 0
-          local.set $t20
-    ;; 8 |     child := Command::new(program).spawn!()?
           local.get $t1
           i32.load $heap
-          local.tee $t18
+          local.tee $t1
           if
-            local.get $t18
+            local.get $t1
             call $rt:release_ref'2
           end
-    ;; 10 |     .Ok(())
-          i32.const 8
-          i32.const 0
-          i32.const 0
-          i32.const 0
-          i32.const 0
-          i32.const 0
-          i32.const 0
-          i32.const 0
-    ;; 8 |     child := Command::new(program).spawn!()?
-          local.set $t18
-          local.set $t17
-          local.set $t16
-          local.set $t15
-          local.set $t3
-          local.set $program.0
-          local.set $provider0
-          local.set $program.1
         end
         local.get $program.1
         local.get $provider0

@@ -1169,11 +1169,6 @@
       i32.add
       local.set $x
     ;; 56 |     let a = mk(x)
-      local.get $t1
-      if
-        local.get $t0
-        call $rt:drop
-      end
     end
     local.get $x
     local.get $t0

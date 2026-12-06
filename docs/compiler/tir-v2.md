@@ -218,7 +218,14 @@ The passes write these; the checker writes none but the pointer loans.
 **The exit set.** A body has one exit (`Return` branches to it). Its
 `exit_drops` column lists the owned locals that may still hold a value
 there; the exit drops them. Insertion fills it, and known-null removes
-the locals that are empty on every path to the exit. A `Break` or
+the locals that are empty on every path to the exit, and notes those
+empty where the root ends (`end_empty`), which that end skips. Each
+other way out shares the exit set's code (`exit_tree`, `exits`, as
+rustc's `DropTree`): a node releases one local and runs the older ones
+next, and a `Return` or cancelled return branches to the youngest local
+named before it, so the code is O(locals) per sub-body, not O(ways out
+× locals). A sub-body with one such way out keeps its copy there. A
+`Break` or
 `Continue` that leaves a block gets explicit `Drop`s of what that block
 still owns, before the jump. Each suspension point's cancel block
 (`Body::cancel`) releases what the point holds, runs the cleanup suites

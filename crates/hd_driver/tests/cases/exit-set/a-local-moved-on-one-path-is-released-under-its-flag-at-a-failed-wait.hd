@@ -1,0 +1,26 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# A local moved on one path only (#2820): a failed wait after it releases
+# it under its drop flag, once when it stayed and not at all when it
+# moved. The checked runs' exit audit fails on a leak or a double free.
+use std.time.{Clock, ms, sleep}
+
+fn mk!(s: string, fail: bool) -> string? $ Clock:
+    sleep!(ms(0))
+    if fail:
+        return .None
+    .Some(s + "!")
+
+fn moved!(give: bool, fail: bool, sink: *mut List[string]) -> usize? $ Clock:
+    s := mk!("s", false)?
+    keep := mk!("keep", false)?
+    if give:
+        sink.push(s)
+    t := mk!("tt", fail)?
+    .Some(t.len() + keep.len())
+
+pub fn main!() -> void $ Console + Clock:
+    let sink: *mut List[string] = box([])
+    for give in [false, true]:
+        for fail in [false, true]:
+            println("${moved!(give, fail, sink).unwrap_or(0)} ${sink.len()}")

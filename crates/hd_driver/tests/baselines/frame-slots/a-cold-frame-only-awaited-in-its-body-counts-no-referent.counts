@@ -34,7 +34,6 @@ fn later!(n: usize) -> usize $ Clock:
 > app/main/later
 >   release Suspend[usize] (last use)
 >   release counted reference (last use)
->   release counted reference (last use)
 > app/main/later
 >   release counted reference (last use)
 >   release counted reference (last use)
@@ -53,8 +52,6 @@ fn later!(n: usize) -> usize $ Clock:
 fn both!(n: usize) -> usize $ Clock:
     let a = "a".repeat(n)
 > app/main/both
->   release counted reference (last use)
->   release counted reference (last use)
 >   release counted reference (last use)
 > app/main/both
 >   release counted reference (last use)

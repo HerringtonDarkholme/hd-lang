@@ -1,0 +1,32 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# A wait in a loop, and `break` and `continue` out of a scope with live
+# values (#2820): a failed wait in the body releases the body's values
+# and those of the function once each; the loop's own exits release the
+# body's values. The checked runs' exit audit fails on a leak or a
+# double free.
+use std.time.{Clock, ms, sleep}
+
+fn mk!(s: string, fail: bool) -> string? $ Clock:
+    sleep!(ms(0))
+    if fail:
+        return .None
+    .Some(s + "!")
+
+fn looped!(stop: i32, fail: i32) -> usize? $ Clock:
+    a := mk!("a", false)?
+    let mut total = 0
+    for i in 0..4:
+        b := mk!("bb", i == fail)?
+        if i == stop:
+            break
+        c := mk!("ccc", i + 10 == fail)?
+        if i == 1:
+            continue
+        total += b.len() + c.len()
+    .Some(total + a.len())
+
+pub fn main!() -> void $ Console + Clock:
+    for stop in [2, 9]:
+        for fail in [-1, 0, 3, 11]:
+            println("${looped!(stop, fail).unwrap_or(0)}")

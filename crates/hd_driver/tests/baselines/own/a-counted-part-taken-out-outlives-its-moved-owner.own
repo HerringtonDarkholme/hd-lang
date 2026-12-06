@@ -10,10 +10,10 @@ app/main/read_after_finish
   local $7 $temporary_owner: bool [read assigned]
   %0 = Intrinsic ParamOwned [0:i32] : bool
   %1 = Store [$7] %0 : ()
-  %2 = Retain %64 Cold row #0 : ()
-  %3 = Retain %64 Materialize row #0 : ()
-  %4 = Release %64 FrameDrop row #2 : ()
-  %5 = Release %64 FrameDrop child #2 : ()
+  %2 = Retain %63 Cold row #0 : ()
+  %3 = Retain %63 Materialize row #0 : ()
+  %4 = Release %63 FrameDrop row #2 : ()
+  %5 = Release %63 FrameDrop child #2 : ()
   %6 = Read move [$0] : Owner
   %7 = Intrinsic Empty [] : ()
   %8 = FlagClear [$0] #7 : ()
@@ -68,18 +68,19 @@ app/main/read_after_finish
   %60 = Drop [$0] : ()
   %61 = Block - : ()
   %62 = If %59 [%61 -] : ()
-  %63 = Drop [$2] : ()
-  %64 = Block %56 : i32
-  %79 = Intrinsic ParamOwned [0:i32] : bool
-  %80 = Read copy [$7] : bool
-  %81 = Drop [$0] : ()
+  %63 = Block %56 : i32
+  %75 = Intrinsic ParamOwned [0:i32] : bool
+  %76 = Read copy [$7] : bool
+  %77 = Drop [$0] : ()
+  %78 = Block - : ()
+  %79 = If %76 [%78 -] : ()
+  %80 = Block - : ()
+  %81 = If %75 [%80 -] : ()
   %82 = Block - : ()
-  %83 = If %80 [%82 -] : ()
-  %84 = Block - : ()
-  %85 = If %79 [%84 -] : ()
-  %86 = Block - : ()
   exit sub 0 drops [$0 $2]
+  exit sub 0 nodes: %72 -> out, %74 -> %72
+  exit sub 0 entries: %64 -> %74, %66 -> %74
   storage sub 0: $1 cell
-  cancel %43 releases [%2147483655 %65 %2147483650 %4294967295]
-  cancel %51 releases [%2147483655 %72 %2147483650 %4294967295]
-  cancel %64 releases [%16 %79]
+  cancel %43 releases [%4294967295]
+  cancel %51 releases [%4294967295]
+  cancel %63 releases [%16 %75]

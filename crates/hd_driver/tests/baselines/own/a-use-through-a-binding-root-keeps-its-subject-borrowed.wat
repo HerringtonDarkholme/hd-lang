@@ -3,36 +3,41 @@
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (func $choose (param $p i32) (result i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $q i32)
     block
-      ;; ...
       block
-        loop
+        block
           ;; ...
-          if
-            ;; ...
-            block
+          block
+            loop
               ;; ...
-              block
+              if
                 ;; ...
+                block
+                  ;; ...
+                  block
+                    ;; ...
     ;; 18 |             return .Some((p, q))
-                local.get $p
-                call $rt:retain_known
-                local.get $q
-                call $rt:retain_known
-                i32.const 1
-                local.get $p
-                local.set $t0
-                local.set $t1
-                ;; ...
-                br 5
+                    local.get $p
+                    call $rt:retain_known
+                    local.get $q
+                    call $rt:retain_known
+                    i32.const 1
+                    local.get $p
+                    local.set $t0
+                    local.set $t1
+                    br 5
+                    ;; ...
+                  end
+                  ;; ...
+                end
+              else
                 ;; ...
               end
               ;; ...
             end
-          else
-            ;; ...
           end
           ;; ...
         end
+        ;; ...
       end
       ;; ...
     end

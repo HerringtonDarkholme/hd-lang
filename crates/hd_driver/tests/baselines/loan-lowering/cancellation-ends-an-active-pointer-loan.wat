@@ -925,9 +925,6 @@
           i32.load $heap offset=4
           call $"println[usize]"
     ;; 35 |     p := box(Slots { items: ["held"] })
-          local.get $t1
-          i32.load $heap offset=16
-          call $rt:release_ref'1
         end
         local.get $frame
         if
@@ -2950,21 +2947,6 @@
           i32.load $heap offset=4
           call $"println[usize]"
     ;; 35 |     p := box(Slots { items: ["held"] })
-          local.get $t1
-          i32.load $heap offset=16
-          local.tee $t1
-          if
-            local.get $t1
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $t1
-              call $rt:release_ref'2
-            end
-          end
         end
         local.get $frame
         if

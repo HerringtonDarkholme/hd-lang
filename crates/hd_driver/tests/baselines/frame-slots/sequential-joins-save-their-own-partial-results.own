@@ -37,10 +37,10 @@ fn sequential!(left: string, right: string) -> string:
 >   local $3 b: string [read assigned]
 >   local $4 c: string [read assigned]
 >   local $5 d: string [read assigned]
->   %0 = Retain %61 Cold local $0 #0 : ()
->   %1 = Retain %61 Entry local $0 #0 : ()
->   %2 = Retain %61 Cold local $1 #0 : ()
->   %3 = Retain %61 Entry local $1 #0 : ()
+>   %0 = Retain %60 Cold local $0 #0 : ()
+>   %1 = Retain %60 Entry local $0 #0 : ()
+>   %2 = Retain %60 Cold local $1 #0 : ()
+>   %3 = Retain %60 Entry local $1 #0 : ()
     let (a, b) = join!(ready(left), ready(right))
 >   %4 = Read move [$0] : string
 >   %5 = Intrinsic Empty [] : ()
@@ -64,17 +64,16 @@ fn sequential!(left: string, right: string) -> string:
 >   %24 = Match %10 [%23 %15] : ()
 >   %58 = Drop [$0] : ()
 >   %59 = Drop [$1] : ()
->   %60 = Drop [$2] : ()
->   %61 = Block %55 : string
->   %76 = Intrinsic ParamOwned [0:i32] : bool
->   %77 = Drop [$0] : ()
->   %78 = Block - : ()
->   %79 = If %76 [%78 -] : ()
->   %80 = Intrinsic ParamOwned [1:i32] : bool
->   %81 = Drop [$1] : ()
->   %82 = Block - : ()
->   %83 = If %80 [%82 -] : ()
->   %84 = Block - : ()
+>   %60 = Block %55 : string
+>   %75 = Intrinsic ParamOwned [0:i32] : bool
+>   %76 = Drop [$0] : ()
+>   %77 = Block - : ()
+>   %78 = If %75 [%77 -] : ()
+>   %79 = Intrinsic ParamOwned [1:i32] : bool
+>   %80 = Drop [$1] : ()
+>   %81 = Block - : ()
+>   %82 = If %79 [%81 -] : ()
+>   %83 = Block - : ()
     let (c, d) = join!(ready(a), ready(b))
 >   %25 = Read copy [$2] : string
 >   %26 = Retain %25 Value #0 : ()
@@ -110,10 +109,12 @@ fn sequential!(left: string, right: string) -> string:
 >   %56 = Drop [%53] : ()
 >   %57 = Drop [%50] : ()
 >   exit sub 0 drops [$0 $1 $2]
+>   exit sub 0 nodes: %70 -> out, %72 -> %70, %74 -> %72
+>   exit sub 0 entries: %63 -> %72, %67 -> %74
 >   summary none
->   cancel %10 releases [%6 %9 %2147483648 %2147483649 %2147483650 %4294967295]
->   cancel %31 releases [%27 %30 %2147483648 %2147483649 %2147483650 %4294967295]
->   cancel %61 releases [%16 %76 %16 %80]
+>   cancel %10 releases [%6 %9 %4294967295]
+>   cancel %31 releases [%27 %30 %4294967295]
+>   cancel %60 releases [%16 %75 %16 %79]
 
 # Keep the frame path live: the stored closure can wait.
 fn pause!() -> void:

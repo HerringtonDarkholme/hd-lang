@@ -86,6 +86,16 @@ impl Topology {
                 *o = at;
             }
         }
+        // An exit chain's node no list holds either; its sub-body's root
+        // runs it, after the way out that enters it.
+        for &[sub, blk, _] in &b.exit_tree {
+            if let (Some(o), Some(&root)) = (
+                self.owner.get_mut(blk as usize),
+                b.sub_root.get(sub as usize),
+            ) {
+                *o = root;
+            }
+        }
         for (s, &r) in b.sub_root.iter().enumerate() {
             if (r as usize) < n {
                 self.is_root[r as usize] = true;

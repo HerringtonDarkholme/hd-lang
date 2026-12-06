@@ -85,6 +85,8 @@ enum Task {
     Inst(u32, usize),
     Leave(u32, usize),
     Stmt(u32, usize, usize),
+    /// A `Return` that leaves after its exit chain ran.
+    Jump(u32, usize),
     AnyNext(Any),
     AnyJoin(Any),
     Guard(u32, usize),
@@ -169,6 +171,7 @@ pub(super) fn run<Analysis: Forward>(
                 walk.s.arena.free(at);
                 falls = walk.jump(x, st);
             }
+            Task::Jump(x, st) => falls = falls && walk.jump(x, st),
             Task::AnyNext(mut frame) => {
                 if let Some(blk) = frame.blocks.next(b, &mut frame.next) {
                     walk.s.arena.copy(frame.at, frame.from);
@@ -362,6 +365,13 @@ impl<Analysis: Forward> Walk<'_, Analysis> {
                 self.a.cancel(b, x, &mut self.s.arena, at);
                 tasks.push(Task::Stmt(x, st, at));
                 tasks.push(Task::Block(blk, at, false));
+            } else if tag == Tag::Return && b.exits.binary_search_by_key(&x, |r| r.0).is_ok() {
+                // Its exit chain's nodes run, in order, before it leaves
+                // (`Body::exit_tree`).
+                tasks.push(Task::Jump(x, st));
+                let from = tasks.len();
+                tasks.extend(b.exit_chain(x).map(|blk| Task::Block(blk, st, false)));
+                tasks[from..].reverse();
             } else {
                 *falls = self.jump(x, st);
             }

@@ -272,99 +272,79 @@
     local.tee $t0
     global.set $stack
     block
-      local.get $text.0
-      local.get $text.1
-      i32.const 0
-      local.get $text.1
-      call $"impl[T] FromIterator[T] for List[T].from_iter[char, std.text.Chars]"
-      local.set $text.0
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $text.1
-      local.get $text.0
-      i32.store $heap
-      local.get $text.1
-      i32.const 0
-      i32.store $heap offset=4
-    ;; 29 |     root := parser.expression()?
-      local.get $text.1
-      call $"impl Parser.expression"
-      local.set $text.0
-      local.tee $t1
-      i32.eqz
-      if
-      else
-        local.get $text.1
-        if
-          local.get $text.1
-          i32.load $heap
-          local.tee $text.1
-          if
-            local.get $text.1
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            if
-              local.get $text.1
-              call $rt:release_ref
-            end
-          end
-        end
-        br 1
-      end
-      local.get $text.0
-      local.set $root
-    ;; 30 |     parser.whitespace()
-      local.get $text.1
-      call $"impl Parser.whitespace"
-    ;; 31 |     if parser.at != parser.chars.len():
-      local.get $text.1
-      i32.load $heap offset=4
-      local.get $text.1
-      i32.load $heap
-      local.tee $text.0
-      local.get $text.1
-      i32.const 0
-      i32.store $heap
-      i32.load $heap offset=4
-      local.get $text.0
-      if
-        local.get $text.0
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
+      block
+        block
           local.get $text.0
-          call $rt:release_ref
-        end
-      end
-      i32.ne
-      if
-    ;; 32 |         return .Err("trailing input")
-        i32.const 104 ;; &"trailing input"
-        i32.const 14
-        local.set $text.0
-        local.set $t1
+          local.get $text.1
+          i32.const 0
+          local.get $text.1
+          call $"impl[T] FromIterator[T] for List[T].from_iter[char, std.text.Chars]"
+          local.set $text.0
+          local.get $t0
+          i64.const 0
+          i64.store $heap
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.tee $text.1
+          local.get $text.0
+          i32.store $heap
+          local.get $text.1
+          i32.const 0
+          i32.store $heap offset=4
+    ;; 29 |     root := parser.expression()?
+          local.get $text.1
+          call $"impl Parser.expression"
+          local.set $text.0
+          local.tee $t1
+          i32.eqz
+          if
+          else
+            br 2
+          end
+          local.get $text.0
+          local.set $root
+    ;; 30 |     parser.whitespace()
+          local.get $text.1
+          call $"impl Parser.whitespace"
     ;; 31 |     if parser.at != parser.chars.len():
-        local.get $text.1
-        if
+          local.get $text.1
+          i32.load $heap offset=4
           local.get $text.1
           i32.load $heap
-          local.tee $text.1
+          local.tee $text.0
+          local.get $text.1
+          i32.const 0
+          i32.store $heap
+          i32.load $heap offset=4
+          local.get $text.0
           if
-            local.get $text.1
+            local.get $text.0
             i32.const 8
             i32.sub
             i32.load $heap
             if
-              local.get $text.1
+              local.get $text.0
               call $rt:release_ref
             end
           end
+          i32.ne
+          if
+    ;; 32 |         return .Err("trailing input")
+            i32.const 104 ;; &"trailing input"
+            i32.const 14
+            local.set $text.0
+            local.set $t1
+            br 1
+    ;; 31 |     if parser.at != parser.chars.len():
+          end
+    ;; 33 |     .Ok(root)
+          i32.const 0
+          local.get $root
+    ;; 28 |     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
+          local.set $text.0
+          local.set $t1
+          br 2
         end
         local.get $root
         if
@@ -377,16 +357,7 @@
             call $rt:release_ref
           end
         end
-    ;; 32 |         return .Err("trailing input")
-        br 1
-    ;; 31 |     if parser.at != parser.chars.len():
       end
-    ;; 33 |     .Ok(root)
-      i32.const 0
-      local.get $root
-      local.set $text.0
-      local.set $t1
-    ;; 28 |     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
       local.get $text.1
       if
         local.get $text.1

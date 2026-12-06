@@ -42,8 +42,8 @@ app/main/main
   %84 = Block - : ()
   %85 = If %54 [%84 -] : ()
   %86 = Drop [$1] : ()
-  %89 = Drop [$1] : ()
-  %90 = Return - #2 : never
+  %88 = Drop [$1] : ()
+  %89 = Return - #2 : never
   exit sub 0 drops [$1]
   storage sub 0: $0 cell, $1 cell
   cancel %82 releases [%2147483649 %4294967295]
@@ -90,8 +90,8 @@ app/main/main
   %84 = Block - : ()
   %85 = If %54 [%84 -] : ()
   %86 = Drop [$1] : ()
-  %89 = Drop [$1] : ()
-  %90 = Return - #2 : never
+  %88 = Drop [$1] : ()
+  %89 = Return - #2 : never
   exit sub 0 drops [$1]
   storage sub 0: $0 cell, $1 cell
   cancel %82 releases [%2147483649 %4294967295]

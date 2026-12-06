@@ -81,12 +81,12 @@ fn sequential!(a: string, b: string) -> (string, string):
 >   release counted reference (last use)
 >   release Suspend[string] (cancelled)
 >   release Suspend[string] (cancelled)
+>   release Suspend[string] (last use)
+>   release Suspend[string] (last use)
+>   release Suspend[string] (last use)
+>   release Suspend[string] (last use)
 >   release string (last use)
 >   release string (last use)
->   release Suspend[string] (last use)
->   release Suspend[string] (last use)
->   release Suspend[string] (last use)
->   release Suspend[string] (last use)
 >   release string (last use)
 >   release string (last use)
 >   release counted reference (last use)
@@ -100,8 +100,6 @@ fn sequential!(a: string, b: string) -> (string, string):
 >   release counted reference (last use)
 >   release Suspend[string] (cancelled)
 >   release Suspend[string] (cancelled)
->   release string (last use)
->   release string (last use)
 
 # Keep the frame path live: the stored closure can wait.
 fn pause!() -> void:

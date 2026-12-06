@@ -1091,15 +1091,13 @@ pub fn main!() -> void $ Clock:
 >   local $31 actual: i32 [read]
 >   local $32 expected: i32 [read]
 >   local $33 reason: string [read]
->   %0 = Retain %162 Cold row #0 : ()
->   %1 = Retain %162 Materialize row #0 : ()
->   %2 = Release %162 FrameDrop row #2 : ()
->   %3 = Release %162 FrameDrop child #2 : ()
+>   %0 = Retain %160 Cold row #0 : ()
+>   %1 = Retain %160 Materialize row #0 : ()
+>   %2 = Release %160 FrameDrop row #2 : ()
+>   %3 = Release %160 FrameDrop child #2 : ()
 >   %4 = Call std/rt_tests.stage_case/plain_controls[] () : ()
 >   %6 = Box #0 #1 : ()
->   %160 = Drop [$1] : ()
->   %161 = Drop [$2] : ()
->   %162 = Block - : ()
+>   %160 = Block - : ()
     empty_controls()
 >   %5 = Call std/rt_tests.stage_case/empty_controls[] () : ()
     seen := box(+0)
@@ -1196,9 +1194,9 @@ pub fn main!() -> void $ Clock:
 >   %67 = Release %66 Operation child #2 : ()
 >   %68 = Retain %66 Operation child #0 : ()
 >   %69 = Drop [%64] : ()
->   %164 = Drop [$1] : ()
->   %165 = Drop [$2] : ()
->   %166 = Return - #2 : never
+>   %162 = Drop [$1] : ()
+>   %163 = Drop [$2] : ()
+>   %164 = Return - #2 : never
             1,
             reason="the suspended callback reads its unique input after awaiting",
         )
