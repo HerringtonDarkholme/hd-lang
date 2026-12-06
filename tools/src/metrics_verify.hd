@@ -55,6 +55,7 @@ pub fn verify(before: Run, after: Run) -> Result[List[string], ToolError]:
                 && row.name == "serde boundary (list_dir!), per call"
             )
             || (row.metric == "serde-throughput" && row.name == "JSON decode, hd / Node MB/s")
+            || (row.metric == "serde-throughput" && row.name == "JSON encode, hd / Node MB/s")
         )
         if required && change > 0.15 + 2.220446049250313e-16:
             return .Err(
@@ -67,8 +68,10 @@ pub fn verify(before: Run, after: Run) -> Result[List[string], ToolError]:
         )
         if required:
             compared += 1
-    if compared != 3:
-        return .Err(.Host("repeatability must compare check-cost, list_dir! and JSON decode"))
+    if compared != 4:
+        return .Err(
+            .Host("repeatability must compare check-cost, list_dir!, JSON encode and JSON decode"),
+        )
     .Ok(replies)
 
 tests:
@@ -83,8 +86,8 @@ tests:
                     "checked run time / unchecked run time"
                 else if metric == "host-call-overhead" && index == 2:
                     "serde boundary (list_dir!), per call"
-                else if metric == "serde-throughput" && index == 1:
-                    "JSON decode, hd / Node MB/s"
+                else if metric == "serde-throughput":
+                    if index == 1: "JSON decode, hd / Node MB/s" else: "JSON encode, hd / Node MB/s"
                 else:
                     "$index"
                 results.push(
@@ -123,7 +126,7 @@ tests:
         }
 
     it(
-        "repeatability allows target failures but requires values and the three reported noisy targets within fifteen percent",
+        "repeatability allows target failures but requires values and the reported noisy targets within fifteen percent",
     ):
         before := sample()
         let mut after = sample()
@@ -137,3 +140,8 @@ tests:
         after = sample()
         after.machine.cpu = .Some("different CPU")
         assert(verify(before, after).is_err())
+        after = sample()
+        after.results[4].value = "1.16x"
+        assert(
+            verify(before, after).err().expect("encode drift").to_string().contains("JSON encode"),
+        )

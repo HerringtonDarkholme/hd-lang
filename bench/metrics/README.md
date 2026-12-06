@@ -89,9 +89,9 @@ comma-separated metric groups. Focused runs upload evidence when
 `verify-repeatability` is enabled and do not append partial rows to daily
 history. The repeatability mode runs the same built compiler twice on one
 runner, then applies `metrics-verify FIRST.json SECOND.json`: every restored
-allocation, size, dead-code and memory row must have a value, and the three
-targets named in #2843 (check-cost, `list_dir!` and JSON decode) must agree
-within 15%. Other paired timing changes remain visible in the report.
+allocation, size, dead-code and memory row must have a value, and the
+targets named in #2843 and #2845 (check-cost, `list_dir!`, JSON encode
+and JSON decode) must agree within 15%. Other paired timing changes remain visible in the report.
 A target may exceed its unchanged goal and still be a valid measurement.
 
 Timing comparisons use a warm-up followed by seven interleaved repeats,
@@ -99,6 +99,14 @@ reversing their order on alternate rounds. Check-cost and throughput take
 the median of ratios computed within each repeat, so the comparison uses
 the same runner and local system state. This follows [Google Benchmark's
 interleaving guidance](https://google.github.io/benchmark/user_guide.html#random-interleaving).
+Throughput calibrates the HD large-minus-small work interval toward a 0.5-second
+sample, using a fixed pilot and at most one rebuilt fixture. Node times
+one batch of at least 0.5 seconds per paired HD sample and divides by
+the number of calls. The outer seven pairs supply the repeated samples.
+This keeps faster operations above millisecond timer resolution and
+process-startup noise; the document and per-operation throughput goal stay
+unchanged. Both encode and decode use the same sampling policy.
+
 The machine record retains the CPU model; `ubuntu-latest` alone does not
 identify a CPU. Repeatability comparisons require matching compiler,
 commit, CPU model and CPU count.
@@ -252,7 +260,7 @@ Notes on the choices:
 | `size-startup-heap`     | release Wasm size of a tiny program and of the micro cases; start to first output; peak RSS of two micro cases beyond a no-work program, against Node                                                                  | tiny ≤ 2 KB; ≤ 5 ms; ≤ 2x Node                                                                                      | size: no `.wasm` written; heap: no `/usr/bin/time` |
 | `host-call-overhead`    | a loop of `println`, `read_text!` or `FsRead.list_dir!` minus the same loop without the call                                                                                                                           | ≤ 1 µs; ≤ 10 µs; ≤ 5 µs                                                                                             | never                                              |
 | `suspension-overhead`   | a loop of `echo!(i)`, `join!` or `race!` of two ready tasks minus a loop of plain calls                                                                                                                                | ≤ 100 ns per await; ≥ 1M tasks/s                                                                                    | never                                              |
-| `serde-throughput`      | `std.encoding.json.encode` and `decode` of a 45 KB list of derived records, at 2 and 32 repeats, against Node's `JSON`                                                                                                 | ≥ 0.5x Node's MB/s                                                                                                  | never                                              |
+| `serde-throughput`      | `std.encoding.json.encode` and `decode` of a 45 KB list of derived records, at calibrated repeat counts, against Node's `JSON`                                                                                                 | ≥ 0.5x Node's MB/s                                                                                                  | never                                              |
 | `text-throughput`       | `StringBuilder` building, `split` and `Regex.find_all` over `word-I` text, at two sizes, against Node                                                                                                                  | ≥ 0.5x Node's MB/s                                                                                                  | never                                              |
 | `dead-code`             | release size of the 1k and 10k generated packages with an executable that calls every module; a std-free program with and without unused `use` of 5 std modules                                                        | re-based after spike S7 measures real section sizes (the script still gates ≤ 10 KB per 1,000 lines); no unused std | never                                              |
 | `long-run-memory`       | RSS of a simulated JSON service, sampled 30 times over 60 s (10 min with `--long`)                                                                                                                                     | growth after the first quarter ≤ 10 MB                                                                              | never                                              |
@@ -272,11 +280,11 @@ Notes on the choices:
   that differ only in the work: a size, a repeat count, or the call under
   test. Runs interleave after a warm-up run of each, and the value is the
   median of the paired differences.
-- **Node comparisons** are self-timing JavaScript programs, as in
-  bench/micro: each warms up 3 times and times 7 runs in its own
-  process. So Node is measured warm, and hd by process differences; the
-  ratio favors Node by its JIT warm-up. Python, when installed, is a note
-  in `runtime`.
+- **Node comparisons** are self-timing JavaScript programs. Throughput
+  takes one warmed, duration-normalized sample per paired HD run; the
+  outer seven pairs supply the median. Runtime microbenchmarks warm up
+  three times and report seven self-timed batches in one process. Python,
+  when installed, is a note in `runtime`.
 - **Heap.** No portable heap counter exists, so `size-startup-heap` and
   `long-run-memory` use RSS, from `/usr/bin/time` or `ps`. A Node growth
   under 1 MB counts as 1 MB.

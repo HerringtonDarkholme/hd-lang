@@ -3,7 +3,7 @@
 use std.text.StringBuilder
 
 pub fn main() -> void $ Console:
-    let total: usize = 0
+    let total: u64 = 0
     let bytes: usize = 0
     let repeat: i64 = 1 # param: repeat
     for _ in 0..repeat:
@@ -13,5 +13,5 @@ pub fn main() -> void $ Console:
             builder.push("word-${i} ")
         text := builder.build()
         bytes = text.len()
-        total = total + bytes
+        total = total + u64(bytes)
     println("bytes=${bytes} total=${total}")
