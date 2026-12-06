@@ -44,6 +44,7 @@ mod origins;
 mod rt;
 mod scan;
 mod static_data;
+pub use static_data::DataRank;
 pub mod suspension_work;
 mod tables;
 mod tail;
@@ -224,6 +225,9 @@ pub struct Input<'a> {
     pub shim: &'a ShimFn<'a>,
     /// An item's stable path, for function names.
     pub path: &'a (dyn Fn(DefId) -> String + Sync),
+    /// The rank of an item's package, which orders the static data its
+    /// instances name ([`DataRank`]).
+    pub data_rank: &'a (dyn Fn(DefId) -> DataRank + Sync),
     /// Declared package host roots, and identities for their returned handles.
     pub package_host: &'a (dyn Fn(DefId) -> Option<hd_host_abi::schema::Identity> + Sync),
     pub package_trait: &'a (dyn Fn(DefId) -> Option<hd_host_abi::schema::Identity> + Sync),
@@ -814,6 +818,7 @@ fn link(
         env: input.env,
         shim: input.shim,
         path: input.path,
+        data_rank: input.data_rank,
         package_host: input.package_host,
         package_trait: input.package_trait,
         package_selectors: input.package_selectors,
@@ -1013,8 +1018,9 @@ fn link_prepared(
     for (id, _, emitted, _) in units {
         // ruled out: `par_each_mut` runs every unit.
         let emitted = emit::required(emitted, "an emitted unit");
+        let rank = (input.data_rank)(input.collected.table.item[id.idx()]);
         let f = m
-            .merge(emitted, |m| emit::instance(input, m, id))
+            .merge(emitted, rank, |m| emit::instance(input, m, id))
             .map_err(|error| {
                 locate_layout_error(error, || {
                     input

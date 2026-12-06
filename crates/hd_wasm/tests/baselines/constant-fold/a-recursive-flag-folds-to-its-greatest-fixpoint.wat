@@ -2,7 +2,7 @@
 (module
   (func $entry (param $n i32) (result i32 i32)
     ;; 35 |     pick::[Node](n)
-    i32.const 65 ;; &"fast"
+    i32.const 191 ;; &"fast"
     i32.const 4
   )
 )

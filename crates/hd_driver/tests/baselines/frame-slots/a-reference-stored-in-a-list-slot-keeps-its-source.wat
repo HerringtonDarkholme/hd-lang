@@ -266,7 +266,7 @@
       end
       i32.const 0
       local.set $offset'2
-      i32.const 65 ;; &"j"
+      i32.const 356 ;; &"j"
       i32.const 1
       local.set $text.1
       local.set $text.0

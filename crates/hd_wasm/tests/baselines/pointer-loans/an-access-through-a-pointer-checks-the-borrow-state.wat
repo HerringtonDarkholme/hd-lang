@@ -56,7 +56,7 @@
       local.get $t
       local.set $held
     ;; 31 |     other.lead = box(User { name: "d", age: +0 })
-      i32.const 16 ;; &"d"
+      i32.const 553 ;; &"d"
       i32.const 1
       i32.const 0
       local.set $t2
@@ -102,7 +102,7 @@
       local.get $t3
       call $rt:release_ref'1
     ;; 32 |     *held = box(User { name: "c", age: +0 })
-      i32.const 17 ;; &"c"
+      i32.const 554 ;; &"c"
       i32.const 1
       i32.const 0
       local.set $t2
@@ -162,7 +162,7 @@
   (func $plain (param $p i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     ;; 47 |     p.name = "b"
     block
-      i32.const 18 ;; &"b"
+      i32.const 555 ;; &"b"
       i32.const 1
       local.set $t0
       local.set $t1
@@ -390,7 +390,7 @@
         call $rt:panic'2
         unreachable
       end
-      i32.const 18 ;; &"b"
+      i32.const 555 ;; &"b"
       i32.const 1
       local.set $t0
       local.set $t4

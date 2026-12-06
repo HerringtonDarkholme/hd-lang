@@ -85,7 +85,7 @@
       i32.add
       call $make
       local.get $t0
-      i32.const 64 ;; &"n"
+      i32.const 281 ;; &"n"
       i32.store $heap
       local.get $t0
       i32.const 1
@@ -105,7 +105,7 @@
       local.set $t3
     ;; 71 |     println("${b.f16} ${moved_on(n, true)} ${loud_on(l, false)}")
       local.get $b
-      i32.const 64 ;; &"n"
+      i32.const 64
       i32.add
       local.set $b
       local.get $b
@@ -424,7 +424,7 @@
           br 0
         end
       end
-      i32.const 65 ;; &" "
+      i32.const 282 ;; &" "
       i32.const 1
       local.set $b
       local.set $offset'4
@@ -478,7 +478,7 @@
           br 0
         end
       end
-      i32.const 65 ;; &" "
+      i32.const 282 ;; &" "
       i32.const 1
       local.set $b
       local.set $t2

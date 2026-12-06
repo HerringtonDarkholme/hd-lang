@@ -159,6 +159,40 @@ fn release_unit_edits_emit_only_their_readers_at_50_functions() {
     assert_eq!(warm.wasm, fresh.wasm);
 }
 
+/// The function bodies of `wasm`, in order.
+fn bodies(wasm: &[u8]) -> Vec<&[u8]> {
+    wasmparser::Parser::new(0)
+        .parse_all(wasm)
+        .filter_map(|p| match p.expect("a linked module parses") {
+            wasmparser::Payload::CodeSectionEntry(body) => {
+                let at = |k: u64| usize::try_from(k).expect("a body inside the module");
+                Some(&wasm[at(body.range().start)..at(body.range().end)])
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Static data is laid out by package, std's before the program's, the
+/// most aligned first (#2826): an edit that lengthens the program's
+/// string changes only the body that reads it, where a layout in request
+/// order moved every string requested after it.
+#[test]
+fn a_longer_string_changes_only_the_body_that_reads_it() {
+    let level = OptLevel::Optimized;
+    let build = |note: &str| {
+        let out = build_at(&MemoryStore::default(), &release_program(5, note), level);
+        out.wasm.expect("a module")
+    };
+    let (short, long) = (build("\"a\""), build("\"a much longer note than before\""));
+    let (short, long) = (bodies(&short), bodies(&long));
+    assert_eq!(short.len(), long.len());
+    let changed = short.iter().zip(&long).filter(|(a, b)| a != b).count();
+    assert!(short.len() > 50, "{}", short.len());
+    // `note`'s, which reads it: 10 of 56 in request order.
+    assert_eq!(changed, 1, "{changed} of {} bodies changed", short.len());
+}
+
 #[test]
 fn unit_edits_emit_only_their_readers_at_5_functions() {
     edits_emit_only_their_readers(5);

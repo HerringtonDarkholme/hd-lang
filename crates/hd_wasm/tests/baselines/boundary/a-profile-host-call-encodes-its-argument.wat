@@ -24,7 +24,7 @@
       local.set $provider0
       i32.const 0
       local.set $provider0.vtable
-      i32.const 65 ;; &"ada"
+      i32.const 284 ;; &"ada"
       i32.const 3
       i32.const 7
       local.set $provider0

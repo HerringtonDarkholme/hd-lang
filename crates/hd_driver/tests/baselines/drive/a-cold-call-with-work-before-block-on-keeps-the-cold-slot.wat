@@ -59,7 +59,7 @@
       i32.add
       local.set $text.1
       local.get $text.1
-      i32.const 65 ;; &"started"
+      i32.const 296 ;; &"started"
       i32.store $heap offset=16
       local.get $text.1
       i32.const 7

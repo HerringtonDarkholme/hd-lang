@@ -27,9 +27,9 @@
         i32.ge_u
         if
     ;; 26 |             panic_with("index", "index")
-          i32.const 73 ;; &"index"
+          i32.const 199 ;; &"index"
           i32.const 5
-          i32.const 73 ;; &"index"
+          i32.const 199 ;; &"index"
           i32.const 5
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)

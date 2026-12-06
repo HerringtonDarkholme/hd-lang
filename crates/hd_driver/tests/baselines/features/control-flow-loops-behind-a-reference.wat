@@ -17,7 +17,7 @@
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $"impl Parser.snapshot" (param $self i32) (param $n i32) (result i32) (local $last i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 26 |         let mut last: List[usize] = []
-    i32.const 72 ;; &empty-buffer
+    i32.const 432 ;; &empty-buffer
     local.set $last
     ;; 27 |         for i in 0..n:
     block
@@ -206,10 +206,10 @@
     i32.const 8
     i32.add
     local.tee $p
-    i32.const 72 ;; &empty-buffer
+    i32.const 432 ;; &empty-buffer
     i32.store $heap
     local.get $p
-    i32.const 72 ;; &empty-buffer
+    i32.const 432 ;; &empty-buffer
     i32.store $heap offset=4
     local.get $p
     i32.const 0

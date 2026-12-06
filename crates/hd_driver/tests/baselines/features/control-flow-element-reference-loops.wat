@@ -113,7 +113,7 @@
         local.get $p
         i32.const 0
         i32.store $heap offset=4
-        i32.const 65 ;; &"!"
+        i32.const 280 ;; &"!"
         i32.const 1
         call $rt:str_append
         local.set $t2

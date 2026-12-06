@@ -56,7 +56,7 @@
       local.get $self
       i32.add
       local.tee $t3
-      i32.const 16 ;; &"cannot read "
+      i32.const 16
       local.set $t1
       if
         local.get $t3
@@ -88,7 +88,7 @@
       i32.const 1
       i32.eq
       if (result i32)
-        i32.const 28 ;; &"bad config"
+        i32.const 328 ;; &"bad config"
         i32.const 10
         local.set $t3
       else
@@ -110,7 +110,7 @@
           local.tee $self
           local.get $t3
           i32.const 0
-          i32.const 38 ;; &"not found: "
+          i32.const 338 ;; &"not found: "
           i32.const 11
           call $"impl StringBuilder.value_text"
           local.get $self
@@ -126,7 +126,7 @@
           end
           local.get $self
         else
-          i32.const 49 ;; &"Busy"
+          i32.const 349 ;; &"Busy"
           i32.const 4
           local.set $t3
         end
@@ -264,7 +264,7 @@
         call $rt:release_ref
       end
     ;; 30 |         @source
-      i32.const 352 ;; &vtable[]
+      i32.const 296 ;; &vtable[]
     ;; 27 |     @error("cannot read $path")
       local.set $self
     else
@@ -293,7 +293,7 @@
           call $rt:release_ref
         end
     ;; 35 |         @from
-        i32.const 364 ;; &vtable[]
+        i32.const 308 ;; &vtable[]
     ;; 33 |     @error("bad config")
         local.set $t3
       else
@@ -425,7 +425,7 @@
       end
       local.get $t2
     else
-      i32.const 49 ;; &"Busy"
+      i32.const 349 ;; &"Busy"
       i32.const 4
       local.set $t1
     end

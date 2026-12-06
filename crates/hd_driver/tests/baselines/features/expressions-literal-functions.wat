@@ -30,7 +30,7 @@
     local.tee $t2
     local.get $t1
     i32.const 0
-    i32.const 65 ;; &"#"
+    i32.const 235 ;; &"#"
     i32.const 1
     call $"impl StringBuilder.value_text"
     local.get $t2
@@ -59,7 +59,7 @@
     i32.store $heap offset=4
     local.get $t.raw_parts
     local.tee $t.values
-    i32.const 66 ;; &"<"
+    i32.const 236 ;; &"<"
     i32.store $heap offset=16
     local.get $t.values
     i32.const 1
@@ -68,7 +68,7 @@
     i32.const 8
     i32.add
     local.tee $t.values
-    i32.const 67 ;; &">"
+    i32.const 237 ;; &">"
     i32.store $heap offset=16
     local.get $t.values
     i32.const 1
@@ -102,7 +102,7 @@
     i32.store $heap offset=4
     local.get $t0
     local.tee $t1
-    i32.const 68 ;; &"select * from users where id = "
+    i32.const 238 ;; &"select * from users where id = "
     i32.store $heap offset=16
     local.get $t1
     i32.const 31

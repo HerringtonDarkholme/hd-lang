@@ -120,7 +120,7 @@
     ;; 40 |     walk(root, &mut total)
     local.get $root
     local.get $total
-    i32.const 396 ;; &vtable[rt:dyn_slot]
+    i32.const 356 ;; &vtable[rt:dyn_slot]
     call $walk
     ;; 39 |     let mut total = Total { sum: 0 }
     local.get $t0
@@ -131,7 +131,7 @@
     i32.add
     local.tee $keeper
     ;; 41 |     let mut keeper = Keeper { saved: [] }
-    i32.const 80 ;; &empty-buffer
+    i32.const 368 ;; &empty-buffer
     i32.store $heap
     ;; 42 |     save(root, &mut keeper)
     local.get $root

@@ -33,7 +33,7 @@
       call $rt:map_seed
       call $rt:map_table
       local.set $provider0
-      i32.const 65 ;; &"a"
+      i32.const 376 ;; &"a"
       local.set $provider0.vtable
       i32.const 1
       local.set $t2

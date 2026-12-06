@@ -11,10 +11,10 @@
     end
     local.get $n.0
     local.get $n.1
-    i32.const 24 ;; &empty-buffer
+    i32.const 200 ;; &empty-buffer
     local.get $n.0
     local.get $n.1
-    i32.const 24 ;; &empty-buffer
+    i32.const 200 ;; &empty-buffer
   )
   (func $make_tuple (param $n.0 i32) (param $n.1 i32) (param $t i32) (result i32 i32 i32)
     ;; 19 |     (n, t)

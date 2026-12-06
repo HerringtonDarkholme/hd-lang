@@ -248,7 +248,10 @@ runtime can change its representation without breaking a program.
   one empty string, immortal constants, vtables and type descriptors,
   all placed by link in one active data segment. Its pages are marked
   static in the page table, so a count update through an address in them
-  does nothing.
+  does nothing. Code names it by data symbol and offset until encoding
+  (`static_data::lay_out`), which places the toolchain's data, then the
+  dependencies', the vtables and the root package's, each by alignment
+  then first request: an edit moves only its own package's later data.
 - **Pages** are Wasm's 64 KiB pages. The heap grows with `memory.grow`
   on memory 0 and never shrinks: a program's footprint is its high-water
   mark.

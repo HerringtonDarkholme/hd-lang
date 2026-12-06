@@ -30,7 +30,7 @@
       i32.const 0
     else
       i32.const 1
-      i32.const 66 ;; &"empty"
+      i32.const 192 ;; &"empty"
       i32.const 5
       local.set $t0
       local.set $t1
@@ -62,7 +62,7 @@
       i32.const 0
     else
       i32.const 1
-      i32.const 66 ;; &"empty"
+      i32.const 192 ;; &"empty"
       i32.const 5
       local.set $t0
       local.set $t1
@@ -93,7 +93,7 @@
       i32.const 0
     else
       i32.const 1
-      i32.const 66 ;; &"empty"
+      i32.const 192 ;; &"empty"
       i32.const 5
       local.set $t0
       local.set $t1

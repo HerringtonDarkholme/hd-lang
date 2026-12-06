@@ -55,7 +55,7 @@
     i32.const 8
     i32.add
     local.tee $trail
-    i32.const 128 ;; &empty-buffer
+    i32.const 432 ;; &empty-buffer
     i32.store $heap
     local.get $trail
     i32.const 0

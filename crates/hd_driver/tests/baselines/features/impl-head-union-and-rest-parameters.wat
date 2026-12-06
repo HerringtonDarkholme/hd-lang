@@ -53,7 +53,7 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 113 ;; &"a"
+      i32.const 468 ;; &"a"
       i32.const 1
       local.set $union.1
       local.set $union.0
@@ -69,7 +69,7 @@
       local.get $offset'2
       local.set $offset'1
       local.get $offset'1
-      i32.const 113 ;; &"a"
+      i32.const 468 ;; &"a"
       i32.store $heap offset=16
       local.get $offset'1
       i32.const 1
@@ -79,7 +79,7 @@
       i32.add
       local.set $offset'1
       local.get $offset'1
-      i32.const 114 ;; &"b"
+      i32.const 469 ;; &"b"
       i32.store $heap offset=16
       local.get $offset'1
       i32.const 1
@@ -257,7 +257,7 @@
           br 0
         end
       end
-      i32.const 115 ;; &" "
+      i32.const 470 ;; &" "
       i32.const 1
       local.set $union.1
       local.set $offset'3

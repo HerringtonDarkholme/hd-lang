@@ -5,7 +5,7 @@
   (func $cell (result i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 12 |     box(Cell { value: "a" })
     block
-      i32.const 16 ;; &"a"
+      i32.const 228 ;; &"a"
       i32.const 1
       local.set $t0
       local.set $t1

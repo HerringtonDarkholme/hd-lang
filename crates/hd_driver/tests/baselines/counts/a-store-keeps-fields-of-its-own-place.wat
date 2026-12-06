@@ -121,7 +121,7 @@
     call $rt:map_seed
     call $rt:map_table
     local.set $shared
-    i32.const 65 ;; &"a"
+    i32.const 509 ;; &"a"
     i32.const 1
     local.get $shared
     i64.load $heap offset=24
@@ -129,14 +129,14 @@
     local.set $o.item.depots
     local.get $shared
     local.get $o.item.depots
-    i32.const 65 ;; &"a"
+    i32.const 509 ;; &"a"
     i32.const 1
     call $rt:map_find
     local.set $o.item.batches
     local.get $shared
     local.get $o.item.depots
     local.get $o.item.batches
-    i32.const 65 ;; &"a"
+    i32.const 509 ;; &"a"
     i32.const 1
     i64.const 1
     call $rt:map_put
@@ -207,7 +207,7 @@
     call $rt:map_seed
     call $rt:map_table
     local.set $o.item.batches
-    i32.const 65 ;; &"a"
+    i32.const 509 ;; &"a"
     i32.const 1
     local.get $o.item.batches
     i64.load $heap offset=24
@@ -215,7 +215,7 @@
     local.set $t1
     local.get $o.item.batches
     local.get $t1
-    i32.const 65 ;; &"a"
+    i32.const 509 ;; &"a"
     i32.const 1
     call $rt:map_find
     local.set $t2
@@ -223,7 +223,7 @@
     local.get $o.item.batches
     local.get $t1
     local.get $t2
-    i32.const 65 ;; &"a"
+    i32.const 509 ;; &"a"
     i32.const 1
     i64.const 1
     call $rt:map_put
@@ -278,7 +278,7 @@
     local.get $o.item.batches
     local.get $o.item.depots
     i32.const 1
-    i32.const 66 ;; &"t"
+    i32.const 510 ;; &"t"
     i32.const 1
     call $"release_value[Outer]"
     local.get $t1
@@ -434,7 +434,7 @@
     call $rt:map_seed
     call $rt:map_table
     local.set $t1
-    i32.const 65 ;; &"a"
+    i32.const 509 ;; &"a"
     i32.const 1
     local.get $t1
     i64.load $heap offset=24
@@ -442,14 +442,14 @@
     local.set $t2
     local.get $t1
     local.get $t2
-    i32.const 65 ;; &"a"
+    i32.const 509 ;; &"a"
     i32.const 1
     call $rt:map_find
     local.set $t3
     local.get $t1
     local.get $t2
     local.get $t3
-    i32.const 65 ;; &"a"
+    i32.const 509 ;; &"a"
     i32.const 1
     i64.const 1
     call $rt:map_put
@@ -461,7 +461,7 @@
     ;; 30 |     let mut o = Outer { item: Item { batches: [0], depots: { "a": 1 }, r: 0 }, tag: "t" }
     local.get $t1
     i32.const 1
-    i32.const 66 ;; &"t"
+    i32.const 510 ;; &"t"
     ;; 32 |     o.item.r + o.item.batches.len()
     i32.const 1
     call $"release_value[Outer]"

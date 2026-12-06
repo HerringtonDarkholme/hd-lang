@@ -45,7 +45,7 @@
   (func $"impl Read for Empty.read" (param $t0 i32) (param $t1 i32) (result i32 i32 i32)
     ;; (no span)
     i32.const 11
-    i32.const 80 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     i32.const 0
   )
 )
@@ -141,7 +141,7 @@
   (func $"impl Read for Empty.read" (param $t0 i32) (param $t1 i32) (result i32 i32 i32)
     ;; (no span)
     i32.const 11
-    i32.const 80 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     i32.const 0
   )
 )

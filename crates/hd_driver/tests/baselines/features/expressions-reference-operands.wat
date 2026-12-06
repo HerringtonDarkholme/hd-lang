@@ -10,7 +10,7 @@
     i32.load $heap
     local.get $name
     i32.load $heap offset=4
-    i32.const 16 ;; &"ada"
+    i32.const 207 ;; &"ada"
     i32.const 3
     call $rt:str_eq
   )

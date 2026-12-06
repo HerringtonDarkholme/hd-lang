@@ -57,7 +57,7 @@
       local.set $t3
       local.get $t3
       local.get $t2
-      i32.const 117 ;; &"/"
+      i32.const 149 ;; &"/"
       i32.const 1
       call $rt:str_eq
       local.set $t4
@@ -112,7 +112,7 @@
       end
       local.get $t4
       if
-        i32.const 117 ;; &"/"
+        i32.const 149 ;; &"/"
         i32.const 1
         local.set $t4
         local.set $t5
@@ -175,7 +175,7 @@
             block
               local.get $t7
               local.get $t8
-              i32.const 65 ;; &"."
+              i32.const 97 ;; &"."
               i32.const 1
               call $rt:str_eq
               local.set $t2
@@ -185,7 +185,7 @@
               else
                 local.get $t7
                 local.get $t8
-                i32.const 118 ;; &".."
+                i32.const 150 ;; &".."
                 i32.const 2
                 call $rt:str_eq
                 local.set $t2
@@ -198,7 +198,7 @@
               end
               unreachable
             end
-            i32.const 120 ;; &"%2E"
+            i32.const 152 ;; &"%2E"
             i32.const 3
             local.set $t2
             local.set $t3
@@ -206,7 +206,7 @@
             call $retain
             br 2
           end
-          i32.const 123 ;; &"%2E%2E"
+          i32.const 155 ;; &"%2E%2E"
           i32.const 6
           local.set $t2
           local.set $t3
@@ -334,7 +334,7 @@
           local.set $t3
           br 1
         end
-        i32.const 129 ;; &"encoded path preserves UTF-8"
+        i32.const 161 ;; &"encoded path preserves UTF-8"
         i32.const 28
         i32.const 11
         call_indirect $table0 (param i32 i32)
@@ -410,7 +410,7 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 168 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.set $t1
       local.get $t0
       i64.const 0
@@ -591,7 +591,7 @@
               local.set $t10
               br 1
             end
-            i32.const 192 ;; &"URI encoding contains only ASCII"
+            i32.const 189 ;; &"URI encoding contains only ASCII"
             i32.const 32
             i32.const 11
             call_indirect $table0 (param i32 i32)
@@ -636,7 +636,7 @@
       i32.add
       local.set $text
       local.get $text
-      i32.const 320 ;; &"a/b +"
+      i32.const 1556 ;; &"a/b +"
       i32.store $heap
       local.get $text
       i32.const 5
@@ -696,7 +696,7 @@
       local.get $t1
       local.get $text
       local.get $component
-      i32.const 325 ;; &"encoded component"
+      i32.const 1561 ;; &"encoded component"
       i32.const 17
       call $"impl[T, E < Display] Result[T, E].expect[string, std.url.UrlError]"
       local.set $component
@@ -721,12 +721,12 @@
       i32.sub
       local.tee $component
       global.set $stack
-      i32.const 342 ;; &"https://host/a/"
+      i32.const 1578 ;; &"https://host/a/"
       i32.const 15
       local.get $component
       call $"impl Url.parse"
       local.get $component
-      i32.const 357 ;; &"URL"
+      i32.const 1593 ;; &"URL"
       i32.const 3
       local.get $t0
       i32.const 8
@@ -748,7 +748,7 @@
       local.get $component
       local.set $text
       local.get $text
-      i32.const 360 ;; &"a/b"
+      i32.const 1596 ;; &"a/b"
       i32.const 3
       call $"impl Url.push_segment"
       i32.const 0
@@ -880,7 +880,7 @@
       local.get $component
       local.set $text
       local.get $text
-      i32.const 363 ;; &"|"
+      i32.const 1599 ;; &"|"
       i32.const 1
       call $"impl[T < Display] List[T].join[string]"
       local.set $t1
@@ -941,13 +941,13 @@
       end
       local.get $t3
       if
-        i32.const 168 ;; &empty-buffer
+        i32.const 24 ;; &empty-buffer
         local.set $t3
         local.get $t2
         call $rt:release_ref'1
         br 1
       end
-      i32.const 117 ;; &"/"
+      i32.const 149 ;; &"/"
       i32.const 1
       local.set $t3
       local.set $t4
@@ -1023,9 +1023,9 @@
         i32.const 0
         local.set $t1
       end
-      i32.const 168 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.set $t1
-      i32.const 117 ;; &"/"
+      i32.const 149 ;; &"/"
       i32.const 1
       local.set $t2
       local.set $t5
@@ -1125,7 +1125,7 @@
                   local.set $t4
                   i32.const 0
                   local.set $t2
-                  i32.const 168 ;; &empty-buffer
+                  i32.const 24 ;; &empty-buffer
                   local.set $t4
                   br 1
                 else
@@ -1179,7 +1179,7 @@
                   local.set $t5
                   br 1
                 end
-                i32.const 474 ;; &"encoded path segment preserves UTF-8"
+                i32.const 427 ;; &"encoded path segment preserves UTF-8"
                 i32.const 36
                 i32.const 11
                 call_indirect $table0 (param i32 i32)
@@ -1307,7 +1307,7 @@
               br 0
             end
           end
-          i32.const 168 ;; &empty-buffer
+          i32.const 24 ;; &empty-buffer
           local.set $t1
           i32.const 0
           local.set $t2
@@ -1847,7 +1847,7 @@
     i32.const 8
     i32.add
     local.tee $t1
-    i32.const 80 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     i32.store $heap
     local.get $t2
     local.get $t3
@@ -1953,7 +1953,7 @@
         end
         br 1
       end
-      i32.const 104 ;; &"URI encoding contains only ASCII"
+      i32.const 98 ;; &"URI encoding contains only ASCII"
       i32.const 32
       i32.const 5
       call_indirect $table0 (param i32 i32)
@@ -1974,7 +1974,7 @@
       local.set $t1
       local.tee $t2
       local.get $t1
-      i32.const 190 ;; &"/"
+      i32.const 184 ;; &"/"
       i32.const 1
       call $rt:str_eq
       i32.eqz
@@ -2030,7 +2030,7 @@
           br 2
         end
       end
-      i32.const 190 ;; &"/"
+      i32.const 184 ;; &"/"
       i32.const 1
       local.set $t5
       local.set $t4
@@ -2048,13 +2048,13 @@
           block
             local.get $t6
             local.get $t7
-            i32.const 65 ;; &"."
+            i32.const 97 ;; &"."
             i32.const 1
             call $rt:str_eq
             br_if 0
             local.get $t6
             local.get $t7
-            i32.const 191 ;; &".."
+            i32.const 185 ;; &".."
             i32.const 2
             call $rt:str_eq
             i32.eqz
@@ -2062,13 +2062,13 @@
             br 1
             unreachable
           end
-          i32.const 193 ;; &"%2E"
+          i32.const 187 ;; &"%2E"
           i32.const 3
           local.set $t1
           local.set $t2
           br 2
         end
-        i32.const 196 ;; &"%2E%2E"
+        i32.const 190 ;; &"%2E%2E"
         i32.const 6
         local.set $t1
         local.set $t2
@@ -2145,7 +2145,7 @@
         end
         br 1
       end
-      i32.const 202 ;; &"encoded path preserves UTF-8"
+      i32.const 196 ;; &"encoded path preserves UTF-8"
       i32.const 28
       i32.const 5
       call_indirect $table0 (param i32 i32)
@@ -2211,7 +2211,7 @@
     i32.const 8
     i32.add
     local.tee $t1
-    i32.const 80 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     i32.store $heap
     local.get $t2
     i32.load $heap
@@ -2319,7 +2319,7 @@
         end
         br 1
       end
-      i32.const 104 ;; &"URI encoding contains only ASCII"
+      i32.const 98 ;; &"URI encoding contains only ASCII"
       i32.const 32
       i32.const 5
       call_indirect $table0 (param i32 i32)
@@ -2348,7 +2348,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 327 ;; &"a/b +"
+    i32.const 1448 ;; &"a/b +"
     i32.const 5
     i32.const 1
     call $std/url_internal/url_encode_component'1
@@ -2370,7 +2370,7 @@
     local.get $t1
     local.get $text.0
     local.get $text.1
-    i32.const 332 ;; &"encoded component"
+    i32.const 1453 ;; &"encoded component"
     i32.const 17
     call $"impl[T, E < Display] Result[T, E].expect[string, std.url.UrlError]"
     local.set $t3
@@ -2406,7 +2406,7 @@
     i32.sub
     local.tee $text.1
     global.set $stack
-    i32.const 349 ;; &"https://host/a/"
+    i32.const 1470 ;; &"https://host/a/"
     i32.const 15
     local.get $text.1
     call $"impl Url.parse"
@@ -2555,7 +2555,7 @@
     local.get $text.1
     i32.store8 $heap offset=76
     local.get $t20
-    i32.const 364 ;; &"URL"
+    i32.const 1485 ;; &"URL"
     i32.const 3
     local.get $t0
     i32.const 8
@@ -2596,7 +2596,7 @@
     i32.add
     local.tee $text.1
     ;; 14 |     url.push_segment("a/b")
-    i32.const 367 ;; &"a/b"
+    i32.const 1488 ;; &"a/b"
     i32.const 3
     call $"impl Url.push_segment"
     ;; 15 |     println(url.to_string())
@@ -2666,7 +2666,7 @@
       call $"release_value[std.url.Url]"
     end
     local.get $text.0
-    i32.const 370 ;; &"|"
+    i32.const 1491 ;; &"|"
     i32.const 1
     call $"impl[T < Display] List[T].join[string]"
     local.set $text.1
@@ -2710,7 +2710,7 @@
       local.get $t1
       call $rt:str_to_bytes
       local.set $t0
-      i32.const 80 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.set $t1
       block
         loop
@@ -3212,7 +3212,7 @@
         else
           call $skipped_test
         end
-        i32.const 80 ;; &empty-buffer
+        i32.const 24 ;; &empty-buffer
         local.set $t2
         br 1
       end
@@ -3223,7 +3223,7 @@
         if
           local.get $t2
           local.get $t1
-          i32.const 190 ;; &"/"
+          i32.const 184 ;; &"/"
           i32.const 1
           i32.const 0
           call $bytes_match
@@ -3248,10 +3248,10 @@
         local.get $t1
         local.set $t3
       end
-      i32.const 80 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.set $t2
       local.get $t3
-      i32.const 190 ;; &"/"
+      i32.const 184 ;; &"/"
       i32.const 1
       call $split_searcher
       local.set $t1
@@ -3337,7 +3337,7 @@
                   end
                   br 1
                 end
-                i32.const 514 ;; &"encoded path segment preserves UTF-8"
+                i32.const 464 ;; &"encoded path segment preserves UTF-8"
                 i32.const 36
                 i32.const 5
                 call_indirect $table0 (param i32 i32)
@@ -3422,7 +3422,7 @@
       i32.load $heap offset=4
       call $rt:str_to_bytes
       local.set $t0
-      i32.const 80 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.set $t1
       block
         loop

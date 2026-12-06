@@ -91,7 +91,7 @@
           local.get $offset
           i32.eqz
           if
-            i32.const 64 ;; &"n"
+            i32.const 455 ;; &"n"
             i32.const 1
             local.set $provider0
             local.set $provider0.vtable
@@ -606,7 +606,7 @@
           local.get $frame
           local.get $frame
           i32.load $heap offset=12
-          i32.const 64 ;; &"n"
+          i32.const 64
           i32.or
           i32.store $heap offset=12
         end
@@ -642,7 +642,7 @@
       local.get $frame
       local.get $frame
       i32.load $heap offset=12
-      i32.const 64 ;; &"n"
+      i32.const 64
       i32.or
       i32.store $heap offset=12
       local.get $frame
@@ -828,7 +828,7 @@
   (func $change'2 (param $n i32) (result i32) (local $self.1 i32) (local $self.0 i32) (local $t0 i32)
     ;; 13 |     n.text = "m"
     block
-      i32.const 114 ;; &"m"
+      i32.const 505 ;; &"m"
       i32.const 1
       local.set $self.1
       local.set $self.1

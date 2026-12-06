@@ -51,7 +51,7 @@
     i32.load $heap offset=4
     local.set $env
     block
-      i32.const 113 ;; &"b"
+      i32.const 744 ;; &"b"
       i32.const 1
       local.set $ctx
       local.set $t0
@@ -198,7 +198,7 @@
     i32.load $heap offset=4
     local.set $env
     block
-      i32.const 114 ;; &"f"
+      i32.const 745 ;; &"f"
       i32.const 1
       local.set $ctx
       local.set $t0
@@ -319,7 +319,7 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 115 ;; &"a"
+      i32.const 746 ;; &"a"
       i32.const 1
       local.set $ps
       local.set $change.0
@@ -595,7 +595,7 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 116 ;; &"e"
+      i32.const 747 ;; &"e"
       i32.const 1
       local.set $change.0
       local.set $h

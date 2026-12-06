@@ -77,7 +77,7 @@
         call $rt:panic
         unreachable
       end
-      i32.const 65 ;; &"b"
+      i32.const 283 ;; &"b"
       i32.const 1
       local.set $t3
       local.set $t4

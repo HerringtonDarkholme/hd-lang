@@ -197,7 +197,7 @@
       local.get $t0
       i32.load $heap
       local.get $t0
-      i32.const 80 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       i32.store $heap
       local.tee $t0
       if

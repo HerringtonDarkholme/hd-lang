@@ -9,7 +9,7 @@
   (func $through_function (param $text.0 i32) (param $text.1 i32) (result i32 i32) (local $slice_fn i32) (local $t0 i32)
     ;; 14 |     slice_fn := bytes_slice
     block
-      i32.const 664 ;; &vtable[std/rt.bytes/bytes_slice#adapter]
+      i32.const 276 ;; &vtable[std/rt.bytes/bytes_slice#adapter]
       local.set $slice_fn
     ;; 15 |     slice_fn(text, 0, 1)
       local.get $slice_fn

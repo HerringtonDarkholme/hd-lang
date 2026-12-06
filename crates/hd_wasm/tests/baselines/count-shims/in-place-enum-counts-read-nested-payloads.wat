@@ -7,8 +7,8 @@
     ;; 29 |     *value = .Err("gone")
     block
       i32.const 3
-      i32.const 65 ;; &"gone"
-      i32.const 65 ;; &"gone"
+      i32.const 267 ;; &"gone"
+      i32.const 267 ;; &"gone"
       i64.extend_i32_u
       i32.const 4
       i64.extend_i32_u

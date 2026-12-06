@@ -33,7 +33,7 @@
     call $rt:map_seed
     call $rt:map_table'1
     local.set $t0
-    i32.const 65 ;; &"inner"
+    i32.const 325 ;; &"inner"
     i32.const 5
     local.get $t0
     i64.load $heap offset=24
@@ -41,14 +41,14 @@
     local.set $t2
     local.get $t0
     local.get $t2
-    i32.const 65 ;; &"inner"
+    i32.const 325 ;; &"inner"
     i32.const 5
     call $rt:map_find
     local.set $t3
     local.get $t0
     local.get $t2
     local.get $t3
-    i32.const 65 ;; &"inner"
+    i32.const 325 ;; &"inner"
     i32.const 5
     i32.const 1
     call $rt:map_put'1
@@ -57,7 +57,7 @@
     call $rt:map_seed
     call $rt:map_table'2
     local.set $t2
-    i32.const 70 ;; &"outer"
+    i32.const 330 ;; &"outer"
     i32.const 5
     local.get $t2
     i64.load $heap offset=24
@@ -65,14 +65,14 @@
     local.set $t3
     local.get $t2
     local.get $t3
-    i32.const 70 ;; &"outer"
+    i32.const 330 ;; &"outer"
     i32.const 5
     call $rt:map_find
     local.set $t4
     local.get $t2
     local.get $t3
     local.get $t4
-    i32.const 70 ;; &"outer"
+    i32.const 330 ;; &"outer"
     i32.const 5
     local.get $t0
     call $rt:map_put'2

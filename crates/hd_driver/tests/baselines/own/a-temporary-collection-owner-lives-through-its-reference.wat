@@ -13,7 +13,7 @@
       i32.const 7
       call $source
       local.set $t0
-      i32.const 65 ;; &"key"
+      i32.const 335 ;; &"key"
       local.set $t1
       i32.const 3
       local.set $t2

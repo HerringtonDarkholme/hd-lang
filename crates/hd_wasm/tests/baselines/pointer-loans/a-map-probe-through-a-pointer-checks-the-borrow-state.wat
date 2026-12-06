@@ -23,7 +23,7 @@
       call $rt:map_seed
       call $rt:map_table
       local.set $stock
-      i32.const 65 ;; &"apple"
+      i32.const 506 ;; &"apple"
       local.set $t0
       i32.const 5
       local.set $t1
@@ -87,7 +87,7 @@
       local.get $stock
       i32.load $heap
       local.set $t0
-      i32.const 65 ;; &"apple"
+      i32.const 506 ;; &"apple"
       local.set $t2
       i32.const 5
       local.set $t3
@@ -243,7 +243,7 @@
       local.get $stock
       i32.load $heap
       local.set $t1
-      i32.const 70 ;; &"pear"
+      i32.const 511 ;; &"pear"
       local.set $t0
       i32.const 4
       local.set $t2

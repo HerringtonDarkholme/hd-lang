@@ -953,6 +953,7 @@ fn put_func(f: &Func, o: &mut Out) {
         at,
         inlined,
         coalesced,
+        data_rank: _,
     } = f;
     if body
         .iter()
@@ -1016,6 +1017,7 @@ fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
         at: Wire::get(i)?,
         inlined: Wire::get(i)?,
         coalesced: Wire::get(i)?,
+        data_rank: crate::static_data::DataRank::Toolchain,
     };
     f.rebuild_callees();
     Some(f)

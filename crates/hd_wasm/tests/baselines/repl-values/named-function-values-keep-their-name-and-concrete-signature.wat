@@ -14,7 +14,7 @@
     block
     ;; 5 | identity::[i32]
       global.get $session_data
-      i32.const 9408
+      i32.const 9344
       i32.add
       local.set $text.1
       local.get $text.1
@@ -22,13 +22,13 @@
       i32.const 0
       local.set $text.1
       global.get $session_data
-      i32.const 90
+      i32.const 9388
       i32.add
       i32.const 25
       local.set $text.1
       local.set $text.0
       global.get $session_data
-      i32.const 72
+      i32.const 9371
       i32.add
       i32.const 14
       local.set $ty.1
@@ -116,7 +116,7 @@
           local.get $ty.1
           local.get $text.1
           global.get $session_data
-          i32.const 86
+          i32.const 9385
           i32.add
           i32.const 3
           call $hd:session:1/hd.session.f.19
@@ -133,7 +133,7 @@
           call $hd:session:0/hd.session.f.78
           call $hd:rt/stdout
           global.get $session_data
-          i32.const 89
+          i32.const 9253
           i32.add
           i32.const 1
           call $hd:session:0/hd.session.f.78

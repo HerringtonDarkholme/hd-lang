@@ -299,7 +299,7 @@
     i32.const 1541459225
     i32.store $heap offset=28
     local.get $t0
-    i32.const 80 ;; &empty-buffer
+    i32.const 288 ;; &empty-buffer
     i32.store $heap offset=48
     local.get $t0
     i64.const 0
@@ -308,7 +308,7 @@
     i64.const 0
     i64.store $heap offset=40
     local.get $t0
-    i32.const 80 ;; &empty-buffer
+    i32.const 288 ;; &empty-buffer
     i32.store $heap offset=52
     ;; 14 |     _ := h.update([1u8, 2u8])
     i32.const 2

@@ -211,7 +211,7 @@
           br 0
         end
       end
-      i32.const 66 ;; &" "
+      i32.const 192 ;; &" "
       i32.const 1
       local.set $width
       local.set $offset'2

@@ -165,7 +165,7 @@
     i32.add
     local.tee $xs
     ;; 15 |     let mut xs: List[string] = []
-    i32.const 80 ;; &empty-buffer
+    i32.const 360 ;; &empty-buffer
     i32.store $heap
     ;; 18 |     add()
     local.get $s.0

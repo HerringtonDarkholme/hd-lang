@@ -216,7 +216,7 @@
             i32.load $heap offset=16
             local.set $provider1.vtable
             local.get $provider0.vtable
-            i32.const 113 ;; &"a.txt"
+            i32.const 792 ;; &"a.txt"
             i32.const 5
             local.get $provider1
             local.get $provider1.vtable
@@ -857,7 +857,7 @@
                   br 0
                 end
               end
-              i32.const 118 ;; &" "
+              i32.const 797 ;; &" "
               i32.const 1
               local.set $provider0
               local.set $offset'9
@@ -947,7 +947,7 @@
               local.set $value.0
               i32.const 0
               local.set $provider0.vtable
-              i32.const 118 ;; &" "
+              i32.const 797 ;; &" "
               i32.const 1
               local.set $provider0
               local.set $provider0.vtable
@@ -1001,7 +1001,7 @@
                   br 0
                 end
               end
-              i32.const 118 ;; &" "
+              i32.const 797 ;; &" "
               i32.const 1
               local.set $provider0
               local.set $provider0.vtable
@@ -1055,7 +1055,7 @@
                   br 0
                 end
               end
-              i32.const 118 ;; &" "
+              i32.const 797 ;; &" "
               i32.const 1
               local.set $provider0
               local.set $provider0.vtable
@@ -1262,7 +1262,7 @@
             end
             i32.const 0
             local.set $offset'1
-            i32.const 119 ;; &"error "
+            i32.const 798 ;; &"error "
             i32.const 6
             local.set $width'1
             local.set $width'2

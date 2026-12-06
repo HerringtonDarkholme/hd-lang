@@ -57,7 +57,7 @@
           br 2
         end
       end
-      i32.const 66 ;; &"saved"
+      i32.const 192 ;; &"saved"
       i32.const 5
       return
     end

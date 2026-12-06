@@ -81,7 +81,7 @@
       local.set $t2
       block
         block
-          i32.const 168 ;; &empty-buffer
+          i32.const 24 ;; &empty-buffer
           local.set $t3
           br 0
         end
@@ -256,7 +256,7 @@
       local.set $t2
       block
         block
-          i32.const 232 ;; &empty-buffer
+          i32.const 24 ;; &empty-buffer
           local.set $t3
           br 0
         end
@@ -339,7 +339,7 @@
       i32.const 0
       local.set $t0
       local.get $t1
-      i32.const 1056 ;; &vtable[]
+      i32.const 1048 ;; &vtable[]
       local.set $t0
       local.set $t2
       i32.const 0
@@ -414,7 +414,7 @@
     call $HostSettings.response_header_timeout
     local.set $t12
     local.set $t13
-    i32.const 96 ;; &empty-buffer
+    i32.const 96
     i32.const -2147483647
     call $rt:new/class-7
     local.tee $t14
@@ -427,7 +427,7 @@
     local.get $t1
     i32.store $heap offset=84
     local.get $t14
-    i32.const 96 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     i32.store $heap offset=80
     local.get $t14
     local.get $t5
@@ -466,7 +466,7 @@
     local.get $t12
     i64.store $heap offset=56
     local.get $t14
-    i32.const 548 ;; &vtable[]
+    i32.const 544 ;; &vtable[]
   )
 )
 == @build: release checked program
@@ -558,7 +558,7 @@
     local.get $t1
     i32.store $heap offset=84
     local.get $t14
-    i32.const 104 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     i32.store $heap offset=80
     local.get $t14
     local.get $t5

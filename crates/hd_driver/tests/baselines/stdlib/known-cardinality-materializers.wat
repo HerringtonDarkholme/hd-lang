@@ -26,13 +26,13 @@
   (import "fixture" "table0" (table $table0 45 funcref))
   (func $"impl[K < Eq & Hash, V] Map[K, V] #2.entries[string, i32]" (param $t1 i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32)
     ;; (no span)
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t0
     local.get $t1
     i32.load $heap
     local.tee $t2
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t2
       call $rt:list_reserve'1
       local.set $t0
@@ -130,13 +130,13 @@
   )
   (func $"finish_sorted_list[(i32, usize)]" (param $t1 i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t0
     local.get $t1
     i32.load $heap offset=8
     local.tee $t2
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t2
       call $rt:list_reserve'2
       local.set $t0
@@ -210,13 +210,13 @@
     local.get $t0
     i32.eqz
     if
-      i32.const 246 ;; &"windows: size must be positive"
+      i32.const 566 ;; &"windows: size must be positive"
       i32.const 30
-      i32.const 24
+      i32.const 24 ;; &empty-buffer
       call_indirect $table0 (param i32 i32)
       unreachable
     end
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t1
     local.get $t0
     local.get $t2
@@ -224,7 +224,7 @@
     i32.load $heap offset=4
     i32.gt_u
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       return
     end
     local.get $t2
@@ -237,7 +237,7 @@
     i32.add
     local.tee $t4
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t4
       call $rt:list_reserve'3
       local.set $t1
@@ -304,7 +304,7 @@
   )
   (func $"impl[T] List[T].take[i32]" (param $t2 i32) (param $t1 i32) (result i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; (no span)
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t0
     local.get $t1
     local.get $t2
@@ -322,7 +322,7 @@
     end
     local.get $t3
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t3
       call $rt:list_reserve'4
       local.set $t0
@@ -396,13 +396,13 @@
   )
   (func $"impl[T < Copy] UniqList[T].to_list[i32]" (param $t1 i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; (no span)
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t0
     local.get $t1
     i32.load $heap offset=8
     local.tee $t2
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t2
       call $rt:list_reserve'4
       local.set $t0
@@ -474,14 +474,14 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t1
     local.get $t2
     i32.load $heap
     i32.load $heap offset=4
     local.tee $t3
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t3
       call $rt:list_reserve'4
       local.set $t1
@@ -582,13 +582,13 @@
   )
   (func $"finish_sorted_list[string]" (param $t1 i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t0
     local.get $t1
     i32.load $heap offset=8
     local.tee $t2
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t2
       call $rt:list_reserve'5
       local.set $t0
@@ -662,25 +662,25 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 72 ;; &empty-buffer
+    i32.const 72
     i32.lt_u
     if
       call $rt:panic'2
       unreachable
     end
     global.get $stack
-    i32.const 72 ;; &empty-buffer
+    i32.const 72
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t1
     local.get $t2
     i32.load $heap
     i32.load $heap offset=4
     local.tee $t3
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t3
       call $rt:list_reserve'2
       local.set $t1
@@ -791,7 +791,7 @@
       i64.const 0
       i64.store $heap offset=16
       local.get $t0
-      i32.const 24
+      i32.const 24 ;; &empty-buffer
       i32.add
       local.tee $t3
       local.get $t5
@@ -818,7 +818,7 @@
       i32.const 1
       i32.store $heap offset=28
       local.get $t3
-      i32.const 1500 ;; &vtable[std/collections.list/impl[T] List[T].sorted_by_key#1]
+      i32.const 1320 ;; &vtable[std/collections.list/impl[T] List[T].sorted_by_key#1]
       call $"impl[T < ?Copy] UniqList[T].sort_by[(i32, usize), std.collections.list.sorted_by_key#closure1]"
       local.get $t3
       call $"finish_sorted_list[(i32, usize)]"
@@ -842,14 +842,14 @@
         call $rt:release_ref
       end
     end
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t11
     local.get $t2
     i32.load $heap
     i32.load $heap offset=4
     local.tee $t5
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t5
       call $rt:list_reserve'4
       local.set $t11
@@ -945,7 +945,7 @@
     end
     local.get $t11
     local.get $t0
-    i32.const 72 ;; &empty-buffer
+    i32.const 72
     i32.add
     global.set $stack
   )
@@ -965,14 +965,14 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t1
     local.get $t2
     i32.load $heap
     i32.load $heap offset=4
     local.tee $t3
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t3
       call $rt:list_reserve'4
       local.set $t1
@@ -1017,7 +1017,7 @@
           unreachable
         end
         local.get $t0
-        i32.const 24
+        i32.const 24 ;; &empty-buffer
         i32.add
         local.get $t6
         i32.const 0
@@ -1091,13 +1091,13 @@
   )
   (func $"finish_sorted_list[(string, i32)]" (param $t1 i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32)
     ;; (no span)
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t0
     local.get $t1
     i32.load $heap offset=8
     local.tee $t2
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t2
       call $rt:list_reserve'1
       local.set $t0
@@ -1174,13 +1174,13 @@
   )
   (func $"finish_sorted_list[i32]" (param $t1 i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; (no span)
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t0
     local.get $t1
     i32.load $heap offset=8
     local.tee $t2
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t2
       call $rt:list_reserve'4
       local.set $t0
@@ -1257,14 +1257,14 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t1
     local.get $t2
     i32.load $heap
     i32.load $heap offset=4
     local.tee $t3
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t3
       call $rt:list_reserve'4
       local.set $t1
@@ -1350,14 +1350,14 @@
   )
   (func $"impl[T] List[T].reversed[i32]" (param $t1 i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; (no span)
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t0
     local.get $t1
     i32.load $heap
     i32.load $heap offset=4
     local.tee $t2
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t2
       call $rt:list_reserve'4
       local.set $t0
@@ -1426,7 +1426,7 @@
   )
   (func $"impl[T] ListView[T].to_list[i32]" (param $t1 i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; (no span)
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t0
     local.get $t1
     i32.load $heap offset=8
@@ -1435,7 +1435,7 @@
     i32.sub
     local.tee $t2
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t2
       call $rt:list_reserve'4
       local.set $t0
@@ -1515,13 +1515,13 @@
     local.get $t0
     i32.eqz
     if
-      i32.const 904 ;; &"chunks: size must be positive"
+      i32.const 789 ;; &"chunks: size must be positive"
       i32.const 29
-      i32.const 24
+      i32.const 24 ;; &empty-buffer
       call_indirect $table0 (param i32 i32)
       unreachable
     end
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t1
     local.get $t2
     i32.load $heap
@@ -1548,7 +1548,7 @@
     end
     local.get $t3
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t3
       call $rt:list_reserve'3
       local.set $t1
@@ -1638,7 +1638,7 @@
   )
   (func $"impl[T] List[T].zip[i32, i32]" (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t0
     local.get $t1
     i32.load $heap
@@ -1658,7 +1658,7 @@
     end
     local.get $t3
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t3
       call $rt:list_reserve'2
       local.set $t0
@@ -1771,13 +1771,13 @@
   (import "fixture" "table0" (table $table0 45 funcref))
   (func $"impl[K < Eq & Hash, V] Map[K, V] #2.entries[string, i32]" (param $t1 i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32)
     ;; (no span)
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t0
     local.get $t1
     i32.load $heap
     local.tee $t2
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t2
       call $rt:list_reserve'1
       local.set $t0
@@ -1877,13 +1877,13 @@
   )
   (func $"finish_sorted_list[(i32, usize)]" (param $t1 i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t0
     local.get $t1
     i32.load $heap offset=8
     local.tee $t2
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t2
       call $rt:list_reserve'2
       local.set $t0
@@ -1957,13 +1957,13 @@
     local.get $t0
     i32.eqz
     if
-      i32.const 252 ;; &"windows: size must be positive"
+      i32.const 572 ;; &"windows: size must be positive"
       i32.const 30
-      i32.const 24
+      i32.const 24 ;; &empty-buffer
       call_indirect $table0 (param i32 i32)
       unreachable
     end
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t1
     local.get $t0
     local.get $t2
@@ -1971,7 +1971,7 @@
     i32.load $heap offset=4
     i32.gt_u
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       return
     end
     local.get $t2
@@ -1984,7 +1984,7 @@
     i32.add
     local.tee $t4
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t4
       call $rt:list_reserve'3
       local.set $t1
@@ -2051,7 +2051,7 @@
   )
   (func $"impl[T] List[T].take[i32]" (param $t2 i32) (param $t1 i32) (result i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; (no span)
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t0
     local.get $t1
     local.get $t2
@@ -2069,7 +2069,7 @@
     end
     local.get $t3
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t3
       call $rt:list_reserve'4
       local.set $t0
@@ -2143,13 +2143,13 @@
   )
   (func $"impl[T < Copy] UniqList[T].to_list[i32]" (param $t1 i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; (no span)
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t0
     local.get $t1
     i32.load $heap offset=8
     local.tee $t2
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t2
       call $rt:list_reserve'4
       local.set $t0
@@ -2221,14 +2221,14 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t1
     local.get $t2
     i32.load $heap
     i32.load $heap offset=4
     local.tee $t3
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t3
       call $rt:list_reserve'4
       local.set $t1
@@ -2333,13 +2333,13 @@
   )
   (func $"finish_sorted_list[string]" (param $t1 i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t0
     local.get $t1
     i32.load $heap offset=8
     local.tee $t2
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t2
       call $rt:list_reserve'5
       local.set $t0
@@ -2413,25 +2413,25 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 72 ;; &empty-buffer
+    i32.const 72
     i32.lt_u
     if
       call $rt:panic'2
       unreachable
     end
     global.get $stack
-    i32.const 72 ;; &empty-buffer
+    i32.const 72
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t1
     local.get $t2
     i32.load $heap
     i32.load $heap offset=4
     local.tee $t3
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t3
       call $rt:list_reserve'2
       local.set $t1
@@ -2542,7 +2542,7 @@
       i64.const 0
       i64.store $heap offset=16
       local.get $t0
-      i32.const 24
+      i32.const 24 ;; &empty-buffer
       i32.add
       local.tee $t3
       local.get $t5
@@ -2569,7 +2569,7 @@
       i32.const 1
       i32.store $heap offset=28
       local.get $t3
-      i32.const 2036 ;; &vtable[std/collections.list/impl[T] List[T].sorted_by_key#1]
+      i32.const 1860 ;; &vtable[std/collections.list/impl[T] List[T].sorted_by_key#1]
       call $"impl[T < ?Copy] UniqList[T].sort_by[(i32, usize), std.collections.list.sorted_by_key#closure1]"
       local.get $t3
       call $"finish_sorted_list[(i32, usize)]"
@@ -2597,14 +2597,14 @@
     else
       call $skipped_test
     end
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t11
     local.get $t2
     i32.load $heap
     i32.load $heap offset=4
     local.tee $t5
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t5
       call $rt:list_reserve'4
       local.set $t11
@@ -2704,7 +2704,7 @@
     end
     local.get $t11
     local.get $t0
-    i32.const 72 ;; &empty-buffer
+    i32.const 72
     i32.add
     global.set $stack
   )
@@ -2724,14 +2724,14 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t1
     local.get $t2
     i32.load $heap
     i32.load $heap offset=4
     local.tee $t3
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t3
       call $rt:list_reserve'4
       local.set $t1
@@ -2776,7 +2776,7 @@
           unreachable
         end
         local.get $t0
-        i32.const 24
+        i32.const 24 ;; &empty-buffer
         i32.add
         local.get $t6
         i32.const 0
@@ -2854,13 +2854,13 @@
   )
   (func $"finish_sorted_list[(string, i32)]" (param $t1 i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32)
     ;; (no span)
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t0
     local.get $t1
     i32.load $heap offset=8
     local.tee $t2
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t2
       call $rt:list_reserve'1
       local.set $t0
@@ -2937,13 +2937,13 @@
   )
   (func $"finish_sorted_list[i32]" (param $t1 i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; (no span)
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t0
     local.get $t1
     i32.load $heap offset=8
     local.tee $t2
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t2
       call $rt:list_reserve'4
       local.set $t0
@@ -3020,14 +3020,14 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t1
     local.get $t2
     i32.load $heap
     i32.load $heap offset=4
     local.tee $t3
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t3
       call $rt:list_reserve'4
       local.set $t1
@@ -3113,14 +3113,14 @@
   )
   (func $"impl[T] List[T].reversed[i32]" (param $t1 i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; (no span)
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t0
     local.get $t1
     i32.load $heap
     i32.load $heap offset=4
     local.tee $t2
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t2
       call $rt:list_reserve'4
       local.set $t0
@@ -3189,7 +3189,7 @@
   )
   (func $"impl[T] ListView[T].to_list[i32]" (param $t1 i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; (no span)
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t0
     local.get $t1
     i32.load $heap offset=8
@@ -3198,7 +3198,7 @@
     i32.sub
     local.tee $t2
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t2
       call $rt:list_reserve'4
       local.set $t0
@@ -3278,13 +3278,13 @@
     local.get $t0
     i32.eqz
     if
-      i32.const 1240 ;; &"chunks: size must be positive"
+      i32.const 1130 ;; &"chunks: size must be positive"
       i32.const 29
-      i32.const 24
+      i32.const 24 ;; &empty-buffer
       call_indirect $table0 (param i32 i32)
       unreachable
     end
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t1
     local.get $t2
     i32.load $heap
@@ -3311,7 +3311,7 @@
     end
     local.get $t3
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t3
       call $rt:list_reserve'3
       local.set $t1
@@ -3401,7 +3401,7 @@
   )
   (func $"impl[T] List[T].zip[i32, i32]" (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
-    i32.const 72 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     local.set $t0
     local.get $t1
     i32.load $heap
@@ -3421,7 +3421,7 @@
     end
     local.get $t3
     if
-      i32.const 72 ;; &empty-buffer
+      i32.const 24 ;; &empty-buffer
       local.get $t3
       call $rt:list_reserve'2
       local.set $t0

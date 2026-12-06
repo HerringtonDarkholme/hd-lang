@@ -27,7 +27,7 @@
       call $"new_block[bool]"
       local.tee $t0
       local.tee $t1
-      i32.const 468 ;; &vtable[std/rt.thread/run#adapter]
+      i32.const 272 ;; &vtable[std/rt.thread/run#adapter]
       i32.store $heap offset=8
       local.get $t1
       local.get $t2
@@ -198,15 +198,15 @@
   (func $run#1 (param $env i32) (param $s i32) (param $ctx i32) (result i32)
     ;; 20 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: true).join())
     local.get $s
-    i32.const 492 ;; &vtable[run#2]
+    i32.const 296 ;; &vtable[run#2]
     call $"impl['s] Scope['s].spawn[bool]"
     local.tee $env
     call $wait
     i32.eqz
     if
-      i32.const 104 ;; &"thread-stopped"
+      i32.const 385 ;; &"thread-stopped"
       i32.const 14
-      i32.const 170 ;; &"a thread stopped before its closure returned"
+      i32.const 451 ;; &"a thread stopped before its closure returned"
       i32.const 44
       i32.const 3
       call_indirect $table0 (param i32 i32 i32 i32)

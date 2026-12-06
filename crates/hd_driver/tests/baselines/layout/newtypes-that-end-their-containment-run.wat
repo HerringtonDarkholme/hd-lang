@@ -15,7 +15,7 @@
   (func $seven (result i32) (local $t0 i32)
     ;; 12 |     Thunk(seven)
     block
-      i32.const 356 ;; &vtable[seven#adapter]
+      i32.const 308 ;; &vtable[seven#adapter]
       local.set $t0
     end
     local.get $t0
@@ -26,9 +26,9 @@
       i32.const 0
       local.set $maybe
     ;; 19 |     forest := Forest([Forest([]), Forest([Forest([])])])
-      i32.const 128 ;; &empty-buffer
+      i32.const 320 ;; &empty-buffer
       local.set $t0
-      i32.const 128 ;; &empty-buffer
+      i32.const 320 ;; &empty-buffer
       local.set $offset'1
       i32.const 1
       local.set $forest
@@ -128,12 +128,12 @@
         block
           local.get $t0
           if
-            i32.const 152 ;; &"true"
+            i32.const 344 ;; &"true"
             i32.const 4
             local.set $maybe
             local.set $t0
           else
-            i32.const 156 ;; &"false"
+            i32.const 348 ;; &"false"
             i32.const 5
             local.set $maybe
             local.set $t0
@@ -304,7 +304,7 @@
       local.set $t0
       i32.const 0
       local.set $maybe
-      i32.const 161 ;; &" "
+      i32.const 353 ;; &" "
       i32.const 1
       local.set $maybe
       local.set $t0
@@ -358,7 +358,7 @@
           br 0
         end
       end
-      i32.const 161 ;; &" "
+      i32.const 353 ;; &" "
       i32.const 1
       local.set $maybe
       local.set $t0

@@ -216,7 +216,7 @@
     i32.mul
     i32.add
     local.tee $log
-    i32.const 66 ;; &"constructed"
+    i32.const 469 ;; &"constructed"
     i32.store $heap offset=16
     local.get $log
     i32.const 11

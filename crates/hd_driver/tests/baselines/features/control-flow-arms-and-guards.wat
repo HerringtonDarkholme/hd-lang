@@ -63,7 +63,7 @@
     ;; 12 |     match t:
       return
     end
-    i32.const 65 ;; &"short"
+    i32.const 191 ;; &"short"
     local.set $t.0
     local.get $t.0
     i32.const 5

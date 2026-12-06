@@ -31,7 +31,7 @@
     i32.store $heap offset=4
     local.get $t0
     local.tee $t1
-    i32.const 65 ;; &"a"
+    i32.const 374 ;; &"a"
     i32.store $heap offset=16
     local.get $t1
     i32.const 1
@@ -40,7 +40,7 @@
     i32.const 8
     i32.add
     local.tee $t1
-    i32.const 66 ;; &"bb"
+    i32.const 375 ;; &"bb"
     i32.store $heap offset=16
     local.get $t1
     i32.const 2

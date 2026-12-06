@@ -21,7 +21,7 @@
     ;; 16 |     text.lines()
     local.get $text.0
     local.get $text.1
-    i32.const 65 ;; &"\n"
+    i32.const 109 ;; &"\n"
     i32.const 1
     call $split_searcher
     i32.const 0

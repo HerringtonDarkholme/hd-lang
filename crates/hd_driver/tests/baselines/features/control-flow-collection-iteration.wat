@@ -7,7 +7,7 @@
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $keys (param $m i32) (result i32) (local $out i32) (local $t0 i32) (local $t1 i32) (local $k i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 19 |     let mut out: List[string] = []
-    i32.const 80 ;; &empty-buffer
+    i32.const 248 ;; &empty-buffer
     local.set $out
     ;; 20 |     for (k, _) in m:
     local.get $m

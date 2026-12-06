@@ -93,7 +93,7 @@
     i32.eqz
     if
       i32.const 3
-      i32.const 2619 ;; &"file was not opened for writing"
+      i32.const 4044 ;; &"file was not opened for writing"
       i32.const 31
       return
     end
@@ -114,7 +114,7 @@
     end
     local.get $t2
     local.get $t5
-    i32.const 6904 ;; &vtable[std/fs/impl MemoryOpenState #4.set_len#1]
+    i32.const 6756 ;; &vtable[std/fs/impl MemoryOpenState #4.set_len#1]
     call $"impl[T < ?Copy, E < ?Copy] Result[T, E].map_err[usize, std.num.TryFromIntError, std.io.IoError]"
     local.set $t2
     local.set $t1
@@ -180,7 +180,7 @@
   (func $"impl MemoryOpenState #4.set_len#1" (param $env i32) (param $ctx i32) (result i32 i32 i32)
     ;; (no span)
     i32.const 3
-    i32.const 4504 ;; &"file length exceeds the target address space"
+    i32.const 4841 ;; &"file length exceeds the target address space"
     i32.const 44
   )
   (func $memory_seek (param $t4 i64) (param $t8 i64) (param $t2 i32) (param $t3 i64) (result i32 i32 i32 i64 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t1 i32) (local $t0 i32) (local $t9 i32) (local $t10 i32)

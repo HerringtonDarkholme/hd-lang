@@ -118,7 +118,7 @@
             local.get $kept.name.0
             if
     ;; 26 |         item := Item { name: "x" }
-              i32.const 148 ;; &"x"
+              i32.const 896 ;; &"x"
               i32.const 1
               local.set $kept.name.0
               local.set $kept.name.1

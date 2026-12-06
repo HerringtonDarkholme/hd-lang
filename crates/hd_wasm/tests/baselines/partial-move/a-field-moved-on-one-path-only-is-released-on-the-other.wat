@@ -77,7 +77,7 @@
                 i32.const 0
                 local.set $entry.name.1
               else
-                i32.const 65 ;; &"x"
+                i32.const 191 ;; &"x"
                 i32.const 1
                 local.set $t2
                 local.set $t3

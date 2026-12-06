@@ -66,7 +66,7 @@
         i32.add
         local.set $t1
         local.get $t1
-        i32.const 113 ;; &"alias"
+        i32.const 526 ;; &"alias"
         i32.store $heap offset=16
         local.get $t1
         i32.const 5
@@ -96,7 +96,7 @@
       local.get $p
       local.set $t0
       local.get $t0
-      i32.const 118 ;; &"held"
+      i32.const 531 ;; &"held"
       i32.store $heap offset=16
       local.get $t0
       i32.const 4
@@ -177,7 +177,7 @@
       i32.add
       local.set $t2
       local.get $t2
-      i32.const 122 ;; &"after"
+      i32.const 535 ;; &"after"
       i32.store $heap offset=16
       local.get $t2
       i32.const 5
@@ -248,7 +248,7 @@
       i32.add
       local.set $t2
       local.get $t2
-      i32.const 127 ;; &"again"
+      i32.const 540 ;; &"again"
       i32.store $heap offset=16
       local.get $t2
       i32.const 5
@@ -536,7 +536,7 @@
       i32.mul
       i32.add
       local.tee $alias
-      i32.const 113 ;; &"alias"
+      i32.const 526 ;; &"alias"
       i32.store $heap offset=16
       local.get $alias
       i32.const 5
@@ -557,7 +557,7 @@
     i32.const 1
     i32.store $heap offset=4
     local.get $t0
-    i32.const 118 ;; &"held"
+    i32.const 531 ;; &"held"
     i32.store $heap offset=16
     local.get $t0
     i32.const 4
@@ -625,7 +625,7 @@
     i32.mul
     i32.add
     local.tee $t3
-    i32.const 122 ;; &"after"
+    i32.const 535 ;; &"after"
     i32.store $heap offset=16
     local.get $t3
     i32.const 5
@@ -690,7 +690,7 @@
     i32.mul
     i32.add
     local.tee $t3
-    i32.const 127 ;; &"again"
+    i32.const 540 ;; &"again"
     i32.store $heap offset=16
     local.get $t3
     i32.const 5

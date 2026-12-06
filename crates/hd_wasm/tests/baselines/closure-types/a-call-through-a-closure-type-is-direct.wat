@@ -371,7 +371,7 @@
           br 0
         end
       end
-      i32.const 113 ;; &" "
+      i32.const 374 ;; &" "
       i32.const 1
       local.set $k
       local.set $offset'3

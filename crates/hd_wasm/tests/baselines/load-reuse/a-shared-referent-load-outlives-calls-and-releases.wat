@@ -269,17 +269,17 @@
   )
   (func $grow (param $n i64) (result i64) (local $xs i32) (local $t0 i32) (local $t1 i32)
     ;; 27 |     let mut xs: List[i64] = []
-    i32.const 80 ;; &empty-buffer
+    i32.const 320 ;; &empty-buffer
     local.tee $xs
     ;; 28 |     xs.push(n)
     local.tee $t0
     i32.load $heap offset=4
     local.tee $t1
-    i32.const 80 ;; &empty-buffer
+    i32.const 320 ;; &empty-buffer
     i32.load $heap
     i32.eq
     if
-      i32.const 80 ;; &empty-buffer
+      i32.const 320 ;; &empty-buffer
       i32.const 1
       call_indirect $table0 (param i32) (result i32)
       local.tee $t0

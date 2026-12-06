@@ -212,15 +212,15 @@
   (func $main#1 (param $env i32) (param $s i32) (param $ctx i32) (result i64)
     ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
     local.get $s
-    i32.const 676 ;; &vtable[main#2]
+    i32.const 624 ;; &vtable[main#2]
     call $"impl['s] Scope['s].spawn[u64]"
     local.tee $env
     call $wait
     i32.eqz
     if
-      i32.const 184 ;; &"thread-stopped"
+      i32.const 177 ;; &"thread-stopped"
       i32.const 14
-      i32.const 250 ;; &"a thread stopped before its closure returned"
+      i32.const 632 ;; &"a thread stopped before its closure returned"
       i32.const 44
       i32.const 5
       call_indirect $table0 (param i32 i32 i32 i32)

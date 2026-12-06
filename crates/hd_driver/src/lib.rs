@@ -12938,6 +12938,19 @@ impl Run<'_> {
             };
             let package_trait = |d| self.package_trait_identity(d);
             let package_host = |d| self.package_host_identity(d);
+            // The root package is 0 and std the last (`HostPackage::package`).
+            let packages = self.table.packages.len();
+            let data_rank = |d| {
+                use hd_wasm::DataRank;
+                match self
+                    .item_module(d)
+                    .map(|m| usize::from(self.table.modules[m.idx()].package))
+                {
+                    Some(0) => DataRank::Root,
+                    Some(p) if p + 1 < packages => DataRank::Dependency,
+                    _ => DataRank::Toolchain,
+                }
+            };
             let package_trait = |d| package_trait(d).map(|(_, identity)| identity);
             let package_selectors = |d| self.package_host_selectors(d);
             let c_tables = self.c_link_tables(env);
@@ -13031,6 +13044,7 @@ impl Run<'_> {
                 env,
                 shim: &shim,
                 path: &path,
+                data_rank: &data_rank,
                 package_host: &package_host,
                 package_trait: &package_trait,
                 package_selectors: &package_selectors,

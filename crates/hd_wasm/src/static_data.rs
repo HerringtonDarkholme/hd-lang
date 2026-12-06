@@ -12,8 +12,21 @@
 //! <https://github.com/WebAssembly/binaryen/blob/main/src/passes/MemoryPacking.cpp>
 
 use crate::module::{DataAddr, DataId, HEAP, PENDING, STATIC_BASE};
+use hd_base::SliceSort as _;
 use std::ops::Range;
 use wasm_encoder::{ConstExpr, DataSection, Encode};
+
+/// Where a data symbol's code comes from, which orders the layout
+/// ([`lay_out`]): data the toolchain's code names (std and the runtime)
+/// first, then dependencies', then the root package's, which edits
+/// change most, so an edit there moves no other package's data.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DataRank {
+    #[default]
+    Toolchain,
+    Dependency,
+    Root,
+}
 
 /// One data symbol's definition: its initial bytes and the address words
 /// among them, or a slot of zeros the program writes.
@@ -25,6 +38,10 @@ pub(crate) struct Datum {
     /// A slot's size; `None` for immutable bytes.
     slot: Option<u32>,
     align: u32,
+    /// The lowest rank of code that asked for it, and the number of the
+    /// first request at that rank ([`Datum::request`]).
+    rank: DataRank,
+    seq: u32,
 }
 
 impl Datum {
@@ -35,6 +52,8 @@ impl Datum {
             pointers,
             slot: None,
             align: align.max(1),
+            rank: DataRank::Root,
+            seq: u32::MAX,
         }
     }
     /// `size` bytes of zeros, at least one, which the program writes.
@@ -44,18 +63,30 @@ impl Datum {
             pointers: Vec::new(),
             slot: Some(size.max(1)),
             align: align.max(1),
+            rank: DataRank::Root,
+            seq: u32::MAX,
+        }
+    }
+    /// Request number `seq` of the module's, from code of rank `rank`.
+    /// The symbol keeps its first request at its lowest rank, so the
+    /// order of one rank's data depends on that rank's requests alone.
+    pub(crate) fn request(&mut self, rank: DataRank, seq: u32) {
+        if (rank, seq) < (self.rank, self.seq) {
+            (self.rank, self.seq) = (rank, seq);
         }
     }
 }
 
 /// Where [`lay_out`] put the data: its bytes from [`STATIC_BASE`], each
-/// symbol's address, the immutable allocations, and the offsets of the
-/// address words, which a session extension relocates.
+/// symbol's address, the immutable allocations, the offsets of the
+/// address words, which a session extension relocates, and the address
+/// of the gap it left.
 pub(crate) struct Layout {
     pub bytes: Vec<u8>,
     at: Vec<u32>,
     pub chunks: Vec<Chunk>,
     pub pointers: Vec<u32>,
+    pub gap: u32,
 }
 
 impl Layout {
@@ -73,39 +104,42 @@ impl Layout {
     }
 }
 
-/// Places `data` from [`STATIC_BASE`] in symbol order, each at its
-/// alignment, and writes each address word, as wasm-ld lays out its input
-/// segments and applies their relocations. Cost: linear in the data.
-pub(crate) fn lay_out(data: &[Datum]) -> Layout {
+/// Places `data` from [`STATIC_BASE`] and writes each address word, as
+/// wasm-ld lays out its input segments and applies their relocations.
+/// The order is by rank ([`DataRank`]), then alignment, largest first,
+/// so padding falls only where the alignment drops, then first request:
+/// an edit's data moves only data of its rank and alignment requested
+/// after it. `gap` zero bytes, 4-aligned, go before the root package's
+/// data: the module's vtables, which every rank's code names.
+/// Cost: sorting the symbols, then linear in the data.
+pub(crate) fn lay_out(data: &[Datum], gap: u32) -> Layout {
     let mut out = Layout {
         bytes: Vec::new(),
-        at: Vec::with_capacity(data.len()),
+        at: vec![0; data.len()],
         chunks: Vec::new(),
         pointers: Vec::new(),
+        gap: STATIC_BASE,
     };
-    for d in data {
-        let start = out.bytes.len().next_multiple_of(d.align as usize);
-        out.bytes.resize(start, 0);
-        // ruled out: static data is module bytes, and V8 and wasmtime
-        // refuse a module over 1 GiB, so it stays below `PENDING`.
-        let at = crate::emit::required(
-            u32::try_from(start)
-                .ok()
-                .filter(|&len| len < PENDING - STATIC_BASE),
-            "static data",
-        );
-        out.at.push(STATIC_BASE + at);
-        if let Some(size) = d.slot {
-            out.bytes.resize(start + size as usize, 0);
-        } else {
-            out.bytes.extend_from_slice(&d.bytes);
-            if !d.bytes.is_empty() {
-                out.chunks.push(Chunk {
-                    range: start..out.bytes.len(),
-                    live: false,
-                });
-            }
+    let mut order: Vec<usize> = (0..data.len()).collect();
+    order.sort_stable_by_key(|&k| (data[k].rank, std::cmp::Reverse(data[k].align), data[k].seq));
+    let root = order.partition_point(|&k| data[k].rank < DataRank::Root);
+    for (n, &k) in order.iter().enumerate() {
+        if n == root && gap > 0 {
+            out.gap = place(&mut out.bytes, 4, gap, None);
         }
+        let d = &data[k];
+        let bytes = d.slot.is_none().then_some(&d.bytes);
+        let at = place(&mut out.bytes, d.align, d.slot.unwrap_or(0), bytes);
+        out.at[k] = at;
+        if bytes.is_some_and(|b| !b.is_empty()) {
+            out.chunks.push(Chunk {
+                range: (at - STATIC_BASE) as usize..out.bytes.len(),
+                live: false,
+            });
+        }
+    }
+    if root == order.len() && gap > 0 {
+        out.gap = place(&mut out.bytes, 4, gap, None);
     }
     for (d, &at) in data.iter().zip(&out.at) {
         for &(offset, target) in &d.pointers {
@@ -115,7 +149,28 @@ pub(crate) fn lay_out(data: &[Datum]) -> Layout {
             out.pointers.push(at - STATIC_BASE + offset);
         }
     }
+    out.pointers.sort_stable();
     out
+}
+
+/// The address of `bytes`, or of `zeros` zero bytes, placed at the end
+/// of `out` at alignment `align`.
+fn place(out: &mut Vec<u8>, align: u32, zeros: u32, bytes: Option<&Vec<u8>>) -> u32 {
+    let start = out.len().next_multiple_of(align as usize);
+    // ruled out: static data is module bytes, and V8 and wasmtime refuse
+    // a module over 1 GiB, so it stays below `PENDING`.
+    let at = crate::emit::required(
+        u32::try_from(start)
+            .ok()
+            .filter(|&len| len < PENDING - STATIC_BASE),
+        "static data",
+    );
+    out.resize(start, 0);
+    match bytes {
+        Some(bytes) => out.extend_from_slice(bytes),
+        None => out.resize(start + zeros as usize, 0),
+    }
+    STATIC_BASE + at
 }
 
 /// What [`read`] finds at an address: `len` immutable bytes and the

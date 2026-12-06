@@ -15,7 +15,7 @@
       i32.const 0
       local.set $t0
       local.get $env
-      i32.const 140 ;; &"1\u{1f}8\u{1f}48\u{1f}main.hd"
+      i32.const 792 ;; &"1\u{1f}8\u{1f}48\u{1f}main.hd"
       i32.const 14
       call $"dbg[(List[string]...)]"
     end
@@ -28,7 +28,7 @@
       i32.const 0
       local.set $values
       local.get $t0
-      i32.const 154 ;; &"1\u{1f}5\u{1f}5\u{1f}main.hd"
+      i32.const 806 ;; &"1\u{1f}5\u{1f}5\u{1f}main.hd"
       i32.const 13
       call $"dbg[(List[string]...)]"
     end
@@ -36,7 +36,7 @@
   (func $function_value (param $values i32) (local $show i32) (local $t0 i32)
     ;; 8 |     let show: fn((List[string]...,)) -> void = dbg
     block
-      i32.const 776 ;; &vtable[function_value#1]
+      i32.const 740 ;; &vtable[function_value#1]
       local.set $show
     ;; 9 |     show(values)
       local.get $show

@@ -223,7 +223,7 @@
       local.set $t13
       local.set $t14
       i32.const 100
-      i32.const 113 ;; &"w"
+      i32.const 330 ;; &"w"
       i32.const 1
       local.set $t15
       local.set $t16
@@ -505,7 +505,7 @@
       i32.const 17
       i32.store $heap offset=72
       local.get $t0
-      i32.const 114 ;; &"s"
+      i32.const 331 ;; &"s"
       i32.store $heap
       local.get $t0
       i32.const 1

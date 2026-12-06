@@ -26,7 +26,7 @@
       call $rt:map_seed
       call $rt:map_table
       local.set $width
-      i32.const 113 ;; &"a"
+      i32.const 500 ;; &"a"
       local.set $size
       i32.const 1
       local.set $result.0

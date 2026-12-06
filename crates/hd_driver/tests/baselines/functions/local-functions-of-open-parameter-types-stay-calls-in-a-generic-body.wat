@@ -238,12 +238,12 @@
       call $rt:release_ref
     end
     ;; 56 |     println("${held("a")} ${literal("b")}")
-    i32.const 114 ;; &"a"
+    i32.const 529 ;; &"a"
     i32.const 1
     call $"held[string]"
     local.set $t5
     local.set $text.0'2
-    i32.const 115 ;; &"b"
+    i32.const 530 ;; &"b"
     i32.const 1
     call $"literal[string]"
     local.set $t10

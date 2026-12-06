@@ -8,7 +8,7 @@
     ;; 7 |     for word in text.split(" ").collect::[List[string]]():
     local.get $text.0
     local.get $text.1
-    i32.const 104 ;; &" "
+    i32.const 437 ;; &" "
     i32.const 1
     call $split_searcher
     i32.const 0

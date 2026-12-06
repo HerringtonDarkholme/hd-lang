@@ -7,7 +7,7 @@
     ;; 14 |     fn outer() -> impl Display:
     block
     ;; 15 |         fn inner() -> impl Display:
-      i32.const 204 ;; &vtable[nested#2]
+      i32.const 200 ;; &vtable[nested#2]
       local.set $env
     ;; 17 |         inner()
       local.get $env
@@ -40,7 +40,7 @@
     ;; 21 |     fn echo[T < Display](value: T) -> impl Display:
     block
     ;; 23 |     echo(+11)
-      i32.const 216 ;; &vtable[generic#1]
+      i32.const 212 ;; &vtable[generic#1]
       local.set $t0
       local.get $t0
       i32.const 11
@@ -60,7 +60,7 @@
   (func $text (result i32 i32) (local $t1 i32) (local $local i32) (local $t0 i32)
     ;; 9 |     fn local() -> impl Display:
     block
-      i32.const 228 ;; &vtable[text#1]
+      i32.const 224 ;; &vtable[text#1]
       local.set $local
     ;; 11 |     local()
       local.get $local
@@ -86,7 +86,7 @@
   (func $number (result i32) (local $local i32) (local $t0 i32)
     ;; 4 |     fn local() -> impl Display:
     block
-      i32.const 240 ;; &vtable[number#1]
+      i32.const 236 ;; &vtable[number#1]
       local.set $local
     ;; 6 |     local()
       local.get $local
@@ -118,7 +118,7 @@
   (func $nested (result i32) (local $outer i32) (local $t0 i32)
     ;; 14 |     fn outer() -> impl Display:
     block
-      i32.const 252 ;; &vtable[nested#1]
+      i32.const 248 ;; &vtable[nested#1]
       local.set $outer
     ;; 18 |     outer()
       local.get $outer
@@ -148,7 +148,7 @@
   (func $text#1 (param $env i32) (param $ctx i32) (result i32 i32)
     ;; 9 |     fn local() -> impl Display:
     block
-      i32.const 65 ;; &"ok"
+      i32.const 252 ;; &"ok"
       i32.const 2
       local.set $env
       local.set $ctx

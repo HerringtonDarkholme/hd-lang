@@ -488,7 +488,7 @@
       end
     end
     ;; 16 |     println("done")
-    i32.const 113 ;; &"done"
+    i32.const 636 ;; &"done"
     i32.const 4
     local.get $provider0
     local.get $provider0.vtable

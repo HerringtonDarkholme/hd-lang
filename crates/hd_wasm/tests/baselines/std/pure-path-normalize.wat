@@ -65,7 +65,7 @@
         i32.const 8
         i32.add
         local.tee $t8
-        i32.const 80 ;; &empty-buffer
+        i32.const 24 ;; &empty-buffer
         i32.store $heap
         local.get $t1
         local.get $t2
@@ -96,7 +96,7 @@
         i32.const 0
         i32.store $heap
         local.tee $t3
-        i32.const 104 ;; &"\\"
+        i32.const 97 ;; &"\\"
         i32.const 1
         call $"impl[T < Display] List[T].join[string]"
         local.get $t3
@@ -124,9 +124,9 @@
         else
           local.get $t2
           local.get $t1
-          i32.const 105 ;; &"/"
+          i32.const 98 ;; &"/"
           i32.const 1
-          i32.const 104 ;; &"\\"
+          i32.const 97 ;; &"\\"
           i32.const 1
           i32.const 0
           i32.const 0
@@ -136,7 +136,7 @@
         end
         local.get $t5
         if
-          i32.const 104 ;; &"\\"
+          i32.const 97 ;; &"\\"
           i32.const 1
           local.set $t9
           local.set $t4
@@ -186,7 +186,7 @@
                 local.get $t7
                 call $rt:release_ref'2
               end
-              i32.const 106 ;; &"."
+              i32.const 99 ;; &"."
               i32.const 1
               local.set $t3
               local.set $t7
@@ -245,7 +245,7 @@
           if
             local.get $t2
             local.get $t1
-            i32.const 107 ;; &"\\??\\"
+            i32.const 100 ;; &"\\??\\"
             i32.const 4
             i32.const 0
             call $bytes_match
@@ -321,13 +321,13 @@
         end
         local.get $t4
         local.get $t3
-        i32.const 106 ;; &"."
+        i32.const 99 ;; &"."
         i32.const 1
         call $rt:str_eq
         br_if 0
         local.get $t4
         local.get $t3
-        i32.const 294 ;; &".."
+        i32.const 287 ;; &".."
         i32.const 2
         call $rt:str_eq
         if
@@ -346,14 +346,14 @@
               end
               local.get $t7
               local.get $t6
-              i32.const 294 ;; &".."
+              i32.const 287 ;; &".."
               i32.const 2
               call $rt:str_eq
               i32.eqz
               if
                 local.get $t7
                 local.get $t6
-                i32.const 106 ;; &"."
+                i32.const 99 ;; &"."
                 i32.const 1
                 call $rt:str_eq
                 i32.eqz
@@ -450,7 +450,7 @@
     global.set $stack
     local.get $t1
     local.get $t2
-    i32.const 105 ;; &"/"
+    i32.const 98 ;; &"/"
     i32.const 1
     call $"impl string.starts_with"
     local.set $t3
@@ -461,11 +461,11 @@
     i32.const 8
     i32.add
     local.tee $t4
-    i32.const 80 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     i32.store $heap
     local.get $t1
     local.get $t2
-    i32.const 105 ;; &"/"
+    i32.const 98 ;; &"/"
     i32.const 1
     call $split_searcher
     local.set $t1
@@ -481,7 +481,7 @@
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    i32.const 24
+    i32.const 24 ;; &empty-buffer
     i32.add
     local.tee $t12
     local.get $t11
@@ -541,7 +541,7 @@
               if
                 local.get $t2
                 local.get $t1
-                i32.const 106 ;; &"."
+                i32.const 99 ;; &"."
                 i32.const 1
                 call $rt:str_eq
                 i32.eqz
@@ -556,7 +556,7 @@
             end
             local.get $t2
             local.get $t1
-            i32.const 294 ;; &".."
+            i32.const 287 ;; &".."
             i32.const 2
             call $rt:str_eq
             if
@@ -575,7 +575,7 @@
                   end
                   local.get $t7
                   local.get $t5
-                  i32.const 294 ;; &".."
+                  i32.const 287 ;; &".."
                   i32.const 2
                   call $rt:str_eq
                   i32.eqz
@@ -691,7 +691,7 @@
     end
     local.get $t4
     i32.load $heap
-    i32.const 105 ;; &"/"
+    i32.const 98 ;; &"/"
     i32.const 1
     call $"impl[T < Display] List[T].join[string]"
     local.set $t1
@@ -736,7 +736,7 @@
       i32.const 0
       call $rt:str_eq
       if (result i32)
-        i32.const 106 ;; &"."
+        i32.const 99 ;; &"."
         i32.const 1
         local.set $t3
       else
@@ -833,7 +833,7 @@
         i32.const 8
         i32.add
         local.tee $t8
-        i32.const 80 ;; &empty-buffer
+        i32.const 24 ;; &empty-buffer
         i32.store $heap
         local.get $t1
         local.get $t2
@@ -879,7 +879,7 @@
         i32.const 0
         i32.store $heap
         local.tee $t3
-        i32.const 104 ;; &"\\"
+        i32.const 97 ;; &"\\"
         i32.const 1
         call $"impl[T < Display] List[T].join[string]"
         block
@@ -922,9 +922,9 @@
         else
           local.get $t2
           local.get $t1
-          i32.const 105 ;; &"/"
+          i32.const 98 ;; &"/"
           i32.const 1
-          i32.const 104 ;; &"\\"
+          i32.const 97 ;; &"\\"
           i32.const 1
           i32.const 0
           i32.const 0
@@ -934,7 +934,7 @@
         end
         local.get $t5
         if
-          i32.const 104 ;; &"\\"
+          i32.const 97 ;; &"\\"
           i32.const 1
           local.set $t10
           local.set $t4
@@ -984,7 +984,7 @@
                 local.get $t7
                 call $rt:release_ref'2
               end
-              i32.const 106 ;; &"."
+              i32.const 99 ;; &"."
               i32.const 1
               local.set $t3
               local.set $t7
@@ -1043,7 +1043,7 @@
           if
             local.get $t2
             local.get $t1
-            i32.const 107 ;; &"\\??\\"
+            i32.const 100 ;; &"\\??\\"
             i32.const 4
             i32.const 0
             call $bytes_match
@@ -1119,13 +1119,13 @@
         end
         local.get $t4
         local.get $t3
-        i32.const 106 ;; &"."
+        i32.const 99 ;; &"."
         i32.const 1
         call $rt:str_eq
         br_if 0
         local.get $t4
         local.get $t3
-        i32.const 294 ;; &".."
+        i32.const 287 ;; &".."
         i32.const 2
         call $rt:str_eq
         if
@@ -1144,14 +1144,14 @@
               end
               local.get $t7
               local.get $t6
-              i32.const 294 ;; &".."
+              i32.const 287 ;; &".."
               i32.const 2
               call $rt:str_eq
               i32.eqz
               if
                 local.get $t7
                 local.get $t6
-                i32.const 106 ;; &"."
+                i32.const 99 ;; &"."
                 i32.const 1
                 call $rt:str_eq
                 i32.eqz
@@ -1248,7 +1248,7 @@
     global.set $stack
     local.get $t1
     local.get $t2
-    i32.const 105 ;; &"/"
+    i32.const 98 ;; &"/"
     i32.const 1
     call $"impl string.starts_with"
     local.set $t3
@@ -1259,11 +1259,11 @@
     i32.const 8
     i32.add
     local.tee $t4
-    i32.const 80 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     i32.store $heap
     local.get $t1
     local.get $t2
-    i32.const 105 ;; &"/"
+    i32.const 98 ;; &"/"
     i32.const 1
     call $split_searcher
     local.set $t1
@@ -1279,7 +1279,7 @@
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    i32.const 24
+    i32.const 24 ;; &empty-buffer
     i32.add
     local.tee $t12
     local.get $t11
@@ -1339,7 +1339,7 @@
               if
                 local.get $t2
                 local.get $t1
-                i32.const 106 ;; &"."
+                i32.const 99 ;; &"."
                 i32.const 1
                 call $rt:str_eq
                 i32.eqz
@@ -1354,7 +1354,7 @@
             end
             local.get $t2
             local.get $t1
-            i32.const 294 ;; &".."
+            i32.const 287 ;; &".."
             i32.const 2
             call $rt:str_eq
             if
@@ -1373,7 +1373,7 @@
                   end
                   local.get $t7
                   local.get $t5
-                  i32.const 294 ;; &".."
+                  i32.const 287 ;; &".."
                   i32.const 2
                   call $rt:str_eq
                   i32.eqz
@@ -1489,7 +1489,7 @@
     end
     local.get $t4
     i32.load $heap
-    i32.const 105 ;; &"/"
+    i32.const 98 ;; &"/"
     i32.const 1
     call $"impl[T < Display] List[T].join[string]"
     local.set $t1
@@ -1550,7 +1550,7 @@
       i32.const 0
       call $rt:str_eq
       if (result i32)
-        i32.const 106 ;; &"."
+        i32.const 99 ;; &"."
         i32.const 1
         local.set $t3
       else

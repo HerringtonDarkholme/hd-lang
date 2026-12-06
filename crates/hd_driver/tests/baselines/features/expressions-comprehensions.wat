@@ -10,7 +10,7 @@
   (import "fixture" "table0" (table $table0 8 funcref))
   (func $names (param $users i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $u.active i32) (local $u.name.0 i32) (local $u.name.1 i32) (local $t3 i32) (local $t4 i32)
     ;; 16 |     [for u in users if u.active => u.name]
-    i32.const 80 ;; &empty-buffer
+    i32.const 336 ;; &empty-buffer
     local.set $t0
     local.get $users
     i32.load $heap offset=4
@@ -166,7 +166,7 @@
   )
   (func $sizes (param $users i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $u.name.1 i32) (local $t3 i32) (local $t4 i32)
     ;; 22 |     [for u in users if (n := u.name.len()) > 0 => n]
-    i32.const 80 ;; &empty-buffer
+    i32.const 336 ;; &empty-buffer
     local.set $t0
     local.get $users
     i32.load $heap offset=4
@@ -236,7 +236,7 @@
   )
   (func $pairs (param $xs i32) (param $ys i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $x.1 i32) (local $x.0 i32) (local $t3 i32) (local $t4 i32) (local $y.1 i32) (local $y.0 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32)
     ;; 13 |     [for x in xs for y in ys if x.len() == y.len() => (x, y)]
-    i32.const 80 ;; &empty-buffer
+    i32.const 336 ;; &empty-buffer
     local.set $t0
     local.get $xs
     i32.load $heap offset=4

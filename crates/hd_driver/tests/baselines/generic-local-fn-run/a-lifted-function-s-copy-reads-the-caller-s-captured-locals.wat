@@ -32,9 +32,9 @@
     i32.store $heap offset=20
     local.get $value.0
     i32.const 10
-    i32.const 113 ;; &"t"
+    i32.const 298 ;; &"t"
     i32.const 1
-    i32.const 114 ;; &"l"
+    i32.const 299 ;; &"l"
     i32.const 1
     call $total
     local.set $t.1

@@ -23,9 +23,9 @@
     ;; 25 |     fn a[S](s: S) -> S:
     block
     ;; 29 |     a(a(x))
-      i32.const 348 ;; &vtable[nested#1]
+      i32.const 340 ;; &vtable[nested#1]
       local.set $t0
-      i32.const 348 ;; &vtable[nested#1]
+      i32.const 340 ;; &vtable[nested#1]
       local.set $t1
       local.get $t1
       local.get $x
@@ -57,11 +57,11 @@
     ;; 32 |     fn down[S](k: i32, s: S) -> i32:
     block
     ;; 34 |     down(n, "x") + down(n, 1)
-      i32.const 360 ;; &vtable[countdown#1]
+      i32.const 352 ;; &vtable[countdown#1]
       local.set $t0
       local.get $t0
       local.get $n
-      i32.const 113 ;; &"x"
+      i32.const 428 ;; &"x"
       i32.const 1
       i32.const 0
       local.get $t0
@@ -72,7 +72,7 @@
       call $rt:release_ref'1
       i32.const 0
       local.set $t0
-      i32.const 372 ;; &vtable[countdown#1]
+      i32.const 364 ;; &vtable[countdown#1]
       local.set $t0
       local.get $t0
       local.get $n
@@ -232,7 +232,7 @@
       i32.const 0
       local.set $captured.1
       local.get $s.1
-      i32.const 114 ;; &"s"
+      i32.const 429 ;; &"s"
       i32.const 1
       i32.const 0
       local.get $s.1
@@ -342,7 +342,7 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 115 ;; &"c"
+      i32.const 430 ;; &"c"
       i32.const 1
       call $generic
       local.set $text.1
@@ -384,7 +384,7 @@
         br 0
       end
     ;; 65 |     let (t, k) = outer("o")
-      i32.const 116 ;; &"o"
+      i32.const 431 ;; &"o"
       i32.const 1
       call $"outer[string]"
       local.set $text.1
@@ -1051,7 +1051,7 @@
       local.set $text.0
       i32.const 0
       local.set $text.1
-      i32.const 117 ;; &" "
+      i32.const 432 ;; &" "
       i32.const 1
       local.set $text.1
       local.set $text.0
@@ -1105,7 +1105,7 @@
           br 0
         end
       end
-      i32.const 117 ;; &" "
+      i32.const 432 ;; &" "
       i32.const 1
       local.set $text.1
       local.set $text.0
@@ -1179,7 +1179,7 @@
       local.set $a.1
       i32.const 0
       local.set $n
-      i32.const 117 ;; &" "
+      i32.const 432 ;; &" "
       i32.const 1
       local.set $text.1
       local.set $text.0
@@ -1253,7 +1253,7 @@
       local.set $s.0
       i32.const 0
       local.set $s.1
-      i32.const 117 ;; &" "
+      i32.const 432 ;; &" "
       i32.const 1
       local.set $text.1
       local.set $text.0
@@ -1307,7 +1307,7 @@
           br 0
         end
       end
-      i32.const 117 ;; &" "
+      i32.const 432 ;; &" "
       i32.const 1
       local.set $text.1
       local.set $text.0
@@ -1361,7 +1361,7 @@
           br 0
         end
       end
-      i32.const 117 ;; &" "
+      i32.const 432 ;; &" "
       i32.const 1
       local.set $text.1
       local.set $text.0
@@ -1415,7 +1415,7 @@
           br 0
         end
       end
-      i32.const 117 ;; &" "
+      i32.const 432 ;; &" "
       i32.const 1
       local.set $text.1
       local.set $text.0
@@ -1469,7 +1469,7 @@
           br 0
         end
       end
-      i32.const 117 ;; &" "
+      i32.const 432 ;; &" "
       i32.const 1
       local.set $text.1
       local.set $text.0
@@ -1596,7 +1596,7 @@
     ;; 47 |     fn total[S < Area](a: S, b: S) -> i32:
     block
     ;; 49 |     total(Sq { side: 2 }, Sq { side: 3 })
-      i32.const 384 ;; &vtable[bounded#1]
+      i32.const 376 ;; &vtable[bounded#1]
       local.set $t0
       i32.const 2
       local.set $t1
@@ -1658,7 +1658,7 @@
         i32.const 0
         local.set $env
       else
-        i32.const 372 ;; &vtable[countdown#1]
+        i32.const 364 ;; &vtable[countdown#1]
         local.set $env
         local.get $k
         i32.const -2147483647
@@ -1761,7 +1761,7 @@
     ;; 18 |     fn wrap[U](u: U, t: T) -> (T, U):
     block
     ;; 20 |     let (t, k) = wrap(4, x)
-      i32.const 396 ;; &vtable[outer#1]
+      i32.const 388 ;; &vtable[outer#1]
       local.set $t.1
       local.get $t.1
       i32.const 4
@@ -1794,7 +1794,7 @@
         br 0
       end
     ;; 21 |     let (_, b) = wrap(true, x)
-      i32.const 408 ;; &vtable[outer#1]
+      i32.const 400 ;; &vtable[outer#1]
       local.set $b
       local.get $b
       i32.const 1
@@ -1864,7 +1864,7 @@
         i32.const 0
         local.set $env
       else
-        i32.const 360 ;; &vtable[countdown#1]
+        i32.const 352 ;; &vtable[countdown#1]
         local.set $env
         local.get $k
         i32.const -2147483647
@@ -1910,9 +1910,9 @@
     ;; 25 |     fn a[S](s: S) -> S:
     block
     ;; 28 |         b(b(s))
-      i32.const 420 ;; &vtable[nested#2]
+      i32.const 412 ;; &vtable[nested#2]
       local.set $env
-      i32.const 420 ;; &vtable[nested#2]
+      i32.const 412 ;; &vtable[nested#2]
       local.set $ctx
       local.get $ctx
       local.get $s
@@ -1944,7 +1944,7 @@
     ;; 54 |         fn twice[S](s: S) -> (S, S):
     block
     ;; 56 |         let (a, b) = twice(self.name())
-      i32.const 432 ;; &vtable[Named.shout#1]
+      i32.const 424 ;; &vtable[Named.shout#1]
       local.set $a.0
       local.get $self
       call $"impl Named for Sq.name"
@@ -2118,7 +2118,7 @@
   (func $"impl Named for Sq.name" (param $self i32) (result i32 i32) (local $t0 i32)
     ;; 61 |         "sq"
     block
-      i32.const 118 ;; &"sq"
+      i32.const 433 ;; &"sq"
       i32.const 2
       local.set $self
       local.set $t0

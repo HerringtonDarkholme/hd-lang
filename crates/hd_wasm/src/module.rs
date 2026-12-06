@@ -10,6 +10,7 @@
 pub(super) mod units;
 
 use crate::op::{LabelListId, Op as Instruction};
+use crate::static_data::DataRank;
 use hd_base::SliceSort as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock, RwLock};
@@ -1029,6 +1030,9 @@ pub struct Func {
     /// unit shares its functions' locals as it emits them, so a stored
     /// unit brings them shared and the link does not share them again.
     pub coalesced: bool,
+    /// The rank of the package its code comes from, which ranks the data
+    /// the link makes for it ([`crate::static_data::DataRank`]).
+    pub data_rank: DataRank,
 }
 
 /// `Func` methods that apply an `i32` binary operator to the stack's top
@@ -1923,7 +1927,7 @@ pub struct Module {
     /// Instances in the order they were defined: content order.
     inst_order: Vec<SymId>,
     /// Static data: each data symbol's definition, by its [`DataId`], in
-    /// the order the module made them, which the layout keeps
+    /// the order the module made them; the layout orders them by package
     /// ([`crate::static_data::lay_out`]).
     data: Vec<crate::static_data::Datum>,
     /// The plain bytes' symbols, deduplicated by content.
@@ -1934,10 +1938,16 @@ pub struct Module {
     /// bytes never do.
     record_at: hd_base::HashMap<RecordKey, DataId>,
     data_roots: Vec<DataAddr>,
+    /// The rank of the code whose data requests the module now takes,
+    /// and the number of requests so far ([`Datum::request`]).
+    ///
+    /// [`Datum::request`]: crate::static_data::Datum::request
+    data_rank: DataRank,
+    data_requests: u32,
     /// Top-level binding literals, each placed once code still uses it
     /// ([`Module::place_literals`]): its bytes, the pointer's offset, the
     /// data symbol once placed.
-    literals: Vec<(Vec<u8>, u32, Option<DataId>)>,
+    literals: Vec<(Vec<u8>, u32, Option<DataId>, DataRank)>,
     /// Each literal's number by its bytes, so equal literals share one.
     literal_at: hd_base::HashMap<Vec<u8>, u32>,
     /// Static vtables: each one's slots, then the vtables of its direct
@@ -2071,6 +2081,8 @@ impl Module {
             data_at: hd_base::HashMap::default(),
             record_at: hd_base::HashMap::default(),
             data_roots: Vec::new(),
+            data_rank: DataRank::Toolchain,
+            data_requests: 0,
             literals: Vec::new(),
             literal_at: hd_base::HashMap::default(),
             vtables: Vec::default(),
@@ -2307,6 +2319,7 @@ impl Module {
     pub(crate) fn merge<E>(
         &mut self,
         emitted: Emitted<E>,
+        rank: DataRank,
         emit: impl FnOnce(&mut Self) -> Result<Func, E>,
     ) -> Result<Func, E> {
         let vtables = self.vtables.len();
@@ -2338,8 +2351,11 @@ impl Module {
         // static closure object and per instruction remapped.
         let work = remap.syms.len() + remap.globals.len() + remap.signatures.len();
         let work = work + unit.statics.len() + unit.fn_objects.len();
+        self.data_rank = rank;
         self.place_statics(unit.statics, unit.labels, &mut remap);
+        self.data_rank = DataRank::Toolchain;
         let mut f = f?;
+        f.data_rank = rank;
         let work = work
             + f.body.len()
             + unit
@@ -2370,6 +2386,7 @@ impl Module {
         }
         for (id, mut g) in unit.defines {
             g.remap(&remap, &self.symbols);
+            g.data_rank = rank;
             self.place(remap.sym(id), g);
         }
         if !remap.syms.is_empty() {
@@ -2495,6 +2512,7 @@ impl Module {
             return self.unit_static(Static::Bytes(bytes.to_vec(), align));
         }
         if let Some(&id) = self.data_at.get(bytes) {
+            self.request(id);
             return DataAddr::of(id);
         }
         let at = self.datum(crate::static_data::Datum::bytes(
@@ -2514,7 +2532,7 @@ impl Module {
     #[cfg(feature = "testing")]
     #[must_use]
     pub fn static_address(&self, at: DataAddr) -> u32 {
-        crate::static_data::lay_out(&self.data).resolve(at)
+        crate::static_data::lay_out(&self.data, 0).resolve(at)
     }
 
     /// What a constant copy reads at `at` ([`crate::static_data::read`]).
@@ -2537,7 +2555,15 @@ impl Module {
             "static data symbols",
         );
         self.data.push(datum);
+        self.request(DataId(id));
         DataAddr::of(DataId(id))
+    }
+
+    /// Records a request for data symbol `id` from code of the module's
+    /// current rank ([`crate::static_data::lay_out`] orders by them).
+    fn request(&mut self, id: DataId) {
+        self.data[id.0 as usize].request(self.data_rank, self.data_requests);
+        self.data_requests += 1;
     }
 
     /// The address a top-level binding's literal of constants pushes
@@ -2551,6 +2577,8 @@ impl Module {
             return self.unit_static(Static::Literal(bytes.to_vec(), offset)) + offset;
         }
         if let Some(&k) = self.literal_at.get(bytes) {
+            let rank = &mut self.literals[k as usize].3;
+            *rank = (*rank).min(self.data_rank);
             return DataAddr::of(DataId(PENDING | k)) + offset;
         }
         // ruled out: each literal is at least one static byte, and static
@@ -2561,13 +2589,14 @@ impl Module {
                 .filter(|&k| k < PENDING),
             "binding literals",
         );
-        self.literals.push((bytes.to_vec(), offset, None));
+        self.literals
+            .push((bytes.to_vec(), offset, None, self.data_rank));
         self.literal_at.insert(bytes.to_vec(), k);
         DataAddr::of(DataId(PENDING | k)) + offset
     }
 
     /// Places each binding literal that a function still pushes, or all
-    /// of them with `all`, after the static data so far, in their order,
+    /// of them with `all`, at the lowest rank of the code pushing it,
     /// and gives every push its data symbol and a data reference.
     /// Cost: one pass over the bodies, and one per literal.
     fn place_literals(&mut self, all: bool) {
@@ -2586,9 +2615,11 @@ impl Module {
             }
         }
         let mut literals = std::mem::take(&mut self.literals);
-        for ((bytes, offset, placed), live) in literals.iter_mut().zip(live) {
+        for ((bytes, offset, placed, rank), live) in literals.iter_mut().zip(live) {
             if live && placed.is_none() {
+                self.data_rank = *rank;
                 let at = self.static_bytes(bytes, 8) + *offset;
+                self.data_rank = DataRank::Toolchain;
                 self.label_static(at, "scalar-list-buffer");
                 // A later fold may forward it and delete its init.
                 self.data_roots.push(at);
@@ -2648,6 +2679,7 @@ impl Module {
         }
         let key = (bytes.to_vec(), pointers.to_vec());
         if let Some(&id) = self.record_at.get(&key) {
+            self.request(id);
             return DataAddr::of(id);
         }
         let datum = crate::static_data::Datum::bytes(key.0.clone(), align.max(4), key.1.clone());
@@ -3324,9 +3356,12 @@ impl Module {
                 let Some(mut f) = self.funcs[id].take() else {
                     continue;
                 };
-                if crate::tables::lower(&mut f, |bytes, align, pointers| {
+                self.data_rank = f.data_rank;
+                let lowered = crate::tables::lower(&mut f, |bytes, align, pointers| {
                     self.static_record(bytes, align, pointers)
-                }) {
+                });
+                self.data_rank = DataRank::Toolchain;
+                if lowered {
                     crate::opt::locals(&mut f, arity);
                     crate::opt::coalesce(&mut f);
                 }
@@ -3834,17 +3869,11 @@ impl Module {
              descriptors add aliases",
             slots.len()
         );
-        // The data symbols' addresses, now that no pass adds data.
-        let mut layout = crate::static_data::lay_out(&self.data);
-        // Vtables follow the data, one `i32` slot index each.
-        while !layout.bytes.len().is_multiple_of(4) {
-            layout.bytes.push(0);
-        }
-        // Every vtable's address first: a reserved handle vtable
-        // (`Module::vtable_reserve`) is numbered before its parents.
-        // ruled out: static data fits a 32-bit Wasm memory.
+        // Every vtable's offset in theirs first, one `i32` slot index
+        // each: a reserved handle vtable (`Module::vtable_reserve`) is
+        // numbered before its parents.
         let mut vtable_at = Vec::with_capacity(self.vtables.len());
-        let mut at = STATIC_BASE + u32::try_from(layout.bytes.len()).expect("static data");
+        let mut at = 0;
         let dead = self.dead_fn_objects();
         for (k, v) in self.vtables.iter().enumerate() {
             if dead.contains(&k) {
@@ -3864,38 +3893,43 @@ impl Module {
                 at += 4;
             }
         }
+        // The data symbols' addresses, now that no pass adds data, with
+        // the vtables' between the other packages' data and the root's.
+        let mut layout = crate::static_data::lay_out(&self.data, at);
+        for (k, at) in vtable_at.iter_mut().enumerate() {
+            if !dead.contains(&k) {
+                *at += layout.gap;
+            }
+        }
         let mut data_relocations = Vec::new();
         if previous.is_some() {
             data_relocations.extend_from_slice(&layout.pointers);
         }
-        for (k, (v, at)) in self.vtables.iter().zip(&vtable_at).enumerate() {
+        for (k, (v, &at)) in self.vtables.iter().zip(&vtable_at).enumerate() {
             if dead.contains(&k) {
                 continue;
             }
-            if self.fn_objects.contains(&k) {
-                layout.bytes.extend_from_slice(&[0; 8]);
-            }
-            assert_eq!(
-                layout.bytes.len(),
-                (*at - STATIC_BASE) as usize,
-                "ruled out: the prefix sum above counts each vtable's words"
-            );
+            // A static closure object's zero count and descriptor precede
+            // it, zeros already.
+            let mut word = (at - STATIC_BASE) as usize;
+            let mut write = |value: u32| {
+                layout.bytes[word..word + 4].copy_from_slice(&value.to_le_bytes());
+                word += 4;
+                word - 4
+            };
             for s in &v.0 {
-                let k = slot(s, &mut slots)?;
-                layout.bytes.extend_from_slice(&k.to_le_bytes());
+                write(slot(s, &mut slots)?);
             }
             for p in &v.1 {
+                let word = write(vtable_at[*p]);
                 if previous.is_some() {
                     // ruled out: static data stays below `PENDING`
                     // (`static_data::lay_out`).
-                    data_relocations
-                        .push(u32::try_from(layout.bytes.len()).expect("data relocation"));
+                    data_relocations.push(u32::try_from(word).expect("data relocation"));
                 }
-                layout.bytes.extend_from_slice(&vtable_at[*p].to_le_bytes());
             }
             for s in &v.2 {
-                let k = slot(s, &mut slots)?;
-                layout.bytes.extend_from_slice(&k.to_le_bytes());
+                write(slot(s, &mut slots)?);
             }
         }
         // Resolve every other body slot, so the table is complete before

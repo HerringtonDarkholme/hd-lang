@@ -137,7 +137,7 @@
   )
   (func $none (result i32)
     ;; 21 |     total()
-    i32.const 80 ;; &empty-buffer
+    i32.const 248 ;; &empty-buffer
     call $total
   )
 )

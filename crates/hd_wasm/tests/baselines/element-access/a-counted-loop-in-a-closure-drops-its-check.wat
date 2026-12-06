@@ -63,7 +63,7 @@
     local.tee $t0
     global.set $stack
     ;; 13 |     let mut out: List[i32] = []
-    i32.const 80 ;; &empty-buffer
+    i32.const 320 ;; &empty-buffer
     local.set $out
     ;; 14 |     for r in rows:
     local.get $rows

@@ -8,7 +8,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $"impl Joiner.join.sep" (param $self i32) (result i32 i32)
     ;; 11 |     fn join(&self, sep: string = ", ") -> usize:
-    i32.const 65 ;; &", "
+    i32.const 267 ;; &", "
     i32.const 2
   )
   (func $joined (param $t1 i32) (result i32) (local $j i32) (local $t0 i32) (local $t2 i32)

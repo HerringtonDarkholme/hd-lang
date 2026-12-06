@@ -4,7 +4,7 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 8 |     println("marker")
-    i32.const 113 ;; &"marker"
+    i32.const 348 ;; &"marker"
     i32.const 6
     local.get $provider0
     local.get $provider0.vtable
@@ -16,7 +16,7 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 8 |     println("marker")
-    i32.const 113 ;; &"marker"
+    i32.const 348 ;; &"marker"
     i32.const 6
     local.get $provider0
     local.get $provider0.vtable

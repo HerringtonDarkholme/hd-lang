@@ -21,7 +21,7 @@
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $log i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 18 |     log := box::[List[string]]([])
     block
-      i32.const 128 ;; &empty-buffer
+      i32.const 384 ;; &empty-buffer
       local.set $log
       i32.const 4
       i32.const 1
@@ -42,7 +42,7 @@
       local.get $t0
       call $rt:retain_known
       local.get $t0
-      i32.const 152 ;; &"first"
+      i32.const 408 ;; &"first"
       i32.const 5
       global.get $forbid
       i32.const 1
@@ -58,7 +58,7 @@
       local.get $t0
       call $rt:retain_known
       local.get $t0
-      i32.const 152 ;; &"first"
+      i32.const 408 ;; &"first"
       i32.const 5
       local.get $t1
       call $retain
@@ -69,7 +69,7 @@
       local.get $t0
       call $rt:retain_known
       local.get $t0
-      i32.const 152 ;; &"first"
+      i32.const 408 ;; &"first"
       i32.const 5
       local.get $t1
       call $retain
@@ -105,7 +105,7 @@
       i32.const 0
       local.set $log
       local.get $first.1
-      i32.const 157 ;; &"second"
+      i32.const 413 ;; &"second"
       i32.const 6
       call $note
       local.set $log
@@ -362,7 +362,7 @@
           br 0
         end
       end
-      i32.const 163 ;; &" "
+      i32.const 419 ;; &" "
       i32.const 1
       local.set $first.1
       local.set $offset'5
@@ -430,7 +430,7 @@
           br 0
         end
       end
-      i32.const 163 ;; &" "
+      i32.const 419 ;; &" "
       i32.const 1
       local.set $first.1
       local.set $second.1

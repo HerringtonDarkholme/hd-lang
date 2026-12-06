@@ -77,16 +77,16 @@
     local.get $value.1
     i32.add
     local.set $xs
-    i32.const 80 ;; &empty-buffer
+    i32.const 288 ;; &empty-buffer
     local.tee $out
     local.tee $value.1
     i32.load $heap offset=4
     local.tee $t0
-    i32.const 80 ;; &empty-buffer
+    i32.const 288 ;; &empty-buffer
     i32.load $heap
     i32.eq
     if
-      i32.const 80 ;; &empty-buffer
+      i32.const 288 ;; &empty-buffer
       i32.const 2
       call_indirect $table0 (param i32) (result i32)
       local.tee $value.1

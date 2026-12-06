@@ -18,7 +18,7 @@
     ;; 16 |     match u:
         unreachable
       end
-      i32.const 65 ;; &"none"
+      i32.const 157 ;; &"none"
       i32.const 4
       return
     end

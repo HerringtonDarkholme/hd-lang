@@ -55,7 +55,7 @@
   )
   (func $keep_each (param $xs i32) (result i32) (local $out i32) (local $t0 i32) (local $t1 i32) (local $x.1 i32) (local $x.0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 24 |     let mut out: List[string] = []
-    i32.const 80 ;; &empty-buffer
+    i32.const 288 ;; &empty-buffer
     local.set $out
     ;; 25 |     for x in xs:
     local.get $xs
@@ -192,7 +192,7 @@
         local.get $x
         i32.const 0
         i32.store $heap offset=4
-        i32.const 104 ;; &"!"
+        i32.const 312 ;; &"!"
         i32.const 1
         call $rt:str_append
         local.set $t2
@@ -260,14 +260,14 @@
   )
   (func $comprehension (param $xs i32) (result i32) (local $t0 i32) (local $t1 i32) (local $x.1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 30 |     [for x in xs => x.len()]
-    i32.const 80 ;; &empty-buffer
+    i32.const 288 ;; &empty-buffer
     local.set $t0
     local.get $xs
     i32.load $heap offset=4
     local.tee $t1
     local.tee $x.1
     if
-      i32.const 80 ;; &empty-buffer
+      i32.const 288 ;; &empty-buffer
       local.get $x.1
       call $rt:list_reserve
       local.set $t0

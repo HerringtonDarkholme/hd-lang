@@ -83,7 +83,7 @@
     i32.const 8
     i32.add
     local.tee $t4
-    i32.const 80 ;; &"b"
+    i32.const 250 ;; &"b"
     i32.store $heap offset=16
     local.get $t4
     i32.const 1

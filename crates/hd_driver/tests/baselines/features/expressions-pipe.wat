@@ -82,7 +82,7 @@
     local.tee $label.0
     local.get $t1
     i32.const 0
-    i32.const 66 ;; &"["
+    i32.const 192 ;; &"["
     i32.const 1
     call $"impl StringBuilder.value_text"
     local.get $label.0
@@ -94,7 +94,7 @@
     local.get $label.0
     local.get $t1
     local.get $t0
-    i32.const 67 ;; &"]"
+    i32.const 193 ;; &"]"
     i32.const 1
     call $"impl StringBuilder.value_text"
     local.get $label.0
@@ -121,7 +121,7 @@
     local.get $t4
     local.get $t3
     local.get $t0
-    i32.const 65 ;; &":"
+    i32.const 191 ;; &":"
     i32.const 1
     call $"impl StringBuilder.value_text"
     local.get $t4
@@ -157,7 +157,7 @@
     local.tee $label.0
     local.get $t1
     i32.const 0
-    i32.const 66 ;; &"["
+    i32.const 192 ;; &"["
     i32.const 1
     call $"impl StringBuilder.value_text"
     local.get $label.0
@@ -169,7 +169,7 @@
     local.get $label.0
     local.get $t1
     local.get $t0
-    i32.const 67 ;; &"]"
+    i32.const 193 ;; &"]"
     i32.const 1
     call $"impl StringBuilder.value_text"
     local.get $label.0
@@ -196,7 +196,7 @@
     local.get $t4
     local.get $t3
     local.get $t0
-    i32.const 65 ;; &":"
+    i32.const 191 ;; &":"
     i32.const 1
     call $"impl StringBuilder.value_text"
     local.get $t4
@@ -261,7 +261,7 @@
     local.tee $t2
     local.get $t1
     i32.const 0
-    i32.const 66 ;; &"["
+    i32.const 192 ;; &"["
     i32.const 1
     call $"impl StringBuilder.value_text"
     local.get $t2
@@ -273,7 +273,7 @@
     local.get $t2
     local.get $t1
     local.get $t0
-    i32.const 67 ;; &"]"
+    i32.const 193 ;; &"]"
     i32.const 1
     call $"impl StringBuilder.value_text"
     local.get $t2

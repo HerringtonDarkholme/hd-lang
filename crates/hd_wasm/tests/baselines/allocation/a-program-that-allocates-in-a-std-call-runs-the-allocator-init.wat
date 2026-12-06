@@ -13,7 +13,7 @@
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
     ;; 8 |     println("ab".repeat(3))
     block
-      i32.const 113 ;; &"ab"
+      i32.const 348 ;; &"ab"
       i32.const 2
       i32.const 3
       call $"impl string.repeat"

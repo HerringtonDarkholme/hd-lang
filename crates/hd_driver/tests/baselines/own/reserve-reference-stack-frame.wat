@@ -5,11 +5,11 @@
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $reserved (param $count i32) (param $transform i32) (result i32) (local $items i32) (local $t0 i32) (local $index i32) (local $t1 i32) (local $t2 i32)
     ;; 19 |     let mut output = List::[usize].with_capacity(count)
-    i32.const 80 ;; &empty-buffer
+    i32.const 248 ;; &empty-buffer
     local.set $items
     local.get $count
     if
-      i32.const 80 ;; &empty-buffer
+      i32.const 248 ;; &empty-buffer
       local.get $count
       call $rt:list_reserve
       local.set $items
@@ -71,7 +71,7 @@
   )
   (func $unreserved (param $count i32) (param $transform i32) (result i32) (local $output i32) (local $t0 i32) (local $index i32) (local $t1 i32) (local $t2 i32)
     ;; 12 |     let mut output: List[usize] = []
-    i32.const 80 ;; &empty-buffer
+    i32.const 248 ;; &empty-buffer
     local.set $output
     ;; 13 |     for index in 0..count:
     block

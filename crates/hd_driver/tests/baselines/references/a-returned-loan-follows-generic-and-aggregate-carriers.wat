@@ -83,7 +83,7 @@
       local.get $p
       call $"impl Slots.get_ref"
       local.set $self
-      i32.const 16 ;; &"slot"
+      i32.const 479 ;; &"slot"
       i32.const 4
       local.set $message.1
       local.set $message.0
@@ -173,7 +173,7 @@
       i32.add
       local.set $t2
       local.get $t2
-      i32.const 20 ;; &"grown"
+      i32.const 483 ;; &"grown"
       i32.store $heap offset=16
       local.get $t2
       i32.const 5
@@ -311,7 +311,7 @@
       local.get $p
       call $"impl Slots.get_ref"
       local.set $self
-      i32.const 16 ;; &"slot"
+      i32.const 479 ;; &"slot"
       i32.const 4
       local.set $message.1
       local.set $message.0
@@ -418,7 +418,7 @@
       local.get $q
       call $"impl Slots.get_ref"
       local.set $self
-      i32.const 16 ;; &"slot"
+      i32.const 479 ;; &"slot"
       i32.const 4
       local.set $message.1
       local.set $message.0
@@ -508,7 +508,7 @@
       i32.add
       local.set $t2
       local.get $t2
-      i32.const 20 ;; &"grown"
+      i32.const 483 ;; &"grown"
       i32.store $heap offset=16
       local.get $t2
       i32.const 5
@@ -696,7 +696,7 @@
       local.get $p
       call $"impl Slots.get_ref"
       local.set $self
-      i32.const 16 ;; &"slot"
+      i32.const 479 ;; &"slot"
       i32.const 4
       local.set $message.1
       local.set $message.0
@@ -787,7 +787,7 @@
       i32.add
       local.set $t2
       local.get $t2
-      i32.const 20 ;; &"grown"
+      i32.const 483 ;; &"grown"
       i32.store $heap offset=16
       local.get $t2
       i32.const 5
@@ -981,7 +981,7 @@
         unreachable
       end
       local.get $p
-      i32.const 16 ;; &"slot"
+      i32.const 16
       i32.add
     else
       i32.const 0
@@ -998,7 +998,7 @@
         end
         br 1
       end
-      i32.const 16 ;; &"slot"
+      i32.const 479 ;; &"slot"
       i32.const 4
       i32.const 1
       call_indirect $table0 (param i32 i32)
@@ -1047,7 +1047,7 @@
     i32.mul
     i32.add
     local.tee $alias
-    i32.const 20 ;; &"grown"
+    i32.const 483 ;; &"grown"
     i32.store $heap offset=16
     local.get $alias
     i32.const 5
@@ -1159,7 +1159,7 @@
         unreachable
       end
       local.get $p
-      i32.const 16 ;; &"slot"
+      i32.const 16
       i32.add
     else
       i32.const 0
@@ -1176,7 +1176,7 @@
         end
         br 1
       end
-      i32.const 16 ;; &"slot"
+      i32.const 479 ;; &"slot"
       i32.const 4
       i32.const 1
       call_indirect $table0 (param i32 i32)
@@ -1243,7 +1243,7 @@
         unreachable
       end
       local.get $q
-      i32.const 16 ;; &"slot"
+      i32.const 16
       i32.add
     else
       i32.const 0
@@ -1260,7 +1260,7 @@
         end
         br 1
       end
-      i32.const 16 ;; &"slot"
+      i32.const 479 ;; &"slot"
       i32.const 4
       i32.const 1
       call_indirect $table0 (param i32 i32)
@@ -1309,7 +1309,7 @@
     i32.mul
     i32.add
     local.tee $alias
-    i32.const 20 ;; &"grown"
+    i32.const 483 ;; &"grown"
     i32.store $heap offset=16
     local.get $alias
     i32.const 5
@@ -1456,7 +1456,7 @@
         unreachable
       end
       local.get $p
-      i32.const 16 ;; &"slot"
+      i32.const 16
       i32.add
     else
       i32.const 0
@@ -1473,7 +1473,7 @@
         end
         br 1
       end
-      i32.const 16 ;; &"slot"
+      i32.const 479 ;; &"slot"
       i32.const 4
       i32.const 1
       call_indirect $table0 (param i32 i32)
@@ -1523,7 +1523,7 @@
     i32.mul
     i32.add
     local.tee $alias
-    i32.const 20 ;; &"grown"
+    i32.const 483 ;; &"grown"
     i32.store $heap offset=16
     local.get $alias
     i32.const 5

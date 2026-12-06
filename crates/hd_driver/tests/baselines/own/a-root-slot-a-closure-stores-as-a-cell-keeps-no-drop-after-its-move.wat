@@ -110,7 +110,7 @@
       i32.add
       local.set $env
       local.get $env
-      i32.const 97 ;; &"b"
+      i32.const 486 ;; &"b"
       i32.store $heap offset=16
       local.get $env
       i32.const 1
@@ -397,7 +397,7 @@
       local.get $t1
       local.set $xs
       local.get $xs
-      i32.const 176 ;; &"a"
+      i32.const 487 ;; &"a"
       i32.store $heap offset=16
       local.get $xs
       i32.const 1
@@ -519,7 +519,7 @@
             end
             i32.const 0
             local.set $offset'2
-            i32.const 177 ;; &"r"
+            i32.const 488 ;; &"r"
             i32.const 1
             local.set $text.1
             local.set $text.0
@@ -742,7 +742,7 @@
       local.get $add.0
       local.set $xs
       local.get $xs
-      i32.const 176 ;; &"a"
+      i32.const 487 ;; &"a"
       i32.store $heap offset=16
       local.get $xs
       i32.const 1

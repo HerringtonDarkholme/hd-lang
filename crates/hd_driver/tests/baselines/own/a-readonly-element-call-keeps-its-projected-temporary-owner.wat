@@ -16,7 +16,7 @@
     call $rt:map_seed
     call $rt:map_table
     local.set $t0
-    i32.const 65 ;; &"key"
+    i32.const 335 ;; &"key"
     i32.const 3
     local.get $t0
     i64.load $heap offset=24
@@ -24,20 +24,20 @@
     local.set $t1
     local.get $t0
     local.get $t1
-    i32.const 65 ;; &"key"
+    i32.const 335 ;; &"key"
     i32.const 3
     call $rt:map_find
     local.set $t2
     local.get $t0
     local.get $t1
     local.get $t2
-    i32.const 65 ;; &"key"
+    i32.const 335 ;; &"key"
     i32.const 3
     i32.const 59
     call $rt:map_put
     local.tee $t0
     i32.const 0
-    i32.const 65 ;; &"key"
+    i32.const 335 ;; &"key"
     i32.const 3
     call $rt:map_lookup
     local.tee $t1

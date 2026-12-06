@@ -52,7 +52,7 @@
         end
     ;; 8 |     for x in xs:
       else
-        i32.const 65 ;; &"none"
+        i32.const 236 ;; &"none"
         i32.const 4
         return
       end
@@ -135,7 +135,7 @@
     ;; 28 |         out += "!"
         local.get $s.0
         local.get $s.1
-        i32.const 69 ;; &"!"
+        i32.const 240 ;; &"!"
         i32.const 1
         call $rt:str_append
         local.set $s.1

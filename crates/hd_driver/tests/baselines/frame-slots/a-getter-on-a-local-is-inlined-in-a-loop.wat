@@ -28,7 +28,7 @@
     i32.const 8
     i32.add
     local.tee $user
-    i32.const 65 ;; &"ada"
+    i32.const 267 ;; &"ada"
     i32.store $heap
     local.get $user
     i32.const 3

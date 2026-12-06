@@ -7,14 +7,14 @@
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $wrap_all (param $errors i32) (result i32) (local $t0 i32) (local $t1 i32) (local $e.1 i32) (local $t2 i32) (local $e.0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; 15 |     [for e in errors => SyncError.Fs(e)]
-    i32.const 24 ;; &empty-buffer
+    i32.const 256 ;; &empty-buffer
     local.set $t0
     local.get $errors
     i32.load $heap offset=4
     local.tee $t1
     local.tee $e.1
     if
-      i32.const 24 ;; &empty-buffer
+      i32.const 256 ;; &empty-buffer
       local.get $e.1
       call $rt:list_reserve
       local.set $t0
@@ -92,14 +92,14 @@
   )
   (func $wrap_with'1 (param $errors i32) (param $wrap i32) (result i32) (local $t0 i32) (local $t1 i32) (local $e.1 i32) (local $t2 i32) (local $e.0 i32) (local $t4 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32)
     ;; 18 |     [for e in errors => wrap(e)]
-    i32.const 24 ;; &empty-buffer
+    i32.const 256 ;; &empty-buffer
     local.set $t0
     local.get $errors
     i32.load $heap offset=4
     local.tee $t1
     local.tee $e.1
     if
-      i32.const 24 ;; &empty-buffer
+      i32.const 256 ;; &empty-buffer
       local.get $e.1
       call $rt:list_reserve
       local.set $t0
@@ -188,14 +188,14 @@
   )
   (func $wrap_with'2 (param $errors i32) (param $wrap i32) (result i32) (local $t0 i32) (local $t1 i32) (local $e.1 i32) (local $t2 i32) (local $e.0 i32) (local $t4 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32)
     ;; 18 |     [for e in errors => wrap(e)]
-    i32.const 24 ;; &empty-buffer
+    i32.const 256 ;; &empty-buffer
     local.set $t0
     local.get $errors
     i32.load $heap offset=4
     local.tee $t1
     local.tee $e.1
     if
-      i32.const 24 ;; &empty-buffer
+      i32.const 256 ;; &empty-buffer
       local.get $e.1
       call $rt:list_reserve
       local.set $t0
@@ -293,7 +293,7 @@
   (func $as_value (param $errors i32) (result i32)
     ;; 21 |     wrap_with(errors, SyncError.Fs)
     local.get $errors
-    i32.const 276 ;; &vtable[as_value#1]
+    i32.const 244 ;; &vtable[as_value#1]
     call $wrap_with'1
   )
   (func $as_value#1 (param $env i32) (param $t0 i32) (param $t1 i32) (param $ctx i32) (result i32 i32 i32)

@@ -115,16 +115,16 @@ fn wide_signatures_pass_through_the_shadow_stack() {
 }
 
 /// Static data is placed once per content, aligned, from `STATIC_BASE`,
-/// and the same slots make one vtable.
+/// the most aligned first, and the same slots make one vtable.
 #[test]
 fn static_bytes_and_vtables_are_shared_by_content() {
     let mut m = Module::default();
     let a = m.static_bytes(b"abc", 1);
     let b = m.static_bytes(b"xy", 8);
-    assert_eq!(m.static_address(a), hd_wasm::testing::module::STATIC_BASE);
+    assert_eq!(m.static_address(b), hd_wasm::testing::module::STATIC_BASE);
     assert_eq!(
-        m.static_address(b),
-        hd_wasm::testing::module::STATIC_BASE + 8
+        m.static_address(a),
+        hd_wasm::testing::module::STATIC_BASE + 2
     );
     assert_eq!(m.static_bytes(b"abc", 1), a);
     let host = || {
@@ -933,7 +933,8 @@ fn session_extension_shares_state_and_appends_without_reinitializing() {
     let fresh = Sym::Inst(Hash128(647));
     let tail = Sym::Inst(Hash128(648));
     let mut base = Module::default();
-    base.static_bytes(b"BASE", 1);
+    // Data of one alignment is placed in request order.
+    base.static_bytes(b"BASE", 4);
     let counter_slot = base.static_slot(4, 4);
     base.facts_mut()
         .binding_slots
@@ -951,7 +952,7 @@ fn session_extension_shares_state_and_appends_without_reinitializing() {
 
     let mut extension = Module::default();
     extension.define(old.clone(), bump(&extension));
-    let literal = extension.static_bytes(b"TAIL", 1);
+    let literal = extension.static_bytes(b"TAIL", 4);
     let new_binding = Hash128(651);
     let new_binding_slot = extension.static_slot(4, 4);
     extension
@@ -1750,7 +1751,8 @@ fn unreachable_static_bytes_leave_live_addresses_and_zero_slots_intact() -> Resu
     m.export("read", key);
     let bytes = m.finish().map_err(|e| format!("{e:?}"))?;
     validate(&bytes);
-    let mut image = vec![0u8; slot_at + 24];
+    let end = (dead_at + 96).max(live_at + 64).max(slot_at + 24);
+    let mut image = vec![0u8; end];
     for payload in wasmparser::Parser::new(0).parse_all(&bytes) {
         if let wasmparser::Payload::DataSection(section) = payload.map_err(|e| e.to_string())? {
             for segment in section {

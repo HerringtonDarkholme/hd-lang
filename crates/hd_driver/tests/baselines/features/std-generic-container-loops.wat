@@ -318,7 +318,7 @@
     i32.const 8
     i32.add
     local.tee $q
-    i32.const 80 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     i32.store $heap
     ;; 46 |     q.add(a)
     local.get $q
@@ -338,7 +338,7 @@
     ;; 49 |     q.settle(0, "z")
     local.get $q
     i32.const 0
-    i32.const 160 ;; &"z"
+    i32.const 672 ;; &"z"
     i32.const 1
     call $"impl[T < Ord] Queue[T].settle[string]"
     ;; 50 |     q.items[0].len() + saved.items[0].len()
@@ -753,7 +753,7 @@
     i32.const 8
     i32.add
     local.tee $q
-    i32.const 80 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     i32.store $heap
     ;; 37 |     q.add(a)
     local.get $q
@@ -903,7 +903,7 @@
     i32.const 8
     i32.add
     local.tee $q
-    i32.const 80 ;; &empty-buffer
+    i32.const 24 ;; &empty-buffer
     i32.store $heap
     ;; 54 |     q.add((a, 0))
     local.get $q
