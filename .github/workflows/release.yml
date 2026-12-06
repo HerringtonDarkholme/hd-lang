@@ -30,10 +30,10 @@ jobs:
       sha: ${{ steps.release.outputs.sha }}
       tag: ${{ steps.release.outputs.tag }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
           package-manager-cache: false
@@ -71,17 +71,17 @@ jobs:
       HD_JOBS: 2
       HD_CACHE: target/hd-release-cache
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.gate.outputs.sha }}
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
           package-manager-cache: false
       - uses: HerringtonDarkholme/setup-hd@v1
         with:
           version: v0.0.8
-      - uses: Swatinem/rust-cache@v2.9.2
+      - uses: Swatinem/rust-cache@v2.9.3
         with:
           key: release-${{ matrix.target }}
           # A release is rare, so its 1.4 GB of build caches only pushed
@@ -99,7 +99,7 @@ jobs:
           TARGET: ${{ matrix.target }}
         shell: bash
         run: bash scripts/hd-tools.sh release-workflow pack "$TARGET"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.target }}
           path: |
@@ -116,17 +116,17 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.gate.outputs.sha }}
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
           package-manager-cache: false
       - uses: HerringtonDarkholme/setup-hd@v1
         with:
           version: v0.0.8
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: release-*
           merge-multiple: true
@@ -147,10 +147,10 @@ jobs:
       CARGO_BUILD_JOBS: 2
       CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.gate.outputs.sha }}
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
           package-manager-cache: false

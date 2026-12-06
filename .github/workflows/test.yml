@@ -63,7 +63,7 @@ jobs:
     steps:
       - name: Check out
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - name: Decide
@@ -96,7 +96,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Set up stage0 hd for repository tools
         uses: HerringtonDarkholme/setup-hd@v1
@@ -105,7 +105,7 @@ jobs:
 
       # hd_command's build script strips the Node host.
       - name: Set up Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version-file: package.json
           package-manager-cache: false
@@ -124,7 +124,7 @@ jobs:
         run: echo "key=$({ cat rust-toolchain.toml; sed -n '/^\[profile/,$p' Cargo.toml | grep -v '^ *#'; tr -d '\r' < Cargo.lock | awk -v RS= '/\nsource = /'; } | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
 
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2.9.2
+        uses: Swatinem/rust-cache@v2.9.3
         # Only main saves; a branch restores main's entry. Branch copies
         # pushed the repository past its 10 GB cache limit (10.37 GB,
         # 4.8 GB of it branch and tag copies, 2026-11-28), which evicted
@@ -142,7 +142,7 @@ jobs:
       # rust-cache keeps third-party crates; the workspace's own were left
       # out of it, so every job rebuilt all of them (7.5 min, 2026-11-23).
       - name: Set up sccache
-        uses: mozilla-actions/sccache-action@v0.0.9
+        uses: mozilla-actions/sccache-action@v0.0.11
         # Pinned: the action installs sccache's newest release otherwise, and
         # a new release reads none of the old objects. v0.21.0 came out at
         # 23:40 on 2026-12-04; run 47450067011 then hit 0 of 446 on Windows
@@ -209,7 +209,7 @@ jobs:
         run: bash scripts/hd-tools.sh release-workflow smoke-native target/ci-build.json
 
       - name: Store the build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-build
           path: target/ci-build.tar.zst
@@ -219,7 +219,7 @@ jobs:
 
       - name: Store the build timings
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build-timings
           path: target/cargo-timings/cargo-timing.html
@@ -246,7 +246,7 @@ jobs:
     steps:
       # Change quality reads earlier commits.
       - name: Check out
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -256,10 +256,10 @@ jobs:
           version: v0.0.8
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
 
       - name: Set up Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version-file: package.json
           cache: pnpm
@@ -274,7 +274,7 @@ jobs:
         run: echo "key=$({ cat rust-toolchain.toml; sed -n '/^\[profile/,$p' Cargo.toml | grep -v '^ *#'; tr -d '\r' < Cargo.lock | awk -v RS= '/\nsource = /'; } | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
 
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2.9.2
+        uses: Swatinem/rust-cache@v2.9.3
         # Only main saves, as in Build.
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -284,7 +284,7 @@ jobs:
       # sccache caches each workspace crate's compiled output, so a run
       # rebuilds only the crates a change touches (and those above them).
       - name: Set up sccache
-        uses: mozilla-actions/sccache-action@v0.0.9
+        uses: mozilla-actions/sccache-action@v0.0.11
         # Pinned, as in Build.
         with:
           version: v0.21.0
@@ -414,7 +414,7 @@ jobs:
       # The same link emits a map; no second compiler build or unstripped download.
       - name: Store web compiler size attribution
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: web-size
           path: target/web-size/
@@ -444,7 +444,7 @@ jobs:
     steps:
       # Native count gates read main's stored measurement of the merge base.
       - name: Check out
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -454,10 +454,10 @@ jobs:
           version: v0.0.8
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
 
       - name: Set up Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version-file: package.json
           cache: pnpm
@@ -466,7 +466,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Fetch the build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-build
           path: target
@@ -590,7 +590,7 @@ jobs:
       # Main's measurement is the base later changes compare with.
       - name: Store measured counts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ github.ref == 'refs/heads/main' && 'ownership-costs' || 'count-operations' }}
           path: |
@@ -631,10 +631,10 @@ jobs:
             pattern: "^crates/(hd_command|hd_run_wasmtime)/|^crates/hd_driver/(all|conformance)$"
     steps:
       - name: Check out
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Set up Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version-file: package.json
           package-manager-cache: false
@@ -646,7 +646,7 @@ jobs:
           version: v0.0.8
 
       - name: Fetch the build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-build
           path: target
@@ -670,7 +670,7 @@ jobs:
 
       - name: Keep CLI resource diagnostics
         if: always() && matrix.shard == 'cli and host'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cli-resource-diagnostics-${{ github.run_attempt }}
           path: target/ci-resources
@@ -691,11 +691,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Check out
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       # Stages the Node host as plain JavaScript (scripts/ship-host.ts).
       - name: Set up Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version-file: package.json
           package-manager-cache: false
@@ -706,7 +706,7 @@ jobs:
       # there: it keys each compile by its inputs' contents, and the cargo
       # home's path is the same every run.
       - name: Set up sccache
-        uses: mozilla-actions/sccache-action@v0.0.9
+        uses: mozilla-actions/sccache-action@v0.0.11
         # Pinned, as in Build.
         with:
           version: v0.21.0
@@ -755,7 +755,7 @@ jobs:
       packages: ${{ steps.scope.outputs.packages }}
     steps:
       - name: Check out
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -823,11 +823,11 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Check out
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       # The parity tests compare with the Node host.
       - name: Set up Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version-file: package.json
           package-manager-cache: false
@@ -844,7 +844,7 @@ jobs:
         run: echo "key=$({ cat rust-toolchain.toml; sed -n '/^\[profile/,$p' Cargo.toml | grep -v '^ *#'; tr -d '\r' < Cargo.lock | awk -v RS= '/\nsource = /'; } | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
 
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2.9.2
+        uses: Swatinem/rust-cache@v2.9.3
         # Only main saves, as in Build.
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -855,7 +855,7 @@ jobs:
       # rebuilds only the crates a change touches (and those above them).
       # Its post step prints cache hits, misses and non-cacheable calls.
       - name: Set up sccache
-        uses: mozilla-actions/sccache-action@v0.0.9
+        uses: mozilla-actions/sccache-action@v0.0.11
         # Pinned, as in Build.
         with:
           version: v0.21.0
@@ -1013,16 +1013,16 @@ jobs:
             determinism: "3/4"
     steps:
       - name: Check out
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Set up Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version-file: package.json
           package-manager-cache: false
 
       - name: Fetch the build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-build
           path: target
