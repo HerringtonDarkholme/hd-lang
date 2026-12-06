@@ -9,7 +9,7 @@ sloppy-catchall-empty	hd_opt	0
 sloppy-catchall-empty	hd_resolve	8
 sloppy-catchall-empty	hd_syntax	5
 sloppy-catchall-empty	hd_tir	41
-sloppy-catchall-empty	hd_wasm	22
+sloppy-catchall-empty	hd_wasm	19
 sloppy-expect	hd_check	4
 sloppy-expect	hd_driver	3
 sloppy-expect	hd_layout	2
