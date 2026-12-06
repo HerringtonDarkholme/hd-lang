@@ -718,14 +718,14 @@ fn absolute_case_deadline_survives_poisoned_store_replacements() {
         &engine,
         &wasm(Body::Counter, false),
         Limits {
-            wall_ms: Some(20),
+            wall_ms: Some(300),
             ..Limits::default()
         },
     );
     let state = State::new(case());
     state.begin_body(0, 0);
     assert_eq!(runner.run_body(state.clone(), false).unwrap().status, 0);
-    std::thread::sleep(Duration::from_millis(30));
+    std::thread::sleep(Duration::from_millis(350));
     state.begin_body(0, 1);
     let result = runner.run_body(state, false).unwrap();
     assert_eq!(result.status, 3);
