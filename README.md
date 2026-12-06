@@ -155,7 +155,7 @@ irm https://raw.githubusercontent.com/HerringtonDarkholme/hd-lang/main/install.p
 ```
 
 This installs the latest [release](https://github.com/HerringtonDarkholme/hd-lang/releases/latest).
-Set `HD_VERSION=v0.0.9` to pin one.
+Set `HD_VERSION=v0.0.10` to pin one.
 
 **On GitHub Actions:**
 
