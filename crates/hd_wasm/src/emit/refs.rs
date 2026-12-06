@@ -586,7 +586,7 @@ impl Em<'_, '_, '_> {
                 return Ok(());
             }
             self.counted_ref(i)?;
-            return self.release_local(x.idx());
+            return self.release_local(x);
         }
         self.counted_ref(i)
     }

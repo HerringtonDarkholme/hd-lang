@@ -13,10 +13,10 @@
 //! including cancellation's stated unwind releases. It performs no separate
 //! parameter, capture, trait-slot or string-slice ownership analysis.
 
-use hd_base::StageResult;
+use hd_base::{LocalId, StageResult};
 use hd_layout::shims::Count;
 use hd_tir::ir::count::{At, Info, Part};
-use hd_tir::ir::{NONE, Ref, Tag};
+use hd_tir::ir::{NONE, Place, Ref, Tag};
 use hd_tir::own::Reason;
 use hd_types::{Ty, TyData};
 
@@ -807,12 +807,12 @@ impl Em<'_, '_, '_> {
 
     /// An exit set's `Drop` of local `l` (`hd_tir::own::elaborate`): it ends
     /// the body, so its locals stay as they are.
-    fn release_exit(&mut self, l: usize) -> StageResult<()> {
+    fn release_exit(&mut self, l: LocalId) -> StageResult<()> {
         crate::work::exit_rows(1);
-        if self.borrowed.contains(&l) || self.mem_release(l)? {
+        if self.borrowed.contains(&l.idx()) || self.mem_release(l.idx())? {
             return Ok(());
         }
-        match self.locals.get(&l).cloned() {
+        match self.locals.get(&l.idx()).cloned() {
             Some(ls) => self.release_owned_local(l, &ls),
             None => Ok(()),
         }
@@ -820,14 +820,14 @@ impl Em<'_, '_, '_> {
 
     /// Releases TIR local `l`'s count, when it holds a counted value, and
     /// zeroes its locals.
-    pub(super) fn release_local(&mut self, l: usize) -> StageResult<()> {
-        if self.borrowed.contains(&l) || self.mem_release(l)? {
+    pub(super) fn release_local(&mut self, l: LocalId) -> StageResult<()> {
+        if self.borrowed.contains(&l.idx()) || self.mem_release(l.idx())? {
             return Ok(());
         }
-        let Some(ls) = self.locals.get(&l).cloned() else {
+        let Some(ls) = self.locals.get(&l.idx()).cloned() else {
             return Ok(());
         };
-        if !self.is_cell(l) && !self.needs_drop(self.b.local_ty[l]) {
+        if !self.is_cell(l.idx()) && !self.needs_drop(self.b.local_ty[l.idx()]) {
             return Ok(());
         }
         self.release_owned_local(l, &ls)?;
@@ -839,9 +839,9 @@ impl Em<'_, '_, '_> {
 
     /// Releases the count local `l` (Wasm locals `ls`) holds. A binding
     /// local ([`Em::loan_locals`]) holds a borrow, with no count.
-    fn release_owned_local(&mut self, l: usize, ls: &[u32]) -> StageResult<()> {
-        if self.owned_locals.contains(&l) {
-            let t = self.b.local_ty[l];
+    fn release_owned_local(&mut self, l: LocalId, ls: &[u32]) -> StageResult<()> {
+        if self.owned_locals.contains(&l.idx()) {
+            let t = self.b.local_ty[l.idx()];
             if self.fat_local_ref(t) {
                 return self.release_owned_ref(ls, t);
             }
@@ -852,11 +852,11 @@ impl Em<'_, '_, '_> {
             self.f.op(crate::op::Op::End);
             return Ok(());
         }
-        match self.loan_locals.get(&l) {
-            None if !self.is_cell(l) => {
-                self.release_drop_place(ls, self.b.local_ty[l], &Self::local_place(l))
+        match self.loan_locals.get(&l.idx()) {
+            None if !self.is_cell(l.idx()) => {
+                self.release_drop_place(ls, self.b.local_ty[l.idx()], &Place::local(l))
             }
-            None => self.count_local(l, ls, false),
+            None => self.count_local(l.idx(), ls, false),
             Some(_) => Ok(()),
         }
     }
@@ -890,12 +890,12 @@ impl Em<'_, '_, '_> {
     fn release_all_inner(&mut self) {
         // Saved reference-object slots have their own normal-exit contract.
         for saved in self.frame_refs.clone() {
-            let local = super::required(
-                u32::try_from(saved.local).ok(),
-                "frame_refs must contain u32 TIR parameter IDs from own::referent",
-            );
             // ruled out: own::referent states this saved reference's Exit release.
-            let reason = self.required_stated_count(Tag::Release, At::Exit, Part::Referent(local));
+            let reason = self.required_stated_count(
+                Tag::Release,
+                At::Exit,
+                Part::Referent(saved.local.raw()),
+            );
             self.because(reason, |em| {
                 for (conditional, held) in saved.conditional.iter().copied().zip(saved.held) {
                     em.release_frame_referent(held, conditional);
@@ -952,9 +952,9 @@ impl Em<'_, '_, '_> {
             // Nothing reads the local after an exit's drop, and a store
             // writes it after an overwrite's.
             if reason == hd_tir::own::EXIT_DROP || reason == hd_tir::own::OVERWRITTEN {
-                return self.release_exit(l.idx());
+                return self.release_exit(l);
             }
-            return self.release_local(l.idx());
+            return self.release_local(l);
         }
         // A part of a local or a value (`hd_tir::own::elaborate`).
         if let Some(p) = self.b.decode_place(word).filter(|p| !p.proj.is_empty()) {
