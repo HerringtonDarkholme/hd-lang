@@ -1,7 +1,7 @@
 //! The finish memo (#2826): a release link's per-function optimization
-//! ([`Module::optimize`]), stored so a later link can reuse it, as LLVM
-//! `ThinLTO`'s cache stores a module's backend output and rustc a query's
-//! result with the reads it recorded.
+//! ([`Module::optimize`]) reused across links, as LLVM `ThinLTO`'s cache
+//! reuses a module's backend and rustc reuses a query whose recorded
+//! reads still give their answers.
 //!
 //! The per-function work splits into segments ([`Seg`]) at the
 //! whole-program steps between them:
@@ -24,23 +24,31 @@
 //! counts) and the symbols it named new; then the lookup tables it made
 //! and the finished function. So segment `i`'s key is the input's key and
 //! the answers up to `i`, as the design chains them, and one entry holds
-//! the chain.
+//! the chain: a link reads one entry per function. A warm link runs each
+//! whole-program step over the summaries. A function runs its segments
+//! only when it has no entry or an answer it read changed, and then from
+//! its input with the answers known, as a missed `ThinLTO` backend runs on
+//! its module with the thin link's resolutions.
 //!
 //! An entry names symbols, globals and signatures in tables of its own,
 //! as a stored unit does (`Symbols::unit`), and data symbols and vtables
-//! by content ([`Idents`]), as an object names its symbols for wasm-ld.
-//! Where hd differs from `ThinLTO`: the whole-program steps read the
-//! segments' output, not the input's summary, so each segment stores the
-//! summary the next step reads.
+//! by content ([`Idents`]); decoding numbers them as this link does, as
+//! wasm-ld resolves an object's symbols. Where hd differs from `ThinLTO`:
+//! the whole-program steps read the segments' output, not the input's
+//! summary, so each segment stores the summary the next step reads; and a
+//! reused function interns the symbols a segment named new where the
+//! segment would have, so a warm link numbers symbols as a cold one does.
 
 use std::collections::BTreeSet;
 
+use hd_base::wire::Reader;
 use hd_base::{Hash128, HashMap, StableHasher};
 use hd_layout::Val;
 
-use super::wire::{Out, Wire, put_func};
+use super::wire::{In, Out, Wire, get_func, put_func};
 use super::{
-    DataAddr, DataId, Edge, Func, Global, GlobalId, Ins, LOCAL, Module, SigId, Sym, SymId, Symbols,
+    DataAddr, DataId, Edge, Func, Global, GlobalId, Ins, LOCAL, Module, Remap, SigId, Sym, SymId,
+    Symbols,
 };
 use crate::opt::{Arity, Quiet, Values};
 use crate::static_data::DataRank;
@@ -56,6 +64,16 @@ pub(super) enum Seg {
     Quiet,
     Tests,
     Rules,
+}
+
+impl Seg {
+    const ALL: [Self; 5] = [
+        Self::Locals,
+        Self::Counts,
+        Self::Quiet,
+        Self::Tests,
+        Self::Rules,
+    ];
 }
 
 /// The pipeline's settings and the whole-program answers known so far.
@@ -174,6 +192,11 @@ fn named(f: &Func) -> BTreeSet<SymId> {
         .collect()
 }
 
+/// A local number's index in its table.
+const fn local(id: u32) -> usize {
+    (id & !LOCAL) as usize
+}
+
 fn sym_id(k: usize) -> SymId {
     // ruled out: every function was registered under a u32 SymId.
     SymId(u32::try_from(k).unwrap_or(u32::MAX))
@@ -237,12 +260,60 @@ impl Summary {
             Seg::Rules => {}
         }
     }
+
+    /// Whether `seg`'s answer in `p` is the one this summary read, where
+    /// `sym` numbers its symbols as the link does.
+    fn agrees(
+        &self,
+        seg: Seg,
+        id: usize,
+        p: &Pipeline<'_>,
+        sym: impl Fn(SymId) -> Option<SymId>,
+    ) -> bool {
+        match seg {
+            Seg::Locals | Seg::Rules => true,
+            Seg::Counts => p.params.get(id).is_some_and(|ps| *ps == self.params),
+            Seg::Quiet => {
+                self.quiet.calls.len() == self.free.len()
+                    && (self.quiet.calls.iter().zip(&self.free)).all(|(s, want)| {
+                        sym(*s).is_some_and(|s| p.free.get(s.idx()).copied().flatten() == *want)
+                    })
+            }
+            Seg::Tests => self.any_inlined == p.any_inlined,
+        }
+    }
 }
 
 /// A running function's key and what its segments left so far.
 pub(super) struct Run {
     key: Hash128,
     s: Summary,
+}
+
+/// A stored function: its tables, what its segments left, by its local
+/// numbers, and the finished function.
+pub(super) struct Entry {
+    key: Hash128,
+    syms: Vec<Sym>,
+    /// This link's id of each of `syms`, once the link has it.
+    ids: Vec<Option<SymId>>,
+    globals: Vec<Global>,
+    signatures: Vec<(Vec<Val>, Vec<Val>)>,
+    data: Vec<Hash128>,
+    vtables: Vec<usize>,
+    s: Summary,
+    finished: Func,
+    finished_callees: Vec<Edge>,
+    /// The input's callees, which a reach replaces with the summary's.
+    input_callees: Vec<Edge>,
+}
+
+/// A function's place in the memo.
+pub(super) enum Slot {
+    /// Runs its segments, and is stored when it has a [`Run`].
+    Live(Option<Box<Run>>),
+    /// Reused through every segment so far.
+    Reused(Box<Entry>),
 }
 
 /// Each data symbol's and vtable's content, by which an entry names it.
@@ -521,16 +592,16 @@ impl Local {
     }
 }
 
-/// The memo of one link's optimization: each function's [`Run`], when
-/// it can be stored.
+/// The memo of one link's optimization.
 pub(super) struct Memo<'a> {
     store: Option<&'a dyn crate::UnitStore>,
     idents: Option<Idents>,
-    runs: Vec<Option<Box<Run>>>,
+    slots: Vec<Slot>,
 }
 
 impl<'a> Memo<'a> {
-    /// The memo over `m`'s functions, each keyed by its input.
+    /// The memo over `m`'s functions: each one's entry, when `store` has
+    /// one for its key whose recorded arities still hold.
     pub(super) fn start(
         m: &Module,
         p: &Pipeline<'_>,
@@ -540,48 +611,107 @@ impl<'a> Memo<'a> {
             return Self {
                 store,
                 idents: None,
-                runs: m.funcs.iter().map(|_| None).collect(),
+                slots: m.funcs.iter().map(|_| Slot::Live(None)).collect(),
             };
         };
         let settings = p.settings(store.fingerprint());
         let idents = Idents::new(m);
         let ids: Vec<SymId> = (0..m.funcs.len()).map(sym_id).collect();
         let (symbols, funcs) = (&m.symbols, &m.funcs);
-        let runs = hd_sched::par_map(&ids, |&id| {
-            let key = idents.key(symbols, settings, id, funcs[id.idx()].as_ref()?, p.arity)?;
-            Some(Box::new(Run {
-                key,
-                s: Summary::default(),
-            }))
+        let slots = hd_sched::par_map(&ids, |&id| {
+            let Some(f) = funcs[id.idx()].as_ref() else {
+                return Slot::Live(None);
+            };
+            let Some(key) = idents.key(symbols, settings, id, f, p.arity) else {
+                return Slot::Live(None);
+            };
+            match (store.finished(key))
+                .and_then(|bytes| Entry::read(key, &bytes, symbols, &idents, p.arity))
+            {
+                Some(mut entry) => {
+                    entry.input_callees.clone_from(&f.callees);
+                    Slot::Reused(Box::new(entry))
+                }
+                None => Slot::Live(Some(Box::new(Run {
+                    key,
+                    s: Summary::default(),
+                }))),
+            }
         });
         Self {
             store: Some(store),
             idents: Some(idents),
-            runs,
+            slots,
         }
     }
 
-    /// Makes room for functions a reach defined, which are not stored,
+    /// Makes room for functions a reach defined, which run from here on,
     /// and forgets those it dropped.
     fn sync(&mut self, m: &Module) {
-        self.runs.resize_with(m.funcs.len(), || None);
-        for (run, f) in self.runs.iter_mut().zip(&m.funcs) {
+        self.slots.resize_with(m.funcs.len(), || Slot::Live(None));
+        for (slot, f) in self.slots.iter_mut().zip(&m.funcs) {
             if f.is_none() {
-                *run = None;
+                *slot = Slot::Live(None);
             }
         }
     }
 
-    /// Runs segment `seg` of each function, on the task's threads; gives
-    /// whether any function inlined counts (`Quiet`).
-    pub(super) fn run(&mut self, m: &mut Module, p: &Pipeline<'_>, seg: Seg) -> bool {
+    /// Before segment `seg`: each reused function whose answer for `seg`
+    /// changed runs its earlier segments from its input with the answers
+    /// known, and runs on from here; then each still reused one interns
+    /// the symbols the segment named new, in symbol order, where the
+    /// segment would have.
+    pub(super) fn enter(&mut self, m: &mut Module, p: &Pipeline<'_>, seg: Seg) {
         self.sync(m);
+        for id in 0..self.slots.len() {
+            if let Slot::Reused(e) = &self.slots[id]
+                && !e.s.agrees(seg, id, p, |s| e.id(s))
+            {
+                self.replay(m, p, id, seg as usize);
+            }
+        }
+        for slot in &mut self.slots {
+            if let Slot::Reused(e) = slot {
+                for k in 0..e.s.added[seg as usize].len() {
+                    e.intern(&m.symbols, local(e.s.added[seg as usize][k].0));
+                }
+            }
+        }
+    }
+
+    /// Function `id`, reused so far, runs its first `n` segments from its
+    /// input, as the answers it recorded give them.
+    fn replay(&mut self, m: &mut Module, p: &Pipeline<'_>, id: usize, n: usize) {
+        let Slot::Reused(e) = std::mem::replace(&mut self.slots[id], Slot::Live(None)) else {
+            return;
+        };
+        let Some(f) = m.funcs[id].as_mut() else {
+            return;
+        };
+        f.callees = e.input_callees;
+        let mut run = Run {
+            key: e.key,
+            s: Summary::default(),
+        };
+        for s in Seg::ALL.into_iter().take(n) {
+            let before = named(f);
+            let inlined = p.run(s, sym_id(id), f, &m.vtables);
+            run.s.capture(s, sym_id(id), f, p, inlined, &before);
+        }
+        self.slots[id] = Slot::Live(Some(Box::new(run)));
+    }
+
+    /// Runs segment `seg` of each running function, on the task's threads;
+    /// gives whether any function inlined counts (`Quiet`).
+    pub(super) fn run(&mut self, m: &mut Module, p: &Pipeline<'_>, seg: Seg) -> bool {
         let vtables = &m.vtables;
-        let mut work: Vec<(&mut Option<Func>, &mut Option<Box<Run>>)> =
-            m.funcs.iter_mut().zip(&mut self.runs).collect();
+        let mut work: Vec<(&mut Option<Func>, &mut Slot)> =
+            m.funcs.iter_mut().zip(&mut self.slots).collect();
         let inlined = std::sync::atomic::AtomicBool::new(false);
-        hd_sched::par_each_mut(&mut work, |k, (f, run)| {
-            let Some(f) = f.as_mut() else { return };
+        hd_sched::par_each_mut(&mut work, |k, (f, slot)| {
+            let (Some(f), Slot::Live(run)) = (f.as_mut(), slot) else {
+                return;
+            };
             let before = run.as_ref().map(|_| named(f));
             let did = p.run(seg, sym_id(k), f, vtables);
             if did {
@@ -591,34 +721,65 @@ impl<'a> Memo<'a> {
                 run.s.capture(seg, sym_id(k), f, p, did, &before);
             }
         });
-        inlined.into_inner()
+        let reused = (self.slots.iter()).any(|s| matches!(s, Slot::Reused(e) if e.s.inlined));
+        inlined.into_inner() || (seg == Seg::Quiet && reused)
     }
 
     /// Each function's [`Values`], for `static_values`.
     pub(super) fn values(&self, m: &Module, arity: &Arity) -> Vec<Option<Values>> {
         let ids: Vec<usize> = (0..m.funcs.len()).collect();
         let funcs = &m.funcs;
-        hd_sched::par_map(&ids, |&k| match &self.runs[k] {
-            Some(run) => Some(run.s.values.clone()),
-            None => funcs[k].as_ref().map(|f| crate::opt::values(f, arity)),
+        hd_sched::par_map(&ids, |&k| match &self.slots[k] {
+            // ruled out: `enter` gave each symbol an entry's summary names
+            // the link's number.
+            Slot::Reused(e) => e.s.values.map_syms(&mut |s| e.id(s)),
+            Slot::Live(Some(run)) => Some(run.s.values.clone()),
+            Slot::Live(None) => funcs[k].as_ref().map(|f| crate::opt::values(f, arity)),
         })
     }
 
     /// Each function's [`Quiet`], for `quiet_functions`.
     pub(super) fn quiet(&self, m: &Module) -> Vec<Option<Quiet>> {
-        (self.runs.iter().zip(&m.funcs).enumerate())
-            .map(|(k, (run, f))| match run {
-                Some(run) => Some(run.s.quiet.clone()),
-                None => Some(crate::opt::quiet(&m.symbols.get(sym_id(k)), f.as_ref()?)),
+        (self.slots.iter().zip(&m.funcs).enumerate())
+            .map(|(k, (slot, f))| match slot {
+                Slot::Reused(e) => e.s.quiet.map_syms(&mut |s| e.id(s)),
+                Slot::Live(Some(run)) => Some(run.s.quiet.clone()),
+                Slot::Live(None) => Some(crate::opt::quiet(&m.symbols.get(sym_id(k)), f.as_ref()?)),
             })
             .collect()
     }
 
-    /// The lookup tables, one function after another in symbol order,
-    /// each recorded; then each function's entry is stored.
+    /// Gives each reused function the callees its summary holds for the
+    /// reach after `seg`: its body's after `Quiet`, its own after `Tests`.
+    pub(super) fn callees(&mut self, m: &mut Module, seg: Seg) {
+        for (slot, f) in self.slots.iter_mut().zip(&mut m.funcs) {
+            let (Slot::Reused(e), Some(f)) = (slot, f) else {
+                continue;
+            };
+            let edges = if seg == Seg::Quiet {
+                &e.s.body
+            } else {
+                &e.s.callees
+            };
+            f.callees = (edges.clone().into_iter())
+                .map(|edge| e.edge(&m.symbols, edge))
+                .collect();
+        }
+    }
+
+    /// The lookup tables, one function after another in symbol order: a
+    /// running function makes its own, and a reused one requests its
+    /// records again, so the data is a cold link's. Then each reused
+    /// function takes its finished form, and each new entry is stored.
     pub(super) fn finish(mut self, m: &mut Module, p: &Pipeline<'_>, tables: bool) {
         self.sync(m);
         for id in (0..m.funcs.len()).filter(|_| tables) {
+            if m.funcs[id].is_none() || self.requested(m, id) {
+                continue;
+            }
+            if matches!(self.slots[id], Slot::Reused(_)) {
+                self.replay(m, p, id, Seg::ALL.len());
+            }
             let Some(mut f) = m.funcs[id].take() else {
                 continue;
             };
@@ -633,25 +794,138 @@ impl<'a> Memo<'a> {
                 crate::opt::locals(&mut f, p.arity);
                 crate::opt::coalesce(&mut f);
             }
-            if let Some(run) = &mut self.runs[id] {
+            if let Slot::Live(Some(run)) = &mut self.slots[id] {
                 run.s.records = made;
             }
             m.funcs[id] = Some(f);
         }
-        let (Some(store), Some(idents)) = (self.store, &mut self.idents) else {
+        if let Some(idents) = &mut self.idents {
+            idents.add_data(m);
+        }
+        self.take_finished(m, p, tables);
+        self.store_runs(m, p.arity);
+    }
+
+    /// Whether function `id` is reused and requested its lookup tables
+    /// again, each as its stored record names its targets, so the data is
+    /// a cold link's. A record names data made before it, the link's or
+    /// its own earlier ones'; were one missing, the function runs.
+    fn requested(&mut self, m: &mut Module, id: usize) -> bool {
+        let (Slot::Reused(e), Some(idents)) = (&self.slots[id], &mut self.idents) else {
+            return false;
+        };
+        let rank = m.funcs[id]
+            .as_ref()
+            .map_or(DataRank::Toolchain, |f| f.data_rank);
+        for (bytes, align, pointers) in &e.s.records {
+            idents.add_data(m);
+            let Some(pointers) = (pointers.iter())
+                .map(|&(at, to)| Some((at, e.addr(to, idents)?)))
+                .collect::<Option<Vec<_>>>()
+            else {
+                return false;
+            };
+            m.data_rank = rank;
+            m.static_record(bytes, *align, &pointers);
+            m.data_rank = DataRank::Toolchain;
+        }
+        true
+    }
+
+    /// Each reused function's finished form, in the link's numbers. A
+    /// verifying store has each run again from its input and compared.
+    fn take_finished(&mut self, m: &mut Module, p: &Pipeline<'_>, tables: bool) {
+        let Self {
+            store,
+            idents,
+            slots,
+        } = self;
+        let Some(idents) = idents else { return };
+        let verify = store.is_some_and(crate::UnitStore::verify);
+        for (id, slot) in slots.iter_mut().enumerate() {
+            let Slot::Reused(e) = slot else { continue };
+            let Some(input) = m.funcs[id].take() else {
+                continue;
+            };
+            let Some(remap) = e.remap(&m.symbols, idents) else {
+                // An entry that names data the link lacks runs from its
+                // input.
+                let mut f = input;
+                f.callees.clone_from(&e.input_callees);
+                run_all(m, p, sym_id(id), &mut f, tables);
+                m.funcs[id] = Some(f);
+                *slot = Slot::Live(None);
+                continue;
+            };
+            let mut f = std::mem::take(&mut e.finished);
+            f.remap(&remap, &m.symbols);
+            f.callees = (e.finished_callees.clone().into_iter())
+                .map(|edge| e.edge(&m.symbols, edge))
+                .collect();
+            f.data_rank = input.data_rank;
+            if verify {
+                let mut again = input;
+                again.callees.clone_from(&e.input_callees);
+                run_all(m, p, sym_id(id), &mut again, tables);
+                let key =
+                    |g: &Func| idents.key(&m.symbols, Hash128::default(), sym_id(id), g, p.arity);
+                assert!(
+                    key(&again) == key(&f),
+                    "the stored finish of {} differs from its finish again",
+                    f.name
+                );
+            }
+            m.funcs[id] = Some(f);
+        }
+    }
+
+    /// Stores each running function's entry, and reports what ran.
+    fn store_runs(&mut self, m: &Module, arity: &Arity) {
+        let (Some(store), Some(idents)) = (self.store, &self.idents) else {
             return;
         };
-        idents.add_data(m);
-        let work: Vec<(&Run, &Func)> = (self.runs.iter().zip(&m.funcs))
-            .filter_map(|(run, f)| Some((run.as_deref()?, f.as_ref()?)))
-            .collect();
-        let (symbols, idents) = (&m.symbols, &*idents);
+        let mut reused = 0;
+        let mut ran = Vec::new();
+        let mut work = Vec::new();
+        for (slot, f) in self.slots.iter().zip(&m.funcs) {
+            let Some(f) = f else { continue };
+            match slot {
+                Slot::Reused(_) => reused += 1,
+                Slot::Live(run) => {
+                    ran.push(f.name.clone());
+                    work.extend(run.as_deref().map(|run| (run, f)));
+                }
+            }
+        }
+        let symbols = &m.symbols;
         let entries = hd_sched::par_map(&work, |&(run, f)| {
-            Some((run.key, run.write(symbols, idents, f, p.arity)?))
+            Some((run.key, run.write(symbols, idents, f, arity)?))
         });
         for (key, bytes) in entries.into_iter().flatten() {
             store.put_finished(key, &bytes);
         }
+        drop(hd_base::trace::span("phase", || {
+            format!("link: finish ran {}, reused {reused}", ran.len())
+        }));
+        store.report_finished(ran, reused);
+    }
+}
+
+/// Every segment of function `id`, and its lookup tables, over the data
+/// the link has made.
+fn run_all(m: &mut Module, p: &Pipeline<'_>, id: SymId, f: &mut Func, tables: bool) {
+    for s in Seg::ALL {
+        p.run(s, id, f, &m.vtables);
+    }
+    if tables {
+        m.data_rank = f.data_rank;
+        if crate::tables::lower(f, |bytes, align, pointers| {
+            m.static_record(bytes, align, pointers)
+        }) {
+            crate::opt::locals(f, p.arity);
+            crate::opt::coalesce(f);
+        }
+        m.data_rank = DataRank::Toolchain;
     }
 }
 
@@ -690,5 +964,123 @@ impl Run {
         let mut bytes = t.w.bytes;
         bytes.extend_from_slice(&o.w.bytes);
         Some(bytes)
+    }
+}
+
+impl Entry {
+    /// The entry stored as `bytes` under `key`, when it is one of this
+    /// version whose vtables the link has, each of whose symbols the link
+    /// has or a segment named new, with the arity it had.
+    fn read(
+        key: Hash128,
+        bytes: &[u8],
+        symbols: &Symbols,
+        idents: &Idents,
+        arity: &Arity,
+    ) -> Option<Self> {
+        let i = &mut In {
+            r: Reader::new(bytes),
+            tys: &[],
+        };
+        if i.r.u32() != VERSION {
+            return None;
+        }
+        let syms: Vec<Sym> = Wire::get(i)?;
+        let arities: Vec<Option<(usize, usize)>> = Wire::get(i)?;
+        let globals = Wire::get(i)?;
+        let signatures = Wire::get(i)?;
+        let data = Wire::get(i)?;
+        let vtables: Vec<Hash128> = Wire::get(i)?;
+        let vtables = (vtables.iter())
+            .map(|h| idents.by_vtable.get(h).copied())
+            .collect::<Option<_>>()?;
+        let s: Summary = Wire::get(i)?;
+        let finished = get_func(i, symbols)?;
+        let finished_callees = Wire::get(i)?;
+        if !i.r.ok() || !i.r.at_end() {
+            return None;
+        }
+        let ids: Vec<Option<SymId>> = syms.iter().map(|x| symbols.find(x)).collect();
+        let arities_hold = (ids.iter().zip(&arities))
+            .all(|(id, want)| id.and_then(|id| arity.get(id.idx()).copied().flatten()) == *want);
+        // Each symbol a summary names is the link's or one its segment or
+        // an earlier one named new, which `Memo::enter` interns first.
+        let by = |seg: Seg| {
+            let ids = &ids;
+            let added = &s.added[..=seg as usize];
+            move |x: SymId| {
+                let known = ids.get(local(x.0)).is_some_and(Option::is_some);
+                (known || added.iter().flatten().any(|a| *a == x)).then_some(x)
+            }
+        };
+        let named = s.values.map_syms(&mut by(Seg::Locals)).is_some()
+            && s.quiet.map_syms(&mut by(Seg::Counts)).is_some()
+            && (s.added.iter().flatten()).all(|x| local(x.0) < syms.len());
+        (arities_hold && named && arities.len() == ids.len()).then_some(Self {
+            key,
+            syms,
+            ids,
+            globals,
+            signatures,
+            data,
+            vtables,
+            s,
+            finished,
+            finished_callees,
+            input_callees: Vec::new(),
+        })
+    }
+
+    /// The link's id of local symbol `s`, once it has one.
+    fn id(&self, s: SymId) -> Option<SymId> {
+        *self.ids.get(local(s.0))?
+    }
+
+    /// The link's id of local symbol `s`, interning it.
+    fn intern(&mut self, symbols: &Symbols, k: usize) -> SymId {
+        *self.ids[k].get_or_insert_with(|| symbols.intern(self.syms[k].clone()))
+    }
+
+    fn edge(&mut self, symbols: &Symbols, e: Edge) -> Edge {
+        match e {
+            Edge::Function(s) => Edge::Function(self.intern(symbols, local(s.0))),
+            Edge::VTable(k) => Edge::VTable(self.vtables[k & !(LOCAL as usize)]),
+        }
+    }
+
+    /// Local address `at` in the link's data.
+    fn addr(&self, at: DataAddr, idents: &Idents) -> Option<DataAddr> {
+        if at.data.0 >= DataId::ABS.0 {
+            return Some(at);
+        }
+        let h = self.data.get(local(at.data.0))?;
+        Some(DataAddr {
+            data: *idents.by_data.get(h)?,
+            ..at
+        })
+    }
+
+    /// The finished function's numbering in the link's, interning its
+    /// symbols, globals and signatures; `None` when the link lacks a data
+    /// symbol it names.
+    fn remap(&mut self, symbols: &Symbols, idents: &Idents) -> Option<Remap> {
+        let data = (self.data.iter())
+            .map(|h| idents.by_data.get(h).copied())
+            .collect::<Option<_>>()?;
+        Some(Remap {
+            syms: (0..self.syms.len())
+                .map(|k| self.intern(symbols, k))
+                .collect(),
+            globals: self
+                .globals
+                .iter()
+                .map(|g| symbols.intern_global(*g))
+                .collect(),
+            signatures: (self.signatures.iter())
+                .map(|(p, r)| symbols.intern_signature(p.clone(), r.clone()))
+                .collect(),
+            data,
+            vtables: self.vtables.clone(),
+        })
     }
 }

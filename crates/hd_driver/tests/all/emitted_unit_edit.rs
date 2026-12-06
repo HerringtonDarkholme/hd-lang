@@ -525,3 +525,68 @@ fn a_second_dyn_source_emits_only_the_units_that_receive_through_the_trait() {
         build(&MemoryStore::default(), &dyn_sources(40, true)).wasm
     );
 }
+
+/// `n` functions `step0` .. that call `scale(x, 3)`, `note`, whose body
+/// is `note`, none of them inlined, and a `main` that calls each and then
+/// `extra`.
+fn finish_program(n: usize, note: &str, extra: &str) -> Vec<(String, String)> {
+    let mut main = String::from(
+        "use std.meta.inline\n\n@inline(.Never)\nfn scale(x: i64, k: i64) -> i64:\n    x * k\n",
+    );
+    for i in 0..n {
+        let _ = write!(
+            main,
+            "\n@inline(.Never)\nfn step{i}(x: i64) -> i64:\n    scale(x, 3) + {i}\n"
+        );
+    }
+    let _ = write!(
+        main,
+        "\n@inline(.Never)\nfn note() -> string:\n    {note}\n\npub fn main() -> void $ Console:\n    let s: i64 = 0\n"
+    );
+    for i in 0..n {
+        let _ = writeln!(main, "    s = s + step{i}({i})");
+    }
+    let _ = writeln!(main, "    {extra}");
+    main += "    println(\"$s ${note()}\")\n";
+    main_file(&main)
+}
+
+/// The functions of the program whose finish a build ran.
+fn finish_ran(out: &Output) -> Vec<&str> {
+    (out.counters.finish_ran.iter())
+        .map(String::as_str)
+        .filter(|f| f.starts_with("own"))
+        .collect()
+}
+
+/// A release link's finish takes each function's optimization from the
+/// store while its input and the whole-program answers it read are
+/// unchanged (#2826): after an edit, the functions whose finish runs are
+/// the edited ones and those an answer changed for, of every function in
+/// the program. Each warm module is a cold build's of its source.
+#[test]
+fn a_release_finish_runs_only_the_edited_functions_and_those_an_answer_changed_for() {
+    let n = 30;
+    let level = OptLevel::Optimized;
+    let store = MemoryStore::default();
+    let warm = |files: &[(String, String)]| {
+        let out = build_at(&store, files, level);
+        let fresh = build_at(&MemoryStore::default(), files, level);
+        assert_eq!(out.wasm, fresh.wasm);
+        out
+    };
+    let cold = warm(&finish_program(n, "\"a\"", "s = s + 1"));
+    assert!(finish_ran(&cold).len() > n, "{:?}", finish_ran(&cold));
+    assert_eq!(cold.counters.finish_reused, 0);
+    // A longer string: `note` is edited, and `main`'s code is the same.
+    let noted = warm(&finish_program(n, "\"a longer note\"", "s = s + 1"));
+    assert_eq!(finish_ran(&noted), ["own/main/note#0"]);
+    assert!(noted.counters.finish_reused > n);
+    // `main` calls `scale` with a value no constant gives: `scale`'s
+    // second parameter is no longer proved, so `scale` runs again too.
+    let scaled = warm(&finish_program(n, "\"a longer note\"", "s = scale(s, s)"));
+    assert_eq!(finish_ran(&scaled), ["own/main/main#0", "own/main/scale#0"]);
+    // And back: every function's finish is stored.
+    let back = warm(&finish_program(n, "\"a\"", "s = s + 1"));
+    assert_eq!(finish_ran(&back), Vec::<&str>::new());
+}

@@ -588,6 +588,10 @@ impl Symbols {
         data.ids.insert(symbol, id);
         id
     }
+    /// The id of `symbol` when the table has it, interning nothing.
+    pub(crate) fn find(&self, symbol: &Sym) -> Option<SymId> {
+        self.live().ids.get(symbol).copied()
+    }
     #[must_use]
     pub fn get(&self, id: SymId) -> Entry<'_, Sym> {
         self.entry(id.0, |d| &d.names)
@@ -3268,6 +3272,7 @@ impl Module {
             any_inlined: false,
         };
         let mut memo = memo::Memo::start(self, &p, store.filter(|_| closed));
+        memo.enter(self, &p, memo::Seg::Locals);
         memo.run(self, &p, memo::Seg::Locals);
         // Retained fixture roots are entered by the harness, and a suspending
         // body can resume with frame-loaded arguments that no direct call site
@@ -3295,18 +3300,24 @@ impl Module {
         let mut values = memo.values(self, arity);
         p.params = crate::opt::solve_values(&mut values, roots);
         drop(values);
+        memo.enter(self, &p, memo::Seg::Counts);
         memo.run(self, &p, memo::Seg::Counts);
         // A helper the folds above emptied leaves calls that do nothing.
         p.free = crate::opt::quiet_functions(&memo.quiet(self));
+        memo.enter(self, &p, memo::Seg::Quiet);
         p.any_inlined = memo.run(self, &p, memo::Seg::Quiet);
         if p.any_inlined {
             for f in self.funcs.iter_mut().flatten() {
                 f.rebuild_callees();
             }
+            memo.callees(self, memo::Seg::Quiet);
             self.reach();
         }
+        memo.enter(self, &p, memo::Seg::Tests);
         memo.run(self, &p, memo::Seg::Tests);
+        memo.callees(self, memo::Seg::Tests);
         self.reach();
+        memo.enter(self, &p, memo::Seg::Rules);
         memo.run(self, &p, memo::Seg::Rules);
         memo.finish(self, &p, closed);
     }

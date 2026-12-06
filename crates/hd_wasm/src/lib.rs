@@ -334,9 +334,13 @@ pub trait UnitStore: Sync {
     /// What the link did: the item paths of the units it emitted, in
     /// emission order, and how many it took from the store.
     fn report(&self, emitted: Vec<String>, reused: usize);
-    /// Stores a function's finish under `key` (`module::memo`): its
+    /// A function's finish stored under `key` (`module::memo`): its
     /// segments' summaries and answers, and the finished function.
+    fn finished(&self, key: Hash128) -> Option<Vec<u8>>;
     fn put_finished(&self, key: Hash128, bytes: &[u8]);
+    /// What the finish did: the names of the functions that ran their
+    /// segments, and how many it took from the store.
+    fn report_finished(&self, ran: Vec<String>, reused: usize);
 }
 
 /// One stored unit ([`UnitStore`]).
