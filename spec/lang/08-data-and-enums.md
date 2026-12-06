@@ -848,10 +848,6 @@ See also: [Optional Types](04-type-system.md#optional-types),
 > **Note.** The standard library provides callback cleanup through
 > [Library Defer](../std/ops.md#library-defer).
 
-Ownership, alias-escape prevention, automatic finalization, and asynchronous
-or fallible cleanup policy remain deferred in
-[the open-issues umbrella](https://github.com/HerringtonDarkholme/hd-lang/issues/833).
-
 ## Typed Derivation Of Data And Enums
 
 Structs and enums derive library traits with `@derive` or a derivation

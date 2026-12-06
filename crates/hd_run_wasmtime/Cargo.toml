@@ -27,7 +27,7 @@ hd_base = { workspace = true }
 hd_cache = { workspace = true, features = ["disk"] }
 hd_host_abi = { workspace = true }
 hd_run = { workspace = true }
-# Session inputs (`f1c55020:future-work/compiler/repl-plan.md` §2.3): the session module name and keys.
+# Session inputs (docs/compiler/live-execution.md): the session module name and keys.
 # The path sandbox (`fs/sandbox.rs`): a granted directory is opened once
 # and every file operation resolves under its handle (`cli.cap.scope.path`).
 # `cap-fs-ext` adds the opens that do not follow a final symbolic link.

@@ -352,7 +352,7 @@ pub enum Goal {
     /// into its test-role `check` entry, as a test run checks them
     /// (`hd check --tests`, `cli.check.tests`).
     CheckTests,
-    /// The `input`th input of a REPL session (`f1c55020:future-work/compiler/repl-plan.md` §2.2): the root
+    /// The `input`th input of a REPL session (docs/compiler/live-execution.md): the root
     /// package's synthetic file `repl#N` ([`hd_project::repl_file`]), a
     /// module outside every package unit, polled as a script. The
     /// sources hold the session's earlier inputs as `repl#K` files, `K`
@@ -2504,7 +2504,7 @@ pub struct Session {
     /// Each REPL input's entries, by number. The build of a later input
     /// reads an earlier input here instead of computing its keys over the
     /// inputs before it and reading the store, so it does not redo the
-    /// session's earlier inputs (`f1c55020:future-work/compiler/repl-plan.md` §4).
+    /// session's earlier inputs (docs/compiler/live-execution.md).
     inputs: BTreeMap<u32, InputEntries>,
     /// Private linking ABI for initialized REPL modules; absent in what a
     /// build adds without linking.

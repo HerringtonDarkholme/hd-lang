@@ -148,7 +148,7 @@ impl CacheStore for MemoryStore {
     fn touch(&self, _: EntryKind, _: &Hash128) {}
 }
 
-/// A session's store (`f1c55020:future-work/compiler/repl-plan.md` §6, C3): reads look in its own memory
+/// A session's store (docs/compiler/live-execution.md): reads look in its own memory
 /// first and fall through to the inner store; writes stay in memory, so
 /// per-input entries never reach the inner (disk) store.
 pub struct OverlayStore<'a> {

@@ -1,4 +1,4 @@
-//! The REPL (spec `cli.repl.*`, `f1c55020:future-work/compiler/repl-plan.md` job C9): `hd` with no
+//! The REPL (spec `cli.repl.*`, docs/compiler/live-execution.md): `hd` with no
 //! arguments on a terminal (`cli.repl.open.terminal`). It runs on wasmtime
 //! for terminal input; scripted sessions also run on Node.
 //!

@@ -1363,7 +1363,7 @@ pub struct ModIn<'t> {
     /// the items of its `tests:` block are then items of the module, which
     /// only the block sees. A unit interface never holds them.
     pub tests: bool,
-    /// For a REPL input (`f1c55020:future-work/compiler/repl-plan.md` §2.2): the session scope its own
+    /// For a REPL input (docs/compiler/live-execution.md): the session scope its own
     /// scope is nested in. Every top-level declaration and `use` of the
     /// input is then exported, so later inputs see it whatever its `pub`.
     pub session: Option<Arc<SessionScope>>,

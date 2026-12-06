@@ -38,7 +38,7 @@ pub fn define(
     })
 }
 
-/// Defines the host imports of a session input (`f1c55020:future-work/compiler/repl-plan.md` §2.3) in the
+/// Defines the host imports of a session input (docs/compiler/live-execution.md) in the
 /// linker: every host import not already defined (`defined`).
 pub(crate) fn define_session(
     linker: &mut Linker<Host>,
@@ -169,7 +169,7 @@ fn define_with<'m>(
 
 /// One defined import, as a session's journal records its calls and a
 /// rebuild's replay serves them: the recorder and the replayer sit here,
-/// where every host import is dispatched (`f1c55020:future-work/compiler/repl-plan.md` §5 Q8c). `index` is
+/// where every host import is dispatched (docs/compiler/live-execution.md). `index` is
 /// unique in its linker.
 struct Site {
     index: usize,
