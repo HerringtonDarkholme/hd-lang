@@ -95,8 +95,11 @@ For each doc:
 - **Overlap:** two docs on one topic become one, and the other's links are
   fixed.
 - **Removed features:** delete material for anything the owner closed,
-  dropped or removed, and cut its mentions elsewhere. Parked proposals
-  stay.
+  dropped or removed, and cut its mentions elsewhere.
+- **Old proposals:** delete a proposal or design doc that no lane or chat
+  is building now: parked, not accepted, or built. A parked item keeps
+  its `parked` issue and cites git history (owner, 2026-12-06: "remove
+  old fucking proposals from docs. remove").
 - **Links:** every relative link in an index resolves.
 
 ## 4b. Removed language forms (do not skip)
