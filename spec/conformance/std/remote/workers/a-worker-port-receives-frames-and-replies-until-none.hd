@@ -1,0 +1,22 @@
+# test: WorkerPort next and reply carry frames until next returns None
+use std.remote.{WorkerPort, worker_serve}
+use std.testing.assert_equal
+
+struct Port:
+    incoming: List[List[u8]]
+    outgoing: List[List[u8]]
+    reads: usize
+
+impl WorkerPort for Port:
+    fn next(&mut self) -> List[u8]?:
+        self.reads += 1
+        self.incoming.pop()
+    fn reply(&mut self, frame: List[u8]) -> void:
+        self.outgoing.push(frame)
+
+pub fn main() -> void:
+    port := box(Port { incoming: [[], [0]], outgoing: [], reads: 0 })
+    $.with(WorkerPort=port):
+        worker_serve()
+    assert_equal(port.reads, 3, reason="two frames followed by None")
+    assert_equal(port.outgoing, [[1u8, 3], [1u8, 3]], reason="each frame gets one encoded refusal")

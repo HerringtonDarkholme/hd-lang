@@ -1,0 +1,12 @@
+# test: home.per-request.static
+use std.random.Random
+use std.remote.{Home, Rooted, Refused, Session, per_request}
+use std.time.Clock
+
+fn make() -> *mut Home[i32, string] $ Random + Clock:
+    let value = +3
+    borrowed := &value
+    per_request(
+        fn!(r: &string) -> Result[Rooted[i32], Refused]: # diagnostic: local-reference-escapes
+            .Ok(Rooted { root: *borrowed, session: Session { id: *r } })
+    )

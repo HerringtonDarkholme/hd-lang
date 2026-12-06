@@ -1,0 +1,21 @@
+# test: http.transport.reply
+use std.http.{Http, HttpError, HttpStatus, Request, Response}
+use std.remote.{CrossError, Transport, http_transport}
+use std.testing.{assert, assert_equal}
+use std.url.Url
+
+struct Success:
+    status: HttpStatus
+impl Http for Success:
+    fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError]:
+        .Ok(Response::status(self.status).set_bytes([0, 128, 255]))
+
+pub fn main!() -> void:
+    for code in [200u16, 201, 204, 299]:
+        let mut transport = $.with(Http=box(Success { status: HttpStatus::from_code(code) })):
+            http_transport(Url::parse("https://home.test/rpc").expect("URL"))
+        assert_equal(
+            transport.call!([]),
+            .Ok([0u8, 128, 255]),
+            reason="successful response body is returned",
+        )

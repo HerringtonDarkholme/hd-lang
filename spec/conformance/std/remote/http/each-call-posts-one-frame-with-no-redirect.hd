@@ -1,0 +1,28 @@
+# test: http.transport.post
+use std.http.{Http, HttpError, HttpStatus, Request, Response}
+use std.remote.{CrossError, Transport, http_transport}
+use std.testing.{assert, assert_equal}
+use std.url.Url
+
+struct Recorder:
+    calls: usize
+impl Http for Recorder:
+    fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError]:
+        self.calls += 1
+        assert_equal(request.method, .Post, reason="frame uses POST")
+        assert_equal(
+            request.url.to_string(),
+            "https://home.test/rpc",
+            reason="destination is retained",
+        )
+        assert_equal(redirects, 0, reason="redirects are disabled")
+        assert_equal(request.bytes(), .Ok([1u8, 2, 3]), reason="frame is the unmodified body")
+        .Ok(Response::status(.Ok).set_bytes([9]))
+
+pub fn main!() -> void:
+    provider := box(Recorder { calls: 0 })
+    let mut transport = $.with(Http=provider):
+        http_transport(Url::parse("https://home.test/rpc").expect("URL"))
+    for turn in 0..2:
+        assert_equal(transport.call!([1, 2, 3]), .Ok([9]), reason="reply bytes")
+    assert_equal(provider.calls, 2, reason="exactly one POST per call")

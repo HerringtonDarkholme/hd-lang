@@ -1,0 +1,67 @@
+# test: home.providers
+use std.http.{Http, HttpError, Request, Response}
+use std.random.Random
+use std.remote.{
+    Call,
+    CrossError,
+    Home,
+    Remote,
+    Session,
+    action,
+    home,
+    http_handler,
+    http_transport,
+    remote,
+}
+use std.testing.{assert, assert_equal}
+use std.time.{Clock, Duration, Instant, Timestamp}
+use std.url.Url
+
+struct Tokens:
+    draws: usize
+impl Random for Tokens:
+    fn next_u64(&mut self) -> u64:
+        self.draws += 1
+        0xfedcba9876543210
+    fn fill(&mut self, count: usize) -> List[u8]:
+        [for index in 0..count => u8(self.next_u64())]
+
+struct Time:
+    ticks: i64
+    reads: *mut usize
+impl Clock for Time:
+    fn now(self) -> Timestamp:
+        Timestamp::from_unix_milliseconds(self.ticks)
+    fn monotonic(self) -> Instant:
+        *self.reads += 1
+        Instant::from_milliseconds(self.ticks)
+    fn sleep!(&mut self, duration: Duration) -> void:
+        self.ticks += duration.as_milliseconds()
+
+trait Maker < Remote:
+    fn child!(&mut self) -> Result[*mut dyn Call[i32, i32, string], string | CrossError]
+struct Root:
+    value: *mut i32
+impl Maker for Root:
+    fn child!(&mut self) -> Result[*mut dyn Call[i32, i32, string], string]:
+        shared := self.value
+        .Ok(action(fn!(arg: i32) -> Result[i32, string]: .Ok(*shared + arg)))
+
+struct Gateway:
+    server: *mut Home[Root, Request]
+impl Http for Gateway:
+    fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError]:
+        .Ok(http_handler!(*request, &mut *self.server))
+
+pub fn main!() -> void:
+    random := box(Tokens { draws: 0 })
+    clock := box(Time { ticks: 0, reads: box(0usize) })
+    let server: *mut Home[Root, Request] = $.with(Random=random, Clock=clock):
+        home(Root { value: box(40i32) }, Session { id: "caller" })
+    let transport = $.with(Http=box(Gateway { server })):
+        http_transport(Url::parse("https://home.test/rpc").expect("URL"))
+    let mut maker = remote::[Maker](transport)
+    let mut child = maker.child!().expect("served object")
+    assert_equal(child.call!(+2), .Ok(+42), reason="home works outside provider scopes")
+    assert_equal(random.draws, 1, reason="kept Random supplies the object token")
+    assert(*clock.reads > 0, reason="kept Clock supplies lease time")

@@ -1,0 +1,29 @@
+# test: workers.run.cross
+use std.remote.{CrossError, Reply, Workers, WorkerPort, worker_answer}
+use std.testing.{assert, assert_equal}
+
+struct Answer:
+    result: Result[List[u8], CrossError]
+impl Workers for Answer:
+    fn send!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]:
+        self.result
+
+pub fn main!() -> void:
+    for cross in [CrossError.Unreachable, .Unknown, .OtherBuild, .WrongHome]:
+        let mut workers: *mut dyn Workers = box(Answer { result: .Err(cross) })
+        assert_equal(workers.run!(fn() -> i32: +42), .Err(cross), reason="send failure is retained")
+    for (reply, expected) in [
+        ([1u8, 0], CrossError.Unreachable),
+        ([1u8, 1], CrossError.Unknown),
+        ([1u8, 2], CrossError.OtherBuild),
+        ([1u8, 3], CrossError.WrongHome),
+        ([], CrossError.Unknown),
+        ([9u8], CrossError.Unknown),
+        ([0u8, 1, 255], CrossError.Unknown),
+    ]:
+        let mut workers: *mut dyn Workers = box(Answer { result: .Ok(reply) })
+        assert_equal(
+            workers.run!(fn() -> i32: +42),
+            .Err(expected),
+            reason="refusal or malformed reply is classified",
+        )

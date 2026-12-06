@@ -1,0 +1,33 @@
+# test: workers.answer
+use std.remote.{CrossError, Reply, Workers, WorkerPort, worker_answer}
+use std.testing.{assert, assert_equal}
+
+struct Probe:
+    pass
+impl Workers for Probe:
+    fn send!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]:
+        assert_equal(worker_answer([]), [1u8, 3], reason="truncated head refuses WrongHome")
+        let mut changed = frame
+        changed[0] = changed[0] ^ 1
+        assert_equal(worker_answer(changed), [1u8, 2], reason="another build refuses OtherBuild")
+        let end = 0usize
+        while frame[end] >= 128:
+            end += 1
+        let mut missing = frame.slice(0, end + 1)
+        missing.extend([255u8, 255, 255, 255, 15])
+        assert_equal(worker_answer(missing), [1u8, 3], reason="unknown closure refuses WrongHome")
+        assert_equal(
+            worker_answer(frame.slice(0, frame.len() - 1)),
+            [1u8, 3],
+            reason="truncated captures refuse WrongHome",
+        )
+        .Ok(worker_answer(frame))
+
+pub fn main!() -> void:
+    let mut workers: *mut dyn Workers = box(Probe {})
+    value := 21i32
+    assert_equal(
+        workers.run!(fn() -> i32: value * 2),
+        .Ok(+42),
+        reason="valid frame runs and encodes the result",
+    )

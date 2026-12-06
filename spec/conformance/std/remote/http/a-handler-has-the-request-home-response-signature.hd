@@ -1,0 +1,47 @@
+# test: http.handler
+use std.http.{Http, HttpError, Request, Response}
+use std.random.{Random, SeededRandom}
+use std.remote.{
+    CrossError,
+    Home,
+    Remote,
+    Rooted,
+    Refused,
+    Session,
+    home,
+    per_request,
+    http_handler,
+    http_transport,
+    remote,
+}
+use std.testing.{assert, assert_equal}
+use std.time.{Clock, ManualClock, Timestamp}
+use std.url.Url
+
+trait Counter < Remote:
+    fn bump!(&mut self) -> Result[i32, string | CrossError]
+
+struct Count:
+    value: i32
+
+impl Counter for Count:
+    fn bump!(&mut self) -> Result[i32, string]:
+        self.value += 1
+        .Ok(self.value)
+
+struct Gateway:
+    server: *mut Home[Count, Request]
+
+impl Http for Gateway:
+    fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError]:
+        .Ok(http_handler!(*request, &mut *self.server))
+
+pub fn main!() -> void:
+    random := SeededRandom::new(7)
+    clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+    let server: *mut Home[Count, Request] = $.with(Random=random, Clock=clock):
+        home(Count { value: 40 }, Session { id: "caller" })
+    let handler: fn!(Request, &mut Home[Count, Request]) -> Response = http_handler
+    request := Request::post(Url::parse("https://home.test/rpc").expect("URL")).set_bytes([])
+    response := handler!(request, &mut *server)
+    assert_equal(response.status, .Ok, reason="handler answers a request")

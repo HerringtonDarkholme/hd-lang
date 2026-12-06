@@ -29,6 +29,9 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Remote object references expire at exactly ten minutes after their last call,
+  as specified, rather than surviving until the next millisecond (#2853).
+
 - `hd new -t` now recreates safe relative template links and rejects absolute,
   escaping, dangling, or nested-package targets instead of ignoring them.
   Cached templates fetched before link records need one refetch. Replace

@@ -1,0 +1,56 @@
+# test: home.fixed
+use std.http.{Http, HttpError, Request, Response}
+use std.random.{Random, SeededRandom}
+use std.remote.{
+    CrossError,
+    Home,
+    Remote,
+    Rooted,
+    Refused,
+    Session,
+    home,
+    per_request,
+    http_handler,
+    http_transport,
+    remote,
+}
+use std.testing.{assert, assert_equal}
+use std.time.{Clock, ManualClock, Timestamp}
+use std.url.Url
+
+trait Counter < Remote:
+    fn bump!(&mut self) -> Result[i32, string | CrossError]
+
+struct Count:
+    value: i32
+
+impl Counter for Count:
+    fn bump!(&mut self) -> Result[i32, string]:
+        self.value += 1
+        .Ok(self.value)
+
+struct Gateway:
+    server: *mut Home[Count, Request]
+
+impl Http for Gateway:
+    fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError]:
+        .Ok(http_handler!(*request, &mut *self.server))
+
+pub fn main!() -> void:
+    random := SeededRandom::new(7)
+    clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+    let server: *mut Home[Count, Request] = $.with(Random=random, Clock=clock):
+        home(Count { value: 40 }, Session { id: "caller" })
+    let transport = $.with(Http=box(Gateway { server })):
+        http_transport(Url::parse("https://home.test/rpc").expect("URL"))
+    let mut counter = remote::[Counter](transport)
+    assert_equal(
+        counter.bump!().expect("first call"),
+        +41,
+        reason="fixed factory accepts first call",
+    )
+    assert_equal(
+        counter.bump!().expect("second call"),
+        +41,
+        reason="fixed factory accepts another call",
+    )
