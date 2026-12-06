@@ -18,13 +18,10 @@ mod tests {
         for n in 1..=31 {
             let mut f = m.func("constant", vec![Val::I32], vec![]);
             f.get(0);
-            f.u32(at + 3);
+            f.static_addr(at + 3);
             f.u32(n);
             f.push(copy(hd_wasm::testing::module::HEAP, BUF));
-            assert!(lower(&mut f, |address, len| {
-                let start = address.checked_sub(at)? as usize;
-                data.get(start..start + len as usize)
-            }));
+            assert!(lower(&mut f, |address, len| m.static_read(address, len)));
             assert!(!f.body.iter().any(|i| matches!(
                 i,
                 Ins::Op(I::I32Load(_) | I::I64Load(_) | I::I32Load8U(_) | I::I32Load16U(_))

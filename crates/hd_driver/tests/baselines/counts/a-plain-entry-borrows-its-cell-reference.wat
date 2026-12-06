@@ -47,19 +47,19 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16 ;; &"\n"
+    i32.const 16 ;; &""
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 16 ;; &"\n"
+    i32.const 16 ;; &""
     i32.sub
     local.tee $t0
     global.set $stack
     block
-      i32.const 16 ;; &"\n"
+      i32.const 16 ;; &""
       i32.const 0
       local.set $t1
       local.set $t2
@@ -113,7 +113,7 @@
       local.set $provider0
     end
     local.get $t0
-    i32.const 16 ;; &"\n"
+    i32.const 16 ;; &""
     i32.add
     global.set $stack
   )
@@ -805,7 +805,7 @@
             br 1
           end
     ;; 15 |     let mut sink = Sink { text: "" }
-          i32.const 16 ;; &"\n"
+          i32.const 16 ;; &""
           i32.const 0
           local.set $t2
           local.set $t1

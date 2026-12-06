@@ -17,6 +17,51 @@ mod tests {
         f
     }
 
+    /// An optimized body names static data by symbol and offset, so data
+    /// that grows before it changes none of its instructions: address
+    /// arithmetic through a local folds the offset and keeps the symbol,
+    /// and a nonzero address tests true (#2826).
+    #[test]
+    fn address_arithmetic_folds_the_offset_and_keeps_the_symbol() {
+        use hd_wasm::testing::module::{DataAddr, DataId, HEAP, Module, mem};
+        let body = |len: usize| {
+            let mut m = Module::default();
+            m.static_bytes(&vec![b'a'; len], 1);
+            let text = m.static_bytes(b"the text after it", 1);
+            let mut f = function(Vec::new());
+            f.static_addr(text);
+            f.body.extend([
+                Ins::Op(I::LocalSet(1)),
+                Ins::Op(I::LocalGet(1)),
+                Ins::Op(I::I32Const(4)),
+                Ins::Op(I::I32Add),
+                Ins::Op(I::I32Load8U(mem(HEAP, 0, 0))),
+                Ins::Op(I::LocalGet(1)),
+                Ins::Op(I::I32Eqz),
+            ]);
+            f.origins = None;
+            run(&mut f, &|_, _| None);
+            format!("{:?}", f.body)
+        };
+        let [short, long] = [body(3), body(40)];
+        assert_eq!(
+            short, long,
+            "an edit of earlier data changes no instruction"
+        );
+        let text = DataAddr {
+            data: DataId(1),
+            offset: 4,
+        };
+        let expected = [
+            Ins::Static(DataAddr { offset: 0, ..text }),
+            Ins::Op(I::LocalSet(1)),
+            Ins::Static(text),
+            Ins::Op(I::I32Load8U(mem(HEAP, 0, 0))),
+            Ins::Op(I::I32Const(0)),
+        ];
+        assert_eq!(short, format!("{expected:?}"));
+    }
+
     #[test]
     fn a_load_of_static_data_at_a_constant_address_is_its_word() {
         use hd_wasm::testing::module::{SymId, mem};

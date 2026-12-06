@@ -121,8 +121,11 @@ fn static_bytes_and_vtables_are_shared_by_content() {
     let mut m = Module::default();
     let a = m.static_bytes(b"abc", 1);
     let b = m.static_bytes(b"xy", 8);
-    assert_eq!(a, hd_wasm::testing::module::STATIC_BASE);
-    assert_eq!(b, hd_wasm::testing::module::STATIC_BASE + 8);
+    assert_eq!(m.static_address(a), hd_wasm::testing::module::STATIC_BASE);
+    assert_eq!(
+        m.static_address(b),
+        hd_wasm::testing::module::STATIC_BASE + 8
+    );
     assert_eq!(m.static_bytes(b"abc", 1), a);
     let host = || {
         Sym::Helper(Helper::HostCold {
@@ -643,11 +646,12 @@ fn session_static_record_relocates_its_address_word_once() {
     let (_, manifest) = base.finish_session(true).expect("base");
     let mut extension = Module::default();
     let text = extension.static_bytes(b"REC!", 1);
-    let mut bytes = text.to_le_bytes().to_vec();
+    let mut bytes = 0u32.to_le_bytes().to_vec();
     bytes.extend_from_slice(&4u32.to_le_bytes());
-    let record = extension.static_record(&bytes, 4, &[0]);
-    assert_eq!(extension.static_record(&bytes, 4, &[0]), record);
+    let record = extension.static_record(&bytes, 4, &[(0, text)]);
+    assert_eq!(extension.static_record(&bytes, 4, &[(0, text)]), record);
     assert_ne!(extension.static_bytes(&bytes, 4), record);
+    let record_at = extension.static_address(record);
     let mut f = extension.func("record", vec![], vec![Val::I32]);
     f.mark_static(text);
     f.static_addr(record);
@@ -673,38 +677,59 @@ fn session_static_record_relocates_its_address_word_once() {
     // ruled out: the metadata is whole words.
     let word = |k: usize| u32::from_le_bytes(metadata[k * 4..k * 4 + 4].try_into().expect("word"));
     assert_eq!(word(4), 1, "one relocation for the deduplicated record");
-    assert_eq!(word(5), record - hd_wasm::testing::module::STATIC_BASE);
+    assert_eq!(word(5), record_at - hd_wasm::testing::module::STATIC_BASE);
 }
 
 /// A data relocation must never reinterpret an integer whose value happens
-/// to equal an address. The relocated operand keeps its source mapping.
+/// to equal an address: a session extension adds its segment's base to a
+/// static address only (`Ins::Static`), when it is encoded.
 #[test]
-fn session_static_relocation_preserves_integer_constants_and_origins() {
-    use hd_wasm::testing::module::{Global, Ins, STATIC_BASE};
-    use hd_wasm::testing::op::Op as I;
-
-    let m = Module::default();
-    let mut f = m.func("extension", vec![], vec![Val::I32; 3]);
-    f.origins = Some(Vec::new());
-    f.origin_at = Some(7);
-    f.u32(STATIC_BASE + 8);
-    f.origin_at = Some(9);
-    f.static_addr(STATIC_BASE);
-    f.origin_at = Some(11);
-    f.static_addr(STATIC_BASE + 8);
-    let base = Global::Storage(Hash128(646), 0, Val::I32);
-    let global = f.intern_global(base);
-    f.resolve_statics(Some(base));
-
-    assert!(matches!(f.body.as_slice(), [
-        Ins::Op(I::I32Const(n)), Ins::GlobalGet(a), Ins::GlobalGet(b),
-        Ins::Op(I::I32Const(8)), Ins::Op(I::I32Add),
-    ] if *n == (STATIC_BASE + 8).cast_signed() && *a == global && *b == global));
-    assert_eq!(
-        f.origins,
-        Some(vec![Some(7), Some(9), Some(11), Some(11), Some(11)])
+fn session_static_relocation_preserves_integer_constants() {
+    use hd_wasm::testing::module::STATIC_BASE;
+    // ruled out: a failed link fails this test.
+    let base = Module::default();
+    let (_, manifest) = base.finish_session(true).expect("base");
+    let mut extension = Module::default();
+    let text = extension.static_bytes(b"session text", 1);
+    let at = extension.static_address(text);
+    let mut f = extension.func("extension", vec![], vec![Val::I32; 2]);
+    f.u32(at);
+    f.static_addr(text);
+    let key = Sym::Inst(Hash128(646));
+    extension.define(key.clone(), f);
+    extension.export("extension", key);
+    // ruled out: the extension links against the base just made.
+    let (extension, _) = extension.finish_extension(&manifest).expect("extension");
+    validate(&extension.wasm);
+    let constant = |value: u32| {
+        format!(
+            "{:?}",
+            wasmparser::Operator::I32Const {
+                value: value.cast_signed()
+            }
+        )
+    };
+    let found = wasmparser::Parser::new(0)
+        .parse_all(&extension.wasm)
+        .any(|p| {
+            // ruled out: a validated module's payloads and bodies parse.
+            let wasmparser::Payload::CodeSectionEntry(body) = p.expect("payload") else {
+                return false;
+            };
+            let ops: Vec<String> = (body.get_operators_reader().expect("operators").into_iter())
+                .map(|op| format!("{:?}", op.expect("operator")))
+                .collect();
+            ops.windows(4).any(|w| {
+                w[0] == constant(at)
+                    && w[1].starts_with("GlobalGet")
+                    && w[2] == constant(at - STATIC_BASE)
+                    && w[3] == "I32Add"
+            })
+        });
+    assert!(
+        found,
+        "the integer stays, and the address adds the session base"
     );
-    assert_eq!(f.origin_at, Some(11));
 }
 
 /// Ordinary modules lower the explicit operand before optimizations, so the
@@ -719,7 +744,7 @@ fn session_static_operands_keep_ordinary_wasm_identical() {
             f.static_addr(address);
         } else {
             f.mark_static(address);
-            f.u32(address);
+            f.u32(m.static_address(address));
         }
         let key = Sym::Inst(Hash128(646));
         m.define(key.clone(), f);
@@ -1709,6 +1734,7 @@ fn unreachable_static_bytes_leave_live_addresses_and_zero_slots_intact() -> Resu
     let dead = m.static_bytes(&[b'x'; 96], 1);
     let live = m.static_bytes(&[b'y'; 64], 8);
     let slot = m.static_slot(24, 8);
+    let [dead_at, live_at, slot_at] = [dead, live, slot].map(|a| m.static_address(a) as usize);
     let mut unused = m.func("unused_literal", vec![], vec![Val::I32]);
     unused.static_addr(dead);
     m.define(Sym::Inst(Hash128(7991)), unused);
@@ -1724,7 +1750,7 @@ fn unreachable_static_bytes_leave_live_addresses_and_zero_slots_intact() -> Resu
     m.export("read", key);
     let bytes = m.finish().map_err(|e| format!("{e:?}"))?;
     validate(&bytes);
-    let mut image = vec![0u8; slot as usize + 24];
+    let mut image = vec![0u8; slot_at + 24];
     for payload in wasmparser::Parser::new(0).parse_all(&bytes) {
         if let wasmparser::Payload::DataSection(section) = payload.map_err(|e| e.to_string())? {
             for segment in section {
@@ -1744,21 +1770,9 @@ fn unreachable_static_bytes_leave_live_addresses_and_zero_slots_intact() -> Resu
             }
         }
     }
-    assert!(
-        image[dead as usize..dead as usize + 96]
-            .iter()
-            .all(|b| *b == 0)
-    );
-    assert!(
-        image[live as usize..live as usize + 64]
-            .iter()
-            .all(|b| *b == b'y')
-    );
-    assert!(
-        image[slot as usize..slot as usize + 24]
-            .iter()
-            .all(|b| *b == 0)
-    );
+    assert!(image[dead_at..dead_at + 96].iter().all(|b| *b == 0));
+    assert!(image[live_at..live_at + 64].iter().all(|b| *b == b'y'));
+    assert!(image[slot_at..slot_at + 24].iter().all(|b| *b == 0));
     Ok(())
 }
 

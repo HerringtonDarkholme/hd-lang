@@ -1997,14 +1997,19 @@ impl Em<'_, '_, '_> {
             let text = self.b.strings[usize::try_from(bits).expect("string constant")].clone();
             // Every empty string is the one static empty value (§23.7).
             let at = if text.is_empty() {
-                crate::module::EMPTY
+                crate::module::DataAddr::absolute(crate::module::EMPTY)
             } else {
                 self.m.static_bytes(text.as_bytes(), 1)
             };
             self.f.mark_static(at);
             let len = u32::try_from(text.len()).expect("string constant");
+            let at = if at.data == crate::module::DataId::ABS {
+                Ins::Op(I::I32Const(at.offset.cast_signed()))
+            } else {
+                Ins::Static(at)
+            };
             return Ok(vec![
-                vec![Ins::Static(at)],
+                vec![at],
                 vec![Ins::Op(I::I32Const(len.cast_signed()))],
             ]);
         }

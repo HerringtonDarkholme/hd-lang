@@ -150,9 +150,10 @@ for (const [input, index] of [[0,0],[1,1],[2,2],[3,2],[0xffffffff,2],[-1,2]]) {{
             for local in locals {
                 f.get(local);
             }
-            assert!(hd_wasm::testing::tables::lower(&mut f, |bytes, align| {
-                module.static_bytes(bytes, align)
-            }));
+            assert!(hd_wasm::testing::tables::lower(
+                &mut f,
+                |bytes, align, pointers| module.static_record(bytes, align, pointers)
+            ));
             let key = Sym::Inst(Hash128(if dropped { 2 } else { 1 }));
             module.define(key.clone(), f);
             module.export(if dropped { "dropped" } else { "plain" }, key);

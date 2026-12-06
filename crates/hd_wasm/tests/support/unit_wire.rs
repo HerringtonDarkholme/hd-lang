@@ -188,6 +188,14 @@ impl Sample for crate::module::Site {
         }
     }
 }
+impl Sample for crate::module::DataAddr {
+    fn sample(seed: u32) -> Self {
+        Self {
+            data: crate::module::DataId(s(seed)),
+            offset: s(seed + 1),
+        }
+    }
+}
 impl Sample for TestGraph {
     fn sample(seed: u32) -> Self {
         Self {
@@ -1078,6 +1086,7 @@ pub fn round_trip_records() {
     check(&crate::module::Address::Binding(s(11)));
     check(&Ins::Op(s(11)));
     check(&Ins::Static(s(11)));
+    check(&Ins::Static64(s(11)));
     check(&Ins::Call(s(11), s(12)));
     check(&Ins::GlobalGet(s(11)));
     check(&Ins::GlobalSet(s(11)));
@@ -1169,7 +1178,7 @@ pub fn round_trip_records() {
     check(&Static::Bytes(s(11), s(12)));
     check(&Static::Record(s(11), s(12), s(13)));
     check(&Static::Slot(s(11), s(12)));
-    check(&Static::Label(s(11)));
+    check(&Static::Literal(s(11), s(12)));
     check(&s::<MemArg>(19));
     check(&s::<Import>(19));
     check(&s::<crate::module::DescriptorKey>(19));

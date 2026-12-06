@@ -70,7 +70,7 @@ fn candidate(body: &[Ins], at: usize, visit: &mut impl FnMut()) -> Option<(u32, 
     // invariant: these loads cannot trap. No call or memory write is allowed.
     match *body.get(end)? {
         Ins::Op(I::LocalGet(local)) if local != counter => {}
-        Ins::Op(I::I32Const(_) | I::I64Const(_)) => {}
+        Ins::Op(I::I32Const(_) | I::I64Const(_)) | Ins::Static(_) | Ins::Static64(_) => {}
         _ => return None,
     }
     end += 1;

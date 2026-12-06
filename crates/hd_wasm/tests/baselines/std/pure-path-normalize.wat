@@ -37,14 +37,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16 ;; &"heap-exhausted"
+    i32.const 16 ;; &""
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 16 ;; &"heap-exhausted"
+    i32.const 16 ;; &""
     i32.sub
     local.tee $t0
     global.set $stack
@@ -141,7 +141,7 @@
           local.set $t9
           local.set $t4
         else
-          i32.const 16 ;; &"heap-exhausted"
+          i32.const 16 ;; &""
           local.set $t4
         end
         local.get $t1
@@ -150,7 +150,7 @@
         local.tee $t8
         i32.eqz
         if (result i32)
-          i32.const 16 ;; &"heap-exhausted"
+          i32.const 16 ;; &""
         else
           local.get $t8
           call $rt:str
@@ -174,7 +174,7 @@
         block
           local.get $t7
           local.get $t3
-          i32.const 16 ;; &"heap-exhausted"
+          i32.const 16 ;; &""
           i32.const 0
           call $rt:str_eq
           if
@@ -200,7 +200,7 @@
         local.tee $t1
         i32.eqz
         if (result i32)
-          i32.const 16 ;; &"heap-exhausted"
+          i32.const 16 ;; &""
         else
           local.get $t1
           call $rt:str
@@ -284,7 +284,7 @@
     local.get $t9
     local.get $t1
     local.get $t0
-    i32.const 16 ;; &"heap-exhausted"
+    i32.const 16 ;; &""
     i32.add
     global.set $stack
   )
@@ -534,7 +534,7 @@
             block
               local.get $t2
               local.get $t1
-              i32.const 16 ;; &"heap-exhausted"
+              i32.const 16 ;; &""
               i32.const 0
               call $rt:str_eq
               i32.eqz
@@ -732,7 +732,7 @@
     else
       local.get $t2
       local.get $t1
-      i32.const 16 ;; &"heap-exhausted"
+      i32.const 16 ;; &""
       i32.const 0
       call $rt:str_eq
       if (result i32)
@@ -805,14 +805,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16 ;; &"heap-exhausted"
+    i32.const 16 ;; &""
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 16 ;; &"heap-exhausted"
+    i32.const 16 ;; &""
     i32.sub
     local.tee $t0
     global.set $stack
@@ -939,7 +939,7 @@
           local.set $t10
           local.set $t4
         else
-          i32.const 16 ;; &"heap-exhausted"
+          i32.const 16 ;; &""
           local.set $t4
         end
         local.get $t1
@@ -948,7 +948,7 @@
         local.tee $t8
         i32.eqz
         if (result i32)
-          i32.const 16 ;; &"heap-exhausted"
+          i32.const 16 ;; &""
         else
           local.get $t8
           call $rt:str
@@ -972,7 +972,7 @@
         block
           local.get $t7
           local.get $t3
-          i32.const 16 ;; &"heap-exhausted"
+          i32.const 16 ;; &""
           i32.const 0
           call $rt:str_eq
           if
@@ -998,7 +998,7 @@
         local.tee $t1
         i32.eqz
         if (result i32)
-          i32.const 16 ;; &"heap-exhausted"
+          i32.const 16 ;; &""
         else
           local.get $t1
           call $rt:str
@@ -1082,7 +1082,7 @@
     local.get $t10
     local.get $t1
     local.get $t0
-    i32.const 16 ;; &"heap-exhausted"
+    i32.const 16 ;; &""
     i32.add
     global.set $stack
   )
@@ -1332,7 +1332,7 @@
             block
               local.get $t2
               local.get $t1
-              i32.const 16 ;; &"heap-exhausted"
+              i32.const 16 ;; &""
               i32.const 0
               call $rt:str_eq
               i32.eqz
@@ -1546,7 +1546,7 @@
     else
       local.get $t2
       local.get $t1
-      i32.const 16 ;; &"heap-exhausted"
+      i32.const 16 ;; &""
       i32.const 0
       call $rt:str_eq
       if (result i32)

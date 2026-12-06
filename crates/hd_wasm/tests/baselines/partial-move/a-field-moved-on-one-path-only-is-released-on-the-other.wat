@@ -28,7 +28,7 @@
           if
             local.get $entries
             local.get $t1
-            i32.const 16 ;; &"heap-exhausted"
+            i32.const 16 ;; &""
             i32.mul
             i32.add
             local.set $entry.path.1
@@ -120,7 +120,7 @@
               local.set $entry.path.0
               i32.const 0
               local.set $entry.path.1
-              i32.const 16 ;; &"heap-exhausted"
+              i32.const 16 ;; &""
               i32.const 0
               local.get $t3
               local.get $t2

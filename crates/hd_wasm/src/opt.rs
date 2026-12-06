@@ -118,7 +118,7 @@ use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 use crate::op::Op as I;
 use hd_base::Hash128;
 
-use crate::module::{Func, Global, Ins, Sym, SymId, Symbols};
+use crate::module::{Func, Global, Ins, Sym, SymId, Symbols, Word};
 use crate::origins::Remap;
 use crate::rt::Helper;
 
@@ -206,7 +206,8 @@ pub fn constants(
                             c @ (Ins::Op(
                                 I::I32Const(_) | I::I64Const(_) | I::F32Const(_) | I::F64Const(_),
                             )
-                            | Ins::Static(_))
+                            | Ins::Static(_)
+                            | Ins::Static64(_))
                                 if result == 0
                                     && !f.body[p + 1..k]
                                         .iter()
@@ -230,18 +231,22 @@ pub fn constants(
     if known.is_empty() {
         return Vec::new();
     }
-    // A top-level binding's literal, still unplaced (`Ins::Static`, as no
-    // other static is by now), moves into each read: the link places it
-    // only if one remains (`Module::place_literals`). A read in the init
-    // ahead of its store, the release of the value before it, sees the
-    // global's start, 0, so it keeps no literal.
+    // A top-level binding's literal, still unplaced (its symbol
+    // `PENDING`), moves into each read: the link places it only if one
+    // remains (`Module::place_literals`). A read in the init ahead of its
+    // store, the release of the value before it, sees the global's start,
+    // 0, so it keeps no literal.
     for (id, f) in funcs.iter_mut().enumerate() {
         let Some(f) = f else { continue };
         for (k, i) in f.body.iter_mut().enumerate() {
             if let Ins::GlobalGet(g) = i
                 && let Some(&(init, store, _, c)) = known.get(&symbols.global(*g))
             {
-                *i = if matches!(c, Ins::Static(_)) && init.idx() == id && k < store {
+                let pending = crate::module::PENDING;
+                *i = if matches!(c, Ins::Static(at) if at.data.0 & pending != 0)
+                    && init.idx() == id
+                    && k < store
+                {
                     Ins::Op(I::I32Const(0))
                 } else {
                     c
@@ -287,7 +292,7 @@ fn local_only(ins: &Ins) -> bool {
                 | I::I32Eqz
                 | I::I32Eq
                 | I::I32Ne,
-        )
+        ) | Ins::Static(_)
     )
 }
 
@@ -741,13 +746,17 @@ fn pairs(f: &mut Func, np: u32) -> bool {
             }
             (Ins::Op(I::LocalSet(t)), _) if reads[*t as usize] == 0 => {
                 changed = true;
-                if let Some(Ins::Op(
-                    I::LocalGet(_)
-                    | I::I32Const(_)
-                    | I::I64Const(_)
-                    | I::F32Const(_)
-                    | I::F64Const(_),
-                )) = out.last()
+                if let Some(
+                    Ins::Op(
+                        I::LocalGet(_)
+                        | I::I32Const(_)
+                        | I::I64Const(_)
+                        | I::F32Const(_)
+                        | I::F64Const(_),
+                    )
+                    | Ins::Static(_)
+                    | Ins::Static64(_),
+                ) = out.last()
                 {
                     out.pop();
                     origins.pop();
@@ -3091,7 +3100,10 @@ fn guard_end(b: &[Ins], at: usize) -> Option<usize> {
     for (j, i) in b.iter().enumerate().skip(at + 1) {
         match i {
             Ins::Op(I::End) => return matches!(b[j - 1], Ins::Op(I::Unreachable)).then_some(j),
-            Ins::Op(I::Unreachable | I::I32Const(_) | I::I64Const(_)) | Ins::Call(_, _) => {}
+            Ins::Op(I::Unreachable | I::I32Const(_) | I::I64Const(_))
+            | Ins::Static(_)
+            | Ins::Static64(_)
+            | Ins::Call(_, _) => {}
             _ => return None,
         }
     }
@@ -3104,6 +3116,8 @@ fn pure_push(i: &Ins) -> bool {
         i,
         Ins::Op(I::LocalGet(_) | I::I32Const(_) | I::I64Const(_) | I::F32Const(_) | I::F64Const(_))
             | Ins::GlobalGet(_)
+            | Ins::Static(_)
+            | Ins::Static64(_)
     )
 }
 
@@ -3171,6 +3185,7 @@ pub fn forward_with(f: &mut Func, np: u32, mut visit: impl FnMut()) -> bool {
                 | Ins::Glue(_)
                 | Ins::VTable(_)
                 | Ins::Static(_)
+                | Ins::Static64(_)
         );
         #[cfg(feature = "checked-report")]
         let pure = pure || matches!(p, Ins::Descriptor(..));
@@ -3184,7 +3199,7 @@ pub fn forward_with(f: &mut Func, np: u32, mut visit: impl FnMut()) -> bool {
         }
         // Only an i32 literal may cross an empty block, and only to expose
         // a bulk-memory width. All other control edges remain barriers.
-        let literal = matches!(p, Ins::Op(I::I32Const(_)));
+        let literal = matches!(p, Ins::Op(I::I32Const(_)) | Ins::Static(_));
         let stop = if literal { hard_boundary } else { boundary };
         if stop < j {
             continue;
@@ -3247,9 +3262,11 @@ pub fn fold(f: &mut Func) -> bool {
     let mut out: Vec<Ins> = Vec::with_capacity(b.len());
     let mut changed = false;
     let mut k = 0;
-    let c32 = |i: Option<&Ins>| match i {
-        Some(Ins::Op(I::I32Const(c))) => Some(*c),
-        _ => None,
+    // A nonzero `i32` constant, a number or an address inside its symbol.
+    let nonzero = |i: Option<&Ins>| match i {
+        Some(Ins::Op(I::I32Const(c))) => *c != 0,
+        Some(Ins::Static(at)) => at.nonzero(),
+        _ => false,
     };
     while k < b.len() {
         let from = k;
@@ -3258,15 +3275,15 @@ pub fn fold(f: &mut Func) -> bool {
         // `c; local.tee t; i32.eqz; if ... end` of a nonzero `c`, with no
         // `else`: the test never holds.
         if let (
-            Some(c),
+            Some(&c),
             Some(Ins::Op(I::LocalTee(t))),
             Some(Ins::Op(I::I32Eqz)),
             Some(Ins::Op(I::If(_))),
-        ) = (c32(at(0)), at(1), at(2), at(3))
-            && c != 0
+        ) = (at(0), at(1), at(2), at(3))
+            && nonzero(Some(&c))
             && let Some(end) = block_end(&b, k + 3)
         {
-            out.push(Ins::Op(I::I32Const(c)));
+            out.push(c);
             out.push(Ins::Op(I::LocalSet(*t)));
             k = end + 1;
             changed = true;
@@ -3299,19 +3316,23 @@ pub fn fold(f: &mut Func) -> bool {
                 continue;
             }
             // Two constants joined by `+`, `-` or `*` are one constant
-            // (`i32` wraps either way).
+            // (`i32` wraps either way); an address and a number joined by
+            // `+` or `-`, one address (`constant::Word::add`).
             (
                 Some(Ins::Op(I::I32Const(a))),
                 Some(Ins::Op(I::I32Const(b))),
-                Some(Ins::Op(op @ (I::I32Add | I::I32Sub | I::I32Mul))),
+                Some(Ins::Op(I::I32Mul)),
                 _,
             ) => {
-                let c = match op {
-                    I::I32Add => a.wrapping_add(*b),
-                    I::I32Sub => a.wrapping_sub(*b),
-                    _ => a.wrapping_mul(*b),
-                };
-                out.push(Ins::Op(I::I32Const(c)));
+                out.push(Ins::Op(I::I32Const(a.wrapping_mul(*b))));
+                k += 3;
+                changed = true;
+            }
+            (Some(a), Some(b), Some(Ins::Op(op @ (I::I32Add | I::I32Sub))), _)
+                if let (Some(a), Some(b)) = (Word::of(Some(a)), Word::of(Some(b)))
+                    && let Some(c) = a.add(b, matches!(op, I::I32Sub)) =>
+            {
+                out.push(c.ins());
                 k += 3;
                 changed = true;
             }
@@ -3338,17 +3359,14 @@ pub fn fold(f: &mut Func) -> bool {
             }
             // `+ a ± b` is one addition, of `a ± b` (`i32` wraps either way).
             (
-                Some(Ins::Op(I::I32Const(a))),
+                Some(a),
                 Some(Ins::Op(I::I32Add)),
-                Some(Ins::Op(I::I32Const(b))),
+                Some(b),
                 Some(Ins::Op(op @ (I::I32Add | I::I32Sub))),
-            ) => {
-                let c = if matches!(op, I::I32Add) {
-                    a.wrapping_add(*b)
-                } else {
-                    a.wrapping_sub(*b)
-                };
-                out.extend([Ins::Op(I::I32Const(c)), Ins::Op(I::I32Add)]);
+            ) if let (Some(a), Some(b)) = (Word::of(Some(a)), Word::of(Some(b)))
+                && let Some(c) = a.add(b, matches!(op, I::I32Sub)) =>
+            {
+                out.extend([c.ins(), Ins::Op(I::I32Add)]);
                 k += 4;
                 changed = true;
             }
@@ -3461,6 +3479,7 @@ pub fn drops(f: &mut Func) -> bool {
                     None => break,
                 },
                 Ins::Static(_)
+                | Ins::Static64(_)
                 | Ins::GlobalGet(_)
                 | Ins::TableSlot(_)
                 | Ins::Glue(_)
@@ -3652,7 +3671,9 @@ fn schedule_locals(f: &mut Func, np: u32, arity: &Arity, visit: &mut impl FnMut(
             let last_write = match push {
                 Ins::Op(I::LocalGet(l)) => Some(local_write[*l as usize]),
                 Ins::GlobalGet(g) => Some(global_write.get(g).copied().max(call)),
-                Ins::Op(I::I32Const(_) | I::I64Const(_)) => Some(None),
+                Ins::Op(I::I32Const(_) | I::I64Const(_)) | Ins::Static(_) | Ins::Static64(_) => {
+                    Some(None)
+                }
                 _ => None,
             };
             if last_write.is_some_and(|last| last.is_none_or(|at| at < start.before)) {
@@ -3782,7 +3803,7 @@ fn schedule_stores(f: &mut Func, arity: &Arity, visit: &mut impl FnMut()) -> boo
 fn effect(i: &Ins, arity: &Arity, symbols: &Symbols) -> Option<(usize, usize)> {
     Some(match i {
         Ins::GlobalGet(_) | Ins::TableSlot(_) | Ins::Glue(_) | Ins::VTable(_) => (0, 1),
-        Ins::Descriptor(..) | Ins::Static(_) => (0, 1),
+        Ins::Descriptor(..) | Ins::Static(_) | Ins::Static64(_) => (0, 1),
         Ins::GlobalSet(_) => (1, 0),
         Ins::Call(id, _) => match &*symbols.get(*id) {
             Sym::Import(im) => (im.params.len(), im.results.len()),
@@ -4665,6 +4686,7 @@ fn constant_at(ins: &Ins, result: usize, fixed: &[bool], results: &[Vec<bool>]) 
     match ins {
         Ins::Op(I::I32Const(_) | I::I64Const(_) | I::F32Const(_) | I::F64Const(_))
         | Ins::Static(_)
+        | Ins::Static64(_)
         | Ins::TableSlot(_)
         | Ins::Glue(_)
         | Ins::VTable(_) => result == 0,

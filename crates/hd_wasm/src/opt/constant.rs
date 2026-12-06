@@ -12,6 +12,7 @@
 
 use super::{I, Ins, branch_frame};
 use crate::module::Func;
+use crate::module::{DataAddr, Word};
 use crate::origins::Remap;
 
 #[derive(Default)]
@@ -178,8 +179,12 @@ pub fn run_with(f: &mut Func, words: &StaticWords<'_>, visit: &mut impl FnMut())
             }
             Ins::Op(I::If(bt)) => {
                 let frame = &mut frames[ids[at]];
-                if let Some(Ins::Op(I::I32Const(c))) = out.last() {
-                    let take_then = *c != 0;
+                let test = match out.last() {
+                    Some(Ins::Op(I::I32Const(c))) => Some(*c != 0),
+                    Some(Ins::Static(at)) if at.nonzero() => Some(true),
+                    _ => None,
+                };
+                if let Some(take_then) = test {
                     pop_exposed(&mut out, &mut exposed);
                     origins.pop();
                     if frame.targeted {
@@ -227,13 +232,15 @@ pub fn run_with(f: &mut Func, words: &StaticWords<'_>, visit: &mut impl FnMut())
                 continue;
             }
             Ins::Op(op) => {
-                if let Some((n, value)) = evaluate(op, &out) {
+                if let Some((n, value)) = (evaluate(op, &out).map(|(n, v)| (n, Ins::Op(v))))
+                    .or_else(|| evaluate_static(op, &out))
+                {
                     let mut source = origins.first(at..at + 1);
                     for _ in 0..n {
                         pop_exposed(&mut out, &mut exposed);
                         source = origins.pop().or(source);
                     }
-                    out.push(Ins::Op(value));
+                    out.push(value);
                     origins.repeat(source, 1);
                     at += 1;
                     changed = true;
@@ -357,6 +364,8 @@ pub fn compact_tees(f: &mut Func, exposed: &[(usize, u32)], visit: &mut impl FnM
 fn same_literal(a: Ins, b: Ins) -> bool {
     match (a, b) {
         (Ins::VTable(a), Ins::VTable(b)) => a == b,
+        (Ins::Static(a), Ins::Static(b)) => a == b,
+        (Ins::Static64(a), Ins::Static64(b)) => a == b,
         (Ins::TableSlot(a), Ins::TableSlot(b)) => a == b,
         (Ins::Op(I::I32Const(a)), Ins::Op(I::I32Const(b))) => a == b,
         (Ins::Op(I::I64Const(a)), Ins::Op(I::I64Const(b))) => a == b,
@@ -373,7 +382,141 @@ fn literal(ins: &Ins) -> bool {
         Ins::Op(I::I32Const(_) | I::I64Const(_) | I::F32Const(_) | I::F64Const(_))
             | Ins::VTable(_)
             | Ins::TableSlot(_)
+            | Ins::Static(_)
+            | Ins::Static64(_)
     )
+}
+
+impl Word {
+    #[must_use]
+    pub fn of(ins: Option<&Ins>) -> Option<Self> {
+        match ins? {
+            Ins::Op(I::I32Const(c)) => Some(Self::Number(*c)),
+            Ins::Static(at) => Some(Self::Static(*at)),
+            _ => None,
+        }
+    }
+    #[must_use]
+    pub fn ins(self) -> Ins {
+        match self {
+            Self::Number(c) => Ins::Op(I::I32Const(c)),
+            Self::Static(at) => Ins::Static(at),
+        }
+    }
+    /// `self + by`, `self - by` with `negate`: an address and a number
+    /// are an address, two numbers a number, and two addresses of one
+    /// symbol subtract to a number.
+    #[must_use]
+    pub fn add(self, by: Self, negate: bool) -> Option<Self> {
+        let sign = |c: i32| if negate { c.wrapping_neg() } else { c };
+        Some(match (self, by) {
+            (Self::Number(a), Self::Number(b)) => Self::Number(a.wrapping_add(sign(b))),
+            (Self::Static(a), Self::Number(b)) => Self::Static(a + sign(b).cast_unsigned()),
+            (Self::Number(a), Self::Static(b)) if !negate => Self::Static(b + a.cast_unsigned()),
+            (Self::Static(a), Self::Static(b)) if negate && a.data == b.data => {
+                Self::Number(a.offset.wrapping_sub(b.offset).cast_signed())
+            }
+            _ => return None,
+        })
+    }
+}
+
+/// The words of `i64` constant `ins`, low then high.
+fn words64(ins: Option<&Ins>) -> Option<[Word; 2]> {
+    match *ins? {
+        Ins::Op(I::I64Const(c)) => {
+            let [a, b, c, d, e, f, g, h] = c.to_le_bytes();
+            Some(
+                [
+                    i32::from_le_bytes([a, b, c, d]),
+                    i32::from_le_bytes([e, f, g, h]),
+                ]
+                .map(Word::Number),
+            )
+        }
+        Ins::Static64(words) => Some(words.map(Word::from)),
+        _ => None,
+    }
+}
+
+/// `op` of the `i64` constants on top of `out`, one holding a static
+/// address: an address widened, narrowed, or moved a word by a shift of
+/// 32, and two constants whose words are each 0 in one of them joined by
+/// `|` or `+`, word by word, as a pair is packed into one `i64`.
+fn evaluate_static64(op: I, out: &[Ins]) -> Option<(usize, Ins)> {
+    let wide = |words: [Word; 2]| Ins::Static64(words.map(DataAddr::from));
+    let zero = Word::Number(0);
+    match op {
+        I::I64ExtendI32U => match Word::of(out.last())? {
+            // A binding literal's address moves into its reads first.
+            Word::Static(at) if at.data.0 & crate::module::PENDING == 0 => {
+                Some((1, wide([Word::Static(at), zero])))
+            }
+            _ => None,
+        },
+        I::I32WrapI64 => match *out.last()? {
+            Ins::Static64([lo, _]) => Some((1, Word::from(lo).ins())),
+            _ => None,
+        },
+        I::I64Shl | I::I64ShrU | I::I64Or | I::I64Add => {
+            let first = out.get(out.len().checked_sub(2)?)?;
+            let (a, b) = (words64(Some(first))?, words64(out.last())?);
+            if !matches!(
+                (first, out.last()?),
+                (Ins::Static64(_), _) | (_, Ins::Static64(_))
+            ) {
+                return None;
+            }
+            let words = match (op, b) {
+                (I::I64Shl, [Word::Number(32), Word::Number(0)]) if a[1] == zero => [zero, a[0]],
+                (I::I64ShrU, [Word::Number(32), Word::Number(0)]) => [a[1], zero],
+                (I::I64Or | I::I64Add, _) => {
+                    let join = |x: Word, y: Word| match (x, y) {
+                        (w, Word::Number(0)) | (Word::Number(0), w) => Some(w),
+                        _ => None,
+                    };
+                    [join(a[0], b[0])?, join(a[1], b[1])?]
+                }
+                _ => return None,
+            };
+            Some((2, wide(words)))
+        }
+        _ => None,
+    }
+}
+
+/// `op` of the static addresses on top of `out`, folded as LLVM folds a
+/// `GlobalValue` plus an offset: an offset added or subtracted moves the
+/// address within its symbol, two addresses of one symbol subtract and
+/// compare by their offsets, and an address inside its symbol is not 0.
+/// The address itself stays the symbol's until the layout fixes it.
+#[must_use]
+pub fn evaluate_static(op: I, out: &[Ins]) -> Option<(usize, Ins)> {
+    if let Some(folded) = evaluate_static64(op, out) {
+        return Some(folded);
+    }
+    let last = Word::of(out.last())?;
+    let nonzero = |w: Word| matches!(w, Word::Static(at) if at.nonzero());
+    if matches!(op, I::I32Eqz) && nonzero(last) {
+        return Some((1, Ins::Op(I::I32Const(0))));
+    }
+    let first = Word::of(out.get(out.len().checked_sub(2)?))?;
+    if !matches!((first, last), (Word::Static(_), _) | (_, Word::Static(_))) {
+        return None;
+    }
+    let value = match (op, first, last) {
+        (I::I32Add | I::I32Sub, ..) => first.add(last, matches!(op, I::I32Sub))?.ins(),
+        (I::I32Eq | I::I32Ne, Word::Static(a), Word::Static(b)) if a.data == b.data => Ins::Op(
+            I::I32Const(i32::from((a.offset == b.offset) == matches!(op, I::I32Eq))),
+        ),
+        (I::I32Eq | I::I32Ne, a, Word::Number(0)) | (I::I32Eq | I::I32Ne, Word::Number(0), a)
+            if nonzero(a) =>
+        {
+            Ins::Op(I::I32Const(i32::from(matches!(op, I::I32Ne))))
+        }
+        _ => return None,
+    };
+    Some((2, value))
 }
 
 #[must_use]

@@ -111,7 +111,7 @@
     i32.const 8
     i32.add
     local.tee $t1
-    i32.const 16 ;; &"heap-exhausted"
+    i32.const 16 ;; &""
     i32.store $heap offset=16
     local.get $t1
     i32.const 0

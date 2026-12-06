@@ -12,23 +12,40 @@ mod tests {
 
     #[test]
     fn constants_do_not_read_mutable_slots_padding_or_allocation_boundaries() {
-        let data: Vec<u8> = (0..32).collect();
-        let chunks = [
-            Chunk {
-                range: 4..12,
-                live: false,
-            },
-            Chunk {
-                range: 16..24,
-                live: false,
-            },
-        ];
-        assert_eq!(bytes(&data, &chunks, STATIC_BASE + 6, 3), Some(&data[6..9]));
-        for (at, len) in [(0, 1), (3, 2), (11, 2), (12, 1), (15, 2), (23, 2), (24, 1)] {
-            assert!(bytes(&data, &chunks, STATIC_BASE + at, len).is_none());
+        use hd_wasm::testing::module::{DataAddr, DataId, Module};
+        let mut m = Module::default();
+        let data: Vec<u8> = (0..8).collect();
+        let at = m.static_bytes(&data, 4);
+        let slot = m.static_slot(8, 4);
+        let next = m.static_bytes(&[9; 8], 4);
+        let read = m.static_read(at + 2, 3).expect("inside one symbol");
+        assert_eq!(read.bytes, &data[2..5]);
+        assert!(read.pointers.is_empty());
+        for (at, len) in [(at + 6, 3), (at + 8, 1), (slot, 1), (next + 7, 2)] {
+            assert!(m.static_read(at, len).is_none());
         }
-        assert!(bytes(&data, &chunks, STATIC_BASE - 1, 1).is_none());
-        assert!(bytes(&data, &chunks, u32::MAX, 31).is_none());
+        let absolute = DataAddr::absolute(STATIC_BASE);
+        assert!(m.static_read(absolute, 1).is_none());
+        let missing = DataAddr {
+            data: DataId(99),
+            offset: 0,
+        };
+        assert!(m.static_read(missing, 1).is_none());
+    }
+
+    /// A read through a record finds its address words by their offsets
+    /// from the address read, so a copy stores the address, not the word
+    /// a layout would write.
+    #[test]
+    fn a_read_of_a_record_names_its_address_words() {
+        use hd_wasm::testing::module::Module;
+        let mut m = Module::default();
+        let text = m.static_bytes(b"text", 1);
+        let record = m.static_record(&[0, 0, 0, 0, 4, 0, 0, 0], 4, &[(0, text)]);
+        let read = m.static_read(record, 8).expect("the record");
+        assert_eq!(read.pointers, vec![(0, text)]);
+        let read = m.static_read(record + 4, 4).expect("its length word");
+        assert!(read.pointers.is_empty());
     }
 
     #[test]

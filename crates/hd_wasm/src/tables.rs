@@ -1,22 +1,31 @@
 //! Dense choices of scalar constants become immutable lookup tables.
 //! The final row preserves the original else for every out-of-range input.
-use crate::module::{Func, HEAP, Ins, Val, mem};
+use crate::module::{DataAddr, Func, HEAP, Ins, Val, Word, mem};
 use crate::op::Op as I;
 use wasm_encoder::{BlockType, ValType};
 
+/// A table entry's type, the local it sets (`None` for the choice's
+/// result) and its words, low then high, either a static address.
+type Value = (Val, Option<u32>, [Word; 2]);
+
 #[derive(Clone)]
 struct Row {
-    values: Vec<(Val, Option<u32>, u64)>,
+    values: Vec<Value>,
 }
 
-fn scalar(ins: Ins) -> Option<(Val, u64)> {
-    match ins {
-        Ins::Op(I::I32Const(v)) => Some((Val::I32, u64::from(v.cast_unsigned()))),
-        Ins::Op(I::I64Const(v)) => Some((Val::I64, v.cast_unsigned())),
-        Ins::Op(I::F32Const(v)) => Some((Val::F32, u64::from(v.bits()))),
-        Ins::Op(I::F64Const(v)) => Some((Val::F64, v.bits())),
-        _ => None,
-    }
+fn scalar(ins: Ins) -> Option<(Val, [Word; 2])> {
+    let (ty, bits) = match ins {
+        Ins::Op(I::I32Const(v)) => (Val::I32, u64::from(v.cast_unsigned())),
+        Ins::Op(I::I64Const(v)) => (Val::I64, v.cast_unsigned()),
+        Ins::Op(I::F32Const(v)) => (Val::F32, u64::from(v.bits())),
+        Ins::Op(I::F64Const(v)) => (Val::F64, v.bits()),
+        Ins::Static(at) => return Some((Val::I32, [Word::Static(at), Word::Number(0)])),
+        Ins::Static64(words) => return Some((Val::I64, words.map(Word::from))),
+        _ => return None,
+    };
+    let [a, b, c, d, e, f, g, h] = bits.to_le_bytes();
+    let words = [[a, b, c, d], [e, f, g, h]].map(|w| Word::Number(i32::from_le_bytes(w)));
+    Some((ty, words))
 }
 
 fn row(body: &[Ins], suffix: &[Ins], result: Option<Val>) -> Option<Row> {
@@ -97,7 +106,7 @@ struct Layout {
 }
 
 impl Layout {
-    fn new(values: &[(Val, Option<u32>, u64)], rows: usize) -> Option<Self> {
+    fn new(values: &[Value], rows: usize) -> Option<Self> {
         let (mut stride, mut align) = (0u32, 4u32);
         let mut columns = Vec::with_capacity(values.len());
         // cost: the existing single column-layout walk; one stored offset per
@@ -115,7 +124,11 @@ impl Layout {
             columns.push((ty, local, offset));
         }
         stride = stride.checked_next_multiple_of(align)?;
-        let bytes = usize::try_from(stride).ok()?.checked_mul(rows)?;
+        // A table is static data, which a 32-bit memory holds.
+        let bytes = usize::try_from(stride)
+            .ok()?
+            .checked_mul(rows)
+            .filter(|&b| u32::try_from(b).is_ok())?;
         Some(Self {
             columns,
             stride,
@@ -209,7 +222,12 @@ fn choice(body: &[Ins], spans: &[Option<(usize, usize)>], start: usize) -> Optio
 
 /// Rewrites pure constant decisions only. Calls, stores, arbitrary branches,
 /// and reads of other locals cannot become table entries.
-pub(crate) fn lower(f: &mut Func, mut allocate: impl FnMut(&[u8], u32) -> u32) -> bool {
+/// A table's entries are a static record ([`crate::module::Module::static_record`]),
+/// whose address words hold the entries that are static addresses.
+pub(crate) fn lower(
+    f: &mut Func,
+    mut allocate: impl FnMut(&[u8], u32, &[(u32, DataAddr)]) -> DataAddr,
+) -> bool {
     if f.raw.is_some() || !f.body.iter().any(|i| matches!(i, Ins::Op(I::If(_)))) {
         return false;
     }
@@ -246,21 +264,34 @@ pub(crate) fn lower(f: &mut Func, mut allocate: impl FnMut(&[u8], u32) -> u32) -
             bytes,
         } = plan.layout;
         let mut bytes = vec![0; bytes];
+        let mut pointers = Vec::new();
         // The layout checked the host allocation size before body mutation.
         let row_stride = stride as usize;
         for (row, values) in plan.rows.iter().enumerate() {
-            for ((_, _, bits), (ty, _, offset)) in values.values.iter().zip(&columns) {
+            for ((_, _, word), (ty, _, offset)) in values.values.iter().zip(&columns) {
                 let width = if matches!(ty, Val::I64 | Val::F64) {
                     8
                 } else {
                     4
                 };
-                let offset = *offset as usize;
-                bytes[row * row_stride + offset..row * row_stride + offset + width]
-                    .copy_from_slice(&bits.to_le_bytes()[..width]);
+                let at = row * row_stride + *offset as usize;
+                for (k, w) in word.iter().take(width / 4).enumerate() {
+                    let at = at + 4 * k;
+                    let bits = match *w {
+                        Word::Number(n) => n,
+                        Word::Static(target) => {
+                            // ruled out: the table's size fits a `u32`
+                            // (`Layout::new`), so each entry's offset does.
+                            let at = crate::emit::required(u32::try_from(at).ok(), "a table entry");
+                            pointers.push((at, target));
+                            0
+                        }
+                    };
+                    bytes[at..at + 4].copy_from_slice(&bits.to_le_bytes());
+                }
             }
         }
-        let address = allocate(&bytes, align);
+        let address = allocate(&bytes, align, &pointers);
         let last = plan.last;
         let slot = f.local(Val::I32);
         f.get(plan.local);

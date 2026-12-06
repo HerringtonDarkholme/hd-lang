@@ -402,6 +402,8 @@ wire_newtype!(LabelListId);
 wire_newtype!(SymId);
 wire_newtype!(GlobalId);
 wire_newtype!(SigId);
+wire_newtype!(super::DataId);
+wire_struct!(super::DataAddr { data, offset });
 
 impl Wire for Box<str> {
     fn put(&self, o: &mut Out) {
@@ -629,6 +631,7 @@ wire_enum!(Ins {
     10 => VTable(a),
     11 => LoadAll,
     12 => SpillBase,
+    13 => Static64(a),
 });
 
 use crate::boundary::{CallRes, LCodec, LEnum, LHandle, LList, LMap, LNamed, LObject, LTy};
@@ -878,8 +881,7 @@ wire_enum!(Static {
     0 => Bytes(a, b),
     1 => Record(a, b, c),
     2 => Slot(a, b),
-    3 => Label(a),
-    4 => Literal(a, b),
+    3 => Literal(a, b),
 });
 /// A package host interface goes in the module's contract once, by
 /// content: a unit that records one is emitted again each link.
@@ -1022,7 +1024,7 @@ fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 19;
+const VERSION: u32 = 20;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that is not stored: one the merge emits again in order, one whose
@@ -1047,7 +1049,7 @@ pub(crate) fn encode<E>(e: &Emitted<E>) -> Option<(Vec<u8>, Vec<Ty>)> {
         shim_queue,
         edits,
         statics,
-        static_len,
+        labels,
         serial: _,
         fn_objects,
         fn_object_at: _,
@@ -1062,7 +1064,7 @@ pub(crate) fn encode<E>(e: &Emitted<E>) -> Option<(Vec<u8>, Vec<Ty>)> {
     shim_queue.put(&mut o);
     edits.put(&mut o);
     statics.put(&mut o);
-    static_len.put(&mut o);
+    labels.put(&mut o);
     fn_objects.put(&mut o);
     (!o.unstorable).then_some((o.w.bytes, o.tys))
 }
@@ -1117,7 +1119,7 @@ pub(crate) fn decode<E>(bytes: &[u8], tys: &[Ty]) -> Option<Emitted<E>> {
         shim_queue,
         edits: Wire::get(i)?,
         statics: Wire::get(i)?,
-        static_len: Wire::get(i)?,
+        labels: Wire::get(i)?,
         serial: false,
         fn_objects: Wire::get(i)?,
         fn_object_at: hd_base::HashMap::default(),

@@ -359,7 +359,7 @@
           i32.const 0
           local.set $t1
         end
-        i32.const 16 ;; &"heap-exhausted"
+        i32.const 16 ;; &""
         i32.const 0
         local.set $t2
         local.set $t0

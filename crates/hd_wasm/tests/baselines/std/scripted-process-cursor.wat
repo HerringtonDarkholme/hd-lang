@@ -1719,7 +1719,7 @@
               local.tee $t39
               i32.eqz
               if (result i32)
-                i32.const 16 ;; &"structure-variant-mismatch"
+                i32.const 16 ;; &""
               else
                 local.get $t39
                 call $rt:str
@@ -1747,7 +1747,7 @@
                 local.get $t38
                 call $rt:release_ref'2
               end
-              i32.const 16 ;; &"structure-variant-mismatch"
+              i32.const 16 ;; &""
               i32.const 0
               local.set $t37
               local.set $t38
@@ -3747,7 +3747,7 @@
               local.tee $t39
               i32.eqz
               if (result i32)
-                i32.const 16 ;; &"structure-variant-mismatch"
+                i32.const 16 ;; &""
               else
                 local.get $t39
                 call $rt:str
@@ -3775,7 +3775,7 @@
                 local.get $t38
                 call $rt:release_ref'2
               end
-              i32.const 16 ;; &"structure-variant-mismatch"
+              i32.const 16 ;; &""
               i32.const 0
               local.set $t37
               local.set $t38

@@ -74,7 +74,7 @@
           local.set $t1
           local.get $t1
           if
-            i32.const 16 ;; &"heap-exhausted"
+            i32.const 16 ;; &""
             i32.const 0
             local.set $size
             local.set $t1

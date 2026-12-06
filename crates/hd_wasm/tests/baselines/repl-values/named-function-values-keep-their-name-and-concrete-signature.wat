@@ -14,6 +14,8 @@
     block
     ;; 5 | identity::[i32]
       global.get $session_data
+      i32.const 9408
+      i32.add
       local.set $text.1
       local.get $text.1
       call $hd:session:0/hd.session.f.85

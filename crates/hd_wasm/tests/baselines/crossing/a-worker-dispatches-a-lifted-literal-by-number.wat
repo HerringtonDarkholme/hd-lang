@@ -1177,7 +1177,7 @@
               local.tee $t3
               call $unsigned_width
               local.set $self.1
-              i32.const 16 ;; &bytes[32]
+              i32.const 16 ;; &""
               local.set $self.0
               block
                 block
@@ -1199,7 +1199,7 @@
                   local.set $fallback
                   br 1
                 end
-                i32.const 16 ;; &bytes[32]
+                i32.const 16 ;; &""
                 i32.const 0
                 local.set $self.0
                 local.set $fallback
@@ -1221,7 +1221,7 @@
               local.get $value.1
               i32.add
               local.tee $b.1
-              i32.const 16 ;; &bytes[32]
+              i32.const 16 ;; &""
               local.set $self.2
               if
                 local.get $b.1

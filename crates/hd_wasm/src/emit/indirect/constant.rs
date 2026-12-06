@@ -8,7 +8,10 @@ use hd_tir::ir::{NONE, Ref, Tag};
 
 /// O(literal nodes + encoded bytes); Memory children remain opaque.
 /// Runtime operands produce no allocation.
-pub(super) fn allocation(em: &mut Em<'_, '_, '_>, root: u32) -> StageResult<Option<u32>> {
+pub(super) fn allocation(
+    em: &mut Em<'_, '_, '_>,
+    root: u32,
+) -> StageResult<Option<crate::module::DataAddr>> {
     let mut work = vec![(root, 0, true)];
     let mut constants = Vec::new();
     let mut tags = Vec::new();
@@ -69,8 +72,8 @@ pub(super) fn allocation(em: &mut Em<'_, '_, '_>, root: u32) -> StageResult<Opti
         for (leaf, ops) in mem.leaves.iter().zip(values) {
             let bits = match ops.as_slice() {
                 [Ins::Static(at)] => {
-                    pointers.push(off + leaf.offset);
-                    u64::from(*at)
+                    pointers.push((off + leaf.offset, *at));
+                    0
                 }
                 [Ins::Op(Op::I32Const(bits))] => u64::from(bits.cast_unsigned()),
                 [Ins::Op(Op::I64Const(bits))] => bits.cast_unsigned(),

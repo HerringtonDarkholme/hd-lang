@@ -39,14 +39,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16 ;; &"\n"
+    i32.const 16 ;; &""
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16 ;; &"\n"
+    i32.const 16 ;; &""
     i32.sub
     local.tee $t0
     global.set $stack
@@ -130,7 +130,7 @@
         end
         local.get $t4
         if
-          i32.const 16 ;; &"\n"
+          i32.const 16 ;; &""
           i32.const 0
           local.set $t4
           local.set $t5
@@ -258,7 +258,7 @@
       local.get $t4
       i32.eqz
       if (result i32)
-        i32.const 16 ;; &"\n"
+        i32.const 16 ;; &""
       else
         local.get $t4
         call $rt:str
@@ -389,7 +389,7 @@
       call $rt:release_ref'1
     end
     local.get $t0
-    i32.const 16 ;; &"\n"
+    i32.const 16 ;; &""
     i32.add
     global.set $stack
   )
@@ -2007,7 +2007,7 @@
           local.get $t1
           i32.eqz
           if (result i32)
-            i32.const 16 ;; &"\n"
+            i32.const 16 ;; &""
           else
             local.get $t1
             i32.const 1
@@ -2087,7 +2087,7 @@
     local.tee $t6
     i32.eqz
     if (result i32)
-      i32.const 16 ;; &"\n"
+      i32.const 16 ;; &""
     else
       local.get $t6
       call $rt:str

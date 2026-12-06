@@ -50,7 +50,7 @@
         call $rt:release_ref'1
       end
     end
-    i32.const 16 ;; &"heap-exhausted"
+    i32.const 16 ;; &""
     local.set $xs
     block
       block

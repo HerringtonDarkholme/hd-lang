@@ -7,7 +7,7 @@ use std::num::NonZeroU32;
 
 use wasm_encoder::BlockType;
 
-use crate::module::{Func, Ins, Module, Val, mem};
+use crate::module::{DataAddr, Func, Ins, Module, Val, Word, mem};
 use crate::op::Op as I;
 use crate::rt::Helper;
 
@@ -28,7 +28,10 @@ pub fn fill(memory: u32) -> Ins {
 
 /// Lower after constant propagation, and again for a wide frame's generated
 /// fill, before discovering the requested helpers. Their fallbacks are final.
-pub fn lower<'a>(f: &mut Func, static_bytes: impl Fn(u32, u32) -> Option<&'a [u8]>) -> bool {
+pub fn lower<'a>(
+    f: &mut Func,
+    static_bytes: impl Fn(DataAddr, u32) -> Option<crate::static_data::Read<'a>>,
+) -> bool {
     if !f.body.iter().enumerate().any(|(k, i)| {
         matches!(i, Ins::Op(I::MemoryCopy { .. } | I::MemoryFill(_)))
             && !matches!(k.checked_sub(1).and_then(|p| f.body.get(p)),
@@ -62,17 +65,17 @@ pub fn lower<'a>(f: &mut Func, static_bytes: impl Fn(u32, u32) -> Option<&'a [u8
                 && let Some(size) = NonZeroU32::new(n.cast_unsigned())
             {
                 match f.body.last() {
-                    Some(Ins::Op(I::I32Const(at))) => {
-                        static_bytes(at.cast_unsigned(), size.get()).map(|bytes| (bytes, size))
-                    }
+                    Some(&Ins::Static(at)) => static_bytes(at, size.get())
+                        .filter(|read| words(read, size).is_some())
+                        .map(|read| (read, size)),
                     _ => None,
                 }
             } else {
                 None
             };
-            if let Some((bytes, size)) = bytes {
+            if let Some((read, size)) = bytes {
                 f.remove(f.body.len() - 1);
-                constant_copy(f, &mut scratch, bytes, size, dest);
+                constant_copy(f, &mut scratch, &read, size, dest);
             } else {
                 inline(f, &mut scratch, n.cast_unsigned(), source, dest, copying);
             }
@@ -255,18 +258,68 @@ fn literal_pattern(f: &mut Func, byte: u8, width: u32) {
 
 // Immutable source bytes need no runtime loads. Write the highest chunk first,
 // preserving the short-copy lowering's destination trap atomicity.
-fn constant_copy(f: &mut Func, scratch: &mut Scratch, bytes: &[u8], n: NonZeroU32, dest: u32) {
+/// The constant each chunk of a copy of `read` stores when it holds an
+/// address word: an [`Ins::Static`] of a whole word, or an
+/// [`Ins::Static64`] of two; `None` for one that only holds bytes. `None`
+/// in all when an address word straddles a chunk, which no constant holds.
+fn words(read: &crate::static_data::Read<'_>, n: NonZeroU32) -> Option<Vec<Option<Ins>>> {
+    let word = |offset: u32| -> Option<Word> {
+        let at =
+            (read.pointers.iter()).find(|&&(p, _)| p < offset + 4 && p.wrapping_add(4) > offset);
+        match at {
+            None => {
+                let b = read.bytes.get(offset as usize..offset as usize + 4)?;
+                Some(Word::Number(i32::from_le_bytes([b[0], b[1], b[2], b[3]])))
+            }
+            Some(&(p, at)) => (p == offset).then_some(Word::Static(at)),
+        }
+    };
+    Chunks::new(n)
+        .iter()
+        .map(|&(offset, width)| {
+            let end = offset + width.bytes();
+            let inside =
+                (read.pointers.iter()).any(|&(p, _)| p < end && p.wrapping_add(4) > offset);
+            Some(match width {
+                _ if !inside => None,
+                Width::W4 => Some(word(offset)?.ins()),
+                Width::W8 => Some(Ins::Static64([
+                    word(offset)?.into(),
+                    word(offset + 4)?.into(),
+                ])),
+                Width::W1 | Width::W2 => return None,
+            })
+        })
+        .collect()
+}
+
+fn constant_copy(
+    f: &mut Func,
+    scratch: &mut Scratch,
+    read: &crate::static_data::Read<'_>,
+    n: NonZeroU32,
+    dest: u32,
+) {
+    let bytes = read.bytes;
+    // ruled out: `lower` copies only a read whose words fit its chunks.
+    let words = crate::emit::required(words(read, n), "a constant copy's words");
     let chunks = Chunks::new(n);
     let to = (!chunks.prefix.is_empty()).then(|| {
         let to = scratch.local(f, 4, 1);
         f.op(I::LocalTee(to));
         to
     });
-    for (k, &(offset, width)) in chunks.iter().rev().enumerate() {
+    let chunks: Vec<_> = chunks.iter().copied().zip(words).collect();
+    for (k, ((offset, width), word)) in chunks.into_iter().rev().enumerate() {
         if k != 0
             && let Some(to) = to
         {
             f.get(to);
+        }
+        if let Some(constant) = word {
+            f.push(constant);
+            store(f, dest, offset, width);
+            continue;
         }
         let mut word = [0; 8];
         let start = offset as usize;

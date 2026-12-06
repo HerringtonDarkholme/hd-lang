@@ -139,9 +139,10 @@ impl<'i, 'a> Keys<'i, 'a> {
         sorted(&mut h, objects.iter().copied());
         sorted(
             &mut h,
-            binding_slots
-                .iter()
-                .map(|(k, &at)| pair(*k, Hash128(u128::from(at)))),
+            binding_slots.iter().map(|(k, at)| {
+                let at = u128::from(at.data.0) << 32 | u128::from(at.offset);
+                pair(*k, Hash128(at))
+            }),
         );
         sorted(
             &mut h,

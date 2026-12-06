@@ -334,6 +334,7 @@ impl Em<'_, '_, '_> {
                 // A static address, which the merge relocates; the plain
                 // constant keeps no data label (`Func::static_addr`).
                 let at = crate::rt::empty_buffer(self.m);
+                self.f.data_refs.push(at);
                 self.f.push(crate::module::Ins::Static(at));
             }
             self.f.set(ls[slot]);
@@ -701,13 +702,18 @@ impl Em<'_, '_, '_> {
                 let k = super::required(usize::try_from(bits).ok(), "a string constant's index");
                 let text = self.b.strings[k].clone();
                 let at = if text.is_empty() {
-                    EMPTY
+                    crate::module::DataAddr::absolute(EMPTY)
                 } else {
                     self.m.static_bytes(text.as_bytes(), 1)
                 };
                 self.f.mark_static(at);
-                pointers.push(m.leaves[0].offset);
-                vec![u64::from(at), text.len() as u64]
+                let word = if at.data == crate::module::DataId::ABS {
+                    at.offset
+                } else {
+                    pointers.push((m.leaves[0].offset, at));
+                    0
+                };
+                vec![u64::from(word), text.len() as u64]
             } else if matches!(self.vals(ty)?.as_slice(), [crate::module::Val::F32]) {
                 // A float literal's constant holds its `f64` bits.
                 #[expect(

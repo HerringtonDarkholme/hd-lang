@@ -230,6 +230,101 @@ const LOCAL: u32 = 1 << 31;
 /// stays below this bit, as [`Module::static_end`] checks.
 pub(crate) const PENDING: u32 = 1 << 30;
 
+/// A static data symbol: one allocation of static data
+/// ([`Module::static_bytes`], [`Module::static_record`],
+/// [`Module::static_slot`]), numbered in the order the module made it.
+/// Code names an address in it as the symbol and an offset ([`DataAddr`]),
+/// which only the data's layout at encoding fixes
+/// ([`crate::static_data::lay_out`]), as an object file's data symbol
+/// stays one until wasm-ld resolves its `R_WASM_MEMORY_ADDR_*`
+/// relocations. A unit's own symbols have [`LOCAL`] set until its merge;
+/// a binding literal's has [`PENDING`] set and numbers the literal until
+/// the link places it ([`Module::binding_literal`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct DataId(pub u32);
+
+impl DataId {
+    /// The symbol of absolute addresses, at address 0, which no layout
+    /// moves, as ELF's `SHN_ABS`: [`EMPTY`], whose bytes are never read.
+    pub const ABS: Self = Self(PENDING - 1);
+}
+
+/// A static address: data symbol `data` plus `offset` bytes, which wraps
+/// as an `i32` does: LLVM's `GlobalValue` plus an offset, a relocation and
+/// its addend. Address arithmetic folds the offset and keeps the symbol
+/// (`crate::opt::constant::evaluate`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct DataAddr {
+    pub data: DataId,
+    pub offset: u32,
+}
+
+impl DataAddr {
+    /// The address at the start of `data`.
+    #[must_use]
+    pub const fn of(data: DataId) -> Self {
+        Self { data, offset: 0 }
+    }
+    /// Absolute address `at` ([`DataId::ABS`]).
+    #[must_use]
+    pub const fn absolute(at: u32) -> Self {
+        Self {
+            data: DataId::ABS,
+            offset: at,
+        }
+    }
+    /// Whether the address is not 0 wherever the layout puts its symbol:
+    /// static data starts at [`STATIC_BASE`] and stays below [`PENDING`],
+    /// so an offset below [`PENDING`] into it cannot wrap to 0.
+    #[must_use]
+    pub const fn nonzero(self) -> bool {
+        if self.data.0 == DataId::ABS.0 {
+            self.offset != 0
+        } else {
+            self.offset < PENDING
+        }
+    }
+}
+
+/// An `i32` word of a constant: a number, or a static address that the
+/// link fixes. Stored, a number is the absolute address it equals
+/// ([`DataId::ABS`]), so an `i64` of two words ([`Ins::Static64`]) keeps
+/// [`Ins`] as small as before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Word {
+    Number(i32),
+    Static(DataAddr),
+}
+
+impl From<DataAddr> for Word {
+    fn from(at: DataAddr) -> Self {
+        if at.data == DataId::ABS {
+            Self::Number(at.offset.cast_signed())
+        } else {
+            Self::Static(at)
+        }
+    }
+}
+
+impl From<Word> for DataAddr {
+    fn from(w: Word) -> Self {
+        match w {
+            Word::Number(n) => Self::absolute(n.cast_unsigned()),
+            Word::Static(at) => at,
+        }
+    }
+}
+
+impl std::ops::Add<u32> for DataAddr {
+    type Output = Self;
+    fn add(self, by: u32) -> Self {
+        Self {
+            offset: self.offset.wrapping_add(by),
+            ..self
+        }
+    }
+}
+
 /// Entry `len` of a table: its id bits, `LOCAL` added in a local view.
 fn next_index(len: usize, local: u32) -> u32 {
     let index = u32::try_from(len)
@@ -240,16 +335,15 @@ fn next_index(len: usize, local: u32) -> u32 {
 }
 
 /// What [`Symbols::absorb`] gave a local view's entries: the module ids
-/// of its symbols, globals and signatures, by local index; and where the
-/// unit's static data landed ([`Module::place_statics`]).
+/// of its symbols, globals and signatures, by local index; and the
+/// module's data symbol of each of the unit's ([`Module::place_statics`]).
 #[derive(Default)]
 pub(crate) struct Remap {
     syms: Vec<SymId>,
     globals: Vec<GlobalId>,
     signatures: Vec<SigId>,
-    /// Each static request's local offset and its module address, in
-    /// request order, so in offset order.
-    statics: Vec<(u32, u32)>,
+    /// Each static request's module data symbol, by its local number.
+    data: Vec<DataId>,
     /// Each of the unit's static closure objects, by its local number: the
     /// module's vtable ([`Unit::fn_objects`]).
     vtables: Vec<usize>,
@@ -267,27 +361,16 @@ impl Remap {
         self.syms.is_empty()
             && self.globals.is_empty()
             && self.signatures.is_empty()
-            && self.statics.is_empty()
+            && self.data.is_empty()
             && self.vtables.is_empty()
     }
-    /// Static address `at`: the module's own, or one inside a unit
-    /// request, at the same offset in the request's module copy. Cost:
-    /// one binary search.
-    fn addr(&self, at: u32) -> u32 {
-        if at & LOCAL == 0 {
-            return at;
+    /// Static address `at`, the module's own or at the same offset in the
+    /// module's copy of a unit's request.
+    fn addr(&self, at: DataAddr) -> DataAddr {
+        DataAddr {
+            data: remapped(&self.data, at.data.0, at.data),
+            ..at
         }
-        let off = at & !LOCAL;
-        // ruled out: the first request starts at local offset 0, and a
-        // unit's address is one a request of that unit returned.
-        let k = crate::emit::required(
-            self.statics
-                .partition_point(|&(start, _)| start <= off)
-                .checked_sub(1),
-            "a unit static address",
-        );
-        let (start, placed) = self.statics[k];
-        placed + (off - start)
     }
     fn sym(&self, id: SymId) -> SymId {
         remapped(&self.syms, id.0, id)
@@ -303,6 +386,7 @@ impl Remap {
             Ins::GlobalGet(g) | Ins::GlobalSet(g) => *g = remapped(&self.globals, g.0, *g),
             Ins::CallIndirect(sig, _) => *sig = remapped(&self.signatures, sig.0, *sig),
             Ins::Static(at) => *at = self.addr(*at),
+            Ins::Static64(words) => *words = words.map(|at| self.addr(at)),
             Ins::VTable(k) if *k & LOCAL as usize != 0 => {
                 *k = self.vtables[*k & !(LOCAL as usize)];
             }
@@ -428,7 +512,7 @@ impl Symbols {
     pub(crate) fn absorb(&self, local: &Self) -> Remap {
         let added = std::mem::take(&mut *local.live_mut());
         Remap {
-            statics: Vec::new(),
+            data: Vec::new(),
             vtables: Vec::new(),
             syms: added.names.into_iter().map(|s| self.intern(s)).collect(),
             globals: added
@@ -812,7 +896,7 @@ impl Global {
 /// later input first takes a reference to it.
 #[derive(Clone, Copy, Debug)]
 pub enum Address {
-    Static(u32),
+    Static(DataAddr),
     Binding(Hash128),
 }
 
@@ -821,9 +905,14 @@ pub enum Address {
 #[derive(Clone, Copy, Debug)]
 pub enum Ins {
     Op(Instruction),
-    /// An explicit address in this module's static segment. Session linking
-    /// relocates this operand without interpreting unrelated integer constants.
-    Static(u32),
+    /// `i32.const` of a static address, which stays a data symbol and
+    /// an offset until encoding ([`DataAddr`]). Session linking relocates
+    /// this operand without interpreting unrelated integer constants.
+    Static(DataAddr),
+    /// `i64.const` of two words, low then high, either a static address:
+    /// a copy of static data that holds one (`bulk::lower`), or a value
+    /// packed from one (`crate::opt::constant::evaluate_static`).
+    Static64([DataAddr; 2]),
     /// Target and site; optimization ignores the site.
     Call(SymId, Site),
     GlobalGet(GlobalId),
@@ -885,7 +974,9 @@ impl Site {
 
 // The instruction vector is copied by the local passes; names and variable
 // length operands must stay in their arenas instead of growing each element.
-const _: () = assert!(std::mem::size_of::<Ins>() <= 56);
+// An `Ins` is an `Op`'s 24 bytes: a 32-byte one made a release link's
+// optimizer 9% slower (#2826).
+const _: () = assert!(std::mem::size_of::<Ins>() <= 24);
 
 /// One function body before numbering.
 #[derive(Clone, Debug, Default)]
@@ -912,10 +1003,10 @@ pub struct Func {
     /// [`crate::FunctionOrigins::type_args`] reports them.
     pub origin_args: Vec<String>,
     /// With origins: the static data addresses the body pushes.
-    pub statics: Option<BTreeSet<u32>>,
+    pub statics: Option<BTreeSet<DataAddr>>,
     /// Static allocation dependencies survive local folding. Only functions
     /// still reached at final link keep them; init constants are roots too.
-    pub data_refs: Vec<u32>,
+    pub data_refs: Vec<DataAddr>,
     count_origin_base: Option<u32>,
     count_origins: Vec<crate::views::CountOrigin>,
     count_sites: u32,
@@ -1044,7 +1135,7 @@ impl Func {
         if !remap.is_empty() {
             self.body.iter_mut().for_each(|ins| remap.ins(ins));
         }
-        if !remap.statics.is_empty() {
+        if !remap.data.is_empty() {
             self.data_refs
                 .iter_mut()
                 .for_each(|at| *at = remap.addr(*at));
@@ -1217,23 +1308,27 @@ impl Func {
     }
 
     /// Records a static allocation dependency and its optional source label.
-    pub fn mark_static(&mut self, at: u32) {
+    pub fn mark_static(&mut self, at: DataAddr) {
         self.data_refs.push(at);
         if let Some(statics) = &mut self.statics {
             statics.insert(at);
         }
     }
 
-    /// Pushes static data address `at`.
-    pub fn static_addr(&mut self, at: u32) {
+    /// Pushes static data address `at`: an absolute one is a number.
+    pub fn static_addr(&mut self, at: DataAddr) {
         self.mark_static(at);
-        self.push(Ins::Static(at));
+        if at.data == DataId::ABS {
+            self.u32(at.offset);
+        } else {
+            self.push(Ins::Static(at));
+        }
     }
 
     /// Pushes top-level binding literal `at`, which the link places only
     /// when code still pushes it once the init constants fold
     /// ([`Module::binding_literal`]).
-    pub fn binding_static(&mut self, at: u32) {
+    pub fn binding_static(&mut self, at: DataAddr) {
         if let Some(statics) = &mut self.statics {
             statics.insert(at);
         }
@@ -1245,35 +1340,6 @@ impl Func {
             Address::Static(at) => self.static_addr(at),
             Address::Binding(key) => self.global_get(Global::Binding(key)),
         }
-    }
-
-    /// Resolves static addresses before ordinary constant/local optimization.
-    /// A linked extension instead loads its allocated segment base from `base`.
-    pub fn resolve_statics(&mut self, base: Option<Global>) {
-        let Some(base) = base else {
-            for ins in &mut self.body {
-                if let Ins::Static(at) = *ins
-                    && at & PENDING == 0
-                {
-                    self.data_refs.push(at);
-                    *ins = Ins::Op(Instruction::I32Const(at.cast_signed()));
-                }
-            }
-            return;
-        };
-        self.replay(|f, _, ins| {
-            if let Ins::Static(at) = ins {
-                f.global_get(base);
-                let offset = at.checked_sub(STATIC_BASE).expect("static segment address");
-                if offset != 0 {
-                    f.u32(offset);
-                    f.op(Instruction::I32Add);
-                }
-            } else {
-                f.push(ins);
-            }
-        });
-        self.rebuild_callees();
     }
 
     /// Declares one local per `vals`, in order: the same locals as that many
@@ -1597,6 +1663,10 @@ impl ReservedVtable {
     }
 }
 
+/// A static record's bytes and its address words, by which it is
+/// deduplicated ([`Module::static_record`]).
+type RecordKey = (Vec<u8>, Vec<(u32, DataAddr)>);
+
 /// A static vtable's slots, its direct supertraits' vtables and its drive
 /// slots ([`Module::vtable_full`]).
 type VTable = (Vec<SymId>, Vec<usize>, Vec<SymId>);
@@ -1660,11 +1730,12 @@ struct Unit {
     shim_queue: Vec<(Hash128, ShimRequest)>,
     /// Its edits of the tables emission only writes, in order.
     edits: Vec<Edit>,
-    /// Its static data requests, each at the local offset its address
-    /// names ([`LOCAL`] set), in request order.
-    statics: Vec<(u32, Static)>,
-    /// The local offset of its next static request.
-    static_len: u32,
+    /// Its static data requests, each its local data symbol's
+    /// definition, by the symbol's number ([`LOCAL`] set in its id).
+    statics: Vec<Static>,
+    /// With origins: the names it gave static addresses
+    /// ([`Module::label_static`]), in order.
+    labels: Vec<(DataAddr, String)>,
     /// Whether the merge emits it again in order ([`Module::in_order`]).
     serial: bool,
     /// The code of each static closure object it named, by its local
@@ -1703,12 +1774,10 @@ impl<E> Emitted<E> {
 enum Static {
     /// [`Module::static_bytes`].
     Bytes(Vec<u8>, u32),
-    /// [`Module::static_record`], its pointer words still unit addresses.
-    Record(Vec<u8>, u32, Vec<u32>),
+    /// [`Module::static_record`], its address words still unit addresses.
+    Record(Vec<u8>, u32, Vec<(u32, DataAddr)>),
     /// [`Module::static_slot`].
     Slot(u32, u32),
-    /// [`Module::label_static`] of a unit address.
-    Label(String),
     /// [`Module::binding_literal`]: the bytes and the pointer's offset.
     Literal(Vec<u8>, u32),
 }
@@ -1780,7 +1849,7 @@ pub struct Facts {
     /// it, so an access from any function checks them.
     pub objects: hd_base::HashSet<Hash128>,
     /// New REPL bindings own these slots in this module's static segment.
-    pub binding_slots: hd_base::HashMap<Hash128, u32>,
+    pub binding_slots: hd_base::HashMap<Hash128, DataAddr>,
     /// A release build: its function names go in `hd.names`, not `name`
     /// (`crates/hd_wasm/DESIGN.md` §15.9).
     pub release: bool,
@@ -1853,22 +1922,22 @@ pub struct Module {
     unit: Unit,
     /// Instances in the order they were defined: content order.
     inst_order: Vec<SymId>,
-    /// Static data from [`STATIC_BASE`], deduplicated by content.
-    data: Vec<u8>,
-    data_at: hd_base::HashMap<Vec<u8>, u32>,
+    /// Static data: each data symbol's definition, by its [`DataId`], in
+    /// the order the module made them, which the layout keeps
+    /// ([`crate::static_data::lay_out`]).
+    data: Vec<crate::static_data::Datum>,
+    /// The plain bytes' symbols, deduplicated by content.
+    data_at: hd_base::HashMap<Vec<u8>, DataId>,
     /// Static records holding static addresses ([`Module::static_record`]),
-    /// deduplicated apart from `data_at`: their address words move with a
-    /// session extension's segment, plain bytes never do.
-    record_at: hd_base::HashMap<Vec<u8>, u32>,
-    /// The data offsets of the address words of those records, which a
-    /// session extension relocates.
-    data_pointers: Vec<u32>,
-    data_chunks: Vec<crate::static_data::Chunk>,
-    data_roots: Vec<u32>,
+    /// deduplicated apart from `data_at`, by their bytes and their address
+    /// words: those words move with a session extension's segment, plain
+    /// bytes never do.
+    record_at: hd_base::HashMap<RecordKey, DataId>,
+    data_roots: Vec<DataAddr>,
     /// Top-level binding literals, each placed once code still uses it
     /// ([`Module::place_literals`]): its bytes, the pointer's offset, the
-    /// address once placed.
-    literals: Vec<(Vec<u8>, u32, Option<u32>)>,
+    /// data symbol once placed.
+    literals: Vec<(Vec<u8>, u32, Option<DataId>)>,
     /// Each literal's number by its bytes, so equal literals share one.
     literal_at: hd_base::HashMap<Vec<u8>, u32>,
     /// Static vtables: each one's slots, then the vtables of its direct
@@ -1946,7 +2015,7 @@ pub struct Module {
     pub cancellable: bool,
     /// With origins: what each static data address holds, for
     /// development tools ([`crate::StaticData`]).
-    pub static_labels: hd_base::HashMap<u32, crate::StaticData>,
+    pub static_labels: hd_base::HashMap<DataAddr, crate::StaticData>,
     /// With origins: each top-level binding's or once-cell's path, by its
     /// path hash, which names its globals.
     pub storage_names: hd_base::HashMap<Hash128, String>,
@@ -2001,8 +2070,6 @@ impl Module {
             data: Vec::default(),
             data_at: hd_base::HashMap::default(),
             record_at: hd_base::HashMap::default(),
-            data_pointers: Vec::new(),
-            data_chunks: Vec::new(),
             data_roots: Vec::new(),
             literals: Vec::new(),
             literal_at: hd_base::HashMap::default(),
@@ -2271,7 +2338,7 @@ impl Module {
         // static closure object and per instruction remapped.
         let work = remap.syms.len() + remap.globals.len() + remap.signatures.len();
         let work = work + unit.statics.len() + unit.fn_objects.len();
-        self.place_statics(unit.statics, &mut remap);
+        self.place_statics(unit.statics, unit.labels, &mut remap);
         let mut f = f?;
         let work = work
             + f.body.len()
@@ -2421,29 +2488,21 @@ impl Module {
         }
     }
 
-    /// The heap address of `bytes` in static data, placed on first use
-    /// and aligned to `align`.
-    pub fn static_bytes(&mut self, bytes: &[u8], align: u32) -> u32 {
+    /// The address of `bytes` in static data, one symbol per distinct
+    /// content, aligned to `align`.
+    pub fn static_bytes(&mut self, bytes: &[u8], align: u32) -> DataAddr {
         if self.symbols.is_local() {
-            return self.unit_static(bytes.len(), Static::Bytes(bytes.to_vec(), align));
+            return self.unit_static(Static::Bytes(bytes.to_vec(), align));
         }
-        if let Some(at) = self.data_at.get(bytes) {
-            return *at;
+        if let Some(&id) = self.data_at.get(bytes) {
+            return DataAddr::of(id);
         }
-        let align = align.max(1) as usize;
-        while !self.data.len().is_multiple_of(align) {
-            self.data.push(0);
-        }
-        let at = self.static_end();
-        let start = self.data.len();
-        self.data.extend_from_slice(bytes);
-        if !bytes.is_empty() {
-            self.data_chunks.push(crate::static_data::Chunk {
-                range: start..self.data.len(),
-                live: false,
-            });
-        }
-        self.data_at.insert(bytes.to_vec(), at);
+        let at = self.datum(crate::static_data::Datum::bytes(
+            bytes.to_vec(),
+            align,
+            Vec::new(),
+        ));
+        self.data_at.insert(bytes.to_vec(), at.data);
         if self.track_origins {
             self.static_labels
                 .insert(at, crate::StaticData::Bytes(bytes.to_vec()));
@@ -2451,36 +2510,51 @@ impl Module {
         at
     }
 
-    /// The static address just past the data so far: the next
-    /// allocation's, before its alignment.
-    fn static_end(&self) -> u32 {
-        // ruled out: static data is module bytes, and V8 and wasmtime
-        // refuse a module over 1 GiB, so it stays below `PENDING`.
-        STATIC_BASE
-            + crate::emit::required(
-                u32::try_from(self.data.len())
-                    .ok()
-                    .filter(|&len| len < PENDING - STATIC_BASE),
-                "static data",
-            )
+    /// The address `at` names in the data as it stands.
+    #[cfg(feature = "testing")]
+    #[must_use]
+    pub fn static_address(&self, at: DataAddr) -> u32 {
+        crate::static_data::lay_out(&self.data).resolve(at)
+    }
+
+    /// What a constant copy reads at `at` ([`crate::static_data::read`]).
+    #[cfg(feature = "testing")]
+    #[must_use]
+    pub fn static_read(&self, at: DataAddr, len: u32) -> Option<crate::static_data::Read<'_>> {
+        crate::static_data::read(&self.data, at, len)
+    }
+
+    /// The address of new data symbol `datum`, the module's next.
+    fn datum(&mut self, datum: crate::static_data::Datum) -> DataAddr {
+        // ruled out: each symbol is at least one byte of static data or
+        // one request for it, and static data stays below `PENDING`
+        // (`static_data::lay_out`), as V8 and wasmtime refuse a module
+        // over 1 GiB.
+        let id = crate::emit::required(
+            u32::try_from(self.data.len())
+                .ok()
+                .filter(|&k| k < DataId::ABS.0),
+            "static data symbols",
+        );
+        self.data.push(datum);
+        DataAddr::of(DataId(id))
     }
 
     /// The address a top-level binding's literal of constants pushes
     /// (`emit/list.rs`): `bytes` from its header, the pointer `offset`
     /// bytes in. The link gives it static data only when code still
     /// pushes it after the init constants fold, so a binding no code
-    /// reads costs no bytes and moves no other address
-    /// ([`Module::place_literals`]). Until then it is [`PENDING`] and its
-    /// number; equal literals share one.
-    pub fn binding_literal(&mut self, bytes: &[u8], offset: u32) -> u32 {
+    /// reads costs no bytes ([`Module::place_literals`]). Until then its
+    /// symbol is [`PENDING`] and its number; equal literals share one.
+    pub fn binding_literal(&mut self, bytes: &[u8], offset: u32) -> DataAddr {
         if self.symbols.is_local() {
-            return self.unit_static(bytes.len(), Static::Literal(bytes.to_vec(), offset));
+            return self.unit_static(Static::Literal(bytes.to_vec(), offset)) + offset;
         }
         if let Some(&k) = self.literal_at.get(bytes) {
-            return PENDING | k;
+            return DataAddr::of(DataId(PENDING | k)) + offset;
         }
         // ruled out: each literal is at least one static byte, and static
-        // data stays below `PENDING` (`static_end`).
+        // data stays below `PENDING` (`static_data::lay_out`).
         let k = crate::emit::required(
             u32::try_from(self.literals.len())
                 .ok()
@@ -2489,26 +2563,25 @@ impl Module {
         );
         self.literals.push((bytes.to_vec(), offset, None));
         self.literal_at.insert(bytes.to_vec(), k);
-        PENDING | k
+        DataAddr::of(DataId(PENDING | k)) + offset
     }
 
     /// Places each binding literal that a function still pushes, or all
     /// of them with `all`, after the static data so far, in their order,
-    /// and gives every push its address: resolved into an `i32.const`
-    /// and a data reference with `resolved`, as `resolve_statics` does.
+    /// and gives every push its data symbol and a data reference.
     /// Cost: one pass over the bodies, and one per literal.
-    fn place_literals(&mut self, all: bool, resolved: bool) {
+    fn place_literals(&mut self, all: bool) {
         if self.literals.is_empty() {
             return;
         }
-        let pending = |at: u32| at & PENDING != 0 && at & LOCAL == 0;
+        let pending = |at: DataAddr| at.data.0 & (PENDING | LOCAL) == PENDING;
         let mut live = vec![all; self.literals.len()];
         for f in self.funcs.iter().flatten() {
             for ins in &f.body {
                 if let Ins::Static(at) = *ins
                     && pending(at)
                 {
-                    live[(at & !PENDING) as usize] = true;
+                    live[(at.data.0 & !PENDING) as usize] = true;
                 }
             }
         }
@@ -2519,12 +2592,15 @@ impl Module {
                 self.label_static(at, "scalar-list-buffer");
                 // A later fold may forward it and delete its init.
                 self.data_roots.push(at);
-                *placed = Some(at);
+                *placed = Some(at.data);
             }
         }
         self.literals = literals;
         let literals = &self.literals;
-        let place = |at: u32| literals[(at & !PENDING) as usize].2;
+        let place = |at: DataAddr| {
+            let data = literals[(at.data.0 & !PENDING) as usize].2?;
+            Some(DataAddr { data, ..at })
+        };
         hd_sched::par_each_mut(&mut self.funcs, |_, f| {
             let Some(f) = f else { return };
             for ins in &mut f.body {
@@ -2532,12 +2608,8 @@ impl Module {
                     && pending(at)
                     && let Some(placed) = place(at)
                 {
-                    if resolved {
-                        f.data_refs.push(placed);
-                        *ins = Ins::Op(Instruction::I32Const(placed.cast_signed()));
-                    } else {
-                        *ins = Ins::Static(placed);
-                    }
+                    f.data_refs.push(placed);
+                    *ins = Ins::Static(placed);
                 }
             }
             if let Some(statics) = &mut f.statics {
@@ -2559,102 +2631,84 @@ impl Module {
     /// `pointers` (byte offsets, each 4-aligned) are static addresses, one
     /// copy per distinct content, as rustc's promoted constants: a
     /// constant literal's place (`ref.static.literal`). Each address word
-    /// is recorded once, so a session extension relocates it once.
-    pub fn static_record(&mut self, bytes: &[u8], align: u32, pointers: &[u32]) -> u32 {
+    /// is a relocation the layout resolves, and a session extension
+    /// relocates once.
+    pub fn static_record(
+        &mut self,
+        bytes: &[u8],
+        align: u32,
+        pointers: &[(u32, DataAddr)],
+    ) -> DataAddr {
         if pointers.is_empty() {
             return self.static_bytes(bytes, align);
         }
         if self.symbols.is_local() {
             let record = Static::Record(bytes.to_vec(), align, pointers.to_vec());
-            return self.unit_static(bytes.len(), record);
+            return self.unit_static(record);
         }
-        if let Some(at) = self.record_at.get(bytes) {
-            return *at;
+        let key = (bytes.to_vec(), pointers.to_vec());
+        if let Some(&id) = self.record_at.get(&key) {
+            return DataAddr::of(id);
         }
-        let align = align.max(4) as usize;
-        while !self.data.len().is_multiple_of(align) {
-            self.data.push(0);
-        }
-        let start = self.data.len();
-        let at = self.static_end();
-        self.data.extend_from_slice(bytes);
-        self.data_chunks.push(crate::static_data::Chunk {
-            range: start..self.data.len(),
-            live: false,
-        });
-        for &p in pointers {
-            self.data_pointers.push(at - STATIC_BASE + p);
-        }
-        self.record_at.insert(bytes.to_vec(), at);
+        let datum = crate::static_data::Datum::bytes(key.0.clone(), align.max(4), key.1.clone());
+        let at = self.datum(datum);
+        self.record_at.insert(key, at.data);
         at
     }
 
     /// Names static data address `at` for development tools.
-    pub fn label_static(&mut self, at: u32, label: &str) {
-        if self.track_origins && at & LOCAL != 0 && self.symbols.is_local() {
-            self.unit
-                .statics
-                .push((at & !LOCAL, Static::Label(label.to_owned())));
+    pub fn label_static(&mut self, at: DataAddr, label: &str) {
+        if self.track_origins && at.data.0 & LOCAL != 0 && self.symbols.is_local() {
+            self.unit.labels.push((at, label.to_owned()));
         } else if self.track_origins {
             self.static_labels
                 .insert(at, crate::StaticData::Named(label.to_owned()));
         }
     }
 
-    /// The heap address of `size` new zero bytes of static data, aligned
-    /// to `align`, which no other use shares: a slot the program writes.
-    pub fn static_slot(&mut self, size: u32, align: u32) -> u32 {
+    /// The address of `size` new zero bytes of static data, aligned to
+    /// `align`, which no other use shares: a slot the program writes.
+    pub fn static_slot(&mut self, size: u32, align: u32) -> DataAddr {
         if self.symbols.is_local() {
-            return self.unit_static(size as usize, Static::Slot(size, align));
+            return self.unit_static(Static::Slot(size, align));
         }
-        let align = align.max(1) as usize;
-        while !self.data.len().is_multiple_of(align) {
-            self.data.push(0);
-        }
-        let at = self.static_end();
-        self.data.resize(self.data.len() + size.max(1) as usize, 0);
-        at
+        self.datum(crate::static_data::Datum::slot(size, align))
     }
 
-    /// Unit request `request` of `len` bytes, at a fresh unit address:
-    /// the merge places it ([`Module::place_statics`]).
-    fn unit_static(&mut self, len: usize, request: Static) -> u32 {
-        let at = self.unit.static_len;
-        // ruled out: one instance's static data is far below 2 GiB, as the
-        // module's is (`static_end`).
-        let len = crate::emit::required(u32::try_from(len.max(1)).ok(), "unit static data");
-        self.unit.static_len = crate::emit::required(
-            at.checked_add(len).filter(|end| end & LOCAL == 0),
-            "unit static data",
-        );
-        self.unit.statics.push((at, request));
-        at | LOCAL
+    /// Unit request `request`, the unit's next data symbol: the merge
+    /// makes it the module's ([`Module::place_statics`]).
+    fn unit_static(&mut self, request: Static) -> DataAddr {
+        let at = next_index(self.unit.statics.len(), LOCAL);
+        self.unit.statics.push(request);
+        DataAddr::of(DataId(at))
     }
 
     /// Makes `unit`'s static requests of the module in their order, as
-    /// its emission would have made them, into `remap`. A record's
-    /// pointer words move to the module's addresses first, so it
+    /// its emission would have made them, into `remap`, then its labels.
+    /// A record's address words move to the module's symbols first, so it
     /// deduplicates as it would have. Cost: the requests' own work.
-    fn place_statics(&mut self, statics: Vec<(u32, Static)>, remap: &mut Remap) {
-        for (start, request) in statics {
+    fn place_statics(
+        &mut self,
+        statics: Vec<Static>,
+        labels: Vec<(DataAddr, String)>,
+        remap: &mut Remap,
+    ) {
+        for request in statics {
             let placed = match request {
                 Static::Bytes(bytes, align) => self.static_bytes(&bytes, align),
-                Static::Record(mut bytes, align, pointers) => {
-                    for &p in &pointers {
-                        let word = &mut bytes[p as usize..p as usize + 4];
-                        let at = u32::from_le_bytes([word[0], word[1], word[2], word[3]]);
-                        word.copy_from_slice(&remap.addr(at).to_le_bytes());
+                Static::Record(bytes, align, mut pointers) => {
+                    for (_, at) in &mut pointers {
+                        *at = remap.addr(*at);
                     }
                     self.static_record(&bytes, align, &pointers)
                 }
                 Static::Slot(size, align) => self.static_slot(size, align),
-                Static::Label(label) => {
-                    self.label_static(remap.addr(start | LOCAL), &label);
-                    continue;
-                }
                 Static::Literal(bytes, offset) => self.binding_literal(&bytes, offset),
             };
-            remap.statics.push((start, placed));
+            remap.data.push(placed.data);
+        }
+        for (at, label) in labels {
+            self.label_static(remap.addr(at), &label);
         }
     }
 
@@ -2882,6 +2936,7 @@ impl Module {
                     Ins::Descriptor(id, _) => rewrite(id),
                     Ins::Op(_)
                     | Ins::Static(_)
+                    | Ins::Static64(_)
                     | Ins::GlobalGet(_)
                     | Ins::GlobalSet(_)
                     | Ins::CallIndirect(..)
@@ -3043,7 +3098,6 @@ impl Module {
         }
         for (id, h) in rebuild {
             let mut f = crate::rt::helper(&h, self);
-            f.resolve_statics(None);
             f.rebuild_callees();
             self.funcs[id.idx()] = Some(f);
         }
@@ -3101,7 +3155,6 @@ impl Module {
         let id = self.symbols.intern(Sym::Helper(Helper::Teardown));
         if self.funcs.get(id.idx()).is_some_and(Option::is_some) {
             let mut f = crate::rt::helper(&Helper::Teardown, self);
-            f.resolve_statics(None);
             f.rebuild_callees();
             self.funcs[id.idx()] = Some(f);
         }
@@ -3271,8 +3324,9 @@ impl Module {
                 let Some(mut f) = self.funcs[id].take() else {
                     continue;
                 };
-                if crate::tables::lower(&mut f, |bytes, align| self.static_bytes(bytes, align)) {
-                    f.resolve_statics(None);
+                if crate::tables::lower(&mut f, |bytes, align, pointers| {
+                    self.static_record(bytes, align, pointers)
+                }) {
                     crate::opt::locals(&mut f, arity);
                     crate::opt::coalesce(&mut f);
                 }
@@ -3458,17 +3512,10 @@ impl Module {
         });
         self.reach();
         let init_keys: hd_base::HashSet<_> = self.init_insts.iter().copied().collect();
-        let base = previous.map(|_| Global::SessionData);
         // Without the init constants fold, every binding literal stays.
-        let folds = !(session || self.open_world);
-        if !folds {
-            self.place_literals(true, false);
+        if session || self.open_world {
+            self.place_literals(true);
         }
-        hd_sched::par_each_mut(&mut self.funcs, |_, f| {
-            if let Some(f) = f {
-                f.resolve_statics(base);
-            }
-        });
         for (id, f) in (0..=u32::MAX).map(SymId).zip(&self.funcs) {
             let Some(f) = f else { continue };
             // Constant storage can forward an init's address to another
@@ -3485,7 +3532,7 @@ impl Module {
         let folded = self.fold_init_constants(session, &arity);
         // The fold moved each literal's address into the reads of its
         // binding; one no code pushes now gets no static data.
-        self.place_literals(false, true);
+        self.place_literals(false);
         if self.optimized {
             self.optimize(session, folded, &arity);
         } else {
@@ -3504,12 +3551,12 @@ impl Module {
                 }
             });
         }
-        let (data, chunks) = (&self.data, &self.data_chunks);
+        let data = &self.data;
         let static_bytes = |at, len| {
             if session {
                 None
             } else {
-                crate::static_data::bytes(data, chunks, at, len)
+                crate::static_data::read(data, at, len)
             }
         };
         hd_sched::par_each_mut(&mut self.funcs, |_, f| {
@@ -3611,6 +3658,7 @@ impl Module {
                     }
                     Ins::Op(_)
                     | Ins::Static(_)
+                    | Ins::Static64(_)
                     | Ins::CallIndirect(..)
                     | Ins::VTable(_)
                     | Ins::LoadAll
@@ -3786,15 +3834,17 @@ impl Module {
              descriptors add aliases",
             slots.len()
         );
+        // The data symbols' addresses, now that no pass adds data.
+        let mut layout = crate::static_data::lay_out(&self.data);
         // Vtables follow the data, one `i32` slot index each.
-        while !self.data.len().is_multiple_of(4) {
-            self.data.push(0);
+        while !layout.bytes.len().is_multiple_of(4) {
+            layout.bytes.push(0);
         }
         // Every vtable's address first: a reserved handle vtable
         // (`Module::vtable_reserve`) is numbered before its parents.
         // ruled out: static data fits a 32-bit Wasm memory.
         let mut vtable_at = Vec::with_capacity(self.vtables.len());
-        let mut at = STATIC_BASE + u32::try_from(self.data.len()).expect("static data");
+        let mut at = STATIC_BASE + u32::try_from(layout.bytes.len()).expect("static data");
         let dead = self.dead_fn_objects();
         for (k, v) in self.vtables.iter().enumerate() {
             if dead.contains(&k) {
@@ -3816,33 +3866,36 @@ impl Module {
         }
         let mut data_relocations = Vec::new();
         if previous.is_some() {
-            data_relocations.extend_from_slice(&self.data_pointers);
+            data_relocations.extend_from_slice(&layout.pointers);
         }
         for (k, (v, at)) in self.vtables.iter().zip(&vtable_at).enumerate() {
             if dead.contains(&k) {
                 continue;
             }
             if self.fn_objects.contains(&k) {
-                self.data.extend_from_slice(&[0; 8]);
+                layout.bytes.extend_from_slice(&[0; 8]);
             }
             assert_eq!(
-                self.data.len(),
+                layout.bytes.len(),
                 (*at - STATIC_BASE) as usize,
                 "ruled out: the prefix sum above counts each vtable's words"
             );
             for s in &v.0 {
                 let k = slot(s, &mut slots)?;
-                self.data.extend_from_slice(&k.to_le_bytes());
+                layout.bytes.extend_from_slice(&k.to_le_bytes());
             }
             for p in &v.1 {
                 if previous.is_some() {
-                    data_relocations.push(u32::try_from(self.data.len()).expect("data relocation"));
+                    // ruled out: static data stays below `PENDING`
+                    // (`static_data::lay_out`).
+                    data_relocations
+                        .push(u32::try_from(layout.bytes.len()).expect("data relocation"));
                 }
-                self.data.extend_from_slice(&vtable_at[*p].to_le_bytes());
+                layout.bytes.extend_from_slice(&vtable_at[*p].to_le_bytes());
             }
             for s in &v.2 {
                 let k = slot(s, &mut slots)?;
-                self.data.extend_from_slice(&k.to_le_bytes());
+                layout.bytes.extend_from_slice(&k.to_le_bytes());
             }
         }
         // Resolve every other body slot, so the table is complete before
@@ -3854,7 +3907,8 @@ impl Module {
                 }
             }
         }
-        let static_end = STATIC_BASE + u32::try_from(self.data.len()).expect("static data");
+        // ruled out: static data stays below `PENDING` (`static_data::lay_out`).
+        let static_end = STATIC_BASE + u32::try_from(layout.bytes.len()).expect("static data");
         let stack_base = static_end.next_multiple_of(8);
         let heap_base = stack_base.saturating_add(if stack { STACK_PAGES << 16 } else { 0 }) & !7;
         if previous.is_some() {
@@ -3996,12 +4050,20 @@ impl Module {
                     folded -= 1;
                     continue;
                 }
+                let source = f.source_origin(f.origins.as_ref().and_then(|o| o[position]));
                 if self.track_origins && !matches!(i, Ins::DrainGlue(_)) {
                     mapped_instructions.push(crate::InstructionOrigin {
                         offset: u32::try_from(body.byte_len()).expect("offset"),
-                        origin: f.source_origin(f.origins.as_ref().and_then(|o| o[position])),
+                        origin: source,
                     });
                 }
+                // A session's static address adds its segment's base, which
+                // only the run knows; each instruction maps to the origin of
+                // the one it stands for.
+                let session = previous.map(|_| gindex[&Global::SessionData]);
+                let mapped = self
+                    .track_origins
+                    .then_some((&mut mapped_instructions, source));
                 if self.track_origins {
                     let origin = f.origins.as_ref().and_then(|o| o[position]);
                     let note = origin.and_then(|o| f.count_origin(o));
@@ -4067,15 +4129,38 @@ impl Module {
                         Some(bytes) => body.raw(bytes),
                         None => body.instruction(&op.to_wasm(&f.labels)),
                     },
+                    Ins::Static64(words) if let Some(base) = session => {
+                        // Each word, widened, the address's from the base.
+                        let mut mapped = mapped;
+                        for (k, &w) in words.iter().enumerate() {
+                            let ops = match Word::from(w) {
+                                Word::Static(at) => session_address(base, layout.resolve(at)),
+                                Word::Number(n) => vec![WasmInstruction::I32Const(n)],
+                            };
+                            let shift = [
+                                WasmInstruction::I64Const(32),
+                                WasmInstruction::I64Shl,
+                                WasmInstruction::I64Or,
+                            ];
+                            let widen = std::iter::once(WasmInstruction::I64ExtendI32U);
+                            let ops = ops
+                                .into_iter()
+                                .chain(widen)
+                                .chain(shift.into_iter().filter(|_| k == 1));
+                            mapped = emit_mapped(&mut body, mapped, ops, k == 0);
+                        }
+                        &mut body
+                    }
+                    Ins::Static64(words) => {
+                        let [lo, hi] = words.map(|at| layout.resolve(at));
+                        let value = u64::from(hi) << 32 | u64::from(lo);
+                        body.instruction(&WasmInstruction::I64Const(value.cast_signed()))
+                    }
                     Ins::Static(at) => {
-                        if previous.is_some() {
-                            body.instruction(&WasmInstruction::GlobalGet(
-                                gindex[&Global::SessionData],
-                            ));
-                            body.instruction(&WasmInstruction::I32Const(
-                                (at - STATIC_BASE).cast_signed(),
-                            ));
-                            body.instruction(&WasmInstruction::I32Add)
+                        let at = layout.resolve(*at);
+                        if let Some(base) = session {
+                            emit_mapped(&mut body, mapped, session_address(base, at), true);
+                            &mut body
                         } else {
                             body.instruction(&WasmInstruction::I32Const(at.cast_signed()))
                         }
@@ -4147,14 +4232,14 @@ impl Module {
                         })
                     }
                     Ins::VTable(k) => {
-                        if previous.is_some() {
-                            body.instruction(&WasmInstruction::GlobalGet(
-                                gindex[&Global::SessionData],
-                            ));
-                            body.instruction(&WasmInstruction::I32Const(
-                                (vtable_at[*k] - STATIC_BASE).cast_signed(),
-                            ));
-                            body.instruction(&WasmInstruction::I32Add)
+                        if let Some(base) = session {
+                            emit_mapped(
+                                &mut body,
+                                mapped,
+                                session_address(base, vtable_at[*k]),
+                                true,
+                            );
+                            &mut body
                         } else {
                             body.instruction(&WasmInstruction::I32Const(
                                 vtable_at[*k].cast_signed(),
@@ -4186,7 +4271,14 @@ impl Module {
                     statics: Vec::new(),
                     globals: Vec::new(),
                 };
-                function_origin(&self, f, &index, &gindex, &vtable_at, &mut origin)?;
+                function_origin(
+                    &self,
+                    f,
+                    &index,
+                    &gindex,
+                    (&layout, &vtable_at),
+                    &mut origin,
+                )?;
                 mapped_functions.push(origin);
             }
             body.instruction(&WasmInstruction::End);
@@ -4253,7 +4345,7 @@ impl Module {
             let v = g.val();
             let init = match (g, v) {
                 (Global::Binding(key), _) => {
-                    let at = self.binding_slots[key];
+                    let at = layout.resolve(self.binding_slots[key]);
                     if previous.is_some() {
                         ConstExpr::extended([
                             WasmInstruction::GlobalGet(gindex[&Global::SessionData]),
@@ -4367,11 +4459,12 @@ impl Module {
             .iter()
             .chain(self.funcs.iter().flatten().flat_map(|f| &f.data_refs))
         {
-            crate::static_data::mark(&mut self.data_chunks, *at);
+            let at = layout.resolve(*at);
+            crate::static_data::mark(&mut layout.chunks, at);
         }
         let data = if session {
             let mut data = DataSection::new();
-            if !self.data.is_empty() {
+            if !layout.bytes.is_empty() {
                 data.active(
                     HEAP,
                     &if previous.is_some() {
@@ -4379,18 +4472,18 @@ impl Module {
                     } else {
                         ConstExpr::i32_const(STATIC_BASE.cast_signed())
                     },
-                    self.data.iter().copied(),
+                    layout.bytes.iter().copied(),
                 );
             }
             data
         } else if self.threads {
-            let ranges = crate::static_data::segments(&self.data, &self.data_chunks, &mut || {});
+            let ranges = crate::static_data::segments(&layout.bytes, &layout.chunks, &mut || {});
             funcs.function(ty(&[], &[], &mut types));
             code.function(&heap_start(&ranges, heap_pages));
             own.push((heap_init, "rt:heap_init".to_owned()));
-            crate::static_data::write(&self.data, &ranges, true)
+            crate::static_data::write(&layout.bytes, &ranges, true)
         } else {
-            crate::static_data::section(&self.data, &self.data_chunks, &mut || {})
+            crate::static_data::section(&layout.bytes, &layout.chunks, &mut || {})
         };
         let mut module = wasm_encoder::Module::new();
         module.section(&wasm_encoder::CustomSection {
@@ -4421,7 +4514,9 @@ impl Module {
             for value in [
                 1,
                 module_number,
-                u32::try_from(self.data.len()).expect("session data"),
+                // ruled out: static data stays below `PENDING`
+                // (`static_data::lay_out`).
+                u32::try_from(layout.bytes.len()).expect("session data"),
                 manifest.table_len,
                 u32::try_from(data_relocations.len()).expect("data relocations"),
             ] {
@@ -4527,12 +4622,47 @@ impl Module {
 }
 
 #[inline(never)]
+/// A session extension's static address `at`: its segment's base, global
+/// `base`, plus its offset in the segment.
+fn session_address(base: u32, at: u32) -> Vec<WasmInstruction<'static>> {
+    vec![
+        WasmInstruction::GlobalGet(base),
+        WasmInstruction::I32Const((at - STATIC_BASE).cast_signed()),
+        WasmInstruction::I32Add,
+    ]
+}
+
+/// Emits `ops` for one instruction of a body, each but the first when
+/// `mapped_first` holds mapped to that instruction's origin, as the
+/// first already is. Returns `mapped` for the next part.
+fn emit_mapped<'a>(
+    body: &mut wasm_encoder::Function,
+    mut mapped: Option<(&'a mut Vec<crate::InstructionOrigin>, Option<u32>)>,
+    ops: impl IntoIterator<Item = WasmInstruction<'static>>,
+    mapped_first: bool,
+) -> Option<(&'a mut Vec<crate::InstructionOrigin>, Option<u32>)> {
+    for (k, op) in ops.into_iter().enumerate() {
+        if let Some((list, origin)) = &mut mapped
+            && (k > 0 || !mapped_first)
+        {
+            list.push(crate::InstructionOrigin {
+                // ruled out: V8 and wasmtime refuse a module over 1 GiB,
+                // so an offset in one of its bodies fits a `u32`.
+                offset: u32::try_from(body.byte_len()).expect("offset"),
+                origin: *origin,
+            });
+        }
+        body.instruction(&op);
+    }
+    mapped
+}
+
 fn function_origin(
     module: &Module,
     f: &Func,
     functions: &Numbers,
     globals: &BTreeMap<Global, u32>,
-    vtable_at: &[u32],
+    (layout, vtable_at): (&crate::static_data::Layout, &[u32]),
     out: &mut crate::FunctionOrigins,
 ) -> StageResult<()> {
     let undefined = |s: &SymId| {
@@ -4551,12 +4681,16 @@ fn function_origin(
         .collect();
     let mut statics: BTreeMap<u32, crate::StaticData> = BTreeMap::new();
     for at in f.statics.iter().flatten() {
-        let label = match (*at, module.static_labels.get(at)) {
-            (_, Some(l)) => l.clone(),
-            (EMPTY, None) => crate::StaticData::Named("\"\"".to_owned()),
-            (_, None) => continue,
-        };
-        statics.insert(*at, label);
+        // Data that starts where the empty buffer is names the address.
+        match (layout.resolve(*at), module.static_labels.get(at)) {
+            (at, Some(l)) => _ = statics.insert(at, l.clone()),
+            (EMPTY, None) => {
+                statics
+                    .entry(EMPTY)
+                    .or_insert_with(|| crate::StaticData::Named("\"\"".to_owned()));
+            }
+            (_, None) => {}
+        }
     }
     let mut globals_named: BTreeMap<u32, String> = BTreeMap::new();
     for i in &f.body {
@@ -4576,8 +4710,15 @@ fn function_origin(
                     global_name(&module.symbols.global(*g), &module.storage_names),
                 );
             }
+            // A session's static address reads its segment's base.
+            Ins::Static(_) | Ins::Static64(_)
+                if let Some(&k) = globals.get(&Global::SessionData) =>
+            {
+                globals_named.insert(k, global_name(&Global::SessionData, &module.storage_names));
+            }
             Ins::Op(_)
             | Ins::Static(_)
+            | Ins::Static64(_)
             | Ins::Call(..)
             | Ins::TableSlot(_)
             | Ins::Glue(_)

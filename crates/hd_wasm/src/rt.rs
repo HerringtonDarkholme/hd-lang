@@ -14,7 +14,7 @@ use crate::map::{self, KeyOps};
 #[cfg(feature = "checked-report")]
 use crate::module::DescriptorKey;
 use crate::module::{
-    BUF, CYCLIC, EMPTY, Func, GLUE, Global, HEADER, HEAP, Import, Ins, Module, Sym, Val,
+    BUF, CYCLIC, DataAddr, EMPTY, Func, GLUE, Global, HEADER, HEAP, Import, Ins, Module, Sym, Val,
     WasmVal as _, mem,
 };
 use crate::{Entry, Input};
@@ -30,10 +30,10 @@ pub use row::{RowAdapter, RowEntry};
 /// mark byte per unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TestGraph {
-    pub at: u32,
+    pub at: DataAddr,
     pub unit_offsets: u32,
     pub units: u32,
-    pub scratch: u32,
+    pub scratch: DataAddr,
 }
 
 /// Places a test program's unit graph `words` ([`Entry::Tests`]) in
@@ -1382,7 +1382,7 @@ pub const CTX_VTABLE: u64 = 28;
 /// and an empty map table. Its count word is 0, a static object's: no
 /// count changes it, and as no count is 1, a change always copies it
 /// first. An empty list's value is this buffer itself.
-pub fn empty_buffer(m: &mut Module) -> u32 {
+pub fn empty_buffer(m: &mut Module) -> DataAddr {
     let bytes = [0u8; 32];
     let at = m.static_bytes(&bytes, 8) + HEADER;
     m.label_static(at, "empty-buffer");
@@ -1778,7 +1778,7 @@ fn test_init(m: &Module, name: &str, groups: &[Vec<(Hash128, bool)>]) -> Func {
 
 /// Pushes the word at word index `idx` (a local) of the array at static
 /// address `at`.
-fn load_word(f: &mut Func, at: u32, idx: u32) {
+fn load_word(f: &mut Func, at: DataAddr, idx: u32) {
     f.static_addr(at);
     f.get(idx);
     f.shl(2);
@@ -1787,7 +1787,7 @@ fn load_word(f: &mut Func, at: u32, idx: u32) {
 }
 
 /// Marks unit `u` (a local) needed (1) unless its byte at `marks` is set.
-fn test_need(f: &mut Func, marks: u32, u: u32) {
+fn test_need(f: &mut Func, marks: DataAddr, u: u32) {
     f.static_addr(marks);
     f.get(u);
     f.op(Instruction::I32Add);
@@ -1799,7 +1799,7 @@ fn test_need(f: &mut Func, marks: u32, u: u32) {
 }
 
 /// Sets unit `u`'s (a local) byte at `marks` to `to`.
-fn test_mark(f: &mut Func, marks: u32, u: u32, to: i32) {
+fn test_mark(f: &mut Func, marks: DataAddr, u: u32, to: i32) {
     f.static_addr(marks);
     f.get(u);
     f.op(Instruction::I32Add);
@@ -1809,7 +1809,7 @@ fn test_mark(f: &mut Func, marks: u32, u: u32, to: i32) {
 
 /// Whether unit `u`'s (a local) byte at `marks` is needed (1), opening
 /// an `if`.
-fn test_if_needed(f: &mut Func, marks: u32, u: u32) {
+fn test_if_needed(f: &mut Func, marks: DataAddr, u: u32) {
     f.static_addr(marks);
     f.get(u);
     f.op(Instruction::I32Add);

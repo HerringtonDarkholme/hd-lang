@@ -179,7 +179,7 @@
     ;; 53 |     match speaker():
           br 1
         end
-        i32.const 16 ;; &"heap-exhausted"
+        i32.const 16 ;; &""
         i32.const 0
         local.set $t0
         local.set $t1

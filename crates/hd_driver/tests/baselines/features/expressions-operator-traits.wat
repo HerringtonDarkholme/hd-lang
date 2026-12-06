@@ -28,7 +28,7 @@
   (func $sum_strings (param $xs i32) (result i32 i32)
     ;; 35 |     sum(xs, "")
     local.get $xs
-    i32.const 16 ;; &"heap-exhausted"
+    i32.const 16 ;; &""
     i32.const 0
     return_call $"sum[string]"
   )

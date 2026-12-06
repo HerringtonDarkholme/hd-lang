@@ -426,7 +426,14 @@ mod checked_descriptor_tests {
                 Ins::Op(I::I32Const(2)),
                 Ins::Op(I::I32Add),
             ],
-            vec![Ins::Static(0), Ins::Op(I::I32Const(1)), Ins::Op(I::I32Add)],
+            vec![
+                Ins::Static(hd_wasm::testing::module::DataAddr {
+                    data: hd_wasm::testing::module::DataId(0),
+                    offset: 0,
+                }),
+                Ins::Op(I::I32Const(1)),
+                Ins::Op(I::I32Add),
+            ],
             vec![
                 Ins::TableSlot(symbol),
                 Ins::Op(I::I32Const(1)),

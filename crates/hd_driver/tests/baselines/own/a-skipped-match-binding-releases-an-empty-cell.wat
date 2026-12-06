@@ -163,7 +163,7 @@
       local.set $t0
       block
         block
-          i32.const 16 ;; &"heap-exhausted"
+          i32.const 16 ;; &""
           i32.const 0
           local.set $t0
           local.set $t3
@@ -485,8 +485,8 @@
     i32.eqz
     if
       i32.const 324 ;; &"assertion-failed"
-      i32.const 16 ;; &"heap-exhausted"
-      i32.const 16 ;; &"heap-exhausted"
+      i32.const 16 ;; &""
+      i32.const 16 ;; &""
       i32.const 0
       i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)

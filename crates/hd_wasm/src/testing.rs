@@ -162,9 +162,9 @@ pub mod map {
 }
 pub mod module {
     pub use crate::module::{
-        Address, BUF, CYCLIC, DescriptorKey, Func, Global, HEADER, HEAP, Import, Ins, Module,
-        Numbers, Reached, STATIC_BASE, Site, Sym, SymId, Symbols, Val, WasmVal, descriptor_slot,
-        mem,
+        Address, BUF, CYCLIC, DataAddr, DataId, DescriptorKey, Func, Global, HEADER, HEAP, Import,
+        Ins, Module, Numbers, Reached, STATIC_BASE, Site, Sym, SymId, Symbols, Val, WasmVal, Word,
+        descriptor_slot, mem,
     };
 }
 pub mod op {
@@ -205,12 +205,15 @@ pub mod rt {
     }
 }
 pub mod static_data {
-    pub use crate::static_data::{Chunk, active, bytes, mark, section};
+    pub use crate::static_data::{Chunk, active, mark, section};
 }
 pub mod tables {
     use crate::module::Func;
 
-    pub fn lower(f: &mut Func, allocate: impl FnMut(&[u8], u32) -> u32) -> bool {
+    pub fn lower(
+        f: &mut Func,
+        allocate: impl FnMut(&[u8], u32, &[(u32, crate::module::DataAddr)]) -> crate::module::DataAddr,
+    ) -> bool {
         crate::tables::lower(f, allocate)
     }
 }
