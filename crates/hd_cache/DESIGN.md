@@ -1,4 +1,4 @@
-# New Compiler Design: Cache
+# Cache
 
 Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 
@@ -24,13 +24,13 @@ says.
 | Kind | Content | Written by | Read by |
 | --- | --- | --- | --- |
 | `iface` | nothing: a unit's interface is its row of its source set's `depfiles` record. The kind keeps old disk indexes valid | none | none |
-| `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), test registrations, the init summary, `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text, #2423); a REPL input adds its bindings | `ModuleFinish` | output, `InitOrder`, D2, `hd check --tests`, `hd test` |
+| `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), test registrations, the init summary, `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text); a REPL input adds its bindings | `ModuleFinish` | output, `InitOrder`, D2, `hd check --tests`, `hd test` |
 | `parse` | empty: its presence says a file's bytes parse with no diagnostic | `ModulePrep` | `ModulePrep`, before trusting a `check` hit |
 | `graph` | one entry per package run for the overlap findings and every unit's init order, keyed by their part keys; one entry per package for the coherence rows (§5.3); empty, per source set and unit-row content (`rows_claim_key`): its presence says a run published those unit rows | the last of `Coherence` and the `InitOrder`s to finish; `Coherence` for the rows; a set's last `UnitIface` or `HeaderCheck` | output, `PackageResult`, D2; `Coherence`; `UnitGraph` |
 | `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses and read list, then its header findings and use diagnostics (`hdr_key`); per run key, the stored package result and a caller's stored report (§5.5) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
 | `link` | the program's Wasm, keyed by `prog_key`; the REPL prelude with its session exports | `Link` | D2, the REPL |
-| `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash (#1423). A dev build's package body (#2028) and generic instance (#2106) add the root package's key and settings and the program's declarations, each non-std module's checked items hash and each unit's impl heads, so a body edit that infers the same signature keeps them; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, checked on load | `Collect`, after the passes on a miss | `Collect`, before running them |
-| `unit` | one instance's emitted unit in a dev link, before the link's finish (#2423, `crates/hd_wasm/DESIGN.md` §23.41), in sections: each other instance its emission read with that instance's content hash then, checked on load; the type tables of its types; the unit. Keyed by the run (toolchain, pipeline, profile and settings), the link's program-wide facts, the instance key and the instance's content, which holds the deep hash of each non-std declaration its body, type arguments, call targets and loan rows name (`hd_driver/src/unit_decls.rs`), so an added function no unit reaches keeps every key | `Link`, after emitting a unit | `Link`, before emitting it |
+| `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash. A dev build's package body and generic instance add the root package's key and settings and the program's declarations, each non-std module's checked items hash and each unit's impl heads, so a body edit that infers the same signature keeps them; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, checked on load | `Collect`, after the passes on a miss | `Collect`, before running them |
+| `unit` | one instance's emitted unit in a dev link, before the link's finish (`crates/hd_wasm/DESIGN.md` §23.41), in sections: each other instance its emission read with that instance's content hash then, checked on load; the type tables of its types; the unit. Keyed by the run (toolchain, pipeline, profile and settings), the link's program-wide facts, the instance key and the instance's content, which holds the deep hash of each non-std declaration its body, type arguments, call targets and loan rows name (`hd_driver/src/unit_decls.rs`), so an added function no unit reaches keeps every key | `Link`, after emitting a unit | `Link`, before emitting it |
 | `clpack` | the Cranelift machine code of every function of one module, by Cranelift's key, keyed by the module's bytes and the engine's compilation settings; a private entry (mode 0600, read only when the reader owns it alone) | `hd_run_wasmtime::code_cache`, after a compile that compiled a function | the next compile of the same module on wasmtime |
 
 `EntryKind` names only the kinds above; a kind's discriminant is part of
@@ -47,7 +47,7 @@ sections it needs.
   entry per package run, keyed by the sorted keys of their parts. A part
   whose result is empty stores nothing; its key in the list is enough.
   Header findings are the exception: one `graph` entry per unit, keyed
-  by `hdr_key`. As built: the parts are coherence's (the coarse key over
+  by `hdr_key`. The parts are coherence's (the coarse key over
   every built interface) and each built unit's init order
   (`init_key`). `PackageResult` computes their keys and looks up the
   one entry. A hit runs neither task. On a miss it adds both tasks, and
@@ -59,7 +59,7 @@ sections it needs.
   both kinds of part.
 - **Init order stays a part.** Computing the parts' keys and reading the
   runs costs about 4.5 µs per unit, and running `InitOrder` instead about
-  8.4 µs (#177).
+  8.4 µs.
 
 ### 5.3 Key Composition
 
@@ -93,14 +93,14 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   hash, the init summary, the encoded items, and the test registrations
   without their positions. The items are there because the link reads
   declarations a body edit need not touch: a profile handle trait's
-  methods, a boundary type's fields (#316).
+  methods, a boundary type's fields.
 - **Roles.** The role is `lib`, or `test` for the root package's modules
   in a test run; an entry module's role gets `+entry`, since its entry
   holds the entry-point findings. A module whose top level runs as its
   program's entry behavior in this run gets `+entry-behavior`: the goal
   decides it (`hd FILE` and `hd check FILE` run a script's body, a test
   run runs none), and the entry holds the init checked either way, so
-  one command's entry never answers another's (#282).
+  one command's entry never answers another's.
 - **Token hash and positions.** `check_key` hashes the module's token
   hash (each code line from its first to its last token, plus `##`
   comment lines; plain comments, blank lines and trailing whitespace
@@ -111,9 +111,8 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   needs the `parse` entry of the file's current bytes. A module without
   one is checked with its broken items left out (`grammar.recovery.item`),
   and its `check`, `iface` and header entries are neither read nor
-  stored, so a warm run reports what a clean one does (#310). This is better
-  than the design's `source_hash(m)`, which rechecked a module on every
-  comment or blank-line edit.
+  stored, so a warm run reports what a clean one does. A comment or
+  blank-line edit rechecks nothing.
 - **Dependency closures.** `closure(m)` is m's own unit (a strongly
   connected group of modules, `crates/hd_resolve/DESIGN.md` §4.8) plus every
   unit reachable from it through the module graph's dependency edges,
@@ -125,11 +124,10 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   (`module.cycle.test-code`), so they never widen `closure(m)`.
 - **Interface keys hold what the headers read.** A unit's `deep_hash`
   folds its own `api_hash` and the deep hashes of the units its
-  interface mentions (§4.11.3). The design keyed `iface_key(F)` by that
-  same set. That set is known only after the build, and it misses what F's
-  lowering read without naming: a `pub use` chain's middle unit, a row
-  alias's unit, a lookup that failed. So the built key holds the
-  lowering's recorded reads (#248). `hd_resolve::Recorded` wraps the
+  interface mentions (§4.11.3). That set is known only after the build,
+  and it misses what F's lowering read without naming: a `pub use`
+  chain's middle unit, a row alias's unit, a lookup that failed. So
+  `iface_key(F)` holds the lowering's recorded reads. `hd_resolve::Recorded` wraps the
   run's `World` and notes each module path asked about and each unit
   whose interface was opened. Binding F's uses reads quietly: a use's
   reads count only when a lookup during the lowering consults a name it
@@ -177,7 +175,7 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   ([crates/hd_check/DESIGN.md (trait solver) §5.3](../hd_check/DESIGN.md#53-why-no-global-index)).
   The report names the later impl of a pair by rank, so swapping two
   overlapping impls must miss; the item index, not a byte offset, keeps
-  the key across a body edit above an impl. As built:
+  the key across a body edit above an impl. In practice:
   - **When it runs.** The `graph` entry's key holds the coarse key over
     every built interface, not the `coh_key`s: computing every `coh_key`
     would cost a warm run more than the one entry it opens. On a miss,
@@ -219,7 +217,7 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   `unknown-module`, `ambiguous-import`, `test-only-use` and
   `cyclic-test-dependency`: the interface build's when it ran this run
   (`UnitOut::use_diags`), else `hd_resolve::use_diags`. They read every
-  unit F's uses reach, which `iface_key` no longer lists, and F's own
+  unit F's uses reach, which `iface_key` does not list, and F's own
   uses, which a body-only use edit changes without changing F's
   interface. So `hdr_key`'s own part adds `reads_key(F)` and the names
   hash of every closure unit. They are a second section of the `graph`
@@ -258,8 +256,8 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
 - **The toolchain.** The compiler id includes the build id, so the host
   profile table and the semantic limits (body fuel, resolution depth and
   the rest of §4.15), all compiled in, are covered without fields of
-  their own. That is simpler than the design's separate hashes and
-  equally complete while no flag sets a limit.
+  their own. No separate hashes are needed while no flag sets a
+  limit.
 - **The semantic project configuration.** `root_package_key` hashes the
   package name and non-default runtime-profile traits. When package host
   providers are declared, the driver adds their host-contract hash to
@@ -267,8 +265,7 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
 
 A warm `hd check`, `hd lint`, `hd build`, `hd run`, `hd FILE` or
 `hd test`'s build with no edit reads one entry: its stored package
-result, or the CLI's stored report, artifact or build half (§5.5,
-#1510).
+result, or the CLI's stored report, artifact or build half (§5.5).
 
 ### 5.4 Entry Format And Atomic Publish
 
@@ -280,7 +277,7 @@ obj/
     <32 hex>.data             unpublished payload, written without locking its data
     <32 hex>.pack             immutable HDCE frames, then a footer of their keys
     index/<1 hex>.lock        writer exclusion, separate from readable data
-    index/<1 hex>.log         one of 16 index shards, by a key's top four bits (#1932):
+    index/<1 hex>.log         one of 16 index shards, by a key's top four bits:
                               a header (fold epoch, head copy, running total)
                               and appended record batches
     index/<1 hex>/            the shard's folded pages
@@ -288,7 +285,7 @@ obj/
       <16 hex>                one bucket: a page of sorted rows stamped with
                               the fold epoch that wrote it, replaced whole
       packs                   the pack table: the packs whose home is this shard
-      <32 hex>.seg            a segment: changes the log spilled, by bucket (#2458)
+      <32 hex>.seg            a segment: changes the log spilled, by bucket
   clpack/<2 hex>/<32 hex>      private native code, with the existing owner checks
   gc                          the collection lock and the last collection's time and cap
 ```
@@ -306,7 +303,7 @@ obj/
   for memory/browser stores. Explicit publishes can create more than one
   pack in a command. A same-key update, including Graph coherence rows,
   replaces that key's index location; keys are not assumed insert-only.
-- **Lease, then publish, shard by shard (#1932).** Each new pack has its
+- **Lease, then publish, shard by shard.** Each new pack has its
   own lease marker. Create a zero-byte `<id>.new` marker, lock it and
   rename it `.pending` before creating the separate `<id>.data` payload.
   A free or absent marker proves its writer ended. Write the frame bytes
@@ -330,7 +327,7 @@ obj/
   Unchanged readers add no work. Older namespaces' entries are misses,
   and GC leaves their directories alone: the build ID in every key makes
   them unreadable, and `hd clean --cache` removes them.
-- **Logs and folds (#1932).** A batch is framed: its op count and a
+- **Logs and folds.** A batch is framed: its op count and a
   checksum of its 59-byte ops (set a row, remove a row, track or untrack a
   pack, name a segment). A torn or failing batch ends the log; readers
   skip it and the next writer cuts it. Ops are absolute, so replaying ones a fold already
@@ -340,7 +337,7 @@ obj/
   pages with the split and merge below, writes the changed pages, table and head
   stamped with the next epoch, writes a header naming that epoch and head,
   then shortens the log, so a log never shows an old epoch without the
-  records its fold applied (#2054), and last removes the segments.
+  records its fold applied, and last removes the segments.
   A collection folds every log. A reader reads a shard's log once, header
   and all, instead of a head; a change in it or its segments wins over a
   page no later fold wrote, and a page a later fold wrote already holds the
@@ -350,7 +347,7 @@ obj/
   stands; a changed one means a fold committed, and the read starts over.
   A torn header is rebuilt by the next writer from the head file, with the
   total unknown.
-- **Segments: a fold waits until it pays (#2458).** A fold rewrites a whole
+- **Segments: a fold waits until it pays.** A fold rewrites a whole
   page per bucket a change falls in, and changes are content hashes, so
   once a shard has more buckets than a log has changes, a fold wrote about
   one 4 KiB page file per changed row, where a cold publication fills a
@@ -379,7 +376,7 @@ obj/
   59-byte row, and a reader up to `log2` bucket reads per key. An older
   hd's writer cuts a log at its first segment record, as at any foreign
   batch, losing those rows; entries are never shared across builds.
-- **The paged index (#1502)** is a linear hash table. Bucket `b` holds the
+- **The paged index** is a linear hash table. Bucket `b` holds the
   rows whose key's low `i` bits are `b`, or low `i + 1` bits once `b` is
   below the split pointer `s`; there are `2^i + s` buckets. A row added
   past 35 rows per bucket on average splits bucket `s` into `s` and
@@ -392,7 +389,7 @@ obj/
   bucket the stored head names; a writer drops rows a page holds for
   another bucket. A merge writes the merged bucket, then the head, then
   removes the last page.
-- **A lock ends at its unlock, not its close (#2055).** Every file this
+- **A lock ends at its unlock, not its close.** Every file this
   crate locks is a `LockFile`, whose drop unlocks before it closes; std's
   file lock methods are disallowed elsewhere (`clippy.toml`). A lock
   belongs to the open file, and a child any thread spawns shares that
@@ -409,7 +406,7 @@ obj/
   it, so a pack a reader's pages name but it cannot find means another
   process committed since: the reader reads the head and its pages again,
   once per vanished pack, as git rescans its packs when one disappears.
-- **Gone includes delete pending (#2458).** On Windows a file removed
+- **Gone includes delete pending.** On Windows a file removed
   while another handle holds it stays *delete pending* until the last
   handle closes: its name stays, and opening, querying, removing or
   renaming onto it fails with `ERROR_ACCESS_DENIED` (`PermissionDenied`).
@@ -430,7 +427,7 @@ obj/
   (`files::windows::emulate`).
   A pack, once renamed into place, is removed only by GC under the lock,
   also when the commit that follows fails.
-- **Each entry computed once (#1932).** A store claims only when its
+- **Each entry computed once.** A store claims only when its
   caller publishes a claimed entry as soon as it puts it
   (`DiskStore::with_claims`, which the CLI's store sets; `DeferredStore`
   does so through `CacheStore::wanted`). Every store takes a shared lock
@@ -443,7 +440,7 @@ obj/
   out of that temporary membership gap. A successful probe runs alone
   and claims nothing, since a claim costs a file: it notes the miss in
   memory, and its first such probe takes the `solo` regular file's lock
-  exclusively, inside the gate (#2056). A run whose probe finds another
+  exclusively, inside the gate. A run whose probe finds another
   member waits for `solo` before its first claim; it holds no claim, so
   the wait closes no cycle. The lone run probes again at its next miss
   and at the put of a noted miss. Finding the other run, it claims each
@@ -457,7 +454,7 @@ obj/
   the child wait. Cost alone: one `solo` lock per batch of lone misses,
   one probe per miss and per put of a miss, no claim file; the claims
   are made once, and only when another run joins.
-- **No wait outlasts its deadline (#2056).** A lone run blocked on the
+- **No wait outlasts its deadline.** A lone run blocked on the
   run that joined it, as `hd test` is on the test child it starts, never
   misses again, so it never claims or lets `solo` go; a claim holder
   blocked on its waiter never publishes. So every cross-process wait of
@@ -498,7 +495,7 @@ obj/
     completed claims. A concurrent completion therefore either sees the
     announcement and publishes, or is found by the reader's flush check.
     That check's request to publish and read again belongs to the reader's
-    thread (#2053): another worker's put cannot take it, or the reader
+    thread: another worker's put cannot take it, or the reader
     would take its miss as its own and compute beside the holder.
     The store records the wait-file length before acquiring its first
     claim. Any later announcement keeps publication eager until this
@@ -519,7 +516,7 @@ obj/
   - `depfiles` is not claimed. A run writes its source records and
     package results as it ends, so a claim would make other programs wait
     for that whole command. A set's unit rows (interfaces and header
-    findings, #2723) are claimed by content instead: `UnitGraph` claims
+    findings) are claimed by content instead: `UnitGraph` claims
     one empty `graph` key per set it builds units of, over those units'
     paths and source hashes, its dependency sets' and its record's key
     (`Rows::claim`). The holder publishes the set's unit record at the
@@ -558,10 +555,10 @@ obj/
   Each of these misses returns a guard (`Run::lookup_owed`) that
   abandons the claim when it drops, so a computation that stops before
   its put, on an internal stop or a key it no longer puts, ends its claim
-  on that return (#2021). A command's deferred store that publishes
+  on that return. A command's deferred store that publishes
   after a contested miss reads the key again; when that read hits, the
   entry another run published meanwhile stands, no put follows, and the
-  store ends the first read's claim there (#2037). The package graph's claim passes to its part
+  store ends the first read's claim there. The package graph's claim passes to its part
   tasks, and the last part ends it, with or without the put.
   `DeferredStore::abandon` keeps the claim of an entry that is put and
   waits for publication.
@@ -572,12 +569,12 @@ obj/
   dependency edge, and no wait forms a cycle; no order of process IDs is
   needed. A cycle through something outside the cache, such as a parent
   that waits for the child process it started, is what the wait deadline
-  ends (#2056). A store never waits for a claim it holds itself, and a store's
+  ends. A store never waits for a claim it holds itself, and a store's
   threads never wait for each other. The driver runs each scheduler task
   inside `hd_cache::task`, and a claim records the thread's task depth.
   A task the pool runs inside another's join, while that suspended task
   holds a claim of a smaller depth, does not wait for another run's claim:
-  it computes the entry, which another run may compute too (#2018). Waiting
+  it computes the entry, which another run may compute too. Waiting
   there could close a cycle, since the suspended task resumes only after
   this one returns. Before a thread waits, a debug build checks that the
   only unfinished claim of its own depth or deeper is a `graph` key, a
@@ -627,9 +624,8 @@ obj/
   empty. Deduplication of compilation across processes is not coordinated.
 - **Private native code is separate.** Clpack keeps its loose paths, owner,
   regular-file identity, single-link and mode-0600 checks. The new data
-  index cannot name a Clpack entry. Ordinary loose records belong to the
-  retired storage layout; GC retires them once `pack-v3` exists. Old
-  binaries racing that cleanup still see ordinary cache misses.
+  index cannot name a Clpack entry. GC deletes any other loose record
+  once `pack-v3` exists; a binary racing that cleanup sees a miss.
 
 Portable-Wasm execution caches machine code function by function, one
 `clpack` per module. Separately, Wasmtime release builds publish reusable
@@ -640,8 +636,8 @@ boundary; it maps the open file without translating Wasm. See
 
 ### 5.5 The Stat Manifest And Change Detection
 
-A warm run reads no source file it does not check, and hashes none
-(#1503). Built as follows.
+A warm run reads no source file it does not check, and hashes none.
+It works as follows.
 
 - **Stamps.** A source set lists each file with a change stamp
   (`SourceEntry::stamp`): equal stamps under one set promise equal
@@ -662,7 +658,7 @@ A warm run reads no source file it does not check, and hashes none
   server clock lags the client's by more than `SETTLE` on a coarse
   timestamp could trust a racy file; no stamp is trusted off Unix, where
   the standard library gives no change time.
-- **Content stamps** (#1801 draft 44, `hd_driver::stamps`). A set whose
+- **Content stamps** (`hd_driver::stamps`). A set whose
   stamps are file metadata (`SourceSet::metadata_stamps`) keeps a stamp
   table: one `depfiles` entry, keyed by the toolchain and the set's
   identity, that holds per settled file its metadata stamp and the hash
@@ -700,7 +696,7 @@ A warm run reads no source file it does not check, and hashes none
   dependency has a record the same way. Native std reads precomputed
   skims from its build manifest; browser std uses a stamped source-set
   record under its bundle identity.
-- **Module rows** (#1801 option 2, `hd_driver::rows`). Per source set
+- **Module rows** (`hd_driver::rows`). Per source set
   with an identity and per check run kind (`hd check`, `hd check
   --tests`, each under the root package's key), one `depfiles` entry
   holds per module: its last check key, the hash of the text it checked,
@@ -722,14 +718,14 @@ A warm run reads no source file it does not check, and hashes none
   written again only when a row was made that it lacked, or a file it
   holds is gone; a module not checked keeps its row; a partial listing
   keeps the rows of the files it does not list.
-- **Unit rows** (#2347, `hd_driver::rows::UnitRows`). Beside the module
+- **Unit rows** (`hd_driver::rows::UnitRows`). Beside the module
   rows, under their own kind, one `depfiles` entry holds per unit, by
   its path: its `reads_key`, its interface key, the read list and the
   interface's sections, then its last header key and the header
   findings. Every set has these rows, the only store of both: a set with
   no identity (a REPL session outside a package, a test's or a fixture's
   memory set) keeps them under its package's name, and each row checks
-  its own keys (#2723). A REPL input's listing is partial: it lists the
+  its own keys. A REPL input's listing is partial: it lists the
   session up to that input, so the later inputs' rows stay. A unit whose `reads_key` matches and whose read
   answers give the row's interface key takes its interface from the row;
   a header check whose key matches takes the findings. So a warm run
@@ -749,7 +745,7 @@ A warm run reads no source file it does not check, and hashes none
   A renamed unit is new paths. Directory modification times would
   spare the listing of an unchanged directory, but not the `stat` of
   each file that an edit needs, so the listing stays.
-- **The package result** (#1510, `hd_driver::package_result`). An
+- **The package result** (`hd_driver::package_result`). An
   `hd check` run (`Goal::Analyze` or `Goal::CheckTests`, with or
   without check roots or an analysis consumer; no session, no doc
   scopes) whose every listed file has a stamp keys one `depfiles` entry
@@ -816,7 +812,7 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   writes and the 32-byte lock are not
   committed entries, as with the old temporary publish files. Unindexed
   final packs and dead pending files are reclaimed by lease-aware GC.
-- **Running total (#1501).** Each shard's log header records that shard's
+- **Running total.** Each shard's log header records that shard's
   physical share (its folded index files and the packs whose home it is),
   under the header's checksum, written only under the shard's lock; the
   total is their sum. Log records are not counted: at most 4,096 bytes per
@@ -847,7 +843,7 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   each shard's lock for its commit and at most four unlinks. A frame is copied once per
   class it climbs; packs stay at most three per class plus the 8 MiB packs,
   which the cap bounds. 1,000 publishing commands leave at most 14 packs.
-- **Private accounting (#2672).** Private Clpack code keeps no size
+- **Private accounting.** Private Clpack code keeps no size
   record: a command that publishes a loose entry asks for a collection,
   which lists every loose shard and cleans each one over its share of the
   cap by its per-shard mtime LRU. Between collections loose bytes may pass
@@ -858,13 +854,13 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   unreadable loose store as empty; explicit `hd cache gc` returns its
   error before packed reclamation. The two stores do not each get a fresh
   10 GiB.
-- **A command never walks (#1932).** A command's settlement applies its
+- **A command never walks.** A command's settlement applies its
   recency marks and, after a publication, one small-pack merge: O(entries
   written and marked). It then reads each shard's 112-byte log header with
   no lock. Over the cap, or unknown, it asks for a collection.
   It also asks when it published a private loose entry.
   The only wall-clock deadline is a wait for another run's claim or
-  `solo` lock (#2056).
+  `solo` lock.
 - **Collection, once per interval.** `<obj>/gc` holds a lock and the start
   time and cap of the last collection. A request is dropped when that
   collection started less than an hour ago under a cap no smaller, or

@@ -1,4 +1,4 @@
-# Optimization Pipelines By Target And Level (#162)
+# Optimization Pipelines By Target And Level
 
 Optimizations run as passes in a pipeline chosen by (target, level), not
 as branches inside collection. `hd_opt` holds the passes; `hd_mono`
@@ -59,16 +59,15 @@ a decision must be known while collection runs, and collection is the only
 place instances are made. `ValueFlow` reads only the body's own TIR, so it
 runs once per body, not once per instance.
 
-Scalar replacement is built: `sroa` (`sroa.rs`, #2365,
-#2366) runs on each instance body right after the inliner, before the
+Scalar replacement, `sroa` (`sroa.rs`), runs on each instance body right after the inliner, before the
 ownership passes. It forwards a reference bound once to a local's field
 path to that path, spills such a local around a cold call that keeps its
 address, and deletes the bindings left unused, so the storage pass gives
 the local no slot and its fields are Wasm locals. After it, `known_ctor`
-(`known_ctor.rs`, #2367) sends an inlined body's enum constructors
+(`known_ctor.rs`) sends an inlined body's enum constructors
 straight to the arms of the `match` that reads them (case of known
 constructor), so a `for` over a user iterator keeps no tag; and
-`prove::loop_loads` (`prove/loop_loads.rs`, #2368) hoists a load through
+`prove::loop_loads` (`prove/loop_loads.rs`) hoists a load through
 a reference out of a loop that writes no memory (the loan rules
 `ref.excl.*` stand in for alias analysis) and drops a bounds guard a
 dominating `i < n` decides. Under the `SUMMARIES` flag the driver owns
@@ -150,8 +149,8 @@ of things reuses these rules; a new kind becomes a new generic rule in
 target or level does not compile without a row. V8 and the browser use
 the two rows below; wasmtime uses `DEV_WASMTIME` and
 `OPTIMIZED_WASMTIME`, the same rows with the `INLINE_COUNTS` flag, which
-emits the count fast paths inline (`crates/hd_wasm/DESIGN.md` §23.30,
-#644), and with no `sroa` spill around a cold call.
+emits the count fast paths inline (`crates/hd_wasm/DESIGN.md` §23.30),
+and with no `sroa` spill around a cold call.
 
 | Level | Flags | Knobs | Engine |
 | --- | --- | --- | --- |
@@ -210,7 +209,8 @@ refactor can prove its output byte-identical.
    the targets can select different pass content. Every artifact still
    runs on every engine.
 4. A knob or pass list may differ per target when the E8 rule says so
-   (crates/hd_mono/DESIGN.md §12.8); today it does not.
+   (crates/hd_mono/DESIGN.md §12.8); only wasmtime's `INLINE_COUNTS` and
+   `cold_spill` differ.
 
 ## 8. Inline Budget
 
@@ -223,20 +223,20 @@ retunes one row and checks that only that row's key moves.
 
 ## 9. Release Summaries
 
-Interprocedural facts are release only (owner, #702: "plan
+Interprocedural facts are release only (owner: "plan
 interproc optimization, but it will be only enabled in release
 pipeline"). Per-instance summaries over the call graph's SCCs tell a
 caller which arguments it may lend. Trait-method meets and escape facts
-for frame slots measured no gain (#165).
+for frame slots measured no gain.
 
 - **What a summary says** (`hd_tir::own::Summary`): facts of a body's
   code, never of its signature, which type checking never reads. `kept`
   marks the parameters the body may keep past the call, and every
   parameter that holds a `Drop` value, whose hooks then run at the
-  callee's exit as in a dev build (#2068); `borrows` the
+  callee's exit as in a dev build; `borrows` the
   value parameters that may hold a count and that the body keeps none
-  of, so a caller passes them borrowed with no count on either side
-  (#1289); `returns` the parameter every result is, unchanged; `writes`
+  of, so a caller passes them borrowed with no count on either side;
+  `returns` the parameter every result is, unchanged; `writes`
   whether the body may write memory its caller can reach. Parameters
   past 63 are always kept; a suspending body has no summary.
 - **Where they are computed** (`hd_driver/src/own.rs`, `Summaries`).
@@ -251,7 +251,7 @@ for frame slots measured no gain (#165).
   function value or a bang call keeps the declared convention. Every
   caller and the callee agree through one answer per instance and
   parameter, and the first answer read stays (`Summaries::read`).
-- **Returned parameters** (#681). When `returns` names a lent
+- **Returned parameters**. When `returns` names a lent
   parameter, the callee takes no count of its result, and the caller
   holds the result as a borrow of that argument; a stored or returned
   result gets its copy right after the call.
@@ -261,7 +261,7 @@ for frame slots measured no gain (#165).
   the order collection demands bodies. Dev computes and reads none, and
   its output is byte-identical without them.
 
-# Calling Known Closures Directly (#53)
+# Calling Known Closures Directly
 
 `devirt_known` (A1) calls a literal or once-bound known closure directly.
 `closure_spec` (A2) specializes a higher-order callee on a known closure

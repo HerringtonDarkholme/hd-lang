@@ -3,7 +3,7 @@
 MoonBit ports of every hd benchmark program (11 in `bench/study`, 9 in
 `bench/runtime/progs`) plus `empty`, and a runner that compares hd's release
 Wasm with `moon build --target wasm` output, or `--target wasm-gc`. Same algorithm, sizes and stdout
-as the hd source; `compare.ts` fails if the two stdouts differ.
+as the hd source; the runner (`tools/src/bench_moonbit.hd`) fails if the two stdouts differ.
 
 Packages: `study_<name>` (from `bench/study/<name>.hd`), `progs_<name>` (from
 `bench/runtime/progs/<name>.hd`, dashes become underscores), `empty`.

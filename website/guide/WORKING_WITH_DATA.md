@@ -181,7 +181,7 @@ on a time parse and a number parse if its error enum marks a variant
 A code block in a doc comment that no one runs drifts out of date. A
 fenced `hd` block inside a `##` documentation comment is a doc test: `hd
 test` runs it like any other test, so the example in the docs is the
-example that compiles today. The rules are in
+example that compiles. The rules are in
 [Doc Tests](../../spec/lang/10-modules.md#doc-tests):
 
 ```hd

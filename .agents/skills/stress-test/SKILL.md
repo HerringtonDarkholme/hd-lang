@@ -89,9 +89,7 @@ for round N. Sections, in order:
 9. Parse Log: every `text` block and its result, plus any block the
    compiler rejects although a chapter specifies its syntax.
 
-Earlier stress tests, such as the chaining study and the error and
-derivation rounds, are worked examples of this format in git history: a
-report is removed once its decisions are in the specification.
+A report is removed once its decisions are in the specification.
 
 ## Hard Rules
 

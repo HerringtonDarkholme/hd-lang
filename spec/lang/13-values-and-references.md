@@ -52,11 +52,6 @@ fn each(f: fn(&Point) -> *mut Point, pending: *Point?) -> void: pass
 19. r[ref.type.dyn.no-fn] `Fn` has no trait-value reference form, so local and counted `dyn Fn` references are errors. Error: `invalid-dyn-type`.
 20. r[ref.type.dyn.no-fn-mut] `FnMut` has no trait-value reference form either. Error: `invalid-dyn-type`.
 
-> **Note.** [`ref.type.kinds.elsewhere`](#r-ref.type.kinds.elsewhere)
-> bridges the chapters until the respelling slices of
-> [#834](https://github.com/HerringtonDarkholme/hd-lang/issues/834) spell
-> each such rule for both kinds. Those slices then remove it.
-
 > **Why.** A counted `*T` holds a count and a local `&T` holds none, so
 > one compiled body cannot serve both kinds. As in Rust, an implementation
 > for one reference type covers that type alone, and code that needs both

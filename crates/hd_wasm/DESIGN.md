@@ -2,9 +2,11 @@
 
 The compiler has one code generator, `hd_wasm`. It emits scalar
 Wasm functions over an exchange memory and a reference-counted heap.
-Node, browsers and Wasmtime execute this same representation. There is
-no backend selector or module-by-module session linker. A REPL build
-contains its whole input history and replays recorded host results.
+Node, browsers and Wasmtime execute this same representation; there is
+no backend selector. A REPL session is a base module
+(`build_session_base`) and one extension module per later input
+(`build_session_extension`) that imports the earlier modules'
+initialized storage; a rebuild replays recorded host results.
 
 ## 15. Shared Module Contracts
 
@@ -27,7 +29,7 @@ value edges contribute inline scalar leaves.
 `hd.init` runs initializers in dependency order; `hd.poll` drives the root.
 A runtime module's init is left out when its call does nothing: link reads
 a binding that only the init writes, with a constant, as that constant, so
-an init whose bindings no reached code writes ends empty (#1423).
+an init whose bindings no reached code writes ends empty.
 Tests export numbered entry points. REPL histories export `hd.init.N` and
 `hd.poll.N` for each input. Programs use two memories: the heap, including
 frame storage (§23.29), and the exchange buffer. Linked REPL modules share
@@ -75,7 +77,7 @@ writes its own anchor: an arm the optimizer folds away takes only its own
 calls' rows. An instruction the ownership passes add before a statement
 takes the anchor of an instruction at its source position, in that
 statement's inlined frame (`hd_tir::own::splice`), so a check it emits
-names that statement's line (#1998); one at a block's end keeps none.
+names that statement's line; one at a block's end keeps none.
 
 ## 14. Suspension Lowering
 
@@ -287,10 +289,9 @@ explicit references; no enum value is boxed implicitly (`data.enum.recursive`,
   compiler-supplied data type is still a counted object with identity.
 - **No bound.** In
   linear memory a wide value costs only its moves, as in Go and C#. A
-  large struct passed by value is the price the tier-1 design (`58c3d470f:docs/future-work/OBJECT_MODEL_TIER1.md`) §3
-  accepts. A signature too wide for Wasm values passes through the
+  large struct passed by value is a price hd accepts. A signature too wide for Wasm values passes through the
   shadow stack (§23.29).
-- **Niches** (`layout::Niche`; owner decisions 2 and 3 under "Enums"). A
+- **Niches** (`layout::Niche`; the owner's enum layout decisions, §23.14). A
   `bool`'s valid values are 0 and 1, a `char`'s 0 to `0x10FFFF`, a tag's
   its inhabited variants', and an address's every value but 0 (a thin
   reference, a boxed cell, a list's or a map's buffer, a string's bytes,
@@ -458,7 +459,7 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6
 | --- | --- | --- |
 | 0 | 4 | capacity, in elements |
 | 4 | 4 | length |
-| 8 | 4 | unused, never written: it keeps the elements 8-aligned; it held a pinned list's owner word until element references stopped counting their buffer (#1336 phase 10) |
+| 8 | 4 | unused, never written: it keeps the elements 8-aligned |
 | 16 | capacity times the element size | the elements, inline |
 
 The value is the buffer's address, not a header's, because every change
@@ -483,7 +484,7 @@ cannot move under one.
   code's table slot at offset 0 and the captures inline after it, or the
   code's static object (count 0) when nothing is captured; each closure
   literal's object layout has its own descriptor, whose
-  release and trace know the captures (the tier-1 design (`58c3d470f:docs/future-work/OBJECT_MODEL_TIER1.md`) §9.3).
+  release and trace know the captures.
 - **A `dyn Trait` value** is `(data, vtable)`. The data is always one
   counted address (the value itself, or a box of it, §23.19), so dropping
   a `dyn` releases its data with no knowledge of the type: the release
@@ -555,7 +556,7 @@ issue-backed exceptions; there is no per-backend rollout pass list.
   its room starts with an 8-byte header reserved for a bytes-to-string
   transfer: a count word of 1 and a descriptor word of 0, then its values.
   While the buffer owns the room, neither it nor an element reference
-  changes that count word (`std.rt.memory::room`, #1321).
+  changes that count word (`std.rt.memory::room`).
   `Drop` and `grow` call `free_room`, which returns the raw block through
   `free_block`; no reference-count decrement controls that free.
   The collector's `hold_room` defers it while tracing (§23.28).
@@ -591,16 +592,14 @@ issue-backed exceptions; there is no per-backend rollout pass list.
   marked unit's dependencies by a descending sweep over a byte per unit
   in static memory, and runs the marked units in ascending order through
   the unit dispatch: a call costs O(units + edges), the module is linear
-  in modules plus uses, and no chain of modules nests a call (#2063,
-  #2713).
+  in modules plus uses, and no chain of modules nests a call.
   `hd.test(N, ctx)` and the unit dispatch each go by a `br_table`, so an instance's
   exports, which every instantiate builds, are constant in the case count.
   Over more than 256 arms (`rt::DISPATCH_ARMS`) a dispatch is a tree of
   functions of at most 256 arms each, as LLVM splits a large switch into
   a tree of tables: a level picks its part by a shift and passes it the
   rest by a mask. An engine's optimizing compile of one function is
-  superlinear in its arms (V8 ran out of memory at 20,000 on Node 24,
-  #2049); the tree costs a case one call per level.
+  superlinear in its arms (V8 ran out of memory at 20,000 on Node 24); the tree costs a case one call per level.
 - **The hd tests.** `crates/hd_driver/tests/std_rt/` holds std's own hd
   tests of its runtime modules. The conformance runner adds each file to
   std's sources and runs its cases on the linear backend, on the engines
@@ -642,7 +641,7 @@ lowers their instructions.
   source's values and the replacements. The checker writes a struct's
   field as a copy-update of the place (§15.2), so nothing stores into a
   struct value.
-- **Enum layout decisions** (owner, #1422: "how rust is
+- **Enum layout decisions** (owner: "how rust is
   doing this, do no worse"; "i32?? should be 8, not 12. this is
   general"). hd lays an enum out as rustc's `layout_of_enum` does on
   wasm32. (1) Struct and payload fields are ordered as `univariant`
@@ -653,8 +652,8 @@ lowers their instructions.
   `bool` exception. Sizes match rustc; some niche values differ (`char?`'s
   `None` is `0x110000`, where rustc 1.97 uses -1). (4) Locals hold one
   value per leaf, the rule below. (5) Order of the work: payload as a
-  struct, then the views' deletion (#1448), then niches.
-- **Enums** (#1422). In memory, the
+  struct, then the views' deletion, then niches.
+- **Enums**. In memory, the
   tag, then each variant's payload as one struct at one offset
   (`layout::Flat`), as rustc lays out a tagged enum: a `&` or `&mut` to a
   payload field is the enum's address plus the field's offset. In locals,
@@ -666,7 +665,7 @@ lowers their instructions.
   (`layout::variant_steps`), so the values store in any order and a load,
   a store or a copy is one per value, with no branch on the tag. Every
   counted address is a whole value.
-- **Matches on enums** (#1422 steps 11 and 12). A decision's chain of
+- **Matches on enums.** A decision's chain of
   `SwitchTag`s on one value branches once on the tag: two targets that
   only go to arms are one `br_if`, more are one `br_table`
   (`Em::switch_to_arms`). A match through `&` on a whole enum read only
@@ -674,8 +673,8 @@ lowers their instructions.
   the arm binds them (`Em::lazy_borrow`), not every value first. Which
   values every use only decides on or reaches a part of is a per-body
   fact (`Em::part_only`), one pass over the operands, so each read asks
-  in O(1) (#1540).
-- **Nested matches on one cell** (#1532, rustc's `SwitchInt` on the
+  in O(1).
+- **Nested matches on one cell** (rustc's `SwitchInt` on the
   niche). An enum and the enums nested in its untagged payload share the
   niche cell, so the decision's `SwitchTag`s on them are grouped: each
   target gets the raw cell values that select it, targets whose code is
@@ -710,8 +709,8 @@ String operations are emitted by `emit/text.rs` and runtime helpers
   `lib/std/cmp.hd`). Integer
   text is written backward into a 20-byte string buffer and is its tail.
   `char_scalar`, `char_from_scalar` and the float bit casts are inline.
-- **Scans.** `bytes_index_set` calls `rt:bytes_index_set` (`scan.rs`,
-  #428), linked only when reached, one per constant set. A constant set
+- **Scans.** `bytes_index_set` calls `rt:bytes_index_set` (`scan.rs`),
+  linked only when reached, one per constant set. A constant set
   that a few compares cover (flipped blocks, spans, single bytes, chosen
   greedily) tests each lane with them; std.encoding.json's escape set is
   `(b ^ 2) < 0x21 | b == 0x5C`. Any other set looks each byte up in its
@@ -947,7 +946,7 @@ changes preserve collection value semantics (§23.7).
   the old block without releasing its elements, which moved. Either
   stores the new buffer into the place the change names. A store counts
   the new element before it releases the old one.
-- **Cold calls** (#165). The copy of a shared buffer (`rt:list_copy`,
+- **Cold calls**. The copy of a shared buffer (`rt:list_copy`,
   behind `rt:list_unique`'s check), a `push`'s `rt:list_grow`, the panics
   that format a string (`rt:panic_str`, `rt:panic_with`) and the
   exchange buffer's growth failure in `rt:to_buf`, and the collector's
@@ -960,7 +959,7 @@ changes preserve collection value semantics (§23.7).
   into each function that changes a list, and the cycle of a panic and
   `rt:to_buf` was unrolled about 20 calls deep, so the caller's budget
   never reached its own small callees (spectral_norm's `a`). What the
-  engine inlines now is the check: a few loads and a compare. A table
+  engine inlines is the check: a few loads and a compare. A table
   slot costs a few bytes per call site.
 - **Bulk appends.** std's `list_extend(items: &mut List[T], other)`
   (`List.extend`) reads the list through its reference, as
@@ -1030,7 +1029,7 @@ Each operation implements collection value semantics (§15.2;
   as a list buffer's, the capacity, the rebuild count, alignment padding,
   the 64-bit seed, then the index, each entry's hash (-1 once removed),
   and the entries in the order they were added, each a `(K, V)` record
-  laid out as a tuple. The index is Swiss groups (#1711), a quarter of
+  laid out as a tuple. The index is Swiss groups, a quarter of
   the capacity of them and at least one: a group is 8 control bytes,
   `0x80` for an empty slot or else the low 7 bits of its entry's hash,
   then the 8 slots' `u32` entry numbers, 40 bytes. The index has twice
@@ -1041,8 +1040,8 @@ Each operation implements collection value semantics (§15.2;
   low 7 bits, and only those entries' hashes and keys are loaded; a
   group with an empty slot ends a miss, and a new key takes the first
   empty slot of that group. At the index's load, a miss reads about 1.05
-  groups. The index costs 10 bytes per unit of capacity, 2 more than the
-  linear-probing slots it replaced; iteration still walks the dense
+  groups. The index costs 10 bytes per unit of capacity, 2 more than
+  linear-probing slots; iteration still walks the dense
   entries, so the order is unchanged.
 - **Keys.** A key hashes and compares through the operations collection
   chose: an integer, `bool` or `char` through `std.rt.hash.hash_integer`
@@ -1062,10 +1061,9 @@ Each operation implements collection value semantics (§15.2;
 - **Lookups.** Every key and table size takes one path: the key's hash,
   then the hash-filtered probe, fused in the one `map_lookup` helper.
   User-defined hash/equality operations keep their call sequence and
-  ownership handling. A scan of small tables before hashing (after Go's
-  `runtime_fast32.go`) was deleted (#2736): on the `bench/runtime` map
-  workloads it moved wasmtime's counted instructions by under 0.1 per
-  lookup, within run-to-run noise.
+  ownership handling. Small tables are not scanned before hashing (as Go's
+  `runtime_fast32.go` does): on the `bench/runtime` map workloads that
+  moved wasmtime's counted instructions by under 0.1 per lookup.
 - **Literals and puts.** A literal makes a table with room for its
   entries and puts each in source order (`expr.map.order`). A put of an
   equal key replaces the value in the entry's place
@@ -1132,7 +1130,7 @@ Trait values and vtables use `emit/dyn_value.rs`; map cursor closures use
   reference (`double` as a value) is an adapter instance that ignores its
   environment and calls its target.
 - **Environments.** One counted object per closure value, holding each
-  capture inline (the tier-1 design (`58c3d470f:docs/future-work/OBJECT_MODEL_TIER1.md`) §9.1): an immutable capture's
+  capture inline: an immutable capture's
   value, with a count of its own, or a shared local's cell address. Its
   descriptor's glue releases the captures, so each closure literal's
   layout has its own release, as §23.8 says. A closure copied counts its
@@ -1208,7 +1206,7 @@ References are addresses; cleanup scopes and element
 references keep their backing storage live, as described below.
 TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
 
-- **References as addresses** (issue #587). The checker names each
+- **References as addresses**. The checker names each
   reference's place in the TIR (`Ref` of a place: a local, a top-level
   binding, a place through another reference, or a
   list element, then a struct field path; `docs/compiler/tir-v2.md`)
@@ -1262,7 +1260,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   `ref.count.pointer`, `ref.count.local`, `ref.count.new-object`). A
   thin local reference is a plain address, which counts nothing: every
   enum payload sits at one offset, so a
-  field or payload step only adds its offset (#1422, #1448). One that owns a
+  field or payload step only adds its offset. One that owns a
   new object (`ref.expr.allocate`, a lent counted reference) releases
   that object at its end (`Em::owned_refs`). The ownership
   passes still track a reference as counted, so its `Drop`s stay, and keep
@@ -1270,7 +1268,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   rules 4 and 5). Its end is a `Drop` where the reference may own an
   object, and a `LoanEnd`, which only ends its loans, where its origin
   rules that out (`hd_tir/src/own/plain.rs`). A `&dyn` reference counts
-  nothing either (#1354): the trait value it is made of borrows its
+  nothing either: the trait value it is made of borrows its
   source, whether a local reference converts (`RefToTraitValue`), a
   `&dyn` widens (`Supertrait`, whose read through the source borrows) or
   `$.use` lends the caller-held provider (`hd_tir::own::dyn_view`,
@@ -1293,7 +1291,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   **New objects.** A copy of a local no cell holds
   (`ref.expr.allocate`) is a new object whose one count the reference
   holds; it takes no other count, and its `Drop` frees it.
-- **Cells made where their scope starts** (issues #678, #2172). Each
+- **Cells made where their scope starts**. Each
   cell is made by a `Box` statement (`own::storage::boxes`) in the
   innermost block holding its local's declaration and every use, right
   before the first statement there that holds one, as Swift's SILGen
@@ -1308,7 +1306,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   may run between the `Box` and the declaration (a match binding's other
   arms, `box_word::ZERO`), a payload a release reads starts clear, so
   that exit releases nothing (ledger `cell/made-at-entry-unused`).
-- **A reference at its local's last access** (issue #701). `&x`, the
+- **A reference at its local's last access**. `&x`, the
   address of cell local `x`'s cell with no field path, takes the local's
   count of the cell where move's rule 4 marks it (`Ref take`,
   `ref_word::TAKES`, docs/compiler/tir-v2.md, "Move"): the reference is
@@ -1341,7 +1339,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   crosses, whose suites may still read the scope's locals. The emitter
   lowers each `Drop` where it stands.
 - **Element references.** An element reference is the element's address
-  in its list's buffer, and counts nothing (#1336 phase 10). Insertion
+  in its list's buffer, and counts nothing. Insertion
   puts an `IsUnique` of each list on the reference's path before it,
   outermost first, again after any index evaluation since the path's base
   was read (docs/compiler/tir-v2.md, "Insertion" rule 6), so the buffer is
@@ -1368,7 +1366,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   borrow) ends with the decision: only the statements up to the match
   and the decision are checked, so an arm may write the collection or
   return, and each holder `Drop` in the origin's loop ends it
-  (`UniqMap.insert`'s probe, #1230). Other references keep their normal
+  (`UniqMap.insert`'s probe). Other references keep their normal
   ownership and lifetime handling.
 - **Pointer loans and borrow-state checks** (model A of
   [docs/compiler/ownership.md](../../docs/compiler/ownership.md#pointer-loans-model-a), #1336; `emit/borrow.rs`). A
@@ -1403,7 +1401,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   loans' locals, so a loan held across a suspension stays held while the
   task waits; an abandoned task ends its loans as it unwinds, and the
   release glue of a frame dropped while it waits ends those still held.
-  No hd program reaches that glue today: every driver in std cancels a
+  No hd program reaches that glue: every driver in std cancels a
   started child before it drops it (`req.discard.started`), and the
   cancel unwinds. It serves a host that drops a started suspension
   (`req.discard.dropped`); the collector's trace skips it (`marking()`).
@@ -1491,7 +1489,7 @@ counted frames in memory 0 (`emit/susp.rs`, `task.rs`).
   base selects provisional or persistent storage. One shared `FrameEnsure`
   helper allocates lazily, bulk-copies the scalar region once, and switches
   the active base. Addressable cells still use `own_frame` and never move.
-  Their earlier allocation uses the same migration path. Provider/context
+  Their allocation before the move uses the same path. Provider/context
   counts are acquired once on handoff, not once per point. A cold or resumed
   invocation uses heap slots directly; zero poll arguments cannot overwrite
   constructor values. A body with no suspension point keeps ordinary locals
@@ -1530,7 +1528,7 @@ counted frames in memory 0 (`emit/susp.rs`, `task.rs`).
   wrapping their elements. Thin-reference counts held by value in a tuple,
   struct or optional member remain borrowed, since variance may make that
   member counted on one side and local on the other (TIR's
-  `FunctionInput` record, `ProgramEnv::function_input`, #1693). A noncopy aggregate still transfers its native ownership and other
+  `FunctionInput` record, `ProgramEnv::function_input`). A noncopy aggregate still transfers its native ownership and other
   owned counts; `layout::function_input` separates those from the borrowed
   count carrier. Other inputs keep type-selected ownership.
   A cold constructor or fresh entry acquires borrowed inputs'
@@ -1539,7 +1537,7 @@ counted frames in memory 0 (`emit/susp.rs`, `task.rs`).
   local reference its parameters hold by value, a tuple member's too.
   A frame retains its providers, since the scope that installed them
   may end before the frame does.
-- **Completed at once** (issue #2419). A bang instance whose points
+- **Completed at once**. A bang instance whose points
   are all bang calls of instances that complete at once completes at
   once itself (`hd_opt::whole::completes_at_once`, the greatest fixed
   point over the bang-call edges; `Input::ready`). A bang call of one is
@@ -1551,7 +1549,7 @@ counted frames in memory 0 (`emit/susp.rs`, `task.rs`).
   with no `.await` and its caller keeps a state for the await (MIR);
   only LLVM's inliner removes them at -O3. swiftc 6.4 splits such an
   `async` function at its executor hop at -Onone and -O alike.
-- **Lent frames** (issue #1355). When the frame counts such objects, the
+- **Lent frames**. When the frame counts such objects, the
   instance has a second constructor, `Part::Lent` (`NAME.lent`), built by
   the same code without those counts. A cold call whose frame only an
   `AwaitValue` or `AwaitAll` of the caller's root takes, and whose every
@@ -1603,7 +1601,7 @@ counted frames in memory 0 (`emit/susp.rs`, `task.rs`).
 - **`join!` and `race!`.** `join!` keeps a done mask, each child's result
   and a counted waker node in the save area. Its first poll visits every
   child; later polls visit only unfinished children whose ready bit is
-  set (#630). While a child is polled, host leaves register its node and
+  set. While a child is polled, host leaves register its node and
   bit. A host completion sets that bit and follows the node's enclosing
   links, so nested `join!` points wake the appropriate outer child.
   Shared cancellation cleanups keep every distinct live waiter, merging
@@ -1654,8 +1652,7 @@ The allocator is `lib/std/rt/alloc.hd`, with its size budget in `opt.rs`.
   - an `if` whose arms each end by setting one local, read once right
     after it, is a typed `if`;
   - a typed `if` that computes `&&` or `||` only for a branch or an `if`
-    to test is a chain of branches, with no join of its arms to test
-    (#1725);
+    to test is a chain of branches, with no join of its arms to test;
   - two values computed into locals only to be pushed in order stay on
     the stack;
   - constants fold: a zero test of a nonzero constant, `== 0`, a
@@ -1695,17 +1692,17 @@ The allocator is `lib/std/rt/alloc.hd`, with its size budget in `opt.rs`.
 - **The allocator's source.** `class_bytes` computes the size classes
   instead of matching on them. A new small page's header is zeroed with
   `fill`, as is a freed run's table entries. The wake table grows and
-  frees through the std allocator, so a program that counts no longer
-  links the bump allocator as well.
+  frees through the std allocator, so a program that counts links no
+  bump allocator as well.
 - **Literals.** A string literal is a view into static data (§23.7), so
   it is never counted: `block_of` finds no block on a static page, and
   retain and release change nothing. A program that allocates nothing
   links no allocator: a `main` that only computes and panics with a
   literal is 656 bytes.
-- **Remaining allocation.** hello still links the allocator. Its literal is no
-  longer the reason, nor, since references are addresses (§23.20), the
-  `&mut dyn Console` that `println` reaches the Console through, which
-  is now the host trait value itself. The host call's frame is a counted
+- **Remaining allocation.** hello links the allocator. Its literal is
+  not the reason, nor the `&mut dyn Console` that `println` reaches the
+  Console through, which is the host trait value itself (references are
+  addresses, §23.20). The host call's frame is a counted
   object (§23.21), and `"$value"` builds a counted string. The counting
   code both need links `retain`, `release` and `free`. Making hello link
   nothing would take formatting into the exchange buffer. That is a
@@ -1725,8 +1722,8 @@ handles and runtime-profile traits, so programs that use `fs`, `process`,
   its own layouts, so `host/*.ts` and the wasmtime host share one
   exchange-buffer contract, and the
   ordinary boundary methods never read the heap (memory 0). Checked
-  reports inspect its exported counters separately (§23.24). The alternative,
-  host codecs that read the heap's layouts, would need the host to know each
+  reports inspect its exported counters separately (§23.24). Host codecs
+  never read the heap's layouts: that would need the host to know each
   type's offsets and slot sharing (§23.3) and to allocate counted
   objects for its results, which means calling back into the module
   during an import (§17.3 forbids nested calls); it would also tie the
@@ -1848,7 +1845,7 @@ is unchanged.
   runtime can reach it.
 - **The collector** (§23.28) runs after the teardown and before the
   audit, so a cycle the bindings held is freed first.
-- **Collected-cycle totals (#714).** The CLI enables the `checked-report`
+- **Collected-cycle totals.** The CLI enables the `checked-report`
   Cargo feature of the driver and backend. In checked builds only,
   `CycleFree` calls `std.rt.checked_report.collected`, which increments a
   raw `u64` array by descriptor ID. `cycle.freeing_cycles()` distinguishes
@@ -1877,7 +1874,7 @@ is unchanged.
   playground compiles only unchecked programs. Unchecked modules preserve
   their existing descriptors and bytes even with the CLI feature enabled.
   A checked build links the report only when it asks
-  (`Packages::report`, #2308: the conformance runner and the CLI's
+  (`Packages::report`: the conformance runner and the CLI's
   checked builds do); one that does not, as the count budgets' `count_ops`,
   emits the bytes a compiler without the feature emits, so CI takes every
   tool from its one test build.
@@ -1972,7 +1969,7 @@ reads, and the counts of the code it generates.
 
 ### 23.26 Requirement Rows And Context Values
 
-Issue #613 lowers requirement rows with row parameters, function values
+The backend lowers requirement rows with row parameters, function values
 whose row changes and `$.Context` values on the linear backend
 (`emit/ctx.rs`), after crates/hd_mono/DESIGN.md §12.4.
 
@@ -1997,7 +1994,7 @@ whose row changes and `$.Context` values on the linear backend
   step codes take the context too and ignore it.
 - **Known small row callbacks.** Before ownership, the existing inliner
   may copy a row wrapper, its lexical `With` and a known callback into the
-  caller (#1394). Provider reads then use that scope's direct provider
+  caller. Provider reads then use that scope's direct provider
   locals, so no callable context is built or searched. This is ordinary
   bounded inlining, without another entry shape or per-row specialization.
   Copies that would construct contexts or suspend retain their ordinary
@@ -2042,8 +2039,8 @@ build (`rt.rs`'s `Helper::Collect`, `CycleTrace`, `CycleRelease`,
 `CycleFree` and `Opaque`, and `cycle.rs`'s per-type analysis).
 
 - **What takes part.** An object whose type can be on a cycle, which
-  the backend decides when it emits the allocation (`cycle.rs`,
-  issue #642) and records as bit 31 (`CYCLIC`) of the descriptor word
+  the backend decides when it emits the allocation (`cycle.rs`)
+  and records as bit 31 (`CYCLIC`) of the descriptor word
   (§23.4). Strings and other objects without glue hold nothing and never
   take part. A frame is tagged (`Helper::Opaque`, from
   `task.rs`'s `new_zeroed`) so the collector checks its task flags. While
@@ -2054,7 +2051,7 @@ build (`rt.rs`'s `Helper::Collect`, `CycleTrace`, `CycleRelease`,
   (§23.4): bits 22 and 23 are the color (black, gray, white) and bit 24
   marks a frame. `rt:new` writes the descriptor whole, so a new object is
   black and no frame with no store of its own, and its block holds only
-  the header and the payload (#938; before it a 4-byte word at the
+  the header and the payload (before it a 4-byte word at the
   block's end held them, which put binary-trees' 8-byte node in the
   32-byte class). Only a collection and `opaque` change them, and no
   release or free reads them; the glue mask leaves them out.
@@ -2066,7 +2063,7 @@ build (`rt.rs`'s `Helper::Collect`, `CycleTrace`, `CycleRelease`,
   release of any other object is the decrement alone. A retain does not
   blacken a purple object: a needless candidate costs a walk, not
   correctness.
-- **A candidate's last count** (#670). Its last release runs its glue at
+- **A candidate's last count**. Its last release runs its glue at
   once, as any object's does, but the collector frees its block: std's
   `free` asks `keep`, which leaves a `BUFFERED` block in the buffer with a
   count of 0, and the next collection frees it before it marks anything
@@ -2075,7 +2072,7 @@ build (`rt.rs`'s `Helper::Collect`, `CycleTrace`, `CycleRelease`,
   from, and no object records its place in it. `free` takes counted objects
   only (`BUFFERED` is a header bit); the wake table, a raw block, goes
   to the free without the collector test.
-- **Buffers are part of their holder** (#1298). A `std.rt.memory.Buffer`
+- **Buffers are part of their holder**. A `std.rt.memory.Buffer`
   is a field of its holder, and its room is no object. A trace runs the
   holder's glue, whose `std.rt.Drop` calls run in every pass
   (`module.rt.drop.trace`): a `UniqList`'s drop reads each element out
@@ -2153,18 +2150,18 @@ build (`rt.rs`'s `Helper::Collect`, `CycleTrace`, `CycleRelease`,
   local closures; `crates/hd_driver/tests/std_rt/cycle_tests.hd` drops
   200,000 of each and checks the heap: the rings take 23 pages with the
   collector and 430 without.
-- **Immutable recursive closures (#713).** The std runtime tests also
+- **Immutable recursive closures.** The std runtime tests also
   drop 200,000 recursive `:=` functions, with and without value captures,
   and check that `pending()` is unchanged. Their environments contain no
   self-binding cell; no collection is needed to reclaim them (§23.19).
-- **Frame cycles (#637).** `dropped-suspension-cycles` drops cold frames
+- **Frame cycles.** `dropped-suspension-cycles` drops cold frames
   retaining arguments and closure captures, then resumes a nested direct
   call through a pending host write and collects while saved strings are
   stale. Checked mode audits the final heap on both engines.
   `std_rt/cycle_tests.hd` drops 400,000 argument/capture frame cycles and
   checks reuse in the normal allocator; checked mode quarantines freed
   blocks and checks their counts instead.
-- **Cycle capability** (issue #642).
+- **Cycle capability**.
   An object can be on a cycle only if what it holds reaches, through
   counted references, a value that can hold the object again.
   `cycle::object` (a list's header and buffers, a map's table, a data
@@ -2193,13 +2190,13 @@ build (`rt.rs`'s `Helper::Collect`, `CycleTrace`, `CycleRelease`,
   a shared captured cell or a captured reference keeps it capable; copied
   or moved values use the same value walk. A type with an ordinary `fn`
   field remains open and capable. A suspending body's frame, a child's or a race's frame
-  with glue (#637) always takes part. A host call's leaf frame takes part as `holding` says
+  with glue always takes part. A host call's leaf frame takes part as `holding` says
   of its arguments' types. A list copy (`rt:list_copy`) takes part as its
   original does, read from the original's descriptor at run time.
 - **Coverage.** `crates/hd_driver/tests/std_rt/cycle_tests.hd` checks that
   sharing and dropping value-only lists and closures creates no cycle
   candidate, while a dropped ring of references does.
-- **No collector when nothing takes part** (issue #649). The driver roots
+- **No collector when nothing takes part**. The driver roots
   both sets of the runtime's frees and releases: with collector hooks
   (`free`, `release`, `release_known`) and without (`std.rt.alloc`'s
   `free_block`, `release_acyclic`, `release_known_acyclic`;
@@ -2220,7 +2217,7 @@ build (`rt.rs`'s `Helper::Collect`, `CycleTrace`, `CycleRelease`,
 
 ### 23.29 Wide Signatures And The Shadow Stack
 
-Issue #629. A value's Wasm values are its flattened fields (§23.3), so a
+A value's Wasm values are its flattened fields (§23.3), so a
 function that takes or returns a struct of a thousand fields would have a
 thousand parameters or results. V8 refuses a function type of more than
 1000 parameters or 1000 results at instantiation, and wasmparser, which
@@ -2234,7 +2231,7 @@ signatures before encoding, as clang's and Rust's wasm32 `byval` and
   parameters and the results are bounded apart.
 - **Wide parameters** become one `i32`: the address of a frame that holds
   each argument in order: 8-byte scalar slots and naturally aligned
-  16-byte vector slots (#2552). The callee loads every slot into a local
+  16-byte vector slots. The callee loads every slot into a local
   before anything else runs, so a suspending callee keeps its arguments in its own frame (§23.21) from then on.
 - **Wide results** become none, and the function takes the frame's
   address as its last parameter. It stores each result in the frame's
@@ -2261,19 +2258,19 @@ signatures before encoding, as clang's and Rust's wasm32 `byval` and
 - **The stack** is a downward region in memory 0 between static data and
   the heap start. `Global::Stack` and `Global::StackLimit` delimit it;
   the allocator cannot consume its pages. Its 128 pages are 8 MiB, Rust's
-  main-thread stack (#2396), over seventy times the measured 114,480-byte
-  frame-case peak (#2183); each thread's region is as large
+  main-thread stack, over seventy times the measured 114,480-byte
+  frame-case peak; each thread's region is as large
   (`std/rt/thread.hd` `FRAMES`). Every reservation compares its size against `top - limit`
   before subtraction and reports `stack-exhausted` on failure. A frame
   larger than the entire region folds to that same panic at execution.
   References, value blocks, wide calls and local slots share this address
   space.
-- **Wide bodies** (#640) put their locals in a zeroed shadow frame after
+- **Wide bodies** put their locals in a zeroed shadow frame after
   signature and call lowering: a body of more locals than the engines
   accept (`wide::MAX_LOCALS`, V8's and wasmparser's 50,000). Every other
   body keeps Wasm locals, wide values included, as clang and rustc keep
   a wasm32 function's scalars in locals: a frame makes each local access
-  a memory access and zeroes the frame at each entry (#2470).
+  a memory access and zeroes the frame at each entry.
   The rewrite includes scratch storage, so copies cannot recreate the
   local-count limit. One scratch local per Wasm value type, a branch
   selector, the frame address and a saved pointer for vector alignment
@@ -2291,7 +2288,7 @@ signatures before encoding, as clang's and Rust's wasm32 `byval` and
 
 ### 23.30 Known Block Starts
 
-Issue #643 avoids finding an object's block when its representation
+The backend avoids finding an object's block when its representation
 already supplies the payload start, eight bytes after its header.
 Interior pointers keep the page-table path: string slices, local
 references, and open values.
@@ -2312,7 +2309,7 @@ references, and open values.
   value stay unknown, counted through the page table. On json at 6,000 records this moved 846,000 of
   3,450,000 page-table counts to the known path, with the count total
   unchanged.
-- **Counted references** (#988, #1444). Every counted reference refers
+- **Counted references**. Every counted reference refers
   to a whole object (`ref.box.object`), and each reference type keeps its
   kind, `TyData::Ref { counted, .. }`, through every stage to this
   backend, whose `layout::kind` reads it as `Kind::Ref { whole }`. A thin
@@ -2343,10 +2340,10 @@ references, and open values.
   right 32 gives the exact quotient for every class. No variable division
   remains in that lookup. The allocator fixture checks every offset in
   all 20 classes against integer division.
-- **Physical references.** Every reference is a physical address
-  (#1448): a field or payload projection adds its offset, and a
+- **Physical references.** Every reference is a physical address:
+  a field or payload projection adds its offset, and a
   reference's identity is its address.
-- **Counts on constants** (issue #910, `opt::static_counts`). A count
+- **Counts on constants** (`opt::static_counts`). A count
   whose every operand is a constant goes at link, in every pipeline. A
   constant address is null or static data, which no runtime counts:
   `retain` returns below `heap`, and the known path skips a count of 0.
@@ -2367,7 +2364,7 @@ references, and open values.
   10% slower. It runs after `static_counts` and
   `effect_free_calls`, which see the plain calls, and before `coalesce`. A
   checked build reports what it skips (`hd.skipped`).
-- **Inline fast paths** (issue #644, `opt::inline_counts`), for the
+- **Inline fast paths** (`opt::inline_counts`), for the
   wasmtime target only: its pipelines carry the link pass
   `inline_counts` (`crates/hd_opt/DESIGN.md` §3.1), which sets
   `Input::inline_counts`. V8 inlines the helpers itself and ran the inline
@@ -2382,13 +2379,10 @@ references, and open values.
   of 0 while tracing, since a gray object's count can reach 0 in a mark.
   An acyclic module (§23.28) drops both collector tests. Interior and
   dynamically typed addresses keep their calls, and checked mode keeps every count a
-  call so that its runtime audits them. With inlining, hello (release)
-  grows by 212 bytes, from 7,183 to 7,395 for `println(42)`. On wasmtime, at
-  fce872a45: nbody 4,861 ms to 4,411; closures 6,159 to 4,512; json
-  35,299 to 33,888; binary-trees 83,770 to 78,729. On V8: binary-trees
-  29,215 to 24,206 and json 18,514 to 18,063, but nbody (about 2,920 to
-  3,030) and closures (about 1,590 to 1,690) were 4 to 6 per cent slower
-  in repeated runs, hence the wasmtime-only rule.
+  call so that its runtime audits them. Inlining grows hello (release) by
+  212 bytes. It is wasmtime-only: there it speeds nbody up about 9% and
+  closures about 27%, while on V8 nbody and closures run 4 to 6 per cent
+  slower.
 
 ### 23.31 Parameter And Projection Loans
 
@@ -2413,7 +2407,7 @@ backend's is below.
   before it. An element step whose payload names that local
   (`place::ELEM_LEN_BASE`) is checked against it; a `ListLen` in the
   loop is a read of it.
-- **Exclusive copies** (stage 8, #1118). In release, a body whose read
+- **Exclusive copies** (stage 8). In release, a body whose read
   through a `&T` or `&mut T` parameter would borrow across a call that
   may write, were nothing else able to reach the referent for the call,
   gets its passes run a second time in exclusive mode
@@ -2437,7 +2431,7 @@ backend's is below.
 
 ### 23.32 Element Field Stores And Constant Branches
 
-Issue #655 makes `bodies[i].vx = e`, on a list of value structs, one
+The backend makes `bodies[i].vx = e`, on a list of value structs, one
 store.
 
 - **One field store.** A write into a field path of a list element
@@ -2474,7 +2468,7 @@ store.
 
 ### 23.33 Instruction Origins For Development Views
 
-Issue #661 keeps source attribution outside the instruction stream.
+The backend keeps source attribution outside the instruction stream.
 `build_with_origins` returns the module bytes and an off-band function map;
 ordinary `build` keeps returning only the same bytes. Mapping adds no
 instruction, anchor or Wasm section. The existing call-only `hd.lines`
@@ -2486,7 +2480,7 @@ anchors and panic reporting keep their behavior.
   source-less generated helper has no item or origin. Frame setup and
   function exit use the body's scope origin, except the exit's releases:
   each uses where its place began, so a statement's excerpt shows the
-  exit releases of what it bound (#673). A TIR local's release uses its
+  exit releases of what it bound. A TIR local's release uses its
   first positioned binding (a `Store` into the whole local), an
   instruction value's its own
   instruction; a parameter's stays at the body's. An early exit's
@@ -2506,7 +2500,7 @@ anchors and panic reporting keep their behavior.
   `end`. Zero-width call anchors have no encoded instruction entry. Raw
   compiler-generated helper bodies have no instruction-origin table.
   Mapping does not require dense anchors and cannot interrupt a peephole.
-- **Names (#662).** A mapped function also names what its code refers to
+- **Names.** A mapped function also names what its code refers to
   by index, for the stage fixtures' `wat` view. Each Wasm local is named
   by its TIR local (`$N`; `$N.PATH` for each value of a local of several,
   where `layout::value_paths` gives a struct field by name, `$N.pos.x`,
@@ -2536,14 +2530,14 @@ No executable entry, Termination conversion, host providers or callable
 exports are synthesized. Ordinary builds still prune from their exports.
 The driver exposes this only through the development `Goal::Fixture`
 API, with sorted notes for generic definitions lacking an instantiation;
-there is no CLI flag or language rule (#663).
+there is no CLI flag or language rule.
 
 ### 23.35 Layout And Count Development Views
 
 The fixture driver exposes concrete struct declarations through
 `views::inspect_layout`. It uses emission's `mem`, field parts, counted
 walk and cycle analysis. Field names come from `ProgramEnv::data_field_names`;
-counted-leaf paths and count labels reuse #673's `layout::value_paths`. Field paths are source names; nested offsets and
+counted-leaf paths and count labels reuse `layout::value_paths`. Field paths are source names; nested offsets and
 counted-leaf offsets are bytes from the value's base. Conditional leaves
 mark enum/option payloads; the cycle bit uses `cycle::object` for that type.
 Generic declarations without a concrete declared type are not layout roots.
@@ -2564,12 +2558,12 @@ value's type, not dynamic invocation counts or whether a nullable/static
 pointer takes the helper's no-op branch.
 
 `hd_testkit::stages` adds exact `layout` and `counts` views. Layout filters
-source declarations; counts filters final operations with #661's source
+source declarations; counts filters final operations with the source
 spans, excluding std/helper bodies and context outside the subject. Topic
 files in `hd_driver/tests/stages` cover padding, nested/List fields,
 conditional counted leaves, cycle capability, parameters, returns, loops,
 field writes. A backend encoding regression covers direct frees. The WAT
-view remains a separate topic/tool (#664).
+view remains a separate topic/tool.
 
 ### 23.36 Span Loans
 
@@ -2607,7 +2601,7 @@ the value alive.
 
 ### 23.37 Range Bounds And Exact List Indices
 
-Issue #711 removes the second comparison when a range advances: the
+The backend removes the second comparison when a range advances: the
 checker reuses the iteration's less-than result. A literal exclusive
 range uses that one exit test and increments directly, since an entered
 iteration is strictly below the endpoint. Dynamic and inclusive ranges
@@ -2615,7 +2609,7 @@ keep their endpoint handling, including the largest integer value.
 Advancing still precedes the user body, preserving `continue`.
 
 `hd_opt::prove` keeps one table of interval facts per loop
-(`hd_opt::prove::table`, #2730, after LLVM's `ConstraintElimination`),
+(`hd_opt::prove::table`, after LLVM's `ConstraintElimination`),
 and the emitter writes no check for an element it cleared. A conjunct
 `i < n` of the loop test bounds `i` below an observed list length `n`
 at a read after the test that sees the tested value: every store of `i`
@@ -2674,7 +2668,7 @@ those panics, an addressable induction variable, empty and
 nested loops, continue and full-width inclusive endpoints.
 
 
-A masked index is the third shape, for `List`, in release builds only (#1713): `xs[y & (n - 1)]`, the `&`'s operands in
+A masked index is the third shape, for `List`, in release builds only: `xs[y & (n - 1)]`, the `&`'s operands in
 either order and `n - 1` possibly `n.wrapping_sub(1)`, where `n` is the
 length of `xs` and the `&` runs only once a test showed a length of `xs`
 above zero. Unsigned, `y & m <= m`, and with the length above zero the
@@ -2691,7 +2685,7 @@ of zero wraps `n - 1` to all ones and the check stays.
 
 ### 23.38 Locals In The Frame
 
-Issue #702. A local that a reference refers to lives in memory, since
+A local that a reference refers to lives in memory, since
 the reference is its address (§23.20). A local reference never outlives its use: the checker
 keeps every `&T` and `&mut T` from escaping
 (spec/lang/13-values-and-references.md#local-references). So a local
@@ -2707,7 +2701,7 @@ frame on the **local stack** instead.
   (`hd_tir/src/own/frame.rs`): a local of the function's root sub-body,
   a parameter too but not a capture, every `Ref` of whose storage is a
   local reference there, in a root with no suspension point. A parameter
-  moves into its slot at entry, as it would into its cell (issue #1150),
+  moves into its slot at entry, as it would into its cell,
   so the slot is its home for every later read and write. No value that may
   point into it (its origins, as the checker's
   `spec/lang/13-values-and-references.md#dependent-results` solve them)
@@ -2746,7 +2740,7 @@ frame on the **local stack** instead.
   A single-use aggregate initializer can write directly into its slot
   when the declaration does not release an older payload. A borrowed
   descriptor retains its own layout and initialization path.
-- **Suspending roots** (issue #1707). A root with a suspension point
+- **Suspending roots**. A root with a suspension point
   keeps its locals in its frame object, which outlives each await, so a
   local whose every `Ref` is a local reference that one `Await` takes as
   an argument lives in a slot of that object (`storage::awaited_slots`),
@@ -2770,7 +2764,7 @@ frame on the **local stack** instead.
 
 ### 23.39 Drive Slots
 
-Issue #652. A bang method's vtable slot is its cold constructor
+A bang method's vtable slot is its cold constructor
 (§23.21). So a call awaited at once, such as `println`'s
 `Console.write` through `&mut dyn Console`, made a frame even when the
 host finishes the call at once. Such a call goes through a second slot
@@ -2828,7 +2822,7 @@ in one (`drive.rs`).
 
 ### 23.40 Promoted Arguments
 
-Issue #1151: LLVM's `argpromotion`. A `&T` parameter whose referent is
+LLVM's `argpromotion`. A `&T` parameter whose referent is
 a small value the body only reads is passed by value. The caller passes
 the value, not the address of a local, so the local needs no frame slot
 (§23.38) or cell, and the callee loads nothing. The language and the
@@ -2860,7 +2854,7 @@ dev builds keep the address at a call; the inliner's by-value binding
   place rooted at the parameter is a `Read` through it (`[*$p .f]`) or a
   `Drop` of it. A read of all of it counts too when its value is only
   read through (`[*%v .f]`), dropped or matched, as `match self:` in a
-  `&self` method reads the tag (#1167); the copy reads the referent
+  `&self` method reads the tag; the copy reads the referent
   there. A whole read of the reference (to store, return, compare
   with `is` or pass it on), a `Ref` through it, a `Store` through it, a
   capture and a suspension point each keep the address.
@@ -2873,7 +2867,7 @@ dev builds keep the address at a call; the inliner's by-value binding
   candidate mask once; the callee returns a nonzero subset, so no caller
   recheck is needed. Thus one argument passed on
   from a reference keeps the others promoted. A call that may also run
-  the callee's exclusive copy (stage 8, #1118) runs the promoted copy of
+  the callee's exclusive copy (stage 8) runs the promoted copy of
   that one, which borrows across calls what the plain body counts. The
   copy's parameter local has the referent's type, and its reads drop the
   dereference (`promote::promote`), so the copy's
@@ -2894,7 +2888,7 @@ dev builds keep the address at a call; the inliner's by-value binding
   `list_extend`) promotes its first argument the same way, when it is a
   `Ref` of a part of a local no closure captures, reached through whole
   reads and identity coercions each used once, as an inlined `self`
-  passes it (`hd_tir::own::promote::changed_in_place`, #2217): the
+  passes it (`hd_tir::own::promote::changed_in_place`): the
   emitter reads the place, calls the value-returning helper, and stores
   its result back into the place (`Em::list_ref_change`). Swift does the
   same for `reserveCapacity` on a local `Array` (swiftc 6.4 `-O
@@ -2908,19 +2902,19 @@ dev builds keep the address at a call; the inliner's by-value binding
   promoted, and the caller's `Ref` becomes a `Read` of its place
   (`hd_tir::inline::Site::by_value`), so the copy's parameter binds the
   value: no reference lives in a local, which keeps the reason such
-  callees stay calls (#856) away. The inliner runs before the passes, so
+  callees stay calls away. The inliner runs before the passes, so
   a counted referent's read is theirs to decide: a temporary's count
   moves into the copy, and a local that stays unchanged lends its value.
   `Display for i64.to_string(&self)` copies this way, and so does
   `build(n).len()` for a `len(&self)` on `string`. A dev build, which
   copies only std callees, so copies std's `&self` readers as it copies
-  its `self` ones (#1167). Once no `Ref` of the caller's local is left,
+  its `self` ones. Once no `Ref` of the caller's local is left,
   the copy clears the local's `CAPTURED` flag
   (`hd_tir::inline::still_reached`), so the passes and the list emitter
   treat it as a local only its instructions change.
   For a referent with counted parts the argument may also be a `Ref` of
   an element of a list a local holds, or of a place behind a reference
-  (`inline_args`, #1167): `xs[i].len()`, `self.s.len()` in a `&self`
+  (`inline_args`): `xs[i].len()`, `self.s.len()` in a `&self`
   method. The reference keeps the list or referent live through its
   lifetime dependency; the value read borrows. The copy reads the place
   once, at the `Ref`, where the callee would read through the reference at each use, so a
@@ -2935,7 +2929,7 @@ dev builds keep the address at a call; the inliner's by-value binding
 ### 23.41 Stored Units
 
 A dev link keeps each instance's emitted unit in the store and merges it
-into a later link while its inputs are unchanged (#2423), as rustc reuses
+into a later link while its inputs are unchanged, as rustc reuses
 a codegen unit's work product (`determine_cgu_reuse`) and wasm-ld merges
 object files.
 
@@ -2965,8 +2959,8 @@ object files.
   masks, entry root, call targets by stable names, loan rows, and its
   slot facts (`Collected::slot_facts`): the kept slots of each trait whose
   table layout its code reads and the final digest of each table it
-  builds. A vtable keeps only the slots some trait-value call names
-  (#2415, #2420), so a dyn call's slot index and a widening's parent
+  builds. A vtable keeps only the slots some trait-value call names,
+  so a dyn call's slot index and a widening's parent
   offset depend on the whole program's calls.
 - Declarations (`UnitStore::decls`, `hd_driver/src/unit_decls.rs`): the
   content holds the declarations its emission can read, not one hash of
@@ -2989,7 +2983,7 @@ object files.
   `Module::inst`, which records it. A stored unit keeps each read
   instance's content and is reused only while each is unchanged, as
   `try_mark_green` checks a work product's dependencies.
-- Summary reads (#2826): a release unit's emission reads its callees'
+- Summary reads: a release unit's emission reads its callees'
   release summaries through the environment (`lent_mask`, the
   return-loan layouts, `call_writes`, `param_fields`) and some checked
   bodies. The store records each such query with its answer, as
@@ -3013,7 +3007,7 @@ table and static layout).
 ### 23.42 Tail Calls
 
 A release build lowers a call its function returns at once as
-`return_call` or `return_call_indirect` (#2422), so a mutually
+`return_call` or `return_call_indirect`, so a mutually
 recursive pair, a dispatch loop or a chain of trait-object calls runs
 1,000,000 deep in one frame. It is an optimization, not a language
 guarantee, and it does not turn recursion into a loop. Dev keeps every

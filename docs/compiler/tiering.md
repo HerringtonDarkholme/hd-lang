@@ -1,7 +1,7 @@
 # Tiered Compilation And The Pass Architecture
 
 Part of the [compiler design](ARCHITECTURE.md). The pipelines are
-built in `crates/hd_opt` ([crates/hd_opt/DESIGN.md](../../crates/hd_opt/DESIGN.md));
+in `crates/hd_opt` ([crates/hd_opt/DESIGN.md](../../crates/hd_opt/DESIGN.md));
 this file gives the model behind it and the two pipelines. Numbers marked
 "estimate" are not measurements.
 
@@ -79,9 +79,8 @@ kept ([`types.arith.checked`](../../spec/lang/04-type-system.md#r-types.arith.ch
 
 ### 2.2 What It Runs
 
-- No planned body passes: the dev pipeline's planner plans nothing, so
-  collection does no plan work. Its TIR pass list is `liveness`
-  (`hd_opt::passes::DEV`).
+- No planned body passes: the dev pipeline (`hd_opt::passes::DEV`) sets
+  no pass flags, so collection does no plan work.
 - The TIR rewrites every build runs, in release's order: each instance
   is instantiated from its item's checked body, then the generated
   structure folds and the inliner run at its type arguments
@@ -90,7 +89,7 @@ kept ([`types.arith.checked`](../../spec/lang/04-type-system.md#r-types.arith.ch
   marked `@inline`; release considers every user function
   (`hd_opt::inline`).
 - Only the link passes valid code needs (`Module::finish_link`,
-  `hd_wasm/src/module.rs`; #2392). The fold of `std.rt` init constants
+  `hd_wasm/src/module.rs`). The fold of `std.rt` init constants
   (`fold_init_constants`) runs in every link, because the checked
   report's count audit reads them before the allocator's init runs. So
   does `coalesce`, because frame size bounds stack depth. The rest of the
@@ -112,15 +111,12 @@ Cranelift. It does not support `gc`, `function-references`,
 `exception-handling` or `tail-call` ([wasmtime proposals](https://docs.wasmtime.dev/stability-wasm-proposals.html)).
 hd's dev output needs none of them: it uses linear memory, and the engine
 turns GC off (`wasm_gc(false)`, `hd_run_wasmtime/src/engine.rs`). Release
-output lowers marked calls to `return_call` (#2422), so Winch could take
-dev modules only.
+output lowers marked calls to `return_call`, so Winch could take dev
+modules only.
 
-The wasmtime CLI compiles the 2.56 MB dev module of a generated 200k-line
-package in 0.83 s CPU with Cranelift at opt level 0 (5.1 MB of code),
-1.00 s at opt level 2 (4.7 MB), and 0.23 s with Winch (8.2 MB), so Winch
-compiles hd's output. It has not been run end to end: the CLI lacks hd's
-host imports, and `hd_run_wasmtime` has no Winch setting. Whether Winch
-becomes the dev tier is open.
+Winch compiles hd's dev output: on a generated 200k-line package it takes
+0.23 s CPU against Cranelift's 0.83 s at opt level 0. `hd_run_wasmtime`
+has no Winch setting; whether Winch becomes the dev tier is open.
 
 ### 2.4 Lazy Compilation
 
@@ -133,7 +129,7 @@ a test program's roots to the selected cases.
 
 ### 3.1 hd's Own Passes
 
-Built (optimized pipeline only):
+The optimized pipeline runs:
 
 | Pass | Unit | What it buys |
 | --- | --- | --- |
@@ -244,7 +240,7 @@ in every pipeline.
 `devirt_known` where the body calls a value, then `closure_spec`, and
 returns their `BodyPlan`. A body that calls nothing skips them. The
 order is fixed in code, so no pass declares what it reads or writes and
-nothing validates an order (owner, #2722).
+nothing validates an order (owner).
 
 - **Facts never go stale.** TIR is immutable and every decision is a new
   table, so there is no invalidation.
@@ -260,12 +256,12 @@ engine target (`V8`, `Wasmtime`, `Browser`) and the level (`Dev`,
 measurements found one best value for both engines
 ([crates/hd_opt/DESIGN.md](../../crates/hd_opt/DESIGN.md) §8); wasmtime's
 rows add `INLINE_COUNTS` and drop `cold_spill`. Keying by target, not by
-level alone, is better than the design: lowering that depends on the
-engine (the closure code field) has one place to live.
+level alone, gives lowering that depends on the engine (the closure code
+field) one place to live.
 
 ### 6.4 Keys And Determinism
 
-- **The pipeline key** (`Pipeline::key`) replaces the tier in every
+- **The pipeline key** (`Pipeline::key`) is part of every back-half
   key: `passes::VERSION`, the flags and the knobs. The pipeline's name
   and its target are not hashed, so two rows with equal content share
   cache entries. A `VERSION` bump misses every optimized pipeline; a

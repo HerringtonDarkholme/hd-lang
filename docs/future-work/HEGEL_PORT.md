@@ -54,10 +54,11 @@ and which of the three checks it serves:
 | leaked objects | case isolation | drops do not run (`flow.cleanup.panic`) | growth past the restart threshold restarts; allocation counted per failed case |
 | the final candidate | shrink validity | not affected | fresh final replay |
 
-**`heap-exhausted`.** It reaches `panic_with` at `lib/std/rt/alloc.hd:533`
-and `:605` and `lib/std/rt/memory.hd:330`, and `Helper::Panic`, which calls
-`PanicWith`, at `crates/hd_wasm/src/rt.rs` 3061, 3308 and 4081. A throwing
-`PanicWith` would make all six catchable.
+**`heap-exhausted`.** It reaches `panic_with` from two sites in
+`lib/std/rt/alloc.hd` and one in `lib/std/rt/memory.hd`, and
+`Helper::Panic`, which calls `PanicWith`, from five sites in
+`crates/hd_wasm/src/rt.rs`. A throwing `PanicWith` makes all of them
+catchable.
 
 **Heap limits.** The hard limit uses Wasmtime store limits and the Node
 memory maximum; a breach is `Trapped`. The restart threshold, min(64 MiB, a

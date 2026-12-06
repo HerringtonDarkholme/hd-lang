@@ -2,7 +2,7 @@
 
 `std.regex` measured on [rebar](https://github.com/BurntSushi/rebar)'s
 curated set and its regex-redux port, against Rust `regex`, PCRE2, Go and
-V8 through rebar's own runner programs (#2528). Rerun it from the
+V8 through rebar's own runner programs. Rerun it from the
 repository root, after `cargo build --release -p hd_command --features wasmtime`
 and `std-assets native` for that build, with Node 26.13.1 or newer as `node`:
 

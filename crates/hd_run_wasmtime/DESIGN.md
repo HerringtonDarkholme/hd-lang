@@ -281,7 +281,7 @@ the codecs generated from the ABI model (`host/gen/abi.ts`), built on
   call. A released slot's generation moves on, and a slot whose
   generations are spent retires, so no number is issued twice.
 - **Recursion.** A recursive struct or enum crosses through one encoder
-  and one decoder, each calling itself where the type recurs (#1550), so a
+  and one decoder, each calling itself where the type recurs, so a
   value crosses at any depth. An hd value at the boundary has no cycle:
   boundary-safe types hold no reference, closure or trait value, and value
   edges never close one (`crate::cycle` in `hd_wasm`). A package

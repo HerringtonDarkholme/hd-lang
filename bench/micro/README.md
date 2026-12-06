@@ -22,7 +22,7 @@ since hd module paths are identifiers.
 
 ## String and collection cost audit
 
-The one-operation programs for #1208, #1244 and #1696 are separate from the five routine
+The one-operation cost programs are separate from the five routine
 microbenchmarks above, so they do not expand the metrics manifest or CI. Run all of them, or
 name a subset:
 

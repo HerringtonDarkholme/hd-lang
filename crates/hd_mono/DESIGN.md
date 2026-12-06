@@ -1,4 +1,4 @@
-# New Compiler Design: Back Half, Codegen
+# Back Half, Codegen
 
 Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 
@@ -58,8 +58,8 @@ no IDs, no thread counts. Link folds byte-identical functions (§13.7).
 
 | Stage | Input | Output | Unit | Parallel | Cached | Key |
 | --- | --- | --- | --- | --- | --- | --- |
-| Collect | program roots, TIR of reachable modules, impl tables | the instance set, the import set, the type set | program | one task; in release the ownership passes run one call-graph level of components at a time on the task's threads (#2383) | inside `link` | none |
-| Link | the instance set and its owned bodies | one Wasm module with its custom sections | program | one task: emission serial; the per-function cleanups of `Module::finish` on the task's threads (#2383) | `link` | §13.10 |
+| Collect | program roots, TIR of reachable modules, impl tables | the instance set, the import set, the type set | program | one task; in release the ownership passes run one call-graph level of components at a time on the task's threads | inside `link` | none |
+| Link | the instance set and its owned bodies | one Wasm module with its custom sections | program | one task: emission serial; the per-function cleanups of `Module::finish` on the task's threads | `link` | §13.10 |
 | Compile (outside the task graph) | Wasm bytes, engine config | wasmtime's module | program and pipeline | no: one thread per module | Cranelift's code per function, in `clpack` entries (docs/compiler/engines-and-test-runner.md §18.2) | the module bytes and wasmtime's compatibility hash |
 | Instantiate and run | precompiled module, host | outcome, output | run or test case | test cases in parallel | no | none |
 
@@ -91,12 +91,12 @@ pub enum ExtTask {   // hd_sched
                           reachable in the use graph)
   ```
 
-  Built: each module's content hash is its bodies' TIR hashes, its init
+  Each module's content hash is its bodies' TIR hashes, its init
   summary, its encoded items, and its test registrations without their
   positions. Linking reads all four. A trait's methods are a profile
   handle's imports, a struct's fields its boundary codec, and a
   registration's `ignore` drops a case, and an edit to any of them can
-  leave every TIR hash as it was (#316). The runtime profile's trait
+  leave every TIR hash as it was. The runtime profile's trait
   list is not in it: only checks read the list, under their own keys.
 
   A hit names the `link` entry directly. Collection, emission and
@@ -221,8 +221,8 @@ Panics run no suite: a panic is a trap
   A member's handle `Field[S, F]` is a reference to its `FieldRecord`,
   which the body stores in a local's cell; a handle body's cells live in
   static data, behind a zero count word, so the handle is one address no
-  count changes (#889). A variant's handle, a member directory and each of
-  its keys are references to records built the same way (#895).
+  count changes. A variant's handle, a member directory and each of
+  its keys are references to records built the same way.
   Building it reads its facts, so a member fact runs when its handle is
   first built ([`annot.fact.eval.lazy`](../../spec/lang/14-annotations.md#r-annot.fact.eval.lazy)).
   The owner is the struct or enum
@@ -243,7 +243,7 @@ Panics run no suite: a panic is a trap
   type's pattern), a member line whose list is not a list literal (a
   `List[dyn Any]` value has no conversion to `Facts`' `dyn Inspectable`
   items), and the shared data of a generic enum. Doc comments are not
-  carried (`doc` is `.None`). As built, a facts body runs at each read,
+  carried (`doc` is `.None`). A facts body runs at each read,
   as `facts_of`'s does, not through the first-read getter above, so a
   panic in it keeps its own category.
 - **Test registrations.** A `TestCase` body evaluates its registration
@@ -282,7 +282,7 @@ Requirement rows never become type arguments
   (`req.poly.one-body`). The open row is a reserved canonical
   placeholder (`hd_types::CANON_MARKERS`), a finished type that a cache
   entry stores (`hd_types::wire`), so a row-polymorphic instance's owned
-  body and emitted unit are stored as any other instance's are (#2826). Trait-owner arguments, including `Self`, stay
+  body and emitted unit are stored as any other instance's are. Trait-owner arguments, including `Self`, stay
   in instance keys because they select the implementation.
 - **Own providers.** A provider pair whose provider is `NONE` passes the
   enclosing sub-body's own provider for that key, exactly as
@@ -340,7 +340,7 @@ separate from the profile:
 - The driver takes the profile as a build input (`Packages::build_profile`,
   checked for every goal but a program), and the emitter reads it through
   `ProgramEnv::build_profile`. `prog_key` holds it, so a
-  debug and a release build never share code (#15).
+  debug and a release build never share code.
 - The **pipeline** is not observable: dev or optimized. It decides which
   optimization passes run and the Cranelift setting. A program's output,
   panic categories and sites, effect order, `is` and type ids are the
@@ -629,7 +629,7 @@ growing type) has no finite instance set.
   Supertrait slots are never copied, so a diamond such as
   `Error < Display & Inspectable` shares one `Display` vtable. A
   coercion to a trait value never allocates a vtable.
-- **Only called methods keep a slot** (#2415, #2420). A slot is read
+- **Only called methods keep a slot**. A slot is read
   only by a call through a trait value (`Target::Dyn`, a function
   reference's adapter included), so a method that no such call in the
   program names gets no slot in any table of its trait, and no
@@ -745,7 +745,7 @@ There are no variadic generics. Tuples are ordinary types:
   elements `_0`, `_1`… (`annot.tuple.members`), and a rest element is its last member, of type `List[T]` (`annot.tuple.rest`). No body is
   generated per arity; one is generated per tuple type that a program's
   instances reach.
-- **As built.** The row answers every tuple type, with no mode:
+- **The tuple row.** It answers every tuple type, with no mode:
   rows read no context, so their memo entries must not depend on who
   asks. Checking never asks it at a concrete tuple, since `Structure` is
   named only inside a template (`annot.structure.named-positions`), where
@@ -774,7 +774,7 @@ There are no variadic generics. Tuples are ordinary types:
 
 ### 13.7 Merging Byte-Identical Functions
 
-Built (#2619): `Link` folds two functions whose bodies would encode to
+`Link` folds two functions whose bodies would encode to
 the same bytes, as a linker's safe identical-code folding does
 (`crates/hd_wasm/src/module/fold.rs`). Every reference to the other then
 names the representative.
@@ -856,7 +856,7 @@ printed:
 So a comment edit above a panic changes the line it reports and nothing
 that is compiled or cached.
 
-**`layout_hash` as built.** It hashes `canon(T)` and the
+**`layout_hash`.** It hashes `canon(T)` and the
 declarations of every item `T` names and of every item their declared
 types name (fields, payloads, trait method signatures), however far, not
 the instances' descriptors: an instance's layout reads only those, at
@@ -867,7 +867,7 @@ payload at growing arguments (`E[List[T]]` in `E[T]`) included. The
 declarations `T` reaches enter as one Merkle hash over `T`'s parts
 (`reach_hash`: the declaration hash of the item its constructor names,
 then each part's reach hash), memoized per type for the build, so each
-distinct type is hashed once however deep a nest of them is (#1915).
+distinct type is hashed once however deep a nest of them is.
 
 ### 13.9 What Instances Cost
 
@@ -1055,13 +1055,11 @@ generates `impl Display for E`, `impl Error for E`, and one
 as ordinary implementations under ordinary coherence and overlap
 (`annot.error.ordinary`, `annot.error.hand-written`).
 
-Neither alternative source fits. A `std.error` template in the style
-of tuple templates (§13.6) cannot see the variant payload names, the
-shared fields, or the interpolated message scopes the messages are
-checked in (`annot.error.message.checked`). Compiler-supplied solver
-rows (crates/hd_check/DESIGN.md (trait solver) §3.9) answer whether a sealed trait holds, not how to render
-this variant's message or wrap that payload — and `Display`/`Error`/
-`From` are not sealed. So each `@error` site generates its bodies:
+No `std.error` template writes them: a template (§13.6) cannot see the
+variant payload names, the shared fields, or the message scopes
+(`annot.error.message.checked`), and compiler-supplied solver rows
+answer only whether a sealed trait holds. So each `@error` site
+generates its bodies:
 
 - `Display::to_string`: a match over the variants. Each arm builds
   its interpolated message (`annot.error.message.*`); a transparent
@@ -1087,7 +1085,7 @@ of a small match, plus the pooled message literals — all shared
 across call sites at the same instantiation and folded when identical
 (§13.7).
 
-**As built.** Resolve lowers each error type's
+Resolve lowers each error type's
 headers as ordinary impls (`ImplKind::Error` in `hd_resolve`), and the
 checker writes their bodies directly (`hd_check/src/error.rs`) rather
 than instantiating a std template: a message needs its variant's scope
@@ -1128,7 +1126,7 @@ by the method name for the explicit `checked_*`/`wrapping_*`/
 `types.arith.always`). Cache entries are per profile: debug-checked
 and release-wrapped sequences never share a cache entry.
 
-As built: the operators carry the widths. Casts, `<<` and `~`
+The operators carry the widths. Casts, `<<` and `~`
 end canonical; a 64-bit `*` is checked by dividing the product back,
 and a 64-bit `MIN / -1` is tested before `i64.div_s`. The `std.num`
 methods stay ordinary hd over those operators, as
@@ -1136,7 +1134,7 @@ methods stay ordinary hd over those operators, as
 Native sequences would need spec-named intrinsics, a later speed
 item.
 
-As built: `PrimOp::Pow` is one `Prim`. An integer base runs
+`PrimOp::Pow` is one `Prim`. An integer base runs
 square-and-multiply over the exponent widened to 64 bits, with each
 product the checked multiply above; a square is made only while exponent
 bits remain, so no product exceeds the final magnitude and a result in
@@ -1150,7 +1148,7 @@ f64 power and narrow. Both are the musl libm 1.2.5 ports, with
 IEEE 754 clause 9.2 special cases and results within 1 ULP. No host import
 is involved, so every host gives the same bits apart from NaN sign/payload.
 
-As built: floats use the instructions of their own width, so
+Floats use the instructions of their own width, so
 `f32` `+ - * /`, negation and the comparisons round once to `f32` and
 follow IEEE 754 for NaN, infinities and signed zeros. Floating `%` is a
 call of std's private `float_rem_f64` (`lib/std/num.hd`), C `fmod`:
@@ -1274,4 +1272,4 @@ those rows are ordinary declared parameters, not capabilities installed by
 a host. `collect` keeps its executable root, boundary discovery and joined
 REPL behavior unchanged. The driver selects the fixture's source-defined
 functions and methods and reports uninstantiated generic definitions; the
-collector does not know the fixture file format (#663).
+collector does not know the fixture file format.

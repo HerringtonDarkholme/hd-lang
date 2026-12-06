@@ -1,9 +1,8 @@
 # Future Work
 
-These documents cover deferred, undecided, or not yet applied work outside
-the accepted language specification. Accepted language behavior belongs in
-the [formal specification](../../spec/README.md), which is authoritative. Once
-a record is applied or superseded, it is deleted.
+These documents cover designs that are not built yet. Language behavior
+belongs in the [formal specification](../../spec/README.md), which is
+authoritative. Once a record is built or dropped, it is deleted.
 
 ## Direction
 
@@ -14,11 +13,10 @@ action at a distance.
 
 ## What Remains
 
-Parked work is labelled `parked` on its own GitHub issue; the old index #833
-is closed.
+Parked work is labelled `parked` on its own GitHub issue.
 
 - [Hegel Port](HEGEL_PORT.md): the property engine's chosen design, and its stages 4 (in-instance reuse) and 5 (database and health checks).
-- [Standard Library](STDLIB.md): the #350 bar and the shared module convention.
+- [Standard Library](STDLIB.md): the bar std meets and the shared module convention.
 
 No native backend is planned, and no direct TLS streams are planned.
 The owner names LLVM as a later need; lowered TIR
@@ -27,7 +25,7 @@ keeps TIR ready for it.
 
 The compiler's design is in
 [docs/compiler/ARCHITECTURE.md](../compiler/ARCHITECTURE.md). Built
-designs leave this folder for it: counts per instance, pointer loans and
+designs live there: counts per instance, pointer loans and
 raw buffers are [docs/compiler/ownership.md](../compiler/ownership.md),
 lowered TIR is [docs/compiler/tir-v2.md](../compiler/tir-v2.md#lowered-tir-what-a-backend-reads),
 `std.simd`'s lowering is [docs/compiler/lowering-catalog.md](../compiler/lowering-catalog.md#simdt-n-and-maskt-n),

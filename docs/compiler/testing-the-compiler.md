@@ -1,4 +1,4 @@
-# New Compiler Design: Testing The Compiler
+# Testing The Compiler
 
 Part of the [compiler design](ARCHITECTURE.md).
 
@@ -67,9 +67,14 @@ fn duplicate(text: string) -> (string, string):
 ```
 
 `@dump` lists one or more of `tokens`, `tree`, `tir`, `own`, `wat`,
-`counts`, `layout`, `diagnostics`, or `stdout`. `diagnostics` lists every
+`counts`, `layout`, `diagnostics`, `spans`, `fixed`, `stdout`,
+`functions`, or `tests`. `diagnostics` lists every
 diagnostic of the case's `Analyze` build as
-`severity: file:line:column: code: message`, in source order. `stdout`
+`severity: file:line:column: code: message`, in source order. `spans`
+shows each diagnostic's code, primary span and the text it covers.
+`fixed` applies the fix-its as `hd check --fix` plans them and shows the
+edited source and its diagnostics. `tests` builds the `tests:` blocks as
+`hd test` does and shows the test plan and each result. `stdout`
 builds the program from `pub fn main` on the dev pipeline, runs it on the
 Node host, and shows its exit status, standard output and standard error,
 or its diagnostics when it does not build. `@build` is optional: engine targets are `v8`
@@ -144,7 +149,6 @@ cargo test -p hd_check --test stages
 cargo test -p hd_syntax --test all stages::
 ```
 
-The previous combined container format and its parser are retired.
 Execution assertions stay in conformance; stage dumps do not replace a
 runtime oracle.
 

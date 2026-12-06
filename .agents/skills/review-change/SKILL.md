@@ -7,9 +7,9 @@ description: Review a compiler, std or spec change before it merges - refuse a n
 
 A change merges when the spec says it is right, not when its own test
 passes. A narrow fix that turns one test green and leaves the rule broken
-for the next form is how the codebase got its backlog: on 2026-11-15 one
-night's lanes found 30 bugs, most in forms no test had ever tried, and
-three were caps added by fixes merged that week.
+for the next form is how a codebase gets a backlog: of 30 bugs one
+night's lanes found, most were in forms no test had tried, and three
+were caps added by narrow fixes.
 
 ## Refuse These
 

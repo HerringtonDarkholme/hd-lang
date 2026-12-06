@@ -1,4 +1,4 @@
-# New Compiler: Type Checking
+# Type Checking
 
 Notes marked "Implementation differs" say where the code does less than
 this design.
@@ -20,7 +20,7 @@ these sections of [COMPILER_DESIGN.md](../../docs/compiler/design-overview.md):
 - [§6 Scheduler](../hd_sched/DESIGN.md#6-scheduler-and-task-graph) and
   [§8 Determinism And Soundness Tests](../../docs/compiler/testing-the-compiler.md#8-determinism-and-soundness-tests).
 
-The trait solver has its own design, [crates/hd_check/DESIGN.md (trait solver)](#new-compiler-the-trait-solver).
+The trait solver has its own design, [crates/hd_check/DESIGN.md (trait solver)](#the-trait-solver).
 Section 1.6 states the interface between the two.
 
 ## How To Read This
@@ -112,7 +112,7 @@ no collection copy: a copy of a list or a map is a count of its buffer,
 which the backend takes as any address's count (`rt:retain_known`), and
 a change makes a shared buffer its own first.
 
-**Conflicting access (#2137).** `ref.elem.conflict` is checked once, on
+**Conflicting access.** `ref.elem.conflict` is checked once, on
 TIR loans, by the exclusivity pass (`dep_results/constraints/exclusive.rs`).
 An element reference's loan conflicts with a length change of its
 collection, or of a place holding it, while a binding that holds the
@@ -144,7 +144,7 @@ pub enum TyData {              // the decoded view; owned
     Prim(Prim), Never, Poison, // void is the empty tuple, `Ty::VOID`
     Adt(AdtId, TyList),        // a declared struct/enum (Option and Result
                                // included), or an anonymous product (tuple,
-                               // with its rest flag) or sum (union) (#1306)
+                               // with its rest flag) or sum (union)
     Fn { params: TyList, result: Ty, row: RowId, suspends: bool, inputs: Inputs },
     TraitValue { def: DefId, args: TyList, bindings: Vec<(DefId, Ty)> },
     Param(ParamRef),           // declared, rigid; never inferred
@@ -158,9 +158,8 @@ pub enum TyData {              // the decoded view; owned
 ```
 
 - **`Mut` is internal.** No type starts with `mut`
-  (`grammar.type.no-mut`). The checker still gives a list literal a `Mut`
-  type and marks `&mut` with an inner `Mut` (section 8.1); #1443 deletes
-  it.
+  (`grammar.type.no-mut`). The checker gives a list literal a `Mut`
+  type and marks `&mut` with an inner `Mut` (section 8.1).
 - **Projections name their item.** `Assoc` holds the associated type's
   own `DefId` and the trait reference, so `<S as Add[i32]>::Out` and
   `<S as Add[i64]>::Out` are different types.
@@ -595,18 +594,17 @@ unifies with
 its body never chooses a candidate, and an error in it is the call's one
 error. This is rustc's order: a closure body is checked once and the
 pending obligation is solved after. Nested closure calls cost their depth
-times the candidates, not (k+1)^depth (#2620). The other arguments that
+times the candidates, not (k+1)^depth. The other arguments that
 need the expected type (contextual variants, `if`, `match` and block
 expressions, empty collections, and collections holding one) are checked
 once per candidate. Every trial charges fuel through the expressions it
 checks.
 
-**The per-site trial memo.** Nested calls multiply trials, so each call
-site would keep its trial outcomes keyed by the call's node, the
-candidate's index and the canonical expected and argument types. Not
-built yet, and parked with perf work (owner). Until then nested instantiation choices whose outer
-candidates repeat the inner context cost sites × candidates per level,
-and fuel ends the worst cases.
+**Nested trials.** Nested instantiation choices whose outer candidates
+repeat the inner context cost sites × candidates per level, and fuel ends
+the worst cases. A per-site trial memo, keyed by the call's node, the
+candidate's index and the canonical expected and argument types, is
+parked with perf work (owner).
 
 **Operators.** `a op b` follows
 [Operator Traits](../../spec/lang/05-expressions.md#operator-traits):
@@ -618,8 +616,7 @@ and fuel ends the worst cases.
    types the operator. Two different numeric types are `type-mismatch`,
    or `mixed-signedness` across signedness.
 3. Otherwise the left operand's type selects the impl: the trait call
-   `Op::[R]::m(a, b)`. Operators do not use the instantiation choice yet;
-   see #40.
+   `Op::[R]::m(a, b)`. Operators do not use the instantiation choice.
 4. The emitted TIR is the trait `Call` (or a `Prim`), with the
    evaluation order left, right, call.
 
@@ -1001,9 +998,9 @@ callee's row now, so the callee's body is checked first (`results::row_now`).
 A non-public function or inherent method without a `$` clause has an
 inferred row
 ([`req.row.omitted.inferred-private`](../../spec/lang/11-requirements-and-suspension.md#r-req.row.omitted.inferred-private)).
-As built, rows are solved during M1, before the module's items are
+Rows are solved during M1, before the module's items are
 written, with no pending rows in types or TIR:
-[crates/hd_tir/DESIGN.md §4.13.1 "M3: inferred rows, as built"](../hd_tir/DESIGN.md#4131-task-structure-per-module)
+[crates/hd_tir/DESIGN.md §4.13.1 "M3: inferred rows"](../hd_tir/DESIGN.md#4131-task-structure-per-module)
 is the reference. In short:
 
 1. The body's `Inferred` frame collects its own keys. A call of a
@@ -1357,7 +1354,7 @@ drive(f):  an explicit stack, from [f]
   path, and a read of one of them closes a cycle. Rows settle when the
   stack holds no waiting callable; before that a row on the path waits
   for its first member anyway. Native depth stays one for any length of
-  cycle or chain (#1824).
+  cycle or chain.
 
 ### 9.3 Cost
 
@@ -1483,7 +1480,7 @@ or check order.
 
 ### 11.2 Running Out
 
-When fuel runs out inside a body, the design reports `item-too-complex`
+When fuel runs out inside a body, the checker reports `item-too-complex`
 on the item, once, keeps the diagnostics reported before, poisons the
 body and its M1 result, and replaces its TIR with a single poison value.
 
@@ -1533,7 +1530,7 @@ Other limits:
 | a 10,000-arm literal, tuple or struct match | quadratic usefulness | one usefulness pass over the matrix (section 7.2) |
 | a 50,000-arm literal match | a decision step per arm filtering every row left, one native frame per arm | a literal column is partitioned by value once, and the tree is built from a work stack (section 7.2) |
 | wide tuple patterns with nested enums | exponential usefulness | the match work limit, `match-too-complex` |
-| nested instantiation choices, `a.add(b.add(c.add(...)))` | trials multiply | the head prefilter; arguments inferred once outside trials; the trial memo (#49); fuel |
+| nested instantiation choices, `a.add(b.add(c.add(...)))` | trials multiply | the head prefilter; arguments inferred once outside trials; fuel |
 | many pending goals | quadratic retries | a statement settles only its own goals |
 | huge rows | quadratic set operations | sorted key lists |
 | an ill-typed version of each of the above | Swift's slowest cases are errors | poison stops cascades |
@@ -1712,7 +1709,7 @@ a run-time loan table, and a conflicting access through a counted
 reference panics `borrow-conflict`; a program with no such binding emits
 no table.
 
-# New Compiler: The Trait Solver
+# The Trait Solver
 
 Notes marked "Implementation differs" say where the code does less than
 this design.
@@ -1861,7 +1858,7 @@ TyData::Assoc { assoc: DefId, trait_: DefId, self_ty: Ty, args: TyList }
   `I < NamedSupplier` names `Supplier`'s `Item` item and the `Supplier`
   reference
   ([`trait.binding.name-reach`](../../spec/lang/09-traits.md#r-trait.binding.name-reach)).
-- `self_ty` may keep an internal outer `Mut` (#1443); impl matching
+- `self_ty` may keep an internal outer `Mut`; impl matching
   strips it.
 - Types reach the solver with aliases expanded. Newtypes stay nominal.
 - Trait argument defaults are filled before the goal is formed
@@ -2007,15 +2004,14 @@ Add[?0]` may be answered by `impl Add[Cents] for Money` in the unit that
 declares `Cents`
 ([`trait.own.argument`](../../spec/lang/09-traits.md#r-trait.own.argument)).
 `Instantiations` and the trait part of `Methods` are the same case with
-every argument open. The fix is a **candidate directory**: per impl
+every argument open. They read a **candidate directory**: per impl
 universe, the `arg_impls` rows of its units, merged and grouped by
 trait and head key (`UniverseImpls`). A goal with an open argument (a
 variable, a placeholder or poison) reads the trait's directory rows for
 its target head key.
 
-Computing `arg_impls` from the frozen table once per run, rather than
-storing a section in the interface, is equal to the design: nothing
-persists the directory, and the unit's `api_hash` already covers the
+`arg_impls` is computed from the frozen table once per run, not stored
+as a section in the interface: nothing persists the directory, and the unit's `api_hash` already covers the
 impl's head, so the `check` key changes when an argument-owned impl is
 added in a unit of the closure
 ([crates/hd_resolve/DESIGN.md §4.10](../hd_resolve/DESIGN.md#410-unit-interface-construction)).
@@ -2175,8 +2171,8 @@ bodies are not. `hd_check::header` asks each supertrait `Implements` goal
 through `TableSolver` under the item's environment, with the unit's
 closure universe and no own table. The findings are cached in one `graph`
 entry per unit keyed by `hdr_key`. Supertrait bindings are not asked
-as `Project` goals, and an `Overflow` in a header goal reports nothing
-yet; see #192.
+as `Project` goals; an `Overflow` in a header goal is
+`trait-resolution-depth` at the use, as in a body.
 
 ### 3.8 What A Goal May Teach The Checker
 
@@ -2225,7 +2221,7 @@ read declarations through `SolveCx::decls` (the sealed traits' ids, a
 type's declaration kind, a trait's supertraits), the same in every
 context of a run. `select` returns `Selection::Builtin` for them.
 
-Not built: a `Suspend` row (std declares no such trait); block-local
+There is no `Suspend` row (std declares no such trait); block-local
 declarations, which `trait.inspectable.not.local` excludes, do not exist
 in the compiler; `Inspectable`'s compiler-supplied `runtime_type` body is
 a panicking vtable slot (crates/hd_mono/DESIGN.md §13.6).
@@ -2358,7 +2354,7 @@ A projection `<S as Tr[A]>::Name` is the pool's `Assoc` type (section
    the key of the clauses before it. Equal lists get one `EnvKey`. A
    change drops the keys from the changed clause on, so no query reads a
    stale key, and a renewal links only the clauses after the longest
-   prefix still keyed (#2257).
+   prefix still keyed.
 
 Cost: linear in the size of the supertrait closure of the declared
 bounds, once per item.
@@ -2485,7 +2481,7 @@ unification; wildcard heads compare with compatible earlier heads.
   one task keyed by its sorted head hashes, so an edit reruns only the
   traits whose heads changed. A head hash is `H(head, rank)`: the rank
   decides which impl of a pair is reported, so swapping two overlapping
-  impls reruns the task. As built, the key is coarser (section 5.2).
+  impls reruns the task.
 - **A global index would be a shared mutable structure** built as units
   finish, and its state at a given moment would depend on the schedule.
   The owner tables are frozen with their unit, so a body can solve
@@ -2620,7 +2616,7 @@ module's method index (`hd_check::MethodIndex`), which maps a name to the
 available traits that declare it, so one goal is asked per trait with
 that name, not per available trait. A module's own items reach the index
 twice, as its own and again through its unit's interface; each
-declaration enters it once, so one trait is never two candidates (#346).
+declaration enters it once, so one trait is never two candidates.
 Inherent methods and the unavailable
 traits for the `use` hint are the checker's.
 
@@ -2714,9 +2710,8 @@ pub struct MemoEntry { answer: u32, height: u8, kind: MemoKind, heads: u16 } // 
   into append-only arenas with no lookup.
 - **Repeats take no lock.** The body table remembers each global slot
   the body used, so only a body's first ask of a global goal takes a
-  shard lock. The design's per-worker read-through table of 4,096 slots
-  in front of the shards is not built; not judged, since no measurement
-  shows the shard locks costing.
+  shard lock. No per-worker read-through table sits in front of the
+  shards: no measurement shows the shard locks costing.
 - **Not persisted.** A warm check rechecks only edited modules.
 
 ### 7.2 Depth Is Charged From The Use
@@ -2784,7 +2779,7 @@ on one run and fail on the next.
 
 | Limit | Value | Counted by | Diagnostic |
 | --- | --- | --- | --- |
-| proof depth | 64, fixed by the spec | heights (7.3) | `trait-resolution-depth` at the use, from bodies only (#192) |
+| proof depth | 64, fixed by the spec | heights (7.3) | `trait-resolution-depth` at the use, from bodies and headers |
 | body fuel | 2^24 steps per body | proof nodes, once per body (7.4) | see type checking §11.2 |
 | placeholders per goal | 255 | canonicalization | none: the goal is asked without the memo |
 | candidates in one answer | none | | none needed: bounded by the impls that exist |
@@ -2808,11 +2803,11 @@ input it is linear in:
 | shared subgoals | memoized children; each proof node charged once per body (rule TS-5) | distinct goals in the proof DAG |
 | impl lookup | head key bucket; the fast path for non-generic traits | candidates that share the head key |
 | open trait arguments | the per-universe candidate directory | argument-owned impls of that trait |
-| overlap | designed: ground heads hashed, generic heads in a discrimination tree; built: pairwise (section 5.2) | designed: total head size, plus reported overlaps |
+| overlap | heads indexed by the outer constructors of the target and first trait argument; only compatible candidates unify (section 5.2) | heads, plus the candidates that share a constructor key |
 | elaboration | once per item, one clause per trait reference | the supertrait closure |
 | canonicalization | one walk of the goal | goal size |
 | instantiation choice | prefilter candidates by the head of each known argument type before any trial; one trial per surviving candidate | surviving candidates |
-| nested trial chains | a per-call-site trial memo (#49) | distinct trial contexts |
+| nested trial chains | none; fuel bounds them (the per-site trial memo is parked) | sites × candidates per level |
 
 ## 8. Evidence
 

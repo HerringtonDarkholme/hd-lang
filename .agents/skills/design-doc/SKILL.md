@@ -9,9 +9,9 @@ First read [../shared-rules.md](../shared-rules.md)
 (`.agents/skills/shared-rules.md`). Those rules apply to every step below
 and win over anything here.
 
-Owner, 2026-10-25: "don't make the design doc fucking long, the
+Owner: "don't make the design doc fucking long, the
 organization should make human read easy", and "for stdlib stuff, submit
-signature and example usages". Owner, 2026-10-26: "keep design doc, keep
+signature and example usages". Owner: "keep design doc, keep
 signature and example, remove experiments". A design is read in five
 minutes. Depth goes to the back, never to the front.
 
@@ -61,7 +61,7 @@ docs/future-work/<topic>/
   trade-off in the doc ([shared rules](../shared-rules.md)).
 - Signatures follow the repo's rules: requirement rows, bang functions,
   receivers (`&self`, `&mut self`, `mut self`, value), error types with
-  `@error`, derives, and the stdlib bar (#350): typed by default, the 80%
+  `@error`, derives, and the stdlib bar: typed by default, the 80%
   ergonomic path plus atoms, no one-combination shortcuts.
 
 The PR description is three lines: what it proposes, the issue number,
@@ -70,7 +70,7 @@ and how to run the checks. Everything else is in the doc.
 ## The Design Doc
 
 File `docs/future-work/<TOPIC>.md`, linked from
-`docs/future-work/README.md`. Owner, 2026-10-26: "it is not just short, it
+`docs/future-work/README.md`. Owner: "it is not just short, it
 should move most important stuff at the top, study existing stuff down,
 stress test should not be skipped, also prior art should also have small
 code snippet to reflect their design and usage, in appendix".

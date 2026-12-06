@@ -27,7 +27,7 @@ them as **algebraic effects**, emulated with three pieces:
 - **Providers handle.** `$.with(Radio=earth, Clock=clock)` supplies them
   for one block, so tests and production differ only in providers.
 - **`!` suspends.** `fn!` and `f!(...)` mark one-shot suspension;
-  `join!`, `race!`, and `retry!` compose it.
+  `join!`, `race!`, and policies such as `retry` compose it.
 
 If you know Koka, OCaml 5, or Effect-TS, requirements are the effect rows
 and providers are the handlers.
@@ -121,7 +121,7 @@ track every target. The scripts are in [bench/metrics](bench/metrics/README.md).
 | From | hd takes |
 | --- | --- |
 | Rust | traits, `Result` and `?`, exhaustive `match`, explicit `mut` |
-| Effect | requirements and providers; `join!`, `race!`, `retry!` |
+| Effect | requirements and providers; `join!`, `race!`, the `retry` policy |
 | Python | indentation and keyword arguments |
 | Go | embedded structs, packages with minimal version selection, `defer` |
 | Swift, Kotlin | `T?` optionals |

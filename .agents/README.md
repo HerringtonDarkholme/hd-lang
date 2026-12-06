@@ -58,9 +58,9 @@ Markdown, so this works everywhere.
 
 ## Which Harness Reads What
 
-Checked on 2026-09-27 against the documentation below. Claude Code
-(2.1.283) and Codex CLI (0.156.1) were also checked by running them on a
-scratch repository.
+Checked against the documentation below. Claude Code (2.1.283) and
+Codex CLI (0.156.1) were also checked by running them on a scratch
+repository.
 
 | Harness | Reads `AGENTS.md` | Finds these skills | What it gets |
 | --- | --- | --- | --- |

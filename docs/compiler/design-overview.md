@@ -1,4 +1,4 @@
-# New Compiler: Detailed Design
+# Compiler: Detailed Design
 
 Part of the [compiler design](ARCHITECTURE.md).
 
@@ -124,7 +124,7 @@ Other necessary work is reported separately:
 
 - an edit to a top-level statement in a multi-module init group also
   reruns that unit's `InitOrder`;
-- any interface change reruns `Coherence` (§1.2);
+- any interface change reruns `Coherence` (§1.2).
 
 The target holds for an edit that changes no exported semantic
 information. Work that correctness needs is never skipped to meet it.
@@ -158,7 +158,8 @@ crates, and the back half (`hd_mono`, `hd_opt`, `hd_wasm`) depends on
    cache through `CacheStore`, work through the executor, and time
    through the supplied clock. The browser build then needs no stubs.
 4. **No `serde` in the compiler.** Blob and entry formats are
-   hand-written over `hd_base::wire`. `toml` parses manifests only;
+   hand-written over `hd_base::wire`. `toml` parses manifests only
+   (`hd_project` uses `serde` just to read a `toml::Table`);
    `serde_json` is used only by `hd_command` and `hd_run_wasmtime`.
 5. **The browser build compiles in CI:**
    `cargo build -p hd_syntax -p hd_web --target wasm32-unknown-unknown`.

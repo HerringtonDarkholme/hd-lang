@@ -151,8 +151,9 @@ measurement.
 
 ## Finding a hot spot without a profiler
 
-There is no profiler yet ([limitations](../reference/limitations.md)).
-Time sections with the monotonic clock. Reading it needs `$ Clock`, so
+On wasmtime, `hd run --engine wasmtime --profile` records a sampling
+profile for the Firefox profiler. Elsewhere, time sections with the
+monotonic clock. Reading it needs `$ Clock`, so
 time in `main` or add `Clock` to the row:
 
 ```text

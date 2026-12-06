@@ -21,7 +21,7 @@ not redeclare an earlier input's name (`cli.repl.redeclare.*`).
 | Redefinition? | None. Redeclaring a type, trait or alias is `duplicate-type`; a function or binding is `duplicate-binding` |
 | What is journaled? | Host-call results, wake batches, cancellations, and an input marker per input; nothing else is nondeterministic ([`req.determinism.depends`](../../spec/lang/11-requirements-and-suspension.md#r-req.determinism.depends)) |
 | Where is it recorded? | At the host call sites. No compiled hooks, so the same debug or release binary can be recorded and replayed |
-| When does the REPL replay? | Only to rebuild: a browser Stop of a busy input, a page reload, a share link, `:reload` after package files change, and the 1000-input bound |
+| When does the REPL replay? | Only to rebuild: a browser Stop of a busy input, a page reload, a share link, `:reload` after package files change, and restoring a checkpoint's active tail |
 | What if a rebuild diverges? | It keeps the longest prefix of inputs that check and replay identically; the first divergent input and every later one are dropped and reported. Host calls are never repeated live |
 | Later | Notebooks, simulation testing, metered stops |
 
@@ -111,8 +111,7 @@ One Wasm module per input, in one `Store`:
    through `hd.poll` and `hd.wake` as an entry.
 
 ```text
-prelude.wasm      cached per toolchain: runtime globals, panic globals, wake table, common std instances
-repl#1.wasm       imports prelude;          defines global prices, exports it
+repl#1.wasm       owns the memories, table and allocator; defines global prices, exports it
 repl#2.wasm       imports prices;           defines price, exports it
 repl#3.wasm       imports prices, Map.insert instance
 repl#4.wasm       imports price, dbg_text[u32]
@@ -122,8 +121,7 @@ One `Store` links every input, so a value built in input 1 flows into
 input 4 unchanged. With no redefinition a call always goes to one fixed
 item, so direct imports are enough. An input module's cache entries are
 keyed by its TIR hash plus the hashes of the symbols it imports, so a
-rebuild of the same inputs recompiles nothing. The prelude removes most of
-the first input's latency.
+rebuild of the same inputs recompiles nothing.
 
 ## 3. Redefinition
 
@@ -131,8 +129,8 @@ There is none. An input must not redeclare a name an earlier input
 declared (`cli.repl.redeclare.*`). Replacing a definition and replaying
 the session would silently change earlier outputs, diverge whenever the
 change alters a host call, can make earlier inputs ill-typed, and costs the
-whole session's CPU per edit. Shadowing and late binding were weighed and
-not adopted.
+whole session's CPU per edit. Shadowing and late binding are not done,
+for the same reasons.
 
 ## 4. The Journal
 
@@ -203,8 +201,11 @@ session; the playground keeps it in IndexedDB, written after each input.
 
 The journal grows with the bytes the host delivers plus about 10 to 20
 bytes per event; a typical session is under 1 MB. Each session has a cap
-(64 MiB on the CLI). Past it, recording stops and the REPL says once that
-the session can no longer be rebuilt; the live session continues.
+(64 MiB on the CLI, `hd_run::journal::SESSION_CAP`). In a linked wasmtime
+session the cap is a checkpoint threshold: a completed input that takes
+the active journal past it captures the memories and numeric globals
+and archives the rows so far, and a restore loads that image and replays
+only the active tail (`Checkpoint`, `hd_run_wasmtime/src/session.rs`).
 
 ## 5. Replay
 
@@ -268,9 +269,9 @@ rebuild(session, base'):                     ;; base' = the package snapshot to 
 The rebuild keeps the longest prefix that checks and replays identically;
 dropped inputs stay in the history for the user to enter again. Unlike
 GHCi's `:reload`, bindings whose inputs still check and replay survive.
-Same-code rebuilds recompile nothing. The CLI also rebuilds past 1000
-inputs, holding each run of joined inputs in one module to bound memory
-([REPL Decisions](#repl-decisions)).
+Same-code rebuilds recompile nothing. A `:reload` compiles a fresh base
+module holding the kept prefix, replays its recorded effects once with no
+live call, and adopts that instance for the next input.
 
 ## 7. Panics, Cancellation And Stops In The REPL
 
@@ -324,8 +325,7 @@ journal when it compresses to 16 KiB or less; with the journal the
 receiver sees the sender's exact output, without it the receiver runs the
 inputs live. A file without `main` runs as a script, as `hd FILE` does
 ([`module.init.script`](../../spec/lang/10-modules.md#r-module.init.script)).
-The JS host's session keeps one module per input and has no 1000-input
-bound.
+The JS host's session keeps one module per input.
 
 ## 9. Performance
 
@@ -334,38 +334,26 @@ against frozen interfaces, emitting a small module, Cranelift at
 `OptLevel::None`, and instantiating with pre-resolved imports.
 
 wasmtime frees no instance before its `Store`, so each kept input costs
-memory until the session rebuilds. A kept input measures about 89 KiB, and
-`long-session`'s bound is 100 KiB per input on 16 KiB pages, scaled by the
-page size. Past 1000 inputs the CLI rebuilds into joined modules: 200
-inputs rebuild in about 0.5 s, against 3.4 s with one module per input.
-Replay costs only the program's CPU; a row append costs tens of
-nanoseconds.
+memory. `long-session`'s bound is 100 KiB per input on 16 KiB pages,
+scaled by the page size. Replay costs only the program's CPU; a row
+append costs tens of nanoseconds.
 
 ## REPL Decisions
 
-The owner's decisions on the REPL step plan of #17.
+The owner's REPL decisions:
 
-- Q1: bare `hd` on a terminal opens the REPL; piped text runs a program; no `hd repl`.
-- Q2: an input's top level may make bang calls (a driver context, like `main!`'s body).
-- Q3: a kept input is accepted under 100 KiB; `long-session`'s bound is 100 KiB on 16 KiB pages, scaled by the page size; past a limit the session rebuilds from the journal.
-- Q4: the CLI REPL runs on wasmtime only.
-- Q5: `rustyline` (Ctrl-C at the prompt) and `ctrlc` (SIGINT while an input runs, for Stop and Cancel).
-- Q8a: inputs live outside every package folder. Q8c: the recorder sits at the host call sites. Q8e: the playground keeps one worker; Stop rebuilds from the journal.
-- Q8b: **no redefinition.** An input must not redeclare a name an earlier input declared: `duplicate-type` for types, traits and aliases, `duplicate-binding` for functions and bindings (`cli.repl.redeclare.*`).
+- Bare `hd` on a terminal opens the REPL; piped text runs a program; no `hd repl`.
+- An input's top level may make bang calls (a driver context, like `main!`'s body).
+- A kept input is accepted under 100 KiB; `long-session`'s bound is 100 KiB on 16 KiB pages, scaled by the page size.
+- The CLI REPL runs on wasmtime only.
+- `rustyline` (Ctrl-C at the prompt) and `ctrlc` (SIGINT while an input runs, for Stop and Cancel).
+- Inputs live outside every package folder. The recorder sits at the host call sites. The playground keeps one worker; Stop rebuilds from the journal.
+- **No redefinition.** An input must not redeclare a name an earlier input declared: `duplicate-type` for types, traits and aliases, `duplicate-binding` for functions and bindings (`cli.repl.redeclare.*`).
 - Late `Debug` and `Display` are accepted. A session counts as one module, so an input may implement `Debug` or `Display` for an earlier input's type. An implementation added after a type's value was shown does not change the printer already built for it; a type not yet shown uses the new implementation.
-- Derivation blocks and templates: a session counts as one module for `annot.block.module` and `annot.template.module`. An input may write `impl Debug for Point by Structure` for a type `src/lib.hd` or an earlier input declares. Member lines work the same way (#159); a type has one block with no trait in the whole session. A derivation built before a later block keeps the facts it saw.
+- Derivation blocks and templates: a session counts as one module for `annot.block.module` and `annot.template.module`. An input may write `impl Debug for Point by Structure` for a type `src/lib.hd` or an earlier input declares. Member lines work the same way; a type has one block with no trait in the whole session. A derivation built before a later block keeps the facts it saw.
 - `:share` is browser-only and stays outside the spec.
-- What a session builds (#159): an input builds only what its scope reaches, so a broken package file stops only the inputs that reach it. The driver builds, from the input's own module, the modules its uses reach and its session scope: the input before it, and `src/lib.hd` once the session holds it (`cli.repl.package.lib`, `cli.repl.uses.other`). `src/lib.hd` loads lazily, from the first input whose identifiers name one of the library's names, and stays held after that. With a broken `src/lib.hd`, `1 + 2` still runs, and `:reload` after the fix runs the library. `src/main.hd` and unreached modules are never read.
-- Rebuild past a bound (#228):
-  - **Trigger.** The CLI REPL rebuilds from its journal once more than 1000 inputs ran since it started or last rebuilt (`hd_run_wasmtime::REBUILD_AFTER`).
-  - **Reporting.** No `reloaded:` line; stopped and dropped inputs are still reported (`cli.repl.rebuild.stopped`, `.prefix`).
-  - **Linking.** Each run of consecutive inputs that joined the session is built as one module (`hd_driver::Packages::inputs_from`), which imports from the modules before it and exports every instance and global.
-  - **Replay.** Input N runs from the joined module's `hd.init.N` and `hd.poll.N`, with one shared `hd.wake` and `hd.cancel`, under its own `Input` and `End` rows.
-  - **Init order.** Each init runs in the input that first reaches its module, as it ran live.
-  - **Code identity.** A joined input's `Input` row names the joined module's hash.
-  - **Panics.** An input that panicked or exited is built alone and ends a run.
-  - **Fallback.** When an input no longer builds or replays, the rebuild starts again with one module per input; `:reload` takes the same path.
-  - **Website.** The JS host keeps one module per input and has no bound, so the web compiler leaves the joined build out (`JOINED_INPUTS`).
+- What a session builds: an input builds only what its scope reaches, so a broken package file stops only the inputs that reach it. The driver builds, from the input's own module, the modules its uses reach and its session scope: the input before it, and `src/lib.hd` once the session holds it (`cli.repl.package.lib`, `cli.repl.uses.other`). `src/lib.hd` loads lazily, from the first input whose identifiers name one of the library's names, and stays held after that. With a broken `src/lib.hd`, `1 + 2` still runs, and `:reload` after the fix runs the library. `src/main.hd` and unreached modules are never read.
+- Checkpoints, not a rebuild, bound a long session: past the journal threshold a completed input's memories and numeric globals are captured and the call rows archived (`cli.repl.checkpoint.*`). `:reload` prints `reloaded: N inputs replayed` and reports each stopped and dropped input (`cli.repl.rebuild.stopped`, `.prefix`).
 
 ## Sources
 

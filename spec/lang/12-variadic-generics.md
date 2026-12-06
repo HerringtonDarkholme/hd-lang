@@ -26,6 +26,3 @@ fn add(a: i32, b: i32) -> i32: a + b
 
 fn three() -> i32: call(add, 1, 2)
 ```
-
-> **Note.** Packs were removed by owner decision Q9 of batch 31, on
-> 2026-09-30.

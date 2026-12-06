@@ -1,6 +1,6 @@
-# New Compiler: Goals, Metrics And Feature Triage
+# Goals, Metrics And Feature Triage
 
-The owner's direction for the new compiler and CLI. The
+The owner's direction for the compiler and CLI. The
 [specification](../../spec/README.md) stays authoritative: nothing here is
 spec, and language decisions live there. Detailed design:
 [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -24,9 +24,9 @@ checking.
   (`hd_web`) and checks, builds and tests in a browser tab, on one thread.
   So the cache has a storage interface without a file system, checking
   works on one thread, and the host interface has a JS implementation
-  (`host/`). A threaded browser build is not planned (#189 closed).
+  (`host/`). A threaded browser build is not planned.
 - Generics are fully monomorphized. A method with its own type or row
-  parameter has no `dyn` slot, so nothing is erased (#1421).
+  parameter has no `dyn` slot, so nothing is erased.
 - Polymorphic recursion is a build error at the instantiation depth limit
   (`instantiation-too-deep`); there is no boxed fallback.
 - Link merges byte-identical functions after monomorphization
@@ -43,7 +43,7 @@ checking.
   cleanup passes valid code needs, as [tiering.md](tiering.md#22-what-it-runs)
   records.
 - The first release targets Wasm only, run on wasmtime inside `hd` or on
-  V8. No native backend is planned (#188 closed).
+  V8. No native backend is planned.
 - The compiler process has no memory cap. The shared cache defaults to
   10 GB with LRU eviction.
 - Release builds omit the standard `name` section. A module `hd build`
@@ -54,7 +54,10 @@ checking.
   result is registered for cleanup (`flow.using.*`,
   `flow.auto-closing.*`), not ownership. `defer(action)` is the std auto-closing call `std.ops.defer` (`std-ops.defer.*`), and
   its action is a `FnMut() -> void`, which cannot make a bang call.
-- No serializable closures in the first release; see #166.
+- Closures cross execution domains as crossing closures
+  (`fn!() -> T + Wire` or `+ Send`,
+  [Crossing Closures](../../spec/lang/07-functions.md#crossing-closures));
+  there is no durable store of closures.
 - Suspension lowering reserves no-op observability and replay hook points
   (crates/hd_wasm/DESIGN.md §14.7).
 
@@ -85,8 +88,7 @@ Each metric is an hd task, `tools/tasks/metrics-*.hd`
 ([bench/metrics/README.md](../../bench/metrics/README.md)). The owner's
 rules: every metric is checked by a script, with no AI and no agent run;
 a script only measures and reports, never writes to the repository or the
-program under test; a script takes any `hd` binary; no target comes from
-the deleted prototype.
+program under test; a script takes any `hd` binary.
 
 [Daily results](https://github.com/HerringtonDarkholme/hd-lang/tree/metrics-data#readme)
 show the current measurements, machine, changes since the previous run,
@@ -150,8 +152,7 @@ The artifact is the program built from the user's code.
 | `dead-code` | Wasm bytes per 1,000 lines; unused std excluded | no unused std in the binary |
 | `long-run-memory` | a simulated service for 10 minutes: heap over time, GC pauses, p99 latency of its request loop | flat after warm-up; pause and p99 reported |
 
-Rules that shape runtime work, from the performance roadmap of
-2026-10:
+Rules that shape runtime work:
 
 - An API that forces a cost no implementation can remove is a design
   bug, not a tuning task.
@@ -240,7 +241,7 @@ capability grants; symbolized backtraces in release builds.
   tracing, generated recording fakes, `hd test --coverage`, `hd lint`.
 - General inlining, escape analysis, profile-guided optimization, SIMD.
 - Data parallelism; until then the runtime keeps no global mutable state.
-- `hd bench`: not planned until real users (#184 closed).
+- `hd bench`: not planned until real users.
 
 **Dropped** (owner): `hd fuzz`; per-request arenas.
 
@@ -255,14 +256,16 @@ dependencies, `hd.sum` and workspaces; `hd add`, `hd remove`,
 
 **Later:** `hd build --target native | wasi | js`; embedding APIs for
 native hosts (the JS host boundary is
-[package host capabilities](package-host-capabilities.md), #51); hd
-libraries as Wasm components; offline and vendored mode; plugins and
-runtime code loading, which need a design pass.
+[package host capabilities](package-host-capabilities.md)); hd
+libraries as Wasm components; offline and vendored mode; plugins, which
+need a design pass.
+
+**Not planned:** runtime code loading.
 
 **Deferred** (owner): an API compatibility checker, `migrate` codemods,
 and a per-dependency capability audit.
 
-## Inherited Implementation Notes
+## Implementation Notes
 
 The spec decides behavior; these say how.
 
@@ -283,11 +286,9 @@ For the open literal variables of
 
 - Streaming HTTP bodies: not built; `std.http` reads a whole `Body`
   ([spec/std/http.md](../../spec/std/http.md)). The HTTP server is the
-  server SDK package (#266; [package host capabilities](package-host-capabilities.md)).
+  server SDK package ([package host capabilities](package-host-capabilities.md)).
 - The Wasmtime host resolves file operations relative to granted directory
   handles (`hd_run_wasmtime/src/fs/sandbox.rs`). The Node host
   (`host/node-fs.ts`) checks `coversPath`, then opens the path by name;
   Node has no `openat`. A symlink swapped between the check and open
   can escape the grant.
-- Runtime code loading: not planned; it was one of the ideas removed with
-  [#833](https://github.com/HerringtonDarkholme/hd-lang/issues/833), now closed.

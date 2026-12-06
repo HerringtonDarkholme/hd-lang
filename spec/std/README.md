@@ -83,8 +83,7 @@ a `char`, a list or a map, or are one machine operation on a number.
 
 **Scans.** These search the bytes of a string. Each has an hd reference body
 that defines its result, and an implementation may supply a faster body
-that gives the same result. The owner approved them in
-[#428](https://github.com/HerringtonDarkholme/hd-lang/issues/428).
+that gives the same result.
 
 | Primitive | Signature | Why it is a primitive |
 | --- | --- | --- |

@@ -100,6 +100,8 @@ Tools and front ends:
   the compiler.
 - `hd_testkit`: the determinism matrix, test scratch directories and the
   `KNOWN_FAILURES.tsv` reader (dev only).
+- `hd_node`: finds the pinned Node (`.node-version`) that tests run
+  (dev only).
 
 ## Invariants
 
@@ -115,9 +117,12 @@ Tools and front ends:
 - **The driver does no I/O of its own.** Sources, the cache store, the
   executor and the clock come from the caller, so `hd_command`, `hd_web` and
   the tests share one driver.
-- **`unsafe_code` is denied** workspace-wide. Four places allow it:
-  `hd_base`'s `AppendVec`, the wasm exports of `hd_web` and `hd_wat`, and
-  `hd_command`'s counting allocator (`work.rs`).
+- **`unsafe_code` is denied** workspace-wide. It is allowed per item only
+  where code touches memory or the OS directly: `hd_base`'s `AppendVec`;
+  the wasm exports of `hd_web` and `hd_wat`; in `hd_command`, the counting
+  allocator (`work.rs`), the load average, the Node job object
+  (`node_job.rs`) and the Wasmtime run; and in `hd_run_wasmtime`, running
+  compiled code, host replies, the native C providers and the code cache.
 
 ## Cross-Cutting Design Docs
 
@@ -140,7 +145,6 @@ Tools and front ends:
   the ownership passes and the inliner.
 - [ownership.md](ownership.md): counts per instance, pointer loans
   (model A) and raw buffers.
-
 - [live-execution.md](live-execution.md): the REPL, the execution journal
   and replay.
 - [package-host-capabilities.md](package-host-capabilities.md): `@host`

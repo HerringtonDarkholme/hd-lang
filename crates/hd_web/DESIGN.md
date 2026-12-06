@@ -205,9 +205,9 @@ browser must support the emitted multi-memory and multi-value features.
   `website/test/web-compiler-smoke.ts` (a gzip ceiling and a raw floor);
   that script records each raise and its cause. The build is all-z with fat LTO
   plus pinned Binaryen 132.0.0 `-O1 --duplicate-function-elimination`; the
-  owner accepts the slower compilation for the smaller download. On main
-  with the std extracted (run 46440926670) the compiler is 2,440,872 bytes gzip
-  and the std bundle 271,629. The owner treats 2 MB as good to have, not a
+  owner accepts the slower compilation for the smaller download. With the
+  std extracted, the compiler is about 2.4 MB gzip and the std bundle
+  about 270 KB. The owner treats 2 MB as good to have, not a
   blocker, and no size change may slow or grow the native compiler.
 - **Build work.** Binaryen adds about 21 seconds on a changed compiler.
   Its output is cached by the linked bytes, tool version, features and
@@ -218,8 +218,6 @@ browser must support the emitted multi-memory and multi-value features.
 - **Attribution.** LLD's map and per-crate/function bytes describe the
   linked module before Binaryen. The artifact labels that stage and records
   final download raw/gzip bytes separately; merging changes function indices.
-  The complete profile and pass comparison is on
-  [#1558](https://github.com/HerringtonDarkholme/hd-lang/issues/1558).
 - **Granularity:** one compile is one call. A playground program
   compiles in a few hundred ms cold, which the page's 15 s run limit
   covers, so the stepping scheduler (crates/hd_sched/DESIGN.md §6.2) can

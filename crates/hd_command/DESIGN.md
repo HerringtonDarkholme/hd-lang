@@ -1,4 +1,4 @@
-# New Compiler Design: Command Flows
+# Command Flows
 
 Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 
@@ -36,7 +36,7 @@ bodies are never parsed: interfaces come from syntax alone.
 
 A warm run reads only the source files whose stamps changed, through
 each source set's last-run record (crates/hd_cache/DESIGN.md §5.5). A
-warm run with no change replays its stored report instead (#1510): the
+warm run with no change replays its stored report instead: the
 key is `hd_driver::result_key` over the target's listed paths and
 stamps, with the scope, the FILE, the lint policy and the manifest's
 text; one lookup, no doc-test skim, source-allow parse, rendered docs
@@ -149,7 +149,7 @@ no FILE, no `-p` and no `--format`, as the Commands table and
    and nothing is written until the end.
 2. Check every entry as `hd check --all` does. Lint fixing reruns the same
    explicit lint policy and admits only rules whose edit is proven
-   behavior-preserving; today that is `redundant-let-mut`.
+   behavior-preserving: `redundant-let-mut`.
 3. Of each diagnostic, in output order, take its first `Exact` fix-it
    whose edits fit package source files, or a missing-capability fix
    that inserts grants into `hd.toml`. An overlapping edit waits
@@ -186,10 +186,10 @@ each edit is an anchor of its first token plus byte distances from it.
 - **`hd doc NAME`:** check the package the same way, then print one item,
   module or standard library entry to standard output and write no file.
 
-The design built interfaces only, with no bodies; `cli.doc.*` asks for
-the full check, so the built flow is the right one.
+`hd doc` runs the full check, not interfaces alone, because `cli.doc.*`
+asks for it.
 
-### 7.8 `hd repl`
+### 7.8 The REPL
 
 `hd` with no arguments on a terminal opens the REPL (`repl.rs`). It runs
 on wasmtime only.

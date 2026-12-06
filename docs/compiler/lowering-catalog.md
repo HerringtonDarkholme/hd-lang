@@ -1,4 +1,4 @@
-# New Compiler: Lowering Catalog
+# Lowering Catalog
 
 An index of how the linear-memory backend lowers each construct.
 

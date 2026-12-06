@@ -93,8 +93,8 @@ instance, after the folds and the inliner.
 **Fixed by the owner.** RC on wasm32 linear memory with the cycle
 collector, never Wasm GC. A reference is one thin address. Interior
 references carry no tag: a counted reference always refers to a whole
-object (#912), so a `*T`'s counts read the header (crates/hd_wasm/DESIGN.md
-§23.30, #988, #1444). Bounds-check elimination is separate (#711).
+object, so a `*T`'s counts read the header (crates/hd_wasm/DESIGN.md
+§23.30). Bounds-check elimination is separate.
 Compile time, memory, compiler size and cognitive load count as much as
 run time.
 
@@ -201,7 +201,7 @@ The passes write these; the checker writes none but the pointer loans.
 | `IsUnique` | a: place of a list or map | makes the collection's buffer the place's own: copies it when another holder shares it. Precedes every in-place change |
 | `Retain`, `Release` | a: the instruction whose value they count, b: a shared count record | a count the passes state: a copy's retain, an overwritten value's release, a borrowed result's retain, an operation's or a boundary's count (`own/counts.rs`) |
 | `MakeUnique` | a: an instruction, b: a count record | a deferred operation's uniqueness action |
-| `FlagSet`, `FlagClear` | a: place, b: local | set and clear the drop flag local b of move path a, a part of a local or a value in place (`own/drop_flags.rs`, #1420). Every init of a path sets the flags at and under it, a move or a repeated drop clears them; a `Drop` hook runs when its nearest flag and every flag under it hold. A cell's or frame slot's statement writes the flag slots of its layout instead of b |
+| `FlagSet`, `FlagClear` | a: place, b: local | set and clear the drop flag local b of move path a, a part of a local or a value in place (`own/drop_flags.rs`). Every init of a path sets the flags at and under it, a move or a repeated drop clears them; a `Drop` hook runs when its nearest flag and every flag under it hold. A cell's or frame slot's statement writes the flag slots of its layout instead of b |
 | `Box` | a: local, b: a box word | makes local a's cell where its scope starts (`own::storage::boxes`) |
 | `LoanBegin`, `LoanClose` | a: the loan's site or `LoanBegin` | run-time pointer loans, which the checker places from its lifetime regions (`own/loans.rs`; docs/compiler/ownership.md) |
 | `LoanEnd` | a: place | ends the pointer loans a whole value or local holds, with no release: the `Drop` of a value that holds only references that can own nothing (`own/plain.rs`) |
@@ -350,7 +350,7 @@ the buffer unique first: insertion puts an `IsUnique [*$0]` before it,
 which hoisting can move out of a loop. A whole-element store `xs[i] = v`
 is `Store [$0 [%1]] v`.
 
-A map value is a place too (decision E, #494; `ref.elem.map`,
+A map value is a place too (`ref.elem.map`,
 `types.coll.map-value.place`), with the key's entry in place of the
 index: `m[k].x = v` is `%e = Intrinsic MapEntry [%m %k]` and
 `Store [%m [%e] .x] v`, and `&mut m[k]` is `Ref mut [%m [%e]]`. A plain
@@ -412,7 +412,7 @@ The decision tree reads payloads as places: `.Circle(r) => r * r` on
 `Unwrap` of an optional is `Read [$0 as .Some .0]`. A match on an owned
 temporary (`match parse(text):`) roots its payload reads at the
 temporary, `[%3 as .Ok .0]`, which is what lets the move pass move one
-payload out and drop only the rest (#679).
+payload out and drop only the rest.
 
 ### `for` and `while`
 
@@ -478,20 +478,20 @@ reaches: a decoded body, and one collection generates (a supplied or a
 `dbg` body, a function reference's call body). A std body's owned form
 in a dev build is the same in every program, so the driver stores it
 and later builds decode it instead of running the passes again
-(`Run::owned_std_key`, #1423). A package body's owned form is stored
+(`Run::owned_std_key`). A package body's owned form is stored
 too, keyed by the body, the program's declarations and the build's
 settings, with the bodies the folds and the inliner read, each by TIR
 hash; a later dev build takes it while each still hashes the same
-(`Run::package_owned_key`, #2028). A generic instance's owned form is
+(`Run::package_owned_key`). A generic instance's owned form is
 stored the same way, keyed by its instance key and its generic body's
 TIR hash (a compiler-supplied member's by its family's hash), with the
 bodies its instance's folded and inlined form read
-(`Run::instance_owned_key`, #2106). A release build stores each
+(`Run::instance_owned_key`). A release build stores each
 component of the walk instead, keyed by its members' identities, keys
 and inlined hashes, with the callee-summary queries its passes made and
 their answers, as rustc's dep graph records a query's reads; a later
 release build takes it while every answer is the same and replays what
-the passes wrote (`own/reuse.rs`, #2826). After a body edit, the passes
+the passes wrote (`own/reuse.rs`). After a body edit, the passes
 run on the edited bodies, the bodies that read them or their summaries,
 and the instances of either.
 
@@ -508,7 +508,7 @@ owning it or walking its callees.
 - **Why after decoding, not in `ModuleFinish`.** At decode the program's
   layout facts are at hand (whether a type has counted leaves), and the
   passes run only on the bodies a program reaches: 231 of json's 2,335
-  checked bodies when this was decided. In `ModuleFinish` they would run
+  checked bodies when this was chosen. In `ModuleFinish` they would run
   on every body of every checked module.
 - **Fixtures.** The `tir` view shows checker output, and the `own` view
   (`hd_testkit`'s stage views) shows a body after the passes, so every
@@ -533,8 +533,7 @@ pub trait OwnCx {
 }
 ```
 
-These were designed as signature and layout facts, never another
-body's. `OwnCx` has about 45 methods, and in release they include callee
+Most are signature and layout facts; in release they include callee
 summaries ([the summary](#summary)).
 
 ### Data layout of the passes
@@ -624,11 +623,10 @@ Insertion is the naive, correct ownership of crates/hd_wasm/DESIGN.md
 3. **Locals.** An owned local gets a `Drop [$l]` after the statement of
    the innermost block holding all its accesses that holds the last one.
    A frame local's accesses include each use of a value that may point
-   into it (#1006,
-   `crates/hd_wasm/DESIGN.md` §23.38), and so do a cell local's
+   into it (`crates/hd_wasm/DESIGN.md` §23.38), and so do a cell local's
    (one a closure captures), since a reference into what the cell holds,
-   as a `UniqList` element's, takes no count of the cell (#1299,
-   `hd_tir::own::frame` rule 4). Parameters and captures live
+   as a `UniqList` element's, takes no count of the cell
+   (`hd_tir::own::frame` rule 4). Parameters and captures live
    in the sub-body's root block. A `Break` or `Continue` that leaves that block
    before the drop gets a `Drop` before it; the function's exit drops
    the rest through `exit_drops`.
@@ -643,7 +641,7 @@ Insertion is the naive, correct ownership of crates/hd_wasm/DESIGN.md
 6. **Element references.** A `Ref` of an element place gets `IsUnique`
    of its list places before it, outermost first, again after any index
    evaluation since its base was read. The reference counts nothing; the
-   list's holder lives until its last use (#1336 phase 10).
+   list's holder lives until its last use.
 7. **Collection copies.** A copy of a list or a map is a count of its
    buffer, which the backend takes as any address's count; the passes
    keep a parameter that a change reaches in place owned
@@ -704,8 +702,8 @@ deletes the place's `Drop`:
    reach live until its last use. A field move from a cell empties that
    field; the cell's whole drop remains to release the others.
 4. **References at last access.** A `Ref` of a celled local `$l` at its
-   last access takes `$l`'s count of the cell, and `$l`'s drop goes
-   (#701). A frame local's never does (#1006). A frame local's last
+   last access takes `$l`'s count of the cell, and `$l`'s drop goes.
+   A frame local's never does. A frame local's last
    whole read moves its slot's value out when the local's drop follows
    it, or when no use of what may point into the slot follows it on any
    path, drops aside: a second walk counts those uses as reads.
@@ -723,7 +721,7 @@ unknown. A place is empty before its first store, after a `move` and
 after a `Drop`; full after a `Store`. It joins at the ends of `If` and
 `Match` arms and at a loop head.
 
-1. A `Drop` of a certainly empty place goes (#677).
+1. A `Drop` of a certainly empty place goes.
 2. A `Store` into a certainly empty place becomes an initialization:
    no old value to drop.
 3. A local empty on every path to the exit leaves `exit_drops`.
@@ -731,15 +729,15 @@ after a `Drop`; full after a `Store`. It joins at the ends of `If` and
    no zeroing.
 
 `own/known.rs` builds rules 1 and 3. Rule 2 is `own/overwrites.rs`: a
-store known to find its place empty gets no `Release`. Rule 4 is built
-only for a place behind a `&mut` parameter (`own/place_moves.rs`,
+store known to find its place empty gets no `Release`. Rule 4 applies
+only to a place behind a `&mut` parameter (`own/place_moves.rs`,
 [Moves Out Of A Place](ownership.md#moves-out-of-a-place)), whose
 overwriting stores join rule 2's.
 
 A celled local needs no rule: its `Box`, right before the statement that
 declares it in the block holding every use (`own::storage::boxes`), makes
 the cell on every path that reaches a use, so every use reads the cell
-with no null test (#678, #2172).
+with no null test.
 
 Why it is sound: each rule removes work only on a place whose state is
 certain on every path; an unknown state keeps the drop, the zeroing or
@@ -747,7 +745,7 @@ the test.
 
 ### Hoisting
 
-Hoisting moves an `IsUnique` out of a loop (#653, #710). An `IsUnique`
+Hoisting moves an `IsUnique` out of a loop. An `IsUnique`
 of place `p` inside a loop moves to just before the loop, guarded by the
 loop's entry test so an empty loop copies nothing, when:
 
@@ -788,7 +786,7 @@ uniqueness check just resolved, preserving its ordinary bounds check.
 The same proof otherwise marks the loop's **stable list places**: a list place
 whose header nothing in the loop replaces. The pass records them in a
 side table, and the emitter keeps their buffer address and length in
-Wasm locals for the loop (#710). A list place whose length nothing in the loop changes,
+Wasm locals for the loop. A list place whose length nothing in the loop changes,
 though an `IsUnique` in it may copy the buffer, gets a row that keeps
 only the length. So does the whole of a local no reference, capture or
 kept read reaches, across calls that may write, which rule 3 refuses for
@@ -798,7 +796,7 @@ loop: the last instruction before the loop and the first after it that
 may change the list, found by one forward and one backward sweep over
 the body with the same per-instruction rule, so a length read past the
 first bound keeps its length through any statement around the loop that
-ends before the second (the counter proofs' question, #2175).
+ends before the second (the counter proofs' question).
 
 Why it is sound: a buffer made unique before the loop stays unique,
 since nothing in the loop can make a second owner (rule 2) and nothing
@@ -865,14 +863,13 @@ statement is that an LLVM backend could lower it as written.
 - **Layout** is `hd_layout`, shared by the passes and every backend:
   scalar leaves with offsets, rustc's field order and enum tag or niche
   choice ([lib.rs](../../crates/hd_layout/src/lib.rs)).
-- **Tail calls** (`own::tail`, release only, #2422): `Body::tail_calls`
+- **Tail calls** (`own::tail`, release only): `Body::tail_calls`
   lists the calls whose value the sub-body returns with nothing run
   after it and no argument into the frame; a backend lowers each as a
   jump where its own frame allows (`crates/hd_wasm/DESIGN.md` §23.42).
 - **What stays in the backend** (owner): the frame prefix,
   entry points and materialization, and the `ReadMode` facts it lowers.
-  Exits share cleanup through exit chains (#2820); step 7e is parked with
-  perf work (owner).
+  Exits share cleanup through exit chains.
 
 ## The inliner
 
@@ -898,7 +895,7 @@ generic local function's instance. The ownership passes then run on the
 combined body, so a `ListIter.next` inlined into a loop borrows its list
 like a hand-written index loop.
 
-Small requirement-row bodies use the same structural copy (#1394).
+Small requirement-row bodies use the same structural copy.
 `With` remains a lexical scope and its provider operands are relocated;
 `ProviderGet` carries its relocated key record into that scope. Known item
 references become direct calls using the caller's providers. Known literals
@@ -907,7 +904,7 @@ can copy their provider lookups too.
 This exposes the existing direct-provider ABI without a context allocation
 or lookup.
 
-A call of a generic local function is an ordinary call site too (#2222).
+A call of a generic local function is an ordinary call site too.
 Its value is the `Closure` that instantiates the lifted function (Swift's
 `function_ref`, the call its `apply`), directly or through a local stored
 once with it, as an item reference's is. The inliner keys the copy by the
@@ -937,11 +934,10 @@ apply. Explicit hints keep
 their specified copy limits. This follows the
 same structural integration used by [rustc's MIR inliner](https://doc.rust-lang.org/nightly/nightly-rustc/rustc_mir_transform/inline/index.html).
 
-One selection rule covers std, `std.rt` included (#1228: no
-runtime exception, and no inline hints in `lib/std/rt/`), and user callees
-(#856): a
-non-recursive callee fitting the size budget of 16 (`INLINE_LIMIT`). A body
-fits by its raw row count or by a lowering estimate (#1358). The estimate
+One selection rule covers std, `std.rt` included (no
+runtime exception, and no inline hints in `lib/std/rt/`), and user callees:
+a non-recursive callee fitting the size budget of 16 (`INLINE_LIMIT`). A body
+fits by its raw row count or by a lowering estimate. The estimate
 charges executable rows, labelled blocks and the inlined root's return
 scope. Plain suite wrappers cost nothing; call arguments and a returned
 value add binding costs. Reads, stores and branches retain their costs.
@@ -950,7 +946,7 @@ the existing raw-budget call boundary and its loan-end contract.
 Reference getters and proved argument promotion also qualify. In release,
 a small reader may keep shared references to unpromotable referents or
 Drop owners when it only reads through them and has no reachable write
-effect (#1346). A callee that takes `&mut` keeps its call boundary, with
+effect. A callee that takes `&mut` keeps its call boundary, with
 one exception: at a call in a loop, in release, a callee up to the `@inline`
 budget (`AUTO_INLINE_LIMIT`) that returns nothing and whose copy only moves
 scalars through plain memory, calling nothing but what never returns and the
@@ -987,53 +983,22 @@ The build profile also selects which ordinary bodies are candidates:
 a dev build copies std callees and user functions marked
 `@inline(.Auto)` or `@inline(.Always)` only, so other user code stays as
 written for stepping, stack traces and `dbg`; a release build copies
-every user function the rules admit. The budget was originally
-selected by counting raw rows: 16 let spectral_norm's `a(i, j)` (15 rows)
-be no call in a hot loop. The operation measure keeps that numeric budget
-while admitting small matches without discounting call-boundary work. A function marked
+every user function the rules admit. The budget of 16 lets
+spectral_norm's `a(i, j)` (15 raw rows) be no call in a hot loop; the
+operation estimate admits small matches without discounting
+call-boundary work. A function marked
 `@inline(.Never)` or `@cold` is copied nowhere
 ([`annot.inline.never`](../../spec/lang/14-annotations.md#r-annot.inline.never)),
 and each direct call of a `@cold` function goes through the function
 table, so V8 does not copy it either
 ([`annot.inline.cold`](../../spec/lang/14-annotations.md#r-annot.inline.cold)).
 
-The rule was tuned on the 18 programs of bench/study and
-bench/runtime/progs against JavaScript, on three V8 tiers (default,
-`--no-liftoff`, `--liftoff-only`), with Wasm bytes and json's release
-compile time. Limits of 8, 12, 16 and 20, each with reference
-parameters refused or allowed and with leaves required or not:
-
-- **Reference parameters** (#1399 28c, on all 32 programs and
-  the #1291 workloads, V8 and wasmtime). The rule above took setter-shaped
-  matmul from 41 to 28 ms and sieve from 73 to 51 ms on wasmtime, for 0.5%
-  more Wasm. Each limit costs something when dropped: everywhere rather than
-  in loops, 13 KB and no time; a callee that goes on calling, `Filter.next`'s
-  copy of `Map.next`, closures +29% and iter-pipeline +12% on V8; a callee
-  that touches a collection or counted value, route-search +3,036,300 count
-  operations, since the passes' rules for a `&mut` parameter do not cover a
-  copy's local that holds it; a callee that returns a value, such as a byte
-  cursor's `next`, nested-display +12.7% on V8's default tier, where `main`'s
-  loop stays in Liftoff, and dyn_iter -9%.
-- **Reference parameters** (the first tuning). Allowing them in a callee that calls on
-  copied `StringBuilder.push` (`&mut self`, which calls on) into
-  a loop: string_build 92 to 130 ms and map_count 121 to 138 ms on the
-  default tier, the same on the other two. Refusing them costs json
-  about 4 KB (+3.8%), as `&self` methods such as `Field.default` that
-  were copied are now functions; its run time moves within noise.
-- **Leaves.** Requiring a leaf as well changes no run time beyond noise
-  and adds bytes where a small wrapper of a call stays a call
-  (fannkuch_redux +31 B, nbody +33 B). Allowing reference parameters
-  in leaves only copies more of json's cold paths, such as
-  `Parser.unexpected` (+2.6 KB), for no run time.
-- **Limit.** At 12, spectral_norm's `a(i, j)` stays a call: 262 to
-  543 ms with `--liftoff-only`. 20 adds bytes (nbody +90 B) and no run
-  time. json's release compile time is the same at every limit
-  (0.33 to 0.34 s CPU, within noise).
-
-Against the earlier rules (std at 8 with references, user leaves at 16
-without), the geomean of hd over JS goes from 1.212 to 1.182 on the
-default tier, 1.128 to 1.105 with `--no-liftoff` and 1.616 to 1.566
-with `--liftoff-only`; hello's Wasm does not change.
+The limit was chosen on the bench/study and bench/runtime programs
+against JavaScript on three V8 tiers. At 12, spectral_norm's `a(i, j)`
+stays a call (262 to 543 ms with `--liftoff-only`); 20 adds bytes and no
+run time. Allowing reference parameters takes setter-shaped matmul from 41
+to 28 ms and sieve from 73 to 51 ms on wasmtime, for 0.5% more Wasm.
+Requiring leaves as well changes no run time and adds bytes.
 
 A release build inlines bottom-up: before a call's callee
 is measured, its own calls are copied into it as far as their callees
@@ -1051,20 +1016,20 @@ once per run. A copy inside a copy keeps its frame: its `Body::inlined`
 row is called at an anchor in the outer copy's row, so a panic reports
 each inlined frame.
 
-An explicit hint is measured on the declaration as written (#1235). Once that declaration qualifies, explicit hints inside its copy
+An explicit hint is measured on the declaration as written. Once that declaration qualifies, explicit hints inside its copy
 are honored even when their copies grow the outer copy past `@inline`'s
 automatic limit. `@inline(.Always)` remains unlimited.
 
 A copy's parameter bound from a binding local borrows it the way any
-binding local does, and does not stop that local from borrowing in turn
-(#667): in `for part in parts: n += part.len()`, the copied
+binding local does, and does not stop that local from borrowing in turn:
+in `for part in parts: n += part.len()`, the copied
 `len`'s `self` borrows `part` and `part` borrows the element, with no
 count per element. It is the borrow pass's local rule for a binding local
 read into another; the copy is not treated differently.
 
 The copy's `Store`s and its root's `Break`s join the caller's values to
 the callee's, so both sides must agree on types where a call lets them
-differ (#851). A call of a function returning `impl Trait`
+differ. A call of a function returning `impl Trait`
 has the opaque result type, while the copy, substituted by the call's
 type arguments, has the hidden one; so once a copy goes in, the caller
 opens its own opaque results too (`hd_mono::reveal`), as an instance

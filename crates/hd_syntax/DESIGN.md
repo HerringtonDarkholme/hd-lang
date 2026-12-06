@@ -182,9 +182,9 @@ pass. `precede` wraps a finished node through `forward_parent`;
   500 links: its frames live on the engine's fixed stack, about 1 MiB
   in V8, and the worst measured shape fails past 1,200. A type's `?`
   suffix builds the same left-deep tree in a loop, so `ty` counts its
-  marks against the same limit and skips the rest of a longer suffix
-  (#1827). A prefix operator (`*`, `-`, `+`, `!`, `~`, `&`, `&mut`) and a
-  `**` are one link each (#1955): `unary` reads a run of them, and the
+  marks against the same limit and skips the rest of a longer suffix.
+  A prefix operator (`*`, `-`, `+`, `!`, `~`, `&`, `&mut`) and a
+  `**` are one link each: `unary` reads a run of them, and the
   right-associative `**` tail, in one loop over an explicit stack of
   frames that a recursive descent would hold, completes the nodes
   bottom-up as their operands finish, and checks the limit top-down as

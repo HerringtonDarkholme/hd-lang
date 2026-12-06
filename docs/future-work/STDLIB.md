@@ -7,7 +7,7 @@ Open std work is on its issues (#2835, #2836, #2844).
 
 ## The Bar
 
-The owner's eight principles for #350:
+The owner's eight principles for std:
 
 1. The library has the batteries a common program needs.
 2. It follows the designs that Go, Effect and Rust prove.

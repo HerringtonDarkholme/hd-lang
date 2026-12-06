@@ -73,14 +73,20 @@ runtime module `std.rt.bytes` (`rt/bytes.hd`), which only std may use
 ([`module.rt.bytes`](../../spec/lang/10-modules.md#r-module.rt.bytes)); the
 others are private to the one module that calls them.
 
+The table covers the scalar, text, collection, task, memory and panic
+keys. The `simd_*` keys lower `std.simd`
+([lowering catalog](lowering-catalog.md#simdt-n-and-maskt-n)); the atomic
+memory, count, crossing and remaining runtime keys are listed only in
+`INTRINSICS`.
+
 | Key | Declaration in `lib/std` | Lowering |
 | --- | --- | --- |
 | `bytes_len`, `bytes_at`, `bytes_slice` | `(text: string) -> usize` in `core/mod.hd`; `(text, index: usize) -> u8` and `(text, start, end: usize) -> string` in `rt/bytes.hd` | compiler |
 | `string_from_bytes` | `(bytes: List[u8]) -> string`, in `rt/bytes.hd`; it owns its argument and takes over an unshared buffer | compiler |
-| `bytes_index_set` | `(text: string, from: usize, w0: u64, w1: u64, w2: u64, w3: u64) -> usize`, in `rt/bytes.hd`; the body there is the reference, and the linear backend links the SIMD128 helper `rt:bytes_index_set`, one per constant set (#428) | compiler |
-| `bytes_index` | `(text: string, from: usize, byte: u8) -> usize`, in `rt/bytes.hd`; the body there is the reference, and the linear backend links the SIMD128 helper `rt:bytes_index` (#428) | compiler |
-| `bytes_mismatch` | `(left: string, right: string) -> usize`, in `core/mod.hd`; the body there is the reference, and the linear backend links the SIMD128 helper `rt:bytes_mismatch` (#428) | compiler |
-| `bytes_index_pair` | `(text: string, from: usize, first: u8, last: u8, gap: usize) -> usize`, in `rt/bytes.hd`; the body there is the reference, and the linear backend links the SIMD128 helper `rt:bytes_index_pair` (#428) | compiler |
+| `bytes_index_set` | `(text: string, from: usize, w0: u64, w1: u64, w2: u64, w3: u64) -> usize`, in `rt/bytes.hd`; the body there is the reference, and the linear backend links the SIMD128 helper `rt:bytes_index_set`, one per constant set | compiler |
+| `bytes_index` | `(text: string, from: usize, byte: u8) -> usize`, in `rt/bytes.hd`; the body there is the reference, and the linear backend links the SIMD128 helper `rt:bytes_index` | compiler |
+| `bytes_mismatch` | `(left: string, right: string) -> usize`, in `core/mod.hd`; the body there is the reference, and the linear backend links the SIMD128 helper `rt:bytes_mismatch` | compiler |
+| `bytes_index_pair` | `(text: string, from: usize, first: u8, last: u8, gap: usize) -> usize`, in `rt/bytes.hd`; the body there is the reference, and the linear backend links the SIMD128 helper `rt:bytes_index_pair` | compiler |
 | `string_to_bytes` | the intrinsic method `string.to_utf8(self) -> List[u8]`, in `core/mod.hd`, which `Hasher.write_str` calls | compiler |
 | `char_scalar` | `(value: char) -> u32`, in `core/mod.hd` | compiler |
 | `char_from_scalar` | `(point: u32) -> char?`, in `rt/bytes.hd` | compiler |
@@ -127,8 +133,8 @@ others are private to the one module that calls them.
 Every other `List` mutator is hd over `push`, `list_truncate` and
 `list_extend`; string
 methods and `Display.to_string` are hd over the `bytes_*` primitives and
-ordinary impls. Earlier designs made these compiler-supplied; keeping them
-in hd shrinks the compiler to a few kernels and lets a program that never
+ordinary impls. Keeping them in hd shrinks the compiler to a few kernels
+and lets a program that never
 calls a method compile none of its code.
 
 ## Host Capabilities

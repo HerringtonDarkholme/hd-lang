@@ -37,9 +37,7 @@ name, type, behavior, or visibility.
 > **Note.** Information derived from a type is an ordinary trait with an
 > associated function, derived through a template, as in
 > `trait Validate: fn validator() -> Validator` read with
-> `User::validator()`. The earlier facet protocol (`Annotation`, `Annotate`,
-> the annotator traits, `AnnotationRef`, and `annotate Facet for Target`)
-> was removed by Typed Derivation decision 10 (2026-09-27).
+> `User::validator()`.
 > Building such a value once per type, with deferred `Ref[T]` references for
 > recursive types, is the standard library's
 > derived-function cache.
@@ -50,9 +48,7 @@ Values are attached in two forms. One is a prefix decorator on the
 declaration or member. The other is a member line of a derivation block
 with no trait, for shared metadata written away from the declaration.
 
-> **Note.** This heading keeps its earlier name so that links to it stay
-> valid. The `annotate Target:` block and the reserved word `annotate` were
-> removed by Typed Derivation M26 (2026-09-28).
+> **Note.** This heading keeps its name so that links to it stay valid.
 
 ### Prefix Decorators
 
@@ -599,9 +595,7 @@ struct Tally[T < Integer]:
     hits: T
 ```
 
-> **Note.** This heading keeps its earlier name so that links to it stay
-> valid. The `MemberTyped` marker and `@member_typed` were removed in
-> batch 39 (2026-10-01).
+> **Note.** This heading keeps its name so that links to it stay valid.
 
 Each attachment checks like a `let` binding of the value at the fact type
 for its target:

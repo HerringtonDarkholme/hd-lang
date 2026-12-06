@@ -30,7 +30,7 @@ removed, renamed APIs and anything parked.
 - Delete scratch hd caches of finished jobs (`/tmp/claude-501/gate-cache.*`,
   each lane's `HD_CACHE`). Report the shared default cache's size and pack
   count (`~/Library/Caches/hd/obj`). Gates, lanes and scale runs never use
-  it; if it grows, find who does (#1932).
+  it; if it grows, find who does.
 
 ## 2. Worktrees and branches
 
@@ -41,8 +41,7 @@ removed, renamed APIs and anything parked.
 - Delete local branches whose work is merged, or whose issue is
   concluded.
 - Keep a `park/*` or `wip/*` branch only while an open issue names it as
-  its resume point; delete it when that issue closes (owner,
-  2026-11-28).
+  its resume point; delete it when that issue closes (owner rule).
 - Delete a remote branch once its work is on main. A cherry-picked merge
   never shows as merged, so check `git cherry origin/main <branch>`, and
   match each remaining commit's subject against main's log.
@@ -54,10 +53,9 @@ tools, logs and measurement directories.
 
 ## 4. Docs: decide every file (do not skip)
 
-A grep for stale issue numbers is not a cleanup: it left about 6,000 lines of
-finished audits and a built design's prototype folder through eight runs
-(owner, 2026-12-02: "what's your 11pm twice a day cleanup?? why all these
-docs are piled up???").
+A grep for stale issue numbers is not a cleanup: it leaves finished audits
+and built designs' prototype folders in place (owner: "why all these docs
+are piled up???").
 
 List **every** file under `docs/`, the root `*.md`, each crate's `DESIGN.md`
 and `.agents/skills`, and give each one decision with a reason, in a table:
@@ -91,9 +89,9 @@ For each doc:
   and what not to implement. Delete status lines ("built", "accepted",
   "applied"), dates, "git history at" pointers, "used to", "formerly",
   "was removed", old measurement runs and alternatives sections. A
-  discarded design keeps one short sentence saying why (owner,
-  2026-12-06: "remove all history, used to, alternative designs. just
-  keep what was chosen, and what not to implement").
+  discarded design keeps one short sentence saying why (owner: "remove
+  all history, used to, alternative designs. just keep what was chosen,
+  and what not to implement").
 - **Finished reports and resolved log rows:** delete them. Git history is
   the archive.
 - **Overlap:** two docs on one topic become one, and the other's links are
@@ -102,8 +100,8 @@ For each doc:
   dropped or removed, and cut its mentions elsewhere.
 - **Old proposals:** delete a proposal or design doc that no lane or chat
   is building now: parked, not accepted, or built. A parked item keeps
-  its `parked` issue (owner, 2026-12-06: "remove old fucking proposals
-  from docs. remove").
+  its `parked` issue (owner: "remove old fucking proposals from docs.
+  remove").
 - **Links:** every relative link in an index resolves.
 
 ## 4b. Removed language forms (do not skip)
@@ -120,8 +118,8 @@ check every copy of the language's word lists and rules:
   delete them, so the old form fails through the normal grammar;
 - the hd-lang skill's references (`.agents/skills/hd-lang/`).
 
-2026-11-25: `data` stayed reserved for months after `struct` replaced it
-(#2384), and the removed `defer` keyword stayed in three keyword lists.
+A keyword that a doc sweep misses can stay reserved for months after the
+form it started is gone.
 
 ## 5. Docs: folder sweep (do not skip)
 

@@ -14,8 +14,6 @@ The owner's rules shape every script:
   live in temporary directories, removed at the end of the run.
 - **Neutral.** A script takes the `hd` to test as a command and runs it as
   a child process. It imports no compiler code.
-- **No prototype baselines.** No target comes from the retired TypeScript
-  prototype's numbers.
 
 ## Running
 
@@ -90,8 +88,8 @@ comma-separated metric groups. Focused runs upload evidence when
 history. The repeatability mode runs the same built compiler twice on one
 runner, then applies `metrics-verify FIRST.json SECOND.json`: every restored
 allocation, size, dead-code and memory row must have a value, and the
-targets named in #2843 and #2845 (check-cost, `list_dir!`, JSON encode
-and JSON decode) must agree within 15%. Other paired timing changes remain visible in the report.
+paired targets (check-cost, `list_dir!`, JSON encode and JSON decode)
+must agree within 15%. Other paired timing changes remain visible in the report.
 A target may exceed its unchanged goal and still be a valid measurement.
 
 Timing comparisons use a warm-up followed by seven interleaved repeats,
@@ -169,8 +167,7 @@ Notes on the choices:
 - **Fix-its** are read from a `fix` field of a JSON diagnostic object: one
   fix with a list of edits, each a `span` with 1-based `line` and `column`
   (UTF-16), an optional 0-based `offset`, and a `replacement`. With no
-  `fix`, a `fixes` list of exactly one entry counts. This is the shape the
-  retired TypeScript prototype documented;
+  `fix`, a `fixes` list of exactly one entry counts;
   [`cli.json.diagnostic.fields`](../../spec/cli/command-line.md#r-cli.json.diagnostic.fields)
   names no fix-it field yet.
 - **`mistakes`** uses each fixture's tool: `hd check` by default, or
@@ -209,7 +206,7 @@ Notes on the choices:
 - **`long-session`** runs the REPL's session in the `hd_command` test, since bare
   `hd` needs a terminal. Its inputs each show the value 1000000 + i
   (`cli.repl.value`). It takes cargo, the `wasmtime` feature and minutes
-  (since #17's C12 an input's build time stays nearly flat, `f1c55020:future-work/compiler/repl-plan.md` §4),
+  (an input's build time stays nearly flat),
   and prints the per-input build and run time and the journal size with
   each RSS sample. The bound is 100 KiB per kept input (owner), on 16
   KiB pages and scaled by `getconf PAGESIZE`; the Linux figure is
@@ -224,7 +221,7 @@ Notes on the choices:
   the command) lies in a Node package with `node_modules`, that folder is the
   toolchain, and the `disk` toolchain line says so. The toolchain is
   installed once per machine, so it has its own line, with no target, and
-  the per-worktree artifacts line leaves it out (#1770). A native program is never run from
+  the per-worktree artifacts line leaves it out. A native program is never run from
   `node_modules`, even in a checkout that has one. Otherwise it is the
   program on PATH and the files the command names. A hard-linked file counts once. `HD_CACHE` is shared per
   user ([`cli.cache.shared`](../../spec/cli/command-line.md#r-cli.cache.shared)),
@@ -357,7 +354,7 @@ each mistake program reports its expected code and no code beyond its
 uses fails too. `cargo test -p hd_command --test all metrics_fixtures` runs it
 through released stage0 with the `hd` it builds as the compiler under test,
 so CI fails when a language change breaks a
-fixture; then update the fixture to today's hd.
+fixture; then update the fixture to the current hd.
 
 ```sh
 bash scripts/hd-tools.sh check-metrics-fixtures [--hd "COMMAND"] [--verbose]
@@ -370,7 +367,7 @@ bash scripts/hd-tools.sh check-metrics-fixtures [--hd "COMMAND"] [--verbose]
 [`fixtures/mistakes/`](fixtures/mistakes) holds 69 programs, one per
 distinct mistake in
 [docs/audit/hd-writing-log.md](../../docs/audit/hd-writing-log.md),
-deduplicated and restated in today's hd. Each holds exactly one mistake.
+deduplicated and restated in current hd. Each holds exactly one mistake.
 Its header says what the mistake is, which log rows it comes from, and the
 code it gets; its mistake line ends in the conformance line marker
 ([spec/conformance/README.md](../../spec/conformance/README.md)):
@@ -394,7 +391,7 @@ fn negate(ready: bool) -> bool:
 - `# fixed:` is optional: the corrected text of the marked line. `\n`
   starts another line, and `# fixed-lines: N` replaces N lines. No metric
   reads it; it confirms the program holds no other mistake.
-- `# cascade: CODE, ...` is optional: codes hd also reports today as a
+- `# cascade: CODE, ...` is optional: codes hd also reports as a
   consequence of the one mistake, such as `not-writable` after a rejected
   `mut` on a type. The fixture check allows them; the `mistakes` metric
   still counts the program as more than one diagnostic.

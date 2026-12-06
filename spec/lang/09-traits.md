@@ -457,19 +457,19 @@ See also: [Newtypes](04-type-system.md#newtypes).
 #### Derived Equality
 
 > **Note.** This heading keeps its name so that links to it stay valid.
-> What a derived `Eq` compares is stdlib tier since batch 36:
+> What a derived `Eq` compares is stdlib tier:
 > [Derived Equality](../std/cmp.md#derived-equality) in `std.cmp`.
 
 #### Derived Ordering
 
 > **Note.** This heading keeps its name so that links to it stay valid.
-> What a derived `PartialOrd` or `Ord` compares is stdlib tier since
-> batch 36: [Derived Ordering](../std/cmp.md#derived-ordering) in `std.cmp`.
+> What a derived `PartialOrd` or `Ord` compares is stdlib tier:
+> [Derived Ordering](../std/cmp.md#derived-ordering) in `std.cmp`.
 
 #### Derived Hashing
 
 > **Note.** This heading keeps its name so that links to it stay valid.
-> What a derived `Hash` hashes is stdlib tier since batch 36:
+> What a derived `Hash` hashes is stdlib tier:
 > [Derived Hashing](../std/hash.md#derived-hashing) in `std.hash`.
 
 ### Conversion Trait
@@ -686,9 +686,8 @@ tier, [Standard Testing](10-modules.md#standard-testing),
 ### Literal Suffix Trait
 
 > **Note.** This heading keeps its name so that links to it stay valid.
-> `std.ops.LiteralSuffix` and its newtype carriers were removed by
-> Literal Suffixes L11 (2026-09-28):
-> a suffix is a function marked `@num_suffix`, as
+> There is no `LiteralSuffix` trait: a suffix is a function marked
+> `@num_suffix`, as
 > [Literal Suffixes](05-expressions.md#literal-suffixes) defines.
 
 ### Implementation Declarations

@@ -12,12 +12,11 @@ and `crates/hd_tir/src/own/`. The language rules are spec chapter 13.
 ## Decisions On Record
 
 - **Counting is the only backend.** Objects live in linear memory, freed
-  by reference counting with a cycle collector for cycle-capable types
-  (#626, #627; the Wasm GC backend is deleted).
+  by reference counting with a cycle collector for cycle-capable types.
+  There is no Wasm GC backend.
 - **Every count is decided per instance** (owner: "we still
-  need a solid foundation, this is the one we need to do"). This lifted
-  the earlier fixed constraint "work is done once per generic body where
-  possible, not per instance". Per-instance work measured 1.03 times the
+  need a solid foundation, this is the one we need to do"). Per-instance
+  work measured 1.03 times the
   per-body instructions in release, 1.04 in dev, on 25 programs. The
   owner allows whole-program and cross-function analysis.
 - **Aliasing through `*T` is model A, loans** (owner): a
@@ -41,12 +40,9 @@ uniqueness check and loan as a TIR statement with a reason. A checked
 build verifies each reason; the emitter lowers the statements one to one
 and decides nothing.
 
-
-**As built (7ccbb4ea8).** The passes run per instance, write each count
-with a reason (`hd_tir/src/own/reason.rs`), and a checked build verifies
-the result (`verify_owned`). Two parts differ from the design below.
-Pointer loans are `LoanBegin` and `LoanClose` statements the checker
-places from its lifetime regions (#2174): a loan begins right after its
+The reasons are `hd_tir/src/own/reason.rs`, and the checked build's
+verifier is `verify_owned`. Pointer loans are `LoanBegin` and `LoanClose`
+statements the checker places from its lifetime regions: a loan begins right after its
 site (a `Ref`, a `*T` a call lends as `&T` or `&mut T`, or a call whose
 result points into an object the callee reached through a pointer) and
 closes where the last value or local whose region holds it dies, on every
@@ -77,14 +73,13 @@ captures shared, and `OwnLoans` statements use after each loan statement
 and access through the pointer, so liveness keeps it, in suspending
 frames too. Drop flags, cancelled-await releases and parameters' exit
 counts are TIR statements after `own::elaborate`, checked by the
-lowered-TIR contract ([tir-v2.md](tir-v2.md#lowered-tir-what-a-backend-reads);
-#1420, #1781, #1792).
+lowered-TIR contract ([tir-v2.md](tir-v2.md#lowered-tir-what-a-backend-reads)).
 
 ### Pipeline
 
 ```ir
 check ─► decode ─► per instance:
-           substitute types, rechoose impls (instance_body, today)
+           substitute types, rechoose impls (instance_body)
            inline (release)                     hd_opt::inline
            values: never-addressed locals → SSA values
            storage: value | frame slot | heap cell, per place, env, frame
@@ -93,10 +88,8 @@ check ─► decode ─► per instance:
          ─► emit: lowers each statement one to one ─► Wasm cleanup (no count rules)
 ```
 
-Each stage is a TIR-to-TIR pass in `hd_tir`, as today's passes are. There
-is no second IR. The per-instance path exists: `instance_body` already
-substitutes, rechooses impls, inlines and runs the passes for one
-instance, but only when a declaration-fact query needs it.
+Each stage is a TIR-to-TIR pass in `hd_tir` (`crates/hd_tir/src/own/`,
+`values.rs` and `storage.rs` for the first two). There is no second IR.
 
 **Values.** A local is a value when no `Ref` of it survives inlining, no
 closure shares it through a cell, and no cleanup suite reads it. Its reads
@@ -131,7 +124,7 @@ when a reason holds:
 | `Release v` | cancelled | a suspension point is cancelled while `v` is live across it |
 | `IsUnique b` | may be shared | `b` is not fresh, and since its last check a retain, a consuming use or a keeping call may have shared it |
 | `LoanBegin`, `LoanClose` | pointer loan | a reference through a `*T` outlives its expression, and elision found a possible conflicting access |
-| any | by design | a `*dyn`'s data count, a suspension's counted reference (#1355) |
+| any | by design | a `*dyn`'s data count, a suspension's counted reference |
 | any | conservative | a fact was not computed (a size cap); reported, and its budget may only fall |
 
 Read modes follow: a read is `move` at the place's last access, `borrow`
@@ -145,8 +138,8 @@ normal parameters are; the callee retains what it consumes. In release,
 the existing per-SCC summaries mark a parameter owned when the callee
 consumes it on every path, as Lean's borrow inference does in reverse.
 Interprocedural facts stay release-only. The cost: in dev, a callee
-that stores a parameter takes one retain where today's by-type
-convention moved it. Dev is not a performance target.
+that stores a parameter takes one retain, where a by-type convention
+would move it. Dev is not a performance target.
 
 ### Moves Out Of A Place
 
@@ -185,7 +178,7 @@ place itself, as `modify` does: `let mut c = xs[i]; c.a += 1; xs[i] = c`
 writes `xs[i].a` alone. The place, not the count, decides: a struct with
 no counted field has nothing to move, so its read takes part only when
 it binds such a local, and stays a copy unless the local becomes the
-place (#2550). A local changed as a collection (`block.push`)
+place. A local changed as a collection (`block.push`)
 stays a local, whose header a loop of pushes keeps in a register. A move out of an element makes
 the list unique first; the checks of that list inside the window then
 go. Map values change through `MapSet`, which releases the old value
@@ -202,29 +195,18 @@ itself, so they keep their copies.
    A `Retain` whose value is never consumed, a `Release` before a later
    use, an `IsUnique` on a fresh buffer: each fails the checked build.
 3. **Minimal relative to named facts.** Every remaining count traces to
-   one fact. The facts are imprecise in three known places: a call not
+   one fact. The facts are imprecise in two known places: a call not
    inlined and not summarized (dev) may write or keep its arguments; a
-   write through a `*T` may reach any object of its type. (A third, a
-   reference to a scattered payload field, went with views: #1422, #1448.) The `own` view prints the fact behind
-   each count, not the pattern that missed.
-4. **Two backstops.** A CI report lists every count by reason over the
+   write through a `*T` may reach any object of its type. The `own` view
+   prints the fact behind each count, not the pattern that missed.
+4. **A backstop.** A CI report lists every count by reason over the
    bench programs and std, and "conservative" has a budget that may only
-   fall. #1361's runtime detector keeps running on the bench.
-
-**Against #1361 and #1362.** #1362 tags each operation with its reason
-in today's layers. Each layer labels its own output, and nothing checks
-the label; the glue's "conservative" cannot point to a fact. Here the
-tag is the statement's reason field, and the verifier checks it. #1361 is
-a runtime detector: it flags a retain and release pair that nothing
-observed, but only on paths the corpus runs. It stays as a dynamic check;
-with this design it should flag only sites whose reason is one of the
-three imprecise facts. Step 1 below builds #1362's tags on today's layers
-for a baseline; the verifier makes them checked.
+   fall.
 
 ### With Ownership And Lifetimes
 
-- **Model A loans** ([Conflicts Through Aliases](../../spec/lang/13-values-and-references.md#conflicts-through-aliases),
-  #1336). A loan is live until the last use of every holder. The checker
+- **Model A loans** ([Conflicts Through Aliases](../../spec/lang/13-values-and-references.md#conflicts-through-aliases)).
+  A loan is live until the last use of every holder. The checker
   gives each loan site and its holders; `hd_tir/src/own/loans.rs` places a
   `LoanBegin` after the site and a `LoanClose` wherever its last holder
   dies, on every path; a `Drop` does not end it. A whole-program link
@@ -236,7 +218,7 @@ for a baseline; the verifier makes them checked.
   (`ref.box.lifetime`).
 - **`Drop`, `Disposable` and `using`.** `std.rt.Drop` runs inside release
   glue ([Runtime Drop Hook](../../spec/lang/10-modules.md#runtime-drop-hook));
-  the design moves no release later or earlier than today's last-use rule
+  no release moves later or earlier than the last-use rule
   (`crates/hd_wasm/DESIGN.md` §23.20). `dispose` is a call in a cleanup suite
   ([Using Bindings](../../spec/lang/06-control-flow.md#using-bindings)),
   not a count, and keeps its lexical place. A cleanup suite's reads keep
@@ -263,11 +245,11 @@ for a baseline; the verifier makes them checked.
   [UniqList](../../spec/std/collections.md#uniqlist)). Copy-on-write
   buffers get `IsUnique` only with "may be shared". A `UniqList` is not
   `Copy`: it is moved, never retained, and never checked. The verifier
-  rejects any `Retain` of a non-`Copy` value, as checked builds already
-  trap on a retained buffer (b8382fa46).
+  rejects any `Retain` of a non-`Copy` value, and checked builds trap on
+  a retained buffer.
 - **`&dyn` and `&mut dyn`**
   ([Trait Values And `Any`](../../spec/lang/04-type-system.md#trait-values-and-any)).
-  A trait reference lends like any reference and counts nothing (#1354).
+  A trait reference lends like any reference and counts nothing.
   One that takes the count of a value made for it, a `*dyn` call result
   or a copy, owns that trait value, as a local reference owns the new
   object it made.
@@ -281,7 +263,7 @@ for a baseline; the verifier makes them checked.
 ## Pointer Loans (Model A)
 
 Aliasing through a `*T`: two names that hold the same pointer. Paths with
-no `*T` are checked statically at no cost (#1320). Every counted object
+no `*T` are checked statically at no cost. Every counted object
 carries a borrow state, as a Rust `RefCell` does: an exclusive bit and a
 shared count in six spare descriptor bits, so no object grows. A
 reference through a `*T` takes a **loan** on each object it crosses until
@@ -315,8 +297,7 @@ fn greet(u: *User) -> void $ Console:
     println(*n)
 ```
 
-The seven design questions were settled as recommended, and each is
-built: (1) model A; (2) per-reference elision by per-type release write
+The design: (1) model A; (2) per-reference elision by per-type release write
 summaries; (3) object granularity: a write to another field of a borrowed
 object through an alias panics, as `RefCell` does; (4) own loans: a write
 through the loan's own pointer, to a field the checker proves apart, skips
@@ -347,8 +328,8 @@ result, a parameter) reaches the run-time model.
 
 **State.** Descriptor bits 16 to 21 (§23.4 of
 `crates/hd_wasm/DESIGN.md`): bit 21 exclusive, bits 16 to 20 the
-shared count. The release glue's slot keeps bits 0 to 15; the largest
-bench program, `json`, had 48 table entries when this was designed.
+shared count. The release glue's slot keeps bits 0 to 15, room for
+65,536 glue entries.
 
 **Loans.** A reference that crosses `*T` objects `o1 … on` takes a
 shared loan on `o1 … o(n-1)` and, on `on`, a shared loan for `&` or an
@@ -429,7 +410,7 @@ elision removes it because `area` writes nothing through a pointer.
   only so. A check compares the flag with a nonzero exclusive count and,
   for a write, the shared count with the object's, the inline one or,
   at 31, `loan_shared`'s (31 and the spill entry), so it is exact at
-  every count (#2549). `RefCell` refuses a borrow at `isize::MAX`
+  every count. `RefCell` refuses a borrow at `isize::MAX`
   instead; a 5-bit field must spill. A narrow count emits the plain
   compare.
 - **Suspension.** A loan held across a bang call stays set; the frame
@@ -459,12 +440,12 @@ ownership passes keep its root alive until its last use
 (`ref.count.local`, `ref.box.root`). The new object `&e` makes belongs to
 the reference that made it: a hidden local the passes keep alive, a
 static cell in a top-level binding's initializer, or, for a default
-argument's `&mut []`, an object the caller releases after the call. The
-pin is gone: no `Pin` statement, no eager copy at a collection's count,
-and no owner-word test in `rt:list_unique`, `rt:map_unique` or a push. A
-`Buffer`'s room keeps no count (#1321).
+argument's `&mut []`, an object the caller releases after the call.
+There is no pin: no `Pin` statement, no eager copy at a collection's
+count, and no owner-word test in `rt:list_unique`, `rt:map_unique` or a
+push. A `Buffer`'s room keeps no count.
 
-A borrowed `&dyn` reference counts nothing too (#1354); an owned trait
+A borrowed `&dyn` reference counts nothing too; an owned trait
 value still releases the counted value it owns, as described above.
 A suspending function's frame can keep reference parameters alive: its
 cold constructor takes the required object counts and releases them when
@@ -473,10 +454,10 @@ ordinary local reference or a `Buffer` room reference counted.
 
 ## Raw Buffers
 
-The two collection families stay as decided: `List[T]` and `Map` are
+The two collection families: `List[T]` and `Map` are
 `Copy` with copy-on-write and are counted; `UniqList[T]` and `UniqMap`
 are `!Copy`, have one owner, and take no count and no copy-on-write
-check. What changes is the storage under them:
+check. The storage under them:
 
 - `std.rt.memory.Buffer[T]` is raw memory: an address and a capacity.
   It is `!Copy`, has one owner, and dropping it frees the memory and
@@ -531,7 +512,7 @@ impl[T < ?Copy] Drop for UniqList[T]:   # std.rt.Drop: only std implements it
 - **The verifier.** After the ownership passes, no `Read` of a `!Copy` type has mode
   `Copy`, and no retain names a `!Copy` type. It runs on every body.
 - **The collector.** A free during a trace is deferred to the `owned`
-  list, which keeps today's free order: a white holder's room is freed
+  list, which keeps the free order: a white holder's room is freed
   after `later` is released.
 - **The test matrix.** One generated conformance family covers every
   erased call shape, reference kind (`&`, `&mut`, value), receiver

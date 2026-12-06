@@ -1,4 +1,4 @@
-# New Compiler Design: Resolution And Interfaces
+# Resolution And Interfaces
 
 "Implementation differs" notes mark where the code does less than this
 design.
@@ -239,8 +239,8 @@ every alias (a path no source names, `std.core.'alias`), as rustc's
 another alias's own parameters in order, as `A[S]` in
 `type B[S] = (A[S], A[S])`, is `A`'s body itself (`instantiate_alias`,
 rustc's `EarlyBinder::instantiate_identity`), and a chain of `n` aliases
-interns `n` nodes, not each body again with each alias's parameter
-(#1984). Every other use substitutes by position. Parameter names stay
+interns `n` nodes, not each body again with each alias's parameter.
+Every other use substitutes by position. Parameter names stay
 recorded under the alias itself; the alias's lowering and its header
 check hold a `ShowAlias` scope, so their messages show the parameters by
 those names, and anywhere else one shows by position (`'alias#0`). An alias's parameters are written as that path in the
@@ -316,8 +316,8 @@ The blob also carries each private type declaration that a kept item's
 header reaches, at any depth (`interface_items`): a dependent's solver
 walks a public type's fields into it for `Copy` and the markers, as
 rustc's crate metadata keeps every ADT. Without it a public struct with a
-private field type read as a built-in: no marker, and always `Copy`
-(#2345). Such a declaration binds no name, since only `exports` do, and
+private field type read as a built-in: no marker, and always `Copy`.
+Such a declaration binds no name, since only `exports` do, and
 `HeaderCheck` leaves it to its module's check (`InterfaceCheck::checks`).
 Its fields are in `api_hash`, so a field change there rechecks dependents.
 
@@ -373,7 +373,7 @@ Every header rule runs in exactly one of three stages:
   frozen interface returns them apart from its diagnostics
   (`UnitOut::use_diags`), which the driver hands from the interface build
   to the same run's `HeaderCheck`, so a cold build builds each module
-  scope once (#2626). A run that reuses the interface builds F's module
+  scope once. A run that reuses the interface builds F's module
   scopes again for them (`use_diags`, `src/lower.rs`). Its key adds F's own API text
   and use roots, so a body-only use edit still reports. A module's
   `ModulePrep` builds its scope too and notes whether a use reported an
@@ -491,7 +491,7 @@ run while unrelated units are still being resolved.
 #### 4.12.2 Solving
 
 The solver is designed in
-[crates/hd_check/DESIGN.md (trait solver)](../hd_check/DESIGN.md#new-compiler-the-trait-solver)
+[crates/hd_check/DESIGN.md (trait solver)](../hd_check/DESIGN.md#the-trait-solver)
 and built in `crates/hd_types/src/solver.rs`. Candidates come, in order,
 from the parameter environment, a trait value as self, compiler-supplied
 impls of sealed traits, owner tables and the candidate directory, and

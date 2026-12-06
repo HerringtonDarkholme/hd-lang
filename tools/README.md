@@ -1,6 +1,6 @@
 # Repository tools
 
-The existing `tools/` directory is one hd package. Named tasks live in
+The `tools/` directory is one hd package. Named tasks live in
 `tasks/`; shared document, inventory and reporting code lives in `src/`.
 The tasks require released hd v0.0.8. Release packaging uses its process environment-removal API.
 
@@ -43,7 +43,7 @@ bash scripts/hd-tools.sh ledger --hd /absolute/path/to/instrumented/hd
 The launcher selects `HD` when set, then `target/release/hd`,
 `target/debug/hd`, and `hd` on PATH. It uses Wasmtime and optimized guest
 code by default, with two jobs and a ten-minute command limit.
-`build-web-compiler` has a forty-minute overall limit for its two existing
+`build-web-compiler` has a forty-minute overall limit for its two
 fifteen-minute Cargo links and bounded optimizer.
 `fuzz-programs` keeps its debug profile and one-hour limit.
 `HD_CACHE` selects a cache; the default is
@@ -57,7 +57,7 @@ Inside `tools/`, use `hd check --all`, `hd lint --all`, `hd test --engine
 wasmtime`, and `hd fmt --check`. Tests live in the modules' `tests:` blocks. CI runs them on pinned stage0 in
 release mode, matching the task launcher.
 
-`generate-bench` creates the existing 10,000-line benchmark package:
+`generate-bench` creates the 10,000-line benchmark package:
 
 ```sh
 bash scripts/hd-tools.sh generate-bench # default output: bench/generated/out/package
@@ -66,17 +66,16 @@ bash scripts/hd-tools.sh generate-bench # default output: bench/generated/out/pa
 An explicit output directory is resolved from the launcher's invocation
 directory. Generation does not compile or run the package.
 
-`json-decode` runs the existing JSON-decode A/B benchmark with two compiler
+`json-decode` runs the JSON-decode A/B benchmark with two compiler
 binaries. It copies the real three-file package into separate temporary
 workspaces, builds both release programs with each compiler, and alternates
-runs through the existing Node engine host. It reports per-cell medians and
+runs through the Node engine host. It reports per-cell medians and
 Wasm sizes, then removes its workspaces, including on failure. Build and run
-children retain their five- and ten-minute deadlines. Set
+children have five- and ten-minute deadlines. Set
 `HD_TOOLS_TIME_LIMIT` above the launcher's ten-minute default for longer runs;
 `HD_CACHE` is inherited by both measured compilers.
 
-These tasks replace the corresponding TypeScript entry points; shared document
-handling is `src/doc_files.hd`.
+Shared document handling is `src/doc_files.hd`.
 
 See [Spec Text Tools](spec.md) for the specification task options and examples.
 Chapter prefix metadata lives in `tools/chapter-prefixes.json`.
@@ -91,7 +90,7 @@ when an SDK matches `lib/std`, and prints one skip notice otherwise. CI's
 **Test / Build** job runs the strict `gen-std-api --check` after packaging
 the main SDK. The dependent **Test / Checks** job uses
 `check-spec --skip-std-api` to avoid repeating that check.
-The task runs on stage0 but selects an existing current-main SDK for `hd doc`:
+The task runs on stage0 but selects a current-main SDK for `hd doc`:
 `target/tools/hd`, then `target/release/hd`, then `target/debug/hd`. `--hd` or
 `HD_DOC` overrides the binary; `HD_DOC_STD` overrides its adjacent `lib/std`.
 Relative overrides use the repository root. The SDK's source files must match
@@ -106,48 +105,48 @@ own URI decoder.
 Ledger's `--hd` selects the compiler being measured, separately from the
 compiler running the task. Supply an absolute path to a compiler built with
 `hd_driver/ledger` to avoid its default instrumented compiler build. The task
-runs on Wasmtime. Its `hd build --engine node` calls compile modules for the
-same target measured by the previous ledger, without executing Node.
+runs on Wasmtime. Its `hd build --engine node` calls compile modules for the V8
+target without executing Node.
 Each measured build owns a fresh temporary directory and removes it on every
 exit, with at most two builds and their workspaces active at once.
 
 Budget wraps one child with inherited standard streams. The launcher preserves
 the caller's working directory before entering `tools/`, so relative commands
 and files retain their meaning. Child exit codes propagate; signal termination
-uses std.process's existing `128 + signal` convention. Successful children print
+uses std.process's `128 + signal` convention. Successful children print
 the elapsed-time report and warn or fail at the recorded budget thresholds.
 
 Bench-package smoke checks use the compiler selected by `--hd` (default
 `target/tools/hd` in the invocation directory), separately from the stage0
 compiler running the task. They check every discovered bench package and run
-those with `expected.out`, preserving the existing smoke target and limits.
+those with `expected.out`.
 
 Count-audit merges JSONL reports with exact u64 counts and rejects overflow.
 Equal totals sort by function, file, line and reason using hd byte order.
-Both behaviors follow the owner decisions on #2467 and #2466.
+Both are owner decisions.
 
 Lane-gate runs through `bash scripts/hd-tools.sh lane-gate STEP [CASES]`.
 `--plan [A..B] [CASES]` prints the selected commands without executing them.
 The planner reads Git changes and Cargo metadata once, then follows reverse
 workspace dependencies with an explicit stack. Execution stops at the first
 failed status or literal failure marker and records both streams in each step's
-log. `GATE_RANGE` and `GATE_STAGES_DONE` retain their existing meanings.
+log. `GATE_RANGE` sets the range (default `origin/main...HEAD`), and a
+non-empty `GATE_STAGES_DONE` marks the stage steps as already run.
 
 `check-spec` runs the specification checks in order. It reuses fixture text
 between inventory, header and tier checks, and shares the directory walker.
 The pointer-matrix generator and rule-reference checks run directly in hd.
-The existing fixture formatter retains its original position.
 
 `spec counts [--by chapter|prefix|topic|kind] [--json]` counts rule markers in hd,
 sharing the prose scanner and preserving JSON member order.
-`spec audit [--strict] [--list] [--json]` reports the existing prose, rule and
+`spec audit [--strict] [--list] [--json]` reports the prose, rule and
 diagnostic warnings in hd, sharing corpus metadata and report tables with counts.
 `spec glossary [--markdown|--json|--check]` generates the glossary and its
 missing-term or duplicate reports. The website consumes its Markdown through
 the shared launcher, using an installed Wasmtime-enabled hd (`HD`, or `hd` on PATH).
 `spec phase-audit [--json]` runs phase ownership checks in hd. Other `spec`
-subcommands retain their direct TypeScript route until their migration batch,
-so routing through the shared launcher adds no intermediate hd process.
+subcommands run their TypeScript route directly, so the shared launcher
+adds no intermediate hd process.
 
 `diagnostic-codes [--check]` generates or verifies `crates/hd_diag/src/codes.rs`
 from the normative diagnostic table. The website keeps its small TS selector
@@ -320,32 +319,32 @@ README files to the explicit data directory and prints the change summary.
 It shares `bench/metrics/pillars.json` with the measurement dispatcher.
 
 `metrics-errors -- HD [ARGS...]` measures independent diagnostic reporting on
-the two existing errors-per-run fixtures, returning result rows as JSON. It
+the two errors-per-run fixtures, returning result rows as JSON. It
 uses the common HD fixture, process and diagnostic helpers.
 
 `wasm-size FILE.wasm` reports encoded section and function sizes, imports,
-exports, data previews and the existing padded-call/ref.func reachability
+exports, data previews and the padded-call/ref.func reachability
 heuristic as JSON. It reads the named artifact and never compiles or runs it.
 
-`metrics` runs selected goal metrics with the existing `pnpm run metrics` flags.
+`metrics` runs selected goal metrics with the `pnpm run metrics` flags.
 The HD controller invokes native measurements directly and shares one temporary
-Node worker across the remaining TypeScript measurements.
+Node worker across the TypeScript measurements.
 
 `metrics-conformance [--suite] [--keep-temp]` emits the conformance metric
 results as JSON. The main metrics controller calls its module directly. The
-optional suite mode keeps the existing two Cargo tiers and their deadlines.
+optional suite mode runs the two Cargo tiers with their deadlines.
 
 The `answer-size` goal metric runs directly in the HD metrics controller.
 Its shared capture helper retains partial stdout/stderr at a deadline; its JSON
-byte counter preserves the previous JavaScript number layout.
+byte counter writes numbers in JavaScript's layout.
 
 The `dead-code` metric uses the native artifact builder, sharing one release-flag
 probe per compiler command and cleaning its build directories at controller exit.
 It checks encoded import/export names without validating instruction bodies.
-Artifact ties use deterministic byte order, as approved on #2514.
+Artifact ties use deterministic byte order.
 
 The `mistakes`, `diag-location` and `fixit-safety` metrics share one native
-`metrics-mistakes` task and one cached set of corpus results. It preserves the
+`metrics-mistakes` task and one cached set of corpus results: a
 four-case pool, two checks per case and optional fix recheck. The metrics launcher
 builds then executes its native artifact, letting the compiler process exit before
 a metric task compiles. No Node adapter executes this corpus.
@@ -353,25 +352,25 @@ a metric task compiles. No Node adapter executes this corpus.
 The `disk` metric runs in its native task through the shared task cache. It counts
 new package artifacts separately from the fresh measurement cache, and identifies
 the toolchain through file metadata. Hard links count once within each tree;
-symlinks are not traversed. Its MB labels preserve the previous JS tie rounding.
+symlinks are not traversed. Its MB labels round ties as JavaScript's `toFixed` does.
 
 The `fmt` metric uses its native task to generate the same 10k-line package,
 run the formatter twice and compare file snapshots. Elapsed time uses the
 approved whole-millisecond clock; changed paths retain UTF-16 ordering.
 
-The `cache-growth` metric uses a native task and preserves the 100-edit fixture.
-Capability probes share two named memo records with the remaining TS metrics.
+The `cache-growth` metric uses a native task and the 100-edit fixture.
+Capability probes share two named memo records with the TS metrics.
 Their directory is separate from `HD_CACHE` and ends with the suite; no previous
 run is consulted. Native task arguments carry the measurement cache explicitly,
 so formatter children use that cache rather than the SDK build cache.
 
-The native `cache-contention` task preserves the dependency/compilation cache
+The native `cache-contention` task runs the dependency/compilation cache
 checks with eight concurrent copies and an offline second pass. Its temporary
-trees retry removal with the existing writable-tree walk when cached entries
+trees retry removal with the writable-tree walk when cached entries
 are read-only. Local Git setup is shared with the diagnostic dependency check.
 
-`build-web-compiler` runs Cargo once for `hd_web` and once for `hd_wat`,
-retains the web profile, and publishes the compiler, std bundle and property
+`build-web-compiler` runs Cargo once for `hd_web` and once for `hd_wat`
+with the web profile, and publishes the compiler, std bundle and property
 engine using the `build-web-compiler` task. `CARGO_TARGET_DIR` selects Cargo and
 optimizer output. `HD_WEB_SIZE_REPORT=DIR` adds linked-module attribution;
 `LLVM_CXXFILT` selects its demangler. HD owns orchestration, content keys,

@@ -56,7 +56,7 @@ before relying on one, because they change.
 
 Anything that runs on every command (a cache, the driver's warm path, a
 checker, a gate, a script in `pnpm run check`) exists to be fast; a slow one
-is wrong, whatever else it guarantees. Owner, 2026-11-08: "having a fast
+is wrong, whatever else it guarantees. Owner: "having a fast
 rebuild is what a cache for, you give me a slow cache and claim it is
 correct??"
 
@@ -77,7 +77,7 @@ correct??"
   counts the work (bodies checked, iterations), not the time. #1512's body
   retry was exponential in nesting depth (#1529) and its ring propagation
   overflowed the stack at 400 (#1530). Both passed a width-only cost test.
-  Owner, 2026-11-08: "probably it is quadratic", then "bad impl".
+  Owner: "probably it is quadratic", then "bad impl".
 
 ## Spec Tiers
 

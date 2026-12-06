@@ -1,4 +1,4 @@
-# New Compiler Design: Core Data Structures
+# Core Data Structures
 
 Part of the [compiler design](ARCHITECTURE.md).
 
@@ -48,7 +48,6 @@ does not compile.
 | `DefId` | run | any declaration, member, variant or impl; a `PathId` whose node is an item | its path (§3.2) |
 | `Ty`, `TyList`, `RowId` | run (global) or body (local) | an InternPool item (§3.9.2) | the entry's own type table (§3.20.2) |
 | `TokenIdx`, `NodeIdx` | file | token, green node | byte offsets |
-| `ItemIdx` | module | item in source order | item path |
 | `InferVar`, `LocalId`, `SubId`, `CaptureId`, `LabelId` | body | inference variable, local, sub-body, capture, label | none: never leaves the body |
 | `InstId` | build | collected instance | instance key (§3.22) |
 
@@ -112,11 +111,10 @@ Iteration is allowed; determinism tests vary the seed through
    hit is checked against the item's content, with no lock. An interned
    item never changes, so a slot is never stale.
 
-The design also gave the string and path interners per-thread columns
-with owner bits in the ID, a compiled static table for pre-seeded
-names, and the read-through table. The code locks one shard per lookup
-instead. That is simpler, and with string and path interning off the
-hottest path the saving was never measured.
+The string and path interners lock one shard per lookup. Per-thread
+columns with owner bits in the ID, a compiled table of pre-seeded names
+and a read-through table are not used: interning is off the hottest
+path, and their saving was never measured.
 
 An ID's value depends on which thread interned first. That is harmless
 because no ID is printed, sorted or hashed.
@@ -164,10 +162,8 @@ parameters. Printing and hashing re-sort keys by canonical content
 
 **Omitted rows.** A private callable with an omitted row has its row
 solved from row facts beside the types (`hd_check/src/results.rs`:
-`RowFacts`, `RowEdge`), so no type holds a pending row. The design kept
-pending rows inside types, in a "row tier" of the pool that lived until
-`ModuleFinish`, then swept them out. Keeping them out of the pool is
-simpler: the pool needs no tier bits, and nothing has to be rewritten
+`RowFacts`, `RowEdge`), so no type holds a pending row. Keeping them out
+of the pool means it needs no tier bits, and nothing has to be rewritten
 before an entry is written.
 
 ### 3.5 Arenas And Lifetimes
@@ -185,9 +181,8 @@ body tasks read shared data with no locks. The only shared mutable
 structures are the append-only interners and the solver memo, whose
 answers are pure functions of frozen inputs.
 
-The design reused one set of per-worker columns body after body and
-copied each body out at its end. The code builds each body's columns
-fresh. That is simpler, and the saved allocation was never measured.
+Each body's columns are built fresh. Reusing per-worker columns is not
+done: the allocation it would save was never measured to matter.
 
 ### 3.6 The Poison Type
 
@@ -243,8 +238,8 @@ the applicable `--fix` mode applies.
 - Messages are stored as text, rendered when reported through stable
   paths, so a message is the same on every run. Rendering into compact
   or JSON form happens at output, so `--format` never enters a key.
-  The design's typed message arguments and generated per-template
-  builders are not built; text is simpler and already deterministic.
+  Typed message arguments and generated per-template builders are not
+  used: text is simpler and deterministic.
 - `--max-errors` caps output, not storage, so summary counts stay exact.
 
 **Structured `NotImplemented` carries an optional span.**
@@ -303,13 +298,15 @@ read them.
 | --- | --- |
 | `tag` | `PoolTag`, 1 byte |
 | `data` | `u32`: an inline payload, or an offset into `extra` |
-| `meta` | `u32` flags: `HAS_INFER`, `HAS_POISON`, `HAS_PARAM`, `HAS_ASSOC`, `HAS_CANON` |
+| `meta` | `u32`: flags in the low 16 bits (`HAS_INFER`, `HAS_POISON`, `HAS_PARAM`, `HAS_ASSOC`, `HAS_CANON`, `HAS_REF`, `HAS_OPAQUE`, `HAS_FN`), a depth above |
 | `extra` | `u32` words: variable parts |
 | `tys` | `Ty`: list items, lent as `&[Ty]` |
 
-Tags: `Prim`, `Never`, `Poison`, `Adt`, `Tuple`, `TupleRest`, `Option`,
-`Fn`, `TraitValue`, `Param`, `Assoc`, `Mut`, `Infer`, `Canon`, `List`,
-`Row`, `RowTy`, `Context`, `Const`. Tags with a record keep its first `extra`
+Tags: `Prim`, `Never`, `Poison`, `Adt` (declared, sum, product, or
+product with a rest), `Fn`, `TraitValue`, `Opaque`, `Closure`, `Param`,
+`Assoc`, `Ref`, `RefMut`, `CRef`, `CRefMut`, `Infer`, `Canon`, `List`,
+`Row`, `RowTy`, `Context`, `Const` and `Deps` (a function type's
+dependency map). Tags with a record keep its first `extra`
 word in `data`; the record's length follows from the tag and, for rows
 and trait values, from counts inside it.
 
@@ -324,9 +321,9 @@ and trait values, from counts inside it.
 - **Constants are not in the pool**, except an evaluated const generic
   argument (`Const`: its scalar type and value), which is part of a
   type's identity. TIR keeps each body's constants as
-  `(Ty, u64)` rows and its string literals in the body (§3.18). The
-  design pooled them globally; per-body rows are simpler, and a
-  constant never needed sharing across bodies.
+  `(Ty, u64)` rows and its string literals in the body (§3.18). A global
+  constant pool is not used: per-body rows are simpler, and a constant
+  never needs sharing across bodies.
 
 **The body-local pool** has the same columns plus a body-local dedup
 table, so interning the same content twice returns the same index. It
@@ -546,9 +543,9 @@ An interface cache miss fully parses every file of the unit
 building a tree; the driver retains that lexing for a later parse
 (`hd_syntax::skim_lexed`).
 
-That full parse is rarely wasted today (#214). The interface key holds
+That full parse is rarely wasted. The interface key holds
 the unit's API text and what its headers read: each read unit's
-deep hash and names hash (#248). Every check key of the unit's
+deep hash and names hash. Every check key of the unit's
 modules holds the module's token hash and the deep hashes of the whole
 closure. A read unit is in the closure, so an API text edit or a
 read unit's deep hash change misses both keys. So a unit whose
@@ -560,10 +557,9 @@ changes only its private names, which `names_hash` covers and no check
 key holds. Or the manifest changes the unit's use roots, say a new
 dependency no module uses yet. Both are rare edits.
 
-A header-only build would add a pass: on a 200-function synthetic
-file, the header pass takes 0.52 ms and the full
-parse 0.92 ms (release, best of 30). It pays only once a check key
-often hits while its unit's interface misses.
+A header-only build is not done: it adds a pass (0.52 ms against the
+full parse's 0.92 ms on a 200-function file) that pays only once a
+check key often hits while its unit's interface misses.
 
 ### 3.15 Name-Resolution Tables
 
@@ -578,7 +574,7 @@ visible at module level, with `name`, `binding` (an 8-byte `Binding`:
 row; `def`, the module's items as `DefId`s; and the module paths that
 `Module` bindings name. While a unit's interface is built, the scope
 also notes each name looked up (`looked_up`): only the uses that bind
-one of those names count among the reads that key the interface (#248).
+one of those names count among the reads that key the interface.
 
 - **Body scopes are not here.** Local names live in the checker's scope
   stack (§3.19).
@@ -613,7 +609,7 @@ entry-local tables (§3.20.2), the item index and records, then exports.
   and header checks that read them
   ([crates/hd_cache/DESIGN.md §5.3](../../crates/hd_cache/DESIGN.md#53-key-composition)).
 - The header diagnostics leave out what a use reports when it names
-  nothing; `HeaderCheck` reports those (#248).
+  nothing; `HeaderCheck` reports those.
 - **Canonical bytes.** Rows are written in content order: table rows in
   first-use order of a walk over items in source order, exports sorted
   by bytes. Never by run IDs or hash-map order.
@@ -716,8 +712,7 @@ module-level context the bodies share.
   has no length in it: it is never truncated, so an index survives a
   rollback.
 
-The design reused one scratch set per worker; the code allocates per
-body, which is simpler (§3.5).
+Scratch is allocated per body, as body columns are (§3.5).
 
 ### 3.20 Cache Entries And The Manifest
 
@@ -813,9 +808,8 @@ an edge into a ready task leaves its entry dead, and a pop skips it.
 - **Result slots** are per-kind `OnceLock`s in the driver, indexed by
   the dense file, unit or module ID.
 
-The design had atomic per-node counters and a lock per node's edge list.
-One mutex over the graph is simpler and sound, and a run has a few
-hundred tasks, each far longer than the lock.
+One mutex guards the graph, not per-node atomics and edge-list locks: a
+run has a few hundred tasks, each far longer than the lock.
 
 **Determinism.** Task IDs and executor order never reach output. The
 serial executor picks FIFO, by priority then creation order, or by a
@@ -844,8 +838,8 @@ one task. Emission state (`hd_wasm::emit::Em`) is made per
 instance: the assembler buffer, value and local maps, the control stack,
 cleanup scopes and suspension state.
 
-The design reused per-worker buffers with direct-indexed value columns.
-Per-instance state is simpler, and the saving was never measured.
+State is per instance. Reused per-worker buffers are not used: their
+saving was never measured.
 
 **Determinism.** Wasm locals are numbered in TIR order.
 

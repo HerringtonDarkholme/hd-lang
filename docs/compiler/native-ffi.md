@@ -156,13 +156,13 @@ the last release frees, and one transition tells a racing party the
 outcome. hd keeps the lifecycle under the pending call's mutex, where
 Tokio uses one compare-and-swap word.
 
-| Part | As built |
+| Part | Design |
 | --- | --- |
 | memory per call | four fixed-size heap blocks whatever the arguments: the token, the slot it shares with the pending call, the abort hook, and the reactor's boxed call; plus the reactor's one map entry |
 | a completion of the wrong kind | accepted, so it returns true; it fails the call at `.finish` with `host-contract` |
 | completion widths | a narrow integer is cut to its width as C converts it; an `f32` is rounded from the `double` |
 | instance close | cancels every pending call; the reactor drops before the providers and handles, so each abort slot runs before `destroy` |
-| library lifetime | never unloaded before the process exits: a library thread may still run its code after `destroy`, as one its abort slot woke (#2482) |
+| library lifetime | never unloaded before the process exits: a library thread may still run its code after `destroy`, as one its abort slot woke |
 
 ## Engines
 
@@ -208,7 +208,7 @@ inline functions that call through the token's table. Each returns
 whether the host accepted the value. The fixture
 `spec/conformance/cli/host-c-header/expected.h` shows one whole header.
 
-| Part | As built |
+| Part | Design |
 | --- | --- |
 | token | `typedef struct hd_call *hd_token`, whose first field points to the host's `hd_completions` table |
 | a `!` method's slot | the token comes second, after `self` and before the arguments, as in the abort slot |

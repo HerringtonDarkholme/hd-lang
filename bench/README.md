@@ -75,7 +75,7 @@ Node strips its types with a Wasm module of its own: about 50 ms of every
 fresh process at the default tier and 350 ms with `--no-liftoff`, which
 compiles that module with TurboFan. Both runners give the hd runs a Node
 compile cache (`NODE_COMPILE_CACHE`) that the discarded run fills, so the
-hd times leave the stripping out (#1694). Set it yourself for a manual
+hd times leave the stripping out. Set it yourself for a manual
 `node --no-liftoff host/run.ts` timing, and run once before timing. Python references use plain CPython
 (`python3`), with no NumPy; a missing interpreter prints a skip note.
 `--python-only` checks the study's fixed expected stdout and measures each

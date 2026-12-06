@@ -91,7 +91,7 @@ perf ticket can be P1 and a crash can wait at P3.
 
 The current goals, in order, come from the owner: checker first, zero
 unsupported, then bugs found by fuzzing and determinism checks (core line
-coverage was dropped by the owner on 2026-11-29); correct programs before diagnostics;
+coverage is not a goal); correct programs before diagnostics;
 scale on realistic shapes. When the owner reorders them, relabel.
 
 - Moving work into a lane or chat's next slot makes it P1. Finishing

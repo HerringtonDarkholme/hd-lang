@@ -27,7 +27,7 @@ owns what each task does.
   skims. A running task may add tasks and edges: `UnitGraph` adds a
   `UnitIface` and a `HeaderCheck` per built unit, one `ModulePrep`
   per built module and a held `PackageResult`; on a cache miss, `ModulePrep`
-  checks the bodies and puts the result before returning (#1981).
+  checks the bodies and puts the result before returning.
   It cannot yield an unpublished check claim to an unrelated task. Modules
   and independent bodies within a module still run in parallel.
   `PackageResult` looks up the
@@ -53,7 +53,7 @@ owns what each task does.
   One per built unit. It depends on F's own `UnitIface`, which waits
   for the interfaces of the units F uses, so for F's whole closure. It checks written header types against their bounds,
   impl supertraits and supertrait bindings, derived newtype bases and
-  delegation targets, and reports F's use diagnostics (#248). Nothing in
+  delegation targets, and reports F's use diagnostics. Nothing in
   body checking waits for it: a module's `ModulePrep` notes whether a
   use of the module reports an error, which is what its `Body` and
   `ModuleFinish` ask.
@@ -129,7 +129,7 @@ became ready; the driver reports a nonzero count as an internal error.
   ready task returns it to waiting and leaves its entry dead, and a pop
   drops dead entries as it meets them (lazy deletion). So a pop costs
   O(1), or O(log n) for `Priority`, and an edge O(1), where the scan of
-  the whole queue per pop made n ready tasks cost n² (#2032). The CLI runs it for one
+  the whole queue per pop made n ready tasks cost n². The CLI runs it for one
   thread; `hd_web` and the tests run it too.
 - **Pool.** `run_pool` starts `threads` graph threads and a rayon pool
   of `threads` map workers, each with `WORKER_STACK`. The graph sits
@@ -144,13 +144,13 @@ became ready; the driver reports a nonzero count as an internal error.
   every graph thread busy, so its maps run one worker each; Collect and
   Link run alone and map on every turn. Two busy sets
   of `threads` cost CPU time in wakeups, spinning and preemption and
-  saved no wall time (#2628). A change wakes one idle graph thread per
+  saved no wall time. A change wakes one idle graph thread per
   task it made ready.
   So every task starts at the bottom of a graph thread's stack and every
-  map item at the bottom of a map worker's, however busy the machine is
-  (#2423): a rayon worker waiting in a `join` runs queued jobs on its own
-  frames, and when tasks were rayon jobs a task waiting in its map ran
-  other whole tasks there. A map item, a nested graph and any thread
+  map item at the bottom of a map worker's, however busy the machine is:
+  a rayon worker waiting in a `join` runs queued jobs on its own
+  frames, so a task run as a rayon job would run other whole tasks on a
+  waiting task's stack. A map item, a nested graph and any thread
   outside a run map in order; a nested `run_pool` runs on its caller. A
   caller on a rayon worker only waits, so the run's depth never depends
   on the caller's stack. A task's panic stops the run and resumes on the

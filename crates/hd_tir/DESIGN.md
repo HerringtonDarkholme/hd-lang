@@ -89,7 +89,7 @@ records checked supertrait suppliers without changing row inference.
   search from those callables' rows and their callers' rows, which
   stops at a row with an edge to a callable not done. Each solved group
   then seeds a search from its callers. A settle costs the rows and
-  edges it visits, not every waiting row (#1839). Then the
+  edges it visits, not every waiting row. Then the
   deferred checks whose callees are solved run, `missing-requirement` at
   the call. The sweep checks every registered body, so every row is
   solved before `Body(m)` reads one.
@@ -1300,7 +1300,7 @@ Those test-only queries do not require a second checker-facing fact API.
 - **Owned bodies too.** A checker's body has no pass output, so its
   bytes and hash are as before. An owned body (after the ownership
   passes) adds the owned section after the locations, for a cache of
-  std's owned bodies across builds (#1423). An ownership statement's IDs
+  std's owned bodies across builds. An ownership statement's IDs
   are its place's; a count record holds none.
 - **Reached records only.** `extra` is written with only the records
   the body reaches, in first-reach order, every pointer renumbered
@@ -1357,7 +1357,7 @@ no tie falls back to an ID (tsgo #64589). Exact duplicates are dropped.
   3 rounds. A full check after the edit is a stronger test than
   re-parsing each fix-it at emission. `hd lint --fix` additionally applies
   only lint fixes proven behavior-preserving.
-- Kinds today include did-you-mean names, missing `use` lines, `let mut`,
+- Kinds include did-you-mean names, missing `use` lines, `let mut`,
   inserting `dyn`, and the fix-its the spec names. Code-generating
   fix-its come later.
 

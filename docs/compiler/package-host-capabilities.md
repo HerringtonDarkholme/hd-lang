@@ -7,39 +7,35 @@ Part of the [compiler design](ARCHITECTURE.md).
 An SDK owns an ordinary `@host` trait and maps it to a JavaScript provider
 in its package. The app's root manifest grants consent to load that
 provider. The provider default-exports plain methods; generated app glue
-handles the Wasm ABI. The decided surface is the
-[owner-confirmed #51 review](https://github.com/HerringtonDarkholme/hd-lang/issues/51#issuecomment-6388965405).
+handles the Wasm ABI.
 
 General exported-function embedding is deferred with no design. Loading
 a package's C provider library is the [native FFI](native-ffi.md)
-design (#2388). Native provider registration on Wasmtime is the built native host bindings design,
-specified in [Native Package Providers](../../spec/cli/command-line.md#native-package-providers).
+design. Native provider registration on Wasmtime is specified in
+[Native Package Providers](../../spec/cli/command-line.md#native-package-providers).
 `hd build --engine wasmtime` writes its Rust companion `NAME.host.rs`, and
 `hd_run_wasmtime::native` is the embedder surface it registers through.
 Instantiation resolves each root trait to its registration by nominal identity
-and links its ready methods to the registration's dispatch (#2078). The
+and links its ready methods to the registration's dispatch. The
 companion generates that dispatch and one codec per contract type, in the JS
 host's exchange-buffer encoding, with private-field values as a typed Serde
-tree (`hd_run_wasmtime::native::wire`, #2079). The same preflight runs a
+tree (`hd_run_wasmtime::native::wire`). The same preflight runs a
 registered provider only with the app manifest's consent, which the embedder
 passes in `HostSetup::grants` (`hd_run::Consent`, the one index `hd`'s
-`denied-capability` refusal and Node's provider selection also ask, #2080).
+`denied-capability` refusal and Node's provider selection also ask).
 A suspending method's `.start` answers at once or registers the provider's
 pending call with the instance's reactor, whose `Send` completion wakes that
 instance alone; abort or close runs its hook at most once, and a late
-completion is dropped (#2081). A returned handle's trait object lives in
+completion is dropped. A returned handle's trait object lives in
 the instance's handle registry, which checks each call's and release's
 number, trait and generation, and the last release drops it with no
-provider call (#2082). The host-binding cases run on Wasmtime with native
-providers and match Node (#2083).
-An SDK owns an ordinary `@host` trait and maps it to a JavaScript provider in its package.
-The app's root manifest grants consent to load that provider.
-The provider default-exports plain methods; generated app glue handles the Wasm ABI.
+provider call. The host-binding cases run on Wasmtime with native
+providers and match Node.
 
 ## A Complete SDK And App
 
 Create this `embedding-demo/` directory beside the checkout.
-This deliberately small request source demonstrates the binding API; it is not the production HTTP API being built in #266.
+This deliberately small request source demonstrates the binding API; the production HTTP API is the server SDK package.
 Its Node provider delivers one body and ends the stream.
 
 **`embedding-demo/sdk/hd.toml`**
@@ -152,7 +148,7 @@ It checks consent before constructing the provider and binds by the generated no
 import { createCoreHost } from "./runtime/core.mjs";
 
 // This small example has one queue and one ordinary HD main per instance.
-// #266 supplies production request lifetimes, limits and deployment tooling.
+// The server SDK supplies production request lifetimes, limits and deployment tooling.
 export async function createBridge(module, bindings, appCapabilities) {
   const root = bindings.interfaces.find(i => !i.handle && i.identity.trait_path === "server.HttpServer");
   if (!root) throw new Error("missing server.HttpServer interface");
@@ -260,13 +256,13 @@ export function bindServer(provider, sink) {
 ```
 
 This is the workerd binding module, not a complete fetch driver.
-Do not retain the Node bridge's global `host.run` Promise across workerd requests: the earlier real workerd control rejects cross-request I/O lifetimes.
-#266's [request-scoped dispatcher](https://github.com/HerringtonDarkholme/hd-server-sdk/blob/main/docs/SERVER_APPLICATIONS.md#architecture) drives poll turns and owns outgoing I/O in each platform request's coroutine.
+Do not retain the Node bridge's global `host.run` Promise across workerd requests: workerd rejects cross-request I/O lifetimes.
+The server SDK's [request-scoped dispatcher](https://github.com/HerringtonDarkholme/hd-server-sdk/blob/main/docs/SERVER_APPLICATIONS.md#architecture) drives poll turns and owns outgoing I/O in each platform request's coroutine.
 That dispatcher consumes `bindServer(provider, sink)` and preserves one ordinary HD main and instance.
 
 The handwritten capability constant mirrors the complete app table above; production packaging must derive it from that manifest.
 The bridge is a tested API example, not a deployed server adapter.
-#266 adds request identity, disconnection, deadlines, body limits, streaming, platform lifetime constraints, packaging and deployment checks.
+The server SDK adds request identity, disconnection, deadlines, body limits, streaming, platform lifetime constraints, packaging and deployment checks.
 Those cannot be inferred from a successful local Request/Response call.
 
 ## Common Mistakes
@@ -287,8 +283,7 @@ Those cannot be inferred from a successful local Request/Response call.
 ## The Decided Surface
 
 The decided surface is `[host] "server.HttpServer" = "providers/http.mjs"`, paired exactly with bare `@host` on an owned public trait.
-An entry may instead be a table naming a C library, a JavaScript file or both, `{ c = "hd_sqlite", js = "providers/sqlite.mjs" }`; a `c` entry holds the trait to the [C value table](../../spec/lang/10-modules.md#c-value-table) ([native FFI](native-ffi.md), #2388).
-`traits = [...]`, `javascript = ...`, `--host` and `defineProvider` are superseded.
+An entry may instead be a table naming a C library, a JavaScript file or both, `{ c = "hd_sqlite", js = "providers/sqlite.mjs" }`; a `c` entry holds the trait to the [C value table](../../spec/lang/10-modules.md#c-value-table) ([native FFI](native-ffi.md)).
 Library manifests never grant root consent.
 An app continues using ordinary rows, `$.use` and `$.with` fakes.
 
@@ -353,7 +348,7 @@ Returned handles may have prototype methods, while root provider methods must be
 
 Private values use an internal flat typed transport, preserving integer range, float kind and finite float bits without exposing transport text.
 A custom serializer that writes a string delivers that string; it does not expose the private record's layout.
-The builtin hosts retain their existing boundary codecs.
+The builtin hosts keep their own boundary codecs.
 
 A handle's final HD release removes its instance-local registry binding through `$release`.
 Resource cleanup remains an explicit operation, such as `dispose!`; release does not call arbitrary resource methods.
@@ -363,10 +358,10 @@ Resource cleanup remains an explicit operation, such as `dispose!`; release does
 The native host refuses a required package capability with no registered native provider and no C provider before entering the guest.
 The `hd` command registers no Rust provider; it binds a trait's C provider from its package's `native/<target-triple>/` folder ([C Providers](../../spec/cli/command-line.md#c-providers)).
 Without `--engine`, `hd run` and `hd FILE.wasm` choose Wasmtime for a module whose every root trait has a C provider, and Node for any other module with one, whatever `HD_ENGINE` says: `engine::Choice::for_module` reads the contract and the C tables that `execute` decodes for the run, after the capability refusal and before the module loads, so there is still no engine fallback mid-run ([`cli.host.package.native-cli-choice`](../../spec/cli/command-line.md#r-cli.host.package.native-cli-choice)).
-[Native Package Providers](../../spec/cli/command-line.md#native-package-providers) specifies embedder registration, built by #2077 to #2083.
+[Native Package Providers](../../spec/cli/command-line.md#native-package-providers) specifies embedder registration.
 General exported functions remain deferred.
 
-## A GUI-Shaped Current-Compiler Control
+## A GUI-Shaped Fixture
 
 The focused event-handle fixture supplies a Surface with rendering and an explicitly disposable event handle.
 It exercises returned handles and suspension without introducing GUI or DOM behavior into std.
@@ -382,9 +377,9 @@ HD values <-> generated codecs <-> JS values
 
 The manifest parser records each mapping's line; paired source checks survive cached builds.
 Monomorphization collects private package codecs only for reachable package boundaries, including inherited methods and returned handles.
-The existing builtin/private codecs and package codecs occupy separate entries, so either may use the same private HD type.
-Emission uses the existing profile and exchange-buffer machinery.
+The builtin/private codecs and package codecs occupy separate entries, so either may use the same private HD type.
+Emission uses the profile and exchange-buffer machinery of every other host call.
 
 Tests cover declarations, aliases, exact versions, plain providers, missing/denied consent, ready/Pending calls, abort, late completion and handle release.
 Private round trips include integer extrema, float `1.0`, negative zero, nested data and custom serialization.
-A no-package-capability control must remain byte-identical to the same source built on the integration main baseline.
+A program with no package capability links no package codec or glue, so its bytes do not depend on this feature.

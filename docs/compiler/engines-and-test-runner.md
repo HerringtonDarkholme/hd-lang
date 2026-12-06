@@ -1,4 +1,4 @@
-# New Compiler Design: Engines And Test Runner
+# Engines And Test Runner
 
 Part of the [compiler design](ARCHITECTURE.md). The runtime and host
 interface are in [crates/hd_run_wasmtime/DESIGN.md](../../crates/hd_run_wasmtime/DESIGN.md).
@@ -9,7 +9,7 @@ Two engines run a built program: V8 through Node (`hd_command::node`, the
 default) and wasmtime in-process (`hd_run_wasmtime`). `--engine NAME`, or
 else `HD_ENGINE`, picks one. wasmtime is the `wasmtime` cargo feature of
 `hd_command`, off by default; the REPL runs on wasmtime only. Node stays the
-default (owner, #19).
+default (owner).
 
 ### 18.1 wasmtime Configuration
 
@@ -23,7 +23,7 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
 | --- | --- | --- |
 | multi-value, bulk memory, extended-const | on | on |
 | `wasm_gc` | off | off |
-| tail calls | on; dev output emits none | on; release output emits `return_call` (#2422) |
+| tail calls | on; dev output emits none | on; release output emits `return_call` |
 | compiler | Cranelift `OptLevel::None`, backtracking allocator | Cranelift `OptLevel::Speed`, backtracking allocator |
 | memory | linear memory, reference counts and the cycle collector of crates/hd_wasm/DESIGN.md §23 | same |
 | `epoch_interruption` | on | on |
@@ -33,8 +33,7 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
 | parallel compilation | caller-selected, within `--jobs` | caller-selected, within `--jobs` |
 
 - **Test heaps start empty.** A pooled slot reserves no fixed initial
-  heap before its case allocates anything. This is better than the
-  design's small fixed per-slot heaps.
+  heap before its case allocates anything.
 - **Parallel compilation.** Single-program CLI runs and a package's
   single test-module compile use the `--jobs` budget. Conformance and
   fixture pools compile serially within each module, since their callers
@@ -43,7 +42,6 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
   module-cache miss, and inherit that compile's function-cache session.
   A disk function-pack hit still translates the module and uses those
   workers; it is not an in-process module-cache hit.
-- Winch cannot be the dev tier: it supports no GC.
 
 ### 18.2 Compile Caches
 
@@ -52,7 +50,7 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
   by the module bytes, for dev and test execution.
 - **Native release artifacts.** Wasmtime builds and installs emit `.cwasm`
   through `Engine::precompile_module`, with speed optimization and without
-  Wasmtime's inliner (#2839): the inliner holds every function's CLIF and
+  Wasmtime's inliner: the inliner holds every function's CLIF and
   compiler context until the module links, 3.6 GB for a 6 MB module, and
   without it a precompile holds the output and one function per thread.
   Dev, Node, and explicit `--format wasm` builds retain portable Wasm.
@@ -61,14 +59,14 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
   A fixed tail locates hd's import/export and custom-section metadata,
   including original function-body offsets for source-position lookup;
   code and data are not copied into that projection. Source frames and
-  host registration use their existing readers. Writers publish a new file
+  host registration use the readers a Wasm run uses. Writers publish a new file
   atomically, preserving already mapped images. The Rust loader's unsafe
   contract is confined to the explicit native-artifact boundary.
   Source positions retained in the artifact symbolize the frames Wasmtime
   supplies; with no inlining, each Wasm function keeps its own frame.
   Source/manifest/toolchain and Wasmtime compatibility keys determine reuse;
   no accumulated cache-directory scan or native-image hash is needed for a
-  direct run. Installed commands retain their existing artifact hash check.
+  direct run. Installed commands keep an artifact hash check.
 - **Per-function machine code** (`hd_run_wasmtime::code_cache`): Cranelift's
   incremental compilation cache, kept as `clpack` entries of the compiled
   cache. The key is the function's CLIF, which abstracts direct call
@@ -83,7 +81,7 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
   compiles no function; a module that changed misses whole, so an edit
   recompiles every function of its module (functions identical within a
   module still compile once).
-- **One pack per release artifact** (#2826). `hd build --release` compiles
+- **One pack per release artifact.** `hd build --release` compiles
   its `.cwasm` through a pack keyed by the output path instead, so a
   rebuild after an edit compiles only the functions whose CLIF changed;
   with no inlining, a callee's edit leaves its callers' keys alone. The
@@ -98,24 +96,18 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
   file's owner SID and DACL: owned by the running user, with no ACE
   letting another trustee write, append, delete or change the ACL, in a
   `clpack` directory made and checked the same way; a store that fails
-  is not used (`code_cache/windows.rs`, #2569).
-- **The inlining pipeline, inlining nothing.** Before Cranelift 0.139
-  (wasmtime#15398), a key also covered an exception table that a reused
-  compiler context kept from an earlier trampoline, and a compile cleared
-  it while a cache hit did not. So with wasmtime's default pipeline, which
-  translates and compiles one function after another in one context, a
-  warm compile looked up other keys than the cold compile wrote. Release
-  now uses that pipeline, and its keys are stable on any number of
-  threads. With the cache on, the dev and test engines still use
-  `Inlining::Intrinsics` (no Wasm function is inlined, so code and
-  backtraces stay the same), whose pipeline translates every function
-  before it compiles any. Compiles running at once on one engine still
-  share its context pool, so there a function can have a few keys; a
-  pack keeps each key a compile used within its last eight writes. A
-  process that compiles one module at a time (`hd run`, `hd test`, the
-  REPL) compiles no function on its second run; the wasmtime conformance
-  run (eight workers on shared engines) still compiled 2.4% of its
-  functions on its fourth.
+  is not used (`code_cache/windows.rs`).
+- **The inlining pipeline, inlining nothing.** Release uses wasmtime's
+  default pipeline, which translates and compiles one function after
+  another in one context; its keys are stable on any number of threads
+  (Cranelift 0.139 or later, wasmtime#15398). With the cache on, the dev
+  and test engines use `Inlining::Intrinsics` (no Wasm function is
+  inlined, so code and backtraces stay the same), whose pipeline
+  translates every function before it compiles any. Compiles running at
+  once on one engine share its context pool, so there a function can
+  have a few keys; a pack keeps each key a compile used within its last
+  eight writes. A process that compiles one module at a time (`hd run`,
+  `hd test`, the REPL) compiles no function on its second run.
 
 ### 18.3 Instantiation
 
@@ -144,9 +136,6 @@ V8 starts every function in Liftoff, which suits short programs.
 the next run loads a fresh run worker. A module that imports a trait the
 browser does not provide is refused before it starts.
 
-### 18.5 The Reserved Hot-Reload Table
-
-The design record in #182 is closed; no implementation ticket is open.
 
 ### 18.6 Measured Choices
 
@@ -154,7 +143,7 @@ The dev pipeline uses Cranelift `OptLevel::None`; the optimized pipeline
 uses `OptLevel::Speed` (`hd_run_wasmtime::EngineConfig::pipeline`).
 Neither overrides Wasmtime's register allocator.
 
-### 18.7 As Built: The wasmtime Host
+### 18.7 The wasmtime Host
 
 - **Host traits.** wasmtime runs the default profile's `Console`,
   `ConsoleInput`, `Clock`, `Args`, `Env`, `FsRead`, `FsWrite`, `Process`,
@@ -215,11 +204,9 @@ Neither overrides Wasmtime's register allocator.
      collected, linked and compiled once. A suite large enough that its
      cases' instances cost more than another program is split into
      chunks (below); a small suite stays one program.
-   - **Integration test files join it (#2637).** One program per file
-     collected, linked and compiled the shared code once per file: 1,200
-     cases in 20 modules and 30 files took 1.45 s cold, 31 builds of about
-     29 ms each, serial, then 31 Cranelift compiles; as one program,
-     0.42 s, and 2,400 and 4,800 cases took 0.69 s and 1.22 s. Each file
+   - **Integration test files join it.** A program per file would
+     collect, link and compile the shared code once per file: 1,200 cases
+     in 30 files build in 1.45 s cold that way and 0.42 s as one program. Each file
      is still checked as its own module and sees only the package's
      public interfaces. The environment is a case's, not a program's
      ([Test Environments](../../spec/cli/command-line.md#test-environments)):
@@ -242,7 +229,7 @@ Neither overrides Wasmtime's register allocator.
    `hd test` still reports it. `--affected` selects whole modules' cases
    the same way (crates/hd_command/DESIGN.md §7.4).
 
-**Chunks (#2035).** Every case's fresh instance pays for its whole
+**Chunks.** Every case's fresh instance pays for its whole
 program. On Node, `WebAssembly.instantiate` allocates per-instance arrays
 sized by the program's defined function count, and the instance's garbage
 collection walks them. One program of K cases and F functions, with F
@@ -275,7 +262,7 @@ are close to what their own cases reach.
   chunk walks each node it reaches once and each case at most twice, so
   the partition is linear in the chunks' reach sets. A program whose
   cases × functions is below the price of one chunk is not partitioned:
-  a small suite is one program, as before.
+  a small suite is one program.
 - **Building.** The whole-program ownership pass runs once over the full
   collection. Each chunk is then collected from its cases' roots and
   linked in parallel, numbering its cases and module inits from 0
@@ -288,14 +275,11 @@ are close to what their own cases reach.
   worker. wasmtime makes one `InstancePre` per chunk. Results go through
   the one release cursor in content order. Output, case order and
   `repro:` lines are those of one program.
-- **Measured.** A generated suite of 20,000 cases in 1,000 modules of
-  five functions each builds 5 chunks of about 5,000 functions; one
-  program has 25,183. Node, warm, one job: 6.6 s to 4.6 s; eight jobs:
-  4.3 s to 3.0 s. Wasmtime: unchanged, 1.8 s warm. Each instance's work
-  is pinned by count:
+- **Measured.** Chunks take a generated suite of 20,000 cases from 6.6 s
+  to 4.6 s on Node (warm, one job); Wasmtime is unchanged. Each
+  instance's work is pinned by count:
   `per_instance_work_is_the_same_at_ten_times_the_cases`
-  (`hd_driver` tests, `test_plan.rs`). `tools/` (372 cases) and 2,000
-  generated cases stay one program.
+  (`hd_driver` tests, `test_plan.rs`).
 - **Prior art.** Bazel's `shard_count`, nextest's `--partition` and Jest's
   workers all split one built test target. Bazel and nextest split by
   index or hash across processes or machines. Jest splits by test file,
@@ -305,7 +289,7 @@ are close to what their own cases reach.
   are contiguous in content order and cut at modules, so reports need no
   reordering and a module's init runs in one program. Every immutable
   constant global of a chunk is still built per instance. The dispatch
-  tree above (#2049) bounds each function's size; chunks bound the
+  tree above bounds each function's size; chunks bound the
   instance's.
 
 ### 19.2 Listing Cases

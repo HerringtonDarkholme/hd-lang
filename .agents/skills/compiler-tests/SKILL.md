@@ -9,7 +9,7 @@ Two tools: **stage fixtures** show what one compiler stage produces for a
 small piece of hd, and **bench/study** measures speed. Runtime behaviour
 (what a program prints, exit codes, panics) is tested in
 `spec/conformance/` (see its README); a fixture never replaces it.
-Design record: issues #657 and #675,
+Design record:
 [docs/compiler/testing-the-compiler.md](../../../docs/compiler/testing-the-compiler.md) §8.4.
 
 ## Principles
@@ -205,8 +205,7 @@ time, never per-call nanoseconds. Fixed costs swamp shorter runs.
    valid for the bench. Measure it in the default V8 tier, interleaved.
    That is the most the real change can win. If it's under about 3% on the
    target program, stop.
-   Examples: #704's count-only hack showed −14% on binary_trees before it
-   was built; #901's add-or-remove-every-lookup run bounded it at 4–9%;
+   Examples: #704's count-only hack showed −14% on binary_trees; #901's add-or-remove-every-lookup run bounded it at 4–9%;
    #876's shadow-stack run showed returns into a slot only grew code.
 3. **Build.** Only now write the real change, with fixtures and the
    gates, one cause per commit. Then report it with the table below.
@@ -231,7 +230,7 @@ Every perf change reports the same table, so results compare across jobs.
 
 - **Every program, hd only, base and head:** every study program plus
   every one in `bench/runtime/progs` (count both directories). Use
-  `node bench/study/run.ts --no-refs` in release mode with `--engines node`,
+  `bash scripts/hd-tools.sh bench-study --no-refs --engines node`,
   or interleaved runs of the two compilers' modules. Give each program's
   ms before and after, the geometric mean of head/base, and the machine
   load.
@@ -249,18 +248,18 @@ Every perf change reports the same table, so results compare across jobs.
   - hello.wasm in dev and release; unexplained growth blocks the commit;
   - each program's Wasm bytes;
   - the web compiler's gzip size (`bash scripts/hd-tools.sh build-web-compiler`;
-    3 MB is the current cap; `website/test/web-compiler-smoke.ts` records the owner decision).
+    the cap is 3 MB; `website/test/web-compiler-smoke.ts` records the owner decision).
 - **Compile time:** json release compile, cold cache, interleaved. The
   compiler must not get slower.
 - **Reference languages** (hand-written JS, MoonBit linear and wasm-gc,
   Rust, Go, Python, any added later) are not part of a per-commit report.
-  The orchestrator runs them once after a round of merges (owner,
-  2026-10-26): `node bench/study/run.ts` with references,
-  `node bench/runtime/run.ts --release`, and
-  `node bench/study/moonbit/compare.ts`.
+  The orchestrator runs them once after a round of merges (owner rule):
+  `bash scripts/hd-tools.sh bench-study` with references,
+  `bash scripts/hd-tools.sh bench-runtime DIR --release`, and
+  `bash scripts/hd-tools.sh bench-moonbit`.
 - **Goal:** beat hand-written JS on every program except
   `progs/string-build` (the deliberately naive `out + s` loop). Then beat
-  MoonBit's linear backend clearly on every program at every tier (#866).
-  Then MoonBit's wasm-gc backend (#913).
+  MoonBit's linear backend clearly on every program at every tier.
+  Then MoonBit's wasm-gc backend.
 - Report integer milliseconds. Release builds wrap integer overflow, as
   Rust does.
