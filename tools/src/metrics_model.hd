@@ -87,6 +87,28 @@ impl Patterns:
             result.push(Quantity { amount: amount * scale, unit: normalized })
         .Some(result)
 
+    ## Largest symmetric change between comparable, finite numeric quantities.
+    pub fn relative_change(&self, before: string, after: string) -> f64?:
+        left := self.quantities(before)?
+        right := self.quantities(after)?
+        if left.is_empty() || left.len() != right.len():
+            return .None
+        let change = 0.0
+        for at in 0..left.len():
+            a := left[at].amount
+            b := right[at].amount
+            if left[at].unit != right[at].unit || !a.is_finite() || !b.is_finite():
+                return .None
+            low := if a.abs() < b.abs(): a.abs() else: b.abs()
+            if low == 0.0:
+                if a != b:
+                    return .Some(1.0 / 0.0)
+            else:
+                value := (a - b).abs() / low
+                if value > change:
+                    change = value
+        .Some(change)
+
     pub fn movement(&self, before: string, after: string) -> Movement:
         let .Some(left) = self.quantities(before) else:
             return Movement {}
@@ -133,3 +155,15 @@ pub fn changes(run: &Run, previous: List[Target]?, patterns: &Patterns) -> strin
         lines.push("No status flips or value movements greater than 10%.")
     lines.push("")
     lines.join("\n")
+
+tests:
+    it("repeatability normalizes units, treats zero symmetrically, and rejects missing numbers"):
+        patterns := Patterns::new().expect("patterns")
+        assert(
+            (patterns.relative_change("1000 µs", "1.15 ms").expect("quantity") - 0.15).abs()
+            < 1e-12,
+        )
+        assert_equal(patterns.relative_change("0.00x", "0.00x"), .Some(0.0))
+        assert(patterns.relative_change("0x", "1x").expect("quantity") == (1.0 / 0.0))
+        assert_equal(patterns.relative_change("-", "1x"), .None)
+        assert_equal(patterns.relative_change("1x", "1 ms"), .None)

@@ -283,3 +283,7 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-05 | SDK #2794 client fixture | api | `Url` imported from `std.http` | `` unknown-import: module 'std.http' declares no 'Url'; `Url` has several public std homes: `std.url`, `std.validate`; add a `use` from the intended module `` | yes | import `std.url.Url` | GPT-6 (Codex) |
 | 2026-12-05 | SDK #2794 client fixture | type | `Url::parse(target)?` after the invalid Url import | `` invalid-result-propagation: `?` needs a Result or an optional in a function returning one `` | no | repair the preceding import error; this secondary diagnostic disappears | GPT-6 (Codex) |
 | 2026-12-05 | SDK #2794 deployment test | api | removed the whole inline `Artifacts` initializer while dropping its obsolete bindings field | `` missing-required-field: `artifacts` is required in `CloudflareOptions` `` | yes | retain `Artifacts { wasm: "app.wasm", output: "cloudflare" }` | GPT-6 (Codex) |
+
+| 2026-12-06 | #2843 metric artifacts | syntax | multiline `if` in a struct field followed by a comma | `expected a line ending, found ','` | yes | bind argv before constructing Program | GPT-6 |
+| 2026-12-06 | #2843 paired timings | api | use `pkg.metrics_programs.Programs` directly as a type | `` `pkg` is not defined `` | yes | import Programs and use its local name | GPT-6 |
+| 2026-12-06 | #2843 verifier tests | syntax | appended `it` without a `tests:` block | `` `it` is not defined; add `use std.testing.it` `` | partly | introduce the required tests block | GPT-6 |

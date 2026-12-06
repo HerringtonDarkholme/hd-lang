@@ -2,6 +2,7 @@ use pkg.doc_files.ToolError
 use pkg.metrics_dependency.write_tree
 use pkg.metrics_files.Catalog
 use pkg.metrics_format.multiple
+use pkg.metrics_bench.percentile
 use pkg.metrics_model.Target
 use pkg.metrics_process.HdCommand
 use pkg.metrics_programs.{load_programs, program_files}
@@ -46,30 +47,52 @@ fn timings!(
     large: Path,
     environment: List[(string, string?)],
 ) -> Result[Target, ToolError] $ Process + Clock + Console:
-    eprintln("  $NAME: 3 runs each of 2 sizes x 2 profiles")
-    let mut medians: List[i64] = []
-    # cost: the original twelve sequential runs, three per size/profile group;
-    # one fixed three-sample sort per group and one linear scan of each reply.
-    for (command, rounds, directory) in [
+    eprintln("  $NAME: warm-up, then 7 interleaved size/profile pairs")
+    cases := [
         ("test", 100, small),
         ("test", 200100, large),
         ("run", 100, small),
         ("run", 200100, large),
-    ]:
-        let mut samples: List[i64] = []
-        for index in 0..3:
+    ]
+    let mut checked: List[f64] = []
+    let mut unchecked: List[f64] = []
+    let mut ratios: List[f64] = []
+    # cost: eight fixed rounds of four processes; one sample per pair and
+    # a fixed seven-sample median. Alternate the direction to balance drift.
+    for round in 0..8:
+        let mut times: List[f64] = [0.0, 0.0, 0.0, 0.0]
+        for position in 0..cases.len():
+            index := if round % 2 == 0: position else: cases.len() - 1 - position
+            let (command, rounds, directory) = cases[index]
             start := monotonic()
             output := capture!(hd, [command, "--release"], directory, environment, seconds=120)?
-            milliseconds := elapsed(start).as_milliseconds()
+            milliseconds := f64(elapsed(start).as_milliseconds())
             if (failure := problem(
                 &output,
                 120,
-                "hd $command --release ($rounds rounds) ${index + 1}",
+                "hd $command --release ($rounds rounds) ${round + 1}",
             )?).is_some():
                 return .Err(.Host(failure.expect("failed run")))
-            samples.push(milliseconds)
-        medians.push(samples.sorted()[1])
-    .Ok(judged(f64(medians[1] - medians[0]), f64(medians[3] - medians[2])))
+            times[index] = milliseconds
+        if round > 0:
+            a := times[1] - times[0]
+            b := times[3] - times[2]
+            if b < 50.0:
+                return .Ok(judged(a, b))
+            checked.push(a)
+            unchecked.push(b)
+            ratios.push(a / b)
+    ratio := percentile(ratios)
+    .Ok(
+        Target {
+            ...judged(percentile(checked), percentile(unchecked)),
+            value: multiple(ratio),
+            status: if ratio.is_finite() && ratio <= 1.3: "pass" else: "fail",
+            note: .Some(
+                "median of 7 interleaved paired ratios; checked ${percentile(checked).to_fixed(0)} ms, unchecked ${percentile(unchecked).to_fixed(0)} ms",
+            ),
+        }
+    )
 
 fn measure!(
     root: Path,
@@ -137,9 +160,9 @@ tests:
             )
             assert_equal(
                 result.err().expect("failed second run").to_string(),
-                "hd test --release (100 rounds) 2 exited 17: first | second",
+                "hd test --release (200100 rounds) 1 exited 17: first | second",
             )
         calls := process.received()
         assert_equal(calls.len(), 2)
         assert_equal(calls[0].args, ["test", "--release"])
-        assert_equal(calls[1].current_dir, .Some(Path("/small")))
+        assert_equal(calls[1].current_dir, .Some(Path("/large")))
