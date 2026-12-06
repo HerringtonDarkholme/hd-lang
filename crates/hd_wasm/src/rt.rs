@@ -2062,11 +2062,12 @@ fn teardown(m: &Module) -> Func {
     let mut f = m.func("rt:teardown", vec![], vec![]);
     for (h, s) in &m.stored {
         let ls: Vec<u32> = s.vals.iter().map(|v| f.local(*v)).collect();
-        for (k, (v, l)) in s.vals.iter().zip(&ls).enumerate() {
-            let g = Global::Storage(*h, u32::try_from(k).expect("k"), *v);
+        // Cost: the same two scalar scans, retaining storage's u32 IDs.
+        for (k, (v, l)) in (0..=u32::MAX).zip(s.vals.iter().zip(&ls)) {
+            let g = Global::Storage(*h, k, *v);
             if let Some((at, leaves)) = &s.slot {
                 f.address(*at);
-                f.op(leaves[k].load(0));
+                f.op(leaves[k as usize].load(0));
             } else {
                 f.global_get(g);
             }
@@ -2076,12 +2077,12 @@ fn teardown(m: &Module) -> Func {
             .emit(&mut f, m, &|f, k| f.get(ls[k as usize]), false);
         // Zeros release as nothing, so a later init's store of the
         // binding releases nothing twice.
-        for (k, v) in s.vals.iter().enumerate() {
-            let g = Global::Storage(*h, u32::try_from(k).expect("k"), *v);
+        for (k, v) in (0..=u32::MAX).zip(&s.vals) {
+            let g = Global::Storage(*h, k, *v);
             if let Some((at, leaves)) = &s.slot {
                 f.address(*at);
                 f.push_zero(*v);
-                f.op(leaves[k].store(0));
+                f.op(leaves[k as usize].store(0));
             } else {
                 f.push_zero(*v);
                 f.global_set(g);
