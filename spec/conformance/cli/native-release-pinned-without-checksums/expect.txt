@@ -1,0 +1,9 @@
+run: hd fetch
+exit: 0
+file: hd.sum
+run: hd run --engine wasmtime
+exit: 0
+stdout: 37
+run: hd run --engine wasmtime
+exit: 0
+stdout: 37

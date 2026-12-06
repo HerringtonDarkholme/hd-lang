@@ -17,5 +17,6 @@
     true,
     true,
     true
-  ]
+  ],
+  "error_hashes": true
 }

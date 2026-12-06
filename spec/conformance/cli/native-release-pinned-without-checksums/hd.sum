@@ -1,0 +1,1 @@
+github.com/acme/probe@1.0.0/native/@TARGET_TRIPLE@-@C_LIBRARY@ sha256:@NATIVE_SHA256@

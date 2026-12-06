@@ -250,8 +250,11 @@ asset files. During dependency fetching, hd downloads only the current
 target's library, and only when the root grants its C-bound trait. It
 checks the release checksum, then records the first download's hash in the
 consumer's `hd.sum`. Commit that file: later downloads must match the pin,
-even if the release and its `SHA256SUMS` change. Warm runs use the verified
-cache without network access; `hd install` copies the same library.
+even if the release and its `SHA256SUMS` change.
+
+A pinned download fetches only the library and verifies it against that pin;
+it needs no `SHA256SUMS`. Warm runs use the verified cache without network
+access; `hd install` copies the same library.
 
 A committed `native/<target-triple>/` library takes precedence. Local and
 path packages, pseudo-versions, and repositories outside GitHub use only

@@ -183,7 +183,7 @@ impl Asset {
             return Err(Refusal::new(
                 Some(Code::SumMismatch),
                 format!(
-                    "release asset {} has SHA256 {actual}, expected {}",
+                    "release asset {} has hash sha256:{actual}, expected sha256:{}",
                     self.file, self.checksum
                 ),
             ));
@@ -383,31 +383,19 @@ fn prepare_with(
         return Ok(());
     }
     if let Some(release) = Release::of(source, name)? {
-        if release
-            .pinned(sum)
-            .and_then(|asset| asset.cached())
-            .is_some()
-        {
-            return Ok(());
-        }
-        let checksum = release.checksum(package, name, download)?;
-        let hash = format!("sha256:{checksum}");
-        if let Some(pin) = sum.entries.get(&release.key)
-            && *pin != hash
-        {
-            return Err(Refusal::new(
-                Some(Code::SumMismatch),
-                format!(
-                    "release asset {} has SHA256 {checksum}, expected {pin}",
-                    release.file
-                ),
-            ));
-        }
-        release.asset(&checksum).fetch_with(|output| {
+        // cost: a pin selects its content address directly; only an unpinned
+        // asset scans this release's checksum file. Fetch still hashes bytes once.
+        let asset = match release.pinned(sum) {
+            Some(asset) => asset,
+            None => release.asset(&release.checksum(package, name, download)?),
+        };
+        asset.fetch_with(|output| {
             download(&release.url, output)
                 .map_err(|why| missing(package, name, &format!("{}: {why}", release.url)))
         })?;
-        sum.entries.entry(release.key).or_insert(hash);
+        sum.entries
+            .entry(release.key)
+            .or_insert_with(|| format!("sha256:{}", asset.checksum));
     }
     Ok(())
 }
@@ -553,7 +541,27 @@ mod tests {
         )
         .map_err(|e| e.diag().message)?;
         hd_deps::cache::remove_tree(&path).map_err(|e| e.to_string())?;
-        let changed_hash = format!("{:x}", Sha256::digest(b"changed release"));
+        let mut pinned_requests = Vec::new();
+        super::prepare_with(
+            &root.path,
+            source,
+            "fixture",
+            "protocol",
+            &mut sum,
+            &mut |url, output| {
+                pinned_requests.push(url.to_owned());
+                if url != release.url {
+                    return Err("a pinned download must not request SHA256SUMS".to_owned());
+                }
+                output.write_all(bytes).map_err(|e| e.to_string())
+            },
+        )
+        .map_err(|e| e.diag().message)?;
+        assert_eq!(pinned_requests, std::slice::from_ref(&release.url));
+        assert_eq!(sum, original_sum);
+        hd_deps::cache::remove_tree(&path).map_err(|e| e.to_string())?;
+        let changed = b"changed release";
+        let changed_hash = format!("{:x}", Sha256::digest(changed));
         let mut later_requests = 0;
         let result = super::prepare_with(
             &root.path,
@@ -563,12 +571,10 @@ mod tests {
             &mut sum,
             &mut |url, output| {
                 later_requests += 1;
-                if !url.ends_with("/SHA256SUMS") {
-                    return Err("changed binary must not be downloaded".to_owned());
+                if url != release.url {
+                    return Err("a pinned download must not request SHA256SUMS".to_owned());
                 }
-                output
-                    .write_all(format!("{changed_hash}  {}\n", release.file).as_bytes())
-                    .map_err(|e| e.to_string())
+                output.write_all(changed).map_err(|e| e.to_string())
             },
         );
         let error = match result {
@@ -577,6 +583,8 @@ mod tests {
         };
         assert_eq!(error.code, Some(Code::SumMismatch));
         assert!(error.message.contains(&release.file));
+        assert!(error.message.contains(&format!("sha256:{checksum}")));
+        assert!(error.message.contains(&format!("sha256:{changed_hash}")));
         assert_eq!(later_requests, 1);
         assert_eq!(sum, original_sum);
         assert!(!path.exists());
