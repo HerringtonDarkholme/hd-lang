@@ -1,13 +1,10 @@
-# Standard Library: The Bar And What Is Left
+# Standard Library: The Bar And The Convention
 
-Status: the redesign of `lib/std` against the #350 bar is applied, except
-the decisions listed under [Decided, Not Yet In std](#decided-not-yet-in-std).
-The per-module review and the log of individual std calls are in git
-history (`git show 28072b8a1:docs/future-work/STDLIB_REDESIGN.md`,
-`git show 28072b8a1:docs/future-work/STDLIB_CALLS.md`); the spec under
-`spec/std/` and `lib/std` are the record of what std does. Std API
-choices are the orchestrator's to make (owner, 2026-10-20); language-tier
-changes, intrinsics and host hooks still go to the owner.
+Status: the redesign of `lib/std` against the #350 bar is applied. The
+spec under `spec/std/` and `lib/std` are the record of what std does. Std
+API choices are the orchestrator's to make (owner, 2026-10-20);
+language-tier changes, intrinsics and host hooks still go to the owner.
+Open std work is on its issues (#2835, #2836, #2844).
 
 ## The Bar
 
@@ -45,9 +42,11 @@ Every I/O module follows one shape:
   an immutable value with one part replaced (`Path.with_extension`);
   `set_x` is only for a live handle's setting (`TcpStream.set_timeout`).
 - **Terminal.** One bang method per builder does the I/O and names the
-  capability in its row (`Request.send!`, `Command.run!`). An outcome that
-  is not success, such as HTTP 404 or exit status 1, is an `.Err` that
-  carries the whole result.
+  capability in its row (`Request.send!`, `Command.run!`). `Command.run!`
+  returns `.Err(Exited(output))` for a non-zero exit. `Request.send!`
+  returns the response whatever its status; `response.ok()` and the
+  `get!`/`post!` shortcuts turn 4xx and 5xx into `.Err(.Status(response))`,
+  as reqwest's `error_for_status` does.
 - **Accessors.** Stored data is a public field (`response.status`); a
   method exists only when it computes (`response.text()`). `to_x` builds a
   new value, `as_x` reads one cheaply, `Type::parse(text)` reads text.
@@ -72,27 +71,3 @@ Every I/O module follows one shape:
   Strings are immutable UTF-8, built with `StringBuilder`. A design may
   buffer a whole body only where a streaming terminal can later sit beside
   it unchanged (the streaming proposal: git history at d86c6e1ae, `docs/future-work/STREAMING_DESIGN.md`).
-
-## Decided, Not Yet In std
-
-**One data model per concern** (#2835, #2836). `Deserialize` and `Serialize` serve the
-document formats (JSON, YAML, TOML, HTTP payloads, SQL rows, binary
-formats); the command line keeps its own derive, `Cli`; the environment
-reads through `env_decode` and `Deserialize`, with no env derive (owner,
-2026-12-06: "do we have env derive now? if not, don't add"; #2837);
-`Validate` is its own derive. Each concern is
-configured in its own derivation block, `impl Cli for T by Structure:
-field = [facts]`.
-- `read_parsed`, a std helper for the `impl Deserialize` of a `Parse`
-  leaf (owner, 2026-12-06: "let's add a read_parsed helper func"; #2844).
-- `ValidationError` carries a member path that each reader maps to its own
-  name (`$.port`, `--port`, `APP_PORT`) (owner, 2026-12-06: "first member
-  path in error is needed"; #2844).
-- Validating while reading (checked readers) is not decided: #2835
-  measures it first.
-- `flatten` and `rest` facts. Writing a `rest` key equal to a named
-  member's is an error (owner, 2026-12-06, chose "Report an error"; #2836).
-- A bytes kind in `Serializer`/`Deserializer`; JSON writes base64.
-- Scalar-form facts in a format's block (such as unix seconds), newtypes
-  otherwise.
-

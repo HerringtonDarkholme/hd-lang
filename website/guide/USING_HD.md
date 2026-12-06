@@ -4,9 +4,9 @@ hd compiles to a WebAssembly module, and the module reaches the world only
 through the capabilities its signatures name. That makes it a good fit for
 code you embed, code you don't trust, and code that waits.
 
-This page covers four uses. Plugins and sandboxes work today. Resumable
-workflows and serializable closures are **work in progress**: the parts that
-run are shown, and the rest is marked as planned.
+This page covers four uses. Plugins, sandboxes and serializable closures
+work today. Resumable workflows are partly built: the pause points and
+replay rule exist; durable storage and a resuming runner do not.
 
 ## As a plugin: your application runs hd code
 
@@ -152,7 +152,7 @@ the runner that resumes a workflow are runtime and library work, and are
 not built yet. The requirements are in
 [Use Scenarios](../../docs/use-scenarios.md#durable-workflows-and-recovery).
 
-## Serializable closures (work in progress)
+## Serializable closures
 
 A serializable closure is code you can send somewhere else and run there,
 with the values it captured. Three uses motivate it:
@@ -164,9 +164,11 @@ with the values it captured. Three uses motivate it:
 - **As a worker script.** Ship a closure to a worker, such as a browser Web
   Worker or an edge function, as its program.
 
-**Status.** Specified, not built yet (#2288). A closure written for a
-crossing parameter, `fn!() -> T + Wire` or `+ Send`, copies or moves what it
-captures ([Crossing Closures](../../spec/lang/07-functions.md#crossing-closures)),
-and a service another target calls is a `Remote` trait
-([Execution Domains](../../spec/lang/10-modules.md#execution-domains)).
-Until the compiler implements them, this page shows no examples.
+**Status.** Built (#2288). A closure written for a crossing parameter,
+`fn!() -> T + Wire` or `+ Send`, copies or moves what it captures
+([Crossing Closures](../../spec/lang/07-functions.md#crossing-closures)).
+`std.thread` runs one on another thread ([spec](../../spec/std/thread.md)),
+and a service another target calls is a `Remote` trait in `std.remote`
+([spec](../../spec/std/remote.md),
+[Execution Domains](../../spec/lang/10-modules.md#execution-domains)).
+A durable store of closures run later is not built.

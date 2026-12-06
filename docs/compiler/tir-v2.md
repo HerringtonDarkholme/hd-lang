@@ -879,8 +879,8 @@ statement is that an LLVM backend could lower it as written.
   jump where its own frame allows (`crates/hd_wasm/DESIGN.md` §23.42).
 - **What stays in the backend** (owner, 2026-11-19): the frame prefix,
   entry points and materialization, and the `ReadMode` facts it lowers.
-  Shared exit chains and step 7e are parked with perf work (owner,
-  2026-11-21).
+  Exits share cleanup through exit chains (#2820); step 7e is parked with
+  perf work (owner, 2026-11-21).
 
 ## The inliner
 

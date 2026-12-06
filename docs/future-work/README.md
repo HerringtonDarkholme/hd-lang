@@ -18,7 +18,7 @@ Parked work is labelled `parked` on its own GitHub issue; the old index #833
 is closed.
 
 - [Hegel Port](HEGEL_PORT.md): accepted 2026-12-02 (PR #2544): Hegel's property engine in `std.testing`, in hd. Stages 1 to 3 are built (#2551, #2557, #2563), with #2554, #2561 and #2565; stage 4 (in-instance panic recovery) waits on benchmarks; stage 5 (the database) is not started.
-- [Standard Library](STDLIB.md): the #350 bar, the shared module convention, and the std decisions not yet in `lib/std`.
+- [Standard Library](STDLIB.md): the #350 bar and the shared module convention.
 
 No native backend is planned (#188 closed), and no direct TLS streams are planned.
 The owner's 2026-11-18 direction names LLVM as a later need; lowered TIR

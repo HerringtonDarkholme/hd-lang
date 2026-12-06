@@ -138,9 +138,9 @@ track every target. The scripts are in [bench/metrics](bench/metrics/README.md).
 - **As a workflow (work in progress).** Each `!` call is a point where a
   computation can pause and resume. Durable state and runners are planned.
   [Status](website/guide/USING_HD.md#as-a-workflow-work-in-progress-steps-that-can-resume)
-- **With serializable closures (work in progress).** Send a closure as an
-  RPC, to a thread, or as a worker script. The design is open.
-  [Status](website/guide/USING_HD.md#serializable-closures-work-in-progress)
+- **With serializable closures.** Send a closure as an RPC, to a thread,
+  or as a worker script.
+  [Status](website/guide/USING_HD.md#serializable-closures)
 
 ## Install
 
