@@ -286,15 +286,15 @@ impl Fixture {
         let version = hd_project::Version::parse(version).ok_or("invalid fixture version")?;
         let into = remotes.join("pin-source");
         std::fs::create_dir_all(&into).map_err(|e| e.to_string())?;
-        if !hd_deps::git::Git::new()
+        let (found, _) = hd_deps::git::Git::new()
             .export_tree(
                 &remotes.join(&host.repository),
                 word(&self.config, "tag")?,
                 &host.subdirectory,
                 &into,
             )
-            .map_err(|e| e.0)?
-        {
+            .map_err(|e| e.0)?;
+        if !found {
             return Err("fixture source tree is absent".to_owned());
         }
         let mut sum = hd_deps::Sum::default();

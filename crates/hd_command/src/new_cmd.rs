@@ -9,7 +9,6 @@ use std::io::{BufRead as _, IsTerminal as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
-use hd_deps::Source as _;
 use hd_deps::target::TargetForm;
 
 use crate::{disk, fail};
@@ -219,7 +218,10 @@ jobs:
 /// (`cli.new.template.*`). The template is a fetched target, resolved and
 /// fetched into the version cache as a dependency is, so a version the
 /// cache holds needs no network; `hd` reads its files and runs none of them.
-fn template(word: &str, name: &str) -> Result<(Files, String), String> {
+fn template(
+    word: &str,
+    name: &str,
+) -> Result<(Files, crate::template_links::Plan, String), String> {
     let target = hd_deps::target::parse_target(word)?;
     let TargetForm::Host(host) = target.form else {
         return Err(format!(
@@ -230,7 +232,7 @@ fn template(word: &str, name: &str) -> Result<(Files, String), String> {
     crate::dep_cmd::remote!(remote);
     let hint = |f| crate::dep_cmd::offline_hint(f, &query, word).1;
     let version = remote.resolve(&host, &query).map_err(hint)?.version;
-    let entry = remote.entry(&host, &version).map_err(hint)?;
+    let (entry, links) = remote.template_entry(&host, &version).map_err(hint)?;
     let shown = format!("{}@{version}", host.path);
     let read = |path: &str| {
         let full = entry.dir.join(path);
@@ -246,7 +248,8 @@ fn template(word: &str, name: &str) -> Result<(Files, String), String> {
         }
         files.push((path, content));
     }
-    Ok((files, shown))
+    let links = crate::template_links::Plan::new(&files, &links)?;
+    Ok((files, links, shown))
 }
 
 /// A template's `hd.toml` with `name` as its package's name
@@ -317,21 +320,33 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
         // `cli.name.std.new`, before any write.
         return fail("no package is named `std`, the standard library's name; choose another name");
     }
-    let (files, from): (Files, Option<String>) = match &o.template {
-        Some(word) => match template(word, &name) {
-            Ok((files, shown)) => (files, Some(shown)),
-            Err(e) => return fail(&e),
-        },
-        None => (
-            files(kind, &name, o.pages)
-                .into_iter()
-                .map(|(p, t)| (p, t.into_bytes()))
-                .collect(),
-            None,
-        ),
-    };
+    let (files, links, from): (Files, Option<crate::template_links::Plan>, Option<String>) =
+        match &o.template {
+            Some(word) => match template(word, &name) {
+                Ok((files, links, shown)) => (files, Some(links), Some(shown)),
+                Err(e) => return fail(&e),
+            },
+            None => (
+                files(kind, &name, o.pages)
+                    .into_iter()
+                    .map(|(p, t)| (p, t.into_bytes()))
+                    .collect(),
+                None,
+                None,
+            ),
+        };
     // `cli.new.existing`: one existing file stops it before any write.
     if let Some((path, _)) = files.iter().find(|(p, _)| dir.join(p).exists()) {
+        return fail(&format!(
+            "`{}` exists already, so `hd new` writes nothing",
+            dir.join(path).display()
+        ));
+    }
+    if let Some(links) = &links
+        && let Some(path) = links
+            .paths()
+            .find(|path| dir.join(path).symlink_metadata().is_ok())
+    {
         return fail(&format!(
             "`{}` exists already, so `hd new` writes nothing",
             dir.join(path).display()
@@ -362,6 +377,11 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
         if let Err(e) = written {
             return fail(&format!("{}: {e}", full.display()));
         }
+    }
+    if let Some(links) = &links
+        && let Err(error) = links.write(&dir, &files)
+    {
+        return fail(&error);
     }
     if vcs {
         let init = Command::new("git")

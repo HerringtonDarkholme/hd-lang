@@ -1809,9 +1809,9 @@ hd new -t acme/templates my-app                       # error: no hd.toml at the
 
 1. r[cli.new.template] `hd new --template TEMPLATE[@QUERY] [PATH]` creates the package in PATH from the files of the template that TEMPLATE names. `-t` is short for `--template`.
 2. r[cli.new.template.target] TEMPLATE is a fetched [target](#targets), by [`cli.dep.target.order`](#r-cli.dep.target.order), and QUERY is a [version query](#version-queries). A path target is an error.
-3. r[cli.new.template.fetch] `hd` fetches a template as it fetches a dependency, by [`cli.dep.repo-url`](#r-cli.dep.repo-url), [`cli.dep.git`](#r-cli.dep.git) and [`cli.dep.tag`](#r-cli.dep.tag). A version the cache holds needs no network.
+3. r[cli.new.template.fetch-record] `hd` fetches a template as it fetches a dependency, by [`cli.dep.repo-url`](#r-cli.dep.repo-url), [`cli.dep.git`](#r-cli.dep.git) and [`cli.dep.tag`](#r-cli.dep.tag). A cached version with its link record needs no network.
 4. r[cli.new.template.latest] With no QUERY, the template's version is the one [`cli.dep.query.latest`](#r-cli.dep.query.latest) selects. Only a template with no version tag uses its default branch's head, by [`cli.dep.query.latest.untagged`](#r-cli.dep.query.latest.untagged).
-5. r[cli.new.template.files] The new package holds the files of the template's tree, by [`cli.sum.tree`](#r-cli.sum.tree), and no `.git` directory.
+5. r[cli.new.template.tree-files] The new package holds the regular files of the template's tree, by [`cli.sum.tree`](#r-cli.sum.tree), and no `.git` directory.
 6. r[cli.new.template.no-manifest] A template whose directory holds no `hd.toml` is an error that names that path, by [`cli.dep.target.no-manifest`](#r-cli.dep.target.no-manifest).
 7. r[cli.new.template.package] A template whose `hd.toml` has no `[package]` section is an error.
 8. r[cli.new.template.name] The copied `hd.toml` takes the new package's name as its `name` in `[package]`. Every other line and file is copied unchanged.
@@ -1820,12 +1820,20 @@ hd new -t acme/templates my-app                       # error: no hd.toml at the
 11. r[cli.new.template.rules] [`cli.new.here.dir`](#r-cli.new.here.dir), [`cli.new.existing`](#r-cli.new.existing), [`cli.new.workspace-member`](#r-cli.new.workspace-member), [`cli.new.vcs`](#r-cli.new.vcs) and [`cli.new.vcs-none`](#r-cli.new.vcs-none) apply to a template's files.
 12. r[cli.new.template.gitignore] A template's own `.gitignore` is copied as any other file, even with `--vcs none`. [`cli.new.vcs`](#r-cli.new.vcs) then writes no `.gitignore` of its own.
 13. r[cli.new.template.check-first] `hd new` fetches and checks the template before it writes any file, so a template error writes nothing.
+14. r[cli.new.template.links] The new package recreates relative symbolic links resolving to files or directories inside the template's tree, outside nested packages.
+15. r[cli.new.template.links.absolute] A template link with an absolute target is an error naming the link and the absolute target.
+16. r[cli.new.template.links.escape] A template link resolving outside the template's tree is an error naming the link and the escaping target.
+17. r[cli.new.template.links.dangling] A template link whose target does not resolve to a file or directory is an error naming the link and the dangling target.
+18. r[cli.new.template.links.nested-package] A template link resolving inside a nested package is an error naming the link and that package.
+19. r[cli.new.template.links.windows-copy] On Windows, when creating a symbolic link fails, `hd` copies the target's files in its place.
+20. r[cli.new.template.links.cache-upgrade] Before copying a template cached without its link record, `hd new` fetches that version again to recover the links.
 
 > **Why.** cargo-generate, degit and `pnpm create` start a project from a
 > repository's files. A template is named and versioned as a dependency
 > is, so one host path and tag scheme serves both. Unlike `npm init`, which
 > runs the package's code, `hd new` runs nothing: a template is untrusted
-> code. Renaming the package is the one edit, since other placeholders would
+> code. Links keep agent-skill layouts usable without changing dependency tree hashes.
+> Renaming the package is the one edit, since other placeholders would
 > need a template language.
 
 ## REPL

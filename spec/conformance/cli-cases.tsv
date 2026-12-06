@@ -36,11 +36,11 @@ new-path	cli.new.app,cli.new.lib,cli.new.test-name,cli.name.hyphen
 new-std	cli.name.std,cli.name.std.new,cli.exit.hd-failure
 new-vcs	cli.new.vcs,cli.new.vcs-none,cli.new.vcs.ignore
 new-existing	cli.new.lib,cli.new.existing,cli.exit.hd-failure
-new-template	cli.new.template,cli.new.template.target,cli.new.template.fetch,cli.new.template.latest,cli.new.template.files,cli.new.template.name,cli.new.template.gitignore,cli.new.template.rules,cli.new.here.dir,cli.new.vcs,cli.dep.query.latest,cli.dep.repo-url,cli.dep.git,cli.dep.tag
-new-template-version	cli.new.template,cli.new.template.fetch,cli.new.template.target,cli.dep.query.exact,cli.dep.tag,cli.new.vcs-none
+new-template	cli.new.template,cli.new.template.target,cli.new.template.fetch-record,cli.new.template.latest,cli.new.template.tree-files,cli.new.template.name,cli.new.template.gitignore,cli.new.template.rules,cli.new.here.dir,cli.new.vcs,cli.dep.query.latest,cli.dep.repo-url,cli.dep.git,cli.dep.tag
+new-template-version	cli.new.template,cli.new.template.fetch-record,cli.new.template.target,cli.dep.query.exact,cli.dep.tag,cli.new.vcs-none
 new-template-flags	cli.new.template,cli.new.template.name,cli.new.template.target,cli.new.template.only,cli.new.template.check-first,cli.new.vcs,cli.exit.hd-failure
 new-template-vcs-none	cli.new.template.rules,cli.new.template.gitignore,cli.new.vcs-none
-new-template-subdir	cli.new.template.fetch,cli.new.template.latest,cli.new.template.files,cli.new.template.name,cli.dep.tag,cli.dep.query.tags,cli.sum.tree,cli.new.vcs,cli.new.vcs.ignore
+new-template-subdir	cli.new.template.fetch-record,cli.new.template.latest,cli.new.template.tree-files,cli.new.template.name,cli.dep.tag,cli.dep.query.tags,cli.sum.tree,cli.new.vcs,cli.new.vcs.ignore
 new-template-untagged	cli.new.template.latest,cli.dep.query.latest.untagged,cli.new.template.name
 new-template-no-manifest	cli.new.template.no-manifest,cli.new.template.check-first,cli.dep.target.no-manifest,cli.exit.hd-failure
 new-template-no-package	cli.new.template.package,cli.new.template.check-first,cli.exit.hd-failure
@@ -484,3 +484,11 @@ native-release-reexport-denied	cli.host.c.asset.target
 native-release-dependency-alias-denied	cli.host.c.asset.target
 native-release-pinned-mismatch	cli.host.c.asset.integrity,cli.host.c.asset.mismatch,cli.host.c.asset.mismatch-hashes,cli.sum.keep
 native-release-pinned-without-checksums	cli.host.c.asset.pin-authoritative,cli.host.c.asset.cache,cli.host.c.asset.offline
+new-template-links	cli.new.template.links,cli.new.template.links.windows-copy,cli.new.template.tree-files
+new-template-links-absolute	cli.new.template.links.absolute,cli.new.template.check-first,cli.exit.hd-failure
+new-template-links-escape	cli.new.template.links.escape,cli.new.template.check-first,cli.exit.hd-failure
+new-template-links-dangling	cli.new.template.links.dangling,cli.new.template.check-first,cli.exit.hd-failure
+new-template-links-nested-package	cli.new.template.links.nested-package,cli.new.template.check-first,cli.exit.hd-failure
+new-template-links-cycle	cli.new.template.links.dangling,cli.new.template.check-first,cli.exit.hd-failure
+dep-links-hash	cli.sum.tree,cli.sum.hash,cli.sum.keep,cli.dep.verify
+new-template-links-existing	cli.new.existing,cli.new.template.rules

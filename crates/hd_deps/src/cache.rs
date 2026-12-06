@@ -10,6 +10,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::links::TemplateLinks;
 use crate::sum::tree_hash;
 
 /// A version's entry: its tree's directory and the tree hash recorded
@@ -108,6 +109,34 @@ impl Cache {
     /// directory and uses the winner's entry, so a record always describes
     /// the tree in place.
     pub fn store(&self, key: &str, tree: &Path) -> Result<Entry, String> {
+        self.store_entry(key, tree, None)
+    }
+
+    pub fn store_with_links(
+        &self,
+        key: &str,
+        tree: &Path,
+        links: &TemplateLinks,
+    ) -> Result<Entry, String> {
+        self.store_entry(key, tree, Some(links))
+    }
+
+    /// Read only by templates; a missing, corrupt or mismatched record is upgraded.
+    pub fn template_links(&self, key: &str, hash: &str) -> Result<Option<TemplateLinks>, String> {
+        let record = self.place("links", key);
+        match std::fs::read(&record) {
+            Ok(bytes) => Ok(TemplateLinks::decode(&bytes, hash)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(format!("{}: {error}", record.display())),
+        }
+    }
+
+    fn store_entry(
+        &self,
+        key: &str,
+        tree: &Path,
+        links: Option<&TemplateLinks>,
+    ) -> Result<Entry, String> {
         let shown = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
         let hash = tree_hash(tree).map_err(|e| shown(tree, e))?;
         make_contents_read_only(tree).map_err(|e| shown(tree, e))?;
@@ -115,17 +144,34 @@ impl Cache {
         if let Some(parent) = dir.parent() {
             std::fs::create_dir_all(parent).map_err(|e| shown(parent, e))?;
         }
-        match std::fs::rename(tree, &dir) {
+        let entry = match std::fs::rename(tree, &dir) {
             Ok(()) => {
                 set_read_only(&dir, true).map_err(|e| shown(&dir, e))?;
                 self.write_record(key, &hash)?;
-                Ok(Entry { dir, hash })
+                Ok(Entry {
+                    dir,
+                    hash: hash.clone(),
+                })
             }
             Err(e) => match self.cached(key)? {
                 Some(entry) => Ok(entry),
                 None => Err(shown(&dir, e)),
             },
+        }?;
+        if let Some(links) = links
+            && entry.hash == hash
+        {
+            let record = self.place("links", key);
+            if let Some(parent) = record.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| shown(parent, e))?;
+            }
+            let scratch = self.scratch()?;
+            let staged = scratch.path.join("links");
+            std::fs::write(&staged, links.encode(&hash))
+                .and_then(|()| std::fs::rename(&staged, &record))
+                .map_err(|e| shown(&record, e))?;
         }
+        Ok(entry)
     }
 
     /// Writes the hash record of `key`, replacing any in one rename.

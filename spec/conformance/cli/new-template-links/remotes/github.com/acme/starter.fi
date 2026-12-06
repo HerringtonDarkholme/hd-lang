@@ -1,0 +1,27 @@
+commit refs/heads/main
+mark :1
+author Fixture <fixture@example.com> 1790000000 +0000
+committer Fixture <fixture@example.com> 1790000000 +0000
+data 8
+fixture
+M 644 inline hd.toml
+data 27
+[package]
+name = "starter"
+
+M 644 inline .agents/skills/X/SKILL.md
+data 9
+A skill.
+
+M 120000 inline .claude/skills/X
+data 22
+../../.agents/skills/X
+M 120000 inline skill.md
+data 25
+.agents/skills/X/SKILL.md
+M 120000 inline alias
+data 16
+.claude/skills/X
+
+reset refs/tags/v1.0.0
+from :1

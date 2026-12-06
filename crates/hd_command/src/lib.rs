@@ -52,6 +52,7 @@ mod release_cmd;
 mod repl;
 mod report;
 mod snapshot_update;
+mod template_links;
 mod test_cmd;
 mod wat;
 mod work;

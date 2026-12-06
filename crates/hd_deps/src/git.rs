@@ -20,6 +20,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use crate::links::{TemplateLink, TemplateLinks};
 use crate::query::Refs;
 
 /// How long listing a repository's tags (`git ls-remote`) may take.
@@ -507,7 +508,7 @@ impl Git {
 
     /// Writes the package directory `subdirectory` of the commit `rev` of
     /// `repo` into the new directory `into` (`cli.dep.tag`), its regular
-    /// files only (`cli.sum.tree`): no symbolic link, no submodule, and no
+    /// files only (`cli.sum.tree`), with symbolic links returned as separate metadata: no submodule, and no
     /// file of a subdirectory that holds its own `hd.toml`. Returns false
     /// when the commit has no such directory.
     pub fn export_tree(
@@ -516,7 +517,7 @@ impl Git {
         rev: &str,
         subdirectory: &str,
         into: &Path,
-    ) -> Result<bool, GitError> {
+    ) -> Result<(bool, TemplateLinks), GitError> {
         let tree = if subdirectory.is_empty() {
             format!("{rev}^{{tree}}")
         } else {
@@ -524,13 +525,13 @@ impl Git {
         };
         let kind = self.run("cat-file", &[&git_dir(repo), "cat-file", "-t", &tree])?;
         if !kind.status.success() || String::from_utf8_lossy(&kind.stdout).trim() != "tree" {
-            return Ok(false);
+            return Ok((false, TemplateLinks::default()));
         }
         let listing = self.run("ls-tree", &[&git_dir(repo), "ls-tree", "-r", "-z", &tree])?;
         if !listing.status.success() {
             return Err(complaint(&listing));
         }
-        let mut files: Vec<(String, String)> = Vec::new();
+        let mut entries: Vec<(String, String, bool)> = Vec::new();
         for record in listing.stdout.split(|&b| b == 0).filter(|r| !r.is_empty()) {
             let record = String::from_utf8_lossy(record);
             let Some((meta, path)) = record.split_once('\t') else {
@@ -540,7 +541,7 @@ impl Git {
             let (Some(mode), Some(object)) = (meta.next(), meta.nth(1)) else {
                 continue;
             };
-            if mode != "100644" && mode != "100755" {
+            if mode != "100644" && mode != "100755" && mode != "120000" {
                 continue;
             }
             if !safe_path(path) {
@@ -548,40 +549,71 @@ impl Git {
                     "the tree holds the path `{path}`, which no package file can have"
                 )));
             }
-            files.push((path.to_owned(), object.to_owned()));
+            entries.push((path.to_owned(), object.to_owned(), mode == "120000"));
         }
-        let packages: Vec<&str> = files
+        // cost: sort the listed paths once; coalesce excluded package ranges,
+        // then filter in one pass, O(listing bytes * log(entries)) work.
+        entries.sort_stable_by(|a, b| a.0.cmp(&b.0));
+        let mut packages: Vec<String> = entries
             .iter()
-            .filter_map(|(p, _)| p.strip_suffix("/hd.toml"))
+            .filter(|(_, _, link)| !link)
+            .filter_map(|(path, _, _)| path.strip_suffix("/hd.toml").map(str::to_owned))
             .collect();
-        let in_other_package = |path: &str| {
-            packages.iter().any(|dir| {
-                path.strip_prefix(dir)
+        packages.sort_stable();
+        let mut roots: Vec<String> = Vec::new();
+        for package in packages {
+            if !roots.last().is_some_and(|root| {
+                package
+                    .strip_prefix(root)
                     .is_some_and(|rest| rest.starts_with('/'))
-            })
-        };
-        let files: Vec<(String, String)> = files
-            .iter()
-            .filter(|(p, _)| !in_other_package(p))
-            .cloned()
-            .collect();
-        std::fs::create_dir_all(into).map_err(|e| io_error(into, &e))?;
-        let contents = self.blobs(repo, &files)?;
-        for ((path, _), content) in files.iter().zip(contents) {
-            let target = into.join(path);
-            if let Some(parent) = target.parent() {
-                std::fs::create_dir_all(parent).map_err(|e| io_error(parent, &e))?;
+            }) {
+                roots.push(package);
             }
-            std::fs::write(&target, content).map_err(|e| io_error(&target, &e))?;
         }
-        Ok(true)
+        let prefixes: Vec<String> = roots.iter().map(|root| format!("{root}/")).collect();
+        let mut at = 0;
+        entries.retain(|(path, _, _)| {
+            while at + 1 < prefixes.len() && path >= &prefixes[at + 1] {
+                at += 1;
+            }
+            !prefixes
+                .get(at)
+                .is_some_and(|prefix| path.starts_with(prefix))
+        });
+        std::fs::create_dir_all(into).map_err(|e| io_error(into, &e))?;
+        let contents = self.blobs(repo, &entries)?;
+        let mut links = TemplateLinks {
+            links: Vec::new(),
+            nested_packages: roots,
+        };
+        // Git's entry.c likewise interprets S_IFLNK's blob as the target.
+        // Keep it as metadata here: dependency trees never hold real links.
+        for ((path, _, link), content) in entries.into_iter().zip(contents) {
+            if link {
+                links.links.push(TemplateLink {
+                    path,
+                    target: content,
+                });
+            } else {
+                let target = into.join(path);
+                if let Some(parent) = target.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| io_error(parent, &e))?;
+                }
+                std::fs::write(&target, content).map_err(|e| io_error(&target, &e))?;
+            }
+        }
+        Ok((true, links))
     }
 
     /// The contents of the blobs of `files`, in order, from one
     /// `git cat-file --batch`.
-    fn blobs(&self, repo: &Path, files: &[(String, String)]) -> Result<Vec<Vec<u8>>, GitError> {
+    fn blobs(
+        &self,
+        repo: &Path,
+        files: &[(String, String, bool)],
+    ) -> Result<Vec<Vec<u8>>, GitError> {
         let mut input = String::new();
-        for (_, object) in files {
+        for (_, object, _) in files {
             input.push_str(object);
             input.push('\n');
         }
@@ -596,7 +628,7 @@ impl Git {
         }
         let mut rest = out.stdout.as_slice();
         let mut blobs = Vec::with_capacity(files.len());
-        for (path, object) in files {
+        for (path, object, _) in files {
             let end = rest.iter().position(|&b| b == b'\n').unwrap_or(rest.len());
             let header = String::from_utf8_lossy(&rest[..end]).into_owned();
             let cannot = || GitError(format!("git cannot read `{path}`: {}", header.trim()));
@@ -754,7 +786,8 @@ fn cause(stderr: &str) -> Option<String> {
 
 /// Whether a path of a tree is one a package file can have: relative
 /// segments, none empty, `.`, `..` or `.git`.
-fn safe_path(path: &str) -> bool {
+#[must_use]
+pub fn safe_path(path: &str) -> bool {
     path.split('/').all(|s| {
         !s.is_empty()
             && s != "."

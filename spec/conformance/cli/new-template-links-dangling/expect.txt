@@ -1,0 +1,3 @@
+run: hd new -t acme/starter --vcs none app
+exit: 101
+no-file: app

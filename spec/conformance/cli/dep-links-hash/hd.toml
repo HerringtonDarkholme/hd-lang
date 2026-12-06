@@ -1,0 +1,5 @@
+[package]
+name = "consumer"
+
+[dependencies]
+text = "github.com/acme/text@1.0.0"
