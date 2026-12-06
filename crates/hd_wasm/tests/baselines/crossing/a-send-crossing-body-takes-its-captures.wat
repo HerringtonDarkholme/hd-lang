@@ -15,7 +15,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $send (param $items.buffer.ptr i32) (param $items.buffer.capacity i32) (param $items.len i32) (param $word.0 i32) (param $word.1'2 i32) (result i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t0 i32) (local $word.1'1 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
+  (func $send (param $items.buffer.ptr i32) (param $items.buffer.capacity i32) (param $items.len'1 i32) (param $word.0 i32) (param $word.1'2 i32) (result i32) (local $t2 i32) (local $t1 i32) (local $items.len'2 i32) (local $t0 i32) (local $word.1'1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; 14 |     run(fn() -> usize: items.len() + word.len())
     global.get $stack
     global.get $stack_limit
@@ -32,22 +32,18 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 1
-      local.set $t1
       local.get $items.buffer.ptr
       local.get $items.buffer.capacity
-      local.get $items.len
+      local.get $items.len'1
+      local.set $items.len'2
+      local.set $t1
       local.set $t2
-      local.set $t3
-      local.set $t4
       i32.const 0
       local.set $items.buffer.ptr
       i32.const 0
       local.set $items.buffer.capacity
       i32.const 0
-      local.set $items.len
-      i32.const 0
-      local.set $t1
+      local.set $items.len'1
       local.get $t0
       i64.const 0
       i64.store $heap
@@ -56,13 +52,13 @@
       i32.add
       local.set $items.buffer.ptr
       local.get $items.buffer.ptr
-      local.get $t4
+      local.get $t2
       i32.store $heap
       local.get $items.buffer.ptr
-      local.get $t3
+      local.get $t1
       i32.store $heap offset=4
       local.get $items.buffer.ptr
-      local.get $t2
+      local.get $items.len'2
       i32.store $heap offset=8
       local.get $items.buffer.ptr
       i32.const 1
@@ -94,18 +90,18 @@
       local.set $items.buffer.capacity
       local.get $items.buffer.ptr
       i32.load $heap offset=4
-      local.set $items.len
+      local.set $items.len'1
       local.get $items.buffer.ptr
       i32.load $heap offset=8
-      local.set $t1
+      local.set $items.len'2
       local.get $items.buffer.ptr
       local.get $word.1'1
       i32.store $heap
       local.get $items.buffer.ptr
-      local.get $t5
+      local.get $t3
       i32.store $heap offset=4
       local.get $items.buffer.ptr
-      local.get $t6
+      local.get $t4
       i32.store $heap offset=8
       i32.const 1
       local.set $items.buffer.ptr
@@ -143,10 +139,10 @@
       i32.load $heap offset=4
       local.set $word.1'1
       local.get $word.0
-      local.get $t7
+      local.get $t5
       i32.store $heap
       local.get $word.0
-      local.get $t8
+      local.get $t6
       i32.store $heap offset=4
       i32.const 24
       i32.const 1
@@ -159,10 +155,10 @@
       local.get $items.buffer.capacity
       i32.store $heap offset=4
       local.get $word.0
-      local.get $items.len
+      local.get $items.len'1
       i32.store $heap offset=8
       local.get $word.0
-      local.get $t1
+      local.get $items.len'2
       i32.store $heap offset=12
       local.get $word.0
       local.get $word.1'2
@@ -175,9 +171,9 @@
       i32.const 0
       local.set $items.buffer.capacity
       i32.const 0
-      local.set $items.len
+      local.set $items.len'1
       i32.const 0
-      local.set $t1
+      local.set $items.len'2
       i32.const 0
       local.set $items.buffer.ptr
       local.get $word.1'2
@@ -189,15 +185,15 @@
       local.get $items.buffer.ptr
       if
         local.get $items.buffer.capacity
-        local.get $items.len
-        local.get $t1
+        local.get $items.len'1
+        local.get $items.len'2
         call $rt:release_spilled
         i32.const 0
         local.set $items.buffer.capacity
         i32.const 0
-        local.set $items.len
+        local.set $items.len'1
         i32.const 0
-        local.set $t1
+        local.set $items.len'2
       end
       i32.const 0
       local.set $items.buffer.ptr
@@ -207,8 +203,8 @@
       local.get $items.buffer.ptr
       if
         local.get $items.buffer.capacity
-        local.get $items.len
-        local.get $t1
+        local.get $items.len'1
+        local.get $items.len'2
         call $rt:release_spilled
       end
       local.get $word.1'2

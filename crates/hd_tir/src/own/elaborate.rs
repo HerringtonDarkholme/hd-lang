@@ -35,12 +35,14 @@
 //! keeps its copy where it stands, less what is empty there. A sub-body
 //! with one way out that releases anything shares nothing: that way out
 //! writes the exit set where it stands, less what is empty there.
-//! A cell keeps its flags in its layout.
+//! A cell keeps its flags in its layout. A flag no release reads, as of a
+//! root moved before every way out, goes with the statements that write
+//! it ([`unread_flags`]).
 //!
 //! Cost: one walk and a consumer census, O(N), then per release O(the
 //! flags at and under its place and the fields on their paths), the
 //! output's size; the chains O(ways in + known-empty rows + nodes)
-//! (`Chains::enter`); one renumbering.
+//! (`Chains::enter`); one scan for unread flags; one renumbering.
 
 use hd_base::{HashMap, NodeIdx, SliceSort as _};
 use hd_types::Ty;
@@ -49,7 +51,9 @@ use super::OwnCx;
 use super::drop_flags::{Key, cells, key_of, read, step_words, word_of};
 use super::reason::{CANCELLED, EXIT_DROP, OVERWRITTEN};
 use crate::ir::count::{At, Info, Part};
-use crate::ir::{Body, IntrinsicOp, NONE, Op, PrimOp, ReadMode, Ref, Tag, Topology, for_blocks};
+use crate::ir::{
+    Body, IntrinsicOp, NONE, Op, PrimOp, ReadMode, Ref, Root, Tag, Topology, for_blocks,
+};
 use crate::ir::{local_flags, place, return_word, u32_of};
 
 /// A root's flagged paths, as step words and flag local, sorted so the
@@ -518,6 +522,46 @@ impl Chains {
     }
 }
 
+/// Marks `gone` each row of the first `gone.len()` that sets or clears a
+/// flag no row of `b` reads, with the `ParamOwned` value a parameter's
+/// flag starts from, and their blocks for rebuilding. The flags are made
+/// before known-null leaves a member off every way out
+/// ([`Body::exit_empty`]), so a moved root may keep a flag no release
+/// reads. rustc makes a flag only for a drop that reads it, and sets only
+/// paths with one; here a flag goes once every release is written. A
+/// cell's rows write its slots, which the backend reads (`owned::lowered`).
+/// O(rows) and one bit per local.
+fn unread_flags(b: &Body, topo: &Topology, gone: &mut [bool], blocks: &mut Vec<u32>) {
+    let mut read = vec![false; b.local_ty.len()];
+    for (&tag, &[a, _]) in b.tags.iter().zip(&b.data) {
+        if tag == Tag::Read && a & place::BARE_LOCAL != 0 {
+            read[(a & !place::BARE_LOCAL) as usize] = true;
+        }
+    }
+    let (cells, _) = cells(b);
+    let in_cell = |word: u32| matches!(b.view(word).root, Root::Local(l) if cells[l as usize]);
+    for i in 0..gone.len() {
+        let [a, w] = b.data[i];
+        let (flag, value) = match b.tags[i] {
+            Tag::FlagSet | Tag::FlagClear if !in_cell(a) => (w, None),
+            Tag::Store if b.param_owned(w).is_some() => (a & !place::BARE_LOCAL, Ref(w).as_inst()),
+            _ => continue,
+        };
+        if read[flag as usize] {
+            continue;
+        }
+        for x in std::iter::once(i).chain(value.map(|v| v.0 as usize)) {
+            // A row in no list has nothing to leave.
+            if let Some(g) = gone.get_mut(x)
+                && topo.blk[x] != NONE
+            {
+                *g = true;
+                blocks.push(topo.blk[x]);
+            }
+        }
+    }
+}
+
 /// The rows of [`Body::exit_empty`] for way out `x`: one binary search.
 fn empty_at(b: &Body, x: u32) -> &[(u32, hd_base::LocalId)] {
     let rows = &b.exit_empty;
@@ -591,12 +635,9 @@ pub fn elaborate(b: &mut Body, cx: &dyn OwnCx) -> Result<(), String> {
                 let paths = flags.entry(key).or_default();
                 paths.push((step_words(b, word).to_vec(), flag));
             }
-            // A flag no drop reads goes (an instance whose type holds no hook).
-            Some(_) => {
-                gone[i] = true;
-                blocks.push(topo.blk[i]);
-            }
-            None => {}
+            // No drop of an instance whose type holds no hook reads a
+            // flag: its rows go with the unread ones below.
+            _ => {}
         }
     }
     for paths in flags.values_mut() {
@@ -740,6 +781,7 @@ pub fn elaborate(b: &mut Body, cx: &dyn OwnCx) -> Result<(), String> {
     }
     let b = e.b;
     chains.finish(b);
+    unread_flags(b, &topo, &mut gone, &mut blocks);
     b.exit_empty.clear();
     b.cancel.extend(cold);
     blocks.sort_stable();

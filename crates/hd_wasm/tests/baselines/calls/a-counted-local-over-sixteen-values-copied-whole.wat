@@ -1712,52 +1712,50 @@
     end
     local.get $t2
   )
-  (func $field_kept (param $t1 i32) (result i32) (local $t0 i32) (local $b.f0 i32) (local $b.f1 i32) (local $b.f2 i32) (local $b.f3 i32) (local $b.f4 i32) (local $b.f5 i32) (local $b.f6 i32) (local $b.f7 i32) (local $b.f8 i32) (local $b.f9 i32) (local $b.f10 i32) (local $b.f11 i32) (local $b.f12 i32) (local $b.f13 i32) (local $b.f14 i32) (local $b.f15 i32) (local $b.name.0 i32) (local $b.name.1 i32) (local $t2 i64) (local $t3 i64)
+  (func $field_kept (param $t0 i32) (result i32) (local $b.f0 i32) (local $b.f1 i32) (local $b.f2 i32) (local $b.f3 i32) (local $b.f4 i32) (local $b.f5 i32) (local $b.f6 i32) (local $b.f7 i32) (local $b.f8 i32) (local $b.f9 i32) (local $b.f10 i32) (local $b.f11 i32) (local $b.f12 i32) (local $b.f13 i32) (local $b.f14 i32) (local $b.f15 i32) (local $b.f16 i32) (local $b.name.0 i32) (local $b.name.1 i32) (local $t1 i64) (local $t2 i64)
     ;; 68 |     let b = o.inner
     block
-      i32.const 1
-      local.set $t0
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=8
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=12
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=16
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=20
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=24
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=28
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=32
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=36
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=40
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=44
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=48
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=52
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=56
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=60
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=64
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=68
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=72
-      local.get $t1
+      local.get $t0
       i32.load $heap
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=4
       local.set $b.name.1
       local.set $b.name.0
-      local.set $t0
+      local.set $b.f16
       local.set $b.f15
       local.set $b.f14
       local.set $b.f13
@@ -1776,31 +1774,25 @@
       local.set $b.f0
       local.get $b.name.0
       call $retain
-      i32.const 1
-      local.set $t0
-      i32.const 1
-      local.set $b.f15
     ;; 69 |     let n = take(o)
-      i32.const 0
-      local.set $t0
-      local.get $t1
+      local.get $t0
       call $take
-      local.set $b.f15
+      local.set $t0
     ;; 70 |     n + b.f3 + i32(b.name.len())
-      local.get $b.f15
+      local.get $t0
       i64.extend_i32_s
-      local.set $t2
+      local.set $t1
       local.get $b.f3
       i64.extend_i32_s
-      local.set $t3
-      local.get $t2
-      local.get $t3
-      i64.add
       local.set $t2
+      local.get $t1
       local.get $t2
+      i64.add
+      local.set $t1
+      local.get $t1
       i64.const 2147483647
       i64.gt_s
-      local.get $t2
+      local.get $t1
       i64.const -2147483648
       i64.lt_s
       i32.or
@@ -1808,46 +1800,44 @@
         call $rt:panic'2
         unreachable
       end
-      local.get $t2
+      local.get $t1
       i32.wrap_i64
-      local.set $t1
+      local.set $t0
       local.get $b.name.0
       local.get $b.name.1
-      local.set $t0
-      local.set $b.f14
+      local.set $b.f16
+      local.set $b.f15
       i32.const 0
       local.set $b.name.0
       i32.const 0
       local.set $b.name.1
-      i32.const 0
-      local.set $b.f15
       block
         block
-          local.get $t0
+          local.get $b.f16
           local.set $b.name.1
           br 0
         end
       end
-      local.get $b.f14
+      local.get $b.f15
       call $rt:release_ref'1
       i32.const 0
-      local.set $b.f14
+      local.set $b.f15
       i32.const 0
-      local.set $t0
-      local.get $t1
+      local.set $b.f16
+      local.get $t0
       i64.extend_i32_s
-      local.set $t2
+      local.set $t1
       local.get $b.name.1
       i64.extend_i32_s
-      local.set $t3
-      local.get $t2
-      local.get $t3
-      i64.add
       local.set $t2
+      local.get $t1
       local.get $t2
+      i64.add
+      local.set $t1
+      local.get $t1
       i64.const 2147483647
       i64.gt_s
-      local.get $t2
+      local.get $t1
       i64.const -2147483648
       i64.lt_s
       i32.or
@@ -1855,12 +1845,12 @@
         call $rt:panic'2
         unreachable
       end
-      local.get $t2
+      local.get $t1
       i32.wrap_i64
-      local.set $t1
+      local.set $t0
     ;; 68 |     let b = o.inner
     end
-    local.get $t1
+    local.get $t0
   )
   (func $moved (param $x i32) (result i32) (local $t0 i32) (local $t1 i32) (local $self.0 i32) (local $self.1 i32) (local $t2 i32)
     ;; 51 |     let a = mk(x)

@@ -157,13 +157,9 @@ fn unique(value: UniqList[i32]) -> UniqList[i32]:
     value
 > app/main/unique
 >   local $0 value: UniqList[i32] [param read]
->   local $1 $temporary_owner: bool [read assigned]
->   %0 = Intrinsic ParamOwned [0:i32] : bool
->   %1 = Store [$1] %0 : ()
->   %2 = Read move [$0] : UniqList[i32]
->   %3 = Intrinsic Empty [] : ()
->   %4 = FlagClear [$0] #1 : ()
->   %5 = Block %2 : UniqList[i32]
+>   %0 = Read move [$0] : UniqList[i32]
+>   %1 = Intrinsic Empty [] : ()
+>   %2 = Block %0 : UniqList[i32]
 >   exit sub 0 drops [$0]
 >   summary kept [$0] returns $0
 
@@ -184,7 +180,7 @@ pub fn main() -> void $ Console:
 >   %1 = Box #0 #255 : ()
 >   %2 = Store [$0] %0 : ()
 >   %36 = Box #2 #1 : ()
->   %137 = Block - : ()
+>   %133 = Block - : ()
     println(same(original))
 >   %3 = Read borrow [$0] : string
 >   %4 = Call app/main/same[string] (%3) : string
@@ -267,71 +263,67 @@ pub fn main() -> void $ Console:
 >   %71 = Block - : UniqList[i32]
 >   %72 = Scope %71 [] : UniqList[i32]
 >   %73 = Store [$4] %72 : ()
->   %74 = FlagSet [$4] #15 : ()
     items.push(7)
->   %75 = Store [$8] 7:i32 : ()
->   %76 = Read copy [$4 .len] : usize
->   %77 = Break L3 %76 : never
->   %78 = Block - : usize
->   %79 = Scope %78 [] : usize
->   %80 = Store [$9] %79 : ()
->   %81 = Read copy [$4 .buffer .capacity] : usize
->   %82 = Break L2 %81 : never
->   %83 = Block - : usize
->   %84 = Scope %83 [] : usize
->   %85 = Read copy [$9] : usize
->   %86 = Prim Le [%84 %85] : bool
->   %87 = Read copy [$9] : usize
->   %88 = Prim Add [%87 1:usize] : usize
->   %89 = Read move [$4] : UniqList[i32]
->   %90 = Intrinsic Empty [] : ()
->   %91 = FlagClear [$4] #15 : ()
->   %92 = Box #14 #0 : ()
->   %93 = Store [$14] %89 : ()
->   %94 = FlagSet [$14] #16 : ()
->   %95 = Ref mut local frame [$14] : &mut UniqList[i32]
->   %96 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].reserve_for[i32] (%95, %88) : ()
->   %97 = LoanEnd [%95] : ()
->   %98 = FlagClear [$14] #16 : ()
->   %99 = Read move [$14] : UniqList[i32]
->   %100 = Intrinsic Empty [] : ()
->   %101 = Store [$4] %99 : ()
->   %102 = FlagSet [$4] #15 : ()
->   %103 = Block - : ()
->   %104 = If %86 [%103 -] : ()
->   %105 = Read copy [$9] : usize
->   %106 = Store [$11] %105 : ()
->   %107 = Read copy [$4 .buffer .ptr] : Ptr[i32]
->   %108 = Read copy [$11] : usize
->   %109 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[i32] (%107, %108) : Ptr[i32]
->   %110 = Break L1 %109 : never
->   %111 = Block - : Ptr[i32]
->   %112 = Scope %111 [] : Ptr[i32]
->   %113 = Read copy [$8] : i32
->   %114 = Store [ptr %112] %113 : ()
->   %115 = Read copy [$9] : usize
->   %116 = Prim Add [%115 1:usize] : usize
->   %117 = Store [$4 .len] %116 : ()
->   %118 = Break L4 - : never
->   %119 = Block - : ()
->   %120 = Scope %119 [] : ()
+>   %74 = Store [$8] 7:i32 : ()
+>   %75 = Read copy [$4 .len] : usize
+>   %76 = Break L3 %75 : never
+>   %77 = Block - : usize
+>   %78 = Scope %77 [] : usize
+>   %79 = Store [$9] %78 : ()
+>   %80 = Read copy [$4 .buffer .capacity] : usize
+>   %81 = Break L2 %80 : never
+>   %82 = Block - : usize
+>   %83 = Scope %82 [] : usize
+>   %84 = Read copy [$9] : usize
+>   %85 = Prim Le [%83 %84] : bool
+>   %86 = Read copy [$9] : usize
+>   %87 = Prim Add [%86 1:usize] : usize
+>   %88 = Read move [$4] : UniqList[i32]
+>   %89 = Intrinsic Empty [] : ()
+>   %90 = Box #14 #0 : ()
+>   %91 = Store [$14] %88 : ()
+>   %92 = FlagSet [$14] #16 : ()
+>   %93 = Ref mut local frame [$14] : &mut UniqList[i32]
+>   %94 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].reserve_for[i32] (%93, %87) : ()
+>   %95 = LoanEnd [%93] : ()
+>   %96 = FlagClear [$14] #16 : ()
+>   %97 = Read move [$14] : UniqList[i32]
+>   %98 = Intrinsic Empty [] : ()
+>   %99 = Store [$4] %97 : ()
+>   %100 = Block - : ()
+>   %101 = If %85 [%100 -] : ()
+>   %102 = Read copy [$9] : usize
+>   %103 = Store [$11] %102 : ()
+>   %104 = Read copy [$4 .buffer .ptr] : Ptr[i32]
+>   %105 = Read copy [$11] : usize
+>   %106 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[i32] (%104, %105) : Ptr[i32]
+>   %107 = Break L1 %106 : never
+>   %108 = Block - : Ptr[i32]
+>   %109 = Scope %108 [] : Ptr[i32]
+>   %110 = Read copy [$8] : i32
+>   %111 = Store [ptr %109] %110 : ()
+>   %112 = Read copy [$9] : usize
+>   %113 = Prim Add [%112 1:usize] : usize
+>   %114 = Store [$4 .len] %113 : ()
+>   %115 = Break L4 - : never
+>   %116 = Block - : ()
+>   %117 = Scope %116 [] : ()
     println(unique(items).len())
->   %121 = Read move [$4] : UniqList[i32]
->   %122 = Intrinsic Empty [] : ()
->   %123 = FlagClear [$4] #15 : ()
->   %124 = Call app/main/unique[] (%121) : UniqList[i32]
->   %125 = Store [$5] %124 : ()
->   %126 = Read copy [$5 .len] : usize
->   %127 = Break L0 %126 : never
->   %128 = Block - : usize
->   %129 = Scope %128 [] : usize
->   %130 = Drop [$5] : ()
->   %131 = Call std/console/println[usize] (%129) : ()
+>   %118 = Read move [$4] : UniqList[i32]
+>   %119 = Intrinsic Empty [] : ()
+>   %120 = Call app/main/unique[] (%118) : UniqList[i32]
+>   %121 = Store [$5] %120 : ()
+>   %122 = Read copy [$5 .len] : usize
+>   %123 = Break L0 %122 : never
+>   %124 = Block - : usize
+>   %125 = Scope %124 [] : usize
+>   %126 = Drop [$5] : ()
+>   %127 = Call std/console/println[usize] (%125) : ()
     println(original)
->   %132 = Read move [$0] : string
->   %133 = Intrinsic Empty [] : ()
->   %134 = Call std/console/println[string] (%132) : ()
->   %135 = Retain %134 Operation operand 0 #0 : ()
->   %136 = Drop [%132] : ()
+>   %128 = Read move [$0] : string
+>   %129 = Intrinsic Empty [] : ()
+>   %130 = Call std/console/println[string] (%128) : ()
+>   %131 = Retain %130 Operation operand 0 #0 : ()
+>   %132 = Drop [%128] : ()
 >   storage sub 0: $2 cell, $14 slot
 >   summary kept [] writes

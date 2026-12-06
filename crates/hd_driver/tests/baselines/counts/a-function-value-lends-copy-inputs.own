@@ -150,19 +150,15 @@ fn moving(
 > app/main/moving
 >   local $0 callback: fn(UniqList[usize]) -> UniqList[usize] [param read]
 >   local $1 value: UniqList[usize] [param read]
->   local $2 $temporary_owner: bool [read assigned]
->   %0 = Intrinsic ParamOwned [1:i32] : bool
->   %1 = Store [$2] %0 : ()
->   %2 = Read borrow [$0] : fn(UniqList[usize]) -> UniqList[usize]
->   %3 = Read move [$1] : UniqList[usize]
->   %4 = Intrinsic Empty [] : ()
->   %5 = FlagClear [$1] #2 : ()
->   %6 = CallValue %2 [%3] tail : UniqList[usize]
->   %7 = Intrinsic ParamOwned [0:i32] : bool
->   %8 = Drop [$0] : ()
->   %9 = Block - : ()
->   %10 = If %7 [%9 -] : ()
->   %11 = Release %12 Exit local $0 #2 : ()
->   %12 = Block %6 : UniqList[usize]
+>   %0 = Read borrow [$0] : fn(UniqList[usize]) -> UniqList[usize]
+>   %1 = Read move [$1] : UniqList[usize]
+>   %2 = Intrinsic Empty [] : ()
+>   %3 = CallValue %0 [%1] tail : UniqList[usize]
+>   %4 = Intrinsic ParamOwned [0:i32] : bool
+>   %5 = Drop [$0] : ()
+>   %6 = Block - : ()
+>   %7 = If %4 [%6 -] : ()
+>   %8 = Release %9 Exit local $0 #2 : ()
+>   %9 = Block %3 : UniqList[usize]
 >   exit sub 0 drops [$1]
 >   summary kept [$1] borrows [$0] writes

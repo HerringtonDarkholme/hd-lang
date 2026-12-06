@@ -288,40 +288,24 @@
       local.set $a0.0
       block
         block
-    ;; 7 |         (a0, r1) =>
-          i32.const 1
-          local.set $a0.1
-    ;; 6 |     match r0:
           br 0
           unreachable
         end
     ;; 8 |             match r1:
         block
           block
-    ;; 9 |                 (a1, r2) =>
-            i32.const 1
-            local.set $r1.0.1
-    ;; 8 |             match r1:
             br 0
             unreachable
           end
     ;; 10 |                     match r2:
           block
             block
-    ;; 11 |                         (a2, r3) =>
-              i32.const 1
-              local.set $r1.1.0.1
-    ;; 10 |                     match r2:
               br 0
               unreachable
             end
     ;; 12 |                             match r3:
             block
               block
-    ;; 13 |                                 (a3, r4) =>
-                i32.const 1
-                local.set $r1.1.1.0.1
-    ;; 12 |                             match r3:
                 br 0
                 unreachable
               end

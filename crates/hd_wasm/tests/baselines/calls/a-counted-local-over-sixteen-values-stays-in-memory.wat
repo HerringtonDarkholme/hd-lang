@@ -14,7 +14,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $early (param $x i32) (result i32) (local $t0 i32) (local $t1 i32) (local $self.0 i32) (local $self.1 i32) (local $t2 i64) (local $t3 i64)
+  (func $early (param $x i32) (result i32) (local $t0 i32) (local $t1 i32) (local $self.0 i32) (local $t2 i32) (local $t3 i64) (local $t4 i64)
     ;; 48 |     if x > 3:
     global.get $stack
     global.get $stack_limit
@@ -47,26 +47,20 @@
       local.get $x
       local.get $t0
       call $mk
-      i32.const 1
-      local.set $t1
-      i32.const 1
-      local.set $t1
     ;; 51 |     t.f1 + i32(t.name.len())
       local.get $t0
       i32.load $heap offset=12
-      local.set $x
+      local.set $t1
       local.get $t0
       i32.load $heap
       local.get $t0
       i32.load $heap offset=4
-      local.set $self.1
+      local.set $x
       local.set $self.0
-      i32.const 0
-      local.set $t1
       block
         block
-          local.get $self.1
-          local.set $t1
+          local.get $x
+          local.set $t2
           br 0
         end
       end
@@ -75,21 +69,21 @@
       i32.const 0
       local.set $self.0
       i32.const 0
-      local.set $self.1
-      local.get $x
-      i64.extend_i32_s
-      local.set $t2
+      local.set $x
       local.get $t1
       i64.extend_i32_s
       local.set $t3
       local.get $t2
+      i64.extend_i32_s
+      local.set $t4
       local.get $t3
+      local.get $t4
       i64.add
-      local.set $t2
-      local.get $t2
+      local.set $t3
+      local.get $t3
       i64.const 2147483647
       i64.gt_s
-      local.get $t2
+      local.get $t3
       i64.const -2147483648
       i64.lt_s
       i32.or
@@ -97,7 +91,7 @@
         call $rt:panic'2
         unreachable
       end
-      local.get $t2
+      local.get $t3
       i32.wrap_i64
       local.set $t1
     ;; 48 |     if x > 3:

@@ -104,38 +104,30 @@ fn conditional_size(value: Conditional) -> usize:
 >   local $0 value: Conditional [param read]
 >   local $1 resource: Resource [read assigned]
 >   local $2 value: Resource [read captured]
->   local $3 $temporary_owner: bool [read assigned]
->   %0 = Intrinsic ParamOwned [0:i32] : bool
->   %1 = Store [$3] %0 : ()
->   %2 = Read move [$0] : Conditional
->   %3 = Intrinsic Empty [] : ()
->   %4 = FlagSet [%2] #4 : ()
->   %5 = FlagSet [%2 as #1] #5 : ()
->   %6 = FlagSet [%2 as #1 .0] #6 : ()
->   %7 = FlagClear [$0] #3 : ()
->   %18 = Drop [$1] : ()
->   %29 = Block - : never
->   %30 = Match %2 [%29 %8 %19] : usize
->   %31 = Block %30 : usize
+>   %0 = Read move [$0] : Conditional
+>   %1 = Intrinsic Empty [] : ()
+>   %12 = Drop [$1] : ()
+>   %22 = Block - : never
+>   %23 = Match %0 [%22 %2 %13] : usize
+>   %24 = Block %23 : usize
         .Empty => 0
->   %8 = Block 0:usize : usize
->   %21 = Block - : never
->   %28 = SwitchTag %2 [#0 %21 %27] : never
+>   %2 = Block 0:usize : usize
+>   %15 = Block - : never
+>   %21 = SwitchTag %0 [#0 %15 %20] : never
         .Live(resource) => size(resource)
->   %9 = Read borrow [$1] : Resource
->   %10 = Box #2 #0 : ()
->   %11 = Store [$2] %9 : ()
->   %12 = Ref local frame [$2 .owned] : &UniqList[usize]
->   %13 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].len[usize] (%12) : usize
->   %14 = LoanEnd [%12] : ()
->   %15 = Break L0 %13 : never
->   %16 = Block - : usize
->   %17 = Scope %16 [] : usize
->   %19 = Block %17 : usize
->   %22 = Read move [%2 as #1 .0] : Resource
->   %23 = Intrinsic Empty [] : ()
->   %24 = FlagClear [%2 as #1 .0] #6 : ()
->   %25 = Store [$1] %22 : ()
+>   %3 = Read borrow [$1] : Resource
+>   %4 = Box #2 #0 : ()
+>   %5 = Store [$2] %3 : ()
+>   %6 = Ref local frame [$2 .owned] : &UniqList[usize]
+>   %7 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].len[usize] (%6) : usize
+>   %8 = LoanEnd [%6] : ()
+>   %9 = Break L0 %7 : never
+>   %10 = Block - : usize
+>   %11 = Scope %10 [] : usize
+>   %13 = Block %11 : usize
+>   %16 = Read move [%0 as #1 .0] : Resource
+>   %17 = Intrinsic Empty [] : ()
+>   %18 = Store [$1] %16 : ()
 >   exit sub 0 drops [$0]
 >   storage sub 0: $2 slot
 
@@ -145,22 +137,18 @@ fn read_conditional(callback: fn(Conditional) -> usize, value: Conditional) -> u
 > std/rt_tests.stage_case/read_conditional
 >   local $0 callback: fn(Conditional) -> usize [param read]
 >   local $1 value: Conditional [param read]
->   local $2 $temporary_owner: bool [read assigned]
->   %0 = Intrinsic ParamOwned [1:i32] : bool
->   %1 = Store [$2] %0 : ()
->   %2 = Read borrow [$0] : fn(Conditional) -> usize
->   %3 = Read move [$1] : Conditional
->   %4 = Intrinsic Empty [] : ()
->   %5 = FlagClear [$1] #2 : ()
->   %6 = CallValue %2 [%3] : usize
->   %7 = Release %6 Operation arguments #2 : ()
->   %8 = Drop [%3] : ()
->   %9 = Intrinsic ParamOwned [0:i32] : bool
->   %10 = Drop [$0] : ()
->   %11 = Block - : ()
->   %12 = If %9 [%11 -] : ()
->   %13 = Release %14 Exit local $0 #2 : ()
->   %14 = Block %6 : usize
+>   %0 = Read borrow [$0] : fn(Conditional) -> usize
+>   %1 = Read move [$1] : Conditional
+>   %2 = Intrinsic Empty [] : ()
+>   %3 = CallValue %0 [%1] : usize
+>   %4 = Release %3 Operation arguments #2 : ()
+>   %5 = Drop [%1] : ()
+>   %6 = Intrinsic ParamOwned [0:i32] : bool
+>   %7 = Drop [$0] : ()
+>   %8 = Block - : ()
+>   %9 = If %6 [%8 -] : ()
+>   %10 = Release %11 Exit local $0 #2 : ()
+>   %11 = Block %3 : usize
 >   exit sub 0 drops [$1]
 
 @inline(.Never)
@@ -169,22 +157,18 @@ fn read(callback: fn(Resource) -> usize, value: Resource) -> usize:
 > std/rt_tests.stage_case/read
 >   local $0 callback: fn(Resource) -> usize [param read]
 >   local $1 value: Resource [param read]
->   local $2 $temporary_owner: bool [read assigned]
->   %0 = Intrinsic ParamOwned [1:i32] : bool
->   %1 = Store [$2] %0 : ()
->   %2 = Read borrow [$0] : fn(Resource) -> usize
->   %3 = Read move [$1] : Resource
->   %4 = Intrinsic Empty [] : ()
->   %5 = FlagClear [$1] #2 : ()
->   %6 = CallValue %2 [%3] : usize
->   %7 = Release %6 Operation arguments #2 : ()
->   %8 = Drop [%3] : ()
->   %9 = Intrinsic ParamOwned [0:i32] : bool
->   %10 = Drop [$0] : ()
->   %11 = Block - : ()
->   %12 = If %9 [%11 -] : ()
->   %13 = Release %14 Exit local $0 #2 : ()
->   %14 = Block %6 : usize
+>   %0 = Read borrow [$0] : fn(Resource) -> usize
+>   %1 = Read move [$1] : Resource
+>   %2 = Intrinsic Empty [] : ()
+>   %3 = CallValue %0 [%1] : usize
+>   %4 = Release %3 Operation arguments #2 : ()
+>   %5 = Drop [%1] : ()
+>   %6 = Intrinsic ParamOwned [0:i32] : bool
+>   %7 = Drop [$0] : ()
+>   %8 = Block - : ()
+>   %9 = If %6 [%8 -] : ()
+>   %10 = Release %11 Exit local $0 #2 : ()
+>   %11 = Block %3 : usize
 >   exit sub 0 drops [$1]
 
 @inline(.Never)
@@ -193,35 +177,27 @@ fn identity(callback: fn(Resource) -> Resource, value: Resource) -> Resource:
 > std/rt_tests.stage_case/identity
 >   local $0 callback: fn(Resource) -> Resource [param read]
 >   local $1 value: Resource [param read]
->   local $2 $temporary_owner: bool [read assigned]
->   %0 = Intrinsic ParamOwned [1:i32] : bool
->   %1 = Store [$2] %0 : ()
->   %2 = Read borrow [$0] : fn(Resource) -> Resource
->   %3 = Read move [$1] : Resource
->   %4 = Intrinsic Empty [] : ()
->   %5 = FlagClear [$1] #2 : ()
->   %6 = CallValue %2 [%3] : Resource
->   %7 = Release %6 Operation arguments #2 : ()
->   %8 = Drop [%3] : ()
->   %9 = Intrinsic ParamOwned [0:i32] : bool
->   %10 = Drop [$0] : ()
->   %11 = Block - : ()
->   %12 = If %9 [%11 -] : ()
->   %13 = Release %14 Exit local $0 #2 : ()
->   %14 = Block %6 : Resource
+>   %0 = Read borrow [$0] : fn(Resource) -> Resource
+>   %1 = Read move [$1] : Resource
+>   %2 = Intrinsic Empty [] : ()
+>   %3 = CallValue %0 [%1] : Resource
+>   %4 = Release %3 Operation arguments #2 : ()
+>   %5 = Drop [%1] : ()
+>   %6 = Intrinsic ParamOwned [0:i32] : bool
+>   %7 = Drop [$0] : ()
+>   %8 = Block - : ()
+>   %9 = If %6 [%8 -] : ()
+>   %10 = Release %11 Exit local $0 #2 : ()
+>   %11 = Block %3 : Resource
 >   exit sub 0 drops [$1]
 
 fn keep(value: Resource) -> Resource:
     value
 > std/rt_tests.stage_case/keep
 >   local $0 value: Resource [param read]
->   local $1 $temporary_owner: bool [read assigned]
->   %0 = Intrinsic ParamOwned [0:i32] : bool
->   %1 = Store [$1] %0 : ()
->   %2 = Read move [$0] : Resource
->   %3 = Intrinsic Empty [] : ()
->   %4 = FlagClear [$0] #1 : ()
->   %5 = Block %2 : Resource
+>   %0 = Read move [$0] : Resource
+>   %1 = Intrinsic Empty [] : ()
+>   %2 = Block %0 : Resource
 >   exit sub 0 drops [$0]
 
 fn plain_controls() -> void:
@@ -568,20 +544,16 @@ fn read_empty(callback: fn(EmptyResource) -> usize, value: EmptyResource) -> usi
 > std/rt_tests.stage_case/read_empty
 >   local $0 callback: fn(EmptyResource) -> usize [param read]
 >   local $1 value: EmptyResource [param read]
->   local $2 $temporary_owner: bool [read assigned]
->   %0 = Intrinsic ParamOwned [1:i32] : bool
->   %1 = Store [$2] %0 : ()
->   %2 = Read borrow [$0] : fn(EmptyResource) -> usize
->   %3 = Read move [$1] : EmptyResource
->   %4 = Intrinsic Empty [] : ()
->   %5 = FlagClear [$1] #2 : ()
->   %6 = CallValue %2 [%3] : usize
->   %7 = Intrinsic ParamOwned [0:i32] : bool
->   %8 = Drop [$0] : ()
->   %9 = Block - : ()
->   %10 = If %7 [%9 -] : ()
->   %11 = Release %12 Exit local $0 #2 : ()
->   %12 = Block %6 : usize
+>   %0 = Read borrow [$0] : fn(EmptyResource) -> usize
+>   %1 = Read move [$1] : EmptyResource
+>   %2 = Intrinsic Empty [] : ()
+>   %3 = CallValue %0 [%1] : usize
+>   %4 = Intrinsic ParamOwned [0:i32] : bool
+>   %5 = Drop [$0] : ()
+>   %6 = Block - : ()
+>   %7 = If %4 [%6 -] : ()
+>   %8 = Release %9 Exit local $0 #2 : ()
+>   %9 = Block %3 : usize
 >   exit sub 0 drops [$1]
 
 @inline(.Never)

@@ -1,0 +1,5 @@
+use std.collections.UniqList
+pub fn main() -> void $ Console:
+    let mut items = UniqList::[u8].new()
+    items.push(7)
+    println(items.into_list().len())

@@ -27,7 +27,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $wait'1 (param $frame i32) (param $kept.name.0 i32) (param $kept.name.1 i32) (param $bag i32) (param $ready i32) (param $early i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t3 i32) (local $t7 i32) (local $value.name.0 i32) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $count i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $wait'1 (param $frame i32) (param $kept.name.0 i32) (param $kept.name.1 i32) (param $bag i32) (param $ready i32) (param $early i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t3 i32) (local $t6 i32) (local $value.name.0 i32) (local $t4 i32) (local $t5 i32) (local $count i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 25 |     if ready:
     global.get $stack
     global.get $stack_limit
@@ -388,22 +388,20 @@
                 local.set $provider0.vtable
                 i32.const 0
                 local.set $provider0
-                i32.const 1
-                local.set $provider0
                 block
                   block
                     local.get $early
                     call $"impl[T < ?Copy] UniqList[T].len[std.rt_tests.stage_case.Item]"
-                    local.set $provider0.vtable
+                    local.set $provider0
                     local.get $early
                     i32.const 4
                     i32.sub
-                    local.set $provider0
-                    local.get $provider0
+                    local.set $provider0.vtable
+                    local.get $provider0.vtable
                     i32.load $heap
                     i32.const 2097152
                     i32.and
-                    local.tee $provider0
+                    local.tee $provider0.vtable
                     i32.const 21
                     i32.shr_u
                     local.get $t1
@@ -419,42 +417,42 @@
                       unreachable
                     end
                     local.get $early
-                    local.set $provider0
-                    local.get $provider0
+                    local.set $provider0.vtable
+                    local.get $provider0.vtable
                     call $"impl[T < ?Copy] Buffer[T].capacity[std.rt_tests.stage_case.Item]"
                     local.set $t4
                     i32.const 0
-                    local.set $provider0
+                    local.set $provider0.vtable
                     local.get $t4
-                    local.get $provider0.vtable
-                    i32.le_u
-                    local.set $provider0
                     local.get $provider0
+                    i32.le_u
+                    local.set $provider0.vtable
+                    local.get $provider0.vtable
                     if
-                      local.get $provider0.vtable
+                      local.get $provider0
                       i32.const -2
                       i32.gt_u
                       if
                         call $rt:panic'4
                         unreachable
                       end
-                      local.get $provider0.vtable
+                      local.get $provider0
                       i32.const 1
                       i32.add
-                      local.set $provider0
+                      local.set $provider0.vtable
                       local.get $early
-                      local.get $provider0
+                      local.get $provider0.vtable
                       call $"impl[T < ?Copy] UniqList[T].reserve_for[std.rt_tests.stage_case.Item]"
                     end
                     local.get $early
                     i32.const 4
                     i32.sub
-                    local.set $provider0
-                    local.get $provider0
+                    local.set $provider0.vtable
+                    local.get $provider0.vtable
                     i32.load $heap
                     i32.const 2097152
                     i32.and
-                    local.tee $provider0
+                    local.tee $provider0.vtable
                     i32.const 21
                     i32.shr_u
                     local.get $t1
@@ -470,41 +468,39 @@
                       unreachable
                     end
                     local.get $early
-                    local.set $provider0
-                    local.get $provider0
+                    local.set $provider0.vtable
                     local.get $provider0.vtable
+                    local.get $provider0
                     call $"impl[T < ?Copy] Buffer[T].at[std.rt_tests.stage_case.Item]"
                     local.set $t4
                     i32.const 0
-                    local.set $provider0
+                    local.set $provider0.vtable
                     local.get $value.name.0
                     local.get $kept.name.0
+                    local.set $provider0.vtable
                     local.set $t5
-                    local.set $t6
                     i32.const 0
                     local.set $value.name.0
                     i32.const 0
                     local.set $kept.name.0
-                    i32.const 0
-                    local.set $provider0
-                    local.get $t4
-                    local.get $t6
-                    i32.store $heap
                     local.get $t4
                     local.get $t5
+                    i32.store $heap
+                    local.get $t4
+                    local.get $provider0.vtable
                     i32.store $heap offset=4
                     i32.const 0
-                    local.set $t6
-                    i32.const 0
                     local.set $t5
-                    local.get $provider0.vtable
+                    i32.const 0
+                    local.set $provider0.vtable
+                    local.get $provider0
                     i32.const -2
                     i32.gt_u
                     if
                       call $rt:panic'4
                       unreachable
                     end
-                    local.get $provider0.vtable
+                    local.get $provider0
                     i32.const 1
                     i32.add
                     local.set $kept.name.0
@@ -927,7 +923,7 @@
               i32.store $heap offset=32
             end
             i32.const 1
-            local.set $t7
+            local.set $t6
             br 1
           end
     ;; 30 |     if early:
@@ -1197,22 +1193,20 @@
             local.set $ready
             i32.const 0
             local.set $kept.name.1
-            i32.const 1
-            local.set $kept.name.1
             block
               block
                 local.get $bag
                 call $"impl[T < ?Copy] UniqList[T].len[std.rt_tests.stage_case.Item]"
-                local.set $ready
+                local.set $kept.name.1
                 local.get $bag
                 i32.const 4
                 i32.sub
-                local.set $kept.name.1
-                local.get $kept.name.1
+                local.set $ready
+                local.get $ready
                 i32.load $heap
                 i32.const 2097152
                 i32.and
-                local.tee $kept.name.1
+                local.tee $ready
                 i32.const 21
                 i32.shr_u
                 local.get $t1
@@ -1228,42 +1222,42 @@
                   unreachable
                 end
                 local.get $bag
-                local.set $kept.name.1
-                local.get $kept.name.1
+                local.set $ready
+                local.get $ready
                 call $"impl[T < ?Copy] Buffer[T].capacity[std.rt_tests.stage_case.Item]"
                 local.set $provider0
                 i32.const 0
-                local.set $kept.name.1
+                local.set $ready
                 local.get $provider0
-                local.get $ready
-                i32.le_u
-                local.set $kept.name.1
                 local.get $kept.name.1
+                i32.le_u
+                local.set $ready
+                local.get $ready
                 if
-                  local.get $ready
+                  local.get $kept.name.1
                   i32.const -2
                   i32.gt_u
                   if
                     call $rt:panic'4
                     unreachable
                   end
-                  local.get $ready
+                  local.get $kept.name.1
                   i32.const 1
                   i32.add
-                  local.set $kept.name.1
+                  local.set $ready
                   local.get $bag
-                  local.get $kept.name.1
+                  local.get $ready
                   call $"impl[T < ?Copy] UniqList[T].reserve_for[std.rt_tests.stage_case.Item]"
                 end
                 local.get $bag
                 i32.const 4
                 i32.sub
-                local.set $kept.name.1
-                local.get $kept.name.1
+                local.set $ready
+                local.get $ready
                 i32.load $heap
                 i32.const 2097152
                 i32.and
-                local.tee $kept.name.1
+                local.tee $ready
                 i32.const 21
                 i32.shr_u
                 local.get $t1
@@ -1279,41 +1273,39 @@
                   unreachable
                 end
                 local.get $bag
-                local.set $kept.name.1
-                local.get $kept.name.1
+                local.set $ready
                 local.get $ready
+                local.get $kept.name.1
                 call $"impl[T < ?Copy] Buffer[T].at[std.rt_tests.stage_case.Item]"
                 local.set $provider0
                 i32.const 0
-                local.set $kept.name.1
+                local.set $ready
                 local.get $early
                 local.get $kept.name.0
+                local.set $ready
                 local.set $provider0.vtable
-                local.set $t3
                 i32.const 0
                 local.set $early
                 i32.const 0
                 local.set $kept.name.0
-                i32.const 0
-                local.set $kept.name.1
-                local.get $provider0
-                local.get $t3
-                i32.store $heap
                 local.get $provider0
                 local.get $provider0.vtable
+                i32.store $heap
+                local.get $provider0
+                local.get $ready
                 i32.store $heap offset=4
                 i32.const 0
-                local.set $t3
-                i32.const 0
                 local.set $provider0.vtable
-                local.get $ready
+                i32.const 0
+                local.set $ready
+                local.get $kept.name.1
                 i32.const -2
                 i32.gt_u
                 if
                   call $rt:panic'4
                   unreachable
                 end
-                local.get $ready
+                local.get $kept.name.1
                 i32.const 1
                 i32.add
                 local.set $kept.name.0
@@ -1493,7 +1485,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t7
+        local.get $t6
         if (result i32)
           local.get $frame
           local.get $frame

@@ -4,7 +4,7 @@
 # `Sixteen` it captures, so it passes by address. `consume` moves it into
 # `own` and releases `own` once at the end. Dev lists the parameter's
 # release too, under its drop flag, which the move clears (#2535; the wat
-# fixture `calls/a-moved-wide-parameter-drops-under-its-flag` shows it):
+# fixture `calls/a-moved-wide-parameter-is-released-once` shows its code):
 # release folds the flag and lists only `own`'s.
 use std.meta.inline
 use std.ops.Fn

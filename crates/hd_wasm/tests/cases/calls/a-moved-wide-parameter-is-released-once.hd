@@ -1,9 +1,9 @@
 # @dump: wat
 # A holder of a closure, 17 scalars, passes by address. `consume` moves
-# it into `own`: its flag `t1`, set at entry, is cleared after the move,
-# so the parameter's `rt:drop` under it never runs and only `own` is
-# released (#2535). Before, the drop ran unguarded and released every
-# counted field twice.
+# it into `own`, so the parameter is empty at every way out: it has no
+# drop and no drop flag, and only `own` is released (#2535). Before, the
+# drop ran unguarded and released every counted field twice; later, a
+# flag that nothing read was still set and cleared (#2860).
 use std.meta.inline
 use std.ops.Fn
 

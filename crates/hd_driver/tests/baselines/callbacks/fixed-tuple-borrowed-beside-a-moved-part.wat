@@ -66,24 +66,18 @@
     i32.const 1
     i32.store $heap offset=40
     block
-      i32.const 1
-      local.set $t0
-      i32.const 1
-      local.set $t0
       local.get $moved.0.buffer.ptr
       local.get $moved.0.buffer.capacity
       local.get $moved.0.len
+      local.set $t0
       local.set $t1
       local.set $t2
-      local.set $t3
       i32.const 0
       local.set $moved.0.buffer.ptr
       i32.const 0
       local.set $moved.0.buffer.capacity
       i32.const 0
       local.set $moved.0.len
-      i32.const 0
-      local.set $t0
       local.get $moved.1
       i64.const 0
       i64.store $heap offset=56
@@ -92,13 +86,13 @@
       i32.add
       local.set $moved.0.buffer.ptr
       local.get $moved.0.buffer.ptr
-      local.get $t3
+      local.get $t2
       i32.store $heap
       local.get $moved.0.buffer.ptr
-      local.get $t2
+      local.get $t1
       i32.store $heap offset=4
       local.get $moved.0.buffer.ptr
-      local.get $t1
+      local.get $t0
       i32.store $heap offset=8
       local.get $moved.0.buffer.ptr
       i32.const 1
@@ -272,24 +266,18 @@
     i32.const 1
     i32.store $heap offset=40
     block
-      i32.const 1
-      local.set $t0
-      i32.const 1
-      local.set $t0
       local.get $moved.0.buffer.ptr
       local.get $moved.0.buffer.capacity
       local.get $moved.0.len
+      local.set $t0
       local.set $t1
       local.set $t2
-      local.set $t3
       i32.const 0
       local.set $moved.0.buffer.ptr
       i32.const 0
       local.set $moved.0.buffer.capacity
       i32.const 0
       local.set $moved.0.len
-      i32.const 0
-      local.set $t0
       local.get $moved.1
       i64.const 0
       i64.store $heap offset=56
@@ -298,13 +286,13 @@
       i32.add
       local.set $moved.0.buffer.ptr
       local.get $moved.0.buffer.ptr
-      local.get $t3
+      local.get $t2
       i32.store $heap
       local.get $moved.0.buffer.ptr
-      local.get $t2
+      local.get $t1
       i32.store $heap offset=4
       local.get $moved.0.buffer.ptr
-      local.get $t1
+      local.get $t0
       i32.store $heap offset=8
       local.get $moved.0.buffer.ptr
       i32.const 1

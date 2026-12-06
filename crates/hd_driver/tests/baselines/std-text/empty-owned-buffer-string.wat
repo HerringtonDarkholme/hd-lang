@@ -6,7 +6,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $transfer (param $room.ptr i32) (param $room.capacity i32) (param $size i32) (result i32 i32) (local $t1 i32) (local $t3 i32) (local $t2 i32) (local $t0 i32) (local $t4 i32) (local $t5 i32)
+  (func $transfer (param $room.ptr i32) (param $room.capacity i32) (param $size i32) (result i32 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32)
     ;; 9 |     .Some(string_from_buffer(room, size))
     global.get $stack
     global.get $stack_limit
@@ -23,18 +23,14 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 1
-      local.set $t1
       local.get $room.ptr
       local.get $room.capacity
+      local.set $t1
       local.set $t2
-      local.set $t3
       i32.const 0
       local.set $room.ptr
       i32.const 0
       local.set $room.capacity
-      i32.const 0
-      local.set $t1
       local.get $t0
       i64.const 0
       i64.store $heap
@@ -43,10 +39,10 @@
       i32.add
       local.set $room.ptr
       local.get $room.ptr
-      local.get $t3
+      local.get $t2
       i32.store $heap
       local.get $room.ptr
-      local.get $t2
+      local.get $t1
       i32.store $heap offset=4
       local.get $room.ptr
       i32.const 1
@@ -88,10 +84,10 @@
             i32.load $heap offset=4
             local.set $t2
             local.get $room.ptr
-            local.get $t4
+            local.get $t3
             i32.store $heap
             local.get $room.ptr
-            local.get $t5
+            local.get $t4
             i32.store $heap offset=4
           end
           br 0

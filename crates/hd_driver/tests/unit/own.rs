@@ -76,6 +76,39 @@ mod owned_cache_tests {
         assert!(hits >= owned.len());
     }
 
+    /// A body that moves its parameter before every way out keeps no flag
+    /// no drop reads, so a warm build that takes it from a store holding
+    /// only owned entries verifies it (#2860): `UniqList.into_list`, and
+    /// base64's decoding, which reaches it.
+    #[test]
+    fn a_warm_owned_cache_verifies_a_moved_parameters_body() {
+        const PROGRAMS: [&str; 2] = [
+            include_str!("programs/owned-cache/uniq-list-into-list.hd"),
+            include_str!("programs/owned-cache/base64-decode.hd"),
+        ];
+        for text in PROGRAMS {
+            let store = MemoryStore::default();
+            for profile in [BuildProfile::Checked, BuildProfile::Release] {
+                build(&store, text, profile);
+            }
+            let warm = MemoryStore::default();
+            for (kind, key) in store.drain_new() {
+                if kind == EntryKind::Owned {
+                    warm.put(kind, &key, &store.get(kind, &key).expect("stored"));
+                }
+            }
+            verify_stored_bodies();
+            let mut hits = 0;
+            for profile in [BuildProfile::Checked, BuildProfile::Release] {
+                let out = build(&warm, text, profile);
+                assert_eq!(out.counters.misses.get("owned"), None);
+                hits += out.counters.hits.get("owned").copied().unwrap_or(0);
+            }
+            assert!(hits > 0);
+            assert_eq!(stored_bodies_verified(), Some(hits));
+        }
+    }
+
     /// `main` calling `wide` functions that each call `wide` others.
     fn fan_out(wide: usize, seed: i64) -> String {
         use std::fmt::Write as _;
