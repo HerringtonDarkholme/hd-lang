@@ -393,7 +393,8 @@ impl Session {
             target: PIPELINE.0,
             level: PIPELINE.1,
             session: Some(if rebuilding { &base } else { &repl.metadata }),
-            inputs_from: Some(1),
+            // The session holds the earlier inputs; a rebuild starts empty.
+            inputs_from: Some(if rebuilding { 1 } else { number }),
             failed_inputs: &repl.failed,
             ..Packages::default()
         };

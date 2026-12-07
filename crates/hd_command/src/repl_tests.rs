@@ -204,6 +204,7 @@ fn a_session_builds_for_wasmtime_in_the_dev_pipeline() {
         &store,
         &[],
         1,
+        1,
         super::PIPELINE.target,
         &hd_driver::Session::linked(),
     );
@@ -1257,6 +1258,7 @@ fn long_session(mix: bool) {
                     &repl.program,
                     &repl.store,
                     &[],
+                    repl.next,
                     repl.next,
                     super::PIPELINE.target,
                     &repl.metadata,

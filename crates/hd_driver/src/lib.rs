@@ -2477,8 +2477,11 @@ pub struct Packages<'a> {
     /// from this number to `input` as one module, for a rebuild that holds
     /// many inputs in one instance (`docs/compiler/live-execution.md`
     /// §5.4). The sources hold each one's `repl#K` file. Input `K`'s top
-    /// level runs from the exports `hd.init.K` and `hd.poll.K`. `None`
-    /// builds `input` alone, whose exports are `hd.init` and `hd.poll`.
+    /// level runs from the exports `hd.init.K` and `hd.poll.K`. A session's
+    /// next input passes its own number: the inputs before it are read
+    /// from the session ([`Session::inputs`]), so a build's work does not
+    /// grow with the session (#2841). `None` builds `input` alone, whose
+    /// exports are `hd.init` and `hd.poll`.
     pub inputs_from: Option<u32>,
     /// For a joined REPL build ([`Packages::inputs_from`]): the inputs that
     /// ran but did not end with status 0. Each is built and runs again
@@ -13092,9 +13095,12 @@ impl Run<'_> {
                     hd_wasm::build_session_extension(&input, previous, self.map_instructions)
                 };
                 built.map(|(mapped, linked)| {
+                    // With the entries of the inputs it built, so the next
+                    // input's build reads them instead of building them
+                    // again (`Run::read_kept`).
                     let _ = self.session_added.set(Session {
                         linked: Some(linked),
-                        ..Session::default()
+                        inputs: std::mem::take(&mut *lock(&self.input_entries)),
                     });
                     if self.map_instructions {
                         let _ = self.instruction_origins.set(mapped.functions);

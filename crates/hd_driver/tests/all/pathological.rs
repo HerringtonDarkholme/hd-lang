@@ -5923,6 +5923,53 @@ fn a_joined_repl_build_deals_its_inits_in_one_pass() {
     });
 }
 
+// Driver (#2841): a REPL session's next input is built alone, its
+// earlier inputs read from the session. Each input used to build and own
+// every earlier one again, keyed on the whole program's declarations, so
+// input n checked and owned n modules and wrote their owned forms: the
+// REPL's memory and cache grew with the square of its inputs.
+#[test]
+fn a_repl_input_builds_only_itself_however_many_inputs_came_before() {
+    on_test_stack(|| {
+        let mut src = MemorySources::named("repl-alone");
+        let store = crate::warm_store();
+        let mut session = hd_driver::Session::linked();
+        // The modules checked and the bodies owned by each input's build.
+        let mut work = Vec::new();
+        for n in 1..=60_u32 {
+            let text = if n % 2 == 1 {
+                format!("w{n} := +{n}\n")
+            } else {
+                format!("w{} + 1\n", n - 1)
+            };
+            src.insert(&hd_project::repl_file(n), &text);
+            let host = hd_testkit::serial_host(&src, &store);
+            let packages = Packages {
+                session: Some(&session),
+                inputs_from: Some(n),
+                ..Packages::default()
+            };
+            let mut out = build_packages(&host, "app", &packages, &Goal::ReplInput { input: n });
+            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            let repl = |paths: &[String]| paths.iter().filter(|p| p.contains("$repl")).count();
+            work.push((
+                repl(&out.counters.modules_checked),
+                repl(&out.counters.bodies_owned),
+            ));
+            session.add(out.session_added.take().expect("a linked input"));
+        }
+        // Each input checks and owns its own module's body only: at the
+        // 60th input as at the 2nd.
+        for (n, &(checked, owned)) in work.iter().enumerate().skip(1) {
+            assert!(
+                checked <= 1 && owned <= 1,
+                "input {}: {checked} modules checked, {owned} bodies owned",
+                n + 1
+            );
+        }
+    });
+}
+
 // Checker: #2097, each global collection mutation must probe the existing
 // name index instead of scanning every top-level binding.
 #[test]

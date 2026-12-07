@@ -583,10 +583,14 @@ pub(crate) const PIPELINE: crate::Pipeline =
 /// to `number` as one module, the `failed` ones hidden from later inputs
 /// (`hd_driver::Packages::failed_inputs`). The diagnostics, named
 /// `repl#N:LINE:COL`, are those of input `number` and every error.
+/// Builds input `number` over `metadata`, with the inputs from `from` on:
+/// a session's next input is its own `from`, as `metadata` holds the
+/// earlier ones; a rebuild over an empty session builds them all from 1.
 fn build_session(
     program: &disk::Program,
     store: &crate::work::Store,
     failed: &[u32],
+    from: u32,
     number: u32,
     target: EngineTarget,
     metadata: &hd_driver::Session,
@@ -608,7 +612,7 @@ fn build_session(
         target,
         level: OptLevel::Dev,
         session: Some(metadata),
-        inputs_from: Some(1),
+        inputs_from: Some(from),
         failed_inputs: failed,
         ..program.packages()
     };
@@ -694,6 +698,7 @@ impl Repl {
             &self.program,
             &self.store,
             &self.failed(),
+            number,
             number,
             target,
             &self.metadata,
@@ -859,7 +864,7 @@ impl Repl {
                 .filter(|n| before(&cut, *n))
                 .collect();
             let (wasm, added, found) =
-                build_session(&self.program, &self.store, &failed, last, target, &start);
+                build_session(&self.program, &self.store, &failed, 1, last, target, &start);
             if let Some(wasm) = wasm {
                 break (Some(wasm), added);
             }

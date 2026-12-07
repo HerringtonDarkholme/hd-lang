@@ -208,7 +208,11 @@ on wasmtime only.
    that waits on the host (`cli.repl.stop`, `cli.repl.cancel`).
 4. Each input builds a linked module importing the initialized storage
    and functions of earlier inputs. Only its numbered `hd.init.N` and
-   `hd.poll.N` entries run live. A completed outcome commits the new
+   `hd.poll.N` entries run live. The build checks and owns that input
+   alone (`Packages::inputs_from` is its own number): the earlier
+   inputs' interfaces and checked entries come from the session
+   (`hd_driver::Session`), so an input's build and the memory it leaves
+   do not grow with the inputs before it (#2841). A completed outcome commits the new
    compiler ABI. A panic keeps its mutations and code, with its declarations
    hidden from later inputs (`Packages::failed_inputs`); a stop or cancel
    commits neither code nor bindings, and the next input restores the last
