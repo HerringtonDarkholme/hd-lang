@@ -33,14 +33,12 @@ for (const [kind, signal] of [
     },
     async () => {
       const run = start(`
-      import { signalSource, cancelSignals } from ${JSON.stringify(moduleUrl)};
-      let woke = 0, cancelled = 0;
-      const releaseCancel = cancelSignals(() => { cancelled++; });
+      import { signalSource } from ${JSON.stringify(moduleUrl)};
+      let woke = 0;
       const source = signalSource();
       for (let i=0; i<1000; i++) source.wait(${JSON.stringify(kind)}, () => {
         if (++woke === 1000) {
-          releaseCancel();
-          process.send({woke, cancelled, listeners: process.listenerCount(${JSON.stringify(signal)})});
+          process.send({woke, listeners: process.listenerCount(${JSON.stringify(signal)})});
         }
       });
       process.on('message', () => {});
@@ -51,7 +49,7 @@ for (const [kind, signal] of [
         const received = once(run.child, "message");
         run.child.kill(signal);
         const [result] = await received;
-        assert.deepEqual(result, { woke: 1000, cancelled: 0, listeners: 0 });
+        assert.deepEqual(result, { woke: 1000, listeners: 0 });
         const exited = once(run.child, "exit");
         run.child.kill(signal);
         const [code, stopped] = await exited;
@@ -65,29 +63,21 @@ for (const [kind, signal] of [
 }
 
 test(
-  "cancelled waits cannot wake; the same source resumes entry cancellation",
+  "a released wait cannot wake, and the signal takes its default action",
   {
     skip: process.platform === "win32",
     timeout: 5_000,
   },
   async () => {
     const run = start(`
-    import { signalSource, cancelSignals } from ${JSON.stringify(moduleUrl)};
-    let woke = 0;
-    const releaseWait = signalSource().wait('Interrupt', () => { woke++; });
+    import { signalSource } from ${JSON.stringify(moduleUrl)};
+    const releaseWait = signalSource().wait('Interrupt', () => process.send('woke'));
     releaseWait();
-    const releaseCancel = cancelSignals(() => {
-      releaseCancel();
-      process.send({woke, listeners: process.listenerCount('SIGINT')});
-    });
     process.on('message', () => {});
-    process.send('armed');
+    process.send({listeners: process.listenerCount('SIGINT')});
   `);
     try {
-      await once(run.child, "message");
-      const received = once(run.child, "message");
-      run.child.kill("SIGINT");
-      assert.deepEqual((await received)[0], { woke: 0, listeners: 0 });
+      assert.deepEqual((await once(run.child, "message"))[0], { listeners: 0 });
       const exited = once(run.child, "exit");
       run.child.kill("SIGINT");
       assert.deepEqual(await exited, [null, "SIGINT"]);
@@ -117,16 +107,15 @@ test(
     });
   `;
     const run = start(`
-    import {serveSignals, cancelSignals} from ${JSON.stringify(moduleUrl)};
+    import {serveSignals} from ${JSON.stringify(moduleUrl)};
     import {MessageChannel, Worker} from 'node:worker_threads';
     const {port1, port2} = new MessageChannel();
     const flag = new Int32Array(new SharedArrayBuffer(4));
     const close = serveSignals(port1, flag);
-    const releaseCancel = cancelSignals(() => { throw Error('handled signal cancelled entry'); });
     const worker = new Worker(${JSON.stringify(worker)}, {eval:true, workerData:{port:port2,flag}, transferList:[port2]});
     worker.on('message', message => {
       if (message === 'armed') process.send('armed');
-      else { close(); releaseCancel(); process.send({...message, listeners:process.listenerCount('SIGTERM')}); }
+      else { close(); process.send({...message, listeners:process.listenerCount('SIGTERM')}); }
     });
     process.on('message', () => {});
   `);

@@ -460,7 +460,6 @@ pub(crate) enum Flag {
     Jobs,
     Cap,
     TimeLimit,
-    CleanupLimit,
     Sampling,
 }
 
@@ -478,7 +477,7 @@ pub(crate) struct Flags {
     pub(crate) jobs: Option<usize>,
     /// `--cap NAME=VALUE` (`cli.cap.flag.commands`).
     pub(crate) caps: Vec<caps::CapFlag>,
-    /// `--time-limit` and `--cleanup-limit`.
+    /// `--time-limit`.
     pub(crate) limits: engine::ProgramLimits,
     pub(crate) sampling: Option<PathBuf>,
 }
@@ -517,9 +516,6 @@ impl Flags {
                 Flag::Cap => read!(caps::cap_flag(args, at), |cap| self.caps.push(cap)),
                 Flag::TimeLimit => read!(engine::time_limit_flag(args, at), |ms| {
                     self.limits.wall_ms = Some(ms);
-                }),
-                Flag::CleanupLimit => read!(engine::cleanup_limit_flag(args, at), |ms| {
-                    self.limits.cleanup_ms = Some(ms);
                 }),
                 Flag::Sampling => read!(
                     engine::sampling_flag(&args[at]).map(|r| r.map(|path| (path, 1))),
@@ -1168,13 +1164,7 @@ fn execute_with(
     let cwd = std::env::current_dir().unwrap_or_default();
     let host = HostSetup {
         grants: caps::grants(table, table_dir.unwrap_or(&cwd), flags),
-        // A run that Ctrl-C may cancel always has a cleanup bound
-        // (`cli.cancel.default`).
-        limits: engine::ProgramLimits {
-            cleanup_ms: Some(limits.cleanup_ms.unwrap_or(engine::DEFAULT_CLEANUP_MS)),
-            ..limits
-        }
-        .into(),
+        limits: limits.into(),
         args: args
             .iter()
             .map(|a| a.to_string_lossy().into_owned())
@@ -1262,7 +1252,6 @@ fn file_words(args: &[OsString]) -> Result<FileWords, String> {
             Flag::Cap,
             Flag::Engine,
             Flag::TimeLimit,
-            Flag::CleanupLimit,
             Flag::Sampling,
             Flag::Jobs,
         ];
@@ -1541,7 +1530,6 @@ fn words(command: &str, args: &[OsString]) -> Result<Words, String> {
             Flag::Jobs,
             Flag::Cap,
             Flag::TimeLimit,
-            Flag::CleanupLimit,
         ]
     } else {
         &[Flag::Format, Flag::Package, Flag::Engine, Flag::Jobs]
@@ -1694,7 +1682,12 @@ fn run_in(cwd: &Path, args: &[OsString]) -> ExitCode {
         build_artifact(
             &program,
             &root,
-            (true, pipeline, false),
+            (
+                true,
+                pipeline,
+                false,
+                w.limits.wall_ms.is_some() || w.sampling.is_some(),
+            ),
             false,
             &chosen.name,
             Some(w.engine),
@@ -1790,10 +1783,13 @@ fn workspace_member(
     })
 }
 
+/// `epochs`: the image is for a run whose time limit or sampling needs
+/// epoch checks (`hd_run_wasmtime::EngineConfig::run`), which its key
+/// names, so a plain run's image and that one never stand for each other.
 fn build_artifact(
     program: &disk::Program,
     root: &Path,
-    (release, pipeline, portable): (bool, Pipeline, bool),
+    (release, pipeline, portable, epochs): (bool, Pipeline, bool, bool),
     files: bool,
     stem: &str,
     run_choice: Option<engine::Choice>,
@@ -1813,7 +1809,7 @@ fn build_artifact(
     let tag = if native {
         Some(format!(
             "cli-native-output-v1:{:032x}",
-            engine::native_key().map_err(|e| rep.fail(&e))?.0
+            engine::native_key(epochs).map_err(|e| rep.fail(&e))?.0
         ))
     } else {
         None
@@ -1878,7 +1874,7 @@ fn build_artifact(
         // The pack of this output's last build, wherever it was run from.
         let artifact = hd_run::canonicalize(&dir)
             .map_or_else(|_| out.clone(), |dir| dir.join(format!("{stem}.cwasm")));
-        let bytes = engine::precompile_reusing(&built.wasm, &artifact)
+        let bytes = engine::precompile_reusing(&built.wasm, &artifact, epochs)
             .and_then(|bytes| hd_run::artifact::encode(bytes, &built.wasm, key))
             .map_err(|e| rep.fail(&e))?;
         publish(&out, &bytes).map_err(|e| rep.fail(&e))?;
@@ -2032,7 +2028,7 @@ fn build_package(
         build_artifact(
             &program,
             root,
-            (release, pipeline, portable),
+            (release, pipeline, portable, false),
             false,
             &exe.name,
             None,
@@ -2208,7 +2204,7 @@ fn build_file(
     build_artifact(
         &program,
         &root,
-        (release, pipeline, portable),
+        (release, pipeline, portable, false),
         true,
         &stem,
         None,

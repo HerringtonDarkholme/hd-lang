@@ -1,5 +1,7 @@
 //! A real signal sent to `hd` is handled by the waiting program, which
-//! finishes normally and runs cleanup instead of cancelling the entry.
+//! finishes normally and runs cleanup (`cli.cancel.handled`). One of
+//! another kind ends `hd` by its default action, with no cleanup
+//! (`cli.cancel.kill`).
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use std::io::{BufRead as _, BufReader, Read as _};
@@ -78,32 +80,20 @@ fn handles(engine: &str, supervised: bool) {
                 .unwrap()
                 .read_to_string(&mut stderr)
                 .unwrap();
-            let default = signal == Signal::SIGHUP && kind != "Hangup";
-            let code = status
-                .code()
-                .or_else(|| status.signal().map(|signal| 128 + signal));
             assert_eq!(
-                code,
-                Some(if handled {
-                    0
-                } else if default {
-                    129
+                (status.code(), status.signal()),
+                if handled {
+                    (Some(0), None)
                 } else {
-                    130
-                }),
+                    (None, Some(signal as i32))
+                },
                 "{engine} {kind}: {stderr}"
             );
-            assert_eq!(
-                stderr.trim_end(),
-                if handled || default { "" } else { "cancelled" },
-                "{engine} {kind}"
-            );
+            assert_eq!(stderr.trim_end(), "", "{engine} {kind}");
             let expected = if handled {
                 vec!["handled", "cleanup"]
-            } else if default {
-                vec![]
             } else {
-                vec!["cleanup"]
+                vec![]
             };
             assert_eq!(heard.into_iter().collect::<Vec<_>>(), expected);
         };

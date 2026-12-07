@@ -58,7 +58,7 @@ sha2 = { version = "0.10", default-features = false }
 # The REPL prompt uses the shared process signal broker.
 rustyline = { version = "=18.0.1", default-features = false, optional = true }
 
-# Unix: an interrupt that `hd` hears (SIGINT or SIGTERM) is passed on to the
+# Unix: a signal that `hd` hears (SIGINT, SIGTERM or SIGHUP) is passed on to the
 # Node engine's child as SIGUSR2 (`cli.cancel.forward`). Both crates have
 # safe APIs for it; `hd_command` stays free of `unsafe`.
 [target.'cfg(unix)'.dependencies]

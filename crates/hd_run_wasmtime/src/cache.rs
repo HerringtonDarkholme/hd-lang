@@ -37,6 +37,7 @@ struct OnDemandKey {
     opt: OptLevel,
     max_stack: usize,
     compilation_jobs: usize,
+    epochs: bool,
 }
 
 /// Compiled modules for one engine, bound to a small LRU so a process
@@ -155,6 +156,7 @@ pub(crate) fn ondemand(config: &EngineConfig) -> Result<Arc<Shared>, String> {
         opt: config.cranelift_opt,
         max_stack: config.max_wasm_stack,
         compilation_jobs: config.compilation_jobs.max(1),
+        epochs: config.epochs,
     };
     if let Some(shared) = on_demand_engines()
         .lock()

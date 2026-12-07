@@ -1,0 +1,10 @@
+use std.cli.{Args, args}
+
+pub fn main() -> void $ Args + Console:
+    rounds := args()[0].parse::[u64]().expect("rounds")
+    let x: u64 = 1
+    let i: u64 = 0
+    while i < rounds:
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1)
+        i += 1
+    println("${x % 7}")

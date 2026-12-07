@@ -2,7 +2,9 @@
 //! and removal use one kind's ordered index; delivery visits only live clients.
 //! `BTreeMap` keeps delivery O(live clients), even after many cancelled waits;
 //! a sparse hash table would also visit its retained empty buckets.
-//! signal-hook's conditional default restores the OS action while unclaimed.
+//! While a kind is unclaimed, its signal takes the OS default action in
+//! the handler itself, after it kills the process groups of the run's
+//! children (`crate::groups`, `cli.cancel.kill`).
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -232,11 +234,7 @@ fn shared() -> Result<Arc<Broker>, String> {
             #[cfg(unix)]
             {
                 for kind in Kind::ALL {
-                    signal_hook::flag::register_conditional_default(
-                        kind.os_number(),
-                        Arc::clone(&broker.defaults[kind as usize]),
-                    )
-                    .map_err(|e| e.to_string())?;
+                    conditional_default(kind, Arc::clone(&broker.defaults[kind as usize]))?;
                 }
                 let mut signals =
                     signal_hook::iterator::Signals::new(Kind::ALL.map(Kind::os_number))
@@ -268,8 +266,40 @@ fn shared() -> Result<Arc<Broker>, String> {
         .clone()
 }
 
+/// signal-hook's `register_conditional_default`, which kills the
+/// children's groups first: while `unclaimed`, the signal ends `hd` by
+/// its default action in the handler.
+#[cfg(unix)]
+fn conditional_default(kind: Kind, unclaimed: Arc<AtomicBool>) -> Result<(), String> {
+    let signal = kind.os_number();
+    let action = move || {
+        if unclaimed.load(Ordering::SeqCst) {
+            crate::groups::kill_all();
+            let _ = signal_hook::low_level::emulate_default_handler(signal);
+        }
+    };
+    // SAFETY: the action is async-signal-safe: atomic loads, `kill(2)`,
+    // and signal-hook's default emulation (`sigaction`, `raise`), which
+    // its own conditional default runs in the handler too. It allocates
+    // and locks nothing.
+    #[allow(unsafe_code)]
+    unsafe { signal_hook::low_level::register(signal, action) }
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Installs the process's signal actions, once: the children's groups
+/// die with `hd` from then on (`crate::groups`).
+///
+/// # Errors
+/// An action failing to install.
+pub fn install() -> Result<(), String> {
+    shared().map(|_| ())
+}
+
 #[cfg(unix)]
 fn default_action(kind: Kind) {
+    crate::groups::kill_all();
     if let Err(error) = signal_hook::low_level::emulate_default_handler(kind.os_number()) {
         eprintln!("signal default action failed: {error}");
         std::process::exit(1);

@@ -303,7 +303,8 @@ fn a_registered_provider_is_called_and_its_result_reaches_the_guest() {
             failure: None,
         };
         let (engine, module) = if native {
-            let image = hd_run_wasmtime::precompile(&wasm, 2).expect("precompile provider module");
+            let image =
+                hd_run_wasmtime::precompile(&wasm, 2, false).expect("precompile provider module");
             let image = hd_run::artifact::encode(image, &wasm, hd_base::Hash128(0))
                 .expect("native metadata");
             let path = directory.join("provider.cwasm");

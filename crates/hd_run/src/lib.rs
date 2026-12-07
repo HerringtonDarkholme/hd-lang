@@ -1,15 +1,20 @@
-#![forbid(unsafe_code)]
 //! `hd_run`: the embedding API (`crates/hd_run_wasmtime/DESIGN.md` §17.9), the poll/wake
 //! driver (`crates/hd_wasm/DESIGN.md` §14.4), the test runner core
 //! (`docs/compiler/engines-and-test-runner.md` §19) and the live-execution journal
 //! (`docs/compiler/live-execution.md` §4). No engine lives here: wasmtime is in
 //! `hd_run_wasmtime`, the browser's in `hd_web`.
 
+// Only the signal actions are unsafe: their registration (`signals`) and
+// the leaked slots they read (`groups`).
+#![deny(unsafe_code)]
+
 pub mod artifact;
 #[cfg(unix)]
 pub mod foreground;
 pub mod frames;
 mod grant;
+#[cfg(unix)]
+pub mod groups;
 mod imports;
 pub mod journal;
 #[cfg(any(unix, windows))]
@@ -66,11 +71,6 @@ pub enum StartError {
 pub struct Limits {
     pub fuel: Option<u64>,
     pub wall_ms: Option<u64>,
-    /// The cleanup bound of a host's cancellation of the entry, in
-    /// milliseconds, for a run that a Ctrl-C may cancel
-    /// (`req.entry.cancel.bound`, `cli.cancel.bound`); `None` for a run
-    /// the host never cancels, such as a test case.
-    pub cleanup_ms: Option<u64>,
 }
 
 pub struct HostSetup {

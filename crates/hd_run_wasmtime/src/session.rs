@@ -301,6 +301,13 @@ impl Stopper {
 impl WasmtimeEngine {
     /// A session with no input yet, its standard streams on `io`.
     pub fn session(&self, setup: &HostSetup, io: HostIo) -> Result<WasmtimeSession, StartError> {
+        // A stop of an input that computes is an epoch callback's.
+        if !self.config.epochs {
+            return Err(StartError::Refused(
+                "a session stops its inputs through epoch checks, which this engine leaves out"
+                    .into(),
+            ));
+        }
         let mut host = Host::new(
             io,
             setup.args.clone(),
@@ -315,8 +322,10 @@ impl WasmtimeEngine {
             .and_then(|b| <[u8; 16]>::try_from(b).ok())
             .map_or(0, u128::from_le_bytes);
         host.journal = Some(Recorder::new(SESSION_CAP, execution));
-        let mut run =
-            WasmtimeInstance::stopped(new_store(&self.engine, host)?, Arc::clone(&self.engine));
+        let mut run = WasmtimeInstance::stopped(
+            new_store(&self.engine, host, true)?,
+            Arc::clone(&self.engine),
+        );
         // Sockets and HTTP clients outlive an input: a later input may use
         // a handle an earlier one opened.
         run.close_on_end = false;
@@ -1130,7 +1139,8 @@ impl WasmtimeSession {
         let engine = Arc::clone(self.run.engine());
         let mut host = std::mem::replace(self.run.store.data_mut(), Host::placeholder());
         host.restart(journal);
-        let store = new_store(&engine, host).map_err(|e| match e {
+        // A session's engine has epoch checks (`WasmtimeEngine::session`).
+        let store = new_store(&engine, host, true).map_err(|e| match e {
             StartError::Refused(m) | StartError::Engine(m) => m,
         })?;
         let mut run = WasmtimeInstance::stopped(store, Arc::clone(&engine));
