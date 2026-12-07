@@ -113,6 +113,16 @@ pub struct Counters {
     /// form (#2106): none in release, which keys each component's owned
     /// form instead (#2826).
     pub owned_probes: usize,
+    /// Of those, the probes a walk made one at a time, for a node no
+    /// prefetch probed first (#2637).
+    pub owned_serial_probes: usize,
+    /// How many bodies' elaborated form the build verified
+    /// (`hd_tir::ir::verify_elaborated`): one per body the ownership
+    /// passes ran on, in a build that verifies them; none in any other.
+    pub elaborated_verified: usize,
+    /// How many owned bodies taken from the store were verified, in a
+    /// build a test armed to (`testing::verify_stored_bodies`).
+    pub stored_verified: usize,
     /// The bodies a release walk decoded from their stored inlined form
     /// because their component's passes ran, by item path, sorted
     /// (#2826): the walk reads a stored body's callees and memory

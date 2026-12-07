@@ -3,7 +3,6 @@
 
 use std::sync::OnceLock;
 
-use hd_base::BuildProfile;
 use hd_cache::MemoryStore;
 use hd_driver::{Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
@@ -77,25 +76,24 @@ const sink = {{ out: text => output.push(text), err: text => errors.push(text) }
     );
 }
 
-/// Builds the program `text` as `app` into `store` at `level`.
-pub fn build_at(
+/// Builds the program `text` as `app` into `store` with `packages`, on a
+/// pool of `jobs` threads, or serially for `None`.
+pub fn build_on(
     store: &MemoryStore,
     text: &str,
-    profile: BuildProfile,
-    level: hd_base::OptLevel,
+    packages: &Packages<'_>,
+    jobs: Option<usize>,
 ) -> hd_driver::Output {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", text);
-    let host = hd_testkit::serial_host(&sources, store);
-    let packages = Packages {
-        build_profile: profile,
-        level,
-        ..Packages::default()
-    };
+    let mut host = hd_testkit::serial_host(&sources, store);
+    if let Some(jobs) = jobs {
+        host.executor = hd_driver::Executor::Pool(jobs);
+    }
     let out = build_packages(
         &host,
         "app",
-        &packages,
+        packages,
         &Goal::Program {
             entry: "main".into(),
         },

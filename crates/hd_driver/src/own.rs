@@ -2253,8 +2253,10 @@ impl Env<'_> {
     }
 
     /// Runs the ownership passes over `body`, then, in checked and debug
-    /// builds, verifies their output; with `summarize`, also returns the
-    /// body's summary (`hd_tir::own::summary`).
+    /// builds, verifies their output and the elaborated form's contract; with
+    /// `summarize`, also returns the body's summary
+    /// (`hd_tir::own::summary`). A build that does not verify pays one
+    /// flag test for each.
     pub(super) fn own_passes(
         &self,
         mut body: Body,
@@ -2271,7 +2273,7 @@ impl Env<'_> {
         }
         self.root_across_pure_calls(&mut body);
         #[cfg(all(feature = "testing", not(target_arch = "wasm32")))]
-        test_hooks::metadata::verify_checked_variants(self, &body);
+        test_hooks::metadata::verify_checked_variants(&self.run.armed, self, &body);
         let returns = summarize
             .then(|| hd_tir::own::returned_param(&body))
             .flatten();
@@ -2302,22 +2304,10 @@ impl Env<'_> {
         }
         if self.run.verifies_own() {
             let errs = hd_tir::ir::verify_owned(&body, self);
-            if let Some(e) = errs.first() {
-                return Err(NotImplemented::bug(
-                    Stage::Collect,
-                    format!(
-                        "the ownership passes' output for `{}` fails invariant {} at %{}: {} ({} findings)",
-                        path(),
-                        e.invariant,
-                        e.inst,
-                        e.what,
-                        errs.len()
-                    ),
-                ));
-            }
+            self.verified(&body, "the ownership passes' output", &errs)?;
         }
         #[cfg(all(feature = "testing", not(target_arch = "wasm32")))]
-        test_hooks::metadata::verify_fresh(self, &body);
+        test_hooks::metadata::verify_fresh(&self.run.armed, self, &body);
         // The exit set as statements, after the verifier
         // (`hd_tir::own::elaborate`).
         hd_tir::own::elaborate(&mut body, self)
@@ -2341,7 +2331,40 @@ impl Env<'_> {
         if self.run.level == hd_base::OptLevel::Optimized {
             hd_tir::own::tail::mark(&mut body, self);
         }
+        // The form a backend emits and the store keeps, held to its
+        // phase's contract (`hd_tir::ir::verify_elaborated`), so a lowering
+        // that breaks invariant 25 fails the cold build, not only a warm
+        // one that takes the body from the store (#2860).
+        if self.run.verifies_own() {
+            let errs = hd_tir::ir::verify_elaborated(&body);
+            self.verified(&body, "the elaborated form", &errs)?;
+            lock(&self.run.counters).elaborated_verified += 1;
+        }
         Ok((body, summary, relies))
+    }
+
+    /// A verifier's first finding `errs` in `body`, the form `what`
+    /// names, as the build's internal error.
+    fn verified(
+        &self,
+        body: &Body,
+        what: &str,
+        errs: &[hd_tir::ir::VerifyError],
+    ) -> StageResult<()> {
+        let Some(e) = errs.first() else {
+            return Ok(());
+        };
+        Err(NotImplemented::bug(
+            Stage::Collect,
+            format!(
+                "{what} for `{}` fails invariant {} at %{}: {} ({} findings)",
+                self.run.names().path(body.item),
+                e.invariant,
+                e.inst,
+                e.what,
+                errs.len()
+            ),
+        ))
     }
 
     /// The copy verifier's findings in `body` (#1295): the build fails on
@@ -4752,9 +4775,10 @@ impl Run<'_> {
                     if !self.keys_owned() {
                         return false;
                     }
-                    #[cfg(feature = "testing")]
-                    test_hooks::serial_probe();
-                    lock(&self.counters).owned_probes += 1;
+                    let mut counters = lock(&self.counters);
+                    counters.owned_probes += 1;
+                    counters.owned_serial_probes += 1;
+                    drop(counters);
                     let key = self.owned_key(env, n);
                     (key, key.and_then(|key| self.stored_owned(p, key)))
                 };

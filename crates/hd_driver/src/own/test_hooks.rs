@@ -1,56 +1,48 @@
-//! Checks `tests/unit` arms inside a build (feature `testing`): each hook
-//! below returns at once unless a test set its thread-local counter, so a
-//! build that no test arms pays one thread-local read per hook.
+//! Checks `tests/unit` arms inside a build (feature `testing`). A test
+//! arms them on its thread; a build it starts takes them into its `Run`
+//! ([`armed`]), so every thread the build's passes run on reads the same
+//! state: a walk or an ownership pass may run on a pool thread
+//! (`hd_sched::par_map`), which the arming thread's locals never reach.
+//! What a check counts is the build's (`Counters`); an unarmed build pays
+//! one flag read per hook.
 //!
 //! - `verify_stored`: a body taken from the store passes the owned
-//!   verifier ([`verify_stored_bodies`]).
-//! - `serial_probe`: a walk probed the store for a node no earlier
-//!   prefetch probed ([`count_serial_probes`]).
+//!   verifier ([`verify_stored_bodies`], `Counters::stored_verified`).
 //! - `metadata::verify_checked_variants` and `metadata::verify_fresh`:
 //!   equivalent IR variants and corrupted ownership metadata of real
 //!   bodies are accepted and rejected as they should be
 //!   ([`arm_metadata_checks`]).
 
-use std::cell::Cell;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use hd_tir::ir::Body;
 
-use super::{ProgramTables, Run};
+use super::{ProgramTables, Run, lock};
+
+/// The checks armed on one test thread, shared with each build it starts.
+#[derive(Default)]
+pub(crate) struct Armed {
+    verify_stored: AtomicBool,
+    #[cfg(not(target_arch = "wasm32"))]
+    metadata: metadata::State,
+}
 
 thread_local! {
-    /// While set, how many stored bodies a build verified.
-    static VERIFIED: Cell<Option<usize>> = const { Cell::new(None) };
-    /// While set, how many nodes a build's walks probed one at a time.
-    static SERIAL: Cell<Option<usize>> = const { Cell::new(None) };
+    static ARMED: Arc<Armed> = Arc::default();
 }
 
-/// Counts a probe a walk made itself (`Run::owned_bottom_up`), while
-/// [`count_serial_probes`] asks.
-pub(crate) fn serial_probe() {
-    if let Some(n) = SERIAL.get() {
-        SERIAL.set(Some(n + 1));
-    }
-}
-
-/// Starts counting the probes this thread's walks make one at a time.
-pub fn count_serial_probes() {
-    SERIAL.set(Some(0));
-}
-
-/// How many probes walks made one at a time since
-/// [`count_serial_probes`]; stops counting.
-#[must_use]
-pub fn serial_probes() -> Option<usize> {
-    SERIAL.take()
+/// This thread's armed checks, for a run it starts (`Run::armed`).
+pub(crate) fn armed() -> Arc<Armed> {
+    ARMED.with(Arc::clone)
 }
 
 /// Verifies a body a build took from the store
-/// (`Run::owned_bottom_up`), while [`every_std_body_owned_form_round_trips`]
-/// asks.
+/// (`Run::owned_bottom_up`), when [`verify_stored_bodies`] armed it.
 pub(crate) fn verify_stored(run: &Run<'_>, p: &ProgramTables, body: &Body) {
-    let Some(n) = VERIFIED.get() else {
+    if !run.armed.verify_stored.load(Ordering::Relaxed) {
         return;
-    };
+    }
     // The phase rides in the stored wire form: a std body is owned as
     // its one instance (`Env::mark_instance`).
     assert_eq!(
@@ -69,28 +61,20 @@ pub(crate) fn verify_stored(run: &Run<'_>, p: &ProgramTables, body: &Body) {
             e.what
         );
     }
-    VERIFIED.set(Some(n + 1));
+    lock(&run.counters).stored_verified += 1;
     #[cfg(not(target_arch = "wasm32"))]
-    if metadata::active() {
-        run.with_env(p, |env| metadata::verify_fresh(env, body));
-    }
+    run.with_env(p, |env| metadata::verify_fresh(&run.armed, env, body));
 }
 
-/// Starts counting the stored bodies a build verifies on this thread.
+/// Verifies each body that the next builds on this thread take from the
+/// store, which they count (`Counters::stored_verified`).
 pub fn verify_stored_bodies() {
-    VERIFIED.set(Some(0));
-}
-
-/// How many stored bodies were verified since [`verify_stored_bodies`];
-/// stops counting.
-#[must_use]
-pub fn stored_bodies_verified() -> Option<usize> {
-    VERIFIED.take()
+    ARMED.with(|a| a.verify_stored.store(true, Ordering::Relaxed));
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod metadata {
-    use std::cell::Cell;
+    use std::sync::Mutex;
 
     use hd_tir::ir::{
         Body, Coercion, IntrinsicOp, NONE, ReadMode, Root, Storage, Tag, Topology, count,
@@ -98,17 +82,23 @@ pub mod metadata {
     };
     use hd_tir::own::{BatchInsert, insert_batch};
 
-    thread_local! {
-        static CORRUPTED: Cell<Option<[usize; 16]>> = const { Cell::new(None) };
-        static CHECKED_VARIANTS: Cell<Option<[usize; 3]>> = const { Cell::new(None) };
+    use super::{Armed, lock};
+
+    /// The armed checks' counts, per check, while armed. A check holds
+    /// its lock while it runs, so two passes never run one twice.
+    #[derive(Default)]
+    pub(crate) struct State {
+        corrupted: Mutex<Option<[usize; 16]>>,
+        checked_variants: Mutex<Option<[usize; 3]>>,
     }
 
-    pub(super) fn active() -> bool {
-        CORRUPTED.get().is_some()
-    }
-
-    pub(crate) fn verify_checked_variants(env: &dyn hd_tir::own::OwnCx, body: &Body) {
-        let Some(mut counts) = CHECKED_VARIANTS.take() else {
+    pub(crate) fn verify_checked_variants(
+        armed: &Armed,
+        env: &dyn hd_tir::own::OwnCx,
+        body: &Body,
+    ) {
+        let mut slot = lock(&armed.metadata.checked_variants);
+        let Some(counts) = slot.as_mut() else {
             return;
         };
 
@@ -266,13 +256,12 @@ pub mod metadata {
                 break;
             }
         }
-        CHECKED_VARIANTS.set(Some(counts));
     }
 
-    pub(crate) fn verify_fresh(env: &dyn hd_tir::own::OwnCx, body: &Body) {
-        if let Some(mut counts) = CORRUPTED.take() {
+    pub(crate) fn verify_fresh(armed: &Armed, env: &dyn hd_tir::own::OwnCx, body: &Body) {
+        let mut slot = lock(&armed.metadata.corrupted);
+        if let Some(counts) = slot.as_mut() {
             if counts.iter().all(|&count| count != 0) {
-                CORRUPTED.set(Some(counts));
                 return;
             }
 
@@ -902,21 +891,28 @@ pub mod metadata {
                     break;
                 }
             }
-            CORRUPTED.set(Some(counts));
         }
     }
 
     /// Arms the variant and corruption checks of the next builds on this
     /// thread.
     pub fn arm_metadata_checks() {
-        CORRUPTED.set(Some([0; 16]));
-        CHECKED_VARIANTS.set(Some([0; 3]));
+        super::ARMED.with(|a| {
+            *lock(&a.metadata.corrupted) = Some([0; 16]);
+            *lock(&a.metadata.checked_variants) = Some([0; 3]);
+        });
     }
 
     /// The checked-variant and corruption counts since
-    /// [`arm_metadata_checks`]; disarms them.
+    /// [`arm_metadata_checks`], over every thread of those builds;
+    /// disarms them.
     #[must_use]
     pub fn metadata_checks() -> (Option<[usize; 3]>, Option<[usize; 16]>) {
-        (CHECKED_VARIANTS.take(), CORRUPTED.take())
+        super::ARMED.with(|a| {
+            (
+                lock(&a.metadata.checked_variants).take(),
+                lock(&a.metadata.corrupted).take(),
+            )
+        })
     }
 }
