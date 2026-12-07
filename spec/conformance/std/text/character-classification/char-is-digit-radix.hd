@@ -1,0 +1,8 @@
+# test: is_digit with a radix above 36 panics as to_digit does
+# Spec std/text Character Classification: std-text.char.digit.radix.
+fn digit(c: char, radix: u32) -> bool:
+    c.is_digit(radix) # panic: explicit-panic
+
+tests:
+    it("panics"):
+        _ := digit('1', 37)

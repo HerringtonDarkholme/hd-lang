@@ -127,8 +127,8 @@ fn word_count(text: string) -> usize:
 
 ## Character Classification
 
-`std` gives `char` five classification methods, `to_digit` and `to_u32`,
-as Rust does:
+`std` gives `char` Rust's classification, ASCII and case methods,
+`to_digit` and `to_u32`:
 
 ```text
 fn word_start(c: char) -> bool:
@@ -150,6 +150,25 @@ fn uppercase(c: char) -> bool:
 | r[std-text.char.whitespace] Whitespace | `is_whitespace(self) -> bool` | `true` for a scalar value with the Unicode `White_Space` property, the set that `trim` removes |
 | r[std-text.char.to-digit] To digit | `to_digit(self, radix: u32) -> u32?` | the digit's value in `radix`, by the rules below |
 | r[std-text.char.to-u32] Scalar value | `to_u32(self) -> u32` | the character's Unicode scalar value: `'a'.to_u32()` is `97`, and `'🙂'.to_u32()` is `128578` |
+| r[std-text.char.ascii] ASCII | `is_ascii(self) -> bool` | `true` for U+0000 to U+007F |
+| r[std-text.char.ascii-alphabetic] ASCII letter | `is_ascii_alphabetic(self) -> bool` | `true` for `'A'` to `'Z'` and `'a'` to `'z'` |
+| r[std-text.char.ascii-alphanumeric] ASCII letter or digit | `is_ascii_alphanumeric(self) -> bool` | `true` for an ASCII letter or an ASCII digit |
+| r[std-text.char.ascii-whitespace] ASCII whitespace | `is_ascii_whitespace(self) -> bool` | `true` for U+0020, U+0009, U+000A, U+000C, and U+000D |
+| r[std-text.char.ascii-punctuation] ASCII punctuation | `is_ascii_punctuation(self) -> bool` | `true` for U+0021 to U+002F, U+003A to U+0040, U+005B to U+0060, and U+007B to U+007E |
+| r[std-text.char.ascii-hexdigit] ASCII hexadecimal digit | `is_ascii_hexdigit(self) -> bool` | `true` for `'0'` to `'9'`, `'a'` to `'f'`, and `'A'` to `'F'` |
+| r[std-text.char.ascii-lowercase] ASCII lowercase | `is_ascii_lowercase(self) -> bool` | `true` for `'a'` to `'z'` |
+| r[std-text.char.ascii-uppercase] ASCII uppercase | `is_ascii_uppercase(self) -> bool` | `true` for `'A'` to `'Z'` |
+| r[std-text.char.ascii-control] ASCII control | `is_ascii_control(self) -> bool` | `true` for U+0000 to U+001F and U+007F |
+| r[std-text.char.control] Control | `is_control(self) -> bool` | `true` for general category `Cc`: U+0000 to U+001F and U+007F to U+009F |
+| r[std-text.char.digit] Digit of a radix | `is_digit(self, radix: u32) -> bool` | `true` exactly when `to_digit(radix)` is `.Some` |
+| r[std-text.char.lowercase] Lowercase | `is_lowercase(self) -> bool` | `true` exactly for a scalar value with the Unicode `Lowercase` property |
+| r[std-text.char.numeric] Numeric | `is_numeric(self) -> bool` | `true` for a scalar value whose general category is `Nd`, `Nl`, or `No` |
+| r[std-text.char.to-lowercase] Lowercase mapping | `to_lowercase(self) -> string` | the character's full lowercase mapping |
+| r[std-text.char.to-uppercase] Uppercase mapping | `to_uppercase(self) -> string` | the character's full uppercase mapping |
+| r[std-text.char.to-ascii-lowercase] ASCII lowercase mapping | `to_ascii_lowercase(self) -> char` | an ASCII uppercase letter made lowercase, and any other character unchanged |
+| r[std-text.char.to-ascii-uppercase] ASCII uppercase mapping | `to_ascii_uppercase(self) -> char` | an ASCII lowercase letter made uppercase, and any other character unchanged |
+| r[std-text.char.eq-ignore-ascii-case] ASCII case-insensitive equality | `eq_ignore_ascii_case(self, other: char) -> bool` | whether the two are equal after `to_ascii_lowercase` |
+| r[std-text.char.len-utf8] UTF-8 length | `len_utf8(self) -> usize` | the number of bytes the character takes in UTF-8, from 1 to 4 |
 
 1. r[std-text.char.unicode-version] The Unicode properties and general categories that this section names are those of Unicode 17.0.
 2. r[std-text.char.to-digit.value] `to_digit` gives `'0'` to `'9'` the values 0 to 9, and gives `'a'` to `'z'` and `'A'` to `'Z'` the values 10 to 35.
@@ -158,11 +177,19 @@ fn uppercase(c: char) -> bool:
 5. r[std-text.char.to-digit.radix] A `radix` below 2 or above 36 panics. Panic: `explicit-panic`.
 6. r[std-text.char.uppercase.cost] `is_uppercase` allocates nothing, uses constant temporary state, and takes at most logarithmic time in the Unicode property range count.
 7. r[std-text.char.try-from-u32] `char` implements `std.convert.TryFrom[u32]`, returning `.Ok` for Unicode scalar values and `.Err(std.convert.CharTryFromError {})` for surrogates or values above U+10FFFF.
+8. r[std-text.char.ascii-whitespace.vertical-tab] `is_ascii_whitespace` is `false` for U+000B, the vertical tab, which `is_whitespace` accepts.
+9. r[std-text.char.case-mapping] `to_lowercase` and `to_uppercase` return the mapping that [`lower`](#r-std-text.string.lower) and [`upper`](#r-std-text.more.upper) give the one-character string. So `'ß'.to_uppercase()` is `"SS"`.
+10. r[std-text.char.case-mapping.unchanged] A character with no mapping maps to itself, so `'5'.to_uppercase()` is `"5"`.
+11. r[std-text.char.ascii-case] `to_ascii_lowercase`, `to_ascii_uppercase`, and `eq_ignore_ascii_case` change no character outside `'A'` to `'Z'` and `'a'` to `'z'`.
+12. r[std-text.char.digit.radix] `is_digit` with a `radix` below 2 or above 36 panics, as `to_digit` does. Panic: `explicit-panic`.
+13. r[std-text.char.lowercase.cost] `is_lowercase` allocates nothing and takes at most logarithmic time in the Unicode property range count, as `is_uppercase` does.
 
 > **Why.** The names and results are Rust's, so agents and readers
 > already know them. `to_digit` reads ASCII only, so a number parser
 > built on it accepts no digit of another script by accident.
 > `is_uppercase` uses the derived `Uppercase` property, including uppercase Roman numerals and circled letters beyond the `Lu` category.
+> Rust's `to_lowercase` and `to_uppercase` return an iterator of
+> characters; hd returns the `string` that `lower` and `upper` return.
 
 ## UTF-8 Conversion
 
