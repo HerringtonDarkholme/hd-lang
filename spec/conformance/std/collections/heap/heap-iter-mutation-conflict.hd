@@ -1,0 +1,10 @@
+# test: heap iter mutation conflict
+# Spec std/collections Heap: std-collections.heap.iter.borrowed.
+use std.collections.Heap
+
+pub fn main() -> void:
+    let mut heap: Heap[i32] = Heap::new()
+    heap.push(1)
+    let mut cursor = heap.iter()
+    heap.push(2) # diagnostic: conflicting-access
+    _ := cursor.next()

@@ -1,0 +1,10 @@
+# @dump: wat
+# @build: dev | checked | release
+# expected: borrow a span cursor over the existing heap storage; no sort or copy.
+use std.collections.Heap
+
+fn first(heap: &Heap[i32]) -> i32?:
+    let mut cursor = heap.iter()
+    match cursor.next():
+        .Some(value) => .Some(*value)
+        .None => .None

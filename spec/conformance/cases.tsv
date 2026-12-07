@@ -3690,6 +3690,14 @@ std/time/dates/time-rfc3339-parse.hd	runtime	accept	std/time.md#r-std-time.rfc33
 std/time/dates/time-parse-errors.hd	runtime	accept	std/time.md#r-std-time.parse-error.order
 std/collections/deque/deque-ends.hd	runtime	accept	std/collections.md#r-std-collections.deque.pop
 std/collections/heap/heap-order.hd	runtime	accept	std/collections.md#r-std-collections.heap.pop
+std/collections/heap/heap-iter-deterministic.hd	runtime	accept	std/collections.md#r-std-collections.heap.iter.deterministic
+std/collections/heap/heap-iter-order.hd	runtime	accept	std/collections.md#r-std-collections.heap.iter.order
+std/collections/heap/heap-iter-borrowed.hd	runtime	accept	std/collections.md#r-std-collections.heap.iter.borrowed
+std/collections/heap/heap-iter-cursor.hd	runtime	accept	std/collections.md#r-std-collections.heap.iter.cursor
+std/collections/heap/heap-iter-mutation-conflict.hd	type	reject:conflicting-access	std/collections.md#r-std-collections.heap.iter.borrowed
+std/collections/heap/heap-iter-reference-mutation-conflict.hd	type	reject:conflicting-access	std/collections.md#r-std-collections.heap.iter.borrowed
+std/collections/heap/heap-iter-alias-conflict.hd	runtime	panic:borrow-conflict	std/collections.md#r-std-collections.heap.iter.borrowed
+std/collections/heap/heap-iter-reference-alias-conflict.hd	runtime	panic:borrow-conflict	std/collections.md#r-std-collections.heap.iter.borrowed
 std/collections/heap/heap-reverse.hd	runtime	accept	std/collections.md#r-std-collections.heap.min
 std/cmp/reverse/cmp-reverse.hd	runtime	accept	std/cmp.md#r-std-cmp.reverse.order
 std/cmp/reverse/reverse-value-copy.hd	runtime	accept	std/cmp.md#r-std-cmp.reverse.decl-struct

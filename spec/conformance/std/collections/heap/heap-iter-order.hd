@@ -1,0 +1,29 @@
+# test: heap iter order
+# Spec std/collections Heap: std-collections.heap.iter.order.
+use std.collections.Heap
+use std.testing.assert_equal
+
+fn storage[T < Ord](heap: &Heap[T]) -> List[T]:
+    [for value in heap.iter() => *value]
+
+tests:
+    it("empty, singleton and duplicate heaps retain every element"):
+        let mut heap: Heap[i32] = Heap::new()
+        assert_equal(storage(&heap), [])
+        heap.push(4)
+        assert_equal(storage(&heap), [4])
+        heap.push(4)
+        heap.push(2)
+        assert_equal(storage(&heap), [4, 4, 2])
+        assert_equal(heap.len(), 3)
+        assert_equal(heap.pop(), .Some(4))
+        assert_equal(storage(&heap), [4, 2])
+
+    it("strings use storage order without sorting or removing them"):
+        let mut heap: Heap[string] = Heap::new()
+        for word in ["pear", "apple", "fig"]:
+            heap.push(word)
+        assert_equal(storage(&heap), ["pear", "apple", "fig"])
+        assert_equal(heap.to_sorted_list(), ["apple", "fig", "pear"])
+        assert_equal(heap.len(), 3)
+        assert_equal(heap.pop(), .Some("pear"))

@@ -1008,6 +1008,7 @@ fn smallest(items: List[i32]) -> i32?:
 | `push` | `push(&mut self, value: T) -> void` |
 | `pop` | `pop(&mut self) -> T?` |
 | `peek` | `peek(&self) -> T?` |
+| `iter` | `iter['a](&'a self) -> SpanIter[T, 'a]` |
 | `to_sorted_list` | `to_sorted_list(&self) -> List[T]` |
 | `clear`, `retain` | `clear(&mut self) -> void`; `retain[F < ?Copy & FnMut(&T) -> bool](&mut self, keep: F) -> void` |
 | `extend`, `append` | `extend[I < ?Copy & Iterable[T]](&mut self, other: I) -> void`; `append(&mut self, other: &mut Heap[T]) -> void` |
@@ -1037,14 +1038,22 @@ fn smallest(items: List[i32]) -> i32?:
 20. r[std-collections.heap.into-list] `into_list()` returns a list of every element, in an unspecified order, as Rust's `into_vec` does.
 21. r[std-collections.heap.copy-on-write] A method that changes a heap changes only the heap it is called on: a copy that shares the heap's storage keeps its elements, as [`std-collections.struct.value`](#r-std-collections.struct.value) states.
 
-> **Note.** `lib/std` keeps the elements in a `List[T?]` in heap order,
+22. r[std-collections.heap.iter.borrowed] `iter` yields read-only references; the cursor and each yielded reference keep the heap read-borrowed for their lifetimes.
+23. r[std-collections.heap.iter.order] `iter` yields each element once in storage order and leaves the heap unchanged.
+24. r[std-collections.heap.iter.deterministic] For the same sequence of heap operations, iteration order is identical on every host, engine, and build mode.
+25. r[std-collections.heap.iter.cursor] The returned `SpanIter[T, 'a]` implements `Iterator[&'a T]`, `DoubleEndedIterator[&'a T]`, and `ExactSizeIterator[&'a T]`.
+
+> **Note.** `lib/std` keeps the elements in a `List[T]` in heap order,
 > so `push` and `pop` take logarithmic time and `peek` constant time.
+> `iter` borrows that list through a [span cursor](#r-std-collections.span.cursor);
+> construction and advancing take constant time, with no sorting or element copies.
 
 > **Why.** `to_sorted_list` copies, as `sorted_by` does, and its ascending
 > order is that of Rust's `into_sorted_vec`; `into_list` takes the heap,
-> as Rust's `into_vec` does, so it does not copy. A heap has no `Eq` and
-> no iteration, as in Rust: two heaps with the same elements may hold them
-> in different orders.
+> as Rust's `into_vec` does, so it does not copy. A heap has no `Eq`:
+> two heaps with the same elements may hold them in different orders.
+> Iteration exposes that storage order, so replaying the same operations
+> keeps the same order without sorting.
 
 See also: [Reverse](cmp.md#reverse), [Debug For Standard Types](format.md#debug-for-standard-types).
 
