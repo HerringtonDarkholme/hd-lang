@@ -6,6 +6,9 @@
 - [`SetIter`](#SetIter): The cursor of a set's `iter`: its elements in the set's order.
 - [`Union`](#Union): The lazy union of two set snapshots.
 - [`Intersection`](#Intersection): The lazy intersection of two set snapshots.
+- [`Difference`](#Difference): The lazy difference of two set snapshots.
+- [`SymmetricDifference`](#SymmetricDifference): The lazy symmetric difference of two set snapshots.
+- [`SetDrain`](#SetDrain): A borrowed cursor over all elements removed by `Set.drain`.
 
 <a id="Set"></a>
 ## `Set`
@@ -16,7 +19,7 @@ pub struct Set[T < Eq & Hash]:
 ```
 
 A set holds distinct elements, in the order they were inserted.
-See [std-collections.set.operation-surface](../../../spec/std/collections.md#r-std-collections.set.operation-surface).
+See [std-collections.set.operation-surface.parity](../../../spec/std/collections.md#r-std-collections.set.operation-surface.parity).
 
 <a id="Set.new"></a>
 ### `Set.new`
@@ -57,6 +60,96 @@ pub fn capacity(&self) -> usize
 
 Returns the number of elements this storage can hold before growing.
 See [std-collections.set.capacity](../../../spec/std/collections.md#r-std-collections.set.capacity).
+
+<a id="Set.clear"></a>
+### `Set.clear`
+
+```hd
+pub fn clear(&mut self) -> void
+```
+
+Removes every element, leaving other copies unchanged.
+See [std-collections.set.clear.value](../../../spec/std/collections.md#r-std-collections.set.clear.value).
+
+<a id="Set.retain"></a>
+### `Set.retain`
+
+```hd
+pub fn retain[F < ?Copy & FnMut(&T) -> bool](&mut self, mut keep: F) -> void
+```
+
+Keeps the elements selected by `keep`, in their existing order.
+See [std-collections.set.retain.ordered](../../../spec/std/collections.md#r-std-collections.set.retain.ordered).
+
+<a id="Set.extend"></a>
+### `Set.extend`
+
+```hd
+pub fn extend[I < ?Copy & Iterable[T]](&mut self, other: I) -> void
+```
+
+Adds every element of `other`, in iteration order, ignoring duplicates.
+See [std-collections.set.extend.iterable](../../../spec/std/collections.md#r-std-collections.set.extend.iterable).
+
+<a id="Set.drain"></a>
+### `Set.drain`
+
+```hd
+pub fn drain['a](&'a mut self) -> SetDrain[T, 'a]
+```
+
+Empties this set and yields its elements while borrowing it mutably.
+See [std-collections.set.drain.borrowed](../../../spec/std/collections.md#r-std-collections.set.drain.borrowed).
+
+<a id="Set.difference"></a>
+### `Set.difference`
+
+```hd
+pub fn difference(&self, other: &Set[T]) -> Difference[T]
+```
+
+A lazy snapshot of elements in this set but not `other`.
+See [std-collections.set.difference.snapshots](../../../spec/std/collections.md#r-std-collections.set.difference.snapshots).
+
+<a id="Set.symmetric_difference"></a>
+### `Set.symmetric_difference`
+
+```hd
+pub fn symmetric_difference(&self, other: &Set[T]) -> SymmetricDifference[T]
+```
+
+A lazy snapshot of elements belonging to exactly one of the sets.
+See [std-collections.set.symmetric-difference.snapshots](../../../spec/std/collections.md#r-std-collections.set.symmetric-difference.snapshots).
+
+<a id="Set.is_subset"></a>
+### `Set.is_subset`
+
+```hd
+pub fn is_subset(&self, other: &Set[T]) -> bool
+```
+
+True when every element of this set belongs to `other`.
+See [std-collections.set.relation.subset](../../../spec/std/collections.md#r-std-collections.set.relation.subset).
+
+<a id="Set.is_superset"></a>
+### `Set.is_superset`
+
+```hd
+pub fn is_superset(&self, other: &Set[T]) -> bool
+```
+
+True when every element of `other` belongs to this set.
+See [std-collections.set.relation.superset](../../../spec/std/collections.md#r-std-collections.set.relation.superset).
+
+<a id="Set.is_disjoint"></a>
+### `Set.is_disjoint`
+
+```hd
+pub fn is_disjoint(&self, other: &Set[T]) -> bool
+```
+
+True when the two sets have no common element.
+See [std-collections.set.relation.disjoint](../../../spec/std/collections.md#r-std-collections.set.relation.disjoint).
 
 <a id="Set.union"></a>
 ### `Set.union`
@@ -160,5 +253,38 @@ pub struct Intersection[T < Eq & Hash]:
 
 The lazy intersection of two set snapshots.
 See [std-collections.set.intersection.type](../../../spec/std/collections.md#r-std-collections.set.intersection.type).
+
+<a id="Difference"></a>
+## `Difference`
+
+```hd
+pub struct Difference[T < Eq & Hash]:
+    # private fields omitted
+```
+
+The lazy difference of two set snapshots.
+See [std-collections.set.difference.type](../../../spec/std/collections.md#r-std-collections.set.difference.type).
+
+<a id="SymmetricDifference"></a>
+## `SymmetricDifference`
+
+```hd
+pub struct SymmetricDifference[T < Eq & Hash]:
+    # private fields omitted
+```
+
+The lazy symmetric difference of two set snapshots.
+See [std-collections.set.symmetric-difference.type](../../../spec/std/collections.md#r-std-collections.set.symmetric-difference.type).
+
+<a id="SetDrain"></a>
+## `SetDrain`
+
+```hd
+pub struct SetDrain[T < Eq & Hash, 'a]:
+    # private fields omitted
+```
+
+A borrowed cursor over all elements removed by `Set.drain`.
+See [std-collections.set.drain.type](../../../spec/std/collections.md#r-std-collections.set.drain.type).
 
 Reference: [std.collections.set](spec/std/collections.md)

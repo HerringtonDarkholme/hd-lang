@@ -24,9 +24,12 @@ Collections: the `List` helpers, `UniqList`, `UniqMap`, `Set`, `Deque`, `Heap`, 
 - [`ListViewIter`](spec/std/collections.md#r-std-collections.view.iter): re-export of `std.collections.view.ListViewIter`
 - [`Deque`](spec/std/collections.md#r-std-collections.deque.collect-surface): re-export of `std.collections.deque.Deque`
 - [`DequeIter`](spec/std/collections.md#r-std-collections.deque.iter): re-export of `std.collections.deque.DequeIter`
-- [`Set`](spec/std/collections.md#r-std-collections.set.operation-surface): re-export of `std.collections.set.Set`
+- [`Set`](spec/std/collections.md#r-std-collections.set.operation-surface.parity): re-export of `std.collections.set.Set`
 - [`SetIter`](spec/std/collections.md#r-std-collections.set.iter): re-export of `std.collections.set.SetIter`
 - [`Union`](spec/std/collections.md#r-std-collections.set.union.type): re-export of `std.collections.set.Union`
 - [`Intersection`](spec/std/collections.md#r-std-collections.set.intersection.type): re-export of `std.collections.set.Intersection`
+- [`Difference`](spec/std/collections.md#r-std-collections.set.difference.type): re-export of `std.collections.set.Difference`
+- [`SymmetricDifference`](spec/std/collections.md#r-std-collections.set.symmetric-difference.type): re-export of `std.collections.set.SymmetricDifference`
+- [`SetDrain`](spec/std/collections.md#r-std-collections.set.drain.type): re-export of `std.collections.set.SetDrain`
 - [`Heap`](spec/std/collections.md#r-std-collections.heap.collect-surface): re-export of `std.collections.heap.Heap`
 

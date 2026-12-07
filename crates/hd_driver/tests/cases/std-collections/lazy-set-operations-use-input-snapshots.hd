@@ -2,6 +2,10 @@
 # @build: v8 release
 # @helper: std/collections.set/impl[T < Eq & Hash] Iterator[T] for Union[T].next
 # @helper: std/collections.set/impl[T < Eq & Hash] Iterator[T] for Intersection[T].next
+# @helper: std/collections.set/impl[T < Eq & Hash] Iterator[T] for Difference[T].next
+# @helper: std/collections.set/impl[T < Eq & Hash] Iterator[T] for SymmetricDifference[T].next
+# @helper: std/collections.set/impl[T < Eq & Hash] Set[T].difference
+# @helper: std/collections.set/impl[T < Eq & Hash] Set[T].symmetric_difference
 # expected: next walks existing cursors and tests membership without building a result set.
 use std.collections.Set
 
@@ -10,3 +14,18 @@ fn union_count(left: &Set[i32], right: &Set[i32]) -> usize:
 
 fn shared_count(left: &Set[i32], right: &Set[i32]) -> usize:
     left.intersection(right).count()
+
+fn difference_count(left: &Set[i32], right: &Set[i32]) -> usize:
+    left.difference(right).count()
+
+fn symmetric_count(left: &Set[i32], right: &Set[i32]) -> usize:
+    left.symmetric_difference(right).count()
+
+fn subset(left: &Set[i32], right: &Set[i32]) -> bool:
+    left.is_subset(right)
+
+fn superset(left: &Set[i32], right: &Set[i32]) -> bool:
+    left.is_superset(right)
+
+fn disjoint(left: &Set[i32], right: &Set[i32]) -> bool:
+    left.is_disjoint(right)

@@ -1,0 +1,50 @@
+# test: lazy set differences do no eager probes and scan each candidate once at n and 10n
+# Spec: std-collections.set.difference.snapshots, std-collections.set.symmetric-difference.snapshots, std-collections.set.relation.subset, std-collections.set.relation.disjoint.
+use std.collections.Set
+use std.hash.Hasher
+use std.testing.assert_equal
+
+struct Calls:
+    hashes: usize
+
+struct Key:
+    value: usize
+    calls: *mut Calls
+
+impl Eq for Key:
+    fn eq(&self, other: &Key) -> bool:
+        self.value == other.value
+
+impl Hash for Key:
+    fn hash[H < Hasher](&self, state: &mut H) -> void:
+        self.calls.hashes += 1
+        state.write_usize(self.value)
+
+pub fn main() -> void:
+    let widths: List[usize] = [100, 1000]
+    for width in widths:
+        calls := box(Calls { hashes: 0 })
+        let mut left: Set[Key] = Set::new()
+        let mut right: Set[Key] = Set::new()
+        for index in 0..width:
+            _ := left.insert(Key { value: index, calls })
+            _ := right.insert(Key { value: index + width / 2, calls })
+        calls.hashes = 0
+        difference := left.difference(&right)
+        symmetric := left.symmetric_difference(&right)
+        assert_equal(calls.hashes, 0, reason="constructors retain snapshots without probing")
+        assert_equal(difference.count(), width / 2)
+        assert_equal(calls.hashes, width, reason="one probe per left candidate")
+        calls.hashes = 0
+        assert_equal(symmetric.count(), width)
+        assert_equal(calls.hashes, 2 * width, reason="one probe per candidate on each side")
+        calls.hashes = 0
+        assert_equal(left.is_subset(&right), false)
+        assert_equal(calls.hashes, 1, reason="the first missing element stops subset lookup")
+        calls.hashes = 0
+        assert_equal(left.is_disjoint(&right), false)
+        assert_equal(
+            calls.hashes,
+            width / 2 + 1,
+            reason="the first common element stops intersection lookup",
+        )

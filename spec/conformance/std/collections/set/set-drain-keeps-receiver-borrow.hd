@@ -1,0 +1,9 @@
+# test: a set drain holds the mutable receiver borrow
+# Spec: std-collections.set.drain.borrowed.
+use std.collections.Set
+
+fn conflict() -> i32?:
+    let mut values: Set[i32] = [+1, +2].iter().collect()
+    let mut held = values.drain()
+    _ := values.insert(+3) # diagnostic: conflicting-access
+    held.next()

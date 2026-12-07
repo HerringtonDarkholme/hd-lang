@@ -1,0 +1,41 @@
+# test: set changes preserve snapshots, insertion order and duplicate keys
+# Spec: std-collections.set.clear.value, std-collections.set.retain.ordered, std-collections.set.extend.iterable.
+use std.collections.{Set, UniqList}
+use std.testing.assert_equal
+
+pub fn main() -> void:
+    let mut values: Set[string] = Set::new()
+    values.extend(["a", "bb", "ccc", "bb"])
+    values.extend(values)
+    saved := values
+    let mut visited: List[string] = []
+    values.retain(fn(value: &string) -> bool:
+        visited.push(*value)
+        value.len() != 2
+    )
+    assert_equal(visited, ["a", "bb", "ccc"])
+    assert_equal(values.iter().collect::[List[string]](), ["a", "ccc"])
+    assert_equal(saved.iter().collect::[List[string]](), ["a", "bb", "ccc"])
+    let mut extra: UniqList[string] = UniqList::new()
+    extra.push("ccc")
+    extra.push("last")
+    values.extend(extra)
+    assert_equal(values.iter().collect::[List[string]](), ["a", "ccc", "last"])
+    values.clear()
+    assert_equal(values.len(), 0)
+    values.clear()
+    assert_equal(saved.len(), 3)
+    let mut calls: usize = 0
+    values.retain(fn(_value: &string) -> bool:
+        calls += 1
+        false
+    )
+    assert_equal(calls, 0)
+
+    values.extend(["first", "second", "third"])
+    let mut positions: UniqList[usize] = UniqList::new()
+    linear := fn(_value: &string) -> bool:
+        positions.push(positions.len())
+        positions.len() <= 2
+    values.retain(linear)
+    assert_equal(values.iter().collect::[List[string]](), ["first", "second"])

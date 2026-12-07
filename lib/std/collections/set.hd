@@ -3,13 +3,15 @@
 use std.collections.list.before
 use std.format.DebugWriter
 use std.iter.MapEntries
-use std.iter.FromIterator
+use std.iter.{FromIterator, ExactSizeIterator}
+use std.collections.map.MapDrain
+use std.ops.FnMut
 
 # A set of distinct elements in its map's deterministic order
 # (spec/std/collections.md#set), plain hd over a `Map` whose values say
 # nothing.
 ## A set holds distinct elements, in the order they were inserted.
-## See [std-collections.set.operation-surface](../../../spec/std/collections.md#r-std-collections.set.operation-surface).
+## See [std-collections.set.operation-surface.parity](../../../spec/std/collections.md#r-std-collections.set.operation-surface.parity).
 pub struct Set[T < Eq & Hash]:
     entries: Map[T, bool]
 
@@ -33,6 +35,62 @@ impl[T < Eq & Hash] Set[T]:
     ## See [std-collections.set.capacity](../../../spec/std/collections.md#r-std-collections.set.capacity).
     pub fn capacity(&self) -> usize:
         self.entries.capacity()
+
+    ## Removes every element, leaving other copies unchanged.
+    ## See [std-collections.set.clear.value](../../../spec/std/collections.md#r-std-collections.set.clear.value).
+    pub fn clear(&mut self) -> void:
+        self.entries.clear()
+
+    ## Keeps the elements selected by `keep`, in their existing order.
+    ## See [std-collections.set.retain.ordered](../../../spec/std/collections.md#r-std-collections.set.retain.ordered).
+    pub fn retain[F < ?Copy & FnMut(&T) -> bool](&mut self, mut keep: F) -> void:
+        self.entries.retain(fn(key: &T, _present: &mut bool) -> bool: keep(key))
+
+    ## Adds every element of `other`, in iteration order, ignoring duplicates.
+    ## See [std-collections.set.extend.iterable](../../../spec/std/collections.md#r-std-collections.set.extend.iterable).
+    pub fn extend[I < ?Copy & Iterable[T]](&mut self, other: I) -> void:
+        # cost: one insertion per source element; no scan of accumulated keys.
+        for value in other:
+            _ := self.insert(value)
+
+    ## Empties this set and yields its elements while borrowing it mutably.
+    ## See [std-collections.set.drain.borrowed](../../../spec/std/collections.md#r-std-collections.set.drain.borrowed).
+    pub fn drain['a](&'a mut self) -> SetDrain[T, 'a]:
+        remaining := self.len()
+        SetDrain { entries: self.entries.drain(), remaining }
+
+    ## A lazy snapshot of elements in this set but not `other`.
+    ## See [std-collections.set.difference.snapshots](../../../spec/std/collections.md#r-std-collections.set.difference.snapshots).
+    pub fn difference(&self, other: &Set[T]) -> Difference[T]:
+        Difference { source: self.iter(), other: *other }
+
+    ## A lazy snapshot of elements belonging to exactly one of the sets.
+    ## See [std-collections.set.symmetric-difference.snapshots](../../../spec/std/collections.md#r-std-collections.set.symmetric-difference.snapshots).
+    pub fn symmetric_difference(&self, other: &Set[T]) -> SymmetricDifference[T]:
+        SymmetricDifference {
+            first: self.difference(other),
+            rest: other.difference(self),
+            first_open: true,
+        }
+
+    ## True when every element of this set belongs to `other`.
+    ## See [std-collections.set.relation.subset](../../../spec/std/collections.md#r-std-collections.set.relation.subset).
+    pub fn is_subset(&self, other: &Set[T]) -> bool:
+        if self.len() > other.len():
+            return false
+        let mut missing = self.difference(other)
+        missing.next().is_none()
+
+    ## True when every element of `other` belongs to this set.
+    ## See [std-collections.set.relation.superset](../../../spec/std/collections.md#r-std-collections.set.relation.superset).
+    pub fn is_superset(&self, other: &Set[T]) -> bool:
+        other.is_subset(self)
+
+    ## True when the two sets have no common element.
+    ## See [std-collections.set.relation.disjoint](../../../spec/std/collections.md#r-std-collections.set.relation.disjoint).
+    pub fn is_disjoint(&self, other: &Set[T]) -> bool:
+        let mut common = self.intersection(other)
+        common.next().is_none()
 
     ## A lazy snapshot of the distinct elements in either set.
     ## See [std-collections.set.union.value](../../../spec/std/collections.md#r-std-collections.set.union.value).
@@ -135,6 +193,58 @@ impl[T < Eq & Hash] Iterator[T] for Intersection[T]:
                     if self.other.contains(&value):
                         return .Some(value)
                 .None => return .None
+
+## The lazy difference of two set snapshots.
+## See [std-collections.set.difference.type](../../../spec/std/collections.md#r-std-collections.set.difference.type).
+pub struct Difference[T < Eq & Hash]:
+    source: SetIter[T]
+    other: Set[T]
+
+impl[T < Eq & Hash] Iterator[T] for Difference[T]:
+    fn next(&mut self) -> T?:
+        # cost: each source element advances once across the cursor's lifetime,
+        # with one membership probe; no result buffer or repeated prefix scan.
+        while true:
+            match self.source.next():
+                .Some(value) =>
+                    if !self.other.contains(&value):
+                        return .Some(value)
+                .None => return .None
+
+## The lazy symmetric difference of two set snapshots.
+## See [std-collections.set.symmetric-difference.type](../../../spec/std/collections.md#r-std-collections.set.symmetric-difference.type).
+pub struct SymmetricDifference[T < Eq & Hash]:
+    first: Difference[T]
+    rest: Difference[T]
+    first_open: bool
+
+impl[T < Eq & Hash] Iterator[T] for SymmetricDifference[T]:
+    fn next(&mut self) -> T?:
+        if self.first_open:
+            match self.first.next():
+                .Some(value) => return .Some(value)
+                .None => self.first_open = false
+        self.rest.next()
+
+## A borrowed cursor over all elements removed by `Set.drain`.
+## See [std-collections.set.drain.type](../../../spec/std/collections.md#r-std-collections.set.drain.type).
+pub struct SetDrain[T < Eq & Hash, 'a]:
+    entries: MapDrain[T, bool, 'a]
+    remaining: usize
+
+impl[T < Eq & Hash, 'a] !Copy for SetDrain[T, 'a]
+
+impl[T < Eq & Hash, 'a] Iterator[T] for SetDrain[T, 'a]:
+    fn next(&mut self) -> T?:
+        match self.entries.next():
+            .Some((key, _)) =>
+                self.remaining -= 1
+                .Some(key)
+            .None => .None
+
+impl[T < Eq & Hash, 'a] ExactSizeIterator[T] for SetDrain[T, 'a]:
+    fn len(&self) -> usize:
+        self.remaining
 
 # A set of the distinct items (r-std-collections.set.collect-distinct).
 impl[T < Eq & Hash] FromIterator[T] for Set[T]:
