@@ -1,0 +1,78 @@
+# @dump: stdout
+# @build: dev | checked | release | wasmtime release
+# #2895: a loop whose test reads a collection its body changes hoists the
+# collection's uniqueness check before the loop, behind a replay of the
+# test. The replay reads the collection through its header before the
+# check, which has the same elements.
+struct Board:
+    cells: List[i32]
+
+# The upper-bound test of an insertion step, behind `&&`.
+fn shift(top: &mut List[i32], c: i32) -> i32:
+    let at: i32 = 6
+    while at >= 0 && c > top[usize(at)]:
+        top[usize(at + 2)] = top[usize(at)]
+        at -= 2
+    at
+
+# The test reads the list alone, with no `&&`.
+fn drain_to_zero(xs: &mut List[i32]) -> i32:
+    let steps = 0
+    while xs[0] > 0:
+        xs[0] -= 1
+        steps += 1
+    steps
+
+# `||` evaluates its right side only when the left is false.
+fn either(xs: &mut List[i32]) -> i32:
+    let i: usize = 0
+    while i == 0 || xs[i - 1] < 3:
+        xs[i] = 3
+        i += 1
+    i32(i)
+
+# A map the loop changes, read in the test.
+fn count_down(m: &mut Map[string, i32]) -> i32:
+    let n = 0
+    while n < 10 && m["k"] > 0:
+        m["k"] = m["k"] - 1
+        n += 1
+    n
+
+# A field of a struct behind a reference.
+fn fill(b: &mut Board) -> i32:
+    let i: usize = 0
+    while i < b.cells.len() && b.cells[i] == 0:
+        b.cells[i] = 7
+        i += 1
+    i32(i)
+
+# A local list, and a loop that runs no iteration.
+fn local_empty() -> i32:
+    let mut xs = [5, 4]
+    let i: usize = 0
+    while i < xs.len() && xs[i] > 9:
+        xs[i] = 0
+        i += 1
+    i32(i) + xs[0]
+
+pub fn main() -> void $ Console:
+    let mut top = [9, 0, 8, 1, 4, 2, 3, 3, 0, 0]
+    println("${shift(&mut top, 5)} ${debug(top)}")
+    # The guard fails: the loop's first test reads the list and stops.
+    let mut low = [9, 0, 8, 1, 4, 2, 3, 3, 0, 0]
+    let alias = low
+    println("${shift(&mut low, 0)} ${debug(low)} ${debug(alias)}")
+    let mut ys = [3]
+    println("${drain_to_zero(&mut ys)} ${debug(ys)}")
+    let mut zs = [0, 0, 5]
+    println("${either(&mut zs)} ${debug(zs)}")
+    let mut m: Map[string, i32] = {"k": 4}
+    println("${count_down(&mut m)} ${m["k"]}")
+    let mut z: Map[string, i32] = {"k": 0}
+    println("${count_down(&mut z)} ${z["k"]}")
+    let mut b = Board { cells: [0, 0, 1] }
+    println("${fill(&mut b)} ${debug(b.cells)}")
+    let mut full = Board { cells: [1, 0] }
+    println("${fill(&mut full)} ${debug(full.cells)}")
+    println("${local_empty()}")

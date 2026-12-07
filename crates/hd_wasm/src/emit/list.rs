@@ -126,6 +126,36 @@ impl Em<'_, '_, '_> {
             let prefix: Vec<u32> = hd_tir::own::loop_statements(self.b, l)
                 .take(e.prefix)
                 .collect();
+            // The test may read a hoisted place through its check's result
+            // (`while i >= 0 && c > xs[i]:`), which the check defines only
+            // under the guard, while the loop's first test runs either way.
+            // So that result starts as the place's current header: a pure
+            // read sees the same elements before the check as after it,
+            // and when the guard fails the loop's first test fails the same
+            // way and reads nothing else (#2895).
+            // The instructions the replay runs: each prefix statement's
+            // subtree and the condition's (TIR numbers a subtree before its
+            // root, and the test's arms before the test).
+            let cond = Ref(self.b.data[e.test as usize][0]).as_inst().map(|c| c.0);
+            let mut read = hd_base::HashSet::default();
+            for root in prefix.iter().copied().chain(cond) {
+                for x in self.topo.first[root as usize]..=root {
+                    hd_tir::ir::slots(self.b, x as usize, |_, w, k| {
+                        if matches!(k, hd_tir::ir::Word::Value(_)) {
+                            read.insert(w);
+                        }
+                    });
+                }
+            }
+            for &i in &uniques {
+                if read.contains(&i) && self.b.ty[i as usize] != Ty::VOID {
+                    // The result holds the place's header with no count of
+                    // its own, as the check's result does below.
+                    let (h, _, _) = self.place_header(self.b.data[i as usize][0])?;
+                    self.f.get(h);
+                    self.store(i)?;
+                }
+            }
             for x in prefix {
                 self.inst(x)?;
             }
