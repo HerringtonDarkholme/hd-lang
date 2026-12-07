@@ -1,0 +1,25 @@
+# @dump: stdout
+# @build: dev | checked | release | wasmtime release
+# The element's own loan covers only accesses through that element's
+# pointer: an alias of the same element passed beside it panics
+# borrow-conflict in every build, inlined in a loop, directly or from an
+# inlined method calling another.
+struct Cell:
+    alive: bool = false
+    next_state: bool = true
+
+impl Cell:
+    fn copy_from(&mut self, other: *Cell) -> void:
+        self.alive = other.next_state
+
+    fn sync(&mut self, other: *Cell) -> void:
+        self.copy_from(other)
+
+fn alias_in_loop(cells: &List[*mut Cell]) -> void:
+    for i in 0..cells.len():
+        cells[i].sync(cells[i]) # panic: borrow-conflict
+
+pub fn main() -> void $ Console:
+    c := [box(Cell {})]
+    alias_in_loop(&c)
+    println("missed ${c[0].alive}")

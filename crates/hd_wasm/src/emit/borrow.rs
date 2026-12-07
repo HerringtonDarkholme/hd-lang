@@ -74,25 +74,35 @@ use crate::rt::Helper;
 /// inlined copy reaches a pointer through locals of its own.
 type Key = (PlaceRoot, Vec<Proj>, u32);
 
-/// Only an eliminated closure's thin whole-pointer capture inherits the
-/// creator's loan context. Ordinary value aliases and child-pointer paths
-/// remain distinct. Metadata parents precede snapshots, so one ascending
-/// pass closes every chain: O(locals + origin rows), no depth walk/retry.
+/// Only an eliminated closure's thin whole-pointer capture, and an inlined
+/// parameter taking a lent argument's pointer, inherit a loan context: the
+/// creator's, or the pointer key the argument's loan is taken through.
+/// Ordinary value aliases and child-pointer paths remain distinct.
+/// Metadata parents precede snapshots, and a caller's locals precede an
+/// inlined callee's, so one ascending pass closes every chain:
+/// O(locals + origin rows + key steps), no depth walk/retry.
 #[derive(Default)]
 pub struct CaptureOrigins {
-    roots: Vec<Option<hd_base::LocalId>>,
+    /// Per local, the pointer key its whole value stands for.
+    roots: Vec<Option<(PlaceRoot, Vec<Proj>)>>,
     /// The inlined parameters that take a lent argument's pointer.
     lent: Vec<bool>,
     #[cfg(feature = "testing")]
     pub work: usize,
 }
 
+/// A lent pointer's key without its frame: the place's root and the steps
+/// to the pointer value.
+type LentKey = (PlaceRoot, Vec<Proj>);
+
 /// The inlined parameters that receive a lent `*T` argument (the `Read` a
-/// `LoanBegin` names), each with the pointer local it was read from: they
-/// reach the object through that pointer, so their accesses are the loan's
-/// own. One whole store each. Cost: two passes over the body, once per body
+/// `LoanBegin` names), each with the pointer key the argument's loan is
+/// taken through ([`Em::lend_of`]): a local, a top-level binding, or a
+/// step from one, such as the list element `cells[i]`. They reach the
+/// object through that pointer, so their accesses are the loan's own. One
+/// whole store each. Cost: two passes over the body, once per body
 /// ([`BorrowFacts`]).
-fn lent_params(b: &Body) -> Vec<(u32, u32)> {
+fn lent_params(pool: &InternPool, env: &dyn ProgramEnv, b: &Body) -> Vec<(u32, LentKey)> {
     let mut sites = vec![false; b.len()];
     let mut stores = vec![0u8; b.local_ty.len()];
     for i in 0..b.len() {
@@ -120,12 +130,17 @@ fn lent_params(b: &Body) -> Vec<(u32, u32)> {
         else {
             continue;
         };
-        let place = b.view(b.data[v][0]);
-        if let Some(p) = place.local().filter(|_| place.whole())
-            && stores[l.idx()] == 1
-        {
-            out.push((l.raw(), p));
+        if stores[l.idx()] != 1 {
+            continue;
         }
+        let Some(p) = b
+            .decode_place(b.data[v][0])
+            .filter(|p| matches!(p.root, PlaceRoot::Local(_) | PlaceRoot::Global(..)))
+        else {
+            continue;
+        };
+        let pointer = p.proj.len() - usize::from(dyn_receiver(pool, env, b, v).is_some());
+        out.push((l.raw(), (p.root, p.proj[..pointer].to_vec())));
     }
     out
 }
@@ -133,51 +148,63 @@ fn lent_params(b: &Body) -> Vec<(u32, u32)> {
 impl CaptureOrigins {
     pub fn new(
         b: &Body,
-        lent_params: &[(u32, u32)],
+        lent_params: &[(u32, LentKey)],
         eligible: impl Fn(hd_base::LocalId) -> bool,
     ) -> Self {
-        let mut lent: Vec<Option<hd_base::LocalId>> = Vec::new();
-        for &(l, p) in lent_params {
-            if eligible(hd_base::LocalId::from_raw(l)) {
+        let mut lent: Vec<Option<LentKey>> = Vec::new();
+        for (l, key) in lent_params {
+            if eligible(hd_base::LocalId::from_raw(*l)) {
                 lent.resize(b.local_ty.len(), None);
-                lent[l as usize] = Some(hd_base::LocalId::from_raw(p));
+                lent[*l as usize] = Some(key.clone());
             }
         }
         if b.inlined.captures.is_empty() && lent.is_empty() {
             return Self::default();
         }
         let lent_params = lent.iter().map(Option::is_some).collect();
-        let mut roots = vec![None; b.local_ty.len()];
+        let mut parents: Vec<Option<hd_base::LocalId>> = vec![None; b.local_ty.len()];
         #[cfg(feature = "testing")]
-        let mut work = roots.len();
+        let mut work = parents.len();
         for &(_, snapshot_id, creator_id) in &b.inlined.captures {
             let (snapshot, creator) = (snapshot_id.idx(), creator_id.idx());
             // ruled out: the IR producer appends snapshots after creators;
             // the structural verifier checks bounds, order and uniqueness.
-            assert!(creator < snapshot && snapshot < roots.len());
+            assert!(creator < snapshot && snapshot < parents.len());
             if eligible(snapshot_id) {
                 // ruled out: a snapshot has exactly one creation capture;
                 // ordinary copying relocates that one metadata row.
-                assert!(roots[snapshot].is_none(), "capture snapshot must be unique");
-                roots[snapshot] = Some(creator_id);
+                assert!(
+                    parents[snapshot].is_none(),
+                    "capture snapshot must be unique"
+                );
+                parents[snapshot] = Some(creator_id);
             }
             #[cfg(feature = "testing")]
             {
                 work += 1;
             }
         }
-        for (l, p) in lent.iter().enumerate() {
-            if roots[l].is_none() {
-                roots[l] = *p;
-            }
-        }
+        lent.resize(parents.len(), None);
+        // A snapshot stands for its creator; a lent parameter for its
+        // argument's key, whose root local may itself stand for another
+        // key (an inlined call inside an inlined call): that key's steps
+        // come first.
+        let mut roots: Vec<Option<LentKey>> = vec![None; parents.len()];
         for l in 0..roots.len() {
-            if let Some(parent) = roots[l] {
-                roots[l] = roots[parent.idx()].or(Some(parent));
-            }
+            let own = match parents[l] {
+                Some(creator) => Some((PlaceRoot::Local(creator), Vec::new())),
+                None => lent[l].take(),
+            };
+            roots[l] = own.map(|(root, steps)| match root {
+                PlaceRoot::Local(r) => match roots.get(r.idx()).and_then(Option::as_ref) {
+                    Some((base, prefix)) => (*base, prefix.iter().chain(&steps).copied().collect()),
+                    None => (root, steps),
+                },
+                _ => (root, steps),
+            });
             #[cfg(feature = "testing")]
             {
-                work += 1;
+                work += 1 + roots[l].as_ref().map_or(0, |(_, steps)| steps.len());
             }
         }
         Self {
@@ -198,9 +225,11 @@ impl CaptureOrigins {
     pub fn local(&self, l: usize) -> usize {
         self.roots
             .get(l)
-            .copied()
-            .flatten()
-            .map_or(l, hd_base::LocalId::idx)
+            .and_then(Option::as_ref)
+            .map_or(l, |(root, _)| match root {
+                PlaceRoot::Local(r) => r.idx(),
+                _ => l,
+            })
     }
 
     #[must_use]
@@ -208,9 +237,10 @@ impl CaptureOrigins {
         if key.1.is_empty()
             && key.2 == ANY_FRAME
             && let PlaceRoot::Local(l) = key.0
-            && let Some(root) = self.roots.get(l.idx()).copied().flatten()
+            && let Some((root, steps)) = self.roots.get(l.idx()).and_then(Option::as_ref)
         {
-            key.0 = PlaceRoot::Local(root);
+            key.0 = *root;
+            key.1.clone_from(steps);
         }
         key
     }
@@ -247,15 +277,15 @@ fn frames_of(b: &Body) -> Vec<u32> {
 /// Immutable frame and lifetime facts shared by sibling emitters.
 pub(super) struct BorrowFacts {
     frames: std::sync::Arc<[u32]>,
-    lent_params: Vec<(u32, u32)>,
+    lent_params: Vec<(u32, LentKey)>,
 }
 
 impl BorrowFacts {
-    fn new(b: &Body) -> Self {
+    fn new(pool: &InternPool, env: &dyn ProgramEnv, b: &Body) -> Self {
         crate::work::use_facts(b.len());
         Self {
             frames: frames_of(b).into(),
-            lent_params: lent_params(b),
+            lent_params: lent_params(pool, env, b),
         }
     }
 }
@@ -299,7 +329,7 @@ pub struct Borrows {
     loans: usize,
     /// The inlined copy each instruction came from ([`frames_of`]).
     frames: std::sync::Arc<[u32]>,
-    /// The counter local of the own loans through each pointer local a
+    /// The counter local of the own loans through each pointer key a
     /// closure shares (`hd_tir::own::loans::share_counters`), and where
     /// each counter is: a local, or a cell's address and the word's
     /// offset in it.
@@ -535,7 +565,7 @@ impl Em<'_, '_, '_> {
             return;
         }
         let facts = std::sync::Arc::clone(&self.borrow_facts);
-        let immutable = facts.get_or_init(|| BorrowFacts::new(self.b));
+        let immutable = facts.get_or_init(|| BorrowFacts::new(self.pool(), self.env(), self.b));
         let mut st = Borrows {
             capture_origins: CaptureOrigins::new(self.b, &immutable.lent_params, |l| {
                 self.own_pointer(l)
@@ -554,12 +584,8 @@ impl Em<'_, '_, '_> {
                 && let Some(p) = hd_tir::own::loans::site_pointer(self.b, site, true)
             {
                 let local = PlaceRoot::Local(hd_base::LocalId::from_raw(p));
-                let key = st.capture_origins.key((local, Vec::new(), ANY_FRAME));
-                if let PlaceRoot::Local(l) = key.0 {
-                    st.counters.insert(l.idx(), c as usize);
-                }
-                st.counters.insert(p as usize, c as usize);
-                st.intern_key(key);
+                let k = st.intern_key((local, Vec::new(), ANY_FRAME));
+                st.counters.insert(k, c as usize);
             }
         }
         let sub = u32::from(self.sub_id);
@@ -916,13 +942,8 @@ impl Em<'_, '_, '_> {
     /// The counter a closure shares that counts the own loans through
     /// key `k`, and its word's offset in its cell, if it has one.
     fn counter_of(&self, k: usize) -> Option<(usize, Option<u32>)> {
-        let (PlaceRoot::Local(l), proj, frame) = &self.borrows.keys[k].0 else {
-            return None;
-        };
-        let c = *self.borrows.counters.get(&l.idx())?;
-        (proj.is_empty() && *frame == ANY_FRAME)
-            .then(|| Some((c, *self.borrows.counter_at.get(&c)?)))
-            .flatten()
+        let c = *self.borrows.counters.get(&k)?;
+        Some((c, *self.borrows.counter_at.get(&c)?))
     }
 
     /// A local holding the function's own loans through key `k` as they
@@ -1029,8 +1050,19 @@ impl Em<'_, '_, '_> {
                 (k, _) if k >= READ => read.as_ref().map(|(_, q)| {
                     self.borrow_key((q.root, q.proj[..k - READ].to_vec(), ANY_FRAME))
                 }),
-                _ => matches!(p.root, PlaceRoot::Local(_) | PlaceRoot::Global(..))
-                    .then(|| self.borrow_key((p.root, p.proj[..k].to_vec(), ANY_FRAME))),
+                // A root value read from a place stands for that place, as
+                // its own dereferences above do: `*%r.f` with `%r = Read
+                // [$self]` is `*$self.f`, an inlined call's receiver
+                // reached inside an inlined `&mut self` method.
+                _ => match &read {
+                    Some((_, q)) => Some(self.borrow_key((
+                        q.root,
+                        q.proj.iter().chain(&p.proj[..k]).copied().collect(),
+                        ANY_FRAME,
+                    ))),
+                    None => matches!(p.root, PlaceRoot::Local(_) | PlaceRoot::Global(..))
+                        .then(|| self.borrow_key((p.root, p.proj[..k].to_vec(), ANY_FRAME))),
+                },
             };
             out.push((k, object, key));
         }

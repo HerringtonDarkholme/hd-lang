@@ -89,6 +89,32 @@ mod capture_origin_tests {
     }
 
     #[test]
+    fn lent_parameters_take_their_arguments_pointer_key() {
+        // $2 takes the lent element pointer `(*$0).1`; $3, an inlined
+        // call's parameter inside $2's method, takes $2 whole; $4 is a
+        // closure's snapshot of $3.
+        let b = body(5, &[(4, 3)]);
+        let local = |l| PlaceRoot::Local(LocalId::from_raw(l));
+        let element = (local(0), vec![Proj::Deref, Proj::Field(1)]);
+        let lent = [(2, element.clone()), (3, (local(2), vec![]))];
+        let origins = CaptureOrigins::new(&b, &lent, |_| true);
+        let whole = (element.0, element.1.clone(), ANY_FRAME);
+        for l in [2_u32, 3, 4] {
+            assert_eq!(origins.key((local(l), vec![], ANY_FRAME)), whole);
+            assert_eq!(origins.local(l as usize), 0);
+        }
+        let field = (local(3), vec![Proj::Field(0)], ANY_FRAME);
+        assert_eq!(
+            origins.key(field.clone()),
+            field,
+            "child pointers stay apart"
+        );
+        assert_eq!(origins.key((local(1), vec![], ANY_FRAME)).0, local(1));
+        // Each local once, the one capture row, and each key step of $2..$4.
+        assert_eq!(origins.work, 2 * 5 + 1 + 3 * element.1.len());
+    }
+
+    #[test]
     fn capture_provenance_chains_have_linear_counted_work() {
         for width in [100u32, 1_000] {
             let depth = 20;

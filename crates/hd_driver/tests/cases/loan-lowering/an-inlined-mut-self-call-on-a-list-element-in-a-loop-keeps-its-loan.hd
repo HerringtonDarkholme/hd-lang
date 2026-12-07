@@ -1,0 +1,90 @@
+# @dump: stdout
+# @build: dev | checked | release | wasmtime dev | wasmtime release
+# An inlined `&mut self` method on a list element's `*mut T`, in a loop,
+# reaches the element's object through the element's own loan
+# (`ref.excl.alias.conflict`): flat and nested lists, a field of `self`,
+# an inlined method calling another, a neighbour element, a top-level
+# list, a map value, a struct field and a tuple element. Every build
+# prints the writes.
+struct Cell:
+    alive: bool = false
+    next_state: bool = true
+    count: usize = 0
+
+impl Cell:
+    fn update(&mut self) -> void:
+        self.alive = self.next_state
+
+    fn tick(&mut self) -> void:
+        self.update()
+        self.count += 1
+
+    fn copy_from(&mut self, other: *Cell) -> void:
+        self.alive = other.next_state
+
+struct Grid:
+    cells: List[List[*mut Cell]]
+
+impl Grid:
+    fn update(&self) -> void:
+        for y in 0..self.cells.len():
+            for x in 0..self.cells[y].len():
+                self.cells[y][x].update()
+
+struct Holder:
+    cell: *mut Cell
+    pair: (*mut Cell, usize)
+
+let shared: List[*mut Cell] = [box(Cell {})]
+
+fn flat(cells: &List[*mut Cell]) -> void:
+    for i in 0..cells.len():
+        cells[i].update()
+
+fn nested_call(cells: &List[*mut Cell]) -> void:
+    for i in 0..cells.len():
+        cells[i].tick()
+
+fn neighbour(cells: &List[*mut Cell]) -> void:
+    for i in 1..cells.len():
+        cells[i].copy_from(cells[i - 1])
+
+fn global() -> void:
+    for i in 0..shared.len():
+        shared[i].update()
+
+fn by_key(cells: &Map[string, *mut Cell]) -> void:
+    for _ in 0..2:
+        cells["a"].update()
+
+fn by_field(h: &Holder) -> void:
+    for _ in 0..2:
+        h.cell.update()
+        h.pair._0.update()
+
+fn pointer_loop(p: *mut Cell) -> void:
+    for i in 0..2:
+        p.tick()
+
+pub fn main() -> void $ Console:
+    grid := Grid { cells: [[box(Cell {}), box(Cell {})], [box(Cell {})]] }
+    grid.update()
+    println("grid ${grid.cells[0][1].alive} ${grid.cells[1][0].alive}")
+    a := [box(Cell {}), box(Cell {})]
+    flat(&a)
+    println("flat ${a[1].alive}")
+    nested_call(&a)
+    println("nested call ${a[1].count}")
+    b := [box(Cell {}), box(Cell {})]
+    neighbour(&b)
+    println("neighbour ${b[1].alive}")
+    global()
+    println("global ${shared[0].alive}")
+    p := box(Cell {})
+    pointer_loop(p)
+    println("pointer ${p.count}")
+    let m: Map[string, *mut Cell] = { "a": box(Cell {}) }
+    by_key(&m)
+    h := Holder { cell: box(Cell {}), pair: (box(Cell {}), 0) }
+    by_field(&h)
+    println("map ${m["a"].alive} field ${h.cell.alive} tuple ${h.pair._0.alive}")

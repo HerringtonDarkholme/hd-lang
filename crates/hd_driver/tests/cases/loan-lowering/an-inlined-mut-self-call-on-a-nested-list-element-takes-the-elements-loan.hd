@@ -1,0 +1,27 @@
+# @dump: wat
+# @build: release
+# The release loop over a grid of boxed cells (#2904): the call lends
+# `self.cells[y][x]` and counts that loan in `$t2`, the loans this body
+# holds through the element's key. The inlined `update` reads and writes
+# `alive` through the element's pointer `$self'1`, and each access
+# compares the cell's loan bits with `$t2`, so its own loan passes.
+# expected: the element's pointer derived once; today the loan's pointer
+# (`$t0`) and the receiver (`$self'1`) each load `cells[y][x]` again,
+# with its two bounds checks.
+struct Cell:
+    alive: bool = false
+    next_state: bool = true
+
+impl Cell:
+    fn update(&mut self) -> void:
+        self.alive = self.next_state
+
+struct Grid:
+    cells: List[List[*mut Cell]]
+
+impl Grid:
+    fn update(&self) -> void:
+        for y in 0..self.cells.len():
+            for x in 0..self.cells[y].len():
+                self.cells[y][x].update()
+                #^^^^^^^^^^^^^^^^^^^^^^^^^^
