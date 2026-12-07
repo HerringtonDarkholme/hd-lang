@@ -718,9 +718,11 @@ fn listen_reuses_a_time_wait_port_and_refuses_a_live_one() {
     net.client.stop();
 }
 
-fn timeout(net: &mut Net, kind: &str, handle: i64, millis: i64) {
+/// `set_timeout(.Some(bound))` on `handle`. The wire carries nanoseconds.
+fn timeout(net: &mut Net, kind: &str, handle: i64, bound: Duration) {
     let mut args = Enc::default();
-    args.leb(1).zz(millis);
+    args.leb(1)
+        .zz(i64::try_from(bound.as_nanos()).expect("a bound in i64 nanoseconds"));
     assert_eq!(
         net.call(
             &format!("{kind}.set_timeout"),
@@ -744,14 +746,14 @@ fn expired_udp_receive_rearms_the_next_datagram() {
         _ => panic!("a udp handle"),
     };
     for byte in 0..8 {
-        timeout(&mut net, "UdpSocket", handle, 0);
+        timeout(&mut net, "UdpSocket", handle, Duration::ZERO);
         assert_eq!(
             net.call("UdpSocket.receive", &[handle, 8], &[], &Grants::default())
                 .unwrap()
                 .done(),
             &[1, 4],
         );
-        timeout(&mut net, "UdpSocket", handle, 10_000);
+        timeout(&mut net, "UdpSocket", handle, Duration::from_secs(10));
         let waiting = pending(
             net.start("UdpSocket.receive", &[handle, 8], &[], &Grants::default())
                 .unwrap(),
@@ -781,7 +783,7 @@ fn expired_udp_receive_takes_a_datagram_queued_before_the_next_receive() {
         _ => panic!("a udp handle"),
     };
     for byte in 0..50 {
-        timeout(&mut net, "UdpSocket", handle, 50);
+        timeout(&mut net, "UdpSocket", handle, Duration::from_nanos(50));
         // Nothing sends until the positive bound has actually expired.
         assert_eq!(
             net.call("UdpSocket.receive", &[handle, 8], &[], &Grants::default())
@@ -818,7 +820,7 @@ fn expired_udp_receive_takes_a_datagram_queued_before_the_next_receive() {
                 Err(error) => panic!("peeking at the queued datagram: {error}"),
             }
         }
-        timeout(&mut net, "UdpSocket", handle, 10_000);
+        timeout(&mut net, "UdpSocket", handle, Duration::from_secs(10));
         let result = net
             .call("UdpSocket.receive", &[handle, 8], &[], &Grants::default())
             .unwrap();
@@ -837,14 +839,14 @@ fn expired_tcp_read_rearms_the_next_bytes() {
     let handle = net.opened("connect", listener.local_addr().unwrap().port());
     let (mut peer, _) = listener.accept().unwrap();
     for byte in 0..8 {
-        timeout(&mut net, "TcpStream", handle, 0);
+        timeout(&mut net, "TcpStream", handle, Duration::ZERO);
         assert_eq!(
             net.call("TcpStream.read", &[handle, 1], &[], &Grants::default())
                 .unwrap()
                 .done(),
             &[1, 4],
         );
-        timeout(&mut net, "TcpStream", handle, 10_000);
+        timeout(&mut net, "TcpStream", handle, Duration::from_secs(10));
         let waiting = pending(read(&mut net, handle, 1));
         peer.write_all(&[byte]).unwrap();
         net.wait_for(waiting);
@@ -861,14 +863,14 @@ fn expired_accept_rearms_the_next_connection() {
         _ => panic!("a listener handle"),
     };
     for _ in 0..8 {
-        timeout(&mut net, "TcpListener", handle, 0);
+        timeout(&mut net, "TcpListener", handle, Duration::ZERO);
         assert_eq!(
             net.call("TcpListener.accept", &[handle], &[], &Grants::default())
                 .unwrap()
                 .done(),
             &[1, 4],
         );
-        timeout(&mut net, "TcpListener", handle, 10_000);
+        timeout(&mut net, "TcpListener", handle, Duration::from_secs(10));
         let waiting = pending(
             net.start("TcpListener.accept", &[handle], &[], &Grants::default())
                 .unwrap(),
