@@ -28,6 +28,36 @@ pub fn new() -> Set[T]
 Returns an empty set.
 See [std-collections.set.distinct](../../../spec/std/collections.md#r-std-collections.set.distinct).
 
+<a id="Set.with_capacity"></a>
+### `Set.with_capacity`
+
+```hd
+pub fn with_capacity(capacity: usize) -> Set[T]
+```
+
+Returns an empty set with room for at least `capacity` distinct elements.
+See [std-collections.set.with-capacity](../../../spec/std/collections.md#r-std-collections.set.with-capacity).
+
+<a id="Set.reserve"></a>
+### `Set.reserve`
+
+```hd
+pub fn reserve(&mut self, additional: usize) -> void
+```
+
+Reserves room for `additional` distinct elements without changing this set.
+See [std-collections.set.reserve](../../../spec/std/collections.md#r-std-collections.set.reserve).
+
+<a id="Set.capacity"></a>
+### `Set.capacity`
+
+```hd
+pub fn capacity(&self) -> usize
+```
+
+Returns the number of elements this storage can hold before growing.
+See [std-collections.set.capacity](../../../spec/std/collections.md#r-std-collections.set.capacity).
+
 <a id="Set.union"></a>
 ### `Set.union`
 

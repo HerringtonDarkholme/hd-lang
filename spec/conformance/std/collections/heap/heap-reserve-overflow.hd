@@ -1,0 +1,10 @@
+# test: Heap reserve inherits List's checked length plus additional
+# fixture-target: wasm32
+# Spec std-collections.heap.reserve and flow.panic.heap-exhausted.
+use std.collections.Heap
+
+pub fn main() -> void $ Console:
+    let mut heap = Heap::[usize].new()
+    heap.push(1)
+    heap.reserve(0xffffffff) # panic: heap-exhausted
+    println(heap.len())

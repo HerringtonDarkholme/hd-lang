@@ -24,6 +24,17 @@ impl[K < Eq & Hash, V] Map[K, V]:
         if minimum > map_capacity(self):
             map_rehash(self, minimum)
 
+    ## Returns the number of entries this storage can hold before growing.
+    ## See [std-collections.map.capacity](../../../spec/std/collections.md#r-std-collections.map.capacity).
+    pub fn capacity(&self) -> usize:
+        map_capacity(self)
+
+    ## Tries to release excess storage while preserving every entry.
+    ## See [std-collections.map.shrink-to-fit](../../../spec/std/collections.md#r-std-collections.map.shrink-to-fit).
+    pub fn shrink_to_fit(&mut self) -> void:
+        minimum := self.len()
+        map_rehash(self, minimum)
+
     ## Returns the number of entries.
     ## See [std-collections.core.methods](../../../spec/std/collections.md#r-std-collections.core.methods).
     @intrinsic("map_len")

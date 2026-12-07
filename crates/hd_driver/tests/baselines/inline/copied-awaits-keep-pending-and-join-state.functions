@@ -38,6 +38,7 @@ std/task/impl[T < 'static] Receiver[T].recv#0
 std/rt.cycle/item#0
 std/rt.alloc/full#0
 std/rt.alloc/move_table#0
+std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/text/impl string.len#0
 app/main/producer#0
 app/main/producer#0.poll
@@ -250,6 +251,7 @@ std/rt.cycle/item#0
 std/rt.alloc/full#0
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
+std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/text/impl string.len#0
 app/main/producer#0
 app/main/producer#0.poll
@@ -456,6 +458,7 @@ std/task/impl[T < 'static] Receiver[T].recv#0.drop
 std/task/impl[T < 'static] Receiver[T].recv#0
 std/rt.alloc/full#0
 std/rt.alloc/move_table#0
+std/num/impl[N < Integer] N.checked_mul#0 [usize]
 app/main/producer#0
 app/main/producer#0.poll
 app/main/producer#0.cancel
@@ -664,6 +667,7 @@ std/task/impl[T < 'static] Receiver[T].recv#0
 std/rt.alloc/full#0
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
+std/num/impl[N < Integer] N.checked_mul#0 [usize]
 app/main/producer#0
 app/main/producer#0.poll
 app/main/producer#0.cancel

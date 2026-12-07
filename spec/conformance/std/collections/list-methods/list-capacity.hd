@@ -1,0 +1,12 @@
+# test: List.capacity counts available buffer slots
+# Spec std/collections: std-collections.list.capacity.
+tests:
+    it("reports enough room and changes only with storage"):
+        let mut values = List::[usize].with_capacity(100)
+        room := values.capacity()
+        assert(room >= 100)
+        for value in 0..100:
+            values.push(value)
+            assert_equal(values.capacity(), room)
+        values.truncate(3)
+        assert_equal(values.capacity(), room)

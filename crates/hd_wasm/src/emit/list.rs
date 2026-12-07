@@ -454,6 +454,7 @@ impl Em<'_, '_, '_> {
         let helper = match key {
             "list_truncate" => Helper::ListTruncate { elem },
             "list_extend" => Helper::ListExtend { elem },
+            "list_shrink" => Helper::ListShrink { elem },
             // `list_reserve`, the one key left.
             _ => Helper::ListReserve { elem },
         };

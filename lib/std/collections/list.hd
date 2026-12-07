@@ -38,6 +38,19 @@ impl[T] List[T]:
     pub fn reserve(&mut self, additional: usize) -> void:
         list_reserve(self, additional)
 
+    ## Returns the number of elements this buffer can hold before growing.
+    ## See [std-collections.list.capacity](../../../spec/std/collections.md#r-std-collections.list.capacity).
+    pub fn capacity(&self) -> usize:
+        list_capacity(self)
+
+    ## Tries to release excess storage while preserving every element.
+    ## See [std-collections.list.shrink-to-fit](../../../spec/std/collections.md#r-std-collections.list.shrink-to-fit).
+    pub fn shrink_to_fit(&mut self) -> void:
+        if self.len() == 0:
+            *self = []
+        else if self.len() < self.capacity():
+            list_shrink(self, self.len())
+
     ## Removes elements after `len`; a greater length has no effect.
     ## See [std-collections.list.truncate](../../../spec/std/collections.md#r-std-collections.list.truncate).
     pub fn truncate(&mut self, len: usize) -> void:
@@ -698,3 +711,11 @@ impl[T < Display] List[T]:
             first = false
             part.write(&mut output)
         output.build()
+
+@intrinsic("list_capacity")
+fn list_capacity[T](items: &List[T]) -> usize:
+    0
+
+@intrinsic("list_shrink")
+fn list_shrink[T](items: &mut List[T], minimum: usize) -> void:
+    pass
