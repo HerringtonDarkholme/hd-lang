@@ -1,0 +1,12 @@
+# test: unwrap_err and expect_err return the error of an Err
+# Spec std/result Unwrapping The Error: std-result.unwrap-err, std-result.expect-err, std-result.expect-err.bound.
+fn failure(attempt: Result[i32, string]) -> string:
+    attempt.expect_err("the attempt should fail")
+
+tests:
+    use std.testing.assert_equal
+
+    it("returns the error"):
+        assert_equal(failure(.Err("bad")), "bad")
+        let err: Result[i32, string] = .Err("worse")
+        assert_equal(err.unwrap_err(), "worse")
