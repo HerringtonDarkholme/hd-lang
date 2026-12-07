@@ -569,7 +569,10 @@ pub fn copy!(from: Path, to: Path) -> Result[void, FsError] $ FsWrite:
 @derive(Debug, Eq)
 pub enum CopyTreeError:
     @error(transparent)
-    Fs(@from error: FsError)
+    Fs(
+        @from
+        error: FsError,
+    )
     @error("destination $to is inside source $from")
     DestinationInsideSource(from: Path, to: Path)
 

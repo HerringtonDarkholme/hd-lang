@@ -339,14 +339,7 @@ impl<'s, 'p> Analysis<'s, 'p> {
             S::VariantExpr | S::VariantPattern => self.mark_variant(node),
             S::Decorator => {
                 if let Some((_, last)) = token_bounds(node) {
-                    // A declaration's decorator is a line of its own; a
-                    // parameter's marker (`Io(@from error: E)`) is written
-                    // inline before its name, and its list breaks only as
-                    // `cli.fmt.width.fit` says.
-                    let marker = self.parents[node.index().idx()]
-                        .get()
-                        .is_some_and(|p| self.parsed.tree.node(p).kind() == S::Parameter);
-                    self.set_gap(last + 1, if marker { Gap::Space } else { Gap::Hard });
+                    self.set_gap(last + 1, Gap::Hard);
                 }
             }
             S::ElseClause | S::ElseIfClause => self.mark_else(node),

@@ -91,9 +91,15 @@ pub enum ZipError:
     @error("entry `$name` would be written outside the destination")
     InsecurePath(name: string)
     @error("$error")
-    Io(@from error: IoError)
+    Io(
+        @from
+        error: IoError,
+    )
     @error("$error")
-    Fs(@from error: FsError)
+    Fs(
+        @from
+        error: FsError,
+    )
 
 # Record signatures and fixed lengths (APPNOTE 4.3).
 LOCAL := u32(0x04034b50)

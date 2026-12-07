@@ -68,9 +68,15 @@ pub enum TarError:
     @error("entry `$name` body is not $expected bytes")
     SizeMismatch(name: string, expected: u64)
     @error("$error")
-    Io(@from error: IoError)
+    Io(
+        @from
+        error: IoError,
+    )
     @error("$error")
-    Fs(@from error: FsError)
+    Fs(
+        @from
+        error: FsError,
+    )
 
 # The unit of a tar stream, and the chunk asked of `inner`.
 BLOCK := 512usize

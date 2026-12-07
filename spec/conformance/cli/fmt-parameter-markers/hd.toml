@@ -1,5 +1,0 @@
-[package]
-name = "fmt_parameter_markers"
-
-[capabilities]
-Console = true
