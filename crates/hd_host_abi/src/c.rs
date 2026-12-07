@@ -732,7 +732,9 @@ const hd_Dätä *hd_disk_Dätä(void) { return &odd; }
         std::fs::write(dir.join("disk-sdk.h"), &text).unwrap();
         std::fs::write(dir.join("disk.c"), library).unwrap();
         // cost: one C compiler process for this test's one source file.
-        let out = std::process::Command::new(std::env::var("CC").unwrap_or_else(|_| "cc".into()))
+        let mut command =
+            std::process::Command::new(std::env::var("CC").unwrap_or_else(|_| "cc".into()));
+        command
             .current_dir(&dir)
             .args([
                 "-std=c11",
@@ -745,7 +747,12 @@ const hd_Dätä *hd_disk_Dätä(void) { return &odd; }
                 "-o",
                 "disk.o",
             ])
-            .output()
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        // cost: one C compiler start; output draining occurs outside the lock.
+        let out = hd_base::process::synchronized(|| command.spawn())
+            .and_then(std::process::Child::wait_with_output)
             .expect("the system C compiler, `cc` or $CC");
         let _ = std::fs::remove_dir_all(&dir);
         assert!(

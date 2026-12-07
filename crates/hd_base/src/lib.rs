@@ -15,6 +15,7 @@ pub mod leb;
 pub mod limits;
 pub mod lines;
 pub mod path;
+pub mod process;
 pub mod scc;
 pub mod sort;
 pub mod stable;

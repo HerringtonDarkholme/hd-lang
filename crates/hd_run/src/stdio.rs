@@ -76,7 +76,7 @@ pub fn merged_output(destination: Option<&Destination>, capture: bool) -> io::Re
         Some(Destination::Inherit) => (Stdio::from(io::stdout()), Stdio::from(io::stdout()), None),
         None if !capture => (Stdio::from(io::stdout()), Stdio::from(io::stdout()), None),
         None => {
-            let (reader, writer) = io::pipe()?;
+            let (reader, writer) = hd_base::process::pipe()?;
             #[cfg(windows)]
             let reader = std::os::windows::io::OwnedHandle::from(reader);
             #[cfg(not(windows))]

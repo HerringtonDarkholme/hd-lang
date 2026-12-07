@@ -217,7 +217,7 @@ async fn execute(
     #[cfg(unix)]
     wrapped.wrap(ProcessGroup::leader());
     // cost: one owned child per request; argument/environment setup is linear in their bytes.
-    let mut child = wrapped.spawn()?;
+    let mut child = hd_base::process::synchronized(|| wrapped.spawn())?;
     // Release retained merged-pipe writers before draining the reader to EOF.
     drop(wrapped);
     #[cfg(unix)]

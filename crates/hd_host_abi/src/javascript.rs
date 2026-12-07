@@ -405,13 +405,15 @@ console.log('generated glue ok');
             quoted(&glue),
             quoted(&c.interfaces[0].methods[0].name)
         );
-        let mut child = hd_node::command()
+        let mut command = hd_node::command();
+        command
             .args(["--input-type=module"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("Node for JS adapter tests");
+            .stderr(Stdio::piped());
+        // cost: one Node process for the fixed adapter test.
+        let mut child =
+            hd_base::process::synchronized(|| command.spawn()).expect("Node for JS adapter tests");
         child
             .stdin
             .take()

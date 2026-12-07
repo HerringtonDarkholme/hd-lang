@@ -86,7 +86,7 @@ mod tests {
         use rustix::fs::{OFlags, fcntl_getfl};
         use std::io::Read;
         for size in [1024 * 1024, 4 * 1024 * 1024] {
-            let (mut reader, writer) = std::io::pipe().unwrap();
+            let (mut reader, writer) = hd_base::process::pipe().unwrap();
             let check = writer.try_clone().unwrap();
             let flags = fcntl_getfl(&writer).unwrap();
             let expected: Vec<u8> = (0..=250u8).cycle().take(size).collect();
@@ -115,7 +115,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn process_pipe_reports_a_closed_reader() {
-        let (reader, writer) = std::io::pipe().unwrap();
+        let (reader, writer) = hd_base::process::pipe().unwrap();
         drop(reader);
         let mut output = Output::new(Box::new(ProcessStream(writer)), Box::new(std::io::sink()));
         assert_eq!(
@@ -164,7 +164,7 @@ mod tests {
     #[test]
     fn concurrent_process_streams_can_share_a_descriptor() {
         use std::io::Read;
-        let (mut reader, writer) = std::io::pipe().unwrap();
+        let (mut reader, writer) = hd_base::process::pipe().unwrap();
         let writer = Arc::new(writer);
         let drain = std::thread::spawn(move || {
             let mut bytes = Vec::new();

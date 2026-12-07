@@ -21,6 +21,8 @@ use hd_sched::SerialOrder;
 
 pub mod cdylib;
 pub mod known_failures;
+#[cfg(target_os = "macos")]
+pub mod pipe_race;
 pub use hd_node as node;
 pub mod stages;
 

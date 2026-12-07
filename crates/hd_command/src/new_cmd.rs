@@ -384,12 +384,15 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
         return fail(&error);
     }
     if vcs {
-        let init = Command::new("git")
-            .arg("init")
+        // cost: one git init per new package, O(path/environment bytes).
+        let mut init = Command::new("git");
+        init.arg("init")
             .arg("--quiet")
             .current_dir(&dir)
-            .stdin(Stdio::null())
-            .status();
+            .stdin(Stdio::null());
+        // cost: the same one git start; wait occurs outside the lock.
+        let init =
+            hd_base::process::synchronized(|| init.spawn()).and_then(|mut child| child.wait());
         if !init.is_ok_and(|s| s.success()) {
             return fail(&format!(
                 "`git init` failed in {}; pass `--vcs none` to skip it",

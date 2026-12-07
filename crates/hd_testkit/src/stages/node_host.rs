@@ -109,15 +109,16 @@ fn request(
 fn start() -> std::io::Result<Process> {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../host/stage-host.ts");
     // cost: one process per test process, plus one per crash or overrun.
-    let mut child = crate::node::command()
+    let mut command = crate::node::command();
+    command
         // A property case's engine (`std.testing.engine`).
         .env("HD_TEST_ENGINE", crate::engine_file())
         .arg(script)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        // cost: as above, one per host process.
-        .spawn()?;
+        .stderr(Stdio::inherit());
+    // cost: as above, one per host process; protocol IO is outside the lock.
+    let mut child = hd_base::process::synchronized(|| command.spawn())?;
     let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         let _ = child.kill();
         let _ = child.wait();

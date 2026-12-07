@@ -918,6 +918,9 @@ dependencies = [
 [[package]]
 name = "hd_node"
 version = "0.0.0"
+dependencies = [
+ "hd_base",
+]
 
 [[package]]
 name = "hd_opt"

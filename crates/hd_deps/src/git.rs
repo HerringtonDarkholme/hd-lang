@@ -101,7 +101,9 @@ fn run_bounded(
     if input.is_some() {
         command.stdin(Stdio::piped());
     }
-    let mut child = command.spawn().map_err(|e| spawn_error(&e))?;
+    // cost: one child start with O(argv/environment bytes) setup.
+    let mut child =
+        hd_base::process::synchronized(|| command.spawn()).map_err(|e| spawn_error(&e))?;
     if let (Some(bytes), Some(mut stdin)) = (input, child.stdin.take()) {
         // Ends, closing the pipe, when the input is written or git is gone.
         std::thread::spawn(move || {
@@ -969,3 +971,6 @@ mod tests {
         assert_eq!(utc_stamp(951_782_400), "20000229000000");
     }
 }
+
+#[cfg(all(test, target_os = "macos"))]
+mod pipe_race_tests;

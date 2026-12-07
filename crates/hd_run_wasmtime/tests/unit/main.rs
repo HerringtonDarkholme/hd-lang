@@ -36,3 +36,6 @@ mod path_dialect;
 
 mod process_environment;
 mod process_lookup;
+
+#[cfg(target_os = "macos")]
+mod pipe_race;

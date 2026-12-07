@@ -127,7 +127,7 @@ impl Drop for Relays {
 }
 
 fn pipe() -> io::Result<(File, File)> {
-    let (read, write) = std::io::pipe()?;
+    let (read, write) = hd_base::process::pipe()?;
     #[cfg(unix)]
     let (read, write) = (
         std::os::fd::OwnedFd::from(read),

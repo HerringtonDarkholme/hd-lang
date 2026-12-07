@@ -465,7 +465,8 @@ pub(crate) fn spawn(request: &mut Request, modes: [Mode; 3]) -> io::Result<Start
     let mut child = CommandWrap::from(command).wrap(JobObject).spawn()?;
     // cost: one process start, as `run!` makes.
     #[cfg(not(windows))]
-    let mut child = command.spawn()?;
+    // cost: one child start, O(argv/environment bytes); no locked asynchronous IO.
+    let mut child = hd_base::process::synchronized(|| command.spawn())?;
     // Command retains explicitly configured writer descriptors for another
     // spawn. Close the parent's copies before waiting for shared-pipe EOF.
     #[cfg(not(windows))]
@@ -569,7 +570,8 @@ async fn run_child(request: &mut Request) -> io::Result<Output> {
     #[cfg(windows)]
     let mut child = CommandWrap::from(command).wrap(JobObject).spawn()?;
     #[cfg(not(windows))]
-    let mut child = command.spawn()?;
+    // cost: one child start, O(argv/environment bytes); no locked asynchronous IO.
+    let mut child = hd_base::process::synchronized(|| command.spawn())?;
     // Command retains explicitly configured writer descriptors for another
     // spawn. Close the parent's copies before waiting for shared-pipe EOF.
     #[cfg(not(windows))]

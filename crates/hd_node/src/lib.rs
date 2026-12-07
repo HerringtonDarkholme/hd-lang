@@ -176,10 +176,13 @@ fn choose(
 
 /// The version and executable of the `node` that `command` starts.
 fn probe(mut command: Command) -> std::io::Result<Found> {
-    let out = command
+    command
         .args(["-p", "process.version + '\\n' + process.execPath"])
         .stdin(std::process::Stdio::null())
-        .output()?;
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    // cost: one version probe, O(argv/environment bytes); no locked wait.
+    let out = hd_base::process::synchronized(|| command.spawn())?.wait_with_output()?;
     let text = String::from_utf8_lossy(&out.stdout);
     let mut lines = text.lines();
     match (

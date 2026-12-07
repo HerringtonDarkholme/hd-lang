@@ -432,7 +432,7 @@ fn spawn_collection(_root: &std::path::Path) {
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
         // cost: the same one process.
-        let _ = command.spawn();
+        let _ = hd_base::process::synchronized(|| command.spawn());
     }
 }
 

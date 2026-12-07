@@ -57,8 +57,7 @@ pub fn output_within(mut command: Command, limit: Duration) -> Result<Output, St
     };
     command.stdin(Stdio::null()).stdout(stdout).stderr(stderr);
     // cost: one child process, waited for at most `limit`.
-    let mut child = command
-        .spawn()
+    let mut child = hd_base::process::synchronized(|| command.spawn())
         .map_err(|e| format!("{command:?} did not start: {e}"))?;
     let deadline = Instant::now() + limit;
     let finished = loop {

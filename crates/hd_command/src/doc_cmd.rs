@@ -431,7 +431,11 @@ fn open(page: &Path) -> std::io::Result<bool> {
     } else {
         std::process::Command::new("xdg-open")
     };
-    command.arg(page).status().map(|status| status.success())
+    command.arg(page);
+    // cost: one platform opener per request, O(page path/environment bytes).
+    hd_base::process::synchronized(|| command.spawn())?
+        .wait()
+        .map(|status| status.success())
 }
 
 /// The opener is injected so failures can be tested without launching a browser.

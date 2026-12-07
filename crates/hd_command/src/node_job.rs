@@ -67,7 +67,7 @@ pub(crate) fn spawn(command: Command, foreground: bool) -> io::Result<NodeChild>
     let owner = inherit_owner(&mut command)?;
     #[cfg(not(windows))]
     // cost: one native Node process with O(argv/environment bytes) spawn setup.
-    let child = command.spawn()?;
+    let child = hd_base::process::synchronized(|| command.spawn())?;
     #[cfg(windows)]
     // cost: one spawn; the existing Windows resume scan is O(system threads).
     let (child, job) = windows::spawn(command)?;
@@ -126,7 +126,7 @@ fn die_with_linux_parent(command: &mut Command) {
 fn inherit_owner(command: &mut Command) -> io::Result<std::io::PipeWriter> {
     use std::os::fd::{AsFd, AsRawFd};
     use std::os::unix::process::CommandExt as _;
-    let (reader, writer) = std::io::pipe()?;
+    let (reader, writer) = hd_base::process::pipe()?;
     // Closed standard descriptors stay closed: keep this private pipe above
     // 0/1/2 even when pipe() initially reused one of those vacant numbers.
     let reader = if reader.as_raw_fd() < 3 {
@@ -267,7 +267,7 @@ mod windows {
         wrapped.wrap(process_wrap::std::JobObject);
         let child = wrapped.spawn_with(|command| {
             // cost: exactly one suspended Node process, with its argv/environment.
-            let mut child = command.spawn()?;
+            let mut child = hd_base::process::synchronized(|| command.spawn())?;
             if let Err(error) = job.assign(&child) {
                 let _ = child.kill();
                 let _ = child.wait();
