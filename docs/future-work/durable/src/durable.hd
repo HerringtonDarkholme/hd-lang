@@ -1,6 +1,6 @@
 # Proposed `std.durable` (docs/future-work/DURABLE_EXECUTION.md). Bodies are
 # placeholders; only the signatures are proposed.
-use std.encoding.{Deserialize, Serialize}
+use std.meta.Wire
 
 ## Runs `body` as one durable step named `name`, and returns its result.
 ##
@@ -9,7 +9,7 @@ use std.encoding.{Deserialize, Serialize}
 ## the step's position among its siblings give the step a logical identity,
 ## which keys its calls (`Idempotency-Key`). Outside a durable run, `step!`
 ## just runs `body`.
-pub fn step![T < Serialize & Deserialize, $ R](name: string, body: fn!() -> T $ R) -> T $ R:
+pub fn step![T < Wire, $ R](name: string, body: fn!() -> T + Wire $ R) -> T $ R:
     panic("todo")
 
 ## The logical identity of the innermost running step: the run id, the

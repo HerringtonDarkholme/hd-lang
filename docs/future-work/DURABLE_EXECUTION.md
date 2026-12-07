@@ -52,22 +52,23 @@ $ hd resume 7f3a2c                   # replays the charge from the journal,
 order 42 done                        # waits the hours left, then reminds
 ```
 
-## Open Questions
+## Questions, Answered
 
-Owner, 2026-12-07: "keep every host call recorded by default", and add
-a trailing-block step now ("add it now, think about its naming").
+Answered by the owner on 2026-12-07, except question 9. Every host call
+is recorded by default ("keep every host call recorded by default"), and a
+trailing-block step is added now ("add it now, think about its naming").
 
 1. **Decided (owner, 2026-12-07):** the step is `step!("name"):` in `std.durable`.
-2. Is a completed, recorded call never re-executed, with only in-flight operations repaired? **Recommended: yes**, as Golem does; resume never rewinds.
+2. **Decided (owner, 2026-12-07):** outside a step, a completed, recorded call is never sent again; only the call in flight at the crash is repaired (re-sent with its original key). Resume never rewinds.
 2a. **Decided (owner, 2026-12-07):** a crash inside a step reruns the whole step from its start, under the same step key: "inner calls will not be resumed, when user uses step, it always retry from that step". This is what Vercel and Cloudflare do.
-2b. Does the checker reject a step body that assigns to a captured variable, or that needs a provider other than a host capability? **Recommended: yes.** A skipped body's writes would be lost on resume; this needs a checker rule for `step!`.
-3. Does a resource open at the crash (socket, stream, child) fail on its next use with its domain's existing error (`IoError.Interrupted`)? **Recommended: yes**, Golem's typed loss.
-4. Does durable time count the time spent crashed? Timers keep their wall-clock deadline, and `monotonic()` never goes backwards across a resume. **Recommended: yes.**
-5. Does the durable `Fs` provider sync file data and its directory before acknowledging a write, so a journaled write survives power loss? **Recommended: yes**, for files only.
-6. Does tier 1 refuse threads, workers, servers and package (`@host`, JS or C) providers? **Recommended: yes**; package providers get a durability contract in tier 2.
-7. Is each run pinned to its program bytes, its hd version and its providers' identities? **Recommended: yes**, as Vercel, void.cloud, Restate and Temporal's Pinned mode do.
-8. Are the commands `hd run --durable FILE` and `hd resume [ID]`, with Ctrl-C leaving the run resumable and `hd resume --cancel ID` cancelling it? **Recommended: yes.**
-9. Is tier 2 hd's own host, over an adapter to Temporal or Restate? **Recommended: own host**, on the comparison in Appendix C; decide after tier 1.
+2b. **Decided (owner, 2026-12-07: "use Wire"):** the step body is a `Wire` crossing closure (`body: fn!() -> T + Wire`). No new rule: the checker already rejects a capture written inside it ([`fn.crossing.no-write`](../../spec/lang/07-functions.md#r-fn.crossing.no-write), `crossing-capture-written`) and a captured `box` (`*mut T` is not `Wire`), and the closure shares no cell with its scope ([`fn.crossing.mode`](../../spec/lang/07-functions.md#r-fn.crossing.mode)).
+3. **Decided (owner, 2026-12-07: "use existing error"):** a resource open across a crash outside any step (socket, stream, child) fails on its next use with its domain's existing error (`IoError.Interrupted`). Inside a `step!`, the step reruns and reopens it.
+4. **Decided (owner, 2026-12-07: "same as everyone"):** durable time counts the time spent crashed, as Vercel, Cloudflare, Temporal, DBOS and Restate do. Timers keep their wall-clock deadline, and `monotonic()` never goes backwards across a resume.
+5. **Decided (owner, 2026-12-07):** under `--durable`, `Fs` syncs file data, and the directory for a new or renamed file, before acknowledging a write, so a journaled write survives power loss.
+6. **Decided (owner, 2026-12-07):** threads, workers, server `listen` and package providers (`@host`, JS or C) are allowed inside a `step!` and refused outside one. A step reruns as a whole and records only its `Wire` result, so its inner calls never need replaying. Package providers get a durability contract in tier 2.
+7. **Decided (owner, 2026-12-07):** each run is pinned to its program bytes, its hd version and its providers' identities; `hd resume` runs the pinned copy, and edits apply to new runs. Vercel, void.cloud, Restate and Temporal's Pinned mode do the same.
+8. **Decided (owner, 2026-12-07):** `hd run --durable FILE` starts a run and prints its id; Ctrl-C leaves it resumable; `hd resume [ID]` continues the most recent stopped run or the given one; `hd resume --list` lists stopped runs; `hd resume --cancel ID` ends one.
+9. **Parked (owner, 2026-12-07):** where tier 2 runs (hd's own host, or a Temporal or Restate adapter) is asked again only when durable hd is a business ("ask this until this is a business"). Appendix C keeps the comparison.
 
 ## Problems It Solves
 
@@ -91,8 +92,8 @@ pending work. The spec puts durable storage and runners in the runtime
 No language rule is added.
 
 **Coverage contract.** Each host import that tier 1 links gets one
-recovery class in the import table. An import with no class is refused
-when the run starts, so coverage cannot silently miss a path.
+recovery class in the import table. An import with no class is treated
+as "step only", so coverage cannot silently miss a path.
 
 | Class | Imports | At the resume boundary |
 | --- | --- | --- |
@@ -100,7 +101,7 @@ when the run starts, so coverage cannot silently miss a path.
 | Restartable | an HTTP request, whole-file `fs` calls, `Command.output`, `Env`, `Random`, clock reads | an unfinished one is dispatched again from its recorded request |
 | Timer | `Clock.sleep` | an unfinished one is set again for its saved deadline |
 | On a resource | stream reads and writes, a socket, a child's I/O | the resource is lost: the next call returns the domain's error |
-| Refused | thread spawn, workers, server `listen`, every package provider | `hd run --durable` fails before any effect |
+| Step only | thread spawn, workers, server `listen`, every package provider | Allowed while a `step!` is running: the step reruns as a whole. Called outside a step, the run stops before the call with `durable-unsupported`, naming the import and the line, and stays resumable once the code is fixed |
 
 **The run directory.** `.hd/runs/<id>/` is written to a temporary
 directory, synced, then renamed into place before the first host call.
@@ -143,7 +144,7 @@ identity, the run id plus the row that started it, never changes.
 `docs/future-work/durable`.
 
 ```hd
-pub fn step![T < Serialize & Deserialize, $ R](name: string, body: fn!() -> T $ R) -> T $ R
+pub fn step![T < Wire, $ R](name: string, body: fn!() -> T + Wire $ R) -> T $ R
 pub fn step_key() -> string?
 ```
 
@@ -165,9 +166,12 @@ pub fn step_key() -> string?
   count of earlier same-named siblings. It is fixed by the `StepBegin` row,
   so it never moves. `step_key()` exposes it, for an `Idempotency-Key`
   that covers the whole exchange.
-- **Rules.** The result is `Serialize & Deserialize`. The body may read
-  captures but not assign them, and its row holds only host capabilities
-  (2b). Outside a durable run, `step!` just runs its body, as Vercel's
+- **Rules.** The body is a `Wire` crossing closure (2b): its captures are
+  copied or moved in, a write to one is `crossing-capture-written`, and a
+  captured `box` is not `Wire`. The result is `Wire`, so the journal can
+  store it as a self-contained tree. Tier 2 can also run a step in another
+  process, since a `Wire` closure is lifted to a numbered function of its
+  captures ([`fn.crossing.lift`](../../spec/lang/07-functions.md#r-fn.crossing.lift)). Outside a durable run, `step!` just runs its body, as Vercel's
   steps do outside a workflow.
 - **Retries** compose: `step!("report"): apply!(retry(...)):` keeps the
   attempts inside one step.
@@ -226,7 +230,7 @@ and provider coverage carry most of the uncertainty.
 | --- | --- |
 | Code removed | none |
 | Code added | ≈1,200–1,800 lines: the import classes and the refusal check; full request rows; the timer and clock providers; the boundary repair in the reactor (adopting a handle number); the strict journal reader; the run directory; the CLI; and the tests in Appendix E |
-| `step!` | ≈300–500 lines more: `std.durable`, the two poll marks in the driver, step rows and tagged replay skipping, and the checker rule (2b) |
+| `step!` | ≈300–500 lines more: `std.durable`, the two poll marks in the driver, and step rows with tagged replay skipping; no checker change (2b) |
 | Compile time, Wasm size, web compiler gzip | none for programs that don't use `step!`; one small std module for those that do |
 | A run without `--durable` | none: `journal` stays `None` |
 | A durable run | one write and one sync per host call, plus a file sync per write; deliberately unoptimized |
@@ -300,7 +304,7 @@ place of `ApiError`.
 | `publish`: crash 3 h into a 10 h wait | The timer row holds the deadline | The wait is 7 h, even with other operations in flight |
 | `elapsed(start)` read before and after the crash | The durable `monotonic()` | Continues from the run's origin and never goes backwards |
 | A file written, its row synced, then power loss | Under `--durable`, `Fs` synced the file and its directory before acknowledging | The file is on disk when its row is (question 5) |
-| A package or C provider in the program | The program uses an unclassified import | Refused at start (question 6) |
+| A package or C provider called inside `step!("resize"):`, then outside any step | The host sees whether a step is running at each call | Inside: runs, and the step reruns on a crash. Outside: `durable-unsupported` before the call (question 6) |
 | Polls every second for a week | 604,800 clock and timer pairs | Tier 1 replays them all. Tier 2 checkpoints at each top-level wait. |
 | A wait inside a nested `block_on` | A Wasm stack is active, so there is no checkpoint | Recovers by replay; checkpoints only at top-level waits |
 | A corrupt row in the middle of the journal | Valid rows follow it | Refused before any call; the journal is untouched |
@@ -312,8 +316,8 @@ place of `ApiError`.
 | `step!("turn $i"):` in a loop, crash in turn 7 | Turns 0–6 have `StepEnd` rows | They return their recorded replies without running; turn 7 reruns from its start under the same key |
 | Two steps named `"fetch"` run in a `join!`, and finish in another order after resume | Each identity was fixed by its `StepBegin` row | Keys do not move |
 | A step inside a step | The inner identity includes the outer one | A completed outer step skips the inner one too |
-| A step body does `count += 1` on a captured variable | A skipped body would lose the write | Rejected by the checker (2b) |
-| A step returns a type without `Serialize` | Its result cannot be recorded | A type error at the call |
+| A step body does `count += 1` on a captured variable, or writes through a captured `box` | A skipped body would lose the write | Rejected today: `crossing-capture-written`, and `*mut T` is not `Wire` (2b) |
+| A step returns a type that is not `Wire` | Its result cannot be recorded | `unsatisfied-trait-bound` at the call |
 | `step!` outside `--durable` | There is no journal | It runs the body; `step_key()` is `.None` |
 | A wall-clock jump during a durable sleep | The deadline is wall time | The wait follows the jump, as Temporal's and Cloudflare's timers do |
 
@@ -491,7 +495,7 @@ df.app.orchestration("transfer", function* (context) {
 - **Postgres from day one** (DBOS). It adds a dependency on a single machine.
 - **Patching running workflows** (Temporal's `patched`). It needs a versioning API; pinning needs none.
 
-**Tier 2 route** (question 9):
+**Tier 2 route** (question 9, parked):
 
 | Concern | hd's own host | Temporal adapter (hd run inside one activity, or local activities) | Restate adapter (`ctx.run` per operation) |
 | --- | --- | --- | --- |
@@ -537,7 +541,7 @@ run inside one Temporal activity is worth a prototype once tier 1 exists.
 
 **CLI.**
 - `hd run --durable FILE [ARGS]` prints the run id.
-- `hd resume [ID]` resumes a run, or lists runs: id, program, started, status and rows.
+- `hd resume [ID]` resumes the given run, or the most recent stopped one. `hd resume --list` lists runs: id, program, started, status and rows.
 - `--json` is available.
 - A resume exits with the program's status. A refusal (locked, finished, identity mismatch, corruption, divergence) exits 1 with one diagnostic.
 - Runs live in `.hd/runs/`. `hd clean` keeps them.
@@ -553,7 +557,7 @@ handle is live or failed in a defined way, not only the final output.
 | A starts, B starts, A finishes, crash with B pending | No handle without a backing operation |
 | A file opens before an async op and closes after it | The replayed close is consistent; the async op is redone |
 | A connection open at the crash | Its next read returns `IoError.Interrupted`; earlier calls are not redone |
-| A program with a package or C provider | Refused before any effect |
+| A package or C provider, inside and outside a step | Runs inside; `durable-unsupported` before the call outside |
 | A different completion order after resume | Keys are unchanged |
 | A 10 h sleep, crash at 3 h, with another operation in flight | 7 h left on the test host clock |
 | A recorded `monotonic()`, then a process restart | Later readings do not go backwards |
@@ -568,7 +572,7 @@ handle is live or failed in a defined way, not only the final output.
 3. the run directory and recording with sync;
 4. replay through the end and the boundary repair (reactor adoption, typed loss);
 5. durable `Clock` and `Fs`;
-6. `step!`: the poll marks, step rows, tagged skipping and the checker rule. Tests: the stress rows above for steps;
+6. `step!`: the poll marks, step rows and tagged skipping. Tests: the stress rows above for steps;
 7. the CLI;
 8. docs: the guide's workflow section, the limitations row and live-execution §6.
 
