@@ -1,0 +1,43 @@
+# test: every Heap edit changes only the heap it is called on; a copy that shares its storage keeps its elements
+# Spec std/collections Heap: std-collections.heap.copy-on-write.
+use std.collections.Heap
+
+fn filled() -> Heap[string]:
+    ["b", "d", "a", "c"].iter().collect()
+
+tests:
+    use std.testing.assert_equal
+
+    it("each edit copies a shared heap first"):
+        for edit in 0..6:
+            let mut heap = filled()
+            copy := heap
+            match edit:
+                0 => heap.clear()
+                1 => heap.extend(["z"])
+                2 =>
+                    let mut other = filled()
+                    other_copy := other
+                    heap.append(&mut other)
+                    assert_equal(
+                        other_copy.to_sorted_list(),
+                        ["a", "b", "c", "d"],
+                        reason="append's source copy",
+                    )
+                3 =>
+                    heap.retain(fn(word: &string) -> bool: *word != "d")
+                4 => _ := heap.drain()
+                _ =>
+                    let mut big: Heap[string] = ["e", "f", "g", "h", "i"].iter().collect()
+                    big_copy := big
+                    big.append(&mut heap)
+                    assert_equal(
+                        big_copy.to_sorted_list(),
+                        ["e", "f", "g", "h", "i"],
+                        reason="the larger side's copy",
+                    )
+            assert_equal(
+                copy.to_sorted_list(),
+                ["a", "b", "c", "d"],
+                reason="edit ${edit} left the copy",
+            )

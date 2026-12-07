@@ -8172,6 +8172,8 @@ std/collections/deque/deque-insert-out-of-bounds.hd	runtime	panic:index-out-of-b
 std/collections/deque/deque-split-off-out-of-bounds.hd	runtime	panic:index-out-of-bounds	std/collections.md#r-std-collections.deque.split-off
 std/collections/deque/deque-swap-out-of-bounds.hd	runtime	panic:index-out-of-bounds	std/collections.md#r-std-collections.deque.swap
 std/collections/deque/deque-drain-out-of-bounds.hd	runtime	panic:index-out-of-bounds	std/collections.md#r-std-collections.deque.drain
+std/collections/heap/heap-edits-keep-heap-order.hd	runtime	accept	std/collections.md#r-std-collections.heap.extend.cost
+std/collections/heap/heap-edits-leave-copies-unchanged.hd	runtime	accept	std/collections.md#r-std-collections.heap.copy-on-write
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
