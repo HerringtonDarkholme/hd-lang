@@ -47,7 +47,7 @@ fn body(pool: &InternPool, t: Ty) -> Body {
     b.emit(Tag::Return, call.0, crate::ir::NONE, Ty::NEVER, n);
     let root = b.close_block(blk, None, Ty::NEVER, n);
     let mut body = b.finish(root, &[]).expect("verifies");
-    body.phase = Phase::Instance;
+    body.instance = true;
     body
 }
 
@@ -119,7 +119,7 @@ fn trait_call(pool: &InternPool, t: Ty, choice: (ChoiceKind, u32)) -> Body {
     b.call(&callee, &[get], Providers::None, Ty::VOID, n);
     let root = b.close_block(blk, None, Ty::VOID, n);
     let mut body = b.finish(root, &[]).expect("verifies");
-    body.phase = Phase::Instance;
+    body.instance = true;
     body
 }
 
@@ -167,8 +167,9 @@ fn a_concrete_instance_body_passes() {
     assert!(found(&body(&pool, Ty::I32), &pool).is_empty());
 }
 
-/// A checked body may name its item's parameters, and a context
-/// without a pool checks no types.
+/// A checked body may name its item's parameters, before and after
+/// elaboration: a generic item's own body is owned and elaborated too
+/// (#2861). A context without a pool checks no types.
 #[test]
 fn only_an_instance_body_with_a_pool_is_checked() {
     let pool = InternPool::new();
@@ -179,6 +180,10 @@ fn only_an_instance_body_with_a_pool_is_checked() {
             .iter()
             .all(|e| e.invariant != 24)
     );
+    b.phase = Phase::Elaborated;
+    assert!(!found(&b, &pool).is_empty());
+    b.instance = false;
+    assert!(found(&b, &pool).is_empty());
     b.phase = Phase::Checked;
     assert!(found(&b, &pool).is_empty());
 }

@@ -1614,7 +1614,7 @@ pub fn adapter_call_body(
         .finish(root, &[])
         .map_err(|_| NotImplemented::bug(Stage::Collect, "a function reference's call body"))?;
     // Every type it records is the instance's, substituted (`s`).
-    body.phase = hd_tir::ir::Phase::Instance;
+    body.instance = true;
     Ok(body)
 }
 

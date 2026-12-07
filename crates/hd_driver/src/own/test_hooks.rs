@@ -43,13 +43,14 @@ pub(crate) fn verify_stored(run: &Run<'_>, p: &ProgramTables, body: &Body) {
     if !run.armed.verify_stored.load(Ordering::Relaxed) {
         return;
     }
-    // The phase rides in the stored wire form: a std body is owned as
-    // its one instance (`Env::mark_instance`).
-    assert_eq!(
+    // The phase and the instance mark ride in the stored wire form: a std
+    // body is owned as its one instance (`Env::mark_instance`).
+    assert!(
+        body.phase == hd_tir::ir::Phase::Elaborated && body.instance,
+        "stored `{}`: {:?}, instance {}",
+        run.names().path(body.item),
         body.phase,
-        hd_tir::ir::Phase::Elaborated,
-        "stored `{}`",
-        run.names().path(body.item)
+        body.instance
     );
     let errs = run.with_env(p, |env| hd_tir::ir::verify_owned(body, env));
     if let Some(e) = errs.first() {

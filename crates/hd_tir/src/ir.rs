@@ -1246,25 +1246,22 @@ pub mod return_word {
     pub const CANCELLED: u32 = 2;
 }
 
-/// Which side of collection a body is on (`docs/future-work/INSTANCE_TIR.md` at 421bcec83,
-/// "Phase mark"): the checker's generic form, or one instance's form, whose
-/// types are concrete and whose trait calls are chosen (invariant 24,
-/// [`verify_owned`]). A non-generic item's checked body becomes its one
-/// instance's by setting the mark, with no copy.
+/// How far a body is lowered: as the checker built it, built lowered, or
+/// after its last lowering. Whether it is one instance's body is
+/// [`Body::instance`], apart from this: a generic item's own body is
+/// owned and elaborated too, and stays generic.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Phase {
-    /// The checker's output: may name its item's type parameters.
+    /// The checker's form, which the ownership passes take.
     #[default]
     Checked,
-    /// One instance's body, built by the driver at its type arguments.
-    Instance,
     /// A body built lowered, its counts already stated: a count shim
     /// (`hd_layout::shims`). No ownership pass runs on it, so invariant 22
     /// does not apply, and a backend lowers each count statement as
     /// written, on a borrowed value too.
     Lowered,
-    /// An instance body after its last lowering (`own::elaborate`): what a
+    /// A body after its last lowering (`own::elaborate`): what a
     /// backend emits, checked by the lowered-TIR contract
     /// (`verify_owned`, [`owned::lowered`]).
     Elaborated,
@@ -1274,14 +1271,9 @@ impl Phase {
     /// The phase of wire byte `v`.
     #[must_use]
     pub fn from_u8(v: u8) -> Option<Self> {
-        [
-            Phase::Checked,
-            Phase::Instance,
-            Phase::Lowered,
-            Phase::Elaborated,
-        ]
-        .get(usize::from(v))
-        .copied()
+        [Phase::Checked, Phase::Lowered, Phase::Elaborated]
+            .get(usize::from(v))
+            .copied()
     }
 }
 
@@ -1356,9 +1348,16 @@ impl SourceAt {
 pub struct Body {
     pub item: DefId,
     pub kind: BodyKind,
-    /// Generic or instance ([`Phase`]): hashed, so an instance body's TIR
-    /// hash differs from its checked body's.
+    /// How far the body is lowered ([`Phase`]).
     pub phase: Phase,
+    /// One instance's body, whose types are concrete and whose trait
+    /// calls are chosen (`docs/future-work/INSTANCE_TIR.md` at 421bcec83,
+    /// "Phase mark"; invariant 24, [`verify_owned`]), set before the
+    /// ownership passes; otherwise the checker's generic form. A
+    /// non-generic item's checked body becomes its one instance's by
+    /// setting the mark, with no copy. Hashed, so an instance body's TIR
+    /// hash differs from its checked body's.
+    pub instance: bool,
     pub tags: Vec<Tag>,
     pub data: Vec<[u32; 2]>,
     pub ty: Vec<Ty>,

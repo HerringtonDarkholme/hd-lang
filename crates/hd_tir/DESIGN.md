@@ -1087,8 +1087,8 @@ The verifier checks each of these:
     place or a suspension point. Every `Read` has a decided mode, the exit
     set names locals of the body, sorted, and each `FlagSet` and
     `FlagClear` names one in-place move path for its `bool` flag local.
-24. **An instance body holds no generic form**: a body marked
-    `Phase::Instance` names no type parameter, no unnormalized
+24. **An instance body holds no generic form**: a body marked an
+    instance (`Body::instance`), before or after elaboration, names no type parameter, no unnormalized
     projection and no unopened opaque result in its instruction, local and constant columns or in a
     record's type words, has no generic local function's sub-body, and
     has no trait call chosen through a bound (`Bound`) at a receiver that
@@ -1224,7 +1224,7 @@ Those test-only queries do not require a second checker-facing fact API.
   each body's item path hash and TIR hash with the init summary's hash;
   `prog_key` reads it.
 - The `check` entry's types stay generic (`Param`). The driver makes an
-  instance body (`Phase::Instance`, invariant 24) from an item's checked
+  instance body (`Body::instance`, invariant 24) from an item's checked
   body for each generic instance, before the ownership passes.
 - **The ownership passes** (`src/own.rs`, docs/compiler/tir-v2.md "The
   ownership passes") run on every body the program reaches, once per

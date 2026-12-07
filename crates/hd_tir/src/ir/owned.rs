@@ -561,7 +561,7 @@ fn hoisted(b: &Body, topo: &Topology, cx: &dyn OwnCx, errs: &mut Vec<VerifyError
     }
 }
 
-/// Invariant 24: an instance body (`Phase::Instance`) holds no generic
+/// Invariant 24: an instance body ([`Body::instance`]) holds no generic
 /// form, since the emitter substitutes none. Rejected: a type naming a
 /// type parameter, a projection or an opaque result, in any column or
 /// record type word (`hd_mono::instantiate` and `close_body` close them);
@@ -570,8 +570,7 @@ fn hoisted(b: &Body, topo: &Topology, cx: &dyn OwnCx, errs: &mut Vec<VerifyError
 /// a bound at a receiver that is no trait value (`inline::rechoose`).
 /// Cost: one pass over the columns and records, an O(1) flag test a type.
 fn instance(b: &Body, cx: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
-    let instance = matches!(b.phase, Phase::Instance | Phase::Elaborated);
-    let Some(pool) = cx.pool().filter(|_| instance) else {
+    let Some(pool) = cx.pool().filter(|_| b.instance) else {
         return;
     };
     let mut bad = |inst: u32, what: String| {

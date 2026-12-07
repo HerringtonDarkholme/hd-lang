@@ -275,6 +275,7 @@ pub(crate) fn extract_subs(
         .collect();
     let mut out = Body::new(body.item, body.kind);
     out.phase = body.phase;
+    out.instance = body.instance;
     out.label = body.label.clone();
     for &l in &locals {
         let l = l as usize;

@@ -3544,7 +3544,7 @@ impl Env<'_> {
     }
 
     /// Marks `body`, about to be owned as instance `(body.item, args)`, an
-    /// instance body (`hd_tir::ir::Phase::Instance`), which holds no
+    /// instance body (`hd_tir::ir::Body::instance`), which holds no
     /// generic form (invariant 24, checked with the passes' output by
     /// `hd_tir::ir::verify_owned`): a generic item's at its type arguments, a non-generic item's own
     /// body with no copy. A generic item's own body stays checked.
@@ -3590,7 +3590,7 @@ impl Env<'_> {
         if let Ok(Some(own)) = hd_tir::ir::item_template(body) {
             *body = own;
         }
-        body.phase = hd_tir::ir::Phase::Instance;
+        body.instance = true;
     }
 
     /// Inlined body `body` of instance `(body.item, args)`, with hash

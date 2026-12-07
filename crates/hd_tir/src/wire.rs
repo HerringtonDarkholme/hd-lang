@@ -671,9 +671,15 @@ fields! {
     /// `extra`, as [`encode`] remapped it; its ID words are mapped back
     /// once the whole body is read ([`read_body`]).
     Extra: Vec<u32> = |_, e, w| { u32s(w, e.extra.iter().copied()); }, |r, _| Some(col(r));
-    /// The phase, one byte: an instance body and its item's checked body
-    /// are different bodies.
+    /// The phase, one byte.
     PhaseByte: Phase = |x, _, w| { w.u8(*x as u8); }, |r, _| Phase::from_u8(r.u8());
+    /// The instance mark, one byte, 0 or 1: an instance body and its
+    /// item's checked body are different bodies.
+    Mark: bool = |x, _, w| { w.u8(u8::from(*x)); }, |r, _| match r.u8() {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    };
     /// The constants: a count, then each type row and its 64 bits.
     Consts: Vec<(Ty, u64)> = |x, e, w| {
         w.len_of(x);
@@ -844,6 +850,7 @@ macro_rules! columns {
 columns! {
     hashed {
         phase: PhaseByte,
+        instance: Mark,
         tags: Col<Tag>,
         data: Col<[u32; 2]>,
         ty: Col<Ty>,
@@ -934,7 +941,9 @@ pub fn read_locations(bytes: &[u8], kind: bool) -> Option<Locations> {
     }
     r.u32();
     let kind = *KINDS.get(r.u8() as usize)?;
-    // phase, then tags, data, ty, extra and local_ty before local_name.
+    // phase and instance mark, then tags, data, ty, extra and local_ty
+    // before local_name.
+    r.u8();
     r.u8();
     for _ in 0..5 {
         let n = r.count();
@@ -987,9 +996,11 @@ pub fn read_closure_sources(bytes: &[u8]) -> Option<Vec<NodeIdx>> {
         r.skip(n.checked_mul(4)?);
     }
     r.u32();
+    // kind, phase and instance mark, then tags, data, ty, extra,
+    // local_ty, local_name, local_flags.
     r.u8();
     r.u8();
-    // tags, data, ty, extra, local_ty, local_name, local_flags.
+    r.u8();
     for _ in 0..7 {
         let n = r.count();
         r.skip(n.checked_mul(4)?);
@@ -1304,14 +1315,14 @@ mod tests {
         let root = b.close_block(blk, None, Ty::NEVER, n);
         let mut body = b.finish(root, &[]).expect("verifies");
         let checked = write_body(&body, &pool, &paths, &syms).expect("wire");
-        body.phase = crate::ir::Phase::Instance;
+        body.instance = true;
         let bytes = write_body(&body, &pool, &paths, &syms).expect("wire");
         assert_ne!(tir_hash(&bytes), tir_hash(&checked));
         let back = read_body(&bytes, &pool, &paths, &syms).expect("read");
-        assert_eq!(back.phase, crate::ir::Phase::Instance);
+        assert!(back.instance);
         assert_eq!(
-            read_body(&checked, &pool, &paths, &syms).map(|b| b.phase),
-            Some(crate::ir::Phase::Checked)
+            read_body(&checked, &pool, &paths, &syms).map(|b| b.instance),
+            Some(false)
         );
     }
 
@@ -1432,6 +1443,7 @@ mod tests {
             origin: 3,
             expand: true,
         }];
+        body.instance = true;
         body.exit_drops = vec![(SubId::from_raw(0), LocalId::from_raw(0))];
         body.storage = vec![(SubId::from_raw(0), LocalId::from_raw(0), Storage::Cell)];
         body.cancel = vec![(1, 2)];
@@ -1451,10 +1463,10 @@ mod tests {
         assert_eq!(
             (checked.len(), hex(&checked), owned.len(), hex(&owned)),
             (
-                312,
-                "14b94fc0cc3bf828799e020a1045c424".to_owned(),
-                534,
-                "c6dc07d5d5dc7cd87b830644b45f6212".to_owned()
+                313,
+                "8c340fdc9095de6178c63f7a2b729af5".to_owned(),
+                535,
+                "9d3aa156c0b42c52c9a14fde7e7692a0".to_owned()
             )
         );
     }
