@@ -6173,12 +6173,23 @@ impl Ck<'_, '_> {
                                 | (Tag::NewMap, SyntaxKind::MapExpr)
                         ) && self.b.body().record(self.b.body().data[i][1]).is_empty();
                     if !reported || empty_collection {
-                        // An operator's right operand gets no expected type
-                        // (`expr.op.left-dispatch.right-type.tie`): name it,
-                        // since that is why nothing solved it (#2749).
                         let tree = &self.cx.src.parse.tree;
-                        let op = tree.parent(at).map(|p| tree.node(p));
-                        let msg = match op {
+                        let parent = tree.parent(at).map(|p| tree.node(p));
+                        // A `void` function drops its body's last value.
+                        let void_fn = fun
+                            .filter(|_| self.infer.resolve(pool, ret) == Ty::VOID)
+                            .map(hd_syntax::NodeRef::index);
+                        // An empty `{}` whose value is dropped is the empty
+                        // block of another language; hd's no-op body is
+                        // `pass` (`grammar.suite.nonempty`).
+                        let no_op = empty_collection
+                            && node.kind() == SyntaxKind::MapExpr
+                            && parent.is_some_and(|p| {
+                                p.kind() == SyntaxKind::ExprStmt
+                                    && value_dropped(tree, p.index(), void_fn)
+                            });
+                        let msg = match parent {
+                            _ if no_op => "`{}` is an empty map, not an empty block; write `pass` for a body that does nothing".to_owned(),
                             Some(op)
                                 if Self::left_binary(op.kind())
                                     && op.children().last().map(hd_syntax::NodeRef::index)
@@ -6193,6 +6204,14 @@ impl Ck<'_, '_> {
                             _ => "annotate this value's type".to_owned(),
                         };
                         self.err(Code::CannotInferType, node, &msg);
+                        if no_op {
+                            let span = self.cx.src.span(node);
+                            self.diags.add_fix(
+                                "write `pass`",
+                                hd_diag::FixSafety::Exact,
+                                &[(span, "pass")],
+                            );
+                        }
                         reported = true;
                     }
                 }
@@ -6384,5 +6403,58 @@ impl hd_types::TyMap for Zonk<'_, '_, '_> {
     }
     fn row(&mut self, r: RowId) -> RowId {
         self.0.zonk_row(r)
+    }
+}
+
+/// Whether statement `stmt`'s value is dropped: it is not its block's last
+/// statement, or the block is a loop's body or the body of `void_fn` (a
+/// `void` function), or it ends an `if` or `match` arm whose expression is
+/// itself dropped. A block's last statement is otherwise its value (a
+/// `let`'s, an argument's, a function's result).
+/// Cost: the nesting depth, on an error only.
+fn value_dropped(
+    tree: &hd_syntax::GreenTree,
+    mut stmt: hd_base::NodeIdx,
+    void_fn: Option<hd_base::NodeIdx>,
+) -> bool {
+    let kind = |n: hd_base::NodeIdx| tree.node(n).kind();
+    loop {
+        let Some(block) = tree.parent(stmt).filter(|&b| kind(b) == SyntaxKind::Block) else {
+            return false;
+        };
+        if tree
+            .node(block)
+            .children()
+            .last()
+            .map(hd_syntax::NodeRef::index)
+            != Some(stmt)
+        {
+            return true;
+        }
+        let Some(mut owner) = tree.parent(block) else {
+            return false;
+        };
+        if Some(owner) == void_fn {
+            return true;
+        }
+        match kind(owner) {
+            SyntaxKind::WhileExpr | SyntaxKind::ForExpr => return true,
+            SyntaxKind::IfExpr => {}
+            SyntaxKind::ElseClause | SyntaxKind::ElseIfClause | SyntaxKind::MatchArm => {
+                match tree.parent(owner) {
+                    Some(o) if matches!(kind(o), SyntaxKind::IfExpr | SyntaxKind::MatchExpr) => {
+                        owner = o;
+                    }
+                    _ => return false,
+                }
+            }
+            _ => return false,
+        }
+        // The `if` or `match` is dropped when it stands as a statement.
+        stmt = match tree.parent(owner) {
+            Some(p) if kind(p) == SyntaxKind::ExprStmt => p,
+            Some(p) if kind(p) == SyntaxKind::Block => owner,
+            _ => return false,
+        };
     }
 }

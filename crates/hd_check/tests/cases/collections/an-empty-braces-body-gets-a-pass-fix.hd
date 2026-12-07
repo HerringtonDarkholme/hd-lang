@@ -1,0 +1,53 @@
+# @dump: diagnostics fixed
+# expected: a `{}` whose value is dropped (a statement, a loop body, an arm or branch of a match or `if` that is itself dropped, a `void` function's last statement) says it is an empty map and gets the exact `pass` fix; a `{}` whose value is used (a `let`'s match, a closure's result) keeps the plain message
+enum Light:
+    Red
+    Green
+
+fn arm(x: i32?) -> void:
+    match x:
+        .Some(v) => println("$v")
+        .None => {}
+
+fn suite(x: i32) -> void:
+    if x > 0:
+        {}
+    else:
+        println("neg")
+    while x > 10:
+        {}
+
+fn for_body(x: i32) -> void:
+    for i in 0..x:
+        {}
+
+fn nested(x: i32, l: Light) -> void:
+    match l:
+        .Red =>
+            if x > 1:
+                {}
+            else:
+                println("one")
+        .Green => println("g")
+
+fn else_arm(x: i32) -> void:
+    if x > 1:
+        println("big")
+    else:
+        {}
+
+fn closure() -> void:
+    let f = fn(): {}
+    f()
+    println("done")
+
+fn valued(l: Light) -> void:
+    let m = match l:
+        .Red => {}
+        .Green => {}
+    let n = {}
+
+fn typed(l: Light) -> Map[string, i32]:
+    match l:
+        .Red => {}
+        .Green => {"g": 1}
