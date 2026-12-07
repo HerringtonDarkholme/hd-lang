@@ -404,6 +404,10 @@ pub enum Helper {
     MapGrow {
         entry: map::Entry,
     },
+    /// `(map, minimum) -> map`: reserve or resize storage once.
+    MapRehash {
+        entry: map::Entry,
+    },
     /// `(map) -> map`: the map's table made its own before a change: a
     /// table it shares is copied, its entries taking their own counts.
     /// The reserved word stays 0.
@@ -2579,6 +2583,7 @@ pub fn arity(helper: &Helper) -> (usize, usize) {
         H::MapLookup { entry, probe, .. } => (2 + entry.keys, if *probe { 2 } else { 1 }),
         H::MapPut { entry } => (3 + entry.leaves.len(), 1),
         H::MapSlotNext => (3, 1),
+        H::MapRehash { .. } => (2, 1),
         H::DynSlot {
             params, results, ..
         }
@@ -2983,6 +2988,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
         Helper::MapLookup { entry, ops, probe } => map::lookup(m, entry, ops, *probe),
         Helper::MapPut { entry } => map::put(m, entry),
         Helper::MapGrow { entry } => map::grow(entry, m),
+        Helper::MapRehash { entry } => map::rehash(entry, m),
         Helper::MapUnique { entry } => map::unique(entry, m),
         Helper::MapSlotNext => map::slot_next(m),
         Helper::DynSlot {

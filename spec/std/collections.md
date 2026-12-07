@@ -624,7 +624,7 @@ fn tally(words: List[string]) -> Map[string, usize]:
 
 | Receiver | Methods |
 | --- | --- |
-| `Map[K, V]` | `get_or_insert(&mut self, key: K, default: V) -> &mut V`; `contains_key(&self, key: K) -> bool`; `keys(&self) -> MapKeys[K, V]`; `values(&self) -> MapValues[K, V]`; `is_empty(&self) -> bool`; `entries(&self) -> List[(K, V)]` |
+| `Map[K, V]` | `with_capacity(capacity: usize) -> Map[K, V]`; `reserve(&mut self, additional: usize) -> void`; `get_or_insert(&mut self, key: K, default: V) -> &mut V`; `contains_key(&self, key: K) -> bool`; `keys(&self) -> MapKeys[K, V]`; `values(&self) -> MapValues[K, V]`; `is_empty(&self) -> bool`; `entries(&self) -> List[(K, V)]` |
 | `Map[K, usize]` | `most_common(&self, n: usize) -> List[(K, usize)]` |
 
 > **Note.** Built-in map loops borrow entry slots: shared loops bind
@@ -675,6 +675,11 @@ fn tally(words: List[string]) -> Map[string, usize]:
 
 14. r[std-collections.map.keys.cursor-type] `std.collections` declares `MapKeys[K < Eq & Hash, V]` with private fields and implementing `Iterator[K]`.
 15. r[std-collections.map.values.cursor-type] `std.collections` declares `MapValues[K < Eq & Hash, V]` with private fields and implementing `Iterator[V]`.
+
+16. r[std-collections.map.with-capacity] `with_capacity(capacity)` returns an empty map whose first `capacity` new entries need no growth.
+17. r[std-collections.map.reserve] `reserve(additional)` preserves every entry and reserves room for at least `additional` new entries without growth, including after removals.
+18. r[std-collections.map.reserve-copy] `reserve` leaves other copies unchanged and makes shared storage unique before rebuilding.
+19. r[std-collections.map.reserve-overflow] A capacity request exceeding the address space or heap panics in every build profile. Panic: `heap-exhausted`.
 
 > **Why.** `keys` and `values` follow Rust's lazy cursor shape, preserving hd's copying snapshot iteration.
 > `entries` remains a list for sorting or indexing. `most_common` is
@@ -991,7 +996,7 @@ fn visits() -> Map[string, usize]:
 7. r[std-collections.map.insert-clear.cost] `insert` has the map's usual lookup and copy-on-write costs; `clear` takes constant time plus any final entry releases.
 
 > **Why.** The insertion result and retained stored key follow Rust's `HashMap::insert`.
-> `Map` has copy-on-write value semantics and exposes no capacity reservation, so clearing replaces this value with an empty map.
+> `Map` has copy-on-write value semantics, so clearing replaces a nonempty value with an empty map.
 
 ## Set Operations
 

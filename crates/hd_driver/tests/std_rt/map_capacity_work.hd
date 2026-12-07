@@ -1,0 +1,24 @@
+# Work-count input; the Rust test substitutes SIZE and MODE.
+use std.testing.assert_equal
+
+SIZE := 1000
+MODE := "__MODE__"
+
+pub fn main() -> void $ Console:
+    let mut items: Map[usize, string] = {}
+    if MODE == "capacity" || MODE == "removed" || MODE == "shared":
+        items = Map::with_capacity(SIZE)
+    if MODE == "removed":
+        for key in 0..SIZE:
+            items[key] = "old"
+        for key in 0..SIZE:
+            _ := items.remove(key)
+    if MODE == "shared":
+        saved := items
+        items.reserve(SIZE)
+        assert_equal(saved.len(), 0)
+    else if MODE != "empty" && MODE != "capacity":
+        items.reserve(SIZE)
+    for key in 0..SIZE:
+        items[key] = "value"
+    println(items.len())

@@ -1,0 +1,12 @@
+# test: Map.with_capacity returns an empty, normally usable map
+# Spec std/collections Map Methods: std-collections.map.with-capacity.
+tests:
+    it("starts empty for zero and nonzero capacity"):
+        for capacity in [0, 1, 4, 5, 100]:
+            let mut values: Map[usize, string] = Map::with_capacity(capacity)
+            assert_equal(values.len(), 0)
+            for key in 0..capacity:
+                values[key] = "value"
+            assert_equal(values.len(), capacity)
+            for key in 0..capacity:
+                assert_equal(values.get(key), .Some("value"))
