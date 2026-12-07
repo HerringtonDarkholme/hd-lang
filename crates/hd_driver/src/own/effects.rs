@@ -118,6 +118,9 @@ impl OwnCx for View<'_, '_> {
     fn holds_ref(&self, ty: Ty) -> bool {
         OwnCx::holds_ref(self.env, self.ty(ty))
     }
+    fn holds_local_ref(&self, ty: Ty) -> bool {
+        OwnCx::holds_local_ref(self.env, self.ty(ty))
+    }
     fn counted_refs_only(&self, ty: Ty) -> bool {
         OwnCx::counted_refs_only(self.env, self.ty(ty))
     }

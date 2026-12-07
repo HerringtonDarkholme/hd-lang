@@ -82,9 +82,11 @@ use hd_base::SliceSort as _;
 mod place_index;
 use hd_types::{Ty, TyData, TyList};
 
-/// Verifies a body after the ownership passes: the structural invariants,
-/// invariant 23 ([the module](self)) and, on an instance body, 24
-/// ([`instance`]), with the facts `cx` gives the passes.
+/// Verifies a body after the ownership passes, or after elaboration
+/// (`own::elaborate`) and the lowerings after it: the structural
+/// invariants, invariant 23 ([the module](self)), on an instance body 24
+/// ([`instance`]), and on an elaborated one 25 ([`lowered`]), with the
+/// facts `cx` gives the passes.
 #[must_use]
 pub fn verify_owned(b: &Body, cx: &dyn OwnCx) -> Vec<VerifyError> {
     let topo = Topology::new(b);
@@ -130,21 +132,6 @@ pub fn verify_owned(b: &Body, cx: &dyn OwnCx) -> Vec<VerifyError> {
     binding_locals(&cx, own, &mut errs);
     borrowed_wrappers(b, &forwarding, &mut errs);
     Balance::new(b, &topo, own, &neutral_stores).walk(&mut errs);
-    errs
-}
-
-/// Verifies an elaborated body (`Phase::Elaborated`, `own::elaborate`)
-/// against the contract its phase defines: the structural invariants and
-/// the lowered-TIR contract, invariant 25 ([`lowered`]). Whatever the body
-/// is an instance of, and whatever the passes proved before elaboration,
-/// which [`verify_owned`] checks then. A body in another phase has only
-/// its structure checked. O(instructions + chain rows).
-#[must_use]
-pub fn verify_elaborated(b: &Body) -> Vec<VerifyError> {
-    let mut errs = verify_structure(b);
-    if b.phase == Phase::Elaborated {
-        lowered(b, &Topology::new(b), &mut errs);
-    }
     errs
 }
 
@@ -540,7 +527,9 @@ fn hoisted(b: &Body, topo: &Topology, cx: &dyn OwnCx, errs: &mut Vec<VerifyError
                 match tag {
                     Tag::Read if xw == ReadMode::Move as u32 && covers && !temp => Some("moves it"),
                     Tag::Read if covers && kept[xi] => Some("copies it"),
-                    Tag::Store | Tag::Drop if covers && !temp => Some("writes it"),
+                    Tag::Store | Tag::Drop if covers && !temp && !leaves_loop(b, topo, x, l) => {
+                        Some("writes it")
+                    }
                     Tag::Ref if (covers || below) && !temp && !elem_ref => {
                         Some("takes a reference to it")
                     }
@@ -558,6 +547,44 @@ fn hoisted(b: &Body, topo: &Topology, cx: &dyn OwnCx, errs: &mut Vec<VerifyError
                 break;
             }
         }
+    }
+}
+
+/// Whether every path from `x`, in loop `l`, leaves `l` without going round
+/// again: the statements after `x` in its block are leaves (no blocks, no
+/// suspension), and the last is a `Return` or a `Break` of `l` or of a
+/// label outside it. A write there, such as an exit's `Drop`
+/// (`own::elaborate`), meets no later iteration of a check hoisted out of
+/// `l`. Cost: the length of the block's rest.
+fn leaves_loop(b: &Body, topo: &Topology, x: u32, l: u32) -> bool {
+    let at = topo.blk[x as usize];
+    if at == NONE {
+        return false;
+    }
+    let rest = &b.record(b.data[at as usize][0])[topo.pos[x as usize] as usize + 1..];
+    let Some((&end, between)) = rest.split_last() else {
+        return false;
+    };
+    let leaf = |y: u32| {
+        charge(1);
+        topo.first[y as usize] == y
+            && !b.tags[y as usize].is_await()
+            && b.tags[y as usize] != Tag::Block
+    };
+    if !between.iter().all(|&y| leaf(y)) {
+        return false;
+    }
+    match b.tags[end as usize] {
+        Tag::Return => true,
+        Tag::Break => b
+            .label_inst
+            .get(b.data[end as usize][0] as usize)
+            .is_some_and(|&target| target == l || target < topo.first[l as usize] || target > l),
+        Tag::Continue => b
+            .label_inst
+            .get(b.data[end as usize][0] as usize)
+            .is_some_and(|&target| target < topo.first[l as usize] || target > l),
+        _ => false,
     }
 }
 
@@ -1648,7 +1675,18 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
             *lent = crate::own::return_loan::lent_drop(b, cx.topo, &starts, source, i);
         }
     }
-    let domains = borrow_domains(cx, &bit, &holds, &root_uses, at.len());
+    let carries = loan_carriers(b, own, &bit);
+    // A root use that accesses no place uses the root through an operand,
+    // which must carry a loan: an owned copy read out of it uses nothing.
+    let mut ops = Vec::new();
+    root_uses.retain(|&(i, _)| {
+        cx.places[i as usize].is_some() || {
+            operands(b, i as usize, &mut ops);
+            ops.iter()
+                .any(|o| carries.get(o.value as usize) == Some(&true))
+        }
+    });
+    let domains = borrow_domains(cx, &bit, &carries, &holds, &root_uses, at.len());
     let number = vec![NONE; at.len()];
     let mut walk = Live {
         record: true,
@@ -1664,6 +1702,7 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
         frame,
         by_ref,
         bit,
+        carries,
         at,
         holds,
         inside,
@@ -1691,11 +1730,33 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
     errs.append(&mut walk.errs);
 }
 
+/// Per value: whether it can carry a loan, so that a use of it keeps
+/// borrows live: a borrow, a borrowed coercion of one, or a value whose
+/// type may hold a local reference ([`OwnCx::holds_local_ref`]). As in
+/// NLL, a use keeps live only the regions in the used value's type: a
+/// scalar read through a borrow, or a copy of a function value, lives on
+/// nothing ([`expand_borrow`]). One type query per distinct type.
+fn loan_carriers(b: &Body, own: &dyn OwnCx, bit: &[u32]) -> Vec<bool> {
+    let mut by_type = hd_base::HashMap::default();
+    (0..b.len())
+        .map(|i| {
+            charge(1);
+            bit[i] != NONE
+                || b.is_borrowed_coercion(u32_of(i))
+                || *by_type
+                    .entry(b.ty[i])
+                    .or_insert_with(|| own.holds_local_ref(b.ty[i]))
+        })
+        .collect()
+}
+
 /// One node of the borrow-dependency graph, shared by domain discovery
 /// and the backward transfer. A parameter join contributes its leaf reads.
+/// A value that carries no loan ([`loan_carriers`]) ends the walk.
 fn expand_borrow(
     cx: &Cx<'_>,
     bit: &[u32],
+    carries: &[bool],
     holds: &[u32],
     x: u32,
     pending: &mut Vec<u32>,
@@ -1705,6 +1766,9 @@ fn expand_borrow(
     let i = x as usize;
     if bit[i] != NONE {
         add(bit[i]);
+    }
+    if !carries[i] {
+        return;
     }
     if let Some(&local) = cx.reference_roots.get(i)
         && local != NONE
@@ -1739,6 +1803,7 @@ fn expand_borrow(
 fn borrow_domains(
     cx: &Cx<'_>,
     bit: &[u32],
+    carries: &[bool],
     holds: &[u32],
     root_uses: &[(u32, u32)],
     facts: usize,
@@ -1790,7 +1855,7 @@ fn borrow_domains(
             }
             charge(1);
             seen[i] = stamp;
-            expand_borrow(cx, bit, holds, x, &mut pending, &mut add);
+            expand_borrow(cx, bit, carries, holds, x, &mut pending, &mut add);
         }
         row.sort_stable();
     }
@@ -1830,6 +1895,8 @@ struct Live<'a> {
     by_ref: Vec<bool>,
     /// Each borrow's bit, or `NONE`, and each bit's borrow.
     bit: Vec<u32>,
+    /// [`loan_carriers`].
+    carries: Vec<bool>,
     at: Vec<u32>,
     holds: Vec<u32>,
     /// Per instruction, the bits of the borrows inside the blocks it runs.
@@ -2138,6 +2205,7 @@ impl Backward for Live<'_> {
             expand_borrow(
                 self.cx,
                 &self.bit,
+                &self.carries,
                 &self.holds,
                 value,
                 &mut pending,
@@ -2220,52 +2288,34 @@ struct Balance<'a> {
     /// the passes own: a counted type's, or one a cell may hold.
     exit: Vec<bool>,
     owned: Vec<bool>,
-    /// Each `If` an elaborated drop runs under (`own::elaborate`): its
-    /// condition reads local `l`'s whole drop flag and its first block
-    /// drops all of `l`. The flag is clear only where `l` holds nothing,
-    /// so `l` is empty on both paths out.
-    flag_drops: hd_base::HashMap<u32, usize>,
+    /// Each drop flag's move path ([`flag_places`]). A flag is clear only
+    /// where its path holds nothing, so the path is empty on the arm of an
+    /// `If` on the flag that it is clear on: a local's hold follows its
+    /// drop flag, under an elaborated drop (`own::elaborate`) or any other.
+    flag_places: hd_base::HashMap<u32, u32>,
     ops: Vec<crate::own::Operand>,
     reported: Vec<bool>,
     errs: Vec<VerifyError>,
 }
 
-/// [`Balance::flag_drops`]. Cost: two passes over the instructions.
-fn flag_drops(b: &Body) -> hd_base::HashMap<u32, usize> {
-    let whole_local = |word: u32| {
-        let v = b.view(word);
-        v.whole().then(|| v.local()).flatten()
-    };
-    let mut flag_of = hd_base::HashMap::<u32, u32>::default();
+/// [`Balance::flag_places`]: each drop flag local, by number, and the
+/// place word of the move path its `FlagSet`s and `FlagClear`s keep
+/// (`own::drop_flags`); a flag that keeps two paths keeps none. Cost: one
+/// pass over the instructions.
+fn flag_places(b: &Body) -> hd_base::HashMap<u32, u32> {
+    let mut out = hd_base::HashMap::<u32, u32>::default();
+    let mut mixed = Vec::new();
     for i in 0..b.len() {
-        if matches!(b.tags[i], Tag::FlagSet | Tag::FlagClear)
-            && let Some(l) = whole_local(b.data[i][0])
-        {
-            flag_of.insert(b.data[i][1], l);
+        charge(1);
+        if matches!(b.tags[i], Tag::FlagSet | Tag::FlagClear) {
+            let [word, flag] = b.data[i];
+            if *out.entry(flag).or_insert(word) != word {
+                mixed.push(flag);
+            }
         }
     }
-    let mut out = hd_base::HashMap::default();
-    if flag_of.is_empty() {
-        return out;
-    }
-    for i in (0..b.len()).filter(|&i| b.tags[i] == Tag::If) {
-        let [c, w] = b.data[i];
-        let flag = (b.tags.get(c as usize) == Some(&Tag::Read))
-            .then(|| b.data[c as usize][0])
-            .filter(|word| word & place::BARE_LOCAL != 0);
-        let Some(&l) = flag.and_then(|word| flag_of.get(&(word & !place::BARE_LOCAL))) else {
-            continue;
-        };
-        let Some(&then) = b.record(w).first() else {
-            continue;
-        };
-        if b.tags.get(then as usize) == Some(&Tag::Block)
-            && b.record(b.data[then as usize][0]).iter().any(|&x| {
-                b.tags[x as usize] == Tag::Drop && whole_local(b.data[x as usize][0]) == Some(l)
-            })
-        {
-            out.insert(u32_of(i), l as usize);
-        }
+    for flag in mixed {
+        out.remove(&flag);
     }
     out
 }
@@ -2368,11 +2418,7 @@ impl<'a> Balance<'a> {
             empty_variants: std::cell::OnceCell::new(),
             exit: vec![false; b.local_ty.len()],
             owned: held,
-            flag_drops: if b.phase == Phase::Elaborated {
-                flag_drops(b)
-            } else {
-                hd_base::HashMap::default()
-            },
+            flag_places: flag_places(b),
             ops: Vec::new(),
             reported: vec![false; n],
             errs: Vec::new(),
@@ -2701,6 +2747,29 @@ impl<'a> Balance<'a> {
         );
     }
 
+    /// Slot `s` of the value or local at `root` is taken, and with it
+    /// every slot under it: theirs are the slots after it whose places
+    /// extend its place, since a key's slots
+    /// run in the order of their projections ([`Slots`]). Taking the
+    /// slots under a taken one keeps a path's state in one form, so the
+    /// union at a join still covers what each path took: one path that
+    /// drops `.0` and one that drops each field of `.0` both leave `.0`'s
+    /// fields taken. Cost: the slots under `s`.
+    fn take_held(&self, st: &mut Set, root: u32, s: u32) {
+        let b = self.b;
+        let steps = |w: u32| {
+            let view = b.view(w);
+            &b.extra[view.from as usize..view.to as usize]
+        };
+        let path = steps(self.slots.word[s as usize]);
+        self.put_held(st, s, false);
+        let end = self.part_slots(root).end;
+        for q in (s + 1..end).take_while(|&q| steps(self.slots.word[q as usize]).starts_with(path))
+        {
+            self.put_held(st, q, false);
+        }
+    }
+
     /// Instruction `x` takes a part of value `v`: an error after its
     /// consumer or its drop, unless only parts went before. The value stays
     /// owned while the parts taken on the path leave a counted leaf.
@@ -2718,7 +2787,7 @@ impl<'a> Balance<'a> {
         let s = self.slots.of[x as usize];
         if s != NONE {
             self.put_slot(st, s, true);
-            self.put_held(st, s, false);
+            self.take_held(st, v, s);
         }
         let rest = self.rest(v, self.b.ty[v as usize], st);
         self.put(st, 0, k, rest);
@@ -2734,7 +2803,7 @@ impl<'a> Balance<'a> {
             return;
         }
         self.put_slot(st, s, true);
-        self.put_held(st, s, false);
+        self.take_held(st, u32_of(self.b.len() + l), s);
         if !self.rest(u32_of(self.b.len() + l), self.b.local_ty[l], st) {
             self.set_full(st, l, false);
         }
@@ -2775,6 +2844,52 @@ impl<'a> Balance<'a> {
                 x,
                 format!("local ${l} may hold a value at the exit, which does not drop it"),
             );
+        }
+    }
+
+    /// Arm `blk` of `If` `x`: when `x` tests a drop flag and `blk` is the
+    /// arm it is clear on, the flag's move path holds nothing there: all of
+    /// its local, or the part slots under its path.
+    fn flag_clear(&mut self, x: u32, blk: u32, st: &mut Set) {
+        let b = self.b;
+        let [c, w] = b.data[x as usize];
+        let r = b.record(w);
+        let (then, other) = (
+            r.first().copied().unwrap_or(NONE),
+            r.get(1).copied().unwrap_or(NONE),
+        );
+        if then == other || blk != other {
+            return;
+        }
+        let Some(c) = Ref(c).as_inst().map(|c| c.0 as usize) else {
+            return;
+        };
+        let flag = b
+            .data
+            .get(c)
+            .map(|d| d[0])
+            .filter(|&word| b.tags[c] == Tag::Read && word & place::BARE_LOCAL != 0);
+        let Some(&word) = flag.and_then(|f| self.flag_places.get(&(f & !place::BARE_LOCAL))) else {
+            return;
+        };
+        let view = b.view(word);
+        let Some(l) = view.local() else {
+            return;
+        };
+        let l = l as usize;
+        if view.whole() {
+            self.set_full(st, l, false);
+            return;
+        }
+        let path = &b.extra[view.from as usize..view.to as usize];
+        for s in self.part_slots(u32_of(b.len() + l)) {
+            let slot = b.view(self.slots.word[s as usize]);
+            if b.extra[slot.from as usize..slot.to as usize].starts_with(path) {
+                self.put_held(st, s, false);
+            }
+        }
+        if !self.rest(u32_of(b.len() + l), b.local_ty[l], st) {
+            self.set_full(st, l, false);
         }
     }
 
@@ -2883,6 +2998,10 @@ impl Forward for Balance<'_> {
     }
 
     fn case(&mut self, b: &Body, x: u32, blk: u32, s: &mut BitArena, st: usize) {
+        if b.tags[x as usize] == Tag::If {
+            self.flag_clear(x, blk, s.row_mut(st));
+            return;
+        }
         if b.tags[x as usize] != Tag::SwitchTag {
             return;
         }
@@ -2906,9 +3025,6 @@ impl Forward for Balance<'_> {
             self.put(st, 1, k, false);
             self.put(st, 2, k, false);
             self.hold_parts(st, x, true);
-        }
-        if let Some(&l) = self.flag_drops.get(&x) {
-            self.set_full(s.row_mut(st), l, false);
         }
     }
 
@@ -3383,8 +3499,9 @@ mod sub_body_metadata_tests {
         bit[inside.0 as usize] = 1;
         let mut holds = vec![NONE; body.local_ty.len()];
         holds[binding.idx()] = outside.0;
+        let carries = vec![true; body.len()];
         assert_eq!(
-            borrow_domains(&cx, &bit, &holds, &[], 2),
+            borrow_domains(&cx, &bit, &carries, &holds, &[], 2),
             [vec![0], vec![0, 1]]
         );
         Ok(())

@@ -29,8 +29,8 @@ pub(crate) use copy::{
 };
 pub use lift::{Lifting, function_template, item_template, scopes as local_function_scopes};
 pub use nest::{Nest, buckets, csr};
+pub use owned::verify_owned;
 pub(crate) use owned::{owned_guard, param_flag_starts};
-pub use owned::{verify_elaborated, verify_owned};
 pub use root::{RootTables, root_places};
 pub use slots::{Loc, Role, Word, slot_words, slots};
 pub use stores::LocalStores;

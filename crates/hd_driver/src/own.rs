@@ -1452,6 +1452,10 @@ impl OwnCx for Env<'_> {
             && hd_layout::facts::lending_types(&self.run.pool, self, from, to)
     }
 
+    fn holds_local_ref(&self, ty: Ty) -> bool {
+        self.ref_facts(ty).local
+    }
+
     fn counted_refs_only(&self, ty: Ty) -> bool {
         // A type of counted references: what `holds_ref` finds with each
         // counted `Ref` taken out holds none.
@@ -1621,6 +1625,7 @@ impl TypeTable {
                 holds: true,
                 only_counted: false,
                 counted: false,
+                local: true,
             },
             |f| f.refs,
         )
@@ -1689,6 +1694,11 @@ pub struct RefFacts {
     /// It holds a counted `Ref` ([`OwnCx::counted_refs_only`] with
     /// `only_counted`).
     pub counted: bool,
+    /// It may hold a local reference ([`OwnCx::holds_local_ref`]): `holds`
+    /// but for a function value, which never captures one
+    /// (`ref.local.escape.fn-capture`) or returns one without a source
+    /// (`ref.local.escape.fn-value-result`), and for a counted `Ref`.
+    pub local: bool,
 }
 
 impl RefFacts {
@@ -1697,6 +1707,7 @@ impl RefFacts {
         holds: false,
         only_counted: true,
         counted: false,
+        local: false,
     };
 
     /// The facts of a value holding values of `self` and of `other`.
@@ -1705,6 +1716,7 @@ impl RefFacts {
             holds: self.holds || other.holds,
             only_counted: self.only_counted && other.only_counted,
             counted: self.counted || other.counted,
+            local: self.local || other.local,
         }
     }
 }
@@ -1732,24 +1744,31 @@ fn ref_facts_of(
             holds: true,
             only_counted: true,
             counted: true,
+            local: false,
         },
-        TyData::Ref { .. }
-        | TyData::TraitValue { .. }
-        | TyData::Fn { .. }
-        | TyData::Closure { .. } => RefFacts {
+        TyData::Fn { .. } => RefFacts {
             holds: true,
             only_counted: false,
             counted: false,
+            local: false,
+        },
+        TyData::Ref { .. } | TyData::TraitValue { .. } | TyData::Closure { .. } => RefFacts {
+            holds: true,
+            only_counted: false,
+            counted: false,
+            local: true,
         },
         TyData::Adt(AdtId::Declared(def), args) if def == ptr => RefFacts {
             holds: true,
             only_counted: false,
+            local: true,
             ..all(pool.list_items(args))
         },
         TyData::Adt(_, l) => all(pool.list_items(l)),
 
         TyData::Param(..) => RefFacts {
             only_counted: false,
+            local: true,
             ..RefFacts::NONE
         },
         _ => RefFacts::NONE,
@@ -2332,12 +2351,13 @@ impl Env<'_> {
         if self.run.level == hd_base::OptLevel::Optimized {
             hd_tir::own::tail::mark(&mut body, self);
         }
-        // The form a backend emits and the store keeps, held to its
-        // phase's contract (`hd_tir::ir::verify_elaborated`), so a lowering
-        // that breaks invariant 25 fails the cold build, not only a warm
-        // one that takes the body from the store (#2860).
+        // The form a backend emits and the store keeps, held to the owned
+        // verifier as the passes' output is, with the elaborated phase's
+        // own contract, invariant 25: a lowering that breaks either fails
+        // the cold build, not only a warm one that takes the body from the
+        // store (#2860, #2861).
         if self.run.verifies_own() {
-            let errs = hd_tir::ir::verify_elaborated(&body);
+            let errs = hd_tir::ir::verify_owned(&body, self);
             self.verified(&body, "the elaborated form", &errs)?;
             lock(&self.run.counters).elaborated_verified += 1;
         }
@@ -2352,20 +2372,10 @@ impl Env<'_> {
         what: &str,
         errs: &[hd_tir::ir::VerifyError],
     ) -> StageResult<()> {
-        let Some(e) = errs.first() else {
-            return Ok(());
-        };
-        Err(NotImplemented::bug(
-            Stage::Collect,
-            format!(
-                "{what} for `{}` fails invariant {} at %{}: {} ({} findings)",
-                self.run.names().path(body.item),
-                e.invariant,
-                e.inst,
-                e.what,
-                errs.len()
-            ),
-        ))
+        match finding(&self.run.names().path(body.item), what, errs) {
+            Some(text) => Err(NotImplemented::bug(Stage::Collect, text)),
+            None => Ok(()),
+        }
     }
 
     /// The copy verifier's findings in `body` (#1295): the build fails on
@@ -5045,7 +5055,20 @@ impl Run<'_> {
     /// for collection, an item's own in its lazy body.
     fn take_stored(&self, p: &ProgramTables, n: Node, (body, hash, named): Stored) {
         #[cfg(feature = "testing")]
-        test_hooks::verify_stored(self, p, &body);
+        let armed = test_hooks::verify_stored(self, p, &body);
+        #[cfg(not(feature = "testing"))]
+        let armed = false;
+        // A verifying build holds a stored body to the verifier its cold
+        // build passed, so a store or wire fault fails it as a cold one
+        // would (#2861); `Collect` fails with the first finding.
+        if armed || self.verifies_own() {
+            let errs = self.with_env(p, |env| hd_tir::ir::verify_owned(&body, env));
+            let path = self.names().path(body.item);
+            if let Some(text) = finding(&path, "the stored form", &errs) {
+                lock(&p.bodies.own_error).get_or_insert(text);
+            }
+            lock(&self.counters).stored_verified += 1;
+        }
         if n.1 != TyList::EMPTY {
             let body = std::sync::Arc::new(body);
             keep_wire(p, &body, Some(&body), named);
@@ -5158,6 +5181,19 @@ struct OwnedProbe {
 }
 
 /// A stored owned form: the body, its hash, and its bytes' [`Named`].
+/// A verifier's first finding of `errs` in the body at `path`, the form
+/// `what` names, as an internal error's text; `None` without one.
+fn finding(path: &str, what: &str, errs: &[hd_tir::ir::VerifyError]) -> Option<String> {
+    let e = errs.first()?;
+    Some(format!(
+        "{what} for `{path}` fails invariant {} at %{}: {} ({} findings)",
+        e.invariant,
+        e.inst,
+        e.what,
+        errs.len()
+    ))
+}
+
 pub(super) type Stored = (Body, Hash128, Named);
 
 /// An owned form's wire content hash (`hd_tir::wire::content_hash`) and

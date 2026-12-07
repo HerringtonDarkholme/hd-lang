@@ -280,7 +280,8 @@ pub trait Forward {
     fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize);
     /// The operands of `x`, which runs blocks, before it runs them.
     fn enter(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize);
-    /// A switch's selected block, before any instruction in that block.
+    /// A switch's selected block, or an `If`'s (`NONE` for an absent arm),
+    /// before any instruction in that block.
     fn case(&mut self, _: &Body, _x: u32, _blk: u32, _s: &mut BitArena, _st: usize) {}
     /// `x`'s own value, where a path falls out of the blocks it runs.
     fn leave(&mut self, _: &Body, _x: u32, _s: &mut BitArena, _st: usize) {}

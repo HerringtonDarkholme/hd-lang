@@ -117,14 +117,15 @@ pub struct Counters {
     /// prefetch probed first (#2637).
     pub owned_serial_probes: usize,
     /// How many bodies' elaborated form the build verified
-    /// (`hd_tir::ir::verify_elaborated`): one per body the ownership
+    /// (`hd_tir::ir::verify_owned`): one per body the ownership
     /// passes ran on, in a build that verifies them; none in any other.
     pub elaborated_verified: usize,
     /// Ownership-pass runs with no separate Owned cache entry: supplied
     /// glue and exclusive copies. A verifying build verifies these too.
     pub uncached_owned: usize,
-    /// How many owned bodies taken from the store were verified, in a
-    /// build a test armed to (`testing::verify_stored_bodies`).
+    /// How many owned bodies taken from the store were verified: each, in
+    /// a build that verifies the ownership passes or one a test armed to
+    /// (`testing::verify_stored_bodies`).
     pub stored_verified: usize,
     /// The bodies a release walk decoded from their stored inlined form
     /// because their component's passes ran, by item path, sorted
