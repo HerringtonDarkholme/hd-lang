@@ -14,7 +14,7 @@ use std.text.r
 pub type Decimal(f64)
 
 impl Serialize for Decimal:
-    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         value := f64(*self)
         if value.floor() == value: out.uint(u64(value)) else: out.float(value)
 
