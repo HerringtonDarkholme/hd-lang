@@ -1,0 +1,53 @@
+use pkg.durable.{step, step_key}
+use std.encoding.{Deserialize, Serialize}
+use std.http.{Http, Request}
+use std.task.{Backoff, apply, retry}
+use std.time.{Clock, h, sleep}
+use std.url.Url
+
+@derive(Serialize, Deserialize, Eq, Debug)
+struct Receipt:
+    id: string
+    cents: i64
+
+# One HTTP exchange, keyed by the step it runs in when there is one.
+fn post!(path: string, body: string) -> Result[string, string] $ Http:
+    url := Url::parse("https://shop.example.com/$path").map_err(fn(e): "$e")?
+    let mut request = Request::post(url).set_text(body)
+    match step_key():
+        .Some(key) => request = request.set_header(.Other("Idempotency-Key"), key)
+        .None => pass
+    response := request.send!().map_err(fn(e): "$e")?
+    response.text().map_err(fn(e): "$e")
+
+# A payment is two requests that must repeat together: create, then confirm.
+# The step records only the receipt; a resume never charges twice.
+fn charge!(order: string, cents: i64) -> Result[Receipt, string] $ Http:
+    step!("charge $order"):
+        intent := post!("intents", "$order $cents")?
+        _ := post!("intents/$intent/confirm", "")?
+        .Ok(Receipt { id: intent, cents: cents })
+
+# A step around a retry policy: the attempts are inside the step, so a
+# resume after the step completed does not retry again.
+fn report!(day: string) -> Result[string, string] $ Http + Clock:
+    step!("report $day"):
+        apply!(retry(Backoff { attempts: 5 })):
+            post!("reports", day)
+
+# An agent loop: one step per turn, named by its index.
+fn agent!(task: string) -> Result[string, string] $ Http:
+    let mut context = task
+    for turn in 0..10:
+        answer := step!("turn $turn"):
+            post!("model", context)
+        reply := answer?
+        context = "$context\n$reply"
+    .Ok(context)
+
+pub fn main!() -> Result[void, string] $ Console + Http + Clock:
+    receipt := charge!("order 42", 1999)?
+    sleep!(h(24)) # a durable timer, outside any step
+    _ := report!("2026-12-07")?
+    println("charged ${receipt.id}; ${agent!("summarize")?}")
+    .Ok(())

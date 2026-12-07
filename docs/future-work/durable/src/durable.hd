@@ -1,0 +1,18 @@
+# Proposed `std.durable` (docs/future-work/DURABLE_EXECUTION.md). Bodies are
+# placeholders; only the signatures are proposed.
+use std.encoding.{Deserialize, Serialize}
+
+## Runs `body` as one durable step named `name`, and returns its result.
+##
+## In a durable run, a completed step's result is recorded once. A resume
+## returns the recorded result without running `body` again. The name and
+## the step's position among its siblings give the step a logical identity,
+## which keys its calls (`Idempotency-Key`). Outside a durable run, `step!`
+## just runs `body`.
+pub fn step![T < Serialize & Deserialize, $ R](name: string, body: fn!() -> T $ R) -> T $ R:
+    panic("todo")
+
+## The logical identity of the innermost running step: the run id, the
+## step's path and its name. `.None` outside a durable run.
+pub fn step_key() -> string?:
+    panic("todo")
