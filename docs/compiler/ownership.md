@@ -30,6 +30,16 @@ and `crates/hd_tir/src/own/`. The language rules are spec chapter 13.
   elements through `std.rt.Drop`, which only std implements; no value of
   a non-copyable type is ever copied, and a verifier checks it in every
   build. The counted `List` and `Map` are compiler built-ins (owner).
+- **Not planned** (owner):
+  - **Drop specialization:** a typed drop inline at the drop site. V8's
+    inliner already inlines the generic release, so binary_trees ran
+    0.32 s with it and without it, and the typed drop added 1,005 bytes.
+  - **Reuse (FBIP):** reusing a dead cell needs owned parameters. A caller
+    that keeps the value then pays a retain. No bench program rebuilds a
+    structure.
+  - **Forward borrow inference:** explicit `&` already avoids the copies.
+  - **Runtime counting schemes** (deferred, coalesced, biased): counts
+    stay exact and non-atomic.
 
 ## Ownership Per Instance
 

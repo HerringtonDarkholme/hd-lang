@@ -160,7 +160,8 @@ program compilation.
 
 Cranelift `OptLevel::Speed` with the backtracking allocator. wasmtime's
 own inliner (off by default, cross-module first) is not used; hd inlines
-with hd types in view.
+with hd types in view. Turned on, it ran binary_trees 29% slower and
+raised related_post_gen's compile peak from 462 to 796 MB.
 
 ## 4. Divergence Between Tiers
 
