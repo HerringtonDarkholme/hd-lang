@@ -388,7 +388,7 @@ impl<Analysis: Forward> Walk<'_, Analysis> {
                     Blocks::Pair([0, 1].map(|index| record.get(index).copied().unwrap_or(NONE))),
                     st,
                     true,
-                    None,
+                    Some(x),
                     tasks,
                 );
             }

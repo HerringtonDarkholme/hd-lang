@@ -549,6 +549,14 @@ pub trait OwnCx {
     fn holds_ref(&self, _ty: Ty) -> bool {
         true
     }
+    /// Whether a value of `ty` may hold a local reference, which can carry
+    /// a loan: [`OwnCx::holds_ref`] but for a counted reference and a
+    /// function value, which never captures a local reference
+    /// (`ref.local.escape.fn-capture`). The default answers as `holds_ref`
+    /// with counted references taken out.
+    fn holds_local_ref(&self, ty: Ty) -> bool {
+        self.holds_ref(ty) && !self.counted_refs_only(ty)
+    }
     /// Whether `ty` is a function value's type. Its value stays one value
     /// whichever local names it. The default answers no.
     fn function_value(&self, _ty: Ty) -> bool {

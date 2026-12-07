@@ -7,7 +7,8 @@
 //! one flag read per hook.
 //!
 //! - `verify_stored`: a body taken from the store passes the owned
-//!   verifier ([`verify_stored_bodies`], `Counters::stored_verified`).
+//!   verifier in any build ([`verify_stored_bodies`],
+//!   `Counters::stored_verified`), as it does in a verifying one.
 //! - `metadata::verify_checked_variants` and `metadata::verify_fresh`:
 //!   equivalent IR variants and corrupted ownership metadata of real
 //!   bodies are accepted and rejected as they should be
@@ -38,15 +39,17 @@ pub(crate) fn armed() -> Arc<Armed> {
     ARMED.with(Arc::clone)
 }
 
-/// Verifies a body a build took from the store
-/// (`Run::owned_bottom_up`), when [`verify_stored_bodies`] armed it.
-pub(crate) fn verify_stored(run: &Run<'_>, p: &ProgramTables, body: &Body) {
+/// Whether a build verifies each body it takes from the store
+/// (`Run::take_stored`) though it verifies no other, as
+/// [`verify_stored_bodies`] armed it; then, that the body is in the form
+/// the store keeps, and its metadata checks.
+pub(crate) fn verify_stored(run: &Run<'_>, p: &ProgramTables, body: &Body) -> bool {
     if !run.armed.verify_stored.load(Ordering::Relaxed) {
-        return;
+        return false;
     }
     // Both concrete instances and generic templates have an elaborated
     // cache form. Only a generic owner may keep an unmarked template;
-    // verify_owned below still checks invariant 24 for each marked instance.
+    // verify_owned still checks invariant 24 for each marked instance.
     let template = !body.instance
         && run.with_env(p, |env| {
             let owner = ProgramEnv::generics_owner(env, body.item);
@@ -59,19 +62,9 @@ pub(crate) fn verify_stored(run: &Run<'_>, p: &ProgramTables, body: &Body) {
         body.phase,
         body.instance
     );
-    let errs = run.with_env(p, |env| hd_tir::ir::verify_owned(body, env));
-    if let Some(e) = errs.first() {
-        panic!(
-            "stored `{}` fails invariant {} at %{}: {}",
-            run.names().path(body.item),
-            e.invariant,
-            e.inst,
-            e.what
-        );
-    }
-    lock(&run.counters).stored_verified += 1;
     #[cfg(not(target_arch = "wasm32"))]
     run.with_env(p, |env| metadata::verify_fresh(&run.armed, env, body));
+    true
 }
 
 /// Verifies each body that the next builds on this thread take from the
