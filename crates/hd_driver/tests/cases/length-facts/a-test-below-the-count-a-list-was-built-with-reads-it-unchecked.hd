@@ -1,0 +1,70 @@
+# @dump: wat stdout
+# @build: wasmtime release
+# In release, a list built with a known count holds at least that many
+# elements, so a loop test against the count bounds an index below the
+# list's length (`hd_opt::prove`'s lengths): a comprehension over `0..n`
+# read in a `while j < n` that steps by `i`, a comprehension over
+# `0..xs.len()` read in a `for j in 0..n`, pushes in a counted loop onto
+# `List::with_capacity`, comprehensions over a module constant's value
+# and over a literal count, and a literal. Each access in a loop below
+# is unchecked but `flags[i]`, whose test `i * i < n` bounds no index.
+N := 50
+
+pub fn sieve(n: usize) -> usize:
+    let mut flags = [for _ in 0..n => true]
+    let i: usize = 2
+    while i * i < n:
+        if flags[i]:
+            let j = i * i
+            while j < n:
+                flags[j] = false
+                j += i
+        i += 1
+    let count: usize = 0
+    for flag in flags:
+        if flag:
+            count += 1
+    count - 2
+
+pub fn drained(posts: List[usize]) -> usize:
+    n := posts.len()
+    let mut counts = [for _ in 0..n => 1]
+    let s: usize = 0
+    for j in 0..n:
+        c := counts[j]
+        counts[j] = 0
+        s += c + posts[j]
+    s
+
+pub fn squares(n: usize) -> usize:
+    let mut xs: List[usize] = List::with_capacity(n)
+    for k in 0..n:
+        xs.push(k * k)
+    let s: usize = 0
+    let j: usize = 0
+    while j < n:
+        s += xs[j]
+        j += 1
+    s
+
+pub fn constant() -> usize:
+    n := N
+    xs := [for k in 0..n => k]
+    let s: usize = 0
+    for j in 0..n:
+        s += xs[j]
+    let t: usize = 0
+    ys := [for k in 0..10 => k]
+    for j in 0..10:
+        t += ys[j]
+    s + t
+
+pub fn literal() -> usize:
+    xs := [3, 4, 5]
+    let s: usize = 0
+    for j in 0..3:
+        s += xs[j]
+    s
+
+pub fn main() -> void $ Console:
+    println("${sieve(100)} ${drained([1, 2, 3])} ${squares(5)} ${constant()} ${literal()}")

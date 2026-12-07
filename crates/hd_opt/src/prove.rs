@@ -18,7 +18,8 @@
 //!   below an unchanged list's length, a falling index below an index an
 //!   earlier access checked, an offset load within a string, and, in
 //!   release, a masked index `y & (xs.len() - 1)` behind a test that the
-//!   length is above zero.
+//!   length is above zero, and an index below a count the list was built
+//!   with ([`lengths`]).
 //!
 //! In release, an access whose list and index an identical dominating
 //! check covers, nothing on the way changing either ([`dominated`],
@@ -44,6 +45,7 @@ use hd_tir::own::ElementChecks;
 use hd_types::{Prim, Ty};
 
 mod dominated;
+mod lengths;
 mod load_reuse;
 mod loop_loads;
 mod places;
@@ -341,6 +343,8 @@ struct Sets {
     /// The element and vector accesses, each with its preorder number,
     /// sorted by it: a loop's are a slice per block it runs.
     accesses: std::sync::OnceLock<Vec<(u32, u32)>>,
+    /// The pushes and list lengths [`lengths`] reads.
+    lengths: lengths::Lengths,
 }
 
 impl Sets {
@@ -376,6 +380,7 @@ impl Sets {
             breaks,
             index_reads: std::sync::OnceLock::new(),
             accesses: std::sync::OnceLock::new(),
+            lengths: lengths::Lengths::default(),
         }
     }
 
@@ -873,6 +878,13 @@ impl Lists<'_> {
     /// bound `n`'s source, set before the loop or read before the test on
     /// each iteration.
     fn induction(&self, l: u32, test: u32) -> Option<Induction> {
+        self.induction_of(l, test, false)
+    }
+
+    /// [`Lists::induction`], and with `params` a bound that is a local
+    /// nothing stores, every read of which is one value: `len` is then
+    /// the test's read of it.
+    fn induction_of(&self, l: u32, test: u32, params: bool) -> Option<Induction> {
         let b = self.b;
         let cond = b.data[test as usize][0];
         // Where an `&&` test holds, so does its first operand.
@@ -916,6 +928,14 @@ impl Lists<'_> {
         // or a value the test reads on each iteration (`while i <
         // xs.len()`, #2186).
         let len = match bound {
+            Some(bound) if params && self.sets.stores[bound].is_empty() => {
+                return self.plain_index_local(bound).then_some(Induction {
+                    current,
+                    cond,
+                    step: step.0,
+                    len: end,
+                });
+            }
             Some(bound) => {
                 let [(bound_set, value)] = &self.sets.stores[bound] else {
                     return None;
@@ -2134,6 +2154,122 @@ mod tests {
         let mut work = Vec::new();
         for k in [16, 32] {
             let mut body = counter_nest(k);
+            let ((), scanned) = count_scans(|| run(&mut body, &Facts, true).expect("no splice"));
+            work.push(scanned);
+        }
+        assert!(work[1] <= 2 * work[0] + 64, "{work:?}");
+    }
+
+    /// `acc = []; i = 0; while i < n: (if c:) acc.push(i); i += 1`, then
+    /// `xs = move acc`, then `k` loops `j = 0; while j < n: xs[j]; j += 1`
+    /// that keep `xs`'s length, `n` a parameter. The accesses, per loop.
+    fn built_list_loops(k: usize, filtered: bool) -> (Body, Vec<(u32, u32)>) {
+        let mut b = build();
+        let root = b.open_block();
+        let n = local(&mut b, usize_ty());
+        let acc = local(&mut b, LIST);
+        let xs = local(&mut b, LIST);
+        let flag = local(&mut b, Ty::BOOL);
+        let zero = b.const_value(usize_ty(), 0);
+        let one = b.const_value(usize_ty(), 1);
+        let empty = b.refs_record(&[]);
+        let fresh = b.emit(Tag::NewList, NONE, empty, LIST, AT);
+        b.set(acc, fresh, AT);
+        let counter = local(&mut b, usize_ty());
+        b.set(counter, zero, AT);
+        let lp = b.open_loop();
+        let block = b.open_block();
+        let current = b.get(counter, usize_ty(), AT);
+        let end = b.get(n, usize_ty(), AT);
+        let condition = b.prim(PrimOp::Lt as u32, &[current, end], Ty::BOOL, AT);
+        test_branch(&mut b, lp.0.raw(), condition);
+        let push = |b: &mut TirBuilder| {
+            let list = b.get(acc, LIST, AT);
+            let item = b.get(counter, usize_ty(), AT);
+            let args = b.refs_record(&[list, item]);
+            b.emit(
+                Tag::Intrinsic,
+                IntrinsicOp::ListPush as u32,
+                args,
+                Ty::VOID,
+                AT,
+            );
+        };
+        if filtered {
+            let c = b.get(flag, Ty::BOOL, AT);
+            let arm = b.open_block();
+            push(&mut b);
+            let arm = b.close_block(arm, None, Ty::VOID, AT);
+            let arms = b.refs_record(&[arm, Ref(NONE)]);
+            b.emit(Tag::If, c.0, arms, Ty::VOID, AT);
+        } else {
+            push(&mut b);
+        }
+        let before = b.get(counter, usize_ty(), AT);
+        let step = b.prim(PrimOp::Add as u32, &[before, one], usize_ty(), AT);
+        b.set(counter, step, AT);
+        let block = b.close_block(block, None, Ty::VOID, AT);
+        b.close_loop(lp, block, Ty::VOID, AT);
+        let moved = b.emit(
+            Tag::Read,
+            acc.raw() | place::BARE_LOCAL,
+            ReadMode::Move as u32,
+            LIST,
+            AT,
+        );
+        b.set(xs, moved, AT);
+        let mut loops = Vec::new();
+        for _ in 0..k {
+            let index = local(&mut b, usize_ty());
+            b.set(index, zero, AT);
+            let lp = b.open_loop();
+            let block = b.open_block();
+            let current = b.get(index, usize_ty(), AT);
+            let end = b.get(n, usize_ty(), AT);
+            let condition = b.prim(PrimOp::Lt as u32, &[current, end], Ty::BOOL, AT);
+            test_branch(&mut b, lp.0.raw(), condition);
+            let at = b.get(index, usize_ty(), AT);
+            let header = b.get(xs, LIST, AT);
+            let access = element(&mut b, header, at);
+            let before = b.get(index, usize_ty(), AT);
+            let step = b.prim(PrimOp::Add as u32, &[before, one], usize_ty(), AT);
+            b.set(index, step, AT);
+            let block = b.close_block(block, None, Ty::VOID, AT);
+            let l = b.close_loop(lp, block, Ty::VOID, AT);
+            loops.push((l.0, access.0));
+        }
+        let root = b.close_block(root, None, Ty::VOID, AT);
+        let mut body = finish(b, root);
+        for &(l, _) in &loops {
+            body.stable_lists
+                .push([l, xs.raw() | place::BARE_LOCAL, NONE, NONE, 1]);
+        }
+        (body, loops)
+    }
+
+    /// In release, `[for i in 0..n => i]` holds at least `n` elements, so
+    /// `j < n` bounds `j` below its length; a dev build, and a push in
+    /// only some rounds, prove nothing. Each loop costs its own walk,
+    /// and the count loop is walked once, not once per loop that reads
+    /// the list.
+    #[test]
+    fn a_count_a_list_was_built_with_bounds_its_length_in_linear_work() {
+        let (body, loops) = built_list_loops(2, false);
+        inspect(&body, &|_| false, |facts| {
+            for &(l, access) in &loops {
+                assert_eq!(facts.proofs(l, true), [access as usize]);
+                assert!(facts.proofs(l, false).is_empty());
+            }
+        });
+        let (body, loops) = built_list_loops(2, true);
+        inspect(&body, &|_| false, |facts| {
+            for &(l, _) in &loops {
+                assert!(facts.proofs(l, true).is_empty());
+            }
+        });
+        let mut work = Vec::new();
+        for k in [16, 32] {
+            let (mut body, _) = built_list_loops(k, false);
             let ((), scanned) = count_scans(|| run(&mut body, &Facts, true).expect("no splice"));
             work.push(scanned);
         }

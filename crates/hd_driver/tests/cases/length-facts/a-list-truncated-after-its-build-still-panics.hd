@@ -1,0 +1,12 @@
+# @dump: stdout
+# @build: wasmtime release
+# The length a comprehension gave a list bounds no index once a truncate
+# shortens it: the read past the new end panics.
+pub fn main() -> void $ Console:
+    n := 4
+    let mut xs = [for k in 0..n => k]
+    xs.truncate(1)
+    let s: usize = 0
+    for j in 0..n:
+        s += xs[j]
+    println("$s")
