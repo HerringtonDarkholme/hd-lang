@@ -1,0 +1,24 @@
+# @dump: wat
+# @build: dev | checked | release
+# @helper: std/encoding.serde/read_parsed
+# expected: one text read and one Parse call; failure asks the same reader for invalid(expected)
+use std.encoding.{Deserialize, Deserializer, read_parsed}
+use std.encoding.json.{Json, JsonError, from_json}
+use std.text.Parse
+
+struct Leaf:
+    text: string
+
+impl Parse for Leaf:
+    type Error = void
+
+    fn parse(text: string) -> Result[Leaf, void]:
+        if text.is_empty(): .Err(()) else: .Ok(Leaf { text })
+
+impl Deserialize for Leaf:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Leaf, R::Error]:
+        read_parsed(input, "Leaf")
+
+# subject
+fn parsed_leaf(value: Json) -> Result[Leaf, JsonError]:
+    from_json(value)

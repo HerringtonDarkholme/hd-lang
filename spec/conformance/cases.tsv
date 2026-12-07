@@ -3627,6 +3627,8 @@ std/json/typed-json/json-typed-primitives.hd	runtime	accept	std/json.md#r-std-js
 std/json/json-errors/json-typed-errors.hd	runtime	accept	std/json.md#r-std-json.error.path
 std/json/typed-json/json-encode-not-derived.hd	type	reject:unsatisfied-trait-bound	std/json.md#r-std-json.encode.serialize
 std/json/typed-json/json-decode-not-derived.hd	type	reject:unsatisfied-trait-bound	std/json.md#r-std-json.decode.deserialize
+std/serde/parsed-text-leaves/read-parsed.hd	runtime	accept	std/serde.md#parsed-text-leaves
+std/validate/reader-names/validated-paths-use-source-members.hd	runtime	accept	std/validate.md#r-std-validate.reader.names
 std/serde/standard-implementations/json-map-key-not-implemented.hd	type	reject:unsatisfied-trait-bound	std/serde.md#r-std-serde.std.map-key-missing
 lang/traits/dynamic-trait-values/key-assoc-function-an-associated-function-through-a-dyn-value-is-unavailable-once-at-the-call.hd	type	reject:dyn-member-unavailable	lang/09-traits.md#r-trait.dyn.member.unavailable.error
 lang/traits/dynamic-trait-values/key-assoc-function-an-associated-function-through-a-key-is-unavailable-once-at-the-call.hd	type	reject:dyn-member-unavailable	lang/09-traits.md#r-trait.dyn.member.unavailable.error
