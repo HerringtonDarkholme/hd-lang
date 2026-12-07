@@ -471,9 +471,6 @@
                             i32.const 5
                             call_indirect $table0 (param i32 i32 i32 i32)
                             unreachable
-                            i32.const 0
-                            local.set $t4
-                            br 1
                           end
                           local.get $provider0
                           i64.extend_i32_u
@@ -494,16 +491,16 @@
                           end
                           local.get $count
                           i32.wrap_i64
-                          local.set $t4
+                          local.set $provider0.vtable
                           br 0
                         end
-                        local.get $t4
-                        local.set $provider0.vtable
-                        i32.const 0
+                        local.get $provider0.vtable
                         local.set $t4
+                        i32.const 0
+                        local.set $provider0.vtable
                       end
                       local.get $early
-                      local.get $provider0.vtable
+                      local.get $t4
                       call $"impl[T < ?Copy] UniqList[T].reserve_for[std.rt_tests.stage_case.Item]"
                     end
                     local.get $early
@@ -1337,9 +1334,6 @@
                         i32.const 5
                         call_indirect $table0 (param i32 i32 i32 i32)
                         unreachable
-                        i32.const 0
-                        local.set $provider0
-                        br 1
                       end
                       local.get $kept.name.1
                       i64.extend_i32_u
@@ -1360,16 +1354,16 @@
                       end
                       local.get $count
                       i32.wrap_i64
-                      local.set $provider0
+                      local.set $ready
                       br 0
                     end
-                    local.get $provider0
-                    local.set $ready
-                    i32.const 0
+                    local.get $ready
                     local.set $provider0
+                    i32.const 0
+                    local.set $ready
                   end
                   local.get $bag
-                  local.get $ready
+                  local.get $provider0
                   call $"impl[T < ?Copy] UniqList[T].reserve_for[std.rt_tests.stage_case.Item]"
                 end
                 local.get $bag

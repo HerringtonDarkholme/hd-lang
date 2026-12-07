@@ -3,7 +3,7 @@
   (import "fixture" "impl[T < ?Copy] UniqList[T].reserve_for[i32]" (func $"impl[T < ?Copy] UniqList[T].reserve_for[i32]" (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $sum (param $items i32) (result i32) (local $total i32) (local $t1 i32) (local $t0 i32) (local $i i32) (local $size i32) (local $t2 i32)
+  (func $sum (param $items i32) (result i32) (local $total i32) (local $t1 i32) (local $t0 i32) (local $i i32) (local $size i32)
     ;; 10 |     for i in 0..items.len():
     local.get $items
     i32.load $heap offset=8
@@ -30,31 +30,24 @@
         local.get $size
         i32.le_u
         if
-          block
-            i32.const 1
-            i32.const -1
-            local.get $size
-            i32.sub
-            i32.gt_u
-            if
-              i32.const 16 ;; &"heap-exhausted"
-              i32.const 14
-              i32.const 265 ;; &"collection capacity does not fit the address space"
-              i32.const 50
-              i32.const 0
-              call_indirect $table0 (param i32 i32 i32 i32)
-              unreachable
-              i32.const 0
-              local.set $t2
-              br 1
-            end
-            local.get $size
-            i32.const 1
-            i32.add
-            local.set $t2
+          i32.const 1
+          i32.const -1
+          local.get $size
+          i32.sub
+          i32.gt_u
+          if
+            i32.const 16 ;; &"heap-exhausted"
+            i32.const 14
+            i32.const 265 ;; &"collection capacity does not fit the address space"
+            i32.const 50
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
           end
           local.get $items
-          local.get $t2
+          local.get $size
+          i32.const 1
+          i32.add
           call $"impl[T < ?Copy] UniqList[T].reserve_for[i32]"
         end
         local.get $items

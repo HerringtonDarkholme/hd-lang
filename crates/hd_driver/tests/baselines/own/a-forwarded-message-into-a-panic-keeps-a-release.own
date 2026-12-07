@@ -3,10 +3,7 @@
 # @build: std
 # `std.testing.check_equal`'s shape: `message` is stored once and read
 # once, as the argument of a call that never returns.
-# expected: one string release more than before step 6 (#1399): forwarding
-# `message` leaves its value's `Drop` where the local's read ended, and
-# the corpus counts this +1 in every instance of `check_equal`. Per-value
-# last uses (step 8) should take it back.
+# expected: the panic ends its branch; the forwarded message has no normal-exit release.
 use std.rt.bytes.{panic_with}
 
 fn check_equal[T < Eq & Debug](actual: T, expected: T, reason: string) -> void:
@@ -44,8 +41,8 @@ fn check_equal[T < Eq & Debug](actual: T, expected: T, reason: string) -> void:
 >   local $31 value: string [read]
 >   local $32 $temporary_owner: bool [read assigned]
 >   local $33 $temporary_owner: bool [read assigned]
->   %2 = Retain %237 Entry local $0 #0 : ()
->   %3 = Retain %237 Entry local $1 #0 : ()
+>   %2 = Retain %236 Entry local $0 #0 : ()
+>   %3 = Retain %236 Entry local $1 #0 : ()
     if actual != expected:
 >   %0 = FlagSet [$0] #32 : ()
 >   %1 = FlagSet [$1] #33 : ()
@@ -57,21 +54,21 @@ fn check_equal[T < Eq & Debug](actual: T, expected: T, reason: string) -> void:
 >   %9 = Drop [%7] : ()
 >   %10 = Drop [%6] : ()
 >   %11 = Prim Not [%8] : bool
->   %223 = If %11 [%222 -] : ()
->   %224 = Read copy [$32] : bool
->   %225 = Drop [$0] : ()
->   %226 = Block - : ()
->   %227 = If %224 [%226 -] : ()
->   %228 = Read copy [$33] : bool
->   %229 = Drop [$1] : ()
->   %230 = Block - : ()
->   %231 = If %228 [%230 -] : ()
->   %232 = Intrinsic ParamOwned [2:i32] : bool
->   %233 = Drop [$2] : ()
->   %234 = Block - : ()
->   %235 = If %232 [%234 -] : ()
->   %236 = Release %237 Exit local $2 #2 : ()
->   %237 = Block - : ()
+>   %222 = If %11 [%221 -] : ()
+>   %223 = Read copy [$32] : bool
+>   %224 = Drop [$0] : ()
+>   %225 = Block - : ()
+>   %226 = If %223 [%225 -] : ()
+>   %227 = Read copy [$33] : bool
+>   %228 = Drop [$1] : ()
+>   %229 = Block - : ()
+>   %230 = If %227 [%229 -] : ()
+>   %231 = Intrinsic ParamOwned [2:i32] : bool
+>   %232 = Drop [$2] : ()
+>   %233 = Block - : ()
+>   %234 = If %231 [%233 -] : ()
+>   %235 = Release %236 Exit local $2 #2 : ()
+>   %236 = Block - : ()
         details := "actual ${debug(actual)}, expected ${debug(expected)}"
 >   %12 = FlagClear [$0] #32 : ()
 >   %13 = Read move [$0] : T
@@ -188,7 +185,7 @@ fn check_equal[T < Eq & Debug](actual: T, expected: T, reason: string) -> void:
 >   %124 = Intrinsic Empty [] : ()
 >   %125 = Drop [$19] : ()
 >   %126 = Store [$3] %123 : ()
->   %222 = Block - : ()
+>   %221 = Block - : never
         message := if reason == "": details else: "${reason}: ${details}"
 >   %127 = Read borrow [$2] : string
 >   %128 = Intrinsic StrEq [%127 ""] : bool
@@ -284,8 +281,7 @@ fn check_equal[T < Eq & Debug](actual: T, expected: T, reason: string) -> void:
 >   %218 = Block %215 : string
 >   %219 = If %128 [%132 %218] : string
         panic_with("assertion-failed", message)
->   %220 = Call std/rt.bytes/panic_with[] ("assertion-failed", %219) : ()
->   %221 = Drop [%219] : ()
+>   %220 = Call std/rt.bytes/panic_with[] ("assertion-failed", %219) : never
 >   exit sub 0 drops [$0 $1]
 >   storage sub 0: $0 slot, $1 slot
 

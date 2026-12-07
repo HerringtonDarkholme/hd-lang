@@ -50,9 +50,6 @@
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
-          i32.const 0
-          local.set $t0
-          br 1
         end
         local.get $left
         i64.extend_i32_u
@@ -73,7 +70,7 @@
         end
         local.get $t1
         i32.wrap_i64
-        local.set $t0
+        local.set $left
         br 0
       end
     end
@@ -130,9 +127,6 @@
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
-          i32.const 0
-          local.set $t0
-          br 1
         end
         local.get $left
         i64.extend_i32_u
@@ -153,7 +147,7 @@
         end
         local.get $t1
         i32.wrap_i64
-        local.set $t0
+        local.set $left
         br 0
       end
     end
@@ -172,7 +166,6 @@
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
-      return
     end
   )
 )

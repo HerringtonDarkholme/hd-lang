@@ -236,9 +236,6 @@
                         i32.const 8
                         call_indirect $table0 (param i32 i32 i32 i32)
                         unreachable
-                        i32.const 0
-                        local.set $t4
-                        br 1
                       end
                       local.get $provider1
                       i64.extend_i32_u
@@ -259,16 +256,16 @@
                       end
                       local.get $value
                       i32.wrap_i64
-                      local.set $t4
+                      local.set $right
                       br 0
                     end
-                    local.get $t4
-                    local.set $right
-                    i32.const 0
+                    local.get $right
                     local.set $t4
+                    i32.const 0
+                    local.set $right
                   end
                   local.get $provider0.vtable
-                  local.get $right
+                  local.get $t4
                   call $"impl[T < ?Copy] UniqList[T].reserve_for[i32]"
                 end
                 local.get $provider0.vtable

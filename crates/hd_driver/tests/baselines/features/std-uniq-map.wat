@@ -46,31 +46,24 @@
     local.get $k.0
     i32.le_u
     if
-      block
-        i32.const 1
-        i32.const -1
-        local.get $k.0
-        i32.sub
-        i32.gt_u
-        if
-          i32.const 48 ;; &"heap-exhausted"
-          i32.const 14
-          i32.const 529 ;; &"collection capacity does not fit the address space"
-          i32.const 50
-          i32.const 0
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-          i32.const 0
-          local.set $k.1
-          br 1
-        end
-        local.get $k.0
-        i32.const 1
-        i32.add
-        local.set $k.1
+      i32.const 1
+      i32.const -1
+      local.get $k.0
+      i32.sub
+      i32.gt_u
+      if
+        i32.const 48 ;; &"heap-exhausted"
+        i32.const 14
+        i32.const 529 ;; &"collection capacity does not fit the address space"
+        i32.const 50
+        i32.const 0
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
       end
       local.get $m
-      local.get $k.1
+      local.get $k.0
+      i32.const 1
+      i32.add
       call $"impl[T < ?Copy] UniqList[T].reserve_for[string]"
     end
     local.get $m

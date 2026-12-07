@@ -384,29 +384,24 @@
     local.get $t1
     i32.le_u
     if
-      block
-        i32.const 1
-        i32.const -1
-        local.get $t1
-        i32.sub
-        i32.gt_u
-        if
-          i32.const 64 ;; &"heap-exhausted"
-          i32.const 14
-          i32.const 596 ;; &"collection capacity does not fit the address space"
-          i32.const 50
-          i32.const 9
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-          i32.const 0
-          local.set $t2
-          br 1
-        end
-        local.get $t1
-        i32.const 1
-        i32.add
-        local.set $t2
+      i32.const 1
+      i32.const -1
+      local.get $t1
+      i32.sub
+      i32.gt_u
+      if
+        i32.const 64 ;; &"heap-exhausted"
+        i32.const 14
+        i32.const 596 ;; &"collection capacity does not fit the address space"
+        i32.const 50
+        i32.const 9
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
       end
+      local.get $t1
+      i32.const 1
+      i32.add
+      local.set $t2
       local.get $t0
       i64.const 0
       i64.store $heap

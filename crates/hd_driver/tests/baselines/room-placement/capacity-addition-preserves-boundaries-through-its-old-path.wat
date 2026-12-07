@@ -51,9 +51,6 @@
           i32.const 1
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
-          i32.const 0
-          local.set $t0
-          br 1
         end
         local.get $left
         i64.extend_i32_u
@@ -74,11 +71,11 @@
         end
         local.get $t1
         i32.wrap_i64
-        local.set $t0
+        local.set $right
         br 0
       end
     end
-    local.get $t0
+    local.get $right
     local.get $provider0
     local.get $provider0.vtable
     call $"println[usize]"
@@ -128,9 +125,6 @@
           i32.const 1
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
-          i32.const 0
-          local.set $t0
-          br 1
         end
         local.get $right
         i64.extend_i32_u
@@ -151,11 +145,11 @@
         end
         local.get $t1
         i32.wrap_i64
-        local.set $t0
+        local.set $right
         br 0
       end
     end
-    local.get $t0
+    local.get $right
     local.get $provider0
     local.get $provider0.vtable
     call $"println[usize]"
@@ -203,9 +197,6 @@
           i32.const 1
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
-          i32.const 0
-          local.set $t0
-          br 1
         end
         local.get $right
         i64.extend_i32_u
@@ -226,11 +217,11 @@
         end
         local.get $t1
         i32.wrap_i64
-        local.set $t0
+        local.set $right
         br 0
       end
     end
-    local.get $t0
+    local.get $right
     local.get $provider0
     local.get $provider0.vtable
     call $"println[usize]"
@@ -258,8 +249,6 @@
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
-      i32.const 0
-      return
     end
     local.get $t1
     local.get $t2
@@ -328,9 +317,6 @@
           i32.const 1
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
-          i32.const 0
-          local.set $t0
-          br 1
         end
         local.get $left
         i64.extend_i32_u
@@ -351,11 +337,11 @@
         end
         local.get $t1
         i32.wrap_i64
-        local.set $t0
+        local.set $right
         br 0
       end
     end
-    local.get $t0
+    local.get $right
     local.get $provider0
     local.get $provider0.vtable
     call $"println[usize]"
@@ -405,9 +391,6 @@
           i32.const 1
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
-          i32.const 0
-          local.set $t0
-          br 1
         end
         local.get $right
         i64.extend_i32_u
@@ -428,11 +411,11 @@
         end
         local.get $t1
         i32.wrap_i64
-        local.set $t0
+        local.set $right
         br 0
       end
     end
-    local.get $t0
+    local.get $right
     local.get $provider0
     local.get $provider0.vtable
     call $"println[usize]"
@@ -480,9 +463,6 @@
           i32.const 1
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
-          i32.const 0
-          local.set $t0
-          br 1
         end
         local.get $right
         i64.extend_i32_u
@@ -503,11 +483,11 @@
         end
         local.get $t1
         i32.wrap_i64
-        local.set $t0
+        local.set $right
         br 0
       end
     end
-    local.get $t0
+    local.get $right
     local.get $provider0
     local.get $provider0.vtable
     call $"println[usize]"
@@ -535,8 +515,6 @@
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
-      i32.const 0
-      return
     end
     local.get $t1
     local.get $t2
@@ -589,8 +567,6 @@
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
-      i32.const 0
-      return
     end
     local.get $t1
     local.get $t0

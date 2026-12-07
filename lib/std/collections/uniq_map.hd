@@ -472,17 +472,13 @@ impl[K < Eq & Hash, V < ?Copy] Index[K] for UniqMap[K, V]:
     fn index(&self, key: K) -> &V:
         match self.get_ref(key):
             .Some(value) => value
-            .None =>
-                panic_with("index-out-of-bounds", "uniq map key is absent")
-                panic("unreachable after missing-key panic")
+            .None => panic_with("index-out-of-bounds", "uniq map key is absent")
 
 impl[K < Eq & Hash, V < ?Copy] IndexMut[K] for UniqMap[K, V]:
     fn index_mut(&mut self, key: K) -> &mut V:
         match self.get_mut(key):
             .Some(value) => value
-            .None =>
-                panic_with("index-out-of-bounds", "uniq map key is absent")
-                panic("unreachable after missing-key panic")
+            .None => panic_with("index-out-of-bounds", "uniq map key is absent")
 
 impl[K < Eq & Hash, V < ?Copy] IndexSet[K, V] for UniqMap[K, V]:
     fn index_set(&mut self, key: K, value: V) -> void:

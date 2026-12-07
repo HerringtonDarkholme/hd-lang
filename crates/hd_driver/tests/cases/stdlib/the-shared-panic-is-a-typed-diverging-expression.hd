@@ -1,0 +1,48 @@
+# @dump: own wat stdout
+# @build: std | std checked | std release
+# expected: the shared panic has type never, joins any return type, and keeps its named category
+use std.rt.bytes.panic_with
+use std.testing.assert_equal
+
+struct Packet:
+    text: string
+
+impl !Copy for Packet
+
+@derive(Debug, Eq)
+enum Choice:
+    Text(string)
+    Number(i64)
+
+fn stopped[T < ?Copy](value: T?) -> T:
+    match value:
+        .Some(found) => found
+        .None => panic_with("integer-overflow", "typed range failure")
+
+fn scalar(value: i64?) -> i64:
+    stopped(value)
+
+fn record(value: Packet?) -> Packet:
+    stopped(value)
+
+fn variant(value: Choice?) -> Choice:
+    stopped(value)
+
+fn pair(value: (i64, string)?) -> (i64, string):
+    stopped(value)
+
+fn callback(value: (fn() -> i64)?) -> fn() -> i64:
+    stopped(value)
+
+fn reference['a](value: (&'a i64)?) -> &'a i64:
+    stopped(value)
+
+pub fn main() -> void:
+    assert_equal(scalar(.Some(7)), 7)
+    assert_equal(record(.Some(Packet { text: "kept" })).text, "kept")
+    assert_equal(variant(.Some(Choice::Text("variant"))), Choice::Text("variant"))
+    assert_equal(pair(.Some((9, "pair"))), (9, "pair"))
+    assert_equal(callback(.Some(fn() -> i64: 11))(), 11)
+    value := 13i64
+    assert_equal(*reference(.Some(&value)), 13)
+    _ := scalar(.None)
