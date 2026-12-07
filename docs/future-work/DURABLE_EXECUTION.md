@@ -5,22 +5,28 @@ Issue [#2901](https://github.com/HerringtonDarkholme/hd-lang/issues/2901).
 
 ## The Proposal
 
-Any hd program becomes a durable workflow without code changes. hd
-already records every host-call result in a journal and can replay a run
-from it. Durable execution keeps that journal on disk, and resumes a
-crashed run by replaying the journal and then continuing live.
+A program that uses only std's host capabilities becomes a durable
+workflow, with no code change. hd records every result its host import
+dispatch returns; durable execution keeps that journal on disk. A resume
+replays the whole journal and then continues live. Only work that was in
+flight at the crash is repaired:
+- an operation in progress is started again under its original identity;
+- a timer is set again for its saved deadline;
+- a resource that was still open fails with its domain's existing error.
 
-- **Tier 1, make it work.** `hd run --durable` and `hd resume` use a
-  file journal on one machine. Nothing changes in the language or std.
-- **Tier 2, production.** An hd workflow host built on the same journal
-  (the alternative runtime), with providers the host injects for timers,
-  HTTP and signals (host capability injection), a database store,
-  memory snapshots and suspended runs that use no memory.
+A completed call is never made again.
+
+- **Tier 1, make it work.** `hd run --durable` and `hd resume` keep an
+  append-only file journal on one machine. No language or std change.
+- **Tier 2, production.** An hd workflow host keeps the same journal
+  contract in a database. It adds checkpoints at safe points, suspended
+  runs that use no memory, and injected providers for timers, HTTP
+  idempotency and signals.
 
 ```hd
 pub fn main!() -> Result[void, OrderError] $ Console + Http + Clock:
-    _ := post!("charge", "order 42")? # done once, even across a crash
-    sleep!(h(24)) # resumes with the time left, not a new 24 hours
+    _ := post!("charge", "order 42")? # completed: never sent again
+    sleep!(h(24)) # the deadline is saved; a resume waits only the time left
     _ := post!("remind", "order 42")?
     println("order 42 done")
     .Ok(())
@@ -29,30 +35,31 @@ pub fn main!() -> Result[void, OrderError] $ Console + Http + Clock:
 ```text
 $ hd run --durable order.hd
 run 7f3a2c started (.hd/runs/7f3a2c)
-^C                                   # or a crash, a reboot, kill -9
+^C                                   # or kill -9; see "Guarantees" for power loss
 $ hd resume 7f3a2c                   # replays the charge from the journal,
-order 42 done                        # sleeps the hours left, then reminds
+order 42 done                        # waits the hours left, then reminds
 ```
 
 ## Open Questions
 
-1. Is every host call a step, with no step syntax? **Recommended: yes**, like Golem; hd sees every effect at the host boundary.
-2. Is each external call at-least-once in tier 1, as in Golem, Cloudflare and Temporal activities? **Recommended: yes**; tier 2 adds an idempotency key.
-3. Are the commands `hd run --durable FILE` and `hd resume [ID]`? **Recommended: yes.**
-4. Does a durable `sleep!` wait for a wall-clock deadline that the journal keeps? **Recommended: yes**, as Temporal, Restate and Cloudflare timers do.
-5. Does Ctrl-C stop the process and leave the run resumable, with `hd resume --cancel ID` to cancel it? **Recommended: yes.**
-6. Is each run pinned to its program bytes and hd version, with no patching of a running workflow? **Recommended: yes**, as Vercel, void.cloud, Restate and Temporal's Pinned mode do.
-7. Does tier 1 refuse programs that spawn threads or workers, or listen as a server? **Recommended: yes.**
-8. Is tier 2's first route hd's own workflow host, with adapters to Temporal, Restate or Vercel later? **Recommended: yes**; Appendix C gives the reasons.
+1. Is every host call a step, with no step syntax? **Recommended: yes**, like Golem. Optional provider-level operation scopes can come later, with no keyword.
+2. Is a completed, recorded call never re-executed, with only in-flight operations repaired? **Recommended: yes**, as Golem does; resume never rewinds.
+3. Does a resource open at the crash (socket, stream, child) fail on its next use with its domain's existing error (`IoError.Interrupted`)? **Recommended: yes**, Golem's typed loss.
+4. Does durable time count the time spent crashed? Timers keep their wall-clock deadline, and `monotonic()` never goes backwards across a resume. **Recommended: yes.**
+5. Does the durable `Fs` provider sync file data and its directory before acknowledging a write, so a journaled write survives power loss? **Recommended: yes**, for files only.
+6. Does tier 1 refuse threads, workers, servers and package (`@host`, JS or C) providers? **Recommended: yes**; package providers get a durability contract in tier 2.
+7. Is each run pinned to its program bytes, its hd version and its providers' identities? **Recommended: yes**, as Vercel, void.cloud, Restate and Temporal's Pinned mode do.
+8. Are the commands `hd run --durable FILE` and `hd resume [ID]`, with Ctrl-C leaving the run resumable and `hd resume --cancel ID` cancelling it? **Recommended: yes.**
+9. Is tier 2 hd's own host, over an adapter to Temporal or Restate? **Recommended: own host**, on the comparison in Appendix C; decide after tier 1.
 
 ## Problems It Solves
 
 | Program | Today | With the proposal |
 | --- | --- | --- |
-| The order above crashes after the charge | A rerun charges again; `limitations.md` says to keep your own record of finished steps | `hd resume` serves the charge from the journal and goes on |
-| A batch of 10,000 HTTP calls dies at 7,000 | Restart from 0, or hand-write a progress file | Resume replays 7,000 recorded replies with no network calls and continues at 7,001 |
-| A `retry(Backoff { ... })` policy is on its third attempt when the machine reboots | The attempt count and backoff are lost | Replay rebuilds the policy's state; the fourth attempt runs after the recorded backoff |
-| An agent loop makes 30 model calls | A crash re-bills every call | Recorded calls are not sent again; only the call in flight is |
+| The order above crashes after the charge | A rerun charges again; `limitations.md` says to keep your own record of finished steps | The charge is served from the journal; resume waits the rest of the 24 h |
+| A batch of 10,000 HTTP calls dies at 7,000 | Restart from 0, or hand-write a progress file | 7,000 replies are served from the journal; call 7,001 runs again under its original key |
+| An agent loop makes 30 model calls | A crash re-bills every call | Completed calls are never re-sent, even when a connection was open at the crash |
+| A `retry(Backoff { ... })` policy is on its third attempt | The attempt count and backoff are lost | Replay rebuilds the policy's state; the timer keeps its deadline |
 
 ## How It Works
 
@@ -60,97 +67,132 @@ order 42 done                        # sleeps the hours left, then reminds
 profile, its entry arguments and the ordered host-call results, wakes and
 cancellations it receives
 ([`req.determinism.depends`](../../spec/lang/11-requirements-and-suspension.md#r-req.determinism.depends)).
-Code between host calls has no other source of nondeterminism. So
-serving the same results in the same order rebuilds the same memory, stack
-and pending work. The spec already puts durable storage and runners in
-the runtime
+So serving the recorded results in order rebuilds the same memory and
+pending work. The spec puts durable storage and runners in the runtime
 ([`req.runtime.library`](../../spec/lang/11-requirements-and-suspension.md#r-req.runtime.library)).
-No new language rule is needed.
+No language rule is added.
 
-**The run directory** (tier 1): `.hd/runs/<id>/` holds:
-- `program.wasm`: the exact bytes that run. A resume needs no source and no compile.
-- `run.json`: the hd version, engine profile, grants, limits, entry arguments and working directory.
-- `journal`: today's row format. Its header gains the program's hash.
-- `lock`: an exclusive file lock held by the process that runs it.
+**Coverage contract.** Each host import that tier 1 links gets one
+recovery class in the import table. An import with no class is refused
+when the run starts, so coverage cannot silently miss a path.
 
-**Recording.** The existing `Recorder` writes each row to the file and
-syncs it before the program continues past that row. The only work a
-crash can lose is one call that was made but not yet recorded. That call
-is made again on resume (question 2).
+| Class | Imports | At the resume boundary |
+| --- | --- | --- |
+| Pure | `hd:prim`, the console's output | not an operation |
+| Restartable | an HTTP request, whole-file `fs` calls, `Command.output`, `Env`, `Random`, clock reads | an unfinished one is dispatched again from its recorded request |
+| Timer | `Clock.sleep` | an unfinished one is set again for its saved deadline |
+| On a resource | stream reads and writes, a socket, a child's I/O | the resource is lost: the next call returns the domain's error |
+| Refused | thread spawn, workers, server `listen`, every package provider | `hd run --durable` fails before any effect |
+
+**The run directory.** `.hd/runs/<id>/` is written to a temporary
+directory, synced, then renamed into place before the first host call.
+It holds:
+- `program.wasm`, the exact bytes that run;
+- `run.json`: the hd version, profile, grants, limits, arguments and working directory;
+- `journal`, append-only, never rewritten;
+- `lock`, an exclusive lock held by the running process.
+
+**Recording.** Each row is written and synced before its result returns
+to the guest. A call that starts an operation stores its full request
+bytes (not a digest), so the operation can be started again. A `Timer`
+row also stores the absolute deadline. The host writes the deadline
+itself; replay serves the row and ignores the deadline, and the guest
+makes no extra call.
 
 **Resume.**
 
 ```text
 resume(id):
-    take the lock, or fail: "run <id> is running (pid N)"
-    rows = read(journal)                      ;; a torn tail is cut
-    if rows end with End: report the outcome; exit
-    cut = the earliest of
-          - the Call row of an operation that started but has no Finish or Abort
-          - the Call row that opened a resource (file, socket, child) still open
-    replay rows[..cut] silently, recording into journal.new  ;; as a REPL rebuild does
-    sync journal.new; rename it over journal; sync the directory
-    continue live, recording to journal
+    take the lock, or fail with the holder's pid
+    rows = read(journal)
+        a torn final row (bad bytes up to the end) is cut
+        a bad row with any valid row after it is corruption: refuse, change nothing
+    replay every row silently, through the end
+    at the boundary, for every handle the guest holds:
+        unfinished Restartable → dispatch its recorded request again, same handle, same key
+        unfinished Timer       → set it for its recorded deadline, same handle
+        open resource          → mark lost; its pending or next operation fails
+    new handles start after the largest recorded one
+    continue live, appending to the same journal
 ```
 
-Replay never needs a live host object it cannot rebuild. An operation in
-flight, or an open socket, is redone from the call that started it. A
-divergence stops the resume and leaves the journal as it was. With the
-same program bytes and hd version, that would be a host bug.
+No row is ever discarded. So every guest-visible handle at the boundary
+is either live again or failed in a defined way. A logical operation's
+identity, the run id plus the row that started it, never changes.
 
-**Durable timers** (question 4). Under `--durable` the host injects a
-`Clock` provider whose `sleep!(d)` reads the wall clock and waits until
-`now + d`. The clock read is a recorded row before the timer's own call.
-After a crash, the cut falls at the timer, replay serves the old clock
-reading, and the live wait is only the time left.
+**Durable time.** Under `--durable`, `monotonic()` is
+`max(last recorded reading, wall_now - run_origin)`, with the run's
+origin saved in `run.json`. It counts downtime and never goes backwards
+(question 4).
 
-**Refusals** (tier 1): a program that imports thread spawn, workers or a
-server listener is refused at start with one diagnostic. Their host calls
-are not in one journal. `--durable` is wasmtime only. Node already has the
-recorder (`host/journal.ts`) and follows in tier 2.
+**Guarantees.** Durable control flow covers acknowledged provider results.
+- Each external call that completed and was recorded runs once.
+- A call in flight at the crash may run twice; its key is stable, for peers that deduplicate.
+- File writes survive power loss (question 5).
+- Other external effects keep their provider's own persistence.
+- Console output may repeat its last line.
 
-**Tier 2: the hd workflow host.** It is a long-running wasmtime process
-that hosts many runs:
+**Tier 2, the hd workflow host:**
 
 | Part | What it does | Like |
 | --- | --- | --- |
-| Store | Journals, snapshots and timers in SQLite, later Postgres with leases | DBOS, Obelisk |
-| Group commit | One sync covers the rows of every run that wrote since the last one | Postgres WAL |
-| Snapshots | Memories and globals saved at quiet points (nothing in flight, no open resource); recovery loads one, then replays the tail | `session.rs` `Checkpoint`, Golem |
-| Suspension | A run waiting only on timers or signals is saved and dropped from memory | Restate, Vercel, Trigger.dev |
-| Injected providers | `Clock` (durable timers), `Http` (sends an `Idempotency-Key` derived from the run id and row), a new `Signals` capability for outside events | Restate awakeables, Vercel hooks |
-| Versions | Each run keeps its program bytes; a deploy starts new runs on new code | Vercel, void.cloud, Restate |
-| Retention | Finished runs are deleted after a set time; snapshots let old rows go | Temporal, Cloudflare |
+| Store | Journals and operation records in SQLite, later Postgres | DBOS, Obelisk |
+| Group commit | One sync covers the rows of every run since the last sync | Postgres WAL |
+| Checkpoints | Taken only when the entry's poll returned `Pending` (no Wasm stack; not inside `block_on`). One atomic record holds memories, globals, the pending operation table (ids, requests, deadlines, signal subscriptions), the clock state and the journal position. Other waits recover by replay. | Golem, Trigger.dev |
+| Suspension | A run at a checkpoint that waits only on timers or signals is unloaded | Restate, Vercel |
+| Injected providers | `Http` sends the operation's key as `Idempotency-Key`; a `Signals` capability delivers outside events | Restate awakeables, Vercel hooks |
+| Package providers | A provider declares a durability contract: exchange-buffer arguments only, with no pointers into guest memory. A provider without one stays refused. | Golem custom durable operations |
+| Multi-node | Leases with fencing tokens that are sent to providers too, since rejecting a stale executor's append does not undo a request it already sent | Obelisk, DBOS Conductor |
 
-`Signals` and the idempotency key are new std API. They get their own
-signature package when tier 2 is designed in detail.
+`Signals`, provider contracts and operation scopes are new API. Each gets
+its own signature package when tier 2 is designed.
 
 ## Cost
 
-Tier 1, by component (estimates before building):
+Tier 1 estimates. These are revised up after review; recovery semantics
+and provider coverage carry most of the uncertainty.
 
 | Component | Change |
 | --- | --- |
 | Code removed | none |
-| Code added | ≈150 lines `hd_run` (file sink, cut), ≈300 `hd_run_wasmtime` (durable run, resume over the session's replay), ≈200 `hd_command` (flags, `hd resume`), plus tests |
-| Compile time, Wasm size, web compiler gzip | none: no compiler, std or spec-language change |
+| Code added | ≈1,200–1,800 lines: the import classes and the refusal check; full request rows; the timer and clock providers; the boundary repair in the reactor (adopting a handle number); the strict journal reader; the run directory; the CLI; and the tests in Appendix E |
+| Compile time, Wasm size, web compiler gzip | none: no compiler, std or language change |
 | A run without `--durable` | none: `journal` stays `None` |
-| A durable run | one write and one sync per host call; deliberately unoptimized |
-| Resume | replay of every row (compute only, no I/O waits), plus one rewrite of the journal |
-| Disk | the bytes the host delivered, plus about 10–20 bytes a row ([live-execution §4.6](../compiler/live-execution.md#46-size-and-growth)) |
+| A durable run | one write and one sync per host call, plus a file sync per write; deliberately unoptimized |
+| Resume | replay of every row (compute only), then repair of the in-flight handles |
+| Disk | the bytes the host delivered, plus full requests for operation starts, plus about 10–20 bytes a row ([live-execution §4.6](../compiler/live-execution.md#46-size-and-growth)) |
 
-Resume cost grows with the whole journal; tier 1 accepts that (owner:
-"do not optimize"). Tier 2's snapshots bound it by the rows since the
-last snapshot, plus the memory size. The per-row sync is replaced by
-group commit. No compiler gap was hit: every example here passes
-`hd check`.
+Resume grows with the whole journal; tier 1 accepts that (owner: "do not
+optimize"). Tier 2 checkpoints bound it by the rows since the last
+checkpoint. Every hd example below passes `hd check` with the
+definitions in Appendix A.
 
 ## Appendix A. Stress Test
 
-Real workflows rewritten in hd. Each one passes `hd check` on main
-(`hd 0.0.11`); the shared `post!` helper is the one from the proposal.
+Shared definitions, then real workflows rewritten in hd. Each passes
+`hd check` on main (`hd 0.0.11`).
 
 ```hd
+use std.fs.{FsError, FsWrite, write_text}
+use std.http.{BodyError, Http, HttpError, Request}
+use std.path.Path
+use std.time.{Clock, Timestamp, h, now, sleep}
+use std.url.{Url, UrlError}
+
+@error
+pub enum ApiError:
+    @error("request failed")
+    Transport(@from error: HttpError)
+    @error("bad address")
+    Address(@from error: UrlError)
+    @error("bad body")
+    Body(@from error: BodyError)
+
+fn post!(path: string, body: string) -> Result[string, ApiError] $ Http:
+    url := Url::parse("https://api.example.com/$path")?
+    response := Request::post(url).set_text(body).send!()?
+    .Ok(response.text()?)
+
 # Vercel's `welcome` workflow: three calls, each recorded once.
 fn welcome!(user_id: string) -> Result[string, ApiError] $ Http:
     user := post!("users/get", user_id)?
@@ -173,29 +215,34 @@ fn publish!(slug: string, title: string, at: Timestamp) -> Result[void, FsError]
     write_text!(Path("posts/$slug.txt"), title)
 ```
 
+The proposal's `order.hd` uses the same `post!`, with `OrderError` in
+place of `ApiError`.
+
 | Case | What happens | What the design does |
 | --- | --- | --- |
-| `welcome`: crash during the email send | The user and the LLM replies are served from the journal; the send is redone | Fine. The LLM is not billed twice. |
-| `transfer`: crash after the bank applied `withdraw` but before its row was synced | `withdraw` runs again: a double debit | At-least-once (question 2). Tier 1 documents it; tier 2's `Http` sends an idempotency key, which banks and Stripe dedupe. Temporal, Golem and Cloudflare all ask for the same thing. |
-| `publish`: crash 3 hours into a 10-hour wait | The cut falls at the timer; replay serves the old `now()` | The wait is 7 hours (question 4) |
-| `join!` of three fetches; crash with two done and one in flight | The cut falls at the earliest unfinished fetch's start | Fetches started after it are redone too. This is correct, but wasteful under heavy concurrency. Tier 2 can cut per operation. |
-| A database connection held for the whole run | The cut falls at its open, near the start | Almost everything is redone. Tier 1 accepts this. The pattern to teach: a `using` scope per step. In tier 2, injected providers own connections. |
-| Polls every second for a week | 604,800 clock and timer pairs; resume replays all of them | Slow in tier 1. Tier 2 snapshots cover it, like Temporal's continue-as-new or Golem's snapshots. |
-| hd upgraded between the crash and the resume | The host ABI may differ | Refused, naming the version that can resume (question 6). Tier 2 keeps old host versions until their runs drain, as Restate drains old deployments. |
-| `program.wasm` edited by hand | The hash differs from the journal header | Refused |
-| Two `hd resume` at once | The second cannot take the lock | Refused, with the holder's pid |
-| Disk full while writing a row | The row is not durable | The run stops with no `End`, and can be resumed once there is room |
-| A secret in an HTTP reply or in `Env` | It is stored in the journal | Files are created `0600`, stated in the docs. Tier 2 encrypts at rest. |
-| Reads stdin interactively | Earlier lines come from the journal; new reads come from the new stdin | Works |
-| `Random` draws | Recorded, so replay gets the same values | Works; secrets drawn from random are also in the journal (as above) |
-| A line printed, then a crash before its row synced | The line is printed again | At-least-once output, documented |
-| Panics | Records `End(Trapped)`; resume reports it | No automatic whole-run retry, like Temporal's default |
-| A thread or worker, or `listen` | Their calls are outside the main journal | Refused at start (question 7) |
-| A wall-clock jump during a durable sleep | The deadline is wall time | The wait follows the jump. Temporal and Cloudflare timers behave the same. |
+| `welcome`: crash during the email send | The user and LLM replies are served; the send is unfinished | The send is dispatched again under its key. The LLM is not re-billed. |
+| `transfer`: crash after the bank applied `withdraw`, before its row synced | The withdraw is in flight at the crash | It runs again with the same key. A bank that deduplicates on keys rejects the duplicate. An endpoint that ignores keys sees two requests. Stripe keeps keys for at least 24 h ([docs](https://docs.stripe.com/api/idempotent_requests)), so a resume days later can repeat it. The doc and CLI state this. |
+| A starts, B starts, A finishes, crash with B pending | All rows are kept | A's finish is replayed; B is dispatched again; no handle is left without a backing operation |
+| A file opens, an async op starts, the file closes, crash | All rows are kept | The file's close is replayed; the async op is dispatched again; nothing is lost |
+| A connection held for the whole run, crash mid-wait | The connection is open at the boundary | It is lost; its next read returns `IoError.Interrupted`. Earlier completed calls are not redone. |
+| A and B concurrent; after resume, B finishes before A | Keys come from the start rows, which are never moved | A charge started after B keeps its key |
+| `publish`: crash 3 h into a 10 h wait | The timer row holds the deadline | The wait is 7 h, even with other operations in flight |
+| `elapsed(start)` read before and after the crash | The durable `monotonic()` | Continues from the run's origin and never goes backwards |
+| A file written, its row synced, then power loss | Under `--durable`, `Fs` synced the file and its directory before acknowledging | The file is on disk when its row is (question 5) |
+| A package or C provider in the program | The program uses an unclassified import | Refused at start (question 6) |
+| Polls every second for a week | 604,800 clock and timer pairs | Tier 1 replays them all. Tier 2 checkpoints at each top-level wait. |
+| A wait inside a nested `block_on` | A Wasm stack is active, so there is no checkpoint | Recovers by replay; checkpoints only at top-level waits |
+| A corrupt row in the middle of the journal | Valid rows follow it | Refused before any call; the journal is untouched |
+| A crash while the run directory is created | The temporary directory was never renamed | No run exists and no effect has happened |
+| hd or a provider library upgraded between the crash and the resume | The identity in `run.json` differs | Refused, naming the version that can resume |
+| Two `hd resume` at once | One holds the lock | The other fails with the holder's pid |
+| A secret in an HTTP reply, in `Env` or from `Random` | It is in the journal | Files are created `0600`, stated in the docs. Tier 2 encrypts at rest. |
+| A line printed, then a crash before its row synced | The output call is in flight | The line may print twice |
+| A wall-clock jump during a durable sleep | The deadline is wall time | The wait follows the jump, as Temporal's and Cloudflare's timers do |
 
 ## Appendix B. Prior Art, With Code
 
-**Temporal** ([determinism](https://docs.temporal.io/workflow-definition), [limits](https://docs.temporal.io/workflow-execution/limits), [versioning](https://docs.temporal.io/worker-versioning)).
+**Temporal** ([determinism](https://docs.temporal.io/workflow-definition), [limits](https://docs.temporal.io/workflow-execution/limits), [versioning](https://docs.temporal.io/worker-versioning), [local activities](https://docs.temporal.io/local-activity)).
 
 ```go
 func Transfer(ctx workflow.Context, in TransferInput) error {
@@ -210,10 +257,11 @@ func Transfer(ctx workflow.Context, in TransferInput) error {
 ```
 
 - Workflow code is replayed against an event history. A command that doesn't match the history is a non-determinism error.
-- I/O lives in activities, which are retried.
-- History is capped at 51,200 events or 50 MB (warning at 10,240 or 10 MB). Past that, continue-as-new.
+- I/O lives in activities, which are retried. The recommended idempotency key is the workflow run id plus the activity id.
+- Local activities run in the worker, and their results commit with the workflow task.
+- History is capped at 51,200 events or 50 MB; past that, continue-as-new.
 - Versions are Pinned or Auto-Upgrade with patching.
-- hd takes replay and the divergence check. It does not need the workflow/activity split, because hd's determinism comes from the language rather than from a sandbox.
+- hd takes replay with divergence checks, and a logical operation identity that is stable across retries.
 
 **Vercel Workflow** ([vercel.com/workflows](https://vercel.com/workflows), [workflows and steps](https://useworkflow.dev/docs/foundations/workflows-and-steps), [directives](https://useworkflow.dev/docs/how-it-works/understanding-directives), [deploying](https://useworkflow.dev/docs/deploying)).
 
@@ -230,11 +278,11 @@ async function getUser(id: string) {
 }
 ```
 
-- The workflow function re-runs from the start against an event log of step results, in a sandbox that fixes `Math.random` and `Date`.
+- The workflow function re-runs against an event log of step results, in a sandbox that fixes `Math.random` and `Date`.
 - Hooks with tokens deliver outside events. `sleep("1d")` suspends with no compute.
 - Running workflows stay on their original deploy.
-- Storage is a pluggable "World": a local `.workflow-data/` directory, Vercel, or community adapters such as Postgres.
-- hd takes the World idea (one journal contract, several stores) and version pinning. It doesn't need directives: hd sees every effect at the host boundary, where JavaScript code can reach effects that no runtime sees.
+- Storage is a pluggable "World": a local `.workflow-data/` directory, Vercel, or community adapters.
+- hd takes the World idea (one journal contract, several stores) and version pinning.
 
 **void.cloud Workflows** ([guide](https://void.cloud/guide/workflows)), on Cloudflare Workflows ([rules](https://developers.cloudflare.com/workflows/build/rules-of-workflows/)).
 
@@ -249,20 +297,21 @@ export default defineWorkflow({
 });
 ```
 
-- Named steps are memoized; the entrypoint runs again on resume, so its transforms must be deterministic.
-- An instance stays on the deployment it started on, through sleeps, deploys and rollbacks.
+- Named steps are memoized. The entrypoint runs again on resume, so its transforms must be deterministic.
+- An instance stays on the deployment it started on.
 - Limits: 1,024 steps on the free plan, 25,000 on paid; 30 days of retention.
-- Cloudflare's rules ask for idempotent steps, with the check done before the non-idempotent call.
-- hd takes deadline timers (`sleepUntil`) and deployment pinning.
+- Steps should be idempotent.
+- hd takes deadline timers and deployment pinning.
 
-**Restate** ([durable execution](https://docs.restate.dev/concepts/durable_execution), [versioning](https://docs.restate.dev/operate/versioning)).
+**Restate** ([durable execution](https://docs.restate.dev/concepts/durable_execution), [versioning](https://docs.restate.dev/operate/versioning), [context API](https://restatedev.github.io/sdk-typescript/interfaces/_restatedev_restate-sdk.Context)).
 
 ```ts
 const orders = restate.service({
   name: "orders",
   handlers: {
     process: async (ctx: restate.Context, order: Order) => {
-      await ctx.run("charge", () => charge(order, ctx.rand.uuidv4()));
+      const key = ctx.rand.uuidv4();           // deterministic; not allowed inside ctx.run
+      await ctx.run("charge", () => charge(order, key));
       await ctx.sleep({ hours: 24 });          // durable timer; the handler suspends
       await ctx.run("remind", () => remind(order));
     },
@@ -271,9 +320,9 @@ const orders = restate.service({
 ```
 
 - The server journals each step's result. A retry replays the journal and skips completed steps.
-- An idempotency key on the request dedupes duplicate invocations.
+- An idempotency key on a request dedupes invocations.
 - Deployments are immutable endpoints; old ones drain their in-flight invocations.
-- hd takes suspension while waiting, keys derived from the journal position, and draining old versions.
+- hd takes suspension while waiting, and draining old versions.
 
 **DBOS** ([architecture](https://docs.dbos.dev/architecture)).
 
@@ -289,9 +338,9 @@ def process(order):
 ```
 
 - Checkpoints go to Postgres: one write per step, two per workflow.
-- About 1,000 steps a second per Postgres vCPU; 20K a second on 16 vCPUs.
+- About 1,000 steps a second per Postgres vCPU.
 - Recovery resumes from the last completed step. With versioning, a workflow recovers only on compatible code.
-- hd takes the store with no orchestration server (SQLite, then Postgres) and the cost model of one write per step.
+- hd takes the store with no orchestration server, and the cost model of one write per step.
 
 **Golem** ([durable execution](https://learn.golem.cloud/v1.6/concepts/durable-execution), [durability](https://learn.golem.cloud/v1.6/develop/durability), [snapshotting](https://learn.golem.cloud/v1.6/develop/snapshotting), [updating](https://learn.golem.cloud/v1.6/develop/updating)).
 
@@ -307,17 +356,18 @@ fn review(&mut self, pr: String) -> String {
 }
 ```
 
-- This is the closest design to hd's. Golem keeps an append-only oplog of a Wasm guest's host calls.
-- Recovery starts a fresh instance, replays the oplog and continues live. An incomplete call is repaired at its own start and may run twice. Golem says exactly-once needs duplicate-safe peers.
-- Snapshots are opt-in, saved and loaded by the guest's code (JSON), and bound replay.
-- Updates either replay on the new version, or load a snapshot.
-- hd takes host-boundary journaling with no step syntax and the in-flight rule. hd's snapshots can be memory images instead, because hd owns the host.
+- This is the closest design to hd's: an append-only oplog of a Wasm guest's host calls.
+- Recovery retains completed outcomes and repairs an eligible incomplete call at its own start.
+- Non-resumable handles become typed losses.
+- Custom durable operations group host effects into one typed request.
+- Snapshots are opt-in and bound replay.
+- hd takes all of this: the boundary repair, typed loss, and operation scopes later as provider API.
 
 **Obelisk** ([execution log](https://obeli.sk/docs/latest/concepts/execution-log/), [workflows](https://obeli.sk/docs/latest/concepts/workflows/)).
 
-- A Wasm workflow engine. Workflows are deterministic and replayed from an event log; activities are Wasm components that are retried.
-- Each log event has a version number used for optimistic concurrency: an executor must name the current version to append. Persistent sleep goes through join sets.
-- hd takes the optimistic append token for tier 2's multi-node leases.
+- A Wasm workflow engine. Workflows are replayed from an event log; activities are retried Wasm components.
+- Each log append names the expected version, for optimistic concurrency.
+- hd takes the append token for tier 2's leases, together with fencing for external calls.
 
 **Trigger.dev** ([how it works](https://trigger.dev/docs/how-it-works)).
 
@@ -329,85 +379,124 @@ export const parent = task({ id: "parent", run: async () => {
 }});
 ```
 
-- Process-level checkpoint and restore with CRIU while waiting. There is no replay.
-- hd's tier 2 suspension does the same at the Wasm level, with a memory image only, which is far smaller than a process image.
+- Process checkpoint and restore with CRIU while waiting, with no replay.
+- hd's tier 2 checkpoint is the Wasm-level analogue, limited to top-level waits.
 
 **AWS Lambda durable functions** ([guide](https://docs.aws.amazon.com/lambda/latest/dg/durable-functions.html)).
 
-- Steps with built-in retries and progress checkpoints, and waits that suspend with no compute charge, for up to one year.
-- This is the same model as Vercel's, inside Lambda.
+- Steps with retries and checkpoints, and waits that suspend with no compute, for up to one year.
 
-**Azure Durable Functions** ([orchestrations](https://learn.microsoft.com/azure/azure-functions/durable/durable-functions-orchestrations)).
+**Azure Durable Functions** ([orchestrations](https://learn.microsoft.com/azure/azure-functions/durable/durable-functions-orchestrations), [code constraints](https://learn.microsoft.com/azure/azure-functions/durable/durable-functions-code-constraints)).
 
 ```js
 df.app.orchestration("transfer", function* (context) {
   yield context.df.callActivity("withdraw", context.df.getInput());
-  yield context.df.createTimer(new Date(Date.now() + 86400000));
+  const due = new Date(context.df.currentUtcDateTime.getTime() + 86400000);
+  yield context.df.createTimer(due);           // Date.now() is not allowed here
   return yield context.df.callActivity("deposit", context.df.getInput());
 });
 ```
 
-- Orchestrators replay from history. `yield` marks the points where they can suspend.
-- "Eternal" orchestrations use continue-as-new.
-- hd's `!` plays the role of `yield`, and the type checker enforces it.
+- Orchestrators replay from history, with `yield` at the points where they suspend.
+- "Eternal" orchestrations continue-as-new.
+- hd's `!` plays the role of `yield`, checked by the type checker.
 
 ## Appendix C. Alternatives Considered
 
-- **Explicit steps** (Temporal activities, Restate `ctx.run`, Vercel `"use step"`, Cloudflare `step.do`). These frameworks need step markers because they cannot see a JavaScript or Go program's effects. hd can see every effect at the host boundary, so markers would add syntax and make users responsible for wrapping effects correctly. This stays open only as a way to coarsen steps, if journals grow too large.
-- **Snapshots only, no journal** (Trigger.dev's CRIU). A snapshot needs a quiet point. A crash between two snapshots loses the calls in between, so a journal is still needed. Snapshots are kept as a tier 2 optimization.
-- **Injecting into Temporal, Restate or Vercel first.** Each hd host call would become one of their steps or events. A long hd run makes many host calls and would hit Temporal's 51,200-event cap or Cloudflare's 25,000 steps. Each step would also cost a network round trip instead of a local append. hd's own host keeps the journal in its native format and works offline. Its store interface stays open for an adapter later (question 8).
-- **Postgres from day one** (DBOS). This adds a dependency on a single machine. Tier 1 uses a file; tier 2 uses SQLite, then Postgres.
-- **Patching running workflows** (Temporal's `patched`, DBOS patching). This needs a versioning API in the language. Pinning needs none.
+- **Cutting the journal at the earliest unfinished operation (this proposal's first draft).** Review showed two problems:
+  - replay can return a handle that the live host never re-creates, such as an operation finished in the discarded suffix or a file still open at the cut;
+  - it re-executes completed calls and moves logical identities.
+
+  Rejected for full replay with boundary repair.
+- **Mandatory explicit steps** (Temporal activities, Restate `ctx.run`, Vercel `"use step"`, Cloudflare `step.do`). hd sees its effects at the host boundary, so steps are not needed to find them. Optional provider-level operation scopes stay open for grouping a protocol exchange under one identity and retry policy (question 1).
+- **Snapshots only** (Trigger.dev's CRIU). A crash between snapshots loses the calls in between, so a journal is still needed. Snapshots become tier 2 checkpoints.
+- **Postgres from day one** (DBOS). It adds a dependency on a single machine.
+- **Patching running workflows** (Temporal's `patched`). It needs a versioning API; pinning needs none.
+
+**Tier 2 route** (question 9):
+
+| Concern | hd's own host | Temporal adapter (hd run inside one activity, or local activities) | Restate adapter (`ctx.run` per operation) |
+| --- | --- | --- | --- |
+| Recovery unit | host call, repaired per operation | the whole embedded run, or one local activity | one operation |
+| Commit boundary | each row (group commit) | the workflow task completion | each `ctx.run` |
+| Identity | run id plus start row | workflow run id plus activity id | invocation id plus step |
+| Suspension | checkpoint at a top-level wait | the worker holds the run unless the run is split | built in |
+| Operations | to build: UI, retention, cancel | provided | provided |
+| Cost per host call | a local append | local inside one activity, but replay granularity is coarse | a round trip to the Restate server |
+| History limits | none | 51,200 events per execution | none stated |
+
+The recommendation is hd's own host first. It keeps per-operation repair
+and costs only a local write. The adapters are not ruled out: an embedded
+run inside one Temporal activity is worth a prototype once tier 1 exists.
 
 ## Appendix D. Today In hd
 
-- **The journal** (`crates/hd_run/src/journal.rs`): `Header`, `Input`, `Call`, `Finish`, `Wake`, `Block`, `Abort`, `Cancel` and `End` rows. Each row carries a CRC, and a torn tail is cut. Its header says "resume (§6) is not built".
-- **Replay** (`crates/hd_run/src/replay.rs`): serves an input's calls and wakes, and stops at the first divergence. The wasmtime host calls it from the import dispatch (`host/link.rs`, `serve`). A served call returns no live directory or server object, which is why resume must cut before any open resource.
-- **REPL rebuild and checkpoints** (`crates/hd_run_wasmtime/src/session.rs`): replays inputs with the recorder on. Its `Checkpoint` captures memories, numeric globals and the table length. Node has the same recorder in `host/journal.ts`.
-- **The design**: [live-execution §4–5](../compiler/live-execution.md#4-the-journal). It has no resume section (§6).
+- **The journal** (`crates/hd_run/src/journal.rs`): rows with CRCs. `read` stops at the first bad row, without telling a torn tail from interior corruption. Arguments over 8 bytes are stored as a digest. Its header says "resume (§6) is not built".
+- **Replay** (`crates/hd_run/src/replay.rs`, served from `host/link.rs`): a replayed call returns no live object.
+- **The reactor** (`runtime/reactor.rs`): a fresh one starts with an empty operation map and handle 1, and `now_ns` measures from a per-process origin.
+- **Package providers** (`host/package.rs`): linked before the ordinary imports, and dispatched without the journal. C providers may take pointers into guest memory.
+- **`block_on`** waits inside `hd:rt.block` with a Wasm stack active (`hd_wasm/src/emit.rs`, `host/rt.rs`).
+- **Checkpoints** (`session.rs`): memories, numeric globals and the table length, taken after a REPL input completes.
+- **Files** (`fs/ops.rs`): writes don't sync, and the spec promises no durability across a machine crash (`spec/std/fs.md`).
+- **Errors** (`lib/std/io.hd`): `IoError` already has `Interrupted` and `Closed`.
+- **Design**: [live-execution §4–5](../compiler/live-execution.md#4-the-journal), which has no resume section.
 - **Spec**:
   - [`req.determinism.*`](../../spec/lang/11-requirements-and-suspension.md#determinism);
-  - [`req.runtime.library`](../../spec/lang/11-requirements-and-suspension.md#r-req.runtime.library) and [`req.runtime.explicit-provider`](../../spec/lang/11-requirements-and-suspension.md#r-req.runtime.explicit-provider): the host's entry configuration chooses providers, so a durable host may inject its own `Clock`;
-  - [`module.init.histories`](../../spec/lang/10-modules.md#r-module.init.histories).
-- **Users are told**: the guide's "As a workflow (work in progress)", and the limitations row "write the steps as `!` functions, and keep your own record of finished steps". Goals are in [use-scenarios](../use-scenarios.md#durable-workflows-and-recovery).
+  - [`req.runtime.library`](../../spec/lang/11-requirements-and-suspension.md#r-req.runtime.library) and [`req.runtime.explicit-provider`](../../spec/lang/11-requirements-and-suspension.md#r-req.runtime.explicit-provider): the host's entry configuration chooses providers;
+  - [`std-time` monotonic](../../spec/std/time.md): never goes backwards.
+- **Users are told** to keep their own record of finished steps (`limitations.md`).
 
 ## Appendix E. Details
 
 **Runtime and host.**
-- **Object layout:** unchanged.
-- **Host ABI:** wasmtime first. Node already has the recorder and follows in tier 2. Native builds are out.
+- **Host ABI:** wasmtime. Node follows in tier 2.
+- **Reactor:** gains "adopt handle N" for the boundary repair.
 - **Suspension and cancellation:**
-  - A `Cancel` row is recorded as today.
-  - Ctrl-C under `--durable` exits without an `End` row (question 5).
+  - a `Cancel` row is recorded as today;
+  - Ctrl-C exits with no `End` row;
   - `hd resume --cancel ID` replays the run, then delivers the cancel live.
-- **Failure and cleanup:** a torn tail is cut. A resume that diverges keeps the old journal, because `journal.new` is renamed only after a full replay.
-- **Footprint:** one open file per run.
-- **Sandbox and grants:** grants come from `run.json`. `--cap` is refused on resume, so a resume cannot widen a run's grants.
+- **Sandbox:** grants come from `run.json`, and `--cap` is refused on resume.
 
 **CLI.**
-- `hd run --durable FILE [ARGS]` prints the run id and runs the program.
-- `hd resume ID` resumes a run. `hd resume` with no id lists runs: id, program, started, status (running, interrupted, finished, cancelled) and rows.
-- `--json` uses the same shape as other listings.
-- Exit status: a resume exits with the program's status. A refused resume (locked, finished, wrong version, divergence) exits 1, with one diagnostic line.
-- Runs live in `.hd/runs/` beside `hd.toml`, or beside the file for a single file. `hd clean` doesn't touch them.
-- Conformance cases go in `spec/cli/command-line.md` (via `spec-update`, after approval).
+- `hd run --durable FILE [ARGS]` prints the run id.
+- `hd resume [ID]` resumes a run, or lists runs: id, program, started, status and rows.
+- `--json` is available.
+- A resume exits with the program's status. A refusal (locked, finished, identity mismatch, corruption, divergence) exits 1 with one diagnostic.
+- Runs live in `.hd/runs/`. `hd clean` keeps them.
+- Conformance cases go in `spec/cli/command-line.md`, through `spec-update` after approval.
 
-**Tier 1 phases** (about an hour each, each with its test):
-1. Header with the program hash; a file sink on `Recorder` that syncs each row. Test: a child killed by pid leaves a journal that decodes up to its last whole row.
-2. `hd run --durable`: the run directory and the refusals. Test: a finished run's journal ends with `End`; a program that spawns a thread gets the refusal.
-3. The cut (`hd_run::durable::cut`). Unit tests on rows: all finished; one pending; an open resource; a torn tail.
-4. Resume: silent replay into `journal.new`, the rename, then live. Test:
-   - a three-step program blocks on stdin after step 2, and is killed by pid;
-   - after the resume, steps 1–2 are not redone and the output matches an uninterrupted run.
-5. Durable `Clock`. Test: on the test host's clock, a 10 h sleep cut at 3 h resumes and waits 7 h.
-6. `hd resume`: listing, the lock, a finished run, a wrong version and `--cancel`. CLI conformance cases.
-7. Docs: the guide's workflow section, the limitations row and live-execution §6.
+**Tier 1 tests.** Each concurrency test asserts that every guest-visible
+handle is live or failed in a defined way, not only the final output.
 
-**Tier 2 phases** (each a lane task, designed in detail after tier 1):
-1. A store interface, with SQLite;
-2. group commit;
-3. snapshots at quiet points;
-4. suspending waiting runs, with a timer wheel;
-5. the injected `Http` idempotency key and `Signals` (needs a std signature package);
-6. Postgres with optimistic append tokens;
-7. a Restate adapter prototype, if wanted.
+| Test | Required observation |
+| --- | --- |
+| Completed sequential HTTP calls, crash during the next one | Completed calls are not re-sent; the next one is, with the same key |
+| Crash at dispatch, completion, row write and row sync (fault injection) | Behaviour matches the guarantees section |
+| A starts, B starts, A finishes, crash with B pending | No handle without a backing operation |
+| A file opens before an async op and closes after it | The replayed close is consistent; the async op is redone |
+| A connection open at the crash | Its next read returns `IoError.Interrupted`; earlier calls are not redone |
+| A program with a package or C provider | Refused before any effect |
+| A different completion order after resume | Keys are unchanged |
+| A 10 h sleep, crash at 3 h, with another operation in flight | 7 h left on the test host clock |
+| A recorded `monotonic()`, then a process restart | Later readings do not go backwards |
+| A machine-crash model: file written, row synced | The file is durable (storage fault injection, not `kill -9`) |
+| A torn final row, and a corrupt interior row | The tail is cut; the interior corruption is refused untouched |
+| A crash while the run directory is published | No run, no effect |
+| Two concurrent resumes | Only one runs live |
+
+**Tier 1 phases** (re-estimated, each with its tests above):
+1. import classes and the refusal check;
+2. full request rows, timer deadlines and the strict reader;
+3. the run directory and recording with sync;
+4. replay through the end and the boundary repair (reactor adoption, typed loss);
+5. durable `Clock` and `Fs`;
+6. the CLI;
+7. docs: the guide's workflow section, the limitations row and live-execution §6.
+
+**Tier 2 phases** (each designed in detail after tier 1):
+1. store and group commit;
+2. the checkpoint ABI and suspension;
+3. `Http` keys and `Signals`;
+4. package provider contracts;
+5. Postgres with leases and fencing;
+6. a Temporal embedded-run prototype.
