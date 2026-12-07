@@ -83,10 +83,7 @@ pub enum CompressError:
     @error("decompressed data exceeds $limit bytes")
     TooLarge(limit: usize)
     @error("$error")
-    Io(
-        @from
-        error: IoError,
-    )
+    Io(@from error: IoError)
 
 # cost: one pass, and memory for the 96 KiB window, the match tables and
 # the output.
