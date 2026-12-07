@@ -7695,59 +7695,122 @@ mod packed {
             assert_eq!(cost::take().claim_waits, 0);
         }
 
-        /// Runs that miss one key together compute it once (#1932): each
-        /// joins the runs first; one claims the key, computes it slowly and
-        /// puts it, which publishes it at once; the others wait for the
-        /// claim and read it while the holder's command still runs.
+        /// Eight runs miss a key together. Publication follows all seven
+        /// wait announcements, and the holder stays alive until every
+        /// reader reports a hit. No sleep chooses the protocol order.
         #[test]
-        fn runs_missing_one_key_compute_it_once_and_read_it_before_the_holder_ends() {
+        fn runs_missing_one_key_compute_it_once_and_read_it_before_the_holder_ends()
+        -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             let root = scratch("claim-once");
-            let computed = std::sync::atomic::AtomicUsize::new(0);
-            let read = std::sync::atomic::AtomicUsize::new(0);
-            let start = std::sync::Barrier::new(8);
-            let waits: u64 = std::thread::scope(|scope| {
-                let runs: Vec<_> = (0..8)
-                    .map(|_| {
-                        let (root, start, computed, read) = (&root, &start, &computed, &read);
-                        // cost: one test thread, one command.
-                        scope.spawn(move || {
-                            let disk = DiskStore::new(root.clone()).with_claims();
-                            drop(disk.packed.join());
-                            let store = crate::DeferredStore::new(disk);
-                            start.wait();
-                            cost::take();
-                            if let Some(bytes) = store.get(EntryKind::Check, &Hash128(7)) {
-                                assert_eq!(&bytes[..], b"computed");
-                                read.fetch_add(1, Ordering::Relaxed);
-                            } else {
-                                computed.fetch_add(1, Ordering::Relaxed);
-                                std::thread::sleep(Duration::from_millis(100));
-                                store.put(EntryKind::Check, &Hash128(7), b"computed");
-                                // The holder's command runs on until every
-                                // other run has read the entry.
-                                let mut polls = 0;
-                                while read.load(Ordering::Relaxed) < 7 && polls < 2000 {
-                                    std::thread::sleep(Duration::from_millis(5));
-                                    polls += 1;
-                                }
-                            }
-                            drop(store);
-                            cost::take().claim_waits
+            // cost: 200 fresh keys, eight runs per key; only the final
+            // index/claim checks enumerate the accumulated fixture state.
+            for key in 0..200 {
+                let computed = std::sync::atomic::AtomicUsize::new(0);
+                let read = std::sync::atomic::AtomicUsize::new(0);
+                let start = std::sync::Barrier::new(8);
+                let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+                let entered_rx = Mutex::new(entered_rx);
+                let (read_tx, read_rx) = std::sync::mpsc::channel();
+                let read_rx = Mutex::new(read_rx);
+                let (resume, paused): (Vec<_>, Vec<_>) =
+                    (0..8).map(|_| std::sync::mpsc::channel()).unzip();
+                let waits = std::thread::scope(|scope| {
+                    let runs: Vec<_> = paused
+                        .into_iter()
+                        .map(|paused| {
+                            let paused = Mutex::new(paused);
+                            let entered_tx = entered_tx.clone();
+                            let read_tx = read_tx.clone();
+                            let (root, start, computed, read, resume, entered_rx, read_rx) = (
+                                &root,
+                                &start,
+                                &computed,
+                                &read,
+                                &resume,
+                                &entered_rx,
+                                &read_rx,
+                            );
+                            // cost: one test thread, one command, one miss.
+                            scope.spawn(
+                                move || -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
+                                    let mut disk = DiskStore::new(root.clone()).with_claims();
+                                    // Stall escape is covered separately. Here the
+                                    // channel timeouts bound fixture liveness, while
+                                    // scheduling cannot select a duplicate compute.
+                                    disk.packed.deadline = Duration::MAX;
+                                    disk.packed.on_pause = Some(Arc::new(move |at| {
+                                        if at == "claim-before-wait" {
+                                            assert!(
+                                                entered_tx.send(()).is_ok(),
+                                                "holder receives wait announcements"
+                                            );
+                                            assert!(
+                                                paused.lock().is_ok_and(|paused| {
+                                                    paused
+                                                        .recv_timeout(Duration::from_secs(10))
+                                                        .is_ok()
+                                                }),
+                                                "holder publishes before releasing waiters"
+                                            );
+                                        }
+                                    }));
+                                    drop(disk.packed.join());
+                                    let store = crate::DeferredStore::new(disk);
+                                    start.wait();
+                                    cost::take();
+                                    if let Some(bytes) = store.get(EntryKind::Check, &Hash128(key))
+                                    {
+                                        assert_eq!(&bytes[..], b"computed");
+                                        read.fetch_add(1, Ordering::Relaxed);
+                                        read_tx.send(())?;
+                                    } else {
+                                        computed.fetch_add(1, Ordering::Relaxed);
+                                        let entered = entered_rx
+                                            .lock()
+                                            .map_err(|_| "wait announcements poisoned")?;
+                                        for _ in 0..7 {
+                                            entered.recv_timeout(Duration::from_secs(10))?;
+                                        }
+                                        store.put(EntryKind::Check, &Hash128(key), b"computed");
+                                        for resume in resume {
+                                            resume.send(())?;
+                                        }
+                                        let finished = read_rx
+                                            .lock()
+                                            .map_err(|_| "read acknowledgments poisoned")?;
+                                        for _ in 0..7 {
+                                            finished.recv_timeout(Duration::from_secs(10))?;
+                                        }
+                                        assert_eq!(
+                                            read.load(Ordering::Relaxed),
+                                            7,
+                                            "reads precede holder exit"
+                                        );
+                                    }
+                                    drop(store);
+                                    Ok(cost::take().claim_waits)
+                                },
+                            )
                         })
-                    })
-                    .collect();
-                runs.into_iter().map(|r| r.join().unwrap()).sum()
-            });
-            assert_eq!(computed.load(Ordering::Relaxed), 1);
-            assert_eq!(read.load(Ordering::Relaxed), 7);
-            assert!(waits <= 7, "{waits}");
-            assert_eq!(DiskStore::new(root.clone()).index_entries().len(), 1);
+                        .collect();
+                    let mut waits = 0;
+                    for run in runs {
+                        waits += run.join().map_err(|_| "claim test worker failed")??;
+                    }
+                    Ok::<u64, Box<dyn std::error::Error + Send + Sync>>(waits)
+                })?;
+                assert_eq!(computed.load(Ordering::Relaxed), 1, "key {key}");
+                assert_eq!(read.load(Ordering::Relaxed), 7, "key {key}");
+                assert_eq!(waits, 7, "key {key}");
+            }
+            assert_eq!(DiskStore::new(root.clone()).index_entries().len(), 200);
             let claims = root.join(NAMESPACE).join("claims");
-            // cost: a test listing one small directory.
-            assert_eq!(std::fs::read_dir(&claims).unwrap().count(), 1);
-            Store::new(&root).collect(u64::MAX).unwrap();
-            // cost: a test listing one small directory.
-            assert_eq!(std::fs::read_dir(&claims).unwrap().count(), 0);
+            // cost: one final listing of the 200 fixture claim files.
+            assert_eq!(std::fs::read_dir(&claims)?.count(), 200);
+            Store::new(&root).collect(u64::MAX)?;
+            // cost: one final listing to verify collection left no claims.
+            assert_eq!(std::fs::read_dir(&claims)?.count(), 0);
+            Ok(())
         }
 
         /// Both runs finish an entry after their workers decide to wait,
