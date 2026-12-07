@@ -1,7 +1,7 @@
 ## `Heap`, a binary max-heap, as Rust's `BinaryHeap`.
 
 use std.format.DebugWriter
-use std.iter.FromIterator
+use std.iter.{DoubleEndedIterator, ExactSizeIterator, FromIterator, Rev}
 
 # A binary max-heap (spec/std/collections.md#heap), as Rust's `BinaryHeap`.
 # `items` holds only live elements in heap order: each parent is at least
@@ -127,3 +127,148 @@ impl[T < Ord & Debug] Debug for Heap[T]:
         for item in self.items:
             _ := list.entry(item)
         list.finish()
+
+# Rust `BinaryHeap`'s bulk edits. `push` and `collect` keep their own sift
+# loops, so a program that calls none of these compiles as it did; these
+# share `sift_up` and `rebuild`.
+use std.ops.FnMut
+
+impl[T < Ord] Heap[T]:
+    # Moves `value`, which is at `start`, up into a hole past every smaller
+    # parent, and stores it once where it stops.
+    fn sift_up(&mut self, start: usize, value: T) -> void:
+        let child = start
+        while child > 0:
+            parent := (child - 1) / 2
+            match self.items[parent].cmp(&value):
+                .Less => pass
+                _ => break
+            self.items[child] = self.items[parent]
+            child = parent
+        if child != start:
+            self.items[child] = value
+
+    # Restores heap order over the whole list by sifting each parent down,
+    # from the last: O(n) comparisons (r-std-collections.heap.collect.linear).
+    fn rebuild(&mut self) -> void:
+        let parent = self.items.len() / 2
+        while parent > 0:
+            parent -= 1
+            value := self.items[parent]
+            self.sift_down(parent, value)
+
+    # Restores heap order when the elements before `start` are in it and
+    # those from `start` on were added, by Rust's `rebuild_tail`: sifting
+    # each added element up costs about `tail * log2(start)` comparisons,
+    # rebuilding all of them about `2 * len`, and the cheaper one runs.
+    # Past 2048 elements, Rust's measured crossover replaces the logarithm
+    # with 11, as cache misses make the sifts dearer than the count says.
+    fn rebuild_tail(&mut self, start: usize) -> void:
+        size := self.items.len()
+        if start >= size:
+            return
+        tail := size - start
+        rebuild := if start < tail:
+            true
+        else if size <= 2048:
+            2 * size < tail * usize(start.ilog2())
+        else:
+            2 * size < tail * 11
+        if rebuild:
+            self.rebuild()
+            return
+        for index in start..size:
+            self.sift_up(index, self.items[index])
+
+    ## Removes every element, keeping the storage.
+    ## See [std-collections.heap.clear](../../../spec/std/collections.md#r-std-collections.heap.clear).
+    pub fn clear(&mut self) -> void:
+        self.items.clear()
+
+    ## Adds each element of `other`, in O(added * log(len)) or O(len)
+    ## comparisons, whichever is fewer.
+    ## See [std-collections.heap.extend](../../../spec/std/collections.md#r-std-collections.heap.extend).
+    pub fn extend[I < ?Copy & Iterable[T]](&mut self, other: I) -> void:
+        start := self.items.len()
+        for item in other:
+            self.items.push(item)
+        self.rebuild_tail(start)
+
+    ## Moves every element of `other` into this heap, leaving `other` empty;
+    ## the smaller heap's elements are the ones added.
+    ## See [std-collections.heap.append](../../../spec/std/collections.md#r-std-collections.heap.append).
+    pub fn append(&mut self, other: &mut Heap[T]) -> void:
+        if self.items.len() < other.items.len():
+            held := self.items
+            self.items = other.items
+            other.items = held
+        start := self.items.len()
+        self.items.extend(other.items)
+        other.items.clear()
+        self.rebuild_tail(start)
+
+    ## Keeps the elements for which `keep` is true and removes the rest;
+    ## `keep` runs once per element, in an unspecified order.
+    ## See [std-collections.heap.retain](../../../spec/std/collections.md#r-std-collections.heap.retain).
+    pub fn retain[F < ?Copy & FnMut(&T) -> bool](&mut self, mut keep: F) -> void:
+        size := self.items.len()
+        # The elements before the first one removed keep their places, so
+        # only those after it need their order restored.
+        let first = size
+        let kept: usize = 0
+        for index in 0..size:
+            item := self.items[index]
+            if keep(&item):
+                if kept != index:
+                    self.items[kept] = item
+                kept += 1
+            else if first == size:
+                first = index
+        if kept == size:
+            return
+        self.items.truncate(kept)
+        self.rebuild_tail(first)
+
+    ## Removes every element and returns a cursor over them, in an
+    ## unspecified order; the heap keeps its capacity.
+    ## See [std-collections.heap.drain](../../../spec/std/collections.md#r-std-collections.heap.drain).
+    pub fn drain(&mut self) -> HeapDrain[T]:
+        items := self.items
+        self.items = List::[T].with_capacity(items.capacity())
+        HeapDrain { items: items, at: 0, end: items.len() }
+
+    ## Returns the heap's elements as a list, in an unspecified order.
+    ## See [std-collections.heap.into-list](../../../spec/std/collections.md#r-std-collections.heap.into-list).
+    pub fn into_list(self) -> List[T]:
+        self.items
+
+## The cursor `Heap.drain` returns: the removed elements, in an unspecified order.
+## See [std-collections.heap.drain](../../../spec/std/collections.md#r-std-collections.heap.drain).
+pub struct HeapDrain[T]:
+    items: List[T]
+    at: usize
+    end: usize
+
+impl[T] Iterator[T] for HeapDrain[T]:
+    fn next(&mut self) -> T?:
+        if self.at >= self.end:
+            return .None
+        self.at += 1
+        .Some(self.items[self.at - 1])
+
+impl[T] DoubleEndedIterator[T] for HeapDrain[T]:
+    fn next_back(&mut self) -> T?:
+        if self.at >= self.end:
+            return .None
+        self.end -= 1
+        .Some(self.items[self.end])
+
+impl[T] ExactSizeIterator[T] for HeapDrain[T]:
+    fn len(&self) -> usize:
+        self.end - self.at
+
+impl[T] HeapDrain[T]:
+    ## Reverses the remaining sequence without advancing or buffering it.
+    ## See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
+    pub fn rev(self) -> Rev[Self, T]:
+        DoubleEndedIterator::[T]::rev(self)

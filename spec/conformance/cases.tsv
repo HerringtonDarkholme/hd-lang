@@ -8166,6 +8166,8 @@ std/json/typed-json/json-reader-invalid-calls.hd	runtime	accept	std/json.md#r-st
 lang/modules/wasm-boundary/boundary-serialize-error.hd	runtime	panic:host-contract	lang/10-modules.md#r-module.boundary.serialize.failure
 std/json/writing/json-rest-collisions.hd	runtime	accept	std/json.md#r-std-json.write-error.equivalence
 std/json/writing/json-write-errors.hd	runtime	accept	std/json.md#r-std-json.write-error.equivalence
+std/collections/heap/heap-edits-keep-heap-order.hd	runtime	accept	std/collections.md#r-std-collections.heap.extend.cost
+std/collections/heap/heap-edits-leave-copies-unchanged.hd	runtime	accept	std/collections.md#r-std-collections.heap.copy-on-write
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

@@ -3,6 +3,7 @@
 `Heap`, a binary max-heap, as Rust's `BinaryHeap`.
 
 - [`Heap`](#Heap): A max-heap: `pop` and `peek` see a largest element.
+- [`HeapDrain`](#HeapDrain): The cursor `Heap.drain` returns: the removed elements, in an unspecified order.
 
 <a id="Heap"></a>
 ## `Heap`
@@ -114,5 +115,90 @@ pub fn to_sorted_list(&self) -> List[T]
 
 Returns a new list of every element in ascending order by `Ord`, and leaves the heap unchanged.
 See [std-collections.heap.sorted](../../../spec/std/collections.md#r-std-collections.heap.sorted).
+
+<a id="Heap.clear"></a>
+### `Heap.clear`
+
+```hd
+pub fn clear(&mut self) -> void
+```
+
+Removes every element, keeping the storage.
+See [std-collections.heap.clear](../../../spec/std/collections.md#r-std-collections.heap.clear).
+
+<a id="Heap.extend"></a>
+### `Heap.extend`
+
+```hd
+pub fn extend[I < ?Copy & Iterable[T]](&mut self, other: I) -> void
+```
+
+Adds each element of `other`, in O(added * log(len)) or O(len)
+comparisons, whichever is fewer.
+See [std-collections.heap.extend](../../../spec/std/collections.md#r-std-collections.heap.extend).
+
+<a id="Heap.append"></a>
+### `Heap.append`
+
+```hd
+pub fn append(&mut self, other: &mut Heap[T]) -> void
+```
+
+Moves every element of `other` into this heap, leaving `other` empty;
+the smaller heap's elements are the ones added.
+See [std-collections.heap.append](../../../spec/std/collections.md#r-std-collections.heap.append).
+
+<a id="Heap.retain"></a>
+### `Heap.retain`
+
+```hd
+pub fn retain[F < ?Copy & FnMut(&T) -> bool](&mut self, mut keep: F) -> void
+```
+
+Keeps the elements for which `keep` is true and removes the rest;
+`keep` runs once per element, in an unspecified order.
+See [std-collections.heap.retain](../../../spec/std/collections.md#r-std-collections.heap.retain).
+
+<a id="Heap.drain"></a>
+### `Heap.drain`
+
+```hd
+pub fn drain(&mut self) -> HeapDrain[T]
+```
+
+Removes every element and returns a cursor over them, in an
+unspecified order; the heap keeps its capacity.
+See [std-collections.heap.drain](../../../spec/std/collections.md#r-std-collections.heap.drain).
+
+<a id="Heap.into_list"></a>
+### `Heap.into_list`
+
+```hd
+pub fn into_list(self) -> List[T]
+```
+
+Returns the heap's elements as a list, in an unspecified order.
+See [std-collections.heap.into-list](../../../spec/std/collections.md#r-std-collections.heap.into-list).
+
+<a id="HeapDrain"></a>
+## `HeapDrain`
+
+```hd
+pub struct HeapDrain[T]:
+    # private fields omitted
+```
+
+The cursor `Heap.drain` returns: the removed elements, in an unspecified order.
+See [std-collections.heap.drain](../../../spec/std/collections.md#r-std-collections.heap.drain).
+
+<a id="HeapDrain.rev"></a>
+### `HeapDrain.rev`
+
+```hd
+pub fn rev(self) -> Rev[Self, T]
+```
+
+Reverses the remaining sequence without advancing or buffering it.
+See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
 
 Reference: [std.collections.heap](spec/std/collections.md)

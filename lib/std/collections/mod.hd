@@ -32,4 +32,4 @@ pub use std.collections.set.{
     SymmetricDifference,
     SetDrain,
 }
-pub use std.collections.heap.{Heap}
+pub use std.collections.heap.{Heap, HeapDrain}

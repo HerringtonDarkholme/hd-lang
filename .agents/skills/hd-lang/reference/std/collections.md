@@ -32,4 +32,5 @@ Collections: the `List` helpers, `UniqList`, `UniqMap`, `Set`, `Deque`, `Heap`, 
 - [`SymmetricDifference`](spec/std/collections.md#r-std-collections.set.symmetric-difference.type): re-export of `std.collections.set.SymmetricDifference`
 - [`SetDrain`](spec/std/collections.md#r-std-collections.set.drain.type): re-export of `std.collections.set.SetDrain`
 - [`Heap`](spec/std/collections.md#r-std-collections.heap.collect-surface): re-export of `std.collections.heap.Heap`
+- [`HeapDrain`](spec/std/collections.md#r-std-collections.heap.drain): re-export of `std.collections.heap.HeapDrain`
 

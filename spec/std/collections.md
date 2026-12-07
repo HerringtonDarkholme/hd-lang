@@ -932,6 +932,9 @@ fn smallest(items: List[i32]) -> i32?:
 | `pop` | `pop(&mut self) -> T?` |
 | `peek` | `peek(&self) -> T?` |
 | `to_sorted_list` | `to_sorted_list(&self) -> List[T]` |
+| `clear`, `retain` | `clear(&mut self) -> void`; `retain[F < ?Copy & FnMut(&T) -> bool](&mut self, keep: F) -> void` |
+| `extend`, `append` | `extend[I < ?Copy & Iterable[T]](&mut self, other: I) -> void`; `append(&mut self, other: &mut Heap[T]) -> void` |
+| `drain`, `into_list` | `drain(&mut self) -> HeapDrain[T]`; `into_list(self) -> List[T]` |
 | `Debug` | when `T < Debug` |
 | `collect` | `FromIterator[T]` |
 
@@ -948,14 +951,23 @@ fn smallest(items: List[i32]) -> i32?:
 11. r[std-collections.heap.with-capacity] `with_capacity(capacity)` returns an empty `Heap` whose first `capacity` pushes need no growth.
 12. r[std-collections.heap.reserve] `reserve(additional)` preserves elements and their order, leaves other copies unchanged, and makes room for at least `additional` further pushes.
 13. r[std-collections.heap.capacity] `capacity()` returns the number of elements the current storage can hold without growing.
+14. r[std-collections.heap.clear] `clear()` removes every element, so `len()` is 0 after it, and keeps the capacity.
+15. r[std-collections.heap.extend] `extend(other)` adds each element of `other` to the heap, as `push` does.
+16. r[std-collections.heap.extend.cost] `extend` and `append` restore heap order with the fewer comparisons of two ways: sifting each added element up, O(k log n) for `k` added to `n`, or rebuilding the whole heap, O(n + k).
+17. r[std-collections.heap.append] `append(other)` adds every element of `other` to the heap and leaves `other` empty.
+18. r[std-collections.heap.retain] `retain(keep)` keeps the elements for which `keep` returns true and removes the rest. `keep` runs once per element, in an unspecified order.
+19. r[std-collections.heap.drain] `drain()` removes every element, keeps the capacity, and returns a `HeapDrain[T]` cursor, which `std.collections` declares with private fields, that yields them in an unspecified order; it is double-ended and knows its length. They are removed at the call, whether or not the cursor runs.
+20. r[std-collections.heap.into-list] `into_list()` returns a list of every element, in an unspecified order, as Rust's `into_vec` does.
+21. r[std-collections.heap.copy-on-write] A method that changes a heap changes only the heap it is called on: a copy that shares the heap's storage keeps its elements, as [`std-collections.struct.value`](#r-std-collections.struct.value) states.
 
 > **Note.** `lib/std` keeps the elements in a `List[T?]` in heap order,
 > so `push` and `pop` take logarithmic time and `peek` constant time.
 
-> **Why.** `to_sorted_list` copies, as `sorted_by` does, because hd has no
-> consuming methods; its ascending order is that of Rust's
-> `into_sorted_vec`. A heap has no `Eq` and no iteration, as in Rust:
-> two heaps with the same elements may hold them in different orders.
+> **Why.** `to_sorted_list` copies, as `sorted_by` does, and its ascending
+> order is that of Rust's `into_sorted_vec`; `into_list` takes the heap,
+> as Rust's `into_vec` does, so it does not copy. A heap has no `Eq` and
+> no iteration, as in Rust: two heaps with the same elements may hold them
+> in different orders.
 
 See also: [Reverse](cmp.md#reverse), [Debug For Standard Types](format.md#debug-for-standard-types).
 

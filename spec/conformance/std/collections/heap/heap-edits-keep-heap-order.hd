@@ -1,0 +1,84 @@
+# test: a Heap's clear, extend, append, retain, drain and into_list keep every element and leave a heap that pops in descending order, whether order is restored by sifting the added elements up or by rebuilding
+# Spec std/collections Heap: std-collections.heap.clear, std-collections.heap.extend, std-collections.heap.extend.cost, std-collections.heap.append, std-collections.heap.retain, std-collections.heap.drain, std-collections.heap.into-list.
+use std.collections.{Heap, HeapDrain}
+use std.iter.ExactSizeIterator
+
+# Scrambled values: `(i * 7919) % size` for `i` in `0..count`.
+fn scrambled(count: usize, size: usize) -> List[usize]:
+    [for i in 0..count => (i * 7919) % size]
+
+fn popped(heap: Heap[usize]) -> List[usize]:
+    let mut own = heap
+    let mut out: List[usize] = []
+    while true:
+        match own.pop():
+            .Some(top) => out.push(top)
+            .None => break
+    out
+
+fn descending(items: List[usize]) -> List[usize]:
+    items.sorted().reversed()
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("extend by few and by many"):
+        for (base, added) in [(100, 3), (100, 300), (5, 1), (3000, 100), (3000, 2000), (0, 9)]:
+            let mut heap: Heap[usize] = scrambled(base, 997).iter().collect()
+            more := scrambled(added, 991)
+            heap.extend(more)
+            let mut all = scrambled(base, 997)
+            all.extend(more)
+            assert_equal(popped(heap), descending(all), reason="extend ${base} by ${added}")
+        let mut doubled: Heap[usize] = [3, 1, 2].iter().collect()
+        doubled.extend(doubled.into_list())
+        assert_equal(popped(doubled), [3, 3, 2, 2, 1, 1], reason="extend by its own elements")
+
+    it("append moves everything and empties the source"):
+        for (left, right) in [(50, 4), (4, 50), (0, 6), (6, 0)]:
+            let mut heap: Heap[usize] = scrambled(left, 89).iter().collect()
+            let mut other: Heap[usize] = scrambled(right, 83).iter().collect()
+            heap.append(&mut other)
+            assert(other.is_empty(), reason="the source is empty")
+            let mut all = scrambled(left, 89)
+            all.extend(scrambled(right, 83))
+            assert_equal(popped(heap), descending(all), reason="append ${left} and ${right}")
+            other.push(5)
+            assert_equal(other.peek(), .Some(5), reason="the source is usable")
+
+    it("retain keeps the accepted elements in heap order"):
+        for size in [0, 1, 2, 10, 200]:
+            let mut heap: Heap[usize] = scrambled(size, 101).iter().collect()
+            let mut calls: usize = 0
+            heap.retain(fn(item: &usize) -> bool:
+                calls += 1
+                *item % 3 != 1
+            )
+            assert_equal(calls, size, reason="keep runs once per element")
+            kept := scrambled(size, 101).filter(fn(item: &usize) -> bool: *item % 3 != 1)
+            assert_equal(popped(heap), descending(kept), reason="retain over ${size}")
+        let mut top: Heap[usize] = [9, 8, 7, 1].iter().collect()
+        top.retain(fn(item: &usize) -> bool: *item != 9)
+        assert_equal(top.peek(), .Some(8), reason="removing the largest")
+
+    it("drain, into_list and clear"):
+        let mut heap: Heap[usize] = scrambled(40, 37).iter().collect()
+        capacity := heap.capacity()
+        let mut cursor: HeapDrain[usize] = heap.drain()
+        assert(heap.is_empty(), reason="drain empties at the call")
+        assert_equal(heap.capacity(), capacity, reason="drain keeps the capacity")
+        assert_equal(cursor.len(), 40, reason="the cursor knows its length")
+        let drained: List[usize] = cursor.collect()
+        assert_equal(
+            drained.sorted(),
+            scrambled(40, 37).sorted(),
+            reason="drain yields every element",
+        )
+        heap.push(4)
+        heap.push(6)
+        assert_equal(heap.into_list().sorted(), [4, 6], reason="into_list")
+        let mut cleared: Heap[usize] = [1, 2].iter().collect()
+        kept := cleared.capacity()
+        cleared.clear()
+        assert(cleared.is_empty(), reason="clear")
+        assert_equal(cleared.capacity(), kept, reason="clear keeps the capacity")
