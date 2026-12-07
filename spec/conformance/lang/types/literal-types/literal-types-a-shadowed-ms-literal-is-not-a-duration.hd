@@ -1,0 +1,16 @@
+# test: a shadowed ms literal is not a duration
+use std.ops.num_suffix
+use std.time.Duration
+
+struct Time:
+    flicks: i64
+
+@num_suffix
+fn ms(count: i64) -> Time:
+    Time { flicks: count * 705600 }
+
+fn fade() -> Duration:
+    250ms # diagnostic: type-mismatch
+
+pub fn main() -> void:
+    pass

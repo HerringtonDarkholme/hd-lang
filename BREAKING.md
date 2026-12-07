@@ -29,6 +29,14 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- A function marked `@num_suffix` and named `ms`, `s`, `min` or `h` now
+  shadows its duration unit where it is in scope. `250ms` calls that
+  function instead of making a `Duration`
+  ([Duration Literals](spec/lang/04-type-system.md#duration-literals)).
+  An unmarked function of that name still changes nothing. To keep a
+  `Duration` there, write `Duration::milliseconds(250)`, or rename the
+  marked function.
+
 - Handwritten `Serialize.serialize` implementations accept
   `W < ?Copy & Serializer`; writer adapters may now borrow an existing
   output. Write through `out` instead of copying `*out` (#2836).

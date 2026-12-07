@@ -422,13 +422,36 @@ fn delay() -> void:
     _ := 30s
 ```
 
-1. r[types.literal.duration.fixed] A duration literal has type `std.time.Duration`, independent of its expected type and names in scope.
+1. r[types.literal.duration.std-type] A duration literal has type `std.time.Duration`, independent of its expected type.
 2. r[types.literal.duration.units] Units `ms`, `s`, `min`, and `h` multiply their integer counts by 1, 1000, 60000, and 3600000 milliseconds, respectively.
 3. r[types.literal.duration.range] A duration literal must represent between zero and 9223372036854775807 milliseconds, inclusive. Error: `integer-literal-range`.
 4. r[types.literal.duration.unit-call] Units `ms`, `s`, `min`, and `h` call the qualified `std.time` functions `ms`, `s`, `minutes`, and `h`, respectively, with their integer count.
 5. r[types.literal.duration.negative] Unary `-` does not apply to a duration literal. Error: `type-mismatch`.
+6. r[types.literal.duration.shadow] A unit whose name resolves in scope to a suffix function other than its `std.time` function makes a user-suffixed literal, not a duration literal.
+7. r[types.literal.duration.unmarked] A name in scope that is not a suffix function leaves its unit a duration unit.
 
 The functions and named constructors remain available; a duration literal is the preferred spelling for a literal duration.
+
+A library with its own time type can mark its own `ms` as a suffix function. Where it is in scope, `250ms` calls it:
+
+```text
+use std.ops.num_suffix
+
+struct Time:
+    flicks: i64
+
+@num_suffix
+fn ms(count: i64) -> Time:
+    Time { flicks: count * 705600 }
+
+fn fade() -> Time:
+    250ms
+```
+
+> **Why.** A user suffix already resolves by scope. Letting a marked `ms`
+> win keeps one rule for every suffix, and a library's own time type reads
+> as plainly as `Duration`. An unmarked `ms` never opted in, so it changes
+> nothing.
 
 ### Suffixed Literals
 
