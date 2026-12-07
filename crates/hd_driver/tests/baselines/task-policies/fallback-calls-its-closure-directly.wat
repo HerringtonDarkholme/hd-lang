@@ -192,7 +192,7 @@
     i32.const -2147483647
     call $rt:new/class-2
     local.tee $ctx
-    i32.const 11
+    i32.const 12
     i32.store $heap
     local.get $ctx
     local.get $t0

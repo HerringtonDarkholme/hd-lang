@@ -438,7 +438,7 @@ pub fn canon(
         TyData::Infer(_) => h.u8(12),
         TyData::Canon(n) => {
             h.u8(13);
-            h.u8(n);
+            h.u32(n);
         }
         TyData::Context(r) => {
             h.u8(14);

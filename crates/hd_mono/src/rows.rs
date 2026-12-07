@@ -10,7 +10,7 @@ use crate::ProgramEnv;
 /// The open row: each row-polymorphic instance uses it for its row
 /// parameters, including inherited impl parameters. Its keys
 /// arrive in the context rather than specializing the body.
-const ROW: u8 = hd_types::CANON_MARKERS + 1;
+const ROW: u32 = hd_types::CANON_MARKERS + 1;
 
 /// The open row (see [`ROW`]).
 #[must_use]

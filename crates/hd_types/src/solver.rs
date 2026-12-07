@@ -213,7 +213,7 @@ pub enum GoalKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CanonGoal {
     pub kind: GoalKind,
-    pub n_vars: u8,
+    pub n_vars: u32,
     pub trait_: DefId,
     pub self_ty: Ty,
     pub args: TyList,
@@ -1192,12 +1192,12 @@ pub enum CanonAnswer {
     Holds {
         obligations: RegionObligations,
         evidence: Evidence,
-        learned: Vec<(u8, Ty)>,
+        learned: Vec<(u32, Ty)>,
     },
     Candidates(Vec<Candidate>),
     Fails(Box<FailInfo>),
     Stalled {
-        on: Vec<u8>,
+        on: Vec<u32>,
     },
     Overflow,
 }
@@ -1829,16 +1829,20 @@ pub trait Solver: Sync {
 }
 
 /// Canonicalizes a goal's self type and arguments (§2.2 steps 1 and 3):
-/// variables become `Canon(i)` in first-occurrence order. With `shared`,
-/// a body's memo, the fold keeps and reuses each type folded before any
-/// variable was numbered ([`CanonMemo`]).
+/// variables become `Canon(i)` in first-occurrence order, each distinct
+/// variable its own placeholder. With `shared`, a body's memo, the fold
+/// keeps and reuses each type folded before any variable was numbered
+/// ([`CanonMemo`]). `None` for a goal with more distinct variables than
+/// placeholders below the markers ([`crate::CANON_MARKERS`]), which no pool
+/// of `u32` type indexes holds: each variable and its placeholder are
+/// distinct types.
 #[must_use]
 pub fn canonicalize(
     pool: Types<'_>,
     kind: GoalKind,
     tref: TraitRef,
     shared: Option<&mut CanonMemo>,
-) -> (CanonGoal, CanonVars) {
+) -> Option<(CanonGoal, CanonVars)> {
     let mut vars = CanonVars::default();
     let mut leaves = Leaves {
         kind: LeafKind::Number(&mut vars, shared),
@@ -1847,14 +1851,18 @@ pub fn canonicalize(
     let Ok::<_, std::convert::Infallible>(self_ty) = fold_vars(pool, tref.self_ty, &mut leaves);
     let Ok(args) = fold_list(pool, tref.args, &mut leaves);
     drop(leaves);
+    // Past the markers, a variable kept its own form ([`fold_node`]).
+    let n_vars = u32::try_from(vars.map.len())
+        .ok()
+        .filter(|&n| n <= crate::CANON_MARKERS)?;
     let goal = CanonGoal {
         kind,
-        n_vars: u8::try_from(vars.map.len()).unwrap_or(u8::MAX),
+        n_vars,
         trait_: tref.trait_,
         self_ty,
         args,
     };
-    (goal, vars)
+    Some((goal, vars))
 }
 
 /// The canonical folds of the types a body's goals folded before any
@@ -1884,7 +1892,7 @@ struct Leaves<'f, E> {
 
 enum LeafKind<'f, E> {
     Infer(&'f mut dyn FnMut(InferVar) -> Result<Ty, E>),
-    Canon(&'f mut dyn FnMut(Ty, u8) -> Result<Ty, E>),
+    Canon(&'f mut dyn FnMut(Ty, u32) -> Result<Ty, E>),
     /// Canonicalizing: each variable becomes `Canon(i)`, `i` its first
     /// occurrence's place in the map, with the body's shared memo.
     Number(&'f mut CanonVars, Option<&'f mut CanonMemo>),
@@ -1898,7 +1906,7 @@ impl<'f, E> Leaves<'f, E> {
         }
     }
 
-    fn canon(f: &'f mut dyn FnMut(Ty, u8) -> Result<Ty, E>) -> Self {
+    fn canon(f: &'f mut dyn FnMut(Ty, u32) -> Result<Ty, E>) -> Self {
         Leaves {
             kind: LeafKind::Canon(f),
             memo: HashMap::default(),
@@ -1962,9 +1970,12 @@ fn fold_node<E>(pool: Types<'_>, t: Ty, leaves: &mut Leaves<'_, E>) -> Result<Ty
                 vars.map.push(v);
                 vars.map.len() - 1
             });
-            Some(Ok(pool.intern_ty(&TyData::Canon(
-                u8::try_from(i).unwrap_or(u8::MAX),
-            ))))
+            match u32::try_from(i).ok().filter(|&i| i < crate::CANON_MARKERS) {
+                Some(i) => Some(Ok(pool.intern_ty(&TyData::Canon(i)))),
+                // Never a shared placeholder: [`canonicalize`] refuses
+                // the goal.
+                None => Some(Ok(t)),
+            }
         }
         (TyData::Canon(i), LeafKind::Canon(f)) => Some(f(t, i)),
         // Any other node is rebuilt from its folded children.
@@ -2060,7 +2071,7 @@ fn canon_answer(pool: Types<'_>, a: &Answer, vars: &CanonVars) -> Option<CanonAn
         vars.map
             .iter()
             .position(|w| *w == v)
-            .and_then(|i| u8::try_from(i).ok())
+            .and_then(|i| u32::try_from(i).ok())
     };
     let mut place = |v: InferVar| {
         index(v)
@@ -2126,13 +2137,12 @@ fn canon_answer(pool: Types<'_>, a: &Answer, vars: &CanonVars) -> Option<CanonAn
 
 /// A stored answer in the asking goal's variables.
 fn decanon_answer(pool: Types<'_>, a: &CanonAnswer, vars: &CanonVars) -> Answer {
-    let var = |i: u8| vars.map[usize::from(i)];
+    let var = |i: u32| vars.map[i as usize];
     // A placeholder the goal did not number (`hd_mono`'s open row) stays.
-    let mut back = |t: Ty, i: u8| -> Result<Ty, std::convert::Infallible> {
-        Ok(if usize::from(i) < vars.map.len() {
-            pool.intern_ty(&TyData::Infer(var(i)))
-        } else {
-            t
+    let mut back = |t: Ty, i: u32| -> Result<Ty, std::convert::Infallible> {
+        Ok(match vars.map.get(i as usize) {
+            Some(&v) => pool.intern_ty(&TyData::Infer(v)),
+            None => t,
         })
     };
     let mut back = Leaves::canon(&mut back);
@@ -2767,9 +2777,16 @@ impl<'s, 'a> Search<'s, 'a> {
                 },
             ),
         };
-        let (cg, vars) = canonicalize(pool, kind, tref, Some(&mut self.cx.body_memo.canon));
-        // More variables than placeholders: asked, never memoized (§7.5).
-        let memo = memo && vars.map.len() < usize::from(u8::MAX);
+        // A goal past the placeholders, which no pool holds, answers as one
+        // past the depth cut.
+        let Some((cg, vars)) = canonicalize(pool, kind, tref, Some(&mut self.cx.body_memo.canon))
+        else {
+            return Ok(Outcome {
+                answer: Answer::Overflow,
+                height: 1,
+                cut: true,
+            });
+        };
         // §2.2's scopes: a goal with no placeholder is `Global`, or `Env`
         // when it names a parameter; only those may go global.
         let params = pool.has_param(cg.self_ty)
@@ -3957,7 +3974,9 @@ impl Search<'_, '_> {
                 self_ty,
                 args: TyList::EMPTY,
             };
-            let (leaf, _) = canonicalize(pool, GoalKind::Instantiations, tref, None);
+            let Some((leaf, _)) = canonicalize(pool, GoalKind::Instantiations, tref, None) else {
+                return done(Answer::Overflow);
+            };
             return done(Answer::Fails(Box::new(FailInfo {
                 leaf,
                 chain: vec![],
@@ -4965,8 +4984,10 @@ mod tests {
             self_ty: p.intern_ty(&TyData::Adt(AdtId::Declared(list), p.list(&[v]))),
             args: TyList::EMPTY,
         };
-        let (a, _) = canonicalize(p1, GoalKind::Implements, g(p1, v3), None);
-        let (b, vars) = canonicalize(p2, GoalKind::Implements, g(p2, v0), None);
+        let (a, _) = canonicalize(p1, GoalKind::Implements, g(p1, v3), None)
+            .expect("within the placeholders");
+        let (b, vars) = canonicalize(p2, GoalKind::Implements, g(p2, v0), None)
+            .expect("within the placeholders");
         assert!(!a.self_ty.is_local(), "canonical goals are global");
         assert_eq!(a, b);
         assert_eq!(vars.map.len(), 1);
@@ -5060,7 +5081,8 @@ mod tests {
             .expect("holds");
         assert!(matches!(a, super::Answer::Holds { .. }));
         assert!(TableSolver.select(&mut cx, ConcreteTraitRef(tref)).is_ok());
-        let (cg, _) = canonicalize(p, GoalKind::Implements, tref, None);
+        let (cg, _) =
+            canonicalize(p, GoalKind::Implements, tref, None).expect("within the placeholders");
         let key = MemoKey {
             goal: cg,
             env: super::EnvKey::EMPTY,
@@ -5328,7 +5350,8 @@ mod tests {
             let answer = TableSolver
                 .solve(&mut cx, &goal, &mut Fuel::new(100))
                 .expect("solves");
-            let (cg, _) = canonicalize(p, GoalKind::Implements, tref, None);
+            let (cg, _) =
+                canonicalize(p, GoalKind::Implements, tref, None).expect("within the placeholders");
             (answer, MemoKey::new(p, cg, EnvKey::EMPTY, universe))
         };
         let a = || match ask(&[0, 1, 2]) {
@@ -5503,7 +5526,8 @@ mod tests {
             let answer = TableSolver
                 .solve(&mut cx, &goal, &mut Fuel::new(100))
                 .expect("solves");
-            let (cg, _) = canonicalize(p, GoalKind::Implements, tref, None);
+            let (cg, _) =
+                canonicalize(p, GoalKind::Implements, tref, None).expect("within the placeholders");
             (
                 answer,
                 MemoKey::new(p, cg, EnvKey::EMPTY, universe),
@@ -5760,7 +5784,9 @@ mod tests {
         };
         assert_eq!(
             info.leaf,
-            canonicalize(p, GoalKind::Implements, leaf, None).0
+            canonicalize(p, GoalKind::Implements, leaf, None)
+                .expect("within the placeholders")
+                .0
         );
         assert_eq!(info.reason, FailReason::NoImpl);
         let at = ImplRef {
@@ -6410,7 +6436,8 @@ mod tests {
         assert_eq!(yes.1, no.1);
         let (universe, _) = ImplUniverses::default().intern(&[]);
         let key = |tref, env| {
-            let (cg, _) = canonicalize(g, GoalKind::Implements, tref, None);
+            let (cg, _) =
+                canonicalize(g, GoalKind::Implements, tref, None).expect("within the placeholders");
             MemoKey::new(g, cg, env, universe)
         };
         for bounded_first in [true, false] {
@@ -6616,6 +6643,68 @@ mod tests {
         }
     }
 
+    /// #2846: a goal of 300 distinct variables numbers each with its own
+    /// placeholder, all below the monomorphization markers, so the impl
+    /// `impl Wide[T0, ..., T299] for i32` teaches each variable its own
+    /// type, from a fresh solve and from the memo entry a second asks.
+    #[test]
+    fn a_goal_of_three_hundred_variables_keeps_each_its_own_placeholder() {
+        const N: u32 = 300;
+        let gp = InternPool::new();
+        let local = LocalPool::new();
+        let p = Types::with_local(&gp, &local);
+        let wide = DefId::from_raw(40);
+        let heads: Vec<Ty> = (0..N)
+            .map(|i| adt(gp.types(), DefId::from_raw(1_000 + i), &[]))
+            .collect();
+        let mut t = ImplTable::default();
+        let head = gp.types().list(&heads);
+        push_row(
+            &mut t,
+            gp.types(),
+            (wide, DefId::from_raw(41)),
+            Ty::I32,
+            head,
+            (0, vec![]),
+        );
+        t.index();
+        let (global, env) = (GlobalMemo::default(), ParamEnv::default());
+        let mut body = BodyMemo::default();
+        let mut fuel = Fuel::new(100);
+        let mut infer = InferTable::default();
+        let mut ask = |body: &mut BodyMemo, fuel: &mut Fuel| {
+            let vars: Vec<Ty> = (0..N).map(|_| infer.fresh(p, VarKind::General)).collect();
+            let tref = TraitRef {
+                trait_: wide,
+                self_ty: Ty::I32,
+                args: p.list(&vars),
+            };
+            let (cg, _) =
+                canonicalize(p, GoalKind::Implements, tref, None).expect("within the placeholders");
+            assert_eq!(cg.n_vars, N);
+            let numbers: Vec<TyData> = p.list_items(cg.args).iter().map(|&a| p.get(a)).collect();
+            assert_eq!(numbers, (0..N).map(TyData::Canon).collect::<Vec<_>>());
+            let a = solve_body(p, &t, &env, (&global, body, fuel), &implements(tref));
+            let super::Answer::Holds { learned, .. } = a else {
+                panic!("holds: {a:?}");
+            };
+            let want: Vec<(super::InferVar, Ty)> = vars
+                .iter()
+                .zip(&heads)
+                .filter_map(|(&v, &h)| match p.get(v) {
+                    TyData::Infer(v) => Some((v, h)),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(want.len(), heads.len());
+            assert_eq!(learned, want);
+        };
+        ask(&mut body, &mut fuel);
+        let hits = global.stats().hits;
+        ask(&mut body, &mut fuel);
+        assert_eq!(global.stats().hits, hits + 1, "the second reuses the entry");
+    }
+
     /// Rule TS-7, §7.3: a goal that meets itself answers `Overflow` at once,
     /// not 64 levels down, and every goal of the cycle stores `Overflow`
     /// with the cycle height, which a later use in any body reuses.
@@ -6653,7 +6742,8 @@ mod tests {
         );
         let (universe, _) = ImplUniverses::default().intern(&[]);
         for (s, x) in [(Ty::I32, Ty::BOOL), (Ty::BOOL, Ty::I32)] {
-            let (cg, _) = canonicalize(g, GoalKind::Implements, goal(s, x), None);
+            let (cg, _) = canonicalize(g, GoalKind::Implements, goal(s, x), None)
+                .expect("within the placeholders");
             let key = MemoKey::new(g, cg, EnvKey::EMPTY, universe);
             let e = global.get(&key).expect("memoized");
             assert_eq!((e.kind, e.height), (MemoKind::Overflow, u8::MAX));
@@ -7009,7 +7099,8 @@ mod tests {
         assert_eq!(builtin_of(&a), Some(super::BuiltinImpl::AnyVal));
         let (universe, _) = ImplUniverses::default().intern(&[]);
         let key = |t| {
-            let (cg, _) = canonicalize(p, GoalKind::Implements, on(2, t), None);
+            let (cg, _) = canonicalize(p, GoalKind::Implements, on(2, t), None)
+                .expect("within the placeholders");
             MemoKey::new(p, cg, super::EnvKey::EMPTY, universe)
         };
         for t in [mile, Ty::I32] {

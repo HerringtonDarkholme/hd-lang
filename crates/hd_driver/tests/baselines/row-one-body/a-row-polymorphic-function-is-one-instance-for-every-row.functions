@@ -13,8 +13,6 @@ app/main/tick#0
 std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
-app/main/run#0 [{open row}]
-app/main/twice#0 [{open row}]
 std/rt.alloc/release_known#0
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
@@ -34,6 +32,7 @@ app/main/quiet#adapter
 std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+app/main/twice#0 [{open row}]
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/retain_known#0
 std/rt.alloc/alloc#0
@@ -47,6 +46,7 @@ std/rt.cycle/drop_root#0
 std/rt.cycle/mark#0
 std/rt.bytes/signed_magnitude#0
 app/main/shout#adapter
+app/main/run#0 [{open row}]
 std/rt.cycle/visit#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
