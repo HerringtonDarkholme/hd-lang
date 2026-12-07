@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:list_reserve" (func $rt:list_reserve (param i32 i32) (result i32)))
+  (import "fixture" "rt:list_room" (func $rt:list_room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].truncate[usize]" (func $"impl[T] List[T].truncate[usize]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].pop[usize]" (func $"impl[T] List[T].pop[usize]" (param i32) (result i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -396,15 +396,10 @@
     local.tee $t0
     global.set $stack
     i32.const 456 ;; &empty-buffer
-    local.set $t1
     local.get $n
-    local.tee $k
-    if
-      i32.const 456 ;; &empty-buffer
-      local.get $k
-      call $rt:list_reserve
-      local.set $t1
-    end
+    i32.const -1
+    call $rt:list_room
+    local.set $t1
     block
       loop
         local.get $t2
@@ -544,15 +539,10 @@
     local.tee $t0
     global.set $stack
     i32.const 456 ;; &empty-buffer
-    local.set $t1
     local.get $n
-    local.tee $k
-    if
-      i32.const 456 ;; &empty-buffer
-      local.get $k
-      call $rt:list_reserve
-      local.set $t1
-    end
+    i32.const -1
+    call $rt:list_room
+    local.set $t1
     block
       loop
         local.get $t2
@@ -693,15 +683,10 @@
   (func $other_bound (param $n i32) (param $m i32) (result i32) (local $t0 i32) (local $t1 i32) (local $k i32) (local $t2 i32) (local $s i32) (local $t3 i32)
     ;; 54 |     xs := [for k in 0..m => k]
     i32.const 456 ;; &empty-buffer
-    local.set $t0
     local.get $m
-    local.tee $k
-    if
-      i32.const 456 ;; &empty-buffer
-      local.get $k
-      call $rt:list_reserve
-      local.set $t0
-    end
+    i32.const -1
+    call $rt:list_room
+    local.set $t0
     block
       loop
         local.get $t1

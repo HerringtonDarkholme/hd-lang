@@ -580,7 +580,7 @@ pub enum IntrinsicOp {
     /// makes a map's table unique; only growth renumbers them.
     MapEntry,
     /// `(list, count)`: room for `count` more elements, so that many
-    /// pushes grow no buffer (std's `list_reserve` on a value). A
+    /// pushes grow no buffer (std's `list_room` reserve on a value). A
     /// comprehension over a source of known length reserves its result
     /// once before its loop. It changes the list as a push does.
     ListReserve,

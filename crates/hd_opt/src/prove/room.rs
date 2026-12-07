@@ -7,7 +7,8 @@
 //! `len < cap` from `with_capacity`, which hd states here once.
 //!
 //! A reservation `r` of `c` more elements, `ListReserve(acc, c)` or a
-//! call of std's `list_reserve(&mut acc, c)`, leaves room for `c` pushes
+//! call of std's `list_room(&mut acc, c, most)` (whatever `most`, since
+//! its capacity is never below `len + c`), leaves room for `c` pushes
 //! onto local list `acc`. Only a push, a store of all of `acc`, a move or
 //! drop of it, a change through a reference, or a copy of a shared
 //! buffer uses that room up, so push `p` in loop `l` has room when:
@@ -321,7 +322,7 @@ impl Lists<'_> {
 
     /// The count statement `k` of block `blk` reserves for local list
     /// `acc`: an `Intrinsic ListReserve` of it, or the call of std's
-    /// `list_reserve` with a reference to it, alone or in an inlined
+    /// `list_room` with a reference to it, alone or in an inlined
     /// `reserve` whose other instructions keep the room
     /// ([`Lists::keeps_room`]), call nothing, and do not branch around
     /// the call.
@@ -356,7 +357,7 @@ impl Lists<'_> {
         let &[call] = &members.iter().filter(calls).copied().collect::<Vec<_>>()[..] else {
             return None;
         };
-        if self.intrinsic(call).as_deref() != Some("list_reserve") {
+        if self.intrinsic(call).as_deref() != Some("list_room") {
             return None;
         }
         // In an inlined `reserve`, the call runs whenever the scope does:
@@ -380,7 +381,7 @@ impl Lists<'_> {
                 return None;
             }
         }
-        let &[reference, count] = b.call_args(call as usize) else {
+        let &[reference, count, _most] = b.call_args(call as usize) else {
             return None;
         };
         let source =

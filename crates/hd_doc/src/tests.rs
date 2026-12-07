@@ -697,11 +697,11 @@ fn std_names_follow_pub_use_not_child_modules() {
             .contains("pub fn inline(")
     );
     // A child module's items are no items of its parent.
-    // `collections/list.hd` declares `list_reserve` and `std.collections`
+    // `collections/list.hd` declares `list_room` and `std.collections`
     // does not re-export it.
-    let list = name(false, "std.collections.list_reserve").unwrap_err();
-    assert!(!list.iter().any(|n| n.contains("list_reserve")), "{list:?}");
-    assert!(name(false, "std.collections.list.list_reserve").is_ok());
+    let list = name(false, "std.collections.list_room").unwrap_err();
+    assert!(!list.iter().any(|n| n.contains("list_room")), "{list:?}");
+    assert!(name(false, "std.collections.list.list_room").is_ok());
     assert!(name(false, "std.path.posix.join").is_ok());
     // Candidates are the module's own names and its re-exports, never the
     // declaring module's.

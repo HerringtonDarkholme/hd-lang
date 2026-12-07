@@ -1,5 +1,5 @@
 # @dump: wat
-# @helpers: list_reserve
+# @helpers: list_room
 # Reject a wrapping element count before capacity or COW can bypass it;
 # geometric growth clamps before multiplying and uses the existing heap panic.
 fn reserve(items: &mut List[usize], additional: usize) -> void:

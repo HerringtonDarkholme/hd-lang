@@ -5,7 +5,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:list_reserve" (func $rt:list_reserve (param i32 i32) (result i32)))
+  (import "fixture" "rt:list_room" (func $rt:list_room (param i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $over_ref (param $xs i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $x.1 i32)
@@ -258,24 +258,19 @@
     ;; 11 |     n
     local.get $n
   )
-  (func $comprehension (param $xs i32) (result i32) (local $t0 i32) (local $t1 i32) (local $x.1 i32) (local $t2 i32) (local $t3 i32)
+  (func $comprehension (param $xs i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $x.1 i32) (local $t3 i32)
     ;; 30 |     [for x in xs => x.len()]
     i32.const 384 ;; &empty-buffer
-    local.set $t0
     local.get $xs
     i32.load $heap offset=4
-    local.tee $t1
-    local.tee $x.1
-    if
-      i32.const 384 ;; &empty-buffer
-      local.get $x.1
-      call $rt:list_reserve
-      local.set $t0
-    end
+    local.tee $t0
+    i32.const -1
+    call $rt:list_room
+    local.set $t1
     block
       loop
         local.get $t2
-        local.get $t1
+        local.get $t0
         i32.lt_u
         i32.eqz
         br_if 1
@@ -298,17 +293,17 @@
           br 0
           unreachable
         end
-        local.get $t0
+        local.get $t1
         i32.load $heap offset=4
         local.set $t3
-        local.get $t0
+        local.get $t1
         local.get $t3
         i32.const 4
         i32.mul
         i32.add
         local.get $x.1
         i32.store $heap offset=16
-        local.get $t0
+        local.get $t1
         local.get $t3
         i32.const 1
         i32.add
@@ -316,6 +311,6 @@
         br 0
       end
     end
-    local.get $t0
+    local.get $t1
   )
 )

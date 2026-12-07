@@ -260,7 +260,7 @@ rt:dyn_slot#17
 rt:dyn_slot#18
 rt:list_truncate#0
 rt:list_truncate#1
-rt:list_reserve
+rt:list_room
 rt:list_extend
 rt:type_info
 rt:str_from_bytes
@@ -598,7 +598,7 @@ rt:dyn_slot#17
 rt:dyn_slot#18
 rt:list_truncate#0
 rt:list_truncate#1
-rt:list_reserve
+rt:list_room
 rt:list_extend
 rt:type_info
 rt:str_from_bytes
@@ -817,7 +817,7 @@ rt:dyn_slot#1
 rt:dyn_slot#2
 rt:dyn_slot#3
 rt:dyn_slot#4
-rt:list_reserve
+rt:list_room
 rt:list_extend
 rt:dyn_trap#0
 rt:dyn_trap#1

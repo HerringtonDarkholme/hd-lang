@@ -97,7 +97,7 @@ memory, count, crossing and remaining runtime keys are listed only in
 | `format_int` | `[N < Integer](value: N) -> string`, in `format.hd`; the runtime's `FmtInt` helper | compiler |
 | `list_truncate` | `[T](items: &mut List[T], len: usize) -> void`, in `collections/list.hd` | compiler |
 | `list_extend` | `[T](items: &mut List[T], other: List[T]) -> void`, in `collections/list.hd`; `other` is lent | compiler |
-| `list_reserve` | `[T](items: &mut List[T], additional: usize) -> void`, in `collections/list.hd`; the runtime's one reserve routine, which `list_extend` calls too | compiler |
+| `list_room` | `[T](items: &mut List[T], extra: usize, most: usize) -> void`, in `collections/list.hd`; the runtime's one capacity routine for a reserve and a shrink, which `list_extend` calls too | compiler |
 | `map_probe` | the body of `Map.get_or_insert`, in `collections/map.hd` | compiler |
 | `map_steps` | `[K < Eq & Hash, V](entries: Map[K, V]) -> fn(usize) -> (usize, (K, V))?`, in `iter.hd`, the step function of a map cursor | compiler |
 | `map_hash_seed` | `() -> u64`, in `rt/mod.hd`; the compiler mixes the `hd:rt` `hash_seed` import with a per-run counter | compiler |

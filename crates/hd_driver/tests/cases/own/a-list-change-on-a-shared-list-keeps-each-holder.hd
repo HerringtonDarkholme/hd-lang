@@ -3,7 +3,7 @@
 # #2217: aliased lists stay correct. In `captured`, a closure shares the
 # list, so it keeps its 16-byte frame slot and the reserve takes its
 # address. In `copied`, a second holder shares the buffer: the reserve and
-# the extend read the local by value with no frame, rt:list_reserve copies
+# the extend read the local by value with no frame, rt:list_room copies
 # the shared buffer, and the copy keeps its one element.
 
 use std.meta.inline

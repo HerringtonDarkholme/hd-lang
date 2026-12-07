@@ -56,9 +56,11 @@ fn builder_address(at: usize, builder: *StringBuilder) -> usize:
     _ := p.read()
     address
 
-# Room in `items` for at least `count` more elements; 0 does nothing.
-@intrinsic("list_reserve")
-fn list_reserve[T](items: &mut List[T], count: usize) -> void:
+# Room in `items` for at least `extra` more elements and a capacity of
+# at most `most` unless the elements need more; 0 and a capacity within
+# `most` do nothing.
+@intrinsic("list_room")
+fn list_room[T](items: &mut List[T], extra: usize, most: usize) -> void:
     panic("intrinsic")
 
 tests:
@@ -189,10 +191,10 @@ tests:
         assert(string_bytes(text).address == buffer + 16, "the string took over the list's buffer")
         assert(text == "hi!", "the bytes read as the string")
 
-    it("list_reserve grows the buffer once for every later push"):
+    it("list_room grows the buffer once for every later push"):
         at := fresh_page()
         let mut bytes: List[u8] = [97]
-        list_reserve(&mut bytes, 50)
+        list_room(&mut bytes, 50, ~usize(0))
         buffer := buffer_address(at, bytes)
         assert(load_u32(buffer) >= 51, "room for the element and 50 more")
         let i = +0
@@ -201,18 +203,27 @@ tests:
             i = i + 1
         assert(buffer_address(at, bytes) == buffer, "no push moved the buffer")
         assert(bytes.len() == 51 && bytes[0] == 97 && bytes[50] == 98, "every byte kept")
-        list_reserve(&mut bytes, 0)
+        list_room(&mut bytes, 0, ~usize(0))
         assert(buffer_address(at, bytes) == buffer, "reserving 0 changes nothing")
+        list_room(&mut bytes, 200, ~usize(0))
+        grown := load_u32(buffer_address(at, bytes))
+        assert(grown >= 251, "room for 200 more")
+        list_room(&mut bytes, 0, 51)
+        fitted := load_u32(buffer_address(at, bytes))
+        assert(fitted >= 51 && fitted < grown, "a most of the length fits it, to its block")
+        list_room(&mut bytes, 0, 0)
+        assert(load_u32(buffer_address(at, bytes)) >= 51, "never below the length")
+        assert(bytes.len() == 51 && bytes[0] == 97 && bytes[50] == 98, "every byte kept")
 
-    it("list_reserve copies a shared buffer, which the other holder keeps"):
+    it("list_room copies a shared buffer it gives room, which the other holder keeps"):
         at := fresh_page()
         let mut bytes: List[u8] = [120, 121]
         bytes.push(122)
         kept := bytes
         buffer := buffer_address(at, bytes)
-        list_reserve(&mut bytes, 0)
+        list_room(&mut bytes, 0, ~usize(0))
         assert(buffer_address(at, bytes) == buffer, "reserving 0 copies nothing")
-        list_reserve(&mut bytes, 1)
+        list_room(&mut bytes, 1, ~usize(0))
         assert(buffer_address(at, bytes) != buffer, "the list has its own buffer")
         bytes[0] = 65
         assert(

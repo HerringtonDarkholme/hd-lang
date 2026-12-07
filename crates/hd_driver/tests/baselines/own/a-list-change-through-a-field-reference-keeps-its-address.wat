@@ -12,7 +12,7 @@
   (import "fixture" "impl[T] List[T].reserve[usize]" (func $"impl[T] List[T].reserve[usize]" (param i32 i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].truncate[usize]" (func $"impl[T] List[T].truncate[usize]" (param i32 i32)))
-  (import "fixture" "rt:list_reserve" (func $rt:list_reserve (param i32 i32) (result i32)))
+  (import "fixture" "rt:list_room" (func $rt:list_room (param i32 i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -342,20 +342,14 @@
     i32.store $heap offset=16
     local.get $buffers.items
     ;; 25 |     buffers.items.reserve(count)
-    local.set $t0
     local.get $count
-    if
-      local.get $t0
-      local.get $count
-      call $rt:list_reserve
-      local.set $buffers.items
-    end
+    i32.const -1
+    call $rt:list_room
     ;; 26 |     buffers.items.push(count + 1)
     local.get $count
     i32.const 1
     i32.add
     local.set $count
-    local.get $buffers.items
     call $rt:list_unique
     local.tee $buffers.items
     local.tee $t0

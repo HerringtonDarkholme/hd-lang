@@ -543,35 +543,28 @@ impl Em<'_, '_, '_> {
     }
 
     /// `ListReserve`: room for `count` more elements, through
-    /// [`Helper::ListReserve`], which copies a shared buffer; the buffer
-    /// it returns goes back into the operand's
-    /// place. A count of 0 does nothing, so an empty list keeps the static
-    /// empty buffer.
+    /// [`Helper::ListRoom`] with no most, which copies a shared buffer;
+    /// the buffer it returns goes back into the operand's place. A count
+    /// of 0 moves nothing, so an empty list keeps the static empty buffer.
     pub(super) fn list_reserve(&mut self, args: &[u32]) -> StageResult<()> {
         let (_, e) = self.elem(self.ty_of(args[0]))?;
-        let count = self.f.local(Val::I32);
-        self.push(args[1])?;
-        self.f.set(count);
-        self.f.get(count);
-        self.f.op(I::If(BlockType::Empty));
         let b = self.buffer(args[0])?;
         self.f.get(b);
-        self.f.get(count);
-        self.f.helper(Helper::ListReserve { elem: e });
+        self.push(args[1])?;
+        self.f.i32(-1);
+        self.f.helper(Helper::ListRoom { elem: e });
         self.f.set(b);
-        self.put_back(args[0], b)?;
-        self.f.op(I::End);
-        Ok(())
+        self.put_back(args[0], b)
     }
 
     /// std's changes of a list through a reference: `list_truncate(items:
     /// &mut List[T], n)`, `list_extend(items, other)`,
-    /// and `list_reserve(items, count)`. The list is read through its reference, changed
-    /// by its helper, and its buffer stored back; a promoted `Ref`'s place
-    /// (`hd_tir::own::promote::changed_in_place`) is read and written. The
-    /// other argument is lent: the helper keeps no count of it.
-    /// `list_reserve` is [`Helper::ListReserve`] itself, the routine
-    /// `list_extend` reserves with, behind the same `count != 0` test.
+    /// and `list_room(items, extra, most)`. The list is read through its
+    /// reference, changed by its helper, and its buffer stored back; a
+    /// promoted `Ref`'s place (`hd_tir::own::promote::changed_in_place`)
+    /// is read and written. The other arguments are lent: the helper keeps
+    /// no count of them. `list_room` is [`Helper::ListRoom`] itself, the
+    /// routine `list_extend` reserves with.
     pub(super) fn list_ref_change(&mut self, key: &str, args: &[u32]) -> StageResult<()> {
         let source = hd_tir::own::promote::reference_source(self.b, args[0] as usize);
         let promoted = self.promoted(hd_tir::ir::u32_of(source));
@@ -583,15 +576,9 @@ impl Em<'_, '_, '_> {
         let helper = match key {
             "list_truncate" => Helper::ListTruncate { elem },
             "list_extend" => Helper::ListExtend { elem },
-            "list_shrink" => Helper::ListShrink { elem },
-            // `list_reserve`, the one key left.
-            _ => Helper::ListReserve { elem },
+            // `list_room`, the one key left.
+            _ => Helper::ListRoom { elem },
         };
-        let reserve = key == "list_reserve";
-        if reserve {
-            self.push(args[1])?;
-            self.f.op(I::If(BlockType::Empty));
-        }
         let at = self.f.local(Val::I32);
         self.comp(args[0], 0)?;
         if !promoted {
@@ -600,16 +587,15 @@ impl Em<'_, '_, '_> {
             self.f.get(at);
             self.f.op(I::I32Load(mem(HEAP, 0, 2)));
         }
-        self.push(args[1])?;
+        for &a in &args[1..] {
+            self.push(a)?;
+        }
         self.f.helper(helper);
         if promoted {
             self.f.set(at);
             self.put_buffer(self.b.data[source][0], at)?;
         } else {
             self.f.op(I::I32Store(mem(HEAP, 0, 2)));
-        }
-        if reserve {
-            self.f.op(I::End);
         }
         Ok(())
     }

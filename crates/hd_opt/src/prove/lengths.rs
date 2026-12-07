@@ -243,7 +243,7 @@ impl Lists<'_> {
     /// The instructions that name local `x`, in preorder: each `Read`,
     /// `Store`, `Ref`, `Drop` or `IsUnique` of a place rooted at it,
     /// each intrinsic on a list rooted at it, each call of std's
-    /// `list_reserve` and each `LoanEnd` of a `Ref` of it. The first call
+    /// `list_room` and each `LoanEnd` of a `Ref` of it. The first call
     /// lists every body's once.
     pub(super) fn uses_of(&self, x: usize) -> &[u32] {
         let b = self.b;
@@ -273,7 +273,7 @@ impl Lists<'_> {
                             .and_then(|r| root_of(r.0 as usize)),
                         _ => None,
                     }),
-                    Tag::Call if self.intrinsic(i).as_deref() == Some("list_reserve") => b
+                    Tag::Call if self.intrinsic(i).as_deref() == Some("list_room") => b
                         .call_args(x)
                         .first()
                         .and_then(|&r| Ref(r).as_inst())
