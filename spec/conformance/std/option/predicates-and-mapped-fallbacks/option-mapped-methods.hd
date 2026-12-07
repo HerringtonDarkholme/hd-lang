@@ -1,0 +1,70 @@
+# test: predicate, mapped-fallback, inspect and default methods follow Rust's Option and call each callback at most once
+# Spec std/option Predicates And Mapped Fallbacks: std-option.is-some-and, std-option.is-none-or, std-option.map-or, std-option.map-or-else, std-option.ok-or-else, std-option.inspect, std-option.unwrap-or-default, std-option.mapped.inherent, std-option.mapped.once, std-option.mapped.row.
+use std.collections.UniqList
+
+fn width(text: string?) -> usize:
+    text.map_or(0, fn(value: string) -> usize: value.len())
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("predicates"):
+        let present: i32? = .Some(4)
+        let absent: i32? = .None
+        assert(present.is_some_and(fn(value: i32) -> bool: value > 3), reason="accepted payload")
+        assert(!present.is_some_and(fn(value: i32) -> bool: value > 9), reason="rejected payload")
+        assert(
+            !absent.is_some_and(fn(value: i32) -> bool: panic("not called")),
+            reason="none is false",
+        )
+        assert(
+            absent.is_none_or(fn(value: i32) -> bool: panic("not called")),
+            reason="none is true",
+        )
+        assert(!present.is_none_or(fn(value: i32) -> bool: value > 9), reason="rejected payload")
+
+    it("mapped fallbacks"):
+        assert_equal(width(.Some("four")), 4)
+        assert_equal(width(.None), 0)
+        let absent: i32? = .None
+        let mut calls = 0
+        assert_equal(
+            absent.map_or_else(
+                fn() -> i32:
+                    calls += 1
+                    -1
+                , fn(value: i32) -> i32: value * 2
+            ),
+            -1,
+        )
+        assert_equal(calls, 1)
+        let present: i32? = .Some(5)
+        assert_equal(
+            present.map_or_else(fn() -> i32: panic("not called"), fn(value: i32) -> i32: value * 2),
+            10,
+        )
+        let missing: Result[i32, string] = absent.ok_or_else(fn() -> string: "missing")
+        assert_equal(missing, .Err("missing"))
+        let found: Result[i32, string] = present.ok_or_else(fn() -> string: panic("not called"))
+        assert_equal(found, .Ok(5))
+
+    it("inspect and default"):
+        let present: i32? = .Some(6)
+        let absent: i32? = .None
+        let mut seen = 0
+        assert_equal(present.inspect(fn(value: &i32) -> void: seen += *value), .Some(6))
+        assert_equal(absent.inspect(fn(value: &i32) -> void: seen += 100), .None)
+        assert_equal(seen, 6)
+        assert_equal(absent.unwrap_or_default(), 0)
+        assert_equal(present.unwrap_or_default(), 6)
+        let no_text: string? = .None
+        assert_equal(no_text.unwrap_or_default(), "")
+
+    it("payloads that are not copied"):
+        let held: UniqList[i32]? = .Some(UniqList::[i32].new())
+        assert(
+            held.is_some_and(fn(list: UniqList[i32]) -> bool: list.is_empty()),
+            reason="moved into the predicate",
+        )
+        let other: UniqList[i32]? = .None
+        assert_equal(other.map_or(7usize, fn(list: UniqList[i32]) -> usize: list.len()), 7usize)

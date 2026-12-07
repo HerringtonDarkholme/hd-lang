@@ -1,0 +1,55 @@
+# test: and, xor, zip, unzip, flatten and transpose combine or reshape optionals as Rust's Option does
+# Spec std/option Combining Optionals: std-option.and, std-option.xor, std-option.zip, std-option.unzip, std-option.flatten, std-option.flatten.one-layer, std-option.transpose, std-option.combine.inherent, std-option.combine.eager.
+use std.collections.UniqList
+
+fn area(width: i32?, height: i32?) -> i32?:
+    width.zip(height).map(fn(pair: (i32, i32)) -> i32: pair._0 * pair._1)
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("and, xor and zip"):
+        let present: i32? = .Some(2)
+        let absent: i32? = .None
+        assert_equal(present.and(.Some("x")), .Some("x"))
+        assert_equal(absent.and(.Some("x")), .None)
+        let no_text: string? = .None
+        assert_equal(present.and(no_text), .None)
+        assert_equal(present.xor(absent), .Some(2))
+        assert_equal(absent.xor(.Some(3)), .Some(3))
+        assert_equal(present.xor(.Some(3)), .None)
+        assert_equal(absent.xor(absent), .None)
+        assert_equal(area(.Some(3), .Some(4)), .Some(12))
+        assert_equal(area(.Some(3), .None), .None)
+        assert_equal(area(.None, .Some(4)), .None)
+
+    it("unzip and flatten"):
+        let pair: (i32, string)? = .Some((1, "one"))
+        assert_equal(pair.unzip(), (.Some(1), .Some("one")))
+        let none_pair: (i32, string)? = .None
+        assert_equal(none_pair.unzip(), (.None, .None))
+        let nested: i32?? = .Some(.Some(3))
+        assert_equal(nested.flatten(), .Some(3))
+        let inner_none: i32?? = .Some(.None)
+        assert_equal(inner_none.flatten(), .None)
+        let outer_none: i32?? = .None
+        assert_equal(outer_none.flatten(), .None)
+        let deep: i32??? = .Some(.Some(.Some(5)))
+        let once: i32?? = deep.flatten()
+        assert_equal(once, .Some(.Some(5)))
+
+    it("transpose"):
+        let ok: Result[i32, string]? = .Some(.Ok(1))
+        let err: Result[i32, string]? = .Some(.Err("bad"))
+        let none: Result[i32, string]? = .None
+        assert_equal(ok.transpose(), .Ok(.Some(1)))
+        assert_equal(err.transpose(), .Err("bad"))
+        assert_equal(none.transpose(), .Ok(.None))
+
+    it("payloads that are not copied"):
+        let left: UniqList[i32]? = .Some(UniqList::[i32].new())
+        let right: UniqList[i32]? = .None
+        assert(left.xor(right).is_some(), reason="the one present list")
+        let both: (UniqList[i32], i32)? = .Some((UniqList::[i32].new(), 2))
+        let (lists, numbers) = both.unzip()
+        assert(lists.is_some() && numbers == .Some(2), reason="split pair")

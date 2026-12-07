@@ -1289,6 +1289,9 @@ std/option.md	3	complete	std/option/borrowed-payloads/option-copied.hd
 std/option.md	4	complete	std/error/one-off-errors/error-message.hd
 std/option.md	5	complete	std/option/lazy-fallbacks-and-filtering/option-lazy-methods.hd
 std/option.md	6	complete	std/option/unwrapping-without-a-message/option-unwrap-none.hd
+std/option.md	7	complete	std/option/predicates-and-mapped-fallbacks/option-mapped-methods.hd
+std/option.md	8	complete	std/option/combining-optionals/option-combine.hd
+std/option.md	9	complete	std/option/changing-an-optional-in-place/option-in-place.hd
 std/path.md	1	complete	std/path/paths/path-newtype.hd
 std/path.md	2	complete	std/path/path-operations/path-operations.hd
 std/process.md	1	complete	std/process/process-errors/process-error-display.hd
