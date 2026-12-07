@@ -104,11 +104,19 @@ as "step only", so coverage cannot silently miss a path.
 | Class | Imports | At the resume boundary |
 | --- | --- | --- |
 | Pure | `hd:prim`, the console's output | not an operation |
-| Restartable | an HTTP request, `write_text!`, `write_bytes!`, `write_atomic!`, `Command.output`, `Env`, `Random`, clock reads | an unfinished one is dispatched again from its recorded request |
-| Checked | `append_text!`, `rename!`, `remove_file!`, `create_dir!`, `hard_link!`, `symlink!` | the host checks whether the effect is already in place before sending again: the target exists, the source is gone, or the file's length is its recorded length before the append plus the appended bytes. In place, the call succeeds; untouched, it is sent again; anything else is `FsError` with the path |
+| Restartable | an HTTP request; `FsWrite`'s `write_bytes!`, `write_text!`, `copy!`, `create_dir_all!`, `set_permissions!`, `set_readonly!`; `Command.output`, `Env`, `Random`, clock reads | an unfinished one is dispatched again from its recorded request |
+| Checked | `FsWrite`'s `append_text!`, `append_bytes!`, `rename!`, `remove_file!`, `remove_dir!`, `remove!`, `remove_dir_all!`, `remove_temp_dir!`, `create_dir!`, `create_temp_dir!`, `hard_link!`, `symlink!` | the host checks whether the effect is already in place before sending again: the target exists, the path is gone, the source is gone and the target exists, or the file's length is its recorded length before the append plus the appended bytes. In place, the call succeeds; untouched, it is sent again; anything else is `FsError` with the path |
 | Timer | `Clock.sleep` | an unfinished one is set again for its saved deadline |
-| On a resource | stream reads and writes, a socket, a child's I/O | the resource is lost: the next call returns the domain's error |
+| On a resource | stream reads and writes, a socket, a child's I/O, and `FsWrite`'s `open_options!` and `create!`, which return handles | the resource is lost: the next call returns the domain's error |
 | Step only | thread spawn, workers, server `listen`, every package provider | Allowed while a step is running: the step reruns as a whole. Called outside a step, the run ends before the call with `durable-unsupported`, naming the import and the line. The run is pinned to its program (question 7), so it cannot resume; a fixed program starts a new run. `hd run --durable` warns at start when the program links a step-only import |
+
+The table lists host imports, such as `FsWrite`'s methods. A std function
+such as `write_atomic!` takes the class of each host call it makes. A
+Checked call's row is synced before the call is sent, and it holds what
+the check compares against: an append's row holds the file's length
+before the append. `create_temp_dir!` is Checked because the host draws
+the random name and stores it in the row before sending, so a resent call
+creates the same directory, never a second one.
 
 **The run directory.** `.hd/runs/<id>/` is written to a temporary
 directory, synced, then renamed into place before the first host call.
@@ -155,7 +163,7 @@ identity, the run id plus the row that started it, never changes.
 ```hd
 pub struct Step: pass
 pub fn step() -> Step
-pub fn step_do![T < Wire, $ R](name: string, body: fn!() -> T + Wire $ R) -> T $ R
+pub fn step_do![T < Stored, $ R](name: string, body: fn!() -> T + Wire $ R) -> T $ R
 pub fn step_key() -> string?
 ```
 
@@ -165,8 +173,8 @@ pub fn step_key() -> string?
   definition: its body becomes `step_do!(path of f, fn!(): body)`. So every
   call path is covered, including calls through a function value or
   `&dyn`, which a call-site rewrite would miss. The parameters must be
-  `Wire`, since they are the closure's captures, and the function must be
-  a `!` function. Both are checked at the declaration. This rewrite is the
+  `Wire`, since they are the closure's captures, the result `Stored`
+  (below), and the function must be a `!` function. Both are checked at the declaration. This rewrite is the
   one compiler change, and it needs approval.
 - **Recording.** `step_do!` writes a `StepBegin` row (identity, name) and,
   when the body returns, a `StepEnd` row with the result serialized. The
@@ -196,10 +204,15 @@ pub fn step_key() -> string?
   store it as a self-contained tree. A remote reference is `Wire` too
   ([`module.remote.ref.wire`](../../spec/lang/10-modules.md#r-module.remote.ref.wire)),
   but it points nowhere after a resume, and a skipped step never creates
-  its worker. So a step result that holds a remote reference at any depth
-  is an error, `step-result-remote`, as
-  [`module.remote.r1.wire`](../../spec/lang/10-modules.md#r-module.remote.r1.wire)
-  rejects function values. This check is new and needs approval. Tier 2 can also run a step in another
+  its worker. So the result's bound is a new sealed marker, `Stored`: `Wire` with no
+  remote reference at any depth. A type gets it from its parts, as it gets
+  `Wire` ([`module.marker.structural`](../../spec/lang/10-modules.md#r-module.marker.structural)).
+  It must be a bound, not a check on each instantiated type:
+  [`trait.bound.representation`](../../spec/lang/09-traits.md#r-trait.bound.representation)
+  lets one body serve every instantiation. So a generic wrapper states it:
+  `fn cached![T < Stored](name: string, f: fn!() -> T + Wire) -> T`. The
+  marker is new and needs approval; the package spells it `Wire` until it
+  exists. Tier 2 can also run a step in another
   process, since a `Wire` closure is lifted to a numbered function of its
   captures ([`fn.crossing.lift`](../../spec/lang/07-functions.md#r-fn.crossing.lift)). Outside a durable run, a step just runs its body, as Vercel's
   steps do outside a workflow.
@@ -231,6 +244,7 @@ it (question 4).
 - File writes survive power loss (question 5).
 - Other external effects keep their provider's own persistence.
 - Console output may repeat its last line.
+- A Checked call in flight at the crash may return `Ok` where the original would have failed: `remove_file!` on a path that never existed, or `create_dir!` on a directory already there.
 
 **Tier 2, the hd workflow host:**
 
@@ -256,7 +270,7 @@ and provider coverage carry most of the uncertainty.
 | --- | --- |
 | Code removed | none |
 | Code added | ≈1,200–1,800 lines: the import classes and the refusal check; full request rows; the timer and clock providers; the boundary repair in the reactor (adopting a handle number); the strict journal reader; the run directory; the CLI; and the tests in Appendix E |
-| Steps | ≈450–700 lines more: `std.durable`, the two poll marks in the driver, step rows with tagged replay skipping and the boundary rerun, the `@step` definition rewrite with its `Wire` parameter check, and `step-result-remote` |
+| Steps | ≈450–700 lines more: `std.durable`, the two poll marks in the driver, step rows with tagged replay skipping and the boundary rerun, the `@step` definition rewrite with its `Wire` parameter check, and the `Stored` marker |
 | Compile time, Wasm size, web compiler gzip | none for programs that don't use steps; one small std module for those that do |
 | A run without `--durable` | none: `journal` stays `None` |
 | A durable run | one write and one sync per host call, plus a file sync per write; deliberately unoptimized |
@@ -335,7 +349,7 @@ place of `ApiError`.
 | A wait inside a nested `block_on` | A Wasm stack is active, so there is no checkpoint | Recovers by replay; checkpoints only at top-level waits |
 | A corrupt row in the middle of the journal | Valid rows follow it | Refused before any call; the journal is untouched |
 | A crash while the run directory is created | The temporary directory was never renamed | No run exists and no effect has happened |
-| hd or a provider library upgraded between the crash and the resume | The identity in `run.json` differs | Refused, naming the version that can resume |
+| hd or a provider library upgraded between the crash and the resume | The identity in `run.json` differs | Refused, naming the journal format, ABI or provider identity the run needs |
 | Two `hd resume` at once | One holds the lock | The other fails with the holder's pid |
 | A secret in an HTTP reply, in `Env` or from `Random` | It is in the journal | Files are created `0600`, stated in the docs. Tier 2 encrypts at rest. |
 | A line printed, then a crash before its row synced | The output call is in flight | The line may print twice |
@@ -343,16 +357,17 @@ place of `ApiError`.
 | Two steps named `"fetch"` run in a `join!`, and finish in another order after resume | Each identity was fixed by its `StepBegin` row | Keys do not move |
 | A step inside a step | The inner identity includes the outer one | A completed outer step skips the inner one too |
 | A step body does `count += 1` on a captured variable, or writes through a captured `box` | A skipped body would lose the write | Rejected today: `crossing-capture-written`, and `*mut T` is not `Wire` (2b) |
-| A step returns a type that is not `Wire` | Its result cannot be recorded | `unsatisfied-trait-bound` at the call |
+| A step returns a type that is not `Stored` | Its result cannot be recorded | `unsatisfied-trait-bound` at the call |
+| `fn cached![T < Wire](name: string, f: fn!() -> T + Wire) -> T: step_do!(name, f)` | `T` may hold a remote reference | `unsatisfied-trait-bound` in `cached!`; it must state `T < Stored` |
 | A step outside `--durable` | There is no journal | It runs the body; `step_key()` is `.None` |
 | `charge!` runs with no crash | create and confirm are different requests | Each carries its own key (`"$key/create"`, `"$key/confirm"`); one shared key would make the provider reject the confirm |
 | A `join!` of an unfinished step and a sibling, crash, resume | The sibling's rows follow the step's `StepBegin` | The step stays `Pending` through replay; the sibling is served in recorded order; the step reruns at the boundary |
 | An `@step` function called through a function value | A call-site rewrite would miss it | The definition is rewritten, so the call is a step |
-| A step that spawns a worker and returns its remote reference | The reference points nowhere after resume | `step-result-remote` at the step |
+| A step that spawns a worker and returns its remote reference | The reference points nowhere after resume | `unsatisfied-trait-bound` at the step: a remote reference is not `Stored` |
 | `rename!` in flight, and it had already succeeded | Sending it again would return `NotFound` | Checked: the source is gone and the target exists, so it succeeds |
 | `append_text!` in flight | Sending it again would duplicate the text | Checked: the length shows whether the append landed |
 | A socket lost at the crash, read with `read_to_end` | `Interrupted` would be retried forever | `IoError.Closed` ends the read |
-| hd upgraded during a 24 h sleep | The program bytes are pinned, not the hd version | The new hd serves the same journal format and ABI and resumes it; if not, it names the version that can, and `--cancel` still works |
+| hd upgraded during a 24 h sleep | The program bytes are pinned, not the hd version | The new hd serves the same journal format and ABI and resumes it; if not, it names the journal format and ABI the run needs, and `--cancel` still works |
 | A step-only import called outside a step at hour 23 | The pinned program cannot change | The run ends with `durable-unsupported`; `hd run --durable` warned at start |
 | A wall-clock jump during a durable sleep | The deadline is wall time | The wait follows the jump, as Temporal's and Cloudflare's timers do |
 
@@ -571,7 +586,7 @@ run inside one Temporal activity is worth a prototype once tier 1 exists.
 - **Suspension and cancellation:**
   - a `Cancel` row is recorded as today;
   - Ctrl-C exits with no `End` row;
-  - `hd resume --cancel ID` marks the run cancelled in `run.json`, with no replay, so it works after any upgrade. The program's cleanup does not run, as after `kill -9`.
+  - `hd resume --cancel ID` takes the lock, failing while the run is running. It writes a new `run.json` marked cancelled, syncs it, renames it over the old one and syncs the directory. It does no replay, so it works after any upgrade. The program's cleanup does not run, as after `kill -9`.
 - **Sandbox:** grants come from `run.json`, and `--cap` is refused on resume.
 
 **CLI.**
@@ -607,7 +622,7 @@ handle is live or failed in a defined way, not only the final output.
 3. the run directory and recording with sync;
 4. replay through the end and the boundary repair (reactor adoption, typed loss);
 5. durable `Clock` and `Fs`;
-6. steps: the poll marks, step rows, tagged skipping, the boundary rerun, the `@step` rewrite and `step-result-remote`. Tests: the stress rows above for steps;
+6. steps: the poll marks, step rows, tagged skipping, the boundary rerun, the `@step` rewrite and the `Stored` marker. Tests: the stress rows above for steps;
 7. the CLI;
 8. docs: the guide's workflow section, the limitations row and live-execution §6.
 
