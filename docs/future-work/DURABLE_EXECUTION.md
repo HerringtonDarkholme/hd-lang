@@ -57,9 +57,9 @@ order 42 done                        # waits the hours left, then reminds
 Owner, 2026-12-07: "keep every host call recorded by default", and add
 a trailing-block step now ("add it now, think about its naming").
 
-1. Is the step function named `step!`, called as `step!("name"):`, in `std.durable`? **Recommended: yes**; see "Naming the step" below.
+1. **Decided (owner, 2026-12-07):** the step is `step!("name"):` in `std.durable`.
 2. Is a completed, recorded call never re-executed, with only in-flight operations repaired? **Recommended: yes**, as Golem does; resume never rewinds.
-2a. When a crash lands inside a step, are the step's completed calls kept, with only its in-flight call repaired? **Recommended: yes**, consistent with question 2. Temporal, Vercel and Restate rerun the whole step only because they cannot see the calls inside it.
+2a. **Decided (owner, 2026-12-07):** a crash inside a step reruns the whole step from its start, under the same step key: "inner calls will not be resumed, when user uses step, it always retry from that step". This is what Vercel and Cloudflare do.
 2b. Does the checker reject a step body that assigns to a captured variable, or that needs a provider other than a host capability? **Recommended: yes.** A skipped body's writes would be lost on resume; this needs a checker rule for `step!`.
 3. Does a resource open at the crash (socket, stream, child) fail on its next use with its domain's existing error (`IoError.Interrupted`)? **Recommended: yes**, Golem's typed loss.
 4. Does durable time count the time spent crashed? Timers keep their wall-clock deadline, and `monotonic()` never goes backwards across a resume. **Recommended: yes.**
@@ -76,7 +76,7 @@ a trailing-block step now ("add it now, think about its naming").
 | The order above crashes after the charge | A rerun charges again; `limitations.md` says to keep your own record of finished steps | The charge is served from the journal; resume waits the rest of the 24 h |
 | A batch of 10,000 HTTP calls dies at 7,000 | Restart from 0, or hand-write a progress file | 7,000 replies are served from the journal; call 7,001 runs again under its original key |
 | An agent loop makes 30 model calls | A crash re-bills every call | Completed calls are never re-sent, even when a connection was open at the crash |
-| A payment is "create intent, then confirm" | A crash between the two leaves the user to reconcile | `step!("charge $order"):` records one receipt; a resume returns it, and `step_key()` keys both requests |
+| A payment is "create intent, then confirm" | A crash between the two leaves the user to reconcile | `step!("charge $order"):` records one receipt; a resume returns it. A crash inside it reruns both requests under one `step_key()`, so the provider deduplicates them |
 | A `retry(Backoff { ... })` policy is on its third attempt | The attempt count and backoff are lost | Replay rebuilds the policy's state; the timer keeps its deadline |
 
 ## How It Works
@@ -155,8 +155,12 @@ pub fn step_key() -> string?
   tasks in a `join!` are never attributed to the step.
 - **Replay.** At a `StepBegin` whose `StepEnd` is in the journal, `step!`
   returns the recorded result and never polls the body; the replayer skips
-  the rows tagged with that step. A step without a `StepEnd` replays its
-  calls normally and is repaired like any other in-flight work (2a).
+  the rows tagged with that step. A step without a `StepEnd` is rerun from
+  its start (2a): its tagged rows are discarded, and its calls go live
+  again under the same step key. Calls inside it must therefore be
+  idempotent or keyed by `step_key()`. A file or socket the step opened is
+  simply reopened, so the lost-resource rule (question 3) never applies
+  inside a step.
 - **Identity.** Run id, the parent step's identity, the name, and the
   count of earlier same-named siblings. It is fixed by the `StepBegin` row,
   so it never moves. `step_key()` exposes it, for an `Idempotency-Key`
@@ -305,7 +309,7 @@ place of `ApiError`.
 | Two `hd resume` at once | One holds the lock | The other fails with the holder's pid |
 | A secret in an HTTP reply, in `Env` or from `Random` | It is in the journal | Files are created `0600`, stated in the docs. Tier 2 encrypts at rest. |
 | A line printed, then a crash before its row synced | The output call is in flight | The line may print twice |
-| `step!("turn $i"):` in a loop, crash in turn 7 | Turns 0–6 have `StepEnd` rows | They return their recorded replies without running; turn 7 keeps its completed calls and repairs the one in flight |
+| `step!("turn $i"):` in a loop, crash in turn 7 | Turns 0–6 have `StepEnd` rows | They return their recorded replies without running; turn 7 reruns from its start under the same key |
 | Two steps named `"fetch"` run in a `join!`, and finish in another order after resume | Each identity was fixed by its `StepBegin` row | Keys do not move |
 | A step inside a step | The inner identity includes the outer one | A completed outer step skips the inner one too |
 | A step body does `count += 1` on a captured variable | A skipped body would lose the write | Rejected by the checker (2b) |
