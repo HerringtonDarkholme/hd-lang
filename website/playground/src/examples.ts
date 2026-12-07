@@ -1,29 +1,29 @@
 // Example projects. The sources are the repository's own files, bundled as
-// text: programs the conformance suite runs, and the playground's own
-// examples/, which test/runner.test.ts runs.
+// text from the shared examples/ folder and one conformance case.
+// test/runner.test.ts runs the menu's projects.
 
-import capabilities from "../examples/capabilities.hd";
-import closures from "../examples/closures.hd";
-import contracts from "../examples/contracts.hd";
-import derive from "../examples/derive.hd";
-import deriveData from "../examples/derive-data.hd";
-import exitCode from "../examples/exit-code.hd";
-import effectsInSignature from "../examples/effects-in-signature.hd";
-import leastAuthority from "../examples/least-authority.hd";
-import missingProvider from "../examples/missing-provider.hd";
-import concurrency from "../examples/concurrency.hd";
-import errors from "../examples/errors.hd";
-import exhaustive from "../examples/exhaustive.hd";
-import inventory from "../examples/inventory.hd";
-import numbers from "../examples/numbers.hd";
-import panic from "../examples/panic.hd";
-import standard from "../examples/std.hd";
-import suffixes from "../examples/suffixes.hd";
-import tests from "../examples/tests.hd";
-import topLevel from "../examples/top-level.hd";
-import packageMain from "../examples/package/src/main.hd";
-import packageModels from "../examples/package/src/models/mod.hd";
-import packageUser from "../examples/package/src/models/user.hd";
+import capabilities from "../../../examples/capabilities.hd";
+import closures from "../../../examples/closures.hd";
+import contracts from "../../../examples/contracts.hd";
+import derive from "../../../examples/derive.hd";
+import deriveData from "../../../examples/derive-data.hd";
+import exitCode from "../../../examples/exit-code.hd";
+import effectsInSignature from "../../../examples/effects-in-signature.hd";
+import leastAuthority from "../../../examples/least-authority.hd";
+import missingProvider from "../../../examples/missing-provider.hd";
+import concurrency from "../../../examples/concurrency.hd";
+import errors from "../../../examples/errors.hd";
+import exhaustive from "../../../examples/exhaustive.hd";
+import inventory from "../../../examples/inventory.hd";
+import numbers from "../../../examples/numbers.hd";
+import panic from "../../../examples/panic.hd";
+import standard from "../../../examples/std.hd";
+import suffixes from "../../../examples/suffixes.hd";
+import tests from "../../../examples/tests.hd";
+import topLevel from "../../../examples/top-level.hd";
+import packageMain from "../../../examples/package/src/main.hd";
+import packageModels from "../../../examples/package/src/models/mod.hd";
+import packageUser from "../../../examples/package/src/models/user.hd";
 import hello from "../../../spec/conformance/lang/modules/prelude/println-console-stdout.hd";
 import { DEFAULT_MAIN, type Project } from "./project.ts";
 

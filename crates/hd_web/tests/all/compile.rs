@@ -2,10 +2,7 @@
 
 use hd_web::{CompileResult, Goal, Session};
 
-const EXAMPLES: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../website/playground/examples"
-);
+const EXAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
 
 fn example(path: &str) -> String {
     std::fs::read_to_string(format!("{EXAMPLES}/{path}")).expect("example")

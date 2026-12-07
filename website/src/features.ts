@@ -234,7 +234,7 @@ export function featureClaims(
 ): Claim[] {
   return features.map((feature) => {
     const source = featureSource(feature, examplesDir);
-    const file = `website/playground/examples/${feature.example}.hd`;
+    const file = `examples/${feature.example}.hd`;
     const original = readFileSync(join(examplesDir, `${feature.example}.hd`), "utf8");
     return {
       title: feature.title,

@@ -213,8 +213,8 @@ check keys, so it cannot reuse an unchecked result.
   `crates/hd_syntax/tests/`. `.tree` files pair with `.hd` inputs.
   Checker, runtime, incremental, and standard-library tests are under
   `crates/hd_driver/tests/`.
-- CLI compile/run samples are in `examples/` and exercised by
-  `crates/hd_command/tests/all/run.rs`.
+- CLI compile/run fixtures are in `hd_command/tests/cases/samples/` and exercised by
+  `hd_command/tests/all/run.rs`; documented programs remain in `../examples/`.
 - The implementation-neutral suite is in `spec/conformance/`. Every
   indexed case must pass except a row of
   [`KNOWN_FAILURES.tsv`](../KNOWN_FAILURES.tsv) (`path`, `issue`,

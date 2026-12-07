@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
   cpSync,
@@ -97,11 +97,8 @@ test(
         readFileSync(webManifest, "utf8") +
           '\n[dependencies]\nhd_driver = { path = "../hd_driver" }\n',
       );
-      // cost: one fixed tool-path lookup for this dependency-free fixture.
-      const filter = execFileSync("clang", ["--print-prog-name=llvm-cxxfilt"], {
-        encoding: "utf8",
-        timeout: 10_000,
-      }).trim();
+      // Use the builder's demangler contract: LLVM_CXXFILT when supplied,
+      // otherwise llvm-cxxfilt on PATH. No compiler-discovery process is needed.
       const env = {
         ...process.env,
         HD: process.env.HD ?? "hd",
@@ -109,7 +106,6 @@ test(
         CARGO_TARGET_DIR: join(root, "target"),
         CARGO_TERM_VERBOSE: "true",
         CARGO_PROFILE_WEB_LTO: "true",
-        LLVM_CXXFILT: filter,
         NODE_PATH: realpathSync(new URL("../node_modules", import.meta.url)),
       };
       // cost: two small, dependency-free Cargo packages per invocation; this

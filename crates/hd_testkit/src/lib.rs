@@ -244,7 +244,7 @@ mod tests {
 
     fn sample(dir: &str) -> MemorySources {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples")
+            .join("../..")
             .join(dir);
         let mut s = MemorySources::default();
         let mut stack: Vec<PathBuf> = vec![root.clone()];
@@ -294,12 +294,12 @@ mod tests {
     #[test]
     fn every_sample_is_byte_identical_under_every_executor() {
         let samples = [
-            ("hello", "hello"),
-            ("arith", "main"),
-            ("data", "main"),
-            ("generic", "main"),
-            ("trait", "main"),
-            ("fib", "main"),
+            ("examples/hello", "hello"),
+            ("crates/hd_command/tests/cases/samples/arith", "main"),
+            ("crates/hd_command/tests/cases/samples/data", "main"),
+            ("crates/hd_command/tests/cases/samples/generic", "main"),
+            ("crates/hd_command/tests/cases/samples/trait", "main"),
+            ("examples/fib", "main"),
         ];
         // Each sample's matrix is independent, so the samples run side by side.
         let results: Vec<(&str, bool)> = std::thread::scope(|scope| {

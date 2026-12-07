@@ -94,11 +94,11 @@ selects one. The playground steps are in [`e2e.ts`](e2e.ts). The browser needs W
   load and on `hashchange`. When there is no hash, the last project is
   restored from `localStorage`.
 
-- **Examples** bundles programs from [`../../examples`](../../examples),
-  one conformance case ([`println-console-stdout.hd`](../../spec/conformance/lang/modules/prelude/println-console-stdout.hd)), and
-  [`examples/`](examples) as text, so the menu shows the files the test suites
-  run. [`examples/top-level.hd`](examples/top-level.hd) has no `main` and
-  runs as a script. The playground's own examples show recent language
+- **Examples** bundles programs from the shared [`../../examples`](../../examples)
+  folder and one conformance case ([`println-console-stdout.hd`](../../spec/conformance/lang/modules/prelude/println-console-stdout.hd))
+  as text, so the menu shows the files the test suites run.
+  [`top-level.hd`](../../examples/top-level.hd) has no `main` and runs as a script.
+  The shared examples show recent language
   features: closures, `i64` and `u8`, `tests:` blocks with `it`, `it_each`,
   and `snapshot`, `ExitCode`, literal suffixes, `@derive`, and mutable
   requirement traits. [`test/runner.test.ts`](test/runner.test.ts) runs

@@ -12,8 +12,8 @@ use std::process::{Command, Output, Stdio};
 
 use hd_testkit::Scratch;
 
-fn samples() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples")
+fn repository_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 fn work(name: &str) -> Scratch {
@@ -387,35 +387,35 @@ fn a_release_rebuild_compiles_only_the_edited_function() -> Result<(), Box<dyn s
 #[test]
 fn samples_agree() {
     for sample in [
-        "hello/hello.hd",
-        "arith/main.hd",
-        "exit/main.hd",
-        "suspend/main.hd",
-        "defer/main.hd",
-        "await_branches/main.hd",
+        "examples/hello/hello.hd",
+        "crates/hd_command/tests/cases/samples/arith/main.hd",
+        "crates/hd_command/tests/cases/samples/exit/main.hd",
+        "crates/hd_command/tests/cases/samples/suspend/main.hd",
+        "crates/hd_command/tests/cases/samples/defer/main.hd",
+        "crates/hd_command/tests/cases/samples/await_branches/main.hd",
     ] {
-        let file = samples().join(sample);
-        let out = both(&samples(), &[&file.to_string_lossy()]);
+        let file = repository_root().join(sample);
+        let out = both(&repository_root(), &[&file.to_string_lossy()]);
         assert!(out.status.success(), "{sample}: {}", text(&out.stderr));
     }
     for package in [
-        "data",
-        "generic",
-        "trait",
-        "fib",
-        "std_types",
-        "init",
-        "gaps",
+        "crates/hd_command/tests/cases/samples/data",
+        "crates/hd_command/tests/cases/samples/generic",
+        "crates/hd_command/tests/cases/samples/trait",
+        "examples/fib",
+        "crates/hd_command/tests/cases/samples/std_types",
+        "crates/hd_command/tests/cases/samples/init",
+        "crates/hd_command/tests/cases/samples/gaps",
     ] {
-        let out = both(&samples().join(package), &["run"]);
+        let out = both(&repository_root().join(package), &["run"]);
         assert!(out.status.success(), "{package}: {}", text(&out.stderr));
     }
 }
 
 #[test]
 fn main_returning_err_reports_it_with_status_1() {
-    let file = samples().join("err_exit/main.hd");
-    let out = both(&samples(), &[&file.to_string_lossy()]);
+    let file = repository_root().join("crates/hd_command/tests/cases/samples/err_exit/main.hd");
+    let out = both(&repository_root(), &[&file.to_string_lossy()]);
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(text(&out.stdout), "got 1\n");
     assert_eq!(text(&out.stderr), "oops: too big\n");
