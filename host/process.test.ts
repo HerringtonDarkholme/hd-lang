@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -44,6 +45,64 @@ test("Process readiness waits for PID contents after file creation", async (test
   writeFileSync(ready, "");
   setImmediate(() => writeFileSync(ready, String(process.pid)));
   await testContext.waitFor(() => assert.equal(readPid(ready), process.pid), { timeout: 1000 });
+});
+
+// Run the existing ABI test with an inherited directory whose metadata probe
+// never completes. Its own fixture-local search must bypass that directory.
+test("Process negative lookup ignores an unresponsive runner search path", (testContext) => {
+  const root = fixture(testContext);
+  const inheritedPath = join(root, "runner-path");
+  const preload = join(root, "hold-path-lookup.mjs");
+  const intercepted = join(root, "process-worker-started");
+  const processWorker = new URL("./process.ts", import.meta.url).href;
+  const heldLookup = `const fs = process.getBuiltinModule('node:fs');
+    const stat = fs.promises.stat;
+    fs.promises.stat = function(path, ...args) {
+      if (String(path).startsWith(${JSON.stringify(inheritedPath)})) {
+        return new Promise(() => {});
+      }
+      return stat.call(this, path, ...args);
+    };
+    await import(${JSON.stringify(processWorker)});`;
+  writeFileSync(
+    preload,
+    `const threads = process.getBuiltinModule('node:worker_threads');
+    const fs = process.getBuiltinModule('node:fs');
+    const NativeWorker = threads.Worker;
+    threads.Worker = class extends NativeWorker {
+      constructor(file, options) {
+        if (String(file) === ${JSON.stringify(processWorker)}) {
+          fs.writeFileSync(${JSON.stringify(intercepted)}, 'started');
+          const source = ${JSON.stringify(heldLookup)};
+          file = new URL('data:text/javascript,' + encodeURIComponent(source));
+        }
+        super(file, options);
+      }
+    };`,
+  );
+  // cost: O(1): one bounded runner, one ABI test and one Process worker.
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--import",
+      pathToFileURL(preload).href,
+      "--test",
+      "--test-name-pattern=^Process missing program, grant and malformed commands keep typed errors$",
+      fileURLToPath(new URL("./node.test.ts", import.meta.url)),
+    ],
+    {
+      env: { ...process.env, PATH: inheritedPath, PATHEXT: ".EXE", NODE_TEST_CONTEXT: undefined },
+      encoding: "utf8",
+      timeout: 10_000,
+    },
+  );
+  assert.equal(result.error, undefined);
+  assert.ok(existsSync(intercepted), "the production Process worker was intercepted");
+  assert.match(
+    result.stdout,
+    /Process missing program, grant and malformed commands keep typed errors/,
+  );
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
 });
 
 // Exercise the Windows worker branch on every OS without changing the

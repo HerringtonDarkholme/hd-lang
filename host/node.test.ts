@@ -1274,8 +1274,19 @@ test("Process child closing stdin preserves output and status", (testContext) =>
 
 test("Process missing program, grant and malformed commands keep typed errors", (testContext) => {
   const api = processHost(testContext);
+  const root = fixture(testContext, {});
+  // A negative lookup must not depend on the runner's PATH/PATHEXT or its disks.
   assert.deepEqual(
-    api.take("run", api.run("", { program: "hd-missing-muse-812" })),
+    api.take(
+      "run",
+      api.run("", {
+        program: "hd-missing-muse-812",
+        env: [
+          ["PATH", root],
+          ["PATHEXT", ".EXE"],
+        ],
+      }),
+    ),
     Err({ tag: "NotFound", program: "hd-missing-muse-812" }),
   );
   const denied = processHost(testContext, { grants: { Process: false } });
