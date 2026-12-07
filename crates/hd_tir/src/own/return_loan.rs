@@ -4,6 +4,7 @@
 
 use super::{Role, operands, params};
 use crate::ir::{Body, BodyKind, NONE, Ref, Root, Tag, Topology};
+use crate::ir::{owned_guard, param_flag_starts};
 
 #[must_use]
 /// The parameter every return forwards, with no other use of its count.
@@ -73,14 +74,26 @@ pub fn parameter(b: &Body) -> Option<u8> {
     let k = params(b).iter().position(|&l| l == source)?;
     let mut actual = vec![0u32; b.len()];
     let mut ops = Vec::new();
+    let mut starts = None;
     for (i, &forward) in forwards.iter().enumerate() {
         super::flow::charge(1);
         if b.tags[i].operands().0 == crate::ir::Op::Place {
             let p = b.view(b.data[i][0]);
-            // A drop flag statement names the place without using it.
-            let flag = matches!(b.tags[i], Tag::FlagSet | Tag::FlagClear);
-            if p.root == Root::Local(source) && !(b.tags[i] == Tag::Read && forward) && !flag {
-                return None;
+            // The forwarded read uses it. A drop flag statement names the
+            // place without using it, and a lent drop never runs.
+            if p.root == Root::Local(source) {
+                let allowed = match b.tags[i] {
+                    Tag::Read => forward,
+                    Tag::FlagSet | Tag::FlagClear => true,
+                    Tag::Drop => {
+                        let starts = starts.get_or_insert_with(|| param_flag_starts(b));
+                        lent_drop(b, &topo, starts, source, i)
+                    }
+                    _ => false,
+                };
+                if !allowed {
+                    return None;
+                }
             }
         }
         operands(b, i, &mut ops);
@@ -96,6 +109,33 @@ pub fn parameter(b: &Body) -> Option<u8> {
         }
     }
     u8::try_from(k).ok()
+}
+
+/// Whether the body's result is borrowed ([`prepare`]).
+pub(crate) fn borrowed_result(b: &Body) -> bool {
+    b.sub_flags
+        .first()
+        .is_some_and(|f| f & crate::ir::sub_flags::BORROWED_RESULT != 0)
+}
+
+/// Whether `Drop` `i` of parameter local `source`, the one a borrowed
+/// result forwards, never runs. Every caller lends that parameter (the
+/// driver's `lent_mask` always includes it), so its `ParamOwned`, which
+/// `own::elaborate` writes around the exit drop, is false there: the drop
+/// is lent, not run. Only an elaborated body has such a guard. `starts`
+/// is [`param_flag_starts`]; the cost is one step per enclosing block.
+pub(crate) fn lent_drop(
+    b: &Body,
+    topo: &Topology,
+    starts: &[(u32, u32)],
+    source: u32,
+    i: usize,
+) -> bool {
+    borrowed_result(b)
+        && b.tags[i] == Tag::Drop
+        && b.view(b.data[i][0]).whole()
+        && b.view(b.data[i][0]).local() == Some(source)
+        && owned_guard(b, topo, i, source, starts)
 }
 
 /// Forward address uses of a returned-argument call to that argument, while
@@ -185,10 +225,7 @@ pub fn prepare(b: &mut Body) {
 /// result must forward a Copy parameter whose storage and lifetime remain
 /// valid for the call, and only its root returns carry the marker.
 pub(crate) fn verify(b: &Body, cx: &dyn super::OwnCx, mut error: impl FnMut(u32, String)) {
-    let lent = b
-        .sub_flags
-        .first()
-        .is_some_and(|f| f & crate::ir::sub_flags::BORROWED_RESULT != 0);
+    let lent = borrowed_result(b);
     if lent {
         let valid = parameter(b)
             .and_then(|p| params(b).get(usize::from(p)).copied())
@@ -230,6 +267,7 @@ pub(crate) fn verify(b: &Body, cx: &dyn super::OwnCx, mut error: impl FnMut(u32,
 mod tests {
     use super::*;
     use crate::ir::{Callee, Providers, TirBuilder, local_flags, u32_of};
+    use hd_base::SliceSort as _;
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::{Ty, TyList};
 
@@ -283,6 +321,79 @@ mod tests {
             }
         }
     );
+
+    /// `Facts`, with each parameter received owned at its declaration, so
+    /// that the exit set holds it and elaboration guards its drop with
+    /// `ParamOwned` (`own::elaborate`), as for `keep` in a release build.
+    struct OwnedFacts;
+    crate::own::test_cx::own_cx!(
+        OwnedFacts,
+        [temporary_owner_name, parts],
+        lent = [pass, pass_value, may_write, holds_coll],
+        {
+            fn counted(&self, ty: Ty) -> bool {
+                ty == Ty::STRING
+            }
+            fn holds_drop(&self, _: Ty) -> super::super::Tri {
+                super::super::Tri::No
+            }
+            fn received(&self, _: DefId, _: usize, _: usize) -> super::super::Pass {
+                super::super::Pass::Owned
+            }
+            fn suspending(&self, _: DefId) -> bool {
+                false
+            }
+            fn parameter_count(&self, _: DefId) -> Option<usize> {
+                Some(1)
+            }
+        }
+    );
+
+    /// `keep` from #2861's reduction (`fn keep(s: string) -> string: s`)
+    /// in a release build: the elaborated body returns `s` borrowed and
+    /// drops it at the exit under `ParamOwned`, which every caller makes
+    /// false by lending `s`. The verifier accepts it. Moved out of its
+    /// guard, the drop runs in every instance and ends the borrow the
+    /// result is: each of the three rules it breaks rejects it once.
+    #[test]
+    fn a_borrowed_result_lends_its_parameters_guarded_exit_drop() -> Result<(), String> {
+        let mut b = body_mode(false, false)?;
+        prepare(&mut b);
+        super::super::run(
+            &mut b,
+            &OwnedFacts,
+            &mut super::super::OwnScratch::default(),
+        )?;
+        super::super::elaborate(&mut b, &OwnedFacts)?;
+        let shown = crate::own::tests::show(&b);
+        assert_eq!(
+            shown,
+            "%0 Read borrow [$0]\n%1 Intrinsic\n%2 Drop [$0]\n%3 Block [%2]\n%4 If %1\n\
+             %5 Release\n%6 Block [%0 %1 %4 %5] -> %0\n"
+        );
+        let errors = crate::ir::verify_owned(&b, &OwnedFacts);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(parameter(&b), Some(0));
+        // The drop, out of its `If` and before it in the root block.
+        let arm = b.push_record(&[]);
+        b.data[3][0] = arm;
+        let root = b.push_record(&[0, 1, 2, 4, 5]);
+        b.data[6][0] = root;
+        let mut errors: Vec<String> = crate::ir::verify_owned(&b, &OwnedFacts)
+            .into_iter()
+            .map(|e| e.what)
+            .collect();
+        errors.sort_stable();
+        assert_eq!(
+            errors,
+            [
+                "a `Drop` of $0, which the body does not own",
+                "a borrow of [$0] lives across `Drop` at %2",
+                "a borrowed result does not forward a count-bearing Copy parameter without Drop",
+            ]
+        );
+        Ok(())
+    }
 
     #[test]
     fn a_borrowed_root_tail_and_explicit_return_keep_no_owned_count() -> Result<(), String> {

@@ -1415,12 +1415,7 @@ fn binding_locals(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
         return;
     }
     let no_external_write = !crate::own::writes_in(b, 0..b.len(), &|c| own.may_write(c));
-    // Each flag local a parameter's ownership starts, as (place word,
-    // parameter).
-    let starts: Vec<(u32, u32)> = (0..b.len())
-        .filter(|&s| b.tags[s] == Tag::Store)
-        .filter_map(|s| Some((b.data[s][0], b.param_owned(b.data[s][1])?)))
-        .collect();
+    let starts = param_flag_starts(b);
     let mut frame_slots = vec![false; b.local_ty.len()];
     for &(sub, l, storage) in &b.storage {
         if sub.idx() == 0 && storage == super::Storage::Slot && (lent[l.idx()] || binding[l.idx()])
@@ -1643,6 +1638,16 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
         .collect();
     let mut capture_drops = crate::own::capture_env::CaptureDrops::default();
     capture_drops.build(b, own, cx.topo);
+    let mut lent_drops = vec![false; n];
+    if crate::own::return_loan::borrowed_result(b)
+        && let Some(k) = crate::own::return_loan::parameter(b)
+        && let Some(&source) = crate::own::params(b).get(usize::from(k))
+    {
+        let starts = param_flag_starts(b);
+        for (i, lent) in lent_drops.iter_mut().enumerate() {
+            *lent = crate::own::return_loan::lent_drop(b, cx.topo, &starts, source, i);
+        }
+    }
     let domains = borrow_domains(cx, &bit, &holds, &root_uses, at.len());
     let number = vec![NONE; at.len()];
     let mut walk = Live {
@@ -1652,6 +1657,7 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
         frame_uses,
         root_uses,
         capture_drops,
+        lent_drops,
         may,
         excl,
         copies,
@@ -1806,6 +1812,9 @@ struct Live<'a> {
     /// (instruction, local), by instruction.
     root_uses: Vec<(u32, u32)>,
     capture_drops: crate::own::capture_env::CaptureDrops,
+    /// Per instruction: a `Drop` that never runs, as the forwarded
+    /// parameter of a borrowed result is lent (`return_loan::lent_drop`).
+    lent_drops: Vec<bool>,
     /// Per instruction: a call that may write. Per local: a parameter
     /// whose referent exclusive mode lets a borrow live across such calls.
     may: Vec<bool>,
@@ -1972,9 +1981,11 @@ impl Backward for Live<'_> {
         let writes = match b.tags[i] {
             // A provider reference's `Drop` releases nothing: the provider
             // outlives the body (`Body::provider_ref`).
+            // Nor does the drop of a parameter its callers lend.
             Tag::Drop => {
-                !matches!(&self.cx.places[i], Some(Place { root: PlaceRoot::Value(v), proj })
-                if proj.is_empty() && b.provider_ref(v.0 as usize))
+                !self.lent_drops[i]
+                    && !matches!(&self.cx.places[i], Some(Place { root: PlaceRoot::Value(v), proj })
+                    if proj.is_empty() && b.provider_ref(v.0 as usize))
             }
             Tag::Store => true,
             // A fresh or repeated buffer's check runs nowhere: the buffer
@@ -3010,10 +3021,26 @@ fn root_entry_locals(b: &Body, work: &mut impl FnMut()) -> Vec<usize> {
         .collect()
 }
 
+/// Each flag local a parameter's ownership starts, as (place word,
+/// parameter): a `Store` of its `ParamOwned`. One pass over the body.
+pub(crate) fn param_flag_starts(b: &Body) -> Vec<(u32, u32)> {
+    (0..b.len())
+        .filter(|&s| b.tags[s] == Tag::Store)
+        .filter_map(|s| Some((b.data[s][0], b.param_owned(b.data[s][1])?)))
+        .collect()
+}
+
 /// Whether statement `i` runs only where this instance owns parameter
 /// `l`: an `If` around it tests `ParamOwned` of `l`, or a flag local
-/// that starts as it (`starts`).
-fn owned_guard(b: &Body, topo: &super::Topology, i: usize, l: u32, starts: &[(u32, u32)]) -> bool {
+/// that starts as it (`starts`, [`param_flag_starts`]). Cost: one step
+/// per enclosing block.
+pub(crate) fn owned_guard(
+    b: &Body,
+    topo: &super::Topology,
+    i: usize,
+    l: u32,
+    starts: &[(u32, u32)],
+) -> bool {
     let flag = |v: u32| {
         b.tags.get(v as usize) == Some(&Tag::Read) && starts.contains(&(b.data[v as usize][0], l))
     };
