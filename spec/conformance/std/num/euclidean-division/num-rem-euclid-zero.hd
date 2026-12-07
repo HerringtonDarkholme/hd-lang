@@ -1,0 +1,8 @@
+# test: rem_euclid by zero panics as % does
+# Spec std/num Euclidean Division: std-num.division.zero.
+fn bucket(value: i32, buckets: i32) -> i32:
+    value.rem_euclid(buckets) # panic: integer-division-by-zero
+
+tests:
+    it("panics on a zero divisor"):
+        _ := bucket(5, 0)

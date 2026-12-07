@@ -1,0 +1,77 @@
+# test: overflowing methods return the wrapped result and whether it wrapped, on every width
+# Spec std/num Overflowing Arithmetic: std-num.overflowing.add, std-num.overflowing.sub, std-num.overflowing.mul, std-num.overflowing.div, std-num.overflowing.rem, std-num.overflowing.neg, std-num.overflowing.shl, std-num.overflowing.shr, std-num.overflowing.pow, std-num.overflowing.div-euclid, std-num.overflowing.rem-euclid, std-num.overflowing.abs, std-num.overflowing.widths, std-num.overflowing.wrapped, std-num.overflowing.no-panic.
+fn add_with_carry(a: u64, b: u64) -> (u64, bool):
+    a.overflowing_add(b)
+
+tests:
+    use std.testing.assert_equal
+
+    it("add, sub and mul"):
+        assert_equal(
+            add_with_carry(18446744073709551615, 2),
+            (1, true),
+            reason="a carry out of u64",
+        )
+        assert_equal(add_with_carry(1, 2), (3, false), reason="no carry")
+        let top: i32 = 2147483647
+        assert_equal(top.overflowing_add(1), (-2147483647 - 1, true), reason="the maximum plus one")
+        let value: i32 = -7
+        assert_equal(
+            value.overflowing_add(top),
+            (2147483640, false),
+            reason="mixed signs never overflow",
+        )
+        let lowest: i32 = -2147483647 - 1
+        assert_equal(lowest.overflowing_sub(1), (2147483647, true), reason="the minimum minus one")
+        let small: u8 = 3
+        assert_equal(small.overflowing_sub(5), (254, true), reason="an unsigned borrow")
+        let byte: i8 = 16
+        assert_equal(byte.overflowing_mul(16), (0, true), reason="256 wraps to 0")
+        assert_equal(byte.overflowing_mul(-8), (-128, false), reason="the minimum fits")
+
+    it("neg, div and rem"):
+        let lowest: i16 = -32768
+        assert_equal(lowest.overflowing_neg(), (-32768, true), reason="the minimum negated")
+        assert_equal(lowest.overflowing_div(-1), (-32768, true), reason="the minimum over -1")
+        assert_equal(lowest.overflowing_div(2), (-16384, false), reason="an ordinary quotient")
+        assert_equal(lowest.overflowing_rem(-1), (0, false), reason="the remainder never overflows")
+        assert_equal(
+            lowest.overflowing_div_euclid(-1),
+            (-32768, true),
+            reason="the Euclidean quotient",
+        )
+        assert_equal(
+            lowest.overflowing_rem_euclid(-1),
+            (0, false),
+            reason="the Euclidean remainder",
+        )
+        let value: i16 = -7
+        assert_equal(
+            value.overflowing_div_euclid(2),
+            (-4, false),
+            reason="rounds toward negative infinity",
+        )
+        assert_equal(value.overflowing_rem_euclid(2), (1, false), reason="never negative")
+        let unsigned: u32 = 5
+        assert_equal(
+            unsigned.overflowing_neg(),
+            (4294967291, true),
+            reason="an unsigned negation wraps",
+        )
+        let zero: u32 = 0
+        assert_equal(zero.overflowing_neg(), (0, false), reason="except zero")
+
+    it("shifts and powers"):
+        let byte: u8 = 3
+        assert_equal(byte.overflowing_shl(9), (6, true), reason="9 is 1 modulo 8")
+        assert_equal(byte.overflowing_shl(7), (128, false), reason="a count below the width")
+        let negative: i32 = -16
+        assert_equal(negative.overflowing_shr(34), (-4, true), reason="an arithmetic shift by 2")
+        assert_equal(byte.overflowing_pow(6), (217, true), reason="729 wraps to 217")
+        assert_equal(byte.overflowing_pow(5), (243, false), reason="243 fits")
+
+    it("abs"):
+        let lowest: i64 = -9223372036854775807 - 1
+        assert_equal(lowest.overflowing_abs(), (lowest, true), reason="the minimum")
+        let value: i64 = -5
+        assert_equal(value.overflowing_abs(), (5, false), reason="an ordinary value")

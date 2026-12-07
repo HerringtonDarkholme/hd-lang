@@ -1,0 +1,4 @@
+# test: the sign methods are unknown on an unsigned type
+# Spec std/num Signs: std-num.sign.widths.
+fn level(count: u32) -> u32:
+    count.signum() # diagnostic: unknown-method

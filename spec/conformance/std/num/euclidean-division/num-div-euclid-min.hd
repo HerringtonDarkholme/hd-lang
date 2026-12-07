@@ -1,0 +1,8 @@
+# test: div_euclid of the minimum by -1 overflows as / does
+# Spec std/num Euclidean Division: std-num.division.min.
+fn quotient(value: i64, divisor: i64) -> i64:
+    value.div_euclid(divisor) # panic: integer-overflow
+
+tests:
+    it("overflows"):
+        _ := quotient(-9223372036854775807 - 1, -1)

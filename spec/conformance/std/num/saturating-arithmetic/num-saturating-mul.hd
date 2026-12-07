@@ -1,0 +1,17 @@
+# test: saturating_mul stops at the bound on the side of the exact product's sign
+# Spec std/num Saturating Arithmetic: std-num.saturating.mul, std-num.saturating.result, std-num.saturating.no-panic.
+tests:
+    use std.testing.assert_equal
+
+    it("signed"):
+        let value: i32 = -7
+        assert_equal(value.saturating_mul(6), -42, reason="a product that fits")
+        assert_equal(value.saturating_mul(1000000000), -2147483647 - 1, reason="below the range")
+        assert_equal(value.saturating_mul(-1000000000), 2147483647, reason="above the range")
+        let lowest: i8 = -128
+        assert_equal(lowest.saturating_mul(-1), 127, reason="the minimum times -1")
+
+    it("unsigned"):
+        let value: u16 = 300
+        assert_equal(value.saturating_mul(300), 65535, reason="above the range")
+        assert_equal(value.saturating_mul(0), 0, reason="zero")

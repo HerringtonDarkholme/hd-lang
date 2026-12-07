@@ -1,0 +1,8 @@
+# test: from_le_bytes of a list that is not the type's byte count panics
+# Spec std/num Byte And Bit Order: std-num.order.wrong-length.
+fn read_word(bytes: List[u8]) -> u32:
+    u32::from_le_bytes(bytes) # panic: explicit-panic
+
+tests:
+    it("three bytes are not a u32"):
+        _ := read_word([1, 2, 3])

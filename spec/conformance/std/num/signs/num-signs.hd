@@ -1,0 +1,37 @@
+# test: the sign methods of every signed width, including the minimum's checked and unsigned magnitudes
+# Spec std/num Signs: std-num.sign.signum, std-num.sign.is-negative, std-num.sign.is-positive, std-num.checked.abs, std-num.sign.unsigned-abs, std-num.sign.zero, std-num.sign.no-panic.
+fn direction(delta: i32) -> i32:
+    delta.signum()
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("signum"):
+        assert_equal(direction(-40), -1, reason="negative")
+        assert_equal(direction(0), 0, reason="zero")
+        assert_equal(direction(9), 1, reason="positive")
+        let lowest: i8 = -128
+        assert_equal(lowest.signum(), -1, reason="i8 minimum")
+        let wide: i64 = 9223372036854775807
+        assert_equal(wide.signum(), 1, reason="i64 maximum")
+
+    it("is_negative and is_positive"):
+        let zero: i16 = 0
+        assert(!zero.is_negative(), reason="zero is not negative")
+        assert(!zero.is_positive(), reason="zero is not positive")
+        let value: i16 = -3
+        assert(value.is_negative(), reason="below zero")
+        assert(!value.is_positive(), reason="not above zero")
+
+    it("checked_abs and unsigned_abs"):
+        let lowest: i8 = -128
+        assert_equal(lowest.checked_abs(), .None, reason="the minimum")
+        assert_equal(lowest.unsigned_abs(), 128, reason="u8 holds its magnitude")
+        let value: i32 = -2147483647
+        assert_equal(value.checked_abs(), .Some(2147483647), reason="a value with a twin")
+        let i32_lowest: i32 = -2147483647 - 1
+        assert_equal(i32_lowest.unsigned_abs(), 2147483648, reason="i32 minimum")
+        let i64_lowest: i64 = -9223372036854775807 - 1
+        assert_equal(i64_lowest.unsigned_abs(), 9223372036854775808, reason="i64 minimum")
+        let i16_value: i16 = 300
+        assert_equal(i16_value.unsigned_abs(), 300, reason="a positive value")

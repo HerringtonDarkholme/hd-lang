@@ -1,0 +1,8 @@
+# test: next_power_of_two above the largest power of two overflows as * does
+# Spec std/num Powers Of Two: std-num.power-of-two.overflow.
+fn round_up(value: u8) -> u8:
+    value.next_power_of_two() # panic: integer-overflow
+
+tests:
+    it("overflows"):
+        _ := round_up(129)

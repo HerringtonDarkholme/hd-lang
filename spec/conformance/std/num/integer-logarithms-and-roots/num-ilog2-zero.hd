@@ -1,0 +1,8 @@
+# test: ilog2 of zero panics
+# Spec std/num Integer Logarithms And Roots: std-num.log.not-positive.
+fn measure(value: u32) -> u32:
+    value.ilog2() # panic: explicit-panic
+
+tests:
+    it("panics"):
+        _ := measure(0)

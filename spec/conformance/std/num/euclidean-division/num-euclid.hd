@@ -1,0 +1,48 @@
+# test: div_euclid and rem_euclid keep the remainder non-negative, and div_ceil rounds toward positive infinity
+# Spec std/num Euclidean Division: std-num.division.div-euclid, std-num.division.rem-euclid, std-num.division.div-ceil, std-num.division.widths, std-num.division.examples, std-num.division.unsigned, std-num.division.min-remainder.
+fn weekday(day: i64) -> i64:
+    day.rem_euclid(7)
+
+fn page_count(items: u32, per_page: u32) -> u32:
+    items.div_ceil(per_page)
+
+tests:
+    use std.testing.assert_equal
+
+    it("Euclidean division of every sign"):
+        let a: i32 = 7
+        let b: i32 = 2
+        assert_equal(a.div_euclid(b), 3, reason="7 / 2")
+        assert_equal((-a).div_euclid(b), -4, reason="-7 / 2")
+        assert_equal(a.div_euclid(-b), -3, reason="7 / -2")
+        assert_equal((-a).div_euclid(-b), 4, reason="-7 / -2")
+        assert_equal(a.rem_euclid(b), 1, reason="7 % 2")
+        assert_equal((-a).rem_euclid(b), 1, reason="-7 % 2")
+        assert_equal(a.rem_euclid(-b), 1, reason="7 % -2")
+        assert_equal((-a).rem_euclid(-b), 1, reason="-7 % -2")
+        assert_equal(weekday(-1), 6, reason="the day before day 0")
+        assert_equal(weekday(15), 1, reason="a later week")
+        let lowest: i8 = -128
+        assert_equal(lowest.rem_euclid(-128), 0, reason="the minimum by itself")
+        assert_equal(
+            (lowest + 1).rem_euclid(lowest),
+            1,
+            reason="a negative remainder past the minimum divisor",
+        )
+        assert_equal(lowest.rem_euclid(-1), 0, reason="the minimum by -1")
+
+    it("unsigned"):
+        let value: u32 = 4294967295
+        assert_equal(value.div_euclid(10), 429496729, reason="equals /")
+        assert_equal(value.rem_euclid(10), 5, reason="equals %")
+
+    it("div_ceil"):
+        assert_equal(page_count(0, 10), 0, reason="no items")
+        assert_equal(page_count(10, 10), 1, reason="exact")
+        assert_equal(page_count(11, 10), 2, reason="rounded up")
+        assert_equal(page_count(4294967295, 2), 2147483648, reason="u32 maximum without overflow")
+        let a: i32 = 7
+        assert_equal(a.div_ceil(2), 4, reason="7 / 2")
+        assert_equal((-a).div_ceil(2), -3, reason="-7 / 2")
+        assert_equal(a.div_ceil(-2), -3, reason="7 / -2")
+        assert_equal((-a).div_ceil(-2), 4, reason="-7 / -2")

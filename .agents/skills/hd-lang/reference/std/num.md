@@ -261,6 +261,326 @@ pub fn pow(self, exp: u32) -> N
 The value raised to the power `exp`; `exp` of 0 gives 1.
 See [std-num.pow.value](spec/std/num.md#r-std-num.pow.value).
 
+<a id="N.checked_neg"></a>
+### `N.checked_neg`
+
+```hd
+pub fn checked_neg(self) -> N?
+```
+
+The negation, or `.None` when it is out of the type's range.
+See [std-num.checked.neg](spec/std/num.md#r-std-num.checked.neg).
+
+<a id="N.checked_rem"></a>
+### `N.checked_rem`
+
+```hd
+pub fn checked_rem(self, other: N) -> N?
+```
+
+The remainder, or `.None` for a zero divisor.
+See [std-num.checked.rem](spec/std/num.md#r-std-num.checked.rem).
+
+<a id="N.checked_pow"></a>
+### `N.checked_pow`
+
+```hd
+pub fn checked_pow(self, exp: u32) -> N?
+```
+
+The value raised to the power `exp`, or `.None` when it is out of the type's range.
+See [std-num.checked.pow](spec/std/num.md#r-std-num.checked.pow).
+
+<a id="N.checked_shl"></a>
+### `N.checked_shl`
+
+```hd
+pub fn checked_shl(self, count: u32) -> N?
+```
+
+The value shifted left by `count`, or `.None` when `count` is not below the bit width.
+See [std-num.checked.shl](spec/std/num.md#r-std-num.checked.shl).
+
+<a id="N.saturating_mul"></a>
+### `N.saturating_mul`
+
+```hd
+pub fn saturating_mul(self, other: N) -> N
+```
+
+The product, capped at the type's largest or smallest value.
+See [std-num.saturating.mul](spec/std/num.md#r-std-num.saturating.mul).
+
+<a id="N.overflowing_add"></a>
+### `N.overflowing_add`
+
+```hd
+pub fn overflowing_add(self, other: N) -> (N, bool)
+```
+
+The wrapped sum, and whether it wrapped.
+See [std-num.overflowing.add](spec/std/num.md#r-std-num.overflowing.add).
+
+<a id="N.overflowing_sub"></a>
+### `N.overflowing_sub`
+
+```hd
+pub fn overflowing_sub(self, other: N) -> (N, bool)
+```
+
+The wrapped difference, and whether it wrapped.
+See [std-num.overflowing.sub](spec/std/num.md#r-std-num.overflowing.sub).
+
+<a id="N.overflowing_mul"></a>
+### `N.overflowing_mul`
+
+```hd
+pub fn overflowing_mul(self, other: N) -> (N, bool)
+```
+
+The wrapped product, and whether it wrapped.
+See [std-num.overflowing.mul](spec/std/num.md#r-std-num.overflowing.mul).
+
+<a id="N.overflowing_div"></a>
+### `N.overflowing_div`
+
+```hd
+pub fn overflowing_div(self, other: N) -> (N, bool)
+```
+
+The wrapped quotient, and whether it wrapped; a zero divisor panics as `/` does.
+See [std-num.overflowing.div](spec/std/num.md#r-std-num.overflowing.div).
+
+<a id="N.overflowing_rem"></a>
+### `N.overflowing_rem`
+
+```hd
+pub fn overflowing_rem(self, other: N) -> (N, bool)
+```
+
+The remainder, and `false`; a zero divisor panics as `%` does.
+See [std-num.overflowing.rem](spec/std/num.md#r-std-num.overflowing.rem).
+
+<a id="N.overflowing_neg"></a>
+### `N.overflowing_neg`
+
+```hd
+pub fn overflowing_neg(self) -> (N, bool)
+```
+
+The wrapped negation, and whether it wrapped.
+See [std-num.overflowing.neg](spec/std/num.md#r-std-num.overflowing.neg).
+
+<a id="N.overflowing_shl"></a>
+### `N.overflowing_shl`
+
+```hd
+pub fn overflowing_shl(self, count: u32) -> (N, bool)
+```
+
+The value shifted left by `count` modulo the bit width, and whether `count` reached the width.
+See [std-num.overflowing.shl](spec/std/num.md#r-std-num.overflowing.shl).
+
+<a id="N.overflowing_shr"></a>
+### `N.overflowing_shr`
+
+```hd
+pub fn overflowing_shr(self, count: u32) -> (N, bool)
+```
+
+The value shifted right by `count` modulo the bit width, and whether `count` reached the width.
+See [std-num.overflowing.shr](spec/std/num.md#r-std-num.overflowing.shr).
+
+<a id="N.overflowing_pow"></a>
+### `N.overflowing_pow`
+
+```hd
+pub fn overflowing_pow(self, exp: u32) -> (N, bool)
+```
+
+The value raised to the power `exp`, wrapped, and whether any step wrapped.
+See [std-num.overflowing.pow](spec/std/num.md#r-std-num.overflowing.pow).
+
+<a id="N.overflowing_div_euclid"></a>
+### `N.overflowing_div_euclid`
+
+```hd
+pub fn overflowing_div_euclid(self, other: N) -> (N, bool)
+```
+
+The wrapped Euclidean quotient, and whether it wrapped.
+See [std-num.overflowing.div-euclid](spec/std/num.md#r-std-num.overflowing.div-euclid).
+
+<a id="N.overflowing_rem_euclid"></a>
+### `N.overflowing_rem_euclid`
+
+```hd
+pub fn overflowing_rem_euclid(self, other: N) -> (N, bool)
+```
+
+The Euclidean remainder, and `false`.
+See [std-num.overflowing.rem-euclid](spec/std/num.md#r-std-num.overflowing.rem-euclid).
+
+<a id="N.count_zeros"></a>
+### `N.count_zeros`
+
+```hd
+pub fn count_zeros(self) -> u32
+```
+
+The number of zero bits in the value.
+See [std-num.bits.count-zeros](spec/std/num.md#r-std-num.bits.count-zeros).
+
+<a id="N.leading_ones"></a>
+### `N.leading_ones`
+
+```hd
+pub fn leading_ones(self) -> u32
+```
+
+The number of one bits before the value's first zero bit.
+See [std-num.bits.leading-ones](spec/std/num.md#r-std-num.bits.leading-ones).
+
+<a id="N.trailing_ones"></a>
+### `N.trailing_ones`
+
+```hd
+pub fn trailing_ones(self) -> u32
+```
+
+The number of one bits after the value's last zero bit.
+See [std-num.bits.trailing-ones](spec/std/num.md#r-std-num.bits.trailing-ones).
+
+<a id="N.swap_bytes"></a>
+### `N.swap_bytes`
+
+```hd
+pub fn swap_bytes(self) -> N
+```
+
+The value with its bytes in reverse order.
+See [std-num.order.swap-bytes](spec/std/num.md#r-std-num.order.swap-bytes).
+
+<a id="N.reverse_bits"></a>
+### `N.reverse_bits`
+
+```hd
+pub fn reverse_bits(self) -> N
+```
+
+The value with its bits in reverse order.
+See [std-num.order.reverse-bits](spec/std/num.md#r-std-num.order.reverse-bits).
+
+<a id="N.to_le_bytes"></a>
+### `N.to_le_bytes`
+
+```hd
+pub fn to_le_bytes(self) -> List[u8]
+```
+
+The value's two's-complement bytes, least significant first.
+See [std-num.order.to-le-bytes](spec/std/num.md#r-std-num.order.to-le-bytes).
+
+<a id="N.to_be_bytes"></a>
+### `N.to_be_bytes`
+
+```hd
+pub fn to_be_bytes(self) -> List[u8]
+```
+
+The value's two's-complement bytes, most significant first.
+See [std-num.order.to-be-bytes](spec/std/num.md#r-std-num.order.to-be-bytes).
+
+<a id="N.from_le_bytes"></a>
+### `N.from_le_bytes`
+
+```hd
+pub fn from_le_bytes(bytes: List[u8]) -> N
+```
+
+The integer whose two's-complement bytes, least significant first, are `bytes`.
+See [std-num.order.from-le-bytes](spec/std/num.md#r-std-num.order.from-le-bytes).
+
+<a id="N.from_be_bytes"></a>
+### `N.from_be_bytes`
+
+```hd
+pub fn from_be_bytes(bytes: List[u8]) -> N
+```
+
+The integer whose two's-complement bytes, most significant first, are `bytes`.
+See [std-num.order.from-be-bytes](spec/std/num.md#r-std-num.order.from-be-bytes).
+
+<a id="N.ilog2"></a>
+### `N.ilog2`
+
+```hd
+pub fn ilog2(self) -> u32
+```
+
+The base-2 logarithm, rounded down; a value that is not positive panics.
+See [std-num.log.ilog2](spec/std/num.md#r-std-num.log.ilog2).
+
+<a id="N.ilog10"></a>
+### `N.ilog10`
+
+```hd
+pub fn ilog10(self) -> u32
+```
+
+The base-10 logarithm, rounded down; a value that is not positive panics.
+See [std-num.log.ilog10](spec/std/num.md#r-std-num.log.ilog10).
+
+<a id="N.isqrt"></a>
+### `N.isqrt`
+
+```hd
+pub fn isqrt(self) -> N
+```
+
+The square root, rounded down; a negative value panics.
+See [std-num.log.isqrt](spec/std/num.md#r-std-num.log.isqrt).
+
+<a id="N.div_ceil"></a>
+### `N.div_ceil`
+
+```hd
+pub fn div_ceil(self, other: N) -> N
+```
+
+The quotient rounded toward positive infinity; a zero divisor panics as `/` does.
+See [std-num.division.div-ceil](spec/std/num.md#r-std-num.division.div-ceil).
+
+<a id="N.div_euclid"></a>
+### `N.div_euclid`
+
+```hd
+pub fn div_euclid(self, other: N) -> N
+```
+
+The Euclidean quotient: the `q` with `self == q * other + r` and `0 <= r < |other|`.
+See [std-num.division.div-euclid](spec/std/num.md#r-std-num.division.div-euclid).
+
+<a id="N.rem_euclid"></a>
+### `N.rem_euclid`
+
+```hd
+pub fn rem_euclid(self, other: N) -> N
+```
+
+The Euclidean remainder, never negative; a zero divisor panics as `%` does.
+See [std-num.division.rem-euclid](spec/std/num.md#r-std-num.division.rem-euclid).
+
+<a id="N.midpoint"></a>
+### `N.midpoint`
+
+```hd
+pub fn midpoint(self, other: N) -> N
+```
+
+The average of the two values, rounded toward zero, without overflow.
+See [std-num.midpoint](spec/std/num.md#r-std-num.midpoint).
+
 <a id="N.to_radix"></a>
 ### `N.to_radix`
 
@@ -308,6 +628,66 @@ pub fn abs(self) -> i8
 The absolute value; the minimum value overflows as `-self` does.
 See [std-num.abs.i8](spec/std/num.md#r-std-num.abs.i8).
 
+<a id="i8.checked_abs"></a>
+### `i8.checked_abs`
+
+```hd
+pub fn checked_abs(self) -> i8?
+```
+
+The absolute value, or `.None` for the minimum value.
+See [std-num.checked.abs](spec/std/num.md#r-std-num.checked.abs).
+
+<a id="i8.overflowing_abs"></a>
+### `i8.overflowing_abs`
+
+```hd
+pub fn overflowing_abs(self) -> (i8, bool)
+```
+
+The wrapped absolute value, and whether it wrapped.
+See [std-num.overflowing.abs](spec/std/num.md#r-std-num.overflowing.abs).
+
+<a id="i8.signum"></a>
+### `i8.signum`
+
+```hd
+pub fn signum(self) -> i8
+```
+
+-1, 0 or 1, as the value is negative, zero or positive.
+See [std-num.sign.signum](spec/std/num.md#r-std-num.sign.signum).
+
+<a id="i8.is_negative"></a>
+### `i8.is_negative`
+
+```hd
+pub fn is_negative(self) -> bool
+```
+
+Whether the value is below zero.
+See [std-num.sign.is-negative](spec/std/num.md#r-std-num.sign.is-negative).
+
+<a id="i8.is_positive"></a>
+### `i8.is_positive`
+
+```hd
+pub fn is_positive(self) -> bool
+```
+
+Whether the value is above zero.
+See [std-num.sign.is-positive](spec/std/num.md#r-std-num.sign.is-positive).
+
+<a id="i8.unsigned_abs"></a>
+### `i8.unsigned_abs`
+
+```hd
+pub fn unsigned_abs(self) -> u8
+```
+
+The absolute value as the unsigned type of the same width, which holds it for the minimum too.
+See [std-num.sign.unsigned-abs](spec/std/num.md#r-std-num.sign.unsigned-abs).
+
 <a id="i16"></a>
 ## `i16`
 
@@ -334,6 +714,66 @@ pub fn abs(self) -> i16
 
 The absolute value; the minimum value overflows as `-self` does.
 See [std-num.abs.i16](spec/std/num.md#r-std-num.abs.i16).
+
+<a id="i16.checked_abs"></a>
+### `i16.checked_abs`
+
+```hd
+pub fn checked_abs(self) -> i16?
+```
+
+The absolute value, or `.None` for the minimum value.
+See [std-num.checked.abs](spec/std/num.md#r-std-num.checked.abs).
+
+<a id="i16.overflowing_abs"></a>
+### `i16.overflowing_abs`
+
+```hd
+pub fn overflowing_abs(self) -> (i16, bool)
+```
+
+The wrapped absolute value, and whether it wrapped.
+See [std-num.overflowing.abs](spec/std/num.md#r-std-num.overflowing.abs).
+
+<a id="i16.signum"></a>
+### `i16.signum`
+
+```hd
+pub fn signum(self) -> i16
+```
+
+-1, 0 or 1, as the value is negative, zero or positive.
+See [std-num.sign.signum](spec/std/num.md#r-std-num.sign.signum).
+
+<a id="i16.is_negative"></a>
+### `i16.is_negative`
+
+```hd
+pub fn is_negative(self) -> bool
+```
+
+Whether the value is below zero.
+See [std-num.sign.is-negative](spec/std/num.md#r-std-num.sign.is-negative).
+
+<a id="i16.is_positive"></a>
+### `i16.is_positive`
+
+```hd
+pub fn is_positive(self) -> bool
+```
+
+Whether the value is above zero.
+See [std-num.sign.is-positive](spec/std/num.md#r-std-num.sign.is-positive).
+
+<a id="i16.unsigned_abs"></a>
+### `i16.unsigned_abs`
+
+```hd
+pub fn unsigned_abs(self) -> u16
+```
+
+The absolute value as the unsigned type of the same width, which holds it for the minimum too.
+See [std-num.sign.unsigned-abs](spec/std/num.md#r-std-num.sign.unsigned-abs).
 
 <a id="i32"></a>
 ## `i32`
@@ -362,6 +802,66 @@ pub fn abs(self) -> i32
 The absolute value; the minimum value overflows as `-self` does.
 See [std-num.abs.i32](spec/std/num.md#r-std-num.abs.i32).
 
+<a id="i32.checked_abs"></a>
+### `i32.checked_abs`
+
+```hd
+pub fn checked_abs(self) -> i32?
+```
+
+The absolute value, or `.None` for the minimum value.
+See [std-num.checked.abs](spec/std/num.md#r-std-num.checked.abs).
+
+<a id="i32.overflowing_abs"></a>
+### `i32.overflowing_abs`
+
+```hd
+pub fn overflowing_abs(self) -> (i32, bool)
+```
+
+The wrapped absolute value, and whether it wrapped.
+See [std-num.overflowing.abs](spec/std/num.md#r-std-num.overflowing.abs).
+
+<a id="i32.signum"></a>
+### `i32.signum`
+
+```hd
+pub fn signum(self) -> i32
+```
+
+-1, 0 or 1, as the value is negative, zero or positive.
+See [std-num.sign.signum](spec/std/num.md#r-std-num.sign.signum).
+
+<a id="i32.is_negative"></a>
+### `i32.is_negative`
+
+```hd
+pub fn is_negative(self) -> bool
+```
+
+Whether the value is below zero.
+See [std-num.sign.is-negative](spec/std/num.md#r-std-num.sign.is-negative).
+
+<a id="i32.is_positive"></a>
+### `i32.is_positive`
+
+```hd
+pub fn is_positive(self) -> bool
+```
+
+Whether the value is above zero.
+See [std-num.sign.is-positive](spec/std/num.md#r-std-num.sign.is-positive).
+
+<a id="i32.unsigned_abs"></a>
+### `i32.unsigned_abs`
+
+```hd
+pub fn unsigned_abs(self) -> u32
+```
+
+The absolute value as the unsigned type of the same width, which holds it for the minimum too.
+See [std-num.sign.unsigned-abs](spec/std/num.md#r-std-num.sign.unsigned-abs).
+
 <a id="i64"></a>
 ## `i64`
 
@@ -389,6 +889,66 @@ pub fn abs(self) -> i64
 The absolute value; the minimum value overflows as `-self` does.
 See [std-num.abs.i64](spec/std/num.md#r-std-num.abs.i64).
 
+<a id="i64.checked_abs"></a>
+### `i64.checked_abs`
+
+```hd
+pub fn checked_abs(self) -> i64?
+```
+
+The absolute value, or `.None` for the minimum value.
+See [std-num.checked.abs](spec/std/num.md#r-std-num.checked.abs).
+
+<a id="i64.overflowing_abs"></a>
+### `i64.overflowing_abs`
+
+```hd
+pub fn overflowing_abs(self) -> (i64, bool)
+```
+
+The wrapped absolute value, and whether it wrapped.
+See [std-num.overflowing.abs](spec/std/num.md#r-std-num.overflowing.abs).
+
+<a id="i64.signum"></a>
+### `i64.signum`
+
+```hd
+pub fn signum(self) -> i64
+```
+
+-1, 0 or 1, as the value is negative, zero or positive.
+See [std-num.sign.signum](spec/std/num.md#r-std-num.sign.signum).
+
+<a id="i64.is_negative"></a>
+### `i64.is_negative`
+
+```hd
+pub fn is_negative(self) -> bool
+```
+
+Whether the value is below zero.
+See [std-num.sign.is-negative](spec/std/num.md#r-std-num.sign.is-negative).
+
+<a id="i64.is_positive"></a>
+### `i64.is_positive`
+
+```hd
+pub fn is_positive(self) -> bool
+```
+
+Whether the value is above zero.
+See [std-num.sign.is-positive](spec/std/num.md#r-std-num.sign.is-positive).
+
+<a id="i64.unsigned_abs"></a>
+### `i64.unsigned_abs`
+
+```hd
+pub fn unsigned_abs(self) -> u64
+```
+
+The absolute value as the unsigned type of the same width, which holds it for the minimum too.
+See [std-num.sign.unsigned-abs](spec/std/num.md#r-std-num.sign.unsigned-abs).
+
 <a id="u8"></a>
 ## `u8`
 
@@ -405,6 +965,26 @@ pub fn abs_diff(self, other: u8) -> u8
 
 The absolute difference of the two values.
 See [std-num.abs-diff.u8](spec/std/num.md#r-std-num.abs-diff.u8).
+
+<a id="u8.is_power_of_two"></a>
+### `u8.is_power_of_two`
+
+```hd
+pub fn is_power_of_two(self) -> bool
+```
+
+Whether the value is a power of two: exactly one bit set.
+See [std-num.power-of-two.is](spec/std/num.md#r-std-num.power-of-two.is).
+
+<a id="u8.next_power_of_two"></a>
+### `u8.next_power_of_two`
+
+```hd
+pub fn next_power_of_two(self) -> u8
+```
+
+The least power of two not below the value; one past the largest overflows as `*` does.
+See [std-num.power-of-two.next](spec/std/num.md#r-std-num.power-of-two.next).
 
 <a id="u16"></a>
 ## `u16`
@@ -423,6 +1003,26 @@ pub fn abs_diff(self, other: u16) -> u16
 The absolute difference of the two values.
 See [std-num.abs-diff.u16](spec/std/num.md#r-std-num.abs-diff.u16).
 
+<a id="u16.is_power_of_two"></a>
+### `u16.is_power_of_two`
+
+```hd
+pub fn is_power_of_two(self) -> bool
+```
+
+Whether the value is a power of two: exactly one bit set.
+See [std-num.power-of-two.is](spec/std/num.md#r-std-num.power-of-two.is).
+
+<a id="u16.next_power_of_two"></a>
+### `u16.next_power_of_two`
+
+```hd
+pub fn next_power_of_two(self) -> u16
+```
+
+The least power of two not below the value; one past the largest overflows as `*` does.
+See [std-num.power-of-two.next](spec/std/num.md#r-std-num.power-of-two.next).
+
 <a id="u32"></a>
 ## `u32`
 
@@ -439,6 +1039,26 @@ pub fn abs_diff(self, other: u32) -> u32
 
 The absolute difference of the two values.
 See [std-num.abs-diff.u32](spec/std/num.md#r-std-num.abs-diff.u32).
+
+<a id="u32.is_power_of_two"></a>
+### `u32.is_power_of_two`
+
+```hd
+pub fn is_power_of_two(self) -> bool
+```
+
+Whether the value is a power of two: exactly one bit set.
+See [std-num.power-of-two.is](spec/std/num.md#r-std-num.power-of-two.is).
+
+<a id="u32.next_power_of_two"></a>
+### `u32.next_power_of_two`
+
+```hd
+pub fn next_power_of_two(self) -> u32
+```
+
+The least power of two not below the value; one past the largest overflows as `*` does.
+See [std-num.power-of-two.next](spec/std/num.md#r-std-num.power-of-two.next).
 
 <a id="usize"></a>
 ## `usize`
@@ -457,6 +1077,26 @@ pub fn abs_diff(self, other: usize) -> usize
 The absolute difference of the two values.
 See [std-num.abs-diff.usize](spec/std/num.md#r-std-num.abs-diff.usize).
 
+<a id="usize.is_power_of_two"></a>
+### `usize.is_power_of_two`
+
+```hd
+pub fn is_power_of_two(self) -> bool
+```
+
+Whether the value is a power of two: exactly one bit set.
+See [std-num.power-of-two.is](spec/std/num.md#r-std-num.power-of-two.is).
+
+<a id="usize.next_power_of_two"></a>
+### `usize.next_power_of_two`
+
+```hd
+pub fn next_power_of_two(self) -> usize
+```
+
+The least power of two not below the value; one past the largest overflows as `*` does.
+See [std-num.power-of-two.next](spec/std/num.md#r-std-num.power-of-two.next).
+
 <a id="u64"></a>
 ## `u64`
 
@@ -473,6 +1113,26 @@ pub fn abs_diff(self, other: u64) -> u64
 
 The absolute difference of the two values.
 See [std-num.abs-diff.u64](spec/std/num.md#r-std-num.abs-diff.u64).
+
+<a id="u64.is_power_of_two"></a>
+### `u64.is_power_of_two`
+
+```hd
+pub fn is_power_of_two(self) -> bool
+```
+
+Whether the value is a power of two: exactly one bit set.
+See [std-num.power-of-two.is](spec/std/num.md#r-std-num.power-of-two.is).
+
+<a id="u64.next_power_of_two"></a>
+### `u64.next_power_of_two`
+
+```hd
+pub fn next_power_of_two(self) -> u64
+```
+
+The least power of two not below the value; one past the largest overflows as `*` does.
+See [std-num.power-of-two.next](spec/std/num.md#r-std-num.power-of-two.next).
 
 <a id="f64"></a>
 ## `f64`

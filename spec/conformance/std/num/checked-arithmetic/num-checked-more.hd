@@ -1,0 +1,46 @@
+# test: checked_neg, checked_rem, checked_pow and checked_shl return None exactly where their operator would panic
+# Spec std/num Checked Arithmetic: std-num.checked.neg, std-num.checked.rem, std-num.checked.pow, std-num.checked.shl, std-num.checked.rem.min, std-num.checked.neg.unsigned, std-num.checked.no-panic.
+fn checked_area(side: u32, power: u32) -> u32?:
+    side.checked_pow(power)
+
+tests:
+    use std.testing.assert_equal
+
+    it("checked_neg"):
+        let lowest: i32 = -2147483647 - 1
+        let value: i32 = -7
+        assert_equal(value.checked_neg(), .Some(7), reason="a negation that fits")
+        assert_equal(lowest.checked_neg(), .None, reason="the minimum has no positive twin")
+        let zero: u8 = 0
+        let one: u8 = 1
+        assert_equal(zero.checked_neg(), .Some(0), reason="unsigned zero")
+        assert_equal(one.checked_neg(), .None, reason="any other unsigned value")
+
+    it("checked_rem"):
+        let value: i32 = -7
+        assert_equal(value.checked_rem(2), .Some(-1), reason="the sign of the dividend")
+        assert_equal(value.checked_rem(0), .None, reason="a zero divisor")
+        let lowest: i64 = -9223372036854775807 - 1
+        assert_equal(lowest.checked_rem(-1), .Some(0), reason="the minimum modulo -1 is zero")
+
+    it("checked_pow"):
+        assert_equal(checked_area(3, 20), .Some(3486784401), reason="the largest power of 3 in u32")
+        assert_equal(checked_area(3, 21), .None, reason="one more overflows")
+        assert_equal(checked_area(0, 0), .Some(1), reason="zero to the zero")
+        let base: i8 = -2
+        assert_equal(base.checked_pow(7), .Some(-128), reason="the minimum is reachable")
+        assert_equal(base.checked_pow(8), .None, reason="256 is out of range")
+        let one: i64 = -1
+        assert_equal(one.checked_pow(4000000000), .Some(1), reason="a long exponent")
+
+    it("checked_shl"):
+        let byte: u8 = 3
+        assert_equal(byte.checked_shl(7), .Some(128), reason="bits shifted out are dropped")
+        assert_equal(byte.checked_shl(8), .None, reason="the bit width")
+        let word: i64 = 1
+        assert_equal(
+            word.checked_shl(63),
+            .Some(-9223372036854775807 - 1),
+            reason="into the sign bit",
+        )
+        assert_equal(word.checked_shl(64), .None, reason="i64 width")
