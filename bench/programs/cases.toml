@@ -1,0 +1,1183 @@
+# Fixed inputs are equal in both tiers. --quick selects the quick-tagged workloads.
+
+[[cases]]
+name = "binary-trees"
+audit = true
+tags = ["alloc", "default", "kernel"]
+quickInput = "MAX=+17; MIN=+4"
+fullInput = "MAX=+17; MIN=+4"
+quick = []
+full = []
+hd = "bench/programs/binary-trees/main.hd"
+js = "bench/programs/binary-trees/main.js"
+go = "bench/programs/binary-trees/main.go"
+py = "bench/programs/binary-trees/main.py"
+mbt = "bench/programs/binary-trees/main.mbt"
+expected = "bench/programs/binary-trees/expected.out"
+
+[[cases]]
+name = "closures"
+audit = true
+tags = ["default", "dispatch", "kernel"]
+quickInput = "N=+650_000"
+fullInput = "N=+650_000"
+quick = []
+full = []
+hd = "bench/programs/closures/main.hd"
+js = "bench/programs/closures/main.js"
+go = "bench/programs/closures/main.go"
+py = "bench/programs/closures/main.py"
+mbt = "bench/programs/closures/main.mbt"
+expected = "bench/programs/closures/expected.out"
+
+[[cases]]
+name = "dyn-iter"
+audit = true
+tags = ["dispatch", "kernel", "micro"]
+quickInput = "N=10_000_000i64; CALLS=100_000; SHORT=100i64"
+fullInput = "N=10_000_000i64; CALLS=100_000; SHORT=100i64"
+quick = []
+full = []
+hd = "bench/programs/dyn-iter/main.hd"
+go = "bench/programs/dyn-iter/main.go"
+py = "bench/programs/dyn-iter/main.py"
+expected = "bench/programs/dyn-iter/expected.out"
+
+[[cases]]
+name = "empty"
+tags = ["kernel", "micro"]
+quickInput = "fixed source literals: 1, 2"
+fullInput = "fixed source literals: 1, 2"
+quick = []
+full = []
+hd = "bench/programs/empty/main.hd"
+mbt = "bench/programs/empty/main.mbt"
+expected = "bench/programs/empty/expected.out"
+
+[[cases]]
+name = "expr-eval"
+audit = true
+tags = ["default", "kernel"]
+quickInput = "fixed source literals: 12, 7, 31, 4, 3, 91, 8, 6, 5, 17, 9, 400, 2, 11, 18, 100, 0, 252000, 1000, 1, 16"
+fullInput = "fixed source literals: 12, 7, 31, 4, 3, 91, 8, 6, 5, 17, 9, 400, 2, 11, 18, 100, 0, 252000, 1000, 1, 16"
+quick = []
+full = []
+hd = "bench/programs/expr-eval/main.hd"
+js = "bench/programs/expr-eval/main.js"
+expected = "bench/programs/expr-eval/expected.out"
+
+[[cases]]
+name = "fannkuch-redux"
+audit = true
+tags = ["default", "kernel"]
+quickInput = "N=10"
+fullInput = "N=10"
+quick = []
+full = []
+hd = "bench/programs/fannkuch-redux/main.hd"
+js = "bench/programs/fannkuch-redux/main.js"
+go = "bench/programs/fannkuch-redux/main.go"
+py = "bench/programs/fannkuch-redux/main.py"
+mbt = "bench/programs/fannkuch-redux/main.mbt"
+expected = "bench/programs/fannkuch-redux/expected.out"
+
+[[cases]]
+name = "fib"
+tags = ["micro", "quick"]
+quickInput = "fixed source literals: 30, 832040"
+fullInput = "fixed source literals: 30, 832040"
+quick = []
+full = []
+hd = "bench/programs/fib/main.hd"
+js = "bench/programs/fib/main.js"
+py = "bench/programs/fib/main.py"
+expected = "bench/programs/fib/expected.out"
+
+[[cases]]
+name = "float-pow"
+tags = ["micro", "quick"]
+quickInput = "fixed source literals: 0.0, +0, 400000, 1.0001, 4, 1000, 1000.0, 0.5, 7, 1"
+fullInput = "fixed source literals: 0.0, +0, 400000, 1.0001, 4, 1000, 1000.0, 0.5, 7, 1"
+quick = []
+full = []
+hd = "bench/programs/float-pow/main.hd"
+js = "bench/programs/float-pow/main.js"
+jsMain = true
+expected = "bench/programs/float-pow/expected.out"
+
+[[cases]]
+name = "function-value-inputs"
+audit = true
+tags = ["dispatch", "kernel", "micro"]
+quickInput = "fixed source literals: 4, 0, 20000000, 2"
+fullInput = "fixed source literals: 4, 0, 20000000, 2"
+quick = []
+full = []
+hd = "bench/programs/function-value-inputs/main.hd"
+expected = "bench/programs/function-value-inputs/expected.out"
+
+[[cases]]
+name = "int-loop"
+audit = true
+tags = ["kernel", "micro"]
+quickInput = "fixed source literals: 80000000"
+fullInput = "fixed source literals: 80000000"
+quick = []
+full = []
+hd = "bench/programs/int-loop/main.hd"
+js = "bench/programs/int-loop/main.js"
+mbt = "bench/programs/int-loop/main.mbt"
+expected = "bench/programs/int-loop/expected.out"
+
+[[cases]]
+name = "integer-map-count"
+audit = true
+tags = ["kernel", "map", "micro"]
+quickInput = "fixed source literals: 17000000, 5000"
+fullInput = "fixed source literals: 17000000, 5000"
+quick = []
+full = []
+hd = "bench/programs/integer-map-count/main.hd"
+js = "bench/programs/integer-map-count/main.js"
+mbt = "bench/programs/integer-map-count/main.mbt"
+expected = "bench/programs/integer-map-count/expected.out"
+
+[[cases]]
+name = "inventory"
+audit = true
+tags = ["alloc", "kernel", "micro"]
+quickInput = "fixed source literals: 0, 256, 2, 1000, 250, 3200000, 73, 1, 11, 4, 9"
+fullInput = "fixed source literals: 0, 256, 2, 1000, 250, 3200000, 73, 1, 11, 4, 9"
+quick = []
+full = []
+hd = "bench/programs/inventory/main.hd"
+js = "bench/programs/inventory/main.js"
+expected = "bench/programs/inventory/expected.out"
+
+[[cases]]
+name = "iter-pipeline"
+audit = true
+tags = ["kernel", "micro"]
+quickInput = "fixed source literals: 4, 0, 20000, 7919, 10007, 1000, 7, 1, 13, 31, 997, 17"
+fullInput = "fixed source literals: 4, 0, 20000, 7919, 10007, 1000, 7, 1, 13, 31, 997, 17"
+quick = []
+full = []
+hd = "bench/programs/iter-pipeline/main.hd"
+js = "bench/programs/iter-pipeline/main.js"
+expected = "bench/programs/iter-pipeline/expected.out"
+
+[[cases]]
+name = "json"
+audit = true
+tags = ["default", "kernel", "string"]
+quickInput = "N=170_000"
+fullInput = "N=170_000"
+quick = []
+full = []
+hd = "bench/programs/json/main.hd"
+js = "bench/programs/json/main.js"
+go = "bench/programs/json/main.go"
+py = "bench/programs/json/main.py"
+mbt = "bench/programs/json/main.mbt"
+expected = "bench/programs/json/expected.out"
+
+[[cases]]
+name = "list-contains-i32"
+tags = ["alloc", "micro"]
+quickInput = "fixed source literals: +1, +2, +3, +4, +5, +6, +7, +8, 0, 4000000, 1"
+fullInput = "fixed source literals: +1, +2, +3, +4, +5, +6, +7, +8, 0, 4000000, 1"
+quick = []
+full = []
+hd = "bench/programs/list-contains-i32/main.hd"
+js = "bench/programs/list-contains-i32/main.js"
+jsMain = true
+expected = "bench/programs/list-contains-i32/expected.out"
+
+[[cases]]
+name = "list-contains-string"
+tags = ["alloc", "micro", "string"]
+quickInput = "fixed source literals: 0, 4000000, 1"
+fullInput = "fixed source literals: 0, 4000000, 1"
+quick = []
+full = []
+hd = "bench/programs/list-contains-string/main.hd"
+js = "bench/programs/list-contains-string/main.js"
+jsMain = true
+expected = "bench/programs/list-contains-string/expected.out"
+
+[[cases]]
+name = "list-field-write"
+tags = ["alloc", "micro"]
+quickInput = "fixed source literals: +0, 0, 20000000, 2, 1"
+fullInput = "fixed source literals: +0, 0, 20000000, 2, 1"
+quick = []
+full = []
+hd = "bench/programs/list-field-write/main.hd"
+js = "bench/programs/list-field-write/main.js"
+jsMain = true
+expected = "bench/programs/list-field-write/expected.out"
+
+[[cases]]
+name = "list-filter-i32"
+tags = ["alloc", "micro"]
+quickInput = "fixed source literals: +1, +2, +3, +4, +5, +6, +7, +8, 0, 500000, 1, 2000000"
+fullInput = "fixed source literals: +1, +2, +3, +4, +5, +6, +7, +8, 0, 500000, 1, 2000000"
+quick = []
+full = []
+hd = "bench/programs/list-filter-i32/main.hd"
+js = "bench/programs/list-filter-i32/main.js"
+jsMain = true
+expected = "bench/programs/list-filter-i32/expected.out"
+
+[[cases]]
+name = "list-filter-string"
+tags = ["alloc", "micro", "string"]
+quickInput = "fixed source literals: 0, 500000, 1, 2500000"
+fullInput = "fixed source literals: 0, 500000, 1, 2500000"
+quick = []
+full = []
+hd = "bench/programs/list-filter-string/main.hd"
+js = "bench/programs/list-filter-string/main.js"
+jsMain = true
+expected = "bench/programs/list-filter-string/expected.out"
+
+[[cases]]
+name = "list-for-borrow-i32"
+tags = ["alloc", "micro"]
+quickInput = "fixed source literals: +1, +2, +3, +4, +5, +6, +7, +8, +0, 0, 4000000, 1, 144000000"
+fullInput = "fixed source literals: +1, +2, +3, +4, +5, +6, +7, +8, +0, 0, 4000000, 1, 144000000"
+quick = []
+full = []
+hd = "bench/programs/list-for-borrow-i32/main.hd"
+js = "bench/programs/list-for-borrow-i32/main.js"
+jsMain = true
+expected = "bench/programs/list-for-borrow-i32/expected.out"
+
+[[cases]]
+name = "list-for-borrow-string"
+tags = ["alloc", "micro", "string"]
+quickInput = "fixed source literals: 0, 1000000, 1, 36000000"
+fullInput = "fixed source literals: 0, 1000000, 1, 36000000"
+quick = []
+full = []
+hd = "bench/programs/list-for-borrow-string/main.hd"
+js = "bench/programs/list-for-borrow-string/main.js"
+jsMain = true
+expected = "bench/programs/list-for-borrow-string/expected.out"
+
+[[cases]]
+name = "list-for-value-i32"
+tags = ["alloc", "micro"]
+quickInput = "fixed source literals: +1, +2, +3, +4, +5, +6, +7, +8, +0, 0, 4000000, 1, 144000000"
+fullInput = "fixed source literals: +1, +2, +3, +4, +5, +6, +7, +8, +0, 0, 4000000, 1, 144000000"
+quick = []
+full = []
+hd = "bench/programs/list-for-value-i32/main.hd"
+js = "bench/programs/list-for-value-i32/main.js"
+jsMain = true
+expected = "bench/programs/list-for-value-i32/expected.out"
+
+[[cases]]
+name = "list-for-value-string"
+tags = ["alloc", "micro", "string"]
+quickInput = "fixed source literals: 0, 1000000, 1, 36000000"
+fullInput = "fixed source literals: 0, 1000000, 1, 36000000"
+quick = []
+full = []
+hd = "bench/programs/list-for-value-string/main.hd"
+js = "bench/programs/list-for-value-string/main.js"
+jsMain = true
+expected = "bench/programs/list-for-value-string/expected.out"
+
+[[cases]]
+name = "list-get-i32"
+tags = ["alloc", "micro"]
+quickInput = "fixed source literals: +1, +2, +3, +4, +5, +6, +7, +8, +0, 0, 10000000, 8, 1, 45000000"
+fullInput = "fixed source literals: +1, +2, +3, +4, +5, +6, +7, +8, +0, 0, 10000000, 8, 1, 45000000"
+quick = []
+full = []
+hd = "bench/programs/list-get-i32/main.hd"
+js = "bench/programs/list-get-i32/main.js"
+jsMain = true
+expected = "bench/programs/list-get-i32/expected.out"
+
+[[cases]]
+name = "list-get-string"
+tags = ["alloc", "micro", "string"]
+quickInput = "fixed source literals: 0, 10000000, 8, 1, 20000000"
+fullInput = "fixed source literals: 0, 10000000, 8, 1, 20000000"
+quick = []
+full = []
+hd = "bench/programs/list-get-string/main.hd"
+js = "bench/programs/list-get-string/main.js"
+jsMain = true
+expected = "bench/programs/list-get-string/expected.out"
+
+[[cases]]
+name = "list-mut-i32"
+tags = ["alloc", "micro"]
+quickInput = "fixed source literals: +0, 0, 10000000, 8, 1"
+fullInput = "fixed source literals: +0, 0, 10000000, 8, 1"
+quick = []
+full = []
+hd = "bench/programs/list-mut-i32/main.hd"
+js = "bench/programs/list-mut-i32/main.js"
+jsMain = true
+expected = "bench/programs/list-mut-i32/expected.out"
+
+[[cases]]
+name = "list-mut-string"
+tags = ["alloc", "micro", "string"]
+quickInput = "fixed source literals: 0, 10000000, 8, 1"
+fullInput = "fixed source literals: 0, 10000000, 8, 1"
+quick = []
+full = []
+hd = "bench/programs/list-mut-string/main.hd"
+js = "bench/programs/list-mut-string/main.js"
+jsMain = true
+expected = "bench/programs/list-mut-string/expected.out"
+
+[[cases]]
+name = "list-nested"
+tags = ["alloc", "micro"]
+quickInput = "fixed source literals: +1, +2, +3, +4, 0, 5000000, 2, 1, 10000000"
+fullInput = "fixed source literals: +1, +2, +3, +4, 0, 5000000, 2, 1, 10000000"
+quick = []
+full = []
+hd = "bench/programs/list-nested/main.hd"
+js = "bench/programs/list-nested/main.js"
+jsMain = true
+expected = "bench/programs/list-nested/expected.out"
+
+[[cases]]
+name = "list-pop-i32"
+tags = ["alloc", "micro"]
+quickInput = "fixed source literals: 2, 0, 2000000, +1, 1, +0"
+fullInput = "fixed source literals: 2, 0, 2000000, +1, 1, +0"
+quick = []
+full = []
+hd = "bench/programs/list-pop-i32/main.hd"
+js = "bench/programs/list-pop-i32/main.js"
+jsMain = true
+expected = "bench/programs/list-pop-i32/expected.out"
+
+[[cases]]
+name = "list-pop-string"
+tags = ["alloc", "micro", "string"]
+quickInput = "fixed source literals: 0, 2000000, 1, 10000000"
+fullInput = "fixed source literals: 0, 2000000, 1, 10000000"
+quick = []
+full = []
+hd = "bench/programs/list-pop-string/main.hd"
+js = "bench/programs/list-pop-string/main.js"
+jsMain = true
+expected = "bench/programs/list-pop-string/expected.out"
+
+[[cases]]
+name = "list-push-i32"
+tags = ["alloc", "micro"]
+quickInput = "fixed source literals: 2, 0, 2000000, 1"
+fullInput = "fixed source literals: 2, 0, 2000000, 1"
+quick = []
+full = []
+hd = "bench/programs/list-push-i32/main.hd"
+js = "bench/programs/list-push-i32/main.js"
+jsMain = true
+expected = "bench/programs/list-push-i32/expected.out"
+
+[[cases]]
+name = "list-push-string"
+tags = ["alloc", "micro", "string"]
+quickInput = "fixed source literals: 0, 2000000, 1"
+fullInput = "fixed source literals: 0, 2000000, 1"
+quick = []
+full = []
+hd = "bench/programs/list-push-string/main.hd"
+js = "bench/programs/list-push-string/main.js"
+jsMain = true
+expected = "bench/programs/list-push-string/expected.out"
+
+[[cases]]
+name = "list-ref-i32"
+tags = ["alloc", "micro"]
+quickInput = "fixed source literals: +1, +2, +3, +4, +5, +6, +7, +8, +0, 0, 10000000, 8, 1, 45000000"
+fullInput = "fixed source literals: +1, +2, +3, +4, +5, +6, +7, +8, +0, 0, 10000000, 8, 1, 45000000"
+quick = []
+full = []
+hd = "bench/programs/list-ref-i32/main.hd"
+js = "bench/programs/list-ref-i32/main.js"
+jsMain = true
+expected = "bench/programs/list-ref-i32/expected.out"
+
+[[cases]]
+name = "list-ref-string"
+tags = ["alloc", "micro", "string"]
+quickInput = "fixed source literals: 0, 10000000, 8, 1, 20000000"
+fullInput = "fixed source literals: 0, 10000000, 8, 1, 20000000"
+quick = []
+full = []
+hd = "bench/programs/list-ref-string/main.hd"
+js = "bench/programs/list-ref-string/main.js"
+jsMain = true
+expected = "bench/programs/list-ref-string/expected.out"
+
+[[cases]]
+name = "list-sort"
+audit = true
+tags = ["alloc", "kernel", "micro"]
+quickInput = "fixed source literals: 30000"
+fullInput = "fixed source literals: 30000"
+quick = []
+full = []
+hd = "bench/programs/list-sort/main.hd"
+js = "bench/programs/list-sort/main.js"
+mbt = "bench/programs/list-sort/main.mbt"
+expected = "bench/programs/list-sort/expected.out"
+
+[[cases]]
+name = "list-sort-i32"
+tags = ["alloc", "micro"]
+quickInput = "fixed source literals: +8, +3, +6, +1, +7, +2, +5, +4, +0, 0, 200000, 1"
+fullInput = "fixed source literals: +8, +3, +6, +1, +7, +2, +5, +4, +0, 0, 200000, 1"
+quick = []
+full = []
+hd = "bench/programs/list-sort-i32/main.hd"
+js = "bench/programs/list-sort-i32/main.js"
+jsMain = true
+expected = "bench/programs/list-sort-i32/expected.out"
+
+[[cases]]
+name = "list-sort-string"
+tags = ["alloc", "micro", "string"]
+quickInput = "fixed source literals: 0, 200000, 1, 400000"
+fullInput = "fixed source literals: 0, 200000, 1, 400000"
+quick = []
+full = []
+hd = "bench/programs/list-sort-string/main.hd"
+js = "bench/programs/list-sort-string/main.js"
+jsMain = true
+expected = "bench/programs/list-sort-string/expected.out"
+
+[[cases]]
+name = "list-stdlib-sort"
+audit = true
+tags = ["alloc", "kernel", "micro"]
+quickInput = "fixed source literals: 1_000_000"
+fullInput = "fixed source literals: 1_000_000"
+quick = []
+full = []
+hd = "bench/programs/list-stdlib-sort/main.hd"
+js = "bench/programs/list-stdlib-sort/main.js"
+expected = "bench/programs/list-stdlib-sort/expected.out"
+
+[[cases]]
+name = "log-stats"
+audit = true
+tags = ["kernel", "micro"]
+quickInput = "fixed source literals: 0, 32, 180000, 29, 7, 86400, 2, 17, 10000, 5000, 4, 3, 1"
+fullInput = "fixed source literals: 0, 32, 180000, 29, 7, 86400, 2, 17, 10000, 5000, 4, 3, 1"
+quick = []
+full = []
+hd = "bench/programs/log-stats/main.hd"
+js = "bench/programs/log-stats/main.js"
+expected = "bench/programs/log-stats/expected.out"
+
+[[cases]]
+name = "lru"
+audit = true
+tags = ["default", "kernel", "map"]
+quickInput = "SIZE=100; ITERATIONS=5_000_000"
+fullInput = "SIZE=100; ITERATIONS=5_000_000"
+quick = ["100", "5000000"]
+full = ["100", "5000000"]
+hd = "bench/programs/lru/main.hd"
+js = "bench/programs/lru/main.js"
+go = "bench/programs/lru/main.go"
+rust = "bench/programs/lru/Cargo.toml"
+expected = "bench/programs/lru/expected.out"
+
+[[cases]]
+name = "mandelbrot"
+audit = true
+tags = ["default", "kernel"]
+quickInput = "SIZE=1400; ITER=50"
+fullInput = "SIZE=1400; ITER=50"
+quick = []
+full = []
+hd = "bench/programs/mandelbrot/main.hd"
+js = "bench/programs/mandelbrot/main.js"
+go = "bench/programs/mandelbrot/main.go"
+py = "bench/programs/mandelbrot/main.py"
+mbt = "bench/programs/mandelbrot/main.mbt"
+expected = "bench/programs/mandelbrot/expected.out"
+
+[[cases]]
+name = "map"
+tags = ["map", "micro", "quick"]
+quickInput = "fixed source literals: 4, 0, 100_000, 2, 9999900000"
+fullInput = "fixed source literals: 4, 0, 100_000, 2, 9999900000"
+quick = []
+full = []
+hd = "bench/programs/map/main.hd"
+js = "bench/programs/map/main.js"
+py = "bench/programs/map/main.py"
+expected = "bench/programs/map/expected.out"
+
+[[cases]]
+name = "map-add-key-i32"
+tags = ["map", "micro"]
+quickInput = "fixed source literals: +1, +0, 0, 10000000, 1"
+fullInput = "fixed source literals: +1, +0, 0, 10000000, 1"
+quick = []
+full = []
+hd = "bench/programs/map-add-key-i32/main.hd"
+js = "bench/programs/map-add-key-i32/main.js"
+jsMain = true
+expected = "bench/programs/map-add-key-i32/expected.out"
+
+[[cases]]
+name = "map-add-key-string"
+tags = ["map", "micro", "string"]
+quickInput = "fixed source literals: +0, 0, 10000000, 1"
+fullInput = "fixed source literals: +0, 0, 10000000, 1"
+quick = []
+full = []
+hd = "bench/programs/map-add-key-string/main.hd"
+js = "bench/programs/map-add-key-string/main.js"
+jsMain = true
+expected = "bench/programs/map-add-key-string/expected.out"
+
+[[cases]]
+name = "map-contains-key-i32"
+tags = ["map", "micro"]
+quickInput = "fixed source literals: +1, +7, +2, +11, 0, 10000000, 1"
+fullInput = "fixed source literals: +1, +7, +2, +11, 0, 10000000, 1"
+quick = []
+full = []
+hd = "bench/programs/map-contains-key-i32/main.hd"
+js = "bench/programs/map-contains-key-i32/main.js"
+jsMain = true
+expected = "bench/programs/map-contains-key-i32/expected.out"
+
+[[cases]]
+name = "map-contains-key-string"
+tags = ["map", "micro", "string"]
+quickInput = "fixed source literals: +7, +11, 0, 10000000, 1"
+fullInput = "fixed source literals: +7, +11, 0, 10000000, 1"
+quick = []
+full = []
+hd = "bench/programs/map-contains-key-string/main.hd"
+js = "bench/programs/map-contains-key-string/main.js"
+jsMain = true
+expected = "bench/programs/map-contains-key-string/expected.out"
+
+[[cases]]
+name = "map-count"
+audit = true
+tags = ["default", "kernel", "map"]
+quickInput = "N=2_500_000"
+fullInput = "N=2_500_000"
+quick = []
+full = []
+hd = "bench/programs/map-count/main.hd"
+js = "bench/programs/map-count/main.js"
+go = "bench/programs/map-count/main.go"
+py = "bench/programs/map-count/main.py"
+mbt = "bench/programs/map-count/main.mbt"
+expected = "bench/programs/map-count/expected.out"
+
+[[cases]]
+name = "map-for-key-i32"
+tags = ["map", "micro"]
+quickInput = "fixed source literals: +1, +10, +2, +20, +3, +30, +4, +40, +0, 0, 2000000, 1, 220000000"
+fullInput = "fixed source literals: +1, +10, +2, +20, +3, +30, +4, +40, +0, 0, 2000000, 1, 220000000"
+quick = []
+full = []
+hd = "bench/programs/map-for-key-i32/main.hd"
+js = "bench/programs/map-for-key-i32/main.js"
+jsMain = true
+expected = "bench/programs/map-for-key-i32/expected.out"
+
+[[cases]]
+name = "map-for-key-string"
+tags = ["map", "micro", "string"]
+quickInput = "fixed source literals: +10, +20, +30, +40, 0, 2000000, 1, 220000000"
+fullInput = "fixed source literals: +10, +20, +30, +40, 0, 2000000, 1, 220000000"
+quick = []
+full = []
+hd = "bench/programs/map-for-key-string/main.hd"
+js = "bench/programs/map-for-key-string/main.js"
+jsMain = true
+expected = "bench/programs/map-for-key-string/expected.out"
+
+[[cases]]
+name = "map-get-key-i32"
+tags = ["map", "micro"]
+quickInput = "fixed source literals: +1, +7, +2, +11, +0, 0, 10000000, 1, 70000000"
+fullInput = "fixed source literals: +1, +7, +2, +11, +0, 0, 10000000, 1, 70000000"
+quick = []
+full = []
+hd = "bench/programs/map-get-key-i32/main.hd"
+js = "bench/programs/map-get-key-i32/main.js"
+jsMain = true
+expected = "bench/programs/map-get-key-i32/expected.out"
+
+[[cases]]
+name = "map-get-key-string"
+tags = ["map", "micro", "string"]
+quickInput = "fixed source literals: +7, +11, +0, 0, 10000000, 1, 70000000"
+fullInput = "fixed source literals: +7, +11, +0, 0, 10000000, 1, 70000000"
+quick = []
+full = []
+hd = "bench/programs/map-get-key-string/main.hd"
+js = "bench/programs/map-get-key-string/main.js"
+jsMain = true
+expected = "bench/programs/map-get-key-string/expected.out"
+
+[[cases]]
+name = "map-get-or-insert-key-i32"
+tags = ["map", "micro"]
+quickInput = "fixed source literals: +1, +0, 0, 10000000, 1"
+fullInput = "fixed source literals: +1, +0, 0, 10000000, 1"
+quick = []
+full = []
+hd = "bench/programs/map-get-or-insert-key-i32/main.hd"
+js = "bench/programs/map-get-or-insert-key-i32/main.js"
+jsMain = true
+expected = "bench/programs/map-get-or-insert-key-i32/expected.out"
+
+[[cases]]
+name = "map-get-or-insert-key-string"
+tags = ["map", "micro", "string"]
+quickInput = "fixed source literals: +0, 0, 10000000, 1"
+fullInput = "fixed source literals: +0, 0, 10000000, 1"
+quick = []
+full = []
+hd = "bench/programs/map-get-or-insert-key-string/main.hd"
+js = "bench/programs/map-get-or-insert-key-string/main.js"
+jsMain = true
+expected = "bench/programs/map-get-or-insert-key-string/expected.out"
+
+[[cases]]
+name = "map-get-short-keys"
+tags = ["map", "micro"]
+quickInput = "fixed source literals: 2, 0, 1000, 7, 1, +0, 5000000, 7919, 14985000"
+fullInput = "fixed source literals: 2, 0, 1000, 7, 1, +0, 5000000, 7919, 14985000"
+quick = []
+full = []
+hd = "bench/programs/map-get-short-keys/main.hd"
+js = "bench/programs/map-get-short-keys/main.js"
+jsMain = true
+expected = "bench/programs/map-get-short-keys/expected.out"
+
+[[cases]]
+name = "map-get-varied-keys-i32"
+tags = ["map", "micro", "quick"]
+quickInput = "fixed source literals: 2, 0, 1000, +7, +3, 7, 1, +0, 5000000, 7919, 14985000"
+fullInput = "fixed source literals: 2, 0, 1000, +7, +3, 7, 1, +0, 5000000, 7919, 14985000"
+quick = []
+full = []
+hd = "bench/programs/map-get-varied-keys-i32/main.hd"
+js = "bench/programs/map-get-varied-keys-i32/main.js"
+jsMain = true
+expected = "bench/programs/map-get-varied-keys-i32/expected.out"
+
+[[cases]]
+name = "map-keys-i32"
+tags = ["map", "micro"]
+quickInput = "fixed source literals: +1, +10, +2, +20, +3, +30, +4, +40, 0, 1000000, 2, 1, 4000000"
+fullInput = "fixed source literals: +1, +10, +2, +20, +3, +30, +4, +40, 0, 1000000, 2, 1, 4000000"
+quick = []
+full = []
+hd = "bench/programs/map-keys-i32/main.hd"
+js = "bench/programs/map-keys-i32/main.js"
+jsMain = true
+expected = "bench/programs/map-keys-i32/expected.out"
+
+[[cases]]
+name = "map-keys-string"
+tags = ["map", "micro", "string"]
+quickInput = "fixed source literals: +10, +20, +30, +40, 0, 1000000, 1, 4000000"
+fullInput = "fixed source literals: +10, +20, +30, +40, 0, 1000000, 1, 4000000"
+quick = []
+full = []
+hd = "bench/programs/map-keys-string/main.hd"
+js = "bench/programs/map-keys-string/main.js"
+jsMain = true
+expected = "bench/programs/map-keys-string/expected.out"
+
+[[cases]]
+name = "map-nested"
+tags = ["alloc", "map", "micro"]
+quickInput = "fixed source literals: +1, +2, +3, +4, +5, 0, 5000000, 1, 15000000"
+fullInput = "fixed source literals: +1, +2, +3, +4, +5, 0, 5000000, 1, 15000000"
+quick = []
+full = []
+hd = "bench/programs/map-nested/main.hd"
+js = "bench/programs/map-nested/main.js"
+jsMain = true
+expected = "bench/programs/map-nested/expected.out"
+
+[[cases]]
+name = "math"
+tags = ["kernel", "micro"]
+quickInput = "fixed source literals: 1071, 462, 30, 12, 10000"
+fullInput = "fixed source literals: 1071, 462, 30, 12, 10000"
+quick = []
+full = []
+hd = "bench/programs/math/main.hd"
+expected = "bench/programs/math/expected.out"
+
+[[cases]]
+name = "merkletrees"
+audit = true
+tags = ["alloc", "default", "kernel"]
+quickInput = "DEPTH=+15"
+fullInput = "DEPTH=+15"
+quick = ["15"]
+full = ["15"]
+hd = "bench/programs/merkletrees/main.hd"
+js = "bench/programs/merkletrees/main.js"
+go = "bench/programs/merkletrees/main.go"
+rust = "bench/programs/merkletrees/main.rs"
+expected = "bench/programs/merkletrees/expected.out"
+
+[[cases]]
+name = "nbody"
+audit = true
+tags = ["default", "kernel"]
+quickInput = "STEPS=7_000_000; PI=3.141592653589793; DAYS=365.24"
+fullInput = "STEPS=7_000_000; PI=3.141592653589793; DAYS=365.24"
+quick = []
+full = []
+hd = "bench/programs/nbody/main.hd"
+js = "bench/programs/nbody/main.js"
+go = "bench/programs/nbody/main.go"
+py = "bench/programs/nbody/main.py"
+mbt = "bench/programs/nbody/main.mbt"
+expected = "bench/programs/nbody/expected.out"
+
+[[cases]]
+name = "nested-display"
+audit = true
+tags = ["alloc", "kernel", "micro"]
+quickInput = "N=330_000"
+fullInput = "N=330_000"
+quick = []
+full = []
+hd = "bench/programs/nested-display/main.hd"
+js = "bench/programs/nested-display/main.js"
+mbt = "bench/programs/nested-display/main.mbt"
+expected = "bench/programs/nested-display/expected.out"
+
+[[cases]]
+name = "plugins"
+audit = true
+tags = ["dispatch", "kernel", "micro"]
+quickInput = "fixed source literals: 6, 1, 3, 7, 0, 15000, 2, 4"
+fullInput = "fixed source literals: 6, 1, 3, 7, 0, 15000, 2, 4"
+quick = []
+full = []
+hd = "bench/programs/plugins/main.hd"
+js = "bench/programs/plugins/main.js"
+expected = "bench/programs/plugins/expected.out"
+
+[[cases]]
+name = "points"
+audit = true
+tags = ["kernel", "micro"]
+quickInput = "N=7_500_000"
+fullInput = "N=7_500_000"
+quick = []
+full = []
+hd = "bench/programs/points/main.hd"
+js = "bench/programs/points/main.js"
+go = "bench/programs/points/main.go"
+py = "bench/programs/points/main.py"
+mbt = "bench/programs/points/main.mbt"
+expected = "bench/programs/points/expected.out"
+
+[[cases]]
+name = "readonly-comparison"
+audit = true
+tags = ["kernel", "micro"]
+quickInput = "fixed source literals: 17, +3, +2, 0, 3_000_000, 1"
+fullInput = "fixed source literals: 17, +3, +2, 0, 3_000_000, 1"
+quick = []
+full = []
+hd = "bench/programs/readonly-comparison/main.hd"
+expected = "bench/programs/readonly-comparison/expected.out"
+
+[[cases]]
+name = "records"
+tags = ["kernel", "micro"]
+quickInput = "fixed source literals: 7, 11, 3, 13, 17, 5, 4, 2, 9"
+fullInput = "fixed source literals: 7, 11, 3, 13, 17, 5, 4, 2, 9"
+quick = []
+full = []
+hd = "bench/programs/records/main.hd"
+expected = "bench/programs/records/expected.out"
+
+[[cases]]
+name = "regex-scan"
+audit = true
+tags = ["default", "kernel", "string"]
+quickInput = "fixed source literals: 0, 30000, 23, 7, 2026, 11, 22, 10, 12, 50, 49, 977, 13, 3, 31, 100000, 1500, 9, 1, 2"
+fullInput = "fixed source literals: 0, 30000, 23, 7, 2026, 11, 22, 10, 12, 50, 49, 977, 13, 3, 31, 100000, 1500, 9, 1, 2"
+quick = []
+full = []
+hd = "bench/programs/regex-scan/main.hd"
+js = "bench/programs/regex-scan/main.js"
+expected = "bench/programs/regex-scan/expected.out"
+
+[[cases]]
+name = "resources"
+audit = true
+tags = ["alloc", "kernel", "micro"]
+quickInput = "fixed source literals: 0, 4, 20000"
+fullInput = "fixed source literals: 0, 4, 20000"
+quick = []
+full = []
+hd = "bench/programs/resources/main.hd"
+js = "bench/programs/resources/main.js"
+expected = "bench/programs/resources/expected.out"
+
+[[cases]]
+name = "route-search"
+audit = true
+tags = ["default", "kernel"]
+quickInput = "fixed source literals: 4, 0, 30, 100, 3"
+fullInput = "fixed source literals: 4, 0, 30, 100, 3"
+quick = []
+full = []
+hd = "bench/programs/route-search/main.hd"
+js = "bench/programs/route-search/main.js"
+expected = "bench/programs/route-search/expected.out"
+
+[[cases]]
+name = "shared-loans"
+audit = true
+tags = ["kernel", "micro"]
+quickInput = "fixed source literals: 0, 8, 1, 40000, 64, 40, 20"
+fullInput = "fixed source literals: 0, 8, 1, 40000, 64, 40, 20"
+quick = []
+full = []
+hd = "bench/programs/shared-loans/main.hd"
+js = "bench/programs/shared-loans/main.js"
+expected = "bench/programs/shared-loans/expected.out"
+
+[[cases]]
+name = "sieve"
+audit = true
+tags = ["default", "kernel"]
+quickInput = "N=36_000_000"
+fullInput = "N=36_000_000"
+quick = []
+full = []
+hd = "bench/programs/sieve/main.hd"
+js = "bench/programs/sieve/main.js"
+go = "bench/programs/sieve/main.go"
+py = "bench/programs/sieve/main.py"
+mbt = "bench/programs/sieve/main.mbt"
+expected = "bench/programs/sieve/expected.out"
+
+[[cases]]
+name = "sort"
+tags = ["micro", "quick"]
+quickInput = "fixed source literals: 0, 100_000, 4, 48271, 1_000_003, 1"
+fullInput = "fixed source literals: 0, 100_000, 4, 48271, 1_000_003, 1"
+quick = []
+full = []
+hd = "bench/programs/sort/main.hd"
+js = "bench/programs/sort/main.js"
+py = "bench/programs/sort/main.py"
+expected = "bench/programs/sort/expected.out"
+
+[[cases]]
+name = "spectral-norm"
+audit = true
+tags = ["default", "kernel"]
+quickInput = "N=2800"
+fullInput = "N=2800"
+quick = []
+full = []
+hd = "bench/programs/spectral-norm/main.hd"
+js = "bench/programs/spectral-norm/main.js"
+go = "bench/programs/spectral-norm/main.go"
+py = "bench/programs/spectral-norm/main.py"
+mbt = "bench/programs/spectral-norm/main.mbt"
+expected = "bench/programs/spectral-norm/expected.out"
+
+[[cases]]
+name = "string-add-assign-build"
+tags = ["micro", "string"]
+quickInput = "fixed source literals: 0, 66000, 1, 528000"
+fullInput = "fixed source literals: 0, 66000, 1, 528000"
+quick = []
+full = []
+hd = "bench/programs/string-add-assign-build/main.hd"
+js = "bench/programs/string-add-assign-build/main.js"
+jsMain = true
+expected = "bench/programs/string-add-assign-build/expected.out"
+
+[[cases]]
+name = "string-add-build"
+audit = true
+mbt = "bench/programs/string-add-build/main.mbt"
+tags = ["micro", "string"]
+quickInput = "fixed source literals: 0, 66000, 1, 528000"
+fullInput = "fixed source literals: 0, 66000, 1, 528000"
+quick = []
+full = []
+hd = "bench/programs/string-add-build/main.hd"
+js = "bench/programs/string-add-build/main.js"
+jsMain = true
+expected = "bench/programs/string-add-build/expected.out"
+
+[[cases]]
+name = "string-build"
+audit = true
+tags = ["default", "kernel", "quick", "string"]
+quickInput = "fixed source literals: 0, 100_000, 1_088_890"
+fullInput = "fixed source literals: 0, 100_000, 1_088_890"
+quick = []
+full = []
+hd = "bench/programs/string-build/main.hd"
+js = "bench/programs/string-build/main.js"
+go = "bench/programs/string-build/main.go"
+py = "bench/programs/string-build/main.py"
+mbt = "bench/programs/string-build/main.mbt"
+expected = "bench/programs/string-build/expected.out"
+
+[[cases]]
+name = "string-builder"
+audit = true
+tags = ["kernel", "micro", "string"]
+quickInput = "fixed source literals: 33500000"
+fullInput = "fixed source literals: 33500000"
+quick = []
+full = []
+hd = "bench/programs/string-builder/main.hd"
+js = "bench/programs/string-builder/main.js"
+mbt = "bench/programs/string-builder/main.mbt"
+expected = "bench/programs/string-builder/expected.out"
+
+[[cases]]
+name = "string-chars"
+tags = ["micro", "quick", "string"]
+quickInput = "fixed source literals: 123456789, 0, 500000, 1, 31500000"
+fullInput = "fixed source literals: 123456789, 0, 500000, 1, 31500000"
+quick = []
+full = []
+hd = "bench/programs/string-chars/main.hd"
+js = "bench/programs/string-chars/main.js"
+jsMain = true
+expected = "bench/programs/string-chars/expected.out"
+
+[[cases]]
+name = "string-concat-literal"
+tags = ["micro", "string"]
+quickInput = "fixed source literals: 0, 5000000, 1, 378395"
+fullInput = "fixed source literals: 0, 5000000, 1, 378395"
+quick = []
+full = []
+hd = "bench/programs/string-concat-literal/main.hd"
+js = "bench/programs/string-concat-literal/main.js"
+jsMain = true
+expected = "bench/programs/string-concat-literal/expected.out"
+
+[[cases]]
+name = "string-eq-long"
+tags = ["micro", "string"]
+quickInput = "fixed source literals: 0, 20000000, 1"
+fullInput = "fixed source literals: 0, 20000000, 1"
+quick = []
+full = []
+hd = "bench/programs/string-eq-long/main.hd"
+js = "bench/programs/string-eq-long/main.js"
+jsMain = true
+expected = "bench/programs/string-eq-long/expected.out"
+
+[[cases]]
+name = "string-eq-short"
+tags = ["micro", "string"]
+quickInput = "fixed source literals: 0, 20000000, 1"
+fullInput = "fixed source literals: 0, 20000000, 1"
+quick = []
+full = []
+hd = "bench/programs/string-eq-short/main.hd"
+js = "bench/programs/string-eq-short/main.js"
+jsMain = true
+expected = "bench/programs/string-eq-short/expected.out"
+
+[[cases]]
+name = "string-format-int"
+tags = ["micro", "string"]
+quickInput = "fixed source literals: 0, 3000000, 100000, 1, 14666700"
+fullInput = "fixed source literals: 0, 3000000, 100000, 1, 14666700"
+quick = []
+full = []
+hd = "bench/programs/string-format-int/main.hd"
+js = "bench/programs/string-format-int/main.js"
+jsMain = true
+expected = "bench/programs/string-format-int/expected.out"
+
+[[cases]]
+name = "string-keyword-match"
+tags = ["micro", "string"]
+quickInput = "fixed source literals: 0, 500000, 1, 4000000"
+fullInput = "fixed source literals: 0, 500000, 1, 4000000"
+quick = []
+full = []
+hd = "bench/programs/string-keyword-match/main.hd"
+js = "bench/programs/string-keyword-match/main.js"
+jsMain = true
+expected = "bench/programs/string-keyword-match/expected.out"
+
+[[cases]]
+name = "string-slice"
+tags = ["micro", "string"]
+quickInput = "fixed source literals: 0123456789, 0, 3000000, 32, 12, 1, 36000000"
+fullInput = "fixed source literals: 0123456789, 0, 3000000, 32, 12, 1, 36000000"
+quick = []
+full = []
+hd = "bench/programs/string-slice/main.hd"
+js = "bench/programs/string-slice/main.js"
+jsMain = true
+expected = "bench/programs/string-slice/expected.out"
+
+[[cases]]
+name = "string-slice-compare"
+tags = ["micro", "string"]
+quickInput = "fixed source literals: 0, 20000000, 7, 16, 1"
+fullInput = "fixed source literals: 0, 20000000, 7, 16, 1"
+quick = []
+full = []
+hd = "bench/programs/string-slice-compare/main.hd"
+js = "bench/programs/string-slice-compare/main.js"
+jsMain = true
+expected = "bench/programs/string-slice-compare/expected.out"
+
+[[cases]]
+name = "string-split"
+tags = ["micro", "string"]
+quickInput = "fixed source literals: 0, 500000, 1, 4000000"
+fullInput = "fixed source literals: 0, 500000, 1, 4000000"
+quick = []
+full = []
+hd = "bench/programs/string-split/main.hd"
+js = "bench/programs/string-split/main.js"
+jsMain = true
+expected = "bench/programs/string-split/expected.out"
+
+[[cases]]
+name = "string-trim"
+tags = ["micro", "string"]
+quickInput = "fixed source literals: 0, 3000000, 1, 66000000"
+fullInput = "fixed source literals: 0, 3000000, 1, 66000000"
+quick = []
+full = []
+hd = "bench/programs/string-trim/main.hd"
+js = "bench/programs/string-trim/main.js"
+jsMain = true
+expected = "bench/programs/string-trim/expected.out"
+
+[[cases]]
+name = "structure-walk"
+audit = true
+tags = ["default", "kernel"]
+quickInput = "fixed source literals: 42, 12, 200, 18, 0, 1, 2, 3, 5, 87_500"
+fullInput = "fixed source literals: 42, 12, 200, 18, 0, 1, 2, 3, 5, 87_500"
+quick = []
+full = []
+hd = "bench/programs/structure-walk/main.hd"
+expected = "bench/programs/structure-walk/expected.out"
+
+[[cases]]
+name = "sum"
+tags = ["micro", "quick"]
+quickInput = "fixed source literals: 4, 0, 1, 10_000_001, 50000005000000"
+fullInput = "fixed source literals: 4, 0, 1, 10_000_001, 50000005000000"
+quick = []
+full = []
+hd = "bench/programs/sum/main.hd"
+js = "bench/programs/sum/main.js"
+py = "bench/programs/sum/main.py"
+expected = "bench/programs/sum/expected.out"
+
+[[cases]]
+name = "task-pipeline"
+audit = true
+tags = ["kernel", "micro"]
+quickInput = "fixed source literals: 0, 4, 16, 900000"
+fullInput = "fixed source literals: 0, 4, 16, 900000"
+quick = []
+full = []
+hd = "bench/programs/task-pipeline/main.hd"
+js = "bench/programs/task-pipeline/main.js"
+expected = "bench/programs/task-pipeline/expected.out"
+
+[[cases]]
+name = "tokenizer"
+tags = ["kernel", "micro", "string"]
+quickInput = "fixed source literals: 65, 53, 35, 10000"
+fullInput = "fixed source literals: 65, 53, 35, 10000"
+quick = []
+full = []
+hd = "bench/programs/tokenizer/main.hd"
+expected = "bench/programs/tokenizer/expected.out"
+
+[[cases]]
+name = "trait-dispatch"
+audit = true
+tags = ["dispatch", "kernel", "micro"]
+quickInput = "fixed source literals: 35000000"
+fullInput = "fixed source literals: 35000000"
+quick = []
+full = []
+hd = "bench/programs/trait-dispatch/main.hd"
+js = "bench/programs/trait-dispatch/main.js"
+mbt = "bench/programs/trait-dispatch/main.mbt"
+expected = "bench/programs/trait-dispatch/expected.out"
+
+[[cases]]
+name = "traits"
+tags = ["dispatch", "kernel", "micro"]
+quickInput = "fixed source literals: 6, 7, 9, 1"
+fullInput = "fixed source literals: 6, 7, 9, 1"
+quick = []
+full = []
+hd = "bench/programs/traits/main.hd"
+expected = "bench/programs/traits/expected.out"
+
+[[cases]]
+name = "tuple-ordering"
+tags = ["micro"]
+quickInput = "fixed source literals: 12345, 0, 4, 4000000, 7, 1"
+fullInput = "fixed source literals: 12345, 0, 4, 4000000, 7, 1"
+quick = []
+full = []
+hd = "bench/programs/tuple-ordering/main.hd"
+expected = "bench/programs/tuple-ordering/expected.out"
+
+[[cases]]
+name = "tuple-ordering-shared"
+tags = ["micro"]
+quickInput = "fixed source literals: 12345, 1, 2, 0, 4, 1000000"
+fullInput = "fixed source literals: 12345, 1, 2, 0, 4, 1000000"
+quick = []
+full = []
+hd = "bench/programs/tuple-ordering-shared/main.hd"
+expected = "bench/programs/tuple-ordering-shared/expected.out"
+
+[[cases]]
+name = "uniq-list-sort"
+audit = true
+tags = ["alloc", "kernel", "micro"]
+quickInput = "fixed source literals: 1_000_000"
+fullInput = "fixed source literals: 1_000_000"
+quick = []
+full = []
+hd = "bench/programs/uniq-list-sort/main.hd"
+js = "bench/programs/uniq-list-sort/main.js"
+expected = "bench/programs/uniq-list-sort/expected.out"

@@ -6,7 +6,7 @@ description: "Test the hd compiler with stage fixtures and benchmarks - write a 
 # Test The hd Compiler
 
 Two tools: **stage fixtures** show what one compiler stage produces for a
-small piece of hd, and **bench/study** measures speed. Runtime behaviour
+small piece of hd, and **bench/programs** measures speed. Runtime behaviour
 (what a program prints, exit codes, panics) is tested in
 `spec/conformance/` (see its README); a fixture never replaces it.
 Design record:
@@ -228,9 +228,8 @@ only).
 
 Every perf change reports the same table, so results compare across jobs.
 
-- **Every program, hd only, base and head:** every study program plus
-  every one in `bench/runtime/progs` (count both directories). Use
-  `bash scripts/hd-tools.sh bench-study --no-refs --engines node`,
+- **Every program, hd only, base and head:** every program root in `bench/programs`. Use
+  `bash scripts/hd-tools.sh bench --no-refs --engines node`,
   or interleaved runs of the two compilers' modules. Give each program's
   ms before and after, the geometric mean of head/base, and the machine
   load.
@@ -254,9 +253,9 @@ Every perf change reports the same table, so results compare across jobs.
 - **Reference languages** (hand-written JS, MoonBit linear and wasm-gc,
   Rust, Go, Python, any added later) are not part of a per-commit report.
   The orchestrator runs them once after a round of merges (owner rule):
-  `bash scripts/hd-tools.sh bench-study` with references,
-  `bash scripts/hd-tools.sh bench-runtime DIR --release`, and
-  `bash scripts/hd-tools.sh bench-moonbit`.
+  `bash scripts/hd-tools.sh bench` with references,
+  `bash scripts/hd-tools.sh bench --work DIR`, and
+  `bash scripts/hd-tools.sh bench`.
 - **Goal:** beat hand-written JS on every program except
   `progs/string-build` (the deliberately naive `out + s` loop). Then beat
   MoonBit's linear backend clearly on every program at every tier.

@@ -102,7 +102,7 @@ fn an_extra_owner_in_a_hot_loop_is_a_gate_regression() -> Result<(), Box<dyn std
 /// at each setting, compared.
 #[test]
 fn the_checked_report_changes_only_a_build_that_asks_for_it() {
-    let text = include_str!("../../../../bench/runtime/progs/closures.hd");
+    let text = include_str!("../../../../bench/programs/closures/main.hd");
     let store = crate::support::warm_std_store();
     let mut sources = MemorySources::default();
     sources.insert("main.hd", text);

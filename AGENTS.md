@@ -71,8 +71,7 @@ counting changes.
 Fix the cause under a whole category of slow code, never one benchmark or
 one function.
 
-1. Measure the whole workload set (`bench/runtime`, `bench/study`, and
-   any external suite under study), not only the program that looked slow.
+1. Measure the whole workload set (`bench/programs` and any external suite under study), not only the program that looked slow.
 2. Name the under-the-hood cause of each gap: an indirect call, a small
    closure or call not inlined, an `Option` or `Result` return, a bounds
    check, a local spilled to memory, a count operation, a copy, an

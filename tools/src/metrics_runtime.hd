@@ -48,7 +48,7 @@ pub fn main() -> void \$ Console + Clock:
     )
 
 pub fn node_body(source: string, runs: usize) -> Result[string, ToolError]:
-    tail := source.find("const times = [];").ok_or(ToolError.Host("not a micro case program"))?
+    tail := source.find("\nmain();").ok_or(ToolError.Host("not a micro case program"))?
     if !source.contains("function main("):
         return .Err(.Host("not a micro case program"))
     body := source.slice(0, tail).trim_end()
@@ -92,7 +92,7 @@ fn case!(
     builder: &Builder,
     dirs: &Directories,
 ) -> Result[(Target, f64?), ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Env:
-    source := read_text!(root.join("bench/micro/${name.replace("-", "_")}.hd"))
+    source := read_text!(root.join("bench/programs/$name/main.hd"))
         .map_err(fn(error): ToolError.Host("$error"))?
     program := builder.build!(
         hd,
@@ -107,12 +107,17 @@ fn case!(
     p50 := percentile(times)
     p10 := percentile(times, 10.0)
     p90 := percentile(times, 90.0)
-    js := read_text!(root.join("bench/micro/$name.js"))
+    js := read_text!(root.join("bench/programs/$name/main.js"))
         .map_err(fn(error): ToolError.Host("$error"))?
     js_ms := node_median(node!(root, dirs, name, node_body(js, 7)?)?, "ms")?
     python := capture!(
         &HdCommand {
-            argv: ["python3", string(root.join("bench/micro/$name.py"))],
+            argv: [
+                "python3",
+                "-c",
+                "import runpy,sys,time,statistics; main=runpy.run_path(sys.argv[1])['main']; samples=[(time.perf_counter(),main(),time.perf_counter()) for _ in range(3)]; print(statistics.median((end-start)*1000 for start,_,end in samples))",
+                string(root.join("bench/programs/$name/main.py")),
+            ],
             display: "python3 $name",
         },
         [],
@@ -183,8 +188,4 @@ tests:
         generated := timed_source("pub fn main() -> void:\n    pass\n", 7).expect("source")
         assert(generated.contains("println(\"\$batch \${elapsed(start).as_milliseconds()}\")"))
         assert(generated.contains("for _ in 0..7:"))
-        assert(
-            node_body("function main() {}\nconst times = [];", 7)
-                .expect("node")
-                .contains("run < 7"),
-        )
+        assert(node_body("function main() {}\nmain();", 7).expect("node").contains("run < 7"))

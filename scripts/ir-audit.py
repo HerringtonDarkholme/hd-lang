@@ -465,7 +465,7 @@ def self_test():
 
 
 def bench_test(hd):
-    """Builds bench/study/nbody.hd with `HD_WAT=1 HD build --release` and checks
+    """Builds bench/programs/nbody/main.hd with `HD_WAT=1 HD build --release` and checks
     the audit reads it: every call names its callee, and the module has sites of
     `repeat-bounds`, which nbody holds (13 on 2026-11-17)."""
     import shutil
@@ -477,7 +477,7 @@ def bench_test(hd):
         os.makedirs(os.path.join(d, "src"))
         with open(os.path.join(d, "hd.toml"), "w") as f:
             f.write('[package]\nname = "nbody"\n\n[capabilities]\nConsole = true\n')
-        shutil.copy(os.path.join(ROOT, "bench", "study", "nbody.hd"), os.path.join(d, "src", "main.hd"))
+        shutil.copy(os.path.join(ROOT, "bench", "programs", "nbody", "main.hd"), os.path.join(d, "src", "main.hd"))
         env = dict(os.environ, HD_WAT="1", HD_CACHE=os.path.join(d, "cache"))
         subprocess.run([hd, "build", "--release"], cwd=d, env=env, check=True, timeout=120)
         text = open(os.path.join(d, "build", "release", "nbody.wat")).read()

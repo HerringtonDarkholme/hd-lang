@@ -531,7 +531,7 @@ jobs:
       # rebuilt for it. A base without one (its run was replaced, or the
       # artifact expired) falls back to the newest ancestor that has one; with
       # none the counts only report. An increase fails unless a commit since
-      # that measurement has a `Cost-OK: <reason>` line (bench/counts/README.md).
+      # that measurement has a `Cost-OK: <reason>` line (bench/README.md).
       # cost: at most five artifact listings of 100 and one small download.
       - name: Find main's measurement of the base
         id: base

@@ -1,0 +1,109 @@
+# Port of hanabi1224/Programming-Language-Benchmarks, algorithm/lru.
+# MIT; upstream sources and licence are recorded in refs/hanabi/README.md.
+# Preserve the published linked-list LRU, using stable list indices instead
+# of shared node pointers so links cannot form strong-reference cycles.
+use std.num.Integer
+
+SIZE := 100
+ITERATIONS := 5_000_000
+
+struct Generator:
+    seed: u32
+
+impl Generator:
+    fn next(&mut self) -> u32:
+        self.seed = self.seed.wrapping_mul(1103515245).wrapping_add(12345) % 2147483648
+        self.seed
+
+struct Entry:
+    key: u32
+    value: u32
+    previous: usize?
+    next: usize?
+
+struct Lru:
+    keys: Map[u32, usize]
+    entries: List[Entry]
+    head: usize?
+    tail: usize?
+
+impl Lru:
+    fn new() -> Lru:
+        Lru {
+            keys: Map::with_capacity(SIZE),
+            entries: List::with_capacity(SIZE),
+            head: .None,
+            tail: .None,
+        }
+
+    # cost: a fixed number of indexed record updates, independent of capacity.
+    fn attach(&mut self, index: usize) -> void:
+        self.entries[index].previous = self.tail
+        self.entries[index].next = .None
+        match self.tail:
+            .Some(tail) => self.entries[tail].next = .Some(index)
+            .None => self.head = .Some(index)
+        self.tail = .Some(index)
+
+    # cost: unlink and append one record, without traversing the linked list.
+    fn move_to_end(&mut self, index: usize) -> void:
+        if self.tail == .Some(index):
+            return
+        previous := self.entries[index].previous
+        next := self.entries[index].next
+        match previous:
+            .Some(before) => self.entries[before].next = next
+            .None => self.head = next
+        match next:
+            .Some(after) => self.entries[after].previous = previous
+            .None => self.tail = previous
+        self.attach(index)
+
+    # cost: one expected O(1) hash lookup and at most one record relink.
+    fn get(&mut self, key: u32) -> u32?:
+        let .Some(index) = self.keys.get(key) else:
+            return .None
+        value := self.entries[index].value
+        self.move_to_end(index)
+        .Some(value)
+
+    # cost: expected O(1) lookup/update, initializing one slot only while
+    # filling; once full, reuse the evicted head's slot. O(SIZE) total space.
+    fn put(&mut self, key: u32, value: u32) -> void:
+        match self.keys.get(key):
+            .Some(index) =>
+                self.entries[index].value = value
+                self.move_to_end(index)
+            .None =>
+                index := if self.entries.len() == SIZE:
+                    # ruled out: SIZE is nonzero and each first insertion
+                    # attaches its new slot, so a full cache has a head.
+                    oldest := self.head.expect("a full nonzero cache has a head")
+                    _ := self.keys.remove(self.entries[oldest].key)
+                    self.entries[oldest].key = key
+                    self.entries[oldest].value = value
+                    self.move_to_end(oldest)
+                    oldest
+                else:
+                    added := self.entries.len()
+                    self.entries.push(Entry { key, value, previous: .None, next: .None })
+                    self.attach(added)
+                    added
+                self.keys[key] = index
+
+pub fn main() -> void $ Console:
+    let mut rng0 = Generator { seed: 0 }
+    let mut rng1 = Generator { seed: 1 }
+    let mut cache = Lru::new()
+    modulus := u32(SIZE) * 10
+    let hit = 0
+    let missed = 0
+    for _ in 0..ITERATIONS:
+        n0 := rng0.next() % modulus
+        cache.put(n0, n0)
+        n1 := rng1.next() % modulus
+        if cache.get(n1).is_some():
+            hit += 1
+        else:
+            missed += 1
+    println("$hit\n$missed")

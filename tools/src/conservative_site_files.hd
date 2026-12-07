@@ -1,8 +1,9 @@
+use pkg.bench_catalogue.audit_paths
 use pkg.conservative_sites.{read_report, read_base, compare, measurement}
 use pkg.count_operations.verdict
 use pkg.doc_files.ToolError
 use std.console.{eprint, eprintln, print}
-use std.fs.{FsRead, FsWrite, create_dir_all, list_dir, read_text, stat, write_text}
+use std.fs.{FsRead, FsWrite, create_dir_all, read_text, stat, write_text}
 use std.path.Path
 use std.process.{Command, Process, ProcessError, ProcessOutput}
 use std.host.Env
@@ -107,11 +108,7 @@ pub fn run!(
     create_dir_all!(output).map_err(fn(error): ToolError.Host("$error"))?
     if !values.contains_key("--input"):
         build_reports!(root, cwd, output, input, values.get("--runner"))?
-    let mut programs: List[string] = []
-    for directory in ["bench/study", "bench/runtime/progs"]:
-        for entry in list_dir!(root.join(directory)).map_err(fn(error): ToolError.Host("$error"))?:
-            if entry.name.ends_with(".hd"):
-                programs.push("$directory/${entry.name}")
+    programs := audit_paths!(root)?
     report := read_report(
         read_text!(input.join("reasons.tsv")).map_err(fn(error): ToolError.Host("$error"))?,
         read_text!(input.join("digests.tsv")).map_err(fn(error): ToolError.Host("$error"))?,
@@ -142,7 +139,7 @@ tests:
     use std.console.MemoryConsole
     use std.fs.MemoryFs
     use std.host.ScriptedEnv
-    use std.process.ScriptedProcess
+    use std.process.{ScriptedProcess, ScriptedChild}
     use std.time.{ManualClock, Timestamp}
 
     it(
@@ -230,6 +227,13 @@ tests:
     it("conservative CI sabotage fails an increase unless Cost-OK explains it"):
         fs := MemoryFs::new()
         process := ScriptedProcess::new()
+        for _ in 0..4:
+            process.reply_spawn(
+                "python3",
+                ScriptedChild {
+                    stdout: "{\"cases\":[{\"name\":\"loop\",\"hd\":\"bench/programs/loop/main.hd\",\"audit\":true}]}",
+                },
+            )
         clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
         console := MemoryConsole::new()
         environment := ScriptedEnv::new({})
@@ -241,14 +245,14 @@ tests:
             Console=console,
             Env=environment,
         ):
-            for path in ["/repo/bench/study", "/repo/bench/runtime/progs", "/input"]:
+            for path in ["/repo/bench/programs/loop", "/input"]:
                 assert(create_dir_all!(Path(path)).is_ok())
-            assert(write_text!(Path("/repo/bench/study/loop.hd"), "").is_ok())
+            assert(write_text!(Path("/repo/bench/programs/loop/main.hd"), "").is_ok())
             rows := "part\tside\treason\taction\tcount\nbench\t-\tbuilt\t-\t1\nbench\tapp\tconservative: entry\tretain\t1\n"
-            digests := "bench\tbench/study/loop.hd\t1234567890abcdef\n"
+            digests := "bench\tbench/programs/loop/main.hd\t1234567890abcdef\n"
             assert(write_text!(Path("/input/reasons.tsv"), rows).is_ok())
             assert(write_text!(Path("/input/digests.tsv"), digests).is_ok())
-            actual := read_report(rows, digests, ["bench/study/loop.hd"]).expect("base")
+            actual := read_report(rows, digests, ["bench/programs/loop/main.hd"]).expect("base")
             assert(write_text!(Path("/input/base.json"), measurement(actual)).is_ok())
             let mut values = options(
                 ["--input", "/input", "--output", "/output", "--base", "/input/base.json"],
@@ -268,7 +272,7 @@ tests:
             assert(!run!(Path("/repo"), Path("/work"), values).expect("accepted"))
             values["--base"] = "/missing.json"
             assert(!run!(Path("/repo"), Path("/work"), values).expect("missing base"))
-            assert(process.received().is_empty())
+            assert_equal(process.spawned().len(), 4)
 
     it("conservative options reject missing values and preserve last duplicate"):
         assert(options(["--input"]).is_err())

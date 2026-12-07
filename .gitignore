@@ -69,6 +69,8 @@ website/playground/assets/hd-engine-*.wasm
 *.dll
 *.exe
 *.out
+!bench/**/expected.out
+/bench/programs/_build/
 *.class
 
 # CMake and Make build directories

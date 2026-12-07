@@ -1,7 +1,7 @@
 //! Checked count audit, one run per named program (no timings or full suite).
 //! ```sh
 //! HD_CACHE=target/count-audit cargo run -p hd_driver --features checked-report \
-//! --example count_audit -- bench/study/closures.hd
+//! --example count_audit -- bench/programs/closures/main.hd
 //! ```
 #[cfg(feature = "checked-report")]
 fn main() {
@@ -9,15 +9,15 @@ fn main() {
     use std::io::Write as _;
     let mut programs: Vec<_> = std::env::args().skip(1).collect();
     if programs.is_empty() {
-        for directory in ["bench/study", "bench/runtime/progs"] {
-            programs.extend(
-                std::fs::read_dir(directory)
-                    .expect("bench directory")
-                    .map(|e| e.unwrap().path())
-                    .filter(|p| p.extension().is_some_and(|e| e == "hd"))
-                    .map(|p| p.to_string_lossy().into_owned()),
-            );
-        }
+        programs.extend(
+            hd_testkit::benchmark_paths(std::path::Path::new("."))
+                .unwrap_or_else(|error| {
+                    eprintln!("benchmarks: {error}");
+                    std::process::exit(1)
+                })
+                .into_iter()
+                .map(|p| p.to_string_lossy().into_owned()),
+        );
         programs.sort_stable();
     }
     let store = hd_cache::MemoryStore::default();
@@ -41,6 +41,13 @@ fn audit(program: &str, source: &str, store: &hd_cache::MemoryStore) -> String {
     hd_driver::copy_report_label(program);
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
+    if std::path::Path::new(program).is_file() {
+        sources =
+            hd_testkit::benchmark_sources(std::path::Path::new(program)).unwrap_or_else(|error| {
+                eprintln!("{program}: {error}");
+                std::process::exit(1)
+            });
+    }
     let host = hd_testkit::serial_host(&sources, store);
     let out = hd_driver::build_packages(
         &host,

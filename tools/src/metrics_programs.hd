@@ -62,7 +62,7 @@ pub fn micro_package!(
     name: string,
     as_test: bool,
 ) -> Result[Map[string, string], ToolError] $ FsRead:
-    text := read_text!(root.join("bench/micro/${name.replace("-", "_")}.hd"))
+    text := read_text!(root.join("bench/programs/$name/main.hd"))
         .map_err(fn(error): ToolError.Host("$error"))?
     if !as_test:
         return .Ok({ "hd.toml": manifest("bench"), "src/main.hd": text })

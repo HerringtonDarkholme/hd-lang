@@ -1,115 +1,165 @@
-# Compiler benchmark inputs
+# Benchmarks
 
-These programs exercise the current compiler subset with inputs larger and
-more varied than `examples/`. Run a checked-in case from the repository root:
+| Question | Suite | Command |
+| --- | --- | --- |
+| Runtime, memory and output across languages? | [programs](programs/cases.toml) | `bash scripts/hd-tools.sh bench` |
+| Focused runtime smoke check? | programs tagged `quick` | `bash scripts/hd-tools.sh bench --quick` |
+| One workload or category? | programs | `bash scripts/hd-tools.sh bench --only lru --lang rs,go,js` or `bench --tag string` |
+| Compile-time scaling? | [generated package](compile/generated), [JSON decoder](compile/json-decode) | `bash scripts/hd-tools.sh generate-bench`; `bash scripts/hd-tools.sh json-decode` |
+| Compiler goals and development costs? | [metrics](metrics/README.md) | `pnpm run metrics` |
+| External regex-engine comparison? | [rebar](external/rebar/README.md) | See its setup and runner |
+| Dynamic RC operations or conservative sites? | ownership cost gates below | `bash scripts/hd-tools.sh count-operations`; `bash scripts/hd-tools.sh conservative-sites` |
 
-```sh
-cargo run --release -p hd_command -- bench/tokenizer/main.hd
-```
+The default timing set has sixteen representative workloads. `--quick` selects
+eight smoke workloads. Focused microdiagnostics remain available with `--only`
+or `--tag micro`, and do not extend default runs. The hd target is three minutes end to end. Input sizes are common across
+every language; reference languages may take longer or shorter.
 
-Compare its stdout with the adjacent `expected.out`. The hand-written cases
-are:
+Every runtime workload lives in `programs/<name>/`, with `main.hd`, available
+language ports, `expected.out`, and per-file provenance in `SOURCE.md`.
+Package helper modules stay beside their root. `cases.toml` records tags,
+fixed source input sizes and reference arguments for both tiers. The quick tier
+selects representative smoke workloads and keeps their inputs identical to full, so both
+use the same checked stdout. No language gets a smaller workload.
 
-- `tokenizer`: an integer-encoded tokenizer state machine;
-- `math`: iterative integer kernels;
-- `records`: records crossing a generic helper;
-- `traits`: dispatch through generic trait bounds.
+The harness requires Python 3.11+ for standard-library TOML parsing, Node,
+and a prebuilt Wasmtime-enabled hd (`--hd PATH`; default `target/release/hd`).
+Selected reference languages require their toolchains: `rustc`/Cargo, Go,
+Python or MoonBit (`MOON` overrides `moon`). `--lang hd,rs,go,js,py,mbt` selects
+languages (`--lang py` runs only Python); `--no-refs` runs hd alone. Missing selected tools fail the run.
 
-Generate the fifth case, an exact 10,000-line package spread across four
-nested folders, then run it:
+`--quick` uses V8 and three samples; full defaults to V8 and Wasmtime with five.
+Each sample starts a fresh process. A discarded preflight validates stdout
+before timing, and every measured execution must match `expected.out` too.
+Reports retain medians, spreads, peak RSS, raw stdout/stderr, artifact bytes/formats and build wall time,
+Node/V8 versions and `results.json` under `target/bench` (`--work DIR`).
+`--runs N`, `--engines node,wasmtime`, `--warm-module`, `--checked DIR`,
+`--backend NAME`, and `--python-only` retain focused study modes. Warm-module
+activation is reported separately from process wall time. MoonBit builds its native backend, alongside native Go and Rust.
+Its executable path comes from MoonBit's JSON artifact protocol. All native
+reference build times remain outside process execution samples.
 
-```sh
-bash scripts/hd-tools.sh generate-bench
-(cd bench/generated/out/package && cargo run --release --manifest-path ../../../../Cargo.toml -p hd_command -- run)
-```
+With `HD_WAT=1`, builds emit named WAT beside raw Wasm. V8 builds request
+portable `.wasm`; Wasmtime builds produce native `.cwasm` before timing,
+so its process samples include loading and deserialization, not compilation. `scripts/ir-audit.py WORKDIR` inspects those modules.
 
-Generated sources live under `generated/out/` and are intentionally ignored.
-The generator accepts another output directory as its first argument.
+The LRU and Merkle reference sources are unchanged Hanabi files pinned in their
+`SOURCE.md` records. Cargo manifests are local build metadata. Other existing
+ports are repository-authored; timing-only tails have moved into the harness.
+The tuple-ordering probes print checksums instead of elapsed guest time.
 
-Two Node tools drive the Rust `hd` as a child process:
+## Ownership-Cost Gate
 
-- [`metrics/`](metrics/README.md): the goal-metric scripts
-  (`pnpm run metrics`), judged against the targets in
-  [docs/compiler/goals.md](../docs/compiler/goals.md);
-- [`micro/`](micro/README.md): runtime microbenchmarks of the same programs
-  in hd, Python and Node.
-- [`study/`](../tools/src/bench_study.hd): the runtime suite on the RC backend, below.
+The shared catalogue marks 36 canonical programs with `audit = true`, preserving
+the pre-move study/runtime scope after deduplication. Focused microchecks are
+not silently added to that gate. LRU and Merkle trees are the two new inputs.
 
-## Runtime Suite On The RC Backend
+Two measurements catch ownership-cost regressions: dynamic count operations per
+benchmark program, and static conservative emitted sites per reason. No
+expected number is committed. CI compares each change with its merge base's
+measurement:
 
-`study/` holds eleven benchmark programs, each with a JavaScript, Go and
-Python version that print the same output, and `dyn_iter.hd` with Go and
-Python iterator references.
-The runner also times `runtime/progs`, `micro`, `tokenizer`, `math` and an empty program:
+- **Where the base comes from.** Each Test run on main stores its measurement as
+  the `ownership-costs` artifact. A branch or pull request run reads the one of
+  `git merge-base HEAD origin/main`. If that commit has none (its run was
+  replaced, or the artifact expired), it reads the newest ancestor that has one.
+  If none exists, the run only reports. Nothing is built again to measure the base.
+- **Decreases pass** and are listed in the job summary.
+- **Increases fail** unless a commit since the base measurement has a line
+  `Cost-OK: <reason>`. The summary lists each increase per program and per reason,
+  with the accepted reason.
 
-```sh
-cargo build --release -p hd_command --features wasmtime
-bash scripts/hd-tools.sh bench-study                      # every case, median of 5
-bash scripts/hd-tools.sh bench-study --quick              # hd on V8 only, 3 runs, about a minute
-bash scripts/hd-tools.sh bench-study --only nbody,json    # some cases
-bash scripts/hd-tools.sh bench-study --python-only        # Python only, once each
-```
+Each program and each reason is judged on its own: a cut in one cannot hide a rise
+in another. A new benchmark is reported only; a new conservative reason starts
+from zero, so any site under it is an increase.
 
-With `HD_WAT=1` set, each `hd build` also writes hd's text of the module,
-every function by its hd name, beside the `.wasm`
-(`build/release/NAME.wat`); `scripts/ir-audit.py WORKDIR` then audits the
-programs whose time and size the run reports. It skips the stored
-artifact, so it rebuilds each program.
+## Dynamic count operations
 
-Each study program's input is tuned so hd on V8 runs about 300 ms
-(<https://matklad.github.io/2026/10/05/benchmark-milliseconds.html>):
-long enough that start-up and noise are small, short enough to run
-often. The input is a constant at the top of each source, identical in
-the hd, JavaScript, Go and Python versions. Times are integer
-milliseconds, the median of 5 fresh-process runs after one discarded
-preflight process. The discarded process does not warm the measured Wasm
-modules: each measured process has fresh V8 tier state. `--quick` measures hd on V8 only, 3 runs, no references.
-`--backend B` passes `--backend B` to `hd build`.
+Every study and runtime benchmark runs once with the optimized guest release
+pipeline, the checked runtime, default V8 and seed 0. The table records retains,
+releases, sole-owner tests and their sum, `total`. Counts use decimal strings to
+preserve u64 precision; aggregate totals and deltas keep arbitrary decimal precision.
 
-Each hd program is built with `hd build --release --engine E` and run on
-Node through `host/run.ts` and on wasmtime as `hd FILE.wasm --engine
-wasmtime`, which includes Cranelift's compile. Every process output, including the discarded preflight, is checked
-against the expected stdout and must exit successfully. Times are process wall time, so start-up is
-in them: see the empty program's row. `host/run.ts` is TypeScript, and
-Node strips its types with a Wasm module of its own: about 50 ms of every
-fresh process at the default tier and 350 ms with `--no-liftoff`, which
-compiles that module with TurboFan. Both runners give the hd runs a Node
-compile cache (`NODE_COMPILE_CACHE`) that the discarded run fills, so the
-hd times leave the stripping out. Set it yourself for a manual
-`node --no-liftoff host/run.ts` timing, and run once before timing. Python references use plain CPython
-(`python3`), with no NumPy; a missing interpreter prints a skip note.
-`--python-only` checks the study's fixed expected stdout and measures each
-Python program once, without a warm-up or any hd, Node or Go execution.
-`--no-refs` also uses fixed expected stdout for the study cases, so hd-only
-measurements do not launch a reference to obtain its output.
-
-`--checked PATH` builds each program at a reduced input in checked mode
-(crates/hd_wasm/DESIGN.md §23.24) and prints the retains, releases,
-allocations and heap pages it ran. The CLI has no flag for checked mode,
-so PATH is an `hd` built with two local edits: `Program::packages` in
-`crates/hd_command/src/disk.rs` sets `checked` when `HD_BENCH_CHECKED` is set,
-and `retained()` and `released()` in `lib/std/rt/checked/mod.hd` put
-`allocated()` and `pages()` in the high 32 bits of their results.
-
-### Fresh Processes And Warm Modules
-
-An optional Node measurement compiles each Wasm module once, runs three
-unmeasured activations, then measures fresh hosts and instances of that
-same module in one process:
+Build the native tool in dev mode, then measure:
 
 ```sh
-bash scripts/hd-tools.sh bench-study --quick --only mandelbrot --warm-module
-node --test bench/study/run.test.ts
+CARGO_BUILD_JOBS=2 cargo build -j2 -p hd_driver --example count_ops
+bash scripts/hd-tools.sh count-operations
+bash scripts/hd-tools.sh count-operations --base OLD/actual.json
 ```
 
-The extra table labels fresh-process wall time and warm-module activation
-time separately, with sample counts and the Node/V8 versions. `warmModule` adds the optional measurement to each `results.json` row. Warm-module time
-includes host creation, instantiation, `hd.init`/`hd.poll` and host cleanup;
-it excludes Wasm compilation and Node process startup. Module code and its
-V8 tier state are shared; mutable Wasm globals, memory and host state belong
-to each new instance. Warm-up and measured activations must all produce
-exactly the expected stdout and exit successfully.
+`--base FILE` compares with an earlier run's `actual.json`; `--cost-ok REASON`
+accepts its increases. `--only bench/programs/map-count/main.hd` selects exact paths for a
+focused check. `--output DIR` selects scratch modules, `actual.json` and the
+Markdown summary; `--compiler FILE` selects a prebuilt `count_ops` example. Each
+child program has a 60-second limit and compilation has a ten-minute limit.
+Set `HD_TOOLS_TIME_LIMIT` above the launcher's ten-minute default for longer batches.
 
-Harness tests verify reuse of one compiled module with distinct instances
-and reset mutable globals, and refuse output or status failures beyond the
-discarded preflight.
+The hd task owns compilation, cache validation and reporting; the small
+`host/count-operations.ts` adapter only instantiates V8 and reads its counters.
+Moving that adapter changes the source fingerprint once, so earlier cached
+results miss without being enumerated or deleted. The result-key delimiter
+format and stored JSON schema stay unchanged.
+
+A local run executes only the modules it has not seen. Each program's counts are
+stored under `target/count-ops/results`, named by the digest of the module, the
+program path, the Node version and options, the `host/` sources, including the V8 counter adapter.
+`--no-cache` executes every program; CI always does. A stored result would hide a
+count that changes between runs of identical bytes, and only full runs can catch
+that.
+
+Uniqueness counts cover the executed sole-owner decision in list/map changes,
+list reservation, list-to-string conversion, string growth and erased-box
+extraction. A release's last-owner branch belongs to that release rather than
+an additional uniqueness operation. The existing checked retain/release
+counters count actual operations on heap objects; null/static no-ops and the
+collector's private trial-deletion bookkeeping do not add counts. Unchecked
+builds keep their original loads and comparisons.
+
+Those no-ops still cost something. `No-op calls` counts the retains and
+releases that reached the runtime and found no count: static data or a frame
+slot behind an address only the page table can place. `Skipped by a test` counts
+those a test at the call site turned away (`count_tests.rs`), which cost the
+test, not the call. Both are outside `total`. Their sum is judged per program
+beside `total`, so a cut in one can't pay for a rise in the other.
+
+The stage case [operation-counter-loop.hd](../../crates/hd_driver/tests/cases/counts/operation-counter-loop.hd)
+and its focused driver test execute both loop variants. The extra owner adds
+1,000 retains and 1,000 releases and is an increase for the comparator CI uses.
+
+## Conservative emitted sites
+
+CI also compiles only the study and runtime benchmarks and counts static
+emitted sites by reason, including std and generated runtime bodies. This
+counts the places where a module contains ownership work, independently of
+how often a benchmark executes them. The Rust corpus reader's `bench`
+selection reads no conformance, stage, example or guide files.
+
+```sh
+bash scripts/hd-tools.sh conservative-sites
+bash scripts/hd-tools.sh conservative-sites --base OLD/actual.json
+cd tools && hd test src/conservative_sites.hd && hd test src/conservative_site_files.hd
+```
+
+Only `conservative: ` reasons are judged. Named reasons are deliberate and stay
+visible in the report.
+
+The command forces the optimized guest release pipeline and the complete
+benchmark set, using native dev builds with two workers. A skipped, panicked,
+missing or duplicate benchmark fails the gate. It writes `actual.json`,
+`summary.md` and raw corpus TSVs under `target/conservative-sites`; CI puts
+the reason table in its summary and uploads those artifacts.
+
+`--base FILE` and `--cost-ok REASON` work as above; `--output DIR` chooses scratch
+output. `--input DIR` reuses the corpus TSVs from a completed run, for review
+without compiling again. The comparator tests sabotage the same CI command with
+one extra conservative site and require it to exit unsuccessfully.
+
+## Deduplication
+
+Five historical copies collapse into canonical workloads: integer-map-count
+(also map-count-long), string-add-build (also string-add-output), string-build
+(also string-build-check), string-builder (also string-builder-push), and closures
+(also closure-pipeline). Trip count, a timing wrapper, or print versus assertion
+is not a separate workload. The other focused cases distinguish operations or
+representations, and run only when requested. No custom RC/CoW suite is added.

@@ -17,8 +17,8 @@ use std.time.Clock
 NAME := "size-startup-heap"
 
 pub fn node_once(source: string) -> Result[string, ToolError]:
-    tail := source.find("const times = [];").ok_or(ToolError.Host("not a micro case program"))?
-    .Ok(source.slice(0, tail) + "main();\n")
+    tail := source.find("\nmain();").ok_or(ToolError.Host("not a micro case program"))?
+    .Ok(source.slice(0, tail) + "\nmain();\n")
 
 fn peak!(
     timer: &Timer,
@@ -156,7 +156,7 @@ fn heap!(
                     .Err(error) => measured = .Err(error)
                     .Ok(value) =>
                         file := node_dir.join("$name.mjs")
-                        source := read_text!(root.join("bench/micro/$name.js"))
+                        source := read_text!(root.join("bench/programs/$name/main.js"))
                             .map_err(fn(error): ToolError.Host("$error"))?
                         write_text!(file, node_once(source)?)
                             .map_err(fn(error): ToolError.Host("$error"))?
@@ -216,7 +216,7 @@ pub fn run!(
 tests:
     it("heap Node source keeps main and removes timing loops"):
         assert_equal(
-            node_once("function main() {}\nconst times = [];\n").expect("source"),
+            node_once("function main() {}\nmain();\n").expect("source"),
             "function main() {}\nmain();\n",
         )
         assert(node_once("console.log(1)").is_err())

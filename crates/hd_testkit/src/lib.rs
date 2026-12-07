@@ -327,15 +327,20 @@ mod tests {
     /// and formatting, read in an order that follows the program.
     #[test]
     fn bench_programs_are_byte_identical_under_every_executor() {
-        let progs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/runtime/progs");
+        let progs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/programs");
         // A store per executor: the first program prepares std cold under each.
         let stores = super::EXECUTORS.map(|e| (format!("{e:?}"), MemoryStore::default()));
         let store = |e: Executor| {
             let key = format!("{e:?}");
             &stores.iter().find(|(k, _)| *k == key).expect("executor").1
         };
-        for name in ["closures", "map-count", "nested-display", "task-pipeline"] {
-            let text = std::fs::read_to_string(progs.join(format!("{name}.hd")));
+        for name in [
+            "closures",
+            "integer-map-count",
+            "nested-display",
+            "task-pipeline",
+        ] {
+            let text = std::fs::read_to_string(progs.join(format!("{name}/main.hd")));
             let mut src = MemorySources::default();
             src.insert("main.hd", &text.expect("read"));
             let same = determinism_matrix(&|e| wasm_on(store(e), &src, "main", e));
@@ -348,3 +353,115 @@ mod stdlib;
 pub use stdlib::{
     demote_module_doc, engine_file, engine_wasm, serial_host, std_library, std_sources,
 };
+
+/// Runtime roots in the unified benchmark corpus, in deterministic order.
+pub fn benchmark_paths(root: &std::path::Path) -> std::io::Result<Vec<std::path::PathBuf>> {
+    use hd_base::SliceSort as _;
+    #[derive(serde::Deserialize)]
+    struct Catalogue {
+        cases: Vec<Case>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Case {
+        hd: std::path::PathBuf,
+        #[serde(default)]
+        audit: bool,
+    }
+    // cost: parse the catalogue once, then one root-file probe per selected
+    // program and O(n log n) sorting; helper modules are not separate roots.
+    let text = std::fs::read_to_string(root.join("bench/programs/cases.toml"))?;
+    let catalogue: Catalogue = toml::from_str(&text)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+    let mut paths = Vec::new();
+    for case in catalogue.cases.into_iter().filter(|case| case.audit) {
+        let path = root.join(case.hd);
+        if path.file_name().is_none_or(|name| name != "main.hd") || !path.is_file() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("audit benchmark is not a program root: {}", path.display()),
+            ));
+        }
+        paths.push(path);
+    }
+    paths.sort_stable();
+    Ok(paths)
+}
+
+/// Read one benchmark package, including its hd helper modules.
+pub fn benchmark_files(path: &std::path::Path) -> std::io::Result<Vec<(String, String)>> {
+    use hd_base::SliceSort as _;
+    if path.file_name().is_none_or(|name| name != "main.hd") {
+        return Ok(vec![("main.hd".into(), std::fs::read_to_string(path)?)]);
+    }
+    let Some(root) = path.parent() else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "benchmark has no parent",
+        ));
+    };
+    let mut sources = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    // cost: each source directory/file once, then O(f log f) sorting by path;
+    // a worklist bounds native stack use.
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(directory)? {
+            let entry = entry?;
+            let file = entry.path();
+            if entry.file_type()?.is_dir() {
+                pending.push(file);
+            } else if file.extension().is_some_and(|ext| ext == "hd") {
+                let relative = file.strip_prefix(root).map_err(std::io::Error::other)?;
+                sources.push((
+                    relative.to_string_lossy().replace('\\', "/"),
+                    std::fs::read_to_string(&file)?,
+                ));
+            }
+        }
+    }
+    sources.sort_stable_by(|left, right| left.0.cmp(&right.0));
+    Ok(sources)
+}
+
+/// Build in-memory sources for a complete benchmark package.
+pub fn benchmark_sources(path: &std::path::Path) -> std::io::Result<hd_project::MemorySources> {
+    let mut sources = hd_project::MemorySources::default();
+    for (name, text) in benchmark_files(path)? {
+        sources.insert(&name, &text);
+    }
+    Ok(sources)
+}
+
+#[cfg(test)]
+mod benchmark_tests {
+    #[test]
+    fn standalone_programs_keep_the_main_module_name() -> std::io::Result<()> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/core.hd");
+        let files = super::benchmark_files(&path)?;
+        assert_eq!(
+            files,
+            vec![("main.hd".into(), std::fs::read_to_string(path)?)]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn benchmark_roots_are_sorted_and_packages_include_helpers() -> std::io::Result<()> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let paths = super::benchmark_paths(&root)?;
+        assert_eq!(
+            paths.len(),
+            36,
+            "preserve the deduplicated study/runtime scope"
+        );
+        assert!(paths.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(
+            paths
+                .iter()
+                .all(|path| path.file_name().is_some_and(|name| name == "main.hd"))
+        );
+        let package = super::benchmark_files(&root.join("bench/programs/records/main.hd"))?;
+        assert!(package.iter().any(|(name, _)| name == "main.hd"));
+        assert!(package.iter().any(|(name, _)| name == "domain/readings.hd"));
+        Ok(())
+    }
+}

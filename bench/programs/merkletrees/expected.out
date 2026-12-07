@@ -1,0 +1,8 @@
+stretch tree of depth 16	 root hash: 65536 check: true
+32768	 trees of depth 4	 root hash sum: 524288
+8192	 trees of depth 6	 root hash sum: 524288
+2048	 trees of depth 8	 root hash sum: 524288
+512	 trees of depth 10	 root hash sum: 524288
+128	 trees of depth 12	 root hash sum: 524288
+32	 trees of depth 14	 root hash sum: 524288
+long lived tree of depth 15	 root hash: 32768 check: true

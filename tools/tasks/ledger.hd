@@ -69,7 +69,7 @@ fn run!(
     started := monotonic()
     root := repository_root!()?
     hd := compiler!(root, options.hd)?
-    bench_files := corpus!(root, ["bench/study/*.hd", "bench/runtime/progs/*.hd"], false)?
+    bench_files := corpus!(root, ["bench/programs/*/main.hd"], false)?
     bench := measure!(hd, root, bench_files, true)?
     stage_files := corpus!(
         root,

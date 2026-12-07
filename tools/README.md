@@ -60,7 +60,7 @@ release mode, matching the task launcher.
 `generate-bench` creates the 10,000-line benchmark package:
 
 ```sh
-bash scripts/hd-tools.sh generate-bench # default output: bench/generated/out/package
+bash scripts/hd-tools.sh generate-bench # default output: bench/compile/generated/out/package
 ```
 
 An explicit output directory is resolved from the launcher's invocation

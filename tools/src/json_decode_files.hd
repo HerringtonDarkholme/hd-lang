@@ -71,7 +71,7 @@ pub fn compare!(
 ) -> Result[string, ToolError] $ FsRead + FsWrite + Process + Clock:
     using! old_dir = temp_dir!("json-decode-base-").map_err(fn(error): ToolError.Host("$error"))?
     using! new_dir = temp_dir!("json-decode-new-").map_err(fn(error): ToolError.Host("$error"))?
-    source := root.join("bench/json-decode")
+    source := root.join("bench/compile/json-decode")
     old := build!(source, old_dir.path, base)?
     now := build!(source, new_dir.path, next)?
     let mut samples = Samples::new()
@@ -120,9 +120,11 @@ tests:
         clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
         process.reply_status("base", .Ok(7))
         $.with(FsRead=fs, FsWrite=fs, Process=process, Clock=clock):
-            assert(create_dir_all!(Path("/repo/bench/json-decode")).is_ok())
+            assert(create_dir_all!(Path("/repo/bench/compile/json-decode")).is_ok())
             for file in ["hd.toml", "main.hd", "types20.hd"]:
-                assert(write_text!(Path("/repo/bench/json-decode").join(file), file).is_ok())
+                assert(
+                    write_text!(Path("/repo/bench/compile/json-decode").join(file), file).is_ok(),
+                )
             assert(compare!(Path("/repo"), "base", "new", 2.0, Path("/caller")).is_err())
             commands := process.received_status()
             assert_equal(commands.len(), 1)

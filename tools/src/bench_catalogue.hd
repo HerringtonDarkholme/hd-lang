@@ -1,0 +1,52 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_capture.{run as capture}
+use pkg.metrics_process.HdCommand
+use std.encoding.Deserialize
+use std.encoding.json.decode
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+
+@derive(Deserialize)
+pub struct Case:
+    pub audit: bool = false
+    pub name: string
+    pub hd: string = ""
+    pub js: string? = .None
+    pub go: string? = .None
+    pub rust: string? = .None
+    pub referenceArgs: List[string] = []
+    pub py: string? = .None
+    pub expected: string? = .None
+    pub tags: List[string] = []
+    pub quick: List[string] = []
+    pub full: List[string] = []
+    pub quickInput: string = ""
+    pub fullInput: string = ""
+    pub jsMain: bool = false
+    pub mbt: string? = .None
+
+@derive(Deserialize)
+pub struct Catalogue:
+    pub cases: List[Case]
+
+## Read the one benchmark catalogue with Python's standard TOML parser.
+pub fn load!(root: Path) -> Result[Catalogue, ToolError] $ Process + Clock:
+    # cost: one bounded parser process and O(catalogue bytes) decoding per invocation.
+    argv := [
+        "python3",
+        "-c",
+        "import json,sys,tomllib; print(json.dumps(tomllib.load(open(sys.argv[1], 'rb'))))",
+        string(root.join("bench/programs/cases.toml")),
+    ]
+    output := capture!(&HdCommand { argv, display: argv.join(" ") }, [], root, [], seconds=20)?
+    if output.timed_out || output.status != .Some(0):
+        return .Err(.Host(output.stderr + output.stdout))
+    decode::[Catalogue](output.stdout).map_err(fn(error): ToolError.Host("$error"))
+
+## Ownership gates retain the pre-move study/runtime scope after deduplication.
+pub fn audit_paths!(root: Path) -> Result[List[string], ToolError] $ Process + Clock:
+    catalogue := load!(root)?
+    let mut paths = [for item in catalogue.cases if item.audit => item.hd]
+    paths.sort()
+    .Ok(paths)

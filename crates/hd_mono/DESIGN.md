@@ -817,7 +817,7 @@ or without origins, so both write the same bytes. The keys are content
 hashes, so the result does not depend on threads.
 
 Cost: one walk of every body and one map entry per function. On
-`bench/json-decode` the release module drops from 731 functions and
+`bench/compile/json-decode` the release module drops from 731 functions and
 218,930 bytes to 515 functions and 198,344 bytes, and Link takes 1.5 ms
 more (57.0 to 58.5 ms); wall time is unchanged.
 

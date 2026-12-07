@@ -169,16 +169,7 @@ fn scan(counts: &mut Census, source: string, letter: &Regex) -> Result[void, Too
     .Ok(())
 
 fn roots() -> List[string]:
-    [
-        "bench/study",
-        "bench/runtime/progs",
-        "bench/micro",
-        "bench/math",
-        "bench/records",
-        "bench/tokenizer",
-        "bench/traits",
-        "examples",
-    ]
+    ["bench/programs", "examples"]
 
 ## Count the same fixed source corpus and literal forms as the TS census.
 pub fn census!(root: Path) -> Result[Census, ToolError] $ FsRead:
@@ -192,7 +183,7 @@ pub fn census!(root: Path) -> Result[Census, ToolError] $ FsRead:
     # cost: one read/scan per source, O(bytes + paths log paths), as the reference.
     for path in paths.sorted():
         source := read_text!(Path(path)).map_err(fn(error): ToolError.Host("$error"))?
-        if path.contains("/bench/micro/") && source.starts_with("# @dump:"):
+        if path.contains("/bench/programs/") && source.starts_with("# @dump:"):
             continue
         scan(&mut result, source, &letter)?
     .Ok(result)
@@ -237,9 +228,13 @@ tests:
             root := Path("repo")
             for directory in roots():
                 assert(create_dir_all!(root.join(directory)).is_ok())
-            assert(write_text!(root.join("bench/study/one.hd"), "\"abc\"\n").is_ok())
-            assert(symlink!(Path("../bench/study/one.hd"), root.join("examples/alias.hd")).is_ok())
-            assert(symlink!(Path("../study"), root.join("bench/micro/alias")).is_ok())
+            assert(write_text!(root.join("bench/programs/one.hd"), "\"abc\"\n").is_ok())
+            assert(
+                symlink!(Path("../bench/programs/one.hd"), root.join("examples/alias.hd")).is_ok(),
+            )
+            assert(
+                symlink!(Path("../bench/programs"), root.join("examples/directory-alias")).is_ok(),
+            )
             assert_equal(files!(root).expect("ordinary files").len(), 1)
             assert_equal(files!(root, follow_symlinks=true).expect("follow aliases").len(), 3)
             report := census!(root).expect("census").report()
@@ -255,7 +250,8 @@ tests:
             for directory in roots():
                 assert(create_dir_all!(root.join(directory)).is_ok())
             assert(
-                write_text!(root.join("bench/micro/audit.hd"), "# @dump: wat\n\"skip\"\n").is_ok(),
+                write_text!(root.join("bench/programs/audit.hd"), "# @dump: wat\n\"skip\"\n")
+                    .is_ok(),
             )
             assert(write_text!(root.join("examples/kept.hd"), "# @dump: wat\n\"keep\"\n").is_ok())
             result := census!(root).expect("census")

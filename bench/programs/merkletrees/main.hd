@@ -1,0 +1,73 @@
+# Port of hanabi1224/Programming-Language-Benchmarks, algorithm/merkletrees.
+# MIT; upstream sources and licence are recorded in refs/hanabi/README.md.
+# Follow the Go interface-based tree: cached mutable hashes and dynamic children.
+DEPTH := +15
+
+trait Node:
+    fn cal_hash(&mut self) -> void
+    fn hash(&self) -> i64
+    fn check(&self) -> bool
+
+struct Leaf:
+    value: i64
+    cached: i64?
+
+impl Node for Leaf:
+    fn cal_hash(&mut self) -> void:
+        if self.cached.is_none():
+            self.cached = .Some(self.value)
+
+    fn hash(&self) -> i64:
+        self.cached.unwrap_or(-1)
+
+    fn check(&self) -> bool:
+        self.cached.is_some()
+
+struct Branch:
+    left: *mut dyn Node
+    right: *mut dyn Node
+    cached: i64?
+
+impl Node for Branch:
+    fn cal_hash(&mut self) -> void:
+        if self.cached.is_none():
+            self.left.cal_hash()
+            self.right.cal_hash()
+            self.cached = .Some(self.left.hash() + self.right.hash())
+
+    fn hash(&self) -> i64:
+        self.cached.unwrap_or(-1)
+
+    fn check(&self) -> bool:
+        self.cached.is_some() && self.left.check() && self.right.check()
+
+# cost: linear in allocated tree nodes; call depth is at most DEPTH + 2.
+fn create(depth: i32) -> *mut dyn Node:
+    if depth > 0:
+        box(Branch { left: create(depth - 1), right: create(depth - 1), cached: .None })
+    else:
+        box(Leaf { value: 1, cached: .None })
+
+pub fn main() -> void $ Console:
+    max_depth := if DEPTH < 6: +6 else: DEPTH
+    stretch_depth := max_depth + 1
+    stretch := create(stretch_depth)
+    stretch.cal_hash()
+    println(
+        "stretch tree of depth $stretch_depth\t root hash: ${stretch.hash()} check: ${stretch.check()}",
+    )
+    long_lived := create(max_depth)
+    let depth = +4
+    while depth <= max_depth:
+        iterations := +1 << u32(max_depth - depth + 4)
+        let sum = 0i64
+        for _ in 0..iterations:
+            tree := create(depth)
+            tree.cal_hash()
+            sum += tree.hash()
+        println("$iterations\t trees of depth $depth\t root hash sum: $sum")
+        depth += 2
+    long_lived.cal_hash()
+    println(
+        "long lived tree of depth $max_depth\t root hash: ${long_lived.hash()} check: ${long_lived.check()}",
+    )

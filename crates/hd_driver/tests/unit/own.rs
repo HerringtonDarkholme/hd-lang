@@ -16,11 +16,11 @@ mod owned_cache_tests {
     /// Programs over much of std: JSON and serde, maps, sorting, strings,
     /// closures, tasks and trait values.
     const PROGRAMS: [&str; 5] = [
-        include_str!("../../../../bench/study/json.hd"),
-        include_str!("../../../../bench/runtime/progs/map-count.hd"),
-        include_str!("../../../../bench/runtime/progs/task-pipeline.hd"),
-        include_str!("../../../../bench/runtime/progs/string-builder.hd"),
-        include_str!("../../../../bench/runtime/progs/plugins.hd"),
+        include_str!("../../../../bench/programs/json/main.hd"),
+        include_str!("../../../../bench/programs/integer-map-count/main.hd"),
+        include_str!("../../../../bench/programs/task-pipeline/main.hd"),
+        include_str!("../../../../bench/programs/string-builder/main.hd"),
+        include_str!("../../../../bench/programs/plugins/main.hd"),
     ];
 
     /// Serially and on a pool of four: a build counts what its passes do

@@ -50,7 +50,7 @@ fn compile_goal(
 
 #[test]
 fn instruction_origins_survive_nbody_advance_and_leave_bytes_unchanged() {
-    let source = include_str!("../../../../bench/study/nbody.hd");
+    let source = include_str!("../../../../bench/programs/nbody/main.hd");
     let store = MemoryStore::default();
     for target in [EngineTarget::V8, EngineTarget::Wasmtime] {
         for level in [OptLevel::Dev, OptLevel::Optimized] {

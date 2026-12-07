@@ -1,0 +1,15 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_worker.Worker
+use std.encoding.Serialize
+use std.encoding.json.{Json, to_json}
+
+@derive(Serialize)
+struct Request:
+    op: string
+    path: string = ""
+
+pub fn ask!(worker: &mut Worker, op: string, path: string = "") -> Result[Json, ToolError]:
+    reply := worker.request!(to_json(Request { op, path }))?
+    if (error := reply.get("error").and_then(fn(value): value.as_text())).is_some():
+        return .Err(.Host(error.expect("V8 error")))
+    .Ok(reply)

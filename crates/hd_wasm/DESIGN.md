@@ -1081,7 +1081,7 @@ Each operation implements collection value semantics (§15.2;
   then the hash-filtered probe, fused in the one `map_lookup` helper.
   User-defined hash/equality operations keep their call sequence and
   ownership handling. Small tables are not scanned before hashing (as Go's
-  `runtime_fast32.go` does): on the `bench/runtime` map workloads that
+  `runtime_fast32.go` does): on the `bench/programs` map workloads that
   moved wasmtime's counted instructions by under 0.1 per lookup.
 - **Literals and puts.** A literal makes a table with room for its
   entries and puts each in source order (`expr.map.order`). A put of an

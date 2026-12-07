@@ -1044,8 +1044,8 @@ mod instantiation_chain_tests {
     /// components at a time, emit each instance on a module of its own and
     /// merge them in order, and a release build cleans up the linked
     /// functions and puts their count calls behind tests, on the pool's
-    /// threads (#2383): `bench/json-decode`, with recursive components and
-    /// generic instances, and `bench/study/dyn_iter.hd`, whose trait
+    /// threads (#2383): `bench/compile/json-decode`, with recursive components and
+    /// generic instances, and `bench/programs/dyn-iter/main.hd`, whose trait
     /// objects' vtables the merge emits again in order, link to the same
     /// bytes on one thread and on eight.
     #[test]

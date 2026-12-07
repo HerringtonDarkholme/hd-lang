@@ -1,9 +1,8 @@
 //! Compile the named programs for the checked operation-count gate.
 //! ```sh
-//! cargo run -p hd_driver --example count_ops -- target/count-ops/modules bench/study/closures.hd
+//! cargo run -p hd_driver --example count_ops -- target/count-ops/modules bench/programs/closures/main.hd
 //! ```
 use hd_driver::{BuildProfile, Goal, OptLevel, Packages};
-use hd_project::MemorySources;
 
 fn main() {
     let mut arguments = std::env::args().skip(1);
@@ -11,11 +10,11 @@ fn main() {
     std::fs::create_dir_all(&directory).expect("create count modules directory");
     let store = hd_cache::MemoryStore::default();
     for (index, program) in arguments.enumerate() {
-        let mut sources = MemorySources::default();
-        sources.insert(
-            "main.hd",
-            &std::fs::read_to_string(&program).expect("benchmark source"),
-        );
+        let sources =
+            hd_testkit::benchmark_sources(std::path::Path::new(&program)).unwrap_or_else(|error| {
+                eprintln!("{program}: {error}");
+                std::process::exit(1)
+            });
         let host = hd_testkit::serial_host(&sources, &store);
         let out = hd_driver::build_packages(
             &host,

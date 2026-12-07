@@ -19,8 +19,7 @@
 //!
 //! The parts: `conformance` (runtime cases of `spec/conformance`), `stage`
 //! (every crate's `tests/cases`), `examples`, `tour` and `guide` (hd blocks
-//! of `website/tour` and `website/guide`), `bench` (`bench/study`,
-//! `bench/runtime/progs`). std's bodies are the `std` side of each part. A
+//! of `website/tour` and `website/guide`), `bench` (`bench/programs`). std's bodies are the `std` side of each part. A
 //! module that does not build is counted as skipped.
 
 use std::collections::BTreeMap;
@@ -211,28 +210,21 @@ fn modules() -> Vec<Module> {
 fn benchmarks() -> Vec<Module> {
     let r = root();
     let mut out = Vec::new();
-    for dir in ["bench/study", "bench/runtime/progs"] {
-        let mut v = Vec::new();
-        let Ok(rd) = std::fs::read_dir(r.join(dir)) else {
-            continue;
-        };
-        v.extend(
-            rd.flatten()
-                .map(|e| e.path())
-                .filter(|p| p.extension().is_some_and(|x| x == "hd")),
-        );
-        v.sort_stable();
-        for p in v {
-            out.push(Module {
-                part: "bench",
-                name: rel(&p),
-                files: vec![(
-                    "main.hd".into(),
-                    std::fs::read_to_string(&p).expect("bench"),
-                )],
-                program: true,
-            });
-        }
+    let paths = hd_testkit::benchmark_paths(&r).unwrap_or_else(|error| {
+        eprintln!("benchmark corpus: {error}");
+        std::process::exit(1)
+    });
+    for p in paths {
+        let files = hd_testkit::benchmark_files(&p).unwrap_or_else(|error| {
+            eprintln!("{}: {error}", p.display());
+            std::process::exit(1)
+        });
+        out.push(Module {
+            part: "bench",
+            name: rel(&p),
+            files,
+            program: true,
+        });
     }
     out
 }

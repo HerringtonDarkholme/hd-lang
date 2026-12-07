@@ -10,7 +10,7 @@ use pkg.generated_source.generate
 pub fn main!() -> ExitCode $ Args + Env + Sys + FsWrite + Console:
     values := args()
     requested := if values.is_empty():
-        Path(env("HD_TOOLS_ROOT").unwrap_or("..")).join("bench/generated/out/package")
+        Path(env("HD_TOOLS_ROOT").unwrap_or("..")).join("bench/compile/generated/out/package")
     else:
         invocation_directory().join(values[0])
     root := match absolute(requested):

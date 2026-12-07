@@ -1514,8 +1514,8 @@ Changes since v0.0.7.
 - hd doc follows pub use: one re-export index for lookup, links, pages and the std reference (#2571) (`8d8721c1c`).
 - Add the ordered Command.envs builder (`bcfb6a170`).
 - Merge remote-tracking branch 'origin/main' into lane/2571-doc-reexports (`fe6fd8723`).
-- bench/rebar: a rebar engine runner for std.regex, with batched samples (#2528) (`d265419d8`).
-- bench/rebar: one second per benchmark and engine, so a run fits ten minutes (`03459a24b`).
+- bench/external/rebar: a rebar engine runner for std.regex, with batched samples (#2528) (`d265419d8`).
+- bench/external/rebar: one second per benchmark and engine, so a run fits ten minutes (`03459a24b`).
 - Merge remote-tracking branch 'origin/main' into lane/2528-rebar (`3b504d772`).
 - Metrics: package std beside the measured compiler (`3b19666a3`).
 - Known failure: host File vtables reject Read's inherited defaults (#2573) (`591a0b210`).
@@ -5458,7 +5458,7 @@ Changes since v0.0.3.
 
 - Integrate known RC block starts with cycle eligibility (`6c8ac494d`).
 
-### [#648](https://github.com/HerringtonDarkholme/hd-lang/issues/648) Bench: add Python references to bench/study
+### [#648](https://github.com/HerringtonDarkholme/hd-lang/issues/648) Bench: add Python references to bench/programs
 
 - Add CPython references to the runtime study benchmarks (`d8da4d939`).
 
@@ -5522,9 +5522,9 @@ Changes since v0.0.3.
 
 - Add focused layout and count views for stage fixtures (`708b1e011`).
 
-### [#674](https://github.com/HerringtonDarkholme/hd-lang/issues/674) Bench: retune bench/study to ~300 ms per program, report ms
+### [#674](https://github.com/HerringtonDarkholme/hd-lang/issues/674) Bench: retune bench/programs to ~300 ms per program, report ms
 
-- Retune bench/study to about 300 ms per program, report integer ms (`bdca9abb7`).
+- Retune bench/programs to about 300 ms per program, report integer ms (`bdca9abb7`).
 
 ### [#675](https://github.com/HerringtonDarkholme/hd-lang/issues/675) Stage fixtures: TypeScript-style cases and generated baselines
 
@@ -12792,7 +12792,7 @@ Changes since v0.0.3.
 - Server SDK: regenerate the server schema for Console write_sync (`15f0018a4`).
 - println is allowed in defer and non-entry init: update check-script and write-hd (`97243a7f8`).
 - compiler-tests: pick the bench run count by purpose (`69367d5bf`).
-- bench/runtime: take --runs N (`0e0067726`).
+- bench/programs: take --runs N (`0e0067726`).
 - Expose borrowed checked views to lint analysis (`6c0e6e609`).
 - Register lint checks on analysis events (`c17b6b757`).
 - Finish lint policy and source suppression (`946ab281f`).
@@ -13125,7 +13125,7 @@ Changes since v0.0.3.
 - Move floating helpers into std.num (`9a7a93bee`).
 - Coalesce all function sizes (`f02cff980`).
 - Lower float helpers to Wasm instructions (`2fdfa1174`).
-- Benchmark float power in bench/micro (`c2b2b70df`).
+- Benchmark float power in bench/programs (`c2b2b70df`).
 - Web compiler size gate: cap at the 2 MB ceiling (`5a2da2e24`).
 - Inliner: build explicit copies bottom-up in dev (`8f593ff25`).
 - Inliner: honor nested explicit hints past auto limit (`beee5a557`).

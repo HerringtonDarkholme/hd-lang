@@ -993,7 +993,7 @@ and each direct call of a `@cold` function goes through the function
 table, so V8 does not copy it either
 ([`annot.inline.cold`](../../spec/lang/14-annotations.md#r-annot.inline.cold)).
 
-The limit was chosen on the bench/study and bench/runtime programs
+The limit was chosen on the bench/programs and bench/programs programs
 against JavaScript on three V8 tiers. At 12, spectral_norm's `a(i, j)`
 stays a call (262 to 543 ms with `--liftoff-only`); 20 adds bytes and no
 run time. Allowing reference parameters takes setter-shaped matmul from 41
@@ -1007,7 +1007,7 @@ function that only wraps a call of a leaf is then a leaf too and is
 copied in turn; a generic function and an impl method count at the
 instance the call names, so `apply[Double]`, whose body is
 `s.step(x)`, becomes `Double.step`'s arithmetic, and a loop over
-`apply(double, x)` calls nothing (bench/runtime/progs/trait-dispatch).
+`apply(double, x)` calls nothing (bench/programs/trait-dispatch).
 A function on the way down is never copied into itself or into a callee
 it reaches, and a function that calls itself, or that the walk finds on
 a cycle of calls, is copied nowhere, so recursion stays a call. A callee that outgrows the
