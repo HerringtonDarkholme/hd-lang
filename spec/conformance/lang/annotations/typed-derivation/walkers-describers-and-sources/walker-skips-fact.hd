@@ -67,11 +67,7 @@ struct Record:
     cached: Cached
 
 enum Event:
-    Hit(
-        count: i32,
-        @skip()
-        cached: Cached,
-    )
+    Hit(count: i32, @skip() cached: Cached)
 
 impl Write for Event by Structure
 

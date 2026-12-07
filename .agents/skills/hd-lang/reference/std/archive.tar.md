@@ -59,14 +59,8 @@ pub enum TarError:
     UnexpectedEnd
     InsecurePath(name: string)
     SizeMismatch(name: string, expected: u64)
-    Io(
-        @from
-        error: IoError,
-    )
-    Fs(
-        @from
-        error: FsError,
-    )
+    Io(@from error: IoError)
+    Fs(@from error: FsError)
 ```
 
 Why a tar stream could not be read or written.

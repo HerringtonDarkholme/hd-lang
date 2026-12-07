@@ -9,19 +9,12 @@ enum FsError:
 @error
 enum ConfigError:
     @error("cannot load $name")
-    Load(
-        name: string,
-        @source
-        error: FsError,
-    )
+    Load(name: string, @source error: FsError)
 
 @error
 enum AppError:
     @error("start failed")
-    Start(
-        @source
-        error: ConfigError,
-    )
+    Start(@source error: ConfigError)
 
 @error("disk full")
 struct DiskError:
@@ -30,11 +23,7 @@ struct DiskError:
 @error
 enum SaveError:
     @error("cannot save $path")
-    Write(
-        path: string,
-        @source
-        error: DiskError,
-    )
+    Write(path: string, @source error: DiskError)
 
 tests:
     use std.testing.{assert, assert_equal}

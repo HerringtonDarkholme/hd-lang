@@ -21,19 +21,9 @@ impl Deserialize for Event by Structure:
 
 @derive(Serialize, Deserialize, Eq, Debug)
 enum Choice:
-    Direct(
-        @unix_seconds()
-        Timestamp,
-    )
-    Named(
-        @unix_seconds()
-        at: Timestamp,
-    )
-    Pair(
-        @unix_seconds()
-        Timestamp,
-        i32,
-    )
+    Direct(@unix_seconds() Timestamp)
+    Named(@unix_seconds() at: Timestamp)
+    Pair(@unix_seconds() Timestamp, i32)
 
 pub fn main() -> void:
     for seconds in [-1000i64, -1, 0, 1, 1000]:

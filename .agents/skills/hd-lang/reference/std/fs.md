@@ -661,10 +661,7 @@ See [std-fs.helper.copy](spec/std/fs.md#r-std-fs.helper.copy).
 
 ```hd
 pub enum CopyTreeError:
-    Fs(
-        @from
-        error: FsError,
-    )
+    Fs(@from error: FsError)
     DestinationInsideSource(from: Path, to: Path)
 ```
 

@@ -86,10 +86,7 @@ pub enum CompressError:
     ChecksumMismatch
     UnexpectedEnd
     TooLarge(limit: usize)
-    Io(
-        @from
-        error: IoError,
-    )
+    Io(@from error: IoError)
 ```
 
 Why compressed data could not be decoded.

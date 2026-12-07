@@ -12,10 +12,7 @@ enum FirstError:
 @error
 enum WrappedError:
     @error("wrapped")
-    Wrapped(
-        @source
-        source: FirstError,
-    )
+    Wrapped(@source source: FirstError)
 
 type LoadError = FirstError | WrappedError
 

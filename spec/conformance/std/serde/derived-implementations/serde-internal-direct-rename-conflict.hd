@@ -6,8 +6,7 @@ use std.encoding.{Rename, Serialize, tag}
 @tag("kind")
 enum Message:
     Text(
-        @Rename { name: "kind" }
-        value: string, # diagnostic: enum-tag-name-conflict
+        @Rename { name: "kind" } value: string, # diagnostic: enum-tag-name-conflict
     )
 
 pub fn main() -> void:

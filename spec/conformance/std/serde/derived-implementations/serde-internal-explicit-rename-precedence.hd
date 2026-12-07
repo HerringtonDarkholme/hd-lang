@@ -6,8 +6,7 @@ use std.meta.Structure
 @tag("kind")
 enum Message:
     Text(
-        @rename("kind")
-        value: string, # diagnostic: enum-tag-name-conflict
+        @rename("kind") value: string, # diagnostic: enum-tag-name-conflict
     )
 
 impl Serialize for Message by Structure:

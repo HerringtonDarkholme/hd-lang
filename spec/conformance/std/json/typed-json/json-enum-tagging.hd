@@ -142,20 +142,14 @@ impl ReplacedTagging by Structure:
 @derive(Serialize, Deserialize)
 @tag("t", content="c")
 enum AdjacentSkipped:
-    Only(
-        @skip()
-        i32,
-    )
+    Only(@skip() i32)
 
 fn explicit_wire_name() -> Rename:
     Rename { name: "wire" }
 
 @tag("t", content="c")
 enum AdjacentExplicitRename:
-    Value(
-        @explicit_wire_name()
-        user_id: i32,
-    )
+    Value(@explicit_wire_name() user_id: i32)
 
 impl Serialize for AdjacentExplicitRename by Structure:
     Self += [rename_all(.CamelCase)]

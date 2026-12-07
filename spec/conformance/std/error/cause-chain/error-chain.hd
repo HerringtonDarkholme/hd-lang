@@ -8,19 +8,12 @@ struct DiskError:
 @error
 enum SaveError:
     @error("cannot save $path")
-    Write(
-        path: string,
-        @source
-        error: DiskError,
-    )
+    Write(path: string, @source error: DiskError)
 
 @error
 enum SyncError:
     @error("sync failed")
-    Save(
-        @from
-        error: SaveError,
-    )
+    Save(@from error: SaveError)
 
 fn messages(errors: List[*dyn Error]) -> List[string]:
     errors.map(fn(error) -> string: (*error).to_string())

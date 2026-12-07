@@ -8,10 +8,7 @@ struct YamlError:
 @error
 enum RuleError:
     @error("bad utils")
-    Utils(
-        @from
-        error: YamlError,
-    )
+    Utils(@from error: YamlError)
     @error("bad rule")
     Rule(
         @from # diagnostic: overlapping-impl

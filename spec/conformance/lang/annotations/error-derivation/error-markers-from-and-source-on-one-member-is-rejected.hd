@@ -7,7 +7,6 @@ struct DiskError:
 enum AppError:
     @error("$cause")
     Disk(
-        @from
-        @source # diagnostic: invalid-error-marker
+        @from @source # diagnostic: invalid-error-marker
         cause: DiskError,
     )

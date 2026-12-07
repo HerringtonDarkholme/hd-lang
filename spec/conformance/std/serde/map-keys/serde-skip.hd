@@ -78,22 +78,12 @@ struct CombinedFacts:
 
 @derive(Serialize, Deserialize)
 enum PositionalSkip:
-    Static(
-        @skip()
-        NeverRead,
-    )
-    Pair(
-        i32,
-        @skip()
-        NeverRead,
-    )
+    Static(@skip() NeverRead)
+    Pair(i32, @skip() NeverRead)
 
 @derive(Serialize)
 enum NamedSkip:
-    Named(
-        @skip()
-        hidden: NeverRead,
-    )
+    Named(@skip() hidden: NeverRead)
 
 tests:
     use std.testing.{assert, assert_equal}

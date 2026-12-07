@@ -27,10 +27,7 @@ impl Serialize for PerView by Structure:
 
 @derive(Serialize, Deserialize)
 enum Choice:
-    Payload(
-        @skip_none()
-        value: i32?,
-    )
+    Payload(@skip_none() value: i32?)
 
 tests:
     use std.testing.assert_equal

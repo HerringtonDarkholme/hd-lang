@@ -8,8 +8,5 @@ struct Description:
 fn description(text: string) -> Description:
     Description { text: text }
 
-fn get_user(
-    @description("User identifier")
-    id: UserId,
-) -> User:
+fn get_user(@description("User identifier") id: UserId) -> User:
     User {}

@@ -8,11 +8,7 @@ struct DiskError:
 @error
 enum SaveError:
     @error("cannot save $path")
-    Write(
-        path: string,
-        @source
-        error: DiskError,
-    )
+    Write(path: string, @source error: DiskError)
 
 @error("other")
 struct OtherError:

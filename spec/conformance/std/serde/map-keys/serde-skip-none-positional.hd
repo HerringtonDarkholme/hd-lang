@@ -4,7 +4,4 @@ use std.encoding.{Serialize, skip_none}
 
 @derive(Serialize) # diagnostic: member-not-derivable
 enum Choice:
-    Payload(
-        @skip_none()
-        i32?,
-    )
+    Payload(@skip_none() i32?)

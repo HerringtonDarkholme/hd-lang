@@ -74,15 +74,8 @@ struct Cached: pass
 
 @derive(Included)
 enum Skipped:
-    Static(
-        @skip()
-        Cached,
-    )
-    Pair(
-        i32,
-        @skip()
-        Cached,
-    )
+    Static(@skip() Cached)
+    Pair(i32, @skip() Cached)
 
 pub fn main() -> void $ Console:
     record := Record::counts().variants[0]

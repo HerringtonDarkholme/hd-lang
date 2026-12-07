@@ -6,6 +6,5 @@ use std.encoding.{Serialize, rename, tag}
 @tag("kind")
 enum Invalid:
     Value(
-        @rename("kind")
-        payload: i32, # diagnostic: enum-tag-name-conflict
+        @rename("kind") payload: i32, # diagnostic: enum-tag-name-conflict
     )

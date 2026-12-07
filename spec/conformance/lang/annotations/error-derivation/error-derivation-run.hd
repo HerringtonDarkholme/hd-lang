@@ -37,27 +37,13 @@ struct YamlError:
 @error
 enum LoadError:
     @error("cannot read $path")
-    Read(
-        path: string,
-        @source
-        error: FsError,
-    )
+    Read(path: string, @source error: FsError)
     @error("cannot open $path")
-    Open(
-        path: string,
-        @source
-        error: FsError?,
-    )
+    Open(path: string, @source error: FsError?)
     @error("bad config")
-    Yaml(
-        @from
-        error: YamlError,
-    )
+    Yaml(@from error: YamlError)
     @error(transparent)
-    Fs(
-        @from
-        error: FsError,
-    )
+    Fs(@from error: FsError)
 
 @error(transparent)
 struct PublicError:

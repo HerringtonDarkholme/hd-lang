@@ -77,14 +77,8 @@ pub enum ZipError:
     Mismatch(name: string)
     TooLarge(name: string, limit: usize)
     InsecurePath(name: string)
-    Io(
-        @from
-        error: IoError,
-    )
-    Fs(
-        @from
-        error: FsError,
-    )
+    Io(@from error: IoError)
+    Fs(@from error: FsError)
 ```
 
 Why a zip could not be read or written.

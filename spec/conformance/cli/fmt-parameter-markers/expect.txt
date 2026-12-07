@@ -1,0 +1,12 @@
+# cli.fmt.width.fit and grammar.enum.payload-decorator: a payload member's
+# marker stays on its member's line, and its list breaks only by width; a
+# field's or a declaration's decorator keeps a line of its own.
+run: hd fmt inputs/markers.input
+same-text: inputs/markers.input want/markers.hd
+run: hd check want/markers.hd
+run: hd fmt inputs/markers.input
+same-text: inputs/markers.input want/markers.hd
+run: hd fmt --check inputs/markers.input
+stdout-json: []
+run: hd want/markers.hd
+stdout: markers ok

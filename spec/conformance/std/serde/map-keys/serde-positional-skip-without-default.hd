@@ -7,7 +7,4 @@ struct Cached:
 
 @derive(Deserialize) # diagnostic: omitted-member-without-default
 enum Record:
-    CachedValue(
-        @skip()
-        Cached,
-    )
+    CachedValue(@skip() Cached)

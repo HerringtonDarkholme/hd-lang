@@ -17,8 +17,5 @@ impl Item by Structure:
 fn label(text: string) -> Label:
     Label { text: text }
 
-fn ship(
-    @label("count")
-    count: i32,
-) -> i32:
+fn ship(@label("count") count: i32) -> i32:
     count

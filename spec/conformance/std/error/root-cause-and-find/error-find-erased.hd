@@ -8,11 +8,7 @@ struct DiskError:
 @error
 enum SaveError:
     @error("cannot save $path")
-    Write(
-        path: string,
-        @source
-        error: DiskError,
-    )
+    Write(path: string, @source error: DiskError)
 
 fn load() -> Result[string, *dyn Error]:
     .Err(box(SaveError.Write("notes.txt", DiskError { free: 7 })))

@@ -9,8 +9,7 @@ struct DiskError:
 enum SaveError:
     @error("two sources")
     Both(
-        @source
-        first: DiskError,
+        @source first: DiskError,
         @source # diagnostic: invalid-error-marker
         second: DiskError,
     )

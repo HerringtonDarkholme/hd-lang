@@ -9,16 +9,9 @@ struct DiskError:
 @error
 enum RepoError:
     @error("cannot write $path")
-    Write(
-        path: string,
-        @source
-        error: DiskError?,
-    )
+    Write(path: string, @source error: DiskError?)
     @error(transparent)
-    Disk(
-        @from
-        error: DiskError,
-    )
+    Disk(@from error: DiskError)
 
 @error("sync failed")
 struct SyncError:

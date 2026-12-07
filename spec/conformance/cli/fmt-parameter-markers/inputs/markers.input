@@ -1,0 +1,27 @@
+use std.encoding.{Serialize, rename}
+use std.fs.FsError
+
+@error
+pub enum LoadError:
+    @error("cannot read $path")
+    Read(
+        path: string,
+        @source
+        error: FsError,
+    )
+    @error("bad file")
+    File(@from    error: FsError)
+
+@derive(Serialize)
+enum Event:
+    Moved(to: string, @rename("why") reason: string)
+    Renamed(original_name_that_is_rather_long: string, replacement_name_that_is_long: string, @rename("why") explanation: string)
+
+@derive(Serialize)
+struct Account:
+    id: i64
+    @rename("mail")
+    email: string
+
+pub fn main() -> void $ Console:
+    println("markers ok")
