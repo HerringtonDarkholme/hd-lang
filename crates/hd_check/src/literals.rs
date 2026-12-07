@@ -19,35 +19,6 @@ use crate::expr::{normalize_line_endings, strip_piece};
 
 pub(crate) use hd_resolve::literal::{decimal_digits, radix_digits, split_suffix};
 
-/// Built-in duration units (`types.literal.duration.std-type`).
-/// The `std.time` function of the duration suffix `name` and its scale in
-/// milliseconds.
-fn duration_scale(known: &hd_resolve::KnownItems, name: &str) -> Option<(DefId, u64)> {
-    let [ms, s, min, h] = known.duration_suffix;
-    Some(match name {
-        "ms" => (ms, 1),
-        "s" => (s, 1_000),
-        "min" => (min, 60_000),
-        "h" => (h, 3_600_000),
-        _ => return None,
-    })
-}
-
-/// An exact, whole-millisecond replacement for a decimal fraction.
-/// Integer arithmetic keeps the suggested spelling independent of float rounding.
-fn duration_fraction(digits: &str, scale: u64) -> Option<u128> {
-    let digits = digits.replace('_', "");
-    let (whole, fraction) = digits.split_once('.')?;
-    let denominator = 10u128.checked_pow(u32::try_from(fraction.len()).ok()?)?;
-    let numerator = whole
-        .parse::<u128>()
-        .ok()?
-        .checked_mul(denominator)?
-        .checked_add(fraction.parse::<u128>().ok()?)?
-        .checked_mul(u128::from(scale))?;
-    (numerator % denominator == 0).then_some(numerator / denominator)
-}
-
 /// Primitive names are reserved for type suffixes, never user suffix functions.
 pub(crate) fn primitive_suffix(name: &str) -> Option<Prim> {
     Prim::ALL.into_iter().find(|p| p.name() == name)
@@ -110,64 +81,28 @@ impl Ck<'_, '_> {
         kind: u8,
         want: Option<Ty>,
     ) -> StageResult<(Ref, Ty)> {
-        let duration = (kind == LITERAL_SUFFIX)
-            .then(|| duration_scale(self.cx.names.known, name))
-            .flatten()
-            .filter(|&(unit, _)| {
-                self.scope_literal_fn(name, kind)
-                    .is_none_or(|def| def == unit)
-            });
-        let item = if let Some((suffix, scale)) = duration {
-            let text = self.cx.src.text(self.cx.src.first(n));
-            let digits = split_suffix(text).0;
-            if !decimal_digits(digits) {
-                let msg = format!("duration literal `{text}` needs a whole decimal integer");
-                let Some(millis) =
-                    duration_fraction(digits, scale).filter(|&m| m <= i64::MAX as u128)
-                else {
-                    self.err(Code::TypeMismatch, n, &msg);
-                    return Ok(self.poison(n));
-                };
-                let fixed = format!("{millis}ms");
-                self.err(Code::TypeMismatch, n, &format!("{msg}; write `{fixed}`"));
-                let span = self.cx.src.token_span(self.cx.src.first(n));
-                let title = format!("write `{fixed}`");
-                self.diags
-                    .add_fix(&title, hd_diag::FixSafety::Exact, &[(span, &fixed)]);
-                return Ok(self.poison(n));
-            }
-            let count = digits.replace('_', "").parse::<u64>().ok();
-            if count
-                .and_then(|v| v.checked_mul(scale))
-                .is_none_or(|v| i64::try_from(v).is_err())
-            {
-                self.err(
-                    Code::IntegerLiteralRange,
-                    n,
-                    "duration literal exceeds 9223372036854775807 milliseconds",
-                );
-                return Ok(self.poison(n));
-            }
-            self.cx.lookup.item(suffix)
-        } else {
-            let sym = self.cx.names.syms.intern(name);
-            if self.is_poison_name(name) {
-                return Ok(self.poison(n));
-            }
-            let Some(b) = self.cx.scope_at(self.at).lookup(sym) else {
-                let msg = format!(
-                    "`{name}` is not defined{}",
-                    hd_resolve::iface::numeric_type_hint(name)
-                );
-                self.err(Code::UnknownName, n, &msg);
-                return Ok(self.poison(n));
-            };
-            let def = DefId::from_raw(b.value);
-            (b.kind == BindingKind::Item)
-                .then(|| self.cx.lookup.item(def))
-                .flatten()
-                .filter(|item| item.fn_attrs().is_some_and(|a| a.literal_fn == kind))
+        let sym = self.cx.names.syms.intern(name);
+        if self.is_poison_name(name) {
+            return Ok(self.poison(n));
+        }
+        let Some(b) = self.cx.scope_at(self.at).lookup(sym) else {
+            // A std suffix such as `ms` is imported like any other name,
+            // so the message offers its `use` (`expr.suffix.user-call`).
+            let hint = self.import_hint(name);
+            let msg = format!(
+                "`{name}` is not defined{}{}",
+                hd_resolve::iface::numeric_type_hint(name),
+                hint.text
+            );
+            self.err(Code::UnknownName, n, &msg);
+            hint.add_fix(&self.cx.src, self.diags);
+            return Ok(self.poison(n));
         };
+        let def = DefId::from_raw(b.value);
+        let item = (b.kind == BindingKind::Item)
+            .then(|| self.cx.lookup.item(def))
+            .flatten()
+            .filter(|item| item.fn_attrs().is_some_and(|a| a.literal_fn == kind));
         let Some(item) = item else {
             let (code, name_of, what) = if kind == LITERAL_SUFFIX {
                 (
@@ -190,22 +125,6 @@ impl Ck<'_, '_> {
         let r = self.call_item(item, &[], &args, n, false, want);
         self.lit_arg = None;
         r
-    }
-
-    /// The function `name` names in scope when it is a literal function of
-    /// `kind`. A marked `ms`, `s`, `min` or `h` shadows its duration unit,
-    /// and any other binding of that name leaves the unit alone
-    /// (`types.literal.duration.shadow`, `types.literal.duration.unmarked`).
-    /// One scope lookup, as the ordinary suffix path makes.
-    fn scope_literal_fn(&mut self, name: &str, kind: u8) -> Option<DefId> {
-        let sym = self.cx.names.syms.intern(name);
-        let b = self.cx.scope_at(self.at).lookup(sym)?;
-        let def = DefId::from_raw(b.value);
-        (b.kind == BindingKind::Item)
-            .then(|| self.cx.lookup.item(def))
-            .flatten()
-            .is_some_and(|item| item.fn_attrs().is_some_and(|a| a.literal_fn == kind))
-            .then_some(def)
     }
 
     /// A number literal's type meeting a trait value type is its default.

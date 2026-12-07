@@ -267,9 +267,6 @@ pub struct KnownItems {
     pub termination: DefId,
     /// `std.rt.entry.host_provider`, which shares a host provider object.
     pub host_provider: DefId,
-    /// The duration literal functions `ms`, `s`, `min` and `h` of
-    /// `std.time`, in that order.
-    pub duration_suffix: [DefId; 4],
     // std.iter, std.convert, std.error
     pub iterator: DefId,
     pub iterable: DefId,
@@ -640,12 +637,6 @@ impl KnownItems {
             rename_case: item("std.encoding.serde", "RenameCase"),
             termination: item("std.process", "Termination"),
             host_provider: item(ENTRY_MODULE, "host_provider"),
-            duration_suffix: [
-                item("std.time", "ms"),
-                item("std.time", "s"),
-                item("std.time", "minutes"),
-                item("std.time", "h"),
-            ],
             iterator: item("std.iter", "Iterator"),
             iterable: item("std.iter", "Iterable"),
             from: item("std.convert", "From"),
