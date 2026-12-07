@@ -9,8 +9,9 @@ mod owned_cache_tests {
     use hd_intern::{PathTable, ShardedInterner};
     use hd_types::InternPool;
 
-    use crate::support::build_at;
-    use hd_driver::testing::{stored_bodies_verified, verify_stored_bodies};
+    use crate::support::build_on;
+    use hd_driver::Packages;
+    use hd_driver::testing::verify_stored_bodies;
 
     /// Programs over much of std: JSON and serde, maps, sorting, strings,
     /// closures, tasks and trait values.
@@ -22,58 +23,133 @@ mod owned_cache_tests {
         include_str!("../../../../bench/runtime/progs/plugins.hd"),
     ];
 
-    fn build(store: &MemoryStore, text: &str, profile: BuildProfile) -> hd_driver::Output {
-        build_at(store, text, profile, hd_base::OptLevel::Dev)
+    /// Serially and on a pool of four: a build counts what its passes do
+    /// on any thread, so no count depends on which thread runs a pass.
+    const JOBS: [Option<usize>; 2] = [None, Some(4)];
+
+    fn build(
+        store: &MemoryStore,
+        text: &str,
+        profile: BuildProfile,
+        jobs: Option<usize>,
+    ) -> hd_driver::Output {
+        verified_build(store, text, profile, jobs, false)
     }
 
-    /// Every std body these programs own is stored once per profile, its
+    /// A dev build; with `verify`, one that verifies the ownership passes'
+    /// output in any compiler (`Packages::verify_own`), as a compiler with
+    /// debug assertions verifies every build's.
+    fn verified_build(
+        store: &MemoryStore,
+        text: &str,
+        profile: BuildProfile,
+        jobs: Option<usize>,
+        verify: bool,
+    ) -> hd_driver::Output {
+        let packages = Packages {
+            build_profile: profile,
+            level: hd_base::OptLevel::Dev,
+            verify_own: verify,
+            ..Packages::default()
+        };
+        build_on(store, text, &packages, jobs)
+    }
+
+    /// Every std body these programs own is verified in its elaborated
+    /// form by the build that makes it and stored once per profile, its
     /// wire form decodes into another run's tables and encodes back to the
     /// same bytes, and a later build takes each from the store, whose
     /// owned verifier accepts it.
     #[test]
     fn every_std_body_owned_form_round_trips() {
-        let store = MemoryStore::default();
-        for profile in [BuildProfile::Checked, BuildProfile::Release] {
-            for text in PROGRAMS {
-                build(&store, text, profile);
-            }
-        }
-        let owned: Vec<Hash128> = store
-            .drain_new()
-            .into_iter()
-            .filter_map(|(kind, key)| (kind == EntryKind::Owned).then_some(key))
-            .collect();
-        assert!(owned.len() > 380, "{} owned std bodies", owned.len());
-        // A store with only the owned bodies: the builds below check, collect
-        // and link again, and take every std body from it.
-        let warm = MemoryStore::default();
-        for key in &owned {
-            let entry = store.get(EntryKind::Owned, key).expect("stored");
-            let (_, sections) = hd_cache::decode_entry(&entry).expect("an entry");
-            let wire = sections[1].1;
-            let (pool, paths, syms) = (
-                InternPool::new(),
-                PathTable::new(),
-                ShardedInterner::default(),
-            );
-            // Other IDs than the writer's run.
-            paths.item("zzz", "a", "b");
-            let body = hd_tir::wire::read_body(wire, &pool, &paths, &syms).expect("decodes");
-            let again = hd_tir::wire::write_body(&body, &pool, &paths, &syms).expect("encodes");
-            assert_eq!(wire, &again[..], "{key:?}");
-            warm.put(EntryKind::Owned, key, &entry);
-        }
         verify_stored_bodies();
-        let mut hits = 0;
-        for profile in [BuildProfile::Checked, BuildProfile::Release] {
-            for text in PROGRAMS {
-                let out = build(&warm, text, profile);
-                assert_eq!(out.counters.misses.get("owned"), None);
-                hits += out.counters.hits.get("owned").copied().unwrap_or(0);
+        for jobs in JOBS {
+            let store = MemoryStore::default();
+            let mut made = 0;
+            for profile in [BuildProfile::Checked, BuildProfile::Release] {
+                let (mut owned, mut verified) = (0, 0);
+                for text in PROGRAMS {
+                    let out = verified_build(&store, text, profile, jobs, true);
+                    owned += out.counters.miss("owned");
+                    verified += out.counters.elaborated_verified;
+                }
+                // Each body a verifying cold build owns, once, after its
+                // last lowering.
+                assert_eq!(verified, owned, "{profile:?} at {jobs:?} jobs");
+                made += owned;
+            }
+            assert!(made > 380, "{made} bodies owned cold at {jobs:?} jobs");
+            let owned: Vec<Hash128> = store
+                .drain_new()
+                .into_iter()
+                .filter_map(|(kind, key)| (kind == EntryKind::Owned).then_some(key))
+                .collect();
+            assert!(owned.len() > 380, "{} owned std bodies", owned.len());
+            // A store with only the owned bodies: the builds below check,
+            // collect and link again, and take every std body from it.
+            let warm = MemoryStore::default();
+            for key in &owned {
+                let entry = store.get(EntryKind::Owned, key).expect("stored");
+                let (_, sections) = hd_cache::decode_entry(&entry).expect("an entry");
+                let wire = sections[1].1;
+                let (pool, paths, syms) = (
+                    InternPool::new(),
+                    PathTable::new(),
+                    ShardedInterner::default(),
+                );
+                // Other IDs than the writer's run.
+                paths.item("zzz", "a", "b");
+                let body = hd_tir::wire::read_body(wire, &pool, &paths, &syms).expect("decodes");
+                let again = hd_tir::wire::write_body(&body, &pool, &paths, &syms).expect("encodes");
+                assert_eq!(wire, &again[..], "{key:?}");
+                warm.put(EntryKind::Owned, key, &entry);
+            }
+            // Verifying as the cold builds did: whether a build verifies
+            // its owned forms is part of their key.
+            let (mut hits, mut checked) = (0, 0);
+            for profile in [BuildProfile::Checked, BuildProfile::Release] {
+                for text in PROGRAMS {
+                    let out = verified_build(&warm, text, profile, jobs, true);
+                    assert_eq!(out.counters.misses.get("owned"), None);
+                    hits += out.counters.hit("owned");
+                    checked += out.counters.stored_verified;
+                }
+            }
+            assert_eq!(checked, hits, "at {jobs:?} jobs");
+            assert!(hits >= owned.len());
+        }
+    }
+
+    /// A build verifies each body's elaborated form when it verifies the
+    /// ownership passes: a checked or `verify_own` build in any compiler,
+    /// and every build in one with debug assertions. Any other build
+    /// verifies none, in either profile: `BuildProfile::Checked` selects
+    /// checked arithmetic, not a checked build.
+    #[test]
+    fn only_a_verifying_build_verifies_elaborated_bodies() {
+        let text = include_str!("programs/owned-cache/uniq-list-into-list.hd");
+        for jobs in JOBS {
+            for profile in [BuildProfile::Checked, BuildProfile::Release] {
+                for (checked, verify_own) in [(false, false), (false, true), (true, false)] {
+                    let packages = Packages {
+                        build_profile: profile,
+                        level: hd_base::OptLevel::Dev,
+                        checked,
+                        verify_own,
+                        ..Packages::default()
+                    };
+                    let out = build_on(&MemoryStore::default(), text, &packages, jobs);
+                    let owned = out.counters.miss("owned");
+                    let verifies = checked || verify_own || cfg!(debug_assertions);
+                    assert!(owned > 0);
+                    assert_eq!(
+                        out.counters.elaborated_verified,
+                        if verifies { owned } else { 0 },
+                        "{profile:?}, checked {checked}, verify_own {verify_own}, {jobs:?} jobs"
+                    );
+                }
             }
         }
-        assert_eq!(stored_bodies_verified(), Some(hits));
-        assert!(hits >= owned.len());
     }
 
     /// A body that moves its parameter before every way out keeps no flag
@@ -86,10 +162,11 @@ mod owned_cache_tests {
             include_str!("programs/owned-cache/uniq-list-into-list.hd"),
             include_str!("programs/owned-cache/base64-decode.hd"),
         ];
-        for text in PROGRAMS {
+        verify_stored_bodies();
+        for (text, jobs) in PROGRAMS.into_iter().flat_map(|t| JOBS.map(|j| (t, j))) {
             let store = MemoryStore::default();
             for profile in [BuildProfile::Checked, BuildProfile::Release] {
-                build(&store, text, profile);
+                build(&store, text, profile, jobs);
             }
             let warm = MemoryStore::default();
             for (kind, key) in store.drain_new() {
@@ -97,15 +174,15 @@ mod owned_cache_tests {
                     warm.put(kind, &key, &store.get(kind, &key).expect("stored"));
                 }
             }
-            verify_stored_bodies();
-            let mut hits = 0;
+            let (mut hits, mut checked) = (0, 0);
             for profile in [BuildProfile::Checked, BuildProfile::Release] {
-                let out = build(&warm, text, profile);
+                let out = build(&warm, text, profile, jobs);
                 assert_eq!(out.counters.misses.get("owned"), None);
-                hits += out.counters.hits.get("owned").copied().unwrap_or(0);
+                hits += out.counters.hit("owned");
+                checked += out.counters.stored_verified;
             }
             assert!(hits > 0);
-            assert_eq!(stored_bodies_verified(), Some(hits));
+            assert_eq!(checked, hits, "at {jobs:?} jobs");
         }
     }
 
@@ -141,19 +218,20 @@ mod owned_cache_tests {
     /// makes one at a time do not grow with the bodies `main` reaches.
     #[test]
     fn stored_bodies_callees_are_probed_ahead() {
-        let serial = |wide| {
-            let store = MemoryStore::default();
-            build(&store, &fan_out(wide, 1), BuildProfile::Checked);
-            hd_driver::testing::count_serial_probes();
-            let out = build(&store, &fan_out(wide, 2), BuildProfile::Checked);
-            assert_eq!(
-                out.counters.misses.get("owned"),
-                Some(&1),
-                "only `main` misses"
-            );
-            hd_driver::testing::serial_probes().expect("counted")
-        };
-        assert_eq!(serial(4), serial(8));
+        for jobs in JOBS {
+            let serial = |wide| {
+                let store = MemoryStore::default();
+                build(&store, &fan_out(wide, 1), BuildProfile::Checked, jobs);
+                let out = build(&store, &fan_out(wide, 2), BuildProfile::Checked, jobs);
+                assert_eq!(
+                    out.counters.misses.get("owned"),
+                    Some(&1),
+                    "only `main` misses"
+                );
+                out.counters.owned_serial_probes
+            };
+            assert_eq!(serial(4), serial(8), "at {jobs:?} jobs");
+        }
     }
 }
 

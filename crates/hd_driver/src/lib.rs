@@ -1998,6 +1998,10 @@ struct Run<'a> {
     own_text: Mutex<std::collections::BTreeMap<String, OwnText>>,
     /// The items emitted glue calls by name ([`Run::glue_items`]).
     glue_items: OnceLock<hd_base::HashSet<DefId>>,
+    /// The checks a test armed on the thread that started this run,
+    /// which every thread of the run reads (`own::test_hooks`).
+    #[cfg(feature = "testing")]
+    armed: std::sync::Arc<own::test_hooks::Armed>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -3306,6 +3310,8 @@ fn build_packages_inner(
         tir_text: Mutex::new(std::collections::BTreeMap::new()),
         own_text: Mutex::new(std::collections::BTreeMap::new()),
         glue_items: OnceLock::new(),
+        #[cfg(feature = "testing")]
+        armed: own::test_hooks::armed(),
         table,
         module_nodes,
     });
