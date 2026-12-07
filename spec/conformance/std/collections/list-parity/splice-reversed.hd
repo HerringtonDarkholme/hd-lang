@@ -1,0 +1,5 @@
+# test: checked List parity bounds
+
+pub fn main() -> void:
+    let mut items = [1, 2]
+    _ := items.splice(2..1, [3]) # panic: index-out-of-bounds

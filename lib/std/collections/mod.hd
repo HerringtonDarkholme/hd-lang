@@ -18,7 +18,7 @@ pub use std.collections.uniq_map.{
     UniqMapDrain,
     UniqMapIntoIter,
 }
-pub use std.collections.list.{counts, ListDrain}
+pub use std.collections.list.{counts, ListDrain, ListSplice, ChunksExact}
 pub use std.collections.span.{Span, SpanMut, SpanIter}
 pub use std.collections.map.{MapKeys, MapValues, MapDrain}
 pub use std.collections.view.{ListView, ListViewIter}

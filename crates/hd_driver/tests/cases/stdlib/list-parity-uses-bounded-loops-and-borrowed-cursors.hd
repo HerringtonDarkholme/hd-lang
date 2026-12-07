@@ -1,0 +1,27 @@
+# @dump: own wat stdout
+# @build: dev | checked | release
+# expected: ordinary hd loops and borrowed cursor cleanup; no new primitive,
+# one cached key per original element and logarithmic search probes.
+
+fn compact(items: &mut List[string]) -> void:
+    items.dedup_by_key(fn(item): item.len())
+
+fn search(items: &List[usize], value: usize) -> Result[usize, usize]:
+    items.binary_search_by_key(&value, fn(item): *item)
+
+fn replace(items: &mut List[string]) -> string:
+    for removed in items.splice(1..3, ["new"]):
+        return removed
+    "empty"
+
+pub fn main() -> void $ Console:
+    let mut items = ["aa", "ab", "bbb", "cc"]
+    saved := items
+    compact(&mut items)
+    println(debug(items))
+    println(debug(saved))
+    println(debug(search(&[1, 3, 5], 4)))
+    println(replace(&mut items))
+    println(debug(items))
+    for chunk in saved.chunks_exact(2):
+        println(debug(chunk.to_list()))

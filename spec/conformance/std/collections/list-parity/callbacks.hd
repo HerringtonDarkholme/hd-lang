@@ -1,0 +1,102 @@
+# test: List callbacks retain their readonly once-per-element contract
+# expect: test
+# Spec std/collections: std-collections.helper.callback-sequence-order.
+# Spec std/collections: std-collections.list.is-sorted-by-key, std-collections.list.position, std-collections.list.min-by, std-collections.list.max-by, std-collections.list.dedup-by-key, std-collections.list.dedup-key-once.
+
+@derive(Eq, Debug)
+struct Entry:
+    key: usize
+    name: string
+
+@derive(Eq)
+struct Key:
+    value: usize
+
+tests:
+    it("dedup caches the last kept key and preserves snapshot values"):
+        let mut items = ["aa", "ab", "bbb", "cc", "dd"]
+        saved := items
+        let mut visited: List[string] = []
+        items.dedup_by_key(fn(x):
+            visited.push(*x)
+            Key { value: x.len() }
+        )
+        assert_equal(items, ["aa", "bbb", "cc"])
+        assert_equal(visited, saved)
+        assert_equal(saved, ["aa", "ab", "bbb", "cc", "dd"])
+        let mut empty: List[usize] = []
+        let calls: usize = 0
+        empty.dedup_by_key(fn(x):
+            calls += 1
+            *x
+        )
+        assert_equal(calls, 0)
+        empty.push(8)
+        empty.dedup_by_key(fn(x):
+            calls += 1
+            *x
+        )
+        assert_equal(calls, 1)
+
+    it("stateful dedup keys run once in source order"):
+        let mut items = [10, 20, 30, 40, 50]
+        let calls: usize = 0
+        items.dedup_by_key(fn(x):
+            calls += 1
+            (calls - 1) / 2
+        )
+        assert_equal(items, [10, 30, 50])
+        assert_equal(calls, 5)
+
+    it("key sortedness caches keys and stops on a failed pair"):
+        items := ["a", "bb", "cc", "ddd", "e"]
+        let mut visited: List[string] = []
+        assert(
+            !items.is_sorted_by_key(fn(x):
+                visited.push(*x)
+                x.len()
+            )
+        )
+        assert_equal(visited, items)
+        visited.clear()
+        assert(
+            !["bbb", "a", "cc"].is_sorted_by_key(fn(x):
+                visited.push(*x)
+                x.len()
+            )
+        )
+        assert_equal(visited, ["bbb", "a"])
+        let empty: List[string] = []
+        assert(empty.is_sorted_by_key(fn(x): x.len()))
+        assert(![1.0, 0.0 / 0.0].is_sorted_by_key(fn(x): *x))
+
+    it("position short circuits and extrema keep the approved ties"):
+        items := [
+            Entry { key: 2, name: "first" },
+            Entry { key: 1, name: "low" },
+            Entry { key: 2, name: "last" },
+        ]
+        let calls: usize = 0
+        assert_equal(
+            items.position(fn(x):
+                calls += 1
+                x.key == 1
+            ),
+            .Some(1),
+        )
+        assert_equal(calls, 2)
+        assert_equal(items.position(fn(x): x.key == 9), .None)
+        let mut pairs: List[(string, string)] = []
+        assert_equal(
+            items.min_by(fn(a, b):
+                pairs.push((a.name, b.name))
+                a.key.cmp(&b.key)
+            ),
+            .Some(items[1]),
+        )
+        assert_equal(pairs, [("first", "low"), ("low", "last")])
+        assert_equal(items.max_by(fn(a, b): a.key.cmp(&b.key)), .Some(items[2]))
+        assert_equal([items[0], items[2]].min_by(fn(a, b): a.key.cmp(&b.key)), .Some(items[0]))
+        let empty: List[Entry] = []
+        assert_equal(empty.min_by(fn(a, b): a.key.cmp(&b.key)), .None)
+        assert_equal(empty.max_by(fn(a, b): a.key.cmp(&b.key)), .None)

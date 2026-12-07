@@ -319,6 +319,61 @@ These methods use the existing list primitives and preserve value copying:
 > `append` reads its source before clearing it, so two box aliases
 > naming the same list leave that list empty.
 
+### List Search And Range Helpers
+
+These methods retain the borrowing callback and snapshot conventions of `List`:
+
+| Item | Signature |
+| --- | --- |
+| unordered removal | `swap_remove(&mut self, index: usize) -> T` |
+| replacement | `splice['a, I < ?Copy & Iterable[T]](&'a mut self, range: Range[usize], items: I) -> ListSplice[T, I, 'a]` |
+| generated growth | `resize_with[F < ?Copy & FnMut() -> T](&mut self, len: usize, make: F) -> void` |
+| sortedness, `T < PartialOrd` | `is_sorted(&self) -> bool` |
+| keyed sortedness | `is_sorted_by_key[K < PartialOrd, F < ?Copy & FnMut(&T) -> K](&self, key: F) -> bool` |
+| prefix and suffix, `T < Eq` | `starts_with(&self, prefix: &List[T]) -> bool`; `ends_with(&self, suffix: &List[T]) -> bool` |
+| binary search | `binary_search_by[F < ?Copy & FnMut(&T) -> Ordering](&self, compare: F) -> Result[usize, usize]` |
+| keyed binary search | `binary_search_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&self, value: &K, key: F) -> Result[usize, usize]` |
+| partition boundary | `partition_point[F < ?Copy & FnMut(&T) -> bool](&self, test: F) -> usize` |
+| first match | `position[F < ?Copy & FnMut(&T) -> bool](&self, test: F) -> usize?` |
+| comparator extrema | `min_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&self, compare: F) -> T?`; `max_by` with the same signature |
+| keyed compaction | `dedup_by_key[K < Eq, F < ?Copy & FnMut(&T) -> K](&mut self, key: F) -> void` |
+| exact chunks | `chunks_exact(&self, size: usize) -> ChunksExact[T]` |
+
+1. r[std-collections.list.swap-remove] `swap_remove(index)` returns the indexed element and replaces it with the last element, shortening the list without preserving order.
+2. r[std-collections.list.swap-remove-bounds] An index at least the list length panics. Panic: `index-out-of-bounds`.
+3. r[std-collections.list.swap-remove-cost] `swap_remove` takes constant time on unique storage; a shared list first copies its elements.
+4. r[std-collections.list.splice] `splice(range, items)` returns a non-copyable `ListSplice` yielding the removed elements, with the same range bounds and panic as `drain`.
+5. r[std-collections.list.splice-drop] Dropping the splice discards unvisited removed elements, consumes the replacement in order, and restores the original tail after the replacement.
+6. r[std-collections.list.splice-borrow] `ListSplice` holds the mutable receiver borrow until dropped, and leaves other copies of the list unchanged.
+7. r[std-collections.list.splice-cursor] `ListSplice` implements `Iterator[T]`, `DoubleEndedIterator[T]` and `ExactSizeIterator[T]` over the remaining removed elements.
+8. r[std-collections.list.resize-with] `resize_with(len, make)` truncates when shortening, or calls `make()` once per appended element until the length is `len`.
+9. r[std-collections.list.is-sorted] `is_sorted()` returns whether every adjacent pair is nondecreasing under `PartialOrd`; an empty or singleton list returns true.
+10. r[std-collections.list.is-sorted-by-key] `is_sorted_by_key(key)` tests successive keys for nondecreasing order, calling `key` once per visited element from left to right.
+11. r[std-collections.list.is-sorted-unordered] Both sortedness methods return false at an unordered pair and stop at the first failing pair.
+12. r[std-collections.list.starts-with] `starts_with(prefix)` returns whether the list begins with every element of `prefix`, using `Eq` in list order.
+13. r[std-collections.list.ends-with] `ends_with(suffix)` returns whether the list ends with every element of `suffix`, using `Eq` in list order.
+14. r[std-collections.list.prefix-suffix-empty] An empty prefix or suffix matches every list, and a longer prefix or suffix cannot match.
+15. r[std-collections.list.binary-search-by] On a list ordered by `compare(element)`, `binary_search_by` returns `.Ok(index)` at equality or `.Err(index)` at the insertion position.
+16. r[std-collections.list.binary-search-by-key] `binary_search_by_key(value, key)` searches an ascending key sequence by comparing each probed `key(element)` with `value`.
+17. r[std-collections.list.search-probe-order] Binary searches and `partition_point` call callbacks in search order, at most once per probe, with O(log n) probes.
+18. r[std-collections.list.search-duplicates] A binary search may return any matching index when keys compare equal.
+19. r[std-collections.list.partition-point] For a true prefix followed by a false suffix, `partition_point(test)` returns the length of the true prefix.
+20. r[std-collections.list.search-precondition] A search whose ordering or partition precondition is false may return an incorrect result, but remains within the list bounds.
+21. r[std-collections.list.position] `position(test)` returns the first matching index in `.Some`, stopping there, or `.None` when no element matches.
+22. r[std-collections.list.min-by] `min_by(compare)` returns the first minimum, or `.None` for an empty list, comparing the current best with each subsequent element.
+23. r[std-collections.list.max-by] `max_by(compare)` returns the last maximum, or `.None` for an empty list, comparing the current best with each subsequent element.
+24. r[std-collections.list.dedup-by-key] `dedup_by_key(key)` keeps each consecutive equal-key run's first element, comparing each key with the last kept key.
+25. r[std-collections.list.dedup-key-once] Keyed compaction calls `key` exactly once per original element in list order and leaves other list copies unchanged.
+26. r[std-collections.list.chunks-exact] `chunks_exact(size)` returns a lazy, copyable snapshot cursor yielding consecutive read-only `ListView[T]` values of exactly `size` elements.
+27. r[std-collections.list.chunks-exact-size] A zero exact-chunk size panics. Panic: `explicit-panic`.
+28. r[std-collections.list.chunks-exact-remainder] `ChunksExact.remainder()` returns the original incomplete tail as a snapshot view, independently of cursor progress; an exact division gives an empty view.
+29. r[std-collections.list.chunks-exact-cursor] `ChunksExact` implements `Iterator[ListView[T]]`, `DoubleEndedIterator[ListView[T]]` and `ExactSizeIterator[ListView[T]]` over the remaining full chunks.
+
+> **Why.** Splicing reuses the existing borrowing drain and its tail restoration.
+> Exact chunks reuse `ListView` snapshots, so later writes cannot change retained pieces.
+> Keyed compaction keeps hd's read-only, once-per-element callback contract.
+> Rust's mutable, repeated key calls are unnecessary for the same stateless result.
+
 ### List Slices
 
 `List.slice` builds a new value from explicit element offsets:
@@ -542,7 +597,7 @@ fn owners(tasks: List[Task]) -> List[string]:
 | `List[T]`, when `T < Num` | `sum(&self) -> T` |
 
 1. r[std-collections.helper.unchanged] Each helper but `retain`, `sort`, `sort_by`, `sort_by_key`, and `swap` leaves its receiver unchanged, and each one that returns a list returns a new list.
-2. r[std-collections.helper.callback-order] A helper calls its callback on the elements in list order, at most once each.
+2. r[std-collections.helper.callback-sequence-order] A sequential helper with a unary element callback calls it in list order, at most once per visited element.
 3. r[std-collections.helper.callback-row] Each callback has the empty row, as `Iterator.filter`'s `keep` does. A function value whose row lists a requirement key does not fit it. Error: `type-mismatch`.
 4. r[std-collections.helper.sorted-by-key] `sorted_by_key(key)` returns the elements in ascending order of `key(element)` by `Ord`, and calls `key` once per element.
 5. r[std-collections.helper.sorted] `sorted` returns the elements in ascending order by `Ord`.

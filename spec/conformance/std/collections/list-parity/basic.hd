@@ -1,0 +1,64 @@
+# test: List unordered removal, prefixes, sortedness and generated growth
+# expect: test
+# Spec std/collections: std-collections.list.swap-remove, std-collections.list.swap-remove-cost, std-collections.list.resize-with, std-collections.list.is-sorted, std-collections.list.is-sorted-unordered, std-collections.list.starts-with, std-collections.list.ends-with, std-collections.list.prefix-suffix-empty.
+
+tests:
+    it("swap removal keeps snapshots and returns the selected value"):
+        let mut items = ["a", "b", "c", "d"]
+        saved := items
+        assert_equal(items.swap_remove(1), "b")
+        assert_equal(items, ["a", "d", "c"])
+        assert_equal(items.swap_remove(2), "c")
+        assert_equal(items.swap_remove(0), "a")
+        assert_equal(items.swap_remove(0), "d")
+        assert(items.is_empty())
+        assert_equal(saved, ["a", "b", "c", "d"])
+
+    it("prefixes and suffixes compare complete sequences"):
+        items := [["a"], ["b"], ["c"]]
+        assert(items.starts_with(&[["a"], ["b"]]))
+        assert(items.ends_with(&[["b"], ["c"]]))
+        assert(items.starts_with(&items))
+        assert(items.ends_with(&items))
+        assert(items.starts_with(&[]))
+        assert(items.ends_with(&[]))
+        assert(!items.starts_with(&[["a"], ["x"]]))
+        assert(!items.ends_with(&[["x"], ["c"]]))
+        assert(!items.starts_with(&[["a"], ["b"], ["c"], ["d"]]))
+        assert(!items.ends_with(&[["a"], ["b"], ["c"], ["d"]]))
+        let empty: List[string] = []
+        assert(empty.starts_with(&[]))
+        assert(empty.ends_with(&[]))
+
+    it("sortedness accepts equality and rejects descending and unordered pairs"):
+        let empty: List[f64] = []
+        assert(empty.is_sorted())
+        assert([1.0].is_sorted())
+        assert([1.0, 1.0, 2.0].is_sorted())
+        assert(![1.0, 3.0, 2.0].is_sorted())
+        nan := 0.0 / 0.0
+        assert(![1.0, nan].is_sorted())
+        assert(![nan, 1.0].is_sorted())
+        assert([nan].is_sorted())
+
+    it("resize_with calls only for new elements and preserves copies"):
+        let mut items = ["a"]
+        saved := items
+        let calls: usize = 0
+        items.resize_with(4, fn() -> string:
+            calls += 1
+            "item$calls"
+        )
+        assert_equal(items, ["a", "item1", "item2", "item3"])
+        assert_equal(calls, 3)
+        items.resize_with(2, fn() -> string:
+            calls += 1
+            "unused"
+        )
+        items.resize_with(2, fn() -> string:
+            calls += 1
+            "unused"
+        )
+        assert_equal(items, ["a", "item1"])
+        assert_equal(calls, 3)
+        assert_equal(saved, ["a"])
