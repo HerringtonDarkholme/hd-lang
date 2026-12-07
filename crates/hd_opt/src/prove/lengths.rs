@@ -67,11 +67,12 @@ impl Lower {
     }
 }
 
-/// The pushes by list local, built on first use, and each list local's
-/// bound up to a statement of its store's block.
+/// The pushes and the uses by local, each built on first use,
+/// and each list local's bound up to a statement of its store's block.
 #[derive(Default)]
 pub(super) struct Lengths {
     pushes: std::sync::OnceLock<(Vec<u32>, Vec<u32>)>,
+    uses: std::sync::OnceLock<(Vec<u32>, Vec<u32>)>,
     known: RefCell<HashMap<(u32, u32), Option<Lower>>>,
 }
 
@@ -156,22 +157,7 @@ impl Lists<'_> {
             return None;
         }
         let mut total = self.built(value);
-        let (starts, pushes) = self.sets.lengths.pushes.get_or_init(|| {
-            let mut edges = Vec::new();
-            for p in 0..b.len() {
-                let p = hd_tir::ir::u32_of(p);
-                if self.is_op(p, Tag::Intrinsic, IntrinsicOp::ListPush as u32)
-                    && let Some(&list) = b.record(b.data[p as usize][1]).first()
-                    && let Some(root) = self.list_root(list)
-                    && root.path.is_empty()
-                {
-                    edges.push((root.local, p));
-                }
-            }
-            scans(b.len());
-            hd_tir::ir::csr(b.local_ty.len(), edges.iter().copied())
-        });
-        for &p in &pushes[starts[x] as usize..starts[x + 1] as usize] {
+        for &p in self.pushes_of(x) {
             let Some(holder) = self.nest.child_above(blk, p) else {
                 continue;
             };
@@ -191,6 +177,87 @@ impl Lists<'_> {
             }
         }
         Some(total)
+    }
+
+    /// The pushes onto list local `x`'s own list, in index order. The
+    /// first call lists every body's push once.
+    pub(super) fn pushes_of(&self, x: usize) -> &[u32] {
+        let b = self.b;
+        let (starts, pushes) = self.sets.lengths.pushes.get_or_init(|| {
+            let mut edges = Vec::new();
+            for p in 0..b.len() {
+                if let Some(root) = self.pushed_list(hd_tir::ir::u32_of(p))
+                    && root.path.is_empty()
+                {
+                    edges.push((root.local, hd_tir::ir::u32_of(p)));
+                }
+            }
+            scans(b.len());
+            hd_tir::ir::csr(b.local_ty.len(), edges.iter().copied())
+        });
+        &pushes[starts[x] as usize..starts[x + 1] as usize]
+    }
+
+    /// The list `ListPush` `p` pushes onto.
+    pub(super) fn pushed_list(&self, p: u32) -> Option<ListRoot> {
+        let b = self.b;
+        (b.tags[p as usize] == Tag::Intrinsic
+            && IntrinsicOp::from_u32(b.data[p as usize][0]) == Some(IntrinsicOp::ListPush))
+        .then(|| b.record(b.data[p as usize][1]).first().copied())
+        .flatten()
+        .and_then(|list| self.list_root(list))
+    }
+
+    /// The instructions that name local `x`, in preorder: each `Read`,
+    /// `Store`, `Ref`, `Drop` or `IsUnique` of a place rooted at it,
+    /// each intrinsic on a list rooted at it, each call of std's
+    /// `list_reserve` and each `LoanEnd` of a `Ref` of it. The first call
+    /// lists every body's once.
+    pub(super) fn uses_of(&self, x: usize) -> &[u32] {
+        let b = self.b;
+        let (starts, uses) = self.sets.lengths.uses.get_or_init(|| {
+            let root_of = |i: usize| match b.tags[i] {
+                Tag::Read | Tag::Store | Tag::Ref | Tag::Drop | Tag::IsUnique => {
+                    match b.decode_place(b.data[i][0])?.root {
+                        hd_tir::ir::PlaceRoot::Local(l) => Some(l.raw()),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            };
+            let mut edges = Vec::new();
+            for &i in self.nest.preorder() {
+                let x = i as usize;
+                let named = match b.tags[x] {
+                    Tag::Intrinsic => b
+                        .record(b.data[x][1])
+                        .first()
+                        .and_then(|&list| self.list_root(list))
+                        .map(|r| r.local),
+                    Tag::LoanEnd => b.decode_place(b.data[x][0]).and_then(|p| match p.root {
+                        hd_tir::ir::PlaceRoot::Value(r) => r
+                            .as_inst()
+                            .filter(|r| b.tags[r.0 as usize] == Tag::Ref)
+                            .and_then(|r| root_of(r.0 as usize)),
+                        _ => None,
+                    }),
+                    Tag::Call if self.intrinsic(i).as_deref() == Some("list_reserve") => b
+                        .call_args(x)
+                        .first()
+                        .and_then(|&r| Ref(r).as_inst())
+                        .map(|r| hd_tir::own::promote::reference_source(b, r.0 as usize))
+                        .filter(|&r| b.tags[r] == Tag::Ref)
+                        .and_then(root_of),
+                    _ => root_of(x),
+                };
+                if let Some(l) = named {
+                    edges.push((l, i));
+                }
+            }
+            scans(b.len());
+            hd_tir::ir::csr(b.local_ty.len(), edges.iter().copied())
+        });
+        &uses[starts[x] as usize..starts[x + 1] as usize]
     }
 
     /// The bound of list value `v` where it is stored: a literal's items

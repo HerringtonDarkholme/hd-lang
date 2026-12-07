@@ -103,6 +103,13 @@ impl Nest {
         self.entry[i as usize]
     }
 
+    /// The last preorder number in instruction `i`'s subtree, `NONE`
+    /// under no root.
+    #[must_use]
+    pub fn exit(&self, i: u32) -> u32 {
+        self.exit[i as usize]
+    }
+
     /// The instructions in preorder.
     #[must_use]
     pub fn preorder(&self) -> &[u32] {

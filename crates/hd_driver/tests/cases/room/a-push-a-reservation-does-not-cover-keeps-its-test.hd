@@ -1,0 +1,80 @@
+# @dump: wat
+# @build: wasmtime release
+# A push keeps its capacity test when the reservation may be used up
+# before it: a smaller count, a push between the reservation and the
+# loop, a copy that shares the buffer, two pushes a round, an insert a
+# round, a closure that pushes too, a step only some rounds take, and a
+# loop a `continue` can send round without the step. A comprehension over an `i64` range keeps it
+# too: its count `e - a` may wrap in release.
+pub fn smaller(n: usize, m: usize) -> List[usize]:
+    let mut out: List[usize] = []
+    out.reserve(m)
+    for i in 0..n:
+        out.push(i)
+    out
+
+pub fn pushed_before(n: usize) -> List[usize]:
+    let mut out: List[usize] = []
+    out.reserve(n)
+    out.push(0)
+    for i in 0..n:
+        out.push(i)
+    out
+
+pub fn copied(n: usize) -> List[usize]:
+    let mut out: List[usize] = []
+    out.reserve(n)
+    snap := out
+    for i in 0..n:
+        out.push(i + snap.len())
+    out
+
+pub fn twice(n: usize) -> List[usize]:
+    let mut out: List[usize] = []
+    out.reserve(n)
+    for i in 0..n:
+        out.push(i)
+        out.push(i)
+    out
+
+pub fn inserted(n: usize) -> List[usize]:
+    let mut out: List[usize] = []
+    out.reserve(n)
+    for i in 0..n:
+        out.push(i)
+        out.insert(0, i)
+    out
+
+pub fn captured(n: usize) -> List[usize]:
+    let mut out: List[usize] = []
+    out.reserve(n)
+    let mut f = fn(x: usize): out.push(x)
+    for i in 0..n:
+        f(i)
+        out.push(i)
+    out
+
+pub fn wide(a: i64, n: i64) -> List[i64]:
+    [for i in a..n => i]
+
+pub fn some_rounds(n: usize, c: bool) -> List[usize]:
+    let mut out: List[usize] = []
+    out.reserve(n)
+    let i: usize = 0
+    while i < n:
+        out.push(i)
+        if c:
+            i += 1
+    out
+
+pub fn skipped(n: usize) -> List[usize]:
+    let mut out: List[usize] = []
+    out.reserve(n)
+    let i: usize = 0
+    while i < n:
+        if i == 3:
+            i += 2
+            continue
+        out.push(i)
+        i += 1
+    out

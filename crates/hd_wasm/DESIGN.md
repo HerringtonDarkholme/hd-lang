@@ -946,6 +946,12 @@ changes preserve collection value semantics (§23.7).
   the old block without releasing its elements, which moved. Either
   stores the new buffer into the place the change names. A store counts
   the new element before it releases the old one.
+  In release, a `push` a proof gave room (`IntrinsicOp::ROOM`,
+  `hd_opt::prove`'s `room`) tests nothing: a counted loop's push after
+  a reservation of at least its round count, as a comprehension over a
+  range or a list, `List.map` and `with_capacity` reserve, with nothing
+  between that pushes, stores, moves, drops, shares or lends the list
+  (`tests/cases/room`).
 - **Cold calls**. The copy of a shared buffer (`rt:list_copy`,
   behind `rt:list_unique`'s check), a `push`'s `rt:list_grow`, the panics
   that format a string (`rt:panic_str`, `rt:panic_with`) and the

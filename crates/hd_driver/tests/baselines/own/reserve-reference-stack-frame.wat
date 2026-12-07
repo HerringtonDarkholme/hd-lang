@@ -3,7 +3,7 @@
   (import "fixture" "rt:list_reserve" (func $rt:list_reserve (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $reserved (param $count i32) (param $transform i32) (result i32) (local $items i32) (local $t0 i32) (local $index i32) (local $t1 i32) (local $t2 i32)
+  (func $reserved (param $count i32) (param $transform i32) (result i32) (local $items i32) (local $t0 i32) (local $index i32) (local $t1 i32)
     ;; 19 |     let mut output = List::[usize].with_capacity(count)
     i32.const 336 ;; &empty-buffer
     local.set $items
@@ -37,28 +37,17 @@
         call_indirect $table0 (param i32 i32 i32) (result i32)
         local.set $index
         local.get $items
-        local.tee $t1
         i32.load $heap offset=4
-        local.tee $t2
+        local.set $t1
+        local.get $items
         local.get $t1
-        i32.load $heap
-        i32.eq
-        if
-          local.get $t1
-          i32.const 1
-          call_indirect $table0 (param i32) (result i32)
-          local.tee $t1
-          local.set $items
-        end
-        local.get $t1
-        local.get $t2
         i32.const 4
         i32.mul
         i32.add
         local.get $index
         i32.store $heap offset=16
+        local.get $items
         local.get $t1
-        local.get $t2
         i32.const 1
         i32.add
         i32.store $heap offset=4

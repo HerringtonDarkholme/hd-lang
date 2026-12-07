@@ -2914,7 +2914,7 @@ impl Em<'_, '_, '_> {
                 let args = self.rec(bw);
                 match op.as_slice()[0] {
                     IntrinsicOp::ListLen => self.list_len(i, args[0])?,
-                    IntrinsicOp::ListPush => self.list_push(&args)?,
+                    IntrinsicOp::ListPush => self.list_push(&args, IntrinsicOp::has_room(a))?,
                     IntrinsicOp::ListReserve => self.list_reserve(&args)?,
                     IntrinsicOp::StrConcat => self.concat(i, &args)?,
                     IntrinsicOp::StrIndex => self.str_at(i, args[0], args[1])?,
