@@ -18,11 +18,12 @@
 //! statements of `s`'s block between `s` and the one that holds `l` make,
 //! when none of those statements and not that one moves or drops `xs`
 //! ([`Lists::min_len`]). A statement that is a push to `xs` counts one,
-//! and a counted loop that pushes to `xs` once a round its round count
-//! ([`Lists::rounds`]); pushes elsewhere only lengthen the list, so they
-//! are left out. The stored value's bound is a literal's items, a move
-//! out of another such list local where it is moved (a comprehension is
-//! `[]`, a range loop of one push, and a move), or else zero.
+//! a `ListFill` of `xs` its count, and a counted loop that pushes to
+//! `xs` once a round its round count ([`Lists::rounds`]); pushes elsewhere
+//! only lengthen the list, so they are left out. The stored value's bound
+//! is a literal's items, a move out of another such list local where it is
+//! moved (a comprehension is `[]`, a range loop of one push or one fill,
+//! and a move), or else zero.
 //!
 //! A bound is a constant plus at most one value: a local nothing stores
 //! (a parameter), or an instruction computed before the loop, compared
@@ -165,10 +166,7 @@ impl Lists<'_> {
                 continue;
             }
             if holder == p {
-                total = total.add(Lower {
-                    value: None,
-                    plus: 1,
-                });
+                total = total.add(self.stored_count(p)?);
             } else if b.tags[holder as usize] == Tag::Loop
                 && topo.loop_of[p as usize] == holder
                 && let Some(n) = self.rounds(holder, p)
@@ -198,14 +196,48 @@ impl Lists<'_> {
         &pushes[starts[x] as usize..starts[x + 1] as usize]
     }
 
-    /// The list `ListPush` `p` pushes onto.
+    /// The list `ListPush` or `ListFill` `p` stores onto.
     pub(super) fn pushed_list(&self, p: u32) -> Option<ListRoot> {
         let b = self.b;
         (b.tags[p as usize] == Tag::Intrinsic
-            && IntrinsicOp::from_u32(b.data[p as usize][0]) == Some(IntrinsicOp::ListPush))
+            && matches!(
+                IntrinsicOp::from_u32(b.data[p as usize][0]),
+                Some(IntrinsicOp::ListPush | IntrinsicOp::ListFill)
+            ))
         .then(|| b.record(b.data[p as usize][1]).first().copied())
         .flatten()
         .and_then(|list| self.list_root(list))
+    }
+
+    /// How many elements statement `p`, a push or a fill, stores: one, or
+    /// a fill's count, a constant or a value computed before its use.
+    /// `None` for a fill whose count is neither, which leaves no bound
+    /// rather than too large a one.
+    fn stored_count(&self, p: u32) -> Option<Lower> {
+        let b = self.b;
+        if IntrinsicOp::from_u32(b.data[p as usize][0]) != Some(IntrinsicOp::ListFill) {
+            return Some(Lower {
+                value: None,
+                plus: 1,
+            });
+        }
+        let &count = b.record(b.data[p as usize][1]).get(2)?;
+        if let Some(n) = self.const_usize(count) {
+            return Some(Lower {
+                value: None,
+                plus: n,
+            });
+        }
+        let v = self.source(count);
+        let value = match read_local(b, v) {
+            Some(x) => (self.sets.stores[x].is_empty() && self.plain_index_local(x))
+                .then(|| Value::Local(hd_tir::ir::u32_of(x)))?,
+            None => Value::Inst(Ref(v).as_inst()?.0),
+        };
+        Some(Lower {
+            value: Some(value),
+            plus: 0,
+        })
     }
 
     /// The instructions that name local `x`, in preorder: each `Read`,

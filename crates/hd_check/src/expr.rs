@@ -17,10 +17,11 @@ use hd_types::{Prim, Ty, TyData, VarKind, holds};
 use crate::body::{Ck, ExpectPosition, OpenSub};
 
 /// A counted loop's `else` suite with the loop's result type, and the
-/// comprehension result it reserves room in before the loop, if any.
+/// comprehension result it reserves room in before the loop, if any,
+/// with whether its element may fill it (`Comprehension::fills`).
 type LoopEnds = (
     Option<(hd_base::NodeIdx, Ty)>,
-    Option<(hd_base::LocalId, Ty)>,
+    Option<((hd_base::LocalId, Ty), bool)>,
 );
 
 /// What the base of a `**` is (`expr.power.*`).
@@ -4700,7 +4701,7 @@ impl Ck<'_, '_> {
         (acc, at_ty): (hd_base::LocalId, Ty),
         count: Ref,
         at: hd_base::NodeIdx,
-    ) {
+    ) -> Ref {
         let a = self.b.get(acc, at_ty, at);
         let rec = self.b.refs_record(&[a, count]);
         self.b.emit(
@@ -4709,7 +4710,71 @@ impl Ck<'_, '_> {
             rec,
             Ty::VOID,
             at,
-        );
+        )
+    }
+
+    /// A comprehension's loop as one fill when its element allows
+    /// ([`Self::fills`]): `count` rounds reserve room once, and the element,
+    /// computed once, is stored `count` times by `ListFill`, which stores
+    /// the length once. The round count goes in a local the element's
+    /// `ListFill` reads ([`Self::clauses`]). The pattern `pat` of item
+    /// type `et` is still declared, for its diagnostics; the element names
+    /// none of its locals, so nothing binds them.
+    ///
+    /// The syntax only proposes: the fill is a trial the element's own
+    /// instructions decide ([`Self::inert_since`]), since a data literal's
+    /// field defaults and a variant's parameter defaults run code the
+    /// syntax does not show. A trial that reports a diagnostic or whose
+    /// element runs code rolls back, `None`, and the caller writes the
+    /// loop, which checks the element as any loop body.
+    fn fill_rounds(
+        &mut self,
+        (pat, et): (NodeRef<'_>, Ty),
+        acc: (hd_base::LocalId, Ty),
+        count: Ref,
+        at: hd_base::NodeIdx,
+        body: &mut dyn FnMut(&mut Self) -> StageResult<()>,
+    ) -> StageResult<Option<(Ref, Ty)>> {
+        let trial = self.checkpoint();
+        let us = Ty::prim(Prim::Usize);
+        let sym = self.cx.names.syms.intern("$rounds");
+        let rounds = self.b.local(us, sym, hd_tir::ir::local_flags::ASSIGNED, at);
+        self.set_local(rounds, count, at);
+        let n = self.b.get(rounds, us, at);
+        let r = self.reserve_room(acc, n, at);
+        self.scopes.push(HashMap::default());
+        let declared = self.declare_pattern(pat, et, &mut Vec::new());
+        let element = self.b.body().len();
+        self.fill_count = Some(rounds);
+        let done = declared.and_then(|()| body(self));
+        self.fill_count = None;
+        self.scopes.pop();
+        if done.is_ok() && !self.reported_since(&trial) && self.inert_since(element) {
+            self.commit(trial);
+            return Ok(Some((r, Ty::VOID)));
+        }
+        self.rollback(trial);
+        done.map(|()| None)
+    }
+
+    /// Whether the instructions from `from` on, a fill's element and its
+    /// `ListFill`, only read, build values and coerce, so computing the
+    /// element once, or for no round, is the same as once a round: no
+    /// call (a field default's `DefaultCall` too), no operator, which may
+    /// trap (a negated literal is a constant), no element read, which
+    /// tests its index, no control flow.
+    fn inert_since(&self, from: usize) -> bool {
+        let b = self.b.body();
+        (from..b.len()).all(|i| match b.tags[i] {
+            Tag::Read => b.decode_place(b.data[i][0]).is_some_and(|p| {
+                !p.proj
+                    .iter()
+                    .any(|s| matches!(s, hd_tir::ir::Proj::Elem(_)))
+            }),
+            Tag::NewStruct | Tag::NewTuple | Tag::NewVariant | Tag::Coerce => true,
+            Tag::Intrinsic => IntrinsicOp::from_u32(b.data[i][0]) == Some(IntrinsicOp::ListFill),
+            _ => false,
+        })
     }
 
     /// The number of rounds of a range loop over `cur..end` (`..=` when
@@ -4757,6 +4822,33 @@ impl Ck<'_, '_> {
         }
         let (wide, us) = (Ty::prim(P::I64), Ty::prim(P::Usize));
         let conv = PrimOp::Conv as u32;
+        // `0..e` of an unsigned type runs `e` rounds: the count is the end
+        // itself, which a later test `j < e` names, so the length bound a
+        // fill or the pushes give compares with it (`hd_opt`'s
+        // `prove::lengths`).
+        let from_zero = sr.as_inst().is_some_and(|i| {
+            let b = self.b.body_mut();
+            b.tags[i.0 as usize] == Tag::NewStruct
+                && b.record(b.data[i.0 as usize][1])
+                    .first()
+                    .copied()
+                    .filter(|r| *r != NONE && Ref(*r).as_inst().is_none())
+                    .is_some_and(|r| b.consts[(r & !Ref::CONST_BIT) as usize].1 == 0)
+        });
+        if exclusive
+            && from_zero
+            && matches!(
+                pool.get(et_r),
+                TyData::Prim(P::U8 | P::U16 | P::U32 | P::Usize)
+            )
+        {
+            let d = self.b.get(end_l, et, at);
+            return Some(if et_r == us {
+                d
+            } else {
+                self.b.prim(conv, &[d], us, at)
+            });
+        }
         let c = self.b.get(cur_l, et, at);
         let start = self.b.prim(conv, &[c], wide, at);
         let d = self.b.get(end_l, et, at);
@@ -4830,9 +4922,12 @@ impl Ck<'_, '_> {
         self.set_local(end_l, end, at);
         let inc = self.b.field(sr, 2, Ty::BOOL, at);
         self.set_local(inc_l, inc, at);
-        if let Some(acc) = reserve
+        if let Some((acc, fill)) = reserve
             && let Some(count) = self.range_count((sr, cur_l, end_l, inc_l), et, exclusive, at)
         {
+            if fill && let Some(done) = self.fill_rounds((pat, et), acc, count, at, body)? {
+                return Ok(done);
+            }
             self.reserve_room(acc, count, at);
         }
         let lt = PrimOp::Lt as u32;
@@ -4959,8 +5054,11 @@ impl Ck<'_, '_> {
         };
         let n = intr(self, len_op, &[c], us);
         self.set_local(len_l, n, at);
-        if let Some(acc) = reserve {
+        if let Some((acc, fill)) = reserve {
             let count = self.b.get(len_l, us, at);
+            if fill && let Some(done) = self.fill_rounds((pat, item_ty), acc, count, at, body)? {
+                return Ok(done);
+            }
             self.reserve_room(acc, count, at);
         }
         // A map's loop visits the slots written when it began; a list's,
@@ -5173,9 +5271,15 @@ impl Ck<'_, '_> {
         self.set_local(acc, fresh, n.index());
         // A list comprehension of one `for` and no `if` pushes one element
         // per round: a source whose length is known before the loop, a
-        // range or a list, reserves room for all of them once there.
-        if !is_map && matches!(clauses, [c] if c.kind() == SyntaxKind::ComprehensionFor) {
-            self.reserve_into = Some((acc, mt));
+        // range or a list, reserves room for all of them once there, and
+        // an element that may be the same every round may fill them
+        // (`Self::fills`).
+        if !is_map
+            && let [c] = clauses
+            && c.kind() == SyntaxKind::ComprehensionFor
+        {
+            let [pat, _] = c.parts();
+            self.reserve_into = Some(((acc, mt), self.fills(pat, element)));
         }
         self.scopes.push(HashMap::default());
         let r = self.clauses(clauses, element, (acc, mt), &args, n);
@@ -5213,14 +5317,15 @@ impl Ck<'_, '_> {
             } else {
                 let (r, t) = self.stored_expr(last, Some(args[0]), "in this list")?;
                 let r = self.coerce(r, t, args[0], last, "element", ExpectPosition::General);
-                let rec = self.b.refs_record(&[a, r]);
-                self.b.emit(
-                    Tag::Intrinsic,
-                    IntrinsicOp::ListPush as u32,
-                    rec,
-                    Ty::VOID,
-                    n.index(),
-                );
+                let (op, rec) = match self.fill_count.take() {
+                    Some(rounds) => {
+                        let count = self.b.get(rounds, Ty::prim(Prim::Usize), n.index());
+                        (IntrinsicOp::ListFill, self.b.refs_record(&[a, r, count]))
+                    }
+                    None => (IntrinsicOp::ListPush, self.b.refs_record(&[a, r])),
+                };
+                self.b
+                    .emit(Tag::Intrinsic, op as u32, rec, Ty::VOID, n.index());
             }
             return Ok(());
         };
@@ -5241,6 +5346,75 @@ impl Ck<'_, '_> {
             self.b.emit(Tag::If, cr.0, rec, Ty::VOID, c.index());
         }
         Ok(())
+    }
+
+    /// Whether a comprehension over pattern `pat` may try to compute
+    /// `element` once and store it every round (`ListFill`): it names
+    /// nothing `pat` binds, so every round's value is the same, and it is
+    /// built only of literals, plain strings, names, paths, parentheses,
+    /// tuples, data and variant literals, and a negated literal, so that
+    /// computing it likely calls no code, cannot panic and has no effect.
+    /// Then computing it once, or for no round, is not observable, and,
+    /// values being copies, neither is the rounds sharing one. Any other
+    /// element, such as an operator a type may overload, a call or an
+    /// index, keeps the loop without a trial. The element's instructions
+    /// decide ([`Self::fill_rounds`]); this filter, like Go's
+    /// `isStaticCompositeLiteral`, keeps trials to the elements that
+    /// likely pass, in O(the element's nodes and tokens).
+    fn fills(&self, pat: NodeRef<'_>, element: NodeRef<'_>) -> bool {
+        let src = &self.cx.src;
+        let names: Vec<&str> = src
+            .tokens(pat)
+            .filter(|&t| matches!(src.tkind(t), Some(TokenKind::Ident | TokenKind::RawIdent)))
+            .map(|t| src.text(t))
+            .collect();
+        let invariant = src.tokens(element).all(|t| {
+            !matches!(src.tkind(t), Some(TokenKind::Ident | TokenKind::RawIdent))
+                || !names.contains(&src.text(t))
+        });
+        invariant
+            && matches!(
+                pat.kind(),
+                SyntaxKind::BindingPattern | SyntaxKind::WildcardPattern
+            )
+            && Self::inert(element)
+    }
+
+    /// Whether expression `e`'s syntax shows no call but a variant's, no
+    /// operator but a negated literal, no index and no interpolation
+    /// ([`Self::fills`]).
+    fn inert(e: NodeRef<'_>) -> bool {
+        match e.kind() {
+            SyntaxKind::LiteralExpr
+            | SyntaxKind::NameExpr
+            | SyntaxKind::PathExpr
+            | SyntaxKind::VariantExpr => e.children().all(|c| c.kind().is_type()),
+            SyntaxKind::StringExpr => e.children().next().is_none(),
+            SyntaxKind::ParenExpr | SyntaxKind::TupleExpr | SyntaxKind::DataExpr => {
+                e.children().all(|c| c.kind().is_type() || Self::inert(c))
+            }
+            SyntaxKind::DataFieldInit => e.children().all(Self::inert),
+            // `.Some(x)`: a variant built of inert parts.
+            SyntaxKind::CallExpr => {
+                let mut parts = e.children();
+                parts
+                    .next()
+                    .is_some_and(|f| f.kind() == SyntaxKind::VariantExpr && Self::inert(f))
+                    && parts.all(|a| {
+                        a.kind() == SyntaxKind::ArgumentList
+                            && a.children().all(Self::inert_argument)
+                    })
+            }
+            SyntaxKind::UnaryExpr => e.children().all(|c| c.kind() == SyntaxKind::LiteralExpr),
+            _ => false,
+        }
+    }
+
+    fn inert_argument(a: NodeRef<'_>) -> bool {
+        match a.kind() {
+            SyntaxKind::Argument | SyntaxKind::NamedArgument => a.children().all(Self::inert),
+            _ => Self::inert(a),
+        }
     }
 
     /// `fn(params) -> R: body`: a sub-body with its captures. It has a type

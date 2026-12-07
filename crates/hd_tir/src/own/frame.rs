@@ -1444,11 +1444,12 @@ fn step_val(
         _ => {}
     }
     operands(b, i, ops);
-    // A list push or map store is a store into a slot of its collection.
+    // A list push or fill or a map store is a store into a slot of its
+    // collection.
     if tag == Tag::Intrinsic
         && matches!(
             IntrinsicOp::from_u32(a),
-            Some(IntrinsicOp::ListPush | IntrinsicOp::MapSet)
+            Some(IntrinsicOp::ListPush | IntrinsicOp::ListFill | IntrinsicOp::MapSet)
         )
     {
         let m = ops

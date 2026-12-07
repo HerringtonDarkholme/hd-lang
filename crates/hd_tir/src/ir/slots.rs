@@ -200,7 +200,7 @@ pub fn slots(b: &Body, i: usize, mut f: impl FnMut(Loc, u32, Word)) {
                 .for_each(|x| put(rec + x, Word::Block)),
             L::Stored => {
                 let kept = match IntrinsicOp::from_u32(b.data[i][0]) {
-                    Some(IntrinsicOp::ListPush) => 1,
+                    Some(IntrinsicOp::ListPush | IntrinsicOp::ListFill) => 1,
                     Some(IntrinsicOp::MapSet) => 2,
                     _ => NONE,
                 };

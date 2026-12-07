@@ -681,8 +681,12 @@ pub(crate) struct Ck<'a, 'c> {
     pub loop_else: Option<(NodeRefIdx, Ty)>,
     /// The next `for` loop's comprehension result, a local and its type,
     /// which reserves room once before the loop when the source's length
-    /// is known then.
-    pub reserve_into: Option<(hd_base::LocalId, Ty)>,
+    /// is known then, and whether the comprehension's element is invariant
+    /// and computes nothing observable, so that the loop may become one
+    /// `ListFill` (`crate::expr`'s `fills`).
+    pub reserve_into: Option<((hd_base::LocalId, Ty), bool)>,
+    /// The local holding the round count a `ListFill` element stores.
+    pub fill_count: Option<hd_base::LocalId>,
     /// The function body block, for `missing-return-value`.
     pub fn_body: Option<NodeRefIdx>,
     /// Whether the function omits its result type: its result is
@@ -1038,6 +1042,7 @@ pub(crate) fn new_ck<'a, 'c>(
         bare_step: false,
         loop_else: None,
         reserve_into: None,
+        fill_count: None,
         fn_body: None,
         result_omitted: false,
         crossing_params: Vec::new(),

@@ -19,6 +19,17 @@ use hd_types::{Prim, Ty, TyData};
 use wasm_encoder::BlockType;
 
 use super::Em;
+
+/// How a `ListFill`'s element is laid out byte by byte: one `memory.fill`
+/// stores all of a one-byte element's copies (`One`, the value the byte)
+/// or of a constant whose bytes are all one byte (`Same`); any other is a
+/// store loop (`Mixed`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Bytes {
+    One,
+    Same(u8),
+    Mixed,
+}
 use super::value::{Dst, Src};
 use crate::layout::{mem as mem_of, strip_newtype};
 use crate::module::{HEADER, HEAP, Val, mem};
@@ -414,6 +425,121 @@ impl Em<'_, '_, '_> {
         self.f.op(I::I32Add);
         self.f.op(I::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
         Ok(())
+    }
+
+    /// `ListFill` `i`: `count` copies of the value after the length, which
+    /// is stored once, at the end; the operation's precondition is the
+    /// room, so nothing tests the capacity. Elements of one byte, and a
+    /// constant whose bytes are all one byte, as `0` or `-1` of any width,
+    /// are one `memory.fill`. Any other is a store loop over a pointer
+    /// that steps by the element size, where the moved value takes the
+    /// first slot and each later one is a copy with a count of its own
+    /// (the operation's stated `Retain`, `hd_tir::own::list_fill`), as
+    /// Rust's `vec![x; n]` clones `n - 1` times; at a count of 0 the
+    /// moved value is released.
+    pub(super) fn list_fill(&mut self, i: u32, args: &[u32]) -> StageResult<()> {
+        use hd_tir::ir::count::Part as CountPart;
+        let (et, e) = self.elem(self.ty_of(args[0]))?;
+        let b = self.buffer(args[0])?;
+        let (n, count) = (self.f.local(Val::I32), self.f.local(Val::I32));
+        self.f.get(b);
+        self.f.op(I::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
+        self.f.set(n);
+        self.push(args[2])?;
+        self.f.set(count);
+        let at = self.slot_at(b, n, e.size);
+        let bytes = self.fill_bytes(args[1], et, &e)?;
+        if bytes == Bytes::Mixed {
+            let counted = self.counted(self.ty_of(args[1]));
+            let reason = counted
+                .then(|| self.required_operation_count(i, Tag::Retain, CountPart::Operand(1)));
+            // The value in locals of its own, stored from each round.
+            let s = self.consumed(args[1])?;
+            let ls: Vec<u32> = (self.vals(et)?.into_iter())
+                .map(|v| self.f.local(v))
+                .collect();
+            self.write_new(Dst::Locals(&ls), &s)?;
+            let value = Src::Locals(ls.clone());
+            let end = self.f.local(Val::I32);
+            self.f.get(count);
+            self.f.op(I::If(BlockType::Empty));
+            {
+                self.f.get(at);
+                self.f.get(count);
+                self.f.u32(e.size);
+                self.f.op(I::I32Mul);
+                self.f.op(I::I32Add);
+                self.f.set(end);
+                self.write_new(Dst::Mem(at, LIST_ELEMS, &e.leaves), &value)?;
+                self.f.op(I::Block(BlockType::Empty));
+                self.f.op(I::Loop(BlockType::Empty));
+                self.f.get(at);
+                self.f.u32(e.size);
+                self.f.op(I::I32Add);
+                self.f.set(at);
+                self.f.get(at);
+                self.f.get(end);
+                self.f.op(I::I32GeU);
+                self.f.op(I::BrIf(1));
+                if let Some(reason) = reason {
+                    self.because(reason, |em| em.count_locals(&ls, et, true))?;
+                }
+                self.write_new(Dst::Mem(at, LIST_ELEMS, &e.leaves), &value)?;
+                self.f.op(I::Br(0));
+                self.f.op(I::End);
+                self.f.op(I::End);
+            }
+            if let Some(reason) = reason {
+                self.f.op(I::Else);
+                self.because(reason, |em| em.count_locals(&ls, et, false))?;
+            }
+            self.f.op(I::End);
+        } else {
+            self.f.get(at);
+            self.f.i32(LIST_ELEMS.cast_signed());
+            self.f.op(I::I32Add);
+            if let Bytes::Same(byte) = bytes {
+                self.f.i32(i32::from(byte));
+            } else {
+                let s = self.consumed(args[1])?;
+                self.push_src(&s)?;
+            }
+            // `memory.fill` takes a length in bytes.
+            self.f.get(count);
+            if e.size != 1 {
+                self.f.u32(e.size);
+                self.f.op(I::I32Mul);
+            }
+            self.f.push(crate::bulk::fill(HEAP));
+        }
+        self.f.get(b);
+        self.f.get(n);
+        self.f.get(count);
+        self.f.op(I::I32Add);
+        self.f.op(I::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
+        Ok(())
+    }
+
+    /// The bytes of value `v`, an element `e` of type `t`, a `ListFill`
+    /// stores ([`Bytes`]).
+    fn fill_bytes(&self, v: u32, t: Ty, e: &Elem) -> StageResult<Bytes> {
+        if e.leaves.len() != 1 || self.counted(t) {
+            return Ok(Bytes::Mixed);
+        }
+        if Ref(v).as_inst().is_none() && v != NONE && t != Ty::STRING {
+            let bits = self.b.consts[(v & !Ref::CONST_BIT) as usize].1;
+            let whole = matches!(self.vals(t)?[..], [Val::I32 | Val::I64 | Val::F64]);
+            let bytes = bits.to_le_bytes();
+            let width = (e.size as usize).min(bytes.len());
+            if whole && width > 0 && bytes[..width].iter().all(|&x| x == bytes[0]) {
+                return Ok(Bytes::Same(bytes[0]));
+            }
+        }
+        Ok(if e.size == 1 {
+            Bytes::One
+        } else {
+            Bytes::Mixed
+        })
     }
 
     /// `ListReserve`: room for `count` more elements, through

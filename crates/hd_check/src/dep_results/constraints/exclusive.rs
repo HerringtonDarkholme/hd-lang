@@ -136,6 +136,7 @@ pub(in crate::dep_results) fn writes_place(pool: Types<'_>, b: &Body, i: usize) 
             IntrinsicOp::from_u32(b.data[i][0]),
             Some(
                 IntrinsicOp::ListPush
+                    | IntrinsicOp::ListFill
                     | IntrinsicOp::ListReserve
                     | IntrinsicOp::MapSet
                     | IntrinsicOp::MapRemove
@@ -159,7 +160,7 @@ pub(in crate::dep_results) fn elem_receiver(b: &Body, c: usize) -> Option<u32> {
     if b.tags[c] != Tag::Intrinsic
         || !matches!(
             IntrinsicOp::from_u32(b.data[c][0]),
-            Some(IntrinsicOp::ListPush | IntrinsicOp::MapRemove)
+            Some(IntrinsicOp::ListPush | IntrinsicOp::ListFill | IntrinsicOp::MapRemove)
         )
     {
         return None;
@@ -545,6 +546,7 @@ impl Gen<'_, '_> {
                         IntrinsicOp::from_u32(a),
                         Some(
                             IntrinsicOp::ListPush
+                                | IntrinsicOp::ListFill
                                 | IntrinsicOp::ListReserve
                                 | IntrinsicOp::MapSet
                                 | IntrinsicOp::MapRemove

@@ -2,7 +2,7 @@
 
 use super::{
     OwnCx, abi, append_copy, arguments, cache, call_args, call_row, captures, child, cold,
-    cold_row, context, copy_struct, join_results, map_key, map_probe_unique, map_value,
+    cold_row, context, copy_struct, join_results, list_fill, map_key, map_probe_unique, map_value,
     parameter_copy, referent, splice,
 };
 use crate::ir::{
@@ -56,6 +56,7 @@ fn expected(b: &Body, cx: &dyn OwnCx, topo: &Topology) -> Vec<(Tag, u32, Info)> 
         arguments::counts(b, cx, i, &mut out);
         join_results::counts(b, cx, i, &mut out);
         map_value::counts(b, cx, i, &mut out);
+        list_fill::counts(b, cx, i, &mut out);
         map_probe_unique::counts(b, cx, i, &mut out);
         if b.tags[i].is_call()
             && let Some(callee) = b.callee(i)

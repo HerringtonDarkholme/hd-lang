@@ -415,6 +415,7 @@ pub mod metadata {
                             IntrinsicOp::from_u32(body.data[i][0]),
                             Some(
                                 IntrinsicOp::ListPush
+                                    | IntrinsicOp::ListFill
                                     | IntrinsicOp::ListReserve
                                     | IntrinsicOp::MapSet
                                     | IntrinsicOp::MapRemove

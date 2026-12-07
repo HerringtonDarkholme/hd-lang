@@ -1,0 +1,58 @@
+# @dump: wat
+# @build: release
+# A comprehension whose element is the same every round and runs no code
+# is one `ListFill` (`hd_check`'s `fills`): the element is computed once,
+# room is reserved once, and the length is stored once, after the
+# elements. One-byte elements, and a constant whose bytes are all one byte
+# (`0`, `0.0`, `-1`), are one `memory.fill`; any other is a store loop with
+# no capacity test, where each slot after the first takes a copy with a
+# count of its own. A count of 0 stores nothing and ends the value. The
+# count is a `0..n` range's end, `0..xs.len()`, or a loop over a list.
+# `a-filled-list-holds-its-copies` runs the same functions.
+pub struct Point:
+    x: i64
+    label: string
+
+pub enum Shade:
+    Plain
+    Named(string)
+
+pub fn flags(n: usize) -> List[bool]:
+    [for _ in 0..n => true]
+
+pub fn bytes(n: usize) -> List[u8]:
+    [for _ in 0..n => 7]
+
+pub fn ones(xs: List[string]) -> List[i32]:
+    [for _ in 0..xs.len() => -1]
+
+pub fn sevens(xs: List[string]) -> List[i32]:
+    [for _ in xs => 7]
+
+pub fn wide(n: u32) -> List[i64]:
+    [for _ in 0..n => 1_099_511_627_776]
+
+pub fn zeros(n: usize) -> List[f64]:
+    [for _ in 0..n => 0.0]
+
+pub fn halves(xs: List[i64]) -> List[f64]:
+    [for x in xs => 0.5]
+
+pub fn names(n: usize, s: string) -> List[string]:
+    [for _ in 0..n => s]
+
+pub fn points(xs: List[i64], s: string) -> List[Point]:
+    [for _ in xs => Point { x: 7, label: s }]
+
+pub fn shades(n: usize, s: string) -> List[Shade]:
+    [for _ in 0..n => .Named(s)]
+
+pub fn plains(n: u8) -> List[Shade]:
+    [for _ in 0..n => .Plain]
+
+pub fn main() -> void $ Console:
+    s := "hd" + "!"
+    words := ["a", "b", "c"]
+    n := flags(3).len() + bytes(2).len() + ones(words).len() + sevens(words).len()
+    m := wide(2).len() + zeros(3).len() + halves([1, 2]).len() + names(3, s).len()
+    println(n + m + points([1], s).len() + shades(2, s).len() + plains(2).len())

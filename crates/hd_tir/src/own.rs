@@ -73,6 +73,7 @@ mod insert;
 mod known;
 mod late;
 mod lent;
+pub(crate) mod list_fill;
 pub mod loans;
 pub(crate) mod map_key;
 pub(crate) mod map_probe_unique;
@@ -714,15 +715,15 @@ pub(crate) fn owner_takes_tail(b: &Body, owner: u32, blk: u32) -> bool {
 }
 
 /// The collection operands instruction `i` changes in place, as (`extra`
-/// position, value): a push's or reserve's list, a map store's or
+/// position, value): a push's, fill's or reserve's list, a map store's or
 /// removal's map.
 pub fn changed(b: &Body, i: usize) -> impl Iterator<Item = (u32, u32)> + '_ {
-    use IntrinsicOp::{ListPush, ListReserve, MapRemove, MapSet, MapSlotEntryMut};
+    use IntrinsicOp::{ListFill, ListPush, ListReserve, MapRemove, MapSet, MapSlotEntryMut};
     let [a, w] = b.data[i];
     let direct = b.tags[i] == Tag::Intrinsic
         && matches!(
             IntrinsicOp::from_u32(a),
-            Some(ListPush | ListReserve | MapSet | MapRemove | MapSlotEntryMut)
+            Some(ListPush | ListFill | ListReserve | MapSet | MapRemove | MapSlotEntryMut)
         );
     direct.then(|| (w + 1, b.record(w)[0])).into_iter()
 }

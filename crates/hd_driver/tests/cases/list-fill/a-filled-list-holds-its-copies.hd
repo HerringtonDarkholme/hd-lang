@@ -1,0 +1,59 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# The lists that comprehensions fill (`an-invariant-element-fills-its-list`)
+# hold their count of copies in every build, and the checked builds find
+# every count the copies of a string, a struct and an enum take released:
+# a count of 0 ends the value, and a list stores into a filled slot.
+@derive(Debug)
+pub struct Point:
+    x: i64
+    label: string
+
+@derive(Debug)
+pub enum Shade:
+    Plain
+    Named(string)
+
+pub fn flags(n: usize) -> List[bool]:
+    [for _ in 0..n => true]
+
+pub fn bytes(n: usize) -> List[u8]:
+    [for _ in 0..n => 7]
+
+pub fn ones(xs: List[string]) -> List[i32]:
+    [for _ in 0..xs.len() => -1]
+
+pub fn sevens(xs: List[string]) -> List[i32]:
+    [for _ in xs => 7]
+
+pub fn wide(n: u32) -> List[i64]:
+    [for _ in 0..n => 1_099_511_627_776]
+
+pub fn zeros(n: usize) -> List[f64]:
+    [for _ in 0..n => 0.0]
+
+pub fn halves(xs: List[i64]) -> List[f64]:
+    [for x in xs => 0.5]
+
+pub fn names(n: usize, s: string) -> List[string]:
+    [for _ in 0..n => s]
+
+pub fn points(xs: List[i64], s: string) -> List[Point]:
+    [for _ in xs => Point { x: 7, label: s }]
+
+pub fn shades(n: usize, s: string) -> List[Shade]:
+    [for _ in 0..n => .Named(s)]
+
+pub fn plains(n: u8) -> List[Shade]:
+    [for _ in 0..n => .Plain]
+
+pub fn main() -> void $ Console:
+    s := "hd" + "!"
+    words := ["a", "b", "c"]
+    println("${debug(flags(3))} ${debug(bytes(2))} ${debug(ones(words))} ${debug(sevens(words))}")
+    println("${debug(wide(2))} ${debug(zeros(3))} ${debug(halves([1, 2]))} ${debug(halves([]))}")
+    println("${debug(names(3, s))} ${debug(names(0, s))} ${debug(points([1, 2], s))}")
+    println("${debug(shades(2, s))} ${debug(shades(0, s))} ${debug(plains(2))}")
+    let mut grid = [for _ in 0..3 => s]
+    grid[1] = "x"
+    println(debug(grid))

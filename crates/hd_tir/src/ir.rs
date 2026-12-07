@@ -600,10 +600,19 @@ pub enum IntrinsicOp {
     /// took, left empty: zeros where its values were, its enums still
     /// reading their variants (`own::elaborate`).
     Empty,
+    /// `(list, value, count)`: `count` copies of `value` stored after the
+    /// list's length, which then grows by `count` once, where the buffer,
+    /// made the list's own as for a `ListPush`, has room for them (a
+    /// `ListReserve` before it). It consumes `value`, which the list then
+    /// holds `count` times: the operation's count statement gives it
+    /// `count - 1` more counts, and at a `count` of 0 ends it
+    /// (`own::list_fill`). No std name reaches it: a comprehension whose
+    /// element is the same every round lowers to it (`hd_check`).
+    ListFill,
 }
 
 impl IntrinsicOp {
-    pub const ALL: [IntrinsicOp; 19] = [
+    pub const ALL: [IntrinsicOp; 20] = [
         IntrinsicOp::ListLen,
         IntrinsicOp::ListPush,
         IntrinsicOp::MapLen,
@@ -623,6 +632,7 @@ impl IntrinsicOp {
         IntrinsicOp::ParamOwned,
         IntrinsicOp::CellFlag,
         IntrinsicOp::Empty,
+        IntrinsicOp::ListFill,
     ];
     /// The bit of a `ListPush` operation word that says a proof showed
     /// the buffer has room for the element (`hd_opt::prove`'s `room`):

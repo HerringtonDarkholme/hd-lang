@@ -952,6 +952,14 @@ changes preserve collection value semantics (§23.7).
   range or a list, `List.map` and `with_capacity` reserve, with nothing
   between that pushes, stores, moves, drops, shares or lends the list
   (`tests/cases/room`).
+  A `ListFill`, a comprehension whose element is the same every round
+  and runs no code, stores its count of copies after the length with no
+  capacity test, its precondition being a reservation, and stores the
+  length once. A one-byte element, or a constant whose bytes are all
+  one byte, is one `memory.fill`; any other is a store loop over a
+  pointer stepped by the element size, the first slot taking the moved
+  value and each later one a copy with its stated `Retain`; a count of 0
+  releases the value (`tests/cases/list-fill`).
 - **Cold calls**. The copy of a shared buffer (`rt:list_copy`,
   behind `rt:list_unique`'s check), a `push`'s `rt:list_grow`, the panics
   that format a string (`rt:panic_str`, `rt:panic_with`) and the

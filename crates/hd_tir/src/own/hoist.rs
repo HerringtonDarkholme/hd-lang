@@ -926,7 +926,7 @@ fn new_level(b: &Body, v: usize) -> u8 {
 /// never captured, stored at least once, each whole store a new
 /// collection or a move of another such local: the lowest level. Each
 /// one's every use lets nothing share its header. A read either moves all of it out, or is used only by a
-/// collection intrinsic that lends it (`ListPush`, `ListReserve`,
+/// collection intrinsic that lends it (`ListPush`, `ListFill`, `ListReserve`,
 /// `MapSet`, `MapGet`, a length, an entry walk), an operator, a `Drop`,
 /// or as the root of a read or a store (an element or a field). A copy of
 /// all of it, a count of it, a call argument (the callee may keep it), a
@@ -1072,6 +1072,7 @@ pub(crate) fn fresh_buffers(b: &Body, cx: &dyn OwnCx) -> Vec<u8> {
                             Some(
                                 IntrinsicOp::ListLen
                                     | IntrinsicOp::ListPush
+                                    | IntrinsicOp::ListFill
                                     | IntrinsicOp::ListReserve
                                     | IntrinsicOp::MapLen
                                     | IntrinsicOp::MapGet

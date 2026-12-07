@@ -1,0 +1,23 @@
+# @dump: wat stdout
+# @build: release
+# In release, a list a fill built holds at least the fill's count
+# (`hd_opt::prove`'s lengths), so an index a test keeps below that count
+# reads and writes with no bounds test, as for a list built by pushes. A
+# `0..n` range of an unsigned type counts `n` rounds, so the count is
+# `n` itself, which the test names.
+pub fn marks(n: usize, step: usize) -> usize:
+    let mut flags = [for _ in 0..n => false]
+    let j: usize = 0
+    while j < n:
+        flags[j] = true
+        j += step
+    let count: usize = 0
+    let k: usize = 0
+    while k < n:
+        if flags[k]:
+            count += 1
+        k += 1
+    count
+
+pub fn main() -> void $ Console:
+    println("${marks(10, 3)} ${marks(0, 1)}")

@@ -31,7 +31,7 @@
 //! 5. **Uniqueness.** Every in-place change of a collection place gets an
 //!    `IsUnique` of that place just before it: a `Store` through an element
 //!    projection (each list on its path, outermost first), and `ListPush`,
-//!    `MapSet` and `MapRemove`, of their collection operand. A change goes
+//!    `ListFill`, `MapSet` and `MapRemove`, of their collection operand. A change goes
 //!    through the reads its place or operand was made from (`xs[i].push(v)`
 //!    pushes to the element that `Read [$xs [%i]]` read): each list on such
 //!    a read's path gets an `IsUnique` before that read, outermost first,

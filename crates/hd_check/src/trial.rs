@@ -307,6 +307,11 @@ impl Ck<'_, '_> {
 
     /// Keeps everything done since the checkpoint. An enclosing
     /// checkpoint can still roll it back.
+    /// Whether a diagnostic was reported since checkpoint `c`.
+    pub(crate) fn reported_since(&self, c: &Checkpoint) -> bool {
+        self.diags.mark() != c.diags
+    }
+
     pub(crate) fn commit(&mut self, c: Checkpoint) {
         self.close_checkpoint(c);
     }

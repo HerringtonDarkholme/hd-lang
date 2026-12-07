@@ -1521,7 +1521,7 @@ impl Gen<'_, '_> {
                 }
                 let keeps = matches!(
                     IntrinsicOp::from_u32(a),
-                    Some(IntrinsicOp::ListPush | IntrinsicOp::MapSet)
+                    Some(IntrinsicOp::ListPush | IntrinsicOp::ListFill | IntrinsicOp::MapSet)
                 );
                 if let Some((&coll, kept)) = ops.split_first()
                     && keeps

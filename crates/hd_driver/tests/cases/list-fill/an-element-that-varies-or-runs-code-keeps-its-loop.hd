@@ -1,0 +1,43 @@
+# @dump: tir stdout
+# @build: dev | checked
+# Only an element that is the same every round and runs no code is one
+# `ListFill`; any other keeps the comprehension's loop of `ListPush`es
+# after its reservation: an element naming the loop variable, a call (one
+# with an effect runs every round), an operator, a field default, which
+# is code the literal does not show, a filter, and an `i64` range, whose
+# count the checker does not compute.
+pub struct Stamp:
+    at: i32 = next()
+
+let calls: i32 = 0
+
+fn next() -> i32:
+    calls += 1
+    calls
+
+pub fn counted(n: usize) -> List[usize]:
+    [for i in 0..n => i]
+
+pub fn items(xs: List[i32]) -> List[i32]:
+    [for x in xs => x]
+
+pub fn effects(n: usize) -> List[i32]:
+    [for _ in 0..n => next()]
+
+pub fn sums(n: usize) -> List[i32]:
+    [for _ in 0..n => 1 + 2]
+
+pub fn stamps(n: usize) -> List[Stamp]:
+    [for _ in 0..n => Stamp {}]
+
+pub fn filtered(n: usize, keep: bool) -> List[i32]:
+    [for _ in 0..n if keep => 0]
+
+pub fn long(n: i64) -> List[i32]:
+    [for _ in 0..n => 0]
+
+pub fn main() -> void $ Console:
+    e := effects(3)
+    t := stamps(2)
+    println("${debug(counted(3))} ${debug(items([4, 5]))} ${debug(e)} ${debug(sums(2))}")
+    println("${t[0].at} ${t[1].at} ${calls} ${debug(filtered(2, true))} ${debug(long(2))}")

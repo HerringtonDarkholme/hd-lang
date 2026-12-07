@@ -103,6 +103,7 @@ fn stored_values(body: &Body) -> Vec<Option<u32>> {
                     IntrinsicOp::from_u32(body.data[instruction][0]),
                     Some(
                         IntrinsicOp::ListPush
+                            | IntrinsicOp::ListFill
                             | IntrinsicOp::ListReserve
                             | IntrinsicOp::MapSet
                             | IntrinsicOp::MapRemove
