@@ -469,7 +469,9 @@ obj/
   computes the entry itself (a bounded duplicate, never a hang), and
   appends a line to `pack-v3/stalls`, which starts over past 64 KiB.
   A store that stalled waits for no run again, so a run waits out at most
-  one deadline. Price: waiting longer than computing the entry only pays
+  one deadline. A duplicate writes the same content-addressed entry, so it
+  changes cost, never correctness, and breaks the holder/waiter cycle.
+  Price: waiting longer than computing the entry only pays
   when the holder is about to finish, so the deadline is the largest
   entry's time with headroom for a loaded machine. A whole cold
   `hd check` of a std-using program takes 65 ms, of the race programs
