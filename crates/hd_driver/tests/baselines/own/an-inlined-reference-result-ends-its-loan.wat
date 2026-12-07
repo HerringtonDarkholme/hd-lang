@@ -13,7 +13,7 @@
       local.get $p
       call $"impl Slots.get_ref"
       local.set $self
-      i32.const 354 ;; &"slot"
+      i32.const 445 ;; &"slot"
       i32.const 4
       local.set $message.1
       local.set $message.0
@@ -94,7 +94,7 @@
       local.get $p
       call $"impl Slots.get_ref"
       local.set $self
-      i32.const 771 ;; &"slot"
+      i32.const 862 ;; &"slot"
       i32.const 4
       local.set $message.1
       local.set $message.0
@@ -253,7 +253,7 @@
         end
         br 1
       end
-      i32.const 537 ;; &"slot"
+      i32.const 628 ;; &"slot"
       i32.const 4
       i32.const 2
       call_indirect $table0 (param i32 i32)

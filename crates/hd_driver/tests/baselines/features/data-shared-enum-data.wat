@@ -8,15 +8,15 @@
           local.get $s
           br_table 0 1 2
         end
-        i32.const 191
+        i32.const 235
         i32.const 2
         return
       end
-      i32.const 193
+      i32.const 237
       i32.const 9
       return
     end
-    i32.const 202
+    i32.const 246
     local.set $s
     local.get $s
     i32.const 4
@@ -30,19 +30,19 @@
             local.get $s
             br_table 0 1 2
           end
-          i32.const 191
+          i32.const 235
           i32.const 2
           local.set $s
           drop
           br 2
         end
-        i32.const 193
+        i32.const 237
         i32.const 9
         local.set $s
         drop
         br 1
       end
-      i32.const 202
+      i32.const 246
       i32.const 4
       local.set $s
       drop

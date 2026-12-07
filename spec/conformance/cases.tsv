@@ -6575,6 +6575,11 @@ lang/references/reference-types/reference-impls-keep-their-kind.hd	runtime	accep
 lang/references/reference-types/reference-impl-covers-only-its-kind.hd	type	reject:unsatisfied-trait-bound	lang/13-values-and-references.md#r-ref.type.kind-impl
 lang/references/reference-types/generic-pointer-impl-rejects-local-caller.hd	type	reject:unsatisfied-trait-bound	lang/13-values-and-references.md#r-ref.type.kind-impl
 lang/references/reference-types/local-impl-rejects-counted-caller.hd	type	reject:unsatisfied-trait-bound	lang/13-values-and-references.md#r-ref.type.kind-impl
+std/collections/list-methods/list-capacity-page-overflow.hd	runtime	panic:heap-exhausted	std/collections.md#r-std-collections.list.with-capacity
+std/collections/list-methods/list-reserve-overflow.hd	runtime	panic:heap-exhausted	std/collections.md#r-std-collections.list.reserve
+std/collections/list-methods/list-reserve-zero-sized-overflow.hd	runtime	panic:heap-exhausted	std/collections.md#r-std-collections.list.reserve
+std/collections/uniqlist/uniq-list-capacity-byte-overflow.hd	runtime	panic:heap-exhausted	std/collections.md#r-std-collections.uniq-list.reserve-overflow
+std/text/joining-and-building/string-builder-reserve-overflow.hd	runtime	panic:heap-exhausted	std/text.md#r-std-text.builder.reserve-local
 std/collections/list-methods/list-with-capacity.hd	runtime	accept	std/collections.md#r-std-collections.list.with-capacity
 std/collections/list-methods/list-reserve.hd	runtime	accept	std/collections.md#r-std-collections.list.reserve
 std/collections/list-methods/list-truncate.hd	runtime	accept	std/collections.md#r-std-collections.list.truncate

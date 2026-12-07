@@ -3,8 +3,8 @@
   (import "fixture" "sum" (func $sum (param i32 i32) (result i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 20 |     n := sum(nine(), also_nine())
-    i32.const 264 ;; &bytes[4]
-    i32.const 264 ;; &bytes[4]
+    i32.const 356 ;; &bytes[4]
+    i32.const 356 ;; &bytes[4]
     call $sum
     ;; ...
   )

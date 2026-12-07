@@ -36,7 +36,7 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 492 ;; &"a"
+      i32.const 584 ;; &"a"
       i32.const 1
       local.set $ps
       local.set $change.0
@@ -310,7 +310,7 @@
     local.set $env
     block
     ;; 12 |         ps[0] = box(P { name: "b" })
-      i32.const 493 ;; &"b"
+      i32.const 585 ;; &"b"
       i32.const 1
       local.set $ctx
       local.set $t0

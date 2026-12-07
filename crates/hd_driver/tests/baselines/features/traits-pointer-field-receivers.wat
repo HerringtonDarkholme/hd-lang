@@ -79,7 +79,7 @@
     local.get $n
     i64.store $heap offset=8
     local.get $t0
-    i32.const 268 ;; &vtable[rt:dyn_slot]
+    i32.const 312 ;; &vtable[rt:dyn_slot]
     return_call $total
   )
   (func $total (param $items.source.0 i32) (param $items.source.1 i32) (result i64) (local $cursor i32) (local $t0 i32) (local $sum i64) (local $x i64)

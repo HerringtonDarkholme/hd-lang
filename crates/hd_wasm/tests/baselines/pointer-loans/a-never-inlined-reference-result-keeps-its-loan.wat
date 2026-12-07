@@ -61,7 +61,7 @@
             local.get $t0
             i32.add
             local.set $t0
-            i32.const 526 ;; &"x"
+            i32.const 617 ;; &"x"
             i32.const 1
             local.get $t0
             call $"impl string.repeat"
@@ -159,7 +159,7 @@
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $p i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 36 |     p := box(Slots { items: ["original-" + "z".repeat(40)] })
     block
-      i32.const 531 ;; &"z"
+      i32.const 622 ;; &"z"
       i32.const 1
       i32.const 40
       call $"impl string.repeat"
@@ -370,7 +370,7 @@
       local.get $p
       call $"impl Slots.get_ref"
       local.set $self
-      i32.const 541 ;; &"slot"
+      i32.const 632 ;; &"slot"
       i32.const 4
       local.set $message.1
       local.set $message.0
@@ -553,7 +553,7 @@
       local.get $p
       call $"impl Slots.get_ref"
       local.set $self
-      i32.const 541 ;; &"slot"
+      i32.const 632 ;; &"slot"
       i32.const 4
       local.set $message.1
       local.set $message.0

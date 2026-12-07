@@ -56,7 +56,7 @@
     local.get $t2
     i32.store $heap offset=4
     local.get $p
-    i32.const 272 ;; &vtable[rt:dyn_slot]
+    i32.const 316 ;; &vtable[rt:dyn_slot]
     call $widen
     local.get $p
     i32.load $heap
@@ -100,7 +100,7 @@
   )
   (func $"impl Dog for Pup.bark" (param $self i32) (result i32 i32)
     ;; 23 |         "woof"
-    i32.const 280 ;; &"woof"
+    i32.const 324 ;; &"woof"
     i32.const 4
   )
   (func $widen (param $d.0 i32) (param $d.1 i32) (result i32) (local $t0 i32)

@@ -1,0 +1,8 @@
+# test: Buffer checks capacity times element size before narrowing
+# fixture-target: wasm32
+# Spec std-collections.uniq-list.reserve-overflow and flow.panic.heap-exhausted.
+use std.collections.UniqList
+
+pub fn main() -> void $ Console:
+    items := UniqList::[u64].with_capacity(0x20000000) # panic: heap-exhausted
+    println(items.len())

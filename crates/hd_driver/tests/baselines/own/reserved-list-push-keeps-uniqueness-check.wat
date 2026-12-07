@@ -5,7 +5,7 @@
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $fresh (param $count i32) (param $transform i32) (result i32) (local $output i32) (local $t0 i32) (local $index i32) (local $t1 i32) (local $t2 i32)
     ;; 23 |     let mut output: List[usize] = []
-    i32.const 248 ;; &empty-buffer
+    i32.const 336 ;; &empty-buffer
     local.set $output
     ;; 24 |     for index in 0..count:
     block
@@ -64,11 +64,11 @@
   )
   (func $with_capacity (param $count i32) (param $transform i32) (result i32) (local $items i32) (local $t0 i32) (local $index i32) (local $t1 i32) (local $t2 i32)
     ;; 10 |     let mut output = List::[usize].with_capacity(count)
-    i32.const 248 ;; &empty-buffer
+    i32.const 336 ;; &empty-buffer
     local.set $items
     local.get $count
     if
-      i32.const 248 ;; &empty-buffer
+      i32.const 336 ;; &empty-buffer
       local.get $count
       call $rt:list_reserve
       local.set $items
@@ -130,12 +130,12 @@
   )
   (func $reserve (param $count i32) (param $transform i32) (result i32) (local $output i32) (local $t0 i32) (local $index i32) (local $t1 i32) (local $t2 i32)
     ;; 16 |     let mut output: List[usize] = []
-    i32.const 248 ;; &empty-buffer
+    i32.const 336 ;; &empty-buffer
     ;; 17 |     output.reserve(count)
     local.set $output
     local.get $count
     if
-      i32.const 248 ;; &empty-buffer
+      i32.const 336 ;; &empty-buffer
       local.get $count
       call $rt:list_reserve
       local.set $output

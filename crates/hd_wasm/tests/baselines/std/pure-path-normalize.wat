@@ -327,7 +327,7 @@
         br_if 0
         local.get $t4
         local.get $t3
-        i32.const 287 ;; &".."
+        i32.const 331 ;; &".."
         i32.const 2
         call $rt:str_eq
         if
@@ -346,7 +346,7 @@
               end
               local.get $t7
               local.get $t6
-              i32.const 287 ;; &".."
+              i32.const 331 ;; &".."
               i32.const 2
               call $rt:str_eq
               i32.eqz
@@ -556,7 +556,7 @@
             end
             local.get $t2
             local.get $t1
-            i32.const 287 ;; &".."
+            i32.const 331 ;; &".."
             i32.const 2
             call $rt:str_eq
             if
@@ -575,7 +575,7 @@
                   end
                   local.get $t7
                   local.get $t5
-                  i32.const 287 ;; &".."
+                  i32.const 331 ;; &".."
                   i32.const 2
                   call $rt:str_eq
                   i32.eqz
@@ -1125,7 +1125,7 @@
         br_if 0
         local.get $t4
         local.get $t3
-        i32.const 287 ;; &".."
+        i32.const 331 ;; &".."
         i32.const 2
         call $rt:str_eq
         if
@@ -1144,7 +1144,7 @@
               end
               local.get $t7
               local.get $t6
-              i32.const 287 ;; &".."
+              i32.const 331 ;; &".."
               i32.const 2
               call $rt:str_eq
               i32.eqz
@@ -1354,7 +1354,7 @@
             end
             local.get $t2
             local.get $t1
-            i32.const 287 ;; &".."
+            i32.const 331 ;; &".."
             i32.const 2
             call $rt:str_eq
             if
@@ -1373,7 +1373,7 @@
                   end
                   local.get $t7
                   local.get $t5
-                  i32.const 287 ;; &".."
+                  i32.const 331 ;; &".."
                   i32.const 2
                   call $rt:str_eq
                   i32.eqz

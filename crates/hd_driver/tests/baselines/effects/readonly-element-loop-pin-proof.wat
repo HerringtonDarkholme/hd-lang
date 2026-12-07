@@ -131,7 +131,7 @@
         local.get $item
         i32.load $heap
         local.get $item
-        i32.const 280 ;; &"changed"
+        i32.const 371 ;; &"changed"
         i32.store $heap
         local.get $item
         i32.const 7

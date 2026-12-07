@@ -158,7 +158,7 @@
   )
   (func $adapter (result i32)
     ;; 25 |     ident
-    i32.const 244 ;; &vtable[ident#adapter]
+    i32.const 336 ;; &vtable[ident#adapter]
   )
   (func $weaken (param $p i32) (result i32)
     ;; 32 |     p

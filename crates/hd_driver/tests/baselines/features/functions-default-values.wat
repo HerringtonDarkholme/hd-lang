@@ -59,7 +59,7 @@
     i32.const 8
     i32.add
     local.tee $t1
-    i32.const 320 ;; &empty-buffer
+    i32.const 416 ;; &empty-buffer
     i32.store $heap
     local.get $s.0
     local.get $s.1
@@ -172,7 +172,7 @@
     i32.const 8
     i32.add
     local.tee $t1
-    i32.const 320 ;; &empty-buffer
+    i32.const 416 ;; &empty-buffer
     i32.store $heap
     local.get $source
     local.get $fresh
@@ -207,7 +207,7 @@
     i32.mul
     i32.add
     local.tee $t3
-    i32.const 344 ;; &"held"
+    i32.const 440 ;; &"held"
     i32.store $heap offset=16
     local.get $t3
     i32.const 4
@@ -247,7 +247,7 @@
   )
   (func $use_label (param $s.0 i32) (param $s.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 22 |     labeled(s)
-    i32.const 348 ;; &"!"
+    i32.const 444 ;; &"!"
     local.set $t0
     local.get $s.1
     i32.const 1

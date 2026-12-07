@@ -43,7 +43,7 @@
     call $rt:map_seed
     call $rt:map_table'1
     local.set $saved
-    i32.const 552 ;; &"a"
+    i32.const 644 ;; &"a"
     i32.const 1
     local.get $saved
     i64.load $heap offset=24
@@ -51,14 +51,14 @@
     local.set $items
     local.get $saved
     local.get $items
-    i32.const 552 ;; &"a"
+    i32.const 644 ;; &"a"
     i32.const 1
     call $rt:map_find'1
     local.set $t1
     local.get $saved
     local.get $items
     local.get $t1
-    i32.const 552 ;; &"a"
+    i32.const 644 ;; &"a"
     i32.const 1
     i32.const 1
     call $rt:map_put'1
@@ -80,13 +80,13 @@
     local.get $saved
     ;; 21 |     bump(&mut items, "a")
     local.get $items
-    i32.const 552 ;; &"a"
+    i32.const 644 ;; &"a"
     i32.const 1
     i32.const 3
     call_indirect $table0 (param i32 i32 i32)
     ;; 22 |     bump(&mut items, "b")
     local.get $items
-    i32.const 553 ;; &"b"
+    i32.const 645 ;; &"b"
     i32.const 1
     i32.const 3
     call_indirect $table0 (param i32 i32 i32)
@@ -94,7 +94,7 @@
     local.get $items
     i32.load $heap
     i32.const 0
-    i32.const 552 ;; &"a"
+    i32.const 644 ;; &"a"
     i32.const 1
     call $rt:map_lookup'1
     local.tee $t1
@@ -124,7 +124,7 @@
     local.get $items
     i32.load $heap
     i32.const 0
-    i32.const 553 ;; &"b"
+    i32.const 645 ;; &"b"
     i32.const 1
     call $rt:map_lookup'1
     local.tee $t1
@@ -152,7 +152,7 @@
     call $"println[i32]"
     ;; 25 |     println(saved["a"])
     i32.const 0
-    i32.const 552 ;; &"a"
+    i32.const 644 ;; &"a"
     i32.const 1
     call $rt:map_lookup'1
     local.tee $t1
@@ -191,7 +191,7 @@
     local.get $items
     i32.load $heap
     i32.const 0
-    i32.const 552 ;; &"a"
+    i32.const 644 ;; &"a"
     i32.const 1
     call $rt:map_lookup'1
     local.tee $saved

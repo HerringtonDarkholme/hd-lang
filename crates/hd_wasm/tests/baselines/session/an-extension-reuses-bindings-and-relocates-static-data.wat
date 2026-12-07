@@ -33,7 +33,7 @@
     local.set $t0
     local.get $t0
     global.get $session_data
-    i32.const 9379
+    i32.const 9423
     i32.add
     i32.store $heap
     local.get $t0

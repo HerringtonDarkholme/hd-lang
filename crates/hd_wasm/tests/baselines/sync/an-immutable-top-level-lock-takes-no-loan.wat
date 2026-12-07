@@ -153,7 +153,7 @@
           br 0
         end
       end
-      i32.const 616 ;; &" "
+      i32.const 708 ;; &" "
       i32.const 1
       local.set $total
       local.set $offset'3
@@ -392,7 +392,7 @@
       local.set $env
       i32.const 0
       local.set $s
-      i32.const 608 ;; &vtable[main#2]
+      i32.const 700 ;; &vtable[main#2]
       local.set $s
       local.get $env
       local.get $s
@@ -412,7 +412,7 @@
           if
             i32.const 161 ;; &"thread-stopped"
             i32.const 14
-            i32.const 617 ;; &"a thread stopped before its closure returned"
+            i32.const 709 ;; &"a thread stopped before its closure returned"
             i32.const 44
             i32.const 5
             call_indirect $table0 (param i32 i32 i32 i32)

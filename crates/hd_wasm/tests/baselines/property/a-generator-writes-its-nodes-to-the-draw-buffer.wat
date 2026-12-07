@@ -14,7 +14,7 @@
     ;; 12 |     c.list(8, fn(inner: &mut Choices) -> i64: inner.int(0..=9))
     local.get $c
     i32.const 8
-    i32.const 352 ;; &vtable[digits#1]
+    i32.const 444 ;; &vtable[digits#1]
     call $"impl Choices.list[i64]"
   )
 )

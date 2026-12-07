@@ -33,7 +33,7 @@
     ;; 19 |     for f in line.split(","):
     local.get $line.0
     local.get $line.1
-    i32.const 441 ;; &","
+    i32.const 485 ;; &","
     i32.const 1
     call $split_searcher
     local.set $line.0
@@ -230,7 +230,7 @@
         call $"impl StringBuilder.push"
     ;; 14 |         sb.push(",")
         local.get $t1
-        i32.const 441 ;; &","
+        i32.const 485 ;; &","
         i32.const 1
         call $"impl StringBuilder.push"
     ;; 12 |     for p in parts:

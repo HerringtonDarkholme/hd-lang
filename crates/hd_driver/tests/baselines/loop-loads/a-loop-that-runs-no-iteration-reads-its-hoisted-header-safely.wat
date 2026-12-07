@@ -13,6 +13,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $some i32) (local $t2 i32) (local $t1 i32) (local $empty i32) (local $t0 i32) (local $t3 i64) (local $value i64) (local $size i32) (local $t4 i32)
     ;; 21 |     let empty: UniqList[i64] = UniqList.new()
     global.get $stack
@@ -158,10 +159,31 @@
     local.get $size
     i32.le_u
     if
+      block
+        i32.const 1
+        i32.const -1
+        local.get $size
+        i32.sub
+        i32.gt_u
+        if
+          i32.const 64 ;; &"heap-exhausted"
+          i32.const 14
+          i32.const 451 ;; &"collection capacity does not fit the address space"
+          i32.const 50
+          i32.const 1
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
+          i32.const 0
+          local.set $t1
+          br 1
+        end
+        local.get $size
+        i32.const 1
+        i32.add
+        local.set $t1
+      end
       local.get $some
-      local.get $size
-      i32.const 1
-      i32.add
+      local.get $t1
       call $"impl[T < ?Copy] UniqList[T].reserve_for[i64]"
     end
     local.get $some
@@ -186,10 +208,31 @@
     local.get $size
     i32.le_u
     if
+      block
+        i32.const 1
+        i32.const -1
+        local.get $size
+        i32.sub
+        i32.gt_u
+        if
+          i32.const 64 ;; &"heap-exhausted"
+          i32.const 14
+          i32.const 451 ;; &"collection capacity does not fit the address space"
+          i32.const 50
+          i32.const 1
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
+          i32.const 0
+          local.set $t1
+          br 1
+        end
+        local.get $size
+        i32.const 1
+        i32.add
+        local.set $t1
+      end
       local.get $some
-      local.get $size
-      i32.const 1
-      i32.add
+      local.get $t1
       call $"impl[T < ?Copy] UniqList[T].reserve_for[i64]"
     end
     local.get $some

@@ -107,7 +107,7 @@
     local.get $text
     i32.load $heap
     local.get $text
-    i32.const 267 ;; &"replacement"
+    i32.const 358 ;; &"replacement"
     i32.store $heap
     local.get $text
     i32.const 11
@@ -117,7 +117,7 @@
       local.get $text
       call $rt:release_ref
     end
-    i32.const 278 ;; &"!"
+    i32.const 369 ;; &"!"
     i32.const 1
   )
   (func $through_cell (param $text.0 i32) (param $text.1 i32) (result i32 i32) (local $current i32) (local $t0 i32)
@@ -171,7 +171,7 @@
     local.get $current
     i32.const 0
     i32.store $heap offset=4
-    i32.const 278 ;; &"!"
+    i32.const 369 ;; &"!"
     i32.const 1
     call $rt:str_append
     local.set $text.0

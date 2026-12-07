@@ -27,7 +27,8 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $wait'1 (param $frame i32) (param $kept.name.0 i32) (param $kept.name.1 i32) (param $bag i32) (param $ready i32) (param $early i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t3 i32) (local $t6 i32) (local $value.name.0 i32) (local $t4 i32) (local $t5 i32) (local $count i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (import "fixture" "table0" (table $table0 12 funcref))
+  (func $wait'1 (param $frame i32) (param $kept.name.0 i32) (param $kept.name.1 i32) (param $bag i32) (param $ready i32) (param $early i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t3 i32) (local $t7 i32) (local $value.name.0 i32) (local $t4 i32) (local $t5 i64) (local $t6 i32) (local $count i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 25 |     if ready:
     global.get $stack
     global.get $stack_limit
@@ -118,7 +119,7 @@
             local.get $kept.name.0
             if
     ;; 26 |         item := Item { name: "x" }
-              i32.const 896 ;; &"x"
+              i32.const 988 ;; &"x"
               i32.const 1
               local.set $kept.name.0
               local.set $kept.name.1
@@ -429,17 +430,78 @@
                     local.set $provider0.vtable
                     local.get $provider0.vtable
                     if
-                      local.get $provider0
-                      i32.const -2
-                      i32.gt_u
-                      if
-                        call $rt:panic'4
-                        unreachable
-                      end
-                      local.get $provider0
                       i32.const 1
-                      i32.add
                       local.set $provider0.vtable
+                      block
+                        block
+                          i32.const 0
+                          i32.const -1
+                          i32.xor
+                          local.set $t4
+                          local.get $t4
+                          i64.extend_i32_u
+                          local.set $count
+                          local.get $provider0
+                          i64.extend_i32_u
+                          local.set $t5
+                          local.get $count
+                          local.get $t5
+                          i64.sub
+                          local.set $count
+                          local.get $count
+                          i64.const 4294967295
+                          i64.gt_u
+                          if
+                            call $rt:panic'4
+                            unreachable
+                          end
+                          local.get $count
+                          i32.wrap_i64
+                          local.set $t4
+                          local.get $provider0.vtable
+                          local.get $t4
+                          i32.gt_u
+                          local.set $t4
+                          local.get $t4
+                          if
+                            i32.const 812 ;; &"heap-exhausted"
+                            i32.const 14
+                            i32.const 989 ;; &"collection capacity does not fit the address space"
+                            i32.const 50
+                            i32.const 5
+                            call_indirect $table0 (param i32 i32 i32 i32)
+                            unreachable
+                            i32.const 0
+                            local.set $t4
+                            br 1
+                          end
+                          local.get $provider0
+                          i64.extend_i32_u
+                          local.set $count
+                          local.get $provider0.vtable
+                          i64.extend_i32_u
+                          local.set $t5
+                          local.get $count
+                          local.get $t5
+                          i64.add
+                          local.set $count
+                          local.get $count
+                          i64.const 4294967295
+                          i64.gt_u
+                          if
+                            call $rt:panic'4
+                            unreachable
+                          end
+                          local.get $count
+                          i32.wrap_i64
+                          local.set $t4
+                          br 0
+                        end
+                        local.get $t4
+                        local.set $provider0.vtable
+                        i32.const 0
+                        local.set $t4
+                      end
                       local.get $early
                       local.get $provider0.vtable
                       call $"impl[T < ?Copy] UniqList[T].reserve_for[std.rt_tests.stage_case.Item]"
@@ -478,19 +540,19 @@
                     local.get $value.name.0
                     local.get $kept.name.0
                     local.set $provider0.vtable
-                    local.set $t5
+                    local.set $t6
                     i32.const 0
                     local.set $value.name.0
                     i32.const 0
                     local.set $kept.name.0
                     local.get $t4
-                    local.get $t5
+                    local.get $t6
                     i32.store $heap
                     local.get $t4
                     local.get $provider0.vtable
                     i32.store $heap offset=4
                     i32.const 0
-                    local.set $t5
+                    local.set $t6
                     i32.const 0
                     local.set $provider0.vtable
                     local.get $provider0
@@ -923,7 +985,7 @@
               i32.store $heap offset=32
             end
             i32.const 1
-            local.set $t6
+            local.set $t7
             br 1
           end
     ;; 30 |     if early:
@@ -1234,17 +1296,78 @@
                 local.set $ready
                 local.get $ready
                 if
-                  local.get $kept.name.1
-                  i32.const -2
-                  i32.gt_u
-                  if
-                    call $rt:panic'4
-                    unreachable
-                  end
-                  local.get $kept.name.1
                   i32.const 1
-                  i32.add
                   local.set $ready
+                  block
+                    block
+                      i32.const 0
+                      i32.const -1
+                      i32.xor
+                      local.set $provider0
+                      local.get $provider0
+                      i64.extend_i32_u
+                      local.set $count
+                      local.get $kept.name.1
+                      i64.extend_i32_u
+                      local.set $t5
+                      local.get $count
+                      local.get $t5
+                      i64.sub
+                      local.set $count
+                      local.get $count
+                      i64.const 4294967295
+                      i64.gt_u
+                      if
+                        call $rt:panic'4
+                        unreachable
+                      end
+                      local.get $count
+                      i32.wrap_i64
+                      local.set $provider0
+                      local.get $ready
+                      local.get $provider0
+                      i32.gt_u
+                      local.set $provider0
+                      local.get $provider0
+                      if
+                        i32.const 812 ;; &"heap-exhausted"
+                        i32.const 14
+                        i32.const 989 ;; &"collection capacity does not fit the address space"
+                        i32.const 50
+                        i32.const 5
+                        call_indirect $table0 (param i32 i32 i32 i32)
+                        unreachable
+                        i32.const 0
+                        local.set $provider0
+                        br 1
+                      end
+                      local.get $kept.name.1
+                      i64.extend_i32_u
+                      local.set $count
+                      local.get $ready
+                      i64.extend_i32_u
+                      local.set $t5
+                      local.get $count
+                      local.get $t5
+                      i64.add
+                      local.set $count
+                      local.get $count
+                      i64.const 4294967295
+                      i64.gt_u
+                      if
+                        call $rt:panic'4
+                        unreachable
+                      end
+                      local.get $count
+                      i32.wrap_i64
+                      local.set $provider0
+                      br 0
+                    end
+                    local.get $provider0
+                    local.set $ready
+                    i32.const 0
+                    local.set $provider0
+                  end
                   local.get $bag
                   local.get $ready
                   call $"impl[T < ?Copy] UniqList[T].reserve_for[std.rt_tests.stage_case.Item]"
@@ -1485,7 +1608,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t6
+        local.get $t7
         if (result i32)
           local.get $frame
           local.get $frame

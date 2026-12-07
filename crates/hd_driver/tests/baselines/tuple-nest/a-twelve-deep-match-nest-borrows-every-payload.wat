@@ -10,7 +10,7 @@
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t.0 i32) (local $t.1 i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t5 i32) (local $t4 i32) (local $t7 i32) (local $t6 i32) (local $t9 i32) (local $t8 i32) (local $t11 i32) (local $t10 i32) (local $t13 i32) (local $t12 i32) (local $t15 i32) (local $t14 i32) (local $t17 i32) (local $t16 i32) (local $t19 i32) (local $t18 i32) (local $t21 i32) (local $t20 i32) (local $t23 i32) (local $t22 i32) (local $t25 i32) (local $t24 i32)
     ;; 33 |     t := "s"
     block
-      i32.const 330 ;; &"s"
+      i32.const 421 ;; &"s"
       i32.const 1
       local.set $t.1
       local.set $t.0

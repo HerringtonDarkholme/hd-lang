@@ -119,7 +119,7 @@
     local.get $at
     i32.store $heap offset=8
     local.get $text.1
-    i32.const 232 ;; &vtable[std/arena/drop_at#adapter]
+    i32.const 276 ;; &vtable[std/arena/drop_at#adapter]
     i32.store $heap
     local.get $t0
     local.get $text.0

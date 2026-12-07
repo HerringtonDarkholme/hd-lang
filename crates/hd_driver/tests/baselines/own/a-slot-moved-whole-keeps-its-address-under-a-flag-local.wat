@@ -55,7 +55,7 @@
       i32.add
       local.set $xs
       local.get $xs
-      i32.const 311 ;; &"g"
+      i32.const 358 ;; &"g"
       i32.store $heap offset=16
       local.get $xs
       i32.const 1
@@ -185,7 +185,7 @@
             local.get $t3
             local.set $xs
             local.get $xs
-            i32.const 312 ;; &"a"
+            i32.const 403 ;; &"a"
             i32.store $heap offset=16
             local.get $xs
             i32.const 1

@@ -12,7 +12,7 @@
     ;; 20 |     Record::[string] { ...base, kept: text, name: "new", n: 1 }
     local.get $text.0
     local.get $text.1
-    i32.const 191 ;; &"new"
+    i32.const 235 ;; &"new"
     i32.const 3
     i32.const 1
   )

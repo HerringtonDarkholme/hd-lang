@@ -15,7 +15,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $init.init
     ;; 14 | record("main")
-    i32.const 1036 ;; &"main"
+    i32.const 1128 ;; &"main"
     i32.const 4
     call $app/log/record
   )
@@ -35,7 +35,7 @@
       local.get $expected
       local.set $reason.1
       local.get $reason.1
-      i32.const 1040 ;; &"a"
+      i32.const 1132 ;; &"a"
       i32.store $heap offset=16
       local.get $reason.1
       i32.const 1
@@ -45,7 +45,7 @@
       i32.add
       local.set $reason.1
       local.get $reason.1
-      i32.const 1042 ;; &"b"
+      i32.const 1134 ;; &"b"
       i32.store $heap offset=16
       local.get $reason.1
       i32.const 1
@@ -55,7 +55,7 @@
       i32.add
       local.set $reason.1
       local.get $reason.1
-      i32.const 1041 ;; &"c"
+      i32.const 1133 ;; &"c"
       i32.store $heap offset=16
       local.get $reason.1
       i32.const 1
@@ -65,7 +65,7 @@
       i32.add
       local.set $reason.1
       local.get $reason.1
-      i32.const 1036 ;; &"main"
+      i32.const 1128 ;; &"main"
       i32.store $heap offset=16
       local.get $reason.1
       i32.const 4
@@ -74,7 +74,7 @@
       i32.const 8
       i32.add
       local.set $reason.1
-      i32.const 1043 ;; &"identity order among ready cycles"
+      i32.const 1135 ;; &"identity order among ready cycles"
       i32.const 33
       local.set $reason.1
       local.set $reason.0
@@ -234,11 +234,11 @@
       local.set $value.0
       i32.const 0
       local.set $reason.0
-      i32.const 1076 ;; &"bca"
+      i32.const 1168 ;; &"bca"
       i32.const 3
       local.set $actual
       local.set $reason.1
-      i32.const 1079 ;; &"every module is in use"
+      i32.const 1171 ;; &"every module is in use"
       i32.const 22
       local.set $expected
       local.set $reason.0

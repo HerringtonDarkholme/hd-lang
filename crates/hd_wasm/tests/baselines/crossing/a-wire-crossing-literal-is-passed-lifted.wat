@@ -45,7 +45,7 @@
   (func $demo (param $photo.width i32) (param $photo.pixels i32) (param $side i32) (result i32) (local $t0 i64) (local $code i32)
     ;; 22 |     small := run(fn() -> Image: Image { width: side, pixels: photo.pixels })
     i64.const -2549619231260123173
-    i32.const 900 ;; &vtable[demo#1]
+    i32.const 992 ;; &vtable[demo#1]
     call $"crossing_number[fn((u32, Image)) -> Image]"
     local.set $t0
     i32.const 32
@@ -55,7 +55,7 @@
     i32.const 22
     i32.store $heap
     local.get $code
-    i32.const 900 ;; &vtable[demo#1]
+    i32.const 992 ;; &vtable[demo#1]
     i32.store $heap offset=4
     local.get $code
     local.get $side

@@ -34,7 +34,7 @@
       i32.const 0
       local.set $t0
       local.get $t1
-      i32.const 344 ;; &vtable[rt:dyn_trap, rt:drive]
+      i32.const 436 ;; &vtable[rt:dyn_trap, rt:drive]
       local.set $t0
       local.set $t2
       i32.const 0
@@ -154,7 +154,7 @@
     end
     local.get $t0
     ;; 23 |         println(read!())
-    i32.const 344 ;; &vtable[rt:dyn_trap, rt:drive]
+    i32.const 436 ;; &vtable[rt:dyn_trap, rt:drive]
     call $read
     local.get $provider0
     local.get $provider0.vtable

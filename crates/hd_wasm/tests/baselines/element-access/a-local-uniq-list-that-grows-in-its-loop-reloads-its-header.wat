@@ -23,9 +23,9 @@
         local.get $xs.len
         i32.ge_u
         if
-          i32.const 297 ;; &"index-out-of-bounds"
+          i32.const 391 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 316 ;; &"uniq list index out of bounds"
+          i32.const 410 ;; &"uniq list index out of bounds"
           i32.const 29
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -46,10 +46,29 @@
         local.get $xs.len
         i32.le_u
         if
-          local.get $xs.len
-          i32.const 1
-          i32.add
-          local.set $t1
+          block
+            i32.const 1
+            i32.const -1
+            local.get $xs.len
+            i32.sub
+            i32.gt_u
+            if
+              i32.const 16 ;; &"heap-exhausted"
+              i32.const 14
+              i32.const 341 ;; &"collection capacity does not fit the address space"
+              i32.const 50
+              i32.const 0
+              call_indirect $table0 (param i32 i32 i32 i32)
+              unreachable
+              i32.const 0
+              local.set $t1
+              br 1
+            end
+            local.get $xs.len
+            i32.const 1
+            i32.add
+            local.set $t1
+          end
           local.get $t2
           i64.const 0
           i64.store $heap offset=40

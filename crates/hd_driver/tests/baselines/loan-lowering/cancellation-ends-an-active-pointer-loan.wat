@@ -82,7 +82,7 @@
         i32.add
         local.set $t1
         local.get $t1
-        i32.const 860 ;; &"alias"
+        i32.const 952 ;; &"alias"
         i32.store $heap offset=16
         local.get $t1
         i32.const 5
@@ -279,7 +279,7 @@
             local.set $t6
             br 1
           end
-          i32.const 865 ;; &"quick"
+          i32.const 957 ;; &"quick"
           i32.const 5
           local.set $t4
           local.set $provider0.vtable
@@ -624,7 +624,7 @@
             local.get $provider0.vtable
             local.set $provider0
             local.get $provider0
-            i32.const 870 ;; &"held"
+            i32.const 962 ;; &"held"
             i32.store $heap offset=16
             local.get $provider0
             i32.const 4
@@ -890,7 +890,7 @@
           i32.add
           local.set $provider0.vtable
           local.get $provider0.vtable
-          i32.const 874 ;; &"after"
+          i32.const 966 ;; &"after"
           i32.store $heap offset=16
           local.get $provider0.vtable
           i32.const 5
@@ -2103,7 +2103,7 @@
       i32.mul
       i32.add
       local.tee $alias
-      i32.const 860 ;; &"alias"
+      i32.const 952 ;; &"alias"
       i32.store $heap offset=16
       local.get $alias
       i32.const 5
@@ -2289,7 +2289,7 @@
             local.set $t5
             br 1
           end
-          i32.const 865 ;; &"quick"
+          i32.const 957 ;; &"quick"
           i32.const 5
           local.set $t4
           local.set $provider0.vtable
@@ -2626,7 +2626,7 @@
             i32.const 1
             i32.store $heap offset=4
             local.get $provider0.vtable
-            i32.const 870 ;; &"held"
+            i32.const 962 ;; &"held"
             i32.store $heap offset=16
             local.get $provider0.vtable
             i32.const 4
@@ -2896,7 +2896,7 @@
           i32.mul
           i32.add
           local.tee $provider0.vtable
-          i32.const 874 ;; &"after"
+          i32.const 966 ;; &"after"
           i32.store $heap offset=16
           local.get $provider0.vtable
           i32.const 5

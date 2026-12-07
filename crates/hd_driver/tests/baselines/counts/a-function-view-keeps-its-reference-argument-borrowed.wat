@@ -5,7 +5,7 @@
   (import "fixture" "table0" (table $table0 10 funcref))
   (func $nominal_view (result i32)
     ;; 42 |     nominal_read
-    i32.const 200 ;; &vtable[nominal_read#adapter]
+    i32.const 244 ;; &vtable[nominal_read#adapter]
   )
   (func $nested_view (param $values i32) (result i32)
     ;; 26 |     values
@@ -13,7 +13,7 @@
   )
   (func $own_view (result i32)
     ;; 23 |     keep
-    i32.const 212 ;; &vtable[keep#adapter]
+    i32.const 256 ;; &vtable[keep#adapter]
   )
   (func $"invoke[*i32]" (param $call i32) (param $value i32) (result i32)
     ;; 30 |     call(value)
@@ -55,6 +55,6 @@
   )
   (func $lend_view (result i32)
     ;; 20 |     read
-    i32.const 224 ;; &vtable[read#adapter]
+    i32.const 268 ;; &vtable[read#adapter]
   )
 )

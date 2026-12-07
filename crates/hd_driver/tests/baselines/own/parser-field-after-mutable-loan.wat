@@ -331,7 +331,7 @@
           i32.ne
           if
     ;; 32 |         return .Err("trailing input")
-            i32.const 435 ;; &"trailing input"
+            i32.const 526 ;; &"trailing input"
             i32.const 14
             local.set $text.0
             local.set $t1

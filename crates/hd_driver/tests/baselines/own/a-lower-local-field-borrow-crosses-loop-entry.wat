@@ -16,7 +16,7 @@
     ;; 10 |         "first" => pass
             local.get $other.label.0
             local.get $other.label.1
-            i32.const 235 ;; &"first"
+            i32.const 326 ;; &"first"
             i32.const 5
             call $rt:str_eq
             local.set $t0
@@ -40,7 +40,7 @@
     ;; 13 |         "keep" =>
             local.get $bag.label.0
             local.get $bag.label.1
-            i32.const 240 ;; &"keep"
+            i32.const 331 ;; &"keep"
             i32.const 4
             call $rt:str_eq
             local.set $t0
