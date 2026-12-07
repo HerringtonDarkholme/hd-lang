@@ -2,61 +2,52 @@
 == @build: dev
 app/main/length
   local $0 value: *Item [param read]
-  local $1 $ref: string [read assigned captured captured-assigned]
-  %0 = Retain %14 Entry local $0 #0 : ()
+  local $1 $temporary_owner: *Item [read assigned]
+  %0 = Retain %11 Entry local $0 #0 : ()
   %1 = Read move [$0] : *Item
   %2 = Intrinsic Empty [] : ()
   %3 = Call app/main/announce[] (%1) : *Item
-  %4 = Read copy [*%3 .text] : string
-  %5 = Retain %4 Value #0 : ()
-  %6 = Drop [%3] : ()
-  %7 = Store [$1] %4 : ()
-  %8 = Read borrow [$1] : string
-  %9 = Call std/core/bytes_len[] (%8) : usize
-  %10 = Break L0 %9 : never
-  %11 = Block - : usize
-  %12 = Scope %11 [] : usize
-  %13 = Drop [$1] : ()
-  %14 = Block %12 : usize
+  %4 = Store [$1] %3 : ()
+  %5 = Ref local [*$1 .text] : &string
+  %6 = LoanBegin %5 #0 : ()
+  %7 = Call std/text/impl string.len[] (%5) : usize
+  %8 = LoanClose %6 : ()
+  %9 = LoanEnd [%5] : ()
+  %10 = Drop [$1] : ()
+  %11 = Block %7 : usize
   exit sub 0 drops [$0]
 == @build: checked
 app/main/length
   local $0 value: *Item [param read]
-  local $1 $ref: string [read assigned captured captured-assigned]
-  %0 = Retain %14 Entry local $0 #0 : ()
+  local $1 $temporary_owner: *Item [read assigned]
+  %0 = Retain %11 Entry local $0 #0 : ()
   %1 = Read move [$0] : *Item
   %2 = Intrinsic Empty [] : ()
   %3 = Call app/main/announce[] (%1) : *Item
-  %4 = Read copy [*%3 .text] : string
-  %5 = Retain %4 Value #0 : ()
-  %6 = Drop [%3] : ()
-  %7 = Store [$1] %4 : ()
-  %8 = Read borrow [$1] : string
-  %9 = Call std/core/bytes_len[] (%8) : usize
-  %10 = Break L0 %9 : never
-  %11 = Block - : usize
-  %12 = Scope %11 [] : usize
-  %13 = Drop [$1] : ()
-  %14 = Block %12 : usize
+  %4 = Store [$1] %3 : ()
+  %5 = Ref local [*$1 .text] : &string
+  %6 = LoanBegin %5 #0 : ()
+  %7 = Call std/text/impl string.len[] (%5) : usize
+  %8 = LoanClose %6 : ()
+  %9 = LoanEnd [%5] : ()
+  %10 = Drop [$1] : ()
+  %11 = Block %7 : usize
   exit sub 0 drops [$0]
 == @build: release
 app/main/length
   local $0 value: *Item [param read]
-  local $1 $ref: string [read assigned captured captured-assigned]
   %0 = Read borrow [$0] : *Item
   %1 = Call app/main/announce[] (%0) : *Item
   %2 = LoanEnd [%1] : ()
-  %3 = Read borrow [*%0 .text] : string
-  %4 = Store [$1] %3 : ()
-  %5 = Read borrow [$1] : string
-  %6 = Call std/core/bytes_len[] (%5) tail : usize
-  %7 = Break L0 %6 : never
-  %8 = Block - : usize
-  %9 = Scope %8 [] : usize
-  %10 = Intrinsic ParamOwned [0:i32] : bool
-  %11 = Drop [$0] : ()
-  %12 = Block - : ()
-  %13 = If %10 [%12 -] : ()
-  %14 = Release %15 Exit local $0 #2 : ()
-  %15 = Block %9 : usize
+  %3 = Ref local [*%0 .text] : &string
+  %4 = LoanBegin %3 #0 : ()
+  %5 = Call std/text/impl string.len[] (%3) : usize
+  %6 = LoanClose %4 : ()
+  %7 = Drop [%3] : ()
+  %8 = Intrinsic ParamOwned [0:i32] : bool
+  %9 = Drop [$0] : ()
+  %10 = Block - : ()
+  %11 = If %8 [%10 -] : ()
+  %12 = Release %13 Exit local $0 #2 : ()
+  %13 = Block %5 : usize
   summary kept [] borrows [$0] writes

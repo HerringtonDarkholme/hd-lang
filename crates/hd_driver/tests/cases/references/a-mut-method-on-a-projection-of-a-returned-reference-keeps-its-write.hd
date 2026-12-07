@@ -1,0 +1,56 @@
+# @dump: stdout
+# @build: dev | checked | release | wasmtime dev | wasmtime release
+# A `&mut self` method on a field, tuple element, list element or nested
+# field reached through a call's returned `*mut T` or `&mut T` writes
+# that place (`expr.place.receiver`, `expr.place.deref`,
+# `fn.method.auto-address`); the call runs once. A temporary keeps its
+# value receiver.
+struct Counter:
+    value: usize = 0
+
+impl Counter:
+    fn increment(&mut self) -> void:
+        self.value += 1
+
+    fn get(&self) -> usize:
+        self.value
+
+struct Inner:
+    counter: Counter = Counter {}
+
+struct Holder:
+    counter: Counter = Counter {}
+    pair: (Counter, usize) = (Counter {}, 0)
+    items: List[Counter] = [Counter {}]
+    inner: Inner = Inner {}
+    values: List[usize] = []
+
+let calls: usize = 0
+
+fn returned(holder: *mut Holder) -> *mut Holder:
+    calls += 1
+    holder
+
+fn lend(holder: &mut Holder) -> &mut Holder:
+    holder
+
+fn make() -> Holder:
+    Holder {}
+
+pub fn main() -> void $ Console:
+    let h: *mut Holder = box(Holder {})
+    returned(h).counter.increment()
+    returned(h).pair._0.increment()
+    returned(h).items[0].increment()
+    returned(h).inner.counter.increment()
+    (*returned(h)).counter.increment()
+    returned(h).values.push(7)
+    println("field ${h.counter.value} tuple ${h.pair._0.value} index ${h.items[0].value}")
+    println("nested ${h.inner.counter.value} list ${h.values.len()} calls ${calls}")
+    println("read ${returned(h).counter.get()}")
+    let mut v = Holder {}
+    lend(&mut v).counter.increment()
+    lend(&mut v).items[0].increment()
+    println("lend ${v.counter.value} ${v.items[0].value}")
+    make().counter.increment()
+    println("temporary ${make().counter.get()}")
