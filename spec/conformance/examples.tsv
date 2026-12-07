@@ -1348,6 +1348,8 @@ std/sync.md	6	complete	-
 std/sync.md	7	complete	-
 std/sync.md	8	complete	-
 std/sync.md	9	complete	-
+std/sync.md	10	complete	std/sync/condvar/threads-wait-for-a-condition-and-notify.hd
+std/sync.md	11	complete	std/sync/barrier/threads-meet-at-a-reused-barrier-with-one-leader-each-time.hd
 std/thread.md	1	complete	-
 std/thread.md	2	complete	-
 std/thread.md	3	complete	-

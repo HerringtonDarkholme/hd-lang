@@ -1,0 +1,8 @@
+# test: in a program that starts no thread, a Barrier wait that must wait for another thread panics
+# Spec std/sync Barrier: std-sync.barrier.no-thread.
+use std.sync.Barrier
+
+pub fn main() -> void $ Console:
+    gate := Barrier::new(2)
+    _ := gate.wait() # panic: borrow-conflict
+    println("unreachable")
