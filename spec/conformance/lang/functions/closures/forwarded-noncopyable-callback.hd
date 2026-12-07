@@ -1,0 +1,43 @@
+use std.ops.FnMut
+use std.testing.assert_equal
+
+struct History:
+    values: List[i32]
+
+impl !Copy for History
+
+fn apply[G < ?Copy & FnMut(&i32, &mut bool) -> bool](mut callback: G) -> bool:
+    let mut value = +1
+    let mut present = true
+    let mut all = true
+    while value <= 3:
+        accepted := callback(&value, &mut present)
+        all = all && accepted
+        value += 1
+    all
+
+fn forward[F < ?Copy & FnMut(&i32) -> bool](mut predicate: F) -> bool:
+    apply(fn(value: &i32, _present: &mut bool) -> bool: predicate(value))
+
+fn forward_again[F < ?Copy & FnMut(&i32) -> bool](mut predicate: F) -> bool:
+    forward(fn(value: &i32) -> bool: predicate(value))
+
+pub fn main() -> void:
+    let mut history = History { values: [] }
+    linear := fn(value: &i32) -> bool:
+        history.values.push(*value)
+        history.values.len() == usize(*value)
+    assert_equal(forward_again(linear), true)
+    let mut calls = +0
+    assert_equal(
+        forward(fn(value: &i32) -> bool:
+            calls += 1
+            calls == *value
+        ),
+        true,
+    )
+    assert_equal(calls, 3)
+    let callback: fn() -> string = fn() -> string: "old"
+    read := fn() -> string: callback()
+    callback = fn() -> string: "new"
+    assert_equal(read(), "new")

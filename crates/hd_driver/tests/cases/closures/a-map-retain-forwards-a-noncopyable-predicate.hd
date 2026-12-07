@@ -1,0 +1,23 @@
+# @dump: stdout
+# @build: dev | checked | release
+# expected: a map wrapper forwards a noncopyable predicate and preserves its shared snapshot
+use std.collections.UniqList
+use std.ops.FnMut
+use std.testing.assert_equal
+
+fn retain[F < ?Copy & FnMut(&i32) -> bool](entries: &mut Map[i32, bool], mut keep: F) -> void:
+    entries.retain(fn(key: &i32, _present: &mut bool) -> bool: keep(key))
+
+pub fn main() -> void:
+    let mut entries: Map[i32, bool] = {}
+    for value in +0..+4:
+        _ := entries.insert(value, true)
+    snapshot := entries
+    let mut seen: UniqList[i32] = UniqList::new()
+    linear := fn(value: &i32) -> bool:
+        seen.push(*value)
+        *value % 2 == 0
+    retain(&mut entries, linear)
+    assert_equal(entries.len(), 2)
+    assert_equal(snapshot.len(), 4)
+    assert_equal(seen.len(), 4)

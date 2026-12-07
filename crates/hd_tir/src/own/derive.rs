@@ -239,7 +239,7 @@ pub(crate) struct Tables {
     // What each instruction writes, in rows.
     write_start: Vec<u32>,
     writes: Vec<Write>,
-    capture_drops: super::capture_env::ReferenceDrops,
+    capture_drops: super::capture_env::CaptureDrops,
     wpaths: Vec<u32>,
     effects: Vec<Effect>,
     // Each use of what may point into a frame local a mutable reference can
@@ -400,7 +400,7 @@ impl Tables {
                         self.stop = l;
                     }
                     let param = b.local_flags[l as usize] & local_flags::PARAM != 0;
-                    out.known = !f.escapes;
+                    out.known = !f.escapes || self.capture_drops.immutable_cell(l as usize);
                     out.elem_heap = derefs > 0 || param || !f.fresh || f.reached;
                     out.heap = derefs > 0 || (elem && out.elem_heap);
                     let one = derefs == 1 && first_deref && !above;
@@ -629,7 +629,9 @@ impl Tables {
                     continue;
                 }
                 let note = match w.dropped {
-                    Dropped::Local(_) if capture_drop && own.first() == Some(&DEREF) => continue,
+                    Dropped::Local(_) if capture_drop.preserves(own.first() == Some(&DEREF)) => {
+                        continue;
+                    }
                     Dropped::Nothing => NONE,
                     Dropped::Value(v) => v,
                     Dropped::Local(l) => u32_of(self.v.len()) + l,
@@ -2094,8 +2096,8 @@ pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables)
         roots.dedup();
         t.root_uses = roots;
     }
-    sources(b, cx, t);
     t.capture_drops.build(b, cx, topo);
+    sources(b, cx, t);
     index_writes(b, cx, t);
     let mut back = std::mem::take(&mut t.back);
     backward(b, &mut back, t);
