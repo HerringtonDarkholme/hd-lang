@@ -479,6 +479,59 @@ fn counter(dir: &Path, n: usize, name: &str) -> u64 {
         .expect("count")
 }
 
+/// The stall log under cache root `cache`, if any run stopped waiting.
+/// A run waits for another run's entry at most `WAIT_DEADLINE` (1 s) and
+/// then computes it itself, logging the stall (#2056). On a loaded machine
+/// that is the designed bounded duplicate, not a second computation by
+/// mistake.
+fn stalls(cache: &Path) -> Option<String> {
+    // cost: walks the cache's few directories once, after the runs exit.
+    let mut dirs = vec![cache.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).ok()?.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.file_name().is_some_and(|name| name == "stalls") {
+                return std::fs::read_to_string(path).ok();
+            }
+        }
+    }
+    None
+}
+
+/// Checks the runs' counts against a sequential baseline. Without a stall
+/// the runs together do exactly the baseline's work. After a stall, each
+/// run does at most one cold run's work, `cold`: a bounded duplicate.
+fn assert_computed_once(
+    cache: &Path,
+    runs: &[(u64, u64)],
+    baseline: &[(u64, u64)],
+    cold: (u64, u64),
+) {
+    let sum =
+        |runs: &[(u64, u64)], pick: fn(&(u64, u64)) -> u64| runs.iter().map(pick).sum::<u64>();
+    if let Some(log) = stalls(cache) {
+        for run in runs {
+            assert!(
+                run.0 <= cold.0 && run.1 <= cold.1,
+                "a stalled run computes at most one cold run's work: {runs:?} {cold:?}\n{log}",
+            );
+        }
+        return;
+    }
+    assert_eq!(
+        sum(runs, |r| r.0),
+        sum(baseline, |r| r.0),
+        "{runs:?} {baseline:?}"
+    );
+    assert_eq!(
+        sum(runs, |r| r.1),
+        sum(baseline, |r| r.1),
+        "{runs:?} {baseline:?}"
+    );
+}
+
 /// Runs `files` together over one empty cache, each `hd check`ing its
 /// file, and returns each run's `item_body_checks` and `header_types`.
 fn together(dir: &Path, cache: &Path, files: &[String]) -> Vec<(u64, u64)> {
@@ -523,10 +576,9 @@ fn processes_checking_one_program_together_compute_each_entry_once() {
         let dir = scratch(&format!("compute-once-{n}"));
         std::fs::write(dir.join("a.hd"), include_str!("programs/cache_gc/processes_checking_one_program_together_compute_each_entry_once.hd")).expect("write");
         let alone = together(&dir, &dir.join("alone"), &["a.hd".to_owned()]);
-        let runs = together(&dir, &dir.join("cache"), &vec!["a.hd".to_owned(); n]);
-        let sum = |pick: fn(&(u64, u64)) -> u64| runs.iter().map(pick).sum::<u64>();
-        assert_eq!(sum(|r| r.0), alone[0].0, "N = {n}: {runs:?}");
-        assert_eq!(sum(|r| r.1), alone[0].1, "N = {n}: {runs:?}");
+        let cache = dir.join("cache");
+        let runs = together(&dir, &cache, &vec!["a.hd".to_owned(); n]);
+        assert_computed_once(&cache, &runs, &alone, alone[0]);
     }
 }
 
@@ -553,13 +605,12 @@ fn processes_checking_different_programs_together_check_std_once() {
             std::slice::from_ref(file),
         ));
     }
-    let runs = together(&dir, &dir.join("together"), &files);
+    let cache = dir.join("together");
+    let runs = together(&dir, &cache, &files);
     // Std header checking can check generic default bodies. Count those once,
     // just as in the sequential baseline, rather than assuming none exist.
-    let bodies = |runs: &[(u64, u64)]| runs.iter().map(|r| r.0).sum::<u64>();
-    assert_eq!(bodies(&runs), bodies(&apart), "{runs:?} {apart:?}");
-    let types = |runs: &[(u64, u64)]| runs.iter().map(|r| r.1).sum::<u64>();
-    assert_eq!(types(&runs), types(&apart), "{runs:?} {apart:?}");
+    // The first sequential run is cold: it checks std and its own file.
+    assert_computed_once(&cache, &runs, &apart, apart[0]);
 }
 
 /// A rejected parse must not retain its claim across other queries, the
