@@ -14,7 +14,8 @@ pub fn step() -> Step:
 
 ## Runs `body` as one durable step named `name`, and returns its result.
 ##
-## In a durable run, a completed step's result is recorded once, and a resume
+## In a durable run, `body` runs in its own instance of the program, served
+## by the run's host providers. A completed step's result is recorded once, and a resume
 ## returns it without running `body`. A crash inside the step reruns `body`
 ## from its start at the resume boundary, under the same step key. A result
 ## The result is `Stored`: `Wire` with no remote reference at any depth.
