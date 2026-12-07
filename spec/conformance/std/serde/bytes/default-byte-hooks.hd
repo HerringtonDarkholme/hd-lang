@@ -1,0 +1,165 @@
+# test: byte hooks have sequence defaults, and native bytes participate in skip and Json conversion
+# Spec: std-serde.model.bytes-default, std-serde.model.bytes-value-kind, std-serde.read.bytes-default, std-serde.read.bytes-skip.
+use std.encoding.{Serializer, Deserializer, Deserialize, ValueKind}
+use std.encoding.json.Json
+use std.meta.{Facts, VariantInfo, Member}
+use std.testing.assert_equal
+
+struct TraceWriter:
+    values: List[u64]
+    len: usize
+    ends: usize
+
+impl Serializer for TraceWriter:
+    type Error = string
+    fn null(&mut self) -> Result[void, string]:
+        .Err("unexpected")
+    fn bool(&mut self, value: bool) -> Result[void, string]:
+        .Err("unexpected")
+    fn int(&mut self, value: i64) -> Result[void, string]:
+        .Err("unexpected")
+    fn float(&mut self, value: f64) -> Result[void, string]:
+        .Err("unexpected")
+    fn text(&mut self, value: string) -> Result[void, string]:
+        .Err("unexpected")
+    fn uint(&mut self, value: u64) -> Result[void, string]:
+        self.values.push(value)
+        .Ok(())
+    fn begin_list(&mut self, len: usize) -> Result[void, string]:
+        self.len = len
+        .Ok(())
+    fn end_list(&mut self) -> Result[void, string]:
+        self.ends += 1
+        .Ok(())
+    fn begin_map(&mut self, len: usize) -> Result[void, string]:
+        .Err("unexpected")
+    fn key(&mut self, key: string) -> Result[void, string]:
+        .Err("unexpected")
+    fn end_map(&mut self) -> Result[void, string]:
+        .Err("unexpected")
+    fn begin_variant(&mut self, facts: Facts, v: &VariantInfo) -> Result[void, string]:
+        .Err("unexpected")
+    fn begin_newtype_variant(&mut self, facts: Facts, v: &VariantInfo) -> Result[void, string]:
+        .Err("unexpected")
+    fn begin_tuple_variant(
+        &mut self,
+        facts: Facts,
+        v: &VariantInfo,
+        len: usize,
+    ) -> Result[void, string]:
+        .Err("unexpected")
+    fn member(&mut self, m: &Member) -> Result[void, string]:
+        .Err("unexpected")
+    fn end_variant(&mut self) -> Result[void, string]:
+        .Err("unexpected")
+
+struct ListReader:
+    values: List[u64]
+    at: usize
+
+struct NativeReader:
+    calls: usize
+
+impl Deserializer for ListReader:
+    type Error = string
+    fn peek(&mut self) -> Result[ValueKind, string]:
+        .Ok(.List)
+    fn is_null(&mut self) -> Result[bool, string]:
+        .Ok(false)
+    fn bool(&mut self, expected: string) -> Result[bool, string]:
+        .Err(expected)
+    fn int(&mut self, expected: string) -> Result[i64, string]:
+        .Err(expected)
+    fn float(&mut self, expected: string) -> Result[f64, string]:
+        .Err(expected)
+    fn text(&mut self, expected: string) -> Result[string, string]:
+        .Err(expected)
+    fn uint(&mut self, expected: string) -> Result[u64, string]:
+        .Ok(self.values[self.at - 1])
+    fn begin_list(&mut self) -> Result[void, string]:
+        self.at = 0
+        .Ok(())
+    fn next_item(&mut self) -> Result[bool, string]:
+        if self.at >= self.values.len():
+            return .Ok(false)
+        self.at += 1
+        .Ok(true)
+    fn begin_map(&mut self) -> Result[void, string]:
+        .Err("unexpected")
+    fn next_key(&mut self) -> Result[string?, string]:
+        .Err("unexpected")
+    fn begin_variant(&mut self, facts: Facts, choices: List[VariantInfo]) -> Result[usize, string]:
+        .Err("unexpected")
+    fn begin_newtype_variant(&mut self) -> Result[void, string]:
+        .Err("unexpected")
+    fn member(&mut self, m: &Member) -> Result[void, string]:
+        .Err("unexpected")
+    fn end_variant(&mut self) -> Result[void, string]:
+        .Err("unexpected")
+    fn invalid(&mut self, expected: string) -> string:
+        expected
+
+impl Deserializer for NativeReader:
+    type Error = string
+    fn peek(&mut self) -> Result[ValueKind, string]:
+        .Ok(.Bytes)
+    fn is_null(&mut self) -> Result[bool, string]:
+        .Ok(false)
+    fn bool(&mut self, expected: string) -> Result[bool, string]:
+        .Err(expected)
+    fn int(&mut self, expected: string) -> Result[i64, string]:
+        .Err(expected)
+    fn float(&mut self, expected: string) -> Result[f64, string]:
+        .Err(expected)
+    fn text(&mut self, expected: string) -> Result[string, string]:
+        .Err(expected)
+    fn uint(&mut self, expected: string) -> Result[u64, string]:
+        .Err(expected)
+    fn bytes(&mut self, expected: string) -> Result[List[u8], string]:
+        self.calls += 1
+        .Ok([0u8, 1, 255])
+    fn begin_list(&mut self) -> Result[void, string]:
+        .Err("unexpected")
+    fn next_item(&mut self) -> Result[bool, string]:
+        .Err("unexpected")
+    fn begin_map(&mut self) -> Result[void, string]:
+        .Err("unexpected")
+    fn next_key(&mut self) -> Result[string?, string]:
+        .Err("unexpected")
+    fn begin_variant(&mut self, facts: Facts, choices: List[VariantInfo]) -> Result[usize, string]:
+        .Err("unexpected")
+    fn begin_newtype_variant(&mut self) -> Result[void, string]:
+        .Err("unexpected")
+    fn member(&mut self, m: &Member) -> Result[void, string]:
+        .Err("unexpected")
+    fn end_variant(&mut self) -> Result[void, string]:
+        .Err("unexpected")
+    fn invalid(&mut self, expected: string) -> string:
+        expected
+
+pub fn main() -> void:
+    let mut out = TraceWriter { values: [], len: 0, ends: 0 }
+    assert_equal(out.bytes([0u8, 1, 255]), .Ok(()), reason="default writer succeeds")
+    assert_equal(out.values, [0u64, 1, 255], reason="one unsigned scalar per byte")
+    assert_equal(out.len, 3, reason="declared byte count")
+    assert_equal(out.ends, 1, reason="one matching list end")
+    let mut empty = TraceWriter { values: [], len: 100, ends: 0 }
+    assert_equal(
+        empty.bytes([]),
+        .Ok(()),
+        reason="an empty byte sequence still has matching list calls",
+    )
+    assert_equal(empty.len, 0, reason="empty length")
+    assert_equal(empty.ends, 1, reason="empty list closes")
+    let mut input = ListReader { values: [0, 1, 255], at: 0 }
+    assert_equal(input.bytes("bytes"), .Ok([0u8, 1, 255]), reason="default reader")
+    input = ListReader { values: [256], at: 0 }
+    assert_equal(input.bytes("bytes"), .Err("u8"), reason="default reader checks the byte range")
+    let mut native = NativeReader { calls: 0 }
+    assert_equal(native.skip(), .Ok(()), reason="skip accepts a native byte-string kind")
+    assert_equal(native.calls, 1, reason="exactly one byte-string read")
+    assert_equal(
+        Json::deserialize(&mut native),
+        .Ok(Json.Text("AAH/")),
+        reason="generic Json conversion uses the byte hook",
+    )

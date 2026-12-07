@@ -19,7 +19,8 @@ use std.hash.Hasher
 use std.error.Error
 use std.text.{Parse, StringBuilder}
 use std.ops.{Add, Sub, Mul, Div, num_suffix}
-use std.encoding.{Serialize, Deserialize, Serializer, Deserializer}
+use std.encoding.{Serialize, Deserialize, Serializer, Deserializer, UnixSeconds}
+use std.meta.Facts
 use std.collections.Heap
 use std.ops.defer
 use std.rt.{WaitCell, wait_cell, wait_signal, idle_hook}
@@ -1957,13 +1958,13 @@ impl Clock for ManualClock:
 # `Duration` and `Instant` serialize to every format, and so to the host
 # boundary, as their whole milliseconds; a `Timestamp` serializes as its
 # RFC 3339 text (r-std-time.serde.impls, r-std-time.serde.int-form,
-# r-std-time.serde.text-form).
+# r-std-time.serde.text-form.default).
 # Keep handwritten Serialize: keep the canonical text wire format instead of a field object.
 impl Serialize for Duration:
     fn regular() -> bool:
         true
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.int(self.millis)
 
 # Keep handwritten Deserialize: keep the canonical text wire format instead of a field object.
@@ -1986,8 +1987,24 @@ impl Serialize for Timestamp:
     fn regular() -> bool:
         true
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.text(self.to_rfc3339())
+
+    fn serialize_field[W < ?Copy & Serializer](
+        &self,
+        out: &mut W,
+        facts: Facts,
+    ) -> Result[void, W::Error]:
+        if facts.find::[UnixSeconds]().is_none():
+            return self.serialize(out)
+        millis := self.unix_milliseconds()
+        let seconds = millis / 1000
+        remainder := millis % 1000
+        if remainder >= 500:
+            seconds += 1
+        else if remainder <= -500:
+            seconds -= 1
+        out.int(seconds)
 
 # Keep handwritten Deserialize: keep the canonical text wire format instead of a field object.
 impl Deserialize for Timestamp:
@@ -1997,12 +2014,23 @@ impl Deserialize for Timestamp:
             .Ok(stamp) => .Ok(stamp)
             .Err(_) => .Err(input.invalid("Timestamp"))
 
+    fn deserialize_field[R < Deserializer](
+        input: &mut R,
+        facts: Facts,
+    ) -> Result[Timestamp, R::Error]:
+        if facts.find::[UnixSeconds]().is_none():
+            return Timestamp::deserialize(input)
+        seconds := input.int("Unix seconds")?
+        if seconds < -9223372036854775i64 || seconds > 9223372036854775i64:
+            return .Err(input.invalid("Unix seconds"))
+        .Ok(Timestamp::from_unix_milliseconds(seconds * 1000))
+
 # Keep handwritten Serialize: keep the millisecond scalar wire format instead of a field object.
 impl Serialize for Instant:
     fn regular() -> bool:
         true
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.int(self.millis)
 
 # Keep handwritten Deserialize: keep the millisecond scalar wire format instead of a field object.

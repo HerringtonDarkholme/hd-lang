@@ -8,6 +8,12 @@
 pub use std.encoding.{json, hex, base64}
 pub use std.encoding.codec.{DecodeError}
 pub use std.encoding.serde.{
+    Flatten,
+    flatten,
+    Rest,
+    rest,
+    UnixSeconds,
+    unix_seconds,
     Rename,
     rename,
     SkipNone,

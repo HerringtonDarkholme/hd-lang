@@ -604,6 +604,11 @@ JSON writes and reads each standard implementation of
 | r[std-json.std.list] List | `List[T]`, where `T` implements the trait | an `Array` of the items' values, in order | an `Array`, item by item |
 | r[std-json.std.map-scalar-keys] Map | `Map[K, V]`, where `K` implements `Eq`, `Hash`, and `MapKey`, and `V` implements the trait | an `Object` of the entries' values, in the map's iteration order | an `Object`, entry by entry, in its key order |
 
+1. r[std-json.std.bytes-write] JSON writes the serde byte-string kind as text using the padded standard base64 encoding of RFC 4648 section 4.
+2. r[std-json.std.bytes-read] JSON reads the byte-string kind from canonical padded standard base64 text; malformed encoding is the reader's `invalid(expected)` error.
+3. r[std-json.std.bytes-list] A plain `List[u8]` still writes and reads as an array of numbers.
+
+
 1. r[std-json.std.json.impls] `std.encoding.json` implements `Serialize` and `Deserialize` for `Json`. A `Json` reads through `peek`, so it takes any value.
 2. r[std-json.std.integer.read] A float is never an integer, so `1.0` is a `WrongType` for every integer type. So is an integer outside the type's range.
 3. r[std-json.std.float-special] A NaN or an infinity has no JSON number, so its `to_json` is `null`, as in `serde_json`.
@@ -633,8 +638,8 @@ fn round_trip(names: List[string]) -> Result[List[string], JsonError]:
 
 ### Derived Serialize
 
-JSON writes a struct whose `Serialize` is derived as an object with one
-key per member. It writes an enum in the externally tagged form, the
+JSON writes a struct whose `Serialize` is derived as an object with ordinary
+member keys, flattened entries, and rest entries. It writes an enum in the externally tagged form, the
 variant's name with its members:
 
 ```text
@@ -658,11 +663,11 @@ enum Shape:
 | `Shape.Mixed(9, label="pin")` | `{"Mixed":{"_0":9,"label":"pin"}}` |
 | `Shape.Empty` | `"Empty"` |
 
-1. r[std-json.derive.to-json.data-included-members] A struct gives an `Object` with one key per included member that the derivation walks, in declaration order. The key is its [wire name](serde.md#member-names), and its value is the member's `Json`.
+1. r[std-json.derive.to-json.data-included-members.inline] A struct gives an `Object` with one key per ordinary included member in declaration order, inline entries from flattened members, and rest entries last. An ordinary key is its [wire name](serde.md#member-names), and its value is the member's `Json`.
 2. r[std-json.derive.to-json.included-enum-form] An enum uses the externally tagged form selected by the members included in its serde view. A variant with no included positional member and no named member gives its name as `Text`. One included positional member and no named member gives an `Object` whose one key is the variant name and whose value is that member's `Json`. Several included positional members and no named member give that object with an `Array` payload in declaration order. A named or mixed variant gives that object with an `Object` payload.
 3. r[std-json.derive.to-json.unit-form] A unit variant gives the `Text` of its name.
 4. r[std-json.derive.to-json.object-positional-wire-name] In the object payload of a mixed variant, a positional member's key is its wire name, defaulting to `_0`, `_1`, and so on.
-5. r[std-json.derive.to-json.embedded-wire-name] An embedded member is one key using its wire name, defaulting to its type's final name, with the part's `Json` as value.
+5. r[std-json.derive.to-json.embedded-wire-name.default] An embedded member without `flatten()` is one key using its wire name, defaulting to its type's final name, with the part's `Json` as value.
 6. r[std-json.derive.to-json.shared] Shared constructor data is not a member, so it is not written.
 7. r[std-json.derive.to-json.private] A private member is written like any other, since the opt-in covers it.
 
@@ -670,7 +675,8 @@ enum Shape:
 > key, as [Omitted Members](../lang/14-annotations.md#omitted-members)
 > states. The serde view also applies its [member names](serde.md#member-names),
 > [absent optional members](serde.md#absent-optional-members), and
-> [skipped members](serde.md#skipped-members).
+> [skipped members](serde.md#skipped-members),
+> [inline members](serde.md#inline-members), and [scalar forms](serde.md#scalar-forms).
 
 > **Why.** The externally tagged form is `serde`'s default. It needs no tag
 > key that could clash with a member's name.
@@ -688,6 +694,7 @@ and below are unchanged.
 4. r[std-json.derive.internal.read] Internal deserialization requires an object, selects the variant from the tag member, and reads named members from the same object. A newtype struct or `Map[string, V]` reads the same object while its member or entry traversal omits the tag member.
 5. r[std-json.derive.internal.duplicate-tag-read] Internal deserialization rejects an object in which the tag key occurs more than once with `DuplicateField(path-to-tag)`.
 6. r[std-json.derive.internal.payload-object-panic] An internally tagged newtype whose handwritten `Serialize` implementation writes a non-object panics with `explicit-panic`; the message names the variant and says that its payload must write an object.
+
 7. r[std-json.derive.adjacent.write] An adjacently tagged variant writes an object whose first member is `tag: variant-wire-name`. A unit variant has no content member. Every other variant writes its ordinary payload value under `content` as the second member.
 8. r[std-json.derive.adjacent.read] Adjacent deserialization requires an object, selects the variant from the tag member, and reads a non-unit variant from the content member. A missing or wrong member follows the ordinary JSON decode-error and path rules.
 9. r[std-json.derive.untagged.write] An untagged unit variant writes `null`; a newtype writes its payload value; a tuple writes its payload array; and a named record writes its payload object. No variant name is written.

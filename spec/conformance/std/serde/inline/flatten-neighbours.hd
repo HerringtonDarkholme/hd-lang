@@ -1,0 +1,59 @@
+# test: flatten handles nesting, generic optionals, maps and empty structs
+# Spec: std-serde.flatten.read, std-serde.flatten.map, std-serde.flatten.null, std-serde.flatten.optional, std-serde.inline.optional-hook.
+use std.encoding.{Serialize, Deserialize, flatten, rest}
+use std.encoding.json.{encode, decode, from_json, to_json, Json}
+use std.testing.assert_equal
+
+@derive(Serialize, Deserialize, Eq, Debug)
+struct Empty: pass
+
+@derive(Serialize, Deserialize, Eq, Debug)
+struct Leaf:
+    value: i32
+
+@derive(Serialize, Deserialize, Eq, Debug)
+struct Middle:
+    @flatten()
+    leaf: Leaf
+
+@derive(Serialize, Deserialize, Eq, Debug)
+struct Outer[T]:
+    @flatten()
+    inner: T
+    @rest()
+    extra: Map[string, Json]
+
+fn round_trip[T < Serialize & Deserialize & Eq & Debug](inner: T) -> void:
+    value := Outer { inner, extra: {} }
+    assert_equal(decode::[Outer[T]](encode(value)), .Ok(value), reason="direct reader")
+    assert_equal(from_json::[Outer[T]](to_json(value)), .Ok(value), reason="tree reader")
+
+@derive(Deserialize, Eq, Debug)
+struct MapAndNamed:
+    @flatten()
+    all: Map[string, i32]
+    @flatten()
+    leaf: Leaf
+    @rest()
+    extra: Map[string, i32]
+
+pub fn main() -> void:
+    round_trip(Middle { leaf: Leaf { value: 3 } })
+    round_trip::[Leaf?](.None)
+    round_trip::[Leaf?](.Some(Leaf { value: 4 }))
+    round_trip(Empty {})
+    expected := MapAndNamed {
+        all: { "value": 1, "other": 2 },
+        leaf: Leaf { value: 1 },
+        extra: { "other": 2 },
+    }
+    assert_equal(
+        decode::[MapAndNamed]("{\"value\":1,\"other\":2}"),
+        .Ok(expected),
+        reason="a flattened map leaves names available to later fields",
+    )
+    assert_equal(
+        from_json::[MapAndNamed](to_json({ "value": 1, "other": 2 })),
+        .Ok(expected),
+        reason="both readers share the same claim rules",
+    )

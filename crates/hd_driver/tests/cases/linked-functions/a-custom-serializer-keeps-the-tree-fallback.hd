@@ -9,7 +9,7 @@ struct Odd:
     value: i64
 
 impl Serialize for Odd:
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.int(self.value)?
         out.int(self.value + 1)
 

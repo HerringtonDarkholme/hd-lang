@@ -23,7 +23,7 @@ A format sees one value as a tree of calls on its writer:
 ```text
 use std.encoding.{Serialize, Serializer}
 
-fn write_pair[W < Serializer](out: &mut W, name: string, count: i64) -> Result[void, W::Error]:
+fn write_pair[W < ?Copy & Serializer](out: &mut W, name: string, count: i64) -> Result[void, W::Error]:
     out.begin_list(2)?
     out.text(name)?
     out.int(count)?
@@ -38,6 +38,7 @@ fn write_pair[W < Serializer](out: &mut W, name: string, count: i64) -> Result[v
 | r[std-serde.model.uint] Unsigned | an integer of an unsigned type | `uint(value)` |
 | r[std-serde.model.float] Float | any `f64`, NaN and infinities included | `float(value)` |
 | r[std-serde.model.text] Text | a `string` | `text(value)` |
+| r[std-serde.model.bytes] Bytes | a `List[u8]` used as one byte string | `bytes(value)` |
 | r[std-serde.model.list] List | items in order | `begin_list(len)`, one value per item, `end_list()` |
 | r[std-serde.model.map-scalar-keys] Map | entries in order, each with a `MapKeyValue` key | `begin_map(len)`, then per entry `map_key(k)` and one value, then `end_map()` |
 | r[std-serde.model.data-record] Data record | a struct value | `begin_data(facts, v)`, then per member `member(m)` and one value, then `end_data()` |
@@ -55,7 +56,15 @@ fn write_pair[W < Serializer](out: &mut W, name: string, count: i64) -> Result[v
 8. r[std-serde.model.errors] A writer's first `.Err` ends the write. Every standard implementation returns it unchanged, and calls nothing after it.
 9. r[std-serde.model.ref-receivers] Every method of `Serializer` and `Deserializer` takes `&mut self`, and `serialize` and `deserialize` take the writer or reader as `&mut W` or `&mut R`. So a format's writer or reader is a struct that changes in place, and its caller reads the struct's fields after the call.
 
-> **Why.** Sixteen calls cover JSON's kinds, and the variant calls keep
+10. r[std-serde.model.bytes-default] `Serializer.bytes(value: List[u8])` defaults to a list of unsigned integers, preserving byte order.
+11. r[std-serde.model.bytes-opt-in] A byte string is selected by calling `bytes`; ordinary `List[u8]` serialization remains a list.
+12. r[std-serde.model.bytes-value-kind] `ValueKind` includes `Bytes` for a format whose next value is a native byte string.
+13. r[std-serde.model.affine-writer] `Serializer` and the writer parameter of `Serialize.serialize` allow `?Copy`, so a writer adapter may borrow its output.
+14. r[std-serde.model.inline-output] `Serializer.inline_output()` defaults to returning a mutable trait view of itself, with its existing error type.
+15. r[std-serde.model.inline-output-borrow] Inline adapters return their underlying output through this hook, so nested flattening does not build forwarding chains.
+
+
+> **Why.** Scalar and container calls cover JSON's kinds, and the variant calls keep
 > names and facts, which a format needs to choose a key or a tag. Fewer
 > calls than serde's 29 keep a format small, and a binary format can
 > still tell `int` from `uint`.
@@ -69,6 +78,7 @@ A `Deserializer` reads the same tree, one call per value:
 | r[std-serde.read.peek] `peek` | `peek()` | the `ValueKind` of the next value, without reading it; an absent value is `Null` |
 | r[std-serde.read.is-null] `is_null` | `is_null()` | `true` when the next value is null or absent, which reads it; `false` otherwise, which leaves it |
 | r[std-serde.read.scalar] Scalars | `bool`, `int`, `uint`, `float`, `text` | the next value, when it is of that kind and fits the result type |
+| r[std-serde.read.bytes] Bytes | `bytes(expected: string) -> Result[List[u8], Self::Error]` | the next byte string, in the format's representation |
 | r[std-serde.read.list] List | `begin_list()`, then `next_item()` before each item | `next_item` is `true` when an item follows, and `false` after the last |
 | r[std-serde.read.map-scalar-keys] Map | `begin_map()`, then `next_map_key()` before each entry | `next_map_key` is the entry's `MapKeyValue`, or `.None` after the last |
 | r[std-serde.read.data-record] Data record | `begin_data(facts, choices)`, then the calls for its members, then `end_data()` | `begin_data` is the index of the one struct variant; its default calls `begin_variant`, and `end_data`'s default calls `end_variant` |
@@ -78,7 +88,7 @@ A `Deserializer` reads the same tree, one call per value:
 | r[std-serde.read.invalid] `invalid` | `invalid(expected)` | the format's error for the value just read, which does not fit `expected` |
 | r[std-serde.read.absent] `is_absent` | `is_absent()` | `true` when the member that `member(m)` just positioned has no value at all, which reads nothing; the trait's default body gives `false` |
 | r[std-serde.read.keyed] `keyed` | `keyed()` | `true` for a reader that names a record's members itself through `next_field`; the trait's default body gives `false` |
-| r[std-serde.read.next-field] `next_field` | `next_field(members, id, facts, guess)` | the index in `members` of the member that the record's next key names, or `.None` after its last key; a key that names no unskipped member is skipped with its value; the trait's default body is `invalid("keyed record")` |
+| r[std-serde.read.next-field.inline] `next_field` | `next_field(members, id, facts, guess)` | the index in `members` of the member that the record's next key names, or `.None` after its last key; a key that names no ordinary unskipped member is retained for inline members, or skipped when there are none; the trait's default body is `invalid("keyed record")` |
 | r[std-serde.read.absent-field] `absent_field` | `absent_field(m, facts)` | nothing; after it, `is_absent` and `is_null` are true and any other read is the format's missing-member error |
 | r[std-serde.read.duplicate-field] `duplicate_field` | `duplicate_field()` | the format's error for a key that names a member an earlier key of the same record named; the trait's default body gives `invalid("unique key")` |
 | r[std-serde.read.skip] `skip` | `skip()` | nothing: it reads one value of any kind and drops it; the trait's default body reads the value through `peek` and the calls of its kind |
@@ -89,6 +99,9 @@ A `Deserializer` reads the same tree, one call per value:
 4. r[std-serde.read.choice-metadata] `choices` holds the `VariantInfo` of every variant offered to `begin_variant`, in declaration order. `begin_data` receives a list containing the struct's one variant.
 5. r[std-serde.read.tuple-variant-default] `Deserializer`'s default `begin_tuple_variant` rejects the value through `invalid("tuple variant")`, so a format must opt in to tuple variants.
 6. r[std-serde.read.next-field.args] `next_field`'s `id` is the record's member directory id, [`annot.structure.members.id`](../lang/14-annotations.md#r-annot.structure.members.id), so every record of one type passes the same `id`. `guess` is the index of the member after the one the previous key named, or 0 before the first key.
+
+7. r[std-serde.read.bytes-default] `Deserializer.bytes` defaults to reading a list of `u8` values, rejecting an item outside `0..=255`.
+8. r[std-serde.read.bytes-skip] The default `skip` consumes a native `Bytes` value through `bytes("value")`.
 
 ```text
 use std.encoding.Deserializer
@@ -117,10 +130,10 @@ writer or reader with a value's members. For the `Session` of
 | `Session { user: "ada", token: "t", expires_at: 9 }` | `begin_data`, `member` for `user`, `text("ada")`, `member` for `token`, `text("t")`, `member` for `expires_at`, `int(9)`, `end_data()` |
 
 1. r[std-serde.derive.serialize.template] `std.encoding` declares the template of `Serialize`, which `@derive(Serialize)` instantiates.
-2. r[std-serde.derive.serialize.data-and-enum-forms] Derived `serialize` writes every included walked member in declaration order. A struct uses `begin_data`, `member(m)` before each value, and `end_data`. A unit, named, or mixed positional-and-named enum variant uses `begin_variant`, `member(m)` before each value, and `end_variant`. A pure positional variant uses this derivation's included positional-member count. Zero uses the unit record form, one uses `begin_newtype_variant`, and more uses `begin_tuple_variant` with that count. Every enum form ends with `end_variant`.
+2. r[std-serde.derive.serialize.data-and-enum-forms.inline] Derived `serialize` writes every included walked member in declaration order. Inline and rest members follow [Inline Members](#inline-members). A struct uses `begin_data`, `member(m)` before each ordinary value, and `end_data`. A unit, named, or mixed positional-and-named enum variant uses `begin_variant`, `member(m)` before each value, and `end_variant`. A pure positional variant uses this derivation's included positional-member count. Zero uses the unit record form, one uses `begin_newtype_variant`, and more uses `begin_tuple_variant` with that count. Every enum form ends with `end_variant`.
 3. r[std-serde.derive.deserialize.template] `std.encoding` declares the template of `Deserialize`, which `@derive(Deserialize)` instantiates.
-4. r[std-serde.derive.deserialize.data-and-enum-forms] Derived `deserialize` offers a struct's one variant to `begin_data`, reads every unskipped built member in declaration order through `member(m)`, and calls `end_data`. For an enum it offers every variant to `begin_variant`, selects the same included-member form as serialization, reads every unskipped built member in declaration order, and calls `end_variant`. Enum record forms call `member(m)` before each value, a newtype form reads its direct value, and a tuple form calls `next_item()` before each direct value.
-5. r[std-serde.derive.deserialize.keyed-order] When the reader's `keyed()` is `true`, a struct or an enum record form reads its unskipped built members in the order `next_field` names them, in place of declaration order and `member(m)`. After the last key it calls `absent_field(m, facts)` for each unskipped built member no key named, in declaration order, and then reads that member.
+4. r[std-serde.derive.deserialize.data-and-enum-forms.inline] Derived `deserialize` offers a struct's one variant to `begin_data`, reads ordinary unskipped built members in declaration order through `member(m)`, and calls `end_data`. For an enum it offers every variant to `begin_variant`, selects the same included-member form as serialization, reads every unskipped built member in declaration order, and calls `end_variant`. Enum record forms call `member(m)` before each value, a newtype form reads its direct value, and a tuple form calls `next_item()` before each direct value.
+5. r[std-serde.derive.deserialize.keyed-order.inline] When the reader's `keyed()` is `true`, a struct or an enum record form reads its unskipped built members in the order `next_field` names them, in place of declaration order and `member(m)`. After the last key it calls `absent_field(m, facts)` for each ordinary unskipped built member no key named, in declaration order, and then reads that member.
 6. r[std-serde.derive.deserialize.keyed-duplicate] When `next_field` names a member that an earlier key of the same record named, derived `deserialize` returns `duplicate_field()`'s error and reads nothing more.
 7. r[std-serde.derive.deserialize.keyed-default] For a keyed reader, `is_absent()` is asked after a member is named or offered through `absent_field`, in place of after `member(m)`; an absent defaulted member then takes its declared default.
 8. r[std-serde.derive.deserialize.unskipped-default] After `member(m)`, derived deserialization asks `is_absent()` for an unskipped defaulted member, using its declared default instead of `deserialize` when absent.
@@ -217,6 +230,58 @@ variants. With no fact, the format keeps its ordinary externally tagged form.
 > representation would otherwise be ambiguous or fail only for a reached
 > variant. Copying an ordinary generic deserializer value gives retry a
 > format-neutral checkpoint without adding a public protocol.
+
+### Inline Members
+
+`flatten()` puts an inner object's entries in its outer record;
+`rest()` gathers the keys that named members did not claim.
+A record may declare `extra: Map[string, string]` with `@rest()`,
+and an embedded `inner: Inner` with `@flatten()`.
+
+1. r[std-serde.flatten.fact] `std.encoding` declares the field fact `Flatten` and its constructor `flatten() -> Flatten`.
+2. r[std-serde.flatten.object] A flattened member writes its object's entries directly into the containing record, without the member's own wire name.
+3. r[std-serde.flatten.read] Reading a flattened record claims its named keys from the containing record's remaining entries.
+4. r[std-serde.flatten.map] A flattened map reads the remaining entries without claiming their names, allowing later flattened records to read them as serde does.
+5. r[std-serde.flatten.enum-forms] A flattened enum keeps its external, internal, adjacent, or untagged representation, with its outer object inlined.
+6. r[std-serde.flatten.enum-unit] A flattened externally tagged unit variant writes one entry whose key is the variant name and whose value is null.
+7. r[std-serde.flatten.null] A flattened null writes no entries.
+8. r[std-serde.flatten.optional] Reading a flattened optional attempts its payload and returns `None` if that attempt fails, as serde does.
+9. r[std-serde.flatten.scalar-error] Flattening a non-null scalar or a list fails through the format's invalid-value error.
+10. r[std-serde.rest.fact] `std.encoding` declares the field fact `Rest` and its constructor `rest() -> Rest` for a map member.
+11. r[std-serde.rest.read] Reading gathers unknown keys during the same record visit, then reads flattened members before the rest map takes remaining entries.
+12. r[std-serde.rest.write] Writing emits the rest map's entries after all named and flattened members, regardless of declaration order.
+13. r[std-serde.inline.protocol] `Deserializer.prepare_fields(members, facts)` prepares a record directory once; its default succeeds without reading.
+14. r[std-serde.inline.read-hook] `Deserializer.inline_field[F](rest: bool)` reads an inline member from retained entries; its default returns `invalid("inline object")`.
+15. r[std-serde.inline.optional-hook] `Deserialize.deserialize_inline` defaults to `deserialize`; the optional implementation attempts its payload and converts a failure to `None`.
+16. r[std-serde.inline.writer-error] `Serializer.invalid(message)` returns the writer's error; its default panics with that message and category `explicit-panic`.
+
+> **Why.** The field facts use ordinary member callbacks, leaving
+> variadic `Walker.rest` unchanged. The reference is
+> [serde flatten](https://serde.rs/attr-flatten.html).
+> The hd empty tuple remains a list, so flattening it fails;
+> an empty struct is an empty object.
+
+
+### Scalar Forms
+
+`unix_seconds()` selects an integer representation for a timestamp in
+one serde derivation, leaving its ordinary text representation unchanged.
+Use a newtype for a different type-level representation.
+
+1. r[std-serde.scalar.unix-seconds] `std.encoding` declares the typed timestamp field fact `UnixSeconds`, constructed by `unix_seconds() -> UnixSeconds`.
+2. r[std-serde.scalar.write] The fact writes signed Unix seconds, rounding milliseconds to the nearest integer with halfway values away from zero.
+3. r[std-serde.scalar.read] Reading requires an `i64` second count whose product with 1000 fits the timestamp's millisecond representation.
+4. r[std-serde.scalar.read-error] An out-of-range second count returns the reader's invalid-value error with expected type `"Unix seconds"`.
+5. r[std-serde.scalar.local] The fact affects only fields visible to the `Serialize` or `Deserialize` derivation that carries it.
+6. r[std-serde.scalar.optional] On an optional timestamp the fact applies to a present payload; an absent payload keeps the ordinary optional representation.
+7. r[std-serde.scalar.write-hook] `Serialize.serialize_field(out, facts)` defaults to `serialize(out)`; the derived writer calls it for a member carrying derivation facts.
+8. r[std-serde.scalar.read-hook] `Deserialize.deserialize_field(input, facts)` defaults to `deserialize(input)`; the derived reader calls it for a member carrying derivation facts.
+
+> **Why.** Field hooks preserve borrowed-value serialization without
+> requiring runtime type identity for every serializable value.
+> Integer rounding follows
+> [serde_with TimestampSeconds](https://docs.rs/serde_with/latest/serde_with/struct.TimestampSeconds.html).
+
 
 ## Map Keys
 

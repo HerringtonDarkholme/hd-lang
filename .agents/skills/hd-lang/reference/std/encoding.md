@@ -3,6 +3,12 @@
 Data formats: JSON, hex and base64, and the format-neutral serialization opt-in.
 
 - [`DecodeError`](spec/std/encoding.md#r-std-encoding.error.declared): re-export of `std.encoding.codec.DecodeError`
+- [`Flatten`](spec/std/serde.md): re-export of `std.encoding.serde.Flatten`
+- [`flatten`](spec/std/serde.md#r-std-serde.flatten.fact): re-export of `std.encoding.serde.flatten`
+- [`Rest`](spec/std/serde.md): re-export of `std.encoding.serde.Rest`
+- [`rest`](spec/std/serde.md#r-std-serde.rest.fact): re-export of `std.encoding.serde.rest`
+- [`UnixSeconds`](spec/std/serde.md): re-export of `std.encoding.serde.UnixSeconds`
+- [`unix_seconds`](spec/std/serde.md): re-export of `std.encoding.serde.unix_seconds`
 - [`Rename`](spec/std/serde.md#r-std-serde.rename.variant-fact): re-export of `std.encoding.serde.Rename`
 - [`rename`](spec/std/serde.md#r-std-serde.rename.variant-fact): re-export of `std.encoding.serde.rename`
 - [`SkipNone`](spec/std/serde.md#r-std-serde.skip-none.fact.phantom): re-export of `std.encoding.serde.SkipNone`

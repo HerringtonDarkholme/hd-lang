@@ -727,10 +727,10 @@ fn record(lease: Lease) -> string:
 
 1. r[std-time.serde.impls] `Duration`, `Timestamp`, and `Instant` each implement `std.encoding.Serialize` and `std.encoding.Deserialize`.
 2. r[std-time.serde.int-form] A `Duration` and an `Instant` each write one `int` holding their milliseconds, as `as_milliseconds()` gives.
-3. r[std-time.serde.text-form] A `Timestamp` writes one text: its RFC 3339 text in UTC with milliseconds, the same text its `Display` gives.
+3. r[std-time.serde.text-form.default] A `Timestamp` in its default serde form writes one text: its RFC 3339 text in UTC with milliseconds, the same text its `Display` gives.
 4. r[std-time.serde.int-read] An `Instant`, and a `Duration` whose value is a number, each read one `int` with the type's name as `expected`, as in `"Duration"`, and hold that many milliseconds.
 5. r[std-time.serde.negative-read] A `Duration` whose number is negative is a decode error naming `Duration`, as one the parser rejects is. No negative `Duration` is built.
-6. r[std-time.serde.text-read] A `Timestamp` reads one text with `"Timestamp"` as `expected`, and holds what [`Parse` for `Timestamp`](#parsing-rfc-3339) accepts. A text the parser rejects is a decode error naming `Timestamp`.
+6. r[std-time.serde.text-read.default] A `Timestamp` in its default serde form reads one text with `"Timestamp"` as `expected`, and holds what [`Parse` for `Timestamp`](#parsing-rfc-3339) accepts. A text the parser rejects is a decode error naming `Timestamp`.
 7. r[std-time.serde.duration-text-read] A `Duration` whose value is text reads one text with `"Duration"` as `expected`, and holds what [`Parse` for `Duration`](#duration-parsing) accepts, as `"30s"`. A text the parser rejects is a decode error naming `Duration`. Writing stays whole milliseconds, so a `Duration` reads both forms and writes one.
 
 > **Why.** A timestamp reads the way it displays, so JSON carries the same
@@ -742,6 +742,9 @@ fn record(lease: Lease) -> string:
 > `Instant` cross the host boundary into hd, and `sleep!`'s `Duration`
 > cross out, by
 > [`module.boundary.in`](../lang/10-modules.md#r-module.boundary.in).
+
+> **Note.** [Scalar-form facts](serde.md#scalar-forms) select a timestamp field
+> representation in one serde derivation without changing these defaults.
 
 ## Checked Arithmetic And Scaling
 

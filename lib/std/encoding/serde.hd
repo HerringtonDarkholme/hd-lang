@@ -1,4 +1,4 @@
-## The format-neutral serialization opt-in: the rename, skip and tagging facts.
+## Format-neutral serialization: data kinds, field facts, and derive templates.
 
 # std.encoding: the format-neutral opt-in to serialization
 # (spec/lang/14-annotations.md#serialization). A type opts in once with
@@ -12,6 +12,7 @@ use std.collections.Set
 use std.ops.Tuple
 use std.hash.Hash
 use std.text.Parse
+use std.time.Timestamp
 use std.meta.{
     Structure,
     UnionType,
@@ -59,6 +60,32 @@ pub struct Skip: pass
 ## See [std-serde.skip.constructor](../../../spec/std/serde.md#r-std-serde.skip.constructor).
 pub fn skip() -> Skip:
     Skip {}
+
+## Inlines a member's object entries in its containing record.
+@annotate(.Field)
+pub struct Flatten: pass
+
+## Marks a field whose object entries are written in its containing record.
+## See [std-serde.flatten.fact](../../../spec/std/serde.md#r-std-serde.flatten.fact).
+pub fn flatten() -> Flatten:
+    Flatten {}
+
+## Collects the containing record's remaining keys in a map member.
+@annotate(.Field)
+pub struct Rest: pass
+
+## Marks a map field that receives keys not claimed by named members.
+## See [std-serde.rest.fact](../../../spec/std/serde.md#r-std-serde.rest.fact).
+pub fn rest() -> Rest:
+    Rest {}
+
+## Selects signed whole Unix seconds for a timestamp field.
+@annotate::[Timestamp](.Field)
+pub struct UnixSeconds: pass
+
+## A timestamp's scalar representation, scoped to one serde derivation.
+pub fn unix_seconds() -> UnixSeconds:
+    UnixSeconds {}
 
 ## The eight document member-name styles.
 ## See [std-serde.rename-all.styles](../../../spec/std/serde.md#r-std-serde.rename-all.styles).
@@ -251,9 +278,16 @@ fn joined_name(name: string, camel: bool) -> string:
 # A value that opts in to be written by every format
 # (r-annot.serde.definition).
 ## A type that can write itself to a `Serializer`; the compiler knows it for the boundary rule.
-## See [annot.serde.module.v2](../../../spec/lang/14-annotations.md#r-annot.serde.module.v2).
+## See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.module.v3).
 pub trait Serialize < ?Copy:
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]
+
+    fn serialize_field[W < ?Copy & Serializer](
+        &self,
+        out: &mut W,
+        facts: Facts,
+    ) -> Result[void, W::Error]:
+        self.serialize(out)
 
     fn is_absent(&self) -> bool:
         false
@@ -266,9 +300,15 @@ pub trait Serialize < ?Copy:
 # A value that opts in to be built by every format
 # (r-annot.serde.definition).
 ## A type that can read itself from a `Deserializer`; the compiler knows it for the boundary rule.
-## See [annot.serde.module.v2](../../../spec/lang/14-annotations.md#r-annot.serde.module.v2).
+## See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.module.v3).
 pub trait Deserialize:
     fn deserialize[R < Deserializer](input: &mut R) -> Result[Self, R::Error]
+
+    fn deserialize_inline[R < Deserializer](input: &mut R) -> Result[Self, R::Error]:
+        Self::deserialize(input)
+
+    fn deserialize_field[R < Deserializer](input: &mut R, facts: Facts) -> Result[Self, R::Error]:
+        Self::deserialize(input)
 
 ## The scalar kinds a serialization format may preserve for a map key.
 ## See [std-serde.map-key.value](../../../spec/std/serde.md#r-std-serde.map-key.value).
@@ -300,8 +340,17 @@ pub trait MapKey:
 # A format's writer: one call per value of the data model
 # (r-std-serde.model.one-value).
 ## The format side of writing: it receives a value's parts, or fails with an error of its own type.
-## See [annot.serde.module.v2](../../../spec/lang/14-annotations.md#r-annot.serde.module.v2).
-pub trait Serializer:
+## See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.module.v3).
+pub trait Serializer < ?Copy:
+    # Infallible formats use the same explicit panic route as invalid tagged payloads.
+    fn invalid(&mut self, expected: string) -> Self::Error:
+        panic(expected)
+
+    # A nested inline adapter borrows this same output, not its parent adapter.
+    # cost: one handoff; inline depth never adds a forwarding call per value.
+    fn inline_output(&mut self) -> &mut dyn Serializer[Error = Self::Error]:
+        self
+
     type Error
     fn null(&mut self) -> Result[void, Self::Error]
     fn bool(&mut self, value: bool) -> Result[void, Self::Error]
@@ -309,6 +358,13 @@ pub trait Serializer:
     fn uint(&mut self, value: u64) -> Result[void, Self::Error]
     fn float(&mut self, value: f64) -> Result[void, Self::Error]
     fn text(&mut self, value: string) -> Result[void, Self::Error]
+    # A format may specialize the byte-string kind; the default is a sequence.
+    # cost: one visit per byte, with no scan over prior writer state.
+    fn bytes(&mut self, value: List[u8]) -> Result[void, Self::Error]:
+        self.begin_list(value.len())?
+        for byte in value:
+            self.uint(u64(byte))?
+        self.end_list()
     fn begin_list(&mut self, len: usize) -> Result[void, Self::Error]
     fn end_list(&mut self) -> Result[void, Self::Error]
     fn begin_map(&mut self, len: usize) -> Result[void, Self::Error]
@@ -335,7 +391,7 @@ pub trait Serializer:
 
 # What a self-describing format holds next (r-std-serde.read.peek).
 ## The kind of a single value a `Deserializer` offers.
-## See [annot.serde.module.v2](../../../spec/lang/14-annotations.md#r-annot.serde.module.v2).
+## See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.module.v3).
 pub enum ValueKind:
     Null
     Bool
@@ -345,11 +401,12 @@ pub enum ValueKind:
     Text
     List
     Map
+    Bytes
 
 # A format's reader: it pulls one value of the data model at a time
 # (r-std-serde.read.one-value).
 ## The format side of reading: it offers a value's parts, or fails with an error of its own type.
-## See [annot.serde.module.v2](../../../spec/lang/14-annotations.md#r-annot.serde.module.v2).
+## See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.module.v3).
 pub trait Deserializer:
     type Error
     fn peek(&mut self) -> Result[ValueKind, Self::Error]
@@ -359,6 +416,13 @@ pub trait Deserializer:
     fn uint(&mut self, expected: string) -> Result[u64, Self::Error]
     fn float(&mut self, expected: string) -> Result[f64, Self::Error]
     fn text(&mut self, expected: string) -> Result[string, Self::Error]
+    # cost: one visit per item; u8's existing reader checks its numeric range.
+    fn bytes(&mut self, expected: string) -> Result[List[u8], Self::Error]:
+        self.begin_list()?
+        let mut value: List[u8] = []
+        while self.next_item()?:
+            value.push(u8::deserialize(self)?)
+        .Ok(value)
     fn begin_list(&mut self) -> Result[void, Self::Error]
     fn next_item(&mut self) -> Result[bool, Self::Error]
     fn begin_map(&mut self) -> Result[void, Self::Error]
@@ -386,6 +450,14 @@ pub trait Deserializer:
         self.end_variant()
     fn end_variant(&mut self) -> Result[void, Self::Error]
     fn invalid(&mut self, expected: string) -> Self::Error
+    # A format prepares the directory once, before consuming record keys.
+    fn prepare_fields(&mut self, members: &List[Member], facts: Facts) -> Result[void, Self::Error]:
+        .Ok(())
+
+    # Reads an inline object from keys retained during the same record visit.
+    fn inline_field[F < Deserialize](&mut self, rest: bool) -> Result[F, Self::Error]:
+        .Err(self.invalid("inline object"))
+
     # Whether the member that `member(m)` just positioned has no value at
     # all, as a missing key (r-std-serde.read.absent). It reads nothing.
     fn is_absent(&mut self) -> bool:
@@ -400,7 +472,7 @@ pub trait Deserializer:
     # unskipped member is skipped with its value. `id` is the record's
     # member directory id (`MembersRecord.id`), the same for every record
     # of one type, so a reader can keep one name table per type; `guess` is
-    # the index the walk expects next (r-std-serde.read.next-field).
+    # the index the walk expects next (r-std-serde.read.next-field.inline).
     fn next_field(
         &mut self,
         members: &List[Member],
@@ -435,6 +507,7 @@ pub trait Deserializer:
                 .Uint => _ := self.uint("value")?
                 .Float => _ := self.float("value")?
                 .Text => _ := self.text("value")?
+                .Bytes => _ := self.bytes("value")?
                 .List =>
                     self.begin_list()?
                     maps.push(false)
@@ -460,18 +533,22 @@ pub trait Deserializer:
 
 # Derived `Serialize`: `begin_variant`, then `member` and the member's own
 # `serialize` for each included walked member, then `end_variant`
-# (r-std-serde.derive.serialize.data-and-enum-forms).
+# (r-std-serde.derive.serialize.data-and-enum-forms.inline).
 impl[T < ?Copy] Serialize for T by Structure:
     fn regular() -> bool:
         T::facts().items.is_empty() && T::describe(&mut RegularProbe {}).is_ok()
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         let mut walker = SerializeWalker::[T, W] {
             out: out,
             facts: T::facts(),
             form: VariantForm.Record,
+            has_rest: false,
         }
         Structure::walk(self, &mut walker)?
+        if walker.has_rest:
+            let mut rest = RestWriter::[T, W] { out: &mut *walker.out }
+            Structure::walk(self, &mut rest)?
         match walker.form:
             .Data => walker.out.end_data()
             _ => walker.out.end_variant()
@@ -481,13 +558,17 @@ impl[T < ?Copy & UnionType] Serialize for T by Structure:
     fn regular() -> bool:
         T::facts().items.is_empty() && T::describe(&mut RegularProbe {}).is_ok()
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         let mut walker = SerializeWalker::[T, W] {
             out: out,
             facts: T::facts(),
             form: VariantForm.Record,
+            has_rest: false,
         }
         Structure::walk(self, &mut walker)?
+        if walker.has_rest:
+            let mut rest = RestWriter::[T, W] { out: &mut *walker.out }
+            Structure::walk(self, &mut rest)?
         match walker.form:
             .Data => walker.out.end_data()
             _ => walker.out.end_variant()
@@ -528,17 +609,18 @@ fn variant_form(v: &VariantInfo) -> VariantForm:
 
 # The fields are public because the prototype checks the instantiated
 # walker in the deriving module.
-struct SerializeWalker[S < ?Copy, W < Serializer, 'a]:
+struct SerializeWalker[S < ?Copy, W < ?Copy & Serializer, 'a]:
     pub out: &'a mut W
     pub facts: Facts
     pub form: VariantForm
+    pub has_rest: bool
 
 # `skips::[Skip]()` omits a member whose known facts hold `Skip`, so its
 # type needs no `Serialize` (r-std-serde.skip.no-bound). The `Skip` test
 # in `member` covers a `Skip` that only an opaque list or a spread attaches
 # to a named member (r-std-serde.skip.named-unknown-fact).
 @skips::[Skip]()
-impl['a, S < ?Copy, W < Serializer] Walker[S] for SerializeWalker[S, W, 'a]:
+impl['a, S < ?Copy, W < ?Copy & Serializer] Walker[S] for SerializeWalker[S, W, 'a]:
     type Error = W::Error
 
     fn data_variant(&mut self, v: Variant[S]) -> Result[void, W::Error]:
@@ -576,29 +658,287 @@ impl['a, S < ?Copy, W < Serializer] Walker[S] for SerializeWalker[S, W, 'a]:
     ) -> Result[void, W::Error]:
         self.member(h, items)
 
+    @inline(.Always)
     fn data_member[F < ?Copy & Serialize](
         &mut self,
         h: Field[S, F],
         value: &F,
     ) -> Result[void, W::Error]:
-        # A member with no facts has neither `Skip` nor `SkipNone`.
-        if !h.info.facts.items.is_empty() && skipped(h, value):
-            return .Ok(())
+        if !h.info.facts.items.is_empty():
+            return self.annotated_member(h, value)
         self.out.member(&h.info)?
         value.serialize(&mut *self.out)
 
+    @inline(.Always)
     fn member[F < ?Copy & Serialize](
         &mut self,
         h: Field[S, F],
         value: &F,
     ) -> Result[void, W::Error]:
-        # A member with no facts has neither `Skip` nor `SkipNone`.
-        if !h.info.facts.items.is_empty() && skipped(h, value):
-            return .Ok(())
+        # cost: undecorated fields retain the small direct path; fact handling
+        # is out of line so it does not keep adapters in every ordinary walk.
+        if !h.info.facts.items.is_empty():
+            return self.annotated_member(h, value)
         match self.form:
+            .Data => self.out.member(&h.info)?
             .Record => self.out.member(&h.info)?
             _ => pass
         value.serialize(&mut *self.out)
+
+impl[S < ?Copy, W < ?Copy & Serializer, 'a] SerializeWalker[S, W, 'a]:
+    @cold
+    fn annotated_member[F < ?Copy & Serialize](
+        &mut self,
+        h: Field[S, F],
+        value: &F,
+    ) -> Result[void, W::Error]:
+        if skipped(h, value):
+            return .Ok(())
+        is_rest := h.fact::[Rest]().is_some()
+        if is_rest:
+            self.has_rest = true
+            return .Ok(())
+        if h.fact::[Flatten]().is_some():
+            let mut writer = InlineWriter {
+                out: self.out.inline_output(),
+                frames: [],
+                facts: Facts { items: [] },
+                mapping_depth: 0,
+            }
+            return value.serialize(&mut writer)
+        match self.form:
+            .Data => self.out.member(&h.info)?
+            .Record => self.out.member(&h.info)?
+            _ => pass
+        value.serialize_field(&mut *self.out, h.info.facts)
+
+# A separate callback type keeps an ordinary Structure.walk single-use, so
+# compile-time field facts still specialize it. Only records with Rest visit
+# this second directory; it never revisits serialized named values.
+struct RestWriter[S < ?Copy, W < ?Copy & Serializer, 'a]:
+    out: &'a mut W
+
+@skips::[Skip]()
+impl[S < ?Copy, W < ?Copy & Serializer, 'a] Walker[S] for RestWriter[S, W, 'a]:
+    type Error = W::Error
+
+    fn variant(&mut self, v: Variant[S]) -> Result[void, W::Error]:
+        .Ok(())
+
+    fn data_variant(&mut self, v: Variant[S]) -> Result[void, W::Error]:
+        .Ok(())
+
+    fn data_member[F < ?Copy & Serialize](
+        &mut self,
+        h: Field[S, F],
+        value: &F,
+    ) -> Result[void, W::Error]:
+        self.member(h, value)
+
+    @inline(.Always)
+    fn member[F < ?Copy & Serialize](
+        &mut self,
+        h: Field[S, F],
+        value: &F,
+    ) -> Result[void, W::Error]:
+        if h.info.facts.items.is_empty() || h.fact::[Rest]().is_none():
+            return .Ok(())
+        if skipped(h, value):
+            return .Ok(())
+        let mut writer = InlineWriter {
+            out: self.out.inline_output(),
+            frames: [],
+            facts: Facts { items: [] },
+            mapping_depth: 0,
+        }
+        value.serialize(&mut writer)
+
+# A suppressed mapping frame has no output delimiter. Other frames retain
+# their matching close operation, including enum payloads.
+enum InlineFrame:
+    Transparent
+    Mapping
+    Data
+    Variant
+    List
+    Map
+    Value
+
+struct InlineWriter[E, 'a]:
+    out: &'a mut dyn Serializer[Error = E]
+    frames: List[InlineFrame]
+    facts: Facts
+    mapping_depth: usize
+
+impl[E, 'a] InlineWriter[E, 'a]:
+    fn mapping(&self) -> bool:
+        self.mapping_depth != 0 && self.frames.len() == self.mapping_depth
+
+    fn root(&self) -> bool:
+        if self.frames.is_empty():
+            return true
+        match self.frames[self.frames.len() - 1]:
+            .Transparent => true
+            _ => false
+
+    fn scalar(&mut self) -> Result[void, E]:
+        if self.root():
+            return .Err(self.out.invalid("can only flatten structs and maps"))
+        .Ok(())
+
+    fn open_mapping(&mut self, facts: Facts) -> void:
+        self.frames.push(.Mapping)
+        self.mapping_depth = self.frames.len()
+        self.facts = facts
+
+    fn tagged(&mut self, facts: Facts, v: &VariantInfo) -> Result[bool, E]:
+        match enum_tagging(facts):
+            .Some(.Internal(tag)) =>
+                self.out.key(tag)?
+                self.out.text(v.name)?
+                .Ok(true)
+            .Some(.Adjacent(tag, content)) =>
+                self.out.key(tag)?
+                self.out.text(v.name)?
+                if v.named != 0 || v.included_positional != 0:
+                    self.out.key(content)?
+                .Ok(false)
+            .Some(.Untagged) => .Ok(true)
+            .None =>
+                self.out.key(v.name)?
+                .Ok(false)
+
+    fn close(&mut self) -> Result[void, E]:
+        match self.frames.pop():
+            .Some(.Mapping) =>
+                self.mapping_depth = 0
+                .Ok(())
+            .Some(.Transparent) => .Ok(())
+            .Some(.Value) => .Ok(())
+            .Some(.Data) => self.out.end_data()
+            .Some(.Variant) => self.out.end_variant()
+            .Some(.List) => self.out.end_list()
+            .Some(.Map) => self.out.end_map()
+            .None => .Err(self.out.invalid("inline object end"))
+
+impl[E, 'a] Serializer for InlineWriter[E, 'a]:
+    type Error = E
+
+    fn inline_output(&mut self) -> &mut dyn Serializer[Error = E]:
+        &mut *self.out
+
+    fn invalid(&mut self, expected: string) -> E:
+        self.out.invalid(expected)
+
+    fn null(&mut self) -> Result[void, E]:
+        if self.root():
+            return .Ok(())
+        self.out.null()
+
+    fn bool(&mut self, value: bool) -> Result[void, E]:
+        self.scalar()?
+        self.out.bool(value)
+
+    fn int(&mut self, value: i64) -> Result[void, E]:
+        self.scalar()?
+        self.out.int(value)
+
+    fn uint(&mut self, value: u64) -> Result[void, E]:
+        self.scalar()?
+        self.out.uint(value)
+
+    fn float(&mut self, value: f64) -> Result[void, E]:
+        self.scalar()?
+        self.out.float(value)
+
+    fn text(&mut self, value: string) -> Result[void, E]:
+        self.scalar()?
+        self.out.text(value)
+
+    fn bytes(&mut self, value: List[u8]) -> Result[void, E]:
+        self.scalar()?
+        self.out.bytes(value)
+
+    fn begin_list(&mut self, len: usize) -> Result[void, E]:
+        self.scalar()?
+        self.frames.push(.List)
+        self.out.begin_list(len)
+
+    fn end_list(&mut self) -> Result[void, E]:
+        self.close()
+
+    fn begin_map(&mut self, len: usize) -> Result[void, E]:
+        if self.root():
+            self.open_mapping(Facts { items: [] })
+            return .Ok(())
+        self.frames.push(.Map)
+        self.out.begin_map(len)
+
+    fn key(&mut self, key: string) -> Result[void, E]:
+        if self.mapping():
+            return self.out.key(key)
+        self.out.key(key)
+
+    fn map_key(&mut self, key: MapKeyValue) -> Result[void, E]:
+        if self.mapping():
+            return self.out.key(key.as_text())
+        self.out.map_key(key)
+
+    fn end_map(&mut self) -> Result[void, E]:
+        self.close()
+
+    fn begin_data(&mut self, facts: Facts, v: &VariantInfo) -> Result[void, E]:
+        if self.root():
+            self.open_mapping(facts)
+            return .Ok(())
+        self.frames.push(.Data)
+        self.out.begin_data(facts, v)
+
+    fn begin_variant(&mut self, facts: Facts, v: &VariantInfo) -> Result[void, E]:
+        if v.of_data:
+            return self.begin_data(facts, v)
+        if self.root():
+            inline := self.tagged(facts, v)?
+            if inline:
+                self.open_mapping(facts)
+                return .Ok(())
+            if v.named == 0 && v.included_positional == 0:
+                self.frames.push(.Value)
+                if enum_tagging(facts).is_none():
+                    return self.out.null()
+                return .Ok(())
+            self.frames.push(.Data)
+            return self.out.begin_data(facts, v)
+        self.frames.push(.Variant)
+        self.out.begin_variant(facts, v)
+
+    fn begin_newtype_variant(&mut self, facts: Facts, v: &VariantInfo) -> Result[void, E]:
+        if self.root():
+            inline := self.tagged(facts, v)?
+            self.frames.push(if inline: InlineFrame.Transparent else: InlineFrame.Value)
+            return .Ok(())
+        self.frames.push(.Variant)
+        self.out.begin_newtype_variant(facts, v)
+
+    fn begin_tuple_variant(&mut self, facts: Facts, v: &VariantInfo, len: usize) -> Result[void, E]:
+        if self.root():
+            if self.tagged(facts, v)?:
+                return .Err(self.out.invalid("can only flatten structs and maps"))
+            self.frames.push(.List)
+            return self.out.begin_list(len)
+        self.frames.push(.Variant)
+        self.out.begin_tuple_variant(facts, v, len)
+
+    fn member(&mut self, m: &Member) -> Result[void, E]:
+        if self.mapping():
+            return self.out.key(member_name(m, self.facts))
+        self.out.member(m)
+
+    fn end_data(&mut self) -> Result[void, E]:
+        self.close()
+
+    fn end_variant(&mut self) -> Result[void, E]:
+        self.close()
 
 # Whether a member's facts omit it with `value`: a `Skip`, or a `SkipNone`
 # whose test holds. Out of line, since most members have no facts: each
@@ -614,7 +954,7 @@ fn skipped[S < ?Copy, F < ?Copy & Serialize](h: Field[S, F], value: &F) -> bool:
 # Derived `Deserialize`: `begin_variant` picks the variant, then each member
 # in declaration order is positioned with `member` and read with its own
 # `deserialize`, or given its declared default when absent, then
-# its matching end hook (r-std-serde.derive.deserialize.data-and-enum-forms).
+# its matching end hook (r-std-serde.derive.deserialize.data-and-enum-forms.inline).
 impl[T] Deserialize for T by Structure:
     fn deserialize[R < Deserializer](input: &mut R) -> Result[T, R::Error]:
         facts := T::facts()
@@ -635,6 +975,8 @@ impl[T] Deserialize for T by Structure:
                                 seen_more: [],
                                 ended: false,
                                 absent: false,
+                                prepared: false,
+                                phase: 0,
                             },
                         }
                         # The source holds `input` while the built value
@@ -665,7 +1007,15 @@ impl[T] Deserialize for T by Structure:
             facts: facts,
             form: VariantForm.Record,
             keyed: input.keyed(),
-            walk: KeyWalk { at: 0, seen: 0, seen_more: [], ended: false, absent: false },
+            walk: KeyWalk {
+                at: 0,
+                seen: 0,
+                seen_more: [],
+                ended: false,
+                absent: false,
+                prepared: false,
+                phase: 0,
+            },
         }
         built := T::build(&mut source)?
         match source.form:
@@ -682,7 +1032,15 @@ impl[T < UnionType] Deserialize for T by Structure:
             facts: facts,
             form: VariantForm.Record,
             keyed: input.keyed(),
-            walk: KeyWalk { at: 0, seen: 0, seen_more: [], ended: false, absent: false },
+            walk: KeyWalk {
+                at: 0,
+                seen: 0,
+                seen_more: [],
+                ended: false,
+                absent: false,
+                prepared: false,
+                phase: 0,
+            },
         }
         built := T::build(&mut source)?
         match source.form:
@@ -701,6 +1059,8 @@ struct KeyWalk:
     pub seen_more: List[bool]
     pub ended: bool
     pub absent: bool
+    pub prepared: bool
+    pub phase: u8
 
 impl KeyWalk:
     # Marks member `k` named, or reports whether it already was.
@@ -733,8 +1093,8 @@ fn next_index[R < Deserializer](
     keyed: bool,
     walk: &mut KeyWalk,
 ) -> Result[usize?, R::Error]:
-    if keyed:
-        if !walk.ended:
+    if walk.phase == 0:
+        if keyed && !walk.ended:
             match input.next_field(infos, id, facts, walk.at)?:
                 .Some(k) =>
                     if walk.mark(k):
@@ -747,16 +1107,45 @@ fn next_index[R < Deserializer](
         while walk.at < infos.len():
             k := walk.at
             walk.at += 1
-            if !walk.was_seen(k) && read_member(&infos[k]):
-                walk.absent = true
+            if inline_kind(&infos[k]) == 0 && read_member(&infos[k]):
+                if keyed:
+                    if walk.was_seen(k):
+                        continue
+                    walk.absent = true
                 return .Ok(.Some(k))
-        return .Ok(.None)
-    while walk.at < infos.len():
-        k := walk.at
-        walk.at += 1
-        if read_member(&infos[k]):
-            return .Ok(.Some(k))
+        walk.phase = 1
+        walk.at = 0
+    # Flattened records claim their names before the rest map takes unknowns.
+    # cost: three bounded metadata passes, not a pass over input per field.
+    while walk.phase <= 2:
+        while walk.at < infos.len():
+            k := walk.at
+            walk.at += 1
+            if inline_kind(&infos[k]) == walk.phase && read_member(&infos[k]):
+                walk.absent = false
+                return .Ok(.Some(k))
+        walk.phase += 1
+        walk.at = 0
     .Ok(.None)
+
+pub fn inline_kind(m: &Member) -> u8:
+    if m.facts.items.is_empty():
+        return 0
+    if m.facts.find::[Rest]().is_some():
+        return 2
+    if m.facts.find::[Flatten]().is_some():
+        return 1
+    0
+
+# cost: one indexed metadata pass, with no iterator count or copied facts.
+pub fn has_inline(members: &List[Member]) -> bool:
+    let at: usize = 0
+    while at < members.len():
+        member := &members[at]
+        if inline_kind(member) != 0 && read_member(member):
+            return true
+        at += 1
+    false
 
 # A member without `Skip`, which a reader reads.
 fn read_member(m: &Member) -> bool:
@@ -863,6 +1252,10 @@ impl['a, S < ?Copy, R < Deserializer] Source[S] for DeserializeSource[S, R, 'a]:
     # The member `next_index` picks, read in place, not copied out of the
     # list.
     fn next(&mut self, members: Members[S]) -> Result[Key[S]?, R::Error]:
+        if !self.walk.prepared:
+            if self.record_form() && has_inline(&members.infos):
+                self.input.prepare_fields(&members.infos, self.facts)?
+            self.walk.prepared = true
         keyed := self.keyed && self.record_form()
         match next_index(
             &mut *self.input,
@@ -878,14 +1271,22 @@ impl['a, S < ?Copy, R < Deserializer] Source[S] for DeserializeSource[S, R, 'a]:
     # An absent member that declares a default takes it, and is not read
     # (r-std-serde.derive.deserialize.unskipped-default).
     fn data_member[F < Deserialize](&mut self, h: Field[S, F], previous: F?) -> Result[F, R::Error]:
+        if inline_kind(&h.info) != 0:
+            return self.input.inline_field::[F](h.fact::[Rest]().is_some())
         self.position(&h.info)?
         if h.has_default() && self.input.is_absent():
             match h.default():
                 .Some(value) => return .Ok(value)
                 .None => pass
-        F::deserialize(&mut *self.input)
+        # No field facts means no scalar-form override, matching the writer.
+        if h.info.facts.items.is_empty():
+            F::deserialize(&mut *self.input)
+        else:
+            F::deserialize_field(&mut *self.input, h.info.facts)
 
     fn member[F < Deserialize](&mut self, h: Field[S, F], previous: F?) -> Result[F, R::Error]:
+        if inline_kind(&h.info) != 0:
+            return self.input.inline_field::[F](h.fact::[Rest]().is_some())
         match self.form:
             .Data => self.position(&h.info)?
             .Record => self.position(&h.info)?
@@ -902,7 +1303,11 @@ impl['a, S < ?Copy, R < Deserializer] Source[S] for DeserializeSource[S, R, 'a]:
             match h.default():
                 .Some(value) => return .Ok(value)
                 .None => pass
-        F::deserialize(&mut *self.input)
+        # No field facts means no scalar-form override, matching the writer.
+        if h.info.facts.items.is_empty():
+            F::deserialize(&mut *self.input)
+        else:
+            F::deserialize_field(&mut *self.input, h.info.facts)
 
     fn missing[F](&mut self, h: Field[S, F]) -> Result[F, R::Error]:
         if h.fact::[Skip]().is_none():
@@ -920,7 +1325,7 @@ impl Serialize for bool:
     fn regular() -> bool:
         true
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.bool(*self)
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -933,7 +1338,7 @@ impl Serialize for string:
     fn regular() -> bool:
         true
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.text(*self)
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -947,7 +1352,7 @@ impl Serialize for char:
     fn regular() -> bool:
         true
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.text("${*self}")
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -989,7 +1394,7 @@ impl Serialize for i8:
     fn regular() -> bool:
         true
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.int(i64(*self))
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -1002,7 +1407,7 @@ impl Serialize for i16:
     fn regular() -> bool:
         true
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.int(i64(*self))
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -1015,7 +1420,7 @@ impl Serialize for i32:
     fn regular() -> bool:
         true
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.int(i64(*self))
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -1028,7 +1433,7 @@ impl Serialize for i64:
     fn regular() -> bool:
         true
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.int(*self)
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -1041,7 +1446,7 @@ impl Serialize for u8:
     fn regular() -> bool:
         true
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.uint(u64(*self))
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -1054,7 +1459,7 @@ impl Serialize for u16:
     fn regular() -> bool:
         true
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.uint(u64(*self))
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -1067,7 +1472,7 @@ impl Serialize for u32:
     fn regular() -> bool:
         true
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.uint(u64(*self))
 
 # Keep handwritten Serialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -1075,7 +1480,7 @@ impl Serialize for usize:
     fn regular() -> bool:
         true
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.uint(u64(*self))
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -1093,7 +1498,7 @@ impl Serialize for u64:
     fn regular() -> bool:
         true
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.uint(*self)
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -1106,7 +1511,7 @@ impl Serialize for f64:
     fn regular() -> bool:
         true
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.float(*self)
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -1119,7 +1524,7 @@ impl Serialize for f32:
     fn regular() -> bool:
         true
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.float(f64(*self))
 
 # A number past the finite `f32` range does not fit (r-std-serde.std.float-read).
@@ -1138,9 +1543,18 @@ impl[T < ?Copy & Serialize] Serialize for T?:
     fn regular() -> bool:
         T::regular()
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         match self:
             .Some(found) => found.serialize(out)
+            .None => out.null()
+
+    fn serialize_field[W < ?Copy & Serializer](
+        &self,
+        out: &mut W,
+        facts: Facts,
+    ) -> Result[void, W::Error]:
+        match self:
+            .Some(found) => found.serialize_field(out, facts)
             .None => out.null()
 
     fn is_absent(&self) -> bool:
@@ -1148,10 +1562,18 @@ impl[T < ?Copy & Serialize] Serialize for T?:
 
 # Keep handwritten Deserialize: read the builtin optional wire form instead of a tagged object.
 impl[T < Deserialize] Deserialize for T?:
+    fn deserialize_inline[R < Deserializer](input: &mut R) -> Result[T?, R::Error]:
+        .Ok(T::deserialize(input).ok())
+
     fn deserialize[R < Deserializer](input: &mut R) -> Result[T?, R::Error]:
         if input.is_null()?:
             return .Ok(.None)
         .Ok(.Some(T::deserialize(input)?))
+
+    fn deserialize_field[R < Deserializer](input: &mut R, facts: Facts) -> Result[T?, R::Error]:
+        if input.is_null()?:
+            return .Ok(.None)
+        .Ok(.Some(T::deserialize_field(input, facts)?))
 
 # `Result` uses the format-neutral newtype-variant protocol
 # (r-std-serde.std.result).
@@ -1172,7 +1594,7 @@ impl[T < ?Copy & Serialize, E < ?Copy & Serialize] Serialize for Result[T, E]:
     fn regular() -> bool:
         T::regular() && E::regular()
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         match self:
             .Ok(value) =>
                 variant := result_variant("Ok", 0)
@@ -1203,7 +1625,7 @@ impl[T < ?Copy & Serialize] Serialize for *T:
     fn regular() -> bool:
         T::regular()
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         (*(*self)).serialize(out)
 
 # Keep handwritten Serialize: delegate through the reference; structural derivation is for its referent.
@@ -1211,7 +1633,7 @@ impl[T < ?Copy & Serialize] Serialize for *mut T:
     fn regular() -> bool:
         T::regular()
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         (*(*self)).serialize(out)
 
 # Keep handwritten Serialize: delegate through the reference; structural derivation is for its referent.
@@ -1219,7 +1641,7 @@ impl[T < ?Copy & Serialize] Serialize for &T:
     fn regular() -> bool:
         T::regular()
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         (*(*self)).serialize(out)
 
 # Keep handwritten Serialize: delegate through the reference; structural derivation is for its referent.
@@ -1227,7 +1649,7 @@ impl[T < ?Copy & Serialize] Serialize for &mut T:
     fn regular() -> bool:
         T::regular()
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         (*(*self)).serialize(out)
 
 # Keep handwritten Deserialize: delegate through the reference; structural derivation is for its referent.
@@ -1512,7 +1934,7 @@ impl[T < Serialize] Serialize for List[T]:
     fn regular() -> bool:
         T::regular()
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.begin_list(self.len())?
         for item in self:
             item.serialize(out)?
@@ -1532,7 +1954,7 @@ impl[K < Eq & Hash & MapKey, V < Serialize] Serialize for Map[K, V]:
     fn regular() -> bool:
         K::distinct() && V::regular()
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.begin_map(self.len())?
         for entry in self:
             out.map_key(entry._0.to_key())?
@@ -1561,7 +1983,7 @@ impl[T < Eq & Hash & Serialize] Serialize for Set[T]:
     fn regular() -> bool:
         T::regular()
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.begin_list(self.len())?
         for item in *self:
             item.serialize(out)?
@@ -1584,7 +2006,7 @@ impl[T < ?Copy & Tuple] Serialize for T by Structure:
     fn regular() -> bool:
         T::describe(&mut RegularProbe {}).is_ok()
 
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         let mut count = MemberCount { total: 0 }
         _ := T::describe(&mut count)
         out.begin_list(count.total)?
@@ -1607,10 +2029,10 @@ impl[S < ?Copy] Describer[S] for MemberCount:
         self.total = self.total + 1
         .Ok(())
 
-struct TupleWriter[S < ?Copy, W < Serializer, 'a]:
+struct TupleWriter[S < ?Copy, W < ?Copy & Serializer, 'a]:
     pub out: &'a mut W
 
-impl['a, S < ?Copy, W < Serializer] Walker[S] for TupleWriter[S, W, 'a]:
+impl['a, S < ?Copy, W < ?Copy & Serializer] Walker[S] for TupleWriter[S, W, 'a]:
     type Error = W::Error
 
     fn variant(&mut self, v: Variant[S]) -> Result[void, W::Error]:
@@ -1622,7 +2044,10 @@ impl['a, S < ?Copy, W < Serializer] Walker[S] for TupleWriter[S, W, 'a]:
         h: Field[S, F],
         value: &F,
     ) -> Result[void, W::Error]:
-        value.serialize(&mut *self.out)
+        if h.info.facts.items.is_empty():
+            value.serialize(&mut *self.out)
+        else:
+            value.serialize_field(&mut *self.out, h.info.facts)
 
 # Tuple `Deserialize` (r-std-serde.std.tuple): a list with one item per
 # member, in order. A short or a long list is the reader's `invalid`
@@ -1656,7 +2081,11 @@ impl['a, S < ?Copy, R < Deserializer] Source[S] for TupleReader[S, R, 'a]:
     fn member[F < Deserialize](&mut self, h: Field[S, F], previous: F?) -> Result[F, R::Error]:
         if !self.input.next_item()?:
             return .Err(self.input.invalid("tuple element"))
-        F::deserialize(&mut *self.input)
+        # No field facts means no scalar-form override, matching the writer.
+        if h.info.facts.items.is_empty():
+            F::deserialize(&mut *self.input)
+        else:
+            F::deserialize_field(&mut *self.input, h.info.facts)
 
     fn missing[F](&mut self, h: Field[S, F]) -> Result[F, R::Error]:
         panic("std.encoding: the source names every member")

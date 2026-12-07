@@ -8,6 +8,7 @@ std/io/Read.read_to_string#0.drop
 std/io/Read.read_to_string#0
 std/rt.cycle/compact#0
 std/rt.alloc/class_of#0
+std/encoding.json/escape_text#0
 std/rt.cycle/push#0
 std/result/impl[T, E < Display] Result[T, E].expect#0 [List[u8], std.io.IoError]
 std/rt.cycle/scan#0
@@ -22,6 +23,7 @@ std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.scan/utf8_vector_start#5
+std/encoding.json/push_quoted#0
 std/rt.alloc/release_known#0
 std/io/read_exact#0 [std.fs.File]
 std/io/read_exact#0.poll
@@ -29,7 +31,11 @@ std/io/read_exact#0.cancel
 std/io/read_exact#0.drop
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
+std/encoding.json/impl TextWriter.spaced_key#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
+std/encoding.json/impl Serializer for TextWriter.text#0
+std/encoding.json/push_escaped#0
+std/encoding.json/impl TextWriter.scalar#0
 std/rt.alloc/release#0
 std/rt.alloc/block_of#0
 app/main/main#0
@@ -42,6 +48,7 @@ std/collections.list/impl[T] List[T].extend#0 [u8]
 std/format/Display.write#0 [std.fs.FsError]
 std/rt.cycle/item#0
 std/rt.alloc/full#0
+std/encoding.serde/Serializer.invalid#0 [std.encoding.json.JsonWriter]
 std/rt.alloc/move_table#0
 std/io/Read.read_to_end#0 [std.fs.File]
 std/io/Read.read_to_end#0.poll
@@ -49,9 +56,11 @@ std/io/Read.read_to_end#0.cancel
 std/io/Read.read_to_end#0
 std/rt.scan/utf8_vector_start#4
 std/text/impl StringBuilder.push#0
+std/text/impl string.repeat#0
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
 std/rt.cycle/opaque#0
+std/encoding.json/impl Serializer for JsonWriter.null#0
 std/rt.cycle/sweep#0
 std/rt.scan/utf8_vector_start#2
 std/path/impl Display for Path.to_string#0
@@ -63,10 +72,12 @@ std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.entry/host_provider#0 [std.fs.File]
 std/result/impl[T, E < Display] Result[T, E].expect#0 [*mut std.fs.File, std.fs.FsError]
+std/encoding.json/impl Serializer for TextWriter.null#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].capacity#0 [u8]
 std/rt.alloc/retain_known#0
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
+std/rt.bytes/impl TextRoom.grow#0
 std/rt.alloc/extend#0
 std/console/println#0 [usize]
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
@@ -85,25 +96,33 @@ std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/result/impl[T, E < Display] Result[T, E].expect#0 [string, std.io.IoError]
 std/rt.alloc/init.init#0
+std/encoding.json/impl Serializer for JsonWriter.text#0
+std/encoding.json/line_break#0
 std/collections.list/impl[T] List[T].is_empty#0 [u8]
 std/rt.cycle/collection_due#0
 std/rt.scan/utf8_vector_start#6
 std/text/impl StringBuilder.build#0
 std/rt.cycle/drop_root#0
 std/rt.cycle/mark#0
+std/encoding.json/impl TextWriter.add_key#0
+std/encoding.json/key_print#0
 std/text/impl string.from_utf8#0
 std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].map_err#0 [string, std.text.Utf8Error, std.io.IoError]
 std/format/Display.write#0 [std.path.Path]
+std/encoding.json/impl TextWriter.give_up#0
 std/io/read_to_end#0 [std.fs.File]
 std/io/read_to_end#0.poll
 std/io/read_to_end#0.cancel
 std/rt.scan/utf8_vector_start#3
 std/rt.cycle/visit#0
+std/encoding.json/impl JsonWriter.put#0
 std/rt.scan/utf8_vector_start#1
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
+std/encoding.json/impl TextWriter.start#0
 std/rt.alloc/take#0
 std/rt.cycle/init.init#0
+std/rt.bytes/impl TextSink for TextRoom.append_text#0
 std/rt.alloc/release_value#0 [Result[*mut std.fs.File, std.fs.FsError]]
 std/rt.alloc/release_value#0 [std.fs.FsError]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
@@ -111,6 +130,8 @@ std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [std.io.IoError]
 std/rt.alloc/retain_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [Result[string, std.text.Utf8Error]]
+std/rt.alloc/release_value#0 [std.encoding.json.Json]
+std/rt.alloc/retain_value#0 [std.encoding.json.Json]
 std/rt.alloc/release_value#0 [Result[List[u8], std.io.IoError]]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
@@ -139,6 +160,9 @@ rt:panic#7
 rt:panic#8
 rt:panic#9
 rt:panic#10
+rt:panic#11
+rt:panic#12
+rt:panic#13
 rt:panic_str
 rt:panic_with
 rt:to_buf
@@ -160,17 +184,41 @@ rt:retain_known
 rt:release_ref#1
 rt:drop#0
 rt:drop#1
-rt:list_buf
+rt:list_buf#0
+rt:list_buf#1
+rt:list_buf#2
+rt:list_buf#3
+rt:drop_elems#0
+rt:drop_elems#1
+rt:copy_elems#0
+rt:copy_elems#1
+rt:list_unique#0
+rt:list_unique#1
+rt:list_unique#2
+rt:list_copy#0
+rt:list_copy#1
+rt:list_copy#2
+rt:list_grow#0
+rt:list_grow#1
+rt:list_grow#2
+rt:list_grow#3
 rt:dyn_slot#0
 rt:dyn_slot#1
 rt:dyn_slot#2
+rt:dyn_slot#3
+rt:dyn_slot#4
+rt:dyn_slot#5
+rt:dyn_slot#6
+rt:dyn_slot#7
 rt:list_reserve
 rt:list_extend
 rt:dyn_trap#0
 rt:dyn_trap#1
 rt:dyn_trap#2
 rt:str_from_bytes
+rt:str_append
 rt:fmt_u64
+rt:str_eq
 rt:hd:FsRead/File.read
 rt:hd:FsRead/open
 rt:hd:FsRead/File.read.poll
@@ -235,6 +283,7 @@ std/io/Read.read_to_string#0.drop
 std/io/Read.read_to_string#0
 std/rt.cycle/compact#0
 std/rt.alloc/class_of#0
+std/encoding.json/escape_text#0
 std/rt.cycle/marking#0
 std/rt.cycle/push#0
 std/rt.checked/observe_unique#0
@@ -255,14 +304,19 @@ std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
 std/rt.scan/utf8_vector_start#5
+std/encoding.json/push_quoted#0
 std/io/read_exact#0 [std.fs.File]
 std/io/read_exact#0.poll
 std/io/read_exact#0.cancel
 std/io/read_exact#0.drop
 std/rt.cycle/takes_part#0
+std/encoding.json/impl TextWriter.spaced_key#0
 std/rt.checked/retain#0
 std/rt.checked/allocate#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
+std/encoding.json/impl Serializer for TextWriter.text#0
+std/encoding.json/push_escaped#0
+std/encoding.json/impl TextWriter.scalar#0
 std/rt.alloc/block_of#0
 app/main/main#0
 app/main/main#0.poll
@@ -274,6 +328,7 @@ std/collections.list/impl[T] List[T].extend#0 [u8]
 std/format/Display.write#0 [std.fs.FsError]
 std/rt.cycle/item#0
 std/rt.alloc/full#0
+std/encoding.serde/Serializer.invalid#0 [std.encoding.json.JsonWriter]
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
 std/io/Read.read_to_end#0 [std.fs.File]
@@ -285,8 +340,10 @@ std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
 std/rt.checked/release_known#0
 std/text/impl StringBuilder.push#0
+std/text/impl string.repeat#0
 std/rt.alloc/unlink#0
 std/rt.cycle/opaque#0
+std/encoding.json/impl Serializer for JsonWriter.null#0
 std/rt.cycle/sweep#0
 std/rt.scan/utf8_vector_start#2
 std/path/impl Display for Path.to_string#0
@@ -298,11 +355,13 @@ std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.entry/host_provider#0 [std.fs.File]
 std/result/impl[T, E < Display] Result[T, E].expect#0 [*mut std.fs.File, std.fs.FsError]
+std/encoding.json/impl Serializer for TextWriter.null#0
 std/rt.checked/released#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].capacity#0 [u8]
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/rt.checked/notify#0
+std/rt.bytes/impl TextRoom.grow#0
 std/rt.alloc/extend#0
 std/console/println#0 [usize]
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
@@ -325,6 +384,8 @@ std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/result/impl[T, E < Display] Result[T, E].expect#0 [string, std.io.IoError]
 std/rt.checked/release#0
 std/rt.alloc/init.init#0
+std/encoding.json/impl Serializer for JsonWriter.text#0
+std/encoding.json/line_break#0
 std/collections.list/impl[T] List[T].is_empty#0 [u8]
 std/rt.cycle/collection_due#0
 std/rt.checked/freeable#0
@@ -335,20 +396,26 @@ std/rt.cycle/drop_root#0
 std/rt.checked/hold#0
 std/rt.cycle/mark#0
 std/rt.checked/init.init#0
+std/encoding.json/impl TextWriter.add_key#0
+std/encoding.json/key_print#0
 std/text/impl string.from_utf8#0
 std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].map_err#0 [string, std.text.Utf8Error, std.io.IoError]
 std/format/Display.write#0 [std.path.Path]
+std/encoding.json/impl TextWriter.give_up#0
 std/io/read_to_end#0 [std.fs.File]
 std/io/read_to_end#0.poll
 std/io/read_to_end#0.cancel
 std/rt.scan/utf8_vector_start#3
 std/rt.cycle/visit#0
+std/encoding.json/impl JsonWriter.put#0
 std/rt.scan/utf8_vector_start#1
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.bytes/write_unsigned_sized#0
+std/encoding.json/impl TextWriter.start#0
 std/rt.alloc/take#0
 std/rt.cycle/init.init#0
+std/rt.bytes/impl TextSink for TextRoom.append_text#0
 std/rt.alloc/release_value#0 [std.meta.KeyRecord[std.fs.FileId]]
 std/rt.alloc/release_value#0 [Result[*mut std.fs.File, std.fs.FsError]]
 std/rt.alloc/release_value#0 [std.fs.FsError]
@@ -360,6 +427,8 @@ std/rt.alloc/retain_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [Result[string, std.text.Utf8Error]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonObject]
 std/rt.alloc/release_value#0 [std.meta.VariantRecord[std.fs.FileTimes]]
+std/rt.alloc/release_value#0 [std.encoding.json.Json]
+std/rt.alloc/retain_value#0 [std.encoding.json.Json]
 std/rt.alloc/release_value#0 [Result[List[u8], std.io.IoError]]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
@@ -389,6 +458,9 @@ rt:panic#7
 rt:panic#8
 rt:panic#9
 rt:panic#10
+rt:panic#11
+rt:panic#12
+rt:panic#13
 rt:panic_str
 rt:panic_with
 rt:to_buf
@@ -400,17 +472,41 @@ rt:retain_known
 rt:release_ref#1
 rt:drop#0
 rt:drop#1
-rt:list_buf
+rt:list_buf#0
+rt:list_buf#1
+rt:list_buf#2
+rt:list_buf#3
+rt:drop_elems#0
+rt:drop_elems#1
+rt:copy_elems#0
+rt:copy_elems#1
+rt:list_unique#0
+rt:list_unique#1
+rt:list_unique#2
+rt:list_copy#0
+rt:list_copy#1
+rt:list_copy#2
+rt:list_grow#0
+rt:list_grow#1
+rt:list_grow#2
+rt:list_grow#3
 rt:dyn_slot#0
 rt:dyn_slot#1
 rt:dyn_slot#2
+rt:dyn_slot#3
+rt:dyn_slot#4
+rt:dyn_slot#5
+rt:dyn_slot#6
+rt:dyn_slot#7
 rt:list_reserve
 rt:list_extend
 rt:dyn_trap#0
 rt:dyn_trap#1
 rt:dyn_trap#2
 rt:str_from_bytes
+rt:str_append
 rt:fmt_u64
+rt:str_eq
 rt:hd:FsRead/File.read
 rt:hd:FsRead/open
 rt:hd:FsRead/File.read.poll

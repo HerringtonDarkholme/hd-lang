@@ -1,5 +1,5 @@
 # test: a keyed reader names a record's members in text order through next_field; the derived walk reads them in any order, skips the keys the reader skips, reads each unnamed member as absent, and reports a member named twice with the reader's duplicate error
-# Spec std/serde Reading, Derived Implementations: std-serde.read.keyed, std-serde.read.next-field, std-serde.read.absent-field, std-serde.read.duplicate-field, std-serde.read.next-field.args, std-serde.derive.deserialize.keyed-order, std-serde.derive.deserialize.keyed-duplicate, std-serde.derive.deserialize.keyed-default.
+# Spec std/serde Reading, Derived Implementations: std-serde.read.keyed, std-serde.read.next-field.inline, std-serde.read.absent-field, std-serde.read.duplicate-field, std-serde.read.next-field.args, std-serde.derive.deserialize.keyed-order.inline, std-serde.derive.deserialize.keyed-duplicate, std-serde.derive.deserialize.keyed-default.
 # expect-stdout: any order: Order(1, 1, Option.Some(7), 3) guesses 0 4 3 1
 # expect-stdout: unknown and absent: Order(2, 1, Option.None, 5) guesses 0 1 4
 # expect-stdout: missing: missing count

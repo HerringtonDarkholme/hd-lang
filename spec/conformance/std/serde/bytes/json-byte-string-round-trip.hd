@@ -1,0 +1,53 @@
+# test: the serde bytes kind writes base64 in JSON and reads it through both JSON readers
+# Spec: std-serde.model.bytes, std-serde.model.bytes-opt-in, std-serde.read.bytes,
+# std-json.std.bytes-write, std-json.std.bytes-read, std-json.std.bytes-list.
+use std.encoding.{Serialize, Deserialize, Serializer, Deserializer}
+use std.encoding.json.{Json, JsonError, decode, encode, encode_pretty, from_json, parse, to_json}
+use std.testing.{assert, assert_equal}
+
+@derive(Eq, Debug)
+struct Blob:
+    value: List[u8]
+
+impl Serialize for Blob:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+        out.bytes(self.value)
+impl Deserialize for Blob:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Blob, R::Error]:
+        .Ok(Blob { value: input.bytes("bytes")? })
+
+@derive(Serialize, Deserialize, Eq, Debug)
+struct Envelope:
+    data: Blob
+
+pub fn main() -> void:
+    for (value, expected) in [([], ""), ([255u8], "/w=="), ([0u8, 1, 255], "AAH/")]:
+        blob := Blob { value }
+        assert_equal(to_json(blob), Json.Text(expected), reason="tree writer uses base64")
+        assert_equal(encode(blob), encode(expected), reason="direct writer uses base64")
+        assert_equal(encode_pretty(blob), encode(expected), reason="pretty scalar uses base64")
+        assert_equal(decode::[Blob](encode(blob)), .Ok(blob), reason="direct reader round trip")
+        assert_equal(from_json::[Blob](to_json(blob)), .Ok(blob), reason="tree reader round trip")
+    all_bytes := Blob { value: [for value in 0..256 => u8(value)] }
+    assert_equal(decode::[Blob](encode(all_bytes)), .Ok(all_bytes), reason="all byte values")
+    envelope := Envelope { data: all_bytes }
+    assert_equal(decode::[Envelope](encode(envelope)), .Ok(envelope), reason="nested bytes")
+    assert_equal(encode([0u8, 1, 255]), "[0,1,255]", reason="a plain byte list remains an array")
+    for text in ["Zh==", "AA", "--__", "AA==\n"]:
+        expected := JsonError.WrongType("\$", "bytes")
+        assert_equal(decode::[Blob](encode(text)), .Err(expected), reason="direct malformed base64")
+        assert_equal(
+            from_json::[Blob](Json.Text(text)),
+            .Err(expected),
+            reason="tree malformed base64",
+        )
+    assert_equal(
+        decode::[Blob]("[0,1]"),
+        .Err(JsonError.WrongType("\$", "bytes")),
+        reason="byte strings require text in JSON",
+    )
+    assert_equal(
+        decode::[Envelope]("{\"data\":\"!\"}"),
+        .Err(JsonError.WrongType("\$.data", "bytes")),
+        reason="malformed nested bytes retain the reader path",
+    )

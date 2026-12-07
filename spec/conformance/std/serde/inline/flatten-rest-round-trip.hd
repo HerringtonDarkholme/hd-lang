@@ -1,0 +1,62 @@
+# test: flattened records claim named keys before a rest map takes unknowns
+# Spec: std-serde.flatten.fact, std-serde.flatten.object, std-serde.flatten.read, std-serde.rest.fact, std-serde.rest.read, std-serde.rest.write, std-serde.inline.protocol, std-serde.inline.read-hook.
+use std.encoding.{Serialize, Deserialize, flatten, rest, rename}
+use std.encoding.json.{encode, decode, from_json, parse, to_json, Json, JsonError}
+use std.meta.Structure
+use std.testing.assert_equal
+
+@derive(Serialize, Deserialize, Eq, Debug)
+struct Inner:
+    @rename("innerName")
+    name: string
+    count: i32
+
+@derive(Serialize, Deserialize, Eq, Debug)
+struct Outer:
+    @rest()
+    extra: Map[string, Json]
+    id: i32
+    @flatten()
+    inner: Inner
+
+@derive(Serialize, Deserialize, Eq, Debug)
+struct Container:
+    outer: Outer
+
+pub fn main() -> void:
+    value := Outer {
+        id: 7,
+        inner: Inner { name: "hi", count: 3 },
+        extra: { "other": Json.Bool(true) },
+    }
+    text := "{\"id\":7,\"innerName\":\"hi\",\"count\":3,\"other\":true}"
+    assert_equal(encode(value), text, reason="rest entries follow all named fields")
+    assert_equal(decode::[Outer](text), .Ok(value), reason="direct reader")
+    assert_equal(from_json::[Outer](to_json(value)), .Ok(value), reason="tree reader")
+    assert_equal(
+        decode::[Outer]("{\"other\":true,\"count\":3,\"id\":7,\"innerName\":\"hi\"}"),
+        .Ok(value),
+        reason="source order is independent of declaration order",
+    )
+    empty := Outer { ...value, extra: {} }
+    assert_equal(
+        decode::[Outer](encode(empty)),
+        .Ok(empty),
+        reason="rest is an empty map when no keys remain",
+    )
+    assert_equal(
+        decode::[Outer]("{\"id\":7,\"innerName\":4,\"count\":3}"),
+        .Err(JsonError.WrongType("\$.innerName", "string")),
+        reason="flattened error path uses the actual wire key",
+    )
+    bad := "{\"outer\":{\"id\":7,\"innerName\":4,\"count\":3}}"
+    assert_equal(
+        decode::[Container](bad),
+        .Err(JsonError.WrongType("\$.outer.innerName", "string")),
+        reason="direct errors retain the enclosing wire prefix",
+    )
+    assert_equal(
+        from_json::[Container](parse(bad).unwrap_or(Json.Null)),
+        .Err(JsonError.WrongType("\$.outer.innerName", "string")),
+        reason="tree errors retain the enclosing wire prefix",
+    )

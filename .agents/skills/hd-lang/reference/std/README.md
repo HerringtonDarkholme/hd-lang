@@ -58,7 +58,7 @@ For a body or an edge case, read the std source
 | [`std.encoding.codec`](encoding.codec.md) | The parts the hex and base64 codecs share, such as `DecodeError`. |
 | [`std.encoding.hex`](encoding.hex.md) | Bytes as hex text, and back. |
 | [`std.encoding.json`](encoding.json.md) | JSON: the untyped `Json` value, its parser and writers, and typed `encode` and `decode`. |
-| [`std.encoding.serde`](encoding.serde.md) | The format-neutral serialization opt-in: the rename, skip and tagging facts. |
+| [`std.encoding.serde`](encoding.serde.md) | Format-neutral serialization: data kinds, field facts, and derive templates. |
 | [`std.error`](error.md) | Errors: the trait `Error`, its source chain, `ErrorReport`, and `Result.context`. |
 | [`std.float_text_internal`](float_text_internal.md) | Float text and float reading, private to std: `Display` for `f64` and `f32`, `to_fixed`, `to_precision`, and the rounding of `f64.parse`. |
 | [`std.format`](format.md) | Formatting: `Display`, `Debug`, `debug`, `dbg` and `DebugWriter`. |

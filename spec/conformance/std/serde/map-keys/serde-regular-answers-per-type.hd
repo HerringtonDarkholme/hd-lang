@@ -21,7 +21,7 @@ struct Hand:
     n: i32
 
 impl Serialize for Hand:
-    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.int(i64(self.n))
 
 @derive(Eq, Hash)
