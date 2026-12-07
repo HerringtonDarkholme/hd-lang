@@ -1,0 +1,23 @@
+# test: duration iso write
+# Spec std/time Serialization: std-time.serde.duration-iso.write.
+use std.time.Duration
+use std.encoding.json.encode
+use std.testing.{assert_equal, it_each}
+
+tests:
+    it_each(
+        "ISO output uses fixed time units in order",
+        [
+            (1000000000i64, "PT1S"),
+            (30000000000, "PT30S"),
+            (60000000000, "PT1M"),
+            (3600000000000, "PT1H"),
+            (5400000000000, "PT1H30M"),
+            (3661000000000, "PT1H1M1S"),
+            (86400000000000, "PT24H"),
+            (172800000000000, "PT48H"),
+            (9223372036854775807, "PT2562047H47M16.854775807S"),
+        ],
+        body=fn!(row: (i64, string)):
+            assert_equal(encode(Duration::from_nanos(row._0)), .Ok("\"${row._1}\""))
+    )

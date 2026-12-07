@@ -1,5 +1,5 @@
-# test: a Duration reads duration text or whole milliseconds, and writes whole milliseconds
-# Spec std/time Serialization: std-time.serde.duration-text-read, std-time.serde.int-read, std-time.serde.int-form.
+# test: a Duration reads Go text or whole milliseconds and writes ISO text
+# Spec std/time Serialization: std-time.serde.duration-go.read, std-time.serde.int-read, std-time.serde.duration-iso.write.
 use std.encoding.json.{encode, decode, JsonError}
 use std.time.{Duration, minutes, ms, s}
 
@@ -23,12 +23,12 @@ tests:
             reason="number",
         )
 
-    it("a duration writes whole milliseconds even when it read text"):
+    it("a duration writes ISO text even when it read Go text"):
         match decode::[Duration]("\"30s\""):
             .Ok(duration) =>
                 assert_equal(
                     encode(duration).expect("JSON value is writable"),
-                    "30000",
-                    reason="written as an int",
+                    "\"PT30S\"",
+                    reason="written as ISO text",
                 )
             .Err(error) => panic("decode failed: $error")

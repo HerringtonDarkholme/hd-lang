@@ -1,0 +1,28 @@
+# test: duration iso zero
+# Spec std/time Serialization: std-time.serde.duration-iso.zero.
+use std.time.Duration
+use std.encoding.json.{encode, decode}
+use std.testing.{assert_equal, it_each}
+
+tests:
+    it_each(
+        "zero components are omitted",
+        [
+            (0i64, "PT0S"),
+            (3601000000000, "PT1H1S"),
+            (60100000000, "PT1M0.1S"),
+            (5400000000000, "PT1H30M"),
+        ],
+        body=fn!(row: (i64, string)):
+            assert_equal(encode(Duration::from_nanos(row._0)), .Ok("\"${row._1}\""))
+    )
+
+    it_each("zero input normalizes to the one zero output", [
+        "PT0S",
+        "PT0H",
+        "PT0M",
+        "PT0H0M0.000S",
+    ], body=fn!(text: string):
+        duration := decode::[Duration]("\"$text\"").expect("a zero ISO duration")
+        assert_equal(encode(duration), .Ok("\"PT0S\""))
+    )

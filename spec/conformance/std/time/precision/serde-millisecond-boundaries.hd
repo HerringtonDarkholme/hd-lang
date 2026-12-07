@@ -1,6 +1,6 @@
 # test: serde millisecond boundaries
 # Spec std/serde: std-serde.regular.instant-range.
-# Spec std/time: std-time.serde.int-form, std-time.serde.text-form.default, std-time.serde.duration-range, std-time.serde.instant-millisecond-overflow.
+# Spec std/time: std-time.serde.instant-int-form, std-time.serde.duration-iso.fraction, std-time.serde.text-form.default, std-time.serde.duration-range, std-time.serde.instant-millisecond-overflow.
 use std.testing.assert_equal
 use std.encoding.Serialize
 use std.encoding.json.{encode, decode, JsonError, JsonWriteError}
@@ -36,7 +36,7 @@ pub fn main() -> void:
         encode(Envelope { value: invalid }),
         .Err(JsonWriteError.InvalidCall("$.value", "Instant milliseconds")),
     )
-    assert_equal(encode(Duration::from_nanos(1999999)), .Ok("1"))
+    assert_equal(encode(Duration::from_nanos(1999999)), .Ok("\"PT0.001999999S\""))
     assert_equal(
         encode(Timestamp::from_unix_milliseconds(0) + fraction),
         .Ok("\"1970-01-01T00:00:00Z\""),

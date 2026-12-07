@@ -5032,7 +5032,12 @@ lang/modules/entry-point/main-maps-an-error-to-an-exit-code.hd	runtime	accept	la
 lang/modules/entry-point/main-may-return-an-exit-code-chosen-per-error.hd	type	accept	lang/10-modules.md#exit-status
 std/error/error-reports/error-report-value-copy.hd	runtime	accept	std/error.md#r-std-error.report.sources-struct
 std/time/dates/time-parse-error-one-type.hd	runtime	accept	std/time.md#r-std-time.parse-error.declared-other
-std/time/serialization/duration-serde-text.hd	runtime	accept	std/time.md#r-std-time.serde.duration-text-read
+std/time/serialization/duration-serde-text.hd	runtime	accept	std/time.md#r-std-time.serde.duration-go.read
+std/time/serialization/duration-iso-write.hd	runtime	accept	std/time.md#r-std-time.serde.duration-iso.write
+std/time/serialization/duration-iso-fraction.hd	runtime	accept	std/time.md#r-std-time.serde.duration-iso.fraction
+std/time/serialization/duration-iso-zero.hd	runtime	accept	std/time.md#r-std-time.serde.duration-iso.zero
+std/time/serialization/duration-iso-read.hd	runtime	accept	std/time.md#r-std-time.serde.duration-iso.read
+std/time/serialization/duration-iso-exact.hd	runtime	accept	std/time.md#r-std-time.serde.duration-iso.exact
 std/time/dates/time-parse-trait.hd	runtime	accept	std/time.md#r-std-time.rfc3339.parse
 std/option/optional-methods/option-or.hd	runtime	accept	std/option.md#r-std-option.or
 std/cmp/ordering-values/ordering-then.hd	runtime	accept	std/cmp.md#r-std-cmp.ordering.then.result
@@ -8198,7 +8203,7 @@ std/text/splitting-and-padding/split-inclusive-and-reverse-matches.hd	runtime	ac
 std/text/utf-8-conversion/encode-utf16.hd	runtime	accept	std/text.md#r-std-text.utf8.encode-utf16
 std/time/precision/nanosecond-api.hd	runtime	accept	std/time.md#r-std-time.duration.from-micros
 std/time/precision/points-and-manual-clock.hd	runtime	accept	std/time.md#r-std-time.timestamp.floor-milliseconds
-std/time/precision/serde-millisecond-boundaries.hd	runtime	accept	std/time.md#r-std-time.serde.int-form
+std/time/precision/serde-millisecond-boundaries.hd	runtime	accept	std/time.md#r-std-time.serde.instant-int-form
 std/time/precision/calendar-year-boundary.hd	runtime	accept	std/time.md#r-std-time.timestamp.calendar-range
 std/time/precision/timestamp-milliseconds-below-min.hd	runtime	panic:integer-overflow	std/time.md#r-std-time.time.millisecond-overflow
 std/time/precision/instant-milliseconds-below-min.hd	runtime	panic:integer-overflow	std/time.md#r-std-time.time.millisecond-overflow

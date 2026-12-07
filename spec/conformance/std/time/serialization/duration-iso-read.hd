@@ -1,0 +1,49 @@
+# test: duration iso read
+# Spec std/time Serialization: std-time.serde.duration-iso.read.
+use std.time.Duration
+use std.encoding.json.{encode, decode}
+use std.testing.{Choices, assert, assert_equal, it_each, it_prop_with}
+
+fn duration_count(c: &mut Choices) -> i64:
+    c.int(0..=9223372036854775807)
+
+tests:
+    it_each(
+        "ISO and both legacy forms agree",
+        ["\"PT1.5S\"", "\"1.5s\"", "1500"],
+        body=fn!(text: string):
+            assert_equal(decode::[Duration](text), .Ok(Duration::milliseconds(1500)))
+    )
+
+    it_each(
+        "unsigned PT components read without a 24 hour rollover",
+        [
+            ("PT48H", 172800000000000i64),
+            ("PT1H3S", 3603000000000),
+            ("PT60S", 60000000000),
+            ("PT60M", 3600000000000),
+            ("PT0001H0002M0003.004000S", 3723004000000),
+            ("PT0.0000000010S", 1),
+            ("PT0.000000000000S", 0),
+            ("PT2562047H47M16.854775807S", 9223372036854775807),
+        ],
+        body=fn!(row: (string, i64)):
+            assert_equal(decode::[Duration]("\"${row._0}\""), .Ok(Duration::from_nanos(row._1)))
+    )
+
+    it("Display and Parse retain their Go grammar"):
+        duration := Duration::milliseconds(1500)
+        assert_equal(duration.to_string(), "1.5s")
+        assert_equal("+1.5s".parse::[Duration](), .Ok(duration))
+        assert("PT1.5S".parse::[Duration]().is_err())
+
+    it_prop_with("ISO serde round trips every nanosecond", gen=duration_count, cases=100, examples=[
+        0i64,
+        1,
+        1500000,
+        9223372036854775807,
+    ], prop=fn!(nanos: i64):
+        duration := Duration::from_nanos(nanos)
+        text := encode(duration).expect("Duration serialization is total")
+        assert_equal(decode::[Duration](text), .Ok(duration))
+    )

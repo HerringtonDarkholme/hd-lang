@@ -29,6 +29,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `Duration` serializes as full-precision ISO 8601 text (#2892):
+  `Duration::from_micros(1500)` now encodes as `"PT0.0015S"` rather
+  than the integer `1`. Update consumers to accept ISO `PT` text.
+  Decoding still accepts integer milliseconds and Go-style text;
+  `Display` and `Parse` keep their existing Go-style form.
+
 - Time values preserve nanoseconds (#2878). `Duration` now holds at most
   `9223372036854775807ns` (about 292 years); larger old millisecond counts
   fail during construction or decoding. Use `from_micros`/`from_nanos`
@@ -41,9 +47,9 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   toward negative infinity and panic with `integer-overflow` outside
   `i64`; calendar conversion likewise panics for a year outside `i32`.
   Cookie Max-Age saturation follows Duration’s smaller maximum.
-  Raw Clock replies and time-value hash encodings change. Serialization
-  keeps its existing millisecond wire forms and floors smaller fractions;
-  an out-of-range Instant serialization returns a write error, so
+  Raw Clock replies and time-value hash encodings change. Timestamp and
+  Instant serialization retain millisecond precision; an out-of-range
+  Instant serialization returns a write error, so
   `Instant::regular()` now returns false.
 
 - Impossible list reservation requests now panic with `heap-exhausted`
