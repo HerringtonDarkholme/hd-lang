@@ -165,7 +165,9 @@ for (const mode of ["step", "async", "block"]) {
       poll() {
         if (handles === null) {
           // Work is polled first, but its timer is later than the timeout.
-          handles = [20n, 1n, 1n].map((ms) => host.imports["hd:Clock"]["sleep.start"](ms)[1]);
+          handles = [20n, 1n, 1n].map(
+            (ms) => host.imports["hd:Clock"]["sleep.start"](ms * 1_000_000n)[1],
+          );
           // The driver thread resumes after all three deadlines, as under load.
           now = 125;
           if (mode === "block") {
@@ -338,7 +340,7 @@ test("idle turns retain pollable I/O without creating a timer or background driv
 });
 
 test("synchronous waits accept ready work and reject a pending wait", () => {
-  for (const duration of [0n, 1000000n]) {
+  for (const duration of [0n, 1_000_000_000_000n]) {
     const host = createCoreHost({ out() {}, err() {} });
     const guest = instance({
       poll() {
@@ -368,7 +370,7 @@ test("native Wasm step-driver waits stay synchronous when JSPI is available", ()
     108, 111, 99, 107, 0, 0, 3, 2, 1, 0, 7, 7, 1, 3, 114, 117, 110, 0, 1, 10, 6, 1, 4, 0, 16, 0, 11,
   ]);
   const module = new WebAssembly.Module(bytes);
-  for (const duration of [0n, 1000000n]) {
+  for (const duration of [0n, 1_000_000_000_000n]) {
     const host = createCoreHost({ out() {}, err() {} }, { module, synchronous: true });
     const native = new WebAssembly.Instance(module, host.imports);
     const guest = instance({
@@ -398,7 +400,7 @@ test("an async driver retains synchronous probe waits without a JSPI stack", asy
   try {
     const guest = instance({
       poll() {
-        host.imports["hd:Clock"]["sleep.start"](1n);
+        host.imports["hd:Clock"]["sleep.start"](1_000_000n);
         host.imports["hd:rt"].block();
         return 0;
       },

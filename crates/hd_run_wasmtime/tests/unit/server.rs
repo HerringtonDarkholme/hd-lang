@@ -651,6 +651,8 @@ fn ignored_incomplete_upload_closes_after_delivering_the_full_response() -> Test
 #[test]
 fn registered_clock_handle_uses_scalar_arguments_and_preserves_wait_finish() -> TestResult {
     use hd_base::HashSet;
+    use hd_run_wasmtime::internals::abi::{Instant, Timestamp};
+    use hd_run_wasmtime::internals::codec::{Dec, Wire};
     use hd_run_wasmtime::internals::host::{Host, define};
     use hd_run_wasmtime::internals::wasmtime_config;
     use hd_run_wasmtime::{EngineConfig, RuntimeProfile};
@@ -661,8 +663,8 @@ fn registered_clock_handle_uses_scalar_arguments_and_preserves_wait_finish() -> 
 
     let methods = [
         ("clock", vec![ValType::I32], vec![ValType::I32]),
-        ("Clock.now", vec![ValType::I32], vec![ValType::I64]),
-        ("Clock.monotonic", vec![ValType::I32], vec![ValType::I64]),
+        ("Clock.now", vec![ValType::I32], vec![ValType::I32]),
+        ("Clock.monotonic", vec![ValType::I32], vec![ValType::I32]),
         (
             "Clock.sleep.start",
             vec![ValType::I32, ValType::I64],
@@ -718,14 +720,18 @@ fn registered_clock_handle_uses_scalar_arguments_and_preserves_wait_finish() -> 
     );
     assert_eq!(clock.call(&mut store, 2)?, 1);
     assert_eq!(memory.data(&store)[0], 1);
-    let now = instance.get_typed_func::<i32, i64>(&mut store, "Clock.now")?;
-    assert!(now.call(&mut store, 1)? > 0);
+    let now = instance.get_typed_func::<i32, i32>(&mut store, "Clock.now")?;
+    let size = usize::try_from(now.call(&mut store, 1)?)?;
+    let point = Timestamp::dec(&mut Dec::new(&memory.data(&store)[..size]))?;
+    assert!(point.seconds > 0);
+    assert!(point.nanos < 1_000_000_000);
     assert!(now.call(&mut store, 2).is_err());
-    let monotonic = instance.get_typed_func::<i32, i64>(&mut store, "Clock.monotonic")?;
-    let before = monotonic.call(&mut store, 1)?;
+    let monotonic = instance.get_typed_func::<i32, i32>(&mut store, "Clock.monotonic")?;
+    let size = usize::try_from(monotonic.call(&mut store, 1)?)?;
+    let before = Instant::dec(&mut Dec::new(&memory.data(&store)[..size]))?;
     let sleep =
         instance.get_typed_func::<(i32, i64), (i32, i32)>(&mut store, "Clock.sleep.start")?;
-    let (pending, operation) = sleep.call(&mut store, (1, 1))?;
+    let (pending, operation) = sleep.call(&mut store, (1, 1_000_000))?;
     assert_eq!(pending, 1);
     let limit = std::time::Instant::now() + Duration::from_secs(2);
     while !store.data_mut().reactor.due().contains(&operation) {
@@ -737,6 +743,9 @@ fn registered_clock_handle_uses_scalar_arguments_and_preserves_wait_finish() -> 
     let finish = instance.get_typed_func::<i32, i32>(&mut store, "Clock.sleep.finish")?;
     assert_eq!(finish.call(&mut store, operation)?, 0);
     assert!(!store.data().reactor.waiting());
-    assert!(monotonic.call(&mut store, 1)? >= before);
+    let size = usize::try_from(monotonic.call(&mut store, 1)?)?;
+    let after = Instant::dec(&mut Dec::new(&memory.data(&store)[..size]))?;
+    assert!(after.nanos < 1_000_000_000);
+    assert!((after.seconds, after.nanos) >= (before.seconds, before.nanos));
     Ok(())
 }

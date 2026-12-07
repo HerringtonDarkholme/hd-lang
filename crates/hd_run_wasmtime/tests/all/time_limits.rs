@@ -74,9 +74,9 @@ fn module(program: Program) -> Vec<u8> {
     }
     if waiting {
         if let Program::ClockBlock(ms) = program {
-            init.instruction(&I::I64Const(ms));
+            init.instruction(&I::I64Const(ms * 1_000_000));
         } else if matches!(program, Program::ClockDrive) {
-            init.instruction(&I::I64Const(10_000));
+            init.instruction(&I::I64Const(10_000_000_000));
         }
         init.instruction(&I::Call(0))
             .instruction(&I::LocalSet(0))

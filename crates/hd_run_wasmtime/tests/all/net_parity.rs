@@ -1152,7 +1152,14 @@ fn local_address_of_port_zero_reports_the_port_the_system_picked() {
 // No Net operation runs during the pause: peer traffic must be queued
 // before the first zero-bound probe, rather than priming it with a read.
 fn pause_for_queued_input(p: &mut Program) {
-    p.abi_call_with("hd:Clock", "sleep", &[Scalar::I64(50)], None, true, vec![]);
+    p.abi_call_with(
+        "hd:Clock",
+        "sleep",
+        &[Scalar::I64(50_000_000)],
+        None,
+        true,
+        vec![],
+    );
 }
 
 #[test]
