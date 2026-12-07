@@ -1,0 +1,56 @@
+# test: fract, recip, log, the angle conversions and Euclidean division at both widths, with Rust's results
+# Spec std/num Float Math: std-num.float-math.fract, std-num.float-math.recip, std-num.float-math.log, std-num.float-math.to-degrees, std-num.float-math.to-radians, std-num.float-math.div-euclid, std-num.float-math.rem-euclid, std-num.float-math.widths, std-num.float-math.nan-input, std-num.float-math.no-panic.
+fn wrap_angle(degrees: f64) -> f64:
+    degrees.rem_euclid(360.0)
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("fract and recip"):
+        assert_equal(3.75.fract(), 0.75, reason="the fractional part")
+        assert_equal((-3.75).fract(), -0.75, reason="keeps the sign")
+        assert_equal(2.0.fract(), 0.0, reason="a whole number")
+        assert((1.0 / 0.0).fract().is_nan(), reason="infinity has no fractional part")
+        assert_equal(4.0.recip(), 0.25, reason="the reciprocal")
+        assert_equal(0.0.recip(), 1.0 / 0.0, reason="zero gives infinity")
+        assert_equal((-0.0).recip(), -1.0 / 0.0, reason="of its sign")
+        let quarter: f32 = 0.25
+        assert_equal(quarter.recip(), 4.0, reason="f32")
+        let part: f32 = -1.5
+        assert_equal(part.fract(), -0.5, reason="f32 fract")
+
+    it("log"):
+        assert_equal(8.0.log(2.0), 3.0, reason="base two")
+        assert_equal(100.0.log(10.0), 2.0, reason="base ten")
+        assert_equal(81.0.log(3.0), 4.0, reason="base three")
+        assert((-1.0).log(2.0).is_nan(), reason="a negative value")
+        assert(2.0.log(0.0 / 0.0).is_nan(), reason="a NaN base")
+        let value: f32 = 32.0
+        assert_equal(value.log(2.0), 5.0, reason="f32")
+
+    it("angles"):
+        assert_equal(f64::pi().to_degrees(), 180.0, reason="pi radians")
+        assert_equal(180.0.to_radians(), f64::pi(), reason="180 degrees")
+        assert_equal(1.0.to_degrees(), 57.29577951308232, reason="Rust's f64 factor")
+        assert_equal(1.0.to_radians(), 0.017453292519943295, reason="Rust's f64 radian factor")
+        assert_equal(f32::pi().to_degrees(), 180.0, reason="f32 pi radians")
+        let degrees: f32 = 1.0
+        assert_equal(degrees.to_degrees().to_bits(), 0x42652ee1, reason="Rust's f32 factor")
+        assert_equal(degrees.to_radians().to_bits(), 0x3c8efa35, reason="Rust's f32 radian factor")
+
+    it("Euclidean division"):
+        assert_equal(7.0.div_euclid(4.0), 1.0, reason="7 / 4")
+        assert_equal((-7.0).div_euclid(4.0), -2.0, reason="-7 / 4")
+        assert_equal(7.0.div_euclid(-4.0), -1.0, reason="7 / -4")
+        assert_equal((-7.0).div_euclid(-4.0), 2.0, reason="-7 / -4")
+        assert_equal(7.0.rem_euclid(4.0), 3.0, reason="7 % 4")
+        assert_equal((-7.0).rem_euclid(4.0), 1.0, reason="-7 % 4")
+        assert_equal(7.0.rem_euclid(-4.0), 3.0, reason="7 % -4")
+        assert_equal((-7.0).rem_euclid(-4.0), 1.0, reason="-7 % -4")
+        assert_equal(wrap_angle(-90.0), 270.0, reason="an angle below zero")
+        assert_equal(wrap_angle(725.0), 5.0, reason="two turns and more")
+        assert_equal((-1e-16).rem_euclid(3.0), 3.0, reason="rounding can reach the divisor")
+        assert(1.0.rem_euclid(0.0).is_nan(), reason="a zero divisor gives NaN, not a panic")
+        let value: f32 = -7.5
+        assert_equal(value.div_euclid(2.0), -4.0, reason="f32 quotient")
+        assert_equal(value.rem_euclid(2.0), 0.5, reason="f32 remainder")

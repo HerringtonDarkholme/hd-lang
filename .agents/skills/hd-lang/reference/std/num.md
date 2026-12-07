@@ -941,6 +941,106 @@ pub fn signum(self) -> f64
 The sign as negative one, positive one, or NaN.
 See [std-num.float-math.signum](spec/std/num.md#r-std-num.float-math.signum).
 
+<a id="f64.fract"></a>
+### `f64.fract`
+
+```hd
+pub fn fract(self) -> f64
+```
+
+The fractional part: the value minus its integer part, with the value's sign.
+See [std-num.float-math.fract](spec/std/num.md#r-std-num.float-math.fract).
+
+<a id="f64.recip"></a>
+### `f64.recip`
+
+```hd
+pub fn recip(self) -> f64
+```
+
+The reciprocal, `1 / self`.
+See [std-num.float-math.recip](spec/std/num.md#r-std-num.float-math.recip).
+
+<a id="f64.log"></a>
+### `f64.log`
+
+```hd
+pub fn log(self, base: f64) -> f64
+```
+
+The logarithm in `base`: the natural logarithm over `base`'s.
+See [std-num.float-math.log](spec/std/num.md#r-std-num.float-math.log).
+
+<a id="f64.to_degrees"></a>
+### `f64.to_degrees`
+
+```hd
+pub fn to_degrees(self) -> f64
+```
+
+This angle in radians, converted to degrees.
+See [std-num.float-math.to-degrees](spec/std/num.md#r-std-num.float-math.to-degrees).
+
+<a id="f64.to_radians"></a>
+### `f64.to_radians`
+
+```hd
+pub fn to_radians(self) -> f64
+```
+
+This angle in degrees, converted to radians.
+See [std-num.float-math.to-radians](spec/std/num.md#r-std-num.float-math.to-radians).
+
+<a id="f64.div_euclid"></a>
+### `f64.div_euclid`
+
+```hd
+pub fn div_euclid(self, other: f64) -> f64
+```
+
+The Euclidean quotient: the truncated quotient, one step toward negative infinity when the remainder is negative.
+See [std-num.float-math.div-euclid](spec/std/num.md#r-std-num.float-math.div-euclid).
+
+<a id="f64.rem_euclid"></a>
+### `f64.rem_euclid`
+
+```hd
+pub fn rem_euclid(self, other: f64) -> f64
+```
+
+The Euclidean remainder: `%`, plus the divisor's magnitude when that is negative.
+See [std-num.float-math.rem-euclid](spec/std/num.md#r-std-num.float-math.rem-euclid).
+
+<a id="f64.is_sign_negative"></a>
+### `f64.is_sign_negative`
+
+```hd
+pub fn is_sign_negative(self) -> bool
+```
+
+True when the sign bit is set, as in `-0.0`, a negative value, or a NaN with that bit.
+See [std-num.is-sign-negative](spec/std/num.md#r-std-num.is-sign-negative).
+
+<a id="f64.is_sign_positive"></a>
+### `f64.is_sign_positive`
+
+```hd
+pub fn is_sign_positive(self) -> bool
+```
+
+True when the sign bit is clear.
+See [std-num.is-sign-positive](spec/std/num.md#r-std-num.is-sign-positive).
+
+<a id="f64.is_normal"></a>
+### `f64.is_normal`
+
+```hd
+pub fn is_normal(self) -> bool
+```
+
+True when the value is neither zero, subnormal, infinite nor NaN.
+See [std-num.is-normal](spec/std/num.md#r-std-num.is-normal).
+
 <a id="f32"></a>
 ## `f32`
 
@@ -1397,5 +1497,105 @@ pub fn signum(self) -> f32
 
 The sign as negative one, positive one, or NaN.
 See [std-num.float-math.signum](spec/std/num.md#r-std-num.float-math.signum).
+
+<a id="f32.fract"></a>
+### `f32.fract`
+
+```hd
+pub fn fract(self) -> f32
+```
+
+The fractional part: the value minus its integer part, with the value's sign.
+See [std-num.float-math.fract](spec/std/num.md#r-std-num.float-math.fract).
+
+<a id="f32.recip"></a>
+### `f32.recip`
+
+```hd
+pub fn recip(self) -> f32
+```
+
+The reciprocal, `1 / self`.
+See [std-num.float-math.recip](spec/std/num.md#r-std-num.float-math.recip).
+
+<a id="f32.log"></a>
+### `f32.log`
+
+```hd
+pub fn log(self, base: f32) -> f32
+```
+
+The logarithm in `base`: the natural logarithm over `base`'s.
+See [std-num.float-math.log](spec/std/num.md#r-std-num.float-math.log).
+
+<a id="f32.to_degrees"></a>
+### `f32.to_degrees`
+
+```hd
+pub fn to_degrees(self) -> f32
+```
+
+This angle in radians, converted to degrees.
+See [std-num.float-math.to-degrees](spec/std/num.md#r-std-num.float-math.to-degrees).
+
+<a id="f32.to_radians"></a>
+### `f32.to_radians`
+
+```hd
+pub fn to_radians(self) -> f32
+```
+
+This angle in degrees, converted to radians.
+See [std-num.float-math.to-radians](spec/std/num.md#r-std-num.float-math.to-radians).
+
+<a id="f32.div_euclid"></a>
+### `f32.div_euclid`
+
+```hd
+pub fn div_euclid(self, other: f32) -> f32
+```
+
+The Euclidean quotient: the truncated quotient, one step toward negative infinity when the remainder is negative.
+See [std-num.float-math.div-euclid](spec/std/num.md#r-std-num.float-math.div-euclid).
+
+<a id="f32.rem_euclid"></a>
+### `f32.rem_euclid`
+
+```hd
+pub fn rem_euclid(self, other: f32) -> f32
+```
+
+The Euclidean remainder: `%`, plus the divisor's magnitude when that is negative.
+See [std-num.float-math.rem-euclid](spec/std/num.md#r-std-num.float-math.rem-euclid).
+
+<a id="f32.is_sign_negative"></a>
+### `f32.is_sign_negative`
+
+```hd
+pub fn is_sign_negative(self) -> bool
+```
+
+True when the sign bit is set, as in `-0.0`, a negative value, or a NaN with that bit.
+See [std-num.is-sign-negative](spec/std/num.md#r-std-num.is-sign-negative).
+
+<a id="f32.is_sign_positive"></a>
+### `f32.is_sign_positive`
+
+```hd
+pub fn is_sign_positive(self) -> bool
+```
+
+True when the sign bit is clear.
+See [std-num.is-sign-positive](spec/std/num.md#r-std-num.is-sign-positive).
+
+<a id="f32.is_normal"></a>
+### `f32.is_normal`
+
+```hd
+pub fn is_normal(self) -> bool
+```
+
+True when the value is neither zero, subnormal, infinite nor NaN.
+See [std-num.is-normal](spec/std/num.md#r-std-num.is-normal).
 
 Reference: [std.num](spec/std/num.md)

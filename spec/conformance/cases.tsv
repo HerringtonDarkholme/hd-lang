@@ -4953,6 +4953,8 @@ std/num/powers/num-pow-overflow-u8.hd	runtime	panic:integer-overflow	std/num.md#
 std/num/powers/num-pow-overflow-u32.hd	runtime	panic:integer-overflow	std/num.md#r-std-num.pow.overflow
 std/num/powers/num-pow-overflow-i64.hd	runtime	panic:integer-overflow	std/num.md#r-std-num.pow.overflow
 std/num/powers/num-pow-overflow-u64.hd	runtime	panic:integer-overflow	std/num.md#r-std-num.pow.overflow
+std/num/floating-point-classification/num-sign-and-normal.hd	runtime	accept	std/num.md#floating-point-classification
+std/num/float-math/fract-recip-log-angles-euclid.hd	runtime	accept	std/num.md#float-math
 std/num/float-rounding/num-float-round.hd	runtime	accept	std/num.md#r-std-num.float-round.round
 std/num/float-rounding/num-float-intrinsics.hd	runtime	accept	std/num.md#r-std-num.float-round.intrinsic
 std/num/square-root/num-float-sqrt.hd	runtime	accept	std/num.md#r-std-num.float-sqrt
