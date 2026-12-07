@@ -1053,10 +1053,10 @@ mod instantiation_chain_tests {
         let bench = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench");
         let read = |path: &str| std::fs::read_to_string(bench.join(path)).expect("bench source");
         let mut json = MemorySources::default();
-        json.insert("main.hd", &read("json-decode/main.hd"));
-        json.insert("types20.hd", &read("json-decode/types20.hd"));
+        json.insert("main.hd", &read("compile/json-decode/main.hd"));
+        json.insert("types20.hd", &read("compile/json-decode/types20.hd"));
         let mut dyn_iter = MemorySources::default();
-        dyn_iter.insert("main.hd", &read("study/dyn_iter.hd"));
+        dyn_iter.insert("main.hd", &read("programs/dyn-iter/main.hd"));
         for sources in [&json, &dyn_iter] {
             let release = Packages {
                 level: OptLevel::Optimized,
