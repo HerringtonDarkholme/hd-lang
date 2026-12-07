@@ -2773,3 +2773,155 @@ fn write_fill(destination: Ptr[u8], fill: char, count: usize) -> void:
 # The magnitude of a signed value, as `u64`.
 fn spec_magnitude(value: i64) -> u64:
     if value < 0: u64(-(value + 1)) + 1 else: u64(value)
+
+# Rust String's remaining edits and str's remaining literal searches
+# (#2877), appended so existing code keeps its positions.
+use std.ops.{FnMut, Range}
+
+impl StringBuilder:
+    ## Returns the builder's length in bytes.
+    ## See [std-text.builder.len](../../spec/std/text.md#r-std-text.builder.len).
+    pub fn len(&self) -> usize:
+        self.bytes.len()
+
+    ## Returns whether the builder holds no text.
+    ## See [std-text.builder.len](../../spec/std/text.md#r-std-text.builder.len).
+    pub fn is_empty(&self) -> bool:
+        self.bytes.len() == 0
+
+    ## Inserts `text` at a byte boundary, shifting the suffix once.
+    ## See [std-text.builder.insert-str](../../spec/std/text.md#r-std-text.builder.insert-str).
+    pub fn insert_str(&mut self, index: usize, text: string) -> void:
+        self.bytes.insert_text(index, text)
+
+    ## Removes and returns the scalar that starts at byte `index`.
+    ## See [std-text.builder.remove](../../spec/std/text.md#r-std-text.builder.remove).
+    pub fn remove(&mut self, index: usize) -> char:
+        self.bytes.remove(index)
+
+    ## Keeps only the scalars `keep` accepts, in one pass.
+    ## See [std-text.builder.retain](../../spec/std/text.md#r-std-text.builder.retain).
+    pub fn retain[F < ?Copy & FnMut(char) -> bool](&mut self, keep: F) -> void:
+        self.bytes.retain(keep)
+
+    ## Removes the bytes in `range` and iterates their scalars.
+    ## See [std-text.builder.drain](../../spec/std/text.md#r-std-text.builder.drain).
+    pub fn drain(&mut self, range: Range[usize]) -> Chars:
+        removed := self.bytes.cut(range.start, range.end)
+        Chars { text: removed, at: 0, end: bytes_len(removed) }
+
+    ## Replaces the bytes in `range` with `text`, shifting the suffix once.
+    ## See [std-text.builder.replace-range](../../spec/std/text.md#r-std-text.builder.replace-range).
+    pub fn replace_range(&mut self, range: Range[usize], text: string) -> void:
+        self.bytes.replace_range(range.start, range.end, text)
+
+    ## Removes the bytes from `at` on and returns them as a string.
+    ## See [std-text.builder.split-off](../../spec/std/text.md#r-std-text.builder.split-off).
+    pub fn split_off(&mut self, at: usize) -> string:
+        self.bytes.split_off(at)
+
+impl string:
+    ## Splits after each occurrence of `separator`, keeping it at the end of its piece.
+    ## See [std-text.split-inclusive.decl](../../spec/std/text.md#r-std-text.split-inclusive.decl).
+    pub fn split_inclusive(self, separator: string) -> SplitInclusive:
+        SplitInclusive { pieces: self.split(separator) }
+
+    ## Returns non-overlapping literal matches searched from the end.
+    ## See [std-text.rmatches.decl](../../spec/std/text.md#r-std-text.rmatches.decl).
+    pub fn rmatches(self, needle: string) -> RMatches:
+        RMatches { indices: self.rmatch_indices(needle) }
+
+    ## Returns byte offsets and views of non-overlapping literal matches searched from the end.
+    ## See [std-text.rmatch-indices.decl](../../spec/std/text.md#r-std-text.rmatch-indices.decl).
+    pub fn rmatch_indices(self, needle: string) -> RMatchIndices:
+        RMatchIndices {
+            text: self,
+            finder: reverse_searcher(needle),
+            end: bytes_len(self),
+            finished: false,
+        }
+
+    ## Iterates the string's UTF-16 code units.
+    ## See [std-text.utf8.encode-utf16](../../spec/std/text.md#r-std-text.utf8.encode-utf16).
+    pub fn encode_utf16(self) -> EncodeUtf16:
+        EncodeUtf16 { text: self, at: 0, low: 0 }
+
+## A split cursor whose pieces keep their separator.
+## See [std-text.split-inclusive.decl](../../spec/std/text.md#r-std-text.split-inclusive.decl).
+pub struct SplitInclusive:
+    pieces: Split
+
+impl Iterator[string] for SplitInclusive:
+    fn next(&mut self) -> string?:
+        start := self.pieces.at
+        piece := self.pieces.next()?
+        if self.pieces.finished:
+            if piece.is_empty():
+                return .None
+            return .Some(piece)
+        # The separator ends where the cursor now starts.
+        .Some(bytes_slice(self.pieces.text, start, self.pieces.at))
+
+## A lazy cursor over literal match byte offsets and views, from the end.
+## See [std-text.rmatch-indices.decl](../../spec/std/text.md#r-std-text.rmatch-indices.decl).
+pub struct RMatchIndices:
+    text: string
+    finder: ReverseSearcher
+    end: usize
+    finished: bool
+
+impl Iterator[(usize, string)] for RMatchIndices:
+    fn next(&mut self) -> (usize, string)?:
+        if self.finished:
+            return .None
+        width := bytes_len(self.finder.needle)
+        if width == 0:
+            at := self.end
+            if at == 0:
+                self.finished = true
+            else:
+                self.end = scalar_start(self.text, at)
+            return .Some((at, bytes_slice(self.text, at, at)))
+        # cost: each search scans back from the previous match only, so a
+        # traversal reads each byte once amortized, as `rsplit` does.
+        match search_before(&self.finder, self.text, self.end):
+            .Some(at) =>
+                self.end = at
+                .Some((at, bytes_slice(self.text, at, at + width)))
+            .None =>
+                self.finished = true
+                .None
+
+## A lazy cursor over non-overlapping literal source views, from the end.
+## See [std-text.rmatches.decl](../../spec/std/text.md#r-std-text.rmatches.decl).
+pub struct RMatches:
+    indices: RMatchIndices
+
+impl Iterator[string] for RMatches:
+    fn next(&mut self) -> string?:
+        found := self.indices.next()?
+        .Some(found._1)
+
+## The cursor of a string's `encode_utf16`: its UTF-16 code units in order.
+## See [std-text.utf8.encode-utf16](../../spec/std/text.md#r-std-text.utf8.encode-utf16).
+pub struct EncodeUtf16:
+    text: string
+    at: usize
+    # The low surrogate still owed for the last scalar, or 0.
+    low: u16
+
+impl Iterator[u16] for EncodeUtf16:
+    fn next(&mut self) -> u16?:
+        if self.low != 0:
+            unit := self.low
+            self.low = 0
+            return .Some(unit)
+        if self.at >= bytes_len(self.text):
+            return .None
+        point := u32(scalar_at(self.text, self.at))
+        self.at = scalar_end(self.text, self.at)
+        if point < 65536:
+            return .Some(u16(point))
+        rest := point - 65536
+        self.low = u16(56320 + rest % 1024)
+        .Some(u16(55296 + rest / 1024))

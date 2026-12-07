@@ -1,0 +1,100 @@
+# test: StringBuilder range edits match the same edits on string slices at every scalar boundary, keep capacity and aliases, and leave built strings and drained cursors unchanged
+# Spec std/text: std-text.builder.len, std-text.builder.insert-str, std-text.builder.remove, std-text.builder.retain, std-text.builder.drain, std-text.builder.replace-range, std-text.builder.split-off, std-text.builder.range-edits-shared, std-text.builder.range-edits-cost.
+# expect-stdout: builder range edits passed
+use std.text.StringBuilder
+use std.testing.assert_equal
+
+fn filled(text: string) -> *mut StringBuilder:
+    out := StringBuilder::new()
+    out.push(text)
+    out
+
+pub fn main() -> void $ Console:
+    text := "aé中🦀z"
+    size := text.len()
+    let mut bounds: List[usize] = []
+    for pair in text.char_indices():
+        bounds.push(pair._0)
+    bounds.push(size)
+    out := StringBuilder::new()
+    assert_equal(out.len(), 0)
+    assert_equal(out.is_empty(), true)
+    for start in bounds:
+        prefix := text.slice(0, start)
+        suffix := text.slice(start, size)
+        out.push(text)
+        assert_equal(out.len(), 11)
+        assert_equal(out.is_empty(), false)
+        out.insert_str(start, "λx")
+        assert_equal(out.build(), prefix + "λx" + suffix)
+        out.push(text)
+        out.insert_str(start, "")
+        assert_equal(out.split_off(start), suffix)
+        assert_equal(out.build(), prefix)
+        if start < size:
+            out.push(text)
+            removed := out.remove(start)
+            let first: List[char] = suffix.chars().take(1).collect()
+            assert_equal([removed], first)
+            assert_equal(out.build(), prefix + suffix.slice(removed.len_utf8(), suffix.len()))
+        for end in bounds:
+            if end >= start:
+                middle := text.slice(start, end)
+                rest := text.slice(end, size)
+                out.push(text)
+                out.replace_range(start..end, "<🦀>")
+                assert_equal(out.build(), prefix + "<🦀>" + rest)
+                out.push(text)
+                out.replace_range(start..end, "")
+                assert_equal(out.build(), prefix + rest)
+                out.push(text)
+                let drained: List[char] = out.drain(start..end).collect()
+                let expected: List[char] = middle.chars().collect()
+                assert_equal(drained, expected)
+                assert_equal(out.build(), prefix + rest)
+
+    # retain calls `keep` once per scalar, in order, and keeps the rest in order.
+    let mut seen: List[char] = []
+    out.push(text)
+    out.retain(fn(c: char) -> bool:
+        seen.push(c)
+        c.len_utf8() != 2 && c != '🦀'
+    )
+    assert_equal(seen, ['a', 'é', '中', '🦀', 'z'])
+    assert_equal(out.build(), "a中z")
+    out.push(text)
+    out.retain(fn(_c: char) -> bool: true)
+    assert_equal(out.build(), text)
+    out.push(text)
+    out.retain(fn(_c: char) -> bool: false)
+    assert_equal(out.is_empty(), true)
+    out.retain(fn(_c: char) -> bool: false)
+    assert_equal(out.build(), "")
+
+    # Edits keep the capacity and act through every reference.
+    alias := out
+    out.push("x".repeat(64))
+    saved := alias.build()
+    out.push("é".repeat(32))
+    room := out.capacity()
+    _ := alias.remove(2)
+    alias.replace_range(0..4, "")
+    out.retain(fn(c: char) -> bool: c == 'é')
+    tail := out.split_off(10)
+    cursor := alias.drain(0..4)
+    alias.insert_str(0, "new")
+    assert_equal(out.capacity(), room)
+    assert_equal(saved, "x".repeat(64))
+    assert_equal(tail, "é".repeat(24))
+    let held: List[char] = cursor.collect()
+    assert_equal(held, ['é', 'é'])
+    assert_equal(out.build(), "newééé")
+
+    # A long suffix moves once whether the text grows or shrinks.
+    out.push("a".repeat(4096))
+    out.replace_range(2048..2049, "λλλ")
+    out.replace_range(10..20, "")
+    out.insert_str(4090, "🦀")
+    assert_equal(out.len(), 4095)
+    assert_equal(out.build(), "a".repeat(2038) + "λλλ" + "a".repeat(2046) + "🦀" + "a")
+    println("builder range edits passed")

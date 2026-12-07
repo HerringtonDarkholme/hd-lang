@@ -1,0 +1,7 @@
+# test: StringBuilder.remove refuses the end offset, which starts no scalar
+# Spec std/text: std-text.builder.range-boundary.
+use std.text.StringBuilder
+pub fn main() -> void:
+    out := StringBuilder::new()
+    out.push("ab")
+    _ := out.remove(2) # panic: index-out-of-bounds

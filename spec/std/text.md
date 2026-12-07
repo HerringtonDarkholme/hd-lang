@@ -11,7 +11,7 @@ ordinary hd over the language tier:
   `pad_start`, `pad_end`, and `count`;
 - the `char` classification methods and `to_digit`;
 - the UTF-8 conversions `to_utf8`, `string::from_utf8` and `string::from_utf8_lossy`, and
-  `Utf8Error`;
+  `Utf8Error`, and the UTF-16 encoding `encode_utf16`;
 - the `Parse` trait, `string.parse::[T]()`, and the `Parse` impls of
   `bool`, `char`, and `string`;
 - the raw-text string prefix `r`.
@@ -212,7 +212,7 @@ fn decode(bytes: List[u8]) -> string:
 
 | Receiver | Methods |
 | --- | --- |
-| `string` | `to_utf8(self) -> List[u8]`; the associated functions `from_utf8(bytes: List[u8]) -> Result[string, Utf8Error]` and `from_utf8_lossy(bytes: List[u8]) -> string` |
+| `string` | `to_utf8(self) -> List[u8]`; `encode_utf16(self) -> EncodeUtf16`; the associated functions `from_utf8(bytes: List[u8]) -> Result[string, Utf8Error]` and `from_utf8_lossy(bytes: List[u8]) -> string` |
 
 1. r[std-text.utf8.to-utf8] `to_utf8` returns a new list of the string's bytes, in order.
 2. r[std-text.utf8.from-utf8] `string::from_utf8(bytes)` returns `.Ok` of the string whose bytes are `bytes` when they are well-formed UTF-8, and `.Err` otherwise.
@@ -237,6 +237,9 @@ fn decode(bytes: List[u8]) -> string:
 > **Note.** So `[0xE2, 0x82]` is `Truncated(0)`, `[0x68, 0xE2, 0x82]` is `Truncated(1)`, `[0xC3, 0x28]` is
 > `InvalidSequence(0)`, and the overlong `[0xC0, 0xAF]` is
 > `InvalidSequence(0)`.
+
+12. r[std-text.utf8.encode-utf16] `string.encode_utf16(self) -> EncodeUtf16` returns a lazy `Iterator[u16]` of the string's UTF-16 code units in order: one unit for a scalar below U+10000, else its high surrogate then its low surrogate.
+13. r[std-text.utf8.encode-utf16.cursor] Copying the cursor keeps independent positions, and once it returns `.None`, later calls return `.None`.
 
 ## Parsing Text
 
@@ -416,6 +419,24 @@ fn report(names: List[string]) -> string:
 > clearing change length, popping examines one scalar, and insertion moves
 > the suffix once. A builder need not build and copy a string to edit it.
 
+23. r[std-text.builder.len] `StringBuilder.len(&self) -> usize` returns the builder's text length in bytes, and `is_empty(&self) -> bool` returns whether that length is zero.
+24. r[std-text.builder.insert-str] `StringBuilder.insert_str(&mut self, index: usize, text: string)` inserts `text`'s bytes at the byte offset, preserving the remaining text.
+25. r[std-text.builder.remove] `StringBuilder.remove(&mut self, index: usize) -> char` removes and returns the scalar that starts at the byte offset.
+26. r[std-text.builder.retain] `StringBuilder.retain(&mut self, keep: F)`, for `F < ?Copy & FnMut(char) -> bool`, calls `keep` once on each scalar in order and removes the scalars it returns `false` for, keeping the rest in order.
+27. r[std-text.builder.drain] `StringBuilder.drain(&mut self, range: Range[usize]) -> Chars` removes the bytes in `range` when called and returns a cursor over the removed scalars, which later edits do not change.
+28. r[std-text.builder.replace-range] `StringBuilder.replace_range(&mut self, range: Range[usize], text: string)` replaces the bytes in `range` with `text`'s bytes.
+29. r[std-text.builder.split-off] `StringBuilder.split_off(&mut self, at: usize) -> string` removes the bytes from the byte offset to the end and returns them as a string.
+30. r[std-text.builder.range-boundary] An `insert_str` or `split_off` offset, or a range end, that is past the byte length or inside a scalar panics. So does a range whose start exceeds its end, and a `remove` offset that is not the start of a scalar. Panic: `index-out-of-bounds`.
+31. r[std-text.builder.range-edits-shared] These edits change the one builder through every reference, keep its allocated capacity, and leave previously built strings unchanged.
+32. r[std-text.builder.range-edits-cost] Each of these edits moves the bytes after the edited ones at most once, and `retain` moves each kept scalar at most once, in one pass.
+
+> **Why.** These are Rust's `String` edits by byte offset. Swift spells
+> them with `String.Index` ranges (`insert(contentsOf:at:)`,
+> `replaceSubrange`, `removeSubrange`), and Go's `strings.Builder` only
+> appends. `split_off` returns a `string`, as `build` does, rather than a
+> second builder. `drain` copies the removed bytes into the cursor's own
+> string, so the builder stays free to change while the cursor is in use.
+
 12. r[std-text.join.display-once] `join` calls each element's `Display.write` exactly once, in list order, even with an empty separator.
 13. r[std-text.join.display-empty] An empty list joins to `""`; a singleton joins to its element's display text.
 14. r[std-text.join.display-cost] Excluding custom display work, `join` takes amortized linear time in element count and output bytes, using one growing output buffer.
@@ -533,13 +554,20 @@ fn first_name(text: string) -> string:
 8. r[std-text.matches.decl] `string.matches(self, needle: string) -> Matches` returns a lazy `Iterator[string]` of non-overlapping literal matches in source order.
 9. r[std-text.match-indices.decl] `string.match_indices(self, needle: string) -> MatchIndices` returns a lazy `Iterator[(usize, string)]` of those matches' byte offsets and string views.
 10. r[std-text.matches.empty] An empty needle matches every scalar boundary, including both endpoints and the sole boundary of an empty input.
-11. r[std-text.match-cursors.values] Copying these cursor values preserves independent traversal positions and their immutable source views.
-12. r[std-text.match-cursors.exhaustion] Once one of these iterators returns `.None`, all later calls return `.None`.
-13. r[std-text.match-cursors.lazy] Construction may preprocess the separator or needle but does not search or split the input until advanced.
+11. r[std-text.split-inclusive.decl] `string.split_inclusive(self, separator: string) -> SplitInclusive` returns a lazy `Iterator[string]` with `split`'s pieces, each piece before a match followed by that match's bytes.
+12. r[std-text.split-inclusive.trailing] It yields no final empty piece, so an empty input yields nothing, and an empty separator yields the scalars as `split` does.
+13. r[std-text.rmatches.decl] `string.rmatches(self, needle: string) -> RMatches` returns a lazy `Iterator[string]` of non-overlapping literal matches searched from the end, last first.
+14. r[std-text.rmatch-indices.decl] `string.rmatch_indices(self, needle: string) -> RMatchIndices` returns a lazy `Iterator[(usize, string)]` of those matches' byte offsets and string views.
+15. r[std-text.rmatches.empty] An empty needle matches the scalar boundaries that `matches` gives it, in reverse order.
+16. r[std-text.match-cursors.values] Copying these cursor values preserves independent traversal positions and their immutable source views.
+17. r[std-text.match-cursors.exhaustion] Once one of these iterators returns `.None`, all later calls return `.None`.
+18. r[std-text.match-cursors.lazy] Construction may preprocess the separator or needle but does not search or split the input until advanced.
 
 > **Why.** These follow Rust's literal search and split adapters, retaining
 > hd's existing empty-separator split convention. Reverse cursors reuse one
 > reverse KMP table, and forward match cursors reuse the Two-Way searcher.
+> `split_inclusive` drops a trailing empty piece, as Rust's does; Go's
+> `strings.SplitAfter` keeps it.
 
 ## Character-set Trimming And Centering
 

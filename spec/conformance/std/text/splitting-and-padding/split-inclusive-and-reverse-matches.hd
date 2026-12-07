@@ -1,0 +1,69 @@
+# test: split_inclusive keeps each separator and drops a final empty piece; rmatches and rmatch_indices search non-overlapping matches from the end
+# Spec std/text: std-text.split-inclusive.decl, std-text.split-inclusive.trailing, std-text.rmatches.decl, std-text.rmatch-indices.decl, std-text.rmatches.empty, std-text.match-cursors.values, std-text.match-cursors.exhaustion.
+# expect-stdout: inclusive split and reverse matches passed
+use std.testing.assert_equal
+
+fn pieces(text: string, separator: string) -> List[string]:
+    text.split_inclusive(separator).collect()
+
+fn reverse(text: string, needle: string) -> List[(usize, string)]:
+    text.rmatch_indices(needle).collect()
+
+pub fn main() -> void $ Console:
+    assert_equal(pieces("a,b,c", ","), ["a,", "b,", "c"])
+    assert_equal(pieces("a,b,", ","), ["a,", "b,"])
+    assert_equal(pieces(",,", ","), [",", ","])
+    assert_equal(pieces("", ","), [])
+    assert_equal(pieces("abc", ","), ["abc"])
+    assert_equal(pieces("x🦀y🦀", "🦀"), ["x🦀", "y🦀"])
+    assert_equal(pieces("aaaa", "aa"), ["aa", "aa"])
+    assert_equal(pieces("aaa", "aa"), ["aa", "a"])
+    assert_equal(pieces("hé🦀", ""), ["h", "é", "🦀"])
+    assert_equal(pieces("", ""), [])
+    assert_equal(pieces("one\ntwo\n", "\n"), ["one\n", "two\n"])
+    # Joining the pieces gives the text back.
+    for text in ["", "a", "ab=cd==", "==", "é=🦀=", "x==y"]:
+        assert_equal(pieces(text, "=").join(""), text)
+        assert_equal(pieces(text, "==").join(""), text)
+
+    assert_equal(reverse("aaa", "aa"), [(1, "aa")])
+    assert_equal(reverse("aaaa", "aa"), [(2, "aa"), (0, "aa")])
+    assert_equal(reverse("éaéa", "é"), [(3, "é"), (0, "é")])
+    assert_equal(reverse("abcabc", "c"), [(5, "c"), (2, "c")])
+    assert_equal(reverse("abc", "x"), [])
+    assert_equal(reverse("ab", "abc"), [])
+    assert_equal(reverse("", "a"), [])
+    assert_equal(reverse("é🦀", ""), [(6, ""), (2, ""), (0, "")])
+    assert_equal(reverse("", ""), [(0, "")])
+    let found: List[string] = "ababab".rmatches("aba").collect()
+    assert_equal(found, ["aba"])
+    let words: List[string] = "x🦀y🦀".rmatches("🦀").collect()
+    assert_equal(words, ["🦀", "🦀"])
+    # A needle that cannot overlap itself matches where match_indices does.
+    for text in ["", "abcab", "ab ab ab", "aab", "bab🦀ab"]:
+        let forward: List[(usize, string)] = text.match_indices("ab").collect()
+        let mut backward = reverse(text, "ab")
+        backward.reverse()
+        assert_equal(backward, forward)
+
+    # Copies advance on their own, and an exhausted cursor stays exhausted.
+    let mut cursor = "a.b.c".rmatch_indices(".")
+    let mut copy = cursor
+    assert_equal(cursor.next(), .Some((3, ".")))
+    assert_equal(cursor.next(), .Some((1, ".")))
+    assert_equal(cursor.next(), .None)
+    assert_equal(cursor.next(), .None)
+    assert_equal(copy.next(), .Some((3, ".")))
+    let mut split = "a.b".split_inclusive(".")
+    let mut other = split
+    assert_equal(split.next(), .Some("a."))
+    assert_equal(split.next(), .Some("b"))
+    assert_equal(split.next(), .None)
+    assert_equal(split.next(), .None)
+    assert_equal(other.next(), .Some("a."))
+    let mut empty = "é".rmatches("")
+    assert_equal(empty.next(), .Some(""))
+    assert_equal(empty.next(), .Some(""))
+    assert_equal(empty.next(), .None)
+    assert_equal(empty.next(), .None)
+    println("inclusive split and reverse matches passed")

@@ -486,3 +486,99 @@ pub fn bytes_index_pair(text: string, from: usize, first: u8, last: u8, gap: usi
             return index
         index = index + 1
     size
+
+# Rust String's range edits (#2877), appended so existing code keeps its
+# positions. Each checks its scalar boundaries, moves the suffix at most
+# once and keeps the capacity, as `insert` does.
+use std.ops.FnMut
+
+impl TextBuffer:
+    pub fn len(&self) -> usize:
+        self.len
+
+    # Replaces the bytes `start..end`, which the caller checked, with
+    # `text`: one move of the suffix, and none when the sizes match.
+    fn splice(&mut self, start: usize, end: usize, text: string) -> void:
+        size := bytes_len(text)
+        removed := end - start
+        if size > removed:
+            _ := self.spare(size - removed)
+        base := self.buffer.at(0).address
+        if size != removed:
+            copy_bytes(base + start + size, base + end, self.len - end)
+        copy_bytes(base + start, string_bytes(text).address, size)
+        self.len = self.len - removed + size
+
+    # A new string with a copy of the bytes `start..end`.
+    fn copy_range(&self, start: usize, end: usize) -> string:
+        out := new_string(end - start)
+        copy_bytes(string_bytes(out).address, self.buffer.at(start).address, end - start)
+        out
+
+    fn check_range(&self, start: usize, end: usize, message: string) -> void:
+        if start > end || !self.is_boundary(start) || !self.is_boundary(end):
+            panic_with("index-out-of-bounds", message)
+
+    # The scalar that starts at byte `at`, a boundary below `len`, and its
+    # width in bytes.
+    fn scalar(&self, at: usize) -> (char, usize):
+        lead := load_u8(self.buffer.at(at).address)
+        let width: usize = 1
+        let point = u32(lead)
+        if lead >= 192:
+            width = if lead < 224: 2 else if lead < 240: 3 else: 4
+            let mask: u8 = if lead < 224: 31 else if lead < 240: 15 else: 7
+            point = u32(lead & mask)
+            for index in at + 1..at + width:
+                point = point * 64 + u32(load_u8(self.buffer.at(index).address) & 63)
+        # Ruled out: the initialized prefix is valid UTF-8, as `pop` relies on.
+        let .Some(value) = char_from_scalar(point) else:
+            panic("invalid UTF-8 in StringBuilder")
+        (value, width)
+
+    pub fn insert_text(&mut self, index: usize, text: string) -> void:
+        if !self.is_boundary(index):
+            panic_with("index-out-of-bounds", "StringBuilder.insert_str requires a scalar boundary")
+        self.splice(index, index, text)
+
+    pub fn remove(&mut self, index: usize) -> char:
+        if index >= self.len || !self.is_boundary(index):
+            panic_with("index-out-of-bounds", "StringBuilder.remove requires a scalar start")
+        found := self.scalar(index)
+        self.splice(index, index + found._1, "")
+        found._0
+
+    pub fn replace_range(&mut self, start: usize, end: usize, text: string) -> void:
+        self.check_range(start, end, "StringBuilder.replace_range requires scalar boundaries")
+        self.splice(start, end, text)
+
+    # Removes the bytes `start..end` and returns them as a new string.
+    pub fn cut(&mut self, start: usize, end: usize) -> string:
+        self.check_range(start, end, "StringBuilder.drain requires scalar boundaries")
+        removed := self.copy_range(start, end)
+        self.splice(start, end, "")
+        removed
+
+    pub fn split_off(&mut self, at: usize) -> string:
+        if !self.is_boundary(at):
+            panic_with("index-out-of-bounds", "StringBuilder.split_off requires a scalar boundary")
+        tail := self.copy_range(at, self.len)
+        self.len = at
+        tail
+
+    # Rust's one pass: each kept scalar moves left over the removed bytes,
+    # once. `keep` cannot reach this buffer while the call runs, since the
+    # receiver's loan is exclusive (r-ref.excl.alias.call-loan).
+    pub fn retain[F < ?Copy & FnMut(char) -> bool](&mut self, mut keep: F) -> void:
+        end := self.len
+        let read: usize = 0
+        let write: usize = 0
+        while read < end:
+            found := self.scalar(read)
+            if keep(found._0):
+                if write < read:
+                    base := self.buffer.at(0).address
+                    copy_bytes(base + write, base + read, found._1)
+                write += found._1
+            read += found._1
+        self.len = write
