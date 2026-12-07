@@ -10,7 +10,7 @@
 | External regex-engine comparison? | [rebar](external/rebar/README.md) | See its setup and runner |
 | Dynamic RC operations or conservative sites? | ownership cost gates below | `bash scripts/hd-tools.sh count-operations`; `bash scripts/hd-tools.sh conservative-sites` |
 
-The default timing set has sixteen representative workloads. `--quick` selects
+The default timing set has seventeen representative workloads, including AWFY Havlak. `--quick` selects
 eight smoke workloads. Focused microdiagnostics remain available with `--only`
 or `--tag micro`, and do not extend default runs. The hd target is three minutes end to end. Input sizes are common across
 every language; reference languages may take longer or shorter.
@@ -50,9 +50,9 @@ The tuple-ordering probes print checksums instead of elapsed guest time.
 
 ## Ownership-Cost Gate
 
-The shared catalogue marks 36 canonical programs with `audit = true`, preserving
-the pre-move study/runtime scope after deduplication. Focused microchecks are
-not silently added to that gate. LRU and Merkle trees are the two new inputs.
+The shared catalogue marks ownership inputs with `audit = true`. The 36
+canonical inputs from the migration remain selected; new curated workloads
+join explicitly. Focused microchecks are not silently added to that gate.
 
 Two measurements catch ownership-cost regressions: dynamic count operations per
 benchmark program, and static conservative emitted sites per reason. No

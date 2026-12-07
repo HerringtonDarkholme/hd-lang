@@ -1,0 +1,539 @@
+# Port of AWFY benchmarks/JavaScript/havlak.js and the used som.js containers.
+# Revision 715573ac44d59a449eea593ceb3709fcb6b0cbf1.
+# Havlak: Copyright 2011 Google Inc., Apache-2.0; SOM: Stefan Marr, MIT.
+# CFG/LSG/finder own records. Stable indices replace non-owning object links.
+# No std map/set substitutes for the published SOM containers.
+use std.testing.assert_equal
+use std.cmp.max
+
+DUMMY_LOOPS := 1
+FIND_ITERATIONS := 50
+PAR_LOOPS := 10
+PPAR_LOOPS := 10
+PPPAR_LOOPS := 5
+UNVISITED := 2147483647
+# Published algorithm safeguard, not a new language or benchmark depth cap.
+MAX_NON_BACK_PREDS := 32 * 1024
+
+struct Vector[T]:
+    storage: List[T?] = []
+    first_index: usize = 0
+    last_index: usize = 0
+
+impl[T] Vector[T]:
+    fn at(&self, index: usize) -> T?:
+        if index >= self.storage.len(): .None else: self.storage[index]
+
+    fn at_put(&mut self, index: usize, value: T) -> void:
+        if self.storage.is_empty():
+            self.storage = [for _ in 0..max(index + 1, 10) => .None]
+        else if index >= self.storage.len():
+            let capacity = self.storage.len()
+            while capacity <= index:
+                capacity *= 2
+            let mut grown: List[T?] = [for _ in 0..capacity => .None]
+            for i in 0..self.storage.len():
+                grown[i] = self.storage[i]
+            self.storage = grown
+        self.storage[index] = .Some(value)
+        self.last_index = max(self.last_index, index + 1)
+
+    fn append(&mut self, value: T) -> void:
+        self.at_put(self.last_index, value)
+
+    fn size(&self) -> usize:
+        self.last_index - self.first_index
+
+    fn is_empty(&self) -> bool:
+        self.first_index == self.last_index
+
+    fn remove_first(&mut self) -> T?:
+        if self.is_empty():
+            return .None
+        self.first_index += 1
+        self.storage[self.first_index - 1]
+
+    fn remove_all(&mut self) -> void:
+        self.first_index = 0
+        self.last_index = 0
+        self.storage = [for _ in 0..self.storage.len() => .None]
+
+struct Set:
+    items: Vector[usize] = Vector { storage: [for _ in 0..10 => .None] }
+
+impl Set:
+    fn contains(&self, value: usize) -> bool:
+        for i in self.items.first_index..self.items.last_index:
+            if self.items.at(i) == .Some(value):
+                return true
+        false
+
+    fn add(&mut self, value: usize) -> void:
+        if !self.contains(value):
+            self.items.append(value)
+
+    fn size(&self) -> usize:
+        self.items.size()
+
+struct DictEntry:
+    hash: usize
+    key: usize
+    value: usize
+    next: usize? = .None
+
+struct IdentityDictionary:
+    buckets: List[usize?] = [for _ in 0..16 => .None]
+    entries: Vector[*mut DictEntry] = Vector {}
+    size: usize = 0
+
+impl IdentityDictionary:
+    fn entry(&self, index: usize) -> *mut DictEntry:
+        self.entries.at(index).expect("entry index comes from a dictionary link")
+
+    fn hash(key: usize) -> usize:
+        key ^ (key >> 16)
+
+    fn at(&self, key: usize) -> usize?:
+        hash := IdentityDictionary::hash(key)
+        let current = self.buckets[(self.buckets.len() - 1) & hash]
+        while current.is_some():
+            index := current.expect("the loop checks this optional")
+            entry := self.entry(index)
+            if entry.hash == hash && entry.key == key:
+                return .Some(entry.value)
+            current = entry.next
+        .None
+
+    fn new_entry(&mut self, key: usize, value: usize, hash: usize) -> usize:
+        index := self.entries.size()
+        self.entries.append(box(DictEntry { hash, key, value }))
+        self.size += 1
+        index
+
+    fn at_put(&mut self, key: usize, value: usize) -> void:
+        hash := IdentityDictionary::hash(key)
+        slot := (self.buckets.len() - 1) & hash
+        match self.buckets[slot]:
+            .None => self.buckets[slot] = .Some(self.new_entry(key, value, hash))
+            .Some(head) =>
+                let current = head
+                while true:
+                    entry := self.entry(current)
+                    if entry.hash == hash && entry.key == key:
+                        entry.value = value
+                        break
+                    match entry.next:
+                        .Some(next) => current = next
+                        .None =>
+                            entry.next = .Some(self.new_entry(key, value, hash))
+                            break
+        if self.size > self.buckets.len():
+            self.resize()
+
+    fn resize(&mut self) -> void:
+        old := self.buckets
+        self.buckets = [for _ in 0..old.len() * 2 => .None]
+        for i in 0..old.len():
+            if (old[i]).is_some():
+                head := (old[i]).expect("the branch checks this optional")
+                if self.entry(head).next.is_none():
+                    slot := self.entry(head).hash & (self.buckets.len() - 1)
+                    self.buckets[slot] = .Some(head)
+                else:
+                    let low_head: usize? = .None
+                    let low_tail: usize? = .None
+                    let high_head: usize? = .None
+                    let high_tail: usize? = .None
+                    let current: usize? = .Some(head)
+                    while current.is_some():
+                        index := current.expect("the loop checks this optional")
+                        entry := self.entry(index)
+                        if entry.hash & old.len() == 0:
+                            if (low_tail).is_some():
+                                tail := (low_tail).expect("the branch checks this optional")
+                                self.entry(tail).next = .Some(index)
+                            else:
+                                low_head = .Some(index)
+                            low_tail = .Some(index)
+                        else:
+                            if (high_tail).is_some():
+                                tail := (high_tail).expect("the branch checks this optional")
+                                self.entry(tail).next = .Some(index)
+                            else:
+                                high_head = .Some(index)
+                            high_tail = .Some(index)
+                        current = entry.next
+                    if (low_tail).is_some():
+                        tail := (low_tail).expect("the branch checks this optional")
+                        self.entry(tail).next = .None
+                        self.buckets[i] = low_head
+                    if (high_tail).is_some():
+                        tail := (high_tail).expect("the branch checks this optional")
+                        self.entry(tail).next = .None
+                        self.buckets[i + old.len()] = high_head
+
+    fn remove_all(&mut self) -> void:
+        self.buckets = [for _ in 0..self.buckets.len() => .None]
+        self.entries = Vector {}
+        self.size = 0
+
+struct BasicBlock:
+    name: usize
+    in_edges: Vector[usize] = Vector { storage: [for _ in 0..2 => .None] }
+    out_edges: Vector[usize] = Vector { storage: [for _ in 0..2 => .None] }
+
+struct BasicBlockEdge:
+    from: usize
+    to: usize
+
+struct ControlFlowGraph:
+    start: usize? = .None
+    blocks: Vector[*mut BasicBlock] = Vector {}
+    edges: Vector[*BasicBlockEdge] = Vector {}
+
+impl ControlFlowGraph:
+    fn block(&self, index: usize) -> *mut BasicBlock:
+        self.blocks.at(index).expect("block index was created by the CFG")
+
+    fn create_node(&mut self, name: usize) -> usize:
+        if self.blocks.at(name).is_none():
+            self.blocks.at_put(name, box(BasicBlock { name }))
+        if self.blocks.size() == 1:
+            self.start = .Some(name)
+        name
+
+    fn add_edge(&mut self, from_name: usize, to_name: usize) -> void:
+        from := self.create_node(from_name)
+        to := self.create_node(to_name)
+        self.block(from).out_edges.append(to)
+        self.block(to).in_edges.append(from)
+        self.edges.append(box(BasicBlockEdge { from, to }))
+
+struct SimpleLoop:
+    reducible: bool
+    parent: usize? = .None
+    root: bool = false
+    nesting_level: usize = 0
+    depth_level: usize = 0
+    blocks: Set = Set {}
+    children: Set = Set {}
+    header: usize?
+    counter: usize
+
+struct LoopStructureGraph:
+    loops: Vector[*mut SimpleLoop] = Vector {}
+    root: usize = 0
+    counter: usize = 0
+
+impl LoopStructureGraph:
+    fn new() -> *mut LoopStructureGraph:
+        let graph: *mut LoopStructureGraph = box(LoopStructureGraph {})
+        _ := graph.new_loop(.None, true)
+        graph.loop_at(0).root = true
+        graph
+
+    fn loop_at(&self, index: usize) -> *mut SimpleLoop:
+        self.loops.at(index).expect("loop index was created by the LSG")
+
+    fn new_loop(&mut self, block: usize?, reducible: bool) -> usize:
+        index := self.counter
+        let loop_value: *mut SimpleLoop = box(
+            SimpleLoop { reducible, header: block, counter: index },
+        )
+        if (block).is_some():
+            bb := (block).expect("the branch checks this optional")
+            loop_value.blocks.add(bb)
+        self.counter += 1
+        self.loops.append(loop_value)
+        index
+
+    fn set_parent(&mut self, child: usize, parent: usize) -> void:
+        self.loop_at(child).parent = .Some(parent)
+        self.loop_at(parent).children.add(child)
+
+    fn calculate_nesting(&mut self) -> void:
+        for i in self.loops.first_index..self.loops.last_index:
+            value := self.loop_at(i)
+            if !value.root && value.parent.is_none():
+                self.set_parent(i, self.root)
+        self.calculate_nesting_rec(self.root, 0)
+
+    fn calculate_nesting_rec(&mut self, index: usize, depth: usize) -> void:
+        value := self.loop_at(index)
+        value.depth_level = depth
+        let i = value.children.items.first_index
+        while i < value.children.items.last_index:
+            child := value.children.items.at(i).expect("live set member")
+            self.calculate_nesting_rec(child, depth + 1)
+            value.nesting_level = max(value.nesting_level, 1 + self.loop_at(child).nesting_level)
+            if value.nesting_level == 0:
+                value.root = true
+            i += 1
+
+struct UnionFindNode:
+    parent: usize = 0
+    block: usize? = .None
+    dfs_number: usize = 0
+    loop_index: usize? = .None
+
+@derive(Eq)
+enum BlockType:
+    NonHeader
+    Dead
+    Reducible
+    Irreducible
+    SelfLoop
+
+struct HavlakLoopFinder:
+    non_back_preds: Vector[*mut Set] = Vector {}
+    back_preds: Vector[*mut Vector[usize]] = Vector {}
+    number: IdentityDictionary = IdentityDictionary {}
+    max_size: usize = 0
+    header: List[usize] = []
+    kind: List[BlockType] = []
+    last: List[usize] = []
+    nodes: Vector[*mut UnionFindNode] = Vector {}
+    cfg: *mut ControlFlowGraph
+    lsg: *mut LoopStructureGraph
+
+impl HavlakLoopFinder:
+    fn node(&self, index: usize) -> *mut UnionFindNode:
+        self.nodes.at(index).expect("live union-find index")
+
+    fn non_back(&self, index: usize) -> *mut Set:
+        self.non_back_preds.at(index).expect("live predecessor set")
+
+    fn back(&self, index: usize) -> *mut Vector[usize]:
+        self.back_preds.at(index).expect("live predecessor vector")
+
+    fn find_set(&self, start: usize) -> usize:
+        let mut path: Vector[usize] = Vector {}
+        let current = start
+        while current != self.node(current).parent:
+            parent := self.node(current).parent
+            if parent != self.node(parent).parent:
+                path.append(current)
+            current = parent
+        for i in path.first_index..path.last_index:
+            index := path.at(i).expect("live compression path member")
+            # Keep the published receiver-parent compression, not a substituted algorithm.
+            self.node(index).parent = self.node(start).parent
+        current
+
+    fn is_ancestor(&self, w: usize, v: usize) -> bool:
+        w <= v && v <= self.last[w]
+
+    fn do_dfs(&mut self, block: usize, current: usize) -> usize:
+        node := self.node(current)
+        node.parent = current
+        node.block = .Some(block)
+        node.dfs_number = current
+        node.loop_index = .None
+        self.number.at_put(block, current)
+        let last_id = current
+        block_value := self.cfg.block(block)
+        edges := &block_value.out_edges
+        for i in edges.first_index..edges.last_index:
+            target := edges.at(i).expect("live outgoing edge")
+            if self.number.at(target) == .Some(UNVISITED):
+                last_id = self.do_dfs(target, last_id + 1)
+        self.last[current] = last_id
+        last_id
+
+    fn init_all_nodes(&mut self) -> void:
+        for i in self.cfg.blocks.first_index..self.cfg.blocks.last_index:
+            block := self.cfg.blocks.at(i).expect("published CFG has no holes")
+            self.number.at_put(block.name, UNVISITED)
+        _ := self.do_dfs(self.cfg.start.expect("nonempty CFG"), 0)
+
+    fn process_edges(&mut self, block: usize, w: usize) -> void:
+        block_value := self.cfg.block(block)
+        edges := &block_value.in_edges
+        for i in edges.first_index..edges.last_index:
+            predecessor := edges.at(i).expect("live incoming edge")
+            v := self.number.at(predecessor).expect("all CFG nodes are numbered")
+            if v != UNVISITED:
+                if self.is_ancestor(w, v):
+                    self.back(w).append(v)
+                else:
+                    self.non_back(w).add(v)
+
+    fn identify_edges(&mut self, size: usize) -> void:
+        for w in 0..size:
+            self.header[w] = 0
+            self.kind[w] = .NonHeader
+            match self.node(w).block:
+                .None => self.kind[w] = .Dead
+                .Some(block) => self.process_edges(block, w)
+
+    fn step_d(&mut self, w: usize, pool: &mut Vector[usize]) -> void:
+        predecessors := self.back(w)
+        for i in predecessors.first_index..predecessors.last_index:
+            v := predecessors.at(i).expect("live back edge")
+            if v != w:
+                pool.append(self.find_set(v))
+            else:
+                self.kind[w] = .SelfLoop
+
+    fn pool_contains(pool: &Vector[usize], value: usize) -> bool:
+        for i in pool.first_index..pool.last_index:
+            if pool.at(i) == .Some(value):
+                return true
+        false
+
+    fn step_e(
+        &mut self,
+        w: usize,
+        pool: &mut Vector[usize],
+        work: &mut Vector[usize],
+        x: usize,
+    ) -> void:
+        predecessors := self.non_back(self.node(x).dfs_number)
+        let i = predecessors.items.first_index
+        while i < predecessors.items.last_index:
+            item := predecessors.items.at(i).expect("live non-back edge")
+            y_dash := self.find_set(item)
+            number := self.node(y_dash).dfs_number
+            if !self.is_ancestor(w, number):
+                self.kind[w] = .Irreducible
+                self.non_back(w).add(number)
+            else if number != w && !HavlakLoopFinder::pool_contains(pool, y_dash):
+                work.append(y_dash)
+                pool.append(y_dash)
+            i += 1
+
+    fn set_loop_attributes(&mut self, w: usize, pool: &Vector[usize], loop_index: usize) -> void:
+        self.node(w).loop_index = .Some(loop_index)
+        for i in pool.first_index..pool.last_index:
+            index := pool.at(i).expect("live loop pool member")
+            node := self.node(index)
+            self.header[node.dfs_number] = w
+            node.parent = w
+            match node.loop_index:
+                .Some(nested) => self.lsg.set_parent(nested, loop_index)
+                .None => self.lsg.loop_at(loop_index).blocks.add(node.block.expect("live node"))
+
+    fn find_loops(&mut self) -> void:
+        if self.cfg.start.is_none():
+            return
+        size := self.cfg.blocks.size()
+        self.non_back_preds.remove_all()
+        self.back_preds.remove_all()
+        self.number.remove_all()
+        if size > self.max_size:
+            self.header = [for _ in 0..size => 0]
+            self.kind = [for _ in 0..size => .NonHeader]
+            self.last = [for _ in 0..size => 0]
+            self.nodes = Vector { storage: [for _ in 0..size => .None] }
+            self.max_size = size
+        for i in 0..size:
+            self.non_back_preds.append(box(Set {}))
+            self.back_preds.append(box(Vector {}))
+            self.nodes.at_put(i, box(UnionFindNode {}))
+        self.init_all_nodes()
+        self.identify_edges(size)
+        self.header[0] = 0
+        let w = size
+        while w > 0:
+            w -= 1
+            let mut pool: Vector[usize] = Vector {}
+            if (self.node(w).block).is_some():
+                block := (self.node(w).block).expect("the branch checks this optional")
+                self.step_d(w, &mut pool)
+                let mut work: Vector[usize] = Vector {}
+                for i in pool.first_index..pool.last_index:
+                    work.append(pool.at(i).expect("live loop pool member"))
+                if !pool.is_empty():
+                    self.kind[w] = .Reducible
+                while !work.is_empty():
+                    x := work.remove_first().expect("the worklist is nonempty")
+                    if self.non_back(self.node(x).dfs_number).size() > MAX_NON_BACK_PREDS:
+                        return
+                    self.step_e(w, &mut pool, &mut work, x)
+                if !pool.is_empty() || self.kind[w] == .SelfLoop:
+                    loop_index := self.lsg.new_loop(.Some(block), self.kind[w] != .Irreducible)
+                    self.set_loop_attributes(w, &pool, loop_index)
+
+struct LoopTesterApp:
+    cfg: *mut ControlFlowGraph
+    lsg: *mut LoopStructureGraph
+
+impl LoopTesterApp:
+    fn new() -> LoopTesterApp:
+        let cfg: *mut ControlFlowGraph = box(ControlFlowGraph {})
+        _ := cfg.create_node(0)
+        LoopTesterApp { cfg, lsg: LoopStructureGraph::new() }
+
+    fn connect(&mut self, from: usize, to: usize) -> void:
+        self.cfg.add_edge(from, to)
+
+    fn build_diamond(&mut self, start: usize) -> usize:
+        self.connect(start, start + 1)
+        self.connect(start, start + 2)
+        self.connect(start + 1, start + 3)
+        self.connect(start + 2, start + 3)
+        start + 3
+
+    fn build_straight(&mut self, start: usize, count: usize) -> usize:
+        for i in 0..count:
+            self.connect(start + i, start + i + 1)
+        start + count
+
+    fn build_base_loop(&mut self, from: usize) -> usize:
+        header := self.build_straight(from, 1)
+        diamond1 := self.build_diamond(header)
+        d11 := self.build_straight(diamond1, 1)
+        diamond2 := self.build_diamond(d11)
+        footer := self.build_straight(diamond2, 1)
+        self.connect(diamond2, d11)
+        self.connect(diamond1, header)
+        self.connect(footer, from)
+        self.build_straight(footer, 1)
+
+    fn find_loops(&mut self, lsg: *mut LoopStructureGraph) -> void:
+        let mut finder = HavlakLoopFinder { cfg: self.cfg, lsg }
+        finder.find_loops()
+
+    fn run(
+        &mut self,
+        dummy: usize,
+        finds: usize,
+        par: usize,
+        ppar: usize,
+        pppar: usize,
+    ) -> (usize, usize):
+        _ := self.cfg.create_node(0)
+        _ := self.build_base_loop(0)
+        _ := self.cfg.create_node(1)
+        self.connect(0, 2)
+        for _ in 0..dummy:
+            graph := self.lsg
+            self.find_loops(graph)
+        let n = 2
+        for _ in 0..par:
+            _ := self.cfg.create_node(n + 1)
+            self.connect(2, n + 1)
+            n += 1
+            for _ in 0..ppar:
+                top := n
+                n = self.build_straight(n, 1)
+                for _ in 0..pppar:
+                    n = self.build_base_loop(n)
+                bottom := self.build_straight(n, 1)
+                self.connect(n, top)
+                n = bottom
+            self.connect(n, 1)
+        graph := self.lsg
+        self.find_loops(graph)
+        for _ in 0..finds:
+            self.find_loops(LoopStructureGraph::new())
+        self.lsg.calculate_nesting()
+        (self.lsg.loops.size(), self.cfg.blocks.size())
+
+pub fn main() -> void $ Console:
+    let mut app = LoopTesterApp::new()
+    let (loops, nodes) = app.run(DUMMY_LOOPS, FIND_ITERATIONS, PAR_LOOPS, PPAR_LOOPS, PPPAR_LOOPS)
+    assert_equal(loops, 1605, reason="published Havlak verification")
+    assert_equal(nodes, 5213, reason="published Havlak CFG verification")
+    println(loops)
+    println(nodes)

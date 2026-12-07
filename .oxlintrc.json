@@ -46,5 +46,10 @@
     "max-nested-callbacks": ["error", 3]
   },
   "plugins": ["eslint", "typescript", "unicorn", "oxc", "promise"],
-  "ignorePatterns": ["bench/programs/lru/main.js", "bench/programs/merkletrees/main.js"]
+  "ignorePatterns": [
+    "bench/programs/lru/main.js",
+    "bench/programs/merkletrees/main.js",
+    "bench/programs/awfy-havlak/main.js",
+    "bench/programs/*/upstream/**"
+  ]
 }

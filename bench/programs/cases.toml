@@ -1181,3 +1181,17 @@ full = []
 hd = "bench/programs/uniq-list-sort/main.hd"
 js = "bench/programs/uniq-list-sort/main.js"
 expected = "bench/programs/uniq-list-sort/expected.out"
+
+[[cases]]
+name = "awfy-havlak"
+audit = true
+tags = ["default", "graph", "alloc", "dispatch"]
+quickInput = "1 dummy loop; published 50/10/10/5 configuration"
+fullInput = "1 dummy loop; published 50/10/10/5 configuration"
+quick = ["1"]
+full = ["1"]
+hd = "bench/programs/awfy-havlak/main.hd"
+js = "bench/programs/awfy-havlak/main.js"
+go = "bench/programs/awfy-havlak/main.go"
+rust = "bench/programs/awfy-havlak/main.rs"
+expected = "bench/programs/awfy-havlak/expected.out"
