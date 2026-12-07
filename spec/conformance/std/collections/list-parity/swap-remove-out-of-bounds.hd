@@ -1,0 +1,5 @@
+# test: checked List parity bounds
+
+pub fn main() -> void:
+    let mut items = [1]
+    _ := items.swap_remove(1) # panic: index-out-of-bounds

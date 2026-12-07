@@ -1,0 +1,44 @@
+# test: exact chunks are lazy double-ended snapshots with a stable remainder
+# expect: test
+# Spec std/collections: std-collections.list.chunks-exact, std-collections.list.chunks-exact-remainder, std-collections.list.chunks-exact-cursor.
+
+use std.iter.{DoubleEndedIterator, ExactSizeIterator}
+
+tests:
+    it("keeps the original short remainder through both-ended traversal"):
+        let mut items = ["a", "b", "c", "d", "e", "f", "g"]
+        let mut chunks = items.chunks_exact(2)
+        saved := chunks
+        items[0] = "changed"
+        assert_equal(chunks.remainder().to_list(), ["g"])
+        assert_equal(chunks.len(), 3)
+        match chunks.next():
+            .Some(view) => assert_equal(view.to_list(), ["a", "b"])
+            .None => assert(false)
+        match chunks.next_back():
+            .Some(view) => assert_equal(view.to_list(), ["e", "f"])
+            .None => assert(false)
+        assert_equal(chunks.len(), 1)
+        match chunks.next():
+            .Some(view) => assert_equal(view.to_list(), ["c", "d"])
+            .None => assert(false)
+        assert_equal(chunks.len(), 0)
+        assert(chunks.next().is_none())
+        assert(chunks.next_back().is_none())
+        assert_equal(chunks.remainder().to_list(), ["g"])
+        let mut reversed: List[List[string]] = []
+        for view in saved.rev():
+            reversed.push(view.to_list())
+        assert_equal(reversed, [["e", "f"], ["c", "d"], ["a", "b"]])
+
+    it("handles empty exact and oversized chunks"):
+        let empty: List[usize] = []
+        assert_equal(empty.chunks_exact(1).len(), 0)
+        assert_equal(empty.chunks_exact(1).remainder().len(), 0)
+        assert_equal([1, 2].chunks_exact(3).len(), 0)
+        assert_equal([1, 2].chunks_exact(3).remainder().to_list(), [1, 2])
+        assert_equal([1, 2].chunks_exact(2).remainder().len(), 0)
+        let mut found: List[List[usize]] = []
+        for view in [1, 2].chunks_exact(1):
+            found.push(view.to_list())
+        assert_equal(found, [[1], [2]])

@@ -14,6 +14,8 @@ Collections: the `List` helpers, `UniqList`, `UniqMap`, `Set`, `Deque`, `Heap`, 
 - [`UniqMapIntoIter`](spec/std/collections.md#r-std-collections.uniq-map.into-iter): re-export of `std.collections.uniq_map.UniqMapIntoIter`
 - [`counts`](spec/std/collections.md#r-std-collections.counts.decl): re-export of `std.collections.list.counts`
 - [`ListDrain`](spec/std/collections.md#r-std-collections.list.drain): re-export of `std.collections.list.ListDrain`
+- [`ListSplice`](spec/std/collections.md#r-std-collections.list.splice): re-export of `std.collections.list.ListSplice`
+- [`ChunksExact`](spec/std/collections.md#r-std-collections.list.chunks-exact): re-export of `std.collections.list.ChunksExact`
 - [`Span`](spec/std/collections.md#r-std-collections.span.type): re-export of `std.collections.span.Span`
 - [`SpanMut`](spec/std/collections.md#r-std-collections.span-mut.type): re-export of `std.collections.span.SpanMut`
 - [`SpanIter`](spec/std/collections.md#r-std-collections.span.cursor): re-export of `std.collections.span.SpanIter`

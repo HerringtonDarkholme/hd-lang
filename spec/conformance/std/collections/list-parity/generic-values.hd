@@ -1,0 +1,33 @@
+# test: new List mutations preserve generic payloads and their snapshots
+# expect: test
+# Spec std/collections: std-collections.list.swap-remove, std-collections.list.splice-borrow, std-collections.list.dedup-key-once.
+
+use std.testing.assert_equal
+
+@derive(Eq, Debug)
+type Label(string)
+
+@derive(Eq, Debug)
+enum Value:
+    Empty
+    Text(text: string)
+    Items(items: List[string])
+
+fn exercise[T < Eq & Debug](first: T, second: T, replacement: T) -> void:
+    let mut values = [first, second]
+    snapshot := values
+    assert_equal(values.swap_remove(0), first)
+    _ := values.splice(0..0, [replacement])
+    values.resize_with(3, fn(): replacement)
+    values.dedup_by_key(fn(item): true)
+    assert_equal(values, [replacement])
+    assert_equal(snapshot, [first, second])
+
+tests:
+    it("supports newtypes enums tuples optionals maps and nested lists"):
+        exercise(Label("first"), Label("second"), Label("replacement"))
+        exercise(Value.Empty, .Text("second"), .Items(["replacement"]))
+        exercise(("first", [+1]), ("second", [+2]), ("replacement", [+3]))
+        exercise::[string?](.Some("first"), .None, .Some("replacement"))
+        exercise({ "first": +1 }, { "second": +2 }, { "replacement": +3 })
+        exercise([["first"]], [["second"]], [["replacement"]])

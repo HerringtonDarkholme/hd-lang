@@ -1,0 +1,7 @@
+# test: aliased access conflicts with the live splice receiver borrow
+pub fn main() -> void:
+    shared := box([1, 2])
+    alias := shared
+    let mut cursor = shared.splice(0..1, [3])
+    _ := alias.len() # panic: borrow-conflict
+    _ := cursor.next()

@@ -6,6 +6,8 @@ The `List` methods written in hd: sums, sorting, searching, grouping and `counts
 - [`counts`](#counts): How many times each element occurs.
 - [`ListDrain`](#ListDrain): A borrowed range drain that restores the unselected tail on drop.
 - [`list_reserve`](#list_reserve)
+- [`ListSplice`](#ListSplice): A borrowing splice cursor; replacement is consumed when it is dropped.
+- [`ChunksExact`](#ChunksExact): A lazy cursor over full-sized snapshot views, with a separate short tail.
 - [`List`](#List)
 
 <a id="before"></a>
@@ -53,12 +55,195 @@ See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ende
 pub fn list_reserve[T](items: &mut List[T], additional: usize) -> void
 ```
 
+<a id="ListSplice"></a>
+## `ListSplice`
+
+```hd
+pub struct ListSplice[T, I < ?Copy & Iterable[T], 'a]:
+    # private fields omitted
+```
+
+A borrowing splice cursor; replacement is consumed when it is dropped.
+See [std-collections.list.splice](../../../spec/std/collections.md#r-std-collections.list.splice).
+
+<a id="ListSplice.rev"></a>
+### `ListSplice.rev`
+
+```hd
+pub fn rev(self) -> Rev[Self, T]
+```
+
+Reverses the removed sequence without changing the replacement order.
+See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
+
+<a id="ChunksExact"></a>
+## `ChunksExact`
+
+```hd
+pub struct ChunksExact[T]:
+    # private fields omitted
+```
+
+A lazy cursor over full-sized snapshot views, with a separate short tail.
+See [std-collections.list.chunks-exact](../../../spec/std/collections.md#r-std-collections.list.chunks-exact).
+
+<a id="ChunksExact.remainder"></a>
+### `ChunksExact.remainder`
+
+```hd
+pub fn remainder(&self) -> ListView[T]
+```
+
+Returns the original incomplete tail, independently of cursor progress.
+See [std-collections.list.chunks-exact-remainder](../../../spec/std/collections.md#r-std-collections.list.chunks-exact-remainder).
+
+<a id="ChunksExact.rev"></a>
+### `ChunksExact.rev`
+
+```hd
+pub fn rev(self) -> Rev[Self, ListView[T]]
+```
+
+Reverses only the full chunks, preserving their internal element order.
+See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
+
 <a id="List"></a>
 ## `List`
 
 ```hd
 impl[T] List[T]
 ```
+
+<a id="List.swap_remove"></a>
+### `List.swap_remove`
+
+```hd
+pub fn swap_remove(&mut self, index: usize) -> T
+```
+
+Removes an element by replacing it with the last; order is not preserved.
+See [std-collections.list.swap-remove](../../../spec/std/collections.md#r-std-collections.list.swap-remove).
+
+<a id="List.splice"></a>
+### `List.splice`
+
+```hd
+pub fn splice['a, I < ?Copy & Iterable[T]](
+    &'a mut self,
+    range: Range[usize],
+    items: I,
+) -> ListSplice[T, I, 'a]
+```
+
+Replaces a range on drop and yields the removed elements in either direction.
+See [std-collections.list.splice](../../../spec/std/collections.md#r-std-collections.list.splice).
+
+<a id="List.resize_with"></a>
+### `List.resize_with`
+
+```hd
+pub fn resize_with[F < ?Copy & FnMut() -> T](&mut self, len: usize, mut make: F) -> void
+```
+
+Grows by calling make for each appended element, or truncates to len.
+See [std-collections.list.resize-with](../../../spec/std/collections.md#r-std-collections.list.resize-with).
+
+<a id="List.binary_search_by"></a>
+### `List.binary_search_by`
+
+```hd
+pub fn binary_search_by[F < ?Copy & FnMut(&T) -> Ordering](
+    &self,
+    mut compare: F,
+) -> Result[usize, usize]
+```
+
+Finds a matching index or the insertion position, with logarithmic probes.
+See [std-collections.list.binary-search-by](../../../spec/std/collections.md#r-std-collections.list.binary-search-by).
+
+<a id="List.binary_search_by_key"></a>
+### `List.binary_search_by_key`
+
+```hd
+pub fn binary_search_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](
+    &self,
+    value: &K,
+    mut key: F,
+) -> Result[usize, usize]
+```
+
+Searches an ascending key sequence using logarithmic key probes.
+See [std-collections.list.binary-search-by-key](../../../spec/std/collections.md#r-std-collections.list.binary-search-by-key).
+
+<a id="List.partition_point"></a>
+### `List.partition_point`
+
+```hd
+pub fn partition_point[F < ?Copy & FnMut(&T) -> bool](&self, mut test: F) -> usize
+```
+
+Returns the boundary between a true prefix and a false suffix.
+See [std-collections.list.partition-point](../../../spec/std/collections.md#r-std-collections.list.partition-point).
+
+<a id="List.position"></a>
+### `List.position`
+
+```hd
+pub fn position[F < ?Copy & FnMut(&T) -> bool](&self, mut test: F) -> usize?
+```
+
+Returns the first matching index, stopping at that element.
+See [std-collections.list.position](../../../spec/std/collections.md#r-std-collections.list.position).
+
+<a id="List.min_by"></a>
+### `List.min_by`
+
+```hd
+pub fn min_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&self, mut compare: F) -> T?
+```
+
+Returns the first minimum under compare, or None for an empty list.
+See [std-collections.list.min-by](../../../spec/std/collections.md#r-std-collections.list.min-by).
+
+<a id="List.max_by"></a>
+### `List.max_by`
+
+```hd
+pub fn max_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&self, mut compare: F) -> T?
+```
+
+Returns the last maximum under compare, or None for an empty list.
+See [std-collections.list.max-by](../../../spec/std/collections.md#r-std-collections.list.max-by).
+
+<a id="List.dedup_by_key"></a>
+### `List.dedup_by_key`
+
+```hd
+pub fn dedup_by_key[K < Eq, F < ?Copy & FnMut(&T) -> K](&mut self, mut key: F) -> void
+```
+
+Keeps the first of each consecutive equal-key run, caching the last kept key.
+See [std-collections.list.dedup-by-key](../../../spec/std/collections.md#r-std-collections.list.dedup-by-key).
+
+<a id="List.is_sorted_by_key"></a>
+### `List.is_sorted_by_key`
+
+```hd
+pub fn is_sorted_by_key[K < PartialOrd, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> bool
+```
+
+True when successive keys are nondecreasing; unordered pairs are false.
+See [std-collections.list.is-sorted-by-key](../../../spec/std/collections.md#r-std-collections.list.is-sorted-by-key).
+
+<a id="List.chunks_exact"></a>
+### `List.chunks_exact`
+
+```hd
+pub fn chunks_exact(&self, size: usize) -> ChunksExact[T]
+```
+
+Lazily yields full-sized snapshot views; remainder returns the short tail.
+See [std-collections.list.chunks-exact](../../../spec/std/collections.md#r-std-collections.list.chunks-exact).
 
 <a id="List.len"></a>
 ### `List.len`
@@ -529,6 +714,36 @@ pub fn sorted_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&self, compare: F) -> Li
 
 Returns a new list in ascending order by `compare`. The sort is stable.
 See [std-collections.access.sorted-by](../../../spec/std/collections.md#r-std-collections.access.sorted-by).
+
+<a id="List.is_sorted"></a>
+### `List.is_sorted`
+
+```hd
+pub fn is_sorted(&self) -> bool
+```
+
+True when adjacent elements are nondecreasing, including empty lists.
+See [std-collections.list.is-sorted](../../../spec/std/collections.md#r-std-collections.list.is-sorted).
+
+<a id="List.starts_with"></a>
+### `List.starts_with`
+
+```hd
+pub fn starts_with(&self, prefix: &List[T]) -> bool
+```
+
+Tests the prefix in list order, stopping at the first difference.
+See [std-collections.list.starts-with](../../../spec/std/collections.md#r-std-collections.list.starts-with).
+
+<a id="List.ends_with"></a>
+### `List.ends_with`
+
+```hd
+pub fn ends_with(&self, suffix: &List[T]) -> bool
+```
+
+Tests the suffix in list order, stopping at the first difference.
+See [std-collections.list.ends-with](../../../spec/std/collections.md#r-std-collections.list.ends-with).
 
 <a id="List.contains"></a>
 ### `List.contains`

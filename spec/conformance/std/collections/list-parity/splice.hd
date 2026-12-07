@@ -1,0 +1,101 @@
+# test: List splice borrows its receiver and replaces once on drop
+# expect: test
+# Spec std/collections: std-collections.list.splice, std-collections.list.splice-drop, std-collections.list.splice-borrow, std-collections.list.splice-cursor.
+
+use std.iter.{DoubleEndedIterator, ExactSizeIterator}
+use std.testing.assert_equal
+
+fn replace_early(items: &mut List[string]) -> string:
+    for item in items.splice(1..3, ["new", "more"]):
+        return item
+    "none"
+
+struct Replacement:
+    log: *mut List[usize]
+
+impl !Copy for Replacement
+
+struct ReplacementCursor:
+    log: *mut List[usize]
+    at: usize
+
+impl !Copy for ReplacementCursor
+
+impl Iterable[string] for Replacement:
+    type IntoIter = ReplacementCursor
+    fn iter(self) -> ReplacementCursor:
+        ReplacementCursor { log: self.log, at: 0 }
+
+impl Iterator[string] for ReplacementCursor:
+    fn next(&mut self) -> string?:
+        if self.at >= 2:
+            return .None
+        self.log.push(self.at)
+        self.at += 1
+        .Some("replacement${self.at}")
+
+fn lazy_replacement(items: &mut List[string], log: *mut List[usize]) -> void:
+    let mut cursor = items.splice(1..3, Replacement { log: log })
+    assert_equal(log.len(), 0)
+    assert_equal(cursor.len(), 2)
+    assert_equal(cursor.next_back(), .Some("c"))
+    assert_equal(cursor.len(), 1)
+    assert_equal(cursor.next(), .Some("b"))
+    assert_equal(cursor.len(), 0)
+    assert_equal(log.len(), 0)
+    assert_equal(cursor.next(), .None)
+
+tests:
+    it("replacement can own a noncopyable cursor and is consumed only on drop"):
+        let mut items = ["a", "b", "c", "d"]
+        log := box(List::[usize].with_capacity(2))
+        lazy_replacement(&mut items, log)
+        assert_equal(*log, [0, 1])
+        assert_equal(items, ["a", "replacement1", "replacement2", "d"])
+
+    it("early return discards removed elements and restores tail after replacement"):
+        let mut items = ["a", "b", "c", "d"]
+        saved := items
+        assert_equal(replace_early(&mut items), "b")
+        assert_equal(items, ["a", "new", "more", "d"])
+        assert_equal(saved, ["a", "b", "c", "d"])
+
+    it("handles longer shorter empty full and inclusive replacements"):
+        let mut items = ["a", "b", "c", "d"]
+        let mut removed: List[string] = []
+        for item in items.splice(1..=2, ["x"]):
+            removed.push(item)
+        assert_equal(removed, ["b", "c"])
+        assert_equal(items, ["a", "x", "d"])
+        _ := items.splice(1..1, ["b", "c"])
+        assert_equal(items, ["a", "b", "c", "x", "d"])
+        _ := items.splice(0..5, [])
+        assert(items.is_empty())
+        _ := items.splice(0..0, ["new"])
+        assert_equal(items, ["new"])
+        _ := items.splice(1..1, [])
+        assert_equal(items, ["new"])
+
+    it("a double-ended cursor counts only the remaining removed elements"):
+        let mut items = [1, 2, 3, 4, 5]
+        let mut removed: List[usize] = []
+        for item in items.splice(1..4, [8, 9]).rev():
+            removed.push(item)
+        assert_equal(removed, [4, 3, 2])
+        assert_equal(items, [1, 8, 9, 5])
+        let mut length: usize = 0
+        for item in items.splice(1..3, [7]).enumerate():
+            length += 1
+        assert_equal(length, 2)
+        assert_equal(items, [1, 7, 5])
+
+    it("accepts an aliased snapshot and nested list fields"):
+        let mut items = [["a"], ["b"], ["c"]]
+        source := items
+        _ := items.splice(1..2, source)
+        assert_equal(items, [["a"], ["a"], ["b"], ["c"], ["c"]])
+        let mut nested = [["a", "b", "c"], ["other"]]
+        saved := nested
+        _ := nested[0].splice(1..2, ["new"])
+        assert_equal(nested, [["a", "new", "c"], ["other"]])
+        assert_equal(saved, [["a", "b", "c"], ["other"]])

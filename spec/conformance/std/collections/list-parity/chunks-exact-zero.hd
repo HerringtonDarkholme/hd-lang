@@ -1,0 +1,4 @@
+# test: checked List parity bounds
+
+pub fn main() -> void:
+    _ := [1, 2].chunks_exact(0) # panic: explicit-panic
