@@ -180,6 +180,16 @@ pub fn into_list(self) -> List[T]
 Returns the heap's elements as a list, in an unspecified order.
 See [std-collections.heap.into-list](../../../spec/std/collections.md#r-std-collections.heap.into-list).
 
+<a id="Heap.iter"></a>
+### `Heap.iter`
+
+```hd
+pub fn iter['a](&'a self) -> SpanIter[T, 'a]
+```
+
+Borrows every element in deterministic storage order, without removing it.
+See [std-collections.heap.iter.borrowed](../../../spec/std/collections.md#r-std-collections.heap.iter.borrowed).
+
 <a id="HeapDrain"></a>
 ## `HeapDrain`
 

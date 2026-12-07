@@ -1,0 +1,32 @@
+# test: heap iter borrowed
+# Spec std/collections Heap: std-collections.heap.iter.borrowed.
+use std.collections.Heap
+use std.testing.assert_equal
+
+fn first['a](heap: &'a Heap[i32]) -> &'a i32:
+    let mut cursor = heap.iter()
+    cursor.next().expect("the test heap is nonempty")
+
+tests:
+    it("a copied heap can change while the original is borrowed"):
+        let mut heap: Heap[i32] = Heap::new()
+        for value in [+3, 1, 2]:
+            heap.push(value)
+        let mut cursor = heap.iter()
+        let mut copy = heap
+        copy.push(9)
+        assert_equal(copy.pop(), .Some(9))
+        assert_equal(heap.peek(), .Some(3))
+        let seen: List[i32] = [for value in cursor => *value]
+        assert_equal(seen, [3, 1, 2])
+        heap.push(4)
+        assert_equal(heap.peek(), .Some(4))
+
+    it("an element reference can outlive its cursor"):
+        let mut heap: Heap[i32] = Heap::new()
+        heap.push(7)
+        let value: &i32 = first(&heap)
+        assert_equal(*value, 7)
+        assert_equal(heap.len(), 1)
+        heap.push(8)
+        assert_equal(heap.pop(), .Some(8))

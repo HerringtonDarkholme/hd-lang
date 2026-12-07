@@ -1,0 +1,12 @@
+# test: heap iter alias conflict
+# Spec std/collections Heap: std-collections.heap.iter.borrowed.
+use std.collections.Heap
+
+pub fn main() -> void:
+    let mut initial: Heap[i32] = Heap::new()
+    initial.push(1)
+    shared := box(initial)
+    alias := shared
+    let mut cursor = shared.iter()
+    alias.push(2) # panic: borrow-conflict
+    _ := cursor.next()

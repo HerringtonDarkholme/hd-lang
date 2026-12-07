@@ -272,3 +272,14 @@ impl[T] HeapDrain[T]:
     ## See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, T]:
         DoubleEndedIterator::[T]::rev(self)
+
+# Rust BinaryHeap.iter delegates to its backing slice iterator. Reuse the
+# existing borrowed span cursor, keeping prior impl paths and bodies unchanged.
+use std.collections.span.SpanIter
+
+impl[T < Ord] Heap[T]:
+    # cost: O(1) cursor construction and advance; no element copies or sorting.
+    ## Borrows every element in deterministic storage order, without removing it.
+    ## See [std-collections.heap.iter.borrowed](../../../spec/std/collections.md#r-std-collections.heap.iter.borrowed).
+    pub fn iter['a](&'a self) -> SpanIter[T, 'a]:
+        self.items.span().iter()
