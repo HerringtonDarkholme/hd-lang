@@ -1,7 +1,7 @@
 # test: a suspending body that drives a provider call at once has a local frame, and its values live across each resume
 # expect-stdout: 21 22 43 a-b
 use std.task.block_on
-use std.time.{Clock, sleep}
+use std.time.{Clock, ms, sleep}
 
 trait Step:
     fn next!(&mut self, value: i32) -> i32

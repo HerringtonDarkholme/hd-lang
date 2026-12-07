@@ -414,25 +414,10 @@ default makes always true.
 
 ### Duration Literals
 
-A duration literal has the standard `std.time.Duration` type without importing its unit function.
-
-```text
-fn delay() -> void:
-    _ := 500ms
-    _ := 30s
-```
-
-1. r[types.literal.duration.std-type] A duration literal has type `std.time.Duration`, independent of its expected type.
-2. r[types.literal.duration.units] Units `ms`, `s`, `min`, and `h` multiply their integer counts by 1, 1000, 60000, and 3600000 milliseconds, respectively.
-3. r[types.literal.duration.range] A duration literal must represent between zero and 9223372036854775807 milliseconds, inclusive. Error: `integer-literal-range`.
-4. r[types.literal.duration.unit-call] Units `ms`, `s`, `min`, and `h` call the qualified `std.time` functions `ms`, `s`, `minutes`, and `h`, respectively, with their integer count.
-5. r[types.literal.duration.negative] Unary `-` does not apply to a duration literal. Error: `type-mismatch`.
-6. r[types.literal.duration.shadow] A unit whose name resolves in scope to a suffix function other than its `std.time` function makes a user-suffixed literal, not a duration literal.
-7. r[types.literal.duration.unmarked] A name in scope that is not a suffix function leaves its unit a duration unit.
-
-The functions and named constructors remain available; a duration literal is the preferred spelling for a literal duration.
-
-A library with its own time type can mark its own `ms` as a suffix function. Where it is in scope, `250ms` calls it:
+A duration such as `250ms` is a user-suffixed literal, with no typing rule
+of its own. Its unit names a suffix function in scope, and the literal has
+that function's result type. So a library with its own time type can
+declare its own `ms`:
 
 ```text
 use std.ops.num_suffix
@@ -448,10 +433,9 @@ fn fade() -> Time:
     250ms
 ```
 
-> **Why.** A user suffix already resolves by scope. Letting a marked `ms`
-> win keeps one rule for every suffix, and a library's own time type reads
-> as plainly as `Duration`. An unmarked `ms` never opted in, so it changes
-> nothing.
+> **Note.** The standard library's suffixes `ms`, `s`, `minutes`, and `h`
+> make a `Duration`, and a module imports them like any other name:
+> [Time](../std/time.md#duration).
 
 ### Suffixed Literals
 

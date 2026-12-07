@@ -346,7 +346,7 @@ configuration again starts fresh work, and that next call succeeds:
 ```hd
 use std.convert.From
 use std.task.{Backoff, TimedOut, apply, fallback, retry, with_timeout}
-use std.time.{Clock, ManualClock, Timestamp}
+use std.time.{Clock, ManualClock, Timestamp, ms}
 
 @derive(Debug)
 enum LoadError:

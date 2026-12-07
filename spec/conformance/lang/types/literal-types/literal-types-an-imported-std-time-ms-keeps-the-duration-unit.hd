@@ -1,8 +1,0 @@
-# test: an imported std.time.ms keeps the duration unit
-use std.time.{Duration, ms}
-
-fn delay() -> Duration:
-    250ms
-
-pub fn main() -> void:
-    pass

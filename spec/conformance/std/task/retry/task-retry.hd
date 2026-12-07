@@ -1,7 +1,7 @@
 # test: retry! calls its attempt until the first .Ok, or returns the last .Err
 # Spec std/task Retry: std-task.policy.retry.builder, std-task.policy.retry.loop, and std-task.policy.retry.last-error (owner decision RETRY, batch 29, 2026-09-30).
 use std.task.{Backoff, retry, apply}
-use std.time.{Clock, ManualClock, Timestamp}
+use std.time.{Clock, ManualClock, Timestamp, ms}
 struct Server:
     busy_for: i32
     calls: i32

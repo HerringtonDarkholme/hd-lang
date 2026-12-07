@@ -1,6 +1,6 @@
 use std.host.{Signal, Signals}
 use std.task.{join, race}
-use std.time.{Clock, sleep}
+use std.time.{Clock, ms, sleep}
 
 fn waiting!(kind: Signal) -> void $ Signals:
     $.use(Signals).wait!(kind)

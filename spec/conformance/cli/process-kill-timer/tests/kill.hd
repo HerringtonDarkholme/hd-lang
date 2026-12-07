@@ -1,7 +1,7 @@
 use std.io.BufReader
 use std.process.{Command, Process}
 use std.testing.assert_equal
-use std.time.{Clock, sleep}
+use std.time.{Clock, ms, sleep}
 it("kill wakes a child blocked on a timer"):
     let mut child = match Command::new("idle").stdout(.Piped).spawn!():
         .Ok(child) => child

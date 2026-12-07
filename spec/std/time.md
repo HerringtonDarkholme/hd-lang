@@ -29,8 +29,8 @@ The language tier keeps the suffix mechanism
 | suffix name lookup and typing | [Literal Suffix Names](../lang/03-names-and-scopes.md#literal-suffix-names) and [Suffixed Literals](../lang/04-type-system.md#suffixed-literals) hold for every suffix |
 | `Duration?` in the test signature | `it` names it as its `timeout` type ([Test Cases](../lang/10-modules.md#test-cases)); the stdlib-tier `it_each`, `it_prop`, and `it_prop_with` name it too |
 
-Fixed duration literals select their qualified constructors through
-[Duration Literals](../lang/04-type-system.md#duration-literals).
+A duration literal such as `250ms` calls its suffix function, as
+[Duration Literals](../lang/04-type-system.md#duration-literals) describes.
 The constructors and the `timeout` option's behavior are described here:
 [Test Timeout](testing.md#test-timeout).
 
@@ -95,7 +95,7 @@ under one second, as in `500ms`:
 use std.time.{Duration, minutes, s}
 
 fn waited() -> string:
-    "waited ${90s}, then ${60min}"  # "waited 1min30s, then 1h0min0s"
+    "waited ${90s}, then ${60minutes}"  # "waited 1min30s, then 1h0min0s"
 ```
 
 1. r[std-time.duration.text] `Duration` implements `Display` with the algorithm of Go's `time.Duration.String`, using the unit names `h`, `min`, `s`, and `ms`.
@@ -204,12 +204,12 @@ The standard library declares these duration constructors in `std.time`:
 | --- | --- | --- |
 | r[std-time.suffix.std.ms] Milliseconds | `ms` | `Duration` of that many milliseconds |
 | r[std-time.suffix.std.s] Seconds | `s` | `Duration` of that many seconds |
-| r[std-time.suffix.std.minutes] Minutes | `minutes` | `Duration` of that many minutes; the fixed `min` literal unit calls this constructor |
+| r[std-time.suffix.std.minutes-suffix] Minutes | `minutes` | `Duration` of that many minutes, as in `90minutes` |
 | r[std-time.suffix.std.h] Hours | `h` | `Duration` of that many hours |
 
-1. r[std-time.suffix.std.constructors] Each constructor takes one `i64` and returns the standard `std.time.Duration`; fixed duration literals select their unit’s constructor.
+1. r[std-time.suffix.std.marked] Each constructor is a suffix function that takes one `i64` and returns the standard `std.time.Duration`, so `250ms` calls `ms(250)`.
 2. r[std-time.suffix.std.four-constructors] These four are the only standard duration constructors corresponding to literal units. `std` declares no `ns`, `us`, `m`, `d`, byte-size, or string suffix.
-3. r[std-time.suffix.std.call-import] None is a prelude name; ordinary calls import them, as in `use std.time.{ms, s}`.
+3. r[std-time.suffix.std.use] None is a prelude name; a call or a suffixed literal imports them, as in `use std.time.{ms, s}`.
 4. r[std-time.suffix.std.call-overflow] A standard suffix call whose result does not fit in `i64` milliseconds panics at run time, in every build, as in `h(10_000_000_000_000_000)`. Panic: `integer-overflow`.
 
 ```text

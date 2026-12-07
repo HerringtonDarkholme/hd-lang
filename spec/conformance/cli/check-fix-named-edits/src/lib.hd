@@ -26,7 +26,7 @@ fn fetch!(id: i32) -> i32: id
 fn loaded!(n: i32) -> i32:
     n |> fetch
 
-fn pause() -> Duration: 1.5s
+fn pause() -> Duration: 1500ms
 
 fn greet() -> void $ Console:
     print("hi")

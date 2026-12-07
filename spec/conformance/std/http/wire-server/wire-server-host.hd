@@ -14,7 +14,7 @@ use std.http.{
     WireResponse,
     WireServer,
 }
-use std.time.{Clock, ManualClock, Timestamp}
+use std.time.{Clock, ManualClock, Timestamp, s}
 
 # One scripted client: it posts "hello", or leaves before the answer.
 struct OneClient:

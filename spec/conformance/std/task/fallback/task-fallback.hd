@@ -3,7 +3,7 @@
 # expect-empty-stdout: true
 use std.ops.defer
 use std.task.{Backoff, TimedOut, apply, fallback, race, retry, timeout}
-use std.time.{Clock, ManualClock, Timestamp, sleep}
+use std.time.{Clock, ManualClock, Timestamp, ms, s, sleep}
 use std.convert.From
 use std.http.{Http, HttpError, Request, Response, get}
 use std.testing.assert_equal

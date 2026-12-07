@@ -6,7 +6,7 @@ use std.ops.defer
 use std.net.{Net, NetError, ScriptedNet, ScriptedStream, TcpListener, TcpStream, UdpSocket, connect}
 use std.task.{timeout, apply}
 use std.testing.assert_equal
-use std.time.{Clock, ManualClock, Timestamp, sleep}
+use std.time.{Clock, ManualClock, Timestamp, s, sleep}
 
 # Capture the real clock before installing the manual deadline clock.
 # This suspension never returns; cancellation must unwind its caller.

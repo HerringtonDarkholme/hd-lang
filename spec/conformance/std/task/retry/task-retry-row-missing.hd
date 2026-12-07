@@ -1,7 +1,7 @@
 # test: a retry! call requires its attempt's row, so a caller whose explicit row lacks Console is missing-requirement
 # Spec std/task Retry: std-task.policy.retry.layer (owner decision RETRY-row, batch 33, 2026-10-01).
 use std.task.{Backoff, retry, apply}
-use std.time.Clock
+use std.time.{Clock, ms}
 
 fn ask!() -> Result[string, string] $ Console:
     println("asking")

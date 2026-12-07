@@ -1,4 +1,5 @@
 use std.time.Duration
+use std.time.ms
 use std.console.print
 
 enum Shape:

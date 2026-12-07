@@ -52,7 +52,7 @@ pub fn retry(backoff: Backoff) -> Retry
 
 ```text
 use std.task.{Backoff, apply, retry}
-use std.time.Clock
+use std.time.{Clock, ms}
 
 struct Server:
     busy_for: i32
@@ -74,7 +74,7 @@ With `attempts` at 0, an applied retry policy would make one call.
 
 ```text
 use std.task.{Backoff, apply, retry}
-use std.time.Clock
+use std.time.{Clock, ms}
 
 fn is_busy(error: string) -> bool:
     error == "busy"
@@ -660,7 +660,7 @@ See also: [Policy Layers](#policy-layers),
 
 ```text
 use std.task.{apply, hedged}
-use std.time.Clock
+use std.time.{Clock, ms}
 
 pub fn quick!() -> Result[string, string] $ Clock:
     apply!(hedged(10ms)):

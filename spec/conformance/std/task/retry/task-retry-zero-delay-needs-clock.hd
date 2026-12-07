@@ -1,6 +1,7 @@
 # test: zero-delay retries still require Clock
 # Spec std/task Retry: std-task.policy.retry.clock.
 use std.task.{Backoff, retry, apply}
+use std.time.ms
 fn connect!() -> Result[void, string] $ Console:
     apply!(retry(Backoff { initial: 0ms })): # diagnostic: missing-requirement
         let attempt: Result[void, string] = .Ok(())

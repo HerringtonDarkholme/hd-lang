@@ -4,7 +4,7 @@
 use std.ops.defer
 use std.task.{TimedOut, map_join, timeout, apply}
 use std.testing.assert_equal
-use std.time.{Clock, ManualClock, Timestamp, sleep}
+use std.time.{Clock, ManualClock, Timestamp, ms, s, sleep}
 
 struct Gauge:
     started: usize

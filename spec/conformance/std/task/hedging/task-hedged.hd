@@ -3,7 +3,7 @@
 # expect-empty-stdout: true
 use std.ops.defer
 use std.task.{Hedge, apply, hedged, race}
-use std.time.{Clock, ManualClock, Timestamp, ms, sleep}
+use std.time.{Clock, ManualClock, Timestamp, ms, s, sleep}
 use std.testing.assert_equal
 
 pub fn quick!() -> Result[string, string] $ Clock:

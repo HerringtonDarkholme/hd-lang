@@ -77,7 +77,7 @@ returns, so before the program next waits on the host:
 
 ```hd
 use std.console.eprintln
-use std.time.{Clock, sleep}
+use std.time.{Clock, s, sleep}
 
 fn main!() -> void $ Console + Clock:
     println("working")   # visible before the sleep starts

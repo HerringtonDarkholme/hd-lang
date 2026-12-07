@@ -1,6 +1,6 @@
 # test: a resident frame keeps addressable state and tuple results across a real wait
 # expect-stdout: 81 kept! 82 kept!
-use std.time.{Clock, sleep}
+use std.time.{Clock, ms, sleep}
 
 fn read!(value: &i32) -> i32:
     *value

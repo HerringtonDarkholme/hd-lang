@@ -2,7 +2,7 @@
 # Spec std/task: std-task.policy.timeout.builder, std-task.policy.retry.builder, std-task.policy.with-timeout.builder, std-task.policy.retry.when.fn-mut.
 use std.convert.From
 use std.task.{Backoff, TimedOut, apply, retry, timeout, with_timeout}
-use std.time.{Clock, ManualClock, Timestamp}
+use std.time.{Clock, ManualClock, Timestamp, ms}
 
 @derive(Eq, Debug)
 enum Failure:

@@ -1,4 +1,4 @@
-use std.time.{Clock, sleep}
+use std.time.{Clock, s, sleep}
 
 pub fn main!() -> void $ Clock + Console:
     println("ready")

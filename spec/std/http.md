@@ -759,7 +759,7 @@ from is unchanged:
 ```hd
 use std.http.{Certificate, Http, HttpConfigError, HttpError, Request, Response}
 use std.task.{apply, timeout}
-use std.time.Clock
+use std.time.{Clock, s}
 
 fn internal_transport(root_pem: string) -> Result[*mut dyn Http, HttpConfigError] $ Http:
     root := Certificate::from_pem(root_pem)?

@@ -1,5 +1,5 @@
 # test: sleep and timeout accept duration units without importing their functions
-use std.time.{Clock, ManualClock, Timestamp, sleep}
+use std.time.{Clock, ManualClock, Timestamp, ms, sleep}
 use std.task.{TimedOut, timeout, apply}
 
 tests:

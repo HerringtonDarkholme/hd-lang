@@ -3,7 +3,7 @@
 use std.http.{Http, HttpError, Request, Response, ScriptedHttp, get}
 use std.url.{Url}
 use std.task.{Backoff, retry, apply}
-use std.time.{Clock, ManualClock, Timestamp}
+use std.time.{Clock, ManualClock, Timestamp, ms}
 
 tests:
     use std.testing.{assert, assert_equal}

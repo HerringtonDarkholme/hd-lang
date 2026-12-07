@@ -1,6 +1,6 @@
 # Spec std/task Result Timeouts: std-task.policy.time-limit.bound.
 use std.task.{timeout, apply}
-use std.time.Clock
+use std.time.{Clock, s}
 
 fn work!() -> Result[i32, string]:
     .Err("offline")

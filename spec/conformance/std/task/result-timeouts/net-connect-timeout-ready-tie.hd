@@ -4,7 +4,7 @@
 use std.net.{Net, ScriptedNet, ScriptedStream, TcpStream, NetError, connect}
 use std.task.{timeout, apply}
 use std.testing.assert_equal
-use std.time.{Clock, ManualClock, Timestamp}
+use std.time.{Clock, ManualClock, Timestamp, ms}
 
 pub fn main!() -> void $ Console:
     clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))

@@ -4,7 +4,7 @@
 use std.ops.defer
 use std.convert.From
 use std.task.{Breaker, CircuitOpen, Guard, apply, guarded, race}
-use std.time.{Clock, sleep}
+use std.time.{Clock, s, sleep}
 use std.testing.assert_equal
 
 @derive(Eq, Debug)

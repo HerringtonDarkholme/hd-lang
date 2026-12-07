@@ -2,7 +2,7 @@
 # Spec std/task Retry: std-task.policy.retry.clock, std-task.policy.retry.loop, std-task.policy.retry.when-sleep, std-task.retry.policy.delay.capped, std-task.backoff.decl.defaults.
 # expect: test
 use std.task.{Backoff, retry, apply}
-use std.time.{Clock, ManualClock, Timestamp}
+use std.time.{Clock, ManualClock, Timestamp, ms, s}
 
 tests:
     use std.testing.assert_equal

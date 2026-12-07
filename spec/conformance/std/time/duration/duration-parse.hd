@@ -19,8 +19,8 @@ tests:
         assert_equal(millis_of("250ms"), 250, reason="milliseconds")
         assert_equal(millis_of("1.5s"), 1500, reason="a fraction")
         assert_equal(millis_of("+2s"), 2000, reason="a plus sign")
-        assert_equal(timeout_of("1.5h"), .Ok(90min), reason="a fraction of hours")
-        assert_equal(timeout_of("1m1m"), .Ok(2min), reason="a unit may repeat")
+        assert_equal(timeout_of("1.5h"), .Ok(90minutes), reason="a fraction of hours")
+        assert_equal(timeout_of("1m1m"), .Ok(2minutes), reason="a unit may repeat")
 
     it("finer units are accepted when the value is whole"):
         assert_equal(millis_of("2000us"), 2, reason="microseconds")

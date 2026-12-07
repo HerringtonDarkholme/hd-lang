@@ -780,22 +780,9 @@ mask := 0xff'B  # error: syntax-error
 
 ### Duration Literals
 
-A **duration literal** is a whole decimal integer followed by a duration unit.
-
-```text
-fn delays():
-    _ := 500ms
-    _ := 30s
-    _ := 1_500ms
-    _ := 1h + 30min
-```
-
-1. r[lex.duration.form] A duration literal has a decimal integer immediately followed by `ms`, `s`, `min`, or `h`, with no intervening space.
-2. r[lex.duration.separators] Duration digits follow the integer digit-separator rules, as in `1_500ms`.
-3. r[lex.duration.integer] A fractional or exponent form with a duration unit is an error. Error: `type-mismatch`.
-4. r[lex.duration.fraction-hint] A rejected decimal fraction representing whole milliseconds should suggest its equivalent integer `ms` spelling, as `1.5s` suggests `1500ms`.
-5. r[lex.duration.compound] Compound durations use `+`, as in `1h + 30min`.
-6. r[lex.duration.radix] A radix-prefixed integer does not take a duration unit suffix. Error: `syntax-error`.
+A duration such as `500ms` has no lexical form of its own. It is a
+[suffixed literal](#r-lex.suffix.form), and its unit is a literal suffix
+like any other.
 
 See also: [Suffixed Literals](04-type-system.md#suffixed-literals),
 [Literal Suffix Names](03-names-and-scopes.md#literal-suffix-names).

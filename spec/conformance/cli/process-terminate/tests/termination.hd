@@ -2,7 +2,7 @@ use std.host.Sys
 use std.io.{BufReader, Read}
 use std.process.{Child, Command, Process}
 use std.testing.{assert_equal, skip}
-use std.time.{Clock, sleep}
+use std.time.{Clock, ms, sleep}
 
 fn started!(name: string) -> Child $ Process:
     match Command::new(name).stdout(.Piped).spawn!():

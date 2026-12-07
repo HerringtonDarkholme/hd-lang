@@ -4,6 +4,7 @@
 # expect: test
 use std.http.{Certificate, Http, HttpError, Identity, Request, Response, ScriptedHttp, dns_servers}
 use std.url.{Url}
+use std.time.s
 
 struct Counting:
     sends: usize

@@ -531,8 +531,8 @@ enum Tier(limit: Millis):
 > **Note.** A compiler may warn when a suffixed literal always overflows,
 > as Rust's `unconditional_panic` lint does, but none is required.
 
-> **Note.** The standard library's duration suffixes `ms`, `s`, `min`, and
-> `h` of `std.time`, and its `Duration` type, are stdlib tier:
+> **Note.** The standard library's duration suffixes `ms`, `s`, `minutes`,
+> and `h` of `std.time`, and its `Duration` type, are stdlib tier:
 > [Time](../std/time.md).
 
 See also: [Suffixed Literals](04-type-system.md#suffixed-literals),

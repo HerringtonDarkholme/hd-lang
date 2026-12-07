@@ -1,14 +1,14 @@
 # test: a Duration reads duration text or whole milliseconds, and writes whole milliseconds
 # Spec std/time Serialization: std-time.serde.duration-text-read, std-time.serde.int-read, std-time.serde.int-form.
 use std.encoding.json.{encode, decode, JsonError}
-use std.time.{Duration, ms, s, minutes}
+use std.time.{Duration, minutes, ms, s}
 
 tests:
     use std.testing.assert_equal
 
     it("a duration also reads duration text, and still reads whole milliseconds"):
         assert_equal(decode::[Duration]("\"30s\""), .Ok(30s), reason="text")
-        assert_equal(decode::[Duration]("\"1h30min\""), .Ok(90min), reason="a longer text")
+        assert_equal(decode::[Duration]("\"1h30min\""), .Ok(90minutes), reason="a longer text")
         assert_equal(decode::[Duration]("30000"), .Ok(30s), reason="whole milliseconds")
 
     it("a bad text or a float is a decode error naming Duration"):

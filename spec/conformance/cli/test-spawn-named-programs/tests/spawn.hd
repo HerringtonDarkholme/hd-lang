@@ -3,7 +3,7 @@ use std.io.{Write, read_to_end}
 use std.path.Path
 use std.process.{Child, Command, ProcessError}
 use std.testing.assert_equal
-use std.time.{Clock, sleep}
+use std.time.{Clock, ms, sleep}
 
 fn polled_status!(child: &mut Child) -> i32 $ Clock:
     for _ in 0..2000:

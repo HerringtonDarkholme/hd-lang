@@ -17,6 +17,7 @@ use std.task.{
     timeout,
     with_timeout,
 }
+use std.time.{ms, s}
 
 pub struct Counts:
     runs: usize

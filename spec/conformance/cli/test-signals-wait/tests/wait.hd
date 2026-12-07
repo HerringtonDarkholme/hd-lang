@@ -1,6 +1,6 @@
 use std.host.{Signal, Signals}
 use std.task.race
-use std.time.{Clock, sleep}
+use std.time.{Clock, ms, sleep}
 fn waiting!() -> void $ Signals:
     $.use(Signals).wait!(Signal.Terminate)
 it("a timer can cancel a granted signal wait"):

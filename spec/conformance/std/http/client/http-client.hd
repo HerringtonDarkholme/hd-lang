@@ -14,7 +14,7 @@ use std.http.{
 use std.url.{Url}
 use std.task.{timeout, apply}
 use std.testing.assert_equal
-use std.time.{Clock, Duration, Instant, ManualClock, Timestamp}
+use std.time.{Clock, Duration, Instant, ManualClock, Timestamp, s}
 
 pub fn send_only!(
     client: &mut Client,

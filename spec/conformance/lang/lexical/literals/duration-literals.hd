@@ -3,4 +3,4 @@ fn delays():
     _ := 500ms
     _ := 30s
     _ := 1_500ms
-    _ := 1h + 30min
+    _ := 1h + 30minutes

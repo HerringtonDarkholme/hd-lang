@@ -1,6 +1,6 @@
 use std.host.{Signal, Signals}
 use std.task.race
-use std.time.{Clock, sleep}
+use std.time.{Clock, s, sleep}
 
 fn handled!() -> void $ Signals + Console:
     $.use(Signals).wait!(Signal.Terminate)

@@ -7,7 +7,7 @@ use std.url.{Url}
 use std.net.NetError
 use std.task.{Backoff, TimedOut, retry, timeout, apply}
 use std.testing.assert_equal
-use std.time.{Clock, ManualClock, Timestamp, sleep}
+use std.time.{Clock, ManualClock, Timestamp, ms, s, sleep}
 
 # Capture the host clock before installing the manual deadline clock.
 # The wait stays pending until the manual deadline cancels it.

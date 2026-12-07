@@ -15,7 +15,7 @@ tests:
             "1h0min5s",
             reason="a zero minutes component in the middle",
         )
-        assert_equal((90min).to_string(), "1h30min0s", reason="minutes carry into hours")
+        assert_equal((90minutes).to_string(), "1h30min0s", reason="minutes carry into hours")
 
     it("milliseconds are a fraction of a second"):
         assert_equal((1500ms).to_string(), "1.5s", reason="no trailing zeros")

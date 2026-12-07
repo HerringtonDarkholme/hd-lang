@@ -1,7 +1,7 @@
 # test: duration literals of every unit add up to a Duration
-use std.time.Duration
+use std.time.{Duration, h, minutes, ms, s}
 fn delay() -> Duration:
-    1h + 30min + 1_500ms + 30s
+    1h + 30minutes + 1_500ms + 30s
 
 pub fn main() -> void:
     pass

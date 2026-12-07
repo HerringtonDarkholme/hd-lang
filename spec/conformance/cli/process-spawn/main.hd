@@ -7,7 +7,7 @@ use std.fs.{FsRead, stat}
 use std.io.{BufReader, Write, read_to_end}
 use std.path.Path
 use std.process.{Child, Command, Process, ProcessError}
-use std.time.{Clock, sleep}
+use std.time.{Clock, s, sleep}
 
 fn node(script: string) -> *mut Command:
     Command::new("node").args(["-e", script])

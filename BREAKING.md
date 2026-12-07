@@ -29,14 +29,6 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
-- A function marked `@num_suffix` and named `ms`, `s`, `min` or `h` now
-  shadows its duration unit where it is in scope. `250ms` calls that
-  function instead of making a `Duration`
-  ([Duration Literals](spec/lang/04-type-system.md#duration-literals)).
-  An unmarked function of that name still changes nothing. To keep a
-  `Duration` there, write `Duration::milliseconds(250)`, or rename the
-  marked function.
-
 - Handwritten `Serialize.serialize` implementations accept
   `W < ?Copy & Serializer`; writer adapters may now borrow an existing
   output. Write through `out` instead of copying `*out` (#2836).
@@ -56,6 +48,18 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 - Native release `sum-mismatch` diagnostics now show both the downloaded and
   expected hashes as `sha256:<hex>`. A pinned library fetch no longer reads
   `SHA256SUMS`; it verifies the library directly against `hd.sum`. (#2849)
+
+### Duration literals are ordinary suffixed literals
+
+- **Breaks:** `500ms`, `30s` and `1h` need their suffix functions in
+  scope, like any user suffix. The compiler no longer knows the units,
+  and the minute unit is now `minutes`, so `90min` is an error. A literal
+  past the `i64` millisecond range panics at run time with
+  `integer-overflow` instead of failing to compile, and a fraction such
+  as `1.5s` no longer suggests `1500ms`.
+- **Migrate:** add `use std.time.{ms, s, minutes, h}` (the ones the
+  module uses), and write `90minutes` for `90min`. The `unknown-name`
+  error for a missing unit offers the `use` as a fix.
 
 ## v0.0.10 — 2026-12-06
 
