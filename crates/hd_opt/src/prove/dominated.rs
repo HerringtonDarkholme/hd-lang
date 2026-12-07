@@ -1,0 +1,349 @@
+//! A bounds check that an identical earlier one dominates (#2882):
+//! `c := xs[j]` then `xs[j] = 0` checks `j < xs.len()` once. The second
+//! access's check is redundant when the first runs on every path to it and
+//! nothing on the way changes the list's length or the index's value.
+//! This is the dominated-check case of Go's `prove.go`, which keeps a fact
+//! per `IsInBounds` while walking the dominator tree, with LLVM
+//! `EarlyCSE`'s memory generations for the kills: a fact holds while the
+//! generation it was found in is current.
+//!
+//! An access is a scalar `Read copy` or a `Store` whose place starts with
+//! an element of a local list, `[$xs [%j] ..]`: the backend checks both
+//! where they stand, and neither is deferred to a use. The index is a value
+//! (`%j`), or a read of a scalar local, which names the local, so two reads
+//! of an unchanged `j` give the same index. A closure's captures are left
+//! alone: a call may write them.
+//!
+//! Instructions come in the preorder of the block tree ([`Nest`]), in
+//! which a dominating access comes first and every path from it to a
+//! later access runs only instructions between them, except through a
+//! loop's back edge: a loop starts a new generation, so a fact found
+//! before it holds in none of its body. In that order:
+//! - an instruction that may write memory or run code (a call, an
+//!   intrinsic, a drop, a release, a store through a reference) starts a
+//!   new generation;
+//! - a store to a local, or a move out of it, changes that local's
+//!   version, which each fact's key holds for its list and its index: a
+//!   reassigned list or a changed index finds no fact. A store of a
+//!   counted value may run a drop, so it starts a generation too;
+//! - a store of a scalar into an element keeps the list's length, and the
+//!   ownership pass's `IsUnique` only copies the buffer.
+//!
+//! Each key keeps a stack of the accesses that found it, innermost on
+//! top: one that no longer dominates the current instruction never will
+//! again in preorder, so it is popped.
+//!
+//! Cost: one pass over the instructions, a hash lookup and an amortized
+//! O(1) pop per access, and one dominance test, O(log children), per
+//! lookup. A body with fewer than two such accesses of one list is not
+//! walked.
+
+use hd_base::HashMap;
+use hd_tir::ir::{Body, Nest, PlaceRoot, Proj, ReadMode, Tag, Topology, local_flags};
+use hd_types::Ty;
+
+/// What an index is: a value, or a read of a scalar local that stands
+/// for its every read while the local keeps its version.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Index {
+    Value(u32),
+    Local(u32, u32),
+}
+
+/// A fact's key: the list local at a version, and the index.
+type Key = (u32, u32, Index);
+
+fn scalar(ty: Ty) -> bool {
+    // The primitive scalar IDs precede String, the first counted primitive.
+    ty.0 < Ty::STRING.0
+}
+
+/// The locals a closure captures, whose stores this walk cannot see.
+fn captured(b: &Body) -> Vec<bool> {
+    let mut out: Vec<bool> = b
+        .local_flags
+        .iter()
+        .map(|&f| f & (local_flags::CAPTURED | local_flags::CAPTURED_ASSIGNED) != 0)
+        .collect();
+    for l in &b.cap_local {
+        out[l.idx()] = true;
+    }
+    out
+}
+
+/// The list local and index value of access `i`: a scalar `Read copy`
+/// or a `Store` whose place starts with an element of a local
+/// (`[$xs [%j] ..]`).
+fn access(b: &Body, captured: &[bool], i: usize) -> Option<(u32, u32)> {
+    match b.tags[i] {
+        Tag::Read if b.data[i][1] == ReadMode::Copy as u32 && scalar(b.ty[i]) => {}
+        Tag::Store => {}
+        _ => return None,
+    }
+    let p = b.decode_place(b.data[i][0])?;
+    let PlaceRoot::Local(l) = p.root else {
+        return None;
+    };
+    let Some(&Proj::Elem(ix)) = p.proj.first() else {
+        return None;
+    };
+    (!captured[l.idx()] && b.value_ty(ix.0) == Some(Ty::prim(hd_types::Prim::Usize)))
+        .then_some((l.raw(), ix.0))
+}
+
+/// Whether `b` has two accesses ([`access`]) of one list, the least for
+/// a proof here.
+pub(super) fn candidates(b: &Body) -> bool {
+    let captured = captured(b);
+    let mut seen = vec![false; b.local_ty.len()];
+    (0..b.len()).any(|i| {
+        access(b, &captured, i).is_some_and(|(l, _)| std::mem::replace(&mut seen[l as usize], true))
+    })
+}
+
+/// The accesses whose first element step an identical dominating check
+/// covers ([`self`]). Sub-bodies with an await point (`awaits`) are
+/// skipped: a resume enters their blocks in the middle.
+pub(super) fn proofs(b: &Body, topo: &Topology, nest: &Nest, awaits: &[bool]) -> Vec<usize> {
+    let captured = captured(b);
+    let mut version = vec![0u32; b.local_ty.len()];
+    let mut generation = 0u32;
+    let mut facts: HashMap<Key, Vec<(u32, u32)>> = HashMap::default();
+    let mut out = Vec::new();
+    super::scans(nest.preorder().len());
+    for &x in nest.preorder() {
+        let i = x as usize;
+        if awaits[topo.sub[i] as usize] {
+            continue;
+        }
+        if let Some((l, ix)) = access(b, &captured, i) {
+            let index = match super::read_local(b, ix) {
+                Some(k) if !captured[k] && scalar(b.local_ty[k]) => {
+                    Index::Local(hd_tir::ir::u32_of(k), version[k])
+                }
+                _ => Index::Value(ix),
+            };
+            let stack = facts.entry((l, version[l as usize], index)).or_default();
+            while stack
+                .last()
+                .is_some_and(|&(_, d)| !nest.dominates(topo, d, x))
+            {
+                stack.pop();
+            }
+            if stack.last().is_some_and(|&(g, _)| g == generation) {
+                out.push(i);
+            } else {
+                stack.push((generation, x));
+            }
+        }
+        match b.tags[i] {
+            Tag::Read => {
+                // A move out of a local empties it.
+                if b.data[i][1] == ReadMode::Move as u32
+                    && let Some(l) = b.local_read(i)
+                {
+                    version[l.idx()] += 1;
+                }
+            }
+            Tag::Store => {
+                let p = b.decode_place(b.data[i][0]);
+                let local = p.as_ref().and_then(|p| match p.root {
+                    PlaceRoot::Local(l) if !p.proj.contains(&Proj::Deref) => Some((l, &p.proj)),
+                    _ => None,
+                });
+                let dropless = b.value_ty(b.data[i][1]).is_some_and(scalar);
+                match local {
+                    // A scalar element: the length stays.
+                    Some((_, proj)) if dropless && matches!(proj.first(), Some(Proj::Elem(_))) => {}
+                    Some((l, _)) => {
+                        version[l.idx()] += 1;
+                        if !dropless {
+                            generation += 1;
+                        }
+                    }
+                    None => generation += 1,
+                }
+            }
+            // Values, references, control and an `IsUnique`, which only
+            // copies a buffer: none writes a list or a local.
+            Tag::Prim
+            | Tag::And
+            | Tag::Or
+            | Tag::Is
+            | Tag::Coerce
+            | Tag::NewStruct
+            | Tag::CopyStruct
+            | Tag::NewVariant
+            | Tag::NewTuple
+            | Tag::NewList
+            | Tag::NewMap
+            | Tag::RefIdentity
+            | Tag::Ref
+            | Tag::IsUnique
+            | Tag::Retain
+            | Tag::LoanBegin
+            | Tag::LoanEnd
+            | Tag::LoanClose
+            | Tag::Block
+            | Tag::Scope
+            | Tag::If
+            | Tag::Match
+            | Tag::SwitchTag
+            | Tag::SwitchInt
+            | Tag::Guard
+            | Tag::ToArm
+            | Tag::Break
+            | Tag::Continue
+            | Tag::Return
+            | Tag::Unreachable => {}
+            _ => generation += 1,
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::prove::{BodyFacts, count_scans, usize_ty};
+    use hd_base::{DefId, LocalId, NodeIdx, Symbol};
+    use hd_tir::ir::{BodyKind, NONE, Place, PrimOp, TirBuilder};
+
+    const LIST: Ty = Ty(9000);
+    const AT: NodeIdx = NodeIdx::NONE;
+
+    /// Between two accesses of `xs[j]`.
+    #[derive(Clone, Copy)]
+    enum Between {
+        Nothing,
+        /// `j = j + 1`.
+        IndexStored,
+        /// `xs = xs`: a store of the whole list.
+        ListStored,
+        /// A call, which may write anything.
+        Call,
+        /// The first access only in an arm, the second after the `if`.
+        FirstInArm,
+        /// The second access in a loop's body.
+        SecondInLoop,
+    }
+
+    struct Case {
+        body: Body,
+        /// The accesses, in order.
+        accesses: Vec<usize>,
+    }
+
+    fn access(b: &mut TirBuilder, xs: LocalId, j: LocalId, store: bool) -> usize {
+        let index = b.get(j, usize_ty(), AT);
+        let word = b.place(&Place {
+            root: PlaceRoot::Local(xs),
+            proj: vec![Proj::Elem(index)],
+        });
+        let at = if store {
+            let value = b.const_value(Ty::I32, 0);
+            b.emit(Tag::Store, word, value.0, Ty::VOID, AT)
+        } else {
+            b.emit(Tag::Read, word, ReadMode::Copy as u32, Ty::I32, AT)
+        };
+        at.as_inst().expect("an instruction").0 as usize
+    }
+
+    /// `pairs` times: `c := xs[j]`, what `between` says, `xs[j] = 0`.
+    fn case(pairs: usize, between: Between) -> Case {
+        let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+        let root = b.open_block();
+        let xs = b.local(LIST, Symbol::NONE, local_flags::PARAM, AT);
+        let j = b.local(usize_ty(), Symbol::NONE, local_flags::PARAM, AT);
+        let one = b.const_value(usize_ty(), 1);
+        let condition = b.const_value(Ty::BOOL, 1);
+        let mut accesses = Vec::new();
+        for _ in 0..pairs {
+            if let Between::FirstInArm = between {
+                let yes = b.open_block();
+                accesses.push(access(&mut b, xs, j, false));
+                let yes = b.close_block(yes, None, Ty::VOID, AT);
+                let no = b.open_block();
+                let no = b.close_block(no, None, Ty::VOID, AT);
+                let arms = b.refs_record(&[yes, no]);
+                b.emit(Tag::If, condition.0, arms, Ty::VOID, AT);
+            } else {
+                accesses.push(access(&mut b, xs, j, false));
+            }
+            match between {
+                Between::IndexStored => {
+                    let before = b.get(j, usize_ty(), AT);
+                    let step = b.prim(PrimOp::Add as u32, &[before, one], usize_ty(), AT);
+                    b.set(j, step, AT);
+                }
+                Between::ListStored => {
+                    let whole = b.get(xs, LIST, AT);
+                    b.set(xs, whole, AT);
+                }
+                Between::Call => {
+                    let callee = hd_tir::ir::Callee::Item {
+                        def: DefId::from_raw(7),
+                        targs: hd_types::TyList::EMPTY,
+                    };
+                    b.call(&callee, &[], hd_tir::ir::Providers::None, Ty::VOID, AT);
+                }
+                Between::Nothing | Between::FirstInArm | Between::SecondInLoop => {}
+            }
+            if let Between::SecondInLoop = between {
+                let lp = b.open_loop();
+                let block = b.open_block();
+                accesses.push(access(&mut b, xs, j, true));
+                b.emit(Tag::Break, lp.0.raw(), NONE, Ty::NEVER, AT);
+                let block = b.close_block(block, None, Ty::NEVER, AT);
+                b.close_loop(lp, block, Ty::VOID, AT);
+            } else {
+                accesses.push(access(&mut b, xs, j, true));
+            }
+        }
+        let root = b.close_block(root, None, Ty::VOID, AT);
+        let body = b
+            .finish_tolerating(root, &[], &[22])
+            .expect("structural TIR");
+        Case { body, accesses }
+    }
+
+    fn proven(body: &Body) -> Vec<usize> {
+        assert!(candidates(body));
+        let f = BodyFacts::new(body);
+        proofs(body, &f.topo, &f.nest, &f.awaits)
+    }
+
+    #[test]
+    fn an_unchanged_list_and_index_are_checked_once_on_each_path() {
+        let c = case(3, Between::Nothing);
+        assert_eq!(proven(&c.body), c.accesses[1..].to_vec());
+    }
+
+    #[test]
+    fn a_change_or_a_check_off_the_path_keeps_the_second_check() {
+        for between in [
+            Between::IndexStored,
+            Between::ListStored,
+            Between::Call,
+            Between::FirstInArm,
+            Between::SecondInLoop,
+        ] {
+            let c = case(1, between);
+            assert_eq!(proven(&c.body), Vec::<usize>::new());
+        }
+    }
+
+    /// Each access costs a lookup: twice the accesses, at most twice the
+    /// instructions the walk lists.
+    #[test]
+    fn dominated_checks_cost_linear_work() {
+        let mut work = Vec::new();
+        for pairs in [64, 128] {
+            let c = case(pairs, Between::Nothing);
+            let (found, scanned) = count_scans(|| proven(&c.body));
+            assert_eq!(found.len(), 2 * pairs - 1);
+            work.push(scanned);
+        }
+        assert!(work[1] <= 2 * work[0] + 64, "{work:?}");
+    }
+}

@@ -1,0 +1,13 @@
+# @dump: stdout
+# @build: dev | checked | release
+# #2882: an index past the end panics at the first of two accesses that
+# share a check, in every build, before anything is written.
+fn read_write(xs: List[i64], j: usize) -> i64:
+    let mut ys = xs
+    c := ys[j]
+    ys[j] = 0
+    c
+
+pub fn main() -> void $ Console:
+    println(read_write([1i64, 2, 3], 1))
+    println(read_write([1i64, 2, 3], 3))
