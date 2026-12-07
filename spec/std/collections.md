@@ -859,6 +859,13 @@ fn rotate(items: List[i32]) -> List[i32]:
 | `pop_front`, `pop_back` | `pop_front(&mut self) -> T?`, and the same for `pop_back` |
 | `front`, `back` | `front(&self) -> T?`, and the same for `back` |
 | `get` | `get(&self, index: usize) -> T?` |
+| `insert`, `remove` | `insert(&mut self, index: usize, value: T) -> void`; `remove(&mut self, index: usize) -> T?` |
+| `clear`, `truncate` | `clear(&mut self) -> void`; `truncate(&mut self, len: usize) -> void` |
+| `extend`, `append` | `extend[I < ?Copy & Iterable[T]](&mut self, other: I) -> void`; `append(&mut self, other: &mut Deque[T]) -> void` |
+| `split_off`, `resize` | `split_off(&mut self, at: usize) -> Deque[T]`; `resize(&mut self, len: usize, value: T) -> void` |
+| `retain`, `swap` | `retain[F < ?Copy & FnMut(&T) -> bool](&mut self, keep: F) -> void`; `swap(&mut self, a: usize, b: usize) -> void` |
+| `drain` | `drain(&mut self, range: Range[usize]) -> DequeDrain[T]` |
+| `contains` | `contains(&self, value: &T) -> bool` when `T < Eq` |
 | iteration | `Iterable[T]` |
 | equality | `Eq` when `T < Eq` |
 | `Debug` | when `T < Debug` |
@@ -879,6 +886,19 @@ fn rotate(items: List[i32]) -> List[i32]:
 13. r[std-collections.deque.with-capacity] `with_capacity(capacity)` returns an empty `Deque` whose first `capacity` pushes need no growth.
 14. r[std-collections.deque.reserve] `reserve(additional)` preserves elements and their order, leaves other copies unchanged, and makes room for at least `additional` further pushes.
 15. r[std-collections.deque.capacity] `capacity()` returns the number of elements the current storage can hold without growing.
+16. r[std-collections.deque.insert] `insert(index, value)` puts `value` at `index`, so `get(index)` returns it, and the elements from `index` on each move one place toward the back. `insert(len(), value)` adds it after the back. An `index` greater than `len` panics with `index-out-of-bounds`.
+17. r[std-collections.deque.remove] `remove(index)` removes the element at `index` and returns it in `.Some`; the elements after it each move one place toward the front. An `index` that is not less than `len` returns `.None` and changes nothing.
+18. r[std-collections.deque.clear] `clear()` removes every element, so `len()` is 0 after it, and keeps the capacity.
+19. r[std-collections.deque.truncate] `truncate(len)` keeps the first `len` elements and removes the rest. A `len` that is not less than the deque's length changes nothing.
+20. r[std-collections.deque.extend] `extend(other)` adds each element of `other` after the back, in `other`'s iteration order, as `push_back` does. `other` is a value, so `queue.extend(queue)` doubles the deque.
+21. r[std-collections.deque.append] `append(other)` adds every element of `other` after the back, front first, and leaves `other` empty.
+22. r[std-collections.deque.split-off] `split_off(at)` returns a new deque of the elements from `at` on, front first, and keeps the first `at`. An `at` greater than `len` panics with `index-out-of-bounds`.
+23. r[std-collections.deque.resize] `resize(len, value)` changes the length to `len`: a smaller `len` keeps the first `len` elements, and a greater one adds copies of `value` after the back.
+24. r[std-collections.deque.retain] `retain(keep)` keeps, in their order, the elements for which `keep` returns true, and removes the rest. `keep` runs once per element, from the front.
+25. r[std-collections.deque.swap] `swap(a, b)` exchanges the elements at `a` and `b`. Either index that is not less than `len` panics with `index-out-of-bounds`.
+26. r[std-collections.deque.drain] `drain(range)` removes the elements at the indices in `range`, closing the gap, and returns a `DequeDrain[T]` cursor, which `std.collections` declares with private fields, that yields them front first; it is double-ended and knows its length. They are removed at the call, whether or not the cursor runs. A range whose start is past its end, or whose end is past `len`, panics with `index-out-of-bounds`.
+27. r[std-collections.deque.contains] `contains(value)` is true exactly when an element equals `value` by `Eq`.
+28. r[std-collections.deque.copy-on-write] A method that changes a deque changes only the deque it is called on: a copy that shares the deque's storage keeps its elements, as [`std-collections.struct.value`](#r-std-collections.struct.value) states.
 
 ```text
 use std.collections.Deque
@@ -891,7 +911,9 @@ fn grow(queue: &mut Deque[i32]) -> void:
 > **Note.** `lib/std` builds a deque as a ring buffer over a `List[T?]`.
 > A push into a full buffer first copies the elements into a buffer
 > twice its size. So each push and pop takes amortized constant time,
-> and `get` takes constant time.
+> and `get` takes constant time. `insert`, `remove` and `drain` move the
+> elements on the shorter side of the change, as Rust's `VecDeque` does,
+> so a change near either end is cheap.
 
 > **Why.** `get` returns an optional, as Rust's `VecDeque::get` does: a
 > queue's length changes often, so a missing element is an expected

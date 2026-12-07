@@ -1,0 +1,41 @@
+# test: every Deque edit changes only the deque it is called on; a copy that shares its storage keeps its elements
+# Spec std/collections Deque: std-collections.deque.copy-on-write.
+use std.collections.Deque
+
+fn contents(queue: Deque[string]) -> List[string]:
+    [for item in queue => item]
+
+fn filled() -> Deque[string]:
+    let mut queue: Deque[string] = Deque::new()
+    for word in ["c", "d", "e"]:
+        queue.push_back(word)
+    queue.push_front("b")
+    queue.push_front("a")
+    queue
+
+tests:
+    use std.testing.assert_equal
+
+    it("each edit copies a shared deque first"):
+        before := ["a", "b", "c", "d", "e"]
+        for edit in 0..11:
+            let mut queue = filled()
+            copy := queue
+            match edit:
+                0 => queue.insert(2, "x")
+                1 => _ := queue.remove(1)
+                2 => queue.clear()
+                3 => queue.truncate(1)
+                4 => queue.extend(["y"])
+                5 =>
+                    let mut other = filled()
+                    other_copy := other
+                    queue.append(&mut other)
+                    assert_equal(contents(other_copy), before, reason="append's source copy")
+                6 => _ := queue.split_off(3)
+                7 => queue.resize(7, "z")
+                8 =>
+                    queue.retain(fn(word: &string) -> bool: *word != "c")
+                9 => queue.swap(0, 4)
+                _ => _ := queue.drain(1..3)
+            assert_equal(contents(copy), before, reason="edit ${edit} left the copy")

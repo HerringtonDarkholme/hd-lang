@@ -22,7 +22,7 @@ pub use std.collections.list.{counts, ListDrain}
 pub use std.collections.span.{Span, SpanMut, SpanIter}
 pub use std.collections.map.{MapKeys, MapValues, MapDrain}
 pub use std.collections.view.{ListView, ListViewIter}
-pub use std.collections.deque.{Deque, DequeIter}
+pub use std.collections.deque.{Deque, DequeDrain, DequeIter}
 pub use std.collections.set.{
     Set,
     SetIter,

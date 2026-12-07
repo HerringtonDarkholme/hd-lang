@@ -5,6 +5,8 @@ use std.meta.inline
 use std.rt
 use std.iter.{DoubleEndedIterator, ExactSizeIterator, Rev}
 use std.iter.FromIterator
+use std.ops.{FnMut, Range}
+use std.rt.{panic_with}
 
 # A double-ended queue (spec/std/collections.md#deque): a ring buffer.
 # `slots` holds the `count` elements from `head` on, wrapping at its end,
@@ -115,9 +117,193 @@ impl[T] Deque[T]:
             return .None
         self.slots[self.slot(index)]
 
+    ## Inserts `value` at `index`, so `get(index)` gives it, moving the
+    ## elements before it or those from it on, whichever are fewer, one
+    ## place. `index == len()` adds it after the back; a greater `index`
+    ## panics with `index-out-of-bounds`.
+    ## See [std-collections.deque.insert](../../../spec/std/collections.md#r-std-collections.deque.insert).
+    pub fn insert(&mut self, index: usize, value: T) -> void:
+        if index > self.count:
+            panic_with(
+                "index-out-of-bounds",
+                "deque insert index ${index} out of bounds for length ${self.count}",
+            )
+        self.reserve_one()
+        self.open(index)
+        self.slots[self.slot(index)] = .Some(value)
+
+    ## Removes the element at `index` and returns it in `.Some`, moving
+    ## the elements before it or after it, whichever are fewer, one place;
+    ## an `index` that is not less than `len` gives `.None` and changes nothing.
+    ## See [std-collections.deque.remove](../../../spec/std/collections.md#r-std-collections.deque.remove).
+    pub fn remove(&mut self, index: usize) -> T?:
+        if index >= self.count:
+            return .None
+        value := self.slots[self.slot(index)]
+        self.close(index, 1)
+        value
+
+    ## Removes every element, keeping the storage.
+    ## See [std-collections.deque.clear](../../../spec/std/collections.md#r-std-collections.deque.clear).
+    pub fn clear(&mut self) -> void:
+        self.vacate(0, self.count)
+        self.head = 0
+        self.count = 0
+
+    ## Removes the elements after the first `len`; a `len` that is not less
+    ## than `len()` changes nothing.
+    ## See [std-collections.deque.truncate](../../../spec/std/collections.md#r-std-collections.deque.truncate).
+    pub fn truncate(&mut self, len: usize) -> void:
+        if len >= self.count:
+            return
+        self.vacate(len, self.count)
+        self.count = len
+
+    ## Adds each element of `other` after the back, in iteration order.
+    ## See [std-collections.deque.extend](../../../spec/std/collections.md#r-std-collections.deque.extend).
+    pub fn extend[I < ?Copy & Iterable[T]](&mut self, other: I) -> void:
+        for item in other:
+            self.push_back(item)
+
+    ## Moves every element of `other` after the back, front first, leaving
+    ## `other` empty.
+    ## See [std-collections.deque.append](../../../spec/std/collections.md#r-std-collections.deque.append).
+    pub fn append(&mut self, other: &mut Deque[T]) -> void:
+        if other.count == 0:
+            return
+        self.reserve(other.count)
+        for index in 0..other.count:
+            self.slots[self.slot(self.count + index)] = other.slots[other.slot(index)]
+        self.count += other.count
+        other.clear()
+
+    ## Moves the elements from `at` on into a new deque, front first, and
+    ## keeps the first `at`; an `at` greater than `len` panics with
+    ## `index-out-of-bounds`.
+    ## See [std-collections.deque.split-off](../../../spec/std/collections.md#r-std-collections.deque.split-off).
+    pub fn split_off(&mut self, at: usize) -> Deque[T]:
+        if at > self.count:
+            panic_with(
+                "index-out-of-bounds",
+                "deque split_off index ${at} out of bounds for length ${self.count}",
+            )
+        size := self.count - at
+        let mut tail = Deque::[T].with_capacity(size)
+        for index in 0..size:
+            tail.slots[index] = self.slots[self.slot(at + index)]
+        tail.count = size
+        self.truncate(at)
+        tail
+
+    ## Changes the length to `len`: removes the elements after the first
+    ## `len`, or adds copies of `value` after the back.
+    ## See [std-collections.deque.resize](../../../spec/std/collections.md#r-std-collections.deque.resize).
+    pub fn resize(&mut self, len: usize, value: T) -> void:
+        if len <= self.count:
+            self.truncate(len)
+            return
+        self.reserve(len - self.count)
+        while self.count < len:
+            self.slots[self.slot(self.count)] = .Some(value)
+            self.count += 1
+
+    ## Keeps the elements for which `keep` is true, front to back, and
+    ## removes the rest; `keep` runs once per element, from the front.
+    ## See [std-collections.deque.retain](../../../spec/std/collections.md#r-std-collections.deque.retain).
+    pub fn retain[F < ?Copy & FnMut(&T) -> bool](&mut self, mut keep: F) -> void:
+        let kept: usize = 0
+        for index in 0..self.count:
+            item := self.slots[self.slot(index)]
+            match item:
+                .Some(value) =>
+                    if keep(&value):
+                        if kept != index:
+                            self.slots[self.slot(kept)] = item
+                        kept += 1
+                .None => pass
+        self.truncate(kept)
+
+    ## Exchanges the elements at `a` and `b`; either index out of range
+    ## panics with `index-out-of-bounds`.
+    ## See [std-collections.deque.swap](../../../spec/std/collections.md#r-std-collections.deque.swap).
+    pub fn swap(&mut self, a: usize, b: usize) -> void:
+        if a >= self.count || b >= self.count:
+            panic_with(
+                "index-out-of-bounds",
+                "deque swap indices ${a} and ${b} out of bounds for length ${self.count}",
+            )
+        if a == b:
+            return
+        x := self.slot(a)
+        y := self.slot(b)
+        held := self.slots[x]
+        self.slots[x] = self.slots[y]
+        self.slots[y] = held
+
+    ## Removes the elements in `range` and returns a cursor over them,
+    ## front first. They are removed at the call, whether or not the cursor
+    ## runs; a range that does not fit panics with `index-out-of-bounds`.
+    ## See [std-collections.deque.drain](../../../spec/std/collections.md#r-std-collections.deque.drain).
+    pub fn drain(&mut self, range: Range[usize]) -> DequeDrain[T]:
+        let end = range.end
+        if range.inclusive:
+            if end >= self.count:
+                panic_with("index-out-of-bounds", "deque drain range out of bounds")
+            end += 1
+        if range.start > end || end > self.count:
+            panic_with("index-out-of-bounds", "deque drain range out of bounds")
+        let mut items: List[T] = []
+        items.reserve(end - range.start)
+        for index in range.start..end:
+            match self.slots[self.slot(index)]:
+                .Some(value) => items.push(value)
+                .None => pass
+        self.close(range.start, end - range.start)
+        DequeDrain { items: items, at: 0, end: end - range.start }
+
     # The slot `offset` places after the front, wrapping at the end.
     fn slot(&self, offset: usize) -> usize:
         (self.head + offset) % self.slots.len()
+
+    # Frees the slot at `index` for one more element, which the caller
+    # stores there, by moving the shorter side outward one place, as Rust's
+    # `VecDeque::insert` does: the front back one slot, or the back on one.
+    # The ring has room for it.
+    fn open(&mut self, index: usize) -> void:
+        if index < self.count - index:
+            self.head = self.slot(self.slots.len() - 1)
+            for at in 0..index:
+                self.slots[self.slot(at)] = self.slots[self.slot(at + 1)]
+        else:
+            let at = self.count
+            while at > index:
+                self.slots[self.slot(at)] = self.slots[self.slot(at - 1)]
+                at -= 1
+        self.count += 1
+
+    # Removes the `size` elements from `index` on by moving the shorter
+    # side inward over them, as Rust's `VecDeque` does, and empties the
+    # slots it leaves. cost: min(index, len - index - size) moves.
+    fn close(&mut self, index: usize, size: usize) -> void:
+        if size == 0:
+            return
+        if index < self.count - index - size:
+            let at = index
+            while at > 0:
+                at -= 1
+                self.slots[self.slot(at + size)] = self.slots[self.slot(at)]
+            self.vacate(0, size)
+            self.head = self.slot(size)
+        else:
+            for at in index + size..self.count:
+                self.slots[self.slot(at - size)] = self.slots[self.slot(at)]
+            self.vacate(self.count - size, self.count)
+        self.count -= size
+
+    # Empties the slots `from` to `to` places after the front.
+    fn vacate(&mut self, from: usize, to: usize) -> void:
+        for at in from..to:
+            self.slots[self.slot(at)] = .None
 
     # Makes room for one more element.
     fn reserve_one(&mut self) -> void:
@@ -140,6 +326,49 @@ impl[T] Deque[T]:
             grown.push(.None)
         self.slots = grown
         self.head = 0
+
+impl[T < Eq] Deque[T]:
+    ## True exactly when the deque has an element equal to `value`.
+    ## See [std-collections.deque.contains](../../../spec/std/collections.md#r-std-collections.deque.contains).
+    pub fn contains(&self, value: &T) -> bool:
+        for index in 0..self.count:
+            match self.slots[self.slot(index)]:
+                .Some(item) =>
+                    if item.eq(value):
+                        return true
+                .None => pass
+        false
+
+## The cursor `Deque.drain` returns: the removed elements, front first.
+## See [std-collections.deque.drain](../../../spec/std/collections.md#r-std-collections.deque.drain).
+pub struct DequeDrain[T]:
+    items: List[T]
+    at: usize
+    end: usize
+
+impl[T] Iterator[T] for DequeDrain[T]:
+    fn next(&mut self) -> T?:
+        if self.at >= self.end:
+            return .None
+        self.at += 1
+        .Some(self.items[self.at - 1])
+
+impl[T] DoubleEndedIterator[T] for DequeDrain[T]:
+    fn next_back(&mut self) -> T?:
+        if self.at >= self.end:
+            return .None
+        self.end -= 1
+        .Some(self.items[self.end])
+
+impl[T] ExactSizeIterator[T] for DequeDrain[T]:
+    fn len(&self) -> usize:
+        self.end - self.at
+
+impl[T] DequeDrain[T]:
+    ## Reverses the remaining sequence without advancing or buffering it.
+    ## See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
+    pub fn rev(self) -> Rev[Self, T]:
+        DoubleEndedIterator::[T]::rev(self)
 
 # Front to back, over the deque as it was when `iter` was called
 # (r-std-collections.deque.iter, r-std-collections.deque.snapshot).

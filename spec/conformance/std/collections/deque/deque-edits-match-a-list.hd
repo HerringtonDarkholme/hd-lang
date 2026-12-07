@@ -1,0 +1,136 @@
+# test: a Deque's inserts, removals, truncation, bulk edits, swaps and drains give what the same edits give a list, at every index, whether the ring wraps or not
+# Spec std/collections Deque: std-collections.deque.insert, std-collections.deque.remove, std-collections.deque.clear, std-collections.deque.truncate, std-collections.deque.extend, std-collections.deque.append, std-collections.deque.split-off, std-collections.deque.resize, std-collections.deque.retain, std-collections.deque.swap, std-collections.deque.drain, std-collections.deque.contains.
+use std.collections.{Deque, DequeDrain}
+use std.iter.{DoubleEndedIterator, ExactSizeIterator}
+
+# A deque of `0..size` whose first `front` elements were pushed at the
+# front, so its ring wraps for most `front`.
+fn ring(size: usize, front: usize) -> Deque[usize]:
+    let mut queue: Deque[usize] = Deque::with_capacity(8)
+    let at = front
+    while at > 0:
+        at -= 1
+        queue.push_front(at)
+    for value in front..size:
+        queue.push_back(value)
+    queue
+
+fn contents(queue: Deque[usize]) -> List[usize]:
+    [for item in queue => item]
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("insert and remove at every index"):
+        for front in 0..7:
+            for index in 0..8:
+                let mut queue = ring(7, front)
+                let mut model = contents(queue)
+                if index <= 7:
+                    queue.insert(index, 99)
+                    model.insert(index, 99)
+                    assert_equal(
+                        contents(queue),
+                        model,
+                        reason="insert ${index} after ${front} at the front",
+                    )
+                    assert_equal(queue.get(index), .Some(99), reason="get after insert")
+                let mut shrinking = ring(7, front)
+                let mut kept = contents(shrinking)
+                if index < 7:
+                    assert_equal(
+                        shrinking.remove(index),
+                        .Some(kept.remove(index)),
+                        reason="removed",
+                    )
+                else:
+                    assert_equal(shrinking.remove(index), .None, reason="out of range")
+                assert_equal(
+                    contents(shrinking),
+                    kept,
+                    reason="remove ${index} after ${front} at the front",
+                )
+                shrinking.push_back(50)
+                shrinking.push_front(77)
+                kept.push(50)
+                kept.insert(0, 77)
+                assert_equal(contents(shrinking), kept, reason="pushes after remove")
+
+    it("drain every range"):
+        for front in 0..6:
+            for start in 0..7:
+                for end in start..7:
+                    let mut queue = ring(6, front)
+                    let mut model = contents(queue)
+                    let drained: List[usize] = [for item in queue.drain(start..end) => item]
+                    let expected: List[usize] = [for item in model.drain(start..end) => item]
+                    assert_equal(drained, expected, reason="drained ${start}..${end}")
+                    assert_equal(contents(queue), model, reason="left by ${start}..${end}")
+                    assert_equal(queue.len(), model.len(), reason="length")
+        let mut queue = ring(5, 2)
+        let mut cursor: DequeDrain[usize] = queue.drain(1..=3)
+        assert_equal(cursor.len(), 3, reason="exact size")
+        assert_equal(cursor.next_back(), .Some(3), reason="from the back")
+        assert_equal(cursor.next(), .Some(1), reason="from the front")
+        assert_equal(contents(queue), [0, 4], reason="removed at the call")
+        let mut unread = ring(5, 3)
+        _ := unread.drain(0..2)
+        assert_equal(contents(unread), [2, 3, 4], reason="an unread drain still removes")
+
+    it("clear, truncate and resize"):
+        let mut queue = ring(6, 3)
+        capacity := queue.capacity()
+        queue.truncate(9)
+        assert_equal(contents(queue), [0, 1, 2, 3, 4, 5], reason="a longer truncate")
+        queue.truncate(4)
+        assert_equal(contents(queue), [0, 1, 2, 3], reason="truncate")
+        queue.resize(6, 7)
+        assert_equal(contents(queue), [0, 1, 2, 3, 7, 7], reason="resize up")
+        queue.resize(2, 8)
+        assert_equal(contents(queue), [0, 1], reason="resize down")
+        queue.clear()
+        assert(queue.is_empty(), reason="clear")
+        assert_equal(queue.capacity(), capacity, reason="clear keeps the storage")
+        queue.push_front(5)
+        assert_equal(contents(queue), [5], reason="usable after clear")
+
+    it("extend, append and split_off"):
+        let mut queue = ring(3, 2)
+        queue.extend([10, 11])
+        queue.extend(queue)
+        assert_equal(
+            contents(queue),
+            [0, 1, 2, 10, 11, 0, 1, 2, 10, 11],
+            reason="extend by a list and by itself",
+        )
+        let mut other = ring(4, 1)
+        queue.append(&mut other)
+        assert(other.is_empty(), reason="append empties the source")
+        assert_equal(queue.len(), 14, reason="appended")
+        tail := queue.split_off(10)
+        assert_equal(contents(tail), [0, 1, 2, 3], reason="the split-off tail")
+        assert_equal(queue.len(), 10, reason="the kept front")
+        whole := queue.split_off(0)
+        assert(queue.is_empty(), reason="split at 0")
+        assert_equal(whole.len(), 10, reason="all moved")
+
+    it("retain, swap and contains"):
+        let mut queue = ring(8, 5)
+        let mut seen: List[usize] = []
+        queue.retain(fn(item: &usize) -> bool:
+            seen.push(*item)
+            *item % 3 != 0
+        )
+        assert_equal(
+            seen,
+            [0, 1, 2, 3, 4, 5, 6, 7],
+            reason="keep runs once per element, from the front",
+        )
+        assert_equal(contents(queue), [1, 2, 4, 5, 7], reason="retain")
+        queue.swap(0, 4)
+        queue.swap(2, 2)
+        assert_equal(contents(queue), [7, 2, 4, 5, 1], reason="swap")
+        assert(queue.contains(&5), reason="contains")
+        assert(!queue.contains(&3), reason="does not contain")
+        let words: Deque[string] = ["a", "b"].iter().collect()
+        assert(words.contains(&"b"), reason="contains a string")

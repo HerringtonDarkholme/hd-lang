@@ -23,6 +23,7 @@ Collections: the `List` helpers, `UniqList`, `UniqMap`, `Set`, `Deque`, `Heap`, 
 - [`ListView`](spec/std/collections.md#r-std-collections.view.type): re-export of `std.collections.view.ListView`
 - [`ListViewIter`](spec/std/collections.md#r-std-collections.view.iter): re-export of `std.collections.view.ListViewIter`
 - [`Deque`](spec/std/collections.md#r-std-collections.deque.collect-surface): re-export of `std.collections.deque.Deque`
+- [`DequeDrain`](spec/std/collections.md#r-std-collections.deque.drain): re-export of `std.collections.deque.DequeDrain`
 - [`DequeIter`](spec/std/collections.md#r-std-collections.deque.iter): re-export of `std.collections.deque.DequeIter`
 - [`Set`](spec/std/collections.md#r-std-collections.set.operation-surface.parity): re-export of `std.collections.set.Set`
 - [`SetIter`](spec/std/collections.md#r-std-collections.set.iter): re-export of `std.collections.set.SetIter`
