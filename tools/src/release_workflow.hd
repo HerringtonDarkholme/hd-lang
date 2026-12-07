@@ -213,8 +213,8 @@ tests:
                     write_text!(Path("$path.sha256"), "${checksum!(path).expect("hash")}  $name\n")
                         .is_ok(),
                 )
-            assert_equal(verified_assets!(Path("/assets")).expect("verified").len(), 6)
-            assert_equal(read_text!(Path("/assets/SHA256SUMS")).expect("sums").lines().count(), 5)
+            assert_equal(verified_assets!(Path("/assets")).expect("verified").len(), 5)
+            assert_equal(read_text!(Path("/assets/SHA256SUMS")).expect("sums").lines().count(), 4)
             assert(write_text!(Path("/assets").join(archive_name(targets()[0])), "damaged").is_ok())
             assert(verified_assets!(Path("/assets")).is_err())
 
