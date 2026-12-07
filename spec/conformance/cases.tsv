@@ -3693,6 +3693,9 @@ std/text/character-classification/char-unicode-whitespace.hd	runtime	accept	std/
 std/text/character-classification/char-to-digit.hd	runtime	accept	std/text.md#r-std-text.char.to-digit.result
 std/text/character-classification/char-to-digit-radix-low.hd	runtime	panic:explicit-panic	std/text.md#r-std-text.char.to-digit.radix
 std/text/character-classification/char-to-digit-radix-high.hd	runtime	panic:explicit-panic	std/text.md#r-std-text.char.to-digit.radix
+std/text/character-classification/char-ascii-methods.hd	runtime	accept	std/text.md#character-classification
+std/text/character-classification/char-unicode-case.hd	runtime	accept	std/text.md#r-std-text.char.case-mapping
+std/text/character-classification/char-is-digit-radix.hd	runtime	panic:explicit-panic	std/text.md#r-std-text.char.digit.radix
 std/num/radix-text/num-radix-to-radix-low.hd	runtime	panic:explicit-panic	std/num.md#r-std-num.radix.bad-radix
 std/num/radix-text/num-radix-to-radix-high.hd	runtime	panic:explicit-panic	std/num.md#r-std-num.radix.bad-radix
 std/num/radix-text/num-radix-parse-radix-low.hd	runtime	panic:explicit-panic	std/num.md#r-std-num.radix.bad-radix

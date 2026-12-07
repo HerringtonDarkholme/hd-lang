@@ -1,0 +1,71 @@
+# test: the ASCII class tests and ASCII case methods of char, with Rust's sets
+# Spec std/text Character Classification: std-text.char.ascii, std-text.char.ascii-alphabetic, std-text.char.ascii-alphanumeric, std-text.char.ascii-whitespace, std-text.char.ascii-whitespace.vertical-tab, std-text.char.ascii-punctuation, std-text.char.ascii-hexdigit, std-text.char.ascii-lowercase, std-text.char.ascii-uppercase, std-text.char.ascii-control, std-text.char.to-ascii-lowercase, std-text.char.to-ascii-uppercase, std-text.char.eq-ignore-ascii-case, std-text.char.ascii-case, std-text.char.len-utf8.
+fn same_key(a: char, b: char) -> bool:
+    a.eq_ignore_ascii_case(b)
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("classes"):
+        assert('~'.is_ascii(), reason="U+007E")
+        assert(!'é'.is_ascii(), reason="U+00E9")
+        assert('q'.is_ascii_alphabetic() && 'Q'.is_ascii_alphabetic(), reason="letters")
+        assert(!'é'.is_ascii_alphabetic(), reason="a non-ASCII letter")
+        assert(
+            !'['.is_ascii_alphabetic() && !'`'.is_ascii_alphabetic(),
+            reason="beside the letters",
+        )
+        assert(
+            '7'.is_ascii_alphanumeric() && 'k'.is_ascii_alphanumeric(),
+            reason="a digit and a letter",
+        )
+        assert(!'_'.is_ascii_alphanumeric(), reason="underscore")
+        assert(' '.is_ascii_whitespace() && '\t'.is_ascii_whitespace(), reason="space and tab")
+        assert(
+            '\n'.is_ascii_whitespace() && '\r'.is_ascii_whitespace(),
+            reason="line feed and carriage return",
+        )
+        assert('\u{c}'.is_ascii_whitespace(), reason="form feed")
+        assert(!'\u{b}'.is_ascii_whitespace(), reason="vertical tab is not ASCII whitespace")
+        assert('\u{b}'.is_whitespace(), reason="though it is Unicode whitespace")
+        assert(!'\u{a0}'.is_ascii_whitespace(), reason="no-break space")
+        for c in ['!', '/', ':', '@', '[', '`', '{', '~']:
+            assert(c.is_ascii_punctuation(), reason="each punctuation range end")
+        assert(
+            !'0'.is_ascii_punctuation() && !' '.is_ascii_punctuation(),
+            reason="digits and space",
+        )
+        assert(
+            '9'.is_ascii_hexdigit() && 'f'.is_ascii_hexdigit() && 'F'.is_ascii_hexdigit(),
+            reason="hex digits",
+        )
+        assert(!'g'.is_ascii_hexdigit() && !'G'.is_ascii_hexdigit(), reason="past f")
+        assert('a'.is_ascii_lowercase() && !'A'.is_ascii_lowercase(), reason="lowercase")
+        assert('Z'.is_ascii_uppercase() && !'z'.is_ascii_uppercase(), reason="uppercase")
+        assert(!'ß'.is_ascii_lowercase() && !'É'.is_ascii_uppercase(), reason="ASCII only")
+        assert(
+            '\u{0}'.is_ascii_control()
+            && '\u{1f}'.is_ascii_control()
+            && '\u{7f}'.is_ascii_control(),
+            reason="controls",
+        )
+        assert(!' '.is_ascii_control() && !'\u{80}'.is_ascii_control(), reason="space and C1")
+
+    it("ASCII case"):
+        assert_equal('A'.to_ascii_lowercase(), 'a', reason="upper to lower")
+        assert_equal('a'.to_ascii_uppercase(), 'A', reason="lower to upper")
+        assert_equal('a'.to_ascii_lowercase(), 'a', reason="already lowercase")
+        assert_equal('É'.to_ascii_lowercase(), 'É', reason="non-ASCII unchanged")
+        assert_equal('@'.to_ascii_lowercase(), '@', reason="just before A")
+        assert_equal('['.to_ascii_lowercase(), '[', reason="just after Z")
+        assert(same_key('K', 'k'), reason="letters of either case")
+        assert(!same_key('É', 'é'), reason="non-ASCII case is not folded")
+        assert(!same_key('@', '`'), reason="bit 5 alone does not make punctuation equal")
+
+    it("UTF-8 length"):
+        assert_equal('a'.len_utf8(), 1, reason="ASCII")
+        assert_equal('é'.len_utf8(), 2, reason="two bytes")
+        assert_equal('€'.len_utf8(), 3, reason="three bytes")
+        assert_equal('🙂'.len_utf8(), 4, reason="four bytes")
+        assert_equal('\u{7ff}'.len_utf8(), 2, reason="the largest two-byte scalar")
+        assert_equal('\u{ffff}'.len_utf8(), 3, reason="the largest three-byte scalar")

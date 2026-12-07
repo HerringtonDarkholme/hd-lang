@@ -1,0 +1,48 @@
+# test: is_lowercase, is_numeric and is_control read the Unicode 17.0 sets, and to_lowercase and to_uppercase give the full mappings lower and upper give
+# Spec std/text Character Classification: std-text.char.lowercase, std-text.char.numeric, std-text.char.control, std-text.char.digit, std-text.char.to-lowercase, std-text.char.to-uppercase, std-text.char.case-mapping, std-text.char.case-mapping.unchanged, std-text.char.lowercase.cost, std-text.char.unicode-version.
+fn shout(c: char) -> string:
+    c.to_uppercase()
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("is_lowercase"):
+        assert('a'.is_lowercase() && 'ß'.is_lowercase(), reason="lowercase letters")
+        assert('ª'.is_lowercase(), reason="U+00AA has Other_Lowercase")
+        assert('ⓐ'.is_lowercase(), reason="a circled lowercase letter")
+        assert(!'A'.is_lowercase() && !'ǅ'.is_lowercase(), reason="uppercase and titlecase")
+        assert(!'1'.is_lowercase() && !'@'.is_lowercase(), reason="no case")
+        assert('𞤢'.is_lowercase(), reason="Adlam, a lowercase letter outside the BMP")
+
+    it("is_numeric and is_control"):
+        assert('7'.is_numeric(), reason="Nd")
+        assert('Ⅻ'.is_numeric(), reason="Nl")
+        assert('²'.is_numeric() && '½'.is_numeric(), reason="No")
+        assert('٣'.is_numeric(), reason="Arabic-Indic three")
+        assert(!'a'.is_numeric() && !'.'.is_numeric(), reason="not numbers")
+        assert('\u{0}'.is_control() && '\u{7f}'.is_control() && '\u{9f}'.is_control(), reason="Cc")
+        assert(!'\u{a0}'.is_control() && !'\u{200b}'.is_control(), reason="not Cc")
+
+    it("is_digit"):
+        assert('f'.is_digit(16) && 'F'.is_digit(16), reason="hex digits")
+        assert(!'g'.is_digit(16), reason="past the radix")
+        assert('z'.is_digit(36) && !'8'.is_digit(8), reason="radix bounds")
+        assert(!'٣'.is_digit(10), reason="ASCII only, as to_digit")
+
+    it("case mapping"):
+        assert_equal(shout('a'), "A", reason="ASCII")
+        assert_equal(shout('ß'), "SS", reason="a mapping to two characters")
+        assert_equal(shout('5'), "5", reason="no mapping")
+        assert_equal('Σ'.to_lowercase(), "σ", reason="a Greek letter")
+        assert_equal(
+            'İ'.to_lowercase(),
+            "i\u{307}",
+            reason="dotted capital I lowercases to two scalars",
+        )
+        assert_equal('ǅ'.to_lowercase(), "ǆ", reason="titlecase to lowercase")
+        assert_equal('ǅ'.to_uppercase(), "Ǆ", reason="titlecase to uppercase")
+        assert_equal('Ⅻ'.to_lowercase(), "ⅻ", reason="a Roman numeral")
+        assert_equal('🙂'.to_lowercase(), "🙂", reason="no case")
+        for c in ['a', 'Q', 'é', 'ß', 'Σ', 'ǅ', 'İ']:
+            assert_equal(c.to_lowercase(), "$c".lower(), reason="the mapping lower gives")
+            assert_equal(c.to_uppercase(), "$c".upper(), reason="the mapping upper gives")

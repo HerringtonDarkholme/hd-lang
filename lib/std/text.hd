@@ -881,6 +881,126 @@ impl char:
     pub fn to_u32(self) -> u32:
         char_scalar(self)
 
+    ## True for the ASCII range, U+0000 to U+007F.
+    ## See [std-text.char.ascii](../../spec/std/text.md#r-std-text.char.ascii).
+    pub fn is_ascii(self) -> bool:
+        char_scalar(self) < 128
+
+    ## True for an ASCII letter, `A` to `Z` or `a` to `z`.
+    ## See [std-text.char.ascii-alphabetic](../../spec/std/text.md#r-std-text.char.ascii-alphabetic).
+    pub fn is_ascii_alphabetic(self) -> bool:
+        # Setting bit 5 folds `A`-`Z` onto `a`-`z` and leaves no other byte there.
+        folded := char_scalar(self) | 32
+        folded >= 97 && folded <= 122
+
+    ## True for an ASCII letter or digit.
+    ## See [std-text.char.ascii-alphanumeric](../../spec/std/text.md#r-std-text.char.ascii-alphanumeric).
+    pub fn is_ascii_alphanumeric(self) -> bool:
+        self.is_ascii_alphabetic() || self.is_ascii_digit()
+
+    ## True for ASCII whitespace as WHATWG defines it: space, tab, line feed, form feed and carriage return.
+    ## See [std-text.char.ascii-whitespace](../../spec/std/text.md#r-std-text.char.ascii-whitespace).
+    pub fn is_ascii_whitespace(self) -> bool:
+        point := char_scalar(self)
+        point == 32 || point == 9 || point == 10 || point == 12 || point == 13
+
+    ## True for an ASCII punctuation or symbol character: the graphic ASCII characters that are not letters or digits.
+    ## See [std-text.char.ascii-punctuation](../../spec/std/text.md#r-std-text.char.ascii-punctuation).
+    pub fn is_ascii_punctuation(self) -> bool:
+        point := char_scalar(self)
+        (
+            (point >= 33 && point <= 47)
+            || (point >= 58 && point <= 64)
+            || (point >= 91 && point <= 96)
+            || (point >= 123 && point <= 126)
+        )
+
+    ## True for an ASCII hexadecimal digit: `0` to `9`, `a` to `f` or `A` to `F`.
+    ## See [std-text.char.ascii-hexdigit](../../spec/std/text.md#r-std-text.char.ascii-hexdigit).
+    pub fn is_ascii_hexdigit(self) -> bool:
+        folded := char_scalar(self) | 32
+        self.is_ascii_digit() || (folded >= 97 && folded <= 102)
+
+    ## True for an ASCII lowercase letter, `a` to `z`.
+    ## See [std-text.char.ascii-lowercase](../../spec/std/text.md#r-std-text.char.ascii-lowercase).
+    pub fn is_ascii_lowercase(self) -> bool:
+        point := char_scalar(self)
+        point >= 97 && point <= 122
+
+    ## True for an ASCII uppercase letter, `A` to `Z`.
+    ## See [std-text.char.ascii-uppercase](../../spec/std/text.md#r-std-text.char.ascii-uppercase).
+    pub fn is_ascii_uppercase(self) -> bool:
+        point := char_scalar(self)
+        point >= 65 && point <= 90
+
+    ## True for an ASCII control character: U+0000 to U+001F, or U+007F.
+    ## See [std-text.char.ascii-control](../../spec/std/text.md#r-std-text.char.ascii-control).
+    pub fn is_ascii_control(self) -> bool:
+        point := char_scalar(self)
+        point < 32 || point == 127
+
+    # The general category Cc is these two ranges, fixed by Unicode's
+    # stability policy.
+    ## True for a control character: general category Cc, U+0000 to U+001F and U+007F to U+009F.
+    ## See [std-text.char.control](../../spec/std/text.md#r-std-text.char.control).
+    pub fn is_control(self) -> bool:
+        point := char_scalar(self)
+        point < 32 || (point >= 127 && point <= 159)
+
+    ## True when the character is a digit of `radix` (2 to 36), as `to_digit` reads it.
+    ## See [std-text.char.digit](../../spec/std/text.md#r-std-text.char.digit).
+    pub fn is_digit(self, radix: u32) -> bool:
+        match self.to_digit(radix):
+            .Some(_) => true
+            .None => false
+
+    ## True when the character has the Unicode Lowercase property.
+    ## See [std-text.char.lowercase](../../spec/std/text.md#r-std-text.char.lowercase).
+    pub fn is_lowercase(self) -> bool:
+        point := i32(char_scalar(self))
+        # U+00AA is the first non-ASCII lowercase scalar.
+        if point < 170:
+            return point >= 97 && point <= 122
+        in_ranges(lowercase_ranges(), point)
+
+    ## True when the character's general category is Nd, Nl or No.
+    ## See [std-text.char.numeric](../../spec/std/text.md#r-std-text.char.numeric).
+    pub fn is_numeric(self) -> bool:
+        point := i32(char_scalar(self))
+        if point < 128:
+            return point >= 48 && point <= 57
+        in_ranges(numeric_ranges(), point)
+
+    ## The lowercase mapping, which may be several characters, as `string.lower` gives it.
+    ## See [std-text.char.to-lowercase](../../spec/std/text.md#r-std-text.char.to-lowercase).
+    pub fn to_lowercase(self) -> string:
+        if char_scalar(self) < 128: "${self.to_ascii_lowercase()}" else: host_lower("$self")
+
+    ## The uppercase mapping, which may be several characters, as `string.upper` gives it.
+    ## See [std-text.char.to-uppercase](../../spec/std/text.md#r-std-text.char.to-uppercase).
+    pub fn to_uppercase(self) -> string:
+        if char_scalar(self) < 128: "${self.to_ascii_uppercase()}" else: host_upper("$self")
+
+    ## The character with an ASCII uppercase letter made lowercase; any other character unchanged.
+    ## See [std-text.char.to-ascii-lowercase](../../spec/std/text.md#r-std-text.char.to-ascii-lowercase).
+    pub fn to_ascii_lowercase(self) -> char:
+        if self.is_ascii_uppercase(): ascii_char(char_scalar(self) + 32, self) else: self
+
+    ## The character with an ASCII lowercase letter made uppercase; any other character unchanged.
+    ## See [std-text.char.to-ascii-uppercase](../../spec/std/text.md#r-std-text.char.to-ascii-uppercase).
+    pub fn to_ascii_uppercase(self) -> char:
+        if self.is_ascii_lowercase(): ascii_char(char_scalar(self) - 32, self) else: self
+
+    ## True when the two characters are equal once ASCII letters are made lowercase.
+    ## See [std-text.char.eq-ignore-ascii-case](../../spec/std/text.md#r-std-text.char.eq-ignore-ascii-case).
+    pub fn eq_ignore_ascii_case(self, other: char) -> bool:
+        self.to_ascii_lowercase() == other.to_ascii_lowercase()
+
+    ## The number of bytes the character takes in UTF-8: 1 to 4.
+    ## See [std-text.char.len-utf8](../../spec/std/text.md#r-std-text.char.len-utf8).
+    pub fn len_utf8(self) -> usize:
+        char_width(self)
+
 ## Joins many pieces of text by pushing them, cheaper than repeated concatenation.
 ## See [std-text.builder.decl-struct](../../spec/std/text.md#r-std-text.builder.decl-struct).
 pub struct StringBuilder:
@@ -1691,6 +1811,103 @@ fn range_field(table: string, start: usize) -> i32:
         value = value * 16 + hex_digit(i32(bytes_at(table, index)))
         index = index + 1
     value
+
+# The `char` of an ASCII scalar value `point`; `fallback` is never reached,
+# since every value below 128 is a scalar value.
+fn ascii_char(point: u32, fallback: char) -> char:
+    match char_from_scalar(point):
+        .Some(c) => c
+        .None => fallback
+
+# Unicode 17.0 Lowercase from DerivedCoreProperties.txt:
+# https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt
+fn lowercase_ranges() -> string:
+    """
+00061-0007A 000AA-000AA 000B5-000B5 000BA-000BA 000DF-000F6 000F8-000FF 00101-00101 00103-00103
+00105-00105 00107-00107 00109-00109 0010B-0010B 0010D-0010D 0010F-0010F 00111-00111 00113-00113
+00115-00115 00117-00117 00119-00119 0011B-0011B 0011D-0011D 0011F-0011F 00121-00121 00123-00123
+00125-00125 00127-00127 00129-00129 0012B-0012B 0012D-0012D 0012F-0012F 00131-00131 00133-00133
+00135-00135 00137-00138 0013A-0013A 0013C-0013C 0013E-0013E 00140-00140 00142-00142 00144-00144
+00146-00146 00148-00149 0014B-0014B 0014D-0014D 0014F-0014F 00151-00151 00153-00153 00155-00155
+00157-00157 00159-00159 0015B-0015B 0015D-0015D 0015F-0015F 00161-00161 00163-00163 00165-00165
+00167-00167 00169-00169 0016B-0016B 0016D-0016D 0016F-0016F 00171-00171 00173-00173 00175-00175
+00177-00177 0017A-0017A 0017C-0017C 0017E-00180 00183-00183 00185-00185 00188-00188 0018C-0018D
+00192-00192 00195-00195 00199-0019B 0019E-0019E 001A1-001A1 001A3-001A3 001A5-001A5 001A8-001A8
+001AA-001AB 001AD-001AD 001B0-001B0 001B4-001B4 001B6-001B6 001B9-001BA 001BD-001BF 001C6-001C6
+001C9-001C9 001CC-001CC 001CE-001CE 001D0-001D0 001D2-001D2 001D4-001D4 001D6-001D6 001D8-001D8
+001DA-001DA 001DC-001DD 001DF-001DF 001E1-001E1 001E3-001E3 001E5-001E5 001E7-001E7 001E9-001E9
+001EB-001EB 001ED-001ED 001EF-001F0 001F3-001F3 001F5-001F5 001F9-001F9 001FB-001FB 001FD-001FD
+001FF-001FF 00201-00201 00203-00203 00205-00205 00207-00207 00209-00209 0020B-0020B 0020D-0020D
+0020F-0020F 00211-00211 00213-00213 00215-00215 00217-00217 00219-00219 0021B-0021B 0021D-0021D
+0021F-0021F 00221-00221 00223-00223 00225-00225 00227-00227 00229-00229 0022B-0022B 0022D-0022D
+0022F-0022F 00231-00231 00233-00239 0023C-0023C 0023F-00240 00242-00242 00247-00247 00249-00249
+0024B-0024B 0024D-0024D 0024F-00293 00296-002B8 002C0-002C1 002E0-002E4 00345-00345 00371-00371
+00373-00373 00377-00377 0037A-0037D 00390-00390 003AC-003CE 003D0-003D1 003D5-003D7 003D9-003D9
+003DB-003DB 003DD-003DD 003DF-003DF 003E1-003E1 003E3-003E3 003E5-003E5 003E7-003E7 003E9-003E9
+003EB-003EB 003ED-003ED 003EF-003F3 003F5-003F5 003F8-003F8 003FB-003FC 00430-0045F 00461-00461
+00463-00463 00465-00465 00467-00467 00469-00469 0046B-0046B 0046D-0046D 0046F-0046F 00471-00471
+00473-00473 00475-00475 00477-00477 00479-00479 0047B-0047B 0047D-0047D 0047F-0047F 00481-00481
+0048B-0048B 0048D-0048D 0048F-0048F 00491-00491 00493-00493 00495-00495 00497-00497 00499-00499
+0049B-0049B 0049D-0049D 0049F-0049F 004A1-004A1 004A3-004A3 004A5-004A5 004A7-004A7 004A9-004A9
+004AB-004AB 004AD-004AD 004AF-004AF 004B1-004B1 004B3-004B3 004B5-004B5 004B7-004B7 004B9-004B9
+004BB-004BB 004BD-004BD 004BF-004BF 004C2-004C2 004C4-004C4 004C6-004C6 004C8-004C8 004CA-004CA
+004CC-004CC 004CE-004CF 004D1-004D1 004D3-004D3 004D5-004D5 004D7-004D7 004D9-004D9 004DB-004DB
+004DD-004DD 004DF-004DF 004E1-004E1 004E3-004E3 004E5-004E5 004E7-004E7 004E9-004E9 004EB-004EB
+004ED-004ED 004EF-004EF 004F1-004F1 004F3-004F3 004F5-004F5 004F7-004F7 004F9-004F9 004FB-004FB
+004FD-004FD 004FF-004FF 00501-00501 00503-00503 00505-00505 00507-00507 00509-00509 0050B-0050B
+0050D-0050D 0050F-0050F 00511-00511 00513-00513 00515-00515 00517-00517 00519-00519 0051B-0051B
+0051D-0051D 0051F-0051F 00521-00521 00523-00523 00525-00525 00527-00527 00529-00529 0052B-0052B
+0052D-0052D 0052F-0052F 00560-00588 010D0-010FA 010FC-010FF 013F8-013FD 01C80-01C88 01C8A-01C8A
+01D00-01DBF 01E01-01E01 01E03-01E03 01E05-01E05 01E07-01E07 01E09-01E09 01E0B-01E0B 01E0D-01E0D
+01E0F-01E0F 01E11-01E11 01E13-01E13 01E15-01E15 01E17-01E17 01E19-01E19 01E1B-01E1B 01E1D-01E1D
+01E1F-01E1F 01E21-01E21 01E23-01E23 01E25-01E25 01E27-01E27 01E29-01E29 01E2B-01E2B 01E2D-01E2D
+01E2F-01E2F 01E31-01E31 01E33-01E33 01E35-01E35 01E37-01E37 01E39-01E39 01E3B-01E3B 01E3D-01E3D
+01E3F-01E3F 01E41-01E41 01E43-01E43 01E45-01E45 01E47-01E47 01E49-01E49 01E4B-01E4B 01E4D-01E4D
+01E4F-01E4F 01E51-01E51 01E53-01E53 01E55-01E55 01E57-01E57 01E59-01E59 01E5B-01E5B 01E5D-01E5D
+01E5F-01E5F 01E61-01E61 01E63-01E63 01E65-01E65 01E67-01E67 01E69-01E69 01E6B-01E6B 01E6D-01E6D
+01E6F-01E6F 01E71-01E71 01E73-01E73 01E75-01E75 01E77-01E77 01E79-01E79 01E7B-01E7B 01E7D-01E7D
+01E7F-01E7F 01E81-01E81 01E83-01E83 01E85-01E85 01E87-01E87 01E89-01E89 01E8B-01E8B 01E8D-01E8D
+01E8F-01E8F 01E91-01E91 01E93-01E93 01E95-01E9D 01E9F-01E9F 01EA1-01EA1 01EA3-01EA3 01EA5-01EA5
+01EA7-01EA7 01EA9-01EA9 01EAB-01EAB 01EAD-01EAD 01EAF-01EAF 01EB1-01EB1 01EB3-01EB3 01EB5-01EB5
+01EB7-01EB7 01EB9-01EB9 01EBB-01EBB 01EBD-01EBD 01EBF-01EBF 01EC1-01EC1 01EC3-01EC3 01EC5-01EC5
+01EC7-01EC7 01EC9-01EC9 01ECB-01ECB 01ECD-01ECD 01ECF-01ECF 01ED1-01ED1 01ED3-01ED3 01ED5-01ED5
+01ED7-01ED7 01ED9-01ED9 01EDB-01EDB 01EDD-01EDD 01EDF-01EDF 01EE1-01EE1 01EE3-01EE3 01EE5-01EE5
+01EE7-01EE7 01EE9-01EE9 01EEB-01EEB 01EED-01EED 01EEF-01EEF 01EF1-01EF1 01EF3-01EF3 01EF5-01EF5
+01EF7-01EF7 01EF9-01EF9 01EFB-01EFB 01EFD-01EFD 01EFF-01F07 01F10-01F15 01F20-01F27 01F30-01F37
+01F40-01F45 01F50-01F57 01F60-01F67 01F70-01F7D 01F80-01F87 01F90-01F97 01FA0-01FA7 01FB0-01FB4
+01FB6-01FB7 01FBE-01FBE 01FC2-01FC4 01FC6-01FC7 01FD0-01FD3 01FD6-01FD7 01FE0-01FE7 01FF2-01FF4
+01FF6-01FF7 02071-02071 0207F-0207F 02090-0209C 0210A-0210A 0210E-0210F 02113-02113 0212F-0212F
+02134-02134 02139-02139 0213C-0213D 02146-02149 0214E-0214E 02170-0217F 02184-02184 024D0-024E9
+02C30-02C5F 02C61-02C61 02C65-02C66 02C68-02C68 02C6A-02C6A 02C6C-02C6C 02C71-02C71 02C73-02C74
+02C76-02C7D 02C81-02C81 02C83-02C83 02C85-02C85 02C87-02C87 02C89-02C89 02C8B-02C8B 02C8D-02C8D
+02C8F-02C8F 02C91-02C91 02C93-02C93 02C95-02C95 02C97-02C97 02C99-02C99 02C9B-02C9B 02C9D-02C9D
+02C9F-02C9F 02CA1-02CA1 02CA3-02CA3 02CA5-02CA5 02CA7-02CA7 02CA9-02CA9 02CAB-02CAB 02CAD-02CAD
+02CAF-02CAF 02CB1-02CB1 02CB3-02CB3 02CB5-02CB5 02CB7-02CB7 02CB9-02CB9 02CBB-02CBB 02CBD-02CBD
+02CBF-02CBF 02CC1-02CC1 02CC3-02CC3 02CC5-02CC5 02CC7-02CC7 02CC9-02CC9 02CCB-02CCB 02CCD-02CCD
+02CCF-02CCF 02CD1-02CD1 02CD3-02CD3 02CD5-02CD5 02CD7-02CD7 02CD9-02CD9 02CDB-02CDB 02CDD-02CDD
+02CDF-02CDF 02CE1-02CE1 02CE3-02CE4 02CEC-02CEC 02CEE-02CEE 02CF3-02CF3 02D00-02D25 02D27-02D27
+02D2D-02D2D 0A641-0A641 0A643-0A643 0A645-0A645 0A647-0A647 0A649-0A649 0A64B-0A64B 0A64D-0A64D
+0A64F-0A64F 0A651-0A651 0A653-0A653 0A655-0A655 0A657-0A657 0A659-0A659 0A65B-0A65B 0A65D-0A65D
+0A65F-0A65F 0A661-0A661 0A663-0A663 0A665-0A665 0A667-0A667 0A669-0A669 0A66B-0A66B 0A66D-0A66D
+0A681-0A681 0A683-0A683 0A685-0A685 0A687-0A687 0A689-0A689 0A68B-0A68B 0A68D-0A68D 0A68F-0A68F
+0A691-0A691 0A693-0A693 0A695-0A695 0A697-0A697 0A699-0A699 0A69B-0A69D 0A723-0A723 0A725-0A725
+0A727-0A727 0A729-0A729 0A72B-0A72B 0A72D-0A72D 0A72F-0A731 0A733-0A733 0A735-0A735 0A737-0A737
+0A739-0A739 0A73B-0A73B 0A73D-0A73D 0A73F-0A73F 0A741-0A741 0A743-0A743 0A745-0A745 0A747-0A747
+0A749-0A749 0A74B-0A74B 0A74D-0A74D 0A74F-0A74F 0A751-0A751 0A753-0A753 0A755-0A755 0A757-0A757
+0A759-0A759 0A75B-0A75B 0A75D-0A75D 0A75F-0A75F 0A761-0A761 0A763-0A763 0A765-0A765 0A767-0A767
+0A769-0A769 0A76B-0A76B 0A76D-0A76D 0A76F-0A778 0A77A-0A77A 0A77C-0A77C 0A77F-0A77F 0A781-0A781
+0A783-0A783 0A785-0A785 0A787-0A787 0A78C-0A78C 0A78E-0A78E 0A791-0A791 0A793-0A795 0A797-0A797
+0A799-0A799 0A79B-0A79B 0A79D-0A79D 0A79F-0A79F 0A7A1-0A7A1 0A7A3-0A7A3 0A7A5-0A7A5 0A7A7-0A7A7
+0A7A9-0A7A9 0A7AF-0A7AF 0A7B5-0A7B5 0A7B7-0A7B7 0A7B9-0A7B9 0A7BB-0A7BB 0A7BD-0A7BD 0A7BF-0A7BF
+0A7C1-0A7C1 0A7C3-0A7C3 0A7C8-0A7C8 0A7CA-0A7CA 0A7CD-0A7CD 0A7CF-0A7CF 0A7D1-0A7D1 0A7D3-0A7D3
+0A7D5-0A7D5 0A7D7-0A7D7 0A7D9-0A7D9 0A7DB-0A7DB 0A7F1-0A7F4 0A7F6-0A7F6 0A7F8-0A7FA 0AB30-0AB5A
+0AB5C-0AB69 0AB70-0ABBF 0FB00-0FB06 0FB13-0FB17 0FF41-0FF5A 10428-1044F 104D8-104FB 10597-105A1
+105A3-105B1 105B3-105B9 105BB-105BC 10780-10780 10783-10785 10787-107B0 107B2-107BA 10CC0-10CF2
+10D70-10D85 118C0-118DF 16E60-16E7F 16EBB-16ED3 1D41A-1D433 1D44E-1D454 1D456-1D467 1D482-1D49B
+1D4B6-1D4B9 1D4BB-1D4BB 1D4BD-1D4C3 1D4C5-1D4CF 1D4EA-1D503 1D51E-1D537 1D552-1D56B 1D586-1D59F
+1D5BA-1D5D3 1D5EE-1D607 1D622-1D63B 1D656-1D66F 1D68A-1D6A5 1D6C2-1D6DA 1D6DC-1D6E1 1D6FC-1D714
+1D716-1D71B 1D736-1D74E 1D750-1D755 1D770-1D788 1D78A-1D78F 1D7AA-1D7C2 1D7C4-1D7C9 1D7CB-1D7CB
+1DF00-1DF09 1DF0B-1DF1E 1DF25-1DF2A 1E030-1E06D 1E922-1E943"""
 
 # Unicode 17.0 Uppercase from DerivedCoreProperties.txt:
 # https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt

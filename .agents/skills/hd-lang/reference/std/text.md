@@ -1009,4 +1009,194 @@ pub fn to_u32(self) -> u32
 Returns the character's Unicode scalar value.
 See [std-text.char.to-u32](spec/std/text.md#r-std-text.char.to-u32).
 
+<a id="char.is_ascii"></a>
+### `char.is_ascii`
+
+```hd
+pub fn is_ascii(self) -> bool
+```
+
+True for the ASCII range, U+0000 to U+007F.
+See [std-text.char.ascii](spec/std/text.md#r-std-text.char.ascii).
+
+<a id="char.is_ascii_alphabetic"></a>
+### `char.is_ascii_alphabetic`
+
+```hd
+pub fn is_ascii_alphabetic(self) -> bool
+```
+
+True for an ASCII letter, `A` to `Z` or `a` to `z`.
+See [std-text.char.ascii-alphabetic](spec/std/text.md#r-std-text.char.ascii-alphabetic).
+
+<a id="char.is_ascii_alphanumeric"></a>
+### `char.is_ascii_alphanumeric`
+
+```hd
+pub fn is_ascii_alphanumeric(self) -> bool
+```
+
+True for an ASCII letter or digit.
+See [std-text.char.ascii-alphanumeric](spec/std/text.md#r-std-text.char.ascii-alphanumeric).
+
+<a id="char.is_ascii_whitespace"></a>
+### `char.is_ascii_whitespace`
+
+```hd
+pub fn is_ascii_whitespace(self) -> bool
+```
+
+True for ASCII whitespace as WHATWG defines it: space, tab, line feed, form feed and carriage return.
+See [std-text.char.ascii-whitespace](spec/std/text.md#r-std-text.char.ascii-whitespace).
+
+<a id="char.is_ascii_punctuation"></a>
+### `char.is_ascii_punctuation`
+
+```hd
+pub fn is_ascii_punctuation(self) -> bool
+```
+
+True for an ASCII punctuation or symbol character: the graphic ASCII characters that are not letters or digits.
+See [std-text.char.ascii-punctuation](spec/std/text.md#r-std-text.char.ascii-punctuation).
+
+<a id="char.is_ascii_hexdigit"></a>
+### `char.is_ascii_hexdigit`
+
+```hd
+pub fn is_ascii_hexdigit(self) -> bool
+```
+
+True for an ASCII hexadecimal digit: `0` to `9`, `a` to `f` or `A` to `F`.
+See [std-text.char.ascii-hexdigit](spec/std/text.md#r-std-text.char.ascii-hexdigit).
+
+<a id="char.is_ascii_lowercase"></a>
+### `char.is_ascii_lowercase`
+
+```hd
+pub fn is_ascii_lowercase(self) -> bool
+```
+
+True for an ASCII lowercase letter, `a` to `z`.
+See [std-text.char.ascii-lowercase](spec/std/text.md#r-std-text.char.ascii-lowercase).
+
+<a id="char.is_ascii_uppercase"></a>
+### `char.is_ascii_uppercase`
+
+```hd
+pub fn is_ascii_uppercase(self) -> bool
+```
+
+True for an ASCII uppercase letter, `A` to `Z`.
+See [std-text.char.ascii-uppercase](spec/std/text.md#r-std-text.char.ascii-uppercase).
+
+<a id="char.is_ascii_control"></a>
+### `char.is_ascii_control`
+
+```hd
+pub fn is_ascii_control(self) -> bool
+```
+
+True for an ASCII control character: U+0000 to U+001F, or U+007F.
+See [std-text.char.ascii-control](spec/std/text.md#r-std-text.char.ascii-control).
+
+<a id="char.is_control"></a>
+### `char.is_control`
+
+```hd
+pub fn is_control(self) -> bool
+```
+
+True for a control character: general category Cc, U+0000 to U+001F and U+007F to U+009F.
+See [std-text.char.control](spec/std/text.md#r-std-text.char.control).
+
+<a id="char.is_digit"></a>
+### `char.is_digit`
+
+```hd
+pub fn is_digit(self, radix: u32) -> bool
+```
+
+True when the character is a digit of `radix` (2 to 36), as `to_digit` reads it.
+See [std-text.char.digit](spec/std/text.md#r-std-text.char.digit).
+
+<a id="char.is_lowercase"></a>
+### `char.is_lowercase`
+
+```hd
+pub fn is_lowercase(self) -> bool
+```
+
+True when the character has the Unicode Lowercase property.
+See [std-text.char.lowercase](spec/std/text.md#r-std-text.char.lowercase).
+
+<a id="char.is_numeric"></a>
+### `char.is_numeric`
+
+```hd
+pub fn is_numeric(self) -> bool
+```
+
+True when the character's general category is Nd, Nl or No.
+See [std-text.char.numeric](spec/std/text.md#r-std-text.char.numeric).
+
+<a id="char.to_lowercase"></a>
+### `char.to_lowercase`
+
+```hd
+pub fn to_lowercase(self) -> string
+```
+
+The lowercase mapping, which may be several characters, as `string.lower` gives it.
+See [std-text.char.to-lowercase](spec/std/text.md#r-std-text.char.to-lowercase).
+
+<a id="char.to_uppercase"></a>
+### `char.to_uppercase`
+
+```hd
+pub fn to_uppercase(self) -> string
+```
+
+The uppercase mapping, which may be several characters, as `string.upper` gives it.
+See [std-text.char.to-uppercase](spec/std/text.md#r-std-text.char.to-uppercase).
+
+<a id="char.to_ascii_lowercase"></a>
+### `char.to_ascii_lowercase`
+
+```hd
+pub fn to_ascii_lowercase(self) -> char
+```
+
+The character with an ASCII uppercase letter made lowercase; any other character unchanged.
+See [std-text.char.to-ascii-lowercase](spec/std/text.md#r-std-text.char.to-ascii-lowercase).
+
+<a id="char.to_ascii_uppercase"></a>
+### `char.to_ascii_uppercase`
+
+```hd
+pub fn to_ascii_uppercase(self) -> char
+```
+
+The character with an ASCII lowercase letter made uppercase; any other character unchanged.
+See [std-text.char.to-ascii-uppercase](spec/std/text.md#r-std-text.char.to-ascii-uppercase).
+
+<a id="char.eq_ignore_ascii_case"></a>
+### `char.eq_ignore_ascii_case`
+
+```hd
+pub fn eq_ignore_ascii_case(self, other: char) -> bool
+```
+
+True when the two characters are equal once ASCII letters are made lowercase.
+See [std-text.char.eq-ignore-ascii-case](spec/std/text.md#r-std-text.char.eq-ignore-ascii-case).
+
+<a id="char.len_utf8"></a>
+### `char.len_utf8`
+
+```hd
+pub fn len_utf8(self) -> usize
+```
+
+The number of bytes the character takes in UTF-8: 1 to 4.
+See [std-text.char.len-utf8](spec/std/text.md#r-std-text.char.len-utf8).
+
 Reference: [std.text](spec/std/text.md)
