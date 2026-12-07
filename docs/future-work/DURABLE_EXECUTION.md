@@ -20,8 +20,8 @@ result is recorded once, and a resume returns it without running it again.
 
 - **Tier 1, make it work.** `hd run --durable` and `hd resume` keep an
   append-only file journal on one machine. `std.durable` adds `@step`
-  and `step_do!`. The one compiler change lowers a call to an `@step`
-  function into a `step_do!`.
+  and `step_do!`. The one compiler change rewrites an `@step`
+  function's body into a `step_do!`.
 - **Tier 2, production.** An hd workflow host keeps the same journal
   contract in a database. It adds checkpoints at safe points, suspended
   runs that use no memory, and injected providers for timers, HTTP
@@ -40,8 +40,8 @@ pub fn main!() -> Result[void, OrderError] $ Console + Http + Clock:
 # A payment is two requests that repeat together; the step records the receipt.
 @step
 fn charge!(order: string, cents: i64) -> Result[Receipt, string] $ Http:
-    intent := post!("intents", "$order $cents")?
-    _ := post!("intents/$intent/confirm", "")?
+    intent := post!("intents", "$order $cents", "create")?
+    _ := post!("intents/$intent/confirm", "", "confirm")?
     .Ok(Receipt { id: intent, cents: cents })
 
 # Part of a function as a step: one per model turn.
@@ -65,14 +65,14 @@ is recorded by default ("keep every host call recorded by default"), and a
 trailing-block step is added now ("add it now, think about its naming").
 
 1. **Decided (owner, 2026-12-07: "@step and step_do!"):** `@step` marks a whole function as a step; `step_do!("name"):` makes a block one. Two names, because a decorator is a function call (`@step` calls `step()`), so one name cannot serve both.
-2. **Decided (owner, 2026-12-07):** outside a step, a completed, recorded call is never sent again; only the call in flight at the crash is repaired (re-sent with its original key). Resume never rewinds.
+2. **Decided (owner, 2026-12-07):** outside a step, a completed, recorded call is never sent again; only the call in flight at the crash is repaired (sent again). Resume never rewinds.
 2a. **Decided (owner, 2026-12-07):** a crash inside a step reruns the whole step from its start, under the same step key: "inner calls will not be resumed, when user uses step, it always retry from that step". This is what Vercel and Cloudflare do.
 2b. **Decided (owner, 2026-12-07: "use Wire"):** the step body is a `Wire` crossing closure (`body: fn!() -> T + Wire`). No new rule: the checker already rejects a capture written inside it ([`fn.crossing.no-write`](../../spec/lang/07-functions.md#r-fn.crossing.no-write), `crossing-capture-written`) and a captured `box` (`*mut T` is not `Wire`), and the closure shares no cell with its scope ([`fn.crossing.mode`](../../spec/lang/07-functions.md#r-fn.crossing.mode)).
-3. **Decided (owner, 2026-12-07: "use existing error"):** a resource open across a crash outside any step (socket, stream, child) fails on its next use with its domain's existing error (`IoError.Interrupted`). Inside a step, the step reruns and reopens it.
+3. **Decided (owner, 2026-12-07: "use existing error"):** a resource open across a crash outside any step (socket, stream, child) fails on its next use with its domain's existing error, `IoError.Closed`. Not `Interrupted`: std's readers retry that one (`read_to_end`, `read_exact`, `Bytes::next`, `BufReader::read_until`), so a lost socket would loop forever. Inside a step, the step reruns and reopens it.
 4. **Decided (owner, 2026-12-07: "same as everyone"):** durable time counts the time spent crashed, as Vercel, Cloudflare, Temporal, DBOS and Restate do. Timers keep their wall-clock deadline, and `monotonic()` never goes backwards across a resume.
 5. **Decided (owner, 2026-12-07):** under `--durable`, `Fs` syncs file data, and the directory for a new or renamed file, before acknowledging a write, so a journaled write survives power loss.
 6. **Decided (owner, 2026-12-07):** threads, workers, server `listen` and package providers (`@host`, JS or C) are allowed inside a step and refused outside one. A step reruns as a whole and records only its `Wire` result, so its inner calls never need replaying. Package providers get a durability contract in tier 2.
-7. **Decided (owner, 2026-12-07):** each run is pinned to its program bytes, its hd version and its providers' identities; `hd resume` runs the pinned copy, and edits apply to new runs. Vercel, void.cloud, Restate and Temporal's Pinned mode do the same.
+7. **Decided (owner, 2026-12-07):** each run is pinned to its program bytes; `hd resume` runs the pinned copy, and edits apply to new runs. The run also records its journal format, host ABI and provider identities, and any hd that serves those can resume it, so an hd upgrade does not strand a sleeping run. Vercel, void.cloud, Restate and Temporal's Pinned mode do the same.
 8. **Decided (owner, 2026-12-07):** `hd run --durable FILE` starts a run and prints its id; Ctrl-C leaves it resumable; `hd resume [ID]` continues the most recent stopped run or the given one; `hd resume --list` lists stopped runs; `hd resume --cancel ID` ends one.
 9. **Parked (owner, 2026-12-07):** where tier 2 runs (hd's own host, or a Temporal or Restate adapter) is asked again only when durable hd is a business ("ask this until this is a business"). Appendix C keeps the comparison.
 
@@ -81,9 +81,9 @@ trailing-block step is added now ("add it now, think about its naming").
 | Program | Today | With the proposal |
 | --- | --- | --- |
 | The order above crashes after the charge | A rerun charges again; `limitations.md` says to keep your own record of finished steps | The charge is served from the journal; resume waits the rest of the 24 h |
-| A batch of 10,000 HTTP calls dies at 7,000 | Restart from 0, or hand-write a progress file | 7,000 replies are served from the journal; call 7,001 runs again under its original key |
+| A batch of 10,000 HTTP calls dies at 7,000 | Restart from 0, or hand-write a progress file | 7,000 replies are served from the journal; call 7,001 runs again. In tier 1 no key reaches the server, so it may run twice |
 | An agent loop makes 30 model calls | A crash re-bills every call | Completed calls are never re-sent, even when a connection was open at the crash |
-| A payment is "create intent, then confirm" | A crash between the two leaves the user to reconcile | `@step` on `charge!` records one receipt; a resume returns it. A crash inside it reruns both requests under one `step_key()`, so the provider deduplicates them |
+| A payment is "create intent, then confirm" | A crash between the two leaves the user to reconcile | `@step` on `charge!` records one receipt; a resume returns it. A crash inside it reruns both requests, each with its own key built from `step_key()` (`"$key/create"`, `"$key/confirm"`), so the provider deduplicates each |
 | A `retry(Backoff { ... })` policy is on its third attempt | The attempt count and backoff are lost | Replay rebuilds the policy's state; the timer keeps its deadline |
 
 ## How It Works
@@ -104,16 +104,17 @@ as "step only", so coverage cannot silently miss a path.
 | Class | Imports | At the resume boundary |
 | --- | --- | --- |
 | Pure | `hd:prim`, the console's output | not an operation |
-| Restartable | an HTTP request, whole-file `fs` calls, `Command.output`, `Env`, `Random`, clock reads | an unfinished one is dispatched again from its recorded request |
+| Restartable | an HTTP request, `write_text!`, `write_bytes!`, `write_atomic!`, `Command.output`, `Env`, `Random`, clock reads | an unfinished one is dispatched again from its recorded request |
+| Checked | `append_text!`, `rename!`, `remove_file!`, `create_dir!`, `hard_link!`, `symlink!` | the host checks whether the effect is already in place before sending again: the target exists, the source is gone, or the file's length is its recorded length before the append plus the appended bytes. In place, the call succeeds; untouched, it is sent again; anything else is `FsError` with the path |
 | Timer | `Clock.sleep` | an unfinished one is set again for its saved deadline |
 | On a resource | stream reads and writes, a socket, a child's I/O | the resource is lost: the next call returns the domain's error |
-| Step only | thread spawn, workers, server `listen`, every package provider | Allowed while a step is running: the step reruns as a whole. Called outside a step, the run stops before the call with `durable-unsupported`, naming the import and the line, and stays resumable once the code is fixed |
+| Step only | thread spawn, workers, server `listen`, every package provider | Allowed while a step is running: the step reruns as a whole. Called outside a step, the run ends before the call with `durable-unsupported`, naming the import and the line. The run is pinned to its program (question 7), so it cannot resume; a fixed program starts a new run. `hd run --durable` warns at start when the program links a step-only import |
 
 **The run directory.** `.hd/runs/<id>/` is written to a temporary
 directory, synced, then renamed into place before the first host call.
 It holds:
 - `program.wasm`, the exact bytes that run;
-- `run.json`: the hd version, profile, grants, limits, arguments and working directory;
+- `run.json`: the journal format version, the host ABI version, the provider identities, the profile, grants, limits, arguments and working directory. Any hd that reads that journal format and serves that ABI can resume the run, so upgrading hd does not strand it;
 - `journal`, append-only, never rewritten;
 - `lock`, an exclusive lock held by the running process.
 
@@ -133,8 +134,10 @@ resume(id):
         a torn final row (bad bytes up to the end) is cut
         a bad row with any valid row after it is corruption: refuse, change nothing
     replay every row silently, through the end
+        a step with no StepEnd stays Pending until here (below)
     at the boundary, for every handle the guest holds:
-        unfinished Restartable → dispatch its recorded request again, same handle, same key
+        unfinished Restartable → dispatch its recorded request again, same handle
+        unfinished Checked     → check the effect, then succeed or dispatch again, same handle
         unfinished Timer       → set it for its recorded deadline, same handle
         open resource          → mark lost; its pending or next operation fails
     new handles start after the largest recorded one
@@ -158,12 +161,13 @@ pub fn step_key() -> string?
 
 - **`@step`.** It attaches the `Step` fact, as
   [`annot.decorator.bare-call-defaults`](../../spec/lang/14-annotations.md#r-annot.decorator.bare-call-defaults)
-  makes `@step` mean `@step()`. The compiler lowers each call `f!(args)`
-  of a function with that fact to `step_do!(path of f, fn!(): f!(args))`.
-  So the parameters must be `Wire`, since they are the closure's captures,
-  and the function must be a `!` function. Both are checked at the
-  declaration. This lowering is the one compiler change, and it needs
-  approval.
+  makes `@step` mean `@step()`. The compiler rewrites the function's own
+  definition: its body becomes `step_do!(path of f, fn!(): body)`. So every
+  call path is covered, including calls through a function value or
+  `&dyn`, which a call-site rewrite would miss. The parameters must be
+  `Wire`, since they are the closure's captures, and the function must be
+  a `!` function. Both are checked at the declaration. This rewrite is the
+  one compiler change, and it needs approval.
 - **Recording.** `step_do!` writes a `StepBegin` row (identity, name) and,
   when the body returns, a `StepEnd` row with the result serialized. The
   calls inside are recorded as usual, each tagged with the innermost step.
@@ -173,19 +177,29 @@ pub fn step_key() -> string?
 - **Replay.** At a `StepBegin` whose `StepEnd` is in the journal, `step_do!`
   returns the recorded result and never polls the body; the replayer skips
   the rows tagged with that step. A step without a `StepEnd` is rerun from
-  its start (2a): its tagged rows are discarded, and its calls go live
-  again under the same step key. Calls inside it must therefore be
-  idempotent or keyed by `step_key()`. A file or socket the step opened is
+  its start (2a), but only at the resume boundary: during replay it stays
+  `Pending`, so sibling tasks in a `join!` are served their recorded rows
+  in their recorded order. At the boundary the body runs live. Its old
+  tagged rows are skipped, not removed: no row is ever discarded. Calls
+  inside it must therefore be idempotent or carry keys built from
+  `step_key()`. A file or socket the step opened is
   simply reopened, so the lost-resource rule (question 3) never applies
   inside a step.
-- **Identity.** Run id, the parent step's identity, the name, and the
-  count of earlier same-named siblings. It is fixed by the `StepBegin` row,
-  so it never moves. `step_key()` exposes it, for an `Idempotency-Key`
-  that covers the whole exchange.
+- **Identity.** Run id, the parent step's identity, the name (an `@step`
+  function's path), and the count of earlier same-named siblings. It is
+  fixed by the `StepBegin` row, so it never moves. `step_key()` returns it.
+  A provider key covers one request, so a step with several requests
+  builds one key per request from it, such as `"$key/create"`.
 - **Rules.** The body is a `Wire` crossing closure (2b): its captures are
   copied or moved in, a write to one is `crossing-capture-written`, and a
   captured `box` is not `Wire`. The result is `Wire`, so the journal can
-  store it as a self-contained tree. Tier 2 can also run a step in another
+  store it as a self-contained tree. A remote reference is `Wire` too
+  ([`module.remote.ref.wire`](../../spec/lang/10-modules.md#r-module.remote.ref.wire)),
+  but it points nowhere after a resume, and a skipped step never creates
+  its worker. So a step result that holds a remote reference at any depth
+  is an error, `step-result-remote`, as
+  [`module.remote.r1.wire`](../../spec/lang/10-modules.md#r-module.remote.r1.wire)
+  rejects function values. This check is new and needs approval. Tier 2 can also run a step in another
   process, since a `Wire` closure is lifted to a numbered function of its
   captures ([`fn.crossing.lift`](../../spec/lang/07-functions.md#r-fn.crossing.lift)). Outside a durable run, a step just runs its body, as Vercel's
   steps do outside a workflow.
@@ -204,14 +218,16 @@ function's path is its identity, which is stable because runs are pinned
 (question 7). Rejected: `activity` (Temporal: a separately scheduled task),
 `run` (clashes with `hd run`), `once` (promises exactly-once).
 
-**Durable time.** Under `--durable`, `monotonic()` is
-`max(last recorded reading, wall_now - run_origin)`, with the run's
-origin saved in `run.json`. It counts downtime and never goes backwards
-(question 4).
+**Durable time.** Under `--durable`, a resume computes a base once:
+`max(last recorded reading, wall_now - run_origin)`, with the run's origin
+saved in `run.json`. Each later `monotonic()` is that base plus the host's
+monotonic clock since the resume. It counts downtime and never goes
+backwards, and a wall-clock step by NTP after the resume does not affect
+it (question 4).
 
 **Guarantees.** Durable control flow covers acknowledged provider results.
 - Each external call that completed and was recorded runs once.
-- A call in flight at the crash may run twice; its key is stable, for peers that deduplicate.
+- A call in flight at the crash may run twice. In tier 1 nothing deduplicates it, except a key the program sends itself inside a step; tier 2 injects keys.
 - File writes survive power loss (question 5).
 - Other external effects keep their provider's own persistence.
 - Console output may repeat its last line.
@@ -240,7 +256,7 @@ and provider coverage carry most of the uncertainty.
 | --- | --- |
 | Code removed | none |
 | Code added | ≈1,200–1,800 lines: the import classes and the refusal check; full request rows; the timer and clock providers; the boundary repair in the reactor (adopting a handle number); the strict journal reader; the run directory; the CLI; and the tests in Appendix E |
-| Steps | ≈400–650 lines more: `std.durable`, the two poll marks in the driver, step rows with tagged replay skipping, and the `@step` call lowering with its `Wire` parameter check |
+| Steps | ≈450–700 lines more: `std.durable`, the two poll marks in the driver, step rows with tagged replay skipping and the boundary rerun, the `@step` definition rewrite with its `Wire` parameter check, and `step-result-remote` |
 | Compile time, Wasm size, web compiler gzip | none for programs that don't use steps; one small std module for those that do |
 | A run without `--durable` | none: `journal` stays `None` |
 | A durable run | one write and one sync per host call, plus a file sync per write; deliberately unoptimized |
@@ -306,10 +322,10 @@ place of `ApiError`.
 | Case | What happens | What the design does |
 | --- | --- | --- |
 | `welcome`: crash during the email send | The user and LLM replies are served; the send is unfinished | The send is dispatched again under its key. The LLM is not re-billed. |
-| `transfer`: crash after the bank applied `withdraw`, before its row synced | The withdraw is in flight at the crash | It runs again with the same key. A bank that deduplicates on keys rejects the duplicate. An endpoint that ignores keys sees two requests. Stripe keeps keys for at least 24 h ([docs](https://docs.stripe.com/api/idempotent_requests)), so a resume days later can repeat it. The doc and CLI state this. |
+| `transfer`: crash after the bank applied `withdraw`, before its row synced | The withdraw is in flight at the crash | It runs again. In tier 1 no key reaches the bank unless `transfer` runs the withdraw in a step and sends a key built from `step_key()`; then a bank that deduplicates on keys rejects the duplicate. Without one, the bank sees two requests. Stripe keeps keys for at least 24 h ([docs](https://docs.stripe.com/api/idempotent_requests)), so a resume days later can repeat it even with a key. The doc and CLI state this. |
 | A starts, B starts, A finishes, crash with B pending | All rows are kept | A's finish is replayed; B is dispatched again; no handle is left without a backing operation |
 | A file opens, an async op starts, the file closes, crash | All rows are kept | The file's close is replayed; the async op is dispatched again; nothing is lost |
-| A connection held for the whole run, crash mid-wait | The connection is open at the boundary | It is lost; its next read returns `IoError.Interrupted`. Earlier completed calls are not redone. |
+| A connection held for the whole run, crash mid-wait | The connection is open at the boundary | It is lost; its next read returns `IoError.Closed`. Earlier completed calls are not redone. |
 | A and B concurrent; after resume, B finishes before A | Keys come from the start rows, which are never moved | A charge started after B keeps its key |
 | `publish`: crash 3 h into a 10 h wait | The timer row holds the deadline | The wait is 7 h, even with other operations in flight |
 | `elapsed(start)` read before and after the crash | The durable `monotonic()` | Continues from the run's origin and never goes backwards |
@@ -323,12 +339,21 @@ place of `ApiError`.
 | Two `hd resume` at once | One holds the lock | The other fails with the holder's pid |
 | A secret in an HTTP reply, in `Env` or from `Random` | It is in the journal | Files are created `0600`, stated in the docs. Tier 2 encrypts at rest. |
 | A line printed, then a crash before its row synced | The output call is in flight | The line may print twice |
-| `step_do!("turn $i"):` in a loop, crash in turn 7 | Turns 0–6 have `StepEnd` rows | They return their recorded replies without running; turn 7 reruns from its start under the same key |
+| `step_do!("turn $i"):` in a loop, crash in turn 7 | Turns 0–6 have `StepEnd` rows | They return their recorded replies without running; turn 7 reruns from its start at the boundary, under the same step key |
 | Two steps named `"fetch"` run in a `join!`, and finish in another order after resume | Each identity was fixed by its `StepBegin` row | Keys do not move |
 | A step inside a step | The inner identity includes the outer one | A completed outer step skips the inner one too |
 | A step body does `count += 1` on a captured variable, or writes through a captured `box` | A skipped body would lose the write | Rejected today: `crossing-capture-written`, and `*mut T` is not `Wire` (2b) |
 | A step returns a type that is not `Wire` | Its result cannot be recorded | `unsatisfied-trait-bound` at the call |
 | A step outside `--durable` | There is no journal | It runs the body; `step_key()` is `.None` |
+| `charge!` runs with no crash | create and confirm are different requests | Each carries its own key (`"$key/create"`, `"$key/confirm"`); one shared key would make the provider reject the confirm |
+| A `join!` of an unfinished step and a sibling, crash, resume | The sibling's rows follow the step's `StepBegin` | The step stays `Pending` through replay; the sibling is served in recorded order; the step reruns at the boundary |
+| An `@step` function called through a function value | A call-site rewrite would miss it | The definition is rewritten, so the call is a step |
+| A step that spawns a worker and returns its remote reference | The reference points nowhere after resume | `step-result-remote` at the step |
+| `rename!` in flight, and it had already succeeded | Sending it again would return `NotFound` | Checked: the source is gone and the target exists, so it succeeds |
+| `append_text!` in flight | Sending it again would duplicate the text | Checked: the length shows whether the append landed |
+| A socket lost at the crash, read with `read_to_end` | `Interrupted` would be retried forever | `IoError.Closed` ends the read |
+| hd upgraded during a 24 h sleep | The program bytes are pinned, not the hd version | The new hd serves the same journal format and ABI and resumes it; if not, it names the version that can, and `--cancel` still works |
+| A step-only import called outside a step at hour 23 | The pinned program cannot change | The run ends with `durable-unsupported`; `hd run --durable` warned at start |
 | A wall-clock jump during a durable sleep | The deadline is wall time | The wait follows the jump, as Temporal's and Cloudflare's timers do |
 
 ## Appendix B. Prior Art, With Code
@@ -530,7 +555,7 @@ run inside one Temporal activity is worth a prototype once tier 1 exists.
 - **`block_on`** waits inside `hd:rt.block` with a Wasm stack active (`hd_wasm/src/emit.rs`, `host/rt.rs`).
 - **Checkpoints** (`session.rs`): memories, numeric globals and the table length, taken after a REPL input completes.
 - **Files** (`fs/ops.rs`): writes don't sync, and the spec promises no durability across a machine crash (`spec/std/fs.md`).
-- **Errors** (`lib/std/io.hd`): `IoError` already has `Interrupted` and `Closed`.
+- **Errors** (`lib/std/io.hd`): `IoError` already has `Closed`, used for a lost resource. `Interrupted` is retried by std's readers, so it is not used.
 - **Design**: [live-execution §4–5](../compiler/live-execution.md#4-the-journal), which has no resume section.
 - **Spec**:
   - [`req.determinism.*`](../../spec/lang/11-requirements-and-suspension.md#determinism);
@@ -546,7 +571,7 @@ run inside one Temporal activity is worth a prototype once tier 1 exists.
 - **Suspension and cancellation:**
   - a `Cancel` row is recorded as today;
   - Ctrl-C exits with no `End` row;
-  - `hd resume --cancel ID` replays the run, then delivers the cancel live.
+  - `hd resume --cancel ID` marks the run cancelled in `run.json`, with no replay, so it works after any upgrade. The program's cleanup does not run, as after `kill -9`.
 - **Sandbox:** grants come from `run.json`, and `--cap` is refused on resume.
 
 **CLI.**
@@ -562,11 +587,11 @@ handle is live or failed in a defined way, not only the final output.
 
 | Test | Required observation |
 | --- | --- |
-| Completed sequential HTTP calls, crash during the next one | Completed calls are not re-sent; the next one is, with the same key |
+| Completed sequential HTTP calls, crash during the next one | Completed calls are not re-sent; the next one is sent again |
 | Crash at dispatch, completion, row write and row sync (fault injection) | Behaviour matches the guarantees section |
 | A starts, B starts, A finishes, crash with B pending | No handle without a backing operation |
 | A file opens before an async op and closes after it | The replayed close is consistent; the async op is redone |
-| A connection open at the crash | Its next read returns `IoError.Interrupted`; earlier calls are not redone |
+| A connection open at the crash | Its next read returns `IoError.Closed`, and `read_to_end` stops on it; earlier calls are not redone |
 | A package or C provider, inside and outside a step | Runs inside; `durable-unsupported` before the call outside |
 | A different completion order after resume | Keys are unchanged |
 | A 10 h sleep, crash at 3 h, with another operation in flight | 7 h left on the test host clock |
@@ -582,7 +607,7 @@ handle is live or failed in a defined way, not only the final output.
 3. the run directory and recording with sync;
 4. replay through the end and the boundary repair (reactor adoption, typed loss);
 5. durable `Clock` and `Fs`;
-6. steps: the poll marks, step rows, tagged skipping, and the `@step` lowering. Tests: the stress rows above for steps;
+6. steps: the poll marks, step rows, tagged skipping, the boundary rerun, the `@step` rewrite and `step-result-remote`. Tests: the stress rows above for steps;
 7. the CLI;
 8. docs: the guide's workflow section, the limitations row and live-execution §6.
 

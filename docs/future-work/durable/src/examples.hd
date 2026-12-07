@@ -10,12 +10,13 @@ struct Receipt:
     id: string
     cents: i64
 
-# One HTTP exchange, keyed by the step it runs in when there is one.
-fn post!(path: string, body: string) -> Result[string, string] $ Http:
+# One HTTP request. Inside a step it carries its own key, `op` named
+# under the step's key: a provider key covers one request, never two.
+fn post!(path: string, body: string, op: string) -> Result[string, string] $ Http:
     url := Url::parse("https://shop.example.com/$path").map_err(fn(e): "$e")?
     let mut request = Request::post(url).set_text(body)
     match step_key():
-        .Some(key) => request = request.set_header(.Other("Idempotency-Key"), key)
+        .Some(key) => request = request.set_header(.Other("Idempotency-Key"), "$key/$op")
         .None => pass
     response := request.send!().map_err(fn(e): "$e")?
     response.text().map_err(fn(e): "$e")
@@ -24,8 +25,8 @@ fn post!(path: string, body: string) -> Result[string, string] $ Http:
 # The step records only the receipt; a resume never charges twice.
 @step
 fn charge!(order: string, cents: i64) -> Result[Receipt, string] $ Http:
-    intent := post!("intents", "$order $cents")?
-    _ := post!("intents/$intent/confirm", "")?
+    intent := post!("intents", "$order $cents", "create")?
+    _ := post!("intents/$intent/confirm", "", "confirm")?
     .Ok(Receipt { id: intent, cents: cents })
 
 # A step around a retry policy: the attempts are inside the step, so a
@@ -33,14 +34,14 @@ fn charge!(order: string, cents: i64) -> Result[Receipt, string] $ Http:
 @step
 fn report!(day: string) -> Result[string, string] $ Http + Clock:
     apply!(retry(Backoff { attempts: 5 })):
-        post!("reports", day)
+        post!("reports", day, "send")
 
 # An agent loop: part of a function as a step, one per turn.
 fn agent!(task: string) -> Result[string, string] $ Http:
     let mut context = task
     for turn in 0..10:
         answer := step_do!("turn $turn"):
-            post!("model", context)
+            post!("model", context, "ask")
         reply := answer?
         context = "$context\n$reply"
     .Ok(context)

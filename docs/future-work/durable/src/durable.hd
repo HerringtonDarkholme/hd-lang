@@ -5,9 +5,10 @@ use std.meta.Wire
 ## The fact `@step` attaches to a function.
 pub struct Step: pass
 
-## `@step` makes every call of a `!` function one durable step, identified
-## by the function's path and its call count. The parameters and the result
-## are `Wire`. A call is lowered to `step_do!(path, fn!(): f!(args))`.
+## `@step` makes every call of a `!` function one durable step, named by
+## the function's path. The parameters and the result are `Wire`. The
+## function's body is rewritten to `step_do!(path, fn!(): body)`, so calls
+## through a function value or `&dyn` are steps too.
 pub fn step() -> Step:
     Step {}
 
@@ -15,12 +16,15 @@ pub fn step() -> Step:
 ##
 ## In a durable run, a completed step's result is recorded once, and a resume
 ## returns it without running `body`. A crash inside the step reruns `body`
-## from its start, under the same step key. Outside a durable run, `step_do!`
+## from its start at the resume boundary, under the same step key. A result
+## holding a remote reference at any depth is an error. Outside a durable run, `step_do!`
 ## just runs `body`.
 pub fn step_do![T < Wire, $ R](name: string, body: fn!() -> T + Wire $ R) -> T $ R:
     panic("todo")
 
-## The logical identity of the innermost running step: the run id, the
-## step's path and its name. `.None` outside a durable run.
+## The identity of the innermost running step: the run id, the parent
+## step's identity, the name, and the count of earlier same-named siblings.
+## `.None` outside a durable run. A provider key covers one request, so
+## build one key per request from it, such as `"$key/create"`.
 pub fn step_key() -> string?:
     panic("todo")
