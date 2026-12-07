@@ -1,0 +1,33 @@
+# Member fact lookups per validated record (validate_pattern.rs counts each
+# handle lookup): they stop at a member's last rule type, a member without
+# facts makes none, and a non-rule fact keeps every rule type looked up.
+use std.encoding.rename
+use std.meta.{Structure, fact_lookups}
+use std.testing.{assert, assert_equal}
+use std.validate.{Validate, length, pattern, range}
+
+struct Row:
+    @rename("recordId")
+    id: i64
+    name: string
+    low: i32
+    note: string
+
+impl Validate for Row by Structure:
+    id += [range(1, 1000000)]
+    name = [length(1, 40), pattern("^[a-z]+$")]
+    low = [range(0, 1000)]
+
+fn lookups(count: usize) -> usize:
+    values := [for i in 0..count => Row { id: i64(i) + 1, name: "a", low: 1, note: "" }]
+    before := fact_lookups()
+    assert(values.validated().is_ok())
+    fact_lookups() - before
+
+pub fn main() -> void $ Console:
+    small := lookups(100)
+    # `id` holds `Rename`, so all 14 rule types; `name` stops at `Pattern`,
+    # the 8th; `low` at `Range`, the 1st; `note` makes none.
+    assert_equal(small, 100 * (14 + 8 + 1))
+    assert_equal(lookups(1000), 10 * small)
+    println("fact lookups stop at the last rule type")

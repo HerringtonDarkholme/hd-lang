@@ -1,0 +1,64 @@
+# @dump: stdout
+# @build: dev checked std | release checked std
+# Validating valid records of named members allocates nothing per record:
+# a member's path step is its static handle, and the walk borrows the
+# context. So 10n records take no more blocks than n: the only ones are
+# the path's buffer, once per call.
+use std.meta.Structure
+use std.rt.checked.allocated
+use std.validate.{Validate, ValidationContext, length, pattern, range}
+
+struct Point:
+    x: i32
+    y: i32
+
+impl Validate for Point by Structure:
+    x = [range(-100, 100)]
+
+struct Row:
+    id: i64
+    name: string
+    code: string
+    low: i32
+    high: i32
+    nick: string?
+    at: Point
+    note: string
+
+impl Validate for Row by Structure:
+    id = [range(1, 1000000)]
+    name = [length(1, 40), pattern("^[a-z]+[0-9]*$")]
+    code = [pattern("^[A-Z]{3}-[0-9]{4}$")]
+    low = [range(0, 1000)]
+    high = [range(0, 1000)]
+    nick = [length(1, 8)]
+    fn record(&self, context: &mut ValidationContext) -> void:
+        if self.low > self.high:
+            context.reject("order", "low must not exceed high")
+
+fn rows(count: usize) -> List[Row]:
+    [for i in 0..count => Row {
+        id: i64(i) + 1,
+        name: "user${i % 10}",
+        code: "ABC-${1000 + i % 9000}",
+        low: i32(i % 50),
+        high: i32(i % 50) + 10,
+        nick: if i % 2 == 0: .Some("n${i % 10}") else: .None,
+        at: Point { x: i32(i % 7), y: 0 },
+        note: "",
+    }]
+
+# The blocks one `validated` call allocates.
+fn blocks(values: List[Row]) -> usize:
+    before := allocated()
+    checked := values.validated()
+    after := allocated()
+    println("valid: ${checked.is_ok()}")
+    after - before
+
+pub fn main() -> void $ Console:
+    # The first call compiles nothing new but grows each regex's VM once.
+    _ := rows(4).validated()
+    small := blocks(rows(100))
+    large := blocks(rows(1000))
+    println("more blocks for 900 more records: ${large - small}")

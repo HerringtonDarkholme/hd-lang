@@ -8,7 +8,7 @@ use std.url.Url as HttpUrl
 use std.url_internal.UrlWire
 use std.meta.Inspectable
 use std.regex.{Regex, RegexError}
-use std.meta.{Facts, Field, Member, Structure, Variant, Walker}
+use std.meta.{Facts, Field, FieldRecord, Member, Structure, Variant, Walker}
 use std.text.r
 
 ## One structural step in the path to an invalid value.
@@ -17,10 +17,22 @@ pub enum PathStep:
     Index(value: usize)
     Key(name: string)
 
+# A step of the path being visited. A member step holds the member's
+# handle, which the compiler builds once in static data, so entering a
+# member copies one address and allocates nothing; `copy_path` copies the
+# `Member` only when an issue records the path.
 enum ValidationPathStep:
-    Field(member: *Member)
+    Field(field: *dyn PathField)
     Index(value: usize)
     Key(name: string)
+
+# The `Member` behind a member handle, whatever the handle's types.
+trait PathField:
+    fn member(&self) -> &Member
+
+impl[S < ?Copy, F < ?Copy] PathField for FieldRecord[S, F]:
+    fn member(&self) -> &Member:
+        &self.info
 
 ## A stable validation code and its human-facing explanation.
 pub struct Problem:
@@ -128,13 +140,9 @@ fn copy_path(path: &List[ValidationPathStep]) -> List[PathStep]:
 
 fn copy_step(step: &ValidationPathStep) -> PathStep:
     match step:
-        .Field(member) => .Field(copy_member_value(member))
+        .Field(field) => .Field(copy_member_value(field.member()))
         .Index(value) => .Index(value)
         .Key(name) => .Key(name)
-
-fn copy_member(member: &Member) -> *Member:
-    # Boxed because the copied recursive member escapes in the returned pointer.
-    box(copy_member_value(member))
 
 fn copy_member_value(member: &Member) -> Member:
     let mut items: List[*dyn Inspectable] = []
@@ -207,9 +215,8 @@ fn visit_value[F < Validate](value: &F, context: &mut ValidationContext) -> void
 
 impl[T] Validate for T by Structure:
     fn collect(&self, context: &mut ValidationContext) -> void:
-        let mut walker = ValidationWalker::[T] { context: *context }
+        let mut walker = ValidationWalker::[T] { context: context }
         _ := Structure::walk(self, &mut walker)
-        *context = walker.context
 
     fn equal_to(&self, other: &T) -> bool?:
         let mut walker = ValidationEqualWalker::[T] { other: other, result: .Some(true) }
@@ -229,10 +236,12 @@ impl[T] Validate for T by Structure:
         _ := Structure::walk(self, &mut walker)
         walker.result
 
-struct ValidationWalker[S < ?Copy]:
-    pub context: ValidationContext
+# Borrows the caller's context, so the walk shares its path and issues
+# instead of copying them in and out.
+struct ValidationWalker[S < ?Copy, 'a]:
+    pub context: &'a mut ValidationContext
 
-impl[S < ?Copy] Walker[S] for ValidationWalker[S]:
+impl['a, S < ?Copy] Walker[S] for ValidationWalker[S, 'a]:
     type Error = never
 
     fn variant(&mut self, variant: Variant[S]) -> Result[void, never]:
@@ -250,9 +259,9 @@ impl[S < ?Copy] Walker[S] for ValidationWalker[S]:
         field: Field[S, F],
         value: &F,
     ) -> Result[void, never]:
-        self.context.push(.Field(copy_member(&field.info)))
-        value.apply_attached(field, &mut self.context)
-        visit_value(value, &mut self.context)
+        self.context.push(.Field(field))
+        value.apply_attached(field, self.context)
+        visit_value(value, self.context)
         self.context.pop()
         .Ok(())
 
@@ -334,9 +343,9 @@ impl['a, S < ?Copy] Walker[S] for ValidationOrderWalker[S, 'a]:
 impl[T < Validate] Validate for List[T]:
     fn collect(&self, context: &mut ValidationContext) -> void:
         let index: usize = 0
-        for value in *self:
+        for value in &self:
             context.push(.Index(index))
-            visit_value(&value, context)
+            visit_value(value, context)
             context.pop()
             index = index + 1
 
@@ -425,10 +434,10 @@ impl[T < Validate] Validate for T?:
 
 impl[K < Eq & Hash & Validate, V < Validate] Validate for Map[K, V]:
     fn collect(&self, context: &mut ValidationContext) -> void:
-        for (key, value) in self.entries():
+        for (key, value) in &self:
             context.push(.Key(key.path_name().unwrap_or("<key>")))
-            visit_value(&key, context)
-            visit_value(&value, context)
+            visit_value(key, context)
+            visit_value(value, context)
             context.pop()
 
     fn length_of(&self) -> usize?:
@@ -839,101 +848,95 @@ fn valid_bounds[F < Validate](low: &F, high: &F, context: &mut ValidationContext
 fn rule_message(message: string?, fallback: string) -> string:
     message.unwrap_or(fallback)
 
+# Runs a member's rule facts in the order of std-validate.rule.builtin-order.
+# The rule types are distinct, so each lookup that finds one accounts for
+# one more of the member's facts; once all are accounted for, no later
+# lookup can find one, and the lookups stop. A member without facts makes
+# none, and one whose facts are all rules stops at its last rule type.
 fn apply_member_facts[S < ?Copy, F < Validate](
     value: &F,
     field: Field[S, F],
     context: &mut ValidationContext,
 ) -> void:
-    match field.fact::[Range[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[Min[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[Max[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[Length[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[MinLength[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[MaxLength[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[ByteLength[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[Pattern[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[Email[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[Url[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[Uuid[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[OneOf[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[Unique[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[Check[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
+    let left = field.info.facts.items.len()
+    if left > 0:
+        left = run_fact(field.fact::[Range[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[Min[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[Max[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[Length[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[MinLength[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[MaxLength[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[ByteLength[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[Pattern[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[Email[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[Url[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[Uuid[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[OneOf[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[Unique[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[Check[F]](), value, context, left)
 
+# The same for an optional member, whose rule facts target its payload.
 fn apply_optional_facts[S < ?Copy, F < Validate](
     value: &F,
     field: Field[S, F?],
     context: &mut ValidationContext,
 ) -> void:
-    match field.fact::[Range[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[Min[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[Max[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[Length[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[MinLength[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[MaxLength[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[ByteLength[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[Pattern[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[Email[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[Url[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[Uuid[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[OneOf[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[Unique[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
-    match field.fact::[Check[F]]():
-        .Some(rule) => run_rule(&rule, value, context)
-        .None => pass
+    let left = field.info.facts.items.len()
+    if left > 0:
+        left = run_fact(field.fact::[Range[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[Min[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[Max[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[Length[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[MinLength[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[MaxLength[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[ByteLength[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[Pattern[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[Email[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[Url[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[Uuid[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[OneOf[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[Unique[F]](), value, context, left)
+    if left > 0:
+        left = run_fact(field.fact::[Check[F]](), value, context, left)
+
+# Runs `rule` when the member holds it, and returns how many of the
+# member's facts are still unmatched.
+fn run_fact[F, R < Rule[F]](
+    rule: R?,
+    value: &F,
+    context: &mut ValidationContext,
+    left: usize,
+) -> usize:
+    match rule:
+        .Some(rule) =>
+            run_rule(&rule, value, context)
+            left - 1
+        .None => left
 
 fn run_rule[F, R < Rule[F]](rule: &R, value: &F, context: &mut ValidationContext) -> void:
     if context.begin():

@@ -1,0 +1,4 @@
+let fact_lookup_count: usize = 0
+
+pub fn fact_lookups() -> usize: fact_lookup_count
+
