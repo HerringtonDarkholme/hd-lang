@@ -10,7 +10,7 @@
 | External regex-engine comparison? | [rebar](external/rebar/README.md) | See its setup and runner |
 | Dynamic RC operations or conservative sites? | ownership cost gates below | `bash scripts/hd-tools.sh count-operations`; `bash scripts/hd-tools.sh conservative-sites` |
 
-The default timing set has seventeen representative workloads, including AWFY Havlak. `--quick` selects
+The default timing set has eighteen representative workloads, including AWFY Havlak and collision detection. `--quick` selects
 eight smoke workloads. Focused microdiagnostics remain available with `--only`
 or `--tag micro`, and do not extend default runs. The hd target is three minutes end to end. Input sizes are common across
 every language; reference languages may take longer or shorter.

@@ -1195,3 +1195,17 @@ js = "bench/programs/awfy-havlak/main.js"
 go = "bench/programs/awfy-havlak/main.go"
 rust = "bench/programs/awfy-havlak/main.rs"
 expected = "bench/programs/awfy-havlak/expected.out"
+
+[[cases]]
+name = "awfy-cd"
+audit = true
+tags = ["default", "alloc", "dispatch", "map"]
+quickInput = "250 aircraft, 200 published frames"
+fullInput = "250 aircraft, 200 published frames"
+quick = ["250"]
+full = ["250"]
+hd = "bench/programs/awfy-cd/main.hd"
+js = "bench/programs/awfy-cd/main.js"
+go = "bench/programs/awfy-cd/main.go"
+rust = "bench/programs/awfy-cd/main.rs"
+expected = "bench/programs/awfy-cd/expected.out"

@@ -450,7 +450,7 @@ mod benchmark_tests {
         let paths = super::benchmark_paths(&root)?;
         assert_eq!(
             paths.len(),
-            37,
+            38,
             "include the migration scope and explicit curated ownership inputs"
         );
         assert!(paths.windows(2).all(|pair| pair[0] < pair[1]));

@@ -1,0 +1,725 @@
+# Copyright (c) 2001-2010, Purdue University. All rights reserved.
+# Copyright (C) 2015 Apple Inc. All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#  * Redistributions of source code must retain the above copyright
+#    notice, this list of conditions and the following disclaimer.
+#  * Redistributions in binary form must reproduce the above copyright
+#    notice, this list of conditions and the following disclaimer in the
+#    documentation and/or other materials provided with the distribution.
+#  * Neither the name of the Purdue University nor the
+#    names of its contributors may be used to endorse or promote products
+#    derived from this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+# ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+# WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+# DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY
+# DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+# (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+# LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+# ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+# (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+# SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+# Port of AWFY JavaScript cd.js and SOM Vector at revision
+# 715573ac44d59a449eea593ceb3709fcb6b0cbf1. Full notices are in LICENSE.
+# Red-black links are non-owning arena indices; each live node remains an
+# individually boxed object. Removed slots are reused, and dropping the
+# owning array is iterative rather than following parent/child cycles.
+
+struct Vector[T]:
+    storage: List[T?] = []
+    first_index: usize = 0
+    last_index: usize = 0
+
+impl[T] Vector[T]:
+    fn at(&self, index: usize) -> T?:
+        if index >= self.storage.len(): .None else: self.storage[index]
+
+    fn append(&mut self, value: T) -> void:
+        if self.storage.is_empty() || self.last_index >= self.storage.len():
+            length := if self.storage.is_empty(): 10 else: self.storage.len() * 2
+            let mut replacement: List[T?] = [for _ in 0..length => .None]
+            for index in 0..self.storage.len():
+                replacement[index] = self.storage[index]
+            self.storage = replacement
+        self.storage[self.last_index] = .Some(value)
+        self.last_index += 1
+
+    fn size(&self) -> usize:
+        self.last_index - self.first_index
+
+    fn for_each(&self, callback: fn(T) -> void) -> void:
+        for index in self.first_index..self.last_index:
+            callback(self.storage[index].expect("occupied Vector slot"))
+
+trait Compare:
+    fn compare_to(&self, other: &Self) -> i32
+
+struct Vector2D:
+    x: f64
+    y: f64
+
+fn compare_numbers(a: f64, b: f64) -> i32:
+    if a == b:
+        return 0
+    if a < b:
+        return -1
+    if a > b:
+        return 1
+    if a == a: 1 else: -1
+
+impl Compare for Vector2D:
+    fn compare_to(&self, other: &Vector2D) -> i32:
+        result := compare_numbers(self.x, other.x)
+        if result != 0: result else: compare_numbers(self.y, other.y)
+
+impl Vector2D:
+    fn plus(&self, other: Vector2D) -> Vector2D:
+        Vector2D { x: self.x + other.x, y: self.y + other.y }
+    fn minus(&self, other: Vector2D) -> Vector2D:
+        Vector2D { x: self.x - other.x, y: self.y - other.y }
+
+struct Vector3D:
+    x: f64
+    y: f64
+    z: f64
+
+impl Vector3D:
+    fn plus(&self, other: Vector3D) -> Vector3D:
+        Vector3D { x: self.x + other.x, y: self.y + other.y, z: self.z + other.z }
+    fn minus(&self, other: Vector3D) -> Vector3D:
+        Vector3D { x: self.x - other.x, y: self.y - other.y, z: self.z - other.z }
+    fn dot(&self, other: Vector3D) -> f64:
+        self.x * other.x + self.y * other.y + self.z * other.z
+    fn squared_magnitude(&self) -> f64:
+        self.dot(*self)
+    fn magnitude(&self) -> f64:
+        self.squared_magnitude().sqrt()
+    fn times(&self, amount: f64) -> Vector3D:
+        Vector3D { x: self.x * amount, y: self.y * amount, z: self.z * amount }
+
+struct CallSign:
+    value: usize
+
+impl Compare for CallSign:
+    fn compare_to(&self, other: &CallSign) -> i32:
+        if self.value == other.value: 0 else if self.value < other.value: -1 else: 1
+
+struct Entry[K, V]:
+    key: K
+    value: V
+
+struct Node[K, V]:
+    key: K
+    value: V
+    left: usize = 0
+    right: usize = 0
+    parent: usize = 0
+    red: bool = true
+
+struct RedBlackTree[K, V]:
+    root: usize = 0
+    nodes: List[(*mut Node[K, V])?] = [.None]
+    free: List[usize] = []
+
+impl[K < Compare, V] RedBlackTree[K, V]:
+    fn node(&self, index: usize) -> *mut Node[K, V]:
+        self.nodes[index].expect("live red-black node")
+
+    fn red(&self, index: usize) -> bool:
+        index != 0 && self.node(index).red
+
+    fn minimum(&self, start: usize) -> usize:
+        let current = start
+        while self.node(current).left != 0:
+            current = self.node(current).left
+        current
+
+    fn successor(&self, index: usize) -> usize:
+        let x = index
+        if self.node(x).right != 0:
+            return self.minimum(self.node(x).right)
+        let y = self.node(x).parent
+        while y != 0 && x == self.node(y).right:
+            x = y
+            y = self.node(y).parent
+        y
+
+    fn find_node(&self, key: K) -> usize:
+        let current = self.root
+        while current != 0:
+            n := self.node(current)
+            comparison := key.compare_to(&n.key)
+            if comparison == 0:
+                return current
+            current = if comparison < 0: n.left else: n.right
+        0
+
+    fn get(&self, key: K) -> V?:
+        node := self.find_node(key)
+        if node == 0: .None else: .Some(self.node(node).value)
+
+    fn for_each(&self, callback: fn(Entry[K, V]) -> void) -> void:
+        if self.root == 0:
+            return
+        let current = self.minimum(self.root)
+        while current != 0:
+            n := self.node(current)
+            callback(Entry { key: n.key, value: n.value })
+            current = self.successor(current)
+
+    fn left_rotate(&mut self, x: usize) -> usize:
+        xn := self.node(x)
+        y := xn.right
+        yn := self.node(y)
+        xn.right = yn.left
+        if yn.left != 0:
+            self.node(yn.left).parent = x
+        yn.parent = xn.parent
+        if xn.parent == 0:
+            self.root = y
+        else if x == self.node(xn.parent).left:
+            self.node(xn.parent).left = y
+        else:
+            self.node(xn.parent).right = y
+        yn.left = x
+        xn.parent = y
+        y
+
+    fn right_rotate(&mut self, y: usize) -> usize:
+        yn := self.node(y)
+        x := yn.left
+        xn := self.node(x)
+        yn.left = xn.right
+        if xn.right != 0:
+            self.node(xn.right).parent = y
+        xn.parent = yn.parent
+        if yn.parent == 0:
+            self.root = x
+        else if y == self.node(yn.parent).left:
+            self.node(yn.parent).left = x
+        else:
+            self.node(yn.parent).right = x
+        xn.right = y
+        yn.parent = x
+        x
+
+    fn tree_insert(&mut self, key: K, value: V) -> (bool, usize, V?):
+        let y: usize = 0
+        let x = self.root
+        while x != 0:
+            y = x
+            n := self.node(x)
+            comparison := key.compare_to(&n.key)
+            if comparison < 0:
+                x = n.left
+            else if comparison > 0:
+                x = n.right
+            else:
+                old := n.value
+                n.value = value
+                return (false, 0, .Some(old))
+        z := box(Node { key, value, parent: y })
+        let index = self.nodes.len()
+        match self.free.pop():
+            .Some(reuse) =>
+                index = reuse
+                self.nodes[index] = .Some(z)
+            .None => self.nodes.push(.Some(z))
+        if y == 0:
+            self.root = index
+        else if key.compare_to(&self.node(y).key) < 0:
+            self.node(y).left = index
+        else:
+            self.node(y).right = index
+        (true, index, .None)
+
+    fn put(&mut self, key: K, value: V) -> V?:
+        let (is_new, x, old) = self.tree_insert(key, value)
+        if !is_new:
+            return old
+        while x != self.root && self.red(self.node(x).parent):
+            p := self.node(x).parent
+            g := self.node(p).parent
+            if p == self.node(g).left:
+                y := self.node(g).right
+                if self.red(y):
+                    self.node(p).red = false
+                    self.node(y).red = false
+                    self.node(g).red = true
+                    x = g
+                else:
+                    if x == self.node(p).right:
+                        x = p
+                        _ := self.left_rotate(x)
+                    parent := self.node(x).parent
+                    grandparent := self.node(parent).parent
+                    self.node(parent).red = false
+                    self.node(grandparent).red = true
+                    _ := self.right_rotate(grandparent)
+            else:
+                y := self.node(g).left
+                if self.red(y):
+                    self.node(p).red = false
+                    self.node(y).red = false
+                    self.node(g).red = true
+                    x = g
+                else:
+                    if x == self.node(p).left:
+                        x = p
+                        _ := self.right_rotate(x)
+                    parent := self.node(x).parent
+                    grandparent := self.node(parent).parent
+                    self.node(parent).red = false
+                    self.node(grandparent).red = true
+                    _ := self.left_rotate(grandparent)
+        self.node(self.root).red = false
+        .None
+
+    fn remove_fixup(&mut self, start: usize, parent: usize) -> void:
+        let x = start
+        let x_parent = parent
+        while x != self.root && !self.red(x):
+            if x == self.node(x_parent).left:
+                let w = self.node(x_parent).right
+                if self.red(w):
+                    self.node(w).red = false
+                    self.node(x_parent).red = true
+                    _ := self.left_rotate(x_parent)
+                    w = self.node(x_parent).right
+                if !self.red(self.node(w).left) && !self.red(self.node(w).right):
+                    self.node(w).red = true
+                    x = x_parent
+                    x_parent = self.node(x).parent
+                else:
+                    if !self.red(self.node(w).right):
+                        self.node(self.node(w).left).red = false
+                        self.node(w).red = true
+                        _ := self.right_rotate(w)
+                        w = self.node(x_parent).right
+                    self.node(w).red = self.node(x_parent).red
+                    self.node(x_parent).red = false
+                    if self.node(w).right != 0:
+                        self.node(self.node(w).right).red = false
+                    _ := self.left_rotate(x_parent)
+                    x = self.root
+                    x_parent = self.node(x).parent
+            else:
+                let w = self.node(x_parent).left
+                if self.red(w):
+                    self.node(w).red = false
+                    self.node(x_parent).red = true
+                    _ := self.right_rotate(x_parent)
+                    w = self.node(x_parent).left
+                if !self.red(self.node(w).right) && !self.red(self.node(w).left):
+                    self.node(w).red = true
+                    x = x_parent
+                    x_parent = self.node(x).parent
+                else:
+                    if !self.red(self.node(w).left):
+                        self.node(self.node(w).right).red = false
+                        self.node(w).red = true
+                        _ := self.left_rotate(w)
+                        w = self.node(x_parent).left
+                    self.node(w).red = self.node(x_parent).red
+                    self.node(x_parent).red = false
+                    if self.node(w).left != 0:
+                        self.node(self.node(w).left).red = false
+                    _ := self.right_rotate(x_parent)
+                    x = self.root
+                    x_parent = self.node(x).parent
+        if x != 0:
+            self.node(x).red = false
+
+    fn remove(&mut self, key: K) -> V?:
+        z := self.find_node(key)
+        if z == 0:
+            return .None
+        zn := self.node(z)
+        y := if zn.left == 0 || zn.right == 0: z else: self.successor(z)
+        yn := self.node(y)
+        x := if yn.left != 0: yn.left else: yn.right
+        let x_parent = yn.parent
+        if x != 0:
+            self.node(x).parent = yn.parent
+            x_parent = self.node(x).parent
+        if yn.parent == 0:
+            self.root = x
+        else if y == self.node(yn.parent).left:
+            self.node(yn.parent).left = x
+        else:
+            self.node(yn.parent).right = x
+        if y != z:
+            if !yn.red:
+                self.remove_fixup(x, x_parent)
+            yn.parent = zn.parent
+            yn.red = zn.red
+            yn.left = zn.left
+            yn.right = zn.right
+            if zn.left != 0:
+                self.node(zn.left).parent = y
+            if zn.right != 0:
+                self.node(zn.right).parent = y
+            if zn.parent != 0:
+                if self.node(zn.parent).left == z:
+                    self.node(zn.parent).left = y
+                else:
+                    self.node(zn.parent).right = y
+            else:
+                self.root = y
+        else if !yn.red:
+            self.remove_fixup(x, x_parent)
+        old := zn.value
+        self.nodes[z] = .None
+        self.free.push(z)
+        .Some(old)
+
+MIN_X := 0.0
+MIN_Y := 0.0
+MAX_X := 1000.0
+MAX_Y := 1000.0
+MIN_Z := 0.0
+MAX_Z := 10.0
+PROXIMITY_RADIUS := 1.0
+GOOD_VOXEL_SIZE := 2.0
+HORIZONTAL := Vector2D { x: GOOD_VOXEL_SIZE, y: 0.0 }
+VERTICAL := Vector2D { x: 0.0, y: GOOD_VOXEL_SIZE }
+AIRCRAFT := 250
+
+type MotionRef = *mut Motion
+type MotionGroup = *mut Vector[MotionRef]
+
+struct Motion:
+    callsign: CallSign
+    pos_one: Vector3D
+    pos_two: Vector3D
+
+impl Motion:
+    fn delta(&self) -> Vector3D:
+        self.pos_two.minus(self.pos_one)
+
+    fn find_intersection(&self, other: &Motion) -> Vector3D?:
+        init1 := self.pos_one
+        init2 := other.pos_one
+        vec1 := self.delta()
+        vec2 := other.delta()
+        radius := PROXIMITY_RADIUS
+        a := vec2.minus(vec1).squared_magnitude()
+        if a != 0.0:
+            b := 2.0 * init1.minus(init2).dot(vec1.minus(vec2))
+            c := -radius * radius + init2.minus(init1).squared_magnitude()
+            discr := b * b - 4.0 * a * c
+            if discr < 0.0:
+                return .None
+            v1 := (-b - discr.sqrt()) / (2.0 * a)
+            v2 := (-b + discr.sqrt()) / (2.0 * a)
+            if (
+                v1 <= v2
+                && (
+                    (v1 <= 1.0 && 1.0 <= v2)
+                    || (v1 <= 0.0 && 0.0 <= v2)
+                    || (0.0 <= v1 && v2 <= 1.0)
+                )
+            ):
+                v := if v1 <= 0.0: 0.0 else: v1
+                result1 := init1.plus(vec1.times(v))
+                result2 := init2.plus(vec2.times(v))
+                result := result1.plus(result2).times(0.5)
+                if (
+                    result.x >= MIN_X
+                    && result.x <= MAX_X
+                    && result.y >= MIN_Y
+                    && result.y <= MAX_Y
+                    && result.z >= MIN_Z
+                    && result.z <= MAX_Z
+                ):
+                    return .Some(result)
+            return .None
+        dist := init2.minus(init1).magnitude()
+        if dist <= radius: .Some(init1.plus(init2).times(0.5)) else: .None
+
+fn is_in_voxel(voxel: Vector2D, motion: MotionRef) -> bool:
+    if voxel.x > MAX_X || voxel.x < MIN_X || voxel.y > MAX_Y || voxel.y < MIN_Y:
+        return false
+    initial := motion.pos_one
+    final := motion.pos_two
+    vs := GOOD_VOXEL_SIZE
+    r := PROXIMITY_RADIUS / 2.0
+    vx := voxel.x
+    x0 := initial.x
+    xv := final.x - initial.x
+    vy := voxel.y
+    y0 := initial.y
+    yv := final.y - initial.y
+    let low_x = (vx - r - x0) / xv
+    let high_x = (vx + vs + r - x0) / xv
+    if xv < 0.0:
+        tmp := low_x
+        low_x = high_x
+        high_x = tmp
+    let low_y = (vy - r - y0) / yv
+    let high_y = (vy + vs + r - y0) / yv
+    if yv < 0.0:
+        tmp := low_y
+        low_y = high_y
+        high_y = tmp
+    (
+        (
+            (xv == 0.0 && vx <= x0 + r && x0 - r <= vx + vs)
+            || (
+                (low_x <= 1.0 && 1.0 <= high_x)
+                || (low_x <= 0.0 && 0.0 <= high_x)
+                || (0.0 <= low_x && high_x <= 1.0)
+            )
+        )
+        && (
+            (yv == 0.0 && vy <= y0 + r && y0 - r <= vy + vs)
+            || (
+                (low_y <= 1.0 && 1.0 <= high_y)
+                || (low_y <= 0.0 && 0.0 <= high_y)
+                || (0.0 <= low_y && high_y <= 1.0)
+            )
+        )
+        && (
+            xv == 0.0
+            || yv == 0.0
+            || (low_y <= high_x && high_x <= high_y)
+            || (low_y <= low_x && low_x <= high_y)
+            || (low_x <= low_y && high_y <= high_x)
+        )
+    )
+
+fn put_into_map(
+    voxel_map: &mut RedBlackTree[Vector2D, MotionGroup],
+    voxel: Vector2D,
+    motion: MotionRef,
+) -> void:
+    group := match voxel_map.get(voxel):
+        .Some(existing) => existing
+        .None =>
+            fresh := box(Vector::[MotionRef] {})
+            _ := voxel_map.put(voxel, fresh)
+            fresh
+    group.append(motion)
+
+fn recurse(
+    voxel_map: &mut RedBlackTree[Vector2D, MotionGroup],
+    seen: &mut RedBlackTree[Vector2D, bool],
+    next_voxel: Vector2D,
+    motion: MotionRef,
+) -> void:
+    # The published 200 frames have dx<0.11 and |dy|<0.21. Expanded
+    # candidate-origin intervals are <3.3, shorter than two grid steps.
+    # At most four voxels pass, so this original recursive method has
+    # at most five simultaneous activations and 1+8*4=33 calls per motion.
+    if !is_in_voxel(next_voxel, motion):
+        return
+    if seen.put(next_voxel, true).unwrap_or(false):
+        return
+    put_into_map(voxel_map, next_voxel, motion)
+    recurse(voxel_map, seen, next_voxel.minus(HORIZONTAL), motion)
+    recurse(voxel_map, seen, next_voxel.plus(HORIZONTAL), motion)
+    recurse(voxel_map, seen, next_voxel.minus(VERTICAL), motion)
+    recurse(voxel_map, seen, next_voxel.plus(VERTICAL), motion)
+    recurse(voxel_map, seen, next_voxel.minus(HORIZONTAL).minus(VERTICAL), motion)
+    recurse(voxel_map, seen, next_voxel.minus(HORIZONTAL).plus(VERTICAL), motion)
+    recurse(voxel_map, seen, next_voxel.plus(HORIZONTAL).minus(VERTICAL), motion)
+    recurse(voxel_map, seen, next_voxel.plus(HORIZONTAL).plus(VERTICAL), motion)
+
+fn voxel_hash(position: Vector3D) -> Vector2D:
+    x_div := i32(position.x / GOOD_VOXEL_SIZE)
+    y_div := i32(position.y / GOOD_VOXEL_SIZE)
+    let mut result = Vector2D { x: GOOD_VOXEL_SIZE * f64(x_div), y: GOOD_VOXEL_SIZE * f64(y_div) }
+    if position.x < 0.0:
+        result.x -= GOOD_VOXEL_SIZE
+    if position.y < 0.0:
+        result.y -= GOOD_VOXEL_SIZE
+    result
+
+fn draw_motion_on_voxel_map(
+    voxel_map: &mut RedBlackTree[Vector2D, MotionGroup],
+    motion: MotionRef,
+) -> void:
+    let mut seen = RedBlackTree::[Vector2D, bool] {}
+    recurse(voxel_map, &mut seen, voxel_hash(motion.pos_one), motion)
+
+fn reduce_collision_set(motions: Vector[MotionRef]) -> Vector[MotionGroup]:
+    let mut voxel_map = RedBlackTree::[Vector2D, MotionGroup] {}
+    motions.for_each(fn(motion): draw_motion_on_voxel_map(&mut voxel_map, motion))
+    let mut result = Vector::[MotionGroup] {}
+    voxel_map.for_each(fn(entry):
+        if entry.value.size() > 1:
+            result.append(entry.value)
+    )
+    result
+
+struct Collision:
+    aircraft_a: CallSign
+    aircraft_b: CallSign
+    position: Vector3D
+
+struct Aircraft:
+    callsign: CallSign
+    position: Vector3D
+
+struct CollisionDetector:
+    state: RedBlackTree[CallSign, Vector3D] = RedBlackTree::[CallSign, Vector3D] {}
+
+impl CollisionDetector:
+    fn handle_new_frame(*mut self, frame: Vector[Aircraft]) -> Vector[Collision]:
+        let mut motions = Vector::[MotionRef] {}
+        let mut seen = RedBlackTree::[CallSign, bool] {}
+        frame.for_each(fn(aircraft):
+            old_position := self.state.put(aircraft.callsign, aircraft.position)
+            new_position := aircraft.position
+            _ := seen.put(aircraft.callsign, true)
+            previous := old_position.unwrap_or(new_position)
+            motions.append(
+                box(
+                    Motion {
+                        callsign: aircraft.callsign,
+                        pos_one: previous,
+                        pos_two: new_position,
+                    },
+                ),
+            )
+        )
+        let mut to_remove = Vector::[CallSign] {}
+        self.state.for_each(fn(entry):
+            if !seen.get(entry.key).unwrap_or(false):
+                to_remove.append(entry.key)
+        )
+        to_remove.for_each(fn(key): _ := self.state.remove(key))
+        all_reduced := reduce_collision_set(motions)
+        let mut collisions = Vector::[Collision] {}
+        all_reduced.for_each(fn(reduced):
+            for i in 0..reduced.size():
+                motion1 := reduced.at(i).expect("occupied motion slot")
+                for j in i + 1..reduced.size():
+                    motion2 := reduced.at(j).expect("occupied motion slot")
+                    if (position := motion1.find_intersection(&*motion2)).is_some():
+                        collisions.append(
+                            Collision {
+                                aircraft_a: motion1.callsign,
+                                aircraft_b: motion2.callsign,
+                                position: position.expect("present intersection"),
+                            },
+                        )
+        )
+        collisions
+
+struct Simulator:
+    aircraft: Vector[CallSign]
+
+impl Simulator:
+    fn new(count: usize) -> Simulator:
+        let mut aircraft = Vector::[CallSign] {}
+        for index in 0..count:
+            aircraft.append(CallSign { value: index })
+        Simulator { aircraft }
+
+    fn simulate(&self, time: f64) -> Vector[Aircraft]:
+        let mut frame = Vector::[Aircraft] {}
+        let index: usize = 0
+        while index < self.aircraft.size():
+            frame.append(
+                Aircraft {
+                    callsign: self.aircraft.at(index).expect("occupied callsign slot"),
+                    position: Vector3D { x: time, y: time.cos() * 2.0 + f64(index) * 3.0, z: 10.0 },
+                },
+            )
+            frame.append(
+                Aircraft {
+                    callsign: self.aircraft.at(index + 1).expect("paired aircraft"),
+                    position: Vector3D { x: time, y: time.sin() * 2.0 + f64(index) * 3.0, z: 10.0 },
+                },
+            )
+            index += 2
+        frame
+
+fn cd(count: usize) -> usize:
+    simulator := Simulator::new(count)
+    detector := box(CollisionDetector {})
+    let collisions: usize = 0
+    for frame in 0..200:
+        time := f64(frame) / 10.0
+        collisions += detector.handle_new_frame(simulator.simulate(time)).size()
+    collisions
+
+fn verify_result(actual: usize, count: usize) -> bool:
+    match count:
+        1000 => actual == 14484
+        500 => actual == 14484
+        250 => actual == 10830
+        200 => actual == 8655
+        100 => actual == 4305
+        10 => actual == 390
+        2 => actual == 42
+        _ => false
+
+pub fn main() -> void $ Console:
+    collisions := cd(AIRCRAFT)
+    if !verify_result(collisions, AIRCRAFT):
+        panic("AWFY CD verification failed")
+    println(collisions)
+
+tests:
+    fn validate_tree(tree: &RedBlackTree[CallSign, usize], expected: usize) -> void:
+        if tree.root != 0:
+            assert(!tree.node(tree.root).red)
+        let mut pending: List[(usize, usize, usize)] = [(tree.root, 0, 0)]
+        let mut visited = [for _ in 0..tree.nodes.len() => false]
+        let height: usize? = .None
+        let count: usize = 0
+        while !pending.is_empty():
+            let (index, parent, black) = pending.pop().expect("queued tree node")
+            if index == 0:
+                match height:
+                    .None => height = .Some(black)
+                    .Some(value) => assert_equal(value, black)
+                continue
+            assert(!visited[index])
+            visited[index] = true
+            node := tree.node(index)
+            assert_equal(node.parent, parent)
+            if node.red:
+                assert(!tree.red(node.left))
+                assert(!tree.red(node.right))
+            next := black + (if node.red: 0 else: 1)
+            pending.push((node.left, index, next))
+            pending.push((node.right, index, next))
+            count += 1
+        assert_equal(count, expected)
+        let previous: usize? = .None
+        tree.for_each(fn(entry):
+            if (before := previous).is_some():
+                assert(entry.key.value > before.expect("previous key"))
+            previous = .Some(entry.key.value)
+        )
+
+    it("red-black insert, update, remove and slot reuse preserve invariants"):
+        let mut tree = RedBlackTree::[CallSign, usize] {}
+        for step in 0..509:
+            key := step * 83 % 509
+            assert(tree.put(CallSign { value: key }, key * 3).is_none())
+            validate_tree(&tree, step + 1)
+        assert_equal(tree.put(CallSign { value: 17 }, 999), .Some(51))
+        assert_equal(tree.put(CallSign { value: 17 }, 51), .Some(999))
+        validate_tree(&tree, 509)
+        for step in 0..509:
+            key := step * 127 % 509
+            assert_equal(tree.remove(CallSign { value: key }), .Some(key * 3))
+            validate_tree(&tree, 508 - step)
+        assert(tree.remove(CallSign { value: 17 }).is_none())
+        slots := tree.nodes.len()
+        for key in 0..73:
+            _ := tree.put(CallSign { value: key }, key)
+        assert_equal(tree.nodes.len(), slots)
+        validate_tree(&tree, 73)
+
+    it("published CD small-input collision totals"):
+        assert_equal(cd(2), 42)
+        assert_equal(cd(10), 390)
