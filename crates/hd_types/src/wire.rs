@@ -507,7 +507,7 @@ impl<'a> TableWriter<'a> {
                 self.row(tag::CONTEXT, &[row])
             }
             // A monomorphized body's marker argument: a finished type.
-            TyData::Canon(i) if i >= crate::CANON_MARKERS => self.row(tag::MARKER, &[u32::from(i)]),
+            TyData::Canon(i) if i >= crate::CANON_MARKERS => self.row(tag::MARKER, &[i]),
             // A cache entry holds finished types: inference variables are
             // solved before a body's facts are written, and the solver's
             // canonical variables live only in its memo keys.
@@ -728,8 +728,7 @@ impl Tables {
                     pool.list(&items?).0
                 }
                 tag::MARKER => {
-                    let i = u8::try_from(*words.first()?).ok();
-                    let i = i.filter(|&i| i >= crate::CANON_MARKERS)?;
+                    let i = Some(*words.first()?).filter(|&i| i >= crate::CANON_MARKERS)?;
                     pool.intern_ty(&TyData::Canon(i)).0
                 }
                 tag::ROW_TY => pool.intern_ty(&TyData::Row(RowId(row(0)?))).0,

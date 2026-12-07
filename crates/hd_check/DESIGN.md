@@ -1883,13 +1883,14 @@ A goal is canonicalized before any memo lookup (`canonicalize`):
 ```rust
 pub struct CanonGoal {
     pub kind: GoalKind,
-    pub n_vars: u8,          // placeholders; a goal with 255 or more is asked, never memoized
+    pub n_vars: u32,         // placeholders, each its own distinct variable
     pub trait_: DefId, pub self_ty: Ty, pub args: TyList,
 }
 ```
 
 `Canon(i)` is a global pool type, so a canonical goal holds no body-local
-type. Two bodies asking `List[?3]: Eq` and `List[?9]: Eq` produce the same
+type. The top 16 numbers, from `CANON_MARKERS`, are monomorphization
+markers, never a placeholder. Two bodies asking `List[?3]: Eq` and `List[?9]: Eq` produce the same
 key.
 
 | Scope | When | Memo | Key part |
@@ -2781,7 +2782,7 @@ on one run and fail on the next.
 | --- | --- | --- | --- |
 | proof depth | 64, fixed by the spec | heights (7.3) | `trait-resolution-depth` at the use, from bodies and headers |
 | body fuel | 2^24 steps per body | proof nodes, once per body (7.4) | see type checking §11.2 |
-| placeholders per goal | 255 | canonicalization | none: the goal is asked without the memo |
+| placeholders per goal | below `CANON_MARKERS` (2^32 - 16) | canonicalization | none: no pool of `u32` type indexes holds that many variables beside their placeholders; a goal past it answers `Overflow` |
 | candidates in one answer | none | | none needed: bounded by the impls that exist |
 
 **F-626-style blowups are bounded.** The solver writes nothing to the

@@ -316,7 +316,7 @@ pub trait ProgramEnv: LayoutEnv {
 /// The A1 class `REF` as a type argument: a reserved canonical
 /// placeholder (`hd_types::CANON_MARKERS`), which never occurs in a
 /// concrete instance otherwise.
-const CLASS_REF: u8 = hd_types::CANON_MARKERS;
+const CLASS_REF: u32 = hd_types::CANON_MARKERS;
 
 #[must_use]
 pub fn class_ref(pool: &InternPool) -> Ty {

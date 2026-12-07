@@ -22,12 +22,13 @@ pub struct Ty(pub u32);
 pub const ANON_SUM: AdtId = AdtId::Sum;
 
 /// The first canonical placeholder that is a marker type rather than a
-/// solver variable: monomorphization reserves `Canon(CANON_MARKERS)` and up
-/// for type arguments no source type spells (`hd_mono`'s `REF` class and
-/// open row), so a program's instance bodies hold them as ordinary types
-/// and a cache entry stores them (`wire`). The solver's placeholders, which
-/// only its memo keys hold, number from 0.
-pub const CANON_MARKERS: u8 = 0xF0;
+/// solver variable: monomorphization reserves `Canon(CANON_MARKERS)` and up,
+/// the top 16 numbers, for type arguments no source type spells
+/// (`hd_mono`'s `REF` class and open row), so a program's instance bodies
+/// hold them as ordinary types and a cache entry stores them (`wire`). The
+/// solver's placeholders, which only its memo keys hold, number from 0, one
+/// per distinct variable of a goal, and stop below the markers (#2846).
+pub const CANON_MARKERS: u32 = u32::MAX - 0xF;
 
 /// A declared type, or an anonymous shape with no declaration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -424,7 +425,7 @@ pub enum TyData {
     /// Internal, no spec form: a canonical placeholder of the solver
     /// (`crates/hd_check/DESIGN.md` (trait solver) §2.2), or, from
     /// [`CANON_MARKERS`] up, a monomorphization marker.
-    Canon(u8),
+    Canon(u32),
     /// A requirement row in a row parameter's argument slot
     /// (`req.row.parameter`, `req.row.definition`): an explicit
     /// `f::[$ Db]`, or the row a call solved for `$R`.
@@ -1807,7 +1808,7 @@ impl<'a> Types<'a> {
                 meta::HAS_REF | meta::level(self.meta_of(*inner)),
             ),
             TyData::Infer(v) => (T::Infer, v.raw(), meta::HAS_INFER),
-            TyData::Canon(i) => (T::Canon, u32::from(*i), meta::HAS_CANON),
+            TyData::Canon(i) => (T::Canon, *i, meta::HAS_CANON),
             TyData::Row(r) => (T::RowTy, r.0, meta::level(self.row_meta(*r))),
             TyData::Context(r) => (T::Context, r.0, meta::level(self.row_meta(*r))),
         };
@@ -2191,8 +2192,7 @@ impl<'a> Types<'a> {
                 counted: true,
             },
             PoolTag::Infer => TyData::Infer(InferVar::from_raw(d)),
-            // The word holds the `u8` that `TyData::Canon` was interned with.
-            PoolTag::Canon => TyData::Canon(d.to_le_bytes()[0]),
+            PoolTag::Canon => TyData::Canon(d),
             PoolTag::RowTy => TyData::Row(RowId(d)),
             PoolTag::Context => TyData::Context(RowId(d)),
             PoolTag::List | PoolTag::Row | PoolTag::Deps => unreachable!("not a type index"),
@@ -3542,6 +3542,8 @@ mod tests {
                 counted: false,
             },
             TyData::Canon(2),
+            TyData::Canon(300),
+            TyData::Canon(crate::CANON_MARKERS),
         ];
         for f in forms {
             let t = p.intern_ty(&f);
