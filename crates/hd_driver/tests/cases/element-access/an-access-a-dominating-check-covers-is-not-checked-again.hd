@@ -1,0 +1,46 @@
+# @dump: wat
+# @build: wasmtime release
+# #2882: in release, an element access whose list and index an identical
+# earlier check covers, on every path to it, is not checked again
+# (`hd_opt::prove`'s dominated checks): a read then a write, a write then
+# a read, a compound assignment, an access in an arm after one before
+# it, and a read then a write in a loop's body, each one check. `get`
+# runs in a call, which may change the list, so the index after it keeps
+# its check.
+pub fn read_write(xs: List[i64], j: usize) -> i64:
+    let mut ys = xs
+    c := ys[j]
+    ys[j] = 0
+    c + ys[0]
+
+pub fn write_read(xs: List[i64], j: usize) -> i64:
+    let mut ys = xs
+    ys[j] = 5
+    ys[j] * 2
+
+pub fn compound(xs: List[i64], j: usize) -> i64:
+    let mut ys = xs
+    ys[j] += 1
+    ys[0]
+
+pub fn in_arm(xs: List[i64], j: usize, c: bool) -> i64:
+    let mut ys = xs
+    v := ys[j]
+    if c:
+        ys[j] = v + 1
+    ys[0]
+
+pub fn each(xs: List[i64], n: usize) -> i64:
+    let mut ys = xs
+    let s = 0i64
+    for j in 0..n:
+        c := ys[j]
+        ys[j] = 0
+        s += c
+    s
+
+pub fn get_index(xs: List[i64], j: usize) -> i64:
+    let mut ys = xs
+    v := ys.get(j).unwrap_or(0)
+    ys[j] = v
+    ys[0]

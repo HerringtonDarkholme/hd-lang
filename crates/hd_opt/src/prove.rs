@@ -20,6 +20,10 @@
 //!   release, a masked index `y & (xs.len() - 1)` behind a test that the
 //!   length is above zero.
 //!
+//! In release, an access whose list and index an identical dominating
+//! check covers, nothing on the way changing either ([`dominated`],
+//! #2882).
+//!
 //! In release, a loop that writes no memory then reads each load through
 //! a reference once before it, and loses each `if i >= n: panic` guard its
 //! test decides ([`loop_loads`], #2368).
@@ -39,6 +43,7 @@ use hd_tir::ir::{
 use hd_tir::own::ElementChecks;
 use hd_types::{Prim, Ty};
 
+mod dominated;
 mod load_reuse;
 mod loop_loads;
 mod places;
@@ -102,8 +107,12 @@ pub fn run(b: &mut Body, cx: &dyn Cx, release: bool) -> Result<(), String> {
     }
     let mut proven = Vec::new();
     let mut headers = Vec::new();
-    let facts = b.tags.contains(&Tag::Loop).then(|| BodyFacts::new(b));
+    let dominated = release && dominated::candidates(b);
+    let facts = (dominated || b.tags.contains(&Tag::Loop)).then(|| BodyFacts::new(b));
     if let Some(f) = &facts {
+        if dominated {
+            proven.extend(dominated::proofs(b, &f.topo, &f.nest, &f.awaits));
+        }
         for l in (0..b.len()).filter(|&l| b.tags[l] == Tag::Loop) {
             let sub = f.topo.sub[l];
             if f.awaits[sub as usize] {

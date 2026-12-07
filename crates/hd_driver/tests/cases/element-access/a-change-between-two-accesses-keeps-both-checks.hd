@@ -1,0 +1,62 @@
+# @dump: wat
+# @build: wasmtime release
+# #2882: a check covers a later access of the same list and index only
+# while neither changes and it runs on every path to it. A push, a pop,
+# an insert or a reassignment of the list between the two accesses, a
+# changed or another index, a check only in an arm, and a check before a
+# loop for an access in its body each keep both checks.
+pub fn pushed(xs: List[i64], j: usize) -> i64:
+    let mut ys = xs
+    c := ys[j]
+    ys.push(1)
+    ys[j] = c
+    ys[0]
+
+pub fn popped(xs: List[i64], j: usize) -> i64:
+    let mut ys = xs
+    c := ys[j]
+    let _ = ys.pop()
+    ys[j] = c
+    ys[0]
+
+pub fn inserted(xs: List[i64], j: usize) -> i64:
+    let mut ys = xs
+    c := ys[j]
+    ys.insert(0, 7)
+    ys[j] = c
+    ys[0]
+
+pub fn reassigned(xs: List[i64], zs: List[i64], j: usize) -> i64:
+    let mut ys = xs
+    c := ys[j]
+    ys = zs
+    ys[j] = c
+    ys[0]
+
+pub fn changed(xs: List[i64], j: usize) -> i64:
+    let mut ys = xs
+    let k = j
+    c := ys[k]
+    k = k + usize(c)
+    ys[k] = c
+    ys[0]
+
+pub fn other(xs: List[i64], j: usize, k: usize) -> i64:
+    let mut ys = xs
+    c := ys[j]
+    ys[k] = c
+    ys[0]
+
+pub fn arm_only(xs: List[i64], j: usize, c: bool) -> i64:
+    let mut ys = xs
+    if c:
+        ys[j] = 1
+    ys[j]
+
+pub fn before_loop(xs: List[i64], j: usize, n: usize) -> i64:
+    let mut ys = xs
+    let s = ys[j]
+    for _ in 0..n:
+        s += ys[j]
+        ys.push(s)
+    s
