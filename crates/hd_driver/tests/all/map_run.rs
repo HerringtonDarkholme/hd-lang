@@ -494,3 +494,30 @@ fn known_length_list_map_materialization_never_grows_at_1k_and_10k()
     }
     Ok(())
 }
+
+/// Count automatic rehash entries rather than elapsed time. An unreserved
+/// control must grow; reserved insertion at tenfold width must never grow.
+#[test]
+fn map_capacity_and_reserve_prevent_rehash_at_1k_and_10k() -> Result<(), Box<dyn std::error::Error>>
+{
+    for n in [1_000, 10_000] {
+        for setup in ["empty", "capacity", "reserve", "removed", "shared"] {
+            let main = include_str!("../std_rt/map_capacity_work.hd")
+                .replace("SIZE := 1000", &format!("SIZE := {n}"))
+                .replace("__MODE__", setup);
+            let wasm = count_sites(
+                &wasm_of(&main),
+                &|name| name.split('#').next() == Some("rt:map_grow"),
+                true,
+            );
+            let (out, grows) = runtime_work(&format!("reserve-{n}-{setup}"), wasm)?;
+            assert_eq!(out, format!("{n}\n"));
+            if setup == "empty" {
+                assert!(grows > 0, "control must exercise automatic rehash");
+            } else {
+                assert_eq!(grows, 0, "{setup} at n={n}");
+            }
+        }
+    }
+    Ok(())
+}

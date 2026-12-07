@@ -3411,6 +3411,10 @@ lang/references/dependent-results/conflicts-through-aliases/a-shared-element-par
 lang/references/dependent-results/conflicts-through-aliases/a-shared-element-parameter-panics-a-closure-element-store.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.conflict
 lang/references/dependent-results/conflicts-through-aliases/a-shared-element-parameter-panics-a-top-level-element-store.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.conflict
 std/collections/map-methods/map-is-empty.hd	runtime	accept	std/collections.md#r-std-collections.map.is-empty
+std/collections/map-methods/map-with-capacity.hd	runtime	accept	std/collections.md#r-std-collections.map.with-capacity
+std/collections/map-methods/map-reserve.hd	runtime	accept	std/collections.md#r-std-collections.map.reserve
+std/collections/map-methods/map-capacity-overflow.hd	runtime	panic:heap-exhausted	std/collections.md#r-std-collections.map.reserve-overflow
+std/collections/map-methods/map-reserve-overflow.hd	runtime	panic:heap-exhausted	std/collections.md#r-std-collections.map.reserve-overflow
 std/testing/property-tests/choices-choose.hd	runtime	accept	std/testing.md#r-std-testing.choices.choose.empty
 std/text/more-string-methods/string-more-methods.hd	runtime	accept	std/text.md#more-string-methods
 std/text/joining-and-building/text-join-builder.hd	runtime	accept	std/text.md#joining-and-building

@@ -1,0 +1,9 @@
+# @dump: wat
+# @helpers: map_rehash
+# Capacity is rounded once; rehash shares automatic growth's cached-hash
+# move walk and first makes shared storage unique.
+fn reserved(capacity: usize) -> Map[string, usize]:
+    Map::with_capacity(capacity)
+
+fn reserve(items: &mut Map[string, usize], additional: usize) -> void:
+    items.reserve(additional)

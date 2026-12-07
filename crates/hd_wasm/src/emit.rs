@@ -4239,6 +4239,39 @@ impl Em<'_, '_, '_> {
             }
             // std's list changes through a reference (`emit/list.rs`).
             "list_truncate" | "list_extend" | "list_reserve" => self.list_ref_change(key, args),
+            "map_capacity" => {
+                self.comp(args[0], 0)?;
+                self.f.op(I::I32Load(mem(HEAP, 0, 2)));
+                let table = self.f.local(Val::I32);
+                self.f.set(table);
+                // Tombstones occupy dense entry slots until a rehash. As in
+                // hashbrown, capacity is len plus the available growth room.
+                self.f.get(table);
+                self.f.op(I::I32Load(mem(HEAP, crate::map::LIVE, 2)));
+                self.f.get(table);
+                self.f.op(I::I32Load(mem(HEAP, crate::map::CAP, 2)));
+                self.f.op(I::I32Add);
+                self.f.get(table);
+                self.f.op(I::I32Load(mem(HEAP, crate::map::USED, 2)));
+                self.f.op(I::I32Sub);
+                self.store(i)
+            }
+            "map_rehash" => {
+                let at = self.f.local(Val::I32);
+                self.comp(args[0], 0)?;
+                self.f.set(at);
+                let mt = self.cx().reference(self.ty_of(args[0])).map(|(t, _)| t);
+                // ruled out: the intrinsic signature requires a reference.
+                let mt = required(mt, "map_rehash has a reference receiver");
+                let (_, _, entry) = self.entry(mt)?;
+                self.f.get(at);
+                self.f.get(at);
+                self.f.op(I::I32Load(mem(HEAP, 0, 2)));
+                self.push(args[1])?;
+                self.f.helper(Helper::MapRehash { entry });
+                self.f.op(I::I32Store(mem(HEAP, 0, 2)));
+                Ok(())
+            }
             // std's map cursor step closure (`emit/iter.rs`).
             "map_steps" => self.map_iter(i, args[0]),
             "bytes_len" => {

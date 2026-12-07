@@ -4,11 +4,26 @@ use std.meta.inline
 use std.collections.list.{before, list_reserve}
 use std.ops.FnMut
 use std.iter.MapEntries
+use std.rt
 
 # The std `Map` methods (spec/std/collections.md#core-list-and-map-methods,
 # spec/std/collections.md#map-methods). `keys` and `values` copy into new
 # lists, so a later change to the map does not show in them.
 impl[K < Eq & Hash, V] Map[K, V]:
+    ## Returns an empty map with room for at least `capacity` entries before growing.
+    ## See [std-collections.map.with-capacity](../../../spec/std/collections.md#r-std-collections.map.with-capacity).
+    pub fn with_capacity(capacity: usize) -> Map[K, V]:
+        let mut items: Map[K, V] = {}
+        map_rehash(&mut items, capacity)
+        items
+
+    ## Reserves room for `additional` new entries, leaving other copies unchanged.
+    ## See [std-collections.map.reserve](../../../spec/std/collections.md#r-std-collections.map.reserve).
+    pub fn reserve(&mut self, additional: usize) -> void:
+        minimum := rt.collection_capacity_sum(self.len(), additional)
+        if minimum > map_capacity(self):
+            map_rehash(self, minimum)
+
     ## Returns the number of entries.
     ## See [std-collections.core.methods](../../../spec/std/collections.md#r-std-collections.core.methods).
     @intrinsic("map_len")
@@ -146,3 +161,12 @@ impl[K < Eq & Hash, V] Map[K, V]:
     pub fn clear(&mut self) -> void:
         if self.len() != 0:
             *self = {}
+
+# Policy stays in hd; table layout and cached hashes stay in the backend.
+@intrinsic("map_capacity")
+fn map_capacity[K < Eq & Hash, V](items: &Map[K, V]) -> usize:
+    0
+
+@intrinsic("map_rehash")
+fn map_rehash[K < Eq & Hash, V](items: &mut Map[K, V], minimum: usize) -> void:
+    pass

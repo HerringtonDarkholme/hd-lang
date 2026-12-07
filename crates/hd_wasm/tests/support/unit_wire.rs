@@ -884,6 +884,7 @@ pub fn round_trip_records() {
     });
     check(&Helper::MapPut { entry: s(11) });
     check(&Helper::MapGrow { entry: s(11) });
+    check(&Helper::MapRehash { entry: s(11) });
     check(&Helper::MapUnique { entry: s(11) });
     check(&Helper::MapSlotNext);
     check(&Helper::DynSlot {
