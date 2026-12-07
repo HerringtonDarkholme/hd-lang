@@ -8,6 +8,13 @@ file: source.json
 run: hd build --release --engine wasmtime
 file: build/release/guest_profile.cwasm
 run: hd build/release/guest_profile.cwasm --engine wasmtime --profile=native.json
+exit: 101
+stderr: error: this native image was built without the checks that `--time-limit` and `--profile` need; run it with `hd run --release` from its package, which builds one with them, or from a `--format wasm` build
+no-file: native.json
+run: hd build/release/guest_profile.cwasm --engine wasmtime --time-limit=10s
+exit: 101
+stderr: error: this native image was built without the checks that `--time-limit` and `--profile` need; run it with `hd run --release` from its package, which builds one with them, or from a `--format wasm` build
+run: hd run --release --engine wasmtime --profile=native.json
 stdout: profiled
 file: native.json
 run: hd build --release --format wasm --engine wasmtime

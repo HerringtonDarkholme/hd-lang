@@ -154,6 +154,7 @@ hd build/debug/greeter.wasm --cap Console=false   # refused before it starts: 10
 20. r[cli.native.standalone] A native artifact contains its host and source-position metadata and requires no original source checkout to run.
 21. r[cli.native.compatibility] An unloadable native artifact, including a Wasmtime-version or CPU-target mismatch, fails with a rebuild error suggesting `hd build --release` or portable `--format wasm` output.
 22. r[cli.native.release-flag] `hd FILE.cwasm` rejects `--release`, because the native artifact already determines its release behavior.
+23. r[cli.native.no-checks] A `.cwasm` artifact that `hd build --release` wrote has no checks for a time limit or a profile's samples. `hd FILE.cwasm` with `--time-limit` or `--profile` is then an error, with status 101, before the program starts. Its message says the image was built without the checks that `--time-limit` and `--profile` need. It suggests `hd run --release` from the package, or a `--format wasm` build.
 
 > **Why.** Native output pays compilation cost at build or installation time.
 > Portable Wasm remains available for other engines and machines.
@@ -175,12 +176,12 @@ Wasmtime can record guest stacks while a program runs:
 ```sh
 hd run --release --engine wasmtime --profile
 hd src/main.hd --engine wasmtime --profile=cpu.json
-hd build/release/app.cwasm --engine wasmtime --profile=cpu.json
+hd build/release/app.wasm --engine wasmtime --profile=cpu.json
 ```
 
 1. r[cli.sampling.run] `hd run --profile[=FILE]` and `hd FILE --profile[=FILE]` record Wasmtime guest stack samples in Firefox profiler JSON.
 2. r[cli.sampling.output] With no joined path, the output is `profile.json` in the working directory; `--profile=FILE` chooses FILE.
-3. r[cli.sampling.names] Profiles retain hd function names in dev, release, portable Wasm, and native `.cwasm` programs.
+3. r[cli.sampling.names] Profiles retain hd function names in dev, release, and portable Wasm programs, and in the native program `hd run --release --engine wasmtime --profile` builds. A `.cwasm` that `hd build --release` wrote is not profiled, by [`cli.native.no-checks`](#r-cli.native.no-checks).
 4. r[cli.sampling.node] Selecting Node with `--profile` is an error that suggests `--engine wasmtime`, with status 101.
 5. r[cli.sampling.arguments] `--profile` consumes no following word; arguments after `--` remain program arguments.
 6. r[cli.sampling.empty-path] `--profile=` is an error with status 101.

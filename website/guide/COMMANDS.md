@@ -371,12 +371,14 @@ Each message names its code, and the rule IDs it cites are in the specification.
 
 On Wasmtime, `--profile[=FILE]` writes guest stack samples as Firefox
 profiler JSON, with hd function names. It defaults to `profile.json` in
-the working directory. Release and prebuilt `.cwasm` programs keep names.
+the working directory. Release programs keep names. A `.cwasm` from
+`hd build --release` has no sampling checks: it refuses `--profile` and
+`--time-limit` with status 101, so profile it through `hd run --release`.
 
 ```sh
 hd run --release --engine wasmtime --profile=cpu.json -- -n 'reduce range(1000000) as $i (0; . + $i)'
 hd src/main.hd --engine wasmtime --profile
-hd build/release/app.cwasm --engine wasmtime --profile=cpu.json
+hd build/release/app.wasm --engine wasmtime --profile=cpu.json   # a --format wasm build
 ```
 
 Load the JSON into Firefox Profiler to inspect sampled stacks. Sampling
