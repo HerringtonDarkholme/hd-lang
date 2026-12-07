@@ -242,6 +242,40 @@ fn a_drop_under_its_flag_leaves_its_place_empty_on_both_arms() -> Result<(), Str
     Ok(())
 }
 
+/// `v := make()`, its drop flag `f` set, then `if <f, or c when not
+/// `flag`>: [drop v]`: a value's hold follows its flag as a local's does.
+fn flagged_value(flag: bool) -> Result<Body, String> {
+    let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
+    let root = b.open_block();
+    let c = b.local(Ty::BOOL, Symbol::from_raw(0), local_flags::PARAM, N);
+    let f = b.local(Ty::BOOL, Symbol::from_raw(2), local_flags::ASSIGNED, N);
+    let made = call(&mut b, 10, &[], PAIR);
+    let at = b.place(&Place {
+        root: PlaceRoot::Value(made),
+        proj: vec![],
+    });
+    b.emit(Tag::FlagSet, at, f.raw(), Ty::VOID, N);
+    let cond = b.get(if flag { f } else { c }, Ty::BOOL, N);
+    let blk = b.open_block();
+    b.emit(Tag::Drop, at, 0, Ty::VOID, N);
+    let then = b.close_block(blk, None, Ty::VOID, N);
+    let arms = b.refs_record(&[then, Ref(crate::ir::NONE)]);
+    b.emit(Tag::If, cond.0, arms, Ty::VOID, N);
+    let root = b.close_block(root, None, Ty::VOID, N);
+    elaborated(b, root)
+}
+
+#[test]
+fn a_value_dropped_under_its_flag_is_not_owned_on_either_arm() -> Result<(), String> {
+    assert_eq!(balance(&flagged_value(true)?), Vec::<String>::new());
+    let errors = balance(&flagged_value(false)?);
+    assert!(
+        errors.len() == 1 && errors[0].contains("is still owned where its sub-body ends"),
+        "{errors:?}"
+    );
+    Ok(())
+}
+
 /// `loop: if c: [drop x; <end>]`, `<end>` a `Return`, a `Break` of the
 /// loop or a `Continue` of it, then `Continue` at the loop's end: the
 /// drop leaves the loop unless `<end>` goes round again, or a statement

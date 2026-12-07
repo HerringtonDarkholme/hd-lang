@@ -2077,29 +2077,49 @@ impl Body {
     pub fn cancel_releases(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
         self.cancel.iter().flat_map(move |&(at, blk)| {
             let mut out = Vec::new();
-            let mut stack = vec![(blk, true)];
-            while let Some((blk, top)) = stack.pop() {
-                for &s in self.record(self.data[blk as usize][0]) {
-                    let ([a, w], tag) = (self.data[s as usize], self.tags[s as usize]);
-                    if tag == Tag::Release && top {
-                        out.push((at, a));
-                    } else if tag == Tag::Drop && !top && w == crate::own::CANCELLED {
-                        out.extend(Some(self.view(a).root).and_then(|r| match r {
-                            Root::Value(v) => Some((at, v)),
-                            _ => None,
-                        }));
-                    } else if tag == Tag::If {
-                        stack.extend(
-                            self.record(w)
-                                .iter()
-                                .filter(|&&x| x != NONE)
-                                .map(|&x| (x, false)),
-                        );
-                    }
+            self.released_by(blk, &mut out);
+            out.into_iter().map(move |v| (at, v))
+        })
+    }
+
+    /// The values cancelling at point `at` releases ([`Body::cancel_releases`]
+    /// of its one cancel block). Cost: the block's statements and those of
+    /// the guards in it.
+    #[must_use]
+    pub fn released_at(&self, at: u32) -> Vec<u32> {
+        let mut out = Vec::new();
+        if let Some(blk) = self.cancel_block(at) {
+            self.released_by(blk, &mut out);
+        }
+        out
+    }
+
+    /// The values cancel block `blk` releases, onto `out`.
+    fn released_by(&self, blk: u32, out: &mut Vec<u32>) {
+        if self.tags.get(blk as usize) != Some(&Tag::Block) {
+            return;
+        }
+        let mut stack = vec![(blk, true)];
+        while let Some((blk, top)) = stack.pop() {
+            for &s in self.record(self.data[blk as usize][0]) {
+                let ([a, w], tag) = (self.data[s as usize], self.tags[s as usize]);
+                if tag == Tag::Release && top {
+                    out.push(a);
+                } else if tag == Tag::Drop && !top && w == crate::own::CANCELLED {
+                    out.extend(match self.view(a).root {
+                        Root::Value(v) => Some(v),
+                        _ => None,
+                    });
+                } else if tag == Tag::If {
+                    stack.extend(
+                        self.record(w)
+                            .iter()
+                            .filter(|&&x| x != NONE)
+                            .map(|&x| (x, false)),
+                    );
                 }
             }
-            out
-        })
+        }
     }
 
     /// The parameter local whose ownership value `v` is (an

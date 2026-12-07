@@ -2849,7 +2849,7 @@ impl<'a> Balance<'a> {
 
     /// Arm `blk` of `If` `x`: when `x` tests a drop flag and `blk` is the
     /// arm it is clear on, the flag's move path holds nothing there: all of
-    /// its local, or the part slots under its path.
+    /// its local or value, or the part slots under its path.
     fn flag_clear(&mut self, x: u32, blk: u32, st: &mut Set) {
         let b = self.b;
         let [c, w] = b.data[x as usize];
@@ -2873,23 +2873,36 @@ impl<'a> Balance<'a> {
             return;
         };
         let view = b.view(word);
-        let Some(l) = view.local() else {
-            return;
+        // The slot key of the path's root, and its type.
+        let (key, ty) = match (view.local(), view.value()) {
+            (Some(l), _) => (u32_of(b.len()) + l, b.local_ty[l as usize]),
+            (_, Some(v)) if (v as usize) < b.len() => (v, b.ty[v as usize]),
+            _ => return,
         };
-        let l = l as usize;
-        if view.whole() {
-            self.set_full(st, l, false);
-            return;
-        }
-        let path = &b.extra[view.from as usize..view.to as usize];
-        for s in self.part_slots(u32_of(b.len() + l)) {
-            let slot = b.view(self.slots.word[s as usize]);
-            if b.extra[slot.from as usize..slot.to as usize].starts_with(path) {
-                self.put_held(st, s, false);
+        let k = if view.local().is_some() {
+            NONE
+        } else {
+            self.num[key as usize]
+        };
+        if !view.whole() {
+            let path = &b.extra[view.from as usize..view.to as usize];
+            for s in self.part_slots(key) {
+                let slot = b.view(self.slots.word[s as usize]);
+                if b.extra[slot.from as usize..slot.to as usize].starts_with(path) {
+                    self.put_held(st, s, false);
+                }
+            }
+            if self.rest(key, ty, st) {
+                return;
             }
         }
-        if !self.rest(u32_of(b.len() + l), b.local_ty[l], st) {
-            self.set_full(st, l, false);
+        match view.local() {
+            Some(l) => self.set_full(st, l as usize, false),
+            None if k != NONE => {
+                self.put(st, 0, k, false);
+                self.hold_parts(st, key, false);
+            }
+            None => {}
         }
     }
 
@@ -2903,15 +2916,8 @@ impl<'a> Balance<'a> {
     /// every value owned there has a `Release` in its cancel block, and
     /// every local that may hold a value is in the exit set.
     fn at_point(&mut self, x: u32, st: &Set) {
-        let b = self.b;
-        let blk = b
-            .cancel_block(x)
-            .filter(|&c| b.tags.get(c as usize) == Some(&Tag::Block));
-        let list = blk.map_or(&[][..], |c| b.record(b.data[c as usize][0]));
-        let mut released: Vec<u32> = list
-            .iter()
-            .filter_map(|&s| b.data.get(s as usize).map(|d| d[0]))
-            .collect();
+        // Its `Release`s, or once elaborated, its guarded `Drop`s.
+        let mut released = self.b.released_at(x);
         released.sort_stable();
         for position in 0..self.domains[self.domain].values.len() {
             charge(1);
