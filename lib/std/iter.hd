@@ -6,7 +6,7 @@ use std.rt.{ByteBuffer, Ptr, address_of, char_width, write_char_sized}
 # std.iter: user-defined cursors and lazy, named adapter values.
 use std.ops.FnMut
 use std.num.Num
-use std.cmp.{Ord, Ordering}
+use std.cmp.{Ord, Ordering, PartialOrd}
 
 ## A cursor that yields its next item, or None when exhausted.
 pub trait Iterator[T < ?Copy] < ?Copy:
@@ -199,6 +199,218 @@ pub trait Iterator[T < ?Copy] < ?Copy:
     fn collect[C < ?Copy & FromIterator[T]](self) -> C:
         C::from_iter(self)
 
+    # Rust Iterator parity (#2873).
+    ## Yields the first item, then every `step`th item after it; a zero `step` panics.
+    ## See [std-iter.step-by](../../spec/std/iter.md#r-std-iter.step-by).
+    fn step_by(self, step: usize) -> StepBy[Self, T]:
+        if step == 0:
+            panic("step_by needs a positive step")
+        StepBy { source: self, skip: step - 1, first: true }
+
+    ## Yields the items of `self` until its first `.None`, and `.None` from then on.
+    ## See [std-iter.fuse](../../spec/std/iter.md#r-std-iter.fuse).
+    fn fuse(self) -> Fuse[Self, T]:
+        Fuse { source: self, done: false }
+
+    ## Yields `step(&mut state, item)` for each item until a step returns `.None`.
+    ## See [std-iter.scan](../../spec/std/iter.md#r-std-iter.scan).
+    fn scan[S, U < ?Copy, F < FnMut(&mut S, T) -> U?](
+        self,
+        initial: S,
+        step: F,
+    ) -> Scan[Self, T, S, U, F]:
+        Scan { source: self, state: initial, step: step }
+
+    ## Skips items while `skip` accepts them, then yields every item from the first one it rejects.
+    ## See [std-iter.skip-while](../../spec/std/iter.md#r-std-iter.skip-while).
+    fn skip_while[F < FnMut(&T) -> bool](self, skip: F) -> SkipWhile[Self, T, F]:
+        SkipWhile { source: self, skip: skip, skipping: true }
+
+    ## Yields `transform(item)` while it is `.Some`.
+    ## See [std-iter.map-while](../../spec/std/iter.md#r-std-iter.map-while).
+    fn map_while[U < ?Copy, F < FnMut(T) -> U?](self, transform: F) -> MapWhile[Self, T, U, F]:
+        MapWhile { source: self, transform: transform }
+
+    ## Yields the items of `self`, calling `observe` with a reference to each first.
+    ## See [std-iter.inspect](../../spec/std/iter.md#r-std-iter.inspect).
+    fn inspect[F < FnMut(&T) -> void](self, observe: F) -> Inspect[Self, T, F]:
+        Inspect { source: self, observe: observe }
+
+    ## The item `n` places ahead, consuming it and the items before it; `.None` when fewer remain.
+    ## See [std-iter.nth](../../spec/std/iter.md#r-std-iter.nth).
+    fn nth(&mut self, n: usize) -> T?:
+        let left = n
+        while left > 0:
+            match self.next():
+                .Some(_) => left -= 1
+                .None => return .None
+        self.next()
+
+    ## The least item by `compare`, the first of equal ones, or `.None`.
+    ## See [std-iter.min-by](../../spec/std/iter.md#r-std-iter.min-by).
+    fn min_by[F < ?Copy & FnMut(&T, &T) -> Ordering $ R, $ R](self, mut compare: F) -> T? $ R:
+        let mut cursor = self
+        let best = match cursor.next():
+            .Some(item) => item
+            .None => return .None
+        while true:
+            match cursor.next():
+                .Some(item) =>
+                    match compare(&best, &item):
+                        .Greater => best = item
+                        _ => pass
+                .None => break
+        .Some(best)
+
+    ## The greatest item by `compare`, the last of equal ones, or `.None`.
+    ## See [std-iter.max-by](../../spec/std/iter.md#r-std-iter.max-by).
+    fn max_by[F < ?Copy & FnMut(&T, &T) -> Ordering $ R, $ R](self, mut compare: F) -> T? $ R:
+        let mut cursor = self
+        let best = match cursor.next():
+            .Some(item) => item
+            .None => return .None
+        while true:
+            match cursor.next():
+                .Some(item) =>
+                    match compare(&best, &item):
+                        .Greater => pass
+                        _ => best = item
+                .None => break
+        .Some(best)
+
+    ## Two collections: the items `keep` accepts, and the rest, each in order.
+    ## See [std-iter.partition](../../spec/std/iter.md#r-std-iter.partition).
+    fn partition[C < ?Copy & FromIterator[T], F < ?Copy & FnMut(&T) -> bool $ R, $ R](
+        self,
+        mut keep: F,
+    ) -> (C, C) $ R:
+        # Rust fills two `Default + Extend` targets; hd has no `Extend`, so
+        # each side gathers in a growing buffer and moves into its target.
+        let mut cursor = self
+        let mut kept = UniqList::[T].new()
+        let mut rest = UniqList::[T].new()
+        while true:
+            match cursor.next():
+                .Some(item) =>
+                    if keep(&item): kept.push(item) else: rest.push(item)
+                .None => break
+        (C::from_iter(Iterable::[T]::iter(kept)), C::from_iter(Iterable::[T]::iter(rest)))
+
+    ## Two collections: the first and the second halves of each pair item, in order.
+    ## See [std-iter.unzip](../../spec/std/iter.md#r-std-iter.unzip).
+    fn unzip[A < ?Copy, B < ?Copy, CA < ?Copy & FromIterator[A], CB < ?Copy & FromIterator[B]](
+        self,
+    ) -> (CA, CB) where T < PairItem[A, B]:
+        let mut cursor = self
+        let mut firsts = UniqList::[A].new()
+        let mut seconds = UniqList::[B].new()
+        while true:
+            match cursor.next():
+                .Some(item) =>
+                    let (first, second) = item.split()
+                    firsts.push(first)
+                    seconds.push(second)
+                .None => break
+        (CA::from_iter(Iterable::[A]::iter(firsts)), CB::from_iter(Iterable::[B]::iter(seconds)))
+
+    ## Folds items with `step` until it returns `.Err`, which it returns at once; the rest stay unread.
+    ## See [std-iter.try-fold](../../spec/std/iter.md#r-std-iter.try-fold).
+    fn try_fold[A, E, F < ?Copy & FnMut(A, T) -> Result[A, E] $ R, $ R](
+        &mut self,
+        initial: A,
+        mut step: F,
+    ) -> Result[A, E] $ R:
+        let total = initial
+        while true:
+            match self.next():
+                .Some(item) => total = step(total, item)?
+                .None => break
+        .Ok(total)
+
+    ## The first `.Some` that `transform` returns; the rest stay unread.
+    ## See [std-iter.find-map](../../spec/std/iter.md#r-std-iter.find-map).
+    fn find_map[U < ?Copy, F < ?Copy & FnMut(T) -> U? $ R, $ R](
+        &mut self,
+        mut transform: F,
+    ) -> U? $ R:
+        while true:
+            match self.next():
+                .Some(item) =>
+                    found := transform(item)
+                    if found.is_some():
+                        return found
+                .None => break
+        .None
+
+    ## Folds the items with `step`, starting from the first; `.None` for no items.
+    ## See [std-iter.reduce](../../spec/std/iter.md#r-std-iter.reduce).
+    fn reduce[F < ?Copy & FnMut(T, T) -> T $ R, $ R](self, mut step: F) -> T? $ R:
+        let mut cursor = self
+        let total = match cursor.next():
+            .Some(item) => item
+            .None => return .None
+        while true:
+            match cursor.next():
+                .Some(item) => total = step(total, item)
+                .None => break
+        .Some(total)
+
+    ## True when `self` and `other` yield equal items, as many of each.
+    ## See [std-iter.eq](../../spec/std/iter.md#r-std-iter.eq).
+    fn eq[J < ?Copy & Iterable[T]](self, other: J) -> bool where T < Eq:
+        let mut left = self
+        let mut right = other.iter()
+        while true:
+            match (left.next(), right.next()):
+                (.Some(a), .Some(b)) =>
+                    if a != b:
+                        return false
+                (.None, .None) => return true
+                _ => return false
+        false
+
+    ## The lexicographic order of the items of `self` against those of `other`.
+    ## See [std-iter.cmp](../../spec/std/iter.md#r-std-iter.cmp).
+    fn cmp[J < ?Copy & Iterable[T]](self, other: J) -> Ordering where T < Ord:
+        let mut left = self
+        let mut right = other.iter()
+        while true:
+            match (left.next(), right.next()):
+                (.Some(a), .Some(b)) =>
+                    order := a.cmp(&b)
+                    if order != .Equal:
+                        return order
+                (.None, .None) => return .Equal
+                (.None, .Some(_)) => return .Less
+                (.Some(_), .None) => return .Greater
+        .Equal
+
+    ## True when each item is less than or equal to the next; `false` at an unordered pair.
+    ## See [std-iter.is-sorted](../../spec/std/iter.md#r-std-iter.is-sorted).
+    fn is_sorted(self) -> bool where T < PartialOrd:
+        let mut cursor = self
+        let last = match cursor.next():
+            .Some(item) => item
+            .None => return true
+        while true:
+            match cursor.next():
+                .Some(item) =>
+                    match last.partial_cmp(&item):
+                        .Some(.Less) => pass
+                        .Some(.Equal) => pass
+                        _ => return false
+                    last = item
+                .None => break
+        true
+
+# The item type of `unzip`: a pair, split into its halves.
+trait PairItem[A < ?Copy, B < ?Copy] < ?Copy:
+    fn split(self) -> (A, B)
+
+impl[A < ?Copy, B < ?Copy] PairItem[A, B] for (A, B):
+    fn split(self) -> (A, B):
+        self
+
 ## A cursor that borrows another cursor and shares its progress.
 pub struct ByRef[I < ?Copy]:
     inner: *mut I
@@ -375,6 +587,173 @@ impl[T < ?Copy] dyn Iterator[T]:
 
     pub fn collect[C < ?Copy & FromIterator[T]](*mut self) -> C:
         DynIterator { source: self }.collect::[C]()
+
+    pub fn step_by(*mut self, step: usize) -> StepBy[DynIterator[T], T]:
+        DynIterator { source: self }.step_by(step)
+
+    pub fn fuse(*mut self) -> Fuse[DynIterator[T], T]:
+        DynIterator { source: self }.fuse()
+
+    pub fn scan[S, U < ?Copy, F < FnMut(&mut S, T) -> U?](
+        *mut self,
+        initial: S,
+        step: F,
+    ) -> Scan[DynIterator[T], T, S, U, F]:
+        DynIterator { source: self }.scan::[S, U, F](initial, step)
+
+    pub fn skip_while[F < FnMut(&T) -> bool](*mut self, skip: F) -> SkipWhile[DynIterator[T], T, F]:
+        DynIterator { source: self }.skip_while::[F](skip)
+
+    pub fn map_while[U < ?Copy, F < FnMut(T) -> U?](
+        *mut self,
+        transform: F,
+    ) -> MapWhile[DynIterator[T], T, U, F]:
+        DynIterator { source: self }.map_while::[U, F](transform)
+
+    pub fn inspect[F < FnMut(&T) -> void](*mut self, observe: F) -> Inspect[DynIterator[T], T, F]:
+        DynIterator { source: self }.inspect::[F](observe)
+
+    pub fn nth(*mut self, n: usize) -> T?:
+        let mut cursor = DynIterator { source: self }
+        cursor.nth(n)
+
+    pub fn min_by[F < ?Copy & FnMut(&T, &T) -> Ordering $ R, $ R](*mut self, compare: F) -> T? $ R:
+        DynIterator { source: self }.min_by(compare)
+
+    pub fn max_by[F < ?Copy & FnMut(&T, &T) -> Ordering $ R, $ R](*mut self, compare: F) -> T? $ R:
+        DynIterator { source: self }.max_by(compare)
+
+    pub fn partition[C < ?Copy & FromIterator[T], F < ?Copy & FnMut(&T) -> bool $ R, $ R](
+        *mut self,
+        keep: F,
+    ) -> (C, C) $ R:
+        DynIterator { source: self }.partition::[C, F](keep)
+
+    pub fn try_fold[A, E, F < ?Copy & FnMut(A, T) -> Result[A, E] $ R, $ R](
+        *mut self,
+        initial: A,
+        step: F,
+    ) -> Result[A, E] $ R:
+        let mut cursor = DynIterator { source: self }
+        cursor.try_fold(initial, step)
+
+    pub fn find_map[U < ?Copy, F < ?Copy & FnMut(T) -> U? $ R, $ R](
+        *mut self,
+        transform: F,
+    ) -> U? $ R:
+        let mut cursor = DynIterator { source: self }
+        cursor.find_map(transform)
+
+    pub fn reduce[F < ?Copy & FnMut(T, T) -> T $ R, $ R](*mut self, step: F) -> T? $ R:
+        DynIterator { source: self }.reduce(step)
+
+    pub fn eq[J < ?Copy & Iterable[T]](*mut self, other: J) -> bool where T < Eq:
+        DynIterator { source: self }.eq(other)
+
+    pub fn cmp[J < ?Copy & Iterable[T]](*mut self, other: J) -> Ordering where T < Ord:
+        DynIterator { source: self }.cmp(other)
+
+    pub fn is_sorted(*mut self) -> bool where T < PartialOrd:
+        DynIterator { source: self }.is_sorted()
+
+## A cursor yielding the first item of its source, then every `skip + 1`th.
+## See [std-iter.step-by](../../spec/std/iter.md#r-std-iter.step-by).
+pub struct StepBy[I < ?Copy & Iterator[T], T < ?Copy]:
+    source: I
+    skip: usize
+    first: bool
+
+impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for StepBy[I, T]:
+    fn next(&mut self) -> T?:
+        if self.first:
+            self.first = false
+            return self.source.next()
+        self.source.nth(self.skip)
+
+## A cursor that stays exhausted after its source's first `.None`.
+## See [std-iter.fuse](../../spec/std/iter.md#r-std-iter.fuse).
+pub struct Fuse[I < ?Copy & Iterator[T], T < ?Copy]:
+    source: I
+    done: bool
+
+impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for Fuse[I, T]:
+    fn next(&mut self) -> T?:
+        if self.done:
+            return .None
+        match self.source.next():
+            .Some(item) => .Some(item)
+            .None =>
+                self.done = true
+                .None
+
+## A cursor threading a state through `step` for each source item.
+## See [std-iter.scan](../../spec/std/iter.md#r-std-iter.scan).
+pub struct Scan[I < ?Copy & Iterator[T], T < ?Copy, S, U < ?Copy, F < FnMut(&mut S, T) -> U?]:
+    source: I
+    state: S
+    step: F
+
+impl[I < ?Copy & Iterator[T], T < ?Copy, S, U < ?Copy, F < FnMut(&mut S, T) -> U?] Iterator[
+    U,
+] for Scan[I, T, S, U, F]:
+    fn next(&mut self) -> U?:
+        match self.source.next():
+            .Some(item) => (self.step)(&mut self.state, item)
+            .None => .None
+
+## A cursor skipping a leading run of items its callback accepts.
+## See [std-iter.skip-while](../../spec/std/iter.md#r-std-iter.skip-while).
+pub struct SkipWhile[I < ?Copy & Iterator[T], T < ?Copy, F < FnMut(&T) -> bool = fn(&T) -> bool]:
+    source: I
+    skip: F
+    skipping: bool
+
+impl[I < ?Copy & Iterator[T], T < ?Copy, F < FnMut(&T) -> bool] Iterator[T] for SkipWhile[I, T, F]:
+    fn next(&mut self) -> T?:
+        while self.skipping:
+            match self.source.next():
+                .Some(item) =>
+                    if !(self.skip)(&item):
+                        self.skipping = false
+                        return .Some(item)
+                .None => return .None
+        self.source.next()
+
+## A cursor mapping items while its callback returns `.Some`.
+## See [std-iter.map-while](../../spec/std/iter.md#r-std-iter.map-while).
+pub struct MapWhile[
+    I < ?Copy & Iterator[T],
+    T < ?Copy,
+    U < ?Copy,
+    F < FnMut(T) -> U? = fn(T) -> U?,
+]:
+    source: I
+    transform: F
+
+impl[I < ?Copy & Iterator[T], T < ?Copy, U < ?Copy, F < FnMut(T) -> U?] Iterator[U] for MapWhile[
+    I,
+    T,
+    U,
+    F,
+]:
+    fn next(&mut self) -> U?:
+        match self.source.next():
+            .Some(item) => (self.transform)(item)
+            .None => .None
+
+## A cursor that shows each item to a callback before yielding it.
+## See [std-iter.inspect](../../spec/std/iter.md#r-std-iter.inspect).
+pub struct Inspect[I < ?Copy & Iterator[T], T < ?Copy, F < FnMut(&T) -> void = fn(&T) -> void]:
+    source: I
+    observe: F
+
+impl[I < ?Copy & Iterator[T], T < ?Copy, F < FnMut(&T) -> void] Iterator[T] for Inspect[I, T, F]:
+    fn next(&mut self) -> T?:
+        match self.source.next():
+            .Some(item) =>
+                (self.observe)(&item)
+                .Some(item)
+            .None => .None
 
 pub struct FromFn[T < ?Copy, F < FnMut() -> T? = fn() -> T?]:
     step: F
