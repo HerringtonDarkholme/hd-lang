@@ -987,12 +987,38 @@ mod packed {
         /// Pages read under the views' heads, by shard and bucket, with
         /// the fold epoch that wrote each.
         pages: BTreeMap<(u8, u64), (Entries, u32)>,
-        /// The segment buckets read under the views (#2458).
+        /// The segment buckets read under the views (#2458): only of
+        /// segments a view names, so a store kept across runs holds what
+        /// its views name, not every segment a spill or merge replaced.
         segments: SegmentCache,
         touched: BTreeMap<Key, u64>,
         /// Packs found missing after the index was read again: each one
         /// refreshes the view at most once per run.
         gone: BTreeSet<u128>,
+    }
+
+    impl Snapshot {
+        /// Makes `view` shard `shard`'s view, or drops its view for `None`,
+        /// forgetting the segments only the old view named.
+        fn set_view(&mut self, shard: u8, view: Option<View>) {
+            let old = match view {
+                Some(view) => self.views.insert(shard, view),
+                None => self.views.remove(&shard),
+            };
+            if let Some(old) = old {
+                let new = self
+                    .views
+                    .get(&shard)
+                    .map_or(&[][..], |v| &v.overlay.segments);
+                self.segments.forget(&old.overlay.segments, new);
+            }
+        }
+
+        /// Drops every view, and with them every segment bucket.
+        fn clear_views(&mut self) {
+            self.views.clear();
+            self.segments = SegmentCache::default();
+        }
     }
 
     pub(super) struct Store {
@@ -3542,7 +3568,7 @@ mod packed {
                     // A pack the index still names after a refresh is
                     // missing for good: a miss, left to the collection.
                     Err(e) if files::gone(&e) && state.gone.insert(loc.pack) => {
-                        state.views.clear();
+                        state.clear_views();
                         state.pages.clear();
                     }
                     Err(_) => return None,
@@ -3598,16 +3624,16 @@ mod packed {
         fn adopt(&self, shard: &Shard) {
             let mut guard = self.state(shard.id);
             let state = guard.get_or_insert_with(Snapshot::default);
-            state.views.insert(
+            state.set_view(
                 shard.id,
-                View {
+                Some(View {
                     epoch: shard.header.epoch,
                     head: shard.header.head,
                     overlay: shard.overlay.clone(),
                     probed: false,
                     committed: true,
                     total: shard.header.total,
-                },
+                }),
             );
             state.pages.retain(|(s, _), _| *s != shard.id);
             for (&bucket, page) in shard.txn.iter().flat_map(|t| &t.pages) {
@@ -4017,7 +4043,7 @@ mod packed {
                 }
                 for shard in 0..SHARDS {
                     if let Some(state) = self.state(shard).as_mut() {
-                        state.views.clear();
+                        state.clear_views();
                         state.pages.clear();
                     }
                 }
@@ -4029,7 +4055,7 @@ mod packed {
                 // this entry, which let the claim go: read its shard again.
                 let shard = shard_of(key.0);
                 if let Some(state) = self.state(shard).as_mut() {
-                    state.views.remove(&shard);
+                    state.set_view(shard, None);
                     state.pages.retain(|(s, _), _| *s != shard);
                 }
                 if let Some(bytes) = self.get(kind, key) {
@@ -6494,6 +6520,59 @@ mod packed {
         #[test]
         fn readers_find_every_key_while_writers_spill_merge_and_fold_on_windows() {
             readers_race_spills_merges_and_folds("segment-writers-windows", true);
+        }
+
+        /// Rule (#2841): a store kept across publications, as a REPL's is,
+        /// holds segment buckets only of segments its view names. Each of
+        /// 160 commands spills or merges a segment and reads keys through
+        /// the segments; the bucket rows and segment files the store keeps
+        /// stay within what its view names, and at 160 commands within
+        /// twice their most at 40. Before, every replaced segment's file
+        /// and buckets stayed open: 158 files and 7,511 rows at 160
+        /// commands, against 39 and 1,799 at 40.
+        #[test]
+        fn a_store_kept_across_spills_holds_only_the_segments_its_view_names() {
+            let (_root, store) = paged("segment-retained");
+            let held = |store: &Store| {
+                let mut guard = store.state(0);
+                let snapshot = Store::snapshot(&mut guard);
+                let named: Vec<u128> = snapshot.views.get(&0).map_or_else(Vec::new, |v| {
+                    v.overlay.segments.iter().map(|r| r.id).collect()
+                });
+                let cache = &snapshot.segments;
+                for id in cache
+                    .files
+                    .keys()
+                    .chain(cache.buckets.keys().map(|(id, _)| id))
+                {
+                    assert!(named.contains(id), "segment {id:032x} is not in the view");
+                }
+                let rows: usize = cache.buckets.values().map(BTreeMap::len).sum();
+                (cache.files.len(), rows)
+            };
+            let mut most = (0, 0);
+            for command in 0..160_u128 {
+                let first = 10_000 + command * 80;
+                store.publish(&batch(first..first + 80, b"new")).unwrap();
+                // A key of every tenth earlier command, and a page's: each
+                // reads one bucket of every segment newer than its row.
+                for k in (0..=command)
+                    .step_by(10)
+                    .map(|c| 10_000 + c * 80)
+                    .chain([7])
+                {
+                    assert!(store.get(EntryKind::Check, &Hash128(k)).is_some(), "{k}");
+                }
+                let (files, rows) = held(&store);
+                if command < 40 {
+                    most = (most.0.max(files), most.1.max(rows));
+                } else {
+                    assert!(
+                        files <= 2 * most.0.max(1) && rows <= 2 * most.1.max(80),
+                        "command {command}: {files} files, {rows} rows; at most {most:?} by 40"
+                    );
+                }
+            }
         }
 
         /// On Windows a segment a spill merged away while a reader held it

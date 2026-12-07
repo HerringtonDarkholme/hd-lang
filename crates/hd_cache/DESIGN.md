@@ -414,9 +414,11 @@ obj/
   while another handle holds it stays *delete pending* until the last
   handle closes: its name stays, and opening, querying, removing or
   renaming onto it fails with `ERROR_ACCESS_DENIED` (`PermissionDenied`).
-  A reader holds the packs and segments it read until its command ends,
-  so another reader whose older log names one a merge removed meets that
-  state, not `NotFound`. Readers and merges treat both as gone
+  A reader holds the packs it read until its command ends, and a segment
+  while its view of the log names it (a store kept across commands, as a
+  REPL's, holds no segment a spill or merge replaced: #2841), so another
+  reader whose older log names one a merge removed meets that state, not
+  `NotFound`. Readers and merges treat both as gone
   (`files::gone`): they read the log again, or skip the source. No
   removal waits for every reader instead: a language server holds its
   store for hours, and RocksDB's deferral (a file is obsolete once no
