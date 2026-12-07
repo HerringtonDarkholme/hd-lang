@@ -2,14 +2,22 @@
 # placeholders; only the signatures are proposed.
 use std.meta.Wire
 
+## The fact `@step` attaches to a function.
+pub struct Step: pass
+
+## `@step` makes every call of a `!` function one durable step, identified
+## by the function's path and its call count. The parameters and the result
+## are `Wire`. A call is lowered to `step_do!(path, fn!(): f!(args))`.
+pub fn step() -> Step:
+    Step {}
+
 ## Runs `body` as one durable step named `name`, and returns its result.
 ##
-## In a durable run, a completed step's result is recorded once. A resume
-## returns the recorded result without running `body` again. The name and
-## the step's position among its siblings give the step a logical identity,
-## which keys its calls (`Idempotency-Key`). Outside a durable run, `step!`
+## In a durable run, a completed step's result is recorded once, and a resume
+## returns it without running `body`. A crash inside the step reruns `body`
+## from its start, under the same step key. Outside a durable run, `step_do!`
 ## just runs `body`.
-pub fn step![T < Wire, $ R](name: string, body: fn!() -> T + Wire $ R) -> T $ R:
+pub fn step_do![T < Wire, $ R](name: string, body: fn!() -> T + Wire $ R) -> T $ R:
     panic("todo")
 
 ## The logical identity of the innermost running step: the run id, the

@@ -14,13 +14,14 @@ flight at the crash is repaired:
 - a timer is set again for its saved deadline;
 - a resource that was still open fails with its domain's existing error.
 
-A completed call is never made again. A `step!("name"):` block groups
-calls into one named step: a completed step's result is recorded once,
-and a resume returns it without running the block again.
+A completed call is never made again. `@step` on a function, or a
+`step_do!("name"):` block, groups calls into one step: a completed step's
+result is recorded once, and a resume returns it without running it again.
 
 - **Tier 1, make it work.** `hd run --durable` and `hd resume` keep an
-  append-only file journal on one machine. `std.durable` adds `step!`.
-  There is no language change.
+  append-only file journal on one machine. `std.durable` adds `@step`
+  and `step_do!`. The one compiler change lowers a call to an `@step`
+  function into a `step_do!`.
 - **Tier 2, production.** An hd workflow host keeps the same journal
   contract in a database. It adds checkpoints at safe points, suspended
   runs that use no memory, and injected providers for timers, HTTP
@@ -37,11 +38,16 @@ pub fn main!() -> Result[void, OrderError] $ Console + Http + Clock:
 
 ```hd
 # A payment is two requests that repeat together; the step records the receipt.
+@step
 fn charge!(order: string, cents: i64) -> Result[Receipt, string] $ Http:
-    step!("charge $order"):
-        intent := post!("intents", "$order $cents")?
-        _ := post!("intents/$intent/confirm", "")?
-        .Ok(Receipt { id: intent, cents: cents })
+    intent := post!("intents", "$order $cents")?
+    _ := post!("intents/$intent/confirm", "")?
+    .Ok(Receipt { id: intent, cents: cents })
+
+# Part of a function as a step: one per model turn.
+for turn in 0..10:
+    answer := step_do!("turn $turn"):
+        post!("model", context)
 ```
 
 ```text
@@ -58,14 +64,14 @@ Answered by the owner on 2026-12-07, except question 9. Every host call
 is recorded by default ("keep every host call recorded by default"), and a
 trailing-block step is added now ("add it now, think about its naming").
 
-1. **Decided (owner, 2026-12-07):** the step is `step!("name"):` in `std.durable`.
+1. **Decided (owner, 2026-12-07: "@step and step_do!"):** `@step` marks a whole function as a step; `step_do!("name"):` makes a block one. Two names, because a decorator is a function call (`@step` calls `step()`), so one name cannot serve both.
 2. **Decided (owner, 2026-12-07):** outside a step, a completed, recorded call is never sent again; only the call in flight at the crash is repaired (re-sent with its original key). Resume never rewinds.
 2a. **Decided (owner, 2026-12-07):** a crash inside a step reruns the whole step from its start, under the same step key: "inner calls will not be resumed, when user uses step, it always retry from that step". This is what Vercel and Cloudflare do.
 2b. **Decided (owner, 2026-12-07: "use Wire"):** the step body is a `Wire` crossing closure (`body: fn!() -> T + Wire`). No new rule: the checker already rejects a capture written inside it ([`fn.crossing.no-write`](../../spec/lang/07-functions.md#r-fn.crossing.no-write), `crossing-capture-written`) and a captured `box` (`*mut T` is not `Wire`), and the closure shares no cell with its scope ([`fn.crossing.mode`](../../spec/lang/07-functions.md#r-fn.crossing.mode)).
-3. **Decided (owner, 2026-12-07: "use existing error"):** a resource open across a crash outside any step (socket, stream, child) fails on its next use with its domain's existing error (`IoError.Interrupted`). Inside a `step!`, the step reruns and reopens it.
+3. **Decided (owner, 2026-12-07: "use existing error"):** a resource open across a crash outside any step (socket, stream, child) fails on its next use with its domain's existing error (`IoError.Interrupted`). Inside a step, the step reruns and reopens it.
 4. **Decided (owner, 2026-12-07: "same as everyone"):** durable time counts the time spent crashed, as Vercel, Cloudflare, Temporal, DBOS and Restate do. Timers keep their wall-clock deadline, and `monotonic()` never goes backwards across a resume.
 5. **Decided (owner, 2026-12-07):** under `--durable`, `Fs` syncs file data, and the directory for a new or renamed file, before acknowledging a write, so a journaled write survives power loss.
-6. **Decided (owner, 2026-12-07):** threads, workers, server `listen` and package providers (`@host`, JS or C) are allowed inside a `step!` and refused outside one. A step reruns as a whole and records only its `Wire` result, so its inner calls never need replaying. Package providers get a durability contract in tier 2.
+6. **Decided (owner, 2026-12-07):** threads, workers, server `listen` and package providers (`@host`, JS or C) are allowed inside a step and refused outside one. A step reruns as a whole and records only its `Wire` result, so its inner calls never need replaying. Package providers get a durability contract in tier 2.
 7. **Decided (owner, 2026-12-07):** each run is pinned to its program bytes, its hd version and its providers' identities; `hd resume` runs the pinned copy, and edits apply to new runs. Vercel, void.cloud, Restate and Temporal's Pinned mode do the same.
 8. **Decided (owner, 2026-12-07):** `hd run --durable FILE` starts a run and prints its id; Ctrl-C leaves it resumable; `hd resume [ID]` continues the most recent stopped run or the given one; `hd resume --list` lists stopped runs; `hd resume --cancel ID` ends one.
 9. **Parked (owner, 2026-12-07):** where tier 2 runs (hd's own host, or a Temporal or Restate adapter) is asked again only when durable hd is a business ("ask this until this is a business"). Appendix C keeps the comparison.
@@ -77,7 +83,7 @@ trailing-block step is added now ("add it now, think about its naming").
 | The order above crashes after the charge | A rerun charges again; `limitations.md` says to keep your own record of finished steps | The charge is served from the journal; resume waits the rest of the 24 h |
 | A batch of 10,000 HTTP calls dies at 7,000 | Restart from 0, or hand-write a progress file | 7,000 replies are served from the journal; call 7,001 runs again under its original key |
 | An agent loop makes 30 model calls | A crash re-bills every call | Completed calls are never re-sent, even when a connection was open at the crash |
-| A payment is "create intent, then confirm" | A crash between the two leaves the user to reconcile | `step!("charge $order"):` records one receipt; a resume returns it. A crash inside it reruns both requests under one `step_key()`, so the provider deduplicates them |
+| A payment is "create intent, then confirm" | A crash between the two leaves the user to reconcile | `@step` on `charge!` records one receipt; a resume returns it. A crash inside it reruns both requests under one `step_key()`, so the provider deduplicates them |
 | A `retry(Backoff { ... })` policy is on its third attempt | The attempt count and backoff are lost | Replay rebuilds the policy's state; the timer keeps its deadline |
 
 ## How It Works
@@ -101,7 +107,7 @@ as "step only", so coverage cannot silently miss a path.
 | Restartable | an HTTP request, whole-file `fs` calls, `Command.output`, `Env`, `Random`, clock reads | an unfinished one is dispatched again from its recorded request |
 | Timer | `Clock.sleep` | an unfinished one is set again for its saved deadline |
 | On a resource | stream reads and writes, a socket, a child's I/O | the resource is lost: the next call returns the domain's error |
-| Step only | thread spawn, workers, server `listen`, every package provider | Allowed while a `step!` is running: the step reruns as a whole. Called outside a step, the run stops before the call with `durable-unsupported`, naming the import and the line, and stays resumable once the code is fixed |
+| Step only | thread spawn, workers, server `listen`, every package provider | Allowed while a step is running: the step reruns as a whole. Called outside a step, the run stops before the call with `durable-unsupported`, naming the import and the line, and stays resumable once the code is fixed |
 
 **The run directory.** `.hd/runs/<id>/` is written to a temporary
 directory, synced, then renamed into place before the first host call.
@@ -144,17 +150,27 @@ identity, the run id plus the row that started it, never changes.
 `docs/future-work/durable`.
 
 ```hd
-pub fn step![T < Wire, $ R](name: string, body: fn!() -> T + Wire $ R) -> T $ R
+pub struct Step: pass
+pub fn step() -> Step
+pub fn step_do![T < Wire, $ R](name: string, body: fn!() -> T + Wire $ R) -> T $ R
 pub fn step_key() -> string?
 ```
 
-- **Recording.** `step!` writes a `StepBegin` row (identity, name) and,
+- **`@step`.** It attaches the `Step` fact, as
+  [`annot.decorator.bare-call-defaults`](../../spec/lang/14-annotations.md#r-annot.decorator.bare-call-defaults)
+  makes `@step` mean `@step()`. The compiler lowers each call `f!(args)`
+  of a function with that fact to `step_do!(path of f, fn!(): f!(args))`.
+  So the parameters must be `Wire`, since they are the closure's captures,
+  and the function must be a `!` function. Both are checked at the
+  declaration. This lowering is the one compiler change, and it needs
+  approval.
+- **Recording.** `step_do!` writes a `StepBegin` row (identity, name) and,
   when the body returns, a `StepEnd` row with the result serialized. The
   calls inside are recorded as usual, each tagged with the innermost step.
   The host learns which step is running because the driver brackets each
   poll of the step's body with two `hd:prim` marks. So calls from sibling
   tasks in a `join!` are never attributed to the step.
-- **Replay.** At a `StepBegin` whose `StepEnd` is in the journal, `step!`
+- **Replay.** At a `StepBegin` whose `StepEnd` is in the journal, `step_do!`
   returns the recorded result and never polls the body; the replayer skips
   the rows tagged with that step. A step without a `StepEnd` is rerun from
   its start (2a): its tagged rows are discarded, and its calls go live
@@ -171,28 +187,22 @@ pub fn step_key() -> string?
   captured `box` is not `Wire`. The result is `Wire`, so the journal can
   store it as a self-contained tree. Tier 2 can also run a step in another
   process, since a `Wire` closure is lifted to a numbered function of its
-  captures ([`fn.crossing.lift`](../../spec/lang/07-functions.md#r-fn.crossing.lift)). Outside a durable run, `step!` just runs its body, as Vercel's
+  captures ([`fn.crossing.lift`](../../spec/lang/07-functions.md#r-fn.crossing.lift)). Outside a durable run, a step just runs its body, as Vercel's
   steps do outside a workflow.
-- **Retries** compose: `step!("report"): apply!(retry(...)):` keeps the
-  attempts inside one step.
+- **Retries** compose: an `@step` function whose body is
+  `apply!(retry(...)):` keeps the attempts inside one step.
 
-**Naming the step.** `apply!(policy):` in `std.task` already has this
-shape: a bang call with arguments, then a trailing block
+**Naming the step.** `step` is the most common word today: Vercel
+`"use step"`, Cloudflare and void `step.do`, Inngest `step.run`, AWS
+durable functions, DBOS `@DBOS.step`. `step_do!` follows Cloudflare's
+`step.do`. It has the shape of `apply!(policy):` in `std.task`: a bang call
+with arguments, then a trailing block
 ([`grammar.call.trailing-block`](../../spec/lang/02-grammar.md#r-grammar.call.trailing-block)).
-A bang call always has an argument list (`suspension_call_suffix`), so a
-bare `step!:` does not parse. A required name avoids that and is useful
-anyway: it is the step's identity.
-
-| Name | Used by | For hd |
-| --- | --- | --- |
-| `step!` | Vercel `"use step"`, Cloudflare and void `step.do`, Inngest `step.run`, AWS durable functions, DBOS `@DBOS.step` | the most common word today; says "a unit of a workflow"; free in std (only private `step` helpers exist) |
-| `activity!` | Temporal, Azure Durable Functions | implies a separately scheduled task with its own timeouts and worker, which this is not |
-| `run!` | Restate `ctx.run` | clashes with `hd run` and is too general to read |
-| `once!` | none | promises exactly-once; a crash in flight can repeat a call |
-| `checkpoint!`, `memo!` | none | describe the storage, not the unit of work |
-| `durable!` | none | describes a property, not a unit; reads oddly on a block |
-
-**Recommendation: `step!`**, with its module named `std.durable`.
+A bang call always has an argument list, so the block form takes the
+step's name, which is also its identity. `@step` needs no name: the
+function's path is its identity, which is stable because runs are pinned
+(question 7). Rejected: `activity` (Temporal: a separately scheduled task),
+`run` (clashes with `hd run`), `once` (promises exactly-once).
 
 **Durable time.** Under `--durable`, `monotonic()` is
 `max(last recorded reading, wall_now - run_origin)`, with the run's
@@ -230,8 +240,8 @@ and provider coverage carry most of the uncertainty.
 | --- | --- |
 | Code removed | none |
 | Code added | ≈1,200–1,800 lines: the import classes and the refusal check; full request rows; the timer and clock providers; the boundary repair in the reactor (adopting a handle number); the strict journal reader; the run directory; the CLI; and the tests in Appendix E |
-| `step!` | ≈300–500 lines more: `std.durable`, the two poll marks in the driver, and step rows with tagged replay skipping; no checker change (2b) |
-| Compile time, Wasm size, web compiler gzip | none for programs that don't use `step!`; one small std module for those that do |
+| Steps | ≈400–650 lines more: `std.durable`, the two poll marks in the driver, step rows with tagged replay skipping, and the `@step` call lowering with its `Wire` parameter check |
+| Compile time, Wasm size, web compiler gzip | none for programs that don't use steps; one small std module for those that do |
 | A run without `--durable` | none: `journal` stays `None` |
 | A durable run | one write and one sync per host call, plus a file sync per write; deliberately unoptimized |
 | Resume | replay of every row (compute only), then repair of the in-flight handles |
@@ -304,7 +314,7 @@ place of `ApiError`.
 | `publish`: crash 3 h into a 10 h wait | The timer row holds the deadline | The wait is 7 h, even with other operations in flight |
 | `elapsed(start)` read before and after the crash | The durable `monotonic()` | Continues from the run's origin and never goes backwards |
 | A file written, its row synced, then power loss | Under `--durable`, `Fs` synced the file and its directory before acknowledging | The file is on disk when its row is (question 5) |
-| A package or C provider called inside `step!("resize"):`, then outside any step | The host sees whether a step is running at each call | Inside: runs, and the step reruns on a crash. Outside: `durable-unsupported` before the call (question 6) |
+| A package or C provider called inside `step_do!("resize"):`, then outside any step | The host sees whether a step is running at each call | Inside: runs, and the step reruns on a crash. Outside: `durable-unsupported` before the call (question 6) |
 | Polls every second for a week | 604,800 clock and timer pairs | Tier 1 replays them all. Tier 2 checkpoints at each top-level wait. |
 | A wait inside a nested `block_on` | A Wasm stack is active, so there is no checkpoint | Recovers by replay; checkpoints only at top-level waits |
 | A corrupt row in the middle of the journal | Valid rows follow it | Refused before any call; the journal is untouched |
@@ -313,12 +323,12 @@ place of `ApiError`.
 | Two `hd resume` at once | One holds the lock | The other fails with the holder's pid |
 | A secret in an HTTP reply, in `Env` or from `Random` | It is in the journal | Files are created `0600`, stated in the docs. Tier 2 encrypts at rest. |
 | A line printed, then a crash before its row synced | The output call is in flight | The line may print twice |
-| `step!("turn $i"):` in a loop, crash in turn 7 | Turns 0–6 have `StepEnd` rows | They return their recorded replies without running; turn 7 reruns from its start under the same key |
+| `step_do!("turn $i"):` in a loop, crash in turn 7 | Turns 0–6 have `StepEnd` rows | They return their recorded replies without running; turn 7 reruns from its start under the same key |
 | Two steps named `"fetch"` run in a `join!`, and finish in another order after resume | Each identity was fixed by its `StepBegin` row | Keys do not move |
 | A step inside a step | The inner identity includes the outer one | A completed outer step skips the inner one too |
 | A step body does `count += 1` on a captured variable, or writes through a captured `box` | A skipped body would lose the write | Rejected today: `crossing-capture-written`, and `*mut T` is not `Wire` (2b) |
 | A step returns a type that is not `Wire` | Its result cannot be recorded | `unsatisfied-trait-bound` at the call |
-| `step!` outside `--durable` | There is no journal | It runs the body; `step_key()` is `.None` |
+| A step outside `--durable` | There is no journal | It runs the body; `step_key()` is `.None` |
 | A wall-clock jump during a durable sleep | The deadline is wall time | The wait follows the jump, as Temporal's and Cloudflare's timers do |
 
 ## Appendix B. Prior Art, With Code
@@ -490,7 +500,7 @@ df.app.orchestration("transfer", function* (context) {
 
   Rejected for full replay with boundary repair.
 - **Mandatory explicit steps** (Temporal activities, Restate `ctx.run`, Vercel `"use step"`, Cloudflare `step.do`). These frameworks need steps to find effects at all: Vercel's sandbox rejects `fetch` and Node modules outside a step. hd sees every effect at the host boundary, so steps are optional, for grouping and identity.
-- **A `@step` annotation on a function.** It would give the checker a declaration to attach rule 2b to. But it allows only whole functions as steps, while a block can wrap any part of a function. The `step!` block is a library function and needs no new syntax.
+- **One name for both forms** (`@step` and `step!`). A decorator calls a function of its name, so the two would collide. **Only a block**: an `@step` function reads better when the whole function is the step, the common case. **Only `@step`**: part of a function would need a local function.
 - **Snapshots only** (Trigger.dev's CRIU). A crash between snapshots loses the calls in between, so a journal is still needed. Snapshots become tier 2 checkpoints.
 - **Postgres from day one** (DBOS). It adds a dependency on a single machine.
 - **Patching running workflows** (Temporal's `patched`). It needs a versioning API; pinning needs none.
@@ -572,7 +582,7 @@ handle is live or failed in a defined way, not only the final output.
 3. the run directory and recording with sync;
 4. replay through the end and the boundary repair (reactor adoption, typed loss);
 5. durable `Clock` and `Fs`;
-6. `step!`: the poll marks, step rows and tagged skipping. Tests: the stress rows above for steps;
+6. steps: the poll marks, step rows, tagged skipping, and the `@step` lowering. Tests: the stress rows above for steps;
 7. the CLI;
 8. docs: the guide's workflow section, the limitations row and live-execution §6.
 

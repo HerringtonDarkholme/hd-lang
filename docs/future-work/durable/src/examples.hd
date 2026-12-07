@@ -1,4 +1,4 @@
-use pkg.durable.{step, step_key}
+use pkg.durable.{step, step_do, step_key}
 use std.encoding.{Deserialize, Serialize}
 use std.http.{Http, Request}
 use std.task.{Backoff, apply, retry}
@@ -22,24 +22,24 @@ fn post!(path: string, body: string) -> Result[string, string] $ Http:
 
 # A payment is two requests that must repeat together: create, then confirm.
 # The step records only the receipt; a resume never charges twice.
+@step
 fn charge!(order: string, cents: i64) -> Result[Receipt, string] $ Http:
-    step!("charge $order"):
-        intent := post!("intents", "$order $cents")?
-        _ := post!("intents/$intent/confirm", "")?
-        .Ok(Receipt { id: intent, cents: cents })
+    intent := post!("intents", "$order $cents")?
+    _ := post!("intents/$intent/confirm", "")?
+    .Ok(Receipt { id: intent, cents: cents })
 
 # A step around a retry policy: the attempts are inside the step, so a
 # resume after the step completed does not retry again.
+@step
 fn report!(day: string) -> Result[string, string] $ Http + Clock:
-    step!("report $day"):
-        apply!(retry(Backoff { attempts: 5 })):
-            post!("reports", day)
+    apply!(retry(Backoff { attempts: 5 })):
+        post!("reports", day)
 
-# An agent loop: one step per turn, named by its index.
+# An agent loop: part of a function as a step, one per turn.
 fn agent!(task: string) -> Result[string, string] $ Http:
     let mut context = task
     for turn in 0..10:
-        answer := step!("turn $turn"):
+        answer := step_do!("turn $turn"):
             post!("model", context)
         reply := answer?
         context = "$context\n$reply"
