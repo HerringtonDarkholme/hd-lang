@@ -255,9 +255,4 @@ fn bumped(start: i32?) -> i32:
 1. r[std-option.in-place.write] A write through the returned reference changes the payload inside the optional.
 2. r[std-option.insert.drops] `insert` drops the payload it replaces. `get_or_insert` keeps a present payload and drops `value`.
 3. r[std-option.get-or-insert-with.once] `get_or_insert_with` calls `make` once for `.None`, and never for `.Some`. It propagates the callback's requirement row and does not suspend.
-4. r[std-option.take.copied] `take` and `replace` are declared on `T?` for a `T` that is copied. For a payload that is not copied, each is an error, since hd has no operation that moves a value out of a place behind `&mut`. Error: `unsatisfied-trait-bound`.
-5. r[std-option.in-place.inherent] `insert`, `get_or_insert`, and `get_or_insert_with` accept a payload that is not copied.
-
-> **Why.** Rust's `take` and `replace` move the payload out with
-> `mem::replace`. hd has no such operation for a value that is not
-> copied, and these two methods would be its only std users.
+4. r[std-option.in-place.inherent] Each method accepts a payload that is not copied: `take` and `replace` move the optional out and leave the new one in its place, and nothing is copied.

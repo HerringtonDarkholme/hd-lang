@@ -1277,11 +1277,15 @@ fn index_writes(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
                 break;
             }
             // A frame dependency extends storage's life; a nonconsuming
-            // load or a proved read-only call cannot change that storage.
-            // Keep every use for the verifier's alias checks. Move reads
-            // still write, as Swift SIL's MemoryBehavior specifies.
+            // load, a proved read-only call, or a test or computation on
+            // the value (a match's `SwitchTag` of a scrutinee read through
+            // a reference into the frame, #2888) cannot change that
+            // storage. Keep every use for the verifier's alias checks.
+            // Move reads still write, as Swift SIL's MemoryBehavior
+            // specifies.
             if tag == Tag::Read && w != ReadMode::Move as u32
                 || tag == Tag::Call && !t.effects[i].may
+                || tag.writes_nothing()
             {
                 continue;
             }

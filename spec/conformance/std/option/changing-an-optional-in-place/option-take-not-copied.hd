@@ -1,7 +1,0 @@
-# test: take is declared only for a copied payload
-# Spec std/option Changing An Optional In Place: std-option.take.copied.
-use std.collections.UniqList
-
-fn emptied() -> UniqList[i32]?:
-    let mut slot: UniqList[i32]? = .None
-    slot.take() # diagnostic: unsatisfied-trait-bound

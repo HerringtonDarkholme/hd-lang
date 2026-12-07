@@ -1,0 +1,17 @@
+# @dump: own
+# @build: release program
+# #2888: `get_or_insert_with` and `insert` lend `held` to calls whose
+# results stay live, so `held` lives in a frame slot. Each inlined
+# `is_none`/`is_some` then matches through `&(UniqList[i32]?)`, and the
+# match's tag test writes nothing. expected: each read of the optional
+# behind that reference borrows, and none is a copy.
+use std.collections.UniqList
+
+pub fn main() -> void $ Console:
+    let mut held: UniqList[i32]? = .None
+    list := held.get_or_insert_with(fn() -> UniqList[i32]: UniqList::[i32].new())
+    replaced := held.insert(UniqList::[i32].new())
+    taken := held.take()
+    println(held.is_none())
+    old := held.replace(UniqList::[i32].new())
+    println("${taken.is_some()} ${old.is_none()}")

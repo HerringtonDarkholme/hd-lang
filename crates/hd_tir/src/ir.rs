@@ -126,6 +126,27 @@ impl Tag {
     pub fn is_await(self) -> bool {
         matches!(self, Tag::Await | Tag::AwaitValue | Tag::AwaitAll)
     }
+
+    /// Whether this instruction only computes from its operands' values or
+    /// branches on them, and so writes no memory, whatever an operand
+    /// points to (Swift SIL's `MemoryBehavior::None`, as `switch_enum` and
+    /// `select_enum` on a value have). A match's arms and an `If`'s blocks
+    /// are instructions of their own, with their own effects.
+    #[must_use]
+    pub fn writes_nothing(self) -> bool {
+        matches!(
+            self,
+            Tag::Prim
+                | Tag::And
+                | Tag::Or
+                | Tag::Is
+                | Tag::If
+                | Tag::Match
+                | Tag::SwitchTag
+                | Tag::SwitchInt
+                | Tag::RefIdentity
+        )
+    }
 }
 
 /// What a data word means. `Values`, `Blocks` and `Record` point at a

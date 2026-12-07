@@ -6,6 +6,7 @@ pub use std.iter.{OptionIter}
 # `map` is the std method of spec/std/iter.md#list-and-optional-map.
 use std.meta.inline
 use std.ops.{Default, FnMut}
+use std.rt.{Ptr, address_of}
 
 impl[T < ?Copy] T?:
     ## `.Some` of `transform(value)` for a `.Some`, and `.None` for a `.None`.
@@ -194,6 +195,26 @@ impl[T < ?Copy] T?:
             (.Some(left), .Some(right)) => .Some((left, right))
             _ => .None
 
+    ## The optional, leaving `.None` in its place.
+    ## See [std-option.take](../../spec/std/option.md#r-std-option.take).
+    pub fn take(&mut self) -> T?:
+        self.replace_with(.None)
+
+    ## The optional, leaving `.Some(value)` in its place.
+    ## See [std-option.replace](../../spec/std/option.md#r-std-option.replace).
+    pub fn replace(&mut self, value: T) -> T?:
+        self.replace_with(.Some(value))
+
+    # Moves the optional out and `next` in through the raw move primitives,
+    # as `Peekable.next` does, so a payload that is not copied moves and a
+    # counted one is neither counted nor dropped. Nothing runs between the
+    # read and the write, and the exclusive receiver keeps the place unaliased.
+    fn replace_with(&mut self, next: T?) -> T?:
+        slot := Ptr::[T?] { address: address_of(&*self) }
+        old := slot.read()
+        slot.write(next)
+        old
+
     ## Stores `.Some(value)`, dropping the old payload, and returns a writable reference to the new one.
     ## See [std-option.insert](../../spec/std/option.md#r-std-option.insert).
     pub fn insert(&mut self, value: T) -> &mut T:
@@ -230,23 +251,6 @@ impl[T < ?Copy] T?:
         match self:
             .Some(value) => value
             .None => panic("unreachable: the optional was just made `.Some`")
-
-# Moving a payload that is not copied out of a place needs a place-swap
-# primitive hd does not have, so `take` and `replace` are on copied payloads.
-impl[T] T?:
-    ## The optional, leaving `.None` in its place.
-    ## See [std-option.take](../../spec/std/option.md#r-std-option.take).
-    pub fn take(&mut self) -> T?:
-        old := *self
-        *self = .None
-        old
-
-    ## The optional, leaving `.Some(value)` in its place.
-    ## See [std-option.replace](../../spec/std/option.md#r-std-option.replace).
-    pub fn replace(&mut self, value: T) -> T?:
-        old := *self
-        *self = .Some(value)
-        old
 
 impl[T < Default] T?:
     ## The value of a `.Some`, and `T::default()` for a `.None`.

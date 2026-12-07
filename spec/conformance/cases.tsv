@@ -7566,7 +7566,7 @@ std/option/lazy-fallbacks-and-filtering/lazy-methods-forward-callback-rows.hd	ty
 std/option/predicates-and-mapped-fallbacks/option-mapped-methods.hd	runtime	accept	std/option.md#predicates-and-mapped-fallbacks
 std/option/combining-optionals/option-combine.hd	runtime	accept	std/option.md#combining-optionals
 std/option/changing-an-optional-in-place/option-in-place.hd	runtime	accept	std/option.md#changing-an-optional-in-place
-std/option/changing-an-optional-in-place/option-take-not-copied.hd	type	reject:unsatisfied-trait-bound	std/option.md#r-std-option.take.copied
+std/option/changing-an-optional-in-place/option-take-moves-the-payload.hd	runtime	accept	std/option.md#r-std-option.in-place.inherent
 std/result/unwrapping-without-a-message/result-unwrap-requires-debug.hd	type	reject:unsatisfied-trait-bound	std/result.md#r-std-result.unwrap.bound
 std/num/floating-point-minimum-and-maximum/float-minmax.hd	runtime	accept	std/num.md#floating-point-minimum-and-maximum
 std/num/floating-point-minimum-and-maximum/float-minmax-keeps-width.hd	type	reject:implicit-narrowing	std/num.md#r-std-num.float-minmax.width
