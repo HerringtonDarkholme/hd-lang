@@ -29,6 +29,8 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+## v0.0.11 — 2026-12-07
+
 - `Duration` serializes as full-precision ISO 8601 text (#2892):
   `Duration::from_micros(1500)` now encodes as `"PT0.0015S"` rather
   than the integer `1`. Update consumers to accept ISO `PT` text.
