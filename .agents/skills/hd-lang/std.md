@@ -388,8 +388,8 @@ value. Tests use `ScriptedProcess`. See [scenarios/run-commands.md](scenarios/ru
 ## Time and durations
 
 `use std.time.{...}`. `Timestamp` is a point in UTC, `Duration` a length, `Instant` a reading for measuring,
-`Date` a calendar date. Literals are `5ms`, `30s`, `90min`, `2h`; calls are `ms(n)`, `s(n)`, `minutes(n)`,
-`h(n)`. `now()`, `monotonic()` and `sleep!(d)` need `$ Clock`; tests use `ManualClock`. `elapsed(start)` is a
+`Date` a calendar date. Literals are `5ms`, `30s`, `90minutes`, `2h`, and each needs its suffix imported like
+any name; calls are `ms(n)`, `s(n)`, `minutes(n)`, `h(n)`. `now()`, `monotonic()` and `sleep!(d)` need `$ Clock`; tests use `ManualClock`. `elapsed(start)` is a
 `Duration`. `Timestamp` has `to_rfc3339()`, `unix_milliseconds()`, `date()`, `format(layout)`.
 
 ```hd

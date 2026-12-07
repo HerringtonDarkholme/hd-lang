@@ -67,7 +67,8 @@ fast done
 - Writing `join!(fetch!("user", 20), ..)` is a `type-mismatch`: the bang
   call already ran and gave a string. A fixed count gives a tuple, a
   spread list gives a list.
-- Duration literals use `ms`, `s`, `min`, `h`; constructors are `ms`, `s`, `minutes`, `h`.
+- Duration literals use `ms`, `s`, `minutes`, `h`, imported from `std.time`; each is also a
+  constructor, as in `ms(delay)`.
 - Tasks take turns: one runs until its next `!` call, then another may run.
   Two tasks never change a value at the same instant, so tasks can share a
   `box` without a lock.

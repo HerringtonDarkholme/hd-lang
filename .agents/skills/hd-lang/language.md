@@ -61,6 +61,12 @@ indices, byte offsets), `f32`, `f64`. There is no `isize` and no `int`.
   that decides, it is `usize`, or `i32` when written with a sign, as `+5`.
   A float literal is `f64`. A suffix fixes the type (`1u32`, `-3i64`,
   `1.5f32`); a hex literal takes none (`let mask: u64 = 0xFF`).
+- Any other suffix calls a function: `250ms` is `ms(250)`, `1.5em` is
+  `em(1.5)`, and the literal has that function's result type. Mark the
+  function `@num_suffix` (from `std.ops`). The suffix resolves in module
+  scope, by declaration or `use`, never to a local, so std's `ms`, `s`,
+  `minutes` and `h` need `use std.time.{ms, s}` like any name, and a
+  library can give its own type a unit.
 - Conversions are calls: `i32(n)`, `usize(n)`, `f64(n)`. Nothing converts
   implicitly, and signed and unsigned integers do not mix. A narrowing call
   keeps the low bits; `u8::try_from(n)` gives a `Result` instead.
@@ -78,6 +84,28 @@ wide := 300                             # `u8(300)` is `integer-literal-range`
 byte := u8::try_from(+300).ok()         # `.None`: outside 0..=255
 # prints 87.5 1 3 1 1024 255 44 Option.None 2147483647
 println("$mean $last ${7 / 2} ${7 % 2} ${2 ** 10} ${0xFF} ${u8(wide)} ${debug(byte)} ${i32::max_value()}")
+```
+
+A suffix of your own, and std's units:
+
+```hd
+use std.ops.num_suffix
+use std.time.{ms, s}
+
+struct Px:
+    value: f64
+
+@num_suffix
+fn px(n: f64) -> Px:                    # `12.5px` calls this
+    Px { value: n }
+
+pad := 12.5px
+wait := 2s + 500ms                      # a Duration; `ms` and `s` are imported
+println("${pad.value} $wait")
+```
+
+```output
+12.5 2.5s
 ```
 
 ## Strings and interpolation
