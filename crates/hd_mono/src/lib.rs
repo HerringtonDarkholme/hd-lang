@@ -3324,13 +3324,15 @@ impl Cx<'_> {
             .or_else(|| (args == TyList::EMPTY).then_some(Ty::VOID))
             .and_then(|t| Some((t, self.out.supplied.get(&(item, t))?.clone())));
         // An item's root instance asks for its body; each closure's code
-        // instance shares its parent's, which made its environment. A
-        // supplied method's or factory's instance body is its generated
+        // instance shares its parent's, which made its environment. A direct
+        // call of a known closure can request another specialization without
+        // a Closure instruction creating that key. Obtain the same instantiated
+        // item body for it. Cost: item_body memoizes once per (item, args).
+        // A supplied method's or factory's instance body is its generated
         // body owned at the instance's arguments; any other intrinsic's
         // source body is a placeholder, never asked for, but a `std.simd`
         // intrinsic's, its reference body.
         if (env.intrinsic(item).is_none_or(|k| hd_tir::ir::simd_key(&k)) || supplied.is_some())
-            && sub == Sub::Body(0)
             && !self.out.instance_bodies.contains_key(&id)
             && let Some(body) = self.item_body(item, args)?
         {

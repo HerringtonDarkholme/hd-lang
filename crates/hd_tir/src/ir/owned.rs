@@ -1641,7 +1641,7 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
                 && matches!(&cx.places[r], Some(p) if words_place(p))
         })
         .collect();
-    let mut capture_drops = crate::own::capture_env::ReferenceDrops::default();
+    let mut capture_drops = crate::own::capture_env::CaptureDrops::default();
     capture_drops.build(b, own, cx.topo);
     let domains = borrow_domains(cx, &bit, &holds, &root_uses, at.len());
     let number = vec![NONE; at.len()];
@@ -1805,7 +1805,7 @@ struct Live<'a> {
     /// Each use of what may point into what a binding local holds, as
     /// (instruction, local), by instruction.
     root_uses: Vec<(u32, u32)>,
-    capture_drops: crate::own::capture_env::ReferenceDrops,
+    capture_drops: crate::own::capture_env::CaptureDrops,
     /// Per instruction: a call that may write. Per local: a parameter
     /// whose referent exclusive mode lets a borrow live across such calls.
     may: Vec<bool>,
@@ -2005,7 +2005,8 @@ impl Backward for Live<'_> {
                                     && q.proj.get(k) == Some(&Proj::Deref)
                                     && q.proj[..k] == p.proj[..])
                     })
-                    && !(capture_drop && q.root == p.root && p.proj.first() == Some(&Proj::Deref))
+                    && !(q.root == p.root
+                        && capture_drop.preserves(p.proj.first() == Some(&Proj::Deref)))
                     && if words[r as usize] {
                         let held = Place {
                             root: p.root,

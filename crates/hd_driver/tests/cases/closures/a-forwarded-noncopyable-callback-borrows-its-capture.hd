@@ -1,0 +1,27 @@
+# @dump: own wat stdout
+# @build: dev | checked | release
+# expected: generic callback forwarding borrows the environment-held non-copyable capture and runs in every build
+use std.collections.UniqList
+use std.ops.FnMut
+use std.testing.assert_equal
+
+fn apply[G < ?Copy & FnMut(&i32, &mut bool) -> bool](mut callback: G) -> bool:
+    let mut value = +1
+    let mut present = true
+    let mut all = true
+    while value <= 3:
+        accepted := callback(&value, &mut present)
+        all = all && accepted
+        value += 1
+    all
+
+# subject
+fn forward[F < ?Copy & FnMut(&i32) -> bool](mut predicate: F) -> bool:
+    apply(fn(value: &i32, _present: &mut bool) -> bool: predicate(value))
+
+pub fn main() -> void:
+    let mut history: UniqList[i32] = UniqList::new()
+    linear := fn(value: &i32) -> bool:
+        history.push(*value)
+        history.len() == usize(*value)
+    assert_equal(forward(linear), true)

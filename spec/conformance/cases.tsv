@@ -163,6 +163,7 @@ std/time/clock/a-moved-cell-releases-storage-after-transferring-its-payload.hd	r
 std/collections/uniqlist/a-plain-parameter-copies-only-when-its-body-owns-it.hd	runtime	accept	std/collections.md#r-std-collections.uniq-list.type
 lang/functions/function-types-and-values/a-mutated-copy-keeps-its-callers-value.hd	runtime	accept	lang/07-functions.md#r-fn.param.value-copy
 lang/functions/closures/a-closure-body-keeps-its-captured-edges-for-each-call.hd	runtime	accept	lang/07-functions.md#r-fn.capture.call.any
+lang/functions/closures/forwarded-noncopyable-callback.hd	runtime	accept	lang/07-functions.md#r-fn.capture.call.any
 std/time/clock/suspending-closures-closures-from-a-list-are-each-awaited-twice.hd	runtime	accept	std/time.md#r-std-time.clock.sleep
 std/time/clock/suspending-fn-weaken-a-weakened-value-constructs-and-drives-its-suspension.hd	runtime	accept	std/time.md#r-std-time.clock.sleep
 std/iter/what-collect-builds/try-hint-a-result-hint-picks-the-collect-target.hd	runtime	accept	std/iter.md#r-std-iter.collect.result
