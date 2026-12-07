@@ -1,5 +1,5 @@
-# test: Duration and Instant write and read whole milliseconds; Timestamp writes and reads RFC 3339 text
-# Spec std/time Serialization: std-time.serde.impls, std-time.serde.int-form, std-time.serde.text-form.default, std-time.serde.int-read, std-time.serde.text-read.default, std-time.serde.negative-read.
+# test: Duration writes ISO text, Instant milliseconds and Timestamp RFC 3339 text
+# Spec std/time Serialization: std-time.serde.impls, std-time.serde.duration-iso.write, std-time.serde.instant-int-form, std-time.serde.text-form.default, std-time.serde.int-read, std-time.serde.text-read.default, std-time.serde.negative-read.
 use std.encoding.json.{encode, decode, JsonError}
 use std.encoding.{Serialize, Deserialize}
 use std.time.{Duration, Timestamp, Instant}
@@ -24,16 +24,16 @@ fn stamp() -> Timestamp:
 tests:
     use std.testing.assert_equal
 
-    it("durations and instants write milliseconds, timestamps RFC 3339 text"):
+    it("durations write ISO text, instants milliseconds, timestamps RFC 3339 text"):
         assert_equal(
             encode(lease()).expect("JSON value is writable"),
-            "{\"holder\":\"ada\",\"granted_at\":\"2023-11-14T22:13:20Z\",\"term\":30000,\"checked\":5}",
+            "{\"holder\":\"ada\",\"granted_at\":\"2023-11-14T22:13:20Z\",\"term\":\"PT30S\",\"checked\":5}",
             reason="forms",
         )
         assert_equal(
             encode(Duration::milliseconds(1500)).expect("JSON value is writable"),
-            "1500",
-            reason="a duration is one int",
+            "\"PT1.5S\"",
+            reason="a duration is ISO text",
         )
 
     it("each time type reads its form back"):

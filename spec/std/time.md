@@ -716,9 +716,9 @@ See also: [Decode Errors](encoding.md#decode-errors),
 
 ## Serialization
 
-`Duration` and `Instant` give their
-[serialization opt-in](../lang/14-annotations.md#serialization) as their
-whole milliseconds, and `Timestamp` as its RFC 3339 text:
+`Duration` gives its [serialization opt-in](../lang/14-annotations.md#serialization)
+as exact ISO 8601 duration text, `Instant` as whole milliseconds, and
+`Timestamp` as RFC 3339 text:
 
 ```text
 use std.encoding.json.{encode, JsonWriteError}
@@ -732,21 +732,36 @@ struct Lease:
     term: Duration
 
 fn record(lease: Lease) -> Result[string, JsonWriteError]:
-    encode(lease)  # {"holder":"ada","granted_at":"2023-11-14T22:13:20Z","term":30000}
+    encode(lease)  # {"holder":"ada","granted_at":"2023-11-14T22:13:20Z","term":"PT30S"}
 ```
 
-1. r[std-time.serde.impls] `Duration`, `Timestamp`, and `Instant` each implement `std.encoding.Serialize` and `std.encoding.Deserialize`.
-2. r[std-time.serde.int-form] A `Duration` and an `Instant` each write one `int` holding milliseconds, flooring any submillisecond fraction before writing.
-3. r[std-time.serde.text-form.default] A `Timestamp` in its default serde form writes one text: its UTC RFC 3339 text after flooring its submillisecond fraction; whole-millisecond values retain their previous text.
-4. r[std-time.serde.int-read] An `Instant`, and a `Duration` whose value is a number, each read one `int` with the type's name as `expected`, as in `"Duration"`, and hold that many milliseconds.
-5. r[std-time.serde.negative-read] A `Duration` whose number is negative is a decode error naming `Duration`, as one the parser rejects is. No negative `Duration` is built.
-6. r[std-time.serde.text-read.default] A `Timestamp` in its default serde form reads one text with `"Timestamp"` as `expected`, and holds what [`Parse` for `Timestamp`](#parsing-rfc-3339) accepts. A text the parser rejects is a decode error naming `Timestamp`.
-7. r[std-time.serde.duration-text-read] A `Duration` whose value is text reads one text with `"Duration"` as `expected`, and holds what [`Parse` for `Duration`](#duration-parsing) accepts, as `"30s"`. A text the parser rejects is a decode error naming `Duration`. Writing stays whole milliseconds, so a `Duration` reads both forms and writes one.
+The ISO duration grammar uses ASCII digits and uppercase unit markers:
 
-> **Why.** A timestamp reads the way it displays, so JSON carries the same
-> text a log line does. Durations and instants stay integers of
-> milliseconds, which round trip exactly, and the private fields stay
-> private to code.
+| Part | Grammar |
+| --- | --- |
+| Duration | `"PT" hours? minutes? seconds?` |
+| Hours | `digits "H"` |
+| Minutes | `digits "M"` |
+| Seconds | `digits ("." digits)? "S"` |
+| Digits | One or more ASCII decimal digits |
+
+1. r[std-time.serde.impls] `Duration`, `Timestamp`, and `Instant` each implement `std.encoding.Serialize` and `std.encoding.Deserialize`.
+2. r[std-time.serde.duration-iso.write] A `Duration` writes ISO `PT` text using whole hours, remaining minutes, and remaining seconds, marked `H`, `M`, and `S`, in that order.
+3. r[std-time.serde.duration-iso.fraction] Writing preserves all nanoseconds in the seconds' decimal fraction, omitting trailing fractional zeros and the decimal point for an integer second.
+4. r[std-time.serde.duration-iso.zero] Writing omits zero components, except that a zero duration writes `PT0S`.
+5. r[std-time.serde.instant-int-form] An `Instant` writes one `int` holding milliseconds, flooring any submillisecond fraction before writing.
+6. r[std-time.serde.text-form.default] A `Timestamp` in its default serde form writes one text: its UTC RFC 3339 text after flooring its submillisecond fraction; whole-millisecond values retain their previous text.
+7. r[std-time.serde.int-read] An `Instant`, and a `Duration` whose value is a number, each read one `int` with the type's name as `expected`, as in `"Duration"`, and hold that many milliseconds.
+8. r[std-time.serde.negative-read] A `Duration` whose number is negative is a decode error naming `Duration`, as one the parser rejects is. No negative `Duration` is built.
+9. r[std-time.serde.text-read.default] A `Timestamp` in its default serde form reads one text with `"Timestamp"` as `expected`, and holds what [`Parse` for `Timestamp`](#parsing-rfc-3339) accepts. A text the parser rejects is a decode error naming `Timestamp`.
+10. r[std-time.serde.duration-iso.read] A `Duration` reads `PT` followed by at least one grammar component, with `"Duration"` as `expected`.
+11. r[std-time.serde.duration-iso.exact] ISO duration text must be unsigned, grammatical, and exactly representable in `0..=i64::MAX` nanoseconds; violations are decode errors naming `Duration`.
+12. r[std-time.serde.duration-go.read] A `Duration` also reads text accepted by its [Go-style `Parse`](#duration-parsing); other text is a decode error naming `Duration`.
+
+> **Why.** ISO text preserves every nanosecond when durations cross a
+> serialization boundary. Only fixed time units appear; 48 hours writes
+> `PT48H`. Existing integer-millisecond and Go-text inputs keep their
+> meanings. `Display` and `Parse` retain their Go-style text.
 
 > **Note.** The implementations let a `Clock` provider's `Timestamp` and
 > `Instant` cross the host boundary into hd, and `sleep!`'s `Duration`

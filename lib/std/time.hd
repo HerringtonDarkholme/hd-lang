@@ -2066,9 +2066,9 @@ impl Clock for ManualClock:
         deadline := self.timeline.current + duration
         Timeline::wait!(self.timeline, deadline)
 
-# `Duration` and `Instant` serialize to every format, and so to the host
-# boundary, as their whole milliseconds; a `Timestamp` serializes as its
-# RFC 3339 text (r-std-time.serde.impls, r-std-time.serde.int-form,
+# Duration writes exact ISO time text; Instant retains whole milliseconds,
+# and Timestamp retains its RFC 3339 text (r-std-time.serde.impls,
+# r-std-time.serde.duration-iso.write, r-std-time.serde.instant-int-form,
 # r-std-time.serde.text-form.default).
 # Keep handwritten Serialize: keep the canonical text wire format instead of a field object.
 impl Serialize for Duration:
@@ -2076,13 +2076,13 @@ impl Serialize for Duration:
         true
 
     fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
-        out.int(self.as_milliseconds())
+        out.text(duration_iso_text(*self))
 
 # Keep handwritten Deserialize: keep the canonical text wire format instead of a field object.
 impl Deserialize for Duration:
     fn deserialize[R < Deserializer](input: &mut R) -> Result[Duration, R::Error]:
         match input.peek()?:
-            .Text => read_parsed(input, "Duration")
+            .Text => read_duration_text(input)
             _ =>
                 millis := input.int("Duration")?
                 if millis < 0 || millis > 9223372036854:
@@ -2271,6 +2271,83 @@ fn parse_duration_text(text: string) -> Result[Duration, ParseTimeError]:
             return .Err(ParseTimeError.OutOfRange(start))
         total += component
     .Ok(Duration { nanos: total })
+
+# Follow Java Duration.toString: whole H/M/S fields, then trimmed nanoseconds.
+# cost: O(output bytes); i64 nanoseconds bound the output and the nine-digit
+# fraction. Zero units are omitted without changing Display or Parse.
+fn duration_iso_text(value: Duration) -> string:
+    if value.nanos == 0:
+        return "PT0S"
+    hours := value.nanos / 3600000000000
+    minutes := value.nanos % 3600000000000 / 60000000000
+    seconds := value.nanos % 60000000000 / 1000000000
+    fraction := value.nanos % 1000000000
+    out := StringBuilder::new()
+    out.push("PT")
+    if hours != 0:
+        out.push("${hours}H")
+    if minutes != 0:
+        out.push("${minutes}M")
+    if fraction != 0:
+        out.push("${seconds}.${fraction_digits(fraction, 9)}S")
+    else if seconds != 0:
+        out.push("${seconds}S")
+    out.build()
+
+fn read_duration_text[R < Deserializer](input: &mut R) -> Result[Duration, R::Error]:
+    text := input.text("Duration")?
+    value := if text.starts_with("PT"):
+        parse_iso_duration(text)
+    else:
+        parse_duration_text(text).ok()
+    match value:
+        .Some(duration) => .Ok(duration)
+        .None => .Err(input.invalid("Duration"))
+
+# Validate the PT-only grammar, then reuse Go parsing's exact decimal scaling
+# and range checks. Like Java's grammar-then-number parsing, this keeps syntax
+# separate from arithmetic; existing Display/Parse semantics stay unchanged.
+# cost: O(input bytes) time and space. One grammar pass produces at most three
+# normalized components; the existing numeric parser makes one further pass.
+fn parse_iso_duration(text: string) -> Duration?:
+    if !text.starts_with("PT"):
+        return .None
+    out := StringBuilder::new()
+    let start: usize = 2
+    let index: usize = 2
+    let previous: i32 = -1
+    let whole = false
+    let fraction = false
+    let fraction_digit = false
+    for byte in text.slice(2, text.len()).bytes():
+        if byte >= 48 && byte <= 57:
+            if fraction:
+                fraction_digit = true
+            else:
+                whole = true
+        else if byte == 46 && whole && !fraction:
+            fraction = true
+        else:
+            if !whole || (fraction && !fraction_digit):
+                return .None
+            let (rank, unit) = match byte:
+                72 => (+0, "h")
+                77 => (+1, "m")
+                83 => (+2, "s")
+                _ => return .None
+            if rank <= previous || (fraction && rank != 2):
+                return .None
+            out.push(text.slice(start, index))
+            out.push(unit)
+            previous = rank
+            start = index + 1
+            whole = false
+            fraction = false
+            fraction_digit = false
+        index += 1
+    if start != text.len() || previous < 0:
+        return .None
+    parse_duration_text(out.build()).ok()
 
 tests:
     it("point arithmetic carries and borrows at both signed seconds endpoints", fn():

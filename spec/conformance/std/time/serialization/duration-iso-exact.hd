@@ -1,0 +1,69 @@
+# test: duration iso exact
+# Spec std/time Serialization: std-time.serde.duration-iso.exact.
+use std.time.Duration
+use std.encoding.Deserialize
+use std.encoding.json.{decode, JsonError}
+use std.testing.{assert_equal, it_each}
+
+@derive(Deserialize)
+struct Envelope:
+    span: Duration
+
+tests:
+    it_each(
+        "bad ISO syntax or precision names Duration",
+        [
+            "PT",
+            "P",
+            "P1D",
+            "P1Y",
+            "P1M",
+            "P1W",
+            "P1DT1H",
+            "-PT1S",
+            "+PT1S",
+            "PT-1S",
+            "PT+1S",
+            "PT1H-30M",
+            "PT-0S",
+            "PT1S1M",
+            "PT1H1H",
+            "PT1M1H",
+            "PT1.5H",
+            "PT1.5M",
+            "PT.5S",
+            "PT1.S",
+            "PT1,5S",
+            "pt1s",
+            "PT1s",
+            "PT1",
+            "PT1H ",
+            " PT1H",
+            "PT1H2",
+            "PT1S0S",
+            "PT1e3S",
+            "PTNaNS",
+            "PT∞S",
+            "PT0.0000000001S",
+            "PT1.0000000001S",
+            "PT9223372036.854775808S",
+            "PT2562047H47M16.854775808S",
+            "PT2562048H",
+            "PT9223372036854775807S",
+            "PT999999999999999999999999S",
+        ],
+        body=fn!(text: string):
+            assert_equal(
+                decode::[Duration]("\"$text\""),
+                .Err(JsonError.WrongType("$", "Duration")),
+            )
+    )
+
+    it("invalid ISO retains the field and list error path"):
+        match decode::[Envelope]("{\"span\":\"P1D\"}"):
+            .Err(error) => assert_equal(error, JsonError.WrongType("$.span", "Duration"))
+            .Ok(_) => assert(false, reason="a day component is not ISO time text")
+        assert_equal(
+            decode::[List[Duration]]("[\"PT1S\",\"PT0.0000000001S\"]"),
+            .Err(JsonError.WrongType("$[1]", "Duration")),
+        )

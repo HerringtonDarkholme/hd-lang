@@ -1,0 +1,27 @@
+# test: duration iso fraction
+# Spec std/time Serialization: std-time.serde.duration-iso.fraction.
+use std.time.Duration
+use std.encoding.json.encode
+use std.testing.{assert_equal, it_each}
+
+tests:
+    it_each(
+        "seconds retain exact fractional nanoseconds",
+        [
+            (1i64, "PT0.000000001S"),
+            (10, "PT0.00000001S"),
+            (100, "PT0.0000001S"),
+            (1000, "PT0.000001S"),
+            (1500, "PT0.0000015S"),
+            (1500000, "PT0.0015S"),
+            (120300000, "PT0.1203S"),
+            (100000001, "PT0.100000001S"),
+            (1999999999, "PT1.999999999S"),
+            (59000000001, "PT59.000000001S"),
+        ],
+        body=fn!(row: (i64, string)):
+            assert_equal(encode(Duration::from_nanos(row._0)), .Ok("\"${row._1}\""))
+    )
+
+    it("the owner example preserves submillisecond precision"):
+        assert_equal(encode(Duration::from_micros(1500)), .Ok("\"PT0.0015S\""))
