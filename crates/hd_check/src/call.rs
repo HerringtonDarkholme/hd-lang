@@ -18,6 +18,7 @@ use hd_types::solver::{Answer, Evidence, Goal, PlanStep, TraitRef};
 use hd_types::{Inputs, ParamRef, Prim, Ty, TyData, TyList, VarKind, holds, with_assoc_args};
 
 use crate::body::{Ck, ExpectPosition, ProjectSite};
+use crate::receiver::Receiver;
 use crate::ty::Named;
 use crate::writable::{Unwritable, Use};
 
@@ -4916,11 +4917,13 @@ impl Ck<'_, '_> {
         let base = self.bound_name(base)?;
         // A `&self` or `&mut self` method on a place takes its address
         // (`fn.method.auto-address`).
-        if let Some((recv, rt)) = self.auto_address(base, &name, true)? {
-            self.method_targs = method_targs;
-            return self.method_on(recv, rt, &name, args, (n, bang), want);
-        }
-        let (mut recv, mut rt) = self.expr(base, None)?;
+        let (mut recv, mut rt) = match self.auto_address(base, &name, true)? {
+            Receiver::Addressed(recv, rt) => {
+                self.method_targs = method_targs;
+                return self.method_on(recv, rt, &name, args, (n, bang), want);
+            }
+            Receiver::Value(recv, rt) => (recv, rt),
+        };
         // `ref.read.auto`: through outer reference levels, as Rust's
         // auto-deref, down to the last reference or to one whose referent
         // has the method itself.

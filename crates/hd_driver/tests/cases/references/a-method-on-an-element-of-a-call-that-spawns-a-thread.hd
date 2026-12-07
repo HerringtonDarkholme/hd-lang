@@ -1,0 +1,44 @@
+# @dump: stdout
+# @build: dev | checked | release | wasmtime dev | wasmtime release
+# A method on an element of a call's result, where the call spawns a
+# thread with a closure literal (`fn.crossing.literal`): the receiver's
+# root is checked once, and a trial that resolves the element's index
+# leaves no trace of the closure it saw (`fn.method.auto-address`,
+# `expr.place.receiver`). Built-in, nested and trait indexing.
+use std.ops.Index
+use std.thread.{Scope, scope}
+
+struct Counter:
+    value: usize = 0
+
+impl Counter:
+    fn get(&self) -> usize:
+        self.value
+
+struct Pair:
+    cells: List[Counter]
+
+impl Index[usize] for Pair:
+    type Out = Counter
+    fn index(&self, key: usize) -> &Counter:
+        &self.cells[key]
+
+fn spawned(s: &mut Scope) -> usize:
+    s.spawn(fn() -> List[string]: ["y".repeat(2)]).join()[0].len()
+
+fn spawned_field(s: &mut Scope) -> usize:
+    s.spawn(fn() -> List[Counter]: [Counter { value: 3 }]).join()[0].get()
+
+fn nested(s: &mut Scope) -> usize:
+    s.spawn(fn() -> List[List[string]]: [["w".repeat(4)]]).join()[0][0].len()
+
+fn trait_indexed(s: &mut Scope) -> usize:
+    s.spawn(fn() -> Pair: Pair { cells: [Counter {}, Counter { value: 6 }] }).join()[1].get()
+
+pub fn main() -> void $ Console:
+    println("index ${scope(spawned)} method ${scope(spawned_field)} nested ${scope(nested)}")
+    println("trait index ${scope(trait_indexed)}")
+    inline := scope(fn(s: &mut Scope) -> usize:
+        s.spawn(fn() -> List[string]: ["x".repeat(5)]).join()[0].len()
+    )
+    println("closure ${inline}")

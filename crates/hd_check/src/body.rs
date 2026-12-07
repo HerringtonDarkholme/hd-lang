@@ -672,6 +672,14 @@ pub(crate) struct Ck<'a, 'c> {
     /// A method chain's receiver call, already checked: the value its
     /// node stands for when the next link checks it (`Ck::chain_receivers`).
     pub chain_recv: Option<(hd_base::NodeIdx, (Ref, Ty))>,
+    /// The root of a method receiver's projection chain, already checked
+    /// by [`Ck::auto_address`]: the value its node stands for when the
+    /// receiver is checked, so the root is evaluated once
+    /// (`expr.place.receiver`). It lives only inside that call, and a
+    /// rolled-back trial leaves it as it found it.
+    pub place_root: Option<(hd_base::NodeIdx, (Ref, Ty))>,
+    /// The type [`Ck::peek_place_ty`] gives that root's node.
+    pub peek_root: Option<(hd_base::NodeIdx, Ty)>,
     /// A tuple assignment's element for one leaf, already checked: the
     /// value its right-side node stands for while the leaf stores it.
     pub assigned_part: Option<(hd_base::NodeIdx, (Ref, Ty))>,
@@ -1038,6 +1046,8 @@ pub(crate) fn new_ck<'a, 'c>(
         placeholder: None,
         pipe_arg: None,
         chain_recv: None,
+        place_root: None,
+        peek_root: None,
         assigned_part: None,
         bare_step: false,
         loop_else: None,

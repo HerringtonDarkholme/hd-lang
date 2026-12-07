@@ -19,6 +19,17 @@ use crate::call::Hit;
 use crate::refs::{Operand, Place, Root};
 use crate::writable::Use;
 
+/// How a method call or a bound method reference takes its receiver
+/// ([`Ck::auto_address`]).
+pub(crate) enum Receiver {
+    /// A reference: the address of a place-shaped receiver
+    /// (`fn.method.auto-address`), or a receiver that already is a
+    /// reference, with the type of the value it refers to.
+    Addressed(Ref, Ty),
+    /// The receiver's own value, checked as an expression.
+    Value(Ref, Ty),
+}
+
 impl Ck<'_, '_> {
     /// Whether the method `method` takes a reference receiver, as
     /// `(mutable, counted)`: whether it is `&mut`, and whether it is
@@ -139,8 +150,63 @@ impl Ck<'_, '_> {
                 let base = self.infer.resolve(self.pool(), base);
                 self.list_item(base).or_else(|| self.map_value_item(base))
             }
-            _ => None,
+            // The checked root of a receiver's projection chain.
+            _ => self
+                .peek_root
+                .filter(|&(at, _)| at == e.index())
+                .map(|(_, t)| t),
         }
+    }
+
+    /// The root of `e`'s projection chain: below every field, tuple
+    /// element, parenthesis, dereference and (non-slice) index. `None`
+    /// when `e` is no projection, or its root is a name, which
+    /// [`Self::peek_place_ty`] reads without evaluating.
+    fn projection_root(e: NodeRef<'_>) -> Option<NodeRef<'_>> {
+        let mut cur = e;
+        loop {
+            let kids = cur.kids();
+            cur = match (cur.kind(), kids.as_slice()) {
+                (
+                    SyntaxKind::FieldExpr | SyntaxKind::ParenExpr | SyntaxKind::DerefExpr,
+                    [base, ..],
+                ) => *base,
+                (SyntaxKind::IndexExpr, [base, key]) if key.kind() != SyntaxKind::RangeExpr => {
+                    *base
+                }
+                _ => break,
+            };
+        }
+        (cur.index() != e.index()
+            && !matches!(
+                cur.kind(),
+                SyntaxKind::NameExpr | SyntaxKind::BindingPattern
+            ))
+        .then_some(cur)
+    }
+
+    /// The type of the place-shaped receiver `base` whose projection
+    /// chain starts at a computed value, such as `f(h).counter`
+    /// (`expr.place.receiver`, `expr.place.deref`). The root is checked
+    /// here, once, and waits in `place_root` for the receiver's own
+    /// check. A root that is a reference makes the chain a place through
+    /// it, and its type is returned; a root of any other type is a
+    /// temporary, and `None` keeps its existing value receiver.
+    fn computed_place_ty(&mut self, base: NodeRef<'_>) -> StageResult<Option<Ty>> {
+        let Some(root) = Self::projection_root(base) else {
+            return Ok(None);
+        };
+        debug_assert!(self.place_root.is_none(), "one receiver root at a time");
+        let (r, t) = self.expr(root, None)?;
+        self.place_root = Some((root.index(), (r, t)));
+        let t = self.infer.resolve(self.pool(), t);
+        if self.ref_of(t).is_none() {
+            return Ok(None);
+        }
+        self.peek_root = Some((root.index(), t));
+        let ty = self.peek_place_ty(base);
+        self.peek_root = None;
+        Ok(ty)
     }
 
     /// Whether the method `name` on a receiver of type `t` takes a
@@ -245,12 +311,12 @@ impl Ck<'_, '_> {
         Ok(false)
     }
 
-    /// The receiver of `base.name(...)` when the method takes `&self` or
-    /// `&mut self` and `base` is place-shaped (`fn.method.auto-address`):
-    /// the reference to the place, and the type of the value it refers
-    /// to. A receiver that already is a reference is passed on. `None`
-    /// when the call takes its receiver some other way, as a `call` of a
-    /// method that changes a collection in place does
+    /// The receiver of `base.name(...)`, checked once. When the method
+    /// takes `&self` or `&mut self` and `base` is place-shaped
+    /// (`fn.method.auto-address`), it is the reference to the place and
+    /// the type of the value it refers to; a receiver that already is a
+    /// reference is passed on. Otherwise it is `base`'s value, as for a
+    /// `call` of a method that changes a collection in place
     /// ([`Self::changes_in_place`]); a bound reference (`!call`) to one
     /// takes the address.
     ///
@@ -262,8 +328,26 @@ impl Ck<'_, '_> {
         base: NodeRef<'_>,
         name: &str,
         call: bool,
-    ) -> StageResult<Option<(Ref, Ty)>> {
+    ) -> StageResult<Receiver> {
+        // The root slot belongs to this receiver: a root parked here is
+        // taken by the receiver's own check before this returns, so no
+        // checked value outlives the expression that stands for it.
+        let outer = self.place_root.take();
+        let r = self.receiver_of(base, name, call);
+        debug_assert!(
+            r.is_err() || self.place_root.is_none(),
+            "a receiver's check takes its parked root"
+        );
+        self.place_root = outer;
+        r
+    }
+
+    /// [`Self::auto_address`] with the root slot free.
+    fn receiver_of(&mut self, base: NodeRef<'_>, name: &str, call: bool) -> StageResult<Receiver> {
         let mut bt = self.peek_place_ty(base);
+        if bt.is_none() {
+            bt = self.computed_place_ty(base)?;
+        }
         let mut indexed = base;
         let container = loop {
             match indexed.kind() {
@@ -284,16 +368,22 @@ impl Ck<'_, '_> {
             // indexed receiver in a rolled-back trial before choosing
             // the method's shared or mutable accessor. The real place
             // still evaluates its receiver and key exactly once.
+            // A parked root is handed to the trial, and the rollback
+            // parks it again for the receiver (`Checkpoint::place_root`).
             let failed = self.trial(|this| {
                 // Extend place lookup for trait indexing. A built-in
                 // temporary index keeps its existing owned-value receiver.
-                let (_, mut container_ty) = this.expr(container, None)?;
+                let (r, t) = this.expr(container, None)?;
+                let mut container_ty = t;
                 while let Some((inner, _)) = this.ref_of(container_ty) {
                     container_ty = inner;
                 }
                 if this.index_kind(container_ty).is_some() {
                     return Ok(());
                 }
+                // The receiver's check takes the container back, so the
+                // trial checks each node once.
+                this.place_root = Some((container.index(), (r, t)));
                 let (_, ty) = this.expr(base, None)?;
                 let ty = this.normalize_deep(ty)?;
                 if !this.pool().has_infer(ty) {
@@ -306,7 +396,7 @@ impl Ck<'_, '_> {
             }
         }
         let Some(bt) = bt else {
-            return Ok(None);
+            return self.value_receiver(base);
         };
         let via_ref = self.ref_of(bt);
         let vt = match via_ref {
@@ -315,7 +405,7 @@ impl Ck<'_, '_> {
         };
         let method = self.receiver_method(vt, name)?;
         if call && method.is_some_and(|m| self.changes_in_place(m)) {
-            return Ok(None);
+            return self.value_receiver(base);
         }
         // A method promoted from an embedded struct takes the address of
         // that part of the place (`names.promoted.path`).
@@ -328,7 +418,7 @@ impl Ck<'_, '_> {
             let mut pt = vt;
             for step in &path {
                 let Some((idx, ft)) = self.field_of(pt, step) else {
-                    return Ok(None);
+                    return self.value_receiver(base);
                 };
                 part.push((idx, ft));
                 pt = ft;
@@ -336,23 +426,32 @@ impl Ck<'_, '_> {
             kind = self.ref_receiver_kind_named(pt, name)?;
         }
         let Some((mutable, counted)) = kind else {
-            return Ok(None);
+            return self.value_receiver(base);
         };
         if via_ref.is_some() && part.is_empty() {
             // A reference receiver: the method refers to what it refers to.
             let (r, t) = self.expr(base, None)?;
-            return Ok(Some(
-                self.pass_reference_receiver(r, t, name, base)?
-                    .unwrap_or_else(|| self.poison(base)),
-            ));
+            let (r, t) = self
+                .pass_reference_receiver(r, t, name, base)?
+                .unwrap_or_else(|| self.poison(base));
+            return Ok(Receiver::Addressed(r, t));
         }
         if counted {
             // `fn.method.counted-self.place`: no counted reference to a place.
             self.counted_self_on_value(base, name, false);
             self.expr(base, None)?;
-            return Ok(Some(self.poison(base)));
+            let (r, t) = self.poison(base);
+            return Ok(Receiver::Addressed(r, t));
         }
-        Ok(Some(self.address_of_place(base, name, mutable, part)?))
+        let (r, t) = self.address_of_place(base, name, mutable, part)?;
+        Ok(Receiver::Addressed(r, t))
+    }
+
+    /// The receiver `base` checked as a value: the call takes it some
+    /// other way than by its place's address.
+    fn value_receiver(&mut self, base: NodeRef<'_>) -> StageResult<Receiver> {
+        let (r, t) = self.expr(base, None)?;
+        Ok(Receiver::Value(r, t))
     }
 
     /// The reference that a call of `name`, a method taking `&self` or

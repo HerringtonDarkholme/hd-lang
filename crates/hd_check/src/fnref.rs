@@ -23,6 +23,7 @@ use hd_types::{Inputs, ParamRef, Prim, RowId, Ty, TyData, TyList, VarKind, with_
 
 use crate::body::{Ck, supertrait_args};
 use crate::call::Hit;
+use crate::receiver::Receiver;
 use crate::ty::Named;
 
 /// Whom a referenced function's other type parameters belong to.
@@ -222,11 +223,13 @@ impl Ck<'_, '_> {
         // `fn.ref.bound`: the base names a value. A `&self` or `&mut self`
         // method takes the address of a place now (`fn.ref.bound.address`).
         let base = self.bound_name(base)?;
-        if let Some((recv, rt)) = self.auto_address(base, &name, false)? {
-            self.bound_receiver_kept(recv, base, n);
-            return self.bound_ref(recv, rt, &name, method_targs, want, n);
-        }
-        let (recv, rt) = self.expr(base, None)?;
+        let (recv, rt) = match self.auto_address(base, &name, false)? {
+            Receiver::Addressed(recv, rt) => {
+                self.bound_receiver_kept(recv, base, n);
+                return self.bound_ref(recv, rt, &name, method_targs, want, n);
+            }
+            Receiver::Value(recv, rt) => (recv, rt),
+        };
         if let Some((recv, rt)) = self.pass_reference_receiver(recv, rt, &name, base)? {
             self.bound_receiver_kept(recv, base, n);
             return self.bound_ref(recv, rt, &name, method_targs, want, n);

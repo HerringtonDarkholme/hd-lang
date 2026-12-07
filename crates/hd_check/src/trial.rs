@@ -96,6 +96,10 @@ pub(crate) struct Checkpoint {
     recursive_returns: usize,
     clauses: usize,
     depths: [usize; 6],
+    crossing_closures: usize,
+    /// The receiver root waiting for its check: a trial that takes it
+    /// leaves it waiting.
+    place_root: Option<(hd_base::NodeIdx, (Ref, Ty))>,
 }
 
 impl Ck<'_, '_> {
@@ -302,6 +306,8 @@ impl Ck<'_, '_> {
             recursive_returns: self.recursive_returns.len(),
             clauses: self.env.len(),
             depths: self.depths(),
+            crossing_closures: self.crossing_closures.len(),
+            place_root: self.place_root,
         }
     }
 
@@ -382,6 +388,8 @@ impl Ck<'_, '_> {
         self.strict_rets.truncate(c.strict_rets);
         self.recursive_returns.truncate(c.recursive_returns);
         self.env.truncate(c.clauses);
+        self.crossing_closures.truncate(c.crossing_closures);
+        self.place_root = c.place_root;
         self.cond_flow = None;
         // A check that stopped with "not implemented" may leave frames
         // open; the body is abandoned then, so only shrink.

@@ -3,9 +3,7 @@
   (import "fixture" "impl[T < ?Copy] T?.unwrap_or[&User]" (func $"impl[T < ?Copy] T?.unwrap_or[&User]" (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -60,7 +58,6 @@
     local.get $u.name.0
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
-    local.tee $u.name.1
     local.get $u.name.0
     if
       local.get $u.name.0
@@ -71,39 +68,25 @@
       i32.or
       if
         local.get $u.name.0
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
     local.tee $u.name.0
-    i32.load $heap
+    call $"impl string.len"
+    ;; 33 |     kept := keep(u)
     local.get $u.name.0
-    i32.load $heap offset=4
-    local.set $u.name.0
-    local.tee $t0
     if
-      local.get $t0
-      call $retain
-    end
-    local.get $u.name.1
-    if
-      local.get $u.name.1
+      local.get $u.name.0
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $u.name.1
-        call $rt:release_ref'1
+        local.get $u.name.0
+        call $rt:release_ref
       end
     end
-    local.get $t0
-    ;; 33 |     kept := keep(u)
-    if
-      local.get $t0
-      call $rt:release_ref'2
-    end
-    local.get $u.name.0
   )
   (func $"id[&string]" (param $value i32) (result i32)
     ;; 16 |     value
