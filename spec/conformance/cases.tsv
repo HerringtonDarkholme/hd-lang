@@ -483,9 +483,9 @@ lang/requirements/requirement-rows/requirement-keys/type-name-forms-a-requiremen
 lang/names/name-categories/type-name-forms-map-called-bare-is-a-type-used-as-a-value.hd	type	reject:type-used-as-value	lang/03-names-and-scopes.md#r-names.type-as-value
 lang/names/name-categories/type-name-forms-map-called-with-colon-type-arguments-is-a-type-used-as-a-value.hd	type	reject:type-used-as-value	lang/03-names-and-scopes.md#r-names.type-as-value
 lang/names/name-categories/type-name-forms-map-called-with-colon-type-arguments-under-an-annotation-is-a-type-used-as-a-value.hd	type	reject:type-used-as-value	lang/03-names-and-scopes.md#r-names.type-as-value
-std/collections/set/type-name-forms-set-called-bare-is-a-type-used-as-a-value.hd	type	reject:type-used-as-value	std/collections.md#r-std-collections.set.operation-surface
-std/collections/set/type-name-forms-set-called-with-colon-type-arguments-is-a-type-used-as-a-value.hd	type	reject:type-used-as-value	std/collections.md#r-std-collections.set.operation-surface
-std/collections/set/type-name-forms-set-called-with-type-arguments-is-a-type-used-as-a-value.hd	type	reject:type-used-as-value	std/collections.md#r-std-collections.set.operation-surface
+std/collections/set/type-name-forms-set-called-bare-is-a-type-used-as-a-value.hd	type	reject:type-used-as-value	std/collections.md#r-std-collections.set.operation-surface.parity
+std/collections/set/type-name-forms-set-called-with-colon-type-arguments-is-a-type-used-as-a-value.hd	type	reject:type-used-as-value	std/collections.md#r-std-collections.set.operation-surface.parity
+std/collections/set/type-name-forms-set-called-with-type-arguments-is-a-type-used-as-a-value.hd	type	reject:type-used-as-value	std/collections.md#r-std-collections.set.operation-surface.parity
 lang/names/module-scope/type-name-forms-an-undeclared-type-in-a-local-annotation-is-unknown.hd	type	reject:unknown-type	lang/03-names-and-scopes.md#r-names.module.other-module.type
 lang/types/generics/generic-arguments/generic-arity-a-struct-local-binding-with-too-many-arguments-reports-once.hd	type	reject:argument-count	lang/04-type-system.md#r-types.generic.too-long
 lang/types/generics/generic-arguments/generic-arity-an-enum-local-binding-with-too-many-arguments-reports-once.hd	type	reject:argument-count	lang/04-type-system.md#r-types.generic.too-long
@@ -6601,6 +6601,12 @@ std/collections/uniqlist/uniq-list-capacity-byte-overflow.hd	runtime	panic:heap-
 std/text/joining-and-building/string-builder-reserve-overflow.hd	runtime	panic:heap-exhausted	std/text.md#r-std-text.builder.reserve-local
 std/collections/map-methods/map-capacity-and-shrink.hd	runtime	accept	std/collections.md#r-std-collections.map.capacity
 std/collections/set/set-capacity.hd	runtime	accept	std/collections.md#r-std-collections.set.with-capacity
+std/collections/set/set-parity-changes.hd	runtime	accept	std/collections.md#r-std-collections.set.retain.ordered
+std/collections/set/set-parity-algebra.hd	runtime	accept	std/collections.md#r-std-collections.set.difference.snapshots
+std/collections/set/set-parity-drain.hd	runtime	accept	std/collections.md#r-std-collections.set.drain.borrowed
+std/collections/set/set-parity-lazy-work.hd	runtime	accept	std/collections.md#r-std-collections.set.symmetric-difference.snapshots
+std/collections/set/set-drain-keeps-receiver-borrow.hd	type	reject:conflicting-access	std/collections.md#r-std-collections.set.drain.borrowed
+std/collections/set/set-drain-alias-conflict.hd	runtime	panic:borrow-conflict	std/collections.md#r-std-collections.set.drain.borrowed
 std/collections/heap/heap-reserve-overflow.hd	runtime	panic:heap-exhausted	std/collections.md#r-std-collections.heap.reserve
 std/collections/deque/deque-capacity.hd	runtime	accept	std/collections.md#r-std-collections.deque.with-capacity
 std/collections/heap/heap-capacity.hd	runtime	accept	std/collections.md#r-std-collections.heap.with-capacity

@@ -1,0 +1,34 @@
+# test: set draining yields original order, tracks exact remaining size and empties after early drop
+# Spec: std-collections.set.drain.borrowed, std-collections.set.drain.type, std-collections.set.drain.exact-size.
+use std.collections.{Set, SetDrain}
+use std.iter.ExactSizeIterator
+use std.testing.assert_equal
+
+fn remaining['a](items: &SetDrain[string, 'a]) -> usize:
+    items.len()
+
+fn first_removed(items: &mut Set[string]) -> string?:
+    let mut drain = items.drain()
+    drain.next()
+
+pub fn main() -> void:
+    let mut values: Set[string] = ["first", "second", "third"].iter().collect()
+    saved := values
+    let mut removed = values.drain()
+    assert_equal(remaining(&removed), 3)
+    assert_equal(removed.next(), .Some("first"))
+    assert_equal(removed.len(), 2)
+    assert_equal(removed.next(), .Some("second"))
+    assert_equal(removed.next(), .Some("third"))
+    assert_equal(removed.len(), 0)
+    assert_equal(removed.next(), .None)
+    assert_equal(removed.len(), 0)
+    assert_equal(values.is_empty(), true)
+    assert_equal(saved.len(), 3)
+    values.extend(["left", "unvisited"])
+    assert_equal(first_removed(&mut values), .Some("left"))
+    assert_equal(values.is_empty(), true)
+    assert_equal(saved.iter().collect::[List[string]](), ["first", "second", "third"])
+    let mut empty = values.drain()
+    assert_equal(empty.len(), 0)
+    assert_equal(empty.next(), .None)

@@ -778,12 +778,16 @@ fn distinct(words: List[string]) -> Set[string]:
 | `contains` | `contains(&self, value: &T) -> bool` |
 | `insert`, `remove` | `insert(&mut self, value: T) -> bool`, and the same for `remove` |
 | `union`, `intersection` | `union(&self, other: &Set[T]) -> Union[T]`; `intersection(&self, other: &Set[T]) -> Intersection[T]` |
+| changes | `clear(&mut self) -> void`; `retain[F < ?Copy & FnMut(&T) -> bool](&mut self, keep: F) -> void`; `extend[I < ?Copy & Iterable[T]](&mut self, other: I) -> void` |
+| draining | `drain['a](&'a mut self) -> SetDrain[T, 'a]` |
+| differences | `difference(&self, other: &Set[T]) -> Difference[T]`; `symmetric_difference(&self, other: &Set[T]) -> SymmetricDifference[T]` |
+| relations | `is_subset(&self, other: &Set[T]) -> bool`; `is_superset(&self, other: &Set[T]) -> bool`; `is_disjoint(&self, other: &Set[T]) -> bool` |
 | iteration | `Iterable[T]` |
 | `collect` | `FromIterator[T]` |
 | equality | `Eq` |
 | `Debug` | when `T < Debug` |
 
-1. r[std-collections.set.operation-surface] `std.collections` declares `Set[T < Eq & Hash]` with private fields and exactly the listed surface; programs import it with `use std.collections.Set`.
+1. r[std-collections.set.operation-surface.parity] `std.collections` declares `Set[T < Eq & Hash]` with private fields and exactly the listed surface; programs import it with `use std.collections.Set`.
 2. r[std-collections.set.distinct] A set holds elements no two of which are equal by `Eq`. `new` returns an empty set.
 3. r[std-collections.set.len] `len` returns the number of elements, and `is_empty` is true exactly when that number is 0.
 4. r[std-collections.set.contains-borrowed] `contains(value: &T)` is true exactly when the set has an element equal to the borrowed value.
@@ -797,6 +801,20 @@ fn distinct(words: List[string]) -> Set[string]:
 12. r[std-collections.set.with-capacity] `with_capacity(capacity)` returns an empty set whose first `capacity` distinct insertions need no growth.
 13. r[std-collections.set.reserve] `reserve(additional)` preserves every element and other copies while reserving room for at least `additional` further distinct elements.
 14. r[std-collections.set.capacity] `capacity()` returns the current size plus room for distinct insertions before growth, as the backing map does.
+15. r[std-collections.set.clear.value] `clear()` removes all elements, leaving every other copy unchanged, as `Map.clear` does.
+16. r[std-collections.set.retain.ordered] `retain(keep)` calls `keep` once per element in iteration order and keeps exactly the accepted elements in that order, preserving other copies.
+17. r[std-collections.set.extend.iterable] `extend(other)` inserts each element of `other` in iteration order; equal existing elements keep their stored value and position.
+18. r[std-collections.set.drain.borrowed] `drain()` empties the set and returns a non-copyable `SetDrain[T, 'a]` holding its mutable borrow and yielding removed elements in their original order.
+19. r[std-collections.set.drain.type] `std.collections` declares `SetDrain[T < Eq & Hash, 'a]` with private fields and implementations of `Iterator[T]` and `ExactSizeIterator[T]`.
+20. r[std-collections.set.drain.exact-size] A drain's `len()` is the number of unvisited removed elements; dropping it discards those elements and leaves other set copies unchanged.
+21. r[std-collections.set.difference.type] `std.collections` declares `Difference[T < Eq & Hash]` with private fields, implementing `Iterator[T]`.
+22. r[std-collections.set.difference.snapshots] `difference(other)` lazily yields elements belonging to this set but not `other`, in this set's order, over snapshots of both sets.
+23. r[std-collections.set.symmetric-difference.type] `std.collections` declares `SymmetricDifference[T < Eq & Hash]` with private fields, implementing `Iterator[T]`.
+24. r[std-collections.set.symmetric-difference.snapshots] `symmetric_difference(other)` lazily yields this set's difference followed by the other set's difference, over snapshots of both sets.
+25. r[std-collections.set.relation.subset] `is_subset(other)` is true exactly when every element of this set belongs to `other`, including when this set is empty.
+26. r[std-collections.set.relation.superset] `is_superset(other)` returns `other.is_subset(self)`.
+27. r[std-collections.set.relation.disjoint] `is_disjoint(other)` is true exactly when no element belongs to both sets; it searches the smaller set first.
+
 
 > **Note.** `lib/std` builds a set over a `Map` whose values carry no
 > meaning, so `insert`, `remove`, and `contains` take expected constant

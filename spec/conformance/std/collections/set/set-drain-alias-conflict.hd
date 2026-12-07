@@ -1,0 +1,14 @@
+# test: a set drain holds its boxed receiver against another alias
+# Spec: std-collections.set.drain.borrowed, ref.excl.alias.conflict.
+use std.collections.{Set, SetDrain}
+
+fn conflict['a](alias: *mut Set[i32], held: &mut SetDrain[i32, 'a]) -> void:
+    _ := alias.insert(+3) # panic: borrow-conflict
+    _ := held.next()
+
+pub fn main() -> void:
+    let values: Set[i32] = [+1, +2].iter().collect()
+    root := box(values)
+    alias := root
+    let mut held = root.drain()
+    conflict(alias, &mut held)
