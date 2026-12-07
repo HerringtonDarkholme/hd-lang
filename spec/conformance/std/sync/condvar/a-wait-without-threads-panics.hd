@@ -1,0 +1,11 @@
+# test: in a program that starts no thread, a Condvar wait whose condition holds panics
+# Spec std/sync Condvar: std-sync.condvar.no-thread.
+use std.sync.{Condvar, Mutex}
+
+pub fn main() -> void $ Console:
+    count := Mutex::new(0u32)
+    signal := Condvar::new()
+    signal.notify_all()
+    ready := signal.wait_while(&count, fn(n: &mut u32) -> bool: *n > 5, fn(n: &mut u32) -> u32: *n)
+    println("ready $ready")
+    _ := signal.wait_while(&count, fn(n: &mut u32) -> bool: *n == 0, fn(n: &mut u32) -> u32: *n) # panic: borrow-conflict

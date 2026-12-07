@@ -1,0 +1,34 @@
+# test: three threads meet at a Barrier fifty times; each generation has exactly one leader, and no thread passes before all arrive
+# Spec std/sync Barrier: std-sync.barrier.new, std-sync.barrier.wait, std-sync.barrier.leader, std-sync.barrier.send.
+# expect-stdout: leaders 50 early 0 single true
+use std.sync.{Barrier, Mutex}
+use std.thread.{Scope, scope}
+
+GATE := Barrier::new(3)
+LEADERS := Mutex::[u32]::new(0)
+ARRIVED := Mutex::[u32]::new(0)
+EARLY := Mutex::[u32]::new(0)
+
+fn worker() -> void:
+    for round in 1..51u32:
+        ARRIVED.lock(fn(n: &mut u32) -> void: *n += 1)
+        if GATE.wait().is_leader():
+            LEADERS.lock(fn(n: &mut u32) -> void: *n += 1)
+        seen := ARRIVED.lock(fn(n: &mut u32) -> u32: *n)
+        if seen < round * 3:
+            EARLY.lock(fn(n: &mut u32) -> void: *n += 1)
+        _ := GATE.wait()
+
+pub fn main() -> void $ Console:
+    scope(fn(s: &mut Scope) -> void:
+        a := s.spawn(fn() -> void: worker())
+        b := s.spawn(fn() -> void: worker())
+        c := s.spawn(fn() -> void: worker())
+        a.join()
+        b.join()
+        c.join()
+    )
+    single := Barrier::new(1).wait().is_leader() && Barrier::new(0).wait().is_leader()
+    leaders := LEADERS.lock(fn(n: &mut u32) -> u32: *n)
+    early := EARLY.lock(fn(n: &mut u32) -> u32: *n)
+    println("leaders $leaders early $early single $single")

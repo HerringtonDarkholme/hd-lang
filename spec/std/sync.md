@@ -325,3 +325,64 @@ fn raise(by: u32) -> void:
 > waiter sleeps on the state word, or, while the lock is free but a
 > writer waits to take it, on the count of waiting writers, so no wake
 > is lost and no waiter polls.
+
+## Condvar
+
+A `Condvar` lets a thread wait, with a `Mutex` locked, until another
+thread changes the value and notifies it:
+
+```hd
+use std.sync.{Condvar, Mutex}
+
+QUEUE := Mutex::[u32]::new(0)
+READY := Condvar::new()
+
+fn produce() -> void:
+    QUEUE.lock(fn(jobs: &mut u32) -> void: *jobs += 1)
+    READY.notify_one()
+
+fn consume() -> u32:
+    READY.wait_while(&QUEUE, fn(jobs: &mut u32) -> bool: *jobs == 0, fn(jobs: &mut u32) -> u32:
+        *jobs -= 1
+        *jobs
+    )
+```
+
+1. r[std-sync.condvar.new] `Condvar::new()` returns a condition variable that no thread waits on.
+2. r[std-sync.condvar.wait-while] `c.wait_while(mutex, condition, body)` locks `mutex` as [`lock`](#r-std-sync.mutex.lock) does. While `condition` returns `true` for the value, it unlocks `mutex`, waits for a notify, and locks it again. It then calls `body` with the value, ends the lock, and returns what `body` returned.
+3. r[std-sync.condvar.wait-while.no-miss] A notify that comes after `condition` returned `true` ends that wait, so no notify between the check and the wait is lost. `condition` may run again with no notify, as after Rust's spurious wake-up.
+4. r[std-sync.condvar.notify] `c.notify_one()` wakes one thread that waits on `c`, and `c.notify_all()` wakes every one. With no waiter, each does nothing.
+5. r[std-sync.condvar.no-thread] In a program that may start no thread ([`module.rt.thread.reachable`](../lang/10-modules.md#r-module.rt.thread.reachable)), a `wait_while` whose `condition` returns `true` panics, since no notify can come. Panic: `borrow-conflict`.
+6. r[std-sync.condvar.send] `Condvar` is `Send` and `Sync`, and not `Copy`.
+
+> **Why.** Rust's `Condvar::wait` takes the mutex's guard and returns
+> it, and hd's `lock` has no guard. So the wait is the closure form of
+> Rust's `wait_while`, which also rechecks the condition after each wake.
+> The word is Rust's futex condition variable, a sequence number:
+> a notify adds one and wakes; a waiter reads it before unlocking and
+> waits only while it is unchanged.
+
+## Barrier
+
+A `Barrier` is a point that a fixed number of threads reach before any
+of them goes on:
+
+```hd
+use std.sync.Barrier
+
+GATE := Barrier::new(3)
+
+fn step(round: u32) -> bool:
+    GATE.wait().is_leader()
+```
+
+1. r[std-sync.barrier.new] `Barrier::new(count)` returns a barrier for `count` threads.
+2. r[std-sync.barrier.wait] `b.wait()` returns once `count` threads have called it in the current generation. The last of them starts the next generation, so the barrier may be used again. With a `count` of 0 or 1, every `wait` returns at once.
+3. r[std-sync.barrier.leader] `wait` returns a `BarrierWaitResult` whose `is_leader()` is `true` in exactly one thread of each generation, the last to arrive.
+4. r[std-sync.barrier.no-thread] In a program that may start no thread, a `wait` that must wait for another thread panics. Panic: `borrow-conflict`.
+5. r[std-sync.barrier.send] `Barrier` is `Send` and `Sync`, and not `Copy`.
+
+> **Why.** Rust's `Barrier` is a mutex over the arrival count and a
+> condition variable, and so is this one. Go's `sync.WaitGroup` waits for
+> a count of other tasks instead; `std.thread`'s `scope` and `join` cover
+> that.

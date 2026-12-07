@@ -11,6 +11,9 @@ Shared ownership and shared state across threads.
 - [`AtomicInt`](#AtomicInt): An `AtomicValue` that is an integer.
 - [`Atomic`](#Atomic): A `T` that threads read and change in one step each.
 - [`Mutex`](#Mutex): A `T` that one thread at a time reads and writes, inside `lock`.
+- [`Condvar`](#Condvar): A condition that threads wait for with a `Mutex`, until another thread notifies it.
+- [`Barrier`](#Barrier): A point that `count` threads reach before any of them goes on.
+- [`BarrierWaitResult`](#BarrierWaitResult): What `Barrier.wait` tells a thread: whether it was the last to arrive.
 - [`AsyncMutex`](#AsyncMutex): A `T` that one task at a time reads and writes, inside `lock!`, whose body may suspend.
 - [`OnceLock`](#OnceLock): A value set at most once, then read in place.
 - [`LazyLock`](#LazyLock): A value that `init` makes on the first `get`.
@@ -436,6 +439,114 @@ pub fn into_inner(self) -> T
 
 The value, with no lock.
 See [std-sync.mutex.into-inner](spec/std/sync.md#r-std-sync.mutex.into-inner).
+
+<a id="Condvar"></a>
+## `Condvar`
+
+```hd
+pub struct Condvar:
+    # private fields omitted
+```
+
+A condition that threads wait for with a `Mutex`, until another thread notifies it.
+See [std-sync.condvar.new](spec/std/sync.md#r-std-sync.condvar.new).
+
+<a id="Condvar.new"></a>
+### `Condvar.new`
+
+```hd
+pub fn new() -> Condvar
+```
+
+A condition variable with no waiter.
+See [std-sync.condvar.new](spec/std/sync.md#r-std-sync.condvar.new).
+
+<a id="Condvar.wait_while"></a>
+### `Condvar.wait_while`
+
+```hd
+pub fn wait_while[T < ?Copy & Send & Sync, R < ?Copy](
+    &self,
+    mutex: &Mutex[T],
+    condition: fn(&mut T) -> bool,
+    body: fn(&mut T) -> R,
+) -> R
+```
+
+Locks `mutex`, waits while `condition` holds for its value, then calls `body` with the value and returns its result.
+See [std-sync.condvar.wait-while](spec/std/sync.md#r-std-sync.condvar.wait-while).
+
+<a id="Condvar.notify_one"></a>
+### `Condvar.notify_one`
+
+```hd
+pub fn notify_one(&self) -> void
+```
+
+Wakes one thread that waits on this condition variable, if any.
+See [std-sync.condvar.notify](spec/std/sync.md#r-std-sync.condvar.notify).
+
+<a id="Condvar.notify_all"></a>
+### `Condvar.notify_all`
+
+```hd
+pub fn notify_all(&self) -> void
+```
+
+Wakes every thread that waits on this condition variable.
+See [std-sync.condvar.notify](spec/std/sync.md#r-std-sync.condvar.notify).
+
+<a id="Barrier"></a>
+## `Barrier`
+
+```hd
+pub struct Barrier:
+    # private fields omitted
+```
+
+A point that `count` threads reach before any of them goes on.
+See [std-sync.barrier.new](spec/std/sync.md#r-std-sync.barrier.new).
+
+<a id="Barrier.new"></a>
+### `Barrier.new`
+
+```hd
+pub fn new(count: usize) -> Barrier
+```
+
+A barrier for `count` threads.
+See [std-sync.barrier.new](spec/std/sync.md#r-std-sync.barrier.new).
+
+<a id="Barrier.wait"></a>
+### `Barrier.wait`
+
+```hd
+pub fn wait(&self) -> BarrierWaitResult
+```
+
+Waits until `count` threads have called `wait` in this generation, then returns in each.
+See [std-sync.barrier.wait](spec/std/sync.md#r-std-sync.barrier.wait).
+
+<a id="BarrierWaitResult"></a>
+## `BarrierWaitResult`
+
+```hd
+pub struct BarrierWaitResult:
+    # private fields omitted
+```
+
+What `Barrier.wait` tells a thread: whether it was the last to arrive.
+See [std-sync.barrier.leader](spec/std/sync.md#r-std-sync.barrier.leader).
+
+<a id="BarrierWaitResult.is_leader"></a>
+### `BarrierWaitResult.is_leader`
+
+```hd
+pub fn is_leader(&self) -> bool
+```
+
+True for the one thread of each generation that arrived last.
+See [std-sync.barrier.leader](spec/std/sync.md#r-std-sync.barrier.leader).
 
 <a id="AsyncMutex"></a>
 ## `AsyncMutex`

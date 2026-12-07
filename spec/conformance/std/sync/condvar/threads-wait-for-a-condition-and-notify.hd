@@ -1,0 +1,38 @@
+# test: a thread waits on a Condvar until three threads have each added to a Mutex value and notified
+# Spec std/sync Condvar: std-sync.condvar.new, std-sync.condvar.wait-while, std-sync.condvar.wait-while.no-miss, std-sync.condvar.notify, std-sync.condvar.send.
+# expect-stdout: ready 6 rounds 3
+use std.sync.{Condvar, Mutex}
+use std.thread.{Scope, scope}
+
+READY := Mutex::[u32]::new(0)
+ROUNDS := Mutex::[u32]::new(0)
+SIGNAL := Condvar::new()
+
+fn add(id: u32, lone: &Condvar) -> void:
+    READY.lock(fn(n: &mut u32) -> void: *n += id)
+    SIGNAL.notify_all()
+    ROUNDS.lock(fn(n: &mut u32) -> void: *n += 1)
+    lone.notify_one()
+
+fn gather(lone: &Condvar) -> u32:
+    scope(fn(s: &mut Scope) -> u32:
+        first := s.spawn(fn() -> void: add(1, lone))
+        second := s.spawn(fn() -> void: add(2, lone))
+        third := s.spawn(fn() -> void: add(3, lone))
+        seen := SIGNAL.wait_while(
+            &READY,
+            fn(n: &mut u32) -> bool: *n < 6,
+            fn(n: &mut u32) -> u32: *n
+        )
+        first.join()
+        second.join()
+        third.join()
+        seen
+    )
+
+pub fn main() -> void $ Console:
+    lone := Condvar::new()
+    lone.notify_one()
+    total := gather(&lone)
+    rounds := lone.wait_while(&ROUNDS, fn(n: &mut u32) -> bool: *n < 3, fn(n: &mut u32) -> u32: *n)
+    println("ready $total rounds $rounds")

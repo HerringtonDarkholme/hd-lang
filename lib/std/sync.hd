@@ -559,6 +559,21 @@ impl[T < ?Copy & Send & Sync] Mutex[T]:
     pub fn into_inner(self) -> T:
         self.value
 
+# Takes the lock word at `at`, waiting while another thread holds it: the
+# path `Mutex.lock` writes inline. `lock` keeps its own copy because
+# inlining this call there adds a local and a tee to every lock site.
+@inline(.Always)
+fn acquire(at: usize) -> void:
+    if !threaded():
+        # No other thread exists, so a held word is this one's.
+        if load_u32(at) != u32(0):
+            panic_with("borrow-conflict", "the thread that holds this Mutex locks it again")
+        store_u32(at, u32(1))
+    else:
+        if atomic_compare_exchange_u32(at, u32(0), u32(1)) != u32(0):
+            lock_contended(at)
+        held_locks_add(1)
+
 # The slow path of `lock`: Rust's `lock_contended`. Spin while the word is
 # HELD; then mark it WAITED, which takes it when it was FREE, and wait
 # while it stays WAITED. Cost: up to 100 loads, then one wait per wake.
@@ -594,6 +609,140 @@ fn unlock(at: usize) -> void:
         held_locks_add(-1)
         if atomic_swap_u32(at, u32(0)) == u32(2):
             _ := atomic_notify(at, 1)
+
+## A condition that threads wait for with a `Mutex`, until another thread notifies it.
+## See [std-sync.condvar.new](../../spec/std/sync.md#r-std-sync.condvar.new).
+pub struct Condvar:
+    # A sequence word, as Rust's `sys::sync::condvar::futex`: each notify
+    # bumps it, then wakes waiters. A waiter reads it while it holds the
+    # mutex and waits only while it is unchanged, so a notify after the
+    # condition was checked is never missed.
+    sequence: u32
+
+impl !Copy for Condvar
+
+## Threads share a `Condvar` to wait for one another.
+## See [std-sync.condvar.send](../../spec/std/sync.md#r-std-sync.condvar.send).
+impl Send for Condvar
+
+impl Sync for Condvar
+
+impl Condvar:
+    ## A condition variable with no waiter.
+    ## See [std-sync.condvar.new](../../spec/std/sync.md#r-std-sync.condvar.new).
+    pub fn new() -> Condvar:
+        Condvar { sequence: u32(0) }
+
+    ## Locks `mutex`, waits while `condition` holds for its value, then calls `body` with the value and returns its result.
+    ## See [std-sync.condvar.wait-while](../../spec/std/sync.md#r-std-sync.condvar.wait-while).
+    pub fn wait_while[T < ?Copy & Send & Sync, R < ?Copy](
+        &self,
+        mutex: &Mutex[T],
+        condition: fn(&mut T) -> bool,
+        body: fn(&mut T) -> R,
+    ) -> R:
+        # Cost: one wait per notify that finds the condition still true.
+        lock_at := address_of(&mutex.state)
+        at := address_of(&self.sequence)
+        acquire(lock_at)
+        value := Ptr::[T] { address: address_of(&mutex.value) }.as_mut()
+        while condition(value):
+            if !threaded():
+                panic_with(
+                    "borrow-conflict",
+                    "a Condvar wait in a program with no other thread never ends",
+                )
+            seen := atomic_load_u32(at)
+            unlock(lock_at)
+            _ := atomic_wait_u32(at, seen, -1)
+            acquire(lock_at)
+        result := body(value)
+        unlock(lock_at)
+        result
+
+    ## Wakes one thread that waits on this condition variable, if any.
+    ## See [std-sync.condvar.notify](../../spec/std/sync.md#r-std-sync.condvar.notify).
+    pub fn notify_one(&self) -> void:
+        if threaded():
+            at := address_of(&self.sequence)
+            _ := atomic_add_u32(at, u32(1))
+            _ := atomic_notify(at, 1)
+
+    ## Wakes every thread that waits on this condition variable.
+    ## See [std-sync.condvar.notify](../../spec/std/sync.md#r-std-sync.condvar.notify).
+    pub fn notify_all(&self) -> void:
+        if threaded():
+            at := address_of(&self.sequence)
+            _ := atomic_add_u32(at, u32(1))
+            _ := atomic_notify(at, u32(0xffffffff))
+
+# The arrivals of the barrier's current generation.
+struct BarrierState:
+    arrived: usize
+    generation: usize
+
+## A point that `count` threads reach before any of them goes on.
+## See [std-sync.barrier.new](../../spec/std/sync.md#r-std-sync.barrier.new).
+pub struct Barrier:
+    # Rust's `Barrier`: a mutex over the arrivals and a condition variable
+    # that the last arrival of each generation notifies.
+    state: Mutex[BarrierState]
+    changed: Condvar
+    count: usize
+
+impl !Copy for Barrier
+
+## Threads share a `Barrier` to wait for one another.
+## See [std-sync.barrier.send](../../spec/std/sync.md#r-std-sync.barrier.send).
+impl Send for Barrier
+
+impl Sync for Barrier
+
+## What `Barrier.wait` tells a thread: whether it was the last to arrive.
+## See [std-sync.barrier.leader](../../spec/std/sync.md#r-std-sync.barrier.leader).
+pub struct BarrierWaitResult:
+    leader: bool
+
+impl BarrierWaitResult:
+    ## True for the one thread of each generation that arrived last.
+    ## See [std-sync.barrier.leader](../../spec/std/sync.md#r-std-sync.barrier.leader).
+    pub fn is_leader(&self) -> bool:
+        self.leader
+
+impl Barrier:
+    ## A barrier for `count` threads.
+    ## See [std-sync.barrier.new](../../spec/std/sync.md#r-std-sync.barrier.new).
+    pub fn new(count: usize) -> Barrier:
+        Barrier {
+            state: Mutex::new(BarrierState { arrived: 0, generation: 0 }),
+            changed: Condvar::new(),
+            count: count,
+        }
+
+    ## Waits until `count` threads have called `wait` in this generation, then returns in each.
+    ## See [std-sync.barrier.wait](../../spec/std/sync.md#r-std-sync.barrier.wait).
+    pub fn wait(&self) -> BarrierWaitResult:
+        count := self.count
+        # The generation to wait out, or `.None` for the last arrival.
+        arrival := self.state.lock(fn(state: &mut BarrierState) -> usize?:
+            state.arrived += 1
+            if state.arrived < count:
+                return .Some(state.generation)
+            state.arrived = 0
+            state.generation += 1
+            .None
+        )
+        match arrival:
+            .None =>
+                self.changed.notify_all()
+                BarrierWaitResult { leader: true }
+            .Some(generation) =>
+                self.changed.wait_while(
+                    &self.state,
+                    fn(state: &mut BarrierState) -> bool: state.generation == generation,
+                    fn(state: &mut BarrierState) -> void: pass
+                )
+                BarrierWaitResult { leader: false }
 
 @intrinsic("panic")
 fn panic_with(category: string, message: string) -> never:
