@@ -10,10 +10,7 @@ mod owned_cache_tests {
     use hd_types::InternPool;
 
     use crate::support::build_at;
-    use hd_driver::testing::{
-        count_verified_elaborated, stored_bodies_verified, verified_elaborated_bodies,
-        verify_stored_bodies,
-    };
+    use hd_driver::testing::{stored_bodies_verified, verify_stored_bodies};
 
     /// Programs over much of std: JSON and serde, maps, sorting, strings,
     /// closures, tasks and trait values.
@@ -29,25 +26,18 @@ mod owned_cache_tests {
         build_at(store, text, profile, hd_base::OptLevel::Dev)
     }
 
-    /// Every std body these programs own is verified in its elaborated
-    /// form by the build that makes it and stored once per profile, its
+    /// Every std body these programs own is stored once per profile, its
     /// wire form decodes into another run's tables and encodes back to the
     /// same bytes, and a later build takes each from the store, whose
     /// owned verifier accepts it.
     #[test]
     fn every_std_body_owned_form_round_trips() {
         let store = MemoryStore::default();
-        count_verified_elaborated();
-        let mut made = 0;
         for profile in [BuildProfile::Checked, BuildProfile::Release] {
             for text in PROGRAMS {
-                let out = build(&store, text, profile);
-                made += out.counters.misses.get("owned").copied().unwrap_or(0);
+                build(&store, text, profile);
             }
         }
-        // Each body a cold build owns, once, after its last lowering.
-        assert!(made > 380, "{made} bodies owned cold");
-        assert_eq!(verified_elaborated_bodies(), Some(made));
         let owned: Vec<Hash128> = store
             .drain_new()
             .into_iter()

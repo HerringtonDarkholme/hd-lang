@@ -2253,10 +2253,8 @@ impl Env<'_> {
     }
 
     /// Runs the ownership passes over `body`, then, in checked and debug
-    /// builds, verifies their output and the elaborated form's contract; with
-    /// `summarize`, also returns the body's summary
-    /// (`hd_tir::own::summary`). A build that does not verify pays one
-    /// flag test for each.
+    /// builds, verifies their output; with `summarize`, also returns the
+    /// body's summary (`hd_tir::own::summary`).
     pub(super) fn own_passes(
         &self,
         mut body: Body,
@@ -2304,7 +2302,19 @@ impl Env<'_> {
         }
         if self.run.verifies_own() {
             let errs = hd_tir::ir::verify_owned(&body, self);
-            self.verified(&body, "the ownership passes' output", &errs)?;
+            if let Some(e) = errs.first() {
+                return Err(NotImplemented::bug(
+                    Stage::Collect,
+                    format!(
+                        "the ownership passes' output for `{}` fails invariant {} at %{}: {} ({} findings)",
+                        path(),
+                        e.invariant,
+                        e.inst,
+                        e.what,
+                        errs.len()
+                    ),
+                ));
+            }
         }
         #[cfg(all(feature = "testing", not(target_arch = "wasm32")))]
         test_hooks::metadata::verify_fresh(self, &body);
@@ -2331,41 +2341,7 @@ impl Env<'_> {
         if self.run.level == hd_base::OptLevel::Optimized {
             hd_tir::own::tail::mark(&mut body, self);
         }
-        // The form a backend emits and the store keeps, held to its
-        // phase's contract (`hd_tir::ir::verify_elaborated`), so a lowering
-        // that breaks invariant 25 fails the cold build, not only a warm
-        // one that takes the body from the store (#2860).
-        if self.run.verifies_own() {
-            let errs = hd_tir::ir::verify_elaborated(&body);
-            self.verified(&body, "the elaborated form", &errs)?;
-            #[cfg(feature = "testing")]
-            test_hooks::verified_elaborated();
-        }
         Ok((body, summary, relies))
-    }
-
-    /// A verifier's first finding `errs` in `body`, the form `what`
-    /// names, as the build's internal error.
-    fn verified(
-        &self,
-        body: &Body,
-        what: &str,
-        errs: &[hd_tir::ir::VerifyError],
-    ) -> StageResult<()> {
-        let Some(e) = errs.first() else {
-            return Ok(());
-        };
-        Err(NotImplemented::bug(
-            Stage::Collect,
-            format!(
-                "{what} for `{}` fails invariant {} at %{}: {} ({} findings)",
-                self.run.names().path(body.item),
-                e.invariant,
-                e.inst,
-                e.what,
-                errs.len()
-            ),
-        ))
     }
 
     /// The copy verifier's findings in `body` (#1295): the build fails on

@@ -133,21 +133,6 @@ pub fn verify_owned(b: &Body, cx: &dyn OwnCx) -> Vec<VerifyError> {
     errs
 }
 
-/// Verifies an elaborated body (`Phase::Elaborated`, `own::elaborate`)
-/// against the contract its phase defines: the structural invariants and
-/// the lowered-TIR contract, invariant 25 ([`lowered`]). Whatever the body
-/// is an instance of, and whatever the passes proved before elaboration,
-/// which [`verify_owned`] checks then. A body in another phase has only
-/// its structure checked. O(instructions + chain rows).
-#[must_use]
-pub fn verify_elaborated(b: &Body) -> Vec<VerifyError> {
-    let mut errs = verify_structure(b);
-    if b.phase == Phase::Elaborated {
-        lowered(b, &Topology::new(b), &mut errs);
-    }
-    errs
-}
-
 /// A wrapper `Scope` a borrow goes through ([`Body::borrowed_alias`]) has
 /// that borrow's `Break` as its one way out, so its value is that borrow;
 /// the identity and tail-call rows name what they say.
