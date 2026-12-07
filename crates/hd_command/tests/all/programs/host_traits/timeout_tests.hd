@@ -1,4 +1,4 @@
-use std.time.{Duration, ms, h}
+use std.time.{Duration, h, ms}
 
 fn budget() -> Duration: 1h
 

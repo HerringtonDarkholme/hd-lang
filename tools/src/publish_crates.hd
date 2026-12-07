@@ -20,7 +20,7 @@ use std.fs.{
 use std.host.{Env, Sys, env}
 use std.path.Path
 use std.process.Process
-use std.time.{Clock, sleep}
+use std.time.{Clock, s, sleep}
 use std.console.{print, eprint}
 
 @derive(Deserialize)

@@ -3,7 +3,7 @@ use std.fs.{FsError, FsWrite, create_dir_all, write_text}
 use std.path.Path
 use std.process.{Command, Process, ProcessError, ProcessOutput}
 use std.task.{TimedOut, apply, timeout}
-use std.time.{Clock, elapsed, monotonic}
+use std.time.{Clock, elapsed, monotonic, s}
 use std.text.StringBuilder
 use pkg.fuzz_generate.{Program, generate}
 

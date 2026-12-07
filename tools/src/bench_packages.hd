@@ -3,7 +3,7 @@ use std.console.{eprintln, print}
 use std.encoding.json.encode
 use std.process.{Command, Process, ProcessError, ProcessOutput}
 use std.task.{TimedOut, apply, timeout}
-use std.time.Clock
+use std.time.{Clock, s}
 use std.path.Path
 
 @error

@@ -4,7 +4,7 @@ use std.io.Read
 use std.path.Path
 use std.process.{Child, ChildOutput, Command, Process, ProcessOutput}
 use std.task.{TimedOut, apply, timeout, join, race}
-use std.time.{Clock, Duration, Instant, monotonic, elapsed, sleep}
+use std.time.{Clock, Duration, Instant, elapsed, monotonic, s, sleep}
 
 pub struct Captured:
     pub stdout: string

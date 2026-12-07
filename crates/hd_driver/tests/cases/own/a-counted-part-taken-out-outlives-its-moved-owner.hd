@@ -4,7 +4,7 @@
 # consuming call, and the part is read after the next suspension
 # (#2613). The non-copyable owner's read is a move, never a copy.
 use std.collections.UniqList
-use std.time.{Clock, sleep}
+use std.time.{Clock, ms, sleep}
 
 trait Source:
     fn next(&mut self) -> i32

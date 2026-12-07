@@ -12,7 +12,7 @@
 # (r-std-time.duration.api-checked); the `millis` field stays private. Each unit constructor and suffix checks its
 # scaling before it multiplies, so an overflow panics in every build
 # (r-std-time.duration.seconds-overflow, r-std-time.suffix.std.call-overflow).
-# Each suffix is a function marked `@num_suffix` (r-std-time.suffix.std.constructors).
+# Each suffix is a function marked `@num_suffix` (r-std-time.suffix.std.marked).
 # `Duration` has no `Neg`, so `-5s` is a type error (r-std-time.duration.no-neg).
 use std.format.DebugWriter
 use std.hash.Hasher
@@ -285,8 +285,8 @@ pub fn s(count: i64) -> Duration:
     Duration::seconds(count)
 
 @num_suffix
-## A `Duration` of `count` minutes; the `90min` literal uses this constructor.
-## See [std-time.suffix.std.minutes](../../spec/std/time.md#r-std-time.suffix.std.minutes).
+## A `Duration` of `count` minutes; the `90minutes` literal calls it.
+## See [std-time.suffix.std.minutes-suffix](../../spec/std/time.md#r-std-time.suffix.std.minutes-suffix).
 pub fn minutes(count: i64) -> Duration:
     if count < 0:
         panic("minutes with a negative count: ${count}")

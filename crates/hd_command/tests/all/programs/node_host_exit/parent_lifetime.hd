@@ -1,6 +1,6 @@
 use std.cli.{Args, args}
 use std.process.{Process, id}
-use std.time.{Clock, sleep}
+use std.time.{Clock, s, sleep}
 
 fn busy(stop: i32) -> i32:
     let total: i32 = 0

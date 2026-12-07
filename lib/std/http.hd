@@ -20,7 +20,7 @@ use std.url_internal.{
 }
 use std.crypto.sha256.Sha256
 use std.task.{CleanupEnd, TimedOut, apply, join, map_join, race, timeout}
-use std.time.{Clock, Duration, Instant, ManualClock, Timestamp, sleep}
+use std.time.{Clock, Duration, Instant, ManualClock, Timestamp, ms, s, sleep}
 use std.console.Console
 use std.io.{IoError, Read, Write}
 use std.collections.Deque

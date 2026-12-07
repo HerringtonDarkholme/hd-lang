@@ -4,7 +4,7 @@ use std.fs.{FsRead, FsWrite, copy, stat, temp_dir}
 use std.path.Path
 use std.process.{Command, Process, ProcessError, ProcessOutput}
 use std.task.{TimedOut, apply, timeout}
-use std.time.{Clock, Duration}
+use std.time.{Clock, Duration, s}
 
 @error
 enum InvocationError:

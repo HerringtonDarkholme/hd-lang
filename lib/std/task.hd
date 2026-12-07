@@ -10,7 +10,7 @@ use std.error.Error
 use std.convert.From
 use std.ops.{Fn, FnMut}
 use std.ops.AsyncDisposable
-use std.time.{Clock, Duration, Instant, sleep}
+use std.time.{Clock, Duration, Instant, ms, s, sleep}
 use std.collections.Deque
 use std.rt.{WaitCell, wait_cell, wait_signal}
 

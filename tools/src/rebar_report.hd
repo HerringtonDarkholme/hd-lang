@@ -3,6 +3,7 @@ use pkg.numbers.number_label
 use pkg.spec_compare.trim
 use std.num.Integer
 use std.text.StringBuilder
+use std.time.ms
 
 ENGINES := ["rust/regex", "hd/wasmtime", "hd/node", "go/regexp", "pcre2", "javascript/v8"]
 

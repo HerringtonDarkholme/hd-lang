@@ -28,7 +28,7 @@ use std.ops.AsyncDisposable
 use std.path.Path
 use std.process.{Command, Process, ProcessOutput, ProcessError}
 use std.task.{apply, timeout, TimedOut}
-use std.time.{Clock, Duration}
+use std.time.{Clock, Duration, s}
 
 FEATURES := [
     "--enable-bulk-memory",

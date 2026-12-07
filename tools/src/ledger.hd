@@ -5,7 +5,7 @@ use std.fs.{FsRead, FsWrite, temp_dir, create_dir_all, read_text, write_text}
 use std.path.Path
 use std.process.{Command, Process, ProcessError, ProcessOutput}
 use std.task.{TimedOut, apply, map_join, timeout}
-use std.time.Clock
+use std.time.{Clock, s}
 use std.text.r
 
 pub struct Run:

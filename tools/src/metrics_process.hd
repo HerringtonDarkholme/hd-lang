@@ -8,7 +8,7 @@ use std.path.{Path, absolute}
 use std.process.{Command, Process, ProcessOutput, ProcessError}
 use std.task.{TimedOut, apply, timeout}
 use std.text.StringBuilder
-use std.time.{Clock, Duration}
+use std.time.{Clock, Duration, s}
 
 @derive(Serialize)
 pub struct HdCommand:

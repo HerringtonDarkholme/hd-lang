@@ -1,5 +1,6 @@
 use std.random.Rng
 use std.text.StringBuilder
+use std.time.ms
 
 pub fn declarations() -> string:
     """struct Packet[T]:

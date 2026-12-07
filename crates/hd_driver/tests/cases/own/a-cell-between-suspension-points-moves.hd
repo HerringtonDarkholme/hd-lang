@@ -6,7 +6,7 @@
 # and a store makes it first. So its last read moves the non-copyable
 # list out, as in a plain body, rather than copying it.
 use std.collections.UniqList
-use std.time.{Clock, sleep}
+use std.time.{Clock, ms, sleep}
 
 struct Holder:
     items: UniqList[string]

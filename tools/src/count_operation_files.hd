@@ -28,7 +28,7 @@ use std.host.{Env, Sys, env}
 use std.path.Path
 use std.process.{Command, Process, ProcessError, ProcessOutput}
 use std.task.{TimedOut, apply, timeout}
-use std.time.{Clock, Duration}
+use std.time.{Clock, Duration, s}
 
 pub struct Options:
     pub values: Map[string, string] = {}
