@@ -1,5 +1,361 @@
 # Changelog
 
+## v0.0.11 — 2026-12-07
+
+Changes since v0.0.10.
+
+### Breaking
+
+- Retired `lex.duration.form` (lang/01-lexical-structure.md).
+- Retired `lex.duration.separators` (lang/01-lexical-structure.md).
+- Retired `lex.duration.integer` (lang/01-lexical-structure.md).
+- Retired `lex.duration.fraction-hint` (lang/01-lexical-structure.md).
+- Retired `lex.duration.compound` (lang/01-lexical-structure.md).
+- Retired `lex.duration.radix` (lang/01-lexical-structure.md).
+- Retired `types.literal.duration.fixed` (lang/04-type-system.md).
+- Retired `types.literal.duration.units` (lang/04-type-system.md).
+- Retired `types.literal.duration.range` (lang/04-type-system.md).
+- Retired `types.literal.duration.unit-call` (lang/04-type-system.md).
+- Retired `types.literal.duration.negative` (lang/04-type-system.md).
+- Retired `annot.serde.module.v2` (lang/14-annotations.md).
+- Retired `std-collections.helper.callback-order` (std/collections.md).
+- Retired `std-collections.set.operation-surface` (std/collections.md).
+- Retired `std-http.body-error.declaration` (std/http.md).
+- Retired `std-http.message.set-json` (std/http.md).
+- Retired `std-json.to-json` (std/json.md).
+- Retired `std-json.encode` (std/json.md).
+- Retired `std-json.encode-pretty` (std/json.md).
+- Retired `std-json.derive.to-json.data-included-members` (std/json.md).
+- Retired `std-json.derive.to-json.embedded-wire-name` (std/json.md).
+- Retired `std-json.derive.internal.dynamic-tag-duplicate-write` (std/json.md).
+- Retired `std-json.derive.internal.payload-object-panic` (std/json.md).
+- Retired `std-serde.read.next-field` (std/serde.md).
+- Retired `std-serde.derive.serialize.data-and-enum-forms` (std/serde.md).
+- Retired `std-serde.derive.deserialize.data-and-enum-forms` (std/serde.md).
+- Retired `std-serde.derive.deserialize.keyed-order` (std/serde.md).
+- Retired `std-serde.regular.std` (std/serde.md).
+- Retired `std-time.suffix.std.duration` (std/time.md).
+- Retired `std-time.duration.seconds-overflow` (std/time.md).
+- Retired `std-time.duration.eq-ord` (std/time.md).
+- Retired `std-time.duration.value` (std/time.md).
+- Retired `std-time.duration.add` (std/time.md).
+- Retired `std-time.duration.sub-difference` (std/time.md).
+- Retired `std-time.duration.add-overflow` (std/time.md).
+- Retired `std-time.timestamp.add` (std/time.md).
+- Retired `std-time.timestamp.add.checked-overflow` (std/time.md).
+- Retired `std-time.duration.text` (std/time.md).
+- Retired `std-time.duration.text.fraction` (std/time.md).
+- Retired `std-time.duration.text.sub-second` (std/time.md).
+- Retired `std-time.duration.text.max-value` (std/time.md).
+- Retired `std-time.duration.parse.exact` (std/time.md).
+- Retired `std-time.duration.parse.range-max` (std/time.md).
+- Retired `std-time.suffix.std.minutes` (std/time.md).
+- Retired `std-time.suffix.std.constructors` (std/time.md).
+- Retired `std-time.suffix.std.call-import` (std/time.md).
+- Retired `std-time.suffix.std.call-overflow` (std/time.md).
+- Retired `std-time.timestamp.decl` (std/time.md).
+- Retired `std-time.timestamp.unix-milliseconds` (std/time.md).
+- Retired `std-time.timestamp.since-saturating` (std/time.md).
+- Retired `std-time.timestamp.checked-since` (std/time.md).
+- Retired `std-time.instant.decl` (std/time.md).
+- Retired `std-time.instant.as-milliseconds` (std/time.md).
+- Retired `std-time.time.value` (std/time.md).
+- Retired `std-time.manual.monotonic` (std/time.md).
+- Retired `std-time.manual.sleep.deadline-overflow` (std/time.md).
+- Retired `std-time.datetime.millisecond-parts` (std/time.md).
+- Retired `std-time.datetime.conversion-range` (std/time.md).
+- Retired `std-time.datetime.floor-milliseconds` (std/time.md).
+- Retired `std-time.datetime.microsecond-format` (std/time.md).
+- Retired `std-time.time-error.out-of-range-text` (std/time.md).
+- Retired `std-time.rfc3339.text.fraction` (std/time.md).
+- Retired `std-time.rfc3339.text.no-panic` (std/time.md).
+- Retired `std-time.format.rfc3339` (std/time.md).
+- Retired `std-time.rfc3339.parse.fraction` (std/time.md).
+- Retired `std-time.serde.int-form` (std/time.md).
+- Retired `std-time.serde.text-form` (std/time.md).
+- Retired `std-time.serde.text-read` (std/time.md).
+- Retired `std-time.serde.duration-text-read` (std/time.md).
+- Retired `std-time.duration.checked-add` (std/time.md).
+- Retired `std-time.duration.saturating-add` (std/time.md).
+- Retired `std-time.duration.checked-mul` (std/time.md).
+- Retired `std-time.duration.checked-div` (std/time.md).
+- Retired `std-time.duration.scaling` (std/time.md).
+- Retired `std-time.duration.mul-overflow` (std/time.md).
+- Retired `std-time.duration.div-duration` (std/time.md).
+- Retired `std-time.timestamp.checked-add` (std/time.md).
+- Retired `std-time.timestamp.checked-sub` (std/time.md).
+- Retired `std-time.instant.checked-add` (std/time.md).
+- Retired `std-time.instant.checked-sub` (std/time.md).
+- Retired `std-time.instant.operator-overflow` (std/time.md).
+- Retired `std-time.duration.as-secs-f64` (std/time.md).
+- Retired `std-time.duration.as-secs-f64.conversion` (std/time.md).
+- Retired `std-time.duration.from-secs-f64` (std/time.md).
+- Retired `std-time.duration.from-secs-f64.zero` (std/time.md).
+- Retired `std-time.duration.from-secs-f64.overflow` (std/time.md).
+- Retired `cli.exit.cancelled` (cli/command-line.md).
+- Retired `cli.cancel.unhandled-ctrl-c` (cli/command-line.md).
+- Retired `cli.cancel.bound` (cli/command-line.md).
+- Retired `cli.cancel.flag` (cli/command-line.md).
+- Retired `cli.cancel.default` (cli/command-line.md).
+- Retired `cli.cancel.zero` (cli/command-line.md).
+- Retired `cli.cancel.second` (cli/command-line.md).
+- Retired `cli.cancel.unhandled-computing` (cli/command-line.md).
+- Retired `cli.cancel.end` (cli/command-line.md).
+- Retired `cli.cancel.status` (cli/command-line.md).
+- Retired `cli.cancel.unhandled-signals` (cli/command-line.md).
+- Retired `cli.new.template.fetch` (cli/command-line.md).
+- Retired `cli.new.template.files` (cli/command-line.md).
+- Retired `cli.clean.cache.native-entries` (cli/command-line.md).
+- Retired `cli.clean.cache.foreign-entry` (cli/command-line.md).
+- Retired `cli.host.c.asset.hash-file` (cli/command-line.md).
+- Retired `cli.host.c.asset.hash-missing` (cli/command-line.md).
+
+### [#2845](https://github.com/HerringtonDarkholme/hd-lang/issues/2845) Metrics: JSON encode still swings 0.12x to 0.19x between repeats
+
+- fix(metrics): calibrate and pair throughput timing samples (`c63e30f68`).
+
+### [#2850](https://github.com/HerringtonDarkholme/hd-lang/issues/2850) Flaky: net tests pick a free port, close it, then listen on it (macOS CI failure)
+
+- fix(tests): keep net listeners bound while peers find them (`92a64a6d6`).
+
+### [#2849](https://github.com/HerringtonDarkholme/hd-lang/issues/2849) Native release assets: a pinned library skips SHA256SUMS, and mismatch messages print both hashes in one form
+
+- fix(cli): verify pinned native assets without release checksums (`6e7b537cb`).
+
+### [#2851](https://github.com/HerringtonDarkholme/hd-lang/issues/2851) hd new -t drops symlinks, so a template can't link .claude/skills to .agents/skills
+
+- Preserve template symlinks without changing dependency hashes (`d3d1b3a94`).
+- Register link cache records and render portable tree names (`8968c70d0`).
+- Normalize and verify Windows template link targets (`b86dab02e`).
+
+### [#2853](https://github.com/HerringtonDarkholme/hd-lang/issues/2853) Remote object leases survive the exact ten-minute boundary
+
+- Cover every remote rule and expire leases at their boundary (`f6c801324`).
+
+### [#2838](https://github.com/HerringtonDarkholme/hd-lang/issues/2838) Conformance cases for the four least-covered std chapters
+
+- Cover thread ownership and cancellation conformance (`9037d75c1`).
+
+### [#2835](https://github.com/HerringtonDarkholme/hd-lang/issues/2835) Investigate: should std validate while reading (checked readers)? Measure, then design options
+
+- Record the checked-reader investigation's writing feedback (`7c99fd72a`).
+- Record the callback-fact probe's writing feedback (`6d59c999d`).
+
+### [#2856](https://github.com/HerringtonDarkholme/hd-lang/issues/2856) Derived growing instantiation panics in diagnostic span lookup
+
+- Resolve a derive instance's syntax in its template's module (`db868031f`).
+
+### [#2852](https://github.com/HerringtonDarkholme/hd-lang/issues/2852) Scale gate: unchanged std work hashes a different number of inputs as the package grows
+
+- Key each package's path index by content, not run IDs (`1d7448105`).
+
+### [#2859](https://github.com/HerringtonDarkholme/hd-lang/issues/2859) Link panics on an unplaced data symbol (static_data.rs:121)
+
+- Map a reused finish's table targets into the link's data (`4eaa3bd99`).
+
+### [#2857](https://github.com/HerringtonDarkholme/hd-lang/issues/2857) Starter's warm release edit rebuilds every link unit
+
+- Emit every release unit under the link's mutation targets (`f1ff13b16`).
+
+### [#2860](https://github.com/HerringtonDarkholme/hd-lang/issues/2860) Owned-cache UniqList.into_list retains an unread drop flag
+
+- Drop the drop flags no elaborated release reads (`b05d65de8`).
+
+### [#2847](https://github.com/HerringtonDarkholme/hd-lang/issues/2847) Builds are not reproducible across directories: nippo's .wasm differs from byte 53
+
+- Name a local host package by its path from the root (`4123db335`).
+
+### [#2836](https://github.com/HerringtonDarkholme/hd-lang/issues/2836) std: flatten and rest facts, bytes, and scalar-form facts in serde
+
+- feat(std): add inline serde fields, bytes and scalar facts (`573f6d6a7`).
+
+### [#2855](https://github.com/HerringtonDarkholme/hd-lang/issues/2855) std: validated() copies each member's metadata on the success path
+
+- Make validated() allocate nothing per valid record (`b733e2637`).
+
+### [#2844](https://github.com/HerringtonDarkholme/hd-lang/issues/2844) std: member paths in validation errors, and read_parsed
+
+- feat(std): share parsed text leaves and verify member paths (`4f9030639`).
+
+### [#2882](https://github.com/HerringtonDarkholme/hd-lang/issues/2882) A list read then written at the same index checks bounds twice
+
+- Check an index a dominating identical check covers only once (`937cd52ea`).
+
+### [#2880](https://github.com/HerringtonDarkholme/hd-lang/issues/2880) List.reserve silently accepts an overflowing capacity request
+
+- Reject overflowing collection and buffer allocation sizes (`0d950d485`).
+
+### [#2864](https://github.com/HerringtonDarkholme/hd-lang/issues/2864) `Map` has no `with_capacity` or `reserve`
+
+- Add Map capacity reservation over reusable storage primitives (`82ff6f5c5`).
+
+### [#2881](https://github.com/HerringtonDarkholme/hd-lang/issues/2881) Every wasmtime loop pays an epoch check even when nothing has a deadline
+
+- End an interrupted run and its children at once (`2174726e3`).
+
+### [#2865](https://github.com/HerringtonDarkholme/hd-lang/issues/2865) Collections have no capacity control beyond List and UniqMap
+
+- Add capacity control across standard collections (`348cf7c1f`).
+
+### [#2885](https://github.com/HerringtonDarkholme/hd-lang/issues/2885) Cache claim: two of eight runs compute the same missing key (CI)
+
+- Coordinate cache claim tests through publication events (`9f0872b66`).
+
+### [#2874](https://github.com/HerringtonDarkholme/hd-lang/issues/2874) Integers lack checked, bit and Euclidean methods
+
+- Add checked, overflowing, bit-order and Euclidean integer methods (`1650098ce`).
+
+### [#2875](https://github.com/HerringtonDarkholme/hd-lang/issues/2875) Floats lack fract, recip, log, Euclidean and sign methods
+
+- Add fract, recip, log, angle, Euclidean and sign methods to floats (`4126300c8`).
+
+### [#2871](https://github.com/HerringtonDarkholme/hd-lang/issues/2871) Option lacks Rust's common combinators
+
+- Add Rust's remaining Option combinators to T? (`0108d957c`).
+- Borrow a match scrutinee behind a frame reference; move take (`490d1f146`).
+
+### [#2872](https://github.com/HerringtonDarkholme/hd-lang/issues/2872) Result lacks Rust's common combinators
+
+- Add Rust's remaining Result combinators (`eeb7a7169`).
+
+### [#2876](https://github.com/HerringtonDarkholme/hd-lang/issues/2876) char lacks the ASCII class tests and case conversion
+
+- Add char ASCII class tests, case mappings and UTF-8 length (`19c7cb9d1`).
+
+### [#2879](https://github.com/HerringtonDarkholme/hd-lang/issues/2879) sync has no Condvar or Barrier
+
+- Add std.sync Condvar and Barrier (`557f428b4`).
+
+### [#2888](https://github.com/HerringtonDarkholme/hd-lang/issues/2888) Optimized build reports a copy of a non-copyable value after Ptr.read inlines over a local
+
+- Borrow a match scrutinee behind a frame reference; move take (`490d1f146`).
+
+### [#2870](https://github.com/HerringtonDarkholme/hd-lang/issues/2870) Map has no in-place get_mut
+
+- Add optional mutable lookups to Map (`fddc65b9c`).
+
+### [#2886](https://github.com/HerringtonDarkholme/hd-lang/issues/2886) JSON metadata builds verify more bodies than they own
+
+- Return typed errors from JSON writing (`1a3f88462`).
+
+### [#2858](https://github.com/HerringtonDarkholme/hd-lang/issues/2858) std: JSON writing returns errors instead of panicking
+
+- Return typed errors from JSON writing (`1a3f88462`).
+
+### [#2889](https://github.com/HerringtonDarkholme/hd-lang/issues/2889) Forwarding a non-copyable FnMut callback triggers an internal error
+
+- Keep forwarded noncopyable callback captures alive (`0524728e4`).
+
+### [#2866](https://github.com/HerringtonDarkholme/hd-lang/issues/2866) Set lacks clear, retain, extend, drain and the set relations
+
+- Complete Set changes, differences and relations (`cd144320f`).
+
+### [#2890](https://github.com/HerringtonDarkholme/hd-lang/issues/2890) Give the shared panic primitive its nonreturning type
+
+- Give the shared runtime panic its never return type (`273a4a1f6`).
+
+### [#2878](https://github.com/HerringtonDarkholme/hd-lang/issues/2878) Duration has millisecond resolution; Rust and Go use nanoseconds
+
+- Preserve nanoseconds throughout time values and host clocks (`c3021d8af`).
+- Update raw Clock test callers for nanosecond time values (`47e672ec6`).
+
+### [#2869](https://github.com/HerringtonDarkholme/hd-lang/issues/2869) List lacks swap_remove, is_sorted, starts_with, splice and keyed binary search
+
+- Complete List parity with shared searches and borrowed splicing (`6b031c883`).
+
+### [#2862](https://github.com/HerringtonDarkholme/hd-lang/issues/2862) macOS: run_bounded's stdin pipe can leak into a concurrent child, so cat never ends
+
+- Fix Apple stdin races through one shared spawn lock (`5112fed82`).
+
+### [#2892](https://github.com/HerringtonDarkholme/hd-lang/issues/2892) Duration serializes as ISO 8601 duration text
+
+- Serialize Duration as exact ISO time text (`d9853a7b7`).
+
+### Other changes
+
+- Merge commit 'c63e30f6873b50c813d68ade76c63e4974c0953c' (`0b4e57e75`).
+- Merge commit '92a64a6d687fa6e73b1ba926c33a917c2eb95ded' (`2e0f7bdde`).
+- Merge commit '6e7b537cb01591872bff25eaad37a714b30b762c' (`ebcf40183`).
+- Cleanup: pin v0.0.10 in the install docs; hd release is built (`2db295e04`).
+- STDLIB.md: no env derive; a rest key that collides on write is an error (`e0d2b8860`).
+- Docs: delete old proposals from docs/future-work (`8d4cbc733`).
+- cleanup skill: delete old proposals instead of keeping parked ones (`f38925016`).
+- Docs: remove superseded status claims and STDLIB.md's stale decisions list (`0aee271dd`).
+- Docs: keep what was chosen and what not to do; delete history and status (`a22887126`).
+- Static addresses stay a data symbol and an offset until encoding (`4b488d2e0`).
+- Static data is laid out by package, then alignment, then first request (`92e879eb8`).
+- Deadline test: a 300 ms limit, so a loaded runner can't time out the first body (`682e20065`).
+- Docs: cleanup — chosen design only (`902d6c75d`).
+- Docs: drop links to the closed #833 umbrella and the deleted REPL plan (`cef473a7e`).
+- Serialize path ancestors iteratively with reserved rows (`87390e616`).
+- Release finish: segments, and whole-program steps over per-function summaries (`6913456d5`).
+- Release finish: store each function's segments, keyed by its input (`aafdd2228`).
+- Release finish: reuse each function's stored segments while its answers hold (`376346ee6`).
+- hd_wasm: open-slot scan without an empty catch-all (`a01ed70a3`).
+- Merge commit 'b86dab02e4c7cb8bd082f4ef8dacd6ec5b04baf3' (`a8f8cd02a`).
+- Dev units share a suspending instance's parts' locals as they are emitted (`6619c0b31`).
+- Cover every validation rule with focused conformance cases (`aff0a64b5`).
+- Cover every URL rule with focused conformance cases (`4ffaed24d`).
+- Merge commit '4ffaed24d4352e07da33cc7ae152434ac5bfccaf' (`6cc9f0d8f`).
+- Release walk: read a stored body's callees and equation, decode it only when its passes run (`56cca0100`).
+- Release walk: probe the store for no node's owned form (`d338d36d0`).
+- Merge commit 'f6c801324c70c484fe122eb2361b5beb21a73a36' (`13694be10`).
+- Merge commit '9037d75c150f2b8ac067adc88fe7034146ef43b6' (`f7e77110d`).
+- Verify each body's elaborated form on the cold path (`1db3c6bb5`).
+- Revert "Verify each body's elaborated form on the cold path" (`7096fbaa8`).
+- Merge commit '573f6d6a7ea3b3677f6531394544ecc432923939' (`ef89df61b`).
+- Verify elaborated bodies cold and count it in the build (`12efa802e`).
+- Merge commit '4f90306399cbd2dc7ed7e50cd88ea1dffe89f862' (`7683cf5ee`).
+- Merge commit '12efa802e0ed06a8209546b60849fcb74c1e341d' (`78bcae42b`).
+- Mark an instance body apart from how far it is lowered (`12d709268`).
+- Spec: a marked suffix function shadows its duration unit (`eefdfac6f`).
+- Check: a marked suffix function in scope shadows its duration unit (`b8cf72e13`).
+- Cleanup: native route is open, std work points at its issues (`eba206abf`).
+- Merge commit '0d950d4858a98401c9c27050a6b764c196f816c8' (`7365f07c9`).
+- Merge commit '82ff6f5c53b2b5c3389efc42b8a2e5dbb9530fe8' (`80cf3cb5d`).
+- Tools: take the ?Copy writer bound in two Serialize impls (`26dafb046`).
+- Spec: duration literals are ordinary suffixed literals (`949636714`).
+- Check: drop the built-in duration units (`c500099ab`).
+- Import std.time suffixes where duration literals are used (`5183b8beb`).
+- Merge remote-tracking branch 'origin/main' into suffix-shadows-duration (`c433e5ede`).
+- Merge commit '937cd52ea40ddcb94a9f301b5e5aec5bc3aa909f' (`70da89d81`).
+- Merge commit '348cf7c1f084d2d4e2c39380f0bb60b093f2a77e' (`deea189c3`).
+- State that a release native image refuses a limit or a profile (`80ecbbe6d`).
+- Merge commit '80ecbbe6d007baf1f65615bac7435101fa8001cb' (`95e90b1b1`).
+- Revert "Tools: take the ?Copy writer bound in two Serialize impls" (`39e5a0bda`).
+- Regenerate the std time reference; import units in net_parity programs (`1bd2bbf27`).
+- Merge remote-tracking branch 'origin/main' into suffix-shadows-duration (`e34d7bd9c`).
+- Merge commit '9f0872b66018c65dfc76901565f41cf0dfc88019' (`ebb1128a8`).
+- Add 17 of Rust's Iterator methods: step_by, scan, try_fold, ... (`d1edef8e0`).
+- Merge commit '1650098ceef5d8ac5b375cdb2714c577c374690f' (`295ce449c`).
+- Merge commit '4126300c857922f81f2aa97f60eb60849c99202a' (`10a2926a1`).
+- Merge commit '19c7cb9d128191cc4df29f9ec3827863ab097c4e' (`7dc241c30`).
+- Merge commit '0108d957c164f63104273c4636d9e53978c1b328' (`1c5f88a7e`).
+- Merge commit 'eeb7a7169eee8194ed4515e0a2b3f5d6eee64c61' (`ccb58da0e`).
+- Merge commit 'd1edef8e02de570ad7dfedb4787563cd862a0409' (`e3efa014c`).
+- Merge commit '557f428b445946591f87f53b2d4efb81f3f2c5d5' (`f5c68329d`).
+- Merge commit 'fddc65b9c5457a5cfa933464ed56656005e15a28' (`38e79a0fa`).
+- Bound an index below a count a list was built with (`ba73e198b`).
+- Bless the pushed ramp's write loop without its check (`c5ba19a20`).
+- Merge commit 'c5ba19a202322387d50c78b2dd96fef370247f7a' (`33476042f`).
+- Merge commit '0524728e4d17cc8928326894b23bda8000207c61' (`b6cc539f0`).
+- Skip the capacity test of a push a reservation covers (`a02eea218`).
+- Merge commit 'cd144320f43f7a31f61d1a4f8e47d253bea3721d' (`c26217fad`).
+- Merge commit 'a02eea2188bb4d355dccbe58bf83d9b249d9a510' (`5e851c807`).
+- Fill an invariant comprehension with one ListFill (`1af14dad9`).
+- Give Deque the List edits: insert, remove, drain and the bulk edits (`391ef12f9`).
+- Give Heap the bulk edits: clear, extend, append, retain, drain, into_list (`0a5224097`).
+- Give StringBuilder range edits and string split_inclusive, rmatches (`0dcbbc9e1`).
+- Merge commit '0a5224097a74f255bf911a42eee0b567f68fb6e3' (`c89934ab8`).
+- Merge commit '0dcbbc9e1bdf161c3b979c7332eb64816bebe027' (`1f068930e`).
+- Merge commit '47e672ec6b31c1423e336291dbe0d8c35860f467' (`d296ada4a`).
+- Merge commit '6b031c883f46193dad3be9a86d7db84e28406510' (`80a364cc5`).
+- Merge list_reserve and list_shrink into one list_room intrinsic (`c2443405c`).
+- Merge commit 'c2443405cd77b2937c20cfe340ebd50865a692d5' (`70d56ecec`).
+- Cleanup: record today's not-planned refcount work and the wasmtime inliner cost (`707614325`).
+- Merge commit 'd9853a7b7d92196fb0395880a4e0cfb20f5bea71' (`f0cbb9ca4`).
+- Name the v0.0.11 breaking changes (`864661673`).
+
 ## v0.0.10 — 2026-12-06
 
 Changes since v0.0.9.
