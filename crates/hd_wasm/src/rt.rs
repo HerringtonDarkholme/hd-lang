@@ -472,22 +472,19 @@ pub enum Helper {
     ListTruncate {
         elem: Elem,
     },
-    /// `(list, minimum) -> list`: shrink storage, copying counted elements
-    /// only when the old buffer is shared.
-    ListShrink {
-        elem: Elem,
-    },
-    /// `(list, extra) -> list`: std's `list_reserve`, and the reserve
-    /// of [`Helper::ListExtend`]: room for
-    /// `extra` (more than 0, which each caller tests) more elements
-    /// without another growth: a shared buffer is copied, its elements
-    /// taking their own counts; a buffer without the room moves to one of the needed length or twice the
-    /// length plus 4, whichever is more. At most one new buffer.
-    ListReserve {
+    /// `(list, extra, most) -> list`: std's `list_room`, the one move of
+    /// a list's buffer to a new capacity: room for `extra` more elements,
+    /// the list's own when `extra` is more than 0, and a capacity of at
+    /// most `most` unless the elements need more. A buffer with no room
+    /// for `len + extra` grows to that or twice the length plus 4,
+    /// whichever is more; any other move is to exactly `len + extra`. A
+    /// moved shared buffer's elements take their own counts; an owned
+    /// one's move. At most one new buffer.
+    ListRoom {
         elem: Elem,
     },
     /// `(list, other) -> list`: std's `list_extend`: `other`'s elements
-    /// appended with one [`Helper::ListReserve`] and one `memory.copy`,
+    /// appended with one [`Helper::ListRoom`] and one `memory.copy`,
     /// each taking its own counts. `other` may be the list itself.
     ListExtend {
         elem: Elem,
@@ -2573,8 +2570,6 @@ pub fn arity(helper: &Helper) -> (usize, usize) {
         | H::CtxFind
         | H::CtxNew
         | H::ListTruncate { .. }
-        | H::ListReserve { .. }
-        | H::ListShrink { .. }
         | H::ListExtend { .. }
         | H::StrToBytes { .. }
         | H::LebPut
@@ -2590,6 +2585,7 @@ pub fn arity(helper: &Helper) -> (usize, usize) {
         H::MapPut { entry } => (3 + entry.leaves.len(), 1),
         H::MapSlotNext => (3, 1),
         H::MapRehash { .. } => (2, 1),
+        H::ListRoom { .. } => (3, 1),
         H::DynSlot {
             params, results, ..
         }
@@ -3071,8 +3067,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             m,
         ),
         Helper::ListTruncate { elem } => list_truncate(m, elem),
-        Helper::ListReserve { elem } => list_reserve(elem, m),
-        Helper::ListShrink { elem } => list_shrink(elem, m),
+        Helper::ListRoom { elem } => list_room(elem, m),
         Helper::ListExtend { elem } => list_extend(elem, m),
         Helper::TypeIdOf(parts) => type_id(parts, vec![], m),
         Helper::TypeInfo(parts) => type_info(parts, m),
@@ -4548,21 +4543,29 @@ fn buffer_own(f: &mut Func, b: u32, m: &Module) {
     f.op(Instruction::I32Eq);
 }
 
-/// [`Helper::ListReserve`].
-fn list_reserve(elem: &Elem, m: &Module) -> Func {
-    let mut f = m.func("rt:list_reserve", vec![Val::I32, Val::I32], vec![Val::I32]);
-    let (b, extra) = (0, 1);
-    let [n, need, own, nb] = f.locals([Val::I32, Val::I32, Val::I32, Val::I32]);
+/// [`Helper::ListRoom`]. One rule for a reserve and a shrink: with
+/// `least = len + extra`, the buffer moves when it has no room for
+/// `least`, when it is shared and `least` is above the length, or when
+/// its capacity is above `most`. It moves to `least`, or to the growth of
+/// [`list_growth_capacity`] when that is more and it had no room. A
+/// reserve passes the largest `usize` as `most`, so it grows amortized; a
+/// shrink passes 0 and the length, so it moves to exactly the length. A
+/// shared buffer with room is copied at `least`, as Swift's
+/// `reserveCapacity` copies a non-unique buffer at the asked capacity.
+fn list_room(elem: &Elem, m: &Module) -> Func {
+    let mut f = m.func("rt:list_room", vec![Val::I32; 3], vec![Val::I32]);
+    let (b, extra, most) = (0, 1, 2);
+    let [n, least, own, cap, nb] = f.locals([Val::I32; 5]);
     f.get(b);
     f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
     f.set(n);
     f.get(n);
     f.get(extra);
     f.op(Instruction::I32Add);
-    f.set(need);
+    f.set(least);
     // Unsigned addition overflows exactly when its result is below len.
     // Reject before a capacity check or COW decision can bypass the error.
-    f.get(need);
+    f.get(least);
     f.get(n);
     f.op(Instruction::I32LtU);
     f.op(Instruction::If(BlockType::Empty));
@@ -4571,30 +4574,33 @@ fn list_reserve(elem: &Elem, m: &Module) -> Func {
     ));
     f.op(Instruction::End);
 
-    buffer_own(&mut f, b, m);
-    f.set(own);
-    f.get(own);
-    f.op(Instruction::I32Eqz);
-    f.get(need);
+    // It moves when it has no room for `least`, or is shared while room
+    // is asked for (`least` above the length), or holds more than `most`.
+    f.get(least);
     f.get(b);
     f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
+    f.op(Instruction::LocalTee(cap));
+    f.get(n);
+    buffer_own(&mut f, b, m);
+    f.op(Instruction::LocalTee(own));
+    f.op(Instruction::Select);
+    f.op(Instruction::I32GtU);
+    f.get(cap);
+    f.get(most);
     f.op(Instruction::I32GtU);
     f.op(Instruction::I32Or);
     f.op(Instruction::If(BlockType::Empty));
-    // The capacity: the needed length or twice the length plus 4, when
-    // the buffer has no room; else the buffer's (a shared one's copy).
-    f.get(need);
+    // `least`, or the growth when that is more and there was no room:
+    // the growth times whether there was none.
     list_growth_capacity(&mut f, n, list_capacity_limit(elem, m).unwrap_or(u32::MAX));
-    f.op(Instruction::LocalTee(nb));
-    f.get(need);
-    f.get(nb);
+    f.get(least);
+    f.get(cap);
     f.op(Instruction::I32GtU);
-    f.op(Instruction::Select);
-    f.get(b);
-    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
-    f.get(need);
-    f.get(b);
-    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
+    f.op(Instruction::I32Mul);
+    f.op(Instruction::LocalTee(nb));
+    f.get(least);
+    f.get(nb);
+    f.get(least);
     f.op(Instruction::I32GtU);
     f.op(Instruction::Select);
     new_buffer_copy(&mut f, elem, b, n, nb);
@@ -4608,59 +4614,6 @@ fn list_reserve(elem: &Elem, m: &Module) -> Func {
     if elem.counts() {
         f.op(Instruction::Else);
         // A shared buffer keeps its elements: the copies take counts.
-        f.get(nb);
-        f.u32(LIST_ELEMS);
-        f.op(Instruction::I32Add);
-        f.get(n);
-        f.helper(Helper::CopyElems { elem: elem.clone() });
-    }
-    f.op(Instruction::End);
-    f.get(b);
-    f.helper(Helper::ReleaseKnown);
-    f.get(nb);
-    f.set(b);
-    f.op(Instruction::End);
-    f.get(b);
-    f
-}
-
-/// A shrink reuses the existing raw-copy and element-count operations.
-/// cost: one copy of the initialized prefix and, only for shared storage,
-/// one count walk over that prefix. No work depends on unused capacity.
-fn list_shrink(elem: &Elem, m: &Module) -> Func {
-    let mut f = m.func("rt:list_shrink", vec![Val::I32, Val::I32], vec![Val::I32]);
-    let b = 0;
-    if elem.size == 0 {
-        f.get(b);
-        return f;
-    }
-    let [n, need, own, nb] = f.locals([Val::I32; 4]);
-    f.get(b);
-    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
-    f.set(n);
-    f.get(1);
-    f.get(n);
-    f.get(1);
-    f.get(n);
-    f.op(Instruction::I32GtU);
-    f.op(Instruction::Select);
-    f.set(need);
-    f.get(need);
-    f.get(b);
-    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
-    f.op(Instruction::I32LtU);
-    f.op(Instruction::If(BlockType::Empty));
-    buffer_own(&mut f, b, m);
-    f.set(own);
-    f.get(need);
-    new_buffer_copy(&mut f, elem, b, n, nb);
-    f.get(own);
-    f.op(Instruction::If(BlockType::Empty));
-    f.get(b);
-    f.i32(0);
-    f.op(Instruction::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
-    if elem.counts() {
-        f.op(Instruction::Else);
         f.get(nb);
         f.u32(LIST_ELEMS);
         f.op(Instruction::I32Add);
@@ -4738,7 +4691,7 @@ fn list_extend(elem: &Elem, m: &Module) -> Func {
 
 /// Room for local `extra` more elements in the list in local `b`: the
 /// inline test of a buffer the list owns alone with room left, else
-/// [`Helper::ListReserve`].
+/// [`Helper::ListRoom`] with no most.
 fn reserve_room(f: &mut Func, elem: &Elem, b: u32, extra: u32, m: &Module) {
     f.get(b);
     f.u32(HEADER);
@@ -4747,7 +4700,7 @@ fn reserve_room(f: &mut Func, elem: &Elem, b: u32, extra: u32, m: &Module) {
     f.i32(1);
     f.op(Instruction::I32Ne);
     // len <= capacity, so the subtraction cannot wrap. Overflowing sums
-    // must reach ListReserve rather than falsely taking this fast path.
+    // must reach ListRoom rather than falsely taking this fast path.
     f.get(extra);
     f.get(b);
     f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
@@ -4759,7 +4712,8 @@ fn reserve_room(f: &mut Func, elem: &Elem, b: u32, extra: u32, m: &Module) {
     f.op(Instruction::If(BlockType::Empty));
     f.get(b);
     f.get(extra);
-    f.helper(Helper::ListReserve { elem: elem.clone() });
+    f.i32(-1);
+    f.helper(Helper::ListRoom { elem: elem.clone() });
     f.set(b);
     f.op(Instruction::End);
 }

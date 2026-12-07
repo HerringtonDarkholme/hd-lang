@@ -1,8 +1,8 @@
 # @build: release
 # @dump: wat
 # #2217: reservation keeps the fresh list in a value local, like the
-# unreserved control: the reserve's `&mut` reaches only `list_reserve`, so
-# rt:list_reserve takes the list's value and its result goes back into the
+# unreserved control: the reserve's `&mut` reaches only `list_room`, so
+# rt:list_room takes the list's value and its result goes back into the
 # local, with no stack frame.
 
 use std.meta.inline

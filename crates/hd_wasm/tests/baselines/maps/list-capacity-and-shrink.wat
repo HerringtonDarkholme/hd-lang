@@ -2,6 +2,7 @@
 (module
   (import "fixture" "impl[T] List[T].shrink_to_fit[string]" (func $"impl[T] List[T].shrink_to_fit[string]" (param i32)))
   (import "fixture" "impl[T] List[T].capacity[string]" (func $"impl[T] List[T].capacity[string]" (param i32) (result i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:list_buf" (func $rt:list_buf (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:copy_elems" (func $rt:copy_elems (param i32 i32)))
@@ -23,37 +24,69 @@
     end
     local.get $items
   )
-  (func $rt:list_shrink (param $t0 i32) (param $t2 i32) (result i32) (local $t1 i32) (local $t3 i32)
+  (func $rt:list_room (param $t0 i32) (param $t2 i32) (param $t5 i32) (result i32) (local $t1 i32) (local $t4 i32) (local $t3 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap offset=4
     local.set $t1
-    local.get $t2
     local.get $t1
     local.get $t2
-    local.get $t1
-    i32.gt_u
-    select
+    i32.add
     local.set $t2
+    local.get $t2
+    local.get $t1
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
     local.get $t2
     local.get $t0
     i32.load $heap
-    i32.lt_u
+    local.tee $t3
+    local.get $t1
+    local.get $t0
+    i32.const 8
+    i32.sub
+    i32.load $heap
+    i32.const 1
+    i32.eq
+    local.tee $t4
+    select
+    i32.gt_u
+    local.get $t3
+    local.get $t5
+    i32.gt_u
+    i32.or
     if
-      local.get $t0
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      i32.const 1
-      i32.eq
-      local.set $t3
+      local.get $t1
+      i32.const 268435452
+      i32.ge_u
+      if (result i32)
+        i32.const 536870908
+      else
+        local.get $t1
+        i32.const 2
+        i32.mul
+        i32.const 4
+        i32.add
+      end
       local.get $t2
+      local.get $t3
+      i32.gt_u
+      i32.mul
+      local.tee $t5
+      local.get $t2
+      local.get $t5
+      local.get $t2
+      i32.gt_u
+      select
       call $rt:list_buf
-      local.set $t2
-      local.get $t2
+      local.set $t5
+      local.get $t5
       local.get $t1
       i32.store $heap offset=4
-      local.get $t2
+      local.get $t5
       i32.const 16
       i32.add
       local.get $t0
@@ -63,13 +96,13 @@
       i32.const 8
       i32.mul
       call $rt:memory_copy/0/0
-      local.get $t3
+      local.get $t4
       if
         local.get $t0
         i32.const 0
         i32.store $heap offset=4
       else
-        local.get $t2
+        local.get $t5
         i32.const 16
         i32.add
         local.get $t1
@@ -77,7 +110,7 @@
       end
       local.get $t0
       call $rt:release_ref
-      local.get $t2
+      local.get $t5
       local.set $t0
     end
     local.get $t0

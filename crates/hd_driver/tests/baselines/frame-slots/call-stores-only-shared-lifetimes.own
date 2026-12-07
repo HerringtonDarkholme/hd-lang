@@ -19,14 +19,15 @@ fn push_len['a](out: &mut List[&'a string], xs: &List[string]) -> usize:
 >   %4 = Read borrow [%0] : &mut List[&string]
 >   %5 = Coerce %4 [Identity -] : &mut List[&string]
 >   %6 = Read copy [$3] : usize
->   %7 = Call std/collections.list/list_reserve[&string] (%5, %6) : ()
->   %8 = Break L0 - : never
->   %9 = Block - : ()
->   %10 = Scope %9 [] : ()
->   %13 = Block %12 : usize
+>   %7 = Prim Not [0:usize] : usize
+>   %8 = Call std/collections.list/list_room[&string] (%5, %6, %7) : ()
+>   %9 = Break L0 - : never
+>   %10 = Block - : ()
+>   %11 = Scope %10 [] : ()
+>   %14 = Block %13 : usize
     xs.len()
->   %11 = Read borrow [*$1] : List[string]
->   %12 = Intrinsic ListLen [%11] : usize
+>   %12 = Read borrow [*$1] : List[string]
+>   %13 = Intrinsic ListLen [%12] : usize
 >   summary kept [] writes
 
 fn non_storing(xs: List[string]) -> usize:

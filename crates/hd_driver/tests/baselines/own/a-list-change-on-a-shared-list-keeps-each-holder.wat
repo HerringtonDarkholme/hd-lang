@@ -10,7 +10,7 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:list_buf" (func $rt:list_buf (param i32) (result i32)))
   (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
-  (import "fixture" "rt:list_reserve" (func $rt:list_reserve (param i32 i32) (result i32)))
+  (import "fixture" "rt:list_room" (func $rt:list_room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "rt:list_extend" (func $rt:list_extend (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -134,34 +134,30 @@
       call $rt:release_ref'2
     end
   )
-  (func $copied (param $count i32) (result i32) (local $xs i32) (local $copy i32) (local $t0 i32) (local $t1 i32)
+  (func $copied (param $count i32) (result i32) (local $copy i32) (local $xs i32) (local $t0 i32) (local $t1 i32)
     ;; 23 |     let mut xs: List[usize] = [count]
     i32.const 1
     call $rt:list_buf
-    local.tee $xs
+    local.tee $copy
     i32.const 1
     i32.store $heap offset=4
-    local.get $xs
+    local.get $copy
     local.get $count
     i32.store $heap offset=16
-    local.get $xs
+    local.get $copy
     ;; 24 |     copy := xs
-    local.tee $copy
     call $rt:retain_coll
+    ;; 23 |     let mut xs: List[usize] = [count]
+    local.get $copy
     ;; 25 |     xs.reserve(count)
     local.get $count
-    if
-      local.get $xs
-      local.get $count
-      call $rt:list_reserve
-      local.set $xs
-    end
+    i32.const -1
+    call $rt:list_room
     ;; 26 |     xs.push(count + 1)
     local.get $count
     i32.const 1
     i32.add
     local.set $count
-    local.get $xs
     call $rt:list_unique
     local.tee $xs
     local.tee $t0

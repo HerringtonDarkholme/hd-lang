@@ -247,7 +247,7 @@ rt:map_unique#1
 rt:dyn_slot
 rt:dyn_read
 rt:list_truncate
-rt:list_reserve
+rt:list_room
 rt:dyn_trap#0
 rt:dyn_trap#1
 rt:str_from_bytes

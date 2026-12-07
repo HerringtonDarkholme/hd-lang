@@ -14,7 +14,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
-  (import "fixture" "rt:list_reserve" (func $rt:list_reserve (param i32 i32) (result i32)))
+  (import "fixture" "rt:list_room" (func $rt:list_room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "all_list[string]" (func $"all_list[string]" (param i32 i32) (result i32 i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
@@ -1059,7 +1059,7 @@
     ;; 24 |     step := fn!() -> void: pass
     call $rt:frame'3
   )
-  (func $all'1 (param $frame i32) (param $keys i32) (result i32 i32) (local $r i32) (local $t5 i32) (local $t2 i32) (local $t4 i32) (local $k.1 i32) (local $k.0 i32) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $n i32)
+  (func $all'1 (param $frame i32) (param $keys i32) (result i32 i32) (local $r i32) (local $t5 i32) (local $t3 i32) (local $t4 i32) (local $k.1 i32) (local $k.0 i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $n i32)
     ;; 15 |     let tasks: List[Suspend[string]] = [for k in keys => fetch(k)]
     global.get $stack
     global.get $stack_limit
@@ -1116,22 +1116,19 @@
           local.get $r
           i32.eqz
           if
-            i32.const 680 ;; &empty-buffer
-            local.set $t2
             local.get $n
             i32.load $heap
             local.get $n
             i32.const 0
             i32.store $heap
-            local.tee $t3
+            local.tee $t2
             i32.load $heap offset=4
-            local.tee $keys
-            if
-              i32.const 680 ;; &empty-buffer
-              local.get $keys
-              call $rt:list_reserve
-              local.set $t2
-            end
+            local.set $keys
+            i32.const 680 ;; &empty-buffer
+            local.get $keys
+            i32.const -1
+            call $rt:list_room
+            local.set $t3
             block
               loop
                 local.get $t4
@@ -1140,14 +1137,14 @@
                 i32.eqz
                 br_if 1
                 local.get $t4
-                local.get $t3
+                local.get $t2
                 i32.load $heap offset=4
                 i32.ge_u
                 if
                   call $rt:panic'2
                   unreachable
                 end
-                local.get $t3
+                local.get $t2
                 local.get $t4
                 i32.const 8
                 i32.mul
@@ -1175,26 +1172,26 @@
                 local.get $k.1
                 call $fetch'2
                 local.set $k.0
-                local.get $t2
+                local.get $t3
                 i32.load $heap offset=4
                 local.tee $k.1
-                local.get $t2
+                local.get $t3
                 i32.load $heap
                 i32.eq
                 if
-                  local.get $t2
+                  local.get $t3
                   i32.const 15
                   call_indirect $table0 (param i32) (result i32)
-                  local.set $t2
+                  local.set $t3
                 end
-                local.get $t2
+                local.get $t3
                 local.get $k.1
                 i32.const 4
                 i32.mul
                 i32.add
                 local.get $k.0
                 i32.store $heap offset=16
-                local.get $t2
+                local.get $t3
                 local.get $k.1
                 i32.const 1
                 i32.add
@@ -1202,23 +1199,23 @@
                 br 0
               end
             end
-            local.get $t3
+            local.get $t2
             if
-              local.get $t3
+              local.get $t2
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $t3
+                local.get $t2
                 call $rt:release_ref'2
               end
             end
     ;; 16 |     results := join!(tasks...)
             local.get $n
     ;; 15 |     let tasks: List[Suspend[string]] = [for k in keys => fetch(k)]
-            local.get $t2
+            local.get $t3
     ;; 16 |     results := join!(tasks...)
             i32.store $heap offset=4
     ;; 15 |     let tasks: List[Suspend[string]] = [for k in keys => fetch(k)]
@@ -1250,14 +1247,14 @@
               local.get $n
               i32.load $heap offset=4
               call $"all_list[string]"
-              local.set $t2
+              local.set $t3
               local.set $t4
               local.get $n
               i32.const 0
               i32.store $heap offset=4
-              local.get $t2
+              local.get $t3
               if
-                local.get $t2
+                local.get $t3
                 i32.load $heap offset=12
                 i32.const 8
                 i32.and
@@ -1273,7 +1270,7 @@
                   i32.add
                   local.set $n
                   local.get $frame
-                  local.get $t2
+                  local.get $t3
                   i32.store $heap offset=16
                   local.get $frame
                   local.get $frame
@@ -1284,7 +1281,7 @@
                   br 2
                 end
                 i32.const 1
-                local.set $t3
+                local.set $t2
                 br 5
               end
               local.get $keys
@@ -1304,20 +1301,20 @@
             call $rt:cancel_child
             local.get $frame
             i32.load $heap offset=16
-            local.set $t2
+            local.set $t3
             if
               i32.const 1
-              local.set $t3
+              local.set $t2
               br 4
             end
-            local.get $t2
+            local.get $t3
             if
               local.get $frame
               i32.const 0
               i32.store $heap offset=16
-              local.get $t2
+              local.get $t3
               if
-                local.get $t2
+                local.get $t3
                 call $rt:release_ref'1
               end
             end
@@ -1328,19 +1325,19 @@
             br 1
           end
           local.get $t4
-          local.tee $t2
+          local.tee $t3
           i32.const 0
     ;; 17 |     let mut n = 0
           local.set $n
     ;; 18 |     for r in &results:
           i32.load $heap offset=4
-          local.set $t3
+          local.set $t2
           i32.const 0
           local.set $keys
           block
             loop
               local.get $keys
-              local.get $t3
+              local.get $t2
               i32.lt_u
               i32.eqz
               br_if 1
@@ -1350,14 +1347,14 @@
               i32.const 1
               i32.add
               local.set $keys
-              local.get $t2
+              local.get $t3
               i32.load $heap offset=4
               i32.ge_u
               if
                 call $rt:panic'2
                 unreachable
               end
-              local.get $t2
+              local.get $t3
               local.get $r
               i32.const 8
               i32.mul
@@ -1381,16 +1378,16 @@
               br 0
             end
           end
-          local.get $t2
+          local.get $t3
           if
-            local.get $t2
+            local.get $t3
             i32.const 8
             i32.sub
             i32.load $heap
             global.get $tracing
             i32.or
             if
-              local.get $t2
+              local.get $t3
               call $rt:release_ref'2
             end
           end
@@ -1473,10 +1470,10 @@
     call $rt:frame_ensure'3
     drop
     local.tee $frame
-    local.get $t2
+    local.get $t3
     i32.store $heap offset=16
     local.get $frame
-    local.get $t3
+    local.get $t2
     i32.store $heap offset=8
     i32.const 0
     local.get $frame

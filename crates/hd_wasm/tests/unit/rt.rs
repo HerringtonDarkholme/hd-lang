@@ -502,7 +502,7 @@ mod list_size_overflow_tests {
         module.export("len", accessor);
         module.export(
             "reserve",
-            Sym::Helper(Helper::ListReserve { elem: elem.clone() }),
+            Sym::Helper(Helper::ListRoom { elem: elem.clone() }),
         );
         module.export("extend", Sym::Helper(Helper::ListExtend { elem }));
         module.export("string", Sym::Helper(Helper::Str));
@@ -518,11 +518,11 @@ const e = (await WebAssembly.instantiate(new Uint8Array({wasm:?}), {{'hd:rt': {{
 assert.throws(() => e.string(0xffffffff), /heap-exhausted/);
 assert.throws(() => e.object(0xffffffff, 0), /heap-exhausted/);
 assert.throws(() => e.cycle_object(0xffffffff, 0), /heap-exhausted/);
-assert.throws(() => e.reserve(e.make(1), 0xffffffff), /heap-exhausted/);
+assert.throws(() => e.reserve(e.make(1), 0xffffffff, -1), /heap-exhausted/);
 assert.throws(() => e.extend(e.make(1), e.make(0xffffffff)), /heap-exhausted/);
 const full = e.extend(e.make(0xfffffffe), e.make(1));
 assert.equal(e.len(full) >>> 0, 0xffffffff);
-const empty = e.reserve(e.make(0), 0xffffffff);
+const empty = e.reserve(e.make(0), 0xffffffff, -1);
 assert.equal(e.len(empty), 0);
 "
         );

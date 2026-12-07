@@ -304,8 +304,8 @@ pub trait OwnCx {
         false
     }
     /// Whether this callee only changes the list its first argument
-    /// refers to in place and leaves that list's buffer unique, copying
-    /// a shared one: a reserve.
+    /// refers to in place and shares its buffer with nothing, copying a
+    /// shared one it gives room: std's `list_room`, a reserve or shrink.
     fn keeps_unique(&self, _callee: &Callee) -> bool {
         false
     }

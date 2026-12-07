@@ -5,7 +5,7 @@ The `List` methods written in hd: sums, sorting, searching, grouping and `counts
 - [`before`](#before)
 - [`counts`](#counts): How many times each element occurs.
 - [`ListDrain`](#ListDrain): A borrowed range drain that restores the unselected tail on drop.
-- [`list_reserve`](#list_reserve)
+- [`list_room`](#list_room)
 - [`ListSplice`](#ListSplice): A borrowing splice cursor; replacement is consumed when it is dropped.
 - [`ChunksExact`](#ChunksExact): A lazy cursor over full-sized snapshot views, with a separate short tail.
 - [`List`](#List)
@@ -48,11 +48,11 @@ pub fn rev(self) -> Rev[Self, T]
 Reverses the remaining sequence without advancing or buffering it.
 See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
 
-<a id="list_reserve"></a>
-## `list_reserve`
+<a id="list_room"></a>
+## `list_room`
 
 ```hd
-pub fn list_reserve[T](items: &mut List[T], additional: usize) -> void
+pub fn list_room[T](items: &mut List[T], extra: usize, most: usize) -> void
 ```
 
 <a id="ListSplice"></a>

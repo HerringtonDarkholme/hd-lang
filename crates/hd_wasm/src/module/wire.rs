@@ -479,7 +479,7 @@ wire_enum!(Helper {
         63 => DynRead { target, retained_result, read, params, results, receiver, own, given, ctx },
         64 => MapStep { entry, item },
         65 => ListTruncate { elem },
-        66 => ListReserve { elem },
+        66 => ListRoom { elem },
         67 => ListExtend { elem },
         68 => TypeIdOf(a),
         69 => TypeInfo(a),
@@ -554,7 +554,6 @@ wire_enum!(Helper {
         139 => NewCycle,
         140 => NewFixedCycle { size },
         141 => MapRehash { entry },
-        142 => ListShrink { elem },
 });
 
 wire_enum!(Sym {

@@ -1,7 +1,7 @@
 ## The `Map` methods: `len`, `get` and `remove`, which are intrinsics, and those written in hd.
 
 use std.meta.inline
-use std.collections.list.{before, list_reserve}
+use std.collections.list.{before, list_room}
 use std.ops.FnMut
 use std.iter.MapEntries
 use std.rt
@@ -133,7 +133,7 @@ impl[K < Eq & Hash, V] Map[K, V]:
     ## See [std-collections.map.entries](../../../spec/std/collections.md#r-std-collections.map.entries).
     pub fn entries(&self) -> List[(K, V)]:
         let mut found: List[(K, V)] = []
-        list_reserve(&mut found, self.len())
+        list_room(&mut found, self.len(), ~usize(0))
         for (key, value) in self:
             found.push((*key, *value))
         found

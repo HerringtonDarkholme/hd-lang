@@ -2,7 +2,7 @@
 
 use std.meta.inline
 pub use std.rt.{collection_capacity_sum}
-use std.collections.list.list_reserve
+use std.collections.list.list_room
 use std.collections.sort.{DriftOrder, drift_sort}
 use std.format.DebugWriter
 use std.ops.FnMut
@@ -514,7 +514,7 @@ impl[T < Copy] UniqList[T]:
     ## See [std-collections.uniq-list.conversion](../../../spec/std/collections.md#r-std-collections.uniq-list.conversion).
     pub fn to_list(&self) -> List[T]:
         let mut out: List[T] = []
-        list_reserve(&mut out, self.len())
+        list_room(&mut out, self.len(), ~usize(0))
         let index: usize = 0
         while index < self.len():
             out.push(*self.buffer.at(index).as_ref())
@@ -552,7 +552,7 @@ impl[T < Copy] UniqList[T]:
         let mut out: List[T] = []
         if size == 0:
             return out
-        list_reserve(&mut out, size)
+        list_room(&mut out, size, ~usize(0))
         at := usize(load_u32(address_of(&out)))
         copy_bytes(at + 16, items.buffer.at(0).address, size * size_of::[T]())
         store_u32(at + 4, u32(size))
@@ -810,7 +810,7 @@ fn unique_uniq_list[T < ?Copy](items: &mut UniqList[T]) -> void:
 @inline(.Always)
 pub fn finish_sorted_list[T](sorted: &mut UniqList[T]) -> List[T]:
     let mut out: List[T] = []
-    list_reserve(&mut out, sorted.len())
+    list_room(&mut out, sorted.len(), ~usize(0))
     let index: usize = 0
     size := sorted.len
     sorted.len = 0

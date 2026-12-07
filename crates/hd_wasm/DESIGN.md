@@ -979,8 +979,8 @@ changes preserve collection value semantics (§23.7).
   (`List.extend`) reads the list through its reference, as
   `list_truncate` does, and stores the buffer back. `rt:list_extend`
   reads `other`'s length first, then makes room once
-  (`rt:list_reserve`, the runtime's one reserve routine): a shared
-  buffer, or one
+  (`rt:list_room`, the runtime's one capacity routine, with no most): a
+  shared buffer, or one
   without room, is replaced by one new buffer of the needed length or
   twice the length plus 4, whichever is more (a shared one with room
   keeps its capacity); the shared one's elements take their own counts,
@@ -990,12 +990,17 @@ changes preserve collection value semantics (§23.7).
   `other` is lent, so it may be the list's own buffer itself
   (`items.extend(items)`): the copy then reads from wherever the reserve
   put that buffer, up to the length read first.
-  std's `list_reserve(items: &mut List[T], count)` is that routine
-  itself through the reference, behind the same inline `count != 0` test, so a count of 0
-  does not copy. After it the list has room for
-  `count` more elements with no further growth: a shared buffer, or one
-  short of room, becomes one new buffer as above; a buffer the list owns
-  with the room stays. The TIR's `ListReserve` (a list comprehension
+  std's `list_room(items: &mut List[T], extra, most)` is that routine
+  itself through the reference, for a reserve and a shrink alike. Its
+  target capacity is one formula: the buffer's own capacity, or the
+  growth above when it has no room for `len + extra`, then at most
+  `most`, then at least `len + extra`. It moves the buffer when it has
+  no room, holds more than `most`, or is shared while `extra` is more
+  than 0, so a count of 0 copies nothing. `List.reserve` passes the
+  largest `usize` as `most`, so after it the list has room for `extra`
+  more elements with no further growth and a buffer the list owns with
+  the room stays; `List.shrink_to_fit` passes 0 and the length, so the
+  buffer moves to exactly the length. The TIR's `ListReserve` (a list comprehension
   over a range or a list, before its loop) is the same routine on a
   list value, as `ListPush` is: its new buffer goes back into the
   operand's place.
@@ -2913,7 +2918,7 @@ dev builds keep the address at a call; the inliner's by-value binding
   its referent and emits it as a read of its place. A plain function also reads
   the value for the primitive comparisons it lowers itself (`eq`, `cmp`,
   `partial_cmp` on a promotable referent), which load the referent
-  anyway. A list change through `&mut` (`list_reserve`, `list_truncate`,
+  anyway. A list change through `&mut` (`list_room`, `list_truncate`,
   `list_extend`) promotes its first argument the same way, when it is a
   `Ref` of a part of a local no closure captures, reached through whole
   reads and identity coercions each used once, as an inlined `self`

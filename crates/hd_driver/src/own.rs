@@ -851,8 +851,9 @@ impl OwnCx for Env<'_> {
     }
 
     fn keeps_unique(&self, callee: &Callee) -> bool {
-        // `rt:list_reserve` copies a buffer it does not own.
-        matches!(callee, Callee::Item { def, .. } if self.intrinsic(*def).as_deref() == Some("list_reserve"))
+        // `rt:list_room` moves the list's own buffer or copies a shared
+        // one, and keeps no second holder.
+        matches!(callee, Callee::Item { def, .. } if self.intrinsic(*def).as_deref() == Some("list_room"))
     }
 
     fn counted(&self, ty: Ty) -> bool {
@@ -1281,8 +1282,8 @@ impl OwnCx for Env<'_> {
             }
         }
         if self.keeps_unique(callee) {
-            // A reserve changes only the list it is lent (its buffer, and
-            // a shared one's count), dropping no element.
+            // A room change changes only the list it is lent (its buffer,
+            // and a shared one's count), dropping no element.
             Writes::parameter(0)
         } else if self.declared_may_write(callee) {
             Writes::EXTERNAL

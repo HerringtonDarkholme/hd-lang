@@ -152,7 +152,7 @@
 == @build: release
 (module
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
-  (import "fixture" "rt:list_reserve" (func $rt:list_reserve (param i32 i32) (result i32)))
+  (import "fixture" "rt:list_room" (func $rt:list_room (param i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $either (param $out i32) (param $value i32) (local $t0 i32) (local $t1 i32)
@@ -196,7 +196,8 @@
       local.get $out
       i32.load $heap
       i32.const 1
-      call $rt:list_reserve
+      i32.const -1
+      call $rt:list_room
       i32.store $heap
     end
   )

@@ -1,5 +1,5 @@
 # @dump: wat
-# @helpers: list_shrink
+# @helpers: list_room
 # A capacity read loads the buffer header; shrinking copies the initialized
 # prefix once and takes element counts only when the old buffer is shared.
 fn capacity(items: &List[string]) -> usize:

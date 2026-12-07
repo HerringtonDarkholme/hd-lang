@@ -258,8 +258,8 @@ rt:dyn_slot#1
 rt:dyn_slot#2
 rt:dyn_read
 rt:list_truncate
-rt:list_reserve#0
-rt:list_reserve#1
+rt:list_room#0
+rt:list_room#1
 rt:dyn_trap#0
 rt:dyn_trap#1
 rt:dyn_trap#2
@@ -527,8 +527,8 @@ rt:dyn_slot#1
 rt:dyn_slot#2
 rt:dyn_read
 rt:list_truncate
-rt:list_reserve#0
-rt:list_reserve#1
+rt:list_room#0
+rt:list_room#1
 rt:dyn_trap#0
 rt:dyn_trap#1
 rt:dyn_trap#2

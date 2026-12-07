@@ -197,7 +197,7 @@ impl[T] List[T]:
     ## Reserves room for `additional` elements without changing the length.
     ## See [std-collections.list.reserve](../../../spec/std/collections.md#r-std-collections.list.reserve).
     pub fn reserve(&mut self, additional: usize) -> void:
-        list_reserve(self, additional)
+        list_room(self, additional, ~usize(0))
 
     ## Returns the number of elements this buffer can hold before growing.
     ## See [std-collections.list.capacity](../../../spec/std/collections.md#r-std-collections.list.capacity).
@@ -209,8 +209,8 @@ impl[T] List[T]:
     pub fn shrink_to_fit(&mut self) -> void:
         if self.len() == 0:
             *self = []
-        else if self.len() < self.capacity():
-            list_shrink(self, self.len())
+        else:
+            list_room(self, 0, self.len())
 
     ## Removes elements after `len`; a greater length has no effect.
     ## See [std-collections.list.truncate](../../../spec/std/collections.md#r-std-collections.list.truncate).
@@ -354,7 +354,7 @@ impl[T] List[T]:
     ## See [std-iter.method.map](../../../spec/std/iter.md#r-std-iter.method.map).
     pub fn map[U, F < ?Copy & FnMut(&T) -> U](&self, mut transform: F) -> List[U]:
         let mut mapped: List[U] = []
-        list_reserve(&mut mapped, self.len())
+        list_room(&mut mapped, self.len(), ~usize(0))
         for item in self:
             mapped.push(transform(&item))
         mapped
@@ -384,7 +384,7 @@ impl[T] List[T]:
     ## See [std-collections.access.take](../../../spec/std/collections.md#r-std-collections.access.take).
     pub fn take(&self, count: usize) -> List[T]:
         let mut kept: List[T] = []
-        list_reserve(&mut kept, if count < self.len(): count else: self.len())
+        list_room(&mut kept, if count < self.len(): count else: self.len(), ~usize(0))
         let index: usize = 0
         while index < count && index < self.len():
             kept.push(self[index])
@@ -414,7 +414,7 @@ impl[T] List[T]:
     ## See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn reversed(&self) -> List[T]:
         let mut backwards: List[T] = []
-        list_reserve(&mut backwards, self.len())
+        list_room(&mut backwards, self.len(), ~usize(0))
         let index = self.len()
         while index > 0:
             index = index - 1
@@ -463,7 +463,7 @@ impl[T] List[T]:
         if size == 0:
             panic("chunks: size must be positive")
         let mut pieces: List[ListView[T]] = []
-        list_reserve(&mut pieces, if self.len() == 0: 0 else: (self.len() - 1) / size + 1)
+        list_room(&mut pieces, if self.len() == 0: 0 else: (self.len() - 1) / size + 1, ~usize(0))
         let start: usize = 0
         while start < self.len():
             remaining := self.len() - start
@@ -477,7 +477,7 @@ impl[T] List[T]:
     ## See [std-collections.access.zip](../../../spec/std/collections.md#r-std-collections.access.zip).
     pub fn zip[U](&self, other: List[U]) -> List[(T, U)]:
         let mut pairs: List[(T, U)] = []
-        list_reserve(&mut pairs, if self.len() < other.len(): self.len() else: other.len())
+        list_room(&mut pairs, if self.len() < other.len(): self.len() else: other.len(), ~usize(0))
         let index: usize = 0
         while index < self.len() && index < other.len():
             pairs.push((self[index], other[index]))
@@ -492,7 +492,7 @@ impl[T] List[T]:
     ## See [std-collections.helper.sorted-by-key](../../../spec/std/collections.md#r-std-collections.helper.sorted-by-key).
     pub fn sorted_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> List[T]:
         let mut keyed: List[(K, usize)] = []
-        list_reserve(&mut keyed, self.len())
+        list_room(&mut keyed, self.len(), ~usize(0))
         let index: usize = 0
         for item in self:
             keyed.push((key(&item), index))
@@ -501,7 +501,7 @@ impl[T] List[T]:
             fn(left: &(K, usize), right: &(K, usize)) -> Ordering: left._0.cmp(&right._0)
         )
         let mut sorted: List[T] = []
-        list_reserve(&mut sorted, self.len())
+        list_room(&mut sorted, self.len(), ~usize(0))
         for (_, at) in order:
             sorted.push(self[at])
         sorted
@@ -870,8 +870,13 @@ fn list_truncate[T](items: &mut List[T], len: usize) -> void:
 fn list_extend[T](items: &mut List[T], other: List[T]) -> void:
     panic("intrinsic")
 
-@intrinsic("list_reserve")
-pub fn list_reserve[T](items: &mut List[T], additional: usize) -> void:
+# Moves `items`' buffer, when it must, to one with room for `extra` more
+# elements and a capacity of at most `most` unless its elements need
+# more: a reserve passes the largest `usize` and grows amortized, a shrink
+# passes the length and fits it exactly. Room asked of a shared buffer
+# copies it, so the room is the list's own.
+@intrinsic("list_room")
+pub fn list_room[T](items: &mut List[T], extra: usize, most: usize) -> void:
     panic("intrinsic")
 
 impl[T, 'a] DoubleEndedIterator[T] for ListDrain[T, 'a]:
@@ -907,10 +912,6 @@ impl[T < Display] List[T]:
 @intrinsic("list_capacity")
 fn list_capacity[T](items: &List[T]) -> usize:
     0
-
-@intrinsic("list_shrink")
-fn list_shrink[T](items: &mut List[T], minimum: usize) -> void:
-    pass
 
 ## A borrowing splice cursor; replacement is consumed when it is dropped.
 ## See [std-collections.list.splice](../../../spec/std/collections.md#r-std-collections.list.splice).
