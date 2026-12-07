@@ -1,0 +1,52 @@
+# test: take, replace, insert and the get_or_insert methods change the optional in place and lend its payload
+# Spec std/option Changing An Optional In Place: std-option.take, std-option.replace, std-option.insert, std-option.get-or-insert, std-option.get-or-insert-with, std-option.in-place.write, std-option.insert.drops, std-option.get-or-insert-with.once, std-option.in-place.inherent.
+use std.collections.UniqList
+
+fn bumped(start: i32?) -> i32:
+    let mut cache = start
+    stored := cache.get_or_insert(0)
+    *stored += 1
+    *stored
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("take and replace"):
+        let mut slot: string? = .Some("first")
+        assert_equal(slot.take(), .Some("first"))
+        assert_equal(slot, .None)
+        assert_equal(slot.take(), .None)
+        assert_equal(slot.replace("second"), .None)
+        assert_equal(slot.replace("third"), .Some("second"))
+        assert_equal(slot, .Some("third"))
+
+    it("insert and get_or_insert"):
+        assert_equal(bumped(.None), 1)
+        assert_equal(bumped(.Some(4)), 5)
+        let mut cache: i32? = .Some(2)
+        stored := cache.insert(10)
+        *stored *= 3
+        assert_equal(cache, .Some(30))
+        kept := cache.get_or_insert(99)
+        assert_equal(*kept, 30)
+
+    it("get_or_insert_with calls make only for none"):
+        let mut slot: i32? = .None
+        let mut calls = 0
+        first := slot.get_or_insert_with(fn() -> i32:
+            calls += 1
+            4
+        )
+        *first += 1
+        second := slot.get_or_insert_with(fn() -> i32: panic("not called"))
+        assert_equal(*second, 5)
+        assert_equal(calls, 1)
+
+    it("payloads that are not copied"):
+        let mut held: UniqList[i32]? = .None
+        list := held.get_or_insert_with(fn() -> UniqList[i32]: UniqList::[i32].new())
+        list.push(1)
+        replaced := held.insert(UniqList::[i32].new())
+        replaced.push(2)
+        replaced.push(3)
+        assert_equal(held.map(fn(items: UniqList[i32]) -> usize: items.len()), .Some(2usize))
