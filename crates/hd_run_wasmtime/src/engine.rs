@@ -20,6 +20,16 @@ pub struct EngineConfig {
     pub compilation_jobs: usize,
     /// `Config::max_wasm_stack`: the profile's stack limit.
     pub max_wasm_stack: usize,
+    /// Whether compiled code checks the engine's epoch at each function
+    /// entry and loop back edge (`Config::epoch_interruption`), which is
+    /// how the host stops Wasm that computes and never calls it: a wall
+    /// deadline (`--time-limit`, a test's time limit), guest sampling
+    /// (`--profile`), a REPL stop, an embedder's [`crate::HostInterrupt`].
+    /// A plain `hd run` needs none: an unhandled Ctrl-C ends the process
+    /// (`cli.cancel.kill`). A module compiled either way loads only into
+    /// an engine of the same choice: it is part of the engine's key and of
+    /// wasmtime's compatibility hash, which keys every image.
+    pub epochs: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -46,6 +56,21 @@ impl EngineConfig {
             // 16 MiB (#2396): reserved address space, touched only as
             // frames grow, so deep recursion costs nothing until it runs.
             max_wasm_stack: 16 << 20,
+            epochs: true,
+        }
+    }
+}
+
+impl EngineConfig {
+    /// The engine options of a program run at `level`: epoch checks only
+    /// when what stops Wasm that computes from outside is in use, its time
+    /// limit (`wall_ms`) or guest sampling. A Ctrl-C needs none
+    /// (`cli.cancel.kill`).
+    #[must_use]
+    pub fn run(level: hd_base::OptLevel, wall_ms: Option<u64>, sampling: bool) -> EngineConfig {
+        EngineConfig {
+            epochs: wall_ms.is_some() || sampling,
+            ..EngineConfig::pipeline(level)
         }
     }
 }
@@ -216,7 +241,7 @@ impl WasmtimeEngine {
         host.c_providers = c.providers;
         host.c_handles = c.handles;
         let c_bound = host.c_providers.iter().any(Option::is_some);
-        let mut store = new_store(&self.engine, host)?;
+        let mut store = new_store(&self.engine, host, self.config.epochs)?;
         let mut linker = Linker::new(&self.engine);
         let mut defined = HashSet::default();
         package::define(&mut linker, &m.0, package, &mut defined)?;
@@ -276,7 +301,7 @@ pub fn wasmtime_config(config: EngineConfig) -> wasmtime::Config {
         // Wasmtime's Cranelift code uses its `tail` convention whether or
         // not the proposal is on, so this changes no machine code.
         .wasm_tail_call(true)
-        .epoch_interruption(true)
+        .epoch_interruption(config.epochs)
         // Guest faults use signal handlers on macOS too, as on Linux. The
         // Mach-port handler thread aborts the process when any handled
         // signal (tokio's SIGCHLD for `Process.run!`, Ctrl-C) lands on it
@@ -332,15 +357,32 @@ pub(crate) fn link_heap(
         .map_err(|e| format!("{e:#}"))
 }
 
+/// The message of a run that needs epoch checks on code compiled without
+/// them: a plain release image's.
+pub(crate) const NO_EPOCHS: &str = "this native image was built without the checks that `--time-limit` and `--profile` need; run it with `hd run --release` from its package, which builds one with them, or from a `--format wasm` build";
+
+/// A store of `host` on `engine`, whose code has epoch checks when
+/// `epochs` ([`EngineConfig::epochs`]); refused when the host needs them
+/// (sampling, a deadline, an interrupt) and the code has none.
 pub(crate) fn new_store(
     engine: &Arc<wasmtime::Engine>,
     host: Host,
+    epochs: bool,
 ) -> Result<Store<Host>, StartError> {
+    if !epochs && (host.sampling.is_some() || host.deadline().is_some() || host.interrupt.is_some())
+    {
+        return Err(StartError::Refused(NO_EPOCHS.into()));
+    }
     // A typed allocation failure of the store's metadata is a startup
     // error, not a guest heap-exhausted panic or a Rust panic.
     let mut store = Store::try_new(engine, host).map_err(|error| {
         StartError::Engine(format!("cannot create the wasmtime store: {error:#}"))
     })?;
+    if !epochs {
+        // Nothing outside stops Wasm that computes: no deadline, sampling
+        // or interrupt is set (above).
+        return Ok(store);
+    }
     if let Some(samples) = store.data().sampling.clone() {
         crate::sampling::attach(engine, &mut store, samples).map_err(StartError::Engine)?;
     } else if store.data().deadline().is_some() || store.data().interrupt.is_some() {

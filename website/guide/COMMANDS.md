@@ -263,21 +263,22 @@ $ hd run --time-limit 30s
 panic: time-limit: the program exceeded its time limit
 ```
 
-A Ctrl-C asks a waiting program to stop and lets its cleanup finish:
-`using` disposes and `defer` suites run, for up to ten seconds, then
-whatever is left is abandoned. A second Ctrl-C abandons it at once.
-`--cleanup-limit` changes the wait, and the run exits with status 130:
+A Ctrl-C ends the program at once, and any process it started, whether
+it computes or waits. A program that must clean up first waits for the
+signal with `Signals` (`std.host`), and a Ctrl-C then completes that wait
+instead:
 
 ```sh
-$ hd run --cleanup-limit 2s
+$ hd run
 ^C
-cancelled
+$ echo $?
+130
 ```
 
 Read next: [Test Runs](../../spec/cli/command-line.md#test-runs),
 [Affected Tests](../../spec/cli/command-line.md#affected-tests),
 [Program Limits](../../spec/cli/command-line.md#program-limits), and
-[Cancelling A Run](../../spec/cli/command-line.md#cancelling-a-run).
+[Interrupting A Run](../../spec/cli/command-line.md#interrupting-a-run).
 
 ## Dependencies And Workspaces
 

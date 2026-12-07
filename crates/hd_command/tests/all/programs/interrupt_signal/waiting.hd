@@ -1,0 +1,7 @@
+use std.time.{Clock, ms, sleep}
+
+pub fn main!() -> void $ Console + Clock:
+    println("ready")
+    let mut forever = sleep(ms(600000))
+    forever!()
+    println("never")

@@ -1,6 +1,7 @@
 // A child's I/O belongs to this worker, so a synchronous hd:rt.block can
 // keep polling sibling tasks. As with Net, control calls only start, probe,
 // commit or cancel an operation; completion never posts unsolicited replies.
+import { recordGroup } from "./child-groups.ts";
 import type { Readable } from "node:stream";
 import { routedStdio, fileRouteConnection, closeFileRoutes } from "./process-routing.ts";
 import type { RoutedStdio } from "./process-routing.ts";
@@ -43,6 +44,8 @@ type OutputDestination = Destination;
 interface ProcessStartRequest {
   op: "wait_start";
   launcher: string | null;
+  // The file of the live child groups (child-groups.ts), or null.
+  groups?: string | null;
   program: string;
   args: string[];
   cwd: string;
@@ -282,6 +285,7 @@ function begin(
   state.abort = kill;
   try {
     const child = spawnChild(request, outputs);
+    recordGroup(request.groups, child);
     routing?.closeParents();
     state.child = child;
     children.add(state);

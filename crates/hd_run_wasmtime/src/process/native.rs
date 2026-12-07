@@ -487,7 +487,7 @@ pub(crate) fn spawn(request: &mut Request, modes: [Mode; 3]) -> io::Result<Start
     );
     let stdout = merged.or_else(|| stdout.map(|pipe| Box::new(pipe) as Reader));
     Ok(Started {
-        group: Group::new(child, std::mem::take(&mut request.routed.relays)),
+        group: Group::new(child, std::mem::take(&mut request.routed.relays))?,
         id: id.unwrap_or(0),
         stdin,
         stdout,
@@ -584,7 +584,7 @@ async fn run_child(request: &mut Request) -> io::Result<Output> {
     #[cfg(not(windows))]
     let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
     let stdout = merged.or_else(|| stdout.map(|pipe| Box::new(pipe) as Reader));
-    let mut group = Group::new(child, std::mem::take(&mut request.routed.relays));
+    let mut group = Group::new(child, std::mem::take(&mut request.routed.relays))?;
     #[cfg(unix)]
     if request.inherit {
         group.foreground = group
@@ -692,16 +692,16 @@ pub(crate) struct Group {
 }
 
 impl Group {
-    fn new(child: ProcessChild, relays: super::streams::Relays) -> Group {
-        let tree = Tree::of(&child);
-        Group {
+    fn new(child: ProcessChild, relays: super::streams::Relays) -> io::Result<Group> {
+        let tree = Tree::of(&child)?;
+        Ok(Group {
             #[cfg(unix)]
             foreground: None,
             child: Some(child),
             completed: None,
             tree,
             relays,
-        }
+        })
     }
 
     /// Kills the child and its descendants.
@@ -801,19 +801,23 @@ impl Drop for Group {
 }
 
 /// On Unix the child leads a process group of its own; the group's ID is
-/// the child's process ID.
+/// the child's process ID. Until its leader is reaped the group is in the
+/// table an unhandled Ctrl-C kills (`hd_run::groups`, `cli.cancel.kill`).
 #[cfg(unix)]
-struct Tree(Option<rustix::process::Pid>);
+struct Tree(Option<rustix::process::Pid>, Option<hd_run::groups::Lease>);
 
 #[cfg(unix)]
 impl Tree {
-    fn of(child: &Child) -> Tree {
-        Tree(
-            child
-                .id()
-                .and_then(|pid| i32::try_from(pid).ok())
-                .and_then(rustix::process::Pid::from_raw),
-        )
+    fn of(child: &Child) -> io::Result<Tree> {
+        let pgid = child
+            .id()
+            .and_then(|pid| i32::try_from(pid).ok())
+            .and_then(rustix::process::Pid::from_raw);
+        let lease = pgid
+            .map(|pgid| hd_run::groups::register(pgid.as_raw_nonzero().get()))
+            .transpose()
+            .map_err(io::Error::other)?;
+        Ok(Tree(pgid, lease))
     }
 
     /// Kills the group. Only called while its leader is not reaped, so
@@ -834,6 +838,7 @@ impl Tree {
     /// The leader is reaped: its ID may be reused, so never signal it again.
     fn release(&mut self) {
         self.0 = None;
+        self.1 = None;
     }
 }
 
@@ -845,8 +850,9 @@ struct Tree;
 
 #[cfg(windows)]
 impl Tree {
-    fn of(_child: &ProcessChild) -> Tree {
-        Tree
+    #[expect(clippy::unnecessary_wraps, reason = "shared process-tree interface")]
+    fn of(_child: &ProcessChild) -> io::Result<Tree> {
+        Ok(Tree)
     }
 
     #[expect(clippy::unused_self, reason = "shared process-tree interface")]
@@ -870,8 +876,9 @@ struct Tree;
 
 #[cfg(not(any(unix, windows)))]
 impl Tree {
-    fn of(_child: &Child) -> Tree {
-        Tree
+    #[expect(clippy::unnecessary_wraps, reason = "shared process-tree interface")]
+    fn of(_child: &Child) -> io::Result<Tree> {
+        Ok(Tree)
     }
 
     fn kill(&mut self, child: &mut Child) {

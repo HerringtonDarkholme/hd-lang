@@ -53,7 +53,7 @@ impl NativeBodyRunner {
         host.testing = Some(state);
         host.environment = Some(self.environment.clone());
         host.set_deadline(self.deadline.and_then(|(_, deadline)| deadline));
-        let mut store = crate::new_store(&self.prepared.engine.engine, host)
+        let mut store = crate::new_store(&self.prepared.engine.engine, host, true)
             .map_err(|error| format!("{error:?}"))?;
         // Dynamic report_timeout works even when no CLI limit was supplied.
         store.epoch_deadline_callback(|cx| {

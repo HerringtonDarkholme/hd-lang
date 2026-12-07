@@ -316,7 +316,7 @@ mod tests {
         let build = |wasm: &[u8]| {
             let e = engine(1, true).expect("release engine");
             let (image, stats) = precompile_with(&packs, &e, salt(&e), b"a", wasm, 1);
-            let cold = hd_run_wasmtime::precompile(wasm, 1).expect("cold precompile");
+            let cold = hd_run_wasmtime::precompile(wasm, 1, false).expect("cold precompile");
             assert!(
                 image.expect("precompile") == cold,
                 "a reused image is a cold compile's"

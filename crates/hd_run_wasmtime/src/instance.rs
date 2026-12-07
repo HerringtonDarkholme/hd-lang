@@ -13,7 +13,8 @@ use crate::host::{Control, Host, Stop, complete, deadlock, deliver_batch};
 use crate::limits;
 
 /// The status of a run whose root ended cancelled, or that a request
-/// stopped while Wasm ran (`cli.cancel.status`), as the Node host's
+/// stopped while Wasm ran (`req.entry.cancelled.status`,
+/// `cli.cancel.cancelled`), as the Node host's
 /// `CANCEL_STATUS`.
 pub(crate) const CANCEL_STATUS: i32 = 130;
 
@@ -323,7 +324,7 @@ impl WasmtimeInstance {
 
     /// Reports a trap as the Node host does and ends the run with status 3,
     /// or with 130 for a run the host may cancel that a request stopped
-    /// while Wasm ran (`cli.cancel.unhandled-computing`).
+    /// while Wasm ran (`cancel.rs`).
     pub(crate) fn trapped(&mut self, e: &wasmtime::Error) -> Outcome {
         if matches!(e.downcast_ref::<Stop>(), Some(Stop::EndCase)) {
             return self.end(0);
@@ -458,7 +459,7 @@ impl WasmtimeInstance {
     /// One `hd.poll` as the run's driver, context 0: the status,
     /// pending, or the end of a trap. A root that ended cancelled ends the
     /// run with `cancelled` on standard error and status 130
-    /// (`cli.cancel.end`).
+    /// (`cli.cancel.cancelled`).
     fn step(&mut self) -> Poll<Outcome> {
         if let Err(error) = self.host_cancel_step() {
             return Poll::Ready(self.trapped(&error));

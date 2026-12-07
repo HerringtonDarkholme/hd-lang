@@ -76,6 +76,7 @@ export function spawnProvider({
   processClient,
   prepare,
   stdioSources,
+  groups,
 }: DynamicRecord): DynamicRecord {
   const children = new Map<number, ChildEntry>();
   const pipes = new Map<number, PipeEntry>();
@@ -141,6 +142,7 @@ export function spawnProvider({
         processClient,
         {
           op: "spawn_start",
+          groups: groups ?? null,
           program,
           args,
           cwd,

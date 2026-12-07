@@ -198,3 +198,55 @@ fn an_engine_flag_wins_over_a_bogus_hd_engine() {
     let message = String::from_utf8_lossy(&output.stderr);
     assert!(message.contains("HD_ENGINE"), "{message}");
 }
+
+/// A release run's image has epoch checks only when its time limit needs
+/// them (#2881): each choice builds its own image, keyed by it, so a
+/// time-limited run stops a loop and a plain run after it runs plain code.
+/// A plain image that a time-limited run names itself is refused.
+#[cfg(feature = "wasmtime")]
+#[test]
+fn a_release_image_has_epoch_checks_only_for_a_time_limit() {
+    let dir = work("release-epochs");
+    std::fs::write(
+        dir.join("hd.toml"),
+        "[package]\nname = \"spin\"\n\n[capabilities]\nConsole = true\nArgs = true\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("main.hd"),
+        include_str!(
+            "programs/resource_limits/a_release_image_has_epoch_checks_only_for_a_time_limit.hd"
+        ),
+    )
+    .unwrap();
+    let run = |flags: &[&str], rounds: &str| {
+        let mut command = hd(&dir);
+        command
+            .args(["run", "--release", "--engine", "wasmtime"])
+            .args(flags)
+            .args(["--", rounds]);
+        bounded(command)
+    };
+    let plain = run(&[], "10");
+    assert_eq!(plain.status.code(), Some(0), "{plain:?}");
+    let limited = run(&["--time-limit=200ms"], "100000000000000");
+    assert_eq!(limited.status.code(), Some(3), "{limited:?}");
+    assert!(String::from_utf8_lossy(&limited.stderr).contains("panic: time-limit:"));
+    let again = run(&[], "10");
+    assert_eq!(again.status.code(), Some(0), "{again:?}");
+    assert_eq!(again.stdout, plain.stdout);
+    let mut named = hd(&dir);
+    named.args([
+        "--engine=wasmtime",
+        "--time-limit=10s",
+        "build/release/spin.cwasm",
+        "--",
+        "10",
+    ]);
+    let refused = bounded(named);
+    assert_ne!(refused.status.code(), Some(0), "{refused:?}");
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("built without the checks"),
+        "{refused:?}"
+    );
+}

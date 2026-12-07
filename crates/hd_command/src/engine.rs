@@ -147,13 +147,10 @@ impl TestSession {
     }
 }
 
-/// The explicit program limit, which has no default (`cli.limit.none`),
-/// and the `--cleanup-limit` of a run that a Ctrl-C may cancel
-/// (`cli.cancel.flag`).
+/// The explicit program limit, which has no default (`cli.limit.none`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ProgramLimits {
     pub wall_ms: Option<u64>,
-    pub cleanup_ms: Option<u64>,
 }
 
 impl From<ProgramLimits> for Limits {
@@ -161,20 +158,13 @@ impl From<ProgramLimits> for Limits {
         Self {
             fuel: None,
             wall_ms: limits.wall_ms,
-            cleanup_ms: limits.cleanup_ms,
         }
     }
 }
 
-/// The cleanup bound of a Ctrl-C without `--cleanup-limit`, in
-/// milliseconds (`cli.cancel.default`): ten seconds, as `docker stop` waits
-/// before it kills.
-pub(crate) const DEFAULT_CLEANUP_MS: u64 = 10_000;
-
-/// The exit status of a run whose entry ended cancelled, or that a Ctrl-C
-/// stopped while it computed (`cli.cancel.status`): 128 plus SIGINT's
-/// number, the status a POSIX shell reports for a process that SIGINT
-/// ended, on every platform alike.
+/// The exit status of a run whose entry turned out cancelled
+/// (`cli.cancel.cancelled`): 128 plus SIGINT's number, the status a POSIX
+/// shell reports for a process that SIGINT ended, on every platform alike.
 pub(crate) const CANCEL_STATUS: u8 = 130;
 
 fn scaled(value: &str, suffixes: &[(&str, u64)]) -> Option<u64> {
@@ -218,16 +208,6 @@ pub(crate) fn parse_duration(value: &str) -> Result<u64, String> {
 /// milliseconds, and the number of words it used.
 pub(crate) fn time_limit_flag(args: &[OsString], i: usize) -> Option<Result<(u64, usize), String>> {
     duration_flag(args, i, "--time-limit")
-}
-
-/// `--cleanup-limit DURATION` at `args[i]` (`cli.cancel.flag`): the
-/// cleanup bound of a Ctrl-C in milliseconds, and the number of words it
-/// used.
-pub(crate) fn cleanup_limit_flag(
-    args: &[OsString],
-    i: usize,
-) -> Option<Result<(u64, usize), String>> {
-    duration_flag(args, i, "--cleanup-limit")
 }
 
 /// The flag `flag DURATION`, or `flag=DURATION`, at `args[i]`: the
@@ -391,11 +371,11 @@ pub(crate) fn from_env() -> Result<EngineKind, String> {
 /// (empty when it ended any other way). `level` selects wasmtime's engine
 /// options.
 ///
-/// A run with a cleanup bound (`Limits::cleanup_ms`) hears Ctrl-C
-/// (`cli.cancel.unhandled-ctrl-c`): on wasmtime the handler asks the run to cancel
-/// its entry; on Node the program's own process hears the same Ctrl-C from
-/// the terminal, so `hd` passes each interrupt on to it
-/// (`cli.cancel.forward`) and keeps itself alive until it ends.
+/// An unhandled Ctrl-C ends `hd` by the signal (`cli.cancel.kill`): on
+/// wasmtime at once, the children's groups first (`hd_run::groups`); on
+/// Node `hd` passes each signal on to the program's process
+/// (`cli.cancel.forward`), which takes it by its own `Signals` wait or
+/// ends by it, and then `hd` ends by it too.
 pub(crate) fn run(
     kind: EngineKind,
     level: OptLevel,
@@ -461,21 +441,6 @@ pub(crate) fn sampling_flag(argument: &OsStr) -> Option<Result<PathBuf, String>>
         Err(error) => return Some(Err(format!("invalid profile path: {error}"))),
     };
     Some(Ok(path))
-}
-
-/// Scoped cancellation when no program wait owns the delivered kind.
-#[cfg(feature = "wasmtime")]
-pub(crate) fn on_ctrl_c(
-    handler: impl Fn(hd_run::signals::Kind) + Send + Sync + 'static,
-) -> Vec<hd_run::signals::Subscription> {
-    use hd_run::signals::Kind;
-    match hd_run::signals::fallback(&[Kind::Interrupt, Kind::Terminate], handler) {
-        Ok(subscriptions) => subscriptions,
-        Err(error) => {
-            eprintln!("warning: Ctrl-C cannot cancel the program: {error}");
-            Vec::new()
-        }
-    }
 }
 
 /// Streams of the shared REPL loop. Keep the native stream type when that
@@ -1014,15 +979,23 @@ impl Drop for NodeSession {
     }
 }
 
-pub(crate) fn native_key() -> Result<hd_base::Hash128, String> {
-    wasmtime::native_key()
+/// The key of a release image, with epoch checks when `epochs`
+/// (`hd_run_wasmtime::EngineConfig::epochs`).
+pub(crate) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
+    wasmtime::native_key(epochs)
 }
+/// A plain run's release image: no epoch checks.
 pub(crate) fn precompile(wasm: &[u8]) -> Result<Vec<u8>, String> {
     wasmtime::precompile(wasm)
 }
-/// [`precompile`] reusing the machine code of the last build of `out`.
-pub(crate) fn precompile_reusing(wasm: &[u8], out: &std::path::Path) -> Result<Vec<u8>, String> {
-    wasmtime::precompile_reusing(wasm, out)
+/// A release image, with epoch checks when `epochs`, reusing the machine
+/// code of the last build of `out`.
+pub(crate) fn precompile_reusing(
+    wasm: &[u8],
+    out: &std::path::Path,
+    epochs: bool,
+) -> Result<Vec<u8>, String> {
+    wasmtime::precompile_reusing(wasm, out, epochs)
 }
 
 #[cfg(test)]
@@ -1400,14 +1373,10 @@ mod tests {
     fn program_limits_preserve_omission_zero_and_explicit_values() {
         for wall_ms in [None, Some(0), Some(500)] {
             assert_eq!(
-                Limits::from(ProgramLimits {
-                    wall_ms,
-                    cleanup_ms: wall_ms,
-                }),
+                Limits::from(ProgramLimits { wall_ms }),
                 Limits {
                     fuel: None,
                     wall_ms,
-                    cleanup_ms: wall_ms,
                 }
             );
         }

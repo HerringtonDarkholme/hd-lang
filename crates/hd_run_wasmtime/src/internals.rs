@@ -111,6 +111,7 @@ impl StateExt for State {
 }
 
 pub use crate::engine::wasmtime_config;
+pub use crate::precompiled::load_image;
 pub use crate::run::Shared;
 
 /// `WasmtimeSession`'s test hooks, which it keeps `pub(crate)`.
@@ -427,7 +428,7 @@ pub mod precompiled {
     /// The release engine's wasmtime engine, with Cranelift's function
     /// cache on when `reuse`.
     pub fn engine(jobs: usize, reuse: bool) -> Result<std::sync::Arc<wasmtime::Engine>, String> {
-        crate::precompiled::engine_with(jobs, reuse).map(|e| e.engine)
+        crate::precompiled::engine_with(jobs, reuse, false).map(|e| e.engine)
     }
 }
 pub mod process {

@@ -148,7 +148,7 @@ fn module(functions: u32) -> Vec<u8> {
 fn precompile_peak(wasm: &[u8]) -> (usize, usize) {
     let before = LIVE.load(Relaxed);
     PEAK.store(before, Relaxed);
-    let image = hd_run_wasmtime::precompile(wasm, 1).expect("precompiles");
+    let image = hd_run_wasmtime::precompile(wasm, 1, false).expect("precompiles");
     (PEAK.load(Relaxed) - before, image.len())
 }
 

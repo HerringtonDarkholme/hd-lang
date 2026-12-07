@@ -79,7 +79,7 @@ fn sampling_covers_start_functions_and_keeps_deadlines_for_wasm_and_native()
             "profile.json"
         });
         let (outcome, _) = if native {
-            let code = hd_run_wasmtime::precompile(&wasm, 1)?;
+            let code = hd_run_wasmtime::precompile(&wasm, 1, true)?;
             let bytes = hd_run::artifact::encode(code, &wasm, hd_base::Hash128(0))?;
             let artifact = dir.path().join("native.cwasm");
             std::fs::write(&artifact, &bytes)?;
@@ -176,7 +176,7 @@ fn sampling_never_truncates_a_mapped_input_when_it_is_the_output()
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
     let output = dir.path().join("native.cwasm");
     let wasm = spinning_start();
-    let code = hd_run_wasmtime::precompile(&wasm, 1)?;
+    let code = hd_run_wasmtime::precompile(&wasm, 1, true)?;
     let bytes = hd_run::artifact::encode(code, &wasm, hd_base::Hash128(0))?;
     std::fs::write(&output, &bytes)?;
     let image = hd_run::artifact::Native::open(&output)?;
@@ -210,6 +210,43 @@ fn sampling_never_truncates_a_mapped_input_when_it_is_the_output()
                 .ok_or("samples")?
                 > 0
         );
+    }
+    Ok(())
+}
+
+/// A plain run's image has no epoch checks (#2881): a run that samples it
+/// or has a time limit is refused before it starts, and says why.
+#[test]
+#[allow(unsafe_code)]
+fn a_plain_image_refuses_sampling_and_a_time_limit() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let wasm = spinning_start();
+    let code = hd_run_wasmtime::precompile(&wasm, 1, false)?;
+    let artifact = dir.path().join("plain.cwasm");
+    std::fs::write(
+        &artifact,
+        hd_run::artifact::encode(code, &wasm, hd_base::Hash128(0))?,
+    )?;
+    let image = hd_run::artifact::Native::open(&artifact)?;
+    let profile = dir.path().join("profile.json");
+    let sampled = hd_run_wasmtime::RunOptions {
+        sample: Some(&profile),
+        ..Default::default()
+    };
+    // SAFETY: this test produced the image and never changes it.
+    for (options, limited) in [
+        (&sampled, false),
+        (&hd_run_wasmtime::RunOptions::default(), true),
+    ] {
+        let mut host = setup();
+        if !limited {
+            host.limits.wall_ms = None;
+        }
+        let refused = unsafe { hd_run_wasmtime::run_native(&image, &host, io(), options) };
+        let Err(message) = refused else {
+            return Err(format!("ran: {refused:?}").into());
+        };
+        assert!(message.contains("built without the checks"), "{message}");
     }
     Ok(())
 }
