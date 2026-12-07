@@ -56,7 +56,7 @@ mod tests {
             wire(
                 Some(vec![]),
                 vec!["not inspected before refusal".into()],
-                Some(WireDuration { millis: 0 }),
+                Some(WireDuration { nanos: 0 }),
             )
             .done(),
             &Grants::default(),
@@ -71,7 +71,7 @@ mod tests {
 
         let deny = Grants::with_limits(vec![("Http".into(), hd_run::Limit::Deny)]);
         let Start::Ready(denied) = start(
-            wire(None, vec![], Some(WireDuration { millis: 0 })).done(),
+            wire(None, vec![], Some(WireDuration { nanos: 0 })).done(),
             &deny,
         )
         .unwrap() else {

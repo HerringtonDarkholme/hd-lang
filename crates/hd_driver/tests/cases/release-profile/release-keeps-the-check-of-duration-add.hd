@@ -6,4 +6,6 @@
 use std.time.Duration
 
 pub fn main() -> void $ Console:
-    println((Duration::milliseconds(9223372036854775807) + Duration::milliseconds(1)).as_milliseconds())
+    println(
+        (Duration::from_nanos(9223372036854775807) + Duration::milliseconds(1)).as_milliseconds(),
+    )

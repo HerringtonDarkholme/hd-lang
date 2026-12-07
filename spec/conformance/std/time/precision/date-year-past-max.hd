@@ -1,0 +1,9 @@
+# test: date year past max
+# Spec std/time: std-time.timestamp.calendar-range, std-time.rfc3339.text.calendar-range.
+use std.time.{DateTime, Timestamp, Duration, UtcOffset}
+
+pub fn main() -> void:
+    base := Timestamp::from_unix_milliseconds(0).to_datetime(UtcOffset::utc())
+    last := DateTime { ...base, year: 2147483647, month: 12, day: 31 }.to_timestamp().unwrap()
+    point := last + Duration::seconds(86400)
+    _ := point.date() # panic: integer-overflow

@@ -430,18 +430,11 @@ fn chunk(read: std::io::Result<Vec<u8>>) -> Enc {
     encode(&read.map_err(|error| io_error(&error, format!("read: {error}"))))
 }
 
-// Rust FileTimes preserves each unset field. Whole milliseconds are
-// converted with checked SystemTime arithmetic, including i64::MIN.
+// Rust FileTimes preserves each unset field. Convert canonical seconds and
+// nanoseconds with checked SystemTime arithmetic on every platform.
 fn set_times(file: &std::fs::File, times: FileTimes) -> std::io::Result<()> {
-    fn time(millis: i64) -> std::io::Result<std::time::SystemTime> {
-        let delta = std::time::Duration::from_millis(millis.unsigned_abs());
-        let epoch = std::time::UNIX_EPOCH;
-        (if millis >= 0 {
-            epoch.checked_add(delta)
-        } else {
-            epoch.checked_sub(delta)
-        })
-        .ok_or_else(|| {
+    fn time(stamp: &crate::abi::Timestamp) -> std::io::Result<std::time::SystemTime> {
+        crate::time::parts_system(stamp.seconds, stamp.nanos).ok_or_else(|| {
             std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
                 "timestamp exceeds the host time range",
@@ -453,10 +446,10 @@ fn set_times(file: &std::fs::File, times: FileTimes) -> std::io::Result<()> {
     }
     let mut selected = std::fs::FileTimes::new();
     if let Some(stamp) = times.accessed {
-        selected = selected.set_accessed(time(stamp.millis)?);
+        selected = selected.set_accessed(time(&stamp)?);
     }
     if let Some(stamp) = times.modified {
-        selected = selected.set_modified(time(stamp.millis)?);
+        selected = selected.set_modified(time(&stamp)?);
     }
     file.set_times(selected)
 }

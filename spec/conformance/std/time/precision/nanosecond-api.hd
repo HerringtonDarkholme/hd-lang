@@ -1,0 +1,19 @@
+# test: nanosecond api
+# Spec std/time: std-time.duration.from-micros, std-time.duration.from-nanos, std-time.duration.as-milliseconds, std-time.duration.as-micros, std-time.duration.as-nanos, std-time.duration.subsec, std-time.duration.is-zero, std-time.duration.mul-f64, std-time.duration.div-f64.
+use std.testing.assert_equal
+use std.time.Duration
+
+pub fn main() -> void:
+    value := Duration::from_nanos(3123456789)
+    assert_equal(Duration::from_micros(9223372036854775).as_nanos(), 9223372036854775000)
+    assert_equal(value.as_milliseconds(), 3123)
+    assert_equal(value.as_micros(), 3123456)
+    assert_equal(value.as_nanos(), 3123456789)
+    assert_equal(value.subsec_millis(), 123u32)
+    assert_equal(value.subsec_micros(), 123456u32)
+    assert_equal(value.subsec_nanos(), 123456789u32)
+    assert_equal(Duration::from_micros(123).as_nanos(), 123000)
+    assert_equal(value.is_zero(), false)
+    assert_equal(Duration::from_nanos(0).is_zero(), true)
+    assert_equal(Duration::seconds(3).mul_f64(0.5).as_nanos(), 1500000000)
+    assert_equal(Duration::seconds(7).div_f64(4.0).as_nanos(), 1750000000)

@@ -139,11 +139,12 @@ fn reported_listener_address(control: &mut TcpStream) -> SocketAddr {
 /// A `Duration?` of `millis` milliseconds, or `.None`.
 fn bound(millis: Option<i64>) -> Vec<u8> {
     match millis {
-        // `Duration.millis` is a zigzag LEB128 `i64`.
+        // `Duration.nanos` is a zigzag LEB128 `i64`.
         Some(millis) => {
+            let nanos = millis * 1_000_000;
             Enc::default()
                 .leb(1)
-                .leb(((millis << 1) ^ (millis >> 63)).cast_unsigned())
+                .leb(((nanos << 1) ^ (nanos >> 63)).cast_unsigned())
                 .0
         }
         None => Enc::default().leb(0).0,
@@ -1151,7 +1152,14 @@ fn local_address_of_port_zero_reports_the_port_the_system_picked() {
 // No Net operation runs during the pause: peer traffic must be queued
 // before the first zero-bound probe, rather than priming it with a read.
 fn pause_for_queued_input(p: &mut Program) {
-    p.abi_call_with("hd:Clock", "sleep", &[Scalar::I64(50)], None, true, vec![]);
+    p.abi_call_with(
+        "hd:Clock",
+        "sleep",
+        &[Scalar::I64(50_000_000)],
+        None,
+        true,
+        vec![],
+    );
 }
 
 #[test]

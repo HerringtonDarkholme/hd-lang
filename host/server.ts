@@ -1,13 +1,14 @@
 // Node transport for std.http.WireServer. Reference: hd-server-sdk
 // a5edc9132cdd, providers/node.ts and adapters/dispatcher.ts. Std owns its
 // retained worker loops and Lease; this engine owns sockets until finish.
+import { millisecondsNanos, timerMilliseconds } from "./time.ts";
 import http from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Header } from "./http-decode.ts";
 
 export interface ServerDuration {
-  millis: bigint;
+  nanos: bigint;
 }
 export interface ServerLimits {
   concurrency: number;
@@ -116,7 +117,7 @@ interface Job {
   id: RequestId;
   request: IncomingMessage;
   response: ServerResponse;
-  admitted: number;
+  admitted: bigint;
   cancelled: CancelReason | null;
   cancellation: Set<Waiter<CancelReason>>;
   lifetime: AbortController;
@@ -296,7 +297,7 @@ export class NodeWireServer {
       !validCount(limits.body) ||
       !validCount(limits.headers) ||
       [limits.deadline, limits.cleanup, limits.after, limits.drain].some(
-        (value) => value.millis < 0n,
+        (value) => value.nanos < 0n,
       )
     ) {
       return other("invalid server limits");
@@ -405,7 +406,7 @@ export class NodeWireServer {
       id: { generation: this.generation, sequence: ++this.sequence },
       request,
       response,
-      admitted: performance.now(),
+      admitted: millisecondsNanos(performance.now()),
       cancelled: null,
       cancellation: new Set(),
       lifetime: new AbortController(),
@@ -419,7 +420,9 @@ export class NodeWireServer {
       noBody: false,
     };
     this.jobs.set(job.id.sequence, job);
-    job.clearDeadline = timer(Number(limits.deadline.millis), () => this.cancel(job, "Deadline"));
+    job.clearDeadline = timer(timerMilliseconds(limits.deadline.nanos), () =>
+      this.cancel(job, "Deadline"),
+    );
     response.on("close", () => {
       if (!response.writableFinished) {
         this.cancel(job, "Disconnected");
@@ -499,12 +502,11 @@ export class NodeWireServer {
       more: !request.complete || request.readableLength > 0,
       client_address: request.socket.remoteAddress ?? "",
       budget: {
-        millis: BigInt(
-          Math.max(
-            0,
-            Math.floor(Number(this.limits!.deadline.millis) - (performance.now() - job.admitted)),
-          ),
-        ),
+        nanos: (() => {
+          const remaining =
+            this.limits!.deadline.nanos - (millisecondsNanos(performance.now()) - job.admitted);
+          return remaining > 0n ? remaining : 0n;
+        })(),
       },
       scoped: false,
     });
@@ -622,7 +624,9 @@ export class NodeWireServer {
         abort();
         return;
       }
-      clearTimer = timer(Number(this.limits!.deadline.millis), () => this.cancel(job, "Deadline"));
+      clearTimer = timer(timerMilliseconds(this.limits!.deadline.nanos), () =>
+        this.cancel(job, "Deadline"),
+      );
       // Node's write callback fires once its bytes are flushed, after the
       // high-water mark has released them. Never queue another guest chunk
       // until then; an abort/close releases this operation exactly once.
@@ -644,7 +648,9 @@ export class NodeWireServer {
   }
   private answered(job: Job): void {
     job.clearAfter();
-    job.clearAfter = timer(Number(this.limits!.after.millis), () => this.cancel(job, "Stopping"));
+    job.clearAfter = timer(timerMilliseconds(this.limits!.after.nanos), () =>
+      this.cancel(job, "Stopping"),
+    );
   }
   async cancelled(id: RequestId, signal?: AbortSignal): Promise<CancelReason> {
     const job = this.lookup(id);
@@ -685,7 +691,7 @@ export class NodeWireServer {
       job.response.destroy();
     }
     job.lifetime.abort();
-    job.clearCleanup = timer(Number(this.limits!.cleanup.millis), () =>
+    job.clearCleanup = timer(timerMilliseconds(this.limits!.cleanup.nanos), () =>
       this.finish(job.id, "Abandoned"),
     );
   }
@@ -749,7 +755,7 @@ export class NodeWireServer {
     if (!this.jobs.size) {
       return this.stopped.promise;
     }
-    this.clearDrain = timer(Number(this.limits!.drain.millis), () => {
+    this.clearDrain = timer(timerMilliseconds(this.limits!.drain.nanos), () => {
       // cost: one pass over at most concurrency admitted leases on shutdown.
       for (const job of this.jobs.values()) {
         this.cancel(job, "Stopping");

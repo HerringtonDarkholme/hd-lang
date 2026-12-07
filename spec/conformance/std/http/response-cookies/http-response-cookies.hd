@@ -152,7 +152,7 @@ tests:
         assert_equal(cookies[0].max_age, .Some(Duration::seconds(0)), reason="nonpositive expires")
         assert_equal(
             cookies[1].max_age,
-            .Some(Duration::milliseconds(9223372036854775807i64)),
+            .Some(Duration::from_nanos(9223372036854775807i64)),
             reason="huge age saturates without overflow",
         )
         assert_equal(cookies[2].max_age, .None, reason="plus is not RFC max-age")
@@ -227,7 +227,7 @@ tests:
             (1000, "1"),
             (1001, "2"),
             (1500, "2"),
-            (9223372036854775807, "9223372036854776"),
+            (9223372036854, "9223372037"),
         ]
         for (millis, seconds) in ages:
             let mut headers = Headers::new()
@@ -237,8 +237,15 @@ tests:
             text := headers.get(.SetCookie).unwrap_or("")
             assert(
                 text.contains("Max-Age=$seconds;"),
-                reason="ceiling conversion without overflowing milliseconds",
+                reason="ceiling conversion without overflowing nanoseconds",
             )
+
+    it("positive submillisecond Max-Age rounds up instead of deleting"):
+        let mut headers = Headers::new()
+        headers.set_response_cookie(
+            Cookie { name: "a", value: "b", max_age: .Some(Duration::from_nanos(1)) },
+        )
+        assert(headers.get(.SetCookie).unwrap().contains("Max-Age=1;"))
 
     it("Expires is a UTC HTTP date even before the Unix epoch"):
         let dates: List[(Timestamp, string)] = [

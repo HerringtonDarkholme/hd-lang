@@ -43,6 +43,7 @@
 //   in one growing set of instances, records a journal of its host calls
 //   at the import call sites, and rebuilds itself from a journal
 //   (journal.ts), as `hd_run_wasmtime`'s session does.
+import { millisecondsNanos, timePoint, timerMilliseconds } from "./time.ts";
 import { OperationQueue } from "./operation-queue.ts";
 import { bindPackageRuntime } from "./core-package.ts";
 import { CrossError, WireHttpError as HttpError, METHODS } from "./gen/abi.ts";
@@ -969,9 +970,9 @@ export function consoleProvider({
 // `hd:Clock`: the time, and sleeps that complete when due.
 export function clockProvider(): Record<string, ProviderFunction> {
   return {
-    now: () => BigInt(Date.now()),
-    monotonic: () => BigInt(Math.floor(performance.now())),
-    sleep: (ms: Dynamic) => later(performance.now() + Number(ms)),
+    now: () => timePoint(BigInt(Date.now()) * 1_000_000n),
+    monotonic: () => timePoint(millisecondsNanos(performance.now())),
+    sleep: (nanos: Dynamic) => later(performance.now() + timerMilliseconds(nanos)),
   };
 }
 
@@ -1098,7 +1099,7 @@ function testRunnerProvider({ env, st, files }: DynamicRecord): Record<string, P
 // timeout `null` or whole milliseconds.
 export const httpSettings = (result: Dynamic): DynamicRecord => {
   const ms = (duration: Dynamic): number | null =>
-    duration == null ? null : Number(duration.millis);
+    duration == null ? null : timerMilliseconds(duration.nanos);
   return {
     dnsServers: result.dns_servers ?? null,
     tlsRoots: result.tls_roots ?? [],

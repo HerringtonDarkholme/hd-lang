@@ -14,8 +14,8 @@
       { "name": "stdin", "wait": "never", "resource": null, "params": [], "result": "StdinHandle" }
     ]},
     { "key": "Clock", "std": "std.time.Clock", "methods": [
-      { "name": "now", "wait": "never", "resource": null, "params": [], "result": "i64" },
-      { "name": "monotonic", "wait": "never", "resource": null, "params": [], "result": "i64" },
+      { "name": "now", "wait": "never", "resource": null, "params": [], "result": "Timestamp" },
+      { "name": "monotonic", "wait": "never", "resource": null, "params": [], "result": "Instant" },
       { "name": "sleep", "wait": "may", "resource": null, "params": ["i64"], "result": "void" }
     ]},
     { "key": "FsRead", "std": "std.fs.FsRead", "methods": [
@@ -135,8 +135,8 @@
       { "name": "Http.send", "wait": "may", "resource": "host", "params": ["i32", "WireRequest"], "result": "Result[WireResponse, WireHttpError]" }
     ]},
     { "key": "HttpServer", "std": "std.time.Clock", "methods": [
-      { "name": "Clock.now", "wait": "never", "resource": null, "params": ["i32"], "result": "i64" },
-      { "name": "Clock.monotonic", "wait": "never", "resource": null, "params": ["i32"], "result": "i64" },
+      { "name": "Clock.now", "wait": "never", "resource": null, "params": ["i32"], "result": "Timestamp" },
+      { "name": "Clock.monotonic", "wait": "never", "resource": null, "params": ["i32"], "result": "Instant" },
       { "name": "Clock.sleep", "wait": "may", "resource": null, "params": ["i32", "i64"], "result": "void" }
     ]},
     { "key": "HttpServer", "std": "std.console.Console", "methods": [
@@ -260,7 +260,7 @@
       { "name": "WrongHome", "fields": [] }
     ] },
     "Datagram": { "kind": "data", "module": "lib/std/net.hd", "generics": [], "fields": [{ "name": "bytes", "type": "List[u8]" }, { "name": "host", "type": "string" }, { "name": "port", "type": "u16" }] },
-    "Duration": { "kind": "data", "module": "lib/std/time.hd", "generics": [], "fields": [{ "name": "millis", "type": "i64" }] },
+    "Duration": { "kind": "data", "module": "lib/std/time.hd", "generics": [], "fields": [{ "name": "nanos", "type": "i64" }] },
     "EngineInput": { "kind": "enum", "module": "lib/std/testing/engine.hd", "generics": [], "variants": [
       { "name": "Start", "fields": [{ "name": "spec", "type": "PropertySpec" }] },
       { "name": "Ran", "fields": [{ "name": "record", "type": "CaseRecord" }] },
@@ -309,6 +309,7 @@
       { "name": "Missing", "fields": [{ "name": "name", "type": "string" }] }
     ] },
     "Http": { "kind": "handle" },
+    "Instant": { "kind": "data", "module": "lib/std/time.hd", "generics": [], "fields": [{ "name": "seconds", "type": "i64" }, { "name": "nanos", "type": "u32" }] },
     "IoError": { "kind": "enum", "module": "lib/std/io.hd", "generics": [], "variants": [
       { "name": "Closed", "fields": [] },
       { "name": "NotGranted", "fields": [{ "name": "subject", "type": "string" }] },
@@ -412,7 +413,7 @@
     "TcpListener": { "kind": "handle" },
     "TcpStream": { "kind": "handle" },
     "TerminalSize": { "kind": "data", "module": "lib/std/console.hd", "generics": [], "fields": [{ "name": "columns", "type": "u16" }, { "name": "rows", "type": "u16" }] },
-    "Timestamp": { "kind": "data", "module": "lib/std/time.hd", "generics": [], "fields": [{ "name": "millis", "type": "i64" }] },
+    "Timestamp": { "kind": "data", "module": "lib/std/time.hd", "generics": [], "fields": [{ "name": "seconds", "type": "i64" }, { "name": "nanos", "type": "u32" }] },
     "UdpSocket": { "kind": "handle" },
     "WireHttpError": { "kind": "enum", "module": "lib/std/http.hd", "generics": [], "variants": [
       { "name": "NotGranted", "fields": [{ "name": "host", "type": "string" }] },

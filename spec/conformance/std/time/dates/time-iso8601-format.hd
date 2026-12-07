@@ -1,5 +1,5 @@
 # test: Date.to_iso8601 writes YYYY-MM-DD, and Timestamp.format writes %Y %m %d %H %M %S %z %% in UTC and the decided fixed-locale layouts
-# Spec std/time ISO 8601 Dates, Layouts: std-time.date.iso8601, std-time.date.iso8601.year, std-time.date.iso8601.fields, std-time.date.iso8601.same-date, std-time.format.strftime, std-time.format.invalid-directive, std-time.format.c-locale, std-time.format.rfc3339 (#370).
+# Spec std/time ISO 8601 Dates, Layouts: std-time.date.iso8601, std-time.date.iso8601.year, std-time.date.iso8601.fields, std-time.date.iso8601.same-date, std-time.format.strftime, std-time.format.invalid-directive, std-time.format.c-locale, std-time.format.rfc3339.whole-seconds (#370).
 use std.time.{Date, Timestamp}
 
 fn day_text(millis: i64) -> string:

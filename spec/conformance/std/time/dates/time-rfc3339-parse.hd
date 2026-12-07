@@ -1,6 +1,6 @@
 # test: parsing a Timestamp accepts Z, z, t, and numeric offsets, truncates the fraction to milliseconds, and round-trips to_rfc3339
-# Spec std/time Parsing RFC 3339: std-time.rfc3339.parse, std-time.rfc3339.parse.case, std-time.rfc3339.parse.offset, std-time.rfc3339.parse.fraction, std-time.rfc3339.parse.leap-day, std-time.rfc3339.parse.round-trip (COLLECTIONS-DATES-SURFACE; task #225).
-use std.time.{ParseTimeError, Timestamp}
+# Spec std/time Parsing RFC 3339: std-time.rfc3339.parse, std-time.rfc3339.parse.case, std-time.rfc3339.parse.offset, std-time.rfc3339.parse.nanosecond-fraction, std-time.rfc3339.parse.leap-day, std-time.rfc3339.parse.round-trip (COLLECTIONS-DATES-SURFACE; task #225).
+use std.time.{Duration, ParseTimeError, Timestamp}
 
 fn at(millis: i64) -> Timestamp:
     Timestamp::from_unix_milliseconds(millis)
@@ -40,14 +40,18 @@ tests:
             reason="the largest offset",
         )
 
-    it("fractions are truncated to milliseconds"):
+    it("fractions retain nanoseconds"):
         assert_equal(parsed("1970-01-01T00:00:00.5Z"), .Ok(at(500)), reason="one digit")
         assert_equal(parsed("1970-01-01T00:00:00.05Z"), .Ok(at(50)), reason="two digits")
-        assert_equal(parsed("1970-01-01T00:00:00.123456789Z"), .Ok(at(123)), reason="nine digits")
+        assert_equal(
+            parsed("1970-01-01T00:00:00.123456789Z"),
+            .Ok(at(123) + Duration::from_nanos(456789)),
+            reason="nine digits",
+        )
         assert_equal(
             parsed("1969-12-31T23:59:59.9999999Z"),
-            .Ok(at(-1)),
-            reason="truncated, not rounded",
+            .Ok(at(-1) + Duration::from_nanos(999900)),
+            reason="seven fraction digits are preserved",
         )
 
     it("round trips"):

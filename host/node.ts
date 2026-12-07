@@ -1,3 +1,4 @@
+import { timerMilliseconds } from "./time.ts";
 import "./node-lifetime.ts";
 // The Node layer of the JS host: the providers that touch the machine
 // (`FsRead`, `FsWrite`, `Process`, `Net`, `Http`, `Env`, `Sys`,
@@ -643,13 +644,15 @@ function netProvider({ grant, netClient }: DynamicRecord): DynamicRecord {
   // std-net.timeout.set: the `Duration?` crosses to the client thread as
   // milliseconds, or `null` for no bound.
   const setBound = (host: Dynamic, timeout: Dynamic): Dynamic =>
-    handleOp("set_timeout")(host, { timeout: timeout === null ? null : Number(timeout.millis) });
+    handleOp("set_timeout")(host, {
+      timeout: timeout === null ? null : timerMilliseconds(timeout.nanos),
+    });
   // std-net.option.nodelay and std-net.option.keepalive: the flag crosses
   // as a number, and the idle `Duration?` as milliseconds, or `null` for off.
   const setNoDelay = (host: Dynamic, enabled: Dynamic): Dynamic =>
     handleOp("set_nodelay")(host, { enabled: enabled !== 0 });
   const setKeepAlive = (host: Dynamic, idle: Dynamic): Dynamic =>
-    handleOp("set_keepalive")(host, { idle: idle === null ? null : Number(idle.millis) });
+    handleOp("set_keepalive")(host, { idle: idle === null ? null : timerMilliseconds(idle.nanos) });
   // A second `close` is `Closed` (std-net.handles.closed).
   const close = (host: Dynamic): Dynamic =>
     handleResult(netClient.call({ op: "close", handle: host }));

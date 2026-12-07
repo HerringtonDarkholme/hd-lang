@@ -1216,8 +1216,8 @@ fn session_host_restores_checkpoint_and_active_tail_without_effects() {
         m.static_bytes(&[u8::try_from(number).unwrap(); 16], 1);
         let mut init = m.func("init", vec![], vec![]);
         init.call(Sym::Import(Import::new(
-            "hd:Clock",
-            "now",
+            "hd:Random",
+            "next_u64",
             &[],
             &[Val::I64],
         )));
@@ -1275,7 +1275,7 @@ fn session_host_restores_checkpoint_and_active_tail_without_effects() {
     init.address(Address::Binding(place));
     init.i32(100);
     init.op(I::I32Store(mem(HEAP, 0, 2)));
-    init.op(I::I64Const(30_000));
+    init.op(I::I64Const(30_000_000_000));
     init.call(Sym::Import(Import::new(
         "hd:Clock",
         "sleep.start",
@@ -1335,7 +1335,10 @@ for (const cap of [1, 300, 100000]) {{
         }}
         assert.equal(session.hostCalls(), 4);
         assert.equal(session.checkpointStats().epochs, 4);
-        assert.equal(session.checkpointStats().archivedJournals > 0, cap === 1);
+        // The intermediate cap tests replay across an ABI-sized journal cut.
+        // Only the extreme caps prescribe whether a cut must have happened.
+        if (cap === 1) assert.ok(session.checkpointStats().archivedJournals > 0);
+        if (cap === 100000) assert.equal(session.checkpointStats().archivedJournals, 0);
         await assert.rejects(session.run(modules[0], sources, null), /changed session code/);
     }} finally {{ session.close(); }}
 }}

@@ -1,5 +1,5 @@
 # test: serde regular answers per type
-# Rules: std-serde.regular, std-serde.regular.std, std-serde.regular.std.pairs, std-serde.regular.derive, std-serde.regular.distinct, std-serde.regular.recursive.
+# Rules: std-serde.regular, std-serde.regular.std.total-values, std-serde.regular.std.pairs, std-serde.regular.derive, std-serde.regular.distinct, std-serde.regular.recursive.
 # expect-stdout: true true true
 # expect-stdout: false false false false
 # expect-stdout: true {"v":1,"kids":[{"v":2,"kids":[]}]}

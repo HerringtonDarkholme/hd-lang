@@ -1,0 +1,6 @@
+# test: negative nanos
+# Spec std/time: std-time.duration.small-constructor-panics.
+use std.time.Duration
+
+pub fn main() -> void:
+    _ := Duration::from_nanos(-1) # panic: explicit-panic

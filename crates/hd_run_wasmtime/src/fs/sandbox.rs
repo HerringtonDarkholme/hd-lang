@@ -22,7 +22,7 @@ use std::ffi::OsStr;
 use std::io::{self, ErrorKind};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::ambient_authority;
@@ -66,11 +66,11 @@ pub(crate) struct Stat {
     pub(crate) dir: bool,
     pub(crate) kind: EntryKind,
     pub(crate) len: u64,
-    pub(crate) modified: Option<i64>,
-    pub(crate) accessed: Option<i64>,
-    pub(crate) created: Option<i64>,
+    pub(crate) modified: Option<(i64, u32)>,
+    pub(crate) accessed: Option<(i64, u32)>,
+    pub(crate) created: Option<(i64, u32)>,
     pub(crate) readonly: bool,
-    pub(crate) changed: Option<i64>,
+    pub(crate) changed: Option<(i64, u32)>,
     pub(crate) file_id: Option<(u64, u64)>,
     /// The permission bits (`std-fs.entry.mode`).
     pub(crate) mode: u32,
@@ -131,12 +131,12 @@ impl From<std::fs::Metadata> for Stat {
             dir: st.is_dir(),
             kind: entry_kind(st.is_file(), st.is_dir(), link, unix),
             len: st.len(),
-            modified: modified_millis(st.modified()),
-            accessed: modified_millis(st.accessed()),
-            created: modified_millis(st.created()),
+            modified: modified_time(st.modified()),
+            accessed: modified_time(st.accessed()),
+            created: modified_time(st.created()),
             readonly: st.permissions().readonly(),
             #[cfg(unix)]
-            changed: changed_millis(
+            changed: changed_time(
                 std::os::unix::fs::MetadataExt::ctime(&st),
                 std::os::unix::fs::MetadataExt::ctime_nsec(&st),
             ),
@@ -166,12 +166,12 @@ impl From<cap_std::fs::Metadata> for Stat {
             dir: st.is_dir(),
             kind: entry_kind(st.is_file(), st.is_dir(), link, unix),
             len: st.len(),
-            modified: modified_millis(st.modified().map(cap_std::time::SystemTime::into_std)),
-            accessed: modified_millis(st.accessed().map(cap_std::time::SystemTime::into_std)),
-            created: modified_millis(st.created().map(cap_std::time::SystemTime::into_std)),
+            modified: modified_time(st.modified().map(cap_std::time::SystemTime::into_std)),
+            accessed: modified_time(st.accessed().map(cap_std::time::SystemTime::into_std)),
+            created: modified_time(st.created().map(cap_std::time::SystemTime::into_std)),
             readonly: st.permissions().readonly(),
             #[cfg(unix)]
-            changed: changed_millis(
+            changed: changed_time(
                 cap_std::fs::MetadataExt::ctime(&st),
                 cap_std::fs::MetadataExt::ctime_nsec(&st),
             ),
@@ -236,25 +236,23 @@ fn ambient_metadata(path: &Path, follow: bool) -> io::Result<Stat> {
     }
 }
 
-// Truncate sub-millisecond precision toward the epoch, like signed
-// integer division of Node's nanoseconds. Unknown or unrepresentable
-// metadata is absent rather than a filesystem error.
+// Unknown or unrepresentable metadata is absent rather than a filesystem
+// error. Keep the established signed millisecond resolution; Clock uses
+// the full-precision helper directly.
 #[must_use]
-pub fn modified_millis(time: io::Result<SystemTime>) -> Option<i64> {
-    let millis = match time.ok()?.duration_since(UNIX_EPOCH) {
-        Ok(duration) => i128::try_from(duration.as_millis()).ok()?,
-        Err(error) => -i128::try_from(error.duration().as_millis()).ok()?,
+pub fn modified_time(time: io::Result<SystemTime>) -> Option<(i64, u32)> {
+    let nanos = match time.ok()?.duration_since(std::time::UNIX_EPOCH) {
+        Ok(delta) => i128::try_from(delta.as_nanos()).ok()?,
+        Err(error) => -i128::try_from(error.duration().as_nanos()).ok()?,
     };
-    i64::try_from(millis).ok()
+    crate::time::split_nanoseconds(nanos / 1_000_000 * 1_000_000)
 }
 
-/// Unix metadata-change time, truncated toward the epoch like Node's signed
-/// nanosecond division. Combine the signed pair before dividing: (-1, 999999999)
-/// is -1 ns, not -1 ms. Cost: O(1), from the existing metadata, no extra syscall.
+/// Unix metadata-change time from the same stat result. Cost: O(1), no syscall.
 #[must_use]
-pub fn changed_millis(seconds: i64, nanos: i64) -> Option<i64> {
-    let nanos = i128::from(seconds) * 1_000_000_000 + i128::from(nanos);
-    i64::try_from(nanos / 1_000_000).ok()
+pub fn changed_time(seconds: i64, nanos: i64) -> Option<(i64, u32)> {
+    let total = i128::from(seconds) * 1_000_000_000 + i128::from(nanos);
+    crate::time::split_nanoseconds(total / 1_000_000 * 1_000_000)
 }
 
 /// Whether `error` reports a path that would leave the sandbox.

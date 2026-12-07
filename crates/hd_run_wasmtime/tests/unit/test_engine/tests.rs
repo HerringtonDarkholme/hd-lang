@@ -474,7 +474,7 @@ fn aborting_a_waiting_child_ends_its_thread() {
     let stop = run.stop_flag();
     let mut reactor = Reactor::new(None);
     let h = reactor.offload(run.wait()).unwrap();
-    let sleep = reactor.sleep(100);
+    let sleep = reactor.sleep(100_000_000);
 
     let started = Instant::now();
     while !reactor.is_completed(sleep) && !reactor.due().contains(&sleep) {

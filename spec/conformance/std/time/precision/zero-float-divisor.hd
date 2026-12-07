@@ -1,0 +1,6 @@
+# test: zero float divisor
+# Spec std/time: std-time.duration.div-f64.
+use std.time.Duration
+
+pub fn main() -> void:
+    _ := Duration::seconds(1).div_f64(0.0) # panic: integer-overflow

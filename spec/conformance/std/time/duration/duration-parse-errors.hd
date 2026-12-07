@@ -86,22 +86,22 @@ tests:
             reason="the position is the unit's start",
         )
 
-    it("values that are not whole milliseconds"):
-        assert_equal(parsed("1.5ms"), .Err(ParseTimeError.Inexact(0)), reason="half a millisecond")
+    it("values that are not whole nanoseconds"):
+        assert_equal(parsed("1.5ns"), .Err(ParseTimeError.Inexact(0)), reason="half a millisecond")
         assert_equal(
-            parsed("500us"),
+            parsed("0.5ns"),
             .Err(ParseTimeError.Inexact(0)),
             reason="half a millisecond in us",
         )
-        assert_equal(parsed("1ns"), .Err(ParseTimeError.Inexact(0)), reason="one nanosecond")
-        assert_equal(parsed("1.0005s"), .Err(ParseTimeError.Inexact(0)), reason="1000.5 ms")
+        assert_equal(parsed("0.1ns"), .Err(ParseTimeError.Inexact(0)), reason="one nanosecond")
+        assert_equal(parsed("0.0000000005s"), .Err(ParseTimeError.Inexact(0)), reason="1000.5 ms")
         assert_equal(
-            parsed("1h2.5ms"),
+            parsed("1h2.5ns"),
             .Err(ParseTimeError.Inexact(2)),
             reason="the position is the component's first digit",
         )
         assert_equal(
-            parsed("1.5us"),
+            parsed("0.0005us"),
             .Err(ParseTimeError.Inexact(0)),
             reason="a fraction of a fine unit",
         )
@@ -113,27 +113,27 @@ tests:
 
     it("values out of range"):
         assert_equal(
-            parsed("9223372036854775808ms"),
+            parsed("9223372036854775808ns"),
             .Err(ParseTimeError.OutOfRange(0)),
             reason="one past the largest",
         )
         assert_equal(
-            parsed("99999999999999999999ms"),
+            parsed("99999999999999999999ns"),
             .Err(ParseTimeError.OutOfRange(0)),
             reason="more digits than i64 holds",
         )
         assert_equal(
-            parsed("2562047788016h"),
+            parsed("2562048h"),
             .Err(ParseTimeError.OutOfRange(0)),
             reason="hours overflow",
         )
         assert_equal(
-            parsed("9223372036854775807ms1ms"),
+            parsed("9223372036854775807ns1ns"),
             .Err(ParseTimeError.OutOfRange(21)),
             reason="the running total overflows",
         )
         assert_equal(
-            parsed("1ms9223372036854775807ms"),
+            parsed("1ns9223372036854775807ns"),
             .Err(ParseTimeError.OutOfRange(3)),
             reason="the total at the second component",
         )
@@ -155,7 +155,7 @@ tests:
             reason="the range before the exact check",
         )
         assert_equal(
-            parsed("1.5ms9223372036854775808ms"),
+            parsed("1.5ns9223372036854775808ns"),
             .Err(ParseTimeError.Inexact(0)),
             reason="the first component first",
         )

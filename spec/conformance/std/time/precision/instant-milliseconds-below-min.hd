@@ -1,0 +1,9 @@
+# test: instant milliseconds below min
+# Spec std/time: std-time.time.millisecond-overflow.
+use std.time.{Duration, Instant}
+
+pub fn main() -> void:
+    _ := (
+        Instant::from_milliseconds(-9223372036854775808)
+        - Duration::from_nanos(1)
+    ).as_milliseconds() # panic: integer-overflow

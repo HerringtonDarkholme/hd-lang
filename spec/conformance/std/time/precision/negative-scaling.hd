@@ -1,0 +1,6 @@
+# test: negative scaling
+# Spec std/time: std-time.duration.mul-f64.
+use std.time.Duration
+
+pub fn main() -> void:
+    _ := Duration::seconds(1).mul_f64(-1.0) # panic: explicit-panic

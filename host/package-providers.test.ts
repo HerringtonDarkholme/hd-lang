@@ -446,7 +446,7 @@ test("a Promise wake cancels its competing real timer", async (context) => {
   const operation = operationHost(async () => "resolved", { blocking: true });
   try {
     const [, id] = operation.target["wait.start"]();
-    operation.host.imports["hd:Clock"]["sleep.start"](60_000n);
+    operation.host.imports["hd:Clock"]["sleep.start"](60_000_000_000n);
     assert.equal(await jspi.promising(operation.instance.exports.block)(), 1);
     assert.equal(operation.finish(id), "resolved");
     assert.equal(timers, 1);

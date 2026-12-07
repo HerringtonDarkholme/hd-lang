@@ -192,8 +192,8 @@ pub static TABLE: &[HostTrait] = &[
         key: "Clock",
         std_path: "std.time.Clock",
         methods: &[
-            m("now", &[], S(Scalar::I64), Wait::Never, None),
-            m("monotonic", &[], S(Scalar::I64), Wait::Never, None),
+            m("now", &[], B("Timestamp"), Wait::Never, None),
+            m("monotonic", &[], B("Instant"), Wait::Never, None),
             m("sleep", &[S(Scalar::I64)], V, Wait::May, None),
         ],
     },
@@ -743,14 +743,14 @@ pub static HANDLES: &[HostTrait] = &[
             m(
                 "Clock.now",
                 &[S(Scalar::I32)],
-                S(Scalar::I64),
+                B("Timestamp"),
                 Wait::Never,
                 None,
             ),
             m(
                 "Clock.monotonic",
                 &[S(Scalar::I32)],
-                S(Scalar::I64),
+                B("Instant"),
                 Wait::Never,
                 None,
             ),

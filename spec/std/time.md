@@ -36,15 +36,24 @@ The constructors and the `timeout` option's behavior are described here:
 
 ## Duration
 
-1. r[std-time.suffix.std.duration] A `std.time.Duration` is a whole number of milliseconds, held in an `i64`.
+1. r[std-time.duration.nanosecond-storage] A `std.time.Duration` holds a nonnegative `i64` count of nanoseconds, at most `9223372036854775807ns` (about 292 years).
 2. r[std-time.duration.non-negative] A `Duration` is never negative: no call builds one below zero, and `Duration` holds zero milliseconds at the least. It is modeled on Rust's `std::time::Duration`.
 3. r[std-time.duration.api-checked] The public API of `Duration` is `Duration::milliseconds(n: i64)`, `Duration::seconds(n: i64)`, `d.as_milliseconds() -> i64`, `d.checked_sub(rhs: Duration) -> Duration?`, and `d.saturating_sub(rhs: Duration) -> Duration`, with the additional methods in [Checked Arithmetic And Scaling](#checked-arithmetic-and-scaling) and [Floating-point Seconds](#floating-point-seconds).
 4. r[std-time.duration.negative-count] `Duration::milliseconds(n)` and `Duration::seconds(n)` with a negative `n` panic at run time, in every build. Panic: `explicit-panic`.
-5. r[std-time.duration.seconds-overflow] `Duration::seconds(n)` whose milliseconds do not fit in `i64` panics at run time, in every build, as in `Duration::seconds(9223372036854776)`. Panic: `integer-overflow`.
+5. r[std-time.duration.constructor-overflow] A unit constructor whose nanoseconds exceed `i64::MAX` panics in every build, including `Duration::seconds(9223372037)`. Panic: `integer-overflow`.
 6. r[std-time.duration.no-neg] `Duration` does not implement `std.ops.Neg`, so `-5s`, which is `-(5s)`, is rejected by the type check: `type-mismatch`.
 7. r[std-time.duration.constructors] `std.time` declares `Duration` and the constructors `ms`, `s`, `minutes`, and `h`, which ordinary calls import, as in `use std.time.{Duration, s}`.
-8. r[std-time.duration.eq-ord] `Duration` implements `Eq` and `Ord`, which compare its milliseconds.
-9. r[std-time.duration.value] `Duration` is a struct, a value with private fields, so copying one copies its milliseconds.
+8. r[std-time.duration.eq-ord.nanoseconds] `Duration` implements `Eq` and `Ord`, which compare its nanoseconds.
+9. r[std-time.duration.value.nanoseconds] `Duration` is a struct, a value with private fields, so copying one copies its nanoseconds.
+
+10. r[std-time.duration.from-micros] `Duration::from_micros(count: i64)` constructs that many microseconds, panicking on a negative count or nanosecond overflow.
+11. r[std-time.duration.from-nanos] `Duration::from_nanos(count: i64)` constructs that many nanoseconds, panicking on a negative count.
+12. r[std-time.duration.small-constructor-panics] Negative microsecond or nanosecond counts panic with `explicit-panic`; microsecond overflow panics with `integer-overflow`, in every build.
+13. r[std-time.duration.as-milliseconds] `Duration.as_milliseconds() -> i64` returns whole milliseconds, discarding a smaller fraction.
+14. r[std-time.duration.as-micros] `Duration.as_micros() -> i64` returns whole microseconds, discarding a smaller fraction.
+15. r[std-time.duration.as-nanos] `Duration.as_nanos() -> i64` returns its complete nanosecond count.
+16. r[std-time.duration.subsec] `subsec_millis`, `subsec_micros`, and `subsec_nanos` return `u32` whole units within the duration’s final second.
+17. r[std-time.duration.is-zero] `Duration.is_zero() -> bool` is true exactly for zero nanoseconds.
 
 ```text
 use std.time.{Duration, s}
@@ -72,24 +81,24 @@ fn later(start: Timestamp) -> Timestamp:
     start + 2s
 ```
 
-1. r[std-time.duration.add] `Duration` implements `std.ops.Add` with `Out = Duration`. `a + b` holds the sum of the milliseconds of `a` and `b`.
-2. r[std-time.duration.sub-difference] `Duration` implements `std.ops.Sub` with `Out = Duration`. When `a` is not shorter than `b`, `a - b` holds the milliseconds of `a` minus those of `b`.
+1. r[std-time.duration.add.nanoseconds] `Duration` implements `std.ops.Add` with `Out = Duration`. `a + b` holds the sum of the nanoseconds of `a` and `b`.
+2. r[std-time.duration.sub-difference.nanoseconds] `Duration` implements `std.ops.Sub` with `Out = Duration`. When `a` is not shorter than `b`, `a - b` holds the nanoseconds of `a` minus those of `b`.
 3. r[std-time.duration.sub.underflow] `a - b` with `a` shorter than `b` panics at run time, in every build. Panic: `explicit-panic`.
 4. r[std-time.duration.checked-sub] `a.checked_sub(b)` is `.Some(a - b)` when `a` is not shorter than `b`, and `.None` otherwise. It never panics.
 5. r[std-time.duration.saturating-sub] `a.saturating_sub(b)` is `a - b` when `a` is not shorter than `b`, and zero otherwise. It never panics.
-6. r[std-time.duration.add-overflow] A sum that does not fit in `i64` milliseconds panics at run time, in every build. Panic: `integer-overflow`.
-7. r[std-time.timestamp.add] `Timestamp` implements `std.ops.Add[Duration]` with `Out = Timestamp`. `t + d` is the timestamp whose milliseconds are those of `t` plus those of `d`.
-8. r[std-time.timestamp.add.checked-overflow] A `t + d` whose milliseconds do not fit in `i64` panics at run time in every build. Panic: `integer-overflow`.
+6. r[std-time.duration.add-overflow.nanoseconds] A sum that does not fit in `i64` nanoseconds panics at run time, in every build. Panic: `integer-overflow`.
+7. r[std-time.timestamp.add-nanoseconds] `Timestamp + Duration` shifts the point forward by the full nanosecond duration, returning `Timestamp`.
+8. r[std-time.timestamp.add.seconds-overflow] A timestamp addition whose normalized seconds exceed `i64` panics in every build. Panic: `integer-overflow`.
 
 > **Note.** `Timestamp` has no `Sub`: `t.since(earlier)` is the duration
 > between two timestamps, by
-> [`std-time.timestamp.since-saturating`](#r-std-time.timestamp.since-saturating).
+> [`std-time.timestamp.since-nanoseconds`](#r-std-time.timestamp.since-nanoseconds).
 
 ### Duration Display
 
 A duration displays as Go's `time.Duration` does, with hd's unit names.
-That is hours, minutes, and seconds, as in `1h2min3.5s`, or milliseconds
-under one second, as in `500ms`:
+That is hours, minutes, and seconds, as in `1h2min3.5s`, or smaller units
+under one second, as in `500ms`, `1.5µs`, and `7ns`:
 
 ```text
 use std.time.{Duration, minutes, s}
@@ -98,14 +107,14 @@ fn waited() -> string:
     "waited ${90s}, then ${60minutes}"  # "waited 1min30s, then 1h0min0s"
 ```
 
-1. r[std-time.duration.text] `Duration` implements `Display` with the algorithm of Go's `time.Duration.String`, using the unit names `h`, `min`, `s`, and `ms`.
+1. r[std-time.duration.text.nanosecond-units] `Duration` implements Go-style `Display`, using `h`, `min`, `s`, `ms`, `µs`, and `ns`.
 2. r[std-time.duration.text.components] A duration of one second or more displays as components. Each is a whole count followed by its unit with no space: hours `h`, then minutes `min`, then seconds `s`.
 3. r[std-time.duration.text.first] The first component is the largest unit whose count is not zero.
 4. r[std-time.duration.text.lower] Every component after the first is written down to `s`, even when its count is zero, as in `1h0min5s` and `1min0s`.
-5. r[std-time.duration.text.fraction] The seconds component carries the remaining milliseconds as a decimal fraction without trailing zeros, as in `3.5s` and `1.005s`. Whole seconds have no point.
-6. r[std-time.duration.text.sub-second] A duration under one second that is not zero displays as its milliseconds, then `ms`, as in `500ms`.
+5. r[std-time.duration.text.fraction.nanoseconds] The seconds component carries the remaining nanoseconds as a decimal fraction without trailing zeros, as in `3.5s` and `1.005s`. Whole seconds have no point.
+6. r[std-time.duration.text.subsecond-precision] A positive duration below one second uses `ms`, `µs`, or `ns`, choosing the largest unit with a nonzero whole count.
 7. r[std-time.duration.text.zero] A zero duration displays as `0s`.
-8. r[std-time.duration.text.max-value] The longest duration displays as `2562047788015h12min55.807s`. Displaying a duration never overflows.
+8. r[std-time.duration.text.nanosecond-max] The longest duration displays as `2562047h47min16.854775807s`; displaying a duration never overflows.
 
 | Milliseconds | Text |
 | --- | --- |
@@ -149,9 +158,9 @@ is a number and a unit:
 2. r[std-time.duration.parse.text-grammar] `text` must hold the optional `+`, then one or more components, each with the parts above in order, and nothing else. No space is allowed anywhere.
 3. r[std-time.duration.parse.units] `h` is 3600 seconds. `min` and `m` are 60 seconds. `s` is one second, and `ms` is a millisecond. `us`, `µs` (U+00B5), and `μs` (U+03BC) are a microsecond. `ns` is a nanosecond.
 4. r[std-time.duration.parse.components-sum] The duration is the sum of its components. A component's value is its number times its unit, with the fraction exact.
-5. r[std-time.duration.parse.exact] A component whose value is not a whole number of milliseconds gives `Inexact`. Nothing is rounded, so `1.5ms` and `500us` are errors, and `2000us` and `1.005s` are not.
+5. r[std-time.duration.parse.whole-nanoseconds] A component not equal to whole nanoseconds gives `Inexact`; nothing is rounded, so `0.5ns` fails and `1.5ms` succeeds.
 6. r[std-time.duration.parse.zero-text] The text `0`, with an optional `+` and no unit, is the zero duration. No other number is valid without a unit.
-7. r[std-time.duration.parse.range-max] A component or a running total that does not fit in `i64` milliseconds gives `OutOfRange`. The longest duration is in range, so `9223372036854775807ms` parses.
+7. r[std-time.duration.parse.nanosecond-range] A component or running total exceeding `i64::MAX` nanoseconds gives `OutOfRange`; `9223372036854775807ns` is in range.
 8. r[std-time.duration.parse.no-sign] A `-` is not a duration character: no duration is negative, so `-5s` gives `InvalidCharacter` at 0, as does `-0`.
 9. r[std-time.duration.parse.round-trip] For every duration `d`, `d.to_string().parse::[Duration]()` is `.Ok(d)`.
 10. r[std-time.duration.parse.no-panic] The `Parse` impl of `Duration` never panics.
@@ -210,7 +219,7 @@ The standard library declares these duration constructors in `std.time`:
 1. r[std-time.suffix.std.marked] Each constructor is a suffix function that takes one `i64` and returns the standard `std.time.Duration`, so `250ms` calls `ms(250)`.
 2. r[std-time.suffix.std.four-constructors] These four are the only standard duration constructors corresponding to literal units. `std` declares no `ns`, `us`, `m`, `d`, byte-size, or string suffix.
 3. r[std-time.suffix.std.use] None is a prelude name; a call or a suffixed literal imports them, as in `use std.time.{ms, s}`.
-4. r[std-time.suffix.std.call-overflow] A standard suffix call whose result does not fit in `i64` milliseconds panics at run time, in every build, as in `h(10_000_000_000_000_000)`. Panic: `integer-overflow`.
+4. r[std-time.suffix.std.nanosecond-overflow] A standard suffix call exceeding `i64::MAX` nanoseconds panics in every build, including `h(2562048)`. Panic: `integer-overflow`.
 
 ```text
 use std.time.{Duration, ms, s}
@@ -251,20 +260,20 @@ pub trait Clock:
 
 ### Timestamps And Instants
 
-1. r[std-time.timestamp.decl] `std.time` declares `Timestamp`, a point in UTC time held as whole milliseconds since the Unix epoch in an `i64`, with private fields.
+1. r[std-time.timestamp.normalized-parts] `Timestamp` privately stores signed `i64` Unix seconds and `u32` nanoseconds in `0..1000000000`, preserving the full old millisecond domain.
 2. r[std-time.timestamp.api-checked] The public API of `Timestamp` is `Timestamp::from_unix_milliseconds(milliseconds: i64)`, `t.unix_milliseconds() -> i64`, `t.since(earlier: Timestamp) -> Duration`, `t.checked_since(earlier: Timestamp) -> Duration?`, the two methods of [Dates](#dates), `date` and `to_rfc3339`, and [checked time-point arithmetic](#checked-time-point-arithmetic). Its fixed-offset conversion is [`to_datetime`](#r-std-time.datetime.to-datetime), and RFC 3339 reading is [`impl Parse for Timestamp`](#parsing-rfc-3339).
-3. r[std-time.timestamp.unix-milliseconds] `t.unix_milliseconds()` returns the milliseconds since the Unix epoch that `t` holds, so `Timestamp::from_unix_milliseconds(m).unix_milliseconds()` is `m` for every `m`.
-4. r[std-time.timestamp.since-saturating] `t.since(earlier)` is the time from `earlier` to `t`. It is zero when `earlier` is the later one, and the longest duration when the time does not fit in `i64` milliseconds. It never panics.
-5. r[std-time.timestamp.checked-since] `t.checked_since(earlier)` is `.Some` of that time, and `.None` when `earlier` is the later one or the time does not fit in `i64` milliseconds.
-6. r[std-time.instant.decl] `std.time` declares `Instant`, a reading of the monotonic clock as whole milliseconds since an origin that the provider chooses, with private fields.
+3. r[std-time.timestamp.floor-milliseconds] `unix_milliseconds()` floors toward negative infinity; `Timestamp::from_unix_milliseconds(m).unix_milliseconds()` remains `m` for every `i64` value.
+4. r[std-time.timestamp.since-nanoseconds] `t.since(earlier)` returns their nanosecond distance, clamping reversed points to zero and distances exceeding `Duration` to its maximum.
+5. r[std-time.timestamp.checked-since-nanoseconds] `t.checked_since(earlier)` returns their nanosecond distance, or `.None` for reversed points or distances exceeding `Duration`.
+6. r[std-time.instant.normalized-parts] `Instant` privately stores signed `i64` seconds from the provider’s origin and `u32` nanoseconds in `0..1000000000`.
 7. r[std-time.instant.api-checked] The public API of `Instant` is `Instant::from_milliseconds(milliseconds: i64)`, `i.as_milliseconds() -> i64`, `i.since(earlier: Instant) -> Duration`, `i.checked_since(earlier: Instant) -> Duration?`, and [checked time-point arithmetic](#checked-time-point-arithmetic).
-8. r[std-time.instant.since] `i.since(earlier)` is the time from `earlier` to `i`, with the cases of [`std-time.timestamp.since-saturating`](#r-std-time.timestamp.since-saturating): zero when `earlier` is the later one, and the longest duration when the time does not fit.
-9. r[std-time.instant.checked-since] `i.checked_since(earlier)` is `.Some` of that time, and `.None` in the cases of [`std-time.timestamp.checked-since`](#r-std-time.timestamp.checked-since).
-10. r[std-time.instant.as-milliseconds] `i.as_milliseconds()` returns the milliseconds since the origin that `i` holds, so `Instant::from_milliseconds(m).as_milliseconds()` is `m` for every `m`.
+8. r[std-time.instant.since] `i.since(earlier)` is the time from `earlier` to `i`, with the cases of [`std-time.timestamp.since-nanoseconds`](#r-std-time.timestamp.since-nanoseconds): zero when `earlier` is the later one, and the longest duration when the time does not fit.
+9. r[std-time.instant.checked-since] `i.checked_since(earlier)` is `.Some` of that time, and `.None` in the cases of [`std-time.timestamp.checked-since-nanoseconds`](#r-std-time.timestamp.checked-since-nanoseconds).
+10. r[std-time.instant.floor-milliseconds] `as_milliseconds()` floors toward negative infinity; `Instant::from_milliseconds(m).as_milliseconds()` remains `m` for every `i64` value.
 11. r[std-time.time.eq-ord] `Timestamp` and `Instant` implement `Eq` and `Ord`, which order them by time.
 12. r[std-time.timestamp.display] `Timestamp` implements `Display`, and its text is `t.to_rfc3339()`. `Instant` does not implement `Display`.
 13. r[std-time.time.import] Code imports both, as in `use std.time.{Instant, Timestamp}`.
-14. r[std-time.time.value] `Timestamp` and `Instant` are structs, values with private fields, so copying one copies its milliseconds.
+14. r[std-time.time.copy-parts] Copying a `Timestamp` or `Instant` copies its normalized seconds and nanoseconds.
 
 ```text
 use std.time.{Instant, Timestamp}
@@ -350,9 +359,9 @@ tests:
 2. r[std-time.manual.state.pending] A `ManualClock`'s state is its current time, a `Timestamp`, and its pending sleeps, each with a deadline.
 3. r[std-time.manual.new-ref] `ManualClock::new(start: Timestamp) -> *mut ManualClock` returns a clock whose current time is `start`, a new object. A provider installed from that reference, and every copy of it, share the one clock, so a sleep through the provider moves the clock the caller holds.
 4. r[std-time.manual.now] `now` returns the current time.
-5. r[std-time.manual.monotonic] `monotonic` returns `Instant::from_milliseconds(m)`, where `m` is the current time in milliseconds since the Unix epoch.
+5. r[std-time.manual.monotonic-nanoseconds] `ManualClock.monotonic()` returns its current time’s seconds and nanoseconds as an `Instant`, without millisecond truncation.
 6. r[std-time.manual.sleep.deadline] `sleep!(duration)` has the deadline of the current time plus `duration`. It is pending until the current time reaches its deadline, and then it completes.
-7. r[std-time.manual.sleep.deadline-overflow] A deadline that does not fit in `i64` milliseconds panics at run time in every build. Panic: `integer-overflow`.
+7. r[std-time.manual.sleep.seconds-overflow] A manual sleep deadline whose normalized seconds overflow `i64` panics in every build. Panic: `integer-overflow`.
 8. r[std-time.manual.sleep.zero] A zero `duration` leaves the current time unchanged.
 9. r[std-time.manual.sleep.idle] When every task is waiting, the current time jumps to the earliest deadline of the clock's pending sleeps, and every sleep whose deadline it reached completes. A task that waits for a host operation is waiting too.
 10. r[std-time.manual.sleep.idle.nested] Inside a `block_on` drive, every task is waiting when nothing that the drive polls can run. A task outside the drive, blocked until the drive returns, is waiting too, so a sleep under `block_on` completes even when a blocked outer task sleeps on the same clock.
@@ -375,6 +384,8 @@ See also: [Host Capabilities](../cli/command-line.md#host-capabilities),
 
 A `Date` is a calendar day in UTC, and `t.date()` gives the day that a
 timestamp falls on:
+
+1. r[std-time.timestamp.calendar-range] `Timestamp.date()` and `to_datetime(offset)` panic with `integer-overflow` when the resulting year is outside `i32`, in every build.
 
 ```text
 use std.time.{Date, Timestamp}
@@ -437,9 +448,9 @@ pub struct Date:
 3. r[std-time.offset.from-seconds] `UtcOffset::from_seconds(seconds: i32) -> Result[UtcOffset, TimeError]` accepts −86,399 through 86,399, returning `InvalidField("offset")` otherwise.
 4. r[std-time.datetime.calendar] `DateTime` uses the proleptic Gregorian calendar and astronomical years of [Dates](#dates).
 5. r[std-time.datetime.to-datetime] `Timestamp.to_datetime(offset: UtcOffset) -> DateTime` splits the timestamp at that fixed offset, setting `zone` to `.None`.
-6. r[std-time.datetime.millisecond-parts] A DateTime made from a Timestamp has `nanosecond` equal to its millisecond fraction times 1,000,000.
+6. r[std-time.datetime.nanosecond-parts] Converting a `Timestamp` to `DateTime` preserves its nanosecond fraction.
 7. r[std-time.datetime.to-timestamp] `DateTime.to_timestamp() -> Result[Timestamp, TimeError]` applies its offset and checks every component before conversion, without normalizing invalid fields.
-8. r[std-time.datetime.conversion-range] A conversion whose timestamp lies outside `i64` milliseconds returns `TimeError.OutOfRange`.
+8. r[std-time.datetime.timestamp-seconds-range] Every valid `DateTime` converts within the timestamp’s signed `i64` seconds range, including both endpoints of its `i32` year range.
 9. r[std-time.weekday.decl] `Weekday` declares `Monday`, `Tuesday`, `Wednesday`, `Thursday`, `Friday`, `Saturday`, and `Sunday`, in that order, implementing `Eq` and `Debug`.
 10. r[std-time.datetime.weekday] `DateTime.weekday() -> Weekday` computes its calendar date's weekday.
 11. r[std-time.datetime.day-of-year] `DateTime.day_of_year() -> u16` returns the date's ordinal day, from 1 through 366.
@@ -448,9 +459,9 @@ pub struct Date:
 
 14. r[std-time.offset.utc] `UtcOffset::utc() -> UtcOffset` returns the zero offset.
 15. r[std-time.datetime.fraction-retained] Parsing `%f` keeps all its one through six microsecond digits in `DateTime.nanosecond`, padding the fraction on the right.
-16. r[std-time.datetime.floor-milliseconds] `to_timestamp()` floors the represented instant to whole milliseconds toward negative infinity, including times before the epoch.
-17. r[std-time.datetime.microsecond-format] `%f` prints six microsecond digits from `DateTime.nanosecond`; converting a Timestamp to DateTime therefore gives three trailing zeros.
-18. r[std-time.time-error.out-of-range-text] The `Display` text of `TimeError.OutOfRange` is `the value is outside the supported range`. The one variant covers a timestamp outside `i64` milliseconds and a calendar result whose year lies outside `i32`.
+16. r[std-time.datetime.timestamp-fraction] `DateTime.to_timestamp()` preserves its complete nanosecond fraction, including times before the epoch.
+17. r[std-time.datetime.microsecond-digits] `%f` prints six microsecond digits, discarding only `DateTime.nanosecond`’s final three digits.
+18. r[std-time.time-error.general-range-text] `TimeError.OutOfRange` displays `the value is outside the supported range`, including calendar results whose year lies outside `i32`.
 
 | DateTime text parsed with `%F %T.%f` at UTC | `to_timestamp().unix_milliseconds()` |
 | --- | ---: |
@@ -486,8 +497,7 @@ fn stamp(millis: i64) -> string:
     Timestamp::from_unix_milliseconds(millis).to_rfc3339()  # "2023-11-14T22:13:20.500Z" for 1700000000500
 ```
 
-The text is `YYYY-MM-DDThh:mm:ss`, then `.fff` when the milliseconds are
-not zero, then `Z`:
+The text is `YYYY-MM-DDThh:mm:ss`, an optional fractional second, then `Z`:
 
 | Part | Text |
 | --- | --- |
@@ -495,13 +505,13 @@ not zero, then `Z`:
 | `MM`, `DD` | the month and day of `t.date()`, two digits each |
 | `T` | the letter `T` |
 | `hh`, `mm`, `ss` | the UTC hour `00` to `23`, minute `00` to `59`, and second `00` to `59`, two digits each |
-| `.fff` | a point and the millisecond of the second, `001` to `999`, in three digits |
+| `.fff` | an optional point and three, six, or nine fraction digits |
 | `Z` | the letter `Z` |
 
 1. r[std-time.rfc3339.text] `t.to_rfc3339()` returns the text of `t` in UTC with the parts in the table above, in order, and nothing else.
-2. r[std-time.rfc3339.text.fraction] The fraction is left out when the millisecond of the second is zero. Otherwise it has exactly three digits, so `500` milliseconds is `.500`.
+2. r[std-time.rfc3339.text.nanosecond-fraction] A fractional second uses three, six, or nine digits, choosing the shortest width that preserves nanoseconds; zero omits the fraction.
 3. r[std-time.rfc3339.text.year] A year from 0 to 9999 has exactly four digits. A later year has all its digits, and a negative year is `-` and at least four digits, as in `-0001`.
-4. r[std-time.rfc3339.text.no-panic] `to_rfc3339` never panics.
+4. r[std-time.rfc3339.text.calendar-range] `to_rfc3339()` panics with `integer-overflow` when the calendar year is outside `i32`, in every build.
 
 | Milliseconds | `to_rfc3339()` |
 | --- | --- |
@@ -517,7 +527,7 @@ not zero, then `Z`:
 > Go's `time.Format` writes such a year the same way.
 
 > **Why.** Whole seconds stay short, and a fraction shows every
-> millisecond a `Timestamp` holds, as Rust's chrono writes it.
+> nanosecond fraction a `Timestamp` holds, using chrono-style 3/6/9 digit groups.
 
 ### ISO 8601 Dates
 
@@ -599,7 +609,7 @@ fn clock_text(millis: i64) -> string:
 6. r[std-time.format.offset-seconds] `%z` writes `±HHMM`, adding two seconds digits when the offset has nonzero seconds.
 7. r[std-time.format.composites] Composite directives expand to the primitive layouts below.
 8. r[std-time.format.unix-seconds] `%s` applies the fixed offset and prints whole seconds since 1970-01-01 00:00 UTC.
-9. r[std-time.format.rfc3339] `t.format("%Y-%m-%dT%H:%M:%SZ")` is `t.to_rfc3339()` when the milliseconds of `t` are zero.
+9. r[std-time.format.rfc3339.whole-seconds] `t.format("%Y-%m-%dT%H:%M:%SZ")` equals `t.to_rfc3339()` when `t` has no fractional second.
 
 | Composite | Primitive layout |
 | --- | --- |
@@ -645,7 +655,7 @@ fn read_stamp(text: string) -> Timestamp?:
 2. r[std-time.rfc3339.parse.grammar] `text` must hold the parts in the table above, in order, each in its range, and nothing before or after them.
 3. r[std-time.rfc3339.parse.case] The separator may be `T` or `t`, and the UTC offset `Z` or `z`.
 4. r[std-time.rfc3339.parse.offset] A numeric offset is the local time's offset from UTC, so the instant is the local time minus the offset. `-00:00` and `+00:00` mean UTC, as `Z` does.
-5. r[std-time.rfc3339.parse.fraction] The fraction may have any number of digits. Its digits after the third are ignored, so the time is truncated to the millisecond.
+5. r[std-time.rfc3339.parse.nanosecond-fraction] The parser preserves the first nine fraction digits, pads missing digits with zeros, and discards digits after the ninth.
 6. r[std-time.rfc3339.parse.leap-day] February 29 is in range only in a leap year: a year divisible by 4, except one divisible by 100 but not by 400.
 7. r[std-time.rfc3339.parse.leap-second] Second `60` is out of range.
 8. r[std-time.rfc3339.parse.round-trip] For every timestamp `t` whose year is 0 to 9999, `t.to_string().parse::[Timestamp]()` is `.Ok(t)`.
@@ -659,7 +669,7 @@ fn read_stamp(text: string) -> Timestamp?:
 | `1999-12-31T23:00:00-02:00` | `946688400000` |
 | `1969-12-31T23:59:59.9999999Z` | `-1` |
 
-> **Why.** A `Timestamp` counts Unix milliseconds, which have no leap
+> **Why.** A `Timestamp` counts Unix seconds and nanoseconds, which have no leap
 > seconds, so `:60` has no instant to name; Go's `time.Parse` rejects it
 > too. RFC 3339 allows a space for the `T` only in a note, so the parser
 > keeps to its grammar.
@@ -726,8 +736,8 @@ fn record(lease: Lease) -> Result[string, JsonWriteError]:
 ```
 
 1. r[std-time.serde.impls] `Duration`, `Timestamp`, and `Instant` each implement `std.encoding.Serialize` and `std.encoding.Deserialize`.
-2. r[std-time.serde.int-form] A `Duration` and an `Instant` each write one `int` holding their milliseconds, as `as_milliseconds()` gives.
-3. r[std-time.serde.text-form.default] A `Timestamp` in its default serde form writes one text: its RFC 3339 text in UTC with milliseconds, the same text its `Display` gives.
+2. r[std-time.serde.int-form] A `Duration` and an `Instant` each write one `int` holding milliseconds, flooring any submillisecond fraction before writing.
+3. r[std-time.serde.text-form.default] A `Timestamp` in its default serde form writes one text: its UTC RFC 3339 text after flooring its submillisecond fraction; whole-millisecond values retain their previous text.
 4. r[std-time.serde.int-read] An `Instant`, and a `Duration` whose value is a number, each read one `int` with the type's name as `expected`, as in `"Duration"`, and hold that many milliseconds.
 5. r[std-time.serde.negative-read] A `Duration` whose number is negative is a decode error naming `Duration`, as one the parser rejects is. No negative `Duration` is built.
 6. r[std-time.serde.text-read.default] A `Timestamp` in its default serde form reads one text with `"Timestamp"` as `expected`, and holds what [`Parse` for `Timestamp`](#parsing-rfc-3339) accepts. A text the parser rejects is a decode error naming `Timestamp`.
@@ -748,7 +758,9 @@ fn record(lease: Lease) -> Result[string, JsonWriteError]:
 
 ## Checked Arithmetic And Scaling
 
-The additional operations retain whole, nonnegative milliseconds.
+The additional operations retain whole, nonnegative nanoseconds.
+
+1. r[std-time.time.millisecond-overflow] A `Timestamp` or `Instant` millisecond accessor exceeding `i64` panics with `integer-overflow`, in every build.
 
 ```text
 use std.time.{Duration, Instant, DateTime}
@@ -763,28 +775,28 @@ fn earlier(first: DateTime, second: DateTime) -> bool:
     first < second
 ```
 
-1. r[std-time.duration.checked-add] `Duration.checked_add(rhs: Duration) -> Duration?` returns the sum, or `.None` when its milliseconds exceed `i64::MAX`.
-2. r[std-time.duration.saturating-add] `Duration.saturating_add(rhs: Duration) -> Duration` returns the sum, clamped to `i64::MAX` milliseconds.
-3. r[std-time.duration.checked-mul] `Duration.checked_mul(rhs: u32) -> Duration?` returns the product, or `.None` when its milliseconds exceed `i64::MAX`.
-4. r[std-time.duration.checked-div] `Duration.checked_div(rhs: u32) -> Duration?` returns the quotient truncated to whole milliseconds, or `.None` for zero.
+1. r[std-time.duration.checked-add.nanoseconds] `Duration.checked_add(rhs: Duration) -> Duration?` returns the sum, or `.None` when its nanoseconds exceed `i64::MAX`.
+2. r[std-time.duration.saturating-add.nanoseconds] `Duration.saturating_add(rhs: Duration) -> Duration` returns the sum, clamped to `i64::MAX` nanoseconds.
+3. r[std-time.duration.checked-mul.nanoseconds] `Duration.checked_mul(rhs: u32) -> Duration?` returns the product, or `.None` when its nanoseconds exceed `i64::MAX`.
+4. r[std-time.duration.checked-div.nanoseconds] `Duration.checked_div(rhs: u32) -> Duration?` returns the quotient truncated to whole nanoseconds, or `.None` for zero.
 5. r[std-time.duration.abs-diff] `Duration.abs_diff(rhs: Duration) -> Duration` returns the nonnegative difference between the longer and shorter durations.
-6. r[std-time.duration.scaling] `Duration * u32`, `u32 * Duration`, and `Duration / u32` return `Duration`; division truncates to whole milliseconds.
-7. r[std-time.duration.mul-overflow] A scalar multiplication exceeding `i64::MAX` milliseconds panics in every build. Panic: `integer-overflow`.
+6. r[std-time.duration.scaling.nanoseconds] `Duration * u32`, `u32 * Duration`, and `Duration / u32` return `Duration`; division truncates to whole nanoseconds.
+7. r[std-time.duration.mul-overflow.nanoseconds] A scalar multiplication exceeding `i64::MAX` nanoseconds panics in every build. Panic: `integer-overflow`.
 8. r[std-time.duration.div-zero] Dividing a duration by a zero scalar panics in every build. Panic: `integer-division-by-zero`.
-9. r[std-time.duration.div-duration] `Duration.div_duration(rhs: Duration) -> f64` divides the millisecond counts after converting each to `f64`.
+9. r[std-time.duration.div-duration.nanoseconds] `Duration.div_duration(rhs: Duration) -> f64` divides the nanosecond counts after converting each to `f64`.
 10. r[std-time.duration.ratio-zero] Duration ratios follow floating-point division: a positive duration divided by zero yields positive infinity; zero divided by zero yields NaN.
 
 > **Why.** Rust's `Duration` uses `u32` scaling and checked operations.
-> hd keeps its millisecond representation, including truncation after scalar division.
+> hd truncates scalar division to its nanosecond representation.
 
 ## Checked Time-point Arithmetic
 
-1. r[std-time.timestamp.checked-add] `Timestamp.checked_add(duration: Duration) -> Timestamp?` returns the shifted timestamp, or `.None` outside signed `i64` milliseconds.
-2. r[std-time.timestamp.checked-sub] `Timestamp.checked_sub(duration: Duration) -> Timestamp?` subtracts the duration, returning `.None` outside signed `i64` milliseconds.
-3. r[std-time.instant.checked-add] `Instant.checked_add(duration: Duration) -> Instant?` returns the shifted instant, or `.None` outside signed `i64` milliseconds.
-4. r[std-time.instant.checked-sub] `Instant.checked_sub(duration: Duration) -> Instant?` subtracts the duration, returning `.None` outside signed `i64` milliseconds.
+1. r[std-time.timestamp.checked-add.seconds-domain] `Timestamp.checked_add(duration: Duration) -> Timestamp?` adds the full duration, returning `.None` exactly when normalized seconds overflow `i64`.
+2. r[std-time.timestamp.checked-sub.seconds-domain] `Timestamp.checked_sub(duration: Duration) -> Timestamp?` subtracts the full duration, returning `.None` exactly when normalized seconds overflow `i64`.
+3. r[std-time.instant.checked-add.seconds-domain] `Instant.checked_add(duration: Duration) -> Instant?` adds the full duration, returning `.None` exactly when normalized seconds overflow `i64`.
+4. r[std-time.instant.checked-sub.seconds-domain] `Instant.checked_sub(duration: Duration) -> Instant?` subtracts the full duration, returning `.None` exactly when normalized seconds overflow `i64`.
 5. r[std-time.instant.duration-operators] `Instant + Duration` and `Instant - Duration` shift the instant by that duration, returning `Instant`.
-6. r[std-time.instant.operator-overflow] An instant shift outside signed `i64` milliseconds panics in every build. Panic: `integer-overflow`.
+6. r[std-time.instant.operator-seconds-overflow] An instant shift whose normalized seconds overflow `i64` panics in every build. Panic: `integer-overflow`.
 
 ## Hashing And Calendar Order
 
@@ -798,33 +810,33 @@ fn earlier(first: DateTime, second: DateTime) -> bool:
 
 > **Why.** Public calendar fields can describe malformed records.
 > The arithmetic key and field tie-breakers give every record a total order without a validity split.
-> Calendar fractions remain explicit fields; runtime time still has millisecond precision.
+> Calendar fractions and runtime time points both retain nanosecond precision.
 
 ## Floating-point Seconds
 
-`as_secs_f64` reads a duration as seconds in an `f64`, and `Duration::from_secs_f64` converts seconds in an `f64` to the nearest whole milliseconds.
+`as_secs_f64` reads a duration as seconds in an `f64`, and `Duration::from_secs_f64` converts seconds in an `f64` to the nearest whole nanoseconds.
 
 | `secs` | Result |
 | --- | --- |
 | `1.5` | 1500 ms |
-| `0.0625`, exactly 62.5 ms | 62 ms, the even neighbour |
-| `0.1875`, exactly 187.5 ms | 188 ms, the even neighbour |
-| `0.0005`, just above 0.5 ms in binary | 1 ms |
+| `0.0009765625`, exactly 976562.5 ns | 976562 ns, the even neighbour |
+| `0.0029296875`, exactly 2929687.5 ns | 2929688 ns, the even neighbour |
+| `0.0005` | 500000 ns |
 | `-0.0` | 0 ms |
 | `-1e-300`, `NaN` | a panic |
 
-1. r[std-time.duration.as-secs-f64] `Duration.as_secs_f64(self) -> f64` returns the duration in seconds, including its millisecond fraction.
-2. r[std-time.duration.as-secs-f64.conversion] The result converts the stored milliseconds to `f64` and divides by `1000.0`, with ordinary floating-point rounding.
-3. r[std-time.duration.from-secs-f64] `Duration::from_secs_f64(secs: f64) -> Duration` returns the duration nearest to `secs` seconds, in whole milliseconds.
+1. r[std-time.duration.as-secs-f64.nanoseconds] `Duration.as_secs_f64(self) -> f64` returns seconds, including its nanosecond fraction.
+2. r[std-time.duration.as-secs-f64.split-conversion] The result adds `f64` whole seconds to `f64` remaining nanoseconds divided by `1000000000.0`, with ordinary floating-point rounding.
+3. r[std-time.duration.from-secs-f64.nanoseconds] `Duration::from_secs_f64(secs: f64) -> Duration` rounds the exact binary value to whole nanoseconds, ties to even.
 4. r[std-time.duration.from-secs-f64.rounding] Rounding reads the exact binary value of `secs`, and a value exactly halfway between two counts takes the even count.
-5. r[std-time.duration.from-secs-f64.zero] Both zeros, and every positive value below half a millisecond, give a zero duration.
+5. r[std-time.duration.from-secs-f64.subnanosecond-zero] Both zeros and positive values below half a nanosecond give a zero duration.
 6. r[std-time.duration.from-secs-f64.negative] A `secs` below zero panics, including negative infinity and a value that would round to zero. Panic: `explicit-panic`.
 7. r[std-time.duration.from-secs-f64.nan] A NaN `secs` panics. Panic: `explicit-panic`.
-8. r[std-time.duration.from-secs-f64.overflow] Positive infinity, and a `secs` whose rounded milliseconds exceed `i64::MAX`, panic. Panic: `integer-overflow`.
+8. r[std-time.duration.from-secs-f64.nanosecond-overflow] Positive infinity and values whose rounded nanoseconds exceed `i64::MAX` panic. Panic: `integer-overflow`.
 
-> **Why.** The accessor exposes existing millisecond precision as seconds,
-> without changing Duration's representation or introducing finer clock units.
-> `from_secs_f64` is Rust's, with Rust's panics, rounded to hd's milliseconds.
+> **Why.** Seconds and nanoseconds are converted separately, following Rust’s Duration,
+> while the constructor rounds the exact binary input once.
+> `from_secs_f64` follows Rust’s exact binary rounding and panic categories.
 > Rounding the exact value once, by integer arithmetic on the float's bits, avoids the double rounding of `secs * 1000.0`.
 
 ## Offset Conversion
@@ -907,3 +919,11 @@ fn week_label(date: Date) -> string:
 
 > **Why.** `DateTime` already had a weekday and the ISO week of `%G` and `%V`, and a `Date` alone has the same calendar facts.
 > Rust's chrono offers `NaiveDate::from_yo_opt`, `weekday`, and `iso_week` on a date with no clock.
+
+### Nanosecond Scaling And Host Precision
+
+1. r[std-time.duration.mul-f64] `Duration.mul_f64(factor: f64) -> Duration` is `Duration::from_secs_f64(factor * self.as_secs_f64())`, including its rounding and panics.
+2. r[std-time.duration.div-f64] `Duration.div_f64(divisor: f64) -> Duration` is `Duration::from_secs_f64(self.as_secs_f64() / divisor)`, including its rounding and panics.
+3. r[std-time.clock.host-precision] Both hosts preserve the precision their wall and monotonic clocks supply, without truncating their readings to milliseconds.
+5. r[std-time.serde.duration-range] A numeric Duration input exceeding `9223372036854` milliseconds returns a decode error naming `Duration`.
+6. r[std-time.serde.instant-millisecond-overflow] An `Instant` outside signed `i64` milliseconds returns `out.invalid("Instant milliseconds")` during serialization.

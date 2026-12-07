@@ -140,7 +140,7 @@ wire_struct! {
 wire_struct! {
     /// `Duration` of `lib/std/time.hd`.
     pub struct Duration {
-        pub millis: i64,
+        pub nanos: i64,
     }
 }
 
@@ -251,6 +251,14 @@ wire_enum! {
 
 /// `Http`, a host handle: its handle number.
 pub type Http = Handle;
+
+wire_struct! {
+    /// `Instant` of `lib/std/time.hd`.
+    pub struct Instant {
+        pub seconds: i64,
+        pub nanos: u32,
+    }
+}
 
 wire_enum! {
     /// `IoError` of `lib/std/io.hd`.
@@ -514,7 +522,8 @@ wire_struct! {
 wire_struct! {
     /// `Timestamp` of `lib/std/time.hd`.
     pub struct Timestamp {
-        pub millis: i64,
+        pub seconds: i64,
+        pub nanos: u32,
     }
 }
 
@@ -809,9 +818,9 @@ pub static METHODS: &[HostMethod] = &[
     HostMethod::new(Id::ConsoleInputStdin, "hd:ConsoleInput", "stdin", Wait::Never, None,
         &[], Codec::Buffer("StdinHandle")),
     HostMethod::new(Id::ClockNow, "hd:Clock", "now", Wait::Never, None,
-        &[], Codec::Scalar(Scalar::I64)),
+        &[], Codec::Buffer("Timestamp")),
     HostMethod::new(Id::ClockMonotonic, "hd:Clock", "monotonic", Wait::Never, None,
-        &[], Codec::Scalar(Scalar::I64)),
+        &[], Codec::Buffer("Instant")),
     HostMethod::new(Id::ClockSleep, "hd:Clock", "sleep", Wait::May, None,
         &[Codec::Scalar(Scalar::I64)], Codec::Void),
     HostMethod::new(Id::FsReadReadBytes, "hd:FsRead", "read_bytes", Wait::May, Some(ResourceArg::Path),
@@ -971,9 +980,9 @@ pub static METHODS: &[HostMethod] = &[
     HostMethod::new(Id::HttpServerHttpSend, "hd:HttpServer", "Http.send", Wait::May, Some(ResourceArg::Host),
         &[Codec::Scalar(Scalar::I32), Codec::Buffer("WireRequest")], Codec::Buffer("Result[WireResponse, WireHttpError]")),
     HostMethod::new(Id::HttpServerClockNow, "hd:HttpServer", "Clock.now", Wait::Never, None,
-        &[Codec::Scalar(Scalar::I32)], Codec::Scalar(Scalar::I64)),
+        &[Codec::Scalar(Scalar::I32)], Codec::Buffer("Timestamp")),
     HostMethod::new(Id::HttpServerClockMonotonic, "hd:HttpServer", "Clock.monotonic", Wait::Never, None,
-        &[Codec::Scalar(Scalar::I32)], Codec::Scalar(Scalar::I64)),
+        &[Codec::Scalar(Scalar::I32)], Codec::Buffer("Instant")),
     HostMethod::new(Id::HttpServerClockSleep, "hd:HttpServer", "Clock.sleep", Wait::May, None,
         &[Codec::Scalar(Scalar::I32), Codec::Scalar(Scalar::I64)], Codec::Void),
     HostMethod::new(Id::HttpServerConsoleWriteSync, "hd:HttpServer", "Console.write_sync", Wait::Never, None,

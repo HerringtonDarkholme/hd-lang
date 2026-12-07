@@ -123,7 +123,7 @@ impl Client {
             | "TcpListener.set_timeout"
             | "UdpSocket.set_timeout"
             | "TcpStream.set_keepalive" => {
-                bound = Option::<abi::Duration>::dec(&mut d)?.map(|t| millis(t.millis));
+                bound = Option::<abi::Duration>::dec(&mut d)?.map(|t| nanos(t.nanos));
                 (String::new(), Vec::new())
             }
             _ => (String::new(), Vec::new()),
@@ -413,10 +413,10 @@ fn unsigned(value: i64) -> usize {
     u32::from_le_bytes(value.to_le_bytes()[..4].try_into().unwrap_or([0; 4])) as usize
 }
 
-/// A timeout of `value` milliseconds; a negative one is zero
+/// A timeout of `value` nanoseconds; a negative one is zero
 /// (`std-net.timeout.zero`).
-fn millis(value: i64) -> Duration {
-    Duration::from_millis(u64::try_from(value).unwrap_or(0))
+fn nanos(value: i64) -> Duration {
+    Duration::from_nanos(u64::try_from(value).unwrap_or(0))
 }
 
 fn port(value: i64) -> wasmtime::Result<u16> {

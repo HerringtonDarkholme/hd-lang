@@ -119,7 +119,7 @@ tests:
         )
         assert_equal(
             ParseTimeError.Inexact(4).to_string(),
-            "not a whole number of milliseconds at position 4",
+            "not a whole number of nanoseconds at position 4",
             reason="time error",
         )
         assert(

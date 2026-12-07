@@ -658,6 +658,10 @@ fn journal_shape(session: &WasmtimeSession) -> Vec<String> {
 #[test]
 fn a_session_journal_records_each_input_s_host_calls_in_order() {
     use hd_run::journal::{Event, Request, Value, request_digest};
+    use hd_run_wasmtime::internals::{
+        abi::Timestamp,
+        codec::{Dec, Wire},
+    };
     let inputs = [
         "use std.time.{now, sleep, Duration}\n",
         "a := now()\n",
@@ -710,23 +714,27 @@ fn a_session_journal_records_each_input_s_host_calls_in_order() {
             (2, hd_base::hash128(inputs[1].as_bytes()).0)
         );
         let since = |t: std::time::SystemTime| {
-            let ms = t
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("after 1970")
-                .as_millis();
-            i64::try_from(ms).expect("ms")
+            t.duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |delta| delta.as_nanos())
         };
         let Event::Call {
             request,
-            value: Value::Int(ms),
-            result: None,
+            value: Value::Int(length),
+            result: Some(bytes),
             ..
         } = &events[4]
         else {
             panic!("{:?}", events[4]);
         };
         assert_eq!(request, &Request::Args(Vec::new()));
-        assert!((since(before)..=since(std::time::SystemTime::now())).contains(ms));
+        assert_eq!(usize::try_from(*length).ok(), Some(bytes.len()));
+        assert!(Timestamp::dec(&mut Dec::new(bytes)).is_ok_and(|stamp| {
+            let total = i128::from(stamp.seconds) * 1_000_000_000 + i128::from(stamp.nanos);
+            stamp.nanos < 1_000_000_000
+                && u128::try_from(total).is_ok_and(|value| {
+                    (since(before)..=since(std::time::SystemTime::now())).contains(&value)
+                })
+        }));
         let Event::Call {
             value: Value::Pair(1, handle),
             ..
@@ -803,7 +811,12 @@ fn a_clock_reading_costs_one_small_row() {
         assert_eq!(calls.len(), 4, "{calls:?}");
         let overhead = 1 + 1 + 1 + (1 + 1 + 1) + 4;
         for call in [calls[1], calls[3]] {
-            assert!((overhead + 1..=overhead + 10).contains(&call), "{calls:?}");
+            // A buffered reply adds its scalar byte length and payload length.
+            // Timestamp/Instant contain at most 10 i64 + 5 u32 LEB bytes.
+            assert!(
+                (overhead + 2 + 2..=overhead + 2 + 10 + 5).contains(&call),
+                "{calls:?}"
+            );
         }
     });
 }

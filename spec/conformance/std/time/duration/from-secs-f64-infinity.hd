@@ -1,5 +1,5 @@
 # test: Duration::from_secs_f64 panics with integer-overflow on infinity input
-# Spec std/time Floating-point Seconds: std-time.duration.from-secs-f64.overflow.
+# Spec std/time Floating-point Seconds: std-time.duration.from-secs-f64.nanosecond-overflow.
 use std.time.Duration
 
 fn convert(secs: f64) -> Duration:

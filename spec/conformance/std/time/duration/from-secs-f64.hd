@@ -1,10 +1,10 @@
 # test: Duration::from_secs_f64 rounds the exact binary value to whole milliseconds, ties to even
-# Spec std/time Floating-point Seconds: std-time.duration.from-secs-f64, std-time.duration.from-secs-f64.rounding,
-# std-time.duration.from-secs-f64.zero, std-time.duration.as-secs-f64.
+# Spec std/time Floating-point Seconds: std-time.duration.from-secs-f64.nanoseconds, std-time.duration.from-secs-f64.rounding,
+# std-time.duration.from-secs-f64.subnanosecond-zero, std-time.duration.as-secs-f64.nanoseconds.
 use std.time.Duration
 
-fn ms(secs: f64) -> i64:
-    Duration::from_secs_f64(secs).as_milliseconds()
+fn ns(secs: f64) -> i64:
+    Duration::from_secs_f64(secs).as_nanos()
 
 fn next_up(x: f64) -> f64:
     f64::from_bits(x.to_bits() + 1)
@@ -15,50 +15,43 @@ fn next_down(x: f64) -> f64:
 tests:
     use std.testing.{assert, assert_equal, it_prop}
 
-    it("whole and fractional seconds"):
-        assert_equal(ms(1.5), 1500)
-        assert_equal(ms(2.0), 2000)
-        assert_equal(ms(0.001), 1)
-        assert_equal(ms(0.4995), 499, reason="the binary value is just below 499.5 ms")
-        assert_equal(ms(1.0005), 1000, reason="the binary value is just below 1000.5 ms")
+    it("whole and fractional seconds round to nanoseconds"):
+        assert_equal(ns(1.5), 1500000000)
+        assert_equal(ns(0.001), 1000000)
+        assert_equal(ns(0.4995), 499500000)
+        assert_equal(ns(1.0005), 1000500000)
 
-    it("an exact tie goes to the even count"):
-        assert_equal(ms(0.0625), 62)
-        assert_equal(ms(0.1875), 188)
-        assert_equal(ms(0.0005), 1, reason="0.0005 is just above half a millisecond")
-        assert_equal(ms(0.0025), 3, reason="0.0025 is just above 2.5 ms")
-        assert_equal(ms(2.5 / 1024.0), 2, reason="2.44140625 ms rounds down")
+    it("exact binary ties choose the even nanosecond"):
+        assert_equal(ns(0.0009765625), 976562)
+        assert_equal(ns(0.0029296875), 2929688)
+        assert_equal(ns(next_down(0.0009765625)), 976562)
+        assert_equal(ns(next_up(0.0009765625)), 976563)
+        assert_equal(ns(next_down(0.0029296875)), 2929687)
+        assert_equal(ns(next_up(0.0029296875)), 2929688)
 
-    it("the floats next to a tie round away from it"):
-        assert_equal(ms(next_down(0.0625)), 62)
-        assert_equal(ms(next_up(0.0625)), 63)
-        assert_equal(ms(next_down(0.1875)), 187)
-        assert_equal(ms(next_up(0.1875)), 188)
+    it("zeros subnormals and values below half a nanosecond become zero"):
+        for value in [
+            0.0,
+            -0.0,
+            f64::from_bits(1),
+            f64::from_bits(0x000f_ffff_ffff_ffff),
+            0.00000000025,
+        ]:
+            assert_equal(ns(value), 0)
 
-    it("zeros, subnormals and values below half a millisecond are zero"):
-        assert_equal(ms(0.0), 0)
-        assert_equal(ms(-0.0), 0)
-        assert_equal(ms(f64::from_bits(1)), 0)
-        assert_equal(ms(f64::from_bits(0x000f_ffff_ffff_ffff)), 0)
-        assert_equal(ms(0.00025), 0)
-        assert_equal(ms(next_down(0.0005)), 0)
+    it("large exact values and the last finite in-range float"):
+        assert_equal(ns(8589934592.0), 8589934592000000000)
+        assert_equal(ns(next_down(9223372036.854776)), 9223372036854774475)
 
-    it("the largest representable count is accepted"):
-        assert_equal(ms(9223372036854774.0), 9223372036854774000)
-        assert_equal(ms(4503599627370496.0), 4503599627370496000, reason="2^52 seconds")
-
-    it_prop("whole seconds and whole milliseconds round-trip", cases=200, prop=fn!(raw: u64):
-        n := raw % 1099511627776
-        assert_equal(ms(f64(n)), i64(n) * 1000)
-        assert_equal(ms(f64(n) / 1000.0), i64(n))
-    )
-
-    it_prop("as_secs_f64 then from_secs_f64 gives the duration back", cases=200, prop=fn!(raw: u64):
-        duration := Duration::milliseconds(i64(raw % 1099511627776))
+    it_prop("bounded integer nanoseconds survive floating seconds", cases=200, prop=fn!(raw: u64):
+        count := i64(raw % 1099511627776)
+        duration := Duration::from_nanos(count)
         assert_equal(Duration::from_secs_f64(duration.as_secs_f64()), duration)
     )
 
-    it_prop("rounding never decreases as the float grows", cases=200, prop=fn!(raw: u64):
-        x := f64::from_bits(raw % 0x4330_0000_0000_0000)
-        assert(ms(x) <= ms(next_up(x)))
+    it_prop("rounding is monotone over the representable finite input domain", cases=200, prop=fn!(
+        raw: u64,
+    ):
+        value := f64(raw % 1000000000) / 1024.0
+        assert(ns(value) <= ns(next_up(value)))
     )

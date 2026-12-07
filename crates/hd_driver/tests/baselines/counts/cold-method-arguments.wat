@@ -601,7 +601,7 @@
     i32.const 1
     i32.store $heap offset=4
     local.get $t1
-    i32.const 704 ;; &"known"
+    i32.const 736 ;; &"known"
     i32.store $heap offset=16
     local.get $t1
     i32.const 5
@@ -677,7 +677,7 @@
     i32.const 1
     i32.store $heap offset=4
     local.get $t4
-    i32.const 709 ;; &"dynamic"
+    i32.const 741 ;; &"dynamic"
     i32.store $heap offset=16
     local.get $t4
     i32.const 7
@@ -685,7 +685,7 @@
     call $rt:forbid_check
     i32.const 0
     local.get $reader
-    i32.const 660 ;; &vtable[rt:dyn_trap, rt:drive]
+    i32.const 692 ;; &vtable[rt:dyn_trap, rt:drive]
     local.get $t4
     local.get $provider0
     local.get $provider0.vtable

@@ -119,7 +119,7 @@
             local.get $kept.name.0
             if
     ;; 26 |         item := Item { name: "x" }
-              i32.const 988 ;; &"x"
+              i32.const 1020 ;; &"x"
               i32.const 1
               local.set $kept.name.0
               local.set $kept.name.1
@@ -466,7 +466,7 @@
                           if
                             i32.const 812 ;; &"heap-exhausted"
                             i32.const 14
-                            i32.const 989 ;; &"collection capacity does not fit the address space"
+                            i32.const 1021 ;; &"collection capacity does not fit the address space"
                             i32.const 50
                             i32.const 5
                             call_indirect $table0 (param i32 i32 i32 i32)
@@ -1329,7 +1329,7 @@
                       if
                         i32.const 812 ;; &"heap-exhausted"
                         i32.const 14
-                        i32.const 989 ;; &"collection capacity does not fit the address space"
+                        i32.const 1021 ;; &"collection capacity does not fit the address space"
                         i32.const 50
                         i32.const 5
                         call_indirect $table0 (param i32 i32 i32 i32)

@@ -56,10 +56,14 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .unwrap();
-            assert_eq!(entry.modified.as_ref().map(|t| t.millis), Some(1000));
+            assert_eq!(
+                entry.modified.as_ref().map(|t| (t.seconds, t.nanos)),
+                Some((1, 0))
+            );
             #[cfg(unix)]
             {
-                let changed = entry.changed.unwrap().millis;
+                let stamp = entry.changed.unwrap();
+                let changed = stamp.seconds * 1000 + i64::from(stamp.nanos / 1_000_000);
                 assert!(changed > 3100);
                 let deadline = changed.max(1000) + 2100;
                 assert_eq!(deadline - changed, 2100);

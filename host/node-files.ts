@@ -1,6 +1,8 @@
 // Node-specific path, host-name and file-operation helpers. This module is
 // deliberately below `node.ts`: capability workers import it without
 // evaluating the host that starts those workers.
+import { pointNanos, timePoint } from "./time.ts";
+import type { TimePoint } from "./time.ts";
 import { FsError, METHODS, Path } from "./gen/abi.ts";
 import { ioError } from "./node-io.ts";
 import { Err, Ok, variant } from "./wire.ts";
@@ -366,23 +368,28 @@ export const byteOrder = (left: string, right: string): number => {
   return left.length - right.length;
 };
 
-// Metadata timestamps are signed whole milliseconds, absent when unavailable
-// or outside Timestamp's i64 range. Cost: O(1), using this same stat result.
-const timestamp = (nanos: bigint | undefined): { millis: bigint } | null => {
+// Preserve metadata’s established signed millisecond resolution. The
+// normalized record shares Clock’s shape, while Clock keeps full precision.
+// Unavailable or unrepresentable metadata stays absent. Cost: O(1).
+const timestamp = (nanos: bigint | undefined): TimePoint | null => {
   if (typeof nanos !== "bigint") {
     return null;
   }
-  const millis = nanos / 1_000_000n;
-  return millis < -9_223_372_036_854_775_808n || millis > 9_223_372_036_854_775_807n
-    ? null
-    : { millis };
+  try {
+    return timePoint((nanos / 1_000_000n) * 1_000_000n);
+  } catch (error) {
+    if (error instanceof RangeError) {
+      return null;
+    }
+    throw error;
+  }
 };
 
 // libuv reports a native birth time on these platforms. Its fallback on
 // other platforms can be ctime or epoch, and Linux statx's availability
 // bit is not exposed by Node. Ambiguous values stay unknown, never ctime.
 const nativeBirthtime = ["win32", "darwin", "freebsd", "netbsd"].includes(process.platform);
-const creationTime = (st: BigIntStats): { millis: bigint } | null => {
+const creationTime = (st: BigIntStats): TimePoint | null => {
   if (!nativeBirthtime && (st.birthtimeNs === 0n || st.birthtimeNs === st.ctimeNs)) {
     return null;
   }
@@ -617,8 +624,8 @@ export const metadataOpen = (fd: number, path: string) => {
 };
 
 export interface FileTimesInput {
-  accessed: { millis: bigint } | null;
-  modified: { millis: bigint } | null;
+  accessed: TimePoint | null;
+  modified: TimePoint | null;
 }
 
 // Validate the exact IEEE-754 value's whole-millisecond bucket. Fixed
@@ -653,14 +660,29 @@ export function fileTimeSeconds(millis: bigint): string {
   return String(seconds);
 }
 
+// Preserve the established exact whole-millisecond path. Fractional
+// values use all precision the Node filesystem API can carry (libuv's
+// uv__fs_to_timespec); the filesystem may have coarser timestamp precision.
+function pointFileSeconds(point: TimePoint): string {
+  const nanos = pointNanos(point);
+  if (nanos % 1_000_000n === 0n) {
+    return fileTimeSeconds(nanos / 1_000_000n);
+  }
+  return String(Number(point.seconds) + point.nanos / 1_000_000_000);
+}
+
 function setOpenTimes(fd: number, times: FileTimesInput): void {
   if (times.accessed === null && times.modified === null) {
     return;
   }
   const previous =
     times.accessed === null || times.modified === null ? fstatSync(fd, { bigint: true }) : null;
-  const accessed = fileTimeSeconds(times.accessed?.millis ?? previous!.atimeNs / 1_000_000n);
-  const modified = fileTimeSeconds(times.modified?.millis ?? previous!.mtimeNs / 1_000_000n);
+  const accessed = pointFileSeconds(
+    times.accessed ?? timePoint((previous!.atimeNs / 1_000_000n) * 1_000_000n),
+  );
+  const modified = pointFileSeconds(
+    times.modified ?? timePoint((previous!.mtimeNs / 1_000_000n) * 1_000_000n),
+  );
   futimesSync(fd, accessed, modified);
 }
 

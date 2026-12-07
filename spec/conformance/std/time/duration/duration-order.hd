@@ -1,5 +1,5 @@
 # test: Duration implements Eq and Ord by its milliseconds
-# Spec std/time Duration: std-time.duration.eq-ord (STDLIB question 21, 2026-09-29; batch 64, STD-1).
+# Spec std/time Duration: std-time.duration.eq-ord.nanoseconds (STDLIB question 21, 2026-09-29; batch 64, STD-1).
 use std.time.{Duration, ms, s}
 
 tests:

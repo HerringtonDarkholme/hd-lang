@@ -1,6 +1,6 @@
 # test: fixed-offset conversions cover millisecond endpoints, Gregorian years and flooring on both sides of the epoch
-# Spec std/time Broken-down Time: std-time.offset.utc, std-time.offset.from-seconds, std-time.datetime.to-datetime, std-time.datetime.to-timestamp, std-time.datetime.conversion-range, std-time.datetime.invalid-field, std-time.datetime.fraction-retained, std-time.datetime.floor-milliseconds, std-time.datetime.microsecond-format.
-use std.time.{DateTime, Timestamp, UtcOffset, TimeError}
+# Spec std/time Broken-down Time: std-time.offset.utc, std-time.offset.from-seconds, std-time.datetime.to-datetime, std-time.datetime.to-timestamp, std-time.datetime.timestamp-seconds-range, std-time.datetime.invalid-field, std-time.datetime.fraction-retained, std-time.datetime.timestamp-fraction, std-time.datetime.microsecond-digits.
+use std.time.{Duration, DateTime, Timestamp, UtcOffset, TimeError}
 
 fn valid() -> DateTime:
     DateTime::parse("2000-02-29 12:34:56.123456", "%F %T.%f").expect("valid calendar time")
@@ -76,36 +76,22 @@ tests:
         assert_equal(UtcOffset::from_seconds(-86400), .Err(TimeError.InvalidField("offset")))
         assert_equal(UtcOffset::from_seconds(86400), .Err(TimeError.InvalidField("offset")))
 
-    it("distinguishes range failures from invalid calendar fields"):
-        let mut value = Timestamp::from_unix_milliseconds(-9223372036854775807 - 1)
-            .to_datetime(UtcOffset::utc())
+    it("valid calendar points extend beyond the old millisecond range"):
+        minimum := Timestamp::from_unix_milliseconds(-9223372036854775808)
+        let mut value = minimum.to_datetime(UtcOffset::utc())
         value.nanosecond -= 1000000
-        assert_equal(
-            value.to_timestamp(),
-            .Err(TimeError.OutOfRange),
-            reason="one millisecond before MIN",
-        )
-        value = Timestamp::from_unix_milliseconds(9223372036854775807).to_datetime(UtcOffset::utc())
+        before := value.to_timestamp().unwrap()
+        assert_equal(before.checked_add(Duration::milliseconds(1)), .Some(minimum))
+        maximum := Timestamp::from_unix_milliseconds(9223372036854775807)
+        value = maximum.to_datetime(UtcOffset::utc())
         value.nanosecond += 1000000
-        assert_equal(
-            value.to_timestamp(),
-            .Err(TimeError.OutOfRange),
-            reason="one millisecond after MAX",
-        )
+        after := value.to_timestamp().unwrap()
+        assert_equal(after.checked_sub(Duration::milliseconds(1)), .Some(maximum))
         value = valid()
-        value.year = -2147483648
         value.day = 28
-        assert_equal(
-            value.to_timestamp(),
-            .Err(TimeError.OutOfRange),
-            reason="valid date outside timestamp range",
-        )
-        value.year = 2147483647
-        assert_equal(
-            value.to_timestamp(),
-            .Err(TimeError.OutOfRange),
-            reason="valid positive year outside range",
-        )
+        for year in [-2147483648i32, 2147483647]:
+            value.year = year
+            assert_equal(value.to_timestamp().unwrap().to_datetime(value.offset), value)
 
     it("ISO week years may border the i32 calendar year range"):
         for year in [-2147483647i32 - 1, 2147483647]:

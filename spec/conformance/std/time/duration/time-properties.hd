@@ -1,6 +1,6 @@
 # test: time text round-trips and bounded arithmetic match independent integer and calendar models
-# Spec std/time: std-time.duration.parse.round-trip, std-time.duration.add,
-# std-time.duration.text.max-value, std-time.rfc3339.parse.round-trip,
+# Spec std/time: std-time.duration.parse.round-trip, std-time.duration.add.nanoseconds,
+# std-time.duration.text.nanosecond-max, std-time.rfc3339.parse.round-trip,
 # std-time.rfc3339.parse.leap-day, std-time.timestamp.display.
 # Also run the existing std/time/duration/duration-add-overflow.hd: overflowing
 # arithmetic is a separate panic contract, not an associative input domain.
@@ -78,7 +78,7 @@ fn model_text(value: Calendar) -> string:
     text + "Z"
 
 tests:
-    it_prop_with("Duration Display and Parse preserve milliseconds", gen=duration_count, cases=100, examples=[
+    it_prop_with("Duration Display and Parse preserve nanoseconds", gen=duration_count, cases=100, examples=[
         0i64,
         1,
         999,
@@ -87,14 +87,14 @@ tests:
         3600000,
         9223372036854775807,
     ], prop=fn!(millis: i64):
-        duration := Duration::milliseconds(millis)
+        duration := Duration::from_nanos(millis)
         assert_equal(
             duration.to_string().parse::[Duration](),
             .Ok(duration),
             reason="Display text reads back to the same duration",
         )
         assert_equal(
-            "${millis}ms".parse::[Duration](),
+            "${millis}ns".parse::[Duration](),
             .Ok(duration),
             reason="the independent millisecond representation names the same value",
         )
@@ -106,17 +106,17 @@ tests:
         (9223372036854775806i64, 1i64, 0i64),
         (3074457345618258602i64, 3074457345618258602i64, 3074457345618258603i64),
     ], prop=fn!(parts: (i64, i64, i64)):
-        a := Duration::milliseconds(parts._0)
-        b := Duration::milliseconds(parts._1)
-        c := Duration::milliseconds(parts._2)
+        a := Duration::from_nanos(parts._0)
+        b := Duration::from_nanos(parts._1)
+        c := Duration::from_nanos(parts._2)
         expected := parts._0 + parts._1 + parts._2
         assert_equal(
-            ((a + b) + c).as_milliseconds(),
+            ((a + b) + c).as_nanos(),
             expected,
             reason="left grouping matches integer addition",
         )
         assert_equal(
-            (a + (b + c)).as_milliseconds(),
+            (a + (b + c)).as_nanos(),
             expected,
             reason="right grouping matches the same bounded sum",
         )
@@ -153,7 +153,7 @@ tests:
         (1005i64, "1.005s"),
         (60000i64, "1min0s"),
         (3600000i64, "1h0min0s"),
-        (9223372036854775807i64, "2562047788015h12min55.807s"),
+        (9223372036854i64, "2562047h47min16.854s"),
     ], body=fn!(row: (i64, string)):
         duration := Duration::milliseconds(row._0)
         assert_equal(duration.to_string(), row._1, reason="fixed canonical duration text")

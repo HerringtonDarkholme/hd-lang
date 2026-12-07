@@ -29,6 +29,23 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Time values preserve nanoseconds (#2878). `Duration` now holds at most
+  `9223372036854775807ns` (about 292 years); larger old millisecond counts
+  fail during construction or decoding. Use `from_micros`/`from_nanos`
+  for finer units. Floating conversions round to nanoseconds, parsing
+  accepts exact nanoseconds, and submillisecond display uses `µs`/`ns`.
+  `Timestamp`, `Instant`, and both hosts keep normalized seconds and
+  nanoseconds. Calendar/RFC conversions retain fractions; RFC display
+  uses three, six, or nine fraction digits; Instant debug text retains
+  fractional milliseconds. Millisecond accessors floor
+  toward negative infinity and panic with `integer-overflow` outside
+  `i64`; calendar conversion likewise panics for a year outside `i32`.
+  Cookie Max-Age saturation follows Duration’s smaller maximum.
+  Raw Clock replies and time-value hash encodings change. Serialization
+  keeps its existing millisecond wire forms and floors smaller fractions;
+  an out-of-range Instant serialization returns a write error, so
+  `Instant::regular()` now returns false.
+
 - Impossible list reservation requests now panic with `heap-exhausted`
   instead of wrapping the requested element count and returning success.
   Unique-list growth also reports capacity overflow as `heap-exhausted`

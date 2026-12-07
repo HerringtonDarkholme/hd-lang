@@ -200,21 +200,28 @@ tests:
         target := url("https://example.test/")
         jar.store(
             &target,
-            &response(["future=yes; Max-Age=253402300800", "beyond=yes; Max-Age=9223372036854775"]),
-            now(10000),
+            &response(["future=yes; Max-Age=2", "beyond=yes; Max-Age=9223372036854775"]),
+            now(253402300800000),
         )
         restored := decode::[CookieJar](encode(jar).expect("JSON value is writable"))
             .expect("numeric expiries round-trip")
         assert_equal(restored, jar, reason="large years do not use Timestamp text serde")
         assert_equal(
-            restored.cookies_for(&target, now(253402300800000)),
+            restored.cookies_for(&target, now(253402300801000)),
             [("future", "yes"), ("beyond", "yes")],
             reason="no calendar-year cap",
         )
         assert_equal(
-            restored.cookies_for(&target, now(9223372036854775807)),
+            restored.cookies_for(&target, now(253402300802000)),
             [("beyond", "yes")],
-            reason="mathematically later expiry is not capped to the largest timestamp",
+            reason="the shorter deadline expires exactly",
+        )
+        let mut distant = CookieJar::new()
+        distant.store(&target, &response(["beyond=yes; Max-Age=2"]), now(9223372036854774807))
+        assert_equal(
+            distant.cookies_for(&target, now(9223372036854775807)),
+            [("beyond", "yes")],
+            reason="mathematically later expiry is not capped to the largest millisecond",
         )
 
     it("an empty URI path is matched as the root path"):

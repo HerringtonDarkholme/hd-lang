@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: v8 release
-# @helper: std/time/add_duration_to_point
-# expected: the shared timestamp/deadline path checks MAX - delay before adding the point
+# @helper: std/time/checked_point_add
+# expected: the shared timestamp/deadline path normalizes the nanosecond carry and checks the final seconds
 use std.time.{Duration, Timestamp}
 
 pub fn advance(point: Timestamp, duration: Duration) -> Timestamp:

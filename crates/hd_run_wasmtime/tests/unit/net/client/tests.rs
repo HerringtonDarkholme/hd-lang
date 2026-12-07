@@ -528,7 +528,7 @@ fn stream_of(net: &Net, handle: i64) -> Arc<hd_run_wasmtime::internals::net::soc
 
 fn some_millis(millis: i64) -> Enc {
     hd_run_wasmtime::internals::codec::encode(&Some(hd_run_wasmtime::internals::abi::Duration {
-        millis,
+        nanos: millis * 1_000_000,
     }))
 }
 

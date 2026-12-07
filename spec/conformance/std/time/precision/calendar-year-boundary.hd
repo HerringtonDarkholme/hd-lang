@@ -1,0 +1,12 @@
+# test: calendar year boundary
+# Spec std/time: std-time.timestamp.calendar-range, std-time.datetime.timestamp-seconds-range, std-time.datetime.timestamp-fraction.
+use std.testing.assert_equal
+use std.time.{DateTime, Timestamp, UtcOffset}
+
+pub fn main() -> void:
+    base := Timestamp::from_unix_milliseconds(0).to_datetime(UtcOffset::utc())
+    for year in [-2147483648i32, 2147483647]:
+        value := DateTime { ...base, year, month: 12, day: 31, nanosecond: 999999999 }
+        point := value.to_timestamp().unwrap()
+        assert_equal(point.to_datetime(UtcOffset::utc()), value)
+        assert_equal(point.date().year, year)

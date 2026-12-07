@@ -1,9 +1,9 @@
 # test: instant add overflow panics in every compilation mode
-# Spec std/time: std-time.instant.operator-overflow.
+# Spec std/time: std-time.time.millisecond-overflow.
 use std.time.{Duration, Instant}
 
-fn invalid(value: Instant) -> Instant:
-    value + Duration::milliseconds(1) # panic: integer-overflow
+fn invalid(value: Instant) -> i64:
+    (value + Duration::milliseconds(1)).as_milliseconds() # panic: integer-overflow
 
 tests:
     it("instant add overflow"):

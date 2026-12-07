@@ -9,13 +9,21 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 fn timestamp(time: std::io::Result<SystemTime>) -> Option<abi::Timestamp> {
     let time = time.ok()?;
-    let millis = match time.duration_since(UNIX_EPOCH) {
-        Ok(delta) => i128::try_from(delta.as_millis()).ok()?,
-        Err(error) => -i128::try_from(error.duration().as_millis()).ok()?,
+    let nanos = match time.duration_since(UNIX_EPOCH) {
+        Ok(delta) => i128::try_from(delta.as_nanos()).ok()?,
+        Err(error) => -i128::try_from(error.duration().as_nanos()).ok()?,
     };
+    parts(nanos / 1_000_000 * 1_000_000)
+}
+
+fn parts(total: i128) -> Option<abi::Timestamp> {
     Some(abi::Timestamp {
-        millis: i64::try_from(millis).ok()?,
+        seconds: i64::try_from(total.div_euclid(1_000_000_000)).ok()?,
+        nanos: u32::try_from(total.rem_euclid(1_000_000_000)).ok()?,
     })
+}
+fn key(stamp: &abi::Timestamp) -> (i64, u32) {
+    (stamp.seconds, stamp.nanos)
 }
 
 pub fn entry(physical: &Path, reported: &str) -> std::io::Result<abi::Entry> {
@@ -52,12 +60,7 @@ pub fn entry(physical: &Path, reported: &str) -> std::io::Result<abi::Entry> {
     let (mode, changed) = {
         use std::os::unix::fs::MetadataExt;
         let nanos = i128::from(st.ctime()) * 1_000_000_000 + i128::from(st.ctime_nsec());
-        (
-            st.mode() & 0o7777,
-            i64::try_from(nanos / 1_000_000)
-                .ok()
-                .map(|millis| abi::Timestamp { millis }),
-        )
+        (st.mode() & 0o7777, parts(nanos / 1_000_000 * 1_000_000))
     };
     #[cfg(not(unix))]
     let (mode, changed) = (
@@ -105,7 +108,7 @@ fn unhex(line: &[u8]) -> Option<Vec<u8>> {
         .collect()
 }
 
-fn normalize(actual: &[u8], expected: &[u8], latest: i64) -> Option<Vec<u8>> {
+fn normalize(actual: &[u8], expected: &[u8], latest: (i64, u32)) -> Option<Vec<u8>> {
     // Option<Entry> and List<Entry> share the 0/1 prefix for stat's None/Some;
     // list_dir uses the same list encoding with an arbitrary element count.
     let expected = decode(expected)?;
@@ -117,7 +120,7 @@ fn normalize(actual: &[u8], expected: &[u8], latest: i64) -> Option<Vec<u8>> {
         for (entry, baseline) in entries.iter_mut().zip(baselines) {
             match (&entry.accessed, &baseline.accessed) {
                 (Some(value), Some(before))
-                    if before.millis <= value.millis && value.millis <= latest =>
+                    if key(before) <= key(value) && key(value) <= latest =>
                 {
                     entry.accessed = Some(before.clone());
                 }
@@ -127,7 +130,7 @@ fn normalize(actual: &[u8], expected: &[u8], latest: i64) -> Option<Vec<u8>> {
             // Birth-time availability is provider-specific. Compare every
             // reported value with the OS reference when that reference exists.
             if let Some(value) = &entry.created {
-                if value.millis > latest {
+                if key(value) > latest {
                     return None;
                 }
                 if let Some(before) = &baseline.created
@@ -155,7 +158,8 @@ pub fn valid_replies(slots: &[usize], expected: &[Vec<u8>]) -> bool {
 
 pub fn mask(stderr: &[u8], slots: &[usize], expected: &[Vec<u8>]) -> Vec<u8> {
     const HEX: &[u8; 16] = b"0123456789abcdef";
-    let latest = timestamp(Ok(SystemTime::now())).map_or(i64::MAX, |time| time.millis);
+    let latest =
+        timestamp(Ok(SystemTime::now())).map_or((i64::MAX, 999_999_999), |time| key(&time));
     let mut out = Vec::with_capacity(stderr.len());
     let mut selected = slots.iter().copied().peekable();
     for (index, line) in stderr.split_inclusive(|byte| *byte == b'\n').enumerate() {
@@ -195,8 +199,14 @@ mod tests {
             name: "file".into(),
             changed: None,
             file_id: None,
-            accessed: Some(abi::Timestamp { millis: 100 }),
-            created: Some(abi::Timestamp { millis: 50 }),
+            accessed: Some(abi::Timestamp {
+                seconds: 0,
+                nanos: 100_000_000,
+            }),
+            created: Some(abi::Timestamp {
+                seconds: 0,
+                nanos: 50_000_000,
+            }),
             readonly: false,
         }
     }
@@ -209,11 +219,14 @@ mod tests {
         let baseline = sample();
         let expected = reply(baseline.clone());
         let mut observed = baseline;
-        observed.accessed = Some(abi::Timestamp { millis: 150 });
+        observed.accessed = Some(abi::Timestamp {
+            seconds: 0,
+            nanos: 150_000_000,
+        });
         observed.created = None;
         assert_eq!(
-            normalize(&reply(observed), &expected, 200),
-            normalize(&expected, &expected, 200)
+            normalize(&reply(observed), &expected, (0, 200_000_000)),
+            normalize(&expected, &expected, (0, 200_000_000))
         );
     }
 
@@ -221,16 +234,22 @@ mod tests {
     fn metadata_observation_rejects_invalid_wire_and_timestamps() {
         let baseline = sample();
         let expected = reply(baseline.clone());
-        assert!(normalize(&[0, 1], &expected, 200).is_none());
+        assert!(normalize(&[0, 1], &expected, (0, 200_000_000)).is_none());
         assert!(!valid_replies(&[0], &[vec![0, 1]]));
         for accessed in [99, 201] {
             let mut observed = baseline.clone();
-            observed.accessed = Some(abi::Timestamp { millis: accessed });
-            assert!(normalize(&reply(observed), &expected, 200).is_none());
+            observed.accessed = Some(abi::Timestamp {
+                seconds: 0,
+                nanos: accessed * 1_000_000,
+            });
+            assert!(normalize(&reply(observed), &expected, (0, 200_000_000)).is_none());
         }
         let mut observed = baseline;
-        observed.created = Some(abi::Timestamp { millis: 51 });
-        assert!(normalize(&reply(observed), &expected, 200).is_none());
+        observed.created = Some(abi::Timestamp {
+            seconds: 0,
+            nanos: 51_000_000,
+        });
+        assert!(normalize(&reply(observed), &expected, (0, 200_000_000)).is_none());
     }
 
     #[test]
@@ -240,8 +259,8 @@ mod tests {
         let mut observed = baseline;
         observed.readonly = true;
         assert_ne!(
-            normalize(&reply(observed), &expected, 200),
-            normalize(&expected, &expected, 200)
+            normalize(&reply(observed), &expected, (0, 200_000_000)),
+            normalize(&expected, &expected, (0, 200_000_000))
         );
     }
 }

@@ -57,7 +57,7 @@ fn sleep(p: &mut Program, millis: i64) {
     let block = p.import("hd:rt", "block", &[], &[ValType::I32]);
     let finish = p.import("hd:Clock", "sleep.finish", &[ValType::I32], &[ValType::I32]);
     p.instructions(&[
-        I::I64Const(millis),
+        I::I64Const(millis * 1_000_000),
         I::Call(start),
         I::LocalSet(0),
         I::Drop,

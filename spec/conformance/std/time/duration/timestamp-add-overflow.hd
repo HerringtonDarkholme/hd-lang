@@ -1,9 +1,9 @@
 # test: Timestamp addition whose milliseconds do not fit in i64 panics with integer-overflow in every build
-# Spec std/time Duration Arithmetic: std-time.timestamp.add.checked-overflow.
+# Spec std/time Duration Arithmetic: std-time.time.millisecond-overflow.
 use std.time.{Duration, Timestamp}
 
-fn past_the_end(start: Timestamp) -> Timestamp:
-    start + Duration::milliseconds(1) # panic: integer-overflow
+fn past_the_end(start: Timestamp) -> i64:
+    (start + Duration::milliseconds(1)).unix_milliseconds() # panic: integer-overflow
 
 tests:
     it("rejects a timestamp beyond the largest millisecond"):
