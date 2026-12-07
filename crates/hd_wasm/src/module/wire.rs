@@ -554,6 +554,7 @@ wire_enum!(Helper {
         139 => NewCycle,
         140 => NewFixedCycle { size },
         141 => MapRehash { entry },
+        142 => ListShrink { elem },
 });
 
 wire_enum!(Sym {

@@ -472,6 +472,11 @@ pub enum Helper {
     ListTruncate {
         elem: Elem,
     },
+    /// `(list, minimum) -> list`: shrink storage, copying counted elements
+    /// only when the old buffer is shared.
+    ListShrink {
+        elem: Elem,
+    },
     /// `(list, extra) -> list`: std's `list_reserve`, and the reserve
     /// of [`Helper::ListExtend`]: room for
     /// `extra` (more than 0, which each caller tests) more elements
@@ -2569,6 +2574,7 @@ pub fn arity(helper: &Helper) -> (usize, usize) {
         | H::CtxNew
         | H::ListTruncate { .. }
         | H::ListReserve { .. }
+        | H::ListShrink { .. }
         | H::ListExtend { .. }
         | H::StrToBytes { .. }
         | H::LebPut
@@ -3066,6 +3072,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
         ),
         Helper::ListTruncate { elem } => list_truncate(m, elem),
         Helper::ListReserve { elem } => list_reserve(elem, m),
+        Helper::ListShrink { elem } => list_shrink(elem, m),
         Helper::ListExtend { elem } => list_extend(elem, m),
         Helper::TypeIdOf(parts) => type_id(parts, vec![], m),
         Helper::TypeInfo(parts) => type_info(parts, m),
@@ -4601,6 +4608,59 @@ fn list_reserve(elem: &Elem, m: &Module) -> Func {
     if elem.counts() {
         f.op(Instruction::Else);
         // A shared buffer keeps its elements: the copies take counts.
+        f.get(nb);
+        f.u32(LIST_ELEMS);
+        f.op(Instruction::I32Add);
+        f.get(n);
+        f.helper(Helper::CopyElems { elem: elem.clone() });
+    }
+    f.op(Instruction::End);
+    f.get(b);
+    f.helper(Helper::ReleaseKnown);
+    f.get(nb);
+    f.set(b);
+    f.op(Instruction::End);
+    f.get(b);
+    f
+}
+
+/// A shrink reuses the existing raw-copy and element-count operations.
+/// cost: one copy of the initialized prefix and, only for shared storage,
+/// one count walk over that prefix. No work depends on unused capacity.
+fn list_shrink(elem: &Elem, m: &Module) -> Func {
+    let mut f = m.func("rt:list_shrink", vec![Val::I32, Val::I32], vec![Val::I32]);
+    let b = 0;
+    if elem.size == 0 {
+        f.get(b);
+        return f;
+    }
+    let [n, need, own, nb] = f.locals([Val::I32; 4]);
+    f.get(b);
+    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
+    f.set(n);
+    f.get(1);
+    f.get(n);
+    f.get(1);
+    f.get(n);
+    f.op(Instruction::I32GtU);
+    f.op(Instruction::Select);
+    f.set(need);
+    f.get(need);
+    f.get(b);
+    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
+    f.op(Instruction::I32LtU);
+    f.op(Instruction::If(BlockType::Empty));
+    buffer_own(&mut f, b, m);
+    f.set(own);
+    f.get(need);
+    new_buffer_copy(&mut f, elem, b, n, nb);
+    f.get(own);
+    f.op(Instruction::If(BlockType::Empty));
+    f.get(b);
+    f.i32(0);
+    f.op(Instruction::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
+    if elem.counts() {
+        f.op(Instruction::Else);
         f.get(nb);
         f.u32(LIST_ELEMS);
         f.op(Instruction::I32Add);

@@ -25,6 +25,7 @@ app/main/main#0
 std/rt.cycle/item#0
 std/rt.alloc/full#0
 std/rt.alloc/move_table#0
+std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/collections.deque/impl[T] Deque[T].pop_front#0 [std.net.ScriptedConnection]
 std/rt.loan/remove#0
 std/net/impl ScriptedStream.is_closed#0
@@ -201,6 +202,7 @@ std/rt.cycle/item#0
 std/rt.alloc/full#0
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
+std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/rt.checked/audit#0
 std/collections.deque/impl[T] Deque[T].pop_front#0 [std.net.ScriptedConnection]
 std/rt.checked/skipped_test#0
@@ -375,6 +377,7 @@ std/rt.alloc/block_of#0
 app/main/main#0
 std/rt.alloc/full#0
 std/rt.alloc/move_table#0
+std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/collections.deque/impl[T] Deque[T].pop_front#0 [std.net.ScriptedConnection]
 std/rt.loan/remove#0
 std/rt.alloc/unlink#0
@@ -545,6 +548,7 @@ app/main/main#0
 std/rt.alloc/full#0
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
+std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/rt.checked/audit#0
 std/collections.deque/impl[T] Deque[T].pop_front#0 [std.net.ScriptedConnection]
 std/rt.checked/skipped_test#0

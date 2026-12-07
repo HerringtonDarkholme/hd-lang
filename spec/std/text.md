@@ -381,6 +381,9 @@ fn report(names: List[string]) -> string:
 17. r[std-text.builder.clear] `StringBuilder.clear(&mut self)` removes all accumulated text.
 18. r[std-text.builder.edit-capacity] Truncation, popping, and clearing retain the allocated capacity for later appends or insertions.
 19. r[std-text.builder.edit-shared] These edits change the same builder through every reference, preserving previously built string values.
+20. r[std-text.builder.with-capacity] `StringBuilder::with_capacity(capacity) -> *mut StringBuilder` returns an empty builder with room for at least `capacity` UTF-8 bytes.
+21. r[std-text.builder.capacity] `capacity(&self) -> usize` returns the byte capacity of the builder's current storage.
+22. r[std-text.builder.shrink-to-fit] `shrink_to_fit(&mut self) -> void` releases excess byte storage while preserving text, shared builder references, and previously built strings.
 
 > **Why.** These are Rust's `String` byte-boundary edits: truncation and
 > clearing change length, popping examines one scalar, and insertion moves
@@ -409,6 +412,7 @@ fn report(names: List[string]) -> string:
 > only ASCII, so every string the builder makes is valid UTF-8 by
 > construction and `build` checks nothing; other characters go through
 > `push_char` or `push`.
+
 
 ## Prefix Helpers
 

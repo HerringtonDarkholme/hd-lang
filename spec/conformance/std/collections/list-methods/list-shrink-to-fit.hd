@@ -1,0 +1,36 @@
+# test: List.shrink_to_fit preserves values and other copies
+# Spec std/collections: std-collections.list.shrink-to-fit,
+# std-collections.list.shrink-copy, std-collections.list.shrink-empty.
+tests:
+    it("shrinks a shared counted buffer without changing its copy"):
+        let mut values = List::[string].with_capacity(1000)
+        for _ in 0..3:
+            values.push("kept")
+        saved := values
+        previous := values.capacity()
+        values.shrink_to_fit()
+        assert_equal(values, ["kept", "kept", "kept"])
+        assert(values.capacity() >= values.len())
+        assert(values.capacity() < previous)
+        assert_equal(saved.capacity(), previous)
+        values[0] = "changed"
+        assert_equal(saved[0], "kept")
+
+    it("shrinks unique, empty, zero-sized and nested buffers"):
+        let mut numbers = List::[usize].with_capacity(1000)
+        numbers.push(7)
+        numbers.shrink_to_fit()
+        assert_equal(numbers, [7])
+        numbers.truncate(0)
+        numbers.shrink_to_fit()
+        assert_equal(numbers.capacity(), 0)
+        let mut units = List::[void].with_capacity(10)
+        units.push(())
+        units.shrink_to_fit()
+        assert_equal(units.len(), 1)
+        let mut outer = [List::[string].with_capacity(1000)]
+        outer[0].push("nested")
+        saved := outer
+        outer[0].shrink_to_fit()
+        assert_equal(saved[0], ["nested"])
+        assert(outer[0].capacity() < saved[0].capacity())

@@ -917,6 +917,7 @@ pub fn round_trip_records() {
     });
     check(&Helper::ListTruncate { elem: s(11) });
     check(&Helper::ListReserve { elem: s(11) });
+    check(&Helper::ListShrink { elem: s(11) });
     check(&Helper::ListExtend { elem: s(11) });
     check(&Helper::TypeIdOf(s(11)));
     check(&Helper::TypeInfo(s(11)));

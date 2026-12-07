@@ -1,0 +1,27 @@
+# test: Set capacity controls reserve distinct elements and preserve copies
+# Spec std-collections.set.with-capacity, std-collections.set.reserve,
+# std-collections.set.capacity.
+use std.collections.Set
+
+tests:
+    it("reserves counted keys without changing a shared copy"):
+        let mut values = Set::[string].with_capacity(8)
+        previous := values.capacity()
+        assert(previous >= 8)
+        for index in 0..8:
+            assert(values.insert("key-$index"))
+            assert_equal(values.capacity(), previous)
+        saved := values
+        assert(values.remove("key-3"))
+        values.reserve(100)
+        assert(values.capacity() >= values.len() + 100)
+        assert(saved.contains(&"key-3"))
+        assert(!values.contains(&"key-3"))
+        assert_equal(saved.capacity(), previous)
+
+    it("zero reservation preserves an empty set"):
+        let mut values = Set::[usize].with_capacity(0)
+        assert_equal(values.capacity(), 0)
+        values.reserve(0)
+        assert_equal(values.len(), 0)
+        assert_equal(values.capacity(), 0)

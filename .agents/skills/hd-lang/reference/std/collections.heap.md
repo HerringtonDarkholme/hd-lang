@@ -25,6 +25,36 @@ pub fn new() -> Heap[T]
 Returns an empty heap.
 See [std-collections.heap.len](../../../spec/std/collections.md#r-std-collections.heap.len).
 
+<a id="Heap.with_capacity"></a>
+### `Heap.with_capacity`
+
+```hd
+pub fn with_capacity(capacity: usize) -> Heap[T]
+```
+
+Returns an empty heap with room for at least `capacity` elements.
+See [std-collections.heap.with-capacity](../../../spec/std/collections.md#r-std-collections.heap.with-capacity).
+
+<a id="Heap.reserve"></a>
+### `Heap.reserve`
+
+```hd
+pub fn reserve(&mut self, additional: usize) -> void
+```
+
+Reserves room for `additional` elements, preserving heap order.
+See [std-collections.heap.reserve](../../../spec/std/collections.md#r-std-collections.heap.reserve).
+
+<a id="Heap.capacity"></a>
+### `Heap.capacity`
+
+```hd
+pub fn capacity(&self) -> usize
+```
+
+Returns the number of elements this storage can hold before growing.
+See [std-collections.heap.capacity](../../../spec/std/collections.md#r-std-collections.heap.capacity).
+
 <a id="Heap.len"></a>
 ### `Heap.len`
 

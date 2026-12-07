@@ -1,6 +1,8 @@
 ## `Deque`, a double-ended queue in a ring buffer.
 
 use std.format.DebugWriter
+use std.meta.inline
+use std.rt
 use std.iter.{DoubleEndedIterator, ExactSizeIterator, Rev}
 use std.iter.FromIterator
 
@@ -23,6 +25,29 @@ impl[T] Deque[T]:
     ## See [std-collections.deque.order](../../../spec/std/collections.md#r-std-collections.deque.order).
     pub fn new() -> Deque[T]:
         Deque::[T] { slots: [], head: 0, count: 0 }
+
+    ## Returns an empty deque with room for at least `capacity` elements.
+    ## See [std-collections.deque.with-capacity](../../../spec/std/collections.md#r-std-collections.deque.with-capacity).
+    pub fn with_capacity(capacity: usize) -> Deque[T]:
+        let mut items = Deque::[T].new()
+        items.reserve(capacity)
+        items
+
+    ## Reserves room for `additional` elements without changing their order.
+    ## See [std-collections.deque.reserve](../../../spec/std/collections.md#r-std-collections.deque.reserve).
+    pub fn reserve(&mut self, additional: usize) -> void:
+        minimum := rt.collection_capacity_sum(self.count, additional)
+        if minimum <= self.slots.len():
+            return
+        let capacity = self.slots.len()
+        capacity = if capacity < 4: 4 else: capacity.checked_mul(2).unwrap_or(minimum)
+        capacity = if minimum > capacity: minimum else: capacity
+        self.grow(List::[T?].with_capacity(capacity), capacity)
+
+    ## Returns the number of elements this ring can hold before growing.
+    ## See [std-collections.deque.capacity](../../../spec/std/collections.md#r-std-collections.deque.capacity).
+    pub fn capacity(&self) -> usize:
+        self.slots.len()
 
     ## Returns the number of elements.
     ## See [std-collections.deque.len](../../../spec/std/collections.md#r-std-collections.deque.len).
@@ -99,13 +124,19 @@ impl[T] Deque[T]:
         capacity := self.slots.len()
         if self.count < capacity:
             return
-        let mut grown: List[T?] = []
-        let index: usize = 0
-        while index < self.count:
+        size := if capacity < 4:
+            4
+        else:
+            capacity.checked_mul(2).unwrap_or(rt.collection_capacity_sum(self.count, 1))
+        self.grow([], size)
+
+    @inline(.Always)
+    fn grow(&mut self, mut grown: List[T?], capacity: usize) -> void:
+        # cost: copy live elements once in logical order, then initialize
+        # remaining ring slots once. No repeated grow-to-fit rebuilds.
+        for index in 0..self.count:
             grown.push(self.slots[self.slot(index)])
-            index = index + 1
-        let size: usize = if capacity < 4: 4 else: capacity * 2
-        while grown.len() < size:
+        while grown.len() < capacity:
             grown.push(.None)
         self.slots = grown
         self.head = 0
