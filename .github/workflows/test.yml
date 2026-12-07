@@ -369,6 +369,24 @@ jobs:
             bash scripts/hd-tools.sh check-budget "check:$check" -- pnpm run -s "check:$check"
           done
 
+      # LLVM tools may sit beside the canonical clang binary without an
+      # unversioned llvm-cxxfilt on PATH. Select once before dependent tests.
+      - name: Select LLVM demangler
+        if: ${{ !cancelled() }}
+        timeout-minutes: 1
+        shell: bash
+        run: |
+          if [[ -n "${LLVM_CXXFILT:-}" ]]; then
+            filter="$LLVM_CXXFILT"
+          else
+            clang_path="$(realpath "$(command -v clang)")"
+            filter="${clang_path%/*}/llvm-cxxfilt"
+            if [[ ! -x "$filter" ]]; then
+              filter="$(command -v llvm-cxxfilt)"
+            fi
+          fi
+          printf 'LLVM_CXXFILT=%s\n' "$filter" >> "$GITHUB_ENV"
+
       # Host, metrics, spec-tool and script tests (pnpm test). No workflow ran
       # them, so three host failures sat unseen on main (#2418).
       - name: Node tests
@@ -408,7 +426,6 @@ jobs:
         env:
           HD_WEB_SIZE_REPORT: target/web-size
         run: |
-          export LLVM_CXXFILT="$(clang --print-prog-name=llvm-cxxfilt)"
           pnpm run -s test:web-compiler
 
       # The same link emits a map; no second compiler build or unstripped download.
