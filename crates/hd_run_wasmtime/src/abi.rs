@@ -26,9 +26,10 @@ wire_enum! {
     pub enum BodyError {
         0 => Used,
         1 => Json { error: JsonError },
-        2 => Form { error: FormError },
-        3 => TooLarge { limit: usize },
-        4 => Streamed,
+        2 => JsonWrite { error: JsonWriteError },
+        3 => Form { error: FormError },
+        4 => TooLarge { limit: usize },
+        5 => Streamed,
     }
 }
 
@@ -282,6 +283,16 @@ wire_enum! {
         8 => MissingField { path: String },
         9 => DuplicateField { path: String },
         10 => UnknownVariant { path: String, name: String },
+    }
+}
+
+wire_enum! {
+    /// `JsonWriteError` of `lib/std/encoding/json.hd`.
+    pub enum JsonWriteError {
+        0 => DuplicateKey { path: String },
+        1 => InvalidTaggedPayload { path: String },
+        2 => InvalidFlatten { path: String },
+        3 => InvalidCall { path: String, expected: String },
     }
 }
 

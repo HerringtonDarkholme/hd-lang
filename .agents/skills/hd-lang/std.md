@@ -412,7 +412,7 @@ repeat the same sequence; `std.random.fill(n)` gives `n` random bytes.
 ## JSON and encodings
 
 `use std.encoding.json.{decode, encode, parse}` and `use std.encoding.{Deserialize, Serialize}`. Derive both,
-then `decode::[T](text)` gives `Result[T, JsonError]` and `encode(value)` gives text; `encode_pretty` indents. A
+then `decode::[T](text)` gives `Result[T, JsonError]` and `encode(value)` gives `Result[string, JsonWriteError]`; `encode_pretty` indents. A
 missing field is an error naming its path, an extra field is ignored, and a field with a default may be left
 out. `parse(text)` gives an untyped `Json` with `get(key)`, `at(i)`, `pointer("/a/0")`, `as_i64()`, `as_text()`:
 use it only when the shape is unknown. Field facts change the JSON view: `@rename("totalCents")`,
@@ -430,7 +430,7 @@ struct Limits:
 tests:
     it("round-trips json"):
         limits := decode::[Limits]("{\"retries\": 3}").expect("valid")
-        assert_equal(encode(limits), "{\"retries\":3,\"timeout_ms\":250}")
+        assert_equal(encode(limits).expect("derived limits write"), "{\"retries\":3,\"timeout_ms\":250}")
         assert_equal(decode::[Limits]("{}").err().expect("missing").to_string(), "missing field at $.retries")
         tree := parse("{\"items\": [{\"id\": 7}]}").expect("valid JSON")
         assert_equal(tree.pointer("/items/0/id").and_then(fn(id): id.as_i64()), .Some(7))

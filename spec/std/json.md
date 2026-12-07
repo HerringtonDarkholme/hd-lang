@@ -516,7 +516,7 @@ JSON is a format that reads a type's
 join them to JSON text:
 
 ```text
-use std.encoding.json.{encode, decode, JsonError}
+use std.encoding.json.{encode, decode, JsonError, JsonWriteError}
 use std.encoding.{Serialize, Deserialize}
 
 @derive(Serialize, Deserialize)
@@ -525,7 +525,7 @@ struct Session:
     token: string
     expires_at: i64
 
-fn save(session: Session) -> string:
+fn save(session: Session) -> Result[string, JsonWriteError]:
     encode(session)   # {"user":"ada","token":"t-81f2","expires_at":1700000000}
 
 fn load(text: string) -> Result[Session, JsonError]:
@@ -536,10 +536,10 @@ fn load(text: string) -> Result[Session, JsonError]:
 
 | Rule | Function | Result |
 | --- | --- | --- |
-| r[std-json.to-json] `to_json` | `pub fn to_json[T < Serialize](value: T) -> Json` | the `Json` that `value`'s `serialize` writes |
+| r[std-json.to-json.fallible] `to_json` | `pub fn to_json[T < Serialize](value: T) -> Result[Json, JsonWriteError]` | `.Ok` of the `Json` that `value`'s `serialize` writes, or its first write error |
 | r[std-json.from-json] `from_json` | `pub fn from_json[T < Deserialize](value: Json) -> Result[T, JsonError]` | the `T` that `T::deserialize` reads from `value`, or the first error it finds |
-| r[std-json.encode] `encode` | `pub fn encode[T < Serialize](value: T) -> string` | the [compact text](#compact-text) of `to_json(value)` |
-| r[std-json.encode-pretty] `encode_pretty` | `pub fn encode_pretty[T < Serialize](value: T) -> string` | the [pretty text](#pretty-text) of `to_json(value)`, as `to_json(value).pretty()` gives |
+| r[std-json.encode.fallible] `encode` | `pub fn encode[T < Serialize](value: T) -> Result[string, JsonWriteError]` | `.Ok` of the [compact text](#compact-text) of its written `Json`, or the same write error |
+| r[std-json.encode-pretty.fallible] `encode_pretty` | `pub fn encode_pretty[T < Serialize](value: T) -> Result[string, JsonWriteError]` | `.Ok` of the [pretty text](#pretty-text) of its written `Json`, or the same write error |
 | r[std-json.decode.direct.v2] `decode` | `pub fn decode[T < Deserialize](text: string) -> Result[T, JsonError]` | the `T` that `T::deserialize` reads from the text in one pass |
 
 1. r[std-json.decode.parse-error.v2] When `parse` fails, `decode` returns its parse error. `T::deserialize` may have run on the text before the error.
@@ -554,7 +554,7 @@ fn load(text: string) -> Result[Session, JsonError]:
 10. r[std-json.derive.variant-object-one-key] An externally tagged variant object that `decode` reads has one key; a second key is `WrongType` at the object, expecting `variant`.
 
 ```text
-use std.encoding.json.{encode, decode, JsonError}
+use std.encoding.json.{encode, decode, JsonError, JsonWriteError}
 
 struct Plain:
     id: i32
@@ -571,7 +571,7 @@ fn load(text: string) -> Result[Plain, JsonError]:
 > `Serialize`.
 
 ```text
-use std.encoding.json.encode_pretty
+use std.encoding.json.{encode_pretty, JsonWriteError}
 use std.encoding.Serialize
 
 @derive(Serialize)
@@ -579,7 +579,7 @@ struct Point:
     x: i32
     y: i32
 
-fn show(point: Point) -> string:
+fn show(point: Point) -> Result[string, JsonWriteError]:
     encode_pretty(point)   # "{\n  \"x\": 3,\n  \"y\": 4\n}" for Point { x: 3, y: 4 }
 ```
 
@@ -624,10 +624,10 @@ JSON writes and reads each standard implementation of
 13. r[std-json.std.map-key-wrong-type] A refused key is `WrongType` with expected `"map key"` at that key's path.
 
 ```text
-use std.encoding.json.{encode, decode, JsonError}
+use std.encoding.json.{encode, decode, JsonError, JsonWriteError}
 
 fn round_trip(names: List[string]) -> Result[List[string], JsonError]:
-    decode::[List[string]](encode(names))
+    decode::[List[string]](encode(names).expect("string lists are writable"))
 ```
 
 > **Note.** `T??` loses a layer: `.Some(.None)` writes `null`, which reads
@@ -690,11 +690,10 @@ and below are unchanged.
 
 1. r[std-json.derive.variant-wire-name] External, internal, and adjacent JSON forms write and match a variant's wire name.
 2. r[std-json.derive.internal.write] An internally tagged unit variant writes an object whose first member is `tag: variant-wire-name`. A named record merges its included member keys after that tag member. A newtype struct or `Map[string, V]` merges the payload object's entries after the tag member.
-3. r[std-json.derive.internal.dynamic-tag-duplicate-write] The internal tag member is first. A map payload entry with the same run-time key is written unchanged after it, so the JSON object contains that key twice.
+3. r[std-json.derive.internal.dynamic-tag-duplicate-error] A map payload entry whose key equals the internal tag key returns `JsonWriteError.DuplicateKey` at that wire key.
 4. r[std-json.derive.internal.read] Internal deserialization requires an object, selects the variant from the tag member, and reads named members from the same object. A newtype struct or `Map[string, V]` reads the same object while its member or entry traversal omits the tag member.
 5. r[std-json.derive.internal.duplicate-tag-read] Internal deserialization rejects an object in which the tag key occurs more than once with `DuplicateField(path-to-tag)`.
-6. r[std-json.derive.internal.payload-object-panic] An internally tagged newtype whose handwritten `Serialize` implementation writes a non-object panics with `explicit-panic`; the message names the variant and says that its payload must write an object.
-
+6. r[std-json.derive.internal.payload-object-error] An internally tagged newtype whose `Serialize` implementation writes a non-object returns `JsonWriteError.InvalidTaggedPayload` at the containing value's wire path.
 7. r[std-json.derive.adjacent.write] An adjacently tagged variant writes an object whose first member is `tag: variant-wire-name`. A unit variant has no content member. Every other variant writes its ordinary payload value under `content` as the second member.
 8. r[std-json.derive.adjacent.read] Adjacent deserialization requires an object, selects the variant from the tag member, and reads a non-unit variant from the content member. A missing or wrong member follows the ordinary JSON decode-error and path rules.
 9. r[std-json.derive.untagged.write] An untagged unit variant writes `null`; a newtype writes its payload value; a tuple writes its payload array; and a named record writes its payload object. No variant name is written.
@@ -704,9 +703,32 @@ and below are unchanged.
 13. r[std-json.derive.adjacent.duplicate-read] `decode` rejects an adjacently tagged object in which the tag key or the content key occurs more than once with `DuplicateField` at that key's path.
 
 > **Note.** Direct `decode` observes repeated tag keys before the untyped
-> parser's ordinary duplicate-last normalization. Likewise, `from_json`
-> observes both entries in the duplicate-preserving `Json` produced by
-> `to_json` for this collision.
+> parser's ordinary duplicate-last normalization. JSON writing rejects
+> the collision before producing an object.
+
+### Write Errors
+
+1. r[std-json.write-error.declaration] `JsonWriteError` is an error enum with `DuplicateKey(path: string)`, `InvalidTaggedPayload(path: string)`, `InvalidFlatten(path: string)` and `InvalidCall(path: string, expected: string)`.
+2. r[std-json.write-error.traits] `JsonWriteError` implements structural `Eq`, `Debug` and `Display`.
+3. r[std-json.write-error.duplicate] Writing a repeated object key returns `DuplicateKey` at that key's wire path.
+4. r[std-json.write-error.protocol] An invalid writer call sequence returns `InvalidCall` at its wire path, with what the writer expected.
+5. r[std-json.write-error.protocol-cases] Invalid sequences include zero or multiple root values, missing or stale keys, keys outside objects, unmatched or mismatched ends, and unfinished containers.
+6. r[std-json.write-error.first] A writer retains its first error even when a handwritten serializer discards callback results.
+7. r[std-json.write-error.equivalence] `to_json`, `encode` and `encode_pretty` return the same write error and path for the same serialization call sequence.
+8. r[std-json.write-error.paths] A write-error path starts with `$` and uses the existing wire member and item-index path notation.
+9. r[std-json.write-error.duplicate-display] `DuplicateKey(path)` displays `duplicate JSON key at PATH`.
+10. r[std-json.write-error.tagged-display] `InvalidTaggedPayload(path)` displays `internally tagged payload must write an object at PATH`.
+11. r[std-json.write-error.flatten-display] `InvalidFlatten(path)` displays `PATH: can only flatten structs and maps`.
+12. r[std-json.write-error.call-display] `InvalidCall(path, expected)` displays `invalid serialization call at PATH: expected EXPECTED`.
+13. r[std-json.write-error.rest-collision] A rest key colliding with an ordinary member's wire name returns `DuplicateKey`, even when that member is omitted.
+14. r[std-json.write-error.absent-flatten] An absent flattened member reserves its derived static keys, including nested flattening and renames; a rest collision returns `DuplicateKey`.
+15. r[std-json.write-error.dynamic-flatten] An absent flattened map or a target without derived key metadata reserves no static keys; emitted duplicate keys remain errors.
+16. r[std-json.write-error.flatten] Flattening a non-null scalar or list returns `InvalidFlatten`, retaining the containing object's wire prefix followed by flattened source names separated by `: `.
+
+
+> **Why.** A JSON write reports values and calls that cannot round-trip;
+> silently dropping a root value or writing a duplicate key loses data.
+> Errors are values, as in `serde_json` and Go's `encoding/json`.
 
 ### Derived Deserialize
 

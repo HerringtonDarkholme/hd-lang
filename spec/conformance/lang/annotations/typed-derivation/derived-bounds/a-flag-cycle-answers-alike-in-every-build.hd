@@ -49,5 +49,5 @@ struct Mixed:
 pub fn main() -> void $ Console:
     println("${A::on()} ${B::on()} ${C::on()}")
     println("${Node::regular()} ${Mixed::regular()}")
-    println(encode(Node { kids: [Node { kids: [] }] }))
-    println(encode(Mixed { kids: [], bad: Bad { name: "x" } }))
+    println(encode(Node { kids: [Node { kids: [] }] }).expect("JSON value is writable"))
+    println(encode(Mixed { kids: [], bad: Bad { name: "x" } }).expect("JSON value is writable"))

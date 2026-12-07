@@ -10,7 +10,7 @@ impl Validate for User by Structure:
 
 pub fn main() -> void $ Console:
     println("SELECT ${User::columns()} FROM users")
-    println(encode(User { id: 7, email: "ada@example.com" }))
+    println(encode(User { id: 7, email: "ada@example.com" }).expect("JSON value is writable"))
     bob := decode::[User]("{\"id\":8,\"email\":\"bob\"}").expect("JSON")
     println(bob.validated().err().expect("bob is invalid"))
 

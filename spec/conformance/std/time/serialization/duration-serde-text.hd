@@ -25,5 +25,10 @@ tests:
 
     it("a duration writes whole milliseconds even when it read text"):
         match decode::[Duration]("\"30s\""):
-            .Ok(duration) => assert_equal(encode(duration), "30000", reason="written as an int")
+            .Ok(duration) =>
+                assert_equal(
+                    encode(duration).expect("JSON value is writable"),
+                    "30000",
+                    reason="written as an int",
+                )
             .Err(error) => panic("decode failed: $error")

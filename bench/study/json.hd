@@ -20,7 +20,7 @@ pub fn main() -> void $ Console:
         score: i64(i * 37 % 1000),
         tags: ["t${i % 10}", "g${i % 7}"],
     }]
-    text := encode(records)
+    text := encode(records).expect("JSON value is writable")
     back := match decode::[List[Record]](text):
         .Ok(list) => list
         .Err(e) => panic("decode: $e")

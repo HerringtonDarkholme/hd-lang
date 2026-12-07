@@ -100,8 +100,16 @@ tests:
 
     it("writers omit skipped fields without calling their serializers"):
         value := Value { kept: 3 }
-        assert_equal(encode(value), "{\"kept\":3}", reason="text writer")
-        assert_equal(to_json(value), parse("{\"kept\":3}").expect("JSON"), reason="tree writer")
+        assert_equal(
+            encode(value).expect("JSON value is writable"),
+            "{\"kept\":3}",
+            reason="text writer",
+        )
+        assert_equal(
+            to_json(value).expect("JSON value is writable"),
+            parse("{\"kept\":3}").expect("JSON"),
+            reason="tree writer",
+        )
         assert_equal(
             Request::post(Url::parse("https://example.test/").expect("fixture URL"))
                 .set_form(value)
@@ -113,22 +121,22 @@ tests:
 
     it("a known positional skip selects the form from the included payloads"):
         assert_equal(
-            encode(PositionalSkip.Static(NeverRead {})),
+            encode(PositionalSkip.Static(NeverRead {})).expect("JSON value is writable"),
             "\"Static\"",
             reason="a skipped newtype becomes a unit variant",
         )
         assert_equal(
-            encode(PositionalSkip.Pair(3, NeverRead {})),
+            encode(PositionalSkip.Pair(3, NeverRead {})).expect("JSON value is writable"),
             "{\"Pair\":3}",
             reason="one included payload uses newtype form",
         )
         assert_equal(
-            encode(NamedSkip.Named(hidden=NeverRead {})),
+            encode(NamedSkip.Named(hidden=NeverRead {})).expect("JSON value is writable"),
             "{\"Named\":{}}",
             reason="a named declaration keeps object form when its only member is skipped",
         )
         assert_equal(
-            to_json(NamedSkip.Named(hidden=NeverRead {})),
+            to_json(NamedSkip.Named(hidden=NeverRead {})).expect("JSON value is writable"),
             parse("{\"Named\":{}}").expect("JSON"),
             reason="the tree writer keeps the same empty object form",
         )
@@ -151,7 +159,11 @@ tests:
         tree := from_json::[Value](parse(text).expect("JSON")).expect("tree read")
         assert_equal(direct.number, 9, reason="direct uses declared default")
         assert_equal(tree.number, 9, reason="tree uses declared default")
-        assert_equal(encode(direct), "{\"kept\":4}", reason="only kept field survives")
+        assert_equal(
+            encode(direct).expect("JSON value is writable"),
+            "{\"kept\":4}",
+            reason="only kept field survives",
+        )
         assert_equal(
             decode::[Value]("{\"kept\":5}").expect("absent").number,
             9,
@@ -182,7 +194,7 @@ tests:
 
     it("per-derivation skip facts configure both directions"):
         assert_equal(
-            encode(PerView { kept: 1, hidden: 3 }),
+            encode(PerView { kept: 1, hidden: 3 }).expect("JSON value is writable"),
             "{\"kept\":1}",
             reason="Serialize view",
         )
@@ -195,7 +207,7 @@ tests:
     it("rename and skip compose without losing wire names"):
         value := RenamedSkip { kept: 3, hidden: 99 }
         assert_equal(
-            encode(value),
+            encode(value).expect("JSON value is writable"),
             "{\"wireName\":3}",
             reason="only the unskipped wire name is written",
         )
@@ -210,7 +222,7 @@ tests:
     it("skip dominates skip_none and leaves ordinary conditional fields intact"):
         value := CombinedFacts { kept: 3, hidden: .Some(99), conditional: .Some(5) }
         assert_equal(
-            encode(value),
+            encode(value).expect("JSON value is writable"),
             "{\"wireName\":3,\"conditional\":5}",
             reason="the always-skipped field stays out even when Some",
         )
@@ -224,4 +236,8 @@ tests:
             .None,
             reason="skip_none leaves normal optional decoding unchanged",
         )
-        assert_equal(encode(direct), "{\"wireName\":4}", reason="all three facts compose")
+        assert_equal(
+            encode(direct).expect("JSON value is writable"),
+            "{\"wireName\":4}",
+            reason="all three facts compose",
+        )

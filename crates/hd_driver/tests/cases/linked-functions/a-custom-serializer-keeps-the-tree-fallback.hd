@@ -14,4 +14,4 @@ impl Serialize for Odd:
         out.int(self.value + 1)
 
 pub fn main() -> void $ Console:
-    println(encode(Odd { value: 1 }))
+    println(encode(Odd { value: 1 }).expect("JSON value is writable"))

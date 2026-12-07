@@ -40,41 +40,61 @@ pub fn main() -> void:
         stamp := Timestamp::from_unix_milliseconds(seconds * 1000)
         value := Event { timestamp: stamp, optional: .Some(stamp) }
         assert_equal(
-            encode(value),
+            encode(value).expect("JSON value is writable"),
             "{\"timestamp\":$seconds,\"optional\":$seconds}",
             reason="integer scalar",
         )
-        assert_equal(decode::[Event](encode(value)), .Ok(value), reason="stream round trip")
-        assert_equal(from_json::[Event](to_json(value)), .Ok(value), reason="tree round trip")
+        assert_equal(
+            decode::[Event](encode(value).expect("JSON value is writable")),
+            .Ok(value),
+            reason="stream round trip",
+        )
+        assert_equal(
+            from_json::[Event](to_json(value).expect("JSON value is writable")),
+            .Ok(value),
+            reason="tree round trip",
+        )
     stamp := Timestamp::from_unix_milliseconds(2000)
     for value in [Choice.Direct(stamp), .Named(at=stamp), .Pair(stamp, 3)]:
-        assert_equal(decode::[Choice](encode(value)), .Ok(value), reason="all enum payload forms")
         assert_equal(
-            from_json::[Choice](to_json(value)),
+            decode::[Choice](encode(value).expect("JSON value is writable")),
+            .Ok(value),
+            reason="all enum payload forms",
+        )
+        assert_equal(
+            from_json::[Choice](to_json(value).expect("JSON value is writable")),
             .Ok(value),
             reason="tree enum payload forms",
         )
     assert_equal(
-        encode(Choice.Direct(stamp)),
+        encode(Choice.Direct(stamp)).expect("JSON value is writable"),
         "{\"Direct\":2}",
         reason="a direct payload uses seconds",
     )
     assert_equal(
-        encode(Choice.Named(at=stamp)),
+        encode(Choice.Named(at=stamp)).expect("JSON value is writable"),
         "{\"Named\":{\"at\":2}}",
         reason="a named payload uses seconds",
     )
     assert_equal(
-        encode(Choice.Pair(stamp, 3)),
+        encode(Choice.Pair(stamp, 3)).expect("JSON value is writable"),
         "{\"Pair\":[2,3]}",
         reason="a tuple payload uses seconds",
     )
     epoch := Timestamp::from_unix_milliseconds(0)
     value := Event { timestamp: epoch, optional: .None }
-    assert_equal(encode(value), "{\"timestamp\":0,\"optional\":null}", reason="optional absence")
-    assert_equal(decode::[Event](encode(value)), .Ok(value), reason="optional round trip")
     assert_equal(
-        encode(epoch),
+        encode(value).expect("JSON value is writable"),
+        "{\"timestamp\":0,\"optional\":null}",
+        reason="optional absence",
+    )
+    assert_equal(
+        decode::[Event](encode(value).expect("JSON value is writable")),
+        .Ok(value),
+        reason="optional round trip",
+    )
+    assert_equal(
+        encode(epoch).expect("JSON value is writable"),
         "\"1970-01-01T00:00:00Z\"",
         reason="the fact does not change Timestamp globally",
     )
@@ -88,7 +108,7 @@ pub fn main() -> void:
     ]:
         value := Event { timestamp: Timestamp::from_unix_milliseconds(millis), optional: .None }
         assert_equal(
-            encode(value),
+            encode(value).expect("JSON value is writable"),
             "{\"timestamp\":$seconds,\"optional\":null}",
             reason="nearest seconds, ties away from zero",
         )

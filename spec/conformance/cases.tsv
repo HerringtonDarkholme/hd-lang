@@ -39,7 +39,7 @@ std/arena/a-top-level-arena-outlives-a-programs-thread.hd	runtime	accept	std/are
 std/cli/typed-records/cli-positional-after-rest.hd	runtime	panic:explicit-panic	std/cli.md#r-std-cli.positional.rest-last
 std/cli/typed-records/cli-short-duplicate.hd	runtime	panic:explicit-panic	std/cli.md#r-std-cli.short.duplicates
 std/cli/typed-records/cli-short-positional-conflict.hd	runtime	panic:explicit-panic	std/cli.md#r-std-cli.positional.value-short-conflict
-std/json/typed-json/json-internal-tagged-non-object-payload.hd	runtime	panic:explicit-panic	std/json.md#r-std-json.derive.internal.payload-object-panic
+std/json/typed-json/json-internal-tagged-non-object-payload.hd	runtime	accept	std/json.md#r-std-json.derive.internal.payload-object-error
 std/console/custom-providers/println-line-error.hd	runtime	panic:explicit-panic	std/console.md#r-std-console.println.error-category
 lang/expressions/postfix-expressions/indexing/slicing-a-string-slice-inside-a-scalar-panics.hd	runtime	panic:index-out-of-bounds	lang/05-expressions.md#slicing
 lang/expressions/postfix-expressions/indexing/slicing-an-end-past-the-length-panics.hd	runtime	panic:index-out-of-bounds	lang/05-expressions.md#slicing
@@ -141,7 +141,7 @@ lang/annotations/typed-derivation/walk-describe-and-build/structure-build-fills-
 lang/annotations/typed-derivation/walk-describe-and-build/structure-describe-lists-every-variant-without-a-value.hd	runtime	accept	lang/14-annotations.md#describe
 lang/annotations/typed-derivation/walk-describe-and-build/structure-data-hooks.hd	runtime	accept	lang/14-annotations.md#r-annot.walk.data-variant-hook
 lang/annotations/typed-derivation/members-and-variants/structure-documentation.hd	runtime	accept	lang/14-annotations.md#r-annot.variant.type-documentation
-std/json/typed-json/structure-every-traversal-passes-the-same-handle-instances.hd	runtime	accept	std/json.md#r-std-json.encode
+std/json/typed-json/structure-every-traversal-passes-the-same-handle-instances.hd	runtime	accept	std/json.md#r-std-json.encode.fallible
 lang/annotations/typed-derivation/facts/structure-facts-arrive-in-source-order-per-derivation.hd	runtime	accept	lang/14-annotations.md#facts
 lang/annotations/typed-derivation/facts/structure-member-facts-run-once-when-the-handle-is-first-built.hd	runtime	accept	lang/14-annotations.md#r-annot.fact.eval.lazy
 lang/annotations/typed-derivation/members-and-variants/structure-variant-member-counts.hd	runtime	accept	lang/14-annotations.md#r-annot.variant.included-positional
@@ -2903,7 +2903,7 @@ std/ops/derived-default/newtype-derive-default-wraps-the-base-default.hd	runtime
 lang/traits/trait-implementations/comparison-traits/newtype-derive-eq-hash-and-ordering-follow-the-base-type.hd	runtime	accept	lang/09-traits.md#r-trait.derive.newtype.base
 lang/traits/trait-implementations/comparison-traits/newtype-derive-handwritten-methods-on-newtypes-keep-their-bodies.hd	runtime	accept	lang/09-traits.md#r-trait.derive.newtype.not-inherited
 std/result/mapping-the-value/newtype-derive-self-positions-unwrap-and-wrap.hd	runtime	accept	std/result.md#r-std-result.map
-std/json/typed-json/newtype-derive-serialize-and-deserialize-wrap-the-base-value.hd	runtime	accept	std/json.md#r-std-json.encode
+std/json/typed-json/newtype-derive-serialize-and-deserialize-wrap-the-base-value.hd	runtime	accept	std/json.md#r-std-json.encode.fallible
 lang/traits/trait-implementations/implementation-ownership/foreign-inherent-impl.hd	type	reject:orphan-impl	lang/09-traits.md#r-trait.own.inherent
 lang/lexical/whitespace-and-indentation/tab-in-string-literal.hd	parse	reject:tab-whitespace	lang/01-lexical-structure.md#r-lex.tab.content
 lang/lexical/whitespace-and-indentation/tab-between-tokens.hd	parse	reject:tab-whitespace	lang/01-lexical-structure.md#r-lex.tab.invalid
@@ -4290,9 +4290,9 @@ std/json/typed-json/json-typed-members.hd	runtime	accept	std/json.md#r-std-json.
 std/json/typed-json/json-typed-missing-key-uses-default.hd	runtime	accept	std/json.md#r-std-json.derive.from-json.default
 std/json/json-values/json-pointer.hd	runtime	accept	std/json.md#r-std-json.pointer
 std/json/json-values/json-number-accessors.hd	runtime	accept	std/json.md#r-std-json.value.accessors.i64
-std/json/typed-json/json-encode-pretty.hd	runtime	accept	std/json.md#r-std-json.encode-pretty
+std/json/typed-json/json-encode-pretty.hd	runtime	accept	std/json.md#r-std-json.encode-pretty.fallible
 std/serde/derived-implementations/serde-derive-read-default.hd	runtime	accept	std/serde.md#r-std-serde.derive.deserialize.unskipped-default
-std/json/typed-json/json-encode-text-writer-matches-tree.hd	runtime	accept	std/json.md#r-std-json.encode
+std/json/typed-json/json-encode-text-writer-matches-tree.hd	runtime	accept	std/json.md#r-std-json.encode.fallible
 std/json/typed-json/json-decode-streaming.hd	runtime	accept	std/json.md#r-std-json.decode.no-tree
 std/json/parsing/json-parse-and-from-json-agree-with-a-reference-parser-and-reader.hd	runtime	accept	std/json.md#r-std-json.parse
 lang/annotations/serialization/serde-derive-member-not-deserialize.hd	type	reject:member-not-derivable	lang/14-annotations.md#r-annot.serde.members.error
@@ -8155,6 +8155,10 @@ std/serde/bytes/default-byte-hooks.hd	runtime	accept	std/serde.md#r-std-serde.mo
 std/serde/inline/flatten-neighbours.hd	runtime	accept	std/serde.md#r-std-serde.flatten.read
 std/serde/inline/flatten-output-work.hd	runtime	accept	std/serde.md#r-std-serde.model.inline-output-borrow
 std/serde/scalar-form/empty-facts-use-direct-hooks.hd	runtime	accept	std/serde.md#r-std-serde.scalar.read-hook
+std/json/typed-json/json-reader-invalid-calls.hd	runtime	accept	std/json.md#r-std-json.no-panic
+lang/modules/wasm-boundary/boundary-serialize-error.hd	runtime	panic:host-contract	lang/10-modules.md#r-module.boundary.serialize.failure
+std/json/writing/json-rest-collisions.hd	runtime	accept	std/json.md#r-std-json.write-error.equivalence
+std/json/writing/json-write-errors.hd	runtime	accept	std/json.md#r-std-json.write-error.equivalence
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

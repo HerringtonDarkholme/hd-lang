@@ -166,7 +166,8 @@ tests:
             &response(["session=one; Domain=example.test; Path=/app; Max-Age=2; Secure; HttpOnly"]),
             now(1000),
         )
-        restored := decode::[CookieJar](encode(jar)).expect("saved jar")
+        restored := decode::[CookieJar](encode(jar).expect("JSON value is writable"))
+            .expect("saved jar")
         assert_equal(restored, jar, reason="plain-data round trip")
         assert_equal(
             restored.cookies_for(&url("https://sub.example.test/app/page"), now(2999)),
@@ -202,7 +203,8 @@ tests:
             &response(["future=yes; Max-Age=253402300800", "beyond=yes; Max-Age=9223372036854775"]),
             now(10000),
         )
-        restored := decode::[CookieJar](encode(jar)).expect("numeric expiries round-trip")
+        restored := decode::[CookieJar](encode(jar).expect("JSON value is writable"))
+            .expect("numeric expiries round-trip")
         assert_equal(restored, jar, reason="large years do not use Timestamp text serde")
         assert_equal(
             restored.cookies_for(&target, now(253402300800000)),

@@ -1,8 +1,9 @@
 # test: typed message writers return values, replace content types, and detach read-once bodies
+# Spec std-http.message.set-json.fallible, std-http.message.json-write-error.
 use std.http.{BodyError, FormError, Request, Response}
 use std.url.{Url}
-use std.encoding.json.encode
-use std.encoding.{Serialize, Serializer, rename}
+use std.encoding.json.{encode, JsonWriteError}
+use std.encoding.{Serialize, Serializer, rename, tag, rest}
 use std.testing.assert_equal
 
 @derive(Serialize)
@@ -46,6 +47,17 @@ struct RenamedForm:
     @rename("wire-name")
     source_name: string
 
+@derive(Serialize)
+@tag("kind")
+enum Unwritable:
+    Entry(Map[string, i32])
+
+@derive(Serialize)
+struct RestFailure:
+    name: Once
+    @rest()
+    extra: Map[string, string]
+
 fn request() -> Request:
     Request::post(Url::parse("https://example.test/").expect("fixture URL"))
 
@@ -65,7 +77,7 @@ tests:
         value := Payload { count: 42, label: "é\"\n", note: .None, tags: ["a", "b"] }
         assert_equal(
             request().set_json(value).bytes(),
-            .Ok(encode(value).to_utf8()),
+            .Ok(encode(value).expect("JSON value is writable").to_utf8()),
             reason="ordinary JSON encoder",
         )
 
@@ -157,3 +169,25 @@ tests:
         )
         assert_equal(original.text(), .Ok("original"), reason="original response retained")
         assert_equal(changed.bytes().is_ok(), true, reason="new response body unread")
+
+    it("JSON write errors stay in fluent request and response bodies"):
+        value := Unwritable.Entry({ "kind": 7 })
+        error := BodyError.JsonWrite(JsonWriteError.DuplicateKey("\$.kind"))
+        request_value := request().set_json(value)
+        assert_equal(request_value.header(.ContentType), .Some("application/json"))
+        assert_equal(request_value.bytes(), .Err(error))
+        response_value := Response::status(.Ok).set_json(value)
+        assert_equal(response_value.header(.ContentType), .Some("application/json"))
+        assert_equal(response_value.bytes(), .Err(error))
+
+    it("both JSON setters store a rest collision after exactly one walk"):
+        calls := box::[List[usize]]([])
+        value := RestFailure { name: Once { calls }, extra: { "name": "b" } }
+        error := BodyError.JsonWrite(JsonWriteError.DuplicateKey("\$.name"))
+        failed_request := request().set_json(value)
+        assert_equal(calls.len(), 1)
+        assert_equal(failed_request.bytes(), .Err(error))
+        calls.clear()
+        failed_response := Response::status(.Ok).set_json(value)
+        assert_equal(calls.len(), 1)
+        assert_equal(failed_response.bytes(), .Err(error))

@@ -27,15 +27,20 @@ tests:
         tags := order().tags.iter().collect::[List[string]]()
         assert_equal(tags.sorted(), ["gift", "rush"], reason="both tags")
         assert_equal(
-            encode(order()),
+            encode(order()).expect("JSON value is writable"),
             "{\"tags\":[\"${tags[0]}\",\"${tags[1]}\"],\"line\":[3,\"pen\"]}",
             reason="text, the tags in the set's order",
         )
 
     it("a derived type with both round trips"):
-        text := encode(order())
+        text := encode(order()).expect("JSON value is writable")
         match decode::[Order](text):
-            .Ok(back) => assert_equal(encode(back), text, reason="same text")
+            .Ok(back) =>
+                assert_equal(
+                    encode(back).expect("JSON value is writable"),
+                    text,
+                    reason="same text",
+                )
             .Err(error) => panic("decode failed: $error")
 
     it("a repeated set element keeps one"):
@@ -49,11 +54,11 @@ tests:
             .Err(error) => panic("decode failed: $error")
 
     it("an empty tuple is an empty list"):
-        assert_equal(encode(()), "[]", reason="unit")
+        assert_equal(encode(()).expect("JSON value is writable"), "[]", reason="unit")
 
     it("a rest element is one nested list"):
         let rest: (i32, List[i32]...) = (1, 2, 3)
-        assert_equal(encode(rest), "[1,[2,3]]", reason="rest")
+        assert_equal(encode(rest).expect("JSON value is writable"), "[1,[2,3]]", reason="rest")
 
     it("a short list for a tuple fails at the path"):
         assert_equal(

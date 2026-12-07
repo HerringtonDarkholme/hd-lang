@@ -29,7 +29,7 @@ use std.rt.{WaitCell, wait_cell, wait_signal}
 use std.text.{StringBuilder, Parse}
 use std.hash.Hasher
 use std.format.DebugWriter
-use std.encoding.json.{JsonError, decode, encode}
+use std.encoding.json.{JsonError, JsonWriteError, decode, encode, to_json}
 use std.encoding.{Deserialize, Serialize}
 use std.encoding.base64.Base64
 
@@ -331,7 +331,7 @@ pub struct Body:
 # A whole body holds its bytes in `payload`. A streamed body, a pipe or an
 # upload longer than the body limit, holds them in `stream`.
 struct BodyState:
-    payload: Result[List[u8], FormError]
+    payload: Result[List[u8], BodyError]
     used: bool = false
     stream: *mut BodyStream? = .None
 
@@ -422,7 +422,7 @@ impl Body:
         # Boxed because the returned Body stores shared one-shot state past this constructor.
         Body { state: box(BodyState { payload: .Ok(bytes) }) }
 
-    fn prepared(payload: Result[List[u8], FormError]) -> Body:
+    fn prepared(payload: Result[List[u8], BodyError]) -> Body:
         # Boxed because the returned Body stores shared one-shot state past this constructor.
         Body { state: box(BodyState { payload: payload }) }
 
@@ -453,7 +453,7 @@ impl Body:
         stream := match self.state.stream:
             .Some(stream) => stream
             .None =>
-                bytes := self.state.payload.map_err(fn(error): BodyError.Form(error))?
+                bytes := self.state.payload?
                 BodyStream::whole(bytes)
         self.state.used = true
         .Ok(BodyReader { stream: stream })
@@ -472,7 +472,7 @@ impl Body:
                 .Ok(stream.drain())
             .None =>
                 self.state.used = true
-                self.state.payload.map_err(fn(error): BodyError.Form(error))
+                self.state.payload
 
     pub fn text(&self) -> Result[string, BodyError]:
         bytes := self.bytes()?
@@ -615,6 +615,8 @@ pub enum BodyError:
     Used
     @error("invalid JSON body: $error")
     Json(error: JsonError)
+    @error("cannot write JSON body: $error")
+    JsonWrite(error: JsonWriteError)
     @error("invalid form body: $error")
     Form(error: FormError)
     @error("the body is longer than $limit bytes; read it with reader()")
@@ -1555,7 +1557,7 @@ impl Request:
         Request::new(.Post, url)
 
     pub fn set_json[T < Serialize](mut self, value: T) -> Request:
-        self.body = Body::from_bytes(encode(value).to_utf8())
+        self.body = Body::prepared(message_json_body(value))
         self.headers.set(.ContentType, "application/json")
         self
 
@@ -1570,7 +1572,9 @@ impl Request:
 
     pub fn set_form[T < Serialize](mut self, value: T) -> Request:
         self.body = Body::prepared(
-            message_form_encode(value).map(fn(pairs): message_form_body_bytes(&pairs))
+            message_form_encode(value)
+                .map(fn(pairs): message_form_body_bytes(&pairs))
+                .map_err(fn(error): BodyError.Form(error))
         )
         self.headers.set(.ContentType, "application/x-www-form-urlencoded")
         self
@@ -1618,6 +1622,12 @@ impl Request:
     pub fn send!(&self, redirects: usize = 10) -> Result[Response, HttpError] $ Http:
         validate_request(self)?
         $.use(Http).send!(self, redirects)
+
+# cost: one serialization walk. Regular types keep the direct text writer;
+# other types use the canonical writer before any attempt can be replayed.
+fn message_json_body[T < Serialize](value: T) -> Result[List[u8], BodyError]:
+    text := if T::regular(): encode(value) else: to_json(value).map(fn(tree): tree.to_string())
+    text.map(fn(text): text.to_utf8()).map_err(fn(error): BodyError.JsonWrite(error))
 
 fn message_form_body_bytes(pairs: &List[(string, string)]) -> List[u8]:
     out := StringBuilder::new()
@@ -1904,7 +1914,7 @@ impl Response:
         Response { status: code }
 
     pub fn set_json[T < Serialize](mut self, value: T) -> Response:
-        self.body = Body::from_bytes(encode(value).to_utf8())
+        self.body = Body::prepared(message_json_body(value))
         self.headers.set(.ContentType, "application/json")
         self
 

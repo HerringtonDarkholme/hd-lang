@@ -51,8 +51,16 @@ tests:
     it("all JSON writers and readers use the renamed key including empty names"):
         value := Invoice { total_cents: 42, label: "bill", empty_key: "empty" }
         text := "{\"wireTotal\":42,\"label\":\"bill\",\"\":\"empty\"}"
-        assert_equal(encode(value), text, reason="streaming writer")
-        assert_equal(to_json(value), parse(text).expect("JSON"), reason="tree writer")
+        assert_equal(
+            encode(value).expect("JSON value is writable"),
+            text,
+            reason="streaming writer",
+        )
+        assert_equal(
+            to_json(value).expect("JSON value is writable"),
+            parse(text).expect("JSON"),
+            reason="tree writer",
+        )
         assert_equal(
             decode::[Invoice](text).expect("direct reader").total_cents,
             42,
@@ -63,9 +71,9 @@ tests:
             "empty",
             reason="empty key is a real name",
         )
-        pretty := encode_pretty(value)
+        pretty := encode_pretty(value).expect("JSON value is writable")
         assert_equal(
-            decode::[Invoice](pretty).map(fn(back): encode(back)),
+            decode::[Invoice](pretty).map(fn(back): encode(back).expect("JSON value is writable")),
             .Ok(text),
             reason="pretty text uses the same names",
         )
@@ -97,7 +105,7 @@ tests:
 
     it("per-derivation facts configure both directions"):
         assert_equal(
-            encode(PerView { source_name: 7 }),
+            encode(PerView { source_name: 7 }).expect("JSON value is writable"),
             "{\"wireName\":7}",
             reason="Serialize view",
         )

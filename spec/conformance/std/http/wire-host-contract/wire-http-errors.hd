@@ -17,6 +17,7 @@ fn payload(error: WireHttpError) -> string:
             match error:
                 .Used => "body:used"
                 .Json(_) => "body:json"
+                .JsonWrite(_) => "body:json-write"
                 .Form(_) => "body:form"
                 .TooLarge(limit) => "body:large:$limit"
                 .Streamed => "body:streamed"
@@ -40,6 +41,7 @@ tests:
             (WireHttpError.Status(WireResponse { status: 503, body: [1, 2] }), "status:503:2"),
             (WireHttpError.InvalidHeader("name"), "header:name"),
             (WireHttpError.Body(.Used), "body:used"),
+            (WireHttpError.Body(.JsonWrite(.DuplicateKey("\$.name"))), "body:json-write"),
             (WireHttpError.Body(.TooLarge(4)), "body:large:4"),
             (WireHttpError.Body(.Streamed), "body:streamed"),
             (WireHttpError.InvalidContentEncoding("encoding"), "encoding:encoding"),

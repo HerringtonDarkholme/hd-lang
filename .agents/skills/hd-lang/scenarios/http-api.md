@@ -87,7 +87,7 @@ tests:
         assert_equal(sent.text().ok(), .Some("{\"title\":\"bug\"}"))
 
     it_prop("every repo survives encode and decode", prop=fn!(repo: Repo):
-        assert_equal(decode::[Repo](encode(repo)).ok(), .Some(repo))
+        assert_equal(decode::[Repo](encode(repo).expect("derived repo writes")).ok(), .Some(repo))
     )
 ```
 

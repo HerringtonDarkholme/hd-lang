@@ -1,5 +1,5 @@
 # test: flatten acquires the real output once at width 1000 and depth 20
-# Spec: std-serde.model.affine-writer, std-serde.model.inline-output, std-serde.model.inline-output-borrow, std-serde.flatten.scalar-error, std-serde.inline.writer-error.
+# Spec: std-serde.model.affine-writer, std-serde.model.inline-output-path, std-serde.model.inline-output-borrow, std-serde.flatten.scalar-error, std-serde.inline.writer-error, std-serde.inline.path-enter, std-serde.inline.path-leave.
 use std.encoding.{Serializer, Serialize, flatten}
 use std.meta.{Facts, VariantInfo, Member}
 use std.testing.assert_equal
@@ -9,6 +9,10 @@ struct TraceWriter:
     len: usize
     ends: usize
     borrows: usize
+    enters: usize = 0
+    leaves: usize = 0
+    open: usize = 0
+    peak: usize = 0
 
 impl Serializer for TraceWriter:
     type Error = string
@@ -57,9 +61,19 @@ impl Serializer for TraceWriter:
     fn invalid(&mut self, expected: string) -> string:
         expected
 
-    fn inline_output(&mut self) -> &mut dyn Serializer[Error = string]:
+    fn inline_output(&mut self) -> (&mut dyn Serializer[Error = string], bool):
         self.borrows += 1
-        self
+        (self, false)
+
+    fn enter_inline(&mut self, member: string, inherit: bool) -> void:
+        self.enters += 1
+        self.open += 1
+        if self.open > self.peak:
+            self.peak = self.open
+
+    fn leave_inline(&mut self) -> void:
+        self.leaves += 1
+        self.open -= 1
 
 @derive(Serialize)
 struct Layer[T]:
@@ -80,6 +94,7 @@ pub fn main() -> void:
         reason="nested flatten succeeds",
     )
     assert_equal(out1.borrows, 1, reason="adapter depth does not re-acquire the real output")
+    assert_equal((out1.enters, out1.leaves, out1.open, out1.peak), (1, 1, 0, 1))
     assert_equal(out1.values.len(), 1000, reason="one scalar per entry")
     let mut out20 = TraceWriter { values: [], len: 0, ends: 0, borrows: 0 }
     assert_equal(
@@ -128,6 +143,7 @@ pub fn main() -> void:
         reason="nested flatten succeeds",
     )
     assert_equal(out20.borrows, 1, reason="adapter depth does not re-acquire the real output")
+    assert_equal((out20.enters, out20.leaves, out20.open, out20.peak), (20, 20, 0, 20))
     assert_equal(out20.values.len(), 1000, reason="one scalar per entry")
     let mut rejected = TraceWriter { values: [], len: 0, ends: 0, borrows: 0 }
     assert_equal(
@@ -135,4 +151,5 @@ pub fn main() -> void:
         .Err("can only flatten structs and maps"),
         reason="a format can construct its own invalid-value error",
     )
+    assert_equal((rejected.enters, rejected.leaves, rejected.open), (1, 1, 0))
     assert_equal(rejected.values.len(), 0, reason="an invalid inline scalar is not emitted")

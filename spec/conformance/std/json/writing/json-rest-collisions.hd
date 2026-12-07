@@ -1,0 +1,83 @@
+# test: rest rejects emitted and omitted static keys, including absent recursive flattened records
+# Spec std/json Write Errors: std-json.write-error.equivalence,
+# std-json.write-error.rest-collision, std-json.write-error.absent-flatten,
+# std-json.write-error.dynamic-flatten, std-serde.inline.shape-hook,
+# std-serde.inline.fields-hook, std-serde.inline.shape-identity,
+# std-serde.inline.key-hook, std-serde.inline.key-delegation,
+# std-serde.inline.duplicate-key-hook, std-serde.inline.key-demand.
+use std.encoding.{Serialize, Deserialize, flatten, rest, rename, skip_none}
+use std.encoding.json.{JsonWriteError, encode, encode_pretty, to_json}
+use std.testing.assert_equal
+
+@derive(Serialize, Deserialize)
+struct Named:
+    @rename("wire")
+    name: string
+
+@derive(Serialize)
+struct Holder[T]:
+    @rest()
+    extra: Map[string, string]
+    @flatten()
+    child: T
+
+@derive(Serialize)
+struct Nested:
+    @flatten()
+    child: Named?
+
+@derive(Serialize)
+struct Omitted:
+    @skip_none()
+    @rename("wire")
+    name: string?
+    @rest()
+    extra: Map[string, string]
+
+@derive(Serialize)
+struct Cycle:
+    @skip_none()
+    @rename("wire")
+    name: string?
+    @flatten()
+    next: (*Cycle)?
+
+@derive(Serialize)
+struct Other:
+    z: string
+
+fn collision[T < Serialize](value: T, path: string) -> void:
+    error := JsonWriteError.DuplicateKey(path)
+    assert_equal(to_json(value).err(), .Some(error), reason="tree collision")
+    assert_equal(encode(value).err(), .Some(error), reason="compact collision")
+    assert_equal(encode_pretty(value).err(), .Some(error), reason="pretty collision")
+
+tests:
+    it("named members reserve their renamed keys even when omitted"):
+        collision(Omitted { name: .None, extra: { "wire": "x" } }, "\$.wire")
+        collision(Omitted { name: .Some("a"), extra: { "wire": "x" } }, "\$.wire")
+
+    it("absent flattened records reserve nested renamed static keys"):
+        let absent: Holder[Named?] = Holder { extra: { "wire": "x" }, child: .None }
+        collision(absent, "\$.wire")
+        let nested: Holder[Nested?] = Holder { extra: { "wire": "x" }, child: .None }
+        collision(nested, "\$.wire")
+        let recursive: Holder[(*Cycle)?] = Holder { extra: { "wire": "x" }, child: .None }
+        collision(recursive, "\$.wire")
+
+    it("generic instantiations do not share another target's keys"):
+        let first: Holder[Named?] = Holder { extra: { "z": "x" }, child: .None }
+        let second: Holder[Other?] = Holder { extra: { "z": "x" }, child: .None }
+        collision((first, second), "\$[1].z")
+
+    it("a flattened map has no static keys but emitted duplicates are still errors"):
+        let unknown: Holder[(Map[string, string])?] = Holder {
+            extra: { "free": "x" },
+            child: .None,
+        }
+        assert(encode(unknown).is_ok())
+        let written: Holder[Map[string, string]] = Holder {
+            extra: { "free": "x" },
+            child: { "free": "y" },
+        }
+        collision(written, "\$.free")

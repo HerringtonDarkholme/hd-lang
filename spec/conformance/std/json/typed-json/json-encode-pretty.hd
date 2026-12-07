@@ -1,5 +1,5 @@
 # test: encode_pretty writes the pretty text of to_json(value), the same keys, order and escapes as encode, for data, lists, maps, and enum variants nested in each other
-# Spec std/json Encode And Decode, Pretty Text: std-json.encode-pretty, std-json.import.pretty, std-json.pretty.layout, std-json.pretty.separator, std-json.pretty.empty, std-json.derive.to-json.included-enum-form, std-json.derive.to-json.unit-form (issue 371).
+# Spec std/json Encode And Decode, Pretty Text: std-json.encode-pretty.fallible, std-json.import.pretty, std-json.pretty.layout, std-json.pretty.separator, std-json.pretty.empty, std-json.derive.to-json.included-enum-form, std-json.derive.to-json.unit-form (issue 371).
 use std.encoding.json.{encode, encode_pretty, to_json, parse}
 use std.encoding.Serialize
 
@@ -40,42 +40,61 @@ tests:
 
     it("a data value is an object with one member per line"):
         assert_equal(
-            encode_pretty(Point { x: 3, y: 4 }),
+            encode_pretty(Point { x: 3, y: 4 }).expect("JSON value is writable"),
             "{\n  \"x\": 3,\n  \"y\": 4\n}",
             reason="point",
         )
 
     it("scalars and empty containers stay on one line"):
-        assert_equal(encode_pretty(5), "5", reason="number")
-        assert_equal(encode_pretty("a\tb"), "\"a\\tb\"", reason="text")
+        assert_equal(encode_pretty(5).expect("JSON value is writable"), "5", reason="number")
+        assert_equal(
+            encode_pretty("a\tb").expect("JSON value is writable"),
+            "\"a\\tb\"",
+            reason="text",
+        )
         let none: List[i32] = []
-        assert_equal(encode_pretty(none), "[]", reason="empty list")
+        assert_equal(
+            encode_pretty(none).expect("JSON value is writable"),
+            "[]",
+            reason="empty list",
+        )
 
     it("enum variants nest two levels: the name, then the members"):
         assert_equal(
-            encode_pretty(Mark.Label("a")),
+            encode_pretty(Mark.Label("a")).expect("JSON value is writable"),
             "{\n  \"Label\": {\n    \"text\": \"a\"\n  }\n}",
             reason="label",
         )
-        assert_equal(encode_pretty(Mark.Dot), "\"Dot\"", reason="a variant with no member")
         assert_equal(
-            encode_pretty([Mark.Dot, Mark.Label("a")]),
+            encode_pretty(Mark.Dot).expect("JSON value is writable"),
+            "\"Dot\"",
+            reason="a variant with no member",
+        )
+        assert_equal(
+            encode_pretty([Mark.Dot, Mark.Label("a")]).expect("JSON value is writable"),
             "[\n  \"Dot\",\n  {\n    \"Label\": {\n      \"text\": \"a\"\n    }\n  }\n]",
             reason="in a list",
         )
 
     it("nested values match the pretty text of to_json"):
         value := shape()
-        assert_equal(encode_pretty(value), to_json(value).pretty(), reason="same as Json.pretty")
         assert_equal(
-            encode_pretty(value.marks),
-            to_json(value.marks).pretty(),
+            encode_pretty(value).expect("JSON value is writable"),
+            to_json(value).expect("JSON value is writable").pretty(),
+            reason="same as Json.pretty",
+        )
+        assert_equal(
+            encode_pretty(value.marks).expect("JSON value is writable"),
+            to_json(value.marks).expect("JSON value is writable").pretty(),
             reason="a list of variants",
         )
 
     it("only whitespace differs from encode"):
         value := shape()
-        match (parse(encode_pretty(value)), parse(encode(value))):
+        match (
+            parse(encode_pretty(value).expect("JSON value is writable")),
+            parse(encode(value).expect("JSON value is writable")),
+        ):
             (.Ok(pretty), .Ok(compact)) =>
                 assert_equal("$pretty", "$compact", reason="same compact text after a parse")
                 assert_equal(pretty, compact, reason="equal values")

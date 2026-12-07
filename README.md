@@ -87,7 +87,7 @@ struct Satellite:
 
 # A property: encoding then decoding gives back the same satellite.
 fn round_trip!(s: Satellite) -> void:
-    assert_equal(decode::[Satellite](encode(s)).expect("json"), s)
+    assert_equal(decode::[Satellite](encode(s).expect("encode json")).expect("json"), s)
 
 tests:
     # Runs round_trip on many generated satellites, edge cases first.

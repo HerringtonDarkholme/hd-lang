@@ -225,6 +225,7 @@
     "BodyError": { "kind": "enum", "module": "lib/std/http.hd", "generics": [], "variants": [
       { "name": "Used", "fields": [] },
       { "name": "Json", "fields": [{ "name": "error", "type": "JsonError" }] },
+      { "name": "JsonWrite", "fields": [{ "name": "error", "type": "JsonWriteError" }] },
       { "name": "Form", "fields": [{ "name": "error", "type": "FormError" }] },
       { "name": "TooLarge", "fields": [{ "name": "limit", "type": "usize" }] },
       { "name": "Streamed", "fields": [] }
@@ -333,6 +334,12 @@
       { "name": "MissingField", "fields": [{ "name": "path", "type": "string" }] },
       { "name": "DuplicateField", "fields": [{ "name": "path", "type": "string" }] },
       { "name": "UnknownVariant", "fields": [{ "name": "path", "type": "string" }, { "name": "name", "type": "string" }] }
+    ] },
+    "JsonWriteError": { "kind": "enum", "module": "lib/std/encoding/json.hd", "generics": [], "variants": [
+      { "name": "DuplicateKey", "fields": [{ "name": "path", "type": "string" }] },
+      { "name": "InvalidTaggedPayload", "fields": [{ "name": "path", "type": "string" }] },
+      { "name": "InvalidFlatten", "fields": [{ "name": "path", "type": "string" }] },
+      { "name": "InvalidCall", "fields": [{ "name": "path", "type": "string" }, { "name": "expected", "type": "string" }] }
     ] },
     "Method": { "kind": "enum", "module": "lib/std/http.hd", "generics": [], "variants": [
       { "name": "Get", "fields": [] },

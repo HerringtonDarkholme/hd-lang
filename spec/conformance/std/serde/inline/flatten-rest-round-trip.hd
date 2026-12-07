@@ -30,9 +30,17 @@ pub fn main() -> void:
         extra: { "other": Json.Bool(true) },
     }
     text := "{\"id\":7,\"innerName\":\"hi\",\"count\":3,\"other\":true}"
-    assert_equal(encode(value), text, reason="rest entries follow all named fields")
+    assert_equal(
+        encode(value).expect("JSON value is writable"),
+        text,
+        reason="rest entries follow all named fields",
+    )
     assert_equal(decode::[Outer](text), .Ok(value), reason="direct reader")
-    assert_equal(from_json::[Outer](to_json(value)), .Ok(value), reason="tree reader")
+    assert_equal(
+        from_json::[Outer](to_json(value).expect("JSON value is writable")),
+        .Ok(value),
+        reason="tree reader",
+    )
     assert_equal(
         decode::[Outer]("{\"other\":true,\"count\":3,\"id\":7,\"innerName\":\"hi\"}"),
         .Ok(value),
@@ -40,7 +48,7 @@ pub fn main() -> void:
     )
     empty := Outer { ...value, extra: {} }
     assert_equal(
-        decode::[Outer](encode(empty)),
+        decode::[Outer](encode(empty).expect("JSON value is writable")),
         .Ok(empty),
         reason="rest is an empty map when no keys remain",
     )

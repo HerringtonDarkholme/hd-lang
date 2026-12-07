@@ -3,6 +3,9 @@
 Data formats: JSON, hex and base64, and the format-neutral serialization opt-in.
 
 - [`DecodeError`](spec/std/encoding.md#r-std-encoding.error.declared): re-export of `std.encoding.codec.DecodeError`
+- `InlineFactory`: re-export of `std.encoding.inline_keys.InlineFactory`
+- `InlineFields`: re-export of `std.encoding.inline_keys.InlineFields`
+- `InlineShape`: re-export of `std.encoding.inline_keys.InlineShape`
 - [`Flatten`](spec/std/serde.md): re-export of `std.encoding.serde.Flatten`
 - [`flatten`](spec/std/serde.md#r-std-serde.flatten.fact): re-export of `std.encoding.serde.flatten`
 - [`Rest`](spec/std/serde.md): re-export of `std.encoding.serde.Rest`

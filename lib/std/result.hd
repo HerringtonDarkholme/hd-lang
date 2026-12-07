@@ -5,6 +5,7 @@ use std.format.DebugWriter
 # std.result: inherent methods on `Result[T, E]` (spec/std/result.md).
 use std.iter.OptionIter
 use std.ops.{Default, FnMut}
+use std.meta.{cold, inline}
 
 impl[T < ?Copy, E < ?Copy] Result[T, E]:
     ## `.Ok` of `transform(value)` for an `.Ok`, and the error unchanged for an `.Err`.
@@ -82,10 +83,11 @@ impl[T < ?Copy, E < ?Copy] Result[T, E]:
 impl[T, E < Display] Result[T, E]:
     ## The value of an `.Ok`; for an `.Err` it panics with `message: error`.
     ## See [std-result.expect](../../spec/std/result.md#r-std-result.expect).
+    @inline(.Always)
     pub fn expect(self, message: string) -> T:
         match self:
             .Ok(value) => value
-            .Err(error) => panic("${message}: ${error}")
+            .Err(error) => expect_failed(message, &error)
 
 impl[T < ?Copy, E < ?Copy] Result[T, E]:
     ## The successful payload, or one call of `fallback` with the error.
@@ -274,3 +276,10 @@ impl[T < ?Copy, E < ?Copy] Result[T?, E]:
             .Ok(.Some(value)) => .Some(.Ok(value))
             .Ok(.None) => .None
             .Err(error) => .Some(.Err(error))
+
+# Like Rust core's unwrap_failed, keep formatting off the inline success path.
+# Borrow the Display view without retaining the success value. The shared cold
+# helper obtains its text before measured interpolation, without a builder.
+@cold
+fn expect_failed(message: string, error: &dyn Display) -> never:
+    panic("${message}: ${error.to_string()}")

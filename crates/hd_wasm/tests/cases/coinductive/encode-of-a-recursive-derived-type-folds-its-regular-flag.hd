@@ -13,4 +13,7 @@ struct Node:
     kids: List[Node]
 
 fn entry(n: Node) -> string:
-    if Node::regular(): encode(n) else: to_json(n).pretty()
+    if Node::regular():
+        encode(n).expect("JSON value is writable")
+    else:
+        to_json(n).expect("JSON value is writable").pretty()

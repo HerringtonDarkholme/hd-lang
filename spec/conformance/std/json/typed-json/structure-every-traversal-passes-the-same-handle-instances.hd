@@ -64,7 +64,7 @@ enum Step:
 
 pub fn main() -> void $ Console:
     first := Order { id: 1, customer: "Ada" }.seen()
-    println(encode(Order { id: 2, customer: "Bo" }))
+    println(encode(Order { id: 2, customer: "Bo" }).expect("JSON value is writable"))
     second := Order { id: 3, customer: "Cy" }.seen()
     listed := Order::listed()
     println(

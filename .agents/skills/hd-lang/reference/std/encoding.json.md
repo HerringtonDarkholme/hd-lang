@@ -7,11 +7,12 @@ JSON: the untyped `Json` value, its parser and writers, and typed `encode` and `
 - [`JsonObjectIter`](#JsonObjectIter): A cursor over the members of a JSON object, in insertion order.
 - [`Number`](#Number): A JSON number, exact for 64-bit integers: integers in the `i64` and `u64` ranges are exact, and every other number is an `f64`.
 - [`JsonError`](#JsonError): The error that `parse` and `decode` return: seven parse errors at a byte position, and four decode errors at a path.
+- [`JsonWriteError`](#JsonWriteError): A value that cannot be represented by the JSON writer.
 - [`parse`](#parse): Reads one JSON text, strictly as RFC 8259 defines it, and returns `.Ok` of the value or `.Err` of the first error.
-- [`to_json`](#to_json): The `Json` that `value`'s `serialize` writes.
+- [`to_json`](#to_json): The `Json` that `value`'s `serialize` writes, or its first write error.
 - [`from_json`](#from_json): The `T` that `T::deserialize` reads from `value`, or the first error it finds.
-- [`encode`](#encode): The compact JSON text of `value`, with no whitespace outside strings.
-- [`encode_pretty`](#encode_pretty): The pretty JSON text of `value`: `to_json(value).pretty()`.
+- [`encode`](#encode): The compact JSON text of `value`, or its first write error.
+- [`encode_pretty`](#encode_pretty): The pretty JSON text of `value`, or its first write error.
 - [`decode`](#decode): Reads a typed value from JSON text in one pass.
 - [`StreamError`](#StreamError): The error of a JSON stream: a read of its source failed, or a value did not decode.
 - [`decode_stream`](#decode_stream): Returns the cursor that decodes the JSON texts of `source` one at a time.
@@ -326,6 +327,19 @@ pub enum JsonError:
 The error that `parse` and `decode` return: seven parse errors at a byte position, and four decode errors at a path.
 See [std-json.error.variants.v2](../../../spec/std/json.md#r-std-json.error.variants.v2).
 
+<a id="JsonWriteError"></a>
+## `JsonWriteError`
+
+```hd
+pub enum JsonWriteError:
+    DuplicateKey(path: string)
+    InvalidTaggedPayload(path: string)
+    InvalidFlatten(path: string)
+    InvalidCall(path: string, expected: string)
+```
+
+A value that cannot be represented by the JSON writer.
+
 <a id="parse"></a>
 ## `parse`
 
@@ -340,11 +354,11 @@ See [std-json.parse](../../../spec/std/json.md#r-std-json.parse).
 ## `to_json`
 
 ```hd
-pub fn to_json[T < Serialize](value: T) -> Json
+pub fn to_json[T < Serialize](value: T) -> Result[Json, JsonWriteError]
 ```
 
-The `Json` that `value`'s `serialize` writes.
-See [std-json.to-json](../../../spec/std/json.md#r-std-json.to-json).
+The `Json` that `value`'s `serialize` writes, or its first write error.
+See [std-json.to-json.fallible](../../../spec/std/json.md#r-std-json.to-json.fallible).
 
 <a id="from_json"></a>
 ## `from_json`
@@ -360,21 +374,21 @@ See [std-json.from-json](../../../spec/std/json.md#r-std-json.from-json).
 ## `encode`
 
 ```hd
-pub fn encode[T < Serialize](value: T) -> string
+pub fn encode[T < Serialize](value: T) -> Result[string, JsonWriteError]
 ```
 
-The compact JSON text of `value`, with no whitespace outside strings.
-See [std-json.encode](../../../spec/std/json.md#r-std-json.encode).
+The compact JSON text of `value`, or its first write error.
+See [std-json.encode.fallible](../../../spec/std/json.md#r-std-json.encode.fallible).
 
 <a id="encode_pretty"></a>
 ## `encode_pretty`
 
 ```hd
-pub fn encode_pretty[T < Serialize](value: T) -> string
+pub fn encode_pretty[T < Serialize](value: T) -> Result[string, JsonWriteError]
 ```
 
-The pretty JSON text of `value`: `to_json(value).pretty()`.
-See [std-json.encode-pretty](../../../spec/std/json.md#r-std-json.encode-pretty).
+The pretty JSON text of `value`, or its first write error.
+See [std-json.encode-pretty.fallible](../../../spec/std/json.md#r-std-json.encode-pretty.fallible).
 
 <a id="decode"></a>
 ## `decode`

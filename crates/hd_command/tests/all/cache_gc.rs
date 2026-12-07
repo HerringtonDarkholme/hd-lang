@@ -554,7 +554,10 @@ fn processes_checking_different_programs_together_check_std_once() {
         ));
     }
     let runs = together(&dir, &dir.join("together"), &files);
-    assert!(runs.iter().all(|r| r.0 == 1), "{runs:?}");
+    // Std header checking can check generic default bodies. Count those once,
+    // just as in the sequential baseline, rather than assuming none exist.
+    let bodies = |runs: &[(u64, u64)]| runs.iter().map(|r| r.0).sum::<u64>();
+    assert_eq!(bodies(&runs), bodies(&apart), "{runs:?} {apart:?}");
     let types = |runs: &[(u64, u64)]| runs.iter().map(|r| r.1).sum::<u64>();
     assert_eq!(types(&runs), types(&apart), "{runs:?} {apart:?}");
 }

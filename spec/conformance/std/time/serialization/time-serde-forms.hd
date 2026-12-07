@@ -26,14 +26,18 @@ tests:
 
     it("durations and instants write milliseconds, timestamps RFC 3339 text"):
         assert_equal(
-            encode(lease()),
+            encode(lease()).expect("JSON value is writable"),
             "{\"holder\":\"ada\",\"granted_at\":\"2023-11-14T22:13:20Z\",\"term\":30000,\"checked\":5}",
             reason="forms",
         )
-        assert_equal(encode(Duration::milliseconds(1500)), "1500", reason="a duration is one int")
+        assert_equal(
+            encode(Duration::milliseconds(1500)).expect("JSON value is writable"),
+            "1500",
+            reason="a duration is one int",
+        )
 
     it("each time type reads its form back"):
-        match decode::[Lease](encode(lease())):
+        match decode::[Lease](encode(lease()).expect("JSON value is writable")):
             .Ok(back) =>
                 assert_equal(back.granted_at, lease().granted_at, reason="timestamp")
                 assert_equal(back.term, lease().term, reason="duration")
@@ -41,8 +45,12 @@ tests:
             .Err(error) => panic("decode failed: $error")
 
     it("a timestamp round-trips as RFC 3339 text"):
-        assert_equal(encode(stamp()), "\"2023-11-14T22:13:20Z\"", reason="text form")
-        match decode::[Timestamp](encode(stamp())):
+        assert_equal(
+            encode(stamp()).expect("JSON value is writable"),
+            "\"2023-11-14T22:13:20Z\"",
+            reason="text form",
+        )
+        match decode::[Timestamp](encode(stamp()).expect("JSON value is writable")):
             .Ok(back) => assert_equal(back, stamp(), reason="round trip")
             .Err(error) => panic("decode failed: $error")
         match decode::[Timestamp]("\"2023-11-14T22:13:20+02:00\""):

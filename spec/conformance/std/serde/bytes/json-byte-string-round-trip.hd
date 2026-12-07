@@ -23,19 +23,55 @@ struct Envelope:
 pub fn main() -> void:
     for (value, expected) in [([], ""), ([255u8], "/w=="), ([0u8, 1, 255], "AAH/")]:
         blob := Blob { value }
-        assert_equal(to_json(blob), Json.Text(expected), reason="tree writer uses base64")
-        assert_equal(encode(blob), encode(expected), reason="direct writer uses base64")
-        assert_equal(encode_pretty(blob), encode(expected), reason="pretty scalar uses base64")
-        assert_equal(decode::[Blob](encode(blob)), .Ok(blob), reason="direct reader round trip")
-        assert_equal(from_json::[Blob](to_json(blob)), .Ok(blob), reason="tree reader round trip")
+        assert_equal(
+            to_json(blob).expect("JSON value is writable"),
+            Json.Text(expected),
+            reason="tree writer uses base64",
+        )
+        assert_equal(
+            encode(blob).expect("JSON value is writable"),
+            encode(expected).expect("JSON value is writable"),
+            reason="direct writer uses base64",
+        )
+        assert_equal(
+            encode_pretty(blob).expect("JSON value is writable"),
+            encode(expected).expect("JSON value is writable"),
+            reason="pretty scalar uses base64",
+        )
+        assert_equal(
+            decode::[Blob](encode(blob).expect("JSON value is writable")),
+            .Ok(blob),
+            reason="direct reader round trip",
+        )
+        assert_equal(
+            from_json::[Blob](to_json(blob).expect("JSON value is writable")),
+            .Ok(blob),
+            reason="tree reader round trip",
+        )
     all_bytes := Blob { value: [for value in 0..256 => u8(value)] }
-    assert_equal(decode::[Blob](encode(all_bytes)), .Ok(all_bytes), reason="all byte values")
+    assert_equal(
+        decode::[Blob](encode(all_bytes).expect("JSON value is writable")),
+        .Ok(all_bytes),
+        reason="all byte values",
+    )
     envelope := Envelope { data: all_bytes }
-    assert_equal(decode::[Envelope](encode(envelope)), .Ok(envelope), reason="nested bytes")
-    assert_equal(encode([0u8, 1, 255]), "[0,1,255]", reason="a plain byte list remains an array")
+    assert_equal(
+        decode::[Envelope](encode(envelope).expect("JSON value is writable")),
+        .Ok(envelope),
+        reason="nested bytes",
+    )
+    assert_equal(
+        encode([0u8, 1, 255]).expect("JSON value is writable"),
+        "[0,1,255]",
+        reason="a plain byte list remains an array",
+    )
     for text in ["Zh==", "AA", "--__", "AA==\n"]:
         expected := JsonError.WrongType("\$", "bytes")
-        assert_equal(decode::[Blob](encode(text)), .Err(expected), reason="direct malformed base64")
+        assert_equal(
+            decode::[Blob](encode(text).expect("JSON value is writable")),
+            .Err(expected),
+            reason="direct malformed base64",
+        )
         assert_equal(
             from_json::[Blob](Json.Text(text)),
             .Err(expected),

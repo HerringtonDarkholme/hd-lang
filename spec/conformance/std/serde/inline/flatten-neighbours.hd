@@ -25,8 +25,16 @@ struct Outer[T]:
 
 fn round_trip[T < Serialize & Deserialize & Eq & Debug](inner: T) -> void:
     value := Outer { inner, extra: {} }
-    assert_equal(decode::[Outer[T]](encode(value)), .Ok(value), reason="direct reader")
-    assert_equal(from_json::[Outer[T]](to_json(value)), .Ok(value), reason="tree reader")
+    assert_equal(
+        decode::[Outer[T]](encode(value).expect("JSON value is writable")),
+        .Ok(value),
+        reason="direct reader",
+    )
+    assert_equal(
+        from_json::[Outer[T]](to_json(value).expect("JSON value is writable")),
+        .Ok(value),
+        reason="tree reader",
+    )
 
 @derive(Deserialize, Eq, Debug)
 struct MapAndNamed:
@@ -53,7 +61,9 @@ pub fn main() -> void:
         reason="a flattened map leaves names available to later fields",
     )
     assert_equal(
-        from_json::[MapAndNamed](to_json({ "value": 1, "other": 2 })),
+        from_json::[MapAndNamed](
+            to_json({ "value": 1, "other": 2 }).expect("JSON value is writable"),
+        ),
         .Ok(expected),
         reason="both readers share the same claim rules",
     )

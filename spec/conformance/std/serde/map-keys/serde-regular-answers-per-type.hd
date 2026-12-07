@@ -56,5 +56,5 @@ pub fn main() -> void $ Console:
     g := Map::[Code, i32]::regular()
     println("$d $e $f $g")
     tree := Tree { v: 1, kids: [Tree { v: 2, kids: [] }] }
-    println("${Tree::regular()} ${encode(tree)}")
-    println(encode(Named { name: "a" }))
+    println("${Tree::regular()} ${encode(tree).expect("JSON value is writable")}")
+    println(encode(Named { name: "a" }).expect("JSON value is writable"))

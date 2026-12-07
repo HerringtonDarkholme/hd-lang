@@ -1,5 +1,5 @@
 # test: a type with private fields round trips through JSON by its derived implementation, private fields included
-# Spec std/json Typed JSON, Derived Serialize: std-json.derive.to-json.private, std-json.to-json, std-json.from-json (task #320).
+# Spec std/json Typed JSON, Derived Serialize: std-json.derive.to-json.private, std-json.to-json.fallible, std-json.from-json (task #320).
 # Spec 14 Serialization: annot.serde.definition, annot.serde.private-library-view.
 use std.encoding.json.{encode, decode, to_json, from_json, Json, JsonError}
 use std.encoding.{Serialize, Deserialize}
@@ -16,7 +16,7 @@ fn token_of(session: Session) -> string:
     session.token
 
 fn save(session: Session) -> string:
-    encode(session)
+    encode(session).expect("JSON value is writable")
 
 fn load(text: string) -> Result[Session, JsonError]:
     decode::[Session](text)
@@ -39,7 +39,7 @@ tests:
             .Err(error) => panic("decode failed: $error")
 
     it("to_json and from_json are the same round trip without text"):
-        let value: Json = to_json(open("bo"))
+        let value: Json = to_json(open("bo")).expect("JSON value is writable")
         match from_json::[Session](value):
             .Ok(back) => assert_equal(back.user, "bo", reason="public user")
             .Err(error) => panic("from_json failed: $error")

@@ -1,5 +1,5 @@
 # test: serialize and deserialize wrap the base value
-# Spec std/json.md: std-json.encode.
+# Spec std/json.md: std-json.encode.fallible.
 # Spec lang/09-traits.md: trait.derive.newtype.
 # expect-stdout: 42
 # expect-stdout: true
@@ -12,7 +12,7 @@ use std.encoding.{Serialize, Deserialize}
 type OrderId(u64)
 
 pub fn main() -> void $ Console:
-    println(encode(OrderId(42)))
+    println(encode(OrderId(42)).expect("JSON value is writable"))
     match decode::[OrderId]("7"):
         .Ok(found) => println(found == OrderId(7))
         .Err(_) => println("error")

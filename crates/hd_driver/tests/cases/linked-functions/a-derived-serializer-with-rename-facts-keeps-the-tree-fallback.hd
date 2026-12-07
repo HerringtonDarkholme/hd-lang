@@ -13,4 +13,4 @@ struct Pair:
     right: i64
 
 pub fn main() -> void $ Console:
-    println(encode(Pair { left: 1, right: 2 }))
+    println(encode(Pair { left: 1, right: 2 }).expect("JSON value is writable"))

@@ -44,16 +44,20 @@ struct Envelope[T]:
 
 fn round_trip[T < Serialize & Deserialize & Eq & Debug](payload: T) -> void:
     value := Envelope { id: 1, payload }
-    assert_equal(decode::[Envelope[T]](encode(value)), .Ok(value), reason="stream enum round trip")
     assert_equal(
-        from_json::[Envelope[T]](to_json(value)),
+        decode::[Envelope[T]](encode(value).expect("JSON value is writable")),
+        .Ok(value),
+        reason="stream enum round trip",
+    )
+    assert_equal(
+        from_json::[Envelope[T]](to_json(value).expect("JSON value is writable")),
         .Ok(value),
         reason="tree enum round trip",
     )
 
 pub fn main() -> void:
     assert_equal(
-        encode(Envelope { id: 1, payload: External.Empty }),
+        encode(Envelope { id: 1, payload: External.Empty }).expect("JSON value is writable"),
         "{\"id\":1,\"Empty\":null}",
         reason="an external unit is an inline entry",
     )

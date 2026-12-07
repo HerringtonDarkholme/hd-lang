@@ -2252,6 +2252,14 @@ const STD_RT_TESTS: &[(&str, &str)] = &[
         "collections/uniq_list.hd",
         include_str!("../../../lib/std/collections/uniq_list.hd"),
     ),
+    (
+        "encoding/inline_keys.hd",
+        include_str!("../../../lib/std/encoding/inline_keys.hd"),
+    ),
+    (
+        "encoding/serde.hd",
+        include_str!("../../../lib/std/encoding/serde.hd"),
+    ),
     ("cmp.hd", include_str!("../../../lib/std/cmp.hd")),
     ("regex.hd", include_str!("../../../lib/std/regex.hd")),
     ("remote.hd", include_str!("../../../lib/std/remote.hd")),

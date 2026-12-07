@@ -14,5 +14,5 @@ struct Row:
 
 pub fn main() -> void $ Console:
     value := [Row { id: 1, name: "one" }]
-    println(encode(value))
-    println(encode_pretty(value))
+    println(encode(value).expect("JSON value is writable"))
+    println(encode_pretty(value).expect("JSON value is writable"))

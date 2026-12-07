@@ -109,7 +109,7 @@ tests:
 ```hd
 use pkg.tasks.Task
 use std.fs.{FsError, FsRead, FsWrite, MemoryFs, read_text, stat, write_text}
-use std.encoding.json.{JsonError, decode, encode_pretty}
+use std.encoding.json.{JsonError, JsonWriteError, decode, encode_pretty}
 use std.testing.it_prop
 use std.path.Path
 
@@ -119,6 +119,8 @@ pub enum StorageError:
     File(@from error: FsError)
     @error("the task file is damaged")
     Format(@from error: JsonError)
+    @error("cannot encode the task file: $error")
+    Write(@from error: JsonWriteError)
 
 pub fn load!(path: Path) -> Result[List[Task], StorageError] $ FsRead:
     if stat!(path)?.is_none():
@@ -126,7 +128,7 @@ pub fn load!(path: Path) -> Result[List[Task], StorageError] $ FsRead:
     .Ok(decode::[List[Task]](read_text!(path)?)?)
 
 pub fn save!(path: Path, tasks: List[Task]) -> Result[void, StorageError] $ FsWrite:
-    write_text!(path, encode_pretty(tasks))?
+    write_text!(path, encode_pretty(tasks)?)?
     .Ok(())
 
 tests:

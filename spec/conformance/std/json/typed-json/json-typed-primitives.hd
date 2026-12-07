@@ -16,10 +16,18 @@ tests:
     use std.testing.assert_equal
 
     it("every integer type encodes exactly"):
-        assert_equal(encode::[i8](-128), "-128", reason="i8")
-        assert_equal(encode::[u16](65535), "65535", reason="u16")
-        assert_equal(encode::[i64](-9223372036854775808), "-9223372036854775808", reason="i64 min")
-        assert_equal(encode::[u64](18446744073709551615), "18446744073709551615", reason="u64 max")
+        assert_equal(encode::[i8](-128).expect("JSON value is writable"), "-128", reason="i8")
+        assert_equal(encode::[u16](65535).expect("JSON value is writable"), "65535", reason="u16")
+        assert_equal(
+            encode::[i64](-9223372036854775808).expect("JSON value is writable"),
+            "-9223372036854775808",
+            reason="i64 min",
+        )
+        assert_equal(
+            encode::[u64](18446744073709551615).expect("JSON value is writable"),
+            "18446744073709551615",
+            reason="u64 max",
+        )
 
     it("an integer decodes when it is in the type's range"):
         assert_equal(decode::[u8]("255"), .Ok(255), reason="u8 max")
@@ -51,10 +59,18 @@ tests:
         )
 
     it("a float encodes as a number, and a NaN or an infinity as null"):
-        assert_equal(encode::[f64](1.5), "1.5", reason="f64")
-        assert_equal(encode::[f32](0.25), "0.25", reason="f32")
-        assert_equal(encode::[f64](0.0 / 0.0), "null", reason="NaN")
-        assert_equal(encode::[f64](1.0 / 0.0), "null", reason="infinity")
+        assert_equal(encode::[f64](1.5).expect("JSON value is writable"), "1.5", reason="f64")
+        assert_equal(encode::[f32](0.25).expect("JSON value is writable"), "0.25", reason="f32")
+        assert_equal(
+            encode::[f64](0.0 / 0.0).expect("JSON value is writable"),
+            "null",
+            reason="NaN",
+        )
+        assert_equal(
+            encode::[f64](1.0 / 0.0).expect("JSON value is writable"),
+            "null",
+            reason="infinity",
+        )
 
     it("a float decodes from any number"):
         assert_equal(read::[f64](number(1.5)), .Ok(1.5), reason="float")
@@ -72,9 +88,9 @@ tests:
         )
 
     it("bool, char, and string map to their JSON kinds"):
-        assert_equal(encode(true), "true", reason="bool")
-        assert_equal(encode('é'), "\"é\"", reason="char")
-        assert_equal(encode("a\"b"), "\"a\\\"b\"", reason="string")
+        assert_equal(encode(true).expect("JSON value is writable"), "true", reason="bool")
+        assert_equal(encode('é').expect("JSON value is writable"), "\"é\"", reason="char")
+        assert_equal(encode("a\"b").expect("JSON value is writable"), "\"a\\\"b\"", reason="string")
         assert_equal(decode::[bool]("false"), .Ok(false), reason="bool")
         assert_equal(decode::[char]("\"x\""), .Ok('x'), reason="char")
         assert_equal(

@@ -1,0 +1,40 @@
+# test: invalid handwritten reader calls return typed errors instead of panicking
+# Spec std/json: std-json.no-panic.
+use std.encoding.{Deserialize, Deserializer}
+use std.encoding.json.{Json, JsonError, decode, from_json}
+
+struct UnmatchedEnd:
+    pass
+impl Deserialize for UnmatchedEnd:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[UnmatchedEnd, R::Error]:
+        input.end_variant()?
+        .Ok(UnmatchedEnd {})
+
+struct RootItem:
+    pass
+impl Deserialize for RootItem:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[RootItem, R::Error]:
+        _ := input.next_item()?
+        .Ok(RootItem {})
+
+struct ListKey:
+    pass
+impl Deserialize for ListKey:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[ListKey, R::Error]:
+        input.begin_list()?
+        _ := input.next_key()?
+        .Ok(ListKey {})
+
+tests:
+    it("an end or item without an open frame is an error on both readers"):
+        error := JsonError.WrongType("\$", "open container")
+        assert_equal(from_json::[UnmatchedEnd](Json.Null).err(), .Some(error))
+        assert_equal(decode::[UnmatchedEnd]("null").err(), .Some(error))
+        assert_equal(from_json::[RootItem](Json.Null).err(), .Some(error))
+        assert_equal(decode::[RootItem]("null").err(), .Some(error))
+
+    it("a key requested from a nonempty list is an object type error"):
+        value := Json.Array([Json.Null])
+        error := JsonError.WrongType("\$", "object")
+        assert_equal(from_json::[ListKey](value).err(), .Some(error))
+        assert_equal(decode::[ListKey]("[null]").err(), .Some(error))

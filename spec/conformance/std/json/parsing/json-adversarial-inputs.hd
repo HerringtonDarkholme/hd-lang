@@ -286,13 +286,15 @@ tests:
     ], body=fn!(row: (string, bool)):
         if row._1:
             assert_equal(
-                encode(decode::[i64](row._0).expect("i64 endpoint")),
+                encode(decode::[i64](row._0).expect("i64 endpoint"))
+                    .expect("JSON value is writable"),
                 row._0,
                 reason="i64 endpoint remains exact",
             )
         else:
             assert_equal(
-                encode(decode::[u64](row._0).expect("u64 endpoint")),
+                encode(decode::[u64](row._0).expect("u64 endpoint"))
+                    .expect("JSON value is writable"),
                 row._0,
                 reason="u64 endpoint remains exact",
             )
@@ -373,7 +375,7 @@ tests:
             reason="JsonObject has specified first-position/last-value semantics",
         )
         assert_equal(
-            encode(decode::[Json](row._0).expect("typed Json")),
+            encode(decode::[Json](row._0).expect("typed Json")).expect("JSON value is writable"),
             row._1,
             reason="the typed Json path preserves that same object contract",
         )

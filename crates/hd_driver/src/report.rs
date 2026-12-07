@@ -120,6 +120,9 @@ pub struct Counters {
     /// (`hd_tir::ir::verify_elaborated`): one per body the ownership
     /// passes ran on, in a build that verifies them; none in any other.
     pub elaborated_verified: usize,
+    /// Ownership-pass runs with no separate Owned cache entry: supplied
+    /// glue and exclusive copies. A verifying build verifies these too.
+    pub uncached_owned: usize,
     /// How many owned bodies taken from the store were verified, in a
     /// build a test armed to (`testing::verify_stored_bodies`).
     pub stored_verified: usize,

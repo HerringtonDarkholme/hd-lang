@@ -91,7 +91,7 @@ struct Order:
     cached_total: u32 = 0
 
 order := Order { ...Order::default(), sizes: {.Large: 2}, cached_total: 7 }
-text := encode(order)
+text := encode(order).expect("derived order writes")
 println("${debug(Order::default())} $text")
 println(debug(decode::[Order](text)))
 ```
@@ -247,7 +247,7 @@ struct Session:
 impl Serialize for Session by Structure:
     cache = pass
 
-println(encode(Session { user: "ada", cache: ["x"] }))
+println(encode(Session { user: "ada", cache: ["x"] }).expect("derived session writes"))
 ```
 
 ```output

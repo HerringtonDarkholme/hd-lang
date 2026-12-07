@@ -59,6 +59,12 @@ export const JsonError = variants({
   DuplicateField: { path: str },
   UnknownVariant: { path: str, name: str },
 });
+export const JsonWriteError = variants({
+  DuplicateKey: { path: str },
+  InvalidTaggedPayload: { path: str },
+  InvalidFlatten: { path: str },
+  InvalidCall: { path: str, expected: str },
+});
 export const FormError = variants({
   Unsupported: { field: str },
   Missing: { field: str },
@@ -67,6 +73,7 @@ export const FormError = variants({
 export const BodyError = variants({
   Used: {},
   Json: { error: JsonError },
+  JsonWrite: { error: JsonWriteError },
   Form: { error: FormError },
   TooLarge: { limit: unsigned },
   Streamed: {},

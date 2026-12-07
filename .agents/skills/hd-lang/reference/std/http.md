@@ -288,6 +288,7 @@ See [std-http.body.reader](spec/std/http.md#r-std-http.body.reader).
 pub enum BodyError:
     Used
     Json(error: JsonError)
+    JsonWrite(error: JsonWriteError)
     Form(error: FormError)
     TooLarge(limit: usize)
     Streamed

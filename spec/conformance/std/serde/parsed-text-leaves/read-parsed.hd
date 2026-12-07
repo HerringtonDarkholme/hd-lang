@@ -28,7 +28,11 @@ impl Serialize for Port:
 pub fn main() -> void:
     port := decode::[Port]("\"8080\"").expect("a parsed text leaf")
     assert_equal(port.value, 8080, reason="the Parse value is returned unchanged")
-    assert_equal(encode(port), "\"8080\"", reason="the leaf round-trips through its serializer")
+    assert_equal(
+        encode(port).expect("Port writes text"),
+        "\"8080\"",
+        reason="the leaf round-trips through its serializer",
+    )
     for document in ["\"bad\"", "8080"]:
         match decode::[Port](document):
             .Err(.WrongType(path, expected)) =>

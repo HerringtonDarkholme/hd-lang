@@ -49,35 +49,63 @@ tests:
     use std.testing.assert_equal
 
     it("an embedded member is one key named by its type, not flattened"):
-        assert_equal(encode(order()), order_text(), reason="Audit is a nested object")
+        assert_equal(
+            encode(order()).expect("JSON value is writable"),
+            order_text(),
+            reason="Audit is a nested object",
+        )
         back := read::[Order](order_text())
         assert_equal(back.Audit.created_by, "ada", reason="the embedded part reads back")
-        assert_equal(encode(back), order_text(), reason="round trip")
+        assert_equal(
+            encode(back).expect("JSON value is writable"),
+            order_text(),
+            reason="round trip",
+        )
 
     it("a newtype writes and reads its base value"):
-        assert_equal(encode(OrderId(42)), "42", reason="no wrapper")
-        assert_equal(encode(read::[OrderId]("7")), "7", reason="reads its base value")
         assert_equal(
-            decode::[OrderId]("-1").map(fn(found): encode(found)),
+            encode(OrderId(42)).expect("JSON value is writable"),
+            "42",
+            reason="no wrapper",
+        )
+        assert_equal(
+            encode(read::[OrderId]("7")).expect("JSON value is writable"),
+            "7",
+            reason="reads its base value",
+        )
+        assert_equal(
+            decode::[OrderId]("-1").map(fn(found): encode(found).expect("JSON value is writable")),
             .Err(JsonError.WrongType("$", "u64")),
             reason="the base type's error",
         )
 
     it("a generic data type round trips for each type argument"):
         let numbers: Page[i32] = Page { items: [+1, +2], next: .None }
-        assert_equal(encode(numbers), "{\"items\":[1,2],\"next\":null}", reason="Page[i32]")
+        assert_equal(
+            encode(numbers).expect("JSON value is writable"),
+            "{\"items\":[1,2],\"next\":null}",
+            reason="Page[i32]",
+        )
         let orders: Page[Order] = Page { items: [order()], next: .Some("p2") }
-        text := encode(orders)
+        text := encode(orders).expect("JSON value is writable")
         assert_equal(text, "{\"items\":[${order_text()}],\"next\":\"p2\"}", reason="Page[Order]")
-        assert_equal(encode(read::[Page[Order]](text)), text, reason="round trip")
+        assert_equal(
+            encode(read::[Page[Order]](text)).expect("JSON value is writable"),
+            text,
+            reason="round trip",
+        )
 
     it("shared constructor data is neither written nor read"):
         assert_equal(
-            encode(Status.Shipped("DHL")),
+            encode(Status.Shipped("DHL")).expect("JSON value is writable"),
             "{\"Shipped\":{\"carrier\":\"DHL\"}}",
             reason="no code key",
         )
-        assert_equal(encode(Status.Placed), "\"Placed\"", reason="a variant with no member")
+        assert_equal(
+            encode(Status.Placed).expect("JSON value is writable"),
+            "\"Placed\"",
+            reason="a variant with no member",
+        )
         assert_equal(
             read::[Status]("{\"Shipped\":{\"carrier\":\"DHL\"}}").code,
             +2,

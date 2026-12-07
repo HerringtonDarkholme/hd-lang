@@ -38,10 +38,18 @@ struct Record:
 pub fn main() -> void:
     value := Record { plain: Leaf { value: 7 }, decorated: Leaf { value: 9 } }
     text := "{\"plain\":7,\"wire\":9}"
-    assert_equal(encode(value), text, reason="plain and decorated fields keep the same wire values")
+    assert_equal(
+        encode(value).expect("JSON value is writable"),
+        text,
+        reason="plain and decorated fields keep the same wire values",
+    )
     assert_equal(decode::[Record](text), .Ok(value), reason="direct and field-aware readers agree")
     pair := (Leaf { value: 7 }, Leaf { value: 9 })
-    assert_equal(encode(pair), "[7,9]", reason="plain tuple fields also bypass fact hooks")
+    assert_equal(
+        encode(pair).expect("JSON value is writable"),
+        "[7,9]",
+        reason="plain tuple fields also bypass fact hooks",
+    )
     assert_equal(
         decode::[(Leaf, Leaf)]("[7,9]"),
         .Ok(pair),

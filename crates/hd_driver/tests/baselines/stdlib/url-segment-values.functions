@@ -12,7 +12,6 @@ std/rt.alloc/init_classes#0
 std/rt.checked/no_op_counts#0
 std/rt.checked/free_acyclic#0
 std/rt.checked/first_live#0
-std/result/impl[T, E < Display] Result[T, E].expect#0 [std.url.Url, std.url.UrlError]
 std/rt.memory/impl[T < ?Copy] Buffer[T].take#0 [u8]
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
@@ -98,7 +97,6 @@ std/rt.checked/retain_known#0
 std/url_internal/url_host_valid#0
 std/rt.checked/counted#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
-std/result/impl[T, E < Display] Result[T, E].expect#0 [string, std.url.UrlError]
 std/rt.alloc/init.init#0
 std/iter/impl[T] Iterator[T] for ListIter[T].next#0 [u8]
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [string]
@@ -122,7 +120,7 @@ std/text/impl string.from_utf8#0
 std/text/parse_unsigned#0
 std/rt.scan/utf8_vector_start#3
 std/text/impl string.is_empty#0
-std/format/Display.write#0 [std.url.UrlError]
+std/result/expect_failed#0
 std/rt.scan/utf8_vector_start#1
 std/rt.bytes/write_unsigned_sized#0
 std/text/byte_rfind#0
@@ -135,26 +133,20 @@ std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].map_err#0 [string, usize, std
 std/text/plain_windows#0
 std/rt.alloc/release_value#0 [std.text.ReverseSearcher]
 std/rt.alloc/release_value#0 [std.text.Split]
+std/rt.alloc/release_value#0 [std.url.Url]
+std/rt.alloc/release_value#0 [std.text.StringBuilder]
+std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
+std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [std.url_internal.FormError?]
 std/rt.alloc/release_value#0 [std.url_internal.FormError]
-std/rt.alloc/retain_value#0 [std.url_internal.FormError]
-std/rt.alloc/retain_value#0 [std.url_internal.FormError?]
 std/rt.alloc/release_value#0 [Result[List[(string, string)], std.url_internal.FormError]]
 std/rt.alloc/release_value#0 [(string, string)]
 std/rt.alloc/retain_value#0 [(string, string)]
 std/rt.alloc/release_value#0 [std.url.UrlError]
 std/rt.alloc/release_value#0 [(string, string)?]
 std/rt.alloc/release_value#0 [std.url_internal.ClientUrl]
-std/rt.alloc/release_value#0 [Result[string, std.url.UrlError]]
-std/rt.alloc/release_value#0 [Result[std.url.Url, std.url.UrlError]]
-std/rt.alloc/release_value#0 [std.text.StringBuilder]
-std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
-std/rt.alloc/release_value#0 [std.text.StringBuilder]
-std/rt.alloc/release_value#0 [std.url.Url]
-std/rt.alloc/retain_value#0 [std.url.Url]
-std/rt.alloc/release_value#0 [std.url.Url]
 std/rt.alloc/release_value#0 [std.text.SplitSearcher]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
@@ -187,7 +179,6 @@ rt:release_ref#1
 rt:retain_fields
 rt:drop#0
 rt:drop#1
-rt:drop#2
 rt:list_buf#0
 rt:list_buf#1
 rt:list_buf#2
@@ -203,6 +194,7 @@ rt:list_grow#0
 rt:list_grow#1
 rt:list_grow#2
 rt:list_grow#3
+rt:dyn_slot
 rt:str_from_bytes
 rt:str_to_bytes
 rt:str_append
@@ -226,7 +218,6 @@ std/rt.alloc/init_classes#0
 std/rt.checked/no_op_counts#0
 std/rt.checked/free_acyclic#0
 std/rt.checked/first_live#0
-std/result/impl[T, E < Display] Result[T, E].expect#0 [std.url.Url, std.url.UrlError]
 std/url_internal/message_form_parse#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].take#0 [u8]
 std/rt.alloc/grown#0
@@ -249,10 +240,10 @@ std/url_internal/url_invalid_message#0
 std/rt.alloc/block_of#0
 app/main/main#0
 std/text/search_before#0
-std/url/error Display for UrlError.to_string#0
 std/rt.alloc/full#0
 std/url_internal/url_decode_component#0
 std/rt.checked/known_payload#0
+std/url/error Display for UrlError.to_string#0
 std/rt.alloc/move_table#0
 std/url/header_ascii_lower#0
 std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].map_err#0 [List[(string, string)], std.url_internal.FormError, std.url.UrlError]
@@ -308,7 +299,6 @@ std/url_internal/url_host_valid#0
 std/rt.checked/counted#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/url_internal/url_ipv6_groups#0
-std/result/impl[T, E < Display] Result[T, E].expect#0 [string, std.url.UrlError]
 std/rt.alloc/init.init#0
 std/iter/impl[T] Iterator[T] for ListIter[T].next#0 [u8]
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [string]
@@ -327,8 +317,8 @@ std/text/bytes_match#0
 std/rt.checked/init.init#0
 std/text/impl string.from_utf8#0
 std/text/parse_unsigned#0
+std/result/expect_failed#0
 std/rt.bytes/write_unsigned_sized#0
-std/format/Display.write#0 [std.url.UrlError]
 std/text/byte_rfind#0
 std/text/pair_windows#0
 std/text/impl string.starts_with#0
@@ -337,24 +327,19 @@ std/rt.checked/release_acyclic#0
 std/rt.cycle/init.init#0
 std/text/plain_windows#0
 std/rt.alloc/release_value#0 [std.text.ReverseSearcher]
-std/rt.alloc/release_value#0 [Result[std.url.Url, std.url.UrlError]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
-std/rt.alloc/release_value#0 [std.url_internal.FormError?]
-std/rt.alloc/release_value#0 [std.url_internal.FormError]
-std/rt.alloc/retain_value#0 [std.url_internal.FormError]
-std/rt.alloc/retain_value#0 [std.url_internal.FormError?]
-std/rt.alloc/release_value#0 [Result[List[(string, string)], std.url_internal.FormError]]
-std/rt.alloc/release_value#0 [std.url.UrlError]
-std/rt.alloc/release_value#0 [std.url_internal.ClientUrl]
-std/rt.alloc/release_value#0 [Result[string, std.url.UrlError]]
-std/rt.alloc/release_value#0 [std.text.Split]
-std/rt.alloc/release_value#0 [(string, string)?]
-std/rt.alloc/release_value#0 [(string, string)]
+std/rt.alloc/release_value#0 [std.url.Url]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
-std/rt.alloc/release_value#0 [std.url.Url]
-std/rt.alloc/retain_value#0 [std.url.Url]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
+std/rt.alloc/release_value#0 [std.url_internal.FormError?]
+std/rt.alloc/release_value#0 [std.url_internal.FormError]
+std/rt.alloc/release_value#0 [Result[List[(string, string)], std.url_internal.FormError]]
+std/rt.alloc/release_value#0 [std.url.UrlError]
+std/rt.alloc/release_value#0 [std.url_internal.ClientUrl]
+std/rt.alloc/release_value#0 [std.text.Split]
+std/rt.alloc/release_value#0 [(string, string)?]
+std/rt.alloc/release_value#0 [(string, string)]
 std/rt.alloc/release_value#0 [std.text.SplitSearcher]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
@@ -400,6 +385,7 @@ rt:list_grow#0
 rt:list_grow#1
 rt:list_grow#2
 rt:list_grow#3
+rt:dyn_slot
 rt:str_from_bytes
 rt:str_to_bytes
 rt:str_append

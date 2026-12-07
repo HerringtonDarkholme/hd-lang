@@ -4,7 +4,7 @@ use std.encoding.json.{decode, encode}
 
 pub fn main() -> void $ Console:
     docs := orders(200) # param: orders
-    text := encode(docs)
+    text := encode(docs).expect("JSON value is writable")
     let total: usize = 0
     let repeat: i64 = 2 # param: repeat
     for _ in 0..repeat:

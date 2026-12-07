@@ -1,5 +1,5 @@
 # test: a reference member writes the value it refers to and reads into a new object, so a list through *Cell? round trips as JSON
-# Spec std/serde Standard Implementations: std-serde.std.counted-reference. Spec std/json Encode And Decode: std-json.encode.
+# Spec std/serde Standard Implementations: std-serde.std.counted-reference. Spec std/json Encode And Decode: std-json.encode.fallible.
 # expect-stdout: {"value":1,"next":{"value":2,"next":null}}
 # expect-stdout: 2
 use std.encoding.json.{encode, decode}
@@ -17,7 +17,7 @@ fn last(cell: &Cell) -> i64:
 
 pub fn main() -> void $ Console:
     list := Cell { value: 1, next: box(Cell { value: 2, next: .None }) }
-    text := encode(list)
+    text := encode(list).expect("JSON value is writable")
     println(text)
     match decode::[Cell](text):
         .Ok(back) => println(last(&back).to_string())

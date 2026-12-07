@@ -1,5 +1,5 @@
 # test: a nested data type with lists, maps, and optionals encodes to an object per value, in declaration order, and decodes back
-# Spec std/json Typed JSON, Derived Serialize, Derived Deserialize: std-json.derive.to-json.data-included-members.inline, std-json.derive.from-json.inverse, std-json.to-json, std-json.encode, std-json.decode.direct.v2 (task #241).
+# Spec std/json Typed JSON, Derived Serialize, Derived Deserialize: std-json.derive.to-json.data-included-members.inline, std-json.derive.from-json.inverse, std-json.to-json.fallible, std-json.encode.fallible, std-json.decode.direct.v2 (task #241).
 # Spec std/json Standard Implementations, Derived Deserialize: std-json.std.list, std-json.std.map-scalar-keys, std-json.derive.from-json.member-wire-name, std-json.derive.from-json.unknown.
 use std.encoding.json.{encode, decode, to_json, JsonError}
 use std.encoding.{Serialize, Deserialize}
@@ -34,7 +34,7 @@ fn ada() -> User:
     }
 
 fn save(address: Address) -> string:
-    encode(address)
+    encode(address).expect("JSON value is writable")
 
 fn load(text: string) -> Result[Address, JsonError]:
     decode::[Address](text)
@@ -49,7 +49,7 @@ tests:
 
     it("a data type is an object with one key per member, in declaration order"):
         assert_equal(
-            encode(ada()),
+            encode(ada()).expect("JSON value is writable"),
             "{\"name\":\"Ada\",\"age\":36,\"admin\":true,\"tags\":[\"math\",\"code\"],\"scores\":{\"a\":-1},\"address\":{\"city\":\"London\",\"zip\":null}}",
             reason="user",
         )
@@ -70,9 +70,9 @@ tests:
             ],
             lead: .Some(ada()),
         }
-        text := encode(team)
+        text := encode(team).expect("JSON value is writable")
         back := read::[Team](text)
-        assert_equal(encode(back), text, reason="same text")
+        assert_equal(encode(back).expect("JSON value is writable"), text, reason="same text")
         assert_equal(back.members[1].address.zip, .Some("0150"), reason="nested optional")
         assert_equal(back.members[0].scores.get("a"), .Some(-1), reason="map value")
         assert_equal(back.lead.map(fn(found): found.name), .Some("Ada"), reason="optional data")
@@ -91,7 +91,7 @@ tests:
 
     it("to_json gives the Json that encode prints"):
         assert_equal(
-            "${to_json(ada().address)}",
+            "${to_json(ada().address).expect("JSON value is writable")}",
             "{\"city\":\"London\",\"zip\":null}",
             reason="to_json",
         )
@@ -103,7 +103,15 @@ tests:
 
     it("lists and maps of values round trip"):
         lists := read::[List[List[i32]]]("[[1,2],[],[3]]")
-        assert_equal(encode(lists), "[[1,2],[],[3]]", reason="nested lists")
+        assert_equal(
+            encode(lists).expect("JSON value is writable"),
+            "[[1,2],[],[3]]",
+            reason="nested lists",
+        )
         maps := read::[Map[string, List[bool]]]("{\"z\":[true],\"a\":[]}")
         assert_equal(maps, { "z": [true], "a": [] }, reason="every entry")
-        assert_equal(read::[Map[string, List[bool]]](encode(maps)), maps, reason="map round trip")
+        assert_equal(
+            read::[Map[string, List[bool]]](encode(maps).expect("JSON value is writable")),
+            maps,
+            reason="map round trip",
+        )

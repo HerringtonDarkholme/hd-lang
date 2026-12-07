@@ -70,11 +70,12 @@ mod owned_cache_tests {
                 let (mut owned, mut verified) = (0, 0);
                 for text in PROGRAMS {
                     let out = verified_build(&store, text, profile, jobs, true);
-                    owned += out.counters.miss("owned");
+                    owned += out.counters.miss("owned") + out.counters.uncached_owned;
                     verified += out.counters.elaborated_verified;
                 }
-                // Each body a verifying cold build owns, once, after its
-                // last lowering.
+                // Each cached or supplied body a cold build owns, once,
+                // after its last lowering. Supplied glue and exclusive
+                // copies have no separate Owned cache lookup.
                 assert_eq!(verified, owned, "{profile:?} at {jobs:?} jobs");
                 made += owned;
             }
@@ -111,6 +112,10 @@ mod owned_cache_tests {
                 for text in PROGRAMS {
                     let out = verified_build(&warm, text, profile, jobs, true);
                     assert_eq!(out.counters.misses.get("owned"), None);
+                    assert_eq!(
+                        out.counters.elaborated_verified, out.counters.uncached_owned,
+                        "a warm build verifies only freshly supplied ownership forms"
+                    );
                     hits += out.counters.hit("owned");
                     checked += out.counters.stored_verified;
                 }
@@ -139,7 +144,7 @@ mod owned_cache_tests {
                         ..Packages::default()
                     };
                     let out = build_on(&MemoryStore::default(), text, &packages, jobs);
-                    let owned = out.counters.miss("owned");
+                    let owned = out.counters.miss("owned") + out.counters.uncached_owned;
                     let verifies = checked || verify_own || cfg!(debug_assertions);
                     assert!(owned > 0);
                     assert_eq!(

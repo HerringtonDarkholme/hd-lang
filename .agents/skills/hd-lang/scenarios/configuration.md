@@ -13,7 +13,7 @@ by one.
 
 ```hd
 use std.encoding.{Deserialize, Serialize}
-use std.encoding.json.{JsonError, decode, encode, encode_pretty}
+use std.encoding.json.{JsonError, JsonWriteError, decode, encode, encode_pretty}
 use std.fs.{FsError, FsRead, FsWrite, MemoryFs, read_text, stat, write_text}
 use std.host.{Env, HostError, ScriptedEnv, env_decode}
 use std.path.Path
@@ -47,6 +47,8 @@ pub enum ConfigError:
     Read(@from error: FsError)
     @error("the config file is not valid JSON: $error")
     Parse(@from error: JsonError)
+    @error("cannot write the config file: $error")
+    Write(@from error: JsonWriteError)
     @error("$error")
     Environment(@from error: HostError)
     @error("$error")
@@ -72,7 +74,7 @@ fn load!(path: Path) -> Result[Config, ConfigError] $ FsRead + Env:
     .Ok(config.validated()?)                    # the rules on the fields
 
 fn save!(path: Path, config: Config) -> Result[void, ConfigError] $ FsWrite:
-    write_text!(path, encode_pretty(config))?
+    write_text!(path, encode_pretty(config)?)?
     .Ok(())
 
 pub fn main!() -> Result[void, ConfigError] $ Console + FsRead + Env:
@@ -119,7 +121,7 @@ tests:
 
     # Any value, not one example: what is encoded decodes to the same value.
     it_prop("every config survives encode and decode", prop=fn!(config: Config):
-        assert_equal(decode::[Config](encode(config)).ok(), .Some(config))
+        assert_equal(decode::[Config](encode(config).expect("derived config writes")).ok(), .Some(config))
     )
 ```
 

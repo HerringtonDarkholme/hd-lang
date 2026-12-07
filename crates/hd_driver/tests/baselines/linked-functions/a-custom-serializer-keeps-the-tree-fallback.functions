@@ -2,21 +2,30 @@
 std/console/println#0 [string]
 std/rt.alloc/class_of#0
 std/encoding.json/escape_text#0
+std/encoding.json/impl[P < TextPolicy] TextWriter[P].new#0 [std.encoding.json.ObservedText]
 std/encoding.json/impl Serializer for JsonWriter.int#0
+std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].int#0 [std.encoding.json.ObservedText]
 std/rt.alloc/init_classes#0
+std/encoding.json/impl[P < TextPolicy] TextWriter[P].spaced_key#0 [std.encoding.json.ObservedText]
+std/encoding.json/impl JsonWriter.finish#0
+std/rt.alloc/metadata#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].take#0 [u8]
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/encoding.json/push_quoted#0
-std/encoding.json/impl TextWriter.spaced_key#0
+std/encoding.json/impl[P < TextPolicy] TextWriter[P].add_key#0 [std.encoding.json.ObservedText]
+std/rt.alloc/alloc_class#0
 std/encoding.json/impl Display for Json.to_string#0
+std/encoding.json/impl JsonWriter.commit_value#0
 std/rt.alloc/release_acyclic#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 std/encoding.json/push_escaped#0
 std/float_text_internal/shortest#0
 std/rt.alloc/block_of#0
 app/main/main#0
+std/encoding.json/impl JsonWriter.fail#0
 std/encoding.json/encode_fallback#0 [app.main.Odd]
+std/encoding.json/impl JsonWriter.start_value#0
 std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/float_text_internal/pow5#0
@@ -26,17 +35,24 @@ app/main/impl Serialize for Odd.serialize#0 [std.encoding.json.JsonWriter]
 std/rt.bytes/impl TextSink for TextRoom.append_signed#0
 std/encoding.json/render#0
 std/encoding.json/encode#0 [app.main.Odd]
+std/encoding.json/enum_tagging#0
 std/float_text_internal/f64_text#0
 std/text/impl StringBuilder.push#0
 std/text/impl string.repeat#0
+std/meta/impl Facts.find#0 [std.encoding.serde.EnumTagging]
 std/rt.alloc/unlink#0
+std/encoding.json/JsonWriter.error#0
 std/rt.alloc/retain#0
 std/float_text_internal/display#0
 std/float_text_internal/pow5_divides#0
+std/encoding.json/error Display for JsonWriteError.to_string#0
 std/iter/impl[T] Iterator[T] for ListIter[T].next#0 [std.encoding.json.ObjectEntry]
-std/encoding.json/impl Serializer for TextWriter.int#0
+std/encoding.json/JsonWriter.inline_cache#0
 std/rt.alloc/reclaim#0
+std/encoding.json/impl[P < TextPolicy] TextWriter[P].finish#0 [std.encoding.json.ObservedText]
+std/encoding.json/impl JsonWriter.container_path#0
 std/rt.alloc/claim#0
+app/main/impl Serialize for Odd.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.ObservedText]]
 std/float_text_internal/mul_wide#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/retain_known#0
@@ -44,12 +60,16 @@ std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/rt.bytes/impl TextRoom.grow#0
 std/rt.alloc/extend#0
+std/encoding.json/impl[P < TextPolicy] TextWriter[P].start#0 [std.encoding.json.ObservedText]
 std/float_text_internal/mul_shift#0
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
 std/encoding.json/to_json#0 [app.main.Odd]
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
+std/rt.bytes/unsigned_width#0
+std/format/impl Display for string.write#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].grow#0 [u8]
+std/text/impl StringBuilder.reserve#0
 std/rt.bytes/impl TextSink for TextRoom.append_unsigned#0
 std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
@@ -58,31 +78,35 @@ std/encoding.json/line_break#0
 std/format/Display.write#0 [std.encoding.json.Json]
 std/text/impl StringBuilder.build#0
 std/rt.alloc/release_known_acyclic#0
+std/rt.bytes/impl TextBuffer.new#0
 std/float_text_internal/put_digits#0
 std/float_text_internal/put_zeros#0
-std/encoding.json/impl TextWriter.add_key#0
 std/encoding.json/key_print#0
-std/encoding.json/impl TextWriter.give_up#0
 std/encoding.json/impl JsonWriter.put#0
-std/encoding.json/impl TextWriter.finish#0
-app/main/impl Serialize for Odd.serialize#0 [std.encoding.json.TextWriter]
+std/encoding.json/impl[P < TextPolicy] TextWriter[P].give_up#0 [std.encoding.json.ObservedText]
+std/result/expect_failed#0
 std/encoding.json/impl JsonObject.len#0
-std/encoding.json/impl TextWriter.start#0
 std/rt.alloc/take#0
 std/rt.cycle/init.init#0
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriter]
-std/rt.alloc/release_value#0 [std.encoding.json.TextWriter]
+std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
+std/rt.alloc/release_value#0 [std.encoding.serde.EnumTagging]
+std/rt.alloc/retain_value#0 [std.encoding.serde.EnumTagging]
+std/rt.alloc/release_value#0 [std.encoding.serde.EnumTagging?]
+std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.ObservedText]]
 std/rt.alloc/release_value#0 [(string, std.encoding.json.Json)?]
 std/rt.alloc/release_value#0 [std.encoding.json.ObjectEntry]
 std/rt.alloc/retain_value#0 [std.encoding.json.ObjectEntry]
 std/rt.alloc/release_value#0 [std.encoding.json.ObjectEntry?]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
-std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [std.encoding.json.Json]
 std/rt.alloc/retain_value#0 [std.encoding.json.Json]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
+std/rt.alloc/release_value#0 [std.encoding.json.JsonWriteError]
+std/rt.alloc/retain_value#0 [std.encoding.json.JsonWriteError]
+std/rt.alloc/release_value#0 [Result[(), std.encoding.json.JsonWriteError]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_fill/0/0
@@ -103,6 +127,9 @@ rt:panic_str
 rt:panic_with
 rt:to_buf
 rt:new
+rt:new/class-3
+rt:alloc_class/3
+rt:free_class_loaded
 rt:str
 rt:release_ref#0
 rt:release_drain
@@ -127,6 +154,8 @@ rt:list_grow#0
 rt:list_grow#1
 rt:list_grow#2
 rt:list_grow#3
+rt:dyn_slot
+rt:type_info
 rt:str_from_bytes
 rt:str_append
 rt:fmt_u64

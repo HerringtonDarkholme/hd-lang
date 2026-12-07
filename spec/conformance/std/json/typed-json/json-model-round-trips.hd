@@ -169,7 +169,7 @@ fn renamed_text(value: Renamed) -> string:
     "{" + fields.join(",") + "}"
 
 fn check[T < Serialize & Deserialize & Eq & Debug](value: T, expected: string) -> void:
-    text := encode(value)
+    text := encode(value).expect("JSON value is writable")
     assert_equal(text, expected, reason="encoding agrees with the independent text model")
     assert_equal(
         decode::[T](text),
@@ -274,7 +274,7 @@ tests:
             optional_label: raw.optional_label,
             cached: 7,
         }
-        text := encode(raw)
+        text := encode(raw).expect("JSON value is writable")
         assert_equal(
             text,
             renamed_text(raw),

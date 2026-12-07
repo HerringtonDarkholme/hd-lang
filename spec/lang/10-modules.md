@@ -2733,12 +2733,13 @@ pub trait Vault:  # a host capability of the selected runtime profile
 1. r[module.boundary.out] A value of a struct type with a field that is not `pub` crosses a boundary out of hd only when the type implements `std.encoding.Serialize`.
 2. r[module.boundary.in] Such a value crosses a boundary into hd only when the type implements `std.encoding.Deserialize`.
 3. r[module.boundary.serialize.exact] A value of a type that implements `std.encoding.Serialize` crosses out of hd as exactly what its `serialize` writes: private fields the implementation does not write do not cross.
-4. r[module.boundary.deserialize.exact] A value crosses into hd only as built by its type's `std.encoding.Deserialize` implementation; a `deserialize` error is a `host-contract` panic the caller sees.
-5. r[module.boundary.deserialize.no-dyn] Deserialization at a boundary never selects a type from the data: the target type comes from the signature.
-6. r[module.boundary.public] A struct type whose fields are all `pub` crosses in either direction without either trait. An enum's payloads have no visibility, so they need neither trait.
-7. r[module.boundary.direction] A registered function's arguments cross into hd, and its result crosses out. A host capability method's arguments cross out of hd, and its result crosses in.
-8. r[module.boundary.error] A boundary signature whose type, or a type inside it, would cross without the trait its direction needs is an error, reported at that signature. Error: `boundary-private-field`.
-9. r[module.boundary.not-safe.error] A host capability method signature whose type, or a type inside it, is not boundary-safe is an error, reported at that signature.
+4. r[module.boundary.serialize.failure] If a value's serialization fails at a boundary, the caller sees a `host-contract` panic.
+5. r[module.boundary.deserialize.exact] A value crosses into hd only as built by its type's `std.encoding.Deserialize` implementation; a `deserialize` error is a `host-contract` panic the caller sees.
+6. r[module.boundary.deserialize.no-dyn] Deserialization at a boundary never selects a type from the data: the target type comes from the signature.
+7. r[module.boundary.public] A struct type whose fields are all `pub` crosses in either direction without either trait. An enum's payloads have no visibility, so they need neither trait.
+8. r[module.boundary.direction] A registered function's arguments cross into hd, and its result crosses out. A host capability method's arguments cross out of hd, and its result crosses in.
+9. r[module.boundary.error] A boundary signature whose type, or a type inside it, would cross without the trait its direction needs is an error, reported at that signature. Error: `boundary-private-field`.
+10. r[module.boundary.not-safe.error] A host capability method signature whose type, or a type inside it, is not boundary-safe is an error, reported at that signature.
 
    Such types are a function or closure type, a suspension, and a provider context `$.Context[$ Row]` (its requirement bindings are no data, by [`module.boundary.rows`](#r-module.boundary.rows)). They also include `never` anywhere but the method's whole result, and a local reference `&T` to anything but a host handle. A union is not boundary-safe when one of its members is not. So is any trait value an argument passes to the host, and a returned trait value of a std trait that is not a host handle trait. Error: `boundary-not-safe`.
 

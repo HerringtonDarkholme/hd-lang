@@ -499,7 +499,9 @@ fn contract_panic(category: string, message: string) -> never:
     panic("intrinsic")
 
 fn host_encode[T < Serialize](value: T) -> string:
-    encode(value)
+    match encode(value):
+        .Ok(text) => text
+        .Err(_) => contract_panic("host-contract", "a host boundary value does not serialize")
 
 fn host_decode[T < Deserialize](text: string) -> T:
     match decode::[T](text):
@@ -507,7 +509,10 @@ fn host_decode[T < Deserialize](text: string) -> T:
         .Err(_) => contract_panic("host-contract", "a host boundary value does not deserialize")
 
 fn package_encode[T < Serialize](value: T) -> string:
-    let mut pending: List[Json] = [to_json(value)]
+    initial := match to_json(value):
+        .Ok(json) => json
+        .Err(_) => contract_panic("host-contract", "a package host value does not serialize")
+    let mut pending: List[Json] = [initial]
     let mut tokens: List[Json] = []
     while !pending.is_empty():
         item := pending.pop().expect("pending value")
@@ -542,7 +547,10 @@ fn package_encode[T < Serialize](value: T) -> string:
                     key := keys[at]
                     pending.push(fields.get(key).expect("object key"))
                     pending.push(.Text(key))
-    encode(tokens)
+    match encode(tokens):
+        .Ok(text) => text
+        # ruled out: tokens contain only Json values, whose serialization is total.
+        .Err(_) => contract_panic("host-contract", "invalid package host tokens")
 
 fn package_decode[T < Deserialize](text: string) -> T:
     match package_read::[T](text):

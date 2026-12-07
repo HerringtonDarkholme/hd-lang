@@ -2520,7 +2520,9 @@ impl Env<'_> {
     /// first, as the checker roots its bodies' (`hd_tir::ir::root_places`).
     pub(super) fn owned_generated(&self, mut body: Body) -> StageResult<Body> {
         Self::root(&mut body, None);
-        Ok(self.own_passes(body, false)?.0)
+        let body = self.own_passes(body, false)?.0;
+        lock(&self.run.counters).uncached_owned += 1;
+        Ok(body)
     }
 }
 
@@ -3547,7 +3549,7 @@ impl Env<'_> {
     /// instance body (`hd_tir::ir::Body::instance`), which holds no
     /// generic form (invariant 24, checked with the passes' output by
     /// `hd_tir::ir::verify_owned`): a generic item's at its type arguments, a non-generic item's own
-    /// body with no copy. A generic item's own body stays checked.
+    /// body with no copy. A generic item's own body keeps its template mark.
     /// A facts body that names none of its owner's type parameters is
     /// not one: a generic function's facts body builds its decorators'
     /// values, and collection reaches it with no type arguments
@@ -3638,6 +3640,7 @@ impl Env<'_> {
         {
             plain.sub_flags[0] |= hd_tir::ir::sub_flags::EXCLUSIVE;
             let (excl, _, relies) = self.own_passes(plain, false)?;
+            lock(&self.run.counters).uncached_owned += 1;
             let relies = relies | self.forwarded_relies(&excl);
             if relies != 0 {
                 let copy = std::sync::Arc::new(excl);

@@ -367,19 +367,20 @@ Query pairs and URL-encoded bodies share one serde codec.
 
 ## Message Conversion Errors
 
-1. r[std-http.body-error.declaration] `BodyError` is an error enum with `Used`, `Json(error: JsonError)`, `Form(error: FormError)`, `TooLarge(limit: usize)` and `Streamed`.
+1. r[std-http.body-error.declaration.json-write] `BodyError` is an error enum with `Used`, `Json(error: JsonError)`, `JsonWrite(error: JsonWriteError)`, `Form(error: FormError)`, `TooLarge(limit: usize)` and `Streamed`.
 2. r[std-http.body-error.display-used] `BodyError.Used` displays `the body was already read`.
 3. r[std-http.body-error.display-json] `BodyError.Json(error)` displays `invalid JSON body: ERROR`, with the JSON error's Display text.
 4. r[std-http.body-error.display-form] `BodyError.Form(error)` displays `invalid form body: ERROR`, with the form error's Display text.
 5. r[std-http.body-error.display-too-large] `BodyError.TooLarge(limit)` displays `the body is longer than LIMIT bytes; read it with reader()`.
 6. r[std-http.body-error.display-streamed] `BodyError.Streamed` displays `the body is still streaming; read it with reader()`.
-7. r[std-http.body-error.traits] `BodyError` implements structural `Eq` and `Debug`.
-8. r[std-http.form-error.declaration] `FormError` is an error enum with `Unsupported(field: string)`, `Missing(field: string)` and `Invalid(field: string, text: string)`.
-9. r[std-http.form-error.display-unsupported] `FormError.Unsupported(field)` displays `field FIELD has no form encoding`.
-10. r[std-http.form-error.display-missing] `FormError.Missing(field)` displays `missing field FIELD`.
-11. r[std-http.form-error.display-invalid] `FormError.Invalid(field, text)` displays `field FIELD: cannot read TEXT`.
-12. r[std-http.form-error.traits] `FormError` implements structural `Eq` and `Debug`.
-15. r[std-http.url-error.into-http-encoding] `From[UrlError] for HttpError` maps every variant to `HttpError.InvalidUrl`, retaining its input text.
+7. r[std-http.body-error.display-json-write] `BodyError.JsonWrite(error)` displays `cannot write JSON body: ERROR`, with the write error's Display text.
+8. r[std-http.body-error.traits] `BodyError` implements structural `Eq` and `Debug`.
+9. r[std-http.form-error.declaration] `FormError` is an error enum with `Unsupported(field: string)`, `Missing(field: string)` and `Invalid(field: string, text: string)`.
+10. r[std-http.form-error.display-unsupported] `FormError.Unsupported(field)` displays `field FIELD has no form encoding`.
+11. r[std-http.form-error.display-missing] `FormError.Missing(field)` displays `missing field FIELD`.
+12. r[std-http.form-error.display-invalid] `FormError.Invalid(field, text)` displays `field FIELD: cannot read TEXT`.
+13. r[std-http.form-error.traits] `FormError` implements structural `Eq` and `Debug`.
+14. r[std-http.url-error.into-http-encoding] `From[UrlError] for HttpError` maps every variant to `HttpError.InvalidUrl`, retaining its input text.
 
 ## Parsed URLs
 
@@ -446,29 +447,30 @@ Message writers return changed values for chaining; readers borrow locally.
 3. r[std-http.request.post-value] `Request::post(url: Url) -> Request` returns `Request::new(.Post, url)`.
 4. r[std-http.message.writer-value] Every `set_*` message writer takes `mut self` and returns the changed message value.
 5. r[std-http.message.writer-detach] Replacing a message's body creates a fresh unread body without changing copies of the earlier message.
-6. r[std-http.message.set-json] Request and response `set_json[T < Serialize]` replace the body with UTF-8 bytes from `std.encoding.json.encode(value)`.
-7. r[std-http.message.json-once] `set_json` serializes its value once.
-8. r[std-http.message.json-content-type] `set_json` replaces `Content-Type` with `application/json`.
-9. r[std-http.message.set-text] Request and response `set_text(text: string)` replace the body with the text's UTF-8 bytes.
-10. r[std-http.message.text-content-type] `set_text` replaces `Content-Type` with `text/plain; charset=utf-8`.
-11. r[std-http.message.set-bytes] Request and response `set_bytes(bytes: List[u8])` replace the body without changing headers.
-12. r[std-http.message.set-header] Request and response `set_header(name: HeaderName, value: string)` delegate to `headers.set`.
-13. r[std-http.request.set-form] `Request.set_form[T < Serialize]` prepares the body using [Typed Query And Form Values](#typed-query-and-form-values).
-14. r[std-http.request.form-escaping] Form names and values encode UTF-8 bytes, keeping only ASCII letters, digits, `*`, `-`, `.`, and `_` unchanged.
-15. r[std-http.request.form-space] Form encoding writes a space as `+` and each remaining escaped byte as `%` followed by two uppercase hexadecimal digits.
-16. r[std-http.request.form-pairs] Form encoding joins each name and value with `=` and each pair with `&`.
-17. r[std-http.request.form-content-type-replace] `set_form` replaces `Content-Type` with `application/x-www-form-urlencoded`.
-18. r[std-http.request.form-preparation-error] A failed `set_form` retains its `FormError` in the new body instead of panicking.
-19. r[std-http.request.form-error-read] Reading or sending that body returns `BodyError.Form(error)` through the corresponding result type.
-20. r[std-http.request.set-query] `Request.set_query_as[T < Serialize]` delegates to `url.set_query_as`.
-21. r[std-http.request.set-cookie] `Request.set_cookie(name: string, value: string)` delegates to `headers.set_request_cookie`.
-22. r[std-http.response.status-constructor] `Response::status(code: HttpStatus) -> Response` supplies that status and the other defaults.
-23. r[std-http.response.set-cookie] `Response.set_cookie(cookie: Cookie)` delegates to `headers.set_response_cookie`.
-24. r[std-http.request.send-borrowed] `Request.send!(&self, redirects: usize = 10) -> Result[Response, HttpError] $ Http` validates the request, then calls its covering provider.
-25. r[std-http.request.send-query-error] A pending query encoding failure returns `HttpError.Body(BodyError.Form(error))` before calling the provider.
-26. r[std-http.request.send-body-claim] Sending claims the body once, so another send or reader through any message copy returns `BodyError.Used`.
-27. r[std-http.request.send-validation-first] Header and URL validation failures leave the body unread.
-28. r[std-http.send.zero-redirects-supported] With `redirects` zero, Node and Wasmtime providers return the first response without following or validating its `Location`.
+6. r[std-http.message.set-json.fallible] Request and response `set_json[T < Serialize]` replace the body with the UTF-8 bytes or stored error from `std.encoding.json.encode(value)`.
+7. r[std-http.message.json-write-error] Reading or sending a body prepared by a failed `set_json` returns `BodyError.JsonWrite(error)` through the corresponding result type.
+8. r[std-http.message.json-once] `set_json` serializes its value once.
+9. r[std-http.message.json-content-type] `set_json` replaces `Content-Type` with `application/json`.
+10. r[std-http.message.set-text] Request and response `set_text(text: string)` replace the body with the text's UTF-8 bytes.
+11. r[std-http.message.text-content-type] `set_text` replaces `Content-Type` with `text/plain; charset=utf-8`.
+12. r[std-http.message.set-bytes] Request and response `set_bytes(bytes: List[u8])` replace the body without changing headers.
+13. r[std-http.message.set-header] Request and response `set_header(name: HeaderName, value: string)` delegate to `headers.set`.
+14. r[std-http.request.set-form] `Request.set_form[T < Serialize]` prepares the body using [Typed Query And Form Values](#typed-query-and-form-values).
+15. r[std-http.request.form-escaping] Form names and values encode UTF-8 bytes, keeping only ASCII letters, digits, `*`, `-`, `.`, and `_` unchanged.
+16. r[std-http.request.form-space] Form encoding writes a space as `+` and each remaining escaped byte as `%` followed by two uppercase hexadecimal digits.
+17. r[std-http.request.form-pairs] Form encoding joins each name and value with `=` and each pair with `&`.
+18. r[std-http.request.form-content-type-replace] `set_form` replaces `Content-Type` with `application/x-www-form-urlencoded`.
+19. r[std-http.request.form-preparation-error] A failed `set_form` retains its `FormError` in the new body instead of panicking.
+20. r[std-http.request.form-error-read] Reading or sending that body returns `BodyError.Form(error)` through the corresponding result type.
+21. r[std-http.request.set-query] `Request.set_query_as[T < Serialize]` delegates to `url.set_query_as`.
+22. r[std-http.request.set-cookie] `Request.set_cookie(name: string, value: string)` delegates to `headers.set_request_cookie`.
+23. r[std-http.response.status-constructor] `Response::status(code: HttpStatus) -> Response` supplies that status and the other defaults.
+24. r[std-http.response.set-cookie] `Response.set_cookie(cookie: Cookie)` delegates to `headers.set_response_cookie`.
+25. r[std-http.request.send-borrowed] `Request.send!(&self, redirects: usize = 10) -> Result[Response, HttpError] $ Http` validates the request, then calls its covering provider.
+26. r[std-http.request.send-query-error] A pending query encoding failure returns `HttpError.Body(BodyError.Form(error))` before calling the provider.
+27. r[std-http.request.send-body-claim] Sending claims the body once, so another send or reader through any message copy returns `BodyError.Used`.
+28. r[std-http.request.send-validation-first] Header and URL validation failures leave the body unread.
+29. r[std-http.send.zero-redirects-supported] With `redirects` zero, Node and Wasmtime providers return the first response without following or validating its `Location`.
 
 > **Why.** Local borrows permit reading messages without copying fields.
 > Copies share consumption, while a value writer detaches its replacement body.

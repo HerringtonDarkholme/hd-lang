@@ -711,7 +711,7 @@ See also: [Decode Errors](encoding.md#decode-errors),
 whole milliseconds, and `Timestamp` as its RFC 3339 text:
 
 ```text
-use std.encoding.json.encode
+use std.encoding.json.{encode, JsonWriteError}
 use std.encoding.{Serialize, Deserialize}
 use std.time.{Duration, Timestamp}
 
@@ -721,7 +721,7 @@ struct Lease:
     granted_at: Timestamp
     term: Duration
 
-fn record(lease: Lease) -> string:
+fn record(lease: Lease) -> Result[string, JsonWriteError]:
     encode(lease)  # {"holder":"ada","granted_at":"2023-11-14T22:13:20Z","term":30000}
 ```
 

@@ -1,0 +1,110 @@
+# test: inline value and call errors agree across tree, compact and pretty JSON
+# Spec std/json Write Errors: std-json.write-error.equivalence, std-json.write-error.first,
+# std-json.write-error.flatten, std-json.write-error.declaration, std-json.write-error.traits,
+# std-json.write-error.duplicate-display, std-json.write-error.tagged-display,
+# std-json.write-error.flatten-display, std-json.write-error.call-display,
+# std-serde.model.inline-output-path,
+# std-serde.inline.path-enter, std-serde.inline.path-leave, std-serde.inline.flatten-error-hook.
+use std.encoding.{Serialize, Serializer, flatten, tag}
+use std.encoding.json.{JsonWriteError, encode, encode_pretty, to_json}
+use std.meta.{Facts, VariantInfo, SelfRef}
+use std.testing.assert_equal
+
+@derive(Serialize)
+struct Flat[T]:
+    @flatten()
+    bad: T
+
+@derive(Serialize)
+struct Outer[T]:
+    outer: T
+
+@derive(Serialize)
+struct Named[T]:
+    visible: T
+
+@derive(Serialize)
+@tag("tag", content="payload")
+enum Adjacent[T]:
+    Value(T)
+
+fn error_for[T < Serialize](value: T, expected: JsonWriteError) -> void:
+    assert_equal(to_json(value).err(), .Some(expected), reason="tree error")
+    assert_equal(encode(value).err(), .Some(expected), reason="compact error")
+    assert_equal(encode_pretty(value).err(), .Some(expected), reason="pretty error")
+
+enum BadCalls:
+    Empty
+    DoubleNull
+    WrongEnd
+    Unfinished
+    WrongDataEnd
+
+fn info() -> VariantInfo:
+    VariantInfo {
+        name: "Row",
+        index: 0,
+        facts: Facts { items: [] },
+        doc: .None,
+        of_data: true,
+        shared: [],
+        self_ref: SelfRef.Absent,
+    }
+
+impl Serialize for BadCalls:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+        match self:
+            .Empty => pass
+            .DoubleNull =>
+                _ := out.null()
+                _ := out.null()
+            .WrongEnd =>
+                _ := out.begin_map(0)
+                _ := out.end_list()
+            .Unfinished => _ := out.begin_map(0)
+            .WrongDataEnd =>
+                _ := out.begin_data(Facts { items: [] }, &info())
+                _ := out.end_variant()
+        .Ok(())
+
+tests:
+    it("scalar and list flatten errors carry the source member after the wire prefix"):
+        error_for(Outer { outer: Flat { bad: +7 } }, .InvalidFlatten("\$.outer: bad"))
+        error_for(Outer { outer: Flat { bad: [+1, 2] } }, .InvalidFlatten("\$.outer: bad"))
+        error_for(Flat { bad: "text" }, .InvalidFlatten("\$: bad"))
+        error_for([Flat { bad: true }], .InvalidFlatten("\$[0]: bad"))
+        error_for({ "item": Flat { bad: +1 } }, .InvalidFlatten("\$.item: bad"))
+        error_for(Adjacent.Value(Flat { bad: +1 }), .InvalidFlatten("\$.payload: bad"))
+        error := JsonWriteError.InvalidFlatten("\$.outer: bad")
+        assert_equal(error.to_string(), "\$.outer: bad: can only flatten structs and maps")
+
+    it("nested suppressed boundaries retain model names and visible children reset the prefix"):
+        error_for(
+            Outer { outer: Flat { bad: Flat { bad: +1 } } },
+            .InvalidFlatten("\$.outer: bad: bad"),
+        )
+        error_for(
+            Flat { bad: Named { visible: Flat { bad: +1 } } },
+            .InvalidFlatten("\$.visible: bad"),
+        )
+
+    it("suppressed inline frames still validate every end and completion"):
+        error_for(Flat { bad: BadCalls.Empty }, .InvalidCall("\$", "one root value"))
+        error_for(Flat { bad: BadCalls.DoubleNull }, .InvalidCall("\$", "one root value"))
+        error_for(Flat { bad: BadCalls.WrongEnd }, .InvalidCall("\$", "end_map"))
+        error_for(Flat { bad: BadCalls.Unfinished }, .InvalidCall("\$", "end_map"))
+        error_for(Flat { bad: BadCalls.WrongDataEnd }, .InvalidCall("\$", "end_data"))
+
+    it("write-error Display retains the typed case and its path"):
+        assert_equal(
+            JsonWriteError.DuplicateKey("\$.name").to_string(),
+            "duplicate JSON key at \$.name",
+        )
+        assert_equal(
+            JsonWriteError.InvalidTaggedPayload("\$[1]").to_string(),
+            "internally tagged payload must write an object at \$[1]",
+        )
+        assert_equal(
+            JsonWriteError.InvalidCall("\$", "end_map").to_string(),
+            "invalid serialization call at \$: expected end_map",
+        )

@@ -1,0 +1,19 @@
+# test: a failed serialization at a host boundary is a host-contract panic
+# Spec Modules, Private Fields At A Boundary: module.boundary.serialize.failure.
+# fixture-runtime-profile: serde-vault
+use std.encoding.{Serialize, Serializer, Deserialize}
+
+@derive(Deserialize)
+pub struct Token:
+    pub owner: string
+    secret: i64
+
+impl Serialize for Token:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+        out.end_map()
+
+pub trait Vault:
+    fn keep(self, token: Token) -> Token
+
+pub fn main() -> void $ Vault:
+    _ := $.use(Vault).keep(Token { owner: "ada", secret: 42 }) # panic: host-contract

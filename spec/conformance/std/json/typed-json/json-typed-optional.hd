@@ -20,12 +20,20 @@ tests:
     it(".None encodes as null, and the key is kept"):
         profile := Profile { name: "Ada", nickname: .None, extra: Json.Null }
         assert_equal(
-            encode(profile),
+            encode(profile).expect("JSON value is writable"),
             "{\"name\":\"Ada\",\"nickname\":null,\"extra\":null}",
             reason="null members",
         )
-        assert_equal(encode::[i32?](.None), "null", reason="top-level none")
-        assert_equal(encode::[i32?](.Some(3)), "3", reason="a present value is its payload")
+        assert_equal(
+            encode::[i32?](.None).expect("JSON value is writable"),
+            "null",
+            reason="top-level none",
+        )
+        assert_equal(
+            encode::[i32?](.Some(3)).expect("JSON value is writable"),
+            "3",
+            reason="a present value is its payload",
+        )
 
     it("null and a missing key both decode as .None"):
         assert(
@@ -49,5 +57,10 @@ tests:
 
     it("Json encodes and decodes as itself"):
         match decode::[Json]("{\"b\":[null,false]}"):
-            .Ok(value) => assert_equal(encode(value), "{\"b\":[null,false]}", reason="identity")
+            .Ok(value) =>
+                assert_equal(
+                    encode(value).expect("JSON value is writable"),
+                    "{\"b\":[null,false]}",
+                    reason="identity",
+                )
             .Err(error) => panic("decode failed: $error")

@@ -7,7 +7,7 @@ type Choice = i32 | string
 tests:
     it("union serde uses positional single-payload cases"):
         let first: Choice = ._0(7)
-        decoded := match decode::[Choice](encode(first)):
+        decoded := match decode::[Choice](encode(first).expect("JSON value is writable")):
             .Ok(value) => value
             .Err(_) => panic("the encoded union must decode")
         assert_equal(decoded, first)

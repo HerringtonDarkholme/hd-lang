@@ -40,6 +40,19 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 - `std.encoding.ValueKind` adds `Bytes`; exhaustive matches must handle it.
   Ordinary `List[u8]` keeps its array representation. (#2836)
+- JSON `to_json`, `encode` and `encode_pretty` return `Result` with
+  `JsonWriteError` (#2858). Propagate with `?`, or handle the error before
+  using the value: `decode(encode(value)?)` replaces `decode(encode(value))`.
+  Duplicate keys, including internal-tag and rest collisions, are errors.
+  Handwritten serializers must write one complete value with matching
+  container ends and a fresh key before every object value. Previously
+  accepted malformed walks, including multiple roots with last-value wins,
+  stale keys and unfinished containers, now return `InvalidCall`.
+  Custom `Serializer.inline_output` overrides return `(output, inherit)`;
+  the default is `(self, false)`. Formats tracking flatten error paths use
+  balanced `enter_inline` and `leave_inline` hooks on their own path stack.
+  HTTP `set_json` remains fluent and stores write errors in the body;
+  sending or reading it returns `BodyError.JsonWrite`.
 
 - Remote object references expire at exactly ten minutes after their last call,
   as specified, rather than surviving until the next millisecond (#2853).

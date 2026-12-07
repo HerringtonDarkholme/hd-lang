@@ -640,7 +640,7 @@ jobs:
           package-manager-cache: false
 
       - name: Set up hd tools
-        if: matrix.shard == 'cli and host'
+        if: matrix.shard != 'driver workloads'
         uses: HerringtonDarkholme/setup-hd@v1
         with:
           version: v0.0.8
@@ -932,6 +932,12 @@ jobs:
             panic_frames:: property_tests:: spread_position:: test_bodies:: tests_block_items::
             work_report::
         run: |
+          # Cargo prepends target/release to PATH for Windows DLL lookup.
+          # Resolve stage0 before Cargo starts, so its tests cannot select
+          # the compiler under test for the pinned repository tools.
+          # cost: one PATH lookup per host job, independent of test count.
+          HD="$(command -v "$HD")"
+          export HD
           args=()
           if [ "$FULL" != true ]; then
             for module in $SHARED; do args+=(--skip "$module"); done

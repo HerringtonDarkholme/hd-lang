@@ -1,0 +1,270 @@
+# Writer-local static key metadata. Definitions are loaded once per type/view;
+# SCCs share one immutable key set, so recursive flattened types terminate.
+use std.rt.{address_of}
+
+pub type InlineFactory = fn(usize?) -> (InlineShape?)
+
+pub struct InlineFields:
+    pub names: List[string]
+    pub children: List[InlineFactory]
+
+pub struct InlineShape:
+    pub id: usize
+    pub variant: usize?
+    pub build: fn(usize?) -> InlineFields
+
+type Key = (usize, usize?)
+
+struct Node:
+    shape: InlineShape
+    names: List[string]
+    edges: List[usize]
+    ready: (*Map[string, bool])?
+
+pub struct InlineCache:
+    finished: Map[Key, *Map[string, bool]]
+    empty: *Map[string, bool]
+    definitions: usize
+    links: usize
+
+impl InlineCache:
+    pub fn new() -> InlineCache:
+        InlineCache { finished: {}, empty: box({}), definitions: 0, links: 0 }
+
+    pub fn keys(&mut self, factory: InlineFactory, variant: usize?) -> (*Map[string, bool])?:
+        root := match factory(variant):
+            .Some(root) => root
+            .None => return .None
+        root_key := (root.id, root.variant)
+        if (found := self.finished.get(root_key)).is_some():
+            return found
+        let mut ids: Map[Key, usize] = { root_key: 0 }
+        let mut nodes: List[Node] = [Node { shape: root, names: [], edges: [], ready: .None }]
+        # cost: each newly reached definition is loaded once and each schema
+        # edge once. Function work items stand in for native recursion.
+        let at: usize = 0
+        while at < nodes.len():
+            shape := nodes[at].shape
+            key := (shape.id, shape.variant)
+            match self.finished.get(key):
+                .Some(ready) => nodes[at].ready = .Some(ready)
+                .None =>
+                    fields := (shape.build)(shape.variant)
+                    self.definitions += 1
+                    let mut edges: List[usize] = []
+                    for child in fields.children:
+                        self.links += 1
+                        match child(.None):
+                            .Some(child) =>
+                                key := (child.id, child.variant)
+                                index := match ids.get(key):
+                                    .Some(index) => index
+                                    .None =>
+                                        next := nodes.len()
+                                        ids[key] = next
+                                        nodes.push(
+                                            Node {
+                                                shape: child,
+                                                names: [],
+                                                edges: [],
+                                                ready: .None,
+                                            },
+                                        )
+                                        next
+                                edges.push(index)
+                            .None => pass
+                    nodes[at].names = fields.names
+                    nodes[at].edges = edges
+            at += 1
+        components := schema_components(&nodes)
+        let mut resolved: List[*Map[string, bool]] = []
+        for _ in components.groups:
+            resolved.push(self.empty)
+        # Kosaraju numbers components in source-to-sink order. Every outgoing
+        # component is therefore resolved before this reverse pass visits it.
+        let group = components.groups.len()
+        while group > 0:
+            group -= 1
+            let mut candidates: List[*Map[string, bool]] = []
+            let mut seen: Map[usize, bool] = {}
+            let largest = self.empty
+            for node in components.groups[group]:
+                match nodes[node].ready:
+                    .Some(ready) =>
+                        if seen.get(address_of(&*ready)).is_none():
+                            seen[address_of(&*ready)] = true
+                            candidates.push(ready)
+                            if ready.len() > largest.len():
+                                largest = ready
+                    .None => pass
+                for child in nodes[node].edges:
+                    target := components.of[child]
+                    if target != group:
+                        keys := resolved[target]
+                        if seen.get(address_of(&*keys)).is_none():
+                            seen[address_of(&*keys)] = true
+                            candidates.push(keys)
+                            if keys.len() > largest.len():
+                                largest = keys
+            # Reuse the largest child set. COW copies it only if this component
+            # adds a key; empty forwarding chains share the exact same set.
+            let mut names = *largest
+            let changed = false
+            for node in components.groups[group]:
+                for name in nodes[node].names:
+                    if names.get(name).is_none():
+                        names[name] = true
+                        changed = true
+            for keys in candidates:
+                if keys is largest:
+                    continue
+                for (name, _present) in *keys:
+                    if names.get(*name).is_none():
+                        names[*name] = true
+                        changed = true
+            let result: *Map[string, bool] = if changed: box(names) else: largest
+            resolved[group] = result
+            for node in components.groups[group]:
+                shape := nodes[node].shape
+                self.finished[(shape.id, shape.variant)] = result
+        self.finished.get(root_key)
+
+struct Components:
+    groups: List[List[usize]]
+    of: List[usize]
+
+# cost: two iterative graph passes, O(V + E) work and storage. Each DFS
+# stack has at most V frames; no schema depth consumes the native stack.
+fn schema_components(nodes: &List[Node]) -> Components:
+    let mut reverse: List[List[usize]] = []
+    let mut visited: List[bool] = []
+    for _ in nodes:
+        reverse.push([])
+        visited.push(false)
+    for node in 0..nodes.len():
+        for child in nodes[node].edges:
+            reverse[child].push(node)
+    let mut order: List[usize] = []
+    let mut frames: List[(usize, usize)] = []
+    for root in 0..nodes.len():
+        if visited[root]:
+            continue
+        visited[root] = true
+        frames.push((root, 0))
+        while !frames.is_empty():
+            last := frames.len() - 1
+            node := frames[last]._0
+            edge := frames[last]._1
+            if edge == nodes[node].edges.len():
+                _ := frames.pop()
+                order.push(node)
+            else:
+                frames[last]._1 += 1
+                child := nodes[node].edges[edge]
+                if !visited[child]:
+                    visited[child] = true
+                    frames.push((child, 0))
+    let mut groups: List[List[usize]] = []
+    let mut of: List[usize] = []
+    let mut assigned: List[bool] = []
+    for _ in nodes:
+        of.push(0)
+        assigned.push(false)
+    let mut stack: List[usize] = []
+    let at = order.len()
+    while at > 0:
+        at -= 1
+        root := order[at]
+        if assigned[root]:
+            continue
+        group := groups.len()
+        let mut members: List[usize] = []
+        assigned[root] = true
+        of[root] = group
+        stack.push(root)
+        while !stack.is_empty():
+            node := stack[stack.len() - 1]
+            _ := stack.pop()
+            members.push(node)
+            for parent in reverse[node]:
+                if !assigned[parent]:
+                    assigned[parent] = true
+                    of[parent] = group
+                    stack.push(parent)
+        groups.push(members)
+    Components { groups, of }
+
+# Generated metadata shapes test work, independently of serialization values.
+fn test_chain_shape(level: usize?) -> InlineShape?:
+    .Some(InlineShape { id: 1, variant: level, build: test_chain_fields })
+
+fn test_chain_fields(level: usize?) -> InlineFields:
+    depth := level.unwrap_or(0)
+    if depth == 0:
+        let mut names: List[string] = []
+        for key in 0..1000:
+            names.push("k$key")
+        return InlineFields { names, children: [] }
+    InlineFields {
+        names: [],
+        children: [fn(_variant: usize?) -> InlineShape?: test_chain_shape(.Some(depth - 1))]
+    }
+
+fn test_star_shape(index: usize?) -> InlineShape?:
+    .Some(InlineShape { id: 9, variant: index, build: test_star_fields })
+
+fn test_star_fields(index: usize?) -> InlineFields:
+    value := index.unwrap_or(0)
+    if value != 0:
+        return InlineFields { names: ["k$value"], children: [] }
+    let mut children: List[InlineFactory] = []
+    for next in 1..1001:
+        children.push(fn(_variant: usize?) -> InlineShape?: test_star_shape(.Some(next)))
+    InlineFields { names: [], children }
+
+fn test_a_shape(variant: usize?) -> InlineShape?:
+    .Some(InlineShape { id: 2, variant: .None, build: test_a_fields })
+
+fn test_b_shape(variant: usize?) -> InlineShape?:
+    .Some(InlineShape { id: 3, variant: .None, build: test_b_fields })
+
+fn test_a_fields(variant: usize?) -> InlineFields:
+    InlineFields { names: ["a"], children: [test_b_shape] }
+
+fn test_b_fields(variant: usize?) -> InlineFields:
+    InlineFields { names: ["b"], children: [test_a_shape] }
+
+tests:
+    it("static keys load once at width 1000 and depth 20"):
+        let mut cache = InlineCache::new()
+        deepest := cache.keys(test_chain_shape, .Some(20)).expect("known chain")
+        assert_equal(deepest.len(), 1000)
+        assert_equal(cache.definitions, 21)
+        assert_equal(cache.links, 20)
+        for _ in 0..100:
+            cached := cache.keys(test_chain_shape, .Some(10)).expect("known child")
+            assert(cached is deepest, reason="empty forwarding components share the set")
+        assert_equal(cache.definitions, 21)
+        assert_equal(cache.links, 20)
+
+    it("a thousand schema children are visited once and later values add no work"):
+        let mut cache = InlineCache::new()
+        keys := cache.keys(test_star_shape, .Some(0)).expect("known star")
+        assert_equal(keys.len(), 1000)
+        assert_equal(cache.definitions, 1001)
+        assert_equal(cache.links, 1000)
+        for _ in 0..100:
+            _ := cache.keys(test_star_shape, .Some(0))
+        assert_equal(cache.definitions, 1001)
+        assert_equal(cache.links, 1000)
+
+    it("mutually recursive shapes share the complete component key set"):
+        let mut cache = InlineCache::new()
+        a := cache.keys(test_a_shape, .None).expect("known a")
+        b := cache.keys(test_b_shape, .None).expect("known b")
+        assert(a is b)
+        assert_equal(a.len(), 2)
+        assert_equal(a.get("a"), .Some(true))
+        assert_equal(a.get("b"), .Some(true))
+        assert_equal(cache.definitions, 2)
+        assert_equal(cache.links, 2)

@@ -17,18 +17,22 @@ tests:
 
     it("a path field writes its text as written"):
         assert_equal(
-            encode(report()),
+            encode(report()).expect("JSON value is writable"),
             "{\"path\":\"./notes/../日記 café.txt\",\"backup\":\"C:\\\\tmp\\\\a b\"}",
             reason="field and optional field",
         )
         assert_equal(
-            encode(Report { path: Path(""), backup: .None }),
+            encode(Report { path: Path(""), backup: .None }).expect("JSON value is writable"),
             "{\"path\":\"\",\"backup\":null}",
             reason="empty path, no backup",
         )
 
     it("a path field reads back what it wrote"):
-        assert_equal(decode::[Report](encode(report())), .Ok(report()), reason="round trip")
+        assert_equal(
+            decode::[Report](encode(report()).expect("JSON value is writable")),
+            .Ok(report()),
+            reason="round trip",
+        )
         assert_equal(decode::[Path]("\"a//b/./c\""), .Ok(Path("a//b/./c")), reason="not normalized")
 
     it("a value that is not text names Path"):

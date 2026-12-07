@@ -265,7 +265,7 @@ fn dashboard!(
     let mut client = Client::with_jar(load_jar!(path))
     page := fetch_page!(&mut client, api)?
     client.jar.clear_expired($.use(Clock).now())
-    write_text!(path, encode(client.jar))?
+    write_text!(path, encode(client.jar).expect("JSON value is writable"))?
     .Ok(page)
 
 # The same jar by hand, with a plain send!: fill, send, store.

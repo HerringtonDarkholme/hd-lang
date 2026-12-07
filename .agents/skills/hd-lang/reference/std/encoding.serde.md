@@ -31,6 +31,9 @@ Format-neutral serialization: data kinds, field facts, and derive templates.
 - [`Deserializer`](#Deserializer): The format side of reading: it offers a value's parts, or fails with an error of its own type.
 - [`inline_kind`](#inline_kind)
 - [`has_inline`](#has_inline)
+- [`InlineFactory`](spec/std/serde.md): re-export of `std.encoding.inline_keys.InlineFactory`
+- [`InlineFields`](spec/std/serde.md): re-export of `std.encoding.inline_keys.InlineFields`
+- [`InlineShape`](spec/std/serde.md): re-export of `std.encoding.inline_keys.InlineShape`
 
 <a id="Rename"></a>
 ## `Rename`
@@ -244,6 +247,8 @@ pub trait Serialize < ?Copy:
     ) -> Result[void, W::Error]
     fn is_absent(&self) -> bool
     fn regular() -> bool
+    fn inline_shape[W < ?Copy & Serializer](variant: usize?) -> InlineShape?
+    fn inline_fields[W < ?Copy & Serializer](variant: usize?) -> InlineFields
 ```
 
 A type that can write itself to a `Serializer`; the compiler knows it for the boundary rule.
@@ -328,7 +333,17 @@ See [std-serde.regular](../../../spec/std/serde.md#r-std-serde.regular).
 ```hd
 pub trait Serializer < ?Copy:
     fn invalid(&mut self, expected: string) -> Self::Error
-    fn inline_output(&mut self) -> &mut dyn Serializer[Error = Self::Error]
+    fn inline_output(&mut self) -> (&mut dyn Serializer[Error = Self::Error], bool)
+    fn enter_inline(&mut self, member: string, inherit: bool) -> void
+    fn leave_inline(&mut self) -> void
+    fn invalid_flatten(&mut self) -> Self::Error
+    fn duplicate_key(&mut self, key: string) -> Self::Error
+    fn needs_inline_keys() -> bool
+    fn inline_keys(
+        &mut self,
+        factory: InlineFactory,
+        variant: usize?,
+    ) -> Result[(*Map[string, bool])?, Self::Error]
     type Error
     fn null(&mut self) -> Result[void, Self::Error]
     fn bool(&mut self, value: bool) -> Result[void, Self::Error]

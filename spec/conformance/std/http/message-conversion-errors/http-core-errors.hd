@@ -1,8 +1,9 @@
 # test: HTTP message conversion errors retain typed payloads and original input.
-# Spec: std-http.body-error.declaration, std-http.url-error.into-http-encoding.
+# Spec std-http.body-error.declaration.json-write, std-http.body-error.display-json-write.
+# Spec: std-http.body-error.declaration.json-write, std-http.url-error.into-http-encoding.
 use std.http.{BodyError, FormError, HttpError}
 use std.url.{UrlError}
-use std.encoding.json.JsonError
+use std.encoding.json.{JsonError, JsonWriteError}
 use std.convert.From
 
 tests:
@@ -22,6 +23,15 @@ tests:
         match error:
             .Json(found) => assert_equal(found, json, reason="typed JSON payload")
             _ => panic("JSON error variant")
+        write := JsonWriteError.DuplicateKey("\$.name")
+        assert_equal(
+            BodyError.JsonWrite(write).to_string(),
+            "cannot write JSON body: duplicate JSON key at \$.name",
+        )
+        assert_equal(
+            HttpError::from(BodyError.JsonWrite(write)),
+            HttpError.Body(BodyError.JsonWrite(write)),
+        )
         form := FormError.Invalid("age", "not-a-number")
         assert_equal(
             BodyError.Form(form).to_string(),

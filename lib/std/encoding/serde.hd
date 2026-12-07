@@ -7,6 +7,7 @@
 # (spec/std/json.md#typed-json) and the host boundary
 # (spec/lang/10-modules.md#r-module.boundary.out). The standard
 # implementations and the templates are spec/std/serde.md.
+pub use std.encoding.inline_keys.{InlineFactory, InlineFields, InlineShape}
 use std.meta.{annotate, cold, inline}
 use std.collections.Set
 use std.ops.Tuple
@@ -28,7 +29,7 @@ use std.meta.{
     Facts,
     skips,
 }
-use std.rt.{string_from_bytes}
+use std.rt.{string_from_bytes, address_of}
 
 ## A member's or variant's document name, independent of its hd source name.
 ## See [std-serde.rename.variant-fact](../../../spec/std/serde.md#r-std-serde.rename.variant-fact).
@@ -297,6 +298,13 @@ pub trait Serialize < ?Copy:
     fn regular() -> bool:
         false
 
+    # Static accepted keys, if the type has a derived record/enum view.
+    fn inline_shape[W < ?Copy & Serializer](variant: usize?) -> InlineShape?:
+        .None
+
+    fn inline_fields[W < ?Copy & Serializer](variant: usize?) -> InlineFields:
+        InlineFields { names: [], children: [] }
+
 # A value that opts in to be built by every format
 # (r-annot.serde.definition).
 ## A type that can read itself from a `Deserializer`; the compiler knows it for the boundary rule.
@@ -360,8 +368,34 @@ pub trait Serializer < ?Copy:
 
     # A nested inline adapter borrows this same output, not its parent adapter.
     # cost: one handoff; inline depth never adds a forwarding call per value.
-    fn inline_output(&mut self) -> &mut dyn Serializer[Error = Self::Error]:
-        self
+    fn inline_output(&mut self) -> (&mut dyn Serializer[Error = Self::Error], bool):
+        (self, false)
+
+    # Formats may track the active opaque model path on their own stack.
+    fn enter_inline(&mut self, member: string, inherit: bool) -> void:
+        pass
+
+    fn leave_inline(&mut self) -> void:
+        pass
+
+    fn invalid_flatten(&mut self) -> Self::Error:
+        self.invalid("can only flatten structs and maps")
+
+    fn duplicate_key(&mut self, key: string) -> Self::Error:
+        self.invalid("a unique object key")
+
+    # A static format choice keeps unused schema callbacks out of handles.
+    fn needs_inline_keys() -> bool:
+        false
+
+    # Formats which enforce static rest collisions opt in. Other formats
+    # retain their existing handling of keys without doing a metadata walk.
+    fn inline_keys(
+        &mut self,
+        factory: InlineFactory,
+        variant: usize?,
+    ) -> Result[(*Map[string, bool])?, Self::Error]:
+        .Ok(.None)
 
     type Error
     fn null(&mut self) -> Result[void, Self::Error]
@@ -547,6 +581,34 @@ pub trait Deserializer:
 # `serialize` for each included walked member, then `end_variant`
 # (r-std-serde.derive.serialize.data-and-enum-forms.inline).
 impl[T < ?Copy] Serialize for T by Structure:
+    fn inline_shape[W < ?Copy & Serializer](variant: usize?) -> InlineShape?:
+        let mut kind = InlineDataKind { data: false, id: 0 }
+        _ := T::describe(&mut kind)
+        .Some(
+            InlineShape {
+                id: kind.id,
+                variant: if kind.data: .None else: variant,
+                build: T::inline_fields::[W],
+            }
+        )
+
+    fn inline_fields[W < ?Copy & Serializer](variant: usize?) -> InlineFields:
+        let mut names = InlineFieldNames {
+            facts: T::facts(),
+            selected: variant,
+            mode: InlineMode.None,
+            names: [],
+        }
+        _ := T::describe(&mut names)
+        let mut children = InlineFieldChildren::[W] {
+            facts: T::facts(),
+            selected: variant,
+            mode: InlineMode.None,
+            children: [],
+        }
+        _ := T::describe(&mut children)
+        InlineFields { names: names.names, children: children.children }
+
     fn regular() -> bool:
         T::facts().items.is_empty() && T::describe(&mut RegularProbe {}).is_ok()
 
@@ -556,10 +618,14 @@ impl[T < ?Copy] Serialize for T by Structure:
             facts: T::facts(),
             form: VariantForm.Record,
             has_rest: false,
+            variant_index: 0,
         }
         Structure::walk(self, &mut walker)?
         if walker.has_rest:
-            let mut rest = RestWriter::[T, W] { out: &mut *walker.out }
+            let names: (*Map[string, bool])? = .None
+            if W::needs_inline_keys():
+                names = walker.out.inline_keys(T::inline_shape::[W], .Some(walker.variant_index))?
+            let mut rest = RestWriter::[T, W] { out: &mut *walker.out, names: names }
             Structure::walk(self, &mut rest)?
         match walker.form:
             .Data => walker.out.end_data()
@@ -567,6 +633,34 @@ impl[T < ?Copy] Serialize for T by Structure:
 
 # Union `Serialize`: the ordinary enum derivation over positional cases.
 impl[T < ?Copy & UnionType] Serialize for T by Structure:
+    fn inline_shape[W < ?Copy & Serializer](variant: usize?) -> InlineShape?:
+        let mut kind = InlineDataKind { data: false, id: 0 }
+        _ := T::describe(&mut kind)
+        .Some(
+            InlineShape {
+                id: kind.id,
+                variant: if kind.data: .None else: variant,
+                build: T::inline_fields::[W],
+            }
+        )
+
+    fn inline_fields[W < ?Copy & Serializer](variant: usize?) -> InlineFields:
+        let mut names = InlineFieldNames {
+            facts: T::facts(),
+            selected: variant,
+            mode: InlineMode.None,
+            names: [],
+        }
+        _ := T::describe(&mut names)
+        let mut children = InlineFieldChildren::[W] {
+            facts: T::facts(),
+            selected: variant,
+            mode: InlineMode.None,
+            children: [],
+        }
+        _ := T::describe(&mut children)
+        InlineFields { names: names.names, children: children.children }
+
     fn regular() -> bool:
         T::facts().items.is_empty() && T::describe(&mut RegularProbe {}).is_ok()
 
@@ -576,14 +670,104 @@ impl[T < ?Copy & UnionType] Serialize for T by Structure:
             facts: T::facts(),
             form: VariantForm.Record,
             has_rest: false,
+            variant_index: 0,
         }
         Structure::walk(self, &mut walker)?
         if walker.has_rest:
-            let mut rest = RestWriter::[T, W] { out: &mut *walker.out }
+            let names: (*Map[string, bool])? = .None
+            if W::needs_inline_keys():
+                names = walker.out.inline_keys(T::inline_shape::[W], .Some(walker.variant_index))?
+            let mut rest = RestWriter::[T, W] { out: &mut *walker.out, names: names }
             Structure::walk(self, &mut rest)?
         match walker.form:
             .Data => walker.out.end_data()
             _ => walker.out.end_variant()
+
+struct InlineDataKind:
+    data: bool
+    id: usize
+
+impl[S < ?Copy] Describer[S] for InlineDataKind:
+    type Error = void
+    fn variant(&mut self, v: Variant[S]) -> Result[void, void]:
+        self.data = v.info.of_data
+        self.id = address_of(&*v)
+        .Err(())
+    fn member[F < ?Copy](&mut self, h: Field[S, F]) -> Result[void, void]:
+        .Ok(())
+
+enum InlineMode:
+    None
+    Fields
+    Payload
+
+fn inline_mode(v: &VariantInfo, facts: Facts, selected: usize?) -> InlineMode:
+    match selected:
+        .Some(index) =>
+            if index == v.index: InlineMode.Fields else: InlineMode.None
+        .None =>
+            if v.of_data:
+                return .Fields
+            match enum_tagging(facts):
+                .Some(.Internal(_)) =>
+                    if v.named == 0 && v.included_positional == 1: .Payload else: .Fields
+                .Some(.Untagged) =>
+                    if v.named != 0:
+                        InlineMode.Fields
+                    else if v.included_positional == 1:
+                        InlineMode.Payload
+                    else:
+                        InlineMode.None
+                _ => .None
+
+struct InlineFieldNames:
+    facts: Facts
+    selected: usize?
+    mode: InlineMode
+    names: List[string]
+
+impl[S < ?Copy] Describer[S] for InlineFieldNames:
+    type Error = void
+    fn variant(&mut self, v: Variant[S]) -> Result[void, void]:
+        self.mode = inline_mode(&v.info, self.facts, self.selected)
+        if self.selected.is_none() && !v.info.of_data:
+            match enum_tagging(self.facts):
+                .Some(.Internal(tag)) => self.names.push(tag)
+                .Some(.Adjacent(tag, content)) =>
+                    self.names.push(tag)
+                    if v.info.named != 0 || v.info.included_positional != 0:
+                        self.names.push(content)
+                .Some(.Untagged) => pass
+                .None => self.names.push(wire_variant(&v.info, self.facts).name)
+        .Ok(())
+    fn member[F < ?Copy](&mut self, h: Field[S, F]) -> Result[void, void]:
+        match self.mode:
+            .Fields =>
+                if inline_kind(&h.info) == 0:
+                    self.names.push(member_name(&h.info, self.facts))
+            _ => pass
+        .Ok(())
+
+struct InlineFieldChildren[W < ?Copy & Serializer]:
+    facts: Facts
+    selected: usize?
+    mode: InlineMode
+    children: List[InlineFactory]
+
+@skips::[Skip]()
+impl[S < ?Copy, W < ?Copy & Serializer] Describer[S] for InlineFieldChildren[W]:
+    type Error = void
+    fn variant(&mut self, v: Variant[S]) -> Result[void, void]:
+        self.mode = inline_mode(&v.info, self.facts, self.selected)
+        .Ok(())
+    fn member[F < ?Copy & Serialize](&mut self, h: Field[S, F]) -> Result[void, void]:
+        match self.mode:
+            .Fields =>
+                if inline_kind(&h.info) == 1:
+                    self.children.push(F::inline_shape::[W])
+            .Payload => self.children.push(F::inline_shape::[W])
+            .None => pass
+        .Ok(())
 
 # The describer of a derived `regular` (r-std-serde.regular): a variant
 # or member with facts, which may rename or skip it, or a member whose
@@ -626,6 +810,7 @@ struct SerializeWalker[S < ?Copy, W < ?Copy & Serializer, 'a]:
     pub facts: Facts
     pub form: VariantForm
     pub has_rest: bool
+    pub variant_index: usize
 
 # `skips::[Skip]()` omits a member whose known facts hold `Skip`, so its
 # type needs no `Serialize` (r-std-serde.skip.no-bound). The `Skip` test
@@ -637,10 +822,12 @@ impl['a, S < ?Copy, W < ?Copy & Serializer] Walker[S] for SerializeWalker[S, W, 
 
     fn data_variant(&mut self, v: Variant[S]) -> Result[void, W::Error]:
         self.form = VariantForm.Data
+        self.variant_index = v.info.index
         self.out.begin_data(self.facts, &v.info)
 
     fn variant(&mut self, v: Variant[S]) -> Result[void, W::Error]:
         self.form = variant_form(&v.info)
+        self.variant_index = v.info.index
         if self.facts.items.is_empty() && !variant_has_rename(&v.info):
             return match self.form:
                 .Data => self.out.begin_data(self.facts, &v.info)
@@ -711,13 +898,7 @@ impl[S < ?Copy, W < ?Copy & Serializer, 'a] SerializeWalker[S, W, 'a]:
             self.has_rest = true
             return .Ok(())
         if h.fact::[Flatten]().is_some():
-            let mut writer = InlineWriter {
-                out: self.out.inline_output(),
-                frames: [],
-                facts: Facts { items: [] },
-                mapping_depth: 0,
-            }
-            return value.serialize(&mut writer)
+            return write_inline(&mut *self.out, value, h.info.name, .None)
         match self.form:
             .Data => self.out.member(&h.info)?
             .Record => self.out.member(&h.info)?
@@ -729,6 +910,7 @@ impl[S < ?Copy, W < ?Copy & Serializer, 'a] SerializeWalker[S, W, 'a]:
 # this second directory; it never revisits serialized named values.
 struct RestWriter[S < ?Copy, W < ?Copy & Serializer, 'a]:
     out: &'a mut W
+    names: (*Map[string, bool])?
 
 @skips::[Skip]()
 impl[S < ?Copy, W < ?Copy & Serializer, 'a] Walker[S] for RestWriter[S, W, 'a]:
@@ -757,17 +939,38 @@ impl[S < ?Copy, W < ?Copy & Serializer, 'a] Walker[S] for RestWriter[S, W, 'a]:
             return .Ok(())
         if skipped(h, value):
             return .Ok(())
-        let mut writer = InlineWriter {
-            out: self.out.inline_output(),
-            frames: [],
-            facts: Facts { items: [] },
-            mapping_depth: 0,
-        }
-        value.serialize(&mut writer)
+        write_inline(&mut *self.out, value, h.info.name, self.names)
 
-# A suppressed mapping frame has no output delimiter. Other frames retain
-# their matching close operation, including enum payloads.
-enum InlineFrame:
+# Each adapter scopes its path segment around both serialize and finish. Errors
+# own their rendered path before the scope pops, including delayed end errors.
+# cost: one handoff and two stack hooks per boundary, with no ancestor walk.
+fn write_inline[W < ?Copy & Serializer, F < ?Copy & Serialize](
+    output: &mut W,
+    value: &F,
+    member: string,
+    reserved: (*Map[string, bool])?,
+) -> Result[void, W::Error]:
+    let (out, inherit) = output.inline_output()
+    out.enter_inline(member, inherit)
+    let mut writer = InlineWriter {
+        out,
+        frames: [],
+        facts: Facts { items: [] },
+        mapping_depth: 0,
+        written: false,
+        reserved,
+    }
+    result := match value.serialize(&mut writer):
+        .Ok(_) => writer.finish()
+        .Err(error) => .Err(error)
+    writer.out.leave_inline()
+    result
+
+# The source end and forwarded end differ for suppressed mappings and enum
+# payloads. Keeping both validates handwritten walks without forwarding
+# delimiters that belong to the containing object.
+@derive(Eq, Debug)
+enum InlineKind:
     Transparent
     Mapping
     Data
@@ -776,11 +979,80 @@ enum InlineFrame:
     Map
     Value
 
+@derive(Eq, Debug)
+enum InlineEnd:
+    Data
+    Variant
+    List
+    Map
+
+fn inline_end_name(ending: InlineEnd) -> string:
+    match ending:
+        .Data => "end_data"
+        .Variant => "end_variant"
+        .List => "end_list"
+        .Map => "end_map"
+
+# Like serde_json Compound/State, enumerate only valid protocol states.
+# Twelve payload-free variants fit one byte and reuse scalar-list glue.
+@derive(Eq, Debug)
+enum InlineFrame:
+    TransparentEmpty
+    TransparentFull
+    MappingMap
+    MappingData
+    MappingVariant
+    Data
+    DataVariant
+    Variant
+    List
+    ListVariant
+    Map
+    ValueVariant
+
+impl InlineFrame:
+    fn kind(&self) -> InlineKind:
+        match *self:
+            .TransparentEmpty => .Transparent
+            .TransparentFull => .Transparent
+            .MappingMap => .Mapping
+            .MappingData => .Mapping
+            .MappingVariant => .Mapping
+            .Data => .Data
+            .DataVariant => .Data
+            .Variant => .Variant
+            .List => .List
+            .ListVariant => .List
+            .Map => .Map
+            .ValueVariant => .Value
+
+    fn ending(&self) -> InlineEnd:
+        match *self:
+            .TransparentEmpty => .Variant
+            .TransparentFull => .Variant
+            .MappingMap => .Map
+            .MappingData => .Data
+            .MappingVariant => .Variant
+            .Data => .Data
+            .DataVariant => .Variant
+            .Variant => .Variant
+            .List => .List
+            .ListVariant => .Variant
+            .Map => .Map
+            .ValueVariant => .Variant
+
+    fn payload(&self) -> bool:
+        match *self:
+            .TransparentFull => true
+            _ => false
+
 struct InlineWriter[E, 'a]:
     out: &'a mut dyn Serializer[Error = E]
     frames: List[InlineFrame]
     facts: Facts
     mapping_depth: usize
+    written: bool
+    reserved: (*Map[string, bool])?
 
 impl[E, 'a] InlineWriter[E, 'a]:
     fn mapping(&self) -> bool:
@@ -789,17 +1061,38 @@ impl[E, 'a] InlineWriter[E, 'a]:
     fn root(&self) -> bool:
         if self.frames.is_empty():
             return true
-        match self.frames[self.frames.len() - 1]:
+        match self.frames[self.frames.len() - 1].kind():
             .Transparent => true
             _ => false
 
-    fn scalar(&mut self) -> Result[void, E]:
-        if self.root():
-            return .Err(self.out.invalid("can only flatten structs and maps"))
+    fn start_root(&mut self) -> Result[void, E]:
+        if self.frames.is_empty():
+            if self.written:
+                return .Err(self.out.invalid("one root value"))
+            self.written = true
+        else:
+            last := self.frames.len() - 1
+            match self.frames[last]:
+                .TransparentEmpty => self.frames[last] = .TransparentFull
+                _ => return .Err(self.out.invalid("one variant payload value"))
         .Ok(())
 
-    fn open_mapping(&mut self, facts: Facts) -> void:
-        self.frames.push(.Mapping)
+    fn finish(&mut self) -> Result[void, E]:
+        if !self.frames.is_empty():
+            expected := inline_end_name(self.frames[self.frames.len() - 1].ending())
+            return .Err(self.out.invalid(expected))
+        if !self.written:
+            return .Err(self.out.invalid("one root value"))
+        .Ok(())
+
+    fn scalar(&mut self) -> Result[void, E]:
+        if self.root():
+            self.start_root()?
+            return .Err(self.out.invalid_flatten())
+        .Ok(())
+
+    fn open_mapping(&mut self, facts: Facts, frame: InlineFrame) -> void:
+        self.frames.push(frame)
         self.mapping_depth = self.frames.len()
         self.facts = facts
 
@@ -820,30 +1113,61 @@ impl[E, 'a] InlineWriter[E, 'a]:
                 self.out.key(v.name)?
                 .Ok(false)
 
-    fn close(&mut self) -> Result[void, E]:
-        match self.frames.pop():
-            .Some(.Mapping) =>
+    fn close(&mut self, ending: InlineEnd) -> Result[void, E]:
+        if self.frames.is_empty():
+            return .Err(self.out.invalid("an open container"))
+        last := self.frames.len() - 1
+        if self.frames[last].ending() != ending:
+            return .Err(self.out.invalid(inline_end_name(self.frames[last].ending())))
+        match self.frames[last].kind():
+            .Transparent =>
+                if !self.frames[last].payload():
+                    return .Err(self.out.invalid("one variant payload value"))
+            _ => pass
+        frame := match self.frames.pop():
+            .Some(frame) => frame
+            # ruled out: no frame mutation follows the empty check before pop.
+            .None => return .Err(self.out.invalid("an open container"))
+        match frame.kind():
+            .Mapping =>
                 self.mapping_depth = 0
                 .Ok(())
-            .Some(.Transparent) => .Ok(())
-            .Some(.Value) => .Ok(())
-            .Some(.Data) => self.out.end_data()
-            .Some(.Variant) => self.out.end_variant()
-            .Some(.List) => self.out.end_list()
-            .Some(.Map) => self.out.end_map()
-            .None => .Err(self.out.invalid("inline object end"))
+            .Transparent => .Ok(())
+            .Value => .Ok(())
+            .Data => self.out.end_data()
+            .Variant => self.out.end_variant()
+            .List => self.out.end_list()
+            .Map => self.out.end_map()
 
 impl[E, 'a] Serializer for InlineWriter[E, 'a]:
+    fn needs_inline_keys() -> bool:
+        true
+
     type Error = E
 
-    fn inline_output(&mut self) -> &mut dyn Serializer[Error = E]:
-        &mut *self.out
+    fn inline_output(&mut self) -> (&mut dyn Serializer[Error = E], bool):
+        inherit := self.root() || self.mapping()
+        (&mut *self.out, inherit)
 
     fn invalid(&mut self, expected: string) -> E:
         self.out.invalid(expected)
 
+    fn invalid_flatten(&mut self) -> E:
+        self.out.invalid_flatten()
+
+    fn duplicate_key(&mut self, key: string) -> E:
+        self.out.duplicate_key(key)
+
+    fn inline_keys(
+        &mut self,
+        factory: InlineFactory,
+        variant: usize?,
+    ) -> Result[(*Map[string, bool])?, E]:
+        self.out.inline_keys(factory, variant)
+
     fn null(&mut self) -> Result[void, E]:
         if self.root():
+            self.start_root()?
             return .Ok(())
         self.out.null()
 
@@ -877,80 +1201,90 @@ impl[E, 'a] Serializer for InlineWriter[E, 'a]:
         self.out.begin_list(len)
 
     fn end_list(&mut self) -> Result[void, E]:
-        self.close()
+        self.close(.List)
 
     fn begin_map(&mut self, len: usize) -> Result[void, E]:
         if self.root():
-            self.open_mapping(Facts { items: [] })
+            self.start_root()?
+            self.open_mapping(Facts { items: [] }, .MappingMap)
             return .Ok(())
         self.frames.push(.Map)
         self.out.begin_map(len)
 
     fn key(&mut self, key: string) -> Result[void, E]:
         if self.mapping():
-            return self.out.key(key)
+            match self.reserved:
+                .Some(names) =>
+                    if names.get(key).is_some():
+                        return .Err(self.out.duplicate_key(key))
+                .None => pass
         self.out.key(key)
 
     fn map_key(&mut self, key: MapKeyValue) -> Result[void, E]:
         if self.mapping():
-            return self.out.key(key.as_text())
+            return self.key(key.as_text())
         self.out.map_key(key)
 
     fn end_map(&mut self) -> Result[void, E]:
-        self.close()
+        self.close(.Map)
 
     fn begin_data(&mut self, facts: Facts, v: &VariantInfo) -> Result[void, E]:
         if self.root():
-            self.open_mapping(facts)
+            self.start_root()?
+            self.open_mapping(facts, .MappingData)
             return .Ok(())
         self.frames.push(.Data)
         self.out.begin_data(facts, v)
 
     fn begin_variant(&mut self, facts: Facts, v: &VariantInfo) -> Result[void, E]:
-        if v.of_data:
-            return self.begin_data(facts, v)
         if self.root():
+            self.start_root()?
+            if v.of_data:
+                self.open_mapping(facts, .MappingVariant)
+                return .Ok(())
             inline := self.tagged(facts, v)?
             if inline:
-                self.open_mapping(facts)
+                self.open_mapping(facts, .MappingVariant)
                 return .Ok(())
             if v.named == 0 && v.included_positional == 0:
-                self.frames.push(.Value)
+                self.frames.push(.ValueVariant)
                 if enum_tagging(facts).is_none():
                     return self.out.null()
                 return .Ok(())
-            self.frames.push(.Data)
+            self.frames.push(.DataVariant)
             return self.out.begin_data(facts, v)
         self.frames.push(.Variant)
         self.out.begin_variant(facts, v)
 
     fn begin_newtype_variant(&mut self, facts: Facts, v: &VariantInfo) -> Result[void, E]:
         if self.root():
+            self.start_root()?
             inline := self.tagged(facts, v)?
-            self.frames.push(if inline: InlineFrame.Transparent else: InlineFrame.Value)
+            self.frames.push(if inline: .TransparentEmpty else: .ValueVariant)
             return .Ok(())
         self.frames.push(.Variant)
         self.out.begin_newtype_variant(facts, v)
 
     fn begin_tuple_variant(&mut self, facts: Facts, v: &VariantInfo, len: usize) -> Result[void, E]:
         if self.root():
+            self.start_root()?
             if self.tagged(facts, v)?:
-                return .Err(self.out.invalid("can only flatten structs and maps"))
-            self.frames.push(.List)
+                return .Err(self.out.invalid_flatten())
+            self.frames.push(.ListVariant)
             return self.out.begin_list(len)
         self.frames.push(.Variant)
         self.out.begin_tuple_variant(facts, v, len)
 
     fn member(&mut self, m: &Member) -> Result[void, E]:
         if self.mapping():
-            return self.out.key(member_name(m, self.facts))
+            return self.key(member_name(m, self.facts))
         self.out.member(m)
 
     fn end_data(&mut self) -> Result[void, E]:
-        self.close()
+        self.close(.Data)
 
     fn end_variant(&mut self) -> Result[void, E]:
-        self.close()
+        self.close(.Variant)
 
 # Whether a member's facts omit it with `value`: a `Skip`, or a `SkipNone`
 # whose test holds. Out of line, since most members have no facts: each
@@ -1552,6 +1886,9 @@ impl Deserialize for f32:
 # `.None` is `null` (r-std-serde.std.optional).
 # Keep handwritten Serialize: keep the builtin optional wire form instead of a tagged object.
 impl[T < ?Copy & Serialize] Serialize for T?:
+    fn inline_shape[W < ?Copy & Serializer](variant: usize?) -> InlineShape?:
+        T::inline_shape::[W](variant)
+
     fn regular() -> bool:
         T::regular()
 
@@ -1634,6 +1971,9 @@ impl[T < Deserialize, E < Deserialize] Deserialize for Result[T, E]:
 # (r-std-serde.std.counted-reference).
 # Keep handwritten Serialize: delegate through the reference; structural derivation is for its referent.
 impl[T < ?Copy & Serialize] Serialize for *T:
+    fn inline_shape[W < ?Copy & Serializer](variant: usize?) -> InlineShape?:
+        T::inline_shape::[W](variant)
+
     fn regular() -> bool:
         T::regular()
 
@@ -1642,6 +1982,9 @@ impl[T < ?Copy & Serialize] Serialize for *T:
 
 # Keep handwritten Serialize: delegate through the reference; structural derivation is for its referent.
 impl[T < ?Copy & Serialize] Serialize for *mut T:
+    fn inline_shape[W < ?Copy & Serializer](variant: usize?) -> InlineShape?:
+        T::inline_shape::[W](variant)
+
     fn regular() -> bool:
         T::regular()
 
@@ -1650,6 +1993,9 @@ impl[T < ?Copy & Serialize] Serialize for *mut T:
 
 # Keep handwritten Serialize: delegate through the reference; structural derivation is for its referent.
 impl[T < ?Copy & Serialize] Serialize for &T:
+    fn inline_shape[W < ?Copy & Serializer](variant: usize?) -> InlineShape?:
+        T::inline_shape::[W](variant)
+
     fn regular() -> bool:
         T::regular()
 
@@ -1658,6 +2004,9 @@ impl[T < ?Copy & Serialize] Serialize for &T:
 
 # Keep handwritten Serialize: delegate through the reference; structural derivation is for its referent.
 impl[T < ?Copy & Serialize] Serialize for &mut T:
+    fn inline_shape[W < ?Copy & Serializer](variant: usize?) -> InlineShape?:
+        T::inline_shape::[W](variant)
+
     fn regular() -> bool:
         T::regular()
 
@@ -2101,3 +2450,26 @@ impl['a, S < ?Copy, R < Deserializer] Source[S] for TupleReader[S, R, 'a]:
 
     fn missing[F](&mut self, h: Field[S, F]) -> Result[F, R::Error]:
         panic("std.encoding: the source names every member")
+
+tests:
+    it("inline frame enum preserves every valid protocol state", fn():
+        cases := [
+            (InlineFrame.TransparentEmpty, InlineKind.Transparent, InlineEnd.Variant, false),
+            (InlineFrame.TransparentFull, InlineKind.Transparent, InlineEnd.Variant, true),
+            (InlineFrame.MappingMap, InlineKind.Mapping, InlineEnd.Map, false),
+            (InlineFrame.MappingData, InlineKind.Mapping, InlineEnd.Data, false),
+            (InlineFrame.MappingVariant, InlineKind.Mapping, InlineEnd.Variant, false),
+            (InlineFrame.Data, InlineKind.Data, InlineEnd.Data, false),
+            (InlineFrame.DataVariant, InlineKind.Data, InlineEnd.Variant, false),
+            (InlineFrame.Variant, InlineKind.Variant, InlineEnd.Variant, false),
+            (InlineFrame.List, InlineKind.List, InlineEnd.List, false),
+            (InlineFrame.ListVariant, InlineKind.List, InlineEnd.Variant, false),
+            (InlineFrame.Map, InlineKind.Map, InlineEnd.Map, false),
+            (InlineFrame.ValueVariant, InlineKind.Value, InlineEnd.Variant, false),
+        ]
+        # cost: each of the twelve closed protocol states is checked once.
+        for (frame, kind, ending, payload) in cases:
+            assert_equal(frame.kind(), kind)
+            assert_equal(frame.ending(), ending)
+            assert_equal(frame.payload(), payload)
+    )

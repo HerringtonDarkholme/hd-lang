@@ -1,6 +1,7 @@
 # test: encode writes the same text as the compact text of to_json, encode_pretty the same as its pretty text, and Display and pretty match the byte-by-byte renderer they replaced
-# Spec std/json Encode And Decode, Compact Text, Pretty Text: std-json.encode, std-json.encode-pretty, std-json.display.text, std-json.display.escapes, std-json.pretty.layout, std-json.derive.to-json.included-enum-form, std-json.derive.to-json.unit-form, std-json.std.float-special (issue 359).
-use std.encoding.json.{encode, encode_pretty, to_json, Json, JsonObject, Number}
+# Spec std-json.write-error.protocol, std-json.write-error.protocol-cases, std-json.write-error.duplicate, std-json.write-error.paths.
+# Spec std/json Encode And Decode, Compact Text, Pretty Text: std-json.encode.fallible, std-json.encode-pretty.fallible, std-json.display.text, std-json.display.escapes, std-json.pretty.layout, std-json.derive.to-json.included-enum-form, std-json.derive.to-json.unit-form, std-json.std.float-special (issue 359).
+use std.encoding.json.{encode, encode_pretty, to_json, Json, JsonObject, JsonWriteError, Number}
 use std.encoding.{Serialize, Serializer}
 use std.meta.{Member, VariantInfo, Facts, SelfRef}
 use std.testing.{assert_equal, Choices, it_prop_with}
@@ -97,13 +98,13 @@ fn old_text(value: Json, spaced: bool) -> string:
 
 # The old encode: the compact text of the tree.
 fn old_encode[T < Serialize](value: T) -> string:
-    old_text(to_json(value), false)
+    old_text(to_json(value).expect("JSON value is writable"), false)
 
 # Where encode, Display, or pretty differ from the old renderer, or "".
 fn disagreement[T < Serialize](value: T) -> string:
-    tree := to_json(value)
+    tree := to_json(value).expect("JSON value is writable")
     expected := old_text(tree, false)
-    now := encode(value)
+    now := encode(value).expect("JSON value is writable")
     if now != expected:
         return "encode: new ${debug(now)}, old ${debug(expected)}"
     shown := "$tree"
@@ -113,7 +114,7 @@ fn disagreement[T < Serialize](value: T) -> string:
     old_pretty := old_text(tree, true)
     if pretty != old_pretty:
         return "pretty: new ${debug(pretty)}, old ${debug(old_pretty)}"
-    pretty_now := encode_pretty(value)
+    pretty_now := encode_pretty(value).expect("JSON value is writable")
     if pretty_now != old_pretty:
         return "encode_pretty: new ${debug(pretty_now)}, old ${debug(old_pretty)}"
     ""
@@ -298,10 +299,7 @@ fn item_gen(c: &mut Choices, depth: i32) -> *Item:
         }
     )
 
-# A hand-written Serialize that replays a script of writer calls and
-# ignores every error, so the walks that derived code never makes are
-# tried too: a missing, stale, or repeated key, a key outside an object, a
-# second top-level value, an end that does not match, and a frame left open.
+# Replay writer calls, discarding callback results to check sticky errors.
 @derive(Debug)
 enum Step:
     Null
@@ -315,6 +313,7 @@ enum Step:
     EndList
     EndMap
     EndVariant
+    EndData
 
 @derive(Debug)
 struct Script:
@@ -358,43 +357,39 @@ impl Serialize for Script:
                 .EndList => out.end_list()
                 .EndMap => out.end_map()
                 .EndVariant => out.end_variant()
+                .EndData => out.end_data()
         .Ok(())
 
 KEYS := ["a", "b", "ab", "ba", "a\"", "é"]
 
-# Random steps that never end more frames than they open, since the tree
-# writer panics on an end with no open frame.
+# Generate complete valid call sequences from arbitrary JSON values.
+# json_gen limits nesting to two; object entries are already unique.
+fn append_steps(value: Json, out: &mut List[Step]) -> void:
+    match value:
+        .Array(items) =>
+            out.push(.BeginList)
+            for item in items:
+                append_steps(item, out)
+            out.push(.EndList)
+        .Object(fields) =>
+            out.push(.BeginMap)
+            for (key, item) in fields:
+                out.push(.Key(key))
+                append_steps(item, out)
+            out.push(.EndMap)
+        .Null => out.push(.Null)
+        .Text(text) => out.push(.Text(text))
+        _ => out.push(.Int(1))
+
 fn script_gen(c: &mut Choices) -> *Script:
-    steps := box::[List[Step]]([])
-    let depth = 0
-    count := c.int(0..=24)
-    let index = 0
-    while index < count:
-        index = index + 1
-        pick := c.int(0..=10)
-        if pick == 0:
-            steps.push(Step.Null)
-        else if pick == 1:
-            steps.push(Step.Int(c.int(-3..=3)))
-        else if pick == 2:
-            steps.push(Step.Text(c.choose(KEYS)))
-        else if pick == 3:
-            steps.push(Step.Key(c.choose(KEYS)))
-        else if pick == 4:
-            steps.push(Step.Field(c.choose(KEYS)))
-        else if pick == 5:
-            steps.push(Step.BeginList)
-            depth = depth + 1
-        else if pick == 6:
-            steps.push(Step.BeginMap)
-            depth = depth + 1
-        else if pick == 7:
-            steps.push(Step.BeginVariant(c.choose(KEYS), c.bool()))
-            depth = depth + 1
-        else if depth > 0:
-            steps.push(c.choose([Step.EndList, Step.EndMap, Step.EndVariant]))
-            depth = depth - 1
-    box(Script { steps: steps })
+    let mut calls: List[Step] = []
+    append_steps(json_gen(c, 0), &mut calls)
+    box(Script { steps: box(calls) })
+
+fn write_error[T < Serialize](value: T, expected: JsonWriteError) -> void:
+    assert_equal(to_json(value).err(), .Some(expected), reason="tree error")
+    assert_equal(encode(value).err(), .Some(expected), reason="compact error")
+    assert_equal(encode_pretty(value).err(), .Some(expected), reason="pretty error")
 
 # A map of `count` entries; from entry `repeat_at` on, each key repeats
 # the key `back` entries earlier.
@@ -429,7 +424,7 @@ tests:
         ]:
             assert_equal(disagreement(shape), "", reason=debug(shape))
         assert_equal(
-            encode(Shape.Labeled("q\"", .Some(box(Shape.Empty)))),
+            encode(Shape.Labeled("q\"", .Some(box(Shape.Empty)))).expect("JSON value is writable"),
             "{\"Labeled\":{\"label\":\"q\\\"\",\"inner\":\"Empty\"}}",
             reason="nested variant",
         )
@@ -441,7 +436,11 @@ tests:
             "",
             reason="every escape class",
         )
-        assert_equal(encode("\u{1}a\u{1f}"), "\"\\u0001a\\u001f\"", reason="lowercase hex")
+        assert_equal(
+            encode("\u{1}a\u{1f}").expect("JSON value is writable"),
+            "\"\\u0001a\\u001f\"",
+            reason="lowercase hex",
+        )
         let empty: List[i32] = []
         assert_equal(disagreement(empty), "", reason="empty list")
         let no_keys: Map[string, bool] = {}
@@ -450,7 +449,7 @@ tests:
         assert_equal(disagreement(none), "", reason="none")
         zero := 0.0
         assert_equal(
-            encode([zero / zero, 1.0 / zero, -0.0, 0.1]),
+            encode([zero / zero, 1.0 / zero, -0.0, 0.1]).expect("JSON value is writable"),
             "[null,null,-0.0,0.1]",
             reason="floats",
         )
@@ -461,96 +460,67 @@ tests:
         )
         assert_equal(disagreement(Json.Null), "", reason="a Json")
 
-    it("a map past 16 keys encodes as before, with and without a repeated key"):
-        assert_equal(
-            disagreement(Wide { count: 40, repeat_at: 40, back: 0 }),
-            "",
-            reason="40 distinct keys",
-        )
-        assert_equal(
-            disagreement(Wide { count: 40, repeat_at: 30, back: 30 }),
-            "",
-            reason="a repeat of one of the first 16 keys",
-        )
-        assert_equal(
-            disagreement(Wide { count: 40, repeat_at: 25, back: 5 }),
-            "",
-            reason="a repeat of a key added after the 16th",
-        )
-        assert_equal(
-            disagreement(Wide { count: 12, repeat_at: 8, back: 8 }),
-            "",
-            reason="a repeat among the first 16",
-        )
-        assert_equal(
-            disagreement(Wide { count: 17, repeat_at: 16, back: 16 }),
-            "",
-            reason="the 17th key repeats the first",
-        )
-        assert_equal(
-            encode(Wide { count: 3, repeat_at: 2, back: 2 }),
-            "{\"k0\":2,\"k1\":1}",
-            reason="the last value at the first place",
-        )
+    it("unique wide maps retain the direct encoding and repeats are errors"):
+        assert_equal(disagreement(Wide { count: 40, repeat_at: 40, back: 0 }), "")
+        for (count, repeat_at, back, key) in [
+            (+40, +30, +30, "k0"),
+            (+40, +25, +5, "k20"),
+            (+12, +8, +8, "k0"),
+            (+17, +16, +16, "k0"),
+        ]:
+            write_error(
+                Wide { count: count, repeat_at: repeat_at, back: back },
+                .DuplicateKey("\$.$key"),
+            )
 
-    it("walks that derived code never makes encode as the tree defines them"):
-        assert_equal(
-            encode(steps([Step.Field("loose"), Step.Int(7)])),
-            "7",
-            reason="a member outside a container still follows the tree fallback",
+    it("every malformed call sequence returns the same first error"):
+        write_error(steps([]), .InvalidCall("\$", "one root value"))
+        write_error(steps([.Field("loose"), .Int(7)]), .InvalidCall("\$", "an open object"))
+        write_error(steps([.Int(1), .Int(2)]), .InvalidCall("\$", "one root value"))
+        write_error(
+            steps([.BeginMap, .Key("a"), .Int(1), .Int(2), .EndMap]),
+            .InvalidCall("\$", "an object key"),
         )
-        assert_equal(encode(steps([])), "null", reason="no value")
-        assert_equal(
-            encode(steps([Step.Int(1), Step.Int(2)])),
-            "2",
-            reason="the last top-level value",
+        write_error(
+            steps([.BeginMap, .Key("a"), .Key("b"), .Int(1), .EndMap]),
+            .InvalidCall("\$.a", "a value after an object key"),
         )
-        assert_equal(
-            encode(steps([Step.BeginMap, Step.Key("a"), Step.Int(1), Step.Int(2), Step.EndMap])),
-            "{\"a\":2}",
-            reason="a stale key",
+        write_error(
+            steps([.BeginList, .Key("a"), .Int(1), .EndList]),
+            .InvalidCall("\$", "a value without an object key"),
         )
-        assert_equal(
-            encode(steps([Step.BeginMap, Step.Key("a"), Step.Key("b"), Step.Int(1), Step.EndMap])),
-            "{\"b\":1}",
-            reason="two keys, one value",
-        )
-        assert_equal(
-            encode(steps([Step.BeginList, Step.Key("a"), Step.Int(1), Step.EndList])),
-            "[1]",
-            reason="a key in a list",
-        )
-        assert_equal(
-            encode(steps([Step.BeginList, Step.Int(1), Step.Int(2), Step.EndMap])),
-            "{\"\":2}",
-            reason="a list ended as a map",
-        )
-        assert_equal(
-            encode(steps([Step.BeginList, Step.Int(1)])),
-            "null",
-            reason="a frame left open",
-        )
-        assert_equal(
-            encode(
-                steps(
-                    [
-                        Step.BeginVariant("V", false),
-                        Step.Field("a"),
-                        Step.Int(1),
-                        Step.Field("a"),
-                        Step.Int(2),
-                        Step.EndVariant,
-                    ],
-                ),
+        write_error(steps([.BeginList, .Int(1), .Int(2), .EndMap]), .InvalidCall("\$", "end_list"))
+        write_error(steps([.BeginList, .Int(1)]), .InvalidCall("\$", "end_list"))
+        write_error(steps([.EndMap]), .InvalidCall("\$", "an open container"))
+        write_error(
+            steps(
+                [
+                    .BeginVariant("V", false),
+                    .Field("a"),
+                    .Int(1),
+                    .Field("a"),
+                    .Int(2),
+                    .EndVariant,
+                ],
             ),
-            "{\"V\":{\"a\":2}}",
-            reason="a repeated member",
+            .DuplicateKey("\$.V.a"),
         )
-        assert_equal(
-            encode(steps([Step.BeginVariant("V", false), Step.EndVariant])),
-            "\"V\"",
-            reason="a unit variant",
+        write_error(steps([.BeginVariant("V", true), .EndData]), .InvalidCall("\$", "end_variant"))
+        write_error(
+            steps(
+                [
+                    .BeginMap,
+                    .Key("outer"),
+                    .BeginList,
+                    .Int(1),
+                    .BeginMap,
+                    .Key("dangling"),
+                    .EndMap,
+                ],
+            ),
+            .InvalidCall("\$.outer[1].dangling", "a value after an object key"),
         )
+        assert_equal(disagreement(steps([.BeginVariant("V", false), .EndVariant])), "")
 
     it_prop_with(
         "random items encode as before",
@@ -560,7 +530,7 @@ tests:
     )
 
     it_prop_with(
-        "random scripts encode as the tree defines them",
+        "random valid scripts encode as the tree defines them",
         gen=script_gen,
         cases=300,
         prop=fn!(script: &Script): assert_equal(disagreement(script), "", reason="script")
