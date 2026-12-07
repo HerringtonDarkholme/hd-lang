@@ -1,0 +1,58 @@
+# @dump: wat
+# @build: wasmtime release
+# A count bounds a list's length only when each round pushes, nothing
+# shortens the list after, and the test reads the same count: a filtered
+# comprehension, a truncate or a pop after the build, a loop a `break`
+# leaves early, a count stepped in an inner loop, and another bound each
+# keep the check.
+pub fn filtered(n: usize) -> usize:
+    xs := [for k in 0..n if k % 2 == 0 => k]
+    let s: usize = 0
+    for j in 0..n:
+        s += xs[j]
+    s
+
+pub fn truncated(n: usize) -> usize:
+    let mut xs = [for k in 0..n => k]
+    xs.truncate(1)
+    let s: usize = 0
+    for j in 0..n:
+        s += xs[j]
+    s
+
+pub fn popped(n: usize) -> usize:
+    let mut xs = [for k in 0..n => k]
+    let s: usize = xs.pop().unwrap_or(0)
+    for j in 0..n:
+        s += xs[j]
+    s
+
+pub fn left_early(n: usize, stop: usize) -> usize:
+    let mut xs: List[usize] = []
+    for k in 0..n:
+        if k == stop:
+            break
+        xs.push(k)
+    let s: usize = 0
+    for j in 0..n:
+        s += xs[j]
+    s
+
+pub fn stepped_inside(n: usize) -> usize:
+    let mut xs: List[usize] = []
+    let k: usize = 0
+    while k < n:
+        xs.push(k)
+        for _ in 0..2:
+            k += 1
+    let s: usize = 0
+    for j in 0..n:
+        s += xs[j]
+    s
+
+pub fn other_bound(n: usize, m: usize) -> usize:
+    xs := [for k in 0..m => k]
+    let s: usize = 0
+    for j in 0..n:
+        s += xs[j]
+    s

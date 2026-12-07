@@ -23,7 +23,12 @@
 //!   before it, read anywhere inside its arm ([`Lists::offset_bounds`]).
 //!
 //! In release, `y & (xs.len() - 1)` behind a test that the length is
-//! above zero is below `xs.len()` (#1713, [`Lists::masked_index`]).
+//! above zero is below `xs.len()` (#1713, [`Lists::masked_index`]); a
+//! test `i < n` or `i <= n` also gives a row against `n`'s value, a
+//! local nothing stores or one computed before the loop, which bounds
+//! `i` below the length of a list built with at least `n` elements, and
+//! a constant row bounds an index below a list built with at least that
+//! many ([`Lists::min_len`]).
 //!
 //! A check is one of a list element (below the list's length), a
 //! `std.simd` lane (below the vector's lane count), or a `load_str`
@@ -44,6 +49,7 @@ use hd_base::SliceSort as _;
 
 use hd_tir::ir::{IntrinsicOp, NONE, PrimOp, Ref, Tag, VecOp, local_flags};
 
+use super::lengths::Value;
 use super::{ListRoot, Lists, access_index, init_and_step, read_local, scans, usize_ty};
 
 /// What bounds a `usize` value from above.
@@ -54,6 +60,9 @@ pub(super) enum Upper {
     List(ListRoot),
     /// A string local's byte length.
     Text(usize),
+    /// In release, a value a list's length is at least
+    /// ([`Lists::min_len`]).
+    Value(Value),
 }
 
 /// Which reads of its local a [`Fact`] holds at.
@@ -150,7 +159,7 @@ impl Lists<'_> {
                     terms.extend([p, b.data[q as usize][1]]);
                     continue;
                 }
-                self.test_facts(l, c, &mut facts);
+                self.test_facts(l, c, release, &mut facts);
             }
             self.falling(l, test, &mut facts);
         }
@@ -164,7 +173,7 @@ impl Lists<'_> {
     }
 
     /// The rows conjunct `c` of loop `l`'s test gives.
-    fn test_facts(&self, l: u32, c: u32, out: &mut Vec<Fact>) {
+    fn test_facts(&self, l: u32, c: u32, release: bool, out: &mut Vec<Fact>) {
         let b = self.b;
         let test_fact = |local: usize, upper, low| Fact {
             local,
@@ -197,12 +206,41 @@ impl Lists<'_> {
         } else {
             return;
         };
-        if let [cur, end] = *b.record(b.data[c as usize][1])
-            && let Some(local) = tested(cur)
-            && let Some(upper) = self.upper_of(l, c, end)
-        {
+        let [cur, end] = *b.record(b.data[c as usize][1]) else {
+            return;
+        };
+        let Some(local) = tested(cur) else {
+            return;
+        };
+        if let Some(upper) = self.upper_of(l, c, end) {
             out.push(test_fact(local, Some((upper, slack)), 0));
         }
+        if release && let Some(v) = self.test_value(l, end) {
+            out.push(test_fact(local, Some((Upper::Value(v), slack)), 0));
+        }
+    }
+
+    /// The value test bound `end` of loop `l` stands for on every round:
+    /// a local nothing stores, or a value computed before the loop that a
+    /// local set once before it holds or `end` is.
+    fn test_value(&self, l: u32, end: u32) -> Option<Value> {
+        let b = self.b;
+        if self.ty_of(end) != usize_ty() {
+            return None;
+        }
+        let r = match read_local(b, end) {
+            Some(x) if !self.plain_index_local(x) => return None,
+            Some(x) => match self.sets.stores[x][..] {
+                [] => end,
+                [(set, value)] if self.dominates(set, l) => value,
+                _ => return None,
+            },
+            None => end,
+        };
+        if self.const_usize(self.source(r)).is_some() {
+            return None;
+        }
+        self.loop_value(l, r)
     }
 
     /// The bound `end` of comparison `lt` in loop `l`'s test stands for:
@@ -267,6 +305,14 @@ impl Lists<'_> {
             let Some((t, minus)) = terms.pop() else {
                 let cap = match (want, slack) {
                     (Upper::Const(n), None) => i128::from(*n),
+                    // Constant caps against a list whose length is at
+                    // least a constant.
+                    (Upper::List(root), None) if table.release => {
+                        match self.min_len(root, table.l) {
+                            Some(m) if m.plus > 0 => i128::from(m.plus),
+                            _ => return false,
+                        }
+                    }
                     (Upper::Const(_), Some(_)) | (_, None) => return false,
                     (_, Some(s)) => i128::from(s),
                 };
@@ -345,6 +391,14 @@ impl Lists<'_> {
                     cap = Some(cap.map_or(c, |k| k.min(c)));
                 }
                 Some((u, s)) if u == want => mine = mine.max(Some(*s)),
+                // `local + s <= v` and `v + plus <= len`.
+                Some((Upper::Value(v), s))
+                    if let Upper::List(root) = want
+                        && let Some(m) = self.min_len(root, table.l)
+                        && m.value == Some(*v) =>
+                {
+                    mine = mine.max(Some(s.saturating_add(m.plus)));
+                }
                 Some(_) | None => {}
             }
         }

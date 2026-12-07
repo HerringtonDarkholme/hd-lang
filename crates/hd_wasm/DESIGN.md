@@ -2683,6 +2683,21 @@ length from both the mask's and the test's length reads to the access.
 With no such test a length
 of zero wraps `n - 1` to all ones and the check stays.
 
+A built length is the fourth shape, in release builds only: a loop test
+`i < n` bounds `i` below the length of a local list built with at least
+`n` elements (`hd_opt::prove`'s `lengths`). A comprehension over `0..n`
+is one, and so is `[]` or `List::with_capacity(c)` followed by a counted
+loop from 0 by 1 below `n` that pushes once a round and leaves only by
+its test; a literal counts its items. `n` is a local nothing stores (a
+parameter) or one value computed before both loops, and a constant test
+bound works against a constant count. Only a store, a move or drop, or a
+change through a reference shortens a list, so the list must have one
+store of all of it, no reference, no cell, no move or drop between its
+store and the loop, and the loop's region row. A filtered comprehension,
+a pop or truncate after the build, a loop a `break` leaves early, a
+count stepped in an inner loop or another bound keeps the check
+(`tests/cases/length-facts`).
+
 ### 23.38 Locals In The Frame
 
 A local that a reference refers to lives in memory, since
