@@ -178,7 +178,7 @@ pub fn publish!(
     edit.push(if dry: "--draft=true" else: "--draft=false")
     _ := gh!(root, edit)?
     kind := if dry: "Draft" else: "Release"
-    println("$kind $tag: five native-tested archives and SHA256SUMS uploaded.")
+    println("$kind $tag: four native-tested archives and SHA256SUMS uploaded.")
     .Ok(())
 
 tests:
@@ -332,8 +332,8 @@ tests:
                         upload := calls[calls.len() - 2].args
                         assert_equal(upload[0], "release")
                         assert_equal(upload[1], "upload")
-                        assert_equal(upload.len(), 10)
-                        assert_equal(upload[9], "--clobber")
+                        assert_equal(upload.len(), 9)
+                        assert_equal(upload[8], "--clobber")
                         edit := calls[calls.len() - 1].args
                         assert_equal(
                             edit[edit.len() - 1],

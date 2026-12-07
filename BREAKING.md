@@ -29,6 +29,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Releases no longer ship an Intel macOS (`x86_64-apple-darwin`) build,
+  and `install.sh` on an Intel Mac stops with an error. Build from
+  source with `cargo install --locked --git
+  https://github.com/HerringtonDarkholme/hd-lang hd-lang`. Apple
+  silicon, including an x86_64 shell under Rosetta, is unchanged.
+
 ## v0.0.11 — 2026-12-07
 
 - `Duration` serializes as full-precision ISO 8601 text (#2892):

@@ -1,8 +1,8 @@
 # Tagged binaries only; no nightly or scheduled build.
-# Runner cost: expect ~100-150 native build minutes (five cold dist builds),
+# Runner cost: expect ~100-150 native build minutes (four cold dist builds),
 # plus archive smoke checks and ~30 for package verification. Hard budgets:
-# gate 5 + 5*60 builds + publication 15 + optional registry upload 360
-# = 680 runner-minutes/run. Registry's first publication can wait for
+# gate 5 + 4*60 builds + publication 15 + optional registry upload 360
+# = 620 runner-minutes/run. Registry's first publication can wait for
 # crates.io's new-name rate limit.
 name: Release
 
@@ -57,8 +57,6 @@ jobs:
             target: x86_64-unknown-linux-gnu
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
-          - os: macos-15-intel
-            target: x86_64-apple-darwin
           - os: macos-15
             target: aarch64-apple-darwin
           - os: windows-2025
@@ -131,7 +129,7 @@ jobs:
           pattern: release-*
           merge-multiple: true
           path: target/release-download
-      - name: Verify all five archives and upload the release
+      - name: Verify all four archives and upload the release
         env:
           HD: hd
           GH_TOKEN: ${{ github.token }}

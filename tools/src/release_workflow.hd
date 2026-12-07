@@ -13,7 +13,6 @@ pub fn targets() -> List[string]:
     [
         "x86_64-unknown-linux-gnu",
         "aarch64-unknown-linux-gnu",
-        "x86_64-apple-darwin",
         "aarch64-apple-darwin",
         "x86_64-pc-windows-msvc",
     ]
@@ -145,11 +144,11 @@ tests:
         )
         assert(release_notes("## v0.0.4", "0.0.4").is_err())
 
-    it("names exactly five distinct native archives"):
+    it("names exactly four distinct native archives"):
         let mut names: Map[string, bool] = {}
         for target in targets():
             names[archive_name(target)] = true
-        assert_equal(names.len(), 5)
+        assert_equal(names.len(), 4)
         assert_equal(archive_name("x86_64-pc-windows-msvc"), "hd-x86_64-pc-windows-msvc.zip")
 
     it("reports the latest matching Test state as a notice, including equal IDs"):

@@ -43,15 +43,15 @@ Do not create a release tag on a different commit: the workflow checks that
 the tag names the manifest's version and a commit on main. Main's Test state
 at that commit is reported as a notice, not a gate (owner): main
 is often red for reasons the shipped binary doesn't show. The release's own
-five native builds and archive smoke tests are what gate it.
+four native builds and archive smoke tests are what gate it.
 Packaging uses pinned stage0 hd to prepare the std tree before the new
 binary is exercised, avoiding a bootstrap dependency on that new SDK.
 
 ## What the workflow does
 
-`.github/workflows/release.yml` builds the shipped `dist` profile on five
-native runners. The targets are Linux x86_64 and aarch64, macOS x86_64 and
-aarch64, and Windows x86_64 MSVC. Each runner packs its binary,
+`.github/workflows/release.yml` builds the shipped `dist` profile on four
+native runners. The targets are Linux x86_64 and aarch64, macOS aarch64,
+and Windows x86_64 MSVC. Each runner packs its binary,
 `.node-version`, and the complete plain `lib/std` tree with its generated
 `hd-std.manifest`. It unpacks into a fresh directory and runs `hd --version`
 and a hello-world program on Wasmtime, with an empty `PATH` and no `HD_STD`
@@ -60,7 +60,7 @@ No cross-compilation is used. Branch host jobs reuse the same archive producer
 with their existing optimized `hd_command/dist` binary, verifying relocation
 on each host platform without another Rust build.
 
-The release receives five archives named `hd-TARGET.tar.gz` (`.zip` on
+The release receives four archives named `hd-TARGET.tar.gz` (`.zip` on
 Windows), plus SHA256SUMS. The publisher verifies each transferred archive
 against its producing job's SHA-256 before assembling the combined file.
 Notes give the commit and the exact version's CHANGELOG.md section.
@@ -87,7 +87,7 @@ Once the workflow is on main, dispatch it:
 gh workflow run release.yml --ref main
 ```
 
-Manual dispatch takes the same five build, smoke-test, transfer and
+Manual dispatch takes the same four build, smoke-test, transfer and
 checksum steps. It creates a draft named `dry-run-vVERSION-RUN_ID`, with
 the source SHA in its notes. It never publishes a version or uploads to
 crates.io. A rerun of the same workflow run replaces that draft's assets.
@@ -105,8 +105,8 @@ CHANGELOG.md. Leave that test version local; do not push its tag.
   inspect the release commit and create its annotated tag locally; no
   remote state has changed.
 - If one native build failed, fix the cause before releasing; do not drop a
-  target. Rerunning all jobs refreshes the complete five-target artifact set.
-- If asset upload stopped, rerun the publisher while all five build
+  target. Rerunning all jobs refreshes the complete four-target artifact set.
+- If asset upload stopped, rerun the publisher while all four build
   artifacts remain available, or rerun the whole workflow. It reuses the
   release and replaces assets by name, using GitHub CLI's documented
   [clobber behavior](https://cli.github.com/manual/gh_release_upload).
