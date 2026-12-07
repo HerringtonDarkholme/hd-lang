@@ -4973,6 +4973,8 @@ std/num/powers-of-two/num-power-of-two.hd	runtime	accept	std/num.md#powers-of-tw
 std/num/powers-of-two/num-next-power-of-two-overflow.hd	runtime	panic:integer-overflow	std/num.md#r-std-num.power-of-two.overflow
 std/num/powers-of-two/num-power-of-two-signed.hd	type	reject:unknown-method	std/num.md#r-std-num.power-of-two.widths
 std/num/midpoint/num-midpoint.hd	runtime	accept	std/num.md#midpoint
+std/num/floating-point-classification/num-sign-and-normal.hd	runtime	accept	std/num.md#floating-point-classification
+std/num/float-math/fract-recip-log-angles-euclid.hd	runtime	accept	std/num.md#float-math
 std/num/float-rounding/num-float-round.hd	runtime	accept	std/num.md#r-std-num.float-round.round
 std/num/float-rounding/num-float-intrinsics.hd	runtime	accept	std/num.md#r-std-num.float-round.intrinsic
 std/num/square-root/num-float-sqrt.hd	runtime	accept	std/num.md#r-std-num.float-sqrt

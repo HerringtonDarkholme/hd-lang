@@ -1,0 +1,44 @@
+# test: the sign tests read the sign bit of zeros, infinities and NaNs, and is_normal rejects zero, subnormals, infinities and NaN, at both widths
+# Spec std/num Floating-Point Classification: std-num.is-sign-negative, std-num.is-sign-positive, std-num.is-sign.nan, std-num.is-normal.
+fn below_zero(value: f64) -> bool:
+    value.is_sign_negative()
+
+tests:
+    use std.testing.assert
+
+    it("f64 signs"):
+        assert(below_zero(-0.0), reason="negative zero has its sign bit set")
+        assert(!below_zero(0.0), reason="positive zero")
+        assert(below_zero(-1.0 / 0.0), reason="negative infinity")
+        assert((1.0 / 0.0).is_sign_positive(), reason="positive infinity")
+        nan := f64::from_bits(0x7ff8000000000000)
+        assert(nan.is_sign_positive(), reason="a NaN with a clear sign bit")
+        assert(!nan.is_sign_negative(), reason="exactly one test holds")
+        negative_nan := f64::from_bits(0xfff8000000000000)
+        assert(negative_nan.is_sign_negative(), reason="a NaN with its sign bit set")
+        assert(!negative_nan.is_sign_positive(), reason="exactly one test holds")
+
+    it("f64 is_normal"):
+        assert(1.0.is_normal(), reason="one")
+        assert((-2.5e300).is_normal(), reason="a large negative value")
+        assert(f64::from_bits(0x0010000000000000).is_normal(), reason="the smallest normal")
+        assert(!f64::from_bits(0x000fffffffffffff).is_normal(), reason="the largest subnormal")
+        assert(!0.0.is_normal(), reason="zero")
+        assert(!(-0.0).is_normal(), reason="negative zero")
+        assert(!(1.0 / 0.0).is_normal(), reason="infinity")
+        assert(!(0.0 / 0.0).is_normal(), reason="NaN")
+
+    it("f32"):
+        let zero: f32 = -0.0
+        assert(zero.is_sign_negative(), reason="f32 negative zero")
+        assert(!zero.is_normal(), reason="f32 zero")
+        let one: f32 = 1.0
+        assert(one.is_sign_positive(), reason="f32 one")
+        assert(one.is_normal(), reason="f32 one is normal")
+        assert(f32::from_bits(0x00800000).is_normal(), reason="the smallest f32 normal")
+        assert(!f32::from_bits(0x007fffff).is_normal(), reason="the largest f32 subnormal")
+        assert(!f32::from_bits(0x7f800000).is_normal(), reason="f32 infinity")
+        assert(
+            f32::from_bits(0xffc00000).is_sign_negative(),
+            reason="an f32 NaN with its sign bit set",
+        )

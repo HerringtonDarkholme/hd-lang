@@ -247,6 +247,10 @@ fn bounded(ratio: f64) -> bool:
 1. r[std-num.is-nan] `std.num` declares `fn is_nan(self) -> bool` on `f32` and on `f64`. It returns `true` exactly when `self` is a NaN.
 2. r[std-num.is-finite] `std.num` declares `fn is_finite(self) -> bool` on `f32` and on `f64`. It returns `true` exactly when `self` is neither a NaN nor an infinity.
 3. r[std-num.is-infinite] `std.num` declares `fn is_infinite(self) -> bool` on `f32` and on `f64`, returning `true` exactly for positive or negative infinity.
+4. r[std-num.is-sign-negative] `std.num` declares `fn is_sign_negative(self) -> bool` on `f32` and on `f64`. It returns `true` exactly when the sign bit of `self` is set, so `-0.0` gives `true`.
+5. r[std-num.is-sign-positive] `std.num` declares `fn is_sign_positive(self) -> bool` on `f32` and on `f64`. It returns `true` exactly when the sign bit of `self` is clear.
+6. r[std-num.is-sign.nan] A NaN has a sign bit too, so exactly one of the two sign tests is `true` for every value.
+7. r[std-num.is-normal] `std.num` declares `fn is_normal(self) -> bool` on `f32` and on `f64`. It returns `true` exactly when `self` is neither zero, subnormal, infinite, nor NaN.
 
 ## Float Bit Patterns
 
@@ -1037,6 +1041,13 @@ Here `F` is either `f32` or `f64`:
 | `powf` | `fn powf(self, exponent: F) -> F` | floating-point power |
 | `powi` | `fn powi(self, exponent: i32) -> F` | integer power |
 | `signum` | `fn signum(self) -> F` | the sign as `-1.0`, `1.0`, or NaN |
+| `fract` | `fn fract(self) -> F` | the fractional part, `self - self.trunc()` |
+| `recip` | `fn recip(self) -> F` | the reciprocal, `1.0 / self` |
+| `log` | `fn log(self, base: F) -> F` | logarithm in `base` |
+| `to_degrees` | `fn to_degrees(self) -> F` | radians converted to degrees |
+| `to_radians` | `fn to_radians(self) -> F` | degrees converted to radians |
+| `div_euclid` | `fn div_euclid(self, other: F) -> F` | the Euclidean quotient |
+| `rem_euclid` | `fn rem_euclid(self, other: F) -> F` | the Euclidean remainder |
 
 1. r[std-num.float-math.widths] Every table method is inherent on both `f32` and `f64`, needs no import, and returns the receiver's width.
 2. r[std-num.float-math.sin] `sin` returns the sine of its input, preserving either signed zero and returning NaN for either infinity or NaN.
@@ -1077,6 +1088,13 @@ Here `F` is either `f32` or `f64`:
 37. r[std-num.float-math.hypot-infinity] `hypot` returns positive infinity when either argument is an infinity, even when the other is NaN.
 38. r[std-num.float-math.mul-add] `x.mul_add(a, b)` returns `x * a + b` rounded once, as IEEE 754 `fusedMultiplyAdd`.
 39. r[std-num.float-math.musl] Each method below returns musl libm 1.2.5's result for its function and width, bit for bit, except a NaN result's sign and payload.
+40. r[std-num.float-math.fract] `fract` returns `self - self.trunc()`, which keeps the sign of `self`, so `(-3.75).fract()` is `-0.75`. An infinity gives NaN.
+41. r[std-num.float-math.recip] `recip` returns `1.0 / self`, rounded once, so either zero gives an infinity of its sign.
+42. r[std-num.float-math.log] `x.log(base)` returns `x.ln() / base.ln()`, each step rounded, so its last bit may differ from `log2` or `log10` of the same value.
+43. r[std-num.float-math.to-degrees] `to_degrees` returns `self` times 180/π rounded to the receiver's width, with one rounding of the product.
+44. r[std-num.float-math.to-radians] `to_radians` returns `self` times π/180 rounded to the receiver's width, with one rounding of the product.
+45. r[std-num.float-math.div-euclid] `x.div_euclid(y)` is `(x / y).trunc()`. When `x % y` is negative, it is one less for a positive `y` and one more for a negative `y`.
+46. r[std-num.float-math.rem-euclid] `x.rem_euclid(y)` is `x % y`, plus the magnitude of `y` when that remainder is negative. Rounding can make the result equal to that magnitude.
 
 | Method | `f64` function | `f32` function |
 | --- | --- | --- |

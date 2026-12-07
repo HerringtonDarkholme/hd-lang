@@ -4549,6 +4549,124 @@ impl f32:
     pub fn signum(self) -> f32:
         if self.is_nan(): self else: f32(1.0).copysign(self)
 
+# Rust's remaining float methods (r-std-num.float-math.fract and the rules
+# after it), as `f64.rs` and `f32.rs` write them: `log` divides two natural
+# logarithms; an angle conversion is one multiplication by Rust's factor,
+# 180/pi or pi/180 rounded to the width; the Euclidean pair corrects the
+# truncated quotient and the `%` remainder; the sign and normal tests read
+# the bit pattern, so they see the sign of a zero or a NaN.
+impl f64:
+    ## The fractional part: the value minus its integer part, with the value's sign.
+    ## See [std-num.float-math.fract](../../spec/std/num.md#r-std-num.float-math.fract).
+    pub fn fract(self) -> f64:
+        self - self.trunc()
+
+    ## The reciprocal, `1 / self`.
+    ## See [std-num.float-math.recip](../../spec/std/num.md#r-std-num.float-math.recip).
+    pub fn recip(self) -> f64:
+        1.0 / self
+
+    ## The logarithm in `base`: the natural logarithm over `base`'s.
+    ## See [std-num.float-math.log](../../spec/std/num.md#r-std-num.float-math.log).
+    pub fn log(self, base: f64) -> f64:
+        self.ln() / base.ln()
+
+    ## This angle in radians, converted to degrees.
+    ## See [std-num.float-math.to-degrees](../../spec/std/num.md#r-std-num.float-math.to-degrees).
+    pub fn to_degrees(self) -> f64:
+        self * 57.29577951308232
+
+    ## This angle in degrees, converted to radians.
+    ## See [std-num.float-math.to-radians](../../spec/std/num.md#r-std-num.float-math.to-radians).
+    pub fn to_radians(self) -> f64:
+        self * 0.017453292519943295
+
+    ## The Euclidean quotient: the truncated quotient, one step toward negative infinity when the remainder is negative.
+    ## See [std-num.float-math.div-euclid](../../spec/std/num.md#r-std-num.float-math.div-euclid).
+    pub fn div_euclid(self, other: f64) -> f64:
+        quotient := (self / other).trunc()
+        if self % other < 0.0:
+            return if other > 0.0: quotient - 1.0 else: quotient + 1.0
+        quotient
+
+    ## The Euclidean remainder: `%`, plus the divisor's magnitude when that is negative.
+    ## See [std-num.float-math.rem-euclid](../../spec/std/num.md#r-std-num.float-math.rem-euclid).
+    pub fn rem_euclid(self, other: f64) -> f64:
+        remainder := self % other
+        if remainder < 0.0: remainder + other.abs() else: remainder
+
+    ## True when the sign bit is set, as in `-0.0`, a negative value, or a NaN with that bit.
+    ## See [std-num.is-sign-negative](../../spec/std/num.md#r-std-num.is-sign-negative).
+    pub fn is_sign_negative(self) -> bool:
+        f64_bits(self) >> 63 == 1
+
+    ## True when the sign bit is clear.
+    ## See [std-num.is-sign-positive](../../spec/std/num.md#r-std-num.is-sign-positive).
+    pub fn is_sign_positive(self) -> bool:
+        !self.is_sign_negative()
+
+    ## True when the value is neither zero, subnormal, infinite nor NaN.
+    ## See [std-num.is-normal](../../spec/std/num.md#r-std-num.is-normal).
+    pub fn is_normal(self) -> bool:
+        exponent := (f64_bits(self) >> 52) & 0x7ff
+        exponent != 0 && exponent != 0x7ff
+
+impl f32:
+    ## The fractional part: the value minus its integer part, with the value's sign.
+    ## See [std-num.float-math.fract](../../spec/std/num.md#r-std-num.float-math.fract).
+    pub fn fract(self) -> f32:
+        self - self.trunc()
+
+    ## The reciprocal, `1 / self`.
+    ## See [std-num.float-math.recip](../../spec/std/num.md#r-std-num.float-math.recip).
+    pub fn recip(self) -> f32:
+        f32(1.0) / self
+
+    ## The logarithm in `base`: the natural logarithm over `base`'s.
+    ## See [std-num.float-math.log](../../spec/std/num.md#r-std-num.float-math.log).
+    pub fn log(self, base: f32) -> f32:
+        self.ln() / base.ln()
+
+    ## This angle in radians, converted to degrees.
+    ## See [std-num.float-math.to-degrees](../../spec/std/num.md#r-std-num.float-math.to-degrees).
+    pub fn to_degrees(self) -> f32:
+        self * f32_from(0x42652ee1)
+
+    ## This angle in degrees, converted to radians.
+    ## See [std-num.float-math.to-radians](../../spec/std/num.md#r-std-num.float-math.to-radians).
+    pub fn to_radians(self) -> f32:
+        self * f32_from(0x3c8efa35)
+
+    ## The Euclidean quotient: the truncated quotient, one step toward negative infinity when the remainder is negative.
+    ## See [std-num.float-math.div-euclid](../../spec/std/num.md#r-std-num.float-math.div-euclid).
+    pub fn div_euclid(self, other: f32) -> f32:
+        quotient := (self / other).trunc()
+        if self % other < 0.0:
+            return if other > 0.0: quotient - f32(1.0) else: quotient + f32(1.0)
+        quotient
+
+    ## The Euclidean remainder: `%`, plus the divisor's magnitude when that is negative.
+    ## See [std-num.float-math.rem-euclid](../../spec/std/num.md#r-std-num.float-math.rem-euclid).
+    pub fn rem_euclid(self, other: f32) -> f32:
+        remainder := self % other
+        if remainder < 0.0: remainder + other.abs() else: remainder
+
+    ## True when the sign bit is set, as in `-0.0`, a negative value, or a NaN with that bit.
+    ## See [std-num.is-sign-negative](../../spec/std/num.md#r-std-num.is-sign-negative).
+    pub fn is_sign_negative(self) -> bool:
+        f32_bits(self) >> 31 == 1
+
+    ## True when the sign bit is clear.
+    ## See [std-num.is-sign-positive](../../spec/std/num.md#r-std-num.is-sign-positive).
+    pub fn is_sign_positive(self) -> bool:
+        !self.is_sign_negative()
+
+    ## True when the value is neither zero, subnormal, infinite nor NaN.
+    ## See [std-num.is-normal](../../spec/std/num.md#r-std-num.is-normal).
+    pub fn is_normal(self) -> bool:
+        exponent := (f32_bits(self) >> 23) & 0xff
+        exponent != 0 && exponent != 0xff
+
 ## An integer conversion failed because the value is outside the destination type's range.
 ## See [std-num.try-from.error](../../spec/std/num.md#r-std-num.try-from.error).
 @derive(Debug, Eq)
