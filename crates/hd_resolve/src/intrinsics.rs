@@ -179,6 +179,7 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
     ("list_truncate", &[s(1, &[REF_MUT, USIZE], VOID)]),
     ("map_capacity", &[s(2, &[REF], USIZE)]),
     ("map_get", &[s(0, &[Named("Map"), Any], Opt)]),
+    ("map_get_mut", &[s(0, &[REF_MUT, Any], Opt)]),
     ("map_hash_seed", &[s(0, &[], U64)]),
     ("map_len", &[s(0, &[Named("Map")], USIZE)]),
     ("map_probe", &[s(0, &[REF_MUT, Any, Any], REF_MUT)]),

@@ -1,0 +1,62 @@
+# test: optional mutable map values preserve copies, order, and missing entries
+# Spec: std-collections.map.get-mut.optional, std-collections.map.get-mut.copy, std-collections.map.get-mut.reference.
+use std.testing.assert_equal
+
+struct Wide:
+    first: i64
+    second: i64
+    third: i64
+    fourth: i64
+    label: string
+
+struct Holder:
+    values: Map[string, List[string]]
+
+fn bump[K < Eq & Hash](values: &mut Map[K, i32], key: K) -> bool:
+    match values.get_mut(key):
+        .Some(value) =>
+            *value += 1
+            true
+        .None => false
+
+pub fn main() -> void:
+    let mut values: Map[string, i32] = { "first": +1, "second": +2 }
+    saved := values
+    assert_equal(bump(&mut values, "first"), true)
+    assert_equal(bump(&mut values, "missing"), false)
+    assert_equal(values.entries(), [("first", +2), ("second", +2)])
+    assert_equal(saved.entries(), [("first", +1), ("second", +2)])
+    assert_equal(values.len(), 2)
+
+    let mut empty: Map[string, List[string]] = {}
+    assert_equal(empty.get_mut("missing").is_none(), true)
+    assert_equal(empty.len(), 0)
+    assert_equal(empty.capacity(), 0)
+
+    let mut holder = Holder { values: { "kept": ["before"] } }
+    copy := holder
+    match holder.values.get_mut("kept"):
+        .Some(value) => value.push("after")
+        .None => panic("existing value")
+    assert_equal(holder.values["kept"], ["before", "after"])
+    assert_equal(copy.values["kept"], ["before"])
+
+    let mut wide = { "wide": Wide { first: 1, second: 2, third: 3, fourth: 4, label: "before" } }
+    old := wide
+    match wide.get_mut("wide"):
+        .Some(value) =>
+            value.fourth = 9
+            value.label = "after"
+        .None => panic("existing wide value")
+    assert_equal(wide["wide"].fourth, 9)
+    assert_equal(wide["wide"].label, "after")
+    assert_equal(old["wide"].fourth, 4)
+    assert_equal(old["wide"].label, "before")
+
+    find := Map::[(i32, i32), i32]::get_mut
+    let mut pairs = { (+1, +2): +3 }
+    match find(&mut pairs, (+1, +2)):
+        .Some(value) => *value += 4
+        .None => panic("existing pair")
+    assert_equal(pairs[(+1, +2)], 7)
+    assert_equal(find(&mut pairs, (+8, +9)).is_none(), true)

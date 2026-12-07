@@ -47,6 +47,12 @@ impl[K < Eq & Hash, V] Map[K, V]:
     pub fn get(self, key: K) -> V?:
         panic("intrinsic")
 
+    ## Borrows the value for `key` mutably, or returns `.None` when absent.
+    ## See [std-collections.map.get-mut.optional](../../../spec/std/collections.md#r-std-collections.map.get-mut.optional).
+    @intrinsic("map_get_mut")
+    pub fn get_mut['a](&'a mut self, key: K) -> (&'a mut V)?:
+        panic("intrinsic")
+
     ## Removes the entry for `key` and returns its value, or `.None` when the map has no equal key.
     ## See [std-collections.core.changing-ref](../../../spec/std/collections.md#r-std-collections.core.changing-ref).
     @intrinsic("map_remove")
