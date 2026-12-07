@@ -1,0 +1,81 @@
+# test: step_by, fuse, scan, skip_while, map_while and inspect are lazy adapters with Rust's items, also on dyn Iterator
+# Spec std/iter Stepping, Scanning And Inspecting: std-iter.step-by, std-iter.step-by.range, std-iter.fuse, std-iter.scan, std-iter.skip-while, std-iter.skip-while.once, std-iter.map-while, std-iter.inspect, std-iter.scan.unfused, std-iter.lazy-adapters.dyn.
+use std.iter.from_fn
+
+fn running_totals(values: List[i32]) -> List[i32]:
+    values.iter()
+        .scan(0, fn(total: &mut i32, value: i32) -> i32?:
+            *total += value
+            .Some(*total)
+        )
+        .collect()
+
+fn every_other(source: *mut dyn Iterator[i32]) -> List[i32]:
+    source.step_by(2).collect()
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("step_by"):
+        values := [1, 2, 3, 4, 5, 6, 7]
+        let picked: List[i32] = values.iter().step_by(3).collect()
+        assert_equal(picked, [1, 4, 7])
+        let one: List[i32] = values.iter().step_by(1).collect()
+        assert_equal(one, values)
+        let ranged: List[i32] = (0..10).step_by(4).collect()
+        assert_equal(ranged, [0, 4, 8])
+        let tail: List[i32] = [5, 6, 7]
+        assert_equal(every_other(box(tail.iter())), [5, 7])
+
+    it("scan and map_while"):
+        assert_equal(running_totals([1, 2, 3]), [1, 3, 6])
+        let capped: List[i32] = [1, 2, 3, 4].iter()
+            .scan(0, fn(total: &mut i32, value: i32) -> i32?:
+                *total += value
+                if *total > 4:
+                    return .None
+                .Some(*total)
+            )
+            .collect()
+        assert_equal(capped, [1, 3])
+        let small: List[i32] = [1, 2, 9, 3].iter()
+            .map_while(fn(value: i32) -> i32?:
+                if value < 5:
+                    return .Some(value * 10)
+                .None
+            )
+            .collect()
+        assert_equal(small, [10, 20])
+
+    it("map_while is not fused, fuse is"):
+        let mut calls = 0
+        source := from_fn(fn() -> i32?:
+            calls += 1
+            if calls == 2:
+                return .None
+            .Some(calls)
+        )
+        let mut gaps = source.map_while(fn(value: i32) -> i32?: .Some(value))
+        assert_equal(gaps.next(), .Some(1))
+        assert_equal(gaps.next(), .None)
+        assert_equal(gaps.next(), .Some(3))
+        let mut fused = [1].iter().fuse()
+        assert_equal(fused.next(), .Some(1))
+        assert_equal(fused.next(), .None)
+        assert_equal(fused.next(), .None)
+
+    it("skip_while and inspect"):
+        let mut checks = 0
+        let rest: List[i32] = [1, 2, 5, 1, 7].iter()
+            .skip_while(fn(value: &i32) -> bool:
+                checks += 1
+                *value < 3
+            )
+            .collect()
+        assert_equal(rest, [5, 1, 7])
+        assert_equal(checks, 3)
+        let mut seen = 0
+        doubled := [1, 2, 3].iter().inspect(fn(value: &i32) -> void: seen += *value)
+        assert_equal(seen, 0)
+        assert_equal(doubled.count(), 3)
+        assert_equal(seen, 6)

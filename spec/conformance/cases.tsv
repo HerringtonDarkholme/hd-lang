@@ -7897,6 +7897,9 @@ std/iter/range-stepping/range-step-zero-inclusive.hd	runtime	panic:explicit-pani
 std/iter/range-stepping/range-step-zero-unbounded.hd	runtime	panic:explicit-panic	std/iter.md#r-std-iter.range-step.zero
 std/iter/range-stepping/range-step-zero-empty.hd	runtime	panic:explicit-panic	std/iter.md#r-std-iter.range-step.zero
 std/iter/range-stepping/range-step-zero-from-cursor.hd	runtime	panic:explicit-panic	std/iter.md#r-std-iter.range-step.zero
+std/iter/stepping-scanning-and-inspecting/iter-lazy-adapters.hd	runtime	accept	std/iter.md#stepping-scanning-and-inspecting
+std/iter/stepping-scanning-and-inspecting/iter-step-by-zero.hd	runtime	panic:explicit-panic	std/iter.md#r-std-iter.step-by.zero
+std/iter/searching-reducing-and-comparing/iter-search-reduce-compare.hd	runtime	accept	std/iter.md#searching-reducing-and-comparing
 std/text/string-methods/lazy-string-iterators.hd	runtime	accept	std/text.md#r-std-text.split-iterators.lazy
 std/simd/lane-wise/scalar-zero-divisor-panics.hd	runtime	panic:integer-division-by-zero	std/simd.md#r-std-simd.scalar.arithmetic
 std/simd/lane-wise/scalar-division-by-zero-lane-panics.hd	runtime	panic:integer-division-by-zero	std/simd.md#r-std-simd.scalar.broadcast

@@ -1,0 +1,8 @@
+# test: step_by with a zero step panics when it is called
+# Spec std/iter Stepping, Scanning And Inspecting: std-iter.step-by.zero.
+fn stepped(values: List[i32]) -> usize:
+    values.iter().step_by(0).count() # panic: explicit-panic
+
+tests:
+    it("panics"):
+        _ := stepped([1, 2])

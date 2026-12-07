@@ -1467,6 +1467,8 @@ lang/10-modules.md	118	mixed	lang/modules/runtime-path-dialect/outside-std.hd
 std/process.md	9	complete	-
 std/fs.md	5	complete	std/fs/copying-trees/copy-tree.hd
 std/iter.md	17	complete	std/iter/range-stepping/range-step-by.hd
+std/iter.md	18	complete	std/iter/stepping-scanning-and-inspecting/iter-lazy-adapters.hd
+std/iter.md	19	complete	std/iter/searching-reducing-and-comparing/iter-search-reduce-compare.hd
 std/fs.md	14	complete	-
 std/time.md	19	complete	-
 std/path.md	5	complete	-

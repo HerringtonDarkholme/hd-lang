@@ -523,3 +523,75 @@ pub fn main() -> void $ Console:
 > **Why.** The adapter selects every `step`th source item; it does not add
 > an end to an unbounded range. Bounded ranges must stop without wrapping,
 > while unbounded ranges retain their existing build-profile behavior.
+
+## Stepping, Scanning And Inspecting
+
+These lazy adapters follow Rust's `Iterator` methods of the same names.
+Each returns a named struct holding its source and its state, as
+[`std-iter.adapter.named-layout`](#r-std-iter.adapter.named-layout) states:
+
+```text
+fn running_totals(values: List[i32]) -> List[i32]:
+    values.iter().scan(0, fn(total: &mut i32, value: i32) -> i32?:
+        *total += value
+        .Some(*total)
+    ).collect()
+```
+
+| Rule | Method | Result |
+| --- | --- | --- |
+| r[std-iter.step-by] `step_by` | `fn step_by(self, step: usize) -> StepBy[Self, T]` | the first item, then every `step`th item after it |
+| r[std-iter.fuse] `fuse` | `fn fuse(self) -> Fuse[Self, T]` | the items of `self` up to its first `.None`, and `.None` from then on |
+| r[std-iter.scan] `scan` | `fn scan[S, U < ?Copy, F < FnMut(&mut S, T) -> U?](self, initial: S, step: F) -> Scan[Self, T, S, U, F]` | `step(&mut state, item)` for each item, with `state` starting at `initial`, until a step returns `.None` |
+| r[std-iter.skip-while] `skip_while` | `fn skip_while[F < FnMut(&T) -> bool](self, skip: F) -> SkipWhile[Self, T, F]` | the items from the first one `skip` rejects onward |
+| r[std-iter.map-while] `map_while` | `fn map_while[U < ?Copy, F < FnMut(T) -> U?](self, transform: F) -> MapWhile[Self, T, U, F]` | `transform(item)` for each item, until it returns `.None` |
+| r[std-iter.inspect] `inspect` | `fn inspect[F < FnMut(&T) -> void](self, observe: F) -> Inspect[Self, T, F]` | the items of `self`, after `observe(&item)` for each |
+
+1. r[std-iter.step-by.zero] A zero `step` panics when `step_by` is called. Panic: `explicit-panic`.
+2. r[std-iter.step-by.range] A range's own `step_by`, in [Range Stepping](#range-stepping), takes precedence over this one.
+3. r[std-iter.skip-while.once] `skip_while` calls `skip` only until it first returns `false`, and never again.
+4. r[std-iter.scan.unfused] After a step or the source returns `.None`, a later `next` of `scan` or `map_while` reads the source again, as Rust's do. `fuse` makes any cursor stay exhausted.
+5. r[std-iter.lazy-adapters.dyn] `dyn Iterator[T]` has each of these adapters too, forwarding as [`std-iter.adapter.dyn-forwarding`](#r-std-iter.adapter.dyn-forwarding) states.
+
+## Searching, Reducing And Comparing
+
+These methods drain or advance a cursor, as Rust's `Iterator` methods of
+the same names do:
+
+```text
+fn first_error(values: List[i32]) -> Result[i32, string]:
+    let mut cursor = values.iter()
+    cursor.try_fold(0, fn(total: i32, value: i32) -> Result[i32, string]:
+        if value < 0:
+            return .Err("negative")
+        .Ok(total + value)
+    )
+```
+
+| Rule | Method | Result |
+| --- | --- | --- |
+| r[std-iter.nth] `nth` | `fn nth(&mut self, n: usize) -> T?` | the item `n` places ahead, after consuming it and the items before it; `.None` when fewer remain |
+| r[std-iter.min-by] `min_by` | `fn min_by[F < ?Copy & FnMut(&T, &T) -> Ordering $ R, $ R](self, compare: F) -> T? $ R` | the least item by `compare`, the first of equal ones |
+| r[std-iter.max-by] `max_by` | `fn max_by[F < ?Copy & FnMut(&T, &T) -> Ordering $ R, $ R](self, compare: F) -> T? $ R` | the greatest item by `compare`, the last of equal ones |
+| r[std-iter.partition] `partition` | `fn partition[C < ?Copy & FromIterator[T], F < ?Copy & FnMut(&T) -> bool $ R, $ R](self, keep: F) -> (C, C) $ R` | a `C` of the items `keep` accepts and a `C` of the rest, each in order |
+| r[std-iter.unzip] `unzip` | `fn unzip[A, B, CA < FromIterator[A], CB < FromIterator[B]](self) -> (CA, CB)` for pair items | a `CA` of the first halves and a `CB` of the second halves, in order |
+| r[std-iter.try-fold] `try_fold` | `fn try_fold[A, E, F < ?Copy & FnMut(A, T) -> Result[A, E] $ R, $ R](&mut self, initial: A, step: F) -> Result[A, E] $ R` | `.Ok` of the folded total, or the first `.Err` a step returns |
+| r[std-iter.find-map] `find_map` | `fn find_map[U < ?Copy, F < ?Copy & FnMut(T) -> U? $ R, $ R](&mut self, transform: F) -> U? $ R` | the first `.Some` that `transform` returns, or `.None` |
+| r[std-iter.reduce] `reduce` | `fn reduce[F < ?Copy & FnMut(T, T) -> T $ R, $ R](self, step: F) -> T? $ R` | the items folded with `step`, starting from the first; `.None` for no items |
+| r[std-iter.eq] `eq` | `fn eq[J < ?Copy & Iterable[T]](self, other: J) -> bool` for `T < Eq` | whether both yield equal items, as many of each |
+| r[std-iter.cmp] `cmp` | `fn cmp[J < ?Copy & Iterable[T]](self, other: J) -> Ordering` for `T < Ord` | the lexicographic order of the items of `self` against those of `other` |
+| r[std-iter.is-sorted] `is_sorted` | `fn is_sorted(self) -> bool` for `T < PartialOrd` | whether each item is less than or equal to the next |
+
+1. r[std-iter.stops-early] `nth`, `try_fold`, and `find_map` take `&mut self` and stop at the item that decides the answer, so the items after it stay unread. `eq`, `cmp`, and `is_sorted` also stop at the first item that decides it.
+2. r[std-iter.min-by.order] `min_by` and `max_by` call `compare(&best, &item)`, with the best item so far first, as Rust's do.
+3. r[std-iter.collect-targets] `partition` and `unzip` build each target as [`collect`](#what-collect-builds) does, from an expected type or type arguments. hd has no `Extend` trait, so each side gathers in one growing buffer that then moves into its target.
+4. r[std-iter.cmp.prefix] `cmp` orders a proper prefix before the longer sequence.
+5. r[std-iter.is-sorted.unordered] `is_sorted` is `false` when some adjacent pair is unordered, as a NaN is. It is `true` for no items or one.
+6. r[std-iter.search.row] Each method with a callback propagates that callback's requirement row and does not suspend.
+7. r[std-iter.search.cost] Each method uses constant iterator state and linear work in the items it visits, apart from the buffers of `partition` and `unzip`.
+
+> **Note.** `cycle`, `flatten`, and `rposition` are not provided. `cycle`
+> and `rposition` need a bound on `Self`, which a `where` clause cannot
+> state ([`trait.where.subject.error`](../lang/09-traits.md#r-trait.where.subject.error)).
+> `flatten` needs the inner item type, which a call cannot infer from a
+> `where` bound; `flat_map` with the identity function does the same work.
