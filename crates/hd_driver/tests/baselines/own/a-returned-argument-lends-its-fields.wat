@@ -2,8 +2,10 @@
 == @build: dev
 (module
   (import "fixture" "announce" (func $announce (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "heap" (memory $heap 129))
   (func $length (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
     ;; 25 |     announce(value).text.len()
     block
@@ -17,25 +19,41 @@
       call $announce
       local.set $value
       local.get $value
+      i32.load $heap
+      local.get $value
+      i32.load $heap offset=4
       local.set $provider0
-      local.get $provider0
-      call $"impl string.len"
+      local.set $provider0.vtable
+      local.get $provider0.vtable
+      call $retain
+      local.get $value
+      call $rt:release_ref'1
+      i32.const 0
+      local.set $value
+      block
+        block
+          local.get $provider0
+          local.set $value
+          br 0
+        end
+      end
+      local.get $provider0.vtable
+      call $rt:release_ref'2
+      i32.const 0
       local.set $provider0.vtable
       i32.const 0
       local.set $provider0
-      local.get $value
-      call $rt:release_ref
-      i32.const 0
-      local.set $value
     end
-    local.get $provider0.vtable
+    local.get $value
   )
 )
 == @build: checked
 (module
   (import "fixture" "announce" (func $announce (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "heap" (memory $heap 129))
   (func $length (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
     ;; 25 |     announce(value).text.len()
     block
@@ -49,24 +67,38 @@
       call $announce
       local.set $value
       local.get $value
+      i32.load $heap
+      local.get $value
+      i32.load $heap offset=4
       local.set $provider0
-      local.get $provider0
-      call $"impl string.len"
+      local.set $provider0.vtable
+      local.get $provider0.vtable
+      call $retain
+      local.get $value
+      call $rt:release_ref'1
+      i32.const 0
+      local.set $value
+      block
+        block
+          local.get $provider0
+          local.set $value
+          br 0
+        end
+      end
+      local.get $provider0.vtable
+      call $rt:release_ref'2
+      i32.const 0
       local.set $provider0.vtable
       i32.const 0
       local.set $provider0
-      local.get $value
-      call $rt:release_ref
-      i32.const 0
-      local.set $value
     end
-    local.get $provider0.vtable
+    local.get $value
   )
 )
 == @build: release
 (module
   (import "fixture" "announce" (func $announce (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
+  (import "fixture" "heap" (memory $heap 129))
   (func $length (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 25 |     announce(value).text.len()
     local.get $value
@@ -75,6 +107,11 @@
     call $announce
     drop
     local.get $value
-    call $"impl string.len"
+    i32.load $heap
+    local.get $value
+    i32.load $heap offset=4
+    local.set $value
+    drop
+    local.get $value
   )
 )

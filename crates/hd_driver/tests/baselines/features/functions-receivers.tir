@@ -128,10 +128,11 @@ fn counted(b: *Vec2) -> usize:
     b.keep().name.len()
 > app/main/counted
 >   local $0 b: *Vec2 [param read]
+>   local $1 $ref: string [read assigned captured captured-assigned]
 >   %0 = Read [$0] : *Vec2
 >   %1 = Call app/main/impl Vec2.keep[] (%0) : *Vec2
->   %2 = Ref local [*%1 .name] : &string
->   %3 = LoanBegin %2 #0 : ()
->   %4 = Call std/text/impl string.len[] (%2) : usize
->   %5 = LoanClose %3 : ()
->   %6 = Block %4 : usize
+>   %2 = Read [*%1 .name] : string
+>   %3 = Store [$1] %2 : ()
+>   %4 = Ref local [$1] : &string
+>   %5 = Call std/text/impl string.len[] (%4) : usize
+>   %6 = Block %5 : usize

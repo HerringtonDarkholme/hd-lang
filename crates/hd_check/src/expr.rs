@@ -253,12 +253,6 @@ impl Ck<'_, '_> {
         {
             return Ok(v);
         }
-        if let Some((at, v)) = self.place_root
-            && at == n.index()
-        {
-            self.place_root = None;
-            return Ok(v);
-        }
         if let Some((at, v)) = self.chain_recv
             && at == n.index()
         {

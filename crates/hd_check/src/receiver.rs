@@ -139,63 +139,8 @@ impl Ck<'_, '_> {
                 let base = self.infer.resolve(self.pool(), base);
                 self.list_item(base).or_else(|| self.map_value_item(base))
             }
-            // The checked root of a receiver's projection chain.
-            _ => self
-                .peek_root
-                .filter(|&(at, _)| at == e.index())
-                .map(|(_, t)| t),
+            _ => None,
         }
-    }
-
-    /// The root of `e`'s projection chain: below every field, tuple
-    /// element, parenthesis, dereference and (non-slice) index. `None`
-    /// when `e` is no projection, or its root is a name, which
-    /// [`Self::peek_place_ty`] reads without evaluating.
-    fn projection_root(e: NodeRef<'_>) -> Option<NodeRef<'_>> {
-        let mut cur = e;
-        loop {
-            let kids = cur.kids();
-            cur = match (cur.kind(), kids.as_slice()) {
-                (
-                    SyntaxKind::FieldExpr | SyntaxKind::ParenExpr | SyntaxKind::DerefExpr,
-                    [base, ..],
-                ) => *base,
-                (SyntaxKind::IndexExpr, [base, key]) if key.kind() != SyntaxKind::RangeExpr => {
-                    *base
-                }
-                _ => break,
-            };
-        }
-        (cur.index() != e.index()
-            && !matches!(
-                cur.kind(),
-                SyntaxKind::NameExpr | SyntaxKind::BindingPattern
-            ))
-        .then_some(cur)
-    }
-
-    /// The type of the place-shaped receiver `base` whose projection
-    /// chain starts at a computed value, such as `f(h).counter`
-    /// (`expr.place.receiver`, `expr.place.deref`). The root is checked
-    /// here, once, and waits in `place_root` for the receiver's own
-    /// check. A root that is a reference makes the chain a place through
-    /// it, and its type is returned; a root of any other type is a
-    /// temporary, and `None` keeps its existing value receiver.
-    fn computed_place_ty(&mut self, base: NodeRef<'_>) -> StageResult<Option<Ty>> {
-        let Some(root) = Self::projection_root(base) else {
-            return Ok(None);
-        };
-        debug_assert!(self.place_root.is_none(), "one receiver root at a time");
-        let (r, t) = self.expr(root, None)?;
-        self.place_root = Some((root.index(), (r, t)));
-        let t = self.infer.resolve(self.pool(), t);
-        if self.ref_of(t).is_none() {
-            return Ok(None);
-        }
-        self.peek_root = Some((root.index(), t));
-        let ty = self.peek_place_ty(base);
-        self.peek_root = None;
-        Ok(ty)
     }
 
     /// Whether the method `name` on a receiver of type `t` takes a
@@ -319,9 +264,6 @@ impl Ck<'_, '_> {
         call: bool,
     ) -> StageResult<Option<(Ref, Ty)>> {
         let mut bt = self.peek_place_ty(base);
-        if bt.is_none() {
-            bt = self.computed_place_ty(base)?;
-        }
         let mut indexed = base;
         let container = loop {
             match indexed.kind() {
@@ -342,9 +284,6 @@ impl Ck<'_, '_> {
             // indexed receiver in a rolled-back trial before choosing
             // the method's shared or mutable accessor. The real place
             // still evaluates its receiver and key exactly once.
-            // The trial checks the root again and rolls it back; the
-            // root checked for the receiver keeps waiting.
-            let root = self.place_root.take();
             let failed = self.trial(|this| {
                 // Extend place lookup for trait indexing. A built-in
                 // temporary index keeps its existing owned-value receiver.
@@ -362,7 +301,6 @@ impl Ck<'_, '_> {
                 }
                 Ok(())
             })?;
-            self.place_root = root;
             if failed {
                 bt = None;
             }
