@@ -19,7 +19,7 @@ use crate::expr::{normalize_line_endings, strip_piece};
 
 pub(crate) use hd_resolve::literal::{decimal_digits, radix_digits, split_suffix};
 
-/// Built-in duration units (`types.literal.duration.fixed`).
+/// Built-in duration units (`types.literal.duration.std-type`).
 /// The `std.time` function of the duration suffix `name` and its scale in
 /// milliseconds.
 fn duration_scale(known: &hd_resolve::KnownItems, name: &str) -> Option<(DefId, u64)> {
@@ -112,7 +112,11 @@ impl Ck<'_, '_> {
     ) -> StageResult<(Ref, Ty)> {
         let duration = (kind == LITERAL_SUFFIX)
             .then(|| duration_scale(self.cx.names.known, name))
-            .flatten();
+            .flatten()
+            .filter(|&(unit, _)| {
+                self.scope_literal_fn(name, kind)
+                    .is_none_or(|def| def == unit)
+            });
         let item = if let Some((suffix, scale)) = duration {
             let text = self.cx.src.text(self.cx.src.first(n));
             let digits = split_suffix(text).0;
@@ -186,6 +190,22 @@ impl Ck<'_, '_> {
         let r = self.call_item(item, &[], &args, n, false, want);
         self.lit_arg = None;
         r
+    }
+
+    /// The function `name` names in scope when it is a literal function of
+    /// `kind`. A marked `ms`, `s`, `min` or `h` shadows its duration unit,
+    /// and any other binding of that name leaves the unit alone
+    /// (`types.literal.duration.shadow`, `types.literal.duration.unmarked`).
+    /// One scope lookup, as the ordinary suffix path makes.
+    fn scope_literal_fn(&mut self, name: &str, kind: u8) -> Option<DefId> {
+        let sym = self.cx.names.syms.intern(name);
+        let b = self.cx.scope_at(self.at).lookup(sym)?;
+        let def = DefId::from_raw(b.value);
+        (b.kind == BindingKind::Item)
+            .then(|| self.cx.lookup.item(def))
+            .flatten()
+            .is_some_and(|item| item.fn_attrs().is_some_and(|a| a.literal_fn == kind))
+            .then_some(def)
     }
 
     /// A number literal's type meeting a trait value type is its default.
