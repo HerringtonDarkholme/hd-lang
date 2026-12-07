@@ -21,6 +21,10 @@ Text: the `string` methods, `join`, and `StringBuilder`.
 - [`Chars`](#Chars): The cursor of a string's `chars`: its characters in order.
 - [`CharIndices`](#CharIndices): The cursor of a string's `char_indices`: `(byte offset, character)` pairs in order.
 - [`Bytes`](#Bytes): The cursor of a string's `bytes`: its bytes in order.
+- [`SplitInclusive`](#SplitInclusive): A split cursor whose pieces keep their separator.
+- [`RMatchIndices`](#RMatchIndices): A lazy cursor over literal match byte offsets and views, from the end.
+- [`RMatches`](#RMatches): A lazy cursor over non-overlapping literal source views, from the end.
+- [`EncodeUtf16`](#EncodeUtf16): The cursor of a string's `encode_utf16`: its UTF-16 code units in order.
 - [`string`](#string)
 - [`char`](#char)
 
@@ -263,6 +267,86 @@ pub fn build(&mut self) -> string
 Returns every text pushed since the builder was made or last built, in push order, joined with nothing between, and empties the builder.
 See [std-text.builder.build-local](spec/std/text.md#r-std-text.builder.build-local).
 
+<a id="StringBuilder.len"></a>
+### `StringBuilder.len`
+
+```hd
+pub fn len(&self) -> usize
+```
+
+Returns the builder's length in bytes.
+See [std-text.builder.len](spec/std/text.md#r-std-text.builder.len).
+
+<a id="StringBuilder.is_empty"></a>
+### `StringBuilder.is_empty`
+
+```hd
+pub fn is_empty(&self) -> bool
+```
+
+Returns whether the builder holds no text.
+See [std-text.builder.len](spec/std/text.md#r-std-text.builder.len).
+
+<a id="StringBuilder.insert_str"></a>
+### `StringBuilder.insert_str`
+
+```hd
+pub fn insert_str(&mut self, index: usize, text: string) -> void
+```
+
+Inserts `text` at a byte boundary, shifting the suffix once.
+See [std-text.builder.insert-str](spec/std/text.md#r-std-text.builder.insert-str).
+
+<a id="StringBuilder.remove"></a>
+### `StringBuilder.remove`
+
+```hd
+pub fn remove(&mut self, index: usize) -> char
+```
+
+Removes and returns the scalar that starts at byte `index`.
+See [std-text.builder.remove](spec/std/text.md#r-std-text.builder.remove).
+
+<a id="StringBuilder.retain"></a>
+### `StringBuilder.retain`
+
+```hd
+pub fn retain[F < ?Copy & FnMut(char) -> bool](&mut self, keep: F) -> void
+```
+
+Keeps only the scalars `keep` accepts, in one pass.
+See [std-text.builder.retain](spec/std/text.md#r-std-text.builder.retain).
+
+<a id="StringBuilder.drain"></a>
+### `StringBuilder.drain`
+
+```hd
+pub fn drain(&mut self, range: Range[usize]) -> Chars
+```
+
+Removes the bytes in `range` and iterates their scalars.
+See [std-text.builder.drain](spec/std/text.md#r-std-text.builder.drain).
+
+<a id="StringBuilder.replace_range"></a>
+### `StringBuilder.replace_range`
+
+```hd
+pub fn replace_range(&mut self, range: Range[usize], text: string) -> void
+```
+
+Replaces the bytes in `range` with `text`, shifting the suffix once.
+See [std-text.builder.replace-range](spec/std/text.md#r-std-text.builder.replace-range).
+
+<a id="StringBuilder.split_off"></a>
+### `StringBuilder.split_off`
+
+```hd
+pub fn split_off(&mut self, at: usize) -> string
+```
+
+Removes the bytes from `at` on and returns them as a string.
+See [std-text.builder.split-off](spec/std/text.md#r-std-text.builder.split-off).
+
 <a id="Split"></a>
 ## `Split`
 
@@ -402,6 +486,50 @@ pub fn rev(self) -> Rev[Self, u8]
 
 Reverses the remaining sequence without advancing or buffering it.
 See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
+
+<a id="SplitInclusive"></a>
+## `SplitInclusive`
+
+```hd
+pub struct SplitInclusive:
+    # private fields omitted
+```
+
+A split cursor whose pieces keep their separator.
+See [std-text.split-inclusive.decl](spec/std/text.md#r-std-text.split-inclusive.decl).
+
+<a id="RMatchIndices"></a>
+## `RMatchIndices`
+
+```hd
+pub struct RMatchIndices:
+    # private fields omitted
+```
+
+A lazy cursor over literal match byte offsets and views, from the end.
+See [std-text.rmatch-indices.decl](spec/std/text.md#r-std-text.rmatch-indices.decl).
+
+<a id="RMatches"></a>
+## `RMatches`
+
+```hd
+pub struct RMatches:
+    # private fields omitted
+```
+
+A lazy cursor over non-overlapping literal source views, from the end.
+See [std-text.rmatches.decl](spec/std/text.md#r-std-text.rmatches.decl).
+
+<a id="EncodeUtf16"></a>
+## `EncodeUtf16`
+
+```hd
+pub struct EncodeUtf16:
+    # private fields omitted
+```
+
+The cursor of a string's `encode_utf16`: its UTF-16 code units in order.
+See [std-text.utf8.encode-utf16](spec/std/text.md#r-std-text.utf8.encode-utf16).
 
 <a id="string"></a>
 ## `string`
@@ -931,6 +1059,46 @@ pub fn count(&self, needle: string) -> usize
 
 Returns the number of occurrences of `needle` in the string.
 See [std-text.count](spec/std/text.md#r-std-text.count).
+
+<a id="string.split_inclusive"></a>
+### `string.split_inclusive`
+
+```hd
+pub fn split_inclusive(self, separator: string) -> SplitInclusive
+```
+
+Splits after each occurrence of `separator`, keeping it at the end of its piece.
+See [std-text.split-inclusive.decl](spec/std/text.md#r-std-text.split-inclusive.decl).
+
+<a id="string.rmatches"></a>
+### `string.rmatches`
+
+```hd
+pub fn rmatches(self, needle: string) -> RMatches
+```
+
+Returns non-overlapping literal matches searched from the end.
+See [std-text.rmatches.decl](spec/std/text.md#r-std-text.rmatches.decl).
+
+<a id="string.rmatch_indices"></a>
+### `string.rmatch_indices`
+
+```hd
+pub fn rmatch_indices(self, needle: string) -> RMatchIndices
+```
+
+Returns byte offsets and views of non-overlapping literal matches searched from the end.
+See [std-text.rmatch-indices.decl](spec/std/text.md#r-std-text.rmatch-indices.decl).
+
+<a id="string.encode_utf16"></a>
+### `string.encode_utf16`
+
+```hd
+pub fn encode_utf16(self) -> EncodeUtf16
+```
+
+Iterates the string's UTF-16 code units.
+See [std-text.utf8.encode-utf16](spec/std/text.md#r-std-text.utf8.encode-utf16).
 
 <a id="char"></a>
 ## `char`

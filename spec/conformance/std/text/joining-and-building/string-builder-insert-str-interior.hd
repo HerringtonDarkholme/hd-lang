@@ -1,0 +1,7 @@
+# test: StringBuilder.insert_str refuses an offset inside a scalar
+# Spec std/text: std-text.builder.range-boundary.
+use std.text.StringBuilder
+pub fn main() -> void:
+    out := StringBuilder::new()
+    out.push("é")
+    out.insert_str(1, "a") # panic: index-out-of-bounds

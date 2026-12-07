@@ -8174,6 +8174,14 @@ std/collections/deque/deque-swap-out-of-bounds.hd	runtime	panic:index-out-of-bou
 std/collections/deque/deque-drain-out-of-bounds.hd	runtime	panic:index-out-of-bounds	std/collections.md#r-std-collections.deque.drain
 std/collections/heap/heap-edits-keep-heap-order.hd	runtime	accept	std/collections.md#r-std-collections.heap.extend.cost
 std/collections/heap/heap-edits-leave-copies-unchanged.hd	runtime	accept	std/collections.md#r-std-collections.heap.copy-on-write
+std/text/joining-and-building/string-builder-range-edits-match-slices.hd	runtime	accept	std/text.md#r-std-text.builder.range-edits-shared
+std/text/joining-and-building/string-builder-insert-str-interior.hd	runtime	panic:index-out-of-bounds	std/text.md#r-std-text.builder.range-boundary
+std/text/joining-and-building/string-builder-remove-at-end.hd	runtime	panic:index-out-of-bounds	std/text.md#r-std-text.builder.range-boundary
+std/text/joining-and-building/string-builder-drain-interior.hd	runtime	panic:index-out-of-bounds	std/text.md#r-std-text.builder.range-boundary
+std/text/joining-and-building/string-builder-replace-range-reversed.hd	runtime	panic:index-out-of-bounds	std/text.md#r-std-text.builder.range-boundary
+std/text/joining-and-building/string-builder-split-off-past-end.hd	runtime	panic:index-out-of-bounds	std/text.md#r-std-text.builder.range-boundary
+std/text/splitting-and-padding/split-inclusive-and-reverse-matches.hd	runtime	accept	std/text.md#r-std-text.split-inclusive.decl
+std/text/utf-8-conversion/encode-utf16.hd	runtime	accept	std/text.md#r-std-text.utf8.encode-utf16
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

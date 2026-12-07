@@ -1,0 +1,7 @@
+# test: StringBuilder.replace_range refuses a range whose start exceeds its end
+# Spec std/text: std-text.builder.range-boundary.
+use std.text.StringBuilder
+pub fn main() -> void:
+    out := StringBuilder::new()
+    out.push("abc")
+    out.replace_range(2..1, "") # panic: index-out-of-bounds

@@ -1,0 +1,32 @@
+# test: encode_utf16 gives one unit below U+10000 and a surrogate pair above it, in order
+# Spec std/text: std-text.utf8.encode-utf16, std-text.utf8.encode-utf16.cursor.
+# expect-stdout: utf-16 passed
+use std.testing.assert_equal
+
+fn units(text: string) -> List[u16]:
+    text.encode_utf16().collect()
+
+pub fn main() -> void $ Console:
+    assert_equal(units(""), [])
+    assert_equal(units("a\0"), [97, 0])
+    assert_equal(units("é中"), [233, 20013])
+    assert_equal(units("\u{d7ff}\u{e000}\u{ffff}"), [55295, 57344, 65535])
+    assert_equal(units("\u{10000}"), [55296, 56320])
+    assert_equal(units("🦀"), [55358, 56704])
+    assert_equal(units("\u{10ffff}"), [56319, 57343])
+    assert_equal(units("a🦀b"), [97, 55358, 56704, 98])
+    # A scalar needs two units exactly when its UTF-8 needs four bytes.
+    for text in ["", "abc", "é🦀中\u{10ffff}", "🦀🦀"]:
+        let width: usize = 0
+        for c in text.chars():
+            width += if c.len_utf8() == 4: 2 else: 1
+        assert_equal(units(text).len(), width)
+    let mut cursor = "🦀x".encode_utf16()
+    assert_equal(cursor.next(), .Some(55358))
+    let mut copy = cursor
+    assert_equal(cursor.next(), .Some(56704))
+    assert_equal(cursor.next(), .Some(120))
+    assert_equal(cursor.next(), .None)
+    assert_equal(cursor.next(), .None)
+    assert_equal(copy.next(), .Some(56704))
+    println("utf-16 passed")

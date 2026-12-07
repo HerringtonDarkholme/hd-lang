@@ -1,0 +1,7 @@
+# test: StringBuilder.split_off refuses an offset past the byte length
+# Spec std/text: std-text.builder.range-boundary.
+use std.text.StringBuilder
+pub fn main() -> void:
+    out := StringBuilder::new()
+    out.push("ab")
+    _ := out.split_off(3) # panic: index-out-of-bounds

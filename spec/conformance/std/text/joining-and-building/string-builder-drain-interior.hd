@@ -1,0 +1,7 @@
+# test: StringBuilder.drain refuses a range end inside a scalar
+# Spec std/text: std-text.builder.range-boundary.
+use std.text.StringBuilder
+pub fn main() -> void:
+    out := StringBuilder::new()
+    out.push("é")
+    _ := out.drain(0..1) # panic: index-out-of-bounds
