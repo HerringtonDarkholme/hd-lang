@@ -1,0 +1,25 @@
+# test: count_zeros, leading_ones and trailing_ones count the two's-complement bits at the type's width
+# Spec std/num Bit Counts: std-num.bits.count-zeros, std-num.bits.leading-ones, std-num.bits.trailing-ones, std-num.bits.signed, std-num.bits.no-panic.
+tests:
+    use std.testing.assert_equal
+
+    it("unsigned"):
+        let byte: u8 = 0b1110_0111
+        assert_equal(byte.count_zeros(), 2, reason="two zero bits")
+        assert_equal(byte.leading_ones(), 3, reason="three ones on top")
+        assert_equal(byte.trailing_ones(), 3, reason="three ones at the bottom")
+        let all: u64 = 18446744073709551615
+        assert_equal(all.leading_ones(), 64, reason="every bit set gives the width")
+        assert_equal(all.trailing_ones(), 64, reason="from the bottom too")
+        assert_equal(all.count_zeros(), 0, reason="no zero bit")
+        let zero: u16 = 0
+        assert_equal(zero.count_zeros(), 16, reason="the width of u16")
+        assert_equal(zero.leading_ones(), 0, reason="no one bit")
+
+    it("signed"):
+        let value: i32 = -7
+        assert_equal(value.count_zeros(), 2, reason="...11111001")
+        assert_equal(value.leading_ones(), 29, reason="a negative value starts with ones")
+        assert_equal(value.trailing_ones(), 1, reason="one low one bit")
+        let minus_one: i8 = -1
+        assert_equal(minus_one.leading_ones(), 8, reason="-1 is every bit")

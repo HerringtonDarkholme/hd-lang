@@ -349,6 +349,368 @@ impl[N < Integer] N:
                 base = base * base
         result
 
+# The checked, saturating and overflowing methods after the first four
+# (r-std-num.checked.neg and the rules after it). Each checked method returns
+# `.None` exactly where its operator panics; each overflowing method returns
+# the wrapped result and whether it wrapped. Overflow is detected from the
+# operands' signs, as Hacker's Delight section 2-13 does, where a sign test
+# suffices; a product, which has no such test, takes `checked_mul`'s bound.
+impl[N < Integer] N:
+    ## The negation, or `.None` when it is out of the type's range.
+    ## See [std-num.checked.neg](../../spec/std/num.md#r-std-num.checked.neg).
+    pub fn checked_neg(self) -> N?:
+        N::zero().checked_sub(self)
+
+    ## The remainder, or `.None` for a zero divisor.
+    ## See [std-num.checked.rem](../../spec/std/num.md#r-std-num.checked.rem).
+    pub fn checked_rem(self, other: N) -> N?:
+        if other == N::zero(): .None else: .Some(self % other)
+
+    ## The value raised to the power `exp`, or `.None` when it is out of the type's range.
+    ## See [std-num.checked.pow](../../spec/std/num.md#r-std-num.checked.pow).
+    pub fn checked_pow(self, exp: u32) -> N?:
+        let result = N::one()
+        let base = self
+        let rest = exp
+        while rest != 0:
+            if rest & 1 == 1:
+                result = result.checked_mul(base)?
+            rest = rest >> 1
+            if rest != 0:
+                base = base.checked_mul(base)?
+        .Some(result)
+
+    ## The value shifted left by `count`, or `.None` when `count` is not below the bit width.
+    ## See [std-num.checked.shl](../../spec/std/num.md#r-std-num.checked.shl).
+    pub fn checked_shl(self, count: u32) -> N?:
+        if count < int_bits::[N](): .Some(self << count) else: .None
+
+    ## The product, capped at the type's largest or smallest value.
+    ## See [std-num.saturating.mul](../../spec/std/num.md#r-std-num.saturating.mul).
+    pub fn saturating_mul(self, other: N) -> N:
+        match self.checked_mul(other):
+            .Some(product) => product
+            .None =>
+                zero := N::zero()
+                if (self < zero) != (other < zero): N::min_value() else: N::max_value()
+
+    ## The wrapped sum, and whether it wrapped.
+    ## See [std-num.overflowing.add](../../spec/std/num.md#r-std-num.overflowing.add).
+    pub fn overflowing_add(self, other: N) -> (N, bool):
+        sum := self.wrapping_add(other)
+        # Signed: both operands differ in sign from the sum. Unsigned: a carry.
+        if int_signed::[N]():
+            (sum, ((self ^ sum) & (other ^ sum)) < N::zero())
+        else:
+            (sum, sum < self)
+
+    ## The wrapped difference, and whether it wrapped.
+    ## See [std-num.overflowing.sub](../../spec/std/num.md#r-std-num.overflowing.sub).
+    pub fn overflowing_sub(self, other: N) -> (N, bool):
+        difference := self.wrapping_sub(other)
+        # Signed: the operands differ in sign, and the result has the subtrahend's.
+        if int_signed::[N]():
+            (difference, ((self ^ other) & (self ^ difference)) < N::zero())
+        else:
+            (difference, self < other)
+
+    ## The wrapped product, and whether it wrapped.
+    ## See [std-num.overflowing.mul](../../spec/std/num.md#r-std-num.overflowing.mul).
+    pub fn overflowing_mul(self, other: N) -> (N, bool):
+        match self.checked_mul(other):
+            .Some(product) => (product, false)
+            .None => (self.wrapping_mul(other), true)
+
+    ## The wrapped quotient, and whether it wrapped; a zero divisor panics as `/` does.
+    ## See [std-num.overflowing.div](../../spec/std/num.md#r-std-num.overflowing.div).
+    pub fn overflowing_div(self, other: N) -> (N, bool):
+        if division_overflows(self, other): (self, true) else: (self / other, false)
+
+    ## The remainder, and `false`; a zero divisor panics as `%` does.
+    ## See [std-num.overflowing.rem](../../spec/std/num.md#r-std-num.overflowing.rem).
+    pub fn overflowing_rem(self, other: N) -> (N, bool):
+        (self % other, false)
+
+    ## The wrapped negation, and whether it wrapped.
+    ## See [std-num.overflowing.neg](../../spec/std/num.md#r-std-num.overflowing.neg).
+    pub fn overflowing_neg(self) -> (N, bool):
+        negated := N::zero().wrapping_sub(self)
+        if int_signed::[N](): (negated, self == N::min_value()) else: (negated, self != N::zero())
+
+    ## The value shifted left by `count` modulo the bit width, and whether `count` reached the width.
+    ## See [std-num.overflowing.shl](../../spec/std/num.md#r-std-num.overflowing.shl).
+    pub fn overflowing_shl(self, count: u32) -> (N, bool):
+        bits := int_bits::[N]()
+        (self << (count % bits), count >= bits)
+
+    ## The value shifted right by `count` modulo the bit width, and whether `count` reached the width.
+    ## See [std-num.overflowing.shr](../../spec/std/num.md#r-std-num.overflowing.shr).
+    pub fn overflowing_shr(self, count: u32) -> (N, bool):
+        bits := int_bits::[N]()
+        (self >> (count % bits), count >= bits)
+
+    ## The value raised to the power `exp`, wrapped, and whether any step wrapped.
+    ## See [std-num.overflowing.pow](../../spec/std/num.md#r-std-num.overflowing.pow).
+    pub fn overflowing_pow(self, exp: u32) -> (N, bool):
+        let result = N::one()
+        let base = self
+        let rest = exp
+        let wrapped = false
+        while rest != 0:
+            if rest & 1 == 1:
+                step := result.overflowing_mul(base)
+                result = step._0
+                wrapped = wrapped || step._1
+            rest = rest >> 1
+            if rest != 0:
+                square := base.overflowing_mul(base)
+                base = square._0
+                wrapped = wrapped || square._1
+        (result, wrapped)
+
+    ## The wrapped Euclidean quotient, and whether it wrapped.
+    ## See [std-num.overflowing.div-euclid](../../spec/std/num.md#r-std-num.overflowing.div-euclid).
+    pub fn overflowing_div_euclid(self, other: N) -> (N, bool):
+        if division_overflows(self, other): (self, true) else: (self.div_euclid(other), false)
+
+    ## The Euclidean remainder, and `false`.
+    ## See [std-num.overflowing.rem-euclid](../../spec/std/num.md#r-std-num.overflowing.rem-euclid).
+    pub fn overflowing_rem_euclid(self, other: N) -> (N, bool):
+        (self.rem_euclid(other), false)
+
+# Bit counts derived from the intrinsic ones, and the byte and bit order
+# (r-std-num.bits.count-zeros, r-std-num.order.swap-bytes). Wasm has no byte
+# swap or bit reversal instruction, so both use the log-step swaps of Hacker's
+# Delight section 7-1, as LLVM lowers `bswap` and `bitreverse` there: each
+# step exchanges adjacent fields under one mask. Each mask is a u64 pattern
+# whose top bit is clear, cut to `N`'s width, so it fits a signed `N` too.
+impl[N < Integer] N:
+    ## The number of zero bits in the value.
+    ## See [std-num.bits.count-zeros](../../spec/std/num.md#r-std-num.bits.count-zeros).
+    pub fn count_zeros(self) -> u32:
+        int_bits::[N]() - self.count_ones()
+
+    ## The number of one bits before the value's first zero bit.
+    ## See [std-num.bits.leading-ones](../../spec/std/num.md#r-std-num.bits.leading-ones).
+    pub fn leading_ones(self) -> u32:
+        (~self).leading_zeros()
+
+    ## The number of one bits after the value's last zero bit.
+    ## See [std-num.bits.trailing-ones](../../spec/std/num.md#r-std-num.bits.trailing-ones).
+    pub fn trailing_ones(self) -> u32:
+        (~self).trailing_zeros()
+
+    ## The value with its bytes in reverse order.
+    ## See [std-num.order.swap-bytes](../../spec/std/num.md#r-std-num.order.swap-bytes).
+    pub fn swap_bytes(self) -> N:
+        bits := int_bits::[N]()
+        let value = self
+        if bits >= 16:
+            mask := int_mask::[N](0x00ff00ff00ff00ff)
+            value = ((value >> 8) & mask) | ((value & mask) << 8)
+        if bits >= 32:
+            mask := int_mask::[N](0x0000ffff0000ffff)
+            value = ((value >> 16) & mask) | ((value & mask) << 16)
+        if bits >= 64:
+            mask := int_mask::[N](0x00000000ffffffff)
+            value = ((value >> 32) & mask) | ((value & mask) << 32)
+        value
+
+    ## The value with its bits in reverse order.
+    ## See [std-num.order.reverse-bits](../../spec/std/num.md#r-std-num.order.reverse-bits).
+    pub fn reverse_bits(self) -> N:
+        let value = self
+        pairs := int_mask::[N](0x5555555555555555)
+        value = ((value >> 1) & pairs) | ((value & pairs) << 1)
+        quads := int_mask::[N](0x3333333333333333)
+        value = ((value >> 2) & quads) | ((value & quads) << 2)
+        nibbles := int_mask::[N](0x0f0f0f0f0f0f0f0f)
+        value = ((value >> 4) & nibbles) | ((value & nibbles) << 4)
+        value.swap_bytes()
+
+    ## The value's two's-complement bytes, least significant first.
+    ## See [std-num.order.to-le-bytes](../../spec/std/num.md#r-std-num.order.to-le-bytes).
+    pub fn to_le_bytes(self) -> List[u8]:
+        pattern := int_pattern(self)
+        count := int_bits::[N]() / 8
+        let mut out: List[u8] = []
+        out.reserve(usize(count))
+        let index: u32 = 0
+        while index < count:
+            out.push(u8(pattern >> (8 * index)))
+            index = index + 1
+        out
+
+    ## The value's two's-complement bytes, most significant first.
+    ## See [std-num.order.to-be-bytes](../../spec/std/num.md#r-std-num.order.to-be-bytes).
+    pub fn to_be_bytes(self) -> List[u8]:
+        pattern := int_pattern(self)
+        let index = int_bits::[N]() / 8
+        let mut out: List[u8] = []
+        out.reserve(usize(index))
+        while index > 0:
+            index = index - 1
+            out.push(u8(pattern >> (8 * index)))
+        out
+
+    ## The integer whose two's-complement bytes, least significant first, are `bytes`.
+    ## See [std-num.order.from-le-bytes](../../spec/std/num.md#r-std-num.order.from-le-bytes).
+    pub fn from_le_bytes(bytes: List[u8]) -> N:
+        count := int_bits::[N]() / 8
+        if bytes.len() != usize(count):
+            panic("from_le_bytes: the list must hold as many bytes as the type")
+        let pattern: u64 = 0
+        let index = bytes.len()
+        while index > 0:
+            index = index - 1
+            pattern = (pattern << 8) | u64(bytes[index])
+        int_from_pattern(pattern)
+
+    ## The integer whose two's-complement bytes, most significant first, are `bytes`.
+    ## See [std-num.order.from-be-bytes](../../spec/std/num.md#r-std-num.order.from-be-bytes).
+    pub fn from_be_bytes(bytes: List[u8]) -> N:
+        count := int_bits::[N]() / 8
+        if bytes.len() != usize(count):
+            panic("from_be_bytes: the list must hold as many bytes as the type")
+        let pattern: u64 = 0
+        for byte in bytes:
+            pattern = (pattern << 8) | u64(byte)
+        int_from_pattern(pattern)
+
+# Logarithms, roots and the division variants (r-std-num.log.ilog2 and
+# the rules after it). `ilog10` scales the base-2 logarithm by
+# 1233 / 4096, just under log10(2), and one compare with a power of ten
+# corrects it (Hacker's Delight section 11-4). `isqrt` starts from the
+# correctly rounded `f64` square root, within one of the answer for every
+# `u64`, and corrects it with divisions that cannot overflow.
+impl[N < Integer] N:
+    ## The base-2 logarithm, rounded down; a value that is not positive panics.
+    ## See [std-num.log.ilog2](../../spec/std/num.md#r-std-num.log.ilog2).
+    pub fn ilog2(self) -> u32:
+        if self <= N::zero():
+            panic("ilog2: the value must be positive")
+        int_bits::[N]() - 1 - self.leading_zeros()
+
+    ## The base-10 logarithm, rounded down; a value that is not positive panics.
+    ## See [std-num.log.ilog10](../../spec/std/num.md#r-std-num.log.ilog10).
+    pub fn ilog10(self) -> u32:
+        if self <= N::zero():
+            panic("ilog10: the value must be positive")
+        value := self.to_u64()
+        guess := ((64 - value.leading_zeros()) * 1233) >> 12
+        if value < power_of_ten(guess): guess - 1 else: guess
+
+    ## The square root, rounded down; a negative value panics.
+    ## See [std-num.log.isqrt](../../spec/std/num.md#r-std-num.log.isqrt).
+    pub fn isqrt(self) -> N:
+        if self < N::zero():
+            panic("isqrt: the value must not be negative")
+        value := self.to_u64()
+        let root = u64(f64(value).sqrt())
+        while root > 0 && root > value / root:
+            root = root - 1
+        while root + 1 <= value / (root + 1):
+            root = root + 1
+        N::from_u64(root)
+
+    ## The quotient rounded toward positive infinity; a zero divisor panics as `/` does.
+    ## See [std-num.division.div-ceil](../../spec/std/num.md#r-std-num.division.div-ceil).
+    pub fn div_ceil(self, other: N) -> N:
+        quotient := self / other
+        remainder := self % other
+        zero := N::zero()
+        # Truncation rounded toward zero, so a positive inexact quotient rounds up.
+        if (remainder > zero && other > zero) || (remainder < zero && other < zero):
+            quotient + N::one()
+        else:
+            quotient
+
+    ## The Euclidean quotient: the `q` with `self == q * other + r` and `0 <= r < |other|`.
+    ## See [std-num.division.div-euclid](../../spec/std/num.md#r-std-num.division.div-euclid).
+    pub fn div_euclid(self, other: N) -> N:
+        quotient := self / other
+        zero := N::zero()
+        if self % other >= zero:
+            return quotient
+        if other > zero: quotient - N::one() else: quotient + N::one()
+
+    ## The Euclidean remainder, never negative; a zero divisor panics as `%` does.
+    ## See [std-num.division.rem-euclid](../../spec/std/num.md#r-std-num.division.rem-euclid).
+    pub fn rem_euclid(self, other: N) -> N:
+        remainder := self % other
+        if remainder >= N::zero():
+            return remainder
+        # A negative remainder is above `-|other|`, so neither step overflows.
+        if other < N::zero(): remainder - other else: remainder + other
+
+    ## The average of the two values, rounded toward zero, without overflow.
+    ## See [std-num.midpoint](../../spec/std/num.md#r-std-num.midpoint).
+    pub fn midpoint(self, other: N) -> N:
+        # Hacker's Delight section 2-5: the floor of the average.
+        floor := ((self ^ other) >> 1) + (self & other)
+        # A negative odd sum rounds toward zero instead.
+        if floor < N::zero(): floor + ((self ^ other) & N::one()) else: floor
+
+# The bit width of `N`: the leading zeros of zero (r-std-num.bits.leading-zeros-u32).
+@inline(.Always)
+fn int_bits[N < Integer]() -> u32:
+    N::zero().leading_zeros()
+
+# Whether `N` is signed: `~0` is negative exactly in a signed type.
+@inline(.Always)
+fn int_signed[N < Integer]() -> bool:
+    zero := N::zero()
+    ~zero < zero
+
+# A repeating u64 bit `pattern` whose top bit is clear, cut to `N`'s width.
+@inline(.Always)
+fn int_mask[N < Integer](pattern: u64) -> N:
+    N::from_u64(pattern >> (64 - int_bits::[N]()))
+
+# Whether `/` of the two overflows: the minimum of a signed type over -1.
+@inline(.Always)
+fn division_overflows[N < Integer](value: N, other: N) -> bool:
+    int_signed::[N]() && value == N::min_value() && other == ~N::zero()
+
+# The two's-complement bits of `value`, zero-extended to u64. A negative
+# value is its offset from the minimum, with the sign bit set.
+fn int_pattern[N < Integer](value: N) -> u64:
+    if value >= N::zero():
+        return value.to_u64()
+    (value - N::min_value()).to_u64() | (u64(1) << (int_bits::[N]() - 1))
+
+# The `N` whose two's-complement bits are the low bits of `pattern`.
+fn int_from_pattern[N < Integer](pattern: u64) -> N:
+    if int_signed::[N]():
+        sign := u64(1) << (int_bits::[N]() - 1)
+        if pattern & sign != 0:
+            return N::from_u64(pattern - sign) + N::min_value()
+    N::from_u64(pattern)
+
+# 10 to the power `exp`, for `exp` from 0 to 19.
+fn power_of_ten(exp: u32) -> u64:
+    match exp:
+        0 => 1
+        1 => 10
+        2 => 100
+        3 => 1000
+        4 => 10000
+        5 => 100000
+        6 => 1000000
+        7 => 10000000
+        8 => 100000000
+        9 => 1000000000
+        10 => 10000000000
+        11 => 100000000000
+        12 => 1000000000000
+        13 => 10000000000000
+        14 => 100000000000000
+        15 => 1000000000000000
+        16 => 10000000000000000
+        17 => 100000000000000000
+        18 => 1000000000000000000
+        _ => 10000000000000000000
+
 # Radix text (r-std-num.radix.to-radix, r-std-num.radix.parse-radix).
 # `to_radix` writes the digits of the remainders into one byte list, least
 # significant first, and copies them out reversed into a second list: one
@@ -528,6 +890,200 @@ impl u64:
     ## See [std-num.abs-diff.u64](../../spec/std/num.md#r-std-num.abs-diff.u64).
     pub fn abs_diff(self, other: u64) -> u64:
         if self > other: self - other else: other - self
+
+# The sign methods exist on the signed types only (r-std-num.sign.widths),
+# as `abs` does, so each width declares them over one generic body.
+impl i8:
+    ## The absolute value, or `.None` for the minimum value.
+    ## See [std-num.checked.abs](../../spec/std/num.md#r-std-num.checked.abs).
+    pub fn checked_abs(self) -> i8?:
+        if self < 0: self.checked_neg() else: .Some(self)
+
+    ## The wrapped absolute value, and whether it wrapped.
+    ## See [std-num.overflowing.abs](../../spec/std/num.md#r-std-num.overflowing.abs).
+    pub fn overflowing_abs(self) -> (i8, bool):
+        if self < 0: self.overflowing_neg() else: (self, false)
+
+    ## -1, 0 or 1, as the value is negative, zero or positive.
+    ## See [std-num.sign.signum](../../spec/std/num.md#r-std-num.sign.signum).
+    pub fn signum(self) -> i8:
+        if self > 0: 1 else if self < 0: -1 else: 0
+
+    ## Whether the value is below zero.
+    ## See [std-num.sign.is-negative](../../spec/std/num.md#r-std-num.sign.is-negative).
+    pub fn is_negative(self) -> bool:
+        self < 0
+
+    ## Whether the value is above zero.
+    ## See [std-num.sign.is-positive](../../spec/std/num.md#r-std-num.sign.is-positive).
+    pub fn is_positive(self) -> bool:
+        self > 0
+
+    ## The absolute value as the unsigned type of the same width, which holds it for the minimum too.
+    ## See [std-num.sign.unsigned-abs](../../spec/std/num.md#r-std-num.sign.unsigned-abs).
+    pub fn unsigned_abs(self) -> u8:
+        self.abs_diff(0)
+
+impl i16:
+    ## The absolute value, or `.None` for the minimum value.
+    ## See [std-num.checked.abs](../../spec/std/num.md#r-std-num.checked.abs).
+    pub fn checked_abs(self) -> i16?:
+        if self < 0: self.checked_neg() else: .Some(self)
+
+    ## The wrapped absolute value, and whether it wrapped.
+    ## See [std-num.overflowing.abs](../../spec/std/num.md#r-std-num.overflowing.abs).
+    pub fn overflowing_abs(self) -> (i16, bool):
+        if self < 0: self.overflowing_neg() else: (self, false)
+
+    ## -1, 0 or 1, as the value is negative, zero or positive.
+    ## See [std-num.sign.signum](../../spec/std/num.md#r-std-num.sign.signum).
+    pub fn signum(self) -> i16:
+        if self > 0: 1 else if self < 0: -1 else: 0
+
+    ## Whether the value is below zero.
+    ## See [std-num.sign.is-negative](../../spec/std/num.md#r-std-num.sign.is-negative).
+    pub fn is_negative(self) -> bool:
+        self < 0
+
+    ## Whether the value is above zero.
+    ## See [std-num.sign.is-positive](../../spec/std/num.md#r-std-num.sign.is-positive).
+    pub fn is_positive(self) -> bool:
+        self > 0
+
+    ## The absolute value as the unsigned type of the same width, which holds it for the minimum too.
+    ## See [std-num.sign.unsigned-abs](../../spec/std/num.md#r-std-num.sign.unsigned-abs).
+    pub fn unsigned_abs(self) -> u16:
+        self.abs_diff(0)
+
+impl i32:
+    ## The absolute value, or `.None` for the minimum value.
+    ## See [std-num.checked.abs](../../spec/std/num.md#r-std-num.checked.abs).
+    pub fn checked_abs(self) -> i32?:
+        if self < 0: self.checked_neg() else: .Some(self)
+
+    ## The wrapped absolute value, and whether it wrapped.
+    ## See [std-num.overflowing.abs](../../spec/std/num.md#r-std-num.overflowing.abs).
+    pub fn overflowing_abs(self) -> (i32, bool):
+        if self < 0: self.overflowing_neg() else: (self, false)
+
+    ## -1, 0 or 1, as the value is negative, zero or positive.
+    ## See [std-num.sign.signum](../../spec/std/num.md#r-std-num.sign.signum).
+    pub fn signum(self) -> i32:
+        if self > 0: 1 else if self < 0: -1 else: 0
+
+    ## Whether the value is below zero.
+    ## See [std-num.sign.is-negative](../../spec/std/num.md#r-std-num.sign.is-negative).
+    pub fn is_negative(self) -> bool:
+        self < 0
+
+    ## Whether the value is above zero.
+    ## See [std-num.sign.is-positive](../../spec/std/num.md#r-std-num.sign.is-positive).
+    pub fn is_positive(self) -> bool:
+        self > 0
+
+    ## The absolute value as the unsigned type of the same width, which holds it for the minimum too.
+    ## See [std-num.sign.unsigned-abs](../../spec/std/num.md#r-std-num.sign.unsigned-abs).
+    pub fn unsigned_abs(self) -> u32:
+        self.abs_diff(0)
+
+impl i64:
+    ## The absolute value, or `.None` for the minimum value.
+    ## See [std-num.checked.abs](../../spec/std/num.md#r-std-num.checked.abs).
+    pub fn checked_abs(self) -> i64?:
+        if self < 0: self.checked_neg() else: .Some(self)
+
+    ## The wrapped absolute value, and whether it wrapped.
+    ## See [std-num.overflowing.abs](../../spec/std/num.md#r-std-num.overflowing.abs).
+    pub fn overflowing_abs(self) -> (i64, bool):
+        if self < 0: self.overflowing_neg() else: (self, false)
+
+    ## -1, 0 or 1, as the value is negative, zero or positive.
+    ## See [std-num.sign.signum](../../spec/std/num.md#r-std-num.sign.signum).
+    pub fn signum(self) -> i64:
+        if self > 0: 1 else if self < 0: -1 else: 0
+
+    ## Whether the value is below zero.
+    ## See [std-num.sign.is-negative](../../spec/std/num.md#r-std-num.sign.is-negative).
+    pub fn is_negative(self) -> bool:
+        self < 0
+
+    ## Whether the value is above zero.
+    ## See [std-num.sign.is-positive](../../spec/std/num.md#r-std-num.sign.is-positive).
+    pub fn is_positive(self) -> bool:
+        self > 0
+
+    ## The absolute value as the unsigned type of the same width, which holds it for the minimum too.
+    ## See [std-num.sign.unsigned-abs](../../spec/std/num.md#r-std-num.sign.unsigned-abs).
+    pub fn unsigned_abs(self) -> u64:
+        self.abs_diff(0)
+
+# The power-of-two methods exist on the unsigned types only
+# (r-std-num.power-of-two.widths), as in Rust.
+impl u8:
+    ## Whether the value is a power of two: exactly one bit set.
+    ## See [std-num.power-of-two.is](../../spec/std/num.md#r-std-num.power-of-two.is).
+    pub fn is_power_of_two(self) -> bool:
+        self.count_ones() == 1
+
+    ## The least power of two not below the value; one past the largest overflows as `*` does.
+    ## See [std-num.power-of-two.next](../../spec/std/num.md#r-std-num.power-of-two.next).
+    pub fn next_power_of_two(self) -> u8:
+        next_power_of_two(self)
+
+impl u16:
+    ## Whether the value is a power of two: exactly one bit set.
+    ## See [std-num.power-of-two.is](../../spec/std/num.md#r-std-num.power-of-two.is).
+    pub fn is_power_of_two(self) -> bool:
+        self.count_ones() == 1
+
+    ## The least power of two not below the value; one past the largest overflows as `*` does.
+    ## See [std-num.power-of-two.next](../../spec/std/num.md#r-std-num.power-of-two.next).
+    pub fn next_power_of_two(self) -> u16:
+        next_power_of_two(self)
+
+impl u32:
+    ## Whether the value is a power of two: exactly one bit set.
+    ## See [std-num.power-of-two.is](../../spec/std/num.md#r-std-num.power-of-two.is).
+    pub fn is_power_of_two(self) -> bool:
+        self.count_ones() == 1
+
+    ## The least power of two not below the value; one past the largest overflows as `*` does.
+    ## See [std-num.power-of-two.next](../../spec/std/num.md#r-std-num.power-of-two.next).
+    pub fn next_power_of_two(self) -> u32:
+        next_power_of_two(self)
+
+impl usize:
+    ## Whether the value is a power of two: exactly one bit set.
+    ## See [std-num.power-of-two.is](../../spec/std/num.md#r-std-num.power-of-two.is).
+    pub fn is_power_of_two(self) -> bool:
+        self.count_ones() == 1
+
+    ## The least power of two not below the value; one past the largest overflows as `*` does.
+    ## See [std-num.power-of-two.next](../../spec/std/num.md#r-std-num.power-of-two.next).
+    pub fn next_power_of_two(self) -> usize:
+        next_power_of_two(self)
+
+impl u64:
+    ## Whether the value is a power of two: exactly one bit set.
+    ## See [std-num.power-of-two.is](../../spec/std/num.md#r-std-num.power-of-two.is).
+    pub fn is_power_of_two(self) -> bool:
+        self.count_ones() == 1
+
+    ## The least power of two not below the value; one past the largest overflows as `*` does.
+    ## See [std-num.power-of-two.next](../../spec/std/num.md#r-std-num.power-of-two.next).
+    pub fn next_power_of_two(self) -> u64:
+        next_power_of_two(self)
+
+# The least power of two at or above `value`: the bit above the highest one
+# bit of `value - 1`. Its last step is a `*`, so a value past the largest
+# power overflows as `*` does: a panic in a debug or test build, and zero in
+# a release build, as Rust's `next_power_of_two` gives.
+fn next_power_of_two[N < Integer](value: N) -> N:
+    one := N::one()
+    if value <= one:
+        return one
+    shift := int_bits::[N]() - (value - one).leading_zeros()
+    (one << (shift - 1)) * (one + one)
 
 # `to_bits` and `from_bits` are Rust's: the IEEE 754 bit pattern, with the
 # sign bit on top (r-std-num.float-bits.exact). `pi` and `e` are Rust's

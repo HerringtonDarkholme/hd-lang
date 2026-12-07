@@ -1,0 +1,4 @@
+# test: the power-of-two methods are unknown on a signed type
+# Spec std/num Powers Of Two: std-num.power-of-two.widths.
+fn single_flag(flags: i32) -> bool:
+    flags.is_power_of_two() # diagnostic: unknown-method

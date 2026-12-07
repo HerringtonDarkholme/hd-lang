@@ -1,0 +1,55 @@
+# test: ilog2, ilog10 and isqrt are exact and rounded down at every width, the extremes included
+# Spec std/num Integer Logarithms And Roots: std-num.log.ilog2, std-num.log.ilog10, std-num.log.isqrt, std-num.log.widths, std-num.log.exact.
+fn digit_count(value: u64) -> u32:
+    if value == 0: 1 else: value.ilog10() + 1
+
+tests:
+    use std.testing.assert_equal
+
+    it("ilog2"):
+        let one: u8 = 1
+        assert_equal(one.ilog2(), 0, reason="one")
+        let byte: u8 = 255
+        assert_equal(byte.ilog2(), 7, reason="u8 maximum")
+        let word: i32 = 1024
+        assert_equal(word.ilog2(), 10, reason="a power of two")
+        assert_equal((word - 1).ilog2(), 9, reason="just below it")
+        let wide: u64 = 18446744073709551615
+        assert_equal(wide.ilog2(), 63, reason="u64 maximum")
+
+    it("ilog10"):
+        assert_equal(digit_count(0), 1, reason="zero has one digit")
+        assert_equal(digit_count(9), 1, reason="nine")
+        assert_equal(digit_count(10), 2, reason="ten")
+        assert_equal(digit_count(999999999999), 12, reason="twelve nines")
+        assert_equal(digit_count(1000000000000), 13, reason="a power of ten")
+        assert_equal(digit_count(18446744073709551615), 20, reason="u64 maximum")
+        let small: i8 = 127
+        assert_equal(small.ilog10(), 2, reason="i8 maximum")
+        let wide: i64 = 9223372036854775807
+        assert_equal(wide.ilog10(), 18, reason="i64 maximum")
+        let power: u64 = 1
+        let exp: u32 = 0
+        while exp < 20:
+            assert_equal(power.ilog10(), exp, reason="each power of ten")
+            if exp > 0:
+                assert_equal((power - 1).ilog10(), exp - 1, reason="just below each power")
+            if exp < 19:
+                power = power * 10
+            exp = exp + 1
+
+    it("isqrt"):
+        let zero: u32 = 0
+        assert_equal(zero.isqrt(), 0, reason="zero")
+        let square: i32 = 1000000
+        assert_equal(square.isqrt(), 1000, reason="a perfect square")
+        assert_equal((square - 1).isqrt(), 999, reason="just below it")
+        let byte: u8 = 255
+        assert_equal(byte.isqrt(), 15, reason="u8 maximum")
+        let wide: u64 = 18446744073709551615
+        assert_equal(wide.isqrt(), 4294967295, reason="u64 maximum")
+        let top_square: u64 = 18446744065119617025
+        assert_equal(top_square.isqrt(), 4294967295, reason="the largest u64 square")
+        assert_equal((top_square - 1).isqrt(), 4294967294, reason="just below it")
+        let signed: i64 = 9223372036854775807
+        assert_equal(signed.isqrt(), 3037000499, reason="i64 maximum")

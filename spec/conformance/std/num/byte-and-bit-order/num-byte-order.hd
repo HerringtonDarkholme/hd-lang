@@ -1,0 +1,66 @@
+# test: swap_bytes, reverse_bits and the byte conversions read the two's-complement form of every width
+# Spec std/num Byte And Bit Order: std-num.order.swap-bytes, std-num.order.reverse-bits, std-num.order.to-le-bytes, std-num.order.to-be-bytes, std-num.order.from-le-bytes, std-num.order.from-be-bytes, std-num.order.widths, std-num.order.length, std-num.order.signed, std-num.order.round-trip, std-num.order.no-panic.
+fn length_prefix(length: u32) -> List[u8]:
+    length.to_be_bytes()
+
+fn read_length(prefix: List[u8]) -> u32:
+    u32::from_be_bytes(prefix)
+
+tests:
+    use std.testing.assert_equal
+
+    it("swap and reverse"):
+        let word: u32 = 0x12345678
+        assert_equal(word.swap_bytes(), 0x78563412, reason="u32 bytes")
+        assert_equal(word.reverse_bits(), 0x1e6a2c48, reason="u32 bits")
+        let half: u16 = 0x1234
+        assert_equal(half.swap_bytes(), 0x3412, reason="u16")
+        let wide: u64 = 0x0102030405060708
+        assert_equal(wide.swap_bytes(), 0x0807060504030201, reason="u64")
+        assert_equal(wide.reverse_bits(), 0x10e060a020c04080, reason="u64 bits")
+        let byte: u8 = 0b0000_0110
+        assert_equal(byte.swap_bytes(), 6, reason="one byte swaps to itself")
+        assert_equal(byte.reverse_bits(), 0b0110_0000, reason="u8 bits")
+        let lowest: i8 = -128
+        assert_equal(lowest.reverse_bits(), 1, reason="the sign bit moves to the bottom")
+        let signed: i32 = 1
+        assert_equal(signed.reverse_bits(), -2147483647 - 1, reason="the low bit reaches the sign")
+        let negative: i16 = -2
+        assert_equal(negative.swap_bytes(), -257, reason="0xfffe becomes 0xfeff")
+        let unsized: usize = 0x11223344
+        assert_equal(unsized.swap_bytes(), 0x44332211, reason="usize has four bytes")
+
+    it("to bytes"):
+        assert_equal(length_prefix(258), [0, 0, 1, 2], reason="big-endian")
+        let half: u16 = 0x1234
+        assert_equal(half.to_le_bytes(), [0x34, 0x12], reason="little-endian")
+        let negative: i16 = -2
+        assert_equal(negative.to_be_bytes(), [0xff, 0xfe], reason="two's complement")
+        let lowest: i64 = -9223372036854775807 - 1
+        assert_equal(lowest.to_le_bytes(), [0, 0, 0, 0, 0, 0, 0, 0x80], reason="i64 minimum")
+        let byte: i8 = -1
+        assert_equal(byte.to_le_bytes(), [0xff], reason="one byte")
+        let unsized: usize = 1
+        assert_equal(unsized.to_be_bytes().len(), 4, reason="usize is four bytes")
+
+    it("from bytes"):
+        assert_equal(read_length([0, 0, 1, 2]), 258, reason="big-endian")
+        assert_equal(u16::from_le_bytes([0x34, 0x12]), 0x1234, reason="little-endian")
+        assert_equal(i16::from_be_bytes([0xff, 0xfe]), -2, reason="a negative value")
+        assert_equal(i8::from_le_bytes([0x80]), -128, reason="the i8 minimum")
+        assert_equal(
+            i64::from_le_bytes([0, 0, 0, 0, 0, 0, 0, 0x80]),
+            -9223372036854775807 - 1,
+            reason="the i64 minimum",
+        )
+        assert_equal(
+            u64::from_be_bytes([0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]),
+            18446744073709551615,
+            reason="the u64 maximum",
+        )
+
+    it("round trips"):
+        let words: List[i32] = [-2147483647 - 1, -1, 0, 1, 305419896, 2147483647]
+        for word in words:
+            assert_equal(i32::from_le_bytes(word.to_le_bytes()), word, reason="little-endian")
+            assert_equal(i32::from_be_bytes(word.to_be_bytes()), word, reason="big-endian")

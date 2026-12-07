@@ -8,8 +8,15 @@ This chapter defines the numeric APIs of `std.num`:
   overflow explicit;
 - `abs_diff`, the distance between two integers;
 - `to_u64` and `from_u64`, the conversions of `Integer` to and from `u64`;
-- the bit counts `count_ones`, `leading_zeros`, and `trailing_zeros`;
+- the bit counts `count_ones`, `count_zeros`, `leading_zeros`, `leading_ones`, `trailing_zeros`, and `trailing_ones`;
 - the rotations `rotate_left` and `rotate_right`;
+- the overflowing methods, which return a wrapped result and whether it wrapped;
+- `signum`, `is_negative`, `is_positive`, `checked_abs`, and `unsigned_abs` on the signed integers;
+- byte and bit order: `swap_bytes`, `reverse_bits`, and the conversions to and from little- and big-endian bytes;
+- `ilog2`, `ilog10`, and `isqrt`;
+- Euclidean division and `div_ceil`;
+- `is_power_of_two` and `next_power_of_two` on the unsigned integers;
+- `midpoint`, the average that never overflows;
 - `is_nan`, `is_finite` and `is_infinite` on `f32` and `f64`;
 - `min` and `max`, which ignore a single NaN;
 - `total_cmp`, the total order of floats;
@@ -59,10 +66,16 @@ In this chapter, `N` is any integer type: `i8`, `i16`, `i32`, `i64`, `u8`,
 | r[std-num.checked.sub] `checked_sub` | `fn checked_sub(self, other: N) -> N?` | `.Some` of the exact difference when `N` holds it, and `.None` otherwise |
 | r[std-num.checked.mul] `checked_mul` | `fn checked_mul(self, other: N) -> N?` | `.Some` of the exact product when `N` holds it, and `.None` otherwise |
 | r[std-num.checked.div] `checked_div` | `fn checked_div(self, other: N) -> N?` | `.Some(self / other)` when `other` is not zero and `N` holds the quotient, and `.None` otherwise |
+| r[std-num.checked.neg] `checked_neg` | `fn checked_neg(self) -> N?` | `.Some` of the exact negation when `N` holds it, and `.None` otherwise |
+| r[std-num.checked.rem] `checked_rem` | `fn checked_rem(self, other: N) -> N?` | `.Some(self % other)` when `other` is not zero, and `.None` otherwise |
+| r[std-num.checked.pow] `checked_pow` | `fn checked_pow(self, exp: u32) -> N?` | `.Some` of the exact power when `N` holds it, and `.None` otherwise |
+| r[std-num.checked.shl] `checked_shl` | `fn checked_shl(self, count: u32) -> N?` | `.Some(self << count)` when `count` is below the bit width of `N`, and `.None` otherwise |
 
 1. r[std-num.methods.every-width] `std.num` declares the checked, wrapping, saturating, `abs_diff`, and bit-count methods as inherent methods of every integer type, which need no `use`.
 2. r[std-num.checked.no-panic] A checked method never panics.
 3. r[std-num.checked.div.cases] `checked_div` truncates toward zero, as `/` does. It returns `.None` for a zero divisor, and for the minimum value divided by `-1`.
+4. r[std-num.checked.rem.min] `checked_rem` of the minimum value by `-1` is `.Some(0)`, since `%` gives zero there by [`types.arith.min-remainder`](../lang/04-type-system.md#r-types.arith.min-remainder).
+5. r[std-num.checked.neg.unsigned] So an unsigned `checked_neg` returns `.Some(0)` for zero and `.None` for every other value.
 
 > **Note.** An unsigned `N` holds no value below zero, so its `checked_sub`
 > returns `.None` whenever `other` is greater than `self`.
@@ -103,6 +116,7 @@ fn remaining(stock: u32, sold: u32) -> u32:
 | --- | --- | --- |
 | r[std-num.saturating.add] `saturating_add` | `fn saturating_add(self, other: N) -> N` | the exact sum, saturated to `N` |
 | r[std-num.saturating.sub] `saturating_sub` | `fn saturating_sub(self, other: N) -> N` | the exact difference, saturated to `N` |
+| r[std-num.saturating.mul] `saturating_mul` | `fn saturating_mul(self, other: N) -> N` | the exact product, saturated to `N` |
 
 1. r[std-num.saturating.result] A value saturated to `N` is the exact result when `N` holds it. Above the range of `N` it is the largest `N`, and below it the smallest.
 2. r[std-num.saturating.no-panic] A saturating method never panics. So a `u32` zero minus one, saturated, is zero.
@@ -197,6 +211,9 @@ fn zero_width() -> u32:
 | --- | --- | --- |
 | r[std-num.bits.count-ones-u32] `count_ones` | `fn count_ones(self) -> u32` | the number of 1 bits in `self` |
 | r[std-num.bits.leading-zeros-u32] `leading_zeros` | `fn leading_zeros(self) -> u32` | the number of 0 bits above the highest 1 bit of `self`, which is the bit width of `N` when `self` is zero |
+| r[std-num.bits.count-zeros] `count_zeros` | `fn count_zeros(self) -> u32` | the number of 0 bits in `self` |
+| r[std-num.bits.leading-ones] `leading_ones` | `fn leading_ones(self) -> u32` | the number of 1 bits above the highest 0 bit of `self`, which is the bit width of `N` when every bit is 1 |
+| r[std-num.bits.trailing-ones] `trailing_ones` | `fn trailing_ones(self) -> u32` | the number of 1 bits below the lowest 0 bit of `self`, which is the bit width of `N` when every bit is 1 |
 
 1. r[std-num.bits.signed] A signed value counts its two's-complement bits, so `-1` as `i8` has 8 ones, and a negative value has no leading zeros.
 2. r[std-num.bits.no-panic] A bit count never panics.
@@ -206,6 +223,8 @@ fn zero_width() -> u32:
 > **Note.** The compiler supplies intrinsic bit-count bodies using Wasm
 > population-count, leading-zero and trailing-zero instructions. Narrow
 > counts use the declared width, and every result is `u32`.
+> `count_zeros`, `leading_ones` and `trailing_ones` are written in `hd`
+> over those three.
 
 > **Why.** `u32` is an accepted shift-count type
 > ([`expr.op.std.shift-unsigned`](../lang/05-expressions.md#r-expr.op.std.shift-unsigned)),
@@ -649,6 +668,207 @@ fn cube(side: i32) -> i32:
 | the `i8` value `-2`, `pow(8)` | panics in a debug or test build, since 256 is out of range |
 
 > **Why.** Rust's `pow` takes a `u32` exponent and overflows like `*`.
+
+## Overflowing Arithmetic
+
+An overflowing method returns the wrapped result and whether it wrapped:
+
+```text
+fn add_with_carry(a: u64, b: u64) -> (u64, bool):
+    a.overflowing_add(b)
+```
+
+| Rule | Method | Result |
+| --- | --- | --- |
+| r[std-num.overflowing.add] `overflowing_add` | `fn overflowing_add(self, other: N) -> (N, bool)` | the sum wrapped to `N`, and whether the exact sum is out of range |
+| r[std-num.overflowing.sub] `overflowing_sub` | `fn overflowing_sub(self, other: N) -> (N, bool)` | the difference wrapped to `N`, and whether the exact difference is out of range |
+| r[std-num.overflowing.mul] `overflowing_mul` | `fn overflowing_mul(self, other: N) -> (N, bool)` | the product wrapped to `N`, and whether the exact product is out of range |
+| r[std-num.overflowing.div] `overflowing_div` | `fn overflowing_div(self, other: N) -> (N, bool)` | `(self / other, false)`, except `(self, true)` for the minimum value over `-1` |
+| r[std-num.overflowing.rem] `overflowing_rem` | `fn overflowing_rem(self, other: N) -> (N, bool)` | `(self % other, false)` |
+| r[std-num.overflowing.neg] `overflowing_neg` | `fn overflowing_neg(self) -> (N, bool)` | the negation wrapped to `N`, and whether the exact negation is out of range |
+| r[std-num.overflowing.shl] `overflowing_shl` | `fn overflowing_shl(self, count: u32) -> (N, bool)` | `self` shifted left by `count` modulo the bit width, and whether `count` is at least the bit width |
+| r[std-num.overflowing.shr] `overflowing_shr` | `fn overflowing_shr(self, count: u32) -> (N, bool)` | `self` shifted right by `count` modulo the bit width, and whether `count` is at least the bit width |
+| r[std-num.overflowing.pow] `overflowing_pow` | `fn overflowing_pow(self, exp: u32) -> (N, bool)` | the power wrapped to `N`, and whether the exact power is out of range |
+| r[std-num.overflowing.div-euclid] `overflowing_div_euclid` | `fn overflowing_div_euclid(self, other: N) -> (N, bool)` | `(self.div_euclid(other), false)`, except `(self, true)` for the minimum value over `-1` |
+| r[std-num.overflowing.rem-euclid] `overflowing_rem_euclid` | `fn overflowing_rem_euclid(self, other: N) -> (N, bool)` | `(self.rem_euclid(other), false)` |
+| r[std-num.overflowing.abs] `overflowing_abs` | `fn overflowing_abs(self) -> (N, bool)` | the absolute value wrapped to `N`, and whether the exact one is out of range |
+
+1. r[std-num.overflowing.widths] Every method in the table exists on every integer type, except `overflowing_abs`, which exists on the signed types only, as `abs` does.
+2. r[std-num.overflowing.wrapped] A wrapped result is the one [`std-num.wrapping.result`](#r-std-num.wrapping.result) defines. So the largest `i32` plus one gives the smallest `i32` and `true`.
+3. r[std-num.overflowing.division-by-zero] A zero divisor panics in the four division methods, as `/` and `%` do. Panic: `integer-division-by-zero`.
+4. r[std-num.overflowing.no-panic] Every other overflowing method never panics, in any build.
+
+> **Note.** `overflowing_rem` and `overflowing_rem_euclid` always report
+> `false`. The minimum value modulo `-1` is zero by
+> [`types.arith.min-remainder`](../lang/04-type-system.md#r-types.arith.min-remainder),
+> where Rust's `%` overflows and its methods report `true`.
+
+> **Why.** The names and the `(N, bool)` pair are Rust's `overflowing_*`
+> methods. A carry chain or a hash reads the flag without a branch on an
+> optional.
+
+## Signs
+
+The sign methods read the sign of a signed integer:
+
+```text
+fn direction(delta: i32) -> i32:
+    delta.signum()
+```
+
+| Rule | Method | Result |
+| --- | --- | --- |
+| r[std-num.sign.signum] `signum` | `fn signum(self) -> N` | `-1`, `0` or `1`, as `self` is negative, zero or positive |
+| r[std-num.sign.is-negative] `is_negative` | `fn is_negative(self) -> bool` | whether `self` is below zero |
+| r[std-num.sign.is-positive] `is_positive` | `fn is_positive(self) -> bool` | whether `self` is above zero |
+| r[std-num.checked.abs] `checked_abs` | `fn checked_abs(self) -> N?` | `.Some(self.abs())`, or `.None` for the minimum value |
+| r[std-num.sign.unsigned-abs] `unsigned_abs` | `fn unsigned_abs(self) -> U` | the magnitude of `self` as `U`, the unsigned type of the same width |
+
+1. r[std-num.sign.widths] These methods exist on `i8`, `i16`, `i32` and `i64` only. On an unsigned type each is an unknown method. Error: `unknown-method`.
+2. r[std-num.sign.zero] Zero is neither negative nor positive, and its `signum` is `0`.
+3. r[std-num.sign.no-panic] None of them panics. `U` holds every magnitude, so `unsigned_abs` of the smallest `i8` is `128`.
+
+```text
+fn level(count: u32) -> u32:
+    count.signum()  # error: unknown-method
+```
+
+> **Why.** The names are Rust's. Rust also declares them on the signed
+> types only.
+
+## Byte And Bit Order
+
+The order methods reverse an integer's bytes or bits, or convert it to and
+from its bytes:
+
+```text
+fn length_prefix(length: u32) -> List[u8]:
+    length.to_be_bytes()
+
+fn read_length(prefix: List[u8]) -> u32:
+    u32::from_be_bytes(prefix)
+```
+
+| Rule | Method | Result |
+| --- | --- | --- |
+| r[std-num.order.swap-bytes] `swap_bytes` | `fn swap_bytes(self) -> N` | `self` with its bytes in reverse order |
+| r[std-num.order.reverse-bits] `reverse_bits` | `fn reverse_bits(self) -> N` | `self` with its bits in reverse order |
+| r[std-num.order.to-le-bytes] `to_le_bytes` | `fn to_le_bytes(self) -> List[u8]` | the bytes of `self`, least significant first |
+| r[std-num.order.to-be-bytes] `to_be_bytes` | `fn to_be_bytes(self) -> List[u8]` | the bytes of `self`, most significant first |
+| r[std-num.order.from-le-bytes] `from_le_bytes` | `fn from_le_bytes(bytes: List[u8]) -> N` | the integer whose bytes, least significant first, are `bytes` |
+| r[std-num.order.from-be-bytes] `from_be_bytes` | `fn from_be_bytes(bytes: List[u8]) -> N` | the integer whose bytes, most significant first, are `bytes` |
+
+1. r[std-num.order.widths] All six exist on every integer type. `from_le_bytes` and `from_be_bytes` take no receiver, so a call reads `u32::from_be_bytes(bytes)`.
+2. r[std-num.order.length] An integer has as many bytes as its bit width over 8: one for `i8`, four for `usize`, and eight for `u64`.
+3. r[std-num.order.signed] A signed value's bytes and bits are those of its two's-complement form. So `-2` as `i16` has the big-endian bytes `[0xff, 0xfe]`.
+4. r[std-num.order.round-trip] `N::from_le_bytes(x.to_le_bytes())` and `N::from_be_bytes(x.to_be_bytes())` give `x`.
+5. r[std-num.order.wrong-length] A list whose length is not the integer's byte count makes `from_le_bytes` and `from_be_bytes` panic. Panic: `explicit-panic`.
+6. r[std-num.order.no-panic] The other four methods never panic.
+
+| Call | Result |
+| --- | --- |
+| the `u32` value `0x12345678`, `swap_bytes()` | `0x78563412` |
+| the `u32` value `0x12345678`, `reverse_bits()` | `0x1e6a2c48` |
+| the `u16` value `0x1234`, `to_le_bytes()` | `[0x34, 0x12]` |
+| the `i8` value `-128`, `reverse_bits()` | `1` |
+
+> **Why.** The names are Rust's. Rust's byte arrays have a fixed length in
+> their type; hd has no such type, so the bytes are a `List[u8]`, as in
+> [Encoding](encoding.md), and `from_*` checks the length.
+
+## Integer Logarithms And Roots
+
+`ilog2`, `ilog10` and `isqrt` return a logarithm or a square root, rounded
+down:
+
+```text
+fn digit_count(value: u64) -> u32:
+    if value == 0: 1 else: value.ilog10() + 1
+```
+
+| Rule | Method | Result |
+| --- | --- | --- |
+| r[std-num.log.ilog2] `ilog2` | `fn ilog2(self) -> u32` | the base-2 logarithm of `self`, rounded down |
+| r[std-num.log.ilog10] `ilog10` | `fn ilog10(self) -> u32` | the base-10 logarithm of `self`, rounded down |
+| r[std-num.log.isqrt] `isqrt` | `fn isqrt(self) -> N` | the square root of `self`, rounded down |
+
+1. r[std-num.log.widths] All three exist on every integer type.
+2. r[std-num.log.exact] Each result is exact for every value of every width. So the largest `u64` has an `ilog2` of 63, an `ilog10` of 19, and an `isqrt` of 4294967295.
+3. r[std-num.log.not-positive] `ilog2` or `ilog10` of zero or of a negative value panics. Panic: `explicit-panic`.
+4. r[std-num.log.negative-root] `isqrt` of a negative value panics. Panic: `explicit-panic`.
+
+> **Why.** The names are Rust's, and so are the panics: neither logarithm
+> nor the root of a negative value is an integer.
+
+## Euclidean Division
+
+`div_euclid` and `rem_euclid` divide with a remainder that is never
+negative, and `div_ceil` rounds the quotient up:
+
+```text
+fn weekday(day: i64) -> i64:
+    day.rem_euclid(7)
+
+fn page_count(items: u32, per_page: u32) -> u32:
+    items.div_ceil(per_page)
+```
+
+| Rule | Method | Result |
+| --- | --- | --- |
+| r[std-num.division.div-euclid] `div_euclid` | `fn div_euclid(self, other: N) -> N` | the quotient `q` of `self == q * other + r`, where `r` is not negative and is below the magnitude of `other` |
+| r[std-num.division.rem-euclid] `rem_euclid` | `fn rem_euclid(self, other: N) -> N` | the remainder `r` of that equation |
+| r[std-num.division.div-ceil] `div_ceil` | `fn div_ceil(self, other: N) -> N` | the exact quotient rounded toward positive infinity |
+
+1. r[std-num.division.widths] All three exist on every integer type.
+2. r[std-num.division.examples] So `(-7).div_euclid(2)` is `-4`, `(-7).rem_euclid(2)` is `1`, and `(-7).div_ceil(2)` is `-3`.
+3. r[std-num.division.unsigned] On an unsigned type, `div_euclid` and `rem_euclid` equal `/` and `%`.
+4. r[std-num.division.zero] A zero divisor panics, as `/` and `%` do. Panic: `integer-division-by-zero`.
+5. r[std-num.division.min] `div_euclid` and `div_ceil` of the minimum value by `-1` overflow as `/` does, in every build. Panic: `integer-overflow`.
+6. r[std-num.division.min-remainder] `rem_euclid` of the minimum value by `-1` is `0`, as `%` gives.
+
+> **Why.** The names are Rust's. Rust's `div_ceil` is stable on the
+> unsigned types; hd declares it on every width with the same meaning.
+
+## Powers Of Two
+
+`is_power_of_two` and `next_power_of_two` find powers of two among the
+unsigned integers:
+
+```text
+fn bucket_count(wanted: usize) -> usize:
+    wanted.next_power_of_two()
+```
+
+| Rule | Method | Result |
+| --- | --- | --- |
+| r[std-num.power-of-two.is] `is_power_of_two` | `fn is_power_of_two(self) -> bool` | whether `self` has exactly one 1 bit |
+| r[std-num.power-of-two.next] `next_power_of_two` | `fn next_power_of_two(self) -> N` | the least power of two that is not below `self` |
+
+1. r[std-num.power-of-two.widths] Both exist on the unsigned types only. On a signed type each is an unknown method. Error: `unknown-method`.
+2. r[std-num.power-of-two.zero] Zero is not a power of two, and its next power of two is `1`.
+3. r[std-num.power-of-two.overflow] A value above the largest power of two of `N` overflows as `*` does. It panics in a debug or test build and gives `0` in a release build. Panic: `integer-overflow`.
+
+> **Why.** The names, the unsigned receivers and the overflow are Rust's.
+
+## Midpoint
+
+`midpoint` returns the average of two integers:
+
+```text
+fn middle(low: usize, high: usize) -> usize:
+    low.midpoint(high)
+```
+
+| Rule | Method | Result |
+| --- | --- | --- |
+| r[std-num.midpoint] `midpoint` | `fn midpoint(self, other: N) -> N` | the average of `self` and `other`, rounded toward zero |
+
+1. r[std-num.midpoint.widths] `midpoint` exists on every integer type.
+2. r[std-num.midpoint.no-panic] It never overflows or panics, so the midpoint of the minimum and the maximum of `i32` is `0`.
+3. r[std-num.midpoint.rounding] So `(-7).midpoint(0)` is `-3`, and the `u8` midpoint of `0` and `255` is `127`.
+
+> **Why.** The name and the rounding are Rust's. A binary search's
+> `(low + high) / 2` overflows near the top of the range, and this does not.
 
 ## Float Rounding
 

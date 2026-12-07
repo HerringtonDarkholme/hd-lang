@@ -1,0 +1,8 @@
+# test: overflowing_div by zero panics as / does
+# Spec std/num Overflowing Arithmetic: std-num.overflowing.division-by-zero.
+fn split(total: i32, parts: i32) -> (i32, bool):
+    total.overflowing_div(parts) # panic: integer-division-by-zero
+
+tests:
+    it("panics on a zero divisor"):
+        _ := split(10, 0)

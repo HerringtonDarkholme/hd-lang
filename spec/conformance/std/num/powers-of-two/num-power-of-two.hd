@@ -1,0 +1,28 @@
+# test: is_power_of_two and next_power_of_two on every unsigned width
+# Spec std/num Powers Of Two: std-num.power-of-two.is, std-num.power-of-two.next, std-num.power-of-two.zero.
+fn bucket_count(wanted: usize) -> usize:
+    wanted.next_power_of_two()
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("is_power_of_two"):
+        let zero: u8 = 0
+        assert(!zero.is_power_of_two(), reason="zero")
+        let one: u16 = 1
+        assert(one.is_power_of_two(), reason="one is two to the zero")
+        let top: u64 = 9223372036854775808
+        assert(top.is_power_of_two(), reason="the top bit")
+        let three: u32 = 3
+        assert(!three.is_power_of_two(), reason="two bits")
+
+    it("next_power_of_two"):
+        assert_equal(bucket_count(0), 1, reason="zero")
+        assert_equal(bucket_count(1), 1, reason="one")
+        assert_equal(bucket_count(2), 2, reason="a power of two is its own")
+        assert_equal(bucket_count(3), 4, reason="rounded up")
+        assert_equal(bucket_count(1025), 2048, reason="just past a power")
+        let byte: u8 = 128
+        assert_equal(byte.next_power_of_two(), 128, reason="the largest u8 power")
+        let wide: u64 = 4611686018427387905
+        assert_equal(wide.next_power_of_two(), 9223372036854775808, reason="the largest u64 power")
