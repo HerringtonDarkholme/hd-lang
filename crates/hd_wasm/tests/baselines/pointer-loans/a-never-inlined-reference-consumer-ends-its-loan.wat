@@ -73,7 +73,7 @@
   (func $second (result i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t4 i32) (local $t5 i32)
     ;; 48 |     "second-" + "y".repeat(40)
     block
-      i32.const 520 ;; &"y"
+      i32.const 608 ;; &"y"
       i32.const 1
       i32.const 40
       call $"impl string.repeat"
@@ -274,7 +274,7 @@
       local.get $p
       if
     ;; 85 |         panic("the reference read another value than its original")
-        i32.const 528 ;; &"the reference read another value than its original"
+        i32.const 616 ;; &"the reference read another value than its original"
         i32.const 50
         i32.const 2
         call_indirect $table0 (param i32 i32)
@@ -282,7 +282,7 @@
     ;; 84 |     if seen != orig():
       end
     ;; 86 |     println("ok")
-      i32.const 578 ;; &"ok"
+      i32.const 666 ;; &"ok"
       i32.const 2
       local.get $provider0
       local.get $provider0.vtable
@@ -293,7 +293,7 @@
   (func $churn (result i32) (local $junk i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 59 |     let mut junk: List[string] = []
     block
-      i32.const 496 ;; &empty-buffer
+      i32.const 584 ;; &empty-buffer
       local.set $junk
     ;; 60 |     for round in 0..8:
       i32.const 0
@@ -335,7 +335,7 @@
             local.get $t0
             i32.add
             local.set $t0
-            i32.const 580 ;; &"j"
+            i32.const 668 ;; &"j"
             i32.const 1
             local.get $t0
             call $"impl string.repeat"
@@ -442,7 +442,7 @@
   (func $fresh (result i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t4 i32)
     ;; 51 |     "w-" + "x".repeat(40)
     block
-      i32.const 581 ;; &"x"
+      i32.const 669 ;; &"x"
       i32.const 1
       i32.const 40
       call $"impl string.repeat"
@@ -544,7 +544,7 @@
       local.set $self
       i32.const 0
       local.set $message.1
-      i32.const 584 ;; &"slot"
+      i32.const 672 ;; &"slot"
       i32.const 4
       local.set $message.1
       local.set $message.0
@@ -712,7 +712,7 @@
   (func $orig (result i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t4 i32) (local $t5 i32)
     ;; 45 |     "orig-" + "z".repeat(40)
     block
-      i32.const 588 ;; &"z"
+      i32.const 676 ;; &"z"
       i32.const 1
       i32.const 40
       call $"impl string.repeat"

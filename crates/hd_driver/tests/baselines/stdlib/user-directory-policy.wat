@@ -654,7 +654,7 @@
       local.get $message.0'1
       local.get $t0
       local.get $t1
-      i32.const 1288 ;; &"/home/alice"
+      i32.const 1380 ;; &"/home/alice"
       i32.const 11
       call $rt:map_put
       local.set $values
@@ -683,7 +683,7 @@
       i32.const 0
       local.set $t0
       local.get $values
-      i32.const 1276 ;; &vtable[rt:dyn_read]
+      i32.const 1368 ;; &vtable[rt:dyn_read]
       local.set $t0
       local.set $t1
       i32.const 0
@@ -700,7 +700,7 @@
       call $rt:map_seed
       call $rt:map_table
       local.set $t0
-      i32.const 833 ;; &"os"
+      i32.const 877 ;; &"os"
       local.set $t1
       i32.const 2
       local.set $message.0'1
@@ -721,7 +721,7 @@
       local.get $message.1
       local.get $t1
       local.get $message.0'1
-      i32.const 1299 ;; &"linux"
+      i32.const 1391 ;; &"linux"
       i32.const 5
       call $rt:map_put
       local.set $t0
@@ -750,7 +750,7 @@
       i32.const 0
       local.set $t1
       local.get $t0
-      i32.const 1280 ;; &vtable[rt:dyn_read]
+      i32.const 1372 ;; &vtable[rt:dyn_read]
       local.set $t1
       local.set $message.0'1
       i32.const 0
@@ -788,12 +788,12 @@
         local.get $message.1
         local.get $message.0'1
         local.get $t1
-        i32.const 1304 ;; &"home"
+        i32.const 1396 ;; &"home"
         i32.const 4
         call $"impl[T, E < Display] Result[T, E].expect[std.path.Path?, std.host.HostError]"
         local.set $t1
         local.set $message.0'1
-        i32.const 1308 ;; &"available home"
+        i32.const 1400 ;; &"available home"
         i32.const 14
         local.set $message.1
         local.set $message.0'2
@@ -875,12 +875,12 @@
         local.get $message.1
         local.get $message.0'1
         local.get $t1
-        i32.const 1322 ;; &"config"
+        i32.const 1414 ;; &"config"
         i32.const 6
         call $"impl[T, E < Display] Result[T, E].expect[std.path.Path?, std.host.HostError]"
         local.set $t1
         local.set $message.0'1
-        i32.const 1328 ;; &"available config"
+        i32.const 1420 ;; &"available config"
         i32.const 16
         local.set $message.1
         local.set $message.0'2
@@ -962,12 +962,12 @@
         local.get $t1
         local.get $values
         local.get $t0
-        i32.const 1344 ;; &"cache"
+        i32.const 1436 ;; &"cache"
         i32.const 5
         call $"impl[T, E < Display] Result[T, E].expect[std.path.Path?, std.host.HostError]"
         local.set $t0
         local.set $values
-        i32.const 1349 ;; &"available cache"
+        i32.const 1441 ;; &"available cache"
         i32.const 15
         local.set $t1
         local.set $message.0'1
@@ -1211,7 +1211,7 @@
             i32.const 3
             local.get $t5
             local.get $provider0
-            i32.const 803 ;; &"expected an absolute directory"
+            i32.const 847 ;; &"expected an absolute directory"
             i32.const 30
             local.set $t5
             local.set $t1
@@ -1691,7 +1691,7 @@
     local.get $t2
     i32.const 115 ;; &"HOME"
     i32.const 4
-    i32.const 1288 ;; &"/home/alice"
+    i32.const 1380 ;; &"/home/alice"
     i32.const 11
     call $rt:map_put
     local.set $t0
@@ -1705,7 +1705,7 @@
     call $rt:map_seed
     call $rt:map_table
     local.set $t0
-    i32.const 833 ;; &"os"
+    i32.const 877 ;; &"os"
     i32.const 2
     local.get $t0
     i64.load $heap offset=24
@@ -1713,16 +1713,16 @@
     local.set $t2
     local.get $t0
     local.get $t2
-    i32.const 833 ;; &"os"
+    i32.const 877 ;; &"os"
     i32.const 2
     call $rt:map_find
     local.set $t3
     local.get $t0
     local.get $t2
     local.get $t3
-    i32.const 833 ;; &"os"
+    i32.const 877 ;; &"os"
     i32.const 2
-    i32.const 1299 ;; &"linux"
+    i32.const 1391 ;; &"linux"
     i32.const 5
     call $rt:map_put
     local.set $t0
@@ -1735,9 +1735,9 @@
     ;; 9 |         println(home_dir().expect("home").expect("available home"))
     i32.const 0
     local.get $t2
-    i32.const 1280 ;; &vtable[rt:dyn_read]
+    i32.const 1372 ;; &vtable[rt:dyn_read]
     local.get $t1
-    i32.const 1276 ;; &vtable[rt:dyn_read]
+    i32.const 1368 ;; &vtable[rt:dyn_read]
     call $user_directory
     local.set $t0
     local.set $t3
@@ -1748,7 +1748,7 @@
     local.get $t4
     local.get $t3
     local.get $t0
-    i32.const 1304 ;; &"home"
+    i32.const 1396 ;; &"home"
     i32.const 4
     call $"impl[T, E < Display] Result[T, E].expect[std.path.Path?, std.host.HostError]"
     local.set $value.1
@@ -1770,7 +1770,7 @@
         end
         br 1
       end
-      i32.const 1308 ;; &"available home"
+      i32.const 1400 ;; &"available home"
       i32.const 14
       i32.const 6
       call_indirect $table0 (param i32 i32)
@@ -1791,9 +1791,9 @@
     end
     i32.const 1
     local.get $t2
-    i32.const 1280 ;; &vtable[rt:dyn_read]
+    i32.const 1372 ;; &vtable[rt:dyn_read]
     local.get $t1
-    i32.const 1276 ;; &vtable[rt:dyn_read]
+    i32.const 1368 ;; &vtable[rt:dyn_read]
     call $user_directory
     local.set $t0
     local.set $t3
@@ -1804,7 +1804,7 @@
     local.get $t4
     local.get $t3
     local.get $t0
-    i32.const 1322 ;; &"config"
+    i32.const 1414 ;; &"config"
     i32.const 6
     call $"impl[T, E < Display] Result[T, E].expect[std.path.Path?, std.host.HostError]"
     local.set $value.1
@@ -1826,7 +1826,7 @@
         end
         br 1
       end
-      i32.const 1328 ;; &"available config"
+      i32.const 1420 ;; &"available config"
       i32.const 16
       i32.const 6
       call_indirect $table0 (param i32 i32)
@@ -1847,9 +1847,9 @@
     end
     i32.const 2
     local.get $t2
-    i32.const 1280 ;; &vtable[rt:dyn_read]
+    i32.const 1372 ;; &vtable[rt:dyn_read]
     local.get $t1
-    i32.const 1276 ;; &vtable[rt:dyn_read]
+    i32.const 1368 ;; &vtable[rt:dyn_read]
     call $user_directory
     local.set $t0
     local.set $t3
@@ -1860,7 +1860,7 @@
     local.get $t4
     local.get $t3
     local.get $t0
-    i32.const 1344 ;; &"cache"
+    i32.const 1436 ;; &"cache"
     i32.const 5
     call $"impl[T, E < Display] Result[T, E].expect[std.path.Path?, std.host.HostError]"
     local.set $value.1
@@ -1882,7 +1882,7 @@
         end
         br 1
       end
-      i32.const 1349 ;; &"available cache"
+      i32.const 1441 ;; &"available cache"
       i32.const 15
       i32.const 6
       call_indirect $table0 (param i32 i32)
@@ -1974,7 +1974,7 @@
           i32.const 3
           local.get $t0
           local.get $t1
-          i32.const 803 ;; &"expected an absolute directory"
+          i32.const 847 ;; &"expected an absolute directory"
           i32.const 30
           return
         end

@@ -8,6 +8,7 @@
   (import "fixture" "impl[K < Eq & Hash, V < ?Copy] UniqMap[K, V].get_ref[string, string]" (func $"impl[K < Eq & Hash, V < ?Copy] UniqMap[K, V].get_ref[string, string]" (param i32 i32 i32) (result i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $put (param $m i32) (param $k.0 i32) (param $k.1 i32) (param $v.0 i32) (param $v.1 i32)
     ;; 11 |     _ := m.insert(k, v)
     local.get $m
@@ -45,10 +46,31 @@
     local.get $k.0
     i32.le_u
     if
+      block
+        i32.const 1
+        i32.const -1
+        local.get $k.0
+        i32.sub
+        i32.gt_u
+        if
+          i32.const 48 ;; &"heap-exhausted"
+          i32.const 14
+          i32.const 529 ;; &"collection capacity does not fit the address space"
+          i32.const 50
+          i32.const 0
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
+          i32.const 0
+          local.set $k.1
+          br 1
+        end
+        local.get $k.0
+        i32.const 1
+        i32.add
+        local.set $k.1
+      end
       local.get $m
-      local.get $k.0
-      i32.const 1
-      i32.add
+      local.get $k.1
       call $"impl[T < ?Copy] UniqList[T].reserve_for[string]"
     end
     local.get $m

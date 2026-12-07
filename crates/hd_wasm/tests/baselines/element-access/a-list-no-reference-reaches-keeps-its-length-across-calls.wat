@@ -278,7 +278,7 @@
     ;; 68 |     let mut out: List[i64] = []
     i32.load $heap offset=4
     ;; 69 |     for i in 0..n:
-    i32.const 432 ;; &empty-buffer
+    i32.const 520 ;; &empty-buffer
     local.set $out
     local.set $t0
     ;; 71 |     i64(out.len())
@@ -472,7 +472,7 @@
     i32.load $heap offset=4
     local.set $n
     ;; 28 |     let mut out: List[i64] = []
-    i32.const 432 ;; &empty-buffer
+    i32.const 520 ;; &empty-buffer
     local.set $out
     ;; 29 |     for i in 0..n:
     block
@@ -578,7 +578,7 @@
     i32.load $heap offset=4
     local.set $n
     ;; 44 |     let mut out: List[i64] = []
-    i32.const 432 ;; &empty-buffer
+    i32.const 520 ;; &empty-buffer
     local.set $out
     ;; 45 |     for i in 0..n:
     block
@@ -727,7 +727,7 @@
     i32.load $heap offset=4
     local.set $xs
     ;; 55 |     let mut out: List[i64] = []
-    i32.const 432 ;; &empty-buffer
+    i32.const 520 ;; &empty-buffer
     local.set $out
     ;; 56 |     for i in 0..n:
     block

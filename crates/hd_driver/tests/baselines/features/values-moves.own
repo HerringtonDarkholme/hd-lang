@@ -78,64 +78,82 @@ fn uniq(xs: UniqList[string], s: string) -> UniqList[string]:
 >   local $2 ys: UniqList[string] [read assigned captured captured-assigned]
 >   local $5 size: usize [:= read assigned]
 >   local $7 index: usize [read]
->   local $10 ys: UniqList[string] [read assigned mutated]
->   %0 = Retain %51 Entry local $1 #0 : ()
+>   local $8 left: usize [read]
+>   local $9 right: usize [read]
+>   local $12 ys: UniqList[string] [read assigned mutated]
+>   %0 = Retain %67 Entry local $1 #0 : ()
     let mut ys = xs
 >   %1 = Read move [$0] : UniqList[string]
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Store [$2] %1 : ()
->   %51 = Block %49 : UniqList[string]
+>   %67 = Block %65 : UniqList[string]
     ys.push(s)
 >   %4 = Read copy [$2 .len] : usize
->   %5 = Break L2 %4 : never
+>   %5 = Break L3 %4 : never
 >   %6 = Block - : usize
 >   %7 = Scope %6 [] : usize
 >   %8 = Store [$5] %7 : ()
 >   %9 = Read copy [$2 .buffer .capacity] : usize
->   %10 = Break L1 %9 : never
+>   %10 = Break L2 %9 : never
 >   %11 = Block - : usize
 >   %12 = Scope %11 [] : usize
 >   %13 = Read copy [$5] : usize
 >   %14 = Prim Le [%12 %13] : bool
 >   %15 = Read copy [$5] : usize
->   %16 = Prim Add [%15 1:usize] : usize
->   %17 = Read move [$2] : UniqList[string]
->   %18 = Intrinsic Empty [] : ()
->   %19 = Box #10 #0 : ()
->   %20 = Store [$10] %17 : ()
->   %21 = FlagSet [$10] #13 : ()
->   %22 = Ref mut local frame [$10] : &mut UniqList[string]
->   %23 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].reserve_for[string] (%22, %16) : ()
->   %24 = LoanEnd [%22] : ()
->   %25 = FlagClear [$10] #13 : ()
->   %26 = Read move [$10] : UniqList[string]
->   %27 = Intrinsic Empty [] : ()
->   %28 = Store [$2] %26 : ()
->   %29 = Block - : ()
->   %30 = If %14 [%29 -] : ()
->   %31 = Read copy [$5] : usize
->   %32 = Store [$7] %31 : ()
->   %33 = Read copy [$2 .buffer .ptr] : Ptr[string]
->   %34 = Read copy [$7] : usize
->   %35 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[string] (%33, %34) : Ptr[string]
->   %36 = Break L0 %35 : never
->   %37 = Block - : Ptr[string]
->   %38 = Scope %37 [] : Ptr[string]
->   %39 = Read move [$1] : string
->   %40 = Intrinsic Empty [] : ()
->   %41 = Store [ptr %38] %39 : ()
->   %42 = Release %41 Operation #3 : ()
->   %43 = Read copy [$5] : usize
->   %44 = Prim Add [%43 1:usize] : usize
->   %45 = Store [$2 .len] %44 : ()
->   %46 = Break L3 - : never
->   %47 = Block - : ()
->   %48 = Scope %47 [] : ()
+>   %16 = Store [$8] %15 : ()
+>   %17 = Store [$9] 1:usize : ()
+>   %18 = Read copy [$9] : usize
+>   %19 = Prim Not [0:usize] : usize
+>   %20 = Read copy [$8] : usize
+>   %21 = Prim Sub [%19 %20] : usize
+>   %22 = Prim Gt [%18 %21] : bool
+>   %23 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : ()
+>   %24 = Break L1 0:usize : never
+>   %25 = Block - : never
+>   %26 = If %22 [%25 -] : ()
+>   %27 = Read copy [$8] : usize
+>   %28 = Read copy [$9] : usize
+>   %29 = Prim Add [%27 %28] : usize
+>   %30 = Break L1 %29 : never
+>   %31 = Block - : usize
+>   %32 = Scope %31 [] : usize
+>   %33 = Read move [$2] : UniqList[string]
+>   %34 = Intrinsic Empty [] : ()
+>   %35 = Box #12 #0 : ()
+>   %36 = Store [$12] %33 : ()
+>   %37 = FlagSet [$12] #15 : ()
+>   %38 = Ref mut local frame [$12] : &mut UniqList[string]
+>   %39 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].reserve_for[string] (%38, %32) : ()
+>   %40 = LoanEnd [%38] : ()
+>   %41 = FlagClear [$12] #15 : ()
+>   %42 = Read move [$12] : UniqList[string]
+>   %43 = Intrinsic Empty [] : ()
+>   %44 = Store [$2] %42 : ()
+>   %45 = Block - : ()
+>   %46 = If %14 [%45 -] : ()
+>   %47 = Read copy [$5] : usize
+>   %48 = Store [$7] %47 : ()
+>   %49 = Read copy [$2 .buffer .ptr] : Ptr[string]
+>   %50 = Read copy [$7] : usize
+>   %51 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[string] (%49, %50) : Ptr[string]
+>   %52 = Break L0 %51 : never
+>   %53 = Block - : Ptr[string]
+>   %54 = Scope %53 [] : Ptr[string]
+>   %55 = Read move [$1] : string
+>   %56 = Intrinsic Empty [] : ()
+>   %57 = Store [ptr %54] %55 : ()
+>   %58 = Release %57 Operation #3 : ()
+>   %59 = Read copy [$5] : usize
+>   %60 = Prim Add [%59 1:usize] : usize
+>   %61 = Store [$2 .len] %60 : ()
+>   %62 = Break L4 - : never
+>   %63 = Block - : ()
+>   %64 = Scope %63 [] : ()
     ys
->   %49 = Read move [$2] : UniqList[string]
->   %50 = Intrinsic Empty [] : ()
+>   %65 = Read move [$2] : UniqList[string]
+>   %66 = Intrinsic Empty [] : ()
 >   exit sub 0 drops [$0 $1]
->   storage sub 0: $10 slot
+>   storage sub 0: $12 slot
 >   summary kept [$0 $1]
 
 fn grow(c: &mut Photo, s: string) -> void:

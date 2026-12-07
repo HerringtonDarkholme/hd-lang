@@ -112,7 +112,7 @@
       local.get $t2
       local.get $k.0
       local.get $k.1
-      i32.const 336 ;; &empty-buffer
+      i32.const 424 ;; &empty-buffer
       call $rt:map_put'2
       local.tee $t0
       i32.load $heap offset=4

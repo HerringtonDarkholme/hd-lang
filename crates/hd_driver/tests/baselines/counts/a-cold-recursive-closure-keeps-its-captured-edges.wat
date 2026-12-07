@@ -113,7 +113,7 @@
                   end
                   br_table 1 2 3 0
                 end
-                i32.const 680 ;; &"kept"
+                i32.const 772 ;; &"kept"
                 i32.const 4
                 call $make
                 local.set $provider0.vtable
@@ -339,7 +339,7 @@
                 call $rt:release_ref'1
               end
     ;; 15 |     text := generic("text")
-              i32.const 684 ;; &"text"
+              i32.const 776 ;; &"text"
               i32.const 4
               call $"generic[string]"
     ;; 16 |     number := generic(+7)

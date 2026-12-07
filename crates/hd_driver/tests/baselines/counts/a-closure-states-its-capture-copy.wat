@@ -7,7 +7,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $plain (result i32)
     ;; 11 |     fn() -> usize: 0
-    i32.const 200 ;; &vtable[plain#1]
+    i32.const 244 ;; &vtable[plain#1]
   )
   (func $plain#1 (param $env i32) (param $ctx i32) (result i32)
     ;; 11 |     fn() -> usize: 0

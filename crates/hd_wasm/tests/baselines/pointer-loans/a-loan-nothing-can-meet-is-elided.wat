@@ -8,7 +8,7 @@
     ;; 17 |     p.set("b")
     block
       local.get $p
-      i32.const 191 ;; &"b"
+      i32.const 235 ;; &"b"
       i32.const 1
       call $"impl Named.set"
       local.get $p

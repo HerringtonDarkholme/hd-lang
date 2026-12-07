@@ -217,7 +217,7 @@
       local.get $alias
       local.set $t4
       local.get $t4
-      i32.const 466 ;; &"after the loop"
+      i32.const 557 ;; &"after the loop"
       i32.const 14
       call $"impl Slots.push"
     ;; 26 |     for round in 0..2:
@@ -428,7 +428,7 @@
       unreachable
     end
     local.get $alias
-    i32.const 466 ;; &"after the loop"
+    i32.const 557 ;; &"after the loop"
     i32.const 14
     return_call $"impl Slots.push"
   )

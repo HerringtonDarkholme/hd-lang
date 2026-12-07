@@ -70,7 +70,7 @@
   )
   (func $make (param $width i32) (result i32 i32)
     ;; 21 |     .Some(Photo { width: width, pixels: [] })
-    i32.const 200 ;; &empty-buffer
+    i32.const 248 ;; &empty-buffer
     local.get $width
   )
   (func $width (param $photo.0 i32) (param $photo.1 i32) (result i32)
@@ -105,7 +105,7 @@
   )
   (func $made (param $w i32) (result i32) (local $t0 i32) (local $t1 i32) (local $p.width i32)
     ;; 34 |     match make(w):
-    i32.const 200 ;; &empty-buffer
+    i32.const 248 ;; &empty-buffer
     ;; 36 |         other => width(other) + 100
     local.tee $t0
     local.set $t1

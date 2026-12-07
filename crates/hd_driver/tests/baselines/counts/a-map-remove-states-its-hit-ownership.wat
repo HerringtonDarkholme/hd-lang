@@ -310,7 +310,7 @@
     i32.store $heap
     local.get $t0
     i32.const 0
-    i32.const 238 ;; &"fixed"
+    i32.const 329 ;; &"fixed"
     i32.const 5
     call $rt:map_lookup'1
     local.tee $values

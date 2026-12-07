@@ -34,7 +34,7 @@
     i32.const 1
     call $rt:new/class-1
     local.tee $t0
-    i32.const 256 ;; &empty-buffer
+    i32.const 344 ;; &empty-buffer
     i32.store $heap
     local.get $t0
     ;; 29 |     $.with(Recorder=tally):

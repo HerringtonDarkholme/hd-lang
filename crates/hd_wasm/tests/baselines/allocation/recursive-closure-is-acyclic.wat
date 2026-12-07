@@ -7,7 +7,7 @@
   (func $recursive (result i32) (local $sum i32) (local $t0 i32)
     block
     ;; 6 |     sum := fn(n: i32) -> i32:
-      i32.const 200 ;; &vtable[recursive#1]
+      i32.const 244 ;; &vtable[recursive#1]
       local.set $t0
       local.get $sum
       call $rt:release_ref

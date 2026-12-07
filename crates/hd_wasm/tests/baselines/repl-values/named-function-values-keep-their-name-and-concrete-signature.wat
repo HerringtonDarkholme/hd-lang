@@ -2,10 +2,10 @@
 (module
   (import "fixture" "hd:session:0/hd.session.f.85" (func $hd:session:0/hd.session.f.85 (param i32)))
   (import "fixture" "hd:session:0/hd.session.f.31" (func $hd:session:0/hd.session.f.31 (param i32)))
-  (import "fixture" "hd:session:1/hd.session.f.15" (func $hd:session:1/hd.session.f.15 (param i32 i32) (result i32)))
+  (import "fixture" "hd:session:1/hd.session.f.16" (func $hd:session:1/hd.session.f.16 (param i32 i32) (result i32)))
   (import "fixture" "hd:session:0/hd.session.f.76" (func $hd:session:0/hd.session.f.76))
-  (import "fixture" "hd:session:1/hd.session.f.16" (func $hd:session:1/hd.session.f.16 (param i32) (result i32 i32)))
-  (import "fixture" "hd:session:1/hd.session.f.19" (func $hd:session:1/hd.session.f.19 (param i32 i32 i32 i32 i32)))
+  (import "fixture" "hd:session:1/hd.session.f.17" (func $hd:session:1/hd.session.f.17 (param i32) (result i32 i32)))
+  (import "fixture" "hd:session:1/hd.session.f.20" (func $hd:session:1/hd.session.f.20 (param i32 i32 i32 i32 i32)))
   (import "fixture" "hd:session:0/hd.session.f.78" (func $hd:session:0/hd.session.f.78 (param i32 i32) (result i32)))
   (import "fixture" "hd:rt/stdout" (func $hd:rt/stdout (param i32)))
   (import "fixture" "hd:session:0/hd.session.f.82" (func $hd:session:0/hd.session.f.82 (param i32)))
@@ -14,7 +14,7 @@
     block
     ;; 5 | identity::[i32]
       global.get $session_data
-      i32.const 9344
+      i32.const 9436
       i32.add
       local.set $text.1
       local.get $text.1
@@ -22,13 +22,13 @@
       i32.const 0
       local.set $text.1
       global.get $session_data
-      i32.const 9388
+      i32.const 9480
       i32.add
       i32.const 25
       local.set $text.1
       local.set $text.0
       global.get $session_data
-      i32.const 9371
+      i32.const 9463
       i32.add
       i32.const 14
       local.set $ty.1
@@ -47,7 +47,7 @@
           call $hd:session:0/hd.session.f.31
           local.get $t1
           local.get $t0
-          call $hd:session:1/hd.session.f.15
+          call $hd:session:1/hd.session.f.16
           local.set $text.1
           local.get $ty.0
           local.get $ty.1
@@ -61,7 +61,7 @@
           call $hd:session:0/hd.session.f.31
           local.get $t2
           local.get $text.0
-          call $hd:session:1/hd.session.f.15
+          call $hd:session:1/hd.session.f.16
           local.set $ty.1
           i32.const 0
           local.get $text.1
@@ -99,7 +99,7 @@
           i32.wrap_i64
           local.set $ty.1
           local.get $ty.1
-          call $hd:session:1/hd.session.f.16
+          call $hd:session:1/hd.session.f.17
           local.set $ty.1
           local.set $t5
           local.get $t5
@@ -109,17 +109,17 @@
           i32.const 0
           local.get $t1
           local.get $t0
-          call $hd:session:1/hd.session.f.19
+          call $hd:session:1/hd.session.f.20
           local.get $t5
           call $hd:session:0/hd.session.f.31
           local.get $t5
           local.get $ty.1
           local.get $text.1
           global.get $session_data
-          i32.const 9385
+          i32.const 9477
           i32.add
           i32.const 3
-          call $hd:session:1/hd.session.f.19
+          call $hd:session:1/hd.session.f.20
           local.get $t5
           call $hd:session:0/hd.session.f.31
           local.get $t5
@@ -127,13 +127,13 @@
           local.get $ty.0
           local.get $t2
           local.get $text.0
-          call $hd:session:1/hd.session.f.19
+          call $hd:session:1/hd.session.f.20
           local.get $t5
           local.get $ty.1
           call $hd:session:0/hd.session.f.78
           call $hd:rt/stdout
           global.get $session_data
-          i32.const 9253
+          i32.const 9297
           i32.add
           i32.const 1
           call $hd:session:0/hd.session.f.78

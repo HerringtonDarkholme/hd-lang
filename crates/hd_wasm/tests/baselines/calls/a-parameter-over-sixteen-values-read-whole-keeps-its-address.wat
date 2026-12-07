@@ -85,7 +85,7 @@
       i32.add
       call $make
       local.get $t0
-      i32.const 281 ;; &"n"
+      i32.const 328 ;; &"n"
       i32.store $heap
       local.get $t0
       i32.const 1
@@ -424,7 +424,7 @@
           br 0
         end
       end
-      i32.const 282 ;; &" "
+      i32.const 329 ;; &" "
       i32.const 1
       local.set $b
       local.set $offset'4
@@ -478,7 +478,7 @@
           br 0
         end
       end
-      i32.const 282 ;; &" "
+      i32.const 329 ;; &" "
       i32.const 1
       local.set $b
       local.set $t2

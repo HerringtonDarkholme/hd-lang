@@ -82,7 +82,7 @@
     ;; 46 |     match answer:
       return
     end
-    i32.const 235 ;; &"no answer"
+    i32.const 326 ;; &"no answer"
     local.set $answer.0
     local.get $answer.0
     i32.const 9
@@ -97,7 +97,7 @@
     local.get $a.0
     local.get $a.1
     ;; 11 |     t += "x"
-    i32.const 244 ;; &"x"
+    i32.const 335 ;; &"x"
     i32.const 1
     call $rt:str_append
     ;; 12 |     t.len() + a.len() + b.len()
@@ -196,7 +196,7 @@
     ;; 30 |     t += "x"
     local.get $a.0
     local.get $a.1
-    i32.const 244 ;; &"x"
+    i32.const 335 ;; &"x"
     i32.const 1
     call $rt:str_append
     ;; 31 |     n + t.len()
@@ -215,7 +215,7 @@
     local.get $a.0
     local.get $a.1
     ;; 17 |     t += "x"
-    i32.const 244 ;; &"x"
+    i32.const 335 ;; &"x"
     i32.const 1
     call $rt:str_append
     ;; 18 |     t.len()

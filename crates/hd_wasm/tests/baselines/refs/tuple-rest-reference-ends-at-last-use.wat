@@ -7,7 +7,7 @@
     block
       ;; ...
     ;; 14 |     alias.value = "changed"
-      i32.const 351 ;; &"changed"
+      i32.const 442 ;; &"changed"
       i32.const 7
       local.set $held.0
       local.set $held.1

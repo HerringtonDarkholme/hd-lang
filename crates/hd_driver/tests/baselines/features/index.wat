@@ -200,7 +200,7 @@
     end
     block
     ;; 35 |         .None => panic("index")
-      i32.const 386 ;; &"index"
+      i32.const 477 ;; &"index"
       i32.const 5
       i32.const 3
       call_indirect $table0 (param i32 i32)

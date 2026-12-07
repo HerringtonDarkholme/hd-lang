@@ -7,7 +7,7 @@
     i64.const 0
     i64.store $heap offset=8
     local.get $tally
-    i32.const 267 ;; &"tally"
+    i32.const 311 ;; &"tally"
     i32.store $heap
     local.get $tally
     i32.const 5

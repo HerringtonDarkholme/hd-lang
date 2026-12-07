@@ -120,6 +120,7 @@ rt:panic#8
 rt:panic#9
 rt:panic#10
 rt:panic#11
+rt:panic#12
 rt:panic_str
 rt:panic_with
 rt:to_buf
@@ -342,6 +343,7 @@ rt:panic#8
 rt:panic#9
 rt:panic#10
 rt:panic#11
+rt:panic#12
 rt:panic_str
 rt:panic_with
 rt:to_buf
@@ -533,6 +535,7 @@ rt:panic#7
 rt:panic#8
 rt:panic#9
 rt:panic#10
+rt:panic#11
 rt:panic_str
 rt:panic_with
 rt:to_buf
@@ -750,6 +753,7 @@ rt:panic#7
 rt:panic#8
 rt:panic#9
 rt:panic#10
+rt:panic#11
 rt:panic_str
 rt:panic_with
 rt:to_buf

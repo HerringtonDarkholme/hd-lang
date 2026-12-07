@@ -180,7 +180,7 @@
     i32.lt_s
     if
     ;; 26 |         panic("negative")
-      i32.const 339 ;; &"negative"
+      i32.const 430 ;; &"negative"
       i32.const 8
       i32.const 3
       call_indirect $table0 (param i32 i32)

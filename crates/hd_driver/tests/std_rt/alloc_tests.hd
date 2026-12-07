@@ -31,6 +31,15 @@ fn unexpected_release(address: usize) -> void:
 tests:
     use std.testing.{assert, it}
 
+    it("large block sizing rounds without overflowing byte counts"):
+        for (requested, expected) in [
+            (32769, 65536),
+            (65536, 65536),
+            (65537, 131072),
+            (0xffff0000, 0xffff0000),
+        ]:
+            assert(block_size(requested) == expected, "checked page rounding")
+
     it("a block's size is its class, or whole pages over 32 KiB"):
         assert(block_size(0) == 16, "the smallest class")
         assert(block_size(16) == 16, "16 bytes fit class 1")
@@ -153,37 +162,8 @@ tests:
 
     it("every class-span offset uses the exact reciprocal quotient"):
         let sizes: List[usize] = [
-            16,
-            32,
-            48,
-            64,
-            80,
-            96,
-            112,
-            128,
-            160,
-            208,
-            256,
-            320,
-            400,
-            512,
-            640,
-            800,
-            1024,
-            1280,
-            1600,
-            2048,
-            2560,
-            3200,
-            4096,
-            5120,
-            6400,
-            8192,
-            10240,
-            12800,
-            16384,
-            20480,
-            25600,
+            16, 32, 48, 64, 80, 96, 112, 128, 160, 208, 256, 320, 400, 512, 640, 800, 1024, 1280,
+            1600, 2048, 2560, 3200, 4096, 5120, 6400, 8192, 10240, 12800, 16384, 20480, 25600,
             32768,
         ]
         for size in sizes:
@@ -246,37 +226,8 @@ tests:
 
     it("constant classes agree with block classification"):
         let sizes: List[usize] = [
-            16,
-            32,
-            48,
-            64,
-            80,
-            96,
-            112,
-            128,
-            160,
-            208,
-            256,
-            320,
-            400,
-            512,
-            640,
-            800,
-            1024,
-            1280,
-            1600,
-            2048,
-            2560,
-            3200,
-            4096,
-            5120,
-            6400,
-            8192,
-            10240,
-            12800,
-            16384,
-            20480,
-            25600,
+            16, 32, 48, 64, 80, 96, 112, 128, 160, 208, 256, 320, 400, 512, 640, 800, 1024, 1280,
+            1600, 2048, 2560, 3200, 4096, 5120, 6400, 8192, 10240, 12800, 16384, 20480, 25600,
             32768,
         ]
         for i in 0..sizes.len():

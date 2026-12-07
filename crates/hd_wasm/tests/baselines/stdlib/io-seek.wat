@@ -132,7 +132,7 @@
       local.set $t2
     end
     i32.const 3
-    i32.const 65 ;; &"seek position is outside u64"
+    i32.const 109 ;; &"seek position is outside u64"
     local.set $t3
     local.set $t4
     block
@@ -317,7 +317,7 @@
       local.set $t2
     end
     i32.const 3
-    i32.const 65 ;; &"seek position is outside u64"
+    i32.const 109 ;; &"seek position is outside u64"
     local.set $t3
     local.set $t4
     block

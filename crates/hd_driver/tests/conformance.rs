@@ -2248,6 +2248,10 @@ fn checked_runtime() -> bool {
 /// unit `rt_tests` above the root std unit, since the tests use root
 /// modules, which the runtime unit does not reach.
 const STD_RT_TESTS: &[(&str, &str)] = &[
+    (
+        "collections/uniq_list.hd",
+        include_str!("../../../lib/std/collections/uniq_list.hd"),
+    ),
     ("cmp.hd", include_str!("../../../lib/std/cmp.hd")),
     ("regex.hd", include_str!("../../../lib/std/regex.hd")),
     ("remote.hd", include_str!("../../../lib/std/remote.hd")),

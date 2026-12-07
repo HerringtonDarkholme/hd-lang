@@ -636,7 +636,7 @@
       i32.add
       local.set $text
       local.get $text
-      i32.const 1556 ;; &"a/b +"
+      i32.const 1648 ;; &"a/b +"
       i32.store $heap
       local.get $text
       i32.const 5
@@ -696,7 +696,7 @@
       local.get $t1
       local.get $text
       local.get $component
-      i32.const 1561 ;; &"encoded component"
+      i32.const 1653 ;; &"encoded component"
       i32.const 17
       call $"impl[T, E < Display] Result[T, E].expect[string, std.url.UrlError]"
       local.set $component
@@ -721,12 +721,12 @@
       i32.sub
       local.tee $component
       global.set $stack
-      i32.const 1578 ;; &"https://host/a/"
+      i32.const 1670 ;; &"https://host/a/"
       i32.const 15
       local.get $component
       call $"impl Url.parse"
       local.get $component
-      i32.const 1593 ;; &"URL"
+      i32.const 1685 ;; &"URL"
       i32.const 3
       local.get $t0
       i32.const 8
@@ -748,7 +748,7 @@
       local.get $component
       local.set $text
       local.get $text
-      i32.const 1596 ;; &"a/b"
+      i32.const 1688 ;; &"a/b"
       i32.const 3
       call $"impl Url.push_segment"
       i32.const 0
@@ -880,7 +880,7 @@
       local.get $component
       local.set $text
       local.get $text
-      i32.const 1599 ;; &"|"
+      i32.const 1691 ;; &"|"
       i32.const 1
       call $"impl[T < Display] List[T].join[string]"
       local.set $t1
@@ -2348,7 +2348,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 1448 ;; &"a/b +"
+    i32.const 1536 ;; &"a/b +"
     i32.const 5
     i32.const 1
     call $std/url_internal/url_encode_component'1
@@ -2370,7 +2370,7 @@
     local.get $t1
     local.get $text.0
     local.get $text.1
-    i32.const 1453 ;; &"encoded component"
+    i32.const 1541 ;; &"encoded component"
     i32.const 17
     call $"impl[T, E < Display] Result[T, E].expect[string, std.url.UrlError]"
     local.set $t3
@@ -2406,7 +2406,7 @@
     i32.sub
     local.tee $text.1
     global.set $stack
-    i32.const 1470 ;; &"https://host/a/"
+    i32.const 1558 ;; &"https://host/a/"
     i32.const 15
     local.get $text.1
     call $"impl Url.parse"
@@ -2555,7 +2555,7 @@
     local.get $text.1
     i32.store8 $heap offset=76
     local.get $t20
-    i32.const 1485 ;; &"URL"
+    i32.const 1573 ;; &"URL"
     i32.const 3
     local.get $t0
     i32.const 8
@@ -2596,7 +2596,7 @@
     i32.add
     local.tee $text.1
     ;; 14 |     url.push_segment("a/b")
-    i32.const 1488 ;; &"a/b"
+    i32.const 1576 ;; &"a/b"
     i32.const 3
     call $"impl Url.push_segment"
     ;; 15 |     println(url.to_string())
@@ -2666,7 +2666,7 @@
       call $"release_value[std.url.Url]"
     end
     local.get $text.0
-    i32.const 1491 ;; &"|"
+    i32.const 1579 ;; &"|"
     i32.const 1
     call $"impl[T < Display] List[T].join[string]"
     local.set $text.1

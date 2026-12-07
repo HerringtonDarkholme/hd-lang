@@ -39,12 +39,12 @@
     local.get $t2
     local.tee $t3
     ;; 31 |         line("ab")
-    i32.const 380 ;; &"ab"
+    i32.const 424 ;; &"ab"
     i32.const 2
     i32.const 0
     call_indirect $table0 (param i32 i32 i32)
     local.get $t3
-    i32.const 382 ;; &"!"
+    i32.const 426 ;; &"!"
     i32.const 1
     i32.const 0
     call_indirect $table0 (param i32 i32 i32)
@@ -68,12 +68,12 @@
     i32.store $heap
     i32.const 2097152
     local.set $t5
-    i32.const 383 ;; &"c"
+    i32.const 427 ;; &"c"
     i32.const 1
     local.get $t1
-    i32.const 376 ;; &vtable[rt:dyn_slot]
+    i32.const 420 ;; &vtable[rt:dyn_slot]
     local.get $t3
-    i32.const 376 ;; &vtable[rt:dyn_slot]
+    i32.const 420 ;; &vtable[rt:dyn_slot]
     call $swapped
     local.get $t4
     if
@@ -169,7 +169,7 @@
     ;; 24 |     sink = other
     local.get $other.0
     ;; 25 |     sink.put("!")
-    i32.const 382 ;; &"!"
+    i32.const 426 ;; &"!"
     i32.const 1
     ;; 24 |     sink = other
     local.get $other.1
@@ -188,7 +188,7 @@
     call_indirect $table0 (param i32 i32 i32)
     ;; 19 |     sink.put("!")
     local.get $provider0
-    i32.const 382 ;; &"!"
+    i32.const 426 ;; &"!"
     i32.const 1
     local.get $provider0.vtable
     i32.load $heap

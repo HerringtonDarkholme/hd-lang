@@ -69,7 +69,7 @@
     call $unsigned_width
     local.set $t4
     i32.const 7
-    i32.const 476 ;; &vtable[main#1]
+    i32.const 564 ;; &vtable[main#1]
     call $"counted[i32]"
     i64.extend_i32_s
     local.tee $t6
@@ -238,12 +238,12 @@
       call $rt:release_ref
     end
     ;; 56 |     println("${held("a")} ${literal("b")}")
-    i32.const 529 ;; &"a"
+    i32.const 617 ;; &"a"
     i32.const 1
     call $"held[string]"
     local.set $t5
     local.set $text.0'2
-    i32.const 530 ;; &"b"
+    i32.const 618 ;; &"b"
     i32.const 1
     call $"literal[string]"
     local.set $t10
@@ -454,7 +454,7 @@
     local.get $t1
     i32.store $heap
     ;; 23 |     read(&x)
-    i32.const 488 ;; &vtable[borrowed#1]
+    i32.const 576 ;; &vtable[borrowed#1]
     local.get $x
     i32.const 0
     call $"borrowed#1[usize]"

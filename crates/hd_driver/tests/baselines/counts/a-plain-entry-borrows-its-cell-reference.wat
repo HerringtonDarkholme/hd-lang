@@ -80,7 +80,7 @@
       local.get $sink
       local.set $t1
       local.get $t1
-      i32.const 596 ;; &"kept"
+      i32.const 684 ;; &"kept"
       i32.const 4
       call $"impl Update[string] for Sink.update"
       i32.const 0
@@ -829,7 +829,7 @@
           local.get $sink
           local.set $t2
           local.get $t2
-          i32.const 600 ;; &"helper"
+          i32.const 688 ;; &"helper"
           i32.const 6
           call $"impl Update[string] for Sink.update"
           i32.const 0

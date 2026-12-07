@@ -462,3 +462,79 @@ mod checked_descriptor_tests {
         Ok(())
     }
 }
+
+mod list_size_overflow_tests {
+    use hd_base::Hash128;
+    use hd_wasm::testing::module::{HEAP, Module, Sym, Val, mem};
+    use hd_wasm::testing::op::Op as I;
+    use hd_wasm::testing::rt::{Counted, Elem, Helper, LIST_LEN};
+
+    #[test]
+    fn zero_sized_reserve_and_append_check_logical_count_overflow()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut module = Module::default();
+        let elem = Elem {
+            size: 0,
+            leaves: vec![],
+            counted: Counted::None,
+            parts: vec![],
+            cyclic: false,
+        };
+        // Zero-sized elements let us construct valid near-limit lengths with
+        // only a header allocation; no giant buffers or billion-step loops.
+        let mut make = module.func("test:zero_list", vec![Val::I32], vec![Val::I32]);
+        let buffer = make.local(Val::I32);
+        make.u32(u32::MAX);
+        make.helper(Helper::ListBuf { elem: elem.clone() });
+        make.set(buffer);
+        make.get(buffer);
+        make.get(0);
+        make.op(I::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
+        make.get(buffer);
+        let constructor = Sym::Inst(Hash128(1));
+        module.define(constructor.clone(), make);
+        module.export("make", constructor);
+        let mut len = module.func("test:len", vec![Val::I32], vec![Val::I32]);
+        len.get(0);
+        len.op(I::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
+        let accessor = Sym::Inst(Hash128(2));
+        module.define(accessor.clone(), len);
+        module.export("len", accessor);
+        module.export(
+            "reserve",
+            Sym::Helper(Helper::ListReserve { elem: elem.clone() }),
+        );
+        module.export("extend", Sym::Helper(Helper::ListExtend { elem }));
+        module.export("string", Sym::Helper(Helper::Str));
+        module.export("object", Sym::Helper(Helper::New));
+        module.export("cycle_object", Sym::Helper(Helper::NewCycle));
+        let wasm = module.finish()?;
+        let script = format!(
+            r"
+import assert from 'node:assert/strict';
+const e = (await WebAssembly.instantiate(new Uint8Array({wasm:?}), {{'hd:rt': {{
+  panic() {{ throw new Error('heap-exhausted'); }}, stderr() {{}}
+}}}})).instance.exports;
+assert.throws(() => e.string(0xffffffff), /heap-exhausted/);
+assert.throws(() => e.object(0xffffffff, 0), /heap-exhausted/);
+assert.throws(() => e.cycle_object(0xffffffff, 0), /heap-exhausted/);
+assert.throws(() => e.reserve(e.make(1), 0xffffffff), /heap-exhausted/);
+assert.throws(() => e.extend(e.make(1), e.make(0xffffffff)), /heap-exhausted/);
+const full = e.extend(e.make(0xfffffffe), e.make(1));
+assert.equal(e.len(full) >>> 0, 0xffffffff);
+const empty = e.reserve(e.make(0), 0xffffffff);
+assert.equal(e.len(empty), 0);
+"
+        );
+        // cost: one Node process, a constant-size cardinality/header boundary matrix.
+        let output = hd_testkit::node::command()
+            .args(["--input-type=module", "-e", &script])
+            .output()?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(())
+    }
+}

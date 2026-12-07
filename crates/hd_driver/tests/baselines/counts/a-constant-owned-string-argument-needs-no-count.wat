@@ -18,7 +18,7 @@
   (func $"impl Probes.literal" (result i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 15 |         Probes::keep("first")
     block
-      i32.const 65 ;; &"first"
+      i32.const 109 ;; &"first"
       i32.const 5
       call $"impl Probes.keep"
       local.set $t0
