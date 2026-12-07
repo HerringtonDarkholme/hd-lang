@@ -164,4 +164,158 @@ pub fn context(self, message: string) -> Result[T, *dyn Error]
 For an `.Err`, wraps the error with `message` as its context; an `.Ok` is unchanged.
 See [std-error.context.result-home](spec/std/error.md#r-std-error.context.result-home).
 
+<a id="Result.is_ok_and"></a>
+### `Result.is_ok_and`
+
+```hd
+pub fn is_ok_and[F < ?Copy & FnMut(T) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R
+```
+
+True for an `.Ok` whose value `predicate` accepts; `false` for an `.Err`.
+See [std-result.is-ok-and](spec/std/result.md#r-std-result.is-ok-and).
+
+<a id="Result.is_err_and"></a>
+### `Result.is_err_and`
+
+```hd
+pub fn is_err_and[F < ?Copy & FnMut(E) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R
+```
+
+True for an `.Err` whose error `predicate` accepts; `false` for an `.Ok`.
+See [std-result.is-err-and](spec/std/result.md#r-std-result.is-err-and).
+
+<a id="Result.map_or"></a>
+### `Result.map_or`
+
+```hd
+pub fn map_or[U, F < ?Copy & FnMut(T) -> U $ R, $ R](
+    self,
+    fallback: U,
+    mut transform: F,
+) -> U $ R
+```
+
+`transform(value)` for an `.Ok`, and `fallback` for an `.Err`.
+See [std-result.map-or](spec/std/result.md#r-std-result.map-or).
+
+<a id="Result.map_or_else"></a>
+### `Result.map_or_else`
+
+```hd
+pub fn map_or_else[U, D < ?Copy & FnMut(E) -> U $ R, F < ?Copy & FnMut(T) -> U $ R, $ R](
+    self,
+    mut fallback: D,
+    mut transform: F,
+) -> U $ R
+```
+
+`transform(value)` for an `.Ok`, and `fallback(error)` for an `.Err`.
+See [std-result.map-or-else](spec/std/result.md#r-std-result.map-or-else).
+
+<a id="Result.inspect"></a>
+### `Result.inspect`
+
+```hd
+pub fn inspect[F < ?Copy & FnMut(&T) -> void $ R, $ R](
+    self,
+    mut observe: F,
+) -> Result[T, E] $ R
+```
+
+Calls `observe` with a reference to the value of an `.Ok`, and returns the result.
+See [std-result.inspect](spec/std/result.md#r-std-result.inspect).
+
+<a id="Result.inspect_err"></a>
+### `Result.inspect_err`
+
+```hd
+pub fn inspect_err[F < ?Copy & FnMut(&E) -> void $ R, $ R](
+    self,
+    mut observe: F,
+) -> Result[T, E] $ R
+```
+
+Calls `observe` with a reference to the error of an `.Err`, and returns the result.
+See [std-result.inspect-err](spec/std/result.md#r-std-result.inspect-err).
+
+<a id="Result.and"></a>
+### `Result.and`
+
+```hd
+pub fn and[U](self, other: Result[U, E]) -> Result[U, E]
+```
+
+`other` for an `.Ok`, and the error unchanged for an `.Err`.
+See [std-result.and](spec/std/result.md#r-std-result.and).
+
+<a id="Result.or"></a>
+### `Result.or`
+
+```hd
+pub fn or[F](self, other: Result[T, F]) -> Result[T, F]
+```
+
+The value unchanged for an `.Ok`, and `other` for an `.Err`.
+See [std-result.or](spec/std/result.md#r-std-result.or).
+
+<a id="Result.unwrap_or_default"></a>
+### `Result.unwrap_or_default`
+
+```hd
+pub fn unwrap_or_default(self) -> T
+```
+
+The value of an `.Ok`, and `T::default()` for an `.Err`.
+See [std-result.unwrap-or-default](spec/std/result.md#r-std-result.unwrap-or-default).
+
+<a id="Result.unwrap_err"></a>
+### `Result.unwrap_err`
+
+```hd
+pub fn unwrap_err(self) -> E
+```
+
+The error of an `.Err`; an `.Ok` panics with its debug text.
+See [std-result.unwrap-err](spec/std/result.md#r-std-result.unwrap-err).
+
+<a id="Result.expect_err"></a>
+### `Result.expect_err`
+
+```hd
+pub fn expect_err(self, message: string) -> E
+```
+
+The error of an `.Err`; for an `.Ok` it panics with `message: value`.
+See [std-result.expect-err](spec/std/result.md#r-std-result.expect-err).
+
+<a id="Result.iter"></a>
+### `Result.iter`
+
+```hd
+pub fn iter(self) -> OptionIter[T]
+```
+
+An iterator over the value of an `.Ok`: one item, or none for an `.Err`.
+See [std-result.iter](spec/std/result.md#r-std-result.iter).
+
+<a id="Result.flatten"></a>
+### `Result.flatten`
+
+```hd
+pub fn flatten(self) -> Result[T, E]
+```
+
+The inner result of an `.Ok`, and the error unchanged for an `.Err`.
+See [std-result.flatten](spec/std/result.md#r-std-result.flatten).
+
+<a id="Result.transpose"></a>
+### `Result.transpose`
+
+```hd
+pub fn transpose(self) -> Result[T, E]?
+```
+
+`.Some(.Ok(value))` for `.Ok(.Some(value))`, `.None` for `.Ok(.None)`, and `.Some(.Err(error))` for `.Err(error)`.
+See [std-result.transpose](spec/std/result.md#r-std-result.transpose).
+
 Reference: [std.result](spec/std/result.md)

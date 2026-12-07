@@ -1,0 +1,79 @@
+# test: predicate, mapping, inspection, default and iterator methods follow Rust's Result and call each callback at most once
+# Spec std/result Predicates, Mapping And Inspection: std-result.is-ok-and, std-result.is-err-and, std-result.map-or, std-result.map-or-else, std-result.inspect, std-result.inspect-err, std-result.unwrap-or-default, std-result.iter, std-result.iter.by-value, std-result.mapped.inherent, std-result.mapped.once, std-result.mapped.row.
+use std.collections.UniqList
+
+fn width(text: Result[string, string]) -> usize:
+    text.map_or_else(
+        fn(error: string) -> usize: error.len(),
+        fn(value: string) -> usize: value.len()
+    )
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("predicates"):
+        let ok: Result[i32, string] = .Ok(4)
+        let err: Result[i32, string] = .Err("bad")
+        assert(ok.is_ok_and(fn(value: i32) -> bool: value > 3), reason="accepted value")
+        assert(!ok.is_ok_and(fn(value: i32) -> bool: value > 9), reason="rejected value")
+        assert(
+            !err.is_ok_and(fn(value: i32) -> bool: panic("not called")),
+            reason="an error is false",
+        )
+        assert(err.is_err_and(fn(error: string) -> bool: error == "bad"), reason="accepted error")
+        assert(
+            !ok.is_err_and(fn(error: string) -> bool: panic("not called")),
+            reason="a value is false",
+        )
+
+    it("mapping"):
+        assert_equal(width(.Ok("four")), 4)
+        assert_equal(width(.Err("no")), 2)
+        let ok: Result[i32, string] = .Ok(5)
+        let err: Result[i32, string] = .Err("bad")
+        assert_equal(ok.map_or(0, fn(value: i32) -> i32: value * 2), 10)
+        assert_equal(err.map_or(0, fn(value: i32) -> i32: value * 2), 0)
+        let mut calls = 0
+        assert_equal(
+            err.map_or_else(
+                fn(error: string) -> i32:
+                    calls += 1
+                    -1
+                , fn(value: i32) -> i32: panic("not called")
+            ),
+            -1,
+        )
+        assert_equal(calls, 1)
+
+    it("inspection and default"):
+        let ok: Result[i32, string] = .Ok(6)
+        let err: Result[i32, string] = .Err("bad")
+        let mut seen = 0
+        assert_equal(ok.inspect(fn(value: &i32) -> void: seen += *value), .Ok(6))
+        assert_equal(err.inspect(fn(value: &i32) -> void: seen += 100), .Err("bad"))
+        assert_equal(ok.inspect_err(fn(error: &string) -> void: seen += 1000), .Ok(6))
+        assert_equal(
+            err.inspect_err(fn(error: &string) -> void: seen += i32(error.len())),
+            .Err("bad"),
+        )
+        assert_equal(seen, 9)
+        assert_equal(ok.unwrap_or_default(), 6)
+        assert_equal(err.unwrap_or_default(), 0)
+
+    it("iter yields the value once"):
+        let ok: Result[i32, string] = .Ok(7)
+        let err: Result[i32, string] = .Err("bad")
+        let mut total = 0
+        for value in ok.iter():
+            total += value
+        assert_equal(total, 7)
+        assert_equal(err.iter().count(), 0)
+
+    it("payloads that are not copied"):
+        let held: Result[UniqList[i32], string] = .Ok(UniqList::[i32].new())
+        assert(
+            held.is_ok_and(fn(list: UniqList[i32]) -> bool: list.is_empty()),
+            reason="moved into the predicate",
+        )
+        let failed: Result[i32, UniqList[i32]] = .Err(UniqList::[i32].new())
+        assert_equal(failed.map_or(3, fn(value: i32) -> i32: value), 3)

@@ -1,0 +1,8 @@
+# test: unwrap_err on Ok panics with explicit-panic
+# Spec std/result Unwrapping The Error: std-result.unwrap-err.panic.
+fn failure(attempt: Result[i32, string]) -> string:
+    attempt.unwrap_err() # panic: explicit-panic
+
+tests:
+    it("panics on Ok"):
+        _ := failure(.Ok(1))

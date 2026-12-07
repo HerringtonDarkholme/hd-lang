@@ -1445,6 +1445,9 @@ std/iter.md	16	complete	std/iter/double-ended-cursors/roots.hd
 std/num.md	32	complete	std/num/float-math/associated-constants.hd|std/num/float-math/full-range-trig.hd|std/num/float-math/exp-ln-power.hd
 std/result.md	7	complete	std/result/borrowed-payloads/result-as-ref-copy-payloads.hd
 std/result.md	8	complete	std/result/borrowed-payloads/result-as-mut-copy-payloads.hd
+std/result.md	9	complete	std/result/predicates-mapping-and-inspection/result-mapped-methods.hd
+std/result.md	10	complete	std/result/unwrapping-the-error/result-error-unwrap.hd
+std/result.md	11	complete	std/result/combining-results/result-combine.hd
 std/convert.md	1	complete	std/convert/try-from-works-through-a-generic-bound.hd
 std/crypto-sha512.md	1	complete	std/crypto-sha512/streaming.hd
 std/crypto-sha512.md	2	complete	std/crypto-sha512/streaming.hd

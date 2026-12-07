@@ -7662,6 +7662,11 @@ std/result/borrowed-payloads/result-as-mut-cannot-outlive-its-owner.hd	type	reje
 std/result/borrowed-payloads/result-as-mut-copy-payloads.hd	runtime	accept	std/result.md#r-std-result.as-mut
 std/result/borrowed-payloads/result-as-mut-err-noncopy.hd	runtime	accept	std/result.md#r-std-result.as-mut.in-place
 std/result/borrowed-payloads/result-as-mut-ok-noncopy.hd	runtime	accept	std/result.md#r-std-result.as-mut.in-place
+std/result/predicates-mapping-and-inspection/result-mapped-methods.hd	runtime	accept	std/result.md#predicates-mapping-and-inspection
+std/result/unwrapping-the-error/result-error-unwrap.hd	runtime	accept	std/result.md#unwrapping-the-error
+std/result/unwrapping-the-error/result-unwrap-err-on-ok.hd	runtime	panic:explicit-panic	std/result.md#r-std-result.unwrap-err.panic
+std/result/unwrapping-the-error/result-expect-err-on-ok.hd	runtime	panic:explicit-panic	std/result.md#r-std-result.expect-err.panic
+std/result/combining-results/result-combine.hd	runtime	accept	std/result.md#combining-results
 lang/modules/module-privacy/outside-use-of-a-nested-module-is-an-error.hd	type	reject:private-module	lang/10-modules.md#r-module.vis.parent
 lang/modules/module-privacy/a-sibling-uses-a-nested-module.hd	type	accept	lang/10-modules.md#r-module.vis.parent
 lang/modules/module-privacy/a-parent-uses-its-child.hd	type	accept	lang/10-modules.md#r-module.vis.parent

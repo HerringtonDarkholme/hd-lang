@@ -226,3 +226,68 @@ fn increment(value: &mut Result[i32, i32]):
 2. r[std-result.as-mut.borrow] The returned writable references borrow the receiver, following [Dependent Results](../lang/13-values-and-references.md#dependent-results).
 
 > **Why.** The method follows Rust's `Result::as_mut` and the existing optional borrowing method, [Option `as_mut`](option.md#borrowed-payloads).
+
+## Predicates, Mapping And Inspection
+
+These methods test or map a payload, observe it, or give a fallback, as
+Rust's `Result` methods of the same names do:
+
+```text
+fn width(text: Result[string, string]) -> usize:
+    text.map_or_else(fn(error: string) -> usize: error.len(), fn(value: string) -> usize: value.len())
+```
+
+| Rule | Method | Result |
+| --- | --- | --- |
+| r[std-result.is-ok-and] `is_ok_and` | `fn is_ok_and[F < ?Copy & FnMut(T) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R` | `predicate(value)` for `.Ok(value)`, and `false` for `.Err(_)` |
+| r[std-result.is-err-and] `is_err_and` | `fn is_err_and[F < ?Copy & FnMut(E) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R` | `false` for `.Ok(_)`, and `predicate(error)` for `.Err(error)` |
+| r[std-result.map-or] `map_or` | `fn map_or[U, F < ?Copy & FnMut(T) -> U $ R, $ R](self, fallback: U, mut transform: F) -> U $ R` | `transform(value)` for `.Ok(value)`, and `fallback` for `.Err(_)` |
+| r[std-result.map-or-else] `map_or_else` | `fn map_or_else[U, D < ?Copy & FnMut(E) -> U $ R, F < ?Copy & FnMut(T) -> U $ R, $ R](self, mut fallback: D, mut transform: F) -> U $ R` | `transform(value)` for `.Ok(value)`, and `fallback(error)` for `.Err(error)` |
+| r[std-result.inspect] `inspect` | `fn inspect[F < ?Copy & FnMut(&T) -> void $ R, $ R](self, mut observe: F) -> Result[T, E] $ R` | the result itself, after `observe(&value)` for `.Ok(value)` |
+| r[std-result.inspect-err] `inspect_err` | `fn inspect_err[F < ?Copy & FnMut(&E) -> void $ R, $ R](self, mut observe: F) -> Result[T, E] $ R` | the result itself, after `observe(&error)` for `.Err(error)` |
+| r[std-result.unwrap-or-default] `unwrap_or_default` | `fn unwrap_or_default(self) -> T` for `T < Default` | `value` for `.Ok(value)`, and `T::default()` for `.Err(_)` |
+| r[std-result.iter] `iter` | `fn iter(self) -> OptionIter[T]` | an iterator that yields `value` once for `.Ok(value)`, and nothing for `.Err(_)` |
+
+1. r[std-result.mapped.inherent] All eight are inherent methods that `std` declares on `Result[T, E]`, so they need no `use`. Each but `unwrap_or_default` and `iter` accepts payloads that are not copied.
+2. r[std-result.mapped.once] Each callback is called at most once, and only for the variant its row names.
+3. r[std-result.mapped.row] Each method propagates its callbacks' requirement row and does not suspend.
+4. r[std-result.iter.by-value] `iter` takes the result by value and yields the value itself, as [Option's iterator](iter.md#r-std-iter.option.iterable-cursor) does, where Rust's `iter` lends a reference.
+
+## Unwrapping The Error
+
+`unwrap_err` and `expect_err` return the error of an `.Err`, and panic for
+an `.Ok`:
+
+```text
+fn failure(attempt: Result[i32, string]) -> string:
+    attempt.expect_err("the attempt should fail")
+```
+
+| Rule | Method | Result |
+| --- | --- | --- |
+| r[std-result.unwrap-err] `unwrap_err` | `fn unwrap_err(self) -> E` for `T < Debug` | `error` for `.Err(error)`, and a panic for `.Ok(_)` |
+| r[std-result.expect-err] `expect_err` | `fn expect_err(self, message: string) -> E` for `T < Display` | `error` for `.Err(error)`, and a panic for `.Ok(_)` |
+
+1. r[std-result.unwrap-err.panic] For `.Ok(value)`, `unwrap_err` panics with message ``called `Result::unwrap_err()` on an `Ok` value: `` followed by `debug(&value)`. Panic: `explicit-panic`.
+2. r[std-result.expect-err.panic] For `.Ok(value)`, `expect_err` panics with the text `message: value`, as [`expect`](#r-std-result.expect.panic) does for an error. Panic: `explicit-panic`.
+3. r[std-result.expect-err.bound] `expect_err` requires `T < Display`, as `expect` requires `E < Display`; Rust requires `Debug` for both.
+
+## Combining Results
+
+These methods combine two results, or reshape a nested one:
+
+```text
+fn both(first: Result[i32, string], second: Result[i32, string]) -> Result[i32, string]:
+    first.and(second)
+```
+
+| Rule | Method | Result |
+| --- | --- | --- |
+| r[std-result.and] `and` | `fn and[U](self, other: Result[U, E]) -> Result[U, E]` | `other` for `.Ok(_)`, and `.Err(error)` for `.Err(error)` |
+| r[std-result.or] `or` | `fn or[F](self, other: Result[T, F]) -> Result[T, F]` | `.Ok(value)` for `.Ok(value)`, and `other` for `.Err(_)` |
+| r[std-result.flatten] `flatten` | `fn flatten(self) -> Result[T, E]` on `Result[Result[T, E], E]` | the inner result for `.Ok(inner)`, and `.Err(error)` for `.Err(error)` |
+| r[std-result.transpose] `transpose` | `fn transpose(self) -> Result[T, E]?` on `Result[T?, E]` | `.Some(.Ok(value))` for `.Ok(.Some(value))`, `.None` for `.Ok(.None)`, and `.Some(.Err(error))` for `.Err(error)` |
+
+1. r[std-result.combine.inherent] All four are inherent methods that `std` declares on the result type in the table, so they need no `use`.
+2. r[std-result.combine.eager] `other` is an ordinary argument, evaluated before the call whichever variant the result holds.
+3. r[std-result.or.error-type] `or` may change the error type, and keeps the success type.
