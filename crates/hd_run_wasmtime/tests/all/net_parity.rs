@@ -1009,6 +1009,7 @@ fn local_address_reports_the_bound_address_and_a_closed_handle_is_closed() {
         r#"use std.net.{{Net, NetError, bind_udp, connect, listen}}
 use std.ops.AsyncDisposable
 use std.testing.assert_equal
+use std.time.s
 
 pub fn main!() -> Result[void, NetError] $ Net + Console:
     match listen!("127.0.0.1", {busy_tcp}):
@@ -1256,7 +1257,7 @@ fn a_manual_clock_deadline_cancels_a_pending_loopback_connect() {
     let source = format!(
         r#"use std.net.{{Net, NetError, TcpStream, connect}}
 use std.task.{{apply, timeout}}
-use std.time.{{Clock, ManualClock, Timestamp}}
+use std.time.{{Clock, ManualClock, Timestamp, ms}}
 
 pub fn main!() -> void $ Console + Net:
     clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))

@@ -5,7 +5,7 @@ Time: `Duration` and its suffixes, the capability `Clock`, `Timestamp`, `Instant
 - [`Duration`](#Duration): A distance in time, as a count of whole milliseconds, never negative.
 - [`ms`](#ms): The `ms` suffix: a `Duration` of that many milliseconds, as in `250ms`.
 - [`s`](#s): The `s` suffix: a `Duration` of that many seconds, as in `5s`.
-- [`minutes`](#minutes): A `Duration` of `count` minutes; the `90min` literal uses this constructor.
+- [`minutes`](#minutes): A `Duration` of `count` minutes; the `90minutes` literal calls it.
 - [`h`](#h): The `h` suffix: a `Duration` of that many hours, as in `2h`.
 - [`Clock`](#Clock): The host capability to read the clock and to wait: `now`, `monotonic`, and `sleep!`.
 - [`now`](#now): Returns the current wall-clock time as a `Timestamp`.
@@ -191,8 +191,8 @@ See [std-time.suffix.std.s](spec/std/time.md#r-std-time.suffix.std.s).
 pub fn minutes(count: i64) -> Duration
 ```
 
-A `Duration` of `count` minutes; the `90min` literal uses this constructor.
-See [std-time.suffix.std.minutes](spec/std/time.md#r-std-time.suffix.std.minutes).
+A `Duration` of `count` minutes; the `90minutes` literal calls it.
+See [std-time.suffix.std.minutes-suffix](spec/std/time.md#r-std-time.suffix.std.minutes-suffix).
 
 <a id="h"></a>
 ## `h`
