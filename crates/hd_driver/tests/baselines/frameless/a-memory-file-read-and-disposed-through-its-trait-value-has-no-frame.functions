@@ -492,7 +492,6 @@ rt:list_unique
 rt:list_copy
 rt:list_grow#0
 rt:list_grow#1
-rt:list_grow#2
 rt:map_seed
 rt:map_table#0
 rt:map_table#1

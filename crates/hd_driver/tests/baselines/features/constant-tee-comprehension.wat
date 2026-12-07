@@ -2,8 +2,7 @@
 (module
   (import "fixture" "rt:list_reserve" (func $rt:list_reserve (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 3 funcref))
-  (func $lengths (param $xs i32) (result i32) (local $t0 i32) (local $t1 i32) (local $x.1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $lengths (param $xs i32) (result i32) (local $t0 i32) (local $t1 i32) (local $x.1 i32) (local $t2 i32) (local $t3 i32)
     ;; 6 |     [for x in xs => x.len()]
     i32.const 336 ;; &empty-buffer
     local.set $t0
@@ -44,28 +43,17 @@
           unreachable
         end
         local.get $t0
-        local.tee $t3
         i32.load $heap offset=4
-        local.tee $t4
+        local.set $t3
+        local.get $t0
         local.get $t3
-        i32.load $heap
-        i32.eq
-        if
-          local.get $t3
-          i32.const 0
-          call_indirect $table0 (param i32) (result i32)
-          local.tee $t3
-          local.set $t0
-        end
-        local.get $t3
-        local.get $t4
         i32.const 4
         i32.mul
         i32.add
         local.get $x.1
         i32.store $heap offset=16
+        local.get $t0
         local.get $t3
-        local.get $t4
         i32.const 1
         i32.add
         i32.store $heap offset=4

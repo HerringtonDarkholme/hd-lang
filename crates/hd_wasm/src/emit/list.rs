@@ -380,28 +380,31 @@ impl Em<'_, '_, '_> {
     /// which the passes' `IsUnique` made the list's own, has room for it.
     /// A buffer with room left is the fast path. Any
     /// other goes through `rt:list_grow`, which moves a full buffer into
-    /// the operand's place, keeping the length.
-    pub(super) fn list_push(&mut self, args: &[u32]) -> StageResult<()> {
+    /// the operand's place, keeping the length. A push a proof gave room
+    /// (`room`, [`hd_tir::ir::IntrinsicOp::ROOM`]) tests nothing.
+    pub(super) fn list_push(&mut self, args: &[u32], room: bool) -> StageResult<()> {
         let (et, e) = self.elem(self.ty_of(args[0]))?;
         let b = self.buffer(args[0])?;
         let n = self.f.local(Val::I32);
         self.f.get(b);
         self.f.op(I::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
         self.f.set(n);
-        self.f.get(n);
-        self.f.get(b);
-        self.f.op(I::I32Load(mem(HEAP, 0, 2)));
-        self.f.op(I::I32Eq);
-        self.f.op(I::If(BlockType::Empty));
-        self.f.get(b);
-        self.f.cold_helper(
-            Helper::ListGrow { elem: e.clone() },
-            vec![Val::I32],
-            vec![Val::I32],
-        );
-        self.f.set(b);
-        self.put_back(args[0], b)?;
-        self.f.op(I::End);
+        if !room {
+            self.f.get(n);
+            self.f.get(b);
+            self.f.op(I::I32Load(mem(HEAP, 0, 2)));
+            self.f.op(I::I32Eq);
+            self.f.op(I::If(BlockType::Empty));
+            self.f.get(b);
+            self.f.cold_helper(
+                Helper::ListGrow { elem: e.clone() },
+                vec![Val::I32],
+                vec![Val::I32],
+            );
+            self.f.set(b);
+            self.put_back(args[0], b)?;
+            self.f.op(I::End);
+        }
         let at = self.slot_at(b, n, e.size);
         let s = self.retain_src(&Src::Ref(args[1]), et)?;
         self.write_new(Dst::Mem(at, LIST_ELEMS, &e.leaves), &s)?;

@@ -49,6 +49,7 @@ mod lengths;
 mod load_reuse;
 mod loop_loads;
 mod places;
+mod room;
 mod table;
 mod vectors;
 
@@ -108,6 +109,7 @@ pub fn run(b: &mut Body, cx: &dyn Cx, release: bool) -> Result<(), String> {
         }
     }
     let mut proven = Vec::new();
+    let mut room = Vec::new();
     let mut headers = Vec::new();
     let dominated = release && dominated::candidates(b);
     let facts = (dominated || b.tags.contains(&Tag::Loop)).then(|| BodyFacts::new(b));
@@ -123,10 +125,16 @@ pub fn run(b: &mut Body, cx: &dyn Cx, release: bool) -> Result<(), String> {
             let cell = |local| stored(b, sub, local);
             let lists = f.lists(b, cx, &cell);
             proven.extend(lists.proofs(hd_tir::ir::u32_of(l), release));
+            if release {
+                room.extend(lists.room(hd_tir::ir::u32_of(l)));
+            }
             headers.extend(lists.kept(hd_tir::ir::u32_of(l)));
         }
         headers = outermost(headers, &f.topo, &f.nest);
         uses(b, cx, &f.topo, &mut headers);
+    }
+    for p in room {
+        b.data[p][0] |= IntrinsicOp::ROOM;
     }
     // Two proofs may clear one access; each record is copied once.
     proven.sort_stable();
@@ -2270,6 +2278,108 @@ mod tests {
         let mut work = Vec::new();
         for k in [16, 32] {
             let (mut body, _) = built_list_loops(k, false);
+            let ((), scanned) = count_scans(|| run(&mut body, &Facts, true).expect("no splice"));
+            work.push(scanned);
+        }
+        assert!(work[1] <= 2 * work[0] + 64, "{work:?}");
+    }
+
+    /// `k` lists `acc = []; acc.reserve(n)`, then per list one loop
+    /// `i = 0; while i < n: acc.push(i); i += 1`, or with `pushed`, a
+    /// push onto each list between its reservation and its loop.
+    fn reserved_loops(k: usize, pushed: bool) -> (Body, Vec<(u32, u32)>) {
+        let mut b = build();
+        let root = b.open_block();
+        let n = local(&mut b, usize_ty());
+        let zero = b.const_value(usize_ty(), 0);
+        let one = b.const_value(usize_ty(), 1);
+        let empty = b.refs_record(&[]);
+        let push = |b: &mut TirBuilder, acc: hd_base::LocalId, item: Ref| {
+            let list = b.get(acc, LIST, AT);
+            let args = b.refs_record(&[list, item]);
+            b.emit(
+                Tag::Intrinsic,
+                IntrinsicOp::ListPush as u32,
+                args,
+                Ty::VOID,
+                AT,
+            )
+        };
+        let mut lists = Vec::new();
+        for _ in 0..k {
+            let acc = b.local(LIST, Symbol::NONE, 0, AT);
+            let fresh = b.emit(Tag::NewList, NONE, empty, LIST, AT);
+            b.set(acc, fresh, AT);
+            let list = b.get(acc, LIST, AT);
+            let count = b.get(n, usize_ty(), AT);
+            let args = b.refs_record(&[list, count]);
+            b.emit(
+                Tag::Intrinsic,
+                IntrinsicOp::ListReserve as u32,
+                args,
+                Ty::VOID,
+                AT,
+            );
+            lists.push(acc);
+        }
+        let mut loops = Vec::new();
+        for acc in lists {
+            if pushed {
+                push(&mut b, acc, zero);
+            }
+            let counter = local(&mut b, usize_ty());
+            b.set(counter, zero, AT);
+            let lp = b.open_loop();
+            let block = b.open_block();
+            let current = b.get(counter, usize_ty(), AT);
+            let end = b.get(n, usize_ty(), AT);
+            let condition = b.prim(PrimOp::Lt as u32, &[current, end], Ty::BOOL, AT);
+            test_branch(&mut b, lp.0.raw(), condition);
+            let item = b.get(counter, usize_ty(), AT);
+            let p = push(&mut b, acc, item);
+            let before = b.get(counter, usize_ty(), AT);
+            let step = b.prim(PrimOp::Add as u32, &[before, one], usize_ty(), AT);
+            b.set(counter, step, AT);
+            let block = b.close_block(block, None, Ty::VOID, AT);
+            let l = b.close_loop(lp, block, Ty::VOID, AT);
+            loops.push((l.0, p.0));
+        }
+        let root = b.close_block(root, None, Ty::VOID, AT);
+        (finish(b, root), loops)
+    }
+
+    #[test]
+    fn a_push_a_reservation_covers_has_room_in_linear_work() {
+        let (body, loops) = reserved_loops(3, false);
+        inspect(&body, &|_| false, |facts| {
+            for &(l, p) in &loops {
+                assert_eq!(facts.room(l), [p as usize]);
+            }
+        });
+        let (body, loops) = reserved_loops(3, true);
+        inspect(&body, &|_| false, |facts| {
+            for &(l, _) in &loops {
+                assert!(facts.room(l).is_empty());
+            }
+        });
+        let (mut body, loops) = reserved_loops(2, false);
+        run(&mut body, &Facts, false).expect("no splice");
+        assert!(
+            loops
+                .iter()
+                .all(|&(_, p)| !IntrinsicOp::has_room(body.data[p as usize][0]))
+        );
+        run(&mut body, &Facts, true).expect("no splice");
+        assert!(
+            loops
+                .iter()
+                .all(|&(_, p)| IntrinsicOp::has_room(body.data[p as usize][0]))
+        );
+        // Every reservation sits before every loop, so each walk back
+        // passes the other lists' instructions; it lists only its own.
+        let mut work = Vec::new();
+        for k in [16, 32] {
+            let (mut body, _) = reserved_loops(k, false);
             let ((), scanned) = count_scans(|| run(&mut body, &Facts, true).expect("no splice"));
             work.push(scanned);
         }

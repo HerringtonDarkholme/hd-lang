@@ -1,0 +1,37 @@
+# @dump: wat stdout
+# @build: wasmtime release
+# In release, a push in a counted loop after a reservation of at least
+# the loop's round count has room, so it tests no capacity and calls no
+# `rt:list_grow` (`hd_opt::prove`'s room): comprehensions over a `usize`
+# range, an `i32` range, a range from a parameter and a list,
+# `reserve(xs.len())` before a loop over `xs`, as `List.map` does, and
+# a list `with_capacity` made, which moves its reserved list out.
+pub fn ranged(n: usize) -> List[usize]:
+    [for i in 0..n => i * 3]
+
+pub fn signed(n: i32) -> List[i32]:
+    [for i in 0..n => (i * 31 + 7) % 100003]
+
+pub fn offset(a: i32, n: i32) -> List[i32]:
+    [for i in a..n => i]
+
+pub fn listed(xs: List[i64]) -> List[i64]:
+    [for x in xs => x + 1]
+
+pub fn mapped(xs: &List[i64]) -> List[i64]:
+    let mut out: List[i64] = []
+    out.reserve(xs.len())
+    for x in xs:
+        out.push(x * 2)
+    out
+
+pub fn sized(n: usize) -> List[usize]:
+    let mut out = List::[usize].with_capacity(n)
+    for i in 0..n:
+        out.push(i + 1)
+    out
+
+pub fn main() -> void $ Console:
+    xs := listed([1, 2, 3])
+    println("${debug(ranged(4))} ${debug(signed(3))} ${debug(offset(-2, 2))}")
+    println("${debug(offset(5, 2))} ${debug(signed(-1))} ${debug(xs)} ${debug(mapped(&xs))} ${debug(sized(3))}")

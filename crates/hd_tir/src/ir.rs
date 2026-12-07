@@ -624,9 +624,21 @@ impl IntrinsicOp {
         IntrinsicOp::CellFlag,
         IntrinsicOp::Empty,
     ];
+    /// The bit of a `ListPush` operation word that says a proof showed
+    /// the buffer has room for the element (`hd_opt::prove`'s `room`):
+    /// the push grows nothing, so a backend writes no capacity test.
+    /// [`IntrinsicOp::from_u32`] reads the operation past it.
+    pub const ROOM: u32 = 1 << 31;
+
     #[must_use]
     pub fn from_u32(v: u32) -> Option<Self> {
-        Self::ALL.get(v as usize).copied()
+        Self::ALL.get((v & !Self::ROOM) as usize).copied()
+    }
+
+    /// Whether operation word `v` is a push a proof gave room.
+    #[must_use]
+    pub fn has_room(v: u32) -> bool {
+        v & Self::ROOM != 0 && Self::from_u32(v) == Some(Self::ListPush)
     }
 
     /// The operation a `List` or `Map` method of `lib/std/collections`
