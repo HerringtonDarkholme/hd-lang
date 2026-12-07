@@ -138,7 +138,12 @@ fn valid_sources() -> Vec<PathBuf> {
             .any(|k| relative == *k || relative.starts_with(&format!("{k}/")));
         !rejects.contains(&relative) && !SPEC_CONFLICTS.contains(&relative.as_str()) && !listed
     });
-    for directory in ["lib/std", "examples"] {
+    for directory in [
+        "lib/std",
+        "examples",
+        "crates/hd_syntax/tests/corpus",
+        "crates/hd_command/tests/cases/samples",
+    ] {
         hd_files(&root.join(directory), &mut files);
     }
     files.sort_stable();
@@ -404,9 +409,12 @@ fn skim_and_full_parse_agree_on_skeletons() {
     let mut files = Vec::new();
     let root = repository_root();
     hd_files(&root.join("lib/std"), &mut files);
-    hd_files(&root.join("examples/dogfood"), &mut files);
+    hd_files(
+        &root.join("crates/hd_syntax/tests/corpus/dogfood"),
+        &mut files,
+    );
     files.push(root.join("examples/core.hd"));
-    files.push(root.join("examples/suspension.hd"));
+    files.push(root.join("crates/hd_syntax/tests/corpus/suspension.hd"));
     for path in files {
         let source = fs::read_to_string(&path).expect("read");
         let skimmed: Vec<(HeaderKind, u32, u32)> = skim(source.as_bytes())

@@ -270,7 +270,7 @@ export async function buildSite(options: BuildOptions): Promise<BuildResult> {
         md,
         env,
         readme: markdown,
-        examplesDir: join(WEBSITE_DIR, "playground", "examples"),
+        examplesDir: join(REPO_DIR, "examples"),
         pageUrl: (output) => siteLink(base, output),
       });
     } else {

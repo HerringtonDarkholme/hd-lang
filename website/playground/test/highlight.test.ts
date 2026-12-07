@@ -125,7 +125,7 @@ test("editor token classes match classify for the tricky cases", () => {
 test("editor token classes match classify on the examples and runtime fixtures", async () => {
   const paths = [
     "examples/core.hd",
-    "examples/suspension.hd",
+    "crates/hd_syntax/tests/corpus/suspension.hd",
     "spec/conformance/lang/requirements/provider-scopes/context-values-install-providers.hd",
     "spec/conformance/lang/expressions/postfix-expressions/propagation/propagation-from-two-domains.hd",
     "spec/conformance/lang/traits/embedding-and-trait-satisfaction/embedded-field-satisfies-trait.hd",
@@ -146,7 +146,7 @@ test("editor token classes match classify on the examples and runtime fixtures",
       "suffixes",
       "tests",
       "top-level",
-    ].map((name) => `website/playground/examples/${name}.hd`),
+    ].map((name) => `examples/${name}.hd`),
   ];
   for (const path of paths) {
     const source = await readFile(resolve(root, path), "utf8");

@@ -20,7 +20,7 @@ import { editedCode, loadTour, parseTourPage, tourProject } from "../src/tour-pa
 import { tourEditor } from "../src/tour.ts";
 
 const REPO_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const EXAMPLES_DIR = join(REPO_DIR, "website/playground/examples");
+const EXAMPLES_DIR = join(REPO_DIR, "examples");
 
 let scratch = "";
 /** The rule index of the Pages-base build in the first test. */

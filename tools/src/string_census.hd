@@ -178,7 +178,6 @@ fn roots() -> List[string]:
         "bench/tokenizer",
         "bench/traits",
         "examples",
-        "website/playground/examples",
     ]
 
 ## Count the same fixed source corpus and literal forms as the TS census.

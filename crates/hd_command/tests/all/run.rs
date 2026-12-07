@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use hd_testkit::{Ran, Scratch};
 
-fn samples() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples")
+fn repository_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 fn cache(name: &str) -> Scratch {
@@ -104,19 +104,34 @@ const GAPS: &str = "200 OK false\n404 Not Found false\n503 Service Unavailable t
 const AWAIT_BRANCHES: &str = "2 10 30 3 41 50 60 31 3\n2 10 30 3 41 50 60 31 3\n";
 
 const CASES: [(&str, &str); 13] = [
-    ("hello/hello.hd", "42\n"),
-    ("arith/main.hd", "7\n9\n3\n55\n-1\n0\n1\n16\n-10\n"),
-    ("data", "3\n-4\n7\n30\n"),
-    ("generic", "1\n6\n5\n"),
-    ("trait", "12\n13\n101\n7\n"),
-    ("fib", "6765\n"),
-    ("std_types", "42\n"),
-    ("exit/main.hd", EXIT),
-    ("init", INIT),
-    ("suspend/main.hd", SUSPEND),
-    ("defer/main.hd", DEFER),
-    ("gaps", GAPS),
-    ("await_branches/main.hd", AWAIT_BRANCHES),
+    ("examples/hello/hello.hd", "42\n"),
+    (
+        "crates/hd_command/tests/cases/samples/arith/main.hd",
+        "7\n9\n3\n55\n-1\n0\n1\n16\n-10\n",
+    ),
+    (
+        "crates/hd_command/tests/cases/samples/data",
+        "3\n-4\n7\n30\n",
+    ),
+    ("crates/hd_command/tests/cases/samples/generic", "1\n6\n5\n"),
+    (
+        "crates/hd_command/tests/cases/samples/trait",
+        "12\n13\n101\n7\n",
+    ),
+    ("examples/fib", "6765\n"),
+    ("crates/hd_command/tests/cases/samples/std_types", "42\n"),
+    ("crates/hd_command/tests/cases/samples/exit/main.hd", EXIT),
+    ("crates/hd_command/tests/cases/samples/init", INIT),
+    (
+        "crates/hd_command/tests/cases/samples/suspend/main.hd",
+        SUSPEND,
+    ),
+    ("crates/hd_command/tests/cases/samples/defer/main.hd", DEFER),
+    ("crates/hd_command/tests/cases/samples/gaps", GAPS),
+    (
+        "crates/hd_command/tests/cases/samples/await_branches/main.hd",
+        AWAIT_BRANCHES,
+    ),
 ];
 
 #[test]
@@ -126,7 +141,7 @@ fn run_samples_on_v8_cold_then_warm() {
     for round in ["cold", "warm"] {
         for (target, expected) in CASES {
             assert_eq!(
-                hd_run(&dir, &samples().join(target)),
+                hd_run(&dir, &repository_root().join(target)),
                 expected,
                 "{target} ({round})"
             );
@@ -145,7 +160,7 @@ fn run_samples_on_v8_cold_then_warm() {
 #[test]
 fn main_returning_err_exits_with_its_report() {
     let output = hd(&cache("hd-cache-err-exit"))
-        .arg(samples().join("err_exit/main.hd"))
+        .arg(repository_root().join("crates/hd_command/tests/cases/samples/err_exit/main.hd"))
         .output()
         .expect("run hd");
     assert_eq!(output.status.code(), Some(1));
@@ -660,7 +675,7 @@ fn std_override_missing_manifest_is_actionable() -> Result<(), Box<dyn std::erro
     std::fs::create_dir_all(&root)?;
     let output = hd_own_objects(&directory)
         .arg("check")
-        .arg(samples().join("core.hd"))
+        .arg(repository_root().join("examples/core.hd"))
         .env("HD_STD", &root)
         .output()?;
     assert!(!output.status.success());
@@ -697,7 +712,7 @@ fn std_override_rejects_mismatched_manifest() -> Result<(), Box<dyn std::error::
         std::fs::write(root.join("hd-std.manifest"), manifest)?;
         let output = hd_own_objects(&directory)
             .arg("check")
-            .arg(samples().join("core.hd"))
+            .arg(repository_root().join("examples/core.hd"))
             .args(["--format", "json"])
             .env("HD_STD", &root)
             .output()?;

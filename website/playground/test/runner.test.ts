@@ -571,7 +571,7 @@ test("Test judges it_each rows, expected panics, and ignored cases as hd test do
  * this file passes 7 cases and fails these 3, with the same shrunk input.
  */
 async function testsExample(): Promise<string> {
-  const text = await readFile(join(playground, "examples/tests.hd"), "utf8");
+  const text = await readFile(join(playground, "../../examples/tests.hd"), "utf8");
   const added = [
     "        _ := first([])",
     "",
@@ -600,7 +600,7 @@ async function testsExample(): Promise<string> {
 
 test("Test passes and fails the cases hd test passes and fails", async () => {
   const passing = await run(
-    single(await readFile(join(playground, "examples/tests.hd"), "utf8")),
+    single(await readFile(join(playground, "../../examples/tests.hd"), "utf8")),
     "test",
   );
   assert.deepEqual([passing.status, passing.summary, ...passing.stdout], ["ok", "5 tests passed"]);
