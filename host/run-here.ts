@@ -8,7 +8,6 @@ import { setThreadStatusFile } from "./workers.ts";
 import { identityName } from "./core-package.ts";
 import { HostContract } from "./run-support.ts";
 import type { Sink } from "./core.ts";
-import type { EntryCancel } from "./run-support.ts";
 
 type Dynamic = ReturnType<typeof JSON.parse>;
 type DynamicRecord = Record<string, Dynamic>;
@@ -20,12 +19,12 @@ interface HostProviderConfig {
 }
 
 export interface RunConfig extends DynamicRecord {
-  cleanupMs?: number | null;
   framesFile?: string;
   grants?: Record<string, boolean | string[]>;
   hostProviders?: HostProviderConfig[];
   signalFile?: string;
   processLauncher?: string;
+  childGroups?: string;
   profile?: string;
   program?: string;
   statusFile?: string;
@@ -38,13 +37,10 @@ export interface RunRequest {
   args: string[];
   sink: Sink;
   deadline?: number | null;
-  cancel?: CancelControl | null;
   // The program's standard input: a descriptor, `null` for a closed one,
   // or left out for this process's own (descriptor 0).
   stdin?: number | null;
 }
-
-export type CancelControl = Pick<EntryCancel, "boundMs" | "requests" | "wait" | "settle">;
 
 // Builtins come from `process.getBuiltinModule`, which skips the ESM
 // facade an `import` builds (node.ts).
@@ -52,19 +48,17 @@ const { writeFileSync } = process.getBuiltinModule("node:fs");
 const { pathToFileURL } = process.getBuiltinModule("node:url");
 
 // Runs `module` (bytes or a compiled module) in this thread under
-// `config`, writing through `sink`, and returns the status. `cancel`,
-// when given, is how a Ctrl-C reaches the run.
+// `config`, writing through `sink`, and returns the status.
 export async function runHere({
   module,
   config,
   args,
   sink,
   deadline = null,
-  cancel = null,
   stdin,
 }: RunRequest): Promise<number> {
   try {
-    return await runHereUnchecked({ module, config, args, sink, deadline, cancel, stdin });
+    return await runHereUnchecked({ module, config, args, sink, deadline, stdin });
   } catch (error) {
     if (!(error instanceof HostContract)) {
       throw error;
@@ -132,7 +126,6 @@ async function runHereUnchecked({
   args,
   sink,
   deadline = null,
-  cancel = null,
   stdin,
 }: RunRequest): Promise<number> {
   // The unsupervised path may receive bytes; retain the compiled module
@@ -144,6 +137,7 @@ async function runHereUnchecked({
   const profile = config.profile ? await import("./profiles.ts") : null;
   const host = await createStartupHost(module, sink, {
     processLauncher: config.processLauncher,
+    childGroups: config.childGroups,
     module,
     args,
     program: config.program ?? "",
@@ -156,9 +150,7 @@ async function runHereUnchecked({
   });
   try {
     const instance = await WebAssembly.instantiate(module, host.imports);
-    const { status, frames } = await host.run(instance, "hd.init", "hd.poll", {
-      cancel,
-    });
+    const { status, frames } = await host.run(instance, "hd.init", "hd.poll");
     // The frames of a trap, for `hd` to name (`flow.panic.report`).
     if (frames?.length && config.framesFile) {
       writeFileSync(config.framesFile, JSON.stringify(frames));

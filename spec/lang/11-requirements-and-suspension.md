@@ -1308,7 +1308,7 @@ pub fn main!() -> void:
 
 #### Cancelling The Entry
 
-The host may cancel the entry suspension, as a Ctrl-C does. It then waits
+The host may cancel the entry suspension, as an embedder's stop request does. It then waits
 for the entry's cleanup, as `cancel!()` does, under a bound of its own:
 
 ```hd
@@ -1338,14 +1338,16 @@ pub fn main!() -> void $ Clock:
 8. r[req.entry.cancelled] An entry suspension that turns out cancelled ends the run once its cleanup has ended. That holds whoever cancelled it: the host, or the entry's own code, as an await of a suspension cancelled elsewhere does by [`req.cancel.await`](#r-req.cancel.await).
 9. r[req.entry.cancelled.status] A run that ends this way does not panic. It exits with the cancellation status that the runtime profile selects, and reports how the cleanup ended.
 
-> **Why.** A Ctrl-C asks a program to stop, not to drop its cleanup, so
+> **Why.** A cancel asks a program to stop, not to drop its cleanup, so
 > the host waits as Kotlin's `cancelAndJoin` does. A bound keeps a close
 > that never ends from holding the program, as Trio's shielded deadline
 > does, and only the host's own `abandon()` cuts the cleanup short.
 
-> **Note.** The default profile's host is `hd`. Its bound, its handling of
-> a second Ctrl-C, and its cancellation status are in
-> [Cancelling A Run](../cli/command-line.md#cancelling-a-run).
+> **Note.** The default profile's host is `hd`, which never cancels the
+> entry: a Ctrl-C ends it at once, by
+> [Interrupting A Run](../cli/command-line.md#interrupting-a-run). Its
+> cancellation status, for an entry that its own code cancels, is there
+> too.
 
 ### Host Waits
 

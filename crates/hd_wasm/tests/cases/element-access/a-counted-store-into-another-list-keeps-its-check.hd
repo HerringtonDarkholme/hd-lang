@@ -2,7 +2,8 @@
 # @build: v8 release
 # A counted store into a list other than the one the counter is below
 # (`ys[i] = ..` while `i < xs.len()`) keeps its bounds check: `ys` may
-# be shorter. The read `xs[i]` drops its check.
+# be shorter. The read `xs[i]` drops its check, and so does the read
+# `ys[i]` after the store, which checked the same index (#2882).
 fn copy(xs: List[i64], n: usize) -> i64:
     let mut ys: List[i64] = []
     for k in 0..n:

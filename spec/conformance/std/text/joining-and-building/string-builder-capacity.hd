@@ -1,0 +1,32 @@
+# test: StringBuilder can reserve and release UTF-8 byte storage
+# Spec std/text: std-text.builder.with-capacity,
+# std-text.builder.capacity, std-text.builder.shrink-to-fit.
+use std.text.StringBuilder
+
+tests:
+    it("reserves bytes, shares one builder, and preserves built strings"):
+        builder := StringBuilder::with_capacity(1000)
+        alias := builder
+        assert(builder.capacity() >= 1000)
+        builder.push("éλ")
+        builder.shrink_to_fit()
+        assert(builder.capacity() >= 4)
+        assert(builder.capacity() < 1000)
+        assert_equal(alias.capacity(), builder.capacity())
+        saved := builder.build()
+        assert_equal(saved, "éλ")
+        builder.push("next")
+        builder.shrink_to_fit()
+        assert_equal(saved, "éλ")
+        assert_equal(builder.build(), "next")
+        builder.shrink_to_fit()
+        assert_equal(builder.capacity(), 0)
+
+    it("releases reserved storage after clearing all text"):
+        builder := StringBuilder::with_capacity(100)
+        builder.push("discard")
+        builder.clear()
+        assert(builder.capacity() >= 100)
+        builder.shrink_to_fit()
+        assert_equal(builder.capacity(), 0)
+        assert_equal(builder.build(), "")

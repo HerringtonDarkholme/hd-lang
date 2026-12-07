@@ -1,0 +1,30 @@
+# test: Heap capacity controls preserve priority and other copies
+# Spec std/collections: std-collections.heap.with-capacity,
+# std-collections.heap.reserve, std-collections.heap.capacity.
+use std.collections.Heap
+
+tests:
+    it("reserves counted values without changing priority or a shared copy"):
+        let mut heap = Heap::[string].with_capacity(100)
+        initial := heap.capacity()
+        assert(initial >= 100)
+        for value in ["b", "a", "c"]:
+            heap.push(value)
+            assert_equal(heap.capacity(), initial)
+        saved := heap
+        heap.reserve(1000)
+        assert(heap.capacity() >= heap.len() + 1000)
+        assert_equal(heap.peek(), .Some("c"))
+        assert_equal(saved.capacity(), initial)
+        heap.push("z")
+        assert_equal(heap.pop(), .Some("z"))
+        assert_equal(saved.peek(), .Some("c"))
+        assert_equal(heap.pop(), .Some("c"))
+        assert_equal(heap.pop(), .Some("b"))
+        assert_equal(heap.pop(), .Some("a"))
+
+    it("reserving zero preserves an empty heap"):
+        let mut heap = Heap::[usize].with_capacity(0)
+        assert_equal(heap.capacity(), 0)
+        heap.reserve(0)
+        assert_equal(heap.capacity(), 0)

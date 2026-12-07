@@ -71,6 +71,12 @@ pub struct PreparedTest {
 
 impl TestEngine {
     pub fn new(config: EngineConfig, pool: TestPoolConfig) -> Result<Self, String> {
+        // Every case has a time limit the host enforces while it computes
+        // (`report_timeout`, `--time-limit`): its code has epoch checks.
+        let config = EngineConfig {
+            epochs: true,
+            ..config
+        };
         if pool.workers == 0 {
             return Err("the test pool needs at least one worker".into());
         }

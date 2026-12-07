@@ -80,6 +80,20 @@ pub struct TextBuffer:
     len: usize
 
 impl TextBuffer:
+    pub fn with_capacity(capacity: usize) -> TextBuffer:
+        TextBuffer { buffer: Buffer::[u8].new(capacity), len: 0 }
+
+    pub fn capacity(&self) -> usize:
+        self.buffer.capacity()
+
+    pub fn shrink_to_fit(&mut self) -> void:
+        if self.len == self.buffer.capacity():
+            return
+        next := Buffer::[u8].new(self.len)
+        # cost: copy the initialized prefix once; never inspect unused bytes.
+        copy_bytes(next.at(0).address, self.buffer.at(0).address, self.len)
+        self.buffer = next
+
     pub fn new() -> TextBuffer:
         TextBuffer { buffer: Buffer::[u8].new(0), len: 0 }
 

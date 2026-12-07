@@ -143,6 +143,36 @@ pub fn new() -> *mut StringBuilder
 Returns an empty builder, a new object that `push` changes.
 See [std-text.builder.new-ref](spec/std/text.md#r-std-text.builder.new-ref).
 
+<a id="StringBuilder.with_capacity"></a>
+### `StringBuilder.with_capacity`
+
+```hd
+pub fn with_capacity(capacity: usize) -> *mut StringBuilder
+```
+
+Returns an empty builder with room for at least `capacity` UTF-8 bytes.
+See [std-text.builder.with-capacity](spec/std/text.md#r-std-text.builder.with-capacity).
+
+<a id="StringBuilder.capacity"></a>
+### `StringBuilder.capacity`
+
+```hd
+pub fn capacity(&self) -> usize
+```
+
+Returns the number of bytes the current storage can hold before growing.
+See [std-text.builder.capacity](spec/std/text.md#r-std-text.builder.capacity).
+
+<a id="StringBuilder.shrink_to_fit"></a>
+### `StringBuilder.shrink_to_fit`
+
+```hd
+pub fn shrink_to_fit(&mut self) -> void
+```
+
+Releases excess storage without changing the current text.
+See [std-text.builder.shrink-to-fit](spec/std/text.md#r-std-text.builder.shrink-to-fit).
+
 <a id="StringBuilder.push"></a>
 ### `StringBuilder.push`
 

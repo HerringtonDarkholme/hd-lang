@@ -190,7 +190,10 @@ fn settle_group(
         {
             // A list change through a local's `&mut` (`Em::list_ref_change`).
             if let TargetKind::Intrinsic(k) = &ct.kind
-                && matches!(k.as_str(), "list_truncate" | "list_extend" | "list_reserve")
+                && matches!(
+                    k.as_str(),
+                    "list_truncate" | "list_extend" | "list_reserve" | "list_shrink"
+                )
             {
                 let census = census.get_or_insert_with(|| Promotion::new(b));
                 args.extend(changed_in_place(b, i, census).map(|r| (sub, u32_of(r))));

@@ -333,7 +333,7 @@ impl Host {
                 (3, close)
             }
             // A stopped run's are ended the same way; its status is a
-            // cancelled run's (`cli.cancel.unhandled-computing`).
+            // cancelled run's (`cancel.rs`).
             Control::Stop { close } => {
                 self.drop_pending();
                 (crate::instance::CANCEL_STATUS, close)

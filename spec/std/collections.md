@@ -285,7 +285,7 @@ These methods use the existing list primitives and preserve value copying:
 | Item | Signature |
 | --- | --- |
 | construction | `with_capacity(capacity: usize) -> List[T]` |
-| reservation | `reserve(&mut self, additional: usize) -> void` |
+| reservation | `reserve(&mut self, additional: usize) -> void`; `capacity(&self) -> usize`; `shrink_to_fit(&mut self) -> void` |
 | shortening | `truncate(&mut self, len: usize) -> void`; `split_off(&mut self, at: usize) -> List[T]` |
 | bulk change | `append(&mut self, other: &mut List[T]) -> void`; `resize(&mut self, len: usize, value: T) -> void`; `fill(&mut self, value: T) -> void`; `reverse(&mut self) -> void` |
 | draining | `drain['a](&'a mut self, range: Range[usize]) -> ListDrain[T, 'a]` |
@@ -307,6 +307,10 @@ These methods use the existing list primitives and preserve value copying:
 14. r[std-collections.list.drain-bounds] The range selects half-open bounds, or includes its upper bound when `inclusive` is true; reversed or out-of-bounds ranges panic. Panic: `index-out-of-bounds`.
 15. r[std-collections.list.drain-drop] Dropping the cursor discards unvisited selected elements and restores the unselected tail after the prefix in its original order.
 16. r[std-collections.list.bulk-copy] Each bulk change leaves other copies of the list unchanged, including copies shared with `append`'s source.
+17. r[std-collections.list.capacity] `capacity()` returns the number of elements the current buffer can hold without growing.
+18. r[std-collections.list.shrink-to-fit] `shrink_to_fit()` attempts to reduce capacity to the current length without changing elements; allocator rounding may leave excess capacity.
+19. r[std-collections.list.shrink-copy] Shrinking leaves other copies unchanged.
+20. r[std-collections.list.shrink-empty] Shrinking an empty list releases its storage and gives capacity zero.
 
 > **Note.** As with `UniqList.drain`, hd takes `Range[usize]`, including
 > inclusive bounds; write `0..items.len()` for the whole list.
@@ -495,6 +499,7 @@ relative to the view, and every mutation preserves the list's length.
 > **Why.** `SpanMut` exposes in-place element updates while the existing
 > exclusive-borrow rules prevent changing the source list behind the view.
 
+
 ## List Helpers
 
 `std` also gives `List[T]` helpers that sort, group, split, and search a
@@ -624,7 +629,7 @@ fn tally(words: List[string]) -> Map[string, usize]:
 
 | Receiver | Methods |
 | --- | --- |
-| `Map[K, V]` | `with_capacity(capacity: usize) -> Map[K, V]`; `reserve(&mut self, additional: usize) -> void`; `get_or_insert(&mut self, key: K, default: V) -> &mut V`; `contains_key(&self, key: K) -> bool`; `keys(&self) -> MapKeys[K, V]`; `values(&self) -> MapValues[K, V]`; `is_empty(&self) -> bool`; `entries(&self) -> List[(K, V)]` |
+| `Map[K, V]` | `with_capacity(capacity: usize) -> Map[K, V]`; `capacity(&self) -> usize`; `shrink_to_fit(&mut self) -> void`; `reserve(&mut self, additional: usize) -> void`; `get_or_insert(&mut self, key: K, default: V) -> &mut V`; `contains_key(&self, key: K) -> bool`; `keys(&self) -> MapKeys[K, V]`; `values(&self) -> MapValues[K, V]`; `is_empty(&self) -> bool`; `entries(&self) -> List[(K, V)]` |
 | `Map[K, usize]` | `most_common(&self, n: usize) -> List[(K, usize)]` |
 
 > **Note.** Built-in map loops borrow entry slots: shared loops bind
@@ -680,6 +685,9 @@ fn tally(words: List[string]) -> Map[string, usize]:
 17. r[std-collections.map.reserve] `reserve(additional)` preserves every entry and reserves room for at least `additional` new entries without growth, including after removals.
 18. r[std-collections.map.reserve-copy] `reserve` leaves other copies unchanged and makes shared storage unique before rebuilding.
 19. r[std-collections.map.reserve-overflow] A capacity request exceeding the address space or heap panics in every build profile. Panic: `heap-exhausted`.
+20. r[std-collections.map.capacity] `capacity()` returns the current length plus room for new entries before automatic growth, accounting for slots occupied by removed entries.
+21. r[std-collections.map.shrink-to-fit] `shrink_to_fit()` rebuilds the smallest table for the current entries, preserving their order and other copies; an empty map has capacity zero.
+
 
 > **Why.** `keys` and `values` follow Rust's lazy cursor shape, preserving hd's copying snapshot iteration.
 > `entries` remains a list for sorting or indexing. `most_common` is
@@ -761,6 +769,7 @@ fn distinct(words: List[string]) -> Set[string]:
 | Item | Signature |
 | --- | --- |
 | `new` | `Set::new() -> Set[T]` |
+| capacity | `with_capacity(capacity: usize) -> Set[T]`; `reserve(&mut self, additional: usize) -> void`; `capacity(&self) -> usize` |
 | `len`, `is_empty` | `len(&self) -> usize`; `is_empty(&self) -> bool` |
 | `contains` | `contains(&self, value: &T) -> bool` |
 | `insert`, `remove` | `insert(&mut self, value: T) -> bool`, and the same for `remove` |
@@ -781,6 +790,9 @@ fn distinct(words: List[string]) -> Set[string]:
 9. r[std-collections.set.snapshot] Iterating a set walks the set as it was when `iter` was called. An `insert` or a `remove` while the loop runs changes the set but not the loop, and never panics, as [`flow.for.snapshot`](../lang/06-control-flow.md#r-flow.for.snapshot) states for a map.
 10. r[std-collections.set.eq] Two sets are equal when each element of one equals an element of the other, in any order.
 11. r[std-collections.set.collect-distinct] A set implements `FromIterator[T]`. The collected set holds each distinct item once, and an empty iterator gives an empty set.
+12. r[std-collections.set.with-capacity] `with_capacity(capacity)` returns an empty set whose first `capacity` distinct insertions need no growth.
+13. r[std-collections.set.reserve] `reserve(additional)` preserves every element and other copies while reserving room for at least `additional` further distinct elements.
+14. r[std-collections.set.capacity] `capacity()` returns the current size plus room for distinct insertions before growth, as the backing map does.
 
 > **Note.** `lib/std` builds a set over a `Map` whose values carry no
 > meaning, so `insert`, `remove`, and `contains` take expected constant
@@ -791,6 +803,7 @@ fn distinct(words: List[string]) -> Set[string]:
 > second lookup. A set iterates in a map's deterministic order, so its
 > iteration and `Debug` text are the same in every run. A set is a value,
 > so a loop walks a snapshot of it, as a loop over a map does.
+
 
 ## Deque
 
@@ -818,6 +831,7 @@ fn rotate(items: List[i32]) -> List[i32]:
 | Item | Signature |
 | --- | --- |
 | `new` | `Deque::new() -> Deque[T]` |
+| capacity | `with_capacity(capacity: usize) -> Deque[T]`; `reserve(&mut self, additional: usize) -> void`; `capacity(&self) -> usize` |
 | `len`, `is_empty` | `len(&self) -> usize`; `is_empty(&self) -> bool` |
 | `push_front`, `push_back` | `push_front(&mut self, value: T) -> void`, and the same for `push_back` |
 | `pop_front`, `pop_back` | `pop_front(&mut self) -> T?`, and the same for `pop_back` |
@@ -840,6 +854,9 @@ fn rotate(items: List[i32]) -> List[i32]:
 10. r[std-collections.deque.snapshot] Iterating a deque walks the deque as it was when `iter` was called. A push or a pop while the loop runs changes the deque but not the loop, and never panics, as [`flow.for.snapshot`](../lang/06-control-flow.md#r-flow.for.snapshot) states for a list.
 11. r[std-collections.deque.eq] Two deques are equal when they have the same length and equal elements in the same order from the front, as two lists are.
 12. r[std-collections.deque.collect] A deque implements `FromIterator[T]`, collecting every element in source order.
+13. r[std-collections.deque.with-capacity] `with_capacity(capacity)` returns an empty `Deque` whose first `capacity` pushes need no growth.
+14. r[std-collections.deque.reserve] `reserve(additional)` preserves elements and their order, leaves other copies unchanged, and makes room for at least `additional` further pushes.
+15. r[std-collections.deque.capacity] `capacity()` returns the number of elements the current storage can hold without growing.
 
 ```text
 use std.collections.Deque
@@ -858,6 +875,7 @@ fn grow(queue: &mut Deque[i32]) -> void:
 > queue's length changes often, so a missing element is an expected
 > case. A deque is a value, so a loop walks a snapshot of it, as a loop
 > over a list does.
+
 
 ## Heap
 
@@ -886,6 +904,7 @@ fn smallest(items: List[i32]) -> i32?:
 | Item | Signature |
 | --- | --- |
 | `new` | `Heap::new() -> Heap[T]` |
+| capacity | `with_capacity(capacity: usize) -> Heap[T]`; `reserve(&mut self, additional: usize) -> void`; `capacity(&self) -> usize` |
 | `len`, `is_empty` | `len(&self) -> usize`; `is_empty(&self) -> bool` |
 | `push` | `push(&mut self, value: T) -> void` |
 | `pop` | `pop(&mut self) -> T?` |
@@ -904,6 +923,9 @@ fn smallest(items: List[i32]) -> i32?:
 8. r[std-collections.heap.min] `std` has no separate min-heap: a `Heap[Reverse[T]]` pops the smallest `T` first, by [`std-cmp.reverse.order`](cmp.md#r-std-cmp.reverse.order).
 9. r[std-collections.heap.collect] A heap implements `FromIterator[T]`, collecting every element into a max-heap.
 10. r[std-collections.heap.collect.linear] Heapification of `n` collected elements performs O(n) comparisons, by sifting non-leaves from the bottom up.
+11. r[std-collections.heap.with-capacity] `with_capacity(capacity)` returns an empty `Heap` whose first `capacity` pushes need no growth.
+12. r[std-collections.heap.reserve] `reserve(additional)` preserves elements and their order, leaves other copies unchanged, and makes room for at least `additional` further pushes.
+13. r[std-collections.heap.capacity] `capacity()` returns the number of elements the current storage can hold without growing.
 
 > **Note.** `lib/std` keeps the elements in a `List[T?]` in heap order,
 > so `push` and `pop` take logarithmic time and `peek` constant time.
@@ -914,6 +936,7 @@ fn smallest(items: List[i32]) -> i32?:
 > two heaps with the same elements may hold them in different orders.
 
 See also: [Reverse](cmp.md#reverse), [Debug For Standard Types](format.md#debug-for-standard-types).
+
 
 ## List Access And Building
 

@@ -6573,6 +6573,14 @@ std/collections/list-methods/list-reserve-overflow.hd	runtime	panic:heap-exhaust
 std/collections/list-methods/list-reserve-zero-sized-overflow.hd	runtime	panic:heap-exhausted	std/collections.md#r-std-collections.list.reserve
 std/collections/uniqlist/uniq-list-capacity-byte-overflow.hd	runtime	panic:heap-exhausted	std/collections.md#r-std-collections.uniq-list.reserve-overflow
 std/text/joining-and-building/string-builder-reserve-overflow.hd	runtime	panic:heap-exhausted	std/text.md#r-std-text.builder.reserve-local
+std/collections/map-methods/map-capacity-and-shrink.hd	runtime	accept	std/collections.md#r-std-collections.map.capacity
+std/collections/set/set-capacity.hd	runtime	accept	std/collections.md#r-std-collections.set.with-capacity
+std/collections/heap/heap-reserve-overflow.hd	runtime	panic:heap-exhausted	std/collections.md#r-std-collections.heap.reserve
+std/collections/deque/deque-capacity.hd	runtime	accept	std/collections.md#r-std-collections.deque.with-capacity
+std/collections/heap/heap-capacity.hd	runtime	accept	std/collections.md#r-std-collections.heap.with-capacity
+std/collections/list-methods/list-capacity.hd	runtime	accept	std/collections.md#r-std-collections.list.capacity
+std/collections/list-methods/list-shrink-to-fit.hd	runtime	accept	std/collections.md#r-std-collections.list.shrink-to-fit
+std/text/joining-and-building/string-builder-capacity.hd	runtime	accept	std/text.md#r-std-text.builder.with-capacity
 std/collections/list-methods/list-with-capacity.hd	runtime	accept	std/collections.md#r-std-collections.list.with-capacity
 std/collections/list-methods/list-reserve.hd	runtime	accept	std/collections.md#r-std-collections.list.reserve
 std/collections/list-methods/list-truncate.hd	runtime	accept	std/collections.md#r-std-collections.list.truncate

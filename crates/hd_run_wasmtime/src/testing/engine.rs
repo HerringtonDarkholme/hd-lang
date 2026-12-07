@@ -46,7 +46,8 @@ impl PropertyEngine {
         );
         let io = Arc::new(Mutex::new(EngineIo::default()));
         host.engine = Some(Arc::clone(&io));
-        let mut store = crate::new_store(&prepared.engine.engine, host)
+        // A test engine's code has epoch checks (`TestEngine::new`).
+        let mut store = crate::new_store(&prepared.engine.engine, host, true)
             .map_err(|error| format!("{error:?}"))?;
         let Pre::Shared(pre) = &prepared.pre else {
             return Err("the property engine starts no threads".into());

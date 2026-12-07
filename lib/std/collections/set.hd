@@ -19,6 +19,21 @@ impl[T < Eq & Hash] Set[T]:
     pub fn new() -> Set[T]:
         Set::[T] { entries: {} }
 
+    ## Returns an empty set with room for at least `capacity` distinct elements.
+    ## See [std-collections.set.with-capacity](../../../spec/std/collections.md#r-std-collections.set.with-capacity).
+    pub fn with_capacity(capacity: usize) -> Set[T]:
+        Set::[T] { entries: Map::[T, bool].with_capacity(capacity) }
+
+    ## Reserves room for `additional` distinct elements without changing this set.
+    ## See [std-collections.set.reserve](../../../spec/std/collections.md#r-std-collections.set.reserve).
+    pub fn reserve(&mut self, additional: usize) -> void:
+        self.entries.reserve(additional)
+
+    ## Returns the number of elements this storage can hold before growing.
+    ## See [std-collections.set.capacity](../../../spec/std/collections.md#r-std-collections.set.capacity).
+    pub fn capacity(&self) -> usize:
+        self.entries.capacity()
+
     ## A lazy snapshot of the distinct elements in either set.
     ## See [std-collections.set.union.value](../../../spec/std/collections.md#r-std-collections.set.union.value).
     pub fn union(&self, other: &Set[T]) -> Union[T]:

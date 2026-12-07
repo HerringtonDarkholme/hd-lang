@@ -154,6 +154,7 @@ hd build/debug/greeter.wasm --cap Console=false   # refused before it starts: 10
 20. r[cli.native.standalone] A native artifact contains its host and source-position metadata and requires no original source checkout to run.
 21. r[cli.native.compatibility] An unloadable native artifact, including a Wasmtime-version or CPU-target mismatch, fails with a rebuild error suggesting `hd build --release` or portable `--format wasm` output.
 22. r[cli.native.release-flag] `hd FILE.cwasm` rejects `--release`, because the native artifact already determines its release behavior.
+23. r[cli.native.no-checks] A `.cwasm` artifact that `hd build --release` wrote has no checks for a time limit or a profile's samples. `hd FILE.cwasm` with `--time-limit` or `--profile` is then an error, with status 101, before the program starts. Its message says the image was built without the checks that `--time-limit` and `--profile` need. It suggests `hd run --release` from the package, or a `--format wasm` build.
 
 > **Why.** Native output pays compilation cost at build or installation time.
 > Portable Wasm remains available for other engines and machines.
@@ -175,12 +176,12 @@ Wasmtime can record guest stacks while a program runs:
 ```sh
 hd run --release --engine wasmtime --profile
 hd src/main.hd --engine wasmtime --profile=cpu.json
-hd build/release/app.cwasm --engine wasmtime --profile=cpu.json
+hd build/release/app.wasm --engine wasmtime --profile=cpu.json
 ```
 
 1. r[cli.sampling.run] `hd run --profile[=FILE]` and `hd FILE --profile[=FILE]` record Wasmtime guest stack samples in Firefox profiler JSON.
 2. r[cli.sampling.output] With no joined path, the output is `profile.json` in the working directory; `--profile=FILE` chooses FILE.
-3. r[cli.sampling.names] Profiles retain hd function names in dev, release, portable Wasm, and native `.cwasm` programs.
+3. r[cli.sampling.names] Profiles retain hd function names in dev, release, and portable Wasm programs, and in the native program `hd run --release --engine wasmtime --profile` builds. A `.cwasm` that `hd build --release` wrote is not profiled, by [`cli.native.no-checks`](#r-cli.native.no-checks).
 4. r[cli.sampling.node] Selecting Node with `--profile` is an error that suggests `--engine wasmtime`, with status 101.
 5. r[cli.sampling.arguments] `--profile` consumes no following word; arguments after `--` remain program arguments.
 6. r[cli.sampling.empty-path] `--profile=` is an error with status 101.
@@ -1457,14 +1458,16 @@ hd check --format json
 | 1 | `hd test`: a test case failed; `hd fmt --check`: a file is not formatted |
 | 101 | `hd` itself failed, and ran no program |
 | the program's | `hd FILE`, `hd run`: the status of the program |
-| 130 | `hd FILE`, `hd run`: the program was cancelled or stopped, as a Ctrl-C does |
+| 130 | `hd FILE`, `hd run`: the program's entry turned out cancelled |
+| killed by the signal | `hd FILE`, `hd run`: a SIGINT, SIGTERM or SIGHUP that the program did not wait for |
 
 1. r[cli.exit.success] A command that completes with no error exits with status 0. Warnings do not change its status.
 2. r[cli.exit.hd-failure] When `hd` itself fails, it exits with status 101. It fails when it reports an error, rejects its command line or a manifest, or cannot finish for an internal reason.
 3. r[cli.exit.program] Once its program is built, `hd FILE` or `hd run` exits with the program's own status, by [Exit Status](../lang/10-modules.md#exit-status) and [`module.entry.panic`](../lang/10-modules.md#r-module.entry.panic).
 4. r[cli.exit.test-failure] `hd test` exits with status 1 when a test case fails and `hd` reports no error.
 5. r[cli.exit.fmt-check] `hd fmt --check` exits with status 1 when a file is not formatted and `hd` reports no error.
-6. r[cli.exit.cancelled] `hd FILE` or `hd run` exits with status 130 when its program is cancelled or stopped, by [Cancelling A Run](#cancelling-a-run).
+6. r[cli.exit.entry-cancelled] `hd FILE` or `hd run` exits with status 130 when its program's entry turns out cancelled, by [`cli.cancel.cancelled`](#r-cli.cancel.cancelled).
+7. r[cli.exit.signal] `hd FILE` or `hd run` ends by a signal that no `Signals` wait handled, by [Interrupting A Run](#interrupting-a-run). It has no exit status then, and a POSIX shell reports 128 plus the signal's number.
 
 ```sh
 hd lint; echo $?      # 0: warning-level findings do not change it
@@ -1480,54 +1483,47 @@ hd run; echo $?       # the program's own status
 > diagnostic code. Cargo's and Go's usage errors have none either. It
 > still exits with status 101.
 
-### Cancelling A Run
+### Interrupting A Run
 
 ```sh
-hd run                          # Ctrl-C: cleanup runs, up to ten seconds
-hd run --cleanup-limit 30s      # Ctrl-C: cleanup runs, up to 30 seconds
-hd run --cleanup-limit 0s       # Ctrl-C: cleanup is abandoned at once
+hd run                   # Ctrl-C: hd and the program end at once, by SIGINT
+kill -TERM $(pgrep hd)   # the same, by SIGTERM
 ```
 
-1. r[cli.cancel.unhandled-ctrl-c] A Ctrl-C not handled by an active `Signals` wait while the program of `hd FILE`, `hd FILE.wasm`, or `hd run` waits on the host cancels its entry suspension, by [`req.entry.cancel`](../lang/11-requirements-and-suspension.md#r-req.entry.cancel).
-2. r[cli.cancel.bound] The [cleanup bound](../lang/11-requirements-and-suspension.md#r-req.entry.cancel.bound) of that cancel is the `--cleanup-limit` value.
-3. r[cli.cancel.flag] `--cleanup-limit DURATION` takes a DURATION of the forms in [Program Limits](#program-limits). Those three commands take the flag, before the `--` of the program arguments.
-4. r[cli.cancel.default] Without the flag, the cleanup bound is ten seconds.
-5. r[cli.cancel.zero] A cleanup bound of zero abandons the entry at the first moment it waits on the host after the cancel, by [`req.entry.cancel.bound.cooperative`](../lang/11-requirements-and-suspension.md#r-req.entry.cancel.bound.cooperative).
-6. r[cli.cancel.second] A second Ctrl-C after the cancel abandons the entry at once, by [`req.entry.cancel.abandon`](../lang/11-requirements-and-suspension.md#r-req.entry.cancel.abandon). A later one does nothing more.
-7. r[cli.cancel.unhandled-computing] A Ctrl-C not handled by an active `Signals` wait while the program computes stops it, as [`cli.repl.stop`](#r-cli.repl.stop) stops an input. It then writes `stopped` to standard error.
-8. r[cli.cancel.end] A cancelled entry, by [`req.entry.cancelled`](../lang/11-requirements-and-suspension.md#r-req.entry.cancelled), writes `cancelled` to standard error when its cleanup ran to its end, and `cancelled, cleanup abandoned` when it was abandoned.
-9. r[cli.cancel.status] A run that is cancelled or stopped exits with status 130, its [cancellation status](../lang/11-requirements-and-suspension.md#r-req.entry.cancelled.status), on every platform.
-10. r[cli.cancel.unhandled-signals] On Unix, a SIGINT or a SIGTERM sent to `hd` alone, without an active `Signals` wait for its kind, is a Ctrl-C in every rule above, on every engine.
-11. r[cli.cancel.forward] On the Node engine, `hd` passes each Ctrl-C it hears on to the process that runs the program. That process hears each one once, from a terminal or from a signal sent to `hd` alone.
-12. r[cli.cancel.test] On the Node engine, `hd test` passes each SIGINT, SIGTERM and SIGHUP it hears on to the process that runs the tests. It passes them as [`cli.cancel.forward`](#r-cli.cancel.forward) does for a program. On every engine, such a signal completes a test's active `Signals` wait of its kind. When no wait of its kind is active, the signal takes its default action and ends `hd test`.
-13. r[cli.cancel.windows] On Windows, `hd` passes nothing on, since the console delivers a Ctrl-C to every process attached to it, the Node process included. A Ctrl-Break is not a Ctrl-C there on the Node engine, and the in-process engine takes it as one.
+1. r[cli.cancel.kill] On Unix, a SIGINT, SIGTERM or SIGHUP that reaches `hd FILE`, `hd FILE.wasm` or `hd run` ends `hd` by that signal's default action, unless a `Signals` wait of its kind is active. It ends it at once, whether the program computes or waits on the host. The program runs no cleanup, and `hd` writes nothing.
+2. r[cli.cancel.kill.children] Each process the program started leads a process group of its own. When `hd` ends by [`cli.cancel.kill`](#r-cli.cancel.kill), it first sends SIGKILL to each such group whose leader is still running.
+3. r[cli.cancel.handled] A signal of a kind that the program has an active `Signals` wait for completes that wait instead, by [`std-host.signals.handled`](../std/host.md#r-std-host.signals.handled). The program goes on, and ends as its own code decides.
+4. r[cli.cancel.cancelled] A program whose entry turns out cancelled, by [`req.entry.cancelled`](../lang/11-requirements-and-suspension.md#r-req.entry.cancelled), writes `cancelled` to standard error. It exits with status 130, its [cancellation status](../lang/11-requirements-and-suspension.md#r-req.entry.cancelled.status), on every platform.
+5. r[cli.cancel.forward] On the Node engine, `hd` passes each such signal it hears on to the process that runs the program. That process hears each one once, from a terminal or from a signal sent to `hd` alone. It takes the signal by the rules above, and when the signal ends it, `hd` then ends by the same signal.
+6. r[cli.cancel.test] On the Node engine, `hd test` passes each SIGINT, SIGTERM and SIGHUP it hears on to the process that runs the tests. It passes them as [`cli.cancel.forward`](#r-cli.cancel.forward) does for a program. On every engine, such a signal completes a test's active `Signals` wait of its kind. When no wait of its kind is active, the signal takes its default action and ends `hd test`.
+7. r[cli.cancel.windows] On Windows, `hd` passes nothing on, since the console delivers a Ctrl-C to every process attached to it, the Node process included. A Ctrl-Break is not a Ctrl-C there on the Node engine, and the in-process engine takes it as one.
 
-```sh
-hd run; echo $?   # Ctrl-C while main waits, and its dispose closes in time
-# stderr: cancelled
-# 130
+```hd
+use std.host.{Signal, Signals}
+
+pub fn main!() -> void $ Console + Signals:
+    $.use(Signals).wait!(Signal.Interrupt)   # a Ctrl-C completes this wait
+    println("closing")
 ```
 
 ```sh
-kill -INT $(pgrep hd)    # a supervisor's signal to hd alone: the same cancel
-kill -TERM $(pgrep hd)   # SIGTERM too: cleanup runs, exit status 130
+hd run; echo $?   # Ctrl-C while main runs, with no Signals wait
+# 130             # the shell's status for a process that SIGINT ended
 ```
 
-> **Why.** 130 is 128 plus SIGINT's number 2, the status a POSIX shell
-> reports for a process that SIGINT ended. Scripts and CI already read it
-> as "interrupted", not as "failed", and one status on every platform
-> keeps them portable. Ten seconds is what `docker stop` waits by
-> default before it kills: long enough for a network close, and short
-> enough that a person does not reach for a second Ctrl-C.
+> **Why.** An interrupt ends a program at once, as it ends a C, Go or
+> Swift program that installed no handler. A program that needs cleanup
+> asks for the signal with `Signals`, as Swift's `DispatchSource` and
+> Go's `signal.Notify` do. One rule for code that computes and code that
+> waits keeps Ctrl-C predictable and the compiled code free of
+> interrupt checks.
 >
-> `docker stop` and a service manager send SIGTERM to one process and
-> expect it to clean up before the kill that follows. A terminal's Ctrl-C
-> reaches the whole process group, so the Node process would hear it
-> twice if `hd` passed it on as the same signal. It ignores SIGINT and
-> hears the interrupt from `hd` as another signal.
-
-> **Note.** A stop ends the program with no cleanup, as a time limit
-> does. Text the program wrote and the host still held may be lost.
+> `hd` kills its program's children with SIGKILL, not the signal it
+> heard: a child that handles or ignores SIGINT would otherwise outlive
+> `hd`. A terminal's Ctrl-C reaches the whole foreground process group,
+> so the Node process would hear it twice if `hd` passed it on as the
+> same signal. It ignores SIGINT and hears the interrupt from `hd` as
+> another signal.
 
 ## Rewriting Source
 

@@ -52,6 +52,8 @@ export interface HostEnv extends CoreEnv {
   stdin?: number | null;
   /** Native launcher fact for Sys, inherited Process groups, and Windows Jobs. */
   processLauncher?: string;
+  /** The file of the live child groups that `hd` kills (child-groups.ts). */
+  childGroups?: string;
   /** Native embedding executable, independent of the OS process-helper launcher. */
   nativeExecutable?: string;
   tempDir?: string;
@@ -923,6 +925,7 @@ function processProvider({
       {
         op: "wait_start",
         launcher: env.processLauncher ?? null,
+        groups: env.childGroups ?? null,
         program,
         args,
         cwd,
@@ -1000,6 +1003,7 @@ function processProvider({
     ...spawnProvider({
       processClient,
       stdioSources,
+      groups: env.childGroups,
       prepare: (command: DynamicRecord) => prepareCommand(grant, env, command),
     }),
   };

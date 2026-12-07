@@ -18,6 +18,21 @@ impl[T < Ord] Heap[T]:
     pub fn new() -> Heap[T]:
         Heap::[T] { items: [] }
 
+    ## Returns an empty heap with room for at least `capacity` elements.
+    ## See [std-collections.heap.with-capacity](../../../spec/std/collections.md#r-std-collections.heap.with-capacity).
+    pub fn with_capacity(capacity: usize) -> Heap[T]:
+        Heap::[T] { items: List::[T].with_capacity(capacity) }
+
+    ## Reserves room for `additional` elements, preserving heap order.
+    ## See [std-collections.heap.reserve](../../../spec/std/collections.md#r-std-collections.heap.reserve).
+    pub fn reserve(&mut self, additional: usize) -> void:
+        self.items.reserve(additional)
+
+    ## Returns the number of elements this storage can hold before growing.
+    ## See [std-collections.heap.capacity](../../../spec/std/collections.md#r-std-collections.heap.capacity).
+    pub fn capacity(&self) -> usize:
+        self.items.capacity()
+
     ## Returns the number of elements.
     ## See [std-collections.heap.len](../../../spec/std/collections.md#r-std-collections.heap.len).
     pub fn len(&self) -> usize:

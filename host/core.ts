@@ -1761,13 +1761,14 @@ export function createCoreHost(sink: Sink, env: CoreEnv = {}, layer: Dynamic = n
   // request ends a waiting input: null for none, else `cancelled` (it calls
   // `hd.cancel`) or `stopped`.
   //
-  // A run the host may cancel passes `cancel`, an `entryCancel`: a request
+  // A run that an embedder may cancel passes `cancel`, an `entryCancel`
+  // (the conformance scenarios'; `hd run` passes none): a request
   // found while the root waits calls `hd.cancel` and sets the cleanup
   // deadline, and the next request or that deadline calls `hd.abandon`.
   // The deadline is a timer of its own, so a cleanup that waits on nothing
   // else waits for it instead of deadlocking. A root that ends cancelled,
   // whoever cancelled it, ends the run with `cancelled` on standard error
-  // and status 130 (cli.cancel.end).
+  // and status 130 (cli.cancel.cancelled).
   const continueRun = async ({
     instance,
     ex,

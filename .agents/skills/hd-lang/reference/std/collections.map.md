@@ -67,6 +67,26 @@ pub fn reserve(&mut self, additional: usize) -> void
 Reserves room for `additional` new entries, leaving other copies unchanged.
 See [std-collections.map.reserve](../../../spec/std/collections.md#r-std-collections.map.reserve).
 
+<a id="Map.capacity"></a>
+### `Map.capacity`
+
+```hd
+pub fn capacity(&self) -> usize
+```
+
+Returns the number of entries this storage can hold before growing.
+See [std-collections.map.capacity](../../../spec/std/collections.md#r-std-collections.map.capacity).
+
+<a id="Map.shrink_to_fit"></a>
+### `Map.shrink_to_fit`
+
+```hd
+pub fn shrink_to_fit(&mut self) -> void
+```
+
+Tries to release excess storage while preserving every entry.
+See [std-collections.map.shrink-to-fit](../../../spec/std/collections.md#r-std-collections.map.shrink-to-fit).
+
 <a id="Map.len"></a>
 ### `Map.len`
 

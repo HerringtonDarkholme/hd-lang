@@ -265,8 +265,9 @@ fn case_run(case: hd_run_wasmtime::testing::CaseRun) -> CaseRun {
 }
 
 /// Runs a built program to its end with the process's standard streams.
-/// With a cleanup bound, each Ctrl-C is a request to cancel its entry
-/// (`cli.cancel.unhandled-ctrl-c`). The C providers `c` are bound before
+/// An unhandled Ctrl-C ends `hd` by its signal (`cli.cancel.kill`), so
+/// the run sets no interrupt, and its code has no epoch checks unless its
+/// time limit or sampling needs them. The C providers `c` are bound before
 /// the guest starts (`hd_run_wasmtime::RunOptions::c`).
 #[allow(unsafe_code)]
 pub(crate) fn run_program(
@@ -280,27 +281,15 @@ pub(crate) fn run_program(
         hd_run::artifact::Image::Wasm(_) => code_cache(),
         hd_run::artifact::Image::Native(_) => None,
     };
-    let mut config = hd_run_wasmtime::EngineConfig::pipeline(level);
+    let mut config =
+        hd_run_wasmtime::EngineConfig::run(level, host.limits.wall_ms, sampling.is_some());
     config.compilation_jobs = crate::default_jobs();
     let _configured = hd_base::trace::span("engine", || {
         format!("wasmtime OptLevel::{:?}", config.cranelift_opt)
     });
     let io = hd_run_wasmtime::HostIo::process();
-    let interrupt = host
-        .limits
-        .cleanup_ms
-        .map(|_| hd_run_wasmtime::HostInterrupt::new());
-    let _signals = interrupt.as_ref().map(|interrupt| {
-        let handler = interrupt.clone();
-        super::on_ctrl_c(move |_| handler.request())
-    });
-    let cancel = interrupt
-        .as_ref()
-        .zip(host.limits.cleanup_ms)
-        .map(|(interrupt, ms)| (interrupt, std::time::Duration::from_millis(ms)));
     let libraries = libraries(c);
     let options = hd_run_wasmtime::RunOptions {
-        cancel,
         sample: sampling,
         c: &libraries,
         ..Default::default()
@@ -319,19 +308,23 @@ pub(crate) fn run_program(
     }
 }
 
-pub(crate) fn native_key() -> Result<hd_base::Hash128, String> {
-    hd_run_wasmtime::precompile_key()
+pub(crate) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
+    hd_run_wasmtime::precompile_key(epochs)
 }
 pub(crate) fn precompile(wasm: &[u8]) -> Result<Vec<u8>, String> {
-    hd_run_wasmtime::precompile(wasm, crate::default_jobs())
+    hd_run_wasmtime::precompile(wasm, crate::default_jobs(), false)
 }
 /// A build's release image (#2826): each function whose CLIF the last
 /// build of `out` compiled too takes that build's machine code from the
 /// code cache, so an edit recompiles only the functions it changed.
-pub(crate) fn precompile_reusing(wasm: &[u8], out: &std::path::Path) -> Result<Vec<u8>, String> {
+pub(crate) fn precompile_reusing(
+    wasm: &[u8],
+    out: &std::path::Path,
+    epochs: bool,
+) -> Result<Vec<u8>, String> {
     let _code = code_cache();
     let artifact = out.as_os_str().as_encoded_bytes();
-    hd_run_wasmtime::precompile_reusing(wasm, crate::default_jobs(), artifact)
+    hd_run_wasmtime::precompile_reusing(wasm, crate::default_jobs(), artifact, epochs)
 }
 
 /// The stack a test worker thread needs to host a guest.

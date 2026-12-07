@@ -122,7 +122,7 @@ pub struct RunOptions<'a> {
     pub profile: RuntimeProfile,
     /// An exported `i32` global to read when the run ends.
     pub read: Option<&'a str>,
-    /// A cancel request (`cli.cancel.unhandled-ctrl-c`): while the program
+    /// An embedder's cancel request (`req.entry.cancel`): while the program
     /// waits on the host it cancels its entry, and the next one, or the
     /// bound after that cancel, abandons it; while Wasm runs it stops it
     /// (`cancel.rs`).

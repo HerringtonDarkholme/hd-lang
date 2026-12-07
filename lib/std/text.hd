@@ -923,6 +923,21 @@ impl StringBuilder:
         # Boxed because the returned builder is mutated across later calls.
         box(StringBuilder { bytes: TextBuffer::new() })
 
+    ## Returns an empty builder with room for at least `capacity` UTF-8 bytes.
+    ## See [std-text.builder.with-capacity](../../spec/std/text.md#r-std-text.builder.with-capacity).
+    pub fn with_capacity(capacity: usize) -> *mut StringBuilder:
+        box(StringBuilder { bytes: TextBuffer::with_capacity(capacity) })
+
+    ## Returns the number of bytes the current storage can hold before growing.
+    ## See [std-text.builder.capacity](../../spec/std/text.md#r-std-text.builder.capacity).
+    pub fn capacity(&self) -> usize:
+        self.bytes.capacity()
+
+    ## Releases excess storage without changing the current text.
+    ## See [std-text.builder.shrink-to-fit](../../spec/std/text.md#r-std-text.builder.shrink-to-fit).
+    pub fn shrink_to_fit(&mut self) -> void:
+        self.bytes.shrink_to_fit()
+
     ## Appends `text` to the builder.
     ## See [std-text.builder.push-local](../../spec/std/text.md#r-std-text.builder.push-local).
     @inline(.Never)

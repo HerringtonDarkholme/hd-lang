@@ -190,6 +190,7 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: wasmtime::SharedMemory, block: i
         spawn.test,
     );
     let profile = spawn.profile;
+    let epochs = spawn.config.epochs;
     let started = std::thread::Builder::new()
         .name("hd-thread".into())
         .stack_size(crate::engine::thread_stack(&spawn.config))
@@ -203,7 +204,7 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: wasmtime::SharedMemory, block: i
                 None,
             );
             host.workers.heap = Some(heap);
-            let run = crate::engine::new_store(&engine, host)
+            let run = crate::engine::new_store(&engine, host, epochs)
                 .map_err(|e| format!("{e:?}"))
                 .and_then(|mut store| {
                     let mut linker = wasmtime::Linker::new(&engine);

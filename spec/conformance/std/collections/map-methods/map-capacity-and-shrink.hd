@@ -1,0 +1,30 @@
+# test: Map capacity and shrinking preserve order, values and other copies
+# Spec std-collections.map.capacity and std-collections.map.shrink-to-fit.
+tests:
+    it("shrinks a shared counted map and preserves its snapshot"):
+        let mut items: Map[usize, List[string]] = Map::with_capacity(1000)
+        items[0] = ["zero"]
+        items[1] = ["one"]
+        saved := items
+        previous := items.capacity()
+        items.shrink_to_fit()
+        assert(items.capacity() >= items.len())
+        assert(items.capacity() < previous)
+        assert_equal(saved.capacity(), previous)
+        assert_equal(items.entries(), saved.entries())
+        items[0].push("changed")
+        assert_equal(saved.get(0), .Some(["zero"]))
+
+    it("releases all empty-map room, including after removals"):
+        let mut items: Map[usize, usize] = Map::with_capacity(100)
+        for key in 0..100:
+            items[key] = key
+        for key in 0..100:
+            _ := items.remove(key)
+        saved := items
+        items.shrink_to_fit()
+        assert_equal(items.len(), 0)
+        assert_equal(items.capacity(), 0)
+        assert_equal(saved.len(), 0)
+        items[7] = 9
+        assert_equal(saved.get(7), .None)

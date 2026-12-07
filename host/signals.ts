@@ -1,5 +1,7 @@
-// One Node source owns process listeners for Signals and entry cancellation.
-// A worker receives correlated one-shot notifications from that same source.
+// One Node source owns the process listeners for `Signals` waits. A worker
+// receives correlated one-shot notifications from that same source. A
+// signal no wait takes ends the process by its default action
+// (cli.cancel.kill).
 import { postReady, receiveReply, serve } from "./worker-control.ts";
 import type { Flag } from "./worker-control.ts";
 import type { MessagePort } from "node:worker_threads";
@@ -14,14 +16,13 @@ const kinds = Object.keys(names) as SignalKind[];
 const { isMainThread, receiveMessageOnPort } = process.getBuiltinModule("node:worker_threads");
 const { openSync, readSync, closeSync } = process.getBuiltinModule("node:fs");
 const waits = new Map(kinds.map((kind) => [kind, new Set<() => void>()]));
-const fallbacks = new Map(kinds.map((kind) => [kind, new Set<() => void>()]));
 const listeners = new Map<SignalKind, () => void>();
 let relayListening = false;
 let forwarded: { fd: number; offset: number; direct: boolean } | null = null;
 const ignore = () => {};
 const dispatch = (kind: SignalKind): void => {
   const pending = waits.get(kind)!;
-  const callbacks = [...(pending.size ? pending : fallbacks.get(kind)!)];
+  const callbacks = [...pending];
   pending.clear();
   update(kind);
   if (!callbacks.length) {
@@ -53,7 +54,7 @@ const forwardedReady = (): void => {
   }
 };
 function update(kind: SignalKind): void {
-  const active = waits.get(kind)!.size + fallbacks.get(kind)!.size > 0;
+  const active = waits.get(kind)!.size > 0;
   if (active && !listeners.has(kind)) {
     const listener = () => dispatch(kind);
     listeners.set(kind, listener);
@@ -76,8 +77,8 @@ function update(kind: SignalKind): void {
     }
   }
 }
-function subscribe(kind: SignalKind, ready: () => void, fallback = false): Release {
-  const set = (fallback ? fallbacks : waits).get(kind)!;
+function subscribe(kind: SignalKind, ready: () => void): Release {
+  const set = waits.get(kind)!;
   set.add(ready);
   update(kind);
   return () => {
@@ -87,14 +88,6 @@ function subscribe(kind: SignalKind, ready: () => void, fallback = false): Relea
 }
 let source: Source | null = isMainThread ? { wait: subscribe } : null;
 export const signalSource = (): Source | null => source;
-export const cancelSignals = (request: () => void): Release => {
-  const releases = [subscribe("Interrupt", request, true), subscribe("Terminate", request, true)];
-  return () => {
-    for (const release of releases) {
-      release();
-    }
-  };
-};
 // CLI-only: SIGUSR2 wakes an append-only queue, retaining original kinds.
 // A `direct` host also hears signals sent to its own process: `hd test`'s
 // host has no terminal, so a terminal's Ctrl-C reaches only `hd`, which

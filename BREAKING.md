@@ -54,6 +54,30 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   expected hashes as `sha256:<hex>`. A pinned library fetch no longer reads
   `SHA256SUMS`; it verifies the library directly against `hd.sum`. (#2849)
 
+### A Ctrl-C ends `hd run` at once
+
+- **Breaks:** an unhandled SIGINT, SIGTERM or SIGHUP now ends `hd FILE`,
+  `hd FILE.wasm` and `hd run` by that signal at once, whether the program
+  computes or waits, and kills the processes it started
+  ([Interrupting A Run](spec/cli/command-line.md#interrupting-a-run)).
+  The entry is no longer cancelled, so `using` disposes and `defer`
+  suites do not run, and `hd` writes neither `cancelled` nor `stopped`.
+  The status is the signal's, which a shell reports as 130 for SIGINT.
+  `--cleanup-limit` and the second-Ctrl-C abandon are gone; the flag is
+  now an error.
+- **Migrate:** a program that must clean up waits for the signal itself,
+  then returns from `main`:
+
+  ```hd
+  use std.host.{Signal, Signals}
+
+  pub fn main!() -> void $ Console + Signals:
+      $.use(Signals).wait!(Signal.Interrupt)
+      println("closing")
+  ```
+
+  Drop `--cleanup-limit` from command lines. (#2881)
+
 ### Duration literals are ordinary suffixed literals
 
 - **Breaks:** `500ms`, `30s` and `1h` need their suffix functions in

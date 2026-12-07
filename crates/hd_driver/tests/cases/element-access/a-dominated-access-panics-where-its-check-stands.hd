@@ -1,0 +1,29 @@
+# @dump: stdout
+# @build: dev | checked | release
+# #2882: release drops the check of an access an identical earlier one
+# covers, so in-range accesses read and write as before, and an index
+# past the end panics at the first access in every build. A pop between
+# two accesses keeps the second's check, which panics.
+fn read_write(xs: List[i64], j: usize) -> i64:
+    let mut ys = xs
+    c := ys[j]
+    ys[j] = 0
+    c + ys[j]
+
+fn compound(xs: List[i64], j: usize) -> i64:
+    let mut ys = xs
+    ys[j] += 10
+    ys[j]
+
+fn popped(xs: List[i64], j: usize) -> i64:
+    let mut ys = xs
+    c := ys[j]
+    let _ = ys.pop()
+    ys[j] = c
+    ys[0]
+
+pub fn main() -> void $ Console:
+    xs := [1i64, 2, 3]
+    println(read_write(xs, 2))
+    println(compound(xs, 1))
+    println(popped(xs, 2))

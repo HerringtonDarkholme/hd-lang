@@ -76,12 +76,16 @@ pub(crate) fn worker_stack(_level: hd_driver::OptLevel) -> usize {
     0
 }
 
-pub(crate) fn native_key() -> Result<hd_base::Hash128, String> {
+pub(crate) fn native_key(_epochs: bool) -> Result<hd_base::Hash128, String> {
     missing()
 }
 pub(crate) fn precompile(_wasm: &[u8]) -> Result<Vec<u8>, String> {
     missing()
 }
-pub(crate) fn precompile_reusing(_wasm: &[u8], _out: &std::path::Path) -> Result<Vec<u8>, String> {
+pub(crate) fn precompile_reusing(
+    _wasm: &[u8],
+    _out: &std::path::Path,
+    _epochs: bool,
+) -> Result<Vec<u8>, String> {
     missing()
 }

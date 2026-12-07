@@ -1,0 +1,9 @@
+# @dump: wat
+# @helpers: list_shrink
+# A capacity read loads the buffer header; shrinking copies the initialized
+# prefix once and takes element counts only when the old buffer is shared.
+fn capacity(items: &List[string]) -> usize:
+    items.capacity()
+
+fn shrink(items: &mut List[string]) -> void:
+    items.shrink_to_fit()

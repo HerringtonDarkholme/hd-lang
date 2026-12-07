@@ -100,6 +100,26 @@ pub fn reserve(&mut self, additional: usize) -> void
 Reserves room for `additional` elements without changing the length.
 See [std-collections.list.reserve](../../../spec/std/collections.md#r-std-collections.list.reserve).
 
+<a id="List.capacity"></a>
+### `List.capacity`
+
+```hd
+pub fn capacity(&self) -> usize
+```
+
+Returns the number of elements this buffer can hold before growing.
+See [std-collections.list.capacity](../../../spec/std/collections.md#r-std-collections.list.capacity).
+
+<a id="List.shrink_to_fit"></a>
+### `List.shrink_to_fit`
+
+```hd
+pub fn shrink_to_fit(&mut self) -> void
+```
+
+Tries to release excess storage while preserving every element.
+See [std-collections.list.shrink-to-fit](../../../spec/std/collections.md#r-std-collections.list.shrink-to-fit).
+
 <a id="List.truncate"></a>
 ### `List.truncate`
 

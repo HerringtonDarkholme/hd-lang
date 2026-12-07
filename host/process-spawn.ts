@@ -13,6 +13,7 @@
 // attached to end (std-process.child.wait), so a full untaken pipe cannot
 // stall the child. cost: one control call per spawn, kill, take or
 // release, and one operation per pipe chunk or wait.
+import { recordGroup } from "./child-groups.ts";
 import { pipeResolver, routedStdio } from "./process-routing.ts";
 import type { RoutedStdio } from "./process-routing.ts";
 import { Socket } from "node:net";
@@ -36,6 +37,8 @@ export interface SpawnRequest {
   input: Destination | null;
   stdout: Destination | null;
   stderr: Destination | null;
+  // The file of the live child groups (child-groups.ts), or null.
+  groups?: string | null;
   own?: (abort: () => void) => boolean;
 }
 
@@ -296,6 +299,7 @@ const start = async (request: SpawnRequest): Promise<unknown> => {
       closeSync(fd);
     }
   }
+  recordGroup(request.groups, child);
   if (child.pid === undefined) {
     routing!.abort();
     outputs?.destroy();

@@ -4238,7 +4238,15 @@ impl Em<'_, '_, '_> {
                 Ok(())
             }
             // std's list changes through a reference (`emit/list.rs`).
-            "list_truncate" | "list_extend" | "list_reserve" => self.list_ref_change(key, args),
+            "list_truncate" | "list_extend" | "list_reserve" | "list_shrink" => {
+                self.list_ref_change(key, args)
+            }
+            "list_capacity" => {
+                self.comp(args[0], 0)?;
+                self.f.op(I::I32Load(mem(HEAP, 0, 2)));
+                self.f.op(I::I32Load(mem(HEAP, 0, 2)));
+                self.store(i)
+            }
             "map_capacity" => {
                 self.comp(args[0], 0)?;
                 self.f.op(I::I32Load(mem(HEAP, 0, 2)));
