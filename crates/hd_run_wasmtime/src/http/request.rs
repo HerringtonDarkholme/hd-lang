@@ -68,7 +68,7 @@ impl Settings {
 
 /// A wire duration as a std one; std never builds a negative one.
 fn duration(value: Option<abi::Duration>) -> Option<std::time::Duration> {
-    value.map(|d| std::time::Duration::from_millis(u64::try_from(d.millis).unwrap_or(0)))
+    value.map(|d| std::time::Duration::from_nanos(u64::try_from(d.nanos).unwrap_or(0)))
 }
 
 impl Request {

@@ -1298,9 +1298,9 @@ fn response_cookie_text(cookie: &Cookie) -> string:
         .None => pass
     match cookie.max_age:
         .Some(age) =>
-            millis := age.as_milliseconds()
-            let seconds = millis / 1000
-            if millis % 1000 != 0:
+            nanos := age.as_nanos()
+            let seconds = nanos / 1000000000
+            if nanos % 1000000000 != 0:
                 seconds += 1
             parts.push("Max-Age=$seconds")
         .None => pass
@@ -1319,17 +1319,7 @@ fn response_cookie_text(cookie: &Cookie) -> string:
     parts.join("; ")
 
 fn cookie_date_text(timestamp: &Timestamp) -> string:
-    millis := timestamp.unix_milliseconds()
-    let days = millis / 86400000
-    if millis % 86400000 < 0:
-        days -= 1
-    let weekday = (days + 4) % 7
-    if weekday < 0:
-        weekday += 7
-    weekdays := ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-    months := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-    month := months[usize(timestamp.date().month - 1)]
-    "${weekdays[usize(weekday)]}, ${timestamp.format("%d")} $month ${timestamp.format("%Y %H:%M:%S")} GMT"
+    timestamp.format("%a, %d %b %Y %H:%M:%S GMT")
 
 # RFC 6265 section 5.2: unknown attributes are ignored, and the last
 # successfully parsed occurrence of an attribute wins.
@@ -1387,6 +1377,7 @@ fn cookie_max_age(text: &string) -> Duration?:
     digits := if negative: text.slice(1, text.len()) else: *text
     if digits.is_empty():
         return .None
+    maximum_seconds := 9223372036854775807i64 / 1000000000
     let seconds = 0i64
     let saturated = false
     for byte in digits.to_utf8():
@@ -1394,17 +1385,14 @@ fn cookie_max_age(text: &string) -> Duration?:
             return .None
         digit := i64(byte - 48)
         if !saturated:
-            if seconds > (9223372036854775i64 - digit) / 10:
+            if seconds > (maximum_seconds - digit) / 10:
                 saturated = true
             else:
                 seconds = seconds * 10 + digit
     if negative:
         return .Some(Duration::seconds(0))
     .Some(
-        if saturated:
-            Duration::milliseconds(9223372036854775807i64)
-        else:
-            Duration::seconds(seconds)
+        if saturated: Duration::from_nanos(9223372036854775807i64) else: Duration::seconds(seconds)
     )
 
 fn cookie_date_delimiter(byte: u8) -> bool:

@@ -1,0 +1,17 @@
+# test: duration nanosecond storage, exact floating conversion and decimal-unit reduction
+use std.time.Duration
+use std.text.Parse
+use std.testing.assert_equal
+
+pub fn main() -> void:
+    assert_equal(Duration::from_nanos(1).as_nanos(), 1)
+    assert_equal(Duration::from_micros(1).as_nanos(), 1000)
+    assert_equal(Duration::milliseconds(1).as_nanos(), 1000000)
+    assert_equal(Duration::seconds(1).as_nanos(), 1000000000)
+    assert_equal(Duration::from_secs_f64(0.0009765625).as_nanos(), 976562)
+    assert_equal(Duration::from_secs_f64(0.0029296875).as_nanos(), 2929688)
+    assert_equal(Duration::from_nanos(1001).to_string(), "1.001µs")
+    assert_equal(Duration::parse("0.0000000000025h").unwrap().as_nanos(), 9)
+    assert_equal(Duration::parse("0.001us").unwrap().as_nanos(), 1)
+    assert_equal(Duration::parse("9223372036854775807ns").unwrap().as_nanos(), 9223372036854775807)
+    assert_equal(Duration::parse("0.5ns").is_err(), true)

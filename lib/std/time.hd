@@ -5,13 +5,13 @@
 # deterministic `ManualClock`, and the UTC `Date` with RFC 3339 text
 # (spec/std/time.md).
 # A `Duration` is a whole, non-negative number of
-# milliseconds in an `i64` (r-std-time.suffix.std.duration,
+# nanoseconds in an `i64` (r-std-time.duration.nanosecond-storage,
 # r-std-time.duration.non-negative), as Rust's `std::time::Duration` is
 # never negative. Every way to build one is checked, so the field is never
-# below zero. Its arithmetic keeps those whole milliseconds
-# (r-std-time.duration.api-checked); the `millis` field stays private. Each unit constructor and suffix checks its
+# below zero. Its arithmetic keeps those whole nanoseconds
+# (r-std-time.duration.api-checked); the `nanos` field stays private. Each unit constructor and suffix checks its
 # scaling before it multiplies, so an overflow panics in every build
-# (r-std-time.duration.seconds-overflow, r-std-time.suffix.std.call-overflow).
+# (r-std-time.duration.constructor-overflow, r-std-time.suffix.std.nanosecond-overflow).
 # Each suffix is a function marked `@num_suffix` (r-std-time.suffix.std.marked).
 # `Duration` has no `Neg`, so `-5s` is a type error (r-std-time.duration.no-neg).
 use std.format.DebugWriter
@@ -26,10 +26,10 @@ use std.ops.defer
 use std.rt.{WaitCell, wait_cell, wait_signal, idle_hook}
 use std.rt.{panic_with}
 
-## A distance in time, as a count of whole milliseconds, never negative.
-## See [std-time.suffix.std.duration](../../spec/std/time.md#r-std-time.suffix.std.duration).
+## A distance in time, as a count of whole nanoseconds, never negative.
+## See [std-time.duration.nanosecond-storage](../../spec/std/time.md#r-std-time.duration.nanosecond-storage).
 pub struct Duration:
-    millis: i64
+    nanos: i64
 
 impl Duration:
     ## Returns a `Duration` of that many milliseconds. A negative count panics.
@@ -37,23 +37,21 @@ impl Duration:
     pub fn milliseconds(count: i64) -> Duration:
         if count < 0:
             panic("Duration::milliseconds with a negative count: ${count}")
-        Duration { millis: count }
+        Duration { nanos: unit_nanos(count, 1000000) }
 
     ## Returns a `Duration` of that many seconds. A negative count panics.
     ## See [std-time.duration.negative-count](../../spec/std/time.md#r-std-time.duration.negative-count).
     pub fn seconds(count: i64) -> Duration:
         if count < 0:
             panic("Duration::seconds with a negative count: ${count}")
-        Duration { millis: unit_millis(count, 1000) }
+        Duration { nanos: unit_nanos(count, 1000000000) }
 
-    # Rust's `Duration::from_secs_f64`, rounded to hd's whole milliseconds.
-    # The f64 is exactly mantissa × 2^scale, with the mantissa below 2^53,
-    # so mantissa × 1000 stays below 2^63: one integer product and one
-    # shift give the exactly rounded count. `secs * 1000.0` would round
-    # twice. cost: O(1), integer operations only.
-    ## Returns the duration nearest to `secs` seconds in whole milliseconds, a tie going to the even count; a negative, NaN or too large `secs` panics.
-    ## Example: `Duration::from_secs_f64(1.5)` is 1500 ms, and `Duration::from_secs_f64(0.0625)` is 62 ms.
-    ## See [std-time.duration.from-secs-f64](../../spec/std/time.md#r-std-time.duration.from-secs-f64).
+    # Rust core decodes the IEEE mantissa/exponent before scaling to nanos.
+    # hd has u64 words, so multiply its 53-bit mantissa by 10^9 into two
+    # words instead of rounding through a second floating-point product.
+    # cost: O(1), bounded by f64's 53-bit mantissa and two u64 limbs.
+    ## Returns the nearest nanosecond to `secs` seconds, ties to even; a negative, NaN or out-of-range input panics.
+    ## See [std-time.duration.from-secs-f64.nanoseconds](../../spec/std/time.md#r-std-time.duration.from-secs-f64.nanoseconds).
     pub fn from_secs_f64(secs: f64) -> Duration:
         bits := secs.to_bits()
         exponent := i64((bits >> 52) & 0x7ff)
@@ -66,79 +64,159 @@ impl Duration:
             panic_with("integer-overflow", "Duration::from_secs_f64 with an infinite value")
         mantissa := if exponent == 0: fraction else: fraction | 0x0010_0000_0000_0000
         scale := if exponent == 0: -1074 else: exponent - 1075
-        product := mantissa * 1000
+        bottom := (mantissa & 0xffff_ffff) * 1000000000
+        top := (mantissa >> 32) * 1000000000
+        middle := (bottom >> 32) + (top & 0xffff_ffff)
+        low := (bottom & 0xffff_ffff) | (middle << 32)
+        high := (top >> 32) + (middle >> 32)
+        let limit: u64 = 0x7fff_ffff_ffff_ffff
         if scale >= 0:
-            let limit: u64 = 0x7fff_ffff_ffff_ffff
-            if scale >= 63 || product > limit >> u64(scale):
+            if scale >= 63 || high != 0 || low > limit >> u64(scale):
                 panic_with("integer-overflow", "Duration::from_secs_f64 overflows: ${secs}")
-            return Duration { millis: i64(product << u64(scale)) }
+            return Duration { nanos: i64(low << u64(scale)) }
         shift := u64(-scale)
-        if shift >= 64:
-            return Duration { millis: 0 }
-        whole := product >> shift
-        rest := product & ((1u64 << shift) - 1)
+        # All significant bits fit in these two words; no discarded input
+        # below half a nanosecond can round up at shifts of their full width.
+        if shift >= 128:
+            return Duration { nanos: 0 }
+        if shift > 64:
+            width := shift - 64
+            whole := high >> width
+            rest := high & ((1u64 << width) - 1)
+            half := 1u64 << (width - 1)
+            return rounded_duration(
+                whole,
+                rest > half || (rest == half && low > 0),
+                rest == half && low == 0,
+            )
+        if shift == 64:
+            let half: u64 = 0x8000_0000_0000_0000
+            return rounded_duration(high, low > half, low == half)
+        if high > limit >> (64 - shift):
+            panic_with("integer-overflow", "Duration::from_secs_f64 overflows: ${secs}")
+        whole := (high << (64 - shift)) | (low >> shift)
+        rest := low & ((1u64 << shift) - 1)
         half := 1u64 << (shift - 1)
-        rounded := if rest > half || (rest == half && whole & 1 == 1): whole + 1 else: whole
-        Duration { millis: i64(rounded) }
+        rounded_duration(whole, rest > half, rest == half)
 
-    ## Adds two durations, returning none when their milliseconds overflow.
-    ## See [std-time.duration.checked-add](../../spec/std/time.md#r-std-time.duration.checked-add).
+    ## Adds two durations, returning none when their nanoseconds overflow.
+    ## See [std-time.duration.checked-add.nanoseconds](../../spec/std/time.md#r-std-time.duration.checked-add.nanoseconds).
     pub fn checked_add(self, rhs: Duration) -> Duration?:
-        self.millis.checked_add(rhs.millis).map(fn(millis): Duration { millis })
+        self.nanos.checked_add(rhs.nanos).map(fn(nanos): Duration { nanos })
 
     ## Adds two durations, clamping at the maximum representable duration.
-    ## See [std-time.duration.saturating-add](../../spec/std/time.md#r-std-time.duration.saturating-add).
+    ## See [std-time.duration.saturating-add.nanoseconds](../../spec/std/time.md#r-std-time.duration.saturating-add.nanoseconds).
     pub fn saturating_add(self, rhs: Duration) -> Duration:
-        Duration { millis: self.millis.saturating_add(rhs.millis) }
+        Duration { nanos: self.nanos.saturating_add(rhs.nanos) }
 
     ## Multiplies by a nonnegative scalar, returning none on overflow.
-    ## See [std-time.duration.checked-mul](../../spec/std/time.md#r-std-time.duration.checked-mul).
+    ## See [std-time.duration.checked-mul.nanoseconds](../../spec/std/time.md#r-std-time.duration.checked-mul.nanoseconds).
     pub fn checked_mul(self, rhs: u32) -> Duration?:
-        self.millis.checked_mul(i64(rhs)).map(fn(millis): Duration { millis })
+        self.nanos.checked_mul(i64(rhs)).map(fn(nanos): Duration { nanos })
 
-    ## Divides whole milliseconds by a scalar, returning none for zero.
-    ## See [std-time.duration.checked-div](../../spec/std/time.md#r-std-time.duration.checked-div).
+    ## Divides whole nanoseconds by a scalar, returning none for zero.
+    ## See [std-time.duration.checked-div.nanoseconds](../../spec/std/time.md#r-std-time.duration.checked-div.nanoseconds).
     pub fn checked_div(self, rhs: u32) -> Duration?:
-        self.millis.checked_div(i64(rhs)).map(fn(millis): Duration { millis })
+        self.nanos.checked_div(i64(rhs)).map(fn(nanos): Duration { nanos })
 
     ## The nonnegative distance between two durations.
     ## See [std-time.duration.abs-diff](../../spec/std/time.md#r-std-time.duration.abs-diff).
     pub fn abs_diff(self, rhs: Duration) -> Duration:
         Duration {
-            millis: if self.millis >= rhs.millis:
-                self.millis - rhs.millis
-            else:
-                rhs.millis - self.millis
+            nanos: if self.nanos >= rhs.nanos: self.nanos - rhs.nanos else: rhs.nanos - self.nanos
         }
 
-    ## The duration in floating-point seconds, including its millisecond fraction.
-    ## See [std-time.duration.as-secs-f64](../../spec/std/time.md#r-std-time.duration.as-secs-f64).
+    ## The duration in floating-point seconds, including its nanosecond fraction.
+    ## See [std-time.duration.as-secs-f64.nanoseconds](../../spec/std/time.md#r-std-time.duration.as-secs-f64.nanoseconds).
     pub fn as_secs_f64(self) -> f64:
-        f64(self.millis) / 1000.0
+        f64(self.nanos / 1000000000) + f64(self.nanos % 1000000000) / 1000000000.0
 
     ## The floating-point ratio of two durations, including IEEE zero-divisor results.
-    ## See [std-time.duration.div-duration](../../spec/std/time.md#r-std-time.duration.div-duration).
+    ## See [std-time.duration.div-duration.nanoseconds](../../spec/std/time.md#r-std-time.duration.div-duration.nanoseconds).
     pub fn div_duration(self, rhs: Duration) -> f64:
-        f64(self.millis) / f64(rhs.millis)
+        f64(self.nanos) / f64(rhs.nanos)
 
     ## The duration minus `rhs`, or `.None` when `rhs` is the longer one.
     ## See [std-time.duration.checked-sub](../../spec/std/time.md#r-std-time.duration.checked-sub).
     pub fn checked_sub(self, rhs: Duration) -> Duration?:
-        if rhs.millis > self.millis:
+        if rhs.nanos > self.nanos:
             return .None
-        .Some(Duration { millis: self.millis - rhs.millis })
+        .Some(Duration { nanos: self.nanos - rhs.nanos })
 
     ## The duration minus `rhs`, or zero when `rhs` is the longer one.
     ## See [std-time.duration.saturating-sub](../../spec/std/time.md#r-std-time.duration.saturating-sub).
     pub fn saturating_sub(self, rhs: Duration) -> Duration:
-        if rhs.millis > self.millis:
-            return Duration { millis: 0 }
-        Duration { millis: self.millis - rhs.millis }
+        if rhs.nanos > self.nanos:
+            return Duration { nanos: 0 }
+        Duration { nanos: self.nanos - rhs.nanos }
 
-    ## The milliseconds since the origin that the instant holds.
-    ## See [std-time.instant.as-milliseconds](../../spec/std/time.md#r-std-time.instant.as-milliseconds).
+    ## Whole milliseconds in the duration, discarding a smaller fraction.
+    ## See [std-time.duration.as-milliseconds](../../spec/std/time.md#r-std-time.instant.floor-milliseconds).
     pub fn as_milliseconds(self) -> i64:
-        self.millis
+        self.nanos / 1000000
+
+impl Duration:
+    ## Returns a duration of `count` microseconds; negative counts and overflow panic.
+    ## See [std-time.duration.from-micros](../../spec/std/time.md#r-std-time.duration.from-micros).
+    pub fn from_micros(count: i64) -> Duration:
+        if count < 0:
+            panic("Duration::from_micros with a negative count: ${count}")
+        Duration { nanos: unit_nanos(count, 1000) }
+
+    ## Returns a duration of `count` nanoseconds; a negative count panics.
+    ## See [std-time.duration.from-nanos](../../spec/std/time.md#r-std-time.duration.from-nanos).
+    pub fn from_nanos(count: i64) -> Duration:
+        if count < 0:
+            panic("Duration::from_nanos with a negative count: ${count}")
+        Duration { nanos: count }
+
+    ## Whole microseconds, discarding a smaller fraction.
+    ## See [std-time.duration.as-micros](../../spec/std/time.md#r-std-time.duration.as-micros).
+    pub fn as_micros(self) -> i64:
+        self.nanos / 1000
+
+    ## The complete nanosecond count.
+    ## See [std-time.duration.as-nanos](../../spec/std/time.md#r-std-time.duration.as-nanos).
+    pub fn as_nanos(self) -> i64:
+        self.nanos
+
+    ## Whole milliseconds within the final second.
+    ## See [std-time.duration.subsec](../../spec/std/time.md#r-std-time.duration.subsec).
+    pub fn subsec_millis(self) -> u32:
+        u32(self.nanos % 1000000000 / 1000000)
+
+    ## Whole microseconds within the final second.
+    ## See [std-time.duration.subsec](../../spec/std/time.md#r-std-time.duration.subsec).
+    pub fn subsec_micros(self) -> u32:
+        u32(self.nanos % 1000000000 / 1000)
+
+    ## Nanoseconds within the final second.
+    ## See [std-time.duration.subsec](../../spec/std/time.md#r-std-time.duration.subsec).
+    pub fn subsec_nanos(self) -> u32:
+        u32(self.nanos % 1000000000)
+
+    ## True exactly for a zero duration.
+    ## See [std-time.duration.is-zero](../../spec/std/time.md#r-std-time.duration.is-zero).
+    pub fn is_zero(self) -> bool:
+        self.nanos == 0
+
+    ## Multiplies in floating-point seconds, rounding the result to nanoseconds.
+    ## See [std-time.duration.mul-f64](../../spec/std/time.md#r-std-time.duration.mul-f64).
+    pub fn mul_f64(self, factor: f64) -> Duration:
+        Duration::from_secs_f64(factor * self.as_secs_f64())
+
+    ## Divides in floating-point seconds, rounding the result to nanoseconds.
+    ## See [std-time.duration.div-f64](../../spec/std/time.md#r-std-time.duration.div-f64).
+    pub fn div_f64(self, divisor: f64) -> Duration:
+        Duration::from_secs_f64(self.as_secs_f64() / divisor)
+
+# Complete the one exact conversion, checking the carry against i64's range.
+fn rounded_duration(whole: u64, above: bool, tie: bool) -> Duration:
+    let limit: u64 = 0x7fff_ffff_ffff_ffff
+    up := above || (tie && whole & 1 == 1)
+    if whole > limit || (whole == limit && up):
+        panic_with("integer-overflow", "Duration::from_secs_f64 overflows")
+    Duration { nanos: i64(if up: whole + 1 else: whole) }
 
 # Go's `time.ParseDuration` text, such as `1h30m` or `250ms`
 # (r-std-time.duration.parse).
@@ -148,43 +226,106 @@ impl Parse for Duration:
     fn parse(text: string) -> Result[Duration, ParseTimeError]:
         parse_duration_text(text)
 
-# `count` units of `unit` milliseconds each, for a `count` and a `unit`
+# `count` units of `unit` nanoseconds each, for a `count` and a `unit`
 # that are not negative. A product past the `i64` range panics with integer
 # overflow in every build, where a release build's `*` would wrap it, maybe
-# below zero (r-std-time.duration.seconds-overflow).
-fn unit_millis(count: i64, unit: i64) -> i64:
+# below zero (r-std-time.duration.constructor-overflow).
+fn unit_nanos(count: i64, unit: i64) -> i64:
     if count > 9223372036854775807 / unit:
         panic_with("integer-overflow", "integer overflow")
     count * unit
 
-# Adds a non-negative duration to a signed time point, checked in every build.
-# Duration bounds delay to 0..=MAX, so the comparison's subtraction cannot overflow.
-# (r-std-time.timestamp.add.checked-overflow; r-std-time.manual.sleep.deadline-overflow).
-fn add_duration_to_point(point: i64, duration: Duration) -> i64:
-    delay := duration.as_milliseconds()
-    if point > 9223372036854775807 - delay:
-        panic_with("integer-overflow", "integer overflow")
-    point + delay
+# Timespec normalization follows Rust's sys/time checked arithmetic.
+# cost: fixed-width arithmetic, no total-nanosecond intermediate and no loop.
+fn point_from_millis(millis: i64) -> (i64, u32):
+    let seconds = millis / 1000
+    let remainder = millis % 1000
+    if remainder < 0:
+        seconds -= 1
+        remainder += 1000
+    (seconds, u32(remainder) * 1000000)
 
-# The sum of the milliseconds, and a sum past the `i64` range panics with
-# integer overflow in every build (r-std-time.duration.add,
-# r-std-time.duration.add-overflow). Both sides are not negative, so the
+fn checked_point_millis(seconds: i64, nanos: u32) -> i64?:
+    fraction := i64(nanos / 1000000)
+    # Split the negative endpoint before multiplication: MIN milliseconds
+    # has a floor second whose direct multiplication lies below MIN.
+    if seconds < 0:
+        return (seconds + 1).checked_mul(1000)?.checked_sub(1000 - fraction)
+    seconds.checked_mul(1000)?.checked_add(fraction)
+
+fn point_millis(seconds: i64, nanos: u32) -> i64:
+    match checked_point_millis(seconds, nanos):
+        .Some(value) => value
+        .None => panic_with("integer-overflow", "time point milliseconds overflow")
+
+fn checked_point_add(seconds: i64, nanos: u32, duration: Duration) -> (i64, u32)?:
+    fraction := nanos + u32(duration.nanos % 1000000000)
+    extra := duration.nanos / 1000000000 + (if fraction >= 1000000000: 1 else: 0)
+    .Some((seconds.checked_add(extra)?, fraction % 1000000000))
+
+fn checked_point_sub(seconds: i64, nanos: u32, duration: Duration) -> (i64, u32)?:
+    part := u32(duration.nanos % 1000000000)
+    borrow := nanos < part
+    extra := duration.nanos / 1000000000 + (if borrow: 1 else: 0)
+    fraction := if borrow: nanos + 1000000000 - part else: nanos - part
+    .Some((seconds.checked_sub(extra)?, fraction))
+
+fn point_order(seconds: i64, nanos: u32, other_seconds: i64, other_nanos: u32) -> Ordering:
+    match seconds.cmp(&other_seconds):
+        .Equal => nanos.cmp(&other_nanos)
+        order => order
+
+fn checked_point_since(
+    seconds: i64,
+    nanos: u32,
+    earlier_seconds: i64,
+    earlier_nanos: u32,
+) -> Duration?:
+    match point_order(seconds, nanos, earlier_seconds, earlier_nanos):
+        .Less => return .None
+        .Equal => pass
+        .Greater => pass
+    let whole = seconds.checked_sub(earlier_seconds)?
+    let fraction = i64(nanos) - i64(earlier_nanos)
+    if fraction < 0:
+        # Lexicographic order proves whole >= 1 when borrowing a second.
+        whole -= 1
+        fraction += 1000000000
+    let limit: i64 = 9223372036854775807
+    if whole > limit / 1000000000:
+        return .None
+    base := whole * 1000000000
+    if fraction > limit - base:
+        return .None
+    .Some(Duration { nanos: base + fraction })
+
+fn point_since(seconds: i64, nanos: u32, earlier_seconds: i64, earlier_nanos: u32) -> Duration:
+    match point_order(seconds, nanos, earlier_seconds, earlier_nanos):
+        .Less => return Duration { nanos: 0 }
+        .Equal => pass
+        .Greater => pass
+    checked_point_since(seconds, nanos, earlier_seconds, earlier_nanos)
+        .unwrap_or(Duration { nanos: 9223372036854775807 })
+
+# The sum of the nanoseconds, and a sum past the `i64` range panics with
+# integer overflow in every build (r-std-time.duration.add.nanoseconds,
+# r-std-time.duration.add-overflow.nanoseconds). Both sides are not negative, so the
 # bound `i64::MAX - self` never overflows.
 impl Add for Duration:
     type Out = Duration
     fn add(self, rhs: Duration) -> Duration:
-        if rhs.millis > 9223372036854775807 - self.millis:
+        if rhs.nanos > 9223372036854775807 - self.nanos:
             panic_with("integer-overflow", "integer overflow")
-        Duration { millis: self.millis + rhs.millis }
+        Duration { nanos: self.nanos + rhs.nanos }
 
-# Rust Duration uses u32 scaling. hd keeps whole milliseconds and checks
+# Rust Duration uses u32 scaling. hd keeps whole nanoseconds and checks
 # multiplication in every build; no runtime precision or host operation changes.
 impl Mul[u32] for Duration:
     type Out = Duration
     fn mul(self, rhs: u32) -> Duration:
         if rhs == 0:
-            return Duration { millis: 0 }
-        Duration { millis: unit_millis(self.millis, i64(rhs)) }
+            return Duration { nanos: 0 }
+        Duration { nanos: unit_nanos(self.nanos, i64(rhs)) }
 
 impl Mul[Duration] for u32:
     type Out = Duration
@@ -194,10 +335,10 @@ impl Mul[Duration] for u32:
 impl Div[u32] for Duration:
     type Out = Duration
     fn div(self, rhs: u32) -> Duration:
-        Duration { millis: self.millis / i64(rhs) }
+        Duration { nanos: self.nanos / i64(rhs) }
 
 # `-` panics when `rhs` is the longer duration, in every build, as Rust's
-# `Duration` does (r-std-time.duration.sub-difference).
+# `Duration` does (r-std-time.duration.sub-difference.nanoseconds).
 impl Sub for Duration:
     type Out = Duration
     fn sub(self, rhs: Duration) -> Duration:
@@ -205,72 +346,73 @@ impl Sub for Duration:
             .Some(difference) => difference
             .None => panic("Duration subtraction underflow: ${self} - ${rhs}")
 
-# Go's `time.Duration.String`, in hd's units (r-std-time.duration.text):
-# `h`, `min`, then `s` with the milliseconds as a fraction, and every
-# component below the largest one written, even when zero; under one
-# second, `ms`; zero is `0s`.
-# Keep handwritten Display: keep canonical time text rather than an Error message.
+# Go's duration formatting, with hd's existing `min` spelling. Every
+# decimal fraction is at most nine digits: output work is O(output bytes).
+# Keep handwritten Display: preserve the canonical duration text.
 impl Display for Duration:
     fn to_string(&self) -> string:
-        millis := self.millis
-        if millis == 0:
+        nanos := self.nanos
+        if nanos == 0:
             return "0s"
+        if nanos < 1000:
+            return "${nanos}ns"
+        if nanos < 1000000:
+            return subsecond_text(nanos, 1000, 3, "µs")
+        if nanos < 1000000000:
+            return subsecond_text(nanos, 1000000, 6, "ms")
+        hours := nanos / 3600000000000
+        minutes := nanos % 3600000000000 / 60000000000
+        seconds := nanos % 60000000000 / 1000000000
+        fraction := nanos % 1000000000
         let text = ""
-        if millis < 1000:
-            return "${millis}ms"
-        hours := millis / 3600000
-        minutes := (millis % 3600000) / 60000
-        seconds := (millis % 60000) / 1000
-        fraction := millis % 1000
         if hours > 0:
-            text = text + "${hours}h"
+            text += "${hours}h"
         if hours > 0 || minutes > 0:
-            text = text + "${minutes}min"
-        text = text + "${seconds}"
+            text += "${minutes}min"
+        text += "${seconds}"
         if fraction > 0:
-            text = text + "." + fraction_digits(fraction)
+            text += "." + fraction_digits(fraction, 9)
         text + "s"
 
-# The milliseconds `1` to `999` as the decimal digits after the point,
-# without trailing zeros (r-std-time.duration.text.fraction).
-fn fraction_digits(fraction: i64) -> string:
-    if fraction % 100 == 0:
-        return "${fraction / 100}"
-    if fraction % 10 == 0:
-        tenths := fraction / 10
-        if tenths < 10:
-            return "0${tenths}"
-        return "${tenths}"
-    if fraction < 10:
-        return "00${fraction}"
-    if fraction < 100:
-        return "0${fraction}"
-    "${fraction}"
+fn subsecond_text(nanos: i64, unit: i64, places: usize, suffix: string) -> string:
+    whole := nanos / unit
+    fraction := nanos % unit
+    if fraction == 0:
+        return "${whole}$suffix"
+    "${whole}.${fraction_digits(fraction, places)}$suffix"
+
+# Pad to a unit's decimal scale, then remove only trailing fractional zeros.
+fn fraction_digits(fraction: i64, places: usize) -> string:
+    digits := zero_padded(fraction, places)
+    let end = digits.len()
+    while end > 0 && digits[end - 1] == 48:
+        end -= 1
+    digits.slice(0, end)
 
 # Keep handwritten Debug: keep the duration/time text instead of structural fields.
 impl Debug for Duration:
     fn debug(&self, out: *mut DebugWriter) -> void:
         out.write(self.to_string())
 
-# Durations compare by their milliseconds (r-std-time.duration.eq-ord).
+# Durations compare by their nanoseconds (r-std-time.duration.eq-ord.nanoseconds).
 
 # Keep handwritten Eq: deriving Eq alone conflicts with the existing order impls.
 impl Eq for Duration:
     fn eq(&self, other: &Duration) -> bool:
-        self.millis == other.millis
+        self.nanos == other.nanos
 
-# Hash follows the same millisecond value as the handwritten Eq/Ord family.
+# Hash follows the same nanosecond value as the handwritten Eq/Ord family.
 impl Hash for Duration:
     fn hash[H < Hasher](&self, state: &mut H) -> void:
-        self.millis.hash(state)
+        self.nanos.hash(state)
 
 impl PartialOrd for Duration:
     fn partial_cmp(&self, other: &Duration) -> Ordering?:
-        .Some(self.millis.cmp(&other.millis))
+        .Some(self.nanos.cmp(&other.nanos))
 
 impl Ord for Duration:
     fn cmp(&self, other: &Duration) -> Ordering:
-        self.millis.cmp(&other.millis)
+        self.nanos.cmp(&other.nanos)
 
 @num_suffix
 ## The `ms` suffix: a `Duration` of that many milliseconds, as in `250ms`.
@@ -290,7 +432,7 @@ pub fn s(count: i64) -> Duration:
 pub fn minutes(count: i64) -> Duration:
     if count < 0:
         panic("minutes with a negative count: ${count}")
-    Duration { millis: unit_millis(count, 60000) }
+    Duration { nanos: unit_nanos(count, 60000000000) }
 
 @num_suffix
 ## The `h` suffix: a `Duration` of that many hours, as in `2h`.
@@ -298,7 +440,7 @@ pub fn minutes(count: i64) -> Duration:
 pub fn h(count: i64) -> Duration:
     if count < 0:
         panic("h with a negative count: ${count}")
-    Duration { millis: unit_millis(count, 3600000) }
+    Duration { nanos: unit_nanos(count, 3600000000000) }
 
 # The host capability that reads time and waits (spec/std/time.md#clock).
 # `sleep!` takes `&mut self`, so a provider may advance its own time and
@@ -339,72 +481,78 @@ pub fn sleep!(duration: Duration) -> void $ Clock:
     clock := $.use(Clock)
     clock.sleep!(duration)
 
-# Whole milliseconds since the Unix epoch, in UTC (r-std-time.timestamp.decl).
-## A point in UTC time, held as whole milliseconds since the Unix epoch.
-## See [std-time.timestamp.decl](../../spec/std/time.md#r-std-time.timestamp.decl).
+# Canonical seconds and a nonnegative nanosecond remainder.
+## A point in UTC time, preserving nanoseconds since the Unix epoch.
+## See [std-time.timestamp.normalized-parts](../../spec/std/time.md#r-std-time.timestamp.normalized-parts).
 pub struct Timestamp:
-    millis: i64
+    seconds: i64
+    nanos: u32
 
 impl Timestamp:
-    ## Returns the timestamp that holds `millis` milliseconds since the Unix epoch.
+    ## Returns the timestamp holding `millis` milliseconds since the Unix epoch.
     ## See [std-time.timestamp.api-checked](../../spec/std/time.md#r-std-time.timestamp.api-checked).
     pub fn from_unix_milliseconds(millis: i64) -> Timestamp:
-        Timestamp { millis: millis }
+        point := point_from_millis(millis)
+        Timestamp { seconds: point._0, nanos: point._1 }
 
-    # The inverse of `from_unix_milliseconds` (r-std-time.timestamp.unix-milliseconds).
-    ## The milliseconds since the Unix epoch that the timestamp holds.
-    ## See [std-time.timestamp.unix-milliseconds](../../spec/std/time.md#r-std-time.timestamp.unix-milliseconds).
+    ## Whole milliseconds since the epoch, flooring a smaller fraction.
+    ## See [std-time.timestamp.floor-milliseconds](../../spec/std/time.md#r-std-time.timestamp.floor-milliseconds).
     pub fn unix_milliseconds(self) -> i64:
-        self.millis
+        point_millis(self.seconds, self.nanos)
 
-    ## The time from `earlier` to the timestamp, or `.None` when `earlier` is the later one.
-    ## See [std-time.timestamp.checked-since](../../spec/std/time.md#r-std-time.timestamp.checked-since).
+    ## The distance from `earlier`, or none when reversed or outside Duration's range.
+    ## See [std-time.timestamp.checked-since-nanoseconds](../../spec/std/time.md#r-std-time.timestamp.checked-since-nanoseconds).
     pub fn checked_since(self, earlier: Timestamp) -> Duration?:
-        checked_millis_since(self.millis, earlier.millis)
+        checked_point_since(self.seconds, self.nanos, earlier.seconds, earlier.nanos)
 
-    # Zero when `earlier` is the later one (r-std-time.timestamp.since-saturating).
-    ## The time from `earlier` to the timestamp, or zero when `earlier` is the later one.
-    ## See [std-time.timestamp.since-saturating](../../spec/std/time.md#r-std-time.timestamp.since-saturating).
+    ## The distance from `earlier`, clamped to zero or Duration's maximum.
+    ## See [std-time.timestamp.since-nanoseconds](../../spec/std/time.md#r-std-time.timestamp.since-nanoseconds).
     pub fn since(self, earlier: Timestamp) -> Duration:
-        millis_since(self.millis, earlier.millis)
+        point_since(self.seconds, self.nanos, earlier.seconds, earlier.nanos)
 
-    ## Moves forward by a duration, returning none outside the signed millisecond range.
-    ## See [std-time.timestamp.checked-add](../../spec/std/time.md#r-std-time.timestamp.checked-add).
+    ## Moves forward, returning none only if the seconds field overflows.
+    ## See [std-time.timestamp.checked-add.seconds-domain](../../spec/std/time.md#r-std-time.timestamp.checked-add.seconds-domain).
     pub fn checked_add(self, duration: Duration) -> Timestamp?:
-        self.millis.checked_add(duration.millis).map(fn(millis): Timestamp { millis })
+        checked_point_add(self.seconds, self.nanos, duration)
+            .map(fn(point): Timestamp { seconds: point._0, nanos: point._1 })
 
-    ## Moves backward by a duration, returning none outside the signed millisecond range.
-    ## See [std-time.timestamp.checked-sub](../../spec/std/time.md#r-std-time.timestamp.checked-sub).
+    ## Moves backward, returning none only if the seconds field overflows.
+    ## See [std-time.timestamp.checked-sub.seconds-domain](../../spec/std/time.md#r-std-time.timestamp.checked-sub.seconds-domain).
     pub fn checked_sub(self, duration: Duration) -> Timestamp?:
-        self.millis.checked_sub(duration.millis).map(fn(millis): Timestamp { millis })
+        checked_point_sub(self.seconds, self.nanos, duration)
+            .map(fn(point): Timestamp { seconds: point._0, nanos: point._1 })
 
-    # The UTC calendar date (r-std-time.date.of-timestamp).
     ## The calendar day of the timestamp in UTC.
     ## See [std-time.timestamp.api-checked](../../spec/std/time.md#r-std-time.timestamp.api-checked).
     pub fn date(self) -> Date:
-        civil_from_days(self.days())
+        match date_in_year_range(self.days()):
+            .Ok(date) => date
+            .Err(_) => panic_with("integer-overflow", "timestamp year is outside i32")
 
-    # `YYYY-MM-DDTHH:MM:SSZ`, with `.mmm` before the `Z` when the
-    # milliseconds are not zero (r-std-time.rfc3339.text).
-    ## The timestamp as RFC 3339 text in UTC.
+    ## RFC 3339 text in UTC, preserving fractional precision.
     ## See [std-time.timestamp.api-checked](../../spec/std/time.md#r-std-time.timestamp.api-checked).
     pub fn to_rfc3339(self) -> string:
-        civil := civil_from_days(self.days())
-        let clock = self.millis % 86400000
-        if clock < 0:
-            clock = clock + 86400000
-        let text = civil.to_iso8601()
-        text = (
-            text
+        civil := self.date()
+        clock := positive_remainder(self.seconds, 86400)
+        let text = (
+            civil.to_iso8601()
             + "T"
-            + zero_padded(clock / 3600000, 2)
+            + zero_padded(clock / 3600, 2)
             + ":"
-            + zero_padded(clock / 60000 % 60, 2)
+            + zero_padded(clock / 60 % 60, 2)
             + ":"
-            + zero_padded(clock / 1000 % 60, 2)
+            + zero_padded(clock % 60, 2)
         )
-        if clock % 1000 != 0:
-            text = text + "." + zero_padded(clock % 1000, 3)
+        if self.nanos != 0:
+            let places: usize = 9
+            let fraction = i64(self.nanos)
+            if self.nanos % 1000000 == 0:
+                places = 3
+                fraction /= 1000000
+            else if self.nanos % 1000 == 0:
+                places = 6
+                fraction /= 1000
+            text += "." + zero_padded(fraction, places)
         text + "Z"
 
     ## The timestamp in UTC, using a strftime layout.
@@ -412,34 +560,22 @@ impl Timestamp:
     pub fn format(self, layout: string) -> string:
         self.to_datetime(UtcOffset::utc()).format(layout)
 
-    ## Splits this millisecond timestamp into calendar fields at a fixed offset.
+    ## Splits the timestamp into calendar fields without losing nanoseconds.
     ## See [std-time.datetime.to-datetime](../../spec/std/time.md#r-std-time.datetime.to-datetime).
     pub fn to_datetime(self, offset: UtcOffset) -> DateTime:
         if offset.seconds < -86399 || offset.seconds > 86399:
             panic("invalid UTC offset: ${offset.seconds}")
-        let seconds = self.millis / 1000
-        let fraction = self.millis % 1000
-        if fraction < 0:
-            seconds -= 1
-            fraction += 1000
-        datetime_from_seconds(seconds, u32(fraction) * 1000000, offset)
+        datetime_from_seconds(self.seconds, self.nanos, offset)
 
-    # Whole days since the epoch, rounded toward negative infinity, so the
-    # time of day is never negative. Adjusting the truncated quotient and
-    # remainder, never multiplying back, keeps the most negative timestamp
-    # in range.
     fn days(self) -> i64:
-        let whole = self.millis / 86400000
-        if self.millis % 86400000 < 0:
-            whole = whole - 1
-        whole
+        self.seconds / 86400 - (if self.seconds % 86400 < 0: 1 else: 0)
 
-# Moves the time by the duration, with checked `i64` addition
-# (r-std-time.timestamp.add).
 impl Add[Duration] for Timestamp:
     type Out = Timestamp
     fn add(self, rhs: Duration) -> Timestamp:
-        Timestamp { millis: add_duration_to_point(self.millis, rhs) }
+        match self.checked_add(rhs):
+            .Some(point) => point
+            .None => panic_with("integer-overflow", "timestamp seconds overflow")
 
 # RFC 3339 text, the text `Display` writes (r-std-time.rfc3339.parse).
 impl Parse for Timestamp:
@@ -461,23 +597,23 @@ impl Debug for Timestamp:
     fn debug(&self, out: *mut DebugWriter) -> void:
         out.write(self.to_rfc3339())
 
-# Keep handwritten Eq: deriving Eq alone conflicts with the existing order impls.
+# Keep handwritten Eq/Hash/Ord over the canonical pair.
 impl Eq for Timestamp:
     fn eq(&self, other: &Timestamp) -> bool:
-        self.millis == other.millis
+        self.seconds == other.seconds && self.nanos == other.nanos
 
-# Hash follows the same millisecond value as the handwritten Eq/Ord family.
 impl Hash for Timestamp:
     fn hash[H < Hasher](&self, state: &mut H) -> void:
-        self.millis.hash(state)
+        self.seconds.hash(state)
+        self.nanos.hash(state)
 
 impl PartialOrd for Timestamp:
     fn partial_cmp(&self, other: &Timestamp) -> Ordering?:
-        .Some(self.millis.cmp(&other.millis))
+        .Some(self.cmp(other))
 
 impl Ord for Timestamp:
     fn cmp(&self, other: &Timestamp) -> Ordering:
-        self.millis.cmp(&other.millis)
+        point_order(self.seconds, self.nanos, other.seconds, other.nanos)
 
 # A calendar date in the proleptic Gregorian calendar, with astronomical
 # year numbering: year 0 is 1 BC (spec/std/time.md#dates).
@@ -618,18 +754,20 @@ impl DateTime:
     pub fn parse(text: string, layout: string) -> Result[DateTime, ParseTimeError]:
         parse_datetime(text, layout)
 
-    ## Converts these fields to whole Unix milliseconds, flooring the fraction.
-    ## See [std-time.datetime.floor-milliseconds](../../spec/std/time.md#r-std-time.datetime.floor-milliseconds).
+    ## Converts these fields to a timestamp without losing nanoseconds.
+    ## See [std-time.datetime.timestamp-fraction](../../spec/std/time.md#r-std-time.datetime.timestamp-fraction).
     pub fn to_timestamp(self) -> Result[Timestamp, TimeError]:
         self.validate()?
+        # Every i32 calendar year fits i64 seconds, including the offset.
         day := days_from_civil(i64(self.year), i64(self.month), i64(self.day))
-        millis := (
-            i64(self.hour) * 3600000
-            + i64(self.minute) * 60000
-            + i64(self.second) * 1000
-            + i64(self.nanosecond / 1000000)
+        seconds := (
+            day * 86400
+            + i64(self.hour) * 3600
+            + i64(self.minute) * 60
+            + i64(self.second)
+            - i64(self.offset.seconds)
         )
-        calendar_timestamp(day, millis, self.offset)
+        .Ok(Timestamp { seconds, nanos: self.nanosecond })
 
     ## The weekday of this calendar date, with Monday first.
     ## See [std-time.datetime.weekday](../../spec/std/time.md#r-std-time.datetime.weekday).
@@ -876,32 +1014,6 @@ pub enum TimeError:
     @error("$message")
     Other(message: string)
 
-# Convert a local day and within-day millisecond count after applying an
-# offset. Split first, so neither i64 timestamp endpoint is lost to an
-# intermediate multiplication. Callers choose the fractional precision.
-fn calendar_timestamp(
-    day: i64,
-    local_millis: i64,
-    offset: UtcOffset,
-) -> Result[Timestamp, TimeError]:
-    clock := local_millis - i64(offset.seconds) * 1000
-    utc_day := day + clock / 86400000 - (if clock % 86400000 < 0: 1 else: 0)
-    remainder := positive_remainder(clock, 86400000)
-    minimum := -9223372036854775807 - 1
-    maximum := 9223372036854775807
-    minimum_day := minimum / 86400000 - 1
-    maximum_day := maximum / 86400000
-    minimum_tail := positive_remainder(minimum, 86400000)
-    if utc_day < minimum_day || utc_day > maximum_day:
-        return .Err(.OutOfRange)
-    if utc_day == minimum_day:
-        if remainder < minimum_tail:
-            return .Err(.OutOfRange)
-        return .Ok(Timestamp { millis: minimum + (remainder - minimum_tail) })
-    if utc_day == maximum_day && remainder > maximum % 86400000:
-        return .Err(.OutOfRange)
-    .Ok(Timestamp { millis: utc_day * 86400000 + remainder })
-
 # Hinnant's ISO week computation reduces to a weekday and one year boundary.
 # The year is widened before arithmetic so ISO years just outside i32 still format.
 fn iso_weeks(year: i64) -> i64:
@@ -1033,7 +1145,9 @@ fn datetime_from_seconds(seconds: i64, nanosecond: u32, offset: UtcOffset) -> Da
     local := remainder + i64(offset.seconds)
     local_remainder := positive_remainder(local, 86400)
     local_day := day + local / 86400 - (if local % 86400 < 0: 1 else: 0)
-    date := civil_from_days(local_day)
+    date := match date_in_year_range(local_day):
+        .Ok(date) => date
+        .Err(_) => panic_with("integer-overflow", "timestamp year is outside i32")
     DateTime {
         year: date.year,
         month: u8(date.month),
@@ -1514,8 +1628,8 @@ pub enum ParseTimeError:
     # Duration text: letters after a number that name no unit.
     @error("unknown unit at position $position")
     UnknownUnit(position: usize)
-    # Duration text: a component that is not a whole number of milliseconds.
-    @error("not a whole number of milliseconds at position $position")
+    # Duration text: a component that is not a whole number of nanoseconds.
+    @error("not a whole number of nanoseconds at position $position")
     Inexact(position: usize)
     @error("$message")
     Other(message: string)
@@ -1643,13 +1757,13 @@ fn parse_byte_codes(codes: List[i32]) -> Result[Timestamp, ParseTimeError]:
         index = index + 1
         start := index
         while index < codes.len() && codes[index] >= 48 && codes[index] <= 57:
-            if index - start < 3:
+            if index - start < 9:
                 fraction = fraction * 10 + i64(codes[index] - 48)
             index = index + 1
         if index == start:
             return .Err(rfc3339_mismatch(codes, index))
         let read = index - start
-        while read < 3:
+        while read < 9:
             fraction = fraction * 10
             read = read + 1
     if index >= codes.len():
@@ -1670,7 +1784,7 @@ fn parse_byte_codes(codes: List[i32]) -> Result[Timestamp, ParseTimeError]:
         minutes := rfc3339_value(codes, index + 4, 2)
         if minutes > 59:
             return .Err(ParseTimeError.OutOfRange(index + 4))
-        offset = (hours * 60 + minutes) * 60000
+        offset = (hours * 60 + minutes) * 60
         if zone == 45:
             offset = -offset
         index = index + 6
@@ -1679,105 +1793,108 @@ fn parse_byte_codes(codes: List[i32]) -> Result[Timestamp, ParseTimeError]:
     if index < codes.len():
         return .Err(ParseTimeError.InvalidCharacter(index))
     local := (
-        days_from_civil(parts[0], parts[1], parts[2]) * 86400000
-        + parts[3] * 3600000
-        + parts[4] * 60000
-        + parts[5] * 1000
-        + fraction
+        days_from_civil(parts[0], parts[1], parts[2]) * 86400
+        + parts[3] * 3600
+        + parts[4] * 60
+        + parts[5]
     )
-    .Ok(Timestamp { millis: local - offset })
+    .Ok(Timestamp { seconds: local - offset, nanos: u32(fraction) })
 
-# Whole milliseconds since an origin that the provider chooses
-# (r-std-time.instant.decl).
+# A canonical seconds/nanoseconds reading relative to the provider's origin.
 ## A reading of the monotonic clock, for measuring intervals.
-## See [std-time.instant.decl](../../spec/std/time.md#r-std-time.instant.decl).
+## See [std-time.instant.normalized-parts](../../spec/std/time.md#r-std-time.instant.normalized-parts).
 pub struct Instant:
-    millis: i64
+    seconds: i64
+    nanos: u32
 
 impl Instant:
-    ## Returns the instant that holds `millis` milliseconds since the provider's origin.
+    ## Returns the instant `millis` milliseconds from the provider's origin.
     ## See [std-time.instant.api-checked](../../spec/std/time.md#r-std-time.instant.api-checked).
     pub fn from_milliseconds(millis: i64) -> Instant:
-        Instant { millis: millis }
+        point := point_from_millis(millis)
+        Instant { seconds: point._0, nanos: point._1 }
 
-    # The inverse of `from_milliseconds` (r-std-time.instant.as-milliseconds).
+    ## Whole milliseconds from the origin, flooring a smaller fraction.
+    ## See [std-time.instant.floor-milliseconds](../../spec/std/time.md#r-std-time.instant.floor-milliseconds).
     pub fn as_milliseconds(self) -> i64:
-        self.millis
+        point_millis(self.seconds, self.nanos)
 
-    ## The time from `earlier` to the instant, or `.None` when `earlier` is the later one.
+    ## The distance from `earlier`, or none when reversed or outside Duration's range.
     ## See [std-time.instant.checked-since](../../spec/std/time.md#r-std-time.instant.checked-since).
     pub fn checked_since(self, earlier: Instant) -> Duration?:
-        checked_millis_since(self.millis, earlier.millis)
+        checked_point_since(self.seconds, self.nanos, earlier.seconds, earlier.nanos)
 
-    ## The time from `earlier` to the instant, or zero when `earlier` is the later one.
+    ## The distance from `earlier`, clamped to zero or Duration's maximum.
     ## See [std-time.instant.since](../../spec/std/time.md#r-std-time.instant.since).
     pub fn since(self, earlier: Instant) -> Duration:
-        millis_since(self.millis, earlier.millis)
+        point_since(self.seconds, self.nanos, earlier.seconds, earlier.nanos)
 
-    ## Moves forward by a duration, returning none outside the signed millisecond range.
-    ## See [std-time.instant.checked-add](../../spec/std/time.md#r-std-time.instant.checked-add).
+    ## Moves forward, returning none only if the seconds field overflows.
+    ## See [std-time.instant.checked-add.seconds-domain](../../spec/std/time.md#r-std-time.instant.checked-add.seconds-domain).
     pub fn checked_add(self, duration: Duration) -> Instant?:
-        self.millis.checked_add(duration.millis).map(fn(millis): Instant { millis })
+        checked_point_add(self.seconds, self.nanos, duration)
+            .map(fn(point): Instant { seconds: point._0, nanos: point._1 })
 
-    ## Moves backward by a duration, returning none outside the signed millisecond range.
-    ## See [std-time.instant.checked-sub](../../spec/std/time.md#r-std-time.instant.checked-sub).
+    ## Moves backward, returning none only if the seconds field overflows.
+    ## See [std-time.instant.checked-sub.seconds-domain](../../spec/std/time.md#r-std-time.instant.checked-sub.seconds-domain).
     pub fn checked_sub(self, duration: Duration) -> Instant?:
-        self.millis.checked_sub(duration.millis).map(fn(millis): Instant { millis })
+        checked_point_sub(self.seconds, self.nanos, duration)
+            .map(fn(point): Instant { seconds: point._0, nanos: point._1 })
 
 impl Add[Duration] for Instant:
     type Out = Instant
     fn add(self, rhs: Duration) -> Instant:
-        Instant { millis: add_duration_to_point(self.millis, rhs) }
+        match self.checked_add(rhs):
+            .Some(point) => point
+            .None => panic_with("integer-overflow", "instant seconds overflow")
 
 impl Sub[Duration] for Instant:
     type Out = Instant
     fn sub(self, rhs: Duration) -> Instant:
-        # MIN + a nonnegative delay cannot overflow. Check before subtraction
-        # so the same boundary panics in dev and optimizing builds.
-        if self.millis < -9223372036854775808 + rhs.millis:
-            panic_with("integer-overflow", "integer overflow")
-        Instant { millis: self.millis - rhs.millis }
+        match self.checked_sub(rhs):
+            .Some(point) => point
+            .None => panic_with("integer-overflow", "instant seconds overflow")
 
-# The span from `earlier` to `later`, or `.None` when `earlier` is later or
-# the span does not fit in `i64` milliseconds.
-fn checked_millis_since(later: i64, earlier: i64) -> Duration?:
-    if earlier > later:
-        return .None
-    match later.checked_sub(earlier):
-        .Some(span) => .Some(Duration { millis: span })
-        .None => .None
+# Format a signed, possibly wider-than-i64 millisecond number without
+# multiplying all the seconds. Existing whole-millisecond debug text stays.
+# cost: O(output bytes), bounded by the fixed-width seconds and fraction.
+fn point_milliseconds_text(seconds: i64, nanos: u32) -> string:
+    parts := if seconds >= 0:
+        (false, u64(seconds), nanos)
+    else if nanos == 0:
+        (true, u64(-(seconds + 1)) + 1, 0u32)
+    else:
+        (true, u64(-(seconds + 1)), 1000000000u32 - nanos)
+    let text = if parts._1 == 0:
+        "${parts._2 / 1000000}"
+    else:
+        "${parts._1}${zero_padded(i64(parts._2 / 1000000), 3)}"
+    fraction := parts._2 % 1000000
+    if fraction != 0:
+        text += "." + fraction_digits(i64(fraction), 6)
+    if parts._0: "-" + text else: text
 
-# The span from `earlier` to `later`: zero when `earlier` is later, and the
-# longest duration when the span does not fit.
-fn millis_since(later: i64, earlier: i64) -> Duration:
-    if earlier > later:
-        return Duration { millis: 0 }
-    Duration { millis: later.saturating_sub(earlier) }
-
-# An `Instant` debugs as its milliseconds, as `Instant(5ms)`
-# (r-std-format.debug.std-types.time).
-# Keep handwritten Debug: keep the duration/time text instead of structural fields.
+# Keep handwritten Debug: preserve the established millisecond notation.
 impl Debug for Instant:
     fn debug(&self, out: *mut DebugWriter) -> void:
-        out.write("Instant(${self.millis}ms)")
+        out.write("Instant(${point_milliseconds_text(self.seconds, self.nanos)}ms)")
 
-# Keep handwritten Eq: deriving Eq alone conflicts with the existing order impls.
 impl Eq for Instant:
     fn eq(&self, other: &Instant) -> bool:
-        self.millis == other.millis
+        self.seconds == other.seconds && self.nanos == other.nanos
 
-# Hash follows the same millisecond value as the handwritten Eq/Ord family.
 impl Hash for Instant:
     fn hash[H < Hasher](&self, state: &mut H) -> void:
-        self.millis.hash(state)
+        self.seconds.hash(state)
+        self.nanos.hash(state)
 
 impl PartialOrd for Instant:
     fn partial_cmp(&self, other: &Instant) -> Ordering?:
-        .Some(self.millis.cmp(&other.millis))
+        .Some(self.cmp(other))
 
 impl Ord for Instant:
     fn cmp(&self, other: &Instant) -> Ordering:
-        self.millis.cmp(&other.millis)
+        point_order(self.seconds, self.nanos, other.seconds, other.nanos)
 
 # The deterministic `Clock` (spec/std/time.md#manual-clock). Virtual time
 # moves only when every task waits: then it jumps to the earliest pending
@@ -1806,7 +1923,7 @@ pub struct ManualClock:
 # The current time in milliseconds, the pending sleeps, the next start
 # order, and whether the timeline is in `idle_clocks`, with its link.
 struct Timeline:
-    current: i64
+    current: Timestamp
     due: Heap[Due]
     next: u64
     listed: bool
@@ -1816,7 +1933,7 @@ struct Timeline:
 # state. The order is reversed, so `Heap`'s largest is the earliest
 # deadline, and the first started among equal ones.
 struct Due:
-    deadline: i64
+    deadline: Timestamp
     seq: u64
     sleep: *mut Pending
 
@@ -1894,7 +2011,7 @@ impl Timeline:
         false
 
     # Waits until the current time reaches `deadline`.
-    fn wait!(timeline: *mut Timeline, deadline: i64) -> void:
+    fn wait!(timeline: *mut Timeline, deadline: Timestamp) -> void:
         seq := timeline.next
         timeline.next = seq + 1
         cell := wait_cell()
@@ -1916,13 +2033,7 @@ impl ManualClock:
     pub fn new(start: Timestamp) -> *mut ManualClock:
         # Boxed because the returned clock is installed as a provider and advanced later.
         timeline := box(
-            Timeline {
-                current: start.millis,
-                due: Heap::new(),
-                next: 0,
-                listed: false,
-                next_idle: .None,
-            },
+            Timeline { current: start, due: Heap::new(), next: 0, listed: false, next_idle: .None },
         )
         box(ManualClock { timeline: timeline })
 
@@ -1940,19 +2051,19 @@ impl Debug for ManualClock:
 
 impl Clock for ManualClock:
     fn now(self) -> Timestamp:
-        Timestamp::from_unix_milliseconds(self.timeline.current)
+        self.timeline.current
 
-    # The monotonic origin is the Unix epoch (r-std-time.manual.monotonic).
+    # The monotonic origin is the Unix epoch (r-std-time.manual.monotonic-nanoseconds).
     fn monotonic(self) -> Instant:
-        Instant::from_milliseconds(self.timeline.current)
+        Instant { seconds: self.timeline.current.seconds, nanos: self.timeline.current.nanos }
 
     # A zero duration leaves the time as it is and returns at once
     # (r-std-time.manual.sleep.zero). Otherwise the sleep waits until
     # the time reaches its deadline (r-std-time.manual.sleep.idle).
     fn sleep!(&mut self, duration: Duration) -> void:
-        if duration.as_milliseconds() == 0:
+        if duration.is_zero():
             return
-        deadline := add_duration_to_point(self.timeline.current, duration)
+        deadline := self.timeline.current + duration
         Timeline::wait!(self.timeline, deadline)
 
 # `Duration` and `Instant` serialize to every format, and so to the host
@@ -1965,7 +2076,7 @@ impl Serialize for Duration:
         true
 
     fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
-        out.int(self.millis)
+        out.int(self.as_milliseconds())
 
 # Keep handwritten Deserialize: keep the canonical text wire format instead of a field object.
 impl Deserialize for Duration:
@@ -1974,9 +2085,9 @@ impl Deserialize for Duration:
             .Text => read_parsed(input, "Duration")
             _ =>
                 millis := input.int("Duration")?
-                if millis < 0:
+                if millis < 0 || millis > 9223372036854:
                     return .Err(input.invalid("Duration"))
-                .Ok(Duration { millis: millis })
+                .Ok(Duration { nanos: millis * 1000000 })
 
 # Keep handwritten Serialize: keep the canonical text wire format instead of a field object.
 impl Serialize for Timestamp:
@@ -1984,7 +2095,9 @@ impl Serialize for Timestamp:
         true
 
     fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
-        out.text(self.to_rfc3339())
+        out.text(
+            Timestamp { seconds: self.seconds, nanos: self.nanos / 1000000 * 1000000 }.to_rfc3339(),
+        )
 
     fn serialize_field[W < ?Copy & Serializer](
         &self,
@@ -1993,13 +2106,15 @@ impl Serialize for Timestamp:
     ) -> Result[void, W::Error]:
         if facts.find::[UnixSeconds]().is_none():
             return self.serialize(out)
-        millis := self.unix_milliseconds()
-        let seconds = millis / 1000
-        remainder := millis % 1000
-        if remainder >= 500:
-            seconds += 1
-        else if remainder <= -500:
-            seconds -= 1
+        # Keep the existing wire rounding after flooring to milliseconds.
+        fraction := self.nanos / 1000000
+        up := if self.seconds < 0: fraction > 500 else: fraction >= 500
+        seconds := if up:
+            match self.seconds.checked_add(1):
+                .Some(value) => value
+                .None => return .Err(out.invalid("Unix seconds"))
+        else:
+            self.seconds
         out.int(seconds)
 
 # Keep handwritten Deserialize: keep the canonical text wire format instead of a field object.
@@ -2021,30 +2136,67 @@ impl Deserialize for Timestamp:
 # Keep handwritten Serialize: keep the millisecond scalar wire format instead of a field object.
 impl Serialize for Instant:
     fn regular() -> bool:
-        true
+        false
 
     fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
-        out.int(self.millis)
+        match checked_point_millis(self.seconds, self.nanos):
+            .Some(millis) => out.int(millis)
+            .None => .Err(out.invalid("Instant milliseconds"))
 
 # Keep handwritten Deserialize: keep the millisecond scalar wire format instead of a field object.
 impl Deserialize for Instant:
     fn deserialize[R < Deserializer](input: &mut R) -> Result[Instant, R::Error]:
-        .Ok(Instant { millis: input.int("Instant")? })
+        .Ok(Instant::from_milliseconds(input.int("Instant")?))
 
-# A unit's scale: its milliseconds per unit, and how many units make one
-# millisecond (1 for a unit of a millisecond or more).
-fn duration_unit_scale(unit: string) -> (i64, i64)?:
+# Nanoseconds per text unit; hd keeps its existing `min` spelling too.
+fn duration_unit_nanos(unit: string) -> i64?:
     match unit:
-        "h" => .Some((3600000, 1))
-        "m" => .Some((60000, 1))
-        "min" => .Some((60000, 1))
-        "s" => .Some((1000, 1))
-        "ms" => .Some((1, 1))
-        "us" => .Some((1, 1000))
-        "\u{b5}s" => .Some((1, 1000))
-        "\u{3bc}s" => .Some((1, 1000))
-        "ns" => .Some((1, 1000000))
+        "h" => .Some(3600000000000)
+        "m" => .Some(60000000000)
+        "min" => .Some(60000000000)
+        "s" => .Some(1000000000)
+        "ms" => .Some(1000000)
+        "us" => .Some(1000)
+        "\u{b5}s" => .Some(1000)
+        "\u{3bc}s" => .Some(1000)
+        "ns" => .Some(1)
         _ => .None
+
+# A decimal denominator is 2^places * 5^places. After trailing zeros
+# are removed, an exact fraction needs at least one of these prime powers
+# entirely in the unit. Derive the bound from the unit, not an input cap.
+fn unit_factor_count(mut unit: i64, factor: i64) -> usize:
+    let count: usize = 0
+    while unit % factor == 0:
+        unit /= factor
+        count += 1
+    count
+
+fn positive_gcd(mut left: i64, mut right: i64) -> i64:
+    while right != 0:
+        remainder := left % right
+        left = right
+        right = remainder
+    left
+
+# Like num-rational's Ratio::reduce, cancel the denominator before scaling.
+# cost: linear in the component's digits; integer work is bounded by i64's
+# width. The reduced product is below one unit, so it cannot overflow.
+fn duration_fraction(codes: List[i32], first: usize, last: usize, unit: i64) -> i64?:
+    places := last - first
+    if places == 0:
+        return .Some(0)
+    twos := unit_factor_count(unit, 2)
+    fives := unit_factor_count(unit, 5)
+    if places > (if twos > fives: twos else: fives):
+        return .None
+    fraction := rfc3339_value(codes, first, places)
+    denominator := power_of_ten(places)
+    common := positive_gcd(fraction, denominator)
+    reduced := denominator / common
+    if unit % reduced != 0:
+        return .None
+    .Some((fraction / common) * (unit / reduced))
 
 fn power_of_ten(places: usize) -> i64:
     let value: i64 = 1
@@ -2057,7 +2209,7 @@ fn power_of_ten(places: usize) -> i64:
 fn is_digit_code(code: i32) -> bool:
     code >= 48 && code <= 57
 
-# Go's `time.ParseDuration` at millisecond resolution
+# Go-style duration text at nanosecond resolution, retaining hd's exactness rule
 # (r-std-time.duration.parse). A `-` sign is not allowed, as no duration is
 # negative (r-std-time.duration.parse.no-sign).
 fn parse_duration_text(text: string) -> Result[Duration, ParseTimeError]:
@@ -2065,11 +2217,11 @@ fn parse_duration_text(text: string) -> Result[Duration, ParseTimeError]:
     size := codes.len()
     let index: usize = 0
     if index < size && codes[index] == 43:
-        index = index + 1
+        index += 1
     if index >= size:
         return .Err(ParseTimeError.TooShort(size))
     if index + 1 == size && codes[index] == 48:
-        return .Ok(Duration { millis: 0 })
+        return .Ok(Duration { nanos: 0 })
     let limit: i64 = 9223372036854775807
     let total: i64 = 0
     while index < size:
@@ -2082,60 +2234,81 @@ fn parse_duration_text(text: string) -> Result[Duration, ParseTimeError]:
                 overflow = true
             else:
                 whole = whole * 10 + digit
-            index = index + 1
+            index += 1
         if index == start:
             return .Err(ParseTimeError.InvalidCharacter(index))
-        let fraction: i64 = 0
-        let places: usize = 0
-        let inexact = false
+        let first = index
+        let last = index
         if index < size && codes[index] == 46:
-            index = index + 1
-            first := index
+            index += 1
+            first = index
             while index < size && is_digit_code(codes[index]):
-                index = index + 1
+                index += 1
             if index == first:
                 if index >= size:
                     return .Err(ParseTimeError.TooShort(size))
                 return .Err(ParseTimeError.InvalidCharacter(index))
-            let last = index
+            last = index
             while last > first && codes[last - 1] == 48:
-                last = last - 1
-            if last - first > 11:
-                inexact = true
-            else:
-                fraction = rfc3339_value(codes, first, last - first)
-                places = last - first
+                last -= 1
         unit_start := index
         while index < size && !is_digit_code(codes[index]) && codes[index] != 46:
-            index = index + 1
+            index += 1
         if index == unit_start:
             return .Err(ParseTimeError.MissingUnit(index))
-        scale := match duration_unit_scale(text.slice(unit_start, index)):
+        unit := match duration_unit_nanos(text.slice(unit_start, index)):
             .Some(found) => found
             .None => return .Err(ParseTimeError.UnknownUnit(unit_start))
-        if overflow:
+        if overflow || whole > limit / unit:
             return .Err(ParseTimeError.OutOfRange(start))
-        multiplier := scale._0
-        divisor := scale._1
-        let component: i64 = 0
-        if divisor > 1:
-            if inexact || fraction != 0 || whole % divisor != 0:
-                return .Err(ParseTimeError.Inexact(start))
-            component = whole / divisor
-        else:
-            if inexact:
-                return .Err(ParseTimeError.Inexact(start))
-            scaled := fraction * multiplier
-            scale_down := power_of_ten(places)
-            if scaled % scale_down != 0:
-                return .Err(ParseTimeError.Inexact(start))
-            if whole > limit / multiplier:
-                return .Err(ParseTimeError.OutOfRange(start))
-            part := scaled / scale_down
-            if whole * multiplier > limit - part:
-                return .Err(ParseTimeError.OutOfRange(start))
-            component = whole * multiplier + part
+        part := match duration_fraction(codes, first, last, unit):
+            .Some(part) => part
+            .None => return .Err(ParseTimeError.Inexact(start))
+        if whole * unit > limit - part:
+            return .Err(ParseTimeError.OutOfRange(start))
+        component := whole * unit + part
         if component > limit - total:
             return .Err(ParseTimeError.OutOfRange(start))
-        total = total + component
-    .Ok(Duration { millis: total })
+        total += component
+    .Ok(Duration { nanos: total })
+
+tests:
+    it("point arithmetic carries and borrows at both signed seconds endpoints", fn():
+        maximum := Timestamp { seconds: 9223372036854775807, nanos: 999999999 }
+        minimum := Timestamp { seconds: -9223372036854775808, nanos: 0 }
+        assert(maximum.checked_add(Duration::from_nanos(1)).is_none(), reason="seconds overflow")
+        assert(minimum.checked_sub(Duration::from_nanos(1)).is_none(), reason="seconds underflow")
+        before := maximum.checked_sub(Duration::from_nanos(1)).unwrap()
+        after := minimum.checked_add(Duration::from_nanos(1)).unwrap()
+        assert(
+            before.checked_add(Duration::from_nanos(1)) == .Some(maximum),
+            reason="maximum round trip",
+        )
+        assert(
+            after.checked_sub(Duration::from_nanos(1)) == .Some(minimum),
+            reason="minimum round trip",
+        )
+        assert(
+            Timestamp { seconds: -1, nanos: 999999999 }.checked_add(Duration::from_nanos(1))
+            == .Some(Timestamp { seconds: 0, nanos: 0 }),
+            reason="epoch carry",
+        )
+        assert(
+            Timestamp { seconds: 0, nanos: 0 }.checked_sub(Duration::from_nanos(1))
+            == .Some(Timestamp { seconds: -1, nanos: 999999999 }),
+            reason="epoch borrow",
+        )
+        top := Instant { seconds: maximum.seconds, nanos: maximum.nanos }
+        bottom := Instant { seconds: minimum.seconds, nanos: minimum.nanos }
+        assert(top.checked_add(Duration::from_nanos(1)).is_none(), reason="Instant overflow")
+        assert(bottom.checked_sub(Duration::from_nanos(1)).is_none(), reason="Instant underflow")
+    )
+
+    it("manual sleep reaches the signed seconds boundary", fn!():
+        clock := ManualClock::new(Timestamp { seconds: 9223372036854775807, nanos: 999999998 })
+        clock.sleep!(Duration::from_nanos(1))
+        assert(
+            clock.now() == Timestamp { seconds: 9223372036854775807, nanos: 999999999 },
+            reason="last nanosecond",
+        )
+    )

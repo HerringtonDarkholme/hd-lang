@@ -2270,6 +2270,7 @@ const STD_RT_TESTS: &[(&str, &str)] = &[
         include_str!("../../../lib/std/float_text_internal.hd"),
     ),
     ("testing.hd", include_str!("../../../lib/std/testing.hd")),
+    ("time.hd", include_str!("../../../lib/std/time.hd")),
     (
         "testing/engine.hd",
         include_str!("../../../lib/std/testing/engine.hd"),
@@ -2437,6 +2438,8 @@ fn std_runtime_modules_pass_their_hd_tests_on_the_linear_backend() {
                 "std/hash.md#r-std-hash.adler32.value"
             } else if *path == "float_text_internal.hd" {
                 "std/num.md#r-std-num.parse.float64-round-trip"
+            } else if *path == "time.hd" {
+                "std/time.md#r-std-time.timestamp.normalized-parts"
             } else if *path == "testing.hd" {
                 "std/testing.md#r-std-testing.choices.node-key"
             } else if *path == "testing/engine.hd" {

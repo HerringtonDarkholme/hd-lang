@@ -1,0 +1,34 @@
+# @dump: wat stdout
+# @build: v8 | v8 checked | v8 release
+# @helper: std/time/impl Duration.from_secs_f64
+# @helper: std/time/checked_point_add
+# @helper: std/time/checked_point_sub
+# @helper: std/time/duration_fraction
+# expected: fixed-width floating and point conversions; exact decimal scaling cancels its denominator before multiplication.
+use std.testing.assert_equal
+use std.time.{Duration, Timestamp}
+use std.text.Parse
+
+pub fn moved(point: Timestamp, delay: Duration) -> Timestamp:
+    point.checked_add(delay).unwrap().checked_sub(delay).unwrap()
+
+pub fn parsed(text: string) -> i64:
+    Duration::parse(text).unwrap().as_nanos()
+
+pub fn main() -> void:
+    value := Duration::from_nanos(3123456789)
+    assert_equal(Duration::from_micros(9223372036854775).as_nanos(), 9223372036854775000)
+    assert_equal(value.as_milliseconds(), 3123)
+    assert_equal(value.as_micros(), 3123456)
+    assert_equal(value.as_nanos(), 3123456789)
+    assert_equal(value.subsec_millis(), 123u32)
+    assert_equal(value.subsec_micros(), 123456u32)
+    assert_equal(value.subsec_nanos(), 123456789u32)
+    assert_equal(Duration::from_micros(123).as_nanos(), 123000)
+    assert_equal(value.is_zero(), false)
+    assert_equal(Duration::from_nanos(0).is_zero(), true)
+    assert_equal(Duration::seconds(3).mul_f64(0.5).as_nanos(), 1500000000)
+    assert_equal(Duration::seconds(7).div_f64(4.0).as_nanos(), 1750000000)
+    start := Timestamp::from_unix_milliseconds(1)
+    assert_equal(moved(start, Duration::from_nanos(999999)), start)
+    assert_equal(parsed("0.0000000000025h"), 9)

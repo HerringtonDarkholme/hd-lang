@@ -115,9 +115,18 @@ mod tests {
         );
         round_trip(
             &Entry {
-                changed: Some(hd_run_wasmtime::internals::abi::Timestamp { millis: -123 }),
-                accessed: Some(hd_run_wasmtime::internals::abi::Timestamp { millis: -1 }),
-                created: Some(hd_run_wasmtime::internals::abi::Timestamp { millis: 0 }),
+                changed: Some(hd_run_wasmtime::internals::abi::Timestamp {
+                    seconds: -123,
+                    nanos: 0,
+                }),
+                accessed: Some(hd_run_wasmtime::internals::abi::Timestamp {
+                    seconds: -1,
+                    nanos: 0,
+                }),
+                created: Some(hd_run_wasmtime::internals::abi::Timestamp {
+                    seconds: 0,
+                    nanos: 0,
+                }),
                 readonly: true,
                 file_id: Some(hd_run_wasmtime::internals::abi::FileId {
                     volume: 7,
@@ -127,11 +136,15 @@ mod tests {
                 name: "t".into(),
                 kind: EntryKind::File,
                 size: 3,
-                modified: Some(hd_run_wasmtime::internals::abi::Timestamp { millis: -1 }),
+                modified: Some(hd_run_wasmtime::internals::abi::Timestamp {
+                    seconds: -1,
+                    nanos: 0,
+                }),
                 mode: Some(0o755),
             },
             &[
-                1, b't', 0, 3, 1, 1, 1, 0xed, 0x03, 1, b't', 1, 0xf5, 1, 1, 7, 9, 1, 1, 1, 0, 1,
+                1, b't', 0, 3, 1, 1, 0, 1, 0xed, 0x03, 1, b't', 1, 0xf5, 1, 0, 1, 7, 9, 1, 1, 0, 1,
+                0, 0, 1,
             ],
         );
         round_trip(

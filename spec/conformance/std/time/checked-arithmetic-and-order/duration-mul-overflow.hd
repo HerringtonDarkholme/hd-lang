@@ -1,5 +1,5 @@
 # test: duration mul overflow panics in every compilation mode
-# Spec std/time: std-time.duration.mul-overflow.
+# Spec std/time: std-time.duration.mul-overflow.nanoseconds.
 use std.time.Duration
 
 fn invalid(value: Duration) -> Duration:
@@ -7,4 +7,4 @@ fn invalid(value: Duration) -> Duration:
 
 tests:
     it("duration mul overflow"):
-        _ := invalid(Duration::milliseconds(9223372036854775807))
+        _ := invalid(Duration::from_nanos(9223372036854775807))

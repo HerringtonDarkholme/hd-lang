@@ -255,7 +255,7 @@ mod tests {
         let (second, second_dropped) = pending_task();
         r.offload(first).expect("offloads");
         r.offload(second).expect("offloads");
-        r.sleep(60_000);
+        r.sleep(60_000_000_000);
         assert!(r.drop_all().is_empty(), "no task delivered");
         assert!(!r.waiting(), "nothing pending");
         assert!(eventually(&first_dropped) && eventually(&second_dropped));

@@ -1,5 +1,5 @@
-# test: Duration addition whose milliseconds do not fit in i64 panics with integer-overflow, in every build
-# Spec std/time Duration Arithmetic: std-time.duration.add-overflow (DURATION-OPS; task #221).
+# test: Duration addition whose nanoseconds do not fit in i64 panics with integer-overflow, in every build
+# Spec std/time Duration Arithmetic: std-time.duration.add-overflow.nanoseconds (DURATION-OPS; task #221).
 use std.time.{Duration, ms}
 
 fn past_the_end(limit: Duration) -> Duration:
@@ -7,4 +7,4 @@ fn past_the_end(limit: Duration) -> Duration:
 
 tests:
     it("overflows past the largest duration"):
-        _ := past_the_end(Duration::milliseconds(9_223_372_036_854_775_807))
+        _ := past_the_end(Duration::from_nanos(9_223_372_036_854_775_807))

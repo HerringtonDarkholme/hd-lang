@@ -1,0 +1,6 @@
+# test: micros overflow
+# Spec std/time: std-time.duration.small-constructor-panics.
+use std.time.Duration
+
+pub fn main() -> void:
+    _ := Duration::from_micros(9223372036854776) # panic: integer-overflow

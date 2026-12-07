@@ -16,7 +16,7 @@ function scalarGuest(imports: WebAssembly.Imports): WebAssembly.Exports {
   const methods = new Enc().leb(3);
   methods.str("hd:TestRunner").str("row").leb(0).leb(0);
   methods.str("hd:TestRunner").str("report_timeout").leb(0).leb(1);
-  methods.str("hd:Clock").str("now").leb(0).leb(2);
+  methods.str("hd:Random").str("next_u64").leb(0).leb(2);
   const exports = new Enc().leb(3);
   exports.str("row").leb(0).leb(0);
   exports.str("timeout").leb(0).leb(1);
@@ -81,14 +81,14 @@ for (const count of [1000, 10000]) {
       {},
       {
         providers: () => ({
-          traits: { "hd:TestRunner": { row, report_timeout }, "hd:Clock": { now } },
+          traits: { "hd:TestRunner": { row, report_timeout }, "hd:Random": { next_u64: now } },
         }),
       },
     );
     context.after(() => host.close());
     assert.equal(host.imports["hd:TestRunner"].row, row);
     assert.equal(host.imports["hd:TestRunner"].report_timeout, report_timeout);
-    assert.equal(host.imports["hd:Clock"].now, now);
+    assert.equal(host.imports["hd:Random"].next_u64, now);
     const guest = scalarGuest(host.imports);
     const runRow = guest.row as (value: number) => number;
     const timeout = guest.timeout as (value: bigint) => void;
@@ -128,7 +128,7 @@ for (const count of [1000, 10000]) {
         assert.equal(scans(), (i + 1) * 3);
         assert.equal(host.imports["hd:Clock"], clock);
         assert.equal(scans(), (i + 1) * 3);
-        assert.equal(typeof clock.now(), "bigint");
+        assert.equal(typeof clock.now, "function");
       } finally {
         host.close();
       }
@@ -167,7 +167,7 @@ test("materialized ABI namespaces remain replaceable and isolated per host", () 
     assert.notEqual(first.imports["hd:Random"], second.imports["hd:Random"]);
     assert.notEqual(first.core.st, second.core.st);
     const replacement = { now: () => 44n };
-    first.imports["hd:Clock"].now();
+    assert.equal(typeof first.imports["hd:Clock"].now, "function");
     first.imports["hd:Clock"] = replacement;
     assert.equal(first.imports["hd:Clock"], replacement);
     assert.notEqual(second.imports["hd:Clock"], replacement);

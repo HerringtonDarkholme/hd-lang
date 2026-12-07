@@ -90,7 +90,7 @@ fn end(value: &abi::RequestEnd) -> RequestEnd {
     }
 }
 fn duration(value: &abi::Duration) -> Duration {
-    Duration::from_millis(u64::try_from(value.millis).unwrap_or(0))
+    Duration::from_nanos(u64::try_from(value.nanos).unwrap_or(0))
 }
 fn incoming(value: WireIncoming) -> abi::WireIncoming {
     let method = match value.request.method.as_str() {
@@ -127,7 +127,7 @@ fn incoming(value: WireIncoming) -> abi::WireIncoming {
         more: value.more,
         client_address: value.client_address,
         budget: abi::Duration {
-            millis: i64::try_from(value.budget.as_millis()).unwrap_or(i64::MAX),
+            nanos: i64::try_from(value.budget.as_nanos()).unwrap_or(i64::MAX),
         },
         scoped: false,
     }
@@ -244,7 +244,7 @@ pub(crate) fn call(
             &limits.drain,
         ]
         .iter()
-        .any(|d| d.millis < 0)
+        .any(|d| d.nanos < 0)
         {
             return Ret::ready(encode(&Err::<(), _>(abi::ServerError::Other {
                 message: "invalid server limits".into(),

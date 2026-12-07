@@ -1,5 +1,5 @@
 # test: ManualClock's sleep! returns at once and advances now() and monotonic(), through $.with and directly; a zero sleep leaves the time
-# Spec std/time Manual Clock: std-time.manual.new-ref, std-time.manual.now, std-time.manual.monotonic, std-time.manual.sleep.deadline, std-time.manual.sleep.zero, and std-time.manual.reads (STDLIB decisions 4 and 10; task #220; SLEEP-NEGATIVE, task #223).
+# Spec std/time Manual Clock: std-time.manual.new-ref, std-time.manual.now, std-time.manual.monotonic-nanoseconds, std-time.manual.sleep.deadline, std-time.manual.sleep.zero, and std-time.manual.reads (STDLIB decisions 4 and 10; task #220; SLEEP-NEGATIVE, task #223).
 use std.time.{Clock, Duration, Instant, ManualClock, Timestamp, ms, s}
 
 fn wait_twice!() -> Timestamp $ Clock:
@@ -60,5 +60,5 @@ tests:
 
     it("allows a largest duration from the minimum timestamp"):
         clock := ManualClock::new(Timestamp::from_unix_milliseconds(-9223372036854775807 - 1))
-        clock.sleep!(Duration::milliseconds(9223372036854775807))
-        assert_equal(clock.now().unix_milliseconds(), -1)
+        clock.sleep!(Duration::from_nanos(9223372036854775807))
+        assert_equal(clock.now().unix_milliseconds(), -9223362813482738954)

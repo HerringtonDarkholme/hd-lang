@@ -111,7 +111,7 @@
             local.get $t1
             i32.load $heap
             local.set $n
-            i32.const 692 ;; &"k"
+            i32.const 724 ;; &"k"
             i32.const 1
             local.get $n
             call $"impl string.repeat"
@@ -796,7 +796,7 @@
                 i32.const 0
                 local.set $provider0
                 local.get $provider1
-                i32.const 648 ;; &vtable[rt:dyn_trap, rt:drive]
+                i32.const 680 ;; &vtable[rt:dyn_trap, rt:drive]
                 local.set $provider0
                 local.set $provider0.vtable
                 i32.const 0
@@ -1057,7 +1057,7 @@
                   br 0
                 end
               end
-              i32.const 693 ;; &" "
+              i32.const 725 ;; &" "
               i32.const 1
               local.set $offset
               local.set $width
@@ -2470,7 +2470,7 @@
             local.get $t1
             i32.load $heap offset=8
             local.set $sizer.0
-            i32.const 694 ;; &"v"
+            i32.const 726 ;; &"v"
             i32.const 1
             local.get $sizer.0
             call $"impl string.repeat"

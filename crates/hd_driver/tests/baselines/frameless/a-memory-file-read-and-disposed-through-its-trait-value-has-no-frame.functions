@@ -199,10 +199,12 @@ rt:new/class-1
 rt:new/class-3
 rt:new/class-4
 rt:new/class-5
+rt:new/class-6
 rt:alloc_class/1
 rt:alloc_class/3
 rt:alloc_class/4
 rt:alloc_class/5
+rt:alloc_class/6
 rt:free_class
 rt:free_class_loaded
 rt:str
@@ -232,11 +234,13 @@ rt:map_table#1
 rt:map_table#2
 rt:map_table#3
 rt:map_table#4
+rt:map_table#5
 rt:drop_entries#0
 rt:drop_entries#1
 rt:drop_entries#2
 rt:drop_entries#3
 rt:drop_entries#4
+rt:drop_entries#5
 rt:map_hash#0
 rt:map_hash#1
 rt:map_find#0
@@ -465,10 +469,12 @@ rt:new/class-1
 rt:new/class-3
 rt:new/class-4
 rt:new/class-5
+rt:new/class-6
 rt:alloc_class/1
 rt:alloc_class/3
 rt:alloc_class/4
 rt:alloc_class/5
+rt:alloc_class/6
 rt:free_class
 rt:free_class_loaded
 rt:str
@@ -499,6 +505,7 @@ rt:map_table#1
 rt:map_table#2
 rt:map_table#3
 rt:map_table#4
+rt:map_table#5
 rt:drop_entries#0
 rt:drop_entries#1
 rt:drop_entries#2

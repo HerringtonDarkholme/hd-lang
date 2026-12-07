@@ -1,5 +1,5 @@
 # test: Duration adds and subtracts milliseconds, and a Timestamp plus a Duration is a later Timestamp
-# Spec std/time Duration Arithmetic: std-time.duration.add, std-time.duration.sub-difference, std-time.timestamp.add (DURATION-OPS; task #221).
+# Spec std/time Duration Arithmetic: std-time.duration.add.nanoseconds, std-time.duration.sub-difference.nanoseconds, std-time.timestamp.add-nanoseconds (DURATION-OPS; task #221).
 use std.time.{Duration, Timestamp, minutes, ms, s}
 
 fn total(first: Duration, second: Duration) -> Duration:
@@ -27,4 +27,4 @@ tests:
             (low + Duration::milliseconds(0)).unix_milliseconds(),
             -9223372036854775807 - 1,
         )
-        assert_equal((low + Duration::milliseconds(9223372036854775807)).unix_milliseconds(), -1)
+        assert_equal((low + Duration::milliseconds(1)).unix_milliseconds(), -9223372036854775807)

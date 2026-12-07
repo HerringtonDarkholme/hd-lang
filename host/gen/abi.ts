@@ -135,7 +135,7 @@ export const Datagram = data({
   port: unsigned,
 });
 export const Duration = data({
-  millis: signed64,
+  nanos: signed64,
 });
 export const PropertySpec = data({
   cases: unsigned,
@@ -187,7 +187,8 @@ export const EntryKind = variants({
   Other: {},
 });
 export const Timestamp = data({
-  millis: signed64,
+  seconds: signed64,
+  nanos: unsigned,
 });
 export const FileId = data({
   volume: unsigned64,
@@ -230,6 +231,10 @@ export const HostError = variants({
   Missing: { name: str },
 });
 export const Http = handle;
+export const Instant = data({
+  seconds: signed64,
+  nanos: unsigned,
+});
 export const IoError = variants({
   Closed: {},
   NotGranted: { subject: str },
@@ -413,8 +418,8 @@ export const METHODS = {
     "StdinHandle.read": method("may", null, ["i32", "i32"], result(bytes, IoError)),
   },
   "hd:Clock": {
-    now: method("never", null, [], "i64"),
-    monotonic: method("never", null, [], "i64"),
+    now: method("never", null, [], Timestamp),
+    monotonic: method("never", null, [], Instant),
     sleep: method("may", null, ["i64"], "void"),
   },
   "hd:FsRead": {
@@ -484,8 +489,8 @@ export const METHODS = {
     clock: method("never", null, [RequestId], Clock),
     console: method("never", null, [RequestId], Console),
     "Http.send": method("may", "host", ["i32", WireRequest], result(WireResponse, WireHttpError)),
-    "Clock.now": method("never", null, ["i32"], "i64"),
-    "Clock.monotonic": method("never", null, ["i32"], "i64"),
+    "Clock.now": method("never", null, ["i32"], Timestamp),
+    "Clock.monotonic": method("never", null, ["i32"], Instant),
     "Clock.sleep": method("may", null, ["i32", "i64"], "void"),
     "Console.write_sync": method("never", null, ["i32", str], result(unit, ConsoleError)),
     "Console.write_error_sync": method("never", null, ["i32", str], result(unit, ConsoleError)),

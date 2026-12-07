@@ -14,10 +14,10 @@ import { Enc } from "./wire.ts";
 
 const LIMITS = {
   concurrency: 1,
-  deadline: { millis: 1000n },
-  cleanup: { millis: 100n },
-  after: { millis: 1000n },
-  drain: { millis: 1000n },
+  deadline: { nanos: 1000000000n },
+  cleanup: { nanos: 100000000n },
+  after: { nanos: 1000000000n },
+  drain: { nanos: 1000000000n },
   body: 1024,
   headers: 1024,
 };
@@ -62,8 +62,8 @@ test("server binding exposes exactly the registered ABI and ordinary default han
     Object.keys(METHODS["hd:HttpServer"]).sort(),
   );
   assert.equal(binding.provider.clock(), 1);
-  assert.equal(typeof binding.provider["Clock.now"](1), "bigint");
-  assert.equal(typeof binding.provider["Clock.monotonic"](1), "bigint");
+  assert.equal(typeof binding.provider["Clock.now"](1), "object");
+  assert.equal(typeof binding.provider["Clock.monotonic"](1), "object");
   assert.equal(binding.provider.client(), 1);
   assert.equal(binding.provider.console(), 1);
   assert.equal(binding.provider["Console.stdout"](1), 1);
@@ -175,7 +175,7 @@ test("server binding encodes Expired and preserves checked-delivery ownership", 
       },
       more: false,
       client_address: "127.0.0.1",
-      budget: { millis: 20n },
+      budget: { nanos: 20000000n },
       scoped: false,
     },
   };

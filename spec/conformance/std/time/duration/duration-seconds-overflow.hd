@@ -1,5 +1,5 @@
 # test: Duration::seconds whose milliseconds do not fit in i64 panics with integer-overflow, so no count wraps to a negative duration
-# Spec std/time Duration: std-time.duration.seconds-overflow, std-time.duration.non-negative.
+# Spec std/time Duration: std-time.duration.constructor-overflow, std-time.duration.non-negative.
 use std.time.Duration
 use std.testing.assert_equal
 

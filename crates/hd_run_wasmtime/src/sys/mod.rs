@@ -24,8 +24,8 @@ pub(crate) fn call(
     params: &[Val],
 ) -> wasmtime::Result<Ret> {
     Ok(match method.id {
-        Id::ClockNow => clock::now(),
-        Id::ClockMonotonic => clock::monotonic(),
+        Id::ClockNow => clock::now()?,
+        Id::ClockMonotonic => clock::monotonic()?,
         Id::ClockSleep => clock::sleep(finish, caller, params)?,
         Id::SignalsWait => signals::wait(finish, caller, params)?,
         Id::RandomNextU64 => {

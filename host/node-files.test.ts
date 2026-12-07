@@ -1,3 +1,5 @@
+import { pointNanos, timePoint } from "./time.ts";
+import type { TimePoint } from "./time.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -799,18 +801,24 @@ test("metadata change time survives a backdated modification time", (testContext
   const read = fileOperations["hd:FsRead"];
   type Entry = {
     path: string;
-    modified: { millis: bigint } | null;
-    changed: { millis: bigint } | null;
+    modified: TimePoint | null;
+    changed: TimePoint | null;
   };
   for (const method of ["stat", "lstat"] as const) {
     const result = read[method]!(path) as { value: Entry };
     const metadata = (method === "stat" ? statSync : lstatSync)(path, { bigint: true });
-    assert.deepEqual(result.value.modified, { millis: metadata.mtimeNs / 1_000_000n });
+    assert.deepEqual(
+      result.value.modified,
+      timePoint((metadata.mtimeNs / 1_000_000n) * 1_000_000n),
+    );
     if (process.platform === "win32") {
       assert.equal(result.value.changed, null);
     } else {
-      assert.deepEqual(result.value.changed, { millis: metadata.ctimeNs / 1_000_000n });
-      assert(result.value.changed!.millis > result.value.modified!.millis);
+      assert.deepEqual(
+        result.value.changed,
+        timePoint((metadata.ctimeNs / 1_000_000n) * 1_000_000n),
+      );
+      assert(pointNanos(result.value.changed!) > pointNanos(result.value.modified!));
     }
   }
   const listed = (read.list_dir(root) as { value: Entry[] }).value;
@@ -818,19 +826,22 @@ test("metadata change time survives a backdated modification time", (testContext
     listed[0]!.changed,
     process.platform === "win32"
       ? null
-      : { millis: statSync(path, { bigint: true }).ctimeNs / 1_000_000n },
+      : timePoint((statSync(path, { bigint: true }).ctimeNs / 1_000_000n) * 1_000_000n),
   );
 });
 
-test("metadata change timestamps use ctime, signed truncation and optional range", () => {
+test("metadata change timestamps use ctime, normalized signed precision and optional range", () => {
   const metadata = statSync(fileURLToPath(import.meta.url), { bigint: true });
   for (const [nanos, expected] of [
-    [123_456_789_000n, { millis: 123456n }],
-    [-1n, { millis: 0n }],
-    [-1_500_000_000n, { millis: -1500n }],
-    [9_223_372_036_854_775_807_999_999n, { millis: 9_223_372_036_854_775_807n }],
-    [9_223_372_036_854_775_808_000_000n, null],
-    [-9_223_372_036_854_775_809_000_000n, null],
+    [123_456_789_000n, { seconds: 123n, nanos: 456_000_000 }],
+    [-1n, { seconds: 0n, nanos: 0 }],
+    [-1_500_000_000n, { seconds: -2n, nanos: 500_000_000 }],
+    [
+      9_223_372_036_854_775_807_999_999_999n,
+      { seconds: 9_223_372_036_854_775_807n, nanos: 999_000_000 },
+    ],
+    [9_223_372_036_854_775_808_000_000_000n, null],
+    [-9_223_372_036_854_775_808_001_000_000n, null],
     [undefined, null],
   ] as const) {
     const value = entry("test", {
@@ -843,7 +854,7 @@ test("metadata change timestamps use ctime, signed truncation and optional range
       isDirectory: () => false,
     } as unknown as typeof metadata);
     assert.deepEqual(value.changed, process.platform === "win32" ? null : expected);
-    assert.deepEqual(value.modified, { millis: 42n });
+    assert.deepEqual(value.modified, timePoint(42000000n));
   }
 });
 
@@ -1004,11 +1015,11 @@ test("creation metadata never substitutes ctime or an ambiguous fallback", () =>
   const metadata = statSync(fileURLToPath(import.meta.url), { bigint: true });
   const native = ["win32", "darwin", "freebsd", "netbsd"].includes(process.platform);
   for (const [birth, changed, expected] of [
-    [42_000_000n, 99_000_000n, { millis: 42n }],
-    [42_000_000n, 42_000_000n, native ? { millis: 42n } : null],
-    [0n, 99_000_000n, native ? { millis: 0n } : null],
+    [42_000_000n, 99_000_000n, timePoint(42000000n)],
+    [42_000_000n, 42_000_000n, native ? timePoint(42000000n) : null],
+    [0n, 99_000_000n, native ? timePoint(0n) : null],
     [undefined, 99_000_000n, null],
-    [9_223_372_036_854_775_808_000_000n, 99_000_000n, null],
+    [9_223_372_036_854_775_808_000_000_000n, 99_000_000n, null],
   ] as const) {
     const value = entry("file", {
       ...metadata,
@@ -1024,12 +1035,12 @@ test("file time conversion keeps whole milliseconds and rejects loss before chan
   const root = fixture(context, { file: "seed" });
   const fd = openSync(join(root, "file"), "r+");
   context.after(() => closeSync(fd));
-  for (const millis of [0n, 1n, 1230n, -1n, -1230n, 1_700_000_000_123n]) {
+  for (const millis of [0n, 1n, 1230n, -1n, -1230n, 1_700_000_000_123n, -1_700_000_000_123n]) {
     assert.equal(typeof fileTimeSeconds(millis), "string");
     assert.deepEqual(
       controlOpen(fd, "set_times", 0n, {
-        accessed: { millis },
-        modified: { millis },
+        accessed: timePoint(millis * 1_000_000n),
+        modified: timePoint(millis * 1_000_000n),
       }),
       Ok(undefined),
     );
@@ -1042,8 +1053,8 @@ test("file time conversion keeps whole milliseconds and rejects loss before chan
     for (const accessedInvalid of [false, true]) {
       const before = fstatSync(fd, { bigint: true });
       const result = controlOpen(fd, "set_times", 0n, {
-        accessed: { millis: accessedInvalid ? invalid : 42n },
-        modified: { millis: accessedInvalid ? 42n : invalid },
+        accessed: timePoint((accessedInvalid ? invalid : 42n) * 1_000_000n),
+        modified: timePoint((accessedInvalid ? 42n : invalid) * 1_000_000n),
       });
       assert.equal(result.ok, false);
       const after = fstatSync(fd, { bigint: true });

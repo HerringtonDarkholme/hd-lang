@@ -91,7 +91,7 @@
             local.get $t1
             i32.load $heap
             local.set $n
-            i32.const 592 ;; &"x"
+            i32.const 624 ;; &"x"
             i32.const 1
             local.get $n
             call $"impl string.repeat"

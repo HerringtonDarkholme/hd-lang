@@ -315,9 +315,9 @@ impl Reactor {
         h
     }
 
-    /// A sleep of `ms` milliseconds.
-    pub fn sleep(&mut self, ms: i64) -> i32 {
-        self.start(Some(now_ns() + i128::from(ms) * NS_PER_MS), Work::Timer)
+    /// A sleep of `nanos` nanoseconds.
+    pub fn sleep(&mut self, nanos: i64) -> i32 {
+        self.start(Some(now_ns() + i128::from(nanos)), Work::Timer)
     }
 
     /// A `disposed-file` `open!` or `read!`: each completes at once, and

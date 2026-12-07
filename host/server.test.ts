@@ -14,10 +14,10 @@ import type { ServerLimits, ServerResult, WireIncoming, WireHead } from "./serve
 
 const limits: ServerLimits = {
   concurrency: 2,
-  deadline: { millis: 20_000n },
-  cleanup: { millis: 100n },
-  after: { millis: 30_000n },
-  drain: { millis: 10_000n },
+  deadline: { nanos: 20000000000n },
+  cleanup: { nanos: 100000000n },
+  after: { nanos: 30000000000n },
+  drain: { nanos: 10000000000n },
   body: 1024,
   headers: 65536,
 };
@@ -353,7 +353,10 @@ test(
   "deadline sends 504 and cleanup backstop abandons only its own generation",
   { timeout: 5000 },
   async (text) => {
-    const provider = await server(text, { deadline: { millis: 50n }, cleanup: { millis: 5n } });
+    const provider = await server(text, {
+      deadline: { nanos: 50000000n },
+      cleanup: { nanos: 5000000n },
+    });
     const tick = clock(text);
     const call = request(provider);
     const job = await incoming(provider, call);
@@ -394,7 +397,7 @@ test(
   "drain timeout cancels admitted handlers and permits bounded cleanup",
   { timeout: 5000 },
   async (text) => {
-    const provider = await server(text, { drain: { millis: 20n } });
+    const provider = await server(text, { drain: { nanos: 20000000n } });
     const tick = clock(text);
     const call = request(provider);
     const job = await incoming(provider, call);
@@ -533,7 +536,7 @@ test(
   "after-response budget cancels remaining work while keeping the sent response",
   { timeout: 5000 },
   async (text) => {
-    const provider = await server(text, { after: { millis: 25n } });
+    const provider = await server(text, { after: { nanos: 25000000n } });
     const tick = clock(text);
     const call = request(provider);
     const job = await incoming(provider, call);
@@ -699,7 +702,7 @@ test(
   `;
     // Keep BigInt wire durations in the child rather than JSON's numbers.
     const source =
-      script.replace(/"millis":(\d+)/g, '"millis":$1n') +
+      script.replace(/"nanos":(\d+)/g, '"nanos":$1n') +
       `
     if (!started.ok) throw new Error("listen failed");
     process.once("SIGTERM", () => console.log(JSON.stringify({ event: "stopping" })));
@@ -766,8 +769,8 @@ test(
   async (text) => {
     const provider = await server(text, {
       body: 0,
-      deadline: { millis: 50n },
-      cleanup: { millis: 5n },
+      deadline: { nanos: 50000000n },
+      cleanup: { nanos: 5000000n },
     });
     const tick = clock(text);
     const accepted = provider.accept();
@@ -818,10 +821,10 @@ test("start returns a stable snapshot of the effective limits", { timeout: 5000 
   const input = structuredClone(limits);
   const started = provider.start(input);
   input.concurrency = 9;
-  input.deadline.millis = 0n;
+  input.deadline.nanos = 0n;
   const effective = value(await started);
   assert.equal(effective.concurrency, 2);
-  assert.equal(effective.deadline.millis, 20_000n);
+  assert.equal(effective.deadline.nanos, 20_000_000_000n);
 });
 
 test(
@@ -841,7 +844,7 @@ test(
   "a failed initial upload releases its lease and preserves the waiting worker",
   { timeout: 5000 },
   async (text) => {
-    const provider = await server(text, { deadline: { millis: 50n } });
+    const provider = await server(text, { deadline: { nanos: 50000000n } });
     const tick = clock(text);
     const accepted = provider.accept();
     const call = request(provider, { method: "POST", headers: { "Content-Length": "1000000" } });
@@ -867,7 +870,10 @@ test(
   "a client that never reads cannot retain a pending response write",
   { timeout: 5000 },
   async (text) => {
-    const provider = await server(text, { deadline: { millis: 50n }, cleanup: { millis: 5n } });
+    const provider = await server(text, {
+      deadline: { nanos: 50000000n },
+      cleanup: { nanos: 5000000n },
+    });
     const tick = clock(text);
     const socket = net.connect({
       port: provider.address()!.port,
