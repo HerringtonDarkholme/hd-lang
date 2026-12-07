@@ -34,7 +34,7 @@
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $s.0 i32) (local $s.1 i32) (local $m i32) (local $t0 i64) (local $value'1 i64) (local $value.0 i32) (local $t1 i32) (local $value'2 i64) (local $t2 i32) (local $value'3 i64) (local $t3 i32) (local $value'4 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t11 i32) (local $t10 i32)
     ;; 40 |     let (s, m) = nested("s", 2)
-    i32.const 268 ;; &"s"
+    i32.const 360 ;; &"s"
     i32.const 1
     i32.const 2
     call $"nested[string]"
@@ -231,7 +231,7 @@
   )
   (func $recursive (param $n i32) (result i32)
     ;; 37 |     down(n, n)
-    i32.const 264 ;; &vtable[recursive#1]
+    i32.const 356 ;; &vtable[recursive#1]
     local.get $n
     local.get $n
     i32.const 0
@@ -253,7 +253,7 @@
     i32.sub
     local.set $env
     i32.const 1
-    i32.const 264 ;; &vtable[recursive#1]
+    i32.const 356 ;; &vtable[recursive#1]
     local.get $v
     local.get $env
     i32.const 0

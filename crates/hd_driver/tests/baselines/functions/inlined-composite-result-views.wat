@@ -4,7 +4,7 @@
   (import "fixture" "table0" (table $table0 13 funcref))
   (func $exercise (param $first i32) (param $value i32) (result i32) (local $t0 i32)
     ;; 27 |     (holder().value)(value) + (tuple(first)._0)(value)
-    i32.const 1008 ;; &vtable[read#adapter]
+    i32.const 1096 ;; &vtable[read#adapter]
     local.get $value
     i32.const 0
     i32.const 2
@@ -13,11 +13,11 @@
     block
       local.get $first
       if
-        i32.const 1008 ;; &vtable[read#adapter]
+        i32.const 1096 ;; &vtable[read#adapter]
         local.set $first
         br 1
       end
-      i32.const 1008 ;; &vtable[read#adapter]
+      i32.const 1096 ;; &vtable[read#adapter]
       local.set $first
     end
     local.get $t0

@@ -47,6 +47,26 @@ See [std-collections.map.drain](../../../spec/std/collections.md#r-std-collectio
 impl[K < Eq & Hash, V] Map[K, V]
 ```
 
+<a id="Map.with_capacity"></a>
+### `Map.with_capacity`
+
+```hd
+pub fn with_capacity(capacity: usize) -> Map[K, V]
+```
+
+Returns an empty map with room for at least `capacity` entries before growing.
+See [std-collections.map.with-capacity](../../../spec/std/collections.md#r-std-collections.map.with-capacity).
+
+<a id="Map.reserve"></a>
+### `Map.reserve`
+
+```hd
+pub fn reserve(&mut self, additional: usize) -> void
+```
+
+Reserves room for `additional` new entries, leaving other copies unchanged.
+See [std-collections.map.reserve](../../../spec/std/collections.md#r-std-collections.map.reserve).
+
 <a id="Map.len"></a>
 ### `Map.len`
 

@@ -412,7 +412,7 @@
               local.get $t3
               if
                 local.get $t1
-                i32.const 529 ;; &"\\"
+                i32.const 573 ;; &"\\"
                 i32.const 1
                 call $"impl StringBuilder.push"
               end
@@ -752,7 +752,7 @@
             call $is_meta_character
             if
               local.get $t4
-              i32.const 529 ;; &"\\"
+              i32.const 573 ;; &"\\"
               i32.const 1
               call $"impl StringBuilder.push"
             end

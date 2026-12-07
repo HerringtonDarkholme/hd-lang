@@ -72,7 +72,7 @@ pub fn alloc(size: usize) -> usize:
     if table == 0 && !(threaded() && adopted()):
         start()
     if size > 32768:
-        count := (size + PAGE - 1) / PAGE
+        count := allocation_pages(size)
         reclaim()
         first := take(count)
         set(first, u32(RUN + count))
@@ -356,10 +356,17 @@ pub fn block_bytes(block: usize) -> usize:
 ## The bytes of the block that `alloc(size)` gives: its size class, or whole pages over 32 KiB.
 pub fn block_size(size: usize) -> usize:
     if size > 32768:
-        return (size + PAGE - 1) / PAGE * PAGE
+        return allocation_pages(size) * PAGE
     if table == 0 && !(threaded() && adopted()):
         start()
     class_bytes(class_of(size))
+
+# cost: O(1). Reject an unrepresentable rounded byte size before adding
+# alignment slack or multiplying the resulting page count back into bytes.
+fn allocation_pages(size: usize) -> usize:
+    if size > ~usize(0) - (PAGE - 1):
+        panic_with("heap-exhausted", "an allocation does not fit the address space")
+    (size + PAGE - 1) / PAGE
 
 # The size class of a small block of `size` bytes, 1 to 32.
 fn class_of(size: usize) -> usize:

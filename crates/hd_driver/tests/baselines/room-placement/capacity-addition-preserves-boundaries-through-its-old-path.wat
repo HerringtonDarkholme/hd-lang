@@ -44,9 +44,9 @@
         local.set $t0
         local.get $t0
         if
-          i32.const 172 ;; &"heap-exhausted"
+          i32.const 220 ;; &"heap-exhausted"
           i32.const 14
-          i32.const 186 ;; &"collection capacity does not fit the address space"
+          i32.const 234 ;; &"collection capacity does not fit the address space"
           i32.const 50
           i32.const 1
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -121,9 +121,9 @@
         local.set $t0
         local.get $t0
         if
-          i32.const 172 ;; &"heap-exhausted"
+          i32.const 220 ;; &"heap-exhausted"
           i32.const 14
-          i32.const 186 ;; &"collection capacity does not fit the address space"
+          i32.const 234 ;; &"collection capacity does not fit the address space"
           i32.const 50
           i32.const 1
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -196,9 +196,9 @@
         local.set $t0
         local.get $t0
         if
-          i32.const 172 ;; &"heap-exhausted"
+          i32.const 220 ;; &"heap-exhausted"
           i32.const 14
-          i32.const 186 ;; &"collection capacity does not fit the address space"
+          i32.const 234 ;; &"collection capacity does not fit the address space"
           i32.const 50
           i32.const 1
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -251,9 +251,9 @@
     local.set $t0
     local.get $t0
     if
-      i32.const 172 ;; &"heap-exhausted"
+      i32.const 220 ;; &"heap-exhausted"
       i32.const 14
-      i32.const 186 ;; &"collection capacity does not fit the address space"
+      i32.const 234 ;; &"collection capacity does not fit the address space"
       i32.const 50
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -270,7 +270,7 @@
   (func $addition (result i32) (local $t0 i32)
     ;; 17 |     collection_capacity_sum
     block
-      i32.const 168 ;; &vtable[std/rt.bytes/collection_capacity_sum#adapter]
+      i32.const 216 ;; &vtable[std/rt.bytes/collection_capacity_sum#adapter]
       local.set $t0
     end
     local.get $t0
@@ -321,9 +321,9 @@
         local.set $t0
         local.get $t0
         if
-          i32.const 248 ;; &"heap-exhausted"
+          i32.const 296 ;; &"heap-exhausted"
           i32.const 14
-          i32.const 262 ;; &"collection capacity does not fit the address space"
+          i32.const 310 ;; &"collection capacity does not fit the address space"
           i32.const 50
           i32.const 1
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -398,9 +398,9 @@
         local.set $t0
         local.get $t0
         if
-          i32.const 248 ;; &"heap-exhausted"
+          i32.const 296 ;; &"heap-exhausted"
           i32.const 14
-          i32.const 262 ;; &"collection capacity does not fit the address space"
+          i32.const 310 ;; &"collection capacity does not fit the address space"
           i32.const 50
           i32.const 1
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -473,9 +473,9 @@
         local.set $t0
         local.get $t0
         if
-          i32.const 248 ;; &"heap-exhausted"
+          i32.const 296 ;; &"heap-exhausted"
           i32.const 14
-          i32.const 262 ;; &"collection capacity does not fit the address space"
+          i32.const 310 ;; &"collection capacity does not fit the address space"
           i32.const 50
           i32.const 1
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -528,9 +528,9 @@
     local.set $t0
     local.get $t0
     if
-      i32.const 248 ;; &"heap-exhausted"
+      i32.const 296 ;; &"heap-exhausted"
       i32.const 14
-      i32.const 262 ;; &"collection capacity does not fit the address space"
+      i32.const 310 ;; &"collection capacity does not fit the address space"
       i32.const 50
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -547,7 +547,7 @@
   (func $addition (result i32) (local $t0 i32)
     ;; 17 |     collection_capacity_sum
     block
-      i32.const 244 ;; &vtable[std/rt.bytes/collection_capacity_sum#adapter]
+      i32.const 292 ;; &vtable[std/rt.bytes/collection_capacity_sum#adapter]
       local.set $t0
     end
     local.get $t0
@@ -582,9 +582,9 @@
     i32.sub
     i32.gt_u
     if
-      i32.const 172 ;; &"heap-exhausted"
+      i32.const 220 ;; &"heap-exhausted"
       i32.const 14
-      i32.const 186 ;; &"collection capacity does not fit the address space"
+      i32.const 234 ;; &"collection capacity does not fit the address space"
       i32.const 50
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -598,6 +598,6 @@
   )
   (func $addition (result i32)
     ;; 17 |     collection_capacity_sum
-    i32.const 168 ;; &vtable[std/rt.bytes/collection_capacity_sum#adapter]
+    i32.const 216 ;; &vtable[std/rt.bytes/collection_capacity_sum#adapter]
   )
 )

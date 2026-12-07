@@ -6,7 +6,7 @@
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32)
     ;; 13 |     println("before")
     block
-      i32.const 420 ;; &"before"
+      i32.const 508 ;; &"before"
       i32.const 6
       local.get $provider0
       local.get $provider0.vtable

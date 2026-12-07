@@ -495,7 +495,7 @@
           local.get $t4
           i32.eqz
           if
-            i32.const 632 ;; &"x"
+            i32.const 724 ;; &"x"
             i32.const 1
             local.get $t1
             i32.load $heap offset=8

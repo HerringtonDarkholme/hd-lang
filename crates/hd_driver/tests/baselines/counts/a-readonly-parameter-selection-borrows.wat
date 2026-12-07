@@ -9,7 +9,7 @@
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $closure (result i32)
     ;; 38 |     fn(c, a, b):
-    i32.const 304 ;; &vtable[closure#1]
+    i32.const 396 ;; &vtable[closure#1]
   )
   (func $matched (param $k i64) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32)
     ;; 16 |     selected := match k:
@@ -89,7 +89,7 @@
     local.get $c
     if
     else
-      i32.const 308 ;; &"unselected"
+      i32.const 400 ;; &"unselected"
       i32.const 10
       i32.const 3
       call_indirect $table0 (param i32 i32)

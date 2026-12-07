@@ -1,0 +1,6 @@
+# fixture-target: wasm32
+# test: impossible Map capacity requests panic in every profile
+# Spec std/collections Map Methods: std-collections.map.reserve-overflow.
+pub fn main() -> void $ Console:
+    let values: Map[usize, usize] = Map::with_capacity(0xffffffff) # panic: heap-exhausted
+    println(values.len())

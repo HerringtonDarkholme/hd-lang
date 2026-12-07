@@ -49,7 +49,7 @@
       i32.const 0
       local.set $t0
     ;; 15 |     let callback: fn((&i32)?) -> i32 = read
-      i32.const 200 ;; &vtable[read#adapter]
+      i32.const 244 ;; &vtable[read#adapter]
       local.set $t0
     ;; 16 |     callback(.Some(owner))
       local.get $t0

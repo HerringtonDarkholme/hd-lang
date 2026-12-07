@@ -24,7 +24,7 @@
     local.tee $t2
     local.get $t1
     i32.const 0
-    i32.const 1233 ;; &"s"
+    i32.const 1325 ;; &"s"
     i32.const 1
     call $"impl StringBuilder.value_text"
     local.get $t2

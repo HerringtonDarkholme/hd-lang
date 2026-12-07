@@ -53,9 +53,9 @@
     call $wait
     i32.eqz
     if
-      i32.const 369 ;; &"thread-stopped"
+      i32.const 461 ;; &"thread-stopped"
       i32.const 14
-      i32.const 435 ;; &"a thread stopped before its closure returned"
+      i32.const 527 ;; &"a thread stopped before its closure returned"
       i32.const 44
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)

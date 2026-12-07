@@ -3,7 +3,7 @@
   (func $none (result i32) (local $t0 i32)
     ;; 7 |     []
     block
-      i32.const 80 ;; &empty-buffer
+      i32.const 120 ;; &empty-buffer
       local.set $t0
     end
     local.get $t0

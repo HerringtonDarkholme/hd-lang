@@ -18,10 +18,12 @@ Parked work is labelled `parked` on its own GitHub issue.
 - [Hegel Port](HEGEL_PORT.md): the property engine's chosen design, and its stages 4 (in-instance reuse) and 5 (database and health checks).
 - [Standard Library](STDLIB.md): the bar std meets and the shared module convention.
 
-No native backend is planned, and no direct TLS streams are planned.
-The owner names LLVM as a later need; lowered TIR
+Better native performance is a goal; its route (wasm2c and clang, or
+emitting C directly) is not chosen yet. Lowered TIR
 ([docs/compiler/tir-v2.md](../compiler/tir-v2.md#lowered-tir-what-a-backend-reads))
-keeps TIR ready for it.
+is what a backend reads. Not planned: a general-purpose IR optimizer in
+hd; Cranelift as the native backend (rustc's Cranelift backend ran the
+#2863 kernel 5.8× slower than LLVM); direct TLS streams.
 
 The compiler's design is in
 [docs/compiler/ARCHITECTURE.md](../compiler/ARCHITECTURE.md). Built

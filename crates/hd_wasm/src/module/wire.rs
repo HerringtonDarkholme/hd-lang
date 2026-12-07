@@ -553,6 +553,7 @@ wire_enum!(Helper {
         138 => PathIsWindows,
         139 => NewCycle,
         140 => NewFixedCycle { size },
+        141 => MapRehash { entry },
 });
 
 wire_enum!(Sym {

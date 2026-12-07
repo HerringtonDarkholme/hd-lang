@@ -3,7 +3,7 @@
 The spec under `spec/std/` and `lib/std` are the record of what std does. Std
 API choices are the orchestrator's to make (owner);
 language-tier changes, intrinsics and host hooks still go to the owner.
-Open std work is on its issues (#2835, #2836, #2844).
+Open std work is on its GitHub issues, labelled `stdlib`.
 
 ## The Bar
 

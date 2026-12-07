@@ -25,7 +25,7 @@
   )
   (func $sum_to (param $limit i32) (result i32)
     ;; 8 |     sum(limit)
-    i32.const 200 ;; &vtable[sum_to#1]
+    i32.const 244 ;; &vtable[sum_to#1]
     local.get $limit
     i32.const 0
     i32.const 0

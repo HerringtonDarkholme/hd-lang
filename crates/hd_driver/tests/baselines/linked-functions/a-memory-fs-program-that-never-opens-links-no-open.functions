@@ -188,6 +188,7 @@ rt:panic#11
 rt:panic#12
 rt:panic#13
 rt:panic#14
+rt:panic#15
 rt:panic_str
 rt:panic_with
 rt:to_buf

@@ -5,7 +5,7 @@
     ;; ...
     ;; 34 | @fail()
     block
-      i32.const 707 ;; &"fact body ran"
+      i32.const 795 ;; &"fact body ran"
       i32.const 13
       i32.const 8
       call_indirect $table0 (param i32 i32)

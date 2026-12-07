@@ -29,6 +29,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Impossible list reservation requests now panic with `heap-exhausted`
+  instead of wrapping the requested element count and returning success.
+  Unique-list growth also reports capacity overflow as `heap-exhausted`
+  in every profile (#2880).
+
 - Handwritten `Serialize.serialize` implementations accept
   `W < ?Copy & Serializer`; writer adapters may now borrow an existing
   output. Write through `out` instead of copying `*out` (#2836).

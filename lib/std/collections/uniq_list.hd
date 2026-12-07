@@ -143,6 +143,12 @@ impl UniqList[u8]:
             capacity *= 2
         self.buffer.grow(capacity)
 
+# Rust RawVec uses max(geometric, required), without intermediate allocations.
+# cost: O(1); the checked multiply cannot wrap in any profile.
+fn growth_capacity(current: usize, minimum: usize) -> usize:
+    capacity := if current == 0: 4 else: current.checked_mul(2).unwrap_or(minimum)
+    if capacity < minimum: minimum else: capacity
+
 impl[T < ?Copy] UniqList[T]:
     ## Returns an empty list with no reserved element capacity.
     ## See [std-collections.uniq-list.new](../../../spec/std/collections.md#r-std-collections.uniq-list.new).
@@ -313,9 +319,7 @@ impl[T < ?Copy] UniqList[T]:
         current := self.buffer.capacity()
         if current >= minimum:
             return
-        let capacity = if current == 0: 4 else: current * 2
-        while capacity < minimum:
-            capacity *= 2
+        capacity := growth_capacity(current, minimum)
         self.buffer.grow(capacity)
 
     ## Moves `value` onto the end of the list.
@@ -324,7 +328,7 @@ impl[T < ?Copy] UniqList[T]:
     pub fn push(&mut self, value: T) -> void:
         size := self.len()
         if self.buffer.capacity() <= size:
-            self.reserve_for(size + 1)
+            self.reserve_for(collection_capacity_sum(size, 1))
         self.buffer.at(size).write(value)
         self.len = size + 1
 
@@ -348,7 +352,7 @@ impl[T < ?Copy] UniqList[T]:
                 "uniq list insert index ${index} out of bounds for length ${size}",
             )
         if self.buffer.capacity() <= size:
-            self.reserve_for(size + 1)
+            self.reserve_for(collection_capacity_sum(size, 1))
         if index < size:
             copy_bytes(
                 self.buffer.at(index + 1).address,
@@ -814,3 +818,14 @@ pub fn finish_sorted_list[T](sorted: &mut UniqList[T]) -> List[T]:
         out.push(sorted.buffer.at(index).read())
         index += 1
     out
+
+tests:
+    it("growth sizing handles the address-space boundary without allocating"):
+        for (current, minimum, expected) in [
+            (0, 1, 4),
+            (8, 9, 16),
+            (8, 1000, 1000),
+            (0x80000000, 0x80000001, 0x80000001),
+            (0xfffffffe, 0xffffffff, 0xffffffff),
+        ]:
+            assert_equal(growth_capacity(current, minimum), expected)

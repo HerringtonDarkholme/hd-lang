@@ -1,0 +1,6 @@
+# test: page rounding cannot wrap after a valid element-byte product
+# fixture-target: wasm32
+# Spec std-collections.list.with-capacity and flow.panic.heap-exhausted.
+pub fn main() -> void $ Console:
+    items := List::[u8].with_capacity(0xffffffe0) # panic: heap-exhausted
+    println(items.len())

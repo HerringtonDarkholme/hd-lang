@@ -920,6 +920,14 @@ pub fn grow(entry: &Entry, m: &Module) -> Func {
     f.op(I::Select);
     f.set(ncap);
     f.op(I::End);
+    rebuild(&mut f, entry, t, [cap, ncap, nt, e, j, h]);
+    f
+}
+
+/// Move live entries in order, reusing cached hashes and releasing the empty
+/// old table. cost: one pass over used slots plus expected-linear indexing;
+/// no native recursion and no repeated growth to reach a requested capacity.
+fn rebuild(f: &mut Func, entry: &Entry, t: u32, [cap, ncap, nt, e, j, h]: [u32; 6]) {
     f.get(ncap);
     f.get(t);
     f.op(I::I64Load(mem(HEAP, SEED, 3)));
@@ -927,7 +935,7 @@ pub fn grow(entry: &Entry, m: &Module) -> Func {
         entry: entry.clone(),
     });
     f.set(nt);
-    each_live(&mut f, t, cap, e, &|f| {
+    each_live(f, t, cap, e, &|f| {
         hash_of(f, t, cap, e);
         f.set(h);
         hashes(f, nt, ncap);
@@ -943,16 +951,83 @@ pub fn grow(entry: &Entry, m: &Module) -> Func {
         index_insert(f, nt, ncap, h, j);
         f.bump(j, 1);
     });
-    store_u32(&mut f, nt, USED, &|f| f.get(j));
-    store_u32(&mut f, nt, LIVE, &|f| f.get(j));
-    store_u32(&mut f, nt, GROWN, &|f| {
+    store_u32(f, nt, USED, &|f| f.get(j));
+    store_u32(f, nt, LIVE, &|f| f.get(j));
+    store_u32(f, nt, GROWN, &|f| {
         load_u32(f, t, GROWN);
         f.add(1);
     });
-    store_u32(&mut f, t, USED, &|f| f.i32(0));
+    store_u32(f, t, USED, &|f| f.i32(0));
     f.get(t);
     f.helper(Helper::ReleaseKnown);
     f.get(nt);
+}
+
+/// `(table, minimum) -> table`: rebuild to max(minimum, len) entries,
+/// rounded once for the table layout. Shared entries first take their own
+/// counts through the existing COW helper. Used by reserve and shrink policy.
+pub fn rehash(entry: &Entry, m: &Module) -> Func {
+    let mut f = m.func("rt:map_rehash", vec![Val::I32, Val::I32], vec![Val::I32]);
+    let t = 0;
+    let [cap, ncap, nt, e, j, h, live] = f.locals([Val::I32; 7]);
+    f.get(t);
+    f.helper(Helper::MapUnique {
+        entry: entry.clone(),
+    });
+    f.set(t);
+    load_u32(&mut f, t, CAP);
+    f.set(cap);
+    load_u32(&mut f, t, LIVE);
+    f.set(live);
+    f.get(1);
+    f.get(live);
+    f.get(1);
+    f.get(live);
+    f.op(I::I32GtU);
+    f.op(I::Select);
+    f.set(ncap);
+    // The largest representable power of two is 2^31. MapTable applies
+    // the tighter entry-layout/heap bound before allocating.
+    f.get(ncap);
+    f.u32(0x8000_0000);
+    f.op(I::I32GtU);
+    f.op(I::If(BlockType::Empty));
+    f.helper(Helper::Panic(
+        "heap-exhausted: a map capacity does not fit the address space".into(),
+    ));
+    f.op(I::End);
+    // O(1) next-power-of-two, at least four for nonempty storage.
+    f.get(ncap);
+    f.op(I::If(BlockType::Empty));
+    f.i32(1);
+    f.i32(32);
+    f.get(ncap);
+    f.add(-1);
+    f.op(I::I32Clz);
+    f.op(I::I32Sub);
+    f.op(I::I32Shl);
+    f.set(ncap);
+    f.i32(4);
+    f.get(ncap);
+    f.get(ncap);
+    f.i32(4);
+    f.op(I::I32LtU);
+    f.op(I::Select);
+    f.set(ncap);
+    f.op(I::End);
+    // An already compact table at the requested size needs no rebuild.
+    f.get(ncap);
+    f.get(cap);
+    f.op(I::I32Eq);
+    load_u32(&mut f, t, USED);
+    f.get(live);
+    f.op(I::I32Eq);
+    f.op(I::I32And);
+    f.op(I::If(BlockType::Empty));
+    f.get(t);
+    f.op(I::Return);
+    f.op(I::End);
+    rebuild(&mut f, entry, t, [cap, ncap, nt, e, j, h]);
     f
 }
 

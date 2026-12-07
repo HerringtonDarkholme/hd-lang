@@ -1,0 +1,7 @@
+# test: List reserve checks length plus additional before capacity
+# fixture-target: wasm32
+# Spec std-collections.list.reserve and flow.panic.heap-exhausted.
+pub fn main() -> void $ Console:
+    let mut items: List[usize] = [1]
+    items.reserve(0xffffffff) # panic: heap-exhausted
+    println(items.len())

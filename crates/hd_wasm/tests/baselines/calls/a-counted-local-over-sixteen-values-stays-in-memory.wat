@@ -363,7 +363,7 @@
           br 0
         end
       end
-      i32.const 330 ;; &" "
+      i32.const 421 ;; &" "
       i32.const 1
       local.set $width'1
       local.set $offset'5
@@ -417,7 +417,7 @@
           br 0
         end
       end
-      i32.const 330 ;; &" "
+      i32.const 421 ;; &" "
       i32.const 1
       local.set $width'1
       local.set $width'2
@@ -648,7 +648,7 @@
       end
       i32.const 0
       local.set $offset'2
-      i32.const 331 ;; &"t"
+      i32.const 422 ;; &"t"
       i32.const 1
       local.set $text.1
       local.set $text.0
@@ -1186,7 +1186,7 @@
       end
       i32.const 0
       local.set $offset'2
-      i32.const 332 ;; &"n"
+      i32.const 423 ;; &"n"
       i32.const 1
       local.set $text.1
       local.set $text.0

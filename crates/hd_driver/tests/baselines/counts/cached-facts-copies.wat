@@ -23,7 +23,7 @@
       local.get $t0
       return
     end
-    i32.const 624 ;; &"Record.name"
+    i32.const 712 ;; &"Record.name"
     i32.const 11
     call $rt:to_buf
     call $hd:rt/fact
@@ -43,7 +43,7 @@
     call $rt:new/class-1
     local.tee $t0
     ;; 35 |     name = [Mark { label: "mark" }]
-    i32.const 635 ;; &"mark"
+    i32.const 723 ;; &"mark"
     i32.store $heap
     local.get $t0
     i32.const 4
@@ -60,7 +60,7 @@
     ;; 31 | struct Record:
     i32.store $heap offset=16
     local.get $t1
-    i32.const 400 ;; &vtable[rt:type_id]
+    i32.const 492 ;; &vtable[rt:type_id]
     i32.store $heap offset=20
     local.get $t1
     call $rt:retain_known
@@ -78,7 +78,7 @@
   )
   (func $inspect_field (result i32)
     ;; 38 |     Record { name: "name" }.has_facts()
-    i32.const 645 ;; &"name"
+    i32.const 733 ;; &"name"
     i32.const 4
     return_call $"impl HasFacts for Record by Structure.has_facts"
   )

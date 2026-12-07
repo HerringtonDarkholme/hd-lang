@@ -5,7 +5,7 @@
   (func $"siblings#1[string]" (param $env i32) (param $b.0 i32) (param $b.1 i32) (param $ctx i32) (result i32 i32) (local $t0 i32)
     block
     ;; 9 |         inner(+2, b)
-      i32.const 432 ;; &vtable[siblings#2]
+      i32.const 524 ;; &vtable[siblings#2]
       local.set $env
       local.get $b.0
       local.get $b.1

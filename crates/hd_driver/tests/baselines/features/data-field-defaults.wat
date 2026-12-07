@@ -3,16 +3,16 @@
   (func $make (param $name.0 i32) (param $name.1 i32) (result i32 i32 i32 i32 i32 i32)
     ;; 14 |     Config { name: name }
     i32.const 3
-    i32.const 104 ;; &"default"
+    i32.const 144 ;; &"default"
     i32.const 7
-    i32.const 80 ;; &empty-buffer
+    i32.const 120 ;; &empty-buffer
     local.get $name.0
     local.get $name.1
   )
   (func $shorthand (param $name.0 i32) (param $name.1 i32) (param $tags i32) (result i32 i32 i32 i32 i32 i32)
     ;; 17 |     Config { name, tags }
     i32.const 3
-    i32.const 104 ;; &"default"
+    i32.const 144 ;; &"default"
     i32.const 7
     local.get $tags
     local.get $name.0

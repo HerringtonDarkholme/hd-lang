@@ -129,7 +129,7 @@
     end
     local.get $t5
     if
-      i32.const 145 ;; &"eprint: write_error_sync returned .Err(ConsoleError)"
+      i32.const 189 ;; &"eprint: write_error_sync returned .Err(ConsoleError)"
       i32.const 52
       i32.const 1
       call_indirect $table0 (param i32 i32)
@@ -271,7 +271,7 @@
     end
     local.get $t5
     if
-      i32.const 145 ;; &"eprint: write_error_sync returned .Err(ConsoleError)"
+      i32.const 189 ;; &"eprint: write_error_sync returned .Err(ConsoleError)"
       i32.const 52
       i32.const 1
       call_indirect $table0 (param i32 i32)

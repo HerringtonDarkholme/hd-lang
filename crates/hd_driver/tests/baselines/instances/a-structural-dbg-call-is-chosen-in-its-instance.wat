@@ -8,7 +8,7 @@
       i32.const 7
       local.set $t0
       local.get $t0
-      i32.const 1364 ;; &"t"
+      i32.const 1456 ;; &"t"
       i32.const 1
       local.set $t0
       local.set $t1
@@ -16,11 +16,11 @@
       local.get $t2
       local.get $t1
       local.get $t0
-      i32.const 1365 ;; &"1\u{1f}18\u{1f}5\u{1f}main.hd\u{1f}18\u{1f}9\u{1f}18\u{1f}51\u{1f}\u{1f}Outer { plain: Plain { x: +7 }, tag: \"t\" }\u{1f}"
+      i32.const 1457 ;; &"1\u{1f}18\u{1f}5\u{1f}main.hd\u{1f}18\u{1f}9\u{1f}18\u{1f}51\u{1f}\u{1f}Outer { plain: Plain { x: +7 }, tag: \"t\" }\u{1f}"
       i32.const 70
       call $"dbg[(Outer)]"
     ;; 19 |     println("done")
-      i32.const 1435 ;; &"done"
+      i32.const 1527 ;; &"done"
       i32.const 4
       local.get $provider0
       local.get $provider0.vtable

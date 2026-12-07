@@ -289,11 +289,11 @@
     i32.const 0
     call $either
     if (result i32)
-      i32.const 473 ;; &"true"
+      i32.const 561 ;; &"true"
       i32.const 4
       local.set $t1
     else
-      i32.const 477 ;; &"false"
+      i32.const 565 ;; &"false"
       i32.const 5
       local.set $t1
     end
@@ -302,11 +302,11 @@
     i32.const 1
     call $either
     if (result i32)
-      i32.const 473 ;; &"true"
+      i32.const 561 ;; &"true"
       i32.const 4
       local.set $t5
     else
-      i32.const 477 ;; &"false"
+      i32.const 565 ;; &"false"
       i32.const 5
       local.set $t5
     end
@@ -445,7 +445,7 @@
     call $rt:map_seed
     call $rt:map_table
     local.set $t0
-    i32.const 482 ;; &"a"
+    i32.const 570 ;; &"a"
     i32.const 1
     local.get $t0
     i64.load $heap offset=24
@@ -453,14 +453,14 @@
     local.set $t1
     local.get $t0
     local.get $t1
-    i32.const 482 ;; &"a"
+    i32.const 570 ;; &"a"
     i32.const 1
     call $rt:map_find
     local.set $t2
     local.get $t0
     local.get $t1
     local.get $t2
-    i32.const 482 ;; &"a"
+    i32.const 570 ;; &"a"
     i32.const 1
     local.get $n
     call $rt:map_put
@@ -575,7 +575,7 @@
   )
   (func $empty (result i32) (local $xs i32) (local $t0 i32) (local $t1 i32)
     ;; 51 |     let mut xs: List[i32] = []
-    i32.const 448 ;; &empty-buffer
+    i32.const 536 ;; &empty-buffer
     local.tee $xs
     ;; 52 |     if xs.len() == 0:
     i32.load $heap offset=4
@@ -586,11 +586,11 @@
       local.tee $t0
       i32.load $heap offset=4
       local.tee $t1
-      i32.const 448 ;; &empty-buffer
+      i32.const 536 ;; &empty-buffer
       i32.load $heap
       i32.eq
       if
-        i32.const 448 ;; &empty-buffer
+        i32.const 536 ;; &empty-buffer
         i32.const 3
         call_indirect $table0 (param i32) (result i32)
         local.tee $t0

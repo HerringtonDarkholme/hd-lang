@@ -57,7 +57,7 @@
     ;; 11 |         "first" => 7
               local.get $value.0
               local.get $value.1
-              i32.const 191 ;; &"first"
+              i32.const 235 ;; &"first"
               i32.const 5
               call $rt:str_eq
               local.set $t0
@@ -68,7 +68,7 @@
     ;; 12 |         "second" => 8
                 local.get $value.0
                 local.get $value.1
-                i32.const 196 ;; &"second"
+                i32.const 240 ;; &"second"
                 i32.const 6
                 call $rt:str_eq
                 local.set $value.1

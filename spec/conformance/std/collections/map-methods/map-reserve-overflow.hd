@@ -1,0 +1,7 @@
+# fixture-target: wasm32
+# test: Map reserve checks len plus additional before sizing
+# Spec std/collections Map Methods: std-collections.map.reserve-overflow.
+pub fn main() -> void $ Console:
+    let mut values: Map[usize, usize] = { 1: 1 }
+    values.reserve(0xffffffff) # panic: heap-exhausted
+    println(values.len())

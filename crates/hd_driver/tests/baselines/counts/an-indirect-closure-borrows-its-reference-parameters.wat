@@ -16,9 +16,9 @@
     ;; 12 |     let by: fn(&i32, &i32) -> i32 = if reverse: fn(a: &i32, b: &i32): *b - *a else: fn(a: &i32, b: &i32): *a - *b
     local.get $reverse
     if (result i32)
-      i32.const 200 ;; &vtable[difference#1]
+      i32.const 244 ;; &vtable[difference#1]
     else
-      i32.const 212 ;; &vtable[difference#2]
+      i32.const 256 ;; &vtable[difference#2]
     end
     ;; 13 |     apply(by, left, right)
     local.get $left

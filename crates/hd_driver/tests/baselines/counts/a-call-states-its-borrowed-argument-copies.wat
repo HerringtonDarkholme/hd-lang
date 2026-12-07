@@ -114,7 +114,7 @@
     i32.const 8
     i32.add
     local.tee $t1
-    i32.const 320 ;; &empty-buffer
+    i32.const 416 ;; &empty-buffer
     i32.store $heap
     local.get $first.0
     local.get $first.1
@@ -169,7 +169,7 @@
     i32.const 8
     i32.add
     local.tee $t1
-    i32.const 320 ;; &empty-buffer
+    i32.const 416 ;; &empty-buffer
     i32.store $heap
     local.get $value
     local.get $t1
@@ -221,7 +221,7 @@
     i32.const 8
     i32.add
     local.tee $t1
-    i32.const 320 ;; &empty-buffer
+    i32.const 416 ;; &empty-buffer
     i32.store $heap
     local.get $value.0
     local.get $value.1
@@ -407,7 +407,7 @@
     i32.const 8
     i32.add
     local.tee $t1
-    i32.const 320 ;; &empty-buffer
+    i32.const 416 ;; &empty-buffer
     i32.store $heap
     local.get $values
     local.get $t1

@@ -23,6 +23,6 @@
   )
   (func $spelled (result i32)
     ;; 35 |     width
-    i32.const 200 ;; &vtable[width#adapter]
+    i32.const 244 ;; &vtable[width#adapter]
   )
 )

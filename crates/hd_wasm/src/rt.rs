@@ -404,6 +404,10 @@ pub enum Helper {
     MapGrow {
         entry: map::Entry,
     },
+    /// `(map, minimum) -> map`: reserve or resize storage once.
+    MapRehash {
+        entry: map::Entry,
+    },
     /// `(map) -> map`: the map's table made its own before a change: a
     /// table it shares is copied, its entries taking their own counts.
     /// The reserved word stays 0.
@@ -2579,6 +2583,7 @@ pub fn arity(helper: &Helper) -> (usize, usize) {
         H::MapLookup { entry, probe, .. } => (2 + entry.keys, if *probe { 2 } else { 1 }),
         H::MapPut { entry } => (3 + entry.leaves.len(), 1),
         H::MapSlotNext => (3, 1),
+        H::MapRehash { .. } => (2, 1),
         H::DynSlot {
             params, results, ..
         }
@@ -2983,6 +2988,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
         Helper::MapLookup { entry, ops, probe } => map::lookup(m, entry, ops, *probe),
         Helper::MapPut { entry } => map::put(m, entry),
         Helper::MapGrow { entry } => map::grow(entry, m),
+        Helper::MapRehash { entry } => map::rehash(entry, m),
         Helper::MapUnique { entry } => map::unique(entry, m),
         Helper::MapSlotNext => map::slot_next(m),
         Helper::DynSlot {
@@ -3871,7 +3877,7 @@ fn new_object(m: &Module, fixed: Option<u32>, indexed: bool) -> Func {
     if small.is_none() {
         collect_if_due(&mut f, m);
     }
-    if indexed && small.is_none() {
+    if small.is_none() {
         f.get(0);
         f.u32(u32::MAX - overhead);
         f.op(Instruction::I32GtU);
@@ -4104,8 +4110,33 @@ fn dispatch_glue(f: &mut Func, glues: &[Sym], block: u32, slot: u32) {
     f.op(Instruction::End);
 }
 
-/// [`Helper::ListBuf`]: a capacity whose bytes pass 4 GiB is
-/// `heap-exhausted`.
+/// Maximum addressable capacity, including the optional cycle descriptor.
+/// Zero-sized elements consume no payload bytes.
+fn list_capacity_limit(elem: &Elem, m: &Module) -> Option<u32> {
+    let slot = if m.threads && elem.cyclic && elem.counted.counts() {
+        4
+    } else {
+        0
+    };
+    (u32::MAX - LIST_ELEMS - HEADER - slot).checked_div(elem.size)
+}
+
+/// Push geometric growth, clamped before multiplication to the addressable
+/// heap layout. This is not a language element-count restriction.
+fn list_growth_capacity(f: &mut Func, n: u32, most: u32) {
+    f.get(n);
+    f.u32(most.saturating_sub(4).div_ceil(2));
+    f.op(Instruction::I32GeU);
+    f.op(Instruction::If(BlockType::Result(Val::I32.wasm())));
+    f.u32(most);
+    f.op(Instruction::Else);
+    f.get(n);
+    f.mul(2);
+    f.add(4);
+    f.op(Instruction::End);
+}
+
+/// [`Helper::ListBuf`]: a capacity whose bytes pass 4 GiB is `heap-exhausted`.
 fn list_buf(m: &Module, elem: &Elem) -> Func {
     let mut f = m.func("rt:list_buf", vec![Val::I32], vec![Val::I32]);
     let b = f.local(Val::I32);
@@ -4114,7 +4145,7 @@ fn list_buf(m: &Module, elem: &Elem) -> Func {
     } else {
         0
     };
-    if let Some(most) = (u32::MAX - LIST_ELEMS - HEADER - slot).checked_div(elem.size) {
+    if let Some(most) = list_capacity_limit(elem, m) {
         f.get(0);
         f.u32(most);
         f.op(Instruction::I32GtU);
@@ -4468,9 +4499,7 @@ fn list_grow(elem: &Elem, m: &Module) -> Func {
     f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
     f.op(Instruction::I32Eq);
     f.op(Instruction::If(BlockType::Empty));
-    let most = (u32::MAX - LIST_ELEMS - HEADER)
-        .checked_div(elem.size)
-        .unwrap_or(u32::MAX);
+    let most = list_capacity_limit(elem, m).unwrap_or(u32::MAX);
     f.get(n);
     f.u32(most);
     f.op(Instruction::I32GeU);
@@ -4479,18 +4508,7 @@ fn list_grow(elem: &Elem, m: &Module) -> Func {
         "heap-exhausted: a list does not fit the heap".into(),
     ));
     f.op(Instruction::End);
-    // Clamp the geometric request before multiplying, including element
-    // layouts whose largest possible capacity is less than four.
-    f.get(n);
-    f.u32(most.saturating_sub(4).div_ceil(2));
-    f.op(Instruction::I32GeU);
-    f.op(Instruction::If(BlockType::Result(Val::I32.wasm())));
-    f.u32(most);
-    f.op(Instruction::Else);
-    f.get(n);
-    f.mul(2);
-    f.add(4);
-    f.op(Instruction::End);
+    list_growth_capacity(&mut f, n, most);
     new_buffer_copy(&mut f, elem, b, n, nb);
     f.get(b);
     f.i32(0);
@@ -4535,6 +4553,17 @@ fn list_reserve(elem: &Elem, m: &Module) -> Func {
     f.get(extra);
     f.op(Instruction::I32Add);
     f.set(need);
+    // Unsigned addition overflows exactly when its result is below len.
+    // Reject before a capacity check or COW decision can bypass the error.
+    f.get(need);
+    f.get(n);
+    f.op(Instruction::I32LtU);
+    f.op(Instruction::If(BlockType::Empty));
+    f.helper(Helper::Panic(
+        "heap-exhausted: a list does not fit the heap".into(),
+    ));
+    f.op(Instruction::End);
+
     buffer_own(&mut f, b, m);
     f.set(own);
     f.get(own);
@@ -4548,9 +4577,7 @@ fn list_reserve(elem: &Elem, m: &Module) -> Func {
     // The capacity: the needed length or twice the length plus 4, when
     // the buffer has no room; else the buffer's (a shared one's copy).
     f.get(need);
-    f.get(n);
-    f.shl(1);
-    f.add(4);
+    list_growth_capacity(&mut f, n, list_capacity_limit(elem, m).unwrap_or(u32::MAX));
     f.op(Instruction::LocalTee(nb));
     f.get(need);
     f.get(nb);
@@ -4659,12 +4686,14 @@ fn reserve_room(f: &mut Func, elem: &Elem, b: u32, extra: u32, m: &Module) {
     unique_count(f, m);
     f.i32(1);
     f.op(Instruction::I32Ne);
-    f.get(b);
-    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
+    // len <= capacity, so the subtraction cannot wrap. Overflowing sums
+    // must reach ListReserve rather than falsely taking this fast path.
     f.get(extra);
-    f.op(Instruction::I32Add);
     f.get(b);
     f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
+    f.get(b);
+    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
+    f.op(Instruction::I32Sub);
     f.op(Instruction::I32GtU);
     f.op(Instruction::I32Or);
     f.op(Instruction::If(BlockType::Empty));

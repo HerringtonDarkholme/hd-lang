@@ -177,7 +177,7 @@
     ;; 11 |     text.split(",")
     local.get $text.0
     local.get $text.1
-    i32.const 627 ;; &","
+    i32.const 718 ;; &","
     i32.const 1
     call $split_searcher
     i32.const 0
@@ -492,7 +492,7 @@
     ;; 14 |     text.lines()
     local.get $text.0
     local.get $text.1
-    i32.const 451 ;; &"\n"
+    i32.const 495 ;; &"\n"
     i32.const 1
     call $split_searcher
     i32.const 0

@@ -1116,7 +1116,7 @@
           local.get $r
           i32.eqz
           if
-            i32.const 592 ;; &empty-buffer
+            i32.const 680 ;; &empty-buffer
             local.set $t2
             local.get $n
             i32.load $heap
@@ -1127,7 +1127,7 @@
             i32.load $heap offset=4
             local.tee $keys
             if
-              i32.const 592 ;; &empty-buffer
+              i32.const 680 ;; &empty-buffer
               local.get $keys
               call $rt:list_reserve
               local.set $t2

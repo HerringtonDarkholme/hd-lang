@@ -164,7 +164,7 @@
       i32.const 0
       local.set $t0
       local.get $t1
-      i32.const 632 ;; &vtable[]
+      i32.const 724 ;; &vtable[]
       local.set $t0
       local.set $t2
       i32.const 0
@@ -339,7 +339,7 @@
       i32.const 0
       local.set $t0
       local.get $t1
-      i32.const 1048 ;; &vtable[]
+      i32.const 1140 ;; &vtable[]
       local.set $t0
       local.set $t2
       i32.const 0
@@ -466,7 +466,7 @@
     local.get $t12
     i64.store $heap offset=56
     local.get $t14
-    i32.const 544 ;; &vtable[]
+    i32.const 636 ;; &vtable[]
   )
 )
 == @build: release checked program
@@ -597,6 +597,6 @@
     local.get $t12
     i64.store $heap offset=56
     local.get $t14
-    i32.const 888 ;; &vtable[]
+    i32.const 976 ;; &vtable[]
   )
 )

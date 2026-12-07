@@ -58,7 +58,7 @@
       i32.add
       local.set $t2
       local.get $t2
-      i32.const 344 ;; &vtable[]
+      i32.const 436 ;; &vtable[]
       local.set $t3
       local.set $boxed.0
       i32.const 0
@@ -93,7 +93,7 @@
       i32.const 0
       local.set $t3
       local.get $t2
-      i32.const 344 ;; &vtable[]
+      i32.const 436 ;; &vtable[]
       local.set $t3
       local.set $boxed.0
       i32.const 0
@@ -130,7 +130,7 @@
       i32.const 0
       local.set $t4
       local.get $t2
-      i32.const 344 ;; &vtable[]
+      i32.const 436 ;; &vtable[]
       local.set $t4
       local.set $mutable.0
       i32.const 0
@@ -157,7 +157,7 @@
       local.get $provider0.vtable
       call $"println[i32]"
     ;; 47 |     reader := read
-      i32.const 364 ;; &vtable[read#adapter]
+      i32.const 456 ;; &vtable[read#adapter]
       local.set $t2
     ;; 48 |     println(reader(boxed))
       local.get $t2
@@ -486,7 +486,7 @@
       i32.add
       local.set $t2
       local.get $t2
-      i32.const 684 ;; &vtable[]
+      i32.const 776 ;; &vtable[]
       local.set $t3
       local.set $boxed.0
       i32.const 0
@@ -521,7 +521,7 @@
       i32.const 0
       local.set $t3
       local.get $t2
-      i32.const 684 ;; &vtable[]
+      i32.const 776 ;; &vtable[]
       local.set $t3
       local.set $boxed.0
       i32.const 0
@@ -558,7 +558,7 @@
       i32.const 0
       local.set $t4
       local.get $t2
-      i32.const 684 ;; &vtable[]
+      i32.const 776 ;; &vtable[]
       local.set $t4
       local.set $mutable.0
       i32.const 0
@@ -585,7 +585,7 @@
       local.get $provider0.vtable
       call $"println[i32]"
     ;; 47 |     reader := read
-      i32.const 704 ;; &vtable[read#adapter]
+      i32.const 796 ;; &vtable[read#adapter]
       local.set $t2
     ;; 48 |     println(reader(boxed))
       local.get $t2
@@ -896,7 +896,7 @@
     i32.const 8
     i32.add
     ;; 42 |     println(read(&S {}))
-    i32.const 344 ;; &vtable[]
+    i32.const 436 ;; &vtable[]
     call $read
     local.get $provider0
     local.get $provider0.vtable
@@ -908,7 +908,7 @@
     ;; 43 |     let boxed: *dyn Top = box(S {})
     local.tee $boxed.0
     ;; 44 |     println(read(boxed))
-    i32.const 344 ;; &vtable[]
+    i32.const 436 ;; &vtable[]
     call $read
     local.get $provider0
     local.get $provider0.vtable
@@ -920,7 +920,7 @@
     ;; 45 |     let mutable: *mut dyn Top = box(S {})
     local.tee $mutable.0
     ;; 46 |     println(read(mutable))
-    i32.const 344 ;; &vtable[]
+    i32.const 436 ;; &vtable[]
     call $read
     local.get $mutable.0
     if
@@ -932,7 +932,7 @@
     call $"println[i32]"
     ;; 48 |     println(reader(boxed))
     local.get $boxed.0
-    i32.const 344 ;; &vtable[]
+    i32.const 436 ;; &vtable[]
     call $read
     local.get $provider0
     local.get $provider0.vtable
@@ -940,7 +940,7 @@
     ;; 49 |     callback := fn() -> i32: read(boxed)
     local.get $boxed.0
     ;; 42 |     println(read(&S {}))
-    i32.const 344 ;; &vtable[]
+    i32.const 436 ;; &vtable[]
     call $read
     local.set $mutable.0
     local.get $boxed.0
@@ -1042,7 +1042,7 @@
     i32.const 8
     i32.add
     ;; 42 |     println(read(&S {}))
-    i32.const 684 ;; &vtable[]
+    i32.const 776 ;; &vtable[]
     call $read
     local.get $provider0
     local.get $provider0.vtable
@@ -1054,7 +1054,7 @@
     ;; 43 |     let boxed: *dyn Top = box(S {})
     local.tee $boxed.0
     ;; 44 |     println(read(boxed))
-    i32.const 684 ;; &vtable[]
+    i32.const 776 ;; &vtable[]
     call $read
     local.get $provider0
     local.get $provider0.vtable
@@ -1066,7 +1066,7 @@
     ;; 45 |     let mutable: *mut dyn Top = box(S {})
     local.tee $mutable.0
     ;; 46 |     println(read(mutable))
-    i32.const 684 ;; &vtable[]
+    i32.const 776 ;; &vtable[]
     call $read
     local.get $mutable.0
     if
@@ -1080,7 +1080,7 @@
     call $"println[i32]"
     ;; 48 |     println(reader(boxed))
     local.get $boxed.0
-    i32.const 684 ;; &vtable[]
+    i32.const 776 ;; &vtable[]
     call $read
     local.get $provider0
     local.get $provider0.vtable
@@ -1088,7 +1088,7 @@
     ;; 49 |     callback := fn() -> i32: read(boxed)
     local.get $boxed.0
     ;; 42 |     println(read(&S {}))
-    i32.const 684 ;; &vtable[]
+    i32.const 776 ;; &vtable[]
     call $read
     local.set $mutable.0
     local.get $boxed.0

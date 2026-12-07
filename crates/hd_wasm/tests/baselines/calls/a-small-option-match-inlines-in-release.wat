@@ -172,7 +172,7 @@
           return
           br 1
         end
-        i32.const 328 ;; &"value"
+        i32.const 372 ;; &"value"
         i32.const 5
         i32.const 0
         call_indirect $table0 (param i32 i32)
@@ -270,7 +270,7 @@
           br 1
         end
     ;; 43 |         .None => panic("value")
-        i32.const 328 ;; &"value"
+        i32.const 372 ;; &"value"
         i32.const 5
         i32.const 0
         call_indirect $table0 (param i32 i32)
@@ -360,7 +360,7 @@
         local.get $value
         return
       end
-      i32.const 328 ;; &"value"
+      i32.const 372 ;; &"value"
       i32.const 5
       i32.const 0
       call_indirect $table0 (param i32 i32)

@@ -82,7 +82,7 @@
         call $rt:panic
         unreachable
       end
-      i32.const 320 ;; &"b"
+      i32.const 360 ;; &"b"
       i32.const 1
       local.set $t0
       local.set $t2
@@ -222,7 +222,7 @@
         call $rt:panic
         unreachable
       end
-      i32.const 320 ;; &"b"
+      i32.const 360 ;; &"b"
       i32.const 1
       local.set $t0
       local.set $t2
@@ -257,7 +257,7 @@
               local.set $t
               i32.const 0
               local.set $t0
-              i32.const 296
+              i32.const 336
               local.set $t0
               br 1
             else
@@ -478,7 +478,7 @@
         call $rt:panic
         unreachable
       end
-      i32.const 320 ;; &"b"
+      i32.const 360 ;; &"b"
       i32.const 1
       local.set $held.1
       local.set $t1

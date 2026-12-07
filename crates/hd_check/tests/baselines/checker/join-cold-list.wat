@@ -6,7 +6,7 @@
   (func $later_list (param $tasks i32) (result i32) (local $t1 i32) (local $t0 i32)
     ;; 6 |     join(tasks...)
     block
-      i32.const 504 ;; &vtable[std/task/all_list#adapter]
+      i32.const 596 ;; &vtable[std/task/all_list#adapter]
       local.set $t0
       local.get $t0
       local.get $tasks

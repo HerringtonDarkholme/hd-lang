@@ -153,7 +153,7 @@
     i32.const 40
     i32.add
     local.tee $seen
-    i32.const 456 ;; &empty-buffer
+    i32.const 552 ;; &empty-buffer
     i32.store $heap
     ;; 18 |     remember(&mut seen, &a)
     local.get $seen
