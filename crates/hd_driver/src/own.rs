@@ -847,7 +847,7 @@ impl OwnCx for Env<'_> {
     }
 
     fn is_map_probe(&self, callee: &Callee) -> bool {
-        matches!(callee, Callee::Item { def, .. } if self.intrinsic(*def).as_deref() == Some("map_probe"))
+        matches!(callee, Callee::Item { def, .. } if matches!(self.intrinsic(*def).as_deref(), Some("map_probe" | "map_get_mut")))
     }
 
     fn keeps_unique(&self, callee: &Callee) -> bool {

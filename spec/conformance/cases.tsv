@@ -7650,6 +7650,10 @@ std/collections/list-helpers/contains-borrows-value.hd	runtime	accept	std/collec
 std/collections/list-helpers/dedup-in-place.hd	runtime	accept	std/collections.md#r-std-collections.helper.dedup-in-place
 std/collections/list-helpers/generic-fn-mut-callbacks.hd	runtime	accept	std/collections.md#r-std-collections.helper.callback-generic-ref
 std/collections/map-methods/map-key-value-cursors.hd	runtime	accept	std/collections.md#map-methods
+std/collections/map-methods/map-get-mut.hd	runtime	accept	std/collections.md#r-std-collections.map.get-mut.optional
+std/collections/map-methods/map-get-mut-hashes-once.hd	runtime	accept	std/collections.md#r-std-collections.map.get-mut.probe-once
+std/collections/map-methods/map-get-mut-keeps-receiver-borrow.hd	type	reject:conflicting-access	std/collections.md#r-std-collections.map.get-mut.reference
+std/collections/map-methods/map-get-mut-alias-conflict.hd	runtime	panic:borrow-conflict	std/collections.md#r-std-collections.map.get-mut.reference
 std/num/float-math/both-widths-and-special-values.hd	runtime	accept	std/num.md#float-math
 std/num/float-math/exp-ln-power.hd	runtime	accept	std/num.md#float-math
 std/num/float-math/full-range-trig.hd	runtime	accept	std/num.md#float-math

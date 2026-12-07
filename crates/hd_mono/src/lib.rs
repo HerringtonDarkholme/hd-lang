@@ -3201,7 +3201,7 @@ impl Cx<'_> {
         // A map probe hashes and compares at its map's key type, as at a
         // direct call (§13.12).
         let t = match &t {
-            Target::Call(c) if matches!(&c.kind, TargetKind::Intrinsic(key) if key == "map_probe") =>
+            Target::Call(c) if matches!(&c.kind, TargetKind::Intrinsic(key) if matches!(key.as_str(), "map_probe" | "map_get_mut")) =>
             {
                 let Some(&map) = env.params(item).unwrap_or_default().first() else {
                     return err("a map probe without its map");
@@ -3612,7 +3612,8 @@ impl Cx<'_> {
                             }
                         }
                     };
-                    if matches!(&t.kind, TargetKind::Intrinsic(key) if key == "map_probe") {
+                    if matches!(&t.kind, TargetKind::Intrinsic(key) if matches!(key.as_str(), "map_probe" | "map_get_mut"))
+                    {
                         let Some(&map) = body.record(b).first() else {
                             return err("a map probe without its map");
                         };

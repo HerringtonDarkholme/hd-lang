@@ -1,0 +1,73 @@
+# test: mutable lookups hash and search once at n and 10n, even after COW
+# Spec: std-collections.map.get-mut.probe-once, std-collections.map.get-mut.copy.
+use std.hash.Hasher
+use std.testing.assert_equal
+
+struct Calls:
+    count: usize
+    comparisons: usize
+
+struct Key:
+    value: usize
+    calls: *mut Calls
+
+impl Eq for Key:
+    fn eq(&self, other: &Key) -> bool:
+        self.calls.comparisons += 1
+        self.value == other.value
+
+impl Hash for Key:
+    fn hash[H < Hasher](&self, state: &mut H) -> void:
+        self.calls.count += 1
+        state.write_usize(self.value)
+
+pub fn main() -> void:
+    let widths: List[usize] = [100, 1000]
+    for width in widths:
+        calls := box(Calls { count: 0, comparisons: 0 })
+        let mut values: Map[Key, usize] = {}
+        for index in 0..width:
+            values[Key { value: index, calls }] = index
+        saved := values
+        calls.count = 0
+        calls.comparisons = 0
+        for index in 0..width:
+            _ := saved.get(Key { value: index, calls })
+            _ := saved.get(Key { value: width + index, calls })
+        comparisons := calls.comparisons
+        assert_equal(calls.count, 2 * width)
+        calls.count = 0
+        calls.comparisons = 0
+        for index in 0..width:
+            match values.get_mut(Key { value: index, calls }):
+                .Some(value) => *value += 1
+                .None => panic("existing key")
+            assert_equal(values.get_mut(Key { value: width + index, calls }).is_none(), true)
+        assert_equal(
+            calls.count,
+            2 * width,
+            reason="one hash per hit and miss, with no hash during COW",
+        )
+        assert_equal(
+            calls.comparisons,
+            comparisons,
+            reason="exactly the same search work as one shared lookup per key",
+        )
+        assert_equal(values.len(), width)
+        assert_equal(saved.len(), width)
+        assert_equal(saved[Key { value: 0, calls }], 0)
+        assert_equal(values[Key { value: 0, calls }], 1)
+
+    calls := box(Calls { count: 0, comparisons: 0 })
+    key := Key { value: 0, calls }
+    let mut empty: Map[Key, usize] = {}
+    assert_equal(empty.get_mut(key).is_none(), true)
+    assert_equal(calls.count, 0, reason="empty tables need no hash or search")
+
+    empty[key] = 1
+    _ := empty.remove(key)
+    calls.count = 0
+    calls.comparisons = 0
+    assert_equal(empty.get_mut(key).is_none(), true)
+    assert_equal(calls.count, 0, reason="an allocated empty table also needs no hash")
+    assert_equal(calls.comparisons, 0)

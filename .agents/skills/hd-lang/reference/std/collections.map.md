@@ -107,6 +107,16 @@ pub fn get(self, key: K) -> V?
 Returns `.Some` of a copy of the value for `key`, or `.None` when the map has no equal key.
 See [std-collections.core.methods](../../../spec/std/collections.md#r-std-collections.core.methods).
 
+<a id="Map.get_mut"></a>
+### `Map.get_mut`
+
+```hd
+pub fn get_mut['a](&'a mut self, key: K) -> (&'a mut V)?
+```
+
+Borrows the value for `key` mutably, or returns `.None` when absent.
+See [std-collections.map.get-mut.optional](../../../spec/std/collections.md#r-std-collections.map.get-mut.optional).
+
 <a id="Map.remove"></a>
 ### `Map.remove`
 

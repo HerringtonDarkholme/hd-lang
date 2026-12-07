@@ -629,7 +629,7 @@ fn tally(words: List[string]) -> Map[string, usize]:
 
 | Receiver | Methods |
 | --- | --- |
-| `Map[K, V]` | `with_capacity(capacity: usize) -> Map[K, V]`; `capacity(&self) -> usize`; `shrink_to_fit(&mut self) -> void`; `reserve(&mut self, additional: usize) -> void`; `get_or_insert(&mut self, key: K, default: V) -> &mut V`; `contains_key(&self, key: K) -> bool`; `keys(&self) -> MapKeys[K, V]`; `values(&self) -> MapValues[K, V]`; `is_empty(&self) -> bool`; `entries(&self) -> List[(K, V)]` |
+| `Map[K, V]` | `with_capacity(capacity: usize) -> Map[K, V]`; `capacity(&self) -> usize`; `shrink_to_fit(&mut self) -> void`; `reserve(&mut self, additional: usize) -> void`; `get_or_insert(&mut self, key: K, default: V) -> &mut V`; `get_mut['a](&'a mut self, key: K) -> (&'a mut V)?`; `contains_key(&self, key: K) -> bool`; `keys(&self) -> MapKeys[K, V]`; `values(&self) -> MapValues[K, V]`; `is_empty(&self) -> bool`; `entries(&self) -> List[(K, V)]` |
 | `Map[K, usize]` | `most_common(&self, n: usize) -> List[(K, usize)]` |
 
 > **Note.** Built-in map loops borrow entry slots: shared loops bind
@@ -687,6 +687,10 @@ fn tally(words: List[string]) -> Map[string, usize]:
 19. r[std-collections.map.reserve-overflow] A capacity request exceeding the address space or heap panics in every build profile. Panic: `heap-exhausted`.
 20. r[std-collections.map.capacity] `capacity()` returns the current length plus room for new entries before automatic growth, accounting for slots occupied by removed entries.
 21. r[std-collections.map.shrink-to-fit] `shrink_to_fit()` rebuilds the smallest table for the current entries, preserving their order and other copies; an empty map has capacity zero.
+22. r[std-collections.map.get-mut.optional] `get_mut(key)` returns a mutable reference to the existing value in `.Some`, or `.None` without inserting when no equal key exists.
+23. r[std-collections.map.get-mut.copy] A nonempty shared map becomes unique before lookup, preserving every other copy's entries and order.
+24. r[std-collections.map.get-mut.reference] The returned reference lives for the mutable receiver borrow.
+25. r[std-collections.map.get-mut.probe-once] A nonempty `get_mut` invokes the key's `Hash` once and performs one search; an empty map returns `.None` without either.
 
 
 > **Why.** `keys` and `values` follow Rust's lazy cursor shape, preserving hd's copying snapshot iteration.

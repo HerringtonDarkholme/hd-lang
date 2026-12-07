@@ -1,0 +1,12 @@
+# test: an optional map value borrow holds its boxed receiver against another alias
+# Spec: std-collections.map.get-mut.reference, ref.excl.alias.conflict.
+fn conflict(alias: *mut Map[string, i32], held: &mut i32) -> void:
+    _ := alias.get_mut("b") # panic: borrow-conflict
+    *held += 1
+
+pub fn main() -> void:
+    let root: *mut Map[string, i32] = box({ "a": +1, "b": +2 })
+    alias := root
+    match root.get_mut("a"):
+        .Some(value) => conflict(alias, value)
+        .None => panic("existing value")

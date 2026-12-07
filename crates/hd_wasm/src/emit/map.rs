@@ -632,11 +632,13 @@ impl Em<'_, '_, '_> {
         true
     }
 
-    /// `map_probe(map, key, default)`: hash and find the key once, reuse
-    /// a miss probe to insert `default`, and return the value reference.
+    /// The shared mutable-reference lookup path: `map_probe` inserts its
+    /// default on a miss; `map_get_mut` returns the existing value or None.
+    /// Both validated signatures use at most one hash/search.
     pub(super) fn map_probe(&mut self, i: u32, args: &[u32]) -> StageResult<()> {
-        // `Map.get_or_insert(&mut self, key, default)`.
-        let (map, key, default) = (args[0], args[1], args[2]);
+        // The intrinsic registry validates (map, key) and (map, key, default).
+        let (map, key) = (args[0], args[1]);
+        let default = args.get(2).copied();
         // ruled out: the probe's receiver is `&mut self` by its signature.
         let (mt, _) = self.cx().reference(self.ty_of(map)).expect("`&mut self`");
         let (kt, vt, entry) = self.entry(mt)?;
@@ -650,38 +652,66 @@ impl Em<'_, '_, '_> {
         // A local reference takes no count of its table (`ref.count.local`):
         // the map's root lives until its last use.
         self.map_probe_refs.insert(i, (m, false));
+        if default.is_none() {
+            // Like hashbrown::HashMap::get_mut, an empty table has no hash,
+            // search or mutation to perform, including after removing all keys.
+            self.f.get(m);
+            self.f.op(I::I32Load(mem(HEAP, LIVE, 2)));
+            self.f.op(I::I32Eqz);
+            self.open_if();
+            self.f.i32(0);
+            self.store(i)?;
+            self.f.op(I::Else);
+            // Publish COW before callbacks: a user Hash/Eq sees the receiver's
+            // unique table, and cleanup retains ownership even if it panics.
+            self.map_probe_unique(i, m, &entry);
+            self.map_probe_store(at, m);
+        }
         let (kl, hash) = self.map_key(m, key, &entry, &ops)?;
         let found = self.map_find(m, hash, &kl, &entry, &ops);
-        self.map_probe_unique(i, m, &entry);
+        if default.is_some() {
+            self.map_probe_unique(i, m, &entry);
+        }
 
         self.f.get(found);
         self.f.i32(0);
         self.f.op(I::I32GeS);
         self.open_if();
-        self.map_probe_store(at, m);
+        if default.is_some() {
+            self.map_probe_store(at, m);
+        }
         let (_, value_at) = self.map_value_from(m, mt, &Src::Locals(vec![found]))?;
         self.f.get(value_at);
         self.store(i)?;
 
         self.f.op(I::Else);
-        let inserted = self.f.local(Val::I32);
-        if let Some(reason) = self.operation_count(i, Tag::Retain, Part::Operand(1)) {
-            self.because(reason, |s| s.retain_locals(&kl, kt))?;
+        if let Some(default) = default {
+            let inserted = self.f.local(Val::I32);
+            if let Some(reason) = self.operation_count(i, Tag::Retain, Part::Operand(1)) {
+                self.because(reason, |s| s.retain_locals(&kl, kt))?;
+            }
+            let copy = self.operation_count(i, Tag::Retain, Part::Operand(2));
+            let was = std::mem::replace(&mut self.f.reason, copy);
+            self.map_put_taking_key(m, vt, &entry, (&kl, hash, found), &Src::Ref(default))?;
+            self.f.reason = was;
+            self.f.get(m);
+            self.f.op(I::I32Load(mem(HEAP, USED, 2)));
+            self.f.i32(1);
+            self.f.op(I::I32Sub);
+            self.f.set(inserted);
+            self.map_probe_store(at, m);
+            let (_, value_at) = self.map_value_from(m, mt, &Src::Locals(vec![inserted]))?;
+            self.f.get(value_at);
+            self.store(i)?;
+        } else {
+            // Local references have the nonzero address niche; zero is None.
+            self.f.i32(0);
+            self.store(i)?;
         }
-        let copy = self.operation_count(i, Tag::Retain, Part::Operand(2));
-        let was = std::mem::replace(&mut self.f.reason, copy);
-        self.map_put_taking_key(m, vt, &entry, (&kl, hash, found), &Src::Ref(default))?;
-        self.f.reason = was;
-        self.f.get(m);
-        self.f.op(I::I32Load(mem(HEAP, USED, 2)));
-        self.f.i32(1);
-        self.f.op(I::I32Sub);
-        self.f.set(inserted);
-        self.map_probe_store(at, m);
-        let (_, value_at) = self.map_value_from(m, mt, &Src::Locals(vec![inserted]))?;
-        self.f.get(value_at);
-        self.store(i)?;
         self.close();
+        if default.is_none() {
+            self.close();
+        }
         Ok(())
     }
 
