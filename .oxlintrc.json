@@ -50,6 +50,7 @@
     "bench/programs/lru/main.js",
     "bench/programs/merkletrees/main.js",
     "bench/programs/awfy-havlak/main.js",
+    "bench/programs/plb2-sudoku/main.js",
     "bench/programs/*/upstream/**"
   ]
 }
