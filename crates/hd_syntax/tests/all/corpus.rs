@@ -79,6 +79,9 @@ fn parse_reported() -> BTreeSet<String> {
 const SPEC_CONFLICTS: &[&str] = &[
     // A CLI case whose source is deliberately unparsable (`cli.fmt.syntax-error`).
     "cli/fmt-syntax-error/src/lib.hd",
+    // The multi-file formatter case keeps its bad input and formats the next.
+    "cli/fmt-files-syntax-error/bad.hd",
+    "cli/fmt-files-syntax-error/want/bad.hd",
     // CLI fix-it cases check the rejection before applying parser edits.
     "cli/check-fix-parser-byte-edits/src/lib.hd",
     "cli/check-fix-parser-byte-edits/no-initializer.hd",
