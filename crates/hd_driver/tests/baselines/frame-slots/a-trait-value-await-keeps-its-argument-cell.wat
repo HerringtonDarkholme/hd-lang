@@ -561,7 +561,7 @@
     call $retain
     local.get $t0
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $result.0 i32) (local $t3 i32) (local $offset i32) (local $value'2 i64) (local $t4 i64) (local $width i32) (local $t0 i32) (local $value'1 i64) (local $t2 i32) (local $t1 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $result.0 i32) (local $t3 i32) (local $offset i32) (local $value'2 i64) (local $t4 i64) (local $at i32) (local $width i32) (local $t5 i64) (local $t0 i32) (local $value'1 i64) (local $t2 i32) (local $t1 i32)
     ;; 31 |     let plain = Plain {}
     global.get $stack
     global.get $stack_limit
@@ -1018,19 +1018,30 @@
                   local.get $result.0
                   local.get $provider1
                   local.set $offset
-                  local.set $width
+                  local.set $at
                   i32.const 0
                   local.set $result.0
                   i32.const 0
                   local.set $provider1
                   br 0
                 end
-                local.get $width
+                local.get $at
                 local.get $offset
                 local.set $provider1
                 local.set $result.0
                 i32.const 0
-                local.set $width
+                local.set $at
+                i32.const 0
+                local.set $offset
+              end
+              block
+                block
+                  local.get $result.0
+                  local.set $offset
+                  br 0
+                end
+                local.get $offset
+                local.set $at
                 i32.const 0
                 local.set $offset
               end
@@ -1044,11 +1055,25 @@
               local.set $width
               block
                 block
-                  local.get $result.0
+                  local.get $at
+                  i64.extend_i32_u
+                  local.set $t4
                   local.get $offset
-                  i32.const 1
-                  i32.mul
-                  i32.add
+                  i64.extend_i32_u
+                  local.set $t5
+                  local.get $t4
+                  local.get $t5
+                  i64.add
+                  local.set $t4
+                  local.get $t4
+                  i64.const 4294967295
+                  i64.gt_u
+                  if
+                    call $rt:panic'2
+                    unreachable
+                  end
+                  local.get $t4
+                  i32.wrap_i64
                   local.set $offset
                   local.get $value'2
                   local.get $offset
@@ -1063,7 +1088,7 @@
               local.set $width
               block
                 block
-                  local.get $result.0
+                  local.get $at
                   i64.extend_i32_u
                   local.set $value'2
                   local.get $provider0.vtable
@@ -1098,11 +1123,25 @@
               local.set $offset
               block
                 block
-                  local.get $result.0
+                  local.get $at
+                  i64.extend_i32_u
+                  local.set $value'2
                   local.get $provider0
-                  i32.const 1
-                  i32.mul
-                  i32.add
+                  i64.extend_i32_u
+                  local.set $t4
+                  local.get $value'2
+                  local.get $t4
+                  i64.add
+                  local.set $value'2
+                  local.get $value'2
+                  i64.const 4294967295
+                  i64.gt_u
+                  if
+                    call $rt:panic'2
+                    unreachable
+                  end
+                  local.get $value'2
+                  i32.wrap_i64
                   local.set $provider0.vtable
                   local.get $value'1
                   local.get $provider0.vtable

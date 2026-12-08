@@ -109,6 +109,7 @@ app/main/tick#0
 std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
+std/text/impl StringBuilder.value_at#0
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 std/rt.bytes/write_signed_sized#0
@@ -126,20 +127,20 @@ std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/text/impl StringBuilder.value_new#0
+std/text/impl StringBuilder.room_text#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
-std/text/impl StringBuilder.value_signed#0
+std/text/impl StringBuilder.room_signed#0
 std/rt.alloc/init.init#0
 std/rt.cycle/collection_due#0
 std/text/impl StringBuilder.signed_width#0
 std/rt.cycle/mark#0
 std/rt.bytes/signed_magnitude#0
 app/main/shout#adapter
-std/text/impl StringBuilder.value_text#0
 std/rt.cycle/visit#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0

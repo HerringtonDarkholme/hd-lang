@@ -799,7 +799,7 @@
     i32.store $heap offset=40
     local.get $t0
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $text.1 i32) (local $t4 i32) (local $width i32) (local $second.0 i32) (local $second.1 i32) (local $value'1 i64) (local $value'2 i64) (local $t5 i64) (local $text.0 i32) (local $t6 i32) (local $value.0'1 i32) (local $value.1 i32) (local $t7 i64) (local $value.0'2 i32) (local $offset'1 i32) (local $offset'2 i32) (local $result.0 i32) (local $t8 i32) (local $offset'3 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $text.1 i32) (local $t4 i32) (local $width i32) (local $second.0 i32) (local $second.1 i32) (local $value'1 i64) (local $value'2 i64) (local $t5 i64) (local $text.0 i32) (local $t6 i32) (local $value.0'1 i32) (local $value.1 i32) (local $t7 i64) (local $value.0'2 i32) (local $offset'1 i32) (local $offset'2 i32) (local $result.0 i32) (local $at i32) (local $offset'3 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 24 |     let (a, first) = ready!(true)
     global.get $stack
     global.get $stack_limit
@@ -1511,19 +1511,30 @@
               local.get $result.0
               local.get $second.1
               local.set $offset'3
-              local.set $t8
+              local.set $at
               i32.const 0
               local.set $result.0
               i32.const 0
               local.set $second.1
               br 0
             end
-            local.get $t8
+            local.get $at
             local.get $offset'3
             local.set $second.1
             local.set $result.0
             i32.const 0
-            local.set $t8
+            local.set $at
+            i32.const 0
+            local.set $offset'3
+          end
+          block
+            block
+              local.get $result.0
+              local.set $offset'3
+              br 0
+            end
+            local.get $offset'3
+            local.set $at
             i32.const 0
             local.set $offset'3
           end
@@ -1531,11 +1542,25 @@
           local.set $offset'3
           block
             block
-              local.get $result.0
+              local.get $at
+              i64.extend_i32_u
+              local.set $t5
               local.get $offset'3
-              i32.const 1
-              i32.mul
-              i32.add
+              i64.extend_i32_u
+              local.set $t7
+              local.get $t5
+              local.get $t7
+              i64.add
+              local.set $t5
+              local.get $t5
+              i64.const 4294967295
+              i64.gt_u
+              if
+                call $rt:panic'2
+                unreachable
+              end
+              local.get $t5
+              i32.wrap_i64
               local.set $offset'3
               local.get $value'1
               local.get $offset'3
@@ -1550,7 +1575,7 @@
           local.set $offset'3
           block
             block
-              local.get $result.0
+              local.get $at
               i64.extend_i32_u
               local.set $value'1
               local.get $second.0
@@ -1601,7 +1626,7 @@
           local.set $second.0
           block
             block
-              local.get $result.0
+              local.get $at
               i64.extend_i32_u
               local.set $value'1
               local.get $value.0'1
@@ -1640,7 +1665,7 @@
           local.set $second.0
           block
             block
-              local.get $result.0
+              local.get $at
               i64.extend_i32_u
               local.set $value'1
               local.get $provider0
@@ -1675,11 +1700,25 @@
           local.set $text.1
           block
             block
-              local.get $result.0
+              local.get $at
+              i64.extend_i32_u
+              local.set $value'1
               local.get $value.0'2
-              i32.const 1
-              i32.mul
-              i32.add
+              i64.extend_i32_u
+              local.set $t5
+              local.get $value'1
+              local.get $t5
+              i64.add
+              local.set $value'1
+              local.get $value'1
+              i64.const 4294967295
+              i64.gt_u
+              if
+                call $rt:panic'2
+                unreachable
+              end
+              local.get $value'1
+              i32.wrap_i64
               local.set $text.1
               local.get $value'2
               local.get $text.1
@@ -1694,7 +1733,7 @@
           local.set $text.1
           block
             block
-              local.get $result.0
+              local.get $at
               i64.extend_i32_u
               local.set $value'1
               local.get $offset'1
@@ -1745,7 +1784,7 @@
           local.set $provider0.vtable
           block
             block
-              local.get $result.0
+              local.get $at
               i64.extend_i32_u
               local.set $value'1
               local.get $offset'2
@@ -3705,7 +3744,7 @@
     i32.store $heap offset=40
     local.get $t0
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $text.1 i32) (local $t4 i32) (local $width i32) (local $second.0 i32) (local $second.1 i32) (local $value'1 i64) (local $value'2 i64) (local $t5 i64) (local $text.0 i32) (local $t6 i32) (local $value.0'1 i32) (local $value.1 i32) (local $t7 i64) (local $value.0'2 i32) (local $offset'1 i32) (local $offset'2 i32) (local $result.0 i32) (local $t8 i32) (local $offset'3 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $text.1 i32) (local $t4 i32) (local $width i32) (local $second.0 i32) (local $second.1 i32) (local $value'1 i64) (local $value'2 i64) (local $t5 i64) (local $text.0 i32) (local $t6 i32) (local $value.0'1 i32) (local $value.1 i32) (local $t7 i64) (local $value.0'2 i32) (local $offset'1 i32) (local $offset'2 i32) (local $result.0 i32) (local $at i32) (local $offset'3 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 24 |     let (a, first) = ready!(true)
     global.get $stack
     global.get $stack_limit
@@ -4417,19 +4456,30 @@
               local.get $result.0
               local.get $second.1
               local.set $offset'3
-              local.set $t8
+              local.set $at
               i32.const 0
               local.set $result.0
               i32.const 0
               local.set $second.1
               br 0
             end
-            local.get $t8
+            local.get $at
             local.get $offset'3
             local.set $second.1
             local.set $result.0
             i32.const 0
-            local.set $t8
+            local.set $at
+            i32.const 0
+            local.set $offset'3
+          end
+          block
+            block
+              local.get $result.0
+              local.set $offset'3
+              br 0
+            end
+            local.get $offset'3
+            local.set $at
             i32.const 0
             local.set $offset'3
           end
@@ -4437,11 +4487,25 @@
           local.set $offset'3
           block
             block
-              local.get $result.0
+              local.get $at
+              i64.extend_i32_u
+              local.set $t5
               local.get $offset'3
-              i32.const 1
-              i32.mul
-              i32.add
+              i64.extend_i32_u
+              local.set $t7
+              local.get $t5
+              local.get $t7
+              i64.add
+              local.set $t5
+              local.get $t5
+              i64.const 4294967295
+              i64.gt_u
+              if
+                call $rt:panic'2
+                unreachable
+              end
+              local.get $t5
+              i32.wrap_i64
               local.set $offset'3
               local.get $value'1
               local.get $offset'3
@@ -4456,7 +4520,7 @@
           local.set $offset'3
           block
             block
-              local.get $result.0
+              local.get $at
               i64.extend_i32_u
               local.set $value'1
               local.get $second.0
@@ -4507,7 +4571,7 @@
           local.set $second.0
           block
             block
-              local.get $result.0
+              local.get $at
               i64.extend_i32_u
               local.set $value'1
               local.get $value.0'1
@@ -4546,7 +4610,7 @@
           local.set $second.0
           block
             block
-              local.get $result.0
+              local.get $at
               i64.extend_i32_u
               local.set $value'1
               local.get $provider0
@@ -4581,11 +4645,25 @@
           local.set $text.1
           block
             block
-              local.get $result.0
+              local.get $at
+              i64.extend_i32_u
+              local.set $value'1
               local.get $value.0'2
-              i32.const 1
-              i32.mul
-              i32.add
+              i64.extend_i32_u
+              local.set $t5
+              local.get $value'1
+              local.get $t5
+              i64.add
+              local.set $value'1
+              local.get $value'1
+              i64.const 4294967295
+              i64.gt_u
+              if
+                call $rt:panic'2
+                unreachable
+              end
+              local.get $value'1
+              i32.wrap_i64
               local.set $text.1
               local.get $value'2
               local.get $text.1
@@ -4600,7 +4678,7 @@
           local.set $text.1
           block
             block
-              local.get $result.0
+              local.get $at
               i64.extend_i32_u
               local.set $value'1
               local.get $offset'1
@@ -4651,7 +4729,7 @@
           local.set $provider0.vtable
           block
             block
-              local.get $result.0
+              local.get $at
               i64.extend_i32_u
               local.set $value'1
               local.get $offset'2
@@ -6494,7 +6572,7 @@
     i32.store $heap offset=40
     local.get $t0
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $second.1 i32) (local $t4 i32) (local $offset'1 i32) (local $b i32) (local $width i32) (local $value'1 i64) (local $value'2 i64) (local $text.0 i32) (local $t5 i32) (local $value.0'1 i32) (local $value.1 i32) (local $value.0'2 i32) (local $offset'2 i32) (local $offset'3 i32) (local $result.0 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $second.1 i32) (local $t4 i32) (local $offset'1 i32) (local $b i32) (local $width i32) (local $value'1 i64) (local $value'2 i64) (local $text.0 i32) (local $t5 i32) (local $value.0'1 i32) (local $value.1 i32) (local $value.0'2 i32) (local $offset'2 i32) (local $offset'3 i32) (local $result.0 i32) (local $at i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 24 |     let (a, first) = ready!(true)
     global.get $stack
     global.get $stack_limit
@@ -6929,18 +7007,20 @@
             call $rt:str
             local.set $result.0
           end
-          local.get $value'1
           local.get $result.0
+          local.set $at
+          local.get $value'1
+          local.get $at
           local.get $width
           call $write_signed_sized
-          local.get $result.0
+          local.get $at
           local.get $provider0
           i32.add
           i32.const 32
           i32.store8 $heap
           i32.const 597 ;; &" "
           call $rt:release_ref'1
-          local.get $result.0
+          local.get $at
           local.get $value.0'1
           i32.add
           local.get $text.0
@@ -6951,14 +7031,14 @@
             local.get $text.0
             call $rt:release_ref'1
           end
-          local.get $result.0
+          local.get $at
           local.get $offset'1
           i32.add
           i32.const 32
           i32.store8 $heap
           i32.const 597 ;; &" "
           call $rt:release_ref'1
-          local.get $result.0
+          local.get $at
           local.get $value.0'2
           i32.add
           local.set $provider0.vtable
@@ -6966,7 +7046,7 @@
           local.get $provider0.vtable
           local.get $b
           call $write_signed_sized
-          local.get $result.0
+          local.get $at
           local.get $offset'2
           i32.add
           i32.const 32
@@ -6975,7 +7055,7 @@
           call $rt:release_ref'1
           local.get $value.1
           local.set $b
-          local.get $result.0
+          local.get $at
           local.get $offset'3
           i32.add
           local.get $b
@@ -8740,7 +8820,7 @@
     i32.store $heap offset=40
     local.get $t0
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $second.1 i32) (local $t4 i32) (local $offset'1 i32) (local $b i32) (local $width i32) (local $value'1 i64) (local $value'2 i64) (local $text.0 i32) (local $t5 i32) (local $value.0'1 i32) (local $value.1 i32) (local $value.0'2 i32) (local $offset'2 i32) (local $offset'3 i32) (local $result.0 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $second.1 i32) (local $t4 i32) (local $offset'1 i32) (local $b i32) (local $width i32) (local $value'1 i64) (local $value'2 i64) (local $text.0 i32) (local $t5 i32) (local $value.0'1 i32) (local $value.1 i32) (local $value.0'2 i32) (local $offset'2 i32) (local $offset'3 i32) (local $result.0 i32) (local $at i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 24 |     let (a, first) = ready!(true)
     global.get $stack
     global.get $stack_limit
@@ -9193,18 +9273,20 @@
             call $rt:str
             local.set $result.0
           end
-          local.get $value'1
           local.get $result.0
+          local.set $at
+          local.get $value'1
+          local.get $at
           local.get $width
           call $write_signed_sized
-          local.get $result.0
+          local.get $at
           local.get $provider0
           i32.add
           i32.const 32
           i32.store8 $heap
           i32.const 941 ;; &" "
           call $rt:release_ref'1
-          local.get $result.0
+          local.get $at
           local.get $value.0'1
           i32.add
           local.get $text.0
@@ -9217,14 +9299,14 @@
           else
             call $skipped_test
           end
-          local.get $result.0
+          local.get $at
           local.get $offset'1
           i32.add
           i32.const 32
           i32.store8 $heap
           i32.const 941 ;; &" "
           call $rt:release_ref'1
-          local.get $result.0
+          local.get $at
           local.get $value.0'2
           i32.add
           local.set $provider0.vtable
@@ -9232,7 +9314,7 @@
           local.get $provider0.vtable
           local.get $b
           call $write_signed_sized
-          local.get $result.0
+          local.get $at
           local.get $offset'2
           i32.add
           i32.const 32
@@ -9241,7 +9323,7 @@
           call $rt:release_ref'1
           local.get $value.1
           local.set $b
-          local.get $result.0
+          local.get $at
           local.get $offset'3
           i32.add
           local.get $b

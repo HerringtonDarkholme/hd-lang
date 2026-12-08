@@ -16,85 +16,90 @@ impl Display for YamlError:
         "bad yaml at line ${self.line}"
 > app/main/impl Display for YamlError.to_string
 >   local $0 self: &YamlError [param read]
->   local $1 result: string [read]
+>   local $1 at: usize [read]
 >   local $2 offset: usize [read]
 >   local $3 value: i64 [read]
 >   local $4 width: usize [read]
->   local $5 result: string [read]
+>   local $5 at: usize [read]
 >   local $6 offset: usize [read]
 >   local $7 text: string [read]
->   local $8 size: usize [read]
->   local $9 value: i64 [read]
+>   local $8 result: string [read]
+>   local $9 size: usize [read]
 >   local $10 value: i64 [read]
+>   local $11 value: i64 [read]
 >   %0 = Ref local [*$0 .line] : &i64
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Read copy [*%0] : i64
 >   %3 = LoanClose %1 : ()
 >   %4 = LoanEnd [%0] : ()
 >   %5 = Prim Conv [%2] : i64
->   %6 = Store [$9] %5 : ()
->   %7 = Read copy [$9] : i64
->   %8 = Store [$10] %7 : ()
->   %9 = Read copy [$10] : i64
+>   %6 = Store [$10] %5 : ()
+>   %7 = Read copy [$10] : i64
+>   %8 = Store [$11] %7 : ()
+>   %9 = Read copy [$11] : i64
 >   %10 = Call std/rt.bytes/signed_magnitude[] (%9) : u64
 >   %11 = Call std/rt.bytes/unsigned_width[] (%10) : usize
->   %12 = Read copy [$10] : i64
+>   %12 = Read copy [$11] : i64
 >   %13 = Prim Lt [%12 0:i64] : bool
 >   %14 = Block 1:usize : usize
 >   %15 = Block 0:usize : usize
 >   %16 = If %13 [%14 %15] : usize
 >   %17 = Prim Add [%11 %16] : usize
->   %18 = Break L3 %17 : never
+>   %18 = Break L4 %17 : never
 >   %19 = Block - : usize
 >   %20 = Scope %19 [] : usize
->   %21 = Break L4 %20 : never
+>   %21 = Break L5 %20 : never
 >   %22 = Block - : usize
 >   %23 = Scope %22 [] : usize
 >   %24 = Coerce 17:usize [Identity -] : usize
 >   %25 = Prim Add [%24 %23] : usize
->   %26 = Store [$8] %25 : ()
->   %27 = Read copy [$8] : usize
+>   %26 = Store [$9] %25 : ()
+>   %27 = Read copy [$9] : usize
 >   %28 = Call std/rt.memory/new_string[] (%27) : string
->   %29 = Break L2 %28 : never
+>   %29 = Break L3 %28 : never
 >   %30 = Block - : string
 >   %31 = Scope %30 [] : string
 >   %32 = Read borrow [%31] : string
->   %33 = Store [$5] %32 : ()
->   %34 = Store [$6] 0:usize : ()
->   %35 = Store [$7] "bad yaml at line " : ()
->   %36 = Read borrow [$5] : string
->   %37 = Call std/rt.memory/string_bytes[] (%36) : Ptr[u8]
->   %38 = Read copy [%37 .address] : usize
->   %39 = Read copy [$6] : usize
->   %40 = Prim Add [%38 %39] : usize
->   %41 = Read borrow [$7] : string
->   %42 = Call std/rt.memory/string_bytes[] (%41) : Ptr[u8]
->   %43 = Read copy [%42 .address] : usize
->   %44 = Read borrow [$7] : string
->   %45 = Call std/core/bytes_len[] (%44) : usize
->   %46 = Call std/rt.memory/copy[] (%40, %43, %45) : ()
->   %47 = Break L1 - : never
->   %48 = Block - : ()
->   %49 = Scope %48 [] : ()
->   %50 = Read borrow [%31] : string
->   %51 = Drop [$7] : ()
->   %52 = Store [$1] %50 : ()
->   %53 = Store [$2] %24 : ()
->   %54 = Store [$3] %5 : ()
->   %55 = Store [$4] %23 : ()
->   %56 = Read copy [$3] : i64
->   %57 = Read borrow [$1] : string
->   %58 = Call std/rt.memory/string_bytes[] (%57) : Ptr[u8]
->   %59 = Read copy [$2] : usize
->   %60 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[u8] (%58, %59) : Ptr[u8]
->   %61 = Read copy [$4] : usize
->   %62 = Call std/rt.bytes/write_signed_sized[] (%56, %60, %61) : ()
->   %63 = Break L0 - : never
->   %64 = Block - : ()
->   %65 = Scope %64 [] : ()
->   %66 = Read move [%31] : string
->   %67 = Intrinsic Empty [] : ()
->   %68 = Block %66 : string
+>   %33 = Store [$8] %32 : ()
+>   %34 = Read borrow [$8] : string
+>   %35 = Call std/rt.memory/string_bytes[] (%34) : Ptr[u8]
+>   %36 = Read copy [%35 .address] : usize
+>   %37 = Break L2 %36 : never
+>   %38 = Block - : usize
+>   %39 = Scope %38 [] : usize
+>   %40 = Store [$5] %39 : ()
+>   %41 = Store [$6] 0:usize : ()
+>   %42 = Store [$7] "bad yaml at line " : ()
+>   %43 = Read copy [$5] : usize
+>   %44 = Read copy [$6] : usize
+>   %45 = Prim Add [%43 %44] : usize
+>   %46 = Read borrow [$7] : string
+>   %47 = Call std/rt.memory/string_bytes[] (%46) : Ptr[u8]
+>   %48 = Read copy [%47 .address] : usize
+>   %49 = Read borrow [$7] : string
+>   %50 = Call std/core/bytes_len[] (%49) : usize
+>   %51 = Call std/rt.memory/copy[] (%45, %48, %50) : ()
+>   %52 = Break L1 - : never
+>   %53 = Block - : ()
+>   %54 = Scope %53 [] : ()
+>   %55 = Drop [$7] : ()
+>   %56 = Store [$1] %39 : ()
+>   %57 = Store [$2] %24 : ()
+>   %58 = Store [$3] %5 : ()
+>   %59 = Store [$4] %23 : ()
+>   %60 = Read copy [$3] : i64
+>   %61 = Read copy [$1] : usize
+>   %62 = Read copy [$2] : usize
+>   %63 = Prim Add [%61 %62] : usize
+>   %64 = NewStruct [%63] : Ptr[u8]
+>   %65 = Read copy [$4] : usize
+>   %66 = Call std/rt.bytes/write_signed_sized[] (%60, %64, %65) : ()
+>   %67 = Break L0 - : never
+>   %68 = Block - : ()
+>   %69 = Scope %68 [] : ()
+>   %70 = Read move [%31] : string
+>   %71 = Intrinsic Empty [] : ()
+>   %72 = Block %70 : string
 >   summary kept [] writes
 
 impl Error for YamlError
@@ -103,80 +108,83 @@ impl Error for YamlError
 > app/main/error Display for FsError.to_string
 >   local $0 self: &FsError [param]
 >   local $1 $self: FsError [assigned]
->   local $3 result: string [read]
+>   local $3 at: usize [read]
 >   local $4 offset: usize [read]
 >   local $5 text: string [read]
->   local $6 result: string [read]
+>   local $6 at: usize [read]
 >   local $7 offset: usize [read]
 >   local $8 text: string [read]
->   local $9 size: usize [read]
->   local $10 value: string [read]
+>   local $9 result: string [read]
+>   local $10 size: usize [read]
+>   local $11 value: string [read]
 >   %0 = Read borrow [*$0] : FsError
 >   %1 = Store [$1] %0 : ()
->   %65 = Block %64 : string
+>   %67 = Block %66 : string
 enum FsError:
     @error("not found: $path")
 >   %4 = Read borrow [%2] : string
->   %5 = Store [$10] %4 : ()
->   %6 = Read borrow [$10] : string
+>   %5 = Store [$11] %4 : ()
+>   %6 = Read borrow [$11] : string
 >   %7 = Call std/core/bytes_len[] (%6) : usize
->   %8 = Break L3 %7 : never
+>   %8 = Break L4 %7 : never
 >   %9 = Block - : usize
 >   %10 = Scope %9 [] : usize
 >   %11 = Coerce 11:usize [Identity -] : usize
 >   %12 = Prim Add [%11 %10] : usize
->   %13 = Store [$9] %12 : ()
->   %14 = Read copy [$9] : usize
+>   %13 = Store [$10] %12 : ()
+>   %14 = Read copy [$10] : usize
 >   %15 = Call std/rt.memory/new_string[] (%14) : string
->   %16 = Break L2 %15 : never
+>   %16 = Break L3 %15 : never
 >   %17 = Block - : string
 >   %18 = Scope %17 [] : string
 >   %19 = Read borrow [%18] : string
->   %20 = Store [$6] %19 : ()
->   %21 = Store [$7] 0:usize : ()
->   %22 = Store [$8] "not found: " : ()
->   %23 = Read borrow [$6] : string
->   %24 = Call std/rt.memory/string_bytes[] (%23) : Ptr[u8]
->   %25 = Read copy [%24 .address] : usize
->   %26 = Read copy [$7] : usize
->   %27 = Prim Add [%25 %26] : usize
->   %28 = Read borrow [$8] : string
->   %29 = Call std/rt.memory/string_bytes[] (%28) : Ptr[u8]
->   %30 = Read copy [%29 .address] : usize
->   %31 = Read borrow [$8] : string
->   %32 = Call std/core/bytes_len[] (%31) : usize
->   %33 = Call std/rt.memory/copy[] (%27, %30, %32) : ()
->   %34 = Break L1 - : never
->   %35 = Block - : ()
->   %36 = Scope %35 [] : ()
->   %37 = Read borrow [%18] : string
->   %38 = Drop [$8] : ()
->   %39 = Store [$3] %37 : ()
->   %40 = Store [$4] %11 : ()
->   %41 = Read move [%2] : string
->   %42 = Intrinsic Empty [] : ()
->   %43 = Store [$5] %41 : ()
->   %44 = Read borrow [$3] : string
->   %45 = Call std/rt.memory/string_bytes[] (%44) : Ptr[u8]
->   %46 = Read copy [%45 .address] : usize
->   %47 = Read copy [$4] : usize
->   %48 = Prim Add [%46 %47] : usize
->   %49 = Read borrow [$5] : string
->   %50 = Call std/rt.memory/string_bytes[] (%49) : Ptr[u8]
->   %51 = Read copy [%50 .address] : usize
->   %52 = Read borrow [$5] : string
->   %53 = Call std/core/bytes_len[] (%52) : usize
->   %54 = Call std/rt.memory/copy[] (%48, %51, %53) : ()
->   %55 = Break L0 - : never
->   %56 = Block - : ()
->   %57 = Scope %56 [] : ()
->   %58 = Read move [%18] : string
->   %59 = Intrinsic Empty [] : ()
->   %60 = Drop [$5] : ()
->   %61 = Block %58 : string
->   %62 = Block "Busy" : string
->   %63 = Read borrow [$1] : FsError
->   %64 = SwitchTag %63 [#0 %61 %62] : string
+>   %20 = Store [$9] %19 : ()
+>   %21 = Read borrow [$9] : string
+>   %22 = Call std/rt.memory/string_bytes[] (%21) : Ptr[u8]
+>   %23 = Read copy [%22 .address] : usize
+>   %24 = Break L2 %23 : never
+>   %25 = Block - : usize
+>   %26 = Scope %25 [] : usize
+>   %27 = Store [$6] %26 : ()
+>   %28 = Store [$7] 0:usize : ()
+>   %29 = Store [$8] "not found: " : ()
+>   %30 = Read copy [$6] : usize
+>   %31 = Read copy [$7] : usize
+>   %32 = Prim Add [%30 %31] : usize
+>   %33 = Read borrow [$8] : string
+>   %34 = Call std/rt.memory/string_bytes[] (%33) : Ptr[u8]
+>   %35 = Read copy [%34 .address] : usize
+>   %36 = Read borrow [$8] : string
+>   %37 = Call std/core/bytes_len[] (%36) : usize
+>   %38 = Call std/rt.memory/copy[] (%32, %35, %37) : ()
+>   %39 = Break L1 - : never
+>   %40 = Block - : ()
+>   %41 = Scope %40 [] : ()
+>   %42 = Drop [$8] : ()
+>   %43 = Store [$3] %26 : ()
+>   %44 = Store [$4] %11 : ()
+>   %45 = Read move [%2] : string
+>   %46 = Intrinsic Empty [] : ()
+>   %47 = Store [$5] %45 : ()
+>   %48 = Read copy [$3] : usize
+>   %49 = Read copy [$4] : usize
+>   %50 = Prim Add [%48 %49] : usize
+>   %51 = Read borrow [$5] : string
+>   %52 = Call std/rt.memory/string_bytes[] (%51) : Ptr[u8]
+>   %53 = Read copy [%52 .address] : usize
+>   %54 = Read borrow [$5] : string
+>   %55 = Call std/core/bytes_len[] (%54) : usize
+>   %56 = Call std/rt.memory/copy[] (%50, %53, %55) : ()
+>   %57 = Break L0 - : never
+>   %58 = Block - : ()
+>   %59 = Scope %58 [] : ()
+>   %60 = Read move [%18] : string
+>   %61 = Intrinsic Empty [] : ()
+>   %62 = Drop [$5] : ()
+>   %63 = Block %60 : string
+>   %64 = Block "Busy" : string
+>   %65 = Read borrow [$1] : FsError
+>   %66 = SwitchTag %65 [#0 %63 %64] : string
     NotFound(path: string)
 >   %2 = Read copy [$1 as #0 .0] : string
 >   %3 = Retain %2 Value #0 : ()
@@ -188,17 +196,18 @@ enum FsError:
 >   local $0 self: &LoadError [param]
 >   local $1 $self: LoadError [assigned]
 >   local $3 $ref: FsError [read assigned captured captured-assigned]
->   local $7 result: string [read]
+>   local $4 at: usize [read]
+>   local $5 offset: usize [read]
+>   local $6 text: string [read]
+>   local $7 at: usize [read]
 >   local $8 offset: usize [read]
 >   local $9 text: string [read]
 >   local $10 result: string [read]
->   local $11 offset: usize [read]
->   local $12 text: string [read]
->   local $13 size: usize [read]
->   local $14 value: string [read]
+>   local $11 size: usize [read]
+>   local $12 value: string [read]
 >   %0 = Read borrow [*$0] : LoadError
 >   %1 = Store [$1] %0 : ()
->   %93 = Block %92 : string
+>   %79 = Block %78 : string
 > app/main/error Error for LoadError.source
 >   local $0 self: &LoadError [param]
 >   local $1 $self: LoadError [assigned]
@@ -228,66 +237,68 @@ enum FsError:
 enum LoadError:
     @error("cannot read $path")
 >   %4 = Read borrow [%2] : string
->   %5 = Store [$14] %4 : ()
->   %6 = Read borrow [$14] : string
+>   %5 = Store [$12] %4 : ()
+>   %6 = Read borrow [$12] : string
 >   %7 = Call std/core/bytes_len[] (%6) : usize
 >   %8 = Break L4 %7 : never
 >   %9 = Block - : usize
 >   %10 = Scope %9 [] : usize
 >   %11 = Coerce 12:usize [Identity -] : usize
 >   %12 = Prim Add [%11 %10] : usize
->   %13 = Store [$13] %12 : ()
->   %14 = Read copy [$13] : usize
+>   %13 = Store [$11] %12 : ()
+>   %14 = Read copy [$11] : usize
 >   %15 = Call std/rt.memory/new_string[] (%14) : string
 >   %16 = Break L3 %15 : never
 >   %17 = Block - : string
 >   %18 = Scope %17 [] : string
 >   %19 = Read borrow [%18] : string
 >   %20 = Store [$10] %19 : ()
->   %21 = Store [$11] 0:usize : ()
->   %22 = Store [$12] "cannot read " : ()
->   %23 = Read borrow [$10] : string
->   %24 = Call std/rt.memory/string_bytes[] (%23) : Ptr[u8]
->   %25 = Read copy [%24 .address] : usize
->   %26 = Read copy [$11] : usize
->   %27 = Prim Add [%25 %26] : usize
->   %28 = Read borrow [$12] : string
->   %29 = Call std/rt.memory/string_bytes[] (%28) : Ptr[u8]
->   %30 = Read copy [%29 .address] : usize
->   %31 = Read borrow [$12] : string
->   %32 = Call std/core/bytes_len[] (%31) : usize
->   %33 = Call std/rt.memory/copy[] (%27, %30, %32) : ()
->   %34 = Break L2 - : never
->   %35 = Block - : ()
->   %36 = Scope %35 [] : ()
->   %37 = Read borrow [%18] : string
->   %38 = Drop [$12] : ()
->   %39 = Store [$7] %37 : ()
->   %40 = Store [$8] %11 : ()
->   %41 = Read move [%2] : string
->   %42 = Intrinsic Empty [] : ()
->   %43 = Store [$9] %41 : ()
->   %44 = Read borrow [$7] : string
->   %45 = Call std/rt.memory/string_bytes[] (%44) : Ptr[u8]
->   %46 = Read copy [%45 .address] : usize
->   %47 = Read copy [$8] : usize
->   %48 = Prim Add [%46 %47] : usize
->   %49 = Read borrow [$9] : string
->   %50 = Call std/rt.memory/string_bytes[] (%49) : Ptr[u8]
->   %51 = Read copy [%50 .address] : usize
->   %52 = Read borrow [$9] : string
->   %53 = Call std/core/bytes_len[] (%52) : usize
->   %54 = Call std/rt.memory/copy[] (%48, %51, %53) : ()
->   %55 = Break L1 - : never
->   %56 = Block - : ()
->   %57 = Scope %56 [] : ()
->   %58 = Read move [%18] : string
->   %59 = Intrinsic Empty [] : ()
->   %60 = Drop [$9] : ()
->   %61 = Block %58 : string
->   %90 = Block %89 : string
->   %91 = Read borrow [$1] : LoadError
->   %92 = SwitchTag %91 [#0 %61 %90] : string
+>   %21 = Read borrow [$10] : string
+>   %22 = Call std/rt.memory/string_bytes[] (%21) : Ptr[u8]
+>   %23 = Read copy [%22 .address] : usize
+>   %24 = Break L2 %23 : never
+>   %25 = Block - : usize
+>   %26 = Scope %25 [] : usize
+>   %27 = Store [$7] %26 : ()
+>   %28 = Store [$8] 0:usize : ()
+>   %29 = Store [$9] "cannot read " : ()
+>   %30 = Read copy [$7] : usize
+>   %31 = Read copy [$8] : usize
+>   %32 = Prim Add [%30 %31] : usize
+>   %33 = Read borrow [$9] : string
+>   %34 = Call std/rt.memory/string_bytes[] (%33) : Ptr[u8]
+>   %35 = Read copy [%34 .address] : usize
+>   %36 = Read borrow [$9] : string
+>   %37 = Call std/core/bytes_len[] (%36) : usize
+>   %38 = Call std/rt.memory/copy[] (%32, %35, %37) : ()
+>   %39 = Break L1 - : never
+>   %40 = Block - : ()
+>   %41 = Scope %40 [] : ()
+>   %42 = Drop [$9] : ()
+>   %43 = Store [$4] %26 : ()
+>   %44 = Store [$5] %11 : ()
+>   %45 = Read move [%2] : string
+>   %46 = Intrinsic Empty [] : ()
+>   %47 = Store [$6] %45 : ()
+>   %48 = Read copy [$4] : usize
+>   %49 = Read copy [$5] : usize
+>   %50 = Prim Add [%48 %49] : usize
+>   %51 = Read borrow [$6] : string
+>   %52 = Call std/rt.memory/string_bytes[] (%51) : Ptr[u8]
+>   %53 = Read copy [%52 .address] : usize
+>   %54 = Read borrow [$6] : string
+>   %55 = Call std/core/bytes_len[] (%54) : usize
+>   %56 = Call std/rt.memory/copy[] (%50, %53, %55) : ()
+>   %57 = Break L0 - : never
+>   %58 = Block - : ()
+>   %59 = Scope %58 [] : ()
+>   %60 = Read move [%18] : string
+>   %61 = Intrinsic Empty [] : ()
+>   %62 = Drop [$6] : ()
+>   %63 = Block %60 : string
+>   %76 = Block %75 : string
+>   %77 = Read borrow [$1] : LoadError
+>   %78 = SwitchTag %77 [#0 %63 %76] : string
 >   %4 = Box #2 #1 : ()
 >   %16 = Block %14 : *dyn Error?
 >   %40 = Block %39 : *dyn Error?
@@ -314,10 +325,11 @@ enum LoadError:
         error: FsError,
     )
     @error("bad config")
->   %62 = Block "bad config" : string
->   %87 = Block %86 : string
->   %88 = Read borrow [$1] : LoadError
->   %89 = SwitchTag %88 [#1 %62 %87] : string
+>   %64 = Block "bad config" : string
+>   %67 = Box #3 #255 : ()
+>   %73 = Block %70 : string
+>   %74 = Read borrow [$1] : LoadError
+>   %75 = SwitchTag %74 [#1 %64 %73] : string
 >   %18 = Box #4 #1 : ()
 >   %30 = Block %28 : *dyn Error?
 >   %37 = Block %36 : *dyn Error?
@@ -342,30 +354,13 @@ enum LoadError:
     @error(transparent)
     Fs(
         @from
->   %63 = Read borrow [$1 as #2 .0] : FsError
->   %64 = Store [$3] %63 : ()
->   %65 = Read copy [$3 as #0 .0] : string
+>   %65 = Read copy [$1 as #2 .0] : FsError
 >   %66 = Retain %65 Value #0 : ()
->   %67 = Call std/text/impl StringBuilder.text_width[] (%65) : usize
->   %68 = Retain %67 Operation operand 0 #0 : ()
->   %69 = Coerce 11:usize [Identity -] : usize
->   %70 = Prim Add [%69 %67] : usize
->   %71 = Call std/text/impl StringBuilder.value_new[] (%70) : string
->   %72 = Call std/text/impl StringBuilder.value_text[] (%71, 0:usize, "not found: ") : ()
->   %73 = Retain %72 Operation operand 0 #0 : ()
->   %74 = Call std/text/impl StringBuilder.value_text[] (%71, %69, %65) : ()
->   %75 = Retain %74 Operation operand 0 #0 : ()
->   %76 = Retain %74 Operation operand 2 #0 : ()
->   %77 = Read move [%71] : string
->   %78 = Intrinsic Empty [] : ()
->   %79 = Drop [%65] : ()
->   %80 = Block %77 : string
->   %81 = Block "Busy" : string
->   %82 = Read borrow [$3] : FsError
->   %83 = SwitchTag %82 [#0 %80 %81] : string
->   %84 = Break L0 %83 : never
->   %85 = Block - : string
->   %86 = Scope %85 [] : string
+>   %68 = Store [$3] %65 : ()
+>   %69 = Ref local frame promoted [$3] : &FsError
+>   %70 = Call std/format/Display.to_string for FsError [] via Impl (%69) : string
+>   %71 = LoanEnd [%69] : ()
+>   %72 = Drop [$3] : ()
 >   summary kept [] writes relies [$0]
 >   %31 = Read borrow [$1 as #2 .0] : FsError
 >   %32 = Store [$6] %31 : ()

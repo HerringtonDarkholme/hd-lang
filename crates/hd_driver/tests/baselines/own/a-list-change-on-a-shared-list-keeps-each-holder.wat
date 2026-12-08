@@ -20,7 +20,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $xs i32) (local $t0 i64) (local $t1 i32) (local $t2 i64) (local $t3 i32) (local $t4 i64) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t9 i32) (local $t8 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $xs i32) (local $t0 i64) (local $t1 i32) (local $t2 i64) (local $t3 i32) (local $t4 i64) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t9 i32) (local $t8 i32) (local $t10 i32)
     ;; 32 |     println(captured(4))
     i32.const 4
     call $captured
@@ -98,26 +98,27 @@
     end
     local.get $t0
     local.get $t9
+    local.tee $t10
     local.get $t1
     call $write_unsigned_sized
-    local.get $t9
+    local.get $t10
     local.get $t1
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t2
-    local.get $t9
+    local.get $t10
     local.get $t5
     i32.add
     local.get $t3
     call $write_unsigned_sized
-    local.get $t9
+    local.get $t10
     local.get $t6
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t4
-    local.get $t9
+    local.get $t10
     local.get $t7
     i32.add
     local.get $xs

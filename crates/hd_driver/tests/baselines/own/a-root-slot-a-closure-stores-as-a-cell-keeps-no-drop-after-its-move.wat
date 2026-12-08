@@ -122,7 +122,7 @@
       i32.store $heap offset=4
     end
   )
-  (func $rounds#1 (param $env i32) (param $x i32) (param $ctx i32) (result i32 i32) (local $value.1 i32) (local $capacity i32) (local $text.0 i32) (local $text.1 i32) (local $t0 i32) (local $t1 i64) (local $t2 i64)
+  (func $rounds#1 (param $env i32) (param $x i32) (param $ctx i32) (result i32 i32) (local $value.1 i32) (local $capacity i32) (local $text.0 i32) (local $text.1 i32) (local $t0 i32) (local $t1 i64) (local $t2 i64) (local $offset i32)
     ;; 14 |         xs = xs.map(fn(x): "$x$tag")
     local.get $env
     i32.load $heap offset=4
@@ -293,14 +293,21 @@
           br 0
         end
       end
-      i32.const 0
-      local.set $t0
       block
         block
           local.get $ctx
+          local.set $t0
+          br 0
+        end
+      end
+      i32.const 0
+      local.set $offset
+      block
+        block
+          local.get $t0
           i64.extend_i32_u
           local.set $t1
-          local.get $t0
+          local.get $offset
           i64.extend_i32_u
           local.set $t2
           local.get $t1
@@ -316,8 +323,8 @@
           end
           local.get $t1
           i32.wrap_i64
-          local.set $t0
-          local.get $t0
+          local.set $offset
+          local.get $offset
           local.get $capacity
           local.get $value.1
           call $rt:memory_copy/0/0
@@ -332,7 +339,7 @@
       local.set $value.1
       block
         block
-          local.get $ctx
+          local.get $t0
           i64.extend_i32_u
           local.set $t1
           local.get $env
@@ -369,7 +376,7 @@
     local.get $ctx
     local.get $x
   )
-  (func $rounds (param $n i32) (result i32) (local $xs i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $offset'1 i32) (local $value i64) (local $t3 i64) (local $t4 i64) (local $size i32) (local $result.0 i32) (local $offset'2 i32) (local $text.0 i32) (local $text.1 i32) (local $tag.0 i32) (local $t5 i32)
+  (func $rounds (param $n i32) (result i32) (local $xs i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $offset'1 i32) (local $value i64) (local $t3 i64) (local $t4 i64) (local $size i32) (local $result.0 i32) (local $at i32) (local $offset'2 i32) (local $text.0 i32) (local $text.1 i32) (local $tag.0 i32) (local $t5 i32)
     ;; 11 |     let mut xs: List[string] = ["a"]
     global.get $stack
     global.get $stack_limit
@@ -517,6 +524,13 @@
                 br 0
               end
             end
+            block
+              block
+                local.get $result.0
+                local.set $at
+                br 0
+              end
+            end
             i32.const 0
             local.set $offset'2
             i32.const 579 ;; &"r"
@@ -525,7 +539,7 @@
             local.set $text.0
             block
               block
-                local.get $result.0
+                local.get $at
                 i64.extend_i32_u
                 local.set $t3
                 local.get $offset'2
@@ -560,11 +574,25 @@
             local.set $text.1
             block
               block
-                local.get $result.0
+                local.get $at
+                i64.extend_i32_u
+                local.set $t3
                 local.get $offset'1
-                i32.const 1
-                i32.mul
-                i32.add
+                i64.extend_i32_u
+                local.set $t4
+                local.get $t3
+                local.get $t4
+                i64.add
+                local.set $t3
+                local.get $t3
+                i64.const 4294967295
+                i64.gt_u
+                if
+                  call $rt:panic'1
+                  unreachable
+                end
+                local.get $t3
+                i32.wrap_i64
                 local.set $offset'1
                 local.get $value
                 local.get $offset'1

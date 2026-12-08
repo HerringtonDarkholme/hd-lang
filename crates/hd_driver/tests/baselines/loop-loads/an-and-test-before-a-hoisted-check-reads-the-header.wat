@@ -20,7 +20,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value'1 i32) (local $top i32) (local $t0 i32) (local $t1 i64) (local $value'2 i64) (local $t2 i32) (local $text.0 i32) (local $t4 i32) (local $t3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value'1 i32) (local $top i32) (local $t0 i32) (local $t1 i64) (local $value'2 i64) (local $t2 i32) (local $text.0 i32) (local $t4 i32) (local $t3 i32) (local $t5 i32)
     ;; 18 |     let mut top = [9, 0, 8, 1, 4, 2, 3, 3, 0, 0]
     global.get $stack
     global.get $stack_limit
@@ -210,14 +210,15 @@
     end
     local.get $t1
     local.get $t4
+    local.tee $t5
     local.get $t2
     call $write_signed_sized
-    local.get $t4
+    local.get $t5
     local.get $t2
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t4
+    local.get $t5
     local.get $value'1
     i32.add
     local.get $text.0

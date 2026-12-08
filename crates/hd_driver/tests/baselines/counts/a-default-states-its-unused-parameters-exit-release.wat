@@ -193,7 +193,7 @@
     local.get $t1
     local.get $t0
   )
-  (func $join (param $log i32) (param $first.0 i32) (param $first.1 i32) (param $second.0 i32) (param $second.1 i32) (param $offset'1 i32) (result i32 i32) (local $result.0 i32) (local $size i32) (local $limit i32) (local $t0 i32) (local $offset'2 i32) (local $offset'3 i32) (local $value i64) (local $t1 i64) (local $t2 i64) (local $offset'4 i32) (local $offset'5 i32)
+  (func $join (param $log i32) (param $first.0 i32) (param $first.1 i32) (param $second.0 i32) (param $second.1 i32) (param $offset'1 i32) (result i32 i32) (local $result.0 i32) (local $size i32) (local $limit i32) (local $t0 i32) (local $offset'2 i32) (local $offset'3 i32) (local $value i64) (local $t1 i64) (local $t2 i64) (local $offset'4 i32) (local $at i32) (local $offset'5 i32)
     ;; 15 |     "$first $second $limit"
     global.get $stack
     global.get $stack_limit
@@ -331,11 +331,18 @@
           br 0
         end
       end
+      block
+        block
+          local.get $result.0
+          local.set $at
+          br 0
+        end
+      end
       i32.const 0
       local.set $offset'5
       block
         block
-          local.get $result.0
+          local.get $at
           i64.extend_i32_u
           local.set $t1
           local.get $offset'5
@@ -368,7 +375,7 @@
       local.set $offset'5
       block
         block
-          local.get $result.0
+          local.get $at
           i64.extend_i32_u
           local.set $t1
           local.get $offset'1
@@ -403,7 +410,7 @@
       local.set $first.1
       block
         block
-          local.get $result.0
+          local.get $at
           i64.extend_i32_u
           local.set $t1
           local.get $offset'3
@@ -436,7 +443,7 @@
       local.set $second.1
       block
         block
-          local.get $result.0
+          local.get $at
           i64.extend_i32_u
           local.set $t1
           local.get $offset'2
@@ -471,11 +478,25 @@
       local.set $first.1
       block
         block
-          local.get $result.0
+          local.get $at
+          i64.extend_i32_u
+          local.set $t1
           local.get $offset'4
-          i32.const 1
-          i32.mul
-          i32.add
+          i64.extend_i32_u
+          local.set $t2
+          local.get $t1
+          local.get $t2
+          i64.add
+          local.set $t1
+          local.get $t1
+          i64.const 4294967295
+          i64.gt_u
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $t1
+          i32.wrap_i64
           local.set $first.1
           local.get $value
           local.get $first.1

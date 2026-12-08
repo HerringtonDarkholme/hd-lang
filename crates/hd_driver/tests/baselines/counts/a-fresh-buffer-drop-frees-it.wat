@@ -117,7 +117,7 @@
     end
     local.get $n
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i64) (local $t1 i32) (local $t2 i64) (local $t3 i32) (local $t4 i64) (local $t5 i32) (local $t6 i64) (local $t7 i32) (local $t8 i64) (local $t9 i32) (local $t10 i64) (local $t11 i32) (local $t12 i64) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t21 i32) (local $t22 i32) (local $t23 i32) (local $t24 i32) (local $t25 i32) (local $t27 i32) (local $t26 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i64) (local $t1 i32) (local $t2 i64) (local $t3 i32) (local $t4 i64) (local $t5 i32) (local $t6 i64) (local $t7 i32) (local $t8 i64) (local $t9 i32) (local $t10 i64) (local $t11 i32) (local $t12 i64) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t21 i32) (local $t22 i32) (local $t23 i32) (local $t24 i32) (local $t25 i32) (local $t27 i32) (local $t26 i32) (local $t28 i32)
     ;; 77 |     println("${pushed(1)} ${aliased(2)} ${map(3)} ${lent(4)} ${copied(5)} ${empty()} ${literal(6)}")
     i32.const 1
     call $pushed
@@ -206,70 +206,71 @@
     end
     local.get $t0
     local.get $t27
+    local.tee $t28
     local.get $t1
     call $write_unsigned_sized
-    local.get $t27
+    local.get $t28
     local.get $t14
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t2
-    local.get $t27
+    local.get $t28
     local.get $t15
     i32.add
     local.get $t3
     call $write_unsigned_sized
-    local.get $t27
+    local.get $t28
     local.get $t16
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t4
-    local.get $t27
+    local.get $t28
     local.get $t17
     i32.add
     local.get $t5
     call $write_unsigned_sized
-    local.get $t27
+    local.get $t28
     local.get $t18
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t6
-    local.get $t27
+    local.get $t28
     local.get $t19
     i32.add
     local.get $t7
     call $write_unsigned_sized
-    local.get $t27
+    local.get $t28
     local.get $t20
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t8
-    local.get $t27
+    local.get $t28
     local.get $t21
     i32.add
     local.get $t9
     call $write_unsigned_sized
-    local.get $t27
+    local.get $t28
     local.get $t22
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t10
-    local.get $t27
+    local.get $t28
     local.get $t23
     i32.add
     local.get $t11
     call $write_unsigned_sized
-    local.get $t27
+    local.get $t28
     local.get $t24
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t12
-    local.get $t27
+    local.get $t28
     local.get $t25
     i32.add
     local.get $t13
@@ -352,38 +353,39 @@
       local.set $t19
     end
     local.get $t19
+    local.tee $t20
     local.get $t3
     local.get $t1
     call $rt:memory_copy/0/0
-    local.get $t19
+    local.get $t20
     local.get $t1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t19
+    local.get $t20
     local.get $t13
     i32.add
     local.get $t7
     local.get $t5
     call $rt:memory_copy/0/0
-    local.get $t19
+    local.get $t20
     local.get $t14
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t0
-    local.get $t19
+    local.get $t20
     local.get $t15
     i32.add
     local.get $t9
     call $write_unsigned_sized
-    local.get $t19
+    local.get $t20
     local.get $t16
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t2
-    local.get $t19
+    local.get $t20
     local.get $t17
     i32.add
     local.get $t11

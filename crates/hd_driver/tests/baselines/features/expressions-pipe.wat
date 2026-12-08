@@ -6,9 +6,10 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "write_signed_sized" (func $write_signed_sized (param i64 i32 i32)))
   (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
-  (import "fixture" "impl StringBuilder.value_text" (func $"impl StringBuilder.value_text" (param i32 i32 i32 i32 i32)))
+  (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
+  (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
   (import "fixture" "impl StringBuilder.signed_width" (func $"impl StringBuilder.signed_width" (param i64) (result i32)))
-  (import "fixture" "impl StringBuilder.value_signed" (func $"impl StringBuilder.value_signed" (param i32 i32 i32 i64 i32)))
+  (import "fixture" "impl StringBuilder.room_signed" (func $"impl StringBuilder.room_signed" (param i32 i32 i64 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $literal_slot (param $raw.0 i32) (param $raw.1 i32) (result i32 i32 i32)
@@ -17,7 +18,7 @@
     local.get $raw.1
     i32.const 0
   )
-  (func $tag (param $label.0 i32) (param $label.1 i32) (param $level i64) (result i32 i32) (local $value i64) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t2 i32)
+  (func $tag (param $label.0 i32) (param $label.1 i32) (param $level i64) (result i32 i32) (local $value i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 15 |     "${label}:${level}"
     local.get $level
     local.tee $value
@@ -67,7 +68,7 @@
     local.get $t3
     local.get $t2
   )
-  (func $direct (param $raw.0 i32) (param $raw.1 i32) (result i32 i32) (local $t0 i32) (local $label.0 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32)
+  (func $direct (param $raw.0 i32) (param $raw.1 i32) (result i32 i32) (local $t0 i32) (local $label.0 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t3 i32) (local $t5 i32)
     ;; 24 |     tag(clean(raw), 2)
     i32.const 1
     local.get $raw.0
@@ -81,22 +82,22 @@
     local.set $t1
     local.tee $label.0
     local.get $t1
+    call $"impl StringBuilder.value_at"
+    local.tee $t2
     i32.const 0
     i32.const 283 ;; &"["
     i32.const 1
-    call $"impl StringBuilder.value_text"
-    local.get $label.0
-    local.get $t1
+    call $"impl StringBuilder.room_text"
+    local.get $t2
     i32.const 1
     local.get $raw.0
     local.get $raw.1
-    call $"impl StringBuilder.value_text"
-    local.get $label.0
-    local.get $t1
+    call $"impl StringBuilder.room_text"
+    local.get $t2
     local.get $t0
     i32.const 284 ;; &"]"
     i32.const 1
-    call $"impl StringBuilder.value_text"
+    call $"impl StringBuilder.room_text"
     local.get $label.0
     local.tee $raw.0
     local.get $t1
@@ -114,22 +115,22 @@
     local.set $t3
     local.tee $t4
     local.get $t3
+    call $"impl StringBuilder.value_at"
+    local.tee $t5
     i32.const 0
     local.get $raw.0
     local.get $t1
-    call $"impl StringBuilder.value_text"
-    local.get $t4
-    local.get $t3
+    call $"impl StringBuilder.room_text"
+    local.get $t5
     local.get $t0
     i32.const 282 ;; &":"
     i32.const 1
-    call $"impl StringBuilder.value_text"
-    local.get $t4
-    local.get $t3
+    call $"impl StringBuilder.room_text"
+    local.get $t5
     local.get $t2
     i64.const 2
     local.get $raw.1
-    call $"impl StringBuilder.value_signed"
+    call $"impl StringBuilder.room_signed"
     local.get $label.0
     if
       local.get $label.0
@@ -142,7 +143,7 @@
     ;; 27 |     raw |> _.len()
     local.get $raw.1
   )
-  (func $chain (param $raw.0 i32) (param $raw.1 i32) (result i32 i32) (local $t0 i32) (local $label.0 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32)
+  (func $chain (param $raw.0 i32) (param $raw.1 i32) (result i32 i32) (local $t0 i32) (local $label.0 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t3 i32) (local $t5 i32)
     ;; 21 |     raw |> clean |> tag(_, 2)
     i32.const 1
     local.get $raw.0
@@ -156,22 +157,22 @@
     local.set $t1
     local.tee $label.0
     local.get $t1
+    call $"impl StringBuilder.value_at"
+    local.tee $t2
     i32.const 0
     i32.const 283 ;; &"["
     i32.const 1
-    call $"impl StringBuilder.value_text"
-    local.get $label.0
-    local.get $t1
+    call $"impl StringBuilder.room_text"
+    local.get $t2
     i32.const 1
     local.get $raw.0
     local.get $raw.1
-    call $"impl StringBuilder.value_text"
-    local.get $label.0
-    local.get $t1
+    call $"impl StringBuilder.room_text"
+    local.get $t2
     local.get $t0
     i32.const 284 ;; &"]"
     i32.const 1
-    call $"impl StringBuilder.value_text"
+    call $"impl StringBuilder.room_text"
     local.get $label.0
     local.tee $raw.0
     local.get $t1
@@ -189,22 +190,22 @@
     local.set $t3
     local.tee $t4
     local.get $t3
+    call $"impl StringBuilder.value_at"
+    local.tee $t5
     i32.const 0
     local.get $raw.0
     local.get $t1
-    call $"impl StringBuilder.value_text"
-    local.get $t4
-    local.get $t3
+    call $"impl StringBuilder.room_text"
+    local.get $t5
     local.get $t0
     i32.const 282 ;; &":"
     i32.const 1
-    call $"impl StringBuilder.value_text"
-    local.get $t4
-    local.get $t3
+    call $"impl StringBuilder.room_text"
+    local.get $t5
     local.get $t2
     i64.const 2
     local.get $raw.1
-    call $"impl StringBuilder.value_signed"
+    call $"impl StringBuilder.room_signed"
     local.get $label.0
     if
       local.get $label.0
@@ -213,7 +214,7 @@
     local.get $t4
     local.get $t3
   )
-  (func $clean (param $raw.0 i32) (param $raw.1 i32) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $clean (param $raw.0 i32) (param $raw.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 12 |     "[${raw}]"
     i32.const 1
     local.get $raw.1
@@ -246,7 +247,7 @@
     local.get $t2
     local.get $t1
   )
-  (func $bare (param $raw.0 i32) (param $raw.1 i32) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $bare (param $raw.0 i32) (param $raw.1 i32) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 18 |     raw |> clean
     i32.const 1
     local.get $raw.0
@@ -260,22 +261,22 @@
     local.set $t1
     local.tee $t2
     local.get $t1
+    call $"impl StringBuilder.value_at"
+    local.tee $t3
     i32.const 0
     i32.const 283 ;; &"["
     i32.const 1
-    call $"impl StringBuilder.value_text"
-    local.get $t2
-    local.get $t1
+    call $"impl StringBuilder.room_text"
+    local.get $t3
     i32.const 1
     local.get $raw.0
     local.get $raw.1
-    call $"impl StringBuilder.value_text"
-    local.get $t2
-    local.get $t1
+    call $"impl StringBuilder.room_text"
+    local.get $t3
     local.get $t0
     i32.const 284 ;; &"]"
     i32.const 1
-    call $"impl StringBuilder.value_text"
+    call $"impl StringBuilder.room_text"
     local.get $t2
     local.get $t1
   )

@@ -2,8 +2,9 @@
 (module
   (import "fixture" "impl StringBuilder.unsigned_width" (func $"impl StringBuilder.unsigned_width" (param i64) (result i32)))
   (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
-  (import "fixture" "impl StringBuilder.value_text" (func $"impl StringBuilder.value_text" (param i32 i32 i32 i32 i32)))
-  (import "fixture" "impl StringBuilder.value_unsigned" (func $"impl StringBuilder.value_unsigned" (param i32 i32 i32 i64 i32)))
+  (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
+  (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
+  (import "fixture" "impl StringBuilder.room_unsigned" (func $"impl StringBuilder.room_unsigned" (param i32 i32 i64 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
@@ -23,16 +24,17 @@
     local.set $t1
     local.tee $t2
     local.get $t1
+    call $"impl StringBuilder.value_at"
+    local.tee $t3
     i32.const 0
-    i32.const 1325 ;; &"s"
+    i32.const 1322 ;; &"s"
     i32.const 1
-    call $"impl StringBuilder.value_text"
-    local.get $t2
-    local.get $t1
+    call $"impl StringBuilder.room_text"
+    local.get $t3
     i32.const 1
     i64.const 7
     local.get $t0
-    call $"impl StringBuilder.value_unsigned"
+    call $"impl StringBuilder.room_unsigned"
     local.get $t1
     i32.const 1
     i32.add

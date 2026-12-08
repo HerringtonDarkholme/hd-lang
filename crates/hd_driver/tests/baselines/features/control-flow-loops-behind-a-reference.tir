@@ -140,7 +140,7 @@ pub fn main() -> void $ Console:
 >   %1 = NewList - [] : List[usize]
 >   %2 = NewStruct [%0 %1 0:usize] : Parser
 >   %3 = Store [$0] %2 : ()
->   %49 = Block - : ()
+>   %50 = Block - : ()
     for i in 0..4:
 >   %4 = NewStruct [0:usize 4:usize 0:bool] : Range[usize]
 >   %5 = Read [%4 .start] : usize
@@ -188,7 +188,8 @@ pub fn main() -> void $ Console:
 >   %42 = Prim Add [%41 1:usize] : usize
 >   %43 = Prim Add [%42 %40] : usize
 >   %44 = Call std/text/impl StringBuilder.value_new[] (%43) : string
->   %45 = Call std/text/impl StringBuilder.value_unsigned[] (%44, 0:usize, %35, %36) : ()
->   %46 = Call std/text/impl StringBuilder.value_text[] (%44, %41, " ") : ()
->   %47 = Call std/text/impl StringBuilder.value_unsigned[] (%44, %42, %39, %40) : ()
->   %48 = Call std/console/println[string] (%44) : ()
+>   %45 = Call std/text/impl StringBuilder.value_at[] (%44) : usize
+>   %46 = Call std/text/impl StringBuilder.room_unsigned[] (%45, 0:usize, %35, %36) : ()
+>   %47 = Call std/text/impl StringBuilder.room_text[] (%45, %41, " ") : ()
+>   %48 = Call std/text/impl StringBuilder.room_unsigned[] (%45, %42, %39, %40) : ()
+>   %49 = Call std/console/println[string] (%44) : ()

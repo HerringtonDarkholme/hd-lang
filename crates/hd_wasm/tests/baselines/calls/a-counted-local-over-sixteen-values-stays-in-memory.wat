@@ -102,7 +102,7 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $width'1 i32) (local $value'1 i64) (local $value'2 i64) (local $width'2 i32) (local $value'3 i64) (local $width'3 i32) (local $t0 i64) (local $offset'1 i32) (local $t1 i64) (local $offset'2 i32) (local $offset'3 i32) (local $offset'4 i32) (local $size i32) (local $result.0 i32) (local $offset'5 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $width'1 i32) (local $value'1 i64) (local $value'2 i64) (local $width'2 i32) (local $value'3 i64) (local $width'3 i32) (local $t0 i64) (local $offset'1 i32) (local $t1 i64) (local $offset'2 i32) (local $offset'3 i32) (local $offset'4 i32) (local $size i32) (local $result.0 i32) (local $at i32) (local $offset'5 i32)
     ;; 61 |     println("${moved(2)} ${early(1)} ${looped(3)}")
     block
       i32.const 2
@@ -346,15 +346,36 @@
           br 0
         end
       end
+      block
+        block
+          local.get $result.0
+          local.set $at
+          br 0
+        end
+      end
       i32.const 0
       local.set $offset'5
       block
         block
-          local.get $result.0
+          local.get $at
+          i64.extend_i32_u
+          local.set $t0
           local.get $offset'5
-          i32.const 1
-          i32.mul
-          i32.add
+          i64.extend_i32_u
+          local.set $t1
+          local.get $t0
+          local.get $t1
+          i64.add
+          local.set $t0
+          local.get $t0
+          i64.const 4294967295
+          i64.gt_u
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $t0
+          i32.wrap_i64
           local.set $offset'5
           local.get $value'1
           local.get $offset'5
@@ -369,7 +390,7 @@
       local.set $offset'5
       block
         block
-          local.get $result.0
+          local.get $at
           i64.extend_i32_u
           local.set $value'1
           local.get $offset'1
@@ -404,11 +425,25 @@
       local.set $width'1
       block
         block
-          local.get $result.0
+          local.get $at
+          i64.extend_i32_u
+          local.set $value'1
           local.get $offset'2
-          i32.const 1
-          i32.mul
-          i32.add
+          i64.extend_i32_u
+          local.set $t0
+          local.get $value'1
+          local.get $t0
+          i64.add
+          local.set $value'1
+          local.get $value'1
+          i64.const 4294967295
+          i64.gt_u
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $value'1
+          i32.wrap_i64
           local.set $width'1
           local.get $value'2
           local.get $width'1
@@ -423,7 +458,7 @@
       local.set $width'2
       block
         block
-          local.get $result.0
+          local.get $at
           i64.extend_i32_u
           local.set $value'1
           local.get $offset'3
@@ -458,11 +493,25 @@
       local.set $width'1
       block
         block
-          local.get $result.0
+          local.get $at
+          i64.extend_i32_u
+          local.set $value'1
           local.get $offset'4
-          i32.const 1
-          i32.mul
-          i32.add
+          i64.extend_i32_u
+          local.set $value'2
+          local.get $value'1
+          local.get $value'2
+          i64.add
+          local.set $value'1
+          local.get $value'1
+          i64.const 4294967295
+          i64.gt_u
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $value'1
+          i32.wrap_i64
           local.set $width'1
           local.get $value'3
           local.get $width'1
@@ -493,7 +542,7 @@
     local.get $t1
     local.get $t0
   )
-  (func $mk_outer (param $t1 i32) (param $t2 i32) (local $x i32) (local $t0 i32) (local $offset'1 i32) (local $value i64) (local $t3 i64) (local $t4 i64) (local $size i32) (local $result.0 i32) (local $offset'2 i32) (local $text.0 i32) (local $text.1 i32)
+  (func $mk_outer (param $t1 i32) (param $t2 i32) (local $x i32) (local $t0 i32) (local $offset'1 i32) (local $value i64) (local $t3 i64) (local $t4 i64) (local $size i32) (local $result.0 i32) (local $at i32) (local $offset'2 i32) (local $text.0 i32) (local $text.1 i32)
     ;; 38 | fn mk_outer(x: i32) -> Outer: Outer { inner: mk(x), v: x * 2, tag: "t${x}" }
     global.get $stack
     global.get $stack_limit
@@ -646,6 +695,13 @@
           br 0
         end
       end
+      block
+        block
+          local.get $result.0
+          local.set $at
+          br 0
+        end
+      end
       i32.const 0
       local.set $offset'2
       i32.const 422 ;; &"t"
@@ -654,7 +710,7 @@
       local.set $text.0
       block
         block
-          local.get $result.0
+          local.get $at
           i64.extend_i32_u
           local.set $t3
           local.get $offset'2
@@ -689,11 +745,25 @@
       local.set $text.1
       block
         block
-          local.get $result.0
+          local.get $at
+          i64.extend_i32_u
+          local.set $t3
           local.get $offset'1
-          i32.const 1
-          i32.mul
-          i32.add
+          i64.extend_i32_u
+          local.set $t4
+          local.get $t3
+          local.get $t4
+          i64.add
+          local.set $t3
+          local.get $t3
+          i64.const 4294967295
+          i64.gt_u
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $t3
+          i32.wrap_i64
           local.set $offset'1
           local.get $value
           local.get $offset'1
@@ -822,7 +892,7 @@
     i32.add
     global.set $stack
   )
-  (func $mk (param $t1 i32) (param $t20 i32) (local $x i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32) (local $offset'1 i32) (local $value i64) (local $t18 i64) (local $t19 i64) (local $size i32) (local $result.0 i32) (local $offset'2 i32) (local $text.0 i32) (local $text.1 i32)
+  (func $mk (param $t1 i32) (param $t20 i32) (local $x i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32) (local $offset'1 i32) (local $value i64) (local $t18 i64) (local $t19 i64) (local $size i32) (local $result.0 i32) (local $at i32) (local $offset'2 i32) (local $text.0 i32) (local $text.1 i32)
     ;; 36 | fn mk(x: i32) -> Big: Big { f0: x + 0, f1: x + 1, f2: x + 2, f3: x + 3, f4: x + 4, f5: x + 5, f6: x + 6, f7: x + 7, f8: x + 8, f9: x + 9, f10: x + 10, f11: x + 11, f12: x + 12, f13: x + 13, f14: x + 14, f15: x + 15, f16: x + 16, name: "n${x}" }
     global.get $stack
     global.get $stack_limit
@@ -1184,6 +1254,13 @@
           br 0
         end
       end
+      block
+        block
+          local.get $result.0
+          local.set $at
+          br 0
+        end
+      end
       i32.const 0
       local.set $offset'2
       i32.const 423 ;; &"n"
@@ -1192,7 +1269,7 @@
       local.set $text.0
       block
         block
-          local.get $result.0
+          local.get $at
           i64.extend_i32_u
           local.set $t18
           local.get $offset'2
@@ -1227,11 +1304,25 @@
       local.set $text.1
       block
         block
-          local.get $result.0
+          local.get $at
+          i64.extend_i32_u
+          local.set $t18
           local.get $offset'1
-          i32.const 1
-          i32.mul
-          i32.add
+          i64.extend_i32_u
+          local.set $t19
+          local.get $t18
+          local.get $t19
+          i64.add
+          local.set $t18
+          local.get $t18
+          i64.const 4294967295
+          i64.gt_u
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $t18
+          i32.wrap_i64
           local.set $offset'1
           local.get $value
           local.get $offset'1

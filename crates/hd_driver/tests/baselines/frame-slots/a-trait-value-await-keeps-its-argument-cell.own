@@ -170,38 +170,39 @@ pub fn main!() -> void $ Console + Clock:
 > app/main/main
 >   local $0 plain: Plain [read assigned captured]
 >   local $1 $ref: &Plain [read assigned captured]
->   local $2 result: string [read]
+>   local $2 at: usize [read]
 >   local $3 offset: usize [read]
 >   local $4 value: u64 [read]
 >   local $5 width: usize [read]
->   local $6 result: string [read]
+>   local $6 at: usize [read]
 >   local $7 offset: usize [read]
 >   local $8 text: string [read]
->   local $9 result: string [read]
+>   local $9 at: usize [read]
 >   local $10 offset: usize [read]
 >   local $11 value: u64 [read]
 >   local $12 width: usize [read]
->   local $13 size: usize [read]
->   local $14 value: u64 [read]
+>   local $13 result: string [read]
+>   local $14 size: usize [read]
 >   local $15 value: u64 [read]
->   %0 = Retain %97 Cold row #0 : ()
->   %1 = Retain %97 Materialize row #0 : ()
->   %2 = Release %97 FrameDrop row #2 : ()
->   %3 = Release %97 FrameDrop child #2 : ()
+>   local $16 value: u64 [read]
+>   %0 = Retain %100 Cold row #0 : ()
+>   %1 = Retain %100 Materialize row #0 : ()
+>   %2 = Release %100 FrameDrop row #2 : ()
+>   %3 = Release %100 FrameDrop child #2 : ()
 >   %4 = NewStruct [] : Plain
 >   %5 = Box #0 #1 : ()
 >   %6 = Store [$0] %4 : ()
->   %97 = Block - : ()
->   %105 = Drop [$1] : ()
->   %106 = Block - : ()
+>   %100 = Block - : ()
+>   %108 = Drop [$1] : ()
+>   %109 = Block - : ()
     println("${through_known!(2)} ${through_value!(&plain, 3)}")
 >   %7 = Await app/main/through_known[] (2:usize) : usize
 >   %8 = Release %7 Operation child #2 : ()
 >   %9 = Prim Conv [%7] : u64
->   %10 = Store [$15] %9 : ()
->   %11 = Read copy [$15] : u64
+>   %10 = Store [$16] %9 : ()
+>   %11 = Read copy [$16] : u64
 >   %12 = Call std/rt.bytes/unsigned_width[] (%11) : usize
->   %13 = Break L5 %12 : never
+>   %13 = Break L6 %12 : never
 >   %14 = Block - : usize
 >   %15 = Scope %14 [] : usize
 >   %16 = Ref local [$0] : &Plain
@@ -218,76 +219,79 @@ pub fn main!() -> void $ Console + Clock:
 >   %27 = LoanEnd [$1] : ()
 >   %28 = Drop [$0] : ()
 >   %29 = Prim Conv [%24] : u64
->   %30 = Store [$14] %29 : ()
->   %31 = Read copy [$14] : u64
+>   %30 = Store [$15] %29 : ()
+>   %31 = Read copy [$15] : u64
 >   %32 = Call std/rt.bytes/unsigned_width[] (%31) : usize
->   %33 = Break L4 %32 : never
+>   %33 = Break L5 %32 : never
 >   %34 = Block - : usize
 >   %35 = Scope %34 [] : usize
 >   %36 = Prim Add [0:usize %15] : usize
 >   %37 = Prim Add [%36 1:usize] : usize
 >   %38 = Prim Add [%37 %35] : usize
->   %39 = Store [$13] %38 : ()
->   %40 = Read copy [$13] : usize
+>   %39 = Store [$14] %38 : ()
+>   %40 = Read copy [$14] : usize
 >   %41 = Call std/rt.memory/new_string[] (%40) : string
->   %42 = Break L3 %41 : never
+>   %42 = Break L4 %41 : never
 >   %43 = Block - : string
 >   %44 = Scope %43 [] : string
 >   %45 = Read borrow [%44] : string
->   %46 = Store [$9] %45 : ()
->   %47 = Store [$10] 0:usize : ()
->   %48 = Store [$11] %9 : ()
->   %49 = Store [$12] %15 : ()
->   %50 = Read copy [$11] : u64
->   %51 = Read borrow [$9] : string
->   %52 = Call std/rt.memory/string_bytes[] (%51) : Ptr[u8]
->   %53 = Read copy [$10] : usize
->   %54 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[u8] (%52, %53) : Ptr[u8]
->   %55 = Read copy [$12] : usize
->   %56 = Call std/rt.bytes/write_unsigned_sized[] (%50, %54, %55) : ()
->   %57 = Break L2 - : never
->   %58 = Block - : ()
->   %59 = Scope %58 [] : ()
->   %60 = Read borrow [%44] : string
->   %61 = Store [$6] %60 : ()
->   %62 = Store [$7] %36 : ()
->   %63 = Store [$8] " " : ()
->   %64 = Read borrow [$6] : string
->   %65 = Call std/rt.memory/string_bytes[] (%64) : Ptr[u8]
->   %66 = Read copy [%65 .address] : usize
->   %67 = Read copy [$7] : usize
->   %68 = Prim Add [%66 %67] : usize
->   %69 = Read borrow [$8] : string
->   %70 = Call std/rt.memory/string_bytes[] (%69) : Ptr[u8]
->   %71 = Read copy [%70 .address] : usize
->   %72 = Read borrow [$8] : string
->   %73 = Call std/core/bytes_len[] (%72) : usize
->   %74 = Call std/rt.memory/copy[] (%68, %71, %73) : ()
->   %75 = Break L1 - : never
->   %76 = Block - : ()
->   %77 = Scope %76 [] : ()
->   %78 = Read borrow [%44] : string
->   %79 = Drop [$8] : ()
->   %80 = Store [$2] %78 : ()
->   %81 = Store [$3] %37 : ()
->   %82 = Store [$4] %29 : ()
->   %83 = Store [$5] %35 : ()
->   %84 = Read copy [$4] : u64
->   %85 = Read borrow [$2] : string
->   %86 = Call std/rt.memory/string_bytes[] (%85) : Ptr[u8]
->   %87 = Read copy [$3] : usize
->   %88 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[u8] (%86, %87) : Ptr[u8]
->   %89 = Read copy [$5] : usize
->   %90 = Call std/rt.bytes/write_unsigned_sized[] (%84, %88, %89) : ()
->   %91 = Break L0 - : never
->   %92 = Block - : ()
->   %93 = Scope %92 [] : ()
->   %94 = Read move [%44] : string
->   %95 = Intrinsic Empty [] : ()
->   %96 = Call std/console/println[string] (%94) : ()
+>   %46 = Store [$13] %45 : ()
+>   %47 = Read borrow [$13] : string
+>   %48 = Call std/rt.memory/string_bytes[] (%47) : Ptr[u8]
+>   %49 = Read copy [%48 .address] : usize
+>   %50 = Break L3 %49 : never
+>   %51 = Block - : usize
+>   %52 = Scope %51 [] : usize
+>   %53 = Store [$9] %52 : ()
+>   %54 = Store [$10] 0:usize : ()
+>   %55 = Store [$11] %9 : ()
+>   %56 = Store [$12] %15 : ()
+>   %57 = Read copy [$11] : u64
+>   %58 = Read copy [$9] : usize
+>   %59 = Read copy [$10] : usize
+>   %60 = Prim Add [%58 %59] : usize
+>   %61 = NewStruct [%60] : Ptr[u8]
+>   %62 = Read copy [$12] : usize
+>   %63 = Call std/rt.bytes/write_unsigned_sized[] (%57, %61, %62) : ()
+>   %64 = Break L2 - : never
+>   %65 = Block - : ()
+>   %66 = Scope %65 [] : ()
+>   %67 = Store [$6] %52 : ()
+>   %68 = Store [$7] %36 : ()
+>   %69 = Store [$8] " " : ()
+>   %70 = Read copy [$6] : usize
+>   %71 = Read copy [$7] : usize
+>   %72 = Prim Add [%70 %71] : usize
+>   %73 = Read borrow [$8] : string
+>   %74 = Call std/rt.memory/string_bytes[] (%73) : Ptr[u8]
+>   %75 = Read copy [%74 .address] : usize
+>   %76 = Read borrow [$8] : string
+>   %77 = Call std/core/bytes_len[] (%76) : usize
+>   %78 = Call std/rt.memory/copy[] (%72, %75, %77) : ()
+>   %79 = Break L1 - : never
+>   %80 = Block - : ()
+>   %81 = Scope %80 [] : ()
+>   %82 = Drop [$8] : ()
+>   %83 = Store [$2] %52 : ()
+>   %84 = Store [$3] %37 : ()
+>   %85 = Store [$4] %29 : ()
+>   %86 = Store [$5] %35 : ()
+>   %87 = Read copy [$4] : u64
+>   %88 = Read copy [$2] : usize
+>   %89 = Read copy [$3] : usize
+>   %90 = Prim Add [%88 %89] : usize
+>   %91 = NewStruct [%90] : Ptr[u8]
+>   %92 = Read copy [$5] : usize
+>   %93 = Call std/rt.bytes/write_unsigned_sized[] (%87, %91, %92) : ()
+>   %94 = Break L0 - : never
+>   %95 = Block - : ()
+>   %96 = Scope %95 [] : ()
+>   %97 = Read move [%44] : string
+>   %98 = Intrinsic Empty [] : ()
+>   %99 = Call std/console/println[string] (%97) : ()
 >   exit sub 0 drops [$0 $1]
->   exit sub 0 nodes: %104 -> out, %106 -> %104
->   exit sub 0 entries: %98 -> %104, %101 -> %106
+>   exit sub 0 nodes: %107 -> out, %109 -> %107
+>   exit sub 0 entries: %101 -> %107, %104 -> %109
 >   storage sub 0: $0 cell
 >   cancel %7 releases [%4294967295]
 >   cancel %24 releases [%23 %4294967295]

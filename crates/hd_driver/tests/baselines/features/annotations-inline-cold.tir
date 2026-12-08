@@ -20,9 +20,10 @@ fn unexpected(at: usize) -> string:
 >   %4 = Prim Add [0:usize 19:usize] : usize
 >   %5 = Prim Add [%4 %3] : usize
 >   %6 = Call std/text/impl StringBuilder.value_new[] (%5) : string
->   %7 = Call std/text/impl StringBuilder.value_text[] (%6, 0:usize, "unexpected byte at ") : ()
->   %8 = Call std/text/impl StringBuilder.value_unsigned[] (%6, %4, %2, %3) : ()
->   %9 = Block %6 : string
+>   %7 = Call std/text/impl StringBuilder.value_at[] (%6) : usize
+>   %8 = Call std/text/impl StringBuilder.room_text[] (%7, 0:usize, "unexpected byte at ") : ()
+>   %9 = Call std/text/impl StringBuilder.room_unsigned[] (%7, %4, %2, %3) : ()
+>   %10 = Block %6 : string
 
 @inline(.Never)
 fn checksum(xs: &List[string]) -> usize:

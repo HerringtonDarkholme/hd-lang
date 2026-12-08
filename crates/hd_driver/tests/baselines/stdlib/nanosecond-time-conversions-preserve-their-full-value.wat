@@ -826,7 +826,7 @@
     local.get $t6
     local.get $t4
   )
-  (func $"impl Duration.from_secs_f64" (param $t0 f64) (result i64) (local $t1 i64) (local $t2 i32) (local $t3 i64) (local $t4 i64) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t12 i32) (local $t11 i32) (local $t13 i64)
+  (func $"impl Duration.from_secs_f64" (param $t0 f64) (result i64) (local $t1 i64) (local $t2 i32) (local $t3 i64) (local $t4 i64) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t13 i32) (local $t12 i32) (local $t14 i64)
     block
       block
         block
@@ -973,18 +973,25 @@
             br 0
           end
         end
-        i32.const 0
-        local.set $t10
-        i32.const 1972 ;; &"Duration::from_secs_f64 with a negative value: "
-        i32.const 47
-        local.set $t11
-        local.set $t12
         block
           block
             local.get $t9
+            local.set $t10
+            br 0
+          end
+        end
+        i32.const 0
+        local.set $t11
+        i32.const 1972 ;; &"Duration::from_secs_f64 with a negative value: "
+        i32.const 47
+        local.set $t12
+        local.set $t13
+        block
+          block
+            local.get $t10
             i64.extend_i32_u
             local.set $t3
-            local.get $t10
+            local.get $t11
             i64.extend_i32_u
             local.set $t4
             local.get $t3
@@ -1000,23 +1007,23 @@
             end
             local.get $t3
             i32.wrap_i64
-            local.set $t10
-            local.get $t10
-            local.get $t12
+            local.set $t11
             local.get $t11
+            local.get $t13
+            local.get $t12
             call $rt:memory_copy/0/0
             br 0
           end
         end
-        local.get $t12
+        local.get $t13
         call $rt:release_ref'1
         i32.const 0
-        local.set $t12
+        local.set $t13
         i32.const 0
-        local.set $t11
+        local.set $t12
         block
           block
-            local.get $t9
+            local.get $t10
             i64.extend_i32_u
             local.set $t3
             local.get $t8
@@ -1159,12 +1166,12 @@
       local.get $t4
       i64.const 4294967295
       i64.and
-      local.set $t13
+      local.set $t14
       local.get $t5
-      local.get $t13
+      local.get $t14
       i64.add
-      local.set $t13
-      local.get $t13
+      local.set $t14
+      local.get $t14
       local.get $t5
       i64.lt_u
       if
@@ -1175,7 +1182,7 @@
       i64.const 4294967295
       i64.and
       local.set $t3
-      local.get $t13
+      local.get $t14
       i32.const 32
       local.set $t2
       local.get $t2
@@ -1207,7 +1214,7 @@
       i64.extend_i32_u
       i64.shr_u
       local.set $t4
-      local.get $t13
+      local.get $t14
       i32.const 32
       local.set $t2
       local.get $t2
@@ -1341,18 +1348,25 @@
               br 0
             end
           end
-          i32.const 0
-          local.set $t10
-          i32.const 2065 ;; &"Duration::from_secs_f64 overflows: "
-          i32.const 35
-          local.set $t11
-          local.set $t12
           block
             block
               local.get $t9
+              local.set $t10
+              br 0
+            end
+          end
+          i32.const 0
+          local.set $t11
+          i32.const 2065 ;; &"Duration::from_secs_f64 overflows: "
+          i32.const 35
+          local.set $t12
+          local.set $t13
+          block
+            block
+              local.get $t10
               i64.extend_i32_u
               local.set $t1
-              local.get $t10
+              local.get $t11
               i64.extend_i32_u
               local.set $t3
               local.get $t1
@@ -1368,23 +1382,23 @@
               end
               local.get $t1
               i32.wrap_i64
-              local.set $t10
-              local.get $t10
-              local.get $t12
+              local.set $t11
               local.get $t11
+              local.get $t13
+              local.get $t12
               call $rt:memory_copy/0/0
               br 0
             end
           end
-          local.get $t12
+          local.get $t13
           call $rt:release_ref'1
           i32.const 0
-          local.set $t12
+          local.set $t13
           i32.const 0
-          local.set $t11
+          local.set $t12
           block
             block
-              local.get $t9
+              local.get $t10
               i64.extend_i32_u
               local.set $t1
               local.get $t8
@@ -1435,7 +1449,7 @@
         end
         local.get $t1
         i64.shl
-        local.set $t13
+        local.set $t14
         br 1
       end
       local.get $t1
@@ -1456,7 +1470,7 @@
       local.get $t2
       if
         i64.const 0
-        local.set $t13
+        local.set $t14
         br 1
       end
       local.get $t1
@@ -1475,27 +1489,27 @@
         local.get $t1
         i64.const 64
         i64.sub
-        local.set $t13
+        local.set $t14
         local.get $t5
-        local.get $t13
+        local.get $t14
         i64.const 64
         i64.ge_u
         if
           call $rt:panic'3
           unreachable
         end
-        local.get $t13
+        local.get $t14
         i64.shr_u
         local.set $t1
         i64.const 1
-        local.get $t13
+        local.get $t14
         i64.const 64
         i64.ge_u
         if
           call $rt:panic'3
           unreachable
         end
-        local.get $t13
+        local.get $t14
         i64.shl
         local.set $t4
         local.get $t4
@@ -1513,37 +1527,37 @@
         local.get $t4
         i64.and
         local.set $t4
-        local.get $t13
+        local.get $t14
         i64.const 1
         i64.lt_u
         if
           call $rt:panic'1
           unreachable
         end
-        local.get $t13
+        local.get $t14
         i64.const 1
         i64.sub
-        local.set $t13
+        local.set $t14
         i64.const 1
-        local.get $t13
+        local.get $t14
         i64.const 64
         i64.ge_u
         if
           call $rt:panic'3
           unreachable
         end
-        local.get $t13
+        local.get $t14
         i64.shl
-        local.set $t13
+        local.set $t14
         local.get $t4
-        local.get $t13
+        local.get $t14
         i64.gt_u
         local.set $t2
         local.get $t2
         i32.eqz
         if
           local.get $t4
-          local.get $t13
+          local.get $t14
           i64.eq
           local.set $t2
           local.get $t2
@@ -1561,7 +1575,7 @@
           local.set $t2
         end
         local.get $t4
-        local.get $t13
+        local.get $t14
         i64.eq
         local.set $t6
         local.get $t6
@@ -1578,7 +1592,7 @@
         local.get $t2
         local.get $t6
         call $rounded_duration
-        local.set $t13
+        local.set $t14
         br 1
       end
       local.get $t1
@@ -1588,20 +1602,20 @@
       local.get $t2
       if
         i64.const -9223372036854775808
-        local.set $t13
+        local.set $t14
         local.get $t3
-        local.get $t13
+        local.get $t14
         i64.gt_u
         local.set $t2
         local.get $t3
-        local.get $t13
+        local.get $t14
         i64.eq
         local.set $t6
         local.get $t5
         local.get $t2
         local.get $t6
         call $rounded_duration
-        local.set $t13
+        local.set $t14
         br 1
       end
       local.get $t1
@@ -1614,20 +1628,20 @@
       i64.const 64
       local.get $t1
       i64.sub
-      local.set $t13
+      local.set $t14
       local.get $t4
-      local.get $t13
+      local.get $t14
       i64.const 64
       i64.ge_u
       if
         call $rt:panic'3
         unreachable
       end
-      local.get $t13
+      local.get $t14
       i64.shr_u
-      local.set $t13
+      local.set $t14
       local.get $t5
-      local.get $t13
+      local.get $t14
       i64.gt_u
       local.set $t2
       local.get $t2
@@ -1694,18 +1708,25 @@
             br 0
           end
         end
-        i32.const 0
-        local.set $t10
-        i32.const 2065 ;; &"Duration::from_secs_f64 overflows: "
-        i32.const 35
-        local.set $t11
-        local.set $t12
         block
           block
             local.get $t9
+            local.set $t10
+            br 0
+          end
+        end
+        i32.const 0
+        local.set $t11
+        i32.const 2065 ;; &"Duration::from_secs_f64 overflows: "
+        i32.const 35
+        local.set $t12
+        local.set $t13
+        block
+          block
+            local.get $t10
             i64.extend_i32_u
             local.set $t1
-            local.get $t10
+            local.get $t11
             i64.extend_i32_u
             local.set $t3
             local.get $t1
@@ -1721,23 +1742,23 @@
             end
             local.get $t1
             i32.wrap_i64
-            local.set $t10
-            local.get $t10
-            local.get $t12
+            local.set $t11
             local.get $t11
+            local.get $t13
+            local.get $t12
             call $rt:memory_copy/0/0
             br 0
           end
         end
-        local.get $t12
+        local.get $t13
         call $rt:release_ref'1
         i32.const 0
-        local.set $t12
+        local.set $t13
         i32.const 0
-        local.set $t11
+        local.set $t12
         block
           block
-            local.get $t9
+            local.get $t10
             i64.extend_i32_u
             local.set $t1
             local.get $t8
@@ -1788,18 +1809,18 @@
       i64.const 64
       local.get $t1
       i64.sub
-      local.set $t13
+      local.set $t14
       local.get $t5
-      local.get $t13
+      local.get $t14
       i64.const 64
       i64.ge_u
       if
         call $rt:panic'3
         unreachable
       end
-      local.get $t13
+      local.get $t14
       i64.shl
-      local.set $t13
+      local.set $t14
       local.get $t3
       local.get $t1
       i64.const 64
@@ -1811,10 +1832,10 @@
       local.get $t1
       i64.shr_u
       local.set $t4
-      local.get $t13
+      local.get $t14
       local.get $t4
       i64.or
-      local.set $t13
+      local.set $t14
       i64.const 1
       local.get $t1
       i64.const 64
@@ -1871,13 +1892,13 @@
       local.get $t1
       i64.eq
       local.set $t6
-      local.get $t13
+      local.get $t14
       local.get $t2
       local.get $t6
       call $rounded_duration
-      local.set $t13
+      local.set $t14
     end
-    local.get $t13
+    local.get $t14
   )
   (func $moved (param $point.seconds i64) (param $point.nanos i32) (param $delay i64) (result i64 i32) (local $t0 i32)
     ;; 13 |     point.checked_add(delay).unwrap().checked_sub(delay).unwrap()
@@ -3085,7 +3106,7 @@
     local.get $t6
     local.get $t4
   )
-  (func $"impl Duration.from_secs_f64" (param $t0 f64) (result i64) (local $t1 i64) (local $t2 i32) (local $t3 i64) (local $t4 i64) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t12 i32) (local $t11 i32) (local $t13 i64)
+  (func $"impl Duration.from_secs_f64" (param $t0 f64) (result i64) (local $t1 i64) (local $t2 i32) (local $t3 i64) (local $t4 i64) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t13 i32) (local $t12 i32) (local $t14 i64)
     block
       block
         block
@@ -3232,18 +3253,25 @@
             br 0
           end
         end
-        i32.const 0
-        local.set $t10
-        i32.const 2313 ;; &"Duration::from_secs_f64 with a negative value: "
-        i32.const 47
-        local.set $t11
-        local.set $t12
         block
           block
             local.get $t9
+            local.set $t10
+            br 0
+          end
+        end
+        i32.const 0
+        local.set $t11
+        i32.const 2313 ;; &"Duration::from_secs_f64 with a negative value: "
+        i32.const 47
+        local.set $t12
+        local.set $t13
+        block
+          block
+            local.get $t10
             i64.extend_i32_u
             local.set $t3
-            local.get $t10
+            local.get $t11
             i64.extend_i32_u
             local.set $t4
             local.get $t3
@@ -3259,23 +3287,23 @@
             end
             local.get $t3
             i32.wrap_i64
-            local.set $t10
-            local.get $t10
-            local.get $t12
+            local.set $t11
             local.get $t11
+            local.get $t13
+            local.get $t12
             call $rt:memory_copy/0/0
             br 0
           end
         end
-        local.get $t12
+        local.get $t13
         call $rt:release_ref'1
         i32.const 0
-        local.set $t12
+        local.set $t13
         i32.const 0
-        local.set $t11
+        local.set $t12
         block
           block
-            local.get $t9
+            local.get $t10
             i64.extend_i32_u
             local.set $t3
             local.get $t8
@@ -3418,12 +3446,12 @@
       local.get $t4
       i64.const 4294967295
       i64.and
-      local.set $t13
+      local.set $t14
       local.get $t5
-      local.get $t13
+      local.get $t14
       i64.add
-      local.set $t13
-      local.get $t13
+      local.set $t14
+      local.get $t14
       local.get $t5
       i64.lt_u
       if
@@ -3434,7 +3462,7 @@
       i64.const 4294967295
       i64.and
       local.set $t3
-      local.get $t13
+      local.get $t14
       i32.const 32
       local.set $t2
       local.get $t2
@@ -3466,7 +3494,7 @@
       i64.extend_i32_u
       i64.shr_u
       local.set $t4
-      local.get $t13
+      local.get $t14
       i32.const 32
       local.set $t2
       local.get $t2
@@ -3600,18 +3628,25 @@
               br 0
             end
           end
-          i32.const 0
-          local.set $t10
-          i32.const 2406 ;; &"Duration::from_secs_f64 overflows: "
-          i32.const 35
-          local.set $t11
-          local.set $t12
           block
             block
               local.get $t9
+              local.set $t10
+              br 0
+            end
+          end
+          i32.const 0
+          local.set $t11
+          i32.const 2406 ;; &"Duration::from_secs_f64 overflows: "
+          i32.const 35
+          local.set $t12
+          local.set $t13
+          block
+            block
+              local.get $t10
               i64.extend_i32_u
               local.set $t1
-              local.get $t10
+              local.get $t11
               i64.extend_i32_u
               local.set $t3
               local.get $t1
@@ -3627,23 +3662,23 @@
               end
               local.get $t1
               i32.wrap_i64
-              local.set $t10
-              local.get $t10
-              local.get $t12
+              local.set $t11
               local.get $t11
+              local.get $t13
+              local.get $t12
               call $rt:memory_copy/0/0
               br 0
             end
           end
-          local.get $t12
+          local.get $t13
           call $rt:release_ref'1
           i32.const 0
-          local.set $t12
+          local.set $t13
           i32.const 0
-          local.set $t11
+          local.set $t12
           block
             block
-              local.get $t9
+              local.get $t10
               i64.extend_i32_u
               local.set $t1
               local.get $t8
@@ -3694,7 +3729,7 @@
         end
         local.get $t1
         i64.shl
-        local.set $t13
+        local.set $t14
         br 1
       end
       local.get $t1
@@ -3715,7 +3750,7 @@
       local.get $t2
       if
         i64.const 0
-        local.set $t13
+        local.set $t14
         br 1
       end
       local.get $t1
@@ -3734,27 +3769,27 @@
         local.get $t1
         i64.const 64
         i64.sub
-        local.set $t13
+        local.set $t14
         local.get $t5
-        local.get $t13
+        local.get $t14
         i64.const 64
         i64.ge_u
         if
           call $rt:panic'3
           unreachable
         end
-        local.get $t13
+        local.get $t14
         i64.shr_u
         local.set $t1
         i64.const 1
-        local.get $t13
+        local.get $t14
         i64.const 64
         i64.ge_u
         if
           call $rt:panic'3
           unreachable
         end
-        local.get $t13
+        local.get $t14
         i64.shl
         local.set $t4
         local.get $t4
@@ -3772,37 +3807,37 @@
         local.get $t4
         i64.and
         local.set $t4
-        local.get $t13
+        local.get $t14
         i64.const 1
         i64.lt_u
         if
           call $rt:panic'1
           unreachable
         end
-        local.get $t13
+        local.get $t14
         i64.const 1
         i64.sub
-        local.set $t13
+        local.set $t14
         i64.const 1
-        local.get $t13
+        local.get $t14
         i64.const 64
         i64.ge_u
         if
           call $rt:panic'3
           unreachable
         end
-        local.get $t13
+        local.get $t14
         i64.shl
-        local.set $t13
+        local.set $t14
         local.get $t4
-        local.get $t13
+        local.get $t14
         i64.gt_u
         local.set $t2
         local.get $t2
         i32.eqz
         if
           local.get $t4
-          local.get $t13
+          local.get $t14
           i64.eq
           local.set $t2
           local.get $t2
@@ -3820,7 +3855,7 @@
           local.set $t2
         end
         local.get $t4
-        local.get $t13
+        local.get $t14
         i64.eq
         local.set $t6
         local.get $t6
@@ -3837,7 +3872,7 @@
         local.get $t2
         local.get $t6
         call $rounded_duration
-        local.set $t13
+        local.set $t14
         br 1
       end
       local.get $t1
@@ -3847,20 +3882,20 @@
       local.get $t2
       if
         i64.const -9223372036854775808
-        local.set $t13
+        local.set $t14
         local.get $t3
-        local.get $t13
+        local.get $t14
         i64.gt_u
         local.set $t2
         local.get $t3
-        local.get $t13
+        local.get $t14
         i64.eq
         local.set $t6
         local.get $t5
         local.get $t2
         local.get $t6
         call $rounded_duration
-        local.set $t13
+        local.set $t14
         br 1
       end
       local.get $t1
@@ -3873,20 +3908,20 @@
       i64.const 64
       local.get $t1
       i64.sub
-      local.set $t13
+      local.set $t14
       local.get $t4
-      local.get $t13
+      local.get $t14
       i64.const 64
       i64.ge_u
       if
         call $rt:panic'3
         unreachable
       end
-      local.get $t13
+      local.get $t14
       i64.shr_u
-      local.set $t13
+      local.set $t14
       local.get $t5
-      local.get $t13
+      local.get $t14
       i64.gt_u
       local.set $t2
       local.get $t2
@@ -3953,18 +3988,25 @@
             br 0
           end
         end
-        i32.const 0
-        local.set $t10
-        i32.const 2406 ;; &"Duration::from_secs_f64 overflows: "
-        i32.const 35
-        local.set $t11
-        local.set $t12
         block
           block
             local.get $t9
+            local.set $t10
+            br 0
+          end
+        end
+        i32.const 0
+        local.set $t11
+        i32.const 2406 ;; &"Duration::from_secs_f64 overflows: "
+        i32.const 35
+        local.set $t12
+        local.set $t13
+        block
+          block
+            local.get $t10
             i64.extend_i32_u
             local.set $t1
-            local.get $t10
+            local.get $t11
             i64.extend_i32_u
             local.set $t3
             local.get $t1
@@ -3980,23 +4022,23 @@
             end
             local.get $t1
             i32.wrap_i64
-            local.set $t10
-            local.get $t10
-            local.get $t12
+            local.set $t11
             local.get $t11
+            local.get $t13
+            local.get $t12
             call $rt:memory_copy/0/0
             br 0
           end
         end
-        local.get $t12
+        local.get $t13
         call $rt:release_ref'1
         i32.const 0
-        local.set $t12
+        local.set $t13
         i32.const 0
-        local.set $t11
+        local.set $t12
         block
           block
-            local.get $t9
+            local.get $t10
             i64.extend_i32_u
             local.set $t1
             local.get $t8
@@ -4047,18 +4089,18 @@
       i64.const 64
       local.get $t1
       i64.sub
-      local.set $t13
+      local.set $t14
       local.get $t5
-      local.get $t13
+      local.get $t14
       i64.const 64
       i64.ge_u
       if
         call $rt:panic'3
         unreachable
       end
-      local.get $t13
+      local.get $t14
       i64.shl
-      local.set $t13
+      local.set $t14
       local.get $t3
       local.get $t1
       i64.const 64
@@ -4070,10 +4112,10 @@
       local.get $t1
       i64.shr_u
       local.set $t4
-      local.get $t13
+      local.get $t14
       local.get $t4
       i64.or
-      local.set $t13
+      local.set $t14
       i64.const 1
       local.get $t1
       i64.const 64
@@ -4130,13 +4172,13 @@
       local.get $t1
       i64.eq
       local.set $t6
-      local.get $t13
+      local.get $t14
       local.get $t2
       local.get $t6
       call $rounded_duration
-      local.set $t13
+      local.set $t14
     end
-    local.get $t13
+    local.get $t14
   )
   (func $moved (param $point.seconds i64) (param $point.nanos i32) (param $delay i64) (result i64 i32) (local $t0 i32)
     ;; 13 |     point.checked_add(delay).unwrap().checked_sub(delay).unwrap()
@@ -4993,7 +5035,7 @@
     local.get $t5
     local.get $t2
   )
-  (func $"impl Duration.from_secs_f64" (param $t0 f64) (result i64) (local $t1 i64) (local $t2 i64) (local $t3 i64) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i64) (local $t4 i32)
+  (func $"impl Duration.from_secs_f64" (param $t0 f64) (result i64) (local $t1 i64) (local $t2 i64) (local $t3 i64) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $t9 i64) (local $t4 i32)
     ;; (no span)
     local.get $t0
     i64.reinterpret_f64
@@ -5047,10 +5089,11 @@
           local.set $t7
         end
         local.get $t7
+        local.tee $t8
         i32.const 1972 ;; &"Duration::from_secs_f64 with a negative value: "
         i32.const 47
         memory.copy $heap $heap
-        local.get $t7
+        local.get $t8
         i32.const 47
         i32.add
         local.get $t5
@@ -5120,11 +5163,11 @@
     i64.const 4294967295
     i64.and
     i64.add
-    local.set $t8
+    local.set $t9
     local.get $t3
     i64.const 4294967295
     i64.and
-    local.get $t8
+    local.get $t9
     i64.const 32
     i64.shl
     i64.or
@@ -5132,7 +5175,7 @@
     local.get $t1
     i64.const 32
     i64.shr_u
-    local.get $t8
+    local.get $t9
     i64.const 32
     i64.shr_u
     i64.add
@@ -5176,10 +5219,11 @@
           local.set $t7
         end
         local.get $t7
+        local.tee $t8
         i32.const 2065 ;; &"Duration::from_secs_f64 overflows: "
         i32.const 35
         memory.copy $heap $heap
-        local.get $t7
+        local.get $t8
         i32.const 35
         i32.add
         local.get $t5
@@ -5238,7 +5282,7 @@
       i64.sub
       i64.shl
       local.set $t2
-      local.set $t8
+      local.set $t9
       local.get $t1
       local.get $t2
       i64.gt_u
@@ -5268,7 +5312,7 @@
         i64.eq
         local.set $t4
       end
-      local.get $t8
+      local.get $t9
       local.get $t5
       local.get $t4
       return_call $rounded_duration
@@ -5314,10 +5358,11 @@
         local.set $t7
       end
       local.get $t7
+      local.tee $t8
       i32.const 2065 ;; &"Duration::from_secs_f64 overflows: "
       i32.const 35
       memory.copy $heap $heap
-      local.get $t7
+      local.get $t8
       i32.const 35
       i32.add
       local.get $t5

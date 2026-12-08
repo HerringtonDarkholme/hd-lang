@@ -36,7 +36,7 @@
     end
     local.get $t0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $union.0 i32) (local $union.1 i32) (local $offset'1 i32) (local $offset'2 i32) (local $rest i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $t1 i64) (local $t2 i64) (local $result.0 i32) (local $offset'3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $union.0 i32) (local $union.1 i32) (local $offset'1 i32) (local $offset'2 i32) (local $rest i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $t1 i64) (local $t2 i64) (local $result.0 i32) (local $at i32) (local $offset'3 i32)
     ;; 22 |     let union: i32 | string = ._1("a")
     global.get $stack
     global.get $stack_limit
@@ -240,15 +240,36 @@
           br 0
         end
       end
+      block
+        block
+          local.get $result.0
+          local.set $at
+          br 0
+        end
+      end
       i32.const 0
       local.set $offset'3
       block
         block
-          local.get $result.0
+          local.get $at
+          i64.extend_i32_u
+          local.set $t1
           local.get $offset'3
-          i32.const 1
-          i32.mul
-          i32.add
+          i64.extend_i32_u
+          local.set $t2
+          local.get $t1
+          local.get $t2
+          i64.add
+          local.set $t1
+          local.get $t1
+          i64.const 4294967295
+          i64.gt_u
+          if
+            call $rt:panic'1
+            unreachable
+          end
+          local.get $t1
+          i32.wrap_i64
           local.set $offset'3
           local.get $value'1
           local.get $offset'3
@@ -263,7 +284,7 @@
       local.set $offset'3
       block
         block
-          local.get $result.0
+          local.get $at
           i64.extend_i32_u
           local.set $value'1
           local.get $offset'1
@@ -298,11 +319,25 @@
       local.set $union.1
       block
         block
-          local.get $result.0
+          local.get $at
+          i64.extend_i32_u
+          local.set $value'1
           local.get $offset'2
-          i32.const 1
-          i32.mul
-          i32.add
+          i64.extend_i32_u
+          local.set $t1
+          local.get $value'1
+          local.get $t1
+          i64.add
+          local.set $value'1
+          local.get $value'1
+          i64.const 4294967295
+          i64.gt_u
+          if
+            call $rt:panic'1
+            unreachable
+          end
+          local.get $value'1
+          i32.wrap_i64
           local.set $union.1
           local.get $value'2
           local.get $union.1

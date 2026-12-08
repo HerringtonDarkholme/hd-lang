@@ -35,7 +35,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 19 funcref))
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $value.0 i32) (local $t4 i32) (local $data i32) (local $t3 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $offset'1 i32) (local $width'1 i32) (local $width'2 i32) (local $offset'2 i32) (local $value'4 i64) (local $t5 i64) (local $t6 i64) (local $offset'3 i32) (local $offset'4 i32) (local $offset'5 i32) (local $offset'6 i32) (local $offset'7 i32) (local $offset'8 i32) (local $size i32) (local $result.0 i32) (local $t7 i32) (local $offset'9 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $value.0 i32) (local $t4 i32) (local $data i32) (local $t3 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $offset'1 i32) (local $width'1 i32) (local $width'2 i32) (local $offset'2 i32) (local $value'4 i64) (local $t5 i64) (local $t6 i64) (local $offset'3 i32) (local $offset'4 i32) (local $offset'5 i32) (local $offset'6 i32) (local $offset'7 i32) (local $offset'8 i32) (local $size i32) (local $result.0 i32) (local $at i32) (local $offset'9 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 18 |     disk := $.use(Disk)
     global.get $stack
     global.get $stack_limit
@@ -824,19 +824,30 @@
                   local.get $result.0
                   local.get $size
                   local.set $offset'9
-                  local.set $t7
+                  local.set $at
                   i32.const 0
                   local.set $result.0
                   i32.const 0
                   local.set $size
                   br 0
                 end
-                local.get $t7
+                local.get $at
                 local.get $offset'9
                 local.set $size
                 local.set $result.0
                 i32.const 0
-                local.set $t7
+                local.set $at
+                i32.const 0
+                local.set $offset'9
+              end
+              block
+                block
+                  local.get $result.0
+                  local.set $offset'9
+                  br 0
+                end
+                local.get $offset'9
+                local.set $at
                 i32.const 0
                 local.set $offset'9
               end
@@ -844,11 +855,25 @@
               local.set $offset'9
               block
                 block
-                  local.get $result.0
+                  local.get $at
+                  i64.extend_i32_u
+                  local.set $t5
                   local.get $offset'9
-                  i32.const 1
-                  i32.mul
-                  i32.add
+                  i64.extend_i32_u
+                  local.set $t6
+                  local.get $t5
+                  local.get $t6
+                  i64.add
+                  local.set $t5
+                  local.get $t5
+                  i64.const 4294967295
+                  i64.gt_u
+                  if
+                    call $rt:panic'2
+                    unreachable
+                  end
+                  local.get $t5
+                  i32.wrap_i64
                   local.set $offset'9
                   local.get $value'1
                   local.get $offset'9
@@ -863,7 +888,7 @@
               local.set $offset'9
               block
                 block
-                  local.get $result.0
+                  local.get $at
                   i64.extend_i32_u
                   local.set $value'1
                   local.get $offset'2
@@ -914,7 +939,7 @@
               local.set $provider0
               block
                 block
-                  local.get $result.0
+                  local.get $at
                   i64.extend_i32_u
                   local.set $value'1
                   local.get $offset'3
@@ -953,7 +978,7 @@
               local.set $provider0.vtable
               block
                 block
-                  local.get $result.0
+                  local.get $at
                   i64.extend_i32_u
                   local.set $value'1
                   local.get $offset'1
@@ -988,11 +1013,25 @@
               local.set $provider0
               block
                 block
-                  local.get $result.0
+                  local.get $at
+                  i64.extend_i32_u
+                  local.set $value'1
                   local.get $offset'4
-                  i32.const 1
-                  i32.mul
-                  i32.add
+                  i64.extend_i32_u
+                  local.set $t5
+                  local.get $value'1
+                  local.get $t5
+                  i64.add
+                  local.set $value'1
+                  local.get $value'1
+                  i64.const 4294967295
+                  i64.gt_u
+                  if
+                    call $rt:panic'2
+                    unreachable
+                  end
+                  local.get $value'1
+                  i32.wrap_i64
                   local.set $provider0
                   local.get $value'2
                   local.get $provider0
@@ -1007,7 +1046,7 @@
               local.set $provider0.vtable
               block
                 block
-                  local.get $result.0
+                  local.get $at
                   i64.extend_i32_u
                   local.set $value'1
                   local.get $offset'5
@@ -1042,11 +1081,25 @@
               local.set $provider0
               block
                 block
-                  local.get $result.0
+                  local.get $at
+                  i64.extend_i32_u
+                  local.set $value'1
                   local.get $offset'6
-                  i32.const 1
-                  i32.mul
-                  i32.add
+                  i64.extend_i32_u
+                  local.set $value'2
+                  local.get $value'1
+                  local.get $value'2
+                  i64.add
+                  local.set $value'1
+                  local.get $value'1
+                  i64.const 4294967295
+                  i64.gt_u
+                  if
+                    call $rt:panic'2
+                    unreachable
+                  end
+                  local.get $value'1
+                  i32.wrap_i64
                   local.set $provider0
                   local.get $value'3
                   local.get $provider0
@@ -1061,7 +1114,7 @@
               local.set $provider0.vtable
               block
                 block
-                  local.get $result.0
+                  local.get $at
                   i64.extend_i32_u
                   local.set $value'1
                   local.get $offset'7
@@ -1096,11 +1149,25 @@
               local.set $provider0
               block
                 block
-                  local.get $result.0
+                  local.get $at
+                  i64.extend_i32_u
+                  local.set $value'1
                   local.get $offset'8
-                  i32.const 1
-                  i32.mul
-                  i32.add
+                  i64.extend_i32_u
+                  local.set $value'2
+                  local.get $value'1
+                  local.get $value'2
+                  i64.add
+                  local.set $value'1
+                  local.get $value'1
+                  i64.const 4294967295
+                  i64.gt_u
+                  if
+                    call $rt:panic'2
+                    unreachable
+                  end
+                  local.get $value'1
+                  i32.wrap_i64
                   local.set $provider0
                   local.get $value'4
                   local.get $provider0
@@ -1260,15 +1327,26 @@
               i32.const 0
               local.set $offset'1
             end
+            block
+              block
+                local.get $value.0
+                local.set $offset'1
+                br 0
+              end
+              local.get $offset'1
+              local.set $width'1
+              i32.const 0
+              local.set $offset'1
+            end
             i32.const 0
             local.set $offset'1
             i32.const 890 ;; &"error "
             i32.const 6
-            local.set $width'1
             local.set $width'2
+            local.set $offset'2
             block
               block
-                local.get $value.0
+                local.get $width'1
                 i64.extend_i32_u
                 local.set $value'2
                 local.get $offset'1
@@ -1289,25 +1367,39 @@
                 i32.wrap_i64
                 local.set $offset'1
                 local.get $offset'1
+                local.get $offset'2
                 local.get $width'2
-                local.get $width'1
                 call $rt:memory_copy/0/0
                 br 0
               end
             end
-            local.get $width'2
+            local.get $offset'2
             call $rt:release_ref'2
             i32.const 0
-            local.set $width'2
+            local.set $offset'2
             i32.const 0
-            local.set $width'1
+            local.set $width'2
             block
               block
-                local.get $value.0
+                local.get $width'1
+                i64.extend_i32_u
+                local.set $value'2
                 local.get $provider1.vtable
-                i32.const 1
-                i32.mul
-                i32.add
+                i64.extend_i32_u
+                local.set $value'3
+                local.get $value'2
+                local.get $value'3
+                i64.add
+                local.set $value'2
+                local.get $value'2
+                i64.const 4294967295
+                i64.gt_u
+                if
+                  call $rt:panic'2
+                  unreachable
+                end
+                local.get $value'2
+                i32.wrap_i64
                 local.set $provider1.vtable
                 local.get $value'1
                 local.get $provider1.vtable

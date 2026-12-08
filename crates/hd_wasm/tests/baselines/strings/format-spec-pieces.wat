@@ -9,8 +9,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "write_fill" (func $write_fill (param i32 i32 i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "impl StringBuilder #2.value_int" (func $"impl StringBuilder #2.value_int" (param i32 i32 i32 i64 i32 i32 i32)))
+  (import "fixture" "impl StringBuilder #2.room_int" (func $"impl StringBuilder #2.room_int" (param i32 i32 i64 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -106,7 +105,7 @@
     local.get $s.1
     local.get $s.0
   )
-  (func $padded (param $chars i32) (result i32 i32) (local $result.0 i32) (local $size i32) (local $n i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i64) (local $t4 i64) (local $offset i32) (local $fill i32)
+  (func $padded (param $chars i32) (result i32 i32) (local $result.0 i32) (local $size i32) (local $n i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i64) (local $t4 i64) (local $at i32) (local $offset i32) (local $fill i32)
     ;; 8 |     "${n:>8}"
     global.get $stack
     global.get $stack_limit
@@ -223,17 +222,38 @@
           br 0
         end
       end
+      block
+        block
+          local.get $result.0
+          local.set $at
+          br 0
+        end
+      end
       i32.const 0
       local.set $offset
       i32.const 32
       local.set $fill
       block
         block
-          local.get $result.0
+          local.get $at
+          i64.extend_i32_u
+          local.set $t3
           local.get $offset
-          i32.const 1
-          i32.mul
-          i32.add
+          i64.extend_i32_u
+          local.set $t4
+          local.get $t3
+          local.get $t4
+          i64.add
+          local.set $t3
+          local.get $t3
+          i64.const 4294967295
+          i64.gt_u
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $t3
+          i32.wrap_i64
           local.set $offset
           local.get $offset
           local.get $fill
@@ -242,16 +262,13 @@
           br 0
         end
       end
-      local.get $result.0
-      call $retain
-      local.get $result.0
-      local.get $size
+      local.get $at
       local.get $t2
       local.get $t1
       i32.const 10
       i32.const 0
       local.get $chars
-      call $"impl StringBuilder #2.value_int"
+      call $"impl StringBuilder #2.room_int"
     end
     local.get $result.0
     local.get $size
@@ -269,7 +286,7 @@
   (import "fixture" "impl StringBuilder #2.int_len" (func $"impl StringBuilder #2.int_len" (param i64 i32 i32 i32) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "write_fill" (func $write_fill (param i32 i32 i32)))
-  (import "fixture" "impl StringBuilder #2.value_int" (func $"impl StringBuilder #2.value_int" (param i32 i32 i32 i64 i32 i32 i32)))
+  (import "fixture" "impl StringBuilder #2.room_int" (func $"impl StringBuilder #2.room_int" (param i32 i32 i64 i32 i32 i32)))
   (func $fixed (param $x f64) (result i32 i32)
     ;; 11 |     "${x:.2}"
     local.get $x
@@ -284,7 +301,7 @@
     i32.const 3
     call $"impl StringBuilder #2.char_prefix"
   )
-  (func $padded (param $n i32) (result i32 i32) (local $t0 i64) (local $chars i32) (local $t1 i32) (local $t3 i32) (local $t2 i32)
+  (func $padded (param $n i32) (result i32 i32) (local $t0 i64) (local $chars i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 8 |     "${n:>8}"
     local.get $n
     i64.extend_i32_s
@@ -322,13 +339,12 @@
     local.get $chars
     call $write_fill
     local.get $t3
-    local.get $t2
     local.get $t1
     local.get $t0
     i32.const 10
     i32.const 0
     local.get $n
-    call $"impl StringBuilder #2.value_int"
+    call $"impl StringBuilder #2.room_int"
     local.get $t3
     local.get $t2
   )

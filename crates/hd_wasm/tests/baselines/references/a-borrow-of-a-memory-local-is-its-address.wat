@@ -9,7 +9,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $show (result i32 i32) (local $t0 i32) (local $result.0 i32) (local $v i32) (local $size i32) (local $value i64) (local $t1 i64) (local $t2 i64) (local $offset i32)
+  (func $show (result i32 i32) (local $t0 i32) (local $result.0 i32) (local $v i32) (local $size i32) (local $value i64) (local $t1 i64) (local $t2 i64) (local $at i32) (local $offset i32)
     ;; 27 |     let v = make4()
     global.get $stack
     global.get $stack_limit
@@ -113,18 +113,39 @@
           br 0
         end
       end
+      block
+        block
+          local.get $result.0
+          local.set $at
+          br 0
+        end
+      end
       i32.const 0
       local.set $offset
       block
         block
-          local.get $result.0
+          local.get $at
+          i64.extend_i32_u
+          local.set $t1
           local.get $offset
-          i32.const 1
-          i32.mul
-          i32.add
-          local.set $offset
+          i64.extend_i32_u
+          local.set $t2
+          local.get $t1
+          local.get $t2
+          i64.add
+          local.set $t1
+          local.get $t1
+          i64.const 4294967295
+          i64.gt_u
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $t1
+          i32.wrap_i64
+          local.set $at
           local.get $value
-          local.get $offset
+          local.get $at
           local.get $v
           call $write_signed_sized
           br 0

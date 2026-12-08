@@ -14,7 +14,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $xs i32) (local $t0 i32) (local $s i64) (local $t2 i32) (local $t3 i32) (local $destination i32) (local $value'1 i64) (local $value'2 i64) (local $t4 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $xs i32) (local $t0 i32) (local $s i64) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $value'1 i64) (local $value'2 i64) (local $t5 i32) (local $destination i32)
     ;; 7 |     let mut xs = [1i64, 2, 3]
     global.get $stack
     global.get $stack_limit
@@ -92,7 +92,7 @@
         local.get $xs
         i32.load $heap
         local.set $t3
-        local.tee $destination
+        local.tee $t4
         local.get $t3
         i32.load $heap offset=4
         i32.ge_u
@@ -102,7 +102,7 @@
         end
         local.get $s
         local.get $t3
-        local.get $destination
+        local.get $t4
         i32.const 8
         i32.mul
         i32.add
@@ -162,15 +162,15 @@
     i64.lt_s
     if
       i32.const 1
-      local.set $t4
+      local.set $t5
     end
     local.get $t2
-    local.get $t4
+    local.get $t5
     i32.add
     local.set $t2
     local.get $xs
     i32.load $heap
-    local.tee $t4
+    local.tee $t5
     call $retain_known
     local.get $xs
     if
@@ -188,28 +188,28 @@
         end
       end
     end
-    local.get $t4
+    local.get $t5
     i32.load $heap offset=4
-    local.get $t4
+    local.get $t5
     if
-      local.get $t4
+      local.get $t5
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t4
+        local.get $t5
         call $rt:release_ref'1
       end
     end
     i64.extend_i32_u
     local.tee $value'1
     call $unsigned_width
-    local.set $t4
+    local.set $t5
     local.get $t2
     i32.const 1
     i32.add
     local.tee $t1
-    local.get $t4
+    local.get $t5
     i32.add
     local.tee $xs
     i32.const 16
@@ -220,6 +220,7 @@
       local.set $t3
     end
     local.get $t3
+    local.tee $t4
     local.set $destination
     local.get $s
     call $signed_magnitude
@@ -234,16 +235,16 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t3
+    local.get $t4
     local.get $t2
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $value'1
-    local.get $t3
+    local.get $t4
     local.get $t1
     i32.add
-    local.get $t4
+    local.get $t5
     call $write_unsigned_sized
     local.get $t3
     local.get $xs

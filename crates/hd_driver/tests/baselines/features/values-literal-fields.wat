@@ -45,7 +45,7 @@
     ;; 20 |     Shelf { items: START }
     i32.const 520
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $i i32) (local $h i32) (local $t0 i32) (local $t1 i32) (local $t2 i64) (local $value'1 i64) (local $t3 i32) (local $value'2 i64) (local $t4 i32) (local $value'3 i64) (local $t5 i32) (local $t7 i32) (local $t6 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $i i32) (local $h i32) (local $t0 i32) (local $t1 i32) (local $t2 i64) (local $value'1 i64) (local $t3 i32) (local $value'2 i64) (local $t4 i32) (local $value'3 i64) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32)
     ;; 31 |     let mut h = histogram()
     global.get $stack
     global.get $stack_limit
@@ -273,26 +273,27 @@
     end
     local.get $t2
     local.get $t7
+    local.tee $t8
     local.get $t3
     call $write_signed_sized
-    local.get $t7
+    local.get $t8
     local.get $t3
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $value'1
-    local.get $t7
+    local.get $t8
     local.get $t5
     i32.add
     local.get $t1
     call $write_signed_sized
-    local.get $t7
+    local.get $t8
     local.get $i
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $value'2
-    local.get $t7
+    local.get $t8
     local.get $h
     i32.add
     local.get $t4
