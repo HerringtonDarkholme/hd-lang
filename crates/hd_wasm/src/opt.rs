@@ -2888,12 +2888,15 @@ pub fn live_rules(f: &mut Func, arity: &Arity, cfg: Option<Cfg>) -> bool {
             })
             .0
         });
-        let Some((next, edits)) = live_once(f, arity, &dead, changed.as_deref()) else {
-            #[cfg(debug_assertions)]
+        let round = live_once(f, arity, &dead, changed.as_deref());
+        #[cfg(debug_assertions)]
+        if round.is_none() {
             debug_assert!(
-                whole.is_none_or(|(d, _)| d.is_none()),
+                whole.as_ref().is_none_or(|(d, _)| d.is_none()),
                 "rule 13's round over the changed spans missed a rewrite"
             );
+        }
+        let Some((next, edits)) = round else {
             break;
         };
         #[cfg(debug_assertions)]
