@@ -748,6 +748,11 @@ pub enum Helper {
     NewFixedCycle {
         size: u32,
     },
+    /// `(list, kept) -> list`: a shared truncation copies only its kept
+    /// prefix, with the capacity a full copy would have requested.
+    ListCopyPrefix {
+        elem: Elem,
+    },
 }
 
 /// A list's element as the list glue sees it: its stride, its values in
@@ -2607,6 +2612,7 @@ pub fn arity(helper: &Helper) -> (usize, usize) {
         | H::CtxFind
         | H::CtxNew
         | H::ListTruncate { .. }
+        | H::ListCopyPrefix { .. }
         | H::ListExtend { .. }
         | H::StrToBytes { .. }
         | H::LebPut
@@ -3029,6 +3035,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
         Helper::CopyElems { elem } => copy_elems(elem, m),
         Helper::ListUnique { elem } => list_unique(elem, m),
         Helper::ListCopy { elem } => list_copy(elem, m),
+        Helper::ListCopyPrefix { elem } => list_copy_prefix(elem, m),
         Helper::ListGrow { elem } => list_grow(elem, m),
         Helper::MapSeed => map::seed(m),
         Helper::PathIsWindows => path_is_windows(m),
@@ -4002,6 +4009,50 @@ fn collect(m: &mut Module) -> Func {
     f
 }
 
+/// Take a reference and leave its last block in `block`. A traced edge
+/// or a non-final release returns from the caller after `on_retained`
+/// supplies its result. Keep collector and final-count handling shared
+/// by generic release and the destructive-prefix copy.
+fn take_last_count(
+    f: &mut Func,
+    m: &Module,
+    value: u32,
+    block: u32,
+    known: bool,
+    on_retained: &impl Fn(&mut Func),
+) {
+    let r = m.runtime;
+    if !m.acyclic {
+        // A drain cannot overlap collector tracing. Nested releases
+        // bypass the collector test; only the outer release visits it.
+        f.op(Instruction::Block(BlockType::Empty));
+        f.global_get(Global::Releasing);
+        f.op(Instruction::BrIf(0));
+        f.global_get(Global::Tracing);
+        f.op(Instruction::If(BlockType::Empty));
+        f.get(value);
+        // Through the table, as `collect` is: V8 would otherwise inline
+        // the collector's walk into every release.
+        f.table_slot(Sym::Inst(r.cycle.visit));
+        f.call_indirect(vec![Val::I32], vec![Val::I32]);
+        f.op(Instruction::If(BlockType::Empty));
+        on_retained(f);
+        f.op(Instruction::Return);
+        f.op(Instruction::End);
+        f.op(Instruction::End);
+        f.op(Instruction::End);
+    }
+    f.get(value);
+    f.call(Sym::Inst(if known { r.release_known } else { r.release }));
+    f.set(block);
+    f.get(block);
+    f.op(Instruction::I32Eqz);
+    f.op(Instruction::If(BlockType::Empty));
+    on_retained(f);
+    f.op(Instruction::Return);
+    f.op(Instruction::End);
+}
+
 /// [`Helper::ReleaseRef`]: std identifies a block's final count before it
 /// enters this allocation-free worklist. Its count word then links pending
 /// blocks; its payload and descriptor stay intact until its turn. A nested
@@ -4023,7 +4074,6 @@ fn release_ref(m: &Module, h: &Helper) -> Func {
         "rt:release_ref"
     };
     let mut f = m.func(name, vec![Val::I32], vec![]);
-    let r = m.runtime;
     let block = if fresh { 0 } else { f.local(Val::I32) };
     let known = *h == Helper::ReleaseKnown;
     if fresh {
@@ -4031,34 +4081,8 @@ fn release_ref(m: &Module, h: &Helper) -> Func {
         f.u32(HEADER);
         f.op(Instruction::I32Sub);
         f.set(block);
-    } else if !m.acyclic {
-        // A drain cannot overlap collector tracing. Nested releases therefore
-        // bypass the collector test; only the outer release performs it.
-        f.op(Instruction::Block(BlockType::Empty));
-        f.global_get(Global::Releasing);
-        f.op(Instruction::BrIf(0));
-        f.global_get(Global::Tracing);
-        f.op(Instruction::If(BlockType::Empty));
-        f.get(0);
-        // Through the table, as `collect` is: V8 would otherwise inline
-        // the collector's walk into every release.
-        f.table_slot(Sym::Inst(r.cycle.visit));
-        f.call_indirect(vec![Val::I32], vec![Val::I32]);
-        f.op(Instruction::If(BlockType::Empty));
-        f.op(Instruction::Return);
-        f.op(Instruction::End);
-        f.op(Instruction::End);
-        f.op(Instruction::End);
-    }
-    if !fresh {
-        f.get(0);
-        f.call(Sym::Inst(if known { r.release_known } else { r.release }));
-        f.set(block);
-        f.get(block);
-        f.op(Instruction::I32Eqz);
-        f.op(Instruction::If(BlockType::Empty));
-        f.op(Instruction::Return);
-        f.op(Instruction::End);
+    } else {
+        take_last_count(&mut f, m, 0, block, known, &|_| {});
     }
 
     // The final release already removed the block from cycle candidates.
@@ -4653,8 +4677,21 @@ fn list_truncate(m: &Module, elem: &Elem) -> Func {
     let mut f = m.func("rt:list_truncate", vec![Val::I32, Val::I32], vec![Val::I32]);
     let (b, at, n) = (0, f.local(Val::I32), f.local(Val::I32));
     f.get(b);
-    f.helper(Helper::ListUnique { elem: elem.clone() });
-    f.set(b);
+    f.u32(HEADER);
+    f.op(Instruction::I32Sub);
+    unique_count(&mut f, m);
+    f.i32(1);
+    f.op(Instruction::I32Ne);
+    f.op(Instruction::If(BlockType::Empty));
+    f.get(b);
+    f.get(1);
+    f.cold_helper(
+        Helper::ListCopyPrefix { elem: elem.clone() },
+        vec![Val::I32, Val::I32],
+        vec![Val::I32],
+    );
+    f.op(Instruction::Return);
+    f.op(Instruction::End);
     if elem.counted.counts() {
         f.get(b);
         f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
@@ -4863,6 +4900,59 @@ fn list_copy(elem: &Elem, m: &Module) -> Func {
     }
     f.get(b);
     f.helper(Helper::ReleaseKnown);
+    f.get(nb);
+    f
+}
+
+/// [`Helper::ListCopyPrefix`]: keep the old copy's allocation request,
+/// but initialize and retain only the prefix before releasing this holder.
+/// The other holders keep the suffix alive; a last release drops it in
+/// the same order as a unique truncation. Copy work is O(kept * elem.size),
+/// and retains use O(kept * counted fields) glue. Final source destruction
+/// still visits its old length; allocation work and capacity are unchanged.
+fn list_copy_prefix(elem: &Elem, m: &Module) -> Func {
+    let mut f = m.func(
+        "rt:list_copy_prefix",
+        vec![Val::I32, Val::I32],
+        vec![Val::I32],
+    );
+    let (b, kept, nb) = (0, 1, f.local(Val::I32));
+    f.get(b);
+    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
+    new_buffer_copy(&mut f, elem, b, kept, nb);
+    if elem.counts() {
+        f.get(nb);
+        f.u32(LIST_ELEMS);
+        f.op(Instruction::I32Add);
+        f.get(kept);
+        f.helper(Helper::CopyElems { elem: elem.clone() });
+    }
+    if elem.counts() {
+        let block = f.local(Val::I32);
+        take_last_count(&mut f, m, b, block, true, &|f| f.get(nb));
+        f.global_get(Global::Releasing);
+        f.op(Instruction::If(BlockType::Empty));
+        // Preserve the outer drain's whole-buffer ordering. Its prefix
+        // still has this copy's references when that drain runs.
+        link_pending(&mut f, block);
+        f.op(Instruction::Else);
+        // A holder can disappear during allocation/copy. At a final
+        // release, the kept references protect the prefix; dropping the
+        // old elements here preserves explicit suffix-drop order.
+        f.get(b);
+        f.helper(Helper::DropElems { elem: elem.clone() });
+        if m.fixed_allocations && m.runtime.checked.is_none() {
+            f.get(block);
+            f.helper(Helper::FreeClass);
+        } else {
+            f.get(block);
+            f.call(Sym::Inst(m.runtime.free));
+        }
+        f.op(Instruction::End);
+    } else {
+        f.get(b);
+        f.helper(Helper::ReleaseKnown);
+    }
     f.get(nb);
     f
 }

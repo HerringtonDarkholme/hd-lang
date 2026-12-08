@@ -1,0 +1,11 @@
+# @dump: wat
+# @build: wasmtime release
+# @helpers: list_truncate list_copy_prefix list_copy
+# expected: truncation keeps its unique suffix-drop loop and sends only
+# shared buffers to the cold prefix copy. A point replacement still uses
+# the full-length copy, retaining its untouched suffix.
+fn truncate(values: &mut List[string], keep: usize) -> void:
+    values.truncate(keep)
+
+fn replace(values: &mut List[string], value: string) -> void:
+    values[0] = value

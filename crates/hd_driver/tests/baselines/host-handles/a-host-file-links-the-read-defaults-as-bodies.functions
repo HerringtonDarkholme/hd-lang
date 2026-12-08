@@ -321,6 +321,8 @@ rt:wake_link
 rt:wake_notify
 rt:entry_cancel#0
 rt:entry_cancel#1
+rt:list_copy_prefix#0
+rt:list_copy_prefix#1
 == @build: checked
 std/console/println#0 [string]
 std/io/Read.read_to_string#0 [std.fs.File]
@@ -658,6 +660,8 @@ rt:wake_link
 rt:wake_notify
 rt:entry_cancel#0
 rt:entry_cancel#1
+rt:list_copy_prefix#0
+rt:list_copy_prefix#1
 == @build: release
 std/console/println#0 [string]
 std/io/Read.read_to_string#0 [std.fs.File]

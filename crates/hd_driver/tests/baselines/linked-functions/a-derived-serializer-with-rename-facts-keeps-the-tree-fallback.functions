@@ -459,3 +459,9 @@ rt:dec#0
 rt:dec#1
 rt:dec#2
 rt:dec#3
+rt:list_copy_prefix#0
+rt:list_copy_prefix#1
+rt:list_copy_prefix#2
+rt:list_copy_prefix#3
+rt:list_copy_prefix#4
+rt:list_copy_prefix#5

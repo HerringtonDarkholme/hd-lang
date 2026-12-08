@@ -262,3 +262,4 @@ rt:dec#2
 rt:dec#3
 rt:frame
 rt:poll_check
+rt:list_copy_prefix

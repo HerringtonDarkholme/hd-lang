@@ -278,6 +278,8 @@ rt:wake_link
 rt:wake_notify
 rt:entry_cancel#0
 rt:entry_cancel#1
+rt:list_copy_prefix#0
+rt:list_copy_prefix#1
 == @build: release
 std/rt.cycle/compact#0
 std/rt.alloc/class_of#0

@@ -278,6 +278,7 @@ rt:dec#3
 rt:frame
 rt:poll_check
 rt:path_is_windows
+rt:list_copy_prefix
 == @build: release
 std/console/println#0 [string]
 std/rt.cycle/compact#0
@@ -544,3 +545,4 @@ rt:dec#3
 rt:frame
 rt:poll_check
 rt:path_is_windows
+rt:list_copy_prefix

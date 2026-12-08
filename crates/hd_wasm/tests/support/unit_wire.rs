@@ -866,6 +866,7 @@ pub fn round_trip_records() {
     check(&Helper::CopyElems { elem: s(11) });
     check(&Helper::ListUnique { elem: s(11) });
     check(&Helper::ListCopy { elem: s(11) });
+    check(&Helper::ListCopyPrefix { elem: s(11) });
     check(&Helper::ListGrow { elem: s(11) });
     check(&Helper::MapSeed);
     check(&Helper::MapTable { entry: s(11) });

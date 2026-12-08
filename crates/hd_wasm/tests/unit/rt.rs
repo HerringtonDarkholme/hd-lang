@@ -539,3 +539,156 @@ assert.equal(e.len(empty), 0);
         Ok(())
     }
 }
+
+mod prefix_release_control_flow_tests {
+    use hd_base::Hash128;
+    use hd_wasm::testing::layout::Leaf;
+    use hd_wasm::testing::module::{CYCLIC, Func, Global, HEAP, Module, Sym, Val, mem};
+    use hd_wasm::testing::op::Op as I;
+    use hd_wasm::testing::rt::{Counted, Elem, Helper, LIST_LEN};
+    use std::time::Duration;
+
+    fn assert_word(f: &mut Func, expected: i32) {
+        f.i32(expected);
+        f.op(I::I32Ne);
+        f.op(I::If(wasm_encoder::BlockType::Empty));
+        f.op(I::Unreachable);
+        f.op(I::End);
+    }
+
+    /// Force the release result, rather than racing another thread. The
+    /// assembler harness tests helper control flow; the stdout stage case
+    /// separately exercises real std counts, snapshots and user drops.
+    #[test]
+    fn prefix_copy_preserves_final_release_and_active_drain_order()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let runtime = hd_wasm::testing::runtime();
+        let mut m = Module::new(&runtime);
+        m.acyclic = false;
+        m.fixed_allocations = false;
+        let trace = Global::Storage(Hash128(10), 0, Val::I32);
+        let last = Global::Storage(Hash128(11), 0, Val::I32);
+        let elem = Elem {
+            size: 4,
+            leaves: vec![Leaf {
+                offset: 0,
+                val: Val::I32,
+                bytes: 4,
+                signed: false,
+            }],
+            counted: Counted::Address {
+                index: 0,
+                known: true,
+            },
+            parts: vec![],
+            cyclic: false,
+            leaf: false,
+        };
+        let mut buf = m.func("test:buffer", vec![Val::I32], vec![Val::I32]);
+        buf.i32(128);
+        buf.get(0);
+        buf.op(I::I32Store(mem(HEAP, 0, 2)));
+        buf.i32(128);
+        m.define(Sym::Helper(Helper::ListBuf { elem: elem.clone() }), buf);
+        let copy = m.func("test:copy", vec![Val::I32; 3], vec![]);
+        m.define(
+            Sym::Helper(Helper::MemoryCopy {
+                source: HEAP,
+                dest: HEAP,
+            }),
+            copy,
+        );
+        for (symbol, args, digit) in [
+            (Sym::Helper(Helper::CopyElems { elem: elem.clone() }), 2, 1),
+            (Sym::Helper(Helper::DropElems { elem: elem.clone() }), 1, 2),
+            (Sym::Inst(runtime.free), 1, 3),
+        ] {
+            let mut f = m.func(format!("test:event{digit}"), vec![Val::I32; args], vec![]);
+            f.global_get(trace);
+            f.i32(10);
+            f.op(I::I32Mul);
+            f.i32(digit);
+            f.op(I::I32Add);
+            f.global_set(trace);
+            m.define(symbol, f);
+        }
+        let mut release = m.func("test:last", vec![Val::I32], vec![Val::I32]);
+        release.global_get(last);
+        release.op(I::If(wasm_encoder::BlockType::Result(
+            wasm_encoder::ValType::I32,
+        )));
+        release.get(0);
+        release.i32(8);
+        release.op(I::I32Sub);
+        release.op(I::Else);
+        release.i32(0);
+        release.op(I::End);
+        m.define(Sym::Inst(runtime.release_known), release);
+        let mut visit = m.func("test:visited", vec![Val::I32], vec![Val::I32]);
+        visit.i32(1);
+        m.define(Sym::Inst(runtime.cycle.visit), visit);
+        let data = m.static_bytes(&[0; 256], 4);
+        let mut init = m.func("test:init", vec![], vec![]);
+        init.static_addr(data);
+        init.i32(0);
+        init.op(I::I32Store(mem(HEAP, 0, 2)));
+        m.define(Sym::Inst(Hash128(1)), init);
+        m.export("hd.init", Sym::Inst(Hash128(1)));
+        let mut poll = m.func("test:poll", vec![Val::I32], vec![Val::I32]);
+        // Keep this a cyclic module, so the link retains the tracing
+        // path and does not rebuild the mock helpers for an acyclic ABI.
+        poll.glue(Sym::Helper(Helper::DropElems { elem: elem.clone() }));
+        poll.u32(CYCLIC + 1);
+        poll.op(I::I32Add);
+        poll.op(I::Drop);
+        for (final_release, draining, tracing, expected, head) in [
+            (0, 0, 0, 1, 0),
+            (1, 0, 0, 123, 0),
+            (1, 1, 0, 1, 64),
+            (1, 0, 1, 1, 0),
+            (1, 1, 1, 1, 64),
+        ] {
+            for (global, value) in [
+                (trace, 0),
+                (last, final_release),
+                (Global::Releasing, draining),
+                (Global::Tracing, tracing),
+                (Global::ReleaseHead, 0),
+            ] {
+                poll.i32(value);
+                poll.global_set(global);
+            }
+            poll.i32(72);
+            poll.i32(4);
+            poll.op(I::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
+            poll.i32(72);
+            poll.i32(2);
+            poll.helper(Helper::ListCopyPrefix { elem: elem.clone() });
+            assert_word(&mut poll, 128);
+            poll.global_get(trace);
+            assert_word(&mut poll, expected);
+            poll.global_get(Global::ReleaseHead);
+            assert_word(&mut poll, head);
+            poll.i32(128);
+            poll.op(I::I32Load(mem(HEAP, 0, 2)));
+            assert_word(&mut poll, 4);
+            poll.i32(128);
+            poll.op(I::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
+            assert_word(&mut poll, 2);
+        }
+        poll.i32(0);
+        poll.global_set(Global::Releasing);
+        poll.i32(0);
+        poll.global_set(Global::Tracing);
+        poll.i32(0);
+        m.define(Sym::Inst(Hash128(2)), poll);
+        m.export("hd.poll", Sym::Inst(Hash128(2)));
+        let wasm = m.finish()?;
+        wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all())
+            .validate_all(&wasm)?;
+        let ran = hd_testkit::stages::node_host::run(&wasm, &[], Duration::from_secs(5))?;
+        assert_eq!(ran.exit, 0, "{}", String::from_utf8_lossy(&ran.stderr));
+        assert!(ran.stdout.is_empty());
+        Ok(())
+    }
+}

@@ -9,7 +9,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 5 funcref))
   (func $reassigned (param $xs i32) (param $zs i32) (param $j i32) (result i64) (local $t1 i64) (local $t0 i32)
     ;; 31 |     c := ys[j]
     local.get $j

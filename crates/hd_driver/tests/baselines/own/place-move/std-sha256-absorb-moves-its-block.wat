@@ -9,7 +9,7 @@
   (import "fixture" "impl Sha256.update" (func $"impl Sha256.update" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 5 funcref))
   (func $"impl[S < BlockState] BlockHash[S].absorb[std.crypto.sha256.Sha256State]" (param $t0 i32) (param $t10 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t9 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i64) (local $t17 i64)
     ;; (no span)
     local.get $t0
