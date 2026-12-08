@@ -1,7 +1,7 @@
 # Port of kostya/benchmarks matmul, revision 83852b246c4f6342ba676d3f2eabc21c3089ef18.
 # Source: https://github.com/kostya/benchmarks/blob/83852b246c4f6342ba676d3f2eabc21c3089ef18/matmul/matmul.rs/src/main.rs
 # Keeps the published matrix generation, transpose and ijk accumulation.
-# Input: N matches the reference argv; six decimal places; no TCP notifications.
+# Input: dimension is read from argv; six decimal places; no TCP notifications.
 #
 # Copyright (c) 2014 'Konstantin Makarchev'
 #
@@ -26,9 +26,8 @@
 # OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 # WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+use std.cli.{Args, args}
 use std.testing.assert
-
-N := 640
 
 fn new_matrix(n: usize) -> List[List[f64]]:
     [for _ in 0..n => [for _ in 0..n => 0.0]]
@@ -65,6 +64,8 @@ fn calculate(input: usize) -> f64:
     product := matrix_multiply(&a, &b)
     product[n / 2][n / 2]
 
-pub fn main() -> void $ Console:
+pub fn main() -> void $ Console + Args:
+    arguments := args()
+    n := arguments.get(0).and_then(fn(value): value.parse::[usize]().ok()).unwrap_or(100)
     assert((calculate(101) + 18.67).abs() <= 0.1, reason="upstream verification")
-    println(calculate(N).to_fixed(6))
+    println(calculate(n).to_fixed(6))

@@ -29,6 +29,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Eight benchmark hd entries now read runtime arguments instead of fixed
+  source inputs. Pass their `cases.toml` quick/full arguments when running
+  them directly; brainfuck requires its program file path. Numeric entries
+  use their native peers' defaults, which can differ from the catalog
+  workload. The benchmark harness supplies the catalog arguments.
+
 - `List.sort` and `sort_by` reuse uniquely owned element storage and may
   preserve spare capacity that the old conversion path discarded. Call
   `shrink_to_fit()` when reducing capacity is intended; value snapshots

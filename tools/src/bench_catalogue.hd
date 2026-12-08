@@ -1,11 +1,17 @@
 use pkg.doc_files.ToolError
 use pkg.metrics_capture.{run as capture}
 use pkg.metrics_process.HdCommand
-use std.encoding.Deserialize
+use std.encoding.{Deserialize, Serialize}
 use std.encoding.json.decode
 use std.path.Path
 use std.process.Process
 use std.time.Clock
+
+@derive(Serialize)
+pub struct RunInput:
+    pub args: List[string] = []
+    pub program: string = ""
+    pub read: List[string] = []
 
 @derive(Deserialize)
 pub struct Case:
@@ -16,6 +22,7 @@ pub struct Case:
     pub go: string? = .None
     pub rust: string? = .None
     pub referenceArgs: List[string] = []
+    pub readFiles: List[string] = []
     pub expected: string? = .None
     pub tags: List[string] = []
     pub quick: List[string] = []
@@ -49,3 +56,12 @@ pub fn audit_paths!(root: Path) -> Result[List[string], ToolError] $ Process + C
     let mut paths = [for item in catalogue.cases if item.audit => item.hd]
     paths.sort()
     .Ok(paths)
+
+## Runtime arguments and exact file scopes shared by timing and counter drivers.
+pub fn runtime_input(root: Path, item: &Case, args: List[string]) -> RunInput:
+    # cost: one pass over declared files, O(total resolved path bytes).
+    RunInput {
+        args,
+        program: item.name,
+        read: [for file in item.readFiles => string(root.join(file))],
+    }

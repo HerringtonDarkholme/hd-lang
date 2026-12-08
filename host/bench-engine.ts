@@ -6,9 +6,16 @@ import { createInterface } from "node:readline";
 import { createHost } from "./node.ts";
 let module: WebAssembly.Module | undefined;
 let main: (() => unknown) | undefined;
+interface RunInput {
+  args?: string[];
+  program?: string;
+  read?: string[];
+}
+let input: RunInput = {};
 export async function activate(
   module: WebAssembly.Module,
   warm = false,
+  input: RunInput = {},
 ): Promise<{ ms: number; status: number; out: string; err: string; stderr: string }> {
   let out = "",
     errors = "";
@@ -24,7 +31,12 @@ export async function activate(
         errors += text;
       },
     },
-    warm ? { module } : { args: [], program: "", grants: {} },
+    {
+      ...(warm ? { module } : {}),
+      args: input.args ?? [],
+      program: input.program ?? "",
+      grants: { FsRead: input.read ?? [] },
+    },
   );
   let ms: number, status: number;
   try {
@@ -48,7 +60,7 @@ export async function activate(
 
 async function serve(): Promise<void> {
   for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
-    const request = JSON.parse(line) as { op: string; path: string };
+    const request = JSON.parse(line) as { op: string; path: string; input?: RunInput };
     try {
       let reply: unknown;
       if (request.op === "stop") {
@@ -56,6 +68,7 @@ async function serve(): Promise<void> {
         break;
       } else if (request.op === "compile") {
         module = await WebAssembly.compile(readFileSync(request.path));
+        input = request.input ?? {};
         reply = {};
       } else if (request.op === "load-js") {
         const loaded = await import(pathToFileURL(request.path).href);
@@ -75,7 +88,7 @@ async function serve(): Promise<void> {
         if (!module) {
           throw new Error("no Wasm module compiled");
         }
-        reply = await activate(module, request.op === "warm");
+        reply = await activate(module, request.op === "warm", input);
       } else {
         throw new Error(`unknown benchmark capability ${request.op}`);
       }

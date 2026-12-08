@@ -18,7 +18,10 @@ every language; reference languages may take longer or shorter.
 Every runtime workload lives in `programs/<name>/`, with `main.hd`, available
 language ports, `expected.out`, and per-file provenance in `SOURCE.md`.
 Package helper modules stay beside their root. `cases.toml` records tags,
-fixed source input sizes and reference arguments for both tiers. The quick tier
+input descriptions and runtime argument vectors for both tiers. Each hd port
+reads the same runtime arguments/files as its peers. `readFiles` lists the
+exact file paths its guest may read; the harness applies those scopes to
+fresh, warm and checked runs. The quick tier
 selects representative smoke workloads and keeps their inputs identical to full, so both
 use the same checked stdout. No language gets a smaller workload.
 
@@ -107,7 +110,8 @@ format and stored JSON schema stay unchanged.
 
 A local run executes only the modules it has not seen. Each program's counts are
 stored under `target/count-ops/results`, named by the digest of the module, the
-program path, the Node version and options, the `host/` sources, including the V8 counter adapter.
+program path, the Node version and options, the `host/` sources, including the V8 counter adapter, runtime arguments, exact read scopes and
+explicit input-file bytes. Each distinct input file is hashed once per invocation.
 `--no-cache` executes every program; CI always does. A stored result would hide a
 count that changes between runs of identical bytes, and only full runs can catch
 that.

@@ -5,14 +5,10 @@
 # Pinned bench.b: 220 bytes, 185 commands, maximum loop nesting 8, so both
 # recursive parser and interpreter have at most 9 simultaneous frames.
 
+use std.cli.{Args, args}
+use std.fs.{FsRead, read_text}
+use std.path.Path
 use std.testing.assert_equal
-
-INPUT := """ Benchmark brainf*ck program
->++[<+++++++++++++>-]<[[>+>+<<-]>[<+>-]++++++++
-[>++++++++<-]>.[-]<<>++++++++++[>++++++++++[>++
-++++++++[>++++++++++[>++++++++++[>++++++++++[>+
-+++++++++[-]<-]<-]<-]<-]<-]<-]<-]++++++++++.
-  """
 
 enum Op:
     Add(i32)
@@ -95,6 +91,9 @@ fn verify() -> void:
         printer.write(i32(byte))
     assert_equal(run(source), printer.checksum(), reason="upstream Hello World verification")
 
-pub fn main() -> void $ Console:
+pub fn main!() -> void $ Console + Args + FsRead:
     verify()
-    println("Output checksum: ${run(INPUT)}")
+    let .Some(path) = args().get(0) else:
+        panic("brainfuck needs a program file argument")
+    input := read_text!(Path(path)).unwrap_or("")
+    println("Output checksum: ${run(input)}")

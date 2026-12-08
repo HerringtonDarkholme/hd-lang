@@ -1270,6 +1270,7 @@ expected = "bench/programs/kostya-base64/expected.out"
 
 [[cases]]
 name = "brainfuck"
+readFiles = ["bench/programs/brainfuck/bench.b"]
 audit = true
 tags = ["default", "published", "parse", "dispatch", "records", "kostya"]
 quickInput = "pinned bench.b: 220 bytes, 185 commands, 8 nested loops"

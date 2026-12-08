@@ -12,7 +12,7 @@ CD is BSD-3-Clause (Purdue University and Apple); SOM/Benchmark support is MIT (
 
 `main.hd`, `main.rs` and `main.go` are our ports of the published methods, including the custom red-black tree and SOM Vector. `main.js` only selects input, invokes CD and checks/prints its published result. No standard map or alternate collision algorithm replaces the source structures.
 
-The input is 250 aircraft and the original 200 frames. All languages print `10830`. hd keeps the aircraft count as a source constant; the references receive it as argv. Both tiers use the same input.
+The hd entry reads the aircraft count from argv at run time, as the Rust and Go entries do (default 1000). The harness passes 250 in both tiers; all languages print `10830`. The original 200 frames and collision algorithm are unchanged.
 
 Motion objects and per-voxel group vectors preserve shared identity. Vec2/Vec3, aircraft and collision records use native value objects, as permitted by AWFY's C++ guidance. Rust owns individually boxed tree nodes with non-owning links; hd uses owning boxed-node slots and non-owning indices, reusing removed slots. This changes link representation, not red-black operations or traversal order. There are no parent ownership cycles or recursive node destruction.
 

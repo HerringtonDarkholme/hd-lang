@@ -2,10 +2,8 @@
 # MIT; upstream sources and licence are recorded in refs/hanabi/README.md.
 # Preserve the published linked-list LRU, using stable list indices instead
 # of shared node pointers so links cannot form strong-reference cycles.
+use std.cli.{Args, args}
 use std.num.Integer
-
-SIZE := 100
-ITERATIONS := 5_000_000
 
 struct Generator:
     seed: u32
@@ -22,16 +20,18 @@ struct Entry:
     next: usize?
 
 struct Lru:
+    capacity: usize
     keys: Map[u32, usize]
     entries: List[Entry]
     head: usize?
     tail: usize?
 
 impl Lru:
-    fn new() -> Lru:
+    fn new(capacity: usize) -> Lru:
         Lru {
-            keys: Map::with_capacity(SIZE),
-            entries: List::with_capacity(SIZE),
+            capacity,
+            keys: Map::with_capacity(capacity),
+            entries: List::with_capacity(capacity),
             head: .None,
             tail: .None,
         }
@@ -68,15 +68,15 @@ impl Lru:
         .Some(value)
 
     # cost: expected O(1) lookup/update, initializing one slot only while
-    # filling; once full, reuse the evicted head's slot. O(SIZE) total space.
+    # filling; once full, reuse the evicted head's slot. O(capacity) total space.
     fn put(&mut self, key: u32, value: u32) -> void:
         match self.keys.get(key):
             .Some(index) =>
                 self.entries[index].value = value
                 self.move_to_end(index)
             .None =>
-                index := if self.entries.len() == SIZE:
-                    # ruled out: SIZE is nonzero and each first insertion
+                index := if self.entries.len() == self.capacity:
+                    # ruled out: capacity is nonzero and each first insertion
                     # attaches its new slot, so a full cache has a head.
                     oldest := self.head.expect("a full nonzero cache has a head")
                     _ := self.keys.remove(self.entries[oldest].key)
@@ -91,14 +91,17 @@ impl Lru:
                     added
                 self.keys[key] = index
 
-pub fn main() -> void $ Console:
+pub fn main() -> void $ Console + Args:
+    arguments := args()
+    size := arguments.get(0).and_then(fn(value): value.parse::[usize]().ok()).unwrap_or(100)
+    iterations := arguments.get(1).and_then(fn(value): value.parse::[usize]().ok()).unwrap_or(10000)
     let mut rng0 = Generator { seed: 0 }
     let mut rng1 = Generator { seed: 1 }
-    let mut cache = Lru::new()
-    modulus := u32(SIZE) * 10
+    let mut cache = Lru::new(size)
+    modulus := u32(size) * 10
     let hit = 0
     let missed = 0
-    for _ in 0..ITERATIONS:
+    for _ in 0..iterations:
         n0 := rng0.next() % modulus
         cache.put(n0, n0)
         n1 := rng1.next() % modulus

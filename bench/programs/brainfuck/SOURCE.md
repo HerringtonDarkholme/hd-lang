@@ -19,4 +19,4 @@ O(source bytes), interpreter work proportional to executed commands plus loop
 tests. No depth cap is introduced. The fixed benchmark dataset bounds recursion;
 no backend or benchmark tool adds input-controlled native recursion.
 
-The hd entry uses documented compile-time input constants matching cases.toml reference arguments, as the existing catalogue does. The quick tier selects cases without changing inputs. The hd entry embeds the byte-identical pinned bench.b text; native/JS adapters read that file. Interpreter and parser algorithms remain unchanged.
+The hd entry reads its program file from argv at run time, as the Rust and Go entries do. The harness passes the selected catalog arguments and grants read access only to the declared input file. The parser and interpreter algorithms are unchanged.

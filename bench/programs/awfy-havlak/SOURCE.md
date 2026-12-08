@@ -7,7 +7,7 @@ Pinned source: [smarr/are-we-fast-yet at 715573ac44d59a449eea593ceb3709fcb6b0cbf
 
 The original files and package metadata remain byte-identical in `upstream/`; LICENSE contains both licences. The JS executable changes the CommonJS import setup and output adapter, retaining the published Havlak body and custom SOM containers. Authored Rust, Go and HD ports name the exact JS revision in their headers. They retain Vector capacity/copying, linear Set/IdentitySet membership, IdentityDictionary split buckets, DFS numbering, predecessor processing, the starting-receiver-parent findSet update, loop collapsing and nesting calculations. No standard map/set or alternative loop-finding algorithm is substituted.
 
-Input is the dummy-loop count from argv; the published verification inputs are 1, 15, 150, 1500 and 15000. The other published main arguments remain 50, 10, 10, 5. Output is the actual retained loop count followed by the CFG node count, one per line, after the published verification. HD uses constants matching reference arguments.
+Input is the dummy-loop count from argv; the published verification inputs are 1, 15, 150, 1500 and 15000. The other published main arguments remain 50, 10, 10, 5. Output is the actual retained loop count followed by the CFG node count, one per line, after the published verification.
 
 The CFG owns blocks/edges, the LSG owns loops and the finder owns union-find nodes. Rust and HD use stable non-owning indices for graph links, avoiding owning-reference cycles; Go and JS use GC references. Each block index is its unique cached name, preserving customHash and identity equality. Rust boxes the owned records; HD uses counted mutable boxes with value-oriented Vector/Set fields. These representation differences preserve the published graph and container algorithms.
 
@@ -23,3 +23,5 @@ Construction takes O(V+E) work and space. Loop recognition retains the source's 
 | `upstream/som.js` | `0bafab9b216476b3ea13735b96ca8302015c35c04ad2119cd48d8a4b4c47212c` |
 | `upstream/benchmark.js` | `78f9885e38de580aac46dbdb65e78be4ac0974d7e2d2807dca8f77faae43eca7` |
 | `upstream/package.json` | `df200e45023d4ed495ff84d9dbe7c781946be1c77d90a8116de00b2729d0cea9` |
+
+The hd entry reads the dummy-loop count from argv at run time, as the Rust and Go entries do (default 1). The other four published parameters remain fixed in every port. The harness passes the selected catalog argument.

@@ -354,35 +354,50 @@ pub use stdlib::{
     demote_module_doc, engine_file, engine_wasm, serial_host, std_library, std_sources,
 };
 
-/// Runtime roots in the unified benchmark corpus, in deterministic order.
-pub fn benchmark_paths(root: &std::path::Path) -> std::io::Result<Vec<std::path::PathBuf>> {
-    use hd_base::SliceSort as _;
-    #[derive(serde::Deserialize)]
-    struct Catalogue {
-        cases: Vec<Case>,
-    }
-    #[derive(serde::Deserialize)]
-    struct Case {
-        hd: std::path::PathBuf,
-        #[serde(default)]
-        audit: bool,
-    }
-    // cost: parse the catalogue once, then one root-file probe per selected
-    // program and O(n log n) sorting; helper modules are not separate roots.
+#[derive(serde::Deserialize)]
+struct BenchmarkCatalogue {
+    cases: Vec<BenchmarkCase>,
+}
+
+/// One canonical benchmark's source and full-tier runtime input.
+#[derive(serde::Deserialize)]
+pub struct BenchmarkCase {
+    pub hd: std::path::PathBuf,
+    #[serde(default)]
+    pub audit: bool,
+    #[serde(default)]
+    pub full: Vec<String>,
+    #[serde(default, rename = "readFiles")]
+    pub read_files: Vec<std::path::PathBuf>,
+}
+
+/// Read the shared catalogue once; paths remain relative to `root`.
+pub fn benchmark_cases(root: &std::path::Path) -> std::io::Result<Vec<BenchmarkCase>> {
+    // cost: O(catalogue bytes), with one existing root-file probe per audit
+    // row. Runtime callers can index these same rows without reparsing.
     let text = std::fs::read_to_string(root.join("bench/programs/cases.toml"))?;
-    let catalogue: Catalogue = toml::from_str(&text)
+    let catalogue: BenchmarkCatalogue = toml::from_str(&text)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
-    let mut paths = Vec::new();
-    for case in catalogue.cases.into_iter().filter(|case| case.audit) {
-        let path = root.join(case.hd);
+    for case in catalogue.cases.iter().filter(|case| case.audit) {
+        let path = root.join(&case.hd);
         if path.file_name().is_none_or(|name| name != "main.hd") || !path.is_file() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 format!("audit benchmark is not a program root: {}", path.display()),
             ));
         }
-        paths.push(path);
     }
+    Ok(catalogue.cases)
+}
+
+/// Runtime roots in the unified benchmark corpus, in deterministic order.
+pub fn benchmark_paths(root: &std::path::Path) -> std::io::Result<Vec<std::path::PathBuf>> {
+    use hd_base::SliceSort as _;
+    let mut paths: Vec<_> = benchmark_cases(root)?
+        .into_iter()
+        .filter(|case| case.audit)
+        .map(|case| root.join(case.hd))
+        .collect();
     paths.sort_stable();
     Ok(paths)
 }
@@ -433,6 +448,32 @@ pub fn benchmark_sources(path: &std::path::Path) -> std::io::Result<hd_project::
 
 #[cfg(test)]
 mod benchmark_tests {
+    #[test]
+    fn catalogue_keeps_full_runtime_arguments_and_scoped_files()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let catalogue: super::BenchmarkCatalogue = toml::from_str(
+            r#"[[cases]]
+hd = "bench/programs/work/main.hd"
+audit = true
+full = ["bench/programs/work/input file.b", "128"]
+readFiles = ["bench/programs/work/input file.b"]
+[[cases]]
+hd = "bench/programs/fixed/main.hd"
+"#,
+        )?;
+        let [runtime, fixed] = catalogue.cases.as_slice() else {
+            return Err("expected two catalogue rows".into());
+        };
+        assert_eq!(runtime.full, ["bench/programs/work/input file.b", "128"]);
+        assert_eq!(
+            runtime.read_files,
+            [std::path::PathBuf::from("bench/programs/work/input file.b")]
+        );
+        assert!(runtime.audit);
+        assert!(fixed.full.is_empty() && fixed.read_files.is_empty() && !fixed.audit);
+        Ok(())
+    }
+
     #[test]
     fn standalone_programs_keep_the_main_module_name() -> std::io::Result<()> {
         let path =

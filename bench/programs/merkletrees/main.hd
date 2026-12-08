@@ -1,7 +1,7 @@
 # Port of hanabi1224/Programming-Language-Benchmarks, algorithm/merkletrees.
 # MIT; upstream sources and licence are recorded in refs/hanabi/README.md.
 # Follow the Go interface-based tree: cached mutable hashes and dynamic children.
-DEPTH := +15
+use std.cli.{Args, args}
 
 trait Node:
     fn cal_hash(&mut self) -> void
@@ -41,15 +41,19 @@ impl Node for Branch:
     fn check(&self) -> bool:
         self.cached.is_some() && self.left.check() && self.right.check()
 
-# cost: linear in allocated tree nodes; call depth is at most DEPTH + 2.
+# cost: linear in allocated tree nodes; call depth is at most max(6, requested depth) + 2.
 fn create(depth: i32) -> *mut dyn Node:
     if depth > 0:
         box(Branch { left: create(depth - 1), right: create(depth - 1), cached: .None })
     else:
         box(Leaf { value: 1, cached: .None })
 
-pub fn main() -> void $ Console:
-    max_depth := if DEPTH < 6: +6 else: DEPTH
+pub fn main() -> void $ Console + Args:
+    arguments := args()
+    requested_depth := arguments.get(0)
+        .and_then(fn(value): value.parse::[i32]().ok())
+        .unwrap_or(+10)
+    max_depth := if requested_depth < 6: +6 else: requested_depth
     stretch_depth := max_depth + 1
     stretch := create(stretch_depth)
     stretch.cal_hash()

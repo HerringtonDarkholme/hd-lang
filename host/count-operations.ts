@@ -37,19 +37,41 @@ export function countEntry(
   };
 }
 
-async function main(): Promise<void> {
-  const [program, path] = process.argv.slice(2);
-  const module = await WebAssembly.compile(readFileSync(path));
-  const errors: string[] = [];
-  const host = createHost(
+interface RunInput {
+  args?: string[];
+  program?: string;
+  read?: string[];
+}
+
+// The same runtime argv and exact file scope as the benchmark activator.
+export function counterHost(
+  module: WebAssembly.Module,
+  program: string,
+  input?: RunInput,
+  errors: string[] = [],
+): ReturnType<typeof createHost> {
+  return createHost(
     {
       out() {},
       err(text) {
         errors.push(text);
       },
     },
-    { module, program, seed: 0 },
+    {
+      module,
+      program: input?.program ?? program,
+      ...(input ? { args: input.args ?? [], grants: { FsRead: input.read ?? [] } } : {}),
+      seed: 0,
+    },
   );
+}
+
+async function main(): Promise<void> {
+  const [program, path, context] = process.argv.slice(2);
+  const module = await WebAssembly.compile(readFileSync(path));
+  const input: RunInput | undefined = context ? JSON.parse(context) : undefined;
+  const errors: string[] = [];
+  const host = counterHost(module, program, input, errors);
   try {
     const instance = await WebAssembly.instantiate(module, host.imports);
     const result = await host.run(instance, "hd.init", "hd.poll");

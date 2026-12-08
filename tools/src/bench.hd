@@ -1,4 +1,4 @@
-use pkg.bench_catalogue.{Case, load as load_catalogue}
+use pkg.bench_catalogue.{Case, RunInput, runtime_input, load as load_catalogue}
 use pkg.doc_files.{ToolError, invocation_directory, files as source_files}
 use pkg.metrics_capture.{Captured, run as capture}
 use pkg.metrics_process.{HdCommand, excerpt, suffix}
@@ -287,12 +287,15 @@ fn build!(
     backend: string?,
     checked: bool = false,
     files: Map[string, string] = {},
+    input: RunInput = RunInput {},
 ) -> Result[Path, ToolError] $ FsRead + FsWrite + Process + Clock:
     flat := name.replace("/", "-").replace("_", "-")
     dir := work.join("pkgs/$flat-$engine")
     _ := remove_dir_all!(dir)
     let mut tree = files
-    tree["hd.toml"] = manifest(flat, ["Console", "Clock"])
+    tree["hd.toml"] = manifest(flat, ["Console", "Clock", "Args"])
+    if !input.read.is_empty():
+        tree["hd.toml"] += "FsRead = ${encode(to_json(input.read))}\n"
     tree["src/main.hd"] = source
     write_tree!(dir, tree)?
     extra := backend.map(fn(value): ["--backend", value]).unwrap_or([])
@@ -306,7 +309,22 @@ fn build!(
         [hd, "build", "--release", "--engine", engine, format..., extra...],
         environment,
     )?
-    .Ok(dir.join("build/release/$flat.$extension"))
+    artifact := dir.join("build/release/$flat.$extension")
+    let mut grants = JsonObject::new()
+    grants.set("FsRead", to_json(input.read))
+    let mut config = JsonObject::new()
+    config.set("program", to_json(input.program))
+    config.set("grants", Json.Object(grants))
+    write_text!(config_path(artifact), encode(Json.Object(config)))
+        .map_err(fn(error): ToolError.Host("$error"))?
+    .Ok(artifact)
+
+fn config_path(artifact: Path) -> Path:
+    artifact.parent().unwrap_or(Path(".")).join("run.json")
+
+fn native_grants(input: &RunInput) -> List[string]:
+    scope := if input.read.is_empty(): "false" else: input.read.join(",")
+    ["--cap", "FsRead=$scope"]
 
 fn source!(root: Path, item: &Case) -> Result[string, ToolError] $ FsRead:
     read_text!(root.join(item.hd)).map_err(fn(error): ToolError.Host("$error"))
@@ -354,10 +372,11 @@ fn warm!(
     wasm: Path,
     runs: usize,
     expected: string,
+    input: RunInput = RunInput {},
 ) -> Result[Measurement, ToolError] $ Process + Clock + Console:
     using! worker = &mut Worker::new()
     worker.start!(root, root.join("host/bench-engine.ts"))?
-    _ := ask!(worker, "compile", string(wasm))?
+    _ := ask!(worker, "compile", string(wasm), input)?
     let mut samples: List[f64] = []
     for i in 0..3 + runs:
         value := ask!(worker, "warm")?
@@ -426,10 +445,17 @@ fn checked!(
             .None,
             true,
             files=program_files!(root, &item)?,
+            input=runtime_input(root, &item, item.referenceArgs),
         )?
         output := command!(
             root,
-            ["node", string(root.join("host/bench-checked.ts")), string(wasm)],
+            [
+                "node",
+                string(root.join("host/bench-checked.ts")),
+                string(wasm),
+                string(config_path(wasm)),
+                item.referenceArgs...,
+            ],
         )?
         expected := read_text!(
             root.join(
@@ -503,6 +529,9 @@ pub fn run!(
             && opts.tag.map(fn(tag): item.tags.contains(&tag)).unwrap_or(true)
         )
     )
+        .map(fn(item):
+            Case { ...*item, referenceArgs: if opts.quick: item.quick else: item.full }
+        )
     if cases.is_empty():
         return .Err(.Host("no matching program"))
     create_dir_all!(opts.work.join("go")).map_err(fn(error): ToolError.Host("$error"))?
@@ -511,8 +540,7 @@ pub fn run!(
     let mut rows: List[Json] = []
     let failed = false
     for original in cases:
-        let mut item = original
-        item.referenceArgs = if opts.quick: item.quick else: item.full
+        item := original
         let mut row = JsonObject::new()
         row.set("name", to_json(item.name))
         row.set("input", to_json(if opts.quick: item.quickInput else: item.fullInput))
@@ -622,6 +650,7 @@ pub fn run!(
                 ),
             )
         for engine in (if !opts.languages.contains(&"hd"): [] else: opts.engines):
+            input := runtime_input(root, &item, item.referenceArgs)
             build_start := monotonic()
             wasm := build!(
                 root,
@@ -632,6 +661,7 @@ pub fn run!(
                 engine,
                 opts.backend,
                 files=program_files!(root, &item)?,
+                input=input,
             )?
             row.set("${engine}BuildMs", to_json(f64(elapsed(build_start).as_milliseconds())))
             row.set("${engine}Format", to_json(if engine == "wasmtime": "cwasm" else: "wasm"))
@@ -641,9 +671,23 @@ pub fn run!(
                 .size
             row.set("${engine}Bytes", to_json(bytes))
             argv := if engine == "node":
-                ["node", string(root.join("host/run.ts")), string(wasm)]
+                [
+                    "node",
+                    string(root.join("host/run.ts")),
+                    string(wasm),
+                    string(config_path(wasm)),
+                    item.referenceArgs...,
+                ]
             else:
-                [opts.hd, string(wasm), "--engine", "wasmtime"]
+                [
+                    opts.hd,
+                    string(wasm),
+                    "--engine",
+                    "wasmtime",
+                    native_grants(&input)...,
+                    "--",
+                    item.referenceArgs...,
+                ]
             measurement := measure!(
                 root,
                 argv,
@@ -661,6 +705,7 @@ pub fn run!(
                             wasm,
                             opts.runs,
                             expected.unwrap_or(measurement.out.unwrap_or("")),
+                            input,
                         )?,
                     ),
                 )

@@ -1,4 +1,5 @@
 use pkg.doc_files.ToolError
+use pkg.bench_catalogue.RunInput
 use pkg.metrics_worker.Worker
 use std.encoding.Serialize
 use std.encoding.json.{Json, to_json}
@@ -7,9 +8,15 @@ use std.encoding.json.{Json, to_json}
 struct Request:
     op: string
     path: string = ""
+    input: RunInput = RunInput {}
 
-pub fn ask!(worker: &mut Worker, op: string, path: string = "") -> Result[Json, ToolError]:
-    reply := worker.request!(to_json(Request { op, path }))?
+pub fn ask!(
+    worker: &mut Worker,
+    op: string,
+    path: string = "",
+    input: RunInput = RunInput {},
+) -> Result[Json, ToolError]:
+    reply := worker.request!(to_json(Request { op, path, input }))?
     if (error := reply.get("error").and_then(fn(value): value.as_text())).is_some():
         return .Err(.Host(error.expect("V8 error")))
     .Ok(reply)

@@ -3,10 +3,10 @@
 # Havlak: Copyright 2011 Google Inc., Apache-2.0; SOM: Stefan Marr, MIT.
 # CFG/LSG/finder own records. Stable indices replace non-owning object links.
 # No std map/set substitutes for the published SOM containers.
+use std.cli.{Args, args}
 use std.testing.assert_equal
 use std.cmp.max
 
-DUMMY_LOOPS := 1
 FIND_ITERATIONS := 50
 PAR_LOOPS := 10
 PPAR_LOOPS := 10
@@ -530,10 +530,13 @@ impl LoopTesterApp:
         self.lsg.calculate_nesting()
         (self.lsg.loops.size(), self.cfg.blocks.size())
 
-pub fn main() -> void $ Console:
+pub fn main() -> void $ Console + Args:
+    arguments := args()
+    dummy := arguments.get(0).and_then(fn(value): value.parse::[usize]().ok()).unwrap_or(1)
     let mut app = LoopTesterApp::new()
-    let (loops, nodes) = app.run(DUMMY_LOOPS, FIND_ITERATIONS, PAR_LOOPS, PPAR_LOOPS, PPPAR_LOOPS)
-    assert_equal(loops, 1605, reason="published Havlak verification")
+    let (loops, nodes) = app.run(dummy, FIND_ITERATIONS, PAR_LOOPS, PPAR_LOOPS, PPPAR_LOOPS)
+    # Each dummy finder adds three loops; the full graph contributes 1602.
+    assert_equal(loops, 1602 + 3 * dummy, reason="published Havlak verification")
     assert_equal(nodes, 5213, reason="published Havlak CFG verification")
     println(loops)
     println(nodes)

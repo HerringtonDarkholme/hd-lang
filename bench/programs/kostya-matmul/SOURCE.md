@@ -21,4 +21,4 @@ Input is the dimension from argv (default 100; benchmark inputs are at least 2).
 Output is the centre element of A*B, followed by a newline. The upstream
 calc(101) verification is included before the measured calculation.
 
-The hd entry uses documented compile-time input constants matching cases.toml reference arguments, as the existing catalogue does. The quick tier selects cases without changing inputs. Executable references retain their argv adapters.
+The hd entry reads matrix dimension from argv at run time, as the Rust and Go entries do (default 100). The harness passes the selected catalog arguments; matrix generation, transpose, multiplication and formatting are unchanged.

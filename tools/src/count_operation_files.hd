@@ -1,4 +1,4 @@
-use pkg.bench_catalogue.audit_paths
+use pkg.bench_catalogue.{Catalogue, RunInput, load as load_catalogue, runtime_input}
 use pkg.count_operations.{
     Entry,
     cached,
@@ -73,19 +73,27 @@ fn invoke!(command: *mut Command, seconds: i64) -> Result[string, ToolError] $ P
     output := result.map_err(fn(error): ToolError.Host("$error"))?
     output.ok().map_err(fn(error): ToolError.Host("$error")).map(fn(value): value.stdout)
 
-pub fn programs!(root: Path, only: string?) -> Result[List[string], ToolError] $ Process + Clock:
-    all := audit_paths!(root)?
+pub fn programs(
+    root: Path,
+    catalogue: &Catalogue,
+    only: string?,
+) -> Result[(List[string], Map[string, RunInput]), ToolError]:
+    let mut all: List[string] = []
+    let mut inputs: Map[string, RunInput] = {}
+    # cost: one catalogue pass builds both selection and runtime contexts.
+    for item in catalogue.cases:
+        if item.audit:
+            all.push(item.hd)
+            inputs[item.hd] = runtime_input(root, &item, item.full)
+    all.sort()
     let .Some(selection) = only else:
-        return .Ok(all)
+        return .Ok((all, inputs))
     let mut selected: Map[string, bool] = {}
-    let mut known: Map[string, bool] = {}
-    for name in all:
-        known[name] = true
     for name in selection.split(","):
-        if !known.contains_key(name):
+        if !inputs.contains_key(name):
             return .Err(.Host("--only must name complete benchmark paths"))
         selected[name] = true
-    .Ok(all.filter(fn(name): selected.contains_key(*name)))
+    .Ok((all.filter(fn(name): selected.contains_key(*name)), inputs))
 
 ## One source fingerprint, independent of the number of stored results.
 pub fn runner_digest!(
@@ -106,8 +114,28 @@ pub fn runner_digest!(
         _ := hash.update((name + "\0").to_utf8()).update(bytes).update([0])
     .Ok(hash.finish().to_hex())
 
-pub fn result_key(runner: string, program: string, module: List[u8]) -> string:
-    Sha256::new().update(("$runner\0$program\0").to_utf8()).update(module).finish().to_hex()
+## Runtime metadata and each distinct explicit file dependency, framed as
+## the existing runner/program key is; never enumerate a granted directory.
+pub fn input_digest!(
+    context: string,
+    read: List[string],
+    memo: &mut Map[string, string],
+) -> Result[string, ToolError] $ FsRead:
+    hash := Sha256::new().update((context + "\0").to_utf8())
+    # cost: visit explicit paths once; memo hashes each distinct file once per invocation.
+    for file in read:
+        digest := match memo.get(file):
+            .Some(value) => value
+            .None =>
+                bytes := read_bytes!(Path(file)).map_err(fn(error): ToolError.Host("$error"))?
+                value := Sha256::new().update(bytes).finish().to_hex()
+                (*memo)[file] = value
+                value
+        _ := hash.update((file + "\0" + digest + "\0").to_utf8())
+    .Ok(hash.finish().to_hex())
+
+pub fn result_key(runner: string, program: string, module: List[u8], input: string) -> string:
+    Sha256::new().update(("$runner\0$program\0$input\0").to_utf8()).update(module).finish().to_hex()
 
 pub fn read_result!(directory: Path, key: string, program: string) -> Entry? $ FsRead:
     text := read_text!(directory.join("$key.json")).ok()?
@@ -137,7 +165,8 @@ pub fn run!(
         options.values.get("--output").unwrap_or(string(root.join("target/count-ops"))),
     )
     create_dir_all!(output).map_err(fn(error): ToolError.Host("$error"))?
-    selected := programs!(root, options.values.get("--only"))?
+    catalogue := load_catalogue!(root)?
+    let (selected, inputs) = programs(root, &catalogue, options.values.get("--only"))?
     os := $.use(Sys).os().map_err(fn(error): ToolError.Host("$error"))?
     suffix := if os == "windows": ".exe" else: ""
     compiler := resolved(
@@ -164,6 +193,7 @@ pub fn run!(
         .ok_or(ToolError.Host("temporary result reservation has no name"))?
     let mut actual: List[Entry] = []
     let executed = 0
+    let mut input_files: Map[string, string] = {}
     # cost: one direct-key lookup per module, and one host run per miss.
     # Hash bytes once; no cache directory walk and no recompile on a miss.
     for line in trim(manifest).split("\n"):
@@ -173,7 +203,11 @@ pub fn run!(
         let .Some(path) = fields.get(1) else:
             return .Err(.Host("missing manifest path"))
         module := read_bytes!(resolved(root, path)).map_err(fn(error): ToolError.Host("$error"))?
-        key := result_key(runner, program, module)
+        input := inputs.get(program)
+            .ok_or(ToolError.Host("counter compiler returned unknown benchmark $program"))?
+        context := encode(input)
+        dependency := input_digest!(context, input.read, &mut input_files)?
+        key := result_key(runner, program, module, dependency)
         if options.reuse:
             match read_result!(results, key, program):
                 .Some(row) =>
@@ -184,7 +218,7 @@ pub fn run!(
         executed += 1
         text := invoke!(
             Command::new("node")
-                .args([string(root.join("host/count-operations.ts")), program, path])
+                .args([string(root.join("host/count-operations.ts")), program, path, context])
                 .current_dir(root)
                 .env("HD_CACHE", string(output.join("cache"))),
             60,
@@ -246,19 +280,27 @@ tests:
             self.counts.listings += 1
             self.inner.list_dir!(path)
 
-    it("benchmark discovery selects audited roots and excludes helpers"):
+    it("count operation files: one catalogue supplies audited selection and full runtime input"):
         process := ScriptedProcess::new()
-        for _ in 0..2:
-            process.reply_spawn(
-                "python3",
-                ScriptedChild {
-                    stdout: "{\"cases\":[{\"name\":\"work\",\"hd\":\"bench/programs/work/main.hd\",\"audit\":true},{\"name\":\"extra\",\"hd\":\"bench/programs/extra/main.hd\"}]}",
-                },
-            )
+        process.reply_spawn(
+            "python3",
+            ScriptedChild {
+                stdout: "{\"cases\":[{\"name\":\"work\",\"hd\":\"bench/programs/work/main.hd\",\"audit\":true,\"quick\":[\"1\"],\"full\":[\"2\"],\"readFiles\":[\"bench/programs/work/input\"]},{\"name\":\"extra\",\"hd\":\"bench/programs/extra/main.hd\"}]}",
+            },
+        )
         $.with(Process=process, Clock=ManualClock::new(Timestamp::from_unix_milliseconds(0))):
             root := Path("/repo")
-            assert_equal(programs!(root, .None).ok(), .Some(["bench/programs/work/main.hd"]))
-            assert(programs!(root, .Some("bench/programs/work/domain/helper.hd")).is_err())
+            catalogue := load_catalogue!(root).expect("catalogue")
+            let (paths, inputs) = programs(root, &catalogue, .None).expect("programs")
+            assert_equal(paths, ["bench/programs/work/main.hd"])
+            input := inputs[paths[0]]
+            assert_equal(input.args, ["2"])
+            assert_equal(input.program, "work")
+            assert_equal(input.read, ["/repo/bench/programs/work/input"])
+            assert(
+                programs(root, &catalogue, .Some("bench/programs/work/domain/helper.hd")).is_err(),
+            )
+            assert_equal(process.spawned().len(), 1)
 
     it("count operation files: warm lookups never walk accumulated result history"):
         for size in [10, 100]:
@@ -304,5 +346,50 @@ tests:
             assert(read_text!(directory.join("key.json")).expect("stored").contains("extra"))
             assert(stat!(directory.join("key.token.partial")).expect("renamed").is_none())
         bytes := [0u8, 97, 115, 109]
-        assert(result_key("runner", "loop", bytes) != result_key("runner", "other", bytes))
-        assert(result_key("runner", "loop", bytes) != result_key("other", "loop", bytes))
+        assert(
+            result_key("runner", "loop", bytes, "input")
+            != result_key("runner", "other", bytes, "input"),
+        )
+        assert(
+            result_key("runner", "loop", bytes, "input")
+            != result_key("other", "loop", bytes, "input"),
+        )
+
+    it("count operation files: runtime arguments grants and file edits invalidate cached results"):
+        fs := MemoryFs::new()
+        $.with(FsWrite=fs):
+            assert(write_text!(Path("/input"), "+.").is_ok())
+            assert(write_text!(Path("/other"), "-.").is_ok())
+        counts := box(QueryCounts {})
+        traced := TracedFs { inner: fs, counts }
+        $.with(FsRead=traced, FsWrite=fs):
+            let mut memo: Map[string, string] = {}
+            input := RunInput { args: ["/input"], program: "brainfuck", read: ["/input"] }
+            context := encode(input)
+            first := input_digest!(context, input.read, &mut memo).expect("input")
+            assert_equal(input_digest!(context, input.read, &mut memo).ok(), .Some(first))
+            assert_equal(counts.total, 1)
+            other_args := RunInput { args: ["different"], program: "brainfuck", read: ["/input"] }
+            changed := input_digest!(encode(other_args), other_args.read, &mut memo).expect("args")
+            assert(first != changed)
+            assert_equal(counts.total, 1)
+            other_grant := RunInput {
+                args: ["/input"],
+                program: "brainfuck",
+                read: ["/input", "/other"],
+            }
+            granted := input_digest!(encode(other_grant), other_grant.read, &mut memo)
+                .expect("grants")
+            assert(first != granted)
+            assert_equal(counts.total, 2)
+            assert_equal(counts.listings, 0)
+            assert(write_text!(Path("/input"), "++.").is_ok())
+            let mut next_invocation: Map[string, string] = {}
+            edited := input_digest!(context, input.read, &mut next_invocation).expect("edited")
+            assert(first != edited)
+            bytes := [0u8, 97, 115, 109]
+            assert(
+                result_key("runner", "loop", bytes, first)
+                != result_key("runner", "loop", bytes, edited),
+            )
+            assert(input_digest!("{}", ["/missing"], &mut next_invocation).is_err())

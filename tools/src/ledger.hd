@@ -96,6 +96,8 @@ name = "ledger"
 [capabilities]
 Console = true
 Clock = true
+Args = true
+FsRead = true
 """
     write_text!(directory.join("hd.toml"), manifest).map_err(fn(error): ToolError.Host("$error"))?
     source := read_text!(root.join(file)).map_err(fn(error): ToolError.Host("$error"))?

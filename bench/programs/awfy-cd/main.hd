@@ -29,6 +29,7 @@
 # individually boxed object. Removed slots are reused, and dropping the
 # owning array is iterative rather than following parent/child cycles.
 
+use std.cli.{Args, args}
 struct Vector[T]:
     storage: List[T?] = []
     first_index: usize = 0
@@ -387,7 +388,6 @@ PROXIMITY_RADIUS := 1.0
 GOOD_VOXEL_SIZE := 2.0
 HORIZONTAL := Vector2D { x: GOOD_VOXEL_SIZE, y: 0.0 }
 VERTICAL := Vector2D { x: 0.0, y: GOOD_VOXEL_SIZE }
-AIRCRAFT := 250
 
 type MotionRef = *mut Motion
 type MotionGroup = *mut Vector[MotionRef]
@@ -660,9 +660,11 @@ fn verify_result(actual: usize, count: usize) -> bool:
         2 => actual == 42
         _ => false
 
-pub fn main() -> void $ Console:
-    collisions := cd(AIRCRAFT)
-    if !verify_result(collisions, AIRCRAFT):
+pub fn main() -> void $ Console + Args:
+    arguments := args()
+    aircraft := arguments.get(0).and_then(fn(value): value.parse::[usize]().ok()).unwrap_or(1000)
+    collisions := cd(aircraft)
+    if !verify_result(collisions, aircraft):
         panic("AWFY CD verification failed")
     println(collisions)
 
