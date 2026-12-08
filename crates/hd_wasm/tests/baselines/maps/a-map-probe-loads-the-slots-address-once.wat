@@ -98,6 +98,9 @@
       local.get $t1
       i32.and
       local.set $t10
+      local.get $t0
+      i32.load $heap
+      local.set $t0
       loop
         local.get $t2
         local.get $t10
@@ -130,6 +133,7 @@
             i64.ne
             i32.eqz
             br_if 1
+            local.get $t0
             local.get $t12
             local.get $t6
             i64.ctz
@@ -140,10 +144,7 @@
             i32.mul
             i32.add
             i32.load $heap
-            local.set $t13
-            local.get $t0
-            i32.load $heap
-            local.get $t13
+            local.tee $t13
             i32.const 16
             i32.mul
             i32.add

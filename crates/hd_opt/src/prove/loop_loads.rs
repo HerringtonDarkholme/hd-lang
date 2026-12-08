@@ -21,6 +21,19 @@
 //! any suspension point make the loop not read-only, and nothing in it is
 //! hoisted.
 //!
+//! A loop that may write still gives up its loads of frozen places
+//! (#2944): the referent of a `&T` parameter the body never stores, then
+//! fields and elements, as [`super::load_reuse`]'s frozen class. The
+//! loan rules above keep every write away from such a place for the
+//! whole call, a raw one included: std writes no byte of a live `&T`
+//! referent (`module.rt.ptr.write.shared`,
+//! `module.rt.memory.store.shared`). So its loads, its element prefixes
+//! and a guard whose bound is its length leave any loop with no
+//! suspension point. rustc states the same of a `&T` argument with no
+//! interior mutability as LLVM's `noalias readonly`, which lets LICM
+//! hoist its loads past stores through other pointers. A guard needs an induction no reference reaches there, since a write
+//! through one could change it.
+//!
 //! A load's key names its place from a local that keeps its value: the
 //! root its definitions reach ([`super::places`]) is not stored, nor
 //! emptied by a move or drop of a place overlapping the key, from where
@@ -181,6 +194,11 @@ struct LoopFacts<'a, 'b> {
     l: u32,
     /// The loop's first instruction.
     first: u32,
+    /// Whether nothing in the loop may write memory. Otherwise only frozen
+    /// places leave it ([`Self::frozen`]).
+    read_only: bool,
+    /// Whether a local lives in a cell or slot of the loop's sub-body.
+    cell: &'a dyn Fn(usize) -> bool,
 }
 
 /// Hoists `b`'s invariant loads and decides its guards.
@@ -249,9 +267,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
             let Some(first) = f.nest.loop_first(u32_of(l)) else {
                 continue;
             };
-            if f.nest.loop_holds(u32_of(l), &writers) {
-                continue;
-            }
+            let read_only = !f.nest.loop_holds(u32_of(l), &writers);
             let body = lists.loop_members(u32_of(l), &loads);
             let facts = LoopFacts {
                 lists: &lists,
@@ -259,6 +275,8 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
                 kills: &kills,
                 l: u32_of(l),
                 first,
+                read_only,
+                cell: &cell,
             };
             decided.extend(facts.guards(&guards));
             // The loop's waiting checks run between its hoisted reads and
@@ -271,9 +289,10 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
                 .map(|&u| facts.place_key(b.data[u as usize][0], u, from))
                 .collect();
             for (key, ty, loads) in facts.invariant_loads(&body, &mut claimed) {
-                if written
-                    .as_ref()
-                    .is_some_and(|w| w.iter().all(|&c| defs.apart(c, key)))
+                if facts.frozen(key)
+                    || written
+                        .as_ref()
+                        .is_some_and(|w| w.iter().all(|&c| defs.apart(c, key)))
                 {
                     let place = (defs.local(key), defs.proj(key));
                     hoists.push((u32_of(l), at, place, ty, loads));
@@ -287,10 +306,11 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
             let members = lists.loop_members(u32_of(l), &accesses);
             for (base, mut h) in facts.invariant_elems(&members, &mut claimed) {
                 let place = match base {
-                    Base::Place(key) => written
-                        .as_ref()
-                        .is_some_and(|w| w.iter().all(|&c| defs.apart(c, key)))
-                        .then(|| Ok((defs.local(key), defs.proj(key)))),
+                    Base::Place(key) => (facts.frozen(key)
+                        || written
+                            .as_ref()
+                            .is_some_and(|w| w.iter().all(|&c| defs.apart(c, key))))
+                    .then(|| Ok((defs.local(key), defs.proj(key)))),
                     Base::Value(v) => checks.is_empty().then_some(Err(v)),
                 };
                 if let Some(place) = place {
@@ -720,7 +740,7 @@ impl LoopFacts<'_, '_> {
             let Some(key) = self.load_key(x, self.first.saturating_sub(1)) else {
                 continue;
             };
-            if !self.ready(self.defs.local(key)) {
+            if !self.ready(self.defs.local(key)) || !self.read_only && !self.frozen(key) {
                 continue;
             }
             claimed[x as usize] = true;
@@ -733,6 +753,22 @@ impl LoopFacts<'_, '_> {
             }
         }
         out
+    }
+
+    /// Whether `key` is frozen (#2944): the referent of a `&T` parameter
+    /// the body never stores, then fields and elements, reached with no
+    /// read of memory on the way ([`super::load_reuse`]'s frozen class).
+    /// While the reference is live, the whole call, no place overlapping
+    /// its referent is written (`ref.excl.shared`), and a write through a
+    /// `*mut` to it panics first (`ref.excl.alias.conflict`), so no
+    /// instruction of the loop, a call included, changes what it names.
+    fn frozen(&self, key: Key) -> bool {
+        let b = self.lists.b;
+        let k = self.defs.local(key) as usize;
+        self.defs.derefs(key) == 1
+            && self.defs.proj(key).first() == Some(&Proj::Deref)
+            && self.lists.cx.shared_ref(b.local_ty[k])
+            && super::load_reuse::fixed(b, self.lists.sets, self.cell, k)
     }
 
     /// Whether local `k` holds a value where the loop starts: a parameter,
@@ -814,9 +850,13 @@ impl LoopFacts<'_, '_> {
             }
             _ => return None,
         };
-        if let Base::Place(key) = base
-            && !self.ready(self.defs.local(key))
-        {
+        let holds = match base {
+            Base::Place(key) => {
+                self.ready(self.defs.local(key)) && (self.read_only || self.frozen(key))
+            }
+            Base::Value(_) => self.read_only,
+        };
+        if !holds {
             return None;
         }
         let (mut steps, mut tys, mut at) = (Vec::new(), vec![ty], head);
@@ -905,14 +945,22 @@ impl LoopFacts<'_, '_> {
         let Some(ind) = lists.induction(self.l, test) else {
             return Vec::new();
         };
-        // The bound's place, unchanged from its load through the loop.
+        // The bound's place, unchanged from its load through the loop:
+        // nothing between writes memory, or the place is frozen.
         let bound = Ref(ind.len).as_inst().and_then(|len| {
             let len = len.0;
             let (lo, hi) = (len.min(self.first), len.max(self.first));
-            (self.kills[lo as usize] == self.kills[hi as usize + 1])
-                .then(|| self.load_key(ind.len, lo))
-                .flatten()
+            let key = self.load_key(ind.len, lo)?;
+            (self.read_only && self.kills[lo as usize] == self.kills[hi as usize + 1]
+                || self.frozen(key))
+            .then_some(key)
         });
+        // A loop that writes memory decides only by a frozen bound, and
+        // only for an induction no reference reaches, which no write
+        // through one can change.
+        if !self.read_only && (bound.is_none() || lists.sets.referenced[ind.current]) {
+            return Vec::new();
+        }
         (lists.loop_members(self.l, marked).into_iter())
             .filter(|&x| lists.after_test(test, x) && self.decides(&ind, bound.as_ref(), x))
             .collect()

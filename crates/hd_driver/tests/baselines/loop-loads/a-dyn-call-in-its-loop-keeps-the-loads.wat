@@ -3,7 +3,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $fold (param $xs i32) (param $f.0 i32) (param $f.1 i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $key i32) (local $t2 i64)
-    ;; 13 |     for i in 0..xs.len():
+    ;; 14 |     for i in 0..xs.len():
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
@@ -19,7 +19,7 @@
         i32.const 1
         i32.add
         local.set $t1
-    ;; 14 |         s = f.step(s, xs[i])
+    ;; 15 |         s = f.step(s, xs[i])
         local.tee $key
         local.get $xs
         i32.load $heap offset=8
@@ -48,11 +48,11 @@
         i32.load $heap
         call_indirect $table0 (param i32 i64 i64) (result i64)
         local.set $s
-    ;; 13 |     for i in 0..xs.len():
+    ;; 14 |     for i in 0..xs.len():
         br 0
       end
     end
-    ;; 15 |     s
+    ;; 16 |     s
     local.get $s
   )
 )

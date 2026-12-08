@@ -3,7 +3,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $sum_index (param $xs i32) (param $out i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $key i32)
-    ;; 10 |     for i in 0..xs.len():
+    ;; 11 |     for i in 0..xs.len():
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
@@ -19,7 +19,7 @@
         i32.const 1
         i32.add
         local.set $t1
-    ;; 11 |         s += xs[i]
+    ;; 12 |         s += xs[i]
         local.tee $key
         local.get $xs
         i32.load $heap offset=8
@@ -43,15 +43,15 @@
         i64.load $heap
         i64.add
         local.set $s
-    ;; 12 |         out.write(s)
+    ;; 13 |         out.write(s)
         local.get $out
         local.get $s
         i64.store $heap
-    ;; 10 |     for i in 0..xs.len():
+    ;; 11 |     for i in 0..xs.len():
         br 0
       end
     end
-    ;; 13 |     s
+    ;; 14 |     s
     local.get $s
   )
 )

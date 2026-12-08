@@ -35,82 +35,83 @@
     i32.const 0
     i32.const 0
   )
-  (func $"drift_insertion_sort[i32, std.collections.sort.DriftByOrd]" (param $t5 i32) (param $t1 i32) (param $t0 i32) (param $t2 i32) (local $t3 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32)
+  (func $"drift_insertion_sort[i32, std.collections.sort.DriftByOrd]" (param $t2 i32) (param $t1 i32) (param $t0 i32) (param $t4 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32)
     ;; (no span)
     local.get $t0
     i32.const 1
     i32.add
     local.set $t1
+    local.get $t2
+    i32.load $heap
+    local.set $t3
     block
       loop
         local.get $t1
-        local.get $t2
+        local.get $t4
         i32.lt_u
         i32.eqz
         br_if 1
         local.get $t1
-        local.set $t3
+        local.set $t5
         block
           loop
-            local.get $t3
+            local.get $t5
             local.get $t0
             i32.gt_u
             i32.eqz
             br_if 1
-            local.get $t3
+            local.get $t5
             i32.const 1
             i32.sub
-            local.set $t4
-            local.get $t5
+            local.set $t6
+            local.get $t2
             i32.load $heap
             local.get $t1
             i32.const 4
             i32.mul
             i32.add
-            local.get $t5
+            local.get $t2
             i32.load $heap
-            local.get $t4
+            local.get $t6
             i32.const 4
             i32.mul
             i32.add
-            local.set $t4
+            local.set $t6
             i32.load $heap
-            local.get $t4
+            local.get $t6
             i32.load $heap
             i32.lt_s
-            local.set $t4
+            local.set $t6
             block
               block
                 block
-                  local.get $t4
+                  local.get $t6
                   br_if 0
                   br 1
                   unreachable
                 end
                 i32.const 1
-                local.set $t4
+                local.set $t6
                 br 1
               end
               i32.const 0
-              local.set $t4
+              local.set $t6
             end
-            local.get $t4
+            local.get $t6
             i32.eqz
             br_if 1
-            local.get $t3
+            local.get $t5
             i32.const 1
             i32.sub
-            local.set $t3
+            local.set $t5
             br 0
           end
         end
-        local.get $t3
+        local.get $t5
         local.get $t1
         i32.ne
         if
-          local.get $t5
-          i32.load $heap
-          local.tee $t4
+          local.get $t3
           local.get $t1
           i32.const 4
           i32.mul
@@ -122,16 +123,16 @@
           block
             loop
               local.get $t7
-              local.get $t3
+              local.get $t5
               i32.gt_u
               i32.eqz
               br_if 1
-              local.get $t4
+              local.get $t3
               local.get $t7
               i32.const 4
               i32.mul
               i32.add
-              local.get $t4
+              local.get $t3
               local.get $t7
               i32.const 1
               i32.sub
@@ -147,8 +148,8 @@
               br 0
             end
           end
-          local.get $t4
           local.get $t3
+          local.get $t5
           i32.const 4
           i32.mul
           i32.add

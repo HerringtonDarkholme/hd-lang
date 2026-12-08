@@ -342,7 +342,7 @@ fn candidate(b: &Body, cx: &dyn Cx, i: usize) -> Option<(Part, Place, Option<Ty>
 /// the body never stores, in no cell and never addressed. A key's root
 /// reached through copies is then the same reference at every load, and
 /// the group's read may name it wherever the first load stands.
-fn fixed(b: &Body, sets: &Sets, cell: &dyn Fn(usize) -> bool, k: usize) -> bool {
+pub(super) fn fixed(b: &Body, sets: &Sets, cell: &dyn Fn(usize) -> bool, k: usize) -> bool {
     b.local_flags[k] & local_flags::PARAM != 0
         && b.local_flags[k] & local_flags::CAPTURED_ASSIGNED == 0
         && sets.stores[k].is_empty()

@@ -31,8 +31,9 @@
 //!   or `&mut T` and the call does not receive the reference itself. In
 //!   such a body, a write one dereference behind another such parameter
 //!   ends no such borrow: the caller's loans keep the referents apart. Behind
-//!   a never-stored `&T` parameter only a write through it or a copy of it
-//!   does ([`reference_copies`]);
+//!   a never-stored `&T` parameter, directly or through borrows of such
+//!   places with no other dereference, only a write through it or a copy
+//!   of it does ([`reference_copies`], [`behind_param_chain`]);
 //! - a local the body does not own holds no count: a binding local, which
 //!   a `borrow` value (or a coercion of one that keeps its value) is
 //!   stored into, takes only borrows and is never
@@ -1978,6 +1979,31 @@ fn copy_of(copies: &[u32], n: usize, root: PlaceRoot) -> u32 {
     }
 }
 
+/// The parameter whose referent place `p` lies in through borrows, with
+/// no dereference but the parameter's own: `[%v steps]` where `%v`
+/// borrows `[*$p ...]` or another such place (a loop's hoisted row,
+/// #2944). A write overlaps it only where it overlaps that referent. Each
+/// link is an earlier instruction: O(length of the chain).
+fn behind_param_chain(cx: &Cx<'_>, p: &Place) -> Option<u32> {
+    let b = cx.b;
+    let mut at = p;
+    loop {
+        match at.root {
+            PlaceRoot::Value(v) if at.proj.iter().all(|s| *s != Proj::Deref) => {
+                let v = v.0 as usize;
+                if b.tags.get(v) != Some(&Tag::Read) || !b.is_borrow(u32_of(v)) {
+                    return None;
+                }
+                at = cx.places[v].as_ref()?;
+            }
+            _ if at.proj.iter().skip(1).all(|s| *s != Proj::Deref) => {
+                return behind_param(cx, at);
+            }
+            _ => return None,
+        }
+    }
+}
+
 /// The parameter whose referent place `p` lies in: `[*$p ...]`, or
 /// through a whole read of `$p`.
 fn behind_param(cx: &Cx<'_>, p: &Place) -> Option<u32> {
@@ -2085,6 +2111,10 @@ impl Backward for Live<'_> {
                 behind_param(cx, q).filter(|&m| apart(m) && !q.proj[1..].contains(&Proj::Deref));
             self.check(x, s, live, |r, p| {
                 q.root != PlaceRoot::Value(Ref(r))
+                    // Behind a frozen reference through borrows, as below.
+                    && !(matches!(p.root, PlaceRoot::Value(_))
+                        && behind_param_chain(cx, p)
+                            .is_some_and(|l| copies[n + l as usize] == l && through != l))
                     && through_param
                         .is_none_or(|m| behind_param(cx, p).is_none_or(|l| l == m || !apart(l)))
                     && behind_param(cx, p).is_none_or(|l| {

@@ -1,0 +1,35 @@
+# @dump: wat
+# @build: wasmtime release
+# #2944: `mark` reads `self.rows[row]` through `&self` in a loop that
+# writes `marks`. While `self` is lent, nothing writes its referent
+# (`ref.excl.shared`), so the row is read once before the loop, behind
+# its bounds test, and the loop reads only `row[c]`. `mark_mut` takes
+# `&mut self`, whose referent the loop may reach, so its row loads and
+# is checked on every iteration. `count` loops over a `&UniqList` while
+# it calls an opaque function: the buffer address loads once, and the
+# check against the length the loop test already tested goes.
+use std.collections.UniqList
+use std.meta.inline
+
+struct Table:
+    rows: List[List[usize]]
+
+impl Table:
+    fn mark(&self, marks: &mut List[i32], row: usize) -> void:
+        for c in 0..4:
+            marks[self.rows[row][c]] += 1
+
+    fn mark_mut(&mut self, marks: &mut List[i32], row: usize) -> void:
+        for c in 0..4:
+            marks[self.rows[row][c]] += 1
+
+@inline(.Never)
+fn observe(k: i64) -> void $ Console:
+    println("${k}")
+
+pub fn count(xs: &UniqList[i64]) -> i64 $ Console:
+    let mut s: i64 = 0
+    for i in 0..xs.len():
+        s += xs[i]
+        observe(s)
+    s
