@@ -56,7 +56,7 @@ pub(crate) use excl::collect_loans;
 mod indirect;
 pub(crate) use indirect::Params as IndirectParams;
 mod iter;
-mod list;
+pub(crate) mod list;
 mod loan;
 mod map;
 mod ordering;
@@ -1380,6 +1380,9 @@ struct Em<'i, 'a, 'm> {
     /// the read. Each arm's fields load where they are read
     /// ([`Em::lazy_borrow`]).
     lazy: HashMap<u32, Lazy>,
+    /// Transparent scalar-wrapper origins, including failed queries, shared
+    /// by this body's literals so common chains are examined once.
+    scalar_constants: HashMap<u32, Option<u32>>,
     /// Each local kept in memory (`indirect.rs`): a parameter this worker
     /// takes by address, or a local in a slot of the frame block
     /// ([`Em::frame_locals`]). The Wasm local of its address, its offset
@@ -1649,6 +1652,7 @@ impl<'i, 'a, 'm> Em<'i, 'a, 'm> {
             env_caps: HashMap::default(),
             owned_refs: hd_base::HashSet::default(),
             lazy: HashMap::default(),
+            scalar_constants: HashMap::default(),
             mem_locals: HashMap::default(),
             stack_frame: None,
             frame_copies: Vec::new(),

@@ -1,0 +1,43 @@
+# @dump: wat
+# expected: short literals, dynamic elements, spreads, counted values and
+# aggregates keep element initialization and its source evaluation order.
+
+fn short() -> List[f64]:
+    [1.5, 2.5, 3.5]
+
+fn dynamic(value: i32) -> List[i32]:
+    [0, 1, 2, 3, 4, 5, 6, value]
+
+fn spread(values: List[i32]) -> List[i32]:
+    [0, values..., 1, 2, 3, 4, 5, 6, 7]
+
+fn counted() -> List[string]:
+    ["a", "b", "c", "d", "e", "f", "g", "h"]
+
+fn aggregate() -> List[(i64, i64)]:
+    [(1, 2), (3, 4), (5, 6), (7, 8)]
+
+# Measured small-fill regression: keep four direct scalar stores.
+fn short_zero_wide() -> List[u64]:
+    [0, 0, 0, 0]
+
+fn short_mixed_wide() -> List[u64]:
+    [1, 2, 3, 4]
+
+# 512-byte wide-element copy lost on Wasmtime.
+fn below_crossover() -> List[u64]:
+    [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+        25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
+        48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63,
+    ]
+
+# Reusing one scalar constant still beats a copy at 1024 bytes.
+fn repeated_word_below_crossover() -> List[u64]:
+    [
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1,
+    ]

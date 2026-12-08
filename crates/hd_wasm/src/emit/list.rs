@@ -15,7 +15,7 @@ use crate::op::Op as I;
 use hd_base::StageResult;
 use hd_mono::layout::StdKind;
 use hd_tir::ir::{Coercion, NONE, Ref, Tag};
-use hd_types::{Prim, Ty, TyData};
+use hd_types::Ty;
 use wasm_encoder::BlockType;
 
 use super::Em;
@@ -35,21 +35,77 @@ use crate::layout::{mem as mem_of, strip_newtype};
 use crate::module::{HEADER, HEAP, Val, mem};
 use crate::rt::{Elem, Helper, LIST_ELEMS, LIST_LEN, empty_buffer};
 
-impl Em<'_, '_, '_> {
-    /// A nonempty list of scalar constants as one static count-zero
-    /// buffer, for a top-level binding's initializer only
-    /// ([`hd_tir::ir::Body::top_level_initializer`]). A change sees its
-    /// count is not one and copies it through the ordinary copy-on-write
-    /// path.
-    fn static_scalar_list(&self, et: Ty, elem: &Elem, items: &[u32]) -> Option<Vec<u8>> {
-        let prim = match self.pool().get(strip_newtype(self.pool(), self.env(), et)) {
-            TyData::Prim(prim) if prim != Prim::String => prim,
-            _ => return None,
+/// cost: each transparent wrapper is visited once per body and cached,
+/// including misses; each query adds at most one cached lookup. `parent`
+/// follows value operands, which precede users (TIR invariant 1), so this
+/// walk terminates without recursion or a depth cap.
+pub fn constant_origin(
+    origins: &mut hd_base::HashMap<u32, Option<u32>>,
+    mut r: u32,
+    mut parent: impl FnMut(u32) -> Option<u32>,
+) -> Option<u32> {
+    let mut path = Vec::new();
+    let constant = loop {
+        let Some(i) = Ref(r).as_inst() else {
+            break (r != NONE).then_some(r);
         };
+        if let Some(&found) = origins.get(&r) {
+            break found;
+        }
+        path.push(r);
+        let Some(next) = parent(i.0) else { break None };
+        r = next;
+    };
+    for r in path {
+        origins.insert(r, constant);
+    }
+    constant
+}
+
+// Wasmtime crossover (#2923): repeated-word copies still lose at 1 KiB.
+// Keep direct stores below 2 KiB, using the widest scalar's fewest-store
+// case for one conservative cutoff across all scalar kinds.
+const MIN_TEMPLATE_BYTES: u32 = 2048;
+
+impl Em<'_, '_, '_> {
+    fn scalar_constant(&mut self, r: u32) -> Option<u32> {
+        if Ref(r).as_inst().is_none() {
+            return (r != NONE).then_some(r);
+        }
+        let mut origins = std::mem::take(&mut self.scalar_constants);
+        let constant = constant_origin(&mut origins, r, |i| {
+            let [a, record] = self.b.data[i as usize];
+            match self.b.tags[i as usize] {
+                Tag::Coerce
+                    if self.b.record(record).first() == Some(&(Coercion::Identity as u32)) =>
+                {
+                    Some(a)
+                }
+                Tag::NewStruct if self.newtype(self.ty(i)) => {
+                    let [base] = self.b.record(record) else {
+                        return None;
+                    };
+                    Some(*base)
+                }
+                _ => None,
+            }
+        });
+        self.scalar_constants = origins;
+        constant
+    }
+
+    /// Scalar constants encoded as a count-zero buffer. A top-level
+    /// initializer uses the buffer itself; a local literal copies only
+    /// its element bytes into fresh owned storage.
+    fn static_scalar_list(&mut self, elem: &Elem, items: &[u32]) -> Option<Vec<u8>> {
+        if elem.counted != crate::rt::Counted::None {
+            return None;
+        }
         let [leaf] = elem.leaves.as_slice() else {
             return None;
         };
-        if leaf.offset != 0 || u32::from(leaf.bytes) != elem.size {
+        // A body constant has u64 bits; SIMD constants are Vector instructions.
+        if leaf.offset != 0 || u32::from(leaf.bytes) != elem.size || leaf.val == Val::V128 {
             return None;
         }
         let len = u32::try_from(items.len()).ok()?;
@@ -60,28 +116,16 @@ impl Em<'_, '_, '_> {
         bytes[payload..payload + 4].copy_from_slice(&len.to_le_bytes());
         bytes[payload + 4..payload + 8].copy_from_slice(&len.to_le_bytes());
 
-        for (k, mut r) in items.iter().copied().enumerate() {
-            for _ in 0..32 {
-                let Some(i) = Ref(r).as_inst() else { break };
-                let [a, record] = self.b.data[i.0 as usize];
-                if self.b.tags[i.0 as usize] != Tag::Coerce
-                    || self.b.record(record).first() != Some(&(Coercion::Identity as u32))
-                {
-                    return None;
-                }
-                r = a;
-            }
-            if r == NONE || Ref(r).as_inst().is_some() {
-                return None;
-            }
+        for (k, r) in items.iter().copied().enumerate() {
+            let r = self.scalar_constant(r)?;
             let (ty, bits) = self.b.consts[(r & !Ref::CONST_BIT) as usize];
             if self.vals(ty).ok()?.as_slice() != [leaf.val] {
                 return None;
             }
-            let raw = match prim {
+            let raw = match leaf.val {
                 // A float literal holds f64 bits even when it settles to
                 // f32, just as `konst_ops` documents and emits.
-                Prim::F32 => {
+                Val::F32 => {
                     #[expect(
                         clippy::cast_possible_truncation,
                         reason = "this is the specified f64-to-f32 literal conversion"
@@ -306,15 +350,53 @@ impl Em<'_, '_, '_> {
             self.rec(spreads)
         };
         let is_spread = |k: usize| spreads.iter().any(|s| *s as usize == k);
+        let top = self.b.top_level_initializer(i as usize);
+        let literal_len = u32::try_from(items.len()).ok();
+        let literal_bytes = literal_len.and_then(|len| len.checked_mul(e.size));
+        // cost: one existing scalar encoding for eligible literals, O(n)
+        // elements/bytes; short locals keep their direct stores below the
+        // measured Wasmtime crossover.
+        let literal = if spreads.is_empty()
+            && !items.is_empty()
+            && (top || literal_bytes.is_some_and(|n| n >= MIN_TEMPLATE_BYTES))
+        {
+            self.static_scalar_list(&e, &items)
+        } else {
+            None
+        };
         if items.is_empty() {
             let at = empty_buffer(self.m);
             self.f.static_addr(at);
-        } else if spreads.is_empty()
-            && self.b.top_level_initializer(i as usize)
-            && let Some(bytes) = self.static_scalar_list(et, &e, &items)
-        {
-            let at = self.m.binding_literal(&bytes, HEADER);
-            self.f.binding_static(at);
+        } else if let (Some(bytes), Some(len), Some(size)) = (literal, literal_len, literal_bytes) {
+            if top {
+                let at = self.m.binding_literal(&bytes, HEADER);
+                self.f.binding_static(at);
+            } else {
+                let b = self.f.local(Val::I32);
+                self.f.u32(len);
+                self.f.helper(Helper::ListBuf { elem: e.clone() });
+                self.f.set(b);
+                self.f.get(b);
+                self.f.u32(len);
+                self.f.op(I::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
+                self.f.get(b);
+                self.f.u32(LIST_ELEMS);
+                self.f.op(I::I32Add);
+                let payload = &bytes[(HEADER + LIST_ELEMS) as usize..];
+                if let Some(&byte) = payload.first()
+                    && payload.iter().all(|&other| other == byte)
+                {
+                    self.f.u32(u32::from(byte));
+                    self.f.u32(size);
+                    self.f.push(crate::bulk::fill(HEAP));
+                } else {
+                    let at = self.m.static_bytes(payload, e.size);
+                    self.f.static_addr(at);
+                    self.f.u32(size);
+                    self.f.push(crate::bulk::copy(HEAP, HEAP));
+                }
+                self.f.get(b);
+            }
         } else {
             let n = self.f.local(Val::I32);
             self.f
