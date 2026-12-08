@@ -34,7 +34,7 @@
     local.get $t0
     i32.store $heap
   )
-  (func $rt:map_find (param $t0 i32) (param $t3 i32) (param $t10 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t5 i32) (local $t6 i32) (local $t9 i32) (local $t4 i64) (local $t7 i64) (local $t8 i64)
+  (func $rt:map_find (param $t0 i32) (param $t3 i32) (param $t11 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t5 i32) (local $t6 i32) (local $t10 i32) (local $t4 i64) (local $t7 i64) (local $t8 i64) (local $t9 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap offset=12
@@ -85,11 +85,15 @@
       i64.and
       local.set $t8
       block
+        local.get $t6
+        i32.const 40
+        i32.add
+        local.set $t9
         loop
           local.get $t8
           i64.eqz
           br_if 1
-          local.get $t6
+          local.get $t9
           local.get $t8
           i64.ctz
           i32.wrap_i64
@@ -98,14 +102,14 @@
           i32.const 4
           i32.mul
           i32.add
-          i32.load $heap offset=40
-          local.set $t9
+          i32.load $heap
+          local.set $t10
           local.get $t0
           local.get $t1
           i32.const 10
           i32.mul
           i32.add
-          local.get $t9
+          local.get $t10
           i32.const 4
           i32.mul
           i32.add
@@ -118,15 +122,15 @@
             i32.const 14
             i32.mul
             i32.add
-            local.get $t9
+            local.get $t10
             i32.const 8
             i32.mul
             i32.add
             i32.load $heap offset=32
-            local.get $t10
+            local.get $t11
             i32.eq
             if
-              local.get $t9
+              local.get $t10
               return
             end
           end
@@ -169,7 +173,7 @@
     end
     i32.const -1
   )
-  (func $rt:map_put (param $t0 i32) (param $t6 i32) (param $t2 i32) (param $t8 i32) (param $t4 i32) (result i32) (local $t1 i32) (local $t3 i32) (local $t7 i32) (local $t5 i32) (local $t9 i64)
+  (func $rt:map_put (param $t0 i32) (param $t6 i32) (param $t2 i32) (param $t8 i32) (param $t4 i32) (result i32) (local $t1 i32) (local $t3 i32) (local $t7 i32) (local $t5 i32) (local $t10 i64) (local $t9 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap offset=12
@@ -256,16 +260,20 @@
       i32.and
       local.set $t4
       block
+        local.get $t0
+        i32.const 32
+        i32.add
+        local.set $t9
         loop
-          local.get $t0
+          local.get $t9
           local.get $t4
           i32.const 40
           i32.mul
           i32.add
-          i64.load $heap offset=32
+          i64.load $heap
           i64.const -9187201950435737472
           i64.and
-          local.tee $t9
+          local.tee $t10
           i64.eqz
           i32.eqz
           br_if 1
@@ -281,7 +289,7 @@
       local.get $t4
       i32.const 3
       i32.shl
-      local.get $t9
+      local.get $t10
       i64.ctz
       i32.wrap_i64
       i32.const 3

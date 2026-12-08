@@ -2,13 +2,17 @@
 (module
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $total_local (param $n i32) (result i64) (local $xs i32) (local $s i64) (local $i i32)
+  (func $total_local (param $n i32) (result i64) (local $xs i32) (local $s i64) (local $i i32) (local $t0 i32)
     ;; ...
     ;; 13 |     while i < xs.len():
     local.get $xs
     i32.load $heap offset=4
     local.set $n
     block
+      local.get $xs
+      i32.const 16
+      i32.add
+      local.set $t0
       loop
         local.get $i
         local.get $n
@@ -17,12 +21,12 @@
         br_if 1
     ;; 14 |         s = s + xs[i]
         local.get $s
-        local.get $xs
+        local.get $t0
         local.get $i
         i32.const 8
         i32.mul
         i32.add
-        i64.load $heap offset=16
+        i64.load $heap
         i64.add
         local.set $s
     ;; 15 |         i = i + 1

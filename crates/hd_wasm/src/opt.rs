@@ -83,16 +83,28 @@
 //!     whose every read that write dominates, is read as that sum, so the
 //!     constant reaches a load's or a store's offset ([`frame`]);
 //! 21. a mask `x & m` that keeps every bit a narrow store writes goes when
-//!     it feeds the store, or a local only narrow stores read ([`narrow`]).
+//!     it feeds the store, or a local only narrow stores read ([`narrow`]);
+//! 22. in an innermost loop, a local `b` the loop never writes and reads
+//!     only as an operand of the address of accesses at offsets `k >= c >
+//!     0` is `b + c`, computed once before the loop, and each offset is
+//!     `k - c`: an `AArch64` memory operand takes an index register or an
+//!     offset, not both ([`bases`]).
 //!
 //! Across functions, [`constants`] reads a top-level binding that only
 //! its init writes, with a constant, as that constant.
 
+mod bases;
 pub(crate) mod bounds;
 pub mod branch_shapes;
 mod chains;
 mod frame;
 mod narrow;
+
+/// Rule 22: an innermost loop's invariant element base, the header's
+/// offset folded in, in a local of its own ([`bases`]).
+pub fn loop_bases(f: &mut Func, arity: &Arity) -> bool {
+    bases::run(f, arity)
+}
 
 /// Select a checked or range-proven copy of an innermost counted loop.
 pub(crate) fn version_loop_bounds(f: &mut Func) -> bool {

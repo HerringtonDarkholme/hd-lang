@@ -83,7 +83,7 @@
     global.set $stack
     return_call $"println[i64]"
   )
-  (func $total (param $xs i32) (result i64) (local $n i32) (local $s i64) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $i i32) (local $t3 i32) (local $t4 i32)
+  (func $total (param $xs i32) (result i64) (local $n i32) (local $s i64) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $i i32) (local $t5 i32) (local $t7 i32) (local $t2 i32) (local $t4 i32) (local $t6 i32)
     ;; 8 |     n := xs.len()
     local.get $xs
     i32.load $heap
@@ -95,26 +95,30 @@
     i32.load $heap
     local.set $t1
     block
+      local.get $t1
+      i32.const 16
+      i32.add
+      local.set $t2
       loop
-        local.get $t2
+        local.get $t3
         local.get $t0
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t2
+        local.get $t3
         local.set $i
-        local.get $t2
+        local.get $t3
         i32.const 1
         i32.add
-        local.set $t2
+        local.set $t3
     ;; 11 |         s = s + xs[i]
         local.get $s
-        local.get $t1
+        local.get $t2
         local.get $i
         i32.const 8
         i32.mul
         i32.add
-        i64.load $heap offset=16
+        i64.load $heap
         i64.add
         local.set $s
     ;; 10 |     for i in 0..n:
@@ -124,28 +128,32 @@
     ;; 12 |     for i in 0..n:
     local.get $xs
     i32.load $heap
-    local.set $t2
+    local.set $t3
     block
+      local.get $t3
+      i32.const 16
+      i32.add
+      local.set $t4
       loop
-        local.get $t3
+        local.get $t5
         local.get $n
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t3
+        local.get $t5
         local.set $t0
-        local.get $t3
+        local.get $t5
         i32.const 1
         i32.add
-        local.set $t3
+        local.set $t5
     ;; 13 |         s = s + xs[i]
         local.get $s
-        local.get $t2
+        local.get $t4
         local.get $t0
         i32.const 8
         i32.mul
         i32.add
-        i64.load $heap offset=16
+        i64.load $heap
         i64.add
         local.set $s
     ;; 12 |     for i in 0..n:
@@ -156,34 +164,34 @@
     local.get $xs
     i32.load $heap
     call $rt:list_unique
-    local.set $t2
+    local.set $t3
     local.get $xs
-    local.get $t2
+    local.get $t3
     i32.store $heap
-    local.get $t2
+    local.get $t3
     i32.load $heap offset=4
-    local.tee $t3
-    local.get $t2
+    local.tee $t5
+    local.get $t3
     i32.load $heap
     i32.eq
     if
-      local.get $t2
+      local.get $t3
       i32.const 2
       call_indirect $table0 (param i32) (result i32)
-      local.set $t2
+      local.set $t3
       local.get $xs
-      local.get $t2
+      local.get $t3
       i32.store $heap
     end
-    local.get $t2
     local.get $t3
+    local.get $t5
     i32.const 8
     i32.mul
     i32.add
     i64.const 5
     i64.store $heap offset=16
-    local.get $t2
     local.get $t3
+    local.get $t5
     i32.const 1
     i32.add
     i32.store $heap offset=4
@@ -192,34 +200,38 @@
     i32.load $heap
     local.tee $xs
     i32.load $heap offset=4
-    local.set $t2
+    local.set $t3
     block
+      local.get $xs
+      i32.const 16
+      i32.add
+      local.set $t6
       loop
-        local.get $t4
+        local.get $t7
         local.get $n
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t4
-        local.get $t4
+        local.get $t7
+        local.get $t7
         i32.const 1
         i32.add
-        local.set $t4
+        local.set $t7
     ;; 16 |         s = s + xs[i]
-        local.tee $t3
-        local.get $t2
+        local.tee $t5
+        local.get $t3
         i32.ge_u
         if
           call $rt:panic'2
           unreachable
         end
         local.get $s
-        local.get $xs
-        local.get $t3
+        local.get $t6
+        local.get $t5
         i32.const 8
         i32.mul
         i32.add
-        i64.load $heap offset=16
+        i64.load $heap
         i64.add
         local.set $s
     ;; 15 |     for i in 0..n:

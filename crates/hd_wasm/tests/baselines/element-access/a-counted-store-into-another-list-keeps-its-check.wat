@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $copy (param $xs i32) (param $n i32) (result i64) (local $ys i32) (local $t0 i32) (local $t2 i64) (local $t1 i32) (local $i i32) (local $s i64)
+  (func $copy (param $xs i32) (param $n i32) (result i64) (local $ys i32) (local $t0 i32) (local $t4 i64) (local $t1 i32) (local $i i32) (local $s i64) (local $t2 i32) (local $t3 i32)
     ;; ...
     ;; 13 |     for i in 0..xs.len():
     i32.const 0
@@ -15,6 +15,14 @@
     i32.load $heap offset=4
     local.set $t1
     block
+      local.get $xs
+      i32.const 16
+      i32.add
+      local.set $t2
+      local.get $ys
+      i32.const 16
+      i32.add
+      local.set $t3
       loop
         local.get $t0
         local.get $n
@@ -28,13 +36,13 @@
         i32.add
         local.set $t0
     ;; 14 |         ys[i] = xs[i]
-        local.get $xs
+        local.get $t2
         local.get $i
         i32.const 8
         i32.mul
         i32.add
-        i64.load $heap offset=16
-        local.set $t2
+        i64.load $heap
+        local.set $t4
         local.get $i
         local.get $t1
         i32.ge_u
@@ -42,21 +50,21 @@
           call $rt:panic
           unreachable
         end
-        local.get $ys
+        local.get $t3
         local.get $i
         i32.const 8
         i32.mul
         i32.add
-        local.get $t2
-        i64.store $heap offset=16
+        local.get $t4
+        i64.store $heap
     ;; 15 |         s = s + ys[i]
         local.get $s
-        local.get $ys
+        local.get $t3
         local.get $i
         i32.const 8
         i32.mul
         i32.add
-        i64.load $heap offset=16
+        i64.load $heap
         i64.add
         local.set $s
     ;; 13 |     for i in 0..xs.len():

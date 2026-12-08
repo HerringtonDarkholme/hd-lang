@@ -83,7 +83,7 @@
     local.get $env
     i32.load $heap offset=4
   )
-  (func $total (param $xs i32) (param $offset i32) (result i32) (local $f i32) (local $sum i32) (local $t0 i32) (local $x i32) (local $a i32)
+  (func $total (param $xs i32) (param $offset i32) (result i32) (local $f i32) (local $sum i32) (local $t1 i32) (local $x i32) (local $a i32) (local $t0 i32)
     ;; 12 |     let f = shift::[i32]
     i32.const 8
     i32.const 0
@@ -99,23 +99,27 @@
     i32.load $heap offset=4
     local.set $offset
     block
+      local.get $xs
+      i32.const 16
+      i32.add
+      local.set $t0
       loop
-        local.get $t0
+        local.get $t1
         local.get $offset
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $xs
         local.get $t0
+        local.get $t1
         i32.const 4
         i32.mul
         i32.add
-        i32.load $heap offset=16
+        i32.load $heap
         local.set $x
-        local.get $t0
+        local.get $t1
         i32.const 1
         i32.add
-        local.set $t0
+        local.set $t1
         block
           br 0
           unreachable

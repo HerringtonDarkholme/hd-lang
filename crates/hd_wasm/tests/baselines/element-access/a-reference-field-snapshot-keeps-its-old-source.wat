@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $replaced (param $header i32) (param $next i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32)
+  (func $replaced (param $header i32) (param $next i32) (param $n i32) (result i32) (local $total i32) (local $t1 i32) (local $t2 i32) (local $t0 i32)
     ;; 8 |     old := header.items
     local.get $header
     i32.load $heap
@@ -16,19 +16,23 @@
     i32.load $heap offset=4
     local.set $next
     block
+      local.get $header
+      i32.const 16
+      i32.add
+      local.set $t0
       loop
-        local.get $t0
+        local.get $t1
         local.get $n
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t0
-        local.get $t0
+        local.get $t1
+        local.get $t1
         i32.const 1
         i32.add
-        local.set $t0
+        local.set $t1
     ;; 12 |         total += old[i]
-        local.tee $t1
+        local.tee $t2
         local.get $next
         i32.ge_u
         if
@@ -36,12 +40,12 @@
           unreachable
         end
         local.get $total
-        local.get $header
-        local.get $t1
+        local.get $t0
+        local.get $t2
         i32.const 4
         i32.mul
         i32.add
-        i32.load $heap offset=16
+        i32.load $heap
         i32.add
         local.set $total
     ;; 11 |     for i in 0..n:

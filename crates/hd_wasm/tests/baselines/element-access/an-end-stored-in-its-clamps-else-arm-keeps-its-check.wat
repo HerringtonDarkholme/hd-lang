@@ -3,24 +3,28 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $otherwise (param $n i32) (param $wide i32) (result i32) (local $t0 i32) (local $e i32) (local $found i32) (local $t1 i32)
+  (func $otherwise (param $n i32) (param $wide i32) (result i32) (local $t0 i32) (local $e i32) (local $found i32) (local $t2 i32) (local $t1 i32)
     ;; ...
     ;; 14 |     for x in 0..e:
     local.get $t0
     i32.load $heap offset=4
     local.set $n
     block
+      local.get $t0
+      i32.const 16
+      i32.add
+      local.set $t1
       loop
-        local.get $t1
+        local.get $t2
         local.get $e
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t1
-        local.get $t1
+        local.get $t2
+        local.get $t2
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t2
     ;; 15 |         found += usize(counts[x])
         local.tee $wide
         local.get $n
@@ -30,10 +34,10 @@
           unreachable
         end
         local.get $found
-        local.get $t0
+        local.get $t1
         local.get $wide
         i32.add
-        i32.load8_u $heap offset=16
+        i32.load8_u $heap
         i32.add
         local.set $found
     ;; 14 |     for x in 0..e:

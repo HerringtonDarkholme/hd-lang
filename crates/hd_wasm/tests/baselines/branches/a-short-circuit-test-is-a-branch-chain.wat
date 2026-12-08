@@ -29,7 +29,7 @@
     end
     i32.const 2
   )
-  (func $while_or (param $xs i32) (param $n i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $while_or (param $xs i32) (param $n i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 17 |     while i == 0 || xs[i - 1] != 7:
     local.get $xs
     i32.load $heap
@@ -37,25 +37,29 @@
     i32.load $heap offset=4
     local.set $t0
     block
+      local.get $xs
+      i32.const 16
+      i32.add
+      local.set $t1
       loop
         local.get $n
         if
           local.get $n
           i32.const 1
           i32.sub
-          local.tee $t1
+          local.tee $t2
           local.get $t0
           i32.ge_u
           if
             call $rt:panic
             unreachable
           end
-          local.get $xs
           local.get $t1
+          local.get $t2
           i32.const 4
           i32.mul
           i32.add
-          i32.load $heap offset=16
+          i32.load $heap
           i32.const 7
           i32.ne
           i32.eqz
@@ -246,7 +250,7 @@
     ;; 29 |     n
     local.get $n
   )
-  (func $while_and (param $xs i32) (param $n i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $while_and (param $xs i32) (param $n i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 11 |     while i > 0 && xs[i - 1] != 7:
     local.get $xs
     i32.load $heap
@@ -254,6 +258,10 @@
     i32.load $heap offset=4
     local.set $t0
     block
+      local.get $xs
+      i32.const 16
+      i32.add
+      local.set $t1
       loop
         local.get $n
         i32.eqz
@@ -261,19 +269,19 @@
         local.get $n
         i32.const 1
         i32.sub
-        local.tee $t1
+        local.tee $t2
         local.get $t0
         i32.ge_u
         if
           call $rt:panic
           unreachable
         end
-        local.get $xs
         local.get $t1
+        local.get $t2
         i32.const 4
         i32.mul
         i32.add
-        i32.load $heap offset=16
+        i32.load $heap
         i32.const 7
         i32.ne
         i32.eqz

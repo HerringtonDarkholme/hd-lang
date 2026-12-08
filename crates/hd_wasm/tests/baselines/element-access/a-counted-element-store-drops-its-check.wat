@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $bump (param $xs i32) (result i64) (local $s i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i64)
+  (func $bump (param $xs i32) (result i64) (local $s i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t4 i64) (local $t3 i32)
     ;; 11 |     for i in 0..xs.len():
     i32.const 0
     local.get $xs
@@ -22,6 +22,10 @@
       i32.store $heap
     end
     block
+      local.get $t2
+      i32.const 16
+      i32.add
+      local.set $t3
       loop
         local.get $t1
         local.get $t0
@@ -35,30 +39,30 @@
         i32.add
         local.set $t1
     ;; 12 |         xs[i] = xs[i] + 1
-        local.get $t2
+        local.get $t3
         local.get $xs
         i32.const 8
         i32.mul
         i32.add
-        i64.load $heap offset=16
+        i64.load $heap
         i64.const 1
         i64.add
-        local.set $t3
-        local.get $t2
+        local.set $t4
+        local.get $t3
         local.get $xs
         i32.const 8
         i32.mul
         i32.add
-        local.get $t3
-        i64.store $heap offset=16
+        local.get $t4
+        i64.store $heap
     ;; 13 |         s = s + xs[i]
         local.get $s
-        local.get $t2
+        local.get $t3
         local.get $xs
         i32.const 8
         i32.mul
         i32.add
-        i64.load $heap offset=16
+        i64.load $heap
         i64.add
         local.set $s
     ;; 11 |     for i in 0..xs.len():

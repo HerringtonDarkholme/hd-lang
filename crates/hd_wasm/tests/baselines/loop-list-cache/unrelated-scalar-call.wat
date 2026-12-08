@@ -3,27 +3,31 @@
   (import "fixture" "ten" (func $ten (param i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $write (param $n i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $i i32) (local $t3 i32)
+  (func $write (param $n i32) (result i32) (local $t0 i32) (local $t3 i32) (local $t1 i32) (local $i i32) (local $t4 i32) (local $t2 i32)
     ;; ...
     ;; 14 |     for i in 0..n:
     local.tee $t0
     i32.load $heap offset=4
     local.set $t1
     block
+      local.get $t0
+      i32.const 16
+      i32.add
+      local.set $t2
       loop
-        local.get $t2
+        local.get $t3
         local.get $n
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t2
+        local.get $t3
         local.tee $i
-        local.get $t2
+        local.get $t3
         i32.const 1
         i32.add
-        local.set $t2
+        local.set $t3
     ;; 15 |         xs[i] = value(i)
-        local.tee $t3
+        local.tee $t4
         local.get $i
         i32.const 0
         call $ten
@@ -35,13 +39,13 @@
           call $rt:panic
           unreachable
         end
-        local.get $t0
-        local.get $t3
+        local.get $t2
+        local.get $t4
         i32.const 4
         i32.mul
         i32.add
         local.get $i
-        i32.store $heap offset=16
+        i32.store $heap
     ;; 14 |     for i in 0..n:
         br 0
       end

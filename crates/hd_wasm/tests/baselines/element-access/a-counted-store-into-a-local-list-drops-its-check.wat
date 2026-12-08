@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $ramp (param $n i32) (result i64) (local $xs i32) (local $t0 i32) (local $t1 i64) (local $i i32) (local $s i64)
+  (func $ramp (param $n i32) (result i64) (local $xs i32) (local $t0 i32) (local $t2 i64) (local $i i32) (local $s i64) (local $t1 i32)
     ;; ...
     ;; 11 |     for i in 0..xs.len():
     i32.const 0
@@ -11,6 +11,10 @@
     local.set $n
     local.set $t0
     block
+      local.get $xs
+      i32.const 16
+      i32.add
+      local.set $t1
       loop
         local.get $t0
         local.get $n
@@ -27,22 +31,22 @@
         i64.extend_i32_u
         i64.const 2
         i64.mul
-        local.set $t1
-        local.get $xs
+        local.set $t2
+        local.get $t1
         local.get $i
         i32.const 8
         i32.mul
         i32.add
-        local.get $t1
-        i64.store $heap offset=16
+        local.get $t2
+        i64.store $heap
     ;; 13 |         s = s + xs[i]
         local.get $s
-        local.get $xs
+        local.get $t1
         local.get $i
         i32.const 8
         i32.mul
         i32.add
-        i64.load $heap offset=16
+        i64.load $heap
         i64.add
         local.set $s
     ;; 11 |     for i in 0..xs.len():

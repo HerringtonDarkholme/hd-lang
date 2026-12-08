@@ -82,7 +82,7 @@
     ;; 41 |     sum
     local.get $sum
   )
-  (func $list_wrapping (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t1 i32) (local $t0 i32) (local $i i32)
+  (func $list_wrapping (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t2 i32) (local $t0 i32) (local $i i32) (local $t1 i32)
     ;; 58 |     if !(xs.len() <= 0):
     local.get $xs
     i32.load $heap
@@ -98,25 +98,29 @@
       i32.load $heap offset=4
       local.set $t0
       block
+        local.get $xs
+        i32.const 16
+        i32.add
+        local.set $t1
         loop
-          local.get $t1
+          local.get $t2
           local.get $n
           i32.lt_u
           i32.eqz
           br_if 1
-          local.get $t1
+          local.get $t2
           local.set $i
-          local.get $t1
+          local.get $t2
           i32.const 1
           i32.add
-          local.set $t1
+          local.set $t2
     ;; 60 |             sum += xs[(head + i) & xs.len().wrapping_sub(1)]
           local.get $head
           local.get $i
           i32.add
           local.set $i
           local.get $sum
-          local.get $xs
+          local.get $t1
           local.get $i
           local.get $t0
           i32.const 1
@@ -125,7 +129,7 @@
           i32.const 4
           i32.mul
           i32.add
-          i32.load $heap offset=16
+          i32.load $heap
           i32.add
           local.set $sum
     ;; 59 |         for i in 0..n:
@@ -388,7 +392,7 @@
     ;; 54 |     sum
     local.get $sum
   )
-  (func $list_early (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $mask i32) (local $sum i32) (local $t0 i32) (local $i i32)
+  (func $list_early (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $mask i32) (local $sum i32) (local $t1 i32) (local $i i32) (local $t0 i32)
     ;; 22 |     if xs.len() == 0:
     local.get $xs
     i32.load $heap
@@ -412,21 +416,25 @@
     i32.load $heap
     local.set $xs
     block
+      local.get $xs
+      i32.const 16
+      i32.add
+      local.set $t0
       loop
-        local.get $t0
+        local.get $t1
         local.get $n
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t0
+        local.get $t1
         local.set $i
-        local.get $t0
+        local.get $t1
         i32.const 1
         i32.add
-        local.set $t0
+        local.set $t1
     ;; 27 |         sum += xs[mask & (head + i)]
         local.get $sum
-        local.get $xs
+        local.get $t0
         local.get $mask
         local.get $head
         local.get $i
@@ -435,7 +443,7 @@
         i32.const 4
         i32.mul
         i32.add
-        i32.load $heap offset=16
+        i32.load $heap
         i32.add
         local.set $sum
     ;; 26 |     for i in 0..n:
@@ -445,7 +453,7 @@
     ;; 28 |     sum
     local.get $sum
   )
-  (func $list_arm (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t1 i32) (local $t0 i32) (local $i i32)
+  (func $list_arm (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t2 i32) (local $t0 i32) (local $i i32) (local $t1 i32)
     ;; 16 |     if xs.len() > 0:
     local.get $xs
     i32.load $heap
@@ -458,25 +466,29 @@
       i32.load $heap offset=4
       local.set $t0
       block
+        local.get $xs
+        i32.const 16
+        i32.add
+        local.set $t1
         loop
-          local.get $t1
+          local.get $t2
           local.get $n
           i32.lt_u
           i32.eqz
           br_if 1
-          local.get $t1
+          local.get $t2
           local.set $i
-          local.get $t1
+          local.get $t2
           i32.const 1
           i32.add
-          local.set $t1
+          local.set $t2
     ;; 18 |             sum += xs[(head + i) & (xs.len() - 1)]
           local.get $head
           local.get $i
           i32.add
           local.set $i
           local.get $sum
-          local.get $xs
+          local.get $t1
           local.get $i
           local.get $t0
           i32.const 1
@@ -485,7 +497,7 @@
           i32.const 4
           i32.mul
           i32.add
-          i32.load $heap offset=16
+          i32.load $heap
           i32.add
           local.set $sum
     ;; 17 |         for i in 0..n:

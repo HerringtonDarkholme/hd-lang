@@ -4,7 +4,7 @@
   (import "fixture" "impl[T] List[T].pop[i32]" (func $"impl[T] List[T].pop[i32]" (param i32) (result i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $list_untested (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t3 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $i i32)
+  (func $list_untested (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $i i32) (local $t3 i32)
     ;; 17 |     for i in 0..n:
     local.get $xs
     i32.load $heap
@@ -27,18 +27,22 @@
       local.set $t2
     end
     block
+      local.get $xs
+      i32.const 16
+      i32.add
+      local.set $t3
       loop
-        local.get $t3
+        local.get $t4
         local.get $n
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t3
+        local.get $t4
         local.set $i
-        local.get $t3
+        local.get $t4
         i32.const 1
         i32.add
-        local.set $t3
+        local.set $t4
     ;; 18 |         sum += xs[(head + i) & (xs.len() - 1)] + xs[head]
         local.get $head
         local.get $i
@@ -54,12 +58,12 @@
           call $rt:panic
           unreachable
         end
-        local.get $xs
+        local.get $t3
         local.get $i
         i32.const 4
         i32.mul
         i32.add
-        i32.load $heap offset=16
+        i32.load $heap
         local.set $i
         local.get $t2
         i32.eqz
@@ -411,7 +415,7 @@
     ;; 25 |     sum
     local.get $sum
   )
-  (func $list_other_test (param $xs i32) (param $ys i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t0 i32) (local $i i32)
+  (func $list_other_test (param $xs i32) (param $ys i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t1 i32) (local $i i32) (local $t0 i32)
     ;; 29 |     if ys.len() > 0:
     local.get $ys
     i32.load $heap
@@ -424,18 +428,22 @@
       i32.load $heap offset=4
       local.set $ys
       block
+        local.get $xs
+        i32.const 16
+        i32.add
+        local.set $t0
         loop
-          local.get $t0
+          local.get $t1
           local.get $n
           i32.lt_u
           i32.eqz
           br_if 1
-          local.get $t0
+          local.get $t1
           local.set $i
-          local.get $t0
+          local.get $t1
           i32.const 1
           i32.add
-          local.set $t0
+          local.set $t1
     ;; 31 |             sum += xs[(head + i) & (xs.len() - 1)]
           local.get $head
           local.get $i
@@ -452,12 +460,12 @@
             unreachable
           end
           local.get $sum
-          local.get $xs
+          local.get $t0
           local.get $i
           i32.const 4
           i32.mul
           i32.add
-          i32.load $heap offset=16
+          i32.load $heap
           i32.add
           local.set $sum
     ;; 30 |         for i in 0..n:

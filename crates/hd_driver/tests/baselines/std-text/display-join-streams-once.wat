@@ -16,7 +16,7 @@
     local.get $separator.1
     call $"impl[T < Display] List[T].join[i32]"
   )
-  (func $"impl[T < Display] List[T].join[i32]" (param $t2 i32) (param $t6 i32) (param $t7 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $"impl[T < Display] List[T].join[i32]" (param $t2 i32) (param $t7 i32) (param $t8 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32) (local $t4 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -72,23 +72,27 @@
     i32.load $heap offset=4
     local.set $t3
     block
+      local.get $t2
+      i32.const 16
+      i32.add
+      local.set $t4
       loop
-        local.get $t4
+        local.get $t5
         local.get $t3
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t2
         local.get $t4
+        local.get $t5
         i32.const 4
         i32.mul
         i32.add
-        i32.load $heap offset=16
-        local.set $t5
-        local.get $t4
+        i32.load $heap
+        local.set $t6
+        local.get $t5
         i32.const 1
         i32.add
-        local.set $t4
+        local.set $t5
         block
           br 0
           unreachable
@@ -99,13 +103,13 @@
           local.get $t0
           i32.const 8
           i32.add
-          local.get $t6
           local.get $t7
+          local.get $t8
           call $"impl StringBuilder.push"
         end
         i32.const 0
         local.set $t1
-        local.get $t5
+        local.get $t6
         local.get $t0
         i32.const 8
         i32.add

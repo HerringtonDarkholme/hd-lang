@@ -10,7 +10,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $stepped_inside (param $n i32) (result i32) (local $xs i32) (local $k i32) (local $t0 i32) (local $t1 i32) (local $s i32) (local $t2 i32)
+  (func $stepped_inside (param $n i32) (result i32) (local $xs i32) (local $k i32) (local $t0 i32) (local $t1 i32) (local $s i32) (local $t3 i32) (local $t2 i32)
     ;; 42 |     let mut xs: List[usize] = []
     i32.const 456 ;; &empty-buffer
     local.set $xs
@@ -81,17 +81,21 @@
     i32.load $heap offset=4
     local.set $k
     block
+      local.get $xs
+      i32.const 16
+      i32.add
+      local.set $t2
       loop
-        local.get $t2
+        local.get $t3
         local.get $n
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t2
-        local.get $t2
+        local.get $t3
+        local.get $t3
         i32.const 1
         i32.add
-        local.set $t2
+        local.set $t3
     ;; 50 |         s += xs[j]
         local.tee $t0
         local.get $k
@@ -101,12 +105,12 @@
           unreachable
         end
         local.get $s
-        local.get $xs
+        local.get $t2
         local.get $t0
         i32.const 4
         i32.mul
         i32.add
-        i32.load $heap offset=16
+        i32.load $heap
         i32.add
         local.set $s
     ;; 49 |     for j in 0..n:
@@ -142,7 +146,7 @@
     ;; 51 |     s
     local.get $s
   )
-  (func $filtered (param $n i32) (result i32) (local $t0 i32) (local $t1 i32) (local $k i32) (local $t2 i32) (local $t3 i32) (local $s i32) (local $t4 i32)
+  (func $filtered (param $n i32) (result i32) (local $t0 i32) (local $t1 i32) (local $k i32) (local $t2 i32) (local $t3 i32) (local $s i32) (local $t5 i32) (local $t4 i32)
     ;; 9 |     xs := [for k in 0..n if k % 2 == 0 => k]
     i32.const 456 ;; &empty-buffer
     local.set $t0
@@ -199,17 +203,21 @@
     i32.load $heap offset=4
     local.set $k
     block
+      local.get $t1
+      i32.const 16
+      i32.add
+      local.set $t4
       loop
-        local.get $t4
+        local.get $t5
         local.get $n
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t4
-        local.get $t4
+        local.get $t5
+        local.get $t5
         i32.const 1
         i32.add
-        local.set $t4
+        local.set $t5
     ;; 12 |         s += xs[j]
         local.tee $t2
         local.get $k
@@ -219,12 +227,12 @@
           unreachable
         end
         local.get $s
-        local.get $t1
+        local.get $t4
         local.get $t2
         i32.const 4
         i32.mul
         i32.add
-        i32.load $heap offset=16
+        i32.load $heap
         i32.add
         local.set $s
     ;; 11 |     for j in 0..n:
@@ -260,7 +268,7 @@
     ;; 13 |     s
     local.get $s
   )
-  (func $left_early (param $n i32) (param $stop i32) (result i32) (local $xs i32) (local $t0 i32) (local $k i32) (local $t1 i32) (local $t2 i32) (local $s i32) (local $t3 i32)
+  (func $left_early (param $n i32) (param $stop i32) (result i32) (local $xs i32) (local $t0 i32) (local $k i32) (local $t1 i32) (local $t2 i32) (local $s i32) (local $t4 i32) (local $t3 i32)
     ;; 31 |     let mut xs: List[usize] = []
     i32.const 456 ;; &empty-buffer
     local.set $xs
@@ -318,17 +326,21 @@
     i32.load $heap offset=4
     local.set $stop
     block
+      local.get $xs
+      i32.const 16
+      i32.add
+      local.set $t3
       loop
-        local.get $t3
+        local.get $t4
         local.get $n
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t3
-        local.get $t3
+        local.get $t4
+        local.get $t4
         i32.const 1
         i32.add
-        local.set $t3
+        local.set $t4
     ;; 38 |         s += xs[j]
         local.tee $t0
         local.get $stop
@@ -338,12 +350,12 @@
           unreachable
         end
         local.get $s
-        local.get $xs
+        local.get $t3
         local.get $t0
         i32.const 4
         i32.mul
         i32.add
-        i32.load $heap offset=16
+        i32.load $heap
         i32.add
         local.set $s
     ;; 37 |     for j in 0..n:
@@ -379,7 +391,7 @@
     ;; 39 |     s
     local.get $s
   )
-  (func $truncated (param $n i32) (result i32) (local $t1 i32) (local $t2 i32) (local $k i32) (local $t3 i32) (local $t0 i32) (local $s i32) (local $t4 i32)
+  (func $truncated (param $n i32) (result i32) (local $t1 i32) (local $t2 i32) (local $k i32) (local $t3 i32) (local $t0 i32) (local $s i32) (local $t5 i32) (local $t4 i32)
     ;; 16 |     let mut xs = [for k in 0..n => k]
     global.get $stack
     global.get $stack_limit
@@ -450,17 +462,21 @@
     i32.load $heap offset=4
     local.set $t1
     block
+      local.get $t2
+      i32.const 16
+      i32.add
+      local.set $t4
       loop
-        local.get $t4
+        local.get $t5
         local.get $n
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t4
-        local.get $t4
+        local.get $t5
+        local.get $t5
         i32.const 1
         i32.add
-        local.set $t4
+        local.set $t5
     ;; 20 |         s += xs[j]
         local.tee $k
         local.get $t1
@@ -470,12 +486,12 @@
           unreachable
         end
         local.get $s
-        local.get $t2
+        local.get $t4
         local.get $k
         i32.const 4
         i32.mul
         i32.add
-        i32.load $heap offset=16
+        i32.load $heap
         i32.add
         local.set $s
     ;; 19 |     for j in 0..n:
@@ -494,17 +510,17 @@
       i32.sub
       local.tee $t2
       i32.load $heap
-      local.tee $t4
+      local.tee $t5
       i32.const 1
       i32.gt_u
       if
         local.get $t2
-        local.get $t4
+        local.get $t5
         i32.const 1
         i32.sub
         i32.store $heap
       else
-        local.get $t4
+        local.get $t5
         if
           local.get $n
           call $rt:release_ref
@@ -519,7 +535,7 @@
     i32.add
     global.set $stack
   )
-  (func $popped (param $n i32) (result i32) (local $t1 i32) (local $t2 i32) (local $k i32) (local $t3 i32) (local $t0 i32) (local $value i32) (local $t4 i32)
+  (func $popped (param $n i32) (result i32) (local $t1 i32) (local $t2 i32) (local $k i32) (local $t3 i32) (local $t0 i32) (local $value i32) (local $t5 i32) (local $t4 i32)
     ;; 24 |     let mut xs = [for k in 0..n => k]
     global.get $stack
     global.get $stack_limit
@@ -605,17 +621,21 @@
     i32.load $heap offset=4
     local.set $t1
     block
+      local.get $t2
+      i32.const 16
+      i32.add
+      local.set $t4
       loop
-        local.get $t4
+        local.get $t5
         local.get $n
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t4
-        local.get $t4
+        local.get $t5
+        local.get $t5
         i32.const 1
         i32.add
-        local.set $t4
+        local.set $t5
     ;; 27 |         s += xs[j]
         local.tee $k
         local.get $t1
@@ -625,12 +645,12 @@
           unreachable
         end
         local.get $value
-        local.get $t2
+        local.get $t4
         local.get $k
         i32.const 4
         i32.mul
         i32.add
-        i32.load $heap offset=16
+        i32.load $heap
         i32.add
         local.set $value
     ;; 26 |     for j in 0..n:
@@ -649,17 +669,17 @@
       i32.sub
       local.tee $t2
       i32.load $heap
-      local.tee $t4
+      local.tee $t5
       i32.const 1
       i32.gt_u
       if
         local.get $t2
-        local.get $t4
+        local.get $t5
         i32.const 1
         i32.sub
         i32.store $heap
       else
-        local.get $t4
+        local.get $t5
         if
           local.get $n
           call $rt:release_ref
@@ -674,7 +694,7 @@
     i32.add
     global.set $stack
   )
-  (func $other_bound (param $n i32) (param $m i32) (result i32) (local $t0 i32) (local $t1 i32) (local $k i32) (local $t2 i32) (local $s i32) (local $t3 i32)
+  (func $other_bound (param $n i32) (param $m i32) (result i32) (local $t0 i32) (local $t1 i32) (local $k i32) (local $t2 i32) (local $s i32) (local $t4 i32) (local $t3 i32)
     ;; 54 |     xs := [for k in 0..m => k]
     i32.const 456 ;; &empty-buffer
     local.get $m
@@ -718,17 +738,21 @@
     i32.load $heap offset=4
     local.set $t1
     block
+      local.get $m
+      i32.const 16
+      i32.add
+      local.set $t3
       loop
-        local.get $t3
+        local.get $t4
         local.get $n
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t3
-        local.get $t3
+        local.get $t4
+        local.get $t4
         i32.const 1
         i32.add
-        local.set $t3
+        local.set $t4
     ;; 57 |         s += xs[j]
         local.tee $k
         local.get $t1
@@ -738,12 +762,12 @@
           unreachable
         end
         local.get $s
-        local.get $m
+        local.get $t3
         local.get $k
         i32.const 4
         i32.mul
         i32.add
-        i32.load $heap offset=16
+        i32.load $heap
         i32.add
         local.set $s
     ;; 56 |     for j in 0..n:

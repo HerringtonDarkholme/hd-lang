@@ -3803,6 +3803,7 @@ impl Module {
             let arity = self.symbols.call_arities(&self.funcs);
             hd_sched::par_each_mut(&mut self.funcs, |_, f| {
                 if let Some(f) = f {
+                    crate::opt::loop_bases(f, &arity);
                     crate::opt::blocks(f, &arity);
                 }
             });

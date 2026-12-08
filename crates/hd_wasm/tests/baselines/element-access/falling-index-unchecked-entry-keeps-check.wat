@@ -3,7 +3,7 @@
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $shift (param $items i32) (param $start i32) (local $t0 i32) (local $t1 i32)
+  (func $shift (param $items i32) (param $start i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; ...
     ;; 7 |     while j > 0:
     local.get $items
@@ -20,6 +20,10 @@
       i32.store $heap
     end
     block
+      local.get $t1
+      i32.const 16
+      i32.add
+      local.set $t2
       loop
         local.get $start
         i32.eqz
@@ -35,12 +39,12 @@
           call $rt:panic
           unreachable
         end
-        local.get $t1
+        local.get $t2
         local.get $items
         i32.const 4
         i32.mul
         i32.add
-        i32.load $heap offset=16
+        i32.load $heap
         local.set $items
         local.get $start
         local.get $t0
@@ -49,13 +53,13 @@
           call $rt:panic
           unreachable
         end
-        local.get $t1
+        local.get $t2
         local.get $start
         i32.const 4
         i32.mul
         i32.add
         local.get $items
-        i32.store $heap offset=16
+        i32.store $heap
     ;; 9 |         j = j - 1
         local.get $start
         i32.const 1

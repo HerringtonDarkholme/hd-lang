@@ -53,7 +53,7 @@
     end
     local.get $t0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $s i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $k i64) (local $h i64) (local $t3 i64) (local $value i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t12 i32) (local $t11 i32) (local $t13 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $s i64) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $k i64) (local $h i64) (local $t4 i64) (local $value i64) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t13 i32) (local $t12 i32) (local $t14 i32) (local $t2 i32)
     ;; 30 |     for k in [5, 0, 20, 0, 3]:
     i32.const 5
     call $rt:list_buf
@@ -88,23 +88,27 @@
     i32.load $heap offset=4
     local.set $t1
     block
+      local.get $t0
+      i32.const 16
+      i32.add
+      local.set $t2
       loop
-        local.get $t2
+        local.get $t3
         local.get $t1
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t0
         local.get $t2
+        local.get $t3
         i32.const 8
         i32.mul
         i32.add
-        i64.load $heap offset=16
+        i64.load $heap
         local.set $k
-        local.get $t2
+        local.get $t3
         i32.const 1
         i32.add
-        local.set $t2
+        local.set $t3
         block
           br 0
           unreachable
@@ -136,7 +140,7 @@
                   br 3
                 end
               end
-              local.get $t3
+              local.get $t4
               local.set $k
               br 2
             end
@@ -167,7 +171,7 @@
     ;; 36 |     println("${area(0)} ${area(5)} ${area(20)} $s")
     i64.const 0
     call $area
-    local.tee $t3
+    local.tee $t4
     local.tee $k
     call $signed_magnitude
     call $unsigned_width
@@ -175,7 +179,7 @@
     i64.const 0
     i64.lt_s
     i32.add
-    local.tee $t2
+    local.tee $t3
     i64.const 5
     call $area
     local.tee $k
@@ -206,80 +210,80 @@
     i64.const 0
     i64.lt_s
     i32.add
-    local.set $t4
-    local.tee $t5
-    i32.const 1
-    i32.add
+    local.set $t5
     local.tee $t6
-    local.get $t0
+    i32.const 1
     i32.add
     local.tee $t7
-    i32.const 1
+    local.get $t0
     i32.add
     local.tee $t8
-    local.get $t1
-    i32.add
-    local.tee $t9
     i32.const 1
     i32.add
+    local.tee $t9
+    local.get $t1
+    i32.add
     local.tee $t10
-    local.get $t4
+    i32.const 1
     i32.add
     local.tee $t11
-    i32.const 16
-    local.set $t12
-    if
-      local.get $t11
-      call $rt:str
-      local.set $t12
-    end
-    local.get $t3
-    local.get $t12
-    local.tee $t13
-    local.get $t2
-    call $write_signed_sized
-    local.get $t13
     local.get $t5
+    i32.add
+    local.tee $t12
+    i32.const 16
+    local.set $t13
+    if
+      local.get $t12
+      call $rt:str
+      local.set $t13
+    end
+    local.get $t4
+    local.get $t13
+    local.tee $t14
+    local.get $t3
+    call $write_signed_sized
+    local.get $t14
+    local.get $t6
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $k
-    local.get $t13
-    local.get $t6
+    local.get $t14
+    local.get $t7
     i32.add
     local.get $t0
     call $write_signed_sized
-    local.get $t13
-    local.get $t7
+    local.get $t14
+    local.get $t8
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $h
-    local.get $t13
-    local.get $t8
+    local.get $t14
+    local.get $t9
     i32.add
     local.get $t1
     call $write_signed_sized
-    local.get $t13
-    local.get $t9
+    local.get $t14
+    local.get $t10
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $s
-    local.get $t13
-    local.get $t10
-    i32.add
-    local.get $t4
-    call $write_signed_sized
-    local.get $t12
+    local.get $t14
     local.get $t11
+    i32.add
+    local.get $t5
+    call $write_signed_sized
+    local.get $t13
+    local.get $t12
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 29 |     let mut s: i64 = 0
-    local.get $t12
+    local.get $t13
     if
-      local.get $t12
+      local.get $t13
       call $rt:release_ref
     end
   )

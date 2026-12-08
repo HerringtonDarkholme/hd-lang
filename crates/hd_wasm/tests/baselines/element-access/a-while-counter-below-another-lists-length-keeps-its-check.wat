@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $total (param $xs i32) (param $ys i32) (result i64) (local $s i64) (local $i i32) (local $t0 i32)
+  (func $total (param $xs i32) (param $ys i32) (result i64) (local $s i64) (local $i i32) (local $t0 i32) (local $t1 i32)
     ;; 9 |     while i < ys.len():
     local.get $ys
     i32.load $heap
@@ -14,6 +14,10 @@
     i32.load $heap offset=4
     local.set $t0
     block
+      local.get $xs
+      i32.const 16
+      i32.add
+      local.set $t1
       loop
         local.get $i
         local.get $ys
@@ -29,12 +33,12 @@
           unreachable
         end
         local.get $s
-        local.get $xs
+        local.get $t1
         local.get $i
         i32.const 8
         i32.mul
         i32.add
-        i64.load $heap offset=16
+        i64.load $heap
         i64.add
         local.set $s
     ;; 11 |         i = i + 1

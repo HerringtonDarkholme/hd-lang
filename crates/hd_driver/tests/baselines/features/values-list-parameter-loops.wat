@@ -108,7 +108,7 @@
     i32.add
     global.set $stack
   )
-  (func $advance (param $bodies i32) (param $dt f64) (local $n i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $i i32) (local $t3 f64) (local $t5 i32) (local $t4 i32)
+  (func $advance (param $bodies i32) (param $dt f64) (local $n i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $i i32) (local $t4 f64) (local $t7 i32) (local $t5 i32) (local $t3 i32) (local $t6 i32)
     ;; 14 |     for i in 0..n:
     i32.const 0
     ;; 13 |     n := bodies.len()
@@ -131,6 +131,10 @@
       i32.store $heap
     end
     block
+      local.get $t2
+      i32.const 24
+      i32.add
+      local.set $t3
       loop
         local.get $t1
         local.get $t0
@@ -144,22 +148,22 @@
         i32.add
         local.set $t1
     ;; 15 |         bodies[i].v = bodies[i].v + dt
-        local.get $t2
+        local.get $t3
         local.get $i
         i32.const 16
         i32.mul
         i32.add
-        f64.load $heap offset=24
+        f64.load $heap
         local.get $dt
         f64.add
-        local.set $t3
-        local.get $t2
+        local.set $t4
+        local.get $t3
         local.get $i
         i32.const 16
         i32.mul
         i32.add
-        local.get $t3
-        f64.store $heap offset=24
+        local.get $t4
+        f64.store $heap
     ;; 14 |     for i in 0..n:
         br 0
       end
@@ -172,48 +176,52 @@
       local.get $bodies
       i32.load $heap
       call $rt:list_unique
-      local.set $t4
+      local.set $t5
       local.get $bodies
-      local.get $t4
+      local.get $t5
       i32.store $heap
     end
     block
+      local.get $t5
+      i32.const 16
+      i32.add
+      local.set $t6
       loop
-        local.get $t5
+        local.get $t7
         local.get $n
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t5
+        local.get $t7
         local.set $bodies
-        local.get $t5
+        local.get $t7
         i32.const 1
         i32.add
-        local.set $t5
+        local.set $t7
     ;; 17 |         bodies[i].x = bodies[i].x + dt * bodies[i].v
-        local.get $t4
+        local.get $t6
         local.get $bodies
         i32.const 16
         i32.mul
         i32.add
-        f64.load $heap offset=16
+        f64.load $heap
         local.get $dt
-        local.get $t4
+        local.get $t6
         local.get $bodies
         i32.const 16
         i32.mul
         i32.add
-        f64.load $heap offset=24
+        f64.load $heap offset=8
         f64.mul
         f64.add
-        local.set $t3
-        local.get $t4
+        local.set $t4
+        local.get $t6
         local.get $bodies
         i32.const 16
         i32.mul
         i32.add
-        local.get $t3
-        f64.store $heap offset=16
+        local.get $t4
+        f64.store $heap
     ;; 16 |     for i in 0..n:
         br 0
       end

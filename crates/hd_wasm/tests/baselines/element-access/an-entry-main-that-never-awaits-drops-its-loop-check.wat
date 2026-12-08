@@ -4,7 +4,7 @@
   (import "fixture" "rt:release_fresh" (func $rt:release_fresh (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $sum i32) (local $t0 i32) (local $i i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $sum i32) (local $t0 i32) (local $i i32) (local $t1 i32)
     ;; 9 |     xs := [1, 2, 3]
     i32.const 3
     call $rt:list_buf
@@ -32,6 +32,10 @@
     local.set $provider1.vtable
     local.set $t0
     block
+      local.get $provider1
+      i32.const 16
+      i32.add
+      local.set $t1
       loop
         local.get $t0
         local.get $provider1.vtable
@@ -46,12 +50,12 @@
         local.set $t0
     ;; 13 |         sum += xs[i]
         local.get $sum
-        local.get $provider1
+        local.get $t1
         local.get $i
         i32.const 4
         i32.mul
         i32.add
-        i32.load $heap offset=16
+        i32.load $heap
         i32.add
         local.set $sum
     ;; 12 |     for i in 0..n:

@@ -12,7 +12,7 @@
     local.get $needle.end
     return_call $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]"
   )
-  (func $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]" (param $t0 i32) (param $t6 i32) (param $t4 i32) (param $t3 i32) (result i32 i32) (local $t14 i32) (local $t13 i32) (local $t1 i32) (local $t2 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32)
+  (func $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]" (param $t0 i32) (param $t6 i32) (param $t4 i32) (param $t3 i32) (result i32 i32) (local $t17 i32) (local $t16 i32) (local $t1 i32) (local $t2 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t13 i32) (local $t12 i32) (local $t14 i32) (local $t15 i32)
     block
       block
     ;; (no span)
@@ -95,6 +95,10 @@
             i32.and
             if
               block
+                local.get $t10
+                i32.const 16
+                i32.add
+                local.set $t12
                 loop
                   local.get $t9
                   i32.const 4
@@ -103,21 +107,21 @@
                   i32.le_u
                   i32.eqz
                   br_if 1
-                  local.get $t10
+                  local.get $t12
                   local.get $t9
                   i32.add
-                  i32.load8_u $heap offset=16
+                  i32.load8_u $heap
                   local.get $t7
                   i32.eq
                   br_if 1
                   local.get $t9
                   i32.const 1
                   i32.add
-                  local.set $t12
-                  local.get $t10
+                  local.set $t13
                   local.get $t12
+                  local.get $t13
                   i32.add
-                  i32.load8_u $heap offset=16
+                  i32.load8_u $heap
                   local.get $t7
                   i32.eq
                   if
@@ -130,11 +134,11 @@
                   local.get $t9
                   i32.const 2
                   i32.add
-                  local.set $t12
-                  local.get $t10
+                  local.set $t13
                   local.get $t12
+                  local.get $t13
                   i32.add
-                  i32.load8_u $heap offset=16
+                  i32.load8_u $heap
                   local.get $t7
                   i32.eq
                   if
@@ -147,11 +151,11 @@
                   local.get $t9
                   i32.const 3
                   i32.add
-                  local.set $t12
-                  local.get $t10
+                  local.set $t13
                   local.get $t12
+                  local.get $t13
                   i32.add
-                  i32.load8_u $heap offset=16
+                  i32.load8_u $heap
                   local.get $t7
                   i32.eq
                   if
@@ -170,6 +174,10 @@
               end
             else
               block
+                local.get $t10
+                i32.const 16
+                i32.add
+                local.set $t14
                 loop
                   local.get $t9
                   i32.const 4
@@ -185,27 +193,27 @@
                     call $rt:panic
                     unreachable
                   end
-                  local.get $t10
+                  local.get $t14
                   local.get $t9
                   i32.add
-                  i32.load8_u $heap offset=16
+                  i32.load8_u $heap
                   local.get $t7
                   i32.eq
                   br_if 1
                   local.get $t9
                   i32.const 1
                   i32.add
-                  local.tee $t12
+                  local.tee $t13
                   local.get $t11
                   i32.ge_u
                   if
                     call $rt:panic
                     unreachable
                   end
-                  local.get $t10
-                  local.get $t12
+                  local.get $t14
+                  local.get $t13
                   i32.add
-                  i32.load8_u $heap offset=16
+                  i32.load8_u $heap
                   local.get $t7
                   i32.eq
                   if
@@ -218,17 +226,17 @@
                   local.get $t9
                   i32.const 2
                   i32.add
-                  local.tee $t12
+                  local.tee $t13
                   local.get $t11
                   i32.ge_u
                   if
                     call $rt:panic
                     unreachable
                   end
-                  local.get $t10
-                  local.get $t12
+                  local.get $t14
+                  local.get $t13
                   i32.add
-                  i32.load8_u $heap offset=16
+                  i32.load8_u $heap
                   local.get $t7
                   i32.eq
                   if
@@ -241,17 +249,17 @@
                   local.get $t9
                   i32.const 3
                   i32.add
-                  local.tee $t12
+                  local.tee $t13
                   local.get $t11
                   i32.ge_u
                   if
                     call $rt:panic
                     unreachable
                   end
-                  local.get $t10
-                  local.get $t12
+                  local.get $t14
+                  local.get $t13
                   i32.add
-                  i32.load8_u $heap offset=16
+                  i32.load8_u $heap
                   local.get $t7
                   i32.eq
                   if
@@ -275,6 +283,10 @@
             i32.load $heap offset=4
             local.set $t11
             block
+              local.get $t10
+              i32.const 16
+              i32.add
+              local.set $t15
               loop
                 local.get $t9
                 local.get $t2
@@ -288,10 +300,10 @@
                   call $rt:panic
                   unreachable
                 end
-                local.get $t10
+                local.get $t15
                 local.get $t9
                 i32.add
-                i32.load8_u $heap offset=16
+                i32.load8_u $heap
                 local.get $t7
                 i32.eq
                 br_if 1
@@ -340,7 +352,7 @@
             local.get $t6
             i32.load $heap
             local.set $t11
-            local.tee $t12
+            local.tee $t13
             local.get $t11
             i32.load $heap offset=4
             i32.ge_u
@@ -349,7 +361,7 @@
               unreachable
             end
             local.get $t11
-            local.get $t12
+            local.get $t13
             i32.add
             i32.load8_u $heap offset=16
             i32.eq
@@ -424,8 +436,8 @@
             i32.sub
             local.get $t1
             i32.sub
-            local.set $t13
-            local.set $t14
+            local.set $t16
+            local.set $t17
             br 2
           end
           br 0
@@ -445,7 +457,7 @@
         end
       end
     end
-    local.get $t14
-    local.get $t13
+    local.get $t17
+    local.get $t16
   )
 )

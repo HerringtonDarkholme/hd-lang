@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $scan (param $items i32) (param $start i32) (param $end i32) (param $needle i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $scan (param $items i32) (param $start i32) (param $end i32) (param $needle i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 7 |     while at + 4 <= end:
     local.get $items
     i32.load $heap offset=4
@@ -20,6 +20,10 @@
     i32.and
     if
       block
+        local.get $items
+        i32.const 16
+        i32.add
+        local.set $t1
         loop
           local.get $start
           i32.const 4
@@ -29,12 +33,12 @@
           i32.eqz
           br_if 1
     ;; 8 |         if items[at] == needle:
-          local.get $items
+          local.get $t1
           local.get $start
           i32.const 4
           i32.mul
           i32.add
-          i32.load $heap offset=16
+          i32.load $heap
           local.get $needle
           i32.eq
           br_if 1
@@ -42,13 +46,13 @@
           local.get $start
           i32.const 1
           i32.add
-          local.set $t1
-          local.get $items
+          local.set $t2
           local.get $t1
+          local.get $t2
           i32.const 4
           i32.mul
           i32.add
-          i32.load $heap offset=16
+          i32.load $heap
           local.get $needle
           i32.eq
           if
@@ -64,13 +68,13 @@
           local.get $start
           i32.const 2
           i32.add
-          local.set $t1
-          local.get $items
+          local.set $t2
           local.get $t1
+          local.get $t2
           i32.const 4
           i32.mul
           i32.add
-          i32.load $heap offset=16
+          i32.load $heap
           local.get $needle
           i32.eq
           if
@@ -86,13 +90,13 @@
           local.get $start
           i32.const 3
           i32.add
-          local.set $t1
-          local.get $items
+          local.set $t2
           local.get $t1
+          local.get $t2
           i32.const 4
           i32.mul
           i32.add
-          i32.load $heap offset=16
+          i32.load $heap
           local.get $needle
           i32.eq
           if
@@ -115,6 +119,10 @@
       end
     else
       block
+        local.get $items
+        i32.const 16
+        i32.add
+        local.set $t3
         loop
           local.get $start
           i32.const 4
@@ -131,12 +139,12 @@
             call $rt:panic
             unreachable
           end
-          local.get $items
+          local.get $t3
           local.get $start
           i32.const 4
           i32.mul
           i32.add
-          i32.load $heap offset=16
+          i32.load $heap
           local.get $needle
           i32.eq
           br_if 1
@@ -144,19 +152,19 @@
           local.get $start
           i32.const 1
           i32.add
-          local.tee $t1
+          local.tee $t2
           local.get $t0
           i32.ge_u
           if
             call $rt:panic
             unreachable
           end
-          local.get $items
-          local.get $t1
+          local.get $t3
+          local.get $t2
           i32.const 4
           i32.mul
           i32.add
-          i32.load $heap offset=16
+          i32.load $heap
           local.get $needle
           i32.eq
           if
@@ -172,19 +180,19 @@
           local.get $start
           i32.const 2
           i32.add
-          local.tee $t1
+          local.tee $t2
           local.get $t0
           i32.ge_u
           if
             call $rt:panic
             unreachable
           end
-          local.get $items
-          local.get $t1
+          local.get $t3
+          local.get $t2
           i32.const 4
           i32.mul
           i32.add
-          i32.load $heap offset=16
+          i32.load $heap
           local.get $needle
           i32.eq
           if
@@ -200,19 +208,19 @@
           local.get $start
           i32.const 3
           i32.add
-          local.tee $t1
+          local.tee $t2
           local.get $t0
           i32.ge_u
           if
             call $rt:panic
             unreachable
           end
-          local.get $items
-          local.get $t1
+          local.get $t3
+          local.get $t2
           i32.const 4
           i32.mul
           i32.add
-          i32.load $heap offset=16
+          i32.load $heap
           local.get $needle
           i32.eq
           if

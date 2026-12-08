@@ -9,7 +9,7 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $marks (param $n i32) (param $step i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $j i32) (local $count i32) (local $k i32)
+  (func $marks (param $n i32) (param $step i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $j i32) (local $count i32) (local $k i32) (local $t3 i32) (local $t4 i32)
     ;; 9 |     let mut flags = [for _ in 0..n => false]
     i32.const 400 ;; &empty-buffer
     local.get $n
@@ -36,6 +36,10 @@
     ;; 11 |     while j < n:
     local.set $t1
     block
+      local.get $t1
+      i32.const 16
+      i32.add
+      local.set $t3
       loop
         local.get $j
         local.get $n
@@ -43,11 +47,11 @@
         i32.eqz
         br_if 1
     ;; 12 |         flags[j] = true
-        local.get $t1
+        local.get $t3
         local.get $j
         i32.add
         i32.const 1
-        i32.store8 $heap offset=16
+        i32.store8 $heap
     ;; 13 |         j += step
         local.get $j
         local.get $step
@@ -59,6 +63,10 @@
     end
     ;; 16 |     while k < n:
     block
+      local.get $t0
+      i32.const 16
+      i32.add
+      local.set $t4
       loop
         local.get $k
         local.get $n
@@ -68,10 +76,10 @@
     ;; 18 |             count += 1
         local.get $count
     ;; 17 |         if flags[k]:
-        local.get $t0
+        local.get $t4
         local.get $k
         i32.add
-        i32.load8_u $heap offset=16
+        i32.load8_u $heap
     ;; 18 |             count += 1
         i32.add
         local.set $count

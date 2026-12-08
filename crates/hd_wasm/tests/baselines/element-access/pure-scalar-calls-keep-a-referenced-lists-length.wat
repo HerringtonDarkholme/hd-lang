@@ -6,7 +6,7 @@
   (import "fixture" "rt:list_buf'2" (func $rt:list_buf'2 (param i32) (result i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $wrap'1 (param $xs i32) (result i32) (local $s i32) (local $t0 i32) (local $t1 i32) (local $i i32)
+  (func $wrap'1 (param $xs i32) (result i32) (local $s i32) (local $t0 i32) (local $t1 i32) (local $i i32) (local $t2 i32)
     ;; 15 |     for i in 0..xs.len():
     i32.const 0
     local.get $xs
@@ -14,6 +14,10 @@
     local.set $t0
     local.set $t1
     block
+      local.get $xs
+      i32.const 16
+      i32.add
+      local.set $t2
       loop
         local.get $t1
         local.get $t0
@@ -28,12 +32,12 @@
         local.set $t1
     ;; 16 |         s = s.wrapping_add(xs[i])
         local.get $s
-        local.get $xs
+        local.get $t2
         local.get $i
         i32.const 4
         i32.mul
         i32.add
-        i32.load $heap offset=16
+        i32.load $heap
         i32.add
         local.set $s
     ;; 15 |     for i in 0..xs.len():
@@ -43,7 +47,7 @@
     ;; 17 |     s
     local.get $s
   )
-  (func $wrap'2 (param $xs i32) (result i32) (local $s i32) (local $t0 i32) (local $t1 i32) (local $i i32)
+  (func $wrap'2 (param $xs i32) (result i32) (local $s i32) (local $t0 i32) (local $t1 i32) (local $i i32) (local $t2 i32)
     ;; 15 |     for i in 0..xs.len():
     i32.const 0
     local.get $xs
@@ -55,6 +59,10 @@
     i32.load $heap
     local.set $xs
     block
+      local.get $xs
+      i32.const 16
+      i32.add
+      local.set $t2
       loop
         local.get $t1
         local.get $t0
@@ -69,12 +77,12 @@
         local.set $t1
     ;; 16 |         s = s.wrapping_add(xs[i])
         local.get $s
-        local.get $xs
+        local.get $t2
         local.get $i
         i32.const 4
         i32.mul
         i32.add
-        i32.load $heap offset=16
+        i32.load $heap
         i32.add
         local.set $s
     ;; 15 |     for i in 0..xs.len():
@@ -148,7 +156,7 @@
     local.get $provider0.vtable
     return_call $"println[usize]"
   )
-  (func $total'1 (param $xs i32) (result f64) (local $s f64) (local $t0 i32) (local $t1 i32) (local $i i32)
+  (func $total'1 (param $xs i32) (result f64) (local $s f64) (local $t0 i32) (local $t1 i32) (local $i i32) (local $t2 i32)
     ;; 9 |     for i in 0..xs.len():
     i32.const 0
     local.get $xs
@@ -156,6 +164,10 @@
     local.set $t0
     local.set $t1
     block
+      local.get $xs
+      i32.const 16
+      i32.add
+      local.set $t2
       loop
         local.get $t1
         local.get $t0
@@ -170,28 +182,28 @@
         local.set $t1
     ;; 10 |         s = s + xs[i].abs() + xs[i].floor() + xs[i].copysign(1.0)
         local.get $s
-        local.get $xs
+        local.get $t2
         local.get $i
         i32.const 8
         i32.mul
         i32.add
-        f64.load $heap offset=16
+        f64.load $heap
         f64.abs
         f64.add
-        local.get $xs
+        local.get $t2
         local.get $i
         i32.const 8
         i32.mul
         i32.add
-        f64.load $heap offset=16
+        f64.load $heap
         f64.floor
         f64.add
-        local.get $xs
+        local.get $t2
         local.get $i
         i32.const 8
         i32.mul
         i32.add
-        f64.load $heap offset=16
+        f64.load $heap
         f64.const 0x1p+0
         f64.copysign
         f64.add
@@ -203,7 +215,7 @@
     ;; 11 |     s
     local.get $s
   )
-  (func $total'2 (param $xs i32) (result f64) (local $s f64) (local $t0 i32) (local $t1 i32) (local $i i32)
+  (func $total'2 (param $xs i32) (result f64) (local $s f64) (local $t0 i32) (local $t1 i32) (local $i i32) (local $t2 i32)
     ;; 9 |     for i in 0..xs.len():
     i32.const 0
     local.get $xs
@@ -215,6 +227,10 @@
     i32.load $heap
     local.set $xs
     block
+      local.get $xs
+      i32.const 16
+      i32.add
+      local.set $t2
       loop
         local.get $t1
         local.get $t0
@@ -229,28 +245,28 @@
         local.set $t1
     ;; 10 |         s = s + xs[i].abs() + xs[i].floor() + xs[i].copysign(1.0)
         local.get $s
-        local.get $xs
+        local.get $t2
         local.get $i
         i32.const 8
         i32.mul
         i32.add
-        f64.load $heap offset=16
+        f64.load $heap
         f64.abs
         f64.add
-        local.get $xs
+        local.get $t2
         local.get $i
         i32.const 8
         i32.mul
         i32.add
-        f64.load $heap offset=16
+        f64.load $heap
         f64.floor
         f64.add
-        local.get $xs
+        local.get $t2
         local.get $i
         i32.const 8
         i32.mul
         i32.add
-        f64.load $heap offset=16
+        f64.load $heap
         f64.const 0x1p+0
         f64.copysign
         f64.add

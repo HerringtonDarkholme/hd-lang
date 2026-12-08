@@ -392,7 +392,7 @@
     i64.const 2
     i64.mul
   )
-  (func $each (param $xs i32) (param $n i32) (result i64) (local $s i64) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $j i32) (local $t3 i32) (local $c i64)
+  (func $each (param $xs i32) (param $n i32) (result i64) (local $s i64) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $j i32) (local $t4 i32) (local $c i64) (local $t2 i32)
     ;; 34 |     let mut ys = xs
     local.get $xs
     ;; 36 |     for j in 0..n:
@@ -408,41 +408,45 @@
       local.set $t1
     end
     block
+      local.get $t1
+      i32.const 16
+      i32.add
+      local.set $t2
       loop
-        local.get $t2
+        local.get $t3
         local.get $n
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t2
+        local.get $t3
         local.tee $j
-        local.get $t2
+        local.get $t3
         i32.const 1
         i32.add
-        local.set $t2
+        local.set $t3
     ;; 37 |         c := ys[j]
-        local.tee $t3
+        local.tee $t4
         local.get $t0
         i32.ge_u
         if
           call $rt:panic'1
           unreachable
         end
-        local.get $t1
-        local.get $t3
+        local.get $t2
+        local.get $t4
         i32.const 8
         i32.mul
         i32.add
-        i64.load $heap offset=16
+        i64.load $heap
         local.set $c
     ;; 38 |         ys[j] = 0
-        local.get $t1
+        local.get $t2
         local.get $j
         i32.const 8
         i32.mul
         i32.add
         i64.const 0
-        i64.store $heap offset=16
+        i64.store $heap
     ;; 39 |         s += c
         local.get $s
         local.get $c
@@ -461,17 +465,17 @@
       i32.sub
       local.tee $n
       i32.load $heap
-      local.tee $t2
+      local.tee $t3
       i32.const 1
       i32.gt_u
       if
         local.get $n
-        local.get $t2
+        local.get $t3
         i32.const 1
         i32.sub
         i32.store $heap
       else
-        local.get $t2
+        local.get $t3
         if
           local.get $xs
           call $rt:release_ref

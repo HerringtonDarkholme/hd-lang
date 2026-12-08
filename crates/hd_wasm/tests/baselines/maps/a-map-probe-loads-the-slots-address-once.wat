@@ -3,7 +3,7 @@
   (import "fixture" "impl[K < Eq & Hash, V < ?Copy] UniqMap[K, V].index_base[u32, u32]" (func $"impl[K < Eq & Hash, V < ?Copy] UniqMap[K, V].index_base[u32, u32]" (param i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V < ?Copy] UniqMap[K, V].contains_key[u32, u32]" (func $"impl[K < Eq & Hash, V < ?Copy] UniqMap[K, V].contains_key[u32, u32]" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"impl[K < Eq & Hash, V < ?Copy] UniqMap[K, V].find_index[u32, u32]" (param $t0 i32) (param $t3 i32) (result i32 i32) (local $t1 i32) (local $t2 i32) (local $t4 i64) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t8 i64) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32)
+  (func $"impl[K < Eq & Hash, V < ?Copy] UniqMap[K, V].find_index[u32, u32]" (param $t0 i32) (param $t3 i32) (result i32 i32) (local $t1 i32) (local $t2 i32) (local $t4 i64) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t8 i64) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t12 i32)
     block
     ;; (no span)
       local.get $t0
@@ -120,13 +120,17 @@
         i64.and
         local.set $t6
         block
+          local.get $t11
+          i32.const 8
+          i32.add
+          local.set $t12
           loop
             local.get $t6
             i64.const 0
             i64.ne
             i32.eqz
             br_if 1
-            local.get $t11
+            local.get $t12
             local.get $t6
             i64.ctz
             i32.wrap_i64
@@ -135,43 +139,43 @@
             i32.const 4
             i32.mul
             i32.add
-            i32.load $heap offset=8
-            local.set $t12
+            i32.load $heap
+            local.set $t13
             local.get $t0
             i32.load $heap
-            local.get $t12
+            local.get $t13
             i32.const 16
             i32.mul
             i32.add
-            local.set $t13
+            local.set $t14
             block
               block
                 block
-                  local.get $t13
+                  local.get $t14
                   i32.load $heap
                   i32.eqz
                   br_if 0
-                  local.get $t13
+                  local.get $t14
                   i32.load $heap offset=4
-                  local.set $t14
-                  local.get $t13
+                  local.set $t15
+                  local.get $t14
                   i32.load $heap offset=8
-                  local.set $t13
+                  local.set $t14
                   br 1
                   unreachable
                 end
                 br 1
               end
-              local.get $t14
+              local.get $t15
               local.get $t9
               i32.eq
               if
-                local.get $t13
+                local.get $t14
                 local.get $t3
                 i32.eq
                 if
                   i32.const 1
-                  local.get $t12
+                  local.get $t13
                   return
                 end
               end

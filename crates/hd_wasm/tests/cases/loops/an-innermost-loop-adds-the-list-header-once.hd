@@ -1,0 +1,30 @@
+# @dump: wat
+# @build: wasmtime release
+# An innermost loop whose list buffer the loop never changes adds the
+# header's 16 bytes to it once, before the loop, and addresses each
+# element at offset 0 from that base (#2863): `sum`'s and `halve`'s
+# loops, and `pairs`' inner one. `pairs`' outer loop, which holds a loop,
+# keeps the offset, and so does `grow`, whose push may move the buffer.
+fn sum(xs: &List[u32]) -> u32:
+    let total: u32 = 0
+    for i in 0..xs.len():
+        total = total + xs[i]
+    total
+
+fn halve(xs: &mut List[u32]) -> void:
+    let i: usize = 0
+    while i < xs.len():
+        xs[i] = xs[i] / 2
+        i += 1
+
+fn pairs(xs: &List[u32]) -> u32:
+    let total: u32 = 0
+    for r in 0..xs.len():
+        total = total + xs[r]
+        for k in 0..xs.len():
+            total = total + xs[k]
+    total
+
+fn grow(xs: &mut List[u32], n: u32) -> void:
+    for i in 0..n:
+        xs.push(i)
