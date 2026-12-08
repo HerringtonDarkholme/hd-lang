@@ -10,7 +10,7 @@
 | External regex-engine comparison? | [rebar](external/rebar/README.md) | See its setup and runner |
 | Dynamic RC operations or conservative sites? | ownership cost gates below | `bash scripts/hd-tools.sh count-operations`; `bash scripts/hd-tools.sh conservative-sites` |
 
-The default timing set has twenty representative workloads, including AWFY Havlak, AWFY CD, PLB2 Sudoku and LangArena Life. `--quick` selects
+The default timing set has twenty-four representative workloads, including the published Kostya, AWFY, PLB2 and LangArena ports. `--quick` selects
 eight smoke workloads. Focused microdiagnostics remain available with `--only`
 or `--tag micro`, and do not extend default runs. The hd target is three minutes end to end. Input sizes are common across
 every language; reference languages may take longer or shorter.
@@ -44,14 +44,18 @@ portable `.wasm`; Wasmtime builds produce native `.cwasm` before timing,
 so its process samples include loading and deserialization, not compilation. `scripts/ir-audit.py WORKDIR` inspects those modules.
 
 The LRU and Merkle reference sources are unchanged Hanabi files pinned in their
-`SOURCE.md` records. Cargo manifests are local build metadata. Other existing
-ports are repository-authored; timing-only tails have moved into the harness.
+`SOURCE.md` records. Kostya programs preserve raw sources beside input/output
+adapters; AWFY programs preserve their JS and add attributed native Rust/Go ports.
+Their per-program records name licences, revisions, adapters and representation
+differences. Cargo manifests retain each published program's release profile.
+Other existing ports are repository-authored; timing-only tails live in the harness.
 The tuple-ordering probes print checksums instead of elapsed guest time.
 
 ## Ownership-Cost Gate
 
-The shared catalogue marks 40 ownership inputs with `audit = true`: the 36
-canonical inputs from the migration, plus AWFY Havlak, AWFY CD, PLB2 Sudoku and LangArena Life.
+The shared catalogue marks 44 ownership inputs with `audit = true`: the 36
+canonical inputs from the migration, plus AWFY Havlak, AWFY CD, PLB2 Sudoku,
+LangArena Life and the four Kostya/AWFY ports.
 Focused microchecks are not silently added to that gate.
 
 Two measurements catch ownership-cost regressions: dynamic count operations per

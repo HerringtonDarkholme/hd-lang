@@ -1237,3 +1237,59 @@ js = "bench/programs/langarena-life/main.js"
 go = "bench/programs/langarena-life/main.go"
 rust = "bench/programs/langarena-life/main.rs"
 expected = "bench/programs/langarena-life/expected.out"
+
+[[cases]]
+name = "kostya-matmul"
+audit = true
+tags = ["default", "published", "numeric", "matrix", "kostya"]
+quickInput = "N=640; upstream even-size matrix multiplication"
+fullInput = "N=640; upstream even-size matrix multiplication"
+quick = ["640"]
+full = ["640"]
+hd = "bench/programs/kostya-matmul/main.hd"
+js = "bench/programs/kostya-matmul/main.js"
+go = "bench/programs/kostya-matmul/main.go"
+rust = "bench/programs/kostya-matmul/Cargo.toml"
+expected = "bench/programs/kostya-matmul/expected.out"
+
+[[cases]]
+name = "kostya-base64"
+audit = true
+tags = ["default", "published", "string", "encoding", "alloc", "kostya"]
+quickInput = "SIZE=131072; TRIES=2048; standard padded Base64"
+fullInput = "SIZE=131072; TRIES=2048; standard padded Base64"
+quick = ["131072", "2048"]
+full = ["131072", "2048"]
+hd = "bench/programs/kostya-base64/main.hd"
+js = "bench/programs/kostya-base64/main.js"
+go = "bench/programs/kostya-base64/main.go"
+rust = "bench/programs/kostya-base64/Cargo.toml"
+expected = "bench/programs/kostya-base64/expected.out"
+
+[[cases]]
+name = "brainfuck"
+audit = true
+tags = ["default", "published", "parse", "dispatch", "records", "kostya"]
+quickInput = "pinned bench.b: 220 bytes, 185 commands, 8 nested loops"
+fullInput = "pinned bench.b: 220 bytes, 185 commands, 8 nested loops"
+quick = ["bench/programs/brainfuck/bench.b"]
+full = ["bench/programs/brainfuck/bench.b"]
+hd = "bench/programs/brainfuck/main.hd"
+js = "bench/programs/brainfuck/main.js"
+go = "bench/programs/brainfuck/main.go"
+rust = "bench/programs/brainfuck/Cargo.toml"
+expected = "bench/programs/brainfuck/expected.out"
+
+[[cases]]
+name = "awfy-json"
+audit = true
+tags = ["default", "published", "parse", "string", "alloc", "map", "awfy"]
+quickInput = "RAP document: 25820 ASCII bytes; ITERATIONS=128"
+fullInput = "RAP document: 25820 ASCII bytes; ITERATIONS=128"
+quick = ["128"]
+full = ["128"]
+hd = "bench/programs/awfy-json/main.hd"
+js = "bench/programs/awfy-json/main.js"
+go = "bench/programs/awfy-json/main.go"
+rust = "bench/programs/awfy-json/main.rs"
+expected = "bench/programs/awfy-json/expected.out"

@@ -1,0 +1,100 @@
+# Port of kostya/benchmarks brainfuck, revision 83852b246c4f6342ba676d3f2eabc21c3089ef18.
+# Source: brainfuck/bf.js and brainfuck/bf.rs/src/main.rs (MIT; see LICENSE).
+# Retains nested Loop ASTs and recursive parse/execute, with one operation per
+# source command. No command folding or bytecode/jump-table substitution.
+# Pinned bench.b: 220 bytes, 185 commands, maximum loop nesting 8, so both
+# recursive parser and interpreter have at most 9 simultaneous frames.
+
+use std.testing.assert_equal
+
+INPUT := """ Benchmark brainf*ck program
+>++[<+++++++++++++>-]<[[>+>+<<-]>[<+>-]++++++++
+[>++++++++<-]>.[-]<<>++++++++++[>++++++++++[>++
+++++++++[>++++++++++[>++++++++++[>++++++++++[>+
++++++++++[-]<-]<-]<-]<-]<-]<-]<-]++++++++++.
+  """
+
+enum Op:
+    Add(i32)
+    Move(i32)
+    Output
+    Loop(List[Op])
+
+struct Tape:
+    position: usize = 0
+    cells: List[i32] = [0]
+
+impl Tape:
+    fn add(&mut self, amount: i32) -> void:
+        self.cells[self.position] += amount
+
+    fn move(&mut self, amount: i32) -> void:
+        if amount < 0:
+            self.position -= usize(0 - amount)
+        else:
+            self.position += usize(amount)
+        while self.position >= self.cells.len():
+            self.cells.push(0)
+
+    fn get(&self) -> i32:
+        self.cells[self.position]
+
+struct Printer:
+    sum1: i32 = 0
+    sum2: i32 = 0
+
+impl Printer:
+    fn write(&mut self, value: i32) -> void:
+        self.sum1 = (self.sum1 + value) % 255
+        self.sum2 = (self.sum2 + self.sum1) % 255
+
+    fn checksum(&self) -> i32:
+        (self.sum2 << 8) | self.sum1
+
+fn parse(source: string, at: &mut usize) -> List[Op]:
+    let mut operations: List[Op] = []
+    # cost: each source byte is consumed once; one AST node per command.
+    while *at < source.len():
+        byte := source[*at]
+        *at += 1
+        match byte:
+            43 => operations.push(.Add(1))
+            45 => operations.push(.Add(-1))
+            62 => operations.push(.Move(1))
+            60 => operations.push(.Move(-1))
+            46 => operations.push(.Output)
+            91 => operations.push(.Loop(parse(source, at)))
+            93 => return operations
+            _ => pass
+    operations
+
+fn execute(operations: &List[Op], tape: &mut Tape, printer: &mut Printer) -> void:
+    # cost: one dispatch per executed command, plus its loop condition checks.
+    # Recursion follows the fixed input's 8 nested loops, not repetition count.
+    for operation in operations:
+        match operation:
+            .Add(amount) => tape.add(amount)
+            .Move(amount) => tape.move(amount)
+            .Output => printer.write(tape.get())
+            .Loop(body) =>
+                while tape.get() > 0:
+                    execute(&body, tape, printer)
+
+fn run(source: string) -> i32:
+    let mut at: usize = 0
+    operations := parse(source, &mut at)
+    let mut tape = Tape {}
+    let mut printer = Printer {}
+    execute(&operations, &mut tape, &mut printer)
+    printer.checksum()
+
+fn verify() -> void:
+    source := "++++++++[>++++[>++>+++>+++>+<<<<-]>+>+>->>+[<]<-]>>.>---.+++++++..+++.>>.<-.<.+++.------.--------.>>+.>++."
+    let mut printer = Printer {}
+    for byte in "Hello World!\n".bytes():
+        printer.write(i32(byte))
+    assert_equal(run(source), printer.checksum(), reason="upstream Hello World verification")
+
+pub fn main() -> void $ Console:
+    verify()
+    println("Output checksum: ${run(INPUT)}")

@@ -1,0 +1,8 @@
+{
+  "source": "json.js:RAP_BENCHMARK_MINIFIED",
+  "sha256": "8f84f5fdc609a6d7179089249212a39588030852719d951db2d178820b70a7d8",
+  "bytes": 25820,
+  "nodes": 3392,
+  "maximum_value_depth": 6,
+  "operations": 156
+}

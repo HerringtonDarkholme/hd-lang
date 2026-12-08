@@ -1,0 +1,33 @@
+# Port of kostya/benchmarks base64, revision 83852b246c4f6342ba676d3f2eabc21c3089ef18.
+# Source: base64/base64.rs/src/bin/base64.rs (MIT; see LICENSE and SOURCE.md).
+# Input: SIZE/TRIES match reference argv; encoded and decoded length sums, no timings.
+
+use std.encoding.base64.Base64
+use std.testing.assert_equal
+
+SIZE := 131072
+TRIES := 2048
+
+fn verify() -> void:
+    codec := Base64.Standard
+    for (source, expected) in [("hello", "aGVsbG8="), ("world", "d29ybGQ=")]:
+        encoded := codec.encode(source.bytes().collect())
+        assert_equal(encoded, expected, reason="upstream encoding fixture")
+        decoded := codec.decode(expected).expect("upstream valid base64")
+        assert_equal(decoded, source.bytes().collect(), reason="upstream decoding fixture")
+
+pub fn main() -> void $ Console:
+    verify()
+    codec := Base64.Standard
+    input := [for _ in 0..SIZE => 97u8]
+    encoded := codec.encode(input)
+    _ := codec.decode(encoded).expect("upstream valid encoded data")
+    let sum_encoded: u64 = 0
+    # cost: upstream's two loops visit O(size*tries) bytes, O(size) live space.
+    for _ in 0..TRIES:
+        sum_encoded += u64(codec.encode(input).len())
+    let sum_decoded: u64 = 0
+    for _ in 0..TRIES:
+        sum_decoded += u64(codec.decode(encoded).expect("upstream valid encoded data").len())
+    println(sum_encoded)
+    println(sum_decoded)

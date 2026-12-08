@@ -52,6 +52,9 @@
     "bench/programs/awfy-havlak/main.js",
     "bench/programs/plb2-sudoku/main.js",
     "bench/programs/langarena-life/main.js",
+    "bench/programs/kostya-matmul/main.js",
+    "bench/programs/kostya-base64/main.js",
+    "bench/programs/brainfuck/main.js",
     "bench/programs/*/upstream/**"
   ]
 }

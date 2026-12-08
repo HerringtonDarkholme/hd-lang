@@ -1,0 +1,19 @@
+[package]
+name = "kostya-base64"
+version = "0.0.0"
+edition = "2024"
+
+[[bin]]
+name = "kostya-base64"
+path = "main.rs"
+
+[dependencies]
+base64 = "=0.22.1"
+
+[workspace]
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

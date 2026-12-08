@@ -450,7 +450,7 @@ mod benchmark_tests {
         let paths = super::benchmark_paths(&root)?;
         assert_eq!(
             paths.len(),
-            40,
+            44,
             "include the migration scope and explicit curated ownership inputs"
         );
         assert!(paths.windows(2).all(|pair| pair[0] < pair[1]));
@@ -459,6 +459,15 @@ mod benchmark_tests {
                 .iter()
                 .all(|path| path.file_name().is_some_and(|name| name == "main.hd"))
         );
+        // cost: O(k log n) membership checks for k new workloads in n sorted roots.
+        for name in ["awfy-json", "brainfuck", "kostya-base64", "kostya-matmul"] {
+            assert!(
+                paths
+                    .binary_search(&root.join(format!("bench/programs/{name}/main.hd")))
+                    .is_ok(),
+                "new curated workload {name} must participate in the ownership audit"
+            );
+        }
         let package = super::benchmark_files(&root.join("bench/programs/records/main.hd"))?;
         assert!(package.iter().any(|(name, _)| name == "main.hd"));
         assert!(package.iter().any(|(name, _)| name == "domain/readings.hd"));

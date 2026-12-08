@@ -1,0 +1,70 @@
+# Port of kostya/benchmarks matmul, revision 83852b246c4f6342ba676d3f2eabc21c3089ef18.
+# Source: https://github.com/kostya/benchmarks/blob/83852b246c4f6342ba676d3f2eabc21c3089ef18/matmul/matmul.rs/src/main.rs
+# Keeps the published matrix generation, transpose and ijk accumulation.
+# Input: N matches the reference argv; six decimal places; no TCP notifications.
+#
+# Copyright (c) 2014 'Konstantin Makarchev'
+#
+# MIT License
+#
+# Permission is hereby granted, free of charge, to any person obtaining
+# a copy of this software and associated documentation files (the
+# "Software"), to deal in the Software without restriction, including
+# without limitation the rights to use, copy, modify, merge, publish,
+# distribute, sublicense, and/or sell copies of the Software, and to
+# permit persons to whom the Software is furnished to do so, subject to
+# the following conditions:
+#
+# The above copyright notice and this permission notice shall be
+# included in all copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+# EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+# MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+# NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+# LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+# OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+# WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+use std.testing.assert
+
+N := 640
+
+fn new_matrix(n: usize) -> List[List[f64]]:
+    [for _ in 0..n => [for _ in 0..n => 0.0]]
+
+fn matrix_generate(n: usize, seed: f64) -> List[List[f64]]:
+    let mut matrix = new_matrix(n)
+    factor := seed / f64(n) / f64(n)
+    for i in 0..n:
+        for j in 0..n:
+            matrix[i][j] = factor * (f64(i) - f64(j)) * (f64(i) + f64(j))
+    matrix
+
+fn matrix_multiply(a: &List[List[f64]], b: &List[List[f64]]) -> List[List[f64]]:
+    n := a.len()
+    let mut transposed = new_matrix(n)
+    for i in 0..n:
+        for j in 0..n:
+            transposed[j][i] = b[i][j]
+    let mut product = new_matrix(n)
+    # cost: the upstream transpose is O(n^2), then the product is O(n^3).
+    # Four n-by-n matrices occupy O(n^2) elements; no recursive traversal.
+    for i in 0..n:
+        for j in 0..n:
+            let total = 0.0
+            for k in 0..n:
+                total += a[i][k] * transposed[j][k]
+            product[i][j] = total
+    product
+
+fn calculate(input: usize) -> f64:
+    n := input / 2 * 2
+    a := matrix_generate(n, 1.0)
+    b := matrix_generate(n, 2.0)
+    product := matrix_multiply(&a, &b)
+    product[n / 2][n / 2]
+
+pub fn main() -> void $ Console:
+    assert((calculate(101) + 18.67).abs() <= 0.1, reason="upstream verification")
+    println(calculate(N).to_fixed(6))
