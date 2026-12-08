@@ -413,7 +413,7 @@ fn skim_and_full_parse_agree_on_skeletons() {
         &root.join("crates/hd_syntax/tests/corpus/dogfood"),
         &mut files,
     );
-    files.push(root.join("examples/core.hd"));
+    files.push(root.join("examples/contracts.hd"));
     files.push(root.join("crates/hd_syntax/tests/corpus/suspension.hd"));
     for path in files {
         let source = fs::read_to_string(&path).expect("read");

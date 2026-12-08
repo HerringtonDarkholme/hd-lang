@@ -113,12 +113,12 @@ fn source_file_and_package_run_route_program_limits() {
     let dir = work("source-routes");
     let mut command = hd(&dir);
     command
-        .arg(samples.join("hello/hello.hd"))
+        .arg(samples.join("contracts.hd"))
         .args(["--engine=wasmtime", "--time-limit", "0ms"]);
     let output = bounded(command);
     assert_eq!(output.status.code(), Some(3), "{output:?}");
     assert!(String::from_utf8_lossy(&output.stderr).contains("panic: time-limit:"));
-    let mut command = hd(&samples.join("fib"));
+    let mut command = hd(&samples.join("package"));
     command
         .env("HD_CACHE", crate::shared_objects(dir.join("package-cache")))
         .args(["run", "--engine", "wasmtime", "--time-limit=0ms"]);

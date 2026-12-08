@@ -49,9 +49,9 @@ in each crate's `Cargo.toml`.
 
 ```sh
 cargo build -p hd_command
-./target/debug/hd examples/hello/hello.hd
-(cd examples/fib && ../../target/debug/hd run)
-(cd examples/fib && ../../target/debug/hd build)
+./target/debug/hd examples/contracts.hd
+(cd examples/package && ../../target/debug/hd run)
+(cd examples/package && ../../target/debug/hd build)
 ```
 
 `hd help` lists the commands and `hd help COMMAND` a command's flags. The
@@ -167,18 +167,18 @@ the CLI disk cache.
 
 ```sh
 # Report every pipeline stage reached by a package.
-cargo run -p hd_driver --example stages -- examples/hello app
+cargo run -p hd_driver --example stages -- examples/package/src app
 
 # Time a generated package: N functions per folder, then thread count.
 cargo run --release -p hd_driver --example bench -- 20 1
 
 # Print selected checked TIR paths.
-cargo run -p hd_driver --example tir -- examples/hello hello app/hello/main
+cargo run -p hd_driver --example tir -- examples/package/src main app/main/main
 
 # Parse a file or directory; add --tree to print the green tree. It prints
 # each diagnostic as hd check does and exits 101 when any file has one.
-cargo run -p hd_syntax --example parse_check -- examples/hello
-cargo run -p hd_syntax --example parse_check -- --tree examples/hello/hello.hd
+cargo run -p hd_syntax --example parse_check -- examples/package/src
+cargo run -p hd_syntax --example parse_check -- --tree examples/contracts.hd
 ```
 
 ## Tests And Stage Cases
@@ -292,7 +292,7 @@ running `hd` and delete only the `obj` directory. For disposable development
 runs, make the target unambiguous:
 
 ```sh
-HD_CACHE=/private/tmp/hd-cache ./target/debug/hd examples/hello/hello.hd
+HD_CACHE=/private/tmp/hd-cache ./target/debug/hd examples/contracts.hd
 rm -rf /private/tmp/hd-cache/obj
 ```
 

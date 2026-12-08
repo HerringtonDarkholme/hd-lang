@@ -104,7 +104,10 @@ const GAPS: &str = "200 OK false\n404 Not Found false\n503 Service Unavailable t
 const AWAIT_BRANCHES: &str = "2 10 30 3 41 50 60 31 3\n2 10 30 3 41 50 60 31 3\n";
 
 const CASES: [(&str, &str); 13] = [
-    ("examples/hello/hello.hd", "42\n"),
+    (
+        "examples/contracts.hd",
+        "reserved 2 lamp; 1 left\nnot enough 'desk': requested 20, available 12\n",
+    ),
     (
         "crates/hd_command/tests/cases/samples/arith/main.hd",
         "7\n9\n3\n55\n-1\n0\n1\n16\n-10\n",
@@ -118,7 +121,10 @@ const CASES: [(&str, &str); 13] = [
         "crates/hd_command/tests/cases/samples/trait",
         "12\n13\n101\n7\n",
     ),
-    ("examples/fib", "6765\n"),
+    (
+        "examples/package",
+        "Ada: subtotal 42.00; tax 3.36; total 45.36\nGrace: subtotal 21.00; tax 1.68; total 22.68\n",
+    ),
     ("crates/hd_command/tests/cases/samples/std_types", "42\n"),
     ("crates/hd_command/tests/cases/samples/exit/main.hd", EXIT),
     ("crates/hd_command/tests/cases/samples/init", INIT),
@@ -675,7 +681,7 @@ fn std_override_missing_manifest_is_actionable() -> Result<(), Box<dyn std::erro
     std::fs::create_dir_all(&root)?;
     let output = hd_own_objects(&directory)
         .arg("check")
-        .arg(repository_root().join("examples/core.hd"))
+        .arg(repository_root().join("examples/contracts.hd"))
         .env("HD_STD", &root)
         .output()?;
     assert!(!output.status.success());
@@ -712,7 +718,7 @@ fn std_override_rejects_mismatched_manifest() -> Result<(), Box<dyn std::error::
         std::fs::write(root.join("hd-std.manifest"), manifest)?;
         let output = hd_own_objects(&directory)
             .arg("check")
-            .arg(repository_root().join("examples/core.hd"))
+            .arg(repository_root().join("examples/contracts.hd"))
             .args(["--format", "json"])
             .env("HD_STD", &root)
             .output()?;

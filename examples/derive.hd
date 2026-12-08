@@ -1,27 +1,28 @@
-# One line of `@derive` gives property tests. They find the bug examples miss.
+# Format monetary amounts without floats; generated tests check the cent round trip.
+use std.testing.{Arbitrary, assert_equal, it_prop}
+
 @derive(Arbitrary, Debug, Eq)
 struct Money:
     cents: i32
 
-# Generated traversals pass small static structure handles. A derive reads the
-# same per-type member metadata instead of rebuilding or copying it per value.
-
 tests:
     it_prop("parse undoes print", prop=round_trips) # ← 100 generated Money values
+
+    it("keeps zero and both signed boundaries"):
+        for cents in [-2147483648, 0, 2147483647]:
+            assert_equal(parse(print(Money { cents: cents })), .Some(Money { cents: cents }))
+
+    it("rejects signs and malformed decimal components"):
+        for text in ["--1.05", "1.-5", "1.+5", "+1.05", ".05", "1.", "1.005"]:
+            assert_equal(parse(text), .None, reason="invalid money: $text")
 
 # The property: printing then parsing gives the value back.
 fn round_trips!(m: Money) -> void:
     assert_equal(parse(print(m)), .Some(m), reason="round trip")
 
-# The first `print` wrote 5 cents as "0.5", which `parse` rejects.
-# Two hand-picked examples (150 and 1200) passed. `hd test` then reported:
-#   property test "parse undoes print" shrunk input Money { cents: -1000 };
-#   assertion-failed: round trip: actual Option.None, expected Option.Some(Money { cents: -1000 })
-# The property also catches i32 MIN, which hand-picked examples would never
-# try: `0 - cents` overflows there, so `print` works in `i64`.
-
-# ── plumbing ──────────
-use std.testing.{Arbitrary, assert_equal, it_prop}
+# Replace zero-padding with n.to_string() to try the fractional-cent bug:
+# five cents becomes "0.5", and the property reports a failing amount.
+# Widening to i64 also handles the most negative i32 without overflow.
 
 fn pad(n: i64) -> string:
     if n < 10: "0$n" else: n.to_string()
@@ -32,13 +33,21 @@ fn print(m: Money) -> string:
     abs := if wide < 0: 0 - wide else: wide
     "$sign${abs / 100}.${pad(abs % 100)}"
 
+fn decimal_digits(text: string) -> bool:
+    if text.is_empty():
+        return false
+    for c in text.chars():
+        if c < '0' || c > '9':
+            return false
+    true
+
 fn parse(text: string) -> Money?:
     negative := text.starts_with("-")
     body := if negative: text.slice(1, text.len()) else: text
     match body.split_once("."):
         .None => .None
         .Some((whole, frac)) =>
-            if frac.len() != 2:
+            if frac.len() != 2 || !decimal_digits(whole) || !decimal_digits(frac):
                 return .None
             match whole.parse::[i32]():
                 .Err(_) => .None
@@ -56,3 +65,6 @@ fn parse(text: string) -> Money?:
 pub fn main() -> void $ Console:
     for cents in [5, 150, -1000]:
         println(print(Money { cents: cents }))
+
+# With zero-padding removed, hd test --seed 42 reports:
+# input: Money { cents: 0 }

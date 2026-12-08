@@ -1,43 +1,54 @@
-# Examples
+# Useful examples
 
-The website and playground use this folder. The playground menu keeps its
-Hello, world entry from the [console conformance fixture](../spec/conformance/lang/modules/prelude/println-console-stdout.hd).
+Nine small tasks share this folder with the website and playground. Each
+programme is about 40–80 lines, including its tests; the invoice example
+uses that budget across three modules.
 
-Run a standalone example with `hd examples/core.hd`. For the package example
-used by the CLI guide, run `hd run` or `hd build` from `examples/fib`.
-The playground loads the model package as a virtual project.
+| Example | Task | What to try |
+| --- | --- | --- |
+| [Reminders](effects-in-signature.hd) | Send due reminders through an injected mailer and clock. | Change the test clock; future reminders stay unsent. |
+| [Money](derive.hd) | Format integer cents and parse them back. | Remove zero-padding to let the generated property find a fractional-cent bug. |
+| [Customer imports](derive-data.hd) | Decode and validate JSON; derive the SQL projection from the same fields. | Change an email or the `@column` fact. |
+| [Stock reservations](contracts.hd) | Reserve available stock and check its conservation contract. | A shortage leaves inventory unchanged; a zero quantity violates the caller contract. |
+| [Configuration](errors.hd) | Validate a service port while keeping parse errors and context. | Try a missing, nonnumeric or out-of-range port. |
+| [Order workflow](exhaustive.hd) | Apply payments, shipping and cancellation to explicit order states. | Add a state and see which matches need a policy. |
+| [Dashboard](concurrency.hd) | Join profile/order calls under one deadline. | The fake-clock tests verify overlapping waits and cancellation. |
+| [Word frequencies](wordtop.hd) | Derive CLI options, read a file and return useful exit statuses. | Run the real CLI, or test it with fake files, arguments and console. |
+| [Invoice package](package/) | Separate customer invoice calculations from console presentation. | Run or build the package; change its supplied tax rate or line items. |
 
-| Entry | Shows |
-| --- | --- |
-| [core.hd](core.hd) | Core control flow, documented by the repository README. |
-| [hello/hello.hd](hello/hello.hd) | Small standalone CLI input, documented in the compiler guide. |
-| [fib/](fib/) | Package used by the compiler guide for `hd run` and `hd build`. |
-| [effects-in-signature.hd](effects-in-signature.hd) | Fake mail and clock providers in a test. |
-| [missing-provider.hd](missing-provider.hd) | Expected missing-provider diagnostic; add the provider to fix it. |
-| [least-authority.hd](least-authority.hd) | Limit the effects reachable from main. |
-| [derive.hd](derive.hd) | A generated property test for parsing and printing money. |
-| [derive-data.hd](derive-data.hd) | JSON, validation and a schema derived from one type. |
-| [capabilities.hd](capabilities.hd) | Fake file and clock capabilities. |
-| [contracts.hd](contracts.hd) | Preconditions and postconditions. |
-| [errors.hd](errors.hd) | Error propagation, context and reports. |
-| [exhaustive.hd](exhaustive.hd) | Exhaustive matching. |
-| [concurrency.hd](concurrency.hd) | Two operations with `join!`. |
-| [tests.hd](tests.hd) | Unit tests, table cases and snapshots. |
-| [closures.hd](closures.hd) | Closures that capture local values. |
-| [numbers.hd](numbers.hd) | Fixed-width integers and checked overflow. |
-| [suffixes.hd](suffixes.hd) | Typed literal suffixes. |
-| [std.hd](std.hd) | Parse imperfect input without panicking. |
-| [top-level.hd](top-level.hd) | A script without `main`. |
-| [inventory.hd](inventory.hd) | An absent item represented by `None`. |
-| [exit-code.hd](exit-code.hd) | Error propagation from main sets the exit status. |
-| [panic.hd](panic.hd) | An intentional division-by-zero panic. |
-| [package/](package/) | Multi-file playground project with model modules. |
+Run and test a standalone task from the repository root:
 
-The CLI package contains [its manifest](fib/hd.toml), [main](fib/main.hd),
-[the geo module](fib/geo/mod.hd), and [shape definitions](fib/geo/shapes.hd).
-The playground package contains [main](package/src/main.hd),
-[the models module](package/src/models/mod.hd), and [User](package/src/models/user.hd).
+```sh
+hd examples/contracts.hd
+hd test examples/contracts.hd
+hd test examples/derive.hd
+```
 
-Some examples deliberately fail a check, a contract or a test. The playground
-runner tests assert those diagnostics and outcomes. Compiler and CLI regression
-fixtures live under their crates' test folders.
+The invoice package has a [manifest](package/hd.toml),
+[entry point](package/src/main.hd), [module surface](package/src/models/mod.hd)
+and [billing model](package/src/models/user.hd):
+
+```sh
+cd examples/package
+hd run
+hd test
+hd build
+```
+
+The word-frequency tool reads actual files and command-line arguments:
+
+```sh
+hd examples/wordtop.hd -- notes.txt -n 5 -i
+hd examples/wordtop.hd -- --help
+hd test examples/wordtop.hd
+```
+
+All tasks can be checked and tested in the playground. Eight also run
+there directly; their data, clock and outbox are deterministic. The CLI
+tool's Run action explains that its `FsRead` provider needs a real host.
+Its tests install `MemoryFs`, `ScriptedArgs` and `MemoryConsole`, so they
+need no disk access. The dashboard's service fixtures exercise its
+joining and deadline policy without real network requests.
+
+Compiler/CLI regression inputs and intentional failure probes live in
+their test suites, rather than in this public catalogue.

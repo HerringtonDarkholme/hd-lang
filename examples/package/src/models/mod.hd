@@ -1,2 +1,2 @@
-# The `models` directory module: its public index.
-pub use self.user.{User, greeting}
+# The report imports this public surface; model implementation stays in user.hd.
+pub use self.user.{User, Line, Invoice, invoice, amount}

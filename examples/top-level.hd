@@ -1,9 +1,0 @@
-# Try an idea with no `main`: the file runs as a script, its statements in
-# order, and prints what they print.
-struct Point:
-    x: i32
-    y: i32
-
-corner := Point { x: 3, y: 4 }
-println("corner at ${corner.x}, ${corner.y}")
-println("sum ${corner.x + corner.y}, product ${corner.x * corner.y}")

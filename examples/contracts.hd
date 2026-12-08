@@ -1,20 +1,51 @@
-# require and ensure state a function's contract next to its code.
-fn withdraw(balance: i64, amount: i64) -> i64:
-    require("the amount must be positive"):
-        amount > 0
-    rest := balance - amount
-    ensure("an account is never overdrawn"): # ← checked at every return
-        rest >= 0
-    rest
+# Reserve stock for an order; contracts protect quantity and conservation.
+use std.contract.{require, ensure}
+
+@error
+enum StockError:
+    @error("unknown product '$sku'")
+    Unknown(sku: string)
+    @error("not enough '$sku': requested $wanted, available $available")
+    Shortage(sku: string, wanted: usize, available: usize)
+
+fn reserve(
+    stock: &mut Map[string, usize],
+    sku: string,
+    quantity: usize,
+) -> Result[usize, StockError]:
+    require("an order requests a positive quantity"):
+        quantity > 0
+    before := match stock.get(sku):
+        .Some(available) => available
+        .None => return .Err(StockError.Unknown(sku))
+    if quantity > before:
+        return .Err(StockError.Shortage(sku, quantity, before))
+    stock[sku] = before - quantity
+    remaining := stock[sku]
+    ensure("reservation conserves stock"):
+        remaining + quantity == before
+    .Ok(remaining)
+
+pub fn main() -> void $ Console:
+    let mut stock: Map[string, usize] = { "lamp": 3, "desk": 12 }
+    for (sku, quantity) in [("lamp", 2), ("desk", 20)]:
+        match reserve(&mut stock, sku, quantity):
+            .Ok(left) => println("reserved $quantity $sku; $left left")
+            .Err(error) => println(error)
 
 tests:
     use std.testing.assert_equal
 
-    it("withdraws within the balance"):
-        assert_equal(withdraw(100, 30), 70)
+    it("reserves the requested units"):
+        let mut stock: Map[string, usize] = { "lamp": 3 }
+        assert_equal(reserve(&mut stock, "lamp", 2).ok(), .Some(1))
+        assert_equal(stock["lamp"], 1, reason="stored inventory")
 
-    it("an overdraft breaks the contract", expect_panic="explicit-panic"):
-        _ := withdraw(10, 30)
+    it("a failed reservation leaves inventory unchanged"):
+        let mut stock: Map[string, usize] = { "lamp": 3 }
+        assert(reserve(&mut stock, "lamp", 4).is_err(), reason="shortage")
+        assert_equal(stock["lamp"], 3, reason="nothing was removed")
 
-# ── plumbing ──────────
-use std.contract.{ensure, require}
+    it("zero quantity violates the caller contract", expect_panic="explicit-panic"):
+        let mut stock: Map[string, usize] = { "lamp": 3 }
+        _ := reserve(&mut stock, "lamp", 0)
