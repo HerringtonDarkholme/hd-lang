@@ -8,6 +8,9 @@ publish = false
 name = "binary-trees"
 path = "main.rs"
 
+[dependencies]
+typed-arena = "=2.0.2"
+
 [workspace]
 
 [profile.release]

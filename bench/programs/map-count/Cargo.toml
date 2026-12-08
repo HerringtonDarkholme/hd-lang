@@ -8,6 +8,9 @@ publish = false
 name = "map-count"
 path = "main.rs"
 
+[dependencies]
+hashbrown = "=0.17.2"
+
 [workspace]
 
 [profile.release]

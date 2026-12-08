@@ -2,11 +2,8 @@
 // (`find_iter`), slow requests line by line (`is_match`), ids replaced
 // (`replace_all`), and one capture-group search per error line.
 //
-// Ported from main.hd. Rust's std has no regex engine, so regex.rs ports
-// hd's std.regex, the engine main.hd runs: the same parser, program,
-// prefilter, lazy DFAs, backtracker and Pike VM.
-
-mod regex;
+// Ported from main.hd with the `regex` crate at its defaults, Rust's
+// standard regex engine and, like hd's std.regex, a finite-automata one.
 
 use std::fmt::Write;
 
@@ -50,7 +47,7 @@ fn main() {
     let who = compiled("ERROR user([0-9]+)@mail([0-9]+)");
     let mut sum = 0;
     for found in addresses.find_iter(&text) {
-        sum += found.end - found.start;
+        sum += found.len();
     }
     let mut slow_lines = 0;
     let mut error_users = 0;
@@ -59,8 +56,8 @@ fn main() {
             slow_lines += 1;
         }
         if let Some(groups) = who.captures(line) {
-            let user: usize = groups.get(1).expect("user").text.parse().expect("number");
-            let mail: usize = groups.get(2).expect("mail").text.parse().expect("number");
+            let user: usize = groups[1].parse().expect("number");
+            let mail: usize = groups[2].parse().expect("number");
             error_users += user * 13 + mail;
         }
     }

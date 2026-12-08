@@ -8,6 +8,9 @@ publish = false
 name = "regex-scan"
 path = "main.rs"
 
+[dependencies]
+regex = "=1.13.2"
+
 [workspace]
 
 [profile.release]

@@ -8,6 +8,9 @@ publish = false
 name = "route-search"
 path = "main.rs"
 
+[dependencies]
+hashbrown = "=0.17.2"
+
 [workspace]
 
 [profile.release]

@@ -3,9 +3,9 @@
 //
 // Ported from main.hd: the same grid, neighbor order and searches. The heap
 // is std's container/heap over a slice of entries, a binary heap as hd's;
-// the deque a ring buffer that doubles when full, as hd's Deque; the set a
-// map with empty values, as hd's Set is a map. neighbors returns a new
-// slice per call, as main.hd's does.
+// the queue a slice popped at the front and appended at the back, Go's
+// usual FIFO; the set a map with empty values, as hd's Set is a map.
+// neighbors returns a new slice per call, as main.hd's does.
 package main
 
 import (
@@ -51,31 +51,6 @@ func (h *entries) Pop() any {
 	return last
 }
 
-// deque is a ring buffer: count elements from head on, wrapping at the end.
-type deque struct {
-	slots       []int
-	head, count int
-}
-
-func (d *deque) pushBack(value int) {
-	if d.count == len(d.slots) {
-		grown := make([]int, max(4, 2*len(d.slots)))
-		for i := 0; i < d.count; i++ {
-			grown[i] = d.slots[(d.head+i)%len(d.slots)]
-		}
-		d.slots, d.head = grown, 0
-	}
-	d.slots[(d.head+d.count)%len(d.slots)] = value
-	d.count++
-}
-
-func (d *deque) popFront() int {
-	value := d.slots[d.head]
-	d.head = (d.head + 1) % len(d.slots)
-	d.count--
-	return value
-}
-
 func dijkstra(width int) (int64, int) {
 	distance := make([]int64, width*width)
 	for i := range distance {
@@ -106,18 +81,18 @@ func dijkstra(width int) (int64, int) {
 
 func breadthFirst(width int) (int64, int) {
 	distance := make([]int64, width*width)
-	pending := &deque{}
-	pending.pushBack(0)
+	pending := []int{0}
 	visited := map[int]struct{}{0: {}}
 	var total int64
-	for pending.count > 0 {
-		node := pending.popFront()
+	for len(pending) > 0 {
+		node := pending[0]
+		pending = pending[1:]
 		total += distance[node]
 		for _, next := range neighbors(node, width) {
 			if _, seen := visited[next]; !seen {
 				visited[next] = struct{}{}
 				distance[next] = distance[node] + 1
-				pending.pushBack(next)
+				pending = append(pending, next)
 			}
 		}
 	}
