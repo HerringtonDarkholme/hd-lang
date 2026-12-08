@@ -39,7 +39,9 @@ use hd_intern::{PathTable, ShardedInterner};
 pub use hd_layout::Niche;
 use hd_mono::layout::{LayoutEnv, StdKind};
 use hd_mono::{Collected, HostItems, ProgramEnv};
-use hd_project::{MemorySources, ModuleGraph, ModuleTable, PackageIn, Role, Scope, SourceSet};
+use hd_project::{
+    MemorySources, ModuleGraph, ModuleTable, PackageIn, Role, Scope, SourceEntry, SourceSet,
+};
 use hd_resolve::iface::IfaceIndex;
 use hd_resolve::{Item, ItemData, Items, Lookup, ModOut, Names, Src, UnitIface};
 use hd_sched::{ExtTask, SerialOrder, SerialScheduler, Spawn, TaskGraph, TaskId, TaskKind};
@@ -1486,6 +1488,8 @@ struct ReplInputs {
     /// `sorted` without the failed inputs ([`Packages::failed_inputs`]):
     /// the inputs a later input sees.
     visible: Vec<(u32, usize)>,
+    /// The failed inputs, listed here or not.
+    failed: HashSet<u32>,
     /// Each module's number, if it is an input.
     numbers: Vec<Option<u32>>,
     /// The input this run builds, by module; `None` for the prelude, which
@@ -1518,7 +1522,7 @@ impl ReplInputs {
     fn new(
         table: &ModuleTable,
         goal: &Goal,
-        from: Option<u32>,
+        (from, session): (Option<u32>, Option<&Session>),
         failed: &[u32],
         text: &mut dyn FnMut(usize) -> Arc<str>,
     ) -> Self {
@@ -1555,12 +1559,26 @@ impl ReplInputs {
         let mut with_lib = vec![false; n];
         if let (Some(lib), Some(built)) = (lib, built) {
             let mut names: Option<HashSet<String>> = None;
+            // An input the session holds says whether its session held the
+            // library, and so does the session's last input before one
+            // built here that did not fail, so the inputs a build leaves
+            // out still decide it (`Session::reach`).
+            let kept = |number: u32| Some(session?.inputs.get(&number)?.lib);
+            let before = |number: u32| {
+                session.is_some_and(|session| {
+                    (session.inputs.range(..number).rev())
+                        .find(|(n, _)| !failed.contains(n))
+                        .is_some_and(|(_, entries)| entries.lib)
+                })
+            };
             let mut joined = false;
             for &(number, k) in sorted.iter().take_while(|(number, _)| *number <= built) {
-                let own = joined || {
-                    let names = names.get_or_insert_with(|| lib_names(&text(lib)));
-                    names_any(&text(k), names)
-                };
+                let own = kept(number).unwrap_or_else(|| {
+                    joined || before(number) || {
+                        let names = names.get_or_insert_with(|| lib_names(&text(lib)));
+                        names_any(&text(k), names)
+                    }
+                });
                 with_lib[k] = own;
                 // A failed input's session is its own: it leaves the
                 // library out of later inputs' that never name it.
@@ -1572,6 +1590,7 @@ impl ReplInputs {
         ReplInputs {
             sorted,
             visible,
+            failed,
             numbers,
             input,
             built: built.map(|b| (from.unwrap_or(b), b)),
@@ -2526,6 +2545,14 @@ pub struct Session {
     /// inputs before it and reading the store, so it does not redo the
     /// session's earlier inputs (docs/compiler/live-execution.md).
     inputs: BTreeMap<u32, InputEntries>,
+    /// Each name an input brings into the session scope, with the numbers
+    /// of the inputs that bring it in, ascending: the session's name
+    /// table, which a later input's build resolves its identifiers in
+    /// ([`Session::reach`]) instead of nesting every earlier input's scope.
+    names: BTreeMap<String, Vec<u32>>,
+    /// The inputs that declare an implementation, which a later input
+    /// reaches without naming it (method calls, operators, coherence).
+    impls: BTreeSet<u32>,
     /// Private linking ABI for initialized REPL modules; absent in what a
     /// build adds without linking.
     linked: Option<hd_wasm::Session>,
@@ -2629,6 +2656,14 @@ fn cache_sections(
 /// and the inputs before it are fixed until a rebuild starts a new one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct InputEntries {
+    /// The earlier inputs a build that reads this one needs too: those its
+    /// interface mentions, those that declare its bindings' types, and,
+    /// when it declares code or types a later build may instantiate or lay
+    /// out, those its identifiers name. A binding's initializer is not
+    /// among them: it ran in its own input's build.
+    deps: Vec<u32>,
+    /// Whether its session holds `src/lib.hd` (`cli.repl.package.lib`).
+    lib: bool,
     iface: Option<Vec<Vec<u8>>>,
     /// The other units its interface names, with their deep hashes,
     /// which are fixed for the session too.
@@ -2650,9 +2685,49 @@ impl Session {
     /// Adds cached source/check entries from an input.
     pub fn add(&mut self, added: Session) {
         self.inputs.extend(added.inputs);
+        for (name, numbers) in added.names {
+            let at = self.names.entry(name).or_default();
+            at.extend(numbers);
+            at.sort_stable();
+            at.dedup();
+        }
+        self.impls.extend(added.impls);
         if added.linked.is_some() {
             self.linked = added.linked;
         }
+    }
+
+    /// The earlier inputs the build of input `number`, of text `text`,
+    /// reads: for each identifier of `text` the latest earlier input that
+    /// brings that name into the session, each input that declares an
+    /// implementation, and the inputs those need in turn
+    /// ([`InputEntries::deps`]), none of them `failed`. Name lookup in the
+    /// session scope takes the latest input that binds a name, so a scope
+    /// over these inputs alone binds each name `text` names as the scope
+    /// over every earlier input does. As `GHCi`'s interactive context
+    /// (`GHC.Runtime.Context.InteractiveContext`, whose `ic_tythings` a
+    /// statement is checked against), the session keeps a name table, and
+    /// a build costs what its input names, not the session's length.
+    /// Cost: one lexing of `text`, a lookup per identifier, and the
+    /// closure's inputs and their `deps`.
+    #[must_use]
+    pub fn reach(&self, number: u32, text: &str, failed: &[u32]) -> BTreeSet<u32> {
+        let failed: HashSet<u32> = failed.iter().copied().collect();
+        let visible = |n: &u32| *n < number && !failed.contains(n);
+        let mut stack: Vec<u32> = identifiers(text)
+            .iter()
+            .filter_map(|word| self.names.get(*word)?.iter().rev().copied().find(visible))
+            .collect();
+        stack.extend(self.impls.range(..number).copied().filter(visible));
+        let mut reach = BTreeSet::new();
+        while let Some(n) = stack.pop() {
+            if reach.insert(n)
+                && let Some(entries) = self.inputs.get(&n)
+            {
+                stack.extend(entries.deps.iter().copied().filter(visible));
+            }
+        }
+        reach
     }
 }
 
@@ -2813,6 +2888,79 @@ fn package_ins<'a>(
     .collect()
 }
 
+/// The distinct identifiers of `text`: its identifier tokens, and each
+/// `$name` its string pieces and format specs read (`lex.interp`), escaped
+/// or not, so a few more than it names.
+fn identifiers(text: &str) -> BTreeSet<&str> {
+    use hd_syntax::TokenKind as T;
+    let lexed = hd_syntax::lex(text.as_bytes());
+    let tokens = &lexed.tokens;
+    let mut out = BTreeSet::new();
+    for i in 0..tokens.len() {
+        let Some(piece) = text.get(tokens.start[i] as usize..tokens.end[i] as usize) else {
+            continue;
+        };
+        match tokens.kind[i] {
+            T::Ident => {
+                out.insert(piece);
+            }
+            T::String | T::StrHead | T::StrMid | T::StrTail | T::FormatSpec => {
+                for (at, _) in piece.match_indices('$') {
+                    let rest = &piece[at + 1..];
+                    let end = rest
+                        .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+                        .unwrap_or(rest.len());
+                    if end > 0 {
+                        out.insert(&rest[..end]);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// A REPL session's source set as one input's build lists it: every file
+/// but the inputs other than `input` and those it reaches.
+struct SessionView<'a> {
+    inner: &'a dyn SourceSet,
+    input: u32,
+    reach: BTreeSet<u32>,
+}
+
+impl SourceSet for SessionView<'_> {
+    fn list(&self) -> Vec<SourceEntry> {
+        let mut files = self.inner.list();
+        files.retain(|e| {
+            hd_project::repl_input(&e.path)
+                .is_none_or(|n| n == self.input || self.reach.contains(&n))
+        });
+        files
+    }
+    fn read(&self, path: &str) -> Option<Arc<[u8]>> {
+        self.inner.read(path)
+    }
+    fn precomputed_skim(&self, path: &str) -> Option<Arc<hd_project::file_skim::FileSkim>> {
+        self.inner.precomputed_skim(path)
+    }
+    fn text(&self, path: &str) -> Option<Arc<str>> {
+        self.inner.text(path)
+    }
+    fn identity(&self) -> Option<Hash128> {
+        self.inner.identity()
+    }
+    fn partial(&self) -> bool {
+        true
+    }
+    fn metadata_stamps(&self) -> bool {
+        self.inner.metadata_stamps()
+    }
+    fn detach(&self) -> Option<Arc<dyn SourceSet + Send>> {
+        self.inner.detach()
+    }
+}
+
 /// The key of what a caller derives from a run of `goal` alone, such as
 /// the CLI's whole `hd check` report or `hd build`'s artifact (#1510): the
 /// run's inputs as its package-result key ([`package_result`]) holds them,
@@ -2949,7 +3097,24 @@ fn build_packages_inner(
         root_std = with_entry(host.sources);
         &root_std
     };
-    let ins = package_ins(host, package, packages, std);
+    // A session's next input lists only the earlier inputs it reaches
+    // (`Session::reach`): the rest are neither discovered, skimmed nor
+    // read, so the build does not grow with the session (#2841).
+    let view;
+    let mut ins = package_ins(host, package, packages, std);
+    if let (Goal::ReplInput { input }, Some(session), Some(from)) =
+        (goal, packages.session, packages.inputs_from)
+        && from == *input
+        && package != "std"
+        && let Some(text) = host.sources.text(&hd_project::repl_file(*input))
+    {
+        view = SessionView {
+            inner: host.sources,
+            input: *input,
+            reach: session.reach(*input, &text, packages.failed_inputs),
+        };
+        ins[0].sources = &view;
+    }
     // A table its result key discovered and stamped is taken as it is.
     let taken = packages.discovered.and_then(|d| lock(&d.0).take());
     let stamped = taken.is_some();
@@ -3038,7 +3203,7 @@ fn build_packages_inner(
     let repl_inputs = ReplInputs::new(
         &table,
         goal,
-        packages.inputs_from,
+        (packages.inputs_from, packages.session),
         packages.failed_inputs,
         &mut text,
     );
@@ -6001,6 +6166,110 @@ impl Run<'_> {
             .repl_number(m)
             .map_or(0, |n| visible.partition_point(|(k, _)| *k < n));
         &visible[..n]
+    }
+
+    /// What the inputs this run built bring into the session
+    /// ([`Session::names`], [`Session::impls`]), and what each needs of
+    /// the earlier ones and of the library ([`InputEntries::deps`],
+    /// [`InputEntries::lib`]), from their interfaces and identifiers. An
+    /// identifier names the latest earlier input, of the session or built
+    /// here, that brings its name in and did not fail. Cost: each built
+    /// input's exports, items and identifiers.
+    fn session_names(
+        &self,
+        inputs: &mut BTreeMap<u32, InputEntries>,
+    ) -> (BTreeMap<String, Vec<u32>>, BTreeSet<u32>) {
+        let repl = &self.repl_inputs;
+        let mut names: BTreeMap<String, Vec<u32>> = BTreeMap::new();
+        let mut impls = BTreeSet::new();
+        for (&number, entries) in inputs.iter_mut() {
+            let Ok(at) = repl.sorted.binary_search_by_key(&number, |(n, _)| *n) else {
+                continue;
+            };
+            let k = repl.sorted[at].1;
+            let module = &self.table.modules[k];
+            let Some(iface) = self.iface_of(module.unit) else {
+                continue;
+            };
+            let visible = |n: &u32| *n < number && !repl.failed.contains(n);
+            let latest = |word: &str| {
+                let here = names
+                    .get(word)
+                    .and_then(|v| v.iter().rev().copied().find(visible));
+                let kept = (self.session)
+                    .and_then(|s| s.names.get(word)?.iter().rev().copied().find(visible));
+                here.max(kept)
+            };
+            let mut deps: BTreeSet<u32> = BTreeSet::new();
+            // What it declares beyond bindings, a later build may call,
+            // instantiate or lay out, and that reads what it names.
+            let code = (0..iface.items.len())
+                .filter_map(|i| iface.items.get(i))
+                .any(|item| !matches!(item.data, ItemData::Binding(_)));
+            if code {
+                deps.extend(identifiers(&self.texts[k]).into_iter().filter_map(latest));
+            }
+            for (path, _) in entries.mentions.iter().flatten() {
+                let unit = self.table.unit_at(path);
+                let first = unit.and_then(|u| self.table.units[u.idx()].modules.first());
+                deps.extend(first.and_then(|m| self.repl_number(m.idx())));
+            }
+            // The declarations its bindings' types name, which a later
+            // input reads the bindings by: the paths a type's wire table
+            // holds, each with its ancestors, so each input module among
+            // them.
+            let tables = self.names();
+            let mut written =
+                hd_types::wire::TableWriter::new(tables.pool, tables.paths, tables.syms);
+            for b in self.input_bindings[k].get().into_iter().flatten() {
+                let _ = written.ty(b.ty);
+            }
+            for path in written.paths() {
+                let module = self.module_nodes.get(&path);
+                deps.extend(module.and_then(|m| self.repl_number(m.idx())));
+            }
+            deps.remove(&number);
+            entries.deps = deps.into_iter().collect();
+            entries.lib = repl.with_lib[k];
+            if iface.items.impls().next().is_some() {
+                impls.insert(number);
+            }
+            // Each name it declares, binds or brings in with `use`, as the
+            // library's names are read (`lib_names`): a superset of what its
+            // scope binds, so a later build never leaves out a binder. A
+            // trait it binds also brings in its methods' names, since a
+            // method call finds a trait by its method's name, not its own
+            // (`trait.avail.concrete`).
+            let syms = &self.names().syms;
+            let own = || iface.exports.iter().filter(|e| e.module == module.path);
+            let methods = own()
+                .filter(|e| e.kind == hd_resolve::iface::HeadKind::Trait)
+                .filter_map(|e| {
+                    let declared = self.iface_of(self.item_unit(e.def)?)?;
+                    let item = declared.items.get(*declared.by_def.get(&e.def)?)?;
+                    let ItemData::Trait(data) = &item.data else {
+                        return None;
+                    };
+                    Some(
+                        data.methods
+                            .iter()
+                            .map(|(name, _)| *name)
+                            .collect::<Vec<_>>(),
+                    )
+                })
+                .flatten();
+            let exported = (own().map(|e| e.name).chain(methods))
+                .map(|name| syms.resolve(name).to_owned())
+                .chain(lib_names(&self.texts[k]));
+            for name in exported {
+                names.entry(name).or_default().push(number);
+            }
+        }
+        for numbers in names.values_mut() {
+            numbers.sort_stable();
+            numbers.dedup();
+        }
+        (names, impls)
     }
 
     /// The modules REPL input `m` sees through its session scope:
@@ -13098,9 +13367,13 @@ impl Run<'_> {
                     // With the entries of the inputs it built, so the next
                     // input's build reads them instead of building them
                     // again (`Run::read_kept`).
+                    let mut inputs = std::mem::take(&mut *lock(&self.input_entries));
+                    let (names, impls) = self.session_names(&mut inputs);
                     let _ = self.session_added.set(Session {
                         linked: Some(linked),
-                        inputs: std::mem::take(&mut *lock(&self.input_entries)),
+                        inputs,
+                        names,
+                        impls,
                     });
                     if self.map_instructions {
                         let _ = self.instruction_origins.set(mapped.functions);
