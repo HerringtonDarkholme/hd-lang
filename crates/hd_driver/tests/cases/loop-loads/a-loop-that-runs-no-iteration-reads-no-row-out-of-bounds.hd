@@ -1,0 +1,19 @@
+# @dump: wat stdout
+# @build: release
+# #2935: a loop that runs no iteration has no entry test here, so the
+# row `a[i]` is read before it only when its index is in bounds, and
+# its check stays in the loop behind the flag that read sets. An empty
+# loop with a bad row prints; a running one panics at the access.
+use std.meta.inline
+
+@inline(.Never)
+fn total(a: &List[List[i64]], i: usize, n: usize) -> i64:
+    let mut s: i64 = 0
+    for k in 0..n:
+        s += a[i][k]
+    s
+
+pub fn main() -> void $ Console:
+    a := [[1, 2], [3]]
+    println("${total(&a, 0, 2)} ${total(&a, 7, 0)}")
+    println("${total(&a, 7, 1)}")

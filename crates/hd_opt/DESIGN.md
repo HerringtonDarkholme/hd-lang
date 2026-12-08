@@ -70,7 +70,13 @@ constructor), so a `for` over a user iterator keeps no tag; and
 `prove::loop_loads` (`prove/loop_loads.rs`) hoists a load through
 a reference out of a loop that writes no memory (the loan rules
 `ref.excl.*` stand in for alias analysis) and drops a bounds guard a
-dominating `i < n` decides. Under the `SUMMARIES` flag the driver owns
+dominating `i < n` decides. In such a loop it also reads an element
+prefix whose list and index the loop never changes, a matrix row `a[i]`
+in `a[i][k]`, once before it (#2935): under a test of each index that
+sets a flag, so a loop that runs no iteration reads nothing out of
+bounds, while the access keeps its check as a test of the flag whose
+failing arm reads the prefix there, checked (LLVM's LICM with
+`LoopPredication`, the flag in place of its deoptimization). Under the `SUMMARIES` flag the driver owns
 bodies callees first, in `inline::bottom_up`'s order, and records their
 release summaries ([§9](#9-release-summaries)); the inliner (`inline.rs`)
 runs before the ownership passes. Suspension lowering does liveness in

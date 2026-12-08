@@ -1,0 +1,10 @@
+# @dump: wat
+# @build: wasmtime release
+# #2935: the loop writes the rows' list, so `rows[i]` loads and is
+# checked on every iteration.
+pub fn smear(rows: &mut List[List[f64]], i: usize, n: usize) -> f64:
+    let mut total = 0.0
+    for k in 0..n:
+        total += rows[i][k]
+        rows[i][k] = total
+    total

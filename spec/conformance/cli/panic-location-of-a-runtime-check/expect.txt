@@ -3,7 +3,10 @@
 # `push` through a pointer after a statement that emits no code, one inside
 # a loop body, an indexed `&mut` argument, and a map `remove`. A callee
 # whose panic follows a check the optimizer folds away keeps its own frame,
-# in dev and release builds.
+# in dev and release builds. A row `a[i]` a release loop reads once before
+# it keeps its check at the access: a bad row panics on the access's line,
+# not before the loop, an empty loop reads no row, and an earlier failing
+# check in the loop body still panics first.
 run: hd push.hd
 exit: 3
 stderr: panic: borrow-conflict: a `push.Outer` a live reference borrows was written through another `*T`
@@ -41,3 +44,16 @@ stdout: start
 stderr: panic: integer-overflow: integer overflow
 stderr:     callee.hd:3 callee.overflow
 stderr:     callee.hd:7 callee.main
+
+run: hd --release row.hd
+exit: 3
+stdout: 12 0
+stderr: panic: index-out-of-bounds: list index out of bounds
+stderr:     row.hd:5 row.total
+stderr:     row.hd:11 row.main
+
+run: hd --release order.hd
+exit: 3
+stderr: panic: index-out-of-bounds: list index out of bounds
+stderr:     order.hd:4 order.total
+stderr:     order.hd:10 order.main

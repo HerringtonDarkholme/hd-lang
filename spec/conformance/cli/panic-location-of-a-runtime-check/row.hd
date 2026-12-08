@@ -1,0 +1,11 @@
+fn total(a: &List[List[i64]], b: &List[i64], i: usize, n: usize) -> i64:
+    let mut s: i64 = 0
+    for k in 0..n:
+        s += b[k]
+        s += a[i][k]
+    s
+
+pub fn main() -> void $ Console:
+    a := [[1, 2], [3]]
+    println("${total(&a, &[4, 5], 0, 2)} ${total(&a, &[], 7, 0)}")
+    println("${total(&a, &[4], 7, 1)}")

@@ -1,0 +1,17 @@
+# @dump: wat
+# @build: wasmtime release
+# #2935: `grow` may write the list, so `t[j]` loads and is checked on
+# every iteration.
+use std.meta.inline
+
+@inline(.Never)
+fn grow(t: &mut List[List[f64]]) -> void:
+    t.push([])
+
+pub fn sum_row(t: List[List[f64]], j: usize, n: usize) -> f64:
+    let mut t = t
+    let mut total = 0.0
+    for k in 0..n:
+        total += t[j][k]
+        grow(&mut t)
+    total

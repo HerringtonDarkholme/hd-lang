@@ -246,7 +246,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
         // value (invariant 23).
         let mut local = NONE;
         if g.members.iter().any(|m| m.1 == Part::Whole) {
-            local = super::new_local(b, g.ty, cx.load_name(), root);
+            local = super::new_local(b, g.ty, cx.load_name(), b.local_syn[root as usize]);
             new.push((Tag::Store, [local | place::BARE_LOCAL, read], Ty::VOID));
         }
         for (tag, data, ty) in new {

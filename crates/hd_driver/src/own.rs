@@ -515,6 +515,12 @@ impl hd_opt::prove::Cx for Env<'_> {
         let (_, args) = pool.adt_parts(hd_mono::layout::strip_newtype(pool, self, t));
         (pool.list_items(args).first()).is_some_and(|&e| hd_layout::tracked(pool, self, e))
     }
+    fn elem(&self, t: Ty) -> Option<Ty> {
+        let pool = &self.run.pool;
+        let (_, args) = pool.adt_parts(hd_mono::layout::strip_newtype(pool, self, t));
+        self.list(t)
+            .then(|| pool.list_items(args).first().copied())?
+    }
     fn length_name(&self) -> hd_base::Symbol {
         self.run.syms.intern("$len")
     }

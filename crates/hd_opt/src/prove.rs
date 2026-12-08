@@ -26,8 +26,9 @@
 //! #2882).
 //!
 //! In release, a loop that writes no memory then reads each load through
-//! a reference once before it, and loses each `if i >= n: panic` guard its
-//! test decides ([`loop_loads`], #2368).
+//! a reference, and each element prefix whose list and index it never
+//! changes (#2935), once before it, and loses each `if i >= n: panic`
+//! guard its test decides ([`loop_loads`], #2368).
 //!
 //! A list keeps its length where the hoisting pass's region row says so
 //! (`Body::stable_lists`). Cost: one pass over the body for its stores,
@@ -62,6 +63,11 @@ pub trait Cx {
     fn tracked(&self, t: Ty) -> bool;
     /// Whether the elements of list type `t` are tracked.
     fn elems_tracked(&self, t: Ty) -> bool;
+    /// The element type of list type `t`; `None` proves nothing behind
+    /// an element.
+    fn elem(&self, _t: Ty) -> Option<Ty> {
+        None
+    }
     /// The name of a hidden local holding a list's length.
     fn length_name(&self) -> hd_base::Symbol;
     /// The name of a hidden local holding a load hoisted out of a loop.
@@ -261,7 +267,12 @@ fn root_at_headers(
     let n = b.len();
     let mut inserts = Vec::new();
     for h in headers {
-        let len = new_local(b, usize_ty(), cx.length_name(), h.root.local);
+        let len = new_local(
+            b,
+            usize_ty(),
+            cx.length_name(),
+            b.local_syn[h.root.local as usize],
+        );
         // Insertion `k` is value `n + k` (`insert_batch`).
         let read = hd_tir::ir::u32_of(n + inserts.len());
         let rec = b.push_record(&[read]);
@@ -501,12 +512,12 @@ impl BodyFacts {
     }
 }
 
-/// A new local of type `ty` named `name`, at local `like`'s syntax, that a
-/// pass stores and reads.
-fn new_local(b: &mut Body, ty: Ty, name: hd_base::Symbol, like: u32) -> u32 {
+/// A new local of type `ty` named `name`, at syntax `syn`, that a pass
+/// stores and reads.
+fn new_local(b: &mut Body, ty: Ty, name: hd_base::Symbol, syn: hd_base::NodeIdx) -> u32 {
     b.local_ty.push(ty);
     b.local_name.push(name);
-    b.local_syn.push(b.local_syn[like as usize]);
+    b.local_syn.push(syn);
     b.local_flags
         .push(local_flags::ASSIGNED | local_flags::READ);
     hd_tir::ir::u32_of(b.local_ty.len() - 1)
@@ -1282,6 +1293,9 @@ mod tests {
     const MAP: Ty = Ty(9003);
     /// A `Simd` of 8 lanes ([`Facts::vector_lanes`]).
     const VECTOR: Ty = Ty(9004);
+    /// A list of `LIST`s, and a reference to one.
+    const ROWS: Ty = Ty(9005);
+    const REF_ROWS: Ty = Ty(9006);
     const AT: NodeIdx = NodeIdx::NONE;
     struct Facts;
     impl Cx for Facts {
@@ -1304,7 +1318,18 @@ mod tests {
             false
         }
         fn ref_target(&self, ty: Ty) -> Option<(Ty, bool)> {
-            (ty == REF_LIST).then_some((LIST, false))
+            match ty {
+                REF_LIST => Some((LIST, false)),
+                REF_ROWS => Some((ROWS, false)),
+                _ => None,
+            }
+        }
+        fn elem(&self, ty: Ty) -> Option<Ty> {
+            match ty {
+                ROWS => Some(LIST),
+                LIST => Some(usize_ty()),
+                _ => None,
+            }
         }
         fn intrinsic(&self, callee: &Callee) -> Option<String> {
             match callee {
@@ -2140,6 +2165,68 @@ mod tests {
         // Twice the loops, at most twice the work: no loop rescans another.
         assert!(work[1] <= 2 * work[0], "{work:?}");
     }
+    /// `k` read-only loops, each reading `rows[i][c]` with `i` a parameter
+    /// and `c` its own counter.
+    fn row_loops(k: usize) -> Body {
+        let mut b = build();
+        let root = b.open_block();
+        let rows = local(&mut b, REF_ROWS);
+        let i = local(&mut b, usize_ty());
+        let zero = b.const_value(usize_ty(), 0);
+        let one = b.const_value(usize_ty(), 1);
+        for _ in 0..k {
+            let c = b.local(usize_ty(), Symbol::NONE, 0, AT);
+            b.set(c, zero, AT);
+            let lp = b.open_loop();
+            let block = b.open_block();
+            let current = b.get(c, usize_ty(), AT);
+            let condition = b.prim(PrimOp::Lt as u32, &[current, one], Ty::BOOL, AT);
+            test_branch(&mut b, lp.0.raw(), condition);
+            let (row, at) = (b.get(i, usize_ty(), AT), b.get(c, usize_ty(), AT));
+            let word = b.place(&Place {
+                root: PlaceRoot::Local(rows),
+                proj: vec![Proj::Deref, Proj::Elem(row), Proj::Elem(at)],
+            });
+            b.emit(Tag::Read, word, ReadMode::Copy as u32, usize_ty(), AT);
+            let before = b.get(c, usize_ty(), AT);
+            let step = b.prim(PrimOp::Add as u32, &[before, one], usize_ty(), AT);
+            b.set(c, step, AT);
+            let block = b.close_block(block, None, Ty::VOID, AT);
+            b.close_loop(lp, block, Ty::VOID, AT);
+        }
+        let root = b.close_block(root, None, Ty::VOID, AT);
+        finish(b, root)
+    }
+
+    #[test]
+    fn invariant_rows_leave_their_loops_in_linear_work() {
+        let mut work = Vec::new();
+        for k in [8, 16] {
+            let mut body = row_loops(k);
+            let ((), scanned) =
+                count_scans(|| run(&mut body, &Facts, true).expect("hoisted rows splice"));
+            work.push(scanned);
+            let count = |keep: &dyn Fn(usize) -> bool| (0..body.len()).filter(|&i| keep(i)).count();
+            // Each loop tests its row's flag once, and reads its element
+            // from the local the row was read into before it.
+            let not = PrimOp::Not as u32;
+            assert_eq!(
+                count(&|i| body.tags[i] == Tag::Prim && body.data[i][0] == not),
+                k
+            );
+            let from_local = |i: usize| {
+                body.tags[i] == Tag::Read
+                    && body.decode_place(body.data[i][0]).is_some_and(|p| {
+                        matches!(p.root, PlaceRoot::Local(l) if body.local_ty[l.idx()] == LIST)
+                            && matches!(p.proj[..], [Proj::Elem(_)])
+                    })
+            };
+            assert_eq!(count(&from_local), k, "{k} loops");
+        }
+        // Twice the loops, at most twice the work: no loop rescans another.
+        assert!(work[1] <= 2 * work[0], "{work:?}");
+    }
+
     /// `k` loops `while i < 1: <the next loop>; i += 1`, each inside the
     /// last, writing only their own counters.
     fn counter_nest(k: usize) -> Body {

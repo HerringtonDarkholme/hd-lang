@@ -1,0 +1,11 @@
+# @dump: wat
+# @build: wasmtime release
+# #2935: the loop writes the row's index `r`, so `a[r]` loads and is
+# checked on every iteration.
+pub fn diagonal(a: &List[List[f64]], n: usize) -> f64:
+    let mut total = 0.0
+    let mut r: usize = 0
+    for k in 0..n:
+        total += a[r][k]
+        r = k
+    total
