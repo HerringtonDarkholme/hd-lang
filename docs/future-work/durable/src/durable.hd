@@ -6,7 +6,7 @@ use std.meta.Wire
 pub struct Step: pass
 
 ## `@step` makes every call of a `!` function one durable step, named by
-## the function's path. The parameters are `Wire` and the result is `Stored`. The
+## the function's path. The parameters and the result are `Wire`. The
 ## function's body is rewritten to `step_do!(path, fn!(): body)`, so calls
 ## through a function value or `&dyn` are steps too.
 pub fn step() -> Step:
@@ -18,9 +18,9 @@ pub fn step() -> Step:
 ## by the run's host providers. A completed step's result is recorded once, and a resume
 ## returns it without running `body`. A crash inside the step reruns `body`
 ## from its start at the resume boundary, under the same step key. A result
-## The result is `Stored`: `Wire` with no remote reference at any depth.
-## That marker is proposed, so this package spells it `Wire`. Outside a
-## durable run, `step_do!` just runs `body`.
+## Workers the step starts end with it, so a remote reference it returns
+## fails with `CrossError` when called. Outside a durable run, `step_do!`
+## just runs `body`.
 pub fn step_do![T < Wire, $ R](name: string, body: fn!() -> T + Wire $ R) -> T $ R:
     panic("todo")
 

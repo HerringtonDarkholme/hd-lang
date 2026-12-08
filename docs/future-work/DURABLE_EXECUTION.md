@@ -60,7 +60,7 @@ order 42 done                        # waits the hours left, then reminds
 
 ## Questions, Answered
 
-Answered by the owner on 2026-12-07, except questions 9 and 10. Every host call
+Answered by the owner on 2026-12-07, except question 9. Every host call
 is recorded by default ("keep every host call recorded by default"), and a
 trailing-block step is added now ("add it now, think about its naming").
 
@@ -75,7 +75,7 @@ trailing-block step is added now ("add it now, think about its naming").
 7. **Decided (owner, 2026-12-07):** each run is pinned to its program bytes; `hd resume` runs the pinned copy, and edits apply to new runs. The run also records its journal format, host ABI and provider identities, and any hd that serves those can resume it, so an hd upgrade does not strand a sleeping run. Vercel, void.cloud, Restate and Temporal's Pinned mode do the same.
 8. **Decided (owner, 2026-12-07):** `hd run --durable FILE` starts a run and prints its id; Ctrl-C leaves it resumable; `hd resume [ID]` continues the most recent stopped run or the given one; `hd resume --list` lists stopped runs; `hd resume --cancel ID` ends one.
 9. **Parked (owner, 2026-12-07):** where tier 2 runs (hd's own host, or a Temporal or Restate adapter) is asked again only when durable hd is a business ("ask this until this is a business"). Appendix C keeps the comparison.
-10. **Open:** should a step outside a durable run also run in its own instance, as it does in one? Recommended: no, so tests keep their `$.with` fakes. The difference: outside a durable run, a step may use a `$.with` provider, and the caller sees the step's changes to it and to a global `box`.
+10. **Decided (owner, 2026-12-07: "No, run in place"):** outside a durable run, a step runs in place, so tests keep their `$.with` fakes. In a durable run it runs in its own instance (owner: "approve"). The difference: outside a durable run, a step may use a `$.with` provider, and the caller sees the step's changes to it and to a global `box`.
 
 ## Problems It Solves
 
@@ -191,7 +191,7 @@ identity, the run id plus the row that started it, never changes.
 ```hd
 pub struct Step: pass
 pub fn step() -> Step
-pub fn step_do![T < Stored, $ R](name: string, body: fn!() -> T + Wire $ R) -> T $ R
+pub fn step_do![T < Wire, $ R](name: string, body: fn!() -> T + Wire $ R) -> T $ R
 pub fn step_key() -> string?
 ```
 
@@ -201,8 +201,8 @@ pub fn step_key() -> string?
   definition: its body becomes `step_do!(path of f, fn!(): body)`. So every
   call path is covered, including calls through a function value or
   `&dyn`, which a call-site rewrite would miss. The parameters must be
-  `Wire`, since they are the closure's captures, the result `Stored`
-  (below), and the function must be a `!` function. Both are checked at the declaration. This rewrite is the
+  `Wire`, since they are the closure's captures, the result too, and the
+  function must be a `!` function. Both are checked at the declaration. This rewrite is the
   one compiler change, and it needs approval.
 - **Its own instance.** In a durable run, a step runs as a worker crossing
   does ([`std-remote.workers.host`](../../spec/std/remote.md#r-std-remote.workers.host)).
@@ -215,7 +215,7 @@ pub fn step_key() -> string?
   the run before the step starts, with `durable-unsupported` naming the
   trait. The body builds such a provider itself, from its captures.
   Unlike `Workers.run!`, the body suspends and has a row, so this is a
-  new host operation. Outside a durable run, the body runs in place, as
+  new host operation, approved by the owner. Outside a durable run, the body runs in place, as
   Vercel's steps do outside a workflow (question 10).
 - **Recording.** To its caller, a step is one operation. `StepBegin` is
   its intent (identity, attempt, the captures' frame). `StepEnd` is its
@@ -248,17 +248,17 @@ pub fn step_key() -> string?
   copied or moved in, a write to one is `crossing-capture-written`, and a
   captured `box` is not `Wire`. The result is `Wire`, so the journal can
   store it as a self-contained tree. A remote reference is `Wire` too
-  ([`module.remote.ref.wire`](../../spec/lang/10-modules.md#r-module.remote.ref.wire)),
-  but it points nowhere after a resume, and a replayed step never creates
-  its worker. So the result's bound is a new sealed marker, `Stored`: `Wire` with no
-  remote reference at any depth. A type gets it from its parts, as it gets
-  `Wire` ([`module.marker.structural`](../../spec/lang/10-modules.md#r-module.marker.structural)).
-  It must be a bound, not a check on each instantiated type:
-  [`trait.bound.representation`](../../spec/lang/09-traits.md#r-trait.bound.representation)
-  lets one body serve every instantiation. So a generic wrapper states it:
-  `fn cached![T < Stored](name: string, f: fn!() -> T + Wire) -> T`. The
-  marker is new and needs approval; the package spells it `Wire` until it
-  exists. Tier 2 can run the step's instance in another process.
+  ([`module.remote.ref.wire`](../../spec/lang/10-modules.md#r-module.remote.ref.wire)):
+  a stub of type `*mut dyn K` for a remote trait `K`
+  ([`module.remote.builtin.remote`](../../spec/lang/10-modules.md#r-module.remote.builtin.remote)).
+  Every call through one returns `Result[V, E | CrossError]`
+  ([`module.remote.r2.result`](../../spec/lang/10-modules.md#r-module.remote.r2.result)),
+  so a dead reference is a typed error its caller already handles, as
+  for an expired lease ([`module.remote.lease`](../../spec/lang/10-modules.md#r-module.remote.lease)).
+  The step's instance ends when the step returns, and the workers it
+  started end with it. So a remote reference a step returns fails with
+  `CrossError` when called, in a live run and after a resume alike. No
+  rule is added. Tier 2 can run the step's instance in another process.
 - **Retries** compose: an `@step` function whose body is
   `apply!(retry(...)):` keeps the attempts inside one step.
 
@@ -313,7 +313,7 @@ and provider coverage carry most of the uncertainty.
 | --- | --- |
 | Code removed | none |
 | Code added | ≈1,200–1,800 lines: the import classes and the refusal check; full request rows; the timer and clock providers; the boundary repair in the reactor (adopting a handle number); the strict journal reader; the run directory; the CLI; and the tests in Appendix E |
-| Steps | ≈450–700 lines more: `std.durable`, the step instance (the worker's second instance and crossing frames, with a row and suspension), step rows as operations with attempts, the boundary rerun, the `@step` definition rewrite with its `Wire` parameter check, and the `Stored` marker |
+| Steps | ≈450–700 lines more: `std.durable`, the step instance (the worker's second instance and crossing frames, with a row and suspension), step rows as operations with attempts, the boundary rerun, the `@step` definition rewrite with its `Wire` parameter check |
 | Compile time, Wasm size, web compiler gzip | none for programs that don't use steps; one small std module for those that do |
 | A run without `--durable` | none: `journal` stays `None` |
 | A durable run | two writes and two syncs per host call (intent, then result), plus a file sync per write, and one instance per step attempt; deliberately unoptimized |
@@ -404,13 +404,12 @@ place of `ApiError`.
 | A step increments a `Counter` installed with `$.with` | A replayed step would lose the change | Refused before the step starts: `durable-unsupported` naming `Counter` |
 | A step changes a global `box` through a helper | The caller would see a change that replay loses | The change stays in the step's instance, live and on replay alike |
 | A step body does `count += 1` on a captured variable, or writes through a captured `box` | A replayed step would lose the write | Rejected today: `crossing-capture-written`, and `*mut T` is not `Wire` (2b) |
-| A step returns a type that is not `Stored` | Its result cannot be recorded | `unsatisfied-trait-bound` at the call |
-| `fn cached![T < Wire](name: string, f: fn!() -> T + Wire) -> T: step_do!(name, f)` | `T` may hold a remote reference | `unsatisfied-trait-bound` in `cached!`; it must state `T < Stored` |
+| A step returns a type that is not `Wire` | Its result cannot be recorded | `unsatisfied-trait-bound` at the call |
 | A step outside `--durable` | There is no journal | It runs the body; `step_key()` is `.None` |
 | `charge!` runs with no crash | create and confirm are different requests | Each carries its own key (`"$key/create"`, `"$key/confirm"`); one shared key would make the provider reject the confirm |
 | A `join!` of an unfinished step and a sibling, crash, resume | The sibling's rows follow the step's `StepBegin` | The step stays `Pending` through replay; the sibling is served in recorded order; the step reruns at the boundary |
 | An `@step` function called through a function value | A call-site rewrite would miss it | The definition is rewritten, so the call is a step |
-| A step that spawns a worker and returns its remote reference | The reference points nowhere after resume | `unsatisfied-trait-bound` at the step: a remote reference is not `Stored` |
+| A step that spawns a worker and returns its remote reference | The worker ends with the step's instance | Calls through the reference return `CrossError`, live and after a resume alike; the caller already handles it |
 | `rename!` in flight, and it had already succeeded | Sending it again would return `NotFound` | Checked: `a` is gone and `b` has `a`'s recorded identity, so it succeeds |
 | `rename!` finishes inline, crash before its result row | There is no handle | Its intent was synced; the guest makes the call again and the check answers it |
 | `rename!(a, b)` where `a` was already absent and `b` existed | "Source gone, target exists" is not proof | The intent recorded both; untouched, so it is sent again and returns `NotFound` as before |
@@ -676,7 +675,7 @@ handle is live or failed in a defined way, not only the final output.
 3. the run directory and recording with sync;
 4. replay through the end and the boundary repair (reactor adoption, typed loss);
 5. durable `Clock` and `Fs`;
-6. steps: the step instance, step rows with attempts, the boundary rerun, the `@step` rewrite and the `Stored` marker. Tests: the stress rows above for steps;
+6. steps: the step instance, step rows with attempts, the boundary rerun, the `@step` rewrite. Tests: the stress rows above for steps;
 7. the CLI;
 8. docs: the guide's workflow section, the limitations row and live-execution §6.
 
