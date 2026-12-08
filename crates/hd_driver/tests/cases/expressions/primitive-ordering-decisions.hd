@@ -1,0 +1,77 @@
+# @dump: stdout
+# @build: release | checked | release checked
+# expected: scalar decisions preserve widths, ties, comparator effects,
+# snapshots across changing guards, and unordered floating-point results.
+use std.meta.inline
+use std.num.Integer
+use std.testing.{assert, assert_equal}
+use std.time.{Clock, sleep, ms}
+
+@inline(.Never)
+fn accepts[T < Ord](a: T, b: T, ties: bool) -> bool:
+    match a.cmp(&b):
+        .Less => true
+        .Equal => ties
+        .Greater => false
+
+@inline(.Never)
+fn custom_compare(a: i32, b: i32, calls: *mut i32) -> Ordering:
+    *calls += 1
+    b.cmp(&a)
+
+fn mutate(value: *mut i32) -> bool:
+    *value = +99
+    false
+
+fn snapshot(value: *mut i32) -> i32:
+    zero := +0
+    match (*value).cmp(&zero):
+        .Less if mutate(value) => +1
+        .Less => +2
+        _ => +3
+
+fn wait_and_mutate!(value: *mut i32) -> bool $ Clock:
+    sleep!(1ms)
+    *value = +99
+    false
+
+fn suspended!(value: *mut i32) -> i32 $ Clock:
+    zero := +0
+    match (*value).cmp(&zero):
+        .Less if wait_and_mutate!(value) => +1
+        .Less => +2
+        .Equal => +4
+        .Greater => +3
+
+@inline(.Never)
+fn partial_less(a: f64, b: f64) -> bool:
+    match a.partial_cmp(&b):
+        .Some(.Less) => true
+        _ => false
+
+pub fn main!() -> void $ Console + Clock:
+    assert(accepts(i8::min_value(), i8::max_value(), false))
+    assert(accepts(i16::min_value(), i16::max_value(), false))
+    assert(accepts(i32::min_value(), i32::max_value(), false))
+    assert(accepts(i64::min_value(), i64::max_value(), false))
+    assert(!accepts(u8::max_value(), u8(0), false))
+    assert(!accepts(u16::max_value(), u16(0), false))
+    assert(!accepts(u32::max_value(), u32(0), false))
+    assert(!accepts(u64::max_value(), u64(0), false))
+    assert(!accepts(usize::max_value(), usize(0), false))
+    assert(accepts('a', 'é', false))
+    assert(accepts(+5, +5, true))
+    assert(!accepts(+5, +5, false))
+    assert(accepts("a", "b", false))
+    calls := box(+0)
+    assert_equal(custom_compare(+1, +2, calls), Ordering.Greater)
+    assert_equal(*calls, +1)
+    value := box(-5)
+    assert_equal(snapshot(value), +2)
+    assert_equal(*value, +99)
+    pending := box(-5)
+    assert_equal(suspended!(pending), +2)
+    assert_equal(*pending, +99)
+    assert(partial_less(1.0, 2.0))
+    assert(!partial_less(0.0 / 0.0, 2.0))
+    println("ordering decisions passed")

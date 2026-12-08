@@ -280,26 +280,16 @@
             i32.add
             local.set $t4
             i32.load $heap
-            local.set $t6
             local.get $t4
             i32.load $heap
-            local.set $t4
-            i32.const 1
-            local.get $t6
-            local.get $t4
-            i32.gt_s
-            i32.add
-            local.get $t6
-            local.get $t4
             i32.lt_s
-            i32.sub
             local.set $t4
             block
               block
                 block
                   local.get $t4
-                  br_if 1
-                  br 0
+                  br_if 0
+                  br 1
                   unreachable
                 end
                 i32.const 1

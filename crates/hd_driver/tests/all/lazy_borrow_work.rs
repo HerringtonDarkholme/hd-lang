@@ -127,3 +127,53 @@ fn closures_share_the_loop_preorder_at_width_1000_and_depth_20() {
         );
     }
 }
+
+/// O(width * depth) generated source, with linearly nested joins rather
+/// than a binary tree. Each comparison reaches a decision through the
+/// same forwarding graph the emitter analyzes after inlining.
+fn ordering_joins(width: usize, depth: usize) -> String {
+    let mut value = String::new();
+    for level in 0..depth {
+        let _ = write!(value, "(if choose{level}: a.cmp(&b) else: ");
+    }
+    value.push_str("b.cmp(&a)");
+    value.push_str(&")".repeat(depth));
+    let mut source = String::from("use std.meta.inline\n\n@inline(.Never)\nfn run(a: i32, b: i32");
+    // Distinct parameters keep nested false edges independent: branch
+    // folding cannot collapse twenty tests of the same condition.
+    for level in 0..depth {
+        let _ = write!(source, ", choose{level}: bool");
+    }
+    source.push_str(") -> i32:\n    let total = +0\n");
+    for i in 0..width {
+        let _ = write!(
+            source,
+            "    predicate{i} := match {value}:\n        .Less => true\n        _ => false\n    if predicate{i}:\n        total += 1\n"
+        );
+    }
+    source.push_str("    total\n\npub fn main() -> void $ Console:\n    println(run(+1, +2");
+    for _ in 0..depth {
+        source.push_str(", true");
+    }
+    source.push_str("))\n");
+    source
+}
+
+#[test]
+fn comparison_forwarding_work_scales_at_width_1000_and_depth_20() {
+    let mut nested_work = Vec::new();
+    for depth in [1, 20] {
+        let base = source_work(&ordering_joins(0, depth));
+        let small = source_work(&ordering_joins(100, depth));
+        let large = source_work(&ordering_joins(1000, depth));
+        assert!(small > base, "comparison analysis must count its work");
+        assert!(
+            large - base <= 12 * (small - base),
+            "comparison forwarding depth={depth}: base={base}, small={small}, large={large}"
+        );
+        nested_work.push(large - base);
+    }
+    // Twenty nested joins add twenty times the source, with room for
+    // path-compression overhead; a walk per nesting path exceeds this.
+    assert!(nested_work[1] <= 40 * nested_work[0], "{nested_work:?}");
+}

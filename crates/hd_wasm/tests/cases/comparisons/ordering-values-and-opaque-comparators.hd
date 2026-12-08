@@ -1,0 +1,32 @@
+# @dump: wat
+# @build: release | wasmtime release
+# expected: first-class Ordering values, opaque comparator calls and
+# unordered floating-point results retain their original representation.
+use std.meta.inline
+
+fn value(a: i32, b: i32) -> Ordering:
+    a.cmp(&b)
+
+@inline(.Never)
+fn opaque(a: i32, b: i32) -> Ordering:
+    b.cmp(&a)
+
+fn custom(a: i32, b: i32) -> bool:
+    match opaque(a, b):
+        .Less => true
+        _ => false
+
+fn mixed(a: i32, b: i32, choose: bool, other: Ordering) -> bool:
+    match (if choose: a.cmp(&b) else: other):
+        .Less => true
+        _ => false
+
+fn mixed_constant(a: i32, b: i32, choose: bool) -> bool:
+    match (if choose: a.cmp(&b) else: Ordering.Less):
+        .Less => true
+        _ => false
+
+fn floating(a: f64, b: f64) -> bool:
+    match a.partial_cmp(&b):
+        .Some(.Less) => true
+        _ => false
